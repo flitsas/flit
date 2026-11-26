@@ -59,7 +59,7 @@ public sealed class RechazarValidacionManualHandlerTests
     private static RechazarValidacionManualCommand Cmd(Guid id, string? motivo = "imagen_borrosa") => new(id, User, motivo);
 
     [Fact]
-    public async Task AC1_AC4_Rechaza_registra_motivo_y_revisor_queda_rechazado_con_token_nuevo_de_24h()
+    public async Task AC1_AC4_Rechaza_registra_motivo_y_revisor_queda_rechazado_con_token_nuevo_de_30_dias()
     {
         var v = Fila();
         var hashViejo = v.TokenHash;

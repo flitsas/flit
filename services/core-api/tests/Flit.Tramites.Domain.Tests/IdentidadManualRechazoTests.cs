@@ -9,7 +9,7 @@ namespace Flit.Tramites.Domain.Tests;
 
 /// <summary>
 /// HU #13299 (Feature #13282 C4, Épica #13202) — <see cref="ProcedureInstanceBiometricValidation.RechazarRevisionManual"/>:
-/// registra motivo (lista cerrada) y revisor, deja la fila en <c>rechazado</c> con un enlace nuevo de 24 h (hash distinto) con el
+/// registra motivo (lista cerrada) y revisor, deja la fila en <c>rechazado</c> con un enlace nuevo de 30 días (hash distinto) con el
 /// que se puede repetir la captura, abre un ciclo nuevo (el consentimiento anterior ya no vale), conserva las rutas anteriores y no
 /// tiene tope de intentos; la captura siguiente limpia motivo y revisión. Más el catálogo cerrado
 /// <see cref="ManualRejectionReasons"/>.
