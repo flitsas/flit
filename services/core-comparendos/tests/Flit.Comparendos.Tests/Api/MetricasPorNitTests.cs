@@ -18,8 +18,8 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
     private static Metadata Cabeceras(string token, Guid? empresa) =>
         new() { { "authorization", $"Bearer {token}" }, { "x-flit-tenant-id", (empresa ?? Guid.NewGuid()).ToString() } };
 
-    private static IdentificacionMonitoreada Nit(Guid empresa, string numero, string? titular, short? dv = null, bool activo = true, TipoDocumento tipo = TipoDocumento.NIT) =>
-        new() { Id = Guid.NewGuid(), TenantId = empresa, NumeroBase = numero, DigitoVerificacion = dv, NombreTitular = titular, Activo = activo, TipoDocumento = tipo };
+    private static IdentificacionMonitoreada Nit(Guid empresa, string numero, string? titular, short? dv = null, bool activo = true, DateTimeOffset? eliminadoEn = null, TipoDocumento tipo = TipoDocumento.NIT) =>
+        new() { Id = Guid.NewGuid(), TenantId = empresa, NumeroBase = numero, DigitoVerificacion = dv, NombreTitular = titular, Activo = activo, EliminadoEn = eliminadoEn, TipoDocumento = tipo };
 
     private static Comparendo Comp(Guid empresa, Guid? nit, string numero, decimal valor, Action<Comparendo>? ajustar = null)
     {
@@ -57,7 +57,7 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
         var alfa = r.Nits.Single(n => n.Nit == "900111222-7");
         (alfa.NitId, alfa.TipoDocumento, alfa.RazonSocial).Should().Be((a.Id.ToString(), "NIT", "ALFA S.A.S."));
         (alfa.ValorComparendos, alfa.CantidadComparendos).Should().Be(("750500.50", 2));
-        (alfa.ValorResoluciones, alfa.CantidadResoluciones).Should().Be(("0.00", 0), "el modelo de resoluciones aún no existe: el contrato ya trae los campos en 0");
+        (alfa.ValorResoluciones, alfa.CantidadResoluciones).Should().Be(("0.00", 0), "sin resoluciones el contrato trae los campos en 0");
         var beta = r.Nits.Single(n => n.Nit == "900333444");
         (beta.RazonSocial, beta.ValorComparendos, beta.CantidadComparendos).Should().Be(("BETA LTDA", "1000000.00", 1));
         r.Nits.Select(n => n.Nit).Should().Equal(["900333444", "900111222-7"], "ordenados por valor, mayor primero");
@@ -111,27 +111,57 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Fact]
-    public async Task AC4_SinNitYNitDadoDeBaja_NoGeneranFila_NiSeMezclanEmpresas()
+    public async Task AC4_SinNitYNitEliminado_NoGeneranFila_ElDesactivadoSiConserva_NiSeMezclanEmpresas()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = await EmpresaAsync(api);
         var otra = await EmpresaAsync(api);
         var vigente = Nit(empresa, "901000111", "VIGENTE S.A.S.");
-        var eliminado = Nit(empresa, "901000222", "ELIMINADO S.A.S.", activo: false);
+        var eliminado = Nit(empresa, "901000222", "ELIMINADO S.A.S.", activo: false, eliminadoEn: DateTimeOffset.UtcNow);
+        var desactivado = Nit(empresa, "901000444", "DESACTIVADO S.A.S.", activo: false);
         var persona = Nit(empresa, "1020304050", "PERSONA", tipo: TipoDocumento.CC);
         var ajeno = Nit(otra, "901000333", "AJENO S.A.S.");
-        await GuardarAsync(vigente, eliminado, persona, ajeno,
+        await GuardarAsync(vigente, eliminado, desactivado, persona, ajeno,
             Comp(empresa, vigente.Id, "E-0001", 10m),
             Comp(empresa, null, "E-0002", 20m),
             Comp(empresa, eliminado.Id, "E-0003", 30m),
+            Comp(empresa, desactivado.Id, "E-0005", 50m),
             Comp(otra, ajeno.Id, "E-0004", 40m));
 
         var r = await ListarAsync(empresa);
 
-        // Sin fila «Sin NIT», sin el NIT dado de baja, sin documentos que no son NIT ni NITs de otra empresa.
-        r.Nits.Select(n => n.Nit).Should().Equal(["901000111"]);
-        r.Nits.Single().CantidadComparendos.Should().Be(1);
+        // Sin fila «Sin NIT», sin el NIT eliminado, sin documentos que no son NIT ni NITs de otra empresa;
+        // el NIT solo desactivado (Activo=false, EliminadoEn=null) conserva su tarjeta.
+        r.Nits.Select(n => n.Nit).Should().BeEquivalentTo(["901000111", "901000444"]);
+        r.Nits.Single(n => n.Nit == "901000111").CantidadComparendos.Should().Be(1);
+        r.Nits.Single(n => n.Nit == "901000444").CantidadComparendos.Should().Be(1);
     }
+
+    [Fact]
+    public async Task HU14761_Integracion_ResolucionesReales_SeAsignanPorNumeroBase_SinMezclarEmpresas()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var otra = await EmpresaAsync(api);
+        var conDv = Nit(empresa, "900123456", "CON RESOLUCIONES S.A.S.", 3);
+        var sinRes = Nit(empresa, "900654321", "SIN RESOLUCIONES S.A.S.");
+        var ajeno = Nit(otra, "900123456", "MISMO NUMERO OTRA EMPRESA");
+        await GuardarAsync(conDv, sinRes, ajeno,
+            Resol(empresa, "R-1", "900123456", 1000m), Resol(empresa, "R-2", "900123456", 2500.50m),
+            Resol(empresa, "R-3", null, 777m), Resol(otra, "R-4", "900123456", 9999m));
+
+        var r = await ListarAsync(empresa);
+
+        var fila = r.Nits.Single(n => n.Nit == "900123456-3");
+        (fila.CantidadResoluciones, fila.ValorResoluciones).Should().Be((2, "3500.50"));
+        var vacia = r.Nits.Single(n => n.Nit == "900654321");
+        (vacia.CantidadResoluciones, vacia.ValorResoluciones).Should().Be((0, "0.00"), "la resolución sin NIT no se asigna a ninguna tarjeta");
+        var deOtra = await ListarAsync(otra);
+        (deOtra.Nits.Single().CantidadResoluciones, deOtra.Nits.Single().ValorResoluciones).Should().Be((1, "9999.00"));
+    }
+
+    private static Resolucion Resol(Guid empresa, string numero, string? nit, decimal valor) =>
+        new() { Id = Guid.NewGuid(), TenantId = empresa, Numero = numero, NitConsultado = nit, ValorTotal = valor, UltimaVezVistaEn = DateTimeOffset.UtcNow };
 
     [Fact]
     public async Task AC5_SinTokenDeServicioOSinElScope_SeRechaza()
