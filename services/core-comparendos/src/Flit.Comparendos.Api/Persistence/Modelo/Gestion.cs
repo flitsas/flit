@@ -428,3 +428,29 @@ public sealed class AsociacionLoteDocumento
     public short Intentos { get; set; }
     public DateTimeOffset? ProcesadoEn { get; set; }
 }
+
+/// <summary>
+/// HU #14757: resolución que sigue a un comparendo (la trae Verifik SIMIT en cada multa). Una por empresa y número
+/// (<c>ux_resolucion_tenant_numero</c>): la siguiente ingesta la actualiza, no crea otra. El comparendo de origen es la
+/// referencia cuando existe; el NIT es el monitoreado que la trajo. El valor total es el que cobra la fuente por el comparendo
+/// (capital + intereses + gestión).
+/// </summary>
+public sealed class Resolucion : Auditada
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public string Numero { get; set; } = string.Empty;
+    public string? IdResolucionFuente { get; set; }
+    public string? TipoResolucion { get; set; }
+    public DateOnly? FechaResolucion { get; set; }
+    public decimal? ValorTotal { get; set; }
+    public string? NitConsultado { get; set; }
+    public Guid? IdentificacionMonitoreadaId { get; set; }
+    public Guid? ComparendoId { get; set; }
+    public string? NumeroComparendo { get; set; }
+    public string? EstadoFuente { get; set; }
+    public string? Secretaria { get; set; }
+    public CanalIngesta Canal { get; set; }
+    public Guid UltimoCicloId { get; set; }
+    public DateTimeOffset UltimaVezVistaEn { get; set; }
+}

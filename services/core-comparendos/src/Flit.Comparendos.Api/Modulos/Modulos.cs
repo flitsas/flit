@@ -189,6 +189,7 @@ public static class Modulos
         Correo.CorreoEndpoints.Map(api);
         Ingesta.AlertasYLogEndpoints.Map(api);
         Bandeja.BandejaEndpoints.Map(api);
+        Bandeja.ResolucionesEndpoints.Map(api);
         Comparendos.DetalleEndpoints.Map(api);
         Configuracion.EmpresasEndpoints.Map(api);
         Configuracion.TipologiasEndpoints.Map(api);

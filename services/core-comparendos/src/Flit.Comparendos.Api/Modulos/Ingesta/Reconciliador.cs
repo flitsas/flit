@@ -81,6 +81,9 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 existentes[numero] = await CrearAsync(clave, cicloId, numero, item, config, motor, contadores, ct).ConfigureAwait(false);
         }
 
+        // HU #14757: las resoluciones que trae la fuente, en la misma transacción que los comparendos.
+        await Resoluciones.RegistrarAsync(db, clave, cicloId, reloj.Ahora, porNumero, existentes, ct).ConfigureAwait(false);
+
         if (reconciliar)
             await MarcarAusentesAsync(clave, fotos, numeros.ToHashSet(StringComparer.Ordinal), hoy, motor, contadores, ct).ConfigureAwait(false);
 

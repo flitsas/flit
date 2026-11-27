@@ -29,6 +29,20 @@ public sealed record ItemFuente
     public string? EstadoFuente { get; init; }
     public string? FotoEvidenciaUrl { get; init; }
 
+    // HU #14757: resolución que sigue al comparendo (solo Verifik SIMIT la trae). No entran a CamposConValor ni al hash
+    // cuando están ausentes, para no alterar las fotos ya guardadas.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NumeroResolucion { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? IdResolucion { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? TipoResolucion { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? FechaResolucion { get; init; }
+
     /// <summary>Campos con valor, para fusionar repetidos (gana el más completo, S-50).</summary>
     public int CamposConValor => new object?[]
     {
