@@ -54,7 +54,8 @@ public static class Program
         builder.Services.AddDbContext<ComparendosDb>(o => ComparendosDb.Configure(o, connectionString));
         builder.Services.AddFlitPlatformAuthentication(builder.Configuration);
         builder.Services.AddAutorizacionComparendos();
-        builder.Services.AddFlitGrpcServer();
+        builder.Services.AddFlitGrpcServer()
+            .RequireServiceToken<ComparendosGrpcService>(ComparendosGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Comparendos); // HU #14761 (ADR-0094)
         builder.Services.AddFlitOutbox<ComparendosDb>(builder.Configuration);
         // Contrato ia-consumo v1 (ADR-0090): cada llamada al OCR con IA queda en comparendos.ia_consumo_log.
         builder.Services.AddFlitIaConsumo<ComparendosDb>(builder.Configuration, aplicativo: "flit", servicio: "core-comparendos");
@@ -118,6 +119,7 @@ app.UseMiddleware<LecturasSuperAdmin>();
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";
+        app.MapGrpcService<ComparendosGrpcService>().RequireHost(grpcHost);
         app.MapFlitGrpcPlatform(app.Environment, grpcHost);
         return app;
     }
