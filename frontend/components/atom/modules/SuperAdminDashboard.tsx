@@ -8,6 +8,7 @@ import { BarraProgreso } from "@flit/ui/BarraProgreso";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { CarruselInicio } from "@/components/inicio/CarruselInicio";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
+import { EstadoComparendosNit } from "@/components/inicio/EstadoComparendosNit";
 import { ModalOrganismos } from "@/components/inicio/ModalOrganismos";
 import { BarrasApiladas } from "@/components/inicio/BarrasApiladas";
 import { GraficoArea } from "@/components/inicio/GraficoArea";
@@ -700,6 +701,9 @@ export function SuperAdminDashboard({ onNewTramite: _onNewTramite }: { onNewTram
           </PanelInicio>
         )}
       </div>
+
+      {/* HU #14764 — solo con una empresa elegida (el endpoint exige tenantId al SuperAdmin). */}
+      {tenantId ? <EstadoComparendosNit tenantId={tenantId} /> : null}
     </div>
   );
 }

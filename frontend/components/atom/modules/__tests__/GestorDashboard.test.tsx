@@ -10,6 +10,7 @@ import type { AnalyticsOverviewResponse } from "@/lib/api/types";
 const mocks = vi.hoisted(() => ({
   fetchAnalyticsOverview: vi.fn(),
   fetchNetworkAnalyticsOverview: vi.fn(),
+  fetchComparendosMetrics: vi.fn(),
   fetchColaInactividad: vi.fn(),
   searchEstadoCounts: vi.fn(),
   searchInstances: vi.fn(),
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/api/analytics", () => ({
   fetchAnalyticsOverview: mocks.fetchAnalyticsOverview,
   fetchNetworkAnalyticsOverview: mocks.fetchNetworkAnalyticsOverview,
+  fetchComparendosMetrics: mocks.fetchComparendosMetrics,
 }));
 vi.mock("@/lib/api/analytics-gestor", () => ({
   fetchColaInactividad: mocks.fetchColaInactividad,
@@ -115,6 +117,8 @@ beforeEach(() => {
   mocks.fetchColaInactividad.mockResolvedValue({ items: [fila(14, "FT1-0000001"), fila(4, "FT1-0000002")], total: 9 });
   mocks.searchEstadoCounts.mockResolvedValue({ borrador: 8, preparado: 8, subsanacion: 3, aprobado: 1 });
   mocks.getActiveBanners.mockResolvedValue([]);
+  // HU #14764: por defecto, empresa sin Gestión de Comparendos.
+  mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: false, items: [] });
 });
 
 describe("Inicio del Gestor — franja 1", () => {
@@ -270,5 +274,40 @@ describe("Inicio del Gestor — gate del dock", () => {
     expect(mocks.searchEstadoCounts).not.toHaveBeenCalled();
     expect(mocks.searchInstances).not.toHaveBeenCalled();
     expect(mocks.fetchColaInactividad).not.toHaveBeenCalled();
+  });
+});
+
+describe("Inicio del Gestor — Estado de Comparendos y Resoluciones (HU #14764)", () => {
+  const DOS_NITS = {
+    moduleEnabled: true,
+    items: [
+      { nitId: "n1", documentType: "NIT", nit: "900111222-7", businessName: "ALFA S.A.S.", comparendosValue: 1250000, comparendosCount: 3, resolutionsValue: 0, resolutionsCount: 0 },
+      { nitId: "n2", documentType: "NIT", nit: "800333444-1", businessName: "BETA LTDA", comparendosValue: 0, comparendosCount: 0, resolutionsValue: 500, resolutionsCount: 1 },
+    ],
+  };
+
+  it("HU14764 AC1 empresa con el módulo y dos NITs ve las dos secciones con dos tarjetas cada una", async () => {
+    mocks.fetchComparendosMetrics.mockResolvedValue(DOS_NITS);
+    renderGestor();
+
+    const comp = await screen.findByTestId("panel-estado-comparendos");
+    const res = await screen.findByTestId("panel-estado-resoluciones");
+    expect(within(comp).getByText("Estado de Comparendos")).toBeInTheDocument();
+    expect(within(res).getByText("Estado de Resoluciones")).toBeInTheDocument();
+    expect(within(comp).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(res).getAllByRole("listitem")).toHaveLength(2);
+    expect(mocks.fetchComparendosMetrics).toHaveBeenCalledTimes(1);
+  });
+
+  it("HU14764 AC3 empresa sin el módulo no ve ninguna de las dos secciones ni sus títulos", async () => {
+    renderGestor();
+
+    await waitFor(() => expect(mocks.fetchComparendosMetrics).toHaveBeenCalled());
+    await screen.findByText("Hola, Carolina Mendoza");
+    await waitFor(() => expect(screen.queryByTestId("estado-comparendos-cargando")).not.toBeInTheDocument());
+    expect(screen.queryByTestId("panel-estado-comparendos")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("panel-estado-resoluciones")).not.toBeInTheDocument();
+    expect(screen.queryByText("Estado de Comparendos")).not.toBeInTheDocument();
+    expect(screen.queryByText("Estado de Resoluciones")).not.toBeInTheDocument();
   });
 });

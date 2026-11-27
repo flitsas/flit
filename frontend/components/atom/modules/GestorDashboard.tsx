@@ -34,6 +34,7 @@ import { estadoAcentoVar, estadoLabel, type EstadoFiltro } from "@/lib/tramites/
 import { RangoFechas } from "@/components/atom/RangoFechas";
 import { CarruselInicio } from "@/components/inicio/CarruselInicio";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
+import { EstadoComparendosNit } from "@/components/inicio/EstadoComparendosNit";
 import { GraficoDona } from "@/components/inicio/GraficoDona";
 import { useConteosEstado } from "@/components/inicio/useConteosEstado";
 import { TRAMITES_DOCK_KEY, TRAMITES_PATH, tramitesPorAtajo, tramitesPorEstado } from "@/components/inicio/destinos";
@@ -554,6 +555,9 @@ export function GestorDashboard({ onNewTramite }: { onNewTramite: () => void }) 
       </div>
       </>
       )}
+
+      {/* HU #14764 — tarjetas por NIT; con el módulo apagado el componente no pinta nada. */}
+      <EstadoComparendosNit />
     </div>
   );
 }
