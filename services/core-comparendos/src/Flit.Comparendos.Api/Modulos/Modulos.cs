@@ -72,6 +72,8 @@ public static class Modulos
 
         // Reportes (HU #13498).
         services.AddScoped<Reportes.ServicioReportes>();
+        services.AddScoped<Reportes.ServicioMetricasPorNit>(); // HU #14761 (ADR-0094): métricas por NIT para Trámites
+        services.TryAddSingleton<Reportes.IFuenteResolucionesPorNit, Reportes.SinResoluciones>(); // punto de extensión: la HU #14757 lo reemplaza
         services.AddScoped<Trabajos.IEjecutorTrabajo, Reportes.ReportesAutomaticos>();
 
         // OCR (HUs #13469–#13471): Anthropic si hay llave; si no, el modo simulado (local, DEV sin llave).

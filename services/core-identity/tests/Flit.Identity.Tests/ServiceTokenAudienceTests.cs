@@ -26,6 +26,7 @@ public sealed class ServiceTokenAudienceTests
     [InlineData("platform.ia.diagnostico", "tramites")]
     [InlineData("platform.personanatural.leer", "personanatural")]
     [InlineData("platform.personanatural.caja", "personanatural")]
+    [InlineData("platform.comparendos.metricas", "comparendos")]
     // HU #14694 (ADR-0093): scopes de svc-impuestos. Los tres primeros los atiende core-identity; los de usuarios, core-api.
     [InlineData("platform.identidad.empresas.alta", "plataforma")]
     [InlineData("platform.identidad.credenciales.impuesto.copia", "plataforma")]
@@ -50,7 +51,7 @@ public sealed class ServiceTokenAudienceTests
     [Fact]
     public void LosScopesRegistradosSonExactamenteLosDelMapa() =>
         OidcDefaults.ServiceScopes.Should().BeEquivalentTo(
-            ["platform.manifest", "platform.me.read", "platform.identidad.read", "platform.identidad.empresas", "platform.identidad.credenciales.impuesto", "platform.consultas", "platform.consultas.admin", "platform.notificaciones.send", "platform.notificaciones.admin", "platform.tramites.ict", "platform.tramites.catalogos", "platform.tramites.persona_natural", "platform.tramites.derivacion", "platform.usuarios.diagnostico", "platform.usuarios.diagnostico.conteos", "platform.ia.diagnostico", "platform.personanatural.leer", "platform.personanatural.caja", "platform.identidad.empresas.alta", "platform.identidad.credenciales.impuesto.copia", "platform.identidad.credenciales.impuesto.actualizar", "platform.aprovisionamiento.reportar", "platform.usuarios.impuestos", "platform.usuarios.impuestos.conteos", "platform.identidad.credenciales.impuesto.webhook"]);
+            ["platform.manifest", "platform.me.read", "platform.identidad.read", "platform.identidad.empresas", "platform.identidad.credenciales.impuesto", "platform.consultas", "platform.consultas.admin", "platform.notificaciones.send", "platform.notificaciones.admin", "platform.tramites.ict", "platform.tramites.catalogos", "platform.tramites.persona_natural", "platform.tramites.derivacion", "platform.usuarios.diagnostico", "platform.usuarios.diagnostico.conteos", "platform.ia.diagnostico", "platform.personanatural.leer", "platform.personanatural.caja", "platform.identidad.empresas.alta", "platform.identidad.credenciales.impuesto.copia", "platform.identidad.credenciales.impuesto.actualizar", "platform.aprovisionamiento.reportar", "platform.usuarios.impuestos", "platform.usuarios.impuestos.conteos", "platform.identidad.credenciales.impuesto.webhook", "platform.comparendos.metricas"]);
 
     /// <summary>
     /// HU #14694 (plan §5.3): el cliente de servicio svc-impuestos de core-api tiene exactamente sus scopes. Lo lee del

@@ -1,0 +1,161 @@
+using Flit.Comparendos.Api.Modulos.Reportes;
+using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Grpc.V1;
+using FluentAssertions;
+using Grpc.Core;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
+
+namespace Flit.Comparendos.Tests.Api;
+
+/// <summary>HU #14761 (Feature #14760, ADR-0094) — métricas por NIT por gRPC para el dashboard de Trámites.</summary>
+public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiConFuente>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static Metadata Cabeceras(string token, Guid? empresa) =>
+        new() { { "authorization", $"Bearer {token}" }, { "x-flit-tenant-id", (empresa ?? Guid.NewGuid()).ToString() } };
+
+    private static IdentificacionMonitoreada Nit(Guid empresa, string numero, string? titular, short? dv = null, bool activo = true, TipoDocumento tipo = TipoDocumento.NIT) =>
+        new() { Id = Guid.NewGuid(), TenantId = empresa, NumeroBase = numero, DigitoVerificacion = dv, NombreTitular = titular, Activo = activo, TipoDocumento = tipo };
+
+    private static Comparendo Comp(Guid empresa, Guid? nit, string numero, decimal valor, Action<Comparendo>? ajustar = null)
+    {
+        var c = new Comparendo
+        {
+            Id = Guid.NewGuid(), TenantId = empresa, Numero = numero, NumeroNormalizado = numero, TipoIngreso = TipoIngreso.SimitNit, IdentificacionMonitoreadaId = nit,
+            Placa = "ABC124", ValorCapital = valor, ValorAdicional = 0, ValorTotal = valor,
+            CreadoEn = new DateTimeOffset(2026, 10, 2, 15, 0, 0, TimeSpan.Zero), UltimoEventoEn = new DateTimeOffset(2026, 10, 2, 15, 0, 0, TimeSpan.Zero),
+        };
+        ajustar?.Invoke(c);
+        return c;
+    }
+
+    private async Task GuardarAsync(params object[] entidades) =>
+        await api.EnDbAsync(async db =>
+        {
+            db.AddRange(entidades);
+            await db.SaveChangesAsync(Ct);
+        });
+
+    private async Task<ListarMetricasPorNitResponse> ListarAsync(Guid empresa) =>
+        await api.ClienteGrpc().ListarMetricasPorNitAsync(new ListarMetricasPorNitRequest(), Cabeceras(api.TokenServicio(), empresa), cancellationToken: Ct);
+
+    [Fact]
+    public async Task AC1_MetricasPorNit_UnaFilaPorNit_ConRazonSocial_ValorYCantidad()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var (a, b) = (Nit(empresa, "900111222", "ALFA S.A.S.", 7), Nit(empresa, "900333444", "BETA LTDA"));
+        await GuardarAsync(a, b, Comp(empresa, a.Id, "A-0001", 600000m), Comp(empresa, a.Id, "A-0002", 150500.50m), Comp(empresa, b.Id, "B-0001", 1000000m));
+
+        var r = await ListarAsync(empresa);
+
+        r.Nits.Should().HaveCount(2);
+        var alfa = r.Nits.Single(n => n.Nit == "900111222-7");
+        (alfa.NitId, alfa.TipoDocumento, alfa.RazonSocial).Should().Be((a.Id.ToString(), "NIT", "ALFA S.A.S."));
+        (alfa.ValorComparendos, alfa.CantidadComparendos).Should().Be(("750500.50", 2));
+        (alfa.ValorResoluciones, alfa.CantidadResoluciones).Should().Be(("0.00", 0), "el modelo de resoluciones aún no existe: el contrato ya trae los campos en 0");
+        var beta = r.Nits.Single(n => n.Nit == "900333444");
+        (beta.RazonSocial, beta.ValorComparendos, beta.CantidadComparendos).Should().Be(("BETA LTDA", "1000000.00", 1));
+        r.Nits.Select(n => n.Nit).Should().Equal(["900333444", "900111222-7"], "ordenados por valor, mayor primero");
+    }
+
+    [Fact]
+    public async Task AC1_LasResoluciones_VienenDelPuntoDeExtension()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var nit = Nit(empresa, "900555666", "GAMMA S.A.");
+        await GuardarAsync(nit, Comp(empresa, nit.Id, "G-0001", 100m));
+
+        var filas = await api.EnDbAsync(async db =>
+            await new ServicioMetricasPorNit(db, new ResolucionesFalsas(nit.Id, new ResumenResoluciones(2500m, 3))).ListarAsync(empresa, Ct));
+
+        var fila = filas.Single();
+        (fila.ValorComparendos, fila.CantidadComparendos, fila.ValorResoluciones, fila.CantidadResoluciones).Should().Be((100m, 1, 2500m, 3));
+    }
+
+    [Fact]
+    public async Task AC2_ReglaFlit1_SumaTodosMenosElNoEncontradoEnLaFuente()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var nit = Nit(empresa, "900777888", "DELTA S.A.S.");
+        await GuardarAsync(nit,
+            Comp(empresa, nit.Id, "D-0001", 100000m),
+            Comp(empresa, nit.Id, "D-0002", 200000m, c => c.Pagado = true),
+            Comp(empresa, nit.Id, "D-0003", 300000m, c => (c.TieneDp, c.FechaPrescripcion) = (true, new DateOnly(2026, 1, 1))),
+            Comp(empresa, nit.Id, "D-0004", 400000m, c => (c.Activo, c.MotivoInactivacion) = (false, MotivoInactivacion.InactivadoOperador)),
+            Comp(empresa, nit.Id, "D-0005", 9000000m, c => (c.Activo, c.MotivoInactivacion) = (false, MotivoInactivacion.DesaparecidoFuente)));
+
+        var fila = (await ListarAsync(empresa)).Nits.Single();
+
+        (fila.ValorComparendos, fila.CantidadComparendos).Should().Be(("1000000.00", 4), "pagados, prescritos y con DP cuentan; solo el «No encontrado en fuente» queda fuera");
+    }
+
+    [Fact]
+    public async Task AC3_NitSinDatos_AparecaConCero()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var vacio = Nit(empresa, "900999000", "SIN MOVIMIENTO S.A.S.");
+        await GuardarAsync(vacio);
+
+        var fila = (await ListarAsync(empresa)).Nits.Single();
+
+        (fila.NitId, fila.ValorComparendos, fila.CantidadComparendos, fila.ValorResoluciones, fila.CantidadResoluciones)
+            .Should().Be((vacio.Id.ToString(), "0.00", 0, "0.00", 0));
+    }
+
+    [Fact]
+    public async Task AC4_SinNitYNitDadoDeBaja_NoGeneranFila_NiSeMezclanEmpresas()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var otra = await EmpresaAsync(api);
+        var vigente = Nit(empresa, "901000111", "VIGENTE S.A.S.");
+        var eliminado = Nit(empresa, "901000222", "ELIMINADO S.A.S.", activo: false);
+        var persona = Nit(empresa, "1020304050", "PERSONA", tipo: TipoDocumento.CC);
+        var ajeno = Nit(otra, "901000333", "AJENO S.A.S.");
+        await GuardarAsync(vigente, eliminado, persona, ajeno,
+            Comp(empresa, vigente.Id, "E-0001", 10m),
+            Comp(empresa, null, "E-0002", 20m),
+            Comp(empresa, eliminado.Id, "E-0003", 30m),
+            Comp(otra, ajeno.Id, "E-0004", 40m));
+
+        var r = await ListarAsync(empresa);
+
+        // Sin fila «Sin NIT», sin el NIT dado de baja, sin documentos que no son NIT ni NITs de otra empresa.
+        r.Nits.Select(n => n.Nit).Should().Equal(["901000111"]);
+        r.Nits.Single().CantidadComparendos.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AC5_SinTokenDeServicioOSinElScope_SeRechaza()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = Guid.NewGuid();
+
+        async Task<StatusCode> Codigo(Metadata cabeceras)
+        {
+            var ex = await FluentActions.Awaiting(() => api.ClienteGrpc().ListarMetricasPorNitAsync(new ListarMetricasPorNitRequest(), cabeceras, cancellationToken: Ct).ResponseAsync)
+                .Should().ThrowAsync<RpcException>();
+            return ex.Which.StatusCode;
+        }
+
+        (await Codigo(new Metadata { { "x-flit-tenant-id", empresa.ToString() } })).Should().Be(StatusCode.Unauthenticated, "sin token");
+        (await Codigo(Cabeceras(api.TokenServicio(scope: "platform.consultas"), empresa))).Should().Be(StatusCode.PermissionDenied, "scope de otro servicio");
+        (await Codigo(Cabeceras(api.TokenServicio(audiencia: "tramites"), empresa))).Should().Be(StatusCode.Unauthenticated, "audiencia de otro servicio: la autenticación del servicio ni siquiera lo acepta");
+        (await Codigo(Cabeceras(api.Token(new UsuarioDePrueba(empresa, [])), empresa))).Should().Be(StatusCode.Unauthenticated, "un token de usuario nunca sirve");
+        (await Codigo(new Metadata { { "authorization", $"Bearer {api.TokenServicio()}" } })).Should().Be(StatusCode.InvalidArgument, "sin la empresa en la metadata");
+    }
+
+    private sealed class ResolucionesFalsas(Guid nit, ResumenResoluciones resumen) : IFuenteResolucionesPorNit
+    {
+        public Task<IReadOnlyDictionary<Guid, ResumenResoluciones>> ResumenPorNitAsync(Guid tenantId, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, ResumenResoluciones>>(new Dictionary<Guid, ResumenResoluciones> { [nit] = resumen });
+    }
+}
