@@ -2,7 +2,7 @@ namespace Flit.Admin.Application.Companies.Settings.GetComparendosMetrics;
 
 /// <summary>
 /// Métricas de comparendos y resoluciones de un NIT monitoreado de la empresa (HU #14762, ADR-0094). Los valores son pesos
-/// como decimal; las resoluciones llegan en 0 mientras Comparendos no tenga su modelo (HU #14757).
+/// como decimal; las resoluciones se cuentan en core-comparendos por el número base del NIT (HU #14757) y valen 0 si el NIT no tiene.
 /// </summary>
 public sealed record NitComparendosMetrics(
     Guid NitId,
