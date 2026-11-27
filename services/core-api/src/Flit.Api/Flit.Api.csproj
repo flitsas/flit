@@ -35,6 +35,8 @@
     <ProjectReference Include="..\..\..\core-notificaciones\src\Flit.Notificaciones.Grpc.Contracts\Flit.Notificaciones.Grpc.Contracts.csproj" />
     <!-- HU #14050 (Épica #14021): cliente gRPC de core-personanatural para leer por pull la solicitud radicada (RadicacionService). -->
     <ProjectReference Include="..\..\..\core-personanatural\src\Flit.PersonaNatural.Grpc.Contracts\Flit.PersonaNatural.Grpc.Contracts.csproj" />
+    <!-- HU #14762 (Feature #14760, ADR-0094): cliente gRPC de core-comparendos (métricas por NIT para el dashboard). -->
+    <ProjectReference Include="..\..\..\core-comparendos\src\Flit.Comparendos.Grpc.Contracts\Flit.Comparendos.Grpc.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -7,6 +7,7 @@ using Flit.Api.OpenApi;
 using Flit.Api.Notificaciones;
 using Flit.Api.Platform;
 using Flit.Api.RateLimiting;
+using Flit.Api.Comparendos;
 using Flit.Api.Consultas;
 using Flit.Api.PersonaNatural;
 using Flit.Api.Telemetry;
@@ -202,6 +203,7 @@ Flit.Api.Usuarios.UsuariosProductoExtensions.AddUsuariosProducto(builder.Service
 Flit.Api.Plataforma.Ai.ConfiguracionIaExtensions.AddConfiguracionIaDiagnostico(builder.Services); // ADR-0091: configuración de IA y llave sellada para Diagnóstico (gRPC)
 builder.Services.AddPersonaNaturalConsumidor(builder.Configuration); // Épica #14021 · HU #14050/#14051: crea los trámites del portal y devuelve su estado (apagado por defecto)
 builder.Services.AddCajaAnulacionOpciones(builder.Configuration); // ventana de anulación de la caja por organismo (rango y default)
+builder.Services.AddComparendosRemoto(builder.Configuration); // Feature #14760 · HU #14762: métricas por NIT de core-comparendos (apagado por defecto)
 builder.Services.AddPortalCaja(builder.Configuration); // Épica #14210 · HU #14461: administración de la caja del organismo desde el hub (apagado por defecto)
 
 var app = builder.Build();
