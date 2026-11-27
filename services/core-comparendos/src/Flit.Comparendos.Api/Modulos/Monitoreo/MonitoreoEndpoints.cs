@@ -40,12 +40,54 @@ public static class MonitoreoEndpoints
         g.MapGet("/nits", ListarNits).RequirePermiso(Permisos.MonitoreoVer);
         g.MapPost("/nits", CrearNit).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapPatch("/nits/{id:guid}", CambiarNit).RequirePermiso(Permisos.MonitoreoGestionar);
+        g.MapDelete("/nits/{id:guid}", EliminarNit).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapGet("/placas", ListarPlacas).RequirePermiso(Permisos.MonitoreoVer);
         g.MapPost("/placas", CrearPlacas).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapGet("/placas/plantilla", PlantillaPlacas).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapPost("/placas/archivo", CargarPlacas).RequirePermiso(Permisos.MonitoreoGestionar).DisableAntiforgery();
         g.MapPatch("/placas/{id:guid}", CambiarPlaca).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapGet("/{tipo}/{id:guid}/historial", Historial).RequirePermiso(Permisos.MonitoreoVer);
+
+        // HU #14767: el Admin FLIT gestiona los NITs de una empresa cliente sin depender de ella.
+        var admin = api.MapGroup("/admin/empresas/{empresa:guid}/monitoreo/nits").RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
+        admin.MapGet("", ListarNitsAdmin);
+        admin.MapPost("", CrearNitAdmin);
+        admin.MapPatch("/{id:guid}", CambiarNitAdmin);
+        admin.MapDelete("/{id:guid}", EliminarNitAdmin);
+    }
+
+    private static async Task<IResult> ListarNitsAdmin(Guid empresa, string? buscar, bool? activo, UsuarioActual usuario, ComparendosDb db, CancellationToken ct) =>
+        await ListarNits(empresa, buscar, activo, usuario, db, ct).ConfigureAwait(false);
+
+    private static async Task<IResult> CrearNitAdmin(Guid empresa, NuevoNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, IProductosHabilitados productos, CancellationToken ct)
+    {
+        if (!await productos.ComparendosHabilitadoAsync(empresa, ct).ConfigureAwait(false))
+            throw new ReglaException("PRODUCTO_NO_HABILITADO", "La empresa no tiene el producto Comparendos habilitado.");
+        return await CrearNitDe(empresa, pedido, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> CambiarNitAdmin(Guid empresa, Guid id, CambioNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
+        await CambiarNitDe(empresa, id, pedido, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
+
+    private static async Task<IResult> EliminarNitAdmin(Guid empresa, Guid id, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
+        await EliminarNitDe(empresa, id, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
+
+    private static async Task<IResult> EliminarNit(Guid id, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
+        await EliminarNitDe(usuario.EmpresaOperacion(), id, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// Baja lógica (HU #14767): el NIT queda inactivo y con fecha de eliminación; deja de consultarse y de listarse, y los comparendos
+    /// que ya tiene (su historial) no se tocan. Eliminar uno ya eliminado responde 404.
+    /// </summary>
+    private static async Task<IResult> EliminarNitDe(Guid tenant, Guid id, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct)
+    {
+        var nit = await db.IdentificacionesMonitoreadas.FirstOrDefaultAsync(n => n.Id == id && n.TenantId == tenant && n.EliminadoEn == null, ct).ConfigureAwait(false)
+            ?? throw ReglaException.NoEncontrado("El NIT");
+        var ahora = reloj.Ahora;
+        auditoria.Registrar(tenant, "identificacion_monitoreada", nit.Id, "ELIMINAR", new CambioCampo("activo", nit.Activo, false), new CambioCampo("eliminado_en", null, ahora));
+        (nit.Activo, nit.EliminadoEn, nit.ActualizadoEn, nit.ActualizadoPor) = (false, ahora, ahora, usuario.Id);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.NoContent();
     }
 
     /// <summary>Historial de un NIT o una placa (§7.12): quién lo registró, activó o desactivó y cuándo.</summary>
@@ -74,7 +116,7 @@ public static class MonitoreoEndpoints
     private static async Task<IResult> ListarNits(Guid? empresa, string? buscar, bool? activo, UsuarioActual usuario, ComparendosDb db, CancellationToken ct)
     {
         var tenant = usuario.EmpresaLectura(empresa);
-        var q = db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.TenantId == tenant);
+        var q = db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.TenantId == tenant && n.EliminadoEn == null);
         if (activo is { } a)
             q = q.Where(n => n.Activo == a);
         if (!string.IsNullOrWhiteSpace(buscar))
@@ -92,9 +134,12 @@ public static class MonitoreoEndpoints
         return Results.Ok(lista.Select(n => ANit(n) with { ComparendosActivos = activos.GetValueOrDefault(n.Id), ConsultaAutomatica = automatica && n.ConsultaContratoApi }));
     }
 
-    private static async Task<IResult> CrearNit(NuevoNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct)
+    private static async Task<IResult> CrearNit(NuevoNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
+        await CrearNitDe(usuario.EmpresaOperacion(), pedido, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
+
+    private static async Task<IResult> CrearNitDe(Guid tenant, NuevoNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct)
     {
-        var tenant = usuario.EmpresaOperacion();
+        ArgumentNullException.ThrowIfNull(pedido);
         var tipo = Enum.TryParse<TipoDocumento>(pedido.TipoDocumento ?? "NIT", ignoreCase: true, out var t) && Enum.IsDefined(t)
             ? t
             : throw new ReglaException("TIPO_DOCUMENTO_INVALIDO", "El tipo de documento no está en el catálogo (CC, TI, CE, NIT, PA, CD, RC, CV).");
@@ -117,8 +162,18 @@ public static class MonitoreoEndpoints
                 throw new ReglaException("DOCUMENTO_INVALIDO", "Escribe un número de documento válido.");
         }
 
-        if (await db.IdentificacionesMonitoreadas.AnyAsync(n => n.TenantId == tenant && n.TipoDocumento == tipo && n.NumeroBase == numero, ct).ConfigureAwait(false))
+        var previo = await db.IdentificacionesMonitoreadas.FirstOrDefaultAsync(n => n.TenantId == tenant && n.TipoDocumento == tipo && n.NumeroBase == numero, ct).ConfigureAwait(false);
+        if (previo is { EliminadoEn: null })
             throw ReglaException.Conflicto("YA_MONITOREADO", $"{tipo} {numero} ya está registrado. Si está inactivo, actívalo.");
+        if (previo is not null)
+        {
+            // Estaba dado de baja: se reactiva la misma fila (conserva su historial de comparendos).
+            var titular = string.IsNullOrWhiteSpace(pedido.NombreTitular) ? previo.NombreTitular : pedido.NombreTitular.Trim();
+            auditoria.Registrar(tenant, "identificacion_monitoreada", previo.Id, "CREAR", new CambioCampo("numero", null, $"{tipo} {numero}"), new CambioCampo("titular", previo.NombreTitular, titular));
+            (previo.Activo, previo.EliminadoEn, previo.NombreTitular, previo.ActualizadoEn, previo.ActualizadoPor) = (true, null, titular, reloj.Ahora, usuario.Id);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return Results.Created($"{Program.Prefijo}/monitoreo/nits/{previo.Id}", ANit(previo));
+        }
 
         var nit = new IdentificacionMonitoreada
         {
@@ -138,10 +193,13 @@ public static class MonitoreoEndpoints
         return Results.Created($"{Program.Prefijo}/monitoreo/nits/{nit.Id}", ANit(nit));
     }
 
-    private static async Task<IResult> CambiarNit(Guid id, CambioNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct)
+    private static async Task<IResult> CambiarNit(Guid id, CambioNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
+        await CambiarNitDe(usuario.EmpresaOperacion(), id, pedido, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
+
+    private static async Task<IResult> CambiarNitDe(Guid tenant, Guid id, CambioNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct)
     {
-        var tenant = usuario.EmpresaOperacion();
-        var nit = await db.IdentificacionesMonitoreadas.FirstOrDefaultAsync(n => n.Id == id && n.TenantId == tenant, ct).ConfigureAwait(false)
+        ArgumentNullException.ThrowIfNull(pedido);
+        var nit = await db.IdentificacionesMonitoreadas.FirstOrDefaultAsync(n => n.Id == id && n.TenantId == tenant && n.EliminadoEn == null, ct).ConfigureAwait(false)
             ?? throw ReglaException.NoEncontrado("El NIT");
         var nombre = pedido.NombreTitular is null ? nit.NombreTitular : (string.IsNullOrWhiteSpace(pedido.NombreTitular) ? null : pedido.NombreTitular.Trim());
         var activo = pedido.Activo ?? nit.Activo;
