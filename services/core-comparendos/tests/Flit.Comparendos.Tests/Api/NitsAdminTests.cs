@@ -157,4 +157,79 @@ public sealed class NitsAdminTests(ApiConProductos api) : IClassFixture<ApiConPr
         (await cliente.PatchAsJsonAsync(Ruta(empresa, id), new { activo = false }, Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await cliente.DeleteAsync(Ruta(empresa, id), Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
+
+    private async Task<(Guid Empresa, string Nit, Guid Id)> EmpresaConNitAsync(bool reportes = false)
+    {
+        var empresa = await ComparendosDePrueba.EmpresaAsync(api, reportes: reportes);
+        var nit = NitNuevo();
+        var id = (await LeerAsync(await Super.PostAsJsonAsync(Ruta(empresa), new { numero = nit }, Ct))).GetProperty("id").GetGuid();
+        return (empresa, nit, id);
+    }
+
+    private static object Representante(Guid nitId) => new
+    {
+        alcance = "Identificacion",
+        identificacionMonitoreadaId = nitId,
+        tipoDocumento = "CC",
+        numeroDocumento = "52123456",
+        nombres = "María Gómez",
+        cargo = "Representante legal",
+    };
+
+    [Fact]
+    public async Task HU14767_NoSeAsignaRepresentanteAUnNitEliminado()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, _, id) = await EmpresaConNitAsync();
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.RepresentantesVer, Permisos.RepresentantesGestionar]));
+        (await Super.DeleteAsync(Ruta(empresa, id), Ct)).EnsureSuccessStatusCode();
+
+        var r = await cliente.PostAsJsonAsync("/api/v1/comparendos/representantes", Representante(id), Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task HU14767_NoSeMarcaConsultaPorApiEnUnNitEliminado()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, _, id) = await EmpresaConNitAsync();
+        var ruta = $"/api/v1/comparendos/admin/empresas/{empresa}/nits/{id}/consulta-contrato";
+        (await Super.PutAsJsonAsync(ruta, new { activo = true }, Ct)).EnsureSuccessStatusCode();
+        (await Super.DeleteAsync(Ruta(empresa, id), Ct)).EnsureSuccessStatusCode();
+
+        (await Super.PutAsJsonAsync(ruta, new { activo = false }, Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task HU14767_ElNitEliminadoNoSaleEnElFiltroDeReportesNiEnElCatalogoDeConsultas()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, nit, id) = await EmpresaConNitAsync(reportes: true);
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ReportesVer, Permisos.ReportesConsultas]));
+        (await cliente.GetStringAsync("/api/v1/comparendos/reportes/nits", Ct)).Should().Contain(nit);
+        (await cliente.GetStringAsync("/api/v1/comparendos/reportes/consultas/fields", Ct)).Should().Contain(nit);
+
+        (await Super.DeleteAsync(Ruta(empresa, id), Ct)).EnsureSuccessStatusCode();
+
+        (await cliente.GetStringAsync("/api/v1/comparendos/reportes/nits", Ct)).Should().NotContain(nit);
+        (await cliente.GetStringAsync("/api/v1/comparendos/reportes/consultas/fields", Ct)).Should().NotContain(nit);
+    }
+
+    [Fact]
+    public async Task HU14767_ReactivarUnNitEliminado_ConservaRepresentanteYConsultaPorApi()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, nit, id) = await EmpresaConNitAsync();
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.RepresentantesVer, Permisos.RepresentantesGestionar]));
+        (await cliente.PostAsJsonAsync("/api/v1/comparendos/representantes", Representante(id), Ct)).EnsureSuccessStatusCode();
+        (await Super.PutAsJsonAsync($"/api/v1/comparendos/admin/empresas/{empresa}/nits/{id}/consulta-contrato", new { activo = true }, Ct)).EnsureSuccessStatusCode();
+        (await Super.DeleteAsync(Ruta(empresa, id), Ct)).EnsureSuccessStatusCode();
+
+        (await Super.PostAsJsonAsync(Ruta(empresa), new { numero = nit }, Ct)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var fila = await api.EnDbAsync(db => db.IdentificacionesMonitoreadas.SingleAsync(n => n.Id == id, Ct));
+        (fila.Activo, fila.EliminadoEn, fila.ConsultaContratoApi).Should().Be((true, null, true));
+        (await api.EnDbAsync(db => db.RepresentantesLegales.CountAsync(x => x.IdentificacionMonitoreadaId == id && x.Activo, Ct))).Should().Be(1);
+    }
 }
