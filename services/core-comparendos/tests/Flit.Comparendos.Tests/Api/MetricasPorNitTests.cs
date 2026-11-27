@@ -1,5 +1,8 @@
 using Flit.Comparendos.Api.Modulos.Reportes;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Grpc.V1;
 using FluentAssertions;
@@ -158,6 +161,34 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
         (vacia.CantidadResoluciones, vacia.ValorResoluciones).Should().Be((0, "0.00"), "la resolución sin NIT no se asigna a ninguna tarjeta");
         var deOtra = await ListarAsync(otra);
         (deOtra.Nits.Single().CantidadResoluciones, deOtra.Nits.Single().ValorResoluciones).Should().Be((1, "9999.00"));
+    }
+
+    [Fact]
+    public async Task HU14758_TarjetaYListado_CuentanLoMismo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var otra = await EmpresaAsync(api);
+        var vigente = Nit(empresa, "900777111", "VIGENTE S.A.S.", 4);
+        var eliminado = Nit(empresa, "900777222", "ELIMINADO S.A.S.", activo: false, eliminadoEn: DateTimeOffset.UtcNow);
+        var ajeno = Nit(otra, "900777333", "AJENO S.A.S.");
+        // Sin IdentificacionMonitoreadaId: lo que cuenta la tarjeta es NitConsultado == NumeroBase.
+        await GuardarAsync(vigente, eliminado, ajeno,
+            Resol(empresa, "L-1", "900777111", 100m), Resol(empresa, "L-2", "900777111", 200m),
+            Resol(empresa, "L-3", "900777222", 300m), Resol(otra, "L-4", "900777333", 400m));
+        var lector = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer]));
+
+        async Task<int> TotalAsync(Guid id)
+        {
+            var r = await lector.GetAsync($"/api/v1/comparendos/comparendos/resoluciones?nit={id}", Ct);
+            r.EnsureSuccessStatusCode();
+            return (await r.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("total").GetInt32();
+        }
+
+        var tarjeta = (await ListarAsync(empresa)).Nits.Single(n => n.Nit == "900777111-4");
+        (await TotalAsync(vigente.Id)).Should().Be(tarjeta.CantidadResoluciones).And.Be(2);
+        (await TotalAsync(eliminado.Id)).Should().Be(0, "un NIT eliminado no tiene tarjeta ni listado");
+        (await TotalAsync(ajeno.Id)).Should().Be(0, "el NIT de otra empresa no resuelve");
     }
 
     private static Resolucion Resol(Guid empresa, string numero, string? nit, decimal valor) =>
