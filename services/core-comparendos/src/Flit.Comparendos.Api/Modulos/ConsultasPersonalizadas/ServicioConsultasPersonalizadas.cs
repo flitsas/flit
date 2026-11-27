@@ -507,7 +507,7 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         var t = alcance.Tenant;
         var propios = db.Comparendos.AsNoTracking().Where(c => t == null || c.TenantId == t);
 
-        var nits = (await db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => t == null || n.TenantId == t)
+        var nits = (await db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.EliminadoEn == null && (t == null || n.TenantId == t))
                 .Select(n => new { n.Id, n.NumeroBase, n.DigitoVerificacion, n.NombreTitular }).ToListAsync(ct).ConfigureAwait(false))
             .Select(n => new QueryFieldOptionDto(n.Id.ToString(),
                 $"{(n.DigitoVerificacion is { } dv ? $"{n.NumeroBase}-{dv}" : n.NumeroBase)}{(n.NombreTitular is { Length: > 0 } nombre ? $" — {nombre}" : string.Empty)}"))
