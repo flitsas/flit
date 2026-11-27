@@ -1,9 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
+import { buttonClass } from "@flit/ui/Button";
 import { UiStateBoundary } from "@flit/ui/UiStateBoundary";
 import { fetchComparendosMetrics } from "@/lib/api/analytics";
+import { listMyApps, type MyApp } from "@/lib/api/platform";
+import {
+  RUTA_BANDEJA_COMPARENDOS,
+  RUTA_RESOLUCIONES_COMPARENDOS,
+  baseComparendos,
+  urlComparendos,
+} from "@/lib/comparendos/destinos";
 import { ApiError } from "@/lib/api/types";
 import type { ComparendosMetricsResponse, ComparendosNitMetric } from "@/lib/api/types";
 import { formatCOP } from "@/lib/format/currency";
@@ -19,6 +27,7 @@ import { PanelInicio } from "./PanelInicio";
 type Estado = "loading" | "ready" | "error";
 
 const MSG_ERROR = "No se pudo cargar la información de comparendos.";
+const MSG_PRODUCTO_NO_DISPONIBLE = "Comparendos aún no está disponible para tu cuenta.";
 const MSG_NO_DISPONIBLE = "Comparendos no está disponible por ahora. Intenta de nuevo en unos minutos.";
 
 export interface EstadoComparendosNitProps {
@@ -34,11 +43,47 @@ interface SeccionProps {
   etiquetaValor: string;
   etiquetaTotal: string;
   valorDe: (m: ComparendosNitMetric) => number;
+  /** Enlace de «Más información» (HU #14765); `null` si Comparendos no está disponible para el usuario. */
+  hrefDe: (m: ComparendosNitMetric) => string | null;
+  /** Cuándo el botón se queda deshabilitado, ya sabido (no mientras se consulta `me/apps`). */
+  productoListo: boolean;
   totalDe: (m: ComparendosNitMetric) => number;
   items: ComparendosNitMetric[];
   estado: Estado;
   error?: string;
   onRetry: () => void;
+}
+
+function MasInformacion({ href, razonSocial, explicar }: { href: string | null; razonSocial: string; explicar: boolean }) {
+  const idMotivo = useId();
+  if (href) {
+    return (
+      <a
+        href={href}
+        className={`${buttonClass({ variant: "primary", size: "sm" })} mt-2 self-start`}
+        aria-label={`Más información de ${razonSocial}`}
+      >
+        Más información
+      </a>
+    );
+  }
+  return (
+    <div className="mt-2 flex flex-col items-start gap-1">
+      <button
+        type="button"
+        disabled
+        aria-describedby={explicar ? idMotivo : undefined}
+        className={buttonClass({ variant: "primary", size: "sm" })}
+      >
+        Más información
+      </button>
+      {explicar && (
+        <p id={idMotivo} className="text-xs text-[color:var(--di-text-tertiary)]">
+          {MSG_PRODUCTO_NO_DISPONIBLE}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function SeccionNit({
@@ -49,6 +94,8 @@ function SeccionNit({
   etiquetaValor,
   etiquetaTotal,
   valorDe,
+  hrefDe,
+  productoListo,
   totalDe,
   items,
   estado,
@@ -88,6 +135,7 @@ function SeccionNit({
                   <dd className="font-semibold">{totalDe(m)}</dd>
                 </div>
               </dl>
+              <MasInformacion href={hrefDe(m)} razonSocial={m.businessName} explicar={productoListo} />
             </li>
           ))}
         </ul>
@@ -102,6 +150,10 @@ export function EstadoComparendosNit({ tenantId }: EstadoComparendosNitProps) {
   const [error, setError] = useState<string>();
   const [reloadKey, setReloadKey] = useState(0);
   const retry = useCallback(() => setReloadKey((k) => k + 1), []);
+  // HU #14765 — host de Comparendos desde me/apps; solo se pide cuando hay secciones que mostrar. `null` = aún no se sabe.
+  const [apps, setApps] = useState<MyApp[] | null>(null);
+  const [appsListas, setAppsListas] = useState(false);
+  const hayModulo = estado === "ready" && datos?.moduleEnabled === true;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -121,6 +173,18 @@ export function EstadoComparendosNit({ tenantId }: EstadoComparendosNitProps) {
     return () => controller.abort();
   }, [tenantId, reloadKey]);
 
+  useEffect(() => {
+    if (!hayModulo) return;
+    let vigente = true;
+    listMyApps()
+      .then((lista) => vigente && setApps(lista))
+      .catch(() => vigente && setApps(null))
+      .finally(() => vigente && setAppsListas(true));
+    return () => {
+      vigente = false;
+    };
+  }, [hayModulo]);
+
   // Módulo apagado: ni secciones ni títulos.
   if (estado === "ready" && datos && !datos.moduleEnabled) return null;
 
@@ -134,6 +198,9 @@ export function EstadoComparendosNit({ tenantId }: EstadoComparendosNitProps) {
   }
 
   const items = datos?.items ?? [];
+  const base = baseComparendos(apps);
+  const hrefA = (ruta: string) => (m: ComparendosNitMetric) =>
+    base ? urlComparendos(base, ruta, m.nitId, tenantId) : null;
   return (
     <>
       <SeccionNit
@@ -144,6 +211,8 @@ export function EstadoComparendosNit({ tenantId }: EstadoComparendosNitProps) {
         etiquetaValor="Valor comparendos:"
         etiquetaTotal="Total comparendos:"
         valorDe={(m) => m.comparendosValue}
+        hrefDe={hrefA(RUTA_BANDEJA_COMPARENDOS)}
+        productoListo={appsListas}
         totalDe={(m) => m.comparendosCount}
         items={items}
         estado={estado}
@@ -158,6 +227,8 @@ export function EstadoComparendosNit({ tenantId }: EstadoComparendosNitProps) {
         etiquetaValor="Valor resoluciones:"
         etiquetaTotal="Total resoluciones:"
         valorDe={(m) => m.resolutionsValue}
+        hrefDe={hrefA(RUTA_RESOLUCIONES_COMPARENDOS)}
+        productoListo={appsListas}
         totalDe={(m) => m.resolutionsCount}
         items={items}
         estado={estado}
