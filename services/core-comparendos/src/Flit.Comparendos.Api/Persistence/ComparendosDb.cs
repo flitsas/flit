@@ -44,6 +44,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<ConfiguracionConsultaCanal> ConfiguracionConsultaCanales => Set<ConfiguracionConsultaCanal>();
     public DbSet<Comparendo> Comparendos => Set<Comparendo>();
     public DbSet<ComparendoFuente> ComparendoFuentes => Set<ComparendoFuente>();
+    public DbSet<Resolucion> Resoluciones => Set<Resolucion>();
     public DbSet<ComparendoCambio> ComparendoCambios => Set<ComparendoCambio>();
     public DbSet<TimelineEvento> Timeline => Set<TimelineEvento>();
     public DbSet<CicloIngesta> CiclosIngesta => Set<CicloIngesta>();
@@ -416,6 +417,22 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => new { x.TenantId, x.Canal, x.PlacaMonitoreadaId, x.MunicipioCodigo }).HasFilter("presente")
                 .HasDatabaseName("ix_comparendo_fuente_presentes_placa");
             e.HasOne<Comparendo>().WithMany().HasForeignKey(x => x.ComparendoId);
+        });
+        m.Entity<Resolucion>(e =>
+        {
+            e.ToTable("resolucion", t => t.HasCheckConstraint("ck_resolucion_valor_no_negativo", "valor_total IS NULL OR valor_total >= 0"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Numero).HasMaxLength(60);
+            e.Property(x => x.IdResolucionFuente).HasMaxLength(60);
+            e.Property(x => x.TipoResolucion).HasMaxLength(60);
+            e.Property(x => x.NitConsultado).HasMaxLength(20);
+            e.Property(x => x.NumeroComparendo).HasMaxLength(60);
+            e.Property(x => x.EstadoFuente).HasMaxLength(120);
+            e.Property(x => x.Secretaria).HasMaxLength(250);
+            e.HasIndex(x => new { x.TenantId, x.Numero }).IsUnique().HasDatabaseName("ux_resolucion_tenant_numero");
+            e.HasIndex(x => new { x.TenantId, x.NitConsultado });
+            e.HasIndex(x => x.ComparendoId);
+            e.HasOne<Comparendo>().WithMany().HasForeignKey(x => x.ComparendoId).OnDelete(DeleteBehavior.Restrict);
         });
         m.Entity<ComparendoCambio>(e =>
         {
