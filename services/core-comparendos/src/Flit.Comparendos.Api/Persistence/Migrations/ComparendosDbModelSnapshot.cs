@@ -2772,6 +2772,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("smallint")
                         .HasColumnName("digito_verificacion");
 
+                    b.Property<DateTimeOffset?>("EliminadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("eliminado_en");
+
                     b.Property<string>("NombreTitular")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
