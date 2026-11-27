@@ -79,6 +79,13 @@ public static partial class DashboardActiveModulesEndpoints
         CancellationToken ct,
         [FromQuery] Guid? tenantId = null)
     {
+        // Las tarjetas son del dashboard Gestor/SuperAdmin; el OT tiene su propio dashboard (frontend: isOtUser). Se niega en backend.
+        if (EsUsuarioDeOrganismo(httpContext.User))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Forbidden",
+                detail: "Las métricas de comparendos por NIT no están disponibles para organismos de tránsito.");
+        }
+
         if (!TryResolveConcreteTenant(httpContext.User, tenantId, out var tenant, out var error))
             return error!;
 
@@ -96,6 +103,20 @@ public static partial class DashboardActiveModulesEndpoints
                 detail: "No se pudieron consultar las métricas de comparendos. Intenta de nuevo en unos minutos.",
                 extensions: new Dictionary<string, object?> { ["code"] = ComparendosUnavailableCode });
         }
+    }
+
+    /// <summary>
+    /// Misma señal que <c>isOtUser</c> del frontend (decide <c>OtDashboard</c> vs <c>GestorDashboard</c>): rol <c>ot_admin</c> o
+    /// claim <c>entity_type</c> = TRANSIT_OFFICE (cubre Operador OT, Gestor OT y cualquier otro rol del organismo). SuperAdmin nunca.
+    /// </summary>
+    private static bool EsUsuarioDeOrganismo(ClaimsPrincipal user)
+    {
+        if (user.IsInRole(AdminAuthorization.SuperAdminRole))
+            return false;
+
+        return user.Claims.Any(c =>
+            (c.Type == AdminAuthorization.RoleClaimType && string.Equals(c.Value, AdminAuthorization.OtAdminRole, StringComparison.OrdinalIgnoreCase))
+            || (c.Type == AdminAuthorization.EntityTypeClaimType && string.Equals(c.Value, AdminAuthorization.TransitOfficeEntityType, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>

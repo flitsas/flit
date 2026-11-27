@@ -157,6 +157,22 @@ public sealed class ComparendosMetricsTests : IClassFixture<ComparendosMetricsTe
         _host.Cliente.Llamadas.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("ot_admin", false)]
+    [InlineData("operador_ot", true)]
+    [InlineData("gestor_ot", true)]
+    public async Task HU14762_UsuarioDeOrganismoDeTransito_Recibe403_SinLlamarAComparendos(string rol, bool porEntidad)
+    {
+        var token = porEntidad
+            ? TestTokenFactory.CreateTokenWithPermissions(rol, Empresa, "TRANSIT_OFFICE", "dashboard.read")
+            : TestTokenFactory.CreateOtAdminToken(Empresa, rol);
+
+        var (status, _) = await GetAsync(Url, token);
+
+        status.Should().Be(HttpStatusCode.Forbidden);
+        _host.Cliente.Llamadas.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task AC4_ComparendosNoDisponible_ErrorControlado503_ConCodigoEstable()
     {
@@ -222,6 +238,22 @@ public sealed class ComparendosMetricsTests : IClassFixture<ComparendosMetricsTe
     }
 
     [Fact]
+    public async Task HU14762_ClienteGrpc_LaCancelacionDelRequest_NoSeConvierteEnNoDisponible()
+    {
+        var grpc = Substitute.For<ComparendosService.ComparendosServiceClient>();
+        grpc.ListarMetricasPorNitAsync(Arg.Any<ListarMetricasPorNitRequest>(), Arg.Any<Metadata>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new AsyncUnaryCall<ListarMetricasPorNitResponse>(
+                Task.FromException<ListarMetricasPorNitResponse>(new RpcException(new Status(StatusCode.Cancelled, "x"))),
+                Task.FromResult(new Metadata()), () => new Status(StatusCode.Cancelled, "x"), () => new Metadata(), () => { }));
+        var logger = new ListaLogger();
+
+        var act = () => new GrpcComparendosMetricsClient(grpc, logger).ListByNitAsync(Empresa, TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<RpcException>().Where(e => e.StatusCode == StatusCode.Cancelled);
+        logger.Entradas.Should().BeEmpty("la cancelación del propio request no es una caída de comparendos");
+    }
+
+    [Fact]
     public async Task AC4_SinDireccionDeComparendos_ElClienteQuedaApagado_YResponde503Controlado()
     {
         var servicios = new ServiceCollection();
@@ -249,6 +281,18 @@ public sealed class ComparendosMetricsTests : IClassFixture<ComparendosMetricsTe
         servicios.AddComparendosRemoto(config);
 
         servicios.Any(d => d.ServiceType == typeof(IComparendosMetricsClient) && d.ImplementationType == typeof(GrpcComparendosMetricsClient)).Should().BeTrue();
+    }
+
+    private sealed class ListaLogger : Microsoft.Extensions.Logging.ILogger<GrpcComparendosMetricsClient>
+    {
+        public List<string> Entradas { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entradas.Add(formatter(state, exception));
     }
 
     private static AsyncUnaryCall<ListarMetricasPorNitResponse> Llamada(ListarMetricasPorNitResponse r) =>

@@ -65,7 +65,7 @@ internal sealed partial class GrpcComparendosMetricsClient(ComparendosService.Co
                 cancellationToken: cancellationToken).ResponseAsync.ConfigureAwait(false);
             return Map(response);
         }
-        catch (RpcException ex)
+        catch (RpcException ex) when (ex.StatusCode != StatusCode.Cancelled)
         {
             // Sin datos de la empresa ni de la respuesta en el log: solo el estado de la llamada.
             LogRpcFailure(logger, ex.StatusCode);
