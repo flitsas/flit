@@ -99,6 +99,12 @@ message ComparendoDeFuente {
   optional string valor_total = 18;
   optional string estado_fuente = 19;
   optional string foto_evidencia_url = 20;
+  // Resolución que sigue al comparendo (HU #14756, aditivo; solo Verifik SIMIT la trae). Ausentes si la multa no tiene
+  // resolución. tipo_resolucion es el id del tipo tal como lo da la fuente; fecha_resolucion AAAA-MM-DD.
+  optional string numero_resolucion = 21;
+  optional string id_resolucion = 22;
+  optional string tipo_resolucion = 23;
+  optional string fecha_resolucion = 24;
 }
 
 message ResultadoParcialFuente {

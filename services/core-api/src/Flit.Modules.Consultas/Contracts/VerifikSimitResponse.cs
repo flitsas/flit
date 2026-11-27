@@ -88,6 +88,20 @@ public sealed class VerifikSimitMulta
     [JsonPropertyName("numeroComparendo")]
     public string? NumeroComparendo { get; set; }
 
+    // HU #14756: datos de la resolución que sigue al comparendo. Solo los lee core-consultas (producto Comparendos);
+    // el chequeo de multas de Trámites los ignora. Tolerantes: Verifik los manda como texto o como número.
+    [JsonPropertyName("numeroResolucion")]
+    [JsonConverter(typeof(RuntTolerantStringConverter))]
+    public string? NumeroResolucion { get; set; }
+
+    [JsonPropertyName("idResolucion")]
+    [JsonConverter(typeof(RuntTolerantStringConverter))]
+    public string? IdResolucion { get; set; }
+
+    [JsonPropertyName("idTipoResolucion")]
+    [JsonConverter(typeof(RuntTolerantStringConverter))]
+    public string? IdTipoResolucion { get; set; }
+
     [JsonPropertyName("estadoComparendo")]
     public string? EstadoComparendo { get; set; }
 
