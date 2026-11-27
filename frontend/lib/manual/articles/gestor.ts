@@ -107,9 +107,6 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "secretaria de transito matricula",
       "el runt no reporta el organismo",
       "vehiculo con placa asignada",
-      "numero de serie",
-      "vehiculo ya matriculado",
-      "ir a traspaso",
     ],
     summary: "Guía paso a paso para iniciar un trámite desde el módulo Trámites.",
     blocks: [
@@ -123,7 +120,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         ],
         bullets: [
           "Ten a mano documentos de identidad de las partes (vendedor, comprador, mandante, etc.).",
-          "Para traspaso: placa del vehículo. Para matrícula: VIN (17 caracteres) o número de serie (6 a 16 letras y números).",
+          "Para traspaso: placa del vehículo. Para matrícula: VIN.",
           "Verifica conexión estable: consultas RUNT/SIMIT pueden bloquear pasos si fallan.",
         ],
       },
@@ -135,9 +132,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Abre Trámites desde el dock inferior.",
           "Pulsa «Nuevo trámite». Antes de continuar debes aceptar los Términos y Condiciones (casilla con enlace al documento vigente); la aceptación queda registrada con el trámite.",
           "El sistema crea una instancia en estado Borrador y te lleva al asistente; el tipo de trámite se elige dentro del paso 1.",
-          "En matrícula, el campo «Número VIN» acepta un VIN de 17 caracteres o un número de serie de 6 a 16 letras y números. Si escribes una serie, debajo verás «Se consultará como número de serie.». Con menos de 6 caracteres aparece «Ingresa un VIN de 17 caracteres o un número de serie de 6 a 16.».",
-          "Si el RUNT o FLIT reportan que el vehículo ya está matriculado, sale el aviso «Vehículo ya matriculado» con el organismo de tránsito y la fecha de registro. Puedes pulsar «Cancelar» (el trámite sigue bloqueado) o «Ir a traspaso», que abre un traspaso nuevo desde cero. La opción de forzar la matrícula es solo del Admin FLIT.",
-          "En matrícula, después de consultar el VIN, la tarjeta «Organismo de Tránsito y Radicación» indica dónde se radica. Si el vehículo no tiene placa, escoge la secretaría y el dígito de preasignación. En motos y clases equivalentes (motocicleta, cuatrimoto, cuadriciclo, ciclomotor, motocarro, mototriciclo y tricimoto) la preferencia dice «Inicia en N»; en las demás clases, y mientras no hayas escogido la clase, dice «Termina en N». Si ya tiene placa y el RUNT reporta su organismo, ambos se muestran sin poder cambiarlos. Si tiene placa pero el RUNT no reporta el organismo, verás «El RUNT no reporta el organismo de tránsito del vehículo» y debes escoger la secretaría para poder continuar.",
+          "En matrícula, después de consultar el VIN, la tarjeta «Organismo de Tránsito y Radicación» indica dónde se radica. Si el vehículo no tiene placa, escoge la secretaría y el dígito de preasignación. Si ya tiene placa y el RUNT reporta su organismo, ambos se muestran sin poder cambiarlos. Si tiene placa pero el RUNT no reporta el organismo, verás «El RUNT no reporta el organismo de tránsito del vehículo» y debes escoger la secretaría para poder continuar.",
           "Completa cada paso que el servidor expone: actores, datos del vehículo, consultas externas (RUNT, SIMIT, RUES…), adjuntos, validación de identidad si aplica.",
           "Revisa los bloqueos en la barra del asistente. Solo cuando estén resueltos podrás firmar o radicar.",
         ],
@@ -195,6 +190,13 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Si el organismo recibe los trámites por Quipux, al enviar verás «¡Trámite enviado!» y el aviso «El trámite quedó en cola para radicarse por Quipux ante el organismo de tránsito». El trámite sigue en Preparado mientras la plataforma lo radica en Quipux, y cambia de estado cuando Quipux lo confirma. No tienes que volver a enviarlo; si pasa mucho tiempo sin cambiar, repórtalo a soporte.",
           "Haz seguimiento desde el listado (búsqueda por radicado, placa o VIN) o pregúntale a DR. FLIT.",
         ],
+        callouts: [
+          {
+            variant: "info",
+            title: "Si el expediente tarda en generarse",
+            text: "Al enviar, la plataforma genera el expediente consolidado (FUR y documentos). Si tarda o falla por un problema momentáneo, el trámite se envía igual al organismo y verás «Trámite enviado al OT. El expediente consolidado se está generando y estará disponible en unos minutos.». No tienes que volver a enviarlo. Si en cambio falta un documento obligatorio, verás «No se puede radicar: Expediente incompleto» con lo que falta, y el trámite no se envía hasta que lo cargues.",
+          },
+        ],
       },
     ],
   },
@@ -214,6 +216,9 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "necesito para",
       "matricula documentos",
       "traspaso documentos",
+      "otros documentos",
+      "varios archivos",
+      "eliminar documento",
     ],
     summary: "Cómo conocer los documentos exigidos, dónde cargarlos y buenas prácticas.",
     blocks: [
@@ -242,6 +247,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         paragraphs: [
           "Usa el paso Documentos del asistente para subir cada archivo. Formatos típicos: PDF, JPG, PNG.",
           "Un nombre descriptivo ayuda al revisor del organismo. Evita fotos borrosas o PDFs protegidos con contraseña.",
+          "En casi todas las casillas cabe un solo archivo: «Reemplazar archivo» cambia el que había por el nuevo.",
+          "Las casillas «Otro» y «Anexos generales» admiten varios archivos. Cada archivo aparece en su propia fila, con su fecha, el ojo para verlo y «Eliminar». Para sumar uno, pulsa «Agregar otro documento»: el nuevo se añade y los anteriores se quedan. Si cargaste uno por error, elimínalo en su fila; agregar el correcto no lo quita. Todos los archivos de estas casillas van en el consolidado que recibe el organismo.",
           "Impronta: si tu compañía tiene deshabilitada la generación de improntas, el sistema no la genera ni ofrece «Generar impronta». En la casilla de la impronta verás «Cargue la impronta; no se genera automáticamente» y debes adjuntarla tú. Si es obligatoria, no podrás radicar hasta cargarla.",
         ],
         callouts: [
@@ -259,6 +266,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Documento ilegible → vuelve a escanear o fotografiar con buena luz.",
           "Persona equivocada en el mandato → verifica actores antes de adjuntar.",
           "Falta un obligatorio → el asistente bloquea el avance hasta que lo completes.",
+          "El organismo rechazó un archivo de «Otro» → en la subsanación, elimina el archivo errado en su fila y agrega el corregido; si solo agregas el nuevo, el errado sigue en el expediente.",
         ],
       },
     ],
@@ -293,8 +301,6 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         bullets: [
           "Desde el wizard, en el paso de identidad, se invita a cada parte: el enlace de validación le llega por correo.",
           "El enlace de captura le llega a la persona por correo; la pantalla no lo muestra ni se puede copiar. Si no le llegó, usa «Reenviar validación».",
-          "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Reenviar validación», dentro del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada.",
-          "En el detalle de cada sesión ves el «ID de Verify» y la «Referencia en Verify» (el número del trámite que se le envía al proveedor), cada uno con su botón de copiar y una línea que explica qué es: el ID de Verify identifica la validación en el proveedor y sirve para buscarla allá; la referencia es el ID del trámite que FLIT le envía al crearla (sin trámite no hay). Sirven para dar soporte con el proveedor.",
           "La persona completa el flujo biométrico en el dispositivo indicado.",
           "El estado vuelve al trámite: pendiente, aprobado, rechazado o vencido.",
           "Con todas las identidades aprobadas, el wizard puede quitar el bloqueo correspondiente.",
@@ -352,21 +358,31 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "subsanacion",
       "entregado",
       "anulado",
+      "modificaciones del tramite",
+      "expediente",
+      "trazabilidad",
+      "reenviar validacion",
+      "reenviar validacion de identidad",
+      "copiar enlace",
+      "corregir correo",
+      "no le llego el correo",
+      "copropietarios",
     ],
     summary:
-      "Cómo encontrar un trámite (radicado, placa, VIN, filtros), qué significa cada estado y qué hacer en cada uno.",
+      "Cómo encontrar un trámite (radicado, placa, VIN, filtros), qué significa cada estado, qué hacer en cada uno y cómo reenviar la validación de identidad a quien falta por firmar.",
     blocks: [
       {
         id: "buscar",
         title: "1. Buscar en el listado",
         paragraphs: [
-          "En Trámites, la barra «Radicado, placa o VIN · varios con coma» busca en el servidor sobre todo el universo de tu compañía, no solo sobre la página visible. El radicado casa exacto (con o sin prefijo: FT1-0000012 o solo 12); placa, VIN, nombre o documento de las partes, organismo y compañía casan por texto parcial. Para buscar varios a la vez, sepáralos con coma (por ejemplo «AAA111, BBB222» o «FT1-0000012, FT1-0000013»): la lista trae los trámites que coincidan con cualquiera de ellos. Sin coma, la búsqueda funciona como siempre.",
-          "«Periodo» acota por fecha de radicación (Hoy, Últimos 7/30/90 días, Mes actual, Mes anterior o Rango propio). «+ Filtro» abre las Consultas: eliges un campo del catálogo, un operador («es», «no es», «contiene», «está vacío», «tiene dato») y los valores. En Placa, VIN e ID/Radicado puedes poner varios valores separados por coma (por ejemplo «AAA111, BBB222») o uno por línea, o pegar una columna de Excel. Lo mismo vale para el filtro de cada columna (el embudo de la cabecera): varios valores separados por coma.",
+          "En Trámites, la barra «Buscar radicado (FT1-0000012), placa, VIN...» busca en el servidor sobre todo el universo de tu compañía, no solo sobre la página visible. El radicado casa exacto (con o sin prefijo: FT1-0000012 o solo 12); placa, VIN, nombre o documento de las partes, organismo y compañía casan por texto parcial.",
+          "«Periodo» acota por fecha de radicación (Hoy, Últimos 7/30/90 días, Mes actual, Mes anterior o Rango propio). «+ Filtro» abre las Consultas: eliges un campo del catálogo, un operador («es», «no es», «contiene», «está vacío», «tiene dato») y los valores. Puedes pegar una columna de Excel con varias placas o radicados: un valor por línea.",
         ],
         bullets: [
           "Las tarjetas por estado sobre la tabla filtran con un clic y cuentan el universo completo, no la página. Solo aparecen los estados de la pestaña activa: en Traspaso y Otros trámites no hay Preasignación ni Asignado.",
           "«Búsqueda rápida», debajo de las tarjetas, trae consultas frecuentes con un clic: en subsanación, rechazados desde preasignación, más de 5 o 10 días en gestión, sin firmas, mis trámites (los que tienes a tu cargo hoy), faltantes por aprobar, sin documento y pausados. No cambia lo que tengas en «+ Filtro».",
           "Los números de las tarjetas se actualizan solos cada minuto; la tabla no se mueve. Si cambió la tarjeta que estás viendo, aparece «Hay cambios — Actualizar».",
+          "Columna «Marcas»: si el organismo recibe el trámite por Quipux, verás una etiqueta pequeña que dice en qué va: «QX · En cola» (se radica solo, espera la confirmación de Quipux), «QX · Radicado» (ya está en Quipux, esperando la decisión del organismo) o «QX · Falló», en rojo (Quipux no respondió y el trámite sigue en Preparado). Cuando el trámite ya está Aprobado o Rechazado no lleva etiqueta: su estado lo dice. Pasa el ratón sobre la etiqueta para ver qué significa; si tienes acceso a Log QX, un clic te lleva a la trazabilidad del envío.",
           "La estrella marca un trámite como prioritario; el filtro «solo prioritarios» los aísla y, sin orden explícito, van primero.",
           "«Exportar» genera un Excel con TODAS las filas que cumplen los filtros actuales, no solo las de pantalla.",
           "El selector de columnas te deja elegir qué ver; la elección se guarda por usuario.",
@@ -402,10 +418,13 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "3. El detalle del trámite",
         paragraphs: [
           "Al abrir una fila entras al detalle: el asistente (si sigue en borrador), la línea de tiempo de estados con fecha y hora, los documentos del expediente (también desde «Ver documentos» en la fila, sin entrar al asistente) y las observaciones del organismo cuando las hay.",
-          "Si el equipo FLIT actualizó un documento del trámite, la línea de tiempo muestra «Documento actualizado por el administrador» con el documento, el archivo, el estado en que estaba el trámite y la observación. El archivo reemplazado no se pierde: aparece como «Versión anterior» en «Ver documentos».",
+          "Los documentos que genera FLIT (FUR, mandato, solicitud, certificados y consolidados) se ven y se descargan con el nombre «tipo_radicado_placa.pdf», por ejemplo «fur_FT1-0000101_AAA111.pdf». Si el trámite todavía no tiene placa, el nombre termina en «SIN-PLACA» y, cuando la recibe, la siguiente descarga ya la trae. Los documentos que subes tú conservan el nombre original del archivo.",
+          "Dentro del trámite abierto, en cualquier estado, cada cambio queda registrado: fecha y hora de Colombia, quién lo hizo (su nombre y su compañía, o Sistema), el dato, el valor anterior y el nuevo. Una bandera de transformación (color, carrocería, combustible o blindaje) se lee Sí o No. En borrador o en subsanación está en el acordeón «Expediente — Trazabilidad cronológica» del resumen, del más reciente al más antiguo. En los demás estados, la sección Expediente usa esa misma lista. «Línea de Tiempo del Trámite» conserva sus tarjetas: el título es el dato, y dentro van gestor, correo, empresa, rol, fecha y hora, y el detalle con el valor anterior y el nuevo. La tarjeta de más abajo es la vigente. Si no hay cambios dice «Todavía no hay modificaciones»; si está cargando o falla, lo dice y puedes pulsar «Reintentar». «Ver más» trae el resto. El recuadro «Estado del trámite», si lo abres sin entrar al detalle, solo muestra el estado y los actos administrativos.",
+          "Si el equipo FLIT actualizó un documento del trámite, la línea de tiempo muestra «Documento actualizado por el administrador» con el estado en que estaba el trámite, la observación y un bloque con el documento, el archivo nuevo y el archivo anterior, cada uno con «Ver». El archivo reemplazado no se pierde: aparece como «Versión anterior» en «Ver documentos».",
           "Los documentos se abren en una pestaña nueva del navegador, a pantalla completa. Si el documento trae un aviso (por ejemplo «Documento final» del consolidado), aparece unos segundos en la pantalla donde estabas. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar». Si tu navegador bloquea las ventanas emergentes, el documento se muestra en la misma pantalla.",
           "Todas las fechas de la plataforma se muestran en hora de Colombia con el formato DD/MM/YYYY HH:mm; las vigencias (SOAT, RTM, identidad) van sin hora.",
           "El panel del vehículo muestra también el Canal por el que entró el trámite y, si llegó del punto de atención de un organismo, el «OT del punto». En un trámite en borrador los verás en la barra superior del asistente. Son datos de solo lectura: los pone el sistema al crear el trámite.",
+          "Si el trámite llegó del punto de atención ya pagado, el mismo panel muestra «Pagado en caja» con el valor, el medio (efectivo, datáfono, transferencia u otro) y la fecha, o «Sin cobro» si el total era $0. Ese trámite no se vuelve a cobrar.",
         ],
       },
       {
@@ -413,6 +432,37 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "4. Búsqueda con DR. FLIT",
         paragraphs: [
           "Abre el chat flotante y elige buscar por placa, VIN, trámite (radicado) o cliente (nombre o documento). Cada resultado muestra radicado, fecha de radicación, estado con una pista de qué sigue, y abre el detalle. Al buscar por placa también te ofrece el historial completo de esa placa.",
+        ],
+      },
+      {
+        id: "reenviar-validacion",
+        title: "5. Reenviar la validación de identidad",
+        paragraphs: [
+          "Si una persona del trámite no recibió el correo de validación de identidad, o el correo estaba mal escrito, puedes reenviárselo desde el menú de la fila (tres rayas) → «Reenviar validación». La opción aparece si tu rol tiene el permiso «Reenviar validación de identidad»; el administrador de tu compañía puede asignarlo.",
+          "Validar la identidad es firmar el trámite. Por eso el cuadro solo muestra a las personas que todavía no han firmado: si el comprador ya validó y el vendedor no, solo verás al vendedor.",
+        ],
+        bullets: [
+          "Paso 1: abre las tres rayas del trámite y elige «Reenviar validación».",
+          "Paso 2: marca a quién reenviar. Hay una casilla por persona («Vendedor · nombre», «Comprador · nombre»); si hay varios propietarios, cada uno aparece por separado. Puedes marcar una o varias.",
+          "Paso 3 (opcional): si el correo registrado está mal, escribe el correcto en «Nuevo correo» de esa persona. Se guarda en el trámite y en Validaciones de Identidad, y el enlace sale a ese correo. Si lo dejas vacío, se envía al correo de siempre.",
+          "Paso 4: pulsa «Reenviar». El cuadro no se cierra: te muestra el resultado de cada persona (enviado o el motivo por el que no salió). El enlace llega a la persona por correo; no se muestra en pantalla.",
+          "Matrícula: solo aparece el comprador. Otros trámites: aparecen las personas que ese trámite pide validar.",
+          "Cada reenvío queda en el seguimiento del trámite: quién lo hizo, a qué persona y, si se corrigió, el correo anterior y el nuevo.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            title: "Mensajes que puedes ver",
+            text: "«El comprador ya firmó…» (matrícula y otros trámites, que tienen un solo actor) o «Comprador y vendedor ya firmaron…» (traspaso): todas las personas ya validaron. «Correo inválido.»: revisa el correo escrito. «El reenvío quedó en cola…»: el proveedor tuvo una falla momentánea y se reintenta solo; el enlace aparecerá después. «En validación manual…»: esa persona está en captura manual y su enlace se regenera desde la revisión manual.",
+          },
+          {
+            variant: "tip",
+            text: "Si una persona ya validó su identidad en otro trámite y sigue vigente, no aparece para reenviar: para este trámite ya cuenta como firmada.",
+          },
+          {
+            variant: "warning",
+            text: "Un trámite aprobado, anulado o revocado no admite reenviar la validación.",
+          },
         ],
       },
     ],
@@ -541,7 +591,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "1. La ruta la decide el RUNT",
         paragraphs: [
           "Al consultar el vehículo en el paso 1, FLIT lee el historial del RUNT. Si el vehículo ya tiene placa preasignada (registrado), el trámite va por Ruta Corta: la placa y el organismo vienen del RUNT y se muestran en solo lectura; no eliges secretaría ni dígito.",
-          "Si el vehículo no tiene placa, va por Ruta Larga: eliges la secretaría y debes indicar un dígito de preferencia de placa (0-9) o «sin preferencia». En motos y clases equivalentes (motocicleta, cuatrimoto, cuadriciclo, ciclomotor, motocarro, mototriciclo y tricimoto) la preferencia dice «Inicia en N»; en las demás clases, y mientras no hayas escogido la clase, dice «Termina en N». El mismo texto se repite en el paso final antes de radicar. El dígito llega al organismo como guía; no garantiza la placa.",
+          "Si el vehículo no tiene placa, va por Ruta Larga: eliges la secretaría y debes indicar un dígito de preferencia de placa (0-9) o «sin preferencia». El dígito llega al organismo como guía; no garantiza la placa.",
         ],
         callouts: [
           {
@@ -590,9 +640,13 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "red",
       "toda la red",
       "solo lectura",
+      "vencer identidad",
+      "vencer validacion",
+      "repetir validacion",
+      "quitar vigencia",
     ],
     summary:
-      "Qué muestra el módulo Identidad, cómo buscar una persona, leer estados y vigencias y desatascar una validación.",
+      "Qué muestra el módulo Identidad, cómo buscar una persona, leer estados y vigencias, desatascar una validación y quién puede vencer una identidad aprobada.",
     blocks: [
       {
         id: "que-es",
@@ -621,11 +675,17 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "«Nueva» crea una prevalidación de persona natural: se envía un enlace de captura al correo indicado y el resultado queda disponible para trámites posteriores.",
           "Abre una fila para ver el detalle en un panel lateral (drawer): proceso ante el proveedor, reintentos y línea de tiempo del registro.",
           "«Ver alertas de validación» abre el panel de validaciones atascadas (sin respuesta del proveedor), agrupadas por persona, con opción de reintentar todas de una vez o una por una.",
+          "«Vencer» (solo Super Admin de FLIT, en el menú «Acciones» de una validación aprobada y vigente): termina la vigencia en ese momento para que la persona repita la validación. En el mismo paso se le envía un enlace nuevo por correo. El certificado anterior se conserva en el historial.",
         ],
         callouts: [
           {
             variant: "info",
             text: "Una validación aprobada tiene vigencia. Al acercarse la fecha, el sistema la marca; una validación vencida no sirve para firmar y hay que repetirla.",
+          },
+          {
+            variant: "warning",
+            title: "Qué pasa al vencer una identidad",
+            text: "Los trámites en borrador que usaban esa identidad quedan sin firmar para esa persona: hasta que apruebe la validación nueva no se pueden radicar, salvo la matrícula inicial radicada directamente ante el organismo que todavía no tiene placa. Los trámites que ya salieron de borrador conservan la firma con la que salieron. Si ningún trámite en borrador la necesita, se vence sin enviar enlace y el aviso lo dice. Si tu compañía necesita vencer una identidad, pídeselo al equipo FLIT.",
           },
         ],
       },
@@ -888,6 +948,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "permisos individuales",
       "fuera de tu tope",
       "auditoria de permisos",
+      "filtrar usuarios",
+      "buscar usuario",
     ],
     summary: "Las pestañas del módulo Usuarios, cómo invitar y gestionar personas, y qué es Clientes ICT.",
     blocks: [
@@ -898,7 +960,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Píldora «Usuarios» del dock (visible para el Administrador de la compañía). Según tu perfil y permisos verás hasta tres pestañas:",
         ],
         bullets: [
-          "Usuarios: invitar, editar y gestionar el acceso de las personas de tu compañía.",
+          "Usuarios: invitar, editar y gestionar el acceso de las personas de tu compañía. Para encontrar a alguien usa el buscador, los selectores de perfil, rol y estado, o el embudo del encabezado de cada columna (Nombre, Correo, Perfil, Rol, Estado, Fecha); ver «Tablas: cómo leerlas y moverte entre páginas».",
           "Roles y permisos: crea y edita los roles de tu compañía y consulta los roles de FLIT. Solo la ve el Administrador de la compañía.",
           "Clientes ICT: solo si tu compañía integra con terceros y tienes el permiso correspondiente (ver bloque 7).",
         ],
@@ -944,6 +1006,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "2. Activa o desactiva una acción con su interruptor, o usa «Habilitar módulo» y «Denegar módulo» para todo el módulo a la vez.",
           "3. «Volver al rol» deja el permiso como lo dicta el rol. Cada permiso individual dice quién lo otorgó y cuándo.",
           "4. En «Tipos de servicio», «Trámites: Matrículas», «Traspasos» y «Otros trámites» tienen cada uno «Ver» y «Crear»: «Crear» solo se habilita si «Ver» está habilitado y, al apagar «Ver», también se apaga «Crear».",
+          "«Reenviar validación de identidad» (módulo de gestión avanzada de trámites) lo puedes dar a cualquier persona o rol de tu compañía: con él ve la opción «Reenviar validación» en las tres rayas del trámite, corrige el correo y vuelve a enviar el enlace por correo. Las demás acciones avanzadas (cambiar estado, anular, consolidado, reasignar gestor) siguen siendo del Super Admin. La persona ve el permiso al volver a ingresar.",
         ],
         callouts: [
           {
