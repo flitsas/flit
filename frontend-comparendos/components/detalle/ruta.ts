@@ -32,6 +32,7 @@ export function volverSeguro(valor: string | null | undefined): string {
 
 const ORIGENES: ReadonlyArray<[RegExp, string]> = [
   [/^\/bandeja/, "Bandeja"],
+  [/^\/resoluciones/, "Resoluciones"],
   [/^\/mensajes/, "Centro de mensajes"],
   [/^\/ocr\/paquetes\//, "Paquete OCR"],
   [/^\/ocr\/documentos\//, "Documento OCR"],
