@@ -1,3 +1,4 @@
+using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
@@ -52,7 +53,12 @@ public static class ResolucionesEndpoints
         {
             if (Guid.TryParse(nit, out var idNit))
             {
-                q = q.Where(r => r.IdentificacionMonitoreadaId == idNit);
+                // Igual que la tarjeta (ResolucionesPorNitDb): se cuenta por NitConsultado == NumeroBase del NIT vigente de la empresa.
+                // Un Guid eliminado, de otra empresa o que no es NIT no resuelve ninguna base: lista vacía.
+                var numeroBase = await db.IdentificacionesMonitoreadas.AsNoTracking()
+                    .Where(i => i.Id == idNit && i.TenantId == tenant && i.EliminadoEn == null && i.TipoDocumento == TipoDocumento.NIT)
+                    .Select(i => i.NumeroBase).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                q = numeroBase is null ? q.Where(_ => false) : q.Where(r => r.NitConsultado == numeroBase);
             }
             else
             {
