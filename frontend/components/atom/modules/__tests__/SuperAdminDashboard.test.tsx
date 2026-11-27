@@ -32,6 +32,7 @@ vi.mock("@/lib/api/analytics", () => ({
   fetchMonthlyTrend: mocks.fetchMonthlyTrend,
   fetchComparendosMetrics: mocks.fetchComparendosMetrics,
 }));
+vi.mock("@/lib/api/platform", () => ({ listMyApps: () => Promise.resolve([]) }));
 vi.mock("@/lib/api/analytics-superadmin", () => ({
   fetchSuperAdminCompanias: mocks.fetchSuperAdminCompanias,
   fetchSuperAdminOrganismos: mocks.fetchSuperAdminOrganismos,

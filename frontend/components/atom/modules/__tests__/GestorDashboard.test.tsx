@@ -24,6 +24,7 @@ vi.mock("@/lib/api/analytics", () => ({
   fetchNetworkAnalyticsOverview: mocks.fetchNetworkAnalyticsOverview,
   fetchComparendosMetrics: mocks.fetchComparendosMetrics,
 }));
+vi.mock("@/lib/api/platform", () => ({ listMyApps: () => Promise.resolve([]) }));
 vi.mock("@/lib/api/analytics-gestor", () => ({
   fetchColaInactividad: mocks.fetchColaInactividad,
 }));
