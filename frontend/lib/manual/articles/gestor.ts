@@ -67,8 +67,18 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         ],
       },
       {
+        id: "comparendos-por-nit",
+        title: "5. Estado de Comparendos y de Resoluciones por NIT",
+        paragraphs: [
+          "Si tu compañía tiene contratada la Gestión de Comparendos, al final del Inicio aparecen dos secciones: «Estado de Comparendos» y «Estado de Resoluciones». Cada una muestra una tarjeta por cada NIT que tu compañía monitorea. Si tu compañía no tiene ese producto, no verás ninguna de las dos.",
+          "Cada tarjeta trae la razón social, el tipo y número del documento (por ejemplo «NIT - 900111222-7»), el valor total en pesos y la cantidad de comparendos (o de resoluciones) de ese NIT. Si un NIT no tiene ninguno, el valor es $ 0 y la cantidad 0.",
+          "Mientras la información carga ves un indicador de espera. Si Comparendos no responde, estas secciones muestran un aviso con el botón «Reintentar» y el resto del Inicio sigue funcionando. Si no hay NITs monitoreados, verás «No hay información».",
+          "Si eres Super Admin, estas secciones aparecen cuando eliges una compañía en el Inicio y muestran los NITs de esa compañía. Los usuarios de un Organismo de Tránsito no las ven.",
+        ],
+      },
+      {
         id: "permisos",
-        title: "5. Permisos y visibilidad",
+        title: "6. Permisos y visibilidad",
         paragraphs: [
           "Si tu rol no tiene permiso para ver el Inicio, el FAB sigue visible pero algunos widgets pueden estar vacíos o no cargar datos.",
         ],

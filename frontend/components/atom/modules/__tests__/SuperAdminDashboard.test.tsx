@@ -17,6 +17,7 @@ const OT_MED = "0f000000-0000-4000-8000-000000000002";
 const mocks = vi.hoisted(() => ({
   fetchAnalyticsOverview: vi.fn(),
   fetchMonthlyTrend: vi.fn(),
+  fetchComparendosMetrics: vi.fn(),
   fetchAllCompanies: vi.fn(),
   fetchSuperAdminCompanias: vi.fn(),
   fetchSuperAdminOrganismos: vi.fn(),
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/api/analytics", () => ({
   fetchAnalyticsOverview: mocks.fetchAnalyticsOverview,
   fetchMonthlyTrend: mocks.fetchMonthlyTrend,
+  fetchComparendosMetrics: mocks.fetchComparendosMetrics,
 }));
 vi.mock("@/lib/api/analytics-superadmin", () => ({
   fetchSuperAdminCompanias: mocks.fetchSuperAdminCompanias,
@@ -121,6 +123,10 @@ beforeEach(() => {
     { id: TENANT_B, razonSocial: "Concesionario Dos", nit: "901", code: "COMP-2", tenantType: "CONCESIONARIO", isTransitOffice: false },
   ]);
   mocks.fetchAnalyticsOverview.mockResolvedValue(OVERVIEW);
+  mocks.fetchComparendosMetrics.mockResolvedValue({
+    moduleEnabled: true,
+    items: [{ nitId: "n1", documentType: "NIT", nit: "900111222-7", businessName: "ALFA S.A.S.", comparendosValue: 100, comparendosCount: 1, resolutionsValue: 0, resolutionsCount: 0 }],
+  });
   mocks.fetchSuperAdminOrganismos.mockResolvedValue(ORGANISMOS);
   mocks.fetchSuperAdminCompanias.mockResolvedValue(COMPANIAS);
   mocks.listTenantBiometricValidations.mockResolvedValue({
@@ -394,5 +400,21 @@ describe("SuperAdminDashboard — utilidades", () => {
   it("formatoDias dice «Menos de 1 día» por debajo de un día (antes salía «0 días»)", () => {
     expect(formatoDias(0)).toBe("Menos de 1 día");
     expect(formatoDias(0.2)).toBe("Menos de 1 día");
+  });
+});
+
+describe("SuperAdminDashboard — Estado de Comparendos y Resoluciones (HU #14764)", () => {
+  it("HU14764 AC5 sin empresa elegida no pide ni pinta las secciones; con empresa las ve y pide su tenantId", async () => {
+    const user = userEvent.setup();
+    renderVista();
+    await screen.findByRole("button", { name: "Ver resumen de Renting Uno" });
+    expect(mocks.fetchComparendosMetrics).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("panel-estado-comparendos")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Ver resumen de Renting Uno" }));
+
+    expect(await screen.findByTestId("panel-estado-comparendos")).toBeInTheDocument();
+    expect(screen.getByTestId("panel-estado-resoluciones")).toBeInTheDocument();
+    expect(mocks.fetchComparendosMetrics).toHaveBeenCalledWith(TENANT_A, expect.anything());
   });
 });
