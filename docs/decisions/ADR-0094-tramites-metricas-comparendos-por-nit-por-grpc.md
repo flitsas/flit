@@ -95,3 +95,10 @@ Se acepta una **dependencia síncrona del dashboard con Comparendos** (mitigada 
 - El cliente `svc-tramites` suma el scope `platform.comparendos.metricas` (`Suite:Oidc:ServiceClients` de Identidad).
 - `contratos-atlas.yml`: la versión del contrato `comparendos` pasa de 1.0.0 a 1.1.0 (cambio aditivo).
 - Regla «No encontrado en SIMIT»: en `core-comparendos` se representa como comparendo inactivo por `MotivoInactivacion = DesaparecidoFuente` (etiqueta «No encontrado en fuente»); es lo que se excluye de la suma.
+
+### Riesgos y consideraciones (revisión de integración)
+
+- **Unicidad de resolución por (empresa, número).** Si dos NITs de la misma empresa comparten un número de resolución, la última ingesta reasigna la resolución al NIT que la trajo (se cuenta por `NitConsultado`, número base sin DV). Es un caso raro y aceptado; la tarjeta y el listado cuentan lo mismo porque ambos usan ese criterio.
+- **Habeas Data.** Las tarjetas y los listados muestran razón social y NIT solo de identificaciones de tipo NIT monitoreadas por la empresa titular, bajo permisos (bandeja, SuperAdmin o roles de compañía; los organismos de tránsito reciben 403). Un NIT de persona natural (RUT) puede traer el nombre de una persona: la base legal es la relación contractual con la empresa cliente que lo monitorea, y el dato ya existía en Monitoreo. No se agregan logs con PII (los errores registran solo el estado de la llamada).
+- **Transporte gRPC.** La llamada interna `core-api` a `core-comparendos` por `http://` es aceptable dentro de la red interna; en PDN debe usarse HTTPS/mTLS.
+- **Orden de despliegue.** Primero `core-comparendos` (migraciones y gRPC), después `core-api`. En gitops: variable `Comparendos__Remoto__Address` y scope `platform.comparendos.metricas` del cliente `svc-tramites`. Hasta entonces el cliente queda apagado y el dashboard responde 503 controlado solo en esas tarjetas.
