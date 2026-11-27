@@ -158,6 +158,24 @@ public class ApiDePrueba : IAsyncLifetime
         return client;
     }
 
+    /// <summary>
+    /// Token de servicio como el que firmaría Identidad para <c>svc-tramites</c>: <c>sub</c> con prefijo <c>svc-</c>, la audiencia del
+    /// servicio y los scopes separados por espacios (HU #14761). Nulos en <paramref name="sub"/> arman un token sin sujeto de servicio.
+    /// </summary>
+    public string TokenServicio(string scope = "platform.comparendos.metricas", string audiencia = "comparendos", string sub = "svc-tramites") =>
+        new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = Issuer,
+            Audience = audiencia,
+            Subject = new ClaimsIdentity([new Claim("sub", sub), new Claim("scope", scope)]),
+            Expires = DateTime.UtcNow.AddMinutes(30),
+            SigningCredentials = new SigningCredentials(_llave, SecurityAlgorithms.RsaSha256),
+        });
+
+    /// <summary>Cliente gRPC de <c>ComparendosService</c> sobre el puerto interno del TestServer.</summary>
+    public Flit.Comparendos.Grpc.V1.ComparendosService.ComparendosServiceClient ClienteGrpc() =>
+        new(global::Grpc.Net.Client.GrpcChannel.ForAddress($"http://localhost:{GrpcPort}", new global::Grpc.Net.Client.GrpcChannelOptions { HttpHandler = App.GetTestServer().CreateHandler() }));
+
     public HttpClient Anonimo() => ConKestrel ? ClienteKestrel() : App.GetTestClient();
 
     private static int PuertoLibre()

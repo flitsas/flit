@@ -545,6 +545,30 @@ export interface ActiveModulesResponse {
   resolucionesModuleEnabled: boolean;
 }
 
+/**
+ * Métricas de comparendos y resoluciones de un NIT (HU #14764, Feature #14763, Épica #12553).
+ * `nitId` es el Guid de la identificación monitoreada en Comparendos (lo que acepta `?nit=` de su bandeja).
+ */
+export interface ComparendosNitMetric {
+  nitId: string;
+  documentType: string;
+  nit: string;
+  businessName: string;
+  comparendosValue: number;
+  comparendosCount: number;
+  resolutionsValue: number;
+  resolutionsCount: number;
+}
+
+/**
+ * Respuesta de GET /api/v1/analytics/comparendos-metrics. Con `moduleEnabled=false` la empresa no tiene
+ * Gestión de Comparendos: `items` viene vacío y el dashboard no pinta las secciones.
+ */
+export interface ComparendosMetricsResponse {
+  moduleEnabled: boolean;
+  items: ComparendosNitMetric[];
+}
+
 /** Productividad de un radicador en el periodo (RF07). */
 export interface TopProducer {
   userId: string;

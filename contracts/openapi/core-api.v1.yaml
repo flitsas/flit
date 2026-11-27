@@ -9911,6 +9911,54 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/analytics/comparendos-metrics:
+    get:
+      tags: [Analytics · Dashboard]
+      operationId: analyticsComparendosMetrics
+      summary: Métricas de comparendos y resoluciones por NIT (HU #14762, Feature #14760)
+      description: >
+        Lista, por NIT monitoreado de la empresa, el valor y la cantidad de comparendos y de resoluciones para las
+        tarjetas del dashboard. Solo con Gestión de Comparendos activo (`comparendosModuleEnabled`): sin el producto
+        responde 200 con `moduleEnabled=false` e `items` vacío. Los datos los entrega core-comparendos por gRPC (ADR-0094);
+        si no responde, 503 con `code=comparendos_unavailable` y el resto del dashboard no se afecta. Regla de tenant igual
+        a `/analytics/active-modules` (el SuperAdmin DEBE indicar `tenantId`). Las resoluciones llegan en 0 hasta que
+        exista su modelo (HU #14757).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: tenantId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+          description: Solo SuperAdmin; obligatorio para SuperAdmin (sin vista global).
+      responses:
+        "200":
+          description: Métricas por NIT (o módulo inactivo y sin datos).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComparendosMetricsResponse"
+        "400":
+          description: SuperAdmin sin tenantId, o token sin tenant_id y sin tenantId indicado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado (sin token JWT).
+        "403":
+          description: Usuario de compañía solicitando las métricas de otro tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: core-comparendos no disponible (ProblemDetails con `code=comparendos_unavailable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/analytics/export/excel:
     get:
       tags: [Analytics · Dashboard]
@@ -19710,6 +19758,38 @@ components:
           type: boolean
           description: Muestra el módulo Resoluciones del dashboard. Default false.
       required: [tramitesModuleEnabled, comparendosModuleEnabled, resolucionesModuleEnabled]
+
+    ComparendosMetricsResponse:
+      type: object
+      description: Métricas de comparendos y resoluciones por NIT (HU #14762, ADR-0094).
+      properties:
+        moduleEnabled:
+          type: boolean
+          description: La empresa tiene Gestión de Comparendos activo. Si es false, `items` va vacío.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NitComparendosMetrics"
+      required: [moduleEnabled, items]
+
+    NitComparendosMetrics:
+      type: object
+      properties:
+        nitId: { type: string, format: uuid }
+        documentType: { type: string, example: NIT }
+        nit: { type: string, example: "900123456-7" }
+        businessName:
+          type: string
+          description: Razón social (nombre del titular del NIT monitoreado).
+        comparendosValue:
+          type: number
+          description: Suma en pesos de todos los comparendos del NIT salvo los no encontrados en la fuente.
+        comparendosCount: { type: integer, format: int32 }
+        resolutionsValue:
+          type: number
+          description: Suma en pesos de las resoluciones del NIT (0 hasta que exista su modelo).
+        resolutionsCount: { type: integer, format: int32 }
+      required: [nitId, documentType, nit, businessName, comparendosValue, comparendosCount, resolutionsValue, resolutionsCount]
 
     ConsultationProviderChoice:
       type: object

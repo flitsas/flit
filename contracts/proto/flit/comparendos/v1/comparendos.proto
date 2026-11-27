@@ -8,11 +8,16 @@ option csharp_namespace = "Flit.Comparendos.Grpc.V1";
 // Comparendos por la red interna. Hoy solo el resumen de una empresa (para el hub y los reportes de plataforma); la
 // operación del producto va por su REST (/api/v1/comparendos/*) con el token del usuario.
 //
-// Autenticación: token de servicio con `aud=comparendos`; la empresa en la metadata `x-flit-tenant-id`. Se publica
-// cuando exista el primer consumidor y su scope en el contrato de plataforma (§3).
+// Autenticación: token de servicio con `aud=comparendos` y scope `platform.comparendos.metricas`; la empresa en la
+// metadata `x-flit-tenant-id` (contrato de plataforma v1.3 §3 y §6.1). ListarMetricasPorNit (ADR-0094, HU #14761) es el
+// primer método con servidor; ObtenerResumenEmpresa sigue sin implementar (responde UNIMPLEMENTED).
 service ComparendosService {
   // Totales de la empresa de la metadata: comparendos activos, deuda activa y próximos a vencer.
   rpc ObtenerResumenEmpresa(ObtenerResumenEmpresaRequest) returns (ObtenerResumenEmpresaResponse);
+
+  // Métricas por NIT monitoreado de la empresa de la metadata, para las tarjetas del dashboard de Trámites (ADR-0094).
+  // Una fila por NIT activo, incluso sin datos (valores en 0). Solo lectura: idempotente.
+  rpc ListarMetricasPorNit(ListarMetricasPorNitRequest) returns (ListarMetricasPorNitResponse);
 }
 
 message ObtenerResumenEmpresaRequest {}
@@ -24,4 +29,32 @@ message ObtenerResumenEmpresaResponse {
   string deuda_activa = 2;
   // Activos en tiempo cuya ventana de gestión vence en 2 días hábiles o menos.
   int32 proximos_a_vencer = 3;
+}
+
+message ListarMetricasPorNitRequest {}
+
+message ListarMetricasPorNitResponse {
+  // Ordenados por valor de comparendos (mayor primero) y luego por NIT. Sin filas «Sin NIT» ni NITs dados de baja.
+  repeated MetricasNit nits = 1;
+}
+
+// Totales de un NIT monitoreado. Regla de FLIT 1: suma y cuenta TODOS los comparendos del NIT (pagados, prescritos, con
+// derecho de petición…) excepto los que la fuente ya no trae («No encontrado en fuente»: inactivos por
+// DesaparecidoFuente).
+message MetricasNit {
+  // Id del NIT monitoreado (uuid).
+  string nit_id = 1;
+  // Tipo de documento del titular monitoreado ("NIT").
+  string tipo_documento = 2;
+  // Número base con dígito de verificación ("900123456-7"; sin guion si no hay dígito).
+  string nit = 3;
+  // Nombre del titular del NIT monitoreado; vacío si no se registró.
+  string razon_social = 4;
+  // Suma de valores de los comparendos, en pesos, como decimal en texto ("1234567.00").
+  string valor_comparendos = 5;
+  int32 cantidad_comparendos = 6;
+  // Valor de las resoluciones del NIT, como decimal en texto. Hoy "0.00": el modelo de resoluciones llega con la HU #14757.
+  string valor_resoluciones = 7;
+  // Hoy 0, por la misma razón.
+  int32 cantidad_resoluciones = 8;
 }

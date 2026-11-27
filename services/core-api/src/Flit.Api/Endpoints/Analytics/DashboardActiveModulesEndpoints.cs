@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Flit.Admin.Application.Companies.Settings.GetActiveModules;
+using Flit.Admin.Application.Companies.Settings.GetComparendosMetrics;
 using Flit.Api.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -20,7 +21,7 @@ namespace Flit.Api.Endpoints.Analytics;
 /// ya aplican <c>ExportExcel</c>/<c>GetProcedureDetailsAsync</c>/<c>ExportExecutivePdfAsync</c>
 /// dentro de <see cref="AnalyticsEndpoints"/>.
 /// </summary>
-public static class DashboardActiveModulesEndpoints
+public static partial class DashboardActiveModulesEndpoints
 {
     public static IEndpointRouteBuilder MapDashboardActiveModulesEndpoints(this IEndpointRouteBuilder app)
     {
@@ -39,6 +40,16 @@ public static class DashboardActiveModulesEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
 
+        // HU #14762 (Feature #14760, ADR-0094): tarjetas de comparendos y resoluciones por NIT, solo con el producto activo.
+        group.MapGet("/comparendos-metrics", GetComparendosMetricsAsync)
+            .WithName("AnalyticsComparendosMetrics")
+            .WithSummary("Métricas de comparendos y resoluciones por NIT de la empresa (solo con Gestión de Comparendos activo)")
+            .Produces<ComparendosMetricsResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status503ServiceUnavailable);
+
         return app;
     }
 
@@ -53,6 +64,38 @@ public static class DashboardActiveModulesEndpoints
 
         var result = await handler.HandleAsync(new GetActiveModulesQuery { TenantId = tenant }, ct);
         return Results.Ok(result);
+    }
+
+    /// <summary>Código estable del 503 cuando core-comparendos no respondió: el front oculta las tarjetas y deja el resto del dashboard.</summary>
+    public const string ComparendosUnavailableCode = "comparendos_unavailable";
+
+    [LoggerMessage(EventId = 1, Level = LogLevel.Warning, Message = "Métricas de comparendos no disponibles: {Reason}")]
+    private static partial void LogComparendosUnavailable(ILogger logger, string reason);
+
+    private static async Task<IResult> GetComparendosMetricsAsync(
+        HttpContext httpContext,
+        GetComparendosMetricsHandler handler,
+        ILogger<GetComparendosMetricsHandler> logger,
+        CancellationToken ct,
+        [FromQuery] Guid? tenantId = null)
+    {
+        if (!TryResolveConcreteTenant(httpContext.User, tenantId, out var tenant, out var error))
+            return error!;
+
+        try
+        {
+            return Results.Ok(await handler.HandleAsync(tenant, ct));
+        }
+        catch (ComparendosUnavailableException ex)
+        {
+            // Error controlado: solo estas tarjetas se quedan sin datos; no se loguea la empresa ni el detalle de la respuesta.
+            LogComparendosUnavailable(logger, ex.Message);
+            return Results.Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Comparendos no disponible",
+                detail: "No se pudieron consultar las métricas de comparendos. Intenta de nuevo en unos minutos.",
+                extensions: new Dictionary<string, object?> { ["code"] = ComparendosUnavailableCode });
+        }
     }
 
     /// <summary>

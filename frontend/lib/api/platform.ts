@@ -8,6 +8,8 @@ export interface MyApp {
   icon: string;
   url: string;
   current: boolean;
+  /** Todavía no desplegado en este ambiente: su `url` lleva a «Próximamente», no al producto. */
+  comingSoon?: boolean;
 }
 
 /** Estado de un producto para una empresa, tras encenderlo o apagarlo. */

@@ -13,6 +13,7 @@ import type {
   ProcedureDetailsParams,
   TopProducersParams,
   TopProducersResponse,
+  ComparendosMetricsResponse,
 } from "./types";
 
 const base = "/api/v1/analytics";
@@ -126,6 +127,20 @@ export function exportExecutivePdf(params: ExecutivePdfParams, signal?: AbortSig
  */
 export function fetchActiveModules(tenantId?: string, signal?: AbortSignal): Promise<ActiveModulesResponse> {
   return apiFetch<ActiveModulesResponse>(`${base}/active-modules`, {
+    query: { tenantId },
+    signal,
+  });
+}
+
+/**
+ * GET /comparendos-metrics — valor y cantidad de comparendos y resoluciones por NIT (HU #14764, Feature #14763).
+ * Un solo llamado alimenta las secciones «Estado de Comparendos» y «Estado de Resoluciones». `tenantId` solo
+ * para SuperAdmin (obligatorio para él: sin él el backend responde 400). Lanza `ApiError`: 503 con
+ * `code: "comparendos_unavailable"` si Comparendos no responde (solo esas secciones muestran el error), 403 si
+ * una compañía pide otra empresa.
+ */
+export function fetchComparendosMetrics(tenantId?: string, signal?: AbortSignal): Promise<ComparendosMetricsResponse> {
+  return apiFetch<ComparendosMetricsResponse>(`${base}/comparendos-metrics`, {
     query: { tenantId },
     signal,
   });
