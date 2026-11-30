@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Core API
-  version: "1.1.6"
+  version: "1.1.7"
   description: >
     Contrato público de FLIT Core API (services/core-api). Cubre el carril de
     Seguridad/Autenticación (HU #10168 — login email/contraseña y emisión JWT 12h)
@@ -9981,8 +9981,8 @@ paths:
         - { name: q, in: query, required: false, schema: { type: string }, description: "Texto contenido (sin distinguir mayúsculas) en el número o la placa del comparendo." }
         - { name: from, in: query, required: false, schema: { type: string, format: date }, description: "Fecha desde (yyyy-MM-dd), inclusiva." }
         - { name: to, in: query, required: false, schema: { type: string, format: date }, description: "Fecha hasta (yyyy-MM-dd), inclusiva." }
-        - { name: status, in: query, required: false, schema: { type: string }, description: "Uno o varios legalStatus, separados por coma (coincidencia exacta con alguno)." }
-        - { name: office, in: query, required: false, schema: { type: string }, description: "Uno o varios transitOffice, separados por coma (coincidencia exacta con alguno)." }
+        - { name: status, in: query, required: false, style: form, explode: true, schema: { type: array, items: { type: string } }, description: "Uno o varios legalStatus; parámetro repetible (?status=A&status=B), cada ocurrencia es un valor tal cual: la coma NO separa (coincidencia exacta con alguno)." }
+        - { name: office, in: query, required: false, style: form, explode: true, schema: { type: array, items: { type: string } }, description: "Uno o varios transitOffice; parámetro repetible (?office=A&office=B), cada ocurrencia es un valor tal cual: la coma NO separa (coincidencia exacta con alguno)." }
       responses:
         "200":
           description: Página de comparendos del NIT (o módulo inactivo y sin datos).
@@ -10036,8 +10036,8 @@ paths:
         - { name: q, in: query, required: false, schema: { type: string }, description: "Texto contenido (sin distinguir mayúsculas) en el número de la resolución o en el del comparendo de origen." }
         - { name: from, in: query, required: false, schema: { type: string, format: date }, description: "Fecha desde (yyyy-MM-dd), inclusiva." }
         - { name: to, in: query, required: false, schema: { type: string, format: date }, description: "Fecha hasta (yyyy-MM-dd), inclusiva." }
-        - { name: status, in: query, required: false, schema: { type: string }, description: "Uno o varios sourceStatus, separados por coma (coincidencia exacta con alguno)." }
-        - { name: office, in: query, required: false, schema: { type: string }, description: "Una o varias secretarías, separadas por coma (coincidencia exacta con alguna)." }
+        - { name: status, in: query, required: false, style: form, explode: true, schema: { type: array, items: { type: string } }, description: "Uno o varios sourceStatus; parámetro repetible (?status=A&status=B), cada ocurrencia es un valor tal cual: la coma NO separa (coincidencia exacta con alguno)." }
+        - { name: office, in: query, required: false, style: form, explode: true, schema: { type: array, items: { type: string } }, description: "Una o varias secretarías; parámetro repetible (?office=A&office=B), cada ocurrencia es un valor tal cual: la coma NO separa (coincidencia exacta con alguno)." }
       responses:
         "200":
           description: Página de resoluciones del NIT (o módulo inactivo y sin datos).

@@ -330,17 +330,18 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
     }
 
     [Fact]
-    public async Task HU14758_Filtros_VariosEstadosYOrganismos_SeparadosPorComa_SeRecortanYSeDescartanVacios()
+    public async Task HU14758_Filtros_ParametrosRepetidos_LlegaCadaOcurrenciaTalCual_SinPartirPorComa()
     {
-        var (status, _) = await GetAsync($"{Comparendos(NitUno)}?status=Pendiente,%20Cobro%20coactivo,,&office=SDM%20BOGOTA,SDM%20MEDELLIN", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+        var token = TestTokenFactory.CreateAdminCompanyToken(Empresa);
+        var (status, _) = await GetAsync($"{Comparendos(NitUno)}?status=Pendiente&status=%20Cobro%20coactivo&status=&status=Pendiente&office=SECRETARIA%20DE%20MOVILIDAD%20DE%20BOGOTA%2C%20D.C.&office=SDM%20MEDELLIN", token);
         status.Should().Be(HttpStatusCode.OK);
         _host.Cliente.UltimoFiltro!.Statuses.Should().Equal("Pendiente", "Cobro coactivo");
-        _host.Cliente.UltimoFiltro.Offices.Should().Equal("SDM BOGOTA", "SDM MEDELLIN");
+        _host.Cliente.UltimoFiltro.Offices.Should().Equal("SECRETARIA DE MOVILIDAD DE BOGOTA, D.C.", "SDM MEDELLIN");
 
-        (status, _) = await GetAsync($"{Resoluciones(NitUno)}?status=Firme,Otro&office=,", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+        (status, _) = await GetAsync($"{Resoluciones(NitUno)}?status=Firme,Otro&office=&office=%20", token);
         status.Should().Be(HttpStatusCode.OK);
-        _host.Cliente.UltimoFiltro!.Statuses.Should().Equal("Firme", "Otro");
-        _host.Cliente.UltimoFiltro.Offices.Should().BeNull("una lista solo de comas es «sin filtro»");
+        _host.Cliente.UltimoFiltro!.Statuses.Should().Equal("Firme,Otro");
+        _host.Cliente.UltimoFiltro.Offices.Should().BeNull("solo valores vacíos es «sin filtro»");
     }
 
     [Theory]
