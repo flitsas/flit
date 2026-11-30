@@ -50,7 +50,10 @@ function ContenidoResoluciones() {
   );
   const filas = lista.datos?.items ?? [];
   // El NIT legible sale de las filas; mientras tanto (o sin filas) se muestra lo que llegó en la URL.
-  const nitLegible = filas.find((f) => f.nit)?.nit ?? nit;
+  const nitDeFilas = filas.find((f) => f.nit)?.nit;
+  // Un Guid (id interno) nunca se muestra: solo un NIT en dígitos, con o sin DV.
+  const nitUrl = nit && /^[\d.]+(-\d)?$/.test(nit) ? nit : null;
+  const nitLegible = nitConDv(nitDeFilas ?? nitUrl);
 
   const quitarNit = () => {
     pg.setPage(1);
@@ -106,7 +109,7 @@ function ContenidoResoluciones() {
 
       {nit && (
         <div className="flex flex-wrap items-center gap-2" data-testid="filtro-nit">
-          <span className="inline-flex items-center gap-1 rounded-full bg-flit-brand-soft px-3 py-1 text-sm font-semibold text-flit-brand-ink">NIT: {nitConDv(nitLegible)}</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-flit-brand-soft px-3 py-1 text-sm font-semibold text-flit-brand-ink">{nitLegible ? `NIT: ${nitLegible}` : "NIT seleccionado"}</span>
           <button type="button" className={`${controlCls(false)} inline-flex items-center gap-1`} onClick={quitarNit}>
             <X className="h-4 w-4" aria-hidden="true" />
             Quitar filtro

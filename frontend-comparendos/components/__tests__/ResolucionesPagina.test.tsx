@@ -92,6 +92,15 @@ describe("página de resoluciones por NIT", () => {
     expect(await screen.findByText("9485")).toBeInTheDocument();
   });
 
+  it("HU14759 sin resoluciones y con ?nit= en Guid el chip dice «NIT seleccionado» y no muestra el Guid", async () => {
+    qs = `nit=${NIT_ID}`;
+    apiFetch.mockResolvedValue(pagina([]));
+    await montar();
+    await screen.findAllByText("No hay resoluciones para este NIT");
+    expect(screen.getByTestId("filtro-nit")).toHaveTextContent("NIT seleccionado");
+    expect(screen.getByTestId("filtro-nit")).not.toHaveTextContent(NIT_ID);
+  });
+
   it("HU14759 AC2 sin datos para el NIT muestra el mensaje vacío", async () => {
     qs = `nit=${NIT_ID}`;
     apiFetch.mockResolvedValue(pagina([]));
