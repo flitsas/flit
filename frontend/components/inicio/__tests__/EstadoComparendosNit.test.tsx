@@ -4,9 +4,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ fetchComparendosMetrics: vi.fn(), listMyApps: vi.fn() }));
+const mocks = vi.hoisted(() => ({ fetchComparendosMetrics: vi.fn() }));
 vi.mock("@/lib/api/analytics", () => ({ fetchComparendosMetrics: mocks.fetchComparendosMetrics }));
-vi.mock("@/lib/api/platform", () => ({ listMyApps: mocks.listMyApps }));
 
 import { EstadoComparendosNit } from "@/components/inicio/EstadoComparendosNit";
 import { ApiError } from "@/lib/api/types";
@@ -16,11 +15,8 @@ const BETA = { nitId: "n2", documentType: "NIT", nit: "800333444-1", businessNam
 
 const sinEspacios = (t: string | null | undefined) => (t ?? "").replace(/\s/g, " ");
 
-const APP_COMPARENDOS = { code: "comparendos", name: "Comparendos", icon: "ticket", url: "https://comparendos.flit.test/", current: false };
-
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.listMyApps.mockResolvedValue([APP_COMPARENDOS]);
 });
 
 describe("EstadoComparendosNit", () => {
@@ -98,52 +94,35 @@ describe("EstadoComparendosNit", () => {
 });
 
 describe("EstadoComparendosNit — «Más información» (HU #14765)", () => {
-  it("HU14765 AC1 en Comparendos abre la bandeja con ?nit=<nitId>", async () => {
+  it("HU14765 AC1 la tarjeta de Comparendos abre el listado de comparendos del NIT en Trámites", async () => {
     mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [ALFA] });
     render(<EstadoComparendosNit />);
 
     const tarjeta = await screen.findByTestId("tarjeta-nit-n1");
-    const enlace = await within(tarjeta).findByRole("link", { name: /Más información/ });
-    expect(enlace).toHaveAttribute("href", "https://comparendos.flit.test/bandeja?nit=n1");
+    expect(within(tarjeta).getByRole("link", { name: /Más información/ })).toHaveAttribute(
+      "href",
+      "/tramites/comparendos-nit/n1/comparendos",
+    );
   });
 
-  it("HU14765 AC2 en Resoluciones abre el listado de resoluciones con ?nit=<nitId>", async () => {
+  it("HU14765 AC2 la tarjeta de Resoluciones abre el listado de resoluciones del NIT en Trámites", async () => {
     mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [ALFA] });
     render(<EstadoComparendosNit />);
 
     const tarjeta = await screen.findByTestId("tarjeta-res-nit-n1");
-    const enlace = await within(tarjeta).findByRole("link", { name: /Más información/ });
-    expect(enlace).toHaveAttribute("href", "https://comparendos.flit.test/resoluciones?nit=n1");
+    expect(within(tarjeta).getByRole("link", { name: /Más información/ })).toHaveAttribute(
+      "href",
+      "/tramites/comparendos-nit/n1/resoluciones",
+    );
   });
 
-  it("HU14765 AC1 el SuperAdmin agrega la empresa elegida (?empresa=) al enlace", async () => {
+  it("HU14765 AC3 el SuperAdmin con empresa elegida abre el listado con esa empresa (tenantId)", async () => {
     mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [ALFA] });
     render(<EstadoComparendosNit tenantId="tenant-1" />);
 
-    const enlace = await within(await screen.findByTestId("tarjeta-nit-n1")).findByRole("link");
-    expect(enlace).toHaveAttribute("href", "https://comparendos.flit.test/bandeja?nit=n1&empresa=tenant-1");
-  });
-
-  it("HU14765 AC3 con Comparendos «comingSoon» el botón queda deshabilitado con una explicación", async () => {
-    mocks.listMyApps.mockResolvedValue([{ ...APP_COMPARENDOS, comingSoon: true }]);
-    mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [ALFA] });
-    render(<EstadoComparendosNit />);
-
-    const tarjeta = await screen.findByTestId("tarjeta-nit-n1");
-    const boton = within(tarjeta).getByRole("button", { name: /Más información/ });
-    expect(boton).toBeDisabled();
-    expect(await within(tarjeta).findByText(/Comparendos aún no está disponible/)).toBeInTheDocument();
-    expect(boton).toHaveAccessibleDescription(/aún no está disponible/);
-    expect(within(tarjeta).queryByRole("link")).not.toBeInTheDocument();
-  });
-
-  it("HU14765 AC3 si me/apps no devuelve Comparendos el botón queda deshabilitado", async () => {
-    mocks.listMyApps.mockResolvedValue([{ ...APP_COMPARENDOS, code: "diagnostico" }]);
-    mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [ALFA] });
-    render(<EstadoComparendosNit />);
-
-    const tarjeta = await screen.findByTestId("tarjeta-res-nit-n1");
-    expect(within(tarjeta).getByRole("button", { name: /Más información/ })).toBeDisabled();
-    expect(await within(tarjeta).findByText(/aún no está disponible/)).toBeInTheDocument();
+    const enlace = within(await screen.findByTestId("tarjeta-nit-n1")).getByRole("link");
+    expect(enlace).toHaveAttribute("href", "/tramites/comparendos-nit/n1/comparendos?tenantId=tenant-1");
+    const res = within(await screen.findByTestId("tarjeta-res-nit-n1")).getByRole("link");
+    expect(res).toHaveAttribute("href", "/tramites/comparendos-nit/n1/resoluciones?tenantId=tenant-1");
   });
 });
