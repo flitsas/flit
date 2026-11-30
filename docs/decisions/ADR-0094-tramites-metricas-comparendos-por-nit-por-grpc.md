@@ -117,3 +117,17 @@ Se acepta una **dependencia síncrona del dashboard con Comparendos** (mitigada 
 - **core-api** expone `/api/v1/admin/companies/{tenantId}/comparendos/nits` y `/comparendos/consultas` solo para SuperAdmin (403 al resto), con el mismo cuerpo y los mismos errores; sin el producto responde 422 `PRODUCTO_NO_HABILITADO` y sin Comparendos 503 `comparendos_unavailable`. Reutiliza `Comparendos:Remoto:Address` (apagado por defecto); deadline propio `Comparendos:Remoto:DeadlineAdminSegundos` (20 s, porque guardar un canal consulta los proveedores en core-consultas).
 
 **Cambios operacionales.** El cliente `svc-tramites` suma el scope `platform.comparendos.admin` (`Suite:Oidc:ServiceClients` de Identidad, en cada ambiente) y `contratos-atlas.yml` sube el contrato `comparendos` a 1.2.0 (aditivo). Orden de despliegue: primero Identidad (scope) y `core-comparendos`, después `core-api`; si el scope falta, la pantalla recibe el 503 controlado.
+
+## Ampliación (HU #14758): listados de comparendos y resoluciones por NIT desde Trámites
+
+**Contexto.** Toda la funcionalidad de la épica #12553 vive en Trámites; el frontend de Comparendos no cambia. La tarjeta de un NIT en el dashboard de Trámites se abre a dos listados (sus comparendos y sus resoluciones). Una primera versión los exponía como REST de Comparendos (`GET /comparendos/resoluciones`); se retira porque era funcionalidad nueva visible para los usuarios de Comparendos.
+
+**Decisión.**
+
+- Dos RPC aditivos en `ComparendosService` (mismo scope `platform.comparendos.metricas`, empresa en `x-flit-tenant-id`): `ListarComparendosPorNit` y `ListarResolucionesPorNit`, con `nit_id`, `pagina` y `tamano` (10, 20, 30 o 50; otro valor se toma como 10). Respuestas tipadas (a diferencia del servicio de administración, son lecturas con forma estable).
+- **Mismo criterio que la tarjeta.** Comparendos: todos los del NIT salvo los desaparecidos de la fuente (inactivos por `DesaparecidoFuente`). Resoluciones: las guardadas por la ingesta con `NitConsultado` igual al número base del NIT vigente, aunque no haya una identificación monitoreada detrás. Así el `total` del listado es igual a la cantidad de la tarjeta.
+- Un NIT eliminado (`EliminadoEn`), inexistente o de otra empresa responde `NOT_FOUND` (sin distinguir cuál, para no revelar datos entre empresas).
+- **core-api** los expone como `GET /api/v1/analytics/comparendos-metrics/{nitId}/comparendos` y `/resoluciones` con las mismas reglas de acceso de la tarjeta (403 a organismos de tránsito, `tenantId` obligatorio para SuperAdmin, `moduleEnabled:false` sin producto, 503 `comparendos_unavailable`) y 404 `nit_not_found`.
+- **Se retira de Comparendos** el REST `GET /comparendos/resoluciones` y los endpoints REST de administración de NITs (`/admin/empresas/{empresa}/monitoreo/nits`) y `DELETE /monitoreo/nits/{id}`: la baja lógica y la administración de NITs solo se alcanzan por gRPC (`ComparendosAdminService`). Los NITs dados de baja siguen ocultos en la ingesta, el monitoreo, las consultas por API y los reportes.
+
+**Cambios operacionales.** `contratos-atlas.yml` sube el contrato `comparendos` a 1.3.0 (aditivo; sin cambios de scope). Orden de despliegue: primero `core-comparendos`, después `core-api`.

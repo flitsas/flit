@@ -18,6 +18,15 @@ service ComparendosService {
   // Métricas por NIT monitoreado de la empresa de la metadata, para las tarjetas del dashboard de Trámites (ADR-0094).
   // Una fila por NIT activo, incluso sin datos (valores en 0). Solo lectura: idempotente.
   rpc ListarMetricasPorNit(ListarMetricasPorNitRequest) returns (ListarMetricasPorNitResponse);
+
+  // Comparendos de un NIT monitoreado de la empresa de la metadata, paginados (HU #14758): el detalle detrás de la tarjeta. Mismo
+  // criterio que ListarMetricasPorNit (todos salvo los desaparecidos de la fuente), de modo que el total coincide con la tarjeta.
+  // NIT inexistente, dado de baja o de otra empresa: NOT_FOUND. Solo lectura: idempotente.
+  rpc ListarComparendosPorNit(ListarComparendosPorNitRequest) returns (ListarComparendosPorNitResponse);
+
+  // Resoluciones de un NIT monitoreado de la empresa de la metadata, paginadas (HU #14758). Mismo criterio que la tarjeta: las que
+  // la ingesta guardó con ese número base de NIT (haya o no una identificación monitoreada detrás). Mismos errores que el anterior.
+  rpc ListarResolucionesPorNit(ListarResolucionesPorNitRequest) returns (ListarResolucionesPorNitResponse);
 }
 
 message ObtenerResumenEmpresaRequest {}
@@ -57,6 +66,79 @@ message MetricasNit {
   string valor_resoluciones = 7;
   // Hoy 0, por la misma razón.
   int32 cantidad_resoluciones = 8;
+}
+
+message ListarComparendosPorNitRequest {
+  // Id del NIT monitoreado (uuid).
+  string nit_id = 1;
+  // Página (desde 1); menor que 1 se toma como 1.
+  int32 pagina = 2;
+  // Tamaño de página: 10, 20, 30 o 50; otro valor se toma como 10.
+  int32 tamano = 3;
+}
+
+message ListarComparendosPorNitResponse {
+  // Datos del NIT consultado.
+  MetricasNitCabecera nit = 1;
+  // Ordenados por fecha de imposición (más reciente primero) y luego por número.
+  repeated ComparendoNit comparendos = 2;
+  int32 total = 3;
+  int32 pagina = 4;
+  int32 tamano = 5;
+}
+
+message ListarResolucionesPorNitRequest {
+  string nit_id = 1;
+  int32 pagina = 2;
+  int32 tamano = 3;
+}
+
+message ListarResolucionesPorNitResponse {
+  MetricasNitCabecera nit = 1;
+  // Ordenadas por fecha (más reciente primero) y luego por número.
+  repeated ResolucionNit resoluciones = 2;
+  int32 total = 3;
+  int32 pagina = 4;
+  int32 tamano = 5;
+}
+
+// Identificación del NIT al que pertenece un listado.
+message MetricasNitCabecera {
+  string nit_id = 1;
+  string tipo_documento = 2;
+  // Con dígito de verificación ("900123456-7").
+  string nit = 3;
+  // Vacío si no se registró.
+  string razon_social = 4;
+}
+
+message ComparendoNit {
+  string id = 1;
+  string numero = 2;
+  // Fecha de imposición "yyyy-MM-dd"; vacío si la fuente no la trae.
+  string fecha_imposicion = 3;
+  string placa = 4;
+  string codigo_infraccion = 5;
+  string descripcion_infraccion = 6;
+  // Organismo de tránsito (o la secretaría que trae la fuente); vacío si no hay.
+  string organismo_transito = 7;
+  // Estado que reporta la fuente (p. ej. "Cobro coactivo"); vacío si no hay.
+  string estado_juridico = 8;
+  // Valor total en pesos como decimal en texto ("1234567.00"); "0.00" si no hay.
+  string valor = 9;
+}
+
+message ResolucionNit {
+  string id = 1;
+  string numero = 2;
+  // "yyyy-MM-dd"; vacío si la fuente no la trae.
+  string fecha = 3;
+  string tipo = 4;
+  string numero_comparendo = 5;
+  string secretaria = 6;
+  string estado_fuente = 7;
+  // Valor total como decimal en texto; vacío si la fuente no lo trae.
+  string valor = 8;
 }
 
 // Administración de Comparendos desde Trámites (ADR-0094, HU #14778, Feature #14766, Épica #12553). El SuperAdmin de FLIT

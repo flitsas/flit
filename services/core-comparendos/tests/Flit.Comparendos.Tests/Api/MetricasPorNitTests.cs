@@ -28,9 +28,18 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
     {
         var c = new Comparendo
         {
-            Id = Guid.NewGuid(), TenantId = empresa, Numero = numero, NumeroNormalizado = numero, TipoIngreso = TipoIngreso.SimitNit, IdentificacionMonitoreadaId = nit,
-            Placa = "ABC124", ValorCapital = valor, ValorAdicional = 0, ValorTotal = valor,
-            CreadoEn = new DateTimeOffset(2026, 10, 2, 15, 0, 0, TimeSpan.Zero), UltimoEventoEn = new DateTimeOffset(2026, 10, 2, 15, 0, 0, TimeSpan.Zero),
+            Id = Guid.NewGuid(),
+            TenantId = empresa,
+            Numero = numero,
+            NumeroNormalizado = numero,
+            TipoIngreso = TipoIngreso.SimitNit,
+            IdentificacionMonitoreadaId = nit,
+            Placa = "ABC124",
+            ValorCapital = valor,
+            ValorAdicional = 0,
+            ValorTotal = valor,
+            CreadoEn = new DateTimeOffset(2026, 10, 2, 15, 0, 0, TimeSpan.Zero),
+            UltimoEventoEn = new DateTimeOffset(2026, 10, 2, 15, 0, 0, TimeSpan.Zero),
         };
         ajustar?.Invoke(c);
         return c;
@@ -176,19 +185,16 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
         await GuardarAsync(vigente, eliminado, ajeno,
             Resol(empresa, "L-1", "900777111", 100m), Resol(empresa, "L-2", "900777111", 200m),
             Resol(empresa, "L-3", "900777222", 300m), Resol(otra, "L-4", "900777333", 400m));
-        var lector = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer]));
-
-        async Task<int> TotalAsync(Guid id)
-        {
-            var r = await lector.GetAsync($"/api/v1/comparendos/comparendos/resoluciones?nit={id}", Ct);
-            r.EnsureSuccessStatusCode();
-            return (await r.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("total").GetInt32();
-        }
-
         var tarjeta = (await ListarAsync(empresa)).Nits.Single(n => n.Nit == "900777111-4");
-        (await TotalAsync(vigente.Id)).Should().Be(tarjeta.CantidadResoluciones).And.Be(2);
-        (await TotalAsync(eliminado.Id)).Should().Be(0, "un NIT eliminado no tiene tarjeta ni listado");
-        (await TotalAsync(ajeno.Id)).Should().Be(0, "el NIT de otra empresa no resuelve");
+        async Task<ListarResolucionesPorNitResponse> ListadoAsync(Guid id) =>
+            await api.ClienteGrpc().ListarResolucionesPorNitAsync(new ListarResolucionesPorNitRequest { NitId = id.ToString() }, Cabeceras(api.TokenServicio(), empresa), cancellationToken: Ct);
+
+        (await ListadoAsync(vigente.Id)).Total.Should().Be(tarjeta.CantidadResoluciones).And.Be(2);
+        foreach (var id in new[] { eliminado.Id, ajeno.Id })
+        {
+            var ex = await FluentActions.Awaiting(() => ListadoAsync(id)).Should().ThrowAsync<RpcException>();
+            ex.Which.StatusCode.Should().Be(StatusCode.NotFound, "un NIT eliminado o de otra empresa no tiene tarjeta ni listado");
+        }
     }
 
     private static Resolucion Resol(Guid empresa, string numero, string? nit, decimal valor) =>

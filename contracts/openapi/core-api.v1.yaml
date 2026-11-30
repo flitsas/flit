@@ -9959,6 +9959,109 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/analytics/comparendos-metrics/{nitId}/comparendos:
+    get:
+      tags: [Analytics · Dashboard]
+      operationId: analyticsComparendosOfNit
+      summary: Comparendos de un NIT monitoreado, paginados (HU #14758, Feature #14755)
+      description: >
+        Detalle detrás de una tarjeta de `/analytics/comparendos-metrics`: todos los comparendos del NIT salvo los que la fuente
+        ya no trae (mismo criterio de la tarjeta, así que `total` es su `comparendosCount`), ordenados por fecha de imposición
+        descendente. Mismas reglas de acceso que las tarjetas: 403 a organismos de tránsito, el SuperAdmin DEBE indicar
+        `tenantId`, 403 a quien pide otra empresa, 200 con `moduleEnabled=false` e `items` vacío sin el producto y 503 con
+        `code=comparendos_unavailable` si core-comparendos no responde. NIT inexistente, eliminado o de otra empresa: 404
+        con `code=nit_not_found`. `pageSize` admite 10, 20, 30 o 50 (otro valor se toma como 10).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: nitId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: tenantId, in: query, required: false, schema: { type: string, format: uuid }, description: Solo SuperAdmin; obligatorio para SuperAdmin. }
+        - { name: page, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, format: int32, enum: [10, 20, 30, 50], default: 10 } }
+      responses:
+        "200":
+          description: Página de comparendos del NIT (o módulo inactivo y sin datos).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComparendosNitComparendosResponse"
+        "400":
+          description: SuperAdmin sin tenantId, o token sin tenant_id y sin tenantId indicado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado (sin token JWT).
+        "403":
+          description: Organismo de tránsito, o usuario de compañía pidiendo otra empresa.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: El NIT no existe para la empresa (ProblemDetails con `code=nit_not_found`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: core-comparendos no disponible (ProblemDetails con `code=comparendos_unavailable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/analytics/comparendos-metrics/{nitId}/resoluciones:
+    get:
+      tags: [Analytics · Dashboard]
+      operationId: analyticsResolutionsOfNit
+      summary: Resoluciones de un NIT monitoreado, paginadas (HU #14758, Feature #14755)
+      description: >
+        Detalle de la tarjeta de resoluciones: las que la ingesta guardó con el número base del NIT vigente (así que `total` es su
+        `resolutionsCount`), ordenadas por fecha descendente y número. Mismas reglas de acceso, de paginación y de error que
+        `/analytics/comparendos-metrics/{nitId}/comparendos`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: nitId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: tenantId, in: query, required: false, schema: { type: string, format: uuid }, description: Solo SuperAdmin; obligatorio para SuperAdmin. }
+        - { name: page, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, required: false, schema: { type: integer, format: int32, enum: [10, 20, 30, 50], default: 10 } }
+      responses:
+        "200":
+          description: Página de resoluciones del NIT (o módulo inactivo y sin datos).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComparendosNitResolutionsResponse"
+        "400":
+          description: SuperAdmin sin tenantId, o token sin tenant_id y sin tenantId indicado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado (sin token JWT).
+        "403":
+          description: Organismo de tránsito, o usuario de compañía pidiendo otra empresa.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: El NIT no existe para la empresa (ProblemDetails con `code=nit_not_found`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: core-comparendos no disponible (ProblemDetails con `code=comparendos_unavailable`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/admin/companies/{tenantId}/comparendos/nits:
     parameters:
       - $ref: "#/components/parameters/ComparendosAdminTenantId"
@@ -20005,6 +20108,80 @@ components:
           description: Suma en pesos de las resoluciones del NIT (0 hasta que exista su modelo).
         resolutionsCount: { type: integer, format: int32 }
       required: [nitId, documentType, nit, businessName, comparendosValue, comparendosCount, resolutionsValue, resolutionsCount]
+
+    ComparendosNitHeader:
+      type: object
+      properties:
+        nitId: { type: string, format: uuid }
+        documentType: { type: string, example: NIT }
+        nit: { type: string, example: "900123456-8" }
+        businessName: { type: string, example: "ALFA RENTING S.A.S." }
+      required: [nitId, documentType, nit, businessName]
+
+    NitComparendoItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        imposedOn: { type: string, format: date, nullable: true }
+        plate: { type: string, nullable: true }
+        infractionCode: { type: string, nullable: true }
+        infractionDescription: { type: string, nullable: true }
+        transitOffice: { type: string, nullable: true }
+        legalStatus: { type: string, nullable: true, description: "Estado que reporta la fuente (p. ej. Cobro coactivo)." }
+        value: { type: number, description: "Valor total en pesos." }
+      required: [id, number, value]
+
+    NitResolutionItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: string }
+        date: { type: string, format: date, nullable: true }
+        type: { type: string, nullable: true }
+        sourceComparendoNumber: { type: string, nullable: true }
+        secretaria: { type: string, nullable: true }
+        sourceStatus: { type: string, nullable: true }
+        value: { type: number, nullable: true }
+      required: [id, number]
+
+    ComparendosNitComparendosResponse:
+      type: object
+      description: "Página de comparendos de un NIT (HU #14758). Sin el producto: `moduleEnabled=false`, `nit=null` e `items` vacío."
+      properties:
+        moduleEnabled: { type: boolean }
+        nit:
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/ComparendosNitHeader"
+          nullable: true
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NitComparendoItem"
+        total: { type: integer, format: int32 }
+        page: { type: integer, format: int32 }
+        pageSize: { type: integer, format: int32 }
+      required: [moduleEnabled, items, total, page, pageSize]
+
+    ComparendosNitResolutionsResponse:
+      type: object
+      description: "Página de resoluciones de un NIT (HU #14758). Sin el producto: `moduleEnabled=false`, `nit=null` e `items` vacío."
+      properties:
+        moduleEnabled: { type: boolean }
+        nit:
+          type: object
+          allOf:
+            - $ref: "#/components/schemas/ComparendosNitHeader"
+          nullable: true
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NitResolutionItem"
+        total: { type: integer, format: int32 }
+        page: { type: integer, format: int32 }
+        pageSize: { type: integer, format: int32 }
+      required: [moduleEnabled, items, total, page, pageSize]
 
     ComparendosMonitoredNit:
       type: object

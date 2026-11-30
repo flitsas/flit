@@ -64,7 +64,7 @@ public sealed class ComparendosAdminGrpcTests(ApiConProductos api) : IClassFixtu
         var id = creado.GetProperty("id").GetGuid();
 
         var porGrpc = await cliente.ListarNitsAsync(new ListarNitsRequest { Buscar = numero }, Cabeceras(empresa), cancellationToken: Ct);
-        var porRest = await Super.GetStringAsync($"/api/v1/comparendos/admin/empresas/{empresa}/monitoreo/nits?buscar={numero}", Ct);
+        var porRest = await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MonitoreoVer])).GetStringAsync($"/api/v1/comparendos/monitoreo/nits?buscar={numero}", Ct);
         porGrpc.Estado.Should().Be(200);
         porGrpc.Json.Should().Be(porRest, "el gRPC replica 1:1 el cuerpo del REST");
         Json(porGrpc.Json).EnumerateArray().Should().ContainSingle().Which.GetProperty("id").GetGuid().Should().Be(id);

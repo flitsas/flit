@@ -32,6 +32,7 @@ internal static class ComparendosRemoto
         if (string.IsNullOrWhiteSpace(address))
         {
             services.AddScoped<IComparendosMetricsClient, ComparendosNoConfigurado>();
+            services.AddScoped<IComparendosNitListingsClient, ComparendosListadosNoConfigurado>();
             services.AddScoped<IComparendosAdminClient, ComparendosAdminNoConfigurado>();
             return services;
         }
@@ -43,6 +44,7 @@ internal static class ComparendosRemoto
         var deadline = TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue(DeadlineKey, 5)));
         services.AddFlitGrpcClient<ComparendosService.ComparendosServiceClient>(configuration, uri, Scope, o => o.Deadline = deadline);
         services.AddScoped<IComparendosMetricsClient, GrpcComparendosMetricsClient>();
+        services.AddScoped<IComparendosNitListingsClient, GrpcComparendosListadosClient>(); // HU #14758: mismo cliente gRPC y scope de las tarjetas
 
         // HU #14778: administración (escritura) con deadline más holgado: guardar un canal consulta la lista de proveedores en core-consultas.
         var adminDeadline = TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue(AdminDeadlineKey, 20)));
