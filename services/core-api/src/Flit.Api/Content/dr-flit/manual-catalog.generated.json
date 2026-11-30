@@ -2821,7 +2821,7 @@
           "title": "1. Compañías",
           "paragraphs": [
             "Administradores → Compañías. Catálogo de compañías B2B con el toggle «incluir OT» para ver también los organismos de tránsito en el mismo listado. Arriba de la tabla está el panel con NIT, Razón social, Estado y Fecha desde/hasta, con «Buscar» y «Limpiar». Además, cada columna con datos tiene un embudo en su encabezado para filtrarla (ver «Tablas: cómo leerlas y moverte entre páginas»); los filtros del panel y los de las columnas se combinan. La primera columna, «Código», muestra el consecutivo de cada compañía (COMP-0001, COMP-0002…); las compañías que ya existían recibieron el suyo según su antigüedad. «Crear compañía»: razón social, NIT, tipo de compañía (normal, Concesión o Marca Blanca) y, para Marca Blanca, dominio propio. El código no se escribe: el sistema asigna el siguiente consecutivo (COMP-0001, COMP-0002…) al guardar. «Activar / Desactivar» cambia el estado con confirmación; una compañía de tipo de sistema no se edita desde aquí.",
-            "Abrir una fila lleva a la ficha completa de la compañía, con 8 pestañas (más «Clientes hijos» y «Marca» si es cabeza de red):"
+            "Abrir una fila lleva a la ficha completa de la compañía, con 8 pestañas, más «Comparendos» si el producto está encendido (y «Clientes hijos» y «Marca» si es cabeza de red):"
           ],
           "bullets": [
             "Productos: enciende o apaga los productos de la suite para la compañía (Trámites, Comparendos, Diagnóstico). El cambio se aplica al instante, sin «Guardar todo», y queda en el historial. Cada producto muestra su estado escrito: Encendido, Apagado o Próximamente.",
@@ -2831,6 +2831,7 @@
             "Mandatarios: el mismo formulario que ve el Administrador de la compañía, con modelo (Persona natural, Persona jurídica o Formato en blanco), forma de firma y vigencia. La lista muestra el modelo y la etiqueta de vigencia (Vigente, Por vencer, Vencido, Inactivo, Aún no vigente; guion en Persona jurídica y Formato en blanco). Tiene buscador por nombre o documento y un embudo en el encabezado de columnas como Mandatario, Documento, Modelo, Vigencia, Validación y Organismos; las acciones de cada fila son íconos (editar, dar de baja o reactivar, eliminar) con su nombre al pasar el mouse. Ver el artículo «Representantes legales y mandatarios» de Administrador de compañía.",
             "Usuarios: usuarios de la compañía con buscador y selectores de perfil, rol y estado arriba, un embudo en cada columna (Nombre, Correo, Perfil, Rol, Estado, Fecha) e «Invitar usuario».",
             "Integraciones externas: la conexión del portal de Persona Natural con la compañía (solo la ve el Super Admin). Se explica en el apartado «5. Integraciones externas de la compañía».",
+            "Comparendos: los NITs que se monitorean y cada cuánto se consultan, para dejar listo el dashboard de la compañía (solo la ve el Super Admin y solo si el producto Comparendos está encendido en «Productos»). Se explica en el apartado «6. Comparendos de la compañía».",
             "Historial de Cambios: quién cambió qué y cuándo, con el campo en lenguaje claro y el valor anterior y el nuevo como etiquetas. «Ver detalle» abre los valores extensos. Arriba hay fechas, tipo de cambio y buscador, que actúan sobre la página cargada. Los embudos de las columnas (Fecha, Campo modificado, Valor anterior, Operador) filtran todo el historial de la compañía, no solo la página que ves; puedes buscar por lo que se ve, por ejemplo «Inicio de sesión» en Campo modificado o «Deshabilitada» en Valor anterior. Si en el rango propio la fecha inicial es posterior a la final, te avisa y no aplica."
           ],
           "callouts": [
@@ -2904,6 +2905,27 @@
               "variant": "info",
               "title": null,
               "text": "Si el listado no carga verás «No se pudieron cargar las conexiones» con la opción de reintentar; si la compañía aún no tiene conexiones, la pestaña te invita a crear la de Persona Natural con «Crear conexión»."
+            }
+          ]
+        },
+        {
+          "id": "comparendos-compania",
+          "title": "6. Comparendos de la compañía",
+          "paragraphs": [
+            "En la ficha de la compañía aparece la pestaña «Comparendos» solo para el Super Admin y solo cuando el producto Comparendos está encendido en la pestaña «Productos»; si lo apagas, la pestaña desaparece. Desde ahí dejas listas las tarjetas del dashboard de Comparendos de la compañía sin salir de Trámites. Tiene dos secciones: «NITs monitoreados» y «Frecuencia de consulta». Cada una carga por separado: si Comparendos no responde, verás el aviso con «Reintentar» en esa sección y el resto de la ficha sigue funcionando."
+          ],
+          "bullets": [
+            "NITs monitoreados: tabla con razón social, tipo, número, estado (Activo o Inactivo), botón «Acciones» y «Filas por página». «Agregar NIT» abre una ventana: elige el tipo de documento, escribe el número (el dígito de verificación es opcional, el sistema lo calcula) y, si quieres, la razón social. Si el NIT ya está monitoreado o el dígito de verificación no es válido, se explica en la misma ventana y no pierdes lo escrito.",
+            "Editar un NIT: «Acciones» → «Editar». Puedes cambiar la razón social y el estado; el número no se edita (si está mal, elimínalo y créalo de nuevo). Un NIT inactivo deja de consultarse.",
+            "Eliminar un NIT: «Acciones» → «Eliminar» y confirmar. Desaparece de la tabla y de las tarjetas del dashboard; su historial de comparendos se conserva.",
+            "Frecuencia de consulta: por cada canal de consulta eliges el proveedor, la agenda («A horas fijas», con las horas de Colombia en formato HH:mm, o «Cada cierto tiempo», con minutos, desde y hasta), si solo se consulta en días hábiles y si el canal está encendido. «Guardar canal» queda habilitado cuando la configuración está completa (por ejemplo, con al menos una hora). Un proveedor no conectado aparece deshabilitado con su motivo.",
+            "Activar y pausar: «Activar consultas» pide confirmación y desde ese momento se consulta según la agenda de cada canal encendido. «Pausar consultas» detiene todo hasta volver a activar, sin tocar los datos. Sin configuración no se consulta nada: no hay una frecuencia por defecto."
+          ],
+          "callouts": [
+            {
+              "variant": "info",
+              "title": null,
+              "text": "Si el listado de NITs está vacío verás «Esta compañía no tiene NITs monitoreados» con la invitación a agregar el primero. La consulta automática solo corre con el producto encendido, la configuración activa y el canal encendido con un proveedor conectado."
             }
           ]
         }

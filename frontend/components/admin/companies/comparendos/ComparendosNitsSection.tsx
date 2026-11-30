@@ -1,0 +1,315 @@
+"use client";
+
+// HU #14768 (Feature #14766, Épica #12553) AC2-AC4 — NITs monitoreados de la compañía, en la pestaña «Comparendos» de la
+// ficha. Tabla con el modelo de Trámites (razón social, tipo, número, estado, botón «Acciones», «Filas por página»), alta
+// y edición en modal normal y eliminación con confirmación. Con ellos se arman las tarjetas del dashboard de Comparendos.
+import { useCallback, useEffect, useState } from "react";
+import { iconoComo } from "@flit/ui/iconoComo";
+import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
+import { useToast } from "@/components/admin/Toast";
+import { ActionsMenu, type ActionsMenuItem } from "@/components/atom/ActionsMenu";
+import { CarLoaderModal } from "@/components/atom/CarLoader";
+import { CreateButton } from "@/components/atom/CreateButton";
+import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
+import { InlineAlert } from "@/components/atom/InlineAlert";
+import { Modal } from "@/components/atom/Modal";
+import { StatusBadge } from "@/components/atom/StatusBadge";
+import { usePaginacion } from "@/components/atom/usePaginacion";
+import { PnButton } from "@/components/admin/plataforma/persona-natural/pn-componentes";
+import {
+  comparendosErrorMessage,
+  createComparendosNit,
+  deleteComparendosNit,
+  listComparendosNits,
+  TIPOS_DOCUMENTO_NIT,
+  updateComparendosNit,
+} from "@/lib/api/admin-comparendos";
+import type { ComparendosNit } from "@/lib/api/types";
+import { HINT_CLS, INPUT_CLS, LABEL_CLS } from "./estilos";
+
+/** Alta (sin `editando`) o edición (razón social y estado; el número no se edita). */
+function FormularioNit({
+  tenantId,
+  editando,
+  onClose,
+  onSaved,
+}: {
+  tenantId: string;
+  editando: ComparendosNit | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const [tipo, setTipo] = useState("NIT");
+  const [numero, setNumero] = useState("");
+  const [titular, setTitular] = useState(editando?.nombreTitular ?? "");
+  const [activo, setActivo] = useState(editando?.activo ?? true);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function guardar(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (editando) {
+        await updateComparendosNit(tenantId, editando.id, { activo, nombreTitular: titular.trim() });
+        toast.show("NIT actualizado.", "success");
+      } else {
+        await createComparendosNit(tenantId, {
+          tipoDocumento: tipo,
+          numero: numero.trim(),
+          nombreTitular: titular.trim() || null,
+        });
+        toast.show("NIT agregado.", "success");
+      }
+      onSaved();
+    } catch (err) {
+      setError(comparendosErrorMessage(err, "No se pudo guardar el NIT."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={busy}
+      icono="documento"
+      size="md"
+      title={editando ? "Editar NIT" : "Agregar NIT"}
+      description={
+        editando
+          ? `${editando.tipoDocumento} ${editando.numero}. El número no se edita: si es incorrecto, elimínalo y créalo de nuevo.`
+          : "El dígito de verificación es opcional; el sistema lo calcula."
+      }
+      footer={
+        <div className="flex justify-end gap-2">
+          <PnButton variant="secondary" onClick={onClose} disabled={busy}>
+            Cancelar
+          </PnButton>
+          <PnButton
+            type="submit"
+            form="comparendos-nit-form"
+            variant="primary"
+            loading={busy}
+            disabled={!editando && !numero.trim()}
+          >
+            Guardar
+          </PnButton>
+        </div>
+      }
+    >
+      <form id="comparendos-nit-form" onSubmit={guardar} className="flex flex-col gap-4" noValidate>
+        {!editando && (
+          <>
+            <label className={LABEL_CLS}>
+              Tipo de documento
+              <select className={INPUT_CLS} value={tipo} onChange={(e) => setTipo(e.target.value)}>
+                {TIPOS_DOCUMENTO_NIT.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+            <label className={LABEL_CLS}>
+              Número de documento
+              <input
+                className={INPUT_CLS}
+                value={numero}
+                onChange={(e) => setNumero(e.target.value)}
+                placeholder={tipo === "NIT" ? "900.123.456-8" : ""}
+                autoComplete="off"
+              />
+            </label>
+          </>
+        )}
+        <label className={LABEL_CLS}>
+          Razón social
+          <input className={INPUT_CLS} value={titular} onChange={(e) => setTitular(e.target.value)} autoComplete="off" />
+          <span className={HINT_CLS}>Opcional.</span>
+        </label>
+        {editando && (
+          <label className="flex items-center gap-2 text-sm font-semibold text-flit-primary">
+            <input type="checkbox" checked={activo} onChange={(e) => setActivo(e.target.checked)} />
+            Activo (se consulta en cada ciclo)
+          </label>
+        )}
+        {error && (
+          <InlineAlert tone="error" compact>
+            {error}
+          </InlineAlert>
+        )}
+      </form>
+    </Modal>
+  );
+}
+
+export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
+  const toast = useToast();
+  const [items, setItems] = useState<ComparendosNit[]>([]);
+  const [status, setStatus] = useState<UiStatus>("loading");
+  const [errorMessage, setErrorMessage] = useState("No se pudieron cargar los NITs.");
+  const [formulario, setFormulario] = useState<{ nit: ComparendosNit | null } | null>(null);
+  const [eliminar, setEliminar] = useState<ComparendosNit | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
+  const pg = usePaginacion("companies.ComparendosNitsSection");
+
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setStatus("loading");
+      try {
+        const list = await listComparendosNits(tenantId, {}, signal);
+        if (signal?.aborted) return;
+        setItems(list);
+        setStatus(list.length === 0 ? "empty" : "ready");
+      } catch (e) {
+        if (signal?.aborted) return;
+        setErrorMessage(comparendosErrorMessage(e, "No se pudieron cargar los NITs."));
+        setStatus("error");
+      }
+    },
+    [tenantId],
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga async: los setState ocurren tras el await
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  async function confirmarEliminar() {
+    if (!eliminar) return;
+    setBusy(true);
+    setErrorEliminar(null);
+    try {
+      await deleteComparendosNit(tenantId, eliminar.id);
+      toast.show("NIT eliminado.", "success");
+      setEliminar(null);
+      void load();
+    } catch (e) {
+      setErrorEliminar(comparendosErrorMessage(e, "No se pudo eliminar el NIT."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const acciones = (n: ComparendosNit): ActionsMenuItem[] => [
+    { key: "editar", label: "Editar", ariaLabel: `Editar ${n.numero}`, onSelect: () => setFormulario({ nit: n }) },
+    {
+      key: "eliminar",
+      label: "Eliminar",
+      ariaLabel: `Eliminar ${n.numero}`,
+      tone: "danger",
+      onSelect: () => {
+        setErrorEliminar(null);
+        setEliminar(n);
+      },
+    },
+  ];
+
+  const columns: DataTableColumn<ComparendosNit>[] = [
+    { key: "titular", header: "Razón social", render: (n) => n.nombreTitular ?? "—" },
+    { key: "tipo", header: "Tipo", render: (n) => n.tipoDocumento },
+    { key: "numero", header: "Número", render: (n) => <span className="font-semibold">{n.numero}</span> },
+    {
+      key: "estado",
+      header: "Estado",
+      render: (n) => <StatusBadge label={n.activo ? "Activo" : "Inactivo"} tone={n.activo ? "success" : "neutral"} />,
+    },
+    {
+      key: "acciones",
+      header: "Acciones",
+      align: "right",
+      render: (n) => <ActionsMenu ariaLabel={`Acciones de ${n.numero}`} items={acciones(n)} />,
+    },
+  ];
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="comparendos-nits-titulo">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex max-w-3xl flex-col gap-1">
+          <h3 id="comparendos-nits-titulo" className="text-sm font-semibold text-flit-primary">
+            NITs monitoreados
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            NITs y documentos que se consultan para esta compañía; con ellos se arman las tarjetas de su dashboard de
+            Comparendos.
+          </p>
+        </div>
+        <CreateButton label="Agregar NIT" icon={iconoComo("mas")} onClick={() => setFormulario({ nit: null })} />
+      </div>
+
+      {status === "loading" ? (
+        <CarLoaderModal label="Cargando NITs…" />
+      ) : (
+        <UiStateBoundary
+          status={status}
+          emptyMessage="Esta compañía no tiene NITs monitoreados. Agrega el primero con «Agregar NIT»."
+          errorMessage={errorMessage}
+          onRetry={() => void load()}
+        >
+          <DataTable<ComparendosNit>
+            ariaLabel="NITs monitoreados de la compañía"
+            columns={columns}
+            rows={pg.paginar(items)}
+            getRowKey={(n) => n.id}
+            pagination={{
+              page: pg.page,
+              pageSize: pg.pageSize,
+              totalCount: items.length,
+              onPageChange: pg.setPage,
+              onPageSizeChange: pg.setPageSize,
+            }}
+          />
+        </UiStateBoundary>
+      )}
+
+      {formulario && (
+        <FormularioNit
+          tenantId={tenantId}
+          editando={formulario.nit}
+          onClose={() => setFormulario(null)}
+          onSaved={() => {
+            setFormulario(null);
+            void load();
+          }}
+        />
+      )}
+
+      {eliminar && (
+        <Modal
+          open
+          onClose={() => setEliminar(null)}
+          busy={busy}
+          icono="alerta"
+          size="sm"
+          title="Eliminar NIT"
+          footer={
+            <div className="flex justify-end gap-2">
+              <PnButton variant="secondary" onClick={() => setEliminar(null)} disabled={busy}>
+                Cancelar
+              </PnButton>
+              <PnButton variant="danger" onClick={() => void confirmarEliminar()} loading={busy}>
+                Eliminar
+              </PnButton>
+            </div>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm">
+              {`${eliminar.numero} dejará de monitorearse y desaparecerá de las tarjetas del dashboard. Su historial se conserva.`}
+            </p>
+            {errorEliminar && (
+              <InlineAlert tone="error" compact>
+                {errorEliminar}
+              </InlineAlert>
+            )}
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
