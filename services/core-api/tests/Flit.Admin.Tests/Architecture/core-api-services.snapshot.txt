@@ -443,6 +443,7 @@ Flit.Analytics.Application.Scheduling.UpdateAlertRuleHandler => Flit.Analytics.A
 Flit.Analytics.Application.Scheduling.UpdateReportScheduleHandler => Flit.Analytics.Application.Scheduling.UpdateReportScheduleHandler (Scoped)
 Flit.Api.Authorization.IFlaggedPermissionSource => Flit.Api.Authorization.FamilyFlaggedPermissionSource (Singleton)
 Flit.Api.Authorization.ITransitOfficeTenantProbe => Flit.Api.Authorization.TransitOfficeTenantProbe (Scoped)
+Flit.Api.Comparendos.IComparendosAdminClient => Flit.Api.Comparendos.ComparendosAdminNoConfigurado (Scoped)
 Flit.Api.Consultas.AvisoKyverumConsumer => Flit.Api.Consultas.AvisoKyverumConsumer (Scoped)
 Flit.Api.Consultas.ConsultasRemotasChainResolver => Flit.Api.Consultas.ConsultasRemotasChainResolver (Scoped)
 Flit.Api.Consultas.ConsultasRemotasCliente => Flit.Api.Consultas.ConsultasRemotasCliente (Scoped)

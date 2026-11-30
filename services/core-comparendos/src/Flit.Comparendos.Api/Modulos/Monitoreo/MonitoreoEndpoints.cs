@@ -59,17 +59,18 @@ public static class MonitoreoEndpoints
     private static async Task<IResult> ListarNitsAdmin(Guid empresa, string? buscar, bool? activo, UsuarioActual usuario, ComparendosDb db, CancellationToken ct) =>
         await ListarNits(empresa, buscar, activo, usuario, db, ct).ConfigureAwait(false);
 
-    private static async Task<IResult> CrearNitAdmin(Guid empresa, NuevoNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, IProductosHabilitados productos, CancellationToken ct)
+    // HU #14778: la misma lógica del Admin FLIT, internal para que la atienda también el gRPC de Trámites (ComparendosAdminGrpcService).
+    internal static async Task<IResult> CrearNitAdmin(Guid empresa, NuevoNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, IProductosHabilitados productos, CancellationToken ct)
     {
         if (!await productos.ComparendosHabilitadoAsync(empresa, ct).ConfigureAwait(false))
             throw new ReglaException("PRODUCTO_NO_HABILITADO", "La empresa no tiene el producto Comparendos habilitado.");
         return await CrearNitDe(empresa, pedido, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
     }
 
-    private static async Task<IResult> CambiarNitAdmin(Guid empresa, Guid id, CambioNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
+    internal static async Task<IResult> CambiarNitAdmin(Guid empresa, Guid id, CambioNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
         await CambiarNitDe(empresa, id, pedido, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
 
-    private static async Task<IResult> EliminarNitAdmin(Guid empresa, Guid id, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
+    internal static async Task<IResult> EliminarNitAdmin(Guid empresa, Guid id, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
         await EliminarNitDe(empresa, id, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
 
     private static async Task<IResult> EliminarNit(Guid id, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
@@ -113,9 +114,11 @@ public static class MonitoreoEndpoints
 
     private static PlacaDto APlaca(PlacaMonitoreada p) => new(p.Id, p.Placa, p.Activo, p.OrigenRegistro, p.CreadoEn);
 
-    private static async Task<IResult> ListarNits(Guid? empresa, string? buscar, bool? activo, UsuarioActual usuario, ComparendosDb db, CancellationToken ct)
+    private static async Task<IResult> ListarNits(Guid? empresa, string? buscar, bool? activo, UsuarioActual usuario, ComparendosDb db, CancellationToken ct) =>
+        await ListarNitsDe(usuario.EmpresaLectura(empresa)!.Value, buscar, activo, db, ct).ConfigureAwait(false);
+
+    internal static async Task<IResult> ListarNitsDe(Guid tenant, string? buscar, bool? activo, ComparendosDb db, CancellationToken ct)
     {
-        var tenant = usuario.EmpresaLectura(empresa);
         var q = db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.TenantId == tenant && n.EliminadoEn == null);
         if (activo is { } a)
             q = q.Where(n => n.Activo == a);
