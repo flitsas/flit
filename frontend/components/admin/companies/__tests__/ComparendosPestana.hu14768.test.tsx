@@ -181,6 +181,19 @@ describe("HU14768 AC3 agregar y editar NIT", () => {
     expect(updateComparendosNit).toHaveBeenCalledWith(TENANT, "n1", { activo: false, nombreTitular: "Andes SAS" });
     expect(await screen.findByText("NIT actualizado.")).toBeInTheDocument();
   });
+
+  it("al editar, «Guardar» solo se habilita si hay cambios", async () => {
+    const ue = userEvent.setup();
+    renderTab();
+    await screen.findByRole("table", { name: /nits monitoreados/i });
+    await ue.click(screen.getByRole("button", { name: /acciones de 900\.123\.456-8/i }));
+    await ue.click(await screen.findByRole("menuitem", { name: /editar 900\.123\.456-8/i }));
+    const dialog = await screen.findByRole("dialog", { name: /editar nit/i });
+    const guardar = within(dialog).getByRole("button", { name: /^guardar$/i });
+    expect(guardar).toBeDisabled();
+    await ue.type(within(dialog).getByLabelText(/razón social/i), "X");
+    expect(guardar).toBeEnabled();
+  });
 });
 
 describe("HU14768 AC4 eliminar NIT", () => {
@@ -278,7 +291,7 @@ describe("HU14768 AC5 frecuencia de consulta", () => {
       soloDiasHabiles: true,
     });
     expect(await screen.findByText("Consulta por NIT: guardado.")).toBeInTheDocument();
-    expect(await within(frecuencia).findByText(/1 dic 2026, 07:00/)).toBeInTheDocument();
+    expect(await within(frecuencia).findByText(/01\/12\/2026 07:00/)).toBeInTheDocument();
 
     vi.mocked(getComparendosConsultas).mockResolvedValue(
       vista({ estado: "Activa", activadaEn: "2026-11-30T10:00:00Z", canales: [canal({ configurado: true, encendido: true, horas: ["07:00"], proveedor: "verifik" })] }),
@@ -305,6 +318,27 @@ describe("HU14768 AC5 frecuencia de consulta", () => {
     const dialog = await screen.findByRole("dialog", { name: /¿pausar las consultas\?/i });
     await ue.click(within(dialog).getByRole("button", { name: /sí, pausar/i }));
     expect(changeComparendosConsultas).toHaveBeenCalledWith(TENANT, "pausar");
+  });
+
+  it("«Última» es «nunca» si solo hubo un ciclo manual, y con consulta muestra fecha y resultado", async () => {
+    vi.mocked(getComparendosConsultas).mockResolvedValue(
+      vista({ canales: [canal({ ultimaConsulta: null, ultimoResultado: "Exitoso" })] }),
+    );
+    const { unmount } = renderTab();
+    const f1 = await screen.findByRole("region", { name: /frecuencia de consulta/i });
+    expect(await within(f1).findByText(/Última: nunca · Próxima: —/)).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(getComparendosConsultas).mockResolvedValue(
+      vista({
+        canales: [
+          canal({ ultimaConsulta: "2026-11-30T13:00:00+00:00", ultimoResultado: "Exitoso", proximaConsulta: "2026-12-01T08:00:00-05:00" }),
+        ],
+      }),
+    );
+    renderTab();
+    const f2 = await screen.findByRole("region", { name: /frecuencia de consulta/i });
+    expect(await within(f2).findByText(/Última: 30\/11\/2026 08:00 · Exitosa · Próxima: 01\/12\/2026 08:00/)).toBeInTheDocument();
   });
 
   it("HU14768 AC5: un proveedor no conectado no se puede elegir y se explica por qué", async () => {
@@ -352,5 +386,19 @@ describe("HU14768 AC6 estados de UI", () => {
     expect(await within(frecuencia).findByText(/comparendos no responde/i)).toBeInTheDocument();
     await ue.click(within(frecuencia).getByRole("button", { name: /reintentar/i }));
     expect(await within(frecuencia).findByText("Consulta por NIT")).toBeInTheDocument();
+  });
+
+  it("«Guardar canal» está deshabilitado mientras no haya cambios en ese canal", async () => {
+    const ue = userEvent.setup();
+    renderTab();
+    const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
+    await within(frecuencia).findByText("Consulta por NIT");
+    const guardar = within(frecuencia).getByRole("button", { name: /guardar canal/i });
+    expect(guardar).toBeDisabled();
+    await ue.selectOptions(within(frecuencia).getByLabelText(/proveedor/i), "verifik");
+    await ue.click(within(frecuencia).getByRole("switch", { name: /consultar este canal/i }));
+    // Con cambios pero incompletos (sin horas) sigue sin dejar guardar; el aviso explica por qué.
+    expect(within(frecuencia).getByText(/agrega al menos una hora/i)).toBeInTheDocument();
+    expect(guardar).toBeDisabled();
   });
 });

@@ -47,6 +47,9 @@ function FormularioNit({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // Editar sin cambios no se guarda (como en el resto de la plataforma).
+  const sinCambios = Boolean(editando) && titular.trim() === (editando?.nombreTitular ?? "") && activo === editando?.activo;
+
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -94,7 +97,7 @@ function FormularioNit({
             form="comparendos-nit-form"
             variant="primary"
             loading={busy}
-            disabled={!editando && !numero.trim()}
+            disabled={editando ? sinCambios : !numero.trim()}
           >
             Guardar
           </PnButton>
@@ -231,12 +234,11 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
     <section className="flex flex-col gap-3" aria-labelledby="comparendos-nits-titulo">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex max-w-3xl flex-col gap-1">
-          <h3 id="comparendos-nits-titulo" className="text-sm font-semibold text-flit-primary">
+          <h3 id="comparendos-nits-titulo" className="text-base font-semibold text-flit-primary">
             NITs monitoreados
           </h3>
           <p className="text-xs text-muted-foreground">
-            NITs y documentos que se consultan para esta compañía; con ellos se arman las tarjetas de su dashboard de
-            Comparendos.
+            Los NITs que se consultan para la compañía; con ellos se arman las tarjetas de su dashboard.
           </p>
         </div>
         <CreateButton label="Agregar NIT" icon={iconoComo("mas")} onClick={() => setFormulario({ nit: null })} />
