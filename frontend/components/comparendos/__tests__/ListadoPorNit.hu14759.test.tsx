@@ -52,7 +52,7 @@ describe("ListadoPorNit", () => {
       expect(within(fila).getByText(t)).toBeInTheDocument();
     }
     expect((within(fila).getByText(/1\.250\.000/).textContent ?? "").replace(/\s/g, " ")).toBe("$ 1.250.000");
-    expect(screen.getByTestId("listado-nit-encabezado")).toHaveTextContent(/Total comparendos\s*5/);
+    expect(screen.getByTestId("listado-nit-encabezado")).toHaveTextContent(/Comparendos\s*5/);
     expect(screen.getByRole("columnheader", { name: "Estado legal" })).toBeInTheDocument();
   });
 
@@ -65,7 +65,7 @@ describe("ListadoPorNit", () => {
       expect(within(fila).getByText(t)).toBeInTheDocument();
     }
     expect(screen.getByRole("columnheader", { name: "Comparendo de origen" })).toBeInTheDocument();
-    expect(screen.getByTestId("listado-nit-encabezado")).toHaveTextContent(/Total resoluciones\s*2/);
+    expect(screen.getByTestId("listado-nit-encabezado")).toHaveTextContent(/Resoluciones\s*2/);
   });
 
   it("HU14759 AC3 encabezado con razón social, NIT con DV y volver al dashboard", async () => {
