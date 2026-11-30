@@ -17,6 +17,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Google.Protobuf;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -141,6 +142,60 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
         await using var scope = _app!.Services.CreateAsyncScope();
         var consumo = await scope.ServiceProvider.GetRequiredService<ConsultasDb>().Consumos.AsNoTracking().SingleAsync(x => x.Fuente == "comparendos", TestContext.Current.CancellationToken);
         (consumo.Proveedor, consumo.Resultado, consumo.TenantId).Should().Be(("verifik_simit", "con_datos", _empresa));
+    }
+
+    [Fact]
+    public async Task HU14756_AC1_MultaConResolucion_ExponeNumeroTipoFechaYElId()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var parcial = (await Consultar("verifik_simit", CanalComparendos.SimitIdentificacion, "800000701")).Parciales.Should().ContainSingle().Subject;
+        var c = parcial.Comparendos.Should().ContainSingle().Subject;
+        (c.NumeroResolucion, c.TipoResolucion, c.FechaResolucion, c.IdResolucion).Should().Be(("9485", "1", "2016-08-07", "72318935"));
+        (c.EstadoFuente, c.ValorTotal, c.Secretaria).Should().Be(("Cobro coactivo", "922115.00", "Cisneros"), "el resto del comparendo se mapea como siempre");
+    }
+
+    [Fact]
+    public async Task HU14756_AC2_MultaSinResolucion_DejaLosCamposAusentes_YElRestoIgual()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var c = (await Consultar("verifik_simit", CanalComparendos.SimitIdentificacion, "900123456")).Parciales.Single().Comparendos.Should().ContainSingle().Subject;
+        (c.HasNumeroResolucion, c.HasIdResolucion, c.HasTipoResolucion, c.HasFechaResolucion).Should().Be((false, false, false, false));
+        (c.Numero, c.Placa, c.ValorTotal, c.EstadoFuente).Should().Be(("11001000000041234567", "ABC123", "604100.00", "Pendiente de pago"));
+    }
+
+    [Fact]
+    public void HU14756_AC3_ContratoCompatible_CamposAditivosOpcionales_QueUnConsumidorAnteriorIgnora()
+    {
+        var campos = ComparendoDeFuente.Descriptor.Fields.InFieldNumberOrder().ToDictionary(f => f.Name);
+        foreach (var (nombre, numero) in new[] { ("numero_resolucion", 21), ("id_resolucion", 22), ("tipo_resolucion", 23), ("fecha_resolucion", 24) })
+        {
+            campos[nombre].FieldNumber.Should().Be(numero);
+            campos[nombre].ContainingOneof?.IsSynthetic.Should().BeTrue($"{nombre} es optional: ausente no viaja");
+        }
+
+        campos.Where(f => f.Value.FieldNumber <= 20).Should().HaveCount(20, "los campos anteriores no cambian de número");
+
+        // Un mensaje sin los campos nuevos (productor anterior) se lee igual, y uno con ellos conserva lo anterior.
+        var anterior = new ComparendoDeFuente { Numero = "X1", ValorTotal = "10.00" };
+        var leido = ComparendoDeFuente.Parser.ParseFrom(anterior.ToByteArray());
+        (leido.Numero, leido.ValorTotal, leido.HasNumeroResolucion).Should().Be(("X1", "10.00", false));
+        var nuevo = new ComparendoDeFuente { Numero = "X2", ValorTotal = "20.00", NumeroResolucion = "9" };
+        var porAnterior = ComparendoDeFuente.Parser.ParseFrom(nuevo.ToByteArray());
+        (porAnterior.Numero, porAnterior.ValorTotal, porAnterior.NumeroResolucion).Should().Be(("X2", "20.00", "9"));
+    }
+
+    [Fact]
+    public async Task HU14756_AC4_ResolucionConEstadoDeCarteraDistintoDePendiente_SeConserva()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var lista = (await Consultar("verifik_simit", CanalComparendos.SimitIdentificacion, "800000702")).Parciales.Single().Comparendos.ToDictionary(c => c.Numero);
+        lista.Should().HaveCount(3, "ninguna multa se filtra por su estado de cartera");
+        (lista["05001000000000000702"].EstadoFuente, lista["05001000000000000702"].NumeroResolucion, lista["05001000000000000702"].TipoResolucion, lista["05001000000000000702"].FechaResolucion)
+            .Should().Be(("Pagada", "111", "2", "2020-02-01"));
+        (lista["05001000000000000703"].EstadoFuente, lista["05001000000000000703"].NumeroResolucion, lista["05001000000000000703"].HasFechaResolucion)
+            .Should().Be(("Acuerdo de pago", "222", false));
+        var vacia = lista["05001000000000000704"];
+        (vacia.HasNumeroResolucion, vacia.HasIdResolucion, vacia.HasTipoResolucion, vacia.HasFechaResolucion).Should().Be((false, false, false, false), "texto en blanco o fecha ilegible es «sin resolución»");
     }
 
     [Theory]
@@ -404,6 +459,19 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
                 _ when q.Contains("800000401", StringComparison.Ordinal) => R(HttpStatusCode.Unauthorized, "{}"),
                 _ when q.Contains("800000999", StringComparison.Ordinal) => R(HttpStatusCode.OK, """{"data":{"otra":1}}"""),
                 _ when q.Contains("800000200", StringComparison.Ordinal) => R(HttpStatusCode.OK, """{"data":{"multas":[]}}"""),
+                // HU #14756: multa escalada a resolución (cobro coactivo, sin estadoComparendo); idResolucion como número y los demás como texto.
+                _ when q.Contains("800000701", StringComparison.Ordinal) => R(HttpStatusCode.OK, """
+                    {"data":{"multas":[{"numeroComparendo":"05001000000000000701","placa":"TST201","valor":"344728","valorPagar":"922115","organismoTransito":"Cisneros",
+                      "fechaComparendo":"31/07/2016 00:00:00","estadoComparendo":null,"estadoCartera":"Cobro coactivo",
+                      "numeroResolucion":"9485","idResolucion":72318935,"idTipoResolucion":"1","fechaResolucion":"07/08/2016 00:00:00"}]}}
+                    """),
+                // Con resolución y un estado de cartera distinto de «Pendiente»: la resolución no se pierde.
+                _ when q.Contains("800000702", StringComparison.Ordinal) => R(HttpStatusCode.OK, """
+                    {"data":{"multas":[
+                      {"numeroComparendo":"05001000000000000702","valorPagar":100,"estadoCartera":"Pagada","numeroResolucion":"111","idTipoResolucion":2,"fechaResolucion":"01/02/2020"},
+                      {"numeroComparendo":"05001000000000000703","valorPagar":200,"estadoCartera":"Acuerdo de pago","numeroResolucion":"222","idTipoResolucion":"3"},
+                      {"numeroComparendo":"05001000000000000704","valorPagar":300,"estadoCartera":"Pendiente de pago","numeroResolucion":"  ","idResolucion":null,"idTipoResolucion":"","fechaResolucion":"sin fecha"}]}}
+                    """),
                 _ => R(HttpStatusCode.OK, """
                     {"data":{"multas":[{"numeroComparendo":"11001000000041234567","placa":"ABC123","valor":580000,"valorPagar":604100,
                       "organismoTransito":"BOGOTA D.C.","fechaComparendo":"28/09/2026","estadoComparendo":null,"estadoCartera":"Pendiente de pago",

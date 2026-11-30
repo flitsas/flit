@@ -330,7 +330,7 @@ public static partial class EmpresasEndpoints
         Reloj reloj, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(pedido);
-        var nit = await db.IdentificacionesMonitoreadas.FirstOrDefaultAsync(n => n.Id == nitId && n.TenantId == id, ct).ConfigureAwait(false)
+        var nit = await db.IdentificacionesMonitoreadas.FirstOrDefaultAsync(n => n.Id == nitId && n.TenantId == id && n.EliminadoEn == null, ct).ConfigureAwait(false)
             ?? throw ReglaException.NoEncontrado("El NIT");
         if (nit.ConsultaContratoApi != pedido.Activo)
         {

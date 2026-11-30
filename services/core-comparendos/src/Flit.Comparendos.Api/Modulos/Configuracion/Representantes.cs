@@ -163,7 +163,7 @@ public static class RepresentantesEndpoints
         if (alcance == AlcanceRepresentante.Identificacion)
         {
             nit = d.IdentificacionMonitoreadaId ?? throw new ReglaException("NIT_REQUERIDO", "Elige el NIT que representa.");
-            if (!await db.IdentificacionesMonitoreadas.AnyAsync(n => n.Id == nit && n.TenantId == tenant, ct).ConfigureAwait(false))
+            if (!await db.IdentificacionesMonitoreadas.AnyAsync(n => n.Id == nit && n.TenantId == tenant && n.EliminadoEn == null, ct).ConfigureAwait(false))
                 throw ReglaException.NoEncontrado("El NIT");
         }
 

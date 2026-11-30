@@ -49,7 +49,7 @@ public static class ConsultaPorApi
     public static Task<List<IdentificacionMonitoreada>> MarcadosAsync(ComparendosDb db, Guid tenantId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.TenantId == tenantId && n.ConsultaContratoApi).ToListAsync(ct);
+        return db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.TenantId == tenantId && n.EliminadoEn == null && n.ConsultaContratoApi).ToListAsync(ct);
     }
 
     public static async Task<bool> AplicaAsync(ComparendosDb db, ConfiguracionEmpresa config, Comparendo c, CancellationToken ct)

@@ -180,6 +180,8 @@ Las llamadas síncronas de un servicio a otro usan gRPC en la red interna (ADR-0
 | `flit.notificaciones.v1.NotificacionesService` | `core-notificaciones` | `platform.notificaciones.send` | — (nuevo: envío directo de un correo ya armado, para el buzón de pruebas; lo normal es el trabajo del bus) |
 | `flit.notificaciones.v1.MensajesMuertosService` | `core-notificaciones` | `platform.notificaciones.admin` | — (nuevo: mensajes muertos de correos y webhooks) |
 | `flit.tramites.v1.CatalogosService` | `core-api` (puerto gRPC interno) | `platform.tramites.catalogos` | La lectura de `catalogs.transit_offices` por SQL desde otro servicio (ADR-0064): Comparendos replica el catálogo a diario |
+| `flit.comparendos.v1.ComparendosService` | `core-comparendos` | `platform.comparendos.metricas` | — (nuevo, ADR-0094: métricas por NIT de comparendos y resoluciones para el dashboard de Trámites) |
+| `flit.comparendos.v1.ComparendosAdminService` | `core-comparendos` | `platform.comparendos.admin` | — (nuevo, ADR-0094 · HU #14778: el SuperAdmin de Trámites administra los NITs monitoreados y la agenda de consultas de una empresa; además de `x-flit-tenant-id`, la metadata `x-flit-actor-id` (obligatoria) y `x-flit-actor-email` identifican al usuario para la auditoría) |
 
 Los métodos se definen en los `.proto`; este contrato fija el servicio, quién lo atiende y su scope.
 

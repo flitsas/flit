@@ -27,7 +27,7 @@
 - { contrato: plataforma-events, aplicativo: flit2-core-identity, tipo: asyncapi, ruta: contracts/asyncapi/plataforma-events.v1.yaml }
 - { contrato: tramites-events, aplicativo: flit2-core-api, tipo: asyncapi, ruta: contracts/asyncapi/tramites-events.v1.yaml }
 # proto (un archivo por contrato; los import entre archivos son advertencias en Atlas). Versión obligatoria.
-- { contrato: comparendos, aplicativo: flit2-core-comparendos, tipo: proto, ruta: contracts/proto/flit/comparendos/v1/comparendos.proto, version: 1.0.0 }
+- { contrato: comparendos, aplicativo: flit2-core-comparendos, tipo: proto, ruta: contracts/proto/flit/comparendos/v1/comparendos.proto, version: 1.5.0 }
 - { contrato: consultas-administracion, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/administracion.proto, version: 1.0.0 }
 - { contrato: consultas-certificaciones, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/certificaciones.proto, version: 1.0.0 }
 - { contrato: consultas, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/consultas.proto, version: 1.0.0 }

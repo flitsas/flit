@@ -8,6 +8,7 @@ import { BarraProgreso } from "@flit/ui/BarraProgreso";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { CarruselInicio } from "@/components/inicio/CarruselInicio";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
+import { EstadoComparendosNit } from "@/components/inicio/EstadoComparendosNit";
 import { ModalOrganismos } from "@/components/inicio/ModalOrganismos";
 import { BarrasApiladas } from "@/components/inicio/BarrasApiladas";
 import { GraficoArea } from "@/components/inicio/GraficoArea";
@@ -139,7 +140,10 @@ export function SuperAdminDashboard({ onNewTramite: _onNewTramite }: { onNewTram
   void _onNewTramite;
   const [displayName, setDisplayName] = useState("");
   const [companies, setCompanies] = useState<CompanyListItem[]>([]);
-  const [tenantId, setTenantId] = useState("");
+  // La empresa elegida sobrevive a ir y volver de un listado (HU #14765): el regreso trae `?tenantId=` en la URL.
+  const [tenantId, setTenantId] = useState(() =>
+    typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("tenantId") ?? ""),
+  );
   /** BUG #12588 — arranca SIN rango: el total es el universo real. */
   const [range, setRange] = useState<DateRange>(() => sinRango());
   const [organismoId, setOrganismoId] = useState<string | null>(null);
@@ -700,6 +704,9 @@ export function SuperAdminDashboard({ onNewTramite: _onNewTramite }: { onNewTram
           </PanelInicio>
         )}
       </div>
+
+      {/* HU #14764 — solo con una empresa elegida (el endpoint exige tenantId al SuperAdmin). */}
+      {tenantId ? <EstadoComparendosNit tenantId={tenantId} /> : null}
     </div>
   );
 }

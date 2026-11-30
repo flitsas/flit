@@ -82,7 +82,7 @@ public static class ReportesEndpoints
     private static async Task<IResult> Nits(Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, CancellationToken ct)
     {
         var a = await AlcanceAsync(usuario, capacidades, empresa, null, null, null, reloj, ct).ConfigureAwait(false);
-        return Results.Ok(await db.IdentificacionesMonitoreadas.AsNoTracking().Where(i => a.Tenant == null || i.TenantId == a.Tenant)
+        return Results.Ok(await db.IdentificacionesMonitoreadas.AsNoTracking().Where(i => i.EliminadoEn == null && (a.Tenant == null || i.TenantId == a.Tenant))
             .OrderBy(i => i.NombreTitular).Select(i => new { i.Id, i.TenantId, i.TipoDocumento, i.NumeroBase, i.DigitoVerificacion, i.NombreTitular, i.Activo })
             .Take(1000).ToListAsync(ct).ConfigureAwait(false));
     }

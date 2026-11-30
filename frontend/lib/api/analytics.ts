@@ -13,6 +13,10 @@ import type {
   ProcedureDetailsParams,
   TopProducersParams,
   TopProducersResponse,
+  ComparendosMetricsResponse,
+  ComparendoNitItem,
+  ComparendosNitListado,
+  ResolucionNitItem,
 } from "./types";
 
 const base = "/api/v1/analytics";
@@ -129,6 +133,75 @@ export function fetchActiveModules(tenantId?: string, signal?: AbortSignal): Pro
     query: { tenantId },
     signal,
   });
+}
+
+/**
+ * GET /comparendos-metrics — valor y cantidad de comparendos y resoluciones por NIT (HU #14764, Feature #14763).
+ * Un solo llamado alimenta las secciones «Estado de Comparendos» y «Estado de Resoluciones». `tenantId` solo
+ * para SuperAdmin (obligatorio para él: sin él el backend responde 400). Lanza `ApiError`: 503 con
+ * `code: "comparendos_unavailable"` si Comparendos no responde (solo esas secciones muestran el error), 403 si
+ * una compañía pide otra empresa.
+ */
+export function fetchComparendosMetrics(tenantId?: string, signal?: AbortSignal): Promise<ComparendosMetricsResponse> {
+  return apiFetch<ComparendosMetricsResponse>(`${base}/comparendos-metrics`, {
+    query: { tenantId },
+    signal,
+  });
+}
+
+/** Parámetros de los listados por NIT (HU #14759): `tenantId` solo SuperAdmin; `pageSize` ∈ 10/20/30/50. */
+export interface ComparendosNitListadoParams {
+  tenantId?: string;
+  page: number;
+  pageSize: number;
+  /** Texto: número o placa (comparendos) / número o comparendo de origen (resoluciones). */
+  q?: string;
+  /** Rango de fechas `YYYY-MM-DD`; una fecha inválida responde 400 `invalid_filter`. */
+  from?: string;
+  to?: string;
+  /** Repetibles: un parámetro por valor (`status=A&status=B`); un organismo puede contener comas. */
+  status?: string[];
+  office?: string[];
+}
+
+function queryListadoNit(params: ComparendosNitListadoParams) {
+  return {
+    tenantId: params.tenantId,
+    page: params.page,
+    pageSize: params.pageSize,
+    q: params.q || undefined,
+    from: params.from || undefined,
+    to: params.to || undefined,
+    status: params.status?.length ? params.status : undefined,
+    office: params.office?.length ? params.office : undefined,
+  };
+}
+
+/**
+ * GET /comparendos-metrics/{nitId}/comparendos — comparendos de un NIT, paginados (HU #14759). Mismas reglas de acceso
+ * que `fetchComparendosMetrics`; además 404 `nit_not_found` y 503 `comparendos_unavailable`.
+ */
+export function fetchComparendosDeNit(
+  nitId: string,
+  params: ComparendosNitListadoParams,
+  signal?: AbortSignal,
+): Promise<ComparendosNitListado<ComparendoNitItem>> {
+  return apiFetch<ComparendosNitListado<ComparendoNitItem>>(
+    `${base}/comparendos-metrics/${encodeURIComponent(nitId)}/comparendos`,
+    { query: queryListadoNit(params), signal },
+  );
+}
+
+/** GET /comparendos-metrics/{nitId}/resoluciones — resoluciones de un NIT, paginadas (HU #14759). */
+export function fetchResolucionesDeNit(
+  nitId: string,
+  params: ComparendosNitListadoParams,
+  signal?: AbortSignal,
+): Promise<ComparendosNitListado<ResolucionNitItem>> {
+  return apiFetch<ComparendosNitListado<ResolucionNitItem>>(
+    `${base}/comparendos-metrics/${encodeURIComponent(nitId)}/resoluciones`,
+    { query: queryListadoNit(params), signal },
+  );
 }
 
 // ── HU #12364 — estadísticas de la RED (Feature #12257) ─────────────────────────────────────────

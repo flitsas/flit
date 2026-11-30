@@ -8,11 +8,25 @@ option csharp_namespace = "Flit.Comparendos.Grpc.V1";
 // Comparendos por la red interna. Hoy solo el resumen de una empresa (para el hub y los reportes de plataforma); la
 // operación del producto va por su REST (/api/v1/comparendos/*) con el token del usuario.
 //
-// Autenticación: token de servicio con `aud=comparendos`; la empresa en la metadata `x-flit-tenant-id`. Se publica
-// cuando exista el primer consumidor y su scope en el contrato de plataforma (§3).
+// Autenticación: token de servicio con `aud=comparendos` y scope `platform.comparendos.metricas`; la empresa en la
+// metadata `x-flit-tenant-id` (contrato de plataforma v1.3 §3 y §6.1). ListarMetricasPorNit (ADR-0094, HU #14761) es el
+// primer método con servidor; ObtenerResumenEmpresa sigue sin implementar (responde UNIMPLEMENTED).
 service ComparendosService {
   // Totales de la empresa de la metadata: comparendos activos, deuda activa y próximos a vencer.
   rpc ObtenerResumenEmpresa(ObtenerResumenEmpresaRequest) returns (ObtenerResumenEmpresaResponse);
+
+  // Métricas por NIT monitoreado de la empresa de la metadata, para las tarjetas del dashboard de Trámites (ADR-0094).
+  // Una fila por NIT activo, incluso sin datos (valores en 0). Solo lectura: idempotente.
+  rpc ListarMetricasPorNit(ListarMetricasPorNitRequest) returns (ListarMetricasPorNitResponse);
+
+  // Comparendos de un NIT monitoreado de la empresa de la metadata, paginados (HU #14758): el detalle detrás de la tarjeta. Mismo
+  // criterio que ListarMetricasPorNit (todos salvo los desaparecidos de la fuente), de modo que el total coincide con la tarjeta.
+  // NIT inexistente, dado de baja o de otra empresa: NOT_FOUND. Solo lectura: idempotente.
+  rpc ListarComparendosPorNit(ListarComparendosPorNitRequest) returns (ListarComparendosPorNitResponse);
+
+  // Resoluciones de un NIT monitoreado de la empresa de la metadata, paginadas (HU #14758). Mismo criterio que la tarjeta: las que
+  // la ingesta guardó con ese número base de NIT (haya o no una identificación monitoreada detrás). Mismos errores que el anterior.
+  rpc ListarResolucionesPorNit(ListarResolucionesPorNitRequest) returns (ListarResolucionesPorNitResponse);
 }
 
 message ObtenerResumenEmpresaRequest {}
@@ -24,4 +38,256 @@ message ObtenerResumenEmpresaResponse {
   string deuda_activa = 2;
   // Activos en tiempo cuya ventana de gestión vence en 2 días hábiles o menos.
   int32 proximos_a_vencer = 3;
+}
+
+message ListarMetricasPorNitRequest {}
+
+message ListarMetricasPorNitResponse {
+  // Ordenados por valor de comparendos (mayor primero) y luego por NIT. Sin filas «Sin NIT» ni NITs dados de baja.
+  repeated MetricasNit nits = 1;
+}
+
+// Totales de un NIT monitoreado. Regla de FLIT 1: suma y cuenta TODOS los comparendos del NIT (pagados, prescritos, con
+// derecho de petición…) excepto los que la fuente ya no trae («No encontrado en fuente»: inactivos por
+// DesaparecidoFuente).
+message MetricasNit {
+  // Id del NIT monitoreado (uuid).
+  string nit_id = 1;
+  // Tipo de documento del titular monitoreado ("NIT").
+  string tipo_documento = 2;
+  // Número base con dígito de verificación ("900123456-7"; sin guion si no hay dígito).
+  string nit = 3;
+  // Nombre del titular del NIT monitoreado; vacío si no se registró.
+  string razon_social = 4;
+  // Suma de valores de los comparendos, en pesos, como decimal en texto ("1234567.00").
+  string valor_comparendos = 5;
+  int32 cantidad_comparendos = 6;
+  // Valor de las resoluciones del NIT, como decimal en texto. Hoy "0.00": el modelo de resoluciones llega con la HU #14757.
+  string valor_resoluciones = 7;
+  // Hoy 0, por la misma razón.
+  int32 cantidad_resoluciones = 8;
+}
+
+message ListarComparendosPorNitRequest {
+  // Id del NIT monitoreado (uuid).
+  string nit_id = 1;
+  // Página (desde 1); menor que 1 se toma como 1.
+  int32 pagina = 2;
+  // Tamaño de página: 10, 20, 30 o 50; otro valor se toma como 10.
+  int32 tamano = 3;
+  // Filtros opcionales (vacío = sin filtro). Todos se combinan con AND y el total cuenta después de filtrar.
+  // Texto que el número o la placa del comparendo contiene, sin distinguir mayúsculas.
+  string q = 4;
+  // Fecha de imposición desde, "yyyy-MM-dd", inclusiva. Inválida o mayor que `hasta`: INVALID_ARGUMENT.
+  string desde = 5;
+  // Fecha de imposición hasta, "yyyy-MM-dd", inclusiva.
+  string hasta = 6;
+  // Uno o varios estados jurídicos: coincidencia exacta con alguno (IN). Vacío = sin filtro.
+  repeated string estados = 7;
+  // Uno o varios organismos de tránsito: coincidencia exacta con alguno (IN). Vacío = sin filtro.
+  repeated string oficinas = 8;
+}
+
+message ListarComparendosPorNitResponse {
+  // Datos del NIT consultado.
+  MetricasNitCabecera nit = 1;
+  // Ordenados por fecha de imposición (más reciente primero) y luego por número.
+  repeated ComparendoNit comparendos = 2;
+  int32 total = 3;
+  int32 pagina = 4;
+  int32 tamano = 5;
+  // Valores distintos del NIT sin filtros (para los selectores).
+  OpcionesFiltroNit opciones_filtro = 6;
+  // Suma del valor de TODOS los comparendos que cumplen los filtros (no solo la página), decimal en texto; "0.00" si no hay.
+  string valor_total = 7;
+}
+
+message ListarResolucionesPorNitRequest {
+  string nit_id = 1;
+  int32 pagina = 2;
+  int32 tamano = 3;
+  // Filtros opcionales (vacío = sin filtro), combinados con AND; el total cuenta después de filtrar.
+  // Texto que el número de la resolución o el del comparendo de origen contiene, sin distinguir mayúsculas.
+  string q = 4;
+  // Fecha de la resolución desde / hasta, "yyyy-MM-dd", inclusivas. Inválida o desde > hasta: INVALID_ARGUMENT.
+  string desde = 5;
+  string hasta = 6;
+  // Uno o varios estado_fuente: coincidencia exacta con alguno (IN).
+  repeated string estados = 7;
+  // Una o varias secretarías: coincidencia exacta con alguna (IN).
+  repeated string oficinas = 8;
+}
+
+message ListarResolucionesPorNitResponse {
+  MetricasNitCabecera nit = 1;
+  // Ordenadas por fecha (más reciente primero) y luego por número.
+  repeated ResolucionNit resoluciones = 2;
+  int32 total = 3;
+  int32 pagina = 4;
+  int32 tamano = 5;
+  OpcionesFiltroNit opciones_filtro = 6;
+  // Suma del valor de TODAS las resoluciones que cumplen los filtros (no solo la página), decimal en texto; "0.00" si no hay.
+  string valor_total = 7;
+}
+
+// Valores distintos no nulos del NIT, sin aplicar filtros, ordenados: estados (estado jurídico / estado de la fuente) y oficinas
+// (organismo de tránsito / secretaría).
+message OpcionesFiltroNit {
+  repeated string estados = 1;
+  repeated string oficinas = 2;
+}
+
+// Identificación del NIT al que pertenece un listado.
+message MetricasNitCabecera {
+  string nit_id = 1;
+  string tipo_documento = 2;
+  // Con dígito de verificación ("900123456-7").
+  string nit = 3;
+  // Vacío si no se registró.
+  string razon_social = 4;
+}
+
+message ComparendoNit {
+  string id = 1;
+  string numero = 2;
+  // Fecha de imposición "yyyy-MM-dd"; vacío si la fuente no la trae.
+  string fecha_imposicion = 3;
+  string placa = 4;
+  string codigo_infraccion = 5;
+  string descripcion_infraccion = 6;
+  // Organismo de tránsito (o la secretaría que trae la fuente); vacío si no hay.
+  string organismo_transito = 7;
+  // Estado que reporta la fuente (p. ej. "Cobro coactivo"); vacío si no hay.
+  string estado_juridico = 8;
+  // Valor total en pesos como decimal en texto ("1234567.00"); "0.00" si no hay.
+  string valor = 9;
+}
+
+message ResolucionNit {
+  string id = 1;
+  string numero = 2;
+  // "yyyy-MM-dd"; vacío si la fuente no la trae.
+  string fecha = 3;
+  string tipo = 4;
+  string numero_comparendo = 5;
+  string secretaria = 6;
+  string estado_fuente = 7;
+  // Valor total como decimal en texto; vacío si la fuente no lo trae.
+  string valor = 8;
+}
+
+// Administración de Comparendos desde Trámites (ADR-0094, HU #14778, Feature #14766, Épica #12553). El SuperAdmin de FLIT
+// configura los NITs monitoreados y la agenda de consultas de una empresa desde la ficha de la compañía en Trámites; los datos
+// siguen viviendo en core-comparendos y las reglas son las mismas del Admin FLIT de Comparendos (/admin/empresas/{empresa}/...).
+//
+// Autenticación: token de servicio con `aud=comparendos` y scope PROPIO `platform.comparendos.admin` (separado del de lectura de
+// métricas: quien lee tarjetas no puede escribir configuración); la empresa en `x-flit-tenant-id` y quién hace el cambio en
+// `x-flit-actor-id` (uuid del usuario de Trámites, obligatorio) y `x-flit-actor-email` (opcional, solo ASCII): la auditoría de
+// Comparendos registra a esa persona y no al servicio.
+//
+// Transporte: los cuerpos de petición y de respuesta viajan como el MISMO JSON (camelCase) que el REST de Comparendos y el
+// resultado trae el estado HTTP del dominio (200, 201, 204, 400, 404, 409, 422...) con su `{code, error}`. Así Trámites replica
+// la ruta 1:1 sin copiar DTOs ni tablas de errores, y un campo nuevo del formulario no obliga a cambiar este contrato. Los fallos
+// de infraestructura (no hay token, scope o actor) sí van como estado gRPC.
+service ComparendosAdminService {
+  // NITs monitoreados vigentes de la empresa (los dados de baja no aparecen).
+  rpc ListarNits(ListarNitsRequest) returns (ListarNitsResponse);
+
+  // Registra un NIT (o documento) o reactiva uno dado de baja. Cuerpo: {tipoDocumento?, numero, nombreTitular?}. 201 con el NIT.
+  rpc CrearNit(CrearNitRequest) returns (CrearNitResponse);
+
+  // Activa o desactiva un NIT y/o cambia su titular. Cuerpo: {activo?, nombreTitular?}. 200 con el NIT.
+  rpc EditarNit(EditarNitRequest) returns (EditarNitResponse);
+
+  // Baja lógica de un NIT (conserva su historial de comparendos). 204; uno ya eliminado responde 404.
+  rpc EliminarNit(EliminarNitRequest) returns (EliminarNitResponse);
+
+  // Agenda de consultas de la empresa: estado, canales y proveedores disponibles.
+  rpc ObtenerConsultas(ObtenerConsultasRequest) returns (ObtenerConsultasResponse);
+
+  // Guarda un canal de consulta. Cuerpo: {encendido, proveedor, modo, horas, intervaloMinutos, desde, hasta, soloDiasHabiles}. 204.
+  rpc GuardarCanalConsulta(GuardarCanalConsultaRequest) returns (GuardarCanalConsultaResponse);
+
+  // Activa la configuración de consultas de la empresa. 204.
+  rpc ActivarConsultas(ActivarConsultasRequest) returns (ActivarConsultasResponse);
+
+  // Pausa la configuración de consultas de la empresa. 204.
+  rpc PausarConsultas(PausarConsultasRequest) returns (PausarConsultasResponse);
+}
+
+message ListarNitsRequest {
+  // Texto a buscar en el número o el titular; vacío = sin filtro.
+  string buscar = 1;
+  // Solo activos o solo inactivos; ausente = todos.
+  optional bool activo = 2;
+}
+
+message ListarNitsResponse {
+  // Estado HTTP del dominio.
+  int32 estado = 1;
+  // Cuerpo JSON de la respuesta; vacío en las respuestas sin cuerpo (204).
+  string json = 2;
+}
+
+message CrearNitRequest {
+  // Cuerpo JSON de la petición.
+  string json = 1;
+}
+
+message CrearNitResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message EditarNitRequest {
+  // Id del NIT monitoreado (uuid).
+  string nit_id = 1;
+  string json = 2;
+}
+
+message EditarNitResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message EliminarNitRequest {
+  // Id del NIT monitoreado (uuid).
+  string nit_id = 1;
+}
+
+message EliminarNitResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message ObtenerConsultasRequest {}
+
+message ObtenerConsultasResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message GuardarCanalConsultaRequest {
+  // SimitNit, SimitPlaca, MunicipalNit o MunicipalPlaca.
+  string canal = 1;
+  string json = 2;
+}
+
+message GuardarCanalConsultaResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message ActivarConsultasRequest {}
+
+message ActivarConsultasResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message PausarConsultasRequest {}
+
+message PausarConsultasResponse {
+  int32 estado = 1;
+  string json = 2;
 }

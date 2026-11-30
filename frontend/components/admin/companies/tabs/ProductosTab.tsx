@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconoModulo } from "@flit/ui/Icono";
 import { ICONO_TONO, rutaKit } from "@flit/ui/iconos-mapas";
 import {
@@ -67,9 +67,11 @@ export interface ProductosTabProps {
   tenantId: string;
   /** Abre «Editar compañía» (acción «Corregir NIT» de Impuestos). Sin ella se indica dónde corregir el NIT. */
   onEditarCompania?: () => void;
+  /** HU #14768 — se llama con la lista cada vez que se lee o se cambia (la ficha decide si muestra la pestaña Comparendos). */
+  onProductsChange?: (products: TenantProduct[]) => void;
 }
 
-export function ProductosTab({ tenantId, onEditarCompania }: ProductosTabProps) {
+export function ProductosTab({ tenantId, onEditarCompania, onProductsChange }: ProductosTabProps) {
   const [products, setProducts] = useState<TenantProduct[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -84,6 +86,13 @@ export function ProductosTab({ tenantId, onEditarCompania }: ProductosTabProps) 
   const [errorActivar, setErrorActivar] = useState<string | null>(null);
   /** `url` de Impuestos en me/apps, para enlazar su backoffice. `null` si el usuario no lo tiene o no se pudo leer. */
   const [impuestosUrl, setImpuestosUrl] = useState<string | null>(null);
+  const onProductsChangeRef = useRef(onProductsChange);
+  useEffect(() => {
+    onProductsChangeRef.current = onProductsChange;
+  });
+  useEffect(() => {
+    if (products) onProductsChangeRef.current?.(products);
+  }, [products]);
   const tieneImpuestos = products?.some((p) => p.productCode === IMPUESTOS) ?? false;
 
   useEffect(() => {
