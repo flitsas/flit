@@ -13,9 +13,12 @@ export function MandatarioValidacionEtiqueta({
   signer: Pick<MandateSigner, "identityStatus" | "identityValidUntil">;
 }) {
   const vista = presentarValidacion(signer.identityStatus, signer.identityValidUntil);
-  // En la lista solo se muestra el caption cuando hay fecha de rango; el resto de estados queda como estaba.
-  const conFecha = vista.estado === "valid" || vista.estado === "identity_expired";
-  const caption = conFecha && signer.identityValidUntil ? vista.detalle : null;
+  // En la lista: aprobada → «Válida hasta…» con rango o «La persona validó su identidad.» con vigencia fija (épica
+  // #12975); vencida → «Venció el…». El resto de estados queda como estaba (solo la etiqueta).
+  const caption =
+    vista.estado === "valid" || (vista.estado === "identity_expired" && signer.identityValidUntil)
+      ? vista.detalle
+      : null;
   return (
     <div className="flex flex-col items-start gap-1">
       <StatusBadge tone={vista.tone} label={vista.texto} ariaLabel={`Validación: ${vista.texto}`} />

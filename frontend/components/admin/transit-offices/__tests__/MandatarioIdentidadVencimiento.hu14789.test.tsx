@@ -25,14 +25,15 @@ describe("HU #14789 — etiqueta en las listas", () => {
     );
   });
 
-  it("AC2: Aprobada sin fecha no muestra caption de rango", () => {
+  it("AC2: Aprobada con vigencia fija muestra «La persona validó su identidad.» sin fecha de fin", () => {
     render(
       <MandatarioValidacionEtiqueta
         signer={{ identityStatus: "valid", identityValidUntil: null }}
       />,
     );
     expect(screen.getByText("Aprobada")).toBeInTheDocument();
-    expect(screen.queryByTestId("mandatario-validacion-caption")).toBeNull();
+    expect(screen.getByTestId("mandatario-validacion-caption")).toHaveTextContent("La persona validó su identidad.");
+    expect(screen.queryByText(/Válida hasta/)).toBeNull();
   });
 
   it("AC3: Identidad vencida con caption de vencimiento", () => {
