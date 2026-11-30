@@ -569,6 +569,49 @@ export interface ComparendosMetricsResponse {
   items: ComparendosNitMetric[];
 }
 
+/** Identificación del NIT al que pertenece un listado (HU #14759). */
+export interface ComparendosNitCabecera {
+  nitId: string;
+  documentType: string;
+  nit: string;
+  businessName: string;
+}
+
+/** Comparendo de un NIT (GET /analytics/comparendos-metrics/{nitId}/comparendos). Todo es opcional salvo id y número. */
+export interface ComparendoNitItem {
+  id: string;
+  number: string;
+  imposedOn: string | null;
+  plate: string | null;
+  infractionCode: string | null;
+  infractionDescription: string | null;
+  transitOffice: string | null;
+  legalStatus: string | null;
+  value: number | null;
+}
+
+/** Resolución de un NIT (GET /analytics/comparendos-metrics/{nitId}/resoluciones). */
+export interface ResolucionNitItem {
+  id: string;
+  number: string;
+  date: string | null;
+  type: string | null;
+  sourceComparendoNumber: string | null;
+  secretaria: string | null;
+  sourceStatus: string | null;
+  value: number | null;
+}
+
+/** Página de un listado por NIT. Con `moduleEnabled=false` no hay `nit` ni filas. */
+export interface ComparendosNitListado<T> {
+  moduleEnabled: boolean;
+  nit?: ComparendosNitCabecera | null;
+  items: T[];
+  total: number;
+  page?: number;
+  pageSize?: number;
+}
+
 /** Productividad de un radicador en el periodo (RF07). */
 export interface TopProducer {
   userId: string;
