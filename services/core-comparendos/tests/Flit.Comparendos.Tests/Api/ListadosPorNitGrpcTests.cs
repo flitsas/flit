@@ -96,6 +96,7 @@ public sealed class ListadosPorNitGrpcTests(ApiConFuente api) : IClassFixture<Ap
 
         var tarjeta = (await api.ClienteGrpc().ListarMetricasPorNitAsync(new ListarMetricasPorNitRequest(), Cab(empresa), cancellationToken: Ct)).Nits.Single(n => n.NitId == nit.Id.ToString());
         r.Total.Should().Be(tarjeta.CantidadComparendos, "el total del listado es el de la tarjeta");
+        r.ValorTotal.Should().Be("600000.00").And.Be(tarjeta.ValorComparendos, "el valor total del listado sin filtros es el de la tarjeta");
     }
 
     [Fact]
@@ -121,6 +122,7 @@ public sealed class ListadosPorNitGrpcTests(ApiConFuente api) : IClassFixture<Ap
         r.Resoluciones.Single(x => x.Numero == "R-3").Valor.Should().BeEmpty("sin valor en la fuente");
         var tarjeta = (await api.ClienteGrpc().ListarMetricasPorNitAsync(new ListarMetricasPorNitRequest(), Cab(empresa), cancellationToken: Ct)).Nits.Single(n => n.NitId == nit.Id.ToString());
         r.Total.Should().Be(tarjeta.CantidadResoluciones, "el total del listado es el de la tarjeta");
+        r.ValorTotal.Should().Be(tarjeta.ValorResoluciones, "el valor total del listado sin filtros es el de la tarjeta");
     }
 
     [Fact]
@@ -149,6 +151,7 @@ public sealed class ListadosPorNitGrpcTests(ApiConFuente api) : IClassFixture<Ap
         var r2 = await ResolucionesAsync(empresa, nit.Id, 2, 10);
         (r2.Resoluciones.Count, r2.Total, r2.Pagina).Should().Be((10, 23, 2));
         (await ResolucionesAsync(empresa, nit.Id, 1, 50)).Resoluciones.Should().HaveCount(23);
+        (p1.ValorTotal, p3.ValorTotal, r2.ValorTotal).Should().Be(("276.00", "276.00", "276.00"), "el valor total es el de todos los registros, no el de la página");
     }
 
     [Fact]

@@ -119,7 +119,7 @@ internal sealed partial class GrpcComparendosListadosClient(ComparendosService.C
             [.. r.Comparendos.Select(c => new NitComparendoItem(
                 Guid.Parse(c.Id, CultureInfo.InvariantCulture), c.Numero, NullIfEmpty(c.FechaImposicion), NullIfEmpty(c.Placa), NullIfEmpty(c.CodigoInfraccion),
                 NullIfEmpty(c.DescripcionInfraccion), NullIfEmpty(c.OrganismoTransito), NullIfEmpty(c.EstadoJuridico), ParseDecimal(c.Valor)))],
-            r.Total, r.Pagina, r.Tamano, Options(r.OpcionesFiltro));
+            r.Total, r.Pagina, r.Tamano, Options(r.OpcionesFiltro), ParseDecimal(r.ValorTotal));
     }
 
     internal static ComparendosNitPage<NitResolutionItem> MapResolutions(ListarResolucionesPorNitResponse r)
@@ -130,7 +130,7 @@ internal sealed partial class GrpcComparendosListadosClient(ComparendosService.C
             [.. r.Resoluciones.Select(x => new NitResolutionItem(
                 Guid.Parse(x.Id, CultureInfo.InvariantCulture), x.Numero, NullIfEmpty(x.Fecha), NullIfEmpty(x.Tipo), NullIfEmpty(x.NumeroComparendo),
                 NullIfEmpty(x.Secretaria), NullIfEmpty(x.EstadoFuente), string.IsNullOrWhiteSpace(x.Valor) ? null : ParseDecimal(x.Valor)))],
-            r.Total, r.Pagina, r.Tamano, Options(r.OpcionesFiltro));
+            r.Total, r.Pagina, r.Tamano, Options(r.OpcionesFiltro), ParseDecimal(r.ValorTotal));
     }
 
     private static ComparendosNitHeader Header(MetricasNitCabecera n) =>

@@ -110,7 +110,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
             return Task.FromResult(new ComparendosNitPage<NitComparendoItem>(
                 Cabecera,
                 [new NitComparendoItem(Guid.Parse("bbbbbbbb-0000-4000-8000-000000000001"), "11001000000000000001", "2026-01-10", "ABC123", "C02", "Estacionar en sitio prohibido", "SDM BOGOTA", "Cobro coactivo", 922115m)],
-                5, page, pageSize, Opciones));
+                5, page, pageSize, Opciones, 4500000.50m));
         }
 
         public Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default)
@@ -119,7 +119,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
             return Task.FromResult(new ComparendosNitPage<NitResolutionItem>(
                 Cabecera,
                 [new NitResolutionItem(Guid.Parse("cccccccc-0000-4000-8000-000000000001"), "9485", "2016-08-07", "1", null, "SDM BOGOTA", "Cobro coactivo", null)],
-                1, page, pageSize, Opciones));
+                1, page, pageSize, Opciones, 0m));
         }
     }
 
@@ -174,6 +174,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         item.GetProperty("transitOffice").GetString().Should().Be("SDM BOGOTA");
         item.GetProperty("legalStatus").GetString().Should().Be("Cobro coactivo");
         item.GetProperty("value").GetDecimal().Should().Be(922115m);
+        body.GetProperty("totalValue").GetDecimal().Should().Be(4500000.50m, "suma de todo lo filtrado, no de la página");
         _host.Cliente.Llamadas.Should().Equal([(Empresa, NitUno, 2, 20)]);
     }
 
@@ -226,6 +227,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         body.GetProperty("moduleEnabled").GetBoolean().Should().BeFalse();
         body.GetProperty("items").GetArrayLength().Should().Be(0);
         body.GetProperty("total").GetInt32().Should().Be(0);
+        body.GetProperty("totalValue").GetDecimal().Should().Be(0m);
         _host.Cliente.Llamadas.Should().BeEmpty();
     }
 
@@ -350,7 +352,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
 
         status.Should().Be(HttpStatusCode.OK);
         _host.Cliente.UltimoFiltro.Should().Be(ComparendosNitFilter.None);
-        body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("moduleEnabled", "nit", "items", "total", "page", "pageSize", "filterOptions");
+        body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("moduleEnabled", "nit", "items", "total", "totalValue", "page", "pageSize", "filterOptions");
     }
 
     [Theory]

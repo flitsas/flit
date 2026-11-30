@@ -110,6 +110,9 @@ public sealed class FiltrosListadosPorNitGrpcTests(ApiConFuente api) : IClassFix
         r.OpcionesFiltro.Oficinas.Should().Equal("SDM BOGOTA", "SDM MEDELLIN");
         var sin = await CompAsync(e, n);
         sin.Total.Should().Be(4, "sin filtros todo sigue igual");
+        (r.ValorTotal, sin.ValorTotal).Should().Be(("10.00", "40.00"), "el valor total suma solo lo filtrado");
+        (await CompAsync(e, n, f => f.Estados.Add("Cobro coactivo"))).ValorTotal.Should().Be("20.00");
+        (await ResAsync(e, n, f => f.Estados.Add("Firme"))).ValorTotal.Should().Be("0.00", "resoluciones sin valor suman 0");
     }
 
     [Fact]

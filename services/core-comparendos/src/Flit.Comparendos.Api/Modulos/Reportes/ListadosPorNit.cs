@@ -58,7 +58,7 @@ public sealed record FiltroListadoNit(string? Texto = null, DateOnly? Desde = nu
 }
 
 /// <summary>Una página de un listado por NIT, con el NIT al que pertenece.</summary>
-public sealed record PaginaPorNit<T>(Guid NitId, TipoDocumento TipoDocumento, string Nit, string? RazonSocial, IReadOnlyList<T> Items, int Total, int Pagina, int Tamano, OpcionesFiltro Opciones);
+public sealed record PaginaPorNit<T>(Guid NitId, TipoDocumento TipoDocumento, string Nit, string? RazonSocial, IReadOnlyList<T> Items, int Total, int Pagina, int Tamano, OpcionesFiltro Opciones, decimal ValorTotal = 0m);
 
 /// <summary>
 /// Listados por NIT para Trámites (HU #14758, ADR-0094): el detalle detrás de las tarjetas de <see cref="ServicioMetricasPorNit"/>,
@@ -115,10 +115,11 @@ public sealed class ServicioListadosPorNit(ComparendosDb db)
             q = q.Where(x => selOf.Contains(x.Oficina!));
 
         var total = await q.CountAsync(ct).ConfigureAwait(false);
+        var valorTotal = await q.SumAsync(x => x.C.ValorTotal ?? 0m, ct).ConfigureAwait(false);
         var filas = await q.OrderBy(x => x.C.FechaImposicion == null).ThenByDescending(x => x.C.FechaImposicion).ThenBy(x => x.C.Numero).Skip((pagina - 1) * tamano).Take(tamano)
             .Select(x => new FilaComparendoNit(x.C.Id, x.C.Numero, x.C.FechaImposicion, x.C.Placa, x.C.CodigoInfraccion, x.C.DescripcionInfraccion, x.Oficina, x.C.EstadoFuente, x.C.ValorTotal ?? 0m))
             .ToListAsync(ct).ConfigureAwait(false);
-        return new PaginaPorNit<FilaComparendoNit>(nit.Id, nit.TipoDocumento, nit.Numero, nit.Titular, filas, total, pagina, tamano, new OpcionesFiltro(estados, oficinas));
+        return new PaginaPorNit<FilaComparendoNit>(nit.Id, nit.TipoDocumento, nit.Numero, nit.Titular, filas, total, pagina, tamano, new OpcionesFiltro(estados, oficinas), valorTotal);
     }
 
     public async Task<PaginaPorNit<FilaResolucionNit>?> ResolucionesAsync(Guid tenantId, Guid nitId, int pagina, int tamano, CancellationToken ct, FiltroListadoNit? filtro = null)
@@ -145,9 +146,10 @@ public sealed class ServicioListadosPorNit(ComparendosDb db)
             q = q.Where(r => selOf.Contains(r.Secretaria!));
 
         var total = await q.CountAsync(ct).ConfigureAwait(false);
+        var valorTotal = await q.SumAsync(r => r.ValorTotal ?? 0m, ct).ConfigureAwait(false);
         var filas = await q.OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Skip((pagina - 1) * tamano).Take(tamano)
             .Select(r => new FilaResolucionNit(r.Id, r.Numero, r.FechaResolucion, r.TipoResolucion, r.NumeroComparendo, r.Secretaria, r.EstadoFuente, r.ValorTotal))
             .ToListAsync(ct).ConfigureAwait(false);
-        return new PaginaPorNit<FilaResolucionNit>(nit.Id, nit.TipoDocumento, nit.Numero, nit.Titular, filas, total, pagina, tamano, new OpcionesFiltro(estados, oficinas));
+        return new PaginaPorNit<FilaResolucionNit>(nit.Id, nit.TipoDocumento, nit.Numero, nit.Titular, filas, total, pagina, tamano, new OpcionesFiltro(estados, oficinas), valorTotal);
     }
 }

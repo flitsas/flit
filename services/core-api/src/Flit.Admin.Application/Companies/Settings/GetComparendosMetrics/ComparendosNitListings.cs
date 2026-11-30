@@ -29,13 +29,13 @@ public sealed record NitResolutionItem(
     decimal? Value);
 
 /// <summary>Una página de un listado por NIT tal como la entrega core-comparendos.</summary>
-public sealed record ComparendosNitPage<T>(ComparendosNitHeader Nit, IReadOnlyList<T> Items, int Total, int Page, int PageSize, ComparendosNitFilterOptions? FilterOptions = null);
+public sealed record ComparendosNitPage<T>(ComparendosNitHeader Nit, IReadOnlyList<T> Items, int Total, int Page, int PageSize, ComparendosNitFilterOptions? FilterOptions = null, decimal TotalValue = 0m);
 
 /// <summary>
 /// Respuesta de <c>GET /api/v1/analytics/comparendos-metrics/{nitId}/comparendos|resoluciones</c>. Sin el producto:
 /// <see cref="ModuleEnabled"/> falso, sin NIT y sin filas.
 /// </summary>
-public sealed record ComparendosNitListingResponse<T>(bool ModuleEnabled, ComparendosNitHeader? Nit, IReadOnlyList<T> Items, int Total, int Page, int PageSize, ComparendosNitFilterOptions FilterOptions);
+public sealed record ComparendosNitListingResponse<T>(bool ModuleEnabled, ComparendosNitHeader? Nit, IReadOnlyList<T> Items, int Total, int Page, int PageSize, ComparendosNitFilterOptions FilterOptions, decimal TotalValue = 0m);
 
 /// <summary>
 /// Puerto hacia core-comparendos para los listados detrás de las tarjetas (HU #14758, ADR-0094). Un NIT inexistente, eliminado o de otra
@@ -88,7 +88,7 @@ public sealed class GetComparendosNitListingsHandler(ITenantProductFlags product
             return new ComparendosNitListingResponse<NitComparendoItem>(false, null, [], 0, page, pageSize, ComparendosNitFilterOptions.Empty);
 
         var p = await client.ListComparendosAsync(tenantId, nitId, page, pageSize, parsed, cancellationToken).ConfigureAwait(false);
-        return new ComparendosNitListingResponse<NitComparendoItem>(true, p.Nit, p.Items, p.Total, p.Page, p.PageSize, p.FilterOptions ?? ComparendosNitFilterOptions.Empty);
+        return new ComparendosNitListingResponse<NitComparendoItem>(true, p.Nit, p.Items, p.Total, p.Page, p.PageSize, p.FilterOptions ?? ComparendosNitFilterOptions.Empty, p.TotalValue);
     }
 
     /// <exception cref="ComparendosInvalidFilterException">Fecha inválida o <c>from</c> mayor que <c>to</c>.</exception>
@@ -103,6 +103,6 @@ public sealed class GetComparendosNitListingsHandler(ITenantProductFlags product
             return new ComparendosNitListingResponse<NitResolutionItem>(false, null, [], 0, page, pageSize, ComparendosNitFilterOptions.Empty);
 
         var p = await client.ListResolutionsAsync(tenantId, nitId, page, pageSize, parsed, cancellationToken).ConfigureAwait(false);
-        return new ComparendosNitListingResponse<NitResolutionItem>(true, p.Nit, p.Items, p.Total, p.Page, p.PageSize, p.FilterOptions ?? ComparendosNitFilterOptions.Empty);
+        return new ComparendosNitListingResponse<NitResolutionItem>(true, p.Nit, p.Items, p.Total, p.Page, p.PageSize, p.FilterOptions ?? ComparendosNitFilterOptions.Empty, p.TotalValue);
     }
 }

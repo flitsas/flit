@@ -47,7 +47,7 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, Se
         var empresa = PlatformServiceCaller.From(context).TenantId;
         var p = await listados.ComparendosAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken, Filtro(request.Q, request.Desde, request.Hasta, request.Estados, request.Oficinas)).ConfigureAwait(false)
             ?? throw NoEncontrado();
-        var respuesta = new ListarComparendosPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano, OpcionesFiltro = Opciones(p.Opciones) };
+        var respuesta = new ListarComparendosPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano, OpcionesFiltro = Opciones(p.Opciones), ValorTotal = Decimal(p.ValorTotal) };
         respuesta.Comparendos.AddRange(p.Items.Select(c => new ComparendoNit
         {
             Id = c.Id.ToString(),
@@ -71,7 +71,7 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, Se
         var empresa = PlatformServiceCaller.From(context).TenantId;
         var p = await listados.ResolucionesAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken, Filtro(request.Q, request.Desde, request.Hasta, request.Estados, request.Oficinas)).ConfigureAwait(false)
             ?? throw NoEncontrado();
-        var respuesta = new ListarResolucionesPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano, OpcionesFiltro = Opciones(p.Opciones) };
+        var respuesta = new ListarResolucionesPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano, OpcionesFiltro = Opciones(p.Opciones), ValorTotal = Decimal(p.ValorTotal) };
         respuesta.Resoluciones.AddRange(p.Items.Select(r => new ResolucionNit
         {
             Id = r.Id.ToString(),

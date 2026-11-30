@@ -20260,11 +20260,12 @@ components:
           items:
             $ref: "#/components/schemas/NitComparendoItem"
         total: { type: integer, format: int32 }
+        totalValue: { type: number, description: "Suma del valor de TODOS los registros que cumplen los filtros (no solo la página); 0 sin datos o sin el producto." }
         page: { type: integer, format: int32 }
         pageSize: { type: integer, format: int32 }
         filterOptions:
           $ref: "#/components/schemas/ComparendosNitFilterOptions"
-      required: [moduleEnabled, items, total, page, pageSize, filterOptions]
+      required: [moduleEnabled, items, total, totalValue, page, pageSize, filterOptions]
 
     ComparendosNitResolutionsResponse:
       type: object
@@ -20281,11 +20282,12 @@ components:
           items:
             $ref: "#/components/schemas/NitResolutionItem"
         total: { type: integer, format: int32 }
+        totalValue: { type: number, description: "Suma del valor de TODOS los registros que cumplen los filtros (no solo la página); 0 sin datos o sin el producto." }
         page: { type: integer, format: int32 }
         pageSize: { type: integer, format: int32 }
         filterOptions:
           $ref: "#/components/schemas/ComparendosNitFilterOptions"
-      required: [moduleEnabled, items, total, page, pageSize, filterOptions]
+      required: [moduleEnabled, items, total, totalValue, page, pageSize, filterOptions]
 
     ComparendosMonitoredNit:
       type: object
