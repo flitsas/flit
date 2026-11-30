@@ -21,6 +21,9 @@ import {
   comparendosErrorMessage,
   createComparendosNit,
   deleteComparendosNit,
+  etiquetaTipoDocumento,
+  NOMBRE_TIPO_DOCUMENTO,
+  TIPOS_ALFANUMERICOS,
   listComparendosNits,
   TIPOS_DOCUMENTO_NIT,
   updateComparendosNit,
@@ -41,6 +44,13 @@ const COLUMNAS_FILTRO: ColumnaFiltro[] = [
     ],
   },
 ];
+
+/** Limpia el número según el tipo: NIT admite puntos y guion; personas, solo dígitos (PA, CD y CV también letras). */
+function limpiarNumero(valor: string, tipo: string): string {
+  if (tipo === "NIT") return valor.replace(/[^\d.\-\s]/g, "");
+  if (TIPOS_ALFANUMERICOS.includes(tipo)) return valor.replace(/[^A-Za-z0-9]/g, "");
+  return valor.replace(/\D/g, "");
+}
 
 /** Alta (sin `editando`) o edición (razón social y estado; el número no se edita). */
 function FormularioNit({
@@ -63,7 +73,17 @@ function FormularioNit({
   const [busy, setBusy] = useState(false);
 
   // Editar sin cambios no se guarda (como en el resto de la plataforma).
+  const esNit = tipo === "NIT";
   const sinCambios = Boolean(editando) && titular.trim() === (editando?.nombreTitular ?? "") && activo === editando?.activo;
+
+  // Al cambiar de tipo se conserva el número si sigue siendo válido y se descarta lo que ya no aplica (el DV).
+  function cambiarTipo(nuevo: string) {
+    setTipo(nuevo);
+    setNumero((n) => {
+      if (nuevo === "NIT") return n;
+      return limpiarNumero(n, nuevo) === n.trim() ? n.trim() : "";
+    });
+  }
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
@@ -100,7 +120,9 @@ function FormularioNit({
       description={
         editando
           ? `${editando.tipoDocumento} ${editando.numero}. El número no se edita: si es incorrecto, elimínalo y créalo de nuevo.`
-          : "El dígito de verificación es opcional; el sistema lo calcula."
+          : esNit
+            ? "El dígito de verificación es opcional; el sistema lo calcula."
+            : "Si dejas el nombre vacío, se toma el que traiga la consulta."
       }
       footer={
         <div className="flex justify-end gap-2">
@@ -124,9 +146,11 @@ function FormularioNit({
           <>
             <label className={LABEL_CLS}>
               Tipo de documento
-              <select className={INPUT_CLS} value={tipo} onChange={(e) => setTipo(e.target.value)}>
+              <select className={INPUT_CLS} value={tipo} onChange={(e) => cambiarTipo(e.target.value)}>
                 {TIPOS_DOCUMENTO_NIT.map((t) => (
-                  <option key={t}>{t}</option>
+                  <option key={t} value={t}>
+                    {etiquetaTipoDocumento(t)}
+                  </option>
                 ))}
               </select>
             </label>
@@ -135,15 +159,17 @@ function FormularioNit({
               <input
                 className={INPUT_CLS}
                 value={numero}
-                onChange={(e) => setNumero(e.target.value)}
-                placeholder={tipo === "NIT" ? "900.123.456-8" : ""}
+                onChange={(e) => setNumero(limpiarNumero(e.target.value, tipo))}
+                placeholder={esNit ? "900.123.456-8" : TIPOS_ALFANUMERICOS.includes(tipo) ? "Número o código" : "Solo números"}
+                inputMode={TIPOS_ALFANUMERICOS.includes(tipo) && !esNit ? "text" : "numeric"}
+                maxLength={esNit ? undefined : 15}
                 autoComplete="off"
               />
             </label>
           </>
         )}
         <label className={LABEL_CLS}>
-          Razón social
+          {editando && editando.tipoDocumento !== "NIT" ? "Nombre completo" : editando || esNit ? "Razón social" : "Nombre completo"}
           <input className={INPUT_CLS} value={titular} onChange={(e) => setTitular(e.target.value)} autoComplete="off" />
           <span className={HINT_CLS}>Opcional.</span>
         </label>
@@ -246,13 +272,16 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
   ];
 
   const columns: DataTableColumn<ComparendosNit>[] = [
-    { key: "titular", header: "Razón social", render: (n) => (
+    { key: "titular", header: "Nombre o razón social", render: (n) => (
         <span className="block max-w-[20rem] truncate" title={n.nombreTitular ?? undefined}>
           {n.nombreTitular ?? "—"}
         </span>
       ),
     },
-    { key: "tipo", header: "Tipo", render: (n) => n.tipoDocumento },
+    { key: "tipo", header: "Tipo", render: (n) => (
+        <span title={NOMBRE_TIPO_DOCUMENTO[n.tipoDocumento]}>{n.tipoDocumento}</span>
+      ),
+    },
     { key: "numero", header: "Número", render: (n) => <span className="font-semibold">{n.numero}</span> },
     {
       key: "estado",
