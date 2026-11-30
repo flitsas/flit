@@ -53,6 +53,9 @@ public static class NotificationTemplateCatalog
 
         // Feature #14684 — mismo literal que IdentityRoundsAlertSender.TemplateKey (escrito a mano por la regla del AC3).
         public const string IdentidadAlertaRondasAgotadas = "identidad.alerta-rondas-agotadas";
+
+        // HU #14790 (Feature #14787) — mismo literal que MandatarioIdentidadAvisoEmailComposer.TemplateId (a mano, regla AC3).
+        public const string IdentidadAvisoVencimientoMandatario = "identidad.aviso-vencimiento-mandatario";
     }
 
     /// <summary>
@@ -135,6 +138,11 @@ public static class NotificationTemplateCatalog
             "Identidad: alerta de rondas agotadas a operación",
             NotificationModule.Identidad,
             [NotificationTrigger.IdentityRoundsExhausted]),
+        new NotificationTemplateDescriptor(
+            TemplateIds.IdentidadAvisoVencimientoMandatario,
+            "Identidad: aviso de vencimiento al mandatario",
+            NotificationModule.Identidad,
+            [NotificationTrigger.MandatarioIdentityExpiryNotice]),
     ];
 
     /// <summary>

@@ -66,6 +66,9 @@ public static class NotificationSampleRenderer
                 "http://localhost:3000", // vista previa: enlace al frontend local (no es la base de imágenes)
                 effectiveTheme ?? Flit.Modules.Security.Domain.Auth.EmailTheme.Flit,
                 baseUrl),
+            Flit.Infrastructure.MandatarioIdentidadAvisos.MandatarioIdentidadAvisoEmailComposer.TemplateId =>
+                Flit.Infrastructure.MandatarioIdentidadAvisos.MandatarioIdentidadAvisoEmailComposer.Compose(
+                    "Persona de ejemplo", new DateOnly(2026, 12, 15), 3, baseUrl, effectiveTheme),
             _ => throw new InvalidOperationException(
                 $"El catálogo resolvió el id '{templateId}' pero no hay muestra registrada para él."),
         };

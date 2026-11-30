@@ -185,6 +185,13 @@ public static class InfrastructureExtensions
             MaxCandidatesPerRun = int.TryParse(configuration["RuntConfirmation:MaxCandidatesPerRun"], out var rcCap) && rcCap > 0 ? rcCap : 5000,
         });
         services.AddHostedService<RuntConfirmation.RuntConfirmationSchedulerProcessor>();
+        // HU #14790 (Feature #14787) — avisos diarios de vencimiento de la identidad del mandatario (hora y bandera por ambiente).
+        services.Configure<MandatarioIdentidadAvisos.MandatarioIdentidadAvisosOptions>(
+            configuration.GetSection(MandatarioIdentidadAvisos.MandatarioIdentidadAvisosOptions.SectionName));
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<MandatarioIdentidadAvisos.IMandatarioIdentidadAvisoStore, MandatarioIdentidadAvisos.MandatarioIdentidadAvisoStore>();
+        services.AddScoped<MandatarioIdentidadAvisos.MandatarioIdentidadAvisosRunner>();
+        services.AddHostedService<MandatarioIdentidadAvisos.MandatarioIdentidadAvisosProcessor>();
         // HU #12310 — lecturas del Historial (cross-tenant, pantalla de plataforma).
         services.AddScoped<Flit.Tramites.Application.UseCases.RuntConfirmation.IRuntConfirmationHistoryReader,
             RuntConfirmation.RuntConfirmationHistoryReader>();
