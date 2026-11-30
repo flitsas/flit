@@ -202,7 +202,7 @@ public sealed class ComparendosAdminTests : IClassFixture<ComparendosAdminTests.
         var (status, body, _) = await EnviarAsync(HttpMethod.Post, Url(Empresa, "nits"), SuperAdmin(), "{no es json");
 
         status.Should().Be(HttpStatusCode.BadRequest);
-        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be("CUERPO_INVALIDO");
+        JsonElement.Parse(body).GetProperty("code").GetString().Should().Be("CUERPO_INVALIDO");
         _host.Cliente.Llamadas.Should().BeEmpty();
     }
 
@@ -212,7 +212,7 @@ public sealed class ComparendosAdminTests : IClassFixture<ComparendosAdminTests.
         var (status, body, _) = await EnviarAsync(HttpMethod.Get, Url(SinProducto, "nits"), SuperAdmin());
 
         status.Should().Be(HttpStatusCode.UnprocessableEntity);
-        JsonDocument.Parse(body).RootElement.GetProperty("code").GetString().Should().Be("PRODUCTO_NO_HABILITADO");
+        JsonElement.Parse(body).GetProperty("code").GetString().Should().Be("PRODUCTO_NO_HABILITADO");
         _host.Cliente.Llamadas.Should().BeEmpty();
     }
 
@@ -258,7 +258,7 @@ public sealed class ComparendosAdminTests : IClassFixture<ComparendosAdminTests.
         var (status, body, _) = await EnviarAsync(HttpMethod.Get, Url(Empresa, "nits"), SuperAdmin());
 
         status.Should().Be(HttpStatusCode.ServiceUnavailable);
-        var json = JsonDocument.Parse(body).RootElement;
+        var json = JsonElement.Parse(body);
         json.GetProperty("code").GetString().Should().Be("comparendos_unavailable");
         json.GetProperty("title").GetString().Should().Be("Comparendos no disponible");
         json.GetProperty("error").GetString().Should().NotBeNullOrWhiteSpace();

@@ -35,7 +35,7 @@ public sealed class NitsAdminTests(ApiConProductos api) : IClassFixture<ApiConPr
 
     private static string NitNuevo() => $"8{Random.Shared.Next(10000000, 99999999)}";
 
-    private static JsonElement Leer(string json) => JsonDocument.Parse(json).RootElement;
+    private static JsonElement Leer(string json) => JsonElement.Parse(json);
 
     private async Task<(int Estado, JsonElement Cuerpo)> CrearAsync(Guid empresa, string numero, string? titular = null)
     {

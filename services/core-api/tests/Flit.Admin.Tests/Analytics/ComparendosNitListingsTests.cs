@@ -129,7 +129,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
         var texto = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        return (response.StatusCode, string.IsNullOrWhiteSpace(texto) ? default : JsonDocument.Parse(texto).RootElement);
+        return (response.StatusCode, string.IsNullOrWhiteSpace(texto) ? default : JsonElement.Parse(texto));
     }
 
     /// <summary>Usuario de un organismo de tránsito por la señal <c>entity_type</c> (sin depender de las sobrecargas de TestTokenFactory).</summary>

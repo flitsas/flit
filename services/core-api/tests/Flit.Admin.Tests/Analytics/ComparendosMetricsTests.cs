@@ -96,7 +96,7 @@ public sealed class ComparendosMetricsTests : IClassFixture<ComparendosMetricsTe
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
         var texto = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        return (response.StatusCode, string.IsNullOrWhiteSpace(texto) ? default : JsonDocument.Parse(texto).RootElement);
+        return (response.StatusCode, string.IsNullOrWhiteSpace(texto) ? default : JsonElement.Parse(texto));
     }
 
     [Fact]
