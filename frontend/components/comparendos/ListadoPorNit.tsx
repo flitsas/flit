@@ -154,10 +154,20 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
   );
   const filtros = useTablaFiltros({ columnas: columnasFiltro, periodoColumnaId: "fecha", onCambio: () => setPage(1) });
   const { condicionesTotales, busqueda } = filtros;
-  const paramsFiltro = useMemo(
-    () => condicionesAParams(condicionesTotales, columnasFiltro, busqueda, { busquedaParam: "q" }),
-    [condicionesTotales, columnasFiltro, busqueda],
-  );
+  const paramsFiltro = useMemo(() => {
+    const base: Record<string, string | string[]> = condicionesAParams(condicionesTotales, columnasFiltro, busqueda, {
+      busquedaParam: "q",
+    });
+    // Estado y organismo viajan como parámetros repetidos: unirlos con coma partiría «SECRETARIA …, D.C.».
+    delete base.status;
+    delete base.office;
+    for (const c of condicionesTotales) {
+      if (c.tipo === "seleccion" && (c.columnaId === "status" || c.columnaId === "office") && c.valores.length > 0) {
+        base[c.columnaId] = [...c.valores];
+      }
+    }
+    return base;
+  }, [condicionesTotales, columnasFiltro, busqueda]);
   const chips = useMemo(() => {
     const lista: { id: string; etiqueta: string; texto: string }[] = [];
     if (busqueda.trim()) lista.push({ id: "q", etiqueta: "Búsqueda", texto: `Búsqueda: «${busqueda.trim()}»` });
@@ -179,7 +189,7 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
     const t = setTimeout(() => setClaveAplicada(paramsClave), ESPERA_BUSQUEDA_MS);
     return () => clearTimeout(t);
   }, [paramsClave]);
-  const params = useMemo(() => JSON.parse(claveAplicada) as Record<string, string>, [claveAplicada]);
+  const params = useMemo(() => JSON.parse(claveAplicada) as Record<string, string | string[]>, [claveAplicada]);
 
   // me/apps una sola vez (HU #14765): con Comparendos habilitado el número abre su detalle; si falla, texto.
   const [apps, setApps] = useState<MyApp[] | null>(null);

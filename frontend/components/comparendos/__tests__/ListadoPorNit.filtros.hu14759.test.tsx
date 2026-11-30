@@ -61,14 +61,38 @@ describe("ListadoPorNit filtros", () => {
     fireEvent.click(screen.getByRole("button", { name: "Estado legal" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Pagado" }));
     fireEvent.click(screen.getByRole("button", { name: /Aplicar/ }));
-    await waitFor(() => expect(ultima()).toMatchObject({ status: "Pagado", page: 1 }));
+    await waitFor(() => expect(ultima()).toMatchObject({ status: ["Pagado"], page: 1 }));
 
     fireEvent.click(screen.getByRole("button", { name: /\+ Filtro/ }));
     fireEvent.click(screen.getByRole("button", { name: "Organismo" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "SDM Cali" }));
     fireEvent.click(screen.getByRole("button", { name: /Aplicar/ }));
-    await waitFor(() => expect(ultima()).toMatchObject({ status: "Pagado", office: "SDM Cali" }));
+    await waitFor(() => expect(ultima()).toMatchObject({ status: ["Pagado"], office: ["SDM Cali"] }));
     expect(screen.getByText("Estado legal: Pagado")).toBeInTheDocument();
+  });
+
+  it("un organismo con coma viaja como un único office y dos estados como dos status", async () => {
+    const ORG = "SECRETARIA DE MOVILIDAD DE BOGOTA, D.C.";
+    mocks.comparendos.mockResolvedValue({
+      ...RESPUESTA,
+      filterOptions: { statuses: ["En cobro coactivo", "Pagado"], offices: [ORG, "SDM Cali"] },
+    });
+    render(<ListadoPorNit listado="comparendos" nitId="n1" />);
+    await screen.findByText("11001000000012345");
+
+    fireEvent.click(screen.getByRole("button", { name: /\+ Filtro/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Estado legal" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pagado" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "En cobro coactivo" }));
+    fireEvent.click(screen.getByRole("button", { name: /Aplicar/ }));
+    await waitFor(() => expect(ultima().status).toEqual(["Pagado", "En cobro coactivo"]));
+
+    fireEvent.click(screen.getByRole("button", { name: /\+ Filtro/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Organismo" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: ORG }));
+    fireEvent.click(screen.getByRole("button", { name: /Aplicar/ }));
+    await waitFor(() => expect(ultima().office).toEqual([ORG]));
+    expect(screen.getByText(`Organismo: ${ORG}`)).toBeInTheDocument();
   });
 
   it("«Limpiar» quita chips y filtros", async () => {
