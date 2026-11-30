@@ -7,6 +7,7 @@ import type {
   ComparendosModoAgenda as ModoAgenda,
   ComparendosProveedor as ProveedorConsulta,
 } from "@/lib/api/types";
+import { formatFechaHora } from "@/lib/format/date";
 
 export interface FormCanal {
   encendido: boolean;
@@ -92,13 +93,23 @@ export function proveedoresDelCanal(proveedores: ProveedorConsulta[], canal: str
   return proveedores.filter((p) => p.canales.includes(canal));
 }
 
-const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-
-/** «2026-10-13T13:00:00» (hora de Colombia, sin zona) → «13 oct 2026, 13:00». */
+/** «2026-10-13T13:00:00» (hora de Colombia, con o sin zona) → «13/10/2026 13:00». */
 export function horaColombia(valor: string | null | undefined): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(valor ?? "");
   if (!m) return "—";
-  return `${Number(m[3])} ${MESES[Number(m[2]) - 1]} ${m[1]}, ${m[4]}:${m[5]}`;
+  return `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}`;
+}
+
+/**
+ * «Última» de un canal: «nunca» si no hubo una consulta programada (aunque haya un resultado de un ciclo manual); con
+ * consulta, la fecha y su resultado («30/11/2026 08:00 · Exitosa»).
+ */
+export function ultimaConsultaTexto(c: Pick<CanalConsulta, "ultimaConsulta" | "ultimoResultado">): string {
+  if (!c.ultimaConsulta) return "nunca";
+  // Instante con su zona: se pasa a hora de Colombia.
+  const fecha = formatFechaHora(c.ultimaConsulta, "");
+  if (!fecha) return "nunca";
+  return c.ultimoResultado ? `${fecha} · ${RESULTADO_CICLO[c.ultimoResultado] ?? c.ultimoResultado}` : fecha;
 }
 
 export const ESTADO_CONSULTAS: Record<EstadoConsultas, { etiqueta: string; tono: "success" | "warning" | "neutral" }> = {

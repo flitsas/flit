@@ -26,7 +26,7 @@ import {
   horaColombia,
   INTERVALO_MINIMO,
   proveedoresDelCanal,
-  RESULTADO_CICLO,
+  ultimaConsultaTexto,
   type FormCanal,
 } from "@/lib/comparendos/agenda";
 import { formatFechaHora } from "@/lib/format/date";
@@ -125,9 +125,7 @@ function Canal({
         <div className="flex flex-col gap-0.5">
           <legend className="text-sm font-semibold text-flit-primary">{canal.etiqueta}</legend>
           <span className={HINT_CLS}>
-            Última: {canal.ultimaConsulta ? formatFechaHora(canal.ultimaConsulta) : "nunca"}
-            {canal.ultimoResultado && ` (${RESULTADO_CICLO[canal.ultimoResultado] ?? canal.ultimoResultado})`} · Próxima:{" "}
-            {canal.proximaConsulta ? horaColombia(canal.proximaConsulta) : "—"}
+            Última: {ultimaConsultaTexto(canal)} · Próxima: {canal.proximaConsulta ? horaColombia(canal.proximaConsulta) : "—"}
           </span>
         </div>
         <div className="flex items-center gap-2 text-xs font-semibold text-flit-primary">
@@ -222,7 +220,7 @@ function Canal({
         <PnButton disabled={!sucio || busy} onClick={() => setForm(null)}>
           Descartar
         </PnButton>
-        <PnButton variant="primary" disabled={!sucio || errores.length > 0} loading={busy} onClick={() => void guardar()}>
+        <PnButton variant="primary" disabled={!sucio || errores.length > 0 || busy} loading={busy} onClick={() => void guardar()}>
           Guardar canal
         </PnButton>
       </div>
@@ -287,15 +285,15 @@ export function ComparendosFrecuenciaSection({ tenantId }: { tenantId: string })
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex max-w-3xl flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 id="comparendos-frecuencia-titulo" className="text-sm font-semibold text-flit-primary">
+            <h3 id="comparendos-frecuencia-titulo" className="text-base font-semibold text-flit-primary">
               Frecuencia de consulta
             </h3>
             {estado && <StatusBadge label={estado.etiqueta} tone={estado.tono} />}
             {vista?.activadaEn && <span className={HINT_CLS}>Activada el {formatFechaHora(vista.activadaEn)}</span>}
           </div>
           <p className="text-xs text-muted-foreground">
-            Cada cuánto se consultan los comparendos de esta compañía. Sin configuración no se consulta nada: guarda cada
-            canal y activa las consultas.
+            Cada cuánto se consultan los comparendos de la compañía. Primero guarda cada canal y luego activa las
+            consultas: sin configuración no se consulta nada.
           </p>
         </div>
         {vista &&
