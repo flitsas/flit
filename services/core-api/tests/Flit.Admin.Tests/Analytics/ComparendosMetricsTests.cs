@@ -164,7 +164,7 @@ public sealed class ComparendosMetricsTests : IClassFixture<ComparendosMetricsTe
     public async Task HU14762_UsuarioDeOrganismoDeTransito_Recibe403_SinLlamarAComparendos(string rol, bool porEntidad)
     {
         var token = porEntidad
-            ? TestTokenFactory.CreateTokenWithPermissions(rol, Empresa, "TRANSIT_OFFICE", "dashboard.read")
+            ? TestTokenFactory.CreateTokenWithEntityType(rol, Empresa, "TRANSIT_OFFICE", "dashboard.read")
             : TestTokenFactory.CreateOtAdminToken(Empresa, rol);
 
         var (status, _) = await GetAsync(Url, token);

@@ -93,10 +93,10 @@ internal static class TestTokenFactory
     /// tenant opcional y slugs en <c>permissions</c>: lo que evalúa <c>PermissionAuthorizationHandler</c>.
     /// </summary>
     public static string CreateTokenWithPermissions(string role, Guid? tenantId, params string[] permissions) =>
-        CreateTokenWithPermissions(role, tenantId, null, permissions);
+        CreateTokenWithEntityType(role, tenantId, null, permissions);
 
     /// <summary>Igual, con el claim <c>entity_type</c> (p. ej. TRANSIT_OFFICE para usuarios de un organismo).</summary>
-    public static string CreateTokenWithPermissions(string role, Guid? tenantId, string? entityType, params string[] permissions)
+    public static string CreateTokenWithEntityType(string role, Guid? tenantId, string? entityType, params string[] permissions)
     {
         var claims = new List<Claim>
         {
