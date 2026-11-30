@@ -72,18 +72,18 @@ function FormularioNit({
     try {
       if (editando) {
         await updateComparendosNit(tenantId, editando.id, { activo, nombreTitular: titular.trim() });
-        toast.show("NIT actualizado.", "success");
+        toast.show("Documento actualizado.", "success");
       } else {
         await createComparendosNit(tenantId, {
           tipoDocumento: tipo,
           numero: numero.trim(),
           nombreTitular: titular.trim() || null,
         });
-        toast.show("NIT agregado.", "success");
+        toast.show("Documento agregado.", "success");
       }
       onSaved();
     } catch (err) {
-      setError(comparendosErrorMessage(err, "No se pudo guardar el NIT."));
+      setError(comparendosErrorMessage(err, "No se pudo guardar el documento."));
     } finally {
       setBusy(false);
     }
@@ -96,7 +96,7 @@ function FormularioNit({
       busy={busy}
       icono="documento"
       size="md"
-      title={editando ? "Editar NIT" : "Agregar NIT"}
+      title={editando ? "Editar documento" : "Agregar documento"}
       description={
         editando
           ? `${editando.tipoDocumento} ${editando.numero}. El número no se edita: si es incorrecto, elimínalo y créalo de nuevo.`
@@ -167,7 +167,7 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
   const toast = useToast();
   const [items, setItems] = useState<ComparendosNit[]>([]);
   const [status, setStatus] = useState<UiStatus>("loading");
-  const [errorMessage, setErrorMessage] = useState("No se pudieron cargar los NITs.");
+  const [errorMessage, setErrorMessage] = useState("No se pudieron cargar los documentos.");
   const [formulario, setFormulario] = useState<{ nit: ComparendosNit | null } | null>(null);
   const [eliminar, setEliminar] = useState<ComparendosNit | null>(null);
   const [busy, setBusy] = useState(false);
@@ -201,7 +201,7 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
         setStatus(list.length === 0 ? "empty" : "ready");
       } catch (e) {
         if (signal?.aborted) return;
-        setErrorMessage(comparendosErrorMessage(e, "No se pudieron cargar los NITs."));
+        setErrorMessage(comparendosErrorMessage(e, "No se pudieron cargar los documentos."));
         setStatus("error");
       }
     },
@@ -221,11 +221,11 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
     setErrorEliminar(null);
     try {
       await deleteComparendosNit(tenantId, eliminar.id);
-      toast.show("NIT eliminado.", "success");
+      toast.show("Documento eliminado.", "success");
       setEliminar(null);
       void load();
     } catch (e) {
-      setErrorEliminar(comparendosErrorMessage(e, "No se pudo eliminar el NIT."));
+      setErrorEliminar(comparendosErrorMessage(e, "No se pudo eliminar el documento."));
     } finally {
       setBusy(false);
     }
@@ -272,34 +272,34 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex max-w-3xl flex-col gap-1">
           <h3 id="comparendos-nits-titulo" className="text-base font-semibold text-flit-primary">
-            NITs monitoreados
+            Documentos monitoreados
           </h3>
           <p className="text-xs text-muted-foreground">
-            Los NITs que se consultan para la compañía; con ellos se arman las tarjetas de su dashboard.
+            Los documentos (NIT, cédula u otros) que se consultan para la compañía; con ellos se arman las tarjetas de su dashboard.
           </p>
         </div>
-        <CreateButton label="Agregar NIT" icon={iconoComo("mas")} onClick={() => setFormulario({ nit: null })} />
+        <CreateButton label="Agregar documento" icon={iconoComo("mas")} onClick={() => setFormulario({ nit: null })} />
       </div>
 
       <TablaFiltrosBar
         filtros={filtros}
-        buscador={{ placeholder: "Razón social o número", ariaLabel: "Buscar NIT por razón social o número" }}
+        buscador={{ placeholder: "Razón social o número", ariaLabel: "Buscar documento por razón social o número" }}
       />
       {status === "loading" ? (
-        <CarLoaderModal label="Cargando NITs…" />
+        <CarLoaderModal label="Cargando documentos…" />
       ) : (
         <UiStateBoundary
           status={status}
           emptyMessage={
             hayConsulta
-              ? "Ningún NIT coincide con los filtros."
-              : "Esta compañía no tiene NITs monitoreados. Agrega el primero con «Agregar NIT»."
+              ? "Ningún documento coincide con los filtros."
+              : "Esta compañía no tiene documentos monitoreados. Agrega el primero con «Agregar documento»."
           }
           errorMessage={errorMessage}
           onRetry={() => void load()}
         >
           <DataTable<ComparendosNit>
-            ariaLabel="NITs monitoreados de la compañía"
+            ariaLabel="Documentos monitoreados de la compañía"
             columns={columns}
             rows={pg.paginar(items)}
             getRowKey={(n) => n.id}
@@ -333,7 +333,7 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
           busy={busy}
           icono="alerta"
           size="sm"
-          title="Eliminar NIT"
+          title="Eliminar documento"
           footer={
             <div className="flex justify-end gap-2">
               <PnButton variant="secondary" onClick={() => setEliminar(null)} disabled={busy}>
