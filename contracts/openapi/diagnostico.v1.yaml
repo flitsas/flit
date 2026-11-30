@@ -77,6 +77,10 @@ info:
 
     Versión 1.6.3 (HU #14752, 2026-11-27): el Excel del lote pasa a la plantilla 4 (columnas del reporte v1, datos personales de
     D3 en claro, ADR-0076 enmienda) y la descarga suma las cabeceras Pragma y X-Content-Type-Options; sin cambio de forma.
+    Versión 1.6.2 (decisión del usuario 2026-11-26): sin cambio de forma. Un vehículo de servicio público no paga impuesto:
+    la celda IMPUESTO_DEPARTAMENTAL queda en NA con motivo_na SERVICIO_PUBLICO (código sin cambios) también al volver a
+    publicarse o al reprocesarse, sin consultar al proveedor. Su motivo_na_etiqueta pasa a
+    «Vehículo de servicio público: no paga impuesto vehicular».
   license:
     name: Propietario FLIT
     url: https://flitsas.com
@@ -6166,7 +6170,7 @@ components:
           type: string
           nullable: true
           description: Punto 5 (2026-11-11). Texto de negocio del motivo de N/A; null cuando motivo_na es null.
-          example: "El vehículo es de servicio público: esta consulta no aplica."
+          example: "Vehículo de servicio público: no paga impuesto vehicular"
         tipo_error:
           type: string
           nullable: true
@@ -7971,7 +7975,7 @@ components:
             desde: { type: string, format: date }
             hasta: { type: string, format: date }
             granularidad: { type: string, enum: [DIA, SEMANA, MES], description: "DIA hasta 62 días, SEMANA (cubeta desde el lunes) hasta 183, si no MES." }
-        generado_en: { type: string, format: date-time, description: ISO 8601 con offset (-05:00). }
+        generado_en: { type: string, format: date-time, description: "ISO 8601 con offset (-05:00)." }
         resumen: { $ref: "#/components/schemas/ResumenEstadisticas" }
         serie:
           type: array
