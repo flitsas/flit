@@ -9959,6 +9959,193 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/admin/companies/{tenantId}/comparendos/nits:
+    parameters:
+      - $ref: "#/components/parameters/ComparendosAdminTenantId"
+    get:
+      tags: [Admin · Compañías · Comparendos]
+      operationId: adminCompanyComparendosNitsList
+      summary: NITs monitoreados de la compañía en Comparendos (HU #14778, Feature #14766)
+      description: >
+        Solo SuperAdmin. Replica `GET /admin/empresas/{empresa}/monitoreo/nits` de core-comparendos (HU #14767) con el mismo
+        cuerpo; los datos siguen en core-comparendos (gRPC, ADR-0094). Sin el producto: 422 `PRODUCTO_NO_HABILITADO`; sin
+        Comparendos: 503 `comparendos_unavailable`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: buscar, in: query, required: false, schema: { type: string }, description: Texto a buscar en el número o el titular. }
+        - { name: activo, in: query, required: false, schema: { type: boolean }, description: Solo activos o solo inactivos. }
+      responses:
+        "200":
+          description: NITs vigentes (los dados de baja no aparecen).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ComparendosMonitoredNit" }
+        "401": { description: No autenticado. }
+        "403": { description: Autenticado pero no es SuperAdmin. }
+        "422": { $ref: "#/components/responses/ComparendosAdminError" }
+        "503": { $ref: "#/components/responses/ComparendosUnavailable" }
+    post:
+      tags: [Admin · Compañías · Comparendos]
+      operationId: adminCompanyComparendosNitsCreate
+      summary: Registra un NIT a monitorear o reactiva uno dado de baja
+      description: >
+        Solo SuperAdmin. Replica `POST /admin/empresas/{empresa}/monitoreo/nits`. Si la empresa aún no está registrada en
+        Comparendos se registra antes (idempotente). Errores de negocio con `{ code, error }`: `TIPO_DOCUMENTO_INVALIDO`,
+        `NIT_INVALIDO`, `DV_INVALIDO`, `DOCUMENTO_INVALIDO` (422), `YA_MONITOREADO` (409), `PRODUCTO_NO_HABILITADO` (422).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComparendosNewNit" }
+      responses:
+        "201":
+          description: NIT registrado (o reactivado con su misma fila).
+          headers:
+            Location: { schema: { type: string }, description: Ruta del NIT en esta API. }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComparendosMonitoredNit" }
+        "400": { $ref: "#/components/responses/ComparendosAdminError" }
+        "401": { description: No autenticado. }
+        "403": { description: Autenticado pero no es SuperAdmin. }
+        "409": { $ref: "#/components/responses/ComparendosAdminError" }
+        "422": { $ref: "#/components/responses/ComparendosAdminError" }
+        "503": { $ref: "#/components/responses/ComparendosUnavailable" }
+
+  /api/v1/admin/companies/{tenantId}/comparendos/nits/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ComparendosAdminTenantId"
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Id del NIT monitoreado. }
+    patch:
+      tags: [Admin · Compañías · Comparendos]
+      operationId: adminCompanyComparendosNitsUpdate
+      summary: Activa o desactiva un NIT y/o cambia su titular
+      description: Solo SuperAdmin. Replica `PATCH /admin/empresas/{empresa}/monitoreo/nits/{id}`. NIT inexistente, de otra empresa o ya eliminado, 404 `NO_ENCONTRADO`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComparendosNitChange" }
+      responses:
+        "200":
+          description: NIT actualizado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComparendosMonitoredNit" }
+        "400": { $ref: "#/components/responses/ComparendosAdminError" }
+        "401": { description: No autenticado. }
+        "403": { description: Autenticado pero no es SuperAdmin. }
+        "404": { $ref: "#/components/responses/ComparendosAdminError" }
+        "422": { $ref: "#/components/responses/ComparendosAdminError" }
+        "503": { $ref: "#/components/responses/ComparendosUnavailable" }
+    delete:
+      tags: [Admin · Compañías · Comparendos]
+      operationId: adminCompanyComparendosNitsDelete
+      summary: Baja lógica de un NIT
+      description: Solo SuperAdmin. Replica `DELETE /admin/empresas/{empresa}/monitoreo/nits/{id}`. Deja de consultarse y de listarse; conserva su historial. Eliminar uno ya eliminado, 404 `NO_ENCONTRADO`.
+      security:
+        - bearerAuth: []
+      responses:
+        "204": { description: NIT dado de baja. }
+        "401": { description: No autenticado. }
+        "403": { description: Autenticado pero no es SuperAdmin. }
+        "404": { $ref: "#/components/responses/ComparendosAdminError" }
+        "422": { $ref: "#/components/responses/ComparendosAdminError" }
+        "503": { $ref: "#/components/responses/ComparendosUnavailable" }
+
+  /api/v1/admin/companies/{tenantId}/comparendos/consultas:
+    parameters:
+      - $ref: "#/components/parameters/ComparendosAdminTenantId"
+    get:
+      tags: [Admin · Compañías · Comparendos]
+      operationId: adminCompanyComparendosQueriesGet
+      summary: Agenda de consultas de la compañía (canales, estado y proveedores)
+      description: >
+        Solo SuperAdmin. Replica `GET /admin/empresas/{empresa}/consultas`. Una empresa que aún no está en Comparendos se ve
+        en `Borrador` y sin canales configurados (no hay valores por defecto). Incluye `proveedores`: la lista que ofrece cada canal.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Vista de la configuración de consultas.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComparendosQueriesView" }
+        "401": { description: No autenticado. }
+        "403": { description: Autenticado pero no es SuperAdmin. }
+        "422": { $ref: "#/components/responses/ComparendosAdminError" }
+        "503": { $ref: "#/components/responses/ComparendosUnavailable" }
+
+  /api/v1/admin/companies/{tenantId}/comparendos/consultas/canales/{canal}:
+    parameters:
+      - $ref: "#/components/parameters/ComparendosAdminTenantId"
+      - { name: canal, in: path, required: true, schema: { type: string, enum: [SimitNit, SimitPlaca, MunicipalNit, MunicipalPlaca] }, description: Canal de consulta. }
+    put:
+      tags: [Admin · Compañías · Comparendos]
+      operationId: adminCompanyComparendosQueriesSaveChannel
+      summary: Guarda un canal de consulta (encendido, proveedor y agenda)
+      description: >
+        Solo SuperAdmin. Replica `PUT /admin/empresas/{empresa}/consultas/canales/{canal}`. Registra la empresa en Comparendos si
+        aún no lo está. Errores `{ code, error }` (422): `CANAL_INVALIDO`, `MODO_INVALIDO`, `HORA_INVALIDA`, `AGENDA_INVALIDA`,
+        `PROVEEDOR_REQUERIDO`, `PROVEEDOR_INVALIDO`, `PROVEEDOR_NO_ATIENDE`, `PROVEEDOR_NO_CONECTADO`, `PRODUCTO_NO_HABILITADO`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComparendosChannelChange" }
+      responses:
+        "204": { description: Canal guardado. }
+        "400": { $ref: "#/components/responses/ComparendosAdminError" }
+        "401": { description: No autenticado. }
+        "403": { description: Autenticado pero no es SuperAdmin. }
+        "422": { $ref: "#/components/responses/ComparendosAdminError" }
+        "503": { $ref: "#/components/responses/ComparendosUnavailable" }
+
+  /api/v1/admin/companies/{tenantId}/comparendos/consultas/activar:
+    parameters:
+      - $ref: "#/components/parameters/ComparendosAdminTenantId"
+    post:
+      tags: [Admin · Compañías · Comparendos]
+      operationId: adminCompanyComparendosQueriesActivate
+      summary: Activa la configuración de consultas de la compañía
+      description: Solo SuperAdmin. Replica `POST /admin/empresas/{empresa}/consultas/activar`. 422 `SIN_CANALES` si no hay un canal encendido con proveedor y agenda; 422 `PROVEEDOR_NO_CONECTADO`.
+      security:
+        - bearerAuth: []
+      responses:
+        "204": { description: Consultas activadas. }
+        "401": { description: No autenticado. }
+        "403": { description: Autenticado pero no es SuperAdmin. }
+        "409": { $ref: "#/components/responses/ComparendosAdminError" }
+        "422": { $ref: "#/components/responses/ComparendosAdminError" }
+        "503": { $ref: "#/components/responses/ComparendosUnavailable" }
+
+  /api/v1/admin/companies/{tenantId}/comparendos/consultas/pausar:
+    parameters:
+      - $ref: "#/components/parameters/ComparendosAdminTenantId"
+    post:
+      tags: [Admin · Compañías · Comparendos]
+      operationId: adminCompanyComparendosQueriesPause
+      summary: Pausa la configuración de consultas de la compañía
+      description: Solo SuperAdmin. Replica `POST /admin/empresas/{empresa}/consultas/pausar`. 404 `NO_ENCONTRADO` si la empresa nunca tuvo configuración de consultas.
+      security:
+        - bearerAuth: []
+      responses:
+        "204": { description: Consultas pausadas. }
+        "401": { description: No autenticado. }
+        "403": { description: Autenticado pero no es SuperAdmin. }
+        "404": { $ref: "#/components/responses/ComparendosAdminError" }
+        "422": { $ref: "#/components/responses/ComparendosAdminError" }
+        "503": { $ref: "#/components/responses/ComparendosUnavailable" }
+
   /api/v1/analytics/export/excel:
     get:
       tags: [Analytics · Dashboard]
@@ -16642,6 +16829,28 @@ components:
       bearerFormat: JWT
 
   responses:
+    ComparendosAdminError:
+      description: >-
+        Error de negocio de Comparendos con la misma forma que su REST (`{ code, error }`): por ejemplo `YA_MONITOREADO`,
+        `NO_ENCONTRADO`, `DV_INVALIDO`, `CUERPO_INVALIDO` o `PRODUCTO_NO_HABILITADO` (la empresa no tiene el producto).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ComparendosAdminErrorBody"
+    ComparendosUnavailable:
+      description: >-
+        core-comparendos no disponible o sin configurar en este ambiente. ProblemDetails con `code=comparendos_unavailable`
+        (y `error` con el mismo texto de `detail`).
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            properties:
+              title: { type: string, example: Comparendos no disponible }
+              status: { type: integer, example: 503 }
+              detail: { type: string }
+              code: { type: string, example: comparendos_unavailable }
+              error: { type: string }
     RuntContingencyUnavailable:
       description: "core-consultas no respondió (`detail`: «El servicio de consultas no responde. Intenta de nuevo en unos minutos.»)."
       content:
@@ -16667,6 +16876,12 @@ components:
             error: SESSION_DOMAIN_MISMATCH
 
   parameters:
+    ComparendosAdminTenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+      description: Identificador de la compañía (HU #14778).
     PortalMarcaTransitOfficeId:
       name: transitOfficeId
       in: query
@@ -19872,6 +20087,97 @@ components:
           description: Suma en pesos de las resoluciones del NIT (0 hasta que exista su modelo).
         resolutionsCount: { type: integer, format: int32 }
       required: [nitId, documentType, nit, businessName, comparendosValue, comparendosCount, resolutionsValue, resolutionsCount]
+
+    ComparendosMonitoredNit:
+      type: object
+      description: NIT (o documento) monitoreado en Comparendos (HU #14778; mismo cuerpo que core-comparendos).
+      properties:
+        id: { type: string, format: uuid }
+        tipoDocumento: { type: string, example: NIT }
+        numeroBase: { type: string, example: "900123456" }
+        digitoVerificacion: { type: integer, format: int32, nullable: true }
+        numero: { type: string, example: "900123456-7" }
+        nombreTitular: { type: string, nullable: true }
+        activo: { type: boolean }
+        creadoEn: { type: string, format: date-time }
+        comparendosActivos: { type: integer, format: int32 }
+        consultaContratoApi: { type: boolean }
+        consultaAutomatica: { type: boolean }
+      required: [id, tipoDocumento, numeroBase, numero, activo, creadoEn]
+
+    ComparendosNewNit:
+      type: object
+      properties:
+        tipoDocumento: { type: string, nullable: true, description: "CC, TI, CE, NIT, PA, CD, RC o CV; por defecto NIT." }
+        numero: { type: string, description: "Con o sin dígito de verificación (900123456-7)." }
+        nombreTitular: { type: string, nullable: true }
+      required: [numero]
+
+    ComparendosNitChange:
+      type: object
+      properties:
+        activo: { type: boolean, nullable: true }
+        nombreTitular: { type: string, nullable: true }
+
+    ComparendosChannelChange:
+      type: object
+      properties:
+        encendido: { type: boolean }
+        proveedor: { type: string, description: Clave del proveedor (de `proveedores` en la lectura). }
+        modo: { type: string, enum: [HorasFijas, Intervalo] }
+        horas: { type: array, items: { type: string, example: "07:00" } }
+        intervaloMinutos: { type: integer, format: int32, nullable: true }
+        desde: { type: string, nullable: true, example: "06:00" }
+        hasta: { type: string, nullable: true, example: "18:00" }
+        soloDiasHabiles: { type: boolean }
+      required: [encendido, proveedor, modo]
+
+    ComparendosQueriesView:
+      type: object
+      description: Configuración de consultas de la empresa (HU #14778; mismo cuerpo que core-comparendos).
+      properties:
+        estado: { type: string, enum: [Borrador, Activa, Pausada] }
+        activadaEn: { type: string, format: date-time, nullable: true }
+        productoHabilitado: { type: boolean }
+        canales:
+          type: array
+          items:
+            type: object
+            properties:
+              canal: { type: string }
+              etiqueta: { type: string }
+              configurado: { type: boolean }
+              encendido: { type: boolean }
+              modo: { type: string }
+              horas: { type: array, items: { type: string } }
+              intervaloMinutos: { type: integer, format: int32, nullable: true }
+              desde: { type: string, nullable: true }
+              hasta: { type: string, nullable: true }
+              soloDiasHabiles: { type: boolean }
+              descripcion: { type: string, nullable: true }
+              ultimaConsulta: { type: string, format: date-time, nullable: true }
+              ultimoResultado: { type: string, nullable: true }
+              proximaConsulta: { type: string, format: date-time, nullable: true }
+              proveedor: { type: string, nullable: true }
+        proveedores:
+          type: array
+          items:
+            type: object
+            properties:
+              clave: { type: string }
+              nombre: { type: string }
+              canales: { type: array, items: { type: string } }
+              conectado: { type: boolean }
+              motivo: { type: string, nullable: true }
+      required: [estado, canales]
+
+    ComparendosAdminErrorBody:
+      type: object
+      description: Error de negocio de Comparendos (o del borde de Trámites) con código estable.
+      properties:
+        code: { type: string, example: YA_MONITOREADO }
+        error: { type: string }
+      required: [code, error]
 
     ConsultationProviderChoice:
       type: object

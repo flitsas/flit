@@ -58,6 +58,8 @@ public static class OidcDefaults
         ["platform.personanatural.caja"] = ServiceAudiences.PersonaNatural,
         // ADR-0094 (HU #14761, Épica #12553): métricas por NIT de comparendos para el dashboard de Trámites; las atiende core-comparendos (la usa core-api, svc-tramites).
         ["platform.comparendos.metricas"] = ServiceAudiences.Comparendos,
+        // ADR-0094 (HU #14778, Épica #12553): el SuperAdmin de Trámites administra NITs y agenda de consultas de Comparendos; las atiende core-comparendos (la usa core-api, svc-tramites).
+        ["platform.comparendos.admin"] = ServiceAudiences.Comparendos,
     };
 
     /// <summary>Prefijo de los clientes de servicio (contrato §3, <c>svc-&lt;código&gt;</c>): su <c>sub</c> en el token.</summary>
