@@ -160,10 +160,10 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "comparendos-compania",
         title: "6. Comparendos de la compañía",
         paragraphs: [
-          "En la ficha de la compañía aparece la pestaña «Comparendos» solo para el Super Admin y solo cuando el producto Comparendos está encendido en la pestaña «Productos»; si lo apagas, la pestaña desaparece. Desde ahí dejas listas las tarjetas del dashboard de Comparendos de la compañía sin salir de Trámites. Tiene dos secciones: «NITs monitoreados» y «Frecuencia de consulta». Cada una carga por separado: si Comparendos no responde, verás el aviso con «Reintentar» en esa sección y el resto de la ficha sigue funcionando.",
+          "En la ficha de la compañía aparece la pestaña «Comparendos» solo para el Super Admin y solo cuando el producto Comparendos está encendido en la pestaña «Productos»; si lo apagas, la pestaña desaparece. Desde ahí dejas listas las tarjetas del dashboard de Comparendos de la compañía sin salir de Trámites. Tiene dos secciones: «Documentos monitoreados» y «Frecuencia de consulta». Cada una carga por separado: si Comparendos no responde, verás el aviso con «Reintentar» en esa sección y el resto de la ficha sigue funcionando.",
         ],
         bullets: [
-          "NITs monitoreados: tabla con búsqueda (razón social o número), filtro de estado, razón social, tipo, número, estado (Activo o Inactivo), botón «Acciones» y «Filas por página». «Agregar NIT» abre una ventana: elige el tipo de documento, escribe el número (el dígito de verificación es opcional, el sistema lo calcula) y, si quieres, la razón social. Si el NIT ya está monitoreado o el dígito de verificación no es válido, se explica en la misma ventana y no pierdes lo escrito.",
+          "Documentos monitoreados: tabla con búsqueda (razón social o número), filtro de estado, razón social, tipo, número, estado (Activo o Inactivo), botón «Acciones» y «Filas por página». «Agregar documento» abre una ventana: elige el tipo de documento, escribe el número (el dígito de verificación es opcional, el sistema lo calcula) y, si quieres, la razón social. Si el documento ya está monitoreado o el dígito de verificación no es válido, se explica en la misma ventana y no pierdes lo escrito.",
           "Editar un NIT: «Acciones» → «Editar». Puedes cambiar la razón social y el estado; el número no se edita (si está mal, elimínalo y créalo de nuevo). Un NIT inactivo deja de consultarse.",
           "Eliminar un NIT: «Acciones» → «Eliminar» y confirmar. Desaparece de la tabla y de las tarjetas del dashboard; su historial de comparendos se conserva.",
           "Frecuencia de consulta: arriba ves un estado general («Consultas activas», «Consultas pausadas» o «Sin configurar») con un resumen y los botones «Pausar» o «Reanudar». Debajo hay una tarjeta por canal con su horario, la última y la próxima consulta y el botón «Editar» (o «Configurar» si aún no tiene nada), que abre una ventana donde eliges proveedor, agenda («A horas fijas» con horas de Colombia en HH:mm, o «Cada cierto tiempo»), días hábiles y si el canal está encendido. Un proveedor no conectado aparece deshabilitado con su motivo.",
@@ -172,7 +172,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         callouts: [
           {
             variant: "info",
-            text: "Si el listado de NITs está vacío verás «Esta compañía no tiene NITs monitoreados» con la invitación a agregar el primero. La consulta automática solo corre con el producto encendido, la configuración activa y el canal encendido con un proveedor conectado.",
+            text: "Si el listado de documentos está vacío verás «Esta compañía no tiene documentos monitoreados» con la invitación a agregar el primero. La consulta automática solo corre con el producto encendido, la configuración activa y el canal encendido con un proveedor conectado.",
           },
         ],
       },

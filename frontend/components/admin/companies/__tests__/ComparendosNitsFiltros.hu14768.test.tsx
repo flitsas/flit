@@ -41,7 +41,7 @@ describe("ComparendosNitsSection filtros", () => {
     await screen.findByText("ALFA RENTING S.A.S.");
     expect(ultima()).toEqual({});
 
-    fireEvent.change(screen.getByRole("searchbox", { name: /Buscar NIT/ }), { target: { value: "alfa" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: /Buscar documento/ }), { target: { value: "alfa" } });
     await waitFor(() => expect(ultima()).toMatchObject({ buscar: "alfa" }));
 
     fireEvent.click(screen.getByRole("button", { name: /\+ Filtro/ }));
@@ -59,7 +59,7 @@ describe("ComparendosNitsSection filtros", () => {
     );
     await screen.findByText("ALFA RENTING S.A.S.");
     vi.mocked(listComparendosNits).mockResolvedValue([]);
-    fireEvent.change(screen.getByRole("searchbox", { name: /Buscar NIT/ }), { target: { value: "zzz" } });
-    expect(await screen.findByText("Ningún NIT coincide con los filtros.")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("searchbox", { name: /Buscar documento/ }), { target: { value: "zzz" } });
+    expect(await screen.findByText("Ningún documento coincide con los filtros.")).toBeInTheDocument();
   });
 });

@@ -106,7 +106,7 @@ beforeEach(() => {
 describe("HU14768 AC2 listado de NITs", () => {
   it("HU14768 AC2: tabla con razón social, tipo, número, estado y botón «Acciones», con «Filas por página»", async () => {
     renderTab();
-    const tabla = await screen.findByRole("table", { name: /nits monitoreados de la compañía/i });
+    const tabla = await screen.findByRole("table", { name: /documentos monitoreados de la compañía/i });
     expect(within(tabla).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       "Razón social",
       "Tipo",
@@ -129,26 +129,26 @@ describe("HU14768 AC3 agregar y editar NIT", () => {
     const ue = userEvent.setup();
     vi.mocked(createComparendosNit).mockResolvedValue(nit("n3", "901.000.002-5", "Nueva"));
     renderTab();
-    await screen.findByRole("table", { name: /nits monitoreados/i });
+    await screen.findByRole("table", { name: /documentos monitoreados/i });
 
-    await ue.click(screen.getByRole("button", { name: /agregar nit/i }));
-    const dialog = await screen.findByRole("dialog", { name: /agregar nit/i });
+    await ue.click(screen.getByRole("button", { name: /agregar documento/i }));
+    const dialog = await screen.findByRole("dialog", { name: /agregar documento/i });
     await ue.type(within(dialog).getByLabelText(/número de documento/i), "901.000.002-5");
     await ue.type(within(dialog).getByLabelText(/razón social/i), "Nueva");
     await ue.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
 
     expect(createComparendosNit).toHaveBeenCalledWith(TENANT, { tipoDocumento: "NIT", numero: "901.000.002-5", nombreTitular: "Nueva" });
-    expect(await screen.findByText("NIT agregado.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: /agregar nit/i })).not.toBeInTheDocument());
+    expect(await screen.findByText("Documento agregado.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: /agregar documento/i })).not.toBeInTheDocument());
     expect(listComparendosNits).toHaveBeenCalledTimes(2);
   });
 
   it("HU14768 AC3: NIT repetido o dígito inválido muestran un mensaje claro y conservan lo escrito", async () => {
     const ue = userEvent.setup();
     renderTab();
-    await screen.findByRole("table", { name: /nits monitoreados/i });
-    await ue.click(screen.getByRole("button", { name: /agregar nit/i }));
-    const dialog = await screen.findByRole("dialog", { name: /agregar nit/i });
+    await screen.findByRole("table", { name: /documentos monitoreados/i });
+    await ue.click(screen.getByRole("button", { name: /agregar documento/i }));
+    const dialog = await screen.findByRole("dialog", { name: /agregar documento/i });
     const numero = within(dialog).getByLabelText(/número de documento/i);
     await ue.type(numero, "900.123.456-8");
 
@@ -166,11 +166,11 @@ describe("HU14768 AC3 agregar y editar NIT", () => {
     const ue = userEvent.setup();
     vi.mocked(updateComparendosNit).mockResolvedValue(nit("n1", "900.123.456-8", "Andes SAS", false));
     renderTab();
-    await screen.findByRole("table", { name: /nits monitoreados/i });
+    await screen.findByRole("table", { name: /documentos monitoreados/i });
 
     await ue.click(screen.getByRole("button", { name: /acciones de 900\.123\.456-8/i }));
     await ue.click(await screen.findByRole("menuitem", { name: /editar 900\.123\.456-8/i }));
-    const dialog = await screen.findByRole("dialog", { name: /editar nit/i });
+    const dialog = await screen.findByRole("dialog", { name: /editar documento/i });
     expect(within(dialog).queryByLabelText(/número de documento/i)).not.toBeInTheDocument();
     const razon = within(dialog).getByLabelText(/razón social/i);
     await ue.clear(razon);
@@ -179,16 +179,16 @@ describe("HU14768 AC3 agregar y editar NIT", () => {
     await ue.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
 
     expect(updateComparendosNit).toHaveBeenCalledWith(TENANT, "n1", { activo: false, nombreTitular: "Andes SAS" });
-    expect(await screen.findByText("NIT actualizado.")).toBeInTheDocument();
+    expect(await screen.findByText("Documento actualizado.")).toBeInTheDocument();
   });
 
   it("al editar, «Guardar» solo se habilita si hay cambios", async () => {
     const ue = userEvent.setup();
     renderTab();
-    await screen.findByRole("table", { name: /nits monitoreados/i });
+    await screen.findByRole("table", { name: /documentos monitoreados/i });
     await ue.click(screen.getByRole("button", { name: /acciones de 900\.123\.456-8/i }));
     await ue.click(await screen.findByRole("menuitem", { name: /editar 900\.123\.456-8/i }));
-    const dialog = await screen.findByRole("dialog", { name: /editar nit/i });
+    const dialog = await screen.findByRole("dialog", { name: /editar documento/i });
     const guardar = within(dialog).getByRole("button", { name: /^guardar$/i });
     expect(guardar).toBeDisabled();
     await ue.type(within(dialog).getByLabelText(/razón social/i), "X");
@@ -201,11 +201,11 @@ describe("HU14768 AC4 eliminar NIT", () => {
     const ue = userEvent.setup();
     vi.mocked(deleteComparendosNit).mockResolvedValue(undefined);
     renderTab();
-    await screen.findByRole("table", { name: /nits monitoreados/i });
+    await screen.findByRole("table", { name: /documentos monitoreados/i });
 
     await ue.click(screen.getByRole("button", { name: /acciones de 900\.123\.456-8/i }));
     await ue.click(await screen.findByRole("menuitem", { name: /eliminar 900\.123\.456-8/i }));
-    const dialog = await screen.findByRole("dialog", { name: /eliminar nit/i });
+    const dialog = await screen.findByRole("dialog", { name: /eliminar documento/i });
     expect(within(dialog).getByText(/historial se conserva/i)).toBeInTheDocument();
     expect(deleteComparendosNit).not.toHaveBeenCalled();
 
@@ -213,7 +213,7 @@ describe("HU14768 AC4 eliminar NIT", () => {
     await ue.click(within(dialog).getByRole("button", { name: /^eliminar$/i }));
 
     expect(deleteComparendosNit).toHaveBeenCalledWith(TENANT, "n1");
-    expect(await screen.findByText("NIT eliminado.")).toBeInTheDocument();
+    expect(await screen.findByText("Documento eliminado.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("row", { name: /900\.123\.456-8/ })).not.toBeInTheDocument());
     expect(screen.getByRole("row", { name: /800\.000\.001-1/ })).toBeInTheDocument();
   });
@@ -222,10 +222,10 @@ describe("HU14768 AC4 eliminar NIT", () => {
     const ue = userEvent.setup();
     vi.mocked(deleteComparendosNit).mockRejectedValue(apiError(404, "NO_ENCONTRADO", "El NIT ya no existe."));
     renderTab();
-    await screen.findByRole("table", { name: /nits monitoreados/i });
+    await screen.findByRole("table", { name: /documentos monitoreados/i });
     await ue.click(screen.getByRole("button", { name: /acciones de 900\.123\.456-8/i }));
     await ue.click(await screen.findByRole("menuitem", { name: /eliminar/i }));
-    const dialog = await screen.findByRole("dialog", { name: /eliminar nit/i });
+    const dialog = await screen.findByRole("dialog", { name: /eliminar documento/i });
     await ue.click(within(dialog).getByRole("button", { name: /^eliminar$/i }));
     expect(await within(dialog).findByText(/ya no existe/i)).toBeInTheDocument();
   });
@@ -420,22 +420,22 @@ describe("HU14768 AC6 estados de UI", () => {
     vi.mocked(listComparendosNits).mockReturnValue(new Promise(() => {}));
     vi.mocked(getComparendosConsultas).mockReturnValue(new Promise(() => {}));
     renderTab();
-    expect(screen.getByText(/cargando nits/i)).toBeInTheDocument();
+    expect(screen.getByText(/cargando documentos/i)).toBeInTheDocument();
     expect(screen.getByText(/cargando frecuencia de consulta/i)).toBeInTheDocument();
   });
 
   it("HU14768 AC6: vacío en NITs", async () => {
     vi.mocked(listComparendosNits).mockResolvedValue([]);
     renderTab();
-    expect(await screen.findByText(/no tiene nits monitoreados/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /agregar nit/i })).toBeInTheDocument();
+    expect(await screen.findByText(/no tiene documentos monitoreados/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /agregar documento/i })).toBeInTheDocument();
   });
 
   it("HU14768 AC6: error con «Reintentar» si Comparendos no responde (503), sin romper la otra sección", async () => {
     const ue = userEvent.setup();
     vi.mocked(listComparendosNits).mockRejectedValueOnce(apiError(503, "comparendos_unavailable"));
     renderTab();
-    const nits = await screen.findByRole("region", { name: /nits monitoreados/i });
+    const nits = await screen.findByRole("region", { name: /documentos monitoreados/i });
     expect(await within(nits).findByText(/comparendos no responde/i)).toBeInTheDocument();
     // La frecuencia sigue funcionando.
     expect(await within(seccion(/frecuencia de consulta/i)).findByText("Consulta por NIT")).toBeInTheDocument();
