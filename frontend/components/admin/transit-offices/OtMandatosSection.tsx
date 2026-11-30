@@ -1,5 +1,6 @@
 "use client";
 
+import { MandatarioValidacionEtiqueta } from "@/components/admin/companies/mandate-signers/MandatarioValidacionEtiqueta";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
@@ -66,7 +67,6 @@ import {
   sincronizarValidacionesEnCurso,
 } from "@/lib/plataforma/mandatario-validacion";
 import { useSincronizarValidacionesEnCurso } from "@/lib/plataforma/useSincronizarValidacionesEnCurso";
-import { StatusBadge } from "@/components/atom/StatusBadge";
 import { MandatarioVigenciaBadge } from "@/components/admin/companies/mandate-signers/MandatarioVigenciaBadge";
 import { rlPrimaryCtaClass, rlPrimaryCtaStyle } from "@/components/admin/companies/legal-representatives/rl-flit-styles";
 import { mandatoFormatName } from "@/lib/plataforma/mandato-templates";
@@ -374,6 +374,11 @@ export function OtMandatosSection({
           {row.fullName}
           {/* El Admin OT ve sus acciones; el candado solo aplica a quien no puede tocarlo. */}
           {row.origin === "organismo" && !puedeEditarMandatario(row) ? <MandatarioCandado /> : null}
+          {row.origin === "compania" ? (
+            <span className="block text-xs font-normal text-muted-foreground" data-testid="mandatario-gestiona-compania">
+              Este mandatario es de una compañía y lo gestiona la compañía.
+            </span>
+          ) : null}
         </>
       ),
     },
@@ -410,11 +415,7 @@ export function OtMandatosSection({
       header: "Validación",
       render: (row) =>
         requiereValidacionPropia(row) ? (
-          <StatusBadge
-            tone={presentarValidacion(row.identityStatus).tone}
-            label={presentarValidacion(row.identityStatus).texto}
-            ariaLabel={`Validación: ${presentarValidacion(row.identityStatus).texto}`}
-          />
+          <MandatarioValidacionEtiqueta signer={row} />
         ) : (
           "—"
         ),

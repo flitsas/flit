@@ -33,8 +33,8 @@ export function MandatarioIdentidadBlock({
 
   if (!requiereValidacionPropia(signer)) return null;
 
-  const estado = enviada && signer.identityStatus !== "valid" ? "pending" : signer.identityStatus;
-  const vista = presentarValidacion(estado);
+  const estado = enviada && signer.identityStatus !== "valid" && signer.identityStatus !== "identity_expired" ? "pending" : signer.identityStatus;
+  const vista = presentarValidacion(estado, signer.identityValidUntil);
   const mostrarBoton = onResend != null && puedeReenviarValidacion(signer);
 
   const reenviar = async () => {

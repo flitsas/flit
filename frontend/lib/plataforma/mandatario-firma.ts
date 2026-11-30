@@ -8,7 +8,7 @@
  */
 
 /** Estado de la validación de identidad del mandatario, tal como lo publica el backend. */
-export type MandatarioIdentityStatus = "valid" | "expired" | "pending" | "none";
+export type MandatarioIdentityStatus = "valid" | "identity_expired" | "expired" | "pending" | "none";
 
 export interface MedioDeFirma {
   /** Firma del baúl elegida para el mandatario. */
