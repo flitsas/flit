@@ -83,14 +83,20 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
 
         public bool Caido { get; set; }
 
+        public ComparendosNitFilter? UltimoFiltro { get; private set; }
+
+        public static ComparendosNitFilterOptions Opciones { get; } = new(["Cobro coactivo", "Pagado"], ["SDM BOGOTA", "SDM MEDELLIN"]);
+
         public void Reset()
         {
             Llamadas.Clear();
             Caido = false;
+            UltimoFiltro = null;
         }
 
-        private void Registrar(Guid tenant, Guid nit, int page, int pageSize)
+        private void Registrar(Guid tenant, Guid nit, int page, int pageSize, ComparendosNitFilter? filter)
         {
+            UltimoFiltro = filter;
             Llamadas.Add((tenant, nit, page, pageSize));
             if (Caido)
                 throw new ComparendosUnavailableException("simulado");
@@ -98,22 +104,22 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
                 throw new ComparendosNitNotFoundException("simulado");
         }
 
-        public Task<ComparendosNitPage<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default)
+        public Task<ComparendosNitPage<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default)
         {
-            Registrar(tenantId, nitId, page, pageSize);
+            Registrar(tenantId, nitId, page, pageSize, filter);
             return Task.FromResult(new ComparendosNitPage<NitComparendoItem>(
                 Cabecera,
                 [new NitComparendoItem(Guid.Parse("bbbbbbbb-0000-4000-8000-000000000001"), "11001000000000000001", "2026-01-10", "ABC123", "C02", "Estacionar en sitio prohibido", "SDM BOGOTA", "Cobro coactivo", 922115m)],
-                5, page, pageSize));
+                5, page, pageSize, Opciones));
         }
 
-        public Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default)
+        public Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default)
         {
-            Registrar(tenantId, nitId, page, pageSize);
+            Registrar(tenantId, nitId, page, pageSize, filter);
             return Task.FromResult(new ComparendosNitPage<NitResolutionItem>(
                 Cabecera,
                 [new NitResolutionItem(Guid.Parse("cccccccc-0000-4000-8000-000000000001"), "9485", "2016-08-07", "1", null, "SDM BOGOTA", "Cobro coactivo", null)],
-                1, page, pageSize));
+                1, page, pageSize, Opciones));
         }
     }
 
@@ -299,6 +305,111 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         status.Should().Be(HttpStatusCode.NotFound);
     }
 
+    [Fact]
+    public async Task HU14758_Filtros_Comparendos_PasanTodosLosFiltrosYSuman_FilterOptions()
+    {
+        var (status, body) = await GetAsync($"{Comparendos(NitUno)}?q=abc&from=2026-01-01&to=2026-02-28&status=Cobro%20coactivo&office=SDM%20BOGOTA", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+
+        status.Should().Be(HttpStatusCode.OK);
+        _host.Cliente.UltimoFiltro.Should().BeEquivalentTo(new ComparendosNitFilter("abc", new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28), ["Cobro coactivo"], ["SDM BOGOTA"]));
+        var opciones = body.GetProperty("filterOptions");
+        opciones.GetProperty("statuses").EnumerateArray().Select(x => x.GetString()).Should().Equal("Cobro coactivo", "Pagado");
+        opciones.GetProperty("offices").EnumerateArray().Select(x => x.GetString()).Should().Equal("SDM BOGOTA", "SDM MEDELLIN");
+    }
+
+    [Fact]
+    public async Task HU14758_Filtros_Resoluciones_PasanTodosLosFiltrosYSuman_FilterOptions()
+    {
+        var (status, body) = await GetAsync($"{Resoluciones(NitUno)}?q=9485&from=2016-01-01&status=Firme&office=SDM%20BOGOTA", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+
+        status.Should().Be(HttpStatusCode.OK);
+        _host.Cliente.UltimoFiltro.Should().BeEquivalentTo(new ComparendosNitFilter("9485", new DateOnly(2016, 1, 1), null, ["Firme"], ["SDM BOGOTA"]));
+        body.GetProperty("filterOptions").GetProperty("offices").GetArrayLength().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task HU14758_Filtros_VariosEstadosYOrganismos_SeparadosPorComa_SeRecortanYSeDescartanVacios()
+    {
+        var (status, _) = await GetAsync($"{Comparendos(NitUno)}?status=Pendiente,%20Cobro%20coactivo,,&office=SDM%20BOGOTA,SDM%20MEDELLIN", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+        status.Should().Be(HttpStatusCode.OK);
+        _host.Cliente.UltimoFiltro!.Statuses.Should().Equal("Pendiente", "Cobro coactivo");
+        _host.Cliente.UltimoFiltro.Offices.Should().Equal("SDM BOGOTA", "SDM MEDELLIN");
+
+        (status, _) = await GetAsync($"{Resoluciones(NitUno)}?status=Firme,Otro&office=,", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+        status.Should().Be(HttpStatusCode.OK);
+        _host.Cliente.UltimoFiltro!.Statuses.Should().Equal("Firme", "Otro");
+        _host.Cliente.UltimoFiltro.Offices.Should().BeNull("una lista solo de comas es «sin filtro»");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HU14758_Filtros_SinFiltros_RespuestaIgualQueAntesMasFilterOptions(bool resoluciones)
+    {
+        var (status, body) = await GetAsync(resoluciones ? Resoluciones(NitUno) : Comparendos(NitUno), TestTokenFactory.CreateAdminCompanyToken(Empresa));
+
+        status.Should().Be(HttpStatusCode.OK);
+        _host.Cliente.UltimoFiltro.Should().Be(ComparendosNitFilter.None);
+        body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("moduleEnabled", "nit", "items", "total", "page", "pageSize", "filterOptions");
+    }
+
+    [Theory]
+    [InlineData("from=2026-13-01")]
+    [InlineData("to=01/02/2026")]
+    [InlineData("from=2026-03-01&to=2026-02-01")]
+    public async Task HU14758_Filtros_FechaInvalidaODesdeMayorQueHasta_Responde400InvalidFilter(string consulta)
+    {
+        foreach (var url in new[] { Comparendos(NitUno), Resoluciones(NitUno) })
+        {
+            var (status, body) = await GetAsync($"{url}?{consulta}", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+
+            status.Should().Be(HttpStatusCode.BadRequest);
+            body.GetProperty("code").GetString().Should().Be("invalid_filter");
+        }
+
+        _host.Cliente.Llamadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task HU14758_Filtros_ModuloInactivo_DevuelveFilterOptionsVacios()
+    {
+        var (status, body) = await GetAsync($"{Comparendos(NitUno)}?q=x&tenantId={SinProducto}", TestTokenFactory.CreateAdminCompanyToken(SinProducto));
+
+        status.Should().Be(HttpStatusCode.OK);
+        body.GetProperty("filterOptions").GetProperty("statuses").GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task HU14758_Filtros_ClienteGrpc_EnviaFiltrosYMapeaOpciones_YInvalidArgumentEsFiltroInvalido()
+    {
+        var grpc = Substitute.For<ComparendosService.ComparendosServiceClient>();
+        ListarComparendosPorNitRequest? pedido = null;
+        grpc.ListarComparendosPorNitAsync(Arg.Any<ListarComparendosPorNitRequest>(), Arg.Any<Metadata>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(llamada =>
+            {
+                pedido = llamada.Arg<ListarComparendosPorNitRequest>();
+                var r = new ListarComparendosPorNitResponse { Nit = new MetricasNitCabecera { NitId = NitUno.ToString(), TipoDocumento = "NIT", Nit = "900123456-8" }, Total = 0, Pagina = 1, Tamano = 10 };
+                r.OpcionesFiltro = new OpcionesFiltroNit();
+                r.OpcionesFiltro.Estados.Add("Pagado");
+                r.OpcionesFiltro.Oficinas.Add("SDM BOGOTA");
+                return Llamada(r);
+            });
+        var cliente = new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance);
+
+        var pagina = await cliente.ListComparendosAsync(Empresa, NitUno, 1, 10, new ComparendosNitFilter("abc", new DateOnly(2026, 1, 1), null, ["Pagado", "Otro"], ["SDM BOGOTA"]), TestContext.Current.CancellationToken);
+
+        (pedido!.Q, pedido.Desde, pedido.Hasta).Should().Be(("abc", "2026-01-01", string.Empty));
+        pedido.Estados.Should().Equal("Pagado", "Otro");
+        pedido.Oficinas.Should().Equal("SDM BOGOTA");
+        pagina.FilterOptions!.Statuses.Should().Equal("Pagado");
+        pagina.FilterOptions.Offices.Should().Equal("SDM BOGOTA");
+
+        grpc.ListarComparendosPorNitAsync(Arg.Any<ListarComparendosPorNitRequest>(), Arg.Any<Metadata>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(_ => Falla<ListarComparendosPorNitResponse>(StatusCode.InvalidArgument));
+        var act = () => cliente.ListComparendosAsync(Empresa, NitUno, 1, 10, null, TestContext.Current.CancellationToken);
+        await act.Should().ThrowAsync<ComparendosInvalidFilterException>();
+    }
+
     // ── Cliente gRPC y registro ──────────────────────────────────────────────────────────────────────────────────
 
     private static AsyncUnaryCall<T> Llamada<T>(T r) =>
@@ -331,7 +442,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
             });
 
         var pagina = await new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance)
-            .ListComparendosAsync(Empresa, NitUno, 2, 20, TestContext.Current.CancellationToken);
+            .ListComparendosAsync(Empresa, NitUno, 2, 20, null, TestContext.Current.CancellationToken);
 
         enviada!.GetValue("x-flit-tenant-id").Should().Be(Empresa.ToString());
         (pedido!.NitId, pedido.Pagina, pedido.Tamano).Should().Be((NitUno.ToString(), 2, 20));
@@ -360,7 +471,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
             });
 
         var pagina = await new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance)
-            .ListResolutionsAsync(Empresa, NitUno, 1, 10, TestContext.Current.CancellationToken);
+            .ListResolutionsAsync(Empresa, NitUno, 1, 10, null, TestContext.Current.CancellationToken);
 
         pagina.Items[0].Value.Should().Be(250.50m);
         pagina.Items[1].Value.Should().BeNull();
@@ -374,7 +485,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         grpc.ListarComparendosPorNitAsync(Arg.Any<ListarComparendosPorNitRequest>(), Arg.Any<Metadata>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Falla<ListarComparendosPorNitResponse>(StatusCode.NotFound));
 
-        var act = () => new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance).ListComparendosAsync(Empresa, NitUno, 1, 10, TestContext.Current.CancellationToken);
+        var act = () => new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance).ListComparendosAsync(Empresa, NitUno, 1, 10, null, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<ComparendosNitNotFoundException>();
     }
@@ -384,14 +495,13 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
     [InlineData(StatusCode.DeadlineExceeded)]
     [InlineData(StatusCode.PermissionDenied)]
     [InlineData(StatusCode.Unauthenticated)]
-    [InlineData(StatusCode.InvalidArgument)]
     public async Task HU14758_AC7_ClienteGrpc_CualquierOtroFallo_SaleComoComparendosNoDisponible(StatusCode codigo)
     {
         var grpc = Substitute.For<ComparendosService.ComparendosServiceClient>();
         grpc.ListarResolucionesPorNitAsync(Arg.Any<ListarResolucionesPorNitRequest>(), Arg.Any<Metadata>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Falla<ListarResolucionesPorNitResponse>(codigo));
 
-        var act = () => new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance).ListResolutionsAsync(Empresa, NitUno, 1, 10, TestContext.Current.CancellationToken);
+        var act = () => new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance).ListResolutionsAsync(Empresa, NitUno, 1, 10, null, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<ComparendosUnavailableException>();
     }
@@ -403,7 +513,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         grpc.ListarComparendosPorNitAsync(Arg.Any<ListarComparendosPorNitRequest>(), Arg.Any<Metadata>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
             .Returns(_ => Llamada(new ListarComparendosPorNitResponse { Nit = new MetricasNitCabecera { NitId = "no-es-uuid" } }));
 
-        var act = () => new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance).ListComparendosAsync(Empresa, NitUno, 1, 10, TestContext.Current.CancellationToken);
+        var act = () => new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance).ListComparendosAsync(Empresa, NitUno, 1, 10, null, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<ComparendosUnavailableException>();
     }
@@ -415,7 +525,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         servicios.AddComparendosRemoto(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build());
         using var proveedor = servicios.BuildServiceProvider();
 
-        var act = () => proveedor.GetRequiredService<IComparendosNitListingsClient>().ListComparendosAsync(Empresa, NitUno, 1, 10, TestContext.Current.CancellationToken);
+        var act = () => proveedor.GetRequiredService<IComparendosNitListingsClient>().ListComparendosAsync(Empresa, NitUno, 1, 10, null, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<ComparendosUnavailableException>().WithMessage("*Comparendos:Remoto:Address*");
     }

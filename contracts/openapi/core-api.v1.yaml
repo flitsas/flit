@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Core API
-  version: "1.1.5"
+  version: "1.1.6"
   description: >
     Contrato público de FLIT Core API (services/core-api). Cubre el carril de
     Seguridad/Autenticación (HU #10168 — login email/contraseña y emisión JWT 12h)
@@ -9978,6 +9978,11 @@ paths:
         - { name: tenantId, in: query, required: false, schema: { type: string, format: uuid }, description: Solo SuperAdmin; obligatorio para SuperAdmin. }
         - { name: page, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, default: 1 } }
         - { name: pageSize, in: query, required: false, schema: { type: integer, format: int32, enum: [10, 20, 30, 50], default: 10 } }
+        - { name: q, in: query, required: false, schema: { type: string }, description: "Texto contenido (sin distinguir mayúsculas) en el número o la placa del comparendo." }
+        - { name: from, in: query, required: false, schema: { type: string, format: date }, description: "Fecha desde (yyyy-MM-dd), inclusiva." }
+        - { name: to, in: query, required: false, schema: { type: string, format: date }, description: "Fecha hasta (yyyy-MM-dd), inclusiva." }
+        - { name: status, in: query, required: false, schema: { type: string }, description: "Uno o varios legalStatus, separados por coma (coincidencia exacta con alguno)." }
+        - { name: office, in: query, required: false, schema: { type: string }, description: "Uno o varios transitOffice, separados por coma (coincidencia exacta con alguno)." }
       responses:
         "200":
           description: Página de comparendos del NIT (o módulo inactivo y sin datos).
@@ -9986,7 +9991,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ComparendosNitComparendosResponse"
         "400":
-          description: SuperAdmin sin tenantId, o token sin tenant_id y sin tenantId indicado.
+          description: SuperAdmin sin tenantId, o token sin tenant_id y sin tenantId indicado. O filtro inválido (fecha que no es yyyy-MM-dd o `from` mayor que `to`), con `code=invalid_filter`.
           content:
             application/json:
               schema:
@@ -10028,6 +10033,11 @@ paths:
         - { name: tenantId, in: query, required: false, schema: { type: string, format: uuid }, description: Solo SuperAdmin; obligatorio para SuperAdmin. }
         - { name: page, in: query, required: false, schema: { type: integer, format: int32, minimum: 1, default: 1 } }
         - { name: pageSize, in: query, required: false, schema: { type: integer, format: int32, enum: [10, 20, 30, 50], default: 10 } }
+        - { name: q, in: query, required: false, schema: { type: string }, description: "Texto contenido (sin distinguir mayúsculas) en el número de la resolución o en el del comparendo de origen." }
+        - { name: from, in: query, required: false, schema: { type: string, format: date }, description: "Fecha desde (yyyy-MM-dd), inclusiva." }
+        - { name: to, in: query, required: false, schema: { type: string, format: date }, description: "Fecha hasta (yyyy-MM-dd), inclusiva." }
+        - { name: status, in: query, required: false, schema: { type: string }, description: "Uno o varios sourceStatus, separados por coma (coincidencia exacta con alguno)." }
+        - { name: office, in: query, required: false, schema: { type: string }, description: "Una o varias secretarías, separadas por coma (coincidencia exacta con alguna)." }
       responses:
         "200":
           description: Página de resoluciones del NIT (o módulo inactivo y sin datos).
@@ -10036,7 +10046,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ComparendosNitResolutionsResponse"
         "400":
-          description: SuperAdmin sin tenantId, o token sin tenant_id y sin tenantId indicado.
+          description: SuperAdmin sin tenantId, o token sin tenant_id y sin tenantId indicado. O filtro inválido (fecha que no es yyyy-MM-dd o `from` mayor que `to`), con `code=invalid_filter`.
           content:
             application/json:
               schema:
@@ -20145,6 +20155,14 @@ components:
         value: { type: number, nullable: true }
       required: [id, number]
 
+    ComparendosNitFilterOptions:
+      type: object
+      description: Valores distintos del NIT, sin aplicar filtros, ordenados (para llenar los selectores).
+      properties:
+        statuses: { type: array, items: { type: string } }
+        offices: { type: array, items: { type: string } }
+      required: [statuses, offices]
+
     ComparendosNitComparendosResponse:
       type: object
       description: "Página de comparendos de un NIT (HU #14758). Sin el producto: `moduleEnabled=false`, `nit=null` e `items` vacío."
@@ -20162,7 +20180,9 @@ components:
         total: { type: integer, format: int32 }
         page: { type: integer, format: int32 }
         pageSize: { type: integer, format: int32 }
-      required: [moduleEnabled, items, total, page, pageSize]
+        filterOptions:
+          $ref: "#/components/schemas/ComparendosNitFilterOptions"
+      required: [moduleEnabled, items, total, page, pageSize, filterOptions]
 
     ComparendosNitResolutionsResponse:
       type: object
@@ -20181,7 +20201,9 @@ components:
         total: { type: integer, format: int32 }
         page: { type: integer, format: int32 }
         pageSize: { type: integer, format: int32 }
-      required: [moduleEnabled, items, total, page, pageSize]
+        filterOptions:
+          $ref: "#/components/schemas/ComparendosNitFilterOptions"
+      required: [moduleEnabled, items, total, page, pageSize, filterOptions]
 
     ComparendosMonitoredNit:
       type: object

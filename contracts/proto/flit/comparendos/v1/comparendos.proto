@@ -75,6 +75,17 @@ message ListarComparendosPorNitRequest {
   int32 pagina = 2;
   // Tamaño de página: 10, 20, 30 o 50; otro valor se toma como 10.
   int32 tamano = 3;
+  // Filtros opcionales (vacío = sin filtro). Todos se combinan con AND y el total cuenta después de filtrar.
+  // Texto que el número o la placa del comparendo contiene, sin distinguir mayúsculas.
+  string q = 4;
+  // Fecha de imposición desde, "yyyy-MM-dd", inclusiva. Inválida o mayor que `hasta`: INVALID_ARGUMENT.
+  string desde = 5;
+  // Fecha de imposición hasta, "yyyy-MM-dd", inclusiva.
+  string hasta = 6;
+  // Uno o varios estados jurídicos: coincidencia exacta con alguno (IN). Vacío = sin filtro.
+  repeated string estados = 7;
+  // Uno o varios organismos de tránsito: coincidencia exacta con alguno (IN). Vacío = sin filtro.
+  repeated string oficinas = 8;
 }
 
 message ListarComparendosPorNitResponse {
@@ -85,12 +96,24 @@ message ListarComparendosPorNitResponse {
   int32 total = 3;
   int32 pagina = 4;
   int32 tamano = 5;
+  // Valores distintos del NIT sin filtros (para los selectores).
+  OpcionesFiltroNit opciones_filtro = 6;
 }
 
 message ListarResolucionesPorNitRequest {
   string nit_id = 1;
   int32 pagina = 2;
   int32 tamano = 3;
+  // Filtros opcionales (vacío = sin filtro), combinados con AND; el total cuenta después de filtrar.
+  // Texto que el número de la resolución o el del comparendo de origen contiene, sin distinguir mayúsculas.
+  string q = 4;
+  // Fecha de la resolución desde / hasta, "yyyy-MM-dd", inclusivas. Inválida o desde > hasta: INVALID_ARGUMENT.
+  string desde = 5;
+  string hasta = 6;
+  // Uno o varios estado_fuente: coincidencia exacta con alguno (IN).
+  repeated string estados = 7;
+  // Una o varias secretarías: coincidencia exacta con alguna (IN).
+  repeated string oficinas = 8;
 }
 
 message ListarResolucionesPorNitResponse {
@@ -100,6 +123,14 @@ message ListarResolucionesPorNitResponse {
   int32 total = 3;
   int32 pagina = 4;
   int32 tamano = 5;
+  OpcionesFiltroNit opciones_filtro = 6;
+}
+
+// Valores distintos no nulos del NIT, sin aplicar filtros, ordenados: estados (estado jurídico / estado de la fuente) y oficinas
+// (organismo de tránsito / secretaría).
+message OpcionesFiltroNit {
+  repeated string estados = 1;
+  repeated string oficinas = 2;
 }
 
 // Identificación del NIT al que pertenece un listado.

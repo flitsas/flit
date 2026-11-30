@@ -29,13 +29,13 @@ public sealed record NitResolutionItem(
     decimal? Value);
 
 /// <summary>Una página de un listado por NIT tal como la entrega core-comparendos.</summary>
-public sealed record ComparendosNitPage<T>(ComparendosNitHeader Nit, IReadOnlyList<T> Items, int Total, int Page, int PageSize);
+public sealed record ComparendosNitPage<T>(ComparendosNitHeader Nit, IReadOnlyList<T> Items, int Total, int Page, int PageSize, ComparendosNitFilterOptions? FilterOptions = null);
 
 /// <summary>
 /// Respuesta de <c>GET /api/v1/analytics/comparendos-metrics/{nitId}/comparendos|resoluciones</c>. Sin el producto:
 /// <see cref="ModuleEnabled"/> falso, sin NIT y sin filas.
 /// </summary>
-public sealed record ComparendosNitListingResponse<T>(bool ModuleEnabled, ComparendosNitHeader? Nit, IReadOnlyList<T> Items, int Total, int Page, int PageSize);
+public sealed record ComparendosNitListingResponse<T>(bool ModuleEnabled, ComparendosNitHeader? Nit, IReadOnlyList<T> Items, int Total, int Page, int PageSize, ComparendosNitFilterOptions FilterOptions);
 
 /// <summary>
 /// Puerto hacia core-comparendos para los listados detrás de las tarjetas (HU #14758, ADR-0094). Un NIT inexistente, eliminado o de otra
@@ -43,9 +43,9 @@ public sealed record ComparendosNitListingResponse<T>(bool ModuleEnabled, Compar
 /// </summary>
 public interface IComparendosNitListingsClient
 {
-    Task<ComparendosNitPage<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<ComparendosNitPage<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default);
 
-    Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default);
+    Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default);
 }
 
 /// <summary>El NIT no existe para la empresa (inexistente, dado de baja o de otra empresa).</summary>
@@ -76,29 +76,33 @@ public sealed class GetComparendosNitListingsHandler(ITenantProductFlags product
 
     public static int NormalizePageSize(int pageSize) => Array.IndexOf(PageSizes, pageSize) >= 0 ? pageSize : PageSizes[0];
 
+    /// <exception cref="ComparendosInvalidFilterException">Fecha inválida o <c>from</c> mayor que <c>to</c>.</exception>
     /// <exception cref="ComparendosNitNotFoundException">El NIT no existe para la empresa.</exception>
     /// <exception cref="ComparendosUnavailableException">core-comparendos no respondió.</exception>
-    public async Task<ComparendosNitListingResponse<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<ComparendosNitListingResponse<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilterQuery? filter, CancellationToken cancellationToken = default)
     {
         page = Math.Max(1, page);
         pageSize = NormalizePageSize(pageSize);
+        var parsed = ComparendosNitFilter.Parse(filter);
         if (!(await products.GetAsync(tenantId, cancellationToken).ConfigureAwait(false)).Comparendos)
-            return new ComparendosNitListingResponse<NitComparendoItem>(false, null, [], 0, page, pageSize);
+            return new ComparendosNitListingResponse<NitComparendoItem>(false, null, [], 0, page, pageSize, ComparendosNitFilterOptions.Empty);
 
-        var p = await client.ListComparendosAsync(tenantId, nitId, page, pageSize, cancellationToken).ConfigureAwait(false);
-        return new ComparendosNitListingResponse<NitComparendoItem>(true, p.Nit, p.Items, p.Total, p.Page, p.PageSize);
+        var p = await client.ListComparendosAsync(tenantId, nitId, page, pageSize, parsed, cancellationToken).ConfigureAwait(false);
+        return new ComparendosNitListingResponse<NitComparendoItem>(true, p.Nit, p.Items, p.Total, p.Page, p.PageSize, p.FilterOptions ?? ComparendosNitFilterOptions.Empty);
     }
 
+    /// <exception cref="ComparendosInvalidFilterException">Fecha inválida o <c>from</c> mayor que <c>to</c>.</exception>
     /// <exception cref="ComparendosNitNotFoundException">El NIT no existe para la empresa.</exception>
     /// <exception cref="ComparendosUnavailableException">core-comparendos no respondió.</exception>
-    public async Task<ComparendosNitListingResponse<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<ComparendosNitListingResponse<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilterQuery? filter, CancellationToken cancellationToken = default)
     {
         page = Math.Max(1, page);
         pageSize = NormalizePageSize(pageSize);
+        var parsed = ComparendosNitFilter.Parse(filter);
         if (!(await products.GetAsync(tenantId, cancellationToken).ConfigureAwait(false)).Comparendos)
-            return new ComparendosNitListingResponse<NitResolutionItem>(false, null, [], 0, page, pageSize);
+            return new ComparendosNitListingResponse<NitResolutionItem>(false, null, [], 0, page, pageSize, ComparendosNitFilterOptions.Empty);
 
-        var p = await client.ListResolutionsAsync(tenantId, nitId, page, pageSize, cancellationToken).ConfigureAwait(false);
-        return new ComparendosNitListingResponse<NitResolutionItem>(true, p.Nit, p.Items, p.Total, p.Page, p.PageSize);
+        var p = await client.ListResolutionsAsync(tenantId, nitId, page, pageSize, parsed, cancellationToken).ConfigureAwait(false);
+        return new ComparendosNitListingResponse<NitResolutionItem>(true, p.Nit, p.Items, p.Total, p.Page, p.PageSize, p.FilterOptions ?? ComparendosNitFilterOptions.Empty);
     }
 }
