@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from "react";
 import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
@@ -111,6 +111,8 @@ export interface CompanyConfigTabsProps {
   comparendosSlot?: ReactNode;
   /** HU #14768 — avisa los productos de la compañía cada vez que la pestaña Productos los lee o los cambia. */
   onProductsChange?: (products: TenantProduct[]) => void;
+  /** Avisa la pestaña visible (para que la página oculte avisos que solo aplican a las pestañas con «Guardar todo»). */
+  onTabChange?: (tabId: string) => void;
   /** Cabeza Marca Blanca: tabla de clientes hijos. Sin slot, la pestaña no aparece. */
   childrenSlot?: ReactNode;
   /** Cabeza Marca Blanca: identidad de marca y dominio de la red, en una misma vista. Sin slot, no aparece. */
@@ -150,6 +152,7 @@ export function CompanyConfigTabs({
   integracionesSlot,
   comparendosSlot,
   onProductsChange,
+  onTabChange,
   childrenSlot,
   brandingSlot,
   company,
@@ -237,6 +240,9 @@ export function CompanyConfigTabs({
   // Si la pestaña activa deja de existir (p. ej. Usuarios sin slot inyectado), recae en la primera.
   const currentTab = visibleTabs.find((t) => t.id === tab) ?? visibleTabs[0];
   const activeTabId = currentTab.id;
+  useEffect(() => {
+    onTabChange?.(activeTabId);
+  }, [activeTabId, onTabChange]);
 
   // Navegación por teclado del tablist (patrón APG): ←/→ recorren con vuelta, Inicio/Fin saltan a los extremos.
   const onTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {

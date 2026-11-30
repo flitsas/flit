@@ -57,6 +57,7 @@ function CompanyDetail() {
   const [accessChecked, setAccessChecked] = useState(false);
   // HU #14768 — la pestaña «Comparendos» solo aparece con el producto encendido; lo avisa la pestaña Productos.
   const [tieneComparendos, setTieneComparendos] = useState(false);
+  const [pestana, setPestana] = useState("");
   const handleProductsChange = useCallback(
     (products: TenantProduct[]) => setTieneComparendos(products.some((p) => p.productCode === "comparendos" && p.enabled)),
     [],
@@ -259,7 +260,7 @@ function CompanyDetail() {
         >
           {settings && (
             <>
-              {isNew && (
+              {isNew && pestana !== "comparendos" && (
                 <div
                   className="mb-3 rounded-xl border px-3 py-2 text-xs"
                   style={{ borderColor: "var(--badge-warning-border)", background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)" }}
@@ -271,6 +272,7 @@ function CompanyDetail() {
               )}
               <CompanyConfigTabs
                 settings={settings}
+                onTabChange={setPestana}
                 company={company}
                 restrictedToRepresentatives={restrictedToRepresentatives}
                 canConfigureImprontas={isSuperAdmin}
