@@ -608,6 +608,8 @@ export interface ComparendosNitListado<T> {
   nit?: ComparendosNitCabecera | null;
   items: T[];
   total: number;
+  /** Suma del valor de lo filtrado (todas las páginas). Ausente en respuestas anteriores. */
+  totalValue?: number;
   page?: number;
   pageSize?: number;
   /** Opciones de los selectores «Estado» y «Organismo / Secretaría» (valores existentes del NIT). */

@@ -222,6 +222,7 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
 
   const cabecera: ComparendosNitCabecera | null | undefined = datos?.nit;
   const total = datos?.total ?? 0;
+  const valorTotal = typeof datos?.totalValue === "number" ? datos.totalValue : null;
   const columnas = (esComparendos ? columnasComparendos(baseApp) : COLUMNAS_RESOLUCIONES) as DataTableColumn<Fila>[];
   const titular = cabecera?.businessName?.trim() || (cabecera ? `${cabecera.documentType} ${cabecera.nit}` : "");
   const iconoModulo = esComparendos ? "comparendos" : "documentos";
@@ -271,7 +272,7 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
       />
       {cabecera && (
         <section
-          className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(14rem,18rem)]"
+          className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]"
           aria-labelledby="listado-nit-titular"
           data-testid="listado-nit-encabezado"
         >
@@ -292,15 +293,31 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
               </span>
             </div>
           </div>
-          <TarjetaMetrica
-            className="h-full content-center"
-            icono={iconoModulo}
-            etiqueta={`Total ${esComparendos ? "comparendos" : "resoluciones"}`}
-            cifra={total}
-            pie={filtros.hayFiltros ? "con filtros" : undefined}
-            aria-label={`Total de ${esComparendos ? "comparendos" : "resoluciones"}: ${total}${filtros.hayFiltros ? ", con filtros" : ""}`}
-            data-testid="listado-nit-total"
-          />
+          <div
+            className={`grid gap-4 ${valorTotal != null ? "sm:grid-cols-2" : ""}`}
+            data-testid="listado-nit-kpis"
+          >
+            {valorTotal != null && (
+              <TarjetaMetrica
+                className="h-full content-center"
+                icono={iconoModulo}
+                etiqueta="Valor total"
+                cifra={formatCOP(valorTotal)}
+                pie={filtros.hayFiltros ? "con filtros" : undefined}
+                aria-label={`Valor total: ${formatCOP(valorTotal)}${filtros.hayFiltros ? ", con filtros" : ""}`}
+                data-testid="listado-nit-valor-total"
+              />
+            )}
+            <TarjetaMetrica
+              className="h-full content-center"
+              icono={iconoModulo}
+              etiqueta={titulo}
+              cifra={total}
+              pie={filtros.hayFiltros ? "con filtros" : undefined}
+              aria-label={`Total de ${esComparendos ? "comparendos" : "resoluciones"}: ${total}${filtros.hayFiltros ? ", con filtros" : ""}`}
+              data-testid="listado-nit-total"
+            />
+          </div>
         </section>
       )}
       <nav className={PESTANAS_LISTA_CLS} aria-label="Listados del documento">
