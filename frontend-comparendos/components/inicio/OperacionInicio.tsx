@@ -267,8 +267,10 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
                 ? "Sin respuestas todavía"
                 : `${n(d.respondidos)} con respuesta${d.diasPromedio === null ? "" : ` · ${String(d.diasPromedio).replace(".", ",")} días en promedio`}`,
             // Solo el NIT: la cifra se cortó por fecha de radicación, no de imposición (REX); la bandeja no filtra por radicación.
-            href: d.organismoId ? hrefBandeja(conCorte({ organismos: d.organismoId, conDp: "true" }, { nits: corte.nits }), { empresa }) : undefined,
-            // La bandeja muestra sus comparendos activos con DP, no los mismos enviados (que incluyen los ya cerrados).
+            // activos=todos: la cifra cuenta también los DP de comparendos inactivos (p. ej. los que desaparecieron de la fuente)
+            // y la bandeja, por defecto, solo muestra activos (bug #14725).
+            href: d.organismoId ? hrefBandeja(conCorte({ organismos: d.organismoId, conDp: "true", activos: "todos" }, { nits: corte.nits }), { empresa }) : undefined,
+            // La bandeja muestra activos e inactivos con DP; el corte por fecha de radicación no se puede reproducir allí.
             ariaLabel: `${d.nombre}: ${n(d.favorables)} de ${n(d.enviados)} derechos de petición favorables. Ver sus comparendos con DP en la bandeja`,
           }))}
         />
