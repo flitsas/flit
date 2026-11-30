@@ -283,13 +283,44 @@ describe("HU14768 AC5 frecuencia de consulta", () => {
     expect(saveComparendosCanal).not.toHaveBeenCalled();
   });
 
-  it("valida el formato HH:mm de la hora", async () => {
+  it("la hora se elige con selectores (sin texto libre): se agrega, no se duplica y los chips quedan ordenados", async () => {
     const ue = userEvent.setup();
     renderTab();
     const dialog = await abrir(ue, /configurar consulta por nit/i);
-    await ue.type(within(dialog).getByLabelText(/nueva hora/i), "25:99");
-    await ue.click(within(dialog).getByRole("button", { name: /agregar hora/i }));
-    expect(within(dialog).getByText(/escribe la hora como hh:mm/i)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("textbox", { name: /hora/i })).not.toBeInTheDocument();
+    const agregar = async (h: string, m: string) => {
+      await ue.selectOptions(within(dialog).getByLabelText(/^hora$/i), h);
+      await ue.selectOptions(within(dialog).getByLabelText(/^minutos$/i), m);
+      await ue.click(within(dialog).getByRole("button", { name: `Agregar ${h}:${m}` }));
+    };
+    await agregar("13", "30");
+    await agregar("07", "00");
+    await agregar("09", "15");
+    const chips = within(within(dialog).getByRole("list", { name: /horas elegidas/i })).getAllByRole("listitem");
+    expect(chips.map((c) => c.textContent)).toEqual(["07:00", "09:15", "13:30"]);
+    // 13:30 sigue elegida: el botón se deshabilita y avisa
+    await ue.selectOptions(within(dialog).getByLabelText(/^hora$/i), "13");
+    await ue.selectOptions(within(dialog).getByLabelText(/^minutos$/i), "30");
+    expect(within(dialog).getByRole("button", { name: "Agregar 13:30" })).toBeDisabled();
+    expect(within(dialog).getByText(/13:30 ya está en la lista/i)).toBeInTheDocument();
+    await ue.click(within(dialog).getByRole("button", { name: "Quitar 09:15" }));
+    expect(within(dialog).queryByText("09:15")).not.toBeInTheDocument();
+  });
+
+  it("intervalo: «Desde» igual o posterior a «Hasta» muestra el mensaje y no deja guardar", async () => {
+    const ue = userEvent.setup();
+    renderTab();
+    const dialog = await abrir(ue, /configurar consulta por nit/i);
+    await ue.selectOptions(within(dialog).getByLabelText(/proveedor/i), "verifik");
+    await ue.selectOptions(within(dialog).getByLabelText(/^agenda$/i), "Intervalo");
+    await ue.selectOptions(within(dialog).getByLabelText(/^cada$/i), "120");
+    await ue.selectOptions(within(dialog).getByLabelText(/^desde$/i), "10:00");
+    await ue.selectOptions(within(dialog).getByLabelText(/^hasta$/i), "09:30");
+    expect(within(dialog).getByText("«Hasta» debe ser posterior a «Desde».")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^guardar$/i })).toBeDisabled();
+    await ue.selectOptions(within(dialog).getByLabelText(/^hasta$/i), "18:00");
+    expect(within(dialog).queryByText(/debe ser posterior/)).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /^guardar$/i })).toBeEnabled();
   });
 
   it("guardar un canal encendido con las consultas sin activar las activa en el mismo paso", async () => {
@@ -299,8 +330,7 @@ describe("HU14768 AC5 frecuencia de consulta", () => {
     renderTab();
     const dialog = await abrir(ue, /configurar consulta por nit/i);
     await ue.selectOptions(within(dialog).getByLabelText(/proveedor/i), "verifik");
-    await ue.type(within(dialog).getByLabelText(/nueva hora/i), "7:00");
-    await ue.click(within(dialog).getByRole("button", { name: /agregar hora/i }));
+    await ue.click(within(dialog).getByRole("button", { name: "Agregar 07:00" }));
     await ue.click(within(dialog).getByRole("switch", { name: /consultar este canal/i }));
     vi.mocked(getComparendosConsultas).mockResolvedValue(vista({ estado: "Activa", canales: [configurado()] }));
     await ue.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
@@ -327,8 +357,8 @@ describe("HU14768 AC5 frecuencia de consulta", () => {
     vi.mocked(getComparendosConsultas).mockResolvedValue(vista({ estado: "Activa", canales: [configurado()] }));
     renderTab();
     const dialog = await abrir(ue, /editar consulta por nit/i);
-    await ue.type(within(dialog).getByLabelText(/nueva hora/i), "09:00");
-    await ue.click(within(dialog).getByRole("button", { name: /agregar hora/i }));
+    await ue.selectOptions(within(dialog).getByLabelText(/^hora$/i), "09");
+    await ue.click(within(dialog).getByRole("button", { name: "Agregar 09:00" }));
     await ue.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
     expect(await screen.findByText("Canal guardado.")).toBeInTheDocument();
     expect(changeComparendosConsultas).not.toHaveBeenCalled();

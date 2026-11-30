@@ -67,7 +67,7 @@ export function erroresCanal(f: FormCanal, proveedores: ProveedorConsulta[], can
     const d = normalizarHora(f.desde);
     const h = normalizarHora(f.hasta);
     if (!d || !h) errores.push("Indica desde y hasta (HH:mm).");
-    else if (h < d) errores.push("«Hasta» debe ser posterior a «desde» en el mismo día.");
+    else if (h <= d) errores.push("«Hasta» debe ser posterior a «desde» en el mismo día.");
   }
   return errores;
 }
