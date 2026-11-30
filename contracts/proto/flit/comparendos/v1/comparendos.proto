@@ -58,3 +58,119 @@ message MetricasNit {
   // Hoy 0, por la misma razón.
   int32 cantidad_resoluciones = 8;
 }
+
+// Administración de Comparendos desde Trámites (ADR-0094, HU #14778, Feature #14766, Épica #12553). El SuperAdmin de FLIT
+// configura los NITs monitoreados y la agenda de consultas de una empresa desde la ficha de la compañía en Trámites; los datos
+// siguen viviendo en core-comparendos y las reglas son las mismas del Admin FLIT de Comparendos (/admin/empresas/{empresa}/...).
+//
+// Autenticación: token de servicio con `aud=comparendos` y scope PROPIO `platform.comparendos.admin` (separado del de lectura de
+// métricas: quien lee tarjetas no puede escribir configuración); la empresa en `x-flit-tenant-id` y quién hace el cambio en
+// `x-flit-actor-id` (uuid del usuario de Trámites, obligatorio) y `x-flit-actor-email` (opcional, solo ASCII): la auditoría de
+// Comparendos registra a esa persona y no al servicio.
+//
+// Transporte: los cuerpos de petición y de respuesta viajan como el MISMO JSON (camelCase) que el REST de Comparendos y el
+// resultado trae el estado HTTP del dominio (200, 201, 204, 400, 404, 409, 422...) con su `{code, error}`. Así Trámites replica
+// la ruta 1:1 sin copiar DTOs ni tablas de errores, y un campo nuevo del formulario no obliga a cambiar este contrato. Los fallos
+// de infraestructura (no hay token, scope o actor) sí van como estado gRPC.
+service ComparendosAdminService {
+  // NITs monitoreados vigentes de la empresa (los dados de baja no aparecen).
+  rpc ListarNits(ListarNitsRequest) returns (ListarNitsResponse);
+
+  // Registra un NIT (o documento) o reactiva uno dado de baja. Cuerpo: {tipoDocumento?, numero, nombreTitular?}. 201 con el NIT.
+  rpc CrearNit(CrearNitRequest) returns (CrearNitResponse);
+
+  // Activa o desactiva un NIT y/o cambia su titular. Cuerpo: {activo?, nombreTitular?}. 200 con el NIT.
+  rpc EditarNit(EditarNitRequest) returns (EditarNitResponse);
+
+  // Baja lógica de un NIT (conserva su historial de comparendos). 204; uno ya eliminado responde 404.
+  rpc EliminarNit(EliminarNitRequest) returns (EliminarNitResponse);
+
+  // Agenda de consultas de la empresa: estado, canales y proveedores disponibles.
+  rpc ObtenerConsultas(ObtenerConsultasRequest) returns (ObtenerConsultasResponse);
+
+  // Guarda un canal de consulta. Cuerpo: {encendido, proveedor, modo, horas, intervaloMinutos, desde, hasta, soloDiasHabiles}. 204.
+  rpc GuardarCanalConsulta(GuardarCanalConsultaRequest) returns (GuardarCanalConsultaResponse);
+
+  // Activa la configuración de consultas de la empresa. 204.
+  rpc ActivarConsultas(ActivarConsultasRequest) returns (ActivarConsultasResponse);
+
+  // Pausa la configuración de consultas de la empresa. 204.
+  rpc PausarConsultas(PausarConsultasRequest) returns (PausarConsultasResponse);
+}
+
+message ListarNitsRequest {
+  // Texto a buscar en el número o el titular; vacío = sin filtro.
+  string buscar = 1;
+  // Solo activos o solo inactivos; ausente = todos.
+  optional bool activo = 2;
+}
+
+message ListarNitsResponse {
+  // Estado HTTP del dominio.
+  int32 estado = 1;
+  // Cuerpo JSON de la respuesta; vacío en las respuestas sin cuerpo (204).
+  string json = 2;
+}
+
+message CrearNitRequest {
+  // Cuerpo JSON de la petición.
+  string json = 1;
+}
+
+message CrearNitResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message EditarNitRequest {
+  // Id del NIT monitoreado (uuid).
+  string nit_id = 1;
+  string json = 2;
+}
+
+message EditarNitResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message EliminarNitRequest {
+  // Id del NIT monitoreado (uuid).
+  string nit_id = 1;
+}
+
+message EliminarNitResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message ObtenerConsultasRequest {}
+
+message ObtenerConsultasResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message GuardarCanalConsultaRequest {
+  // SimitNit, SimitPlaca, MunicipalNit o MunicipalPlaca.
+  string canal = 1;
+  string json = 2;
+}
+
+message GuardarCanalConsultaResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message ActivarConsultasRequest {}
+
+message ActivarConsultasResponse {
+  int32 estado = 1;
+  string json = 2;
+}
+
+message PausarConsultasRequest {}
+
+message PausarConsultasResponse {
+  int32 estado = 1;
+  string json = 2;
+}

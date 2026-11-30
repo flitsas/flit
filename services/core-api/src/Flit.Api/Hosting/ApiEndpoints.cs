@@ -101,6 +101,7 @@ internal static class ApiEndpoints
         app.MapAdminPortalCobroEndpoints(); // HU#14393 (Feature #14392, Épica #14297) — medios de pago y switches de cobro del portal
         app.MapAdminPortalCajaUsuariosEndpoints(); // HU#14454/#14455 (Épica #14210) — usuarios de caja del organismo (rol ot_caja)
         app.MapAdminPortalCajaCobrosEndpoints(); // HU#14461 (Épica #14210) — cobros en caja y anulación desde el hub (fachada gRPC)
+        app.MapAdminCompanyComparendosEndpoints(); // HU#14778 (Feature #14766, Épica #12553) — NITs y agenda de Comparendos desde la ficha de la compañía (fachada gRPC, solo SuperAdmin)
         app.MapOtCajaEndpoints(); // Épica #14210 — la caja del organismo como módulo de FLIT 2.0 (ot_caja y Admin OT; fachada gRPC)
         app.MapAdminOtPortalReportesEndpoints(); // Épica #14297 (Feature #14396) — reporte de los trámites del portal por organismo
         app.MapAdminRejectionReasonsEndpoints();

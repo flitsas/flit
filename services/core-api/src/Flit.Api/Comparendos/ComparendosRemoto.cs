@@ -19,6 +19,11 @@ internal static class ComparendosRemoto
     /// <summary>Scope del token de servicio de <c>svc-tramites</c> (audiencia <c>comparendos</c>).</summary>
     public const string Scope = "platform.comparendos.metricas";
 
+    /// <summary>HU #14778: scope de la administración de NITs y agenda desde la ficha de la compañía (escribir no es leer métricas).</summary>
+    public const string AdminScope = "platform.comparendos.admin";
+
+    public const string AdminDeadlineKey = "Comparendos:Remoto:DeadlineAdminSegundos";
+
     public static IServiceCollection AddComparendosRemoto(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -27,6 +32,7 @@ internal static class ComparendosRemoto
         if (string.IsNullOrWhiteSpace(address))
         {
             services.AddScoped<IComparendosMetricsClient, ComparendosNoConfigurado>();
+            services.AddScoped<IComparendosAdminClient, ComparendosAdminNoConfigurado>();
             return services;
         }
 
@@ -37,6 +43,11 @@ internal static class ComparendosRemoto
         var deadline = TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue(DeadlineKey, 5)));
         services.AddFlitGrpcClient<ComparendosService.ComparendosServiceClient>(configuration, uri, Scope, o => o.Deadline = deadline);
         services.AddScoped<IComparendosMetricsClient, GrpcComparendosMetricsClient>();
+
+        // HU #14778: administración (escritura) con deadline más holgado: guardar un canal consulta la lista de proveedores en core-consultas.
+        var adminDeadline = TimeSpan.FromSeconds(Math.Max(1, configuration.GetValue(AdminDeadlineKey, 20)));
+        services.AddFlitGrpcClient<ComparendosAdminService.ComparendosAdminServiceClient>(configuration, uri, AdminScope, o => o.Deadline = adminDeadline);
+        services.AddScoped<IComparendosAdminClient, GrpcComparendosAdminClient>();
         return services;
     }
 }
