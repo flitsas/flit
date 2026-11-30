@@ -27,7 +27,10 @@ public sealed class OpenApiDiagnosticoContratoTests
     {
         var info = Bloque("info:", sangria: 0);
 
-        info.Should().Contain("version: \"1.6.3\"", "HU #14582 sube a 1.6.0 (propietario actual declarado)");
+        info.Should().Contain("version: \"1.6.3\"", "HU #14582 sube a 1.6.0 (propietario actual declarado); 1.6.2 cambia el texto de SERVICIO_PUBLICO");
+        info.Should().Contain("Versión 1.6.2").And.Contain("SERVICIO_PUBLICO").And.Contain("«Vehículo de servicio público: no paga impuesto vehicular»");
+        Yaml.Value.Should().NotContain("esta consulta no aplica", "el ejemplo de motivo_na_etiqueta usa el texto nuevo")
+            .And.Contain("example: \"Vehículo de servicio público: no paga impuesto vehicular\"");
         info.Should().Contain("Versión 1.3.1").And.Contain("backoffice_diagnostico").And.Contain("SuperAdmin");
         info.Should().Contain("1.3.0").And.Contain("/backoffice/diagnosticos/{id}/vehiculos/{vid}/dictamen").And.Contain("motivo");
         Bloque("CuerpoOverrideDictamen:", sangria: 4).Should().Contain("required: [veredicto, motivo, version_esperada]", "B-PR6 retiró el cuerpo legado");
