@@ -33,7 +33,7 @@ public sealed class ComparendosAdminGrpcTests(ApiConProductos api) : IClassFixtu
 
     private static string NitNuevo() => $"8{Random.Shared.Next(10000000, 99999999)}";
 
-    private static JsonElement Json(string texto) => JsonDocument.Parse(texto).RootElement;
+    private static JsonElement Json(string texto) => JsonElement.Parse(texto);
 
     private static readonly JsonSerializerOptions OpcionesWeb = new(JsonSerializerDefaults.Web);
 
