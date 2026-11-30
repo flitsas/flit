@@ -14,6 +14,9 @@ import type {
   TopProducersParams,
   TopProducersResponse,
   ComparendosMetricsResponse,
+  ComparendoNitItem,
+  ComparendosNitListado,
+  ResolucionNitItem,
 } from "./types";
 
 const base = "/api/v1/analytics";
@@ -144,6 +147,40 @@ export function fetchComparendosMetrics(tenantId?: string, signal?: AbortSignal)
     query: { tenantId },
     signal,
   });
+}
+
+/** Parámetros de los listados por NIT (HU #14759): `tenantId` solo SuperAdmin; `pageSize` ∈ 10/20/30/50. */
+export interface ComparendosNitListadoParams {
+  tenantId?: string;
+  page: number;
+  pageSize: number;
+}
+
+/**
+ * GET /comparendos-metrics/{nitId}/comparendos — comparendos de un NIT, paginados (HU #14759). Mismas reglas de acceso
+ * que `fetchComparendosMetrics`; además 404 `nit_not_found` y 503 `comparendos_unavailable`.
+ */
+export function fetchComparendosDeNit(
+  nitId: string,
+  params: ComparendosNitListadoParams,
+  signal?: AbortSignal,
+): Promise<ComparendosNitListado<ComparendoNitItem>> {
+  return apiFetch<ComparendosNitListado<ComparendoNitItem>>(
+    `${base}/comparendos-metrics/${encodeURIComponent(nitId)}/comparendos`,
+    { query: { tenantId: params.tenantId, page: params.page, pageSize: params.pageSize }, signal },
+  );
+}
+
+/** GET /comparendos-metrics/{nitId}/resoluciones — resoluciones de un NIT, paginadas (HU #14759). */
+export function fetchResolucionesDeNit(
+  nitId: string,
+  params: ComparendosNitListadoParams,
+  signal?: AbortSignal,
+): Promise<ComparendosNitListado<ResolucionNitItem>> {
+  return apiFetch<ComparendosNitListado<ResolucionNitItem>>(
+    `${base}/comparendos-metrics/${encodeURIComponent(nitId)}/resoluciones`,
+    { query: { tenantId: params.tenantId, page: params.page, pageSize: params.pageSize }, signal },
+  );
 }
 
 // ── HU #12364 — estadísticas de la RED (Feature #12257) ─────────────────────────────────────────
