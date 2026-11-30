@@ -12,7 +12,7 @@ namespace Flit.Comparendos.Api.Plataforma;
 /// interceptor del SDK (token de servicio con audiencia <c>comparendos</c> y scope <see cref="Scope"/>; la empresa en
 /// <c>x-flit-tenant-id</c>). <c>ObtenerResumenEmpresa</c> sigue sin implementar (UNIMPLEMENTED).
 /// </summary>
-internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas) : ComparendosService.ComparendosServiceBase
+internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, ServicioListadosPorNit listados) : ComparendosService.ComparendosServiceBase
 {
     public const string Scope = "platform.comparendos.metricas";
 
@@ -38,6 +38,64 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas) : 
 
         return respuesta;
     }
+
+    public override async Task<ListarComparendosPorNitResponse> ListarComparendosPorNit(ListarComparendosPorNitRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var nitId = Identificador(request.NitId);
+        var empresa = PlatformServiceCaller.From(context).TenantId;
+        var p = await listados.ComparendosAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken).ConfigureAwait(false)
+            ?? throw NoEncontrado();
+        var respuesta = new ListarComparendosPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano };
+        respuesta.Comparendos.AddRange(p.Items.Select(c => new ComparendoNit
+        {
+            Id = c.Id.ToString(),
+            Numero = c.Numero,
+            FechaImposicion = Fecha(c.FechaImposicion),
+            Placa = c.Placa ?? string.Empty,
+            CodigoInfraccion = c.CodigoInfraccion ?? string.Empty,
+            DescripcionInfraccion = c.DescripcionInfraccion ?? string.Empty,
+            OrganismoTransito = c.OrganismoTransito ?? string.Empty,
+            EstadoJuridico = c.EstadoJuridico ?? string.Empty,
+            Valor = Decimal(c.Valor),
+        }));
+        return respuesta;
+    }
+
+    public override async Task<ListarResolucionesPorNitResponse> ListarResolucionesPorNit(ListarResolucionesPorNitRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var nitId = Identificador(request.NitId);
+        var empresa = PlatformServiceCaller.From(context).TenantId;
+        var p = await listados.ResolucionesAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken).ConfigureAwait(false)
+            ?? throw NoEncontrado();
+        var respuesta = new ListarResolucionesPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano };
+        respuesta.Resoluciones.AddRange(p.Items.Select(r => new ResolucionNit
+        {
+            Id = r.Id.ToString(),
+            Numero = r.Numero,
+            Fecha = Fecha(r.Fecha),
+            Tipo = r.Tipo ?? string.Empty,
+            NumeroComparendo = r.NumeroComparendo ?? string.Empty,
+            Secretaria = r.Secretaria ?? string.Empty,
+            EstadoFuente = r.EstadoFuente ?? string.Empty,
+            Valor = r.Valor is { } v ? Decimal(v) : string.Empty,
+        }));
+        return respuesta;
+    }
+
+    private static Guid Identificador(string texto) =>
+        Guid.TryParse(texto, out var id) ? id : throw new RpcException(new Status(StatusCode.InvalidArgument, "nit_id debe ser un uuid."));
+
+    // Inexistente, dado de baja o de otra empresa se responden igual: no se revela si el id existe en otra empresa.
+    private static RpcException NoEncontrado() => new(new Status(StatusCode.NotFound, "El NIT no existe."));
+
+    private static MetricasNitCabecera Cabecera(Guid id, Flit.Comparendos.Domain.Modelo.TipoDocumento tipo, string nit, string? razonSocial) =>
+        new() { NitId = id.ToString(), TipoDocumento = tipo.ToString(), Nit = nit, RazonSocial = razonSocial ?? string.Empty };
+
+    private static string Fecha(DateOnly? fecha) => fecha?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
 
     private static string Decimal(decimal valor) => valor.ToString("F2", CultureInfo.InvariantCulture);
 }
