@@ -140,7 +140,10 @@ export function SuperAdminDashboard({ onNewTramite: _onNewTramite }: { onNewTram
   void _onNewTramite;
   const [displayName, setDisplayName] = useState("");
   const [companies, setCompanies] = useState<CompanyListItem[]>([]);
-  const [tenantId, setTenantId] = useState("");
+  // La empresa elegida sobrevive a ir y volver de un listado (HU #14765): el regreso trae `?tenantId=` en la URL.
+  const [tenantId, setTenantId] = useState(() =>
+    typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("tenantId") ?? ""),
+  );
   /** BUG #12588 — arranca SIN rango: el total es el universo real. */
   const [range, setRange] = useState<DateRange>(() => sinRango());
   const [organismoId, setOrganismoId] = useState<string | null>(null);
