@@ -98,6 +98,8 @@ message ListarComparendosPorNitResponse {
   int32 tamano = 5;
   // Valores distintos del NIT sin filtros (para los selectores).
   OpcionesFiltroNit opciones_filtro = 6;
+  // Suma del valor de TODOS los comparendos que cumplen los filtros (no solo la página), decimal en texto; "0.00" si no hay.
+  string valor_total = 7;
 }
 
 message ListarResolucionesPorNitRequest {
@@ -124,6 +126,8 @@ message ListarResolucionesPorNitResponse {
   int32 pagina = 4;
   int32 tamano = 5;
   OpcionesFiltroNit opciones_filtro = 6;
+  // Suma del valor de TODAS las resoluciones que cumplen los filtros (no solo la página), decimal en texto; "0.00" si no hay.
+  string valor_total = 7;
 }
 
 // Valores distintos no nulos del NIT, sin aplicar filtros, ordenados: estados (estado jurídico / estado de la fuente) y oficinas
