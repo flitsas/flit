@@ -41,7 +41,7 @@ public sealed class ResolucionesPorNitDb(ComparendosDb db) : IFuenteResoluciones
             return resultado;
 
         var nits = await db.IdentificacionesMonitoreadas.AsNoTracking()
-            .Where(i => i.TenantId == tenantId && i.TipoDocumento == TipoDocumento.NIT && i.EliminadoEn == null)
+            .Where(i => i.TenantId == tenantId && i.EliminadoEn == null)
             .Select(i => new { i.Id, i.NumeroBase }).ToListAsync(ct).ConfigureAwait(false);
         foreach (var n in nits)
             if (porBase.TryGetValue(n.NumeroBase, out var r))
@@ -64,10 +64,14 @@ public sealed record FilaMetricasNit(
 /// </summary>
 public sealed class ServicioMetricasPorNit(ComparendosDb db, IFuenteResolucionesPorNit resoluciones)
 {
+    /// <summary>Número a mostrar: con dígito de verificación solo si es NIT; otros tipos, el número tal cual.</summary>
+    internal static string Numero(TipoDocumento tipo, string numeroBase, short? dv) =>
+        tipo == TipoDocumento.NIT && dv is { } d ? $"{numeroBase}-{d.ToString(CultureInfo.InvariantCulture)}" : numeroBase;
+
     public async Task<List<FilaMetricasNit>> ListarAsync(Guid tenantId, CancellationToken ct)
     {
         var nits = await db.IdentificacionesMonitoreadas.AsNoTracking()
-            .Where(i => i.TenantId == tenantId && i.EliminadoEn == null && i.TipoDocumento == TipoDocumento.NIT)
+            .Where(i => i.TenantId == tenantId && i.EliminadoEn == null)
             .Select(i => new { i.Id, i.TipoDocumento, i.NumeroBase, i.DigitoVerificacion, i.NombreTitular })
             .ToListAsync(ct).ConfigureAwait(false);
         if (nits.Count == 0)
@@ -88,7 +92,7 @@ public sealed class ServicioMetricasPorNit(ComparendosDb db, IFuenteResoluciones
                 totales.TryGetValue(n.Id, out var t);
                 deResoluciones.TryGetValue(n.Id, out var r);
                 return new FilaMetricasNit(
-                    n.Id, n.TipoDocumento, $"{n.NumeroBase}{(n.DigitoVerificacion is { } dv ? $"-{dv.ToString(CultureInfo.InvariantCulture)}" : string.Empty)}", n.NombreTitular,
+                    n.Id, n.TipoDocumento, Numero(n.TipoDocumento, n.NumeroBase, n.DigitoVerificacion), n.NombreTitular,
                     t?.Valor ?? 0m, t?.Cantidad ?? 0, r?.Valor ?? 0m, r?.Cantidad ?? 0);
             })
             .OrderByDescending(m => m.ValorComparendos).ThenBy(m => m.Nit, StringComparer.Ordinal)];
