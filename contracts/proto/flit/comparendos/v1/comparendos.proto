@@ -82,10 +82,10 @@ message ListarComparendosPorNitRequest {
   string desde = 5;
   // Fecha de imposición hasta, "yyyy-MM-dd", inclusiva.
   string hasta = 6;
-  // Igualdad exacta con el estado jurídico (estado_juridico del comparendo).
-  string estado = 7;
-  // Igualdad exacta con el organismo de tránsito (organismo_transito del comparendo).
-  string oficina = 8;
+  // Uno o varios estados jurídicos: coincidencia exacta con alguno (IN). Vacío = sin filtro.
+  repeated string estados = 7;
+  // Uno o varios organismos de tránsito: coincidencia exacta con alguno (IN). Vacío = sin filtro.
+  repeated string oficinas = 8;
 }
 
 message ListarComparendosPorNitResponse {
@@ -110,10 +110,10 @@ message ListarResolucionesPorNitRequest {
   // Fecha de la resolución desde / hasta, "yyyy-MM-dd", inclusivas. Inválida o desde > hasta: INVALID_ARGUMENT.
   string desde = 5;
   string hasta = 6;
-  // Igualdad exacta con estado_fuente.
-  string estado = 7;
-  // Igualdad exacta con la secretaría.
-  string oficina = 8;
+  // Uno o varios estado_fuente: coincidencia exacta con alguno (IN).
+  repeated string estados = 7;
+  // Una o varias secretarías: coincidencia exacta con alguna (IN).
+  repeated string oficinas = 8;
 }
 
 message ListarResolucionesPorNitResponse {

@@ -44,7 +44,9 @@ internal sealed partial class GrpcComparendosListadosClient(ComparendosService.C
     {
         if (f is null)
             return request;
-        (request.Q, request.Desde, request.Hasta, request.Estado, request.Oficina) = Texts(f);
+        (request.Q, request.Desde, request.Hasta) = Texts(f);
+        request.Estados.AddRange(f.Statuses ?? []);
+        request.Oficinas.AddRange(f.Offices ?? []);
         return request;
     }
 
@@ -52,16 +54,16 @@ internal sealed partial class GrpcComparendosListadosClient(ComparendosService.C
     {
         if (f is null)
             return request;
-        (request.Q, request.Desde, request.Hasta, request.Estado, request.Oficina) = Texts(f);
+        (request.Q, request.Desde, request.Hasta) = Texts(f);
+        request.Estados.AddRange(f.Statuses ?? []);
+        request.Oficinas.AddRange(f.Offices ?? []);
         return request;
     }
 
-    private static (string, string, string, string, string) Texts(ComparendosNitFilter f) =>
+    private static (string, string, string) Texts(ComparendosNitFilter f) =>
         (f.Q ?? string.Empty,
          f.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
-         f.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
-         f.Status ?? string.Empty,
-         f.Office ?? string.Empty);
+         f.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty);
 
     private static ComparendosNitFilterOptions Options(OpcionesFiltroNit? o) =>
         o is null ? ComparendosNitFilterOptions.Empty : new([.. o.Estados], [.. o.Oficinas]);

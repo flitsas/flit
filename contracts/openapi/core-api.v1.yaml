@@ -9981,8 +9981,8 @@ paths:
         - { name: q, in: query, required: false, schema: { type: string }, description: "Texto contenido (sin distinguir mayúsculas) en el número o la placa del comparendo." }
         - { name: from, in: query, required: false, schema: { type: string, format: date }, description: "Fecha desde (yyyy-MM-dd), inclusiva." }
         - { name: to, in: query, required: false, schema: { type: string, format: date }, description: "Fecha hasta (yyyy-MM-dd), inclusiva." }
-        - { name: status, in: query, required: false, schema: { type: string }, description: "Igualdad exacta con legalStatus." }
-        - { name: office, in: query, required: false, schema: { type: string }, description: "Igualdad exacta con transitOffice." }
+        - { name: status, in: query, required: false, schema: { type: string }, description: "Uno o varios legalStatus, separados por coma (coincidencia exacta con alguno)." }
+        - { name: office, in: query, required: false, schema: { type: string }, description: "Uno o varios transitOffice, separados por coma (coincidencia exacta con alguno)." }
       responses:
         "200":
           description: Página de comparendos del NIT (o módulo inactivo y sin datos).
@@ -10036,8 +10036,8 @@ paths:
         - { name: q, in: query, required: false, schema: { type: string }, description: "Texto contenido (sin distinguir mayúsculas) en el número de la resolución o en el del comparendo de origen." }
         - { name: from, in: query, required: false, schema: { type: string, format: date }, description: "Fecha desde (yyyy-MM-dd), inclusiva." }
         - { name: to, in: query, required: false, schema: { type: string, format: date }, description: "Fecha hasta (yyyy-MM-dd), inclusiva." }
-        - { name: status, in: query, required: false, schema: { type: string }, description: "Igualdad exacta con sourceStatus." }
-        - { name: office, in: query, required: false, schema: { type: string }, description: "Igualdad exacta con secretaria." }
+        - { name: status, in: query, required: false, schema: { type: string }, description: "Uno o varios sourceStatus, separados por coma (coincidencia exacta con alguno)." }
+        - { name: office, in: query, required: false, schema: { type: string }, description: "Una o varias secretarías, separadas por coma (coincidencia exacta con alguna)." }
       responses:
         "200":
           description: Página de resoluciones del NIT (o módulo inactivo y sin datos).

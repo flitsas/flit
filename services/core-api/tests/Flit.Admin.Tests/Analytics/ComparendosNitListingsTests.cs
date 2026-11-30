@@ -311,7 +311,7 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         var (status, body) = await GetAsync($"{Comparendos(NitUno)}?q=abc&from=2026-01-01&to=2026-02-28&status=Cobro%20coactivo&office=SDM%20BOGOTA", TestTokenFactory.CreateAdminCompanyToken(Empresa));
 
         status.Should().Be(HttpStatusCode.OK);
-        _host.Cliente.UltimoFiltro.Should().Be(new ComparendosNitFilter("abc", new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28), "Cobro coactivo", "SDM BOGOTA"));
+        _host.Cliente.UltimoFiltro.Should().BeEquivalentTo(new ComparendosNitFilter("abc", new DateOnly(2026, 1, 1), new DateOnly(2026, 2, 28), ["Cobro coactivo"], ["SDM BOGOTA"]));
         var opciones = body.GetProperty("filterOptions");
         opciones.GetProperty("statuses").EnumerateArray().Select(x => x.GetString()).Should().Equal("Cobro coactivo", "Pagado");
         opciones.GetProperty("offices").EnumerateArray().Select(x => x.GetString()).Should().Equal("SDM BOGOTA", "SDM MEDELLIN");
@@ -323,8 +323,22 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
         var (status, body) = await GetAsync($"{Resoluciones(NitUno)}?q=9485&from=2016-01-01&status=Firme&office=SDM%20BOGOTA", TestTokenFactory.CreateAdminCompanyToken(Empresa));
 
         status.Should().Be(HttpStatusCode.OK);
-        _host.Cliente.UltimoFiltro.Should().Be(new ComparendosNitFilter("9485", new DateOnly(2016, 1, 1), null, "Firme", "SDM BOGOTA"));
+        _host.Cliente.UltimoFiltro.Should().BeEquivalentTo(new ComparendosNitFilter("9485", new DateOnly(2016, 1, 1), null, ["Firme"], ["SDM BOGOTA"]));
         body.GetProperty("filterOptions").GetProperty("offices").GetArrayLength().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task HU14758_Filtros_VariosEstadosYOrganismos_SeparadosPorComa_SeRecortanYSeDescartanVacios()
+    {
+        var (status, _) = await GetAsync($"{Comparendos(NitUno)}?status=Pendiente,%20Cobro%20coactivo,,&office=SDM%20BOGOTA,SDM%20MEDELLIN", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+        status.Should().Be(HttpStatusCode.OK);
+        _host.Cliente.UltimoFiltro!.Statuses.Should().Equal("Pendiente", "Cobro coactivo");
+        _host.Cliente.UltimoFiltro.Offices.Should().Equal("SDM BOGOTA", "SDM MEDELLIN");
+
+        (status, _) = await GetAsync($"{Resoluciones(NitUno)}?status=Firme,Otro&office=,", TestTokenFactory.CreateAdminCompanyToken(Empresa));
+        status.Should().Be(HttpStatusCode.OK);
+        _host.Cliente.UltimoFiltro!.Statuses.Should().Equal("Firme", "Otro");
+        _host.Cliente.UltimoFiltro.Offices.Should().BeNull("una lista solo de comas es «sin filtro»");
     }
 
     [Theory]
@@ -382,9 +396,11 @@ public sealed class ComparendosNitListingsTests : IClassFixture<ComparendosNitLi
             });
         var cliente = new GrpcComparendosListadosClient(grpc, NullLogger<GrpcComparendosListadosClient>.Instance);
 
-        var pagina = await cliente.ListComparendosAsync(Empresa, NitUno, 1, 10, new ComparendosNitFilter("abc", new DateOnly(2026, 1, 1), null, "Pagado", "SDM BOGOTA"), TestContext.Current.CancellationToken);
+        var pagina = await cliente.ListComparendosAsync(Empresa, NitUno, 1, 10, new ComparendosNitFilter("abc", new DateOnly(2026, 1, 1), null, ["Pagado", "Otro"], ["SDM BOGOTA"]), TestContext.Current.CancellationToken);
 
-        (pedido!.Q, pedido.Desde, pedido.Hasta, pedido.Estado, pedido.Oficina).Should().Be(("abc", "2026-01-01", string.Empty, "Pagado", "SDM BOGOTA"));
+        (pedido!.Q, pedido.Desde, pedido.Hasta).Should().Be(("abc", "2026-01-01", string.Empty));
+        pedido.Estados.Should().Equal("Pagado", "Otro");
+        pedido.Oficinas.Should().Equal("SDM BOGOTA");
         pagina.FilterOptions!.Statuses.Should().Equal("Pagado");
         pagina.FilterOptions.Offices.Should().Equal("SDM BOGOTA");
 

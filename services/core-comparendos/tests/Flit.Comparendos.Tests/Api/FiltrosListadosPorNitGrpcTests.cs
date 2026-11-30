@@ -93,9 +93,9 @@ public sealed class FiltrosListadosPorNitGrpcTests(ApiConFuente api) : IClassFix
         var (e, n) = await SembrarAsync();
         (await CompAsync(e, n, r => (r.Desde, r.Hasta) = ("2026-01-10", "2026-02-10"))).Comparendos.Select(c => c.Numero).Should().BeEquivalentTo("BOG-001", "BOG-002");
         (await CompAsync(e, n, r => r.Desde = "2026-03-10")).Comparendos.Select(c => c.Numero).Should().Equal("MED_003");
-        (await CompAsync(e, n, r => r.Estado = "Cobro coactivo")).Total.Should().Be(2);
-        (await CompAsync(e, n, r => r.Oficina = "SDM MEDELLIN")).Total.Should().Be(1);
-        var combinado = await CompAsync(e, n, r => (r.Estado, r.Oficina, r.Q) = ("Cobro coactivo", "SDM BOGOTA", "abc"));
+        (await CompAsync(e, n, r => r.Estados.Add("Cobro coactivo"))).Total.Should().Be(2);
+        (await CompAsync(e, n, r => r.Oficinas.Add("SDM MEDELLIN"))).Total.Should().Be(1);
+        var combinado = await CompAsync(e, n, r => { r.Estados.Add("Cobro coactivo"); r.Oficinas.Add("SDM BOGOTA"); r.Q = "abc"; });
         combinado.Comparendos.Select(c => c.Numero).Should().Equal("BOG-001");
     }
 
@@ -104,7 +104,7 @@ public sealed class FiltrosListadosPorNitGrpcTests(ApiConFuente api) : IClassFix
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var (e, n) = await SembrarAsync();
-        var r = await CompAsync(e, n, f => f.Estado = "Pagado");
+        var r = await CompAsync(e, n, f => f.Estados.Add("Pagado"));
         (r.Total, r.Comparendos.Count).Should().Be((1, 1));
         r.OpcionesFiltro.Estados.Should().Equal("Cobro coactivo", "Pagado");
         r.OpcionesFiltro.Oficinas.Should().Equal("SDM BOGOTA", "SDM MEDELLIN");
@@ -120,11 +120,35 @@ public sealed class FiltrosListadosPorNitGrpcTests(ApiConFuente api) : IClassFix
         (await ResAsync(e, n, r => r.Q = "r-2")).Resoluciones.Select(x => x.Numero).Should().Equal("R-200");
         (await ResAsync(e, n, r => r.Q = "bog")).Resoluciones.Select(x => x.Numero).Should().Equal("R-100");
         (await ResAsync(e, n, r => (r.Desde, r.Hasta) = ("2026-03-20", "2026-04-20"))).Total.Should().Be(2);
-        (await ResAsync(e, n, r => r.Estado = "Firme")).Total.Should().Be(2);
-        var comb = await ResAsync(e, n, r => (r.Estado, r.Oficina) = ("Firme", "SDM MEDELLIN"));
+        (await ResAsync(e, n, r => r.Estados.Add("Firme"))).Total.Should().Be(2);
+        var comb = await ResAsync(e, n, r => { r.Estados.Add("Firme"); r.Oficinas.Add("SDM MEDELLIN"); });
         (comb.Total, comb.Resoluciones.Single().Numero).Should().Be((1, "R-300"));
         comb.OpcionesFiltro.Estados.Should().Equal("En proceso", "Firme");
         comb.OpcionesFiltro.Oficinas.Should().Equal("SDM BOGOTA", "SDM MEDELLIN");
+    }
+
+    [Fact]
+    public async Task HU14758_Filtros_VariosEstadosYOrganismos_FiltraConIN()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (e, n) = await SembrarAsync();
+        var c1 = await CompAsync(e, n, r => r.Estados.AddRange(["Pagado", "Cobro coactivo"]));
+        c1.Total.Should().Be(3);
+        var c2 = await CompAsync(e, n, r =>
+        {
+            r.Estados.AddRange(["Pagado", "Inexistente"]);
+            r.Oficinas.AddRange(["SDM BOGOTA", "SDM MEDELLIN"]);
+        });
+        c2.Comparendos.Select(x => x.Numero).Should().Equal("BOG-002");
+        (await CompAsync(e, n, r => r.Oficinas.AddRange(["SDM BOGOTA", "SDM MEDELLIN"]))).Total.Should().Be(3);
+
+        (await ResAsync(e, n, r => r.Estados.AddRange(["Firme", "En proceso"]))).Total.Should().Be(3);
+        var r2 = await ResAsync(e, n, r =>
+        {
+            r.Estados.AddRange(["En proceso", "Firme"]);
+            r.Oficinas.Add("SDM MEDELLIN");
+        });
+        r2.Resoluciones.Select(x => x.Numero).Should().BeEquivalentTo("R-200", "R-300");
     }
 
     [Theory]

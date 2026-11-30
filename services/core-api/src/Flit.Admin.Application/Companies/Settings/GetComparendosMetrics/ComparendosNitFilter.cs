@@ -6,7 +6,7 @@ namespace Flit.Admin.Application.Companies.Settings.GetComparendosMetrics;
 public sealed record ComparendosNitFilterQuery(string? Q = null, string? From = null, string? To = null, string? Status = null, string? Office = null);
 
 /// <summary>Filtros interpretados; vacío = sin filtro. Fechas inclusivas.</summary>
-public sealed record ComparendosNitFilter(string? Q = null, DateOnly? From = null, DateOnly? To = null, string? Status = null, string? Office = null)
+public sealed record ComparendosNitFilter(string? Q = null, DateOnly? From = null, DateOnly? To = null, IReadOnlyList<string>? Statuses = null, IReadOnlyList<string>? Offices = null)
 {
     public static ComparendosNitFilter None { get; } = new();
 
@@ -19,7 +19,14 @@ public sealed record ComparendosNitFilter(string? Q = null, DateOnly? From = nul
         var to = ParseDate(query.To, "to");
         if (from > to)
             throw new ComparendosInvalidFilterException("La fecha 'from' no puede ser mayor que 'to'.");
-        return new ComparendosNitFilter(Clean(query.Q), from, to, Clean(query.Status), Clean(query.Office));
+        return new ComparendosNitFilter(Clean(query.Q), from, to, Split(query.Status), Split(query.Office));
+    }
+
+    /// <summary>Lista separada por comas: recorta, descarta vacíos y repetidos; <c>null</c> si no queda nada.</summary>
+    private static List<string>? Split(string? v)
+    {
+        var l = v?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToList();
+        return l is { Count: > 0 } ? l : null;
     }
 
     private static string? Clean(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();

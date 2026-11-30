@@ -45,7 +45,7 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, Se
         ArgumentNullException.ThrowIfNull(context);
         var nitId = Identificador(request.NitId);
         var empresa = PlatformServiceCaller.From(context).TenantId;
-        var p = await listados.ComparendosAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken, Filtro(request.Q, request.Desde, request.Hasta, request.Estado, request.Oficina)).ConfigureAwait(false)
+        var p = await listados.ComparendosAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken, Filtro(request.Q, request.Desde, request.Hasta, request.Estados, request.Oficinas)).ConfigureAwait(false)
             ?? throw NoEncontrado();
         var respuesta = new ListarComparendosPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano, OpcionesFiltro = Opciones(p.Opciones) };
         respuesta.Comparendos.AddRange(p.Items.Select(c => new ComparendoNit
@@ -69,7 +69,7 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, Se
         ArgumentNullException.ThrowIfNull(context);
         var nitId = Identificador(request.NitId);
         var empresa = PlatformServiceCaller.From(context).TenantId;
-        var p = await listados.ResolucionesAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken, Filtro(request.Q, request.Desde, request.Hasta, request.Estado, request.Oficina)).ConfigureAwait(false)
+        var p = await listados.ResolucionesAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken, Filtro(request.Q, request.Desde, request.Hasta, request.Estados, request.Oficinas)).ConfigureAwait(false)
             ?? throw NoEncontrado();
         var respuesta = new ListarResolucionesPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano, OpcionesFiltro = Opciones(p.Opciones) };
         respuesta.Resoluciones.AddRange(p.Items.Select(r => new ResolucionNit
@@ -86,9 +86,9 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, Se
         return respuesta;
     }
 
-    private static FiltroListadoNit Filtro(string q, string desde, string hasta, string estado, string oficina)
+    private static FiltroListadoNit Filtro(string q, string desde, string hasta, IEnumerable<string> estados, IEnumerable<string> oficinas)
     {
-        var (filtro, error) = FiltroListadoNit.Interpretar(q, desde, hasta, estado, oficina);
+        var (filtro, error) = FiltroListadoNit.Interpretar(q, desde, hasta, estados, oficinas);
         return filtro ?? throw new RpcException(new Status(StatusCode.InvalidArgument, error ?? "Filtro inválido."));
     }
 
