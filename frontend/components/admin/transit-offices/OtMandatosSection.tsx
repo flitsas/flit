@@ -61,7 +61,6 @@ import {
   mensajeErrorReenvio,
   mensajeReenvio,
   mensajeValidacionTrasGuardar,
-  presentarValidacion,
   puedeReenviarValidacion,
   requiereValidacionPropia,
   sincronizarValidacionesEnCurso,
