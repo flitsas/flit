@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ApiError } from "@/lib/api/types";
 import { DrFlitVisibilidadPanel } from "../DrFlitVisibilidadPanel";
 
 const getSettings = vi.fn();
@@ -56,6 +57,27 @@ describe("DrFlitVisibilidadPanel (HU #14772)", () => {
       "aria-checked",
       "true",
     );
+  });
+
+  it("tras un 409 refresca el estado y el siguiente cambio usa la versión nueva", async () => {
+    getSettings.mockResolvedValueOnce({ uiEnabled: false, rowVersion: 1, updatedAt: null, updatedBy: null });
+    putSettings.mockRejectedValueOnce(new ApiError(409, "conflicto"));
+    getSettings.mockResolvedValueOnce({ uiEnabled: true, rowVersion: 5, updatedAt: null, updatedBy: null });
+    putSettings.mockResolvedValueOnce({ uiEnabled: false, rowVersion: 6, updatedAt: null, updatedBy: null });
+    render(<DrFlitVisibilidadPanel />);
+    await waitFor(() => screen.getByTestId("dr-flit-settings-ready"));
+
+    await userEvent.click(screen.getByRole("switch", { name: "Mostrar asistente DR. FLIT" }));
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "Mostrar asistente DR. FLIT" })).toHaveAttribute(
+        "aria-checked",
+        "true",
+      ),
+    );
+
+    await userEvent.click(screen.getByRole("switch", { name: "Mostrar asistente DR. FLIT" }));
+    await waitFor(() => expect(putSettings).toHaveBeenCalledTimes(2));
+    expect(putSettings.mock.calls[1][0]).toEqual({ uiEnabled: false, rowVersion: 5 });
   });
 
   it("AC4 — estado error con reintentar", async () => {
