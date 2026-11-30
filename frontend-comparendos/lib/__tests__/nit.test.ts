@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digitoVerificacion, errorNit, mascaraNit, nitValido, separarNit } from "../nit";
+import { digitoVerificacion, errorNit, mascaraNit, nitConDv, nitValido, separarNit } from "../nit";
 
 describe("nit", () => {
   it("separa base y DV con formato comercial", () => {
@@ -38,5 +38,16 @@ describe("nit", () => {
     expect(mascaraNit("")).toBe("");
     // Lo enmascarado se sigue leyendo igual que lo digitado.
     expect(separarNit(mascaraNit("8909039388"))).toEqual({ base: "8909039388", dv: null });
+  });
+});
+
+describe("nitConDv", () => {
+  it("agrega el DV a un NIT de solo dígitos", () => {
+    expect(nitConDv("900123456")).toBe("900123456-8");
+  });
+  it("deja igual lo que no es un NIT de 6 a 10 dígitos", () => {
+    expect(nitConDv("3fa85f64-5717-4562-b3fc-2c963f66afa6")).toBe("3fa85f64-5717-4562-b3fc-2c963f66afa6");
+    expect(nitConDv("12345")).toBe("12345");
+    expect(nitConDv(null)).toBeNull();
   });
 });

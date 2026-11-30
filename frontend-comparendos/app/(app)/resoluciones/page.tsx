@@ -12,6 +12,7 @@ import { controlCls } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { P } from "@/lib/nav";
+import { nitConDv } from "@/lib/nit";
 import type { FilaResolucion, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 
@@ -79,7 +80,7 @@ function ContenidoResoluciones() {
           (f.numeroComparendo ?? "—")
         ),
     },
-    { key: "nit", header: "NIT", render: (f) => f.nit ?? "—" },
+    { key: "nit", header: "NIT", render: (f) => nitConDv(f.nit) ?? "—" },
     { key: "secretaria", header: "Secretaría", render: (f) => f.secretaria ?? "—" },
     { key: "estado", header: "Estado", render: (f) => f.estadoFuente ?? "—" },
     { key: "valor", header: "Valor", align: "right", render: (f) => formatoPesos(f.valorTotal) },
@@ -105,7 +106,7 @@ function ContenidoResoluciones() {
 
       {nit && (
         <div className="flex flex-wrap items-center gap-2" data-testid="filtro-nit">
-          <span className="inline-flex items-center gap-1 rounded-full bg-flit-brand-soft px-3 py-1 text-sm font-semibold text-flit-brand-ink">NIT: {nitLegible}</span>
+          <span className="inline-flex items-center gap-1 rounded-full bg-flit-brand-soft px-3 py-1 text-sm font-semibold text-flit-brand-ink">NIT: {nitConDv(nitLegible)}</span>
           <button type="button" className={`${controlCls(false)} inline-flex items-center gap-1`} onClick={quitarNit}>
             <X className="h-4 w-4" aria-hidden="true" />
             Quitar filtro

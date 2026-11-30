@@ -60,3 +60,9 @@ export function errorNit(texto: string): string | null {
   }
   return null;
 }
+
+/** NIT para mostrar: si son solo dígitos (6 a 10) agrega el DV («900123456» → «900123456-8»); si no, lo deja igual. */
+export function nitConDv(valor: string | null | undefined): string | null | undefined {
+  if (!valor || !/^\d{6,10}$/.test(valor)) return valor;
+  return `${valor}-${digitoVerificacion(valor)}`;
+}

@@ -64,7 +64,7 @@ describe("página de resoluciones por NIT", () => {
     expect(screen.getByText(formatoFecha("2016-08-07"))).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /05001000000000000701/ })).toBeInTheDocument();
     expect(screen.getByText(/922\.115/)).toBeInTheDocument();
-    expect(screen.getByTestId("filtro-nit")).toHaveTextContent("NIT: 900123456");
+    expect(screen.getByTestId("filtro-nit")).toHaveTextContent("NIT: 900123456-8");
   });
 
   it("HU14759 AC1 el comparendo de origen abre su detalle y «Quitar filtro» deja la URL sin ?nit=", async () => {
