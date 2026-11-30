@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { DataTable, InlineAlert, Modal, StatusBadge, VehicleLoader } from "@flit/ui";
-import { NitsMonitoreadosAdmin } from "@/components/admin/NitsMonitoreadosAdmin";
 import { ConsultasAdmin } from "@/components/consultas/ConsultasAdmin";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { SearchInput } from "@/components/SearchInput";
@@ -545,7 +544,7 @@ function Configuracion({ empresaId, onGuardado }: { empresaId: string; onGuardad
 
 /** Capacidades (HU #13476) y consultas automáticas (HU #13522) de la empresa elegida. */
 function Pestanas({ empresaId, onGuardado }: { empresaId: string; onGuardado: () => void }) {
-  const [pestana, setPestana] = useState<"capacidades" | "consultas" | "nits">("capacidades");
+  const [pestana, setPestana] = useState<"capacidades" | "consultas">("capacidades");
   return (
     <div className="flex flex-col gap-4">
       <div
@@ -557,7 +556,6 @@ function Pestanas({ empresaId, onGuardado }: { empresaId: string; onGuardado: ()
           [
             ["capacidades", "Capacidades y tipologías"],
             ["consultas", "Consultas automáticas"],
-            ["nits", "NITs monitoreados"],
           ] as const
         ).map(([valor, etiqueta]) => (
           <button
@@ -574,10 +572,8 @@ function Pestanas({ empresaId, onGuardado }: { empresaId: string; onGuardado: ()
       </div>
       {pestana === "capacidades" ? (
         <Configuracion empresaId={empresaId} onGuardado={onGuardado} />
-      ) : pestana === "consultas" ? (
-        <ConsultasAdmin empresaId={empresaId} />
       ) : (
-        <NitsMonitoreadosAdmin empresaId={empresaId} />
+        <ConsultasAdmin empresaId={empresaId} />
       )}
     </div>
   );
