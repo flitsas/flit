@@ -6,7 +6,8 @@
 // servidor (10/20/30/50). Un usuario de organismo de tránsito no ve datos; una empresa sin el producto, tampoco.
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Icono } from "@flit/ui/Icono";
+import { Icono, IconoModulo } from "@flit/ui/Icono";
+import { TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
@@ -222,6 +223,7 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
   const cabecera: ComparendosNitCabecera | null | undefined = datos?.nit;
   const total = datos?.total ?? 0;
   const columnas = (esComparendos ? columnasComparendos(baseApp) : COLUMNAS_RESOLUCIONES) as DataTableColumn<Fila>[];
+  const titular = cabecera?.businessName?.trim() || (cabecera ? `${cabecera.documentType} ${cabecera.nit}` : "");
   const iconoModulo = esComparendos ? "comparendos" : "documentos";
 
   const volver = (
@@ -268,23 +270,38 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
         subtitle={esComparendos ? "Comparendos del documento, con su valor y estado legal." : "Resoluciones del documento y el comparendo del que nacen."}
       />
       {cabecera && (
-        <div
-          className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1"
+        <section
+          className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(14rem,18rem)]"
+          aria-labelledby="listado-nit-titular"
           data-testid="listado-nit-encabezado"
         >
-          <div className="min-w-0">
-            <p className="text-lg font-semibold leading-tight text-[color:var(--kit-azul-texto)] break-words">
-              {cabecera.businessName}
-            </p>
-            <p className="text-[0.8125rem] text-[color:var(--di-text-tertiary)]">
-              {cabecera.documentType} - {cabecera.nit}
-            </p>
+          <div className="flex min-w-0 items-center gap-4 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4">
+            <IconoModulo clave="empresas" disco size={48} className="shrink-0" />
+            <div className="min-w-0">
+              <h2
+                id="listado-nit-titular"
+                className="break-words text-lg font-semibold leading-tight text-[color:var(--di-text-primary)]"
+              >
+                {titular}
+              </h2>
+              <span
+                className="mt-1.5 inline-flex items-center rounded-full border border-[color:var(--di-border)] bg-[var(--di-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[color:var(--kit-azul-texto)]"
+                data-testid="listado-nit-documento"
+              >
+                {cabecera.documentType} {cabecera.nit}
+              </span>
+            </div>
           </div>
-          <p className="text-sm text-[color:var(--di-text-secondary)]">
-            Total {esComparendos ? "comparendos" : "resoluciones"}:{" "}
-            <span className="font-semibold text-[color:var(--di-text-primary)]">{total}</span>
-          </p>
-        </div>
+          <TarjetaMetrica
+            className="h-full content-center"
+            icono={iconoModulo}
+            etiqueta={`Total ${esComparendos ? "comparendos" : "resoluciones"}`}
+            cifra={total}
+            pie={filtros.hayFiltros ? "con filtros" : undefined}
+            aria-label={`Total de ${esComparendos ? "comparendos" : "resoluciones"}: ${total}${filtros.hayFiltros ? ", con filtros" : ""}`}
+            data-testid="listado-nit-total"
+          />
+        </section>
       )}
       <nav className={PESTANAS_LISTA_CLS} aria-label="Listados del documento">
         {pestanas.map((p) => (
