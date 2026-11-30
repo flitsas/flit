@@ -208,7 +208,9 @@ export function Shell({
         nav={nav}
         user={user}
         loadApps={loadApps}
-        homeHref="/"
+        // Las páginas de Inicio (`/inicio/…`, p. ej. los listados por NIT de Comparendos) marcan el botón Inicio como
+        // activo: el shell compara con `homeHref`, y `/inicio` redirige al dashboard.
+        homeHref={pathname.startsWith("/inicio/") ? "/inicio" : "/"}
         search={searchActual}
         onLogout={onLogout}
         // HU #14480 — buscador Ctrl K: atajos del listado y placa, solo si el rol ve Trámites en el dock.

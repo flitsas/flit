@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   fetchAnalyticsOverview: vi.fn(),
   fetchMonthlyTrend: vi.fn(),
   fetchActiveModules: vi.fn(),
+  fetchComparendosMetrics: vi.fn(),
   fetchNetworkAnalyticsOverview: vi.fn(),
   fetchNetworkMonthlyTrend: vi.fn(),
   fetchAllCompanies: vi.fn(),
@@ -27,6 +28,7 @@ vi.mock("@/lib/api/analytics", async (importOriginal) => ({
   fetchAnalyticsOverview: mocks.fetchAnalyticsOverview,
   fetchMonthlyTrend: mocks.fetchMonthlyTrend,
   fetchActiveModules: mocks.fetchActiveModules,
+  fetchComparendosMetrics: mocks.fetchComparendosMetrics,
   fetchNetworkAnalyticsOverview: mocks.fetchNetworkAnalyticsOverview,
   fetchNetworkMonthlyTrend: mocks.fetchNetworkMonthlyTrend,
 }));
@@ -87,6 +89,7 @@ beforeEach(() => {
     resolucionesModuleEnabled: false,
   });
   mocks.fetchAllCompanies.mockResolvedValue([]);
+  mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: false, items: [] });
   mocks.listTenantBiometricValidations.mockResolvedValue({
     validations: [],
     stats: { total: 0, aprobadas: 0, enProceso: 0, rechazadas: 0, expiradas: 0 },
