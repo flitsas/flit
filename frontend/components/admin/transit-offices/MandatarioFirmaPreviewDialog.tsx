@@ -12,7 +12,7 @@ import {
   type TipoFirmaMandatario,
 } from "@/lib/plataforma/mandatario-firma";
 
-import { formatFechaHora } from "@/lib/format/date";
+import { formatFechaCalendario } from "@/lib/format/date";
 export function MandatarioFirmaPreviewDialog({
 
   signer,
@@ -41,7 +41,7 @@ export function MandatarioFirmaPreviewDialog({
         {signer.identityStatus === "valid" && signer.identityValidUntil ? (
           <Field
             label="Identidad vigente hasta"
-            value={formatFechaHora(new Date(signer.identityValidUntil))}
+            value={formatFechaCalendario(signer.identityValidUntil)}
           />
         ) : null}
       </dl>
