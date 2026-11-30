@@ -1,6 +1,6 @@
 // HU #14764 (Feature #14763, Épica #12553) — secciones «Estado de Comparendos» y «Estado de Resoluciones» por NIT.
 //
-// Uso de ejemplo: NIT con valor 1250000 y 3 comparendos → tarjeta «ALFA S.A.S.», «NIT - 900111222-7», «$ 1.250.000» y 3.
+// Uso de ejemplo: NIT con valor 1250000 y 3 comparendos → tarjeta «ALFA S.A.S.», «NIT 900111222-7», «$ 1.250.000» y 3.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -30,18 +30,27 @@ describe("EstadoComparendosNit", () => {
     expect(within(res).getAllByRole("listitem")).toHaveLength(2);
   });
 
-  it("HU14764 AC2 la tarjeta muestra razón social, «NIT - número», valor en COP sin decimales y total", async () => {
+  it("HU14764 AC2 la tarjeta muestra razón social, «NIT número», valor en COP sin decimales y total", async () => {
     mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [ALFA] });
     render(<EstadoComparendosNit />);
 
     const tarjeta = await screen.findByTestId("tarjeta-nit-n1");
     expect(within(tarjeta).getByText("ALFA S.A.S.")).toBeInTheDocument();
-    expect(within(tarjeta).getByText("NIT - 900111222-7")).toBeInTheDocument();
-    expect(sinEspacios(within(tarjeta).getByText("Valor comparendos:").nextSibling?.textContent)).toBe("$ 1.250.000");
-    expect(within(tarjeta).getByText("Total comparendos:").nextSibling).toHaveTextContent("3");
+    expect(within(tarjeta).getByText("NIT 900111222-7")).toBeInTheDocument();
+    expect(sinEspacios(tarjeta.textContent)).toContain("$ 1.250.000");
+    expect(within(tarjeta).getByText("3 comparendos")).toBeInTheDocument();
     // La de resoluciones usa sus propias cifras (0 si no hay).
     const tarjetaRes = screen.getByTestId("tarjeta-res-nit-n1");
-    expect(within(tarjetaRes).getByText("Total resoluciones:").nextSibling).toHaveTextContent("0");
+    expect(within(tarjetaRes).getByText("0 resoluciones")).toBeInTheDocument();
+  });
+
+  it("HU14764 el conteo usa singular con 1 y plural con 0 o más de 1", async () => {
+    mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [BETA, { ...ALFA, comparendosCount: 1 }] });
+    render(<EstadoComparendosNit />);
+
+    expect(within(await screen.findByTestId("tarjeta-res-nit-n2")).getByText("1 resolución")).toBeInTheDocument();
+    expect(within(screen.getByTestId("tarjeta-nit-n2")).getByText("0 comparendos")).toBeInTheDocument();
+    expect(within(screen.getByTestId("tarjeta-nit-n1")).getByText("1 comparendo")).toBeInTheDocument();
   });
 
   it("HU14764 AC3 módulo inactivo: no se renderiza nada, ni títulos", async () => {

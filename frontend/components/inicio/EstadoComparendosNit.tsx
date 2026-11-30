@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
-import { buttonClass } from "@flit/ui/Button";
+import { TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { UiStateBoundary } from "@flit/ui/UiStateBoundary";
 import { fetchComparendosMetrics } from "@/lib/api/analytics";
 import { rutaListadoNit, type ListadoNit } from "@/lib/comparendos/destinos";
@@ -34,8 +34,9 @@ interface SeccionProps {
   titulo: string;
   icono: "comparendos" | "documento";
   prefijoTarjeta: string;
-  etiquetaValor: string;
-  etiquetaTotal: string;
+  /** Singular y plural del conteo: «comparendo»/«comparendos», «resolución»/«resoluciones». */
+  singular: string;
+  plural: string;
   valorDe: (m: ComparendosNitMetric) => number;
   /** Enlace de «Más información» (HU #14765): el listado del NIT en Trámites. */
   hrefDe: (m: ComparendosNitMetric) => string;
@@ -46,25 +47,13 @@ interface SeccionProps {
   onRetry: () => void;
 }
 
-function MasInformacion({ href, razonSocial }: { href: string; razonSocial: string }) {
-  return (
-    <Link
-      href={href}
-      className={`${buttonClass({ variant: "primary", size: "sm" })} mt-2 self-start`}
-      aria-label={`Más información de ${razonSocial}`}
-    >
-      Más información
-    </Link>
-  );
-}
-
 function SeccionNit({
   testId,
   titulo,
   icono,
   prefijoTarjeta,
-  etiquetaValor,
-  etiquetaTotal,
+  singular,
+  plural,
   valorDe,
   hrefDe,
   totalDe,
@@ -83,32 +72,41 @@ function SeccionNit({
         emptyMessage="No hay información"
         skeletonRows={2}
       >
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4" aria-label={titulo}>
-          {items.map((m) => (
-            <li
-              key={m.nitId}
-              data-testid={`${prefijoTarjeta}-${m.nitId}`}
-              className="flex min-w-0 flex-col gap-2 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4"
-            >
-              <h3 className="text-base font-semibold leading-tight text-[color:var(--kit-azul-texto)] break-words">
-                {m.businessName}
-              </h3>
-              <p className="text-[0.8125rem] text-[color:var(--di-text-tertiary)]">
-                {m.documentType} - {m.nit}
-              </p>
-              <dl className="mt-1 grid gap-1 text-sm text-[color:var(--di-text-primary)]">
-                <div className="flex flex-wrap justify-between gap-x-2">
-                  <dt className="text-[color:var(--di-text-secondary)]">{etiquetaValor}</dt>
-                  <dd className="font-semibold">{formatCOP(valorDe(m))}</dd>
-                </div>
-                <div className="flex flex-wrap justify-between gap-x-2">
-                  <dt className="text-[color:var(--di-text-secondary)]">{etiquetaTotal}</dt>
-                  <dd className="font-semibold">{totalDe(m)}</dd>
-                </div>
-              </dl>
-              <MasInformacion href={hrefDe(m)} razonSocial={m.businessName} />
-            </li>
-          ))}
+        <ul
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+          aria-label={titulo}
+          data-testid={`${testId}-lista`}
+        >
+          {items.map((m) => {
+            const total = totalDe(m);
+            const conteo = `${total} ${total === 1 ? singular : plural}`;
+            return (
+              <li key={m.nitId} data-testid={`${prefijoTarjeta}-${m.nitId}`} className="flex min-w-0">
+                <TarjetaMetrica
+                  href={hrefDe(m)}
+                  enlace={Link}
+                  icono={icono}
+                  className="w-full content-start"
+                  aria-label={`Más información de ${m.businessName}, NIT ${m.nit}: ${formatCOP(valorDe(m))}, ${conteo}`}
+                  etiqueta={
+                    <span className="block min-w-0">
+                      <span className="block break-words font-semibold leading-tight">{m.businessName}</span>
+                      <span className="mt-0.5 block text-xs font-normal text-[color:var(--di-text-tertiary)]">
+                        {m.documentType} {m.nit}
+                      </span>
+                    </span>
+                  }
+                  cifra={
+                    <>
+                      {formatCOP(valorDe(m))}
+                      <span className="mt-0.5 block text-sm font-normal text-[color:var(--di-text-secondary)]">{conteo}</span>
+                    </>
+                  }
+                  pie="Más información →"
+                />
+              </li>
+            );
+          })}
         </ul>
       </UiStateBoundary>
     </PanelInicio>
@@ -160,8 +158,8 @@ export function EstadoComparendosNit({ tenantId }: EstadoComparendosNitProps) {
         titulo="Estado de Comparendos"
         icono="comparendos"
         prefijoTarjeta="tarjeta-nit"
-        etiquetaValor="Valor comparendos:"
-        etiquetaTotal="Total comparendos:"
+        singular="comparendo"
+        plural="comparendos"
         valorDe={(m) => m.comparendosValue}
         hrefDe={hrefA("comparendos")}
         totalDe={(m) => m.comparendosCount}
@@ -175,8 +173,8 @@ export function EstadoComparendosNit({ tenantId }: EstadoComparendosNitProps) {
         titulo="Estado de Resoluciones"
         icono="documento"
         prefijoTarjeta="tarjeta-res-nit"
-        etiquetaValor="Valor resoluciones:"
-        etiquetaTotal="Total resoluciones:"
+        singular="resolución"
+        plural="resoluciones"
         valorDe={(m) => m.resolutionsValue}
         hrefDe={hrefA("resoluciones")}
         totalDe={(m) => m.resolutionsCount}
