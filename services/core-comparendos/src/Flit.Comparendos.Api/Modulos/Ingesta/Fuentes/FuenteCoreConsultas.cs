@@ -118,5 +118,9 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
         ValorTotal = Pesos(c.HasValorTotal, c.ValorTotal),
         EstadoFuente = c.HasEstadoFuente ? c.EstadoFuente : null,
         FotoEvidenciaUrl = c.HasFotoEvidenciaUrl ? c.FotoEvidenciaUrl : null,
+        NumeroResolucion = c.HasNumeroResolucion ? c.NumeroResolucion : null,
+        IdResolucion = c.HasIdResolucion ? c.IdResolucion : null,
+        TipoResolucion = c.HasTipoResolucion ? c.TipoResolucion : null,
+        FechaResolucion = Fecha(c.HasFechaResolucion, c.FechaResolucion),
     };
 }

@@ -55,6 +55,12 @@ public sealed class IdentificacionMonitoreada : Auditada
     /// cambia el SuperAdmin y solo cuenta si la empresa tiene la integración por API encendida (el interruptor general).
     /// </summary>
     public bool ConsultaContratoApi { get; set; }
+
+    /// <summary>
+    /// HU #14767: baja lógica. Un NIT eliminado no se consulta ni se muestra, pero la fila (y los comparendos que cuelgan de ella) se
+    /// conserva. Quién lo eliminó queda en el historial de auditoría. Volver a registrar el mismo NIT lo reactiva.
+    /// </summary>
+    public DateTimeOffset? EliminadoEn { get; set; }
 }
 
 /// <summary>Placa que vigila la gestora, independiente de sus NITs (§3.4).</summary>

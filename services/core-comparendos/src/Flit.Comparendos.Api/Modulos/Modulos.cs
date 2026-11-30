@@ -72,6 +72,10 @@ public static class Modulos
 
         // Reportes (HU #13498).
         services.AddScoped<Reportes.ServicioReportes>();
+        services.AddScoped<Plataforma.RegistroEmpresaBajoDemanda>(); // HU #14778: registra la empresa al configurarla desde Trámites
+        services.AddScoped<Reportes.ServicioMetricasPorNit>(); // HU #14761 (ADR-0094): métricas por NIT para Trámites
+        services.AddScoped<Reportes.ServicioListadosPorNit>(); // HU #14758: listados de comparendos y resoluciones por NIT para Trámites
+        services.AddScoped<Reportes.IFuenteResolucionesPorNit, Reportes.ResolucionesPorNitDb>(); // HU #14761: resoluciones por NIT (modelo de la HU #14757)
         services.AddScoped<Trabajos.IEjecutorTrabajo, Reportes.ReportesAutomaticos>();
 
         // OCR (HUs #13469–#13471): Anthropic si hay llave; si no, el modo simulado (local, DEV sin llave).

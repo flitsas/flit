@@ -19,8 +19,10 @@ import { AuditLogPanel } from "@/components/admin/companies/panels/AuditLogPanel
 import { RepresentativesAndVaultTab } from "@/components/admin/companies/legal-representatives/RepresentativesAndVaultTab";
 import { CompanyMandatariosPanel } from "@/components/admin/companies/mandate-signers/CompanyMandatariosPanel";
 import { CompanyUsersPanel } from "@/components/admin/companies/panels/CompanyUsersPanel";
+import { ComparendosTab } from "@/components/admin/companies/comparendos/ComparendosTab";
 import { ExternalIntegrationsPanel } from "@/components/admin/companies/external-integrations/ExternalIntegrationsPanel";
 import { fetchCompany, fetchCompanyChildren, fetchTenantSettings, updateTenantSettings } from "@/lib/api/admin-companies";
+import type { TenantProduct } from "@/lib/api/platform";
 import { isHeadTenantType } from "@/lib/api/types";
 import type { CompanyListItem, TenantSettings, TenantSettingsUpdate } from "@/lib/api/types";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -53,6 +55,13 @@ function CompanyDetail() {
   const [activeChildrenCount, setActiveChildrenCount] = useState(0);
   const [parentCompany, setParentCompany] = useState<CompanyListItem | null>(null);
   const [accessChecked, setAccessChecked] = useState(false);
+  // HU #14768 — la pestaña «Comparendos» solo aparece con el producto encendido; lo avisa la pestaña Productos.
+  const [tieneComparendos, setTieneComparendos] = useState(false);
+  const [pestana, setPestana] = useState("");
+  const handleProductsChange = useCallback(
+    (products: TenantProduct[]) => setTieneComparendos(products.some((p) => p.productCode === "comparendos" && p.enabled)),
+    [],
+  );
 
   const managingChild =
     Boolean(networkHeadId) &&
@@ -251,7 +260,7 @@ function CompanyDetail() {
         >
           {settings && (
             <>
-              {isNew && (
+              {isNew && pestana !== "comparendos" && (
                 <div
                   className="mb-3 rounded-xl border px-3 py-2 text-xs"
                   style={{ borderColor: "var(--badge-warning-border)", background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)" }}
@@ -263,6 +272,7 @@ function CompanyDetail() {
               )}
               <CompanyConfigTabs
                 settings={settings}
+                onTabChange={setPestana}
                 company={company}
                 restrictedToRepresentatives={restrictedToRepresentatives}
                 canConfigureImprontas={isSuperAdmin}
@@ -300,6 +310,9 @@ function CompanyDetail() {
                 }
                 // HU #14068 — integraciones externas de la compañía: solo SuperAdmin (la API también lo exige).
                 integracionesSlot={isSuperAdmin ? <ExternalIntegrationsPanel companyId={tenantId} /> : undefined}
+                // HU #14768 — NITs y frecuencia de Comparendos: solo SuperAdmin y con el producto encendido.
+                comparendosSlot={isSuperAdmin && tieneComparendos ? <ComparendosTab tenantId={tenantId} /> : undefined}
+                onProductsChange={handleProductsChange}
                 childrenSlot={
                   marcaBlancaHeadTabs && company ? <CompanyChildrenSection company={company} /> : undefined
                 }

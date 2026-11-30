@@ -599,8 +599,22 @@
           "callouts": []
         },
         {
+          "id": "comparendos-por-nit",
+          "title": "5. Estado de Comparendos y de Resoluciones por NIT",
+          "paragraphs": [
+            "Si tu compañía tiene contratada la Gestión de Comparendos, al final del Inicio aparecen dos secciones: «Estado de Comparendos» y «Estado de Resoluciones». Cada una muestra una tarjeta por cada NIT que tu compañía monitorea. Si tu compañía no tiene ese producto, no verás ninguna de las dos.",
+            "Cada tarjeta trae la razón social, el tipo y número del documento (por ejemplo «NIT - 900111222-7»), el valor en pesos como cifra principal y debajo la cantidad («7 comparendos», «1 resolución»). Si un NIT no tiene ninguno, el valor es $ 0 y la cantidad 0.",
+            "Toda la tarjeta es un enlace (al pie dice «Más información →») y abre el listado de ese NIT: los comparendos desde «Estado de Comparendos» y las resoluciones desde «Estado de Resoluciones». Arriba ves la razón social, el NIT con su dígito de verificación y el total (el mismo de la tarjeta), las pestañas «Comparendos» y «Resoluciones» para pasar de una lista a la otra, y el enlace «Volver al inicio» (el Super Admin regresa con la compañía que había elegido). Si tu usuario tiene acceso a la suite de Comparendos, en el listado de comparendos cada número (con una flecha ↗) abre el detalle de ese comparendo en Comparendos, en una pestaña nueva; si no tienes acceso, el número se ve como texto.",
+            "El listado de comparendos muestra número, fecha, placa, infracción, organismo, estado legal y valor. El de resoluciones muestra número, fecha, comparendo de origen, secretaría, estado y valor. Se pagina de a 10, 20, 30 o 50 filas. Si el NIT no tiene registros verás un aviso, y si Comparendos no responde, un aviso con el botón «Reintentar». La barra de filtros trae un campo de texto (número o placa en comparendos; número o comparendo de origen en resoluciones), un periodo de fechas y «+ Filtro» para agregar Estado y Organismo/Secretaría. Los filtros activos aparecen como chips y «Limpiar» los quita todos. El estado se ve como chip de color y los textos largos se truncan.",
+            "Mientras la información carga ves un indicador de espera. Si Comparendos no responde, estas secciones muestran un aviso con el botón «Reintentar» y el resto del Inicio sigue funcionando. Si no hay documentos monitoreados, verás «No hay información».",
+            "Si eres Super Admin, estas secciones aparecen cuando eliges una compañía en el Inicio y muestran los NITs de esa compañía. Los usuarios de un Organismo de Tránsito no las ven."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
           "id": "permisos",
-          "title": "5. Permisos y visibilidad",
+          "title": "6. Permisos y visibilidad",
           "paragraphs": [
             "Si tu rol no tiene permiso para ver el Inicio, el FAB sigue visible pero algunos widgets pueden estar vacíos o no cargar datos."
           ],
@@ -2808,7 +2822,7 @@
           "title": "1. Compañías",
           "paragraphs": [
             "Administradores → Compañías. Catálogo de compañías B2B con el toggle «incluir OT» para ver también los organismos de tránsito en el mismo listado. Arriba de la tabla está el panel con NIT, Razón social, Estado y Fecha desde/hasta, con «Buscar» y «Limpiar». Además, cada columna con datos tiene un embudo en su encabezado para filtrarla (ver «Tablas: cómo leerlas y moverte entre páginas»); los filtros del panel y los de las columnas se combinan. La primera columna, «Código», muestra el consecutivo de cada compañía (COMP-0001, COMP-0002…); las compañías que ya existían recibieron el suyo según su antigüedad. «Crear compañía»: razón social, NIT, tipo de compañía (normal, Concesión o Marca Blanca) y, para Marca Blanca, dominio propio. El código no se escribe: el sistema asigna el siguiente consecutivo (COMP-0001, COMP-0002…) al guardar. «Activar / Desactivar» cambia el estado con confirmación; una compañía de tipo de sistema no se edita desde aquí.",
-            "Abrir una fila lleva a la ficha completa de la compañía, con 8 pestañas (más «Clientes hijos» y «Marca» si es cabeza de red):"
+            "Abrir una fila lleva a la ficha completa de la compañía, con 8 pestañas, más «Comparendos» si el producto está encendido (y «Clientes hijos» y «Marca» si es cabeza de red):"
           ],
           "bullets": [
             "Productos: enciende o apaga los productos de la suite para la compañía (Trámites, Comparendos, Diagnóstico). El cambio se aplica al instante, sin «Guardar todo», y queda en el historial. Cada producto muestra su estado escrito: Encendido, Apagado o Próximamente.",
@@ -2818,6 +2832,7 @@
             "Mandatarios: el mismo formulario que ve el Administrador de la compañía, con modelo (Persona natural, Persona jurídica o Formato en blanco), forma de firma y vigencia. La lista muestra el modelo y la etiqueta de vigencia (Vigente, Por vencer, Vencido, Inactivo, Aún no vigente; guion en Persona jurídica y Formato en blanco). Tiene buscador por nombre o documento y un embudo en el encabezado de columnas como Mandatario, Documento, Modelo, Vigencia, Validación y Organismos; las acciones de cada fila son íconos (editar, dar de baja o reactivar, eliminar) con su nombre al pasar el mouse. Ver el artículo «Representantes legales y mandatarios» de Administrador de compañía.",
             "Usuarios: usuarios de la compañía con buscador y selectores de perfil, rol y estado arriba, un embudo en cada columna (Nombre, Correo, Perfil, Rol, Estado, Fecha) e «Invitar usuario».",
             "Integraciones externas: la conexión del portal de Persona Natural con la compañía (solo la ve el Super Admin). Se explica en el apartado «5. Integraciones externas de la compañía».",
+            "Comparendos: los NITs que se monitorean y cada cuánto se consultan, para dejar listo el dashboard de la compañía (solo la ve el Super Admin y solo si el producto Comparendos está encendido en «Productos»). Se explica en el apartado «6. Comparendos de la compañía».",
             "Historial de Cambios: quién cambió qué y cuándo, con el campo en lenguaje claro y el valor anterior y el nuevo como etiquetas. «Ver detalle» abre los valores extensos. Arriba hay fechas, tipo de cambio y buscador, que actúan sobre la página cargada. Los embudos de las columnas (Fecha, Campo modificado, Valor anterior, Operador) filtran todo el historial de la compañía, no solo la página que ves; puedes buscar por lo que se ve, por ejemplo «Inicio de sesión» en Campo modificado o «Deshabilitada» en Valor anterior. Si en el rango propio la fecha inicial es posterior a la final, te avisa y no aplica."
           ],
           "callouts": [
@@ -2891,6 +2906,27 @@
               "variant": "info",
               "title": null,
               "text": "Si el listado no carga verás «No se pudieron cargar las conexiones» con la opción de reintentar; si la compañía aún no tiene conexiones, la pestaña te invita a crear la de Persona Natural con «Crear conexión»."
+            }
+          ]
+        },
+        {
+          "id": "comparendos-compania",
+          "title": "6. Comparendos de la compañía",
+          "paragraphs": [
+            "En la ficha de la compañía aparece la pestaña «Comparendos» solo para el Super Admin y solo cuando el producto Comparendos está encendido en la pestaña «Productos»; si lo apagas, la pestaña desaparece. Desde ahí dejas listas las tarjetas del dashboard de Comparendos de la compañía sin salir de Trámites. Tiene dos secciones: «Documentos monitoreados» y «Frecuencia de consulta». Cada una carga por separado: si Comparendos no responde, verás el aviso con «Reintentar» en esa sección y el resto de la ficha sigue funcionando."
+          ],
+          "bullets": [
+            "Documentos monitoreados: tabla con búsqueda (razón social o número), filtro de estado, nombre o razón social, tipo, número, estado (Activo o Inactivo), botón «Acciones» y «Filas por página». «Agregar documento» abre una ventana: elige el tipo de documento (NIT, cédula de ciudadanía, cédula de extranjería, tarjeta de identidad, pasaporte o carné diplomático). Con NIT escribes el número (el dígito de verificación es opcional, el sistema lo calcula) y, si quieres, la razón social; con los demás tipos escribes el número, sin dígito de verificación, y, si quieres, el nombre completo (si lo dejas vacío se toma el que traiga la consulta). Si el documento ya está monitoreado o el dígito de verificación no es válido, se explica en la misma ventana y no pierdes lo escrito.",
+            "Editar un NIT: «Acciones» → «Editar». Puedes cambiar la razón social y el estado; el número no se edita (si está mal, elimínalo y créalo de nuevo). Un NIT inactivo deja de consultarse.",
+            "Eliminar un NIT: «Acciones» → «Eliminar» y confirmar. Desaparece de la tabla y de las tarjetas del dashboard; su historial de comparendos se conserva.",
+            "Frecuencia de consulta: arriba ves un estado general («Consultas activas», «Consultas pausadas» o «Sin configurar») con un resumen y los botones «Pausar» o «Reanudar». Debajo hay una tarjeta por canal con su horario, la última y la próxima consulta y el botón «Editar» (o «Configurar» si aún no tiene nada), que abre una ventana donde eliges proveedor, agenda («A horas fijas» con horas de Colombia en HH:mm, o «Cada cierto tiempo»), días hábiles y si el canal está encendido. Un proveedor no conectado aparece deshabilitado con su motivo.",
+            "Activar y pausar: al guardar un canal encendido, las consultas se activan solas según su agenda. «Pausar» detiene todo hasta «Reanudar», sin tocar los datos. Sin configuración no se consulta nada: no hay una frecuencia por defecto."
+          ],
+          "callouts": [
+            {
+              "variant": "info",
+              "title": null,
+              "text": "Si el listado de documentos está vacío verás «Esta compañía no tiene documentos monitoreados» con la invitación a agregar el primero. La consulta automática solo corre con el producto encendido, la configuración activa y el canal encendido con un proveedor conectado."
             }
           ]
         }

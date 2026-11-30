@@ -138,7 +138,7 @@ public sealed partial class CicloDeIngesta(
             municipiosActivos = await db.MunicipiosFuente.Where(m => m.Activo).Select(m => m.CodigoFuente).ToListAsync(ct).ConfigureAwait(false);
             if (porNit)
             {
-                var nits = await db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.Activo)
+                var nits = await db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => n.Activo && n.EliminadoEn == null)
                     .Where(n => ciclo.TenantIdManual == null || n.TenantId == ciclo.TenantIdManual).ToListAsync(ct).ConfigureAwait(false);
                 monitoreadas = nits.Select(n => new ClaveMonitoreada(n.TenantId, n.Id, null,
                     (n.TipoDocumento == TipoDocumento.NIT ? Nit.Variantes(n.NumeroBase) : [n.NumeroBase])

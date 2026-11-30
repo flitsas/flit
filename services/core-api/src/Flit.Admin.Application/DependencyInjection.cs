@@ -169,6 +169,8 @@ public static class DependencyInjection
 
         // HU #12251 (Feature #12249) — flags de módulos activos del dashboard, sin AdminCompanyPolicy.
         services.AddScoped<GetActiveModulesHandler>();
+        services.AddScoped<Companies.Settings.GetComparendosMetrics.GetComparendosMetricsHandler>(); // HU #14762 (ADR-0094): métricas por NIT de Comparendos
+        services.AddScoped<Companies.Settings.GetComparendosMetrics.GetComparendosNitListingsHandler>(); // HU #14758 (ADR-0094): listados de comparendos y resoluciones por NIT
 
         // HU #10191 — interceptor propiedad vehicular + API whitelist.
         services.AddScoped<IVehicleOwnershipGuard, VehicleOwnershipGuard>();

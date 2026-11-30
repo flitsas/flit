@@ -56,6 +56,10 @@ public static class OidcDefaults
         ["platform.personanatural.leer"] = ServiceAudiences.PersonaNatural,
         // HU #14461 (Épica #14210, ADR-0082): administración del cobro en caja desde el hub del OT (la usa core-api, svc-tramites).
         ["platform.personanatural.caja"] = ServiceAudiences.PersonaNatural,
+        // ADR-0094 (HU #14761, Épica #12553): métricas por NIT de comparendos para el dashboard de Trámites; las atiende core-comparendos (la usa core-api, svc-tramites).
+        ["platform.comparendos.metricas"] = ServiceAudiences.Comparendos,
+        // ADR-0094 (HU #14778, Épica #12553): el SuperAdmin de Trámites administra NITs y agenda de consultas de Comparendos; las atiende core-comparendos (la usa core-api, svc-tramites).
+        ["platform.comparendos.admin"] = ServiceAudiences.Comparendos,
     };
 
     /// <summary>Prefijo de los clientes de servicio (contrato §3, <c>svc-&lt;código&gt;</c>): su <c>sub</c> en el token.</summary>
@@ -105,6 +109,9 @@ public static class ServiceAudiences
     public const string Consultas = "consultas";
     public const string Notificaciones = "notificaciones";
     public const string Tramites = "tramites";
+
+    /// <summary>core-comparendos (Gestión de Comparendos). Mismo código que <c>ServicioSettings.Codigo</c> del servicio.</summary>
+    public const string Comparendos = "comparendos";
 
     /// <summary>core-personanatural (portal de persona natural, ADR-0075). Mismo código que <c>ServicioSettings.Codigo</c> del servicio.</summary>
     public const string PersonaNatural = "personanatural";
