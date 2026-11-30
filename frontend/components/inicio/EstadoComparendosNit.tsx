@@ -87,7 +87,7 @@ function SeccionNit({
                   enlace={Link}
                   icono={icono}
                   className="w-full content-start"
-                  aria-label={`Más información de ${m.businessName}, NIT ${m.nit}: ${formatCOP(valorDe(m))}, ${conteo}`}
+                  aria-label={`Más información de ${m.businessName}, ${m.documentType} ${m.nit}: ${formatCOP(valorDe(m))}, ${conteo}`}
                   etiqueta={
                     <span className="block min-w-0">
                       <span className="block break-words font-semibold leading-tight">{m.businessName}</span>

@@ -142,9 +142,9 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
 
         var r = await ListarAsync(empresa);
 
-        // Sin fila «Sin NIT», sin el NIT eliminado, sin documentos que no son NIT ni NITs de otra empresa;
+        // Sin fila «Sin NIT», sin el NIT eliminado ni NITs de otra empresa (HU #14761: las personas sí tienen tarjeta);
         // el NIT solo desactivado (Activo=false, EliminadoEn=null) conserva su tarjeta.
-        r.Nits.Select(n => n.Nit).Should().BeEquivalentTo(["901000111", "901000444"]);
+        r.Nits.Select(n => n.Nit).Should().BeEquivalentTo(["901000111", "901000444", "1020304050"]);
         r.Nits.Single(n => n.Nit == "901000111").CantidadComparendos.Should().Be(1);
         r.Nits.Single(n => n.Nit == "901000444").CantidadComparendos.Should().Be(1);
     }
@@ -195,6 +195,24 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
             var ex = await FluentActions.Awaiting(() => ListadoAsync(id)).Should().ThrowAsync<RpcException>();
             ex.Which.StatusCode.Should().Be(StatusCode.NotFound, "un NIT eliminado o de otra empresa no tiene tarjeta ni listado");
         }
+    }
+
+    [Fact]
+    public async Task HU14761_TodosLosTiposDeDocumento_UnaCcConComparendosYResolucionesApareceConSuTipo_ElNitSigueConDv()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var cc = Nit(empresa, "1020304050", "PERSONA", dv: 3, tipo: TipoDocumento.CC);
+        var nit = Nit(empresa, "900111222", "ALFA", 7);
+        await GuardarAsync(cc, nit, Comp(empresa, cc.Id, "C-0001", 100m), Comp(empresa, nit.Id, "N-0001", 200m),
+            Resol(empresa, "R-CC", "1020304050", 40m), Resol(empresa, "R-NIT", "900111222", 60m));
+
+        var r = await ListarAsync(empresa);
+
+        var tCc = r.Nits.Single(n => n.NitId == cc.Id.ToString());
+        (tCc.TipoDocumento, tCc.Nit, tCc.CantidadComparendos, tCc.CantidadResoluciones).Should().Be(("CC", "1020304050", 1, 1));
+        var tNit = r.Nits.Single(n => n.NitId == nit.Id.ToString());
+        (tNit.TipoDocumento, tNit.Nit, tNit.CantidadResoluciones).Should().Be(("NIT", "900111222-7", 1));
     }
 
     private static Resolucion Resol(Guid empresa, string numero, string? nit, decimal valor) =>

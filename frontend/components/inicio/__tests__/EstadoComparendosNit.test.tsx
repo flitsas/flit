@@ -30,6 +30,15 @@ describe("EstadoComparendosNit", () => {
     expect(within(res).getAllByRole("listitem")).toHaveLength(2);
   });
 
+  it("HU14761 la tarjeta de una persona muestra su tipo de documento, no «NIT» fijo", async () => {
+    mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [{ ...ALFA, documentType: "CC", nit: "1020304050" }] });
+    render(<EstadoComparendosNit />);
+
+    const tarjeta = await screen.findByTestId("tarjeta-nit-n1");
+    expect(within(tarjeta).getByText("CC 1020304050")).toBeInTheDocument();
+    expect(tarjeta.querySelector("a")?.getAttribute("aria-label")).toContain("CC 1020304050");
+  });
+
   it("HU14764 AC2 la tarjeta muestra razón social, «NIT número», valor en COP sin decimales y total", async () => {
     mocks.fetchComparendosMetrics.mockResolvedValue({ moduleEnabled: true, items: [ALFA] });
     render(<EstadoComparendosNit />);
