@@ -57,7 +57,23 @@ export function changeComparendosConsultas(tenantId: string, accion: "activar" |
   return apiFetch<unknown>(`${base(tenantId)}/consultas/${accion}`, { method: "POST" });
 }
 
-export const TIPOS_DOCUMENTO_NIT = ["NIT", "CC", "CE", "TI", "PA", "CD", "RC", "CV"];
+export const TIPOS_DOCUMENTO_NIT = ["NIT", "CC", "CE", "TI", "PA", "CD"];
+
+/** Nombre de cada tipo (el valor enviado sigue siendo la sigla). NIT queda como sigla; CV y RC no se ofrecen (si ya hay guardados, la tabla muestra la sigla). */
+export const NOMBRE_TIPO_DOCUMENTO: Record<string, string> = {
+  CC: "Cédula de ciudadanía",
+  CE: "Cédula de extranjería",
+  TI: "Tarjeta de identidad",
+  PA: "Pasaporte",
+  CD: "Carné diplomático",
+};
+
+export function etiquetaTipoDocumento(t: string): string {
+  return NOMBRE_TIPO_DOCUMENTO[t] ? `${t} — ${NOMBRE_TIPO_DOCUMENTO[t]}` : t;
+}
+
+/** Tipos cuyo número admite letras (el backend acepta alfanuméricos hasta 15); en los demás, solo dígitos. */
+export const TIPOS_ALFANUMERICOS = ["PA", "CD"];
 
 const MENSAJES: Record<string, string> = {
   YA_MONITOREADO: "Ese NIT ya está monitoreado en esta compañía.",

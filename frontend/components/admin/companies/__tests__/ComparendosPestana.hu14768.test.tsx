@@ -108,7 +108,7 @@ describe("HU14768 AC2 listado de NITs", () => {
     renderTab();
     const tabla = await screen.findByRole("table", { name: /documentos monitoreados de la compañía/i });
     expect(within(tabla).getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
-      "Razón social",
+      "Nombre o razón social",
       "Tipo",
       "Número",
       "Estado",
