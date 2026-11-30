@@ -9,10 +9,10 @@ namespace Flit.Api.Comparendos;
 /// <summary>Sin dirección de core-comparendos: los listados por NIT responden el mismo error controlado que las tarjetas.</summary>
 internal sealed class ComparendosListadosNoConfigurado : IComparendosNitListingsClient
 {
-    public Task<ComparendosNitPage<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default) =>
+    public Task<ComparendosNitPage<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default) =>
         throw new ComparendosUnavailableException($"core-comparendos no está configurado en este ambiente ({ComparendosRemoto.AddressKey}).");
 
-    public Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default) =>
+    public Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default) =>
         throw new ComparendosUnavailableException($"core-comparendos no está configurado en este ambiente ({ComparendosRemoto.AddressKey}).");
 }
 
@@ -24,21 +24,47 @@ internal sealed class ComparendosListadosNoConfigurado : IComparendosNitListings
 internal sealed partial class GrpcComparendosListadosClient(ComparendosService.ComparendosServiceClient client, ILogger<GrpcComparendosListadosClient> logger)
     : IComparendosNitListingsClient
 {
-    public async Task<ComparendosNitPage<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<ComparendosNitPage<NitComparendoItem>> ListComparendosAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default)
     {
         var response = await CallAsync(
             () => client.ListarComparendosPorNitAsync(
-                new ListarComparendosPorNitRequest { NitId = nitId.ToString(), Pagina = page, Tamano = pageSize }, Headers(tenantId), cancellationToken: cancellationToken).ResponseAsync).ConfigureAwait(false);
+                ToRequest(new ListarComparendosPorNitRequest { NitId = nitId.ToString(), Pagina = page, Tamano = pageSize }, filter), Headers(tenantId), cancellationToken: cancellationToken).ResponseAsync).ConfigureAwait(false);
         return Guard(() => MapComparendos(response));
     }
 
-    public async Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, CancellationToken cancellationToken = default)
+    public async Task<ComparendosNitPage<NitResolutionItem>> ListResolutionsAsync(Guid tenantId, Guid nitId, int page, int pageSize, ComparendosNitFilter? filter, CancellationToken cancellationToken = default)
     {
         var response = await CallAsync(
             () => client.ListarResolucionesPorNitAsync(
-                new ListarResolucionesPorNitRequest { NitId = nitId.ToString(), Pagina = page, Tamano = pageSize }, Headers(tenantId), cancellationToken: cancellationToken).ResponseAsync).ConfigureAwait(false);
+                ToRequest(new ListarResolucionesPorNitRequest { NitId = nitId.ToString(), Pagina = page, Tamano = pageSize }, filter), Headers(tenantId), cancellationToken: cancellationToken).ResponseAsync).ConfigureAwait(false);
         return Guard(() => MapResolutions(response));
     }
+
+    private static ListarComparendosPorNitRequest ToRequest(ListarComparendosPorNitRequest request, ComparendosNitFilter? f)
+    {
+        if (f is null)
+            return request;
+        (request.Q, request.Desde, request.Hasta, request.Estado, request.Oficina) = Texts(f);
+        return request;
+    }
+
+    private static ListarResolucionesPorNitRequest ToRequest(ListarResolucionesPorNitRequest request, ComparendosNitFilter? f)
+    {
+        if (f is null)
+            return request;
+        (request.Q, request.Desde, request.Hasta, request.Estado, request.Oficina) = Texts(f);
+        return request;
+    }
+
+    private static (string, string, string, string, string) Texts(ComparendosNitFilter f) =>
+        (f.Q ?? string.Empty,
+         f.From?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
+         f.To?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
+         f.Status ?? string.Empty,
+         f.Office ?? string.Empty);
+
+    private static ComparendosNitFilterOptions Options(OpcionesFiltroNit? o) =>
+        o is null ? ComparendosNitFilterOptions.Empty : new([.. o.Estados], [.. o.Oficinas]);
 
     private static Metadata Headers(Guid tenantId) => new() { { PlatformServiceCallInterceptor.TenantMetadata, tenantId.ToString() } };
 
@@ -51,6 +77,10 @@ internal sealed partial class GrpcComparendosListadosClient(ComparendosService.C
         catch (RpcException ex) when (ex.StatusCode == StatusCode.NotFound)
         {
             throw new ComparendosNitNotFoundException("El NIT no existe para la empresa.", ex);
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.InvalidArgument)
+        {
+            throw new ComparendosInvalidFilterException("core-comparendos rechazó el filtro del listado.", ex);
         }
         catch (RpcException ex) when (ex.StatusCode != StatusCode.Cancelled)
         {
@@ -87,7 +117,7 @@ internal sealed partial class GrpcComparendosListadosClient(ComparendosService.C
             [.. r.Comparendos.Select(c => new NitComparendoItem(
                 Guid.Parse(c.Id, CultureInfo.InvariantCulture), c.Numero, NullIfEmpty(c.FechaImposicion), NullIfEmpty(c.Placa), NullIfEmpty(c.CodigoInfraccion),
                 NullIfEmpty(c.DescripcionInfraccion), NullIfEmpty(c.OrganismoTransito), NullIfEmpty(c.EstadoJuridico), ParseDecimal(c.Valor)))],
-            r.Total, r.Pagina, r.Tamano);
+            r.Total, r.Pagina, r.Tamano, Options(r.OpcionesFiltro));
     }
 
     internal static ComparendosNitPage<NitResolutionItem> MapResolutions(ListarResolucionesPorNitResponse r)
@@ -98,7 +128,7 @@ internal sealed partial class GrpcComparendosListadosClient(ComparendosService.C
             [.. r.Resoluciones.Select(x => new NitResolutionItem(
                 Guid.Parse(x.Id, CultureInfo.InvariantCulture), x.Numero, NullIfEmpty(x.Fecha), NullIfEmpty(x.Tipo), NullIfEmpty(x.NumeroComparendo),
                 NullIfEmpty(x.Secretaria), NullIfEmpty(x.EstadoFuente), string.IsNullOrWhiteSpace(x.Valor) ? null : ParseDecimal(x.Valor)))],
-            r.Total, r.Pagina, r.Tamano);
+            r.Total, r.Pagina, r.Tamano, Options(r.OpcionesFiltro));
     }
 
     private static ComparendosNitHeader Header(MetricasNitCabecera n) =>

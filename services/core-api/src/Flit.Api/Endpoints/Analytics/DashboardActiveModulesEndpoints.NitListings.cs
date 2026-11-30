@@ -16,6 +16,9 @@ public static partial class DashboardActiveModulesEndpoints
     /// <summary>Código estable del 404 cuando el NIT no existe para la empresa.</summary>
     public const string NitNotFoundCode = "nit_not_found";
 
+    /// <summary>Código estable del 400 por fecha inválida o rango invertido en los filtros del listado.</summary>
+    public const string InvalidFilterCode = "invalid_filter";
+
     private static RouteGroupBuilder MapComparendosNitListings(this RouteGroupBuilder group)
     {
         group.MapGet("/comparendos-metrics/{nitId:guid}/comparendos", GetComparendosOfNitAsync)
@@ -52,8 +55,13 @@ public static partial class DashboardActiveModulesEndpoints
         CancellationToken ct,
         [FromQuery] Guid? tenantId = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 10) =>
-        ListNitAsync(httpContext, logger, tenantId, tenant => handler.ListComparendosAsync(tenant, nitId, page, pageSize, ct));
+        [FromQuery] int pageSize = 10,
+        [FromQuery] string? q = null,
+        [FromQuery(Name = "from")] string? fromDate = null,
+        [FromQuery(Name = "to")] string? toDate = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? office = null) =>
+        ListNitAsync(httpContext, logger, tenantId, tenant => handler.ListComparendosAsync(tenant, nitId, page, pageSize, new ComparendosNitFilterQuery(q, fromDate, toDate, status, office), ct));
 
     private static Task<IResult> GetResolutionsOfNitAsync(
         HttpContext httpContext,
@@ -63,8 +71,13 @@ public static partial class DashboardActiveModulesEndpoints
         CancellationToken ct,
         [FromQuery] Guid? tenantId = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 10) =>
-        ListNitAsync(httpContext, logger, tenantId, tenant => handler.ListResolutionsAsync(tenant, nitId, page, pageSize, ct));
+        [FromQuery] int pageSize = 10,
+        [FromQuery] string? q = null,
+        [FromQuery(Name = "from")] string? fromDate = null,
+        [FromQuery(Name = "to")] string? toDate = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? office = null) =>
+        ListNitAsync(httpContext, logger, tenantId, tenant => handler.ListResolutionsAsync(tenant, nitId, page, pageSize, new ComparendosNitFilterQuery(q, fromDate, toDate, status, office), ct));
 
     private static async Task<IResult> ListNitAsync<T>(
         HttpContext httpContext,
@@ -84,6 +97,14 @@ public static partial class DashboardActiveModulesEndpoints
         try
         {
             return Results.Ok(await list(tenant).ConfigureAwait(false));
+        }
+        catch (ComparendosInvalidFilterException ex)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Filtro inválido",
+                detail: ex.Message,
+                extensions: new Dictionary<string, object?> { ["code"] = InvalidFilterCode });
         }
         catch (ComparendosNitNotFoundException)
         {

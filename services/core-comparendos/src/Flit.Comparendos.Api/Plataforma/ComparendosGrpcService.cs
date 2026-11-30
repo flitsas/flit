@@ -45,9 +45,9 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, Se
         ArgumentNullException.ThrowIfNull(context);
         var nitId = Identificador(request.NitId);
         var empresa = PlatformServiceCaller.From(context).TenantId;
-        var p = await listados.ComparendosAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken).ConfigureAwait(false)
+        var p = await listados.ComparendosAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken, Filtro(request.Q, request.Desde, request.Hasta, request.Estado, request.Oficina)).ConfigureAwait(false)
             ?? throw NoEncontrado();
-        var respuesta = new ListarComparendosPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano };
+        var respuesta = new ListarComparendosPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano, OpcionesFiltro = Opciones(p.Opciones) };
         respuesta.Comparendos.AddRange(p.Items.Select(c => new ComparendoNit
         {
             Id = c.Id.ToString(),
@@ -69,9 +69,9 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, Se
         ArgumentNullException.ThrowIfNull(context);
         var nitId = Identificador(request.NitId);
         var empresa = PlatformServiceCaller.From(context).TenantId;
-        var p = await listados.ResolucionesAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken).ConfigureAwait(false)
+        var p = await listados.ResolucionesAsync(empresa, nitId, request.Pagina, request.Tamano, context.CancellationToken, Filtro(request.Q, request.Desde, request.Hasta, request.Estado, request.Oficina)).ConfigureAwait(false)
             ?? throw NoEncontrado();
-        var respuesta = new ListarResolucionesPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano };
+        var respuesta = new ListarResolucionesPorNitResponse { Nit = Cabecera(p.NitId, p.TipoDocumento, p.Nit, p.RazonSocial), Total = p.Total, Pagina = p.Pagina, Tamano = p.Tamano, OpcionesFiltro = Opciones(p.Opciones) };
         respuesta.Resoluciones.AddRange(p.Items.Select(r => new ResolucionNit
         {
             Id = r.Id.ToString(),
@@ -84,6 +84,20 @@ internal sealed class ComparendosGrpcService(ServicioMetricasPorNit metricas, Se
             Valor = r.Valor is { } v ? Decimal(v) : string.Empty,
         }));
         return respuesta;
+    }
+
+    private static FiltroListadoNit Filtro(string q, string desde, string hasta, string estado, string oficina)
+    {
+        var (filtro, error) = FiltroListadoNit.Interpretar(q, desde, hasta, estado, oficina);
+        return filtro ?? throw new RpcException(new Status(StatusCode.InvalidArgument, error ?? "Filtro inválido."));
+    }
+
+    private static OpcionesFiltroNit Opciones(OpcionesFiltro o)
+    {
+        var r = new OpcionesFiltroNit();
+        r.Estados.AddRange(o.Estados);
+        r.Oficinas.AddRange(o.Oficinas);
+        return r;
     }
 
     private static Guid Identificador(string texto) =>
