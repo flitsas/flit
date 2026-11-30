@@ -81,9 +81,12 @@ public sealed class ServicioListadosPorNit(ComparendosDb db)
             .Where(i => i.Id == nitId && i.TenantId == tenantId && i.EliminadoEn == null)
             .Select(i => new { i.Id, i.TipoDocumento, i.NumeroBase, i.DigitoVerificacion, i.NombreTitular })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        return n is null
-            ? null
-            : new NitVigente(n.Id, n.TipoDocumento, n.NumeroBase, ServicioMetricasPorNit.Numero(n.TipoDocumento, n.NumeroBase, n.DigitoVerificacion), n.NombreTitular);
+        if (n is null)
+            return null;
+        var titular = n.NombreTitular;
+        if (string.IsNullOrWhiteSpace(titular))
+            titular = (await ServicioMetricasPorNit.NombresDeComparendosAsync(db, tenantId, [n.Id], ct).ConfigureAwait(false)).GetValueOrDefault(n.Id);
+        return new NitVigente(n.Id, n.TipoDocumento, n.NumeroBase, ServicioMetricasPorNit.Numero(n.TipoDocumento, n.NumeroBase, n.DigitoVerificacion), titular);
     }
 
     public async Task<PaginaPorNit<FilaComparendoNit>?> ComparendosAsync(Guid tenantId, Guid nitId, int pagina, int tamano, CancellationToken ct, FiltroListadoNit? filtro = null)

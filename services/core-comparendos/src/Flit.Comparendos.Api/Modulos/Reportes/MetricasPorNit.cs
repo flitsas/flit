@@ -68,6 +68,23 @@ public sealed class ServicioMetricasPorNit(ComparendosDb db, IFuenteResoluciones
     internal static string Numero(TipoDocumento tipo, string numeroBase, short? dv) =>
         tipo == TipoDocumento.NIT && dv is { } d ? $"{numeroBase}-{d.ToString(CultureInfo.InvariantCulture)}" : numeroBase;
 
+    /// <summary>
+    /// Solo lectura: para las identificaciones sin razón social registrada, el nombre del infractor/titular del comparendo más
+    /// reciente que trajo la consulta. Las resoluciones no guardan nombre, así que no hay otra fuente; sin dato, no hay entrada.
+    /// </summary>
+    internal static async Task<Dictionary<Guid, string>> NombresDeComparendosAsync(ComparendosDb db, Guid tenantId, IReadOnlyCollection<Guid> nitIds, CancellationToken ct)
+    {
+        if (nitIds.Count == 0)
+            return [];
+        var filas = await db.Comparendos.AsNoTracking()
+            .Where(c => c.TenantId == tenantId && c.IdentificacionMonitoreadaId != null && nitIds.Contains(c.IdentificacionMonitoreadaId.Value)
+                && c.NombreInfractor != null && c.NombreInfractor.Trim() != "")
+            .OrderByDescending(c => c.CreadoEn)
+            .Select(c => new { Nit = c.IdentificacionMonitoreadaId!.Value, c.NombreInfractor })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return filas.GroupBy(f => f.Nit).ToDictionary(g => g.Key, g => g.First().NombreInfractor!.Trim());
+    }
+
     public async Task<List<FilaMetricasNit>> ListarAsync(Guid tenantId, CancellationToken ct)
     {
         var nits = await db.IdentificacionesMonitoreadas.AsNoTracking()
@@ -85,6 +102,8 @@ public sealed class ServicioMetricasPorNit(ComparendosDb db, IFuenteResoluciones
             .Select(g => new { Nit = g.Key, Valor = g.Sum(c => c.ValorTotal ?? 0), Cantidad = g.Count() })
             .ToDictionaryAsync(x => x.Nit, ct).ConfigureAwait(false);
         var deResoluciones = await resoluciones.ResumenPorNitAsync(tenantId, ct).ConfigureAwait(false);
+        var sinNombre = nits.Where(n => string.IsNullOrWhiteSpace(n.NombreTitular)).Select(n => n.Id).ToList();
+        var nombres = await NombresDeComparendosAsync(db, tenantId, sinNombre, ct).ConfigureAwait(false);
 
         return [.. nits
             .Select(n =>
@@ -92,7 +111,8 @@ public sealed class ServicioMetricasPorNit(ComparendosDb db, IFuenteResoluciones
                 totales.TryGetValue(n.Id, out var t);
                 deResoluciones.TryGetValue(n.Id, out var r);
                 return new FilaMetricasNit(
-                    n.Id, n.TipoDocumento, Numero(n.TipoDocumento, n.NumeroBase, n.DigitoVerificacion), n.NombreTitular,
+                    n.Id, n.TipoDocumento, Numero(n.TipoDocumento, n.NumeroBase, n.DigitoVerificacion),
+                    string.IsNullOrWhiteSpace(n.NombreTitular) ? nombres.GetValueOrDefault(n.Id) : n.NombreTitular,
                     t?.Valor ?? 0m, t?.Cantidad ?? 0, r?.Valor ?? 0m, r?.Cantidad ?? 0);
             })
             .OrderByDescending(m => m.ValorComparendos).ThenBy(m => m.Nit, StringComparer.Ordinal)];
