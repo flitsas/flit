@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Identificadores;
 using Flit.Comparendos.Grpc.V1;
 using FluentAssertions;
 using Grpc.Core;
@@ -99,7 +100,9 @@ public sealed class ComparendosAdminGrpcTests(ApiConProductos api) : IClassFixtu
         var duplicado = await CrearNitAsync(empresa, numero);
         (duplicado.Estado, duplicado.Cuerpo.GetProperty("code").GetString()).Should().Be((409, "YA_MONITOREADO"));
 
-        var dv = await CrearNitAsync(empresa, $"{NitNuevo()}-0");
+        // DV siempre distinto del correcto (antes «-0» acertaba ~1 de cada 11 veces y el test fallaba al azar).
+        var baseConDvMalo = NitNuevo();
+        var dv = await CrearNitAsync(empresa, $"{baseConDvMalo}-{(Nit.DigitoVerificacion(baseConDvMalo) + 1) % 10}");
         (dv.Estado, dv.Cuerpo.GetProperty("code").GetString()).Should().Be((422, "DV_INVALIDO"));
 
         var invalido = await CrearNitAsync(empresa, "abc");
