@@ -18,24 +18,30 @@ public sealed record FilaResolucionNit(
 public sealed record OpcionesFiltro(IReadOnlyList<string> Estados, IReadOnlyList<string> Oficinas);
 
 /// <summary>Filtros opcionales de un listado por NIT (HU #14758). Todos se combinan con AND; las fechas son inclusivas.</summary>
-public sealed record FiltroListadoNit(string? Texto = null, DateOnly? Desde = null, DateOnly? Hasta = null, string? Estado = null, string? Oficina = null)
+public sealed record FiltroListadoNit(string? Texto = null, DateOnly? Desde = null, DateOnly? Hasta = null, IReadOnlyList<string>? Estados = null, IReadOnlyList<string>? Oficinas = null)
 {
     /// <summary>Carácter de escape de los patrones ILIKE.</summary>
     public const string Escape = "\\";
 
     /// <summary>Interpreta los textos de la petición; devuelve el mensaje de error si una fecha es inválida o <c>desde</c> es mayor que <c>hasta</c>.</summary>
-    public static (FiltroListadoNit? Filtro, string? Error) Interpretar(string? texto, string? desde, string? hasta, string? estado, string? oficina)
+    public static (FiltroListadoNit? Filtro, string? Error) Interpretar(string? texto, string? desde, string? hasta, IEnumerable<string>? estados, IEnumerable<string>? oficinas)
     {
         if (!Fecha(desde, out var d1) || !Fecha(hasta, out var h1))
             return (null, "Las fechas deben tener el formato yyyy-MM-dd.");
         if (d1 > h1)
             return (null, "La fecha desde no puede ser mayor que la fecha hasta.");
-        return (new FiltroListadoNit(Limpio(texto), d1, h1, Limpio(estado), Limpio(oficina)), null);
+        return (new FiltroListadoNit(Limpio(texto), d1, h1, Lista(estados), Lista(oficinas)), null);
     }
 
     internal string? PatronTexto => Texto is null
         ? null
         : "%" + Texto.Replace(Escape, Escape + Escape, StringComparison.Ordinal).Replace("%", Escape + "%", StringComparison.Ordinal).Replace("_", Escape + "_", StringComparison.Ordinal) + "%";
+
+    private static List<string>? Lista(IEnumerable<string>? v)
+    {
+        var l = v?.Select(x => x?.Trim() ?? string.Empty).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        return l is { Count: > 0 } ? l : null;
+    }
 
     private static string? Limpio(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
@@ -100,10 +106,10 @@ public sealed class ServicioListadosPorNit(ComparendosDb db)
             q = q.Where(x => x.C.FechaImposicion >= desde);
         if (filtro?.Hasta is { } hasta)
             q = q.Where(x => x.C.FechaImposicion <= hasta);
-        if (filtro?.Estado is { } estado)
-            q = q.Where(x => x.C.EstadoFuente == estado);
-        if (filtro?.Oficina is { } oficina)
-            q = q.Where(x => x.Oficina == oficina);
+        if (filtro?.Estados is { } sel)
+            q = q.Where(x => sel.Contains(x.C.EstadoFuente!));
+        if (filtro?.Oficinas is { } selOf)
+            q = q.Where(x => selOf.Contains(x.Oficina!));
 
         var total = await q.CountAsync(ct).ConfigureAwait(false);
         var filas = await q.OrderBy(x => x.C.FechaImposicion == null).ThenByDescending(x => x.C.FechaImposicion).ThenBy(x => x.C.Numero).Skip((pagina - 1) * tamano).Take(tamano)
@@ -130,10 +136,10 @@ public sealed class ServicioListadosPorNit(ComparendosDb db)
             q = q.Where(r => r.FechaResolucion >= desde);
         if (filtro?.Hasta is { } hasta)
             q = q.Where(r => r.FechaResolucion <= hasta);
-        if (filtro?.Estado is { } estado)
-            q = q.Where(r => r.EstadoFuente == estado);
-        if (filtro?.Oficina is { } oficina)
-            q = q.Where(r => r.Secretaria == oficina);
+        if (filtro?.Estados is { } sel)
+            q = q.Where(r => sel.Contains(r.EstadoFuente!));
+        if (filtro?.Oficinas is { } selOf)
+            q = q.Where(r => selOf.Contains(r.Secretaria!));
 
         var total = await q.CountAsync(ct).ConfigureAwait(false);
         var filas = await q.OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Skip((pagina - 1) * tamano).Take(tamano)
