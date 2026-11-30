@@ -37,6 +37,9 @@ describe("HU #14409 AC6 — manual del Super Admin", () => {
       "Representantes legales",
       "Mandatarios",
       "Usuarios",
+      // HU #14768: pestaña condicional (solo Super Admin y con el producto encendido); el párrafo la cuenta aparte
+      // («con 8 pestañas, más «Comparendos»…»).
+      "Comparendos",
       "Historial de Cambios",
     ]);
   });
