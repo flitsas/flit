@@ -83,7 +83,7 @@ describe("ListadoPorNit", () => {
     render(<ListadoPorNit listado="comparendos" nitId="n1" tenantId="t-1" />);
     await screen.findByTestId("listado-nit-encabezado");
 
-    const nav = screen.getByRole("navigation", { name: "Listados del NIT" });
+    const nav = screen.getByRole("navigation", { name: "Listados del documento" });
     expect(within(nav).getByRole("link", { name: "Comparendos" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Resoluciones" })).toHaveAttribute(
       "href",
@@ -103,7 +103,7 @@ describe("ListadoPorNit", () => {
     render(<ListadoPorNit listado="comparendos" nitId="n1" />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Comparendos no está disponible/);
     fireEvent.click(screen.getByRole("button", { name: /Reintentar/ }));
-    expect(await screen.findByText("Este NIT no tiene comparendos.")).toBeInTheDocument();
+    expect(await screen.findByText("Este documento no tiene comparendos.")).toBeInTheDocument();
     expect(mocks.comparendos).toHaveBeenCalledTimes(3);
   });
 
@@ -127,7 +127,7 @@ describe("ListadoPorNit", () => {
     mocks.comparendos.mockRejectedValue(new ApiError(404, "x"));
     render(<ListadoPorNit listado="comparendos" nitId="otro" />);
 
-    expect(await screen.findByText(/No encontramos este NIT/)).toBeInTheDocument();
+    expect(await screen.findByText(/No encontramos este documento/)).toBeInTheDocument();
   });
 
   it("HU14759 AC1 SuperAdmin: manda tenantId y pagina de 10 en 10 desde el servidor", async () => {

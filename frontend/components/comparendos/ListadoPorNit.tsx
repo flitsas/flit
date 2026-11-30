@@ -35,7 +35,7 @@ import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 const SIN_DATO = "—";
 const MSG_SIN_ACCESO = "Tu cuenta no tiene acceso a este listado.";
 const MSG_SIN_PRODUCTO = "Comparendos aún no está disponible para tu cuenta.";
-const MSG_NO_ENCONTRADO = "No encontramos este NIT. Vuelve al inicio y elígelo de nuevo.";
+const MSG_NO_ENCONTRADO = "No encontramos este documento. Vuelve al inicio y elígelo de nuevo.";
 const MSG_NO_DISPONIBLE = "Comparendos no está disponible por ahora. Intenta de nuevo en unos minutos.";
 const MSG_ERROR = "No se pudo cargar el listado.";
 
@@ -225,7 +225,7 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
       <ModuleTitle
         title={titulo}
         ilustracion={iconoModulo}
-        subtitle={esComparendos ? "Comparendos del NIT, con su valor y estado legal." : "Resoluciones del NIT y el comparendo del que nacen."}
+        subtitle={esComparendos ? "Comparendos del documento, con su valor y estado legal." : "Resoluciones del documento y el comparendo del que nacen."}
       />
       {cabecera && (
         <div
@@ -246,7 +246,7 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
           </p>
         </div>
       )}
-      <nav className={PESTANAS_LISTA_CLS} aria-label="Listados del NIT">
+      <nav className={PESTANAS_LISTA_CLS} aria-label="Listados del documento">
         {pestanas.map((p) => (
           <Link
             key={p.id}
@@ -303,13 +303,13 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
           emptyMessage={
             filtros.hayFiltros
               ? "Ningún registro coincide con los filtros."
-              : `Este NIT no tiene ${esComparendos ? "comparendos" : "resoluciones"}.`
+              : `Este documento no tiene ${esComparendos ? "comparendos" : "resoluciones"}.`
           }
           errorMessage={error}
           onRetry={reintentar}
         >
           <DataTable<Fila>
-            ariaLabel={`${titulo} del NIT`}
+            ariaLabel={`${titulo} del documento`}
             columns={columnas}
             rows={datos?.items ?? []}
             getRowKey={(f) => f.id}
