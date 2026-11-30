@@ -40,26 +40,15 @@ public static class MonitoreoEndpoints
         g.MapGet("/nits", ListarNits).RequirePermiso(Permisos.MonitoreoVer);
         g.MapPost("/nits", CrearNit).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapPatch("/nits/{id:guid}", CambiarNit).RequirePermiso(Permisos.MonitoreoGestionar);
-        g.MapDelete("/nits/{id:guid}", EliminarNit).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapGet("/placas", ListarPlacas).RequirePermiso(Permisos.MonitoreoVer);
         g.MapPost("/placas", CrearPlacas).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapGet("/placas/plantilla", PlantillaPlacas).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapPost("/placas/archivo", CargarPlacas).RequirePermiso(Permisos.MonitoreoGestionar).DisableAntiforgery();
         g.MapPatch("/placas/{id:guid}", CambiarPlaca).RequirePermiso(Permisos.MonitoreoGestionar);
         g.MapGet("/{tipo}/{id:guid}/historial", Historial).RequirePermiso(Permisos.MonitoreoVer);
-
-        // HU #14767: el Admin FLIT gestiona los NITs de una empresa cliente sin depender de ella.
-        var admin = api.MapGroup("/admin/empresas/{empresa:guid}/monitoreo/nits").RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
-        admin.MapGet("", ListarNitsAdmin);
-        admin.MapPost("", CrearNitAdmin);
-        admin.MapPatch("/{id:guid}", CambiarNitAdmin);
-        admin.MapDelete("/{id:guid}", EliminarNitAdmin);
     }
 
-    private static async Task<IResult> ListarNitsAdmin(Guid empresa, string? buscar, bool? activo, UsuarioActual usuario, ComparendosDb db, CancellationToken ct) =>
-        await ListarNits(empresa, buscar, activo, usuario, db, ct).ConfigureAwait(false);
-
-    // HU #14778: la misma lógica del Admin FLIT, internal para que la atienda también el gRPC de Trámites (ComparendosAdminGrpcService).
+    // HU #14778: la lógica de administración de NITs, internal para que la atienda el gRPC de Trámites (ComparendosAdminGrpcService).
     internal static async Task<IResult> CrearNitAdmin(Guid empresa, NuevoNit pedido, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, IProductosHabilitados productos, CancellationToken ct)
     {
         if (!await productos.ComparendosHabilitadoAsync(empresa, ct).ConfigureAwait(false))
@@ -72,9 +61,6 @@ public static class MonitoreoEndpoints
 
     internal static async Task<IResult> EliminarNitAdmin(Guid empresa, Guid id, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
         await EliminarNitDe(empresa, id, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
-
-    private static async Task<IResult> EliminarNit(Guid id, UsuarioActual usuario, ComparendosDb db, Auditoria auditoria, Reloj reloj, CancellationToken ct) =>
-        await EliminarNitDe(usuario.EmpresaOperacion(), id, usuario, db, auditoria, reloj, ct).ConfigureAwait(false);
 
     /// <summary>
     /// Baja lógica (HU #14767): el NIT queda inactivo y con fecha de eliminación; deja de consultarse y de listarse, y los comparendos
