@@ -52,10 +52,15 @@ public static class AdminPlataformaDrFlitEndpoints
         [FromServices] IDrFlitPlatformSettingsAdminService service,
         CancellationToken ct)
     {
+        // Sin actor identificable no se persiste el cambio: se perdería quién lo hizo en la auditoría.
+        var userId = ResolveUserId(user);
+        if (userId is null)
+            return Results.Json(new { error = "actor_not_resolved" }, statusCode: StatusCodes.Status403Forbidden);
+
         var (status, view) = await service
             .UpdateAsync(
                 new UpdateDrFlitPlatformSettingsRequest(request.UiEnabled, request.RowVersion),
-                ResolveUserId(user),
+                userId,
                 ct)
             .ConfigureAwait(false);
 

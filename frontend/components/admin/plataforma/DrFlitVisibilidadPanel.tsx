@@ -10,6 +10,7 @@ import {
   putDrFlitPlatformSettings,
   type DrFlitPlatformSettings,
 } from "@/lib/api/admin-plataforma-dr-flit";
+import { ApiError } from "@/lib/api/types";
 
 type Estado = "loading" | "error" | "ready" | "saving";
 
@@ -60,6 +61,14 @@ export function DrFlitVisibilidadPanel() {
       } catch (err) {
         setErrorMsg(interpretarErrorDrFlitSettings(err));
         setEstado("error");
+        if (err instanceof ApiError && err.status === 409) {
+          // Estado viejo: se refresca para poder reintentar sin recargar la página.
+          try {
+            setSettings(await getDrFlitPlatformSettings());
+          } catch {
+            /* se conserva el mensaje del 409 */
+          }
+        }
       }
     },
     [settings],

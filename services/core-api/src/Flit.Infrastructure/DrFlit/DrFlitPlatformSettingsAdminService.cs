@@ -56,7 +56,20 @@ internal sealed class DrFlitPlatformSettingsAdminService : IDrFlitPlatformSettin
         row.UpdatedAt = DateTimeOffset.UtcNow;
         row.UpdatedBy = userId;
 
-        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Otro SuperAdmin guardó entre la lectura y la escritura: 409, no 500.
+            await AuditAsync(userId, AuditVocabulary.Results.Failure, "row_version_conflict", ct).ConfigureAwait(false);
+            return (DrFlitPlatformSettingsWriteStatus.Conflict, null);
+        }
+
+        // row_version lo incrementa el trigger tr_dr_flit_settings_row_version en la BD, no EF:
+        // sin releer, la vista devolvería la versión anterior y el siguiente PUT daría 409 falso.
+        await _db.Entry(row).ReloadAsync(ct).ConfigureAwait(false);
         await AuditAsync(userId, AuditVocabulary.Results.Success, null, ct).ConfigureAwait(false);
 
         return (DrFlitPlatformSettingsWriteStatus.Ok, ToView(row));
