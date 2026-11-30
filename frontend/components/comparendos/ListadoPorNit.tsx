@@ -26,7 +26,8 @@ import type {
   ResolucionNitItem,
 } from "@/lib/api/types";
 import { decodeJwtPayload, isOtUser } from "@/lib/auth/jwt";
-import { rutaInicio, rutaListadoNit, type ListadoNit } from "@/lib/comparendos/destinos";
+import { listMyApps, type MyApp } from "@/lib/api/platform";
+import { baseComparendos, rutaInicio, rutaListadoNit, urlDetalleComparendo, type ListadoNit } from "@/lib/comparendos/destinos";
 import { formatCOP } from "@/lib/format/currency";
 import { formatDateOnly } from "@/lib/format/date-only";
 import { condicionesAParams, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
@@ -52,8 +53,33 @@ const truncado = (v: string | null | undefined) => (
 
 const ESPERA_BUSQUEDA_MS = 300;
 
-const COLUMNAS_COMPARENDOS: DataTableColumn<ComparendoNitItem>[] = [
-  { key: "numero", header: "Número", render: (c) => <span className="font-semibold">{c.number}</span> },
+/** Con acceso a la suite de Comparendos el número abre el detalle en pestaña nueva; sin acceso es texto (HU #14765). */
+function columnasComparendos(base: string | null): DataTableColumn<ComparendoNitItem>[] {
+  return [
+    {
+      key: "numero",
+      header: "Número",
+      render: (c) =>
+        base ? (
+          <a
+            href={urlDetalleComparendo(base, c.id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Ver el comparendo ${c.number} en Comparendos (pestaña nueva)`}
+            className="inline-flex items-center gap-1 font-semibold text-flit-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+          >
+            {c.number}
+            <span aria-hidden="true">↗</span>
+          </a>
+        ) : (
+          <span className="font-semibold">{c.number}</span>
+        ),
+    },
+    ...COLUMNAS_COMPARENDOS_RESTO,
+  ];
+}
+
+const COLUMNAS_COMPARENDOS_RESTO: DataTableColumn<ComparendoNitItem>[] = [
   { key: "fecha", header: "Fecha", render: (c) => fecha(c.imposedOn) },
   { key: "placa", header: "Placa", render: (c) => texto(c.plate) },
   {
@@ -154,6 +180,20 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
   }, [paramsClave]);
   const params = useMemo(() => JSON.parse(claveAplicada) as Record<string, string>, [claveAplicada]);
 
+  // me/apps una sola vez (HU #14765): con Comparendos habilitado el número abre su detalle; si falla, texto.
+  const [apps, setApps] = useState<MyApp[] | null>(null);
+  useEffect(() => {
+    if (esOt) return;
+    let vigente = true;
+    listMyApps()
+      .then((lista) => vigente && setApps(lista))
+      .catch(() => vigente && setApps(null));
+    return () => {
+      vigente = false;
+    };
+  }, [esOt]);
+  const baseApp = baseComparendos(apps);
+
   const reintentar = useCallback(() => setReloadKey((k) => k + 1), []);
 
   useEffect(() => {
@@ -181,7 +221,7 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
 
   const cabecera: ComparendosNitCabecera | null | undefined = datos?.nit;
   const total = datos?.total ?? 0;
-  const columnas = (esComparendos ? COLUMNAS_COMPARENDOS : COLUMNAS_RESOLUCIONES) as DataTableColumn<Fila>[];
+  const columnas = (esComparendos ? columnasComparendos(baseApp) : COLUMNAS_RESOLUCIONES) as DataTableColumn<Fila>[];
   const iconoModulo = esComparendos ? "comparendos" : "documentos";
 
   const volver = (
