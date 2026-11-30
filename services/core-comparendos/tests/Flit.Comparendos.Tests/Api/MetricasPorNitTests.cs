@@ -173,6 +173,31 @@ public sealed class MetricasPorNitTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Fact]
+    public async Task HU14761_SinRazonSocial_UsaElNombreDelTitularDelComparendo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = await EmpresaAsync(api);
+        var sin = Nit(empresa, "900888111", null, 1);
+        var vacio = Nit(empresa, "900888222", "  ");
+        var con = Nit(empresa, "900888333", "REGISTRADA S.A.S.");
+        var ninguno = Nit(empresa, "900888444", null);
+        await GuardarAsync(sin, vacio, con, ninguno,
+            Comp(empresa, sin.Id, "N-0001", 10m, c => { c.NombreInfractor = "TITULAR ANTIGUO"; c.CreadoEn = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero); }),
+            Comp(empresa, sin.Id, "N-0002", 10m, c => c.NombreInfractor = "TITULAR RECIENTE"),
+            Comp(empresa, vacio.Id, "N-0003", 10m, c => c.NombreInfractor = "OTRO TITULAR"),
+            Comp(empresa, con.Id, "N-0004", 10m, c => c.NombreInfractor = "NOMBRE DEL COMPARENDO"));
+
+        var r = await ListarAsync(empresa);
+
+        r.Nits.Single(n => n.NitId == sin.Id.ToString()).RazonSocial.Should().Be("TITULAR RECIENTE");
+        r.Nits.Single(n => n.NitId == vacio.Id.ToString()).RazonSocial.Should().Be("OTRO TITULAR");
+        r.Nits.Single(n => n.NitId == con.Id.ToString()).RazonSocial.Should().Be("REGISTRADA S.A.S.", "la registrada se respeta");
+        r.Nits.Single(n => n.NitId == ninguno.Id.ToString()).RazonSocial.Should().BeEmpty();
+        var listado = await api.ClienteGrpc().ListarComparendosPorNitAsync(new ListarComparendosPorNitRequest { NitId = sin.Id.ToString() }, Cabeceras(api.TokenServicio(), empresa), cancellationToken: Ct);
+        listado.Nit.RazonSocial.Should().Be("TITULAR RECIENTE");
+    }
+
+    [Fact]
     public async Task HU14758_TarjetaYListado_CuentanLoMismo()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
