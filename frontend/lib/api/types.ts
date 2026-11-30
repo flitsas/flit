@@ -610,6 +610,13 @@ export interface ComparendosNitListado<T> {
   total: number;
   page?: number;
   pageSize?: number;
+  /** Opciones de los selectores «Estado» y «Organismo / Secretaría» (valores existentes del NIT). */
+  filterOptions?: ComparendosNitFilterOptions;
+}
+
+export interface ComparendosNitFilterOptions {
+  statuses: string[];
+  offices: string[];
 }
 
 /** Productividad de un radicador en el periodo (RF07). */

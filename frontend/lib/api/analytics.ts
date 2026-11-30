@@ -154,6 +154,26 @@ export interface ComparendosNitListadoParams {
   tenantId?: string;
   page: number;
   pageSize: number;
+  /** Texto: número o placa (comparendos) / número o comparendo de origen (resoluciones). */
+  q?: string;
+  /** Rango de fechas `YYYY-MM-DD`; una fecha inválida responde 400 `invalid_filter`. */
+  from?: string;
+  to?: string;
+  status?: string;
+  office?: string;
+}
+
+function queryListadoNit(params: ComparendosNitListadoParams) {
+  return {
+    tenantId: params.tenantId,
+    page: params.page,
+    pageSize: params.pageSize,
+    q: params.q || undefined,
+    from: params.from || undefined,
+    to: params.to || undefined,
+    status: params.status || undefined,
+    office: params.office || undefined,
+  };
 }
 
 /**
@@ -167,7 +187,7 @@ export function fetchComparendosDeNit(
 ): Promise<ComparendosNitListado<ComparendoNitItem>> {
   return apiFetch<ComparendosNitListado<ComparendoNitItem>>(
     `${base}/comparendos-metrics/${encodeURIComponent(nitId)}/comparendos`,
-    { query: { tenantId: params.tenantId, page: params.page, pageSize: params.pageSize }, signal },
+    { query: queryListadoNit(params), signal },
   );
 }
 
@@ -179,7 +199,7 @@ export function fetchResolucionesDeNit(
 ): Promise<ComparendosNitListado<ResolucionNitItem>> {
   return apiFetch<ComparendosNitListado<ResolucionNitItem>>(
     `${base}/comparendos-metrics/${encodeURIComponent(nitId)}/resoluciones`,
-    { query: { tenantId: params.tenantId, page: params.page, pageSize: params.pageSize }, signal },
+    { query: queryListadoNit(params), signal },
   );
 }
 
