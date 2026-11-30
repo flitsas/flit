@@ -26,12 +26,19 @@ public static class AdminIdentityVigencia
     /// <summary>Hubo validación pero ya no sirve (aprobada vencida, rechazada o expirada) ⇒ RENOVAR.</summary>
     public const string Expired = "expired";
 
+    /// <summary>
+    /// HU #14788 — SOLO mandatarios: la identidad se aprobó pero la vigencia por rango del mandatario terminó. No se renueva con otra
+    /// validación: vuelve a contar al ampliar el rango. Distinto de <see cref="Expired"/>, que sigue significando «hubo validación
+    /// que ya no sirve (enlace vencido, rechazada) ⇒ RENOVAR».
+    /// </summary>
+    public const string IdentityExpired = "identity_expired";
+
     /// <summary>Nunca se validó ⇒ ENVIAR por primera vez.</summary>
     public const string None = "none";
 
-    /// <param name="Status">Uno de <see cref="Valid"/>/<see cref="Pending"/>/<see cref="Expired"/>/<see cref="None"/>.</param>
+    /// <param name="Status">Uno de <see cref="Valid"/>/<see cref="Pending"/>/<see cref="Expired"/>/<see cref="IdentityExpired"/>/<see cref="None"/>.</param>
     /// <param name="ValidUntil">
-    /// Hasta cuándo es válida; solo se informa cuando <paramref name="Status"/> es <see cref="Valid"/>.
+    /// Hasta cuándo es válida; solo se informa cuando <paramref name="Status"/> es <see cref="Valid"/> o <see cref="IdentityExpired"/>.
     /// <c>null</c> en una aprobada sin caducidad registrada (vigente indefinidamente).
     /// </param>
     public readonly record struct Resultado(string Status, DateTimeOffset? ValidUntil);
