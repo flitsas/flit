@@ -3,7 +3,7 @@
 // HU #14768 (Feature #14766, Épica #12553) AC2-AC4 — NITs monitoreados de la compañía, en la pestaña «Comparendos» de la
 // ficha. Tabla con el modelo de Trámites (razón social, tipo, número, estado, botón «Acciones», «Filas por página»), alta
 // y edición en modal normal y eliminación con confirmación. Con ellos se arman las tarjetas del dashboard de Comparendos.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { useToast } from "@/components/admin/Toast";
@@ -14,6 +14,7 @@ import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import { Modal } from "@/components/atom/Modal";
 import { StatusBadge } from "@/components/atom/StatusBadge";
+import { TablaFiltrosBar } from "@/components/atom/TablaFiltrosBar";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import { PnButton } from "@/components/admin/plataforma/persona-natural/pn-componentes";
 import {
@@ -24,8 +25,22 @@ import {
   TIPOS_DOCUMENTO_NIT,
   updateComparendosNit,
 } from "@/lib/api/admin-comparendos";
-import type { ComparendosNit } from "@/lib/api/types";
+import type { ComparendosNit, ComparendosNitsFiltro } from "@/lib/api/types";
+import { condicionesAParams, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 import { HINT_CLS, INPUT_CLS, LABEL_CLS } from "./estilos";
+
+const COLUMNAS_FILTRO: ColumnaFiltro[] = [
+  {
+    id: "activo",
+    label: "Estado",
+    tipo: "seleccion",
+    opciones: [
+      { value: "true", label: "Activo" },
+      { value: "false", label: "Inactivo" },
+    ],
+  },
+];
 
 /** Alta (sin `editando`) o edición (razón social y estado; el número no se edita). */
 function FormularioNit({
@@ -158,12 +173,29 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
   const [busy, setBusy] = useState(false);
   const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
   const pg = usePaginacion("companies.ComparendosNitsSection");
+  const { setPage } = pg;
+  const filtros = useTablaFiltros({ columnas: COLUMNAS_FILTRO, onCambio: () => setPage(1) });
+  const { condicionesTotales, busqueda } = filtros;
+  const filtroClave = useMemo(() => {
+    const p = condicionesAParams(condicionesTotales, COLUMNAS_FILTRO, busqueda, { busquedaParam: "buscar" });
+    // Los dos estados marcados equivalen a «todos»: no se filtra.
+    const activo = p.activo === "true" ? true : p.activo === "false" ? false : undefined;
+    return JSON.stringify({ buscar: p.buscar, activo });
+  }, [condicionesTotales, busqueda]);
+  // El texto se espera un instante para no pedir en cada tecla.
+  const [claveAplicada, setClaveAplicada] = useState(filtroClave);
+  useEffect(() => {
+    const t = setTimeout(() => setClaveAplicada(filtroClave), 300);
+    return () => clearTimeout(t);
+  }, [filtroClave]);
+  const filtro = useMemo(() => JSON.parse(claveAplicada) as ComparendosNitsFiltro, [claveAplicada]);
+  const hayConsulta = Boolean(filtro.buscar) || filtro.activo !== undefined;
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
       setStatus("loading");
       try {
-        const list = await listComparendosNits(tenantId, {}, signal);
+        const list = await listComparendosNits(tenantId, filtro, signal);
         if (signal?.aborted) return;
         setItems(list);
         setStatus(list.length === 0 ? "empty" : "ready");
@@ -173,7 +205,7 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
         setStatus("error");
       }
     },
-    [tenantId],
+    [tenantId, filtro],
   );
 
   useEffect(() => {
@@ -214,7 +246,12 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
   ];
 
   const columns: DataTableColumn<ComparendosNit>[] = [
-    { key: "titular", header: "Razón social", render: (n) => n.nombreTitular ?? "—" },
+    { key: "titular", header: "Razón social", render: (n) => (
+        <span className="block max-w-[20rem] truncate" title={n.nombreTitular ?? undefined}>
+          {n.nombreTitular ?? "—"}
+        </span>
+      ),
+    },
     { key: "tipo", header: "Tipo", render: (n) => n.tipoDocumento },
     { key: "numero", header: "Número", render: (n) => <span className="font-semibold">{n.numero}</span> },
     {
@@ -244,12 +281,20 @@ export function ComparendosNitsSection({ tenantId }: { tenantId: string }) {
         <CreateButton label="Agregar NIT" icon={iconoComo("mas")} onClick={() => setFormulario({ nit: null })} />
       </div>
 
+      <TablaFiltrosBar
+        filtros={filtros}
+        buscador={{ placeholder: "Razón social o número", ariaLabel: "Buscar NIT por razón social o número" }}
+      />
       {status === "loading" ? (
         <CarLoaderModal label="Cargando NITs…" />
       ) : (
         <UiStateBoundary
           status={status}
-          emptyMessage="Esta compañía no tiene NITs monitoreados. Agrega el primero con «Agregar NIT»."
+          emptyMessage={
+            hayConsulta
+              ? "Ningún NIT coincide con los filtros."
+              : "Esta compañía no tiene NITs monitoreados. Agrega el primero con «Agregar NIT»."
+          }
           errorMessage={errorMessage}
           onRetry={() => void load()}
         >
