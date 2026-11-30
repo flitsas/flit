@@ -86,6 +86,17 @@ public sealed class AdminPlataformaDrFlitEndpointTests : IClassFixture<AdminPlat
     }
 
     [Fact]
+    public async Task AC2_Put_Admin_SinActorIdentificable_403_YNoPersiste()
+    {
+        var body = new StringContent("""{"uiEnabled":true,"rowVersion":3}""", Encoding.UTF8, "application/json");
+        var response = await Cliente(Token("SuperAdmin", sub: "no-es-guid")).PutAsync(AdminRuta, body, Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await Raiz(response)).GetProperty("error").GetString().Should().Be("actor_not_resolved");
+        await _factory.Service.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default, default);
+    }
+
+    [Fact]
     public async Task AC1_Get_Ui_Autenticado_200_UiEnabled()
     {
         _factory.Service.GetUiEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
@@ -118,11 +129,11 @@ public sealed class AdminPlataformaDrFlitEndpointTests : IClassFixture<AdminPlat
         return JsonDocument.Parse(json).RootElement;
     }
 
-    private static string Token(string role, bool conTenant = false)
+    private static string Token(string role, bool conTenant = false, string? sub = null)
     {
         var claims = new List<Claim>
         {
-            new("sub", UsuarioId.ToString()),
+            new("sub", sub ?? UsuarioId.ToString()),
             new("role", role),
             new("role_code", role),
         };
