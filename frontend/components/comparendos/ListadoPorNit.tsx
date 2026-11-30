@@ -13,7 +13,9 @@ import { CarLoaderModal } from "@/components/atom/CarLoader";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import { ModuleTitle } from "@/components/atom/modules/ModuleTitle";
+import { TablaFiltrosBar } from "@/components/atom/TablaFiltrosBar";
 import { usePaginacion } from "@/components/atom/usePaginacion";
+import { EstadoChip } from "@/components/comparendos/EstadoChip";
 import { fetchComparendosDeNit, fetchResolucionesDeNit } from "@/lib/api/analytics";
 import { getToken } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
@@ -27,6 +29,8 @@ import { decodeJwtPayload, isOtUser } from "@/lib/auth/jwt";
 import { rutaInicio, rutaListadoNit, type ListadoNit } from "@/lib/comparendos/destinos";
 import { formatCOP } from "@/lib/format/currency";
 import { formatDateOnly } from "@/lib/format/date-only";
+import { condicionesAParams, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 
 const SIN_DATO = "—";
 const MSG_SIN_ACCESO = "Tu cuenta no tiene acceso a este listado.";
@@ -39,6 +43,15 @@ const texto = (v: string | null | undefined) => (v && v.trim() ? v : SIN_DATO);
 const fecha = (v: string | null | undefined) => formatDateOnly(v) || SIN_DATO;
 const valor = (v: number | null | undefined) => (v == null ? SIN_DATO : formatCOP(v));
 
+/** Texto largo en una línea; el valor completo queda en `title`. */
+const truncado = (v: string | null | undefined) => (
+  <span className="block max-w-[16rem] truncate" title={v && v.trim() ? v : undefined}>
+    {texto(v)}
+  </span>
+);
+
+const ESPERA_BUSQUEDA_MS = 300;
+
 const COLUMNAS_COMPARENDOS: DataTableColumn<ComparendoNitItem>[] = [
   { key: "numero", header: "Número", render: (c) => <span className="font-semibold">{c.number}</span> },
   { key: "fecha", header: "Fecha", render: (c) => fecha(c.imposedOn) },
@@ -46,10 +59,10 @@ const COLUMNAS_COMPARENDOS: DataTableColumn<ComparendoNitItem>[] = [
   {
     key: "infraccion",
     header: "Infracción",
-    render: (c) => texto([c.infractionCode, c.infractionDescription].filter(Boolean).join(" - ")),
+    render: (c) => truncado([c.infractionCode, c.infractionDescription].filter(Boolean).join(" - ")),
   },
-  { key: "organismo", header: "Organismo", render: (c) => texto(c.transitOffice) },
-  { key: "estado", header: "Estado legal", render: (c) => texto(c.legalStatus) },
+  { key: "organismo", header: "Organismo", render: (c) => truncado(c.transitOffice) },
+  { key: "estado", header: "Estado legal", render: (c) => <EstadoChip estado={c.legalStatus} /> },
   { key: "valor", header: "Valor", align: "right", render: (c) => valor(c.value) },
 ];
 
@@ -57,8 +70,8 @@ const COLUMNAS_RESOLUCIONES: DataTableColumn<ResolucionNitItem>[] = [
   { key: "numero", header: "Número", render: (r) => <span className="font-semibold">{r.number}</span> },
   { key: "fecha", header: "Fecha", render: (r) => fecha(r.date) },
   { key: "comparendo", header: "Comparendo de origen", render: (r) => texto(r.sourceComparendoNumber) },
-  { key: "secretaria", header: "Secretaría", render: (r) => texto(r.secretaria) },
-  { key: "estado", header: "Estado", render: (r) => texto(r.sourceStatus) },
+  { key: "secretaria", header: "Secretaría", render: (r) => truncado(r.secretaria) },
+  { key: "estado", header: "Estado", render: (r) => <EstadoChip estado={r.sourceStatus} /> },
   { key: "valor", header: "Valor", align: "right", render: (r) => valor(r.value) },
 ];
 
@@ -92,6 +105,55 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
   const [error, setError] = useState(MSG_ERROR);
   const [sinAcceso, setSinAcceso] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [opciones, setOpciones] = useState<{ statuses: string[]; offices: string[] }>({ statuses: [], offices: [] });
+
+  const columnasFiltro = useMemo<ColumnaFiltro[]>(
+    () => [
+      { id: "fecha", label: "Fecha", tipo: "fecha", paramDesde: "from", paramHasta: "to" },
+      {
+        id: "status",
+        label: esComparendos ? "Estado legal" : "Estado",
+        tipo: "seleccion",
+        opciones: opciones.statuses.map((v) => ({ value: v, label: v })),
+      },
+      {
+        id: "office",
+        label: esComparendos ? "Organismo" : "Secretaría",
+        tipo: "seleccion",
+        opciones: opciones.offices.map((v) => ({ value: v, label: v })),
+      },
+    ],
+    [esComparendos, opciones],
+  );
+  const filtros = useTablaFiltros({ columnas: columnasFiltro, periodoColumnaId: "fecha", onCambio: () => setPage(1) });
+  const { condicionesTotales, busqueda } = filtros;
+  const paramsFiltro = useMemo(
+    () => condicionesAParams(condicionesTotales, columnasFiltro, busqueda, { busquedaParam: "q" }),
+    [condicionesTotales, columnasFiltro, busqueda],
+  );
+  const chips = useMemo(() => {
+    const lista: { id: string; etiqueta: string; texto: string }[] = [];
+    if (busqueda.trim()) lista.push({ id: "q", etiqueta: "Búsqueda", texto: `Búsqueda: «${busqueda.trim()}»` });
+    for (const c of condicionesTotales) {
+      const col = columnasFiltro.find((x) => x.id === c.columnaId);
+      if (!col) continue;
+      let detalle = "";
+      if (c.tipo === "seleccion") detalle = c.valores.join(", ");
+      else if (c.tipo === "fecha") detalle = c.desde && c.hasta ? `${c.desde} a ${c.hasta}` : c.desde ? `desde ${c.desde}` : `hasta ${c.hasta}`;
+      else detalle = c.texto;
+      lista.push({ id: c.columnaId, etiqueta: col.label, texto: `${col.label}: ${detalle}` });
+    }
+    return lista;
+  }, [busqueda, condicionesTotales, columnasFiltro]);
+  // El texto se espera un instante para no pedir en cada tecla; lo demás se aplica al momento.
+  const paramsClave = JSON.stringify(paramsFiltro);
+  const [claveAplicada, setClaveAplicada] = useState(paramsClave);
+  useEffect(() => {
+    const t = setTimeout(() => setClaveAplicada(paramsClave), ESPERA_BUSQUEDA_MS);
+    return () => clearTimeout(t);
+  }, [paramsClave]);
+  const params = useMemo(() => JSON.parse(claveAplicada) as Record<string, string>, [claveAplicada]);
+
   const reintentar = useCallback(() => setReloadKey((k) => k + 1), []);
 
   useEffect(() => {
@@ -100,10 +162,11 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga async: el resto de setState ocurre tras el await
     setStatus("loading");
     const pedir = esComparendos ? fetchComparendosDeNit : fetchResolucionesDeNit;
-    (pedir(nitId, { tenantId, page, pageSize }, controller.signal) as Promise<ComparendosNitListado<Fila>>)
+    (pedir(nitId, { tenantId, page, pageSize, ...params }, controller.signal) as Promise<ComparendosNitListado<Fila>>)
       .then((res) => {
         if (controller.signal.aborted) return;
         setDatos(res);
+        if (res.filterOptions) setOpciones(res.filterOptions);
         setStatus(res.items.length === 0 ? "empty" : "ready");
       })
       .catch((err: unknown) => {
@@ -114,7 +177,7 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
         setStatus("error");
       });
     return () => controller.abort();
-  }, [esOt, esComparendos, nitId, tenantId, page, pageSize, reloadKey]);
+  }, [esOt, esComparendos, nitId, tenantId, page, pageSize, params, reloadKey]);
 
   const cabecera: ComparendosNitCabecera | null | undefined = datos?.nit;
   const total = datos?.total ?? 0;
@@ -195,12 +258,53 @@ export function ListadoPorNit({ listado, nitId, tenantId }: Props) {
           </Link>
         ))}
       </nav>
+      <TablaFiltrosBar
+        filtros={filtros}
+        buscador={{
+          placeholder: esComparendos ? "Número o placa" : "Número o comparendo de origen",
+        }}
+      />
+      {chips.length > 0 && (
+        <ul className="flex flex-wrap items-center gap-1.5" aria-label="Filtros activos" data-testid="listado-nit-chips">
+          {chips.map((c) => (
+            <li
+              key={c.id}
+              className="inline-flex items-center gap-1 rounded-full border border-flit-brand/40 bg-flit-brand/10 py-1 pl-3 pr-1 text-xs font-semibold text-flit-brand-ink"
+            >
+              <span className="max-w-[16rem] truncate" title={c.texto}>
+                {c.texto}
+              </span>
+              <button
+                type="button"
+                onClick={() => (c.id === "q" ? filtros.setBusqueda("") : filtros.quitarColumna(c.id))}
+                aria-label={`Quitar filtro ${c.etiqueta}`}
+                className="min-h-6 rounded-full px-1.5 text-sm leading-none opacity-60 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+          <li>
+            <button
+              type="button"
+              onClick={filtros.limpiar}
+              className="min-h-9 rounded-xl px-2 text-xs font-semibold text-flit-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+            >
+              Limpiar
+            </button>
+          </li>
+        </ul>
+      )}
       {status === "loading" ? (
         <CarLoaderModal label={`Cargando ${esComparendos ? "comparendos" : "resoluciones"}…`} />
       ) : (
         <UiStateBoundary
           status={status}
-          emptyMessage={`Este NIT no tiene ${esComparendos ? "comparendos" : "resoluciones"}.`}
+          emptyMessage={
+            filtros.hayFiltros
+              ? "Ningún registro coincide con los filtros."
+              : `Este NIT no tiene ${esComparendos ? "comparendos" : "resoluciones"}.`
+          }
           errorMessage={error}
           onRetry={reintentar}
         >
