@@ -54,7 +54,6 @@ const ILUSTRACION: Record<string, Ilustracion> = {
   configuracion: "configuracion",
   administracion: "seguridad",
   bandeja: "comparendos",
-  resoluciones: "documentos",
   ocr: "documentos",
   "dp-lotes": "notificaciones",
   pagos: "pagos",
@@ -92,7 +91,6 @@ function conIlustracion(item: NavItem): NavItem {
 export function comparendosNav(caps: Capacidades): NavCatalog {
   const items: NavItem[] = [
     { key: "bandeja", label: "Bandeja", href: "/bandeja", section: "operacion", icon: iconoComo("radicacion"), permission: P.bandejaVer },
-    { key: "resoluciones", label: "Resoluciones", href: "/resoluciones", section: "operacion", icon: ICONO_DOCUMENTO, permission: P.bandejaVer },
     ...(caps.ocr ? [{ key: "ocr", label: "Paquetes OCR", href: "/ocr", section: "operacion", icon: ICONO_DOCUMENTO, permission: P.ocrVer }] : []),
     ...(caps.derechosPeticion
       ? [{ key: "dp-lotes", label: "Envíos masivos de DP", href: "/dp/lotes", section: "operacion", icon: iconoComo("radicacion"), permission: P.dpEnviarMasivo }]
