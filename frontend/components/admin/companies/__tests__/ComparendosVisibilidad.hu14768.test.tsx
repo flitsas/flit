@@ -111,3 +111,17 @@ describe("HU14768 AC1 visibilidad de la pestaña", () => {
     expect(screen.queryByRole("tab", { name: "Comparendos" })).not.toBeInTheDocument();
   });
 });
+
+describe("Aviso de compañía sin configuración", () => {
+  it("no aparece en la pestaña Comparendos y sigue apareciendo en las que dependen de «Guardar todo»", async () => {
+    const ue = userEvent.setup();
+    companias.fetchTenantSettings.mockResolvedValue(null);
+    platform.listTenantProducts.mockResolvedValue([producto("comparendos", true)]);
+    render(<AdminCompanyDetailPage />);
+    await ue.click(await screen.findByRole("tab", { name: "Comparendos" }));
+    expect(await screen.findByText("panel-comparendos-compania-1")).toBeInTheDocument();
+    expect(screen.queryByText(/aún no tiene configuración/i)).not.toBeInTheDocument();
+    await ue.click(screen.getByRole("tab", { name: "Productos" }));
+    expect(await screen.findByText(/aún no tiene configuración/i)).toBeInTheDocument();
+  });
+});

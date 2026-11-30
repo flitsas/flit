@@ -10,7 +10,7 @@ export function ComparendosTab({ tenantId }: { tenantId: string }) {
   return (
     <div className="flex flex-col gap-8">
       <p className="text-sm text-muted-foreground">
-        Dos pasos: indica qué NITs se consultan y cada cuánto. Las tarjetas del dashboard de la compañía se llenan con
+        Indica qué NITs se consultan y cada cuánto. Las tarjetas del dashboard de la compañía se llenan con
         el resultado.
       </p>
       <ComparendosNitsSection tenantId={tenantId} />

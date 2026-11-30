@@ -232,54 +232,80 @@ describe("HU14768 AC4 eliminar NIT", () => {
 });
 
 describe("HU14768 AC5 frecuencia de consulta", () => {
-  it("HU14768 AC5: sin configuración no hay valor por defecto: sin horas no se puede guardar y no se puede activar", async () => {
-    const ue = userEvent.setup();
+  const configurado = (extra: Partial<ComparendosConsultasVista["canales"][number]> = {}) =>
+    canal({ configurado: true, encendido: true, horas: ["07:00"], proveedor: "verifik", ...extra });
+  const abrir = async (ue: ReturnType<typeof userEvent.setup>, nombre: RegExp) => {
+    const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
+    await ue.click(await within(frecuencia).findByRole("button", { name: nombre }));
+    return screen.findByRole("dialog");
+  };
+
+  it("sin configurar: estado general «Sin configurar», tarjeta con «Configurar» y sin botón de pausa", async () => {
     renderTab();
     const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
-    await within(frecuencia).findByText("Consulta por NIT");
-    expect(within(frecuencia).getByText("Sin activar")).toBeInTheDocument();
-    expect(within(frecuencia).getByRole("button", { name: /activar consultas/i })).toBeDisabled();
+    expect(await within(frecuencia).findAllByText("Sin configurar")).toHaveLength(2);
+    expect(within(frecuencia).getByRole("button", { name: /configurar consulta por nit/i })).toBeInTheDocument();
+    expect(within(frecuencia).queryByRole("button", { name: /^(pausar|reanudar)$/i })).not.toBeInTheDocument();
+  });
 
-    // Elegir proveedor y encender sin horas: avisa y no deja guardar.
-    await ue.selectOptions(within(frecuencia).getByLabelText(/proveedor/i), "verifik");
-    await ue.click(within(frecuencia).getByRole("switch", { name: /consultar este canal/i }));
-    expect(within(frecuencia).getByText(/agrega al menos una hora/i)).toBeInTheDocument();
-    expect(within(frecuencia).getByRole("button", { name: /guardar canal/i })).toBeDisabled();
+  it("resumen general y por canal: «Consultas activas», horario legible, Última y Próxima", async () => {
+    vi.mocked(getComparendosConsultas).mockResolvedValue(
+      vista({
+        estado: "Activa",
+        canales: [
+          configurado({ horas: ["07:00", "13:00"], ultimaConsulta: "2026-11-30T13:00:00+00:00", ultimoResultado: "Exitoso", proximaConsulta: "2026-12-01T07:00:00" }),
+          canal({ canal: "placa", etiqueta: "Consulta por placa", configurado: true, encendido: false, modo: "Intervalo", intervaloMinutos: 60, desde: "07:00", hasta: "18:00", soloDiasHabiles: false, proveedor: "verifik" }),
+        ],
+      }),
+    );
+    renderTab();
+    const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
+    expect(await within(frecuencia).findByText("Consultas activas")).toBeInTheDocument();
+    expect(within(frecuencia).getByText(/^Consulta por NIT a las 07:00 y 13:00, solo días hábiles$/)).toBeInTheDocument();
+    expect(within(frecuencia).getByText(/A las 07:00 y 13:00 · solo días hábiles/)).toBeInTheDocument();
+    expect(within(frecuencia).getByText(/Última: 30\/11\/2026 08:00 · Exitosa · Próxima: 01\/12\/2026 07:00/)).toBeInTheDocument();
+    expect(within(frecuencia).getByText("Encendido")).toBeInTheDocument();
+    expect(within(frecuencia).getByText("Apagado")).toBeInTheDocument();
+    expect(within(frecuencia).getByText(/Cada 60 min de 07:00 a 18:00 · todos los días/)).toBeInTheDocument();
+    expect(within(frecuencia).getByText(/Última: nunca · Próxima: —/)).toBeInTheDocument();
+  });
+
+  it("el modal abre con «Guardar» deshabilitado sin cambios y sin horas no deja guardar", async () => {
+    const ue = userEvent.setup();
+    renderTab();
+    const dialog = await abrir(ue, /configurar consulta por nit/i);
+    const guardar = within(dialog).getByRole("button", { name: /^guardar$/i });
+    expect(guardar).toBeDisabled();
+    await ue.selectOptions(within(dialog).getByLabelText(/proveedor/i), "verifik");
+    await ue.click(within(dialog).getByRole("switch", { name: /consultar este canal/i }));
+    expect(within(dialog).getByText(/agrega al menos una hora/i)).toBeInTheDocument();
+    expect(guardar).toBeDisabled();
     expect(saveComparendosCanal).not.toHaveBeenCalled();
   });
 
-  it("HU14768 AC5: valida el formato HH:mm de la hora", async () => {
+  it("valida el formato HH:mm de la hora", async () => {
     const ue = userEvent.setup();
     renderTab();
-    const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
-    await within(frecuencia).findByText("Consulta por NIT");
-    await ue.type(within(frecuencia).getByLabelText(/nueva hora/i), "25:99");
-    await ue.click(within(frecuencia).getByRole("button", { name: /agregar hora/i }));
-    expect(within(frecuencia).getByText(/escribe la hora como hh:mm/i)).toBeInTheDocument();
+    const dialog = await abrir(ue, /configurar consulta por nit/i);
+    await ue.type(within(dialog).getByLabelText(/nueva hora/i), "25:99");
+    await ue.click(within(dialog).getByRole("button", { name: /agregar hora/i }));
+    expect(within(dialog).getByText(/escribe la hora como hh:mm/i)).toBeInTheDocument();
   });
 
-  it("HU14768 AC5: guarda el canal con su agenda y, tras confirmar, activa las consultas", async () => {
+  it("guardar un canal encendido con las consultas sin activar las activa en el mismo paso", async () => {
     const ue = userEvent.setup();
     vi.mocked(saveComparendosCanal).mockResolvedValue({});
     vi.mocked(changeComparendosConsultas).mockResolvedValue({});
     renderTab();
-    const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
-    await within(frecuencia).findByText("Consulta por NIT");
+    const dialog = await abrir(ue, /configurar consulta por nit/i);
+    await ue.selectOptions(within(dialog).getByLabelText(/proveedor/i), "verifik");
+    await ue.type(within(dialog).getByLabelText(/nueva hora/i), "7:00");
+    await ue.click(within(dialog).getByRole("button", { name: /agregar hora/i }));
+    await ue.click(within(dialog).getByRole("switch", { name: /consultar este canal/i }));
+    vi.mocked(getComparendosConsultas).mockResolvedValue(vista({ estado: "Activa", canales: [configurado()] }));
+    await ue.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
 
-    await ue.selectOptions(within(frecuencia).getByLabelText(/proveedor/i), "verifik");
-    await ue.type(within(frecuencia).getByLabelText(/nueva hora/i), "7:00");
-    await ue.click(within(frecuencia).getByRole("button", { name: /agregar hora/i }));
-    expect(within(frecuencia).getByText("07:00")).toBeInTheDocument();
-    await ue.click(within(frecuencia).getByRole("switch", { name: /consultar este canal/i }));
-
-    vi.mocked(getComparendosConsultas).mockResolvedValue(
-      vista({
-        canales: [
-          canal({ configurado: true, encendido: true, horas: ["07:00"], proveedor: "verifik", proximaConsulta: "2026-12-01T07:00:00" }),
-        ],
-      }),
-    );
-    await ue.click(within(frecuencia).getByRole("button", { name: /guardar canal/i }));
+    await waitFor(() => expect(changeComparendosConsultas).toHaveBeenCalledWith(TENANT, "activar"));
     expect(saveComparendosCanal).toHaveBeenCalledWith(TENANT, "nit", {
       encendido: true,
       proveedor: "verifik",
@@ -290,63 +316,72 @@ describe("HU14768 AC5 frecuencia de consulta", () => {
       hasta: null,
       soloDiasHabiles: true,
     });
-    expect(await screen.findByText("Consulta por NIT: guardado.")).toBeInTheDocument();
-    expect(await within(frecuencia).findByText(/01\/12\/2026 07:00/)).toBeInTheDocument();
-
-    vi.mocked(getComparendosConsultas).mockResolvedValue(
-      vista({ estado: "Activa", activadaEn: "2026-11-30T10:00:00Z", canales: [canal({ configurado: true, encendido: true, horas: ["07:00"], proveedor: "verifik" })] }),
-    );
-    await ue.click(within(frecuencia).getByRole("button", { name: /activar consultas/i }));
-    const dialog = await screen.findByRole("dialog", { name: /¿activar las consultas\?/i });
-    expect(within(dialog).getByText(/1 canal encendido/i)).toBeInTheDocument();
-    expect(changeComparendosConsultas).not.toHaveBeenCalled();
-    await ue.click(within(dialog).getByRole("button", { name: /sí, activar/i }));
-    expect(changeComparendosConsultas).toHaveBeenCalledWith(TENANT, "activar");
-    expect(await within(frecuencia).findByText("Activa")).toBeInTheDocument();
-    expect(within(frecuencia).getByRole("button", { name: /pausar consultas/i })).toBeInTheDocument();
+    expect(await screen.findByText("Canal guardado y consultas activadas.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(await screen.findByText("Consultas activas")).toBeInTheDocument();
   });
 
-  it("HU14768 AC5: se puede pausar con confirmación", async () => {
+  it("guardar con las consultas ya activas no vuelve a activarlas", async () => {
+    const ue = userEvent.setup();
+    vi.mocked(saveComparendosCanal).mockResolvedValue({});
+    vi.mocked(getComparendosConsultas).mockResolvedValue(vista({ estado: "Activa", canales: [configurado()] }));
+    renderTab();
+    const dialog = await abrir(ue, /editar consulta por nit/i);
+    await ue.type(within(dialog).getByLabelText(/nueva hora/i), "09:00");
+    await ue.click(within(dialog).getByRole("button", { name: /agregar hora/i }));
+    await ue.click(within(dialog).getByRole("button", { name: /^guardar$/i }));
+    expect(await screen.findByText("Canal guardado.")).toBeInTheDocument();
+    expect(changeComparendosConsultas).not.toHaveBeenCalled();
+  });
+
+  it("si no queda ningún canal encendido con las consultas activas, sugiere pausar", async () => {
+    vi.mocked(getComparendosConsultas).mockResolvedValue(vista({ estado: "Activa", canales: [configurado({ encendido: false })] }));
+    renderTab();
+    expect(await screen.findByText(/no queda ningún canal encendido/i)).toBeInTheDocument();
+  });
+
+  it("se puede pausar y reanudar desde el estado general", async () => {
     const ue = userEvent.setup();
     vi.mocked(changeComparendosConsultas).mockResolvedValue({});
-    vi.mocked(getComparendosConsultas).mockResolvedValue(
-      vista({ estado: "Activa", canales: [canal({ configurado: true, encendido: true, horas: ["07:00"], proveedor: "verifik" })] }),
-    );
+    vi.mocked(getComparendosConsultas).mockResolvedValue(vista({ estado: "Activa", canales: [configurado()] }));
     renderTab();
     const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
-    await ue.click(await within(frecuencia).findByRole("button", { name: /pausar consultas/i }));
-    const dialog = await screen.findByRole("dialog", { name: /¿pausar las consultas\?/i });
-    await ue.click(within(dialog).getByRole("button", { name: /sí, pausar/i }));
+    const pausar = await within(frecuencia).findByRole("button", { name: /^pausar$/i });
+    vi.mocked(getComparendosConsultas).mockResolvedValue(vista({ estado: "Pausada", canales: [configurado()] }));
+    await ue.click(pausar);
     expect(changeComparendosConsultas).toHaveBeenCalledWith(TENANT, "pausar");
+    expect(await within(frecuencia).findByText("Consultas pausadas")).toBeInTheDocument();
+
+    vi.mocked(getComparendosConsultas).mockResolvedValue(vista({ estado: "Activa", canales: [configurado()] }));
+    await ue.click(within(frecuencia).getByRole("button", { name: /^reanudar$/i }));
+    expect(changeComparendosConsultas).toHaveBeenCalledWith(TENANT, "activar");
+    expect(await within(frecuencia).findByText("Consultas activas")).toBeInTheDocument();
   });
 
-  it("«Última» es «nunca» si solo hubo un ciclo manual, y con consulta muestra fecha y resultado", async () => {
+  it("«Última» es «nunca» si solo hubo un ciclo manual", async () => {
     vi.mocked(getComparendosConsultas).mockResolvedValue(
-      vista({ canales: [canal({ ultimaConsulta: null, ultimoResultado: "Exitoso" })] }),
+      vista({ canales: [configurado({ ultimaConsulta: null, ultimoResultado: "Exitoso" })] }),
     );
-    const { unmount } = renderTab();
+    renderTab();
     const f1 = await screen.findByRole("region", { name: /frecuencia de consulta/i });
     expect(await within(f1).findByText(/Última: nunca · Próxima: —/)).toBeInTheDocument();
-    unmount();
+  });
 
+  it("proveedor no conectado: no se elige y se explica por qué; el simulado se ve como «Simulado (pruebas)»", async () => {
+    const ue = userEvent.setup();
     vi.mocked(getComparendosConsultas).mockResolvedValue(
       vista({
-        canales: [
-          canal({ ultimaConsulta: "2026-11-30T13:00:00+00:00", ultimoResultado: "Exitoso", proximaConsulta: "2026-12-01T08:00:00-05:00" }),
+        proveedores: [
+          { clave: "sim", nombre: "Verifik Simulado", canales: ["nit"], conectado: true, motivo: null },
+          { clave: "otro", nombre: "Otro", canales: ["nit"], conectado: false, motivo: "Sin credenciales" },
         ],
       }),
     );
     renderTab();
-    const f2 = await screen.findByRole("region", { name: /frecuencia de consulta/i });
-    expect(await within(f2).findByText(/Última: 30\/11\/2026 08:00 · Exitosa · Próxima: 01\/12\/2026 08:00/)).toBeInTheDocument();
-  });
-
-  it("HU14768 AC5: un proveedor no conectado no se puede elegir y se explica por qué", async () => {
-    renderTab();
-    const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
-    await within(frecuencia).findByText("Consulta por NIT");
-    expect(within(frecuencia).getByRole("option", { name: /otro \(no conectado\)/i })).toBeDisabled();
-    expect(within(frecuencia).getByText(/sin credenciales/i)).toBeInTheDocument();
+    const dialog = await abrir(ue, /configurar consulta por nit/i);
+    expect(within(dialog).getByRole("option", { name: "Simulado (pruebas)" })).toBeEnabled();
+    expect(within(dialog).getByRole("option", { name: /otro \(no conectado\)/i })).toBeDisabled();
+    expect(within(dialog).getByText(/sin credenciales/i)).toBeInTheDocument();
   });
 });
 
@@ -386,19 +421,5 @@ describe("HU14768 AC6 estados de UI", () => {
     expect(await within(frecuencia).findByText(/comparendos no responde/i)).toBeInTheDocument();
     await ue.click(within(frecuencia).getByRole("button", { name: /reintentar/i }));
     expect(await within(frecuencia).findByText("Consulta por NIT")).toBeInTheDocument();
-  });
-
-  it("«Guardar canal» está deshabilitado mientras no haya cambios en ese canal", async () => {
-    const ue = userEvent.setup();
-    renderTab();
-    const frecuencia = await screen.findByRole("region", { name: /frecuencia de consulta/i });
-    await within(frecuencia).findByText("Consulta por NIT");
-    const guardar = within(frecuencia).getByRole("button", { name: /guardar canal/i });
-    expect(guardar).toBeDisabled();
-    await ue.selectOptions(within(frecuencia).getByLabelText(/proveedor/i), "verifik");
-    await ue.click(within(frecuencia).getByRole("switch", { name: /consultar este canal/i }));
-    // Con cambios pero incompletos (sin horas) sigue sin dejar guardar; el aviso explica por qué.
-    expect(within(frecuencia).getByText(/agrega al menos una hora/i)).toBeInTheDocument();
-    expect(guardar).toBeDisabled();
   });
 });

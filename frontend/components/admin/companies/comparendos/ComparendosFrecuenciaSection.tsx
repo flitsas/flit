@@ -21,10 +21,11 @@ import {
   agregarHora,
   cuerpoCanal,
   erroresCanal,
-  ESTADO_CONSULTAS,
   formDeCanal,
   horaColombia,
+  horarioCanal,
   INTERVALO_MINIMO,
+  nombreProveedor,
   proveedoresDelCanal,
   ultimaConsultaTexto,
   type FormCanal,
@@ -80,72 +81,33 @@ function Horas({ horas, onCambio }: { horas: string[]; onCambio: (h: string[]) =
   );
 }
 
-function Canal({
-  tenantId,
+function FormularioCanal({
   canal,
+  f,
+  cambiar,
   proveedores,
-  onGuardado,
 }: {
-  tenantId: string;
   canal: ComparendosCanal;
+  f: FormCanal;
+  cambiar: (p: Partial<FormCanal>) => void;
   proveedores: ComparendosProveedor[];
-  onGuardado: () => void;
 }) {
-  const toast = useToast();
-  const base = formDeCanal(canal);
-  const clave = JSON.stringify(base);
-  const [form, setForm] = useState<{ base: string; valores: FormCanal } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const f = form && form.base === clave ? form.valores : base;
-  const cambiar = (parcial: Partial<FormCanal>) => setForm({ base: clave, valores: { ...f, ...parcial } });
   const opciones = proveedoresDelCanal(proveedores, canal.canal);
-  const errores = erroresCanal(f, proveedores, canal.canal);
-  const sucio = JSON.stringify(f) !== clave;
   const idBase = `comparendos-canal-${canal.canal}`;
-
-  async function guardar() {
-    setBusy(true);
-    setError(null);
-    try {
-      await saveComparendosCanal(tenantId, canal.canal, cuerpoCanal(f));
-      setForm(null);
-      toast.show(`${canal.etiqueta}: guardado.`, "success");
-      onGuardado();
-    } catch (e) {
-      setError(comparendosErrorMessage(e, "No se pudo guardar el canal."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
-    <fieldset className="flex flex-col gap-3 border-t border-border pt-4 first:border-t-0 first:pt-0">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <legend className="text-sm font-semibold text-flit-primary">{canal.etiqueta}</legend>
-          <span className={HINT_CLS}>
-            Última: {ultimaConsultaTexto(canal)} · Próxima: {canal.proximaConsulta ? horaColombia(canal.proximaConsulta) : "—"}
-          </span>
-        </div>
-        <div className="flex items-center gap-2 text-xs font-semibold text-flit-primary">
-          <span id={`${idBase}-encendido`}>Consultar este canal</span>
-          <Interruptor
-            checked={f.encendido}
-            onChange={(v) => cambiar({ encendido: v })}
-            aria-labelledby={`${idBase}-encendido`}
-          />
-        </div>
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-2 text-sm font-semibold text-flit-primary">
+        <span id={`${idBase}-encendido`}>Consultar este canal</span>
+        <Interruptor checked={f.encendido} onChange={(v) => cambiar({ encendido: v })} aria-labelledby={`${idBase}-encendido`} />
       </div>
-
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className={LABEL_CLS}>
           Proveedor
           <select className={INPUT_CLS} value={f.proveedor} onChange={(e) => cambiar({ proveedor: e.target.value })}>
             <option value="">Elige el proveedor</option>
             {opciones.map((p) => (
               <option key={p.clave} value={p.clave} disabled={!p.conectado}>
-                {p.nombre}
+                {nombreProveedor(p.nombre)}
                 {p.conectado ? "" : " (no conectado)"}
               </option>
             ))}
@@ -154,31 +116,18 @@ function Canal({
             .filter((p) => !p.conectado && (!f.proveedor || p.clave === f.proveedor))
             .map((p) => (
               <span key={p.clave} className={HINT_CLS}>
-                {p.nombre}: {p.motivo ?? "no conectado"}
+                {nombreProveedor(p.nombre)}: {p.motivo ?? "no conectado"}
               </span>
             ))}
         </label>
         <label className={LABEL_CLS}>
           Agenda
-          <select
-            className={INPUT_CLS}
-            value={f.modo}
-            onChange={(e) => cambiar({ modo: e.target.value as FormCanal["modo"] })}
-          >
+          <select className={INPUT_CLS} value={f.modo} onChange={(e) => cambiar({ modo: e.target.value as FormCanal["modo"] })}>
             <option value="HorasFijas">A horas fijas</option>
             <option value="Intervalo">Cada cierto tiempo</option>
           </select>
         </label>
-        <div className="flex items-center gap-2 self-end pb-2 text-xs font-semibold text-flit-primary">
-          <span id={`${idBase}-habiles`}>Solo días hábiles</span>
-          <Interruptor
-            checked={f.soloDiasHabiles}
-            onChange={(v) => cambiar({ soloDiasHabiles: v })}
-            aria-labelledby={`${idBase}-habiles`}
-          />
-        </div>
       </div>
-
       {f.modo === "HorasFijas" ? (
         <div className={LABEL_CLS}>
           Horas de consulta (hora de Colombia)
@@ -188,12 +137,7 @@ function Canal({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
           <label className={LABEL_CLS}>
             Cada (minutos, mínimo {INTERVALO_MINIMO})
-            <input
-              className={INPUT_CLS}
-              inputMode="numeric"
-              value={f.intervaloMinutos}
-              onChange={(e) => cambiar({ intervaloMinutos: e.target.value })}
-            />
+            <input className={INPUT_CLS} inputMode="numeric" value={f.intervaloMinutos} onChange={(e) => cambiar({ intervaloMinutos: e.target.value })} />
           </label>
           <label className={LABEL_CLS}>
             Desde
@@ -205,26 +149,133 @@ function Canal({
           </label>
         </div>
       )}
-
-      {sucio && errores.length > 0 && (
-        <InlineAlert tone="warning" compact>
-          {errores.join(" ")}
-        </InlineAlert>
-      )}
-      {error && (
-        <InlineAlert tone="error" compact>
-          {error}
-        </InlineAlert>
-      )}
-      <div className="flex justify-end gap-2">
-        <PnButton disabled={!sucio || busy} onClick={() => setForm(null)}>
-          Descartar
-        </PnButton>
-        <PnButton variant="primary" disabled={!sucio || errores.length > 0 || busy} loading={busy} onClick={() => void guardar()}>
-          Guardar canal
-        </PnButton>
+      <div className="flex items-center gap-2 text-sm font-semibold text-flit-primary">
+        <span id={`${idBase}-habiles`}>Solo días hábiles</span>
+        <Interruptor checked={f.soloDiasHabiles} onChange={(v) => cambiar({ soloDiasHabiles: v })} aria-labelledby={`${idBase}-habiles`} />
       </div>
-    </fieldset>
+    </div>
+  );
+}
+
+function EditarCanalModal({
+  tenantId,
+  canal,
+  vista,
+  onClose,
+  onGuardado,
+}: {
+  tenantId: string;
+  canal: ComparendosCanal;
+  vista: ComparendosConsultasVista;
+  onClose: () => void;
+  onGuardado: () => void;
+}) {
+  const toast = useToast();
+  const base = formDeCanal(canal);
+  const [f, setF] = useState<FormCanal>(base);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const proveedores = vista.proveedores ?? [];
+  const errores = erroresCanal(f, proveedores, canal.canal);
+  const sucio = JSON.stringify(f) !== JSON.stringify(base);
+
+  async function guardar() {
+    setBusy(true);
+    setError(null);
+    try {
+      await saveComparendosCanal(tenantId, canal.canal, cuerpoCanal(f));
+    } catch (e) {
+      setError(comparendosErrorMessage(e, "No se pudo guardar el canal."));
+      setBusy(false);
+      return;
+    }
+    // Un canal encendido con las consultas sin activar: se activan en el mismo paso.
+    const activar = f.encendido && vista.estado !== "Activa" && vista.productoHabilitado !== false;
+    if (activar) {
+      try {
+        await changeComparendosConsultas(tenantId, "activar");
+      } catch (e) {
+        setError(`El canal se guardó, pero no se pudieron activar las consultas. ${comparendosErrorMessage(e, "Inténtalo de nuevo.")}`);
+        setBusy(false);
+        onGuardado();
+        return;
+      }
+    }
+    toast.show(activar ? "Canal guardado y consultas activadas." : "Canal guardado.", "success");
+    setBusy(false);
+    onGuardado();
+    onClose();
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={busy}
+      icono="consulta"
+      size="lg"
+      title={`${canal.configurado ? "Editar" : "Configurar"} ${canal.etiqueta}`}
+      footer={
+        <div className="flex justify-end gap-2">
+          <PnButton onClick={onClose} disabled={busy}>
+            Cancelar
+          </PnButton>
+          <PnButton variant="primary" disabled={!sucio || errores.length > 0 || busy} loading={busy} onClick={() => void guardar()}>
+            Guardar
+          </PnButton>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <FormularioCanal canal={canal} f={f} cambiar={(p) => setF((x) => ({ ...x, ...p }))} proveedores={proveedores} />
+        {sucio && errores.length > 0 && (
+          <InlineAlert tone="warning" compact>
+            {errores.join(" ")}
+          </InlineAlert>
+        )}
+        {error && (
+          <InlineAlert tone="error" compact>
+            {error}
+          </InlineAlert>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function TarjetaCanal({ canal, proveedores, onEditar }: { canal: ComparendosCanal; proveedores: ComparendosProveedor[]; onEditar: () => void }) {
+  const h = horarioCanal(canal);
+  const chip = !canal.configurado
+    ? { label: "Sin configurar", tone: "neutral" as const }
+    : canal.encendido
+      ? { label: "Encendido", tone: "success" as const }
+      : { label: "Apagado", tone: "warning" as const };
+  const prov = proveedores.find((p) => p.clave === canal.proveedor);
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-card px-4 py-3 shadow-[var(--shadow-card)]">
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-flit-primary">{canal.etiqueta}</span>
+          <StatusBadge label={chip.label} tone={chip.tone} />
+        </div>
+        {canal.configurado ? (
+          <>
+            <span className="text-sm text-flit-primary">
+              {h.cuando} · {h.dias}
+              {prov ? ` · ${nombreProveedor(prov.nombre)}` : ""}
+            </span>
+            <span className={HINT_CLS}>
+              Última: {ultimaConsultaTexto(canal)} · Próxima: {canal.proximaConsulta ? horaColombia(canal.proximaConsulta) : "—"}
+            </span>
+          </>
+        ) : (
+          <span className={HINT_CLS}>Sin horario: no se consulta.</span>
+        )}
+      </div>
+      <PnButton variant={canal.configurado ? undefined : "primary"} onClick={onEditar} aria-label={`${canal.configurado ? "Editar" : "Configurar"} ${canal.etiqueta}`}>
+        {canal.configurado ? "Editar" : "Configurar"}
+      </PnButton>
+    </li>
   );
 }
 
@@ -233,7 +284,7 @@ export function ComparendosFrecuenciaSection({ tenantId }: { tenantId: string })
   const [vista, setVista] = useState<ComparendosConsultasVista | null>(null);
   const [status, setStatus] = useState<UiStatus>("loading");
   const [errorMessage, setErrorMessage] = useState("No se pudo cargar la frecuencia de consulta.");
-  const [confirmar, setConfirmar] = useState<"activar" | "pausar" | null>(null);
+  const [editando, setEditando] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -261,17 +312,27 @@ export function ComparendosFrecuenciaSection({ tenantId }: { tenantId: string })
     return () => controller.abort();
   }, [load]);
 
-  const encendidos = vista ? vista.canales.filter((c) => c.encendido && c.configurado).length : 0;
-  const estado = vista ? (ESTADO_CONSULTAS[vista.estado] ?? ESTADO_CONSULTAS.Borrador) : null;
+  const encendidos = vista ? vista.canales.filter((c) => c.encendido && c.configurado) : [];
+  const general = !vista
+    ? null
+    : vista.estado === "Activa"
+      ? { etiqueta: "Consultas activas", tono: "success" as const }
+      : vista.estado === "Pausada"
+        ? { etiqueta: "Consultas pausadas", tono: "warning" as const }
+        : { etiqueta: "Sin configurar", tono: "neutral" as const };
+  const resumen = encendidos
+    .map((c) => {
+      const h = horarioCanal(c);
+      return `${c.etiqueta} ${h.cuando.charAt(0).toLowerCase()}${h.cuando.slice(1)}, ${h.dias}`;
+    })
+    .join("; ");
 
-  async function ejecutar() {
-    if (!confirmar) return;
+  async function cambiarEstado(accion: "activar" | "pausar") {
     setBusy(true);
     setError(null);
     try {
-      await changeComparendosConsultas(tenantId, confirmar);
-      toast.show(confirmar === "activar" ? "Consultas activadas." : "Consultas pausadas.", "success");
-      setConfirmar(null);
+      await changeComparendosConsultas(tenantId, accion);
+      toast.show(accion === "activar" ? "Consultas reanudadas." : "Consultas pausadas.", "success");
       void load();
     } catch (e) {
       setError(comparendosErrorMessage(e, "No se pudo cambiar el estado."));
@@ -280,37 +341,13 @@ export function ComparendosFrecuenciaSection({ tenantId }: { tenantId: string })
     }
   }
 
+  const canalEditado = vista?.canales.find((c) => c.canal === editando) ?? null;
+
   return (
     <section className="flex flex-col gap-4" aria-labelledby="comparendos-frecuencia-titulo">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex max-w-3xl flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 id="comparendos-frecuencia-titulo" className="text-base font-semibold text-flit-primary">
-              Frecuencia de consulta
-            </h3>
-            {estado && <StatusBadge label={estado.etiqueta} tone={estado.tono} />}
-            {vista?.activadaEn && <span className={HINT_CLS}>Activada el {formatFechaHora(vista.activadaEn)}</span>}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Cada cuánto se consultan los comparendos de la compañía. Primero guarda cada canal y luego activa las
-            consultas: sin configuración no se consulta nada.
-          </p>
-        </div>
-        {vista &&
-          (vista.estado === "Activa" ? (
-            <PnButton onClick={() => setConfirmar("pausar")}>
-              Pausar consultas
-            </PnButton>
-          ) : (
-            <PnButton
-              variant="primary"
-              disabled={vista.productoHabilitado === false || encendidos === 0}
-              onClick={() => setConfirmar("activar")}
-            >
-              Activar consultas
-            </PnButton>
-          ))}
-      </div>
+      <h3 id="comparendos-frecuencia-titulo" className="text-base font-semibold text-flit-primary">
+        Frecuencia de consulta
+      </h3>
 
       {vista?.productoHabilitado === false && (
         <InlineAlert tone="warning" title="La compañía no tiene Comparendos habilitado">
@@ -328,54 +365,66 @@ export function ComparendosFrecuenciaSection({ tenantId }: { tenantId: string })
           errorMessage={errorMessage}
           onRetry={() => void load()}
         >
-          {vista && (
+          {vista && general && (
             <div className="flex flex-col gap-4">
-              {vista.canales.map((c) => (
-                <Canal
-                  key={`${c.canal}:${JSON.stringify(c)}`}
-                  tenantId={tenantId}
-                  canal={c}
-                  proveedores={vista.proveedores ?? []}
-                  onGuardado={() => void load()}
-                />
-              ))}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-border bg-card px-4 py-3 shadow-[var(--shadow-card)]">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge label={general.etiqueta} tone={general.tono} />
+                    {vista.activadaEn && vista.estado === "Activa" && (
+                      <span className={HINT_CLS}>Desde el {formatFechaHora(vista.activadaEn)}</span>
+                    )}
+                  </div>
+                  <p className="text-sm text-flit-primary">
+                    {resumen || "Configura un canal y enciéndelo para empezar a consultar."}
+                  </p>
+                </div>
+                {vista.estado === "Activa" ? (
+                  <PnButton variant="primary" disabled={busy} loading={busy} onClick={() => void cambiarEstado("pausar")}>
+                    Pausar
+                  </PnButton>
+                ) : vista.estado === "Pausada" ? (
+                  <PnButton
+                    variant="primary"
+                    disabled={busy || vista.productoHabilitado === false || encendidos.length === 0}
+                    loading={busy}
+                    onClick={() => void cambiarEstado("activar")}
+                  >
+                    Reanudar
+                  </PnButton>
+                ) : null}
+              </div>
+
+              {error && (
+                <InlineAlert tone="error" compact>
+                  {error}
+                </InlineAlert>
+              )}
+              {vista.estado === "Activa" && encendidos.length === 0 && (
+                <InlineAlert tone="warning" compact>
+                  No queda ningún canal encendido, así que no se consulta nada. Pausa las consultas si no las vas a usar.
+                </InlineAlert>
+              )}
+
+              <ul className="flex flex-col gap-3" aria-label="Canales de consulta">
+                {vista.canales.map((c) => (
+                  <TarjetaCanal key={c.canal} canal={c} proveedores={vista.proveedores ?? []} onEditar={() => setEditando(c.canal)} />
+                ))}
+              </ul>
             </div>
           )}
         </UiStateBoundary>
       )}
 
-      {confirmar && (
-        <Modal
-          open
-          onClose={() => setConfirmar(null)}
-          busy={busy}
-          icono="consulta"
-          size="md"
-          title={confirmar === "activar" ? "¿Activar las consultas?" : "¿Pausar las consultas?"}
-          description={
-            confirmar === "activar"
-              ? `Desde ahora se consultan los ${encendidos} canal${encendidos === 1 ? "" : "es"} encendido${encendidos === 1 ? "" : "s"} en su agenda. Queda en el historial.`
-              : "No se consulta nada hasta volver a activar. Los datos de la compañía no se tocan. Queda en el historial."
-          }
-          footer={
-            <div className="flex justify-end gap-2">
-              <PnButton onClick={() => setConfirmar(null)} disabled={busy}>
-                Cancelar
-              </PnButton>
-              <PnButton variant="primary" loading={busy} onClick={() => void ejecutar()}>
-                {confirmar === "activar" ? "Sí, activar" : "Sí, pausar"}
-              </PnButton>
-            </div>
-          }
-        >
-          {error ? (
-            <InlineAlert tone="error" compact>
-              {error}
-            </InlineAlert>
-          ) : (
-            <span className="sr-only">Confirmación</span>
-          )}
-        </Modal>
+      {vista && canalEditado && (
+        <EditarCanalModal
+          key={canalEditado.canal}
+          tenantId={tenantId}
+          canal={canalEditado}
+          vista={vista}
+          onClose={() => setEditando(null)}
+          onGuardado={() => void load()}
+        />
       )}
     </section>
   );

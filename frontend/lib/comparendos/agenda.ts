@@ -124,3 +124,22 @@ export const RESULTADO_CICLO: Record<string, string> = {
   Fallido: "Fallida",
   EnCurso: "En curso",
 };
+
+/** Nombre legible del proveedor: los simulados se muestran como «Simulado (pruebas)». */
+export function nombreProveedor(nombre: string): string {
+  return /simulado/i.test(nombre) ? "Simulado (pruebas)" : nombre;
+}
+
+/** Horario legible de un canal: cuando («A las 07:00 y 13:00») y días («solo días hábiles» | «todos los días»). */
+export function horarioCanal(
+  c: Pick<CanalConsulta, "modo" | "horas" | "intervaloMinutos" | "desde" | "hasta" | "soloDiasHabiles">,
+): { cuando: string; dias: string } {
+  const dias = c.soloDiasHabiles ? "solo días hábiles" : "todos los días";
+  if (c.modo === "HorasFijas") {
+    const h = [...c.horas].sort();
+    if (h.length === 0) return { cuando: "Sin horas", dias };
+    const lista = h.length === 1 ? h[0] : `${h.slice(0, -1).join(", ")} y ${h[h.length - 1]}`;
+    return { cuando: `A las ${lista}`, dias };
+  }
+  return { cuando: `Cada ${c.intervaloMinutos ?? "—"} min de ${c.desde ?? "—"} a ${c.hasta ?? "—"}`, dias };
+}
