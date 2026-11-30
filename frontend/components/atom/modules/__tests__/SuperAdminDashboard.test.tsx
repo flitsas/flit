@@ -144,6 +144,17 @@ beforeEach(() => {
 });
 
 describe("SuperAdminDashboard — franja 1", () => {
+  it("regresa de un listado con la compañía elegida (?tenantId=) y la usa en las consultas", async () => {
+    window.history.pushState({}, "", `/?tenantId=${TENANT_A}`);
+    try {
+      renderVista();
+      await waitFor(() => expect(mocks.fetchAnalyticsOverview).toHaveBeenCalled());
+      expect(mocks.fetchAnalyticsOverview.mock.calls[0][0]).toMatchObject({ tenantId: TENANT_A });
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+  });
+
   it("saluda con «Visión del ecosistema» y el total del periodo de todas las compañías", async () => {
     renderVista();
     expect(await screen.findByText("Visión del ecosistema")).toBeInTheDocument();

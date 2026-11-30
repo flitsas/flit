@@ -101,7 +101,7 @@ describe("EstadoComparendosNit — «Más información» (HU #14765)", () => {
     const tarjeta = await screen.findByTestId("tarjeta-nit-n1");
     expect(within(tarjeta).getByRole("link", { name: /Más información/ })).toHaveAttribute(
       "href",
-      "/tramites/comparendos-nit/n1/comparendos",
+      "/inicio/comparendos-nit/n1/comparendos",
     );
   });
 
@@ -112,7 +112,7 @@ describe("EstadoComparendosNit — «Más información» (HU #14765)", () => {
     const tarjeta = await screen.findByTestId("tarjeta-res-nit-n1");
     expect(within(tarjeta).getByRole("link", { name: /Más información/ })).toHaveAttribute(
       "href",
-      "/tramites/comparendos-nit/n1/resoluciones",
+      "/inicio/comparendos-nit/n1/resoluciones",
     );
   });
 
@@ -121,8 +121,8 @@ describe("EstadoComparendosNit — «Más información» (HU #14765)", () => {
     render(<EstadoComparendosNit tenantId="tenant-1" />);
 
     const enlace = within(await screen.findByTestId("tarjeta-nit-n1")).getByRole("link");
-    expect(enlace).toHaveAttribute("href", "/tramites/comparendos-nit/n1/comparendos?tenantId=tenant-1");
+    expect(enlace).toHaveAttribute("href", "/inicio/comparendos-nit/n1/comparendos?tenantId=tenant-1");
     const res = within(await screen.findByTestId("tarjeta-res-nit-n1")).getByRole("link");
-    expect(res).toHaveAttribute("href", "/tramites/comparendos-nit/n1/resoluciones?tenantId=tenant-1");
+    expect(res).toHaveAttribute("href", "/inicio/comparendos-nit/n1/resoluciones?tenantId=tenant-1");
   });
 });
