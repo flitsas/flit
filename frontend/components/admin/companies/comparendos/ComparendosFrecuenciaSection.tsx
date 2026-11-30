@@ -24,7 +24,6 @@ import {
   formDeCanal,
   horaColombia,
   horarioCanal,
-  INTERVALO_MINIMO,
   nombreProveedor,
   proveedoresDelCanal,
   ultimaConsultaTexto,
@@ -33,51 +32,79 @@ import {
 import { formatFechaHora } from "@/lib/format/date";
 import { HINT_CLS, INPUT_CLS, LABEL_CLS } from "./estilos";
 
+const HORAS_DIA = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
+const MINUTOS = ["00", "15", "30", "45"];
+const INTERVALOS = [30, 60, 120, 180, 240];
+const MEDIAS_HORAS = HORAS_DIA.flatMap((h) => [`${h}:00`, `${h}:30`]);
+
 function Horas({ horas, onCambio }: { horas: string[]; onCambio: (h: string[]) => void }) {
-  const [nueva, setNueva] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [hh, setHh] = useState("07");
+  const [mm, setMm] = useState("00");
+  const elegida = `${hh}:${mm}`;
+  const repetida = horas.includes(elegida);
   const agregar = () => {
-    const r = agregarHora(horas, nueva);
-    if (!r) {
-      setError("Escribe la hora como HH:mm (por ejemplo 07:00).");
-      return;
-    }
-    onCambio(r);
-    setNueva("");
-    setError(null);
+    const r = agregarHora(horas, elegida);
+    if (r) onCambio(r);
   };
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {horas.map((h) => (
-          <span key={h} {...etiquetaKit({ c: "var(--color-flit-brand)", ct: "var(--flit-brand-ink)" })}>
-            {h}
-            <button type="button" aria-label={`Quitar ${h}`} onClick={() => onCambio(horas.filter((x) => x !== h))}>
-              <Icono nombre="cerrar" className="h-3 w-3" />
-            </button>
-          </span>
-        ))}
-        <input
-          className={`${INPUT_CLS} w-24`}
-          value={nueva}
-          placeholder="07:00"
-          aria-label="Nueva hora"
-          onChange={(e) => setNueva(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              agregar();
-            }
-          }}
-        />
-        <PnButton onClick={agregar}>Agregar hora</PnButton>
-      </div>
-      {error && (
-        <span role="alert" className="text-xs text-destructive">
-          {error}
-        </span>
+    <div className="flex flex-col gap-2">
+      {horas.length > 0 && (
+        <ul className="flex flex-wrap items-center gap-1.5" aria-label="Horas elegidas">
+          {horas.map((h) => (
+            <li key={h}>
+              <span {...etiquetaKit({ c: "var(--color-flit-brand)", ct: "var(--flit-brand-ink)" })}>
+                {h}
+                <button type="button" aria-label={`Quitar ${h}`} onClick={() => onCambio(horas.filter((x) => x !== h))}>
+                  <Icono nombre="cerrar" className="h-3 w-3" />
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-flit-primary">
+          Hora
+          <select className={`${INPUT_CLS} w-24`} value={hh} onChange={(e) => setHh(e.target.value)}>
+            {HORAS_DIA.map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-semibold text-flit-primary">
+          Minutos
+          <select className={`${INPUT_CLS} w-24`} value={mm} onChange={(e) => setMm(e.target.value)}>
+            {MINUTOS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        <PnButton onClick={agregar} disabled={repetida} aria-label={`Agregar ${elegida}`}>
+          Agregar
+        </PnButton>
+        {repetida && <span className="pb-3 text-xs text-muted-foreground">{elegida} ya está en la lista.</span>}
+      </div>
     </div>
+  );
+}
+
+function SelectorHora({ etiqueta, valor, onCambio }: { etiqueta: string; valor: string; onCambio: (v: string) => void }) {
+  const opciones = MEDIAS_HORAS.includes(valor) || !valor ? MEDIAS_HORAS : [...MEDIAS_HORAS, valor].sort();
+  return (
+    <label className={LABEL_CLS}>
+      {etiqueta}
+      <select className={INPUT_CLS} value={valor} onChange={(e) => onCambio(e.target.value)}>
+        {opciones.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -134,19 +161,26 @@ function FormularioCanal({
           <Horas horas={f.horas} onCambio={(horas) => cambiar({ horas })} />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          <label className={LABEL_CLS}>
-            Cada (minutos, mínimo {INTERVALO_MINIMO})
-            <input className={INPUT_CLS} inputMode="numeric" value={f.intervaloMinutos} onChange={(e) => cambiar({ intervaloMinutos: e.target.value })} />
-          </label>
-          <label className={LABEL_CLS}>
-            Desde
-            <input className={INPUT_CLS} type="time" value={f.desde} onChange={(e) => cambiar({ desde: e.target.value })} />
-          </label>
-          <label className={LABEL_CLS}>
-            Hasta
-            <input className={INPUT_CLS} type="time" value={f.hasta} onChange={(e) => cambiar({ hasta: e.target.value })} />
-          </label>
+        <div className="flex flex-col gap-2">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <label className={LABEL_CLS}>
+              Cada
+              <select className={INPUT_CLS} value={f.intervaloMinutos} onChange={(e) => cambiar({ intervaloMinutos: e.target.value })}>
+                {(INTERVALOS.includes(Number(f.intervaloMinutos)) ? INTERVALOS : [...INTERVALOS, Number(f.intervaloMinutos)].sort((x, y) => x - y)).map((n) => (
+                  <option key={n} value={String(n)}>
+                    {n < 60 ? `${n} min` : n % 60 === 0 ? `${n / 60} ${n === 60 ? "hora" : "horas"}` : `${n} min`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <SelectorHora etiqueta="Desde" valor={f.desde} onCambio={(desde) => cambiar({ desde })} />
+            <SelectorHora etiqueta="Hasta" valor={f.hasta} onCambio={(hasta) => cambiar({ hasta })} />
+          </div>
+          {f.desde >= f.hasta && (
+            <span role="alert" className="text-xs text-destructive">
+              «Hasta» debe ser posterior a «Desde».
+            </span>
+          )}
         </div>
       )}
       <div className="flex items-center gap-2 text-sm font-semibold text-flit-primary">
