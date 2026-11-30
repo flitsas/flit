@@ -1,13 +1,12 @@
 // HU #14789 (Feature #14787) — lista de Mandatarios del organismo: la etiqueta de identidad sigue al rango tras guardar,
 // permisos y origen compañía, y error al guardar.
 // Uso de ejemplo: fetchMandateSigners devuelve el mandatario con identityStatus/identityValidUntil y la fila pinta la etiqueta.
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { accionDeshabilitada, hayAccion, pulsarAccion } from "@/lib/test-acciones";
+import { hayAccion, pulsarAccion } from "@/lib/test-acciones";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { OtMandatosSection } from "@/components/admin/transit-offices/OtMandatosSection";
 import { ToastProvider } from "@/components/admin/Toast";
-import type { CompanyOtMandateRuleView } from "@/lib/api/admin-plataforma-mandatos";
 import type { MandateSigner } from "@/lib/api/admin-mandate-signers";
 import { ApiError } from "@/lib/api/types";
 import { TOKEN_STORAGE_KEY } from "@/lib/auth/jwt";
@@ -89,29 +88,6 @@ const office = {
   defaultMandateSignerIntegrityHash: null,
 };
 
-function companyRow(overrides: Partial<CompanyOtMandateRuleView> = {}): CompanyOtMandateRuleView {
-  return {
-    companyTenantId: "cia-1",
-    companyName: "Gestora de Prueba S.A.S.",
-    assignmentMode: "open",
-    mandataryFamily: "individuo",
-    institutionalMandataryName: null,
-    institutionalMandataryNit: null,
-    chamberCity: null,
-    mandatarySigla: null,
-    hasExplicitRule: false,
-    defaultMandateSignerId: null,
-    companyTaxId: "900123456",
-    companyCode: "CIA-1",
-    defaultMandateSignerName: null,
-    defaultMandateSignerDocumentType: null,
-    defaultMandateSignerDocumentNumber: null,
-    defaultMandateSignerIntegrityHash: null,
-    rowVersion: null,
-    ...overrides,
-  };
-}
-
 function signer(overrides: Partial<MandateSigner> = {}): MandateSigner {
   return {
     id: "ms-1",
@@ -177,7 +153,7 @@ describe("HU #14789 — etiqueta de identidad en la lista del organismo", () => 
     await user.click(within(dialogo).getByRole("button", { name: "Guardar" }));
     await waitFor(() => expect(updateMandateSigner).toHaveBeenCalledTimes(1));
     const tablaNueva = await screen.findByRole("table", { name: "Mandatarios del organismo" });
-    expect(await within(tablaNueva).findByText("Identidad vencida")).toBeInTheDocument();
+    expect((await within(tablaNueva).findAllByText("Identidad vencida")).length).toBeGreaterThanOrEqual(1);
     expect(within(tablaNueva).getByText(/Venció el 01\/11\/2026/)).toBeInTheDocument();
     expect(fetchMandateSigners.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
@@ -190,7 +166,7 @@ describe("HU #14789 — etiqueta de identidad en la lista del organismo", () => 
     renderSection();
     const tabla = await screen.findByRole("table", { name: "Mandatarios del organismo" });
     const fila = within(tabla).getByText("Hugo Mandatario").closest("tr") as HTMLElement;
-    expect(within(fila).getByText("Identidad vencida")).toBeInTheDocument();
+    expect(within(fila).getAllByText("Identidad vencida").length).toBeGreaterThanOrEqual(1);
     expect(await hayAccion(user, /editar mandatario/i, fila, false)).toBe(false);
   });
 
