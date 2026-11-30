@@ -52,6 +52,9 @@ COPY core-notificaciones/src/Flit.Notificaciones.Grpc.Contracts/ /services/core-
 # HU #14050 (Épica #14021): cliente gRPC de core-personanatural (lectura por pull de la solicitud radicada).
 COPY core-personanatural/Directory.Build.props core-personanatural/Directory.Packages.props /services/core-personanatural/
 COPY core-personanatural/src/Flit.PersonaNatural.Grpc.Contracts/ /services/core-personanatural/src/Flit.PersonaNatural.Grpc.Contracts/
+# Épica #12553 (ADR-0094, HU #14762/#14778): cliente gRPC de core-comparendos (métricas, listados y administración por NIT).
+COPY core-comparendos/Directory.Build.props core-comparendos/Directory.Packages.props /services/core-comparendos/
+COPY core-comparendos/src/Flit.Comparendos.Grpc.Contracts/ /services/core-comparendos/src/Flit.Comparendos.Grpc.Contracts/
 COPY --from=contracts . /contracts/proto/
 # Framework-dependent (JIT): desactivar AOT y sus analizadores (IsAotCompatible),
 # que estan en true por defecto en Directory.Build.props y rompen el publish con
