@@ -159,8 +159,9 @@ export interface ComparendosNitListadoParams {
   /** Rango de fechas `YYYY-MM-DD`; una fecha inválida responde 400 `invalid_filter`. */
   from?: string;
   to?: string;
-  status?: string;
-  office?: string;
+  /** Repetibles: un parámetro por valor (`status=A&status=B`); un organismo puede contener comas. */
+  status?: string[];
+  office?: string[];
 }
 
 function queryListadoNit(params: ComparendosNitListadoParams) {
@@ -171,8 +172,8 @@ function queryListadoNit(params: ComparendosNitListadoParams) {
     q: params.q || undefined,
     from: params.from || undefined,
     to: params.to || undefined,
-    status: params.status || undefined,
-    office: params.office || undefined,
+    status: params.status?.length ? params.status : undefined,
+    office: params.office?.length ? params.office : undefined,
   };
 }
 
