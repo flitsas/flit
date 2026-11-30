@@ -755,3 +755,91 @@ export interface EmailThemeInfo {
   version?: number;
   senderName?: string;
 }
+
+// ── Comparendos en la ficha de la compañía (HU #14768, Feature #14766, Épica #12553) ────────────
+// Contrato: core-api replica 1:1 la administración de core-comparendos bajo
+// `/api/v1/admin/companies/{tenantId}/comparendos/{nits|consultas}` (solo SuperAdmin; mismos cuerpos JSON y errores `{code, error}`).
+
+/** NIT o documento monitoreado de la compañía (`NitDto`). */
+export interface ComparendosNit {
+  id: string;
+  tipoDocumento: string;
+  numeroBase: string;
+  digitoVerificacion: string | null;
+  /** Número con dígito de verificación, listo para mostrar. */
+  numero: string;
+  nombreTitular: string | null;
+  activo: boolean;
+  creadoEn: string;
+  comparendosActivos: number;
+  consultaContratoApi: boolean;
+  consultaAutomatica: boolean;
+}
+
+export interface ComparendosNitNuevo {
+  tipoDocumento?: string;
+  numero: string;
+  nombreTitular?: string | null;
+}
+
+export interface ComparendosNitCambio {
+  activo?: boolean;
+  nombreTitular?: string;
+}
+
+export interface ComparendosNitsFiltro {
+  buscar?: string;
+  activo?: boolean;
+}
+
+export type ComparendosModoAgenda = "HorasFijas" | "Intervalo";
+export type ComparendosEstadoConsultas = "Borrador" | "Activa" | "Pausada";
+
+/** Un canal de consulta (p. ej. por NIT, por placa) con su agenda (`CanalConsulta`). */
+export interface ComparendosCanal {
+  canal: string;
+  etiqueta: string;
+  configurado: boolean;
+  encendido: boolean;
+  modo: ComparendosModoAgenda;
+  horas: string[];
+  intervaloMinutos: number | null;
+  desde: string | null;
+  hasta: string | null;
+  soloDiasHabiles: boolean;
+  descripcion: string | null;
+  ultimaConsulta: string | null;
+  ultimoResultado: string | null;
+  /** Hora de Colombia sin zona («2026-10-13T13:00:00»). */
+  proximaConsulta: string | null;
+  proveedor?: string | null;
+}
+
+export interface ComparendosProveedor {
+  clave: string;
+  nombre: string;
+  canales: string[];
+  conectado: boolean;
+  motivo: string | null;
+}
+
+/** GET …/comparendos/consultas (`ConfiguracionConsultasVista`). */
+export interface ComparendosConsultasVista {
+  estado: ComparendosEstadoConsultas;
+  activadaEn: string | null;
+  canales: ComparendosCanal[];
+  productoHabilitado?: boolean;
+  proveedores?: ComparendosProveedor[];
+}
+
+/** Cuerpo del PUT …/consultas/canales/{canal}. */
+export interface ComparendosCanalCuerpo {
+  encendido: boolean;
+  proveedor: string;
+  modo: ComparendosModoAgenda;
+  horas: string[];
+  intervaloMinutos: number | null;
+  desde: string | null;
+  hasta: string | null;
+  soloDiasHabiles: boolean;
+}
