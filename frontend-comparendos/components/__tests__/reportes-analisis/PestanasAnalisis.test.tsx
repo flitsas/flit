@@ -146,7 +146,7 @@ describe("Reportes 2.0 · pestañas de análisis", () => {
     // El tramo de antigüedad se corta además por el periodo: la intersección de los dos rangos.
     expect(within(screen.getByTestId("antiguedad")).getByRole("link").getAttribute("href")).toBe("/bandeja?pagado=false&imposicionDesde=2026-06-01&imposicionHasta=2026-10-24&nits=n1");
     // DP por organismo se cortó por radicación, no por imposición: su enlace lleva solo el NIT (REX).
-    expect(within(screen.getByTestId("dp-organismos")).getByRole("link").getAttribute("href")).toBe("/bandeja?organismos=o1&conDp=true&nits=n1");
+    expect(within(screen.getByTestId("dp-organismos")).getByRole("link").getAttribute("href")).toBe("/bandeja?organismos=o1&conDp=true&activos=todos&nits=n1");
     // En Gestión no hay una segunda «tasa» (la canónica es la de DP y del Resumen).
     expect(screen.getByTestId("gestion").textContent).not.toMatch(/%/);
     fireEvent.click(screen.getByRole("button", { name: "Ver todo lo pendiente" }));
