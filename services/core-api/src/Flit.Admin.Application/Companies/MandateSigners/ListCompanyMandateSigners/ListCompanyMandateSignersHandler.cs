@@ -80,7 +80,8 @@ public sealed class ListCompanyMandateSignersHandler
                 s.FirmaValidezOn(today)?.Motivo,
                 s.Origin,
                 MandateSignerOriginRules.CanModify(actor, s.Origin),
-                MandateSignerOriginRules.CanModify(actor, s.Origin))),
+                MandateSignerOriginRules.CanModify(actor, s.Origin),
+                IdentityValidUntil: s.IdentityValidUntil)),
         ];
     }
 }
