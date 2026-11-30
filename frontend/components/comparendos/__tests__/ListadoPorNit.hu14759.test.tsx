@@ -75,7 +75,21 @@ describe("ListadoPorNit", () => {
     const enc = await screen.findByTestId("listado-nit-encabezado");
     expect(enc).toHaveTextContent("ALFA RENTING S.A.S.");
     expect(enc).toHaveTextContent("NIT - 900123456-8");
-    expect(screen.getByRole("link", { name: "Volver al dashboard" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Volver al inicio" })).toHaveAttribute("href", "/");
+  });
+
+  it("pestañas para pasar de comparendos a resoluciones del mismo NIT y regreso con la empresa elegida", async () => {
+    mocks.comparendos.mockResolvedValue({ moduleEnabled: true, nit: NIT, items: [COMPARENDO], total: 1 });
+    render(<ListadoPorNit listado="comparendos" nitId="n1" tenantId="t-1" />);
+    await screen.findByTestId("listado-nit-encabezado");
+
+    const nav = screen.getByRole("navigation", { name: "Listados del NIT" });
+    expect(within(nav).getByRole("link", { name: "Comparendos" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Resoluciones" })).toHaveAttribute(
+      "href",
+      "/inicio/comparendos-nit/n1/resoluciones?tenantId=t-1",
+    );
+    expect(screen.getByRole("link", { name: "Volver al inicio" })).toHaveAttribute("href", "/?tenantId=t-1");
   });
 
   it("HU14759 AC4 cargando, error con reintento y vacío", async () => {
