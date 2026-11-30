@@ -19,3 +19,24 @@ export function rutaListadoNit(listado: ListadoNit, nitId: string, tenantId?: st
 export function rutaInicio(tenantId?: string): string {
   return tenantId ? `/?tenantId=${encodeURIComponent(tenantId)}` : "/";
 }
+
+/** Código del producto en `GET /api/v1/platform/me/apps`. */
+export const CODIGO_APP_COMPARENDOS = "comparendos";
+
+export interface AppParaEnlace {
+  code: string;
+  url: string;
+  comingSoon?: boolean;
+}
+
+/** URL base de Comparendos si el usuario lo tiene y ya está desplegado; `null` si falta o es «Próximamente». */
+export function baseComparendos(apps: readonly AppParaEnlace[] | null): string | null {
+  const app = apps?.find((a) => a.code === CODIGO_APP_COMPARENDOS);
+  if (!app || app.comingSoon || !app.url) return null;
+  return app.url.replace(/\/+$/, "");
+}
+
+/** Detalle de un comparendo en la suite de Comparendos (frontend-comparendos: `/comparendos/[id]`). */
+export function urlDetalleComparendo(base: string, comparendoId: string): string {
+  return `${base}/comparendos/${encodeURIComponent(comparendoId)}`;
+}
