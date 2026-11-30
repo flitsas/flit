@@ -6,7 +6,7 @@ export const TIPOS_DOCUMENTO_NIT = ["NIT", "CC", "CE", "TI", "PA", "CD", "RC", "
 const MENSAJES: Record<string, string> = {
   YA_MONITOREADO: "Ese NIT ya está monitoreado en esta empresa.",
   DV_INVALIDO: "El dígito de verificación no es válido.",
-  NIT_INVALIDO: "El NIT no es válido. Usa el formato 900.123.456-7.",
+  NIT_INVALIDO: "El NIT no es válido. Usa el formato 900.123.456-8.",
   TIPO_DOCUMENTO_INVALIDO: "El tipo de documento no es válido.",
   DOCUMENTO_INVALIDO: "El número de documento no es válido.",
   PRODUCTO_NO_HABILITADO: "La empresa no tiene Comparendos habilitado.",

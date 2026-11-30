@@ -113,7 +113,7 @@ function FormularioNit({
                 className={INPUT_CLS}
                 value={numero}
                 onChange={(e) => setNumero(e.target.value)}
-                placeholder={tipo === "NIT" ? "900.123.456-7" : ""}
+                placeholder={tipo === "NIT" ? "900.123.456-8" : ""}
               />
             </label>
           </>
