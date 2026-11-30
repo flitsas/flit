@@ -50,6 +50,8 @@ public static partial class DashboardActiveModulesEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status503ServiceUnavailable);
 
+        group.MapComparendosNitListings(); // HU #14758: detalle de cada tarjeta
+
         return app;
     }
 
