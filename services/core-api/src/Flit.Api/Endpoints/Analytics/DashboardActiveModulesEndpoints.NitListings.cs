@@ -59,8 +59,8 @@ public static partial class DashboardActiveModulesEndpoints
         [FromQuery] string? q = null,
         [FromQuery(Name = "from")] string? fromDate = null,
         [FromQuery(Name = "to")] string? toDate = null,
-        [FromQuery] string? status = null,
-        [FromQuery] string? office = null) =>
+        [FromQuery] string[]? status = null,
+        [FromQuery] string[]? office = null) =>
         ListNitAsync(httpContext, logger, tenantId, tenant => handler.ListComparendosAsync(tenant, nitId, page, pageSize, new ComparendosNitFilterQuery(q, fromDate, toDate, status, office), ct));
 
     private static Task<IResult> GetResolutionsOfNitAsync(
@@ -75,8 +75,8 @@ public static partial class DashboardActiveModulesEndpoints
         [FromQuery] string? q = null,
         [FromQuery(Name = "from")] string? fromDate = null,
         [FromQuery(Name = "to")] string? toDate = null,
-        [FromQuery] string? status = null,
-        [FromQuery] string? office = null) =>
+        [FromQuery] string[]? status = null,
+        [FromQuery] string[]? office = null) =>
         ListNitAsync(httpContext, logger, tenantId, tenant => handler.ListResolutionsAsync(tenant, nitId, page, pageSize, new ComparendosNitFilterQuery(q, fromDate, toDate, status, office), ct));
 
     private static async Task<IResult> ListNitAsync<T>(

@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Flit.Admin.Application.Companies.Settings.GetComparendosMetrics;
 
 /// <summary>Filtros de un listado por NIT tal como llegan en el query (HU #14758). Sin interpretar.</summary>
-public sealed record ComparendosNitFilterQuery(string? Q = null, string? From = null, string? To = null, string? Status = null, string? Office = null);
+public sealed record ComparendosNitFilterQuery(string? Q = null, string? From = null, string? To = null, IReadOnlyList<string>? Status = null, IReadOnlyList<string>? Office = null);
 
 /// <summary>Filtros interpretados; vacío = sin filtro. Fechas inclusivas.</summary>
 public sealed record ComparendosNitFilter(string? Q = null, DateOnly? From = null, DateOnly? To = null, IReadOnlyList<string>? Statuses = null, IReadOnlyList<string>? Offices = null)
@@ -22,10 +22,10 @@ public sealed record ComparendosNitFilter(string? Q = null, DateOnly? From = nul
         return new ComparendosNitFilter(Clean(query.Q), from, to, Split(query.Status), Split(query.Office));
     }
 
-    /// <summary>Lista separada por comas: recorta, descarta vacíos y repetidos; <c>null</c> si no queda nada.</summary>
-    private static List<string>? Split(string? v)
+    /// <summary>Parámetro repetible: cada ocurrencia es un valor tal cual (la coma no separa); recorta, descarta vacíos y repetidos; <c>null</c> si no queda nada.</summary>
+    private static List<string>? Split(IReadOnlyList<string>? v)
     {
-        var l = v?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToList();
+        var l = v?.Select(x => x?.Trim() ?? string.Empty).Where(x => x.Length > 0).Distinct(StringComparer.Ordinal).ToList();
         return l is { Count: > 0 } ? l : null;
     }
 
