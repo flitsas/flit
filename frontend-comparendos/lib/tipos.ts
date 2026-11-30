@@ -8,20 +8,6 @@ export interface Pagina<T> {
   tamanoPagina: number;
 }
 
-/** Una resolución de cobro de un NIT monitoreado (GET /comparendos/resoluciones, HU #14758). */
-export interface FilaResolucion {
-  id: string;
-  numero: string;
-  fechaResolucion: string | null;
-  tipo: string | null;
-  valorTotal: number | null;
-  numeroComparendo: string | null;
-  comparendoId: string | null;
-  nit: string | null;
-  secretaria: string | null;
-  estadoFuente: string | null;
-}
-
 export interface FilaBandeja {
   id: string;
   numero: string;
