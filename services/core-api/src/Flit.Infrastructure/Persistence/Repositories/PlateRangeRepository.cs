@@ -510,6 +510,35 @@ internal sealed class PlateRangeRepository : IPlateRangeRepository
             },
             cancellationToken);
 
+    /// <summary>
+    /// Bug #14795 — ¿la fila del inventario (no disponible) puede reasignarse? Revocada sin trámite, o
+    /// preasignada/utilizada atada a un trámite que ya liberó la placa o ya no existe. La consulta corre
+    /// bajo el scope de tenant vigente: la fila es de la misma compañía que el trámite dueño.
+    /// </summary>
+    private async Task<bool> IsReclaimableAsync(PlateRangeDetailEntity row, CancellationToken cancellationToken)
+    {
+        if (row.State == PlateState.Revocada && row.ProcedureInstanceId is null)
+        {
+            return true;
+        }
+
+        if (row.State is not (PlateState.Preasignada or PlateState.Utilizada) || row.ProcedureInstanceId is not { } ownerId)
+        {
+            return false;
+        }
+
+        var owner = await _context.ProcedureInstances
+            .AsNoTracking()
+            .Where(p => p.Id == ownerId)
+            .Select(p => new { p.Status, p.DeletedAt })
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return owner is null
+            || owner.DeletedAt is not null
+            || Flit.Tramites.Domain.Tramites.Estados.TramiteEstado.EstadosQueLiberanPlaca.Contains(owner.Status);
+    }
+
     // HU #10800 — asignación de placa FUERA DE RANGO: registra la placa como un rango ad-hoc de 1 placa
     // (prefijo + número parseados) y la reserva al trámite. Respeta el modelo (plate_range_id NOT NULL) y
     // la unicidad (uq_plate_range_details_office_plate) sin cambio de esquema.
@@ -558,6 +587,20 @@ internal sealed class PlateRangeRepository : IPlateRangeRepository
                         await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                         return PlateOpResult.Ok;
                     }
+                    // Bug #14795 — reserva tolerante: recupera filas que quedaron atascadas aunque nadie
+                    // las use. 'revocada' = liberada por el OT («Liberar placa», sin trámite); y una
+                    // fila preasignada/utilizada cuyo trámite ya liberó la placa (rechazado, anulado,
+                    // revocado) o ya no existe. 'bloqueada' y los trámites vivos siguen fallando.
+                    if (await IsReclaimableAsync(existing, cancellationToken).ConfigureAwait(false))
+                    {
+                        existing.State = PlateState.Preasignada;
+                        existing.ProcedureInstanceId = procedureInstanceId;
+                        existing.ReservedAt = now;
+                        existing.UsedAt = null;
+                        existing.UpdatedAt = now;
+                        await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                        return PlateOpResult.Ok;
+                    }
                     if (existing.ProcedureInstanceId is not null)
                     {
                         return PlateOpResult.Fail(
@@ -574,6 +617,15 @@ internal sealed class PlateRangeRepository : IPlateRangeRepository
                 // motivo para el operador). Se verifica cross-tenant antes de insertar.
                 if (await PlateExistsInOfficeAsync(transitOfficeId, normalized, cancellationToken).ConfigureAwait(false))
                 {
+                    // Bug #14795 — si la fila de la otra compañía quedó atascada (revocada, o su trámite
+                    // ya liberó la placa / no existe), se traspasa a la compañía actual.
+                    if (await TryReclaimFromOtherCompanyAsync(
+                            companyTenantId, transitOfficeId, normalized, parsed.Value, procedureInstanceId, now, cancellationToken)
+                        .ConfigureAwait(false))
+                    {
+                        return PlateOpResult.Ok;
+                    }
+
                     return PlateOpResult.Fail(
                         $"La placa {normalized} ya está asignada en este organismo de tránsito (registrada por otra compañía). Elija una placa diferente.");
                 }
@@ -638,6 +690,87 @@ internal sealed class PlateRangeRepository : IPlateRangeRepository
                 return PlateOpResult.Ok;
             },
             cancellationToken);
+
+    // Bug #14795 — traspasa a la compañía actual una placa del inventario del OT registrada por OTRA
+    // compañía y recuperable (misma regla que IsReclaimableAsync). La fila y su trámite dueño son
+    // invisibles bajo RLS, así que lectura y escritura van con row_security=off acotado a este método
+    // (se reactiva en finally, igual que PlateExistsInOfficeAsync).
+    //
+    // Rango: se mueve el rango ad-hoc de 1 placa a la compañía actual en vez de dejar el detalle
+    // apuntando a un rango ajeno (FK/RLS cruzados). uq_plate_ranges_office_prefix_bounds es por
+    // (OT, prefijo, desde, hasta) SIN tenant, por lo que no se puede crear un duplicado para la compañía
+    // actual: se reasigna el existente. Si el rango contiene más placas que ésta (no es ad-hoc), se
+    // rechaza para no arrebatarle inventario a la otra compañía.
+    private async Task<bool> TryReclaimFromOtherCompanyAsync(
+        Guid companyTenantId,
+        Guid transitOfficeId,
+        string plate,
+        (string Prefix, int Number) parsed,
+        Guid procedureInstanceId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var relational = _context.Database.IsRelational();
+        if (relational)
+        {
+            await _context.Database
+                .ExecuteSqlRawAsync("SET LOCAL row_security = off", cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        try
+        {
+            var row = await _context.PlateRangeDetails
+                .FirstOrDefaultAsync(
+                    d => d.TransitOfficeId == transitOfficeId && d.Plate == plate,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            // Una fila 'disponible' sin trámite también se traspasa: es el estado en que quedan las placas
+            // al anular o revocar el trámite de la otra compañía (y al rechazarlo). El candado de abajo
+            // (rango ad-hoc de 1 placa) impide tomar inventario real de rangos de esa compañía.
+            var libre = row is { State: PlateState.Disponible, ProcedureInstanceId: null };
+            if (row is null || row.TenantId == companyTenantId
+                || (!libre && !await IsReclaimableAsync(row, cancellationToken).ConfigureAwait(false)))
+            {
+                return false;
+            }
+
+            var range = await _context.PlateRanges
+                .FirstOrDefaultAsync(r => r.Id == row.PlateRangeId, cancellationToken)
+                .ConfigureAwait(false);
+            if (range is not null)
+            {
+                var isAdHoc = range.RangeFrom == range.RangeTo
+                    && !await _context.PlateRangeDetails
+                        .AnyAsync(d => d.PlateRangeId == range.Id && d.Id != row.Id, cancellationToken)
+                        .ConfigureAwait(false);
+                if (!isAdHoc)
+                {
+                    return false;
+                }
+
+                range.TenantId = companyTenantId;
+            }
+
+            row.TenantId = companyTenantId;
+            row.State = PlateState.Preasignada;
+            row.ProcedureInstanceId = procedureInstanceId;
+            row.ReservedAt = now;
+            row.UsedAt = null;
+            row.UpdatedAt = now;
+            await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            if (relational)
+            {
+                await _context.Database
+                    .ExecuteSqlRawAsync("SET LOCAL row_security = on", cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
 
     // ¿La placa ya está en el inventario del OT, sin importar la compañía dueña? Es la pregunta que
     // responde el índice uq_plate_range_details_office_plate, así que debe evaluarse igual que él:
