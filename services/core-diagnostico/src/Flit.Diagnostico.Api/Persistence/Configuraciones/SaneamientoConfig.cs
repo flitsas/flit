@@ -19,6 +19,24 @@ internal sealed class SaneamientoConfig : IEntityTypeConfiguration<Saneamiento>
     /// <summary>Único parcial: <c>EscritorSaneamiento</c> traduce su 23505 a <c>409 YA_SOLICITADO</c>.</summary>
     public const string IndiceVigente = "ux_saneamiento_vigente";
 
+    /// <summary>
+    /// CHECK de forma de <c>reconsulta</c> (F#14803 §B.1–B.2, al estilo de <see cref="AccesoReporteConfig.CheckFiltros"/>): objeto con
+    /// <c>v = 1</c>, <c>iniciada_en</c>, <c>vence_en</c> y <c>consultas</c> (objeto); claves de <c>consultas</c> = celdas del contrato y
+    /// cada valor objeto; claves de <c>fuentes</c> = fuentes de saneamiento con estado <c>EN_CURSO|SANEADO|NO_SANEADO|NO_CONFIRMADO</c>;
+    /// <c>motivo</c> null o un código conocido; <c>intentos_auto</c> número 0..3. <c>silent</c> en <c>jsonb_path_exists</c>: con un
+    /// no-objeto el primer término ya es falso y el CHECK falla.
+    /// </summary>
+    internal const string CheckReconsulta =
+        "reconsulta IS NULL OR (" +
+        "jsonb_typeof(reconsulta) = 'object' " +
+        "AND reconsulta -> 'v' = '1'::jsonb " +
+        "AND reconsulta ?& ARRAY['iniciada_en','vence_en','consultas'] " +
+        "AND jsonb_typeof(reconsulta -> 'consultas') = 'object' " +
+        "AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.keyvalue() ? (!(@.key like_regex \"^(RUNT|SIMIT_VEHICULO|SIMIT_PROPIETARIO|SIMIT_LOCATARIO|IMPUESTO_DEPARTAMENTAL)$\") || @.value.type() != \"object\")', '{}', true) " +
+        "AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.fuentes.keyvalue() ? (!(@.key like_regex \"^(SIMIT_VEHICULO|SIMIT_PROPIETARIO|SIMIT_LOCATARIO|IMPUESTO|SOAT|RTM)$\") || @.value.type() != \"string\" || !(@.value like_regex \"^(EN_CURSO|SANEADO|NO_SANEADO|NO_CONFIRMADO)$\"))', '{}', true) " +
+        "AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.motivo ? (@.type() != \"null\" && (@.type() != \"string\" || !(@ like_regex \"^(REINTENTOS_AGOTADOS|ERROR_DEFINITIVO|DESDE_CACHE|VENCIDA|LIMITE|CANCELADA)$\")))', '{}', true) " +
+        "AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.intentos_auto ? (@.type() != \"number\" || @ < 0 || @ > 3)', '{}', true))";
+
     public void Configure(EntityTypeBuilder<Saneamiento> builder)
     {
         static string C(EstadoSaneamiento e) => CodigosDeEnum.Codigo(e);
@@ -40,6 +58,7 @@ internal sealed class SaneamientoConfig : IEntityTypeConfiguration<Saneamiento>
             t.HasCheckConstraint("ck_saneamientos_motivo_anulacion",
                 "motivo_anulacion IS NULL OR char_length(btrim(motivo_anulacion)) BETWEEN 10 AND 500");
             t.HasCheckConstraint("ck_saneamientos_observacion", "observacion_flit IS NULL OR btrim(observacion_flit) <> ''");
+            t.HasCheckConstraint("ck_saneamientos_reconsulta_forma", CheckReconsulta);
         });
         builder.HasKey(x => x.Id).HasName("pk_saneamientos");
         builder.HasAlternateKey(x => new { x.TenantId, x.Id }).HasName("uq_saneamientos_tenant_id");
@@ -65,6 +84,8 @@ internal sealed class SaneamientoConfig : IEntityTypeConfiguration<Saneamiento>
             .HasComment("@pii:low Motivo de la anulación de FLIT (10..500); visible al cliente; nunca en logs ni avisos.");
         builder.Property(x => x.ObservacionFlit).HasMaxLength(1000)
             .HasComment("@pii:low Observación general de FLIT, visible al cliente; editable en EN_GESTION.");
+        builder.Property(x => x.Reconsulta).HasColumnType("jsonb")
+            .HasComment("@pii:medium Reconsulta al marcar (F#14803, ADR-0095). payload_parcial transitorio con datos de proveedor de personas; null al terminar. Alta: LanzadorReconsulta; cambios: EscritorReconsulta (SQL atómico por consulta). Nunca en logs.");
         foreach (var inmutable in new[] { nameof(Saneamiento.DiagnosticoId), nameof(Saneamiento.VehiculoId),
                      nameof(Saneamiento.SolicitadoPor), nameof(Saneamiento.SolicitadoEn) })
             builder.Property(inmutable).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Throw);
