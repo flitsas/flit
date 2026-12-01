@@ -151,6 +151,28 @@ public sealed class Hu14812PreferenciaColumnasTests
         (await db.Set<Flit.Diagnostico.Api.Modulos.Preferencias.PreferenciaUsuario>().CountAsync(ct)).Should().Be(0);
     }
 
+    // Seguridad (tanda de correcciones de la épica #14776) — el PUT admite hasta 16 KB de cuerpo: uno mayor responde 413
+    // CUERPO_MUY_GRANDE antes de leer el JSON y no guarda nada (aunque el JSON fuera válido).
+    [Fact]
+    public async Task PUT_con_cuerpo_mayor_de_16_KB_responde_413_sin_guardar()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var cliente = api.Cliente(Token(api, empresa.Id));
+        var grande = JsonSerializer.Serialize(new { columnas = Elegidas, relleno = new string('x', 16_384) });
+        using var cuerpo = new StringContent(grande, System.Text.Encoding.UTF8, "application/json");
+
+        var respuesta = await cliente.PutAsync(Ruta, cuerpo, ct);
+
+        var texto = await respuesta.Content.ReadAsStringAsync(ct);
+        respuesta.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, texto);
+        JsonElement.Parse(texto).GetProperty("code").GetString().Should().Be("CUERPO_MUY_GRANDE");
+        await using var db = empresa.Db();
+        (await db.Set<Flit.Diagnostico.Api.Modulos.Preferencias.PreferenciaUsuario>().CountAsync(ct)).Should().Be(0);
+    }
+
     // Permiso — sin diagnostico.reportes.descargar, GET y PUT responden 403.
     [Fact]
     public async Task Sin_permiso_de_descarga_responde_403()
