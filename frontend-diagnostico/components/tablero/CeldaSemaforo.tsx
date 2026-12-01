@@ -9,6 +9,7 @@ import type { Fuente } from "@/lib/configuracion";
 import { BLOQUEADA_POR_RUNT, type CeldaGrilla, type EstadoCelda, type MotivoNa } from "@/lib/tablero/api";
 import { FOCO_CLS } from "@/components/configuracion/estilos";
 import { rotular } from "@/lib/rotulos";
+import { fechaDelDato } from "@/lib/fechas";
 import { BotonReprocesar, type BotonReprocesarProps } from "./BotonReprocesar";
 import { IconoDxDeuda } from "@/components/dx/iconos/IconoDxDeuda";
 import { IconoDxEjecutado } from "@/components/dx/iconos/IconoDxEjecutado";
@@ -60,22 +61,6 @@ const MOTIVOS_NA: Record<MotivoNa, string> = {
   // Contrato 1.6.0 §1.1 (decisión del orquestador): el código se conserva; el locatario sale solo del RUNT.
   SIN_DOCUMENTO_LOCATARIO: "El RUNT no reporta locatario",
 };
-
-const FECHA_DATO = new Intl.DateTimeFormat("es-CO", {
-  timeZone: "America/Bogota",
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-/** «dd/mm/aaaa hh:mm» en hora de Colombia. */
-export function fechaDelDato(iso: string): string {
-  const partes = Object.fromEntries(FECHA_DATO.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
-  return `${partes.day}/${partes.month}/${partes.year} ${partes.hour}:${partes.minute}`;
-}
 
 /** Nota corta bajo el chip de una celda en ERROR, por tipo_error; el resto dice «No se pudo consultar». */
 const NOTAS_ERROR: Record<string, string> = {

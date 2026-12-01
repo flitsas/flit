@@ -62,6 +62,9 @@ export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar, colum
   // Selección que el PUT no guardó: «Guardar de nuevo» la reenvía tal cual.
   const [noGuardada, setNoGuardada] = useState<string[] | null>(null);
   const [guardando, setGuardando] = useState(false);
+  // «Guardar de nuevo» volvió a fallar: el aviso pasa a error. Cuenta los fallos para volver a montar la alerta en cada uno
+  // (así el lector de pantalla la anuncia otra vez).
+  const [fallosGuardado, setFallosGuardado] = useState(0);
   const archivoZip = useDescarga(`diagnostico-${diagnosticoId.slice(0, 8)}.zip`);
   const montado = useRef(true);
   useEffect(() => {
@@ -115,6 +118,7 @@ export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar, colum
     setSelectorAbierto(false);
     setErrorExcel(errorDescarga);
     setNoGuardada(pendiente);
+    setFallosGuardado(0);
   }
 
   async function guardarDeNuevo() {
@@ -124,7 +128,8 @@ export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar, colum
       await guardarPreferenciaColumnas(noGuardada);
       if (montado.current) setNoGuardada(null);
     } catch {
-      // Sigue el aviso: el usuario puede volver a intentarlo.
+      // El aviso pasa a error y sigue con «Guardar de nuevo»: el usuario puede volver a intentarlo.
+      if (montado.current) setFallosGuardado((n) => n + 1);
     } finally {
       if (montado.current) setGuardando(false);
     }
@@ -190,15 +195,19 @@ export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar, colum
       )}
       {noGuardada && (
         <InlineAlert
-          tone="warning"
-          title="No se guardó tu selección de columnas"
+          key={fallosGuardado}
+          tone={fallosGuardado > 0 ? "error" : "warning"}
+          title={fallosGuardado > 0 ? "Otra vez no se pudo guardar tu selección de columnas" : "No se guardó tu selección de columnas"}
           action={
             <button type="button" onClick={() => void guardarDeNuevo()} aria-busy={guardando || undefined} className={BOTON_REINTENTAR_CLS}>
               Guardar de nuevo
             </button>
           }
         >
-          El Excel se descargó con las columnas que elegiste. La próxima vez el selector abrirá con la selección anterior.
+          {/* «El Excel se descargó» solo si la descarga arrancó; si también falló, el error del Excel ya va arriba. */}
+          {errorExcel
+            ? "La próxima vez el selector abrirá con la selección anterior."
+            : "El Excel se descargó con las columnas que elegiste. La próxima vez el selector abrirá con la selección anterior."}
         </InlineAlert>
       )}
       {archivoZip.error && (
