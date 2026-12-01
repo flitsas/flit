@@ -62,10 +62,10 @@ async function toFirma(client: ManualCaptureClient) {
   fireEvent.click(screen.getByRole("button", { name: "Iniciar verificación" }));
   await screen.findByRole("heading", { name: "Verificación facial" });
   await capture(/Capturar rostro/);
-  await screen.findByRole("heading", { name: "Documento — anverso" });
-  await capture(/Capturar documento/);
-  await screen.findByRole("heading", { name: "Documento — reverso" });
-  await capture(/Capturar documento/);
+  await screen.findByRole("heading", { name: "Documento — frente" });
+  await capture(/Capturar (frente|parte de atrás)/);
+  await screen.findByRole("heading", { name: "Documento — parte de atrás" });
+  await capture(/Capturar (frente|parte de atrás)/);
   await screen.findByRole("heading", { name: "Autorización de trámite digital" });
 }
 
@@ -118,7 +118,7 @@ describe("paso Firma y envío (HU #13295)", () => {
     expect(submit).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Enviando tu información… suele tomar unos segundos.")).toBeInTheDocument();
     // Épica #14777: durante el envío solo queda «Solicitar ayuda» (paso «enviando»); ningún botón del flujo.
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Solicitar ayuda"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["¿Problemas? Solicita ayuda"]);
     const files = (submit.mock.calls[0] as unknown as [string, Record<string, Blob>])[1];
     expect(Object.keys(files).sort()).toEqual(["anverso", "firma", "reverso", "rostro"]);
     expect(files.firma.type).toBe("image/png");
@@ -155,7 +155,7 @@ describe("paso Firma y envío (HU #13295)", () => {
     const submit = vi.fn().mockRejectedValue(new ManualCaptureError(413, "anverso_demasiado_grande", "x"));
     await toFirma(fakeClient(submit));
     await signAndSend();
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
     expect(screen.getByRole("alert")).toHaveTextContent(/Repite esa captura/);
     expect(screen.getByAltText("Vista previa de la foto capturada")).toBeInTheDocument();
   });

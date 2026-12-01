@@ -24,6 +24,9 @@ export interface ManualSubmitFiles {
   reverso: Blob;
   /** PNG */
   firma: Blob;
+  /** Fotogramas de la prueba de vida (JPEG, opcionales: faltan si no hubo soporte o no se detectó el giro). */
+  vidaDerecha?: Blob;
+  vidaIzquierda?: Blob;
 }
 
 /** Paso del flujo desde el que el cliente pide ayuda (contrato `POST .../help`). */

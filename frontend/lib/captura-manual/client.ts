@@ -50,6 +50,9 @@ export function createHttpClient(fetchImpl: typeof fetch = (...a) => fetch(...a)
       form.append("anverso", files.anverso, "anverso.jpg");
       form.append("reverso", files.reverso, "reverso.jpg");
       form.append("firma", files.firma, "firma.png");
+      // Prueba de vida (Épica #14777): una foto por giro; opcionales si no hubo soporte o no se detectó el giro.
+      if (files.vidaDerecha) form.append("vida_derecha", files.vidaDerecha, "vida_derecha.jpg");
+      if (files.vidaIzquierda) form.append("vida_izquierda", files.vidaIzquierda, "vida_izquierda.jpg");
       // Resultado de validar cada foto en el dispositivo: solo texto JSON, nunca imágenes.
       if (validacion) form.append("validacionFotos", JSON.stringify(validacion));
       const res = await fetchImpl(url(token, "/submit"), {

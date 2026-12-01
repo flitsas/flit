@@ -62,19 +62,19 @@ async function toAnverso() {
   await toRostro();
   await takePhoto(/Capturar rostro/);
   fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
-  await screen.findByRole("heading", { name: "Documento — anverso" });
+  await screen.findByRole("heading", { name: "Documento — frente" });
 }
 
 describe("visor de documento y vista previa (HU #13293, #13294)", () => {
-  it("anverso: textos del PO, silueta guía, aviso de encuadre y botón «Capturar documento»", async () => {
+  it("anverso: textos del PO, silueta guía, aviso de encuadre y botón «Capturar frente»", async () => {
     await toAnverso();
     expect(
       screen.getByText("Muestra el lado de tu documento con tu FOTO. Encuádralo dentro del marco, siguiendo la guía."),
     ).toBeInTheDocument();
-    const capturar = screen.getByRole("button", { name: "Capturar documento" });
+    const capturar = screen.getByRole("button", { name: "Capturar frente" });
     await waitFor(() => expect(capturar).toBeEnabled());
     expect(capturar).toHaveClass("bg-flit-brand", "text-white");
-    const guia = screen.getByRole("img", { name: /Guía del anverso/ });
+    const guia = screen.getByRole("img", { name: /Guía del frente/ });
     expect(guia).toHaveAttribute("data-testid", "guia-documento");
     expect(within(guia as unknown as HTMLElement).getByText("tu foto")).toBeInTheDocument();
     expect(screen.getByTestId("aviso-encuadre")).toHaveTextContent(
@@ -89,7 +89,7 @@ describe("visor de documento y vista previa (HU #13293, #13294)", () => {
 
   it("la vista previa muestra dos botones lado a lado, Repetir y Confirmar, del mismo alto", async () => {
     await toAnverso();
-    await takePhoto(/Capturar documento/);
+    await takePhoto(/Capturar (frente|parte de atrás)/);
     const repetir = await screen.findByRole("button", { name: "Repetir" });
     const confirmar = screen.getByRole("button", { name: "Confirmar" });
     expect(repetir.parentElement).toBe(confirmar.parentElement);
@@ -102,16 +102,16 @@ describe("visor de documento y vista previa (HU #13293, #13294)", () => {
     expect(screen.getByAltText("Vista previa de la foto capturada")).toHaveClass("w-full", "rounded-2xl");
   });
 
-  it("reverso: texto del PO, silueta propia de reverso, mismo aviso y botón «Capturar documento»", async () => {
+  it("reverso: texto del PO, silueta propia de la parte de atrás, mismo aviso y botón «Capturar parte de atrás»", async () => {
     await toAnverso();
-    await takePhoto(/Capturar documento/);
+    await takePhoto(/Capturar (frente|parte de atrás)/);
     fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
-    await screen.findByRole("heading", { name: "Documento — reverso" });
+    await screen.findByRole("heading", { name: "Documento — parte de atrás" });
     expect(
-      screen.getByText("Ahora el reverso: el lado del código de barras (o QR). Encuádralo dentro del marco."),
+      screen.getByText("Dale la vuelta al mismo documento: ahora la parte de atrás, la del código de barras (o QR). Encuádrala dentro del marco."),
     ).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Capturar documento" })).toBeEnabled());
-    expect(screen.getByRole("img", { name: /Guía del reverso/ })).toHaveAttribute("data-side", "reverso");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Capturar parte de atrás" })).toBeEnabled());
+    expect(screen.getByRole("img", { name: /Guía de la parte de atrás/ })).toHaveAttribute("data-side", "reverso");
     expect(screen.getByTestId("aviso-encuadre")).toHaveTextContent(/Encuadra el documento completo/);
   });
 
@@ -129,8 +129,8 @@ describe("paso Firma alineado con Kyverum (HU #13295)", () => {
     await toRostro(client);
     for (const [h, label] of [
       ["Verificación facial", /Capturar rostro/],
-      ["Documento — anverso", /Capturar documento/],
-      ["Documento — reverso", /Capturar documento/],
+      ["Documento — frente", /Capturar frente/],
+      ["Documento — parte de atrás", /Capturar parte de atrás/],
     ] as const) {
       await screen.findByRole("heading", { name: h });
       await takePhoto(label);
@@ -149,7 +149,7 @@ describe("paso Firma alineado con Kyverum (HU #13295)", () => {
   it("muestra el cuadro de autorización con scroll interno y sin mencionar a Kyverum", async () => {
     await toFirma();
     const box = screen.getByRole("region", { name: "Texto de autorización" });
-    expect(box).toHaveClass("overflow-y-auto", "max-h-40", "bg-secondary", "rounded-2xl", "border");
+    expect(box).toHaveClass("overflow-y-auto", "max-h-40", "kyv-caja");
     expect(box).toHaveAttribute("tabindex", "0");
     expect(box).toHaveTextContent(AUTORIZACION_FIRMA_TEXT);
     expect(AUTORIZACION_FIRMA_TEXT).not.toMatch(/kyverum/i);
@@ -195,10 +195,10 @@ describe("paso Firma alineado con Kyverum (HU #13295)", () => {
     fireEvent.click(firmar);
     expect(await screen.findByText("Enviando tu información… suele tomar unos segundos.")).toBeInTheDocument();
     // Épica #14777: durante el envío solo queda «Solicitar ayuda» (paso «enviando»); ningún botón del flujo.
-    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Solicitar ayuda"]);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["¿Problemas? Solicita ayuda"]);
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Progreso de la verificación" });
-    expect(within(nav).getAllByText("completado,", { exact: false })).toHaveLength(5);
+    expect(within(nav).getAllByText(/, completado$/)).toHaveLength(5);
     expect(within(nav).getAllByRole("listitem").every((li) => li.getAttribute("data-estado") === "hecho")).toBe(true);
     expect(document.body.textContent).not.toMatch(/kyverum|verificando/i);
     expect(screen.getByTestId("enviando-info").firstElementChild).toHaveClass("motion-safe:animate-spin");

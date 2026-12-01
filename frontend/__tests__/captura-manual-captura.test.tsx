@@ -67,16 +67,16 @@ describe("pasos Rostro, Anverso y Reverso (HU #13294)", () => {
     expect(screen.getByRole("button", { name: /Capturar rostro/ })).toBeInTheDocument();
 
     await capture(/Capturar rostro/);
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
     expect(screen.getByText(/Encuádralo dentro del marco, siguiendo la guía/)).toBeInTheDocument();
     await waitFor(() => expect(gum).toHaveBeenCalledTimes(2));
     expect(gum.mock.calls[1][0]).toMatchObject({ video: { facingMode: { ideal: "environment" } } });
-    await capture(/Capturar documento/);
+    await capture(/Capturar (frente|parte de atrás)/);
 
-    await screen.findByRole("heading", { name: "Documento — reverso" });
+    await screen.findByRole("heading", { name: "Documento — parte de atrás" });
     await waitFor(() => expect(gum).toHaveBeenCalledTimes(3));
     expect(gum.mock.calls[2][0]).toMatchObject({ video: { facingMode: { ideal: "environment" } } });
-    expect(screen.getByRole("button", { name: /Capturar documento/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Capturar (frente|parte de atrás)/ })).toBeInTheDocument();
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
@@ -85,8 +85,8 @@ describe("pasos Rostro, Anverso y Reverso (HU #13294)", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Capturar rostro/ })).toBeEnabled());
     expect(document.querySelector("[class*='50%']")).not.toBeNull();
     await capture(/Capturar rostro/);
-    await screen.findByRole("heading", { name: "Documento — anverso" });
-    await waitFor(() => expect(screen.getByRole("button", { name: /Capturar documento/ })).toBeEnabled());
+    await screen.findByRole("heading", { name: "Documento — frente" });
+    await waitFor(() => expect(screen.getByRole("button", { name: /Capturar (frente|parte de atrás)/ })).toBeEnabled());
     expect(document.querySelector("[class*='50%']")).toBeNull();
     expect(screen.getByTestId("guia-documento")).toBeInTheDocument();
   });
@@ -99,7 +99,7 @@ describe("pasos Rostro, Anverso y Reverso (HU #13294)", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /Capturar rostro/ })).toBeEnabled());
     await capture(/Capturar rostro/);
 
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
     expect(screen.queryByRole("button", { name: "Atrás" })).not.toBeInTheDocument();
   });
 });

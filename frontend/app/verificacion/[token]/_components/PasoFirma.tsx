@@ -101,7 +101,7 @@ export function PasoFirma({
         aria-label="Texto de autorización"
         tabIndex={0}
         data-testid="autorizacion-firma"
-        className="max-h-40 overflow-y-auto rounded-2xl border border-border bg-secondary p-3 text-xs leading-snug text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
+        className="kyv-caja max-h-40 overflow-y-auto p-3 text-xs leading-snug text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
       >
         {AUTORIZACION_FIRMA_TEXT}
       </div>
@@ -109,7 +109,7 @@ export function PasoFirma({
       <SignaturePad ref={padRef} initialBlob={captures.firma} onChange={onSignature} disabled={sending} />
       {/* Alternativa de firma (quien no puede dibujar) pendiente de definición del PO: no se muestra enlace. */}
       <p className="text-sm text-muted-foreground">
-        La firma se traza en pantalla y no tiene alternativa de teclado. Si no puedes trazarla, usa «Solicitar ayuda» al final de la página.
+        La firma se traza en pantalla y no tiene alternativa de teclado. Si no puedes trazarla, usa el enlace «Solicita ayuda» al final de la tarjeta.
       </p>
       {error ? (
         <p role="alert" className="rounded-xl bg-[var(--badge-danger-bg)] p-3 text-sm text-[var(--badge-danger-fg)]">

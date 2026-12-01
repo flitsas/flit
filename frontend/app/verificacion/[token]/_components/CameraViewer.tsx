@@ -380,7 +380,7 @@ function DocumentSilhouette({ side }: { side: "anverso" | "reverso" }) {
     <svg
       viewBox="0 0 160 100"
       role="img"
-      aria-label={side === "anverso" ? "Guía del anverso: líneas de datos y recuadro de tu foto" : "Guía del reverso: recuadro de huella y código de barras"}
+      aria-label={side === "anverso" ? "Guía del frente: líneas de datos y recuadro de tu foto" : "Guía de la parte de atrás: recuadro de huella y código de barras"}
       data-testid="guia-documento"
       data-side={side}
       className="size-full"

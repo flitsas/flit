@@ -1,7 +1,7 @@
 "use client";
 
 import { BRAND_BTN } from "@/lib/captura-manual/styles";
-import { TABLA_HEADER_BG, TABLA_HEADER_CELL_CLS, TABLA_HEADER_FG, TABLA_TARJETA_CLS } from "@/components/atom/table-styles";
+import { Icono } from "@flit/ui/Icono";
 import { useId, useState } from "react";
 import {
   CAPTURE_TIPS,
@@ -73,74 +73,45 @@ export function PasoDatos({
 
   return (
     <section aria-labelledby="paso-datos-titulo" className="mt-6 flex flex-col gap-4">
-      <div>
-        <h1 id="paso-datos-titulo" className="text-xl font-bold text-flit-primary">
-          Hola {view.fullName}
-        </h1>
-        <p className="mt-1 text-base text-muted-foreground">
-          {view.productName?.trim() || "FLIT 2.0"} necesita verificar tu identidad para continuar con tu trámite.
-        </p>
+      <div className="flex items-start gap-3">
+        <span aria-hidden="true" className="mt-0.5 grid size-12 shrink-0 place-items-center rounded-full bg-[#eef5ff] text-[26px] text-flit-brand">
+          <Icono nombre="escudo" />
+        </span>
+        <div className="min-w-0">
+          <h1 id="paso-datos-titulo" className="text-xl font-bold text-flit-primary">
+            Hola {view.fullName}
+          </h1>
+          <p className="mt-1 text-base text-muted-foreground">
+            {view.productName?.trim() || "FLIT 2.0"} necesita verificar tu identidad para continuar con tu trámite.
+          </p>
+        </div>
       </div>
 
-      {/* HU #13919 — ficha de pares fijos con el MISMO diseño de toda tabla (cabecera gris y filas-
-          tarjeta); no se pagina porque no recorre ninguna colección. */}
-      <div className={TABLA_TARJETA_CLS}>
-      <table className="w-full border-separate border-spacing-y-2 text-base">
-        <caption className="sr-only">Tus datos</caption>
-        <thead>
-          <tr>
-            <th
-              scope="col"
-              colSpan={2}
-              className={`${TABLA_HEADER_CELL_CLS} rounded-xl`}
-              style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
-            >
-              Tus datos
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr className="bg-card">
-            <th
-              scope="row"
-              className="rounded-l-xl border-y border-l px-4 py-3 text-left text-sm font-medium text-muted-foreground"
-              style={{ borderColor: "var(--table-row-border)" }}
-            >
-              Nombre
-            </th>
-            <td
-              className="rounded-r-xl border-y border-r px-4 py-3 text-right font-semibold text-flit-primary"
-              style={{ borderColor: "var(--table-row-border)" }}
-            >
-              {view.fullName}
-            </td>
-          </tr>
-          <tr className="bg-card">
-            <th
-              scope="row"
-              className="rounded-l-xl border-y border-l px-4 py-3 text-left text-sm font-medium text-muted-foreground"
-              style={{ borderColor: "var(--table-row-border)" }}
-            >
-              Documento
-            </th>
-            <td
-              className="rounded-r-xl border-y border-r px-4 py-3 text-right font-semibold text-flit-primary"
-              style={{ borderColor: "var(--table-row-border)" }}
-            >
-              {view.documentType} {view.documentNumber}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      </div>
+      {/* Ficha de pares fijos sin cabecera ni bordes (réplica de Kyverum): etiqueta a la izquierda, valor a la derecha. */}
+      <dl aria-label="Tus datos" className="kyv-caja flex flex-col gap-3 p-4 text-base">
+        <div className="flex items-baseline justify-between gap-4">
+          <dt className="text-sm font-medium text-muted-foreground">Nombre</dt>
+          <dd className="text-right font-bold text-flit-primary">{view.fullName}</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-4">
+          <dt className="text-sm font-medium text-muted-foreground">Documento</dt>
+          <dd className="text-right font-bold text-flit-primary">
+            {view.documentType} {view.documentNumber}
+          </dd>
+        </div>
+      </dl>
 
       <p className="text-base text-muted-foreground">
-        Estos datos ya los tiene quien te envió el enlace. No tienes que escribirlos otra vez. Haremos una
-        verificación facial, de tu documento (anverso y reverso) y tu firma. Toma menos de un minuto.
+        Estos datos ya los tiene quien te envió el enlace. No tienes que escribirlos otra vez.
+      </p>
+      <p className="text-base text-muted-foreground">
+        Haremos una verificación facial con dos giros de cabeza y fotos de los dos lados de tu documento, y pediremos
+        tu firma. Toma menos de un minuto.
       </p>
 
-      <aside aria-labelledby="consejos-titulo" className="rounded-xl bg-secondary p-4">
-        <h2 id="consejos-titulo" className="text-base font-semibold text-flit-primary">
+      <aside aria-labelledby="consejos-titulo" className="kyv-caja p-4">
+        <h2 id="consejos-titulo" className="flex items-center gap-2 text-base font-semibold text-flit-brand-ink">
+          <Icono nombre="destello" className="size-5 shrink-0" />
           Para que salga bien
         </h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-base text-flit-primary">

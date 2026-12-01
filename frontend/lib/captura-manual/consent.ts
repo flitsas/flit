@@ -28,7 +28,7 @@ export const CAPTURE_TIPS = [
 export const CONTACT_EMAIL = DR_FLIT_SUPPORT_EMAIL;
 
 export const LEGAL_FOOTER_PREFIX =
-  "FLIT 2.0 guarda tus datos. Para conocerlos, corregirlos o pedir que se borren, usa «Solicitar ayuda» al final de la página.";
+  "FLIT 2.0 guarda tus datos. Para conocerlos, corregirlos o pedir que se borren, usa el enlace «Solicita ayuda» al final de la tarjeta.";
 // PENDIENTE VALIDACIÓN LEGAL: faltan las frases finales del texto original; la conservación de imágenes
 // por FLIT difiere de lo que dice el texto de Kyverum. Se omite a propósito toda mención a Kyverum (decisión
 // del PO); el resto sigue la captura del paso Firma del flujo real (2026-10-06).

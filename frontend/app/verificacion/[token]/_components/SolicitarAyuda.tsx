@@ -17,8 +17,8 @@ export const HELP_MAX = 1000;
 const PASO_LABEL: Record<HelpPaso, string> = {
   datos: "Datos",
   rostro: "Rostro",
-  anverso: "Anverso",
-  reverso: "Reverso",
+  anverso: "Frente",
+  reverso: "Atrás",
   firma: "Firma",
   enviando: "Enviando",
   terminal: "Enlace no disponible",
@@ -40,7 +40,7 @@ export function CorreoSoporte() {
 }
 
 /**
- * «Solicitar ayuda» de la página pública: botón secundario + modal normal (centrado, no lateral) con foco atrapado y
+ * «Solicitar ayuda» de la página pública: enlace subrayado al pie de la tarjeta + modal normal (centrado, no lateral) con foco atrapado y
  * Escape. Envía solo la novedad y el paso actual: no se manda ningún dato personal.
  */
 export function SolicitarAyuda({
@@ -166,9 +166,9 @@ export function SolicitarAyuda({
         type="button"
         onClick={openDialog}
         aria-haspopup="dialog"
-        className={`kyv-ghost inline-flex items-center justify-center px-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand ${className}`}
+        className={`kyv-enlace focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand ${className}`}
       >
-        Solicitar ayuda
+        ¿Problemas? Solicita ayuda
       </button>
       {open && root
         ? createPortal(

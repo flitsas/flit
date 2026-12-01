@@ -31,15 +31,14 @@ describe("PasoDatos", () => {
   it("muestra saludo, tabla de solo lectura, consejos y pie legal", () => {
     setup();
     expect(screen.getByRole("heading", { name: "Hola Persona de Prueba" })).toBeInTheDocument();
-    const table = screen.getByRole("table");
-    expect(table).toHaveTextContent("Nombre");
-    expect(table).toHaveTextContent("CC 1000000000");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(screen.queryByText("Tus datos")).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.getByText("Para que salga bien")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
-    expect(screen.getByText(/y tu firma/)).toBeInTheDocument();
+    expect(screen.getByText(/dos giros de cabeza/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "soporte@flitsas.com" })).not.toBeInTheDocument();
-    expect(screen.getByText(/usa «Solicitar ayuda»/)).toBeInTheDocument();
+    expect(screen.getByText(/usa el enlace «Solicita ayuda»/)).toBeInTheDocument();
   });
 
   it("el texto de consentimiento no menciona a Kyverum", () => {

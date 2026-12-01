@@ -26,7 +26,7 @@ function fakeClient(over: Partial<ManualCaptureClient> = {}): ManualCaptureClien
 
 async function abrir(client: ManualCaptureClient) {
   render(<CapturaManualFlow token="tok" client={client} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Solicitar ayuda" }));
+  fireEvent.click(await screen.findByRole("button", { name: "¿Problemas? Solicita ayuda" }));
   return screen.findByRole("dialog");
 }
 
@@ -117,7 +117,7 @@ describe("Solicitar ayuda (página pública)", () => {
     await abrir(fakeClient());
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Solicitar ayuda" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "¿Problemas? Solicita ayuda" })).toHaveFocus();
   });
 
   it("el foco queda atrapado: Tab desde el último elemento vuelve al primero", async () => {
@@ -136,7 +136,7 @@ describe("Solicitar ayuda (página pública)", () => {
     fireEvent.click(await screen.findByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Iniciar verificación" }));
     await screen.findByRole("heading", { name: "Verificación facial" });
-    fireEvent.click(screen.getByRole("button", { name: "Solicitar ayuda" }));
+    fireEvent.click(screen.getByRole("button", { name: "¿Problemas? Solicita ayuda" }));
     expect(await screen.findByText("Se enviará con: paso Rostro de esta verificación.")).toBeInTheDocument();
     fireEvent.change(campo(), { target: { value: "no hay cámara" } });
     fireEvent.click(enviar());
@@ -152,7 +152,7 @@ describe("LinkTerminal", () => {
     async (kind) => {
       const client = fakeClient();
       render(<LinkTerminal kind={kind} token="tok" client={client} />);
-      fireEvent.click(screen.getByRole("button", { name: "Solicitar ayuda" }));
+      fireEvent.click(screen.getByRole("button", { name: "¿Problemas? Solicita ayuda" }));
       fireEvent.change(await screen.findByLabelText("¿Qué problema tienes?"), {
         target: { value: "necesito otro enlace" },
       });

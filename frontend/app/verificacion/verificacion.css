@@ -115,25 +115,91 @@ body:has(.kyv) {
   outline-offset: 2px;
 }
 
-/* Barra de pasos con la paleta de Kyverum. */
-.kyv .kit-paso[data-estado="hecho"] .kit-paso__num {
-  border-color: var(--brand);
+/* Barra de pasos con íconos (Épica #14777): ícono dentro de un anillo azul claro si es el activo, insignia ✓ si ya
+   se completó y atenuado si está pendiente. El tamaño del texto de la etiqueta respeta el piso de 12px. */
+.kyv .kyv-pasos {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kyv .kyv-paso {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.kyv .kyv-paso__icono {
+  position: relative;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 22px;
+  color: var(--brand);
+}
+.kyv .kyv-paso[data-estado="actual"] .kyv-paso__icono {
+  background: #eef5ff;
+  box-shadow: 0 0 0 3px #c9dbfb;
+}
+.kyv .kyv-paso[data-estado="pendiente"] .kyv-paso__icono {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.kyv .kyv-paso__insignia {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 999px;
   background: var(--brand);
+  color: #fff;
+  font-size: 10px;
 }
-.kyv .kit-paso[data-estado="hecho"]::before,
-.kyv .kit-paso[data-estado="actual"]::before {
-  background: var(--brand);
-}
-.kyv .kit-paso[data-estado="actual"] .kit-paso__num {
-  border-color: var(--brand);
-  color: var(--title);
-}
-.kyv .kit-paso[data-estado="actual"] .kit-paso__etiqueta {
-  color: var(--title);
-}
-.kyv .kit-paso__etiqueta {
-  color: var(--muted);
+.kyv .kyv-paso__etiqueta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
+  color: var(--muted);
+}
+.kyv .kyv-paso[data-estado="actual"] .kyv-paso__etiqueta {
+  font-weight: 700;
+  color: var(--title);
+}
+
+/* Enlace de ayuda al pie de la tarjeta («¿Problemas? Solicita ayuda»). */
+.kyv .kyv-enlace {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: color-mix(in srgb, #4f74c9 72%, #0b1838);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Caja informativa sin borde (datos, «Para que salga bien»). */
+.kyv .kyv-caja {
+  border-radius: 16px;
+  background: #f4f7fb;
 }
 
 .kyv :focus-visible {
