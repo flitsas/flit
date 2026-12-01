@@ -2511,6 +2511,13 @@ internal sealed partial class ProcedureInstanceRepository(
 
         var companias = await ResolveCompaniasDeUsuariosAsync(userIds, ct);
 
+        // Bug #14820 — correo de quien hizo cada cambio de dato, en una consulta para la página.
+        var correos = userIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users.AsNoTracking()
+                .Where(u => userIds.Contains(u.Id) && u.Email != null && u.Email != "")
+                .ToDictionaryAsync(u => u.Id, u => u.Email, ct);
+
         var items = page
             .Select(p =>
             {
@@ -2526,7 +2533,8 @@ internal sealed partial class ProcedureInstanceRepository(
                     p.CreatedBy,
                     StatusHistoryModificacionLectura.NombreActor(p.Campo, p.CreatedBy, nombre),
                     StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
-                    p.Documento);
+                    p.Documento,
+                    ChangedByEmail: p.CreatedBy is { } uid3 && correos.TryGetValue(uid3, out var correo) ? correo : null);
             })
             .ToList();
 

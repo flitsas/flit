@@ -1013,7 +1013,9 @@ public sealed record ProcedureInstanceModificacionEntry(
     string? ChangedByCompania,
     // Bug #14604 — solo en «documento actualizado por el administrador»: qué documento cambió y los
     // adjuntos nuevo y anterior, para abrirlos desde la línea de tiempo.
-    DocumentoActualizadoLectura? Documento = null);
+    DocumentoActualizadoLectura? Documento = null,
+    // Bug #14820 — correo de quien hizo el cambio de dato; null para actores de sistema.
+    string? ChangedByEmail = null);
 
 /// <summary>
 /// Bug #14604 — documento que el administrador actualizó: tipo, adjunto nuevo y el que estaba antes (si
