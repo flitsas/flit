@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { TimelineTrackPanel } from '../TimelineTrackPanel';
-import { mapModificacionesToTimelineNodes } from '../timeline-mappers';
+import { mapModificacionesToTimelineNodes, separarTextoDocumento } from '../timeline-mappers';
 import type { StatusHistoryModification } from '@/lib/api/types/procedure-runtime';
 
 const estado = (motivo?: string | null): StatusHistoryModification => ({
@@ -43,6 +43,27 @@ describe('Línea de tiempo — motivo de un paso de estado (Bug #14820)', () => 
     expect(screen.getByText('Error en la placa')).toBeInTheDocument();
     expect(screen.getByText('Detalle')).toBeInTheDocument();
     expect(screen.getByText('Anulado desde Preparado')).toBeInTheDocument();
+  });
+
+  it('documento actualizado: Detalle sin el archivo nuevo y Observación en fila propia', () => {
+    const doc: StatusHistoryModification = {
+      ...estado(null),
+      id: 'd1',
+      etiqueta: 'Documento actualizado por el administrador',
+      campo: 'documento_admin',
+      anterior: '',
+      nuevo: 'impronta-nueva-asignado.pdf · Reemplaza a: Contrato de Leasing.pdf · Estado del trámite: Asignado · Observación: Asignado: el organismo pidió improntas nuevas antes de enviar.',
+      documento: { tipo: 'impronta', attachmentId: 'a1', filename: 'impronta-nueva-asignado.pdf' },
+    };
+    const [nodo] = mapModificacionesToTimelineNodes([doc]);
+    expect(nodo.info.extra).toBe('Reemplaza a: Contrato de Leasing.pdf · Estado del trámite: Asignado');
+    expect(nodo.info.observacion).toBe('Asignado: el organismo pidió improntas nuevas antes de enviar.');
+  });
+
+  it('documento sin bloque de archivos conserva el nombre en Detalle', () => {
+    const { detalle, observacion } = separarTextoDocumento('archivo.pdf · Estado del trámite: Asignado', false);
+    expect(detalle).toBe('archivo.pdf · Estado del trámite: Asignado');
+    expect(observacion).toBeUndefined();
   });
 
   it('una modificación de dato no toma motivo aunque venga', () => {
