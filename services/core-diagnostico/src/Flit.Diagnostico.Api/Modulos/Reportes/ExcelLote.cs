@@ -108,16 +108,19 @@ internal static partial class ExcelLote
     {
         "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+        "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³",
     };
 
     /// <summary><c>diagnostico-{8 primeros del id}.xlsx</c>: el respaldo cuando el nombre del lote queda vacío.</summary>
     public static string NombreArchivo(Guid diagnosticoId) => $"diagnostico-{diagnosticoId.ToString()[..8]}.xlsx";
 
     /// <summary>
-    /// HU #14813 (ADR-0096, D1): el nombre del lote como nombre del archivo. NFC; controles C0/C1, U+007F, marcas bidi y
-    /// <c>\ / : * ? " &lt; &gt; |</c> a espacio; espacios repetidos a uno; sin puntos ni espacios finales ni puntos iniciales; un nombre
-    /// reservado de Windows lleva el prefijo <c>diagnostico-</c>; máximo <see cref="MaximoNombre"/> caracteres sin partir un par
-    /// sustituto; luego <c>.xlsx</c>. Vacío tras normalizar → <see cref="NombreArchivo(Guid)"/>.
+    /// HU #14813 (ADR-0096, D1): el nombre del lote como nombre del archivo. NFC; controles C0/C1, U+007F, marcas bidi, invisibles de
+    /// ancho cero (U+200B–U+200D, U+2060, U+FEFF), la marca árabe U+061C, los separadores U+2028/U+2029 y
+    /// <c>\ / : * ? " &lt; &gt; |</c> a espacio; espacios repetidos a uno; sin puntos ni espacios finales ni puntos iniciales; si el
+    /// segmento antes del primer punto es un nombre reservado de Windows (también COM¹–³ y LPT¹–³, sin distinguir mayúsculas) lleva el
+    /// prefijo <c>diagnostico-</c>; máximo <see cref="MaximoNombre"/> caracteres sin partir un par sustituto; luego <c>.xlsx</c>. Vacío
+    /// tras normalizar → <see cref="NombreArchivo(Guid)"/>.
     /// </summary>
     public static string NombreArchivo(string? nombre, Guid diagnosticoId)
     {
@@ -126,7 +129,7 @@ internal static partial class ExcelLote
             limpio = Limpiar(limpio[..(char.IsHighSurrogate(limpio[MaximoNombre - 1]) ? MaximoNombre - 1 : MaximoNombre)]);
         if (limpio.Length == 0)
             return NombreArchivo(diagnosticoId);
-        return (Reservados.Contains(limpio) ? "diagnostico-" + limpio : limpio) + ".xlsx";
+        return (Reservados.Contains(limpio.Split('.')[0].TrimEnd()) ? "diagnostico-" + limpio : limpio) + ".xlsx";
     }
 
     private static string Limpiar(string? nombre)
@@ -141,8 +144,9 @@ internal static partial class ExcelLote
     }
 
     private static bool Prohibido(char c) =>
-        c <= '\u001F' || c is >= '\u007F' and <= '\u009F' || c is '\u200E' or '\u200F' || c is >= '\u202A' and <= '\u202E'
-        || c is >= '\u2066' and <= '\u2069' || c is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|';
+        c <= '\u001F' || c is >= '\u007F' and <= '\u009F' || c is >= '\u200B' and <= '\u200F' || c is >= '\u202A' and <= '\u202E'
+        || c is >= '\u2066' and <= '\u2069' || c is '\u2060' or '\uFEFF' or '\u061C' or '\u2028' or '\u2029'
+        || c is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|';
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Espacios();
@@ -238,6 +242,14 @@ internal static partial class ExcelLote
         if (dato is null || celda is not Celda.Str texto)
             return celda;
         return ColumnasExcel.DocumentosEnClaro.Contains(dato) ? Celda.Of(EnmascaradorDocumento.Enmascarar(texto.Value)) : Celda.Empty;
+    }
+
+    /// <summary>Si alguna de las columnas <paramref name="indices"/> de <paramref name="hoja"/> es de <see cref="ColumnasExcel.EnClaro"/>.</summary>
+    public static bool IncluyeEnClaro(Hoja hoja, IReadOnlyList<int> indices)
+    {
+        ArgumentNullException.ThrowIfNull(hoja);
+        ArgumentNullException.ThrowIfNull(indices);
+        return indices.Any(i => DatoEnClaro(hoja.Columns[i].Header) is not null);
     }
 
     /// <summary>El dato de <see cref="ColumnasExcel.EnClaro"/> de un encabezado «{fuente} — {dato}», o null.</summary>
@@ -567,8 +579,13 @@ internal static partial class ExcelLote
 /// el estado del lote y la <see cref="ExcelLote.FirmaHuella"/> de lo que muestra, sin datos en claro) y registro de <see cref="ServicioEvidencias"/> (tipo XLSX,
 /// sin vehículo): misma huella → los bytes guardados; si cambió algo, genera uno nuevo e invalida el anterior.
 /// </summary>
-internal sealed class DescargaExcelLote(
-    DiagnosticoDb db, UsuarioActual usuario, LectorContenidoReporte lector, ServicioEvidencias evidencias, ServicioPreferenciaColumnas preferencias)
+/// <remarks>
+/// Ley 1581 (informativo): el Excel reducido (por <c>?columnas=</c> o por la preferencia) deja un log de auditoría SIN valores: el
+/// usuario (<c>sub</c>), el lote, cuántas columnas y si incluye columnas de <see cref="ColumnasExcel.EnClaro"/>.
+/// </remarks>
+internal sealed partial class DescargaExcelLote(
+    DiagnosticoDb db, UsuarioActual usuario, LectorContenidoReporte lector, ServicioEvidencias evidencias, ServicioPreferenciaColumnas preferencias,
+    ILogger<DescargaExcelLote> log)
 {
     public const string CodigoLoteSinLanzar = "LOTE_SIN_LANZAR";
 
@@ -601,7 +618,11 @@ internal sealed class DescargaExcelLote(
             if (indices.Count == 0)
                 throw ServicioPreferenciaColumnas.SinColumnas();
             if (indices.Count < vehiculos.Columns.Count)
+            {
+                var enClaro = ExcelLote.IncluyeEnClaro(vehiculos, indices);
+                ExcelReducido(log, usuario.Id, cabecera.Id, indices.Count, enClaro);
                 return new ArchivoGenerado(TabularWorkbookWriter.Write(ExcelLote.Proyectar(hojas, seleccion)), nombre, ExcelLote.ContentType);
+            }
         }
 
         var encabezado = new Dictionary<string, string?>(contenido.ParaHuella(), StringComparer.Ordinal)
@@ -659,4 +680,8 @@ internal sealed class DescargaExcelLote(
         objeto.TryGetProperty(clave, out var valor) && valor.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(valor.GetString())
             ? valor.GetString()!.Trim()
             : null;
+
+    [LoggerMessage(EventId = 148130, Level = LogLevel.Information,
+        Message = "Excel reducido del lote {DiagnosticoId} descargado por el usuario {UsuarioId}: {Columnas} columnas, con datos personales en claro: {IncluyeEnClaro} (Ley 1581)")]
+    private static partial void ExcelReducido(ILogger logger, Guid usuarioId, Guid diagnosticoId, int columnas, bool incluyeEnClaro);
 }
