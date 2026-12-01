@@ -1822,6 +1822,49 @@ public sealed class OtClientProcedureHandlerTests
             .TenantId.Should().Be(otraCompania);
     }
 
+    [Theory] // Candado ad-hoc: un rango REAL (ventana de edicion futura) o inexistente de la otra compania no se traspasa.
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Bug14795_RangoDeOtraCompaniaNoAdHocOInexistente_NoSeTraspasa(bool rangoInexistente)
+    {
+        var db = NewDbName();
+        var otraCompania = Guid.NewGuid();
+        var dueno = Guid.NewGuid();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, dueno, otraCompania, TransitOffice, ProcedureTypeA, TramiteEstado.Anulado, reference: "REF-OLD", plate: "ABC100");
+            SeedProcedure(seed, nuevo, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion, reference: "REF-NEW");
+        }
+        await SeedPlateRowAsync(db, otraCompania, dueno, "preasignada");
+        await using (var edit = NewContext(db))
+        {
+            var range = await edit.PlateRanges.SingleAsync(TestContext.Current.CancellationToken);
+            if (rangoInexistente)
+            {
+                edit.PlateRanges.Remove(range);
+            }
+            else
+            {
+                range.EditableUntil = range.CreatedAt.AddMinutes(60); // rango de la consola, no ad-hoc
+            }
+
+            await edit.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var result = await AssignAbc100Async(db, nuevo);
+
+        result.Succeeded.Should().BeFalse();
+        result.Failure.Should().Be(PlateAssignmentFailure.PlateAlreadyAssigned);
+        await using var verify = NewContext(db);
+        var row = await verify.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken);
+        row.TenantId.Should().Be(otraCompania);
+        row.ProcedureInstanceId.Should().Be(dueno);
+    }
+
     [Theory] // HU #12598 AC4 (−) — liberar solo aplica en asignado.
     [InlineData(TramiteEstado.Preasignacion)]
     [InlineData(TramiteEstado.Entregado)]

@@ -615,6 +615,8 @@ public interface IProcedureInstanceRepository
     /// desvincula (mismo efecto que rechazar). No guarda: queda en el contexto para el próximo
     /// <see cref="SaveChangesWithConcurrencyGuardAsync"/>, de modo que va en la misma unidad de trabajo
     /// que el cambio de estado. Devuelve <c>true</c> si había una reserva que liberar.
+    /// <para>Solo libera filas <c>preasignada</c>: Anular no aplica a un trámite Aprobado, así que la
+    /// placa <c>utilizada</c> nunca llega aquí; esa la libera Revocar.</para>
     /// </summary>
     Task<bool> ReleasePlateReservationAsync(Guid procedureInstanceId, DateTimeOffset now, CancellationToken ct = default);
 
