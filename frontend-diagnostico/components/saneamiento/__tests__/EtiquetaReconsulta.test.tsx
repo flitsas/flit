@@ -5,6 +5,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import { EtiquetaReconsulta } from "@/components/saneamiento/EtiquetaReconsulta";
 import type { ReconsultaFuente, ReconsultaSaneamiento } from "@/lib/saneamiento/api";
 import { ROTULO_MOTIVO_RECONSULTA } from "@/lib/saneamiento/estados";
+import { FOCO_CLS } from "@/components/configuracion/estilos";
 
 // Uso de ejemplo (HU #14811, spec-ui F14803 §2): en la columna Dictamen, debajo de la etiqueta del saneamiento:
 //   <EtiquetaReconsulta reconsulta={v.saneamiento?.reconsulta ?? null} ahora={ahora} />
@@ -118,6 +119,8 @@ describe("EtiquetaReconsulta — HU #14811 (spec-ui F14803 §2–§3)", () => {
     );
     const grupo = screen.getByRole("group", { name: /^Reconsulta: No se pudo confirmar/ });
     expect(grupo).toHaveAttribute("tabindex", "0");
+    // Corrección de la épica #14776: el grupo enfocable lleva el anillo de foco del kit (FOCO_CLS), no el del navegador.
+    for (const cls of FOCO_CLS.split(" ")) expect(grupo).toHaveClass(cls);
     expect(screen.queryByRole("tooltip")).toBeNull();
     // Cerrado no apunta a un id que no existe.
     expect(grupo).not.toHaveAttribute("aria-describedby");
