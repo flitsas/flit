@@ -1107,7 +1107,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Persona jurídica, Formato en blanco o forma de firma baúl (`code = mandatario_no_requiere_validacion`).
+          description: "Persona jurídica, Formato en blanco o forma de firma baúl (`code = mandatario_no_requiere_validacion`), o la identidad ya está aprobada, vigente o vencida por el fin del rango (`code = identidad_ya_aprobada`: amplía el rango de vigencia del mandatario para que vuelva a contar)."
           content:
             application/json:
               schema:
@@ -1153,7 +1153,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Persona jurídica, Formato en blanco o forma de firma baúl (`code = mandatario_no_requiere_validacion`).
+          description: "Persona jurídica, Formato en blanco o forma de firma baúl (`code = mandatario_no_requiere_validacion`), o la identidad ya está aprobada, vigente o vencida por el fin del rango (`code = identidad_ya_aprobada`: amplía el rango de vigencia del mandatario para que vuelva a contar)."
           content:
             application/json:
               schema:

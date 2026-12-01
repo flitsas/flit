@@ -1,5 +1,6 @@
 using Flit.Admin.Domain.Companies.MandateSigners;
 using Flit.Admin.Domain.Companies.TransitOffices;
+using Flit.Admin.Domain.Identity;
 
 namespace Flit.Admin.Application.Companies.MandateSigners.IdentityValidation;
 
@@ -22,6 +23,9 @@ public enum ResendMandateSignerIdentityOutcome
 
     /// <summary>El proveedor rechazó el envío de forma definitiva (502).</summary>
     ProveedorError,
+
+    /// <summary>HU #14788 — la identidad ya está aprobada (vigente o vencida por el rango): no se lanza otra (409 <c>identidad_ya_aprobada</c>).</summary>
+    IdentidadYaAprobada,
 }
 
 public sealed record ResendMandateSignerIdentityResult(ResendMandateSignerIdentityOutcome Outcome, Guid? ValidationId = null);
@@ -71,6 +75,13 @@ public sealed class ResendMandateSignerIdentityHandler
                 signer.SignerModel, MandateSignerIdentityLaunch.EffectiveMethod(signer)))
         {
             return new ResendMandateSignerIdentityResult(ResendMandateSignerIdentityOutcome.NoRequiereValidacion);
+        }
+
+        // HU #14788 — con la identidad ya aprobada (vigente o vencida por el fin del rango) no se lanza otra validación: la
+        // vigencia la gobierna el rango del mandatario, y ampliarlo es lo que la hace volver a contar.
+        if (signer.IdentityStatus is AdminIdentityVigencia.Valid or AdminIdentityVigencia.IdentityExpired)
+        {
+            return new ResendMandateSignerIdentityResult(ResendMandateSignerIdentityOutcome.IdentidadYaAprobada);
         }
 
         if (string.IsNullOrWhiteSpace(signer.Email) || string.IsNullOrWhiteSpace(signer.DocumentNumber))

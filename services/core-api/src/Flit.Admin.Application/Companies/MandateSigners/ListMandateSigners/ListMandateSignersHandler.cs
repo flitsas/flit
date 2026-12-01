@@ -60,7 +60,8 @@ public sealed class ListMandateSignersHandler
                 s.FirmaValidezOn(today)?.Motivo,
                 s.Origin,
                 PuedeGestionar(query.ActorKind, s),
-                PuedeGestionar(query.ActorKind, s))),
+                PuedeGestionar(query.ActorKind, s),
+                IdentityValidUntil: s.IdentityValidUntil)),
         ];
     }
 
