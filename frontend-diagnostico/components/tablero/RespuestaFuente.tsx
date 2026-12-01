@@ -4,6 +4,7 @@ import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, u
 import { Icono } from "@flit/ui/Icono";
 import { ListaDefinicion } from "@flit/ui/ListaDefinicion";
 import { FOCO_CLS } from "@/components/configuracion/estilos";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import {
   CABECERA_TABLA_CLS,
   CABECERA_TABLA_ESTILO,
@@ -185,37 +186,45 @@ function ListaCampos({ etiqueta, campos }: { etiqueta: string; campos: [string, 
   );
 }
 
-/** Array de objetos → tabla con una columna por clave visible (unión de todas las filas, en orden de aparición). */
+/**
+ * Array de objetos → tabla con una columna por clave visible (unión de todas las filas, en orden de aparición). Las columnas
+ * salen de todas las filas; las filas se paginan en el cliente (HU #14807).
+ */
 function TablaArreglo({ nombre, items }: { nombre: string; items: Objeto[] }) {
   const m = useContext(ModoLectura);
   const filas = items.map((item) => new Map(m.campos(item, nombre === CHEQUEOS)));
   const columnas: string[] = [];
   for (const fila of filas) for (const clave of fila.keys()) if (!columnas.includes(clave)) columnas.push(clave);
+  const paginacion = usePaginacionLocal(filas, "diagnostico.detalle.respuesta");
+  const etiqueta = m.etiqueta(nombre);
   return (
-    <div className={CONTENEDOR_TABLA_CLS}>
-      <table aria-label={m.etiqueta(nombre)} className="w-full border-collapse text-xs">
-        <thead>
-          <tr>
-            {columnas.map((c) => (
-              <th key={c} scope="col" className={`${CABECERA_TABLA_CLS} normal-case tracking-normal`} style={CABECERA_TABLA_ESTILO}>
-                {m.etiqueta(c)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {filas.map((fila, i) => (
-            <tr key={i} className={FILA_TABLA_CLS}>
+    <>
+      <div className={CONTENEDOR_TABLA_CLS}>
+        <table aria-label={etiqueta} className="w-full border-collapse text-xs">
+          <thead>
+            <tr>
               {columnas.map((c) => (
-                <td key={c} className={m.valorCls}>
-                  {fila.has(c) ? <Valor nombre={c} valor={fila.get(c)} /> : null}
-                </td>
+                <th key={c} scope="col" className={`${CABECERA_TABLA_CLS} normal-case tracking-normal`} style={CABECERA_TABLA_ESTILO}>
+                  {m.etiqueta(c)}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {paginacion.visibles.map((fila, i) => (
+              <tr key={(paginacion.pagina - 1) * paginacion.tamano + i} className={FILA_TABLA_CLS}>
+                {columnas.map((c) => (
+                  <td key={c} className={m.valorCls}>
+                    {fila.has(c) ? <Valor nombre={c} valor={fila.get(c)} /> : null}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <PaginadorLocal paginacion={paginacion} nombre={etiqueta} />
+    </>
   );
 }
 
