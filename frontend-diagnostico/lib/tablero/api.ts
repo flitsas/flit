@@ -187,7 +187,10 @@ export interface AvanceCeldas {
   terminado: boolean;
   /** null con el lote CREADO (sin lanzar). */
   celdas: ConteoCeldas | null;
-  /** Solo con estimado_consultas = ANTES_DE_LANZAR en la copia de configuración del lote; en otro caso no viene. */
+  /**
+   * Solo con `?estimado=true` y estimado_consultas = ANTES_DE_LANZAR en la copia de configuración del lote; en otro caso no
+   * viene. `useAvanceCeldas` conserva el último recibido.
+   */
   estimado?: EstimadoFuente[];
 }
 
@@ -204,9 +207,12 @@ export function obtenerGrilla(id: string, desde: number, signal?: AbortSignal): 
   return apiFetch<Grilla>(ruta(id, `/grilla?desde=${desde}`), { signal });
 }
 
-/** GET /diagnosticos/{id}/avance: conteo de consultas del lote para el contador en vivo (HU #14806). Sin caché. */
-export function obtenerAvance(id: string, signal?: AbortSignal): Promise<AvanceCeldas> {
-  return apiFetch<AvanceCeldas>(ruta(id, "/avance"), { signal, cache: "no-store" });
+/**
+ * GET /diagnosticos/{id}/avance: conteo de consultas del lote para el contador en vivo (HU #14806). Sin caché. El `estimado`
+ * solo viene con `?estimado=true` (y estimado ANTES_DE_LANZAR): se pide en la primera lectura, no en cada sondeo.
+ */
+export function obtenerAvance(id: string, { estimado = false, signal }: { estimado?: boolean; signal?: AbortSignal } = {}): Promise<AvanceCeldas> {
+  return apiFetch<AvanceCeldas>(ruta(id, estimado ? "/avance?estimado=true" : "/avance"), { signal, cache: "no-store" });
 }
 
 /** POST /diagnosticos/{id}/cerrar-panel: el lote terminado con errores pasa a INCOMPLETO. */

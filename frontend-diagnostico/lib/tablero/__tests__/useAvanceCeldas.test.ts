@@ -141,3 +141,48 @@ describe("useAvanceCeldas — error de lectura", () => {
     expect(result.current.avance?.terminado).toBe(true);
   });
 });
+
+// Contrato nuevo de la épica #14776: GET /avance trae `estimado` solo con ?estimado=true. El hook lo pide en la primera lectura
+// (y de nuevo solo si esa falló), conserva el último recibido y no lo vuelve a pedir en los sondeos.
+describe("useAvanceCeldas — estimado solo en la primera lectura", () => {
+  const conEstimado = (api: ReturnType<typeof simularApi>) =>
+    llamadas(api, "GET", RUTA).map(([entrada]) => new URL(String(entrada), "http://localhost").searchParams.get("estimado"));
+  const ESTIMADO = [{ fuente: "RUNT" as const, consultas: 3 }];
+
+  it("la 1.ª URL lleva estimado=true, las siguientes no, y el estimado se sigue mostrando", async () => {
+    const segundo = { ...EN_CURSO, celdas: { ...EN_CURSO.celdas!, realizadas: 90, faltantes: 30, pendientes: 20 } };
+    const api = respuestas({ ...EN_CURSO, estimado: ESTIMADO }, segundo);
+    const { result } = renderHook(() => useAvanceCeldas(ID));
+    await avanzar(0);
+    expect(result.current.avance?.estimado).toEqual(ESTIMADO);
+    await avanzar(INTERVALO_SONDEO_MS);
+    await avanzar(INTERVALO_SONDEO_MS);
+    expect(conEstimado(api)).toEqual(["true", null, null]);
+    expect(result.current.avance?.celdas?.realizadas).toBe(90);
+    expect(result.current.avance?.estimado).toEqual(ESTIMADO);
+  });
+
+  it("si la primera lectura falla por red, la siguiente vuelve a pedir el estimado; después ya no", async () => {
+    const api = respuestas(500, { ...EN_CURSO, estimado: ESTIMADO }, EN_CURSO);
+    const { result } = renderHook(() => useAvanceCeldas(ID));
+    await avanzar(0);
+    await avanzar(INTERVALO_SONDEO_MS);
+    await avanzar(INTERVALO_SONDEO_MS);
+    expect(conEstimado(api)).toEqual(["true", "true", null]);
+    expect(result.current.avance?.estimado).toEqual(ESTIMADO);
+  });
+
+  it("tras un error de lectura, «reintentar» no vuelve a pedir el estimado si ya hubo una lectura buena", async () => {
+    const fallos = Array.from({ length: FALLOS_ANTES_DE_DETENER }, () => 500 as const);
+    const api = respuestas({ ...EN_CURSO, estimado: ESTIMADO }, ...fallos, EN_CURSO);
+    const { result } = renderHook(() => useAvanceCeldas(ID));
+    await avanzar(0);
+    for (let i = 0; i < FALLOS_ANTES_DE_DETENER; i++) await avanzar(INTERVALO_SONDEO_MS);
+    expect(result.current.errorLectura).toBe(true);
+    act(() => result.current.reintentar());
+    await avanzar(0);
+    expect(conEstimado(api).at(-1)).toBeNull();
+    expect(conEstimado(api).filter((v) => v === "true")).toHaveLength(1);
+    expect(result.current.avance?.estimado).toEqual(ESTIMADO);
+  });
+});

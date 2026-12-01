@@ -5,8 +5,9 @@
 // de reposo (30 s) para enterarse de que arrancó; con el lote terminado hace esa única lectura y se detiene. Con la pestaña
 // oculta el sondeo se pausa y, al volver, lee de inmediato. Un fallo aislado se reintenta a los 3 s; tras
 // FALLOS_ANTES_DE_DETENER fallos seguidos marca `errorLectura`, conserva el último conteo y se detiene hasta `reintentar()`.
-// Mismos ritmos y tolerancia que useGrillaIncremental.
-import { useCallback, useEffect, useState } from "react";
+// Mismos ritmos y tolerancia que useGrillaIncremental. El `estimado` (contrato: solo con ?estimado=true) se pide en la primera
+// lectura —y otra vez solo si esa falló—; después se conserva el último recibido y los sondeos no lo piden.
+import { useCallback, useEffect, useRef, useState } from "react";
 import { obtenerAvance, type AvanceCeldas } from "@/lib/tablero/api";
 import { FALLOS_ANTES_DE_DETENER, INTERVALO_REPOSO_MS, INTERVALO_SONDEO_MS } from "@/lib/tablero/useGrillaIncremental";
 
@@ -30,6 +31,8 @@ export function useAvanceCeldas(id: string, { habilitado = true }: Opciones = {}
   const [avance, setAvance] = useState<AvanceCeldas | null>(null);
   const [errorLectura, setErrorLectura] = useState(false);
   const [ciclo, setCiclo] = useState(0);
+  // Lote del que ya hubo una lectura buena con ?estimado=true; y el último estimado recibido de ese lote.
+  const estimadoDe = useRef<{ id: string; estimado: AvanceCeldas["estimado"] } | null>(null);
 
   useEffect(() => {
     if (!habilitado) return;
@@ -52,9 +55,13 @@ export function useAvanceCeldas(id: string, { habilitado = true }: Opciones = {}
     async function leer() {
       enVuelo = true;
       try {
-        const leido = await obtenerAvance(id, controller.signal);
+        const pedirEstimado = estimadoDe.current?.id !== id;
+        const respuesta = await obtenerAvance(id, { estimado: pedirEstimado, signal: controller.signal });
         if (!vivo) return;
         fallos = 0;
+        if (pedirEstimado || respuesta.estimado !== undefined) estimadoDe.current = { id, estimado: respuesta.estimado };
+        const estimado = estimadoDe.current?.estimado;
+        const leido = estimado === undefined ? respuesta : { ...respuesta, estimado };
         setAvance(leido);
         setErrorLectura(false);
         if (leido.terminado) return;

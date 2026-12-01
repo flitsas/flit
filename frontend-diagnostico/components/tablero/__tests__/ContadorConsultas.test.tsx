@@ -183,3 +183,18 @@ describe("ContadorConsultas — error de lectura", () => {
     expect(enfocables[0]).not.toHaveAttribute("tabindex");
   });
 });
+
+// Corrección de la épica #14776 (auditoría UI #14806): si las primeras lecturas fallan no hay conteo que conservar, pero el
+// error se ve igual (antes el contador no pintaba nada).
+describe("ContadorConsultas — error de lectura sin lectura previa", () => {
+  it("sin conteo (avance null) muestra la alerta de error con «Reintentar» y sin barra", () => {
+    const onReintentar = vi.fn();
+    render(<ContadorConsultas avance={null} errorLectura onReintentar={onReintentar} />);
+    const alerta = screen.getByRole("alert");
+    expect(alerta).toHaveTextContent("No se pudo leer el contador de consultas");
+    expect(alerta).toHaveTextContent("No se pudo leer el avance de las consultas. Vuelve a intentarlo.");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    fireEvent.click(within(alerta).getByRole("button", { name: "Reintentar" }));
+    expect(onReintentar).toHaveBeenCalledTimes(1);
+  });
+});
