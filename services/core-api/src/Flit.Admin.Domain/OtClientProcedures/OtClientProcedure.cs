@@ -278,6 +278,8 @@ public sealed class OtClientProcedureModificacion
     public string? ActorCompania { get; init; }
     /// <summary>Bug #14604 — solo en «documento actualizado por el administrador»: adjuntos nuevo y anterior.</summary>
     public OtDocumentoActualizado? Documento { get; init; }
+    /// <summary>Bug #14820 — motivo del paso de estado; solo las filas «Estado» lo traen.</summary>
+    public string? Motivo { get; init; }
 }
 
 /// <summary>Bug #14604 — documento que el administrador actualizó, para abrir el nuevo y el anterior desde la línea de tiempo.</summary>

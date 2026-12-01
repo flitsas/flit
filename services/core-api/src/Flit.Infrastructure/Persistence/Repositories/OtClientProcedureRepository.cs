@@ -1775,6 +1775,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 ChangedAt = h.ChangedAt,
                 ActorNombre = h.ChangedByName,
                 ActorCompania = h.ChangedByCompania,
+                // Bug #14820 — el motivo del paso de estado debe viajar a la línea de tiempo del OT.
+                Motivo = h.Reason,
             })
             .ToList();
 
