@@ -236,6 +236,24 @@ internal sealed class ConsultaGrilla(
             return null;
 
         var id = cabecera.Id;
+        var estimado = await EstimarAsync(lectura, cabecera, ct).ConfigureAwait(false);
+        var consumidas = (await lectura.Filas<IntentoConsulta>()
+                .Where(i => i.DiagnosticoId == id && !i.DesdeCache && i.Disparador != DisparadorIntento.Manual)
+                .GroupBy(i => i.Fuente)
+                .Select(g => new { Fuente = g.Key, Consultas = g.Count() })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(x => x.Fuente, x => x.Consultas);
+        return [.. estimado.Select(e => new EstimadoVsConsumidoDto(CodigosDeEnum.Codigo(e.Fuente), e.Consultas, consumidas.GetValueOrDefault(e.Fuente), e.Minimo))];
+    }
+
+    /// <summary>
+    /// Estimado por fuente del lote con sus vehículos y las personas registradas por rol (HU #13796); sin personas, el mínimo de
+    /// antes de lanzar. Lo comparten el estimado frente a consumido de la grilla (AL_FINALIZAR) y el avance del lote con
+    /// ANTES_DE_LANZAR (HU #14805): no decide visibilidad, eso lo hace quien llama con <see cref="EstimadoDeLaCopia"/>.
+    /// </summary>
+    internal static async Task<IReadOnlyList<EstimadoPorFuente>> EstimarAsync(ILecturaTablero lectura, CabeceraDiagnostico cabecera, CancellationToken ct)
+    {
+        var id = cabecera.Id;
         var tenant = cabecera.TenantId;
         var vehiculosDelLote = lectura.Filas<VehiculoDiagnostico>().Where(v => v.DiagnosticoId == id);
         // HU #14582: el declarado ya no es locatario; sin personas registradas el locatario cuenta 0.
@@ -246,23 +264,16 @@ internal sealed class ConsultaGrilla(
                 .Select(g => new { g.Key.VehiculoId, g.Key.Rol, Personas = g.Count() })
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(x => x.VehiculoId);
-        var estimado = EstimadorConsultas.Estimar(cabecera.Alcance, vehiculos.Select(v => new VehiculoAEstimar(true, TieneDocumentoLocatario: false,
+        return EstimadorConsultas.Estimar(cabecera.Alcance, vehiculos.Select(v => new VehiculoAEstimar(true, TieneDocumentoLocatario: false,
             personas.Contains(v.Id)
                 ? new PersonasRegistradas(
                     personas[v.Id].Where(x => x.Rol == RolPersona.Propietario).Sum(x => x.Personas),
                     personas[v.Id].Where(x => x.Rol == RolPersona.Locatario).Sum(x => x.Personas))
                 : null)));
-        var consumidas = (await lectura.Filas<IntentoConsulta>()
-                .Where(i => i.DiagnosticoId == id && !i.DesdeCache && i.Disparador != DisparadorIntento.Manual)
-                .GroupBy(i => i.Fuente)
-                .Select(g => new { Fuente = g.Key, Consultas = g.Count() })
-                .ToListAsync(ct).ConfigureAwait(false))
-            .ToDictionary(x => x.Fuente, x => x.Consultas);
-        return [.. estimado.Select(e => new EstimadoVsConsumidoDto(CodigosDeEnum.Codigo(e.Fuente), e.Consultas, consumidas.GetValueOrDefault(e.Fuente), e.Minimo))];
     }
 
     /// <summary><c>estimado_consultas</c> de la copia de configuración guardada en la cabecera; sin él, <c>NO_MOSTRAR</c>.</summary>
-    private static EstimadoConsultas EstimadoDeLaCopia(string configuracion)
+    internal static EstimadoConsultas EstimadoDeLaCopia(string configuracion)
     {
         using var copia = JsonDocument.Parse(configuracion);
         return copia.RootElement.ValueKind == JsonValueKind.Object

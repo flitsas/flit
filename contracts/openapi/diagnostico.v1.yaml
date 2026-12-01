@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.6.3"
+  version: "1.7.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -75,6 +75,10 @@ info:
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
 
+    Versión 1.7.0 (HU #14805, Feature #14800): cambio aditivo. Ruta nueva GET /diagnosticos/{id}/avance con el avance de
+    celdas del lote (en_vivo con EN_PROCESO, terminado con COMPLETADO o INCOMPLETO, celdas null con CREADO) y, solo si la copia
+    de configuración del lote dice estimado_consultas=ANTES_DE_LANZAR, el estimado de consultas por fuente. Ningún contrato
+    existente cambia.
     Versión 1.6.3 (HU #14752, 2026-11-27): el Excel del lote pasa a la plantilla 4 (columnas del reporte v1, datos personales de
     D3 en claro, ADR-0076 enmienda) y la descarga suma las cabeceras Pragma y X-Content-Type-Options; sin cambio de forma.
     Versión 1.6.2 (decisión del usuario 2026-11-26): sin cambio de forma. Un vehículo de servicio público no paga impuesto:
@@ -972,6 +976,54 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HistorialLote"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.diagnosticos.ver; sin compañía (`code` = SIN_EMPRESA); compañía sin Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: "`code` = NO_ENCONTRADO: no existe, es de otra compañía o (con PROPIOS) de otro usuario."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/diagnosticos/{id}/avance:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Id del lote (cabecera).
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Tablero]
+      operationId: obtenerAvanceDiagnostico
+      summary: Avance de celdas del lote
+      description: >
+        HU #14805 (Feature #14800). Permiso diagnostico.diagnosticos.ver, misma visibilidad que la grilla. Conteo de las celdas
+        del lote por estado con una sola consulta agregada (no depende del tamaño del lote): realizadas = COMPLETADO + ERROR +
+        NA; faltantes = PENDIENTE + EN_CURSO; total = realizadas + faltantes. en_vivo solo con EN_PROCESO; terminado con
+        COMPLETADO o INCOMPLETO; con CREADO (sin lanzar) celdas es null. Si la copia de configuración del lote dice
+        estimado_consultas=ANTES_DE_LANZAR, trae además estimado (el mismo cálculo de la grilla con los vehículos y las personas
+        registradas del lote) en todo estado; con NO_MOSTRAR o AL_FINALIZAR la clave no viaja. Pensado para sondeo: responde
+        con Cache-Control no-store.
+      responses:
+        "200":
+          description: Avance del lote.
+          headers:
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvanceCeldas"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -6302,6 +6354,64 @@ components:
         en:
           type: string
           format: date-time
+
+    AvanceCeldas:
+      type: object
+      description: >-
+        Avance de celdas del lote (HU #14805). celdas es null con CREADO. estimado solo viaja si la copia de configuración
+        del lote dice estimado_consultas=ANTES_DE_LANZAR (en todo estado del lote); en otro caso se omite.
+      required: [estado, en_vivo, terminado, celdas]
+      properties:
+        estado:
+          $ref: "#/components/schemas/EstadoDiagnostico"
+        en_vivo:
+          type: boolean
+          description: true solo con EN_PROCESO.
+        terminado:
+          type: boolean
+          description: true con COMPLETADO o INCOMPLETO.
+        celdas:
+          allOf:
+            - $ref: "#/components/schemas/ConteoCeldas"
+          nullable: true
+          description: Null con CREADO (sin lanzar no hay avance).
+        estimado:
+          type: array
+          description: Consultas previstas por fuente, en el orden del alcance; solo con estimado_consultas=ANTES_DE_LANZAR.
+          items:
+            $ref: "#/components/schemas/EstimadoFuente"
+      example:
+        estado: EN_PROCESO
+        en_vivo: true
+        terminado: false
+        celdas: { total: 9, realizadas: 5, faltantes: 4, pendientes: 3, en_curso: 1, completadas: 2, error: 2, na: 1 }
+        estimado:
+          - { fuente: RUNT, consultas: 3, minimo: false }
+          - { fuente: RUNT_PROPIETARIO, consultas: 3, minimo: true }
+
+    ConteoCeldas:
+      type: object
+      description: >-
+        Celdas del lote por estado. realizadas = completadas + error + na; faltantes = pendientes + en_curso;
+        total = realizadas + faltantes.
+      required: [total, realizadas, faltantes, pendientes, en_curso, completadas, error, na]
+      properties:
+        total:
+          type: integer
+        realizadas:
+          type: integer
+        faltantes:
+          type: integer
+        pendientes:
+          type: integer
+        en_curso:
+          type: integer
+        completadas:
+          type: integer
+        error:
+          type: integer
+        na:
+          type: integer
 
     ListaDiagnosticos:
       type: object

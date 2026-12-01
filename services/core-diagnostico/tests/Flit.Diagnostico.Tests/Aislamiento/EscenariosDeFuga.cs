@@ -121,6 +121,14 @@ public static class EscenariosDeFuga
     public const string RutaHistorial = Program.Prefijo + EndpointsTablero.RutaHistorial;
 
     /// <summary>
+    /// Avance de celdas del lote (HU #14805): la respuesta no lleva ids, así que cada siembra deja un número de celdas distinto
+    /// de la anterior y el marcador es su <c>"total":N,</c>; con el token de A el lote de B responde 404 sin ese total.
+    /// </summary>
+    public const string RutaAvance = Program.Prefijo + EndpointsTablero.RutaAvance;
+
+    private static int _siembrasDeAvance;
+
+    /// <summary>
     /// Detalle de una celda (HU #13798): cada empresa siembra un lote con la celda RUNT completada; el detalle devuelve el id
     /// de la celda y el del vehículo, y con el token de A la URL de B responde 404 sin nada de B.
     /// </summary>
@@ -280,6 +288,13 @@ public static class EscenariosDeFuga
         {
             var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, vehiculos: [new("TST902", [new(Fuente.Runt, EstadoCelda.Completado, 1)])]);
             return new Sembrado(Tablero.Tablero.RutaHistorial(lote.Id), [lote.Id.ToString()]);
+        }),
+        new EscenarioDeFuga(RutaAvance, async (empresa, ct) =>
+        {
+            var celdas = 1 + (Interlocked.Increment(ref _siembrasDeAvance) % 5);
+            var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, vehiculos:
+                [.. Enumerable.Range(1, celdas).Select(i => new Tablero.VehiculoSembrado($"TST{950 + i}", [new(Fuente.Runt, EstadoCelda.Completado, 1)]))]);
+            return new Sembrado(Tablero.Tablero.RutaAvance(lote.Id), [$"\"total\":{celdas},"]);
         }),
         new EscenarioDeFuga(RutaDetalleCelda, async (empresa, ct) =>
         {

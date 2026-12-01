@@ -49,6 +49,7 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "DELETE /api/v1/diagnostico/usuarios/{usuario:guid}/suspension => diagnostico.usuarios.gestionar",
         "GET /api/v1/diagnostico/configuracion => diagnostico.configuracion.ver",
         "GET /api/v1/diagnostico/diagnosticos => diagnostico.diagnosticos.ver",
+        "GET /api/v1/diagnostico/diagnosticos/{id:guid}/avance => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/evidencias/{eid:guid} => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/evidencias/{eid:guid}/archivo => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/excel => diagnostico.reportes.descargar",
