@@ -27,7 +27,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     {
         var info = Bloque("info:", sangria: 0);
 
-        info.Should().Contain("version: \"1.6.3\"", "HU #14582 sube a 1.6.0 (propietario actual declarado); 1.6.2 cambia el texto de SERVICIO_PUBLICO");
+        info.Should().Contain("version: \"1.8.0\"", "HU #14582 sube a 1.6.0 (propietario actual declarado); 1.6.2 cambia el texto de SERVICIO_PUBLICO");
         info.Should().Contain("Versión 1.6.2").And.Contain("SERVICIO_PUBLICO").And.Contain("«Vehículo de servicio público: no paga impuesto vehicular»");
         Yaml.Value.Should().NotContain("esta consulta no aplica", "el ejemplo de motivo_na_etiqueta usa el texto nuevo")
             .And.Contain("example: \"Vehículo de servicio público: no paga impuesto vehicular\"");
@@ -187,7 +187,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void BE0_version_1_5_0_con_rutas_esquemas_y_codigos_de_estadisticas_y_reportes()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.6.3\"").And.Contain("Versión 1.5.0").And.Contain("aditivo");
+        info.Should().Contain("version: \"1.8.0\"").And.Contain("Versión 1.5.0").And.Contain("aditivo");
         var paths = Bloque("paths:", sangria: 0).Split('\n');
         foreach (var ruta in RutasEstadisticasYReportes)
             paths.Should().Contain("  /api/v1/diagnostico" + ruta, $"el contrato declara {ruta}");
@@ -227,7 +227,7 @@ public sealed class OpenApiDiagnosticoContratoTests
         "reutilizada", "origen", "solicitado_en", "tomado_en", "cerrado_en", "dias_hasta_cierre", "motivo_cierre", "renglones_total",
         "renglones_pendientes", "fecha", "tipo_operacion", "motivo", "empresa_nombre", "empresa_nit", "diagnosticos", "vehiculos",
         "consultas_exitosas", "consultas_con_error", "tasa_exito", "consultas_runt", "consultas_simit", "consultas_avaluo",
-        "consultas_impuesto", "saneamientos", "tramites_creados",
+        "consultas_impuesto", "saneamientos", "consultas_saneamiento", "tramites_creados",
     ];
 
     // HU #14579, corrección del code review y de seguridad (CR-BE-2, CR-BE-3, CR-BE-4, CR-BE-6, CR-BE-12; SEC-6, SEC-7): el contrato es
@@ -276,7 +276,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void HU14582_version_1_6_0_propietario_declarado_y_cambio_propietario()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.6.3\"").And.Contain("Versión 1.6.0").And.Contain("propietario actual");
+        info.Should().Contain("version: \"1.8.0\"").And.Contain("Versión 1.6.0").And.Contain("propietario actual");
 
         var fila = Bloque("FilaVehiculo:", sangria: 4);
         fila.Should().Contain("required: [id, orden, identificador, tipo_identificador, tipo_identificador_etiqueta, placa, vin, terminado, celdas, cambio_propietario]");
@@ -306,7 +306,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void HU14587_usuarios_de_Diagnostico_en_la_version_1_6_0()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.6.3\"").And.Contain("ADR-0089").And.Contain("diagnostico.usuarios.gestionar");
+        info.Should().Contain("version: \"1.8.0\"").And.Contain("ADR-0089").And.Contain("diagnostico.usuarios.gestionar");
 
         string[] rutas =
         [
@@ -365,7 +365,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void HU2_version_1_6_1_redaccion_en_cola_requerido_en_el_dictamen()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.6.3\"").And.Contain("Versión 1.6.1").And.Contain("redaccion_en_cola");
+        info.Should().Contain("version: \"1.8.0\"").And.Contain("Versión 1.6.1").And.Contain("redaccion_en_cola");
         foreach (var esquema in new[] { "DictamenVehiculo:", "DictamenVehiculoBackoffice:" })
         {
             var bloque = Bloque(esquema, sangria: 4);
@@ -380,13 +380,112 @@ public sealed class OpenApiDiagnosticoContratoTests
     [Fact]
     public void HU14752_version_1_6_3_excel_del_lote_v4_con_cabeceras()
     {
-        Bloque("info:", sangria: 0).Should().Contain("version: \"1.6.3\"");
+        Bloque("info:", sangria: 0).Should().Contain("version: \"1.8.0\"");
         var excel = Bloque("/api/v1/diagnostico/diagnosticos/{id}/excel:", sangria: 2);
         excel.Should().Contain("operationId: descargarExcelLote");
         excel.Should().ContainAll(
             "ID del vehículo", "(EN CLARO, ADR-0076 enmienda 2026-11-27", "Detalle de comparendos del locatario", "Estado del impuesto (VIGENTE, CON DEUDA, NO DISPONIBLE",
             "Tomador póliza RC y Análisis de saneamiento", "Datos personales (Ley 1581)", "Versión de plantilla 4",
             "la huella nunca lleva datos personales en claro", "Pragma:", "description: no-cache", "X-Content-Type-Options:", "description: nosniff");
+    }
+
+    // HU #14805 (Feature #14800, contrato v2) — 1.7.0: GET /diagnosticos/{id}/avance con su esquema AvanceCeldas (celdas nullable,
+    // estimado opcional solo con ANTES_DE_LANZAR), 404 como la grilla y sin caché.
+    [Fact]
+    public void HU14805_version_1_7_0_avance_de_celdas_con_estimado_opcional()
+    {
+        var info = Bloque("info:", sangria: 0);
+        info.Should().Contain("version: \"1.8.0\"").And.Contain("Versión 1.7.0").And.Contain("/diagnosticos/{id}/avance");
+
+        var avance = Bloque("/api/v1/diagnostico/diagnosticos/{id}/avance:", sangria: 2);
+        avance.Should().Contain("operationId: obtenerAvanceDiagnostico").And.Contain("diagnostico.diagnosticos.ver")
+            .And.Contain("$ref: \"#/components/schemas/AvanceCeldas\"").And.Contain("\"404\":").And.Contain("no-store");
+
+        var esquema = Bloque("AvanceCeldas:", sangria: 4);
+        esquema.Should().Contain("required: [estado, en_vivo, terminado, celdas]").And.Contain("ANTES_DE_LANZAR")
+            .And.Contain("$ref: \"#/components/schemas/EstimadoFuente\"");
+        var requeridos = esquema.Split('\n').First(l => l.TrimStart().StartsWith("required:", StringComparison.Ordinal));
+        requeridos.Should().NotContain("estimado", "estimado se omite salvo con ANTES_DE_LANZAR");
+        Bloque("ConteoCeldas:", sangria: 4).Should().Contain("required: [total, realizadas, faltantes, pendientes, en_curso, completadas, error, na]");
+
+        // Contrato v3 (tanda de correcciones de la épica #14776): el estimado solo se calcula con ?estimado=true.
+        avance.Should().Contain("- name: estimado").And.Contain("in: query").And.Contain("type: boolean").And.Contain("default: false");
+        info.Should().Contain("/avance solo calcula el estimado con ?estimado=true");
+    }
+
+    // HU #14812 (F#14804, ADR-0096) — 1.8.0: GET/PUT /preferencias/excel-columnas con el permiso de la descarga, el esquema
+    // PreferenciaColumnasExcel (catálogo por grupos) y los 400 EXCEL_SIN_COLUMNAS / COLUMNA_EXCEL_DESCONOCIDA con campo «columnas».
+    [Fact]
+    public void HU14812_version_1_8_0_preferencia_de_columnas_del_excel()
+    {
+        Bloque("info:", sangria: 0).Should().Contain("version: \"1.8.0\"").And.Contain("Versión 1.8.0").And.Contain("/preferencias/excel-columnas");
+
+        var ruta = Bloque("/api/v1/diagnostico/preferencias/excel-columnas:", sangria: 2);
+        ruta.Should().Contain("operationId: leerPreferenciaColumnasExcel").And.Contain("operationId: guardarPreferenciaColumnasExcel")
+            .And.Contain("diagnostico.reportes.descargar").And.Contain("$ref: \"#/components/schemas/PreferenciaColumnasExcel\"")
+            .And.Contain("$ref: \"#/components/schemas/GuardarPreferenciaColumnasExcel\"").And.Contain("EXCEL_SIN_COLUMNAS")
+            .And.Contain("COLUMNA_EXCEL_DESCONOCIDA").And.Contain("\"403\":");
+
+        Bloque("PreferenciaColumnasExcel:", sangria: 4).Should().Contain("required: [guardada, columnas, actualizada_en, catalogo]")
+            .And.Contain("$ref: \"#/components/schemas/GrupoColumnasExcel\"");
+        Bloque("GrupoColumnasExcel:", sangria: 4).Should().Contain("required: [grupo, titulo, columnas]").And.Contain("SIN_FUENTE")
+            .And.Contain("$ref: \"#/components/schemas/ColumnaExcel\"");
+        Bloque("ColumnaExcel:", sangria: 4).Should().Contain("required: [codigo, titulo]").And.Contain(@"^[a-z0-9_]+(\.[a-z0-9_]+)?$");
+        Bloque("GuardarPreferenciaColumnasExcel:", sangria: 4).Should().Contain("required: [columnas]").And.Contain("maxItems: 200");
+    }
+
+    // HU #14813 (F#14804, ADR-0096) — 1.8.0: descargarExcelLote suma el parámetro columnas (sin él, la preferencia), el nombre del lote
+    // en filename* y los 400 EXCEL_SIN_COLUMNAS / COLUMNA_EXCEL_DESCONOCIDA después del 404 y el 409.
+    [Fact]
+    public void HU14813_excel_del_lote_con_columnas_y_nombre_del_lote()
+    {
+        var excel = Bloque("/api/v1/diagnostico/diagnosticos/{id}/excel:", sangria: 2);
+        excel.Should().Contain("operationId: descargarExcelLote").And.Contain("- name: columnas").And.Contain("in: query")
+            .And.Contain("explode: false").And.Contain("filename*=UTF-8''").And.Contain("diagnostico-{8 primeros caracteres del id}.xlsx")
+            .And.Contain("\"400\":").And.Contain("EXCEL_SIN_COLUMNAS").And.Contain("COLUMNA_EXCEL_DESCONOCIDA")
+            .And.Contain("no se guarda como evidencia").And.Contain("/preferencias/excel-columnas");
+    }
+
+    // HU #14810 (Feature #14803, ADR-0095) — 1.8.0: bloque reconsulta en la fila de la grilla, el saneamiento de la compañía y el del
+    // backoffice (sin LIMITE), reconsultas_lanzadas en el masivo, la nota de version (xmin que cambia con la reconsulta; el reintento
+    // del 409 solo si difiere version) y la columna consultas_saneamiento del reporte de consumo.
+    [Fact]
+    public void HU14810_version_1_8_0_reconsulta_del_saneamiento()
+    {
+        var info = Bloque("info:", sangria: 0);
+        info.Should().Contain("version: \"1.8.0\"").And.Contain("Versión 1.8.0").And.Contain("reconsulta");
+
+        var reconsulta = Bloque("ReconsultaSaneamiento:", sangria: 4);
+        reconsulta.Should().Contain("required: [estado, iniciada_en, vence_en, terminada_en, fuentes]")
+            .And.Contain("enum: [EN_CURSO, SANEADO, NO_SANEADO, NO_CONFIRMADO]")
+            .And.Contain("$ref: \"#/components/schemas/ReconsultaFuente\"");
+        var fuente = Bloque("ReconsultaFuente:", sangria: 4);
+        fuente.Should().Contain("required: [fuente, celda, estado, motivo]")
+            .And.Contain("enum: [SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, IMPUESTO, SOAT, RTM]")
+            .And.Contain("enum: [RUNT, SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, IMPUESTO_DEPARTAMENTAL]")
+            .And.Contain("enum: [REINTENTOS_AGOTADOS, ERROR_DEFINITIVO, DESDE_CACHE, VENCIDA, CANCELADA]");
+        fuente.Should().NotContain("LIMITE", "sin ningún límite (Seg D1)");
+
+        foreach (var esquema in new[] { "SaneamientoFila:", "SaneamientoCliente:", "SaneamientoBackoffice:" })
+        {
+            var bloque = Bloque(esquema, sangria: 4);
+            bloque.Should().Contain("reconsulta:").And.Contain("$ref: \"#/components/schemas/ReconsultaSaneamiento\"", esquema);
+            bloque.Split('\n').First(l => l.TrimStart().StartsWith("required:", StringComparison.Ordinal)).Should().NotContain("reconsulta", esquema);
+        }
+
+        Bloque("SaneamientoCliente:", sangria: 4).Should().Contain("Mientras reconsulta tiene alguna fuente EN_CURSO");
+        Bloque("SaneamientoBackoffice:", sangria: 4).Should().Contain("solo si lo único distinto es version");
+        Bloque("SolicitudesSaneamiento:", sangria: 4).Should().Contain("reconsultas_lanzadas:");
+        Bloque("PaginaReporteDto:", sangria: 4).Should().Contain("saneamientos, consultas_saneamiento, tramites_creados")
+            .And.Contain("consultas_saneamiento cuenta las llamadas de la reconsulta");
+        Yaml.Value.Should().NotContain("payload_parcial", "los campos internos del jsonb no son contrato");
+
+        // S4 devuelve el intento con disparador SANEAMIENTO en el backoffice: el enum del contrato lo declara.
+        Bloque("IntentoConsulta:", sangria: 4).Should().Contain("enum: [AUTO, REPROCESO, MANUAL, SANEAMIENTO]")
+            .And.Contain("no cuenta en la numeración de la celda");
+        info.Should().Contain("IntentoConsulta.disparador suma SANEAMIENTO");
+        reconsulta.Should().NotContain("trabajo_id").And.NotContain("intentos_auto");
+        fuente.Should().NotContain("trabajo_id").And.NotContain("intentos_auto");
     }
 
     private static string Bloque(string cabecera, int sangria, string? desde = null)

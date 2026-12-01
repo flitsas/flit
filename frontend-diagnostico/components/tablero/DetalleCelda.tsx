@@ -7,6 +7,7 @@ import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
 import { nombreFuente } from "@/lib/configuracion";
 import { DocumentoDeclarado } from "@/components/comun/DocumentoDeclarado";
 import { RegionDesplazable } from "@/components/comun/RegionDesplazable";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import type { EstadoCelda } from "@/lib/tablero/api";
 import {
   FUENTES_PERSONA,
@@ -28,7 +29,8 @@ import {
   type EstadoPersona,
   type PersonaDetalle,
 } from "@/lib/tablero/detalle";
-import { ChipEstadoCelda, fechaDelDato } from "./CeldaSemaforo";
+import { ChipEstadoCelda } from "./CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import { complementoProveedor, licenciasDesdeProveedor } from "@/lib/tablero/etiquetasRespuesta";
 import { RespuestaFuente, RespuestaProveedor } from "./RespuestaFuente";
 import { nombreRol } from "@/lib/rotulos";
@@ -247,28 +249,46 @@ function AuditoriaIntentos({ fuente, auditoria }: { fuente: string; auditoria: A
   );
 }
 
-function TablaSimple({ etiqueta, columnas, filas }: { etiqueta: string; columnas: string[]; filas: (string | null | undefined)[][] }) {
+/**
+ * HU #14807: las listas del resumen (acuerdos, resoluciones, infracciones) se paginan en el cliente. `clave` es la de cada
+ * tabla («diagnostico.detalle.simit.<tabla>»): el tamaño elegido en una no se aplica a las otras.
+ */
+function TablaSimple({
+  clave,
+  etiqueta,
+  columnas,
+  filas,
+}: {
+  clave: string;
+  etiqueta: string;
+  columnas: string[];
+  filas: (string | null | undefined)[][];
+}) {
+  const paginacion = usePaginacionLocal(filas, clave);
   return (
-    <RegionDesplazable nombre={etiqueta}>
-      <table aria-label={etiqueta} className="w-full text-sm">
-        <thead className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
-          <tr>
-            {columnas.map((c) => (
-              <th key={c} scope="col" className={CELDA_TABLA_CLS}>{c}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {filas.map((f, i) => (
-            <tr key={i} className={FILA_TABLA_CLS}>
-              {f.map((v, j) => (
-                <td key={j} className={CELDA_TABLA_CLS}>{v ?? "—"}</td>
+    <>
+      <RegionDesplazable nombre={etiqueta}>
+        <table aria-label={etiqueta} className="w-full text-sm">
+          <thead className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
+            <tr>
+              {columnas.map((c) => (
+                <th key={c} scope="col" className={CELDA_TABLA_CLS}>{c}</th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </RegionDesplazable>
+          </thead>
+          <tbody>
+            {paginacion.visibles.map((f, i) => (
+              <tr key={i} className={FILA_TABLA_CLS}>
+                {f.map((v, j) => (
+                  <td key={j} className={CELDA_TABLA_CLS}>{v ?? "—"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </RegionDesplazable>
+      <PaginadorLocal paginacion={paginacion} nombre={etiqueta} />
+    </>
   );
 }
 
@@ -298,6 +318,7 @@ function ResumenSimit({ resultado }: { resultado: ResultadoSimitDetalle }) {
       {resultado.acuerdos_pago && resultado.acuerdos_pago.length > 0 && (
         <TarjetaPlegable titulo="Acuerdos de pago" abiertaInicial>
           <TablaSimple
+            clave="diagnostico.detalle.simit.acuerdos"
             etiqueta="Acuerdos de pago"
             columnas={["Estado", "Cuotas abonadas", "Cuotas pendientes", "Pendiente", "Fecha", "Organismo"]}
             filas={resultado.acuerdos_pago.map((a) => [a.estado, a.cuotas_abonadas, a.cuotas_pendientes, pesosOGuion(a.pendiente), a.fecha, a.organismo])}
@@ -307,6 +328,7 @@ function ResumenSimit({ resultado }: { resultado: ResultadoSimitDetalle }) {
       {resoluciones && resoluciones.length > 0 && (
         <TarjetaPlegable titulo="Resoluciones" abiertaInicial>
           <TablaSimple
+            clave="diagnostico.detalle.simit.resoluciones"
             etiqueta="Resoluciones"
             columnas={["Número", "Fecha", "Estado", "Valor", "Organismo"]}
             filas={resoluciones.map((r) => [r.numero, r.fecha, r.estado, pesosOGuion(r.valor), r.organismo])}
@@ -315,7 +337,7 @@ function ResumenSimit({ resultado }: { resultado: ResultadoSimitDetalle }) {
       )}
       {infracciones.length > 0 && (
         <TarjetaPlegable titulo="Infracciones por comparendo" abiertaInicial>
-          <TablaSimple etiqueta="Infracciones" columnas={["Comparendo", "Infracción"]} filas={infracciones.map((i) => [i.multa, i.texto])} />
+          <TablaSimple clave="diagnostico.detalle.simit.infracciones" etiqueta="Infracciones" columnas={["Comparendo", "Infracción"]} filas={infracciones.map((i) => [i.multa, i.texto])} />
         </TarjetaPlegable>
       )}
     </Seccion>

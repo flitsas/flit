@@ -5,9 +5,12 @@ import { Icono } from "@flit/ui/Icono";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { IconoDxDescargarZip } from "@/components/dx/iconos/IconoDxDescargarZip";
 import { BOTON_PRIMARIO_CLS, BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
+import { DialogoColumnasExcel, type ResultadoDescargaExcel } from "@/components/reportes/DialogoColumnasExcel";
 import { ApiError } from "@/lib/api";
 import type { EstadoDiagnostico } from "@/lib/diagnosticos/api";
-import { INTERVALO_SONDEO_ZIP_MS, estadoZip, mensajeDescarga, pedirZip, urlArchivoZip, urlExcelLote, type EstadoEvidencia } from "@/lib/reportes/api";
+import { INTERVALO_SONDEO_ZIP_MS, estadoZip, mensajeDescarga, pedirZip, urlArchivoZip, type EstadoEvidencia } from "@/lib/reportes/api";
+import { guardarPreferenciaColumnas } from "@/lib/reportes/columnasExcel";
+import type { ColumnasGrilla } from "@/lib/tablero/api";
 import { useDescarga } from "@/lib/reportes/useDescarga";
 import { pedirSondeoNotificaciones } from "@/lib/notificaciones/useNotificaciones";
 
@@ -25,6 +28,8 @@ export interface DescargasLoteProps {
   estadoLote: EstadoDiagnostico;
   /** Capacidad `descargarReportes` de la sesión: sin ella no se pinta nada (la API vuelve a exigir el permiso). */
   puedeDescargar: boolean;
+  /** `grilla.columnas` del lote: el selector de columnas del Excel solo muestra las fuentes que consulta (HU #14814). */
+  columnasGrilla: ColumnasGrilla;
 }
 
 const pendientesTexto = (n: number) => (n <= 0 ? "" : n === 1 ? " 1 vehículo sin terminar no se incluye." : ` ${n} vehículos sin terminar no se incluyen.`);
@@ -44,14 +49,22 @@ function faseDe(ev: EstadoEvidencia): Zip {
 }
 
 /**
- * Barra de descargas del lote en el tablero (HU #13851, F07-C7/C11/C13): «Excel del lote» (enlace con download por el BFF)
- * y «PDF de todos (ZIP)», que pide el ZIP en segundo plano (Q2), anuncia «Preparando N PDF…» en una región aria-live y
+ * Barra de descargas del lote en el tablero (HU #13851, F07-C7/C11/C13): «Excel del lote» (HU #14814: abre el selector de
+ * columnas, que guarda la preferencia y baja el Excel; si no se guardó, aquí queda el aviso con «Guardar de nuevo») y
+ * «PDF de todos (ZIP)», que pide el ZIP en segundo plano (Q2), anuncia «Preparando N PDF…» en una región aria-live y
  * sondea el estado cada 3 s hasta LISTA (enlace del .zip) o ERROR (aviso con Reintentar). El sondeo termina en LISTA, en
  * ERROR, si falla la lectura y al desmontar. El 409 SIN_VEHICULOS_TERMINADOS se explica sin enlace.
  */
-export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar }: DescargasLoteProps) {
+export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar, columnasGrilla }: DescargasLoteProps) {
   const [zip, setZip] = useState<Zip>({ fase: "inactivo" });
-  const excel = useDescarga(`diagnostico-${diagnosticoId.slice(0, 8)}.xlsx`);
+  const [selectorAbierto, setSelectorAbierto] = useState(false);
+  const [errorExcel, setErrorExcel] = useState<string | null>(null);
+  // Selección que el PUT no guardó: «Guardar de nuevo» la reenvía tal cual.
+  const [noGuardada, setNoGuardada] = useState<string[] | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  // «Guardar de nuevo» volvió a fallar: el aviso pasa a error. Cuenta los fallos para volver a montar la alerta en cada uno
+  // (así el lector de pantalla la anuncia otra vez).
+  const [fallosGuardado, setFallosGuardado] = useState(0);
   const archivoZip = useDescarga(`diagnostico-${diagnosticoId.slice(0, 8)}.zip`);
   const montado = useRef(true);
   useEffect(() => {
@@ -96,6 +109,32 @@ export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar }: Des
     }
   }
 
+  function abrirSelector() {
+    setErrorExcel(null);
+    setSelectorAbierto(true);
+  }
+
+  function alTerminarExcel({ errorDescarga, noGuardada: pendiente }: ResultadoDescargaExcel) {
+    setSelectorAbierto(false);
+    setErrorExcel(errorDescarga);
+    setNoGuardada(pendiente);
+    setFallosGuardado(0);
+  }
+
+  async function guardarDeNuevo() {
+    if (!noGuardada || guardando) return;
+    setGuardando(true);
+    try {
+      await guardarPreferenciaColumnas(noGuardada);
+      if (montado.current) setNoGuardada(null);
+    } catch {
+      // El aviso pasa a error y sigue con «Guardar de nuevo»: el usuario puede volver a intentarlo.
+      if (montado.current) setFallosGuardado((n) => n + 1);
+    } finally {
+      if (montado.current) setGuardando(false);
+    }
+  }
+
   if (!puedeDescargar) return null;
 
   const ocupado = zip.fase === "pidiendo" || zip.fase === "preparando";
@@ -106,10 +145,10 @@ export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar }: Des
   return (
     <section aria-label="Descargas del lote" className={`${TARJETA_CLS} flex flex-col gap-3`}>
       <div className="flex flex-wrap items-center gap-3">
-        <a href={urlExcelLote(diagnosticoId)} download onClick={excel.alHacerClic} aria-busy={excel.descargando || undefined} className={BOTON_SECUNDARIO_CLS}>
+        <button type="button" aria-haspopup="dialog" onClick={abrirSelector} className={BOTON_SECUNDARIO_CLS}>
           <Icono nombre="reporte-detallado" className="h-4 w-4" />
           Excel del lote
-        </a>
+        </button>
         <button type="button" onClick={() => void pedir()} disabled={ocupado || sinLanzar} aria-busy={ocupado} className={BOTON_SECUNDARIO_CLS}>
           {/* HU #14562 · M7: glifo propio de Diagnóstico para el ZIP de evidencias. */}
           <IconoDxDescargarZip tamano={16} />
@@ -149,15 +188,40 @@ export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar }: Des
           {zip.mensaje}
         </InlineAlert>
       )}
-      {excel.error && (
+      {errorExcel && (
         <InlineAlert tone="error" title="No se descargó el Excel">
-          {excel.error}
+          {errorExcel}
+        </InlineAlert>
+      )}
+      {noGuardada && (
+        <InlineAlert
+          key={fallosGuardado}
+          tone={fallosGuardado > 0 ? "error" : "warning"}
+          title={fallosGuardado > 0 ? "Otra vez no se pudo guardar tu selección de columnas" : "No se guardó tu selección de columnas"}
+          action={
+            <button type="button" onClick={() => void guardarDeNuevo()} aria-busy={guardando || undefined} className={BOTON_REINTENTAR_CLS}>
+              Guardar de nuevo
+            </button>
+          }
+        >
+          {/* «El Excel se descargó» solo si la descarga arrancó; si también falló, el error del Excel ya va arriba. */}
+          {errorExcel
+            ? "La próxima vez el selector abrirá con la selección anterior."
+            : "El Excel se descargó con las columnas que elegiste. La próxima vez el selector abrirá con la selección anterior."}
         </InlineAlert>
       )}
       {archivoZip.error && (
         <InlineAlert tone="error" title="No se descargó el ZIP">
           {archivoZip.error}
         </InlineAlert>
+      )}
+      {selectorAbierto && (
+        <DialogoColumnasExcel
+          diagnosticoId={diagnosticoId}
+          columnasGrilla={columnasGrilla}
+          onCerrar={() => setSelectorAbierto(false)}
+          onTerminar={alTerminarExcel}
+        />
       )}
     </section>
   );

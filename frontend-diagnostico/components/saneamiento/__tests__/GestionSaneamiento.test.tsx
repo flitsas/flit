@@ -723,3 +723,76 @@ describe("AC37 — conflicto de versión (negativo)", () => {
     expect(await screen.findByText("Otra persona cambió este saneamiento")).toBeInTheDocument();
   });
 });
+
+// HU #14811 (spec-ui F14803 §1; diseño v2 §B.3 b): la cabecera pinta la reconsulta con el detalle por fuente visible (incluida
+// CANCELADA, que solo ve FLIT); un 409 en el que solo cambió `version` se reintenta una vez sin abrir el conflicto; y (decisión
+// D2=a del PO) si cambió la reconsulta, el conflicto se muestra: FLIT no cierra sin ver el resultado recién llegado.
+describe("HU #14811 — reconsulta en la gestión del backoffice", () => {
+  const reconsulta = (estado: "EN_CURSO" | "NO_CONFIRMADO", motivo: "CANCELADA" | null = null) => ({
+    estado,
+    iniciada_en: "2026-11-04T15:00:00Z",
+    vence_en: "2099-11-04T15:15:00Z",
+    terminada_en: estado === "EN_CURSO" ? null : "2026-11-04T15:05:00Z",
+    fuentes: [{ fuente: "SOAT" as const, celda: "RUNT" as const, estado, motivo }],
+  });
+
+  it("la cabecera muestra «Reconsulta: No se pudo confirmar, Cancelada» y la lista por fuente junto al estado", async () => {
+    api(saneamientoBo({ reconsulta: reconsulta("NO_CONFIRMADO", "CANCELADA") }));
+    montar();
+    const titulo = await listo();
+    const cabecera = titulo.closest("header") as HTMLElement;
+    expect(within(cabecera).getByRole("group", { name: "Reconsulta: No se pudo confirmar, Cancelada" })).toBeInTheDocument();
+    expect(within(within(cabecera).getByRole("list", { name: "Reconsulta por fuente" })).getByRole("listitem")).toHaveTextContent(
+      "SOAT: No se pudo confirmar — Se quitó la solicitud de saneamiento antes de terminar.",
+    );
+  });
+
+  it("409 en cerrar con solo la version distinta: reenvía una vez con la versión nueva y cierra sin conflicto", async () => {
+    let n = 0;
+    const enGestion = { renglones: [renglon({ resultado: "SANEADO" }), renglonSoat({ resultado: "NO_PROCEDE" })] };
+    const f = api(() => json(++n === 1 ? saneamientoBo({ ...enGestion, reconsulta: reconsulta("EN_CURSO") }) : saneamientoBo({ ...enGestion, version: 130, reconsulta: reconsulta("EN_CURSO") })), {
+      [`POST ${RUTA_DETALLE}/cerrar`]: (_url, init) =>
+        JSON.parse(String(init?.body)).version === 123 ? error("VERSION_DESACTUALIZADA", 409) : json(saneamientoBo({ estado: "SANEADO", cerrado_en: "2026-11-05T15:00:00+00:00" })),
+    });
+    montar();
+    await listo();
+    fireEvent.click(within(gestion()).getByRole("button", { name: "Cerrar como saneado" }));
+    const modal = await dialogo("¿Cerrar como saneado?");
+    fireEvent.click(within(modal).getByRole("button", { name: "Cerrar como saneado" }));
+    expect(await within(gestion()).findByRole("button", { name: "Reabrir" })).toBeInTheDocument();
+    const cierres = llamadas(f, "POST", `${RUTA_DETALLE}/cerrar`);
+    expect(cierres.map((c) => cuerpoDe(c).version)).toEqual([123, 130]);
+    expect(screen.queryByText("Otra persona cambió este saneamiento")).toBeNull();
+  });
+
+  it("D2=a: 409 en cerrar con la reconsulta distinta (llegó su resultado): no reenvía y abre el conflicto", async () => {
+    let n = 0;
+    const enGestion = { renglones: [renglon({ resultado: "SANEADO" }), renglonSoat({ resultado: "NO_PROCEDE" })] };
+    const f = api(() => json(++n === 1 ? saneamientoBo({ ...enGestion, reconsulta: reconsulta("EN_CURSO") }) : saneamientoBo({ ...enGestion, version: 130, reconsulta: reconsulta("NO_CONFIRMADO") })), {
+      [`POST ${RUTA_DETALLE}/cerrar`]: () => error("VERSION_DESACTUALIZADA", 409),
+    });
+    montar();
+    await listo();
+    fireEvent.click(within(gestion()).getByRole("button", { name: "Cerrar como saneado" }));
+    const modal = await dialogo("¿Cerrar como saneado?");
+    fireEvent.click(within(modal).getByRole("button", { name: "Cerrar como saneado" }));
+    expect(await screen.findByText("Otra persona cambió este saneamiento")).toBeInTheDocument();
+    expect(llamadas(f, "POST", `${RUTA_DETALLE}/cerrar`)).toHaveLength(1);
+  });
+
+  it("409 en la observación con solo la version distinta: reenvía una vez y queda «Guardado»", async () => {
+    let n = 0;
+    const f = api(() => json(++n === 1 ? saneamientoBo({ reconsulta: reconsulta("EN_CURSO") }) : saneamientoBo({ version: 140, reconsulta: reconsulta("EN_CURSO") })), {
+      [`PUT ${RUTA_DETALLE}/observacion`]: (_url, init) =>
+        JSON.parse(String(init?.body)).version === 123 ? error("VERSION_DESACTUALIZADA", 409) : json(saneamientoBo({ observacion_flit: "Nota", version: 141 })),
+    });
+    montar();
+    await listo();
+    const campo = screen.getByLabelText("Observación para la compañía");
+    fireEvent.change(campo, { target: { value: "Nota" } });
+    fireEvent.blur(campo);
+    await waitFor(() => expect(screen.getByTestId("indicador-observacion")).toHaveTextContent("Guardado"));
+    expect(llamadas(f, "PUT", `${RUTA_DETALLE}/observacion`).map((c) => cuerpoDe(c).version)).toEqual([123, 140]);
+    expect(screen.queryByText("Otra persona cambió este saneamiento")).toBeNull();
+  });
+});

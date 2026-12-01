@@ -9,6 +9,7 @@ import type { Fuente } from "@/lib/configuracion";
 import { BLOQUEADA_POR_RUNT, type CeldaGrilla, type EstadoCelda, type MotivoNa } from "@/lib/tablero/api";
 import { FOCO_CLS } from "@/components/configuracion/estilos";
 import { rotular } from "@/lib/rotulos";
+import { fechaDelDato } from "@/lib/fechas";
 import { BotonReprocesar, type BotonReprocesarProps } from "./BotonReprocesar";
 import { IconoDxDeuda } from "@/components/dx/iconos/IconoDxDeuda";
 import { IconoDxEjecutado } from "@/components/dx/iconos/IconoDxEjecutado";
@@ -60,22 +61,6 @@ const MOTIVOS_NA: Record<MotivoNa, string> = {
   // Contrato 1.6.0 §1.1 (decisión del orquestador): el código se conserva; el locatario sale solo del RUNT.
   SIN_DOCUMENTO_LOCATARIO: "El RUNT no reporta locatario",
 };
-
-const FECHA_DATO = new Intl.DateTimeFormat("es-CO", {
-  timeZone: "America/Bogota",
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-/** «dd/mm/aaaa hh:mm» en hora de Colombia. */
-export function fechaDelDato(iso: string): string {
-  const partes = Object.fromEntries(FECHA_DATO.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
-  return `${partes.day}/${partes.month}/${partes.year} ${partes.hour}:${partes.minute}`;
-}
 
 /** Nota corta bajo el chip de una celda en ERROR, por tipo_error; el resto dice «No se pudo consultar». */
 const NOTAS_ERROR: Record<string, string> = {
@@ -132,6 +117,17 @@ function ChipEnfocable({ etiqueta, contenido, children }: { etiqueta: string; co
       </span>
     </Tooltip>
   );
+}
+
+/**
+ * HU #14809: intento de reintento de la celda, solo si sigue sin terminar (PENDIENTE / EN_CURSO) y trae los dos campos. En
+ * ERROR, COMPLETADO o NA no hay rótulo aunque un backend anterior los mandara.
+ */
+function intentoDe(celda: CeldaGrilla): { intento: number; max: number } | null {
+  if (celda.estado !== "PENDIENTE" && celda.estado !== "EN_CURSO") return null;
+  const { intento, intentos_max: max } = celda;
+  if (typeof intento !== "number" || typeof max !== "number" || intento < 1 || max < 1) return null;
+  return { intento, max };
 }
 
 /** Celda reprocesable: en ERROR y sin depender de un RUNT en error (esa la libera el reproceso del RUNT). */
@@ -266,6 +262,9 @@ export function CeldaSemaforo({
   const nota = detalle(celda);
   const conDeuda = fuente === "IMPUESTO_DEPARTAMENTAL" && celda.estado === "COMPLETADO" && celda.tiene_deuda === true;
   const texto = vistaDe(celda.estado, conDeuda).texto;
+  const reintento = intentoDe(celda);
+  /** El intento va en el nombre accesible; el rótulo visible queda oculto a lectores para no anunciarse dos veces. */
+  const sufijoIntento = reintento ? `, en reintento: intento ${reintento.intento} de ${reintento.max}` : "";
   return (
     <Contenedor compacto={compacto} data-fuente={fuente} data-label={nombreFuente} data-celda={celda.id} data-estado={celda.estado}>
       <div className={CONTENIDO_CLS}>
@@ -276,7 +275,7 @@ export function CeldaSemaforo({
               href={hrefDetalle}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Ver detalle de ${nombreFuente} de ${identificador}: ${prefijo ? `${prefijo} · ${texto}` : texto} ${NUEVA_PESTANA}`}
+              aria-label={`Ver detalle de ${nombreFuente} de ${identificador}: ${prefijo ? `${prefijo} · ${texto}` : texto}${sufijoIntento} ${NUEVA_PESTANA}`}
               className={`inline-flex cursor-pointer items-center gap-1 rounded-full transition duration-[var(--dx-motion-rapido)] hover:opacity-90 motion-reduce:transition-none ${FOCO_CLS}`}
             >
               <ChipEstadoCelda estado={celda.estado} conDeuda={conDeuda} prefijo={prefijo} />
@@ -284,9 +283,14 @@ export function CeldaSemaforo({
             </a>
           </Tooltip>
         ) : (
-          <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={nota} />}>
+          <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}${sufijoIntento}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={nota} />}>
             <ChipEstadoCelda estado={celda.estado} conDeuda={conDeuda} prefijo={prefijo} />
           </ChipEnfocable>
+        )}
+        {reintento && (
+          <span aria-hidden="true" data-intento={reintento.intento} className="text-xs tabular-nums text-muted-foreground">
+            Intento {reintento.intento}/{reintento.max}
+          </span>
         )}
         {marca}
         {nota && <LineaMovil>{nota}</LineaMovil>}

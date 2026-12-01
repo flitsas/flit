@@ -138,6 +138,33 @@ internal sealed partial class ProgramadorReintentos(
     }
 
     /// <summary>
+    /// Corre <paramref name="trabajo"/> en un scope PROPIO con la empresa fijada (HU #14810, SP-5.4: la reconsulta del saneamiento) y en
+    /// su propia transacción: si devuelve <c>Confirmar</c>, guarda y confirma; si no, revierte. Sirve para lo que debe quedar escrito
+    /// aunque el mensaje se revierta después (el reintento programado lanza <see cref="ReintentoProgramadoException"/> tras confirmar).
+    /// </summary>
+    public async Task<T> EnScopeDeLaEmpresaAsync<T>(
+        Guid empresa, Func<IServiceProvider, DiagnosticoDb, CancellationToken, Task<(bool Confirmar, T Valor)>> trabajo, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(trabajo);
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<EmpresaDelTrabajo>().Fijar(empresa);
+        var db = scope.ServiceProvider.GetRequiredService<DiagnosticoDb>();
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var (confirmar, valor) = await trabajo(scope.ServiceProvider, db, ct).ConfigureAwait(false);
+            if (confirmar)
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await transaccion.CommitAsync(ct).ConfigureAwait(false);
+            }
+
+            return valor;
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Volvió el resultado demorado de una celda PENDIENTE de su reintento: si la espera no venció lanza
     /// <see cref="ReintentoProgramadoException"/> (otra vuelta por la cola de reintentos); si venció, publica el trabajo nuevo con el
     /// publicador del scope (el del mismo contexto que <paramref name="celda"/>). No guarda.
