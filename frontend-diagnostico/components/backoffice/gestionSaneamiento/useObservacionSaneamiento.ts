@@ -57,7 +57,7 @@ export function useObservacionSaneamiento({ sid, empresa, san, generacion, setSa
     setObs((o) => ({ ...o, estado: "guardando", error: null }));
     anunciar("Observación: Guardando");
     try {
-      // HU #14811: un 409 causado solo por la reconsulta se reenvía una vez con la versión nueva (conVersionVigente).
+      // HU #14811: un 409 en el que solo cambió `version` se reenvía una vez con la versión nueva (conVersionVigente).
       const r = await conVersionVigente(sid, empresa, san, (version) => editarObservacion(sid, empresa, texto, version));
       setSan(r);
       setObs((o) => ({ ...o, guardado: texto, estado: o.texto === texto ? "guardado" : "editado", error: null }));

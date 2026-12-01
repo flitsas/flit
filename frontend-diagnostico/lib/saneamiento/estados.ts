@@ -111,7 +111,6 @@ export const ROTULO_MOTIVO_RECONSULTA: Record<MotivoReconsulta, { corto: string;
   ERROR_DEFINITIVO: { corto: "Error de la fuente", detalle: "La fuente devolvió un error y no se pudo verificar." },
   DESDE_CACHE: { corto: "Dato no actualizado", detalle: "La fuente entregó un dato guardado, no uno nuevo." },
   VENCIDA: { corto: "Tiempo agotado", detalle: "La reconsulta no terminó en el tiempo previsto." },
-  LIMITE: { corto: "Límite alcanzado", detalle: "Se alcanzó el máximo de reconsultas de este vehículo por día o de la solicitud masiva." },
   CANCELADA: { corto: "Cancelada", detalle: "Se quitó la solicitud de saneamiento antes de terminar." },
 };
 

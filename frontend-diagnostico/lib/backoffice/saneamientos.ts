@@ -84,7 +84,7 @@ export interface SaneamientoBackoffice {
   veredicto?: "VIABLE" | "BLOQUEADO" | null;
   /**
    * HU #14811: reconsulta al marcar (incluye CANCELADA, que solo ve FLIT). Mientras alguna fuente sigue EN_CURSO, `version`
-   * puede cambiar sin que cambie ningún otro campo de la gestión (contrato F14803 v2): ver `conVersionVigente`.
+   * puede cambiar sin que cambie ningún otro campo (contrato F14803 v2): ver `conVersionVigente`.
    */
   reconsulta?: ReconsultaSaneamiento | null;
 }
@@ -326,7 +326,7 @@ export function anularSaneamiento(sid: string, empresa: string, motivo: string, 
   return llamar(() => ruta(sid, "/anular", empresa), { method: "POST", body: { motivo: motivo.trim(), version } });
 }
 
-// ---------- HU #14811: 409 causado solo por la reconsulta ----------
+// ---------- HU #14811: 409 en el que solo cambió la versión ----------
 
 /** Igualdad profunda de datos JSON, sin importar el orden de las claves. */
 function igualJson(a: unknown, b: unknown): boolean {
@@ -340,20 +340,20 @@ function igualJson(a: unknown, b: unknown): boolean {
   return [...claves].every((k) => igualJson(ra[k], rb[k]));
 }
 
-/** Lo que importa a la gestión: todo menos `version` y `reconsulta` (renglones e historial incluidos). */
-function sinVersionNiReconsulta(s: SaneamientoBackoffice): Record<string, unknown> {
+/** Todo menos `version`: la reconsulta, los renglones y el historial incluidos (decisión D2=a del PO). */
+function sinVersion(s: SaneamientoBackoffice): Record<string, unknown> {
   const resto: Record<string, unknown> = { ...s };
   delete resto.version;
-  delete resto.reconsulta;
   return resto;
 }
 
 /**
- * Escritura con la `version` del saneamiento (observación, cerrar, reabrir, anular) que tolera el 409 causado solo por la
- * reconsulta (diseño F14803 v2 §B.3 b): ante 409 VERSION_DESACTUALIZADA hace un GET y, si lo único distinto de `actual` es
- * `version` y `reconsulta`, reenvía UNA vez con la versión nueva y devuelve esa respuesta. Si cambió cualquier otro campo, o
- * el GET falla, propaga el 409 original (flujo de conflicto de siempre: «Otra persona cambió este saneamiento»). Un segundo
- * error se propaga tal cual. Los renglones tienen su propia `version` y no pasan por aquí.
+ * Escritura con la `version` del saneamiento (observación, cerrar, reabrir, anular) que tolera el 409 en el que solo cambió
+ * la versión (diseño F14803 v2 §B.3 b): ante 409 VERSION_DESACTUALIZADA hace un GET y, si lo único distinto de `actual` es
+ * `version`, reenvía UNA vez con la versión nueva y devuelve esa respuesta. Si cambió `reconsulta` (decisión de seguridad
+ * D2=a del PO: FLIT no cierra como saneado sin ver un resultado recién llegado) o cualquier otro campo, o el GET falla,
+ * propaga el 409 original (flujo de conflicto: «Otra persona cambió este saneamiento»). Un segundo error se propaga tal cual.
+ * Los renglones tienen su propia `version` y no pasan por aquí.
  */
 export async function conVersionVigente(
   sid: string,
@@ -371,7 +371,7 @@ export async function conVersionVigente(
     } catch {
       throw error;
     }
-    if (!vigente || !igualJson(sinVersionNiReconsulta(vigente), sinVersionNiReconsulta(actual))) throw error;
+    if (!vigente || !igualJson(sinVersion(vigente), sinVersion(actual))) throw error;
     return escribir(vigente.version);
   }
 }
