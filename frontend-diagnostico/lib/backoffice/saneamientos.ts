@@ -13,6 +13,7 @@ import type {
   EstadoSaneamiento,
   EventoHistorial,
   PanelDeuda,
+  ReconsultaSaneamiento,
   RenglonSaneamiento,
   ResultadoRenglon,
 } from "@/lib/saneamiento/api";
@@ -81,6 +82,11 @@ export interface SaneamientoBackoffice {
   vehiculo_id?: string;
   placa?: string | null;
   veredicto?: "VIABLE" | "BLOQUEADO" | null;
+  /**
+   * HU #14811: reconsulta al marcar (incluye CANCELADA, que solo ve FLIT). Mientras alguna fuente sigue EN_CURSO, `version`
+   * puede cambiar sin que cambie ningún otro campo de la gestión (contrato F14803 v2): ver `conVersionVigente`.
+   */
+  reconsulta?: ReconsultaSaneamiento | null;
 }
 
 export interface ItemTomar {
@@ -318,4 +324,54 @@ export function reabrirSaneamiento(sid: string, empresa: string, motivo: string,
 /** POST …/{sid}/anular: SOLICITADO o EN_GESTION → ANULADO, con motivo. 409 TRANSICION_INVALIDA. */
 export function anularSaneamiento(sid: string, empresa: string, motivo: string, version: number): Promise<SaneamientoBackoffice> {
   return llamar(() => ruta(sid, "/anular", empresa), { method: "POST", body: { motivo: motivo.trim(), version } });
+}
+
+// ---------- HU #14811: 409 causado solo por la reconsulta ----------
+
+/** Igualdad profunda de datos JSON, sin importar el orden de las claves. */
+function igualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => igualJson(x, b[i]));
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  const claves = new Set([...Object.keys(ra), ...Object.keys(rb)].filter((k) => ra[k] !== undefined || rb[k] !== undefined));
+  return [...claves].every((k) => igualJson(ra[k], rb[k]));
+}
+
+/** Lo que importa a la gestión: todo menos `version` y `reconsulta` (renglones e historial incluidos). */
+function sinVersionNiReconsulta(s: SaneamientoBackoffice): Record<string, unknown> {
+  const resto: Record<string, unknown> = { ...s };
+  delete resto.version;
+  delete resto.reconsulta;
+  return resto;
+}
+
+/**
+ * Escritura con la `version` del saneamiento (observación, cerrar, reabrir, anular) que tolera el 409 causado solo por la
+ * reconsulta (diseño F14803 v2 §B.3 b): ante 409 VERSION_DESACTUALIZADA hace un GET y, si lo único distinto de `actual` es
+ * `version` y `reconsulta`, reenvía UNA vez con la versión nueva y devuelve esa respuesta. Si cambió cualquier otro campo, o
+ * el GET falla, propaga el 409 original (flujo de conflicto de siempre: «Otra persona cambió este saneamiento»). Un segundo
+ * error se propaga tal cual. Los renglones tienen su propia `version` y no pasan por aquí.
+ */
+export async function conVersionVigente(
+  sid: string,
+  empresa: string,
+  actual: SaneamientoBackoffice,
+  escribir: (version: number) => Promise<SaneamientoBackoffice>,
+): Promise<SaneamientoBackoffice> {
+  try {
+    return await escribir(actual.version);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 409 || error.code !== "VERSION_DESACTUALIZADA") throw error;
+    let vigente: SaneamientoBackoffice;
+    try {
+      vigente = await obtenerSaneamientoBackoffice(sid, empresa);
+    } catch {
+      throw error;
+    }
+    if (!vigente || !igualJson(sinVersionNiReconsulta(vigente), sinVersionNiReconsulta(actual))) throw error;
+    return escribir(vigente.version);
+  }
 }

@@ -1041,3 +1041,113 @@ describe("/diagnosticos/{id} — HU #14584: auditoría y dictamen desde el menú
     expect(within(panel).queryByRole("button", { name: "Reintentar" })).toBeNull();
   });
 });
+
+// HU #14811 (spec-ui F14803 §1, §2, §6): la reconsulta al marcar se pinta en la columna Dictamen, debajo de la etiqueta del
+// saneamiento (no en las celdas del semáforo); el sondeo sigue mientras esté EN_CURSO; el reloj del FE la vence; y la región
+// viva única anuncia una sola vez el paso de EN_CURSO a un estado final.
+describe("/diagnosticos/{id} — HU #14811: reconsulta del saneamiento", () => {
+  type EstadoRec = "EN_CURSO" | "SANEADO" | "NO_SANEADO" | "NO_CONFIRMADO";
+  const INICIO = new Date("2026-12-01T15:02:00Z");
+  const VENCE = "2026-12-01T15:17:00Z";
+  const SANEA: Partial<CapacidadesDiagnostico> = { verDiagnosticos: true, sanear: true };
+  const ruta = (vid: string) => `/diagnosticos/${ID}/vehiculos/${vid}/saneamiento`;
+  const rec = (estado: EstadoRec, vence_en = VENCE) => ({
+    estado,
+    iniciada_en: "2026-12-01T15:02:00Z",
+    vence_en,
+    terminada_en: estado === "EN_CURSO" ? null : "2026-12-01T15:05:00Z",
+    fuentes: [{ fuente: "SOAT" as const, celda: "RUNT" as const, estado, motivo: null }],
+  });
+  const solicitado = (reconsulta: ReturnType<typeof rec> | null) => ({ estado: "SOLICITADO" as const, elegible: false, motivo_no_elegible: "YA_SOLICITADO" as const, reconsulta });
+  const terminadas = (n: number) => V1.celdas.map((c) => ({ ...c, id: `${c.id}-${n}` }));
+  const filaCon = (n: number, reconsulta: ReturnType<typeof rec> | null, sinSaneamiento = false): FilaVehiculo => ({
+    ...vehiculo(n, terminadas(n)),
+    saneamiento: sinSaneamiento ? { estado: null, elegible: true, motivo_no_elegible: null } : solicitado(reconsulta),
+  });
+  const lote = (...vehiculos: FilaVehiculo[]) => grilla({ estado: "COMPLETADO", vehiculos });
+  /** Delta sin filas (nada cambió): el avance del lote viaja igual. */
+  const sinCambios = (vehiculos = 1) => grilla({ estado: "COMPLETADO", vehiculos: [], avance: { vehiculos, terminados: vehiculos } });
+  const fila = (placa: string) => within(tablaLote()).getByRole("rowheader", { name: new RegExp(placa) }).closest("tr")!;
+  const anuncios = (texto: string) => screen.queryAllByText(texto).filter((n) => n.closest("[role='status']")?.classList.contains("sr-only"));
+
+  beforeEach(() => vi.setSystemTime(INICIO));
+
+  it("AC1: se pinta en la columna Dictamen (no en el semáforo) y pasa de «Reconsultando…» a «Saneado» sin recargar, con un solo anuncio", async () => {
+    const api = await montar(
+      { [GRILLA]: enOrden(lote(filaCon(1, rec("EN_CURSO"))), sinCambios(), lote(filaCon(1, rec("SANEADO")))) },
+      SANEA,
+    );
+    const dictamen = dictamenDe(fila("TST001"));
+    expect(within(dictamen).getByText("Saneamiento solicitado")).toBeInTheDocument();
+    expect(within(dictamen).getByText("Reconsultando…")).toBeInTheDocument();
+    // Fuera de la columna Dictamen (celdas del semáforo) no hay nada de la reconsulta.
+    const fueraDeDictamen = [...fila("TST001").querySelectorAll("td")].filter((td) => td !== dictamen.closest("td") && !td.contains(dictamen));
+    for (const td of fueraDeDictamen) expect(td.textContent).not.toMatch(/Reconsult/);
+    // Carga inicial: no se anuncia nada.
+    expect(anuncios("Reconsulta de la placa TST001: Saneado.")).toHaveLength(0);
+
+    await avanzar(INTERVALO_SONDEO_MS);
+    // Sondeo sin cambios: sigue en curso y sin anuncio.
+    expect(within(dictamenDe(fila("TST001"))).getByText("Reconsultando…")).toBeInTheDocument();
+
+    await avanzar(INTERVALO_SONDEO_MS);
+    expect(within(dictamenDe(fila("TST001"))).getByText("Saneado")).toBeInTheDocument();
+    expect(within(dictamenDe(fila("TST001"))).queryByText("Reconsultando…")).toBeNull();
+    expect(anuncios("Reconsulta de la placa TST001: Saneado.")).toHaveLength(1);
+    expect(desdesPedidos(api)).toHaveLength(3);
+
+    // Ya final: pasa a reposo y un sondeo igual no vuelve a anunciar.
+    await avanzar(INTERVALO_REPOSO_MS);
+    expect(anuncios("Reconsulta de la placa TST001: Saneado.")).toHaveLength(1);
+  });
+
+  it("AC1: al marcar, la fila adopta la reconsulta del 201; quitar avisa que la cancela; el sondeo de 3 s trae el resultado", async () => {
+    const api = await montar(
+      {
+        [GRILLA]: enOrden(lote(filaCon(1, null, true)), lote(filaCon(1, rec("NO_SANEADO")))),
+        [`PUT ${ruta("vehiculo-1")}`]: () =>
+          Response.json({ id: "s1", version: 3, estado: "SOLICITADO", solicitado_en: "2026-12-01T15:02:00Z", solicitado_por_mi: true, renglones: [], historial: [], reconsulta: rec("EN_CURSO") }, { status: 201 }),
+      },
+      SANEA,
+    );
+    fireEvent.click(accionFila("TST001", "Solicitar saneamiento de la placa TST001"));
+    // Optimista: no inventa «Reconsultando…».
+    expect(within(dictamenDe(fila("TST001"))).queryByText("Reconsultando…")).toBeNull();
+    await avanzar();
+    expect(within(dictamenDe(fila("TST001"))).getByText("Reconsultando…")).toBeInTheDocument();
+    expect(accionFila("TST001", "Quitar solicitud de saneamiento de la placa TST001")).toHaveAccessibleDescription(
+      "Si quitas la solicitud, se cancela la reconsulta en curso.",
+    );
+    expect(llamadas(api, "PUT", ruta("vehiculo-1"))).toHaveLength(1);
+
+    await avanzar(INTERVALO_SONDEO_MS);
+    expect(within(dictamenDe(fila("TST001"))).getByText("No saneado")).toBeInTheDocument();
+    expect(anuncios("Reconsulta de la placa TST001: No saneado.")).toHaveLength(1);
+  });
+
+  it("AC2: vencida por el reloj del FE (sin sondeo nuevo) pasa a «No se pudo confirmar», nunca «Saneado», y lo anuncia una vez", async () => {
+    await montar({ [GRILLA]: enOrden(lote(filaCon(1, rec("EN_CURSO", "2026-12-01T15:02:10Z"))), sinCambios()) }, SANEA);
+    expect(within(dictamenDe(fila("TST001"))).getByText("Reconsultando…")).toBeInTheDocument();
+    await avanzar(11_000);
+    const dictamen = dictamenDe(fila("TST001"));
+    expect(within(dictamen).getByText("No se pudo confirmar")).toBeInTheDocument();
+    expect(within(dictamen).getByText("Tiempo agotado")).toBeInTheDocument();
+    expect(within(dictamen).queryByText("Saneado")).toBeNull();
+    expect(anuncios("Reconsulta de la placa TST001: No se pudo confirmar.")).toHaveLength(1);
+  });
+
+  it("si terminan 3 o más en el mismo sondeo, un solo anuncio con la cantidad", async () => {
+    await montar(
+      {
+        [GRILLA]: enOrden(
+          lote(filaCon(1, rec("EN_CURSO")), filaCon(2, rec("EN_CURSO")), filaCon(3, rec("EN_CURSO"))),
+          lote(filaCon(1, rec("SANEADO")), filaCon(2, rec("NO_SANEADO")), filaCon(3, rec("NO_CONFIRMADO"))),
+        ),
+      },
+      SANEA,
+    );
+    await avanzar(INTERVALO_SONDEO_MS);
+    expect(anuncios("Terminó la reconsulta de 3 vehículos.")).toHaveLength(1);
+    expect(anuncios("Reconsulta de la placa TST001: Saneado.")).toHaveLength(0);
+  });
+});
