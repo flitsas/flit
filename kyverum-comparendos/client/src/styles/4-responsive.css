@@ -1,0 +1,94 @@
+/* Tableta */
+@media (max-width: 1100px) {
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .legal-card, .causes { grid-template-columns: minmax(0, 1fr); }
+  .board-grid--wide, .board-grid--three { grid-template-columns: minmax(0, 1fr); }
+  .map { grid-template-columns: minmax(0, 1fr); }
+  .map__side { max-height: none; grid-template-rows: auto auto; }
+  .map__list { max-height: 320px; }
+  .topbar__who { display: none; }
+}
+
+@media (max-width: 900px) {
+  .auth { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .auth__panel { margin: 12px 12px 0; min-height: 170px; border-radius: var(--radio-lg); }
+  .auth__panel::before { width: 180px; height: 180px; right: -60px; top: -70px; }
+  .auth__copy { padding: 22px 24px; }
+  .auth__copy > img { height: 34px; }
+  .auth__headline { margin-top: 16px; font-size: 1.35rem; max-width: 16ch; }
+  .auth__copy ul { display: none; }
+  .auth__main { place-items: start center; padding: 14px 12px 32px; }
+  .auth__card { padding: 26px 22px; border-radius: var(--radio-lg); }
+  .auth__logo { display: none; }
+  /* La barra pasa a dos filas: marca y cuenta arriba, secciones abajo en una tira que se desliza. */
+  .topbar { flex-wrap: wrap; position: relative; padding: 8px 12px; }
+  .topbar__user { margin-left: auto; }
+  .topbar__nav { order: 3; width: 100%; margin: 0 -4px; overflow-x: auto; scrollbar-width: none; }
+  .topbar__nav::-webkit-scrollbar { display: none; }
+  .hero { grid-template-columns: minmax(0, 1fr); padding: 26px 24px; }
+  .ring { width: 150px; height: 150px; justify-self: start; grid-row: 1; }
+  .ring__text strong { font-size: 27px; }
+}
+
+/* Teléfono */
+@media (max-width: 640px) {
+  :root { --margen: 12px; }
+  body { font-size: 14px; }
+  .page { padding-top: 10px; padding-bottom: 40px; }
+  .content { margin-top: 14px; gap: 14px; }
+  .topbar__brand span { display: none; }
+  .topbar__avatar { display: none; }
+  .panel { padding: 20px 16px; border-radius: 16px; }
+  .modal__card { --modal-pad: 16px; border-radius: 18px; }
+  .hero { padding: 22px 18px; border-radius: 20px; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 14px; }
+  .hero__text { grid-column: 1 / -1; grid-row: 2; }
+  .ring { grid-row: 1; width: 112px; height: 112px; }
+  .ring__text strong { font-size: 21px; }
+  .ring__text span { font-size: 9.5px; }
+  .hero__actions .button { flex: 1 1 100%; }
+  .kpis { gap: 10px; }
+  .kpi { padding: 14px; border-radius: 16px; }
+  .kpi__label { font-size: 10.5px; letter-spacing: 0.05em; }
+  .kpi__value { font-size: 1.45rem; }
+  .kpi__note { font-size: 11.5px; }
+  .map__canvas { padding: 8px; }
+  .map__views { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .map__card dl { grid-template-columns: 1fr 1fr; }
+  .months__axis { height: 150px; }
+  .months__cols { background: linear-gradient(var(--color-border-strong), var(--color-border-strong)) 0 149px / 100% 1px no-repeat; }
+  .months__cols li { grid-template-rows: 150px auto; }
+  .months__col { height: 150px; padding: 0 6%; }
+  .months__cols li:not(:nth-child(4n + 1)) .months__label { visibility: hidden; }
+  .months__label { font-size: 10px; }
+  .admin__head .button { width: 100%; }
+  /* Varias acciones en el encabezado: dos por fila, para que las cifras no queden debajo de una columna de botones. */
+  .admin__head .admin__actions .button { width: auto; flex: 1 1 calc(50% - 4px); min-width: 0; white-space: normal; }
+  .filters .toolbar__search, .toolbar__search { flex: 1 1 100%; max-width: none; }
+  .filters__select { flex: 1 1 calc(50% - 6px); min-width: 0; }
+  .filters__select select { width: 100%; max-width: none; }
+  .case { grid-template-columns: minmax(0, 1fr); padding: 22px 18px; border-radius: 20px; }
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .facts div { padding: 10px 12px; }
+  /* Las tablas pasan a tarjetas: cada fila es una ficha con sus datos en dos columnas. */
+  .table-card { overflow: visible; background: none; border: 0; box-shadow: none; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table, .table tbody { display: block; }
+  .table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; margin-bottom: 10px; padding: 14px; background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 16px; box-shadow: var(--sombra); }
+  .table td { display: block; padding: 0; border: 0; min-width: 0; text-align: left; white-space: normal; }
+  .table td:first-child, .table td.table__actions { grid-column: 1 / -1; }
+  .table td[data-label]:not(:first-child)::before { content: attr(data-label); display: block; margin-bottom: 2px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--texto-3); }
+  .table__main { min-height: 44px; }
+  .table__actions { margin: 0 -10px -8px; }
+  .table__you { padding: 0 10px; }
+  .crumb .text-link { display: inline-flex; align-items: center; min-height: 44px; }
+  .modal__actions .button { flex: 1 1 auto; }
+  .timeline__item--exito { margin-left: -6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+
+.panel__head + .notice { margin-top: 14px; }
+.panel__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin__head .admin__count { flex-basis: 100%; }
