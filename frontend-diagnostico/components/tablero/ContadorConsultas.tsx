@@ -38,7 +38,8 @@ function tramo(celdas: ConteoCeldas): number {
  * faltantes, la barra del kit y el desglose por estado. Al terminar, chip «Completado» o «Completado con errores» (el texto
  * lo dice, no solo el color). Con errorLectura conserva el último conteo y avisa con «Reintentar». Si el lote se lanzó con
  * estimado ANTES_DE_LANZAR, el estimado sigue a la vista al lado con <EstimadoConsultas> (AC2). Sin conteo (lote CREADO)
- * no hay contador; si hay estimado, solo el estimado.
+ * no hay contador; si hay estimado, solo el estimado. Si las lecturas fallan antes del primer conteo, alerta de error con
+ * «Reintentar».
  */
 export function ContadorConsultas({ avance, errorLectura, onReintentar }: ContadorConsultasProps) {
   const tituloId = useId();
@@ -53,7 +54,9 @@ export function ContadorConsultas({ avance, errorLectura, onReintentar }: Contad
 
   const estimado = avance?.estimado;
   const hayEstimado = (estimado?.length ?? 0) > 0;
-  if (!celdas && !hayEstimado) return null;
+  // Sin conteo previo que conservar (las primeras lecturas fallaron), el error se ve igual: si no, el contador no pintaría nada.
+  const errorSinConteo = errorLectura && !celdas;
+  if (!celdas && !hayEstimado && !errorSinConteo) return null;
 
   const conError = celdas != null && celdas.error > 0;
   const chip = terminado ? (conError ? "Completado con errores" : "Completado") : null;
@@ -103,6 +106,19 @@ export function ContadorConsultas({ avance, errorLectura, onReintentar }: Contad
             </InlineAlert>
           )}
         </section>
+      )}
+      {errorSinConteo && (
+        <InlineAlert
+          tone="error"
+          title="No se pudo leer el contador de consultas"
+          action={
+            <button type="button" onClick={onReintentar} className={BOTON_REINTENTAR_CLS}>
+              Reintentar
+            </button>
+          }
+        >
+          No se pudo leer el avance de las consultas. Vuelve a intentarlo.
+        </InlineAlert>
       )}
       <EstimadoConsultas estimado={estimado} />
     </div>
