@@ -16,6 +16,7 @@ import type {
 } from '@/lib/api/types/procedure-runtime';
 
 import { formatFechaHora } from '@/lib/format/date';
+import { suiteRoleLabel } from '@flit/shell/account';
 /**
 
  * Panel del trámite: se abre desde el indicador de estado del listado (HU #12185).
@@ -376,7 +377,9 @@ function eventoALinea(e: ProcedureInstanceEvent, index: number): ItemLinea {
   if (e.tipo === 'identidad_solicitada') {
     // Épica #14777 — quién pidió la validación de la parte; se omite lo que no venga.
     const parteSol = e.partyRole ? PARTE_LABEL[e.partyRole] ?? e.partyRole : null;
-    const contexto = [e.requestedByRole?.trim(), e.requestedByCompany?.trim()].filter(Boolean).join(' · ');
+    // Rol legible (mismo rótulo de la barra de la suite), no el código del JWT.
+    const rolSol = e.requestedByRole?.trim() ? suiteRoleLabel([e.requestedByRole.trim()]) : null;
+    const contexto = [rolSol, e.requestedByCompany?.trim()].filter(Boolean).join(' · ');
     const nombre = e.createdByName?.trim();
     return {
       key,

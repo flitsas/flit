@@ -10,6 +10,7 @@ import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization'
 import { estadoChipStyle, estadoLabel } from '@/lib/tramites/estados';
 import { documentLabel } from '@/lib/tramites/document-labels';
 import { formatFechaHora } from '@/lib/format/date';
+import { suiteRoleLabel } from '@flit/shell/account';
 import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
 import { etiquetaMotivoRechazoManual } from '@/lib/identidad/motivos-rechazo-manual';
 import type { TimelineTrackNode } from './TimelineTrackPanel';
@@ -388,21 +389,18 @@ function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackN
   if (e.tipo === 'identidad_solicitada') {
     // Épica #14777 — misma lectura que el tracking del dashboard.
     const parteSol = e.partyRole ? PARTY_LABEL[e.partyRole] ?? e.partyRole : null;
-    const contexto = [e.requestedByRole?.trim(), e.requestedByCompany?.trim()].filter(Boolean).join(' · ');
+    // Cada dato en su campo: Gestor = quien la pidió, Rol = su rol legible (no el código del JWT).
+    const rolSol = e.requestedByRole?.trim() ? suiteRoleLabel([e.requestedByRole.trim()]) : null;
     return {
       label: `Validación de identidad solicitada${parteSol ? ` · ${parteSol}` : ''}`,
       color: BLUE,
       info: {
-        gestor: e.createdByName || '—',
+        gestor: e.createdByName?.trim() || '—',
         correo: '—',
         empresa: e.requestedByCompany?.trim() || e.createdByCompania || '—',
-        rol: e.createdByName
-          ? `Solicitada por ${e.createdByName}${contexto ? ` (${contexto})` : ''}`
-          : contexto
-            ? `Solicitada por ${contexto}`
-            : 'Solicitada por un usuario',
+        rol: rolSol || '—',
         fecha: formatFechaHora(e.createdAt),
-        extra: '—',
+        extra: 'Envió la validación de identidad',
       },
     };
   }
@@ -412,13 +410,16 @@ function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackN
     return {
       label: `El cliente solicitó ayuda${parteAyuda ? ` · ${parteAyuda}` : ''}`,
       color: WARN,
+      // Lo pide el cliente desde la página pública (sin usuario FLIT). Rol = la parte; el caso va con la novedad.
       info: {
-        gestor: '—',
+        gestor: 'Cliente',
         correo: '—',
         empresa: '—',
-        rol: e.helpTicketId?.trim() ? `Caso #${e.helpTicketId.trim()}` : 'Caso en radicación',
+        rol: parteAyuda || '—',
         fecha: formatFechaHora(e.createdAt),
-        extra: e.helpNovedad?.trim() || 'Sin detalle registrado',
+        extra: `${e.helpNovedad?.trim() || 'Sin detalle registrado'} · ${
+          e.helpTicketId?.trim() ? `Caso #${e.helpTicketId.trim()}` : 'Caso en radicación'
+        }`,
       },
     };
   }

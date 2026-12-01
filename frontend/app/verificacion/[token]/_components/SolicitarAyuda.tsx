@@ -172,7 +172,7 @@ export function SolicitarAyuda({
       </button>
       {open && root
         ? createPortal(
-        <div ref={portalRef} className="kyv fixed inset-0 z-50 flex items-center justify-center bg-[rgba(22,39,68,0.5)] p-4">
+        <div ref={portalRef} className="kyv kyv-overlay fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
             ref={panelRef}
             role="dialog"

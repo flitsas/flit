@@ -79,13 +79,16 @@ describe('Épica #14777 — identidad solicitada y ayuda del cliente no caen en 
         tipo: 'identidad_solicitada',
         createdAt: '2026-12-01T15:00:00Z',
         createdByName: 'Laura Restrepo',
-        requestedByRole: 'Gestor',
+        requestedByRole: 'AdminCompany',
         requestedByCompany: 'Renting Colombia S.A.S',
         partyRole: 'comprador',
       },
     ]);
     expect(nodes[0]!.label).toBe('Validación de identidad solicitada · Comprador');
-    expect(nodes[0]!.info.rol).toBe('Solicitada por Laura Restrepo (Gestor · Renting Colombia S.A.S)');
+    // Cada dato en su campo y el rol con su rótulo legible, no el código del JWT (hallazgo de la prueba en vivo).
+    expect(nodes[0]!.info.gestor).toBe('Laura Restrepo');
+    expect(nodes[0]!.info.rol).toBe('Admin de Compañía');
+    expect(nodes[0]!.info.empresa).toBe('Renting Colombia S.A.S');
   });
 
   it('identidad_ayuda_solicitada muestra el caso y la novedad', () => {
@@ -100,7 +103,8 @@ describe('Épica #14777 — identidad solicitada y ayuda del cliente no caen en 
       },
     ]);
     expect(nodes[0]!.label).toBe('El cliente solicitó ayuda · Vendedor');
-    expect(nodes[0]!.info.rol).toBe('Caso en radicación');
-    expect(nodes[0]!.info.extra).toBe('No abre la cámara');
+    expect(nodes[0]!.info.gestor).toBe('Cliente');
+    expect(nodes[0]!.info.rol).toBe('Vendedor');
+    expect(nodes[0]!.info.extra).toBe('No abre la cámara · Caso en radicación');
   });
 });

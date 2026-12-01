@@ -14,7 +14,7 @@
   --brand2: #4fd4cc;
   --ok: #1f7a62;
   --err: #b42318;
-  --radius: 24px;
+  --kyv-radius: 24px;
   --shadow: 0 10px 30px rgba(22, 39, 68, 0.08);
   --kyv-deep: #0b1838;
 
@@ -37,6 +37,19 @@
   font-family: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
+/* Fondo del modal «Solicitar ayuda»: lleva `.kyv` para heredar los tokens (va en un portal), pero NO el fondo
+   opaco ni la altura de página; si no, tapa la pantalla en vez de oscurecerla. Va sin @layer, igual que `.kyv`,
+   porque una utilidad de Tailwind (capa utilities) perdería contra esta regla. */
+/* Con el modal abierto el body se bloquea y deja ver su propio fondo bajo el contenido: en esta ruta es el de Kyverum. */
+body:has(.kyv) {
+  background: #eaf2ff;
+}
+
+.kyv.kyv-overlay {
+  min-height: 0;
+  background: rgba(22, 39, 68, 0.5);
+}
+
 .kyv h1 {
   font-size: 21px;
   font-weight: 700;
@@ -46,7 +59,7 @@
 
 /* Tarjeta: radio 24px, borde --line y sombra de Kyverum. */
 .kyv .kyv-card {
-  border-radius: var(--radius);
+  border-radius: var(--kyv-radius);
   border: 1px solid var(--line);
   background: #fff;
   box-shadow: var(--shadow);
