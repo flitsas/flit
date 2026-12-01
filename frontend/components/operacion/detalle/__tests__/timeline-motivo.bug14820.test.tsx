@@ -1,5 +1,7 @@
 // Bug #14820 — la línea de tiempo del detalle muestra el motivo de cada paso de estado.
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { TimelineTrackPanel } from '../TimelineTrackPanel';
 import { mapModificacionesToTimelineNodes } from '../timeline-mappers';
 import type { StatusHistoryModification } from '@/lib/api/types/procedure-runtime';
 
@@ -17,19 +19,30 @@ const estado = (motivo?: string | null): StatusHistoryModification => ({
 });
 
 describe('Línea de tiempo — motivo de un paso de estado (Bug #14820)', () => {
-  it('muestra el motivo entre paréntesis después del desde', () => {
+  it('el motivo va en observacion, y Detalle solo dice el cambio de estado', () => {
     const [nodo] = mapModificacionesToTimelineNodes([estado('Error en la placa')]);
-    expect(nodo.info.extra).toBe('Anulado desde Preparado (Error en la placa)');
+    expect(nodo.info.extra).toBe('Anulado desde Preparado');
+    expect(nodo.info.observacion).toBe('Error en la placa');
   });
 
-  it('sin motivo deja el texto de siempre', () => {
+  it('sin motivo no hay observación y el detalle queda igual', () => {
     const [nodo] = mapModificacionesToTimelineNodes([estado(null)]);
     expect(nodo.info.extra).toBe('Anulado desde Preparado');
+    expect(nodo.info.observacion).toBeUndefined();
   });
 
-  it('un motivo solo con espacios no se muestra', () => {
+  it('un motivo solo con espacios no genera observación', () => {
     const [nodo] = mapModificacionesToTimelineNodes([estado('   ')]);
-    expect(nodo.info.extra).toBe('Anulado desde Preparado');
+    expect(nodo.info.observacion).toBeUndefined();
+  });
+
+  it('el panel muestra Observación en fila propia, separada de Detalle', () => {
+    const nodes = mapModificacionesToTimelineNodes([estado('Error en la placa')]);
+    render(<TimelineTrackPanel title="Línea de tiempo" nodes={nodes} />);
+    expect(screen.getByText('Observación')).toBeInTheDocument();
+    expect(screen.getByText('Error en la placa')).toBeInTheDocument();
+    expect(screen.getByText('Detalle')).toBeInTheDocument();
+    expect(screen.getByText('Anulado desde Preparado')).toBeInTheDocument();
   });
 
   it('una modificación de dato no toma motivo aunque venga', () => {
@@ -37,5 +50,6 @@ describe('Línea de tiempo — motivo de un paso de estado (Bug #14820)', () => 
       { ...estado('no debe salir'), campo: 'placa', etiqueta: 'Placa', anterior: 'AAA111', nuevo: 'BBB222' },
     ]);
     expect(nodo.info.extra).toBe('AAA111 → BBB222');
+    expect(nodo.info.observacion).toBeUndefined();
   });
 });

@@ -16,6 +16,8 @@ export interface TimelineTrackNode {
     rol: string;
     fecha: string;
     extra?: string;
+    /** Observación del paso (p. ej. el motivo de una anulación). Se muestra en fila propia, aparte de «Detalle». */
+    observacion?: string;
   };
   /**
    * Bug #14604 — «documento actualizado por el administrador»: qué documento cambió y los archivos nuevo
@@ -143,6 +145,9 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento 
                 <CampoValorInline campo="Fecha y hora" valor={n.info.fecha} />
                 {n.info.extra ? (
                   <CampoValorInline campo="Detalle" valor={n.info.extra} className="sm:col-span-2" />
+                ) : null}
+                {n.info.observacion ? (
+                  <CampoValorInline campo="Observación" valor={n.info.observacion} className="sm:col-span-2" />
                 ) : null}
               </dl>
               {n.documento ? (
