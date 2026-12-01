@@ -159,10 +159,12 @@ internal sealed partial class SolicitudSaneamiento(
             {
                 var escritas = await EscritorSaneamiento.SolicitarAsync(db, elegibles, usuario.Id, reloj.GetUtcNow(), ct).ConfigureAwait(false);
                 // HU #14810: una reconsulta por saneamiento creado, sin límite (Seg D1); cuenta los que encolaron al menos un trabajo.
+                // Cabeceras y celdas se leen una vez por lote antes del bucle, no por vehículo.
                 lanzadas = 0;
+                var datos = await lanzador.PrecargarAsync(escritas.Creados, ct).ConfigureAwait(false);
                 foreach (var creado in escritas.Creados)
                 {
-                    if (await lanzador.LanzarAsync(creado, ct).ConfigureAwait(false))
+                    if (await lanzador.LanzarAsync(creado, datos[creado.VehiculoId], ct).ConfigureAwait(false))
                         lanzadas++;
                 }
 

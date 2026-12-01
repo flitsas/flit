@@ -86,7 +86,8 @@ info:
     (ReconsultaSaneamiento) de SaneamientoFila, SaneamientoCliente y SaneamientoBackoffice; el masivo suma reconsultas_lanzadas.
     No cambia celdas, semáforo, dictamen ni estado del lote; sin límites de cantidad. El reporte consumo del backoffice suma la
     columna consultas_saneamiento. version del saneamiento sigue siendo su xmin y puede cambiar mientras la reconsulta está en curso.
-    Ningún campo existente cambia.
+    IntentoConsulta.disparador suma SANEAMIENTO (las llamadas de la reconsulta, que el backoffice ya lista; no cuentan en la
+    numeración de la celda). Ningún campo existente cambia.
 
     Versión 1.7.0 (HU #14805, Feature #14800): cambio aditivo. Ruta nueva GET /diagnosticos/{id}/avance con el avance de
     celdas del lote (en_vivo con EN_PROCESO, terminado con COMPLETADO o INCOMPLETO, celdas null con CREADO) y, solo si la copia
@@ -5107,7 +5108,10 @@ components:
             (HU #13792, #13794) dejan un intento por cada persona consultada.
         disparador:
           type: string
-          enum: [AUTO, REPROCESO, MANUAL]
+          enum: [AUTO, REPROCESO, MANUAL, SANEAMIENTO]
+          description: >
+            SANEAMIENTO (HU #14810, 1.8.0): llamada de la reconsulta al marcar el saneamiento;
+            no cuenta en la numeración de la celda.
         inicio:
           type: string
           format: date-time
