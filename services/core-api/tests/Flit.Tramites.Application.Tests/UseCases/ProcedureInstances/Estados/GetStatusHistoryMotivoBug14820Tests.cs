@@ -44,6 +44,28 @@ public sealed class GetStatusHistoryMotivoBug14820Tests
     }
 
     [Fact]
+    public async Task PasoDeEstado_LlevaCorreoDeQuienLoHizo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var now = DateTimeOffset.UtcNow;
+        var paso = new ProcedureInstanceStatusHistoryEntry(
+            Guid.NewGuid(), "preparado", "anulado", now, Guid.NewGuid(), "Ana Gestora", "Motivo")
+        {
+            ChangedByEmail = "ana.gestora@empresa.local",
+        };
+
+        _repo.GetStatusHistoryPageAsync(InstanceId, TenantId, 0, 20, ct)
+            .Returns(((IReadOnlyList<ProcedureInstanceStatusHistoryEntry>)[paso], 1));
+        _repo.GetModificacionesPageAsync(InstanceId, TenantId, 0, 20, ct)
+            .Returns(((IReadOnlyList<ProcedureInstanceModificacionEntry>)[], 0));
+
+        var (result, _) = await _handler.HandleAsync(InstanceId, TenantId, 1, 20, ct);
+
+        result!.Modificaciones!.Should().ContainSingle(m => m.Campo == "estado")
+            .Which.ChangedByEmail.Should().Be("ana.gestora@empresa.local");
+    }
+
+    [Fact]
     public async Task PasoSinMotivo_DejaMotivoNulo()
     {
         var ct = TestContext.Current.CancellationToken;

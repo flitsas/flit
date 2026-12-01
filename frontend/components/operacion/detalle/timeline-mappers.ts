@@ -123,7 +123,7 @@ export function mapModificacionesToTimelineNodes(
       color: esEstado ? estadoChipStyle(m.nuevo).accent : BLUE,
       info: {
         gestor: nombre || 'Sistema',
-        correo: '—',
+        correo: m.changedByEmail?.trim() || '—',
         empresa: m.changedByCompania?.trim() || '—',
         rol: sistema ? 'Sistema' : 'Gestor',
         fecha: formatFechaHora(m.changedAt),
