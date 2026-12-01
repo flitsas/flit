@@ -20,7 +20,8 @@ internal sealed class EmpresasDelReporte
 /// <summary>
 /// Reporte <c>consumo</c> (HU #14579, BE-4; contrato-api §4), solo del backoffice: una fila por compañía habilitada con datos en el rango
 /// (al menos un lote, un saneamiento o una operación de derivación), ordenadas por nombre. Lotes, vehículos y consultas por la cohorte de
-/// lotes creados en el rango (criterio S1); saneamientos por <c>solicitado_en</c>; trámites creados = ítems CREADO de las operaciones
+/// lotes creados en el rango (criterio S1); saneamientos por <c>solicitado_en</c>; <c>consultas_saneamiento</c> (HU #14810) = intentos
+/// SANEAMIENTO (las llamadas de la reconsulta) con <c>inicio</c> en el rango y <c>desde_cache=false</c>; trámites creados = ítems CREADO de las operaciones
 /// creadas en el rango. Las consultas cuentan solo lo que consume según el contrato (supuesto O11, CR-BE-4): celdas <c>COMPLETADO</c> y
 /// <c>ERROR</c> que no se reutilizaron (D-10); ni <c>NA</c>, ni <c>PENDIENTE</c>/<c>EN_CURSO</c>, ni las reutilizadas del mismo día. Las
 /// tres fuentes RUNT y las tres SIMIT se suman. Sin PII: el NIT es de una persona jurídica y nunca va al nombre del archivo. Lee de las
@@ -79,6 +80,11 @@ internal sealed class ReporteConsumo(EmpresasDelReporte empresas) : IReporte
         var saneamientos = await f.Saneamientos.Where(s => s.SolicitadoEn >= inicio && s.SolicitadoEn < fin)
             .GroupBy(s => s.TenantId).Select(g => new { g.Key, Cantidad = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Cantidad, ct).ConfigureAwait(false);
+        // HU #14810 (Seg D1): las llamadas de la reconsulta del saneamiento, por inicio en el rango, sin la cohorte de lotes.
+        var reconsultas = await f.Intentos
+            .Where(i => i.Disparador == DisparadorIntento.Saneamiento && !i.DesdeCache && i.Inicio >= inicio && i.Inicio < fin)
+            .GroupBy(i => i.TenantId).Select(g => new { g.Key, Cantidad = g.Count() })
+            .ToDictionaryAsync(x => x.Key, x => x.Cantidad, ct).ConfigureAwait(false);
         var operaciones = f.Operaciones.Where(o => o.CreadaEn >= inicio && o.CreadaEn < fin);
         var conOperaciones = await operaciones.Select(o => o.TenantId).Distinct().ToListAsync(ct).ConfigureAwait(false);
         var tramites = await (from i in f.Derivaciones
@@ -88,7 +94,7 @@ internal sealed class ReporteConsumo(EmpresasDelReporte empresas) : IReporte
                               select new { g.Key, Cantidad = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Cantidad, ct).ConfigureAwait(false);
 
-        var conDatos = lotes.Keys.Concat(saneamientos.Keys).Concat(conOperaciones).Distinct()
+        var conDatos = lotes.Keys.Concat(saneamientos.Keys).Concat(reconsultas.Keys).Concat(conOperaciones).Distinct()
             .Where(empresas.Empresas.ContainsKey)
             .Select(e => empresas.Empresas[e])
             .OrderBy(e => EmpresasBackofficeEndpoints.ClaveOrden(e.Nombre), StringComparer.Ordinal)
@@ -113,6 +119,7 @@ internal sealed class ReporteConsumo(EmpresasDelReporte empresas) : IReporte
             v["consultas_avaluo"] = Celdas(x => x == Fuente.Avaluo, _ => true);
             v["consultas_impuesto"] = Celdas(x => x == Fuente.ImpuestoDepartamental, _ => true);
             v["saneamientos"] = saneamientos.GetValueOrDefault(e.Id);
+            v["consultas_saneamiento"] = reconsultas.GetValueOrDefault(e.Id);
             v["tramites_creados"] = tramites.GetValueOrDefault(e.Id);
             return fila;
         })];
