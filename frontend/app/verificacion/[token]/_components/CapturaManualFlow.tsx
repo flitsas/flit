@@ -136,7 +136,9 @@ export function CapturaManualFlow({
   const step = STEPS[steps.current];
   return (
     <CaptureCard
-      productName={load.view.productName?.trim() || "FLIT 2.0"}
+      // Cabecera = la plataforma, como Kyverum («FLIT 2.0»). `view.productName` es el tipo de trámite
+      // («Matrícula inicial») y se queda en el subtítulo del paso Datos.
+      productName="FLIT 2.0"
       help={steps.finished ? undefined : help(sending ? "enviando" : step.id)}
     >
       <StepBar state={sending ? { current: STEPS.length - 1, completed: STEPS.map((_, i) => i), finished: false } : steps} />
