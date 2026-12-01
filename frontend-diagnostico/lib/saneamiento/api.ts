@@ -42,7 +42,7 @@ export type EstadoReconsulta = "EN_CURSO" | "SANEADO" | "NO_SANEADO" | "NO_CONFI
 /** Celda que se reconsultó: SOAT y RTM comparten la consulta RUNT. */
 export type CeldaReconsulta = "RUNT" | "SIMIT_VEHICULO" | "SIMIT_PROPIETARIO" | "SIMIT_LOCATARIO" | "IMPUESTO_DEPARTAMENTAL";
 /** Motivo de una fuente NO_CONFIRMADO (null en los demás estados). */
-export type MotivoReconsulta = "REINTENTOS_AGOTADOS" | "ERROR_DEFINITIVO" | "DESDE_CACHE" | "VENCIDA" | "LIMITE" | "CANCELADA";
+export type MotivoReconsulta = "REINTENTOS_AGOTADOS" | "ERROR_DEFINITIVO" | "DESDE_CACHE" | "VENCIDA" | "CANCELADA";
 
 export interface ReconsultaFuente {
   fuente: Exclude<FuenteSaneamiento, "OTRO">;
@@ -129,7 +129,7 @@ export interface OmisionSolicitud {
 export interface ResultadoSolicitud {
   solicitados: number;
   omitidos: OmisionSolicitud[];
-  /** HU #14811: vehículos con al menos una reconsulta publicada (máx. 50 por petición). */
+  /** HU #14811: vehículos con al menos una reconsulta publicada. */
   reconsultas_lanzadas?: number;
 }
 

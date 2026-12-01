@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import { EtiquetaReconsulta } from "@/components/saneamiento/EtiquetaReconsulta";
 import type { ReconsultaFuente, ReconsultaSaneamiento } from "@/lib/saneamiento/api";
+import { ROTULO_MOTIVO_RECONSULTA } from "@/lib/saneamiento/estados";
 
 // Uso de ejemplo (HU #14811, spec-ui F14803 §2): en la columna Dictamen, debajo de la etiqueta del saneamiento:
 //   <EtiquetaReconsulta reconsulta={v.saneamiento?.reconsulta ?? null} ahora={ahora} />
@@ -95,14 +96,14 @@ describe("EtiquetaReconsulta — HU #14811 (spec-ui F14803 §2–§3)", () => {
       <EtiquetaReconsulta
         reconsulta={reconsulta({
           estado: "NO_CONFIRMADO",
-          fuentes: [fuente("SOAT", "RUNT", "NO_CONFIRMADO", "ERROR_DEFINITIVO"), fuente("IMPUESTO", "IMPUESTO_DEPARTAMENTAL", "NO_CONFIRMADO", "LIMITE")],
+          fuentes: [fuente("SOAT", "RUNT", "NO_CONFIRMADO", "ERROR_DEFINITIVO"), fuente("IMPUESTO", "IMPUESTO_DEPARTAMENTAL", "NO_CONFIRMADO", "DESDE_CACHE")],
         })}
         ahora={AHORA}
       />,
     );
     expect(screen.getByRole("group", { name: "Reconsulta: No se pudo confirmar" })).toBeInTheDocument();
     expect(screen.queryByText("Error de la fuente")).toBeNull();
-    expect(screen.queryByText("Límite alcanzado")).toBeNull();
+    expect(screen.queryByText("Dato no actualizado")).toBeNull();
   });
 
   it("tooltip: el grupo es una sola parada de Tab y al enfocarlo muestra el detalle por fuente (SOAT y RTM en la misma celda RUNT)", () => {
@@ -160,12 +161,16 @@ describe("EtiquetaReconsulta — HU #14811 (spec-ui F14803 §2–§3)", () => {
 
   it.each([
     ["DESDE_CACHE", "Dato no actualizado", "La fuente entregó un dato guardado, no uno nuevo."],
-    ["LIMITE", "Límite alcanzado", "Se alcanzó el máximo de reconsultas de este vehículo por día o de la solicitud masiva."],
     ["ERROR_DEFINITIVO", "Error de la fuente", "La fuente devolvió un error y no se pudo verificar."],
   ] as const)("motivo %s: «%s» y su detalle", (motivo, corto, detalleTexto) => {
     render(<EtiquetaReconsulta reconsulta={reconsulta({ estado: "NO_CONFIRMADO", fuentes: [fuente("SOAT", "RUNT", "NO_CONFIRMADO", motivo)] })} ahora={AHORA} detalle="visible" />);
     expect(screen.getByText(corto)).toBeInTheDocument();
     expect(screen.getByRole("listitem")).toHaveTextContent(`SOAT: No se pudo confirmar — ${detalleTexto}`);
+  });
+
+  it("D1 del PO (sin límites): no hay motivo LIMITE ni ningún literal que hable de límites", () => {
+    expect(Object.keys(ROTULO_MOTIVO_RECONSULTA).sort()).toEqual(["CANCELADA", "DESDE_CACHE", "ERROR_DEFINITIVO", "REINTENTOS_AGOTADOS", "VENCIDA"]);
+    for (const { corto, detalle } of Object.values(ROTULO_MOTIVO_RECONSULTA)) expect(`${corto} ${detalle}`).not.toMatch(/l[ií]mite|m[aá]ximo/i);
   });
 
   it("un estado desconocido no se pinta: nunca se muestra el código", () => {

@@ -217,7 +217,7 @@ export function useGestionSaneamiento(sid: string, empresa: string) {
     setErrorModal(null);
     setErrorCampo(null);
     try {
-      // HU #14811: un 409 causado solo por la reconsulta (cambió `version` y `reconsulta`) se reenvía una vez con la nueva.
+      // HU #14811: un 409 en el que solo cambió `version` se reenvía una vez con la nueva; si cambió la reconsulta, conflicto.
       const r = await conVersionVigente(sid, empresa, san, (version) =>
         tipo === "anular"
           ? anularSaneamiento(sid, empresa, motivo, version)

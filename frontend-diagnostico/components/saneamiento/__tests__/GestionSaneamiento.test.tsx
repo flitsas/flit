@@ -725,8 +725,8 @@ describe("AC37 — conflicto de versión (negativo)", () => {
 });
 
 // HU #14811 (spec-ui F14803 §1; diseño v2 §B.3 b): la cabecera pinta la reconsulta con el detalle por fuente visible (incluida
-// CANCELADA, que solo ve FLIT); y un 409 causado solo por la reconsulta (cambió `version` y `reconsulta`) se reintenta una vez
-// sin abrir el conflicto.
+// CANCELADA, que solo ve FLIT); un 409 en el que solo cambió `version` se reintenta una vez sin abrir el conflicto; y (decisión
+// D2=a del PO) si cambió la reconsulta, el conflicto se muestra: FLIT no cierra sin ver el resultado recién llegado.
 describe("HU #14811 — reconsulta en la gestión del backoffice", () => {
   const reconsulta = (estado: "EN_CURSO" | "NO_CONFIRMADO", motivo: "CANCELADA" | null = null) => ({
     estado,
@@ -747,10 +747,10 @@ describe("HU #14811 — reconsulta en la gestión del backoffice", () => {
     );
   });
 
-  it("409 en cerrar con solo version y reconsulta distintas: reenvía una vez con la versión nueva y cierra sin conflicto", async () => {
+  it("409 en cerrar con solo la version distinta: reenvía una vez con la versión nueva y cierra sin conflicto", async () => {
     let n = 0;
     const enGestion = { renglones: [renglon({ resultado: "SANEADO" }), renglonSoat({ resultado: "NO_PROCEDE" })] };
-    const f = api(() => json(++n === 1 ? saneamientoBo({ ...enGestion, reconsulta: reconsulta("EN_CURSO") }) : saneamientoBo({ ...enGestion, version: 130, reconsulta: null })), {
+    const f = api(() => json(++n === 1 ? saneamientoBo({ ...enGestion, reconsulta: reconsulta("EN_CURSO") }) : saneamientoBo({ ...enGestion, version: 130, reconsulta: reconsulta("EN_CURSO") })), {
       [`POST ${RUTA_DETALLE}/cerrar`]: (_url, init) =>
         JSON.parse(String(init?.body)).version === 123 ? error("VERSION_DESACTUALIZADA", 409) : json(saneamientoBo({ estado: "SANEADO", cerrado_en: "2026-11-05T15:00:00+00:00" })),
     });
@@ -765,9 +765,24 @@ describe("HU #14811 — reconsulta en la gestión del backoffice", () => {
     expect(screen.queryByText("Otra persona cambió este saneamiento")).toBeNull();
   });
 
-  it("409 en la observación con solo la reconsulta distinta: reenvía una vez y queda «Guardado»", async () => {
+  it("D2=a: 409 en cerrar con la reconsulta distinta (llegó su resultado): no reenvía y abre el conflicto", async () => {
     let n = 0;
-    const f = api(() => json(++n === 1 ? saneamientoBo({ reconsulta: reconsulta("EN_CURSO") }) : saneamientoBo({ version: 140, reconsulta: reconsulta("NO_CONFIRMADO") })), {
+    const enGestion = { renglones: [renglon({ resultado: "SANEADO" }), renglonSoat({ resultado: "NO_PROCEDE" })] };
+    const f = api(() => json(++n === 1 ? saneamientoBo({ ...enGestion, reconsulta: reconsulta("EN_CURSO") }) : saneamientoBo({ ...enGestion, version: 130, reconsulta: reconsulta("NO_CONFIRMADO") })), {
+      [`POST ${RUTA_DETALLE}/cerrar`]: () => error("VERSION_DESACTUALIZADA", 409),
+    });
+    montar();
+    await listo();
+    fireEvent.click(within(gestion()).getByRole("button", { name: "Cerrar como saneado" }));
+    const modal = await dialogo("¿Cerrar como saneado?");
+    fireEvent.click(within(modal).getByRole("button", { name: "Cerrar como saneado" }));
+    expect(await screen.findByText("Otra persona cambió este saneamiento")).toBeInTheDocument();
+    expect(llamadas(f, "POST", `${RUTA_DETALLE}/cerrar`)).toHaveLength(1);
+  });
+
+  it("409 en la observación con solo la version distinta: reenvía una vez y queda «Guardado»", async () => {
+    let n = 0;
+    const f = api(() => json(++n === 1 ? saneamientoBo({ reconsulta: reconsulta("EN_CURSO") }) : saneamientoBo({ version: 140, reconsulta: reconsulta("EN_CURSO") })), {
       [`PUT ${RUTA_DETALLE}/observacion`]: (_url, init) =>
         JSON.parse(String(init?.body)).version === 123 ? error("VERSION_DESACTUALIZADA", 409) : json(saneamientoBo({ observacion_flit: "Nota", version: 141 })),
     });

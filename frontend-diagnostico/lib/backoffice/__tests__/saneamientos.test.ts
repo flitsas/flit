@@ -235,9 +235,10 @@ describe("gestión de un saneamiento (grupo B, ?empresa=)", () => {
   });
 });
 
-// HU #14811 (diseño F14803 v2 §B.3 b): la reconsulta cambia el xmin (`version`) del saneamiento sin cambiar la gestión. Ante
-// un 409 VERSION_DESACTUALIZADA en observación, cerrar, reabrir o anular se hace un GET; si lo único distinto es `version` y
-// `reconsulta`, se reenvía UNA vez con la versión nueva. Si cambió cualquier otro campo, el 409 sigue (flujo de conflicto).
+// HU #14811 (diseño F14803 v2 §B.3 b; decisión de seguridad D2=a del PO): la reconsulta cambia el xmin (`version`) del
+// saneamiento. Ante un 409 VERSION_DESACTUALIZADA en observación, cerrar, reabrir o anular se hace un GET; si lo único distinto
+// es `version`, se reenvía UNA vez con la versión nueva. Si cambió `reconsulta` (p. ej. acaba de llegar un NO_SANEADO) o
+// cualquier otro campo, el 409 sigue (flujo de conflicto): FLIT ve el cambio antes de cerrar.
 describe("conVersionVigente — HU #14811: reintento transparente del 409 causado solo por la reconsulta", () => {
   const conflicto = () => Response.json({ code: "VERSION_DESACTUALIZADA", error: "x" }, { status: 409 });
   const reconsulta = (estado: "EN_CURSO" | "SANEADO") => ({
@@ -249,11 +250,11 @@ describe("conVersionVigente — HU #14811: reintento transparente del 409 causad
   });
   const enPantalla: SaneamientoBackoffice = { ...detalle, reconsulta: reconsulta("EN_CURSO") };
 
-  it("observación: 409 y el GET solo cambia version y reconsulta → reenvía una vez con la versión nueva y devuelve la respuesta", async () => {
+  it("observación: 409 y el GET solo cambia version → reenvía una vez con la versión nueva y devuelve la respuesta", async () => {
     let n = 0;
     const fetchMock = simularApi({
       [`PUT ${BASE}/observacion`]: () => (n++ === 0 ? conflicto() : Response.json({ ...detalle, version: 12, observacion_flit: "Listo" })),
-      [`GET ${BASE}`]: () => Response.json({ ...detalle, version: 11, reconsulta: reconsulta("SANEADO") }),
+      [`GET ${BASE}`]: () => Response.json({ ...detalle, version: 11, reconsulta: reconsulta("EN_CURSO") }),
     });
     const r = await conVersionVigente(SID, EMPRESA_A, enPantalla, (version) => editarObservacion(SID, EMPRESA_A, "Listo", version));
     expect(r.version).toBe(12);
@@ -271,7 +272,7 @@ describe("conVersionVigente — HU #14811: reintento transparente del 409 causad
     let n = 0;
     const fetchMock = simularApi({
       [`${metodo} ${BASE}${sufijo}`]: () => (n++ === 0 ? conflicto() : Response.json({ ...detalle, version: 20 })),
-      [`GET ${BASE}`]: () => Response.json({ ...detalle, version: 19, reconsulta: null }),
+      [`GET ${BASE}`]: () => Response.json({ ...detalle, version: 19, reconsulta: reconsulta("EN_CURSO") }),
     });
     await expect(conVersionVigente(SID, EMPRESA_A, enPantalla, escribir)).resolves.toMatchObject({ version: 20 });
     expect(llamadas(fetchMock, metodo, `${BASE}${sufijo}`)).toHaveLength(2);
@@ -289,10 +290,21 @@ describe("conVersionVigente — HU #14811: reintento transparente del 409 causad
     expect(llamadas(fetchMock, "POST", `${BASE}/cerrar`)).toHaveLength(1);
   });
 
+  it("D2=a: si solo cambió la reconsulta (llegó su resultado), NO reenvía: el 409 sigue para que FLIT vea el cambio", async () => {
+    const fetchMock = simularApi({
+      [`POST ${BASE}/cerrar`]: conflicto,
+      [`GET ${BASE}`]: () => Response.json({ ...detalle, version: 11, reconsulta: reconsulta("SANEADO") }),
+    });
+    await expect(
+      conVersionVigente(SID, EMPRESA_A, enPantalla, (v) => cerrarSaneamiento(SID, EMPRESA_A, { resultado: "SANEADO", version: v })),
+    ).rejects.toMatchObject({ status: 409, code: "VERSION_DESACTUALIZADA" });
+    expect(llamadas(fetchMock, "POST", `${BASE}/cerrar`)).toHaveLength(1);
+  });
+
   it("reenvía UNA sola vez: un segundo 409 se propaga sin otro GET ni otro reenvío", async () => {
     const fetchMock = simularApi({
       [`POST ${BASE}/anular`]: conflicto,
-      [`GET ${BASE}`]: () => Response.json({ ...detalle, version: 11 }),
+      [`GET ${BASE}`]: () => Response.json({ ...detalle, version: 11, reconsulta: reconsulta("EN_CURSO") }),
     });
     await expect(
       conVersionVigente(SID, EMPRESA_A, enPantalla, (v) => anularSaneamiento(SID, EMPRESA_A, "Solicitud duplicada por error", v)),
