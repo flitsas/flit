@@ -80,8 +80,11 @@ public sealed class AdminPlataformaNotificacionesPlantillasEndpointsTests
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var body = await response.Content.ReadFromJsonAsync<ListDto>(TestContext.Current.CancellationToken);
         body.Should().NotBeNull();
-        body!.Items.Should().HaveCount(14);
+        // HU #14790 — se suma «identidad.aviso-vencimiento-mandatario» (aviso diario al mandatario).
+        body!.Items.Should().HaveCount(16);
         body.Items.Select(i => i.Id).Should().OnlyHaveUniqueItems();
+        body.Items.Should().Contain(i =>
+            i.Id == "identidad.aviso-vencimiento-mandatario" && i.Triggers.Contains("MandatarioIdentityExpiryNotice"));
         body.Items.Should().Contain(i =>
             i.Id == "security.invitation"
             && i.Module == "Security"
@@ -157,7 +160,7 @@ public sealed class AdminPlataformaNotificacionesPlantillasEndpointsTests
         System.Net.WebUtility.HtmlDecode(body!.Html).Should().Contain(expectedMarker);
         body.Html.Should().Contain("<img");
         if (channel == "FLIT_SMTP")
-            body.Html.Should().Contain("tramite-cambio-estado-header.png");
+            body.Html.Should().Contain("flit-banner-correo.png"); // Correos 2.0: banner FLIT nuevo
         else
             body.Html.Should().Contain("tramite-cambio-estado-renting-header.png");
     }

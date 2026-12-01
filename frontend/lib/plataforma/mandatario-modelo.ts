@@ -64,7 +64,12 @@ export function perfilInicial(editing: MandateSigner | null): PerfilMandatario {
   let method: SignatureMethod | null = editing?.signatureMethod ?? null;
   if (editing && model === "natural" && method === null) {
     if (vaultId) method = "baul";
-    else if (editing.identityStatus === "valid" || editing.identityStatus === "pending") method = "biometria";
+    else if (
+      editing.identityStatus === "valid" ||
+      editing.identityStatus === "pending" ||
+      editing.identityStatus === "identity_expired"
+    )
+      method = "biometria";
   }
   return {
     model,

@@ -24,14 +24,18 @@ internal sealed class DbMandateSignerReader : IMandateSignerReader
     private readonly IdentityVigenciaPorDocumentoResolver _identityResolver;
     private readonly IEffectiveTransitOfficeListResolver? _effectiveOffices;
     private readonly IOtUserClientScopeResolver? _clientScope;
+    private readonly TimeProvider _clock;
 
     public DbMandateSignerReader(
         FlitDbContext context,
         ITransitOfficeOperationalStatusReader? otStatus = null,
         IdentityVigenciaPorDocumentoResolver? identityResolver = null,
         IEffectiveTransitOfficeListResolver? effectiveOffices = null,
-        IOtUserClientScopeResolver? clientScope = null)
+        IOtUserClientScopeResolver? clientScope = null,
+        TimeProvider? clock = null)
     {
+        // HU #14788 — el «hoy de Colombia» con el que vence la identidad por rango sale de un reloj inyectable.
+        _clock = clock ?? TimeProvider.System;
         _context = context ?? throw new ArgumentNullException(nameof(context));
 
         // HU #11765 (ADR-0050) — igual patrón que DbLegalRepresentativeReader: opcionales para no romper
@@ -810,13 +814,16 @@ internal sealed class DbMandateSignerReader : IMandateSignerReader
             return result;
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
 
         // HU #13247 — la identidad del mandatario es SOLO la de su validación propia (party_role mandatario + su ficha),
         // la más reciente con su documento actual; el tenant y el documento de otros roles no cuentan.
         var resueltos = await _identityResolver.ResolveMandatariosAsync(
             [.. signers.Select(s => new IdentityVigenciaPorDocumentoResolver.MandatarioIdentityRef(
-                s.Id, s.DocumentType, s.DocumentNumber))],
+                s.Id, s.DocumentType, s.DocumentNumber,
+                // HU #14788 — la identidad aprobada llega hasta el fin del rango ACTUAL del mandatario (no se congela al aprobar).
+                MandatarioIdentidadRango.FinDeIdentidad(
+                    s.SignerModel, s.SignatureMethod, s.SignatureVaultId is not null, s.ValidityKind, s.ValidTo)))],
             now,
             cancellationToken).ConfigureAwait(false);
 
