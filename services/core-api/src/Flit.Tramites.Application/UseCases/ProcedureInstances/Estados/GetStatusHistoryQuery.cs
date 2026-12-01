@@ -37,7 +37,9 @@ public sealed record StatusHistoryModificationDto(
     DocumentoActualizadoLectura? Documento = null,
     // Bug #14820 — aditivo: motivo del paso de estado (procedure_instance_status_history.reason).
     // Solo lo llenan las filas «Estado»; los dato_modificado y actos administrativos lo dejan en null.
-    string? Motivo = null);
+    string? Motivo = null,
+    // Bug #14820 — aditivo: correo de quien hizo el paso de estado (solo filas «Estado»).
+    string? ChangedByEmail = null);
 
 /// <summary>
 /// Página del historial: más reciente primero.
@@ -132,7 +134,8 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                 e.ChangedByUserId,
                 ResolveActorName(e),
                 e.ChangedByCompania,
-                Motivo: e.Reason))
+                Motivo: e.Reason,
+                ChangedByEmail: e.ChangedByEmail))
             .ToList();
 
         var dedupedDataMods = StatusHistoryModificacionLectura.CollapseIdentical(dataMods

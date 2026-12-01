@@ -241,6 +241,8 @@ export interface OtClientProcedureModificacion {
   documento?: DocumentoActualizado | null;
   /** Bug #14820 — motivo del paso de estado; null en el resto de modificaciones. */
   motivo?: string | null;
+  /** Bug #14820 — correo de quien hizo el paso de estado. */
+  actorEmail?: string | null;
 }
 
 export interface OtClientProcedurePagedResult {
