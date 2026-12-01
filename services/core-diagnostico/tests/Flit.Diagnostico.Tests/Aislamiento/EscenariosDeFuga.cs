@@ -155,6 +155,12 @@ public static class EscenariosDeFuga
     public const string RutaExcelLote = Program.Prefijo + global::Flit.Diagnostico.Api.Modulos.Reportes.ReportesEndpoints.RutaExcelLote;
 
     /// <summary>
+    /// Preferencia de columnas del Excel (HU #14812, ADR-0096): cada empresa siembra la del usuario de su token con un
+    /// <c>actualizada_en</c> propio; con el token de A no aparece el instante de B (la URL es la misma: usuario y empresa salen del token).
+    /// </summary>
+    public const string RutaPreferenciaColumnas = Program.Prefijo + "/preferencias/excel-columnas";
+
+    /// <summary>
     /// Estado del ZIP del lote (HU #13850): cada empresa siembra un lote con un vehículo terminado y pide su ZIP; el estado devuelve
     /// el id de la evidencia, y con el token de A el estado del ZIP de B responde 404 sin nada de B.
     /// </summary>
@@ -332,6 +338,14 @@ public static class EscenariosDeFuga
             await Reportes.ExcelLoteTests.SembrarLocatarioEnClaroAsync(empresa, celda, documento, nombre, ct);
             return new Sembrado(Reportes.ExcelDePrueba.Ruta(lote.Id), [lote.Id.ToString(), documento, nombre], Exclusivos: [lote.Id.ToString(), documento, nombre]);
         }, Reportes.ExcelDePrueba.TextoAsync),
+        new EscenarioDeFuga(RutaPreferenciaColumnas, async (empresa, ct) =>
+        {
+            var n = Math.Abs(empresa.Id.GetHashCode());
+            var actualizada = new DateTimeOffset(2025, 1 + (n % 12), 1 + (n % 28), n % 24, (n / 24) % 60, (n / 1440) % 60, TimeSpan.Zero);
+            await Preferencias.Hu14812PreferenciaColumnasTests.SembrarAsync(empresa, Tablero.Tablero.Usuario(empresa.Token), actualizada, ct, "placa");
+            var marca = actualizada.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            return new Sembrado(RutaPreferenciaColumnas, [marca, "\"guardada\":true"], Exclusivos: [marca]);
+        }),
         new EscenarioDeFuga(RutaEstadoEvidencia, async (empresa, ct) =>
         {
             var (lote, evidencia) = await ZipSembradoAsync(empresa, "TST907", procesar: false, ct);

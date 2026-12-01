@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.7.0"
+  version: "1.8.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -74,6 +74,13 @@ info:
     (Diagnostico:Redaccion:Habilitado), estado_redaccion es PENDIENTE y redaccion_disponible_desde no es nula, el mismo
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
+
+    Versión 1.8.0 (Feature #14804, HUs #14812 y #14813, ADR-0096): cambio aditivo. Rutas nuevas GET y PUT
+    /preferencias/excel-columnas (permiso diagnostico.reportes.descargar) con la preferencia de columnas del Excel del lote del
+    usuario del token: códigos estables por columna, catálogo por grupos y, sin preferencia, todas las columnas. GET
+    /diagnosticos/{id}/excel suma el parámetro opcional columnas (sin él, la preferencia; sin preferencia, el Excel de siempre)
+    y sale con el nombre del lote (Content-Disposition con filename*). Códigos nuevos: EXCEL_SIN_COLUMNAS y
+    COLUMNA_EXCEL_DESCONOCIDA (400, campo columnas). Ningún contrato existente cambia de forma.
 
     Versión 1.7.0 (HU #14805, Feature #14800): cambio aditivo. Ruta nueva GET /diagnosticos/{id}/avance con el avance de
     celdas del lote (en_vivo con EN_PROCESO, terminado con COMPLETADO o INCOMPLETO, celdas null con CREADO) y, solo si la copia
@@ -3883,6 +3890,81 @@ paths:
         "400": { description: "FILTRO_INVALIDO (campo desde | hasta, o parámetro empresa/documento/nombre) o RANGO_INVALIDO (hasta < desde, hasta > hoy o más de 366 días).", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { description: "SIN_PERMISO, SIN_EMPRESA o PRODUCTO_NO_HABILITADO.", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } } }
+
+  /api/v1/diagnostico/preferencias/excel-columnas:
+    get:
+      tags: [Reportes]
+      operationId: leerPreferenciaColumnasExcel
+      summary: Preferencia de columnas del Excel del lote del usuario
+      description: >
+        HU #14812 (F#14804, ADR-0096). Permiso diagnostico.reportes.descargar. Usuario (claim sub) y compañía salen siempre del
+        token. Sin preferencia guardada responde guardada=false, todas las columnas del catálogo y actualizada_en null; otro
+        usuario de la misma compañía no hereda la preferencia. columnas son las seleccionadas sobre el catálogo global, en el
+        orden del catálogo. Una columna agregada al catálogo después de guardar sale marcada (el servidor guarda las excluidas).
+        Cache-Control no-store.
+      responses:
+        "200":
+          description: La preferencia del usuario (o la de por defecto, con todas las columnas).
+          headers:
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreferenciaColumnasExcel"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            Sin diagnostico.reportes.descargar (sin cuerpo); sin usuario en el token (`code` = SIN_USUARIO); compañía sin
+            Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+    put:
+      tags: [Reportes]
+      operationId: guardarPreferenciaColumnasExcel
+      summary: Guarda la preferencia de columnas del Excel del lote del usuario
+      description: >
+        HU #14812 (F#14804, ADR-0096). Permiso diagnostico.reportes.descargar. Reemplaza la preferencia del usuario del token
+        (última escritura gana, sin If-Match). columnas: de 1 a 200 códigos del catálogo; los repetidos se guardan una vez. El
+        cliente envía la selección sobre todo el catálogo (también las columnas de fuentes que no mostró). Responde la
+        preferencia guardada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuardarPreferenciaColumnasExcel"
+      responses:
+        "200":
+          description: La preferencia guardada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreferenciaColumnasExcel"
+        "400":
+          description: >
+            `code` = EXCEL_SIN_COLUMNAS: columnas vacío o ausente («Elige al menos una columna para descargar el Excel.»);
+            `code` = COLUMNA_EXCEL_DESCONOCIDA: algún código no está en el catálogo o vienen más de 200. Ambos con
+            campo = columnas y sin guardar nada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: >
+            Sin diagnostico.reportes.descargar (sin cuerpo); sin usuario en el token (`code` = SIN_USUARIO); compañía sin
+            Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
 
   /api/v1/diagnostico/reportes:
     get:
@@ -8062,6 +8144,78 @@ components:
           type: string
           description: Campo del cuerpo que incumple la regla (solo en las reglas de un campo, HU #13750).
           example: alcance.por_vehiculo
+
+    PreferenciaColumnasExcel:
+      type: object
+      description: >
+        Preferencia de columnas del Excel del lote (HU #14812, ADR-0096). guardada=false sin preferencia (estado vacío del
+        selector): columnas trae todas y actualizada_en es null.
+      required: [guardada, columnas, actualizada_en, catalogo]
+      properties:
+        guardada:
+          type: boolean
+        columnas:
+          type: array
+          description: Códigos seleccionados sobre el catálogo global, en el orden del catálogo.
+          items:
+            type: string
+        actualizada_en:
+          type: string
+          format: date-time
+          nullable: true
+          description: Último guardado; null si guardada=false.
+        catalogo:
+          type: array
+          description: >
+            Grupos en orden: FIJAS, RUNT, RUNT_PROPIETARIO, RUNT_LOCATARIO, SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO,
+            AVALUO, IMPUESTO_DEPARTAMENTAL y SIN_FUENTE. Son exactamente las columnas de la hoja «Vehículos» (90).
+          items:
+            $ref: "#/components/schemas/GrupoColumnasExcel"
+
+    GrupoColumnasExcel:
+      type: object
+      required: [grupo, titulo, columnas]
+      properties:
+        grupo:
+          type: string
+          description: FIJAS, el código de la fuente o SIN_FUENTE.
+          example: RUNT
+        titulo:
+          type: string
+          description: «Datos del vehículo», el nombre de la fuente en pantalla u «Otros».
+        columnas:
+          type: array
+          items:
+            $ref: "#/components/schemas/ColumnaExcel"
+
+    ColumnaExcel:
+      type: object
+      required: [codigo, titulo]
+      properties:
+        codigo:
+          type: string
+          maxLength: 64
+          pattern: '^[a-z0-9_]+(\.[a-z0-9_]+)?$'
+          description: >
+            Código estable de la columna (nunca el texto del encabezado): FIJAS sin prefijo (placa), las de fuente con la fuente
+            en minúsculas (runt.marca, simit_vehiculo.estado) y SIN_FUENTE con otros. (otros.numero_serie).
+          example: runt.marca
+        titulo:
+          type: string
+          description: Título de la columna sin el prefijo de la fuente.
+          example: Marca
+
+    GuardarPreferenciaColumnasExcel:
+      type: object
+      required: [columnas]
+      properties:
+        columnas:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            type: string
+          example: [placa, runt.marca, simit_vehiculo.semaforo]
 
     EstadisticasDto:
       type: object

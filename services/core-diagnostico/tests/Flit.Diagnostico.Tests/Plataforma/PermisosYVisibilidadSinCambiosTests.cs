@@ -70,6 +70,8 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "GET /api/v1/diagnostico/estadisticas => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/notificaciones => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/plantilla => diagnostico.diagnosticos.crear",
+        // HU #14812 (F#14804, ADR-0096): la preferencia de columnas del Excel exige el permiso de la descarga.
+        "GET /api/v1/diagnostico/preferencias/excel-columnas => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/reportes => diagnostico.reportes.ver",
         "GET /api/v1/diagnostico/reportes/{tipo} => diagnostico.reportes.ver",
         "GET /api/v1/diagnostico/reportes/{tipo}/excel => diagnostico.reportes.descargar,diagnostico.reportes.ver",
@@ -101,6 +103,7 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "PUT /api/v1/diagnostico/configuracion => diagnostico.configuracion.editar",
         "PUT /api/v1/diagnostico/diagnosticos/{id:guid} => diagnostico.diagnosticos.crear",
         "PUT /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/saneamiento => diagnostico.saneamiento.solicitar",
+        "PUT /api/v1/diagnostico/preferencias/excel-columnas => diagnostico.reportes.descargar",
         "PUT /api/v1/diagnostico/usuarios/{usuario:guid}/rol => diagnostico.usuarios.gestionar",
     ];
 
