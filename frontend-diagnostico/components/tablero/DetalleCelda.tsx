@@ -29,7 +29,8 @@ import {
   type EstadoPersona,
   type PersonaDetalle,
 } from "@/lib/tablero/detalle";
-import { ChipEstadoCelda, fechaDelDato } from "./CeldaSemaforo";
+import { ChipEstadoCelda } from "./CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import { complementoProveedor, licenciasDesdeProveedor } from "@/lib/tablero/etiquetasRespuesta";
 import { RespuestaFuente, RespuestaProveedor } from "./RespuestaFuente";
 import { nombreRol } from "@/lib/rotulos";

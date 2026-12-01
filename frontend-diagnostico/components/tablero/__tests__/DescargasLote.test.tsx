@@ -115,6 +115,67 @@ describe("DescargasLote — Excel del lote (HU #14814: abre el selector de colum
   });
 });
 
+// Corrección de la épica #14776 (auditoría UI #14814): el aviso de la preferencia solo dice «El Excel se descargó» si la descarga
+// arrancó, y si «Guardar de nuevo» vuelve a fallar se avisa con el patrón de error del kit.
+describe("DescargasLote — HU #14814: fallos del guardado de columnas y de la descarga", () => {
+  const xlsx = () => new Response(new Blob(["xlsx"]), { headers: { "Content-Disposition": "attachment; filename=lote.xlsx" } });
+  const fallaPut = () => Response.json({ code: "ERROR", error: "x" }, { status: 500 });
+  async function descargarConCambio() {
+    fireEvent.click(screen.getByRole("button", { name: "Excel del lote" }));
+    await screen.findByRole("checkbox", { name: "Todas las columnas" });
+    fireEvent.click(within(screen.getByRole("group", { name: "RUNT vehículo" })).getByRole("checkbox", { name: "Estado" }));
+    fireEvent.click(screen.getByRole("button", { name: "Descargar Excel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  }
+  const avisoPreferencia = () => screen.getAllByRole("alert").find((a) => a.textContent?.includes("selección de columnas"));
+
+  it("si fallan el guardado y la descarga: error «No se descargó el Excel» y el aviso de columnas no afirma que se descargó", async () => {
+    vi.useRealTimers();
+    simularApi({
+      "GET /preferencias/excel-columnas": () => Response.json(PREFERENCIA),
+      "PUT /preferencias/excel-columnas": fallaPut,
+      [`GET /diagnosticos/${ID}/excel`]: () => Response.json({ code: "LOTE_SIN_LANZAR", error: "x" }, { status: 409 }),
+    });
+    pintar();
+    await descargarConCambio();
+    const alertas = await screen.findAllByRole("alert");
+    expect(alertas.some((a) => a.textContent?.includes("No se descargó el Excel"))).toBe(true);
+    expect(avisoPreferencia()).toBeDefined();
+    expect(avisoPreferencia()).not.toHaveTextContent("El Excel se descargó");
+    expect(screen.queryByText(/El Excel se descargó/)).toBeNull();
+  });
+
+  it("si solo falla el guardado, el aviso dice que el Excel se descargó y ofrece «Guardar de nuevo»", async () => {
+    vi.useRealTimers();
+    simularApi({
+      "GET /preferencias/excel-columnas": () => Response.json(PREFERENCIA),
+      "PUT /preferencias/excel-columnas": fallaPut,
+      [`GET /diagnosticos/${ID}/excel`]: xlsx,
+    });
+    pintar();
+    await descargarConCambio();
+    await waitFor(() => expect(avisoPreferencia()).toHaveTextContent("El Excel se descargó con las columnas que elegiste."));
+    expect(screen.queryByText("No se descargó el Excel")).toBeNull();
+  });
+
+  it("si «Guardar de nuevo» vuelve a fallar, queda un error visible (role=alert) y el botón para intentarlo otra vez", async () => {
+    vi.useRealTimers();
+    const api = simularApi({
+      "GET /preferencias/excel-columnas": () => Response.json(PREFERENCIA),
+      "PUT /preferencias/excel-columnas": fallaPut,
+      [`GET /diagnosticos/${ID}/excel`]: xlsx,
+    });
+    pintar();
+    await descargarConCambio();
+    await waitFor(() => expect(avisoPreferencia()).toBeDefined());
+    fireEvent.click(screen.getByRole("button", { name: "Guardar de nuevo" }));
+    await waitFor(() => expect(llamadas(api, "PUT", "/preferencias/excel-columnas")).toHaveLength(2));
+    const error = await screen.findByText("Otra vez no se pudo guardar tu selección de columnas");
+    expect(error.closest('[role="alert"]')).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Guardar de nuevo" })).not.toHaveAttribute("aria-busy");
+  });
+});
+
 describe("DescargasLote — AC3: el ZIP pasa de «Preparando» al enlace de descarga", () => {
   it("la región del estado del ZIP es aria-live polite y arranca vacía", () => {
     pintar();
