@@ -134,6 +134,17 @@ function ChipEnfocable({ etiqueta, contenido, children }: { etiqueta: string; co
   );
 }
 
+/**
+ * HU #14809: intento de reintento de la celda, solo si sigue sin terminar (PENDIENTE / EN_CURSO) y trae los dos campos. En
+ * ERROR, COMPLETADO o NA no hay rótulo aunque un backend anterior los mandara.
+ */
+function intentoDe(celda: CeldaGrilla): { intento: number; max: number } | null {
+  if (celda.estado !== "PENDIENTE" && celda.estado !== "EN_CURSO") return null;
+  const { intento, intentos_max: max } = celda;
+  if (typeof intento !== "number" || typeof max !== "number" || intento < 1 || max < 1) return null;
+  return { intento, max };
+}
+
 /** Celda reprocesable: en ERROR y sin depender de un RUNT en error (esa la libera el reproceso del RUNT). */
 export const esReprocesable = (celda: CeldaGrilla) => celda.estado === "ERROR" && celda.tipo_error !== BLOQUEADA_POR_RUNT;
 
@@ -266,6 +277,9 @@ export function CeldaSemaforo({
   const nota = detalle(celda);
   const conDeuda = fuente === "IMPUESTO_DEPARTAMENTAL" && celda.estado === "COMPLETADO" && celda.tiene_deuda === true;
   const texto = vistaDe(celda.estado, conDeuda).texto;
+  const reintento = intentoDe(celda);
+  /** El intento va en el nombre accesible; el rótulo visible queda oculto a lectores para no anunciarse dos veces. */
+  const sufijoIntento = reintento ? `, en reintento: intento ${reintento.intento} de ${reintento.max}` : "";
   return (
     <Contenedor compacto={compacto} data-fuente={fuente} data-label={nombreFuente} data-celda={celda.id} data-estado={celda.estado}>
       <div className={CONTENIDO_CLS}>
@@ -276,7 +290,7 @@ export function CeldaSemaforo({
               href={hrefDetalle}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Ver detalle de ${nombreFuente} de ${identificador}: ${prefijo ? `${prefijo} · ${texto}` : texto} ${NUEVA_PESTANA}`}
+              aria-label={`Ver detalle de ${nombreFuente} de ${identificador}: ${prefijo ? `${prefijo} · ${texto}` : texto}${sufijoIntento} ${NUEVA_PESTANA}`}
               className={`inline-flex cursor-pointer items-center gap-1 rounded-full transition duration-[var(--dx-motion-rapido)] hover:opacity-90 motion-reduce:transition-none ${FOCO_CLS}`}
             >
               <ChipEstadoCelda estado={celda.estado} conDeuda={conDeuda} prefijo={prefijo} />
@@ -284,9 +298,14 @@ export function CeldaSemaforo({
             </a>
           </Tooltip>
         ) : (
-          <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={nota} />}>
+          <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}${sufijoIntento}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={nota} />}>
             <ChipEstadoCelda estado={celda.estado} conDeuda={conDeuda} prefijo={prefijo} />
           </ChipEnfocable>
+        )}
+        {reintento && (
+          <span aria-hidden="true" data-intento={reintento.intento} className="text-xs tabular-nums text-muted-foreground">
+            Intento {reintento.intento}/{reintento.max}
+          </span>
         )}
         {marca}
         {nota && <LineaMovil>{nota}</LineaMovil>}

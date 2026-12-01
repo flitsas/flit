@@ -30,6 +30,13 @@ export interface CeldaGrilla {
   version: number;
   /** Impuesto COMPLETADO con deuda confirmada. El semáforo no se pinta en verde. */
   tiene_deuda?: boolean;
+  /**
+   * HU #14809: intento en curso (1..3) de una celda PENDIENTE o EN_CURSO que ya se reintentó. Viene junto con `intentos_max`
+   * y solo entonces; en ERROR, COMPLETADO, NA o sin reintentos no viene.
+   */
+  intento?: number;
+  /** HU #14809: MaxReintentos configurado (0..3). Viaja junto con `intento`. */
+  intentos_max?: number;
 }
 
 export interface FilaVehiculo {
