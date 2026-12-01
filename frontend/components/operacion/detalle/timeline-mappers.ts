@@ -80,6 +80,25 @@ function textoValor(campo: string, valor: string, anterior: boolean): string {
  * nombre del estado), y el detalle dice de qué valor a cuál. El orden sigue el del carril:
  * el más antiguo arriba y el vigente abajo.
  */
+const SEP_OBS = ' · Observación: ';
+
+/**
+ * Separa el texto de «documento actualizado por el administrador» en Detalle y Observación.
+ * Si el bloque de archivos ya muestra el archivo nuevo, se quita del Detalle para no repetirlo.
+ */
+export function separarTextoDocumento(
+  texto: string,
+  conBloqueArchivos: boolean,
+): { detalle: string; observacion?: string } {
+  const idx = texto.indexOf(SEP_OBS);
+  const cuerpo = idx >= 0 ? texto.slice(0, idx) : texto;
+  const observacion = idx >= 0 ? texto.slice(idx + SEP_OBS.length).trim() : '';
+  let partes = cuerpo.split(' · ').map((p) => p.trim()).filter(Boolean);
+  if (conBloqueArchivos && partes.length > 0 && !partes[0].includes(':')) partes = partes.slice(1);
+  const detalle = partes.join(' · ') || '—';
+  return observacion ? { detalle, observacion } : { detalle };
+}
+
 export function mapModificacionesToTimelineNodes(
   rows: StatusHistoryModification[],
 ): TimelineTrackNode[] {
@@ -95,6 +114,10 @@ export function mapModificacionesToTimelineNodes(
     const titulo = esEstado ? estadoLabel(m.nuevo) : m.etiqueta;
     // Bug #14820 — el motivo del paso de estado va en su propia fila «Observación», no pegado a «Detalle».
     const motivo = esEstado ? (m.motivo?.trim() ?? '') : '';
+    // Documento actualizado por el administrador: el texto llega como una sola línea
+    // («archivo · Reemplaza a: … · Estado del trámite: … · Observación: …»). Se separa en
+    // Detalle (reemplazo y estado) y Observación; el archivo nuevo ya lo muestra el bloque de archivos.
+    const doc = m.campo === 'documento_admin' ? separarTextoDocumento(nuevo, Boolean(m.documento)) : null;
     return {
       label: titulo,
       color: esEstado ? estadoChipStyle(m.nuevo).accent : BLUE,
@@ -104,12 +127,14 @@ export function mapModificacionesToTimelineNodes(
         empresa: m.changedByCompania?.trim() || '—',
         rol: sistema ? 'Sistema' : 'Gestor',
         fecha: formatFechaHora(m.changedAt),
-        extra: esEstado
-          ? (anterior === '—' ? titulo : `${titulo} desde ${anterior}`)
-          : anterior === '—'
-            ? nuevo
-            : `${anterior} → ${nuevo}`,
-        ...(motivo ? { observacion: motivo } : {}),
+        extra: doc
+          ? doc.detalle
+          : esEstado
+            ? (anterior === '—' ? titulo : `${titulo} desde ${anterior}`)
+            : anterior === '—'
+              ? nuevo
+              : `${anterior} → ${nuevo}`,
+        ...(doc?.observacion ? { observacion: doc.observacion } : motivo ? { observacion: motivo } : {}),
       },
       isActive: i === sorted.length - 1,
       timestamp: new Date(m.changedAt).getTime(),
