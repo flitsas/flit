@@ -3,6 +3,7 @@
 // La grilla nunca trae el origen de la celda ni quién la llenó (R-20): la pantalla no muestra ningún indicador de dato
 // manual. La API vuelve a validar cada permiso.
 import { ApiError, apiFetch } from "@/lib/api";
+import type { EstimadoFuente } from "@/lib/carga/api";
 import type { Fuente } from "@/lib/configuracion";
 import type { EstadoDiagnostico, ModoDiagnostico } from "@/lib/diagnosticos/api";
 import type { SaneamientoFila } from "@/lib/saneamiento/api";
@@ -156,6 +157,33 @@ export interface LoteGrilla {
   usuario_creador: { id: string; nombre: string | null };
 }
 
+/** HU #14806 (contrato F#14800): conteo de celdas del lote por estado. total = realizadas + faltantes. */
+export interface ConteoCeldas {
+  total: number;
+  /** COMPLETADO + ERROR + NA. */
+  realizadas: number;
+  /** PENDIENTE + EN_CURSO. */
+  faltantes: number;
+  pendientes: number;
+  en_curso: number;
+  completadas: number;
+  error: number;
+  na: number;
+}
+
+/** GET /diagnosticos/{id}/avance (HU #14805/#14806, contrato v2). */
+export interface AvanceCeldas {
+  estado: EstadoDiagnostico;
+  /** true solo con el lote EN_PROCESO. */
+  en_vivo: boolean;
+  /** true con el lote COMPLETADO o INCOMPLETO. */
+  terminado: boolean;
+  /** null con el lote CREADO (sin lanzar). */
+  celdas: ConteoCeldas | null;
+  /** Solo con estimado_consultas = ANTES_DE_LANZAR en la copia de configuración del lote; en otro caso no viene. */
+  estimado?: EstimadoFuente[];
+}
+
 export interface PanelCerrado {
   id: string;
   estado: "INCOMPLETO";
@@ -167,6 +195,11 @@ const ruta = (id: string, sufijo: string) => `/diagnosticos/${encodeURIComponent
 /** GET /diagnosticos/{id}/grilla?desde=N: solo vehículos y celdas con versión mayor que N; estado, columnas y avance siempre. */
 export function obtenerGrilla(id: string, desde: number, signal?: AbortSignal): Promise<Grilla> {
   return apiFetch<Grilla>(ruta(id, `/grilla?desde=${desde}`), { signal });
+}
+
+/** GET /diagnosticos/{id}/avance: conteo de consultas del lote para el contador en vivo (HU #14806). Sin caché. */
+export function obtenerAvance(id: string, signal?: AbortSignal): Promise<AvanceCeldas> {
+  return apiFetch<AvanceCeldas>(ruta(id, "/avance"), { signal, cache: "no-store" });
 }
 
 /** POST /diagnosticos/{id}/cerrar-panel: el lote terminado con errores pasa a INCOMPLETO. */

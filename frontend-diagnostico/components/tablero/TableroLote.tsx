@@ -23,6 +23,8 @@ import {
 } from "@/lib/tablero/api";
 import { hayPendientes, marcarReintentada, marcarReprocesada } from "@/lib/tablero/fusionarCeldas";
 import { useGrillaIncremental } from "@/lib/tablero/useGrillaIncremental";
+import { useAvanceCeldas } from "@/lib/tablero/useAvanceCeldas";
+import { ContadorConsultas } from "./ContadorConsultas";
 import { PanelDictamen } from "./PanelDictamen";
 import { PanelModal } from "@flit/ui/PanelModal";
 import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
@@ -140,6 +142,14 @@ export function TableroLote({
   const { grilla, cargando, error, errorSondeo, sondeando, actualizadoEn, reintentar, reanudar, refrescar, actualizar } = useGrillaIncremental(diagnosticoId, {
     habilitado: puedeVer,
   });
+  // HU #14806: contador de consultas en vivo. Si la grilla ve otro estado del lote (p. ej. un reproceso lo devuelve a
+  // EN_PROCESO después de que el contador se detuvo al terminar), el contador vuelve a leer.
+  const { avance, errorLectura: errorAvance, reintentar: releerAvance } = useAvanceCeldas(diagnosticoId, { habilitado: puedeVer });
+  const estadoGrilla = grilla?.estado;
+  const estadoAvance = avance?.estado;
+  useEffect(() => {
+    if (estadoGrilla && estadoAvance && estadoGrilla !== estadoAvance) releerAvance();
+  }, [estadoGrilla, estadoAvance, releerAvance]);
   const [aviso, setAviso] = useState<string | null>(null);
   // Punto 3: «N consultas reenviadas» tras un reintento manual; recibe el foco porque el botón pulsado desaparece.
   const [reenviadas, setReenviadas] = useState<string | null>(null);
@@ -422,7 +432,10 @@ export function TableroLote({
     contenido = (
       <>
         <section aria-label="Avance del lote" className={TARJETA_CLS}>
-          <EstadoGlobal grilla={grilla} sondeando={sondeando} />
+          <div className="flex flex-col gap-4">
+            <EstadoGlobal grilla={grilla} sondeando={sondeando} />
+            <ContadorConsultas avance={avance} errorLectura={errorAvance} onReintentar={releerAvance} />
+          </div>
         </section>
         <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} />
         <MetricasLote grilla={grilla} filtro={filtro} onFiltro={setFiltro} />
