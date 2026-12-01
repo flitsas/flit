@@ -7,6 +7,7 @@ import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
 import { nombreFuente } from "@/lib/configuracion";
 import { DocumentoDeclarado } from "@/components/comun/DocumentoDeclarado";
 import { RegionDesplazable } from "@/components/comun/RegionDesplazable";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import type { EstadoCelda } from "@/lib/tablero/api";
 import {
   FUENTES_PERSONA,
@@ -247,28 +248,33 @@ function AuditoriaIntentos({ fuente, auditoria }: { fuente: string; auditoria: A
   );
 }
 
+/** HU #14807: las listas del resumen (acuerdos, resoluciones, infracciones) se paginan en el cliente. */
 function TablaSimple({ etiqueta, columnas, filas }: { etiqueta: string; columnas: string[]; filas: (string | null | undefined)[][] }) {
+  const paginacion = usePaginacionLocal(filas, "diagnostico.detalle.resumen");
   return (
-    <RegionDesplazable nombre={etiqueta}>
-      <table aria-label={etiqueta} className="w-full text-sm">
-        <thead className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
-          <tr>
-            {columnas.map((c) => (
-              <th key={c} scope="col" className={CELDA_TABLA_CLS}>{c}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {filas.map((f, i) => (
-            <tr key={i} className={FILA_TABLA_CLS}>
-              {f.map((v, j) => (
-                <td key={j} className={CELDA_TABLA_CLS}>{v ?? "—"}</td>
+    <>
+      <RegionDesplazable nombre={etiqueta}>
+        <table aria-label={etiqueta} className="w-full text-sm">
+          <thead className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
+            <tr>
+              {columnas.map((c) => (
+                <th key={c} scope="col" className={CELDA_TABLA_CLS}>{c}</th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </RegionDesplazable>
+          </thead>
+          <tbody>
+            {paginacion.visibles.map((f, i) => (
+              <tr key={i} className={FILA_TABLA_CLS}>
+                {f.map((v, j) => (
+                  <td key={j} className={CELDA_TABLA_CLS}>{v ?? "—"}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </RegionDesplazable>
+      <PaginadorLocal paginacion={paginacion} nombre={etiqueta} />
+    </>
   );
 }
 
