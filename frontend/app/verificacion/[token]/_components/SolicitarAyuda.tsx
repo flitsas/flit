@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 import { CONTACT_EMAIL } from "@/lib/captura-manual/consent";
 import {
   ManualCaptureError,
@@ -58,9 +60,16 @@ export function SolicitarAyuda({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  const cerrarRef = useRef<HTMLButtonElement>(null);
+  const portalRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const areaId = useId();
   const hintId = useId();
+  const ayudaId = useId();
+  const errId = useId();
+
+  // El modal se monta dentro del contenedor `.kyv` (hereda tokens y fuente); sin él (pruebas), en body.
+  const [root, setRoot] = useState<HTMLElement | null>(null);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -71,6 +80,7 @@ export function SolicitarAyuda({
     // Tras un éxito, una nueva solicitud empieza limpia; si no, se conserva lo escrito.
     if (estado.kind === "ok") setNovedad("");
     setEstado({ kind: "idle" });
+    setRoot(triggerRef.current?.closest<HTMLElement>(".kyv") ?? document.body);
     setOpen(true);
   }
 
@@ -78,27 +88,58 @@ export function SolicitarAyuda({
     if (open) areaRef.current?.focus();
   }, [open]);
 
-  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      close();
-      return;
+  // Mientras el modal está abierto: sin scroll de fondo y el resto de la página inerte (ni foco ni lectores).
+  useBloqueoScroll(open);
+  useEffect(() => {
+    if (!open || !root) return;
+    const afectados: HTMLElement[] = [];
+    for (const el of Array.from(root?.children ?? [])) {
+      if (el instanceof HTMLElement && el !== portalRef.current && !el.hasAttribute("inert")) {
+        el.setAttribute("inert", "");
+        afectados.push(el);
+      }
     }
-    if (e.key !== "Tab") return;
-    const items = Array.from(panelRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
-    if (items.length === 0) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    const active = document.activeElement;
-    const dentro = panelRef.current?.contains(active) ?? false;
-    if (e.shiftKey && (active === first || !dentro)) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && (active === last || !dentro)) {
-      e.preventDefault();
-      first.focus();
+    return () => afectados.forEach((el) => el.removeAttribute("inert"));
+  }, [open, root]);
+
+  // Escape y Tab a nivel de documento: funcionan aunque el foco haya caído en body (p. ej. al desmontarse el textarea).
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: globalThis.KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        close();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const panel = panelRef.current;
+      if (!panel) return;
+      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const active = document.activeElement;
+      const dentro = panel.contains(active) && active !== panel;
+      if (items.length === 0) {
+        e.preventDefault();
+        panel.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (active === first || !dentro)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !dentro)) {
+        e.preventDefault();
+        first.focus();
+      }
     }
-  }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, close]);
+
+  // Al pasar a éxito el textarea se desmonta: el foco va al botón «Cerrar».
+  useEffect(() => {
+    if (open && estado.kind === "ok") cerrarRef.current?.focus();
+  }, [open, estado.kind]);
 
   async function enviar() {
     const texto = novedad.trim();
@@ -116,6 +157,7 @@ export function SolicitarAyuda({
   }
 
   const sending = estado.kind === "sending";
+  const hayError = estado.kind === "limite" || estado.kind === "invalida" || estado.kind === "error";
 
   return (
     <>
@@ -128,37 +170,46 @@ export function SolicitarAyuda({
       >
         Solicitar ayuda
       </button>
-      {open ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(22,39,68,0.5)] p-4">
+      {open && root
+        ? createPortal(
+        <div ref={portalRef} className="kyv fixed inset-0 z-50 flex items-center justify-center bg-[rgba(22,39,68,0.5)] p-4">
           <div
             ref={panelRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
-            onKeyDown={onKeyDown}
-            className="kyv-card flex max-h-[90dvh] w-full max-w-[440px] flex-col gap-4 overflow-y-auto p-5"
+            tabIndex={-1}
+            className="kyv-card flex max-h-[90dvh] outline-none w-full max-w-[440px] flex-col gap-4 overflow-y-auto p-5"
           >
             <h2 id={titleId} className="text-lg font-bold text-flit-primary">
               Solicitar ayuda
             </h2>
 
-            {estado.kind === "ok" ? (
-              <div role="status" className="flex flex-col gap-2" data-testid="ayuda-ok">
-                <p className="text-base font-semibold text-[color:var(--ok)]">
-                  {estado.result.reenvio
-                    ? "Agregamos tu mensaje a tu solicitud anterior."
-                    : "Recibimos tu solicitud. Soporte te contactará."}
-                </p>
-                {estado.result.ticketId ? (
-                  <p className="text-base text-flit-primary">Caso #{estado.result.ticketId}</p>
-                ) : null}
-              </div>
-            ) : (
+            {/* Región viva montada desde el inicio: el lector anuncia el texto al inyectarse. */}
+            <div role="status" aria-live="polite" data-testid="ayuda-ok" className="flex flex-col gap-2">
+              {estado.kind === "ok" ? (
+                <>
+                  <p className="text-base font-semibold text-[color:var(--ok)]">
+                    {estado.result.reenvio
+                      ? "Agregamos tu mensaje a tu solicitud anterior."
+                      : "Recibimos tu solicitud. Soporte te contactará."}
+                  </p>
+                  {estado.result.ticketId ? (
+                    <p className="text-base text-flit-primary">Caso #{estado.result.ticketId}</p>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+
+            {estado.kind !== "ok" ? (
               <>
                 <div className="flex flex-col gap-2">
                   <label htmlFor={areaId} className="text-base font-semibold text-flit-primary">
                     ¿Qué problema tienes?
                   </label>
+                  <p id={ayudaId} className="text-xs text-muted-foreground">
+                    No escribas tu número de documento ni datos bancarios.
+                  </p>
                   <textarea
                     id={areaId}
                     ref={areaRef}
@@ -167,7 +218,8 @@ export function SolicitarAyuda({
                     maxLength={HELP_MAX}
                     rows={5}
                     disabled={sending}
-                    aria-describedby={hintId}
+                    aria-describedby={[ayudaId, hintId, hayError ? errId : null].filter(Boolean).join(" ")}
+                    aria-invalid={estado.kind === "invalida" ? true : undefined}
                     className="kyv-field w-full resize-y p-3"
                   />
                   <p id={hintId} className="flex justify-between gap-2 text-xs text-muted-foreground">
@@ -184,17 +236,17 @@ export function SolicitarAyuda({
                 </div>
 
                 {estado.kind === "limite" ? (
-                  <p role="alert" className="rounded-xl bg-[var(--badge-danger-bg)] p-3 text-sm text-[var(--badge-danger-fg)]">
+                  <p id={errId} role="alert" className="rounded-xl bg-[var(--badge-danger-bg)] p-3 text-sm text-[var(--badge-danger-fg)]">
                     Ya enviaste varias solicitudes. Espera un momento antes de intentar de nuevo.
                   </p>
                 ) : null}
                 {estado.kind === "invalida" ? (
-                  <p role="alert" className="rounded-xl bg-[var(--badge-danger-bg)] p-3 text-sm text-[var(--badge-danger-fg)]">
+                  <p id={errId} role="alert" className="rounded-xl bg-[var(--badge-danger-bg)] p-3 text-sm text-[var(--badge-danger-fg)]">
                     {estado.message}
                   </p>
                 ) : null}
                 {estado.kind === "error" ? (
-                  <div role="alert" className="rounded-xl bg-[var(--badge-danger-bg)] p-3 text-sm text-[var(--badge-danger-fg)]">
+                  <div id={errId} role="alert" className="rounded-xl bg-[var(--badge-danger-bg)] p-3 text-sm text-[var(--badge-danger-fg)]">
                     <p>No pudimos enviar tu solicitud. Inténtalo de nuevo o escríbenos a:</p>
                     <p className="mt-1">
                       <CorreoSoporte />
@@ -202,11 +254,12 @@ export function SolicitarAyuda({
                   </div>
                 ) : null}
               </>
-            )}
+            ) : null}
 
             <div className="flex flex-col gap-2 sm:flex-row-reverse">
               {estado.kind === "ok" ? (
                 <button
+                  ref={cerrarRef}
                   type="button"
                   onClick={close}
                   className="kyv-btn flex-1 px-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
@@ -234,8 +287,10 @@ export function SolicitarAyuda({
               )}
             </div>
           </div>
-        </div>
-      ) : null}
+        </div>,
+        root,
+      )
+        : null}
     </>
   );
 }

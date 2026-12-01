@@ -198,3 +198,80 @@ describe("cliente HTTP postHelp", () => {
     ).rejects.toMatchObject({ status: 429 });
   });
 });
+
+describe("Solicitar ayuda: accesibilidad del modal (code review)", () => {
+  it("al pasar a éxito el foco va al botón «Cerrar»", async () => {
+    await abrir(fakeClient());
+    fireEvent.change(campo(), { target: { value: "hola" } });
+    fireEvent.click(enviar());
+    const cerrar = await screen.findByRole("button", { name: "Cerrar" });
+    await waitFor(() => expect(cerrar).toHaveFocus());
+  });
+
+  it("Escape cierra el modal aunque el foco haya caído en body", async () => {
+    await abrir(fakeClient());
+    (document.activeElement as HTMLElement).blur();
+    expect(document.body).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("Tab con el foco fuera del panel lo devuelve dentro y el panel es enfocable", async () => {
+    const dialog = await abrir(fakeClient());
+    expect(dialog).toHaveAttribute("tabindex", "-1");
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    // Shift+Tab desde el primero salta al último.
+    campo().focus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(campo());
+  });
+
+  it("el resto de la página queda inerte y sin scroll mientras el modal está abierto, y se restaura al cerrar", async () => {
+    await abrir(fakeClient());
+    const principal = screen.getByRole("main");
+    expect(principal.closest("[inert]")).not.toBeNull();
+    expect(screen.getByRole("dialog").closest("[inert]")).toBeNull();
+    expect(document.body.style.position).toBe("fixed");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(principal.closest("[inert]")).toBeNull();
+    expect(document.body.style.position).not.toBe("fixed");
+  });
+
+  it("la región viva ya existe antes del éxito y recibe el mensaje", async () => {
+    await abrir(fakeClient());
+    const viva = screen.getByTestId("ayuda-ok");
+    expect(viva).toHaveAttribute("role", "status");
+    expect(viva).toHaveAttribute("aria-live", "polite");
+    expect(viva).toBeEmptyDOMElement();
+    fireEvent.change(campo(), { target: { value: "hola" } });
+    fireEvent.click(enviar());
+    await screen.findByText("Recibimos tu solicitud. Soporte te contactará.");
+    expect(screen.getByTestId("ayuda-ok")).toBe(viva);
+    expect(viva).toHaveTextContent("Recibimos tu solicitud");
+  });
+
+  it.each([
+    [429, "Ya enviaste varias solicitudes", false],
+    [400, "Cuéntanos tu problema", true],
+    [503, "No pudimos enviar tu solicitud", false],
+  ])("el error %s queda asociado al textarea con aria-describedby", async (status, texto, invalido) => {
+    await abrir(fakeClient({ postHelp: vi.fn().mockRejectedValue(new ManualCaptureError(status, "x", "x")) }));
+    expect(campo()).not.toHaveAttribute("aria-invalid");
+    fireEvent.change(campo(), { target: { value: "hola" } });
+    fireEvent.click(enviar());
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(texto);
+    expect(campo().getAttribute("aria-describedby")?.split(" ")).toContain(alerta.id);
+    if (invalido) expect(campo()).toHaveAttribute("aria-invalid", "true");
+    else expect(campo()).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("M-4: advierte no escribir documento ni datos bancarios, asociado al textarea", async () => {
+    await abrir(fakeClient());
+    const ayuda = screen.getByText("No escribas tu número de documento ni datos bancarios.");
+    expect(campo().getAttribute("aria-describedby")?.split(" ")).toContain(ayuda.id);
+  });
+});
