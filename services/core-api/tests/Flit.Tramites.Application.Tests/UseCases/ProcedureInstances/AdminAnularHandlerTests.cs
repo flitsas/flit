@@ -98,6 +98,36 @@ public sealed class AdminAnularHandlerTests
         await _repo.Received(1).SaveChangesWithConcurrencyGuardAsync(Arg.Any<CancellationToken>());
     }
 
+    [Fact] // Bug #14795 — anular libera la reserva de placa en la misma unidad de trabajo (antes del guardado).
+    public async Task Bug14795_Anular_LiberaLaReservaDeLaPlaca()
+    {
+        var id = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        _repo.GetByIdAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(Instance(id, tenantId, TramiteEstado.Preparado));
+        _repo.SaveChangesWithConcurrencyGuardAsync(Arg.Any<CancellationToken>()).Returns(true);
+
+        var (_, error, _) = await Handler().HandleAsync(new AdminAnularCommand(id, tenantId, "x", null), CancellationToken.None);
+
+        error.Should().BeNull();
+        Received.InOrder(() =>
+        {
+            _repo.ReleasePlateReservationAsync(id, Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+            _repo.SaveChangesWithConcurrencyGuardAsync(Arg.Any<CancellationToken>());
+        });
+    }
+
+    [Fact] // Bug #14795 — si el anulado no procede (aprobado), no se toca la placa.
+    public async Task Bug14795_AnularAprobado_NoLiberaLaPlaca()
+    {
+        var id = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        _repo.GetByIdAsync(id, tenantId, Arg.Any<CancellationToken>()).Returns(Instance(id, tenantId, TramiteEstado.Aprobado));
+
+        await Handler().HandleAsync(new AdminAnularCommand(id, tenantId, null, null), CancellationToken.None);
+
+        await _repo.DidNotReceive().ReleasePlateReservationAsync(Arg.Any<Guid>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task AC1_InstanciaNoExiste_DevuelveNotFound()
     {

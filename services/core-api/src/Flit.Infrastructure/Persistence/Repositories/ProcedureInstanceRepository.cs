@@ -2062,6 +2062,26 @@ internal sealed partial class ProcedureInstanceRepository(
         await db.ProcedureInstanceEvents.AddAsync(evt, ct);
 
     /// <inheritdoc />
+    public async Task<bool> ReleasePlateReservationAsync(Guid procedureInstanceId, DateTimeOffset now, CancellationToken ct)
+    {
+        var detail = await db.PlateRangeDetails
+            .FirstOrDefaultAsync(
+                d => d.ProcedureInstanceId == procedureInstanceId
+                    && d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada,
+                ct);
+        if (detail is null)
+        {
+            return false;
+        }
+
+        detail.State = Flit.Admin.Domain.PlatePreassign.PlateState.Disponible;
+        detail.ProcedureInstanceId = null;
+        detail.ReservedAt = null;
+        detail.UpdatedAt = now;
+        return true;
+    }
+
+    /// <inheritdoc />
     public Task<DateTimeOffset?> GetUltimoCambioEstadoCreatedAtAsync(
         Guid procedureInstanceId, Guid tenantId, CancellationToken ct) =>
         db.ProcedureInstanceEvents.AsNoTracking()
