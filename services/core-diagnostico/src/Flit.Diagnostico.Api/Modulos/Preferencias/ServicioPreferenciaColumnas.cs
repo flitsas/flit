@@ -57,9 +57,12 @@ internal sealed class ServicioPreferenciaColumnas(DiagnosticoDb db, UsuarioActua
         return Dto(fila);
     }
 
-    /// <summary>Las columnas seleccionadas por el usuario (orden del catálogo), o null si no tiene preferencia guardada.</summary>
+    /// <summary>Las columnas seleccionadas por el usuario (orden del catálogo), o null si no tiene preferencia guardada (o no hay usuario).</summary>
     public async Task<IReadOnlyList<string>?> SeleccionAsync(CancellationToken ct)
     {
+        // Sin usuario en el token no hay preferencia: la descarga sale como siempre (no cambia su 401/403).
+        if (usuario.Id == Guid.Empty)
+            return null;
         var fila = await Query().AsNoTracking().SingleOrDefaultAsync(ct).ConfigureAwait(false);
         return fila is null ? null : Seleccionadas(fila);
     }

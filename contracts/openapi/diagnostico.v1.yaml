@@ -1503,6 +1503,21 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: columnas
+        in: query
+        required: false
+        style: form
+        explode: false
+        description: >
+          HU #14813 (F#14804, ADR-0096). Códigos de columna de la hoja «Vehículos» separados por coma (hasta 200), los mismos del
+          catálogo de GET /preferencias/excel-columnas. Presente manda sobre la preferencia y se intersecta con el alcance del lote
+          (los códigos de fuentes fuera del alcance se ignoran). Ausente: las columnas de la preferencia del usuario y, sin
+          preferencia, todas (el Excel de siempre).
+        schema:
+          type: array
+          maxItems: 200
+          items:
+            type: string
     get:
       tags: [Reportes]
       operationId: descargarExcelLote
@@ -1550,12 +1565,21 @@ paths:
         el libro; la huella nunca lleva datos personales en claro), la descarga devuelve los mismos bytes ya guardados; si
         cambió, genera un Excel nuevo e invalida el anterior (se conserva). Versión de plantilla 4: los Excel anteriores se
         regeneran en la próxima descarga.
+        Columnas (HU #14813, ADR-0096): solo la hoja «Vehículos» se filtra, en el orden del catálogo (nunca el del pedido);
+        «Diagnóstico» y «Consultas» salen siempre iguales. Si la selección cubre todas las columnas del alcance del lote, la
+        respuesta es la evidencia de siempre (misma huella, mismos bytes). Un subconjunto se genera al vuelo desde las mismas
+        hojas y no se guarda como evidencia. El orden de las comprobaciones es 404, 409 y luego 400 de columnas. Nombre del
+        archivo: el nombre del lote normalizado (NFC; controles, marcas bidi y \ / : * ? " < > | a espacio; espacios repetidos
+        a uno; sin puntos ni espacios finales ni puntos iniciales; CON, PRN, AUX, NUL, COM1-9 y LPT1-9 con el prefijo
+        diagnostico-; máximo 100 caracteres) más .xlsx; vacío tras normalizar, diagnostico-{8 primeros caracteres del id}.xlsx.
       responses:
         "200":
           description: El Excel del lote.
           headers:
             Content-Disposition:
-              description: attachment; filename=diagnostico-{8 primeros caracteres del id}.xlsx
+              description: >
+                attachment; filename="{nombre ASCII}"; filename*=UTF-8''{nombre del lote normalizado}.xlsx (HU #14813); si el
+                nombre queda vacío, diagnostico-{8 primeros caracteres del id}.xlsx.
               schema:
                 type: string
             Cache-Control:
@@ -1575,6 +1599,15 @@ paths:
               schema:
                 type: string
                 format: binary
+        "400":
+          description: >
+            HU #14813. `code` = EXCEL_SIN_COLUMNAS: columnas vacío o sin ningún código del alcance del lote («Elige al menos una
+            columna para descargar el Excel.»); `code` = COLUMNA_EXCEL_DESCONOCIDA: algún código no está en el catálogo o vienen
+            más de 200. Ambos con campo = columnas, sin archivo y sin evidencia. Se evalúa después del 404 y del 409.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
