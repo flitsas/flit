@@ -217,7 +217,8 @@ public interface IOtClientProcedureRepository
     /// HU #12166 (Feature #12156) — el OT deshace su propia aprobación: <c>aprobado → revocado</c>
     /// (única salida de <c>aprobado</c> en <see cref="Domain.Tramites.Estados.TramiteStateMachine"/>,
     /// alcanzable SOLO por este método). En la misma transacción: libera la placa (Revocado entra en
-    /// <c>EstadosQueLiberanPlaca</c>, así que no hace falta tocar <c>plate_range_details</c> aparte) y
+    /// <c>EstadosQueLiberanPlaca</c> y, desde el Bug #14795, la fila de <c>plate_range_details</c> del
+    /// trámite vuelve a <c>disponible</c> y se desvincula) y
     /// marca el FUR/certificados vigentes como históricos (<c>ProcedureInstanceAttachment.IsHistorico</c>).
     /// Devuelve <c>null</c> si el trámite no es accesible o no está en <c>aprobado</c> (409
     /// <c>INVALID_STATE</c>, mismo patrón que <see cref="ApproveAsync"/>/<see cref="RejectAsync"/>).

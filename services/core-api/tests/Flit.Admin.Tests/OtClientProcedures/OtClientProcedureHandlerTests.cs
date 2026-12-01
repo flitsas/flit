@@ -1537,6 +1537,291 @@ public sealed class OtClientProcedureHandlerTests
         detail.ProcedureInstanceId.Should().BeNull();
     }
 
+    // ---------- Bug #14795: la placa de un trámite anulado/revocado/liberado vuelve a poder asignarse ----------
+
+    /// <summary>Siembra la fila de inventario de "ABC100" reservada a <paramref name="ownerId"/> y la deja en <paramref name="state"/>.</summary>
+    private static async Task SeedPlateRowAsync(string db, Guid company, Guid ownerId, string state)
+    {
+        await using var seed = NewContext(db);
+        (await new PlateRangeRepository(seed).ReserveOutOfRangePlateAsync(
+            company, TransitOffice, "ABC100", ownerId, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        var row = await seed.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken);
+        row.State = state;
+        await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<PlateAssignmentOutcome> AssignAbc100Async(string db, Guid procedureId)
+    {
+        await using var ctx = NewContext(db);
+        var repo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher(), new PlateRangeRepository(ctx));
+        return await repo.AssignPlateAsync(OtTenant, procedureId, "ABC100", Approver, OtTransitionSource.OtAdmin, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Theory] // (a)+(b) el trámite dueño ya liberó la placa → se asigna a otro trámite de la misma compañía.
+    [InlineData(TramiteEstado.Anulado, "preasignada")]
+    [InlineData(TramiteEstado.Rechazado, "preasignada")]
+    [InlineData(TramiteEstado.Revocado, "utilizada")]
+    public async Task Bug14795_PlacaDeTramiteQueLiberoLaPlaca_SePuedeAsignarAOtro(string estadoDueno, string estadoFila)
+    {
+        var db = NewDbName();
+        var dueno = Guid.NewGuid();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, dueno, ClientTenant, TransitOffice, ProcedureTypeA, estadoDueno, reference: "REF-OLD", plate: "ABC100");
+            SeedProcedure(seed, nuevo, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion, reference: "REF-NEW");
+        }
+        await SeedPlateRowAsync(db, ClientTenant, dueno, estadoFila);
+
+        var result = await AssignAbc100Async(db, nuevo);
+
+        result.Succeeded.Should().BeTrue(result.Detail);
+        await using var verify = NewContext(db);
+        var row = await verify.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken);
+        row.State.Should().Be("preasignada");
+        row.ProcedureInstanceId.Should().Be(nuevo);
+    }
+
+    [Fact] // La reserva apunta a un trámite que ya no existe (dato atascado) → recuperable.
+    public async Task Bug14795_PlacaDeTramiteInexistente_SePuedeAsignar()
+    {
+        var db = NewDbName();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, nuevo, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion);
+        }
+        await SeedPlateRowAsync(db, ClientTenant, Guid.NewGuid(), "preasignada");
+
+        (await AssignAbc100Async(db, nuevo)).Succeeded.Should().BeTrue();
+    }
+
+    [Theory] // (e) trámite vivo dueño de la reserva (sin la placa en la columna, solo el inventario) → sigue fallando.
+    [InlineData(TramiteEstado.Asignado, "preasignada")]
+    [InlineData(TramiteEstado.Entregado, "preasignada")]
+    [InlineData(TramiteEstado.Aprobado, "utilizada")]
+    public async Task Bug14795_PlacaDeTramiteVivo_SigueFallando(string estadoDueno, string estadoFila)
+    {
+        var db = NewDbName();
+        var dueno = Guid.NewGuid();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, dueno, ClientTenant, TransitOffice, ProcedureTypeA, estadoDueno, reference: "REF-OLD");
+            SeedProcedure(seed, nuevo, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion, reference: "REF-NEW");
+        }
+        await SeedPlateRowAsync(db, ClientTenant, dueno, estadoFila);
+
+        var result = await AssignAbc100Async(db, nuevo);
+
+        result.Succeeded.Should().BeFalse();
+        result.Failure.Should().Be(PlateAssignmentFailure.PlateAlreadyAssigned);
+        await using var verify = NewContext(db);
+        (await verify.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken))
+            .ProcedureInstanceId.Should().Be(dueno);
+    }
+
+    [Fact] // (d) placa bloqueada nunca se recupera.
+    public async Task Bug14795_PlacaBloqueada_SigueFallando()
+    {
+        var db = NewDbName();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, nuevo, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion);
+        }
+        await SeedPlateRowAsync(db, ClientTenant, Guid.NewGuid(), "bloqueada");
+
+        var result = await AssignAbc100Async(db, nuevo);
+
+        result.Succeeded.Should().BeFalse();
+        result.Failure.Should().Be(PlateAssignmentFailure.PlateAlreadyAssigned);
+    }
+
+    [Fact] // (c) tras «Liberar placa» la placa se puede asignar a otro trámite…
+    public async Task Bug14795_TrasLiberarPlaca_SeAsignaAOtroTramite()
+    {
+        var db = NewDbName();
+        var liberado = Guid.NewGuid();
+        var otro = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, liberado, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Asignado, reference: "REF-OLD", plate: "ABC100");
+            SeedProcedure(seed, otro, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion, reference: "REF-NEW");
+        }
+        await SeedPlateRowAsync(db, ClientTenant, liberado, "preasignada");
+        await using (var ctx = NewContext(db))
+        {
+            var repo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher(), new PlateRangeRepository(ctx));
+            (await repo.ReleasePlateAsync(OtTenant, liberado, "x", Approver, OtTransitionSource.OtAdmin, cancellationToken: TestContext.Current.CancellationToken))
+                .Should().NotBeNull();
+        }
+
+        // El liberado conserva la placa en el expediente pero está en preasignación: no la retiene.
+        (await AssignAbc100Async(db, otro)).Succeeded.Should().BeTrue();
+    }
+
+    [Fact] // (c) …y también de nuevo al mismo trámite.
+    public async Task Bug14795_TrasLiberarPlaca_SeAsignaDeNuevoAlMismoTramite()
+    {
+        var db = NewDbName();
+        var tramite = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, tramite, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Asignado, plate: "ABC100");
+        }
+        await SeedPlateRowAsync(db, ClientTenant, tramite, "preasignada");
+        await using (var ctx = NewContext(db))
+        {
+            var repo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher(), new PlateRangeRepository(ctx));
+            (await repo.ReleasePlateAsync(OtTenant, tramite, "x", Approver, OtTransitionSource.OtAdmin, cancellationToken: TestContext.Current.CancellationToken))
+                .Should().NotBeNull();
+        }
+
+        (await AssignAbc100Async(db, tramite)).Succeeded.Should().BeTrue();
+        await using var verify = NewContext(db);
+        (await verify.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken))
+            .ProcedureInstanceId.Should().Be(tramite);
+    }
+
+    [Fact] // Revocar libera el inventario: fila utilizada → disponible y desvinculada.
+    public async Task Bug14795_Revocar_LiberaLaFilaDelInventario()
+    {
+        var db = NewDbName();
+        var tramite = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, tramite, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Aprobado, plate: "ABC100");
+        }
+        await SeedPlateRowAsync(db, ClientTenant, tramite, "utilizada");
+
+        await using (var ctx = NewContext(db))
+        {
+            var repo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher(), new PlateRangeRepository(ctx));
+            (await repo.RevokeAsync(OtTenant, tramite, "x", Approver, OtTransitionSource.OtAdmin, cancellationToken: TestContext.Current.CancellationToken))
+                .Should().NotBeNull();
+        }
+
+        await using var verify = NewContext(db);
+        var row = await verify.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken);
+        row.State.Should().Be("disponible");
+        row.ProcedureInstanceId.Should().BeNull();
+        row.ReservedAt.Should().BeNull();
+    }
+
+    [Theory] // Placa registrada por OTRA compañía del mismo OT: se traspasa si su trámite liberó la placa.
+    [InlineData(TramiteEstado.Anulado, "preasignada")]
+    [InlineData(TramiteEstado.Revocado, "utilizada")]
+    public async Task Bug14795_PlacaDeOtraCompaniaConTramiteLiberado_SeTraspasa(string estadoDueno, string estadoFila)
+    {
+        var db = NewDbName();
+        var otraCompania = Guid.NewGuid();
+        var dueno = Guid.NewGuid();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, dueno, otraCompania, TransitOffice, ProcedureTypeA, estadoDueno, reference: "REF-OLD", plate: "ABC100");
+            SeedProcedure(seed, nuevo, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion, reference: "REF-NEW");
+        }
+        await SeedPlateRowAsync(db, otraCompania, dueno, estadoFila);
+
+        var result = await AssignAbc100Async(db, nuevo);
+
+        result.Succeeded.Should().BeTrue(result.Detail);
+        await using var verify = NewContext(db);
+        var row = await verify.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken);
+        row.TenantId.Should().Be(ClientTenant);
+        row.State.Should().Be("preasignada");
+        row.ProcedureInstanceId.Should().Be(nuevo);
+        (await verify.PlateRanges.SingleAsync(r => r.Id == row.PlateRangeId, TestContext.Current.CancellationToken))
+            .TenantId.Should().Be(ClientTenant);
+    }
+
+    [Fact] // Validación en el front: al anular/revocar, la fila de la otra compañía queda 'disponible' sin trámite
+    // (ya no 'preasignada'); ese es el caso real y también debe traspasarse a la compañía que asigna.
+    public async Task Bug14795_PlacaDisponibleDeOtraCompania_SeTraspasa()
+    {
+        var db = NewDbName();
+        var otraCompania = Guid.NewGuid();
+        var dueno = Guid.NewGuid();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, dueno, otraCompania, TransitOffice, ProcedureTypeA, TramiteEstado.Anulado, reference: "REF-OLD", plate: "ABC100");
+            SeedProcedure(seed, nuevo, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion, reference: "REF-NEW");
+        }
+        await SeedPlateRowAsync(db, otraCompania, dueno, "disponible");
+        await using (var free = NewContext(db))
+        {
+            var r = await free.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken);
+            r.ProcedureInstanceId = null;
+            r.ReservedAt = null;
+            await free.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var result = await AssignAbc100Async(db, nuevo);
+
+        result.Succeeded.Should().BeTrue(result.Detail);
+        await using var verify = NewContext(db);
+        var row = await verify.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken);
+        row.TenantId.Should().Be(ClientTenant);
+        row.State.Should().Be("preasignada");
+        row.ProcedureInstanceId.Should().Be(nuevo);
+    }
+
+    [Fact] // Placa de otra compañía con trámite VIVO (sin la placa en la columna) → sigue fallando.
+    public async Task Bug14795_PlacaDeOtraCompaniaConTramiteVivo_SigueFallando()
+    {
+        var db = NewDbName();
+        var otraCompania = Guid.NewGuid();
+        var dueno = Guid.NewGuid();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            SeedOt(seed, OtTenant, TransitOffice);
+            SeedGrant(seed, ClientTenant, TransitOffice);
+            SeedActorUser(seed, Approver);
+            SeedProcedure(seed, dueno, otraCompania, TransitOffice, ProcedureTypeA, TramiteEstado.Asignado, reference: "REF-OLD");
+            SeedProcedure(seed, nuevo, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Preasignacion, reference: "REF-NEW");
+        }
+        await SeedPlateRowAsync(db, otraCompania, dueno, "preasignada");
+
+        var result = await AssignAbc100Async(db, nuevo);
+
+        result.Succeeded.Should().BeFalse();
+        result.Failure.Should().Be(PlateAssignmentFailure.PlateAlreadyAssigned);
+        await using var verify = NewContext(db);
+        (await verify.PlateRangeDetails.SingleAsync(d => d.Plate == "ABC100", TestContext.Current.CancellationToken))
+            .TenantId.Should().Be(otraCompania);
+    }
+
     [Theory] // HU #12598 AC4 (−) — liberar solo aplica en asignado.
     [InlineData(TramiteEstado.Preasignacion)]
     [InlineData(TramiteEstado.Entregado)]
