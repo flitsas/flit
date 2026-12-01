@@ -353,7 +353,7 @@ describe("/diagnosticos/{id} — HU #13851: descargas del tablero", () => {
     expect(pdf2).toHaveAttribute("aria-disabled", "true");
     expect(pdf2).toHaveAccessibleDescription("Disponible cuando terminen las consultas de este vehículo");
     const barra = screen.getByRole("region", { name: "Descargas del lote" });
-    expect(within(barra).getByRole("link", { name: "Excel del lote" })).toBeInTheDocument();
+    expect(within(barra).getByRole("button", { name: "Excel del lote" })).toBeInTheDocument();
     expect(within(barra).getByRole("button", { name: "PDF de todos (ZIP)" })).toBeInTheDocument();
   });
 
@@ -441,7 +441,7 @@ describe("/diagnosticos/{id} — HU #14562 AC23: cabecera con metadatos del lote
     );
     expect(estadoGlobal()).toHaveTextContent("En proceso");
     const descargas = screen.getByRole("region", { name: /descargas del lote/i });
-    expect(within(descargas).getByRole("link", { name: "Excel del lote" })).toBeInTheDocument();
+    expect(within(descargas).getByRole("button", { name: "Excel del lote" })).toBeInTheDocument();
     expect(within(descargas).getByRole("button", { name: "PDF de todos (ZIP)" })).toBeInTheDocument();
   });
 

@@ -437,7 +437,7 @@ export function TableroLote({
             <ContadorConsultas avance={avance} errorLectura={errorAvance} onReintentar={releerAvance} />
           </div>
         </section>
-        <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} />
+        <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} columnasGrilla={grilla.columnas} />
         <MetricasLote grilla={grilla} filtro={filtro} onFiltro={setFiltro} />
         {reenviadas && <AvisoReenviadas ref={reenviadasRef}>{reenviadas}</AvisoReenviadas>}
         {aviso && (
