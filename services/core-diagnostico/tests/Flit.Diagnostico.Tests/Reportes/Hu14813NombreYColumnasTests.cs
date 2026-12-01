@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
 using Flit.Diagnostico.Api.Modulos.Reportes;
+using Flit.Diagnostico.Api.Plataforma;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Diagnosticos;
 using Flit.Diagnostico.Tests.Aislamiento;
@@ -13,6 +14,8 @@ using Flit.Diagnostico.Tests.Plataforma;
 using Flit.Diagnostico.Tests.Preferencias;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 using TableroAyudas = Flit.Diagnostico.Tests.Tablero.Tablero;
 
@@ -78,6 +81,12 @@ public sealed class Hu14813NombreYColumnasTests
             ("..oculto..", "oculto.xlsx"),
             // U+0007 (BEL) no es un carácter XML válido y ya rompe la hoja «Diagnóstico» (fuera de alcance); TAB, DEL y NEL sí se prueban.
             ("Tab\tcontrol\u007Faquí\u0085fin", "Tab control aquí fin.xlsx"),
+            // Seguridad (tanda de correcciones): sin ancho cero, joiner, BOM, separadores de línea y párrafo ni la marca árabe.
+            ("Lote\u200Bcero\u200C\u200Dancho\uFEFFx\u2060y\u061Cz\u2028a\u2029b", "Lote cero ancho x y z a b.xlsx"),
+            // Reservado de Windows antes del primer punto, y COM y LPT con superíndice 1-3.
+            ("CON.algo", "diagnostico-CON.algo.xlsx"),
+            ("COM\u00B9", "diagnostico-COM\u00B9.xlsx"),
+            ("lpt\u00B3.2026", "diagnostico-lpt\u00B3.2026.xlsx"),
             ("...", null),
             ("?/:*", null),
         };
@@ -93,6 +102,41 @@ public sealed class Hu14813NombreYColumnasTests
             disposicion.FileNameStar.Should().Be(esperado ?? $"diagnostico-{lote.Id.ToString()[..8]}.xlsx", $"nombre del lote «{nombre}»");
             disposicion.FileName.Should().NotBeNullOrEmpty("el framework también emite filename ASCII");
         }
+    }
+
+    // Ley 1581 (informativo, tanda de correcciones) — el Excel reducido deja un log de auditoría sin valores: el usuario (sub), el lote,
+    // cuántas columnas y si incluye columnas con datos personales en claro. El Excel completo no lo deja.
+    [Fact]
+    public async Task El_Excel_reducido_deja_un_log_de_auditoria_sin_valores()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var logs = new LogsEnMemoria();
+        var identidad = new UsuariosIdentidadDePrueba();
+        await using var api = await ApiDePrueba.ConBaseAsync(configurar: b =>
+        {
+            b.Services.AddSingleton<IResolutorNombresUsuario>(identidad.Resolutor());
+            b.Logging.AddProvider(logs);
+            b.Logging.AddFilter<LogsEnMemoria>(null, LogLevel.Trace);
+        });
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var usuario = Guid.NewGuid();
+        var cliente = api.Cliente(Hu14812PreferenciaColumnasTests.Token(api, empresa.Id, usuario));
+        var lote = await LoteAsync(empresa, "TST831", "Lote auditado", ct);
+        var enClaro = ColumnasExcel.Encabezados(Fuentes)
+            .First(e => e.Contains(" — ", StringComparison.Ordinal) && ColumnasExcel.EnClaro.Contains(e[(e.LastIndexOf(" — ", StringComparison.Ordinal) + 3)..]));
+        var codigo = ColumnasExcel.CodigoDe(enClaro)!;
+
+        await BytesAsync(cliente, lote.Id, $"?columnas=placa,{codigo}", ct);
+        await BytesAsync(cliente, lote.Id, "?columnas=placa,runt.marca,simit_vehiculo.semaforo", ct);
+        await BytesAsync(cliente, lote.Id, string.Empty, ct);
+
+        var auditoria = logs.Mensajes.Where(m => m.Contains("Excel reducido", StringComparison.Ordinal)).ToList();
+        auditoria.Should().HaveCount(2, "solo el Excel reducido se audita");
+        auditoria.Should().OnlyContain(m => m.Contains(usuario.ToString(), StringComparison.Ordinal) && m.Contains(lote.Id.ToString(), StringComparison.Ordinal));
+        auditoria.Should().ContainSingle(m => m.Contains("2 columnas", StringComparison.Ordinal) && m.Contains("en claro: True", StringComparison.Ordinal));
+        auditoria.Should().ContainSingle(m => m.Contains("3 columnas", StringComparison.Ordinal) && m.Contains("en claro: False", StringComparison.Ordinal));
+        auditoria.Should().OnlyContain(m => !m.Contains("TST831", StringComparison.Ordinal), "sin valores de las celdas");
     }
 
     // AC2 — con ?columnas= el Excel trae solo esas columnas en «Vehículos» (orden del catálogo, no del pedido), en un lote Express y en
