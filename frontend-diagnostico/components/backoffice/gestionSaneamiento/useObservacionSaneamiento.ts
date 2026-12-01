@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { editarObservacion, type SaneamientoBackoffice } from "@/lib/backoffice/saneamientos";
+import { conVersionVigente, editarObservacion, type SaneamientoBackoffice } from "@/lib/backoffice/saneamientos";
 import { mensajeErrorSaneamiento } from "@/lib/saneamiento/api";
 import { LIMITES_TEXTO, validarTextoLibre } from "@/lib/saneamiento/textoLibre";
 import { RED, codigo, es403 } from "./comun";
@@ -57,7 +57,8 @@ export function useObservacionSaneamiento({ sid, empresa, san, generacion, setSa
     setObs((o) => ({ ...o, estado: "guardando", error: null }));
     anunciar("Observación: Guardando");
     try {
-      const r = await editarObservacion(sid, empresa, texto, san.version);
+      // HU #14811: un 409 causado solo por la reconsulta se reenvía una vez con la versión nueva (conVersionVigente).
+      const r = await conVersionVigente(sid, empresa, san, (version) => editarObservacion(sid, empresa, texto, version));
       setSan(r);
       setObs((o) => ({ ...o, guardado: texto, estado: o.texto === texto ? "guardado" : "editado", error: null }));
       anunciar("Observación: Guardado");

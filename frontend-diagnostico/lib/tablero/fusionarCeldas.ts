@@ -2,6 +2,7 @@
 // mayor que la que ya tiene el cliente; el estado global, las columnas y el avance vienen siempre. Fusiona por vehículo
 // (`vehiculos[].id`) y, dentro de él, por fuente (`celdas[].fuente`); lo no recibido se conserva tal cual. Los datos de la fila
 // (documento declarado y propietarios, HU #14087) son los de la última versión recibida de la fila.
+import { reconsultaEnCurso } from "@/lib/saneamiento/estados";
 import type { CeldaGrilla, FilaVehiculo, Grilla } from "@/lib/tablero/api";
 
 const porOrden = (a: FilaVehiculo, b: FilaVehiculo) => a.orden - b.orden;
@@ -52,9 +53,17 @@ export function fusionarCeldas(actual: Grilla | null, cambios: Grilla): Grilla {
 
 const SIN_TERMINAR: ReadonlySet<CeldaGrilla["estado"]> = new Set(["PENDIENTE", "EN_CURSO"]);
 
-/** Queda alguna celda PENDIENTE o EN_CURSO: el sondeo sigue; si no, se detiene. */
-export function hayPendientes(grilla: Grilla | null): boolean {
+/** Queda alguna celda PENDIENTE o EN_CURSO (sin contar la reconsulta del saneamiento, que no es del lote). */
+export function hayCeldasPendientes(grilla: Grilla | null): boolean {
   return !!grilla?.vehiculos.some((v) => v.celdas.some((c) => SIN_TERMINAR.has(c.estado)));
+}
+
+/**
+ * Queda alguna celda PENDIENTE o EN_CURSO, o (HU #14811) alguna reconsulta del saneamiento EN_CURSO con `vence_en` posterior a
+ * `ahora`: el sondeo sigue; si no, se detiene. Una reconsulta vencida ya no sondea (el reloj del FE la pinta no confirmada).
+ */
+export function hayPendientes(grilla: Grilla | null, ahora: Date = new Date()): boolean {
+  return hayCeldasPendientes(grilla) || !!grilla?.vehiculos.some((v) => reconsultaEnCurso(v.saneamiento?.reconsulta, ahora));
 }
 
 /**

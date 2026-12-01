@@ -625,3 +625,40 @@ describe("PanelDeudaSaneamiento — HU #14585: tabla por defecto", () => {
     esperarTablaPorDefecto(await screen.findByRole("table", { name: "Conceptos del saneamiento" }));
   });
 });
+
+// HU #14811 (spec-ui F14803 §1): en el panel la etiqueta de la reconsulta va junto a la del saneamiento, con el detalle por
+// fuente VISIBLE (teclado y táctil, donde el tooltip no ayuda). Sin reconsulta no se pinta nada.
+describe("PanelDeudaSaneamiento — HU #14811: reconsulta al marcar", () => {
+  const reconsulta = {
+    estado: "NO_CONFIRMADO" as const,
+    iniciada_en: "2026-11-04T15:00:00Z",
+    vence_en: "2026-11-04T15:15:00Z",
+    terminada_en: "2026-11-04T15:15:00Z",
+    fuentes: [
+      { fuente: "SOAT" as const, celda: "RUNT" as const, estado: "SANEADO" as const, motivo: null },
+      { fuente: "SIMIT_PROPIETARIO" as const, celda: "SIMIT_PROPIETARIO" as const, estado: "NO_CONFIRMADO" as const, motivo: "REINTENTOS_AGOTADOS" as const },
+    ],
+  };
+
+  it("AC2: «Reconsulta: No se pudo confirmar» junto al estado y la lista por fuente visible; nunca «Saneado» como resultado", async () => {
+    simularApi({
+      [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()),
+      [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion({ estado: "SOLICITADO", reconsulta })),
+    });
+    pintar();
+    const estado = await screen.findByRole("region", { name: "Estado" });
+    await waitFor(() => expect(within(estado).getByRole("group", { name: "Reconsulta: No se pudo confirmar, Sin respuesta" })).toBeInTheDocument());
+    const lista = within(estado).getByRole("list", { name: "Reconsulta por fuente" });
+    expect(within(lista).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "SOAT: Saneado",
+      "SIMIT del propietario: No se pudo confirmar — La fuente no respondió después de varios intentos.",
+    ]);
+  });
+
+  it("sin reconsulta (saneamiento sin fuentes con novedad) no pinta la etiqueta", async () => {
+    simularApi({ [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()), [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion({ reconsulta: null })) });
+    pintar();
+    await screen.findByRole("region", { name: "Saneamiento" });
+    expect(screen.queryByText("Reconsulta:")).toBeNull();
+  });
+});

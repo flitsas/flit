@@ -35,11 +35,39 @@ export type EventoSaneamiento =
   | "REABIERTO"
   | "ANULADO_FLIT";
 
+// ---------- Reconsulta al marcar (F#14803, HU #14811; contrato f14803 v2) ----------
+
+/** Estado agregado de la reconsulta y de cada fuente. El agregado lo calcula el servidor al leer (v2). */
+export type EstadoReconsulta = "EN_CURSO" | "SANEADO" | "NO_SANEADO" | "NO_CONFIRMADO";
+/** Celda que se reconsultó: SOAT y RTM comparten la consulta RUNT. */
+export type CeldaReconsulta = "RUNT" | "SIMIT_VEHICULO" | "SIMIT_PROPIETARIO" | "SIMIT_LOCATARIO" | "IMPUESTO_DEPARTAMENTAL";
+/** Motivo de una fuente NO_CONFIRMADO (null en los demás estados). */
+export type MotivoReconsulta = "REINTENTOS_AGOTADOS" | "ERROR_DEFINITIVO" | "DESDE_CACHE" | "VENCIDA" | "LIMITE" | "CANCELADA";
+
+export interface ReconsultaFuente {
+  fuente: Exclude<FuenteSaneamiento, "OTRO">;
+  celda: CeldaReconsulta;
+  estado: EstadoReconsulta;
+  motivo: MotivoReconsulta | null;
+}
+
+/** Reconsulta de las fuentes con novedad al marcar. No cambia celdas, semáforo, dictamen ni estado del lote. */
+export interface ReconsultaSaneamiento {
+  estado: EstadoReconsulta;
+  iniciada_en: string;
+  vence_en: string;
+  /** null mientras alguna fuente siga EN_CURSO. */
+  terminada_en?: string | null;
+  fuentes: ReconsultaFuente[];
+}
+
 /** Saneamiento de una fila de la grilla del lote y de la grilla de placas (§6.1 y §6.6). */
 export interface SaneamientoFila {
   estado: EstadoSaneamientoActivo | null;
   elegible: boolean;
   motivo_no_elegible: MotivoNoElegible | null;
+  /** HU #14811: null si no se consultó nada al marcar o no hay saneamiento; ausente en backends previos. */
+  reconsulta?: ReconsultaSaneamiento | null;
 }
 
 /** Evidencia de un renglón: nunca la referencia del almacén ni el sha (§6.3). */
@@ -89,6 +117,8 @@ export interface Saneamiento {
   observacion_flit: string | null;
   renglones: RenglonSaneamiento[];
   historial: EventoHistorial[];
+  /** HU #14811: reconsulta al marcar; null si no se consultó nada. */
+  reconsulta?: ReconsultaSaneamiento | null;
 }
 
 export interface OmisionSolicitud {
@@ -99,6 +129,8 @@ export interface OmisionSolicitud {
 export interface ResultadoSolicitud {
   solicitados: number;
   omitidos: OmisionSolicitud[];
+  /** HU #14811: vehículos con al menos una reconsulta publicada (máx. 50 por petición). */
+  reconsultas_lanzadas?: number;
 }
 
 // ---------- Panel de deuda (§6.5) ----------
