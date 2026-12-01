@@ -9,7 +9,9 @@ using NpgsqlTypes;
 namespace Flit.Infrastructure.IdentityHelp;
 
 /// <summary>Cabecera de la solicitud (una por validación) tal como la ve el despacho.</summary>
-internal sealed record HelpDispatchHeader(Guid Id, Guid TenantId, Guid ValidationId, Guid? ProcedureInstanceId, int? TicketId);
+/// <param name="OrphanTicketId">Bug creado en ADO cuyo id no alcanzó a guardarse como <c>ticket_id</c>: impide crear otro (Épica #14777).</param>
+internal sealed record HelpDispatchHeader(
+    Guid Id, Guid TenantId, Guid ValidationId, Guid? ProcedureInstanceId, int? TicketId, int? OrphanTicketId = null);
 
 /// <summary>Un envío del cliente con el estado de despacho de cada canal.</summary>
 internal sealed record HelpDispatchEntry(
@@ -54,8 +56,14 @@ internal interface IIdentityHelpDispatchStore
 
     Task MarkEmailFailedAsync(Guid entryId, DateTimeOffset nextAttemptAt, CancellationToken ct = default);
 
-    /// <summary>Guarda el ticket en la cabecera y marca como reflejadas en él las entradas incluidas al crearlo.</summary>
-    Task MarkTicketCreatedAsync(Guid requestId, int ticketId, IReadOnlyCollection<Guid> entryIds, DateTimeOffset now, CancellationToken ct = default);
+    /// <summary>
+    /// Guarda el ticket en la cabecera y marca como reflejadas en él las entradas incluidas al crearlo. <c>false</c> = la cabecera ya
+    /// tenía ticket (no se tocó nada).
+    /// </summary>
+    Task<bool> MarkTicketCreatedAsync(Guid requestId, int ticketId, IReadOnlyCollection<Guid> entryIds, DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>Deja constancia del Bug cuyo <c>ticket_id</c> no se pudo guardar, para que no se cree otro.</summary>
+    Task SaveOrphanTicketAsync(Guid requestId, int ticketId, CancellationToken ct = default);
 
     Task MarkTicketSyncedAsync(Guid entryId, DateTimeOffset now, CancellationToken ct = default);
 
@@ -109,7 +117,7 @@ internal sealed class IdentityHelpDispatchStore(FlitDbContext db) : IIdentityHel
     {
         const string headerSql = """
             SELECT r.id, r.tenant_id, r.validation_id, r.procedure_instance_id, r.ticket_id,
-                   v.name, v.email, v.attempts, v.party_role, pi.reference_number, t.legal_name
+                   v.name, v.email, v.attempts, v.party_role, pi.reference_number, t.legal_name, r.ticket_orphan_id
               FROM tramites.identity_help_requests r
               JOIN tramites.procedure_instance_biometric_validations v ON v.id = r.validation_id
               LEFT JOIN tramites.procedure_instances pi ON pi.id = r.procedure_instance_id
@@ -126,7 +134,8 @@ internal sealed class IdentityHelpDispatchStore(FlitDbContext db) : IIdentityHel
                 Header = new HelpDispatchHeader(
                     reader.GetGuid(0), reader.GetGuid(1), reader.GetGuid(2),
                     reader.IsDBNull(3) ? null : reader.GetGuid(3),
-                    reader.IsDBNull(4) ? null : reader.GetInt32(4)),
+                    reader.IsDBNull(4) ? null : reader.GetInt32(4),
+                    reader.IsDBNull(11) ? null : reader.GetInt32(11)),
                 Name = reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
                 Email = reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
                 Attempt = reader.IsDBNull(7) ? 0 : reader.GetInt32(7),
@@ -187,29 +196,43 @@ internal sealed class IdentityHelpDispatchStore(FlitDbContext db) : IIdentityHel
                 Add(cmd, "next", NpgsqlDbType.TimestampTz, nextAttemptAt.ToUniversalTime());
             }, ct);
 
-    public async Task MarkTicketCreatedAsync(
+    public async Task<bool> MarkTicketCreatedAsync(
         Guid requestId, int ticketId, IReadOnlyCollection<Guid> entryIds, DateTimeOffset now, CancellationToken ct = default)
     {
         // Una sola sentencia: el ticket y las entradas incluidas quedan consistentes o no queda nada.
         const string sql = """
             WITH upd AS (
                 UPDATE tramites.identity_help_requests
-                   SET ticket_id = @ticket, ticket_created_at = @now
+                   SET ticket_id = @ticket, ticket_created_at = @now, ticket_orphan_id = NULL
                  WHERE id = @id AND ticket_id IS NULL
-                RETURNING id)
-            UPDATE tramites.identity_help_request_entries e
-               SET ticket_synced_at = @now, ticket_attempts = ticket_attempts + 1, ticket_next_attempt_at = NULL
-              FROM upd
-             WHERE e.request_id = upd.id AND e.id = ANY(@entries)
+                RETURNING id),
+            ent AS (
+                UPDATE tramites.identity_help_request_entries e
+                   SET ticket_synced_at = @now, ticket_attempts = ticket_attempts + 1, ticket_next_attempt_at = NULL
+                  FROM upd
+                 WHERE e.request_id = upd.id AND e.id = ANY(@entries)
+                RETURNING 1)
+            SELECT (SELECT count(*) FROM upd)
             """;
-        await ExecuteAsync(sql, cmd =>
+        var updated = await WithCommandAsync(sql, cmd =>
         {
             Add(cmd, "id", NpgsqlDbType.Uuid, requestId);
             Add(cmd, "ticket", NpgsqlDbType.Integer, ticketId);
             Add(cmd, "now", NpgsqlDbType.TimestampTz, now.ToUniversalTime());
             cmd.Parameters.Add(new NpgsqlParameter("entries", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = entryIds.ToArray() });
-        }, ct).ConfigureAwait(false);
+        }, async cmd => Convert.ToInt64(await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture), ct)
+            .ConfigureAwait(false);
+        return updated > 0;
     }
+
+    public Task SaveOrphanTicketAsync(Guid requestId, int ticketId, CancellationToken ct = default) =>
+        ExecuteAsync(
+            "UPDATE tramites.identity_help_requests SET ticket_orphan_id = @ticket WHERE id = @id AND ticket_id IS NULL",
+            cmd =>
+            {
+                Add(cmd, "id", NpgsqlDbType.Uuid, requestId);
+                Add(cmd, "ticket", NpgsqlDbType.Integer, ticketId);
+            }, ct);
 
     public Task MarkTicketSyncedAsync(Guid entryId, DateTimeOffset now, CancellationToken ct = default) =>
         ExecuteAsync(
@@ -232,6 +255,9 @@ internal sealed class IdentityHelpDispatchStore(FlitDbContext db) : IIdentityHel
     public Task FinishAsync(
         Guid requestId, int emailAttempts, string? emailError, int ticketAttempts, string? ticketError, DateTimeOffset now, CancellationToken ct = default)
     {
+        // Las columnas de último error son varchar(60): un código más largo haría fallar el cierre y dejaría el arrendamiento tomado.
+        emailError = Truncate(emailError, 60);
+        ticketError = Truncate(ticketError, 60);
         const string sql = """
             UPDATE tramites.identity_help_requests r
                SET email_status = CASE
@@ -261,6 +287,8 @@ internal sealed class IdentityHelpDispatchStore(FlitDbContext db) : IIdentityHel
             cmd.Parameters.Add(new NpgsqlParameter("ticketError", NpgsqlDbType.Varchar) { Value = (object?)ticketError ?? DBNull.Value });
         }, ct);
     }
+
+    private static string? Truncate(string? value, int max) => value is { Length: var n } && n > max ? value[..max] : value;
 
     private static void Add(DbCommand cmd, string name, NpgsqlDbType type, object value) =>
         cmd.Parameters.Add(new NpgsqlParameter(name, type) { Value = value });

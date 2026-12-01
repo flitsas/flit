@@ -165,8 +165,9 @@ public sealed class ManualCaptureHelpEndpointTests : IClassFixture<ManualCapture
 
         await store.MarkEmailSentAsync(ctx.Entries[0].Id, now, Ct);
         await store.MarkEmailFailedAsync(ctx.Entries[1].Id, now.AddMinutes(10), Ct);
-        await store.MarkTicketCreatedAsync(solicitud, 14500, [ctx.Entries[0].Id, ctx.Entries[1].Id], now, Ct);
-        await store.FinishAsync(solicitud, 2, "ProviderUnavailable", 1, null, now, Ct);
+        (await store.MarkTicketCreatedAsync(solicitud, 14500, [ctx.Entries[0].Id, ctx.Entries[1].Id], now, Ct)).Should().BeTrue();
+        (await store.MarkTicketCreatedAsync(solicitud, 99999, [], now, Ct)).Should().BeFalse("la cabecera ya tenía ticket");
+        await store.FinishAsync(solicitud, 2, new string('x', 200), 1, null, now, Ct);
 
         var after = (await store.LoadAsync(solicitud, now, Ct))!;
         after.Header.TicketId.Should().Be(14500);
@@ -182,9 +183,46 @@ public sealed class ManualCaptureHelpEndpointTests : IClassFixture<ManualCapture
             $"SELECT id, tenant_id, validation_id, ticket_id, email_status, ticket_status FROM tramites.identity_help_requests WHERE id = {solicitud}")
             .SingleAsync(Ct);
         header.EmailStatus.Should().Be("fallido");
+        (await db.Database.SqlQuery<string>($"SELECT email_last_error AS \"Value\" FROM tramites.identity_help_requests WHERE id = {solicitud}").SingleAsync(Ct))
+            .Should().HaveLength(60, "el código de error se trunca a la columna");
         header.TicketStatus.Should().Be("creado");
         (await store.ClaimAsync(now.AddMinutes(1), TimeSpan.FromMinutes(3), 50, Ct)).Should().NotContain(solicitud, "la espera del correo aún no vence");
         (await store.ClaimAsync(now.AddMinutes(11), TimeSpan.FromMinutes(3), 50, Ct)).Should().Contain(solicitud, "vencida la espera vuelve a la cola");
+    }
+
+    [Fact]
+    public async Task El_almacen_guarda_y_expone_el_ticket_huerfano_hasta_que_se_promueve()
+    {
+        var (_, token) = await SeedAsync();
+        var ayuda = await (await _client.PostAsJsonAsync(Url(token), new { novedad = "Ayuda" }, Ct)).Content.ReadFromJsonAsync<Ayuda>(Ct);
+        var solicitud = Guid.Parse(ayuda!.SolicitudId);
+        using var scope = _factory.Services.CreateScope();
+        var store = scope.ServiceProvider.GetRequiredService<IIdentityHelpDispatchStore>();
+
+        await store.SaveOrphanTicketAsync(solicitud, 4242, Ct);
+        var ctx = (await store.LoadAsync(solicitud, DateTimeOffset.UtcNow, Ct))!;
+        ctx.Header.TicketId.Should().BeNull();
+        ctx.Header.OrphanTicketId.Should().Be(4242);
+
+        (await store.MarkTicketCreatedAsync(solicitud, 4242, [], DateTimeOffset.UtcNow, Ct)).Should().BeTrue();
+        var after = (await store.LoadAsync(solicitud, DateTimeOffset.UtcNow, Ct))!;
+        after.Header.TicketId.Should().Be(4242);
+        after.Header.OrphanTicketId.Should().BeNull();
+    }
+
+    [Fact]
+    public void El_endpoint_publico_de_ayuda_limita_el_cuerpo_a_8_KB()
+    {
+        // TestServer no aplica IHttpMaxRequestBodySizeFeature (Kestrel sí, y responde 413): se verifica el metadato que Kestrel consume,
+        // el mismo mecanismo del envío de la captura.
+        var endpoint = _factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == "/api/v1/public/manual-capture/{token}/help");
+
+        var limit = endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata>();
+
+        limit.Should().NotBeNull();
+        limit!.MaxRequestBodySize.Should().Be(8 * 1024);
     }
 
     [Fact]

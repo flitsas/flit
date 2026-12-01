@@ -79,6 +79,71 @@ public sealed class AzureDevOpsSupportCaseClientCommentTests
     }
 
     [Fact]
+    public async Task Busca_por_marcador_con_WIQL_sobre_el_titulo_y_devuelve_el_id_mas_bajo()
+    {
+        var handler = new RecordingHandler(_ => Json(HttpStatusCode.OK, """{"workItems":[{"id":9002},{"id":9001}]}"""));
+
+        var result = await Client(handler).SearchByMarkerAsync("[ref ayuda abc123]", Ct);
+
+        result.Should().Be(DrFlitWorkItemSearchResult.Found(9001));
+        var request = handler.Requests.Should().ContainSingle().Subject;
+        request.Method.Should().Be(HttpMethod.Post);
+        request.Uri.AbsolutePath.Should().EndWith("/_apis/wit/wiql");
+        request.Uri.AbsoluteUri.Should().Contain("FLIT%20-%20SOPORTE");
+        using var doc = JsonDocument.Parse(request.Body!);
+        var query = doc.RootElement.GetProperty("query").GetString()!;
+        query.Should().Contain("[System.Title] CONTAINS '[ref ayuda abc123]'").And.Contain("[System.WorkItemType] = 'Bug'")
+            .And.Contain("[System.TeamProject] = @project");
+    }
+
+    [Fact]
+    public async Task La_busqueda_sin_resultados_es_exitosa_y_sin_id_y_escapa_las_comillas_del_marcador()
+    {
+        var handler = new RecordingHandler(_ => Json(HttpStatusCode.OK, """{"workItems":[]}"""));
+
+        var result = await Client(handler).SearchByMarkerAsync("a'b", Ct);
+
+        result.Should().Be(DrFlitWorkItemSearchResult.NotFound);
+        using var doc = JsonDocument.Parse(handler.Requests.Single().Body!);
+        doc.RootElement.GetProperty("query").GetString().Should().Contain("CONTAINS 'a''b'");
+    }
+
+    [Fact]
+    public async Task La_busqueda_reporta_fallos_y_la_falta_de_PAT_sin_llamar()
+    {
+        (await Client(new RecordingHandler(_ => Json(HttpStatusCode.Unauthorized, "{}"))).SearchByMarkerAsync("m", Ct))
+            .Should().Be(DrFlitWorkItemSearchResult.Failed("http_401"));
+
+        var sinPat = new RecordingHandler(_ => Json(HttpStatusCode.OK, "{}"));
+        (await Client(sinPat, new AzureDevOpsOptions { Pat = "" }).SearchByMarkerAsync("m", Ct))
+            .Should().Be(DrFlitWorkItemSearchResult.Failed("not_configured"));
+        sinPat.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Lee_los_textos_de_los_comentarios_del_work_item()
+    {
+        var handler = new RecordingHandler(_ => Json(HttpStatusCode.OK, """{"count":2,"comments":[{"text":"<p>uno</p>"},{"text":"dos"}]}"""));
+
+        var result = await Client(handler).GetCommentsAsync(13001, Ct);
+
+        result.Succeeded.Should().BeTrue();
+        result.Texts.Should().Equal("<p>uno</p>", "dos");
+        var request = handler.Requests.Single();
+        request.Method.Should().Be(HttpMethod.Get);
+        request.Uri.AbsolutePath.Should().EndWith("/_apis/wit/workItems/13001/comments");
+    }
+
+    [Fact]
+    public async Task La_lectura_de_comentarios_reporta_fallos_y_ids_invalidos()
+    {
+        (await Client(new RecordingHandler(_ => Json(HttpStatusCode.NotFound, "{}"))).GetCommentsAsync(13001, Ct))
+            .Should().Be(DrFlitCommentsResult.Failed("http_404"));
+        (await Client(new RecordingHandler(_ => Json(HttpStatusCode.OK, "{}"))).GetCommentsAsync(0, Ct))
+            .Should().Be(DrFlitCommentsResult.Failed("invalid_work_item"));
+    }
+
+    [Fact]
     public async Task El_ticket_con_origen_propio_usa_su_prefijo_y_su_linea_de_origen()
     {
         var handler = new RecordingHandler(_ => Json(HttpStatusCode.OK, """{"id":13001,"rev":1}"""));

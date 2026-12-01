@@ -12,7 +12,10 @@ public sealed class IdentityHelpOptions
 
     public const string DefaultSupportEmail = "soporte@flitsas.com";
 
-    /// <summary>Apagar el despacho en un ambiente sin tocar el código (las solicitudes se siguen guardando y quedan pendientes).</summary>
+    /// <summary>
+    /// Apagar el despacho en un ambiente sin tocar el código (las solicitudes se siguen guardando y quedan pendientes). Encendido por
+    /// defecto, igual que DR. FLIT; se apaga por ambiente con la variable de entorno <c>IdentityHelp__Enabled=false</c>.
+    /// </summary>
     public bool Enabled { get; set; } = true;
 
     /// <summary>Destino del correo a soporte.</summary>

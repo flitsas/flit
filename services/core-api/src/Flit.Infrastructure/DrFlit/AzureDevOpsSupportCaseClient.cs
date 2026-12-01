@@ -161,6 +161,84 @@ internal sealed class AzureDevOpsSupportCaseClient(
         return DrFlitCommentResult.Ok;
     }
 
+    /// <summary>
+    /// Épica #14777 — WIQL por marcador en el título (el PAT no puede crear tags). El marcador es del sistema (sin texto del
+    /// usuario) y aun así se escapa. Devuelve el id más bajo si hay varios.
+    /// </summary>
+    public async Task<DrFlitWorkItemSearchResult> SearchByMarkerAsync(string marker, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(marker);
+        if (string.IsNullOrWhiteSpace(_options.Pat) || string.IsNullOrWhiteSpace(_options.OrganizationUrl))
+        {
+            AzureDevOpsLog.NotConfigured(logger);
+            return DrFlitWorkItemSearchResult.Failed("not_configured");
+        }
+
+        var query = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = 'Bug' "
+            + $"AND [System.Title] CONTAINS '{marker.Replace("'", "''", StringComparison.Ordinal)}' ORDER BY [System.Id]";
+        var (status, body, error) = await SendAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, ProjectUrl("_apis/wit/wiql"))
+            {
+                Content = new StringContent(JsonSerializer.Serialize(new { query }, JsonOptions), Encoding.UTF8, "application/json"),
+            },
+            ct).ConfigureAwait(false);
+
+        if (error is not null || status != HttpStatusCode.OK || body is null)
+        {
+            var code = error ?? $"http_{(int)status}";
+            AzureDevOpsLog.SearchFailed(logger, code);
+            return DrFlitWorkItemSearchResult.Failed(code);
+        }
+
+        using var doc = JsonDocument.Parse(body);
+        if (doc.RootElement.TryGetProperty("workItems", out var items) && items.ValueKind == JsonValueKind.Array)
+        {
+            var ids = items.EnumerateArray()
+                .Select(i => i.TryGetProperty("id", out var id) && id.TryGetInt32(out var v) ? v : 0)
+                .Where(v => v > 0)
+                .ToList();
+            if (ids.Count > 0)
+                return DrFlitWorkItemSearchResult.Found(ids.Min());
+        }
+
+        return DrFlitWorkItemSearchResult.NotFound;
+    }
+
+    /// <summary>Épica #14777 — comentarios del work item (<c>GET _apis/wit/workItems/{id}/comments</c>, en preview).</summary>
+    public async Task<DrFlitCommentsResult> GetCommentsAsync(int workItemId, CancellationToken ct)
+    {
+        if (workItemId <= 0)
+            return DrFlitCommentsResult.Failed("invalid_work_item");
+        if (string.IsNullOrWhiteSpace(_options.Pat) || string.IsNullOrWhiteSpace(_options.OrganizationUrl))
+        {
+            AzureDevOpsLog.NotConfigured(logger);
+            return DrFlitCommentsResult.Failed("not_configured");
+        }
+
+        var url = new Uri($"{_options.OrganizationUrl.TrimEnd('/')}/{Uri.EscapeDataString(_options.Project)}"
+            + $"/_apis/wit/workItems/{workItemId}/comments?api-version={CommentsApiVersion}");
+        var (status, body, error) = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct).ConfigureAwait(false);
+        if (error is not null || status != HttpStatusCode.OK || body is null)
+        {
+            var code = error ?? $"http_{(int)status}";
+            AzureDevOpsLog.CommentFailed(logger, workItemId, code);
+            return DrFlitCommentsResult.Failed(code);
+        }
+
+        using var doc = JsonDocument.Parse(body);
+        var texts = new List<string>();
+        if (doc.RootElement.TryGetProperty("comments", out var comments) && comments.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var c in comments.EnumerateArray())
+            {
+                if (c.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String)
+                    texts.Add(t.GetString() ?? string.Empty);
+            }
+        }
+
+        return DrFlitCommentsResult.Ok(texts);
+    }
+
     public string DestinationName => _options.Project;
 
     /// <summary>AC4 — módulo del allow-list configurado, o el default configurado.</summary>
@@ -370,6 +448,9 @@ internal static partial class AzureDevOpsLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "DR. FLIT soporte: no se pudo crear el caso en Azure DevOps ({ErrorCode})")]
     public static partial void CreateFailed(ILogger logger, string errorCode);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Soporte: no se pudo buscar el work item por marcador ({ErrorCode})")]
+    public static partial void SearchFailed(ILogger logger, string errorCode);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Soporte: comentario agregado al work item {WorkItemId}")]
     public static partial void CommentAdded(ILogger logger, int workItemId);

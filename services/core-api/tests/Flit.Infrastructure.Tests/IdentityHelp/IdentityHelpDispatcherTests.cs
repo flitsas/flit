@@ -41,6 +41,8 @@ public sealed class IdentityHelpDispatcherTests
         _gateway.CreateBugAsync(Arg.Do<DrFlitSupportTicket>(_tickets.Add), Arg.Any<IReadOnlyList<DrFlitTicketAttachment>>(), Arg.Any<CancellationToken>())
             .Returns(new DrFlitBugCreationResult(true, 777, "https://ado.example/777", 0, null));
         _gateway.AddCommentAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(DrFlitCommentResult.Ok);
+        _gateway.SearchByMarkerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(DrFlitWorkItemSearchResult.NotFound);
+        _gateway.GetCommentsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(DrFlitCommentsResult.Ok([]));
         _gateway.When(g => g.AddCommentAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()))
             .Do(ci => _comments.Add((ci.ArgAt<int>(0), ci.ArgAt<string>(1))));
     }
@@ -62,7 +64,7 @@ public sealed class IdentityHelpDispatcherTests
         summary.Should().Be(new IdentityHelpDispatchSummary(1, 1, 0, 1, 0, 0));
         var ticket = _tickets.Should().ContainSingle().Subject;
         ticket.OriginPrefix.Should().Be("[ Validación de identidad ]");
-        ticket.Title.Should().Be("Solicitud de ayuda en validación de identidad · FT1-0000012");
+        ticket.Title.Should().Be($"Solicitud de ayuda en validación de identidad · FT1-0000012 [ref ayuda {_store.RequestId:N}]");
         ticket.AffectedModule.Should().Be("Validación de Identidad");
         ticket.Environment.Should().Be(DrFlitDeployEnvironment.QA);
         ticket.RequesterName.Should().Be("Ana Prueba");
@@ -291,6 +293,179 @@ public sealed class IdentityHelpDispatcherTests
         _store.Entries.Single().EmailSent.Should().BeFalse();
     }
 
+    // ── Idempotencia del ticket ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Si_no_se_puede_guardar_el_id_del_Bug_se_marca_huerfano_y_el_siguiente_ciclo_no_crea_otro()
+    {
+        _store.PersistFailures = 3; // los 3 intentos cortos fallan
+        _store.AddEntry("Ayuda", "datos");
+
+        var first = await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        first.TicketsFallidos.Should().Be(1);
+        _tickets.Should().ContainSingle();
+        _store.OrphanTicketId.Should().Be(777, "queda constancia del Bug creado");
+        _store.TicketId.Should().BeNull();
+        _store.Entries.Single().TicketSynced.Should().BeFalse();
+
+        _clock.Now = T0.AddMinutes(5);
+        await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        _tickets.Should().ContainSingle("no se crea un segundo Bug");
+        _store.TicketId.Should().Be(777, "el huérfano se promueve a ticket_id");
+        _store.Entries.Single().TicketSynced.Should().BeTrue("el envío se refleja como comentario en el mismo Bug");
+        _comments.Should().ContainSingle().Which.WorkItem.Should().Be(777);
+    }
+
+    [Fact]
+    public async Task El_guardado_del_ticket_reintenta_y_se_recupera_sin_dejar_huerfano()
+    {
+        _store.PersistFailures = 2;
+        _store.AddEntry("Ayuda", "datos");
+
+        var summary = await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        summary.TicketsCreados.Should().Be(1);
+        _store.TicketId.Should().Be(777);
+        _store.OrphanTicketId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Si_la_cabecera_ya_tenia_ticket_al_guardar_se_trata_como_fallo_y_queda_huerfano_el_nuevo()
+    {
+        _store.AddEntry("Ayuda", "datos");
+        // Otra réplica fijó el ticket entre la carga y el guardado.
+        _gateway.CreateBugAsync(Arg.Any<DrFlitSupportTicket>(), Arg.Any<IReadOnlyList<DrFlitTicketAttachment>>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                _store.TicketId = 111;
+                return new DrFlitBugCreationResult(true, 777, null, 0, null);
+            });
+
+        var summary = await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        summary.TicketsFallidos.Should().Be(1);
+        _store.OrphanTicketId.Should().Be(777);
+        _store.TicketId.Should().Be(111);
+    }
+
+    [Fact]
+    public async Task Antes_de_crear_busca_el_marcador_y_reutiliza_el_Bug_existente()
+    {
+        _gateway.SearchByMarkerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(DrFlitWorkItemSearchResult.Found(4321));
+        _store.AddEntry("Ayuda", "datos");
+
+        var summary = await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        await _gateway.Received(1).SearchByMarkerAsync($"[ref ayuda {_store.RequestId:N}]", Arg.Any<CancellationToken>());
+        _tickets.Should().BeEmpty("no se crea otro Bug");
+        _store.TicketId.Should().Be(4321);
+        _comments.Should().ContainSingle().Which.WorkItem.Should().Be(4321);
+        summary.ComentariosAgregados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_la_busqueda_por_marcador_falla_no_crea_y_reintenta_despues()
+    {
+        _gateway.SearchByMarkerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(DrFlitWorkItemSearchResult.Failed("http_503"));
+        _store.AddEntry("Ayuda", "datos");
+
+        var summary = await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        summary.TicketsFallidos.Should().Be(1);
+        _tickets.Should().BeEmpty("podría duplicar");
+        _store.Entries.Single().TicketNextAttemptAt.Should().Be(T0.AddSeconds(30));
+        _store.Finished.Single().TicketError.Should().Be("http_503");
+    }
+
+    // ── Comentario duplicado ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task El_comentario_lleva_el_marcador_del_envio()
+    {
+        _store.TicketId = 555;
+        _store.AddEntry("Uno", "datos");
+
+        await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        _comments.Single().Html.Should().Contain($"[ref entrada {_store.Entries.Single().Id:N}]");
+    }
+
+    [Fact]
+    public async Task En_un_reintento_omite_el_comentario_si_el_marcador_ya_esta_publicado()
+    {
+        _store.TicketId = 555;
+        _store.AddEntry("Uno", "datos");
+        var entry = _store.Entries.Single();
+        entry.TicketAttempts = 1; // ya se intentó antes (el comentario pudo publicarse aunque la respuesta se perdió)
+        _gateway.GetCommentsAsync(555, Arg.Any<CancellationToken>())
+            .Returns(DrFlitCommentsResult.Ok([$"<p>x</p><p>[ref entrada {entry.Id:N}]</p>"]));
+
+        await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        _comments.Should().BeEmpty("ya estaba publicado");
+        entry.TicketSynced.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task En_un_reintento_sin_marcador_publicado_comenta_y_si_no_puede_leer_los_comentarios_no_arriesga_un_duplicado()
+    {
+        _store.TicketId = 555;
+        _store.AddEntry("Uno", "datos");
+        var entry = _store.Entries.Single();
+        entry.TicketAttempts = 1;
+
+        await Sut().DispatchOneAsync(_store.RequestId, Ct);
+        _comments.Should().ContainSingle();
+        entry.TicketSynced.Should().BeTrue();
+
+        var other = new FakeEntry(Guid.NewGuid(), "Dos", "firma", T0.AddMinutes(1)) { TicketAttempts = 1 };
+        _store.Entries.Add(other);
+        _gateway.GetCommentsAsync(555, Arg.Any<CancellationToken>()).Returns(DrFlitCommentsResult.Failed("http_503"));
+
+        await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        _comments.Should().ContainSingle("no se comentó sin poder verificar");
+        other.TicketSynced.Should().BeFalse();
+    }
+
+    // ── Arrendamiento y cierre ──────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Reclama_de_a_una_solicitud_por_iteracion()
+    {
+        _store.AddEntry("Ayuda", "datos");
+
+        await Sut().RunAsync(Ct);
+
+        _store.ClaimBatches.Should().OnlyContain(b => b == 1);
+    }
+
+    [Fact]
+    public async Task Una_excepcion_al_cerrar_no_enmascara_la_original()
+    {
+        _store.FinishFailure = new InvalidOperationException("cierre roto");
+        _gateway.SearchByMarkerAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<DrFlitWorkItemSearchResult>(_ => throw new OperationCanceledException());
+        _store.AddEntry("Ayuda", "datos");
+
+        var act = async () => await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        await act.Should().ThrowAsync<OperationCanceledException>("la excepción original es la que sale, no la del cierre");
+    }
+
+    [Fact]
+    public async Task Un_cierre_fallido_sin_otra_excepcion_se_registra_y_no_rompe_el_ciclo()
+    {
+        _store.FinishFailure = new InvalidOperationException("cierre roto");
+        _store.AddEntry("Ayuda", "datos");
+
+        var summary = await Sut().DispatchOneAsync(_store.RequestId, Ct);
+
+        summary.Solicitudes.Should().Be(1);
+    }
+
     [Fact]
     public async Task RunAsync_reclama_y_despacha_todas_las_solicitudes_del_lote()
     {
@@ -299,7 +474,7 @@ public sealed class IdentityHelpDispatcherTests
         var summary = await Sut().RunAsync(Ct);
 
         summary.Solicitudes.Should().Be(1);
-        _store.Claimed.Should().Be(1);
+        _store.Claimed.Should().Be(2, "se reclama de a UNA por iteración hasta que la cola queda vacía");
         _tickets.Should().ContainSingle();
     }
 
@@ -364,10 +539,19 @@ public sealed class IdentityHelpDispatcherTests
         public void AddEntry(string novedad, string? paso) =>
             Entries.Add(new FakeEntry(Guid.NewGuid(), novedad, paso, T0.AddSeconds(Entries.Count)));
 
+        public List<int> ClaimBatches { get; } = [];
+
+        public int? OrphanTicketId { get; set; }
+
+        public int PersistFailures { get; set; }
+
+        public Exception? FinishFailure { get; set; }
+
         public Task<IReadOnlyList<Guid>> ClaimAsync(DateTimeOffset now, TimeSpan lease, int batch, CancellationToken ct = default)
         {
             Claimed++;
-            return Task.FromResult<IReadOnlyList<Guid>>([RequestId]);
+            ClaimBatches.Add(batch);
+            return Task.FromResult<IReadOnlyList<Guid>>(Claimed == 1 ? [RequestId] : []);
         }
 
         public Task<HelpDispatchContext?> LoadAsync(Guid requestId, DateTimeOffset now, CancellationToken ct = default)
@@ -380,7 +564,7 @@ public sealed class IdentityHelpDispatcherTests
                     !e.TicketSynced, !e.TicketSynced && (e.TicketNextAttemptAt is null || e.TicketNextAttemptAt <= now), e.TicketAttempts))
                 .ToList();
             return Task.FromResult<HelpDispatchContext?>(new HelpDispatchContext(
-                new HelpDispatchHeader(RequestId, Guid.NewGuid(), ValidationId, Guid.NewGuid(), TicketId),
+                new HelpDispatchHeader(RequestId, Guid.NewGuid(), ValidationId, Guid.NewGuid(), TicketId, OrphanTicketId),
                 entries, "Ana Prueba", "ana@example.test", 2, "vendedor", "FT1-0000012", "Compañía Demo S.A.S."));
         }
 
@@ -401,8 +585,22 @@ public sealed class IdentityHelpDispatcherTests
             return Task.CompletedTask;
         }
 
-        public Task MarkTicketCreatedAsync(Guid requestId, int ticketId, IReadOnlyCollection<Guid> entryIds, DateTimeOffset now, CancellationToken ct = default)
+        public Task SaveOrphanTicketAsync(Guid requestId, int ticketId, CancellationToken ct = default)
         {
+            OrphanTicketId = ticketId;
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> MarkTicketCreatedAsync(Guid requestId, int ticketId, IReadOnlyCollection<Guid> entryIds, DateTimeOffset now, CancellationToken ct = default)
+        {
+            if (PersistFailures > 0)
+            {
+                PersistFailures--;
+                throw new InvalidOperationException("BD caída");
+            }
+
+            if (TicketId is not null)
+                return Task.FromResult(false);
             TicketId = ticketId;
             foreach (var e in Entries.Where(x => entryIds.Contains(x.Id)))
             {
@@ -411,7 +609,8 @@ public sealed class IdentityHelpDispatcherTests
                 e.TicketNextAttemptAt = null;
             }
 
-            return Task.CompletedTask;
+            OrphanTicketId = null;
+            return Task.FromResult(true);
         }
 
         public Task MarkTicketSyncedAsync(Guid entryId, DateTimeOffset now, CancellationToken ct = default)
@@ -435,7 +634,7 @@ public sealed class IdentityHelpDispatcherTests
             Guid requestId, int emailAttempts, string? emailError, int ticketAttempts, string? ticketError, DateTimeOffset now, CancellationToken ct = default)
         {
             Finished.Add(new FinishRecord(emailError, ticketError));
-            return Task.CompletedTask;
+            return FinishFailure is null ? Task.CompletedTask : Task.FromException(FinishFailure);
         }
     }
 }

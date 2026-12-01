@@ -146,10 +146,13 @@ internal static class PublicManualCaptureEndpoints
         .WithSummary("Solicitud de ayuda del cliente en la captura manual (se despacha en segundo plano)")
         .AllowAnonymous()
         .DisableAntiforgery()
+        // Endpoint público: el cuerpo legítimo son ~1 KB de texto; 8 KB de tope (413 al excederlo) frena el abuso.
+        .WithMetadata(new RequestSizeLimitAttribute(8 * 1024))
         .RequireRateLimiting(ManualCaptureRateLimit.PolicyName)
         .Produces<SolicitarAyudaCapturaManualResult>(StatusCodes.Status202Accepted)
         .Produces<ManualHelpValidationResponse>(StatusCodes.Status400BadRequest)
         .Produces<ManualCaptureError>(StatusCodes.Status404NotFound)
+        .Produces<ManualCaptureError>(StatusCodes.Status413PayloadTooLarge)
         .Produces<ManualCaptureError>(StatusCodes.Status429TooManyRequests);
 
         return app;

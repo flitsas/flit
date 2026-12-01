@@ -29,4 +29,13 @@ public interface IDrFlitSupportCaseGateway
     /// fallos del proveedor: los reporta en el resultado para que quien llama reintente.
     /// </summary>
     Task<DrFlitCommentResult> AddCommentAsync(int workItemId, string commentHtml, CancellationToken ct);
+
+    /// <summary>
+    /// Épica #14777 — idempotencia de la creación: busca (WIQL, <c>CONTAINS</c> sobre el título) un Bug del proyecto de soporte que
+    /// lleve el marcador único. Evita un segundo Bug cuando el primero se creó pero no se alcanzó a guardar su id.
+    /// </summary>
+    Task<DrFlitWorkItemSearchResult> SearchByMarkerAsync(string marker, CancellationToken ct);
+
+    /// <summary>Épica #14777 — textos de los comentarios del work item (para omitir uno ya publicado).</summary>
+    Task<DrFlitCommentsResult> GetCommentsAsync(int workItemId, CancellationToken ct);
 }

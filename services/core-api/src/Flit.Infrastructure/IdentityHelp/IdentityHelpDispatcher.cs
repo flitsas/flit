@@ -33,15 +33,19 @@ internal sealed partial class IdentityHelpDispatcher(
     public async Task<IdentityHelpDispatchSummary> RunAsync(CancellationToken ct = default)
     {
         var settings = options.Value;
-        var now = clock.GetUtcNow();
-        var claimed = await store.ClaimAsync(now, TimeSpan.FromSeconds(Math.Max(30, settings.LeaseSeconds)), Math.Max(1, settings.BatchSize), ct)
-            .ConfigureAwait(false);
-
         var summary = new IdentityHelpDispatchSummary();
-        foreach (var requestId in claimed)
+
+        // De a UNA solicitud por iteración: el arrendamiento corre desde el reclamo, y reclamar un lote entero haría que las últimas
+        // lo vieran vencer mientras esperan su turno (otra réplica las despacharía a la vez). Así el arrendamiento solo cubre una.
+        for (var i = 0; i < Math.Max(1, settings.BatchSize); i++)
         {
             ct.ThrowIfCancellationRequested();
-            summary = Add(summary, await DispatchOneAsync(requestId, ct).ConfigureAwait(false));
+            var claimed = await store.ClaimAsync(
+                clock.GetUtcNow(), TimeSpan.FromSeconds(Math.Max(30, settings.LeaseSeconds)), 1, ct).ConfigureAwait(false);
+            if (claimed.Count == 0)
+                break;
+
+            summary = Add(summary, await DispatchOneAsync(claimed[0], ct).ConfigureAwait(false));
         }
 
         return summary;
@@ -70,9 +74,17 @@ internal sealed partial class IdentityHelpDispatcher(
         finally
         {
             // Siempre se libera el arrendamiento y se registra el estado; CancellationToken.None para no dejarlo tomado al apagar.
-            await store.FinishAsync(
-                requestId, emailResult.Attempts, emailResult.Error, ticketResult.Attempts, ticketResult.Error, clock.GetUtcNow(), CancellationToken.None)
-                .ConfigureAwait(false);
+            // Una excepción al cerrar NO debe enmascarar la original (si la hubo): se registra y sigue; el arrendamiento vence solo.
+            try
+            {
+                await store.FinishAsync(
+                    requestId, emailResult.Attempts, emailResult.Error, ticketResult.Attempts, ticketResult.Error, clock.GetUtcNow(), CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogFinishFailed(logger, requestId, ex.GetType().Name);
+            }
         }
 
         return new IdentityHelpDispatchSummary(
@@ -147,35 +159,78 @@ internal sealed partial class IdentityHelpDispatcher(
         if (due.Count == 0)
             return new ChannelResult();
 
-        // Primer envío: crea el Bug con TODO lo pendiente (también lo que aún no vencía su espera: se acumula).
-        if (ctx.Header.TicketId is null)
+        var ticketId = ctx.Header.TicketId;
+        if (ticketId is null)
         {
+            // Primer envío: crea el Bug con TODO lo pendiente (también lo que aún no vencía su espera: se acumula).
             var pending = ctx.Entries.Where(e => e.TicketPending).ToList();
-            var ticket = IdentityHelpComposer.ComposeTicket(
-                ctx, pending, caseSettings.DeployEnvironment, gateway.ResolveAffectedModule(settings.AffectedModule), now);
-            var created = await gateway.CreateBugAsync(ticket, [], ct).ConfigureAwait(false);
-            if (created.Created && created.WorkItemId is { } workItemId)
+
+            // Idempotencia: (1) un Bug ya creado cuyo id no se guardó (huérfano) o (2) uno hallado en ADO por el marcador de la
+            // solicitud. Si la búsqueda falla NO se crea (podría duplicar): se reintenta luego.
+            var reused = ctx.Header.OrphanTicketId;
+            if (reused is null)
             {
-                await store.MarkTicketCreatedAsync(ctx.Header.Id, workItemId, pending.Select(e => e.Id).ToList(), now, ct).ConfigureAwait(false);
+                var found = await gateway.SearchByMarkerAsync(IdentityHelpComposer.TicketMarker(ctx.Header.Id), ct).ConfigureAwait(false);
+                if (!found.Succeeded)
+                    return await FailPendingAsync(ctx, pending, found.ErrorCode ?? "unknown", now, ct).ConfigureAwait(false);
+                reused = found.WorkItemId;
+            }
+
+            if (reused is null)
+            {
+                var ticket = IdentityHelpComposer.ComposeTicket(
+                    ctx, pending, caseSettings.DeployEnvironment, gateway.ResolveAffectedModule(settings.AffectedModule), now);
+                var created = await gateway.CreateBugAsync(ticket, [], ct).ConfigureAwait(false);
+                if (!(created.Created && created.WorkItemId is { } workItemId))
+                    return await FailPendingAsync(ctx, pending, created.ErrorCode ?? "unknown", now, ct).ConfigureAwait(false);
+
+                if (!await PersistTicketAsync(ctx.Header.Id, workItemId, pending.Select(e => e.Id).ToList(), now).ConfigureAwait(false))
+                {
+                    // El Bug existe en ADO pero su id no quedó guardado: se deja constancia (huérfano) para que NO se cree otro; si
+                    // tampoco eso se logra, el marcador del título lo encontrará la próxima vez.
+                    LogOrphanTicket(logger, ctx.Header.Id, workItemId);
+                    await SaveOrphanSafelyAsync(ctx.Header.Id, workItemId).ConfigureAwait(false);
+                    return await FailPendingAsync(ctx, pending, "persist_failed", now, ct).ConfigureAwait(false);
+                }
+
                 LogTicketCreated(logger, ctx.Header.Id, workItemId, pending.Count);
                 return new ChannelResult(Attempts: 1, Done: 0, Created: 1);
             }
 
-            var code = created.ErrorCode ?? "unknown";
-            foreach (var e in pending)
-                await store.MarkTicketFailedAsync(e.Id, now + TicketWait(settings, code, e.TicketAttempts), ct).ConfigureAwait(false);
-            LogTicketFailed(logger, ctx.Header.Id, code);
-            return new ChannelResult(Attempts: 1, Error: code, Failed: 1);
+            // Reutiliza el Bug existente: se guarda su id y los envíos pendientes se agregan como comentarios.
+            if (!await PersistTicketAsync(ctx.Header.Id, reused.Value, [], now).ConfigureAwait(false))
+            {
+                LogOrphanTicket(logger, ctx.Header.Id, reused.Value);
+                await SaveOrphanSafelyAsync(ctx.Header.Id, reused.Value).ConfigureAwait(false);
+                return await FailPendingAsync(ctx, pending, "persist_failed", now, ct).ConfigureAwait(false);
+            }
+
+            ticketId = reused;
         }
 
         // Reenvíos: un comentario por entrada, en orden. Ante el primer fallo se detiene (se conserva el orden) y reintenta luego.
+        // Un correo duplicado en un reintento se ACEPTA (el envío no es idempotente y es solo un aviso a soporte); un comentario
+        // duplicado no: antes de reintentar se leen los comentarios del Bug y se omite el que ya lleva el marcador del envío.
         var attempts = 0;
         var added = 0;
         foreach (var entry in due)
         {
             ct.ThrowIfCancellationRequested();
             attempts++;
-            var result = await gateway.AddCommentAsync(ctx.Header.TicketId.Value, IdentityHelpComposer.ComposeComment(entry), ct).ConfigureAwait(false);
+            if (entry.TicketAttempts > 0)
+            {
+                var existing = await gateway.GetCommentsAsync(ticketId.Value, ct).ConfigureAwait(false);
+                if (!existing.Succeeded)
+                    return await FailEntriesAsync(ctx, [entry], existing.ErrorCode ?? "unknown", now, attempts, added, ct).ConfigureAwait(false);
+                if (existing.Texts.Any(t => t.Contains(IdentityHelpComposer.EntryMarker(entry.Id), StringComparison.Ordinal)))
+                {
+                    await store.MarkTicketSyncedAsync(entry.Id, now, ct).ConfigureAwait(false);
+                    added++;
+                    continue;
+                }
+            }
+
+            var result = await gateway.AddCommentAsync(ticketId.Value, IdentityHelpComposer.ComposeComment(entry), ct).ConfigureAwait(false);
             if (result.Added)
             {
                 await store.MarkTicketSyncedAsync(entry.Id, now, ct).ConfigureAwait(false);
@@ -183,13 +238,64 @@ internal sealed partial class IdentityHelpDispatcher(
                 continue;
             }
 
-            var code = result.ErrorCode ?? "unknown";
-            await store.MarkTicketFailedAsync(entry.Id, now + TicketWait(settings, code, entry.TicketAttempts), ct).ConfigureAwait(false);
-            LogTicketFailed(logger, ctx.Header.Id, code);
-            return new ChannelResult(attempts, code, added, 1);
+            return await FailEntriesAsync(ctx, [entry], result.ErrorCode ?? "unknown", now, attempts, added, ct).ConfigureAwait(false);
         }
 
         return new ChannelResult(attempts, null, added);
+    }
+
+    private Task<ChannelResult> FailPendingAsync(
+        HelpDispatchContext ctx, IReadOnlyList<HelpDispatchEntry> pending, string code, DateTimeOffset now, CancellationToken ct) =>
+        FailEntriesAsync(ctx, pending, code, now, 1, 0, ct);
+
+    private async Task<ChannelResult> FailEntriesAsync(
+        HelpDispatchContext ctx, IReadOnlyList<HelpDispatchEntry> entries, string code, DateTimeOffset now, int attempts, int done, CancellationToken ct)
+    {
+        foreach (var e in entries)
+            await store.MarkTicketFailedAsync(e.Id, now + TicketWait(options.Value, code, e.TicketAttempts), ct).ConfigureAwait(false);
+        LogTicketFailed(logger, ctx.Header.Id, code);
+        return new ChannelResult(attempts, code, done, 1);
+    }
+
+    /// <summary>
+    /// Guarda el id del Bug recién creado con reintento propio (3 intentos cortos, sin el token de la petición: un apagado no debe
+    /// dejar el Bug sin id). <c>false</c> si no se logró o si la cabecera ya tenía otro ticket.
+    /// </summary>
+    private async Task<bool> PersistTicketAsync(Guid requestId, int ticketId, IReadOnlyCollection<Guid> entryIds, DateTimeOffset now)
+    {
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                return await store.MarkTicketCreatedAsync(requestId, ticketId, entryIds, now, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogPersistFailed(logger, requestId, attempt, ex.GetType().Name);
+                if (attempt < 3)
+                    await Task.Delay(TimeSpan.FromMilliseconds(50 * attempt)).ConfigureAwait(false);
+            }
+        }
+
+        return false;
+    }
+
+    private async Task SaveOrphanSafelyAsync(Guid requestId, int ticketId)
+    {
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            try
+            {
+                await store.SaveOrphanTicketAsync(requestId, ticketId, CancellationToken.None).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogPersistFailed(logger, requestId, attempt, ex.GetType().Name);
+                if (attempt < 3)
+                    await Task.Delay(TimeSpan.FromMilliseconds(50 * attempt)).ConfigureAwait(false);
+            }
+        }
     }
 
     private static TimeSpan TicketWait(IdentityHelpOptions settings, string code, int previousAttempts) =>
@@ -203,6 +309,15 @@ internal sealed partial class IdentityHelpDispatcher(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ayuda de identidad: el ticket de la solicitud {RequestId} quedó pendiente ({ErrorCode}); se reintenta.")]
     private static partial void LogTicketFailed(ILogger logger, Guid requestId, string errorCode);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Ayuda de identidad: el Bug {WorkItemId} de la solicitud {RequestId} existe en ADO pero su id no se pudo guardar; se marca como huérfano para no crear otro.")]
+    private static partial void LogOrphanTicket(ILogger logger, Guid requestId, int workItemId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Ayuda de identidad: no se pudo guardar el ticket de la solicitud {RequestId} (intento {Attempt}, {ErrorType}).")]
+    private static partial void LogPersistFailed(ILogger logger, Guid requestId, int attempt, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Ayuda de identidad: no se pudo cerrar el ciclo de la solicitud {RequestId} ({ErrorType}); el arrendamiento vence solo.")]
+    private static partial void LogFinishFailed(ILogger logger, Guid requestId, string errorType);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Ayuda de identidad: error inesperado en el canal {Channel} de la solicitud {RequestId} ({ErrorType}).")]
     private static partial void LogChannelError(ILogger logger, Guid requestId, string channel, string errorType);

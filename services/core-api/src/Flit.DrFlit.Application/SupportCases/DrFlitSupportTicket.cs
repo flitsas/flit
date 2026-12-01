@@ -115,6 +115,24 @@ public sealed record DrFlitBugCreationResult(
         new(false, null, null, attachmentsFailed, errorCode);
 }
 
+/// <summary>Resultado de buscar un work item por marcador (Épica #14777). <see cref="WorkItemId"/> null con <see cref="Succeeded"/> = no existe.</summary>
+public sealed record DrFlitWorkItemSearchResult(bool Succeeded, int? WorkItemId, string? ErrorCode)
+{
+    public static DrFlitWorkItemSearchResult Found(int id) => new(true, id, null);
+
+    public static DrFlitWorkItemSearchResult NotFound { get; } = new(true, null, null);
+
+    public static DrFlitWorkItemSearchResult Failed(string errorCode) => new(false, null, errorCode);
+}
+
+/// <summary>Comentarios (texto HTML) de un work item (Épica #14777), para no duplicar un comentario en un reintento.</summary>
+public sealed record DrFlitCommentsResult(bool Succeeded, IReadOnlyList<string> Texts, string? ErrorCode)
+{
+    public static DrFlitCommentsResult Ok(IReadOnlyList<string> texts) => new(true, texts, null);
+
+    public static DrFlitCommentsResult Failed(string errorCode) => new(false, [], errorCode);
+}
+
 /// <summary>Resultado de agregar un comentario a un caso ya radicado (Épica #14777). Nunca lleva PII.</summary>
 /// <param name="ErrorCode">Tipo de fallo (<c>http_404</c>, <c>timeout</c>, <c>not_configured</c>…), null si se agregó.</param>
 public sealed record DrFlitCommentResult(bool Added, string? ErrorCode)

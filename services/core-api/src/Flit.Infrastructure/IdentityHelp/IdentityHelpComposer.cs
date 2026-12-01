@@ -23,6 +23,15 @@ internal static class IdentityHelpComposer
     /// <summary>Cultura invariante a propósito: formato numérico dd/MM/yyyy HH:mm (Colombia, UTC-5 fijo).</summary>
     private static readonly CultureInfo Formato = CultureInfo.InvariantCulture;
 
+    /// <summary>
+    /// Marcador único de la solicitud, en el TÍTULO del Bug (el PAT no puede crear tags): permite hallar el Bug por WIQL y no crear un
+    /// segundo si el primero se creó pero no se alcanzó a guardar su id. Sin guiones, para que sea un solo token de búsqueda.
+    /// </summary>
+    public static string TicketMarker(Guid requestId) => $"[ref ayuda {requestId:N}]";
+
+    /// <summary>Marcador de un envío dentro de su comentario: permite omitirlo si un reintento lo encuentra ya publicado.</summary>
+    public static string EntryMarker(Guid entryId) => $"[ref entrada {entryId:N}]";
+
     /// <summary>Consecutivo del trámite o, sin trámite (prevalidación), el id de la validación.</summary>
     public static string Reference(HelpDispatchContext ctx) =>
         !string.IsNullOrWhiteSpace(ctx.ProcedureReference) ? ctx.ProcedureReference!.Trim() : ctx.Header.ValidationId.ToString();
@@ -101,7 +110,7 @@ internal static class IdentityHelpComposer
             detail.Append('\n').Append("Parte: ").Append(ctx.PartyRole);
 
         return new DrFlitSupportTicket(
-            Title: Subject(ctx),
+            Title: $"{Subject(ctx)} {TicketMarker(ctx.Header.Id)}",
             RequesterName: ctx.ClientName,
             RequesterEmail: ctx.ClientEmail,
             RequesterPhone: null,
@@ -120,7 +129,7 @@ internal static class IdentityHelpComposer
     /// <summary>Comentario HTML para un reenvío: la nueva novedad y el paso, con fecha.</summary>
     public static string ComposeComment(HelpDispatchEntry entry) =>
         $"<p><strong>Nueva solicitud de ayuda del cliente</strong> ({Enc(FormatDate(entry.CreatedAt))})</p>"
-        + $"<p>Paso: {Enc(PasoLabel(entry.Paso))}</p><p>{MultilineHtml(entry.Novedad)}</p>";
+        + $"<p>Paso: {Enc(PasoLabel(entry.Paso))}</p><p>{MultilineHtml(entry.Novedad)}</p><p>{EntryMarker(entry.Id)}</p>";
 
     private static string MultilineHtml(string value) =>
         Enc(value.Trim()).Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "<br/>", StringComparison.Ordinal);
