@@ -793,7 +793,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         {
                             t.HasComment("Intentos de consulta por celda: auditoría y log de negocio (R-1, HU #13723). Solo inserción.");
 
-                            t.HasCheckConstraint("ck_intentos_consulta_disparador", "disparador IN ('AUTO', 'REPROCESO', 'MANUAL')");
+                            t.HasCheckConstraint("ck_intentos_consulta_disparador", "disparador IN ('AUTO', 'REPROCESO', 'MANUAL', 'SANEAMIENTO')");
 
                             t.HasCheckConstraint("ck_intentos_consulta_estado", "estado IN ('SUCCESS', 'ERROR')");
 

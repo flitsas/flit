@@ -10,6 +10,18 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // HU #14810 (Seg D1, ADR-0095): cada llamada de la reconsulta es consumo con disparador SANEAMIENTO.
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_intentos_consulta_disparador",
+                schema: "diagnostico",
+                table: "intentos_consulta");
+
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_intentos_consulta_disparador",
+                schema: "diagnostico",
+                table: "intentos_consulta",
+                sql: "disparador IN ('AUTO', 'REPROCESO', 'MANUAL', 'SANEAMIENTO')");
+
             migrationBuilder.AddColumn<string>(
                 name: "reconsulta",
                 schema: "diagnostico",
@@ -28,6 +40,14 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Guarda del rollback del disparador (HU #14810): volver al CHECK anterior fallaría con el consumo SANEAMIENTO ya registrado.
+            migrationBuilder.Sql(@"DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM diagnostico.intentos_consulta WHERE disparador = 'SANEAMIENTO') THEN
+    RAISE EXCEPTION 'Rollback de S4_ReconsultaSaneamiento bloqueado: hay intentos de consulta con disparador SANEAMIENTO (consumo de reconsultas). Exportar y decidir con el LT antes del rollback.';
+  END IF;
+END $$;");
+
             // Guarda del rollback (patrón S1): bajar la columna borraría el resultado de las reconsultas que ya ve el cliente.
             migrationBuilder.Sql(@"DO $$
 BEGIN
@@ -45,6 +65,17 @@ END $$;");
                 name: "reconsulta",
                 schema: "diagnostico",
                 table: "saneamientos");
+
+            migrationBuilder.DropCheckConstraint(
+                name: "ck_intentos_consulta_disparador",
+                schema: "diagnostico",
+                table: "intentos_consulta");
+
+            migrationBuilder.AddCheckConstraint(
+                name: "ck_intentos_consulta_disparador",
+                schema: "diagnostico",
+                table: "intentos_consulta",
+                sql: "disparador IN ('AUTO', 'REPROCESO', 'MANUAL')");
         }
     }
 }
