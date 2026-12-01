@@ -2062,6 +2062,34 @@ internal sealed partial class ProcedureInstanceRepository(
         await db.ProcedureInstanceEvents.AddAsync(evt, ct);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Épica #14777 — SQL parametrizado sobre <c>tramites.identity_help_requests</c> (DDL 209; sin entidad EF). Solo las cabeceras con
+    /// ticket ya creado; un arreglo vacío no consulta.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<Guid, int>> GetIdentityHelpTicketIdsAsync(
+        IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requestIds);
+        if (requestIds.Count == 0)
+            return new Dictionary<Guid, int>();
+
+        var ids = requestIds.ToArray();
+        var rows = await db.Database
+            .SqlQuery<IdentityHelpTicketRow>(
+                $"SELECT id, ticket_id FROM tramites.identity_help_requests WHERE ticket_id IS NOT NULL AND id = ANY({ids})")
+            .ToListAsync(ct);
+        return rows.ToDictionary(r => r.Id, r => r.TicketId);
+    }
+
+    /// <summary>Fila de la consulta del ticket de una solicitud de ayuda (Épica #14777). Las columnas siguen la convención snake_case del contexto.</summary>
+    private sealed class IdentityHelpTicketRow
+    {
+        public Guid Id { get; set; }
+
+        public int TicketId { get; set; }
+    }
+
+    /// <inheritdoc />
     public async Task<bool> ReleasePlateReservationAsync(Guid procedureInstanceId, DateTimeOffset now, CancellationToken ct)
     {
         var detail = await db.PlateRangeDetails

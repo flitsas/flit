@@ -30,6 +30,8 @@ internal sealed class AzureDevOpsSupportCaseClient(
     ILogger<AzureDevOpsSupportCaseClient> logger) : IDrFlitSupportCaseGateway
 {
     private const string ApiVersion = "7.1";
+    // La API de comentarios de work items sigue en preview en 7.1.
+    private const string CommentsApiVersion = "7.1-preview.4";
     private const int MaxAttempts = 2;
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -97,7 +99,7 @@ internal sealed class AzureDevOpsSupportCaseClient(
         var html = BuildReproStepsHtml(ticket, uploaded.Select(u => u.FileName).ToList());
         var ops = new List<PatchOperation>
         {
-            Add("System.Title", Truncate($"{_options.TitlePrefix} {ticket.Title.Trim()}", 255)),
+            Add("System.Title", Truncate($"{(string.IsNullOrWhiteSpace(ticket.OriginPrefix) ? _options.TitlePrefix : ticket.OriginPrefix.Trim())} {ticket.Title.Trim()}", 255)),
             Add("Microsoft.VSTS.TCM.ReproSteps", html),
             Add("System.Description", html),
             Add("Custom.AffectedModule", ResolveAffectedModule(ticket.AffectedModule)),
@@ -120,6 +122,43 @@ internal sealed class AzureDevOpsSupportCaseClient(
         }
 
         return ops;
+    }
+
+    /// <summary>
+    /// Épica #14777 — comentario en el work item (<c>POST _apis/wit/workItems/{id}/comments</c>, API en preview). Mismo
+    /// transporte, reintento y PAT que la creación. Nunca lanza por el proveedor.
+    /// </summary>
+    public async Task<DrFlitCommentResult> AddCommentAsync(int workItemId, string commentHtml, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(commentHtml);
+        if (workItemId <= 0)
+            return DrFlitCommentResult.Failed("invalid_work_item");
+
+        if (string.IsNullOrWhiteSpace(_options.Pat) || string.IsNullOrWhiteSpace(_options.OrganizationUrl))
+        {
+            AzureDevOpsLog.NotConfigured(logger);
+            return DrFlitCommentResult.Failed("not_configured");
+        }
+
+        var url = new Uri($"{_options.OrganizationUrl.TrimEnd('/')}/{Uri.EscapeDataString(_options.Project)}"
+            + $"/_apis/wit/workItems/{workItemId}/comments?api-version={CommentsApiVersion}");
+        var (status, _, error) = await SendAsync(
+            () => new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(new { text = commentHtml }, JsonOptions), Encoding.UTF8, "application/json"),
+            },
+            ct).ConfigureAwait(false);
+
+        if (error is not null || status is not (HttpStatusCode.OK or HttpStatusCode.Created))
+        {
+            var code = error ?? $"http_{(int)status}";
+            AzureDevOpsLog.CommentFailed(logger, workItemId, code);
+            return DrFlitCommentResult.Failed(code);
+        }
+
+        AzureDevOpsLog.CommentAdded(logger, workItemId);
+        return DrFlitCommentResult.Ok;
     }
 
     public string DestinationName => _options.Project;
@@ -178,7 +217,7 @@ internal sealed class AzureDevOpsSupportCaseClient(
         Li("Título", E(t.Title));
         Li("Prioridad", t.Priority.ToString());
         Li("Correo", $"<a href=\"mailto:{E(t.RequesterEmail)}\">{E(t.RequesterEmail)}</a>");
-        Li("Origen", "DR. FLIT (chat de la plataforma)");
+        Li("Origen", string.IsNullOrWhiteSpace(t.OriginDescription) ? "DR. FLIT (chat de la plataforma)" : E(t.OriginDescription.Trim()));
         sb.Append("</ol></body></html>");
         return sb.ToString();
     }
@@ -331,6 +370,12 @@ internal static partial class AzureDevOpsLog
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "DR. FLIT soporte: no se pudo crear el caso en Azure DevOps ({ErrorCode})")]
     public static partial void CreateFailed(ILogger logger, string errorCode);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Soporte: comentario agregado al work item {WorkItemId}")]
+    public static partial void CommentAdded(ILogger logger, int workItemId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Soporte: no se pudo comentar el work item {WorkItemId} ({ErrorCode})")]
+    public static partial void CommentFailed(ILogger logger, int workItemId, string errorCode);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "DR. FLIT soporte: un adjunto no se pudo subir ({ErrorCode}); el caso sigue sin él")]
     public static partial void AttachmentFailed(ILogger logger, string errorCode);

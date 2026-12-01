@@ -23,4 +23,10 @@ public interface IDrFlitSupportCaseGateway
         DrFlitSupportTicket ticket,
         IReadOnlyList<DrFlitTicketAttachment> attachments,
         CancellationToken ct);
+
+    /// <summary>
+    /// Épica #14777 — agrega un comentario (HTML ya saneado por quien lo arma) a un caso ya radicado. Nunca lanza por
+    /// fallos del proveedor: los reporta en el resultado para que quien llama reintente.
+    /// </summary>
+    Task<DrFlitCommentResult> AddCommentAsync(int workItemId, string commentHtml, CancellationToken ct);
 }

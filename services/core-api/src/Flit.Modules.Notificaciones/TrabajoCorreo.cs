@@ -17,7 +17,8 @@ public sealed record TrabajoCorreo(
     IReadOnlyList<string>? CopiaOculta = null,
     string? RemitenteNombre = null,
     string? Tema = null,
-    int? TemaVersion = null)
+    int? TemaVersion = null,
+    string? RemitenteEmail = null)
 {
     public const string Tipo = "notificaciones.email.send";
 
@@ -39,7 +40,8 @@ public sealed record TrabajoCorreo(
             mensaje.BccEmails.Count == 0 ? null : mensaje.BccEmails,
             mensaje.SenderDisplayName,
             mensaje.ThemeKind,
-            mensaje.ThemeVersion);
+            mensaje.ThemeVersion,
+            mensaje.SenderEmail);
     }
 
     public CanalCorreo CanalCorreo => string.Equals(Canal, CanalCorreoCodigos.EmpresaApi, StringComparison.Ordinal)
@@ -54,5 +56,6 @@ public sealed record TrabajoCorreo(
             SenderDisplayName = RemitenteNombre,
             ThemeKind = Tema,
             ThemeVersion = TemaVersion,
+            SenderEmail = RemitenteEmail,
         };
 }
