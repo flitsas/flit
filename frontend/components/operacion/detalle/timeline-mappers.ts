@@ -93,6 +93,8 @@ export function mapModificacionesToTimelineNodes(
     const nombre = m.changedByName?.trim() ?? '';
     const sistema = nombre === '' || nombre.startsWith('Sistema');
     const titulo = esEstado ? estadoLabel(m.nuevo) : m.etiqueta;
+    // Bug #14820 — el motivo del paso de estado se muestra igual que en el historial (hitoLabel).
+    const motivo = esEstado ? (m.motivo?.trim() ?? '') : '';
     return {
       label: titulo,
       color: esEstado ? estadoChipStyle(m.nuevo).accent : BLUE,
@@ -103,9 +105,7 @@ export function mapModificacionesToTimelineNodes(
         rol: sistema ? 'Sistema' : 'Gestor',
         fecha: formatFechaHora(m.changedAt),
         extra: esEstado
-          ? anterior === '—'
-            ? titulo
-            : `${titulo} desde ${anterior}`
+          ? `${anterior === '—' ? titulo : `${titulo} desde ${anterior}`}${motivo ? ` (${motivo})` : ''}`
           : anterior === '—'
             ? nuevo
             : `${anterior} → ${nuevo}`,
