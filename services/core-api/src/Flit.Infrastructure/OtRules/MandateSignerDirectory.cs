@@ -62,12 +62,15 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
     private readonly FlitDbContext _context;
     private readonly ITransitOfficeOperationalStatusReader _otStatus;
     private readonly IdentityVigenciaPorDocumentoResolver _identityResolver;
+    private readonly TimeProvider _clock;
 
     public MandateSignerDirectory(
         FlitDbContext context,
         ITransitOfficeOperationalStatusReader otStatus,
-        IdentityVigenciaPorDocumentoResolver identityResolver)
+        IdentityVigenciaPorDocumentoResolver identityResolver,
+        TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _otStatus = otStatus ?? throw new ArgumentNullException(nameof(otStatus));
         _identityResolver = identityResolver ?? throw new ArgumentNullException(nameof(identityResolver));
@@ -156,7 +159,10 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             // HU #13129 — Persona jurídica y Formato en blanco no tienen identidad que resolver.
             signers.Where(s => s.SignerModel == "natural" && !string.IsNullOrWhiteSpace(s.DocumentNumber))
                 .DistinctBy(s => s.Id)
-                .Select(s => (s.Id, s.DocumentType, s.DocumentNumber!)).ToList(),
+                .Select(s => (s.Id, s.DocumentType, s.DocumentNumber!,
+                    MandatarioIdentidadRango.FinDeIdentidad(
+                        s.SignerModel, s.SignatureMethod, s.SignatureVaultId is not null, s.ValidityKind, s.ValidTo)))
+                .ToList(),
             cancellationToken).ConfigureAwait(false);
         var vigentes = identidades.Where(kv => kv.Value.Vigente).ToDictionary(kv => kv.Key, kv => kv.Value);
 
@@ -168,7 +174,7 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             .ConfigureAwait(false);
         var firmanAMano = fisicos.ToHashSet();
 
-        var today = ColombiaTime.Today(TimeProvider.System);
+        var today = ColombiaTime.Today(_clock);
 
         return
         [
@@ -231,7 +237,10 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
         var identidades = await LoadIdentitiesAsync(
             signer.TransitOfficeId,
             signer.SignerModel == "natural" && !string.IsNullOrWhiteSpace(signer.DocumentNumber)
-                ? [(signer.Id, signer.DocumentType, signer.DocumentNumber)]
+                ? [(signer.Id, signer.DocumentType, signer.DocumentNumber,
+                    MandatarioIdentidadRango.FinDeIdentidad(
+                        signer.SignerModel, signer.SignatureMethod, signer.SignatureVaultId is not null,
+                        signer.ValidityKind, signer.ValidTo))]
                 : [],
             cancellationToken).ConfigureAwait(false);
 
@@ -239,7 +248,7 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
         var vigente = identidad?.Vigente == true ? identidad : null;
         var firma = EvaluarFirma(
             signer.SignerModel, signer.SignatureMethod, signer.IsActive, signer.ValidityKind, signer.ValidFrom,
-            signer.ValidTo, signer.SignatureVaultId, identidad, ColombiaTime.Today(TimeProvider.System));
+            signer.ValidTo, signer.SignatureVaultId, identidad, ColombiaTime.Today(_clock));
 
         return new MandateSignerCandidate(
             signer.Id, signer.FullName, signer.DocumentNumber ?? string.Empty, signer.UserId, vigente is not null,
@@ -329,6 +338,7 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             IdentityVigenciaEstados.AprobadaVigente => AdminIdentityVigencia.Valid,
             IdentityVigenciaEstados.EnCurso => AdminIdentityVigencia.Pending,
             IdentityVigenciaEstados.Vencida => AdminIdentityVigencia.Expired,
+            IdentityVigenciaEstados.IdentidadVencida => AdminIdentityVigencia.IdentityExpired,
             _ => AdminIdentityVigencia.None,
         };
         return MandateSignerFirmaValidez.Evaluar(
@@ -342,7 +352,7 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
     /// </summary>
     private async Task<Dictionary<Guid, IdentidadResuelta>> LoadIdentitiesAsync(
         Guid transitOfficeId,
-        List<(Guid Id, string DocumentType, string DocumentNumber)> signers,
+        List<(Guid Id, string DocumentType, string DocumentNumber, DateOnly? FinIdentidad)> signers,
         CancellationToken cancellationToken)
     {
         var map = new Dictionary<Guid, IdentidadResuelta>();
@@ -351,11 +361,12 @@ internal sealed class MandateSignerDirectory : IMandateSignerDirectory
             return map;
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         // HU #13247 — solo la validación propia del mandatario (party_role mandatario + su ficha) cuenta.
+        // HU #14788 — FinIdentidad: fin del rango actual cuando la identidad vence con él (null = sin fin).
         var resueltos = await _identityResolver.ResolveMandatariosAsync(
             [.. signers.Select(s => new IdentityVigenciaPorDocumentoResolver.MandatarioIdentityRef(
-                s.Id, s.DocumentType, s.DocumentNumber))],
+                s.Id, s.DocumentType, s.DocumentNumber, s.FinIdentidad))],
             now,
             cancellationToken).ConfigureAwait(false);
 

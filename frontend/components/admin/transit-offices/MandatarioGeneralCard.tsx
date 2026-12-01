@@ -38,7 +38,7 @@ export function MandatarioGeneralCard({
 }) {
   const hay = Boolean(nombre?.trim());
   const natural = signer ? modeloDe(signer) === "natural" : false;
-  const validacion = signer && requiereValidacionPropia(signer) ? presentarValidacion(signer.identityStatus) : null;
+  const validacion = signer && requiereValidacionPropia(signer) ? presentarValidacion(signer.identityStatus, signer.identityValidUntil) : null;
 
   return (
     <section

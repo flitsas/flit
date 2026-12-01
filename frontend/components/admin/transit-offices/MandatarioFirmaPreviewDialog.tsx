@@ -12,7 +12,7 @@ import {
   type TipoFirmaMandatario,
 } from "@/lib/plataforma/mandatario-firma";
 
-import { formatFechaHora } from "@/lib/format/date";
+import { formatFechaCalendario } from "@/lib/format/date";
 export function MandatarioFirmaPreviewDialog({
 
   signer,
@@ -41,7 +41,7 @@ export function MandatarioFirmaPreviewDialog({
         {signer.identityStatus === "valid" && signer.identityValidUntil ? (
           <Field
             label="Identidad vigente hasta"
-            value={formatFechaHora(new Date(signer.identityValidUntil))}
+            value={formatFechaCalendario(signer.identityValidUntil)}
           />
         ) : null}
       </dl>
@@ -81,6 +81,8 @@ function textoPreview(tipo: TipoFirmaMandatario): string {
       return "El contrato estampa el sello de la validación de identidad vigente.";
     case "identidad_pendiente":
       return "La validación de identidad está en curso. Cuando quede vigente, el contrato estampará el sello.";
+    case "identidad_vencida":
+      return "La identidad venció con el rango de vigencia. Amplía el rango para que el contrato vuelva a estampar el sello; mientras tanto el recuadro del mandatario queda en blanco (Sin firmar).";
     case "identidad_sin_validar":
       return "La persona aún no completa su validación de identidad. Hasta entonces el recuadro del mandatario queda en blanco (Sin firmar).";
     default:

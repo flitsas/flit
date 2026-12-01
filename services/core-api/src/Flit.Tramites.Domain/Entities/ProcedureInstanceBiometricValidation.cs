@@ -1003,6 +1003,13 @@ public static class IdentityVigenciaEstados
 
     /// <summary>Aprobada pero fuera de ventana, o expirada explícitamente.</summary>
     public const string Vencida = "vencida";
+
+    /// <summary>
+    /// HU #14788 — SOLO del mandatario: la validación fue aprobada pero la vigencia por rango del mandatario ya terminó, así que la
+    /// identidad deja de contar hasta que se amplíe el rango (no hay nada que renovar). Distinta de <see cref="Vencida"/>
+    /// (aprobada fuera de la ventana de 30 días, rechazada o expirada ⇒ se renueva con otra validación).
+    /// </summary>
+    public const string IdentidadVencida = "identidad_vencida";
 }
 
 /// <summary>
