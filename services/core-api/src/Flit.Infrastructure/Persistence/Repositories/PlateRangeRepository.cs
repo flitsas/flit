@@ -711,6 +711,16 @@ internal sealed class PlateRangeRepository : IPlateRangeRepository
         CancellationToken cancellationToken)
     {
         var relational = _context.Database.IsRelational();
+
+        // Flush acotado: con row_security=off el SaveChanges del traspaso escribiría TODO lo pendiente del
+        // contexto sin RLS. Este método solo se alcanza desde ReserveOutOfRangePlateAsync, que no deja
+        // cambios sin guardar, pero si un llamador futuro los dejara se falla cerrado (no se traspasa)
+        // en vez de escribirlos con la RLS apagada.
+        if (_context.ChangeTracker.HasChanges())
+        {
+            return false;
+        }
+
         if (relational)
         {
             await _context.Database
@@ -735,42 +745,79 @@ internal sealed class PlateRangeRepository : IPlateRangeRepository
                 return false;
             }
 
+            // El rango DEBE existir y ser ad-hoc: de 1 placa, sin otros detalles y creado por
+            // ReserveOutOfRangePlateAsync, que lo marca con EditableUntil = CreatedAt (los de la consola de
+            // rangos nacen con ventana de edición futura). Sin esa marca un rango real de 1 placa de la otra
+            // compañía podría arrebatársele.
             var range = await _context.PlateRanges
                 .FirstOrDefaultAsync(r => r.Id == row.PlateRangeId, cancellationToken)
                 .ConfigureAwait(false);
-            if (range is not null)
+            if (range is null
+                || range.RangeFrom != range.RangeTo
+                || range.EditableUntil > range.CreatedAt + AdHocRangeTolerance
+                || await _context.PlateRangeDetails
+                    .AnyAsync(d => d.PlateRangeId == range.Id && d.Id != row.Id, cancellationToken)
+                    .ConfigureAwait(false))
             {
-                var isAdHoc = range.RangeFrom == range.RangeTo
-                    && !await _context.PlateRangeDetails
-                        .AnyAsync(d => d.PlateRangeId == range.Id && d.Id != row.Id, cancellationToken)
-                        .ConfigureAwait(false);
-                if (!isAdHoc)
-                {
-                    return false;
-                }
-
-                range.TenantId = companyTenantId;
+                return false;
             }
 
+            range.TenantId = companyTenantId;
             row.TenantId = companyTenantId;
             row.State = PlateState.Preasignada;
             row.ProcedureInstanceId = procedureInstanceId;
             row.ReservedAt = now;
             row.UsedAt = null;
             row.UpdatedAt = now;
-            await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (DbUpdateException)
+            {
+                // Incluye DbUpdateConcurrencyException (RowVersion) cuando dos reservas compiten por la
+                // misma placa: el perdedor recibe un fallo controlado, no un 500. EF Core usa savepoint
+                // automático en SaveChanges dentro de una transacción de usuario, así que la transacción
+                // de Postgres no queda abortada. Se sueltan las entidades para que un SaveChanges
+                // posterior del llamador no reintente el traspaso fallido.
+                _context.Entry(row).State = EntityState.Detached;
+                _context.Entry(range).State = EntityState.Detached;
+                return false;
+            }
+
             return true;
         }
         finally
         {
             if (relational)
             {
-                await _context.Database
-                    .ExecuteSqlRawAsync("SET LOCAL row_security = on", cancellationToken)
-                    .ConfigureAwait(false);
+                await RestoreRowSecurityAsync().ConfigureAwait(false);
             }
         }
     }
+
+    // Tolerancia con la que se reconoce un rango ad-hoc (EditableUntil = CreatedAt = now al crearlo).
+    private static readonly TimeSpan AdHocRangeTolerance = TimeSpan.FromSeconds(1);
+
+    // Reactiva la RLS con CancellationToken.None: si la operación se canceló, el reset debe correr igual.
+    // Si la transacción quedó abortada el reset falla; se traga ese fallo (y no se relanza) para NO
+    // enmascarar la excepción original que viaja por el finally. Es seguro: SET LOCAL solo vive hasta el
+    // fin de la transacción, y una transacción abortada termina en rollback, que lo revierte igual.
+#pragma warning disable CA1031 // Se traga a propósito: ver comentario.
+    private async Task RestoreRowSecurityAsync()
+    {
+        try
+        {
+            await _context.Database
+                .ExecuteSqlRawAsync("SET LOCAL row_security = on", CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // intencionalmente vacío: ver comentario del método.
+        }
+    }
+#pragma warning restore CA1031
 
     // ¿La placa ya está en el inventario del OT, sin importar la compañía dueña? Es la pregunta que
     // responde el índice uq_plate_range_details_office_plate, así que debe evaluarse igual que él:
@@ -800,9 +847,7 @@ internal sealed class PlateRangeRepository : IPlateRangeRepository
         }
         finally
         {
-            await _context.Database
-                .ExecuteSqlRawAsync("SET LOCAL row_security = on", cancellationToken)
-                .ConfigureAwait(false);
+            await RestoreRowSecurityAsync().ConfigureAwait(false);
         }
     }
 
