@@ -1760,6 +1760,10 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         var companias = userIds.Count > 0
             ? await LoadUserCompaniasAsync(userIds, ct).ConfigureAwait(false)
             : new Dictionary<Guid, string>();
+        // Bug #14820 — correo de quien hizo cada cambio de dato de la bitácora del OT.
+        var emails = userIds.Count > 0
+            ? await LoadUserEmailsAsync(userIds, ct).ConfigureAwait(false)
+            : new Dictionary<Guid, string>();
 
         var dataMods = sinEstadoDuplicado.Select(p =>
         {
@@ -1774,6 +1778,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 ChangedAt = p.ChangedAt,
                 ActorNombre = StatusHistoryModificacionLectura.NombreActor(p.Campo, p.CreatedBy, nombre),
                 ActorCompania = StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
+                ActorEmail = p.CreatedBy is { } uid3 && emails.TryGetValue(uid3, out var em) ? em : null,
                 Documento = p.Documento is { } d
                     ? new OtDocumentoActualizado
                     {

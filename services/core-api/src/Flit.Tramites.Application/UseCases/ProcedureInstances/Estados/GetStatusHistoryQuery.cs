@@ -114,7 +114,8 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                     // HU #14180 — consulta RUNT e identidad sin usuario: nombre de sistema, compañía vacía.
                     StatusHistoryModificacionLectura.NombreActor(m.Campo, m.ChangedByUserId, m.ChangedByName),
                     StatusHistoryModificacionLectura.CompaniaActor(m.Campo, m.ChangedByUserId, m.ChangedByCompania),
-                    m.Documento))
+                    m.Documento,
+                    ChangedByEmail: m.ChangedByEmail))
                 .ToList()
             : new List<StatusHistoryModificationDto>();
         var modTotal = modsResult?.Total ?? 0;
