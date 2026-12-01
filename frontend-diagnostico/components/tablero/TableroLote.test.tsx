@@ -148,6 +148,35 @@ describe("/diagnosticos/{id} — HU #14562 AC25: progreso del lote", () => {
   });
 });
 
+describe("/diagnosticos/{id} — HU #14806: contador de consultas debajo del estado global", () => {
+  const AVANCE = `GET /diagnosticos/${ID}/avance`;
+  const enCurso = {
+    estado: "EN_PROCESO",
+    en_vivo: true,
+    terminado: false,
+    celdas: { total: 12, realizadas: 4, faltantes: 8, pendientes: 6, en_curso: 2, completadas: 3, error: 1, na: 0 },
+    estimado: [{ fuente: "RUNT", consultas: 3 }],
+  };
+
+  it("AC1/AC2: pinta realizadas, total, faltantes, la barra y el estimado dentro del avance del lote", async () => {
+    const api = await montar({ [GRILLA]: () => Response.json(grilla()), [AVANCE]: () => Response.json(enCurso) });
+    const avance = screen.getByRole("region", { name: "Avance del lote" });
+    const contador = within(avance).getByRole("region", { name: "Consultas del diagnóstico" });
+    expect(within(contador).getByRole("progressbar", { name: "Consultas realizadas" })).toHaveAttribute("aria-valuenow", "4");
+    expect(within(contador).getAllByText("4 de 12 consultas realizadas · faltan 8").length).toBeGreaterThan(0);
+    expect(within(avance).getByRole("region", { name: "Estimado de consultas" })).toBeInTheDocument();
+    // El contador va después del estado global (debajo de él en la tarjeta).
+    expect(estadoGlobal().compareDocumentPosition(contador) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(llamadas(api, "GET", `/diagnosticos/${ID}/avance`)).toHaveLength(1);
+  });
+
+  it("sin la lectura del avance (404) el tablero se pinta igual, sin contador", async () => {
+    await montar({ [GRILLA]: () => Response.json(grilla()) });
+    expect(estadoGlobal()).toHaveTextContent("En proceso");
+    expect(screen.queryByRole("region", { name: "Consultas del diagnóstico" })).not.toBeInTheDocument();
+  });
+});
+
 describe("/diagnosticos/{id} — AC2: se actualiza sola sin recargar", () => {
   it("a los 3 s pide solo los cambios desde su versión y pinta la celda que cambió", async () => {
     const cambio = grilla({ version: 13, vehiculos: [vehiculo(3, [celda(3, "RUNT", "COMPLETADO", { version: 13 })])] });
