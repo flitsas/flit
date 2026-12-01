@@ -195,7 +195,8 @@ function TablaArreglo({ nombre, items }: { nombre: string; items: Objeto[] }) {
   const filas = items.map((item) => new Map(m.campos(item, nombre === CHEQUEOS)));
   const columnas: string[] = [];
   for (const fila of filas) for (const clave of fila.keys()) if (!columnas.includes(clave)) columnas.push(clave);
-  const paginacion = usePaginacionLocal(filas, "diagnostico.detalle.respuesta");
+  // Clave por lista (el nombre del campo): el tamaño elegido en una tabla de la respuesta no se aplica a las otras.
+  const paginacion = usePaginacionLocal(filas, `diagnostico.detalle.respuesta.${nombre}`);
   const etiqueta = m.etiqueta(nombre);
   return (
     <>

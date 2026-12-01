@@ -82,9 +82,19 @@ function Consultado({ en }: { en?: string | null }) {
 }
 
 /** Tabla simple que pasa a tarjetas por debajo de 1024 px (recetas TABLA_MOVIL_*), dentro de la región desplazable. */
-function TablaSimple({ nombre, columnas, filas }: { nombre: string; columnas: { titulo: string; derecha?: boolean }[]; filas: ReactNode[][] }) {
-  // HU #14807: comparendos (hasta 100) y vigencias se paginan en el cliente.
-  const paginacion = usePaginacionLocal(filas, "diagnostico.saneamiento.deuda");
+function TablaSimple({
+  clave,
+  nombre,
+  columnas,
+  filas,
+}: {
+  clave: string;
+  nombre: string;
+  columnas: { titulo: string; derecha?: boolean }[];
+  filas: ReactNode[][];
+}) {
+  // HU #14807: comparendos (hasta 100) y vigencias se paginan en el cliente, cada tabla con su clave (su propio tamaño).
+  const paginacion = usePaginacionLocal(filas, clave);
   return (
     <>
       <RegionDesplazable nombre={nombre} className={CONTENEDOR_TABLA_CLS}>
@@ -132,6 +142,7 @@ function ContenidoSimit({ fuente, rotulo }: { fuente: FuenteDeudaSimit; rotulo: 
       {items.length > 0 && <ListaDefinicion items={items} columnas={2} />}
       {comparendos.length > 0 && (
         <TablaSimple
+          clave="diagnostico.saneamiento.deuda.comparendos"
           nombre={`Comparendos de ${rotulo}`}
           columnas={[{ titulo: "Número" }, { titulo: "Fecha" }, { titulo: "Valor", derecha: true }, { titulo: "Estado" }]}
           // S17: el valor va tal como llega, sin sumar ni convertir; no hay fila de total.
@@ -159,6 +170,7 @@ function ContenidoImpuesto({ fuente }: { fuente: FuenteDeudaImpuesto }) {
       {typeof fuente.monto_total === "number" && <p className="text-sm font-semibold text-flit-primary">{`Total pendiente: ${pesos(fuente.monto_total)}`}</p>}
       {vigencias.length > 0 && (
         <TablaSimple
+          clave="diagnostico.saneamiento.deuda.vigencias"
           nombre="Vigencias del impuesto"
           columnas={[{ titulo: "Año" }, { titulo: "Valor", derecha: true }, { titulo: "Pagada" }]}
           filas={vigencias.map((v) => [String(v.anio), pesos(v.valor), v.pagada ? "Sí" : "No"])}
