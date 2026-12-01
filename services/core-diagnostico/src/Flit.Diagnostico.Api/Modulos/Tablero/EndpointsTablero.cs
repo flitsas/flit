@@ -16,7 +16,7 @@ namespace Flit.Diagnostico.Api.Modulos.Tablero;
 /// <item><c>GET /diagnosticos/{id}/vehiculos/{vid}/consultas/{fuente}</c>: detalle normalizado de una celda con los documentos
 /// de persona enmascarados (<see cref="DetalleCelda"/>, HU #13798).</item>
 /// <item><c>GET /diagnosticos/{id}/avance</c>: avance de celdas del lote con una consulta agregada por estado
-/// (<see cref="AvanceCeldas"/>, HU #14805); sondeo en vivo, sin caché.</item>
+/// (<see cref="AvanceCeldas"/>, HU #14805); sondeo en vivo, sin caché. El estimado solo con <c>?estimado=true</c>.</item>
 /// </list>
 /// Ningún endpoint edita el estado a mano: COMPLETADO lo pone el procesador (<see cref="RecalculadorEstado"/>).
 /// </summary>
@@ -62,8 +62,8 @@ internal static class EndpointsTablero
     private static async Task<IResult> Historial(Guid id, HistorialLote historial, CancellationToken ct) =>
         Results.Ok(await historial.ObtenerAsync(id, ct).ConfigureAwait(false));
 
-    private static async Task<IResult> Avance(Guid id, AvanceCeldas avance, CancellationToken ct) =>
-        Results.Ok(await avance.ObtenerAsync(id, ct).ConfigureAwait(false));
+    private static async Task<IResult> Avance(Guid id, bool? estimado, AvanceCeldas avance, CancellationToken ct) =>
+        Results.Ok(await avance.ObtenerAsync(id, estimado == true, ct).ConfigureAwait(false));
 
     private static async Task<IResult> Detalle(Guid id, Guid vid, string fuente, DetalleCelda detalle, CancellationToken ct) =>
         Results.Ok(await detalle.ObtenerAsync(id, vid, fuente, ct).ConfigureAwait(false));

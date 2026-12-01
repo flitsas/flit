@@ -407,6 +407,10 @@ public sealed class OpenApiDiagnosticoContratoTests
         var requeridos = esquema.Split('\n').First(l => l.TrimStart().StartsWith("required:", StringComparison.Ordinal));
         requeridos.Should().NotContain("estimado", "estimado se omite salvo con ANTES_DE_LANZAR");
         Bloque("ConteoCeldas:", sangria: 4).Should().Contain("required: [total, realizadas, faltantes, pendientes, en_curso, completadas, error, na]");
+
+        // Contrato v3 (tanda de correcciones de la épica #14776): el estimado solo se calcula con ?estimado=true.
+        avance.Should().Contain("- name: estimado").And.Contain("in: query").And.Contain("type: boolean").And.Contain("default: false");
+        info.Should().Contain("/avance solo calcula el estimado con ?estimado=true");
     }
 
     // HU #14812 (F#14804, ADR-0096) — 1.8.0: GET/PUT /preferencias/excel-columnas con el permiso de la descarga, el esquema
