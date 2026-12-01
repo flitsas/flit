@@ -2741,6 +2741,8 @@ export interface StatusHistoryModification {
   changedByCompania: string | null;
   /** Bug #14604 — solo en «documento actualizado por el administrador»: adjuntos nuevo y anterior. */
   documento?: DocumentoActualizado | null;
+  /** Bug #14820 — motivo del paso de estado; null en el resto de modificaciones. */
+  motivo?: string | null;
 }
 
 /** Bug #14604 — documento que el administrador actualizó; los ids son adjuntos del mismo trámite. */

@@ -202,6 +202,8 @@ public sealed class OtClientProcedureModificacionResponse
     public string? ActorCompania { get; init; }
     /// <summary>Bug #14604 — adjuntos nuevo y anterior de «documento actualizado por el administrador».</summary>
     public OtDocumentoActualizado? Documento { get; init; }
+    /// <summary>Bug #14820 — motivo del paso de estado; null en el resto de modificaciones.</summary>
+    public string? Motivo { get; init; }
 }
 
 public sealed class RejectOtClientProcedureRequest
@@ -296,6 +298,7 @@ internal static class OtClientProcedureMapper
                 ActorNombre = m.ActorNombre,
                 ActorCompania = m.ActorCompania,
                 Documento = m.Documento,
+                Motivo = m.Motivo,
             }).ToList(),
             Placa = procedure.Placa,
             Vin = procedure.Vin,

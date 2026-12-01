@@ -235,6 +235,8 @@ export interface OtClientProcedureModificacion {
   actorCompania?: string | null;
   /** Bug #14604 — adjuntos nuevo y anterior de «documento actualizado por el administrador». */
   documento?: DocumentoActualizado | null;
+  /** Bug #14820 — motivo del paso de estado; null en el resto de modificaciones. */
+  motivo?: string | null;
 }
 
 export interface OtClientProcedurePagedResult {
