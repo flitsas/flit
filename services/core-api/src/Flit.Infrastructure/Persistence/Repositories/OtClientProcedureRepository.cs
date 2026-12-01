@@ -1359,10 +1359,24 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 entity.UpdatedAt = now;
                 entity.UpdatedBy = resolvedChangedBy;
 
-                // AC1 — el FUR/certificados vigentes quedan como históricos: visibles, no borrados. La
-                // placa se libera SIN tocar plate_range_details: 'revocado' ya está en
-                // EstadosQueLiberanPlaca, y FindProcedureHoldingPlateAsync (el chequeo real de "una
-                // placa no puede estar viva en dos trámites") filtra por ese conjunto.
+                // AC1 — el FUR/certificados vigentes quedan como históricos: visibles, no borrados.
+                // Bug #14795 — la placa se libera también en el inventario: la fila del trámite
+                // (utilizada al aprobar, o preasignada) vuelve a 'disponible' y se desvincula, para que
+                // pueda asignarse a otro trámite. FindProcedureHoldingPlateAsync ya ignora 'revocado'.
+                var plateRows = await _context.PlateRangeDetails
+                    .Where(d => d.ProcedureInstanceId == procedureInstanceId
+                        && (d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Utilizada
+                            || d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada))
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                foreach (var row in plateRows)
+                {
+                    row.State = Flit.Admin.Domain.PlatePreassign.PlateState.Disponible;
+                    row.ProcedureInstanceId = null;
+                    row.ReservedAt = null;
+                    row.UpdatedAt = now;
+                }
+
                 var attachments = await _context.ProcedureInstanceAttachments
                     .Where(a => a.ProcedureInstanceId == procedureInstanceId && !a.IsHistorico)
                     .ToListAsync(cancellationToken)
@@ -2145,7 +2159,11 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 .Where(p => p.Id != excludedProcedureInstanceId
                     && p.DeletedAt == null
                     && p.Plate == normalized
-                    && !TramiteEstado.EstadosQueLiberanPlaca.Contains(p.Status))
+                    && !TramiteEstado.EstadosQueLiberanPlaca.Contains(p.Status)
+                    // Bug #14795 — un trámite en 'preasignacion' está ESPERANDO placa: el valor que
+                    // conserva es residuo de «Liberar placa» (HU #12077 lo deja a propósito en el
+                    // expediente) y ya no la retiene; si no, el OT no podría reasignarla.
+                    && p.Status != TramiteEstado.Preasignacion)
                 .OrderBy(p => p.CreatedAt)
                 .Select(p => new PlateHolder(p.Id, p.ReferenceNumber, p.Status, p.TenantId))
                 .FirstOrDefaultAsync(cancellationToken),
