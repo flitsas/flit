@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Flit.Diagnostico.Api.Infraestructura.Excel;
+using Flit.Diagnostico.Api.Modulos.Preferencias;
 using Flit.Diagnostico.Api.Modulos.Tablero;
 using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Api.Persistence;
@@ -41,10 +43,10 @@ internal sealed record DatosTecnicosVehiculo(string? Marca, string? Linea, int? 
 /// <code>
 /// var hojas = ExcelLote.Hojas(contenido, tecnicos, estimado);
 /// var bytes = TabularWorkbookWriter.Write(hojas);
-/// var nombre = ExcelLote.NombreArchivo(contenido.Encabezado.DiagnosticoId); // diagnostico-0192ab34.xlsx
+/// var nombre = ExcelLote.NombreArchivo("Flota/Norte: 2026?", id); // Flota Norte 2026.xlsx (HU #14813)
 /// </code>
 /// </example>
-internal static class ExcelLote
+internal static partial class ExcelLote
 {
     /// <summary>
     /// Versión del diseño: entra en la huella (súbela al cambiar hojas, columnas o cómo se pinta una celda). 2 = monto de impuesto null no
@@ -99,8 +101,81 @@ internal static class ExcelLote
 
     private static readonly NumberFormatInfo Miles = new() { NumberGroupSeparator = ".", NumberGroupSizes = [3] };
 
-    /// <summary><c>diagnostico-{8 primeros del id}.xlsx</c>.</summary>
+    /// <summary>Máximo de caracteres del nombre del archivo sin la extensión (HU #14813, diseño F#14804 §D).</summary>
+    public const int MaximoNombre = 100;
+
+    private static readonly HashSet<string> Reservados = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    /// <summary><c>diagnostico-{8 primeros del id}.xlsx</c>: el respaldo cuando el nombre del lote queda vacío.</summary>
     public static string NombreArchivo(Guid diagnosticoId) => $"diagnostico-{diagnosticoId.ToString()[..8]}.xlsx";
+
+    /// <summary>
+    /// HU #14813 (ADR-0096, D1): el nombre del lote como nombre del archivo. NFC; controles C0/C1, U+007F, marcas bidi y
+    /// <c>\ / : * ? " &lt; &gt; |</c> a espacio; espacios repetidos a uno; sin puntos ni espacios finales ni puntos iniciales; un nombre
+    /// reservado de Windows lleva el prefijo <c>diagnostico-</c>; máximo <see cref="MaximoNombre"/> caracteres sin partir un par
+    /// sustituto; luego <c>.xlsx</c>. Vacío tras normalizar → <see cref="NombreArchivo(Guid)"/>.
+    /// </summary>
+    public static string NombreArchivo(string? nombre, Guid diagnosticoId)
+    {
+        var limpio = Limpiar(nombre);
+        if (limpio.Length > MaximoNombre)
+            limpio = Limpiar(limpio[..(char.IsHighSurrogate(limpio[MaximoNombre - 1]) ? MaximoNombre - 1 : MaximoNombre)]);
+        if (limpio.Length == 0)
+            return NombreArchivo(diagnosticoId);
+        return (Reservados.Contains(limpio) ? "diagnostico-" + limpio : limpio) + ".xlsx";
+    }
+
+    private static string Limpiar(string? nombre)
+    {
+        if (string.IsNullOrEmpty(nombre))
+            return string.Empty;
+        var texto = new StringBuilder(nombre.Length);
+        foreach (var c in nombre.Normalize(NormalizationForm.FormC))
+            texto.Append(Prohibido(c) ? ' ' : c);
+        var colapsado = Espacios().Replace(texto.ToString(), " ").Trim();
+        return colapsado.TrimEnd('.', ' ').TrimStart('.', ' ');
+    }
+
+    private static bool Prohibido(char c) =>
+        c <= '\u001F' || c is >= '\u007F' and <= '\u009F' || c is '\u200E' or '\u200F' || c is >= '\u202A' and <= '\u202E'
+        || c is >= '\u2066' and <= '\u2069' || c is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|';
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Espacios();
+
+    /// <summary>
+    /// HU #14813 (ADR-0096, B1): las mismas hojas con «Vehículos» reducida a las columnas cuyos códigos están en
+    /// <paramref name="codigos"/>, en el orden de la hoja (el del catálogo). «Diagnóstico» y «Consultas» no cambian. No toca la huella:
+    /// el libro proyectado no es evidencia.
+    /// </summary>
+    public static IReadOnlyList<Hoja> Proyectar(IReadOnlyList<Hoja> hojas, IReadOnlySet<string> codigos)
+    {
+        ArgumentNullException.ThrowIfNull(hojas);
+        ArgumentNullException.ThrowIfNull(codigos);
+        return [.. hojas.Select(h => h.Name == HojaVehiculos ? Proyectar(h, Indices(h, codigos)) : h)];
+    }
+
+    /// <summary>Índices de las columnas de <paramref name="hoja"/> cuyos códigos están en <paramref name="codigos"/>.</summary>
+    public static IReadOnlyList<int> Indices(Hoja hoja, IReadOnlySet<string> codigos)
+    {
+        ArgumentNullException.ThrowIfNull(hoja);
+        ArgumentNullException.ThrowIfNull(codigos);
+        return
+        [
+            .. hoja.Columns.Select((c, i) => (Codigo: ColumnasExcel.CodigoDe(c.Header), Indice: i))
+                .Where(p => p.Codigo is not null && codigos.Contains(p.Codigo)).Select(p => p.Indice),
+        ];
+    }
+
+    private static Hoja Proyectar(Hoja hoja, IReadOnlyList<int> indices) => hoja with
+    {
+        Columns = [.. indices.Select(i => hoja.Columns[i])],
+        Rows = [.. hoja.Rows.Select(fila => (IReadOnlyList<Celda>)[.. indices.Select(i => i < fila.Count ? fila[i] : Celda.Empty)])],
+    };
 
     /// <summary>Las hojas del libro, en el orden «Vehículos», «Diagnóstico» y (si aplica) «Consultas».</summary>
     public static IReadOnlyList<Hoja> Hojas(
@@ -492,20 +567,42 @@ internal static class ExcelLote
 /// el estado del lote y la <see cref="ExcelLote.FirmaHuella"/> de lo que muestra, sin datos en claro) y registro de <see cref="ServicioEvidencias"/> (tipo XLSX,
 /// sin vehículo): misma huella → los bytes guardados; si cambió algo, genera uno nuevo e invalida el anterior.
 /// </summary>
-internal sealed class DescargaExcelLote(DiagnosticoDb db, UsuarioActual usuario, LectorContenidoReporte lector, ServicioEvidencias evidencias)
+internal sealed class DescargaExcelLote(
+    DiagnosticoDb db, UsuarioActual usuario, LectorContenidoReporte lector, ServicioEvidencias evidencias, ServicioPreferenciaColumnas preferencias)
 {
     public const string CodigoLoteSinLanzar = "LOTE_SIN_LANZAR";
 
-    public async Task<ArchivoGenerado> ObtenerAsync(Guid diagnosticoId, CancellationToken ct)
+    /// <summary>
+    /// HU #14813: <paramref name="columnas"/> son los códigos separados por coma del parámetro <c>columnas</c> (null si no vino: entonces
+    /// la preferencia del usuario y, sin ella, todas). Después del 404 y del 409: 400 si no hay columnas o alguna es desconocida
+    /// (<see cref="ServicioPreferenciaColumnas.Validar"/>) o si ninguna es del alcance del lote. Todas las del alcance → la evidencia de
+    /// siempre (mismos bytes); un subconjunto → libro al vuelo con <see cref="ExcelLote.Proyectar"/>, sin guardarlo. El nombre es el del
+    /// lote (<see cref="ExcelLote.NombreArchivo(string, Guid)"/>).
+    /// </summary>
+    public async Task<ArchivoGenerado> ObtenerAsync(Guid diagnosticoId, string? columnas, CancellationToken ct)
     {
         var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, diagnosticoId, seguir: false, ct).ConfigureAwait(false);
         if (cabecera.Estado == EstadoDiagnostico.Creado)
             throw ReglaException.Conflicto(CodigoLoteSinLanzar, "El diagnóstico todavía no se ha lanzado: su Excel sale cuando empiecen las consultas.");
 
+        var pedidas = columnas is null
+            ? await preferencias.SeleccionAsync(ct).ConfigureAwait(false)
+            : ServicioPreferenciaColumnas.Validar(columnas.Split(','));
+        var nombre = ExcelLote.NombreArchivo(cabecera.Nombre, cabecera.Id);
         var contenido = await lector.LoteAsync(cabecera, usuario.EmpresaNombre, ct).ConfigureAwait(false);
         var tecnicos = await TecnicosAsync(cabecera.Id, cabecera.TenantId, ct).ConfigureAwait(false);
         var estimado = await ConsultaGrilla.EstimadoAsync(new LecturaDeLaCompania(db), cabecera, ct).ConfigureAwait(false);
         var hojas = ExcelLote.Hojas(contenido, tecnicos, estimado);
+        if (pedidas is not null)
+        {
+            var seleccion = pedidas.ToHashSet(StringComparer.Ordinal);
+            var vehiculos = hojas[0];
+            var indices = ExcelLote.Indices(vehiculos, seleccion);
+            if (indices.Count == 0)
+                throw ServicioPreferenciaColumnas.SinColumnas();
+            if (indices.Count < vehiculos.Columns.Count)
+                return new ArchivoGenerado(TabularWorkbookWriter.Write(ExcelLote.Proyectar(hojas, seleccion)), nombre, ExcelLote.ContentType);
+        }
 
         var encabezado = new Dictionary<string, string?>(contenido.ParaHuella(), StringComparer.Ordinal)
         {
@@ -515,7 +612,6 @@ internal sealed class DescargaExcelLote(DiagnosticoDb db, UsuarioActual usuario,
         };
         var clave = ClaveEvidencia.Xlsx(cabecera.Id);
         var entrada = await HuellaEvidencia.LeerEntradaAsync(db, clave, ExcelLote.VersionPlantilla, encabezado, ct).ConfigureAwait(false);
-        var nombre = ExcelLote.NombreArchivo(cabecera.Id);
         var entregada = await evidencias.ObtenerOGenerarAsync(
             clave, HuellaEvidencia.Calcular(entrada), usuario.Id,
             _ => Task.FromResult(new ArchivoGenerado(TabularWorkbookWriter.Write(hojas), nombre, ExcelLote.ContentType)),

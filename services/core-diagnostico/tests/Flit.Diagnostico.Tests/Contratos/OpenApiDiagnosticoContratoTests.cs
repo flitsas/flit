@@ -430,6 +430,18 @@ public sealed class OpenApiDiagnosticoContratoTests
         Bloque("GuardarPreferenciaColumnasExcel:", sangria: 4).Should().Contain("required: [columnas]").And.Contain("maxItems: 200");
     }
 
+    // HU #14813 (F#14804, ADR-0096) — 1.8.0: descargarExcelLote suma el parámetro columnas (sin él, la preferencia), el nombre del lote
+    // en filename* y los 400 EXCEL_SIN_COLUMNAS / COLUMNA_EXCEL_DESCONOCIDA después del 404 y el 409.
+    [Fact]
+    public void HU14813_excel_del_lote_con_columnas_y_nombre_del_lote()
+    {
+        var excel = Bloque("/api/v1/diagnostico/diagnosticos/{id}/excel:", sangria: 2);
+        excel.Should().Contain("operationId: descargarExcelLote").And.Contain("- name: columnas").And.Contain("in: query")
+            .And.Contain("explode: false").And.Contain("filename*=UTF-8''").And.Contain("diagnostico-{8 primeros caracteres del id}.xlsx")
+            .And.Contain("\"400\":").And.Contain("EXCEL_SIN_COLUMNAS").And.Contain("COLUMNA_EXCEL_DESCONOCIDA")
+            .And.Contain("no se guarda como evidencia").And.Contain("/preferencias/excel-columnas");
+    }
+
     private static string Bloque(string cabecera, int sangria, string? desde = null)
     {
         var prefijo = new string(' ', sangria);
