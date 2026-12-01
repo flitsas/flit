@@ -653,6 +653,13 @@ describe("PanelDeudaSaneamiento — HU #14811: reconsulta al marcar", () => {
       "SOAT: Saneado",
       "SIMIT del propietario: No se pudo confirmar — La fuente no respondió después de varios intentos.",
     ]);
+    // Corrección de la épica #14776 (spec-ui F14803 §1): la lista por fuente va en su propia fila, debajo de la fila de la placa
+    // y las etiquetas, no dentro de ella (con dos o más fuentes la fila crecía de alto).
+    const etiqueta = within(estado).getByRole("group", { name: /^Reconsulta:/ });
+    const filaEtiquetas = etiqueta.parentElement?.closest(".flex-wrap") as HTMLElement;
+    expect(filaEtiquetas).not.toBeNull();
+    expect(filaEtiquetas).not.toContainElement(lista);
+    expect(filaEtiquetas.compareDocumentPosition(lista) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("sin reconsulta (saneamiento sin fuentes con novedad) no pinta la etiqueta", async () => {

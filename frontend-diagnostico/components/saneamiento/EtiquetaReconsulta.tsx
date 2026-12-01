@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 import { TOOLTIP_SECUNDARIO_CLS, Tooltip } from "@flit/ui/Tooltip";
+import { FOCO_CLS } from "@/components/configuracion/estilos";
 import { TEXTO_SECUNDARIO_CLS } from "@/components/tablero/vistasDetalle/comun";
 import type { ReconsultaSaneamiento } from "@/lib/saneamiento/api";
 import {
@@ -19,8 +20,11 @@ export interface EtiquetaReconsultaProps {
   reconsulta: ReconsultaSaneamiento | null | undefined;
   /** Reloj del FE (`useRelojReconsulta`): una EN_CURSO con `vence_en` pasado se pinta NO_CONFIRMADO/VENCIDA. */
   ahora?: Date;
-  /** «tooltip» (grilla): el detalle por fuente al enfocar o pasar el puntero. «visible» (panel, backoffice): lista bajo el chip. */
-  detalle?: "tooltip" | "visible";
+  /**
+   * «tooltip» (grilla): el detalle por fuente al enfocar o pasar el puntero. «visible» (backoffice): lista bajo el chip.
+   * «aparte» (panel): solo el chip; la lista la pinta quien la usa con {@link ListaFuentesReconsulta} en su propia fila.
+   */
+  detalle?: "tooltip" | "visible" | "aparte";
 }
 
 const NOMBRE_LISTA = "Reconsulta por fuente";
@@ -49,7 +53,13 @@ export function EtiquetaReconsulta({ reconsulta, ahora, detalle = "tooltip" }: E
   const conTooltip = detalle === "tooltip" && lineas.length > 0;
 
   const grupo = (
-    <span role="group" aria-label={nombre} tabIndex={conTooltip ? 0 : undefined} className="inline-flex flex-wrap items-center gap-1 rounded-full">
+    <span
+      role="group"
+      aria-label={nombre}
+      tabIndex={conTooltip ? 0 : undefined}
+      // Disparador enfocable del tooltip: anillo de foco del kit (el Tooltip no lo pone cuando el hijo ya es enfocable).
+      className={`inline-flex flex-wrap items-center gap-1 rounded-full${conTooltip ? ` ${FOCO_CLS}` : ""}`}
+    >
       <span className={TEXTO_SECUNDARIO_CLS}>{PREFIJO_RECONSULTA}</span>
       <span {...etiquetaKit({ c: `var(--badge-${tono}-border)`, ct: `var(--badge-${tono}-fg)` })}>
         <span className={`${ETIQUETA_PUNTO_CLS}${vigente.estado === "EN_CURSO" ? " motion-safe:animate-pulse" : ""}`} aria-hidden="true" />
@@ -72,19 +82,36 @@ export function EtiquetaReconsulta({ reconsulta, ahora, detalle = "tooltip" }: E
       </Tooltip>
     );
   }
-  if (detalle === "tooltip") return grupo;
+  if (detalle !== "visible") return grupo;
   return (
     <div className="flex flex-col items-start gap-1">
       {grupo}
-      <ul aria-label={NOMBRE_LISTA} className="flex flex-col gap-0.5">
-        {lineas.map((linea, i) => (
-          <li key={i} className={TEXTO_SECUNDARIO_CLS}>
-            {linea}
-          </li>
-        ))}
-      </ul>
+      <ListaLineas lineas={lineas} />
     </div>
   );
+}
+
+function ListaLineas({ lineas }: { lineas: string[] }) {
+  return (
+    <ul aria-label={NOMBRE_LISTA} className="flex flex-col gap-0.5">
+      {lineas.map((linea, i) => (
+        <li key={i} className={TEXTO_SECUNDARIO_CLS}>
+          {linea}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Detalle por fuente de la reconsulta («Reconsulta por fuente») para pintarlo en su propia fila, debajo de la etiqueta con
+ * `detalle="aparte"` (panel de deuda, spec-ui F14803 §1). Mismo reloj y mismas líneas que la etiqueta; sin reconsulta vigente
+ * o sin fuentes no pinta nada.
+ */
+export function ListaFuentesReconsulta({ reconsulta, ahora }: Pick<EtiquetaReconsultaProps, "reconsulta" | "ahora">) {
+  const vigente = reconsultaVigente(reconsulta, ahora);
+  if (!vigente || !etiquetaReconsulta(vigente) || vigente.fuentes.length === 0) return null;
+  return <ListaLineas lineas={vigente.fuentes.map(lineaFuenteReconsulta)} />;
 }
 
 /**
