@@ -37,8 +37,15 @@ public interface IEjecutorCelda
     Task<ResultadoCelda> AplicarAsync(ContextoCelda contexto, RespuestaConsulta respuesta, CancellationToken ct);
 }
 
-/// <summary>La celda en curso y la base con la empresa de esa celda.</summary>
-public sealed record ContextoCelda(CeldaEnCurso Celda, DiagnosticoDb Db);
+/// <summary>
+/// La celda en curso y la base con la empresa de esa celda. <paramref name="Previo"/> (HU #14810, SP-1): si viene, las celdas de
+/// persona toman de él lo que ya respondió (el <c>payload_parcial</c> de la reconsulta del saneamiento) en lugar de leer
+/// <c>celdas.payload</c> por id; sin él, el comportamiento de siempre.
+/// </summary>
+public sealed record ContextoCelda(CeldaEnCurso Celda, DiagnosticoDb Db, PayloadPrevio? Previo = null);
+
+/// <summary>Lo que ya respondió una ejecución que no es la de la celda (HU #14810, SP-1); <paramref name="Payload"/> null = nadie.</summary>
+public sealed record PayloadPrevio(string? Payload);
 
 /// <summary>
 /// Lo que respondió core-consultas a un trabajo de la celda (ADR-0075, <c>consultas.resultado.diagnostico</c>): el

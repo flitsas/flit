@@ -75,12 +75,18 @@ info:
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
 
-    Versión 1.8.0 (Feature #14804, HUs #14812 y #14813, ADR-0096): cambio aditivo. Rutas nuevas GET y PUT
+    Versión 1.8.0 (épica #14776). Feature #14804 (HUs #14812 y #14813, ADR-0096): cambio aditivo. Rutas nuevas GET y PUT
     /preferencias/excel-columnas (permiso diagnostico.reportes.descargar) con la preferencia de columnas del Excel del lote del
     usuario del token: códigos estables por columna, catálogo por grupos y, sin preferencia, todas las columnas. GET
     /diagnosticos/{id}/excel suma el parámetro opcional columnas (sin él, la preferencia; sin preferencia, el Excel de siempre)
     y sale con el nombre del lote (Content-Disposition con filename*). Códigos nuevos: EXCEL_SIN_COLUMNAS y
     COLUMNA_EXCEL_DESCONOCIDA (400, campo columnas). Ningún contrato existente cambia de forma.
+    Feature #14803 (HU #14810, ADR-0095): cambio aditivo. Al marcar el saneamiento (PUT y masivo) Diagnóstico
+    reconsulta solo las fuentes con novedad del vehículo y entrega el resultado en el bloque opcional reconsulta
+    (ReconsultaSaneamiento) de SaneamientoFila, SaneamientoCliente y SaneamientoBackoffice; el masivo suma reconsultas_lanzadas.
+    No cambia celdas, semáforo, dictamen ni estado del lote; sin límites de cantidad. El reporte consumo del backoffice suma la
+    columna consultas_saneamiento. version del saneamiento sigue siendo su xmin y puede cambiar mientras la reconsulta está en curso.
+    Ningún campo existente cambia.
 
     Versión 1.7.0 (HU #14805, Feature #14800): cambio aditivo. Ruta nueva GET /diagnosticos/{id}/avance con el avance de
     celdas del lote (en_vivo con EN_PROCESO, terminado con COMPLETADO o INCOMPLETO, celdas null con CREADO) y, solo si la copia
@@ -3508,7 +3514,8 @@ paths:
       summary: Marca la bandera «Sanear» (sin cuerpo; idempotente en SOLICITADO)
       description: >
         diagnostico.saneamiento.solicitar (el SuperAdmin pasa por la regla general, decisión E3). Con ?empresa= responde 403
-        SANEAMIENTO_DESDE_BACKOFFICE: desde el backoffice no se marca.
+        SANEAMIENTO_DESDE_BACKOFFICE: desde el backoffice no se marca. HU #14810: el 201 lanza en la misma transacción la reconsulta
+        de las fuentes con novedad (reconsulta EN_CURSO, o null sin novedad); el 200 (ya SOLICITADO) no lanza otra.
       responses:
         "201": { description: Creado., content: { application/json: { schema: { $ref: "#/components/schemas/SaneamientoCliente" } } } }
         "200": { description: Ya estaba SOLICITADO., content: { application/json: { schema: { $ref: "#/components/schemas/SaneamientoCliente" } } } }
@@ -3519,6 +3526,9 @@ paths:
       tags: [Saneamiento]
       operationId: desmarcarSaneamientoVehiculo
       summary: Desmarca la bandera (solo en SOLICITADO)
+      description: >
+        HU #14810: la reconsulta en curso queda NO_CONFIRMADO / CANCELADA. Bloquea la fila antes de leer el saneamiento: un resultado
+        de la reconsulta que llega a la vez no produce un 409 SANEAMIENTO_EN_GESTION falso.
       responses:
         "204": { description: Desmarcado (queda ANULADO). }
         "404": { description: NO_ENCONTRADO o SIN_SANEAMIENTO., content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } } }
@@ -3547,7 +3557,10 @@ paths:
       tags: [Saneamiento]
       operationId: solicitarSaneamientosMasivo
       summary: Marca varios vehículos (1 a 500 ids distintos, de uno o varios lotes)
-      description: diagnostico.saneamiento.solicitar. Síncrono y en una transacción. Los ids que el usuario no ve salen como NO_ENCONTRADO.
+      description: >
+        diagnostico.saneamiento.solicitar. Síncrono y en una transacción. Los ids que el usuario no ve salen como NO_ENCONTRADO.
+        HU #14810: cada saneamiento creado lanza su reconsulta (sin límite); reconsultas_lanzadas cuenta los vehículos con al menos
+        un trabajo publicado.
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/ListaVehiculosIds" } } }
@@ -7701,6 +7714,42 @@ components:
         estado: { type: string, nullable: true, enum: [SOLICITADO, EN_GESTION, SANEADO, NO_PROCEDE] }
         elegible: { type: boolean }
         motivo_no_elegible: { type: string, nullable: true, enum: [NO_TERMINADO, YA_SOLICITADO] }
+        reconsulta:
+          description: HU #14810. Reconsulta del saneamiento no anulado; la fila vuelve en el incremental cuando cambia. Null sin reconsulta.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ReconsultaSaneamiento"
+
+    ReconsultaSaneamiento:
+      type: object
+      description: >
+        Reconsulta de las fuentes con novedad al marcar el saneamiento (HU #14810, ADR-0095). No cambia celdas, semáforo, dictamen ni
+        estado del lote. El servidor deriva al leer: estado (EN_CURSO si alguna fuente sigue en curso; si no, NO_CONFIRMADO si alguna;
+        si no, NO_SANEADO si alguna; si no, SANEADO), terminada_en (el mayor cierre cuando ninguna sigue en curso; null mientras
+        alguna está EN_CURSO) y la conversión a NO_CONFIRMADO / VENCIDA de una fuente EN_CURSO con vence_en pasado. El FE aplica la
+        misma regla de vencimiento con su reloj. Nunca trae datos internos de la consulta.
+      required: [estado, iniciada_en, vence_en, terminada_en, fuentes]
+      properties:
+        estado: { type: string, enum: [EN_CURSO, SANEADO, NO_SANEADO, NO_CONFIRMADO] }
+        iniciada_en: { type: string, format: date-time }
+        vence_en: { type: string, format: date-time }
+        terminada_en: { type: string, format: date-time, nullable: true }
+        fuentes:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/ReconsultaFuente" }
+
+    ReconsultaFuente:
+      type: object
+      description: >
+        Una fuente de la reconsulta. celda es la fuente de la celda donde se pinta la etiqueta (RUNT para SOAT y RTM). motivo solo con
+        NO_CONFIRMADO; si no, null.
+      required: [fuente, celda, estado, motivo]
+      properties:
+        fuente: { type: string, enum: [SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, IMPUESTO, SOAT, RTM] }
+        celda: { type: string, enum: [RUNT, SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, IMPUESTO_DEPARTAMENTAL] }
+        estado: { type: string, enum: [EN_CURSO, SANEADO, NO_SANEADO, NO_CONFIRMADO] }
+        motivo: { type: string, nullable: true, enum: [REINTENTOS_AGOTADOS, ERROR_DEFINITIVO, DESDE_CACHE, VENCIDA, CANCELADA] }
 
     SaneamientoFilaBackoffice:
       type: object
@@ -7753,7 +7802,8 @@ components:
       type: object
       description: >
         Saneamiento que ve la compañía (§6.3, SP-15). version es el xmin. Nunca trae usuario_id, quién tomó, cerró o anuló, la
-        referencia del almacén ni el sha.
+        referencia del almacén ni el sha. HU #14810: version sigue siendo el xmin del saneamiento.
+        Mientras reconsulta tiene alguna fuente EN_CURSO, puede cambiar sin que cambie ningún otro campo de gestión.
       required: [id, version, estado, solicitado_en, solicitado_por_mi, tomado_en, cerrado_en, motivo_cierre, motivo_anulacion, observacion_flit, renglones, historial]
       properties:
         id: { type: string, format: uuid }
@@ -7768,6 +7818,11 @@ components:
         observacion_flit: { type: string, nullable: true, maxLength: 1000 }
         renglones: { type: array, items: { $ref: "#/components/schemas/RenglonSaneamiento" } }
         historial: { type: array, items: { $ref: "#/components/schemas/EventoSaneamientoCliente" } }
+        reconsulta:
+          description: HU #14810. Null si al marcar no había fuentes con novedad o el saneamiento es anterior a la Feature.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ReconsultaSaneamiento"
 
     EventoSaneamientoBackoffice:
       allOf:
@@ -7785,6 +7840,10 @@ components:
       description: >
         Saneamiento que ve FLIT (§6.2, SP-15, D-22): historial completo con usuario_id; sin el indicador de quién solicitó, la referencia del almacén ni la huella.
         Con el contexto del encabezado de la gestión (D-60): empresa, lote, vehículo, placa (o identificador) y veredicto vigente.
+        HU #14810: version sigue siendo el xmin y, mientras reconsulta tiene alguna fuente EN_CURSO, puede cambiar sin que cambie
+        ningún otro campo de gestión. En observación, cerrar, reabrir y anular, ante 409 VERSION_DESACTUALIZADA el backoffice hace un
+        GET del saneamiento y reenvía una sola vez con la version nueva solo si lo único distinto es version; si cambió cualquier
+        otro campo (reconsulta incluida), sigue el flujo de conflicto. Los renglones (version propia) no cambian.
       required: [id, version, empresa, diagnostico_id, diagnostico_nombre, vehiculo_id, placa, veredicto, estado, solicitado_en, tomado_en, cerrado_en, motivo_cierre, motivo_anulacion, observacion_flit, renglones, historial]
       properties:
         id: { type: string, format: uuid }
@@ -7804,6 +7863,11 @@ components:
         observacion_flit: { type: string, nullable: true }
         renglones: { type: array, items: { $ref: "#/components/schemas/RenglonSaneamiento" } }
         historial: { type: array, items: { $ref: "#/components/schemas/EventoSaneamientoBackoffice" } }
+        reconsulta:
+          description: HU #14810. La misma reconsulta que ve la compañía; null si no hubo.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ReconsultaSaneamiento"
 
     ListaVehiculosIds:
       type: object
@@ -7820,6 +7884,10 @@ components:
       required: [solicitados, omitidos]
       properties:
         solicitados: { type: integer, minimum: 0 }
+        reconsultas_lanzadas:
+          type: integer
+          minimum: 0
+          description: HU #14810. Vehículos solicitados con al menos un trabajo de reconsulta publicado.
         omitidos:
           type: array
           items:
@@ -8422,14 +8490,15 @@ components:
         un documento que no se pudo descifrar sale como «<tipo> No disponible» (por ejemplo «CC No disponible»), sin el número. En
         consumo, consultas_exitosas, consultas_con_error y consultas_runt|simit|avaluo|impuesto cuentan solo lo que consume: celdas
         COMPLETADO y ERROR no reutilizadas (sin NA, PENDIENTE, EN_CURSO ni reutilizadas del mismo día, D-10); las tres fuentes RUNT y
-        las tres SIMIT se suman. En vehiculos (HU #14582, SP-6): propietario_declarado_documento es el propietario actual que
+        las tres SIMIT se suman; consultas_saneamiento cuenta las llamadas de la reconsulta del saneamiento (HU #14810): intentos con
+        origen SANEAMIENTO e inicio en el rango, sin la cohorte de lotes, que no entran en las otras columnas. En vehiculos (HU #14582, SP-6): propietario_declarado_documento es el propietario actual que
         declaró el cliente, cambio_propietario es «Sí», «No» o null y locatario_runt_documento es solo el locatario del RUNT.
       x-columnas:
         vehiculos: [fecha_diagnostico, diagnostico_nombre, modalidad, tipo_analisis, tipo_tramite, placa, vin, servicio, organismo, departamento, propietarios_documentos, propietario_declarado_documento, cambio_propietario, locatario_runt_documento, veredicto, estado_consultas, saneamiento_estado, tramite_numero]
         consultas: [fecha_diagnostico, diagnostico_nombre, placa, fuente, estado, motivo_na, tipo_error, intentos, duracion_ms, dato_obtenido_en, reutilizada, origen]
         saneamientos: [solicitado_en, placa, diagnostico_nombre, estado, tomado_en, cerrado_en, dias_hasta_cierre, motivo_cierre, renglones_total, renglones_pendientes]
         derivaciones: [fecha, placa, diagnostico_nombre, tipo_operacion, tipo_tramite, estado, motivo, tramite_numero]
-        consumo: [empresa_nombre, empresa_nit, diagnosticos, vehiculos, consultas_exitosas, consultas_con_error, tasa_exito, consultas_runt, consultas_simit, consultas_avaluo, consultas_impuesto, saneamientos, tramites_creados]
+        consumo: [empresa_nombre, empresa_nit, diagnosticos, vehiculos, consultas_exitosas, consultas_con_error, tasa_exito, consultas_runt, consultas_simit, consultas_avaluo, consultas_impuesto, saneamientos, consultas_saneamiento, tramites_creados]
       properties:
         tipo: { $ref: "#/components/schemas/TipoReporte" }
         ambito: { type: string, enum: [COMPANIA, BACKOFFICE_EMPRESA, BACKOFFICE_GLOBAL] }

@@ -401,7 +401,32 @@ public static class EscenariosDeFuga
             var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, vehiculos: [new("TST913", [new(Fuente.Runt, EstadoCelda.Completado, 1)])]);
             var vehiculo = lote.Vehiculos.Single().Id;
             var saneamiento = await Saneamiento.SaneamientoDePrueba.SembrarAsync(empresa, lote.Id, vehiculo, global::Flit.Diagnostico.Domain.Saneamiento.EstadoSaneamiento.Solicitado, ct);
-            return new Sembrado(Saneamiento.SaneamientoDePrueba.Ruta(lote.Id, vehiculo), [saneamiento.Id.ToString()]);
+            // HU #14810: con su reconsulta terminada; el instante del cierre es exclusivo de la empresa y no debe cruzar.
+            var cierre = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero).AddSeconds(Random.Shared.Next(1, 2_000_000));
+            var reconsulta = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["v"] = 1,
+                ["iniciada_en"] = cierre.AddMinutes(-2),
+                ["vence_en"] = cierre.AddMinutes(13),
+                ["consultas"] = new Dictionary<string, object?>
+                {
+                    ["SIMIT_VEHICULO"] = new Dictionary<string, object?>
+                    {
+                        ["fuentes"] = new Dictionary<string, string> { ["SIMIT_VEHICULO"] = "NO_SANEADO" },
+                        ["motivo"] = null,
+                        ["intentos_auto"] = 0,
+                        ["trabajo_id"] = null,
+                        ["disponible_desde"] = null,
+                        ["lanzada_en"] = cierre.AddMinutes(-2),
+                        ["terminada_en"] = cierre,
+                        ["payload_parcial"] = null,
+                    },
+                },
+            });
+            await using (var db = empresa.Db())
+                await db.Set<global::Flit.Diagnostico.Api.Modulos.Saneamiento.Saneamiento>().Where(s => s.Id == saneamiento.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Reconsulta, reconsulta), ct);
+            return new Sembrado(Saneamiento.SaneamientoDePrueba.Ruta(lote.Id, vehiculo), [saneamiento.Id.ToString(), $"{cierre:yyyy-MM-ddTHH:mm:ss}"]);
         }),
         new EscenarioDeFuga(RutaEvidenciaSaneamiento, async (empresa, ct) =>
         {

@@ -227,7 +227,7 @@ public sealed class OpenApiDiagnosticoContratoTests
         "reutilizada", "origen", "solicitado_en", "tomado_en", "cerrado_en", "dias_hasta_cierre", "motivo_cierre", "renglones_total",
         "renglones_pendientes", "fecha", "tipo_operacion", "motivo", "empresa_nombre", "empresa_nit", "diagnosticos", "vehiculos",
         "consultas_exitosas", "consultas_con_error", "tasa_exito", "consultas_runt", "consultas_simit", "consultas_avaluo",
-        "consultas_impuesto", "saneamientos", "tramites_creados",
+        "consultas_impuesto", "saneamientos", "consultas_saneamiento", "tramites_creados",
     ];
 
     // HU #14579, corrección del code review y de seguridad (CR-BE-2, CR-BE-3, CR-BE-4, CR-BE-6, CR-BE-12; SEC-6, SEC-7): el contrato es
@@ -440,6 +440,43 @@ public sealed class OpenApiDiagnosticoContratoTests
             .And.Contain("explode: false").And.Contain("filename*=UTF-8''").And.Contain("diagnostico-{8 primeros caracteres del id}.xlsx")
             .And.Contain("\"400\":").And.Contain("EXCEL_SIN_COLUMNAS").And.Contain("COLUMNA_EXCEL_DESCONOCIDA")
             .And.Contain("no se guarda como evidencia").And.Contain("/preferencias/excel-columnas");
+    }
+
+    // HU #14810 (Feature #14803, ADR-0095) — 1.8.0: bloque reconsulta en la fila de la grilla, el saneamiento de la compañía y el del
+    // backoffice (sin LIMITE), reconsultas_lanzadas en el masivo, la nota de version (xmin que cambia con la reconsulta; el reintento
+    // del 409 solo si difiere version) y la columna consultas_saneamiento del reporte de consumo.
+    [Fact]
+    public void HU14810_version_1_8_0_reconsulta_del_saneamiento()
+    {
+        var info = Bloque("info:", sangria: 0);
+        info.Should().Contain("version: \"1.8.0\"").And.Contain("Versión 1.8.0").And.Contain("reconsulta");
+
+        var reconsulta = Bloque("ReconsultaSaneamiento:", sangria: 4);
+        reconsulta.Should().Contain("required: [estado, iniciada_en, vence_en, terminada_en, fuentes]")
+            .And.Contain("enum: [EN_CURSO, SANEADO, NO_SANEADO, NO_CONFIRMADO]")
+            .And.Contain("$ref: \"#/components/schemas/ReconsultaFuente\"");
+        var fuente = Bloque("ReconsultaFuente:", sangria: 4);
+        fuente.Should().Contain("required: [fuente, celda, estado, motivo]")
+            .And.Contain("enum: [SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, IMPUESTO, SOAT, RTM]")
+            .And.Contain("enum: [RUNT, SIMIT_VEHICULO, SIMIT_PROPIETARIO, SIMIT_LOCATARIO, IMPUESTO_DEPARTAMENTAL]")
+            .And.Contain("enum: [REINTENTOS_AGOTADOS, ERROR_DEFINITIVO, DESDE_CACHE, VENCIDA, CANCELADA]");
+        fuente.Should().NotContain("LIMITE", "sin ningún límite (Seg D1)");
+
+        foreach (var esquema in new[] { "SaneamientoFila:", "SaneamientoCliente:", "SaneamientoBackoffice:" })
+        {
+            var bloque = Bloque(esquema, sangria: 4);
+            bloque.Should().Contain("reconsulta:").And.Contain("$ref: \"#/components/schemas/ReconsultaSaneamiento\"", esquema);
+            bloque.Split('\n').First(l => l.TrimStart().StartsWith("required:", StringComparison.Ordinal)).Should().NotContain("reconsulta", esquema);
+        }
+
+        Bloque("SaneamientoCliente:", sangria: 4).Should().Contain("Mientras reconsulta tiene alguna fuente EN_CURSO");
+        Bloque("SaneamientoBackoffice:", sangria: 4).Should().Contain("solo si lo único distinto es version");
+        Bloque("SolicitudesSaneamiento:", sangria: 4).Should().Contain("reconsultas_lanzadas:");
+        Bloque("PaginaReporteDto:", sangria: 4).Should().Contain("saneamientos, consultas_saneamiento, tramites_creados")
+            .And.Contain("consultas_saneamiento cuenta las llamadas de la reconsulta");
+        Yaml.Value.Should().NotContain("payload_parcial", "los campos internos del jsonb no son contrato");
+        reconsulta.Should().NotContain("trabajo_id").And.NotContain("intentos_auto");
+        fuente.Should().NotContain("trabajo_id").And.NotContain("intentos_auto");
     }
 
     private static string Bloque(string cabecera, int sangria, string? desde = null)

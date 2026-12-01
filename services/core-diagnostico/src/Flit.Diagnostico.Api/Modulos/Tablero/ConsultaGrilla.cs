@@ -66,6 +66,8 @@ internal sealed class ConsultaGrilla(
         var maxReintentos = opciones.Value.Politica().MaxReintentos;
         var grilla = await LeerAsync(lectura, cabecera, desde, ct).ConfigureAwait(false);
         var pegados = await VehiculosPegadosAsync(lectura, cabecera.Id, reloj.GetUtcNow(), opciones.Value.UmbralPegada, ct).ConfigureAwait(false);
+        var reconsultas = await ReconsultasAsync(lectura, cabecera, grilla.Vehiculos.Select(v => v.Id).ToList(), ct).ConfigureAwait(false);
+        var ahora = reloj.GetUtcNow();
         var esPegado = pegados.ToHashSet();
         // HU #14563 B1: veredicto vigente y elegibilidad de TODO el lote en consultas por conjunto (sin N+1), para los conteos, las filas
         // y la columna de derivación (DerivacionEndpoints.CompletarGrillaAsync la reutiliza). Los estados de las celdas ya están leídos.
@@ -84,7 +86,7 @@ internal sealed class ConsultaGrilla(
                 Veredicto: elegibilidad.TryGetValue(v.Id, out var e) ? e.Veredicto : null,
                 DictamenAjustado: e?.DictamenAjustado ?? false,
                 Version: v.VersionFila,
-                Saneamiento: SaneamientoDeLaFila(v.Terminado, v.SaneamientoEstado)))],
+                Saneamiento: SaneamientoDeLaFila(v.Terminado, v.SaneamientoEstado, Saneamiento.LecturaReconsulta.Dto(reconsultas.GetValueOrDefault(v.Id), ahora))))],
             grilla.Estimado, pegados.Count, pegados, conteos, lote)
         {
             Elegibilidad = new ElegibilidadDeLaGrilla(cabecera.TenantId, elegibilidad),
@@ -95,10 +97,29 @@ internal sealed class ConsultaGrilla(
     /// Saneamiento de la fila (HU #14576 AC35): la copia <c>vehiculos.saneamiento_estado</c> (sin join) y la elegibilidad de
     /// <see cref="ElegibilidadSaneamiento"/> con el <c>terminado</c> de la fila, calculado con todas sus celdas.
     /// </summary>
-    internal static Saneamiento.SaneamientoFilaDto SaneamientoDeLaFila(bool terminado, EstadoSaneamiento? estado)
+    internal static Saneamiento.SaneamientoFilaDto SaneamientoDeLaFila(
+        bool terminado, EstadoSaneamiento? estado, Saneamiento.ReconsultaSaneamientoDto? reconsulta = null)
     {
         var motivo = ElegibilidadSaneamiento.MotivoNoElegible(terminado, estado);
-        return new Saneamiento.SaneamientoFilaDto(estado is { } e ? CodigosDeEnum.Codigo(e) : null, motivo is null, motivo);
+        return new Saneamiento.SaneamientoFilaDto(estado is { } e ? CodigosDeEnum.Codigo(e) : null, motivo is null, motivo, reconsulta);
+    }
+
+    /// <summary>
+    /// HU #14810 (SP-4.2): la reconsulta del saneamiento no anulado de las filas que viajan, con la misma lectura del tablero (EF, la
+    /// empresa del lote explícita, sin SQL crudo). Solo el jsonb: la vista (<see cref="Saneamiento.LecturaReconsulta"/>) no materializa
+    /// los campos internos.
+    /// </summary>
+    private static async Task<Dictionary<Guid, string?>> ReconsultasAsync(
+        LecturaDeLaCompania lectura, CabeceraDiagnostico cabecera, List<Guid> vehiculos, CancellationToken ct)
+    {
+        if (vehiculos.Count == 0)
+            return [];
+        var (tenant, id) = (cabecera.TenantId, cabecera.Id);
+        return await lectura.Filas<Saneamiento.Saneamiento>()
+            .Where(s => s.TenantId == tenant && s.DiagnosticoId == id && vehiculos.Contains(s.VehiculoId) && s.Estado != EstadoSaneamiento.Anulado
+                && s.Reconsulta != null)
+            .Select(s => new { s.VehiculoId, s.Reconsulta })
+            .ToDictionaryAsync(s => s.VehiculoId, s => s.Reconsulta, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -250,7 +271,7 @@ internal sealed class ConsultaGrilla(
         var id = cabecera.Id;
         var estimado = await EstimarAsync(lectura, cabecera, ct).ConfigureAwait(false);
         var consumidas = (await lectura.Filas<IntentoConsulta>()
-                .Where(i => i.DiagnosticoId == id && !i.DesdeCache && i.Disparador != DisparadorIntento.Manual)
+                .Where(i => i.DiagnosticoId == id && !i.DesdeCache && i.Disparador != DisparadorIntento.Manual && i.Disparador != DisparadorIntento.Saneamiento)
                 .GroupBy(i => i.Fuente)
                 .Select(g => new { Fuente = g.Key, Consultas = g.Count() })
                 .ToListAsync(ct).ConfigureAwait(false))
