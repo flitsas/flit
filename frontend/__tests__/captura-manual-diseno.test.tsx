@@ -15,7 +15,7 @@ const VIEW = {
 };
 
 function fakeClient(submit = vi.fn().mockResolvedValue({ status: "pendiente_revision_manual" })): ManualCaptureClient {
-  return { getManualCapture: vi.fn().mockResolvedValue(VIEW), postConsent: vi.fn().mockResolvedValue(undefined), submit };
+  return { getManualCapture: vi.fn().mockResolvedValue(VIEW), postConsent: vi.fn().mockResolvedValue(undefined), submit, postHelp: vi.fn() };
 }
 
 beforeEach(() => {
@@ -194,7 +194,8 @@ describe("paso Firma alineado con Kyverum (HU #13295)", () => {
     await waitFor(() => expect(firmar).toBeEnabled());
     fireEvent.click(firmar);
     expect(await screen.findByText("Enviando tu información… suele tomar unos segundos.")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    // Épica #14777: durante el envío solo queda «Solicitar ayuda» (paso «enviando»); ningún botón del flujo.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Solicitar ayuda"]);
     expect(screen.queryByRole("heading")).not.toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Progreso de la verificación" });
     expect(within(nav).getAllByText("completado,", { exact: false })).toHaveLength(5);

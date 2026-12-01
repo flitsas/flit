@@ -18,6 +18,7 @@ function setup(postConsent = vi.fn().mockResolvedValue(undefined), view: ManualC
     getManualCapture: vi.fn(),
     postConsent,
     submit: vi.fn(),
+    postHelp: vi.fn().mockResolvedValue({ solicitudId: "s", ticketId: null, reenvio: false }),
   };
   const onDone = vi.fn();
   render(<PasoDatos token="tok" view={view} client={client} onDone={onDone} />);
@@ -37,7 +38,8 @@ describe("PasoDatos", () => {
     expect(screen.getByText("Para que salga bien")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.getByText(/y tu firma/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "soporte@flitsas.com" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "soporte@flitsas.com" })).not.toBeInTheDocument();
+    expect(screen.getByText(/usa «Solicitar ayuda»/)).toBeInTheDocument();
   });
 
   it("el texto de consentimiento no menciona a Kyverum", () => {

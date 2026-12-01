@@ -1,6 +1,6 @@
 "use client";
 
-import { BRAND_BTN } from "@/lib/captura-manual/styles";
+import { BRAND_BTN, GHOST_BTN } from "@/lib/captura-manual/styles";
 import { useEffect, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import {
@@ -214,7 +214,7 @@ export function CameraViewer({
               Repetir
             </button>
             {rechazada.puedeContinuar ? (
-              <button type="button" onClick={confirmar} className={`${btnBase} border-2 border-flit-brand text-base font-semibold text-flit-brand`}>
+              <button type="button" onClick={confirmar} className={`${btnBase} ${GHOST_BTN}`}>
                 Continuar sin verificar
               </button>
             ) : null}
@@ -226,7 +226,7 @@ export function CameraViewer({
               type="button"
               onClick={repeat}
               disabled={revisando}
-              className={`${btnBase} min-w-0 flex-1 border-2 border-flit-brand text-base font-semibold text-flit-brand`}
+              className={`${btnBase} min-w-0 flex-1 ${GHOST_BTN}`}
             >
               Repetir
             </button>

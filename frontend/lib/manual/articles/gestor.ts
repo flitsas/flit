@@ -313,7 +313,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         bullets: [
           "Desde el wizard, en el paso de identidad, se invita a cada parte: el enlace de validación le llega por correo.",
           "El enlace de captura le llega a la persona por correo; la pantalla no lo muestra ni se puede copiar. Si no le llegó, usa «Reenviar validación».",
-          "La persona completa el flujo biométrico en el dispositivo indicado.",
+          "La persona completa el flujo biométrico en el dispositivo indicado. Si el proveedor no está disponible para esa persona, completa una captura manual de cinco pasos (Datos, Rostro, Anverso, Reverso y Firma) desde su celular o computador.",
+          "En cualquier momento de esa página (también si la cámara falla o se niega el permiso, o si el enlace venció) la persona puede pulsar «Solicitar ayuda», escribir qué problema tiene y enviarlo. No tiene que dar datos personales: soporte recibe su mensaje junto con el paso en el que estaba y la contacta. Al enviar ve «Recibimos tu solicitud. Soporte te contactará.» y, si ya hay número, «Caso #…»; si ya había pedido ayuda antes, su mensaje se suma a esa solicitud. Si pide ayuda muchas veces seguidas, se le pide esperar un momento. Si el enlace no existe, la página muestra el correo de soporte en lugar del botón.",
           "El estado vuelve al trámite: pendiente, aprobado, rechazado o vencido.",
           "Con todas las identidades aprobadas, el wizard puede quitar el bloqueo correspondiente.",
         ],
@@ -461,6 +462,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Paso 4: pulsa «Reenviar». El cuadro no se cierra: te muestra el resultado de cada persona (enviado o el motivo por el que no salió). El enlace llega a la persona por correo; no se muestra en pantalla.",
           "Matrícula: solo aparece el comprador. Otros trámites: aparecen las personas que ese trámite pide validar.",
           "Cada reenvío queda en el seguimiento del trámite: quién lo hizo, a qué persona y, si se corrigió, el correo anterior y el nuevo.",
+          "Cuando se solicita la validación de identidad de una parte, el seguimiento muestra «Validación de identidad solicitada · Vendedor/Comprador», con quién la pidió, su rol y su compañía.",
+          "Si el cliente pide ayuda desde la página de captura, el seguimiento muestra «El cliente solicitó ayuda · Vendedor/Comprador» con el número de caso (o «Caso en radicación» mientras se crea) y lo que escribió.",
         ],
         callouts: [
           {

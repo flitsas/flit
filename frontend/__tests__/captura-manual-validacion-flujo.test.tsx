@@ -48,6 +48,7 @@ function fakeClient(view: ManualCaptureView = VIEW, submit: Mock = vi.fn().mockR
     getManualCapture: vi.fn().mockResolvedValue(view),
     postConsent: vi.fn().mockResolvedValue(undefined),
     submit,
+    postHelp: vi.fn(),
   };
 }
 

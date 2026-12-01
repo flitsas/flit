@@ -8,7 +8,6 @@ import {
   CONSENT_PRIVACY_LABEL,
   CONSENT_TEXT_BODY,
   RENDERED_CONSENT_TEXT_VERSION,
-  CONTACT_EMAIL,
   LEGAL_FOOTER_PREFIX,
 } from "@/lib/captura-manual/consent";
 import {
@@ -188,14 +187,7 @@ export function PasoDatos({
       </button>
 
       <p className="text-xs text-muted-foreground">
-        {LEGAL_FOOTER_PREFIX}{" "}
-        <a
-          href={`mailto:${CONTACT_EMAIL}`}
-          className="underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
-        >
-          {CONTACT_EMAIL}
-        </a>
-        .
+        {LEGAL_FOOTER_PREFIX}
       </p>
     </section>
   );

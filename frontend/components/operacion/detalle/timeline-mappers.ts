@@ -385,6 +385,44 @@ function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackN
     };
   }
 
+  if (e.tipo === 'identidad_solicitada') {
+    // Épica #14777 — misma lectura que el tracking del dashboard.
+    const parteSol = e.partyRole ? PARTY_LABEL[e.partyRole] ?? e.partyRole : null;
+    const contexto = [e.requestedByRole?.trim(), e.requestedByCompany?.trim()].filter(Boolean).join(' · ');
+    return {
+      label: `Validación de identidad solicitada${parteSol ? ` · ${parteSol}` : ''}`,
+      color: BLUE,
+      info: {
+        gestor: e.createdByName || '—',
+        correo: '—',
+        empresa: e.requestedByCompany?.trim() || e.createdByCompania || '—',
+        rol: e.createdByName
+          ? `Solicitada por ${e.createdByName}${contexto ? ` (${contexto})` : ''}`
+          : contexto
+            ? `Solicitada por ${contexto}`
+            : 'Solicitada por un usuario',
+        fecha: formatFechaHora(e.createdAt),
+        extra: '—',
+      },
+    };
+  }
+
+  if (e.tipo === 'identidad_ayuda_solicitada') {
+    const parteAyuda = e.partyRole ? PARTY_LABEL[e.partyRole] ?? e.partyRole : null;
+    return {
+      label: `El cliente solicitó ayuda${parteAyuda ? ` · ${parteAyuda}` : ''}`,
+      color: WARN,
+      info: {
+        gestor: '—',
+        correo: '—',
+        empresa: '—',
+        rol: e.helpTicketId?.trim() ? `Caso #${e.helpTicketId.trim()}` : 'Caso en radicación',
+        fecha: formatFechaHora(e.createdAt),
+        extra: e.helpNovedad?.trim() || 'Sin detalle registrado',
+      },
+    };
+  }
+
   // reenvio_validacion_admin
   const parte = e.partyRole ? PARTY_LABEL[e.partyRole] ?? e.partyRole : null;
   return {

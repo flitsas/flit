@@ -24,6 +24,7 @@ function fakeClient(over: Partial<ManualCaptureClient> = {}): ManualCaptureClien
     getManualCapture: vi.fn().mockResolvedValue(VIEW),
     postConsent: vi.fn().mockResolvedValue(undefined),
     submit: vi.fn().mockResolvedValue({ status: "pendiente_revision_manual" }),
+    postHelp: vi.fn().mockResolvedValue({ solicitudId: "s1", ticketId: null, reenvio: false }),
     ...over,
   };
 }
@@ -124,7 +125,15 @@ describe("CapturaManualFlow", () => {
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
     expect(screen.queryByText(/Persona de Prueba/)).not.toBeInTheDocument();
-    expect(screen.getByText("¿Problemas? Escríbele a FLIT 2.0")).toBeInTheDocument();
+    if (code === "not_found" || code === "reemplazado") {
+      // Sin validación posible: correo de soporte como texto, sin botón.
+      expect(screen.queryByRole("button", { name: "Solicitar ayuda" })).not.toBeInTheDocument();
+      expect(screen.getByText("soporte@flitsas.com")).toBeInTheDocument();
+    } else {
+      expect(screen.getByRole("button", { name: "Solicitar ayuda" })).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/¿Problemas\? Escríbele/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pídele a FLIT/)).not.toBeInTheDocument();
   });
 
   it("un fallo de red ofrece reintentar y recupera", async () => {

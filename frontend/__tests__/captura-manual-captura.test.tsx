@@ -17,6 +17,7 @@ function fakeClient(): ManualCaptureClient {
     getManualCapture: vi.fn().mockResolvedValue(VIEW),
     postConsent: vi.fn().mockResolvedValue(undefined),
     submit: vi.fn().mockResolvedValue({ status: "pendiente_revision_manual" }),
+    postHelp: vi.fn().mockResolvedValue({ solicitudId: "s", ticketId: null, reenvio: false }),
   };
 }
 

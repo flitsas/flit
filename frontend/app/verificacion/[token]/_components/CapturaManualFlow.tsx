@@ -6,6 +6,7 @@ import { getManualCaptureClient } from "@/lib/captura-manual/client";
 import { initialStepsState, STEPS, stepsReducer } from "@/lib/captura-manual/steps";
 import {
   terminalKindOf,
+  type HelpPaso,
   type LinkTerminalKind,
   type ManualCaptureClient,
   type ManualCaptureView,
@@ -95,9 +96,11 @@ export function CapturaManualFlow({
     setAttempt((n) => n + 1);
   };
 
+  const help = (paso: HelpPaso | null) => ({ token, client: api, paso });
+
   if (load.kind === "loading") {
     return (
-      <CaptureCard>
+      <CaptureCard help={help(null)}>
         <div role="status" aria-live="polite" className="py-10 text-center text-base text-muted-foreground">
           Cargando…
         </div>
@@ -106,7 +109,7 @@ export function CapturaManualFlow({
   }
   if (load.kind === "error") {
     return (
-      <CaptureCard>
+      <CaptureCard help={help(null)}>
         <div role="alert" className="flex flex-col items-center gap-3 py-6 text-center">
           <p className="text-base text-flit-primary">No pudimos cargar la página. Revisa tu conexión e inténtalo de nuevo.</p>
           <button
@@ -123,14 +126,17 @@ export function CapturaManualFlow({
   if (load.kind === "terminal") {
     return (
       <CaptureCard>
-        <LinkTerminal kind={load.terminal} />
+        <LinkTerminal kind={load.terminal} token={token} client={api} />
       </CaptureCard>
     );
   }
 
   const step = STEPS[steps.current];
   return (
-    <CaptureCard productName={load.view.productName}>
+    <CaptureCard
+      productName={load.view.productName}
+      help={steps.finished ? undefined : help(sending ? "enviando" : step.id)}
+    >
       <StepBar state={sending ? { current: STEPS.length - 1, completed: STEPS.map((_, i) => i), finished: false } : steps} />
       {sending ? <EnviandoInfo /> : null}
       {notice && !steps.finished && !sending ? (

@@ -373,6 +373,38 @@ function eventoALinea(e: ProcedureInstanceEvent, index: number): ItemLinea {
     };
   }
 
+  if (e.tipo === 'identidad_solicitada') {
+    // Épica #14777 — quién pidió la validación de la parte; se omite lo que no venga.
+    const parteSol = e.partyRole ? PARTE_LABEL[e.partyRole] ?? e.partyRole : null;
+    const contexto = [e.requestedByRole?.trim(), e.requestedByCompany?.trim()].filter(Boolean).join(' · ');
+    const nombre = e.createdByName?.trim();
+    return {
+      key,
+      kind: 'evento',
+      fecha: e.createdAt,
+      titulo: `Validación de identidad solicitada${parteSol ? ` · ${parteSol}` : ''}`,
+      quien: nombre
+        ? `Solicitada por ${nombre}${contexto ? ` (${contexto})` : ''}`
+        : contexto
+          ? `Solicitada por ${contexto}`
+          : 'Solicitada por un usuario',
+      motivo: null,
+    };
+  }
+
+  if (e.tipo === 'identidad_ayuda_solicitada') {
+    // Épica #14777 — el cliente pidió ayuda en la página pública: no hay usuario; «quien» es el caso.
+    const parteAyuda = e.partyRole ? PARTE_LABEL[e.partyRole] ?? e.partyRole : null;
+    return {
+      key,
+      kind: 'evento',
+      fecha: e.createdAt,
+      titulo: `El cliente solicitó ayuda${parteAyuda ? ` · ${parteAyuda}` : ''}`,
+      quien: e.helpTicketId?.trim() ? `Caso #${e.helpTicketId.trim()}` : 'Caso en radicación',
+      motivo: e.helpNovedad?.trim() || 'Sin detalle registrado',
+    };
+  }
+
   // reenvio_validacion_admin
   const parte = e.partyRole ? PARTE_LABEL[e.partyRole] ?? e.partyRole : null;
   // Correo en claro (a pedido del producto): el admin necesita ver la dirección exacta reenviada.

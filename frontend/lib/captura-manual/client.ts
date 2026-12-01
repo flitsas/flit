@@ -6,6 +6,8 @@ import { RENDERED_CONSENT_TEXT_VERSION } from "./consent";
 import {
   ManualCaptureError,
   type ConsentBody,
+  type HelpBody,
+  type HelpResult,
   type ManualCaptureClient,
   type ManualCaptureView,
   type ManualSubmitFiles,
@@ -58,6 +60,15 @@ export function createHttpClient(fetchImpl: typeof fetch = (...a) => fetch(...a)
       if (!res.ok) return failFrom(res);
       return (await res.json()) as { status: string };
     },
+    async postHelp(token, body: HelpBody) {
+      const res = await fetchImpl(url(token, "/help"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) return failFrom(res);
+      return (await res.json()) as HelpResult;
+    },
   };
 }
 
@@ -92,6 +103,12 @@ export function createMockClient(delayMs = 250): ManualCaptureClient {
     async submit() {
       await wait();
       return { status: "pendiente_revision_manual" };
+    },
+    async postHelp(token) {
+      await wait();
+      if (token === "ayuda-429") throw new ManualCaptureError(429, "demasiadas_solicitudes", "Demasiadas solicitudes.");
+      if (token === "ayuda-falla") throw new ManualCaptureError(500, "error", "Error del servidor.");
+      return { solicitudId: "00000000-0000-0000-0000-000000000000", ticketId: "14999", reenvio: false };
     },
   };
 }

@@ -16,6 +16,7 @@ const client: ManualCaptureClient = {
   }),
   postConsent: vi.fn().mockResolvedValue(undefined),
   submit: vi.fn().mockResolvedValue({ status: "pendiente_revision_manual" }),
+  postHelp: vi.fn().mockResolvedValue({ solicitudId: "s", ticketId: null, reenvio: false }),
 };
 
 describe("botones azules de la captura manual (texto blanco, como Kyverum)", () => {

@@ -1,0 +1,128 @@
+/*
+ * Página pública de verificación de identidad (captura manual). Excepción documentada a la línea base FLIT:
+ * replica el aspecto de Kyverum (Épica #13202) con los tokens de verify.kyverum.com/capture.css. TODO queda
+ * acotado a `.kyv`: no toca globals.css ni el resto de la app. Las reglas van sin `@layer`, así que ganan a
+ * las utilidades de Tailwind (que viven en una capa) sin necesidad de `!important`.
+ */
+.kyv {
+  --brand: #4f74c9;
+  --title: #526fb8;
+  --ink: #162744;
+  --muted: #59677d;
+  --surface: #eaf2ff;
+  --line: #dde5f0;
+  --brand2: #4fd4cc;
+  --ok: #1f7a62;
+  --err: #b42318;
+  --radius: 24px;
+  --shadow: 0 10px 30px rgba(22, 39, 68, 0.08);
+  --kyv-deep: #0b1838;
+
+  /* Los componentes usan utilidades semánticas de FLIT: se redefinen aquí, solo en este alcance, y así la
+     página se ve igual aunque el resto de la app esté en modo oscuro. */
+  --color-flit-primary: var(--ink);
+  --color-flit-brand: var(--brand);
+  --color-flit-brand-ink: color-mix(in srgb, var(--brand) 72%, var(--kyv-deep));
+  --color-muted-foreground: var(--muted);
+  --color-border: var(--line);
+  --color-card: #fff;
+  --color-secondary: var(--surface);
+  --color-foreground: var(--ink);
+  --di-surface: var(--surface);
+
+  color-scheme: light;
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+.kyv h1 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+/* Tarjeta: radio 24px, borde --line y sombra de Kyverum. */
+.kyv .kyv-card {
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+/* Botón principal: píldora con degradado azul. */
+.kyv .kyv-btn {
+  min-height: 54px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, #4f74c9 86%, #0b1838),
+    color-mix(in srgb, #4f74c9 70%, #0b1838)
+  );
+  box-shadow: 0 10px 22px color-mix(in srgb, #4f74c9 28%, transparent);
+}
+.kyv .kyv-btn:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+/* Botón secundario («ghost»). */
+.kyv .kyv-ghost {
+  min-height: 54px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 16px;
+  font-weight: 600;
+  background: #eef5ff;
+  color: color-mix(in srgb, #4f74c9 72%, #0b1838);
+}
+.kyv .kyv-ghost:disabled {
+  opacity: 0.45;
+}
+
+.kyv .kyv-ghost-sm {
+  min-height: 44px;
+}
+
+.kyv .kyv-field {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font-size: 16px;
+}
+.kyv .kyv-field:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Barra de pasos con la paleta de Kyverum. */
+.kyv .kit-paso[data-estado="hecho"] .kit-paso__num {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+.kyv .kit-paso[data-estado="hecho"]::before,
+.kyv .kit-paso[data-estado="actual"]::before {
+  background: var(--brand);
+}
+.kyv .kit-paso[data-estado="actual"] .kit-paso__num {
+  border-color: var(--brand);
+  color: var(--title);
+}
+.kyv .kit-paso[data-estado="actual"] .kit-paso__etiqueta {
+  color: var(--title);
+}
+.kyv .kit-paso__etiqueta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.kyv :focus-visible {
+  outline-color: var(--brand);
+}

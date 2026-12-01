@@ -18,6 +18,7 @@ function fakeClient(submit = vi.fn().mockResolvedValue({ status: "pendiente_revi
     getManualCapture: vi.fn().mockResolvedValue(VIEW),
     postConsent: vi.fn().mockResolvedValue(undefined),
     submit,
+    postHelp: vi.fn(),
   };
 }
 
@@ -116,7 +117,8 @@ describe("paso Firma y envío (HU #13295)", () => {
     fireEvent.click(boton);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Enviando tu información… suele tomar unos segundos.")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    // Épica #14777: durante el envío solo queda «Solicitar ayuda» (paso «enviando»); ningún botón del flujo.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Solicitar ayuda"]);
     const files = (submit.mock.calls[0] as unknown as [string, Record<string, Blob>])[1];
     expect(Object.keys(files).sort()).toEqual(["anverso", "firma", "reverso", "rostro"]);
     expect(files.firma.type).toBe("image/png");
