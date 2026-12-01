@@ -270,10 +270,24 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
     expect(r).not.toHaveTextContent(/ROJO|semaforo|Semáforo/);
   });
 
-  it("una lista larga de comparendos se pinta completa (100)", async () => {
+  // HU #14807: la tabla larga se pagina en el cliente (10 por defecto); con 50 por página y la navegación se llega al 100.
+  it("una lista larga de comparendos se pagina: 10 visibles, «Pág. 1 de 10» y se alcanza el comparendo 100", async () => {
+    sessionStorage.clear();
     const lista = Array.from({ length: 100 }, (_, i) => comparendo(i + 1));
     const { pagina } = await pintarDetalle(simitVehiculo(lista, true, 250));
-    expect(within(within(pagina).getByRole("table", { name: "Comparendos" })).getAllByRole("row").slice(1)).toHaveLength(100);
+    const filasDe = () => within(within(pagina).getByRole("table", { name: "Comparendos" })).getAllByRole("row").slice(1);
+    const primeraCelda = (fila: HTMLElement) => within(fila).getAllByRole("cell")[0].textContent;
+    expect(filasDe()).toHaveLength(10);
+    expect(primeraCelda(filasDe()[0])).toBe("C-0001");
+    expect(pagina).toHaveTextContent("Pág. 1 de 10");
+    fireEvent.change(within(pagina).getByRole("combobox", { name: "Filas por página de Comparendos" }), { target: { value: "50" } });
+    expect(filasDe()).toHaveLength(50);
+    expect(pagina).toHaveTextContent("Pág. 1 de 2");
+    fireEvent.click(within(within(pagina).getByRole("navigation", { name: "Paginación de Comparendos" })).getByRole("button", { name: /^(página )?2$/i }));
+    expect(filasDe()).toHaveLength(50);
+    expect(pagina).toHaveTextContent("Pág. 2 de 2");
+    expect(primeraCelda(filasDe()[49])).toBe("C-0100");
+    sessionStorage.clear();
     const tabla = within(pagina).getByRole("group", { name: "Respuesta de la fuente" });
     expect(valorDe(tabla, "Cantidad de comparendos")).toBe("250");
     expect(valorDe(tabla, "Comparendos recortados")).toBe("Sí");
