@@ -14,7 +14,8 @@ namespace Flit.Diagnostico.Api.Modulos.Tablero;
 /// <summary>
 /// Respuesta de <c>GET /diagnosticos/{id}/avance</c> (HU #14805, Feature #14800). <c>en_vivo</c> solo con EN_PROCESO;
 /// <c>terminado</c> con COMPLETADO o INCOMPLETO; <c>celdas</c> es null con CREADO (sin lanzar no hay avance). <c>estimado</c>
-/// (contrato v2) solo viaja si la copia de configuración del lote dice <c>estimado_consultas=ANTES_DE_LANZAR</c>, en todo estado.
+/// (contrato v3) solo viaja si se pide con <c>?estimado=true</c> Y la copia de configuración del lote dice
+/// <c>estimado_consultas=ANTES_DE_LANZAR</c>, en todo estado.
 /// </summary>
 public sealed record AvanceCeldasDto(
     [property: JsonPropertyName("estado")] string Estado,
@@ -41,16 +42,17 @@ public sealed record ConteoCeldasDto(
 /// <summary>
 /// Avance de celdas del lote (HU #14805) con la visibilidad de la grilla (<see cref="AccesoLote"/>, 404). El conteo es UNA
 /// consulta agregada <c>GROUP BY estado</c> sobre las celdas del lote: no carga filas ni guarda un contador paralelo, así
-/// que responde igual con lotes grandes (AC3).
+/// que responde igual con lotes grandes (AC3). El estimado (carga los vehículos y agrupa las personas) solo se calcula si quien
+/// llama lo pide (<c>?estimado=true</c>): el sondeo de 3 s no lo paga.
 /// </summary>
 internal sealed class AvanceCeldas(DiagnosticoDb db, UsuarioActual usuario)
 {
-    public async Task<AvanceCeldasDto> ObtenerAsync(Guid id, CancellationToken ct)
+    public async Task<AvanceCeldasDto> ObtenerAsync(Guid id, bool conEstimado, CancellationToken ct)
     {
         var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, id, seguir: false, ct).ConfigureAwait(false);
         var estado = CodigosDeEnum.Codigo(cabecera.Estado);
-        // Contrato v2: el mismo cálculo de la grilla (ConsultaGrilla.EstimarAsync), solo con ANTES_DE_LANZAR en la copia.
-        IReadOnlyList<EstimadoFuenteDto>? estimado = ConsultaGrilla.EstimadoDeLaCopia(cabecera.Configuracion) == EstimadoConsultas.AntesDeLanzar
+        // Contrato v3: el mismo cálculo de la grilla (ConsultaGrilla.EstimarAsync), solo si se pide y la copia dice ANTES_DE_LANZAR.
+        IReadOnlyList<EstimadoFuenteDto>? estimado = conEstimado && ConsultaGrilla.EstimadoDeLaCopia(cabecera.Configuracion) == EstimadoConsultas.AntesDeLanzar
             ? [.. (await ConsultaGrilla.EstimarAsync(new LecturaDeLaCompania(db), cabecera, ct).ConfigureAwait(false)).Select(EstimadoFuenteDto.De)]
             : null;
         if (cabecera.Estado == EstadoDiagnostico.Creado)

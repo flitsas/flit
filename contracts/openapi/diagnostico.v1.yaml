@@ -88,6 +88,8 @@ info:
     columna consultas_saneamiento. version del saneamiento sigue siendo su xmin y puede cambiar mientras la reconsulta está en curso.
     IntentoConsulta.disparador suma SANEAMIENTO (las llamadas de la reconsulta, que el backoffice ya lista; no cuentan en la
     numeración de la celda). Ningún campo existente cambia.
+    Épica #14776 (Feature #14800, HU #14805): /avance solo calcula el estimado con ?estimado=true (parámetro opcional, false por
+    defecto); sin él la clave estimado no viaja aunque la copia diga ANTES_DE_LANZAR.
 
     Versión 1.7.0 (HU #14805, Feature #14800): cambio aditivo. Ruta nueva GET /diagnosticos/{id}/avance con el avance de
     celdas del lote (en_vivo con EN_PROCESO, terminado con COMPLETADO o INCOMPLETO, celdas null con CREADO) y, solo si la copia
@@ -1014,6 +1016,16 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: estimado
+        in: query
+        required: false
+        description: >
+          1.8.0 (épica #14776): true para calcular y enviar estimado (solo si la copia de configuración del lote dice
+          estimado_consultas=ANTES_DE_LANZAR). Sin el parámetro, o con false, estimado no se calcula ni viaja: el sondeo solo
+          cuenta celdas.
+        schema:
+          type: boolean
+          default: false
     get:
       tags: [Tablero]
       operationId: obtenerAvanceDiagnostico
@@ -1022,8 +1034,8 @@ paths:
         HU #14805 (Feature #14800). Permiso diagnostico.diagnosticos.ver, misma visibilidad que la grilla. Conteo de las celdas
         del lote por estado con una sola consulta agregada (no depende del tamaño del lote): realizadas = COMPLETADO + ERROR +
         NA; faltantes = PENDIENTE + EN_CURSO; total = realizadas + faltantes. en_vivo solo con EN_PROCESO; terminado con
-        COMPLETADO o INCOMPLETO; con CREADO (sin lanzar) celdas es null. Si la copia de configuración del lote dice
-        estimado_consultas=ANTES_DE_LANZAR, trae además estimado (el mismo cálculo de la grilla con los vehículos y las personas
+        COMPLETADO o INCOMPLETO; con CREADO (sin lanzar) celdas es null. Con ?estimado=true y si la copia de configuración del
+        lote dice estimado_consultas=ANTES_DE_LANZAR, trae además estimado (el mismo cálculo de la grilla con los vehículos y las personas
         registradas del lote) en todo estado; con NO_MOSTRAR o AL_FINALIZAR la clave no viaja. Pensado para sondeo: responde
         con Cache-Control no-store.
       responses:
