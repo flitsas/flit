@@ -475,6 +475,11 @@ public sealed class OpenApiDiagnosticoContratoTests
         Bloque("PaginaReporteDto:", sangria: 4).Should().Contain("saneamientos, consultas_saneamiento, tramites_creados")
             .And.Contain("consultas_saneamiento cuenta las llamadas de la reconsulta");
         Yaml.Value.Should().NotContain("payload_parcial", "los campos internos del jsonb no son contrato");
+
+        // S4 devuelve el intento con disparador SANEAMIENTO en el backoffice: el enum del contrato lo declara.
+        Bloque("IntentoConsulta:", sangria: 4).Should().Contain("enum: [AUTO, REPROCESO, MANUAL, SANEAMIENTO]")
+            .And.Contain("no cuenta en la numeración de la celda");
+        info.Should().Contain("IntentoConsulta.disparador suma SANEAMIENTO");
         reconsulta.Should().NotContain("trabajo_id").And.NotContain("intentos_auto");
         fuente.Should().NotContain("trabajo_id").And.NotContain("intentos_auto");
     }

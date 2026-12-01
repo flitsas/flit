@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
@@ -132,6 +133,8 @@ internal sealed partial class ManejadorReconsulta(
         var respuesta = data.Leer(envelope.OccurredAt);
         var resultado = await AplicarAsync(enCurso, nodo, respuesta, ct).ConfigureAwait(false);
         var intentos = RegistroIntentos.CrearTodos(enCurso, respuesta.Inicio, respuesta.Fin, resultado, DisparadorIntento.Saneamiento);
+        // n.º 7: la persona que respondió deja en el parcial lo que solo trae su respuesta cruda (paz y salvo, acuerdos, multas).
+        resultado = resultado with { Payload = ConDatosDeLaRespuesta(celda.Fuente, resultado.Payload, data.PersonaId, RespuestaFuenteCelda.Cruda(data)) };
         if (nodo.Terminado)
         {
             // Cancelada o cerrada: la llamada al proveedor ocurrió y es consumo, pero el resultado no cambia nada.
@@ -225,6 +228,62 @@ internal sealed partial class ManejadorReconsulta(
             : conNovedad.Contains(f) ? EstadoFuenteReconsulta.NoSaneado
             : VeredictoReconsulta.Confirmable(hechos, f) ? EstadoFuenteReconsulta.Saneado
             : EstadoFuenteReconsulta.NoConfirmado;
+    }
+
+    /// <summary>
+    /// HU #14810 (n.º 7): en SIMIT de persona, el veredicto lee paz y salvo, acuerdos y multas de la respuesta cruda
+    /// (<see cref="SimitVisible.Completar"/>), pero al cerrar solo queda la respuesta de la ÚLTIMA persona. Por eso, al aplicar la de
+    /// <paramref name="personaId"/>, su resultado en el payload se guarda ya completado con su respuesta: las personas anteriores llegan
+    /// al veredicto con esos campos desde el parcial. Son datos de la deuda, sin nombres ni documentos (la misma clase de dato del detalle
+    /// de la celda); el parcial se borra al cerrar. Sin respuesta cruda legible, el payload no cambia.
+    /// </summary>
+    internal static string? ConDatosDeLaRespuesta(Fuente fuente, string? payload, Guid? personaId, string? cruda)
+    {
+        if (fuente is not (Fuente.SimitPropietario or Fuente.SimitLocatario) || personaId is not { } id || string.IsNullOrEmpty(cruda)
+            || EjecutorPorPersonas.Leer(payload) is not { } leido)
+            return payload;
+        JsonElement? proveedor;
+        try
+        {
+            using var documento = JsonDocument.Parse(cruda);
+            proveedor = Tablero.ProyectorDetalleCelda.RespuestaProveedor(documento.RootElement, out _);
+        }
+        catch (JsonException)
+        {
+            return payload;
+        }
+
+        if (proveedor is not { } cuerpo)
+            return payload;
+        var cambio = false;
+        var personas = new List<ResultadoPorPersona>(leido.Personas.Count);
+        foreach (var persona in leido.Personas)
+        {
+            if (persona.PersonaId == id && persona.Consulta == EjecutorCeldaSimitPersona.ConsultaSimit && persona.Estado == EjecutorPorPersonas.EstadoOk
+                && persona.Resultado is { } json && Detalle(json) is { } detalle)
+            {
+                personas.Add(persona with { Resultado = JsonSerializer.SerializeToElement(Tablero.SimitVisible.Completar(detalle, cuerpo)) });
+                cambio = true;
+            }
+            else
+            {
+                personas.Add(persona);
+            }
+        }
+
+        return cambio ? JsonSerializer.Serialize(new PayloadPersonas(personas), EjecutorPorPersonas.Json) : payload;
+    }
+
+    private static Tablero.ResultadoSimitDetalle? Detalle(JsonElement json)
+    {
+        try
+        {
+            return json.Deserialize<Tablero.ResultadoSimitDetalle>();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Venció la espera del reintento: publica el trabajo nuevo con la misma copia y el parcial (solo las personas OK).</summary>

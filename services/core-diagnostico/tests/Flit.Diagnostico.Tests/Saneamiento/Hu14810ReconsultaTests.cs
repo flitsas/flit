@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Flit.Consultas.Grpc.V1;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Consultas.Fuentes;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
@@ -21,7 +22,11 @@ using FluentAssertions;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Xunit;
+using DatosReconsulta = Flit.Diagnostico.Api.Modulos.Saneamiento.DatosReconsulta;
+using LanzadorReconsulta = Flit.Diagnostico.Api.Modulos.Saneamiento.LanzadorReconsulta;
+using OpcionesReconsulta = Flit.Diagnostico.Api.Modulos.Saneamiento.OpcionesReconsulta;
 using SaneamientoEntidad = Flit.Diagnostico.Api.Modulos.Saneamiento.Saneamiento;
 using TableroAyudas = Flit.Diagnostico.Tests.Tablero.Tablero;
 
@@ -624,6 +629,221 @@ public sealed class Hu14810ReconsultaTests
         global::Flit.Diagnostico.Api.Modulos.Saneamiento.MapaReconsulta.Clave(global::Flit.Diagnostico.Api.Modulos.Saneamiento.MapaReconsulta.CeldaDe(FuenteSaneamiento.Rtm)).Should().Be("RUNT");
         global::Flit.Diagnostico.Api.Modulos.Saneamiento.MapaReconsulta.Clave(global::Flit.Diagnostico.Api.Modulos.Saneamiento.MapaReconsulta.CeldaDe(FuenteSaneamiento.Impuesto)).Should().Be("IMPUESTO_DEPARTAMENTAL");
     }
+    // Masivo (tanda de correcciones, n.º 2) — con dos lotes y varios vehículos, la precarga por lote deja a cada saneamiento con novedad
+    // su reconsulta y su trabajo sobre SU celda; el vehículo sin novedad queda con reconsulta null. (Caracterización: el cambio no
+    // altera lo observable.)
+    [Fact]
+    public async Task Masivo_de_dos_lotes_con_varios_vehiculos_lanza_cada_reconsulta_sobre_su_celda()
+    {
+        var (api, _) = await ReconsultaDePrueba.ArrancarAsync();
+        await using var _api = api;
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = DosEmpresas.En(api).A;
+        var uno = await SaneamientoDePrueba.LoteAsync(empresa, ["REC311", "REC312", "REC313"], ct);
+        var dos = await SaneamientoDePrueba.LoteAsync(empresa, ["REC314", "REC315"], ct);
+        var conNovedad = new[]
+        {
+            uno.Celda("REC311", Fuente.SimitVehiculo), uno.Celda("REC312", Fuente.SimitVehiculo),
+            dos.Celda("REC314", Fuente.SimitVehiculo), dos.Celda("REC315", Fuente.SimitVehiculo),
+        };
+        foreach (var celda in conNovedad)
+            await TableroAyudas.PayloadAsync(empresa, celda, PayloadConDeuda, ct);
+        var ids = uno.Vehiculos.Concat(dos.Vehiculos).Select(v => v.Id).ToArray();
+
+        var respuesta = await api.Cliente(SaneamientoDePrueba.Token(api, empresa.Id))
+            .PostAsJsonAsync(SaneamientoDePrueba.RutaMasivo, new { vehiculo_ids = ids }, ct);
+
+        respuesta.StatusCode.Should().Be(HttpStatusCode.OK, await respuesta.Content.ReadAsStringAsync(ct));
+        var json = await SaneamientoDePrueba.JsonAsync(respuesta, ct);
+        json.GetProperty("solicitados").GetInt32().Should().Be(5);
+        json.GetProperty("reconsultas_lanzadas").GetInt32().Should().Be(4);
+        var trabajos = await ReconsultaDePrueba.TrabajosAsync(api, ct);
+        trabajos.Select(t => t.ConsultaId).Should().BeEquivalentTo(conNovedad.Select(c => c.Id));
+        foreach (var celda in conNovedad)
+        {
+            var nodo = (await ReconsultaDePrueba.JsonbAsync(empresa, celda.VehiculoId, ct)).GetProperty("consultas").GetProperty("SIMIT_VEHICULO");
+            nodo.GetProperty("trabajo_id").GetGuid().Should().Be(trabajos.Single(t => t.ConsultaId == celda.Id).TrabajoId, "cada vehículo con su trabajo");
+        }
+
+        await using var db = empresa.Db();
+        (await db.Set<SaneamientoEntidad>().AsNoTracking().SingleAsync(s => s.VehiculoId == uno.Vehiculos[2].Id, ct)).Reconsulta.Should().BeNull();
+    }
+
+    // n.º 3 — una excepción al lanzar la reconsulta (aquí, al leer la configuración del plazo) no revierte el PUT: 201, reconsulta null
+    // y ningún trabajo huérfano en la outbox.
+    [Fact]
+    public async Task Fallo_al_lanzar_la_reconsulta_no_revierte_el_PUT()
+    {
+        var reloj = new RelojManual();
+        await using var api = await ApiDePrueba.ConBaseAsync(configurar: b =>
+        {
+            b.Services.AddSingleton<TimeProvider>(reloj);
+            b.Services.AddSingleton<IOptions<OpcionesReconsulta>>(new OpcionesQueFallan());
+        });
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = DosEmpresas.En(api).A;
+        var (lote, vehiculo, _) = await ReconsultaDePrueba.ConDeudaSimitAsync(empresa, "REC321", ct);
+        using var cliente = api.Cliente(SaneamientoDePrueba.Token(api, empresa.Id));
+
+        var marca = await cliente.PutAsync(SaneamientoDePrueba.Ruta(lote.Id, vehiculo), null, ct);
+
+        marca.StatusCode.Should().Be(HttpStatusCode.Created, await marca.Content.ReadAsStringAsync(ct));
+        var cuerpo = await SaneamientoDePrueba.JsonAsync(marca, ct);
+        (!cuerpo.TryGetProperty("reconsulta", out var bloque) || bloque.ValueKind == JsonValueKind.Null).Should().BeTrue("sin reconsulta");
+        await using var db = empresa.Db();
+        (await db.Set<SaneamientoEntidad>().AsNoTracking().SingleAsync(s => s.VehiculoId == vehiculo, ct)).Reconsulta.Should().BeNull();
+        (await ReconsultaDePrueba.TrabajosAsync(api, ct)).Should().BeEmpty("sin reconsulta guardada no queda trabajo huérfano");
+    }
+
+    // n.º 4 — con solo hallazgos OTRO (sin celda que reconsultar) la reconsulta queda null, como dice el resumen del método.
+    [Fact]
+    public async Task Solo_hallazgos_OTRO_dejan_la_reconsulta_null()
+    {
+        var (api, _) = await ReconsultaDePrueba.ArrancarAsync();
+        await using var _api = api;
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        using var scope = api.App.Services.CreateScope();
+        var lanzador = scope.ServiceProvider.GetRequiredService<LanzadorReconsulta>();
+        var saneamiento = new SaneamientoEntidad { TenantId = Guid.NewGuid(), DiagnosticoId = Guid.NewGuid(), VehiculoId = Guid.NewGuid(), Reconsulta = """{"v":1}""" };
+
+        var lanzada = await lanzador.LanzarConHallazgosAsync(
+            saneamiento, new DatosReconsulta(null, false, []), [new HallazgoFuente(FuenteSaneamiento.Otro, HallazgoSaneamiento.Deuda)], DateTimeOffset.UtcNow, ct);
+
+        lanzada.Should().BeFalse();
+        saneamiento.Reconsulta.Should().BeNull("sin consultas no hay reconsulta que mostrar");
+    }
+
+    // n.º 7 — con dos propietarios, la bandera «sin paz y salvo» que solo trae la respuesta cruda del PRIMERO (sin comparendos en el
+    // payload normalizado) cuenta en el veredicto aunque la última persona responda limpia: NO_SANEADO, no un SANEADO falso.
+    [Fact]
+    public async Task Dos_propietarios_la_respuesta_cruda_del_primero_cuenta_en_el_veredicto()
+    {
+        var (api, _) = await ReconsultaDePrueba.ArrancarAsync();
+        await using var _api = api;
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = DosEmpresas.En(api).A;
+        var (lote, vehiculo, _, _) = await ReconsultaDePrueba.ConDeudaSimitPropietariosAsync(api, empresa, "REC331", 2, ct);
+        using var cliente = api.Cliente(SaneamientoDePrueba.Token(api, empresa.Id));
+        (await cliente.PutAsync(SaneamientoDePrueba.Ruta(lote.Id, vehiculo), null, ct)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var bus = Motor.Bus(api);
+        var trabajos = await bus.DescartarTrabajosAsync(ct);
+        trabajos.Should().HaveCount(2);
+        var sinPazYSalvo = ConsultasSimuladas.ConCrudo(ReconsultaDePrueba.SinDeuda(), "verifik_simit", "person", """{"data":{"multas":[],"pazSalvo":false}}""");
+
+        (await bus.EntregarAsync(bus.Resultado(trabajos[0], sinPazYSalvo), ct)).Should().BeTrue();
+        (await bus.EntregarAsync(bus.Resultado(trabajos[1], ReconsultaDePrueba.SinDeuda()), ct)).Should().BeTrue();
+
+        var reconsulta = (await SaneamientoDePrueba.JsonAsync(await cliente.GetAsync(SaneamientoDePrueba.Ruta(lote.Id, vehiculo), ct), ct)).GetProperty("reconsulta");
+        ReconsultaDePrueba.Fuentes(reconsulta).Should().Equal([("SIMIT_PROPIETARIO", "SIMIT_PROPIETARIO", "NO_SANEADO", (string?)null)],
+            "la primera persona sigue sin paz y salvo");
+        (await ReconsultaDePrueba.JsonbAsync(empresa, vehiculo, ct)).GetProperty("consultas").GetProperty("SIMIT_PROPIETARIO")
+            .GetProperty("payload_parcial").ValueKind.Should().Be(JsonValueKind.Null, "el parcial se borra al cerrar");
+    }
+
+    // n.º 6 (complementaria, escrita tras el código) — AC1 con SOAT: la RUNT dice SOAT NO VIGENTE; la reconsulta de la celda RUNT
+    // responde VIGENTE (renovado) y la fuente SOAT termina SANEADO.
+    [Fact]
+    public async Task AC1_SOAT_vencido_y_luego_renovado_termina_SANEADO()
+    {
+        var (api, _) = await ReconsultaDePrueba.ArrancarAsync();
+        await using var _api = api;
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await SaneamientoDePrueba.LoteAsync(empresa, ["REC341"], ct);
+        var runt = lote.Celda("REC341", Fuente.Runt);
+        await RespuestaFuenteTests.GuardarCifradaAsync(api, runt.Id,
+            RespuestaFuenteTests.Cifrar(api, BusDePrueba.FormatoConsultas.Format(ReconsultaDePrueba.RuntConSoat("REC341", "NO VIGENTE"))), ct);
+        var vehiculo = lote.Vehiculos.Single().Id;
+        using var cliente = api.Cliente(SaneamientoDePrueba.Token(api, empresa.Id));
+
+        var marca = await cliente.PutAsync(SaneamientoDePrueba.Ruta(lote.Id, vehiculo), null, ct);
+
+        marca.StatusCode.Should().Be(HttpStatusCode.Created, await marca.Content.ReadAsStringAsync(ct));
+        ReconsultaDePrueba.Fuentes((await SaneamientoDePrueba.JsonAsync(marca, ct)).GetProperty("reconsulta"))
+            .Should().Equal([("SOAT", "RUNT", "EN_CURSO", (string?)null)]);
+        var bus = Motor.Bus(api);
+        bus.Responder = _ => RespuestaSimulada.Ok(ReconsultaDePrueba.RuntConSoat("REC341", "VIGENTE"));
+        await bus.ProcesarTodoAsync(ct);
+
+        var reconsulta = (await SaneamientoDePrueba.JsonAsync(await cliente.GetAsync(SaneamientoDePrueba.Ruta(lote.Id, vehiculo), ct), ct)).GetProperty("reconsulta");
+        reconsulta.GetProperty("estado").GetString().Should().Be("SANEADO");
+        ReconsultaDePrueba.Fuentes(reconsulta).Should().Equal([("SOAT", "RUNT", "SANEADO", (string?)null)]);
+    }
+
+    // n.º 6 (complementaria, escrita tras el código) — AC2 con el impuesto departamental: la deuda sigue en la reconsulta → NO_SANEADO.
+    [Fact]
+    public async Task AC2_deuda_de_impuesto_que_sigue_termina_NO_SANEADO()
+    {
+        await using var api = await MotorNa.ArrancarAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
+        var empresa = sembrado.Empresa;
+        CeldaConsulta impuesto;
+        await using (var db = empresa.Db())
+            impuesto = await db.Set<CeldaConsulta>().AsNoTracking().SingleAsync(c => c.Id == sembrado.ImpuestoId, ct);
+        await TableroAyudas.PayloadAsync(empresa, impuesto, """{"monto_total":250000,"tiene_deuda":true,"vigencias":[{"anio":2026,"valor":250000,"pagada":false}]}""", ct);
+        var bus = Motor.Bus(api);
+        await bus.DescartarTrabajosAsync(ct);
+        using var cliente = api.Cliente(SaneamientoDePrueba.Token(api, empresa.Id));
+
+        var marca = await cliente.PutAsync(SaneamientoDePrueba.Ruta(sembrado.LoteId, sembrado.VehiculoId), null, ct);
+
+        marca.StatusCode.Should().Be(HttpStatusCode.Created, await marca.Content.ReadAsStringAsync(ct));
+        ReconsultaDePrueba.Fuentes((await SaneamientoDePrueba.JsonAsync(marca, ct)).GetProperty("reconsulta"))
+            .Should().Equal([("IMPUESTO", "IMPUESTO_DEPARTAMENTAL", "EN_CURSO", (string?)null)]);
+        bus.Responder = _ => RespuestaSimulada.Ok(ConsultasSimuladas.Impuesto(
+            new ResultadoImpuesto(250000, [new(2026, 250000, false)], "05", TieneDeuda: true), "otro"));
+        await bus.ProcesarTodoAsync(ct);
+
+        var reconsulta = (await SaneamientoDePrueba.JsonAsync(await cliente.GetAsync(SaneamientoDePrueba.Ruta(sembrado.LoteId, sembrado.VehiculoId), ct), ct))
+            .GetProperty("reconsulta");
+        ReconsultaDePrueba.Fuentes(reconsulta).Should().Equal([("IMPUESTO", "IMPUESTO_DEPARTAMENTAL", "NO_SANEADO", (string?)null)]);
+    }
+
+    // n.º 6 (complementaria, escrita tras el código) — AC1 tras un transitorio: el primer intento falla (Unavailable), el reintento
+    // responde sin deuda y la fuente termina SANEADO; dos consumos SANEAMIENTO (error y éxito).
+    [Fact]
+    public async Task AC1_transitorio_y_luego_OK_en_el_reintento_termina_SANEADO()
+    {
+        var (api, reloj) = await ReconsultaDePrueba.ArrancarAsync();
+        await using var _api = api;
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = DosEmpresas.En(api).A;
+        var (lote, vehiculo, celda) = await ReconsultaDePrueba.ConDeudaSimitAsync(empresa, "REC351", ct);
+        using var cliente = api.Cliente(SaneamientoDePrueba.Token(api, empresa.Id));
+        (await cliente.PutAsync(SaneamientoDePrueba.Ruta(lote.Id, vehiculo), null, ct)).StatusCode.Should().Be(HttpStatusCode.Created);
+        var bus = Motor.Bus(api, maxReintentos: 3);
+        var llamadas = 0;
+        bus.Responder = _ => Interlocked.Increment(ref llamadas) == 1 ? RespuestaSimulada.Fallo(StatusCode.Unavailable) : ReconsultaDePrueba.SinDeuda();
+
+        await bus.ProcesarTodoAsync(ct);
+        (await SaneamientoDePrueba.JsonAsync(await cliente.GetAsync(SaneamientoDePrueba.Ruta(lote.Id, vehiculo), ct), ct))
+            .GetProperty("reconsulta").GetProperty("estado").GetString().Should().Be("EN_CURSO");
+        reloj.Avanzar(TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(16));
+        for (var vuelta = 0; vuelta < 3; vuelta++)
+        {
+            await bus.ProcesarTodoAsync(ct);
+            reloj.Avanzar(TimeSpan.FromSeconds(16));
+        }
+
+        var reconsulta = (await SaneamientoDePrueba.JsonAsync(await cliente.GetAsync(SaneamientoDePrueba.Ruta(lote.Id, vehiculo), ct), ct)).GetProperty("reconsulta");
+        ReconsultaDePrueba.Fuentes(reconsulta).Should().Equal([("SIMIT_VEHICULO", "SIMIT_VEHICULO", "SANEADO", (string?)null)]);
+        (await ReconsultaDePrueba.IntentosAsync(empresa, celda.Id, ct)).Select(i => (i.Disparador, i.Estado))
+            .Should().Equal((Saneamiento, ResultadoIntento.Error), (Saneamiento, ResultadoIntento.Success));
+    }
+
+    /// <summary>Opciones de la reconsulta que lanzan al leerse: fuerzan una excepción dentro del lanzador.</summary>
+    private sealed class OpcionesQueFallan : IOptions<OpcionesReconsulta>
+    {
+        public OpcionesReconsulta Value => throw new InvalidOperationException("Opciones de prueba que fallan a propósito.");
+    }
 }
 
 /// <summary>Ayudas de la reconsulta del saneamiento (HU #14810): arranque con reloj manual, siembra con novedad y lecturas directas.</summary>
@@ -646,6 +866,23 @@ internal static class ReconsultaDePrueba
     /// <summary>SIMIT con un comparendo (la novedad sigue).</summary>
     public static RespuestaSimulada ConDeuda() =>
         RespuestaSimulada.Ok(ConsultasSimuladas.Multas(new ResultadoSimit("ROJO", 1, [new ComparendoSimit("REC-C-2", "2026-10-01", "100000", "PENDIENTE", null)]), "SIMIT"));
+
+    /// <summary>La RUNT de Intempo con un SOAT en <paramref name="soat"/> y la RTM vigente (placa ficticia, sin personas).</summary>
+    public static ConsultarVehiculoIntempoResponse RuntConSoat(string placa, string soat)
+    {
+        var vehiculo = new VehiculoIntempo
+        {
+            Plate = placa,
+            InformacionGeneral = new InformacionGeneralIntempo
+            {
+                NoPlaca = placa, TipoServicio = "PARTICULAR", Clasificacion = "AUTOMOVIL", ClaseVehiculo = "AUTOMOVIL", FechaMatricula = "15/03/2015",
+                EstadoDelVehiculo = "ACTIVO", Prendas = "NO", TieneGravamenes = "NO", OrganismoTransito = "STRIA PRUEBA",
+            },
+        };
+        vehiculo.Soat.Add(new SoatIntempo { Estado = soat, NoPoliza = "SOAT-0001", FechaVencimiento = "31/05/2027", EntidadExpideSoat = "ASEGURADORA FICTICIA" });
+        vehiculo.TecnoMecanica.Add(new TecnoMecanicaIntempo { Vigente = "SI", NroCertificado = "RTM-0001", FechaVigente = "10/01/2027", CdaExpide = "CDA FICTICIO" });
+        return new ConsultarVehiculoIntempoResponse { Proveedor = "intempo", Resultado = ResultadoRuntIntempo.Encontrado, Vehiculo = vehiculo };
+    }
 
     /// <summary>Lote con un vehículo terminado cuya celda SIMIT del vehículo tiene comparendos (novedad).</summary>
     public static async Task<(LoteSembrado Lote, Guid Vehiculo, CeldaConsulta Celda)> ConDeudaSimitAsync(EmpresaDePrueba empresa, string placa, CancellationToken ct)
