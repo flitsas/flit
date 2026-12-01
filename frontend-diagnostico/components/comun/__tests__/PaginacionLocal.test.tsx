@@ -114,3 +114,33 @@ describe("PaginadorLocal — accesibilidad", () => {
     expect(within(nav()).getByRole("status")).toHaveTextContent("Pág. 1 de 3");
   });
 });
+
+// Corrección de la épica #14776 (auditoría UI #14807): un filtro nuevo vuelve a la página 1; un cambio de filas sin cambio de
+// filtro (un sondeo) solo acota.
+function TablaFiltrada({ datos, filtro }: { datos: string[]; filtro: string }) {
+  const pg = usePaginacionLocal(datos, "prueba.filtrada", filtro);
+  return (
+    <>
+      <ul aria-label="Filas">
+        {pg.visibles.map((f) => (
+          <li key={f}>{f}</li>
+        ))}
+      </ul>
+      <PaginadorLocal paginacion={pg} nombre="Filas de prueba" />
+    </>
+  );
+}
+
+describe("usePaginacionLocal — reinicio: cambiar el filtro vuelve a la página 1", () => {
+  it("en la página 3, un filtro nuevo abre en «Pág. 1»; las mismas filas con el mismo filtro no mueven la página", () => {
+    const { rerender } = render(<TablaFiltrada datos={filas(35)} filtro="" />);
+    fireEvent.click(within(nav()).getByRole("button", { name: "Página siguiente" }));
+    fireEvent.click(within(nav()).getByRole("button", { name: "Página siguiente" }));
+    expect(within(nav()).getByText("Pág. 3 de 4")).toBeInTheDocument();
+    rerender(<TablaFiltrada datos={[...filas(35)]} filtro="" />);
+    expect(within(nav()).getByText("Pág. 3 de 4")).toBeInTheDocument();
+    rerender(<TablaFiltrada datos={filas(30)} filtro="Fila" />);
+    expect(within(nav()).getByText("Pág. 1 de 3")).toBeInTheDocument();
+    expect(visibles()).toEqual(filas(10));
+  });
+});

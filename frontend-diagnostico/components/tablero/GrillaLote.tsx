@@ -85,8 +85,8 @@ export function GrillaLote({
   const vehiculos = aplicarFiltrosGrilla(filtrarPorSaneamiento(filtrarVehiculos(grilla.vehiculos, filtro), filtroSaneamiento), filtros);
   const total = grilla.vehiculos.length;
   // HU #14807: la grilla trae todos los vehículos del lote; se paginan en el cliente (sin navegar ni volver a leer). La
-  // selección vive en el tablero por id, así que cambiar de página no la pierde.
-  const paginacion = usePaginacionLocal(vehiculos, "diagnostico.tablero.grilla");
+  // selección vive en el tablero por id, así que cambiar de página no la pierde. Un filtro nuevo vuelve a la página 1.
+  const paginacion = usePaginacionLocal(vehiculos, "diagnostico.tablero.grilla", JSON.stringify([filtro, filtroSaneamiento, filtros]));
   const filtrando = filtro !== null || filtroSaneamiento !== null || hayFiltrosGrilla(filtros);
   const buscador = useRef<HTMLInputElement>(null);
   const limpiar = () => {

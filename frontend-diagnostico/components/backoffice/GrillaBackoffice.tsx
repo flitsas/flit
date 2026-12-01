@@ -181,7 +181,8 @@ export function GrillaBackoffice({ diagnosticoId, empresa }: GrillaBackofficePro
   // HU #14807: la grilla llega completa; los vehículos filtrados se paginan en el cliente (sin navegar ni volver a leerla).
   const filasGrilla = carga.tipo === "listo" ? (carga.grilla.vehiculos as unknown as FilaVehiculo[]) : SIN_FILAS;
   const visiblesGrilla = aplicarFiltrosGrilla(filasGrilla, filtros);
-  const paginacion = usePaginacionLocal(visiblesGrilla, "diagnostico.backoffice.grilla");
+  // Un filtro nuevo vuelve a la página 1.
+  const paginacion = usePaginacionLocal(visiblesGrilla, "diagnostico.backoffice.grilla", JSON.stringify(filtros));
   useEffect(() => {
     if (es403) router.replace("/403?code=SIN_PERMISO_BACKOFFICE");
   }, [es403, router]);

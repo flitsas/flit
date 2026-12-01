@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { PageNav } from "@flit/ui/PageNav";
 import { PAGINACION_SELECT_CLS } from "@flit/ui/Pagination";
 import { TAMANOS_DE_PAGINA, usePaginacion } from "@flit/ui/usePaginacion";
@@ -28,8 +28,12 @@ export interface PaginacionLocal<T> {
 }
 
 /**
- * Pagina un arreglo ya cargado. `clave` identifica la tabla para recordar su tamaño en la sesión («diagnostico.<tabla>»).
- * Si las filas se reducen (un filtro), la página se acota a la última que existe en vez de dejar la tabla vacía.
+ * Pagina un arreglo ya cargado. `clave` identifica **una** tabla para recordar su tamaño en la sesión
+ * («diagnostico.<pantalla>.<tabla>»): dos tablas distintas nunca comparten clave, ni siquiera si las pinta el mismo
+ * componente (p. ej. comparendos y vigencias), porque el tamaño elegido en una se aplicaría a la otra.
+ * `reinicio` es la huella de los filtros de la tabla: cuando cambia, vuelve a la página 1 (una búsqueda nueva no abre en la
+ * página 3). Si las filas se reducen sin cambio de filtro (un sondeo), la página se acota a la última que existe en vez de
+ * dejar la tabla vacía.
  *
  * Uso de ejemplo:
  * ```tsx
@@ -38,8 +42,14 @@ export interface PaginacionLocal<T> {
  * <PaginadorLocal paginacion={pg} nombre="Vigencias pendientes" />
  * ```
  */
-export function usePaginacionLocal<T>(filas: readonly T[], clave: string): PaginacionLocal<T> {
+export function usePaginacionLocal<T>(filas: readonly T[], clave: string, reinicio?: string): PaginacionLocal<T> {
   const { page, pageSize, setPage, setPageSize } = usePaginacion(clave);
+  // Ajuste durante el render (patrón de React para derivar estado de una prop): sin efecto ni un render de más en la página vieja.
+  const [reinicioPrevio, setReinicioPrevio] = useState(reinicio);
+  if (reinicioPrevio !== reinicio) {
+    setReinicioPrevio(reinicio);
+    if (page !== 1) setPage(1);
+  }
   const total = filas.length;
   const paginas = Math.max(1, Math.ceil(total / pageSize));
   const pagina = Math.min(Math.max(1, page), paginas);
