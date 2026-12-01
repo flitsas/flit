@@ -3916,6 +3916,11 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnName("observacion_flit")
                         .HasComment("@pii:low Observación general de FLIT, visible al cliente; editable en EN_GESTION.");
 
+                    b.Property<string>("Reconsulta")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("reconsulta")
+                        .HasComment("@pii:medium Reconsulta al marcar (F#14803, ADR-0095). payload_parcial transitorio con datos de proveedor de personas; null al terminar. Alta: LanzadorReconsulta; cambios: EscritorReconsulta (SQL atómico por consulta). Nunca en logs.");
+
                     b.Property<DateTimeOffset>("SolicitadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("solicitado_en")
@@ -3987,6 +3992,8 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                             t.HasCheckConstraint("ck_saneamientos_motivo_cierre", "(estado = 'NO_PROCEDE') = (motivo_cierre IS NOT NULL) AND (motivo_cierre IS NULL OR char_length(btrim(motivo_cierre)) BETWEEN 10 AND 500)");
 
                             t.HasCheckConstraint("ck_saneamientos_observacion", "observacion_flit IS NULL OR btrim(observacion_flit) <> ''");
+
+                            t.HasCheckConstraint("ck_saneamientos_reconsulta_forma", "reconsulta IS NULL OR (jsonb_typeof(reconsulta) = 'object' AND reconsulta -> 'v' = '1'::jsonb AND reconsulta ?& ARRAY['iniciada_en','vence_en','consultas'] AND jsonb_typeof(reconsulta -> 'consultas') = 'object' AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.keyvalue() ? (!(@.key like_regex \"^(RUNT|SIMIT_VEHICULO|SIMIT_PROPIETARIO|SIMIT_LOCATARIO|IMPUESTO_DEPARTAMENTAL)$\") || @.value.type() != \"object\")', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.fuentes.keyvalue() ? (!(@.key like_regex \"^(SIMIT_VEHICULO|SIMIT_PROPIETARIO|SIMIT_LOCATARIO|IMPUESTO|SOAT|RTM)$\") || @.value.type() != \"string\" || !(@.value like_regex \"^(EN_CURSO|SANEADO|NO_SANEADO|NO_CONFIRMADO)$\"))', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.motivo ? (@.type() != \"null\" && (@.type() != \"string\" || !(@ like_regex \"^(REINTENTOS_AGOTADOS|ERROR_DEFINITIVO|DESDE_CACHE|VENCIDA|LIMITE|CANCELADA)$\")))', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.intentos_auto ? (@.type() != \"number\" || @ < 0 || @ > 3)', '{}', true))");
 
                             t.HasCheckConstraint("ck_saneamientos_tomado", "(tomado_por IS NULL) = (tomado_en IS NULL) AND (estado <> 'SOLICITADO' OR tomado_en IS NULL) AND (estado NOT IN ('EN_GESTION', 'SANEADO', 'NO_PROCEDE') OR tomado_en IS NOT NULL)");
                         });
