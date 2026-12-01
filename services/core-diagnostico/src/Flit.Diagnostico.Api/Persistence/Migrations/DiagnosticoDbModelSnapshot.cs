@@ -3325,6 +3325,66 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Preferencias.PreferenciaUsuario", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasComment("uuid v7 generado por la aplicación.");
+
+                    b.Property<DateTimeOffset>("ActualizadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizada_en")
+                        .HasComment("Instante del último guardado; el autor es usuario_id.");
+
+                    b.Property<string>("Clave")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("clave")
+                        .HasComment("Qué preferencia es: EXCEL_COLUMNAS (columnas del Excel del lote).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id")
+                        .HasComment("Empresa del token dueña de la preferencia (filtro global, ADR-0072).");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id")
+                        .HasComment("@pii:low Dueño de la preferencia: seudónimo uuid (claim sub); sin FK (otra base).");
+
+                    b.Property<string>("Valor")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("valor")
+                        .HasDefaultValueSql("'{}'::jsonb")
+                        .HasComment("@pii:none Objeto según la clave; EXCEL_COLUMNAS: {\"version\":1,\"excluidas\":[códigos de columna]}.");
+
+                    b.Property<uint>("Xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_preferencias_usuario");
+
+                    b.HasIndex("TenantId", "UsuarioId", "Clave")
+                        .IsUnique()
+                        .HasDatabaseName("ux_preferencias_usuario");
+
+                    b.ToTable("preferencias_usuario", "diagnostico", t =>
+                        {
+                            t.HasComment("Preferencias de Diagnóstico por usuario y empresa (clase (a) de ADR-0072, F#14804): hoy solo EXCEL_COLUMNAS con las columnas excluidas del Excel del lote. Sin PII más allá del seudónimo.");
+
+                            t.HasCheckConstraint("ck_preferencias_usuario_clave", "clave IN ('EXCEL_COLUMNAS')");
+
+                            t.HasCheckConstraint("ck_preferencias_usuario_valor", "jsonb_typeof(valor) = 'object' AND octet_length(valor::text) <= 8192 AND (clave <> 'EXCEL_COLUMNAS' OR jsonb_typeof(valor -> 'excluidas') = 'array')");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Reportes.AccesoReporte", b =>
                 {
                     b.Property<Guid>("Id")
