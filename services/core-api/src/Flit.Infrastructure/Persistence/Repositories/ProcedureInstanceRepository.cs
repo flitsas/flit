@@ -2026,6 +2026,11 @@ internal sealed partial class ProcedureInstanceRepository(
                 .SetProperty(x => x.IdFrontCheckReason, validation.IdFrontCheckReason)
                 .SetProperty(x => x.IdBackCheckStatus, validation.IdBackCheckStatus)
                 .SetProperty(x => x.IdBackCheckReason, validation.IdBackCheckReason)
+                // Épica #14777 — prueba de vida (fotos opcionales + resultado); sobrescribe la captura anterior.
+                .SetProperty(x => x.LifeRightPhotoPath, validation.LifeRightPhotoPath)
+                .SetProperty(x => x.LifeLeftPhotoPath, validation.LifeLeftPhotoPath)
+                .SetProperty(x => x.LifeCheckStatus, validation.LifeCheckStatus)
+                .SetProperty(x => x.LifeCheckReason, validation.LifeCheckReason)
                 .SetProperty(x => x.ReviewedBy, validation.ReviewedBy)
                 .SetProperty(x => x.ReviewedAt, validation.ReviewedAt)
                 .SetProperty(x => x.UpdatedAt, updatedAt), ct);

@@ -86,6 +86,9 @@ internal static class PublicManualCaptureEndpoints
             await using var anverso = files["anverso"]?.OpenReadStream();
             await using var reverso = files["reverso"]?.OpenReadStream();
             await using var firma = files["firma"]?.OpenReadStream();
+            // Épica #14777 — fotos opcionales de la prueba de vida.
+            await using var vidaDerecha = files["vida_derecha"]?.OpenReadStream();
+            await using var vidaIzquierda = files["vida_izquierda"]?.OpenReadStream();
 
             var ua = http.Request.Headers.UserAgent.ToString();
             var command = new EnviarCapturaManualCommand(
@@ -96,13 +99,15 @@ internal static class PublicManualCaptureEndpoints
                 Upload(files["firma"], firma),
                 string.IsNullOrWhiteSpace(ua) ? null : ua,
                 // HU #14310 — campo de formulario opcional; se sanea en el caso de uso (lista cerrada, nunca rechaza).
-                ReadValidacionFotos(http));
+                ReadValidacionFotos(http),
+                Upload(files["vida_derecha"], vidaDerecha),
+                Upload(files["vida_izquierda"], vidaIzquierda));
 
             var (result, error) = await handler.HandleAsync(command, ct);
             return error is null ? Results.Ok(result) : Error(error);
         })
         .WithName("SubmitPublicManualCapture")
-        .WithSummary("Envía rostro, anverso, reverso y firma de la captura manual")
+        .WithSummary("Envía rostro, anverso, reverso, firma y (opcional) las 2 fotos de la prueba de vida de la captura manual")
         .AllowAnonymous()
         .DisableAntiforgery()
         .WithMetadata(new RequestSizeLimitAttribute(ManualCaptureImages.MaxRequestBytes))
