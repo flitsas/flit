@@ -87,6 +87,7 @@ function modificacionesComoTarjetas(filas: OtClientProcedureModificacion[]) {
     changedByCompania: m.actorCompania ?? null,
     documento: m.documento ?? null,
     motivo: m.motivo ?? null,
+    changedByEmail: m.actorEmail ?? null,
   }));
   return mapModificacionesToTimelineNodes(rows);
 }

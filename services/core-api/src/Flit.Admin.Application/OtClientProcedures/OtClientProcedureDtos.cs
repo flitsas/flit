@@ -204,6 +204,8 @@ public sealed class OtClientProcedureModificacionResponse
     public OtDocumentoActualizado? Documento { get; init; }
     /// <summary>Bug #14820 — motivo del paso de estado; null en el resto de modificaciones.</summary>
     public string? Motivo { get; init; }
+    /// <summary>Bug #14820 — correo de quien hizo el paso de estado; null en el resto.</summary>
+    public string? ActorEmail { get; init; }
 }
 
 public sealed class RejectOtClientProcedureRequest
@@ -299,6 +301,7 @@ internal static class OtClientProcedureMapper
                 ActorCompania = m.ActorCompania,
                 Documento = m.Documento,
                 Motivo = m.Motivo,
+                ActorEmail = m.ActorEmail,
             }).ToList(),
             Placa = procedure.Placa,
             Vin = procedure.Vin,

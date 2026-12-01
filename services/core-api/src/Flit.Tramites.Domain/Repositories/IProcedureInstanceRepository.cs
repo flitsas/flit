@@ -1034,6 +1034,9 @@ public sealed record ProcedureInstanceStatusHistoryEntry(
     /// </summary>
     public string? ChangedByCompania { get; init; }
 
+    /// <summary>Bug #14820 — correo de quien ejecutó el movimiento; solo para mostrarlo en la línea de tiempo.</summary>
+    public string? ChangedByEmail { get; init; }
+
     /// <summary>
     /// Metadata jsonb crudo del evento. En eventos de migración V1→V2 conserva el actor REAL de V1
     /// (<c>usuario</c>/<c>usuario_rol</c>/<c>usuario_email</c>) y el marcador <c>origen=migration_v1</c>,
