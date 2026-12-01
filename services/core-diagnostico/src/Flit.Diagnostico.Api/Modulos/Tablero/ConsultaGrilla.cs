@@ -63,6 +63,7 @@ internal sealed class ConsultaGrilla(
         ValidarDesde(desde);
         var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, id, seguir: false, ct).ConfigureAwait(false);
         var lectura = new LecturaDeLaCompania(db);
+        var maxReintentos = opciones.Value.Politica().MaxReintentos;
         var grilla = await LeerAsync(lectura, cabecera, desde, ct).ConfigureAwait(false);
         var pegados = await VehiculosPegadosAsync(lectura, cabecera.Id, reloj.GetUtcNow(), opciones.Value.UmbralPegada, ct).ConfigureAwait(false);
         var esPegado = pegados.ToHashSet();
@@ -78,7 +79,7 @@ internal sealed class ConsultaGrilla(
             grilla.Cabecera.Id, grilla.Cabecera.Nombre, CodigosDeEnum.Codigo(grilla.Cabecera.Estado), grilla.Cabecera.VersionTablero,
             grilla.Desde, grilla.Columnas, grilla.Avance,
             [.. grilla.Vehiculos.Select(v => new FilaVehiculoDto(
-                v.Id, v.Orden, v.Identificador, v.TipoIdentificador, v.Placa, v.Vin, v.Terminado, [.. v.Celdas.Select(Dto)],
+                v.Id, v.Orden, v.Identificador, v.TipoIdentificador, v.Placa, v.Vin, v.Terminado, [.. v.Celdas.Select(c => Dto(c, maxReintentos))],
                 v.CambioPropietario, esPegado.Contains(v.Id),
                 Veredicto: elegibilidad.TryGetValue(v.Id, out var e) ? e.Veredicto : null,
                 DictamenAjustado: e?.DictamenAjustado ?? false,
@@ -173,7 +174,7 @@ internal sealed class ConsultaGrilla(
             .Where(c => c.DiagnosticoId == id)
             .Select(c => new CeldaLeida(
                 c.Id, c.VehiculoId, c.Fuente, c.Estado, c.MotivoNa, c.TipoError, c.DatoObtenidoEn, c.ReutilizadaDeId != null, c.VersionTablero,
-                c.Origen, c.UsuarioManualId, c.Payload))
+                c.Origen, c.UsuarioManualId, c.Payload, c.IntentosAuto))
             .ToListAsync(ct).ConfigureAwait(false);
         var porVehiculo = celdas.GroupBy(c => c.VehiculoId).ToDictionary(g => g.Key, g => g.ToList());
         var cambiadas = celdas.Where(c => c.Version > desde).ToList();
@@ -222,9 +223,20 @@ internal sealed class ConsultaGrilla(
     }
 
 
-    private static CeldaGrillaDto Dto(CeldaLeida c) => new(
-        c.Id, CodigosDeEnum.Codigo(c.Fuente), CodigosDeEnum.Codigo(c.Estado), c.MotivoNa is { } m ? CodigosDeEnum.Codigo(m) : null,
-        c.TipoError, c.DatoObtenidoEn, c.Reutilizada, c.Version, TieneDeuda(c));
+    private static CeldaGrillaDto Dto(CeldaLeida c, int maxReintentos)
+    {
+        var intento = IntentoEnCurso(c.Estado, c.IntentosAuto);
+        return new(
+            c.Id, CodigosDeEnum.Codigo(c.Fuente), CodigosDeEnum.Codigo(c.Estado), c.MotivoNa is { } m ? CodigosDeEnum.Codigo(m) : null,
+            c.TipoError, c.DatoObtenidoEn, c.Reutilizada, c.Version, TieneDeuda(c), intento, intento is null ? null : maxReintentos);
+    }
+
+    /// <summary>
+    /// HU #14808: el reintento automático en que va la celda (<c>intentos_auto</c>) si está PENDIENTE o EN_CURSO y ya se reintentó;
+    /// null en otro caso (ERROR, COMPLETADO, NA o sin reintento), para que la UI no muestre un intento falso.
+    /// </summary>
+    internal static int? IntentoEnCurso(EstadoCelda estado, int intentosAuto) =>
+        (estado is EstadoCelda.Pendiente or EstadoCelda.EnCurso) && intentosAuto > 0 ? intentosAuto : null;
 
     /// <summary>
     /// Estimado frente a consumido solo con AL_FINALIZAR (copia de la cabecera) y el lote cerrado; null en todo otro caso. También lo
@@ -340,4 +352,4 @@ internal sealed record ElegibilidadDeLaGrilla(Guid TenantId, IReadOnlyDictionary
 /// </summary>
 internal sealed record CeldaLeida(
     Guid Id, Guid VehiculoId, Fuente Fuente, EstadoCelda Estado, MotivoNa? MotivoNa, string? TipoError, DateTimeOffset? DatoObtenidoEn,
-    bool Reutilizada, long Version, OrigenCelda? Origen, Guid? UsuarioManualId, string? Payload = null);
+    bool Reutilizada, long Version, OrigenCelda? Origen, Guid? UsuarioManualId, string? Payload = null, int IntentosAuto = 0);
