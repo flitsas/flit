@@ -1,8 +1,10 @@
 using System.Text.Json.Serialization;
+using Flit.Diagnostico.Api.Modulos.Carga;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Persistence.Configuraciones;
 using Flit.Diagnostico.Api.Plataforma;
+using Flit.Diagnostico.Domain.Configuracion;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Diagnosticos;
 using Microsoft.EntityFrameworkCore;
@@ -11,13 +13,16 @@ namespace Flit.Diagnostico.Api.Modulos.Tablero;
 
 /// <summary>
 /// Respuesta de <c>GET /diagnosticos/{id}/avance</c> (HU #14805, Feature #14800). <c>en_vivo</c> solo con EN_PROCESO;
-/// <c>terminado</c> con COMPLETADO o INCOMPLETO; <c>celdas</c> es null con CREADO (sin lanzar no hay avance).
+/// <c>terminado</c> con COMPLETADO o INCOMPLETO; <c>celdas</c> es null con CREADO (sin lanzar no hay avance). <c>estimado</c>
+/// (contrato v2) solo viaja si la copia de configuración del lote dice <c>estimado_consultas=ANTES_DE_LANZAR</c>, en todo estado.
 /// </summary>
 public sealed record AvanceCeldasDto(
     [property: JsonPropertyName("estado")] string Estado,
     [property: JsonPropertyName("en_vivo")] bool EnVivo,
     [property: JsonPropertyName("terminado")] bool Terminado,
-    [property: JsonPropertyName("celdas")] ConteoCeldasDto? Celdas);
+    [property: JsonPropertyName("celdas")] ConteoCeldasDto? Celdas,
+    [property: JsonPropertyName("estimado"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<EstimadoFuenteDto>? Estimado = null);
 
 /// <summary>
 /// Conteo de celdas del lote por estado: <c>realizadas</c> = COMPLETADO + ERROR + NA; <c>faltantes</c> = PENDIENTE + EN_CURSO;
@@ -44,8 +49,12 @@ internal sealed class AvanceCeldas(DiagnosticoDb db, UsuarioActual usuario)
     {
         var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, id, seguir: false, ct).ConfigureAwait(false);
         var estado = CodigosDeEnum.Codigo(cabecera.Estado);
+        // Contrato v2: el mismo cálculo de la grilla (ConsultaGrilla.EstimarAsync), solo con ANTES_DE_LANZAR en la copia.
+        IReadOnlyList<EstimadoFuenteDto>? estimado = ConsultaGrilla.EstimadoDeLaCopia(cabecera.Configuracion) == EstimadoConsultas.AntesDeLanzar
+            ? [.. (await ConsultaGrilla.EstimarAsync(new LecturaDeLaCompania(db), cabecera, ct).ConfigureAwait(false)).Select(EstimadoFuenteDto.De)]
+            : null;
         if (cabecera.Estado == EstadoDiagnostico.Creado)
-            return new AvanceCeldasDto(estado, EnVivo: false, Terminado: false, Celdas: null);
+            return new AvanceCeldasDto(estado, EnVivo: false, Terminado: false, Celdas: null, estimado);
 
         var porEstado = await db.Set<CeldaConsulta>().AsNoTracking()
             .Where(c => c.DiagnosticoId == id)
@@ -62,6 +71,7 @@ internal sealed class AvanceCeldas(DiagnosticoDb db, UsuarioActual usuario)
             estado,
             EnVivo: cabecera.Estado == EstadoDiagnostico.EnProceso,
             Terminado: cabecera.Estado is EstadoDiagnostico.Completado or EstadoDiagnostico.Incompleto,
-            celdas);
+            celdas,
+            estimado);
     }
 }
