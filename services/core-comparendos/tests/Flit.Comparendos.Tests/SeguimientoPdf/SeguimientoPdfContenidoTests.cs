@@ -319,6 +319,32 @@ public sealed class SeguimientoPdfContenidoTests
         TodoElTexto(c).Should().NotContain("1234567890");
     }
 
+    [Theory]
+    [InlineData("Se abrió el correo «Oficio C-450 de la secretaría» (apertura informativa).")]
+    [InlineData("Se abrió el correo «Aviso 503: comparendo X» (apertura informativa).")]
+    public void LaAperturaDeUnCorreo_NoSeTomaPorFallo_AunqueElAsuntoTraigaUnNumeroComoUnCodigo(string texto)
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("ComunicacionEstado", texto)]));
+
+        c.Eventos.Single().Detalle.Should().Be(texto);
+    }
+
+    [Fact]
+    public void UnParentesisDesbalanceadoDentroDelMensajeCrudo_NoDejaPasarLaCola()
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("ComunicacionEstado", "Aviso 1 no llegó a ana@x.com (falló: 550 5.7.1 intento 1) rechazado por la política; el scheduler lo reintentará).")]));
+
+        c.Eventos.Single().Detalle.Should().Be("Aviso 1 no llegó a an***@x.com (no pudo entregarse; se reintentará automáticamente).");
+    }
+
+    [Fact]
+    public void LosNombresDeColumnaDeUnaActualizacion_SeDicenEnEspanol()
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("DatosActualizados", "La fuente actualizó: numero_documento_infractor, foto_evidencia_url y valor_total.")]));
+
+        c.Eventos.Single().Detalle.Should().Be("La fuente actualizó: Documento del infractor, Foto de evidencia y Valor total.");
+    }
+
     [Fact]
     public void EvidenciaOmitida_NoSeFalsifica_ConservaElMotivo_Y_LaAperturaConAsuntoConDosPuntos()
     {

@@ -53,6 +53,8 @@ public static partial class SeguimientoPdfConstructor
     private static TarjetaEvento Evento(EventoLinea e, DateOnly? fechaInfraccion)
     {
         var detalle = SinNombresDeArchivo(EtiquetasSeguimiento.TextoParaGestora(e.Descripcion));
+        if (e.Tipo == "DatosActualizados")
+            detalle = NombreDeColumna().Replace(detalle, m => EtiquetasSeguimiento.EtiquetaDeCampo(m.Value));
         if (EventosConMensajeCrudo.Contains(e.Tipo))
             detalle = MensajeDeCorreoNeutro(e.Tipo, detalle);
         detalle = SeguimientoSaneo.Limpio(Privacidad.EnTexto(detalle)) ?? "";
@@ -218,6 +220,12 @@ public static partial class SeguimientoPdfConstructor
             }
         }
 
+        // Un «)» DESBALANCEADO dentro del mensaje crudo («falló: … 1) …») cierra la cuenta antes de tiempo: el paréntesis del aviso
+        // cierra la oración, así que se consume hasta el último «)» del texto.
+        var ultimo = texto.LastIndexOf(')');
+        if (ultimo > cierre && ultimo > abre)
+            cierre = ultimo;
+
         var fin = cierre < 0 ? texto.Length : cierre + 1;
         return $"{texto[..abre]}(no pudo entregarse; {ReintentoNeutro}){(cierre < 0 ? "" : texto[fin..])}";
     }
@@ -252,12 +260,16 @@ public static partial class SeguimientoPdfConstructor
     private static partial Regex SolicitudAlOt();
 
     // Un evento de fallo: la apertura de un correo («Se abrió el correo «Conexión»…») no es un fallo aunque el asunto suene técnico.
-    [GeneratedRegex(@"no se pudo|no pudo|no lleg[oó]|no se envi[oó]|fall[oó]|\bfallo\b|error|rebot|\b[45]\d\d\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"no se pudo|no pudo|no lleg[oó]|no se envi[oó]|fall[oó]|\bfallo\b|error|rebot|\b[45]\d\d[ -][2-5]\.\d", RegexOptions.IgnoreCase)]
     private static partial Regex EsFallo();
 
     // SMTP, códigos de respuesta (550, 5.1.1), identificadores de mensaje, direcciones técnicas y verbos del protocolo: red de seguridad.
     [GeneratedRegex(@"\bsmtp\b|\b[2-5]\d\d[ -][2-5]\.\d{1,3}\.\d{1,3}\b|\b[2-5]\.\d{1,3}\.\d{1,3}\b|\b[45]\d\d\b|message-?id|<[^>\s]+@[^>\s]+>|mail from|rcpt to|\bbounce|relay|\bdsn\b|mailer-daemon|remitente t[eé]cnico|\bssl\b|\btls\b|\bauth(entication)?\b|\bhost\b|socket|conexi[oó]n rechazada|quota|mailbox|timed out|connection|transport|unavailable|refused|denied|rejected", RegexOptions.IgnoreCase)]
     private static partial Regex MarcaTecnica();
+
+    // «La fuente actualizó: numero_documento_infractor, foto_evidencia_url»: los nombres de columna se dicen en español.
+    [GeneratedRegex(@"\b[a-z]+(?:_[a-z]+)+\b")]
+    private static partial Regex NombreDeColumna();
 
     [GeneratedRegex(@",\s*archivo\s+[^)]*", RegexOptions.IgnoreCase)]
     private static partial Regex ArchivoConPalabra();
