@@ -32,6 +32,8 @@ public sealed class GetTrackingPdfContentHandler(
         var instance = await repo.GetByIdWithDetailsAsync(id, tenantId, ct);
         if (instance is null)
             return (null, NoEncontrado);
+        // Red de seguridad: con la exigencia de familia ACTIVA, FamilyReadEnforcementMiddleware ya respondió su 403 antes de
+        // llegar aquí; con el gate apagado (o Null) CanRead siempre es true. Por eso esta rama no se alcanza por HTTP hoy.
         if (familyPermissions is not null && !familyPermissions.CanRead(instance.Family))
             return (null, FueraDeAlcance);
 
