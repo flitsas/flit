@@ -164,6 +164,9 @@ public static class DependencyInjection
         // HU-2 (N03): puerto de historial del lifecycle — 1 fila de status_history + 1 evento por transición.
         services.AddScoped<Domain.Tramites.Estados.ITramiteTransitionRecorder, UseCases.ProcedureInstances.Estados.TramiteTransitionRecorder>();
         services.AddScoped<UseCases.ProcedureInstances.Estados.GetStatusHistoryHandler>();
+        // Épica #14781 — PDF de tracking (trámite e identidad): misma fuente que la pantalla.
+        services.AddScoped<UseCases.ProcedureInstances.Tracking.GetTrackingPdfContentHandler>();
+        services.AddScoped<UseCases.ProcedureInstances.Tracking.GetIdentityTrackingPdfContentHandler>();
         services.AddScoped<UseCases.ProcedureInstances.Notifications.GetNotificationDispatchesHandler>();
 
         // Biométrica (Slice 6, mock). El scorer es un MOCK determinista; se reemplazará por uno real
