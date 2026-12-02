@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { IconoDxDescargarZip } from "@/components/dx/iconos/IconoDxDescargarZip";
-import { BOTON_PRIMARIO_CLS, BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
+import { BOTON_PRIMARIO_CLS, BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS } from "@/components/configuracion/estilos";
 import { DialogoColumnasExcel, type ResultadoDescargaExcel } from "@/components/reportes/DialogoColumnasExcel";
 import { ApiError } from "@/lib/api";
 import type { EstadoDiagnostico } from "@/lib/diagnosticos/api";
@@ -49,7 +49,7 @@ function faseDe(ev: EstadoEvidencia): Zip {
 }
 
 /**
- * Barra de descargas del lote en el tablero (HU #13851, F07-C7/C11/C13): «Excel del lote» (HU #14814: abre el selector de
+ * Barra de descargas del lote, en la misma sección que «Seleccionar todos los elegibles» (HU #13851, F07-C7/C11/C13): «Excel del lote» (HU #14814: abre el selector de
  * columnas, que guarda la preferencia y baja el Excel; si no se guardó, aquí queda el aviso con «Guardar de nuevo») y
  * «PDF de todos (ZIP)», que pide el ZIP en segundo plano (Q2), anuncia «Preparando N PDF…» en una región aria-live y
  * sondea el estado cada 3 s hasta LISTA (enlace del .zip) o ERROR (aviso con Reintentar). El sondeo termina en LISTA, en
@@ -143,7 +143,7 @@ export function DescargasLote({ diagnosticoId, estadoLote, puedeDescargar, colum
   const estado = textoEstado(zip);
 
   return (
-    <section aria-label="Descargas del lote" className={`${TARJETA_CLS} flex flex-col gap-3`}>
+    <section aria-label="Descargas del lote" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" aria-haspopup="dialog" onClick={abrirSelector} className={BOTON_SECUNDARIO_CLS}>
           <Icono nombre="reporte-detallado" className="h-4 w-4" />

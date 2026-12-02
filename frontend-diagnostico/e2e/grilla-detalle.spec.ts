@@ -111,7 +111,7 @@ test.describe("HU #14584 grilla del detalle", () => {
     // A6.1 / SP-4: sin columnas de documento.
     for (const nombre of ["Documento declarado", "Documento del propietario"]) await expect(grilla(page).getByRole("columnheader", { name: nombre })).toHaveCount(0);
     await expect(grilla(page).locator('td[data-columna^="documento-"]')).toHaveCount(0);
-    // A6.2: una columna por sujeto; cada td del sujeto apila los badges RUNT y SIMIT de su fuente.
+    // A6.2: una columna por sujeto; cada td del sujeto pone en fila los círculos RUNT y SIMIT.
     for (const sujeto of ["Vehículo", "Propietario", "Locatario"]) {
       await expect(grilla(page).getByRole("columnheader", { name: sujeto, exact: true })).toHaveCount(1);
     }

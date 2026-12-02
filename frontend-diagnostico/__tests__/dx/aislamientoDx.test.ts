@@ -96,7 +96,7 @@ describe("AC1 · tokens --dx-* aislados en Diagnóstico", () => {
     const cabecera = TOKENS.slice(0, TOKENS.indexOf("*/"));
     const raiz = declarados(bloque(/(?:^|\n):root\s*\{([^}]*)\}/));
     // Una línea por token base: los sufijos -fondo y -borde comparten la línea de su estado.
-    const bases = [...new Set(raiz.map((t) => t.replace(/-(fondo|borde)$/, "")))];
+    const bases = [...new Set(raiz.map((t) => t.replace(/-(fondo|borde|sobre)$/, "")))];
     for (const token of bases) {
       const linea = cabecera.split("\n").find((l) => l.includes(`${token} `) || l.includes(`${token}:`));
       expect(linea, `${token} sin línea de inventario`).toBeDefined();
@@ -141,7 +141,7 @@ describe("m-1 · todo token --dx-* tiene consumidor", () => {
       .filter((ruta) => !/tokens-dx\.css$/.test(ruta) && !/(__tests__|\.test\.)/.test(ruta))
       .map((ruta) => readFileSync(ruta, "utf8"))
       .join("\n");
-    // El semáforo arma el nombre con el tono: `var(--dx-estado-${tono})` y `var(--dx-estado-${tono}-borde)`.
+    // El semáforo arma el nombre con el tono: `var(--dx-estado-${tono})` y `-borde`.
     const porTono = (token: string) => {
       const m = token.match(/^--dx-estado-(.+?)(-borde)?$/);
       return !!m && ESTADOS.includes(m[1]) && fuentes.includes("var(--dx-estado-${tono}" + (m[2] ?? "") + ")");

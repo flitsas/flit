@@ -46,7 +46,7 @@ internal sealed class ConsumidorTrabajosLote(EjecutorTrabajo ejecutor, Publicado
 internal sealed class ConsumidorTrabajosExpress(EjecutorTrabajo ejecutor, PublicadorResultado publicador, ILogger<ConsumidorTrabajosExpress> logger)
     : ConsumidorTrabajosDiagnostico(ejecutor, publicador, logger);
 
-/// <summary>Cola <see cref="TrabajoConsultaDiagnostico.ColaImpuesto"/>: el impuesto de los lotes, con concurrencia 4.</summary>
+/// <summary>Cola <see cref="TrabajoConsultaDiagnostico.ColaImpuesto"/>: el impuesto de los lotes, una consulta a la vez.</summary>
 internal sealed class ConsumidorTrabajosImpuesto(EjecutorTrabajo ejecutor, PublicadorResultado publicador, ILogger<ConsumidorTrabajosImpuesto> logger)
     : ConsumidorTrabajosDiagnostico(ejecutor, publicador, logger);
 
