@@ -55,13 +55,16 @@ public sealed class RsaJwtTokenIssuer(JwtKeyMaterial keyMaterial, IOptions<JwtSe
         string domain)
     {
         var credentials = new SigningCredentials(keyMaterial.SigningKey, SecurityAlgorithms.RsaSha256);
-        var expires = DateTime.UtcNow.AddHours(_settings.TokenLifetimeHours);
+        var issuedAt = DateTime.UtcNow;
+        var expires = issuedAt.AddHours(_settings.TokenLifetimeHours);
         var expiresInSeconds = (int)(_settings.TokenLifetimeHours * 3600);
 
         var claims = new List<Claim>
         {
             new(JwtRegisteredClaimNames.Sub, userId.ToString()),
             new(JwtRegisteredClaimNames.Email, email),
+            // HU #14826 (ADR-0097 A1): iat en segundos Unix; la API lo compara con identity.users.session_valid_after.
+            new(JwtRegisteredClaimNames.Iat, new DateTimeOffset(issuedAt).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64),
             new("tenant_id", tenantId.ToString()),
             new("tenant_name", tenantName),
             // HU #10616 (AC1/AC2/AC4) — nombre/NIT de la empresa u organismo de tránsito asociado
@@ -112,7 +115,7 @@ public sealed class RsaJwtTokenIssuer(JwtKeyMaterial keyMaterial, IOptions<JwtSe
             issuer: keyMaterial.Issuer,
             audience: keyMaterial.Audience,
             claims: claims,
-            notBefore: DateTime.UtcNow,
+            notBefore: issuedAt,
             expires: expires,
             signingCredentials: credentials);
 
