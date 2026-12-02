@@ -110,7 +110,7 @@ public static class Program
 
         // Tokens: los mismos que valida core-api, y el servidor OIDC del hub.
         services.AddFlitTokenValidation(configuration, environment);
-        services.AddFlitSessionExpiredResponses();
+        services.AddFlitSessionExpiredResponses(checkSessionCutoff: true); // HU #14826: corte por permisos (ADR-0097 A1)
         services.AddAuthorizationBuilder()
             .AddPolicy(AdminAuthorization.SuperAdminPolicy, policy => policy.RequireSuperAdmin());
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, PlatformForbiddenResultHandler>();

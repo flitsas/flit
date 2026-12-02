@@ -68,7 +68,7 @@ builder.Services.AddApiSecurity(builder.Configuration, builder.Environment);
 
 // Respuesta 401 con código SESSION_EXPIRED para tokens expirados (HU #10168, AC3) y cierre de sesión en toda la suite.
 // Epic #13217 (HU #13232): compartido con core-identity (Flit.Suite.AspNetCore).
-builder.Services.AddFlitSessionExpiredResponses();
+builder.Services.AddFlitSessionExpiredResponses(checkSessionCutoff: true); // HU #14826: corte por permisos (ADR-0097 A1)
 
 // Módulo Admin (HU #10189, RF02).
 builder.Services.AddAdminApplication();
