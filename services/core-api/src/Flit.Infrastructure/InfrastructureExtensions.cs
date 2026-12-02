@@ -315,6 +315,8 @@ public static class InfrastructureExtensions
         services.AddScoped<IUserPermissionOverrideRepository, UserPermissionOverrideRepository>(); // HU #13642
         services.AddScoped<IOverrideTargetDirectory, OverrideTargetDirectory>(); // HU #13645
         services.AddScoped<IRoleChangeOverridesPurger, RoleChangeOverridesPurger>(); // HU #13646
+        services.AddScoped<Flit.Modules.Security.Domain.Sessions.IEffectivePermissionsReader, SessionCutoffRepository>(); // HU #14827
+        services.AddScoped<Flit.Modules.Security.Domain.Sessions.IUserSessionCutoff, SessionCutoffRepository>();
         services.AddScoped<IPermissionAuditReader, PermissionAuditReader>(); // HU #13647
 
         // Feature #14420 / ADR-0077 — invitación masiva por Excel: topes (BulkInvitations:*), lectura del destino y
