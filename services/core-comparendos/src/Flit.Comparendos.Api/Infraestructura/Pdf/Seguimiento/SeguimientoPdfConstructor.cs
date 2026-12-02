@@ -49,7 +49,7 @@ public static partial class SeguimientoPdfConstructor
 
     private static TarjetaEvento Evento(EventoLinea e, DateOnly? fechaInfraccion)
     {
-        var detalle = EtiquetasSeguimiento.TextoParaGestora(e.Descripcion);
+        var detalle = SinNombresDeArchivo(EtiquetasSeguimiento.TextoParaGestora(e.Descripcion));
         if (EventosDeCorreo.Contains(e.Tipo))
             detalle = MensajeDeCorreoNeutro(detalle);
         detalle = SeguimientoSaneo.Limpio(Privacidad.EnTexto(detalle)) ?? "";
@@ -81,9 +81,13 @@ public static partial class SeguimientoPdfConstructor
             return "—";
         var c = campo.ToLowerInvariant();
         if (c.Contains("telefono", StringComparison.Ordinal) || c.Contains("celular", StringComparison.Ordinal)
-            || (c.Contains("direccion", StringComparison.Ordinal) && !c.Contains("infraccion", StringComparison.Ordinal)))
+            || (c.Contains("direccion", StringComparison.Ordinal) && !c.Contains("infraccion", StringComparison.Ordinal))
+            // Enlaces de la fuente (foto de la fotomulta): pueden ser firmados y traen «http»; no se imprimen.
+            || c.Contains("url", StringComparison.Ordinal) || c.Contains("foto", StringComparison.Ordinal) || c.Contains("enlace", StringComparison.Ordinal))
             return "No se muestra";
-        if (c.Contains("documento", StringComparison.Ordinal) || c.Contains("identificacion", StringComparison.Ordinal) || c.Contains("nit", StringComparison.Ordinal))
+        // El TIPO de documento («CC») no es un dato personal: solo el número se enmascara.
+        if (!c.StartsWith("tipo_", StringComparison.Ordinal)
+            && (c.Contains("documento", StringComparison.Ordinal) || c.Contains("identificacion", StringComparison.Ordinal) || c.Contains("nit", StringComparison.Ordinal)))
             return Privacidad.Documento(new string(valor.Where(char.IsLetterOrDigit).ToArray()));
         if (c.Contains("correo", StringComparison.Ordinal) || c.Contains("email", StringComparison.Ordinal))
             return Privacidad.Correo(valor);
@@ -148,27 +152,75 @@ public static partial class SeguimientoPdfConstructor
     private const string CorreoNoEntregado = "El correo no pudo entregarse";
 
     /// <summary>
-    /// Los eventos de correo y de envío traen detrás de «: » el mensaje crudo de la plataforma de correo (SMTP, códigos de
-    /// entrega, identificadores, remitente técnico). Se conserva la primera frase y se cambia el resto por texto neutro; la
-    /// frase final «Se puede reintentar…» se conserva.
+    /// LISTA BLANCA: en los eventos de correo y de envío, detrás de «: » viene el mensaje crudo de la plataforma de correo
+    /// (SMTP, códigos, identificadores, remitente técnico, textos en inglés). Nunca se intenta reconocer lo técnico: de ese texto
+    /// solo se conserva la primera frase y la final «Se puede reintentar…», y el resto se cambia por «El correo no pudo
+    /// entregarse». También cubre el mensaje que va entre paréntesis («falló: …; el scheduler lo reintentará»).
     /// </summary>
     internal static string MensajeDeCorreoNeutro(string texto)
     {
-        if (string.IsNullOrWhiteSpace(texto) || !MarcaTecnica().IsMatch(texto))
+        if (string.IsNullOrWhiteSpace(texto))
             return texto;
-        var reintento = ReintentoFinal().Match(texto);
-        var corte = texto.IndexOf(": ", StringComparison.Ordinal);
-        var cabeza = corte > 0 ? texto[..corte].Trim() : "";
+        var t = FalloEntreParentesis().Replace(texto, "no pudo entregarse");
+        t = ReintentoDelProceso().Replace(t, "se reintentará automáticamente");
+
+        var corte = PrimerDosPuntosFueraDeParentesis(t);
+        if (corte < 0)
+            return t;
+        var reintento = ReintentoFinal().Match(t);
+        var cabeza = t[..corte].Trim();
         var cola = reintento.Success ? $" {reintento.Value.Trim()}" : "";
-        return cabeza.Length > 0 && !MarcaTecnica().IsMatch(cabeza)
-            ? $"{cabeza}. {CorreoNoEntregado}.{cola}"
-            : $"{CorreoNoEntregado}.{cola}";
+        var resto = t[(corte + 2)..];
+        if (reintento.Success)
+            resto = resto.Replace(reintento.Value, "", StringComparison.Ordinal);
+        // «Estado: Entregado» y similares sin contenido técnico: lo que sobra es solo lo que ya dice la cabeza.
+        return string.IsNullOrWhiteSpace(resto)
+            ? t
+            : $"{cabeza}. {CorreoNoEntregado}.{cola}";
+    }
+
+    private static int PrimerDosPuntosFueraDeParentesis(string t)
+    {
+        var profundidad = 0;
+        for (var i = 0; i < t.Length - 1; i++)
+        {
+            if (t[i] == '(')
+                profundidad++;
+            else if (t[i] == ')' && profundidad > 0)
+                profundidad--;
+            else if (t[i] == ':' && t[i + 1] == ' ' && profundidad == 0)
+                return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>Nombres de archivo (pueden traer un documento personal: «cedula_1234567890.pdf»): no se imprimen.</summary>
+    internal static string SinNombresDeArchivo(string texto)
+    {
+        if (string.IsNullOrEmpty(texto))
+            return texto;
+        var t = ArchivoConPalabra().Replace(texto, "");
+        t = ParentesisConArchivo().Replace(t, "");
+        t = NombreDeArchivo().Replace(t, "el archivo");
+        return t.Trim();
     }
 
     [GeneratedRegex(@"\bSe puede reintentar[^.]*\.?\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex ReintentoFinal();
 
-    // SMTP, códigos de respuesta (550, 5.1.1), identificadores de mensaje, direcciones técnicas y verbos del protocolo.
-    [GeneratedRegex(@"\bsmtp\b|\b[2-5]\d\d[ -][2-5]\.\d{1,3}\.\d{1,3}\b|\b[2-5]\.\d{1,3}\.\d{1,3}\b|\b[45]\d\d\b|message-?id|<[^>\s]+@[^>\s]+>|mail from|rcpt to|\bbounce|relay|\bdsn\b|mailer-daemon|remitente t[eé]cnico|\bssl\b|\btls\b|\bauth(entication)?\b|\bhost\b|socket|conexi[oó]n rechazada|quota", RegexOptions.IgnoreCase)]
-    private static partial Regex MarcaTecnica();
+    [GeneratedRegex(@"fall[oó]:\s*[^;)]*", RegexOptions.IgnoreCase)]
+    private static partial Regex FalloEntreParentesis();
+
+    [GeneratedRegex(@"el (?:scheduler|programador) lo reintentar[aá]", RegexOptions.IgnoreCase)]
+    private static partial Regex ReintentoDelProceso();
+
+    [GeneratedRegex(@",\s*archivo\s+[^)]*", RegexOptions.IgnoreCase)]
+    private static partial Regex ArchivoConPalabra();
+
+    [GeneratedRegex(@"\s*\([^()]*\.(?:pdf|jpe?g|png|tiff?|docx?|xlsx?|zip)\)", RegexOptions.IgnoreCase)]
+    private static partial Regex ParentesisConArchivo();
+
+    [GeneratedRegex(@"\S+\.(?:pdf|jpe?g|png|tiff?|docx?|xlsx?|zip)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex NombreDeArchivo();
 }

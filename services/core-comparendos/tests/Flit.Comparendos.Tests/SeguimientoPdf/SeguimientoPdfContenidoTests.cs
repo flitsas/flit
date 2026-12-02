@@ -250,7 +250,10 @@ public sealed class SeguimientoPdfContenidoTests
 
     [Theory]
     [InlineData("numero_documento_infractor", "900123456", "****3456")]
-    [InlineData("tipo_documento", "CC 1234567", "****4567")]
+    [InlineData("tipo_documento_infractor", "CC", "CC")]
+    [InlineData("tipo_documento", "CC 1234567", "CC ****4567")]
+    [InlineData("foto_evidencia_url", "https://fuente.gov.co/fotos/abc?firma=XYZ123", "No se muestra")]
+    [InlineData("enlace_documento", "http://x.co/a", "No se muestra")]
     [InlineData("correo_notificacion", "juan.perez@dominio.com", "ju***@dominio.com")]
     [InlineData("telefono_contacto", "3001234567", "No se muestra")]
     [InlineData("direccion_conductor", "Calle 1 # 2-3", "No se muestra")]
@@ -283,12 +286,29 @@ public sealed class SeguimientoPdfContenidoTests
         "No se pudo enviar la solicitud de cambio de contraventor al OT: SMTP error 554 relay denied desde remitente técnico noreply@flit.srv.",
         "No se pudo enviar la solicitud de cambio de contraventor al OT. El correo no pudo entregarse.")]
     [InlineData("ComunicacionEstado", "Se abrió el correo «Aviso 1» (apertura informativa).", "Se abrió el correo «Aviso 1» (apertura informativa).")]
+    // Lista blanca: mensajes de la plataforma de correo que NO traen una marca técnica reconocible también se reemplazan.
+    [InlineData("ComunicacionEstado", "El correo «Aviso 2» no se envió: Mailbox unavailable", "El correo «Aviso 2» no se envió. El correo no pudo entregarse.")]
+    [InlineData("ComunicacionEstado", "El correo no salió: Connection timed out after 30 seconds", "El correo no salió. El correo no pudo entregarse.")]
+    [InlineData("ComunicacionEstado", "Aviso 1 no llegó a juan.perez@dominio.com (falló: Connection timed out; el scheduler lo reintentará).", "Aviso 1 no llegó a ju***@dominio.com (no pudo entregarse; se reintentará automáticamente).")]
+    [InlineData("ComunicacionEstado", "Aviso 1 no llegó a juan.perez@dominio.com (rebotó: corrige el correo del conductor).", "Aviso 1 no llegó a ju***@dominio.com (rebotó: corrige el correo del conductor).")]
     public void LosMensajesTecnicosDelCorreo_SeReemplazanPorTextoNeutro(string tipo, string guardado, string esperado)
     {
         var c = SeguimientoPdfConstructor.Construir(Datos([Ev(tipo, guardado)]));
 
         c.Eventos.Single().Detalle.Should().Be(esperado);
         TodoElTexto(c).Should().NotContainEquivalentOf("smtp").And.NotContainEquivalentOf("message-id").And.NotContain("550").And.NotContain("noreply");
+    }
+
+    [Theory]
+    [InlineData("DocumentoConductorCargado", "Se cargó la cédula del conductor (cedula_1234567890.pdf).", "Se cargó la cédula del conductor.")]
+    [InlineData("DocumentoAsociadoOcr", "Se reemplazó el documento del comparendo por el escaneado (paquete «Lote 7», archivo 1234567890-escaneo.pdf).", "Se reemplazó el documento del comparendo por el escaneado (paquete «Lote 7»).")]
+    [InlineData("DocumentoConductorCargado", "Se cargó el soporte foto_1234567890.jpg del conductor", "Se cargó el soporte el archivo del conductor")]
+    public void LosNombresDeArchivo_NoSeImprimen_PuedenTraerUnDocumentoPersonal(string tipo, string guardado, string esperado)
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev(tipo, guardado)]));
+
+        c.Eventos.Single().Detalle.Should().Be(esperado);
+        TodoElTexto(c).Should().NotContain("1234567890");
     }
 
     // ── Solicitudes de cambio de contraventor ──────────────────────────────
