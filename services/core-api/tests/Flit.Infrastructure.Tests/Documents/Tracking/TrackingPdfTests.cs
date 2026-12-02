@@ -119,20 +119,98 @@ public sealed class TrackingPdfTests
     }
 
     [Fact]
-    public void PalabrasProhibidas_NuncaSalenEnElPdf_NiEnLaCabeceraNiEnLaTabla()
+    public void PalabrasProhibidas_NuncaSalenEnElTextoLibre_DeLaTabla()
     {
         var sucio = new TrackingPdfContent(
-            "Trazabilidad de identidad",
-            new TrackingPdfHeader("FT1-0000104", "ABC123", "Empresa Manual S.A.S.", null, "Proveedor Uno", "1010 · Kyverum Simulado"),
+            "Tracking del trámite",
+            new TrackingPdfHeader("FT1-0000104", "ABC123", "Empresa Uno", null, "Ana"),
             [new TrackingPdfRow(
                 "evento", "Validación manual simulada migrada de Kyverum por el proveedor (migración V1)", T0,
-                "Revisor manual", "Proveedores Ltda", "Motivo: flujo manual y revisión manual manualmente", "Proveedor")]);
+                "Ana", "Empresa Uno", "Motivo: flujo manual y revisión manual manualmente, Mock y migrado", "Ana")]);
 
-        var texto = string.Join("\n",
-            TrackingPdfGenerator.Cabecera(sucio, T0).Concat(TrackingPdfGenerator.Tabla(sucio).SelectMany(f => f)));
+        var texto = string.Join("\n", TrackingPdfGenerator.Tabla(sucio).SelectMany(f => f));
 
         foreach (var p in Prohibidas)
             texto.Should().NotContainEquivalentOf(p);
+    }
+
+    [Fact]
+    public void DatosDePersonasYCompanias_NoSeAlteran_AunqueParezcanUnaPalabraProhibida()
+    {
+        var contenido = new TrackingPdfContent(
+            "Trazabilidad de identidad",
+            new TrackingPdfHeader("FT1-0000105", "MAN123", "Inmigración Ltda", "Proveedora Tránsito", "Mockus", "1010 · Manuel Proveedora"),
+            [new TrackingPdfRow("evento", "Envío", T0, "Manualidades S.A.S.", "Proveedora ABC S.A.S.", null, "Mockus")]);
+
+        var fila = TrackingPdfGenerator.Tabla(contenido).Single();
+
+        fila.Should().Contain(["FT1-0000105", "MAN123", "Inmigración Ltda", "Proveedora Tránsito", "Manualidades S.A.S.", "Proveedora ABC S.A.S.", "Mockus"]);
+        TrackingPdfGenerator.Cabecera(contenido, T0).Should().Contain("Identificación: 1010 · Manuel Proveedora");
+    }
+
+    [Theory]
+    [InlineData("Validación manual", "Validación de revisión")]
+    [InlineData("Manual de usuario", "De revisión de usuario")]
+    [InlineData("Revisión manual aprobada", "Revisión aprobada")]
+    [InlineData("Respuesta de Kyverum", "Respuesta de la validación")]
+    [InlineData("Kyverum respondió", "La validación respondió")]
+    [InlineData("Enviado al proveedor", "Enviado al servicio de identidad")]
+    [InlineData("Modo simulado", "Modo de prueba")]
+    [InlineData("Datos migrados", "Datos histórico")]
+    [InlineData("Manualidades", "Manualidades")]
+    [InlineData("Proveedora ABC", "Proveedora ABC")]
+    [InlineData("Mockus", "Mockus")]
+    [InlineData("inmigración", "inmigración")]
+    [InlineData("Simulacro", "Simulacro")]
+    public void Saneo_ReemplazaSoloPalabrasCompletas_YConservaLaMayusculaInicial(string entrada, string esperado) =>
+        TrackingPdfSaneo.Limpio(entrada).Should().Be(esperado);
+
+    [Fact]
+    public async Task Muestra_PdfDeIdentidad_SiSePide()
+    {
+        var dir = Environment.GetEnvironmentVariable("TRACKING_PDF_OUT");
+        if (string.IsNullOrEmpty(dir))
+            return;
+        Directory.CreateDirectory(dir);
+
+        var tenant = Guid.NewGuid();
+        var validacion = Guid.NewGuid();
+        var instancia = Guid.NewGuid();
+        var repo = Substitute.For<Flit.Tramites.Domain.Repositories.IProcedureInstanceRepository>();
+        static Flit.Tramites.Domain.Entities.IdentityValidationAuditEvent E(Guid v, string stage, string outcome, int min, string? msg = null, string? err = null, string? prov = null) =>
+            new() { ValidationId = v, OccurredAt = T0.AddMinutes(min), Stage = stage, Outcome = outcome, Message = msg, ErrorType = err, ProviderStatus = prov };
+        repo.GetBiometricByIdAsync(validacion, Arg.Any<CancellationToken>()).Returns(new Flit.Tramites.Domain.Entities.ProcedureInstanceBiometricValidation
+        { Id = validacion, TenantId = tenant, ProcedureInstanceId = instancia, Name = "Carlos Comprador", DocumentNumber = "1010101010" });
+        repo.ListIdentityAuditByValidationAsync(validacion, Arg.Any<CancellationToken>()).Returns(
+        [
+            E(validacion, "webhook_applied", "aprobado", 6, prov: "aprobado"),
+            E(validacion, "send", "ok", 0),
+            E(validacion, "send_response", "error", 1, err: "ErrorRaroDelProveedor"),
+            E(validacion, "etapa_rara_kyverum", "resultado_raro_simulado", 3, msg: "Kyverum respondió; validación manual simulada"),
+        ]);
+        repo.GetByIdAsync(instancia, tenant, Arg.Any<CancellationToken>()).Returns(
+            new Flit.Tramites.Domain.Entities.ProcedureInstance { Id = instancia, TenantId = tenant, ReferenceNumber = "FT1-0000101", Plate = "ABC123" });
+        repo.GetTenantNamesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<Guid, string> { [tenant] = "Empresa Uno S.A.S." });
+
+        var handler = new Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking.GetIdentityTrackingPdfContentHandler(repo);
+        var audit = new Flit.Tramites.Application.UseCases.ProcedureInstances.GetIdentityAuditByValidationHandler(repo);
+        var ct = TestContext.Current.CancellationToken;
+        var (conTramite, _) = await handler.HandleAsync(tenant, validacion, (r, _) => Task.FromResult(r), audit, ct);
+
+        // Misma validación pero sin trámite: el nombre del archivo sale del id.
+        var sinTramiteId = Guid.NewGuid();
+        repo.GetBiometricByIdAsync(sinTramiteId, Arg.Any<CancellationToken>()).Returns(new Flit.Tramites.Domain.Entities.ProcedureInstanceBiometricValidation
+        { Id = sinTramiteId, TenantId = tenant, Name = "Laura Vendedora", DocumentNumber = "52525252" });
+        repo.ListIdentityAuditByValidationAsync(sinTramiteId, Arg.Any<CancellationToken>()).Returns([E(sinTramiteId, "send", "ok", 0)]);
+        var (sinTramite, _) = await handler.HandleAsync(tenant, sinTramiteId, (r, _) => Task.FromResult(r), audit, ct);
+
+        var g = new TrackingPdfGenerator();
+        File.WriteAllBytes(Path.Combine(dir, "identidad.pdf"), g.Generate(conTramite!));
+        File.WriteAllBytes(Path.Combine(dir, "identidad-sin-tramite.pdf"), g.Generate(sinTramite!));
+        File.WriteAllText(Path.Combine(dir, "identidad-nombres-de-archivo.txt"),
+            $"trazabilidad-identidad-{TrackingPdfResults.NombreSeguro(conTramite!.NombreArchivoBase ?? conTramite.Header.Radicado)}.pdf\n" +
+            $"trazabilidad-identidad-{TrackingPdfResults.NombreSeguro(sinTramite!.NombreArchivoBase ?? sinTramite.Header.Radicado)}.pdf\n");
     }
 
     [Fact]

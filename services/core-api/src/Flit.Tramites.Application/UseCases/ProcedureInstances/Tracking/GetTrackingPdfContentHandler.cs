@@ -71,8 +71,8 @@ public sealed class GetTrackingPdfContentHandler(
                 TrackingPdfTexto.Categoria(m.Campo),
                 TrackingPdfSaneo.Limpio(TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo))!,
                 m.ChangedAt,
-                TrackingPdfSaneo.Limpio(m.ChangedByName),
-                TrackingPdfSaneo.Limpio(m.ChangedByCompania),
+                m.ChangedByName,
+                m.ChangedByCompania,
                 TrackingPdfSaneo.Limpio(m.Motivo),
                 m.Campo == "reasignacion_gestor"
                     ? NuevoGestor(reasignaciones, m.ChangedAt) ?? responsable

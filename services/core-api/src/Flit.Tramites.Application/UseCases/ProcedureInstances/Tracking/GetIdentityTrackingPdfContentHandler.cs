@@ -121,7 +121,9 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
                 null))
             .ToList();
 
-        return (new TrackingPdfContent("Trazabilidad de identidad", header, rows), null);
+        // Sin trámite no hay radicado: el archivo se nombra con el comienzo del id de la validación.
+        var baseArchivo = radicado is null ? validationId.ToString("N")[..8] : null;
+        return (new TrackingPdfContent("Trazabilidad de identidad", header, rows, baseArchivo), null);
     }
 
     internal static string Etapa(string stage) =>
@@ -159,6 +161,6 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
     private static string? Quien(IdentityAuditEventDto e) =>
         e.Revisor is { } r
             ? string.Join(" · ", new[] { r.Name, r.Role }.Where(x => !string.IsNullOrWhiteSpace(x)))
-              is { Length: > 0 } q ? TrackingPdfSaneo.Limpio(q) : null
+              is { Length: > 0 } q ? q : null
             : null;
 }
