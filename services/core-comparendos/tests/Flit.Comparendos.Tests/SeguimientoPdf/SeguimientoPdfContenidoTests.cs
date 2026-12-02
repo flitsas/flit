@@ -292,7 +292,17 @@ public sealed class SeguimientoPdfContenidoTests
     [InlineData("DpEnvioFallido", "No se pudo enviar el derecho de petición DP-1: Error (550) user unknown. Se puede reintentar con el mismo radicado.", "No se pudo enviar el derecho de petición DP-1. El correo no pudo entregarse. Se puede reintentar con el mismo radicado.")]
     // Mensaje técnico SIN «: » en un evento de fallo: el texto entero se reemplaza.
     [InlineData("DpEnvioFallido", "550 5.1.1 user unknown", "El derecho de petición no pudo enviarse.")]
-    [InlineData("ComunicacionEstado", "Error (550) user unknown", "El correo no pudo entregarse.")]
+    // La red de seguridad NO adivina fallos en ComunicacionEstado: sin «(falló:» ni la plantilla del OT, el texto se conserva.
+    [InlineData("ComunicacionEstado", "Se abrió el correo «Fallo del comparendo C-1234567 Tránsito y Transporte» (apertura informativa).", "Se abrió el correo «Fallo del comparendo C-1234567 Tránsito y Transporte» (apertura informativa).")]
+    [InlineData("ComunicacionEstado", "Aviso 1 no llegó a transporte@x.co (rebotó: corrige el correo del conductor).", "Aviso 1 no llegó a tr***@x.co (rebotó: corrige el correo del conductor).")]
+    [InlineData("ComunicacionEstado", "Aviso 1 no llegó a auth@x.co (falló: 554 5.7.1 denied; el scheduler lo reintentará).", "Aviso 1 no llegó a au***@x.co (no pudo entregarse; se reintentará automáticamente).")]
+    // El radicado no se examina: «DP-2026-500» no es un código de respuesta.
+    [InlineData("DpEnvioFallido", "No se pudo enviar el derecho de petición DP-2026-500: 554 5.7.1 rejected. Se puede reintentar con el mismo radicado.", "No se pudo enviar el derecho de petición DP-2026-500. El correo no pudo entregarse. Se puede reintentar con el mismo radicado.")]
+    // Fallo de DP SIN la plantilla (p. ej. radicado vacío): nunca se imprime el texto crudo, aunque no traiga una marca reconocible.
+    [InlineData("DpEnvioFallido", "No se pudo enviar el derecho de petición : Relay access denied", "El derecho de petición no pudo enviarse.")]
+    [InlineData("DpEnvioFallido", "Connection refused por el servidor remoto. Se puede reintentar con el mismo radicado.", "El derecho de petición no pudo enviarse. Se puede reintentar con el mismo radicado.")]
+    // La plantilla del OT gana aunque su mensaje traiga «(falló:».
+    [InlineData("ComunicacionEstado", "No se pudo enviar la solicitud de cambio de contraventor al OT: error (falló: 550 5.1.1 user unknown) en el relay.", "No se pudo enviar la solicitud de cambio de contraventor al OT. El correo no pudo entregarse.")]
     // Textos REALES que llevan «: » sin ser un mensaje técnico: se conservan (con su motivo).
     [InlineData("ComunicacionEstado", "Se abrió el correo «Aviso 1: comparendo C-1234567» (apertura informativa).", "Se abrió el correo «Aviso 1: comparendo C-1234567» (apertura informativa).")]
     [InlineData("EvidenciaOmitida", "Documento asociado: no se envió correo al conductor. Motivo: el conductor no tiene correo registrado.", "Documento asociado: no se envió correo al conductor. Motivo: el conductor no tiene correo registrado.")]
@@ -335,6 +345,45 @@ public sealed class SeguimientoPdfContenidoTests
         var c = SeguimientoPdfConstructor.Construir(Datos([Ev("ComunicacionEstado", "Aviso 1 no llegó a ana@x.com (falló: 550 5.7.1 intento 1) rechazado por la política; el scheduler lo reintentará).")]));
 
         c.Eventos.Single().Detalle.Should().Be("Aviso 1 no llegó a an***@x.com (no pudo entregarse; se reintentará automáticamente).");
+    }
+
+    [Fact]
+    public void LasPalabrasNumeroYPlaca_NoSeTraducenEnUnTextoLibreDeActualizacion()
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("DatosActualizados", "Se corrigió el numero y la placa del organismo")]));
+
+        c.Eventos.Single().Detalle.Should().Be("Se corrigió el numero y la placa del organismo");
+    }
+
+    [Fact]
+    public void LosCamposDeUnaSolaPalabra_TambienSeTraducen_PorPalabraCompleta()
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("DatosActualizados", "La fuente actualizó: numero, PLACA y placas especiales.")]));
+
+        c.Eventos.Single().Detalle.Should().Be("La fuente actualizó: Número del comparendo, Placa y placas especiales.");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("___")]
+    [InlineData("_")]
+    public void UnCampoVacioOSoloGuionesBajos_NoLanza(string campo) =>
+        SeguimientoPdfConstructor.ValorDeCambio(campo, "valor").Should().Be("valor");
+
+    [Fact]
+    public void Privacidad_ConUnTextoLargoSinArroba_NoCuesta_YUnaCorridaPatologicaFallaCerrado()
+    {
+        var largo = new string('a', 20_000);
+        var reloj = Stopwatch.StartNew();
+        Privacidad.EnTexto(largo).Should().Be(largo, "sin «@» no hay correo: el precorte lo evita");
+        reloj.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(250));
+
+        // Con un «@» al final (sin dominio) tampoco cuesta: o devuelve el texto intacto (no hay correo) o, si la revisión se pasara del
+        // tiempo máximo, el texto NO se imprime (falla cerrado); nunca se queda colgado.
+        reloj.Restart();
+        var resultado = Privacidad.EnTexto(largo + "@");
+        reloj.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        resultado.Should().BeOneOf(largo + "@", "No se muestra");
     }
 
     [Fact]
@@ -552,6 +601,8 @@ public sealed class SeguimientoPdfContenidoTests
             Ev("ContraventorAsignado", "Conductor asignado (API): Juan Pérez (CC 1234567890).", 60 * 25, "ApiExterna", "API de contratos"),
             Ev("AvisoEnviado", "Aviso 1 enviado a juan.perez@dominio.com con el descuento del 50 %.", 60 * 26, "Scheduler", "Scheduler"),
             Ev("ComunicacionEstado", "Se abrió el correo «Aviso 1: comparendo C-1234567» (apertura informativa).", 60 * 27),
+            Ev("ComunicacionEstado", "Se abrió el correo «Fallo del comparendo C-1234567 Tránsito y Transporte» (apertura informativa).", 60 * 27 + 30),
+            Ev("DpEnvioFallido", "No se pudo enviar el derecho de petición DP-2026-500: 550 5.1.1 <ot@x.gov.co> User unknown; smtp. Se puede reintentar con el mismo radicado.", 60 * 27 + 45),
             Ev("EvidenciaOmitida", "Documento asociado: no se envió correo al conductor. Motivo: el conductor no tiene correo registrado.", 60 * 28, "Usuario", "ana.gestora@gestora.test"),
             Ev("ComunicacionEstado", "Aviso 2 no llegó a juan.perez@dominio.com (falló: 554 5.7.1 Service unavailable; rejected (policy 12); el scheduler lo reintentará).", 60 * 29),
             Ev("PortalAbierto", "El conductor abrió el enlace de su portal.", 60 * 30, "Conductor", "Conductor"),
