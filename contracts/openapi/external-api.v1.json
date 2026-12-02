@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "FLIT — API externa de sincronización de trámites",
-    "version": "3.4.0",
+    "version": "3.5.0",
     "description": "Contrato para clientes de integración externos (primer consumidor: Flito), Épicas #12737 y #12741. Lectura por pull: el consumidor recorre el feed por cursor al recibir un aviso de FLIT 2 (webhook firmado, §8 de la guía y AsyncAPI flito-webhook/tramite.cambio), periódicamente como respaldo y a demanda. Escritura: el consumidor adjunta al trámite el comprobante de pago del impuesto departamental (v3.2). Todos los ejemplos usan datos ficticios. La guía de consumo (orden de llamadas, arranque sin histórico, reintentos, envío de adjuntos) está en docs/integraciones/external-api-tramites-sync.md §5 y §7.",
     "contact": {
       "name": "Equipo FLIT"
@@ -341,7 +341,10 @@
                           "companiaGestora": {
                             "tenantId": "0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2",
                             "nit": "901000000",
-                            "nombre": "TRAMITADORA EJEMPLO SAS"
+                            "nombre": "TRAMITADORA EJEMPLO SAS",
+                            "tipo": "CONCESIONARIO",
+                            "parentTenantId": "0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100",
+                            "parentNit": "900000001"
                           },
                           "nombreGestor": "GESTORA EJEMPLO",
                           "correoGestor": "gestora@ejemplo.test"
@@ -369,7 +372,10 @@
                           "companiaGestora": {
                             "tenantId": "0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2",
                             "nit": "901000000",
-                            "nombre": "TRAMITADORA EJEMPLO SAS"
+                            "nombre": "TRAMITADORA EJEMPLO SAS",
+                            "tipo": "CONCESIONARIO",
+                            "parentTenantId": "0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100",
+                            "parentNit": "900000001"
                           },
                           "nombreGestor": "GESTORA EJEMPLO",
                           "correoGestor": "gestora@ejemplo.test"
@@ -449,7 +455,10 @@
                           "companiaGestora": {
                             "tenantId": "0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2",
                             "nit": "901000000",
-                            "nombre": "TRAMITADORA EJEMPLO SAS"
+                            "nombre": "TRAMITADORA EJEMPLO SAS",
+                            "tipo": "CONCESIONARIO",
+                            "parentTenantId": "0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100",
+                            "parentNit": "900000001"
                           },
                           "nombreGestor": "GESTORA EJEMPLO",
                           "correoGestor": "gestora@ejemplo.test"
@@ -1597,7 +1606,10 @@
         "required": [
           "tenantId",
           "nit",
-          "nombre"
+          "nombre",
+          "tipo",
+          "parentTenantId",
+          "parentNit"
         ],
         "properties": {
           "tenantId": {
@@ -1611,6 +1623,29 @@
           "nombre": {
             "type": "string",
             "nullable": true
+          },
+          "tipo": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "RENTING",
+              "CONCESIONARIO",
+              "FLIT",
+              "CONCESION",
+              "MARCA_BLANCA"
+            ],
+            "description": "v3.5. Tipo de la compañía (tenant_type). CONCESION y MARCA_BLANCA son cabezas de red; RENTING y CONCESIONARIO pueden ser hijas de una cabeza o ir sin padre. Dato de compañía, no personal: no se enmascara."
+          },
+          "parentTenantId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "v3.5. Id de la compañía padre VIGENTE (identity.tenants.parent_tenant_id al momento de la consulta). null si la compañía no tiene padre, por ejemplo una cabeza de red o un cliente suelto, o si se desvinculó. Profundidad máxima 2. No se enmascara."
+          },
+          "parentNit": {
+            "type": "string",
+            "nullable": true,
+            "description": "v3.5. NIT de la compañía padre vigente; null cuando parentTenantId es null. No se enmascara."
           }
         }
       },
