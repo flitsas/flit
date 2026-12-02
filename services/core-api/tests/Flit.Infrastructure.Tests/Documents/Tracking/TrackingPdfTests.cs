@@ -62,7 +62,9 @@ public sealed class TrackingPdfTests
             "Tracking del trámite",
             new TrackingPdfHeader("FT1-0000101", "ABC123", "Empresa Uno S.A.S.", "Secretaría de Movilidad de Medellín", "Ana Gestora"),
             [
-                new TrackingPdfRow("estado", "Borrador → Preparado", T0, "Ana Gestora", "Empresa Uno S.A.S.", null, "Ana Gestora"),
+                new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "borrador", "preparado"), T0, "Ana Gestora", "Empresa Uno S.A.S.", null, "Ana Gestora"),
+                new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "preparado", "preasignacion"), T0.AddMinutes(10), "Ana Gestora", "Empresa Uno S.A.S.", "Radicación sin placa", "Ana Gestora"),
+                new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "rechazado", "subsanacion"), T0.AddMinutes(20), "Ana Gestora", "Empresa Uno S.A.S.", null, "Ana Gestora"),
                 new TrackingPdfRow("evento", "Placa: AAA111 → BBB222", T0.AddMinutes(30), "Beto OT", "Tránsito Uno", "Corrección de placa", "Ana Gestora"),
                 new TrackingPdfRow("documento", "Documento actualizado por el administrador: soat.pdf", T0.AddHours(2), "Carla Admin", "FLIT", "Documento ilegible", "Ana Gestora"),
             ])));
@@ -243,6 +245,9 @@ public sealed class TrackingPdfTests
             E(validacion, "send", "ok", 0),
             E(validacion, "send_response", "error", 1, err: "ErrorRaroDelProveedor"),
             E(validacion, "etapa_rara_kyverum", "resultado_raro_simulado", 3, msg: "Kyverum respondió; validación manual simulada"),
+            E(validacion, "reconcile", "pendiente", 4, msg: "Worker: aún pendiente.", prov: "en_proceso"),
+            E(validacion, "webhook_received", "pendiente", 5, msg: "Webhook de intento rechazado contado (1/3). Se reconcilia contra el resultado."),
+            E(validacion, "reconcile", "ok", 7, msg: "Mensaje nuevo del worker vía webhook con JSON y timeout"),
         ]);
         repo.GetByIdAsync(instancia, tenant, Arg.Any<CancellationToken>()).Returns(
             new Flit.Tramites.Domain.Entities.ProcedureInstance { Id = instancia, TenantId = tenant, ReferenceNumber = "FT1-0000101", Plate = "ABC123" });
