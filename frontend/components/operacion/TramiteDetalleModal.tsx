@@ -834,9 +834,10 @@ export function TramiteDetalleModal({
                         void preview.open({ id: a.id, tipo: a.tipo, filename: a.filename, mimetype: mimetypeDe(a.filename) })
                       }
                       emptyMessage="Sin eventos registrados todavía."
-                      // Épica #14781 — sin descarga en consulta (red de la cabeza) ni si el historial falló al cargar.
+                      // Épica #14781 — sin descarga en consulta (red de la cabeza) ni antes de que la 1.ª página cargue. Si falla «Ver más»
+                      // con filas ya cargadas, la descarga sigue: el PDF lo lee todo del servidor, no de lo que hay en pantalla.
                       onDescargarPdf={
-                        !consultaMode && instanceId && lineaStatus !== 'error'
+                        !consultaMode && instanceId && (lineaStatus === 'ok' || lineaRows.length > 0)
                           ? async () => {
                               const { blob, filename } = await tramitesClient.downloadTrackingPdf(instanceId, tenantId);
                               guardarBlob(blob, filename);
@@ -845,7 +846,7 @@ export function TramiteDetalleModal({
                           : undefined
                       }
                       motivoSinDescarga={
-                        !consultaMode && lineaStatus === 'error'
+                        !consultaMode && lineaStatus === 'error' && lineaRows.length === 0
                           ? 'No se ofrece descarga exitosa: el tracking no cargó en pantalla.'
                           : undefined
                       }
