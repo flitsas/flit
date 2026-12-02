@@ -11,6 +11,8 @@ import { Button } from '@flit/ui/Button';
  * bloquear el resto de la pantalla. El mensaje de error es el del servidor tal cual (ya viene redactado
  * para el usuario); un fallo nunca se presenta como éxito.
  */
+const MENSAJE_SIN_CONEXION = 'No se pudo generar el PDF del tracking: no hay conexión con el servidor.';
+
 export function BotonDescargarPdf({
   onDescargar,
   etiqueta = 'Descargar PDF',
@@ -41,14 +43,22 @@ export function BotonDescargarPdf({
       setEstado('ok');
     } catch (e: unknown) {
       if (!vivo.current) return;
-      setMensaje(e instanceof Error && e.message ? e.message : 'No se pudo generar el PDF del tracking: fallo al armar el archivo.');
+      // Un corte de red llega como TypeError («Failed to fetch», «Load failed»…): texto técnico en inglés que
+      // no se le muestra a nadie. El detail del servidor (H-1/H-2) sí sale tal cual.
+      setMensaje(
+        e instanceof TypeError
+          ? MENSAJE_SIN_CONEXION
+          : e instanceof Error && e.message
+            ? e.message
+            : 'No se pudo generar el PDF del tracking: fallo al armar el archivo.',
+      );
       setEstado('error');
     }
   };
 
   const generando = estado === 'generando';
   return (
-    <div className="flex min-w-0 max-w-full flex-col items-start gap-1.5">
+    <div className="ml-auto flex min-w-0 max-w-full flex-col items-end gap-1.5">
       <Button
         variant="navy"
         size="sm"
@@ -62,20 +72,20 @@ export function BotonDescargarPdf({
         {etiqueta}
       </Button>
       {generando ? (
-        <div role="status" aria-live="polite" className="w-full min-w-[12rem]">
-          <p className="text-xs text-muted-foreground">Generando PDF del tracking…</p>
+        <div role="status" aria-live="polite" className="w-full min-w-[12rem] max-w-[20rem]">
+          <p className="text-right text-xs text-muted-foreground">Generando PDF del tracking…</p>
           <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full w-1/3 animate-pulse rounded-full bg-flit-brand" />
           </div>
         </div>
       ) : null}
       {estado === 'ok' && mensaje ? (
-        <p className="break-words text-xs" style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
+        <p className="max-w-[20rem] break-words text-right text-xs" style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
           {mensaje}
         </p>
       ) : null}
       {estado === 'error' && mensaje ? (
-        <p className="break-words text-xs text-destructive" role="alert">
+        <p className="max-w-[20rem] break-words text-right text-xs text-destructive" role="alert">
           {mensaje}
         </p>
       ) : null}

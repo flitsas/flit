@@ -32,6 +32,17 @@ describe('BotonDescargarPdf', () => {
   });
 });
 
+describe('BotonDescargarPdf — corte de red', () => {
+  it('un TypeError («Failed to fetch») se traduce a un texto en español, sin técnica', async () => {
+    const onDescargar = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).toHaveTextContent('No se pudo generar el PDF del tracking: no hay conexión con el servidor.');
+    expect(alerta).not.toHaveTextContent(/Failed to fetch/);
+  });
+});
+
 describe('TimelineTrackPanel — PDF', () => {
   it('sin onDescargarPdf no hay botón; con él aparece en la cabecera, también sin eventos', async () => {
     const { rerender } = render(<TimelineTrackPanel title="Línea de tiempo" nodes={[]} />);
