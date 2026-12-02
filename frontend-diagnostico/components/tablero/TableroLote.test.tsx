@@ -184,7 +184,7 @@ describe("/diagnosticos/{id} — AC2: se actualiza sola sin recargar", () => {
     await avanzar(INTERVALO_SONDEO_MS);
     expect(desdesPedidos(api)).toEqual([0, 12]);
     const fila = screen.getByRole("rowheader", { name: /TST003/ }).closest("tr")!;
-    expect(within(fila).getByText("Ejecutado")).toBeInTheDocument();
+    expect(within(fila).getByText("RUNT · Ejecutado")).toBeInTheDocument();
     expect(navegacion.push).not.toHaveBeenCalled();
     expect(navegacion.refresh).not.toHaveBeenCalled();
   });
@@ -218,7 +218,7 @@ describe("/diagnosticos/{id} — AC4/AC5: acciones por perfil", () => {
     expect(llamadas(api, "POST", "/consultas/celda-4-runt/reprocesar")).toHaveLength(1);
     const runt = document.querySelector<HTMLElement>('[data-celda="celda-4-runt"]')!;
     expect(runt).toHaveAttribute("data-estado", "PENDIENTE");
-    expect(within(runt).getByText("Sin ejecutar")).toBeInTheDocument();
+    expect(within(runt).getByText("RUNT · Sin ejecutar")).toBeInTheDocument();
     expect(estadoGlobal()).toHaveTextContent("En proceso");
 
     await avanzar(INTERVALO_SONDEO_MS);
@@ -352,7 +352,8 @@ describe("/diagnosticos/{id} — HU #13851: descargas del tablero", () => {
     const pdf2 = accionFila("TST002", "Descargar PDF de TST002");
     expect(pdf2).toHaveAttribute("aria-disabled", "true");
     expect(pdf2).toHaveAccessibleDescription("Disponible cuando terminen las consultas de este vehículo");
-    const barra = screen.getByRole("region", { name: "Descargas del lote" });
+    const grillaSeccion = screen.getByRole("region", { name: "Grilla del lote" });
+    const barra = within(grillaSeccion).getByRole("region", { name: "Descargas del lote" });
     expect(within(barra).getByRole("button", { name: "Excel del lote" })).toBeInTheDocument();
     expect(within(barra).getByRole("button", { name: "PDF de todos (ZIP)" })).toBeInTheDocument();
   });

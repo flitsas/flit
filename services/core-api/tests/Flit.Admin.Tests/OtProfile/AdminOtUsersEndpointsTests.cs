@@ -1454,8 +1454,22 @@ public sealed class AdminOtUsersEndpointsTests : IClassFixture<WebApplicationFac
                 CreatedAt = DateTimeOffset.UtcNow,
             };
             db.Roles.Add(newRole);
-            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
-            existingOtAdminRole = newRole.Id;
+            try
+            {
+                await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+                existingOtAdminRole = newRole.Id;
+            }
+            catch (DbUpdateException)
+            {
+                // xUnit corre las clases en paralelo y otra puede haber creado ot_admin entre el
+                // SELECT y este INSERT. uq_roles_code_target_entity_type rechaza el duplicado: la
+                // fila ya existe, que es lo que este seed necesita.
+                db.Entry(newRole).State = EntityState.Detached;
+                existingOtAdminRole = await db.Roles.AsNoTracking()
+                    .Where(r => r.Code == "ot_admin" && r.TargetEntityType == "TRANSIT_OFFICE" && r.DeletedAt == null)
+                    .Select(r => r.Id)
+                    .SingleAsync(TestContext.Current.CancellationToken);
+            }
         }
 
         _roleId = existingOtAdminRole;
