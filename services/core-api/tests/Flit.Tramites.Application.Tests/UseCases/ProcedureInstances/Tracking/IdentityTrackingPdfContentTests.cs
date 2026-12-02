@@ -122,6 +122,30 @@ public sealed class IdentityTrackingPdfContentTests
             detalle.Should().NotContainEquivalentOf(p);
     }
 
+    [Theory]
+    [InlineData("Worker:")]
+    [InlineData("Worker:   ")]
+    public async Task MensajeQueQuedaVacioTrasElSaneo_NoDejaGuionColgante(string mensaje)
+    {
+        var e = new IdentityAuditEventDto(T0, "reconcile", "ok", null, null, null, null, null, null, mensaje);
+
+        var (content, _) = await Generar([e]);
+
+        var detalle = content!.Rows.Single().Detalle;
+        detalle.Should().Be("Consulta de estado: OK");
+        detalle.Should().NotEndWith("— ").And.NotEndWith("—");
+    }
+
+    [Fact]
+    public async Task MensajeVacioTrasElSaneo_CaeAlEstadoDelProveedorSiLoHay()
+    {
+        var e = new IdentityAuditEventDto(T0, "reconcile", "ok", null, null, null, null, "enviado", null, "Worker:");
+
+        var (content, _) = await Generar([e]);
+
+        content!.Rows.Single().Detalle.Should().Be("Consulta de estado: OK — Estado: Enviado");
+    }
+
     [Fact]
     public async Task ElCodigoHttpSeEscribeComoCodigo()
     {

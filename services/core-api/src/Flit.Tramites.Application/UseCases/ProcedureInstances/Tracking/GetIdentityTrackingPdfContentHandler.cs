@@ -150,8 +150,10 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
             return "Revisión activada";
         if (!string.IsNullOrWhiteSpace(e.RejectionReasonLabel))
             return TrackingPdfSaneo.Limpio(e.RejectionReasonLabel);
-        if (!string.IsNullOrWhiteSpace(e.Message))
-            return MensajeNeutro(UsuarioId.Replace(e.Message, "Un revisor"));
+        if (!string.IsNullOrWhiteSpace(e.Message)
+            && MensajeNeutro(UsuarioId.Replace(e.Message, "Un revisor")) is { } neutro
+            && !string.IsNullOrWhiteSpace(neutro))
+            return neutro;
         if (!string.IsNullOrWhiteSpace(e.ProviderStatus))
             return Estados.TryGetValue(e.ProviderStatus, out var est) ? $"Estado: {est}" : EstadoGenerico;
         return null;

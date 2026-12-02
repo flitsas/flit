@@ -52,7 +52,8 @@ public static partial class TrackingPdfSaneo
         t = Reemplazar(Polling(), t, "sondeo");
         t = Reemplazar(Retry(), t, "reintento");
         t = Reemplazar(Timeout(), t, "tiempo de espera");
-        t = Reemplazar(Http(), t, "código");
+        t = Http().Replace(t, m =>
+            (ComienzaOracion(t, m.Index) && char.IsUpper(m.Value[0]) ? "Código " : "código ") + m.Groups[1].Value);
         t = Reemplazar(Json(), t, "datos");
         t = Reemplazar(Stack(), t, "detalle").Trim();
         // Si se quitó un prefijo («Worker: …») el texto sigue empezando como oración.
@@ -110,7 +111,8 @@ public static partial class TrackingPdfSaneo
     [GeneratedRegex(@"\btimeout\b", RegexOptions.IgnoreCase)]
     private static partial Regex Timeout();
 
-    [GeneratedRegex(@"\bhttps?\b", RegexOptions.IgnoreCase)]
+    // Solo «HTTP 500» (código de estado): una URL o un «http» suelto no se tocan.
+    [GeneratedRegex(@"\bhttp\s+(\d{3})\b", RegexOptions.IgnoreCase)]
     private static partial Regex Http();
 
     [GeneratedRegex(@"\bjson\b", RegexOptions.IgnoreCase)]
