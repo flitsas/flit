@@ -107,3 +107,20 @@ describe("SessionExpiredListener (HU #10172 AC2)", () => {
     expect(screen.getByRole("dialog")).not.toHaveTextContent("Tus permisos cambiaron");
   });
 });
+
+describe("SessionExpiredListener · cierre por inactividad (HU #14833)", () => {
+  it("con motivo IDLE muestra el texto de inactividad sin intentar reconectar", () => {
+    oidc.mockReturnValue(true);
+    reauthenticate.mockReset();
+    render(<SessionExpiredListener />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "IDLE" } }));
+    });
+    expect(reauthenticate).not.toHaveBeenCalled();
+    expect(screen.getByText("Tu sesión expiró")).toBeInTheDocument();
+    expect(
+      screen.getByText("Por inactividad, tu sesión se cerró. Vuelve a iniciar sesión para continuar."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ir a iniciar sesión" })).toBeInTheDocument();
+  });
+});

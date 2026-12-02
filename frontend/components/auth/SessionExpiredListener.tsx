@@ -11,13 +11,14 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { reauthenticate } from "@flit/auth/client";
-import { PERMISSIONS_CHANGED_REASON, SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
+import { IDLE_REASON, PERMISSIONS_CHANGED_REASON, SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
 import { isOidcSession } from "@/lib/auth/session-mode";
 import { buttonClass } from "@flit/ui/Button";
 
 export function SessionExpiredListener() {
   const [open, setOpen] = useState(false);
   const [permissionsChanged, setPermissionsChanged] = useState(false);
+  const [idle, setIdle] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
@@ -29,6 +30,12 @@ export function SessionExpiredListener() {
       if (reason === PERMISSIONS_CHANGED_REASON) {
         // Los permisos cambiaron: no hay sesión que recuperar en silencio, se muestra la ventana directamente.
         setPermissionsChanged(true);
+        setOpen(true);
+        return;
+      }
+      if (reason === IDLE_REASON) {
+        // HU #14833: cierre por inactividad. La sesión venció en el servidor: no hay reconexión silenciosa.
+        setIdle(true);
         setOpen(true);
         return;
       }
@@ -87,7 +94,9 @@ export function SessionExpiredListener() {
         </div>
         <div className="p-5 sm:p-6">
           <p id="session-expired-desc" className="text-sm text-muted-foreground">
-            {permissionsChanged ? "Tus permisos cambiaron. " : ""}Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.
+            {idle
+              ? "Por inactividad, tu sesión se cerró. Vuelve a iniciar sesión para continuar."
+              : `${permissionsChanged ? "Tus permisos cambiaron. " : ""}Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.`}
           </p>
           <button
             type="button"
