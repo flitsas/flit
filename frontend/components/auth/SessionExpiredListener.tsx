@@ -16,6 +16,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { reauthenticate } from "@flit/auth/client";
 import { PERMISSIONS_CHANGED_REASON, SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
+import { hasUnsavedWork } from "@/lib/auth/unsaved-work";
+import { InlineAlert } from "@flit/ui/InlineAlert";
 import { isOidcSession } from "@/lib/auth/session-mode";
 import { buttonClass } from "@flit/ui/Button";
 import { Modal } from "@flit/ui/Modal";
@@ -23,6 +25,7 @@ import { Modal } from "@flit/ui/Modal";
 export function SessionExpiredListener() {
   const [open, setOpen] = useState(false);
   const [permissionsChanged, setPermissionsChanged] = useState(false);
+  const [lostChanges, setLostChanges] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
@@ -32,6 +35,8 @@ export function SessionExpiredListener() {
       // HU #14828: el 401 trae `reason`; solo PERMISSIONS_CHANGED cambia el texto, cualquier otro valor cae al genérico.
       const reason = (event as CustomEvent<{ reason?: string } | null>).detail?.reason;
       if (reason === PERMISSIONS_CHANGED_REASON) {
+        // HU #14829: se lee el estado en el momento del corte; el corte NO espera a que la persona guarde.
+        setLostChanges(hasUnsavedWork());
         // Los permisos cambiaron: no hay sesión que recuperar en silencio, se muestra la ventana directamente.
         setPermissionsChanged(true);
         setOpen(true);
@@ -83,6 +88,11 @@ export function SessionExpiredListener() {
       <p className="text-sm text-muted-foreground">
         {permissionsChanged ? "Tus permisos cambiaron. " : ""}Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.
       </p>
+      {permissionsChanged && lostChanges ? (
+        <InlineAlert tone="warning" className="mt-3">
+          Tenías cambios sin guardar que se perdieron. Vuelve a iniciar sesión y revisa el formulario.
+        </InlineAlert>
+      ) : null}
     </Modal>
   );
 }

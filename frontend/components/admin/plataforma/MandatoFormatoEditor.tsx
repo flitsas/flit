@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, Eye, FileSignature, History } from "lucide-react";
 import { Modal } from "@/components/atom/Modal";
+import { useUnsavedWorkSource } from "@/lib/auth/unsaved-work";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { RowActions } from "@/components/atom/RowActions";
@@ -113,6 +114,7 @@ export function MandatoFormatoEditor({ code, onSaved, onConflict, onClose }: Man
     redaction && body.trim() !== baseline.body && (body.trim() !== "" || baseline.body !== "");
   const dirty = nameChanged || tipoChanged || bodyChanged;
   const busy = saving || previewing;
+  useUnsavedWorkSource(() => dirty); // HU #14829: aviso en el corte por permiso
 
   const explain = (err: unknown): string => {
     if (err instanceof ApiError) {
