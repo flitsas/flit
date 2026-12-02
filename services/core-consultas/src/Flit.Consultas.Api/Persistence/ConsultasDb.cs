@@ -158,6 +158,22 @@ public sealed class ConsultasDb(DbContextOptions<ConsultasDb> options) : DbConte
             e.HasIndex(c => c.Kind).IsUnique().HasDatabaseName("uq_runt_contingencies_kind");
         });
 
+        // Épica #14780 (HU #14848): contador atómico de cupos de IRUC. Aditivo; sin datos personales.
+        modelBuilder.Entity<Cupos.CupoConsulta>(e =>
+        {
+            e.ToTable("cupos_consulta", t =>
+            {
+                t.HasComment("Cupo de consultas por (empresa, servicio) para IRUC. Contador atómico; sin datos personales. Épica #14780.");
+                t.HasCheckConstraint("ck_cupos_consulta_rango", "total >= 0 AND consumido >= 0 AND consumido <= total");
+            });
+            e.HasKey(c => new { c.TenantId, c.Servicio }).HasName("pk_cupos_consulta");
+            e.Property(c => c.TenantId).HasColumnName("tenant_id");
+            e.Property(c => c.Servicio).HasColumnName("servicio").HasMaxLength(50).IsRequired();
+            e.Property(c => c.Total).HasColumnName("total");
+            e.Property(c => c.Consumido).HasColumnName("consumido");
+            e.Property(c => c.ActualizadoEn).HasColumnName("actualizado_en");
+        });
+
         modelBuilder.Entity<ValorMockAvaluo>(e =>
         {
             e.ToTable("valores_mock_avaluo");
@@ -182,6 +198,8 @@ public sealed class ConsultasDb(DbContextOptions<ConsultasDb> options) : DbConte
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     public DbSet<ConfiguracionEmpresa> ConfiguracionEmpresas => Set<ConfiguracionEmpresa>();
+
+    public DbSet<Cupos.CupoConsulta> CuposConsulta => Set<Cupos.CupoConsulta>();
 
     public DbSet<ValorMockAvaluo> ValoresMockAvaluo => Set<ValorMockAvaluo>();
 

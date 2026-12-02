@@ -23,6 +23,40 @@ namespace Flit.Consultas.Api.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Flit.Consultas.Api.Cupos.CupoConsulta", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Servicio")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("servicio");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<long>("Consumido")
+                        .HasColumnType("bigint")
+                        .HasColumnName("consumido");
+
+                    b.Property<long>("Total")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total");
+
+                    b.HasKey("TenantId", "Servicio")
+                        .HasName("pk_cupos_consulta");
+
+                    b.ToTable("cupos_consulta", "consultas", t =>
+                        {
+                            t.HasComment("Cupo de consultas por (empresa, servicio) para IRUC. Contador atómico; sin datos personales. Épica #14780.");
+
+                            t.HasCheckConstraint("ck_cupos_consulta_rango", "total >= 0 AND consumido >= 0 AND consumido <= total");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Consultas.Api.Persistence.AvisoProveedor", b =>
                 {
                     b.Property<Guid>("Id")
