@@ -11,7 +11,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { reauthenticate } from "@flit/auth/client";
-import { SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
+import { PERMISSIONS_CHANGED_REASON, SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
 import { isOidcSession } from "@/lib/auth/session-mode";
 import { buttonClass } from "@flit/ui/Button";
 import { MODAL_VELO_CLS } from "@flit/ui/Modal";
@@ -19,13 +19,22 @@ import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 export function SessionExpiredListener() {
   const [open, setOpen] = useState(false);
+  const [permissionsChanged, setPermissionsChanged] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   useBloqueoScroll(open || reconnecting);
 
   useEffect(() => {
-    const handler = () => {
+    const handler = (event: Event) => {
+      // HU #14828: el 401 trae `reason`; solo PERMISSIONS_CHANGED cambia el texto, cualquier otro valor cae al genérico.
+      const reason = (event as CustomEvent<{ reason?: string } | null>).detail?.reason;
+      if (reason === PERMISSIONS_CHANGED_REASON) {
+        // Los permisos cambiaron: no hay sesión que recuperar en silencio, se muestra la ventana directamente.
+        setPermissionsChanged(true);
+        setOpen(true);
+        return;
+      }
       if (isOidcSession() && reauthenticate()) {
         setReconnecting(true);
         return;
@@ -76,12 +85,12 @@ export function SessionExpiredListener() {
             className="pointer-events-none absolute -right-[30px] -top-[60px] h-[120px] w-[120px] rounded-full bg-[color:var(--di-highlight-decor)]"
           />
           <h2 id="session-expired-title" className="relative z-[1] text-lg font-bold text-[color:var(--di-on-accent)]">
-            Tu sesión expiró
+            {permissionsChanged ? "Tu sesión se cerró" : "Tu sesión expiró"}
           </h2>
         </div>
         <div className="p-5 sm:p-6">
           <p id="session-expired-desc" className="text-sm text-muted-foreground">
-            Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.
+            {permissionsChanged ? "Tus permisos cambiaron. " : ""}Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.
           </p>
           <button
             type="button"

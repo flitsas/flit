@@ -77,4 +77,33 @@ describe("SessionExpiredListener (HU #10172 AC2)", () => {
     expect(reauthenticate).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
+
+  it("HU #14828: con PERMISSIONS_CHANGED muestra «Tu sesión se cerró» con el texto de permisos, aun con la sesión de la suite", () => {
+    oidc.mockReturnValue(true);
+    reauthenticate.mockReturnValue(true);
+    render(<SessionExpiredListener />);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "PERMISSIONS_CHANGED" } }));
+    });
+
+    expect(screen.getByRole("heading", { name: "Tu sesión se cerró" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Tus permisos cambiaron. Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.",
+    );
+    expect(reauthenticate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Ir a iniciar sesión" }));
+    expect(push).toHaveBeenCalledWith("/login?returnUrl=%2Fadmin%2Fcompanies");
+  });
+
+  it("HU #14828: con motivo desconocido conserva el texto de expiración", () => {
+    render(<SessionExpiredListener />);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "OTRO" } }));
+    });
+
+    expect(screen.getByRole("heading", { name: "Tu sesión expiró" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("Tus permisos cambiaron");
+  });
 });
