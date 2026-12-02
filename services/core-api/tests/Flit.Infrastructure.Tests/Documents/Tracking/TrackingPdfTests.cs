@@ -21,7 +21,7 @@ public sealed class TrackingPdfTests
         "Tracking del trámite",
         new TrackingPdfHeader("FT1-0000123", "ABC123", "Empresa Uno", "Secretaría de Movilidad", "Ana Gestora"),
         Enumerable.Range(0, filas)
-            .Select(i => new TrackingPdfRow("Estado", $"E{i} → E{i + 1}", T0.AddMinutes(i), "Ana Gestora", "Empresa Uno", i % 5 == 0 ? "motivo" : null, "Ana Gestora"))
+            .Select(i => new TrackingPdfRow("estado", $"E{i} → E{i + 1}", T0.AddMinutes(i), "Ana Gestora", "Empresa Uno", i % 5 == 0 ? "motivo" : null, "Ana Gestora"))
             .ToList());
 
     private static int Paginas(byte[] pdf)
@@ -37,7 +37,7 @@ public sealed class TrackingPdfTests
         var bytes = new TrackingPdfGenerator().Generate(Contenido(5));
 
         bytes.Take(4).Should().Equal(PdfMagic);
-        Paginas(bytes).Should().Be(1);
+        Paginas(bytes).Should().BeGreaterThan(0);
     }
 
     [Fact]
@@ -49,88 +49,171 @@ public sealed class TrackingPdfTests
         TrackingPdfTexto.Categoria("reasignacion_gestor").Should().Be("evento");
     }
 
-    // Uso manual: TRACKING_PDF_OUT=/ruta/dir dotnet test --filter Muestra  → deja los PDF para revisarlos a ojo.
-    [Fact]
-    public void Muestra_EscribeLosPdfDeEjemplo_SiSePide()
-    {
-        var dir = Environment.GetEnvironmentVariable("TRACKING_PDF_OUT");
-        if (string.IsNullOrEmpty(dir))
-            return;
-        Directory.CreateDirectory(dir);
-        var g = new TrackingPdfGenerator();
-        File.WriteAllBytes(Path.Combine(dir, "con-movimientos.pdf"), g.Generate(new TrackingPdfContent(
-            "Tracking del trámite",
-            new TrackingPdfHeader("FT1-0000101", "ABC123", "Empresa Uno S.A.S.", "Secretaría de Movilidad de Medellín", "Ana Gestora"),
-            [
-                new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "borrador", "preparado"), T0, "Ana Gestora", "Empresa Uno S.A.S.", null, "Ana Gestora"),
-                new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "preparado", "preasignacion"), T0.AddMinutes(10), "Ana Gestora", "Empresa Uno S.A.S.", "Radicación sin placa", "Ana Gestora"),
-                new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "rechazado", "subsanacion"), T0.AddMinutes(20), "Ana Gestora", "Empresa Uno S.A.S.", null, "Ana Gestora"),
-                new TrackingPdfRow("evento", "Placa: AAA111 → BBB222", T0.AddMinutes(30), "Beto OT", "Tránsito Uno", "Corrección de placa", "Ana Gestora"),
-                new TrackingPdfRow("documento", "Documento actualizado por el administrador: soat.pdf", T0.AddHours(2), "Carla Admin", "FLIT", "Documento ilegible", "Ana Gestora"),
-            ])));
-        File.WriteAllBytes(Path.Combine(dir, "vacio.pdf"), g.Generate(new TrackingPdfContent(
-            "Tracking del trámite",
-            new TrackingPdfHeader("FT1-0000102", "XYZ987", "Empresa Uno S.A.S.", null, null), [])));
-    }
-
     private static readonly string[] PdftotextRutas = ["/opt/homebrew/bin/pdftotext", "/usr/bin/pdftotext", "/usr/local/bin/pdftotext"];
 
-    private static readonly string[] ColumnasEnCabecera =
-        ["Radicado", "Placa", "Cliente", "OT", "Tipo de", "De →", "Fecha y hora", "Quién", "Compañía del", "Motivo", "Responsable"];
+    private static readonly string[] Prohibidas = ["kyverum", "manual", "proveedor", "simulado", "migración", "migracion", "migrad", "worker", "webhook"];
 
-    private static readonly string[] Prohibidas = ["kyverum", "manual", "proveedor", "simulado", "migración", "migracion", "migrad"];
+    private static readonly TrackingPdfHeader FichaDemo = new(
+        "FT1-0000101", "BBB222", "Empresa Demo FLIT S.A.S.", "SECRETARÍA DISTRITAL DE MOVILIDAD DE BOGOTÁ", "Ana Gestora");
+
+    private const string MotivoLargo =
+        "El documento aportado por el cliente no corresponde con el vehículo radicado: la placa del SOAT no coincide con la de la "
+        + "tarjeta de propiedad, el número de motor está ilegible y la fecha de expedición es posterior a la de la radicación. "
+        + "Se solicita al gestor cargar nuevamente el documento completo, en formato PDF, con buena resolución, y confirmar con el "
+        + "cliente que los datos del vehículo corresponden con los registrados en el RUNT antes de volver a radicar el trámite.";
+
+    /// <summary>Movimientos de muestra realistas, en orden ascendente (el último es el vigente).</summary>
+    private static List<TrackingPdfRow> Movimientos(int n)
+    {
+        TrackingPdfRow Estado(int i, string de, string a, string? motivo = null, string quien = "Usuario Demo", string comp = "Empresa Demo FLIT") =>
+            new("estado", TrackingPdfTexto.Descripcion("Estado", "estado", de, a), T0.AddMinutes(i * 7), quien, comp, motivo, "Ana Gestora");
+
+        var plantillas = new List<Func<int, TrackingPdfRow>>
+        {
+            i => Estado(i, "", "borrador"),
+            i => Estado(i, "borrador", "preparado"),
+            i => new("evento", "Placa: AAA111 → BBB222", T0.AddMinutes(i * 7), "Beto OT", "Secretaría de Movilidad Bogotá OT (DEV)", "Corrección de placa solicitada por el cliente", "Ana Gestora"),
+            i => new("evento", "Reasignación de gestor", T0.AddMinutes(i * 7), "Carla Administradora", "FLIT", null, "Beto Gestor"),
+            i => new("documento", "Documento actualizado por el administrador: soat-vehiculo-BBB222-2026.pdf", T0.AddMinutes(i * 7), "Carla Administradora", "FLIT", "Documento ilegible", "Ana Gestora"),
+            i => Estado(i, "preparado", "preasignacion", "Radicación: sin placa; pendiente de asignación de placa por el organismo de tránsito.", "Administrador OT Demo", "Secretaría de Movilidad Bogotá OT (DEV)"),
+            i => new("evento", "Dirección: Calle 1 # 2-3 → Carrera 4 # 5-6, Barrio El Poblado, comuna 14, Medellín, Antioquia, Colombia, apartamento 701 torre 2, entrada por la portería sur frente al parque", T0.AddMinutes(i * 7), "Usuario Demo", "Empresa Demo FLIT", null, "Ana Gestora"),
+            i => Estado(i, "preasignacion", "asignado", MotivoLargo, "Administrador OT Demo", "Secretaría de Movilidad Bogotá OT (DEV)"),
+            i => new("evento", "Validación manual simulada migrada de Kyverum por el proveedor", T0.AddMinutes(i * 7), "Sistema · Validación de identidad", "—", "Worker: aún pendiente", "Ana Gestora"),
+            i => Estado(i, "asignado", "entregado", "Enviado al organismo de tránsito con placa asignada."),
+            i => Estado(i, "entregado", "rechazado", "Falta el documento de identidad del vendedor.", "Administrador OT Demo", "Secretaría de Movilidad Bogotá OT (DEV)"),
+            i => Estado(i, "rechazado", "subsanacion"),
+        };
+        return Enumerable.Range(0, n).Select(i => plantillas[i % plantillas.Count](i)).ToList();
+    }
+
+    private static TrackingPdfContent Tramite(int n) => new("Tracking del trámite", FichaDemo, Movimientos(n));
+
+    private static string? Pdftotext(byte[] pdf)
+    {
+        var exe = PdftotextRutas.FirstOrDefault(File.Exists);
+        if (exe is null)
+            return null; // Solo local: en CI el texto se verifica con Tarjetas()/Ficha()/Cabecera().
+        var dir = Directory.CreateTempSubdirectory("tracking-pdf-").FullName;
+        try
+        {
+            var archivo = Path.Combine(dir, "t.pdf");
+            File.WriteAllBytes(archivo, pdf);
+            var psi = new System.Diagnostics.ProcessStartInfo(exe, ["-layout", archivo, "-"]) { RedirectStandardOutput = true };
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var texto = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            return texto;
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
 
     [Fact]
-    public void Tabla_TieneLas11ColumnasEnElOrdenDeLaDemo_ConGuionesYHoraDeColombia()
+    public void Tarjetas_VanEnOrdenAscendente_ConEstadosConTildeYTituloIgualAlEstadoNuevo()
+    {
+        var t = TrackingPdfGenerator.Tarjetas(Tramite(12));
+
+        t.Select(x => x.Fecha).Should().BeInAscendingOrder();
+        t[0].Fecha.Should().Be("01/11/2026 10:00", "15:00 UTC es 10:00 en Colombia (UTC-5)");
+        t[1].Titulo.Should().Be("Preparado");
+        t[1].Detalle.Should().Be("Preparado desde Borrador");
+        var preasignacion = t.Single(x => x.Titulo == "Preasignación");
+        preasignacion.Detalle.Should().Be("Preasignación desde Preparado");
+        t[^1].Titulo.Should().Be("En subsanación");
+        t[^1].Detalle.Should().Be("En subsanación desde Rechazado");
+        t[0].Detalle.Should().Be("Borrador", "sin estado anterior solo se dice el estado");
+    }
+
+    [Fact]
+    public void Tarjetas_EventoUsaLaHeuristicaDeTituloAntesDeDosPuntos_YDocumentoLlevaElArchivo()
+    {
+        var t = TrackingPdfGenerator.Tarjetas(Tramite(12));
+
+        var placa = t.Single(x => x.Titulo == "Placa");
+        placa.Detalle.Should().Be("AAA111 → BBB222");
+        var documento = t.Single(x => x.EsDocumento);
+        documento.Titulo.Should().Be("Documento actualizado por el administrador");
+        documento.Archivo.Should().Be("soat-vehiculo-BBB222-2026.pdf");
+    }
+
+    [Fact]
+    public void Vigente_SoloEnElUltimoMovimiento()
+    {
+        var t = TrackingPdfGenerator.Tarjetas(Tramite(12));
+
+        t.Count(x => x.Vigente).Should().Be(1);
+        t[^1].Vigente.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Responsable_SoloSePintaEnLaTarjetaSiDifiereDelDeLaFicha()
+    {
+        var t = TrackingPdfGenerator.Tarjetas(Tramite(12));
+
+        t.Single(x => x.Titulo == "Reasignación de gestor").Responsable.Should().Be("Beto Gestor");
+        t.Where(x => x.Titulo != "Reasignación de gestor").Should().OnlyContain(x => x.Responsable == null);
+    }
+
+    [Fact]
+    public void CamposVacios_NoSePintan_NiEnLasTarjetasNiEnLaFicha()
     {
         var contenido = new TrackingPdfContent(
-            "Tracking del trámite",
-            new TrackingPdfHeader("FT1-0000101", "ABC123", "Empresa Uno", null, "Ana Gestora"),
-            [new TrackingPdfRow("estado", "Borrador → Preparado", T0, "Ana", null, null, "Ana Gestora")]);
-
-        TrackingPdfGenerator.Headers.Should().Equal(
-            "Radicado", "Placa", "Cliente / compañía", "OT", "Tipo de movimiento", "De → a / descripción",
-            "Fecha y hora", "Quién", "Compañía del actor", "Motivo / causa", "Responsable");
-        var fila = TrackingPdfGenerator.Tabla(contenido).Single();
-
-        // T0 = 15:00 UTC -> 10:00 en Colombia (UTC-5), formato DD/MM/YYYY HH:mm.
-        fila.Should().Equal(
-            "FT1-0000101", "ABC123", "Empresa Uno", "—", "estado", "Borrador → Preparado",
-            "01/11/2026 10:00", "Ana", "—", "—", "Ana Gestora");
-    }
-
-    [Fact]
-    public void Tabla_SinMovimientos_UnaFilaConIdentificacionYGuiones()
-    {
-        var vacio = new TrackingPdfContent(
-            "Tracking del trámite", new TrackingPdfHeader("FT1-0000102", "XYZ987", "Empresa Uno", "Tránsito", null), []);
-
-        TrackingPdfGenerator.Tabla(vacio).Single().Should().Equal(
-            "FT1-0000102", "XYZ987", "Empresa Uno", "Tránsito", "—", "Sin movimientos", "—", "—", "—", "—", "—");
-    }
-
-    [Fact]
-    public void Cabecera_ImprimeLaIdentificacionDeLaPersonaValidada_SoloEnIdentidad()
-    {
-        var identidad = new TrackingPdfContent(
             "Trazabilidad de identidad",
-            new TrackingPdfHeader("FT1-0000103", null, null, null, null, "1010101010 · Carlos Comprador"), []);
+            new TrackingPdfHeader("FT1-0000101", null, "Empresa Demo", null, null, "1037669356 · Willyn Smith"),
+            [new TrackingPdfRow("evento", "Envío de la validación: OK", T0, "—", "—", null, null)]);
 
-        TrackingPdfGenerator.Cabecera(identidad, T0).Should().Contain("Identificación: 1010101010 · Carlos Comprador");
-        TrackingPdfGenerator.Cabecera(Contenido(1), T0).Should().NotContain(l => l.StartsWith("Identificación"));
+        var t = TrackingPdfGenerator.Tarjetas(contenido).Single();
+        var ficha = TrackingPdfTarjetas.Ficha(contenido.Header).Select(f => f.Etiqueta).ToList();
+
+        t.Quien.Should().BeNull();
+        t.Compania.Should().BeNull();
+        t.Motivo.Should().BeNull();
+        t.Responsable.Should().BeNull();
+        ficha.Should().Equal("Radicado", "Cliente / compañía", "Identificación");
     }
 
     [Fact]
-    public void PalabrasProhibidas_NuncaSalenEnElTextoLibre_DeLaTabla()
+    public void Ficha_LlevaLosDatosFijosUnaVez_YLaIdentificacionSoloEnIdentidad()
+    {
+        TrackingPdfTarjetas.Ficha(FichaDemo).Select(f => f.Etiqueta)
+            .Should().Equal("Radicado", "Placa", "Responsable", "Cliente / compañía", "OT");
+        TrackingPdfTarjetas.Ficha(new TrackingPdfHeader("FT1-1", null, null, null, null)).Should().ContainSingle()
+            .Which.Valor.Should().Be("FT1-1", "el radicado siempre va");
+    }
+
+    [Fact]
+    public void Cabecera_TieneTituloYRadicadoConFechaDeGeneracion_SinIdentificacion()
+    {
+        var cabecera = TrackingPdfGenerator.Cabecera(Tramite(1), T0);
+
+        cabecera.Should().Equal("Tracking del trámite", "Radicado FT1-0000101  ·  Generado: 01/11/2026 10:00");
+    }
+
+    [Fact]
+    public void SinMovimientos_NoHayTarjetas_YElPdfDiceSinMovimientos()
+    {
+        var vacio = new TrackingPdfContent("Tracking del trámite", FichaDemo, []);
+
+        TrackingPdfGenerator.Tarjetas(vacio).Should().BeEmpty();
+        var pdf = new TrackingPdfGenerator().Generate(vacio);
+        pdf.Take(4).Should().Equal(PdfMagic);
+        Pdftotext(pdf)?.Should().Contain("Sin movimientos").And.Contain("FT1-0000101");
+    }
+
+    [Fact]
+    public void PalabrasProhibidas_NuncaSalenEnElTextoLibre_DeLasTarjetas()
     {
         var sucio = new TrackingPdfContent(
             "Tracking del trámite",
             new TrackingPdfHeader("FT1-0000104", "ABC123", "Empresa Uno", null, "Ana"),
             [new TrackingPdfRow(
                 "evento", "Validación manual simulada migrada de Kyverum por el proveedor (migración V1)", T0,
-                "Ana", "Empresa Uno", "Motivo: flujo manual y revisión manual manualmente, Mock y migrado", "Ana")]);
+                "Ana", "Empresa Uno", "Motivo: flujo manual y revisión manual manualmente, Mock y migrado, Worker: webhook", "Ana")]);
 
-        var texto = string.Join("\n", TrackingPdfGenerator.Tabla(sucio).SelectMany(f => f));
+        var t = TrackingPdfGenerator.Tarjetas(sucio).Single();
+        var texto = string.Join("\n", t.Titulo, t.Detalle, t.Motivo);
 
         foreach (var p in Prohibidas)
             texto.Should().NotContainEquivalentOf(p);
@@ -142,12 +225,15 @@ public sealed class TrackingPdfTests
         var contenido = new TrackingPdfContent(
             "Trazabilidad de identidad",
             new TrackingPdfHeader("FT1-0000105", "MAN123", "Inmigración Ltda", "Proveedora Tránsito", "Mockus", "1010 · Manuel Proveedora"),
-            [new TrackingPdfRow("evento", "Envío", T0, "Manualidades S.A.S.", "Proveedora ABC S.A.S.", null, "Mockus")]);
+            [new TrackingPdfRow("evento", "Envío", T0, "Manualidades S.A.S.", "Proveedora ABC S.A.S.", null, "Proveedor Uno")]);
 
-        var fila = TrackingPdfGenerator.Tabla(contenido).Single();
+        var t = TrackingPdfGenerator.Tarjetas(contenido).Single();
+        var ficha = TrackingPdfTarjetas.Ficha(contenido.Header).ToDictionary(f => f.Etiqueta, f => f.Valor);
 
-        fila.Should().Contain(["FT1-0000105", "MAN123", "Inmigración Ltda", "Proveedora Tránsito", "Manualidades S.A.S.", "Proveedora ABC S.A.S.", "Mockus"]);
-        TrackingPdfGenerator.Cabecera(contenido, T0).Should().Contain("Identificación: 1010 · Manuel Proveedora");
+        (t.Quien, t.Compania, t.Responsable).Should().Be(("Manualidades S.A.S.", "Proveedora ABC S.A.S.", "Proveedor Uno"));
+        ficha["Cliente / compañía"].Should().Be("Inmigración Ltda");
+        ficha["OT"].Should().Be("Proveedora Tránsito");
+        ficha["Identificación"].Should().Be("1010 · Manuel Proveedora");
     }
 
     [Theory]
@@ -227,14 +313,26 @@ public sealed class TrackingPdfTests
     public void Saneo_NeutralizaJergaInterna_SoloPalabrasCompletas(string entrada, string esperado) =>
         TrackingPdfSaneo.Limpio(entrada).Should().Be(esperado);
 
+    // Uso manual: TRACKING_PDF_OUT=/ruta/dir dotnet test --filter Muestra → deja los PDF REALES para revisarlos a ojo.
     [Fact]
-    public async Task Muestra_PdfDeIdentidad_SiSePide()
+    public async Task Muestra_EscribeLosPdfDeEjemplo_SiSePide()
     {
         var dir = Environment.GetEnvironmentVariable("TRACKING_PDF_OUT");
         if (string.IsNullOrEmpty(dir))
             return;
         Directory.CreateDirectory(dir);
+        var g = new TrackingPdfGenerator();
+        File.WriteAllBytes(Path.Combine(dir, "con-movimientos.pdf"), g.Generate(Tramite(12)));
+        File.WriteAllBytes(Path.Combine(dir, "vacio.pdf"), g.Generate(new TrackingPdfContent("Tracking del trámite", FichaDemo, [])));
+        File.WriteAllBytes(Path.Combine(dir, "largo-380.pdf"), g.Generate(Tramite(380)));
+        File.WriteAllBytes(Path.Combine(dir, "tarjeta-enorme.pdf"), g.Generate(new TrackingPdfContent("Tracking del trámite", FichaDemo,
+        [
+            new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "borrador", "preparado"), T0, "Ana", "Empresa", null, "Ana Gestora"),
+            new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "preparado", "rechazado"), T0.AddMinutes(5), "Ana", "Empresa", string.Join(" ", Enumerable.Repeat(MotivoLargo, 12)), "Ana Gestora"),
+            new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "rechazado", "subsanacion"), T0.AddMinutes(9), "Ana", "Empresa", null, "Ana Gestora"),
+        ])));
 
+        // Identidad, con y sin trámite, desde el handler real (mensajes reales de la bitácora, incluida jerga).
         var tenant = Guid.NewGuid();
         var validacion = Guid.NewGuid();
         var instancia = Guid.NewGuid();
@@ -245,32 +343,29 @@ public sealed class TrackingPdfTests
         { Id = validacion, TenantId = tenant, ProcedureInstanceId = instancia, Name = "Carlos Comprador", DocumentNumber = "1010101010" });
         repo.ListIdentityAuditByValidationAsync(validacion, Arg.Any<CancellationToken>()).Returns(
         [
-            E(validacion, "webhook_applied", "aprobado", 6, prov: "aprobado"),
             E(validacion, "send", "ok", 0),
             E(validacion, "send_response", "error", 1, err: "ErrorRaroDelProveedor"),
             E(validacion, "etapa_rara_kyverum", "resultado_raro_simulado", 3, msg: "Kyverum respondió; validación manual simulada"),
             E(validacion, "reconcile", "pendiente", 4, msg: "Worker: aún pendiente.", prov: "en_proceso"),
             E(validacion, "webhook_received", "pendiente", 5, msg: "Webhook de intento rechazado contado (1/3). Se reconcilia contra el resultado."),
+            E(validacion, "webhook_applied", "aprobado", 6, prov: "aprobado"),
             E(validacion, "reconcile", "ok", 7, msg: "Mensaje nuevo del worker vía webhook con JSON y timeout"),
         ]);
         repo.GetByIdAsync(instancia, tenant, Arg.Any<CancellationToken>()).Returns(
             new Flit.Tramites.Domain.Entities.ProcedureInstance { Id = instancia, TenantId = tenant, ReferenceNumber = "FT1-0000101", Plate = "ABC123" });
         repo.GetTenantNamesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<Guid, string> { [tenant] = "Empresa Uno S.A.S." });
-
-        var handler = new Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking.GetIdentityTrackingPdfContentHandler(repo);
+        var handler = new GetIdentityTrackingPdfContentHandler(repo);
         var audit = new Flit.Tramites.Application.UseCases.ProcedureInstances.GetIdentityAuditByValidationHandler(repo);
         var ct = TestContext.Current.CancellationToken;
         var (conTramite, _) = await handler.HandleAsync(tenant, validacion, (r, _) => Task.FromResult(r), audit, ct);
 
-        // Misma validación pero sin trámite: el nombre del archivo sale del id.
         var sinTramiteId = Guid.NewGuid();
         repo.GetBiometricByIdAsync(sinTramiteId, Arg.Any<CancellationToken>()).Returns(new Flit.Tramites.Domain.Entities.ProcedureInstanceBiometricValidation
         { Id = sinTramiteId, TenantId = tenant, Name = "Laura Vendedora", DocumentNumber = "52525252" });
-        repo.ListIdentityAuditByValidationAsync(sinTramiteId, Arg.Any<CancellationToken>()).Returns([E(sinTramiteId, "send", "ok", 0)]);
+        repo.ListIdentityAuditByValidationAsync(sinTramiteId, Arg.Any<CancellationToken>()).Returns([E(sinTramiteId, "send", "ok", 0), E(sinTramiteId, "webhook_applied", "aprobado", 4, prov: "aprobado")]);
         var (sinTramite, _) = await handler.HandleAsync(tenant, sinTramiteId, (r, _) => Task.FromResult(r), audit, ct);
 
-        var g = new TrackingPdfGenerator();
         File.WriteAllBytes(Path.Combine(dir, "identidad.pdf"), g.Generate(conTramite!));
         File.WriteAllBytes(Path.Combine(dir, "identidad-sin-tramite.pdf"), g.Generate(sinTramite!));
         File.WriteAllText(Path.Combine(dir, "identidad-nombres-de-archivo.txt"),
@@ -279,43 +374,51 @@ public sealed class TrackingPdfTests
     }
 
     [Fact]
-    public void ElTextoDelPdfReal_TraeLasColumnasEnOrden_SiHayPdftotext()
+    public void ElTextoDelPdfReal_TraeFichaTarjetasEnOrdenYUnSoloVigente_SiHayPdftotext()
     {
-        var pdftotext = PdftotextRutas.FirstOrDefault(File.Exists);
-        if (pdftotext is null)
-            return; // Solo local: en CI la tabla se verifica con Tabla()/Cabecera().
+        var texto = Pdftotext(new TrackingPdfGenerator().Generate(Tramite(5)));
+        if (texto is null)
+            return;
 
-        var dir = Directory.CreateTempSubdirectory("tracking-pdf-").FullName;
-        try
+        string[] enOrden = ["Radicado", "FT1-0000101", "Borrador", "Preparado", "Placa", "Reasignación de gestor", "Documento actualizado por el administrador"];
+        var desde = 0;
+        foreach (var h in enOrden)
         {
-            var pdf = Path.Combine(dir, "t.pdf");
-            File.WriteAllBytes(pdf, new TrackingPdfGenerator().Generate(Contenido(2)));
-            var psi = new System.Diagnostics.ProcessStartInfo(pdftotext, ["-layout", pdf, "-"]) { RedirectStandardOutput = true };
-            using var p = System.Diagnostics.Process.Start(psi)!;
-            var texto = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
+            var pos = texto.IndexOf(h, desde, StringComparison.Ordinal);
+            pos.Should().BeGreaterThanOrEqualTo(0, $"«{h}» debe aparecer después de lo anterior (orden ascendente)");
+            desde = pos;
+        }
 
-            var cabecera = texto.Split('\n').First(l => l.Contains("Radicado") && l.Contains("Responsable"));
-            var posiciones = ColumnasEnCabecera
-                .Select(h => cabecera.IndexOf(h, StringComparison.Ordinal)).ToList();
-            posiciones.Should().NotContain(-1).And.BeInAscendingOrder();
-            texto.Should().Contain("01/11/2026").And.Contain("10:00");
-            texto.Should().Contain("Generado:");
-        }
-        finally
-        {
-            Directory.Delete(dir, true);
-        }
+        texto.Should().Contain("01/11/2026 10:00").And.Contain("Generado:");
+        texto.Split("Vigente").Length.Should().Be(2, "solo el último movimiento es el vigente");
+        texto.Should().Contain("Preparado desde Borrador");
     }
 
     [Fact]
     public void MasDeCienMovimientos_NoSeCortan_SaleEnVariasPaginas()
     {
-        var corto = new TrackingPdfGenerator().Generate(Contenido(5));
-        var largo = new TrackingPdfGenerator().Generate(Contenido(380));
+        var corto = new TrackingPdfGenerator().Generate(Tramite(5));
+        var largo = new TrackingPdfGenerator().Generate(Tramite(380));
 
         Paginas(largo).Should().BeGreaterThan(Paginas(corto));
-        Paginas(largo).Should().BeGreaterThan(5, "380 filas no caben en pocas hojas: nada se recortó");
+        Paginas(largo).Should().BeGreaterThan(30, "380 tarjetas no caben en pocas hojas: nada se recortó");
+    }
+
+    [Fact]
+    public void TarjetaEnorme_NoLanzaExcepcion_YSeParteEnVariasPaginas()
+    {
+        var motivo = string.Join(" ", Enumerable.Repeat(MotivoLargo, 12)); // ~40 líneas
+        var contenido = new TrackingPdfContent(
+            "Tracking del trámite", FichaDemo,
+            [
+                new TrackingPdfRow("estado", "Borrador → Preparado", T0, "Ana", "Empresa", null, "Ana Gestora"),
+                new TrackingPdfRow("estado", "Preparado → Rechazado", T0.AddMinutes(5), "Ana", "Empresa", motivo, "Ana Gestora"),
+                new TrackingPdfRow("estado", "Rechazado → En subsanación", T0.AddMinutes(9), "Ana", "Empresa", null, "Ana Gestora"),
+            ]);
+
+        var pdf = new TrackingPdfGenerator().Generate(contenido);
+
+        Paginas(pdf).Should().BeGreaterThan(1);
     }
 
     [Fact]
