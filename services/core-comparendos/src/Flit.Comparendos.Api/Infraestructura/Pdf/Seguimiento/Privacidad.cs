@@ -31,14 +31,28 @@ public static partial class Privacidad
     {
         if (string.IsNullOrEmpty(texto))
             return texto ?? "";
-        var t = CorreoEnTexto().Replace(texto, m => Correo(m.Value));
+        try
+        {
+            // Precorte: sin «@» no hay correo que buscar (la expresión es cuadrática sobre una corrida larga sin «@»).
+            var t = texto.Contains('@', StringComparison.Ordinal) ? CorreoEnTexto().Replace(texto, m => Correo(m.Value)) : texto;
+            return MascararNumeros(t);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Falla CERRADO: un texto que no se pudo revisar a tiempo no se imprime (podría llevar un dato personal sin enmascarar).
+            return "No se muestra";
+        }
+    }
+
+    private static string MascararNumeros(string t)
+    {
         t = DocumentoEnTexto().Replace(t, m => $"{m.Groups["tipo"].Value}{m.Groups["sep"].Value}{Documento(SoloDigitos(m.Groups["numero"].Value))}");
         return TelefonoEnTexto().Replace(t, m => $"{m.Groups["tipo"].Value}{m.Groups["sep"].Value}{Documento(SoloDigitos(m.Groups["numero"].Value))}");
     }
 
     private static string SoloDigitos(string s) => new(s.Where(char.IsDigit).ToArray());
 
-    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+")]
+    [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+", RegexOptions.None, matchTimeoutMilliseconds: 250)]
     private static partial Regex CorreoEnTexto();
 
     // «CC 1234567», «NIT: 900.123.456-7», «documento 1234567», «cédula No. 1234567»: el número va enmascarado.

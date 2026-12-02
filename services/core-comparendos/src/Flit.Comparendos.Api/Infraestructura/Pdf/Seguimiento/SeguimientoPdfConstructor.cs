@@ -54,7 +54,8 @@ public static partial class SeguimientoPdfConstructor
     {
         var detalle = SinNombresDeArchivo(EtiquetasSeguimiento.TextoParaGestora(e.Descripcion));
         if (e.Tipo == "DatosActualizados")
-            detalle = NombreDeColumna().Replace(detalle, m => EtiquetasSeguimiento.EtiquetaDeCampo(m.Value));
+            detalle = NombreDeColumna().Replace(detalle, m =>
+                EtiquetasSeguimiento.CampoDeCambio.TryGetValue(m.Value.ToLowerInvariant(), out var etiqueta) ? etiqueta : m.Value);
         if (EventosConMensajeCrudo.Contains(e.Tipo))
             detalle = MensajeDeCorreoNeutro(e.Tipo, detalle);
         detalle = SeguimientoSaneo.Limpio(Privacidad.EnTexto(detalle)) ?? "";
@@ -94,7 +95,8 @@ public static partial class SeguimientoPdfConstructor
             || Tiene("url", "foto", "enlace", "link"))
             return "No se muestra";
         // El TIPO de documento («CC») no es un dato personal: solo el número se enmascara.
-        if (palabras[0] != "tipo" && Tiene("documento", "identificacion", "nit", "cedula"))
+        // Un campo vacío o solo guiones bajos no tiene palabras: no es «tipo_…» ni nada reconocible, y no debe lanzar.
+        if (palabras.FirstOrDefault() != "tipo" && Tiene("documento", "identificacion", "nit", "cedula"))
             return Privacidad.Documento(new string(valor.Where(char.IsLetterOrDigit).ToArray()));
         if (Tiene("correo", "email"))
             return Privacidad.Correo(valor);
@@ -173,31 +175,33 @@ public static partial class SeguimientoPdfConstructor
     {
         if (string.IsNullOrWhiteSpace(texto))
             return texto;
-        var t = SustituirFalloEntreParentesis(texto);
-        t = ReintentoDelProceso().Replace(t, ReintentoNeutro);
 
-        var dp = DpFallido().Match(t);
-        if (dp.Success)
+        if (tipo == "DpEnvioFallido")
         {
-            var reintento = ReintentoFinal().Match(dp.Groups["resto"].Value);
-            t = $"{dp.Groups["cabeza"].Value}. {CorreoNoEntregado}.{(reintento.Success ? " " + reintento.Value.Trim() : "")}";
-        }
-        else
-        {
-            var ot = SolicitudAlOt().Match(t);
-            if (ot.Success)
-                t = $"{ot.Groups["cabeza"].Value}. {CorreoNoEntregado}.";
-        }
+            var dp = DpFallido().Match(texto);
+            if (dp.Success)
+            {
+                // El radicado va en la cabeza y no se examina: «DP-2026-500» no es un código de respuesta.
+                var reintento = ReintentoFinal().Match(dp.Groups["resto"].Value);
+                return $"{dp.Groups["cabeza"].Value}. {CorreoNoEntregado}.{(reintento.Success ? " " + reintento.Value.Trim() : "")}";
+            }
 
-        if ((tipo == "DpEnvioFallido" || EsFallo().IsMatch(t)) && MarcaTecnica().IsMatch(t))
-        {
-            var reintento = ReintentoFinal().Match(t);
-            t = tipo == "DpEnvioFallido"
-                ? $"El derecho de petición no pudo enviarse.{(reintento.Success ? " " + reintento.Value.Trim() : "")}"
-                : $"{CorreoNoEntregado}.";
+            // Fallo de DP sin la plantilla conocida: si lo que dice es un mensaje técnico, el texto entero se reemplaza.
+            if (MarcaTecnica().IsMatch(texto))
+            {
+                var reintento = ReintentoFinal().Match(texto);
+                return $"El derecho de petición no pudo enviarse.{(reintento.Success ? " " + reintento.Value.Trim() : "")}";
+            }
+
+            return texto;
         }
 
-        return t;
+        // ComunicacionEstado: SOLO los dos textos que de verdad llevan un mensaje crudo. La apertura del correo («Se abrió el correo
+        // «…»»), «rebotó…» y cualquier otro texto conservan lo que dicen; no hay red de seguridad que adivine fallos.
+        if (FalloAbierto().IsMatch(texto))
+            return ReintentoDelProceso().Replace(SustituirFalloEntreParentesis(texto), ReintentoNeutro);
+        var ot = SolicitudAlOt().Match(texto);
+        return ot.Success ? $"{ot.Groups["cabeza"].Value}. {CorreoNoEntregado}." : texto;
     }
 
     /// <summary>Reemplaza «(falló: …)» completo, hasta el paréntesis de cierre que le corresponde (profundidad), por texto neutro.</summary>
@@ -259,16 +263,14 @@ public static partial class SeguimientoPdfConstructor
     [GeneratedRegex(@"^(?<cabeza>No se pudo enviar la solicitud de cambio de contraventor al OT):\s*[\s\S]*$", RegexOptions.IgnoreCase)]
     private static partial Regex SolicitudAlOt();
 
-    // Un evento de fallo: la apertura de un correo («Se abrió el correo «Conexión»…») no es un fallo aunque el asunto suene técnico.
-    [GeneratedRegex(@"no se pudo|no pudo|no lleg[oó]|no se envi[oó]|fall[oó]|\bfallo\b|error|rebot|\b[45]\d\d[ -][2-5]\.\d", RegexOptions.IgnoreCase)]
-    private static partial Regex EsFallo();
-
-    // SMTP, códigos de respuesta (550, 5.1.1), identificadores de mensaje, direcciones técnicas y verbos del protocolo: red de seguridad.
-    [GeneratedRegex(@"\bsmtp\b|\b[2-5]\d\d[ -][2-5]\.\d{1,3}\.\d{1,3}\b|\b[2-5]\.\d{1,3}\.\d{1,3}\b|\b[45]\d\d\b|message-?id|<[^>\s]+@[^>\s]+>|mail from|rcpt to|\bbounce|relay|\bdsn\b|mailer-daemon|remitente t[eé]cnico|\bssl\b|\btls\b|\bauth(entication)?\b|\bhost\b|socket|conexi[oó]n rechazada|quota|mailbox|timed out|connection|transport|unavailable|refused|denied|rejected", RegexOptions.IgnoreCase)]
+    // Marcas de un mensaje técnico de la plataforma de correo, SOLO para un fallo de DP sin la plantilla conocida. Todas por palabra completa:
+    // nada de subcadenas («transport» está en «Tránsito y Transporte»; «host», «auth» y «relay» están en destinatarios y asuntos legítimos).
+    [GeneratedRegex(@"\bsmtp\b|\b[2-5]\d\d[ -][2-5]\.\d{1,3}\.\d{1,3}\b|\b[2-5]\.\d{1,3}\.\d{1,3}\b|\bmessage-?id\b|<[^>\s]+@[^>\s]+>|\bmail from\b|\brcpt to\b|\bdsn\b|\bmailer-daemon\b|\bremitente t[eé]cnico\b|\bmailbox\b|\btimed out\b|\bconexi[oó]n rechazada\b", RegexOptions.IgnoreCase)]
     private static partial Regex MarcaTecnica();
 
     // «La fuente actualizó: numero_documento_infractor, foto_evidencia_url»: los nombres de columna se dicen en español.
-    [GeneratedRegex(@"\b[a-z]+(?:_[a-z]+)+\b")]
+    // Palabra completa (con o sin guion bajo, sin distinguir mayúsculas) contra el mapa de campos: «numero», «placa», «valor_total».
+    [GeneratedRegex(@"\b[A-Za-z]+(?:_[A-Za-z]+)*\b")]
     private static partial Regex NombreDeColumna();
 
     [GeneratedRegex(@",\s*archivo\s+[^)]*", RegexOptions.IgnoreCase)]
