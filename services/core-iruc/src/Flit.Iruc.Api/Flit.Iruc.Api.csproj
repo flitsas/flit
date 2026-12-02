@@ -15,6 +15,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\core-api\src\Flit.Platform.Sdk\Flit.Platform.Sdk.csproj" />
     <ProjectReference Include="..\Flit.Iruc.Grpc.Contracts\Flit.Iruc.Grpc.Contracts.csproj" />
+    <!-- Cliente del contador atómico de cupos (HU #14848, aditivo en core-consultas). -->
+    <ProjectReference Include="..\..\..\core-consultas\src\Flit.Consultas.Grpc.Contracts\Flit.Consultas.Grpc.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

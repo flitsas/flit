@@ -45,6 +45,9 @@ public enum EstadoOperacion
     Invalido,
     NoEncontrado,
     Conflicto,
+
+    /// <summary>El usuario no puede ver esos datos (otra compañía).</summary>
+    Prohibido,
 }
 
 /// <summary>Resultado de una operación de precios: el valor, o el motivo por campo.</summary>

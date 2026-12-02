@@ -547,6 +547,403 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.AvisoCupo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Ciclo")
+                        .HasColumnType("integer")
+                        .HasColumnName("cycle");
+
+                    b.Property<long>("Consumido")
+                        .HasColumnType("bigint")
+                        .HasColumnName("consumed");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("EnviadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<int>("Estado")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("HabilitacionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("enablement_id");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("ProximoIntento")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("UltimoError")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("last_error");
+
+                    b.Property<int>("Umbral")
+                        .HasColumnType("integer")
+                        .HasColumnName("threshold");
+
+                    b.HasKey("Id")
+                        .HasName("pk_quota_alerts");
+
+                    b.HasIndex("Estado", "ProximoIntento")
+                        .HasDatabaseName("ix_quota_alerts_status_next_attempt_at");
+
+                    b.HasIndex("HabilitacionId", "Ciclo", "Umbral")
+                        .IsUnique()
+                        .HasDatabaseName("uq_quota_alerts_enablement_id_cycle_threshold");
+
+                    b.ToTable("quota_alerts", "iruc", t =>
+                        {
+                            t.HasCheckConstraint("ck_quota_alerts_threshold", "threshold IN (80, 100)");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Consumo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Ciclo")
+                        .HasColumnType("integer")
+                        .HasColumnName("cycle");
+
+                    b.Property<decimal>("CostoUnitario")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("unit_cost");
+
+                    b.Property<Guid>("HabilitacionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("enablement_id");
+
+                    b.Property<DateTimeOffset>("OcurridoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("origin");
+
+                    b.Property<decimal>("PrecioCobrado")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("charged_amount");
+
+                    b.Property<int>("Resultado")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Usuario")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_usage_records");
+
+                    b.HasIndex("HabilitacionId")
+                        .HasDatabaseName("ix_usage_records_enablement_id");
+
+                    b.HasIndex("ServicioId", "OcurridoEn")
+                        .HasDatabaseName("ix_usage_records_service_id_occurred_at");
+
+                    b.HasIndex("TenantId", "OcurridoEn")
+                        .HasDatabaseName("ix_usage_records_tenant_id_occurred_at");
+
+                    b.ToTable("usage_records", "iruc", t =>
+                        {
+                            t.HasComment("Consultas ejecutadas: quién, desde dónde, resultado y cobro. NUNCA el dato consultado ni la respuesta del proveedor.");
+
+                            t.HasCheckConstraint("ck_usage_records_charged", "charged_amount >= 0 AND unit_cost >= 0");
+
+                            t.HasCheckConstraint("ck_usage_records_status", "status IN (1, 2)");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.CredencialCliente", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("ActualizadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<byte[]>("Cifrada")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("encrypted_credential");
+
+                    b.Property<Guid>("ProveedorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("provider_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_credentials");
+
+                    b.HasIndex("ProveedorId")
+                        .HasDatabaseName("ix_customer_credentials_provider_id");
+
+                    b.HasIndex("TenantId", "ProveedorId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_customer_credentials_tenant_id_provider_id");
+
+                    b.ToTable("customer_credentials", "iruc", t =>
+                        {
+                            t.HasComment("Credencial cifrada (AES-GCM) de un cliente ante un proveedor. Nunca en texto claro.");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Habilitacion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("ActualizadoPor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("Ciclo")
+                        .HasColumnType("integer")
+                        .HasColumnName("cycle");
+
+                    b.Property<string>("CorreoAvisos")
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)")
+                        .HasColumnName("alert_email");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("created_by");
+
+                    b.Property<long>("CupoTotal")
+                        .HasColumnType("bigint")
+                        .HasColumnName("quota_total");
+
+                    b.Property<int>("Estado")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<string>("NombreCliente")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("customer_name");
+
+                    b.Property<DateOnly?>("PeriodoFin")
+                        .HasColumnType("date")
+                        .HasColumnName("period_end");
+
+                    b.Property<DateOnly>("PeriodoInicio")
+                        .HasColumnType("date")
+                        .HasColumnName("period_start");
+
+                    b.Property<decimal>("PrecioUnitario")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("unit_price");
+
+                    b.Property<decimal>("SaldoAFavor")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("balance");
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<uint>("row_version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_enablements");
+
+                    b.HasIndex("ServicioId")
+                        .HasDatabaseName("ix_enablements_service_id");
+
+                    b.HasIndex("TenantId", "ServicioId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_enablements_tenant_id_service_id");
+
+                    b.ToTable("enablements", "iruc", t =>
+                        {
+                            t.HasCheckConstraint("ck_enablements_balance", "balance >= 0");
+
+                            t.HasCheckConstraint("ck_enablements_period", "period_end IS NULL OR period_end >= period_start");
+
+                            t.HasCheckConstraint("ck_enablements_price", "unit_price > 0");
+
+                            t.HasCheckConstraint("ck_enablements_quota", "quota_total > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.PlantillaAviso", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("ActualizadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("Asunto")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("subject");
+
+                    b.Property<string>("Cuerpo")
+                        .IsRequired()
+                        .HasMaxLength(5000)
+                        .HasColumnType("character varying(5000)")
+                        .HasColumnName("body");
+
+                    b.Property<string>("Destinatarios")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("recipients");
+
+                    b.Property<int>("Umbral")
+                        .HasColumnType("integer")
+                        .HasColumnName("threshold");
+
+                    b.HasKey("Id")
+                        .HasName("pk_alert_templates");
+
+                    b.HasIndex("Umbral")
+                        .IsUnique()
+                        .HasDatabaseName("uq_alert_templates_threshold");
+
+                    b.ToTable("alert_templates", "iruc", t =>
+                        {
+                            t.HasCheckConstraint("ck_alert_templates_threshold", "threshold IN (80, 100)");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Recarga", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<long>("Cupos")
+                        .HasColumnType("bigint")
+                        .HasColumnName("quota");
+
+                    b.Property<Guid>("HabilitacionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("enablement_id");
+
+                    b.Property<decimal>("PrecioUnitario")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("unit_price");
+
+                    b.Property<DateTimeOffset>("RecargadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recharged_at");
+
+                    b.Property<string>("RecargadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("recharged_by");
+
+                    b.Property<decimal>("SaldoAnterior")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("previous_balance");
+
+                    b.Property<decimal>("SaldoNuevo")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("new_balance");
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("ValorPagado")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("paid_amount");
+
+                    b.HasKey("Id")
+                        .HasName("pk_recharges");
+
+                    b.HasIndex("HabilitacionId", "RecargadoEn")
+                        .HasDatabaseName("ix_recharges_enablement_id_recharged_at");
+
+                    b.ToTable("recharges", "iruc", t =>
+                        {
+                            t.HasCheckConstraint("ck_recharges_amount", "paid_amount > 0");
+
+                            t.HasCheckConstraint("ck_recharges_quota", "quota >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Platform.Sdk.Messaging.InboxMessage", b =>
                 {
                     b.Property<Guid>("EventId")
@@ -719,6 +1116,63 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasConstraintName("fk_catalog_services_providers");
 
                     b.Navigation("Proveedor");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.AvisoCupo", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Habilitaciones.Habilitacion", null)
+                        .WithMany()
+                        .HasForeignKey("HabilitacionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quota_alerts_enablements");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Consumo", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Habilitaciones.Habilitacion", null)
+                        .WithMany()
+                        .HasForeignKey("HabilitacionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_usage_records_enablements");
+
+                    b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("ServicioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_usage_records_catalog_services");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.CredencialCliente", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Catalogo.Proveedor", null)
+                        .WithMany()
+                        .HasForeignKey("ProveedorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_credentials_providers");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Habilitacion", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("ServicioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_enablements_catalog_services");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Habilitaciones.Recarga", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Habilitaciones.Habilitacion", null)
+                        .WithMany()
+                        .HasForeignKey("HabilitacionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_recharges_enablements");
                 });
 #pragma warning restore 612, 618
         }

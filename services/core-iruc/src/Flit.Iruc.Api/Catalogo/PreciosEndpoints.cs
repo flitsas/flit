@@ -34,6 +34,7 @@ internal static class PreciosEndpoints
         EstadoOperacion.Ok => Results.Ok(r.Valor),
         EstadoOperacion.NoEncontrado => Results.ValidationProblem(Copiar(r.Errores), statusCode: StatusCodes.Status404NotFound, title: "No existe."),
         EstadoOperacion.Conflicto => Results.ValidationProblem(Copiar(r.Errores), statusCode: StatusCodes.Status409Conflict, title: "Conflicto."),
+        EstadoOperacion.Prohibido => Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Sin acceso a esos datos."),
         _ => Results.ValidationProblem(Copiar(r.Errores), title: "Revise los datos."),
     };
 

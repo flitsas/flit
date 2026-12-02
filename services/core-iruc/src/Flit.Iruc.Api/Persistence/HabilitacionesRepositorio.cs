@@ -1,0 +1,155 @@
+using Flit.Iruc.Api.Catalogo;
+using Flit.Iruc.Api.Habilitaciones;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Flit.Iruc.Api.Persistence;
+
+internal sealed class HabilitacionesRepositorio(IrucDb db) : IHabilitacionesRepositorio
+{
+    public Task<Habilitacion?> ObtenerAsync(Guid id, CancellationToken ct) =>
+        db.Habilitaciones.FirstOrDefaultAsync(h => h.Id == id, ct);
+
+    public Task<Habilitacion?> ObtenerAsync(Guid tenantId, Guid servicioId, CancellationToken ct) =>
+        db.Habilitaciones.FirstOrDefaultAsync(h => h.TenantId == tenantId && h.ServicioId == servicioId, ct);
+
+    public async Task<IReadOnlyList<Habilitacion>> ListarAsync(Guid? tenantId, int pagina, int tamano, CancellationToken ct)
+    {
+        pagina = Math.Max(pagina, 1);
+        tamano = Math.Clamp(tamano, 1, 100);
+        return await db.Habilitaciones.AsNoTracking()
+            .Where(h => tenantId == null || h.TenantId == tenantId)
+            .OrderBy(h => h.NombreCliente).ThenBy(h => h.Id)
+            .Skip((pagina - 1) * tamano).Take(tamano)
+            .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    public void Agregar(Habilitacion habilitacion) => db.Habilitaciones.Add(habilitacion);
+
+    public void Agregar(Recarga recarga) => db.Recargas.Add(recarga);
+
+    public async Task GuardarAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new CambioConcurrenteException();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw new CambioConcurrenteException();
+        }
+    }
+}
+
+internal sealed class CredencialesClienteRepositorio(IrucDb db) : ICredencialesClienteRepositorio
+{
+    public Task<CredencialCliente?> ObtenerAsync(Guid tenantId, Guid proveedorId, CancellationToken ct) =>
+        db.CredencialesCliente.FirstOrDefaultAsync(c => c.TenantId == tenantId && c.ProveedorId == proveedorId, ct);
+
+    public void Agregar(CredencialCliente credencial) => db.CredencialesCliente.Add(credencial);
+
+    public async Task GuardarAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw new CambioConcurrenteException();
+        }
+    }
+}
+
+internal sealed class AvisosRepositorio(IrucDb db) : IAvisosRepositorio
+{
+    public Task<PlantillaAviso?> ObtenerPlantillaAsync(int umbral, CancellationToken ct) =>
+        db.PlantillasAviso.FirstOrDefaultAsync(p => p.Umbral == umbral, ct);
+
+    public void Agregar(PlantillaAviso plantilla) => db.PlantillasAviso.Add(plantilla);
+
+    public async Task<IReadOnlyList<AvisoCupo>> PendientesAsync(DateTimeOffset ahora, int maximo, CancellationToken ct) =>
+        await db.AvisosCupo
+            .Where(a => a.Estado == EstadoAviso.Pendiente && a.ProximoIntento <= ahora)
+            .OrderBy(a => a.ProximoIntento).Take(Math.Clamp(maximo, 1, 200))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+    public Task<Habilitacion?> ObtenerHabilitacionAsync(Guid id, CancellationToken ct) =>
+        db.Habilitaciones.AsNoTracking().FirstOrDefaultAsync(h => h.Id == id, ct);
+
+    public Task<Catalogo.ServicioCatalogo?> ObtenerServicioAsync(Guid id, CancellationToken ct) =>
+        db.Servicios.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct);
+
+    public Task GuardarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+}
+
+internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
+{
+    public void Agregar(Consumo consumo) => db.Consumos.Add(consumo);
+
+    public void Agregar(AvisoCupo aviso) => db.AvisosCupo.Add(aviso);
+
+    public Task<bool> ExisteAvisoAsync(Guid habilitacionId, int ciclo, int umbralMinimo, CancellationToken ct) =>
+        db.AvisosCupo.AnyAsync(a => a.HabilitacionId == habilitacionId && a.Ciclo == ciclo && a.Umbral >= umbralMinimo, ct);
+
+    public Task GuardarAsync(CancellationToken ct) => db.SaveChangesAsync(ct);
+
+    public async Task GuardarAvisoAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Otra consulta simultánea ya generó este aviso: es justo lo que se quería (uno por ciclo).
+            foreach (var entrada in db.ChangeTracker.Entries<AvisoCupo>().Where(e => e.State == EntityState.Added).ToList())
+                entrada.State = EntityState.Detached;
+        }
+    }
+
+    public async Task<IReadOnlyList<ItemHistorial>> HistorialAsync(Guid? tenantId, FiltroHistorial f, CancellationToken ct)
+    {
+        var pagina = Math.Max(f.Pagina, 1);
+        var tamano = Math.Clamp(f.Tamano, 1, 100);
+        var filas = await (
+            from c in db.Consumos.AsNoTracking()
+            join s in db.Servicios.AsNoTracking() on c.ServicioId equals s.Id
+            where (tenantId == null || c.TenantId == tenantId)
+                && (f.Desde == null || c.OcurridoEn >= f.Desde)
+                && (f.Hasta == null || c.OcurridoEn <= f.Hasta)
+                && (f.Servicio == null || s.Codigo == f.Servicio)
+                && (f.Resultado == null || c.Resultado == f.Resultado)
+            orderby c.OcurridoEn descending, c.Id descending
+            select new { c.Id, c.OcurridoEn, s.Codigo, s.Nombre, c.Usuario, c.Origen, c.Resultado, c.PrecioCobrado })
+            .Skip((pagina - 1) * tamano).Take(tamano)
+            .ToListAsync(ct).ConfigureAwait(false);
+        return [.. filas.Select(x => new ItemHistorial(x.Id, x.OcurridoEn, x.Codigo, x.Nombre, x.Usuario, x.Origen, x.Resultado.ToString(), x.PrecioCobrado))];
+    }
+
+    public async Task<IReadOnlyList<FilaReporte>> ReporteAsync(Guid? tenantId, DateTimeOffset desde, DateTimeOffset hasta, bool conMargen, CancellationToken ct)
+    {
+        var filas = await (
+            from c in db.Consumos.AsNoTracking()
+            join h in db.Habilitaciones.AsNoTracking() on c.HabilitacionId equals h.Id
+            join s in db.Servicios.AsNoTracking() on c.ServicioId equals s.Id
+            where (tenantId == null || c.TenantId == tenantId) && c.OcurridoEn >= desde && c.OcurridoEn <= hasta
+            group c by new { c.TenantId, h.NombreCliente, s.Codigo } into g
+            orderby g.Key.NombreCliente, g.Key.Codigo
+            select new
+            {
+                g.Key.TenantId, g.Key.NombreCliente, g.Key.Codigo,
+                Consultas = g.Count(),
+                Exitosas = g.Count(x => x.Resultado == ResultadoConsumo.Exitosa),
+                Ingreso = g.Sum(x => x.PrecioCobrado),
+                Costo = g.Sum(x => x.CostoUnitario),
+            }).Take(1000).ToListAsync(ct).ConfigureAwait(false);
+        return [.. filas.Select(x => new FilaReporte(
+            x.TenantId, x.NombreCliente, x.Codigo, x.Consultas, x.Exitosas, x.Consultas - x.Exitosas, x.Ingreso,
+            conMargen ? x.Costo : null, conMargen ? x.Ingreso - x.Costo : null))];
+    }
+}

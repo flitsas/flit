@@ -43,4 +43,7 @@ public interface ICatalogoRepositorio
 
     /// <summary>Listado paginado ordenado por código.</summary>
     Task<IReadOnlyList<ServicioCatalogo>> ListarServiciosAsync(int pagina, int tamano, CancellationToken ct);
+
+    /// <summary>Servicios (con su proveedor) por id; los que no existen no aparecen.</summary>
+    Task<IReadOnlyList<ServicioCatalogo>> ObtenerServiciosAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
 }

@@ -75,7 +75,7 @@ public sealed class ProbadorConexionHttp(HttpClient http, ILogger<ProbadorConexi
         }
     }
 
-    private static void Aplicar(HttpRequestMessage peticion, TipoAutenticacion tipo, CredencialSecreta? credencial)
+    internal static void Aplicar(HttpRequestMessage peticion, TipoAutenticacion tipo, CredencialSecreta? credencial)
     {
         if (credencial is null)
             return;

@@ -1,4 +1,5 @@
 using Flit.Iruc.Api.Catalogo;
+using Flit.Iruc.Api.Habilitaciones;
 using Flit.Platform.Sdk.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
@@ -21,6 +22,12 @@ public sealed class IrucDb(DbContextOptions<IrucDb> options) : DbContext(options
     public DbSet<CompraCupos> Compras => Set<CompraCupos>();
     public DbSet<PrecioPactado> PreciosPactados => Set<PrecioPactado>();
     public DbSet<HistorialPrecioPactado> HistorialPreciosPactados => Set<HistorialPrecioPactado>();
+    public DbSet<Habilitacion> Habilitaciones => Set<Habilitacion>();
+    public DbSet<Recarga> Recargas => Set<Recarga>();
+    public DbSet<CredencialCliente> CredencialesCliente => Set<CredencialCliente>();
+    public DbSet<PlantillaAviso> PlantillasAviso => Set<PlantillaAviso>();
+    public DbSet<AvisoCupo> AvisosCupo => Set<AvisoCupo>();
+    public DbSet<Consumo> Consumos => Set<Consumo>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,6 +41,12 @@ public sealed class IrucDb(DbContextOptions<IrucDb> options) : DbContext(options
         modelBuilder.ApplyConfiguration(new CompraCuposConfiguration());
         modelBuilder.ApplyConfiguration(new PrecioPactadoConfiguration());
         modelBuilder.ApplyConfiguration(new HistorialPrecioPactadoConfiguration());
+        modelBuilder.ApplyConfiguration(new HabilitacionConfiguration());
+        modelBuilder.ApplyConfiguration(new RecargaConfiguration());
+        modelBuilder.ApplyConfiguration(new CredencialClienteConfiguration());
+        modelBuilder.ApplyConfiguration(new PlantillaAvisoConfiguration());
+        modelBuilder.ApplyConfiguration(new AvisoCupoConfiguration());
+        modelBuilder.ApplyConfiguration(new ConsumoConfiguration());
         modelBuilder.AddFlitOutbox(Schema);
         modelBuilder.AddFlitInbox(Schema);
     }

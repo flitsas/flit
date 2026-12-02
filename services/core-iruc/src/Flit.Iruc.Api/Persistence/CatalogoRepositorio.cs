@@ -72,4 +72,9 @@ internal sealed class CatalogoRepositorio(IrucDb db) : ICatalogoRepositorio
             .Skip((pagina - 1) * tamano).Take(tamano)
             .ToListAsync(ct).ConfigureAwait(false);
     }
+
+    public async Task<IReadOnlyList<ServicioCatalogo>> ObtenerServiciosAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        ids.Count == 0
+            ? []
+            : await db.Servicios.AsNoTracking().Include(s => s.Proveedor).Where(s => ids.Contains(s.Id)).ToListAsync(ct).ConfigureAwait(false);
 }

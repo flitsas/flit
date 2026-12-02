@@ -1,6 +1,8 @@
 using Flit.Api.Telemetry;
 using Flit.Iruc.Api;
+using Flit.Consultas.Grpc.V1;
 using Flit.Iruc.Api.Catalogo;
+using Flit.Iruc.Api.Habilitaciones;
 using Flit.Iruc.Api.Persistence;
 using Flit.Iruc.Api.Seguridad;
 using Flit.Platform.Sdk.Authentication;
@@ -47,7 +49,8 @@ public static class Program
         builder.Services.AddScoped<ICredencialesProveedor, CredencialesProveedor>();
         builder.Services.AddFlitPlatformAuthentication(builder.Configuration);
         builder.Services.AddAuthorizationBuilder()
-            .AddPolicy(PoliticaSuperAdmin.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaSuperAdmin.Cumple(c.User)));
+            .AddPolicy(PoliticaSuperAdmin.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaSuperAdmin.Cumple(c.User)))
+            .AddPolicy(PoliticaUsuarioIruc.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaUsuarioIruc.Cumple(c.User)));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<AltaServicioHandler>();
         builder.Services.AddScoped<ProbarConexionHandler>();
@@ -55,6 +58,37 @@ public static class Program
         builder.Services.AddScoped<PreciosHandler>();
         builder.Services.AddScoped<IPreciosPactadosRepositorio, PreciosPactadosRepositorio>();
         builder.Services.AddScoped<PreciosPactadosHandler>();
+        builder.Services.AddScoped<IHabilitacionesRepositorio, HabilitacionesRepositorio>();
+        builder.Services.AddScoped<HabilitacionesHandler>();
+        builder.Services.AddScoped<ICredencialesClienteRepositorio, CredencialesClienteRepositorio>();
+        builder.Services.AddScoped<CredencialesClienteHandler>();
+        builder.Services.AddScoped<IAvisosRepositorio, AvisosRepositorio>();
+        builder.Services.AddScoped<IEmisorAvisos, EmisorAvisosOutbox>();
+        builder.Services.AddScoped<AvisosHandler>();
+        builder.Services.AddScoped<IConsumosRepositorio, ConsumosRepositorio>();
+        builder.Services.AddScoped<ConsultaServicioHandler>();
+        builder.Services.AddScoped<HistorialHandler>();
+        builder.Services.AddScoped<ReportesHandler>();
+        builder.Services.AddHttpClient<IProveedorConsulta, ProveedorConsultaHttp>(ProveedorConsultaHttp.ClienteNombre, c =>
+            {
+                c.Timeout = TimeSpan.FromSeconds(20);
+                c.MaxResponseContentBufferSize = 1024 * 1024;
+            })
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+                GuardaDestino.CrearHandler(sp.GetRequiredService<IConfiguration>().GetValue(GuardaDestino.ClavePermitirRedesPrivadas, false)));
+        builder.Services.AddHostedService<DespachadorAvisosServicio>(); // HU #14854: reintento en segundo plano
+        // Contador atómico de cupos en core-consultas (HU #14848). Sin dirección configurada no se reserva nada (falla cerrado).
+        if (Uri.TryCreate(builder.Configuration[ContadorCuposGrpc.ClaveAddress], UriKind.Absolute, out var consultasUri))
+        {
+            builder.Services.AddFlitGrpcClient<CuposConsultaService.CuposConsultaServiceClient>(
+                builder.Configuration, consultasUri, ContadorCuposGrpc.Scope, o => o.Deadline = TimeSpan.FromSeconds(5));
+            builder.Services.AddScoped<IContadorCupos, ContadorCuposGrpc>();
+        }
+        else
+        {
+            builder.Services.AddSingleton<IContadorCupos, ContadorCuposNoConfigurado>();
+        }
+
         builder.Services.AddHttpClient<IProbadorConexion, ProbadorConexionHttp>(ProbadorConexionHttp.ClienteNombre, c => c.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(sp =>
                 GuardaDestino.CrearHandler(sp.GetRequiredService<IConfiguration>().GetValue(GuardaDestino.ClavePermitirRedesPrivadas, false)));
@@ -93,6 +127,9 @@ public static class Program
         CatalogoEndpoints.Map(app);
         PreciosEndpoints.Map(app);
         PreciosPactadosEndpoints.Map(app);
+        HabilitacionesEndpoints.Map(app);
+        AvisosEndpoints.Map(app);
+        ConsultasEndpoints.Map(app);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";
