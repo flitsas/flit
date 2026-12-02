@@ -4,7 +4,7 @@ import { useState } from "react";
 import { InlineAlert } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { SelectorEmpresa } from "@/components/SelectorEmpresa";
-import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
+import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS } from "@/components/ui/estilos";
 import { diaColombia } from "@/lib/format/date";
 import { errorRango, inicioDeMes } from "@/lib/reportes";
 
@@ -53,11 +53,11 @@ export function FiltrosPeriodo({
       <div className="flex flex-wrap items-end gap-3">
         <label className={ETIQUETA_CLS}>
           Desde
-          <input type="date" className={`${INPUT_CLS} w-full sm:w-40`} value={borrador.desde} onChange={(e) => setBorrador({ ...borrador, desde: e.target.value })} />
+          <input type="date" className={`${FECHA_CLS} w-full sm:w-40`} value={borrador.desde} onChange={(e) => setBorrador({ ...borrador, desde: e.target.value })} />
         </label>
         <label className={ETIQUETA_CLS}>
           Hasta
-          <input type="date" className={`${INPUT_CLS} w-full sm:w-40`} value={borrador.hasta} onChange={(e) => setBorrador({ ...borrador, hasta: e.target.value })} />
+          <input type="date" className={`${FECHA_CLS} w-full sm:w-40`} value={borrador.hasta} onChange={(e) => setBorrador({ ...borrador, hasta: e.target.value })} />
         </label>
         {/* Patrón de GlobalFilters de Trámites: etiqueta arriba, sin texto de ayuda; la opción vacía ya dice que son todas. */}
         {sesion?.usuario.esSuperAdmin && (

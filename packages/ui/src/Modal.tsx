@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "./cn";
 import { Icono, type NombreIcono } from "./Icono";
+import { useBloqueoScroll } from "./useBloqueoScroll";
 import { enfocablesDe, ProfundidadCapa, useTrampaFoco } from "./useTrampaFoco";
 
 // HU #10496 — Componente Modal unificado (ancho estándar, blur consistente y
@@ -41,7 +42,7 @@ export const MODAL_CERRAR_CLS =
   "absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full bg-transparent text-[color:var(--di-text-tertiary)] " +
   "transition hover:bg-[color:var(--kit-hover)] hover:text-[color:var(--di-action)] focus-visible:outline-2 focus-visible:outline-[var(--di-action)]";
 
-export type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl";
+export type ModalSize = "sm" | "md" | "lg" | "xl" | "2xl" | "panel";
 
 // Anchos como clases literales (Tailwind JIT necesita el nombre completo).
 // AC1: ancho estándar, "no angosto" → por defecto `md` (max-w-lg).
@@ -55,6 +56,8 @@ const SIZE_CLASS: Record<ModalSize, string> = {
   lg: "max-w-2xl",
   xl: "max-w-4xl",
   "2xl": "max-w-6xl",
+  // Ola Diagnóstico 2026-11-15 (FE-1): ancho exacto del antiguo PanelLateral (640 px). Aditivo; ningún tamaño existente cambia.
+  panel: "max-w-[640px]",
 };
 
 export interface ModalProps {
@@ -139,6 +142,9 @@ export function Modal({
     },
   });
 
+  // iOS (Safari y Chrome): sin esto la página de atrás se mueve al arrastrar dentro del modal.
+  useBloqueoScroll(open);
+
   // Se renderiza vía portal a <body> (guardado para SSR): un modal anidado dentro de otro cuyo
   // overlay usa `backdrop-blur` heredaría ese containing block y su `fixed inset-0` quedaría
   // recortado al recuadro del modal padre (fondo oscuro confinado a una caja). Portalizar a body
@@ -210,7 +216,7 @@ export function Modal({
         {/* Márgenes y no padding: el cuerpo conserva su barra de scroll y el `px-*` que algunos llamadores le pasan. */}
         <div
           ref={cuerpoRef}
-          className={`mx-4 mt-4 min-h-0 flex-1 overflow-x-hidden overflow-y-auto sm:mx-6 ${footer ? "" : "mb-4 sm:mb-6"} ${bodyClassName}`}
+          className={`mx-4 mt-4 min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain sm:mx-6 ${footer ? "" : "mb-4 sm:mb-6"} ${bodyClassName}`}
         >
           {children}
         </div>
