@@ -13,6 +13,14 @@ import { Button } from '@flit/ui/Button';
  */
 const MENSAJE_SIN_CONEXION = 'No se pudo generar el PDF del tracking: no hay conexión con el servidor.';
 
+/**
+ * Corte de red de `fetch`: TypeError con el texto del navegador (Chrome «Failed to fetch», Safari «Load failed»,
+ * Firefox «NetworkError…»). Un TypeError de programación (`undefined.x`) NO es un corte: no se disfraza.
+ */
+function esErrorDeRed(e: unknown): boolean {
+  return e instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(e.message);
+}
+
 export function BotonDescargarPdf({
   onDescargar,
   etiqueta = 'Descargar PDF',
@@ -46,7 +54,7 @@ export function BotonDescargarPdf({
       // Un corte de red llega como TypeError («Failed to fetch», «Load failed»…): texto técnico en inglés que
       // no se le muestra a nadie. El detail del servidor (H-1/H-2) sí sale tal cual.
       setMensaje(
-        e instanceof TypeError
+        esErrorDeRed(e)
           ? MENSAJE_SIN_CONEXION
           : e instanceof Error && e.message
             ? e.message

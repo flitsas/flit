@@ -43,6 +43,24 @@ describe('BotonDescargarPdf — corte de red', () => {
   });
 });
 
+describe('BotonDescargarPdf — falso positivo de red', () => {
+  it('un TypeError de programación NO se disfraza de «sin conexión»: sale su mensaje real', async () => {
+    const onDescargar = vi.fn().mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'blob')"));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).not.toHaveTextContent(/no hay conexión con el servidor/);
+    expect(alerta).toHaveTextContent(/Cannot read properties of undefined/);
+  });
+
+  it.each(['Load failed', 'NetworkError when attempting to fetch resource.'])('«%s» (Safari/Firefox) sí es corte de red', async (msg) => {
+    const onDescargar = vi.fn().mockRejectedValue(new TypeError(msg));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no hay conexión con el servidor');
+  });
+});
+
 describe('TimelineTrackPanel — PDF', () => {
   it('sin onDescargarPdf no hay botón; con él aparece en la cabecera, también sin eventos', async () => {
     const { rerender } = render(<TimelineTrackPanel title="Línea de tiempo" nodes={[]} />);
