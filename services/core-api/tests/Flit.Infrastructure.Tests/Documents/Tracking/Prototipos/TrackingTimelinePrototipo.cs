@@ -435,10 +435,21 @@ public static class TrackingTimelinePrototipo
         return (int)Math.Ceiling(texto.Length / (double)porLinea);
     }
 
-    private static float EstimarAlto(Tarjeta t) =>
-        20f + 14f + (2 * 26f) + SeparacionA
-        + (t.EsDocumento ? 40f : (Lineas(t.Detalle, Texto, AnchoTexto) * 13f) + 14f)
-        + (t.Motivo is null ? 0 : (Lineas(t.Motivo, Texto, AnchoTexto) * 13f) + 14f);
+    private static float AnchoValorEnLinea => AnchoTexto - EtiquetaEnLinea;
+
+    /// <summary>Alto aproximado de una tarjeta A (datos en línea); sirve solo para EnsureSpace, así que prefiere pasarse poco.</summary>
+    private static float EstimarAlto(Tarjeta t)
+    {
+        const float linea = 12.5f;
+        var filas = 14f; // título
+        var mitad = (AnchoValorEnLinea - 18f) / 2f - 10f;
+        if (t.Quien is not null || t.Compania is not null)
+            filas += Math.Max(Lineas(t.Quien, Texto, mitad - 70f), Lineas(t.Compania, Texto, mitad - 70f)) * linea;
+        filas += linea; // fecha (+ responsable)
+        filas += t.EsDocumento ? 40f : Lineas(t.Detalle, Texto, AnchoValorEnLinea) * linea;
+        filas += t.Motivo is null ? 0 : Lineas(t.Motivo, Texto, AnchoValorEnLinea) * linea;
+        return 20f + filas + (4f * 4) + SeparacionA;
+    }
 
     private static float EstimarAltoCompacto(Tarjeta t) =>
         12f + 12f + 11f + SeparacionB + (Lineas(t.Detalle, 8.5f, AnchoTexto) * 11f)
