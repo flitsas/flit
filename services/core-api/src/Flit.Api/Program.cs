@@ -89,9 +89,10 @@ builder.Services.AddScoped<Flit.Api.UseCases.RevocationRequests.ListOtRevocation
 
 // HU #12711 — ¿el tenant del caller es un organismo de tránsito? (filtro de Validación de Identidad).
 builder.Services.AddScoped<ITransitOfficeTenantProbe, TransitOfficeTenantProbe>();
-// Épica #14492 (HU #14830, ADR-0097 B1/C): latido de actividad y estado de sesión. HU-11 reemplaza ISessionIdlePolicy.
+// Épica #14492 (HU #14830, ADR-0097 B1/C): latido de actividad y estado de sesión. HU #14834: la política sale de la configuración global (security.session_policy_settings).
 Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(builder.Services, TimeProvider.System);
-builder.Services.AddSingleton<ISessionIdlePolicy, DefaultSessionIdlePolicy>();
+builder.Services.AddScoped<ISessionIdlePolicy, SessionIdlePolicyService>();
+builder.Services.AddScoped<SessionIdlePolicyService>(sp => (SessionIdlePolicyService)sp.GetRequiredService<ISessionIdlePolicy>());
 builder.Services.AddScoped<SessionHeartbeatService>();
 
 // Handler de autorización por permisos del JWT (HU #10165).
