@@ -38,7 +38,7 @@ public sealed class IdentityTrackingPdfContentTests
             .Returns(eventos.Select(e => new IdentityValidationAuditEvent
             {
                 ValidationId = ValidationId, OccurredAt = e.OccurredAt, Stage = e.Stage, Outcome = e.Outcome, Message = e.Message,
-                ErrorType = e.ErrorType,
+                ErrorType = e.ErrorType, ProviderStatus = e.ProviderStatus,
             }).ToList());
         _repo.GetByIdAsync(InstanceId, TenantId, Arg.Any<CancellationToken>()).Returns(new ProcedureInstance
         {
@@ -87,6 +87,29 @@ public sealed class IdentityTrackingPdfContentTests
     }
 
     [Fact]
+    public async Task CodigosDesconocidos_SalenComoEtiquetaGenericaNeutra_NuncaCrudos()
+    {
+        var e = new IdentityAuditEventDto(
+            T0, "etapa_rara_kyverum_v9", "resultado_raro_simulado", null, null, null, null, "estado_raro_migracion", "ErrorRaroManual", null);
+
+        var (content, _) = await Generar([e]);
+
+        var texto = content!.Rows.Single().Detalle;
+        texto.Should().Be("Evento de la validación: Resultado no especificado — Error de la validación");
+        texto.Should().NotContainAny("rara", "raro", "kyverum", "simulado", "migracion", "Manual");
+    }
+
+    [Fact]
+    public async Task EstadoDesconocidoDelProveedor_SaleGenerico()
+    {
+        var e = new IdentityAuditEventDto(T0, "send", "ok", null, null, null, null, "estado_raro_migracion", null, null);
+
+        var (content, _) = await Generar([e]);
+
+        content!.Rows.Single().Detalle.Should().Be("Envío de la validación: OK — Estado no especificado");
+    }
+
+    [Fact]
     public async Task ElPdfNuncaDiceProveedorKyverumNiManual_NiParaElSuperAdmin()
     {
         var revisor = new ReviewerInfo("Rita Revisora", "rita@flit.local", "Super Admin");
@@ -106,6 +129,8 @@ public sealed class IdentityTrackingPdfContentTests
         texto.Should().NotContainEquivalentOf("kyverum");
         texto.Should().NotContainEquivalentOf("proveedor");
         texto.Should().NotContainEquivalentOf("manual");
+        texto.Should().NotContainEquivalentOf("simulad");
+        texto.Should().NotContainEquivalentOf("migraci");
         texto.Should().NotContain("123e4567");
     }
 }

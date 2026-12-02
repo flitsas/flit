@@ -32,6 +32,8 @@ public sealed class GetTrackingPdfContentHandler(
         var instance = await repo.GetByIdWithDetailsAsync(id, tenantId, ct);
         if (instance is null)
             return (null, NoEncontrado);
+        // Red de seguridad: con la exigencia de familia ACTIVA, FamilyReadEnforcementMiddleware ya respondió su 403 antes de
+        // llegar aquí; con el gate apagado (o Null) CanRead siempre es true. Por eso esta rama no se alcanza por HTTP hoy.
         if (familyPermissions is not null && !familyPermissions.CanRead(instance.Family))
             return (null, FueraDeAlcance);
 
@@ -67,11 +69,11 @@ public sealed class GetTrackingPdfContentHandler(
         var rows = movimientos
             .Select(m => new TrackingPdfRow(
                 TrackingPdfTexto.Categoria(m.Campo),
-                TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo),
+                TrackingPdfSaneo.Limpio(TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo))!,
                 m.ChangedAt,
-                m.ChangedByName,
-                m.ChangedByCompania,
-                m.Motivo,
+                TrackingPdfSaneo.Limpio(m.ChangedByName),
+                TrackingPdfSaneo.Limpio(m.ChangedByCompania),
+                TrackingPdfSaneo.Limpio(m.Motivo),
                 m.Campo == "reasignacion_gestor"
                     ? NuevoGestor(reasignaciones, m.ChangedAt) ?? responsable
                     : responsable))

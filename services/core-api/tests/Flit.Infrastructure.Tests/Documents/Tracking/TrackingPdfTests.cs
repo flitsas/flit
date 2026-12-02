@@ -71,6 +71,100 @@ public sealed class TrackingPdfTests
             new TrackingPdfHeader("FT1-0000102", "XYZ987", "Empresa Uno S.A.S.", null, null), [])));
     }
 
+    private static readonly string[] PdftotextRutas = ["/opt/homebrew/bin/pdftotext", "/usr/bin/pdftotext", "/usr/local/bin/pdftotext"];
+
+    private static readonly string[] ColumnasEnCabecera =
+        ["Radicado", "Placa", "Cliente", "OT", "Tipo de", "De →", "Fecha y hora", "Quién", "Compañía del", "Motivo", "Responsable"];
+
+    private static readonly string[] Prohibidas = ["kyverum", "manual", "proveedor", "simulado", "migración", "migracion", "migrad"];
+
+    [Fact]
+    public void Tabla_TieneLas11ColumnasEnElOrdenDeLaDemo_ConGuionesYHoraDeColombia()
+    {
+        var contenido = new TrackingPdfContent(
+            "Tracking del trámite",
+            new TrackingPdfHeader("FT1-0000101", "ABC123", "Empresa Uno", null, "Ana Gestora"),
+            [new TrackingPdfRow("estado", "Borrador → Preparado", T0, "Ana", null, null, "Ana Gestora")]);
+
+        TrackingPdfGenerator.Headers.Should().Equal(
+            "Radicado", "Placa", "Cliente / compañía", "OT", "Tipo de movimiento", "De → a / descripción",
+            "Fecha y hora", "Quién", "Compañía del actor", "Motivo / causa", "Responsable");
+        var fila = TrackingPdfGenerator.Tabla(contenido).Single();
+
+        // T0 = 15:00 UTC -> 10:00 en Colombia (UTC-5), formato DD/MM/YYYY HH:mm.
+        fila.Should().Equal(
+            "FT1-0000101", "ABC123", "Empresa Uno", "—", "estado", "Borrador → Preparado",
+            "01/11/2026 10:00", "Ana", "—", "—", "Ana Gestora");
+    }
+
+    [Fact]
+    public void Tabla_SinMovimientos_UnaFilaConIdentificacionYGuiones()
+    {
+        var vacio = new TrackingPdfContent(
+            "Tracking del trámite", new TrackingPdfHeader("FT1-0000102", "XYZ987", "Empresa Uno", "Tránsito", null), []);
+
+        TrackingPdfGenerator.Tabla(vacio).Single().Should().Equal(
+            "FT1-0000102", "XYZ987", "Empresa Uno", "Tránsito", "—", "Sin movimientos", "—", "—", "—", "—", "—");
+    }
+
+    [Fact]
+    public void Cabecera_ImprimeLaIdentificacionDeLaPersonaValidada_SoloEnIdentidad()
+    {
+        var identidad = new TrackingPdfContent(
+            "Trazabilidad de identidad",
+            new TrackingPdfHeader("FT1-0000103", null, null, null, null, "1010101010 · Carlos Comprador"), []);
+
+        TrackingPdfGenerator.Cabecera(identidad, T0).Should().Contain("Identificación: 1010101010 · Carlos Comprador");
+        TrackingPdfGenerator.Cabecera(Contenido(1), T0).Should().NotContain(l => l.StartsWith("Identificación"));
+    }
+
+    [Fact]
+    public void PalabrasProhibidas_NuncaSalenEnElPdf_NiEnLaCabeceraNiEnLaTabla()
+    {
+        var sucio = new TrackingPdfContent(
+            "Trazabilidad de identidad",
+            new TrackingPdfHeader("FT1-0000104", "ABC123", "Empresa Manual S.A.S.", null, "Proveedor Uno", "1010 · Kyverum Simulado"),
+            [new TrackingPdfRow(
+                "evento", "Validación manual simulada migrada de Kyverum por el proveedor (migración V1)", T0,
+                "Revisor manual", "Proveedores Ltda", "Motivo: flujo manual y revisión manual manualmente", "Proveedor")]);
+
+        var texto = string.Join("\n",
+            TrackingPdfGenerator.Cabecera(sucio, T0).Concat(TrackingPdfGenerator.Tabla(sucio).SelectMany(f => f)));
+
+        foreach (var p in Prohibidas)
+            texto.Should().NotContainEquivalentOf(p);
+    }
+
+    [Fact]
+    public void ElTextoDelPdfReal_TraeLasColumnasEnOrden_SiHayPdftotext()
+    {
+        var pdftotext = PdftotextRutas.FirstOrDefault(File.Exists);
+        if (pdftotext is null)
+            return; // Solo local: en CI la tabla se verifica con Tabla()/Cabecera().
+
+        var dir = Directory.CreateTempSubdirectory("tracking-pdf-").FullName;
+        try
+        {
+            var pdf = Path.Combine(dir, "t.pdf");
+            File.WriteAllBytes(pdf, new TrackingPdfGenerator().Generate(Contenido(2)));
+            var psi = new System.Diagnostics.ProcessStartInfo(pdftotext, ["-layout", pdf, "-"]) { RedirectStandardOutput = true };
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var texto = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+
+            var cabecera = texto.Split('\n').First(l => l.Contains("Radicado") && l.Contains("Responsable"));
+            var posiciones = ColumnasEnCabecera
+                .Select(h => cabecera.IndexOf(h, StringComparison.Ordinal)).ToList();
+            posiciones.Should().NotContain(-1).And.BeInAscendingOrder();
+            texto.Should().Contain("01/11/2026").And.Contain("10:00");
+            texto.Should().Contain("Generado:");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
     [Fact]
     public void MasDeCienMovimientos_NoSeCortan_SaleEnVariasPaginas()
     {

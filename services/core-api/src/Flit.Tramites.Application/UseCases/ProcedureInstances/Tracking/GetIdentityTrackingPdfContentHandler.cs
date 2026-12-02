@@ -31,6 +31,11 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
         ["resend"] = "Reenvío",
     };
 
+    private const string EtapaGenerica = "Evento de la validación";
+    private const string ResultadoGenerico = "Resultado no especificado";
+    private const string EstadoGenerico = "Estado no especificado";
+    private const string ErrorGenerico = "Error de la validación";
+
     private static readonly Dictionary<string, string> Resultados = new(StringComparer.Ordinal)
     {
         ["ok"] = "OK",
@@ -46,6 +51,25 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
         ["proveedor_no_disponible"] = "Servicio no disponible",
         ["expirado"] = "Expirado",
         ["cuerpo_invalido"] = "Cuerpo inválido",
+    };
+
+    private static readonly Dictionary<string, string> Estados = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["aprobado"] = "Aprobado",
+        ["rechazado"] = "Rechazado",
+        ["pendiente"] = "Pendiente",
+        ["enviado"] = "Enviado",
+        ["expirado"] = "Expirado",
+        ["en_proceso"] = "En proceso",
+    };
+
+    private static readonly Dictionary<string, string> Errores = new(StringComparer.Ordinal)
+    {
+        [IdentityAuditParaCliente.ErrorProveedorGenerico] = "Error al comunicar con el servicio de identidad",
+        ["decrypt_failed"] = "Fallo al descifrar",
+        ["firma_invalida"] = "Firma inválida",
+        ["cuerpo_invalido"] = "Cuerpo inválido",
+        ["timeout"] = "Tiempo de espera agotado",
     };
 
     private static readonly Regex UsuarioId = new(
@@ -103,11 +127,11 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
     internal static string Etapa(string stage) =>
         Etapas.TryGetValue(stage, out var t) ? t
         : stage.StartsWith("manual_", StringComparison.Ordinal) ? "Revisión de la validación"
-        : Neutro(stage);
+        : EtapaGenerica;
 
     internal static string Resultado(IdentityAuditEventDto e)
     {
-        var res = Resultados.TryGetValue(e.Outcome, out var r) ? r : Neutro(e.Outcome);
+        var res = Resultados.TryGetValue(e.Outcome, out var r) ? r : ResultadoGenerico;
         if (e.HttpStatus is { } http)
             res = $"{res} (HTTP {http})";
         var detalle = Detalle(e);
@@ -116,22 +140,18 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
 
     private static string? Detalle(IdentityAuditEventDto e)
     {
-        if (e.ErrorType == IdentityAuditParaCliente.ErrorProveedorGenerico)
-            return "Error al comunicar con el servicio de identidad";
         if (!string.IsNullOrWhiteSpace(e.ErrorType))
-            return Neutro(e.ErrorType);
+            return Errores.TryGetValue(e.ErrorType, out var err) ? err : ErrorGenerico;
         if (e.Stage is "manual_aprobado" or "manual_rechazado")
-        {
             return e.Stage == "manual_aprobado" ? "Revisión aprobada" : "Revisión rechazada";
-        }
         if (e.Stage == "manual_activado")
             return "Revisión activada";
         if (!string.IsNullOrWhiteSpace(e.RejectionReasonLabel))
-            return e.RejectionReasonLabel;
+            return TrackingPdfSaneo.Limpio(e.RejectionReasonLabel);
         if (!string.IsNullOrWhiteSpace(e.Message))
-            return Neutro(UsuarioId.Replace(e.Message, "Un revisor"));
+            return TrackingPdfSaneo.Limpio(UsuarioId.Replace(e.Message, "Un revisor"));
         if (!string.IsNullOrWhiteSpace(e.ProviderStatus))
-            return $"Estado: {Neutro(e.ProviderStatus)}";
+            return Estados.TryGetValue(e.ProviderStatus, out var est) ? $"Estado: {est}" : EstadoGenerico;
         return null;
     }
 
@@ -139,14 +159,6 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
     private static string? Quien(IdentityAuditEventDto e) =>
         e.Revisor is { } r
             ? string.Join(" · ", new[] { r.Name, r.Role }.Where(x => !string.IsNullOrWhiteSpace(x)))
-              is { Length: > 0 } q ? q : null
+              is { Length: > 0 } q ? TrackingPdfSaneo.Limpio(q) : null
             : null;
-
-    /// <summary>El usuario nunca ve la tecnología: se reemplazan los nombres del proveedor y el flujo manual.</summary>
-    internal static string Neutro(string texto)
-    {
-        var t = Regex.Replace(texto, "kyverum", "el servicio de identidad", RegexOptions.IgnoreCase);
-        t = Regex.Replace(t, "proveedor(es)?", "servicio", RegexOptions.IgnoreCase);
-        return Regex.Replace(t, "manual(es|mente)?", "en revisión", RegexOptions.IgnoreCase);
-    }
 }

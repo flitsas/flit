@@ -23,11 +23,11 @@ public static class OtTrackingPdfMapper
         {
             rows.Add(new TrackingPdfRow(
                 TrackingPdfTexto.Categoria(m.Campo),
-                TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo),
+                TrackingPdfSaneo.Limpio(TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo))!,
                 m.ChangedAt,
-                m.ActorNombre,
-                m.ActorCompania,
-                m.Motivo,
+                TrackingPdfSaneo.Limpio(m.ActorNombre),
+                TrackingPdfSaneo.Limpio(m.ActorCompania),
+                TrackingPdfSaneo.Limpio(m.Motivo),
                 responsable));
         }
 
@@ -42,11 +42,11 @@ public static class OtTrackingPdfMapper
                 continue;
             rows.Add(new TrackingPdfRow(
                 "estado",
-                TrackingPdfTexto.Descripcion("Estado", "estado", h.FromStatus ?? "", h.ToStatus),
+                TrackingPdfSaneo.Limpio(TrackingPdfTexto.Descripcion("Estado", "estado", h.FromStatus ?? "", h.ToStatus))!,
                 h.ChangedAt,
-                h.ChangedByName,
-                h.ChangedByCompania,
-                h.Reason,
+                TrackingPdfSaneo.Limpio(h.ChangedByName),
+                TrackingPdfSaneo.Limpio(h.ChangedByCompania),
+                TrackingPdfSaneo.Limpio(h.Reason),
                 responsable));
         }
 
