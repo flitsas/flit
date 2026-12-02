@@ -463,7 +463,6 @@ export function TableroLote({
             <ContadorConsultas avance={avance} errorLectura={errorAvance} onReintentar={releerAvance} />
           </div>
         </section>
-        <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} columnasGrilla={grilla.columnas} />
         <MetricasLote grilla={grilla} filtro={filtro} onFiltro={setFiltro} />
         {reenviadas && <AvisoReenviadas ref={reenviadasRef}>{reenviadas}</AvisoReenviadas>}
         {aviso && (
@@ -501,24 +500,27 @@ export function TableroLote({
           </InlineAlert>
         )}
         <section aria-label="Grilla del lote" className={`${TARJETA_CLS} flex flex-col gap-4`}>
-          <AccionesBloqueLote
-            diagnosticoId={diagnosticoId}
-            haySeleccion={haySeleccion}
-            elegibles={elegibles.length}
-            seleccionadas={seleccionadas.length}
-            onSeleccionarTodas={() => setSeleccion(new Set(elegibles))}
-            onQuitar={() => setSeleccion(new Set())}
-            crear={hayDerivacion ? { cantidad: seleccionadasDerivar.length, enviando: encolando, onCrear: alCrearMasivo, error: errorMasivo } : undefined}
-            sanear={
-              haySaneamiento
-                ? { cantidad: seleccionadasSanear.length, enviando: sanearEnviando, onSanear: () => void sanearMasivo(), error: errorSanear, resultado: resultadoSanear }
-                : undefined
-            }
-            totalPegadas={grilla.total_pegadas ?? 0}
-            puedeReprocesar={puedeReprocesar}
-            onReintentado={(r) => alReintentar(r)}
-            onErrorReintento={alFallarReproceso}
-          />
+          <div className="flex flex-wrap items-start gap-3">
+            <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} columnasGrilla={grilla.columnas} />
+            <AccionesBloqueLote
+              diagnosticoId={diagnosticoId}
+              haySeleccion={haySeleccion}
+              elegibles={elegibles.length}
+              seleccionadas={seleccionadas.length}
+              onSeleccionarTodas={() => setSeleccion(new Set(elegibles))}
+              onQuitar={() => setSeleccion(new Set())}
+              crear={hayDerivacion ? { cantidad: seleccionadasDerivar.length, enviando: encolando, onCrear: alCrearMasivo, error: errorMasivo } : undefined}
+              sanear={
+                haySaneamiento
+                  ? { cantidad: seleccionadasSanear.length, enviando: sanearEnviando, onSanear: () => void sanearMasivo(), error: errorSanear, resultado: resultadoSanear }
+                  : undefined
+              }
+              totalPegadas={grilla.total_pegadas ?? 0}
+              puedeReprocesar={puedeReprocesar}
+              onReintentado={(r) => alReintentar(r)}
+              onErrorReintento={alFallarReproceso}
+            />
+          </div>
           <GrillaLote
             grilla={grilla}
             ahora={ahora}

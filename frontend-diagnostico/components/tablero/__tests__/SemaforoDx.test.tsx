@@ -41,9 +41,11 @@ describe("Semáforo — HU #14562 AC11: etiqueta del kit con IconoDx y tono --dx
     expect(td).toHaveAttribute("data-estado", estado);
     const etiqueta = chip(td);
     expect(etiqueta).toHaveAttribute("data-tono", tono);
+    expect(etiqueta).toHaveClass("size-10");
     expect(etiqueta).toHaveTextContent(new RegExp(`^${rotulo.replace(/[()]/g, "\\$&")}$`));
-    expect(etiqueta.style.getPropertyValue("--c")).toBe(`var(--dx-estado-${tono}-borde)`);
-    expect(etiqueta.style.getPropertyValue("--ct")).toBe(`var(--dx-estado-${tono})`);
+    expect(etiqueta.style.backgroundColor).toBe(`color-mix(in srgb, var(--dx-estado-${tono}-borde) 10%, var(--di-surface-elevated))`);
+    expect(etiqueta.style.borderColor).toBe(`var(--dx-estado-${tono}-borde)`);
+    expect(etiqueta.style.color).toBe(`var(--dx-estado-${tono})`);
     const icono = etiqueta.querySelector("svg")!;
     expect(icono).toHaveAttribute("aria-hidden", "true");
     // Familia IconoDx: glifo propio sobre la rejilla de 1024 de la base (sin glifos de terceros).
