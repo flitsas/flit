@@ -1,3 +1,4 @@
+using Flit.Iruc.Api.Catalogo;
 using Flit.Platform.Sdk.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
@@ -12,10 +13,15 @@ public sealed class IrucDb(DbContextOptions<IrucDb> options) : DbContext(options
 {
     public const string Schema = ServicioSettings.Codigo;
 
+    public DbSet<Proveedor> Proveedores => Set<Proveedor>();
+    public DbSet<ServicioCatalogo> Servicios => Set<ServicioCatalogo>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.ApplyConfiguration(new ProveedorConfiguration());
+        modelBuilder.ApplyConfiguration(new ServicioCatalogoConfiguration());
         modelBuilder.AddFlitOutbox(Schema);
         modelBuilder.AddFlitInbox(Schema);
     }

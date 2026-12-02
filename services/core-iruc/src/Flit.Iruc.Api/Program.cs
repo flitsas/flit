@@ -39,6 +39,7 @@ public static class Program
 
         var connectionString = builder.Configuration.GetConnectionString("Servicio")!;
         builder.Services.AddDbContext<IrucDb>(o => IrucDb.Configure(o, connectionString));
+        builder.Services.AddScoped<Flit.Iruc.Api.Catalogo.ICatalogoRepositorio, CatalogoRepositorio>();
         builder.Services.AddFlitPlatformAuthentication(builder.Configuration);
         builder.Services.AddAuthorization();
         builder.Services.AddFlitGrpcServer();
