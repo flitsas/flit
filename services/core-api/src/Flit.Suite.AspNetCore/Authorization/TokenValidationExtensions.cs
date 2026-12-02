@@ -4,6 +4,7 @@ using Flit.Api.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -140,6 +141,8 @@ public static class TokenValidationExtensions
         {
             services.AddMemoryCache();
             services.AddScoped<ISessionCutoffReader, SessionCutoffReader>();
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddScoped<ISessionActivityReader, SessionActivityReader>(); // HU #14831: solo actúa si hay ISessionIdlePolicy
         }
 
         // Respuesta 401 con código SESSION_EXPIRED para tokens expirados (HU #10168, AC3).
@@ -154,6 +157,8 @@ public static class TokenValidationExtensions
                     await Flit.Api.Identity.OidcSessionCheck.ValidateAsync(context).ConfigureAwait(false);
                     if (context.Result?.Failure is null)
                         await Flit.Api.Identity.SessionCutoffCheck.ValidateAsync(context).ConfigureAwait(false);
+                    if (context.Result?.Failure is null)
+                        await Flit.Api.Identity.SessionIdleCheck.ValidateAsync(context).ConfigureAwait(false);
                 },
                 // HU #12896: la respuesta SESSION_EXPIRED la escribe SOLO OnChallenge. Antes también la escribía
                 // OnAuthenticationFailed y el segundo intento reventaba («the response has already started»); nunca
