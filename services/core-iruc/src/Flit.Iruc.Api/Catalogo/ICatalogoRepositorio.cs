@@ -14,6 +14,13 @@ public sealed class ProveedorInexistenteException(Guid proveedorId)
     public Guid ProveedorId { get; } = proveedorId;
 }
 
+/// <summary>Ya existe un proveedor con ese nombre (índice único).</summary>
+public sealed class ProveedorDuplicadoException(string nombre)
+    : Exception($"Ya existe un proveedor con el nombre '{nombre}'.")
+{
+    public string Nombre { get; } = nombre;
+}
+
 /// <summary>Acceso mínimo al catálogo. No expone IQueryable/DbSet.</summary>
 public interface ICatalogoRepositorio
 {
@@ -22,6 +29,15 @@ public interface ICatalogoRepositorio
     /// <exception cref="CodigoServicioDuplicadoException">Código ya usado.</exception>
     /// <exception cref="ProveedorInexistenteException">El proveedor no existe.</exception>
     Task AgregarServicioAsync(ServicioCatalogo servicio, CancellationToken ct);
+
+    /// <summary>
+    /// Guarda el proveedor nuevo y su servicio en una sola transacción: si algo falla no queda ninguno de los dos.
+    /// </summary>
+    /// <exception cref="CodigoServicioDuplicadoException">Código ya usado.</exception>
+    /// <exception cref="ProveedorDuplicadoException">Nombre de proveedor ya usado.</exception>
+    Task AgregarServicioConProveedorNuevoAsync(Proveedor proveedor, ServicioCatalogo servicio, CancellationToken ct);
+
+    Task<Proveedor?> ObtenerProveedorAsync(Guid id, CancellationToken ct);
 
     Task<ServicioCatalogo?> ObtenerServicioPorCodigoAsync(string codigo, CancellationToken ct);
 

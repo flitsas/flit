@@ -15,6 +15,12 @@ public sealed class IrucDb(DbContextOptions<IrucDb> options) : DbContext(options
 
     public DbSet<Proveedor> Proveedores => Set<Proveedor>();
     public DbSet<ServicioCatalogo> Servicios => Set<ServicioCatalogo>();
+    public DbSet<PrecioBase> PreciosBase => Set<PrecioBase>();
+    public DbSet<PlanServicio> Planes => Set<PlanServicio>();
+    public DbSet<HistorialPrecio> HistorialPrecios => Set<HistorialPrecio>();
+    public DbSet<CompraCupos> Compras => Set<CompraCupos>();
+    public DbSet<PrecioPactado> PreciosPactados => Set<PrecioPactado>();
+    public DbSet<HistorialPrecioPactado> HistorialPreciosPactados => Set<HistorialPrecioPactado>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -22,6 +28,12 @@ public sealed class IrucDb(DbContextOptions<IrucDb> options) : DbContext(options
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.ApplyConfiguration(new ProveedorConfiguration());
         modelBuilder.ApplyConfiguration(new ServicioCatalogoConfiguration());
+        modelBuilder.ApplyConfiguration(new PrecioBaseConfiguration());
+        modelBuilder.ApplyConfiguration(new PlanServicioConfiguration());
+        modelBuilder.ApplyConfiguration(new HistorialPrecioConfiguration());
+        modelBuilder.ApplyConfiguration(new CompraCuposConfiguration());
+        modelBuilder.ApplyConfiguration(new PrecioPactadoConfiguration());
+        modelBuilder.ApplyConfiguration(new HistorialPrecioPactadoConfiguration());
         modelBuilder.AddFlitOutbox(Schema);
         modelBuilder.AddFlitInbox(Schema);
     }

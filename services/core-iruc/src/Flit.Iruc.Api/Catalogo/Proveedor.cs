@@ -26,10 +26,21 @@ public sealed class Proveedor
     /// <summary>Referencia (nombre) a un secreto; nunca el valor del secreto.</summary>
     public string? ReferenciaSecreto { get; private set; }
 
+    /// <summary>Credencial cifrada con AES-GCM (HU #14864); el texto claro nunca se guarda ni sale por la API.</summary>
+    public byte[]? CredencialCifrada { get; private set; }
+
     public DateTimeOffset CreadoEn { get; private set; }
     public string CreadoPor { get; private set; } = string.Empty;
     public DateTimeOffset? ActualizadoEn { get; private set; }
     public string? ActualizadoPor { get; private set; }
+
+    public void AsignarCredencialCifrada(byte[] cifrada)
+    {
+        ArgumentNullException.ThrowIfNull(cifrada);
+        if (cifrada.Length == 0)
+            throw new ArgumentException("La credencial cifrada no puede estar vacía.", nameof(cifrada));
+        CredencialCifrada = cifrada;
+    }
 
     public static Proveedor Crear(string nombre, string urlBase, TipoAutenticacion tipo, string? referenciaSecreto, string creadoPor, DateTimeOffset ahora)
     {

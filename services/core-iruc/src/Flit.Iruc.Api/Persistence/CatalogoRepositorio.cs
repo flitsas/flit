@@ -12,23 +12,48 @@ internal sealed class CatalogoRepositorio(IrucDb db) : ICatalogoRepositorio
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
-    public async Task AgregarServicioAsync(ServicioCatalogo servicio, CancellationToken ct)
+    public Task AgregarServicioAsync(ServicioCatalogo servicio, CancellationToken ct)
     {
         db.Servicios.Add(servicio);
+        return GuardarAsync(null, servicio, ct);
+    }
+
+    public Task AgregarServicioConProveedorNuevoAsync(Proveedor proveedor, ServicioCatalogo servicio, CancellationToken ct)
+    {
+        db.Proveedores.Add(proveedor);
+        db.Servicios.Add(servicio);
+        return GuardarAsync(proveedor, servicio, ct);
+    }
+
+    public Task<Proveedor?> ObtenerProveedorAsync(Guid id, CancellationToken ct) =>
+        db.Proveedores.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
+
+    // Un solo SaveChanges = una sola transacción: proveedor y servicio entran juntos o ninguno.
+    private async Task GuardarAsync(Proveedor? proveedorNuevo, ServicioCatalogo servicio, CancellationToken ct)
+    {
         try
         {
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } pg)
         {
-            db.Entry(servicio).State = EntityState.Detached;
+            Descartar(proveedorNuevo, servicio);
+            if (proveedorNuevo is not null && pg.ConstraintName == "uq_providers_name")
+                throw new ProveedorDuplicadoException(proveedorNuevo.Nombre);
             throw new CodigoServicioDuplicadoException(servicio.Codigo);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
         {
-            db.Entry(servicio).State = EntityState.Detached;
+            Descartar(proveedorNuevo, servicio);
             throw new ProveedorInexistenteException(servicio.ProveedorId);
         }
+    }
+
+    private void Descartar(Proveedor? proveedorNuevo, ServicioCatalogo servicio)
+    {
+        db.Entry(servicio).State = EntityState.Detached;
+        if (proveedorNuevo is not null)
+            db.Entry(proveedorNuevo).State = EntityState.Detached;
     }
 
     public Task<ServicioCatalogo?> ObtenerServicioPorCodigoAsync(string codigo, CancellationToken ct)

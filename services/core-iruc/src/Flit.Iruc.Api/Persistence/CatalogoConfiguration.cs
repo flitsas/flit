@@ -15,6 +15,7 @@ internal sealed class ProveedorConfiguration : IEntityTypeConfiguration<Proveedo
         b.Property(x => x.UrlBase).HasColumnName("base_url").HasMaxLength(500).IsRequired();
         b.Property(x => x.TipoAutenticacion).HasColumnName("auth_type").HasConversion<string>().HasMaxLength(20).IsRequired();
         b.Property(x => x.ReferenciaSecreto).HasColumnName("secret_ref").HasMaxLength(200);
+        b.Property(x => x.CredencialCifrada).HasColumnName("credential_enc").HasColumnType("bytea");
         b.Property(x => x.CreadoEn).HasColumnName("created_at").IsRequired();
         b.Property(x => x.CreadoPor).HasColumnName("created_by").HasMaxLength(200).IsRequired();
         b.Property(x => x.ActualizadoEn).HasColumnName("updated_at");

@@ -23,6 +23,387 @@ namespace Flit.Iruc.Api.Persistence.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.CompraCupos", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CompradoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("purchased_at");
+
+                    b.Property<string>("CompradoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("purchased_by");
+
+                    b.Property<int>("Cupos")
+                        .HasColumnType("integer")
+                        .HasColumnName("quota");
+
+                    b.Property<string>("Moneda")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<decimal>("PrecioPagado")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("paid_amount");
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_quota_purchases");
+
+                    b.HasIndex("PlanId")
+                        .HasDatabaseName("ix_quota_purchases_plan_id");
+
+                    b.HasIndex("ServicioId")
+                        .HasDatabaseName("ix_quota_purchases_service_id");
+
+                    b.HasIndex("TenantId", "ServicioId")
+                        .HasDatabaseName("ix_quota_purchases_tenant_id_service_id");
+
+                    b.ToTable("quota_purchases", "iruc", t =>
+                        {
+                            t.HasCheckConstraint("ck_quota_purchases_amount", "paid_amount >= 0");
+
+                            t.HasCheckConstraint("ck_quota_purchases_quota", "quota > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.HistorialPrecio", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CambiadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<string>("CambiadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("changed_by");
+
+                    b.Property<Guid?>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<decimal?>("ValorAnterior")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("previous_amount");
+
+                    b.Property<decimal>("ValorNuevo")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("new_amount");
+
+                    b.HasKey("Id")
+                        .HasName("pk_price_history");
+
+                    b.HasIndex("PlanId")
+                        .HasDatabaseName("ix_price_history_plan_id");
+
+                    b.HasIndex("ServicioId", "CambiadoEn")
+                        .HasDatabaseName("ix_price_history_service_id_changed_at");
+
+                    b.ToTable("price_history", "iruc");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.HistorialPrecioPactado", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CambiadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("changed_at");
+
+                    b.Property<string>("CambiadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("changed_by");
+
+                    b.Property<Guid?>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal?>("ValorAnterior")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("previous_amount");
+
+                    b.Property<decimal?>("ValorNuevo")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("new_amount");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_price_history");
+
+                    b.HasIndex("PlanId")
+                        .HasDatabaseName("ix_customer_price_history_plan_id");
+
+                    b.HasIndex("ServicioId")
+                        .HasDatabaseName("ix_customer_price_history_service_id");
+
+                    b.HasIndex("TenantId", "ServicioId", "CambiadoEn")
+                        .HasDatabaseName("ix_customer_price_history_tenant_id_service_id_changed_at");
+
+                    b.ToTable("customer_price_history", "iruc");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.PlanServicio", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("ActualizadoPor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("Cupos")
+                        .HasColumnType("integer")
+                        .HasColumnName("quota");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Moneda")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<decimal>("Precio")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<uint>("row_version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_service_plans");
+
+                    b.HasIndex("ServicioId", "Codigo")
+                        .IsUnique()
+                        .HasDatabaseName("uq_service_plans_service_id_code");
+
+                    b.ToTable("service_plans", "iruc", t =>
+                        {
+                            t.HasCheckConstraint("ck_service_plans_amount", "amount >= 0");
+
+                            t.HasCheckConstraint("ck_service_plans_quota", "quota > 0");
+
+                            t.HasCheckConstraint("ck_service_plans_status", "status IN ('Activo','Inactivo')");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.PrecioBase", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("ActualizadoPor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Moneda")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<decimal>("Valor")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<uint>("row_version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_base_prices");
+
+                    b.HasIndex("ServicioId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_base_prices_service_id");
+
+                    b.ToTable("base_prices", "iruc", t =>
+                        {
+                            t.HasCheckConstraint("ck_base_prices_amount", "amount >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.PrecioPactado", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("ActualizadoPor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("CreadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Moneda")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("currency")
+                        .IsFixedLength();
+
+                    b.Property<Guid?>("PlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("plan_id");
+
+                    b.Property<Guid>("ServicioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<decimal>("Valor")
+                        .HasColumnType("numeric(15,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<uint>("row_version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_customer_prices");
+
+                    b.HasIndex("PlanId")
+                        .HasDatabaseName("ix_customer_prices_plan_id");
+
+                    b.HasIndex("ServicioId")
+                        .HasDatabaseName("ix_customer_prices_service_id");
+
+                    b.HasIndex("TenantId", "ServicioId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_customer_prices_tenant_id_service_id")
+                        .HasFilter("plan_id IS NULL");
+
+                    b.HasIndex("TenantId", "ServicioId", "PlanId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_customer_prices_tenant_id_service_id_plan_id")
+                        .HasFilter("plan_id IS NOT NULL");
+
+                    b.ToTable("customer_prices", "iruc", t =>
+                        {
+                            t.HasCheckConstraint("ck_customer_prices_amount", "amount >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Iruc.Api.Catalogo.Proveedor", b =>
                 {
                     b.Property<Guid>("Id")
@@ -47,6 +428,10 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("created_by");
+
+                    b.Property<byte[]>("CredencialCifrada")
+                        .HasColumnType("bytea")
+                        .HasColumnName("credential_enc");
 
                     b.Property<string>("Nombre")
                         .IsRequired()
@@ -237,6 +622,91 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasFilter("published_at IS NULL");
 
                     b.ToTable("outbox", "iruc");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.CompraCupos", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Catalogo.PlanServicio", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quota_purchases_service_plans");
+
+                    b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("ServicioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_quota_purchases_catalog_services");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.HistorialPrecio", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Catalogo.PlanServicio", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_history_service_plans");
+
+                    b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("ServicioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_history_catalog_services");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.HistorialPrecioPactado", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Catalogo.PlanServicio", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_customer_price_history_service_plans");
+
+                    b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("ServicioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_price_history_catalog_services");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.PlanServicio", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("ServicioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_service_plans_catalog_services");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.PrecioBase", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("ServicioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_base_prices_catalog_services");
+                });
+
+            modelBuilder.Entity("Flit.Iruc.Api.Catalogo.PrecioPactado", b =>
+                {
+                    b.HasOne("Flit.Iruc.Api.Catalogo.PlanServicio", null)
+                        .WithMany()
+                        .HasForeignKey("PlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_customer_prices_service_plans");
+
+                    b.HasOne("Flit.Iruc.Api.Catalogo.ServicioCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("ServicioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_customer_prices_catalog_services");
                 });
 
             modelBuilder.Entity("Flit.Iruc.Api.Catalogo.ServicioCatalogo", b =>

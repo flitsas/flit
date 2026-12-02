@@ -1,6 +1,8 @@
 using Flit.Api.Telemetry;
 using Flit.Iruc.Api;
+using Flit.Iruc.Api.Catalogo;
 using Flit.Iruc.Api.Persistence;
+using Flit.Iruc.Api.Seguridad;
 using Flit.Platform.Sdk.Authentication;
 using Flit.Platform.Sdk.Grpc;
 using Flit.Platform.Sdk.Messaging;
@@ -40,8 +42,22 @@ public static class Program
         var connectionString = builder.Configuration.GetConnectionString("Servicio")!;
         builder.Services.AddDbContext<IrucDb>(o => IrucDb.Configure(o, connectionString));
         builder.Services.AddScoped<Flit.Iruc.Api.Catalogo.ICatalogoRepositorio, CatalogoRepositorio>();
+        // La llave de cifrado sale de la configuración (secreto del despliegue); se lee al primer uso, no al arrancar.
+        builder.Services.AddSingleton<ICifradorCredenciales>(sp => new CifradorCredenciales(sp.GetRequiredService<IConfiguration>()));
+        builder.Services.AddScoped<ICredencialesProveedor, CredencialesProveedor>();
         builder.Services.AddFlitPlatformAuthentication(builder.Configuration);
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorizationBuilder()
+            .AddPolicy(PoliticaSuperAdmin.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaSuperAdmin.Cumple(c.User)));
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddScoped<AltaServicioHandler>();
+        builder.Services.AddScoped<ProbarConexionHandler>();
+        builder.Services.AddScoped<IPreciosRepositorio, PreciosRepositorio>();
+        builder.Services.AddScoped<PreciosHandler>();
+        builder.Services.AddScoped<IPreciosPactadosRepositorio, PreciosPactadosRepositorio>();
+        builder.Services.AddScoped<PreciosPactadosHandler>();
+        builder.Services.AddHttpClient<IProbadorConexion, ProbadorConexionHttp>(ProbadorConexionHttp.ClienteNombre, c => c.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(sp =>
+                GuardaDestino.CrearHandler(sp.GetRequiredService<IConfiguration>().GetValue(GuardaDestino.ClavePermitirRedesPrivadas, false)));
         builder.Services.AddFlitGrpcServer();
         builder.Services.AddFlitOutbox<IrucDb>(builder.Configuration);
 
@@ -73,6 +89,10 @@ public static class Program
             && !(await db.Database.GetPendingMigrationsAsync(ct).ConfigureAwait(false)).Any()
                 ? Results.Ok(new { status = "ready" })
                 : Results.Json(new { status = "not_ready" }, statusCode: StatusCodes.Status503ServiceUnavailable)).AllowAnonymous();
+
+        CatalogoEndpoints.Map(app);
+        PreciosEndpoints.Map(app);
+        PreciosPactadosEndpoints.Map(app);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";
