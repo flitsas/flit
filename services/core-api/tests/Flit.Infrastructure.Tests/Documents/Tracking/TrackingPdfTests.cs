@@ -404,21 +404,124 @@ public sealed class TrackingPdfTests
         Paginas(largo).Should().BeGreaterThan(30, "380 tarjetas no caben en pocas hojas: nada se recortó");
     }
 
+    private static TrackingPdfContent UnaTarjeta(string detalle, string? motivo = null, string tipo = "evento") =>
+        new("Tracking del trámite", FichaDemo, [new TrackingPdfRow(tipo, detalle, T0, "Ana", "Empresa", motivo, "Ana Gestora")]);
+
     [Fact]
-    public void TarjetaEnorme_NoLanzaExcepcion_YSeParteEnVariasPaginas()
+    public void UnaSolaTarjetaGigante_QueSuperaLaPagina_NoLanzaExcepcion_YSeParteEnVariasPaginas()
     {
-        var motivo = string.Join(" ", Enumerable.Repeat(MotivoLargo, 12)); // ~40 líneas
+        var motivo = string.Join(" ", Enumerable.Repeat(MotivoLargo, 3000)); // más de 1 MB de texto en UNA tarjeta
+
+        var pdf = new TrackingPdfGenerator().Generate(UnaTarjeta("Observación: algo", motivo));
+
+        pdf.Take(4).Should().Equal(PdfMagic);
+        Paginas(pdf).Should().BeGreaterThan(1, "una sola tarjeta de ese tamaño no cabe en una página");
+    }
+
+    [Fact]
+    public void TextosPatologicos_GeneranUnPdfValido_SinDocumentLayoutException()
+    {
+        var generador = new TrackingPdfGenerator();
+        var casos = new Dictionary<string, TrackingPdfContent>
+        {
+            ["palabra de 20 000 caracteres sin espacios"] = UnaTarjeta("Observación: x", new string('a', 20_000)),
+            ["archivo de 9 000 caracteres"] = UnaTarjeta("Documento actualizado por el administrador: " + new string('f', 9_000) + ".pdf", null, "documento"),
+            ["800 saltos de línea"] = UnaTarjeta("Observación: x", string.Join("\n", Enumerable.Repeat("línea", 800))),
+            ["título de 5 000 caracteres"] = UnaTarjeta(new string('t', 5_000)),
+        };
+
+        foreach (var (nombre, contenido) in casos)
+        {
+            var pdf = generador.Generate(contenido);
+            pdf.Take(4).Should().Equal(PdfMagic, nombre);
+            Paginas(pdf).Should().BeGreaterThan(0, nombre);
+        }
+    }
+
+    [Fact]
+    public void LaEstimacionDeAlto_CuentaLasLineasDelTitulo()
+    {
+        var corto = TrackingPdfGenerator.Tarjetas(UnaTarjeta("Placa: AAA111 → BBB222")).Single();
+        var largo = TrackingPdfGenerator.Tarjetas(UnaTarjeta(string.Join(" ", Enumerable.Repeat("Evento sin dos puntos con un título larguísimo", 12)))).Single();
+
+        largo.Titulo.Length.Should().BeGreaterThan(400, "sin «: » todo el texto es el título");
+        TrackingPdfGenerator.EstimarAlto(largo).Should().BeGreaterThan(TrackingPdfGenerator.EstimarAlto(corto) + 60);
+    }
+
+    [Theory]
+    [InlineData("—")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("ana gestora")]
+    [InlineData("  ANA GESTORA  ")]
+    public void Responsable_NoSePintaSiEsVacioGuionOElMismoDeLaFichaConOtraCapitalizacion(string responsable)
+    {
         var contenido = new TrackingPdfContent(
-            "Tracking del trámite", FichaDemo,
-            [
-                new TrackingPdfRow("estado", "Borrador → Preparado", T0, "Ana", "Empresa", null, "Ana Gestora"),
-                new TrackingPdfRow("estado", "Preparado → Rechazado", T0.AddMinutes(5), "Ana", "Empresa", motivo, "Ana Gestora"),
-                new TrackingPdfRow("estado", "Rechazado → En subsanación", T0.AddMinutes(9), "Ana", "Empresa", null, "Ana Gestora"),
-            ]);
+            "Tracking del trámite", FichaDemo, [new TrackingPdfRow("evento", "Placa: A → B", T0, "Ana", "Empresa", null, responsable)]);
 
-        var pdf = new TrackingPdfGenerator().Generate(contenido);
+        TrackingPdfGenerator.Tarjetas(contenido).Single().Responsable.Should().BeNull();
+    }
 
-        Paginas(pdf).Should().BeGreaterThan(1);
+    [Fact]
+    public void Responsable_SiDifiereSePintaSinEspaciosSobrantes()
+    {
+        var contenido = new TrackingPdfContent(
+            "Tracking del trámite", FichaDemo, [new TrackingPdfRow("evento", "Reasignación de gestor", T0, "Ana", "Empresa", null, "  Beto Gestor ")]);
+
+        TrackingPdfGenerator.Tarjetas(contenido).Single().Responsable.Should().Be("Beto Gestor");
+    }
+
+    [Theory]
+    [InlineData("estado", "")]
+    [InlineData("estado", " → ")]
+    [InlineData("estado", "   ")]
+    [InlineData("evento", "")]
+    [InlineData("evento", ": ")]
+    [InlineData("evento", " → ")]
+    public void MovimientoSinTexto_NoDejaUnaTarjetaSinTitulo(string tipo, string detalle)
+    {
+        var t = TrackingPdfGenerator.Tarjetas(UnaTarjeta(detalle, null, tipo)).Single();
+
+        t.Titulo.Should().Be("Movimiento");
+        t.Detalle.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DocumentoSinTexto_ConservaSuTituloPorDefecto()
+    {
+        var t = TrackingPdfGenerator.Tarjetas(UnaTarjeta("", null, "documento")).Single();
+
+        t.Titulo.Should().Be("Documento");
+    }
+
+    [Fact]
+    public void SinTramite_LaCabeceraLaFichaYElPieNoDicenRadicado()
+    {
+        var contenido = new TrackingPdfContent(
+            "Trazabilidad de identidad",
+            new TrackingPdfHeader("Validación sin trámite", null, null, null, null, "52525252 · Laura Vendedora"),
+            [],
+            "60c686b4");
+
+        TrackingPdfGenerator.Cabecera(contenido, T0)[1].Should().Be("Validación sin trámite  ·  Generado: 01/11/2026 10:00");
+        TrackingPdfTarjetas.Ficha(contenido.Header, TrackingPdfGenerator.SinTramite(contenido)).Select(f => f.Etiqueta)
+            .Should().Equal("Origen", "Identificación");
+        var texto = Pdftotext(new TrackingPdfGenerator().Generate(contenido));
+        if (texto is not null)
+        {
+            texto.Should().NotContain("Radicado", "ni la cabecera, ni la ficha, ni el pie dicen Radicado sin trámite");
+            texto.Should().Contain("Origen").And.Contain("Validación sin trámite");
+        }
+    }
+
+    [Fact]
+    public void ConTramite_TodoSigueDiciendoRadicado()
+    {
+        var contenido = new TrackingPdfContent("Trazabilidad de identidad", FichaDemo, []);
+
+        TrackingPdfGenerator.Cabecera(contenido, T0)[1].Should().StartWith("Radicado FT1-0000101");
+        TrackingPdfTarjetas.Ficha(contenido.Header, TrackingPdfGenerator.SinTramite(contenido))[0].Etiqueta.Should().Be("Radicado");
+        Pdftotext(new TrackingPdfGenerator().Generate(contenido))?.Should().Contain("Generado por FLIT · Radicado FT1-0000101");
     }
 
     [Fact]

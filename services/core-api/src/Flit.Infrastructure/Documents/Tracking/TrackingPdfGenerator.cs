@@ -48,8 +48,13 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
     internal static IReadOnlyList<string> Cabecera(TrackingPdfContent content, DateTimeOffset generado) =>
     [
         content.Titulo,
-        $"Radicado {content.Header.Radicado}  ·  Generado: {FlitDocumentDate.Format(generado)}",
+        $"{EtiquetaRadicado(content)}{content.Header.Radicado}  ·  Generado: {FlitDocumentDate.Format(generado)}",
     ];
+
+    /// <summary>Sin trámite (validación de identidad sin radicado) no se dice «Radicado»: el texto ya es «Validación sin trámite».</summary>
+    internal static bool SinTramite(TrackingPdfContent content) => content.NombreArchivoBase is not null;
+
+    private static string EtiquetaRadicado(TrackingPdfContent content) => SinTramite(content) ? "" : "Radicado ";
 
     /// <summary>Texto de cada tarjeta tal como se imprime (lo que verifican las pruebas).</summary>
     internal static IReadOnlyList<TrackingTarjeta> Tarjetas(TrackingPdfContent content) => TrackingPdfTarjetas.Tarjetas(content);
@@ -59,7 +64,7 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
         ArgumentNullException.ThrowIfNull(content);
         var cabecera = Cabecera(content, DateTimeOffset.UtcNow);
         var tarjetas = Tarjetas(content);
-        var ficha = TrackingPdfTarjetas.Ficha(content.Header);
+        var ficha = TrackingPdfTarjetas.Ficha(content.Header, SinTramite(content));
 
         return Document.Create(doc =>
         {
@@ -70,7 +75,7 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
                     header.Item().Text(t => t.Span("Trámites").FontSize(9).FontColor(Color.FromHex(Muted)));
                     header.Item().Text(t => t.Span(cabecera[0]).Bold().FontSize(15));
                     header.Item().Text(t => t.Span(cabecera[1]).FontSize(9).FontColor(Color.FromHex(Muted)));
-                }, footer => footer.Span($"Radicado {content.Header.Radicado}"));
+                }, footer => footer.Span($"{EtiquetaRadicado(content)}{content.Header.Radicado}"));
 
                 page.Content().PaddingHorizontal(FlitDocumentTheme.MarginCm, Unit.Centimetre).PaddingVertical(8).Column(col =>
                 {
@@ -224,10 +229,11 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
         return (int)Math.Ceiling(texto.Length / (double)porLinea);
     }
 
-    private static float EstimarAlto(TrackingTarjeta t)
+    internal static float EstimarAlto(TrackingTarjeta t)
     {
         const float linea = 12.5f;
-        var filas = 14f; // título
+        // El título puede ser largo (un evento sin «: » usa todo el texto); la píldora «Vigente» le quita ancho.
+        var filas = Math.Max(1, Lineas(t.Titulo, Texto * 1.1f, AnchoTexto - (t.Vigente ? 70f : 0f))) * 12f;
         var mitad = ((AnchoValorEnLinea - 18f) / 2f) - 10f;
         if (t.Quien is not null || t.Compania is not null)
             filas += Math.Max(Lineas(t.Quien, Texto, mitad - 70f), Lineas(t.Compania, Texto, mitad - 70f)) * linea;
