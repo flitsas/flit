@@ -26,6 +26,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<UserTempSuspension> UserTempSuspensions => Set<UserTempSuspension>();
 
+    public DbSet<SessionActivity> SessionActivities => Set<SessionActivity>();
+
     public DbSet<SecurityModule> SecurityModules => Set<SecurityModule>();
 
     public DbSet<RbacAction> RbacActions => Set<RbacAction>();
