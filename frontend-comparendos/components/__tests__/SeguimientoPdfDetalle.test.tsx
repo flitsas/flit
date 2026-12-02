@@ -14,9 +14,8 @@ vi.mock("@/lib/api", async (original) => ({
   apiGetArchivo: (...a: unknown[]) => apiGetArchivo(...a),
 }));
 vi.mock("@/lib/guardar-blob", () => ({ guardarBlob: (...a: unknown[]) => guardarBlob(...a) }));
-vi.mock("@/components/ComparendosShell", () => ({
-  useSesion: () => ({ sesion: { usuario: { id: "u1", esSuperAdmin: false }, permisos: [], empresa: null }, cargando: false, error: null }),
-}));
+const sesion = { current: { usuario: { id: "u1", esSuperAdmin: false }, permisos: [] as string[], empresa: null } as unknown };
+vi.mock("@/components/ComparendosShell", () => ({ useSesion: () => ({ sesion: sesion.current, cargando: false, error: null }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
 
 const detalle = {
@@ -54,6 +53,7 @@ const montar = () => render(<ToastProvider><div data-shell-scroll><ContenidoDeta
 const botones = () => screen.queryAllByRole("button", { name: /descargar pdf/i });
 
 beforeEach(() => {
+  sesion.current = { usuario: { id: "u1", esSuperAdmin: false }, permisos: [], empresa: null };
   Element.prototype.scrollIntoView = vi.fn();
   vi.stubGlobal("IntersectionObserver", IOFalso);
   rutas(() => Promise.resolve([evento(0)]));
@@ -176,5 +176,19 @@ describe("PDF del seguimiento en la línea de tiempo del detalle", () => {
     fireEvent.change(filtro, { target: { value: filtro.options[1].value } });
     await screen.findByText("se cayó");
     expect(botones()).toHaveLength(0);
+  });
+
+  it("el SuperAdmin (solo lectura) también lo ve: descargar es leer, y el permiso lo exige la API", async () => {
+    sesion.current = { usuario: { id: "u9", esSuperAdmin: true }, permisos: [], empresa: null };
+    montar();
+    expect(await screen.findByRole("button", { name: /descargar pdf/i })).toBeInTheDocument();
+  });
+
+  it("sin permiso: la API responde 403 y el aviso sale en alerta (el botón no inventa permisos)", async () => {
+    apiGetArchivo.mockRejectedValue(new Error("No tienes permiso para esta acción."));
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para esta acción.");
+    expect(guardarBlob).not.toHaveBeenCalled();
   });
 });
