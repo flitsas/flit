@@ -4,14 +4,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Api.Identity;
 
-/// <summary>Tiempos de inactividad de la sesión en segundos (ADR-0097, decisión C).</summary>
-public sealed record SessionIdleTimes(int IdleTimeoutSec, int WarnAfterSec);
-
-public interface ISessionIdlePolicy
-{
-    Task<SessionIdleTimes> GetAsync(CancellationToken ct);
-}
-
 public enum SessionPolicyUpdateOutcome
 {
     Updated,

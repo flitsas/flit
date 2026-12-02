@@ -5,23 +5,22 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Flit.Api.Identity;
 
+/// <summary>Tiempos de inactividad de la sesión en segundos (ADR-0097, decisión C).</summary>
+public sealed record SessionIdleTimes(int IdleTimeoutSec, int WarnAfterSec);
+
 /// <summary>
-/// Tiempos de inactividad de la sesión (ADR-0097, decisión C). Punto de configuración: hoy valores por defecto;
-/// HU-11 lo reemplaza por la configuración global de FLIT sin tocar el latido ni el estado.
+/// Tiempos de inactividad de la sesión (ADR-0097, decisión C). Única definición: la configuración real vive en base de
+/// datos (HU #14834), por eso es asíncrona.
 /// </summary>
 public interface ISessionIdlePolicy
 {
-    int IdleTimeoutSec { get; }
-
-    int WarnAfterSec { get; }
+    Task<SessionIdleTimes> GetAsync(CancellationToken ct);
 }
 
-/// <summary>Valores por defecto de la Épica #14492: cierre a los 60 min y aviso a los 55.</summary>
+/// <summary>Valores por defecto de la Épica #14492: cierre a los 60 min y aviso a los 55. Solo respaldo si no hay otro registro.</summary>
 public sealed class DefaultSessionIdlePolicy : ISessionIdlePolicy
 {
-    public int IdleTimeoutSec => 3600;
-
-    public int WarnAfterSec => 3300;
+    public Task<SessionIdleTimes> GetAsync(CancellationToken ct) => Task.FromResult(new SessionIdleTimes(3600, 3300));
 }
 
 /// <summary>Lee <c>security.session_activity.last_activity_at</c> de una sesión; nulo = sin latido registrado.</summary>
@@ -122,13 +121,14 @@ internal static class SessionIdleCheck
 
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var ct = context.HttpContext.RequestAborted;
+        var idleTimeoutSec = (await policy.GetAsync(ct).ConfigureAwait(false)).IdleTimeoutSec;
         var last = await reader.GetLastActivityAsync(sid, userId, bypassCache: false, ct).ConfigureAwait(false);
-        if (!IsIdle(last, clock.GetUtcNow(), policy.IdleTimeoutSec))
+        if (!IsIdle(last, clock.GetUtcNow(), idleTimeoutSec))
             return;
 
         // Antes de cortar se confirma sin caché: un latido reciente no puede quedar tapado por una lectura de hasta 15 s.
         last = await reader.GetLastActivityAsync(sid, userId, bypassCache: true, ct).ConfigureAwait(false);
-        if (IsIdle(last, clock.GetUtcNow(), policy.IdleTimeoutSec))
+        if (IsIdle(last, clock.GetUtcNow(), idleTimeoutSec))
             context.Fail(new SessionCutoffException(SessionCutoffReasons.Idle));
     }
 
