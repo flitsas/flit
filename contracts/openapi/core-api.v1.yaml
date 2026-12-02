@@ -13350,6 +13350,47 @@ paths:
         "401": { description: "No autenticado." }
         "404": { description: "Trámite no encontrado (o de otro tenant)." }
 
+  /api/v1/me/session/heartbeat:
+    post:
+      tags: [Session]
+      operationId: PostSessionHeartbeat
+      summary: Latido de actividad (HU #14830, ADR-0097 B1)
+      description: >
+        Única llamada que actualiza last_activity_at. El sid sale del token (oi_au_id); si el body trae sid debe
+        coincidir. Máximo 1 escritura por minuto por sid; dentro del minuto responde 204 sin escribir.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sid: { type: string, nullable: true }
+      responses:
+        "204": { description: "Latido aceptado (o limitado por frecuencia)." }
+        "401": { description: "No autenticado." }
+        "403": { description: "El sid no corresponde al token." }
+        "409": { description: "El token no trae identificador de sesión (code SESSION_ID_UNAVAILABLE, modo legacy)." }
+
+  /api/v1/me/session/status:
+    get:
+      tags: [Session]
+      operationId: GetSessionStatus
+      summary: Estado de la sesión (HU #14830, ADR-0097 C)
+      responses:
+        "200":
+          description: Valores por defecto 3600 / 3300 hasta que HU-11 los lea de la configuración global.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  serverNow: { type: string, format: date-time }
+                  lastActivityAt: { type: string, format: date-time, nullable: true }
+                  idleTimeoutSec: { type: integer, example: 3600 }
+                  warnAfterSec: { type: integer, example: 3300 }
+        "401": { description: "No autenticado." }
+
   /api/v1/me/ui-preferences/{scope}:
     parameters:
       - name: scope
