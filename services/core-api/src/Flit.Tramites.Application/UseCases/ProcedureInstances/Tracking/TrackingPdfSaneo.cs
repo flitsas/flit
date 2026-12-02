@@ -3,13 +3,19 @@ using System.Text.RegularExpressions;
 namespace Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking;
 
 /// <summary>
-/// Épica #14781 — regla «el usuario nunca ve cómo se validó»: ningún texto del PDF de tracking nombra al proveedor,
-/// el flujo manual, el modo simulado ni la migración. Se aplica a todo texto libre que llegue al PDF (motivos,
-/// etiquetas, mensajes de la bitácora). Las frases se reescriben a un equivalente neutro en español.
+/// Épica #14781 — regla «el usuario nunca ve cómo se validó»: el TEXTO LIBRE del PDF de tracking (descripción, etiqueta,
+/// motivo/causa) no nombra al proveedor, el flujo manual, el modo simulado ni la migración. Las frases se reescriben a un
+/// equivalente neutro en español.
+/// <para>
+/// NO se aplica a datos de personas reales (nombres, compañías, documentos), radicado, placa, OT ni fechas: un documento
+/// que sirve de evidencia no puede alterar un nombre. Todas las expresiones llevan límite de palabra (<c>\b</c>), de modo
+/// que «Manualidades», «Proveedora» o «inmigración» quedan intactos; la mayúscula inicial se conserva solo al comienzo
+/// del texto o de una oración.
+/// </para>
 /// </summary>
 public static partial class TrackingPdfSaneo
 {
-    /// <summary>Palabras que NUNCA deben salir en el PDF (para las pruebas y para quien revise).</summary>
+    /// <summary>Palabras que NUNCA deben salir en el texto libre del PDF (para las pruebas y para quien revise).</summary>
     public static readonly string[] PalabrasProhibidas = ["kyverum", "manual", "proveedor", "simulad", "migraci", "migrad"];
 
     public static string? Limpio(string? texto)
@@ -17,38 +23,57 @@ public static partial class TrackingPdfSaneo
         if (string.IsNullOrWhiteSpace(texto))
             return texto;
 
-        var t = Kyverum().Replace(texto, "el servicio de identidad");
-        t = RevisionManual().Replace(t, "revisión");
-        t = FlujoManual().Replace(t, "flujo de revisión");
-        t = Manualmente().Replace(t, "en revisión");
-        t = Manual().Replace(t, "de revisión");
-        t = Proveedor().Replace(t, "servicio de identidad");
-        t = Simulado().Replace(t, "de prueba");
-        t = Migracion().Replace(t, "histórico");
+        var t = Reemplazar(Kyverum(), texto, "la validación");
+        t = Reemplazar(RevisionManual(), t, "revisión");
+        t = Reemplazar(FlujoManual(), t, "flujo de revisión");
+        t = Reemplazar(Manualmente(), t, "en revisión");
+        t = Reemplazar(Manual(), t, "de revisión");
+        t = Reemplazar(Proveedor(), t, "servicio de identidad");
+        t = Reemplazar(Simulado(), t, "de prueba");
+        t = Reemplazar(Migracion(), t, "histórico");
         return t;
     }
 
-    [GeneratedRegex("kyverum", RegexOptions.IgnoreCase)]
+    /// <summary>Reemplaza; la mayúscula inicial solo se conserva al comienzo del texto o de una oración.</summary>
+    private static string Reemplazar(Regex regex, string texto, string reemplazo) =>
+        regex.Replace(texto, m =>
+            char.IsUpper(m.Value[0]) && ComienzaOracion(texto, m.Index)
+                ? char.ToUpperInvariant(reemplazo[0]) + reemplazo[1..]
+                : reemplazo);
+
+    private static bool ComienzaOracion(string texto, int indice)
+    {
+        for (var i = indice - 1; i >= 0; i--)
+        {
+            if (char.IsWhiteSpace(texto[i]))
+                continue;
+            return texto[i] is '.' or '!' or '?' or ':' or ';' or '—' or '-';
+        }
+
+        return true;
+    }
+
+    [GeneratedRegex(@"\bkyverum\b", RegexOptions.IgnoreCase)]
     private static partial Regex Kyverum();
 
-    [GeneratedRegex(@"revisi[oó]n manual", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\brevisi[oó]n manual\b", RegexOptions.IgnoreCase)]
     private static partial Regex RevisionManual();
 
-    [GeneratedRegex(@"flujo manual", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bflujo manual\b", RegexOptions.IgnoreCase)]
     private static partial Regex FlujoManual();
 
-    [GeneratedRegex("manualmente", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bmanualmente\b", RegexOptions.IgnoreCase)]
     private static partial Regex Manualmente();
 
-    [GeneratedRegex(@"manual(es)?", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bmanual(es)?\b", RegexOptions.IgnoreCase)]
     private static partial Regex Manual();
 
-    [GeneratedRegex(@"proveedor(es)?", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\bproveedor(es)?\b", RegexOptions.IgnoreCase)]
     private static partial Regex Proveedor();
 
-    [GeneratedRegex(@"simulad[oa]s?|mock", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(simulad[oa]s?|mock)\b", RegexOptions.IgnoreCase)]
     private static partial Regex Simulado();
 
-    [GeneratedRegex(@"migraci[oó]n(es)?|migrad[oa]s?|migration(_v1)?", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(migraci[oó]n(es)?|migrad[oa]s?|migration(_v1)?)\b", RegexOptions.IgnoreCase)]
     private static partial Regex Migracion();
 }

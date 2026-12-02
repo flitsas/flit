@@ -25,7 +25,9 @@ public sealed record TrackingPdfRow(
 public sealed record TrackingPdfContent(
     string Titulo,
     TrackingPdfHeader Header,
-    IReadOnlyList<TrackingPdfRow> Rows);
+    IReadOnlyList<TrackingPdfRow> Rows,
+    // Base del nombre del archivo cuando no hay radicado (validación de identidad sin trámite); null = el radicado.
+    string? NombreArchivoBase = null);
 
 /// <summary>Textos exactos del contrato (ProblemDetails.detail).</summary>
 public static class TrackingPdfMensajes

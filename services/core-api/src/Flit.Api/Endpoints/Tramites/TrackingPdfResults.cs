@@ -36,7 +36,7 @@ internal static partial class TrackingPdfResults
                 detail: TrackingPdfMensajes.FalloGeneracion);
         }
 
-        return Results.File(pdf, "application/pdf", $"{prefijo}-{NombreSeguro(content.Header.Radicado)}.pdf");
+        return Results.File(pdf, "application/pdf", $"{prefijo}-{NombreSeguro(content.NombreArchivoBase ?? content.Header.Radicado)}.pdf");
     }
 
     internal static IResult FalloGeneracion() =>

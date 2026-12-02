@@ -228,7 +228,7 @@ public sealed class TrackingPdfEndpointTests : IClassFixture<TrackingPdfEndpoint
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
         response.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
-        response.Content.Headers.ContentDisposition!.FileNameStar.Should().Be("trazabilidad-identidad-Validaci_n_sin_tr_mite.pdf");
+        response.Content.Headers.ContentDisposition!.FileNameStar.Should().Be($"trazabilidad-identidad-{id.ToString("N")[..8]}.pdf");
     }
 
     [Fact]

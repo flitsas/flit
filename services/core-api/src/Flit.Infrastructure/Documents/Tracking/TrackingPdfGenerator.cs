@@ -18,7 +18,7 @@ public interface ITrackingPdfGenerator
 /// PDF individual del tracking: membrete FLIT, cabecera mínima (título, radicado, fecha de generación y, en la
 /// trazabilidad de identidad, la persona validada) y una fila por movimiento visible con los 11 campos, en el orden
 /// que recibe (ascendente). Carta horizontal. Sin movimientos: una sola fila con la identificación y «Sin movimientos»;
-/// no es un error. Todo texto pasa por <see cref="TrackingPdfSaneo"/>.
+/// no es un error. El texto libre (descripción y motivo) pasa por <see cref="TrackingPdfSaneo"/>; los datos de personas, compañías, radicado, placa y fechas no se tocan.
 /// </summary>
 public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
 {
@@ -69,15 +69,22 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
             $"Radicado {content.Header.Radicado}  ·  Generado: {FlitDocumentDate.Format(generado)}",
         };
         if (!string.IsNullOrWhiteSpace(content.Header.Identificacion))
-            lineas.Add($"Identificación: {TrackingPdfSaneo.Limpio(content.Header.Identificacion)}");
+            lineas.Add($"Identificación: {content.Header.Identificacion}");
         return lineas;
     }
 
     private static List<string> Celdas(
         TrackingPdfHeader h, string tipo, string detalle, string fecha,
         string? quien, string? compania, string? motivo, string? responsable) =>
-        new[] { h.Radicado, h.Placa, h.Cliente, h.Ot, tipo, detalle, fecha, quien, compania, motivo, responsable }
-            .Select(v => string.IsNullOrWhiteSpace(v) ? Vacio : TrackingPdfSaneo.Limpio(v)!)
+        new[]
+        {
+            h.Radicado, h.Placa, h.Cliente, h.Ot, tipo,
+            TrackingPdfSaneo.Limpio(detalle), // texto libre
+            fecha, quien, compania,
+            TrackingPdfSaneo.Limpio(motivo), // texto libre
+            responsable,
+        }
+            .Select(v => string.IsNullOrWhiteSpace(v) ? Vacio : v!)
             .ToList();
 
     public byte[] Generate(TrackingPdfContent content)
