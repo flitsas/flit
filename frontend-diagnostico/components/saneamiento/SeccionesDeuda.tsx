@@ -14,6 +14,7 @@ import {
 import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
 import { AYUDA_CLS } from "@/components/configuracion/estilos";
 import { RegionDesplazable } from "@/components/comun/RegionDesplazable";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import { CABECERA_TABLA_CLS, CABECERA_TABLA_ESTILO, CELDA_TABLA_CLS, CONTENEDOR_TABLA_CLS, FILA_TABLA_CLS, FILA_TABLA_HOVER_CLS } from "@/components/tablero/vistasDetalle/comun";
 import type {
   EstadoFuenteDeuda,
@@ -81,36 +82,51 @@ function Consultado({ en }: { en?: string | null }) {
 }
 
 /** Tabla simple que pasa a tarjetas por debajo de 1024 px (recetas TABLA_MOVIL_*), dentro de la región desplazable. */
-function TablaSimple({ nombre, columnas, filas }: { nombre: string; columnas: { titulo: string; derecha?: boolean }[]; filas: ReactNode[][] }) {
+function TablaSimple({
+  clave,
+  nombre,
+  columnas,
+  filas,
+}: {
+  clave: string;
+  nombre: string;
+  columnas: { titulo: string; derecha?: boolean }[];
+  filas: ReactNode[][];
+}) {
+  // HU #14807: comparendos (hasta 100) y vigencias se paginan en el cliente, cada tabla con su clave (su propio tamaño).
+  const paginacion = usePaginacionLocal(filas, clave);
   return (
-    <RegionDesplazable nombre={nombre} className={CONTENEDOR_TABLA_CLS}>
-      <table aria-label={nombre} className={`w-full border-collapse text-sm ${TABLA_MOVIL_TABLE_CLS}`}>
-        <thead className={TABLA_MOVIL_THEAD_CLS}>
-          <tr>
-            {columnas.map((c) => (
-              <th key={c.titulo} scope="col" className={`${CABECERA_TABLA_CLS}${c.derecha ? " text-right" : ""}`} style={CABECERA_TABLA_ESTILO}>
-                {c.titulo}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className={TABLA_MOVIL_TBODY_CLS}>
-          {filas.map((fila, i) => (
-            <tr key={i} className={`${FILA_TABLA_CLS} ${FILA_TABLA_HOVER_CLS} ${TABLA_MOVIL_ROW_CLS}`}>
-              {fila.map((celda, j) => (
-                <td
-                  key={columnas[j].titulo}
-                  data-label={columnas[j].titulo}
-                  className={`${CELDA_TABLA_CLS} ${TABLA_MOVIL_CELL_CLS}${j === 0 ? ` ${TABLA_MOVIL_CELL_TITULO_CLS}` : ""}${columnas[j].derecha ? " text-right" : ""}`}
-                >
-                  {celda}
-                </td>
+    <>
+      <RegionDesplazable nombre={nombre} className={CONTENEDOR_TABLA_CLS}>
+        <table aria-label={nombre} className={`w-full border-collapse text-sm ${TABLA_MOVIL_TABLE_CLS}`}>
+          <thead className={TABLA_MOVIL_THEAD_CLS}>
+            <tr>
+              {columnas.map((c) => (
+                <th key={c.titulo} scope="col" className={`${CABECERA_TABLA_CLS}${c.derecha ? " text-right" : ""}`} style={CABECERA_TABLA_ESTILO}>
+                  {c.titulo}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </RegionDesplazable>
+          </thead>
+          <tbody className={TABLA_MOVIL_TBODY_CLS}>
+            {paginacion.visibles.map((fila, i) => (
+              <tr key={i} className={`${FILA_TABLA_CLS} ${FILA_TABLA_HOVER_CLS} ${TABLA_MOVIL_ROW_CLS}`}>
+                {fila.map((celda, j) => (
+                  <td
+                    key={columnas[j].titulo}
+                    data-label={columnas[j].titulo}
+                    className={`${CELDA_TABLA_CLS} ${TABLA_MOVIL_CELL_CLS}${j === 0 ? ` ${TABLA_MOVIL_CELL_TITULO_CLS}` : ""}${columnas[j].derecha ? " text-right" : ""}`}
+                  >
+                    {celda}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </RegionDesplazable>
+      <PaginadorLocal paginacion={paginacion} nombre={nombre} />
+    </>
   );
 }
 
@@ -126,6 +142,7 @@ function ContenidoSimit({ fuente, rotulo }: { fuente: FuenteDeudaSimit; rotulo: 
       {items.length > 0 && <ListaDefinicion items={items} columnas={2} />}
       {comparendos.length > 0 && (
         <TablaSimple
+          clave="diagnostico.saneamiento.deuda.comparendos"
           nombre={`Comparendos de ${rotulo}`}
           columnas={[{ titulo: "Número" }, { titulo: "Fecha" }, { titulo: "Valor", derecha: true }, { titulo: "Estado" }]}
           // S17: el valor va tal como llega, sin sumar ni convertir; no hay fila de total.
@@ -153,6 +170,7 @@ function ContenidoImpuesto({ fuente }: { fuente: FuenteDeudaImpuesto }) {
       {typeof fuente.monto_total === "number" && <p className="text-sm font-semibold text-flit-primary">{`Total pendiente: ${pesos(fuente.monto_total)}`}</p>}
       {vigencias.length > 0 && (
         <TablaSimple
+          clave="diagnostico.saneamiento.deuda.vigencias"
           nombre="Vigencias del impuesto"
           columnas={[{ titulo: "Año" }, { titulo: "Valor", derecha: true }, { titulo: "Pagada" }]}
           filas={vigencias.map((v) => [String(v.anio), pesos(v.valor), v.pagada ? "Sí" : "No"])}

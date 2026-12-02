@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { GrillaLote, type GrillaLoteProps } from "@/components/tablero/GrillaLote";
 import { REGION_VIVA_RETARDO_MS } from "@flit/ui/useRegionViva";
-import { grilla } from "@/lib/tablero/__tests__/datos";
+import { celda, grilla, vehiculo } from "@/lib/tablero/__tests__/datos";
 
 // Uso de ejemplo: <GrillaLote grilla={grilla} filtro={filtro} onQuitarFiltro={() => setFiltro(null)} … /> en el tablero.
 // HU #14562 · m-12 (auditoría de UI): si la tarjeta-filtro o la búsqueda dejan la grilla sin filas, se anuncia el vacío
@@ -64,5 +64,18 @@ describe("GrillaLote — HU #14584 A6.9: texto de ayuda al pie", () => {
         "Clic en un estado: abre el detalle de esa consulta en otra pestaña · Pasa el puntero o enfoca un estado para ver la fecha del dato · Dictamen y auditoría: en «Acciones».",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+// Corrección de la épica #14776 (auditoría UI #14807): cambiar un filtro vuelve a la página 1 en vez de quedarse en la 4.
+describe("GrillaLote — HU #14807: un filtro nuevo vuelve a la página 1", () => {
+  it("en la última página, escribir en la búsqueda abre la grilla en «Pág. 1»", () => {
+    const muchos = Array.from({ length: 35 }, (_, i) => vehiculo(i + 1, [celda(i + 1, "RUNT", "COMPLETADO")]));
+    pintar({ grilla: grilla({ estado: "COMPLETADO", vehiculos: muchos }) });
+    const nav = () => screen.getByRole("navigation", { name: "Paginación de Semáforo de consultas del lote" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "Última página" }));
+    expect(within(nav()).getByText("Pág. 4 de 4")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar por placa o VIN"), { target: { value: "TST0" } });
+    expect(within(nav()).getByText("Pág. 1 de 4")).toBeInTheDocument();
   });
 });

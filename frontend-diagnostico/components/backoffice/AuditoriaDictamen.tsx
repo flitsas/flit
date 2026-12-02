@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
 import { BOTON_REINTENTAR_CLS } from "@/components/configuracion/estilos";
-import { fechaDelDato } from "@/components/tablero/CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import { Etiqueta, TEXTO_SECUNDARIO_CLS } from "@/components/tablero/vistasDetalle/comun";
 import { mensajeErrorBackoffice, obtenerVersionesDictamen, type AlertamientoVersion, type VersionDictamen } from "@/lib/backoffice/api";
 import { CODIGO_AJUSTE_FLIT } from "@/lib/backoffice/ajusteDictamen";

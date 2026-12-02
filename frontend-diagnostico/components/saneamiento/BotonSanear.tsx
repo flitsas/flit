@@ -12,7 +12,8 @@ import {
   type EstadoSaneamientoActivo,
   type SaneamientoFila,
 } from "@/lib/saneamiento/api";
-import { ROTULO_MOTIVO_NO_ELEGIBLE, deLaPlaca, etiquetaSaneamiento } from "@/lib/saneamiento/estados";
+import { AVISO_CANCELA_RECONSULTA, ROTULO_MOTIVO_NO_ELEGIBLE, deLaPlaca, etiquetaSaneamiento, reconsultaEnCurso } from "@/lib/saneamiento/estados";
+import { TEXTO_SECUNDARIO_CLS } from "@/components/tablero/vistasDetalle/comun";
 
 /** Fila sin saneamiento tras desmarcar: vuelve a ser elegible (el servidor lo confirma en el siguiente sondeo). */
 export const SIN_SANEAMIENTO: SaneamientoFila = { estado: null, elegible: true, motivo_no_elegible: null };
@@ -74,6 +75,11 @@ export type AccionSanear =
       noElegible: boolean;
       motivo: string | undefined;
       enVuelo: boolean;
+      /**
+       * HU #14811: encendida con la reconsulta EN_CURSO, quitar la solicitud la cancela. Texto para la descripción del control
+       * (aria-describedby; en la variante «fila», también visible). `null` si no aplica.
+       */
+      avisoCancelacion: string | null;
       alternar: () => Promise<void>;
     };
 
@@ -116,6 +122,7 @@ export function useAccionSanear({
   const encendida = estado === "SOLICITADO";
   const motivo = !encendida && !actual.elegible && actual.motivo_no_elegible ? ROTULO_MOTIVO_NO_ELEGIBLE[actual.motivo_no_elegible] : undefined;
   const noElegible = !encendida && !actual.elegible;
+  const avisoCancelacion = encendida && reconsultaEnCurso(actual.reconsulta) ? AVISO_CANCELA_RECONSULTA : null;
 
   async function alternar() {
     if (enVueloRef.current || noElegible) return;
@@ -127,14 +134,22 @@ export function useAccionSanear({
     setEnVuelo(true);
     onCambio(siguiente.estado, siguiente);
     try {
+      // HU #14811: tras el 201/200 la fila adopta la reconsulta del servidor (el optimista no inventa «Reconsultando…»).
+      let confirmado = siguiente;
       if (encendida) await desmarcarSaneamiento(diagnosticoId, vehiculo.id);
-      else await marcarSaneamiento(diagnosticoId, vehiculo.id);
+      else {
+        const respuesta = await marcarSaneamiento(diagnosticoId, vehiculo.id);
+        if (respuesta && "reconsulta" in respuesta) {
+          confirmado = { ...siguiente, reconsulta: respuesta.reconsulta ?? null };
+          onCambio(confirmado.estado, confirmado);
+        }
+      }
       const resultado = encendida
         ? `Se quitó la solicitud de saneamiento de ${identificador || "el vehículo sin placa"}.`
         : `Saneamiento solicitado para ${identificador || "el vehículo sin placa"}.`;
       setExito(resultado);
       onAnunciar?.(resultado);
-      onConfirmado?.(siguiente.estado, siguiente);
+      onConfirmado?.(confirmado.estado, confirmado);
     } catch (e) {
       onCambio(previo.estado, previo);
       if (e instanceof ApiError && e.status === 403) {
@@ -149,7 +164,7 @@ export function useAccionSanear({
     }
   }
 
-  return { tipo: "alternar", identificador, error, encendida, exito, noElegible, motivo, enVuelo, alternar };
+  return { tipo: "alternar", identificador, error, encendida, exito, noElegible, motivo, enVuelo, avisoCancelacion, alternar };
 }
 
 /**
@@ -164,7 +179,9 @@ export function useAccionSanear({
  * el botón y se borra en el siguiente clic; el foco se queda en el botón. Un 403 lleva a /403.
  */
 export function BotonSanear({ onAbrirPanel, variante = "fila", ...props }: BotonSanearProps) {
-  const motivoId = `${useId()}-motivo`;
+  const baseId = useId();
+  const motivoId = `${baseId}-motivo`;
+  const avisoId = `${baseId}-aviso`;
   const accion = useAccionSanear(props);
   const base = variante === "cabecera" ? BOTON_SECUNDARIO_CLS : FILA_CLS;
 
@@ -197,7 +214,9 @@ export function BotonSanear({ onAbrirPanel, variante = "fila", ...props }: Boton
     );
   }
 
-  const { encendida, noElegible, motivo, enVuelo, alternar, identificador } = accion;
+  const { encendida, noElegible, motivo, enVuelo, avisoCancelacion, alternar, identificador } = accion;
+  // HU #14811: en la fila el aviso de cancelación es texto secundario visible; en la cabecera, solo la descripción.
+  const descripcion = motivo ? motivoId : avisoCancelacion ? avisoId : undefined;
   return envolver(
     <>
       <button
@@ -206,7 +225,7 @@ export function BotonSanear({ onAbrirPanel, variante = "fila", ...props }: Boton
         aria-pressed={encendida}
         aria-busy={enVuelo || undefined}
         aria-disabled={noElegible || undefined}
-        aria-describedby={motivo ? motivoId : undefined}
+        aria-describedby={descripcion}
         title={encendida ? "Clic para quitar la solicitud" : motivo}
         onClick={() => void alternar()}
         className={`${base}${encendida ? ` ${ENCENDIDA_CLS}` : ""}${noElegible ? ` ${NO_ELEGIBLE_CLS}` : ""}`}
@@ -217,6 +236,11 @@ export function BotonSanear({ onAbrirPanel, variante = "fila", ...props }: Boton
       {motivo && (
         <span id={motivoId} hidden>
           {motivo}
+        </span>
+      )}
+      {avisoCancelacion && (
+        <span id={avisoId} className={TEXTO_SECUNDARIO_CLS} hidden={variante !== "fila"}>
+          {avisoCancelacion}
         </span>
       )}
     </>,
