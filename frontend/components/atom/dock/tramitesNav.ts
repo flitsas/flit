@@ -177,6 +177,8 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
         superAdmin("admin-mensajes-muertos", "Mensajes muertos", "/admin/plataforma/mensajes-muertos", MailWarning),
         // HU #13420 — parámetros del motor de descarga masiva de consolidados (solo SuperAdmin).
         superAdmin("admin-descarga-masiva", "Descarga masiva", "/admin/plataforma/descarga-masiva", FileArchive),
+        // HU #14835 (Épica #14492) — minutos de inactividad y de aviso de la sesión (solo SuperAdmin).
+        superAdmin("admin-sesion", "Sesión", "/admin/plataforma/sesion", Timer),
         superAdmin("admin-banners", "Banners", "/admin/banners", ImageIcon),
         // HU #14074 (Épica #14021) — tarifas, organismos y tipos, parámetros y contenido del portal de Persona Natural.
         // Solo SuperAdmin: la API exige el rol y el permiso `platform.persona_natural.manage` (el SuperAdmin pasa todo);

@@ -118,6 +118,7 @@ describe("catálogo de Trámites", () => {
       "Configuración de IA",
       "Mensajes muertos",
       "Descarga masiva",
+      "Sesión",
       "Banners",
       "Persona Natural",
     ]);
