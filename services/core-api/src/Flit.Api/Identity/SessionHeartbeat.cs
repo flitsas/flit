@@ -5,25 +5,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Api.Identity;
 
-/// <summary>
-/// Tiempos de inactividad de la sesión (ADR-0097, decisión C). Punto de configuración: hoy valores por defecto;
-/// HU-11 lo reemplaza por la configuración global de FLIT sin tocar el latido ni el estado.
-/// </summary>
-public interface ISessionIdlePolicy
-{
-    int IdleTimeoutSec { get; }
-
-    int WarnAfterSec { get; }
-}
-
-/// <summary>Valores por defecto de la Épica #14492: cierre a los 60 min y aviso a los 55.</summary>
-public sealed class DefaultSessionIdlePolicy : ISessionIdlePolicy
-{
-    public int IdleTimeoutSec => 3600;
-
-    public int WarnAfterSec => 3300;
-}
-
 public enum HeartbeatOutcome
 {
     /// <summary>Se escribió <c>last_activity_at</c>.</summary>

@@ -11,6 +11,9 @@ namespace Flit.Api.Identity;
 public static class SessionCutoffReasons
 {
     public const string PermissionsChanged = "PERMISSIONS_CHANGED";
+
+    /// <summary>HU #14831: más de <c>idleTimeoutSec</c> sin actividad (reloj del servidor).</summary>
+    public const string Idle = "IDLE";
 }
 
 /// <summary>Token rechazado porque se emitió antes de la marca de corte del usuario. No lleva datos del usuario.</summary>
