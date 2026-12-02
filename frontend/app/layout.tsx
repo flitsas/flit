@@ -3,6 +3,8 @@ import localFont from "next/font/local";
 import { isOidcSessionMode } from "@flit/auth/request";
 import { THEME_INIT_SCRIPT } from "@flit/shell/theme-script";
 import { SessionExpiredListener } from "@/components/auth/SessionExpiredListener";
+import { ActividadSesion } from "@/components/session/ActividadSesion";
+import { AvisoInactividad } from "@/components/session/AvisoInactividad";
 import { BrandProvider } from "@/components/brand/BrandProvider";
 import { BrandStyle } from "@/components/brand/BrandStyle";
 import { resolveBrand } from "@/lib/brand/resolve-brand.server";
@@ -70,6 +72,8 @@ export default async function RootLayout({
       <body suppressHydrationWarning className="h-full font-sans antialiased">
         <BrandProvider brand={brand}>{children}</BrandProvider>
         <SessionExpiredListener />
+        <ActividadSesion />
+        <AvisoInactividad />
       </body>
     </html>
   );

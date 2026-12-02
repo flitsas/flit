@@ -12,20 +12,23 @@
 // HU #14828: la ventana usa el componente `Modal` de @flit/ui (el de la plataforma) en vez de un diálogo a mano.
 // La X y Escape llevan a iniciar sesión: es la única salida útil. El clic fuera no cierra, para no dejar la pantalla
 // sin sesión por un clic accidental.
+// HU #14833: el motivo IDLE (cierre por inactividad) usa el mismo Modal, sin reconexión silenciosa.
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { reauthenticate } from "@flit/auth/client";
-import { PERMISSIONS_CHANGED_REASON, SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
+import { IDLE_REASON, PERMISSIONS_CHANGED_REASON, SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
 import { hasUnsavedWork } from "@/lib/auth/unsaved-work";
-import { InlineAlert } from "@flit/ui/InlineAlert";
 import { isOidcSession } from "@/lib/auth/session-mode";
 import { buttonClass } from "@flit/ui/Button";
+import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
 
 export function SessionExpiredListener() {
   const [open, setOpen] = useState(false);
   const [permissionsChanged, setPermissionsChanged] = useState(false);
+  // HU #14829: si al cortar había cambios sin guardar, el aviso va dentro de la ventana de permisos.
   const [lostChanges, setLostChanges] = useState(false);
+  const [idle, setIdle] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
@@ -39,6 +42,12 @@ export function SessionExpiredListener() {
         setLostChanges(hasUnsavedWork());
         // Los permisos cambiaron: no hay sesión que recuperar en silencio, se muestra la ventana directamente.
         setPermissionsChanged(true);
+        setOpen(true);
+        return;
+      }
+      if (reason === IDLE_REASON) {
+        // HU #14833: cierre por inactividad. La sesión venció en el servidor: no hay reconexión silenciosa.
+        setIdle(true);
         setOpen(true);
         return;
       }
@@ -76,7 +85,7 @@ export function SessionExpiredListener() {
     <Modal
       open={open}
       onClose={goToLogin}
-      title={permissionsChanged ? "Tu sesión se cerró" : "Tu sesión expiró"}
+      title={permissionsChanged && !idle ? "Tu sesión se cerró" : "Tu sesión expiró"}
       size="sm"
       closeOnBackdrop={false}
       footer={
@@ -85,14 +94,20 @@ export function SessionExpiredListener() {
         </button>
       }
     >
-      <p className="text-sm text-muted-foreground">
-        {permissionsChanged ? "Tus permisos cambiaron. " : ""}Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.
-      </p>
-      {permissionsChanged && lostChanges ? (
-        <InlineAlert tone="warning" className="mt-3">
-          Tenías cambios sin guardar que se perdieron. Vuelve a iniciar sesión y revisa el formulario.
-        </InlineAlert>
-      ) : null}
+      {idle ? (
+        <p className="text-sm text-muted-foreground">Por inactividad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.</p>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">
+            {permissionsChanged ? "Tus permisos cambiaron. " : ""}Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.
+          </p>
+          {permissionsChanged && lostChanges ? (
+            <InlineAlert tone="warning" className="mt-3">
+              Tenías cambios sin guardar que se perdieron. Vuelve a iniciar sesión y revisa el formulario.
+            </InlineAlert>
+          ) : null}
+        </>
+      )}
     </Modal>
   );
 }
