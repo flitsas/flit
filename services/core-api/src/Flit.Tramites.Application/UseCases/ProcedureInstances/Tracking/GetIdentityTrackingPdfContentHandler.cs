@@ -135,7 +135,7 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
     {
         var res = Resultados.TryGetValue(e.Outcome, out var r) ? r : ResultadoGenerico;
         if (e.HttpStatus is { } http)
-            res = $"{res} (HTTP {http})";
+            res = $"{res} (código {http})";
         var detalle = Detalle(e);
         return detalle is null ? res : $"{res} — {detalle}";
     }
@@ -151,10 +151,43 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
         if (!string.IsNullOrWhiteSpace(e.RejectionReasonLabel))
             return TrackingPdfSaneo.Limpio(e.RejectionReasonLabel);
         if (!string.IsNullOrWhiteSpace(e.Message))
-            return TrackingPdfSaneo.Limpio(UsuarioId.Replace(e.Message, "Un revisor"));
+            return MensajeNeutro(UsuarioId.Replace(e.Message, "Un revisor"));
         if (!string.IsNullOrWhiteSpace(e.ProviderStatus))
             return Estados.TryGetValue(e.ProviderStatus, out var est) ? $"Estado: {est}" : EstadoGenerico;
         return null;
+    }
+
+    /// <summary>
+    /// Mensajes conocidos de la bitácora (los escriben el worker, el webhook y el envío) → texto neutro en español.
+    /// Cualquier otro mensaje pasa por el saneo general de jerga.
+    /// </summary>
+    private static readonly (Regex Patron, string Neutro)[] MensajesConocidos =
+    [
+        (new Regex(@"^(Worker|Reconciliación on-demand):\s*aún pendiente\.?$", RegexOptions.IgnoreCase), "Aún pendiente"),
+        (new Regex(@"^Worker:\s*estado sincronizado por consulta\.?$", RegexOptions.IgnoreCase), "Estado sincronizado"),
+        (new Regex(@"^Worker:\s*enlace de captura vencido.*$", RegexOptions.IgnoreCase), "Enlace de captura vencido; la validación se cerró como expirada"),
+        (new Regex(@"^Respaldo del webhook: sincronizado \(estado: [^;]*; intentos (\d+/\d+)\)\.?$", RegexOptions.IgnoreCase), "Estado sincronizado (intentos $1)"),
+        (new Regex(@"^Falló la consulta de estado durante el respaldo del webhook\.?$", RegexOptions.IgnoreCase), "Falló la consulta de estado"),
+        (new Regex(@"^Enviando validación a .*$", RegexOptions.IgnoreCase), "Envío de la validación"),
+        (new Regex(@"^Create falló \(transitorio\).*$", RegexOptions.IgnoreCase), "El envío falló; se reintentará"),
+        (new Regex(@"^Create OK: validación [a-z_]+, captura enviada\.?$", RegexOptions.IgnoreCase), "Validación en proceso; captura enviada"),
+        (new Regex(@"^Resultado aplicado desde el webhook \(firma válida, (\w+)\)\.?$", RegexOptions.IgnoreCase), "Resultado aplicado ($1)"),
+        (new Regex(@"^Webhook de intento rechazado contado \((\d+/\d+)\).*$", RegexOptions.IgnoreCase), "Intento rechazado contado ($1)"),
+        (new Regex(@"^Webhook de intento rechazado ya contado.*$", RegexOptions.IgnoreCase), "Intento rechazado ya contado"),
+        (new Regex(@"^Webhook de intento rechazado: NO terminal.*$", RegexOptions.IgnoreCase), "Intento rechazado; aún hay reintentos disponibles"),
+        (new Regex(@"^Reenvío manual de la prevalidación a (.+?)\.?$", RegexOptions.IgnoreCase), "Reenvío de la prevalidación a $1"),
+    ];
+
+    internal static string? MensajeNeutro(string mensaje)
+    {
+        var m = mensaje.Trim();
+        foreach (var (patron, neutro) in MensajesConocidos)
+        {
+            if (patron.IsMatch(m))
+                return patron.Replace(m, neutro);
+        }
+
+        return TrackingPdfSaneo.Limpio(m);
     }
 
     /// <summary>Quien revisó, solo si la bitácora ya lo trae (Super Admin); nunca un id.</summary>

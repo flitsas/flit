@@ -165,6 +165,62 @@ public sealed class TrackingPdfTests
     public void Saneo_ReemplazaSoloPalabrasCompletas_YConservaLaMayusculaInicial(string entrada, string esperado) =>
         TrackingPdfSaneo.Limpio(entrada).Should().Be(esperado);
 
+    [Theory]
+    [InlineData("borrador", "Borrador")]
+    [InlineData("anulado", "Anulado")]
+    [InlineData("preparado", "Preparado")]
+    [InlineData("preasignacion", "Preasignación")]
+    [InlineData("asignado", "Asignado")]
+    [InlineData("entregado", "Entregado")]
+    [InlineData("aprobado", "Aprobado")]
+    [InlineData("rechazado", "Rechazado")]
+    [InlineData("revocado", "Revocado")]
+    [InlineData("subsanacion", "En subsanación")]
+    [InlineData("estado_nuevo", "Estado nuevo")]
+    public void Estado_UsaLaEtiquetaDeLaPantalla_YCapitalizaLosDesconocidos(string codigo, string esperado) =>
+        TrackingPdfTexto.Estado(codigo).Should().Be(esperado);
+
+    [Fact]
+    public void Estado_NoSeDesviaDeEstadoLabelsDelFrontend_SiElArchivoExiste()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        FileInfo? ts = null;
+        while (dir is not null && ts is null)
+        {
+            var candidato = Path.Combine(dir.FullName, "frontend", "lib", "tramites", "estados.ts");
+            if (File.Exists(candidato))
+                ts = new FileInfo(candidato);
+            dir = dir.Parent;
+        }
+
+        if (ts is null)
+            return; // Solo en el monorepo: en CI aislado se cubre con la lista fija de arriba.
+
+        var texto = File.ReadAllText(ts.FullName);
+        var bloque = texto[texto.IndexOf("ESTADO_LABELS", StringComparison.Ordinal)..];
+        bloque = bloque[..bloque.IndexOf("};", StringComparison.Ordinal)];
+        var pantalla = System.Text.RegularExpressions.Regex.Matches(bloque, @"(\w+):\s*'([^']+)'")
+            .ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
+
+        pantalla.Should().NotBeEmpty();
+        TrackingPdfTexto.EtiquetasDeEstado.Should().BeEquivalentTo(pantalla, "el PDF dice lo mismo que la pantalla");
+    }
+
+    [Theory]
+    [InlineData("Worker: aún pendiente.", "Aún pendiente.")]
+    [InlineData("Webhook de intento rechazado contado", "Notificación de intento rechazado contado")]
+    [InlineData("Reconciliación on-demand: aún pendiente", "Reconciliación a demanda: aún pendiente")]
+    [InlineData("Se encola para retry por timeout", "Se encola para reintento por tiempo de espera")]
+    [InlineData("Respuesta HTTP 500 en JSON", "Respuesta código 500 en datos")]
+    [InlineData("Falló el outbox y el polling", "Falló el envío y el sondeo")]
+    [InlineData("Networker S.A.S.", "Networker S.A.S.")]
+    [InlineData("Jobless Ltda", "Jobless Ltda")]
+    [InlineData("Stacking Corp", "Stacking Corp")]
+    [InlineData("Httpserver", "Httpserver")]
+    [InlineData("Jsonata", "Jsonata")]
+    public void Saneo_NeutralizaJergaInterna_SoloPalabrasCompletas(string entrada, string esperado) =>
+        TrackingPdfSaneo.Limpio(entrada).Should().Be(esperado);
+
     [Fact]
     public async Task Muestra_PdfDeIdentidad_SiSePide()
     {

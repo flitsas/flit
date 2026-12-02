@@ -38,7 +38,7 @@ public sealed class IdentityTrackingPdfContentTests
             .Returns(eventos.Select(e => new IdentityValidationAuditEvent
             {
                 ValidationId = ValidationId, OccurredAt = e.OccurredAt, Stage = e.Stage, Outcome = e.Outcome, Message = e.Message,
-                ErrorType = e.ErrorType, ProviderStatus = e.ProviderStatus,
+                ErrorType = e.ErrorType, ProviderStatus = e.ProviderStatus, HttpStatus = e.HttpStatus,
             }).ToList());
         _repo.GetByIdAsync(InstanceId, TenantId, Arg.Any<CancellationToken>()).Returns(new ProcedureInstance
         {
@@ -97,6 +97,39 @@ public sealed class IdentityTrackingPdfContentTests
         var texto = content!.Rows.Single().Detalle;
         texto.Should().Be("Evento de la validación: Resultado no especificado — Error de la validación");
         texto.Should().NotContainAny("rara", "raro", "kyverum", "simulado", "migracion", "Manual");
+    }
+
+    [Theory]
+    [InlineData("Worker: aún pendiente.", "Consulta de estado: OK — Aún pendiente")]
+    [InlineData("Reconciliación on-demand: aún pendiente.", "Consulta de estado: OK — Aún pendiente")]
+    [InlineData("Worker: enlace de captura vencido; validación terminalizada como expirada.", "Consulta de estado: OK — Enlace de captura vencido; la validación se cerró como expirada")]
+    [InlineData("Respaldo del webhook: sincronizado (estado: en_proceso; intentos 2/3).", "Consulta de estado: OK — Estado sincronizado (intentos 2/3)")]
+    [InlineData("Webhook de intento rechazado: NO terminal (Kyverum permite reintentos). Se reconcilia contra el resultado.", "Consulta de estado: OK — Intento rechazado; aún hay reintentos disponibles")]
+    [InlineData("Webhook de intento rechazado ya contado (redelivery): no se recuenta.", "Consulta de estado: OK — Intento rechazado ya contado")]
+    [InlineData("Create falló (transitorio): se encola para reintento.", "Consulta de estado: OK — El envío falló; se reintentará")]
+    [InlineData("Resultado aplicado desde el webhook (firma válida, aprobado).", "Consulta de estado: OK — Resultado aplicado (aprobado)")]
+    [InlineData("Reenvío manual de la prevalidación a wi***@flitsas.com.", "Consulta de estado: OK — Reenvío de la prevalidación a wi***@flitsas.com")]
+    [InlineData("Mensaje nuevo del worker vía webhook con JSON", "Consulta de estado: OK — Mensaje nuevo del proceso vía notificación con datos")]
+    public async Task MensajesRealesDeLaBitacora_SalenNeutros_SinJerga(string mensaje, string esperado)
+    {
+        var e = new IdentityAuditEventDto(T0, "reconcile", "ok", null, null, null, null, null, null, mensaje);
+
+        var (content, _) = await Generar([e]);
+
+        var detalle = content!.Rows.Single().Detalle;
+        detalle.Should().Be(esperado);
+        foreach (var p in TrackingPdfSaneo.PalabrasProhibidas)
+            detalle.Should().NotContainEquivalentOf(p);
+    }
+
+    [Fact]
+    public async Task ElCodigoHttpSeEscribeComoCodigo()
+    {
+        var e = new IdentityAuditEventDto(T0, "send_response", "ok", 200, null, null, null, null, null, null);
+
+        var (content, _) = await Generar([e]);
+
+        content!.Rows.Single().Detalle.Should().Be("Respuesta de la validación: OK (código 200)");
     }
 
     [Fact]
