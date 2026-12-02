@@ -34,7 +34,12 @@ public sealed record StatusHistoryModificationDto(
     string? ChangedByName,
     string? ChangedByCompania,
     // Bug #14604 — aditivo: solo en «documento actualizado por el administrador».
-    DocumentoActualizadoLectura? Documento = null);
+    DocumentoActualizadoLectura? Documento = null,
+    // Bug #14820 — aditivo: motivo del paso de estado (procedure_instance_status_history.reason).
+    // Solo lo llenan las filas «Estado»; los dato_modificado y actos administrativos lo dejan en null.
+    string? Motivo = null,
+    // Bug #14820 — aditivo: correo de quien hizo el paso de estado (solo filas «Estado»).
+    string? ChangedByEmail = null);
 
 /// <summary>
 /// Página del historial: más reciente primero.
@@ -109,7 +114,8 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                     // HU #14180 — consulta RUNT e identidad sin usuario: nombre de sistema, compañía vacía.
                     StatusHistoryModificacionLectura.NombreActor(m.Campo, m.ChangedByUserId, m.ChangedByName),
                     StatusHistoryModificacionLectura.CompaniaActor(m.Campo, m.ChangedByUserId, m.ChangedByCompania),
-                    m.Documento))
+                    m.Documento,
+                    ChangedByEmail: m.ChangedByEmail))
                 .ToList()
             : new List<StatusHistoryModificationDto>();
         var modTotal = modsResult?.Total ?? 0;
@@ -128,7 +134,9 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                 e.ChangedAt,
                 e.ChangedByUserId,
                 ResolveActorName(e),
-                e.ChangedByCompania))
+                e.ChangedByCompania,
+                Motivo: e.Reason,
+                ChangedByEmail: e.ChangedByEmail))
             .ToList();
 
         var dedupedDataMods = StatusHistoryModificacionLectura.CollapseIdentical(dataMods
