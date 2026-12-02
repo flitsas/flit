@@ -24,9 +24,13 @@ public sealed class SeguimientoPdfServicio(AccesoComparendo acceso, ComparendosD
     {
         var c = await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false);
 
-        if (await ConsultasSeguimiento.ContarEventosAsync(db, id, ct).ConfigureAwait(false) > ConsultasSeguimiento.TopeEventosPdf)
+        // Una sola lectura por lista, acotada a tope + 1: si llega el +1 se supera el tope y se falla (nunca un PDF cortado), sin la ventana
+        // de carrera de contar primero y cargar después, y sin cargar jamás un historial gigante entero.
+        var eventos = await ConsultasSeguimiento.EventosAsync(db, id, null, recientesPrimero: false, ct, incluirDatos: false, maximo: ConsultasSeguimiento.TopeEventosPdf + 1).ConfigureAwait(false);
+        if (eventos.Count > ConsultasSeguimiento.TopeEventosPdf)
             throw new SeguimientoDemasiadoGrandeException("El comparendo supera el tope de eventos del PDF.");
-        if (await ConsultasSeguimiento.ContarCambiosAsync(db, id, ct).ConfigureAwait(false) > ConsultasSeguimiento.TopeCambios)
+        var cambios = await ConsultasSeguimiento.CambiosAsync(db, id, recientesPrimero: false, ConsultasSeguimiento.TopeCambios + 1, ct).ConfigureAwait(false);
+        if (cambios.Count > ConsultasSeguimiento.TopeCambios)
             throw new SeguimientoDemasiadoGrandeException("El comparendo supera el tope de cambios del PDF.");
 
         var organismo = c.OrganismoTransitoId is { } otId
@@ -44,8 +48,8 @@ public sealed class SeguimientoPdfServicio(AccesoComparendo acceso, ComparendosD
             organismo is null ? null : string.IsNullOrWhiteSpace(organismo.Municipio) ? organismo.Nombre : $"{organismo.Nombre} · {organismo.Municipio}",
             ConsultaBandeja.EstadoProceso(c, sentido),
             empresa,
-            await ConsultasSeguimiento.EventosAsync(db, id, null, recientesPrimero: false, ct, incluirDatos: false).ConfigureAwait(false),
-            await ConsultasSeguimiento.CambiosAsync(db, id, recientesPrimero: false, ConsultasSeguimiento.TopeCambios, ct).ConfigureAwait(false),
+            eventos,
+            cambios,
             await ConsultasSeguimiento.ConductoresAsync(db, id, recientesPrimero: false, ct).ConfigureAwait(false),
             await ConsultasSeguimiento.IntentosAsync(db, id, recientesPrimero: false, ct).ConfigureAwait(false));
     }

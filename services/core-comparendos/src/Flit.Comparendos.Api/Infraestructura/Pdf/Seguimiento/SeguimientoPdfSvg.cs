@@ -43,7 +43,8 @@ internal static class SeguimientoPdfSvg
         var puntoY = top + Math.Min(PuntoY, Math.Max(RadioPunto, alto / 2));
         var y0 = primera ? puntoY : 0;
         var y1 = ultima ? puntoY : h;
-        var cuerpo = $"<line x1=\"{N(CentroRiel)}\" y1=\"{N(y0)}\" x2=\"{N(CentroRiel)}\" y2=\"{N(y1)}\" stroke=\"{Riel}\" stroke-width=\"0.75\"/>"
+        // El riel es un rectángulo fino, no un trazo: un trazo con tope dejaba un pixel oscuro al final del riel en el pie de página.
+        var cuerpo = $"<rect x=\"{N(CentroRiel - 0.375f)}\" y=\"{N(y0)}\" width=\"0.75\" height=\"{N(Math.Max(0, y1 - y0))}\" fill=\"{Riel}\"/>"
             + $"<rect x=\"{N(AnchoRiel)}\" y=\"{N(top + 0.4f)}\" width=\"{N(Math.Max(0, w - AnchoRiel - 0.4f))}\" height=\"{N(Math.Max(0, alto - 0.8f))}\" rx=\"{N(RadioTarjeta)}\" fill=\"#FFFFFF\" stroke=\"{Riel}\" stroke-width=\"0.75\"/>"
             + $"<circle cx=\"{N(CentroRiel)}\" cy=\"{N(puntoY)}\" r=\"{N(RadioHalo)}\" fill=\"{color}\" fill-opacity=\"0.14\"/>"
             + $"<circle cx=\"{N(CentroRiel)}\" cy=\"{N(puntoY)}\" r=\"{N(RadioPunto)}\" fill=\"{color}\"/>";

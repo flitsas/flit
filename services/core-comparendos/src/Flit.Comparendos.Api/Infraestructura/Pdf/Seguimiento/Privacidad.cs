@@ -32,7 +32,8 @@ public static partial class Privacidad
         if (string.IsNullOrEmpty(texto))
             return texto ?? "";
         var t = CorreoEnTexto().Replace(texto, m => Correo(m.Value));
-        return DocumentoEnTexto().Replace(t, m => $"{m.Groups["tipo"].Value}{m.Groups["sep"].Value}{Documento(SoloDigitos(m.Groups["numero"].Value))}");
+        t = DocumentoEnTexto().Replace(t, m => $"{m.Groups["tipo"].Value}{m.Groups["sep"].Value}{Documento(SoloDigitos(m.Groups["numero"].Value))}");
+        return TelefonoEnTexto().Replace(t, m => $"{m.Groups["tipo"].Value}{m.Groups["sep"].Value}{Documento(SoloDigitos(m.Groups["numero"].Value))}");
     }
 
     private static string SoloDigitos(string s) => new(s.Where(char.IsDigit).ToArray());
@@ -41,6 +42,12 @@ public static partial class Privacidad
     private static partial Regex CorreoEnTexto();
 
     // «CC 1234567», «NIT: 900.123.456-7», «documento 1234567», «cédula No. 1234567»: el número va enmascarado.
-    [GeneratedRegex(@"(?<tipo>\b(?:CC|CE|NIT|TI|PA|PEP|PPT|documento|c[eé]dula|pasaporte)\b)(?<sep>\s*(?:No\.?|n[uú]mero)?\s*[:#]?\s*)(?<numero>\d[\d.\-]{4,})", RegexOptions.IgnoreCase)]
+    // Una FECHA tras la palabra clave («documento 2024-05-01», «CC 01/05/2024») no es un documento: no se enmascara. Solo con palabra
+    // clave: un número suelto puede ser un comparendo, un valor o un radicado y se perdería.
+    [GeneratedRegex(@"(?<tipo>\b(?:CC|CE|NIT|TI|PA|PEP|PPT|documento|c[eé]dula|pasaporte)\b)(?<sep>\s*(?:No\.?|n[uú]mero)?\s*[:#]?\s*)(?!\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})(?<numero>\d[\d.\-]{4,})", RegexOptions.IgnoreCase)]
     private static partial Regex DocumentoEnTexto();
+
+    // «teléfono 3001234567», «celular: 300 123 4567», «móvil +57 300…»: el número va enmascarado como el documento.
+    [GeneratedRegex(@"(?<tipo>\b(?:tel[eé]fono|tel|celular|m[oó]vil)\b)(?<sep>\s*[:#]?\s*)(?<numero>\+?\d[\d\s().\-]{5,}\d)", RegexOptions.IgnoreCase)]
+    private static partial Regex TelefonoEnTexto();
 }
