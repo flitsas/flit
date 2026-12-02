@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { getToken } from "@/lib/api/client";
 import { ActivityHeartbeat, createLocalStorageStore } from "@/lib/session/activity-heartbeat";
+import { esDescarteDelAviso } from "@/lib/session/idle-clock";
 import { sendHeartbeat } from "@/lib/session/send-heartbeat";
 
 const RUTAS_SIN_LATIDO = ["/login", "/invite", "/verificacion", "/biometric", "/portal", "/manual"];
@@ -27,7 +28,9 @@ export function ActividadSesion() {
     const hb = new ActivityHeartbeat({ store: createLocalStorageStore(), send: sendHeartbeat });
     controller.current = hb;
     // `capture` para contar también clics en elementos que detienen la propagación (incluido el aviso de 55 min, HU-08).
-    const registrar = () => {
+    const registrar = (e: Event) => {
+      // HU #14833: la X y Escape del aviso de 55 min solo lo ocultan; no reinician el reloj.
+      if (esDescarteDelAviso(e)) return;
       if (getToken()) hb.registerActivity();
     };
     const reintentar = () => hb.poke();

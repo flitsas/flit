@@ -16,6 +16,12 @@ export const HEARTBEAT_COVERED_KEY = "flit:session:heartbeat-covered";
 /** Resultado de un envío: `retry` = red caída o 5xx; `stop` = no volver a intentar (legacy, 401, 403). */
 export type HeartbeatResult = "ok" | "retry" | "stop";
 
+// HU #14833: el aviso/cierre por inactividad no actua si el latido quedo silenciado (legacy sin `sid`, 401, 403).
+let heartbeatStopped = false;
+export function isHeartbeatStopped(): boolean {
+  return heartbeatStopped;
+}
+
 export interface SharedStore {
   get(key: string): number;
   set(key: string, value: number): void;
@@ -52,6 +58,7 @@ export class ActivityHeartbeat {
     this.clearTimer = deps.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
     // Otra pestaña cambió algo (actividad o intento de latido): se reevalúa el temporizador pendiente.
     this.unsubscribe = this.store.subscribe(() => this.schedule());
+    heartbeatStopped = false;
   }
 
   /** Clic, tecla o cambio de ruta. */
@@ -127,6 +134,7 @@ export class ActivityHeartbeat {
     if (this.stopped) return;
     if (result === "stop") {
       this.stopped = true;
+      heartbeatStopped = true;
       this.cancelTimer();
       return;
     }
