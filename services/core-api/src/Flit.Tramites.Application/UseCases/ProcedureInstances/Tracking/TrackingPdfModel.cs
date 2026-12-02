@@ -62,11 +62,32 @@ public static class TrackingPdfTexto
         return n.Length == 0 ? a : $"{a} → {n}";
     }
 
+    /// <summary>
+    /// Etiquetas de estado que muestra la pantalla (<c>frontend/lib/tramites/estados.ts</c>, <c>ESTADO_LABELS</c>).
+    /// Un código que no esté aquí se capitaliza tal cual.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> EtiquetasDeEstado = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["borrador"] = "Borrador",
+        ["anulado"] = "Anulado",
+        ["preparado"] = "Preparado",
+        ["preasignacion"] = "Preasignación",
+        ["asignado"] = "Asignado",
+        ["entregado"] = "Entregado",
+        ["aprobado"] = "Aprobado",
+        ["rechazado"] = "Rechazado",
+        ["revocado"] = "Revocado",
+        ["subsanacion"] = "En subsanación",
+    };
+
     public static string Estado(string? valor)
     {
         if (string.IsNullOrWhiteSpace(valor))
             return "";
-        var t = valor.Trim().Replace('_', ' ');
+        var codigo = valor.Trim();
+        if (EtiquetasDeEstado.TryGetValue(codigo, out var etiqueta))
+            return etiqueta;
+        var t = codigo.Replace('_', ' ');
         return char.ToUpper(t[0], CultureInfo.InvariantCulture) + t[1..];
     }
 }

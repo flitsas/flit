@@ -16,7 +16,12 @@ namespace Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking;
 public static partial class TrackingPdfSaneo
 {
     /// <summary>Palabras que NUNCA deben salir en el texto libre del PDF (para las pruebas y para quien revise).</summary>
-    public static readonly string[] PalabrasProhibidas = ["kyverum", "manual", "proveedor", "simulad", "migraci", "migrad"];
+    public static readonly string[] PalabrasProhibidas =
+    [
+        "kyverum", "manual", "proveedor", "simulad", "migraci", "migrad",
+        // Jerga interna de la bitácora de identidad.
+        "worker", "webhook", "outbox", "polling", "retry", "timeout", "json", "http", "on-demand", "redelivery",
+    ];
 
     public static string? Limpio(string? texto)
     {
@@ -31,13 +36,35 @@ public static partial class TrackingPdfSaneo
         t = Reemplazar(Proveedor(), t, "servicio de identidad");
         t = Reemplazar(Simulado(), t, "de prueba");
         t = Reemplazar(Migracion(), t, "histórico");
-        return t;
+        return Jerga(t);
+    }
+
+    /// <summary>Jerga interna (procesos, colas, protocolos) que el usuario no debe ver en la bitácora.</summary>
+    private static string Jerga(string texto)
+    {
+        var t = Reemplazar(PrefijoWorker(), texto, "");
+        t = Reemplazar(Worker(), t, "proceso");
+        t = Reemplazar(Webhook(), t, "notificación");
+        t = Reemplazar(Redelivery(), t, "reenvío");
+        t = Reemplazar(OnDemand(), t, "a demanda");
+        t = Reemplazar(ColaOJob(), t, "proceso");
+        t = Reemplazar(Outbox(), t, "envío");
+        t = Reemplazar(Polling(), t, "sondeo");
+        t = Reemplazar(Retry(), t, "reintento");
+        t = Reemplazar(Timeout(), t, "tiempo de espera");
+        t = Reemplazar(Http(), t, "código");
+        t = Reemplazar(Json(), t, "datos");
+        t = Reemplazar(Stack(), t, "detalle").Trim();
+        // Si se quitó un prefijo («Worker: …») el texto sigue empezando como oración.
+        return t.Length > 0 && char.IsUpper(texto.TrimStart()[0]) && char.IsLower(t[0])
+            ? char.ToUpperInvariant(t[0]) + t[1..]
+            : t;
     }
 
     /// <summary>Reemplaza; la mayúscula inicial solo se conserva al comienzo del texto o de una oración.</summary>
     private static string Reemplazar(Regex regex, string texto, string reemplazo) =>
         regex.Replace(texto, m =>
-            char.IsUpper(m.Value[0]) && ComienzaOracion(texto, m.Index)
+            reemplazo.Length > 0 && char.IsUpper(m.Value[0]) && ComienzaOracion(texto, m.Index)
                 ? char.ToUpperInvariant(reemplazo[0]) + reemplazo[1..]
                 : reemplazo);
 
@@ -52,6 +79,45 @@ public static partial class TrackingPdfSaneo
 
         return true;
     }
+
+    [GeneratedRegex(@"\bworker:\s*", RegexOptions.IgnoreCase)]
+    private static partial Regex PrefijoWorker();
+
+    [GeneratedRegex(@"\bworkers?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Worker();
+
+    [GeneratedRegex(@"\bwebhooks?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Webhook();
+
+    [GeneratedRegex(@"\bredelivery\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Redelivery();
+
+    [GeneratedRegex(@"\bon-demand\b", RegexOptions.IgnoreCase)]
+    private static partial Regex OnDemand();
+
+    [GeneratedRegex(@"\b(queue|job)s?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ColaOJob();
+
+    [GeneratedRegex(@"\boutbox\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Outbox();
+
+    [GeneratedRegex(@"\bpolling\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Polling();
+
+    [GeneratedRegex(@"\bretry\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Retry();
+
+    [GeneratedRegex(@"\btimeout\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Timeout();
+
+    [GeneratedRegex(@"\bhttps?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Http();
+
+    [GeneratedRegex(@"\bjson\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Json();
+
+    [GeneratedRegex(@"\bstack( ?trace)?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Stack();
 
     [GeneratedRegex(@"\bkyverum\b", RegexOptions.IgnoreCase)]
     private static partial Regex Kyverum();
