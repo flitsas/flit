@@ -27,6 +27,8 @@ public interface IIdentityDb
 
     DbSet<SessionActivity> SessionActivities { get; }
 
+    DbSet<SessionPolicySetting> SessionPolicySettings { get; }
+
     DbSet<SecurityModule> SecurityModules { get; }
 
     DbSet<RbacAction> RbacActions { get; }

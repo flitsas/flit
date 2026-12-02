@@ -87,7 +87,8 @@ public sealed class SessionHeartbeatService(IIdentityDb db, ISessionIdlePolicy p
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         }
 
-        return new SessionStatus(clock.GetUtcNow(), last, policy.IdleTimeoutSec, policy.WarnAfterSec);
+        var times = await policy.GetAsync(ct).ConfigureAwait(false);
+        return new SessionStatus(clock.GetUtcNow(), last, times.IdleTimeoutSec, times.WarnAfterSec);
     }
 
     internal static string? ResolveSid(ClaimsPrincipal user)
