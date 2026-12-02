@@ -89,6 +89,42 @@ public static class EtiquetasSeguimiento
         ["MigracionV1"] = "Histórico",
     };
 
+    /// <summary>
+    /// Los campos que una fuente puede cambiar (<c>Reconciliador</c>) en español claro. La pantalla imprime el nombre de la columna
+    /// («es fotomulta»); el PDF no. Un campo nuevo sin etiqueta sale con sus palabras separadas y la primera en mayúscula.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> CampoDeCambio = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["numero"] = "Número del comparendo",
+        ["placa"] = "Placa",
+        ["codigo_infraccion"] = "Código de infracción",
+        ["descripcion_infraccion"] = "Descripción de la infracción",
+        ["direccion_infraccion"] = "Dirección de la infracción",
+        ["es_fotomulta"] = "Es fotomulta",
+        ["estado_fuente"] = "Estado en la fuente",
+        ["fecha_imposicion"] = "Fecha de imposición",
+        ["hora_imposicion"] = "Hora de imposición",
+        ["fecha_notificacion"] = "Fecha de notificación",
+        ["foto_evidencia_url"] = "Foto de evidencia",
+        ["nombre_infractor"] = "Nombre del infractor",
+        ["numero_documento_infractor"] = "Documento del infractor",
+        ["tipo_documento_infractor"] = "Tipo de documento del infractor",
+        ["secretaria_texto"] = "Secretaría",
+        ["servicio_vehiculo"] = "Servicio del vehículo",
+        ["tipo_vehiculo"] = "Tipo de vehículo",
+        ["valor_capital"] = "Valor capital",
+        ["valor_adicional"] = "Intereses y otros cargos",
+        ["valor_total"] = "Valor total",
+    };
+
+    public static string EtiquetaDeCampo(string campo)
+    {
+        if (CampoDeCambio.TryGetValue(campo, out var e))
+            return e;
+        var palabras = campo.Replace('_', ' ').Trim();
+        return palabras.Length == 0 ? "Dato" : char.ToUpperInvariant(palabras[0]) + palabras[1..];
+    }
+
     /// <summary>Color del punto de cada tarjeta por actor, como en la pantalla.</summary>
     public static string ColorDeActor(string actorTipo) => actorTipo switch
     {

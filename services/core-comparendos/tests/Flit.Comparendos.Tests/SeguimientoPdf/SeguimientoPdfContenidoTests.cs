@@ -138,10 +138,9 @@ public sealed class SeguimientoPdfContenidoTests
             dir = dir.Parent;
         }
 
-        if (ts is null)
-            return; // Solo en el monorepo.
+        Assert.SkipWhen(ts is null, "frontend-comparendos/lib/etiquetas.ts no está en este checkout: la deriva solo se comprueba en el monorepo.");
 
-        var texto = File.ReadAllText(ts.FullName);
+        var texto = File.ReadAllText(ts!.FullName);
         var pantalla = Bloque(texto, "EVENTO_TIMELINE");
         pantalla.Should().NotBeEmpty();
         EtiquetasSeguimiento.Evento.Where(kv => EtiquetasSeguimiento.EnLaPantalla.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value)
@@ -286,9 +285,18 @@ public sealed class SeguimientoPdfContenidoTests
         "No se pudo enviar la solicitud de cambio de contraventor al OT: SMTP error 554 relay denied desde remitente técnico noreply@flit.srv.",
         "No se pudo enviar la solicitud de cambio de contraventor al OT. El correo no pudo entregarse.")]
     [InlineData("ComunicacionEstado", "Se abrió el correo «Aviso 1» (apertura informativa).", "Se abrió el correo «Aviso 1» (apertura informativa).")]
-    // Lista blanca: mensajes de la plataforma de correo que NO traen una marca técnica reconocible también se reemplazan.
-    [InlineData("ComunicacionEstado", "El correo «Aviso 2» no se envió: Mailbox unavailable", "El correo «Aviso 2» no se envió. El correo no pudo entregarse.")]
-    [InlineData("ComunicacionEstado", "El correo no salió: Connection timed out after 30 seconds", "El correo no salió. El correo no pudo entregarse.")]
+    // El reemplazo es SOLO del mensaje crudo de los eventos de fallo; lo demás conserva su texto.
+    // El «;» y el «)» dentro del mensaje crudo no cortan el paréntesis: se consume hasta el cierre real.
+    [InlineData("ComunicacionEstado", "Aviso 1 no llegó a ana@x.com (falló: 554 5.7.1 Service unavailable; rejected (policy 12); el scheduler lo reintentará).", "Aviso 1 no llegó a an***@x.com (no pudo entregarse; se reintentará automáticamente).")]
+    [InlineData("ComunicacionEstado", "Aviso 3 no llegó a ana@x.com (falló: Error (550) user unknown; el scheduler lo reintentará); revisa el correo.", "Aviso 3 no llegó a an***@x.com (no pudo entregarse; se reintentará automáticamente); revisa el correo.")]
+    [InlineData("DpEnvioFallido", "No se pudo enviar el derecho de petición DP-1: Error (550) user unknown. Se puede reintentar con el mismo radicado.", "No se pudo enviar el derecho de petición DP-1. El correo no pudo entregarse. Se puede reintentar con el mismo radicado.")]
+    // Mensaje técnico SIN «: » en un evento de fallo: el texto entero se reemplaza.
+    [InlineData("DpEnvioFallido", "550 5.1.1 user unknown", "El derecho de petición no pudo enviarse.")]
+    [InlineData("ComunicacionEstado", "Error (550) user unknown", "El correo no pudo entregarse.")]
+    // Textos REALES que llevan «: » sin ser un mensaje técnico: se conservan (con su motivo).
+    [InlineData("ComunicacionEstado", "Se abrió el correo «Aviso 1: comparendo C-1234567» (apertura informativa).", "Se abrió el correo «Aviso 1: comparendo C-1234567» (apertura informativa).")]
+    [InlineData("EvidenciaOmitida", "Documento asociado: no se envió correo al conductor. Motivo: el conductor no tiene correo registrado.", "Documento asociado: no se envió correo al conductor. Motivo: el conductor no tiene correo registrado.")]
+    [InlineData("EvidenciaEnviada", "Correo con el documento del comparendo registrado para envío a ana@x.com.", "Correo con el documento del comparendo registrado para envío a an***@x.com.")]
     [InlineData("ComunicacionEstado", "Aviso 1 no llegó a juan.perez@dominio.com (falló: Connection timed out; el scheduler lo reintentará).", "Aviso 1 no llegó a ju***@dominio.com (no pudo entregarse; se reintentará automáticamente).")]
     [InlineData("ComunicacionEstado", "Aviso 1 no llegó a juan.perez@dominio.com (rebotó: corrige el correo del conductor).", "Aviso 1 no llegó a ju***@dominio.com (rebotó: corrige el correo del conductor).")]
     public void LosMensajesTecnicosDelCorreo_SeReemplazanPorTextoNeutro(string tipo, string guardado, string esperado)
@@ -309,6 +317,124 @@ public sealed class SeguimientoPdfContenidoTests
 
         c.Eventos.Single().Detalle.Should().Be(esperado);
         TodoElTexto(c).Should().NotContain("1234567890");
+    }
+
+    [Theory]
+    [InlineData("Se abrió el correo «Oficio C-450 de la secretaría» (apertura informativa).")]
+    [InlineData("Se abrió el correo «Aviso 503: comparendo X» (apertura informativa).")]
+    public void LaAperturaDeUnCorreo_NoSeTomaPorFallo_AunqueElAsuntoTraigaUnNumeroComoUnCodigo(string texto)
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("ComunicacionEstado", texto)]));
+
+        c.Eventos.Single().Detalle.Should().Be(texto);
+    }
+
+    [Fact]
+    public void UnParentesisDesbalanceadoDentroDelMensajeCrudo_NoDejaPasarLaCola()
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("ComunicacionEstado", "Aviso 1 no llegó a ana@x.com (falló: 550 5.7.1 intento 1) rechazado por la política; el scheduler lo reintentará).")]));
+
+        c.Eventos.Single().Detalle.Should().Be("Aviso 1 no llegó a an***@x.com (no pudo entregarse; se reintentará automáticamente).");
+    }
+
+    [Fact]
+    public void LosNombresDeColumnaDeUnaActualizacion_SeDicenEnEspanol()
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("DatosActualizados", "La fuente actualizó: numero_documento_infractor, foto_evidencia_url y valor_total.")]));
+
+        c.Eventos.Single().Detalle.Should().Be("La fuente actualizó: Documento del infractor, Foto de evidencia y Valor total.");
+    }
+
+    [Fact]
+    public void EvidenciaOmitida_NoSeFalsifica_ConservaElMotivo_Y_LaAperturaConAsuntoConDosPuntos()
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos(
+        [
+            Ev("EvidenciaOmitida", "Documento asociado: no se envió correo al conductor. Motivo: el conductor no tiene correo registrado.", 0),
+            Ev("ComunicacionEstado", "Se abrió el correo «Aviso 1: comparendo X» (apertura informativa).", 1),
+        ]));
+
+        c.Eventos[0].Detalle.Should().Contain("no se envió correo al conductor").And.Contain("Motivo: el conductor no tiene correo registrado");
+        c.Eventos[0].Detalle.Should().NotContain("no pudo entregarse", "el correo no se intentó: decir que no pudo entregarse sería falso");
+        c.Eventos[1].Detalle.Should().Be("Se abrió el correo «Aviso 1: comparendo X» (apertura informativa).");
+    }
+
+    [Theory]
+    [InlineData("Respuesta enviada a Steve Jobs por el área comercial")]
+    [InlineData("Se notificó a Distribuidora Proveedores del Norte S.A.S.")]
+    [InlineData("Conductor asignado: Manuel Proveedor")]
+    public void LosNombresPropiosEnElTextoDeUnMovimiento_NoSeReescriben(string texto)
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("NotaManual", texto)]));
+
+        c.Eventos.Single().Detalle.Should().Be(texto);
+    }
+
+    [Fact]
+    public void LaJergaEnMinusculas_SiSeSanea_AunqueHayaNombresPropiosEnLaMismaFrase()
+    {
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("NotaManual", "Lo confirmó Steve Jobs; el proveedor respondió por webhook")]));
+
+        c.Eventos.Single().Detalle.Should().Be("Lo confirmó Steve Jobs; el servicio externo respondió por notificación");
+    }
+
+    [Theory]
+    [InlineData("documento 2024-05-01", "documento 2024-05-01")]
+    [InlineData("CC 01/05/2024", "CC 01/05/2024")]
+    [InlineData("documento 1234567890", "documento ****7890")]
+    [InlineData("Llamar al teléfono 3001234567", "Llamar al teléfono ****4567")]
+    [InlineData("celular: 300 123 4567", "celular: ****4567")]
+    [InlineData("Comparendo 11001000000012345678 por $604.100", "Comparendo 11001000000012345678 por $604.100")]
+    public void Privacidad_EnmascaraDocumentoYTelefonoTrasPalabraClave_NoFechasNiNumerosSueltos(string texto, string esperado) =>
+        Privacidad.EnTexto(texto).Should().Be(esperado);
+
+    [Theory]
+    [InlineData("placa_monitoreada", "ABC123", "ABC123")]
+    [InlineData("es_fotomulta", "true", "true")]
+    [InlineData("estado_fuente", "Pendiente por proveedor manual", "Pendiente por servicio externo de revisión")]
+    [InlineData("nombre_infractor", "Distribuidora Proveedores del Norte", "Distribuidora Proveedores del Norte")]
+    public void ValorDeCambio_DecidePorPalabraDelCampo_YSaneaElTextoSalvoLosNombres(string campo, string valor, string esperado) =>
+        SeguimientoPdfConstructor.ValorDeCambio(campo, valor).Should().Be(esperado);
+
+    [Theory]
+    [InlineData("es_fotomulta", "Es fotomulta")]
+    [InlineData("codigo_infraccion", "Código de infracción")]
+    [InlineData("secretaria_texto", "Secretaría")]
+    [InlineData("numero_documento_infractor", "Documento del infractor")]
+    [InlineData("campo_nuevo_de_la_fuente", "Campo nuevo de la fuente")]
+    public void ElNombreDelCampo_SeImprimeEnEspanol_ConRespaldoNeutro(string campo, string esperado)
+    {
+        var fila = SeguimientoPdfConstructor.Construir(Datos(cambios: [new CambioDeDato("SimitNit", campo, "a", "b", true, T0)])).Cambios.Single();
+
+        fila.Campo.Should().Be(esperado);
+        fila.Campo.Should().NotContain("_");
+    }
+
+    [Fact]
+    public void ConRegistrosEnElMismoInstante_ElOrdenEsSiempreElMismo()
+    {
+        var a = Guid.Parse("00000000-0000-7000-8000-000000000001");
+        var b = Guid.Parse("00000000-0000-7000-8000-000000000002");
+        CambioDeConductor Cond(Guid id, string nombre) => new(id, "Api", null, null, $$"""{"nombres":"{{nombre}}"}""", "Sistema", T0);
+        var eventoA = new EventoLinea(a, "NotaManual", T0, "Usuario", "u", "A", null, null, null);
+        var eventoB = new EventoLinea(b, "NotaManual", T0, "Usuario", "u", "B", null, null, null);
+
+        var alRevesC = SeguimientoPdfConstructor.Construir(Datos(conductores: [Cond(b, "Beto"), Cond(a, "Ana")]));
+        var alRevesE = SeguimientoPdfConstructor.Construir(Datos([eventoB, eventoA]));
+
+        alRevesC.Conductores.Select(x => x.Cambio).Should().Equal("Asignado: Ana", "Asignado: Beto");
+        alRevesE.Eventos.Select(x => x.Detalle).Should().Equal("A", "B");
+    }
+
+    [Fact]
+    public void ElNombreDelUsuarioInterno_SeImprimeTalCual_DecisionExplicita()
+    {
+        // DECISIÓN: el actor de un movimiento hecho por un usuario es su correo, y se imprime como la pantalla (no se enmascara).
+        // Los correos de TERCEROS (conductor, organismo, destinatarios) sí se enmascaran en el texto del movimiento.
+        var c = SeguimientoPdfConstructor.Construir(Datos([Ev("AvisoEnviado", "Aviso enviado a ana@conductor.com", 0, "Usuario", "ana.gestora@gestora.test")]));
+
+        c.Eventos.Single().Quien.Should().Be("ana.gestora@gestora.test");
+        c.Eventos.Single().Detalle.Should().Be("Aviso enviado a an***@conductor.com");
     }
 
     // ── Solicitudes de cambio de contraventor ──────────────────────────────
@@ -339,9 +465,8 @@ public sealed class SeguimientoPdfContenidoTests
 
         pdf.Take(4).Should().Equal(PdfMagic);
         var texto = Pdftotext(pdf);
-        if (texto is null)
-            return;
-        texto.Should().Contain("Seguimiento del comparendo").And.Contain("Línea de tiempo").And.Contain("Cambios de datos")
+        Assert.SkipWhen(texto is null, "pdftotext no está instalado: el texto del PDF real solo se comprueba donde existe.");
+        texto!.Should().Contain("Seguimiento del comparendo").And.Contain("Línea de tiempo").And.Contain("Cambios de datos")
             .And.Contain("Conductor").And.Contain("Solicitudes de cambio de contraventor");
         Regex.Count(texto, "Sin registros").Should().Be(4, "ninguna sección se omite: cada una sin datos dice «Sin registros»");
         texto.Should().Contain("C-1234567").And.Contain("Generado: 12/10/2026 10:00");
@@ -355,11 +480,11 @@ public sealed class SeguimientoPdfContenidoTests
             [new CambioDeDato("SimitNit", "valor_total", "100", "120", true, T0)],
             [new CambioDeConductor(Guid.NewGuid(), "Api", null, null, """{"nombres":"Ana","tipoDocumento":"CC","numeroDocumento":"52111222"}""", "Consulta automática", T0)]);
 
-        var texto = Pdftotext(new SeguimientoPdfGenerador().Generar(SeguimientoPdfConstructor.Construir(datos), T0));
-        if (texto is null)
-            return;
+        var extraido = Pdftotext(new SeguimientoPdfGenerador().Generar(SeguimientoPdfConstructor.Construir(datos), T0));
+        Assert.SkipWhen(extraido is null, "pdftotext no está instalado: el texto del PDF real solo se comprueba donde existe.");
+        var texto = extraido!;
 
-        string[] enOrden = ["Comparendo", "Línea de tiempo", "Ingreso", "Aviso enviado", "Pago", "Cambios de datos", "valor total", "Conductor", "Ana (CC ****1222)", "Solicitudes"];
+        string[] enOrden = ["Comparendo", "Línea de tiempo", "Ingreso", "Aviso enviado", "Pago", "Cambios de datos", "Valor total", "Conductor", "Ana (CC ****1222)", "Solicitudes"];
         var desde = 0;
         foreach (var h in enOrden)
         {
@@ -426,7 +551,9 @@ public sealed class SeguimientoPdfContenidoTests
             Ev("ContraventorConsultado", "La consulta a la API de contratos falló: timeout 30s; se reintenta.", 60 * 24, "Scheduler", "Scheduler"),
             Ev("ContraventorAsignado", "Conductor asignado (API): Juan Pérez (CC 1234567890).", 60 * 25, "ApiExterna", "API de contratos"),
             Ev("AvisoEnviado", "Aviso 1 enviado a juan.perez@dominio.com con el descuento del 50 %.", 60 * 26, "Scheduler", "Scheduler"),
-            Ev("ComunicacionEstado", "Se abrió el correo «Aviso 1» (apertura informativa).", 60 * 27),
+            Ev("ComunicacionEstado", "Se abrió el correo «Aviso 1: comparendo C-1234567» (apertura informativa).", 60 * 27),
+            Ev("EvidenciaOmitida", "Documento asociado: no se envió correo al conductor. Motivo: el conductor no tiene correo registrado.", 60 * 28, "Usuario", "ana.gestora@gestora.test"),
+            Ev("ComunicacionEstado", "Aviso 2 no llegó a juan.perez@dominio.com (falló: 554 5.7.1 Service unavailable; rejected (policy 12); el scheduler lo reintentará).", 60 * 29),
             Ev("PortalAbierto", "El conductor abrió el enlace de su portal.", 60 * 30, "Conductor", "Conductor"),
             Ev("CambioContraventorSolicitado", "Se solicitó al organismo el cambio de contraventor (intento 1).", 60 * 40, "Usuario", "ana.gestora@gestora.test"),
             Ev("ComunicacionEstado", "No se pudo enviar la solicitud de cambio de contraventor al OT: SMTP error 554 5.7.1 relay denied; message-id <x1@mail.srv>.", 60 * 41),

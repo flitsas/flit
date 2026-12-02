@@ -27,7 +27,7 @@ public static partial class SeguimientoSaneo
         if (string.IsNullOrWhiteSpace(texto))
             return texto;
 
-        var t = Reemplazar(Kyverum(), texto, "la validación");
+        var t = Reemplazar(Kyverum(), texto, "la validación", protegerNombres: false);
         t = Reemplazar(RevisionManual(), t, "revisión");
         t = Reemplazar(FlujoManual(), t, "flujo de revisión");
         t = Reemplazar(Manualmente(), t, "en revisión");
@@ -46,7 +46,7 @@ public static partial class SeguimientoSaneo
         t = Reemplazar(Smtp(), t, "correo");
         t = Reemplazar(Worker(), t, "proceso");
         t = Reemplazar(Webhook(), t, "notificación");
-        t = Reemplazar(ColaOJob(), t, "proceso");
+        t = Reemplazar(Cola(), t, "proceso");
         t = Reemplazar(Outbox(), t, "envío");
         t = Reemplazar(Polling(), t, "sondeo");
         t = Reemplazar(Retry(), t, "reintento");
@@ -54,17 +54,31 @@ public static partial class SeguimientoSaneo
         t = Http().Replace(t, m => (ComienzaOracion(t, m.Index) && char.IsUpper(m.Value[0]) ? "Código " : "código ") + m.Groups[1].Value);
         t = Reemplazar(Json(), t, "datos");
         t = Reemplazar(Api(), t, "consulta automática");
-        t = Reemplazar(Modelo(), t, "servicio");
+        t = Reemplazar(Modelo(), t, "servicio", protegerNombres: false);
         t = Reemplazar(Stack(), t, "detalle").Trim();
         return t.Length > 0 && char.IsUpper(texto.TrimStart()[0]) && char.IsLower(t[0]) ? char.ToUpperInvariant(t[0]) + t[1..] : t;
     }
 
-    /// <summary>Reemplaza; la mayúscula inicial solo se conserva al comienzo del texto o de una oración.</summary>
-    private static string Reemplazar(Regex regex, string texto, string reemplazo) =>
+    /// <summary>
+    /// Reemplaza; la mayúscula inicial solo se conserva al comenzar una oración. Con <paramref name="protegerNombres"/> una palabra
+    /// escrita como nombre propio (Mayúscula inicial y minúsculas, a mitad de oración: «Distribuidora Proveedores del Norte»,
+    /// «Manuel Proveedor», «Jobs») NO se toca: una razón social o un apellido no se reescribe. LÍMITE conocido: un movimiento que
+    /// nombre la tecnología con Mayúscula inicial a mitad de oración («Respuesta de Webhook») no se sanea; las marcas
+    /// (Kyverum, Anthropic) y las siglas en mayúsculas (SMTP, API, JSON) sí.
+    /// </summary>
+    private static string Reemplazar(Regex regex, string texto, string reemplazo, bool protegerNombres = true) =>
         regex.Replace(texto, m =>
-            reemplazo.Length > 0 && char.IsUpper(m.Value[0]) && ComienzaOracion(texto, m.Index)
+        {
+            var empieza = ComienzaOracion(texto, m.Index);
+            if (protegerNombres && !empieza && EsNombrePropio(m.Value))
+                return m.Value;
+            return reemplazo.Length > 0 && char.IsUpper(m.Value[0]) && empieza
                 ? char.ToUpperInvariant(reemplazo[0]) + reemplazo[1..]
-                : reemplazo);
+                : reemplazo;
+        });
+
+    private static bool EsNombrePropio(string palabra) =>
+        palabra.Length > 1 && char.IsUpper(palabra[0]) && palabra.Skip(1).Any(char.IsLower) && !palabra.Contains(' ', StringComparison.Ordinal);
 
     private static bool ComienzaOracion(string texto, int indice)
     {
@@ -93,8 +107,9 @@ public static partial class SeguimientoSaneo
     [GeneratedRegex(@"\bwebhooks?\b", RegexOptions.IgnoreCase)]
     private static partial Regex Webhook();
 
-    [GeneratedRegex(@"\b(queue|job)s?\b", RegexOptions.IgnoreCase)]
-    private static partial Regex ColaOJob();
+    // «job(s)» NO se sanea: es un apellido real («Jobs») y casi no aparece en estas descripciones.
+    [GeneratedRegex(@"\bqueues?\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Cola();
 
     [GeneratedRegex(@"\boutbox\b", RegexOptions.IgnoreCase)]
     private static partial Regex Outbox();

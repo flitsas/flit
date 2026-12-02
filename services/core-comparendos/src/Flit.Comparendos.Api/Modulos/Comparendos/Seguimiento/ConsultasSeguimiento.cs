@@ -34,7 +34,7 @@ public static class ConsultasSeguimiento
     public const int TopeEventosPdf = 5000;
 
     /// <param name="incluirDatos">La pantalla usa la columna <c>datos</c> (jsonb); el PDF no la imprime y no la lee (hasta 5 000 jsonb menos).</param>
-    public static Task<List<EventoLinea>> EventosAsync(ComparendosDb db, Guid id, string? tipo, bool recientesPrimero, CancellationToken ct, bool incluirDatos = true)
+    public static Task<List<EventoLinea>> EventosAsync(ComparendosDb db, Guid id, string? tipo, bool recientesPrimero, CancellationToken ct, bool incluirDatos = true, int? maximo = null)
     {
         var q = db.Timeline.AsNoTracking().Where(t => t.ComparendoId == id);
         if (!string.IsNullOrWhiteSpace(tipo))
@@ -44,30 +44,26 @@ public static class ConsultasSeguimiento
         }
 
         var ordenada = recientesPrimero ? q.OrderByDescending(t => t.OcurridoEn).ThenByDescending(t => t.Id) : q.OrderBy(t => t.OcurridoEn).ThenBy(t => t.Id);
-        return ordenada
+        var acotada = maximo is { } m ? ordenada.Take(m) : ordenada;
+        return acotada
             .Select(t => new EventoLinea(t.Id, t.Tipo.ToString(), t.OcurridoEn, t.ActorTipo.ToString(), t.ActorNombre, t.Descripcion, incluirDatos ? t.Datos : null, t.RelacionadoTipo, t.RelacionadoId))
             .ToListAsync(ct);
     }
 
-    public static Task<int> ContarEventosAsync(ComparendosDb db, Guid id, CancellationToken ct) =>
-        db.Timeline.AsNoTracking().CountAsync(t => t.ComparendoId == id, ct);
-
     public static Task<List<CambioDeDato>> CambiosAsync(ComparendosDb db, Guid id, bool recientesPrimero, int tope, CancellationToken ct)
     {
         var q = db.ComparendoCambios.AsNoTracking().Where(x => x.ComparendoId == id);
-        var ordenada = recientesPrimero ? q.OrderByDescending(x => x.RegistradoEn) : q.OrderBy(x => x.RegistradoEn);
+        // Desempate por Id: dos cambios en el mismo instante salen siempre en el mismo orden.
+        var ordenada = recientesPrimero ? q.OrderByDescending(x => x.RegistradoEn).ThenByDescending(x => x.Id) : q.OrderBy(x => x.RegistradoEn).ThenBy(x => x.Id);
         return ordenada.Take(tope)
             .Select(x => new CambioDeDato(x.Canal.ToString(), x.Campo, x.ValorAnterior, x.ValorNuevo, x.AplicadoAMaestro, x.RegistradoEn))
             .ToListAsync(ct);
     }
 
-    public static Task<int> ContarCambiosAsync(ComparendosDb db, Guid id, CancellationToken ct) =>
-        db.ComparendoCambios.AsNoTracking().CountAsync(x => x.ComparendoId == id, ct);
-
     public static Task<List<CambioDeConductor>> ConductoresAsync(ComparendosDb db, Guid id, bool recientesPrimero, CancellationToken ct)
     {
         var q = db.ContraventorHistorial.AsNoTracking().Where(h => h.ComparendoId == id);
-        var ordenada = recientesPrimero ? q.OrderByDescending(h => h.RegistradoEn) : q.OrderBy(h => h.RegistradoEn);
+        var ordenada = recientesPrimero ? q.OrderByDescending(h => h.RegistradoEn).ThenByDescending(h => h.Id) : q.OrderBy(h => h.RegistradoEn).ThenBy(h => h.Id);
         return ordenada
             .Select(h => new CambioDeConductor(h.Id, h.Origen.ToString(), h.Motivo, h.DatosAnteriores, h.DatosNuevos, h.ActorNombre, h.RegistradoEn))
             .ToListAsync(ct);
