@@ -1,7 +1,7 @@
 /**
  * Épica #14781 — dispara en el navegador la descarga de un blob ya recibido (patrón de
- * `CertificadoIdentidadAccion`). No-op en SSR. El objectURL y el enlace se liberan siempre,
- * también si el navegador lanza al hacer clic.
+ * `CertificadoIdentidadAccion`). No-op en SSR. El enlace se quita al instante y el objectURL se libera
+ * 1 s después, siempre (también si el clic lanza).
  */
 export function guardarBlob(blob: Blob, filename: string): void {
   if (typeof document === 'undefined' || typeof URL.createObjectURL !== 'function') return;
@@ -14,6 +14,7 @@ export function guardarBlob(blob: Blob, filename: string): void {
     a.click();
   } finally {
     a.remove();
-    URL.revokeObjectURL(objectUrl);
+    // Diferido: un revoke inmediato puede cancelar o truncar la descarga en iOS Safari.
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   }
 }
