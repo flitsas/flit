@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
+import { registerUnsavedWorkSource } from "@/lib/auth/unsaved-work";
 import { SessionExpiredListener } from "../SessionExpiredListener";
 
 const push = vi.fn();
@@ -105,5 +106,62 @@ describe("SessionExpiredListener (HU #10172 AC2)", () => {
 
     expect(screen.getByRole("heading", { name: "Tu sesión expiró" })).toBeInTheDocument();
     expect(screen.getByRole("dialog")).not.toHaveTextContent("Tus permisos cambiaron");
+  });
+  describe("HU #14829: aviso de trabajo sin guardar", () => {
+    const AVISO = "Tenías cambios sin guardar que se perdieron. Vuelve a iniciar sesión y revisa el formulario.";
+    const cortar = () =>
+      act(() => {
+        window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "PERMISSIONS_CHANGED" } }));
+      });
+
+    it("con cambios sin guardar muestra el aviso (role alert) dentro de la ventana, al momento", () => {
+      const off = registerUnsavedWorkSource(() => true);
+      render(<SessionExpiredListener />);
+      cortar();
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toContainElement(screen.getByRole("alert"));
+      expect(screen.getByRole("alert")).toHaveTextContent(AVISO);
+      off();
+    });
+
+    it("sin cambios pendientes muestra solo el mensaje de permisos", () => {
+      const off = registerUnsavedWorkSource(() => false);
+      render(<SessionExpiredListener />);
+      cortar();
+      expect(screen.getByRole("dialog")).not.toHaveTextContent("cambios sin guardar");
+      expect(screen.queryByRole("alert")).toBeNull();
+      off();
+    });
+
+    it("el corte no espera a que guarde: la ventana aparece sin ninguna acción y la fuente solo se consulta", () => {
+      const fuente = vi.fn(() => true);
+      const off = registerUnsavedWorkSource(fuente);
+      render(<SessionExpiredListener />);
+      cortar();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(fuente).toHaveBeenCalled();
+      off();
+    });
+
+    it("una fuente que falla o ninguna fuente registrada no rompe el corte", () => {
+      const off = registerUnsavedWorkSource(() => {
+        throw new Error("x");
+      });
+      render(<SessionExpiredListener />);
+      cortar();
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+      off();
+    });
+
+    it("un motivo distinto al de permisos no muestra el aviso", () => {
+      const off = registerUnsavedWorkSource(() => true);
+      render(<SessionExpiredListener />);
+      act(() => {
+        window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+      });
+      expect(screen.queryByRole("alert")).toBeNull();
+      off();
+    });
   });
 });
