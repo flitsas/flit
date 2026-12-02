@@ -67,11 +67,11 @@ public sealed class GetTrackingPdfContentHandler(
         var rows = movimientos
             .Select(m => new TrackingPdfRow(
                 TrackingPdfTexto.Categoria(m.Campo),
-                TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo),
+                TrackingPdfSaneo.Limpio(TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo))!,
                 m.ChangedAt,
-                m.ChangedByName,
-                m.ChangedByCompania,
-                m.Motivo,
+                TrackingPdfSaneo.Limpio(m.ChangedByName),
+                TrackingPdfSaneo.Limpio(m.ChangedByCompania),
+                TrackingPdfSaneo.Limpio(m.Motivo),
                 m.Campo == "reasignacion_gestor"
                     ? NuevoGestor(reasignaciones, m.ChangedAt) ?? responsable
                     : responsable))

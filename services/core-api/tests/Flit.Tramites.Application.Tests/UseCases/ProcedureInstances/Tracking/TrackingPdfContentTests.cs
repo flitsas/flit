@@ -135,6 +135,26 @@ public sealed class TrackingPdfContentTests
     }
 
     [Fact]
+    public async Task MotivoYEtiqueta_SeSanean_ConLasPalabrasProhibidas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var estado = new ProcedureInstanceStatusHistoryEntry(
+            Guid.NewGuid(), "a", "b", T0, GestorId, "Ana", "Rechazo por validación manual de Kyverum simulado (migración V1) del proveedor");
+        var dato = new ProcedureInstanceModificacionEntry(
+            Guid.NewGuid(), "Etiqueta manual", "x", "proveedor", "migrado", T0.AddMinutes(1), GestorId, "Ana", "Empresa");
+        Paginar([estado], [dato]);
+        _repo.GetByIdWithDetailsAsync(InstanceId, TenantId, Arg.Any<CancellationToken>()).Returns(Instancia());
+        _repo.GetUserDisplayNamesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<Guid, string>());
+        _repo.GetTenantNamesAsync(Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<Guid, string>());
+
+        var (content, _) = await Handler().HandleAsync(InstanceId, TenantId, ct);
+
+        var texto = string.Join("\n", content!.Rows.SelectMany(r => new[] { r.Detalle, r.Motivo }));
+        foreach (var p in TrackingPdfSaneo.PalabrasProhibidas)
+            texto.Should().NotContainEquivalentOf(p);
+    }
+
+    [Fact]
     public async Task OtroTenantOFueraDeAlcance_NoSeGeneraContenido()
     {
         var ct = TestContext.Current.CancellationToken;
