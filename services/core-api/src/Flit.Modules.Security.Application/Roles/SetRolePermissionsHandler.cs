@@ -1,9 +1,10 @@
+using Flit.Modules.Security.Application.PermissionOverrides;
 using Flit.Modules.Security.Domain.PermissionOverrides;
 using Flit.Modules.Security.Domain.Roles;
 
 namespace Flit.Modules.Security.Application.Roles;
 
-public sealed class SetRolePermissionsHandler(IRoleRepository repository)
+public sealed class SetRolePermissionsHandler(IRoleRepository repository, SessionCutoffCoordinator? sessionCutoff = null)
 {
     public async Task<RoleDetail> HandleAsync(SetRolePermissionsCommand command, CancellationToken ct)
     {
@@ -34,7 +35,11 @@ public sealed class SetRolePermissionsHandler(IRoleRepository repository)
                 throw new RolePermissionProductMismatchException();
         }
 
+        // HU #14827: personas del rol cuyo conjunto efectivo cambia (se pierde o se gana un permiso) pierden la sesión.
+        var before = sessionCutoff is null ? null : await sessionCutoff.CaptureRoleUsersAsync(command.RoleId, ct);
         await repository.SetPermissionsAsync(command.RoleId, permissionIds, ct);
+        if (sessionCutoff is not null && before is not null)
+            await sessionCutoff.CutIfChangedAsync(before, await sessionCutoff.CaptureRoleUsersAsync(command.RoleId, ct), command.EditorUserId, ct);
 
         var updated = await repository.GetByIdAsync(command.RoleId, ct);
         return updated!;

@@ -74,13 +74,16 @@ internal static class SecurityRolesEndpoints
         group.MapPut("/roles/{id:guid}/permissions", async (
             Guid id,
             SetPermissionsRequest request,
+            System.Security.Claims.ClaimsPrincipal caller,
             SetRolePermissionsHandler handler,
             CancellationToken ct) =>
         {
             try
             {
                 var detail = await handler.HandleAsync(
-                    new SetRolePermissionsCommand(id, request.PermissionIds),
+                    new SetRolePermissionsCommand(
+                        id, request.PermissionIds,
+                        Guid.TryParse(caller.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? caller.FindFirst("sub")?.Value, out var editorId) ? editorId : null),
                     ct);
                 return Results.Ok(detail);
             }
