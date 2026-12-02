@@ -78,15 +78,16 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
     // ── Cobertura: el mapa es el inventario del Anexo y apunta a rutas reales ──────────────────
 
     [Fact]
-    public void Mapa_Tiene93RutasConElConteoDelAnexoPorSlug()
+    public void Mapa_Tiene94RutasConElConteoDelAnexoPorSlug()
     {
         // 90 del Anexo A + 2 de la invitación masiva OT (Feature #14420, HU #14425): plantilla y carga, ambas ot.usuarios.manage.
         // + 1 de Reportes: trámites por cliente corporativo del Inicio del organismo (rediseño 2026-11-17).
-        OtPermissionMap.BySignature.Should().HaveCount(93);
+        // + 1 de Trámites: PDF del tracking del trámite (Épica #14781).
+        OtPermissionMap.BySignature.Should().HaveCount(94);
         OtPermissionMap.BySignature.GroupBy(kv => kv.Value).ToDictionary(g => g.Key, g => g.Count()).Should().BeEquivalentTo(
             new Dictionary<string, int>
             {
-                [OtPermissionMap.Tramites] = 29, [OtPermissionMap.Reportes] = 24, [OtPermissionMap.Mandatos] = 11,
+                [OtPermissionMap.Tramites] = 30, [OtPermissionMap.Reportes] = 24, [OtPermissionMap.Mandatos] = 11,
                 [OtPermissionMap.Mandatarios] = 11, [OtPermissionMap.Usuarios] = 8, [OtPermissionMap.Improntas] = 4,
                 [OtPermissionMap.Integracion] = 4, [OtPermissionMap.Documentos] = 2,
             });
@@ -116,8 +117,8 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
                 a.Policy == AdminAuthorization.OtModulePolicy || a.Policy == AdminAuthorization.OtAdminOrSuperAdminPolicy))
             .Select(r => r.Firma).Distinct().ToList();
         // 123 + las 2 de la invitación masiva OT (HU #14425) + las 3 del alcance de clientes por usuario
-        // (client-companies y GET/PUT client-scope) + clientes-por-familia del Inicio OT.
-        conPolicyOt.Should().HaveCount(129);
+        // (client-companies y GET/PUT client-scope) + clientes-por-familia del Inicio OT + el PDF del tracking (Épica #14781).
+        conPolicyOt.Should().HaveCount(130);
         // Las 33 del Anexo A + las 3 del alcance de clientes: son solo del Admin OT y del Super Admin aunque el Gestor
         // tenga «Usuarios» delegado, así que no llevan slug (un slug las abriría a quien lo tenga). clientes-por-familia
         // sí lleva slug (Reportes), así que no suma aquí.
