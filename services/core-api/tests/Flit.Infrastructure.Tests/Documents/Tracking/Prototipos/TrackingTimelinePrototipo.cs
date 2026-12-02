@@ -52,6 +52,8 @@ public static class TrackingTimelinePrototipo
     private const float TopeEnsureA = 230f;
     private const float TopeEnsureB = 120f;
 
+    private const float EtiquetaEnLinea = 84f; // 112 px
+
     private const float AnchoRiel = 24f;     // columna del riel
     private const float CentroRiel = 8f;     // x del riel y del punto
     private const float PuntoY = 9f;         // centro del punto desde el borde superior de la tarjeta
@@ -69,7 +71,7 @@ public static class TrackingTimelinePrototipo
 
     /// <summary>Tarjeta ya con el texto saneado (lo que se imprime).</summary>
     public sealed record Tarjeta(
-        string Titulo, string Detalle, string Quien, string Compania, string Fecha, string? Motivo,
+        string Titulo, string Detalle, string? Quien, string? Compania, string Fecha, string? Motivo,
         string? Responsable, bool EsDocumento, string? Archivo, bool Vigente);
 
     public static byte[] Generate(TrackingPdfContent content, VarianteTracking variante)
@@ -137,9 +139,13 @@ public static class TrackingTimelinePrototipo
             switch (r.Tipo)
             {
                 case "estado":
-                    titulo = "Estado";
-                    detalle = detalleCrudo;
+                {
+                    // En pantalla el título es el ESTADO NUEVO y el detalle «X desde Y» (si no hay anterior, solo el estado).
+                    var flecha = detalleCrudo.IndexOf(" → ", StringComparison.Ordinal);
+                    titulo = flecha > 0 ? detalleCrudo[(flecha + 3)..] : detalleCrudo;
+                    detalle = flecha > 0 ? $"{titulo} desde {detalleCrudo[..flecha]}" : titulo;
                     break;
+                }
                 case "documento":
                     titulo = corte > 0 ? detalleCrudo[..corte] : "Documento";
                     detalle = corte > 0 ? detalleCrudo[(corte + 2)..] : detalleCrudo;
@@ -157,8 +163,8 @@ public static class TrackingTimelinePrototipo
             lista.Add(new Tarjeta(
                 TrackingPdfSaneo.Limpio(titulo) ?? "",
                 TrackingPdfSaneo.Limpio(detalle) ?? "",
-                Vacio(r.Quien),
-                Vacio(r.CompaniaActor),
+                Presente(r.Quien),
+                Presente(r.CompaniaActor),
                 FlitDocumentDate.Format(r.Fecha),
                 string.IsNullOrWhiteSpace(r.Motivo) ? null : TrackingPdfSaneo.Limpio(r.Motivo),
                 responsable,
@@ -170,7 +176,9 @@ public static class TrackingTimelinePrototipo
         return lista;
     }
 
-    private static string Vacio(string? v) => string.IsNullOrWhiteSpace(v) ? TrackingPdfGenerator.Vacio : v;
+    /// <summary>Un campo sin dato (vacío o «—») no se pinta en las tarjetas; el anexo sí conserva los «—».</summary>
+    private static string? Presente(string? v) =>
+        string.IsNullOrWhiteSpace(v) || v == TrackingPdfGenerator.Vacio ? null : v;
 
     // ── Ficha ──────────────────────────────────────────────────────────────
 
@@ -206,6 +214,14 @@ public static class TrackingTimelinePrototipo
                 .FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(Tinta));
         });
 
+    /// <summary>Dato en línea como en pantalla: etiqueta a la izquierda (columna fija ~112 px, 60 % de opacidad) y valor a la derecha.</summary>
+    private static void CampoEnLinea(IContainer c, string etiqueta, string valor) =>
+        c.Row(r =>
+        {
+            r.ConstantItem(EtiquetaEnLinea).Text(etiqueta).FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(EtiquetaTenue));
+            r.RelativeItem().Text(valor).FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(Tinta));
+        });
+
     // ── Variante A / C: tarjeta completa ───────────────────────────────────
 
     private static void FilaCompleta(IContainer c, Tarjeta t, bool primera, bool ultima)
@@ -214,37 +230,46 @@ public static class TrackingTimelinePrototipo
         c.EnsureSpace(estimado).Layers(l =>
         {
             l.Layer().Svg(s => FilaSvg(s.Width, s.Height, primera, ultima, t.Vigente, SeparacionA));
-            l.PrimaryLayer().PaddingLeft(AnchoRiel).PaddingBottom(SeparacionA).Padding(10).Column(col =>
+            l.PrimaryLayer().PaddingLeft(AnchoRiel).PaddingTop(primera ? 0 : SeparacionA).Padding(10).Column(col =>
             {
-                col.Spacing(5);
+                col.Spacing(4);
                 col.Item().Row(r =>
                 {
                     r.RelativeItem().AlignMiddle().Text(t.Titulo).FontSize(Texto).Bold().FontColor(Color.FromHex(Azul));
                     if (t.Vigente)
                         r.AutoItem().Element(Vigente);
                 });
+                if (t.Quien is not null || t.Compania is not null)
+                    col.Item().Row(r =>
+                    {
+                        r.Spacing(18);
+                        r.RelativeItem().Element(x =>
+                        {
+                            if (t.Quien is not null)
+                                CampoEnLinea(x, "Gestor", t.Quien);
+                        });
+                        r.RelativeItem().Element(x =>
+                        {
+                            if (t.Compania is not null)
+                                CampoEnLinea(x, "Empresa", t.Compania);
+                        });
+                    });
                 col.Item().Row(r =>
                 {
                     r.Spacing(18);
-                    r.RelativeItem().Element(x => Campo(x, "Gestor", t.Quien));
-                    r.RelativeItem().Element(x => Campo(x, "Empresa", t.Compania));
-                });
-                col.Item().Row(r =>
-                {
-                    r.Spacing(18);
-                    r.RelativeItem().Element(x => Campo(x, "Fecha y hora", t.Fecha));
+                    r.RelativeItem().Element(x => CampoEnLinea(x, "Fecha y hora", t.Fecha));
                     r.RelativeItem().Element(x =>
                     {
                         if (t.Responsable is not null)
-                            Campo(x, "Responsable", t.Responsable);
+                            CampoEnLinea(x, "Responsable", t.Responsable);
                     });
                 });
                 if (t.EsDocumento)
                     col.Item().Element(x => BloqueDocumento(x, t.Archivo));
                 else if (!string.IsNullOrWhiteSpace(t.Detalle))
-                    col.Item().Element(x => Campo(x, "Detalle", t.Detalle));
+                    col.Item().Element(x => CampoEnLinea(x, "Detalle", t.Detalle));
                 if (t.Motivo is not null)
-                    col.Item().Element(x => Campo(x, "Observación", t.Motivo));
+                    col.Item().Element(x => CampoEnLinea(x, "Observación", t.Motivo));
             });
         });
     }
@@ -277,7 +302,7 @@ public static class TrackingTimelinePrototipo
         c.EnsureSpace(estimado).Layers(l =>
         {
             l.Layer().Svg(s => FilaSvg(s.Width, s.Height, primera, ultima, t.Vigente, SeparacionB));
-            l.PrimaryLayer().PaddingLeft(AnchoRiel).PaddingBottom(SeparacionB).PaddingHorizontal(8).PaddingVertical(6).Column(col =>
+            l.PrimaryLayer().PaddingLeft(AnchoRiel).PaddingTop(primera ? 0 : SeparacionB).PaddingHorizontal(8).PaddingVertical(6).Column(col =>
             {
                 col.Spacing(2);
                 col.Item().Row(r =>
@@ -287,10 +312,15 @@ public static class TrackingTimelinePrototipo
                         r.AutoItem().PaddingRight(6).Element(Vigente);
                     r.AutoItem().AlignMiddle().Text(t.Fecha).FontSize(8).FontColor(Color.FromHex(Muted));
                 });
-                var partes = new List<string> { t.Quien, t.Compania };
+                var partes = new List<string>();
+                if (t.Quien is not null)
+                    partes.Add(t.Quien);
+                if (t.Compania is not null)
+                    partes.Add(t.Compania);
                 if (t.Responsable is not null)
                     partes.Add($"Resp.: {t.Responsable}");
-                col.Item().Text(string.Join(" · ", partes)).FontSize(8).FontColor(Color.FromHex(EtiquetaTenue));
+                if (partes.Count > 0)
+                    col.Item().Text(string.Join(" · ", partes)).FontSize(8).FontColor(Color.FromHex(EtiquetaTenue));
                 if (!string.IsNullOrWhiteSpace(t.Detalle))
                     col.Item().Text(t.Detalle).FontSize(8.5f).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(t.EsDocumento ? Azul : Tinta));
                 if (t.Motivo is not null)
@@ -336,10 +366,61 @@ public static class TrackingTimelinePrototipo
                         .Padding(2).Text(x => x.Span(label).FontSize(6.5f).Bold());
             });
             foreach (var fila in filas)
-                foreach (var celda in fila)
-                    t.Cell().Border(0.5f).BorderColor(Color.FromHex(Hairline)).Padding(2)
-                        .Text(celda).FontSize(6.5f).FontColor(Color.FromHex(Tinta));
+                FilaDeTabla(t, fila);
         });
+    }
+
+    /// <summary>
+    /// Una fila de la tabla que NO se parte entre páginas (ShowEntire por celda). Si alguna celda es tan larga que no cabría ni
+    /// en una página (motivo de decenas de líneas), la fila se deja partir: ShowEntire en un elemento más alto que la página
+    /// lanza DocumentLayoutException.
+    /// </summary>
+    private static void FilaDeTabla(TableDescriptor t, IReadOnlyList<string> fila)
+    {
+        var entera = fila.All(celda => celda.Length <= MaxCaracteresCeldaEntera);
+        foreach (var celda in fila)
+        {
+            IContainer c = t.Cell().Border(0.5f).BorderColor(Color.FromHex(Hairline)).Padding(2);
+            if (entera)
+                c = c.ShowEntire();
+            c.Text(celda).FontSize(6.5f).FontColor(Color.FromHex(Tinta));
+        }
+    }
+
+    private const int MaxCaracteresCeldaEntera = 600;
+
+    /// <summary>
+    /// «Hoy» con la corrección del anexo (filas que no se parten entre páginas) para comparar en justicia. Es la misma tabla del
+    /// generador de producción; NO lo reemplaza ni lo modifica.
+    /// </summary>
+    public static byte[] GenerateHoyConFilasEnteras(TrackingPdfContent content)
+    {
+        var cabecera = TrackingPdfGenerator.Cabecera(content, DateTimeOffset.UtcNow);
+        return Document.Create(doc => doc.Page(page =>
+        {
+            TabularReportPdfGenerator.ConfigurePage(page, landscape: true, header =>
+            {
+                header.Item().Text(t => t.Span("Trámites").FontSize(9).FontColor(Color.FromHex(Muted)));
+                header.Item().Text(t => t.Span(cabecera[0]).Bold().FontSize(15));
+                header.Item().Text(t => t.Span(cabecera[1]).FontSize(9).FontColor(Color.FromHex(Muted)));
+            }, footer => footer.Span($"Radicado {content.Header.Radicado}"));
+            page.Content().PaddingHorizontal(FlitDocumentTheme.MarginCm, Unit.Centimetre).PaddingVertical(8).Table(t =>
+            {
+                t.ColumnsDefinition(c =>
+                {
+                    foreach (var w in AnchosAnexo)
+                        c.RelativeColumn(w);
+                });
+                t.Header(hd =>
+                {
+                    foreach (var label in TrackingPdfGenerator.Headers)
+                        hd.Cell().Background(Color.FromHex(Track)).Border(0.5f).BorderColor(Color.FromHex(Hairline))
+                            .Padding(2).Text(x => x.Span(label).FontSize(6.5f).Bold());
+                });
+                foreach (var fila in TrackingPdfGenerator.Tabla(content))
+                    FilaDeTabla(t, fila);
+            });
+        })).GeneratePdf();
     }
 
     // ── Estimación de alto (para EnsureSpace) ──────────────────────────────
@@ -383,15 +464,18 @@ public static class TrackingTimelinePrototipo
     /// </summary>
     internal static string FilaSvg(float w, float h, bool primera, bool ultima, bool vigente, float separacion)
     {
-        var alto = Math.Max(0, h - separacion);
-        var puntoY = Math.Min(PuntoY, Math.Max(RadioPunto, alto / 2));
+        // La separación va ARRIBA de cada tarjeta (salvo la primera): el riel la cruza para unir con la tarjeta anterior y no
+        // queda un tramo suelto al pie de la página.
+        var top = primera ? 0 : separacion;
+        var alto = Math.Max(0, h - top);
+        var puntoY = top + Math.Min(PuntoY, Math.Max(RadioPunto, alto / 2));
         var y0 = primera ? puntoY : 0;
         var y1 = ultima ? puntoY : h;
         var color = vigente ? Turquesa : Azul;
         var halo = vigente ? Turquesa : AzulHalo;
         var opacidad = vigente ? "0.25" : "0.10";
         var cuerpo = $"<line x1=\"{N(CentroRiel)}\" y1=\"{N(y0)}\" x2=\"{N(CentroRiel)}\" y2=\"{N(y1)}\" stroke=\"{Riel}\" stroke-width=\"0.75\"/>"
-            + $"<rect x=\"{N(AnchoRiel)}\" y=\"0.4\" width=\"{N(Math.Max(0, w - AnchoRiel - 0.4f))}\" height=\"{N(Math.Max(0, alto - 0.8f))}\" rx=\"{N(RadioTarjeta)}\" fill=\"#FFFFFF\" stroke=\"{Riel}\" stroke-width=\"0.75\"/>"
+            + $"<rect x=\"{N(AnchoRiel)}\" y=\"{N(top + 0.4f)}\" width=\"{N(Math.Max(0, w - AnchoRiel - 0.4f))}\" height=\"{N(Math.Max(0, alto - 0.8f))}\" rx=\"{N(RadioTarjeta)}\" fill=\"#FFFFFF\" stroke=\"{Riel}\" stroke-width=\"0.75\"/>"
             + $"<circle cx=\"{N(CentroRiel)}\" cy=\"{N(puntoY)}\" r=\"{N(RadioHalo)}\" fill=\"{halo}\" fill-opacity=\"{opacidad}\"/>"
             + $"<circle cx=\"{N(CentroRiel)}\" cy=\"{N(puntoY)}\" r=\"{N(RadioPunto)}\" fill=\"{color}\"/>";
         return Envolver(w, h, cuerpo);

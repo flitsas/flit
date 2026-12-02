@@ -93,6 +93,39 @@ public sealed class TrackingTimelinePrototipoTests
     }
 
     [Fact]
+    public void TarjetaDeEstado_TituloEsElEstadoNuevo_YDetalleDiceDesde()
+    {
+        var contenido = new TrackingPdfContent(
+            "Tracking del trámite", Ficha,
+            [
+                new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "", "borrador"), T0, "Ana", "Empresa", null, "Ana Gestora"),
+                new TrackingPdfRow("estado", TrackingPdfTexto.Descripcion("Estado", "estado", "preparado", "preasignacion"), T0.AddMinutes(1), "Ana", "Empresa", null, "Ana Gestora"),
+                new TrackingPdfRow("evento", "Placa: AAA111 → BBB222", T0.AddMinutes(2), "Ana", "Empresa", null, "Ana Gestora"),
+            ]);
+
+        var t = TrackingTimelinePrototipo.Tarjetas(contenido);
+
+        (t[0].Titulo, t[0].Detalle).Should().Be(("Borrador", "Borrador"));
+        (t[1].Titulo, t[1].Detalle).Should().Be(("Preasignación", "Preasignación desde Preparado"));
+        (t[2].Titulo, t[2].Detalle).Should().Be(("Placa", "AAA111 → BBB222"));
+    }
+
+    [Fact]
+    public void CamposVacios_NoSePintan_EnLasTarjetas_PeroElAnexoConservaLosGuiones()
+    {
+        var contenido = new TrackingPdfContent(
+            "Trazabilidad de identidad", Ficha,
+            [new TrackingPdfRow("evento", "Envío de la validación: OK", T0, "—", "—", null, null)]);
+
+        var t = TrackingTimelinePrototipo.Tarjetas(contenido).Single();
+
+        t.Quien.Should().BeNull();
+        t.Compania.Should().BeNull();
+        t.Motivo.Should().BeNull();
+        TrackingPdfGenerator.Tabla(contenido).Single().Should().Contain("—");
+    }
+
+    [Fact]
     public void Tarjetas_SaneanElTextoLibre_YDejanIntactosLosNombres()
     {
         var contenido = new TrackingPdfContent(
@@ -163,6 +196,7 @@ public sealed class TrackingTimelinePrototipoTests
         foreach (var (nombre, contenido) in casos)
         {
             File.WriteAllBytes(Path.Combine(dir, $"hoy-{nombre}.pdf"), hoy.Generate(contenido));
+            File.WriteAllBytes(Path.Combine(dir, $"hoyfe-{nombre}.pdf"), TrackingTimelinePrototipo.GenerateHoyConFilasEnteras(contenido));
             foreach (var v in Variantes)
                 File.WriteAllBytes(Path.Combine(dir, $"{v.ToString().ToLowerInvariant()}-{nombre}.pdf"), TrackingTimelinePrototipo.Generate(contenido, v));
         }
@@ -172,7 +206,8 @@ public sealed class TrackingTimelinePrototipoTests
         var memoriaAntes = GC.GetTotalMemory(true);
         foreach (var (nombre, gen) in new (string, Func<TrackingPdfContent, byte[]>)[]
         {
-            ("Hoy", c => hoy.Generate(c)),
+            ("Hoy (producción)", c => hoy.Generate(c)),
+            ("Hoy con filas enteras", c => TrackingTimelinePrototipo.GenerateHoyConFilasEnteras(c)),
             ("A", c => TrackingTimelinePrototipo.Generate(c, VarianteTracking.A)),
             ("B", c => TrackingTimelinePrototipo.Generate(c, VarianteTracking.B)),
             ("C", c => TrackingTimelinePrototipo.Generate(c, VarianteTracking.C)),
