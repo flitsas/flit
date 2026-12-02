@@ -551,6 +551,27 @@ async function downloadBinary(
   return { blob, filename: filename || fallbackFilename, mimetype };
 }
 
+/**
+ * GET de un PDF generado por el servidor (tracking del trámite, trazabilidad de identidad). A diferencia de
+ * `downloadBinary`, el mensaje del error es el `detail` del ProblemDetails tal cual (los textos H-1/H-2
+ * del contrato llegan listos para el usuario) y, sin cuerpo JSON, un texto amable: nunca el HTML de un gateway.
+ */
+async function downloadPdfBinary(
+  path: string,
+  headers: HeadersInit,
+  fallbackFilename: string,
+): Promise<{ blob: Blob; filename: string; mimetype: string }> {
+  const res = await fetch(apiUrl(path), { headers });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new TramitesApiError(res.status, problemMessage(res, body), parseProblem(body));
+  }
+  const blob = await res.blob();
+  const mimetype = res.headers.get('content-type') ?? 'application/pdf';
+  const filename = parseContentDispositionFilename(res.headers.get('content-disposition'));
+  return { blob, filename: filename || fallbackFilename, mimetype };
+}
+
 // Exportado para que otros clientes del mismo dominio (p. ej. lib/api/ui-preferences.ts)
 // reutilicen el mismo manejo de errores/JSON en vez de reimplementarlo.
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1724,6 +1745,36 @@ export const tramitesClient = {
       `/api/v1/tramites/network/instances/${instanceId}/attachments/${attachmentId}/download`,
       authOnlyHeader(),
       fallbackFilename || attachmentId,
+    ),
+
+  /**
+   * Épica #14781 — PDF del tracking del trámite, con las mismas filas que la línea de tiempo.
+   * `GET /api/v1/tramites/instances/{id}/tracking/pdf`. Manda `X-Tenant-Id` (`tenantHeader`) para que el
+   * SuperAdmin descargue el de la compañía dueña; sin él el servidor respondería 404 de alcance.
+   */
+  downloadTrackingPdf: (
+    instanceId: string,
+    tenantId?: string,
+    fallbackFilename?: string,
+  ): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadPdfBinary(
+      `/api/v1/tramites/instances/${instanceId}/tracking/pdf`,
+      tenantHeader(tenantId),
+      fallbackFilename || `tracking-${instanceId}.pdf`,
+    ),
+
+  /**
+   * Épica #14781 — PDF de la trazabilidad de identidad de una validación (la misma bitácora que
+   * `getBiometricAuditByValidation`). `GET /api/v1/tramites/biometric-validations/{id}/audit/pdf`.
+   */
+  downloadIdentityAuditPdf: (
+    validationId: string,
+    tenantId?: string,
+  ): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadPdfBinary(
+      `/api/v1/tramites/biometric-validations/${validationId}/audit/pdf`,
+      tenantHeader(tenantId),
+      `trazabilidad-identidad-${validationId}.pdf`,
     ),
 
   // GET URL presignada de previsualización inline (ADR-0029). TTL ~10 min.

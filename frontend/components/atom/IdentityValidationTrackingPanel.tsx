@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { BotonDescargarPdf } from '@/components/atom/BotonDescargarPdf';
+import { guardarBlob } from '@/lib/guardar-blob';
 import { Icono } from "@flit/ui/Icono";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import type { IdentityAuditEvent } from '@/lib/api/types/procedure-runtime';
@@ -378,6 +380,17 @@ export function IdentityValidationTrackingPanel({
                 totalCount: filas.length,
                 onPageChange: pg.setPage,
                 onPageSizeChange: pg.setPageSize,
+              }}
+            />
+          )}
+          {/* Épica #14781 — mismo origen que la bitácora; sin descarga si falló al cargar o es de la red. */}
+          {events && events.length > 0 && !error && !network && (
+            <BotonDescargarPdf
+              ariaLabel="Descargar PDF de la trazabilidad de identidad"
+              onDescargar={async () => {
+                const { blob, filename } = await tramitesClient.downloadIdentityAuditPdf(validationId, tenantId ?? undefined);
+                guardarBlob(blob, filename);
+                return filename;
               }}
             />
           )}
