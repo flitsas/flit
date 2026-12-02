@@ -32,6 +32,9 @@ public static class Modulos
         services.AddScoped<Catalogos.RemapeoOrganismos>();
         services.AddScoped<Comparendos.Timeline>();
         services.AddScoped<Comparendos.AccesoComparendo>();
+        // PDF de seguimiento del comparendo (Feature B, HU 1): generador sin estado y el servicio que lee con el acceso de la pantalla.
+        services.AddSingleton<Infraestructura.Pdf.Seguimiento.ISeguimientoPdfGenerador, Infraestructura.Pdf.Seguimiento.SeguimientoPdfGenerador>();
+        services.AddScoped<Comparendos.Seguimiento.SeguimientoPdfServicio>();
         services.AddScoped<Bandeja.ConsultaBandeja>();
         services.AddScoped<Configuracion.ResolutorRepresentante>();
         services.AddScoped<Configuracion.PermisosOt>();
@@ -194,6 +197,7 @@ public static class Modulos
         Ingesta.AlertasYLogEndpoints.Map(api);
         Bandeja.BandejaEndpoints.Map(api);
         Comparendos.DetalleEndpoints.Map(api);
+        Comparendos.Seguimiento.SeguimientoPdfEndpoints.Map(api);
         Configuracion.EmpresasEndpoints.Map(api);
         Configuracion.TipologiasEndpoints.Map(api);
         Configuracion.RepresentantesEndpoints.Map(api);

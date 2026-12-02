@@ -93,7 +93,7 @@ public static partial class HtmlAPdf
         t.TotalPages();
     });
 
-    private static void Inicializar()
+    internal static void Inicializar()
     {
         if (Interlocked.Exchange(ref _fuentes, 1) != 0)
             return;
