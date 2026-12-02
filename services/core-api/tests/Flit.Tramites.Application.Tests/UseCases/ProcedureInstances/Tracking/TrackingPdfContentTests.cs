@@ -131,6 +131,7 @@ public sealed class TrackingPdfContentTests
         content.Rows.Select(r => r.Fecha).Should().BeInAscendingOrder();
         content.Rows.Should().OnlyContain(r => r.Responsable == "Ana Gestora");
         content.Rows[1].Detalle.Should().Be("E0 → E1");
+        content.Rows.Should().OnlyContain(r => r.Tipo == "estado");
     }
 
     [Fact]
@@ -187,7 +188,7 @@ public sealed class TrackingPdfContentTests
 
         var (content, _) = await Handler().HandleAsync(InstanceId, TenantId, ct);
 
-        content!.Rows.Single(r => r.Tipo == "Reasignación de gestor").Responsable.Should().Be("Beto Nuevo");
-        content.Rows.Where(r => r.Tipo != "Reasignación de gestor").Should().OnlyContain(r => r.Responsable == "Ana Gestora");
+        content!.Rows.Single(r => r.Detalle.StartsWith("Reasignación de gestor")).Responsable.Should().Be("Beto Nuevo");
+        content.Rows.Where(r => !r.Detalle.StartsWith("Reasignación de gestor")).Should().OnlyContain(r => r.Responsable == "Ana Gestora");
     }
 }

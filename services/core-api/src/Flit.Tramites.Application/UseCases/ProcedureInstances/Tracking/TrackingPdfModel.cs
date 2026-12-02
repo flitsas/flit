@@ -37,6 +37,19 @@ public static class TrackingPdfMensajes
 /// <summary>Redacción común de las filas (gestor y OT comparten la misma lectura).</summary>
 public static class TrackingPdfTexto
 {
+    /// <summary>Tipo de movimiento del PDF: estado | evento | documento.</summary>
+    public static string Categoria(string campo) =>
+        campo == "estado" ? "estado" : campo == "documento_admin" ? "documento" : "evento";
+
+    /// <summary>Descripción de la fila: los estados van como «De → a»; el resto lleva su etiqueta delante.</summary>
+    public static string Descripcion(string etiqueta, string campo, string anterior, string nuevo)
+    {
+        var cambio = Detalle(campo, anterior, nuevo);
+        if (campo == "estado" || string.IsNullOrWhiteSpace(etiqueta) || cambio == etiqueta)
+            return cambio;
+        return cambio.Length == 0 ? etiqueta : $"{etiqueta}: {cambio}";
+    }
+
     /// <summary>«De → a» cuando hay valor previo; si no, solo el nuevo. Los estados se muestran legibles.</summary>
     public static string Detalle(string campo, string anterior, string nuevo)
     {

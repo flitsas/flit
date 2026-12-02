@@ -73,7 +73,8 @@ public sealed class IdentityTrackingPdfContentTests
         var (content, _) = await Generar([Evento("webhook_applied", 5), Evento("send", 1), Evento("send_response", 2)]);
 
         content!.Rows.Select(r => r.Fecha).Should().BeInAscendingOrder();
-        content.Rows.Select(r => r.Tipo).Should().Equal("Envío de la validación", "Respuesta de la validación", "Resultado aplicado");
+        content.Rows.Select(r => r.Detalle.Split(':')[0]).Should().Equal("Envío de la validación", "Respuesta de la validación", "Resultado aplicado");
+        content.Rows.Should().OnlyContain(r => r.Tipo == "evento");
     }
 
     [Fact]

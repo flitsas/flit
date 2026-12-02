@@ -29,7 +29,12 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
     public const string SinMovimientos = "Sin movimientos";
 
     private static readonly string[] Headers =
-        ["Fecha y hora", "Tipo de movimiento", "Cambio", "Quién", "Compañía del actor", "Motivo / causa", "Responsable"];
+    [
+        "Radicado", "Placa", "Cliente / compañía", "OT", "Tipo de movimiento", "De → a / descripción",
+        "Fecha y hora", "Quién", "Compañía del actor", "Motivo / causa", "Responsable",
+    ];
+
+    private const string Vacio = "—";
 
     static TrackingPdfGenerator()
     {
@@ -49,66 +54,56 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
                 {
                     header.Item().Text(t => t.Span("Trámites").FontSize(9).FontColor(Color.FromHex(Muted)));
                     header.Item().Text(t => t.Span(content.Titulo).Bold().FontSize(15));
-                    header.Item().Text(t => t.Span(Resumen(h)).FontSize(9).FontColor(Color.FromHex(Muted)));
+                    header.Item().Text(t => t.Span($"Radicado {h.Radicado}  ·  Generado: {FlitDocumentDate.Format(DateTimeOffset.UtcNow)}")
+                        .FontSize(9).FontColor(Color.FromHex(Muted)));
                 }, footer => footer.Span($"Radicado {h.Radicado}"));
 
-                page.Content().PaddingHorizontal(FlitDocumentTheme.MarginCm, Unit.Centimetre).PaddingVertical(8).Column(col =>
+                page.Content().PaddingHorizontal(FlitDocumentTheme.MarginCm, Unit.Centimetre).PaddingVertical(8).Table(t =>
                 {
-                    col.Spacing(10);
+                    t.ColumnsDefinition(c =>
+                    {
+                        foreach (var w in new[] { 1.1f, 0.8f, 1.3f, 1.2f, 1.3f, 2.0f, 1.1f, 1.2f, 1.2f, 1.4f, 1.2f })
+                            c.RelativeColumn(w);
+                    });
+                    t.Header(hd =>
+                    {
+                        foreach (var label in Headers)
+                            hd.Cell().Background(Color.FromHex(Track)).Border(0.5f).BorderColor(Color.FromHex(Hairline))
+                                .Padding(2).Text(x => x.Span(label).FontSize(6.5f).Bold());
+                    });
+
                     if (content.Rows.Count == 0)
                     {
-                        col.Item().Text(t => t.Span(SinMovimientos).Bold().FontSize(11));
-                        col.Item().Text($"Radicado: {h.Radicado}" + (h.Identificacion is null ? "" : $" · Identificación: {h.Identificacion}"))
-                            .FontColor(Color.FromHex(Muted));
+                        // Sin movimientos: una sola fila con la identificación y la descripción; no es un error.
+                        Fila(t, h, Vacio, SinMovimientos, Vacio, null, null, null, null);
                         return;
                     }
 
-                    col.Item().Table(t =>
-                    {
-                        t.ColumnsDefinition(c =>
-                        {
-                            c.RelativeColumn(1.2f);
-                            c.RelativeColumn(1.5f);
-                            c.RelativeColumn(2.2f);
-                            c.RelativeColumn(1.4f);
-                            c.RelativeColumn(1.4f);
-                            c.RelativeColumn(2f);
-                            c.RelativeColumn(1.3f);
-                        });
-                        t.Header(hd =>
-                        {
-                            foreach (var label in Headers)
-                                hd.Cell().Background(Color.FromHex(Track)).Border(0.5f).BorderColor(Color.FromHex(Hairline))
-                                    .Padding(3).Text(x => x.Span(label).FontSize(8).Bold());
-                        });
-                        foreach (var r in content.Rows)
-                        {
-                            Td(t, FlitDocumentDate.Format(r.Fecha));
-                            Td(t, r.Tipo);
-                            Td(t, r.Detalle);
-                            Td(t, r.Quien);
-                            Td(t, r.CompaniaActor);
-                            Td(t, r.Motivo);
-                            Td(t, r.Responsable);
-                        }
-                    });
+                    foreach (var r in content.Rows)
+                        Fila(t, h, r.Tipo, r.Detalle, FlitDocumentDate.Format(r.Fecha), r.Quien, r.CompaniaActor, r.Motivo, r.Responsable);
                 });
             });
         }).GeneratePdf();
     }
 
-    private static string Resumen(TrackingPdfHeader h)
+    private static void Fila(
+        TableDescriptor t, TrackingPdfHeader h, string tipo, string detalle, string fecha,
+        string? quien, string? compania, string? motivo, string? responsable)
     {
-        var partes = new List<string> { $"Radicado: {h.Radicado}" };
-        if (!string.IsNullOrWhiteSpace(h.Placa)) partes.Add($"Placa: {h.Placa}");
-        if (!string.IsNullOrWhiteSpace(h.Cliente)) partes.Add($"Cliente: {h.Cliente}");
-        if (!string.IsNullOrWhiteSpace(h.Ot)) partes.Add($"OT: {h.Ot}");
-        if (!string.IsNullOrWhiteSpace(h.Responsable)) partes.Add($"Responsable: {h.Responsable}");
-        if (!string.IsNullOrWhiteSpace(h.Identificacion)) partes.Add($"Identificación: {h.Identificacion}");
-        return string.Join("  ·  ", partes);
+        Td(t, h.Radicado);
+        Td(t, h.Placa);
+        Td(t, h.Cliente);
+        Td(t, h.Ot);
+        Td(t, tipo);
+        Td(t, detalle);
+        Td(t, fecha);
+        Td(t, quien);
+        Td(t, compania);
+        Td(t, motivo);
+        Td(t, responsable);
     }
 
     private static void Td(TableDescriptor table, string? value) =>
         table.Cell().Border(0.5f).BorderColor(Color.FromHex(Hairline)).Padding(3)
-            .Text(string.IsNullOrWhiteSpace(value) ? "-" : value).FontSize(8);
+            .Text(string.IsNullOrWhiteSpace(value) ? Vacio : value).FontSize(6.5f);
 }

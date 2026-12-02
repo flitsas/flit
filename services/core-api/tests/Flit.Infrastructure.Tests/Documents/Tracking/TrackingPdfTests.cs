@@ -41,6 +41,37 @@ public sealed class TrackingPdfTests
     }
 
     [Fact]
+    public void TipoDeMovimiento_EsEstadoEventoODocumento()
+    {
+        TrackingPdfTexto.Categoria("estado").Should().Be("estado");
+        TrackingPdfTexto.Categoria("documento_admin").Should().Be("documento");
+        TrackingPdfTexto.Categoria("placa").Should().Be("evento");
+        TrackingPdfTexto.Categoria("reasignacion_gestor").Should().Be("evento");
+    }
+
+    // Uso manual: TRACKING_PDF_OUT=/ruta/dir dotnet test --filter Muestra  → deja los PDF para revisarlos a ojo.
+    [Fact]
+    public void Muestra_EscribeLosPdfDeEjemplo_SiSePide()
+    {
+        var dir = Environment.GetEnvironmentVariable("TRACKING_PDF_OUT");
+        if (string.IsNullOrEmpty(dir))
+            return;
+        Directory.CreateDirectory(dir);
+        var g = new TrackingPdfGenerator();
+        File.WriteAllBytes(Path.Combine(dir, "con-movimientos.pdf"), g.Generate(new TrackingPdfContent(
+            "Tracking del trámite",
+            new TrackingPdfHeader("FT1-0000101", "ABC123", "Empresa Uno S.A.S.", "Secretaría de Movilidad de Medellín", "Ana Gestora"),
+            [
+                new TrackingPdfRow("estado", "Borrador → Preparado", T0, "Ana Gestora", "Empresa Uno S.A.S.", null, "Ana Gestora"),
+                new TrackingPdfRow("evento", "Placa: AAA111 → BBB222", T0.AddMinutes(30), "Beto OT", "Tránsito Uno", "Corrección de placa", "Ana Gestora"),
+                new TrackingPdfRow("documento", "Documento actualizado por el administrador: soat.pdf", T0.AddHours(2), "Carla Admin", "FLIT", "Documento ilegible", "Ana Gestora"),
+            ])));
+        File.WriteAllBytes(Path.Combine(dir, "vacio.pdf"), g.Generate(new TrackingPdfContent(
+            "Tracking del trámite",
+            new TrackingPdfHeader("FT1-0000102", "XYZ987", "Empresa Uno S.A.S.", null, null), [])));
+    }
+
+    [Fact]
     public void MasDeCienMovimientos_NoSeCortan_SaleEnVariasPaginas()
     {
         var corto = new TrackingPdfGenerator().Generate(Contenido(5));
@@ -125,7 +156,8 @@ public sealed class TrackingPdfTests
 
         content.Rows.Select(r => r.Fecha).Should().BeInAscendingOrder();
         content.Rows.Should().HaveCount(3, "el paso entregado→aprobado ya viene como modificación y no se repite");
-        content.Rows.Select(r => r.Detalle).Should().Contain(["Preparado → Entregado", "AAA111 → BBB222", "Entregado → Aprobado"]);
+        content.Rows.Select(r => r.Detalle).Should().Contain(["Preparado → Entregado", "Placa: AAA111 → BBB222", "Entregado → Aprobado"]);
+        content.Rows.Select(r => r.Tipo).Should().Equal("estado", "evento", "estado");
         content.Header.Ot.Should().Be("Tránsito Uno");
         content.Header.Placa.Should().Be("ABC123");
     }

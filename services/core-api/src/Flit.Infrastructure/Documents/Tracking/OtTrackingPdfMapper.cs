@@ -22,8 +22,8 @@ public static class OtTrackingPdfMapper
         foreach (var m in mods)
         {
             rows.Add(new TrackingPdfRow(
-                m.Etiqueta,
-                TrackingPdfTexto.Detalle(m.Campo, m.Anterior, m.Nuevo),
+                TrackingPdfTexto.Categoria(m.Campo),
+                TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo),
                 m.ChangedAt,
                 m.ActorNombre,
                 m.ActorCompania,
@@ -41,8 +41,8 @@ public static class OtTrackingPdfMapper
             if (transiciones.Contains(((h.FromStatus ?? "").Trim(), h.ToStatus.Trim(), h.ChangedAt)))
                 continue;
             rows.Add(new TrackingPdfRow(
-                "Estado",
-                TrackingPdfTexto.Detalle("estado", h.FromStatus ?? "", h.ToStatus),
+                "estado",
+                TrackingPdfTexto.Descripcion("Estado", "estado", h.FromStatus ?? "", h.ToStatus),
                 h.ChangedAt,
                 h.ChangedByName,
                 h.ChangedByCompania,

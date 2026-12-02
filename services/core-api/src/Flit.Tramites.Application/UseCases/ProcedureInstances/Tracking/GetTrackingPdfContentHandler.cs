@@ -66,8 +66,8 @@ public sealed class GetTrackingPdfContentHandler(
 
         var rows = movimientos
             .Select(m => new TrackingPdfRow(
-                m.Etiqueta,
-                TrackingPdfTexto.Detalle(m.Campo, m.Anterior, m.Nuevo),
+                TrackingPdfTexto.Categoria(m.Campo),
+                TrackingPdfTexto.Descripcion(m.Etiqueta, m.Campo, m.Anterior, m.Nuevo),
                 m.ChangedAt,
                 m.ChangedByName,
                 m.ChangedByCompania,

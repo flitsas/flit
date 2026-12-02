@@ -88,8 +88,8 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
         var rows = response.Events
             .OrderBy(e => e.OccurredAt)
             .Select(e => new TrackingPdfRow(
-                Etapa(e.Stage),
-                Resultado(e),
+                "evento",
+                $"{Etapa(e.Stage)}: {Resultado(e)}",
                 e.OccurredAt,
                 Quien(e),
                 null,
