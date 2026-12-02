@@ -589,6 +589,8 @@ public sealed class SeguimientoPdfContenidoTests
             Ev("ContraventorAsignado", "Conductor asignado (API): Juan Pérez (CC 1234567890).", 60 * 25, "ApiExterna", "API de contratos"),
             Ev("AvisoEnviado", "Aviso 1 enviado a juan.perez@dominio.com con el descuento del 50 %.", 60 * 26, "Scheduler", "Scheduler"),
             Ev("ComunicacionEstado", "Se abrió el correo «Aviso 1: comparendo C-1234567» (apertura informativa).", 60 * 27),
+            Ev("ComunicacionEstado", "Se abrió el correo «Fallo del comparendo C-1234567 Tránsito y Transporte» (apertura informativa).", 60 * 27 + 30),
+            Ev("DpEnvioFallido", "No se pudo enviar el derecho de petición DP-2026-500: 550 5.1.1 <ot@x.gov.co> User unknown; smtp. Se puede reintentar con el mismo radicado.", 60 * 27 + 45),
             Ev("EvidenciaOmitida", "Documento asociado: no se envió correo al conductor. Motivo: el conductor no tiene correo registrado.", 60 * 28, "Usuario", "ana.gestora@gestora.test"),
             Ev("ComunicacionEstado", "Aviso 2 no llegó a juan.perez@dominio.com (falló: 554 5.7.1 Service unavailable; rejected (policy 12); el scheduler lo reintentará).", 60 * 29),
             Ev("PortalAbierto", "El conductor abrió el enlace de su portal.", 60 * 30, "Conductor", "Conductor"),
