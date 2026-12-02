@@ -10,6 +10,9 @@ public static class FechaColombia
     public static string FechaHora(DateTimeOffset instante) =>
         instante.ToOffset(Utc5).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
 
+    /// <summary>Miles con punto («1.745») como en es-CO; el runtime corre en modo invariante y no trae esa cultura.</summary>
+    private static string MilesConPunto(int n) => n.ToString("N0", CultureInfo.InvariantCulture).Replace(',', '.');
+
     public static string Fecha(DateOnly dia) => dia.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
     public static DateOnly Dia(DateTimeOffset instante) => DateOnly.FromDateTime(instante.ToOffset(Utc5).DateTime);
@@ -27,6 +30,6 @@ public static class FechaColombia
             return null;
         if (dias == 0)
             return "el mismo día de la infracción";
-        return dias == 1 ? "1 día después de la infracción" : $"{dias.ToString("N0", CultureInfo.GetCultureInfo("es-CO"))} días después de la infracción";
+        return dias == 1 ? "1 día después de la infracción" : $"{MilesConPunto(dias)} días después de la infracción";
     }
 }
