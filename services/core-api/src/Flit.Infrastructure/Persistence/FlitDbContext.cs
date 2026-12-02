@@ -51,6 +51,8 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
 
     public DbSet<SessionActivity> SessionActivities => Set<SessionActivity>();
 
+    public DbSet<SessionPolicySetting> SessionPolicySettings => Set<SessionPolicySetting>();
+
     // ── Seguridad / RBAC (develop) ────────────────────────────────────────────
     public DbSet<SecurityModule> SecurityModules => Set<SecurityModule>();
 

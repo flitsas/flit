@@ -36,7 +36,7 @@ public sealed class SessionHeartbeatServiceTests
         var db = new FlitDbContext(new DbContextOptionsBuilder<FlitDbContext>()
             .UseInMemoryDatabase("hb-" + Guid.NewGuid()).Options);
         var clock = new FakeClock(T0);
-        return (new SessionHeartbeatService(db, new DefaultSessionIdlePolicy(), clock), db, clock);
+        return (new SessionHeartbeatService(db, new SessionIdlePolicyService(db, clock), clock), db, clock);
     }
 
     [Fact]
