@@ -53,8 +53,10 @@ public static partial class SeguimientoPdfConstructor
     private static TarjetaEvento Evento(EventoLinea e, DateOnly? fechaInfraccion)
     {
         var detalle = SinNombresDeArchivo(EtiquetasSeguimiento.TextoParaGestora(e.Descripcion));
-        if (e.Tipo == "DatosActualizados")
-            detalle = NombreDeColumna().Replace(detalle, m =>
+        // Solo la lista que sigue a «La fuente actualizó:» (Reconciliador) son nombres de columna; en otro texto libre «numero» o «placa»
+        // son palabras corrientes y no se tocan.
+        if (e.Tipo == "DatosActualizados" && detalle.StartsWith(PrefijoActualizacion, StringComparison.Ordinal))
+            detalle = PrefijoActualizacion + NombreDeColumna().Replace(detalle[PrefijoActualizacion.Length..], m =>
                 EtiquetasSeguimiento.CampoDeCambio.TryGetValue(m.Value.ToLowerInvariant(), out var etiqueta) ? etiqueta : m.Value);
         if (EventosConMensajeCrudo.Contains(e.Tipo))
             detalle = MensajeDeCorreoNeutro(e.Tipo, detalle);
@@ -161,6 +163,8 @@ public static partial class SeguimientoPdfConstructor
 
     // ── Mensajes técnicos de la plataforma de correo ───────────────────────────────────────────────────────────────────
 
+    private const string PrefijoActualizacion = "La fuente actualizó:";
+
     private const string CorreoNoEntregado = "El correo no pudo entregarse";
     private const string ReintentoNeutro = "se reintentará automáticamente";
 
@@ -186,22 +190,21 @@ public static partial class SeguimientoPdfConstructor
                 return $"{dp.Groups["cabeza"].Value}. {CorreoNoEntregado}.{(reintento.Success ? " " + reintento.Value.Trim() : "")}";
             }
 
-            // Fallo de DP sin la plantilla conocida: si lo que dice es un mensaje técnico, el texto entero se reemplaza.
-            if (MarcaTecnica().IsMatch(texto))
-            {
-                var reintento = ReintentoFinal().Match(texto);
-                return $"El derecho de petición no pudo enviarse.{(reintento.Success ? " " + reintento.Value.Trim() : "")}";
-            }
-
-            return texto;
+            // Fallo de DP sin la plantilla conocida: el único productor (ServicioDp) siempre la usa, así que aquí no hay texto legítimo
+            // que conservar y un mensaje crudo no se reconoce por listas: el texto entero se reemplaza SIEMPRE.
+            var sinPlantilla = ReintentoFinal().Match(texto);
+            return $"El derecho de petición no pudo enviarse.{(sinPlantilla.Success ? " " + sinPlantilla.Value.Trim() : "")}";
         }
 
         // ComunicacionEstado: SOLO los dos textos que de verdad llevan un mensaje crudo. La apertura del correo («Se abrió el correo
         // «…»»), «rebotó…» y cualquier otro texto conservan lo que dicen; no hay red de seguridad que adivine fallos.
-        if (FalloAbierto().IsMatch(texto))
-            return ReintentoDelProceso().Replace(SustituirFalloEntreParentesis(texto), ReintentoNeutro);
+        // La plantilla del OT va primero: su mensaje crudo puede traer «(falló:» y la cabeza quedaría impresa con el mensaje.
         var ot = SolicitudAlOt().Match(texto);
-        return ot.Success ? $"{ot.Groups["cabeza"].Value}. {CorreoNoEntregado}." : texto;
+        if (ot.Success)
+            return $"{ot.Groups["cabeza"].Value}. {CorreoNoEntregado}.";
+        return FalloAbierto().IsMatch(texto)
+            ? ReintentoDelProceso().Replace(SustituirFalloEntreParentesis(texto), ReintentoNeutro)
+            : texto;
     }
 
     /// <summary>Reemplaza «(falló: …)» completo, hasta el paréntesis de cierre que le corresponde (profundidad), por texto neutro.</summary>
@@ -262,11 +265,6 @@ public static partial class SeguimientoPdfConstructor
     // «No se pudo enviar la solicitud de cambio de contraventor al OT: {mensaje crudo}.»
     [GeneratedRegex(@"^(?<cabeza>No se pudo enviar la solicitud de cambio de contraventor al OT):\s*[\s\S]*$", RegexOptions.IgnoreCase)]
     private static partial Regex SolicitudAlOt();
-
-    // Marcas de un mensaje técnico de la plataforma de correo, SOLO para un fallo de DP sin la plantilla conocida. Todas por palabra completa:
-    // nada de subcadenas («transport» está en «Tránsito y Transporte»; «host», «auth» y «relay» están en destinatarios y asuntos legítimos).
-    [GeneratedRegex(@"\bsmtp\b|\b[2-5]\d\d[ -][2-5]\.\d{1,3}\.\d{1,3}\b|\b[2-5]\.\d{1,3}\.\d{1,3}\b|\bmessage-?id\b|<[^>\s]+@[^>\s]+>|\bmail from\b|\brcpt to\b|\bdsn\b|\bmailer-daemon\b|\bremitente t[eé]cnico\b|\bmailbox\b|\btimed out\b|\bconexi[oó]n rechazada\b", RegexOptions.IgnoreCase)]
-    private static partial Regex MarcaTecnica();
 
     // «La fuente actualizó: numero_documento_infractor, foto_evidencia_url»: los nombres de columna se dicen en español.
     // Palabra completa (con o sin guion bajo, sin distinguir mayúsculas) contra el mapa de campos: «numero», «placa», «valor_total».
