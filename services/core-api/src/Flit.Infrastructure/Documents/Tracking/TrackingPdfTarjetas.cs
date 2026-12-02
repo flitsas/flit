@@ -21,6 +21,8 @@ internal sealed record TrackingTarjeta(
 
 internal static class TrackingPdfTarjetas
 {
+    public const string TituloDeRespaldo = "Movimiento";
+
     /// <summary>Una tarjeta por movimiento, en el orden recibido (ascendente); la última es la vigente.</summary>
     public static IReadOnlyList<TrackingTarjeta> Tarjetas(TrackingPdfContent content)
     {
@@ -55,11 +57,20 @@ internal static class TrackingPdfTarjetas
                     break;
             }
 
-            var responsable = !string.IsNullOrWhiteSpace(r.Responsable) && r.Responsable != content.Header.Responsable
-                ? r.Responsable
-                : null;
+            // El responsable solo aparece si difiere del de la ficha (sin distinguir mayúsculas ni espacios); «—» o vacío no cuenta.
+            var propio = Presente(r.Responsable)?.Trim();
+            var fijo = Presente(content.Header.Responsable)?.Trim();
+            var responsable = propio is not null && !string.Equals(propio, fijo, StringComparison.OrdinalIgnoreCase) ? propio : null;
+            var tituloLimpio = TrackingPdfSaneo.Limpio(titulo)?.Trim();
+            // Un movimiento sin texto (vacío o solo « → ») no deja una tarjeta sin título.
+            if (tituloLimpio is null || !tituloLimpio.Any(char.IsLetterOrDigit))
+            {
+                tituloLimpio = TituloDeRespaldo;
+                detalle = "";
+            }
+
             lista.Add(new TrackingTarjeta(
-                TrackingPdfSaneo.Limpio(titulo) ?? "",
+                tituloLimpio,
                 TrackingPdfSaneo.Limpio(detalle) ?? "",
                 Presente(r.Quien),
                 Presente(r.CompaniaActor),
@@ -78,10 +89,11 @@ internal static class TrackingPdfTarjetas
     /// Datos fijos de la ficha, en el orden en que se pintan. Los campos vacíos no aparecen; el radicado siempre.
     /// La identificación solo existe en la trazabilidad de identidad.
     /// </summary>
-    public static IReadOnlyList<(string Etiqueta, string Valor, uint Columnas)> Ficha(TrackingPdfHeader h)
+    public static IReadOnlyList<(string Etiqueta, string Valor, uint Columnas)> Ficha(TrackingPdfHeader h, bool sinTramite = false)
     {
         ArgumentNullException.ThrowIfNull(h);
-        var campos = new List<(string, string, uint)> { ("Radicado", h.Radicado, 1) };
+        // Una validación de identidad sin trámite no tiene radicado: el dato se llama «Origen».
+        var campos = new List<(string, string, uint)> { (sinTramite ? "Origen" : "Radicado", h.Radicado, 1) };
         void Agregar(string etiqueta, string? valor, uint columnas = 1)
         {
             if (Presente(valor) is { } v)
