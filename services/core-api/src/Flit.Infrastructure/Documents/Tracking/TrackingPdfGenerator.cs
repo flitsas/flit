@@ -15,115 +15,225 @@ public interface ITrackingPdfGenerator
 }
 
 /// <summary>
-/// PDF individual del tracking: membrete FLIT, cabecera mínima (título, radicado, fecha de generación y, en la
-/// trazabilidad de identidad, la persona validada) y una fila por movimiento visible con los 11 campos, en el orden
-/// que recibe (ascendente). Carta horizontal. Sin movimientos: una sola fila con la identificación y «Sin movimientos»;
-/// no es un error. El texto libre (descripción y motivo) pasa por <see cref="TrackingPdfSaneo"/>; los datos de personas, compañías, radicado, placa y fechas no se tocan.
+/// PDF individual del tracking con el estilo de la línea de tiempo de la pantalla: Carta vertical con el membrete FLIT, una
+/// ficha con los datos fijos del trámite (radicado, placa, responsable, cliente, OT y, en identidad, la identificación) y un
+/// riel vertical con una tarjeta por movimiento, en orden ascendente; el último es el «Vigente». Los campos sin dato no se
+/// pintan, el responsable solo aparece en la tarjeta si difiere del de la ficha y el correo y el rol no se muestran.
+/// Sin movimientos: una tarjeta «Sin movimientos»; no es un error. El texto libre pasa por <see cref="TrackingPdfSaneo"/>.
 /// </summary>
 public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
 {
-    // Mismos tonos que los demás reportes en PDF (TabularReportPdfGenerator); el azul de marca sale del tema.
-    private const string Ink = FlitDocumentTheme.DarkNavy;
+    // Tonos de los demás reportes en PDF (TabularReportPdfGenerator) y de la pantalla (tokens.css).
+    private const string Tinta = FlitDocumentTheme.DarkNavy;
     private const string Muted = "#59677D";
-    private const string Track = "#EEF1F6";
-    private const string Hairline = "#DFE5ED";
+    private const string EtiquetaTenue = "#737D8F"; // #162744 al 60 % sobre blanco
+    private const string VerdeTexto = "#4f7121";
+    private const string FondoDocumento = "#e6f0ff";
+    private const string FondoFicha = "#f4f8ff";
 
     public const string SinMovimientos = "Sin movimientos";
     public const string Vacio = "—";
 
-    /// <summary>Encabezados de las 11 columnas, en el orden de la demo de la épica.</summary>
-    public static readonly IReadOnlyList<string> Headers =
-    [
-        "Radicado", "Placa", "Cliente / compañía", "OT", "Tipo de movimiento", "De → a / descripción",
-        "Fecha y hora", "Quién", "Compañía del actor", "Motivo / causa", "Responsable",
-    ];
-
-    private static readonly float[] AnchosRelativos = [1.1f, 0.8f, 1.3f, 1.2f, 1.3f, 2.0f, 1.1f, 1.2f, 1.2f, 1.4f, 1.2f];
+    private const float Texto = 9f;               // 12 px
+    private const float Separacion = 12f;         // 16 px entre tarjetas
+    private const float EtiquetaEnLinea = 84f;    // 112 px
+    private const float TopeEnsureSpace = 230f;   // una tarjeta enorme empieza donde está y se parte
 
     static TrackingPdfGenerator()
     {
         Settings.License = LicenseType.Community;
     }
 
-    /// <summary>
-    /// Texto de cada fila tal como se imprime (11 celdas, «—» donde no hay dato, fecha en hora de Colombia).
-    /// Es lo que pinta <see cref="Generate"/>; las pruebas lo verifican sin extraer el PDF.
-    /// </summary>
-    internal static IReadOnlyList<IReadOnlyList<string>> Tabla(TrackingPdfContent content)
-    {
-        var h = content.Header;
-        if (content.Rows.Count == 0)
-            return [Celdas(h, Vacio, SinMovimientos, Vacio, null, null, null, null)];
+    /// <summary>Líneas de la cabecera repetida en cada página: título y «Radicado · Generado».</summary>
+    internal static IReadOnlyList<string> Cabecera(TrackingPdfContent content, DateTimeOffset generado) =>
+    [
+        content.Titulo,
+        $"Radicado {content.Header.Radicado}  ·  Generado: {FlitDocumentDate.Format(generado)}",
+    ];
 
-        return content.Rows
-            .Select(r => Celdas(h, r.Tipo, r.Detalle, FlitDocumentDate.Format(r.Fecha), r.Quien, r.CompaniaActor, r.Motivo, r.Responsable))
-            .ToList();
-    }
-
-    /// <summary>Líneas de la cabecera mínima.</summary>
-    internal static IReadOnlyList<string> Cabecera(TrackingPdfContent content, DateTimeOffset generado)
-    {
-        var lineas = new List<string>
-        {
-            content.Titulo,
-            $"Radicado {content.Header.Radicado}  ·  Generado: {FlitDocumentDate.Format(generado)}",
-        };
-        if (!string.IsNullOrWhiteSpace(content.Header.Identificacion))
-            lineas.Add($"Identificación: {content.Header.Identificacion}");
-        return lineas;
-    }
-
-    private static List<string> Celdas(
-        TrackingPdfHeader h, string tipo, string detalle, string fecha,
-        string? quien, string? compania, string? motivo, string? responsable) =>
-        new[]
-        {
-            h.Radicado, h.Placa, h.Cliente, h.Ot, tipo,
-            TrackingPdfSaneo.Limpio(detalle), // texto libre
-            fecha, quien, compania,
-            TrackingPdfSaneo.Limpio(motivo), // texto libre
-            responsable,
-        }
-            .Select(v => string.IsNullOrWhiteSpace(v) ? Vacio : v!)
-            .ToList();
+    /// <summary>Texto de cada tarjeta tal como se imprime (lo que verifican las pruebas).</summary>
+    internal static IReadOnlyList<TrackingTarjeta> Tarjetas(TrackingPdfContent content) => TrackingPdfTarjetas.Tarjetas(content);
 
     public byte[] Generate(TrackingPdfContent content)
     {
         ArgumentNullException.ThrowIfNull(content);
         var cabecera = Cabecera(content, DateTimeOffset.UtcNow);
-        var filas = Tabla(content);
+        var tarjetas = Tarjetas(content);
+        var ficha = TrackingPdfTarjetas.Ficha(content.Header);
 
         return Document.Create(doc =>
         {
             doc.Page(page =>
             {
-                TabularReportPdfGenerator.ConfigurePage(page, landscape: true, header =>
+                TabularReportPdfGenerator.ConfigurePage(page, landscape: false, header =>
                 {
                     header.Item().Text(t => t.Span("Trámites").FontSize(9).FontColor(Color.FromHex(Muted)));
                     header.Item().Text(t => t.Span(cabecera[0]).Bold().FontSize(15));
-                    foreach (var linea in cabecera.Skip(1))
-                        header.Item().Text(t => t.Span(linea).FontSize(9).FontColor(Color.FromHex(Muted)));
+                    header.Item().Text(t => t.Span(cabecera[1]).FontSize(9).FontColor(Color.FromHex(Muted)));
                 }, footer => footer.Span($"Radicado {content.Header.Radicado}"));
 
-                page.Content().PaddingHorizontal(FlitDocumentTheme.MarginCm, Unit.Centimetre).PaddingVertical(8).Table(t =>
+                page.Content().PaddingHorizontal(FlitDocumentTheme.MarginCm, Unit.Centimetre).PaddingVertical(8).Column(col =>
                 {
-                    t.ColumnsDefinition(c =>
+                    col.Spacing(12);
+                    col.Item().Element(c => PintarFicha(c, ficha));
+                    if (tarjetas.Count == 0)
                     {
-                        foreach (var w in AnchosRelativos)
-                            c.RelativeColumn(w);
-                    });
-                    t.Header(hd =>
+                        col.Item().Element(PintarTarjetaVacia);
+                        return;
+                    }
+
+                    col.Item().Column(linea =>
                     {
-                        foreach (var label in Headers)
-                            hd.Cell().Background(Color.FromHex(Track)).Border(0.5f).BorderColor(Color.FromHex(Hairline))
-                                .Padding(2).Text(x => x.Span(label).FontSize(6.5f).Bold());
+                        for (var i = 0; i < tarjetas.Count; i++)
+                        {
+                            var (t, primera, ultima) = (tarjetas[i], i == 0, i == tarjetas.Count - 1);
+                            linea.Item().Element(c => PintarTarjeta(c, t, primera, ultima));
+                        }
                     });
-                    foreach (var fila in filas)
-                        foreach (var celda in fila)
-                            t.Cell().Border(0.5f).BorderColor(Color.FromHex(Hairline)).Padding(2)
-                                .Text(celda).FontSize(6.5f).FontColor(Color.FromHex(Ink));
                 });
             });
         }).GeneratePdf();
+    }
+
+    // ── Ficha ──────────────────────────────────────────────────────────────
+
+    private static void PintarFicha(IContainer c, IReadOnlyList<(string Etiqueta, string Valor, uint Columnas)> ficha) =>
+        c.Layers(l =>
+        {
+            l.Layer().Svg(s => TrackingPdfSvg.Recuadro(s.Width, s.Height, FondoFicha, TrackingPdfSvg.Riel, TrackingPdfSvg.RadioTarjeta));
+            l.PrimaryLayer().Padding(10).Table(t =>
+            {
+                t.ColumnsDefinition(cols =>
+                {
+                    cols.RelativeColumn();
+                    cols.RelativeColumn();
+                    cols.RelativeColumn();
+                });
+                foreach (var (etiqueta, valor, columnas) in ficha)
+                    t.Cell().ColumnSpan(columnas).PaddingRight(12).PaddingBottom(6).Element(x => CampoApilado(x, etiqueta, valor));
+            });
+        });
+
+    private static void CampoApilado(IContainer c, string etiqueta, string valor) =>
+        c.Column(col =>
+        {
+            col.Item().Text(etiqueta).FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(EtiquetaTenue));
+            col.Item().Text(valor).FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(Tinta));
+        });
+
+    // ── Tarjetas ───────────────────────────────────────────────────────────
+
+    private static void PintarTarjeta(IContainer c, TrackingTarjeta t, bool primera, bool ultima) =>
+        c.EnsureSpace(Math.Min(EstimarAlto(t), TopeEnsureSpace)).Layers(l =>
+        {
+            l.Layer().Svg(s => TrackingPdfSvg.Fila(s.Width, s.Height, primera, ultima, t.Vigente, Separacion));
+            l.PrimaryLayer().PaddingLeft(TrackingPdfSvg.AnchoRiel).PaddingTop(primera ? 0 : Separacion).Padding(10).Column(col =>
+            {
+                col.Spacing(4);
+                col.Item().Row(r =>
+                {
+                    r.RelativeItem().AlignMiddle().Text(t.Titulo).FontSize(Texto).Bold().FontColor(Color.FromHex(TrackingPdfSvg.Azul));
+                    if (t.Vigente)
+                        r.AutoItem().Element(PintarVigente);
+                });
+                if (t.Quien is not null || t.Compania is not null)
+                    col.Item().Row(r =>
+                    {
+                        r.Spacing(18);
+                        r.RelativeItem().Element(x =>
+                        {
+                            if (t.Quien is not null)
+                                CampoEnLinea(x, "Gestor", t.Quien);
+                        });
+                        r.RelativeItem().Element(x =>
+                        {
+                            if (t.Compania is not null)
+                                CampoEnLinea(x, "Empresa", t.Compania);
+                        });
+                    });
+                col.Item().Row(r =>
+                {
+                    r.Spacing(18);
+                    r.RelativeItem().Element(x => CampoEnLinea(x, "Fecha y hora", t.Fecha));
+                    r.RelativeItem().Element(x =>
+                    {
+                        if (t.Responsable is not null)
+                            CampoEnLinea(x, "Responsable", t.Responsable);
+                    });
+                });
+                if (t.EsDocumento)
+                    col.Item().Element(x => PintarBloqueDocumento(x, t.Archivo));
+                else if (!string.IsNullOrWhiteSpace(t.Detalle))
+                    col.Item().Element(x => CampoEnLinea(x, "Detalle", t.Detalle));
+                if (t.Motivo is not null)
+                    col.Item().Element(x => CampoEnLinea(x, "Observación", t.Motivo));
+            });
+        });
+
+    /// <summary>Dato en línea como en pantalla: etiqueta a la izquierda (columna fija, 60 % de opacidad) y valor a la derecha.</summary>
+    private static void CampoEnLinea(IContainer c, string etiqueta, string valor) =>
+        c.Row(r =>
+        {
+            r.ConstantItem(EtiquetaEnLinea).Text(etiqueta).FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(EtiquetaTenue));
+            r.RelativeItem().Text(valor).FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(Tinta));
+        });
+
+    private static void PintarBloqueDocumento(IContainer c, string? archivo) =>
+        c.Layers(l =>
+        {
+            l.Layer().Svg(s => TrackingPdfSvg.Recuadro(s.Width, s.Height, FondoDocumento, TrackingPdfSvg.Riel, TrackingPdfSvg.RadioTarjeta));
+            l.PrimaryLayer().Padding(8).Column(col =>
+            {
+                col.Item().Text("Documento").FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(TrackingPdfSvg.Azul));
+                col.Item().Text(string.IsNullOrWhiteSpace(archivo) ? Vacio : archivo)
+                    .FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(TrackingPdfSvg.Azul));
+            });
+        });
+
+    private static void PintarVigente(IContainer c) =>
+        c.Layers(l =>
+        {
+            l.Layer().Svg(s => TrackingPdfSvg.Pildora(s.Width, s.Height));
+            l.PrimaryLayer().PaddingVertical(2).PaddingLeft(16).PaddingRight(12).Text("Vigente")
+                .FontSize(8).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(VerdeTexto));
+        });
+
+    private static void PintarTarjetaVacia(IContainer c) =>
+        c.Layers(l =>
+        {
+            l.Layer().Svg(s => TrackingPdfSvg.Fila(s.Width, s.Height, primera: true, ultima: true, vigente: true, 0));
+            l.PrimaryLayer().PaddingLeft(TrackingPdfSvg.AnchoRiel).Padding(10).Column(col =>
+            {
+                col.Item().Text(SinMovimientos).FontSize(Texto).Bold().FontColor(Color.FromHex(TrackingPdfSvg.Azul));
+                col.Item().Text("Este trámite todavía no registra movimientos.").FontSize(Texto).FontColor(Color.FromHex(EtiquetaTenue));
+            });
+        });
+
+    // ── Estimación de alto (solo para EnsureSpace; prefiere pasarse poco) ──
+
+    private static float AnchoTexto =>
+        (float)(FlitDocumentTheme.Page.Width - (2 * FlitDocumentTheme.MarginCm * FlitDocumentTheme.CmToPt)) - TrackingPdfSvg.AnchoRiel - 20f;
+
+    private static float AnchoValorEnLinea => AnchoTexto - EtiquetaEnLinea;
+
+    private static int Lineas(string? texto, float tamano, float ancho)
+    {
+        if (string.IsNullOrEmpty(texto))
+            return 0;
+        var porLinea = Math.Max(8, (int)(ancho / (tamano * 0.55f)));
+        return (int)Math.Ceiling(texto.Length / (double)porLinea);
+    }
+
+    private static float EstimarAlto(TrackingTarjeta t)
+    {
+        const float linea = 12.5f;
+        var filas = 14f; // título
+        var mitad = ((AnchoValorEnLinea - 18f) / 2f) - 10f;
+        if (t.Quien is not null || t.Compania is not null)
+            filas += Math.Max(Lineas(t.Quien, Texto, mitad - 70f), Lineas(t.Compania, Texto, mitad - 70f)) * linea;
+        filas += linea; // fecha (+ responsable)
+        filas += t.EsDocumento ? 40f : Lineas(t.Detalle, Texto, AnchoValorEnLinea) * linea;
+        filas += t.Motivo is null ? 0 : Lineas(t.Motivo, Texto, AnchoValorEnLinea) * linea;
+        return 20f + filas + (4f * 4) + Separacion;
     }
 }
