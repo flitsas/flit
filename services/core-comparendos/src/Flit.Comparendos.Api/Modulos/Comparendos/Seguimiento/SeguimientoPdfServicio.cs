@@ -44,7 +44,7 @@ public sealed class SeguimientoPdfServicio(AccesoComparendo acceso, ComparendosD
             organismo is null ? null : string.IsNullOrWhiteSpace(organismo.Municipio) ? organismo.Nombre : $"{organismo.Nombre} · {organismo.Municipio}",
             ConsultaBandeja.EstadoProceso(c, sentido),
             empresa,
-            await ConsultasSeguimiento.EventosAsync(db, id, null, recientesPrimero: false, ct).ConfigureAwait(false),
+            await ConsultasSeguimiento.EventosAsync(db, id, null, recientesPrimero: false, ct, incluirDatos: false).ConfigureAwait(false),
             await ConsultasSeguimiento.CambiosAsync(db, id, recientesPrimero: false, ConsultasSeguimiento.TopeCambios, ct).ConfigureAwait(false),
             await ConsultasSeguimiento.ConductoresAsync(db, id, recientesPrimero: false, ct).ConfigureAwait(false),
             await ConsultasSeguimiento.IntentosAsync(db, id, recientesPrimero: false, ct).ConfigureAwait(false));

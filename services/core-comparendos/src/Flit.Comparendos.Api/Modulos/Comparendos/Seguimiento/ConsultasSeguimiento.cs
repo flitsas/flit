@@ -33,7 +33,8 @@ public static class ConsultasSeguimiento
     /// <summary>Tope de eventos del PDF; la pantalla no tiene tope pero enseña los más recientes.</summary>
     public const int TopeEventosPdf = 5000;
 
-    public static Task<List<EventoLinea>> EventosAsync(ComparendosDb db, Guid id, string? tipo, bool recientesPrimero, CancellationToken ct)
+    /// <param name="incluirDatos">La pantalla usa la columna <c>datos</c> (jsonb); el PDF no la imprime y no la lee (hasta 5 000 jsonb menos).</param>
+    public static Task<List<EventoLinea>> EventosAsync(ComparendosDb db, Guid id, string? tipo, bool recientesPrimero, CancellationToken ct, bool incluirDatos = true)
     {
         var q = db.Timeline.AsNoTracking().Where(t => t.ComparendoId == id);
         if (!string.IsNullOrWhiteSpace(tipo))
@@ -44,7 +45,7 @@ public static class ConsultasSeguimiento
 
         var ordenada = recientesPrimero ? q.OrderByDescending(t => t.OcurridoEn).ThenByDescending(t => t.Id) : q.OrderBy(t => t.OcurridoEn).ThenBy(t => t.Id);
         return ordenada
-            .Select(t => new EventoLinea(t.Id, t.Tipo.ToString(), t.OcurridoEn, t.ActorTipo.ToString(), t.ActorNombre, t.Descripcion, t.Datos, t.RelacionadoTipo, t.RelacionadoId))
+            .Select(t => new EventoLinea(t.Id, t.Tipo.ToString(), t.OcurridoEn, t.ActorTipo.ToString(), t.ActorNombre, t.Descripcion, incluirDatos ? t.Datos : null, t.RelacionadoTipo, t.RelacionadoId))
             .ToListAsync(ct);
     }
 
