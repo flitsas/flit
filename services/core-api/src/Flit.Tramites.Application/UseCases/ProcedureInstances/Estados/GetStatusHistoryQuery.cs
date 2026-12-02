@@ -135,20 +135,14 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                 break;
         }
 
-        var dataEntries = new List<ProcedureInstanceModificacionEntry>();
-        skip = 0;
-        while (true)
-        {
-            var modsData = await repo.GetModificacionesPageAsync(id, tenantId, skip, MaxPageSize, ct);
-            if (modsData is null)
-                break;
-            dataEntries.AddRange(modsData.Value.Items);
-            skip += MaxPageSize;
-            if (modsData.Value.Items.Count < MaxPageSize || dataEntries.Count >= modsData.Value.Total)
-                break;
-        }
+        // Las modificaciones se paginan en MEMORIA dentro del repositorio (leen y deduplican todo el
+        // conjunto en cada llamada): una sola lectura completa evita repetir ese trabajo por página.
+        var modsData = await repo.GetModificacionesPageAsync(id, tenantId, 0, int.MaxValue, ct);
+        IReadOnlyList<ProcedureInstanceModificacionEntry> dataEntries = modsData?.Items ?? [];
 
-        var rows = MergeModificaciones(statusEntries, dataEntries)
+        // Una fila nueva entre dos páginas desplazaría el corte: el Id único evita duplicarla.
+        var estadosUnicos = statusEntries.DistinctBy(e => e.Id).ToList();
+        var rows = MergeModificaciones(estadosUnicos, dataEntries)
             .OrderBy(m => m.ChangedAt)
             .ThenBy(m => m.Id)
             .ToList();
@@ -198,9 +192,9 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                 ChangedByEmail: e.ChangedByEmail))
             .ToList();
 
+        var transiciones = statusMods.Select(s => (s.Anterior, s.Nuevo)).ToHashSet();
         var dedupedDataMods = StatusHistoryModificacionLectura.CollapseIdentical(dataMods
-            .Where(d => !(d.Campo == "estado" &&
-                statusMods.Any(s => s.Anterior == d.Anterior && s.Nuevo == d.Nuevo)))
+            .Where(d => !(d.Campo == "estado" && transiciones.Contains((d.Anterior, d.Nuevo))))
             .ToList());
 
         return statusMods

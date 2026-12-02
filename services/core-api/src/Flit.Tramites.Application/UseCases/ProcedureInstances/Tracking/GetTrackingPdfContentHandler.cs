@@ -19,6 +19,11 @@ public sealed class GetTrackingPdfContentHandler(
     public const string NoEncontrado = "not_found";
     public const string FueraDeAlcance = "family_forbidden";
 
+    public const string DemasiadosMovimientos = "too_many_rows";
+
+    /// <summary>Tope duro: más filas que esto no se arman en un PDF (error controlado, nunca un archivo parcial).</summary>
+    public const int MaxFilas = 5000;
+
     private const string TipoReasignacion = "reasignar_gestor_admin";
 
     public async Task<(TrackingPdfContent? Content, string? Error)> HandleAsync(
@@ -33,6 +38,9 @@ public sealed class GetTrackingPdfContentHandler(
         var (movimientos, error) = await statusHistory.HandleAllAsync(id, tenantId, ct);
         if (movimientos is null)
             return (null, error ?? NoEncontrado);
+
+        if (movimientos.Count > MaxFilas)
+            return (null, DemasiadosMovimientos);
 
         var gestorId = instance.GestorEfectivoUserId;
         var gestores = await repo.GetUserDisplayNamesAsync([gestorId], ct);

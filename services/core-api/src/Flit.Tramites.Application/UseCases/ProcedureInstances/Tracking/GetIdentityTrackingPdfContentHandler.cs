@@ -101,7 +101,9 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
     }
 
     internal static string Etapa(string stage) =>
-        Etapas.TryGetValue(stage, out var t) ? t : Neutro(stage);
+        Etapas.TryGetValue(stage, out var t) ? t
+        : stage.StartsWith("manual_", StringComparison.Ordinal) ? "Revisión de la validación"
+        : Neutro(stage);
 
     internal static string Resultado(IdentityAuditEventDto e)
     {
@@ -120,8 +122,7 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
             return Neutro(e.ErrorType);
         if (e.Stage is "manual_aprobado" or "manual_rechazado")
         {
-            var verbo = e.Stage == "manual_aprobado" ? "Aprobada" : "Rechazada";
-            return $"{verbo} en revisión";
+            return e.Stage == "manual_aprobado" ? "Revisión aprobada" : "Revisión rechazada";
         }
         if (e.Stage == "manual_activado")
             return "Revisión activada";
@@ -142,8 +143,10 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
             : null;
 
     /// <summary>El usuario nunca ve la tecnología: se reemplazan los nombres del proveedor y el flujo manual.</summary>
-    internal static string Neutro(string texto) =>
-        Regex.Replace(
-            Regex.Replace(texto, "kyverum", "el servicio de identidad", RegexOptions.IgnoreCase),
-            "proveedor(es)?", "servicio", RegexOptions.IgnoreCase);
+    internal static string Neutro(string texto)
+    {
+        var t = Regex.Replace(texto, "kyverum", "el servicio de identidad", RegexOptions.IgnoreCase);
+        t = Regex.Replace(t, "proveedor(es)?", "servicio", RegexOptions.IgnoreCase);
+        return Regex.Replace(t, "manual(es|mente)?", "en revisión", RegexOptions.IgnoreCase);
+    }
 }

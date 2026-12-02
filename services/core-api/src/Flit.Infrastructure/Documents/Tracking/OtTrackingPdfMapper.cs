@@ -31,13 +31,14 @@ public static class OtTrackingPdfMapper
                 responsable));
         }
 
+        var transiciones = mods
+            .Where(m => m.Campo == "estado")
+            .Select(m => (m.Anterior.Trim(), m.Nuevo.Trim(), m.ChangedAt))
+            .ToHashSet();
+
         foreach (var h in p.StatusHistory ?? [])
         {
-            var repetida = mods.Any(m => m.Campo == "estado"
-                && m.Anterior.Trim() == (h.FromStatus ?? "").Trim()
-                && m.Nuevo.Trim() == h.ToStatus.Trim()
-                && m.ChangedAt == h.ChangedAt);
-            if (repetida)
+            if (transiciones.Contains(((h.FromStatus ?? "").Trim(), h.ToStatus.Trim(), h.ChangedAt)))
                 continue;
             rows.Add(new TrackingPdfRow(
                 "Estado",
@@ -48,6 +49,9 @@ public static class OtTrackingPdfMapper
                 h.Reason,
                 responsable));
         }
+
+        if (rows.Count > GetTrackingPdfContentHandler.MaxFilas)
+            throw new InvalidOperationException("Demasiados movimientos para un PDF.");
 
         return new TrackingPdfContent(
             "Tracking del trámite", header, rows.OrderBy(r => r.Fecha).ToList());

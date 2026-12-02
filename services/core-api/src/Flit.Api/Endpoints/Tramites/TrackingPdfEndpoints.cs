@@ -43,6 +43,7 @@ internal static class TrackingPdfEndpoints
             {
                 GetTrackingPdfContentHandler.NoEncontrado => TrackingPdfResults.FueraDeAlcance(),
                 GetTrackingPdfContentHandler.FueraDeAlcance => TrackingPdfResults.FueraDeAlcance(StatusCodes.Status403Forbidden),
+                GetTrackingPdfContentHandler.DemasiadosMovimientos => TrackingPdfResults.FalloGeneracion(),
                 _ => TrackingPdfResults.Archivo(
                     generator, lectura.content!, "tracking", loggerFactory.CreateLogger("TrackingPdf")),
             };

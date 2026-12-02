@@ -19,7 +19,7 @@ public interface ITrackingPdfGenerator
 /// fila por movimiento visible, en el orden que recibe (ascendente). Carta horizontal (7 columnas).
 /// Sin movimientos: dice «Sin movimientos» con radicado e identificación; no es un error.
 /// </summary>
-internal sealed class TrackingPdfGenerator : ITrackingPdfGenerator
+public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
 {
     private const string Ink = "#162744";
     private const string Muted = "#59677D";
