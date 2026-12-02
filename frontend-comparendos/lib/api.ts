@@ -98,6 +98,27 @@ export async function apiGetBlob(path: string, query?: Query, signal?: AbortSign
   return response.blob();
 }
 
+/**
+ * GET que devuelve un archivo con el nombre que dice el servidor (`Content-Disposition`) o, si no llega, `fallbackName`.
+ * A diferencia de `apiDownload` no lo entrega al navegador: quien llama decide (y puede mostrar el nombre). El `detail`
+ * de un error del servidor sale tal cual en el mensaje.
+ */
+export async function apiGetArchivo(path: string, fallbackName: string, query?: Query, signal?: AbortSignal): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(buildUrl(path, query), { signal });
+  if (!response.ok) await readResponse<never>(response);
+  const blob = await response.blob();
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(response.headers.get("content-disposition") ?? "");
+  let filename = fallbackName;
+  if (match) {
+    try {
+      filename = decodeURIComponent(match[1]);
+    } catch {
+      filename = match[1];
+    }
+  }
+  return { blob, filename };
+}
+
 /** Abre en otra pestaña un PDF que entrega la API por GET (vistas previas). La pestaña se pide antes del fetch para que
  * el navegador no la bloquee como ventana emergente. */
 export async function apiAbrirPdf(path: string, query?: Query): Promise<void> {
