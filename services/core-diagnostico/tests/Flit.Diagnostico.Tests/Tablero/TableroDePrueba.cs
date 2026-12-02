@@ -48,6 +48,9 @@ internal static class Tablero
 
     public static string RutaHistorial(Guid id) => $"{Program.Prefijo}{DiagnosticosEndpoints.Ruta}/{id}/historial";
 
+    /// <summary>Avance de celdas del lote (HU #14805): <c>/diagnosticos/{id}/avance</c>.</summary>
+    public static string RutaAvance(Guid id) => $"{Program.Prefijo}{DiagnosticosEndpoints.Ruta}/{id}/avance";
+
     /// <summary>Detalle de una celda (HU #13798): <c>/diagnosticos/{id}/vehiculos/{vid}/consultas/{fuente}</c>.</summary>
     public static string RutaDetalle(Guid id, Guid vehiculo, string fuente) =>
         $"{Program.Prefijo}{DiagnosticosEndpoints.Ruta}/{id}/vehiculos/{vehiculo}/consultas/{fuente}";

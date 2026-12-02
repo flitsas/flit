@@ -42,7 +42,7 @@ public sealed class ReportesBackofficeTests
     private static readonly string[] ClavesConsumo =
     [
         "empresa_nombre", "empresa_nit", "diagnosticos", "vehiculos", "consultas_exitosas", "consultas_con_error", "tasa_exito",
-        "consultas_runt", "consultas_simit", "consultas_avaluo", "consultas_impuesto", "saneamientos", "tramites_creados",
+        "consultas_runt", "consultas_simit", "consultas_avaluo", "consultas_impuesto", "saneamientos", "consultas_saneamiento", "tramites_creados",
     ];
 
     public static string Global(string tipo, string extra = "") => $"{Base}/{tipo}/global?{ReportesDePrueba.Rango()}{extra}";

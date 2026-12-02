@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { NotificacionPersistente } from "@flit/ui/NotificacionPersistente";
 import { IconoDxCampana } from "@/components/dx/iconos/IconoDxCampana";
-import { fechaDelDato } from "@/components/tablero/CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import { TIPOS_SANEAMIENTO, type NotificacionDiagnostico } from "@/lib/notificaciones/api";
 import { textoNotificacion } from "@/lib/notificaciones/mensajes";
 import { useNotificaciones } from "@/lib/notificaciones/useNotificaciones";

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { AYUDA_CLS, BOTON_SECUNDARIO_CLS } from "@/components/configuracion/estilos";
 import { RegionDesplazable } from "@/components/comun/RegionDesplazable";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import {
   descargarLiquidacionImpuesto,
   mensajeDescargaLiquidacion,
@@ -84,6 +85,8 @@ function BotonLiquidacion({ diagnosticoId, vehiculoId, identificador, vigencia }
 export function LiquidacionesImpuesto({ diagnosticoId, vehiculoId, identificador, resultado, puedeDescargar }: LiquidacionesImpuestoProps) {
   const idTitulo = useId();
   const pendientes = (resultado.vigencias ?? []).filter((v) => !v.pagada);
+  // HU #14807: las vigencias pendientes se paginan en el cliente.
+  const paginacion = usePaginacionLocal(pendientes, "diagnostico.detalle.vigencias");
   const conBotones = puedeDescargar && pendientes.some((v) => v.tiene_liquidacion);
   const columnas = ["Año", "Valor", "Vencimiento", "Referencia de pago", ...(conBotones ? ["Liquidación"] : [])];
   const boton = (vigencia: VigenciaLiquidacion) => (
@@ -98,30 +101,33 @@ export function LiquidacionesImpuesto({ diagnosticoId, vehiculoId, identificador
       {pendientes.length === 0 ? (
         <Vacio>No hay vigencias pendientes de pago.</Vacio>
       ) : (
-        <RegionDesplazable nombre="Vigencias pendientes">
-          <table aria-label="Vigencias pendientes" className="w-full text-sm">
-            <thead className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
-              <tr>
-                {columnas.map((c) => (
-                  <th key={c} scope="col" className={CELDA_TABLA_CLS}>
-                    {c}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {pendientes.map((v) => (
-                <tr key={v.anio} className={FILA_TABLA_CLS}>
-                  <td className={CELDA_TABLA_CLS}>{v.anio}</td>
-                  <td className={CELDA_TABLA_CLS}>{formatearPesos(v.valor)}</td>
-                  <td className={CELDA_TABLA_CLS}>{fechaCorta(v.fecha_vencimiento ?? null)}</td>
-                  <td className={`${CELDA_TABLA_CLS} break-all`}>{v.referencia_pago || "—"}</td>
-                  {conBotones && <td className={CELDA_TABLA_CLS}>{v.tiene_liquidacion ? boton(v.anio) : <span className={AYUDA_CLS}>Sin archivo</span>}</td>}
+        <>
+          <RegionDesplazable nombre="Vigencias pendientes">
+            <table aria-label="Vigencias pendientes" className="w-full text-sm">
+              <thead className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
+                <tr>
+                  {columnas.map((c) => (
+                    <th key={c} scope="col" className={CELDA_TABLA_CLS}>
+                      {c}
+                    </th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </RegionDesplazable>
+              </thead>
+              <tbody>
+                {paginacion.visibles.map((v) => (
+                  <tr key={v.anio} className={FILA_TABLA_CLS}>
+                    <td className={CELDA_TABLA_CLS}>{v.anio}</td>
+                    <td className={CELDA_TABLA_CLS}>{formatearPesos(v.valor)}</td>
+                    <td className={CELDA_TABLA_CLS}>{fechaCorta(v.fecha_vencimiento ?? null)}</td>
+                    <td className={`${CELDA_TABLA_CLS} break-all`}>{v.referencia_pago || "—"}</td>
+                    {conBotones && <td className={CELDA_TABLA_CLS}>{v.tiene_liquidacion ? boton(v.anio) : <span className={AYUDA_CLS}>Sin archivo</span>}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </RegionDesplazable>
+          <PaginadorLocal paginacion={paginacion} nombre="Vigencias pendientes" />
+        </>
       )}
       {puedeDescargar && resultado.tiene_liquidacion_consolidada === true && boton("consolidada")}
     </section>

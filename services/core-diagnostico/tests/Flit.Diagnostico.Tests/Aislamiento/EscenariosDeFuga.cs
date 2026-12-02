@@ -121,6 +121,14 @@ public static class EscenariosDeFuga
     public const string RutaHistorial = Program.Prefijo + EndpointsTablero.RutaHistorial;
 
     /// <summary>
+    /// Avance de celdas del lote (HU #14805): la respuesta no lleva ids, así que cada siembra deja un número de celdas distinto
+    /// de la anterior y el marcador es su <c>"total":N,</c>; con el token de A el lote de B responde 404 sin ese total.
+    /// </summary>
+    public const string RutaAvance = Program.Prefijo + EndpointsTablero.RutaAvance;
+
+    private static int _siembrasDeAvance;
+
+    /// <summary>
     /// Detalle de una celda (HU #13798): cada empresa siembra un lote con la celda RUNT completada; el detalle devuelve el id
     /// de la celda y el del vehículo, y con el token de A la URL de B responde 404 sin nada de B.
     /// </summary>
@@ -145,6 +153,12 @@ public static class EscenariosDeFuga
     /// el token de A el Excel de B responde 404 sin nada de B.
     /// </summary>
     public const string RutaExcelLote = Program.Prefijo + global::Flit.Diagnostico.Api.Modulos.Reportes.ReportesEndpoints.RutaExcelLote;
+
+    /// <summary>
+    /// Preferencia de columnas del Excel (HU #14812, ADR-0096): cada empresa siembra la del usuario de su token con un
+    /// <c>actualizada_en</c> propio; con el token de A no aparece el instante de B (la URL es la misma: usuario y empresa salen del token).
+    /// </summary>
+    public const string RutaPreferenciaColumnas = Program.Prefijo + "/preferencias/excel-columnas";
 
     /// <summary>
     /// Estado del ZIP del lote (HU #13850): cada empresa siembra un lote con un vehículo terminado y pide su ZIP; el estado devuelve
@@ -281,6 +295,13 @@ public static class EscenariosDeFuga
             var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, vehiculos: [new("TST902", [new(Fuente.Runt, EstadoCelda.Completado, 1)])]);
             return new Sembrado(Tablero.Tablero.RutaHistorial(lote.Id), [lote.Id.ToString()]);
         }),
+        new EscenarioDeFuga(RutaAvance, async (empresa, ct) =>
+        {
+            var celdas = 1 + (Interlocked.Increment(ref _siembrasDeAvance) % 5);
+            var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, vehiculos:
+                [.. Enumerable.Range(1, celdas).Select(i => new Tablero.VehiculoSembrado($"TST{950 + i}", [new(Fuente.Runt, EstadoCelda.Completado, 1)]))]);
+            return new Sembrado(Tablero.Tablero.RutaAvance(lote.Id), [$"\"total\":{celdas},"]);
+        }),
         new EscenarioDeFuga(RutaDetalleCelda, async (empresa, ct) =>
         {
             var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, vehiculos: [new("TST903", [new(Fuente.Runt, EstadoCelda.Completado, 1)])]);
@@ -317,6 +338,14 @@ public static class EscenariosDeFuga
             await Reportes.ExcelLoteTests.SembrarLocatarioEnClaroAsync(empresa, celda, documento, nombre, ct);
             return new Sembrado(Reportes.ExcelDePrueba.Ruta(lote.Id), [lote.Id.ToString(), documento, nombre], Exclusivos: [lote.Id.ToString(), documento, nombre]);
         }, Reportes.ExcelDePrueba.TextoAsync),
+        new EscenarioDeFuga(RutaPreferenciaColumnas, async (empresa, ct) =>
+        {
+            var n = Math.Abs(empresa.Id.GetHashCode());
+            var actualizada = new DateTimeOffset(2025, 1 + (n % 12), 1 + (n % 28), n % 24, (n / 24) % 60, (n / 1440) % 60, TimeSpan.Zero);
+            await Preferencias.Hu14812PreferenciaColumnasTests.SembrarAsync(empresa, Tablero.Tablero.Usuario(empresa.Token), actualizada, ct, "placa");
+            var marca = actualizada.ToString("yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            return new Sembrado(RutaPreferenciaColumnas, [marca, "\"guardada\":true"], Exclusivos: [marca]);
+        }),
         new EscenarioDeFuga(RutaEstadoEvidencia, async (empresa, ct) =>
         {
             var (lote, evidencia) = await ZipSembradoAsync(empresa, "TST907", procesar: false, ct);
@@ -372,7 +401,32 @@ public static class EscenariosDeFuga
             var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, vehiculos: [new("TST913", [new(Fuente.Runt, EstadoCelda.Completado, 1)])]);
             var vehiculo = lote.Vehiculos.Single().Id;
             var saneamiento = await Saneamiento.SaneamientoDePrueba.SembrarAsync(empresa, lote.Id, vehiculo, global::Flit.Diagnostico.Domain.Saneamiento.EstadoSaneamiento.Solicitado, ct);
-            return new Sembrado(Saneamiento.SaneamientoDePrueba.Ruta(lote.Id, vehiculo), [saneamiento.Id.ToString()]);
+            // HU #14810: con su reconsulta terminada; el instante del cierre es exclusivo de la empresa y no debe cruzar.
+            var cierre = new DateTimeOffset(2026, 3, 1, 0, 0, 0, TimeSpan.Zero).AddSeconds(Random.Shared.Next(1, 2_000_000));
+            var reconsulta = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["v"] = 1,
+                ["iniciada_en"] = cierre.AddMinutes(-2),
+                ["vence_en"] = cierre.AddMinutes(13),
+                ["consultas"] = new Dictionary<string, object?>
+                {
+                    ["SIMIT_VEHICULO"] = new Dictionary<string, object?>
+                    {
+                        ["fuentes"] = new Dictionary<string, string> { ["SIMIT_VEHICULO"] = "NO_SANEADO" },
+                        ["motivo"] = null,
+                        ["intentos_auto"] = 0,
+                        ["trabajo_id"] = null,
+                        ["disponible_desde"] = null,
+                        ["lanzada_en"] = cierre.AddMinutes(-2),
+                        ["terminada_en"] = cierre,
+                        ["payload_parcial"] = null,
+                    },
+                },
+            });
+            await using (var db = empresa.Db())
+                await db.Set<global::Flit.Diagnostico.Api.Modulos.Saneamiento.Saneamiento>().Where(s => s.Id == saneamiento.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Reconsulta, reconsulta), ct);
+            return new Sembrado(Saneamiento.SaneamientoDePrueba.Ruta(lote.Id, vehiculo), [saneamiento.Id.ToString(), $"{cierre:yyyy-MM-ddTHH:mm:ss}"]);
         }),
         new EscenarioDeFuga(RutaEvidenciaSaneamiento, async (empresa, ct) =>
         {

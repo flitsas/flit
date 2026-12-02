@@ -66,7 +66,8 @@ internal sealed partial class GestionSaneamientoBackoffice(
             saneamiento.Id, saneamiento.Xmin, empresa, saneamiento.DiagnosticoId, cabecera, saneamiento.VehiculoId, placa, veredicto,
             CodigosDeEnum.Codigo(saneamiento.Estado), saneamiento.SolicitadoEn, saneamiento.TomadoEn, saneamiento.CerradoEn, saneamiento.MotivoCierre,
             saneamiento.MotivoAnulacion, saneamiento.ObservacionFlit,
-            [.. renglones.Select(ProyeccionSaneamiento.Renglon)], [.. historial.Select(ProyeccionSaneamiento.Evento)]);
+            [.. renglones.Select(ProyeccionSaneamiento.Renglon)], [.. historial.Select(ProyeccionSaneamiento.Evento)],
+            LecturaReconsulta.Dto(saneamiento.Reconsulta, reloj.GetUtcNow()));
     }
 
     /// <summary>Un renglón no quitado del saneamiento, para la respuesta de su PUT o de la evidencia.</summary>

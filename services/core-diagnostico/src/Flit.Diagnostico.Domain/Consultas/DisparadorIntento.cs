@@ -13,4 +13,10 @@ public enum DisparadorIntento
 
     /// <summary>Llenado manual del backoffice (lleva usuario, sin transacción del proveedor).</summary>
     Manual,
+
+    /// <summary>
+    /// Reconsulta del saneamiento al marcar (HU #14810, ADR-0095): consumo con origen propio, ligado a la celda sin usuario. No cuenta en
+    /// el estimado del lote, en la auditoría de la celda, en las estadísticas ni en el reporte de consultas; sí en el de consumo.
+    /// </summary>
+    Saneamiento,
 }

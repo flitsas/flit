@@ -154,3 +154,39 @@ describe("fusionarCeldas — HU #14562 campos de fila y cabecera", () => {
     expect(vigente.conteos).toEqual(conteos);
   });
 });
+
+// HU #14811 (contrato F14803 v2): el sondeo sigue mientras haya una reconsulta del saneamiento EN_CURSO no vencida, aunque
+// todas las celdas hayan terminado; una vencida por el reloj del FE (o ya final) no lo mantiene.
+describe("hayPendientes — HU #14811: reconsulta del saneamiento", () => {
+  const AHORA = new Date("2026-12-01T15:05:00Z");
+  const conReconsulta = (estado: "EN_CURSO" | "SANEADO" | "NO_CONFIRMADO", vence_en: string) =>
+    vehiculo(1, [celda(1, "RUNT", "COMPLETADO")], {
+      saneamiento: {
+        estado: "SOLICITADO",
+        elegible: false,
+        motivo_no_elegible: "YA_SOLICITADO",
+        reconsulta: { estado, iniciada_en: "2026-12-01T15:02:11Z", vence_en, terminada_en: null, fuentes: [{ fuente: "SOAT", celda: "RUNT", estado, motivo: null }] },
+      },
+    });
+
+  it("AC1: celdas terminadas y una reconsulta EN_CURSO con vence_en futuro: sigue sondeando", () => {
+    expect(hayPendientes(grilla({ vehiculos: [V1, conReconsulta("EN_CURSO", "2026-12-01T15:17:11Z")] }), AHORA)).toBe(true);
+  });
+
+  it("AC2: la reconsulta EN_CURSO ya vencida por el reloj del FE no mantiene el sondeo", () => {
+    expect(hayPendientes(grilla({ vehiculos: [V1, conReconsulta("EN_CURSO", "2026-12-01T15:04:59Z")] }), AHORA)).toBe(false);
+  });
+
+  it("una reconsulta final (SANEADO o NO_CONFIRMADO) no mantiene el sondeo", () => {
+    expect(hayPendientes(grilla({ vehiculos: [conReconsulta("SANEADO", "2026-12-01T15:17:11Z")] }), AHORA)).toBe(false);
+    expect(hayPendientes(grilla({ vehiculos: [conReconsulta("NO_CONFIRMADO", "2026-12-01T15:17:11Z")] }), AHORA)).toBe(false);
+  });
+
+  it("la fusión toma la reconsulta de la última versión recibida de la fila (EN_CURSO → SANEADO)", () => {
+    const anterior = grilla({ vehiculos: [{ ...conReconsulta("EN_CURSO", "2026-12-01T15:17:11Z"), version: 5 }] });
+    const delta = grilla({ version: 13, vehiculos: [{ ...conReconsulta("SANEADO", "2026-12-01T15:17:11Z"), celdas: [], version: 6 }] });
+    const vigente = fusionarCeldas(anterior, delta);
+    expect(vigente.vehiculos[0].saneamiento?.reconsulta?.estado).toBe("SANEADO");
+    expect(hayPendientes(vigente, AHORA)).toBe(false);
+  });
+});

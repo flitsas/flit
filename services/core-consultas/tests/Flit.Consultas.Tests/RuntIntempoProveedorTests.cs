@@ -484,15 +484,15 @@ public sealed class RuntIntempoProveedorTests
     }
 
     [Fact]
-    public void HU14752_IntempoOpciones_limites_por_defecto_4_y_4_y_fuera_de_rango_toma_el_defecto()
+    public void HU14752_IntempoOpciones_limites_por_defecto_1_y_4_y_fuera_de_rango_toma_el_defecto()
     {
         var o = Opciones(new() { ["INTEMPO_API_BASE_URL"] = Base });
-        (o.MaxConcurrentes, o.MaxPorSegundo).Should().Be((4, 4));
+        (o.MaxConcurrentes, o.MaxPorSegundo).Should().Be((1, 4));
         IntempoOpciones.VariableMaxConcurrentes.Should().Be("INTEMPO_API_MAX_CONCURRENT");
         IntempoOpciones.VariableMaxPorSegundo.Should().Be("INTEMPO_API_MAX_REQUESTS_PER_SECOND");
 
         foreach (var invalido in new[] { "0", "-1", "65", "abc", " ", "4.5" })
-            Opciones(new() { ["INTEMPO_API_MAX_CONCURRENT"] = invalido }).MaxConcurrentes.Should().Be(4, $"«{invalido}» está fuera de 1..64");
+            Opciones(new() { ["INTEMPO_API_MAX_CONCURRENT"] = invalido }).MaxConcurrentes.Should().Be(1, $"«{invalido}» está fuera de 1..64");
         foreach (var invalido in new[] { "0", "-1", "101", "abc", " " })
             Opciones(new() { ["INTEMPO_API_MAX_REQUESTS_PER_SECOND"] = invalido }).MaxPorSegundo.Should().Be(4, $"«{invalido}» está fuera de 1..100");
 

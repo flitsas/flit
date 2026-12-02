@@ -33,6 +33,8 @@ public sealed class SaneamientoEndpointsTests
         "motivo_anulacion", "observacion_flit", "renglones", "historial",
         "fuente", "hallazgo", "descripcion", "automatico", "resultado", "nota", "evidencia", "nombre", "tamano", "subida_en",
         "evento", "ocurrido_en", "actor", "motivo",
+        // HU #14810: el bloque reconsulta (sin payload_parcial, trabajo_id ni intentos_auto).
+        "reconsulta", "iniciada_en", "vence_en", "terminada_en", "fuentes", "celda",
     };
 
     // AC1 + AC30 + AC25 — la bandera no depende del modo, del veredicto ni del trámite; la columna y la versión de fila cambian juntas.

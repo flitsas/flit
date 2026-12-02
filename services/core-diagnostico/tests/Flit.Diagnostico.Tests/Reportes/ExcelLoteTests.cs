@@ -111,7 +111,7 @@ public sealed class ExcelLoteTests
     private static readonly DateTimeOffset Dato = new(2026, 10, 22, 15, 0, 0, TimeSpan.Zero);
 
     // AC1 (F07-C5) — lote de tres vehículos con alcance RUNT y SIMIT_VEHICULO: «Vehículos» tiene tres filas y solo las columnas fijas,
-    // las de RUNT y las de SIMIT_VEHICULO (en el orden de la grilla); adjunto diagnostico-{8}.xlsx sin caché; «Diagnóstico» con el ID,
+    // las de RUNT y las de SIMIT_VEHICULO (en el orden de la grilla); adjunto con el nombre del lote (HU #14813) sin caché; «Diagnóstico» con el ID,
     // el lote, la empresa, el creador, la fecha y «Diagnóstico Simple».
     [Fact]
     public async Task Una_fila_por_vehiculo_y_columnas_solo_del_alcance()
@@ -140,7 +140,8 @@ public sealed class ExcelLoteTests
         respuesta.StatusCode.Should().Be(HttpStatusCode.OK, await ExcelDePrueba.CuerpoSiNoEsExcel(respuesta, ct));
         respuesta.Content.Headers.ContentType!.MediaType.Should().Be(ExcelDePrueba.ContentType);
         respuesta.Content.Headers.ContentDisposition!.DispositionType.Should().Be("attachment");
-        respuesta.Content.Headers.ContentDisposition.FileName!.Trim('"').Should().Be($"diagnostico-{lote.Id.ToString()[..8]}.xlsx");
+        // HU #14813 AC1: el adjunto se llama como el lote (filename* UTF-8).
+        respuesta.Content.Headers.ContentDisposition.FileNameStar.Should().Be("Flota octubre.xlsx");
         respuesta.Headers.CacheControl!.NoStore.Should().BeTrue("lleva documentos enmascarados y datos de la compañía");
         var libro = ExcelDePrueba.Leer(await respuesta.Content.ReadAsByteArrayAsync(ct));
 

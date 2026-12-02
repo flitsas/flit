@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { SeccionesDeuda } from "@/components/saneamiento/SeccionesDeuda";
 import type { FuenteDeudaSimit } from "@/lib/saneamiento/api";
@@ -177,5 +177,30 @@ describe("SeccionesDeuda — HU #14585: tabla por defecto y motivo del locatario
     const texto = contenidoDe(tarjeta(/^SIMIT del locatario/));
     expect(texto).toHaveTextContent("No se consultó: el RUNT no reporta locatario.");
     expect(texto).not.toHaveTextContent("documento del locatario");
+  });
+});
+
+// Corrección de la épica #14776 (auditoría UI #14807): cada tabla recuerda su propio tamaño de página. Con una clave común, elegir
+// 20 en los comparendos lo aplicaba también a las vigencias del impuesto.
+describe("SeccionesDeuda — HU #14807: tamaño de página por tabla", () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it("elegir 20 filas en los comparendos no cambia el tamaño de las vigencias", () => {
+    const base = deudaCompleta();
+    const deuda = {
+      ...base,
+      fuentes: base.fuentes.map((f) =>
+        f.fuente === "IMPUESTO"
+          ? { ...f, vigencias: Array.from({ length: 12 }, (_, i) => ({ anio: 2000 + i, valor: 1000, pagada: false })) }
+          : f.fuente === "SIMIT_PROPIETARIO"
+            ? { ...f, comparendos: Array.from({ length: 12 }, (_, i) => ({ numero: `C-${i}`, fecha: "2026-01-15", valor: "1000", estado: "Pendiente" })) }
+            : f,
+      ),
+    } as typeof base;
+    const { rerender } = render(<SeccionesDeuda deuda={deuda} />);
+    fireEvent.change(screen.getByRole("combobox", { name: /^Filas por página de Comparendos/ }), { target: { value: "20" } });
+    rerender(<SeccionesDeuda deuda={{ ...deuda }} />);
+    expect(screen.getByRole("combobox", { name: /^Filas por página de Comparendos/ })).toHaveValue("20");
+    expect(screen.getByRole("combobox", { name: "Filas por página de Vigencias del impuesto" })).toHaveValue("10");
   });
 });

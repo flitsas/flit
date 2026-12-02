@@ -130,6 +130,112 @@ internal static class ColumnasExcel
         ["IMPUESTO_DEPARTAMENTAL"] = [TotalAdeudado, VigenciasPendientes, EstadoImpuesto],
     };
 
+    /// <summary>Grupo de las columnas fijas en el catálogo de códigos (F#14804).</summary>
+    public const string GrupoFijas = "FIJAS";
+
+    /// <summary>Grupo de la cola <see cref="SinFuente"/> en el catálogo de códigos (F#14804); sus códigos llevan el prefijo «otros.».</summary>
+    public const string GrupoSinFuente = "SIN_FUENTE";
+
+    /// <summary>Fuentes del catálogo de códigos, en el orden de <see cref="RotulosDiagnostico.Fuentes"/> (contrato F#14804 §1).</summary>
+    public static readonly IReadOnlyList<string> FuentesDelCatalogo =
+        ["RUNT", "RUNT_PROPIETARIO", "RUNT_LOCATARIO", "SIMIT_VEHICULO", "SIMIT_PROPIETARIO", "SIMIT_LOCATARIO", "AVALUO", "IMPUESTO_DEPARTAMENTAL"];
+
+    private static readonly string[] CodigosFijas =
+        ["orden", "identificador", "tipo_identificador", "placa", "vin", "propietario_declarado", "cambio_propietario", "estado_vehiculo", "id_vehiculo"];
+
+    private static readonly string[] CodigosSinFuente =
+    [
+        "tipo_locatario", "normalizacion_saneamiento", "numero_serie", "licencia_importacion", "empresa_transportadora", "tomador_poliza_rc",
+        "analisis_saneamiento",
+    ];
+
+    private static readonly string[] CodigosPersonaRunt = ["personas_consultadas", "personas_con_error", "documentos"];
+
+    private static readonly string[] CodigosPersonaSimit = [.. CodigosPersonaRunt, "comparendos", "valor_total"];
+
+    /// <summary>
+    /// Código estable de cada columna de dato (sin el prefijo de la fuente), posición a posición con <see cref="DeDato"/> (ADR-0096, C1):
+    /// cambiar un rótulo no cambia su código. Toda columna nueva de <see cref="DeDato"/> necesita su código aquí.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string[]> CodigosDeDato = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["RUNT"] =
+        [
+            "servicio", "clase", "organismo_transito", "marca", "linea", "modelo", "propietarios", "locatarios", "propietario_tipo_documento",
+            "propietario_numero_documento", "locatario_tipo_documento", "locatario_numero_documento", "locatario_nombre", "soat_estado",
+            "soat_vencimiento", "rtm_estado", "rtm_vencimiento", "garantias_mobiliarias", "garantias_a_favor", "limitaciones_propiedad",
+            "accidentalidad", "blindaje", "nivel_blindaje", "fecha_matricula", "cilindraje", "clasificacion", "color", "estado_en_runt",
+            "numero_chasis", "numero_motor", "tiene_gravamenes", "tipo_carroceria", "tipo_combustible",
+        ],
+        ["SIMIT_VEHICULO"] =
+        [
+            "semaforo", "comparendos", "valor_total", "cantidad_resoluciones", "estado_placa", "numeros_comparendo", "fechas_comparendo",
+            "valores_a_pagar", "total_infracciones",
+        ],
+        ["RUNT_PROPIETARIO"] = CodigosPersonaRunt,
+        ["RUNT_LOCATARIO"] = CodigosPersonaRunt,
+        ["SIMIT_PROPIETARIO"] = CodigosPersonaSimit,
+        ["SIMIT_LOCATARIO"] = [.. CodigosPersonaSimit, "detalle_comparendos_locatario", "total_comparendos_locatario"],
+        ["AVALUO"] = ["valor_sugerido", "fuente_principal", "sin_valor_comercial"],
+        ["IMPUESTO_DEPARTAMENTAL"] = ["total_adeudado", "vigencias_pendientes", "estado_impuesto"],
+    };
+
+    private static readonly Lazy<CatalogoColumnas> CatalogoConstruido = new(Construir);
+
+    /// <summary>
+    /// Catálogo de códigos de la hoja «Vehículos» (F#14804, ADR-0096): grupos <see cref="GrupoFijas"/>, cada fuente de
+    /// <see cref="FuentesDelCatalogo"/> y <see cref="GrupoSinFuente"/>, con exactamente los encabezados de <see cref="Encabezados"/> (90).
+    /// </summary>
+    public static IReadOnlyList<GrupoColumnas> Catalogo => CatalogoConstruido.Value.Grupos;
+
+    /// <summary>Todos los códigos en el orden del catálogo.</summary>
+    public static IReadOnlyList<string> Codigos => CatalogoConstruido.Value.Codigos;
+
+    /// <summary>¿Es <paramref name="codigo"/> un código del catálogo? (distingue mayúsculas).</summary>
+    public static bool EsCodigo(string codigo) => CatalogoConstruido.Value.Posicion.ContainsKey(codigo);
+
+    /// <summary>El código de un encabezado de <see cref="Encabezados"/>, o null si no es del catálogo.</summary>
+    public static string? CodigoDe(string encabezado) => CatalogoConstruido.Value.PorEncabezado.GetValueOrDefault(encabezado);
+
+    /// <summary>Los códigos dados, sin repetir y en el orden del catálogo (los que no son del catálogo se descartan).</summary>
+    public static IReadOnlyList<string> EnOrden(IEnumerable<string> codigos)
+    {
+        ArgumentNullException.ThrowIfNull(codigos);
+        var posicion = CatalogoConstruido.Value.Posicion;
+        return [.. codigos.Where(posicion.ContainsKey).Distinct(StringComparer.Ordinal).OrderBy(c => posicion[c])];
+    }
+
+    private static CatalogoColumnas Construir()
+    {
+        var grupos = new List<GrupoColumnas>
+        {
+            new(GrupoFijas, "Datos del vehículo", Fijas.Select((titulo, i) => new ColumnaCatalogo(CodigosFijas[i], titulo, titulo)).ToList()),
+        };
+        foreach (var fuente in FuentesDelCatalogo)
+        {
+            var prefijo = fuente.ToLowerInvariant();
+            var titulo = Titulo(fuente);
+            var datos = DatosDe(fuente);
+            var codigos = CodigosDeDato.GetValueOrDefault(fuente, []);
+            if (codigos.Length != datos.Count)
+                throw new InvalidOperationException($"ColumnasExcel: la fuente {fuente} tiene {datos.Count} columnas de dato y {codigos.Length} códigos.");
+            var columnas = new List<ColumnaCatalogo> { new($"{prefijo}.estado", Estado, $"{titulo} — {Estado}") };
+            columnas.AddRange(datos.Select((dato, i) => new ColumnaCatalogo($"{prefijo}.{codigos[i]}", dato, $"{titulo} — {dato}")));
+            grupos.Add(new GrupoColumnas(fuente, titulo, columnas));
+        }
+
+        grupos.Add(new GrupoColumnas(GrupoSinFuente, "Otros", SinFuente.Select((titulo, i) => new ColumnaCatalogo("otros." + CodigosSinFuente[i], titulo, titulo)).ToList()));
+        var todas = grupos.SelectMany(g => g.Columnas).ToList();
+        return new CatalogoColumnas(
+            grupos,
+            [.. todas.Select(c => c.Codigo)],
+            todas.Select((c, i) => (c.Codigo, i)).ToDictionary(p => p.Codigo, p => p.i, StringComparer.Ordinal),
+            todas.ToDictionary(c => c.Encabezado, c => c.Codigo, StringComparer.Ordinal));
+    }
+
+    private sealed record CatalogoColumnas(
+        IReadOnlyList<GrupoColumnas> Grupos, IReadOnlyList<string> Codigos, IReadOnlyDictionary<string, int> Posicion, IReadOnlyDictionary<string, string> PorEncabezado);
+
     public static string Titulo(string fuente) => RotulosDiagnostico.DeFuente(fuente);
 
     /// <summary>Las columnas de dato de <paramref name="fuente"/> (vacía si solo lleva estado).</summary>
@@ -151,3 +257,9 @@ internal static class ColumnasExcel
         return encabezados;
     }
 }
+
+/// <summary>Una columna del catálogo de códigos: código estable, título sin prefijo de fuente y el encabezado tal como sale en la hoja.</summary>
+internal sealed record ColumnaCatalogo(string Codigo, string Titulo, string Encabezado);
+
+/// <summary>Un grupo del catálogo de códigos: <c>FIJAS</c>, el código de una fuente o <c>SIN_FUENTE</c>.</summary>
+internal sealed record GrupoColumnas(string Grupo, string Titulo, IReadOnlyList<ColumnaCatalogo> Columnas);

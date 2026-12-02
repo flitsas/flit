@@ -170,6 +170,8 @@ public static class Modulos
         services.AddScoped<Reportes.DescargaPdfVehiculo>();
         // HU #13849: Excel del lote (mismo contenido de F07-H2, huella del lote y registro de F07-H1).
         services.AddScoped<Reportes.DescargaExcelLote>();
+        // HU #14812 (ADR-0096): preferencia de columnas del Excel por usuario.
+        services.AddScoped<Preferencias.ServicioPreferenciaColumnas>();
         // Impuesto fuente real (D5): PDF de liquidación por vigencia; fileId del payload, no del cliente.
         services.AddScoped<Reportes.DescargaLiquidacionImpuesto>();
         // HU #13850: ZIP de los PDF del lote en segundo plano (pedido/estado/archivo, cola entre compañías y empaquetador con la
@@ -204,6 +206,7 @@ public static class Modulos
         Consultas.EndpointsReproceso.Map(api);
         Reportes.ReportesEndpoints.Map(api);
         Reportes.EvidenciasEndpoints.Map(api);
+        Preferencias.PreferenciasEndpoints.Map(api);
         Saneamiento.DeudaEndpoints.Map(api);
         Notificaciones.NotificacionesEndpoints.Map(api);
         Saneamiento.SaneamientoEndpoints.Map(api);

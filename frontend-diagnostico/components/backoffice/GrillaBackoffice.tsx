@@ -40,12 +40,16 @@ import { FormularioLlenadoManual } from "./FormularioLlenadoManual";
 import { IconoDxManual } from "@/components/dx/iconos/IconoDxManual";
 import { EtiquetaSaneamiento } from "@/components/saneamiento/EtiquetaSaneamiento";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 
 export interface GrillaBackofficeProps {
   diagnosticoId: string;
   /** Compañía elegida en el selector (viaja como ?empresa= en cada llamada). */
   empresa: string;
 }
+
+/** Sin grilla cargada no hay filas que paginar (referencia estable). */
+const SIN_FILAS: FilaVehiculo[] = [];
 
 type Carga = { tipo: "cargando" } | { tipo: "error"; error: unknown } | { tipo: "listo"; grilla: TGrillaBackoffice };
 
@@ -174,6 +178,11 @@ export function GrillaBackoffice({ diagnosticoId, empresa }: GrillaBackofficePro
   }, [diagnosticoId, empresa, intento, poner]);
 
   const es403 = carga.tipo === "error" && carga.error instanceof ApiError && carga.error.status === 403;
+  // HU #14807: la grilla llega completa; los vehículos filtrados se paginan en el cliente (sin navegar ni volver a leerla).
+  const filasGrilla = carga.tipo === "listo" ? (carga.grilla.vehiculos as unknown as FilaVehiculo[]) : SIN_FILAS;
+  const visiblesGrilla = aplicarFiltrosGrilla(filasGrilla, filtros);
+  // Un filtro nuevo vuelve a la página 1.
+  const paginacion = usePaginacionLocal(visiblesGrilla, "diagnostico.backoffice.grilla", JSON.stringify(filtros));
   useEffect(() => {
     if (es403) router.replace("/403?code=SIN_PERMISO_BACKOFFICE");
   }, [es403, router]);
@@ -291,8 +300,8 @@ export function GrillaBackoffice({ diagnosticoId, empresa }: GrillaBackofficePro
   } else {
     const { grilla } = carga;
     titulo = grilla.nombre;
-    const filas = grilla.vehiculos as unknown as FilaVehiculo[];
-    const visibles = aplicarFiltrosGrilla(filas, filtros);
+    const filas = filasGrilla;
+    const visibles = visiblesGrilla;
     const filtrando = hayFiltrosGrilla(filtros);
     contenido =
       grilla.avance.vehiculos === 0 ? (
@@ -340,7 +349,7 @@ export function GrillaBackoffice({ diagnosticoId, empresa }: GrillaBackofficePro
             <div ref={contenedor}>
               <GrillaSemaforos
                 grilla={grilla as unknown as Grilla}
-                vehiculos={visibles}
+                vehiculos={paginacion.visibles}
                 puedeReprocesar={false}
                 hrefDetalle={(celda, v) => rutaDetalleBackoffice(grilla.id, v.id, celda.fuente, empresa)}
                 accionCelda={accionCelda}
@@ -357,6 +366,7 @@ export function GrillaBackoffice({ diagnosticoId, empresa }: GrillaBackofficePro
                 accionVehiculo={accionesFila}
                 tituloAccionVehiculo="Acciones"
               />
+              <PaginadorLocal paginacion={paginacion} nombre="Semáforo de consultas del lote" />
             </div>
             )}
             <p className={AYUDA_CLS}>{AYUDA_GRILLA}</p>

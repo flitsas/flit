@@ -18,6 +18,7 @@ import {
 } from "@flit/ui/table-styles";
 import { AYUDA_CLS, BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS, ENLACE_ACCION_CLS } from "@/components/configuracion/estilos";
 import { RegionDesplazable } from "@/components/comun/RegionDesplazable";
+import { EtiquetaReconsulta, ListaFuentesReconsulta, useRelojReconsulta } from "@/components/saneamiento/EtiquetaReconsulta";
 import { EtiquetaSaneamiento } from "@/components/saneamiento/EtiquetaSaneamiento";
 import { EtiquetaTono, SeccionesDeuda } from "@/components/saneamiento/SeccionesDeuda";
 import { CABECERA_TABLA_CLS, CABECERA_TABLA_ESTILO, CELDA_TABLA_CLS, CONTENEDOR_TABLA_CLS, FILA_TABLA_CLS, FILA_TABLA_HOVER_CLS } from "@/components/tablero/vistasDetalle/comun";
@@ -349,6 +350,9 @@ export function PanelDeudaSaneamiento({
   const estadoLeido: EstadoSaneamientoActivo | null =
     detalle.tipo === "listo" ? activo(detalle.saneamiento) : deuda.tipo === "listo" ? (deuda.deuda.saneamiento?.estado ?? null) : null;
   const estado = estadoLocal !== undefined ? estadoLocal : estadoLeido;
+  // HU #14811: la reconsulta al marcar del detalle leído; al desmarcar (estado null) se va con la etiqueta del estado.
+  const reconsulta = estado !== null && estadoLocal !== null ? (saneamientoLeido?.reconsulta ?? null) : null;
+  const ahora = useRelojReconsulta([reconsulta]);
 
   const contexto: ContextoBandera = {
     saneamiento: { estado, elegible: estado === null, motivo_no_elegible: estado === null ? null : "YA_SOLICITADO" },
@@ -413,7 +417,10 @@ export function PanelDeudaSaneamiento({
             {placa ? <Placa placa={placa} /> : <span className="text-base font-semibold text-flit-primary">{identificador}</span>}
             {/* cableado-fe-c.md §3: la etiqueta común de la suite (texto y tono de lib/saneamiento/estados.ts). */}
             <EtiquetaSaneamiento estado={estado} />
+            {/* spec-ui F14803 §1: junto al estado; el detalle por fuente, visible (teclado y táctil) en su propia fila. */}
+            <EtiquetaReconsulta reconsulta={reconsulta} ahora={ahora} detalle="aparte" />
           </div>
+          <ListaFuentesReconsulta reconsulta={reconsulta} ahora={ahora} />
           {estado === null && puedeSanear && <p className={AYUDA_CLS}>Marca la bandera para pedir a FLIT que gestione el saneamiento.</p>}
         </section>
         <SeccionesDeuda deuda={deuda.deuda} />

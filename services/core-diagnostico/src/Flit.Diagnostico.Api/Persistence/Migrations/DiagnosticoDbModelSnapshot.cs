@@ -790,7 +790,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         {
                             t.HasComment("Intentos de consulta por celda: auditoría y log de negocio (R-1, HU #13723). Solo inserción.");
 
-                            t.HasCheckConstraint("ck_intentos_consulta_disparador", "disparador IN ('AUTO', 'REPROCESO', 'MANUAL')");
+                            t.HasCheckConstraint("ck_intentos_consulta_disparador", "disparador IN ('AUTO', 'REPROCESO', 'MANUAL', 'SANEAMIENTO')");
 
                             t.HasCheckConstraint("ck_intentos_consulta_estado", "estado IN ('SUCCESS', 'ERROR')");
 
@@ -3325,6 +3325,66 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Preferencias.PreferenciaUsuario", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasComment("uuid v7 generado por la aplicación.");
+
+                    b.Property<DateTimeOffset>("ActualizadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizada_en")
+                        .HasComment("Instante del último guardado; el autor es usuario_id.");
+
+                    b.Property<string>("Clave")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("clave")
+                        .HasComment("Qué preferencia es: EXCEL_COLUMNAS (columnas del Excel del lote).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id")
+                        .HasComment("Empresa del token dueña de la preferencia (filtro global, ADR-0072).");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id")
+                        .HasComment("@pii:low Dueño de la preferencia: seudónimo uuid (claim sub); sin FK (otra base).");
+
+                    b.Property<string>("Valor")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("valor")
+                        .HasDefaultValueSql("'{}'::jsonb")
+                        .HasComment("@pii:none Objeto según la clave; EXCEL_COLUMNAS: {\"version\":1,\"excluidas\":[códigos de columna]}.");
+
+                    b.Property<uint>("Xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_preferencias_usuario");
+
+                    b.HasIndex("TenantId", "UsuarioId", "Clave")
+                        .IsUnique()
+                        .HasDatabaseName("ux_preferencias_usuario");
+
+                    b.ToTable("preferencias_usuario", "diagnostico", t =>
+                        {
+                            t.HasComment("Preferencias de Diagnóstico por usuario y empresa (clase (a) de ADR-0072, F#14804): hoy solo EXCEL_COLUMNAS con las columnas excluidas del Excel del lote. Sin PII más allá del seudónimo.");
+
+                            t.HasCheckConstraint("ck_preferencias_usuario_clave", "clave IN ('EXCEL_COLUMNAS')");
+
+                            t.HasCheckConstraint("ck_preferencias_usuario_valor", "jsonb_typeof(valor) = 'object' AND octet_length(valor::text) <= 8192 AND (clave <> 'EXCEL_COLUMNAS' OR jsonb_typeof(valor -> 'excluidas') = 'array')");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Diagnostico.Api.Modulos.Reportes.AccesoReporte", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3916,6 +3976,11 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnName("observacion_flit")
                         .HasComment("@pii:low Observación general de FLIT, visible al cliente; editable en EN_GESTION.");
 
+                    b.Property<string>("Reconsulta")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("reconsulta")
+                        .HasComment("@pii:medium Reconsulta al marcar (F#14803, ADR-0095). payload_parcial transitorio con datos de proveedor de personas; null al terminar. Alta: LanzadorReconsulta; cambios: EscritorReconsulta (SQL atómico por consulta). Nunca en logs.");
+
                     b.Property<DateTimeOffset>("SolicitadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("solicitado_en")
@@ -3987,6 +4052,8 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                             t.HasCheckConstraint("ck_saneamientos_motivo_cierre", "(estado = 'NO_PROCEDE') = (motivo_cierre IS NOT NULL) AND (motivo_cierre IS NULL OR char_length(btrim(motivo_cierre)) BETWEEN 10 AND 500)");
 
                             t.HasCheckConstraint("ck_saneamientos_observacion", "observacion_flit IS NULL OR btrim(observacion_flit) <> ''");
+
+                            t.HasCheckConstraint("ck_saneamientos_reconsulta_forma", "reconsulta IS NULL OR (jsonb_typeof(reconsulta) = 'object' AND reconsulta -> 'v' = '1'::jsonb AND reconsulta ?& ARRAY['iniciada_en','vence_en','consultas'] AND reconsulta - ARRAY['v','iniciada_en','vence_en','consultas'] = '{}'::jsonb AND jsonb_typeof(reconsulta -> 'consultas') = 'object' AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.keyvalue() ? (!(@.key like_regex \"^(RUNT|SIMIT_VEHICULO|SIMIT_PROPIETARIO|SIMIT_LOCATARIO|IMPUESTO_DEPARTAMENTAL)$\") || @.value.type() != \"object\")', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.keyvalue() ? (!(@.key like_regex \"^(fuentes|motivo|intentos_auto|trabajo_id|disponible_desde|lanzada_en|terminada_en|payload_parcial)$\"))', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.fuentes.keyvalue() ? (!(@.key like_regex \"^(SIMIT_VEHICULO|SIMIT_PROPIETARIO|SIMIT_LOCATARIO|IMPUESTO|SOAT|RTM)$\") || @.value.type() != \"string\" || !(@.value like_regex \"^(EN_CURSO|SANEADO|NO_SANEADO|NO_CONFIRMADO)$\"))', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.motivo ? (@.type() != \"null\" && (@.type() != \"string\" || !(@ like_regex \"^(REINTENTOS_AGOTADOS|ERROR_DEFINITIVO|DESDE_CACHE|VENCIDA|CANCELADA)$\")))', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.*.intentos_auto ? (@.type() != \"number\" || @ < 0 || @ > 3)', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.* ? (@.terminada_en != null && @.payload_parcial != null)', '{}', true) AND NOT jsonb_path_exists(reconsulta, 'strict $.consultas.keyvalue() ? (!(@.key like_regex \"^(SIMIT_PROPIETARIO|SIMIT_LOCATARIO)$\") && @.value.payload_parcial != null)', '{}', true))");
 
                             t.HasCheckConstraint("ck_saneamientos_tomado", "(tomado_por IS NULL) = (tomado_en IS NULL) AND (estado <> 'SOLICITADO' OR tomado_en IS NULL) AND (estado NOT IN ('EN_GESTION', 'SANEADO', 'NO_PROCEDE') OR tomado_en IS NOT NULL)");
                         });

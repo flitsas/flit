@@ -74,7 +74,7 @@ describe("Íconos de acción de Diagnóstico (HU #14562 · N5, M7 y m-9)", () =>
   it("M7: «PDF de todos (ZIP)» usa IconoDxDescargarZip", () => {
     simularApi({});
     const esperado = trazos(<IconoDxDescargarZip tamano={16} />);
-    render(<DescargasLote diagnosticoId={ID} estadoLote="COMPLETADO" puedeDescargar />);
+    render(<DescargasLote diagnosticoId={ID} estadoLote="COMPLETADO" puedeDescargar columnasGrilla={{ por_vehiculo: [], por_propietario: [], por_locatario: [] }} />);
     const svg = screen.getByRole("button", { name: "PDF de todos (ZIP)" }).querySelector("svg");
     expect(svg!.innerHTML).toBe(esperado);
   });

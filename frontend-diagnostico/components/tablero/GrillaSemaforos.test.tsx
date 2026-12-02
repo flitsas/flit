@@ -51,7 +51,7 @@ describe("GrillaSemaforos — HU #14087 AC3: columnas agrupadas por pilar, las 8
     const tabla = screen.getByRole("table", { name: /semáforo de consultas/i });
     expect(container.querySelectorAll("thead tr")).toHaveLength(1);
     const nombres = within(tabla).getAllByRole("columnheader").map((th) => th.textContent?.trim());
-    expect(nombres).toEqual(["Placa o VIN", "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto departamental"]);
+    expect(nombres).toEqual(["Placa o VIN", "Estado", "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto departamental"]);
     for (const th of within(tabla).getAllByRole("columnheader")) {
       expect(th).toHaveAttribute("scope", "col");
       expect(th).not.toHaveAttribute("colspan");
@@ -99,8 +99,8 @@ describe("GrillaSemaforos — HU #14087 AC3: columnas agrupadas por pilar, las 8
       expect(td).toHaveTextContent("Sin ejecutar");
       expect(within(td).queryByRole("button")).not.toBeInTheDocument();
     }
-    // 3 columnas de sujeto (dos badges cada una) + Avalúo + Impuesto.
-    expect(within(fila).getAllByRole("cell")).toHaveLength(5);
+    // Estado + 3 columnas de sujeto (dos badges cada una) + Avalúo + Impuesto.
+    expect(within(fila).getAllByRole("cell")).toHaveLength(6);
   });
 });
 
@@ -116,15 +116,18 @@ describe("GrillaSemaforos — HU #14585: placa con su ícono de cambio de propie
 
   it("la tabla recalcula su ancho mínimo sin las dos columnas (min-w ~1040 px)", () => {
     pintar();
-    expect(screen.getByRole("table", { name: /semáforo de consultas/i }).className).toContain("min-w-[1040px]");
+    expect(screen.getByRole("table", { name: /semáforo de consultas/i }).className).toContain("min-w-[1160px]");
   });
 
   it("una fila por vehículo con su placa como encabezado de fila, su avance y el badge Terminado", () => {
     const { container } = pintar(grilla({ vehiculos: [V1, V3] }));
     expect(screen.getAllByRole("rowheader").map((f) => within(f).getByText(/^TST\d{3}$/).textContent)).toEqual(["TST001", "TST003"]);
-    expect(within(filaDe(container, "vehiculo-1")).getByText("Terminado")).toBeInTheDocument();
+    const terminado = within(filaDe(container, "vehiculo-1")).getByText("Terminado");
+    expect(terminado.closest("td")).toHaveAttribute("data-columna", "estado");
+    expect(within(within(filaDe(container, "vehiculo-1")).getByRole("rowheader")).queryByText("Terminado")).not.toBeInTheDocument();
     expect(within(filaDe(container, "vehiculo-1")).getByText("4 de 4 consultas")).toBeInTheDocument();
     expect(within(filaDe(container, "vehiculo-3")).queryByText("Terminado")).not.toBeInTheDocument();
+    expect(within(filaDe(container, "vehiculo-3")).getByText("En proceso")).toHaveClass("sr-only");
     expect(within(filaDe(container, "vehiculo-3")).getByText("0 de 4 consultas")).toBeInTheDocument();
   });
 
@@ -245,21 +248,24 @@ describe("GrillaSemaforos — HU #14087 AC5: estados con icono y texto", () => {
   it.each([
     // HU #14562 AC11: rótulos y tonos --dx-estado-* del kit 2026.
     // Columnas de sujeto: el badge lleva el prefijo de su consulta («RUNT · …», «SIMIT · …»).
-    ["celda-3-runt", "PENDIENTE", "pendiente", "RUNT · Sin ejecutar", "var(--dx-estado-pendiente-borde)"],
-    ["celda-2-runt_locatario", "EN_CURSO", "en-curso", "RUNT · Sin ejecutar (en curso)", "var(--dx-estado-en-curso-borde)"],
-    ["celda-2-runt", "COMPLETADO", "ejecutado", "RUNT · Ejecutado", "var(--dx-estado-ejecutado-borde)"],
-    ["celda-2-simit_propietario", "ERROR", "error", "SIMIT · Error", "var(--dx-estado-error-borde)"],
-    ["celda-1-impuesto_departamental", "NA", "novedad", "Novedad", "var(--dx-estado-novedad-borde)"],
-  ])("%s en %s se pinta con el tono %s, su texto «%s», un icono y el token de color de la etiqueta del kit", (id, estado, tono, texto, fondo) => {
+    ["celda-3-runt", "PENDIENTE", "pendiente", "RUNT · Sin ejecutar", "discontinuo"],
+    ["celda-2-runt_locatario", "EN_CURSO", "en-curso", "RUNT · Sin ejecutar (en curso)", "doble"],
+    ["celda-2-runt", "COMPLETADO", "ejecutado", "RUNT · Ejecutado", "continuo"],
+    ["celda-2-simit_propietario", "ERROR", "error", "SIMIT · Error", "continuo"],
+    ["celda-1-impuesto_departamental", "NA", "novedad", "Novedad", "continuo"],
+  ])("%s en %s se pinta con el tono %s, el texto «%s» en el círculo, anillo %s y los colores del badge", (id, estado, tono, texto, anillo) => {
     const { container } = pintar();
     const td = celdaDe(container, id);
     expect(td).toHaveAttribute("data-estado", estado);
     const chip = chipDe(td);
     expect(chip).toHaveAttribute("data-tono", tono);
+    expect(chip).toHaveAttribute("data-anillo", anillo);
+    expect(chip).toHaveClass("size-10");
     expect(chip).toHaveTextContent(new RegExp(`^${texto.replace(/[()]/g, "\\$&")}$`));
     expect(chip.querySelector("svg")).not.toBeNull();
-    expect(chip).toHaveClass("kit-etiqueta");
-    expect(chip.style.getPropertyValue("--c")).toBe(fondo);
+    expect(chip.style.backgroundColor).toBe(`color-mix(in srgb, var(--dx-estado-${tono}-borde) 10%, var(--di-surface-elevated))`);
+    expect(chip.style.borderColor).toBe(`var(--dx-estado-${tono}-borde)`);
+    expect(chip.style.color).toBe(`var(--dx-estado-${tono})`);
   });
 
   it("HU #14562 AC5: ningún ícono de la grilla gira (ni EN_CURSO ni PENDIENTE)", () => {
@@ -272,14 +278,19 @@ describe("GrillaSemaforos — HU #14087 AC5: estados con icono y texto", () => {
     const { container } = pintar();
     const chip = chipDe(fuenteDe(filaDe(container, "vehiculo-1"), "AVALUO"));
     expect(chip).toHaveAttribute("data-tono", "sin-solicitar");
-    expect(chip.style.getPropertyValue("--c")).toBe("var(--dx-estado-sin-solicitar-borde)");
+    expect(chip).toHaveAttribute("data-anillo", "continuo");
+    expect(chip.style.backgroundColor).toBe("color-mix(in srgb, var(--dx-estado-sin-solicitar-borde) 10%, var(--di-surface-elevated))");
+    expect(chip.style.borderColor).toBe("var(--dx-estado-sin-solicitar-borde)");
+    expect(chip.style.color).toBe("var(--dx-estado-sin-solicitar)");
     expect(chip.querySelector("svg")).not.toBeNull();
     expect(chip).toHaveTextContent("Sin solicitar");
   });
 
-  it("el texto del error usa la tinta AA del rojo del semáforo (--dx-estado-error)", () => {
+  it("la marca de error conserva la tinta AA del rojo (--dx-estado-error) sobre la superficie", () => {
     const { container } = pintar();
-    expect(chipDe(celdaDe(container, "celda-2-simit_propietario")).style.getPropertyValue("--ct")).toBe("var(--dx-estado-error)");
+    const chip = chipDe(celdaDe(container, "celda-2-simit_propietario"));
+    expect(chip.style.color).toBe("var(--dx-estado-error)");
+    expect(chip.querySelector<HTMLElement>(":scope > span.absolute")!.style.color).toBe("var(--dx-estado-error)");
   });
 
   it.each([
@@ -325,7 +336,7 @@ describe("GrillaSemaforos — HU #14087 AC5: estados con icono y texto", () => {
 describe("GrillaSemaforos — AC6: el usuario sin rol admin no ve acciones", () => {
   it("con celdas rojas no aparece ningún botón", () => {
     pintar(loteTerminadoConErrores(), false);
-    expect(screen.getAllByText("Error").length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('[data-tono="error"]').length).toBeGreaterThan(0);
     expect(accionesDe()).toHaveLength(0);
   });
 });
@@ -529,6 +540,7 @@ describe("GrillaSemaforos — HU #14562 auditoría: responsive, íconos de fuent
     expect(etiquetas).toEqual([
       "Seleccionar",
       "Placa o VIN",
+      "Estado",
       "Dictamen",
       "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto departamental",
       "Acciones",
@@ -603,11 +615,13 @@ describe("GrillaSemaforos — columnas por sujeto: dos badges RUNT/SIMIT por cel
     expect(container.querySelector('th[scope="colgroup"]')).toBeNull();
   });
 
-  it.each(PARES)("la columna %s apila dos badges con prefijo, cada uno con su enlace y su aria-label con fuente y estado", (sujeto, runt, simit) => {
+  it.each(PARES)("la columna %s pone dos círculos en fila, cada uno con su enlace y su nombre accesible", (sujeto, runt, simit) => {
     const v = vehiculo(9, [celda(9, runt, "COMPLETADO"), celda(9, simit, "ERROR")]);
     const { container } = pintar(grilla({ columnas: todas, vehiculos: [v] }));
     const td = filaDe(container, "vehiculo-9").querySelector<HTMLElement>(`td[data-label="${sujeto}"]`)!;
     expect(td).not.toBeNull();
+    expect(td.querySelector(":scope > div")!.className).toContain("flex-row");
+    expect(td.querySelector(":scope > div")!.className).toContain("justify-center");
     const badges = Array.from(td.querySelectorAll<HTMLElement>("[data-fuente]"));
     expect(badges.map((b) => b.getAttribute("data-fuente"))).toEqual([runt, simit]);
     expect(chipDe(badges[0])).toHaveTextContent(/^RUNT · Ejecutado$/);
@@ -633,18 +647,27 @@ describe("GrillaSemaforos — columnas por sujeto: dos badges RUNT/SIMIT por cel
     const { container } = pintar(grilla({ columnas: { por_vehiculo: ["RUNT"], por_propietario: [], por_locatario: [] }, vehiculos: [v] }));
     const fila = filaDe(container, "vehiculo-9");
     act(() => within(fuenteDe(fila, "RUNT")).getByRole("link").focus());
-    expect(screen.getByRole("tooltip")).toHaveTextContent("RUNT vehículo · Ejecutado");
+    expect(screen.getByRole("tooltip")).toHaveTextContent("RUNT · Ejecutado");
     const simit = fuenteDe(fila, "SIMIT_VEHICULO");
     expect(chipDe(simit)).toHaveTextContent(/^SIMIT · Sin solicitar$/);
     expect(simit.querySelector(".sr-only")).toHaveTextContent(`SIMIT vehículo de ${v.identificador}: Sin solicitar`);
   });
 
-  it("Avalúo e Impuesto no cambian: una td por fuente y badge sin prefijo", () => {
+  it("Avalúo e Impuesto no cambian: una td por fuente, centrada en vertical y badge sin prefijo", () => {
     const { container } = pintar();
-    const avaluo = fuenteDe(filaDe(container, "vehiculo-1"), "AVALUO");
+    const fila = filaDe(container, "vehiculo-1");
+    const avaluo = fuenteDe(fila, "AVALUO");
+    const impuesto = fuenteDe(fila, "IMPUESTO_DEPARTAMENTAL");
     expect(avaluo.tagName).toBe("TD");
+    expect(impuesto.tagName).toBe("TD");
+    expect(avaluo.className).toContain("align-middle");
+    expect(impuesto.className).toContain("align-middle");
     expect(chipDe(avaluo)).toHaveTextContent(/^Sin solicitar$/);
     expect(container.querySelector('[data-fuente="RUNT_PROPIETARIO"]')).toHaveAttribute("data-label", "RUNT propietario");
+    const tabla = screen.getByRole("table", { name: /semáforo de consultas/i });
+    for (const nombre of ["Avalúo comercial", "Impuesto departamental"]) {
+      expect(within(tabla).getByRole("columnheader", { name: nombre }).className).toContain("align-middle");
+    }
   });
 
   it("nombreSubfuente da el rótulo corto y nombreFuente sigue con el nombre completo", () => {

@@ -29,7 +29,8 @@ internal sealed class ReporteConsultas : IReporte
             var ids = lote.Select(l => l.Id).ToList();
             var empresas = lote.Select(l => l.Empresa).Distinct().ToList();
             var filas = await contexto.Fuentes.Intentos
-                .Where(i => empresas.Contains(i.TenantId) && ids.Contains(i.ConsultaId) && (conSoporte || i.Disparador != DisparadorIntento.Manual))
+                .Where(i => empresas.Contains(i.TenantId) && ids.Contains(i.ConsultaId) && (conSoporte || i.Disparador != DisparadorIntento.Manual)
+                    && i.Disparador != DisparadorIntento.Saneamiento)
                 .Select(i => new { i.TenantId, i.ConsultaId, i.Inicio, i.Fin })
                 .ToListAsync(ct).ConfigureAwait(false);
             intentos.AddRange(filas.Select(i => (i.TenantId, i.ConsultaId, i.Inicio, i.Fin)));

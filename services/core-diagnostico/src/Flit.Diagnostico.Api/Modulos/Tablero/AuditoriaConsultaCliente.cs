@@ -16,7 +16,9 @@ internal static class AuditoriaConsultaCliente
     public static AuditoriaConsulta? Desde(IEnumerable<IntentoConsulta> intentos)
     {
         ArgumentNullException.ThrowIfNull(intentos);
-        var visibles = intentos.Where(i => i.Disparador != DisparadorIntento.Manual).OrderBy(i => i.Inicio).ThenBy(i => i.Id).ToList();
+        // HU #14810 (Seg D1): la reconsulta del saneamiento tampoco es un intento de la celda (no entra en la numeración, #14808 AC3).
+        var visibles = intentos.Where(i => i.Disparador is not (DisparadorIntento.Manual or DisparadorIntento.Saneamiento))
+            .OrderBy(i => i.Inicio).ThenBy(i => i.Id).ToList();
         if (visibles.Count == 0)
             return null;
         var detalle = visibles.Select((i, n) => new IntentoConsultaCliente(

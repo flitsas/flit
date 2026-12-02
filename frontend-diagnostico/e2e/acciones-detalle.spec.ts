@@ -45,7 +45,7 @@ import {
  *   - texto sr-only «Sin acciones para la placa <placa>» (el chip «Saneamiento: …» de la fila no se usa: el carril fe1 lo
  *     retira; el estado se lee del nombre del menuitem)
  *   - columnheader «Acciones» · columnheader «Vehículo», «Propietario», «Locatario» · td[data-label=<sujeto>] con dos
- *     badges [data-fuente][data-celda][data-estado] («RUNT · <estado>» / «SIMIT · <estado>») · link «Ver detalle de RUNT vehículo de <placa>: …»
+ *     círculos [data-fuente][data-celda][data-estado] · link «Ver detalle de RUNT vehículo de <placa>: …»
  *   - table «/semáforo de consultas/i» · rowheader «<placa>»
  */
 test.describe.configure({ mode: "serial" });
@@ -85,7 +85,7 @@ test.describe("FE-2 menú de acciones y columnas por sujeto", () => {
     for (const nombre of ["Placa o VIN", "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto departamental"]) {
       await expect(tabla.getByRole("columnheader", { name: nombre, exact: true }), `columnheader «${nombre}»`).toHaveCount(1);
     }
-    // Cada td de sujeto apila dos badges, uno por fuente, con prefijo visible y enlace al detalle de su fuente.
+    // Cada td de sujeto pone dos círculos en fila, uno por fuente, con enlace al detalle.
     const filaV1 = tabla.getByRole("row").filter({ has: page.getByRole("rowheader", { name: new RegExp(V1) }) });
     const sujetos = [
       { sujeto: "Vehículo", runt: "RUNT", simit: "SIMIT_VEHICULO" },
@@ -99,15 +99,19 @@ test.describe("FE-2 menú de acciones y columnas por sujeto", () => {
       await expect(td.locator(`[data-fuente="${runt}"]`)).toHaveCount(1);
       await expect(td.locator(`[data-fuente="${simit}"]`)).toHaveCount(1);
     }
-    // Badge terminado: texto «RUNT · <estado>» y enlace con el nombre completo de la fuente.
+    // Círculo de la fuente: sin texto de estado a la vista; el nombre accesible conserva «RUNT · <estado>».
     const runtV1 = filaV1.locator('[data-fuente="RUNT"][data-celda]');
     const enlaceRunt = runtV1.getByRole("link", { name: new RegExp(`^Ver detalle de RUNT vehículo de ${V1}: `) });
     await expect(enlaceRunt).toHaveCount(1);
-    expect(await textoVisible(enlaceRunt), "texto visible del badge RUNT").toMatch(/^RUNT · \S/);
+    await expect(runtV1.locator("[data-tono]")).toHaveCount(1);
+    expect(await textoVisible(enlaceRunt), "el círculo no muestra el texto del estado").toBe("");
+    await expect(enlaceRunt).toHaveAccessibleName(new RegExp(`RUNT · `));
+    const vehiculoTd = filaV1.locator('td[data-label="Vehículo"] > div');
+    await expect(vehiculoTd).toHaveClass(/flex-row/);
     const simitV1 = filaV1.locator('[data-fuente="SIMIT_VEHICULO"][data-celda]');
     const enlaceSimit = simitV1.getByRole("link", { name: new RegExp(`^Ver detalle de SIMIT vehículo de ${V1}: `) });
     await expect(enlaceSimit).toHaveCount(1);
-    expect(await textoVisible(enlaceSimit), "texto visible del badge SIMIT").toMatch(/^SIMIT · \S/);
+    expect(await textoVisible(enlaceSimit), "el círculo SIMIT no muestra el texto del estado").toBe("");
 
     // Columna de acciones: siempre «Acciones» (desaparece «Reporte»).
     await expect(tabla.getByRole("columnheader", { name: "Acciones", exact: true })).toBeVisible();

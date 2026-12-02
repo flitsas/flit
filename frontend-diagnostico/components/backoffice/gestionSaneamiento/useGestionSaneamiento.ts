@@ -11,6 +11,7 @@ import {
   agregarRenglon,
   anularSaneamiento,
   cerrarSaneamiento,
+  conVersionVigente,
   obtenerDeudaBackoffice,
   obtenerSaneamientoBackoffice,
   quitarEvidencia,
@@ -216,14 +217,16 @@ export function useGestionSaneamiento(sid: string, empresa: string) {
     setErrorModal(null);
     setErrorCampo(null);
     try {
-      const r =
+      // HU #14811: un 409 en el que solo cambió `version` se reenvía una vez con la nueva; si cambió la reconsulta, conflicto.
+      const r = await conVersionVigente(sid, empresa, san, (version) =>
         tipo === "anular"
-          ? await anularSaneamiento(sid, empresa, motivo, san.version)
+          ? anularSaneamiento(sid, empresa, motivo, version)
           : tipo === "reabrir"
-            ? await reabrirSaneamiento(sid, empresa, motivo, san.version)
+            ? reabrirSaneamiento(sid, empresa, motivo, version)
             : tipo === "no_procede"
-              ? await cerrarSaneamiento(sid, empresa, { resultado: "NO_PROCEDE", motivo, version: san.version })
-              : await cerrarSaneamiento(sid, empresa, { resultado: "SANEADO", version: san.version });
+              ? cerrarSaneamiento(sid, empresa, { resultado: "NO_PROCEDE", motivo, version })
+              : cerrarSaneamiento(sid, empresa, { resultado: "SANEADO", version }),
+      );
       setSan(r);
       setErrores({});
       setSucios(new Set());

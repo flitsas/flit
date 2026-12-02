@@ -158,6 +158,8 @@ export function AccionesVehiculo({
       icon: sanear.encendida ? BanderaEncendida : BanderaApagada,
       disabled: sanear.noElegible || sanear.enVuelo,
       disabledReason: sanear.noElegible ? sanear.motivo : undefined,
+      // HU #14811 (spec-ui F14803 §4): con la reconsulta en curso, quitar la solicitud la cancela; sin confirmación extra.
+      hint: sanear.avisoCancelacion ?? undefined,
       onSelect: () => void sanear.alternar(),
     });
   } else if (sanear.tipo === "ver") {

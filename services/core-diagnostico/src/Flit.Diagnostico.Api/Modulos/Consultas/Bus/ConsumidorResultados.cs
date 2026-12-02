@@ -32,6 +32,8 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 /// Lo demás (OK, definitivo o reintentos agotados) cierra la celda con <see cref="PublicadorCeldas.CerrarAsync"/>: intentos, datos
 /// del vehículo, liberación o bloqueo de las demás celdas si es la RUNT y recálculo del lote, todo en la transacción del mensaje.</item>
 /// </list>
+/// Un resultado cuyo <c>trabajo_id</c> no es el de la celda puede ser de la reconsulta del saneamiento (HU #14810):
+/// <see cref="Saneamiento.DesvioReconsulta"/> lo procesa antes del descarte por <c>TRABAJO_NO_VIGENTE</c>.
 /// Nunca lanza por errores del proveedor: solo la señal de reintento o fallas de infraestructura (la base), que el SDK reintenta.
 /// Una falla inesperada al aplicar la respuesta deja la celda en ERROR (definitivo, reprocesable). Los logs llevan ids, fuente y
 /// tipo de error; nunca placa, VIN, documentos, la respuesta (ni la cifrada) ni <c>ex.Message</c>.
@@ -44,7 +46,8 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 /// </example>
 internal sealed partial class ConsumidorResultados(
     EmpresaDelTrabajo empresa, DiagnosticoDb db, PublicadorCeldas publicador, IEnumerable<IEjecutorCelda> ejecutores, ProgramadorReintentos programador,
-    PulsoConsultas pulso, IProtectorRespuestaFuente protector, TimeProvider reloj, ILogger<ConsumidorResultados> log)
+    PulsoConsultas pulso, IProtectorRespuestaFuente protector, TimeProvider reloj, ILogger<ConsumidorResultados> log,
+    Saneamiento.DesvioReconsulta reconsulta)
     : IEventConsumer<ResultadoConsultaDiagnostico>
 {
     public async Task HandleAsync(EventEnvelope envelope, ResultadoConsultaDiagnostico data, CancellationToken ct)
@@ -82,6 +85,10 @@ internal sealed partial class ConsumidorResultados(
 
         if (celda.TrabajoId is null || celda.TrabajoId != data.TrabajoId)
         {
+            // HU #14810 (ADR-0095): antes de descartar, el resultado puede ser de la reconsulta de un saneamiento (trabajo_id propio);
+            // se procesa aparte, sin tocar esta celda.
+            if (await reconsulta.IntentarAsync(envelope, data, celda, programador, ct).ConfigureAwait(false))
+                return;
             Descartado(log, celda.Id, data.TrabajoId, "TRABAJO_NO_VIGENTE");
             return;
         }

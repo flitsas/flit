@@ -17,7 +17,7 @@ import {
   TABLA_MOVIL_THEAD_CLS,
 } from "@flit/ui/table-styles";
 import { BOTON_PRIMARIO_CLS, BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS, FOCO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
-import { fechaDelDato } from "@/components/tablero/CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import {
   CABECERA_TABLA_CLS,
   CABECERA_TABLA_ESTILO,

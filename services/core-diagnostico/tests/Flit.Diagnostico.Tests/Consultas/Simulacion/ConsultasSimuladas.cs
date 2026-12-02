@@ -282,6 +282,7 @@ internal static class ConsultasSimuladas
         {
             ConsultarConductorResponse c => c.Resultado,
             ConsultarRuesResponse r => r.Resultado,
+            ConsultarMultasResponse m => m.Resultado,
             _ => null,
         };
         if (resultado is not null)

@@ -4,8 +4,9 @@ namespace Flit.Consultas.Api.RuntIntempo;
 
 /// <summary>
 /// Tope de peticiones hacia Intempo (HU #14752, D5 = a): como mucho <see cref="IntempoOpciones.MaxConcurrentes"/> a la vez y
-/// <see cref="IntempoOpciones.MaxPorSegundo"/> por segundo (por defecto 4 y 4, <c>INTEMPO_API_MAX_CONCURRENT</c> e
-/// <c>INTEMPO_API_MAX_REQUESTS_PER_SECOND</c>). Primero se espera turno de concurrencia y después el token: así no se gasta un
+/// <see cref="IntempoOpciones.MaxPorSegundo"/> por segundo (por defecto 1 y 4, <c>INTEMPO_API_MAX_CONCURRENT</c> e
+/// <c>INTEMPO_API_MAX_REQUESTS_PER_SECOND</c>). Con una en vuelo, la siguiente entra al soltar el permiso, sin espera extra.
+/// Primero se espera turno de concurrencia y después el token: así no se gasta un
 /// token esperando turno. Lo que no cabe se encola en orden de llegada (hasta 10 000); un permiso que no se obtiene (cola
 /// llena) es una <see cref="HttpRequestException"/>, que el proveedor trata como <c>RED</c> (transitorio).
 /// <para>

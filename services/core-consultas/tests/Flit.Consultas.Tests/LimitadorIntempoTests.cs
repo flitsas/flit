@@ -7,7 +7,7 @@ namespace Flit.Consultas.Tests;
 
 /// <summary>
 /// HU #14752 (D5 = a, contrato-runt §3.2) — tope hacia Intempo por instancia de core-consultas: como mucho
-/// <c>INTEMPO_API_MAX_CONCURRENT</c> peticiones a la vez (por defecto 4) y <c>INTEMPO_API_MAX_REQUESTS_PER_SECOND</c> por segundo
+/// <c>INTEMPO_API_MAX_CONCURRENT</c> peticiones a la vez (por defecto 1) y <c>INTEMPO_API_MAX_REQUESTS_PER_SECOND</c> por segundo
 /// (por defecto 4). Primero la concurrencia y después el token. Con <c>autoReponer=false</c> los tokens solo vuelven con
 /// <see cref="LimitadorIntempo.Reponer"/> (que repone lo correspondiente al tiempo transcurrido: un periodo completo, 4).
 /// <para>Uso de ejemplo:</para>
@@ -87,5 +87,23 @@ public sealed class LimitadorIntempoTests
         // La espera cancelada no se quedó con la plaza ni con un token: la siguiente entra sin reponer.
         var siguiente = await limitador.AdquirirAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await siguiente.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Con_una_en_vuelo_la_segunda_entra_al_soltar_el_permiso_sin_esperar_un_segundo()
+    {
+        await using var limitador = new LimitadorIntempo(Opciones(concurrentes: 1, porSegundo: 4));
+        var primero = await limitador.AdquirirAsync(Ct);
+        var segunda = limitador.AdquirirAsync(Ct).AsTask();
+        await Task.Delay(TimeSpan.FromMilliseconds(50), Ct);
+        segunda.IsCompleted.Should().BeFalse("la única plaza está ocupada");
+
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        await primero.DisposeAsync();
+        var permiso = await segunda.WaitAsync(TimeSpan.FromSeconds(2), Ct);
+        reloj.Stop();
+
+        reloj.Elapsed.Should().BeLessThan(TimeSpan.FromMilliseconds(500), "al soltar el permiso la siguiente entra sin esperar el segundo");
+        await permiso.DisposeAsync();
     }
 }

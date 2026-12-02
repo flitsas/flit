@@ -68,7 +68,7 @@ public sealed partial class DescargasReportesCabecerasTests
     }
 
     // HU #14752 SP-8 / SP-5 — el Excel del lote (con PII en claro, D3) sale con no-store, Pragma: no-cache, nosniff y como adjunto
-    // diagnostico-{8}.xlsx (sin placa ni documento); sin diagnostico.reportes.descargar 403; con PROPIOS, el lote de otro usuario 404.
+    // el nombre del lote, HU #14813 (sin placa ni documento); sin diagnostico.reportes.descargar 403; con PROPIOS, el lote de otro usuario 404.
     [Fact]
     public async Task HU14752_excel_del_lote_cabeceras_permiso_y_visibilidad()
     {
@@ -91,7 +91,8 @@ public sealed partial class DescargasReportesCabecerasTests
         respuesta.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
         var disposicion = respuesta.Content.Headers.ContentDisposition!;
         disposicion.DispositionType.Should().Be("attachment");
-        disposicion.FileName!.Trim('"').Should().Be($"diagnostico-{lote.Id.ToString()[..8]}.xlsx").And.NotContain("RPT951");
+        // HU #14813 AC1: el adjunto se llama como el lote (filename* UTF-8), sin placa.
+        disposicion.FileNameStar.Should().Be("Lote del tablero.xlsx").And.NotContain("RPT951");
 
         var soloVer = api.Token(empresa: empresa.Id, permisos: [Permisos.DiagnosticosVer], roles: ["usuario_diagnostico"]);
         (await api.Cliente(soloVer).GetAsync(ExcelDePrueba.Ruta(lote.Id), ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);

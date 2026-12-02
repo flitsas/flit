@@ -15,14 +15,18 @@ import {
   type FiltroTablero,
   type FiltrosGrilla as ValorFiltros,
 } from "@/lib/tablero/filtrosTablero";
+import { EtiquetaReconsulta } from "@/components/saneamiento/EtiquetaReconsulta";
 import { EtiquetaSaneamiento } from "@/components/saneamiento/EtiquetaSaneamiento";
 import { AYUDA_CLS } from "@/components/configuracion/estilos";
 import { Etiqueta, TEXTO_SECUNDARIO_CLS } from "./vistasDetalle/comun";
 import { FiltrosGrilla, VacioFiltros } from "./FiltrosGrilla";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import { GrillaSemaforos } from "./GrillaSemaforos";
 
 export interface GrillaLoteProps {
   grilla: Grilla;
+  /** HU #14811: reloj de la reconsulta (`useRelojReconsulta` de quien pinta la grilla). Sin él manda lo que dijo el servidor. */
+  ahora?: Date;
   filtro: FiltroTablero | null;
   /** HU #14577 AC9: chip «Con / Sin saneamiento» activo (lo guarda quien pinta la grilla, en la URL). */
   filtroSaneamiento?: FiltroSaneamiento | null;
@@ -43,7 +47,7 @@ export const AYUDA_GRILLA =
   "Clic en un estado: abre el detalle de esa consulta en otra pestaña · Pasa el puntero o enfoca un estado para ver la fecha del dato · Dictamen y auditoría: en «Acciones».";
 
 /** Veredicto de la fila como dato (HU #14584 §6.4): chip con texto, la marca del ajuste FLIT y la etiqueta del saneamiento. */
-function DictamenFila({ vehiculo: v }: { vehiculo: FilaVehiculo }) {
+function DictamenFila({ vehiculo: v, ahora }: { vehiculo: FilaVehiculo; ahora?: Date }) {
   const veredicto = veredictoDeFila(v);
   return (
     <div className="flex flex-col items-start gap-1">
@@ -51,6 +55,8 @@ function DictamenFila({ vehiculo: v }: { vehiculo: FilaVehiculo }) {
       {v.dictamen_ajustado === true && <span className={TEXTO_SECUNDARIO_CLS}>Ajustado por FLIT</span>}
       {/* HU #14577 AC9 (spec-ui §2.2): la etiqueta del saneamiento, debajo del veredicto. */}
       <EtiquetaSaneamiento estado={v.saneamiento?.estado ?? null} />
+      {/* HU #14811 (spec-ui F14803 §1): la reconsulta al marcar, debajo; nunca en las celdas del semáforo (decisión PO 3). */}
+      {v.saneamiento?.estado && <EtiquetaReconsulta reconsulta={v.saneamiento.reconsulta ?? null} ahora={ahora} />}
     </div>
   );
 }
@@ -63,6 +69,7 @@ function DictamenFila({ vehiculo: v }: { vehiculo: FilaVehiculo }) {
  */
 export function GrillaLote({
   grilla,
+  ahora,
   filtro,
   filtroSaneamiento = null,
   onFiltroSaneamiento,
@@ -77,6 +84,9 @@ export function GrillaLote({
   const [filtros, setFiltros] = useState<ValorFiltros>(FILTROS_GRILLA_VACIOS);
   const vehiculos = aplicarFiltrosGrilla(filtrarPorSaneamiento(filtrarVehiculos(grilla.vehiculos, filtro), filtroSaneamiento), filtros);
   const total = grilla.vehiculos.length;
+  // HU #14807: la grilla trae todos los vehículos del lote; se paginan en el cliente (sin navegar ni volver a leer). La
+  // selección vive en el tablero por id, así que cambiar de página no la pierde. Un filtro nuevo vuelve a la página 1.
+  const paginacion = usePaginacionLocal(vehiculos, "diagnostico.tablero.grilla", JSON.stringify([filtro, filtroSaneamiento, filtros]));
   const filtrando = filtro !== null || filtroSaneamiento !== null || hayFiltrosGrilla(filtros);
   const buscador = useRef<HTMLInputElement>(null);
   const limpiar = () => {
@@ -120,17 +130,20 @@ export function GrillaLote({
       {filtrando && vehiculos.length === 0 ? (
         <VacioFiltros onLimpiar={limpiarDesdeVacio} mensaje={filtroSaneamiento ? "Quita el filtro de saneamiento o prueba con otra búsqueda." : undefined} />
       ) : (
-        <GrillaSemaforos
-          grilla={grilla}
-          vehiculos={vehiculos}
-          puedeReprocesar={puedeReprocesar}
-          onReprocesada={onReprocesada}
-          onErrorReproceso={onErrorReproceso}
-          accionVehiculo={accionVehiculo}
-          tituloAccionVehiculo={tituloAccionVehiculo}
-          casillaVehiculo={casillaVehiculo}
-          dictamenVehiculo={(v) => <DictamenFila vehiculo={v} />}
-        />
+        <>
+          <GrillaSemaforos
+            grilla={grilla}
+            vehiculos={paginacion.visibles}
+            puedeReprocesar={puedeReprocesar}
+            onReprocesada={onReprocesada}
+            onErrorReproceso={onErrorReproceso}
+            accionVehiculo={accionVehiculo}
+            tituloAccionVehiculo={tituloAccionVehiculo}
+            casillaVehiculo={casillaVehiculo}
+            dictamenVehiculo={(v) => <DictamenFila vehiculo={v} ahora={ahora} />}
+          />
+          <PaginadorLocal paginacion={paginacion} nombre="Semáforo de consultas del lote" />
+        </>
       )}
       <p className={AYUDA_CLS}>{AYUDA_GRILLA}</p>
     </>

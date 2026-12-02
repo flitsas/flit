@@ -76,7 +76,7 @@ internal static class CalculadoraEstadisticas
 
         var tiempos = await (from i in fuentes.Intentos
                              join c in cohorte on new { i.TenantId, Id = i.DiagnosticoId } equals new { c.TenantId, c.Id }
-                             where i.Disparador != DisparadorIntento.Manual
+                             where i.Disparador != DisparadorIntento.Manual && i.Disparador != DisparadorIntento.Saneamiento
                              group i by i.Fuente into g
                              select new TiempoFuente(g.Key, g.Sum(i => (i.Fin - i.Inicio).TotalMilliseconds), g.Count()))
             .ToListAsync(ct).ConfigureAwait(false);

@@ -26,7 +26,7 @@ import {
   OPCION_CLS,
   TARJETA_CLS,
 } from "@/components/configuracion/estilos";
-import { fechaDelDato } from "@/components/tablero/CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import { ESTADOS_LOTE, vistaEstadoLote } from "@/components/tablero/EstadoGlobal";
 import {
   CABECERA_TABLA_CLS,

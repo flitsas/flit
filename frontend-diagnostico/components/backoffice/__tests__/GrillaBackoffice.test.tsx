@@ -419,3 +419,17 @@ describe("GrillaBackoffice — AP-8: textos fijos", () => {
     expect(document.body).not.toHaveTextContent(SECRETO_AP8);
   });
 });
+
+// Corrección de la épica #14776 (auditoría UI #14807): cambiar un filtro vuelve a la página 1 en vez de quedarse en la 4.
+describe("GrillaBackoffice — HU #14807: un filtro nuevo vuelve a la página 1", () => {
+  it("en la última página, escribir en la búsqueda abre la grilla en «Pág. 1»", async () => {
+    const muchos = Array.from({ length: 35 }, (_, i) => vehiculoBo(i + 1, [celdaBo(i + 1, "RUNT", "COMPLETADO")]));
+    montar(grillaBo({ vehiculos: muchos, avance: { vehiculos: 35, terminados: 35 } }));
+    await tabla();
+    const nav = () => screen.getByRole("navigation", { name: "Paginación de Semáforo de consultas del lote" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "Última página" }));
+    expect(within(nav()).getByText("Pág. 4 de 4")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar por placa o VIN"), { target: { value: "TST0" } });
+    expect(within(nav()).getByText("Pág. 1 de 4")).toBeInTheDocument();
+  });
+});

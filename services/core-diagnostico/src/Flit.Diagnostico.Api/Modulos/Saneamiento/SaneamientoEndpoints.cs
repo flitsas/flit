@@ -40,6 +40,11 @@ internal static class SaneamientoEndpoints
         services.AddScoped<Backoffice.BandejaSaneamientos>();
         services.AddScoped<Backoffice.GestionSaneamientoBackoffice>();
         services.AddScoped<Backoffice.EvidenciaSaneamiento>();
+        // HU #14810 (ADR-0095): la reconsulta al marcar (lanzador del PUT y del masivo, desvío y manejador del consumidor de resultados).
+        services.AddOptions<OpcionesReconsulta>().BindConfiguration(OpcionesReconsulta.Seccion);
+        services.AddScoped<LanzadorReconsulta>();
+        services.AddScoped<DesvioReconsulta>();
+        services.AddScoped<ManejadorReconsulta>();
         return services;
     }
 
