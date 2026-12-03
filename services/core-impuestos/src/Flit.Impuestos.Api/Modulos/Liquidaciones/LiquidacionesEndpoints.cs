@@ -46,7 +46,7 @@ internal static class LiquidacionesEndpoints
     {
         services.AddScoped<ConsultaLiquidaciones>();
         // Feature B (Oleada 4): generador de los PDF de tracking (sin estado; también lo usa el back-office).
-        services.AddSingleton<Infraestructura.Pdf.IDocumentoPdfGenerador, Infraestructura.Pdf.DocumentoPdfGenerador>();
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Infraestructura.Pdf.IDocumentoPdfGenerador, Infraestructura.Pdf.DocumentoPdfGenerador>(services);
         services.AddScoped<CrearLiquidacionIndividual>();
         // R3: relanzar abre un nuevo intento del mismo ítem.
         services.AddScoped<RelanzamientoItem>();
