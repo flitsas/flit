@@ -40,6 +40,8 @@ export const P = {
   mensajesVer: "comparendos.mensajes.ver",
   reportesVer: "comparendos.reportes.ver",
   productividadVer: "comparendos.productividad.ver",
+  reportesConsultas: "comparendos.reportes.consultas",
+  reportesProgramar: "comparendos.reportes.programar",
 } as const;
 
 /**
@@ -50,20 +52,19 @@ const ILUSTRACION: Record<string, Ilustracion> = {
   operacion: "comparendos",
   reportes: "reportes",
   configuracion: "configuracion",
-  administracion: "empresas",
+  administracion: "seguridad",
   bandeja: "comparendos",
   ocr: "documentos",
   "dp-lotes": "notificaciones",
   pagos: "pagos",
   mensajes: "notificaciones",
-  dashboard: "reportes",
-  productividad: "colaboradores",
+  "reportes-inicio": "reportes",
   monitoreo: "consulta-placa",
   representantes: "firmas",
   ots: "organismos",
   correo: "empresas",
   plantillas: "generacion-documental",
-  flit: "configuracion",
+  flit: "seguridad",
   "adm-empresas": "empresas",
   "adm-tipologias": "causales",
   "adm-envio-dp": "causales",
@@ -89,7 +90,7 @@ function conIlustracion(item: NavItem): NavItem {
 
 export function comparendosNav(caps: Capacidades): NavCatalog {
   const items: NavItem[] = [
-    { key: "bandeja", label: "Bandeja", href: "/", section: "operacion", icon: iconoComo("radicacion"), permission: P.bandejaVer },
+    { key: "bandeja", label: "Bandeja", href: "/bandeja", section: "operacion", icon: iconoComo("radicacion"), permission: P.bandejaVer },
     ...(caps.ocr ? [{ key: "ocr", label: "Paquetes OCR", href: "/ocr", section: "operacion", icon: ICONO_DOCUMENTO, permission: P.ocrVer }] : []),
     ...(caps.derechosPeticion
       ? [{ key: "dp-lotes", label: "Envíos masivos de DP", href: "/dp/lotes", section: "operacion", icon: iconoComo("radicacion"), permission: P.dpEnviarMasivo }]
@@ -98,8 +99,8 @@ export function comparendosNav(caps: Capacidades): NavCatalog {
     { key: "mensajes", label: "Centro de mensajes", href: "/mensajes", section: "operacion", icon: iconoComo("correo"), permission: P.mensajesVer },
     ...(caps.reportes
       ? [
-          { key: "dashboard", label: "Dashboard", href: "/reportes", section: "reportes", icon: iconoComo("medidor"), permission: P.reportesVer },
-          { key: "productividad", label: "Productividad", href: "/reportes/productividad", section: "reportes", icon: iconoComo("usuarios"), permission: P.productividadVer },
+          // Reportes 2.0: un solo menú; Resumen, Gestión, DP, Productividad, Consultas y Plataforma son pestañas dentro.
+          { key: "reportes-inicio", label: "Reportes", href: "/reportes", section: "reportes", icon: iconoComo("medidor"), permission: P.reportesVer },
         ]
       : []),
     { key: "monitoreo", label: "NITs y placas", href: "/configuracion/monitoreo", section: "configuracion", icon: iconoComo("consulta"), permission: P.monitoreoVer },
@@ -112,7 +113,7 @@ export function comparendosNav(caps: Capacidades): NavCatalog {
       label: "Administración FLIT",
       href: "",
       section: "administracion",
-      icon: iconoComo("ajustes"),
+      icon: iconoComo("escudo"),
       superAdminOnly: true,
       children: [
         { key: "adm-empresas", label: "Parametrizador por empresa", href: "/admin/empresas", section: "administracion", icon: iconoComo("rol"), superAdminOnly: true },
@@ -137,7 +138,7 @@ export function comparendosNav(caps: Capacidades): NavCatalog {
         { id: "operacion", label: "Operación", icon: iconoComo("radicacion"), side: "left" },
         { id: "reportes", label: "Reportes", icon: iconoComo("medidor"), side: "left" },
         { id: "configuracion", label: "Configuración", icon: iconoComo("ajustes"), side: "right" },
-        { id: "administracion", label: "Administración FLIT", icon: iconoComo("ajustes"), side: "right" },
+        { id: "administracion", label: "Administración FLIT", icon: iconoComo("escudo"), side: "right" },
       ] satisfies NavSection[]
     ).map((sec) => ({ ...sec, ilustracion: iconoDockDe(sec.id) })),
     items: items.map(conIlustracion),

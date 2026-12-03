@@ -3,14 +3,14 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
-import { DataTable, InlineAlert, Modal, usePaginacion } from "@flit/ui";
+import { DataTable, InlineAlert, Modal, TarjetaMetrica, usePaginacion } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
-import { Contador, Progreso, useSondeo } from "@/components/ocr/comunes";
+import { COLOR_CIFRA_DOCUMENTO, CONTADORES_GRID_CLS, Progreso, useSondeo } from "@/components/ocr/comunes";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
 import { Chip } from "@/components/ui/Chip";
-import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
+import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { formatoFechaHora } from "@/lib/format/date";
 import { errorTamanoPaquete, mensajeErrorCarga, textoTotal, totalPaquete } from "@/lib/limites";
@@ -39,6 +39,8 @@ interface PaqueteResumen {
   cantidadIncompletos: number;
   cantidadFallidos: number;
   cantidadDuplicados: number;
+  /** §10: los que un lote está asociando en segundo plano (aditivo). Siguen contando como duplicados en esta columna. */
+  cantidadPorAsociar?: number;
   cantidadRegistrados: number;
   cantidadDescartados: number;
   procesados: number;
@@ -159,7 +161,7 @@ function NuevoPaquete({ onCerrar, onCreado }: { onCerrar: () => void; onCreado: 
         >
           <Icono nombre="archivo-subir" className="h-5 w-5 text-flit-brand" />
           <span className="font-semibold">Arrastra los archivos aquí o haz clic para elegirlos</span>
-          <span className="opacity-60">JPG, PNG, TIFF o PDF · máximo 20 MB cada uno</span>
+          <span className="text-muted-foreground">JPG, PNG, TIFF o PDF · máximo 20 MB cada uno</span>
           <input
             ref={input}
             type="file"
@@ -189,7 +191,7 @@ function NuevoPaquete({ onCerrar, onCreado }: { onCerrar: () => void; onCreado: 
                 <li key={`${a.archivo.name}-${a.archivo.size}`} className="flex items-center justify-between gap-3 border-b border-border px-3 py-1.5 last:border-0">
                   <span className={`truncate ${a.error ? "text-destructive" : ""}`}>
                     {a.archivo.name}
-                    <span className="ml-2 opacity-60">{(a.archivo.size / 1024 / 1024).toFixed(1)} MB</span>
+                    <span className="ml-2 text-muted-foreground">{(a.archivo.size / 1024 / 1024).toFixed(1)} MB</span>
                     {a.error && <span className="ml-2 font-semibold">· {a.error}</span>}
                   </span>
                   <button type="button" aria-label={`Quitar ${a.archivo.name}`} onClick={() => setElegidos((l) => l.filter((_, j) => j !== i))}>
@@ -223,11 +225,11 @@ function Estadisticas({ empresa }: { empresa: string | null }) {
         <div className="flex flex-wrap items-end gap-2">
           <label className={ETIQUETA_CLS}>
             Desde
-            <input type="date" className={INPUT_CLS} value={desde} onChange={(e) => setDesde(e.target.value)} />
+            <input type="date" className={FECHA_CLS} value={desde} onChange={(e) => setDesde(e.target.value)} />
           </label>
           <label className={ETIQUETA_CLS}>
             Hasta
-            <input type="date" className={INPUT_CLS} value={hasta} onChange={(e) => setHasta(e.target.value)} />
+            <input type="date" className={FECHA_CLS} value={hasta} onChange={(e) => setHasta(e.target.value)} />
           </label>
         </div>
       </div>
@@ -308,26 +310,27 @@ function Paquetes() {
       {esSuper && (
         <div className="flex flex-col gap-1">
           <SelectorEmpresa valor={empresa} onCambio={(id) => filtrar(() => setEmpresa(id))} />
-          <span className="text-[11px] opacity-60">Sin empresa elegida ves los paquetes de todas. Como administrador de FLIT solo lees.</span>
+          <span className="text-xs text-muted-foreground">Sin empresa elegida ves los paquetes de todas. Como administrador de FLIT solo lees.</span>
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
-        <Contador etiqueta="Paquetes" valor={c?.paquetes} />
-        <Contador etiqueta="Documentos" valor={c?.documentos} />
-        <Contador etiqueta="En cola" valor={c?.pendientes} clase="text-flit-brand-ink" />
-        <Contador etiqueta="Completos" valor={c?.completos} clase="text-[var(--flit-success-ink)]" />
-        <Contador etiqueta="Incompletos" valor={c?.incompletos} clase="text-[var(--badge-warning-fg)]" />
-        <Contador etiqueta="Fallidos" valor={c?.fallidos} clase="text-destructive" />
-        <Contador etiqueta="Duplicados" valor={c?.duplicados} clase="text-[var(--badge-purple-fg)]" />
-        <Contador etiqueta="Registrados" valor={c?.registrados} />
+      {/* Cuentan documentos de todos los paquetes; el filtro de abajo es por estado del paquete, por eso no filtran. */}
+      <div className={CONTADORES_GRID_CLS}>
+        <TarjetaMetrica etiqueta="Paquetes" cifra={c?.paquetes ?? 0} />
+        <TarjetaMetrica etiqueta="Documentos" cifra={c?.documentos ?? 0} />
+        <TarjetaMetrica etiqueta="En cola" cifra={c?.pendientes ?? 0} pendiente={(c?.pendientes ?? 0) > 0} />
+        <TarjetaMetrica etiqueta="Completos" cifra={c?.completos ?? 0} colorCifra={COLOR_CIFRA_DOCUMENTO.Completo} />
+        <TarjetaMetrica etiqueta="Incompletos" cifra={c?.incompletos ?? 0} colorCifra={COLOR_CIFRA_DOCUMENTO.Incompleto} />
+        <TarjetaMetrica etiqueta="Fallidos" cifra={c?.fallidos ?? 0} colorCifra={COLOR_CIFRA_DOCUMENTO.Fallido} />
+        <TarjetaMetrica etiqueta="Duplicados" cifra={c?.duplicados ?? 0} colorCifra={COLOR_CIFRA_DOCUMENTO.Duplicado} />
+        <TarjetaMetrica etiqueta="Registrados" cifra={c?.registrados ?? 0} />
       </div>
 
       <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:items-end">
           <label className={ETIQUETA_CLS}>
-            Estado
-            <select className={`${INPUT_CLS} w-48`} value={estado} onChange={(e) => filtrar(() => setEstado(e.target.value))}>
+            Estado del paquete
+            <select className={`${INPUT_CLS} sm:w-48`} value={estado} onChange={(e) => filtrar(() => setEstado(e.target.value))}>
               <option value="">Todos</option>
               {ESTADOS_PAQUETE.map((e) => (
                 <option key={e} value={e}>
@@ -338,11 +341,11 @@ function Paquetes() {
           </label>
           <label className={ETIQUETA_CLS}>
             Creado desde
-            <input type="date" className={INPUT_CLS} value={desde} onChange={(e) => filtrar(() => setDesde(e.target.value))} />
+            <input type="date" className={FECHA_CLS} value={desde} onChange={(e) => filtrar(() => setDesde(e.target.value))} />
           </label>
           <label className={ETIQUETA_CLS}>
             Hasta
-            <input type="date" className={INPUT_CLS} value={hasta} onChange={(e) => filtrar(() => setHasta(e.target.value))} />
+            <input type="date" className={FECHA_CLS} value={hasta} onChange={(e) => filtrar(() => setHasta(e.target.value))} />
           </label>
         </div>
         <DataTable
@@ -358,13 +361,13 @@ function Paquetes() {
           columns={[
             { key: "nombre", header: "Paquete", render: (p) => <span className="font-semibold">{p.nombre}</span> },
             { key: "fecha", header: "Creado", render: (p) => formatoFechaHora(p.creadoEn) },
-            { key: "creador", header: "Creador", render: (p) => (p.creadoPorNombre ? <span title={p.creadoPor}>{p.creadoPorNombre}</span> : <span title={p.creadoPor} className="font-mono text-[11px] opacity-70">{corto(p.creadoPor)}</span>) },
+            { key: "creador", header: "Creador", render: (p) => (p.creadoPorNombre ? <span title={p.creadoPor}>{p.creadoPorNombre}</span> : <span title={p.creadoPor} className="font-mono text-xs text-muted-foreground">{corto(p.creadoPor)}</span>) },
             { key: "estado", header: "Estado", render: (p) => <Chip e={estadoPaquete(p.estado)} /> },
             { key: "progreso", header: "Progreso", render: (p) => <Progreso p={p} /> },
             { key: "completos", header: "Completos", align: "right", render: (p) => p.cantidadCompletos },
             { key: "incompletos", header: "Incompletos", align: "right", render: (p) => p.cantidadIncompletos },
             { key: "fallidos", header: "Fallidos", align: "right", render: (p) => p.cantidadFallidos },
-            { key: "duplicados", header: "Duplicados", align: "right", render: (p) => p.cantidadDuplicados },
+            { key: "duplicados", header: "Duplicados", align: "right", render: (p) => p.cantidadDuplicados + (p.cantidadPorAsociar ?? 0) },
             { key: "registrados", header: "Registrados", align: "right", render: (p) => p.cantidadRegistrados },
           ]}
           pagination={{ page: pg.page, pageSize: pg.pageSize, totalCount: items.length, onPageChange: pg.setPage, onPageSizeChange: pg.setPageSize }}

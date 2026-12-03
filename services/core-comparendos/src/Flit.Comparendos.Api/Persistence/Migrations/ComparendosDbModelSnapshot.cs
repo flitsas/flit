@@ -247,6 +247,109 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.ToTable("archivo_local", "comparendos");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.AsociacionLote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("PaqueteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("paquete_id");
+
+                    b.Property<DateTimeOffset>("SolicitadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("solicitado_en");
+
+                    b.Property<Guid?>("SolicitadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("solicitado_por");
+
+                    b.Property<string>("SolicitadoPorNombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("solicitado_por_nombre");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("TerminadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("terminado_en");
+
+                    b.HasKey("Id")
+                        .HasName("pk_asociacion_lote");
+
+                    b.HasIndex("PaqueteId", "SolicitadoEn")
+                        .HasDatabaseName("ix_asociacion_lote_paquete_id_solicitado_en");
+
+                    b.ToTable("asociacion_lote", "comparendos");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.AsociacionLoteDocumento", b =>
+                {
+                    b.Property<Guid>("LoteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lote_id");
+
+                    b.Property<Guid>("DocumentoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("documento_id");
+
+                    b.Property<string>("CorreoEstado")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("correo_estado");
+
+                    b.Property<string>("CorreoMotivo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("correo_motivo");
+
+                    b.Property<short>("Intentos")
+                        .HasColumnType("smallint")
+                        .HasColumnName("intentos");
+
+                    b.Property<string>("Motivo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("motivo");
+
+                    b.Property<DateTimeOffset?>("ProcesadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("procesado_en");
+
+                    b.Property<DateTimeOffset?>("ProximoIntentoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proximo_intento_en");
+
+                    b.Property<string>("Resultado")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("resultado");
+
+                    b.HasKey("LoteId", "DocumentoId")
+                        .HasName("pk_asociacion_lote_documento");
+
+                    b.HasIndex(new[] { "ProximoIntentoEn" }, "ix_asociacion_lote_documento_cola")
+                        .HasDatabaseName("ix_asociacion_lote_documento_cola")
+                        .HasFilter("resultado = 'PorAsociar'");
+
+                    b.HasIndex(new[] { "DocumentoId" }, "ix_asociacion_lote_documento_documento_id")
+                        .HasDatabaseName("ix_asociacion_lote_documento_documento_id");
+
+                    b.HasIndex(new[] { "DocumentoId" }, "ux_asociacion_lote_documento_activo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_asociacion_lote_documento_activo")
+                        .HasFilter("resultado = 'PorAsociar'");
+
+                    b.ToTable("asociacion_lote_documento", "comparendos");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.AuditoriaConfiguracion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1696,6 +1799,135 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.ToTable("consulta_fuente", "comparendos");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.ConsultaGuardada", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<bool>("DeFabrica")
+                        .HasColumnType("boolean")
+                        .HasColumnName("de_fabrica");
+
+                    b.Property<string>("Definicion")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("definicion");
+
+                    b.Property<string>("Descripcion")
+                        .HasColumnType("text")
+                        .HasColumnName("descripcion");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("nombre");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("usuario_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_consulta_guardada");
+
+                    b.HasIndex("TenantId", "UsuarioId")
+                        .HasDatabaseName("ix_consulta_guardada_tenant_id_usuario_id");
+
+                    b.ToTable("consulta_guardada", "comparendos");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.ConsultaProgramada", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activa");
+
+                    b.Property<Guid>("ConsultaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consulta_id");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.PrimitiveCollection<List<string>>("Destinatarios")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("destinatarios");
+
+                    b.Property<int?>("DiaMes")
+                        .HasColumnType("integer")
+                        .HasColumnName("dia_mes");
+
+                    b.Property<int?>("DiaSemana")
+                        .HasColumnType("integer")
+                        .HasColumnName("dia_semana");
+
+                    b.Property<TimeOnly>("Hora")
+                        .HasColumnType("time without time zone")
+                        .HasColumnName("hora");
+
+                    b.Property<string>("Periodicidad")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("periodicidad");
+
+                    b.Property<DateTimeOffset?>("ProximaEjecucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proxima_ejecucion");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UltimaEjecucion")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultima_ejecucion");
+
+                    b.Property<string>("UltimoResultado")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("ultimo_resultado");
+
+                    b.HasKey("Id")
+                        .HasName("pk_consulta_programada");
+
+                    b.HasIndex("ConsultaId")
+                        .HasDatabaseName("ix_consulta_programada_consulta_id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_consulta_programada_tenant_id");
+
+                    b.HasIndex("Activa", "ProximaEjecucion")
+                        .HasDatabaseName("ix_consulta_programada_activa_proxima_ejecucion");
+
+                    b.ToTable("consulta_programada", "comparendos");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.Contraventor", b =>
                 {
                     b.Property<Guid>("ComparendoId")
@@ -3104,6 +3336,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("CantidadAsociados")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad_asociados");
+
                     b.Property<int>("CantidadCompletos")
                         .HasColumnType("integer")
                         .HasColumnName("cantidad_completos");
@@ -3131,6 +3367,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.Property<int>("CantidadPendientes")
                         .HasColumnType("integer")
                         .HasColumnName("cantidad_pendientes");
+
+                    b.Property<int>("CantidadPorAsociar")
+                        .HasColumnType("integer")
+                        .HasColumnName("cantidad_por_asociar");
 
                     b.Property<int>("CantidadRegistrados")
                         .HasColumnType("integer")
@@ -4426,6 +4666,33 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.ToTable("outbox", "comparendos");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.AsociacionLote", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.PaqueteOcr", null)
+                        .WithMany()
+                        .HasForeignKey("PaqueteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_asociacion_lote_paquete_ocr_paquete_id");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.AsociacionLoteDocumento", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.DocumentoOcr", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_asociacion_lote_documento_documento_ocr_documento_id");
+
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.AsociacionLote", null)
+                        .WithMany()
+                        .HasForeignKey("LoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_asociacion_lote_documento_asociacion_lote_lote_id");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.ComparendoCambio", b =>
                 {
                     b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.Comparendo", null)
@@ -4464,6 +4731,16 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_consulta_fuente_ciclo_ingesta_ciclo_id");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.ConsultaProgramada", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.ConsultaGuardada", null)
+                        .WithMany()
+                        .HasForeignKey("ConsultaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_consulta_programada_consulta_guardada_consulta_id");
                 });
 
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.Contraventor", b =>

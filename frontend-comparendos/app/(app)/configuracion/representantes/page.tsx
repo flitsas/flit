@@ -2,13 +2,13 @@
 
 import { useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
-import { DataTable, InlineAlert, Modal, StatusBadge, activeTone } from "@flit/ui";
+import { DataTable, InlineAlert, Modal, StatusBadge, activeTone, EstadoVacio } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
 import { Interruptor } from "@/components/ui/Interruptor";
-import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
+import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
 import { formatoFecha } from "@/lib/format/date";
 import { P } from "@/lib/nav";
@@ -92,7 +92,7 @@ function SubirDocumento({ rl, doc, onSubido }: { rl: Representante; doc: (typeof
             Ver
           </button>
         ) : (
-          <span className="text-[11px] opacity-60">Sin cargar</span>
+          <span className="text-xs text-muted-foreground">Sin cargar</span>
         )}
         <input ref={input} type="file" accept={doc.acepta} className="hidden" onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
         <button type="button" className={controlCls(false)} disabled={ocupado} onClick={() => input.current?.click()}>
@@ -200,7 +200,7 @@ function Formulario({ rl, nits, onCerrar, onGuardado }: { rl: Representante | nu
         </label>
         <label className={ETIQUETA_CLS}>
           Expedición del certificado
-          <input className={INPUT_CLS} type="date" value={f.fechaExpedicionCertificado} onChange={(e) => setF({ ...f, fechaExpedicionCertificado: e.target.value })} />
+          <input className={FECHA_CLS} type="date" value={f.fechaExpedicionCertificado} onChange={(e) => setF({ ...f, fechaExpedicionCertificado: e.target.value })} />
         </label>
         <Interruptor activo={f.permisoEnvioDp} onCambio={(v) => setF({ ...f, permisoEnvioDp: v })} etiqueta="Firma derechos de petición" />
         <Interruptor activo={f.permisoCambioContraventor} onCambio={(v) => setF({ ...f, permisoCambioContraventor: v })} etiqueta="Firma cambios de contraventor" />
@@ -242,7 +242,7 @@ export default function Representantes() {
         />
         {esSuper && <SelectorEmpresa valor={empresa} onCambio={setEmpresa} />}
         {clave === null ? (
-          <p className="text-sm opacity-70">Elige una empresa para ver sus representantes.</p>
+          <EstadoVacio titulo="Elige una empresa" mensaje="Elige una empresa para ver sus representantes." />
         ) : (
           <DataTable
             ariaLabel="Representantes legales"
@@ -317,7 +317,7 @@ export default function Representantes() {
                   </div>
                 ),
               )}
-              <p className="text-[11px] opacity-70">La firma se recomienda en PNG con fondo transparente. PDF, JPG o PNG de hasta 10 MB para los demás.</p>
+              <p className="text-xs text-muted-foreground">La firma se recomienda en PNG con fondo transparente. PDF, JPG o PNG de hasta 10 MB para los demás.</p>
             </div>
           </Modal>
         )}

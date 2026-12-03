@@ -67,10 +67,14 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<CargaMasivaPagosFila> CargaMasivaPagosFilas => Set<CargaMasivaPagosFila>();
     public DbSet<PaqueteOcr> PaquetesOcr => Set<PaqueteOcr>();
     public DbSet<DocumentoOcr> DocumentosOcr => Set<DocumentoOcr>();
+    public DbSet<AsociacionLote> AsociacionesLote => Set<AsociacionLote>();
+    public DbSet<AsociacionLoteDocumento> AsociacionLoteDocumentos => Set<AsociacionLoteDocumento>();
     public DbSet<DocumentoOcrCampo> DocumentoOcrCampos => Set<DocumentoOcrCampo>();
     public DbSet<DocumentoOcrEdicion> DocumentoOcrEdiciones => Set<DocumentoOcrEdicion>();
     public DbSet<DocumentoOcrIntento> DocumentoOcrIntentos => Set<DocumentoOcrIntento>();
     public DbSet<Exportacion> Exportaciones => Set<Exportacion>();
+    public DbSet<ConsultaGuardada> ConsultasGuardadas => Set<ConsultaGuardada>();
+    public DbSet<ConsultaProgramada> ConsultasProgramadas => Set<ConsultaProgramada>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -97,6 +101,30 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         ComparendosEIngesta(modelBuilder);
         Gestion(modelBuilder);
         Ocr(modelBuilder);
+        Reportes(modelBuilder);
+    }
+
+    /// <summary>Reportes 2.0: consultas personalizadas guardadas y su envío programado.</summary>
+    private static void Reportes(ModelBuilder m)
+    {
+        m.Entity<ConsultaGuardada>(e =>
+        {
+            e.ToTable("consulta_guardada");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Nombre).HasMaxLength(120);
+            e.Property(x => x.Definicion).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.TenantId, x.UsuarioId });
+        });
+        m.Entity<ConsultaProgramada>(e =>
+        {
+            e.ToTable("consulta_programada");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Periodicidad).HasMaxLength(10);
+            e.Property(x => x.UltimoResultado).HasMaxLength(300);
+            e.HasOne<ConsultaGuardada>().WithMany().HasForeignKey(x => x.ConsultaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.Activa, x.ProximaEjecucion });
+            e.HasIndex(x => x.TenantId);
+        });
     }
 
     private static void Base(ModelBuilder m)
@@ -616,6 +644,29 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => new { x.TenantId, x.NumeroNormalizado });
             e.HasIndex(x => new { x.Estado, x.ProximoIntentoEn });
             e.HasOne<PaqueteOcr>().WithMany().HasForeignKey(x => x.PaqueteId);
+        });
+        // GDC-EVID §10: «Asociar los N» en segundo plano.
+        m.Entity<AsociacionLote>(e =>
+        {
+            e.ToTable("asociacion_lote");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.SolicitadoPorNombre).HasMaxLength(200);
+            e.HasIndex(x => new { x.PaqueteId, x.SolicitadoEn });
+            e.HasOne<PaqueteOcr>().WithMany().HasForeignKey(x => x.PaqueteId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<AsociacionLoteDocumento>(e =>
+        {
+            e.ToTable("asociacion_lote_documento");
+            e.HasKey(x => new { x.LoteId, x.DocumentoId });
+            e.Property(x => x.Motivo).HasMaxLength(500);
+            e.Property(x => x.CorreoEstado).HasMaxLength(20);
+            e.Property(x => x.CorreoMotivo).HasMaxLength(500);
+            e.HasIndex(x => x.DocumentoId, "ix_asociacion_lote_documento_documento_id").HasDatabaseName("ix_asociacion_lote_documento_documento_id");
+            // La cola del trabajador y la garantía de que un documento está en un solo lote activo.
+            e.HasIndex(x => x.ProximoIntentoEn, "ix_asociacion_lote_documento_cola").HasFilter("resultado = 'PorAsociar'").HasDatabaseName("ix_asociacion_lote_documento_cola");
+            e.HasIndex(x => x.DocumentoId, "ux_asociacion_lote_documento_activo").IsUnique().HasFilter("resultado = 'PorAsociar'").HasDatabaseName("ux_asociacion_lote_documento_activo");
+            e.HasOne<AsociacionLote>().WithMany().HasForeignKey(x => x.LoteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<DocumentoOcr>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
         });
         m.Entity<DocumentoOcrCampo>(e =>
         {

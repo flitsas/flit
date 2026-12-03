@@ -14,10 +14,15 @@ public static class ReportesEndpoints
         var g = api.MapGroup("/reportes");
         g.MapGet("/dashboard", Dashboard).RequirePermiso(Permisos.ReportesVer);
         g.MapGet("/radar", Radar).RequirePermiso(Permisos.ReportesVer);
+        g.MapGet("/dinero", LenteDinero).RequirePermiso(Permisos.ReportesVer);
         g.MapGet("/nits", Nits).RequirePermiso(Permisos.ReportesVer);
         g.MapGet("/productividad", Productividad).RequirePermiso(Permisos.ProductividadVer);
         g.MapGet("/productividad/detalle", Detalle).RequirePermiso(Permisos.ProductividadVer);
         g.MapGet("/productividad/excel", Excel).RequirePermiso(Permisos.ProductividadVer);
+        g.MapGet("/gestion", Gestion).RequirePermiso(Permisos.ReportesVer);
+        g.MapGet("/dp", Dp).RequirePermiso(Permisos.ReportesVer);
+        api.MapGet("/admin/reportes/plataforma", Plataforma).RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
+        OperacionEndpoints.Map(api);
     }
 
     private static async Task<Alcance> AlcanceAsync(UsuarioActual usuario, Capacidades capacidades, Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, Reloj reloj, CancellationToken ct)
@@ -52,6 +57,25 @@ public static class ReportesEndpoints
             },
             porNit = await reportes.TotalesPorNitAsync(a, ct).ConfigureAwait(false),
         });
+    }
+
+    /// <summary>La lente de dinero del Inicio y de Reportes: deuda por estado legal, descuentos, organismos, pagos y frentes del día.</summary>
+    /// <remarks>
+    /// <c>?partes=estados</c> devuelve solo el reparto por estado (una consulta); <c>?partes=inicio</c>, lo que pinta el
+    /// Inicio (frentes, descuento y la franja de dinero); sin <c>partes</c>, todo.
+    /// </remarks>
+    private static async Task<IResult> LenteDinero(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, string? partes, UsuarioActual usuario, Capacidades capacidades,
+        ServicioReportes reportes, Bandeja.ConsultaBandeja bandeja, Reloj reloj, CancellationToken ct)
+    {
+        if (partes is not null && partes != "estados" && partes != "inicio")
+            throw new ReglaException("PARTES_INVALIDAS", "«partes» puede ser «estados» o «inicio».");
+        var a = await AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false);
+        var alcance = new { empresa = a.Tenant, a.Nit, a.Desde, a.Hasta };
+        if (partes == "estados")
+            return Results.Ok(new { alcance, dinero = await reportes.EstadosAsync(a, bandeja, ct).ConfigureAwait(false) });
+        if (partes == "inicio")
+            return Results.Ok(new { alcance, dinero = await reportes.InicioAsync(a, bandeja, ct).ConfigureAwait(false) });
+        return Results.Ok(new { alcance, dinero = await reportes.DineroAsync(a, bandeja, ct).ConfigureAwait(false) });
     }
 
     /// <summary>NITs monitoreados para el filtro del dashboard (sin exigir el permiso de monitoreo).</summary>
@@ -117,5 +141,45 @@ public static class ReportesEndpoints
             filas.Select(f => (IReadOnlyList<Cell>)[Cell.Of(f.Usuario), Cell.Of(f.Gestionados), Cell.Of(f.DpEnviados), Cell.Of(f.ContraventoresAsignados), Cell.Of(f.Pagos),
                 Cell.Of(f.AvisosManuales), Cell.Of(f.OcrRegistrados), Cell.Of(f.RespuestasOt)]).ToList());
         return Results.File(TabularWorkbookWriter.Write([hoja]), TabularWorkbookWriter.ContentType, $"productividad-{a.Desde:yyyyMMdd}-{a.Hasta:yyyyMMdd}.xlsx");
+    }
+    /// <summary>
+    /// Pestaña Gestión (Reportes 2.0): la lente de operación con periodo y NIT. Sin <c>desde</c> ni <c>hasta</c> es lo pendiente
+    /// de hoy, exactamente lo que veía el Inicio; con ellos, lo impuesto en el periodo.
+    /// </summary>
+    private static async Task<IResult> Gestion(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, UsuarioActual usuario, Capacidades capacidades,
+        ServicioReportes reportes, Bandeja.ConsultaBandeja bandeja, Reloj reloj, CancellationToken ct)
+    {
+        var a = await AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false);
+        if (desde is null && hasta is null)
+            a = ServicioReportes.SinPeriodo(a.Tenant, a.Nit);
+        var conPeriodo = ServicioReportes.ConPeriodo(a);
+        return Results.Ok(new
+        {
+            alcance = new { empresa = a.Tenant, a.Nit, desde = conPeriodo ? a.Desde : (DateOnly?)null, hasta = conPeriodo ? a.Hasta : (DateOnly?)null },
+            gestion = await reportes.GestionAsync(a, bandeja, ct).ConfigureAwait(false),
+        });
+    }
+
+    /// <summary>Pestaña Derechos de petición. El consolidado empresa × organismo solo va al SuperAdmin con «todas las empresas».</summary>
+    private static async Task<IResult> Dp(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, UsuarioActual usuario, Capacidades capacidades,
+        ServicioReportes reportes, Reloj reloj, CancellationToken ct)
+    {
+        var a = await AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false);
+        var consolidado = usuario.EsSuperAdmin && a.Tenant is null;
+        var dp = await reportes.DpAsync(a, consolidado, ct).ConfigureAwait(false);
+        // §2.4, como Consultas: el SuperAdmin con «todas» deja anotada la lectura de cada empresa que aparece en la respuesta.
+        foreach (var leida in dp.EmpresasLeidas)
+            usuario.AnotarLectura(leida);
+        return Results.Ok(new { alcance = new { empresa = a.Tenant, a.Nit, a.Desde, a.Hasta }, dp });
+    }
+
+    /// <summary>Pestaña Plataforma (solo SuperAdmin): fuentes, errores técnicos y correos fallidos. El rango máximo es un año.</summary>
+    private static async Task<IResult> Plataforma(Guid? empresa, DateOnly? desde, DateOnly? hasta, UsuarioActual usuario, Capacidades capacidades, ServicioReportes reportes,
+        Reloj reloj, CancellationToken ct)
+    {
+        var a = await AlcanceAsync(usuario, capacidades, empresa, null, desde, hasta, reloj, ct).ConfigureAwait(false);
+        if (a.Hasta.DayNumber - a.Desde.DayNumber >= ServicioReportes.MaxDiasPlataforma)
+            throw new ReglaException("RANGO_INVALIDO", "El rango máximo de Plataforma es de un año.");
+        return Results.Ok(await reportes.PlataformaAsync(a, ct).ConfigureAwait(false));
     }
 }
