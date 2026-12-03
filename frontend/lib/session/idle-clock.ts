@@ -60,6 +60,36 @@ export function idleSeconds(base: IdleBase, localActivityPerf: number | null, pe
   return Math.min(fromServer, Math.max(0, perfNow - localActivityPerf) / 1000);
 }
 
+/** Segundos que faltan para el cierre. Nunca baja de cero y no usa la hora del equipo. */
+export function segundosHastaCierre(base: IdleBase, localActivityPerf: number | null, perfNow: number): number {
+  return Math.max(0, base.idleTimeoutSec - idleSeconds(base, localActivityPerf, perfNow));
+}
+
+/** Reloj `m:ss` (o `h:mm:ss` si pasa de una hora) a partir de segundos ya redondeados hacia arriba. */
+export function textoReloj(segundos: number): string {
+  const total = Math.max(0, segundos);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const dos = (n: number) => String(n).padStart(2, "0");
+  if (h > 0) return `${h}:${dos(m)}:${dos(s)}`;
+  return `${m}:${dos(s)}`;
+}
+
+/** Lectura en palabras, para quien no ve el reloj. */
+export function textoTiempoRestante(segundos: number): string {
+  const total = Math.max(0, segundos);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const parte = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+  const partes: string[] = [];
+  if (h > 0) partes.push(parte(h, "hora", "horas"));
+  if (m > 0) partes.push(parte(m, "minuto", "minutos"));
+  if (s > 0 || partes.length === 0) partes.push(parte(s, "segundo", "segundos"));
+  return partes.join(" y ");
+}
+
 export function phaseOf(idleSec: number, base: Pick<IdleBase, "warnAfterSec" | "idleTimeoutSec">): IdlePhase {
   if (idleSec >= base.idleTimeoutSec) return "expired";
   if (idleSec >= base.warnAfterSec) return "warn";
@@ -77,6 +107,12 @@ export function esVentanaSesionCerrada(e: Event): boolean {
   const nodo = e.target instanceof Element ? e.target : null;
   const dialogo = nodo?.closest('[role="dialog"]');
   return !!dialogo?.querySelector("[data-session-ended]");
+}
+
+/** Cualquier clic o tecla dentro del aviso no es uso de la plataforma: no lo cierra ni reinicia el reloj. */
+export function esDentroDelAviso(e: Event): boolean {
+  const nodo = e.target instanceof Element ? e.target : e.target instanceof Node ? e.target.parentElement : null;
+  return !!nodo?.closest('[role="dialog"]')?.querySelector(`[${AVISO_ATTR}]`);
 }
 
 /** La X, Aceptar y Escape con el aviso abierto solo lo ocultan: no cuentan como actividad. */

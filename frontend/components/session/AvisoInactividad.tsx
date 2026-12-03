@@ -2,8 +2,8 @@
 
 // Épica #14492, HU #14833 (ADR-0097 C). Aviso a los 55 min y cierre a los 60 min por inactividad.
 // El tiempo se calcula con la hora del servidor + performance.now() (nunca Date.now()), se recalcula al volver a la
-// pestaña (visibilitychange/focus) y con cada respuesta del estado. Aceptar, la X y Escape solo ocultan el aviso;
-// operar en la plataforma reinicia el reloj. No hay botón para alargar el tiempo.
+// pestaña (visibilitychange/focus) y con cada respuesta del estado. «Aceptar» y la X ocultan el aviso; un clic
+// dentro del texto o de la cuenta no lo cierra ni reinicia el reloj. Operar fuera del aviso sí lo reinicia.
 // Legacy (lastActivityAt nulo) o latido silenciado: no avisa ni cierra.
 import { Clock } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -16,17 +16,43 @@ import { ACTIVITY_AT_KEY, isHeartbeatStopped } from "@/lib/session/activity-hear
 import {
   AVISO_ATTR,
   baseFromStatus,
+  esDentroDelAviso,
   esDescarteDelAviso,
   esVentanaSesionCerrada,
   fetchSessionStatus,
   idleSeconds,
   phaseOf,
+  segundosHastaCierre,
   textoAviso,
+  textoReloj,
+  textoTiempoRestante,
   type IdleBase,
 } from "@/lib/session/idle-clock";
 import { debeLatir } from "./ActividadSesion";
 
 const REFRESCO_MS = 60_000;
+
+function CuentaRegresiva({ base, actividadLocal }: { base: IdleBase; actividadLocal: number | null }) {
+  const [ahora, setAhora] = useState(() => performance.now());
+  useEffect(() => {
+    const id = setInterval(() => setAhora(performance.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const restantes = Math.ceil(segundosHastaCierre(base, actividadLocal, ahora));
+  return (
+    <p className="mt-2 text-center">
+      <span className="block text-xs font-medium text-muted-foreground">Tiempo restante</span>
+      <span
+        role="timer"
+        data-testid="cuenta-regresiva"
+        aria-label={`Tiempo restante para el cierre: ${textoTiempoRestante(restantes)}`}
+        className="mt-1 block text-3xl font-semibold tabular-nums tracking-tight text-flit-primary"
+      >
+        {textoReloj(restantes)}
+      </span>
+    </p>
+  );
+}
 
 export function AvisoInactividad() {
   const pathname = usePathname();
@@ -91,7 +117,7 @@ export function AvisoInactividad() {
       evaluar();
     };
     const alOperar = (e: Event) => {
-      if (esDescarteDelAviso(e) || esVentanaSesionCerrada(e)) return;
+      if (esDentroDelAviso(e) || esDescarteDelAviso(e) || esVentanaSesionCerrada(e)) return;
       marcarActividad();
     };
     const alVolver = () => {
@@ -135,6 +161,7 @@ export function AvisoInactividad() {
       icon={Clock}
       size="sm"
       closeOnBackdrop={false}
+      bodyClassName="min-h-fit! flex-none! overflow-y-hidden!"
       footer={
         <button
           type="button"
@@ -149,6 +176,7 @@ export function AvisoInactividad() {
       <p {...{ [AVISO_ATTR]: "" }} className="text-sm text-muted-foreground">
         {textoAviso(aviso)}
       </p>
+      <CuentaRegresiva base={aviso} actividadLocal={actividadLocal.current} />
     </Modal>
   );
 }
