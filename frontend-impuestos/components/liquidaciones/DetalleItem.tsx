@@ -185,15 +185,12 @@ function HistorialIntentos({
   liquidacionId,
   itemId,
   empresa,
-  placa,
 }: {
   intentos: IntentoItem[];
   departamento: Departamento | null;
   liquidacionId: string;
   itemId: string;
   empresa: string | null;
-  /** Para el nombre de respaldo del PDF (S1: `intentos-{PLACA}.pdf`). */
-  placa: string;
 }) {
   return (
     <section aria-labelledby="item-intentos" className={`${TARJETA_CLS} flex flex-col gap-3`}>
@@ -208,7 +205,7 @@ function HistorialIntentos({
             objeto="del historial de intentos"
             ariaLabel="Descargar PDF del historial de intentos"
             onDescargar={async () => {
-              const { blob, filename } = await apiGetArchivo(RUTAS_LIQUIDACIONES.intentosPdf(liquidacionId, itemId), `intentos-${placa.toUpperCase().replace(/[^A-Z0-9]/g, "") || "placa"}.pdf`, { empresa });
+              const { blob, filename } = await apiGetArchivo(RUTAS_LIQUIDACIONES.intentosPdf(liquidacionId, itemId), `historial-intentos-${liquidacionId.slice(0, 8)}.pdf`, { empresa });
               guardarBlob(blob, filename);
               return filename;
             }}
@@ -408,7 +405,7 @@ function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSup
         </h2>
         <ListaRecibos liquidacionId={liquidacionId} itemId={itemId} recibos={item.recibos} empresa={empresa} puedeDescargar={puedeDescargar} />
       </section>
-      {intentos.length > 0 ? <HistorialIntentos intentos={intentos} departamento={item.departamento} liquidacionId={liquidacionId} itemId={itemId} empresa={empresa} placa={item.placa} /> : null}
+      {intentos.length > 0 ? <HistorialIntentos intentos={intentos} departamento={item.departamento} liquidacionId={liquidacionId} itemId={itemId} empresa={empresa} /> : null}
       {obs.hay ? (
         <TarjetaPlegable titulo="Observaciones del proveedor" nivelTitulo={2}>
           <div className="flex flex-col gap-3 px-4 pb-4">
