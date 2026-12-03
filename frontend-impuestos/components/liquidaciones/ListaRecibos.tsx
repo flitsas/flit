@@ -16,15 +16,23 @@ interface Props {
   empresa: string | null;
   /** impuestos.recibos.descargar: sin él, solo el estado. */
   puedeDescargar: boolean;
+  estado?: string | null;
+  resultadoStatus?: string | null;
 }
+
+const MENSAJE_SIN_RECIBOS = "Esta liquidación no tiene recibos.";
+const MENSAJE_AL_DIA_SIN_DOCUMENTO = "Al día. El portal no entregó documento de paz y salvo.";
 
 /**
  * Recibos de la placa (spec-visual §3.6, §1.4). Una fila por recibo con su nombre, el chip del estado y, con GUARDADO y
  * permiso, «Descargar recibo» por el proxy BFF (el PDF nunca viene del proveedor al navegador). Cada botón tiene su
  * estado propio: «Descargando…» con aria-busy y el error debajo con role="alert" y aria-describedby.
  */
-export function ListaRecibos({ liquidacionId, itemId, recibos, empresa, puedeDescargar }: Props) {
-  if (recibos.length === 0) return <p className="text-sm text-muted-foreground">Esta liquidación no tiene recibos.</p>;
+export function ListaRecibos({ liquidacionId, itemId, recibos, empresa, puedeDescargar, estado, resultadoStatus }: Props) {
+  if (recibos.length === 0) {
+    const alDia = estado === "EXITOSO" && resultadoStatus === "paz_y_salvo";
+    return <p className="text-sm text-muted-foreground">{alDia ? MENSAJE_AL_DIA_SIN_DOCUMENTO : MENSAJE_SIN_RECIBOS}</p>;
+  }
   return (
     <ul className="flex flex-col divide-y divide-[var(--table-row-border)]">
       {recibos.map((r) => (

@@ -500,6 +500,8 @@ internal sealed partial class ProveedorImpuesto(
             confirmada.AvaluoComercial = avaluo;
         if (veredicto.LiquidacionConsolidadaId is { } liquidacion)
             confirmada.LiquidacionConsolidadaId = liquidacion;
+        if (veredicto.PazYSalvoArchivoId is { } pazYSalvo)
+            confirmada.PazYSalvoArchivoId = pazYSalvo;
         if (veredicto.PeriodoCertificacion is { } periodo)
             confirmada.PeriodoCertificacion = periodo;
         if (veredicto.FechaConsulta is { } fecha)
