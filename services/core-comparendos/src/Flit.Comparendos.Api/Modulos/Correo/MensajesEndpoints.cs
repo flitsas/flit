@@ -89,7 +89,9 @@ public static class MensajesEndpoints
     private static async Task<IResult> Detalle(Guid id, UsuarioActual usuario, ComparendosDb db, RegistroArchivos archivos, CancellationToken ct)
     {
         var c = await db.Comunicaciones.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false);
-        if (c is null || (!usuario.EsSuperAdmin && c.TenantId != usuario.EmpresaId))
+        // Un usuario sin empresa no ve nada: sin esta guarda, una alerta interna (TenantId nulo) coincidía con su
+        // EmpresaId nulo (null == null) y se le entregaba. El listado ya lo rechaza con SIN_EMPRESA.
+        if (c is null || (!usuario.EsSuperAdmin && (usuario.EmpresaId is null || c.TenantId != usuario.EmpresaId)))
             throw ReglaException.NoEncontrado("El mensaje");
         var html = await archivos.LeerAsync(c.CuerpoHtmlArchivoId, ct).ConfigureAwait(false);
         var adjuntos = await (from a in db.ComunicacionAdjuntos.AsNoTracking()
