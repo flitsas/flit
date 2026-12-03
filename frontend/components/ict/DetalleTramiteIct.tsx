@@ -10,7 +10,7 @@ import { Icono } from "@flit/ui/Icono";
 import { iconoComo, type IconoComoProps } from "@flit/ui/iconoComo";
 import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
-import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/atom/BotonDescargarPdf";
 import { guardarBlob } from "@/lib/guardar-blob";
 import {
   descargarTramiteIctPdf,
@@ -75,9 +75,10 @@ export function DetalleTramiteIct({ tramite, esAdmin }: { tramite: TramiteIct; e
 
   return (
     <div className="mx-1 rounded-2xl border border-flit-brand/30 bg-card dark:border-border">
-      {/* items-start + hueco fijo (como el intento de confirmación RUNT): las pestañas y el contenido no se mueven cuando
-          aparece el aviso del PDF. */}
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 pr-3">
+      {/* Pestañas y botón del PDF en la misma fila; el aviso va al lado del botón, en una celda de tamaño reservado (MENOR
+          8m: antes el aviso iba debajo y dejaba ~50 px en reposo; si la fila parte, el botón queda a la derecha). Que parta
+          depende del ancho de la pantalla, nunca del aviso: nada se mueve. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 pr-3">
       <div
         role="tablist"
         aria-label={`Detalle del trámite ${tramite.numero}`}
@@ -107,10 +108,10 @@ export function DetalleTramiteIct({ tramite, esAdmin }: { tramite: TramiteIct; e
         })}
       </div>
         {/* Feature B — PDF del pretrámite (el trámite ya llegó cargado desde la fila). `key` por trámite. */}
-        <div className="min-w-0 max-w-full py-2 pl-3">
-          <div className={RESERVA_BOTON_PDF_CLS}>
+        <div className={`${CELDA_BOTON_PDF_AL_LADO_CLS} max-sm:pl-3`}>
             <BotonDescargarPdf
               key={tramite.numero}
+              aviso="izquierda"
               objeto="del pretrámite ICT"
               ariaLabel={`Descargar PDF del trámite ${tramite.numero}`}
               onDescargar={async () => {
@@ -119,7 +120,6 @@ export function DetalleTramiteIct({ tramite, esAdmin }: { tramite: TramiteIct; e
                 return filename;
               }}
             />
-          </div>
         </div>
       </div>
 

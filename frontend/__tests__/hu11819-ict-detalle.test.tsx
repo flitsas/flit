@@ -355,8 +355,10 @@ describe("Detalle del pretrámite ICT — PDF (Feature B, oleada 4)", () => {
     pdfIct.descargarTramiteIctPdf.mockResolvedValue({ blob: new Blob(["%PDF"]), filename: "tramite-ict-10461.pdf" });
     render(<DetalleTramiteIct tramite={tramite} esAdmin={false} />);
     const b = screen.getByRole("button", { name: "Descargar PDF del trámite 10461" });
-    expect(b.closest('[class*="min-h-[4.75rem]"]')).not.toBeNull();
-    expect(screen.getByRole("tablist").parentElement).toBe(b.closest('[class*="min-h-[4.75rem]"]')!.parentElement!.parentElement);
+    // MENOR 8m: celda con el aviso AL LADO (sm:w-[29.5rem]), en la misma fila que las pestañas.
+    const celda = b.closest('[class*="sm:w-[29.5rem]"]');
+    expect(celda).not.toBeNull();
+    expect(screen.getByRole("tablist").parentElement).toBe(celda!.parentElement);
     fireEvent.click(b);
     expect(await screen.findByText("Descarga iniciada: tramite-ict-10461.pdf")).toBeInTheDocument();
     expect(pdfIct.descargarTramiteIctPdf).toHaveBeenCalledWith(10461);
