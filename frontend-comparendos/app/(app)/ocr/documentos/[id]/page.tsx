@@ -11,10 +11,12 @@ import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
 import { EstadoDocumento, useSondeo } from "@/components/ocr/comunes";
 import { ModalAsociar, ModalComparar } from "@/components/ocr/AsociarDocumento";
 import { OfertaPlacas } from "@/components/ocr/OfertaPlacas";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/ui/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { useToast } from "@/components/Toast";
 import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
-import { API_PREFIX, ApiError, apiDownload, apiFetch } from "@/lib/api";
+import { API_PREFIX, ApiError, apiDownload, apiFetch, apiGetArchivo } from "@/lib/api";
 import { formatoFechaHora } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 import {
@@ -700,6 +702,22 @@ function Revision({ id }: { id: string }) {
       <Encabezado
         titulo={d.numeroComparendoExtraido ?? "Documento sin número"}
         ilustracion="documentos"
+        // Feature B (oleada 3) — PDF del documento OCR (lectura, campos y su historial); se ofrece con el documento cargado.
+        acciones={
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+            <BotonDescargarPdf
+              key={d.id}
+              aviso="izquierda"
+              objeto="del documento"
+              ariaLabel="Descargar PDF del documento"
+              onDescargar={async () => {
+                const { blob, filename } = await apiGetArchivo(`/ocr/documentos/${encodeURIComponent(d.id)}/pdf`, "documento-ocr.pdf");
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          </div>
+        }
         descripcion={
           <span className="flex flex-wrap items-center gap-2">
             <EstadoDocumento estado={d.estado} />

@@ -3,6 +3,8 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/ui/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { DataTable, InlineAlert, Modal, StatusBadge, VehicleLoader } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
@@ -12,7 +14,7 @@ import { useToast } from "@/components/Toast";
 import { Chip } from "@/components/ui/Chip";
 import { Interruptor } from "@/components/ui/Interruptor";
 import { ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
-import { apiDownload, apiFetch } from "@/lib/api";
+import { apiDownload, apiFetch, apiGetArchivo } from "@/lib/api";
 import { CANAL_CORREO, estadoComunicacion, opciones, TIPO_COMUNICACION } from "@/lib/etiquetas";
 import { formatoFechaHora } from "@/lib/format/date";
 import { mensajesAParams, mensajesDeParams, opcionesEstadoMensajes } from "@/lib/estadoMensajes";
@@ -61,7 +63,35 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
   };
 
   return (
-    <Modal icono="correo" open onClose={onCerrar} size="2xl" title={m?.asunto ?? "Mensaje"} description={m ? `${TIPO_COMUNICACION[m.tipo] ?? m.tipo} · ${formatoFechaHora(m.creadoEn)}` : undefined}>
+    <Modal
+      icono="correo"
+      open
+      onClose={onCerrar}
+      size="2xl"
+      title={m?.asunto ?? "Mensaje"}
+      description={m ? `${TIPO_COMUNICACION[m.tipo] ?? m.tipo} · ${formatoFechaHora(m.creadoEn)}` : undefined}
+      // Feature B (oleada 3) — PDF del mensaje, en una celda de tamaño reservado que existe desde el principio; el botón,
+      // solo con el detalle cargado. `key` por mensaje: al abrir otro no queda el aviso del anterior.
+      footer={
+        <div className="flex justify-end">
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS} data-testid="mensaje-pdf">
+            {m ? (
+              <BotonDescargarPdf
+                key={id}
+                aviso="izquierda"
+                objeto="del mensaje"
+                ariaLabel="Descargar PDF del mensaje"
+                onDescargar={async () => {
+                  const { blob, filename } = await apiGetArchivo(`/mensajes/${encodeURIComponent(id)}/pdf`, "mensaje.pdf");
+                  guardarBlob(blob, filename);
+                  return filename;
+                }}
+              />
+            ) : null}
+          </div>
+        </div>
+      }
+    >
       {detalle.estado === "loading" && <VehicleLoader label="Cargando…" />}
       {detalle.estado === "error" && <InlineAlert tone="error">{detalle.error}</InlineAlert>}
       {m && (
