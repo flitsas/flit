@@ -2,6 +2,7 @@
 
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button } from "@flit/ui/Button";
 import { useToast } from "@/components/admin/Toast";
 import { CarLoader } from "@/components/atom/CarLoader";
 import { InlineAlert } from "@/components/atom/InlineAlert";
@@ -248,13 +249,9 @@ export function SesionPoliticaPanel() {
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="submit"
-          disabled={guardando || hayErrores || !sucio}
-          className="rounded-full bg-gradient-to-r from-flit-tech to-flit-brand px-4 py-2 text-xs font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2 disabled:opacity-50"
-        >
-          {guardando ? "Guardando…" : "Guardar cambios"}
-        </button>
+        <Button type="submit" size="sm" disabled={hayErrores || !sucio} cargando={guardando}>
+          Guardar cambios
+        </Button>
       </div>
     </form>
   );
