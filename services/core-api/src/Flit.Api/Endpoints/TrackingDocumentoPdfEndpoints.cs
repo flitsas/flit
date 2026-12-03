@@ -255,7 +255,9 @@ internal static partial class TrackingDocumentoPdfEndpoints
                     return null;
             }
 
-            if (estable)
+            // JULES: una última página corta con el MISMO total (se borró algo entre el conteo y la lectura) también es lista
+            // cambiante: sin esto saldría un PDF parcial sin aviso.
+            if (estable && todos.Count == total)
                 return todos;
         }
 

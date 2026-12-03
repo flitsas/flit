@@ -179,6 +179,50 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
         llamada.Should().Be(6, "3 intentos de 2 páginas cada uno");
     }
 
+    [Fact]
+    public async Task Usuario_SinEventos_200_ConElMensajeDeVacio()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        EventosDeUsuario(0);
+
+        var r = await Cliente(Token("SuperAdmin", TenantA)).GetAsync($"/api/v1/superadmin/audit/pdf?userId={UsuarioId}", ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+        var linea = (SeccionLinea)_anfitrion.Capturados.Single().Secciones.Single();
+        linea.Tarjetas.Should().BeEmpty();
+        linea.Vacio.Should().Be("No hay eventos de auditoría registrados para este usuario.");
+    }
+
+    [Fact]
+    public async Task Usuario_JustoEnElTope_200_ConLas5000()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        EventosDeUsuario(5000);
+        _anfitrion.GeneradorReal = false;
+
+        var r = await Cliente(Token("SuperAdmin", TenantA)).GetAsync($"/api/v1/superadmin/audit/pdf?userId={UsuarioId}", ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+        ((SeccionLinea)_anfitrion.Capturados.Single().Secciones.Single()).Tarjetas.Should().HaveCount(5000);
+    }
+
+    [Fact]
+    public async Task Usuario_UltimaPaginaCortaConElMismoTotal_NoEntregaPdfParcial()
+    {
+        // El total dice 150 pero la página 2 llega con 10 (se borró algo entre el conteo y la lectura): H-1, nunca 110 filas.
+        var ct = TestContext.Current.CancellationToken;
+        _anfitrion.AuditoriaAdmin.ListPagedAsync(Arg.Any<AdminAuditLogFilter>(), Arg.Any<CancellationToken>())
+            .Returns(ci => new PagedResult<AdminAuditLogEntry>(
+                Enumerable.Range(0, ci.ArgAt<AdminAuditLogFilter>(0).Page == 1 ? 100 : 10)
+                    .Select(_ => new AdminAuditLogEntry(Guid.NewGuid(), null, null, null, "users", "login", "success", null, null, null, null, null, T0)).ToList(),
+                150));
+
+        var r = await Cliente(Token("SuperAdmin", TenantA)).GetAsync("/api/v1/superadmin/audit/pdf", ct);
+
+        await Problema(r, HttpStatusCode.InternalServerError, "No se pudo generar el PDF de la auditoría del usuario: fallo al armar el archivo.", ct);
+        _anfitrion.Capturados.Should().BeEmpty();
+    }
+
     // ── Historial de la compañía ─────────────────────────────────────────────
 
     private void CambiosDeCompania(Guid tenant, int total)
@@ -256,6 +300,36 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
     }
 
     [Fact]
+    public async Task Compania_MasQueElTope_H1()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        CambiosDeCompania(TenantA, 5001);
+
+        var r = await Cliente(Token("SuperAdmin", TenantA)).GetAsync($"/api/v1/admin/companies/{TenantA}/audit-log/pdf", ct);
+
+        await Problema(r, HttpStatusCode.InternalServerError, "No se pudo generar el PDF del historial de la compañía: fallo al armar el archivo.", ct);
+    }
+
+    [Fact]
+    public async Task CompaniaHija_DentroDeLaRed_200_ConLosCambiosDeLaHija()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        CambiosDeCompania(TenantB, 4);
+        _anfitrion.Jerarquia.GetHierarchyInfoAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(ci =>
+            ci.ArgAt<Guid>(0) == TenantA
+                ? new CompanyHierarchyInfo(TenantA, "COMPANY", true, null)
+                : new CompanyHierarchyInfo(TenantB, "COMPANY", false, TenantA));
+        _anfitrion.GeneradorReal = false;
+
+        var r = await Cliente(Token("SuperAdmin", TenantA)).GetAsync($"/api/v1/admin/companies/{TenantA}/children/{TenantB}/audit-log/pdf", ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+        r.Content.Headers.ContentDisposition!.FileNameStar.Should().Be($"auditoria-compania-{TenantB}.pdf");
+        ((SeccionLinea)_anfitrion.Capturados.Single().Secciones.Single()).Tarjetas.Should().HaveCount(4);
+        await _anfitrion.AuditoriaCompania.Received().ListPagedAsync(TenantB, Arg.Any<int>(), Arg.Any<int>(), Arg.Any<TenantAuditLogFilter?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Compania_NoSuperAdmin_403()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -305,6 +379,26 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
     }
 
     [Fact]
+    public async Task Permisos_SuperAdmin_TodasLasCompanias_ConColumnaCompania_YTope()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        RegistrosDePermisos(3);
+        _anfitrion.GeneradorReal = false;
+        var sa = Cliente(Token("SuperAdmin", TenantA));
+
+        var r = await sa.GetAsync("/api/v1/security/permission-audit/pdf", ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+        r.Content.Headers.ContentDisposition!.FileNameStar.Should().Be("auditoria-permisos.pdf");
+        ((PermissionAuditFilter)_anfitrion.Permisos.ReceivedCalls().First().GetArguments()[0]!).TenantId.Should().BeNull("el Super Admin ve todas, como en la pantalla");
+        ((SeccionTabla)_anfitrion.Capturados.Single().Secciones.Single()).Columnas.Select(c => c.Encabezado).Should().Contain("Compañía");
+
+        RegistrosDePermisos(5001);
+        await Problema(await sa.GetAsync("/api/v1/security/permission-audit/pdf", ct), HttpStatusCode.InternalServerError,
+            "No se pudo generar el PDF de la auditoría de permisos: fallo al armar el archivo.", ct);
+    }
+
+    [Fact]
     public async Task Permisos_OtraCompania_ElMismo403OutOfScopeDeLaPantalla()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -341,6 +435,7 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
 
         await Problema(nada, HttpStatusCode.NotFound, "No puedes descargar el historial de esta tarifa: está fuera de tu alcance.", ct);
         ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync(ct));
+        ok.Content.Headers.ContentDisposition!.FileNameStar.Should().Be($"historial-tarifa-{id}.pdf");
         var tabla = (SeccionTabla)_anfitrion.Capturados.Single().Secciones.Single();
         tabla.Filas.Select(f => f[0]).Should().Equal("02/11/2026", "02/12/2026");
         tabla.Filas[0][2].Should().Be("$ 125.000");
@@ -379,6 +474,7 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
         var r = await Cliente(Token("ot_admin", TenantA)).GetAsync($"/api/v1/admin/ot/portal-tarifas/{id}/historial/pdf", ct);
 
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+        r.Content.Headers.ContentDisposition!.FileNameStar.Should().Be($"historial-tarifa-{id}.pdf");
         TodoElTexto(_anfitrion.Capturados.Single()).Should().NotContain("Persona De FLIT", "un valor general no revela a la persona (Ley 1581), igual que la pantalla");
     }
 
@@ -395,6 +491,7 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
         var r = await Cliente(Token("SuperAdmin", TenantA)).GetAsync("/api/v1/admin/plataforma/persona-natural/contenido/versiones/pdf", ct);
 
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+        r.Content.Headers.ContentDisposition!.FileNameStar.Should().Be("versiones-contenido-pn.pdf");
         ((SeccionTabla)_anfitrion.Capturados.Single().Secciones.Single()).Filas.Select(f => f[0]).Should().Equal("1", "3");
     }
 
@@ -416,6 +513,7 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
 
         await Problema(nada, HttpStatusCode.NotFound, "No puedes descargar las versiones de este formato de mandato: está fuera de tu alcance.", ct);
         ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync(ct));
+        ok.Content.Headers.ContentDisposition!.FileNameStar.Should().Be("versiones-formato-mandato-MANDATO_GENERAL.pdf");
         var d = _anfitrion.Capturados.Single();
         ((SeccionTabla)d.Secciones.Single()).Filas.Select(f => string.Join("|", f)).Should().Equal(
             "v1|Sistema|02/11/2026 10:00", "v2|Olga Operadora|03/11/2026 10:00");
@@ -438,6 +536,7 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
         pdf400.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await pdf400.Content.ReadAsStringAsync(ct)).Should().Be(await pantalla.Content.ReadAsStringAsync(ct));
         ok.StatusCode.Should().Be(HttpStatusCode.OK, await ok.Content.ReadAsStringAsync(ct));
+        ok.Content.Headers.ContentDisposition!.FileNameStar.Should().Be("historial-anulacion-caja.pdf");
         var tabla = (SeccionTabla)_anfitrion.Capturados.Single().Secciones.Single();
         tabla.Filas.Should().HaveCount(50);
         tabla.Filas[0][2].Should().Be("49", "el más antiguo primero");
