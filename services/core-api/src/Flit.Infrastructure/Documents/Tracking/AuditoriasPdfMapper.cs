@@ -179,7 +179,9 @@ internal static class AuditoriaUsuarioPdfMapper
             var va = Valor(clave, xa);
             var vd = Valor(clave, xd);
             if (CampoEtiqueta.TryGetValue(clave, out var etiqueta))
-                lista.Add((etiqueta, $"{va} → {vd}"));
+                // Dos correos distintos con el mismo prefijo se enmascaran igual («ca***@x.com → ca***@x.com»): parecería que no
+                // cambió nada, así que se dice en palabras sin revelar el correo (GIA).
+                lista.Add((etiqueta, va == vd ? $"{etiqueta} actualizado" : $"{va} → {vd}"));
             else
                 otros = true;
         }
@@ -600,7 +602,9 @@ internal static class AuditoriaPermisosPdfMapper
             return "Sin cambios";
         if (r.ValueBefore is null && r.ValueAfter is null)
             return TrackingDocumentoTexto.Vacio;
-        return $"{ValorPermiso(r.ValueBefore)} → {ValorPermiso(r.ValueAfter)}";
+        var cambio = $"{ValorPermiso(r.ValueBefore)} → {ValorPermiso(r.ValueAfter)}";
+        // Rechazado: no se aplicó; se dice lo que se INTENTÓ (REX/GIA), no un resultado.
+        return string.Equals(r.Outcome, "OK", StringComparison.Ordinal) ? cambio : $"Se intentó: {cambio} (no se aplicó)";
     }
 
     internal static string ValorPermiso(string? v) => TrackingDocumentoTexto.Presente(v) switch

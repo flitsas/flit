@@ -130,10 +130,12 @@ public sealed partial class AuditoriasPdfTests
 
         cambios.Should().Equal(
             ("Nombre", "Carlos → Carlos P."),
-            ("Correo", "ca***@empresa.com → ca***@empresa.com"),
+            ("Correo", "Correo actualizado"),
             ("Roles", "Gestor → Gestor, Admin"),
             ("Cambios", "Otros datos actualizados"));
         AuditoriaUsuarioPdfMapper.Cambios("no es json", null).Should().BeEmpty();
+        AuditoriaUsuarioPdfMapper.Cambios("""{"correo":"ana@empresa.com"}""", """{"correo":"bruno@otra.com"}""")
+            .Should().Equal([("Correo", "an***@empresa.com → br***@otra.com")], "si se distinguen enmascarados, se muestran");
         AuditoriaUsuarioPdfMapper.Cambios("""{"rolAsignado":"Gestor"}""", """{"rolAsignado":"8a1f0000-0000-4000-8000-000000000001"}""")
             .Should().Equal(("Rol asignado", "Gestor → Rol sin nombre"));
         AuditoriaUsuarioPdfMapper.Cambios("""{"roles":["Gestor"]}""", """{"roles":["Gestor","8a1f0000-0000-4000-8000-000000000001"]}""")
@@ -234,6 +236,8 @@ public sealed partial class AuditoriasPdfTests
         AuditoriaPermisosPdfMapper.Permiso(Registro("GRANT", "OK", permiso: null, modulo: null)).Should().Be("Permiso", "nunca el slug");
         AuditoriaPermisosPdfMapper.Cambio(Registro("GRANT", "OK", antes: null, despues: "deny")).Should().Be("Lo que dicta el rol → Denegado");
         AuditoriaPermisosPdfMapper.Cambio(Registro("READ", "OK")).Should().Be("Sin cambios");
+        AuditoriaPermisosPdfMapper.Cambio(Registro("REVOKE", "REJECTED", "OUT_OF_CAP", antes: "deny", despues: null))
+            .Should().Be("Se intentó: Denegado → Lo que dicta el rol (no se aplicó)");
         AuditoriaPermisosPdfMapper.ValorPermiso("raro").Should().Be("Valor actualizado");
         AuditoriaPermisosPdfMapper.Persona(null, "carlos.usuario@empresa.com").Should().Be("ca***@empresa.com");
     }
