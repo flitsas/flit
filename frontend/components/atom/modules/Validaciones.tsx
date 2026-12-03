@@ -1095,7 +1095,7 @@ function ValidacionesLista({
 
   const companySelector =
     isFlitAdmin && companies !== null && companies.length > 0 ? (
-      <div className="w-64 shrink-0">
+      <div className="w-64 max-w-full shrink-0">
         <SearchableSelect
           id="identidad-compania"
           label="Compañía"

@@ -142,7 +142,7 @@ export function PrevalidacionEditForm({
         <form onSubmit={(e) => void handleSubmit(e)} noValidate>
           <div className="space-y-4 overflow-y-auto max-h-[70vh] px-6 py-5">
             {/* Documento — NO editable (D7) */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="pv-edit-docType" className="mb-1 block text-xs font-medium text-foreground">
                   Tipo de documento

@@ -111,16 +111,16 @@ export function QueryFilterBar({
   const disponibles = fields.filter((f) => !conditions.some((c) => c.fieldId === f.id));
 
   return (
-    <div className="flex flex-wrap items-center gap-2" ref={containerRef} data-testid={`${testIdPrefix}-filtros`}>
+    <div className="relative flex flex-wrap items-center gap-2" ref={containerRef} data-testid={`${testIdPrefix}-filtros`}>
       {conditions.map((condition) => (
         <span
           key={condition.fieldId}
-          className="relative inline-flex items-center gap-1 rounded-full border border-flit-brand/40 bg-flit-brand/10 py-1 pl-3 pr-1 text-xs font-semibold text-flit-brand-ink"
+          className="max-w-full max-sm:static relative inline-flex items-center gap-1 rounded-full border border-flit-brand/40 bg-flit-brand/10 py-1 pl-3 pr-1 text-xs font-semibold text-flit-brand-ink"
         >
           <button
             type="button"
             onClick={() => setEditing(editing === condition.fieldId ? null : condition.fieldId)}
-            className="max-w-[22rem] truncate"
+            className="min-w-0 max-w-[22rem] truncate"
             data-testid={`${testIdPrefix}-chip-${condition.fieldId}`}
           >
             {describeCondition(condition, fields)}
@@ -146,7 +146,7 @@ export function QueryFilterBar({
         </span>
       ))}
 
-      <div className="relative">
+      <div className="max-sm:static relative">
         <button
           type="button"
           disabled={disabled || disponibles.length === 0}
@@ -162,14 +162,14 @@ export function QueryFilterBar({
             fields={disponibles}
             onPick={setEditing}
             testIdPrefix={testIdPrefix}
-            className="absolute left-0 z-50 mt-2 max-h-[24rem] w-64 overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl"
+            className="absolute left-0 z-50 mt-2 max-h-[24rem] w-64 max-w-full overflow-y-auto rounded-2xl border border-border bg-card p-2 shadow-2xl"
           />
         )}
       </div>
 
       {/* Campo aún sin ficha: el editor se ancla aquí hasta que se aplique. */}
       {editing && !conditions.some((c) => c.fieldId === editing) && (
-        <div className="relative">
+        <div className="max-sm:static relative">
           <ConditionEditor
             field={fields.find((f) => f.id === editing)!}
             value={null}
@@ -283,7 +283,7 @@ export function ConditionEditor({
     <div
       className={
         anchored
-          ? "absolute left-0 top-full z-50 mt-2 w-80 rounded-2xl border border-border bg-card p-3 text-left shadow-2xl"
+          ? "absolute left-0 top-full z-50 mt-2 w-80 max-w-full rounded-2xl border border-border bg-card p-3 text-left shadow-2xl"
           : "text-left"
       }
       data-testid={`${testIdPrefix}-editor-${field.id}`}
