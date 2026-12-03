@@ -78,6 +78,8 @@ public sealed class TramiteIctPdfTests : IAsyncLifetime
         r.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
         r.Content.Headers.ContentDisposition!.FileName.Should().Be("tramite-ict-1001.pdf");
         r.Headers.CacheControl!.NoStore.Should().BeTrue();
+        r.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+        r.Headers.GetValues("Content-Security-Policy").Single().Should().Contain("sandbox");
         await _recorridos.Received(1).ConsultarAsync(Numero, TenantId, Arg.Any<CancellationToken>());
         await _consultas.Received(1).ConsultarAsync(Numero, TenantId, Arg.Any<CancellationToken>());
     }
@@ -280,6 +282,27 @@ public sealed class TramiteIctPdfTests : IAsyncLifetime
             var legible = TramiteIctPdfMapper.NovedadLegible($" {mensaje};");
             legible.Should().NotBe(TramiteIctPdfMapper.SinNovedadLegible).And.NotContain(codigo).And.NotContain("observaci");
         }
+    }
+
+    [Fact]
+    public void Catalogo_CubreLosAvisosDeBorradorCreadoConNovedades()
+    {
+        var fuente = File.ReadAllText(Repo("src/Flit.Ict.Infrastructure/Jobs/MaterializacionNovedades.cs"));
+        var codigos = System.Text.RegularExpressions.Regex.Matches(fuente, @"\[""([a-z]+_warning:[a-z_]+)""\]").Select(m => m.Groups[1].Value).ToList();
+        codigos.Should().HaveCountGreaterThanOrEqualTo(4);
+        foreach (var codigo in codigos)
+        {
+            var mensaje = Flit.Ict.Infrastructure.Jobs.MaterializacionNovedades.Mensaje(codigo)!;
+            var legible = TramiteIctPdfMapper.NovedadLegible($" {mensaje};");
+            legible.Should().StartWith(TramiteIctPdfMapper.BorradorConNovedades).And.NotContain(codigo).And.NotContain("observaci")
+                .And.NotContain("borrador creado en FLIT", $"«{codigo}» tiene texto en el productor y debe salir traducido");
+        }
+
+        // Varios avisos juntos (unidos por «, »), uno sin texto y otra novedad del SP en el mismo comentario.
+        var varios = Flit.Ict.Infrastructure.Jobs.MaterializacionNovedades.Mensaje("color_warning:fuera_de_catalogo;actors_warning:rol_sin_dato;combustible_warning:sin_equivalencia")!;
+        TramiteIctPdfMapper.NovedadLegible($" plate tiene un formato errado; {varios};").Should().Be(
+            "El borrador se creó con novedades; el color enviado no corresponde al catálogo de colores; el gestor debe elegirlo; " +
+            "el combustible enviado no tiene equivalencia en el catálogo; el gestor debe elegirlo; la placa tiene un formato errado; otra observación.");
     }
 
     private static void Traducida(string frase)
