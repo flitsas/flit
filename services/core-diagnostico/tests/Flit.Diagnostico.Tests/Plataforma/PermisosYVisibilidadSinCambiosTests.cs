@@ -44,6 +44,7 @@ public sealed class PermisosYVisibilidadSinCambiosTests
     private static readonly string[] PermisosDeCompania =
     [
         "* /api/v1/diagnostico/{*path:nonfile} => -",
+        "DELETE /api/v1/diagnostico/diagnosticos/{id:guid} => diagnostico.diagnosticos.crear",
         "DELETE /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/saneamiento => diagnostico.saneamiento.solicitar",
         // HU #14587 (ADR-0089, contrato-api §3.1): las cinco rutas de Usuarios exigen diagnostico.usuarios.gestionar.
         "DELETE /api/v1/diagnostico/usuarios/{usuario:guid}/suspension => diagnostico.usuarios.gestionar",
