@@ -222,3 +222,20 @@ describe("Backoffice — PDF del aprovisionamiento (Feature B, oleada 4)", () =>
     expect(await screen.findByRole("alert")).toHaveTextContent("está fuera de tu alcance");
   });
 });
+
+describe("Backoffice — 5xx del PDF (REX)", () => {
+  it("un 502 con title en inglés no se muestra: sale el texto del botón en español; un 500 con detail (H-1) sale tal cual", async () => {
+    const base = api(BASE);
+    let respuesta = () => Response.json({ title: "Bad Gateway", status: 502 }, { status: 502 });
+    vi.stubGlobal("fetch", vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => (String(u).endsWith("/aprovisionamiento/pdf") ? respuesta() : base(u, init))));
+    render(<DetalleAprovisionamiento tenantId={TENANT} />);
+    const boton = await screen.findByRole("button", { name: /descargar pdf/i });
+    fireEvent.click(boton);
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).not.toHaveTextContent(/Bad Gateway/);
+    expect(alerta).toHaveTextContent("No se pudo generar el PDF del aprovisionamiento: fallo al armar el archivo.");
+    respuesta = () => Response.json({ title: "Internal Server Error", detail: "No se pudo generar el PDF del aprovisionamiento (H-1 del servidor)." }, { status: 500 });
+    fireEvent.click(boton);
+    expect(await screen.findByText("No se pudo generar el PDF del aprovisionamiento (H-1 del servidor).")).toBeInTheDocument();
+  });
+});

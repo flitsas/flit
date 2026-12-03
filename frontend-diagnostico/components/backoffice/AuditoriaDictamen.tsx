@@ -173,7 +173,7 @@ export function PanelAuditoriaDictamen({
                 objeto="de las versiones del dictamen"
                 ariaLabel="Descargar PDF de las versiones del dictamen"
                 onDescargar={async () => {
-                  const { blob, filename } = await apiGetArchivo(rutaVersionesDictamenPdf(diagnosticoId, vehiculoId, empresa), "versiones-dictamen.pdf");
+                  const { blob, filename } = await apiGetArchivo(rutaVersionesDictamenPdf(diagnosticoId, vehiculoId, empresa), `versiones-dictamen-${vehiculoId.slice(0, 8)}.pdf`);
                   guardarBlob(blob, filename);
                   return filename;
                 }}

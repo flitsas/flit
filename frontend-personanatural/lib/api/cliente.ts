@@ -840,35 +840,6 @@ export function crearCliente({ base = BASE_BFF, fetchImpl }: OpcionesCliente = {
     return respuesta.status === 204 ? (undefined as T) : ((await respuesta.json()) as T);
   }
 
-  /**
-   * Feature B (oleada 5) — POST que devuelve un archivo (PDF) con el nombre del `Content-Disposition` o `porDefecto`.
-   * Mismos errores que `solicitar` (`errorDeRespuesta`: código, estado y espera de un 429).
-   */
-  async function solicitarArchivo(ruta: string, cuerpo: unknown, porDefecto: string, opciones: OpcionesLlamada = {}): Promise<{ blob: Blob; filename: string }> {
-    const cabeceras: Record<string, string> = { accept: "application/pdf, application/json", "content-type": "application/json" };
-    if (opciones.captcha) cabeceras["x-captcha-token"] = opciones.captcha;
-    const respuesta = await (fetchImpl ?? fetch)(`${base}${ruta}`, {
-      method: "POST",
-      headers: cabeceras,
-      body: JSON.stringify(cuerpo),
-      credentials: "same-origin",
-      cache: "no-store",
-      signal: opciones.signal,
-    });
-    if (!respuesta.ok) throw await errorDeRespuesta(respuesta);
-    const cabecera = respuesta.headers.get("content-disposition") ?? "";
-    const nombre = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cabecera)?.[1];
-    let filename = porDefecto;
-    if (nombre) {
-      try {
-        filename = decodeURIComponent(nombre);
-      } catch {
-        filename = nombre;
-      }
-    }
-    return { blob: await respuesta.blob(), filename };
-  }
-
   return {
     catalogos: {
       organismos: (o?: OpcionesLlamada) => solicitar<Organismo[]>("GET", "/organismos", undefined, o),
@@ -911,12 +882,6 @@ export function crearCliente({ base = BASE_BFF, fetchImpl }: OpcionesCliente = {
     },
     radicados: {
       consultar: (datos: ConsultaRadicadoRequest, o?: OpcionesLlamada) => solicitar<EstadoRadicado>("POST", "/radicados/consulta", datos, o),
-      /**
-       * Feature B (oleada 5, PENDIENTE DE JULES/S1) — PDF del seguimiento de la consulta pública: POST con el MISMO cuerpo que
-       * `consultar` (la placa y el radicado nunca van en la URL) y el mismo límite de intentos en el servidor.
-       */
-      consultaPdf: (datos: ConsultaRadicadoRequest, o?: OpcionesLlamada) =>
-        solicitarArchivo("/radicados/consulta/pdf", datos, "seguimiento-radicado.pdf", o),
     },
     sesiones: {
       iniciar: (datos: IniciarSesionRequest, o?: OpcionesLlamada) => solicitar<SesionTramite>("POST", "/sesiones", datos, o),

@@ -442,7 +442,7 @@ export function PanelDeudaSaneamiento({
                     etiqueta="PDF del saneamiento"
                     ariaLabel="Descargar PDF del saneamiento y su historial"
                     onDescargar={async () => {
-                      const { blob, filename } = await apiGetArchivo(rutaHistorialSaneamientoPdf(diagnosticoId, vehiculoId), "historial-saneamiento.pdf");
+                      const { blob, filename } = await apiGetArchivo(rutaHistorialSaneamientoPdf(diagnosticoId, vehiculoId), `saneamiento-${vehiculoId.slice(0, 8)}.pdf`);
                       guardarBlob(blob, filename);
                       return filename;
                     }}
