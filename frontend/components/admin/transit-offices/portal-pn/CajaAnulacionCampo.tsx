@@ -194,7 +194,9 @@ function HistorialModal({ api, onClose }: { api: CobroApi; onClose: () => void }
         <div className="flex flex-wrap items-center justify-end gap-3 px-6 pb-5">
           {/* Feature B — PDF del historial (mismo ámbito), en una celda de tamaño reservado junto a «Cerrar». */}
           {api.historialCajaAnulacionPdf ? (
-            <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+            // MENOR 8b: en el modal lg (pie de ~574 px útiles) la celda de 29,5rem + «Cerrar» no cabían y «Cerrar» bajaba de
+            // línea. Con 28rem caben (el aviso, min-w-0, queda en ~274 px y sigue en 3 líneas reservadas).
+            <div className={CELDA_BOTON_PDF_AL_LADO_CLS.replace("sm:w-[29.5rem]", "sm:w-[28rem]")}>
               {status === "ready" || status === "empty" ? (
                 <BotonDescargarPdf
                   aviso="izquierda"
