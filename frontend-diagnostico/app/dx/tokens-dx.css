@@ -14,7 +14,8 @@
  *   --dx-motion-rapido — 120ms — CF-04 pide que todo motion de Diagnóstico caiga a 0ms con menos movimiento; --di-motion-fast no.
  *   --dx-motion-base — 180ms — ídem para paneles y diálogos que aparecen por opacidad.
  *   --dx-icono-acento — #557eff — acento de los íconos bicolor IconoDx (Iconografía); no existe en @flit/ui.
- * Cada estado trae -borde (color pleno); el token base es el color de texto (AA sobre la superficie).
+ * Cada estado trae -borde (color pleno del contorno, el --c de la etiqueta). El token base es la tinta del texto y del ícono
+ * (AA sobre la superficie). El relleno del círculo, igual que el de la etiqueta, es el 10 % de -borde sobre --di-surface-elevated.
  * HU #14562 · m-1 (auditoría de UI): se retiraron los tokens sin consumidor. Los -fondo (el chip del kit calcula su
  * relleno al 10 % del -borde), --dx-panel-lateral-ancho (PanelLateral ya mide 640 px por defecto) y --dx-icono-tinte (el
  * visto de IconoDxDictamen se traza con la superficie, m-10). --dx-radio, --dx-sombra-dock y --dx-motion-base los usa

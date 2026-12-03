@@ -5,9 +5,8 @@ import { celda, grilla, vehiculo } from "@/lib/tablero/__tests__/datos";
 import { fusionarCeldas } from "@/lib/tablero/fusionarCeldas";
 import type { CeldaGrilla, Grilla } from "@/lib/tablero/api";
 
-// Uso de ejemplo: una celda de GET /diagnosticos/{id}/grilla con { estado: "PENDIENTE", intento: 2, intentos_max: 3 } se pinta
-// con el rótulo visible «Intento 2/3» bajo el semáforo y el nombre accesible «…, en reintento: intento 2 de 3» (HU #14809).
-// En ERROR, COMPLETADO o NA no hay rótulo; y una celda que pasa de reintento a ERROR por la fusión incremental lo pierde.
+// El número de intento no se pinta en la grilla aunque la API mande `intento` e `intentos_max` (spec tabla de diagnósticos).
+// La fusión incremental sigue limpiando esos campos al cerrar la celda.
 
 const pintar = (g: Grilla) => render(<GrillaSemaforos grilla={g} puedeReprocesar={false} />);
 
@@ -19,35 +18,24 @@ const celdaDe = (container: HTMLElement, id: string) => {
 
 const unaCelda = (c: CeldaGrilla, version = 12) => grilla({ version, vehiculos: [vehiculo(1, [c])] });
 
-describe("HU #14809 AC1 — la celda en reintento muestra «Intento n/N»", () => {
-  it("PENDIENTE con intento 2 de 3: rótulo visible «Intento 2/3» en la celda", () => {
+describe("la grilla oculta el número de intento", () => {
+  it("PENDIENTE con intento 2 de 3 no muestra «Intento 2/3» ni data-intento", () => {
     const { container } = pintar(unaCelda(celda(1, "RUNT", "PENDIENTE", { intento: 2, intentos_max: 3 })));
     const td = celdaDe(container, "celda-1-runt");
-    expect(within(td).getByText("Intento 2/3")).toBeInTheDocument();
+    expect(within(td).queryByText(/^Intento /)).not.toBeInTheDocument();
+    expect(td.querySelector("[data-intento]")).toBeNull();
+    expect(within(td).getByRole("link")).not.toHaveAccessibleName(/reintento/);
   });
 
-  it("EN_CURSO con intento 1: usa el máximo configurado, no un 3 fijo («Intento 1/2»)", () => {
+  it("EN_CURSO con intento 1 de 2 tampoco lo anuncia", () => {
     const { container } = pintar(unaCelda(celda(1, "RUNT", "EN_CURSO", { intento: 1, intentos_max: 2 })));
     const td = celdaDe(container, "celda-1-runt");
-    expect(within(td).getByText("Intento 1/2")).toBeInTheDocument();
-    expect(within(td).queryByText(/\/3/)).not.toBeInTheDocument();
-  });
-
-  it("el nombre accesible del semáforo incluye «en reintento: intento 2 de 3»", () => {
-    const { container } = pintar(unaCelda(celda(1, "RUNT", "PENDIENTE", { intento: 2, intentos_max: 3 })));
-    const td = celdaDe(container, "celda-1-runt");
-    const enlace = within(td).getByRole("link");
-    expect(enlace).toHaveAccessibleName(/Sin ejecutar, en reintento: intento 2 de 3/);
-  });
-
-  it("el rótulo visible no se anuncia dos veces (va en el nombre del enlace, el texto está oculto a lectores)", () => {
-    const { container } = pintar(unaCelda(celda(1, "RUNT", "PENDIENTE", { intento: 2, intentos_max: 3 })));
-    const rotulo = within(celdaDe(container, "celda-1-runt")).getByText("Intento 2/3");
-    expect(rotulo.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(within(td).queryByText(/^Intento /)).not.toBeInTheDocument();
+    expect(within(td).getByRole("link")).not.toHaveAccessibleName(/reintento/);
   });
 });
 
-describe("HU #14809 AC2 — la celda en error definitivo no muestra intento", () => {
+describe("la celda en error definitivo no muestra intento", () => {
   it("ERROR sin campos de reintento: no hay rótulo ni mención en el nombre accesible", () => {
     const { container } = pintar(unaCelda(celda(1, "RUNT", "ERROR", { tipo_error: "TIMEOUT" })));
     const td = celdaDe(container, "celda-1-runt");
@@ -59,6 +47,7 @@ describe("HU #14809 AC2 — la celda en error definitivo no muestra intento", ()
     const { container } = pintar(unaCelda(celda(1, "RUNT", "ERROR", { tipo_error: "TIMEOUT", intento: 3, intentos_max: 3 })));
     const td = celdaDe(container, "celda-1-runt");
     expect(within(td).queryByText(/^Intento /)).not.toBeInTheDocument();
+    expect(td.querySelector("[data-intento]")).toBeNull();
     expect(within(td).getByRole("link")).not.toHaveAccessibleName(/reintento/);
   });
 
@@ -78,7 +67,7 @@ describe("HU #14809 AC2 — la celda en error definitivo no muestra intento", ()
   });
 });
 
-describe("HU #14809 — de reintento a ERROR por la fusión incremental, sin rótulo residual", () => {
+describe("de reintento a ERROR por la fusión incremental, sin rótulo residual", () => {
   it("fusionarCeldas: la celda nueva sin intento limpia el intento anterior", () => {
     const antes = unaCelda(celda(1, "RUNT", "EN_CURSO", { intento: 2, intentos_max: 3, version: 1 }), 12);
     const delta = unaCelda(celda(1, "RUNT", "ERROR", { tipo_error: "TIMEOUT", version: 2 }), 13);
@@ -88,10 +77,10 @@ describe("HU #14809 — de reintento a ERROR por la fusión incremental, sin ró
     expect(fusionada.intentos_max).toBeUndefined();
   });
 
-  it("la grilla re-pintada tras el delta ya no muestra «Intento 2/3»", () => {
+  it("la grilla re-pintada tras el delta sigue sin «Intento 2/3»", () => {
     const antes = unaCelda(celda(1, "RUNT", "EN_CURSO", { intento: 2, intentos_max: 3, version: 1 }), 12);
     const { container, rerender } = pintar(antes);
-    expect(within(celdaDe(container, "celda-1-runt")).getByText("Intento 2/3")).toBeInTheDocument();
+    expect(within(celdaDe(container, "celda-1-runt")).queryByText(/^Intento /)).not.toBeInTheDocument();
     const delta = unaCelda(celda(1, "RUNT", "COMPLETADO", { version: 2 }), 13);
     rerender(<GrillaSemaforos grilla={fusionarCeldas(antes, delta)} puedeReprocesar={false} />);
     expect(within(celdaDe(container, "celda-1-runt")).queryByText(/^Intento /)).not.toBeInTheDocument();
