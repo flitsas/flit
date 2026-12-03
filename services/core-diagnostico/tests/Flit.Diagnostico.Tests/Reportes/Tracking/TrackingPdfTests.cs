@@ -222,7 +222,8 @@ public sealed class TrackingPdfTests
             .And.Contain("Ajuste FLIT").And.Contain("Ajuste por soporte del cliente").And.Contain("Alertamiento libre").And.Contain("SOAT no vigente")
             .And.Contain("Eliminados");
         texto!.IndexOf("Versión 1", StringComparison.Ordinal).Should().BeLessThan(texto.IndexOf("Versión 2", StringComparison.Ordinal));
-        texto.Should().NotContain(autor.ToString()).And.NotContain("SOAT_NO_VIGENTE");
+        texto.Should().NotContain(autor.ToString()).And.NotContain("SOAT_NO_VIGENTE")
+            .And.NotContain("Sin motivo registrado", "usuario y motivo solo van en los ajustes de FLIT, como en la pantalla");
         SinProhibidas(texto);
 
         await EsH2(await api.Cliente(TokenAuditoria(api)).GetAsync(ruta.Replace(a.Id.ToString(), b.Id.ToString(), StringComparison.Ordinal), Ct),
