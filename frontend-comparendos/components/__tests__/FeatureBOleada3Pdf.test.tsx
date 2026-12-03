@@ -64,7 +64,7 @@ describe("Detalle de un mensaje", () => {
     await act(async () => soltar());
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i })); });
     expect(await screen.findByText("Descarga iniciada: mensaje-m1.pdf")).toBeInTheDocument();
-    expect(m.apiGetArchivo).toHaveBeenCalledWith("/mensajes/m1/pdf", "mensaje.pdf");
+    expect(m.apiGetArchivo).toHaveBeenCalledWith("/mensajes/m1/pdf", "mensaje-m1.pdf");
     expect(m.guardarBlob).toHaveBeenCalledTimes(1);
   });
 
@@ -86,7 +86,7 @@ describe("Documento OCR", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("está fuera de tu alcance");
     await act(async () => { fireEvent.click(b); });
     expect(await screen.findByText("Descarga iniciada: documento-ocr-d1.pdf")).toBeInTheDocument();
-    expect(m.apiGetArchivo).toHaveBeenLastCalledWith("/ocr/documentos/d1/pdf", "documento-ocr.pdf");
+    expect(m.apiGetArchivo).toHaveBeenLastCalledWith("/ocr/documentos/d1/pdf", "documento-ocr-d1.pdf");
     expect(m.guardarBlob).toHaveBeenCalledTimes(1); // el fallo no guarda nada; el éxito, una vez
   });
 });

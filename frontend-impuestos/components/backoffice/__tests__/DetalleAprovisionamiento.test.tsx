@@ -210,12 +210,13 @@ describe("Backoffice — PDF del aprovisionamiento (Feature B, oleada 4)", () =>
 
   it("un 403 con solo un código dice que falta permiso; un 404 con detail (H-2) sale tal cual", async () => {
     const base = api(BASE);
-    let respuesta = () => Response.json({ code: "SIN_PERMISO" }, { status: 403 });
+    let respuesta = () => Response.json({ code: "SIN_PERMISO", error: "SIN_PERMISO" }, { status: 403 });
     vi.stubGlobal("fetch", vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => (String(u).endsWith("/aprovisionamiento/pdf") ? respuesta() : base(u, init))));
     render(<DetalleAprovisionamiento tenantId={TENANT} />);
     const boton = await screen.findByRole("button", { name: /descargar pdf/i });
     fireEvent.click(boton);
     expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para descargar este PDF.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("SIN_PERMISO");
     respuesta = () => Response.json({ detail: "No puedes descargar el aprovisionamiento de esta compañía: está fuera de tu alcance." }, { status: 404 });
     fireEvent.click(boton);
     expect(await screen.findByRole("alert")).toHaveTextContent("está fuera de tu alcance");

@@ -711,7 +711,7 @@ function Revision({ id }: { id: string }) {
               objeto="del documento"
               ariaLabel="Descargar PDF del documento"
               onDescargar={async () => {
-                const { blob, filename } = await apiGetArchivo(`/ocr/documentos/${encodeURIComponent(d.id)}/pdf`, "documento-ocr.pdf");
+                const { blob, filename } = await apiGetArchivo(`/ocr/documentos/${encodeURIComponent(d.id)}/pdf`, `documento-ocr-${d.id.slice(0, 8)}.pdf`);
                 guardarBlob(blob, filename);
                 return filename;
               }}

@@ -446,10 +446,10 @@ describe("DetalleItem — PDF del historial de intentos (Feature B, oleada 4)", 
     expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
     cleanupPdf();
     montar(detalle({ numeroIntento: 2, intentos: UN_INTENTO }), {}, [
-      [RUTA_PDF, () => Response.json({ detail: "No se pudo generar el PDF del historial de intentos: fallo al armar el archivo." }, { status: 500 })],
+      [RUTA_PDF, () => Response.json({ detail: "No se pudo generar el PDF de los intentos de la placa: fallo al armar el archivo." }, { status: 500 })],
       [/^GET \/api\/v1\/impuestos\/liquidaciones\/L(\?|$)/, () => Response.json(null)],
     ]);
     fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo generar el PDF del historial de intentos: fallo al armar el archivo.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo generar el PDF de los intentos de la placa: fallo al armar el archivo."); // el del servidor, no el genérico
   });
 });

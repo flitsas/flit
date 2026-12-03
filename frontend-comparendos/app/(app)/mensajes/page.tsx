@@ -82,7 +82,7 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
                 objeto="del mensaje"
                 ariaLabel="Descargar PDF del mensaje"
                 onDescargar={async () => {
-                  const { blob, filename } = await apiGetArchivo(`/mensajes/${encodeURIComponent(id)}/pdf`, "mensaje.pdf");
+                  const { blob, filename } = await apiGetArchivo(`/mensajes/${encodeURIComponent(id)}/pdf`, `mensaje-${id.slice(0, 8)}.pdf`);
                   guardarBlob(blob, filename);
                   return filename;
                 }}
