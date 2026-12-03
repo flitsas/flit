@@ -43,7 +43,7 @@ public sealed class IntentosItemPdfTests
 
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
         r.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
-        PdfDePrueba.NombreArchivo(r).Should().Be($"historial-intentos-{lote:N}"[..27] + ".pdf").And.NotContain("LHQ479");
+        PdfDePrueba.NombreArchivo(r).Should().Be($"historial-intentos-{lote:N}"[..27] + $"-{item:N}"[..9] + ".pdf").And.NotContain("LHQ479");
         r.Headers.CacheControl!.NoStore.Should().BeTrue();
         var texto = PdfDePrueba.Texto(await r.Content.ReadAsByteArrayAsync(ct));
         Assert.SkipWhen(texto is null, "pdftotext no está instalado en esta máquina");
