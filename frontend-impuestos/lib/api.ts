@@ -99,7 +99,10 @@ export async function apiGetArchivo(
     }
     const data = (await safeJson(response)) as Record<string, unknown> | null;
     const frase = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v !== data?.code && !pareceCodigo(v);
-    const texto = [data?.detail, data?.message, data?.title, data?.error].find(frase) ?? "";
+    // Con 5xx solo vale `detail` (el H-1 del PDF): un 502 del gateway o un ProblemDetails genérico traen `title` en inglés
+    // («Bad Gateway», «Internal Server Error»), que no se le muestra a nadie; sin detail, el botón pone su texto.
+    const candidatos = response.status >= 500 ? [data?.detail] : [data?.detail, data?.message, data?.title, data?.error];
+    const texto = candidatos.find(frase) ?? "";
     throw new ApiError(response.status, texto, typeof data?.code === "string" ? data.code : undefined, data ?? undefined);
   }
   const blob = await response.blob();
