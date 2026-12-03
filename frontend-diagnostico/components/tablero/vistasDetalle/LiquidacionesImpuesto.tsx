@@ -9,12 +9,17 @@ import {
   mensajeDescargaLiquidacion,
   type VigenciaLiquidacion,
 } from "@/lib/reportes/api";
-import { fechaCorta, formatearPesos, type ResultadoImpuestoDetalle } from "@/lib/tablero/detalle";
+import { fechaCorta, formatearPesos, FRASE_AL_DIA_SIN_DOCUMENTO, type ResultadoImpuestoDetalle } from "@/lib/tablero/detalle";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { CABECERA_TABLA_CLS, CABECERA_TABLA_ESTILO, CELDA_TABLA_CLS, FILA_TABLA_CLS, Vacio } from "./comun";
 
 const ICONO_NUBE_BAJAR = iconoComo("nube-bajar");
 const TITULO_CLS = "text-sm font-semibold text-flit-primary";
+
+function textoDescarga(vigencia: VigenciaLiquidacion, descargando: boolean): string {
+  if (vigencia === "paz-y-salvo") return descargando ? "Descargando paz y salvo…" : "Descargar paz y salvo";
+  return descargando ? `Descargando liquidación ${vigencia}…` : `Descargar liquidación ${vigencia}`;
+}
 
 export interface LiquidacionesImpuestoProps {
   diagnosticoId: string;
@@ -66,7 +71,7 @@ function BotonLiquidacion({ diagnosticoId, vehiculoId, identificador, vigencia }
         className={BOTON_SECUNDARIO_CLS}
       >
         <ICONO_NUBE_BAJAR className="h-4 w-4" aria-hidden="true" />
-        {descargando ? `Descargando liquidación ${vigencia}…` : `Descargar liquidación ${vigencia}`}
+        {textoDescarga(vigencia, descargando)}
       </button>
       {error && (
         <p id={idError} role="alert" className="max-w-[16rem] text-xs font-semibold" style={{ color: "var(--badge-danger-fg)" }}>
@@ -85,6 +90,8 @@ function BotonLiquidacion({ diagnosticoId, vehiculoId, identificador, vigencia }
 export function LiquidacionesImpuesto({ diagnosticoId, vehiculoId, identificador, resultado, puedeDescargar }: LiquidacionesImpuestoProps) {
   const idTitulo = useId();
   const pendientes = (resultado.vigencias ?? []).filter((v) => !v.pagada);
+  const alDia = resultado.tiene_deuda === false;
+  const tienePazYSalvo = resultado.tiene_paz_y_salvo === true;
   // HU #14807: las vigencias pendientes se paginan en el cliente.
   const paginacion = usePaginacionLocal(pendientes, "diagnostico.detalle.vigencias");
   const conBotones = puedeDescargar && pendientes.some((v) => v.tiene_liquidacion);
@@ -99,7 +106,9 @@ export function LiquidacionesImpuesto({ diagnosticoId, vehiculoId, identificador
         Liquidaciones del impuesto
       </h3>
       {pendientes.length === 0 ? (
-        <Vacio>No hay vigencias pendientes de pago.</Vacio>
+        alDia && tienePazYSalvo ? null : (
+          <Vacio>{alDia ? FRASE_AL_DIA_SIN_DOCUMENTO : "No hay vigencias pendientes de pago."}</Vacio>
+        )
       ) : (
         <>
           <RegionDesplazable nombre="Vigencias pendientes">
@@ -129,6 +138,7 @@ export function LiquidacionesImpuesto({ diagnosticoId, vehiculoId, identificador
           <PaginadorLocal paginacion={paginacion} nombre="Vigencias pendientes" />
         </>
       )}
+      {puedeDescargar && tienePazYSalvo && boton("paz-y-salvo")}
       {puedeDescargar && resultado.tiene_liquidacion_consolidada === true && boton("consolidada")}
     </section>
   );

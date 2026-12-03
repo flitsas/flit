@@ -141,6 +141,12 @@ describe("detalle — impuesto contra la fuente real: dato parcial, advertencias
     expect(fraseImpuesto({ tiene_deuda: true, monto_total: 350000, dato_parcial: false, vigencias: [] })).toBeNull();
   });
 
+  it("al día con dato parcial: la fuente no entregó el documento completo", () => {
+    expect(fraseImpuesto({ tiene_deuda: false, monto_total: 0, dato_parcial: true, vigencias: [] })).toBe(
+      "Al día (dato parcial): la fuente no entregó el documento completo.",
+    );
+  });
+
   it.each([
     ["vehicleType", "Dato que no coincide con el portal: Clase del vehículo"],
     ["secretaryCity", "Dato que no coincide con el portal: Ciudad del organismo"],

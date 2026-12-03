@@ -97,8 +97,26 @@ public sealed class MapeoImpuestoTests
         resultado.AvaluoComercial.Should().BeNull();
         resultado.UltimoPago.Should().BeNull();
         resultado.LiquidacionConsolidadaId.Should().BeNull();
+        resultado.PazYSalvoArchivoId.Should().BeNull();
         resultado.PeriodoCertificacion.Should().BeNull();
         resultado.FechaConsultaProveedor.Should().BeNull();
+    }
+
+    [Fact]
+    public void Paz_y_salvo_guarda_el_archivo_en_el_payload_y_un_id_en_blanco_queda_fuera()
+    {
+        var conArchivo = Confirmada(tieneDeuda: false, montoInformado: false);
+        conArchivo.PazYSalvoArchivoId = "archivo-paz-1";
+        var json = JsonSerializer.Serialize(MapeoImpuesto.Mapear(conArchivo, "76").Resultado, EjecutorPorPersonas.Json);
+        using var doc = JsonDocument.Parse(json);
+        doc.RootElement.GetProperty("paz_y_salvo_archivo_id").GetString().Should().Be("archivo-paz-1");
+        doc.RootElement.GetProperty("tiene_deuda").GetBoolean().Should().BeFalse();
+
+        var vacio = Confirmada(tieneDeuda: false, montoInformado: false);
+        vacio.PazYSalvoArchivoId = " ";
+        var sin = MapeoImpuesto.Mapear(vacio, "76").Resultado!;
+        sin.PazYSalvoArchivoId.Should().BeNull();
+        JsonSerializer.Serialize(sin, EjecutorPorPersonas.Json).Should().NotContain("paz_y_salvo_archivo_id");
     }
 
     [Fact]

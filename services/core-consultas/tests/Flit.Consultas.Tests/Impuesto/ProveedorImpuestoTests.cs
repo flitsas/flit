@@ -116,17 +116,20 @@ public sealed class ProveedorImpuestoTests
     }
 
     [Fact]
-    public async Task Parcial_con_deuda_es_FAIL_con_dato_parcial_y_parcial_sin_deuda_es_ERROR()
+    public async Task Parcial_con_deuda_es_FAIL_y_parcial_paz_y_salvo_es_OK_sin_deuda()
     {
         var conDeuda = new TransporteGuionado();
         conDeuda.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Parcial, Guion.ConDeuda.Replace("\"status\":\"succeeded\"", "\"status\":\"partial\"", StringComparison.Ordinal)));
         var fail = await Proveedor(conDeuda).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
         (fail.Resultado.Chequeos[0].Estado, fail.DatoParcial, fail.TieneDeuda).Should().Be((EstadoChequeo.Fail, true, true));
+        fail.HasPazYSalvoArchivoId.Should().BeFalse();
 
         var sinDeuda = new TransporteGuionado();
-        sinDeuda.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Parcial, Guion.PazYSalvo.Replace("\"status\":\"succeeded\"", "\"status\":\"partial\"", StringComparison.Ordinal)));
-        var error = await Proveedor(sinDeuda).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
-        (Clave(error), error.Resultado.Chequeos[0].Estado, error.DatoParcial).Should().Be(("impuesto_no_confirmado", EstadoChequeo.Error, true));
+        var cuerpo = Guion.PazYSalvo.Replace("\"status\":\"succeeded\"", "\"status\":\"partial\"", StringComparison.Ordinal)
+            .Replace("\"warnings\":[]}", "\"warnings\":[],\"clearance\":{\"fileId\":\"archivo-paz-1\"}}", StringComparison.Ordinal);
+        sinDeuda.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Parcial, cuerpo));
+        var ok = await Proveedor(sinDeuda).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
+        (ok.Resultado.Chequeos[0].Estado, ok.DatoParcial, ok.TieneDeuda, ok.PazYSalvoArchivoId).Should().Be((EstadoChequeo.Ok, true, false, "archivo-paz-1"));
     }
 
     [Fact]

@@ -21,7 +21,7 @@ public sealed class InterpreteImpuestoTests
         { "resultado-con-deuda-sin-total.json", true, "", true, -1, false, 1 },
         { "resultado-paz-y-salvo.json", true, "", false, -1, false, 0 },
         { "resultado-parcial-con-deuda.json", true, "", true, 219_501, true, 1 },
-        { "resultado-parcial-sin-deuda.json", false, "NO_CONFIRMADO", false, -1, true, 0 },
+        { "resultado-parcial-sin-deuda.json", true, "", false, -1, true, 0 },
         { "resultado-mismatch-ownername.json", true, "", false, -1, false, 0 },
         { "resultado-mismatch-vehiclemodel.json", true, "", true, 100_000, false, 1 },
         { "resultado-fallido.json", false, "NO_CONFIRMADO", false, -1, false, 0 },
@@ -67,6 +67,7 @@ public sealed class InterpreteImpuestoTests
         (v.InteresesMora, v.Sanciones, v.AvaluoComercial).Should().Be((55_000L, 60_000L, 28_000_000L));
         (v.UltimoPagoAnio, v.UltimoPagoValor, v.UltimoPagoFecha).Should().Be((2024, 280_000L, "2024-06-30"));
         v.LiquidacionConsolidadaId.Should().Be("archivo-sintetico-consolidado");
+        v.PazYSalvoArchivoId.Should().BeNull();
         (v.PeriodoCertificacion, v.FechaConsulta).Should().Be((null, null));
         v.Advertencias.Should().BeEmpty("match y not_available se ignoran");
     }
@@ -128,6 +129,48 @@ public sealed class InterpreteImpuestoTests
     [InlineData("\"texto\"")]
     public void Un_cuerpo_ilegible_es_respuesta_invalida(string cuerpo) =>
         InterpreteImpuesto.Interpretar(cuerpo).Codigo.Should().Be("RESPUESTA_INVALIDA");
+
+    [Fact]
+    public void Paz_y_salvo_con_fileId_lo_propaga_y_sin_fileId_confirma_sin_deuda()
+    {
+        const string conArchivo = """
+            {"status":"succeeded","result":{"status":"paz_y_salvo","totals":{"totalToPay":0},"pendingPeriods":[],
+             "clearance":{"number":null,"fileId":"archivo-paz-1"}}}
+            """;
+        var con = InterpreteImpuesto.Interpretar(conArchivo);
+        (con.Confirmado, con.TieneDeuda, con.DatoParcial, con.PazYSalvoArchivoId).Should().Be((true, false, false, "archivo-paz-1"));
+
+        var sin = InterpreteImpuesto.Interpretar(FixturesImpuesto.Texto("resultado-paz-y-salvo.json"));
+        (sin.Confirmado, sin.TieneDeuda, sin.PazYSalvoArchivoId).Should().Be((true, false, null));
+
+        const string conDeuda = """
+            {"status":"succeeded","result":{"status":"con_deuda","totals":{"totalToPay":1000},
+             "pendingPeriods":[{"period":2026,"totalToPay":1000}],"clearance":{"fileId":"archivo-paz-1"}}}
+            """;
+        InterpreteImpuesto.Interpretar(conDeuda).PazYSalvoArchivoId.Should().BeNull();
+    }
+
+    [Fact]
+    public void Partial_paz_y_salvo_confirma_sin_deuda_como_dato_parcial_y_descarta_un_fileId_invalido()
+    {
+        const string json = """
+            {"status":"partial","result":{"status":"paz_y_salvo","totals":{"totalToPay":0},"pendingPeriods":[],
+             "clearance":{"fileId":"../otro"},"warnings":[{"code":"pdf_download_failed"}]}}
+            """;
+        var v = InterpreteImpuesto.Interpretar(json);
+        (v.Confirmado, v.Codigo, v.TieneDeuda, v.DatoParcial, v.PazYSalvoArchivoId).Should().Be((true, (string?)null, false, true, null));
+        v.Advertencias.Should().ContainSingle().Which.Codigo.Should().Be("pdf_download_failed");
+    }
+
+    [Fact]
+    public void Partial_sin_paz_y_salvo_y_sin_deuda_sigue_sin_confirmar()
+    {
+        const string json = """
+            {"status":"partial","result":{"status":"desconocido","pendingPeriods":[],"clearance":{"fileId":"archivo-paz-1"}}}
+            """;
+        var v = InterpreteImpuesto.Interpretar(json);
+        (v.Confirmado, v.Codigo, v.PazYSalvoArchivoId).Should().Be((false, "NO_CONFIRMADO", null));
+    }
 
     [Fact]
     public void Paz_y_salvo_con_una_vigencia_pendiente_es_contradiccion_y_no_confirma()

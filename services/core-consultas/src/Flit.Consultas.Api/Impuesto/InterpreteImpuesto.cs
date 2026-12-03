@@ -93,6 +93,13 @@ internal static class InterpreteImpuesto
 
         if (string.Equals(status, "partial", StringComparison.OrdinalIgnoreCase))
         {
+            if (string.Equals(resultStatus, "paz_y_salvo", StringComparison.OrdinalIgnoreCase))
+            {
+                if (vigencias.Any(v => v.Valor > 0))
+                    return Error("NO_CONFIRMADO", advertencias);
+                return Confirmado(result, false, null, vigencias, datoParcial: true, advertencias);
+            }
+
             if (deudaLeida)
                 return Confirmado(result, true, MontoTotal(result), vigencias, datoParcial: true, advertencias);
             return new VeredictoImpuesto(false, "NO_CONFIRMADO", false, null, false, true, vigencias,
@@ -141,7 +148,17 @@ internal static class InterpreteImpuesto
             Anio(ultimo, "period"),
             Monto(ultimo, "amount"),
             LectorFechaImpuesto.Leer(Texto(ultimo, "date")),
-            advertencias);
+            advertencias)
+        {
+            PazYSalvoArchivoId = deuda ? null : IdPazYSalvo(result),
+        };
+    }
+
+    /// <summary><c>result.clearance.fileId</c> si pasa la forma de archivo. <c>clearance.number</c> no se copia.</summary>
+    private static string? IdPazYSalvo(JsonElement result)
+    {
+        var clearance = Objeto(result, "clearance");
+        return clearance.ValueKind == JsonValueKind.Object ? IdSeguro(Texto(clearance, "fileId")) : null;
     }
 
     private static VeredictoImpuesto Error(string codigo, IReadOnlyList<AdvertenciaLeida>? advertencias = null) =>

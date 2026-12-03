@@ -131,7 +131,7 @@ export function mensajeDescarga(error: unknown): string {
 // GET /diagnosticos/{id}/vehiculos/{vid}/impuesto/liquidaciones/{vigencia}: la API toma el id del archivo del payload
 // guardado; el navegador solo manda el vehículo y el año (o «consolidada»). Exige `diagnostico.reportes.descargar`.
 
-export type VigenciaLiquidacion = number | "consolidada";
+export type VigenciaLiquidacion = number | "consolidada" | "paz-y-salvo";
 
 /** URL del BFF del PDF de liquidación de una vigencia o de la consolidada. */
 export const urlLiquidacionImpuesto = (id: string, vid: string, vigencia: VigenciaLiquidacion): string =>
