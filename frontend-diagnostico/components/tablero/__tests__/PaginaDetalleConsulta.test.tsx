@@ -722,6 +722,7 @@ describe("Detalle de una consulta — PDF de la «Auditoría de consulta» (Feat
   });
 
   it("el botón va junto al título de la auditoría y pide el PDF de esa celda; el detail del servidor (H-2) sale tal cual", async () => {
+    h.capacidades = { verDiagnosticos: true, descargarReportes: true };
     let n = 0;
     const api = simularApi({
       [rutaDetalle("RUNT")]: () => Response.json(runtVehiculo()),
@@ -738,6 +739,17 @@ describe("Detalle de una consulta — PDF de la «Auditoría de consulta» (Feat
     fireEvent.click(b);
     expect(await within(seccion).findByText("Descarga iniciada: auditoria-consulta-RUNT.pdf")).toBeInTheDocument();
     expect(llamadas(api, "GET", `/diagnosticos/${ID}/vehiculos/vehiculo-1/consultas/RUNT/auditoria/pdf`)).toHaveLength(2);
+  });
+});
+
+describe("Detalle de una consulta — sin la capacidad de descargar no hay PDF de la auditoría (REX)", () => {
+  it("con solo verDiagnosticos (el PDF exige además descargarReportes) no hay botón ni petición", async () => {
+    h.capacidades = { verDiagnosticos: true };
+    const api = simularApi({ [rutaDetalle("RUNT")]: () => Response.json(runtVehiculo()) });
+    render(await PaginaConsulta({ params: Promise.resolve({ id: ID, vehiculoId: "vehiculo-1", fuente: "RUNT" }) }));
+    await screen.findByRole("region", { name: "Auditoría de consulta" });
+    expect(screen.queryByRole("button", { name: "Descargar PDF de la auditoría de la consulta" })).toBeNull();
+    expect(api.mock.calls.some(([u]) => String(u).includes("/auditoria/pdf"))).toBe(false);
   });
 });
 

@@ -328,12 +328,12 @@ export interface VersionDictamen {
   eliminados?: AlertamientoVersion[];
 }
 
-/** GET /backoffice/diagnosticos/{id}/vehiculos/{vid}/dictamen/versiones?empresa= (solo backoffice). Acepta lista o `{ versiones }`. */
 /** Feature B (oleada 5) — GET …/dictamen/versiones/pdf?empresa=: las versiones del dictamen en PDF. Lanza si falta la compañía. */
 export function rutaVersionesDictamenPdf(id: string, vehiculoId: string, empresa: string): string {
   return `${BASE}/diagnosticos/${seg(id)}/vehiculos/${seg(vehiculoId)}/dictamen/versiones/pdf?${consulta(empresa, {})}`;
 }
 
+/** GET /backoffice/diagnosticos/{id}/vehiculos/{vid}/dictamen/versiones?empresa= (solo backoffice). Acepta lista o `{ versiones }`. */
 export async function obtenerVersionesDictamen(id: string, vehiculoId: string, empresa: string, signal?: AbortSignal): Promise<VersionDictamen[]> {
   const q = consulta(empresa, {});
   const r = await apiFetch<VersionDictamen[] | { versiones: VersionDictamen[] }>(
