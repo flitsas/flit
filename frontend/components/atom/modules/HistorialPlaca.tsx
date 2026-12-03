@@ -34,7 +34,7 @@ import { ModuleTitle } from "./ModuleTitle";
 import { TramiteDetalleModal } from "@/components/operacion/TramiteDetalleModal";
 import { TRAMITES_INPUT_CLS } from "@/components/operacion/tramites-control-styles";
 import { tramitesClient } from "@/lib/api/tramites-client";
-import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
+import { BotonDescargarPdf } from "@/components/atom/BotonDescargarPdf";
 import { guardarBlob } from "@/lib/guardar-blob";
 import type { InstanceSummary } from "@/lib/api/types/procedure-runtime";
 import { estadoLabel } from "@/lib/tramites/estados";
@@ -312,6 +312,24 @@ export function HistorialPlaca({
           <Icono nombre="buscar" className="h-3.5 w-3.5" />
           Consultar
         </button>
+        {/* Feature B — el PDF trae TODOS los trámites de la placa (la tabla pagina); también con la placa sin trámites (el
+            PDF lo dice), no con la consulta fallida. Va en ESTA fila, con el aviso a su izquierda: no añade una fila sobre
+            la tabla (que queda donde estaba) y el aviso no la mueve. En móvil la celda baja a su propia línea, el aviso va
+            debajo del botón y se reserva su alto. */}
+        {(phase === "ready" || phase === "empty") && appliedPlaca ? (
+          <div className="ml-auto flex min-h-10 min-w-0 max-w-full items-center max-sm:min-h-[5.75rem] max-sm:w-full max-sm:items-start">
+            <BotonDescargarPdf
+              aviso="izquierda"
+              objeto="del historial de la placa"
+              ariaLabel={`Descargar PDF del historial de la placa ${appliedPlaca}`}
+              onDescargar={async () => {
+                const { blob, filename } = await tramitesClient.downloadPlateHistoryPdf(appliedPlaca);
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          </div>
+        ) : null}
       </form>
 
       <p role="status" aria-live="polite" className="sr-only" data-testid="historial-placa-anuncio">
@@ -329,24 +347,6 @@ export function HistorialPlaca({
         // Bug #13055 — carga con el loader del carrito (antes, esqueleto).
         <CarLoaderModal label="Cargando historial de la placa…" />
       ) : (
-        <>
-        {/* Feature B — el PDF trae TODOS los trámites de la placa (la tabla pagina); también con la placa sin
-            trámites (el PDF lo dice). No con la consulta fallida. */}
-        {(phase === "ready" || phase === "empty") && appliedPlaca ? (
-          <div className="flex justify-end">
-            <div className={RESERVA_BOTON_PDF_CLS}>
-            <BotonDescargarPdf
-              objeto="del historial de la placa"
-              ariaLabel={`Descargar PDF del historial de la placa ${appliedPlaca}`}
-              onDescargar={async () => {
-                const { blob, filename } = await tramitesClient.downloadPlateHistoryPdf(appliedPlaca);
-                guardarBlob(blob, filename);
-                return filename;
-              }}
-            />
-            </div>
-          </div>
-        ) : null}
         <UiStateBoundary
           status={boundaryStatus}
           onRetry={() => void load(appliedPlaca || placaInput, page, pageSize)}
@@ -378,7 +378,6 @@ export function HistorialPlaca({
             />
           </div>
         </UiStateBoundary>
-        </>
       )}
 
       {/* Mismo modal «Ver» del módulo de Trámites, en modo consulta (decisión D3 del PO). Sin

@@ -222,7 +222,7 @@ describe("Historial por placa", () => {
 const enHueco = (b: HTMLElement) => b.closest(`[class="${RESERVA_BOTON_PDF_CLS}"]`);
 
 describe("hueco fijo del botón (sin saltos de diseño)", () => {
-  it("LOG QX, RUNT e historial por placa ponen el botón dentro del hueco fijo", async () => {
+  it("LOG QX y RUNT ponen el botón dentro del hueco fijo; en placa va en la fila del formulario, no sobre la tabla", async () => {
     m.fetchLogQxHitos.mockResolvedValue(logqx());
     render(<TrazabilidadScreen submissionId={SUB} volverHref="/log-qx" />);
     expect(enHueco(await screen.findByRole("button", { name: /descargar pdf/i }))).not.toBeNull();
@@ -236,7 +236,10 @@ describe("hueco fijo del botón (sin saltos de diseño)", () => {
     m.listPlateHistory.mockResolvedValue({ items: [instancia(1)], total: 1 });
     render(<HistorialPlaca />);
     await consultar();
-    expect(enHueco(await screen.findByRole("button", { name: /descargar pdf/i }))).not.toBeNull();
+    const b = await screen.findByRole("button", { name: /descargar pdf/i });
+    // En la fila de la consulta (no añade una fila sobre la tabla) y con el aviso al lado del botón.
+    expect(b.closest("form")).toBe(screen.getByRole("form", { name: /consultar historial/i }));
+    expect(enHueco(b)).toBeNull();
   });
 });
 

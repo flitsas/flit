@@ -45,6 +45,7 @@ export function BotonDescargarPdf({
   etiqueta = 'Descargar PDF',
   ariaLabel,
   objeto = 'del tracking',
+  aviso = 'debajo',
 }: {
   /** Pide el PDF y dispara la descarga; puede devolver el nombre del archivo para el aviso de éxito. */
   onDescargar: () => Promise<string | void>;
@@ -52,6 +53,11 @@ export function BotonDescargarPdf({
   ariaLabel?: string;
   /** Qué se descarga, para los textos de estado y error: «del tracking», «de la trazabilidad», «del historial»… */
   objeto?: string;
+  /**
+   * Dónde va el aviso: `debajo` del botón (por defecto, como en Trámites) o a su `izquierda`, en la misma fila, para
+   * meter el botón en una fila que ya existe sin alargarla (historial por placa). En móvil, sin ancho al lado, va debajo.
+   */
+  aviso?: 'debajo' | 'izquierda';
 }) {
   const [estado, setEstado] = useState<'idle' | 'generando' | 'ok' | 'error'>('idle');
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -63,8 +69,8 @@ export function BotonDescargarPdf({
     };
   }, []);
 
-  // BREGUET — mientras genera el botón NO se deshabilita (un `disabled` saca el foco y quien usa teclado queda en el
-  // body): se marca `aria-disabled` y se ignoran los clics repetidos con esta guarda.
+  // Mientras genera, la espera es la del kit (`cargando` de @flit/ui/Button: gris, girador, aria-disabled sin soltar el
+  // foco y clic ignorado). Esta guarda cubre además el instante antes de que el estado se pinte (doble clic rápido).
   const enCurso = useRef(false);
   const descargar = async () => {
     if (enCurso.current) return;
@@ -96,22 +102,29 @@ export function BotonDescargarPdf({
   };
 
   const generando = estado === 'generando';
+  const alLado = aviso === 'izquierda';
   return (
-    <div className="ml-auto flex min-w-0 max-w-full flex-col items-end gap-1.5">
+    <div
+      className={
+        alLado
+          ? 'ml-auto flex min-w-0 max-w-full flex-row-reverse items-center gap-3 max-sm:flex-col max-sm:items-end max-sm:gap-1.5'
+          : 'ml-auto flex min-w-0 max-w-full flex-col items-end gap-1.5'
+      }
+    >
       <Button
         variant="navy"
         size="sm"
         onClick={() => void descargar()}
-        aria-disabled={generando}
-        aria-busy={generando}
+        cargando={generando}
         aria-label={ariaLabel}
-        className="rounded-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        className="shrink-0 rounded-full"
       >
-        <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />
+        {/* Con `cargando` el kit pone su girador delante del texto: sin la nube, para no mostrar dos íconos. */}
+        {generando ? null : <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />}
         {etiqueta}
       </Button>
       {generando ? (
-        <div role="status" aria-live="polite" className="w-full min-w-[12rem] max-w-[20rem]">
+        <div role="status" aria-live="polite" className={alLado ? 'min-w-0 w-[12rem] max-w-full' : 'w-full min-w-[12rem] max-w-[20rem]'}>
           <p className="text-right text-xs text-muted-foreground">Generando PDF {objeto}…</p>
           <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full w-1/3 animate-pulse rounded-full bg-flit-brand" />
@@ -119,12 +132,12 @@ export function BotonDescargarPdf({
         </div>
       ) : null}
       {estado === 'ok' && mensaje ? (
-        <p className="max-w-[20rem] break-words text-right text-xs" style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
+        <p className={`${alLado ? 'min-w-0 max-w-[20rem]' : 'max-w-[20rem]'} break-words text-right text-xs`} style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
           {mensaje}
         </p>
       ) : null}
       {estado === 'error' && mensaje ? (
-        <p className="max-w-[20rem] break-words text-right text-xs text-destructive" role="alert">
+        <p className={`${alLado ? 'min-w-0 max-w-[20rem]' : 'max-w-[20rem]'} break-words text-right text-xs text-destructive`} role="alert">
           {mensaje}
         </p>
       ) : null}
