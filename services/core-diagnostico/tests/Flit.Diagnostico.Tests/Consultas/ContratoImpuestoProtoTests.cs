@@ -108,7 +108,8 @@ public sealed class ContratoImpuestoProtoTests
         Campo(resp, "fecha_consulta_proveedor", 12, FieldType.String);
         Campo(resp, "dato_parcial", 13, FieldType.Bool);
         Campo(resp, "advertencias", 14, FieldType.Message, repetido: true, tipoMensaje: "flit.consultas.v1.AdvertenciaImpuesto");
-        resp.Fields.InFieldNumberOrder().Should().HaveCount(14);
+        Campo(resp, "paz_y_salvo_archivo_id", 15, FieldType.String);
+        resp.Fields.InFieldNumberOrder().Should().HaveCount(15);
 
         var vigencia = MensajeObligatorio("VigenciaImpuesto");
         Campo(vigencia, "anio", 1, FieldType.Int32);

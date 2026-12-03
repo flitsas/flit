@@ -15,6 +15,14 @@ public sealed class OpcionesImpuestoTests
     public void La_url_queda_con_una_sola_barra(string baseUrl, string ruta) =>
         OpcionesImpuesto.Unir(baseUrl, ruta).Should().Be("http://host/api/v1/tax/detail");
 
+    [Theory]
+    [InlineData("http://localhost:8080", "api/v1/consultas", "http://localhost:8080/api/v1/files/abc-1/download")]
+    [InlineData("http://localhost:8080/", "/api/v1/consultas", "http://localhost:8080/api/v1/files/abc-1/download")]
+    [InlineData("http://fuente.invalid/api/v1", "consultas", "http://fuente.invalid/api/v1/files/abc-1/download")]
+    [InlineData("http://fuente.invalid/api/v1/", "/consultas", "http://fuente.invalid/api/v1/files/abc-1/download")]
+    public void La_descarga_queda_junto_a_consultas(string baseUrl, string ruta, string esperada) =>
+        OpcionesImpuesto.Unir(baseUrl, OpcionesImpuesto.RutaArchivo(ruta, "abc-1")).Should().Be(esperada);
+
     [Fact]
     public void La_variable_vieja_de_departamentos_no_impide_arrancar()
     {
