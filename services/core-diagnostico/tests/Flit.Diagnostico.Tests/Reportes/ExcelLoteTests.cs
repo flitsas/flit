@@ -581,7 +581,7 @@ public sealed class ExcelLoteTests
         var nuevas = NuevasRunt.Concat(NuevasSimitVehiculo).Concat(NuevasSimitLocatario).Append("Estado del impuesto").Concat(SinFuente).Append("ID del vehículo").ToList();
         nuevas.Should().HaveCount(42, "42 columnas nuevas (1 fija + 25 + 6 + 2 + 1 + 7)").And.OnlyHaveUniqueItems();
         ColumnasExcel.EnClaro.Should().BeEquivalentTo(
-            ["Número de documento del propietario", "Número de documento del locatario", "Nombre del locatario", "Garantías a favor de",
+            ["Número de documento del locatario", "Nombre del locatario", "Garantías a favor de",
                 "Garantías mobiliarias", "Detalle de comparendos del locatario"],
             "SP-11: solo los datos de D3 salen en claro");
         ColumnasExcel.Encabezados(["RUNT", "SIMIT_VEHICULO", "IMPUESTO_DEPARTAMENTAL"]).Should().Equal([.. Fijas, .. DeRunt, .. DeSimitVehiculo, .. DeImpuesto, .. SinFuente]);
@@ -624,7 +624,7 @@ public sealed class ExcelLoteTests
         {
             ["ID del vehículo"] = completo.ToString("D"),
             ["RUNT — Tipo de documento del propietario"] = "CC",
-            ["RUNT — Número de documento del propietario"] = PropietarioPrueba,
+            ["RUNT — Número de documento del propietario"] = "****6677",
             ["RUNT — Tipo de documento del locatario"] = "CC",
             ["RUNT — Número de documento del locatario"] = LocatarioPrueba,
             ["RUNT — Nombre del locatario"] = NombreLocatarioPrueba,
@@ -677,7 +677,7 @@ public sealed class ExcelLoteTests
 
         var viejo = libro.Fila("Vehículos", "TST4A3");
         libro.Valor("Vehículos", viejo, "RUNT — Tipo de documento del propietario").Should().Be("NIT", "1-4 salen del vehículo aunque falte la respuesta");
-        libro.Valor("Vehículos", viejo, "RUNT — Número de documento del propietario").Should().Be("900111222");
+        libro.Valor("Vehículos", viejo, "RUNT — Número de documento del propietario").Should().Be("****1222");
         foreach (var columna in NuevasRunt.Skip(4).Select(r => "RUNT — " + r))
             libro.Valor("Vehículos", viejo, columna).Should().BeEmpty($"sin la respuesta del RUNT, {columna} va vacía");
         libro.Valor("Vehículos", viejo, "Impuesto departamental — Estado del impuesto").Should().Be("VIGENTE");
@@ -761,7 +761,7 @@ public sealed class ExcelLoteTests
         var libro = await ExcelDePrueba.LibroOkAsync(api, ExcelDePrueba.Token(api, empresa.Id), lote.Id, ct);
 
         var conRespuesta = libro.Fila("Vehículos", "TST4B1");
-        libro.Valor("Vehículos", conRespuesta, "RUNT — Número de documento del propietario").Should().Be(PropietarioPrueba, "SP-1: el número sembrado completo");
+        libro.Valor("Vehículos", conRespuesta, "RUNT — Número de documento del propietario").Should().Be("****6677", "el número del propietario sale enmascarado");
         libro.Valor("Vehículos", conRespuesta, "RUNT — Tipo de documento del locatario").Should().Be("CC");
         libro.Valor("Vehículos", conRespuesta, "RUNT — Número de documento del locatario").Should().Be(LocatarioPrueba);
         libro.Valor("Vehículos", conRespuesta, "RUNT — Nombre del locatario").Should().Be(NombreLocatarioPrueba, "sale de la respuesta RUNT cifrada");
@@ -770,7 +770,7 @@ public sealed class ExcelLoteTests
         libro.Valor("Vehículos", conRespuesta, "ID del vehículo").Should().Be(lote.Vehiculos.Single(v => v.Placa == "TST4B1").Id.ToString("D"));
         var sinRespuesta = libro.Fila("Vehículos", "TST4B2");
         libro.Valor("Vehículos", sinRespuesta, "RUNT — Tipo de documento del propietario").Should().Be("NIT");
-        libro.Valor("Vehículos", sinRespuesta, "RUNT — Número de documento del propietario").Should().Be("900111222");
+        libro.Valor("Vehículos", sinRespuesta, "RUNT — Número de documento del propietario").Should().Be("****1222");
         libro.Valor("Vehículos", sinRespuesta, "RUNT — Tipo de documento del locatario").Should().BeEmpty("el declarado por el cliente no sale");
         libro.Valor("Vehículos", sinRespuesta, "RUNT — Número de documento del locatario").Should().BeEmpty();
         libro.Valor("Vehículos", sinRespuesta, "RUNT — Estado SOAT").Should().BeEmpty("sin respuesta guardada");

@@ -188,6 +188,7 @@ export function CargaMasiva({ diagnosticoId }: { diagnosticoId: string }) {
           key={analisis.version}
           diagnosticoId={diagnosticoId}
           filas={analisis.erroneas}
+          puedeContinuar={vigente.puede_continuar}
           onFilaRevalidada={alRevalidar}
           onAccesoNegado={irA403}
         />

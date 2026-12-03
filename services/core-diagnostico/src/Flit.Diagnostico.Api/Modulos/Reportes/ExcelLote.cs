@@ -117,7 +117,7 @@ internal static partial class ExcelLote
     /// <summary>
     /// HU #14813 (ADR-0096, D1): el nombre del lote como nombre del archivo. NFC; controles C0/C1, U+007F, marcas bidi, invisibles de
     /// ancho cero (U+200B–U+200D, U+2060, U+FEFF), la marca árabe U+061C, los separadores U+2028/U+2029 y
-    /// <c>\ / : * ? " &lt; &gt; |</c> a espacio; espacios repetidos a uno; sin puntos ni espacios finales ni puntos iniciales; si el
+    /// <c>\ : * ? " &lt; &gt; |</c> a espacio y <c>/</c> a guion; espacios repetidos a uno; sin puntos ni espacios finales ni puntos iniciales; si el
     /// segmento antes del primer punto es un nombre reservado de Windows (también COM¹–³ y LPT¹–³, sin distinguir mayúsculas) lleva el
     /// prefijo <c>diagnostico-</c>; máximo <see cref="MaximoNombre"/> caracteres sin partir un par sustituto; luego <c>.xlsx</c>. Vacío
     /// tras normalizar → <see cref="NombreArchivo(Guid)"/>.
@@ -127,10 +127,13 @@ internal static partial class ExcelLote
         var limpio = Limpiar(nombre);
         if (limpio.Length > MaximoNombre)
             limpio = Limpiar(limpio[..(char.IsHighSurrogate(limpio[MaximoNombre - 1]) ? MaximoNombre - 1 : MaximoNombre)]);
-        if (limpio.Length == 0)
+        if (limpio.Length == 0 || !limpio.Any(char.IsLetterOrDigit))
             return NombreArchivo(diagnosticoId);
         return (Reservados.Contains(limpio.Split('.')[0].TrimEnd()) ? "diagnostico-" + limpio : limpio) + ".xlsx";
     }
+
+    private static string? EnmascararSiHay(string? documento) =>
+        string.IsNullOrWhiteSpace(documento) ? documento : EnmascaradorDocumento.Enmascarar(documento);
 
     private static string Limpiar(string? nombre)
     {
@@ -138,7 +141,7 @@ internal static partial class ExcelLote
             return string.Empty;
         var texto = new StringBuilder(nombre.Length);
         foreach (var c in nombre.Normalize(NormalizationForm.FormC))
-            texto.Append(Prohibido(c) ? ' ' : c);
+            texto.Append(c == '/' ? '-' : Prohibido(c) ? ' ' : c);
         var colapsado = Espacios().Replace(texto.ToString(), " ").Trim();
         return colapsado.TrimEnd('.', ' ').TrimStart('.', ' ');
     }
@@ -448,7 +451,7 @@ internal static partial class ExcelLote
     {
         var celdas = new List<Celda>
         {
-            Celda.Of(excel?.PropietarioTipo), Celda.Of(excel?.PropietarioNumero), Celda.Of(excel?.LocatarioTipo), Celda.Of(excel?.LocatarioNumero),
+            Celda.Of(excel?.PropietarioTipo), Celda.Of(EnmascararSiHay(excel?.PropietarioNumero)), Celda.Of(excel?.LocatarioTipo), Celda.Of(excel?.LocatarioNumero),
         };
         if (excel?.Runt is not { } runt)
         {

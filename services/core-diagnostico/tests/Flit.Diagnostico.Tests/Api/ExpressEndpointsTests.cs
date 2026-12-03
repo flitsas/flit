@@ -195,8 +195,8 @@ public sealed class ExpressEndpointsTests
         var textoNo = await noMostrar.Content.ReadAsStringAsync(ct);
         noMostrar.StatusCode.Should().Be(HttpStatusCode.OK, textoNo);
         var jsonNo = JsonElement.Parse(textoNo);
-        jsonNo.GetProperty("mostrar_estimado").GetBoolean().Should().BeFalse("B tiene NO_MOSTRAR: no se usa la configuración de A");
-        jsonNo.TryGetProperty("estimado_consultas", out _).Should().BeFalse();
+        jsonNo.GetProperty("mostrar_estimado").GetBoolean().Should().BeTrue("el estimado se muestra aunque el contrato no esté en ANTES_DE_LANZAR");
+        Estimado(jsonNo).Should().ContainKey("RUNT");
         fueraDeConjunto.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, await fueraDeConjunto.Content.ReadAsStringAsync(ct));
         (await Codigo(fueraDeConjunto, ct)).Should().Be(ServicioConfiguracion.CodigoFueraDeConjunto);
 

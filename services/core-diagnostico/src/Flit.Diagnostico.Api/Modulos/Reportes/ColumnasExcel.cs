@@ -87,13 +87,13 @@ internal static class ColumnasExcel
     /// </summary>
     public static readonly IReadOnlySet<string> EnClaro = new HashSet<string>(StringComparer.Ordinal)
     {
-        PropietarioNumeroDocumento, LocatarioNumeroDocumento, LocatarioNombre, GarantiasAFavor, GarantiasMobiliarias, DetalleComparendosLocatario,
+        LocatarioNumeroDocumento, LocatarioNombre, GarantiasAFavor, GarantiasMobiliarias, DetalleComparendosLocatario,
     };
 
     /// <summary>De <see cref="EnClaro"/>, las que son un número de documento: en la huella van enmascaradas («****» + 4).</summary>
     public static readonly IReadOnlySet<string> DocumentosEnClaro = new HashSet<string>(StringComparer.Ordinal)
     {
-        PropietarioNumeroDocumento, LocatarioNumeroDocumento,
+        LocatarioNumeroDocumento,
     };
 
     /// <summary>Título de cada fuente (código de la base) en los encabezados y en la hoja «Consultas».</summary>

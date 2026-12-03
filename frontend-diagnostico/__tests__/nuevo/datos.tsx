@@ -63,6 +63,7 @@ export function montarNuevo(navegacion: Navegacion, { rutas = {}, capacidades = 
     "GET /sesion": () => Response.json(sesion(capacidades)),
     "GET /configuracion": () => Response.json(config ?? configuracion({ operacion: { estimado_consultas: estimado } })),
     "GET /tipos-tramite": tiposOk,
+    "POST /express/estimado": () => Response.json({ mostrar_estimado: false, estimado_consultas: null }),
     "POST /express": creadoOk,
     ...rutas,
   });

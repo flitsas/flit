@@ -147,7 +147,7 @@ describe("Express — placa y nombre autogenerado (AC2)", () => {
     fireEvent.change(await screen.findByRole("combobox", { name: /tipo de trámite/i }), { target: { value: "TRASPASO_STANDARD" } });
     await continuar();
     expect(await iniciado()).toBeInTheDocument();
-    expect(llamadas(api, "POST", "/express/estimado")).toHaveLength(0);
+    expect(llamadas(api, "POST", "/express/estimado")).toHaveLength(1);
     expect(cuerpoDe(llamadas(api, "POST", "/express")[0])).toEqual({
       nombre: "Express TST123",
       modo: "CON_ANALISIS",

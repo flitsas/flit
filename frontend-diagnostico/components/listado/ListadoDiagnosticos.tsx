@@ -154,7 +154,7 @@ export function ListadoDiagnosticos({ puedeCrear = false }: { puedeCrear?: boole
         anunciar
         nivelTitulo={3}
         icono={<IconoBuscar className="h-7 w-7" aria-hidden="true" strokeWidth={1.5} />}
-        titulo="Ningún diagnóstico coincide"
+        titulo="No hay diagnósticos con estos filtros"
         mensaje="Prueba con otro rango de fechas o quita algún filtro."
         acciones={[
           <button key="limpiar" type="button" onClick={limpiar} className={BOTON_SECUNDARIO_CLS}>

@@ -58,6 +58,13 @@ internal sealed partial class PublicadorCeldas(
         if (db.Entry(celda).State == EntityState.Detached)
             throw new InvalidOperationException("La celda que se publica debe venir del contexto del scope, el mismo de la outbox.");
 
+        if (celda.Fuente != Fuente.Runt
+            && await db.Set<CeldaConsulta>().AsNoTracking()
+                .Where(c => c.VehiculoId == celda.VehiculoId && c.Fuente == Fuente.Runt)
+                .Select(c => (EstadoCelda?)c.Estado)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false) is not EstadoCelda.Completado)
+            return 0;
+
         var ahora = reloj.GetUtcNow();
         var contexto = new ContextoCelda(CeldaEnCurso.De(celda), db);
         // HU #13739 (D-10): el dato de hoy de la misma compañía se copia sin mensaje; HU #13746 (R-1): el reproceso nunca reutiliza.

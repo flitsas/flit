@@ -154,9 +154,9 @@ public sealed class ReportesPantallaTests
 
         respuesta.StatusCode.Should().Be(HttpStatusCode.OK, await respuesta.Content.ReadAsStringAsync(ct));
         var pagina = await ReportesDePrueba.JsonAsync(respuesta, ct);
-        ReportesDePrueba.Claves(pagina).Should().NotContain("origen");
+        ReportesDePrueba.Claves(pagina).Should().Contain("origen");
         var fila = ReportesDePrueba.Filas(pagina).Should().ContainSingle().Subject;
-        fila.TryGetProperty("origen", out _).Should().BeFalse();
+        fila.GetProperty("origen").ValueKind.Should().Be(JsonValueKind.Null, "sin reconsulta SANEAMIENTO la fila no lleva origen");
         fila.GetProperty("fuente").GetString().Should().Be("RUNT");
         fila.GetProperty("estado").GetString().Should().Be("COMPLETADO");
         fila.GetProperty("intentos").GetInt32().Should().Be(1, "los intentos MANUAL del soporte no cuentan");

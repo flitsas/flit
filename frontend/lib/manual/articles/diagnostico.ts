@@ -141,7 +141,7 @@ export const DIAGNOSTICO_ARTICLES: ManualArticle[] = [
         title: "2. Pestaña «Diagnósticos»",
         paragraphs: [
           "La tabla «Diagnósticos de la compañía» lista cada lote con Nombre, Modalidad (Express o Masivo), Tipo (Simple o Con análisis), Trámite analizado, Estado, Creado y Creador. Pulsa el nombre para abrir el tablero del lote.",
-          "Filtros: rango de fechas (desde y hasta), tipo, estado y «Buscar por nombre del diagnóstico». Si no hay resultados verás «Ningún diagnóstico coincide»; si aún no hay diagnósticos, «Aún no tienes diagnósticos».",
+          "Filtros: rango de fechas (desde y hasta), tipo, estado y «Buscar por nombre del diagnóstico». Si no hay resultados verás «No hay diagnósticos con estos filtros»; si aún no hay diagnósticos, «Aún no tienes diagnósticos».",
           "Qué lotes ves depende de la configuración «Quién ve los diagnósticos»: por defecto, todos los de la compañía; si el administrador eligió «Solo los propios», cada usuario ve los que creó y el administrador los ve todos.",
         ],
       },

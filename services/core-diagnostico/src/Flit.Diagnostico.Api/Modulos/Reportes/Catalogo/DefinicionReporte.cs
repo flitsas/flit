@@ -114,7 +114,7 @@ internal static class DefinicionReporte
         IEnumerable<ColumnaReporte> columnas = tipo switch
         {
             TipoReporte.Vehiculos => Vehiculos,
-            TipoReporte.Consultas => alcance == AlcanceReporte.Compania ? Consultas : [.. Consultas, new(Origen, "Origen", Texto, false)],
+            TipoReporte.Consultas => [.. Consultas, new(Origen, "Origen", Texto, false)],
             TipoReporte.Saneamientos => Saneamientos,
             TipoReporte.Derivaciones => Derivaciones,
             TipoReporte.Consumo => Consumo,

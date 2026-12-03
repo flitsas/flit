@@ -520,8 +520,9 @@ public sealed class Hu14810ReconsultaTests
 
         consultas.StatusCode.Should().Be(HttpStatusCode.OK, await consultas.Content.ReadAsStringAsync(ct));
         var fila = Reportes.Catalogo.ReportesDePrueba.Filas(await Reportes.Catalogo.ReportesDePrueba.JsonAsync(consultas, ct)).Should().ContainSingle().Subject;
-        fila.GetProperty("intentos").GetInt32().Should().Be(1, "la reconsulta no es un intento de la celda");
-        fila.GetProperty("duracion_ms").GetInt32().Should().Be(1200);
+        fila.GetProperty("intentos").GetInt32().Should().Be(2, "la reconsulta cuenta como consumo SANEAMIENTO");
+        fila.GetProperty("duracion_ms").GetInt32().Should().Be(51200);
+        fila.GetProperty("origen").GetString().Should().Be("SANEAMIENTO");
         estadisticas.StatusCode.Should().Be(HttpStatusCode.OK, await estadisticas.Content.ReadAsStringAsync(ct));
         var runt = (await Reportes.Catalogo.ReportesDePrueba.JsonAsync(estadisticas, ct)).GetProperty("fuentes").EnumerateArray()
             .Single(f => f.GetProperty("fuente").GetString() == "RUNT");

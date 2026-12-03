@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState , type ComponentType } from "react";
 import Link from "next/link";
-import { notFound, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { INLINE_ALERT_TONES, InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
@@ -412,9 +412,14 @@ export function TableroLote({
     }
   }
 
-  // HU #14562 AC49/AC57: el 404 (no existe o es de otro usuario con visibilidad PROPIOS) es la página 404 de la app, que no
-  // revela si el lote existe.
-  if (puedeVer && error instanceof ApiError && error.status === 404) notFound();
+  // El 404 (no existe o es de otra compañía) se queda en la pantalla: el mismo texto, sin decir si el lote existe.
+  if (puedeVer && error instanceof ApiError && error.status === 404) {
+    return (
+      <Vacio titulo="No disponible">
+        <p className="max-w-md text-sm text-muted-foreground">Este diagnóstico no está disponible.</p>
+      </Vacio>
+    );
+  }
 
   // HU #14577 AC12: cuántos de los que se van a crear tienen un saneamiento en curso (aviso de la confirmación masiva).
   const enCursoMasivo = (grilla?.vehiculos ?? []).filter((v) => seleccionadasDerivar.includes(v.id) && saneamientoEnCurso(v)).length;

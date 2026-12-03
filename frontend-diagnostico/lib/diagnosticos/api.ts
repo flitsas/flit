@@ -2,7 +2,7 @@
 // (esquemas CabeceraEntrada, Alcance, Diagnostico, TiposTramite y ErrorRegla): el JSON viaja en snake_case, salvo
 // `fuentesObligatorias` del catálogo de tipos de trámite, que el contrato publica en camelCase. La API vuelve a validar
 // cada regla (nombre, grupos, RUNT, fuentes habilitadas y tipo de trámite) y responde 422 con el campo que incumple.
-import { apiFetch } from "@/lib/api";
+import { ApiError, apiFetch } from "@/lib/api";
 import { ordenarFuentes, soloDisponibles, type EstimadoConsultas, type Fuente, type VisibilidadUsuario } from "@/lib/configuracion";
 
 export type ModoDiagnostico = "SIMPLE" | "CON_ANALISIS";
@@ -98,6 +98,7 @@ export const ERRORES_CABECERA: Readonly<Record<string, string>> = {
   VALOR_FUERA_DE_CONJUNTO: "Uno de los valores elegidos no es válido.",
   NO_ENCONTRADO: "No encontramos este diagnóstico en tu compañía.",
   DIAGNOSTICO_NO_EDITABLE: "El diagnóstico ya se lanzó: su cabecera no se puede editar.",
+  DIAGNOSTICO_NO_DESCARTABLE: "Este diagnóstico ya no se puede quitar.",
   CATALOGO_NO_DISPONIBLE: "El catálogo de tipos de trámite no está disponible en este momento. Intenta de nuevo en unos segundos.",
 };
 
@@ -107,4 +108,14 @@ export function crearDiagnostico(cabecera: CabeceraEntrada): Promise<Diagnostico
 
 export function editarDiagnostico(id: string, cabecera: CabeceraEntrada): Promise<Diagnostico> {
   return apiFetch<Diagnostico>(`/diagnosticos/${encodeURIComponent(id)}`, { method: "PUT", body: cabecera });
+}
+
+/** Quita un lote que sigue en CREADO y no tiene vehículos. 204. Un 404 (ya no estaba) no es un fallo. */
+export async function descartarDiagnostico(id: string): Promise<void> {
+  try {
+    await apiFetch<void>(`/diagnosticos/${encodeURIComponent(id)}`, { method: "DELETE" });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return;
+    throw e;
+  }
 }

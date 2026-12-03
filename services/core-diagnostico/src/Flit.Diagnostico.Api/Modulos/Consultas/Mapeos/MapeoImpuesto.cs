@@ -68,8 +68,9 @@ public static class MapeoImpuesto
             "CAIDA" => "HTTP_5XX",
             var otro => otro,
         };
+        var motivo = string.IsNullOrWhiteSpace(caido.Mensaje) ? "El impuesto no quedó confirmado." : caido.Mensaje.Trim();
         return ClasificadorErrores.EsConocido(codigo)
-            ? new ErrorConsulta(codigo, "El impuesto no quedó confirmado.")
+            ? new ErrorConsulta(codigo, motivo)
             : null;
     }
 

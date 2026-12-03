@@ -33,7 +33,7 @@ internal sealed partial class GuardSuscripcion(RequestDelegate siguiente, string
         LogNegado(logger, empresa);
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         await context.Response.WriteAsJsonAsync(
-            new { code = CodigoNoHabilitado, error = "Diagnóstico no está habilitado para tu empresa." }, context.RequestAborted).ConfigureAwait(false);
+            new { code = CodigoNoHabilitado, error = "Diagnóstico no está habilitado para tu empresa o su suscripción está suspendida." }, context.RequestAborted).ConfigureAwait(false);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Petición a Diagnóstico negada: la empresa {Empresa} no tiene el producto activo o no se pudo verificar.")]

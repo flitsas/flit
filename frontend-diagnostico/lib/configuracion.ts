@@ -54,6 +54,15 @@ export interface ContratoBackoffice {
   actualizado_en: string | null;
   /** Igual que en Configuracion (HU #13863): disponibilidad global en el orden del enum. */
   fuentes_disponibles: Fuente[];
+  /** Cambios del contrato ya guardados, del más reciente al más antiguo. */
+  cambios?: CambioContratoVista[];
+}
+
+export interface CambioContratoVista {
+  campo: string;
+  valor_anterior: string | null;
+  valor_nuevo: string;
+  fecha: string;
 }
 
 export type EdicionOperativa = Partial<Pick<NivelOperacion, "visibilidad_usuario" | "fuentes_por_defecto" | "estimado_consultas">>;

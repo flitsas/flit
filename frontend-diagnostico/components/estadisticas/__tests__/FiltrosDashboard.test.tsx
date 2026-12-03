@@ -33,7 +33,7 @@ describe("FiltrosDashboard — AC filtros de fecha", () => {
     expect(onAplicar).not.toHaveBeenCalled();
     const hasta = screen.getByLabelText("Hasta");
     expect(hasta).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByText("El rango no puede superar un año")).toHaveAttribute("id", hasta.getAttribute("aria-describedby"));
+    expect(screen.getByText("El rango no puede superar 366 días")).toHaveAttribute("id", hasta.getAttribute("aria-describedby"));
   });
 
   it("con «Hasta» en el futuro no aplica y lo explica", () => {
@@ -45,8 +45,8 @@ describe("FiltrosDashboard — AC filtros de fecha", () => {
   });
 
   it("muestra el error del servidor (400 RANGO_INVALIDO) junto a «Hasta»", () => {
-    render(<FiltrosDashboard valor={base} hoy={HOY} onAplicar={() => {}} errorServidor="El rango no puede superar un año" />);
+    render(<FiltrosDashboard valor={base} hoy={HOY} onAplicar={() => {}} errorServidor="El rango no puede superar 366 días" />);
     expect(screen.getByLabelText("Hasta")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByText("El rango no puede superar un año")).toBeInTheDocument();
+    expect(screen.getByText("El rango no puede superar 366 días")).toBeInTheDocument();
   });
 });

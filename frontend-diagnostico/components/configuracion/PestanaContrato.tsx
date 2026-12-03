@@ -18,6 +18,7 @@ import {
   nombreFuente,
   obtenerContratoEmpresa,
   ordenarFuentes,
+  type CambioContratoVista,
   type ContratoBackoffice,
   type EmpresaBackoffice,
   type Fuente,
@@ -240,6 +241,7 @@ function EditorContratoBackoffice() {
       )}
 
       {carga.tipo === "listo" && borrador && (
+        <>
         <form onSubmit={alGuardar} className="flex flex-col gap-5" noValidate aria-label="Editar contrato">
           <fieldset className="flex flex-col gap-2" aria-describedby={errorFuentes ? "contrato-fuentes-error" : undefined}>
             <legend className={ETIQUETA_CLS}>Fuentes habilitadas</legend>
@@ -342,6 +344,34 @@ function EditorContratoBackoffice() {
             </button>
           </div>
         </form>
+        <ListaCambiosContrato cambios={carga.contrato.cambios ?? []} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function ListaCambiosContrato({ cambios }: { cambios: CambioContratoVista[] }) {
+  return (
+    <section aria-labelledby="contrato-cambios" className="flex flex-col gap-2">
+      <h3 id="contrato-cambios" className="text-sm font-semibold text-flit-primary">
+        Cambios del contrato
+      </h3>
+      {cambios.length === 0 ? (
+        <p className={AYUDA_CLS}>Todavía no hay cambios registrados.</p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {cambios.map((c) => (
+            <li key={`${c.campo}-${c.fecha}`} className="text-sm text-flit-primary">
+              <span className="font-semibold">{c.campo}</span>
+              {": "}
+              {c.valor_anterior ?? "—"}
+              {" → "}
+              {c.valor_nuevo}
+              <span className={AYUDA_CLS}>{` · ${c.fecha}`}</span>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

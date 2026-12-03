@@ -14,7 +14,7 @@ import {
 } from "@/lib/estadisticas/periodo";
 
 // Uso de ejemplo: const hoy = hoyColombia(); const r = leerRango(searchParams, hoy); validarRango(r, hoy) → null o
-// { campo: "hasta", mensaje: "El rango no puede superar un año" } antes de pedir GET /estadisticas.
+// { campo: "hasta", mensaje: "El rango no puede superar 366 días" } antes de pedir GET /estadisticas.
 
 describe("periodo — fechas en hora Colombia", () => {
   it("hoyColombia toma el día de Bogotá (UTC−5), no el de UTC", () => {
@@ -82,7 +82,7 @@ describe("periodo — mensajeRangoInvalido (CR-FE-4: el 400 RANGO_INVALIDO no tr
 
   it("si el rango es válido en el cliente (p. ej. relojes desfasados), usa el texto genérico que cubre las tres causas", () => {
     expect(mensajeRangoInvalido({ desde: "2026-10-17", hasta: hoy }, hoy)).toBe(MENSAJE_RANGO_GENERICO);
-    expect(MENSAJE_RANGO_GENERICO).toMatch(/un año/);
+    expect(MENSAJE_RANGO_GENERICO).toMatch(/366 días/);
     expect(MENSAJE_RANGO_GENERICO).toMatch(/futuras/);
     expect(MENSAJE_RANGO_GENERICO).toMatch(/inicial/);
   });

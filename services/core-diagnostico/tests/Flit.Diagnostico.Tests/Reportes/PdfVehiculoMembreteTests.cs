@@ -29,7 +29,13 @@ public sealed class PdfVehiculoMembreteTests
     {
         var filas = PdfVehiculo.FilasCabecera(PdfVehiculoAjustesPdfTests.Contenido().Encabezado, GeneradoEn);
 
-        filas.Should().Equal(("Placa", "TST319"), ("Fecha y hora de generación", "12/11/2026 12:09:49"));
+        filas.Should().Equal(
+            ("Nombre del lote", "Express TST319"),
+            ("Tipo de análisis", "Diagnóstico Simple"),
+            ("Empresa", "Empresa Demo FLIT"),
+            ("Usuario", "Usuario Demo"),
+            ("Placa", "TST319"),
+            ("Fecha y hora de generación", "12/11/2026 12:09:49"));
         filas.Should().NotContain(f => f.Etiqueta == "Diagnóstico ID");
     }
 
@@ -37,8 +43,8 @@ public sealed class PdfVehiculoMembreteTests
     public void Cabecera_sin_placa_trae_el_vin_o_el_identificador()
     {
         var e = PdfVehiculoAjustesPdfTests.Contenido().Encabezado;
-        PdfVehiculo.FilasCabecera(e with { Placa = null }, GeneradoEn)[0].Should().Be(("VIN", "MBHZF63S0PG000001"));
-        PdfVehiculo.FilasCabecera(e with { Placa = null, Vin = null, Identificador = "IDENT-0001" }, GeneradoEn)[0].Should().Be(("VIN", "IDENT-0001"));
+        PdfVehiculo.FilasCabecera(e with { Placa = null }, GeneradoEn)[4].Should().Be(("VIN", "MBHZF63S0PG000001"));
+        PdfVehiculo.FilasCabecera(e with { Placa = null, Vin = null, Identificador = "IDENT-0001" }, GeneradoEn)[4].Should().Be(("VIN", "IDENT-0001"));
     }
 
     [Fact]
@@ -46,7 +52,7 @@ public sealed class PdfVehiculoMembreteTests
     {
         var texto = PdfDePrueba.Texto(PdfVehiculo.Generar(PdfVehiculoAjustesPdfTests.Contenido(), GeneradoEn));
 
-        PdfDePrueba.Tiene(texto, "DIAGNÓSTICO VEHICULAR Placa: TST319 Fecha y hora de generación: 12/11/2026 12:09:49 DATOS DEL VEHÍCULO")
+        PdfDePrueba.Tiene(texto, "DIAGNÓSTICO VEHICULAR Nombre del lote: Express TST319 Tipo de análisis: Diagnóstico Simple Empresa: Empresa Demo FLIT Usuario: Usuario Demo Placa: TST319 Fecha y hora de generación: 12/11/2026 12:09:49 DATOS DEL VEHÍCULO")
             .Should().BeTrue(texto);
         PdfDePrueba.Tiene(texto, "Diagnóstico ID").Should().BeFalse(texto);
     }

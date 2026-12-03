@@ -252,7 +252,7 @@ describe("ModuloReportes — correcciones de la revisión de código (CR-FE-2, 4
     });
     render(<ModuloReportes vistaGlobal={false} puedeDescargar />);
     expect(await screen.findByText(MENSAJE_RANGO_GENERICO)).toBeInTheDocument();
-    expect(screen.queryByText("El rango no puede superar un año")).not.toBeInTheDocument();
+    expect(screen.queryByText("El rango no puede superar 366 días")).not.toBeInTheDocument();
   });
 
   it("CR-FE-5: el error de la última exportación se limpia al cambiar los filtros", async () => {
