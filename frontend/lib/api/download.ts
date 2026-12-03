@@ -67,13 +67,16 @@ async function pedirArchivo(path: string, options: Omit<DownloadOptions, "fallba
 /**
  * Texto del error para el usuario. Feature B: además del ProblemDetails (`detail`/`title`), algunas pantallas responden
  * con su propio cuerpo — `{code, message}`, `{error, message}` o `{errors:[{field, message}]}` (422) — y ahí el texto
- * legible va en `message`. `error` solo se usa si es una frase (no un código como `OUT_OF_SCOPE`).
+ * legible va en `message`. Orden: detail → message → errors[0].message → error (si es frase, no un código como
+ * `OUT_OF_SCOPE`) → title.
  */
 export function mensajeDeError(data: Record<string, unknown> | null | undefined): string {
   const texto = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
   const primerError = Array.isArray(data?.errors) ? (data.errors as Array<{ message?: unknown }>)[0]?.message : undefined;
-  for (const c of [data?.detail, data?.message, primerError, data?.title]) if (texto(c)) return c;
-  if (texto(data?.error) && /\s/.test(data.error.trim())) return data.error;
+  // `error` (si es frase) va ANTES que `title`: un ProblemDetails puede traer `title` genérico en inglés («Bad Request»)
+  // y la frase para el usuario en `error`, como mostraba `friendlyErrorMessage` en todas las descargas de `downloadFile`.
+  const errorFrase = texto(data?.error) && /\s/.test(data.error.trim()) ? data.error : undefined;
+  for (const c of [data?.detail, data?.message, primerError, errorFrase, data?.title]) if (texto(c)) return c;
   return friendlyErrorMessage(null);
 }
 

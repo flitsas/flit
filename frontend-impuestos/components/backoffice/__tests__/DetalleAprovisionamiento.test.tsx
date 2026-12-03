@@ -183,3 +183,42 @@ describe("Backoffice — detalle con el contrato 1.2.0 (alta idempotente, plan �
     expect(screen.queryByText(/Respaldo de firma/)).toBeNull();
   });
 });
+
+const guardarBlobPdf = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/guardar-blob", () => ({ guardarBlob: guardarBlobPdf }));
+
+describe("Backoffice — PDF del aprovisionamiento (Feature B, oleada 4)", () => {
+  it("junto al título del historial; pide el PDF de esa compañía (aunque el historial esté vacío)", async () => {
+    const base = api({ ...BASE, empresa: { id: TENANT, nombre: "Compañía Identificada", nit: "900555111" } });
+    const pdfs: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(String(u), "http://app");
+      if (url.pathname.endsWith("/aprovisionamiento/pdf")) {
+        pdfs.push(url.pathname);
+        return new Response(new Blob(["%PDF"]), { headers: { "Content-Disposition": `attachment; filename="aprovisionamiento-${TENANT}.pdf"` } });
+      }
+      return base(u, init);
+    }));
+    render(<DetalleAprovisionamiento tenantId={TENANT} />);
+    const titulo = await screen.findByRole("heading", { level: 2, name: "Historial" });
+    const seccion = titulo.closest("section")!;
+    fireEvent.click(within(seccion).getByRole("button", { name: /descargar pdf/i }));
+    expect(await within(seccion).findByText(`Descarga iniciada: aprovisionamiento-${TENANT}.pdf`)).toBeInTheDocument();
+    expect(pdfs).toEqual([`/api/v1/impuestos/backoffice/empresas/${TENANT}/aprovisionamiento/pdf`]);
+    expect(guardarBlobPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it("un 403 con solo un código dice que falta permiso; un 404 con detail (H-2) sale tal cual", async () => {
+    const base = api(BASE);
+    let respuesta = () => Response.json({ code: "SIN_PERMISO", error: "SIN_PERMISO" }, { status: 403 });
+    vi.stubGlobal("fetch", vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => (String(u).endsWith("/aprovisionamiento/pdf") ? respuesta() : base(u, init))));
+    render(<DetalleAprovisionamiento tenantId={TENANT} />);
+    const boton = await screen.findByRole("button", { name: /descargar pdf/i });
+    fireEvent.click(boton);
+    expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para descargar este PDF.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("SIN_PERMISO");
+    respuesta = () => Response.json({ detail: "No puedes descargar el aprovisionamiento de esta compañía: está fuera de tu alcance." }, { status: 404 });
+    fireEvent.click(boton);
+    expect(await screen.findByRole("alert")).toHaveTextContent("está fuera de tu alcance");
+  });
+});

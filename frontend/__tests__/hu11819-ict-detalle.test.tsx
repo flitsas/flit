@@ -337,3 +337,36 @@ describe("HU #11819 — detalle del trámite ICT", () => {
     expect(screen.getByRole("tab", { name: "Recorrido" })).toBeInTheDocument();
   });
 });
+
+// Feature B, oleada 4 — «Descargar PDF» del pretrámite ICT, a la derecha de las pestañas.
+const pdfIct = vi.hoisted(() => ({ descargarTramiteIctPdf: vi.fn(), guardarBlob: vi.fn() }));
+vi.mock("@/lib/guardar-blob", () => ({ guardarBlob: pdfIct.guardarBlob }));
+
+describe("Detalle del pretrámite ICT — PDF (Feature B, oleada 4)", () => {
+  beforeEach(async () => {
+    const api = await import("@/lib/api/ict-trazabilidad");
+    vi.spyOn(api, "descargarTramiteIctPdf").mockImplementation(pdfIct.descargarTramiteIctPdf);
+    pdfIct.descargarTramiteIctPdf.mockReset();
+    pdfIct.guardarBlob.mockReset();
+    mocks.fetchRecorridoIct.mockReturnValue(new Promise(() => {}));
+  });
+
+  it("está en la fila de las pestañas, con su hueco reservado, y pide el PDF de ese trámite", async () => {
+    pdfIct.descargarTramiteIctPdf.mockResolvedValue({ blob: new Blob(["%PDF"]), filename: "tramite-ict-10461.pdf" });
+    render(<DetalleTramiteIct tramite={tramite} esAdmin={false} />);
+    const b = screen.getByRole("button", { name: "Descargar PDF del trámite 10461" });
+    expect(b.closest('[class*="min-h-[4.75rem]"]')).not.toBeNull();
+    expect(screen.getByRole("tablist").parentElement).toBe(b.closest('[class*="min-h-[4.75rem]"]')!.parentElement!.parentElement);
+    fireEvent.click(b);
+    expect(await screen.findByText("Descarga iniciada: tramite-ict-10461.pdf")).toBeInTheDocument();
+    expect(pdfIct.descargarTramiteIctPdf).toHaveBeenCalledWith(10461);
+    expect(pdfIct.guardarBlob).toHaveBeenCalledTimes(1);
+  });
+
+  it("el detail del servidor (H-2) sale tal cual en role=alert", async () => {
+    pdfIct.descargarTramiteIctPdf.mockRejectedValue(new Error("No puedes descargar este trámite: está fuera de tu alcance."));
+    render(<DetalleTramiteIct tramite={tramite} esAdmin={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("está fuera de tu alcance");
+  });
+});

@@ -10,7 +10,10 @@ import { Icono } from "@flit/ui/Icono";
 import { iconoComo, type IconoComoProps } from "@flit/ui/iconoComo";
 import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
+import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import {
+  descargarTramiteIctPdf,
   fetchConsultasFuenteIct,
   fetchDatosTramiteIct,
   fetchLogTramiteIct,
@@ -72,6 +75,9 @@ export function DetalleTramiteIct({ tramite, esAdmin }: { tramite: TramiteIct; e
 
   return (
     <div className="mx-1 rounded-2xl border border-flit-brand/30 bg-card dark:border-border">
+      {/* items-start + hueco fijo (como el intento de confirmación RUNT): las pestañas y el contenido no se mueven cuando
+          aparece el aviso del PDF. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 pr-3">
       <div
         role="tablist"
         aria-label={`Detalle del trámite ${tramite.numero}`}
@@ -99,6 +105,22 @@ export function DetalleTramiteIct({ tramite, esAdmin }: { tramite: TramiteIct; e
             </button>
           );
         })}
+      </div>
+        {/* Feature B — PDF del pretrámite (el trámite ya llegó cargado desde la fila). `key` por trámite. */}
+        <div className="min-w-0 max-w-full py-2 pl-3">
+          <div className={RESERVA_BOTON_PDF_CLS}>
+            <BotonDescargarPdf
+              key={tramite.numero}
+              objeto="del pretrámite ICT"
+              ariaLabel={`Descargar PDF del trámite ${tramite.numero}`}
+              onDescargar={async () => {
+                const { blob, filename } = await descargarTramiteIctPdf(tramite.numero);
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          </div>
+        </div>
       </div>
 
       <div className="p-4">
