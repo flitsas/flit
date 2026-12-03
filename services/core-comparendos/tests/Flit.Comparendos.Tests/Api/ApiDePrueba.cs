@@ -196,11 +196,15 @@ public class ApiDePrueba : IAsyncLifetime
         {
             new("sub", usuario.Id.ToString()),
             new("email", usuario.Email),
-            new("tenant_id", usuario.Empresa.ToString()),
-            new("company_name", "Empresa de prueba"),
             new("role_code", usuario.SuperAdmin ? "SuperAdmin" : "admin_comparendos"),
             new("permissions", JsonSerializer.Serialize(usuario.Permisos), JsonClaimValueTypes.JsonArray),
         };
+        // Guid.Empty = usuario sin empresa asignada: el token no lleva tenant_id.
+        if (usuario.Empresa != Guid.Empty)
+        {
+            claims.Add(new("tenant_id", usuario.Empresa.ToString()));
+            claims.Add(new("company_name", "Empresa de prueba"));
+        }
         return new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
         {
             Issuer = Issuer,
