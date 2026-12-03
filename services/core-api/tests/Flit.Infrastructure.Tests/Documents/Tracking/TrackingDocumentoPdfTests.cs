@@ -234,6 +234,33 @@ public sealed class TrackingDocumentoPdfTests
         LogQxPdfMapper.Codigo(99).Should().Be("99");
     }
 
+    [Theory]
+    [InlineData("registro_respuesta", "error_definitivo", "No se pudo radicar en Quipux")]
+    [InlineData("s3_subido", "error_transitorio", "No se pudo subir el documento a Quipux")]
+    [InlineData("consolidado_generado", "error_definitivo", "No se pudo generar el consolidado")]
+    [InlineData("registro_enviado", "resultado_nuevo", "No se pudo enviar la radicación")]
+    [InlineData("registro_respuesta", "ok", "Radicado en Quipux")]
+    [InlineData("consolidado_generado", "omitido", "Consolidado generado")]
+    [InlineData("registro_error", "error_definitivo", "Error al radicar")]
+    public void LogQx_ConError_ElTituloNoAfirmaElExitoDeLaEtapa(string stage, string outcome, string titulo)
+    {
+        LogQxPdfMapper.Tarjeta(Hito(stage, outcome, 0, codigo: 76)).Titulo.Should().Be(titulo);
+        SinProhibidas(LogQxPdfMapper.EtapaConError.Values);
+        LogQxPdfMapper.EtapaConError.Keys.Should().OnlyContain(k => LogQxPdfMapper.Etapa.ContainsKey(k));
+    }
+
+    [Fact]
+    public void LogQx_LaEsperaSeEscribeIgualEnLaFichaYEnElQuePaso()
+    {
+        var r = Radicacion("pendiente", horas: 5.5);
+
+        var ficha = LogQxPdfMapper.Ficha(r).Single(c => c.Etiqueta == "Esperando").Valor;
+        ficha.Should().Be("5 h");
+        LogQxPdfMapper.Resumen(r).Should().Contain($"esperando desde hace {ficha}.");
+        LogQxPdfMapper.Duracion(850).Should().Be("850 ms");
+        LogQxPdfMapper.Duracion(1250).Should().Be("1,25 s");
+    }
+
     [Fact]
     public void LogQx_EtiquetasDeEtapa_NoNombranLaTecnologiaNiElModoManual()
     {
@@ -592,6 +619,13 @@ public sealed class TrackingDocumentoPdfTests
     [InlineData("Sin conexión con api.verifik.co:443.", "servicio X", "Sin conexión con el servicio externo.")]
     public void TextoLibre_EnmascaraYSanea(string entrada, string servicio, string? esperado) =>
         TrackingDocumentoTexto.Libre(entrada, servicio).Should().Be(esperado);
+
+    [Theory]
+    [InlineData("Escriba a ana.maria_lopez@gmail.com para corregir", "Escriba a an***@gmail.com para corregir")]
+    [InlineData("Ver https://quipux.gov.co/doc?id=AB_12&X-Amz-Signature=abc123 y corregir", "Ver el servicio externo y corregir")]
+    [InlineData("Falta el archivo FORMULARIO_SOLICITUD.pdf del CC 1234567890", "Falta el archivo [dato interno] del CC ****7890")]
+    public void TextoDeTercero_PrimeroEnmascaraYQuitaDirecciones_DespuesLosTokensInternos(string entrada, string esperado) =>
+        TrackingDocumentoTexto.LibreDeTercero(entrada, "servicio X").Should().Be(esperado);
 
     [Theory]
     [InlineData(0, "0")]

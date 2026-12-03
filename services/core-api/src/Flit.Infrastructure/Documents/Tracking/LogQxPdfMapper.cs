@@ -69,6 +69,25 @@ internal static class LogQxPdfMapper
         ["razon_social_no_sanitizable"] = "La razón social de la empresa no es válida para la radicación",
     };
 
+    /// <summary>
+    /// Título de las etapas cuyo nombre afirma un éxito («Radicado en Quipux», «Documento subido…») cuando el resultado del hito es
+    /// un error o una novedad: dice lo que pasó. Las demás etapas ya se nombran en neutro o como error.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> EtapaConError = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["claimed"] = "No se pudo tomar para procesar",
+        ["consolidado_generado"] = "No se pudo generar el consolidado",
+        ["s3_subido"] = "No se pudo subir el documento a Quipux",
+        ["registro_enviado"] = "No se pudo enviar la radicación",
+        ["registro_respuesta"] = "No se pudo radicar en Quipux",
+        ["consulta_enviada"] = "No se pudo enviar la consulta de estado",
+        ["consulta_respuesta"] = "La consulta de estado respondió con error",
+        ["aprobado"] = "Aprobación de la secretaría con novedad",
+        ["rechazado"] = "Rechazo de la secretaría con novedad",
+        ["reintento_manual"] = "No se pudo aplicar el reintento solicitado",
+        ["cancelado_manual"] = "No se pudo aplicar la cancelación solicitada",
+    };
+
     private static readonly Dictionary<string, (string Texto, bool Alerta)> Resultado = new(StringComparer.Ordinal)
         {
             ["error_transitorio"] = ("Error transitorio", true),
@@ -175,7 +194,9 @@ internal static class LogQxPdfMapper
         var (marca, alerta) = h.Outcome == "ok"
             ? ((string?)null, false)
             : Resultado.TryGetValue(h.Outcome, out var res) ? (res.Texto, res.Alerta) : ("Con novedad", true);
-        return new TarjetaDocumento(EtapaDe(h.Stage), campos, marca, alerta);
+        // Con error, el título no puede afirmar el éxito de la etapa («Radicado en Quipux» + «Error definitivo»): GIA.
+        var titulo = alerta && EtapaConError.TryGetValue(h.Stage, out var conError) ? conError : EtapaDe(h.Stage);
+        return new TarjetaDocumento(titulo, campos, marca, alerta);
     }
 
     internal static string EtapaDe(string stage) =>

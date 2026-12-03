@@ -89,9 +89,11 @@ internal static partial class TrackingDocumentoTexto
         string sinEnlaces;
         try
         {
-            var base_ = sustituirCodigos ? CodigoConExtension().Replace(t, DatoInterno) : t;
-            var sinPersonales = TrackingPdfPrivacidad.EnTexto(base_);
-            sinEnlaces = Host().Replace(Url().Replace(sinPersonales, "el servicio externo"), "el servicio externo");
+            // Orden (JULES): primero el enmascarado y las direcciones, DESPUÉS los tokens internos. Al revés, «ana.maria_lopez@x.com»
+            // o una URL con «_» quedaban partidos por «[dato interno]» y el enmascarado o el filtro de URL ya no los reconocían.
+            var sinPersonales = TrackingPdfPrivacidad.EnTexto(t);
+            var sinDirecciones = Host().Replace(Url().Replace(sinPersonales, "el servicio externo"), "el servicio externo");
+            sinEnlaces = sustituirCodigos ? CodigoConExtension().Replace(sinDirecciones, DatoInterno) : sinDirecciones;
         }
         catch (RegexMatchTimeoutException)
         {
