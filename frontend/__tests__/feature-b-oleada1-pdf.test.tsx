@@ -90,6 +90,28 @@ describe("LOG QX — trazabilidad de una radicación", () => {
     expect(m.guardarBlob).not.toHaveBeenCalled();
   });
 
+  it("al cambiar de radicación (tira de intentos) no queda el aviso de la anterior ni se ofrece mientras carga", async () => {
+    const OTRA = "99999999-9999-9999-9999-999999999999";
+    const base = logqx();
+    const dos = { ...base, radicacion: { ...base.radicacion, totalIntentos: 2, hermanas: [
+      { id: SUB, intento: 1, status: "rechazado", createdAt: "2026-08-18T17:40:00Z" },
+      { id: OTRA, intento: 2, status: "registrado", createdAt: "2026-08-20T17:40:00Z" },
+    ] } } as LogQxHitosResult;
+    let soltar: () => void = () => {};
+    m.fetchLogQxHitos.mockImplementation((id: string) =>
+      id === SUB ? Promise.resolve(dos) : new Promise((r) => (soltar = () => r({ ...dos, radicacion: { ...dos.radicacion, id: OTRA, referenceNumber: "TRM-2026-000999" } }))),
+    );
+    m.descargarLogQxPdf.mockResolvedValue(pdf("logqx-TRM-2026-000271.pdf"));
+    render(<TrazabilidadScreen submissionId={SUB} volverHref="/log-qx" />);
+    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByText("Descarga iniciada: logqx-TRM-2026-000271.pdf")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Intento 2/ }));
+    expect(boton()).toBeNull(); // la nueva aún carga: no se ofrece la anterior
+    soltar();
+    expect(await screen.findByRole("button", { name: /descargar pdf.*TRM-2026-000999/i })).toBeInTheDocument();
+    expect(screen.queryByText(/Descarga iniciada/)).toBeNull();
+  });
+
   it("un corte de red sale en español y con el objeto de la pantalla", async () => {
     m.fetchLogQxHitos.mockResolvedValue(logqx());
     m.descargarLogQxPdf.mockRejectedValue(new TypeError("Failed to fetch"));

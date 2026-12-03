@@ -5,13 +5,31 @@ import { describe, expect, it, vi } from 'vitest';
 import { BotonDescargarPdf } from '../BotonDescargarPdf';
 import { TimelineTrackPanel } from '@/components/operacion/detalle/TimelineTrackPanel';
 
+describe('BotonDescargarPdf — foco y clic repetido (BREGUET)', () => {
+  it('mientras genera el foco se queda en el botón y un segundo clic no pide otro PDF', async () => {
+    let resolver: () => void = () => {};
+    const onDescargar = vi.fn(() => new Promise<string>((r) => (resolver = () => r('a.pdf'))));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    const boton = screen.getByRole('button', { name: /descargar pdf/i });
+    await userEvent.click(boton);
+    expect(boton).not.toBeDisabled();
+    expect(boton).toHaveFocus();
+    await userEvent.click(boton);
+    expect(onDescargar).toHaveBeenCalledTimes(1);
+    resolver();
+    expect(await screen.findByText('Descarga iniciada: a.pdf')).toBeInTheDocument();
+    await userEvent.click(boton);
+    expect(onDescargar).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('BotonDescargarPdf', () => {
   it('muestra «Generando PDF del tracking…» (botón deshabilitado) y luego «Descarga iniciada»', async () => {
     let resolver: () => void = () => {};
     const onDescargar = vi.fn(() => new Promise<string>((r) => (resolver = () => r('tracking-FT1-1.pdf'))));
     render(<BotonDescargarPdf onDescargar={onDescargar} />);
     await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
-    expect(screen.getByRole('button', { name: /descargar pdf/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /descargar pdf/i })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('status')).toHaveTextContent('Generando PDF del tracking…');
     resolver();
     expect(await screen.findByText('Descarga iniciada: tracking-FT1-1.pdf')).toBeInTheDocument();

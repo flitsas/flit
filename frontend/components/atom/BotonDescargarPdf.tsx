@@ -43,7 +43,12 @@ export function BotonDescargarPdf({
     };
   }, []);
 
+  // BREGUET — mientras genera el botón NO se deshabilita (un `disabled` saca el foco y quien usa teclado queda en el
+  // body): se marca `aria-disabled` y se ignoran los clics repetidos con esta guarda.
+  const enCurso = useRef(false);
   const descargar = async () => {
+    if (enCurso.current) return;
+    enCurso.current = true;
     setEstado('generando');
     setMensaje(null);
     try {
@@ -63,6 +68,8 @@ export function BotonDescargarPdf({
             : `No se pudo generar el PDF ${objeto}: fallo al armar el archivo.`,
       );
       setEstado('error');
+    } finally {
+      enCurso.current = false;
     }
   };
 
@@ -73,10 +80,10 @@ export function BotonDescargarPdf({
         variant="navy"
         size="sm"
         onClick={() => void descargar()}
-        disabled={generando}
+        aria-disabled={generando}
         aria-busy={generando}
         aria-label={ariaLabel}
-        className="rounded-full"
+        className="rounded-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />
         {etiqueta}

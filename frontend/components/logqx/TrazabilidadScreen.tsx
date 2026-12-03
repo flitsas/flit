@@ -158,7 +158,11 @@ export function TrazabilidadScreen({
                 >
                   Ver trámite
                 </Link>
+                  {/* BREGUET — `key` por radicación: al cambiar de intento no queda el aviso de la anterior; y mientras
+                      la nueva carga (`data` aún es la anterior) no se ofrece, para no bajar la radicación equivocada. */}
+                  {!fetching ? (
                   <BotonDescargarPdf
+                    key={r.id}
                     objeto="del LOG QX"
                     ariaLabel={`Descargar PDF de la trazabilidad de ${r.referenceNumber}`}
                     onDescargar={async () => {
@@ -167,6 +171,7 @@ export function TrazabilidadScreen({
                       return filename;
                     }}
                   />
+                  ) : null}
                 </div>
               </div>
 
