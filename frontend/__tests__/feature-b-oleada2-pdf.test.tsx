@@ -195,3 +195,11 @@ describe("Mensajes de error de los cuerpos propios de cada pantalla", () => {
     expect(mensajeDeError({ error: "OUT_OF_SCOPE" })).not.toMatch(/OUT_OF_SCOPE/);
   });
 });
+
+describe("mensajeDeError — orden compartido por todas las descargas (downloadFile)", () => {
+  it("con `title` genérico en inglés y la frase en `error` (sin detail), muestra la frase", () => {
+    expect(mensajeDeError({ title: "Bad Request", error: "El rango de fechas supera los 31 días." })).toBe("El rango de fechas supera los 31 días.");
+    expect(mensajeDeError({ title: "Bad Request", error: "INVALID_RANGE" })).toBe("Bad Request");
+    expect(mensajeDeError({ detail: "Texto del detail.", error: "Otra frase." })).toBe("Texto del detail.");
+  });
+});
