@@ -36,6 +36,31 @@ describe("apiGetArchivo", () => {
   });
 });
 
+describe("apiGetArchivo — texto de los errores (alineado con Impuestos y Diagnóstico)", () => {
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn()));
+  afterEach(() => vi.unstubAllGlobals());
+  const json = (status: number, cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status, headers: { "content-type": "application/json" } });
+  const mensaje = async (r: Response) => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(r);
+    return apiGetArchivo("/x", "r.pdf").then(() => "sin error", (e: Error) => e.message);
+  };
+
+  it("con 5xx solo vale detail: un 502 con title en inglés no se muestra (el botón pone su texto)", async () => {
+    expect(await mensaje(json(502, { title: "Bad Gateway" }))).toBe("");
+    expect(await mensaje(json(500, { title: "Internal Server Error", error: "Algo falló en el servidor" }))).toBe("");
+    expect(await mensaje(json(500, { detail: "No se pudo generar el PDF del mensaje: fallo al armar el archivo." }))).toBe("No se pudo generar el PDF del mensaje: fallo al armar el archivo.");
+  });
+
+  it("4xx: detail → message → errors → error si es frase → title; un código suelto nunca; 403 sin texto dice que falta permiso", async () => {
+    expect(await mensaje(json(400, { error: "Frase del error", detail: "Frase del detail" }))).toBe("Frase del detail");
+    expect(await mensaje(json(400, { code: "X", message: "Frase del message", error: "Frase del error" }))).toBe("Frase del message");
+    expect(await mensaje(json(422, { errors: { fecha: ["La fecha no es válida."] } }))).toBe("La fecha no es válida.");
+    expect(await mensaje(json(400, { error: "Frase del error", title: "Bad Request" }))).toBe("Frase del error");
+    expect(await mensaje(json(400, { error: "OUT_OF_SCOPE", title: "Bad Request" }))).toBe("Bad Request");
+    expect(await mensaje(json(403, { error: "forbidden" }))).toBe("No tienes permiso para descargar este PDF.");
+  });
+});
+
 describe("guardarBlob", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => {

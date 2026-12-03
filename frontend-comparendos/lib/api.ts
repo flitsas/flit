@@ -105,7 +105,7 @@ export async function apiGetBlob(path: string, query?: Query, signal?: AbortSign
  */
 export async function apiGetArchivo(path: string, fallbackName: string, query?: Query, signal?: AbortSignal): Promise<{ blob: Blob; filename: string }> {
   const response = await fetch(buildUrl(path, query), { signal });
-  if (!response.ok) await readResponse<never>(response);
+  if (!response.ok) await errorDeArchivo(response);
   const blob = await response.blob();
   const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(response.headers.get("content-disposition") ?? "");
   let filename = fallbackName;
@@ -117,6 +117,31 @@ export async function apiGetArchivo(path: string, fallbackName: string, query?: 
     }
   }
   return { blob, filename };
+}
+
+/**
+ * Error de una descarga (Feature B, alineado con Impuestos y Diagnóstico). Texto del servidor en este orden: `detail` →
+ * `message` → el primero de `errors` → `error` (solo si es una frase, no un código) → `title`. Con 5xx solo `detail` (el
+ * H-1 del PDF): un 502 del gateway trae `title` en inglés («Bad Gateway») que no se muestra. Sin texto: un 403 dice que
+ * falta permiso; lo demás va vacío y el botón pone su mensaje («No se pudo generar el PDF …»).
+ */
+async function errorDeArchivo(response: Response): Promise<never> {
+  if (response.status === 401) {
+    reauthenticate({ silent: true });
+    if (isReauthenticating()) return waitForReload<never>();
+  }
+  const data = (await safeJson(response)) as Record<string, unknown> | null;
+  const frase = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+  const errores = data?.errors;
+  const primerError = Array.isArray(errores)
+    ? (errores as Array<{ message?: unknown }>)[0]?.message
+    : errores && typeof errores === "object"
+      ? Object.values(errores as Record<string, unknown>).flat()[0]
+      : undefined;
+  const errorFrase = frase(data?.error) && /\s/.test(data.error.trim()) ? data.error : undefined;
+  const candidatos = response.status >= 500 ? [data?.detail] : [data?.detail, data?.message, primerError, errorFrase, data?.title];
+  const texto = candidatos.find(frase) ?? (response.status === 403 ? "No tienes permiso para descargar este PDF." : "");
+  throw new ApiError(response.status, texto, typeof data?.code === "string" ? data.code : undefined, data as never);
 }
 
 /** Abre en otra pestaña un PDF que entrega la API por GET (vistas previas). La pestaña se pide antes del fetch para que

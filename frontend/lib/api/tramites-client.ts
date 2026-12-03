@@ -958,7 +958,8 @@ export const tramitesClient = {
     downloadPdfBinary(
       `/api/v1/tramites/instances/plate-history/pdf?placa=${encodeURIComponent(placa.trim())}`,
       tenantHeader(ALL_TENANTS),
-      `historial-placa-${placa.trim()}.pdf`,
+      // Sin la placa en el nombre (REX/JULES, como el servidor): historial-placa-{aaaammdd}.pdf, fecha de Colombia.
+      `historial-placa-${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()).replaceAll('-', '')}.pdf`,
     ),
 
   /**

@@ -204,6 +204,15 @@ describe("mensajeDeError — orden compartido por todas las descargas (downloadF
     expect(mensajeDeError({ title: "Bad Request", error: "INVALID_RANGE" })).toBe("Bad Request");
     expect(mensajeDeError({ detail: "Texto del detail.", error: "Otra frase." })).toBe("Texto del detail.");
   });
+
+  it("descargas existentes (revisión de los 13 llamadores): códigos sueltos ya no se muestran, `message` en español sí; el 401 de sesión vencida no sale en inglés", () => {
+    expect(mensajeDeError({ error: "file_missing" })).toBe("No se pudo completar la solicitud. Inténtalo de nuevo.");
+    expect(mensajeDeError({ error: "no_documents", message: "El lote no tiene documentos generados para descargar." })).toBe("El lote no tiene documentos generados para descargar.");
+    expect(mensajeDeError({ type: "x", title: "descarga_expirada", status: 410, detail: "La descarga expiró.", error: "descarga_expirada" })).toBe("La descarga expiró.");
+    expect(mensajeDeError({ code: "PORTAL_REPORTES_RANGO_INVALIDO", message: "El rango de fechas no es válido." })).toBe("El rango de fechas no es válido.");
+    expect(mensajeDeError({ error: "Acceso restringido: se requiere rol SuperAdmin" })).toBe("Acceso restringido: se requiere rol SuperAdmin");
+    expect(mensajeDeError({ code: "SESSION_EXPIRED", message: "Session expired. Please sign in again." })).toBe("Tu sesión expiró. Vuelve a iniciar sesión.");
+  });
 });
 
 describe("Compañía — «Limpiar filtros» no encoge el buscador al aparecer (MENOR 8c)", () => {

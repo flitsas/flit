@@ -72,6 +72,9 @@ async function pedirArchivo(path: string, options: Omit<DownloadOptions, "fallba
  */
 export function mensajeDeError(data: Record<string, unknown> | null | undefined): string {
   const texto = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+  // El 401 de sesión vencida trae `message` en inglés («Session expired. Please sign in again.»): el mismo texto en
+  // español que ya usan los reportes (antes de la Feature B salía el genérico; nunca el inglés).
+  if (data?.code === "SESSION_EXPIRED") return "Tu sesión expiró. Vuelve a iniciar sesión.";
   const primerError = Array.isArray(data?.errors) ? (data.errors as Array<{ message?: unknown }>)[0]?.message : undefined;
   // `error` (si es frase) va ANTES que `title`: un ProblemDetails puede traer `title` genérico en inglés («Bad Request»)
   // y la frase para el usuario en `error`, como mostraba `friendlyErrorMessage` en todas las descargas de `downloadFile`.
