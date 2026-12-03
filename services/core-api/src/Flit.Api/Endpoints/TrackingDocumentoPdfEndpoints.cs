@@ -30,6 +30,18 @@ internal static partial class TrackingDocumentoPdfEndpoints
         public const string PlacaFallo = "No se pudo generar el PDF del historial de la placa: fallo al armar el archivo.";
         public const string PlacaFuera = "No puedes descargar el historial de esta placa: está fuera de tu alcance.";
 
+        // Oleada 2 (auditorías y versiones). H-2 = 404 cuando el recurso no existe; los 400/403/422 propios de cada pantalla
+        // (organismo requerido, OUT_OF_SCOPE, filtros inválidos) se devuelven con el MISMO cuerpo que la pantalla.
+        public const string UsuarioFallo = "No se pudo generar el PDF de la auditoría del usuario: fallo al armar el archivo.";
+        public const string CompaniaFallo = "No se pudo generar el PDF del historial de la compañía: fallo al armar el archivo.";
+        public const string PermisosFallo = "No se pudo generar el PDF de la auditoría de permisos: fallo al armar el archivo.";
+        public const string TarifaFallo = "No se pudo generar el PDF del historial de la tarifa: fallo al armar el archivo.";
+        public const string TarifaFuera = "No puedes descargar el historial de esta tarifa: está fuera de tu alcance.";
+        public const string ContenidoFallo = "No se pudo generar el PDF de las publicaciones del contenido: fallo al armar el archivo.";
+        public const string FormatoFallo = "No se pudo generar el PDF de las versiones del formato de mandato: fallo al armar el archivo.";
+        public const string FormatoFuera = "No puedes descargar las versiones de este formato de mandato: está fuera de tu alcance.";
+        public const string CajaFallo = "No se pudo generar el PDF del historial del tiempo para anular: fallo al armar el archivo.";
+
         /// <summary>El mismo 400 de la pantalla cuando falta la placa.</summary>
         public const string PlacaRequerida = "Indique la placa cuyo historial quiere consultar (parámetro 'placa').";
     }
@@ -177,7 +189,7 @@ internal static partial class TrackingDocumentoPdfEndpoints
             PlateHistoryPdfMapper.NombreArchivo(placaNormalizada), Mensajes.PlacaFallo, "historial por placa", logger);
     }
 
-    private static IResult Archivo(
+    internal static IResult Archivo(
         ITrackingDocumentoPdfGenerator generator, Func<TrackingDocumento> armar, string nombre, string fallo, string pdf, ILogger logger)
     {
         byte[] bytes;
@@ -195,6 +207,92 @@ internal static partial class TrackingDocumentoPdfEndpoints
         return Results.File(bytes, "application/pdf", $"{NombreSeguro(nombre)}.pdf");
     }
 
+    /// <summary>La lista cambió mientras se leía página por página (el total no coincide): no se entrega un PDF a medias.</summary>
+    internal sealed class ListaCambianteException : Exception
+    {
+        public ListaCambianteException()
+            : base("La lista cambió mientras se leía.")
+        {
+        }
+
+        public ListaCambianteException(string message)
+            : base(message)
+        {
+        }
+
+        public ListaCambianteException(string message, Exception inner)
+            : base(message, inner)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Lee TODAS las páginas del MISMO handler de la pantalla (Oleada 2). <c>null</c> si el universo supera <see cref="TopeFilas"/>
+    /// (el llamador responde H-1; nunca un PDF parcial). Si el total cambia entre páginas (alguien escribió mientras se leía) se
+    /// vuelve a leer desde el principio, hasta 3 veces; después, <see cref="ListaCambianteException"/> (→ H-1).
+    /// </summary>
+    internal static async Task<List<T>?> LeerTodoAsync<T>(Func<int, Task<(IReadOnlyList<T> Items, long Total)>> pagina, int tamano)
+    {
+        ArgumentNullException.ThrowIfNull(pagina);
+        for (var intento = 0; intento < 3; intento++)
+        {
+            var (items, total) = await pagina(1).ConfigureAwait(false);
+            if (total > TopeFilas)
+                return null;
+            var todos = new List<T>(items);
+            var estable = true;
+            for (var n = 2; todos.Count < total && items.Count == tamano; n++)
+            {
+                (items, var otroTotal) = await pagina(n).ConfigureAwait(false);
+                if (otroTotal != total)
+                {
+                    estable = false;
+                    break;
+                }
+
+                todos.AddRange(items);
+                if (todos.Count > TopeFilas)
+                    return null;
+            }
+
+            if (estable)
+                return todos;
+        }
+
+        throw new ListaCambianteException();
+    }
+
+    /// <summary>Nombres de usuario en lote (una consulta) para los ids YA filtrados por el alcance de la consulta.</summary>
+    internal static async Task<IReadOnlyDictionary<Guid, string>> NombresAsync(
+        Flit.Tramites.Domain.Repositories.IProcedureInstanceRepository repo, IEnumerable<Guid?> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(repo);
+        var unicos = ids.Where(i => i is { } g && g != Guid.Empty).Select(i => i!.Value).Distinct().ToList();
+        return unicos.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await repo.GetUserDisplayNamesAsync(unicos, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Lee, arma y entrega el PDF: cualquier fallo de lectura o de armado → H-1 (500) con <paramref name="fallo"/>.</summary>
+    internal static async Task<IResult> LeerYArmarAsync(
+        ITrackingDocumentoPdfGenerator generator, Func<Task<(TrackingDocumento? Documento, IResult? Respuesta)>> leer,
+        string nombre, string fallo, string pdf, ILogger logger, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(leer);
+        (TrackingDocumento? Documento, IResult? Respuesta) lectura;
+        try
+        {
+            lectura = await leer().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogFallo(logger, pdf, ex.GetType().Name);
+            return Fallo(fallo);
+        }
+
+        return lectura.Respuesta ?? Archivo(generator, () => lectura.Documento!, nombre, fallo, pdf, logger);
+    }
+
     /// <summary>Solo letras ASCII, dígitos, «.», «_» y «-»; lo demás pasa a «-».</summary>
     internal static string NombreSeguro(string nombre)
     {
@@ -202,10 +300,10 @@ internal static partial class TrackingDocumentoPdfEndpoints
         return limpio.Length == 0 ? "tracking" : limpio;
     }
 
-    private static IResult Fallo(string detalle) =>
+    internal static IResult Fallo(string detalle) =>
         Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Internal Server Error", detail: detalle);
 
-    private static IResult Fuera(string detalle, int status) =>
+    internal static IResult Fuera(string detalle, int status) =>
         Results.Problem(statusCode: status, title: status == StatusCodes.Status403Forbidden ? "Forbidden" : "Not Found", detail: detalle);
 
     [System.Text.RegularExpressions.GeneratedRegex(@"[^A-Za-z0-9._-]+")]

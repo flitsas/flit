@@ -23,6 +23,29 @@ internal static partial class TrackingPdfPrivacidad
         return $"{local[..Math.Min(2, local.Length)]}***{c[arroba..]}";
     }
 
+    /// <summary>
+    /// IP de una auditoría de admin (Feature B, Oleada 2): IPv4 con los 2 primeros octetos («190.24.***.***»), IPv6 con los 2
+    /// primeros grupos («2800:e2::****»). Una IPv6 que encapsula una IPv4 («::ffff:190.24.1.2») se trata como IPv4. Ilegible →
+    /// «No se muestra»; vacía → <c>null</c> (el dato no se pinta).
+    /// </summary>
+    public static string? Ip(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip))
+            return null;
+        if (!System.Net.IPAddress.TryParse(ip.Trim(), out var direccion))
+            return "No se muestra";
+        if (direccion.IsIPv4MappedToIPv6)
+            direccion = direccion.MapToIPv4();
+        if (direccion.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            var b = direccion.GetAddressBytes();
+            return $"{b[0]}.{b[1]}.***.***";
+        }
+
+        var g = direccion.GetAddressBytes();
+        return $"{((g[0] << 8) | g[1]):x}:{((g[2] << 8) | g[3]):x}::****";
+    }
+
     /// <summary>«****5678».</summary>
     public static string Documento(string? documento) =>
         string.IsNullOrEmpty(documento) ? "—" : documento.Length <= 4 ? "****" : $"****{documento[^4..]}";

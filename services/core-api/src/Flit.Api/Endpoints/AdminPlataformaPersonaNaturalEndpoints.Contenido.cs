@@ -1,3 +1,4 @@
+using Flit.Infrastructure.Documents.Tracking;
 using Flit.Admin.Application.Plataforma.PersonaNatural;
 using Flit.Admin.Domain.Plataforma.PersonaNatural;
 using Microsoft.AspNetCore.Mvc;
@@ -75,6 +76,18 @@ public static partial class AdminPlataformaPersonaNaturalEndpoints
         group.MapGet("/contenido/versiones", async (ContenidoPnHandler h, CancellationToken ct) => Results.Ok(await h.ListarVersionesAsync(ct).ConfigureAwait(false)))
             .WithName("AdminPnContentVersions").WithSummary("Versiones publicadas, de la más reciente a la más antigua")
             .Produces<IReadOnlyList<ResumenVersionContenidoPn>>(StatusCodes.Status200OK);
+        // Feature B (Oleada 2) — PDF de las publicaciones: MISMO grupo y MISMO handler que /contenido/versiones.
+        group.MapGet("/contenido/versiones/pdf", (ContenidoPnHandler h, ITrackingDocumentoPdfGenerator generator, ILoggerFactory loggerFactory, CancellationToken ct) =>
+                TrackingDocumentoPdfEndpoints.LeerYArmarAsync(generator, async () =>
+                {
+                    var versiones = await h.ListarVersionesAsync(ct).ConfigureAwait(false);
+                    return versiones.Count > TrackingDocumentoPdfEndpoints.TopeFilas
+                        ? (null, TrackingDocumentoPdfEndpoints.Fallo(TrackingDocumentoPdfEndpoints.Mensajes.ContenidoFallo))
+                        : (HistorialesPdfMapper.ContenidoPn(versiones), (IResult?)null);
+                }, HistorialesPdfMapper.NombreArchivoContenido, TrackingDocumentoPdfEndpoints.Mensajes.ContenidoFallo,
+                    "publicaciones del contenido", loggerFactory.CreateLogger("TrackingDocumentoPdf"), ct))
+            .WithName("AdminPnContentVersionsPdf").WithSummary("PDF de las versiones publicadas, de la más antigua a la más reciente")
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf");
         group.MapGet("/contenido/versiones/{version:int}", ObtenerVersionAsync)
             .WithName("AdminPnContentVersion").WithSummary("Una versión publicada (solo lectura)")
             .Produces<VersionContenidoPn>(StatusCodes.Status200OK).Produces(StatusCodes.Status404NotFound);
