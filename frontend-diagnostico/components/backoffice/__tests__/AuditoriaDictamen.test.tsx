@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
+import { AuditoriaDictamen, PanelAuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
 import type { VersionDictamen } from "@/lib/backoffice/api";
 import { EMPRESA_A, LOTE, llamadas, simularApi } from "@/lib/backoffice/__tests__/datos";
 
@@ -98,6 +98,9 @@ describe("AuditoriaDictamen — AP-8: texto fijo en el error", () => {
   });
 });
 
+const montarPanel = () =>
+  render(<PanelAuditoriaDictamen titulo="Auditoría del dictamen · TST001" onCerrar={() => {}} diagnosticoId={LOTE} vehiculoId={VEHICULO} empresa={EMPRESA_A} />);
+
 describe("Auditoría del dictamen — PDF de las versiones (Feature B, oleada 5)", () => {
   // Como en PanelDeudaSaneamiento: jsdom no sabe crear un objectURL del Blob de la respuesta; se simula la descarga.
   beforeEach(() => {
@@ -111,21 +114,24 @@ describe("Auditoría del dictamen — PDF de las versiones (Feature B, oleada 5)
       [RUTA]: () => Response.json({ versiones: [ajuste, automatica] }),
       [`${RUTA}/pdf`]: () => new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="versiones-dictamen-ABC123.pdf"' } }),
     });
-    montar();
-    await screen.findByRole("list", { name: "Versiones del dictamen" });
-    fireEvent.click(screen.getByRole("button", { name: "Descargar PDF de las versiones del dictamen" }));
+    montarPanel();
+    const lista = await screen.findByRole("list", { name: "Versiones del dictamen" });
+    const b = screen.getByRole("button", { name: "Descargar PDF de las versiones del dictamen" });
+    // MENOR 8w: en el pie del panel, no en una fila sobre la lista.
+    expect(lista.parentElement).not.toContainElement(b);
+    fireEvent.click(b);
     expect(await screen.findByText("Descarga iniciada: versiones-dictamen-ABC123.pdf")).toBeInTheDocument();
     expect(new URL(String(llamadas(api, "GET", `${PATH}/pdf`)[0][0]), "http://localhost").searchParams.get("empresa")).toBe(EMPRESA_A);
   });
 
   it("sin versiones no hay botón; un 403 con solo código dice que falta permiso", async () => {
     simularApi({ [RUTA]: () => Response.json({ versiones: [] }) });
-    const { unmount } = montar();
+    const { unmount } = montarPanel();
     await screen.findByText("Este vehículo aún no tiene dictamen.");
     expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
     unmount();
     simularApi({ [RUTA]: () => Response.json({ versiones: [automatica] }), [`${RUTA}/pdf`]: () => Response.json({ code: "SIN_PERMISO", error: "SIN_PERMISO" }, { status: 403 }) });
-    montar();
+    montarPanel();
     fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para descargar este PDF.");
   });
