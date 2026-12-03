@@ -80,6 +80,7 @@ export const ETIQUETAS_RESPUESTA: Readonly<Record<string, string>> = {
   ultimo_pago: "Último pago",
   liquidacion_consolidada_id: "Liquidación consolidada",
   tiene_liquidacion_consolidada: "Tiene liquidación consolidada",
+  tiene_paz_y_salvo: "Tiene paz y salvo",
   tiene_liquidacion: "Tiene liquidación",
   referencia_pago: "Referencia de pago",
   periodo_certificacion: "Periodo de certificación",

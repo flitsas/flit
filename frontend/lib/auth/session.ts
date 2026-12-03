@@ -36,10 +36,16 @@ export function clearToken(): void {
   }
 }
 
-/** Notifica globalmente que la sesión expiró (lo escucha SessionExpiredListener). */
-export function emitSessionExpired(): void {
+/** Motivo con el que la API cierra la sesión cuando cambian los permisos (HU #14828, ADR-0097). */
+export const PERMISSIONS_CHANGED_REASON = "PERMISSIONS_CHANGED";
+
+/** Motivo con el que se cierra la sesión por inactividad (HU #14833, ADR-0097 C). */
+export const IDLE_REASON = "IDLE";
+
+/** Notifica globalmente que la sesión expiró (lo escucha SessionExpiredListener). `reason` es el campo del 401. */
+export function emitSessionExpired(reason?: string): void {
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+    window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason } }));
   }
 }
 

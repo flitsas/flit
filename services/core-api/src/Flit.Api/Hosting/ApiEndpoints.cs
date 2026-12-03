@@ -47,6 +47,8 @@ internal static class ApiEndpoints
         app.MapSecurityEndpoints();
         app.MapSecurityBulkInvitationEndpoints(); // Feature #14420 (HU #14424) — /security/invitations/bulk*
         app.MapUserUiPreferencesEndpoints();
+        app.MapSessionPolicyEndpoints(); // Épica #14492 (HU #14834) — /api/v1/admin/plataforma/sesion
+        app.MapSessionActivityEndpoints(); // Épica #14492 (HU #14830) — /api/v1/me/session/{heartbeat,status}
         app.MapDrFlitEndpoints(); // Épica #12718 — POST /api/v1/dr-flit/chat
         app.MapAdminPlataformaDrFlitEndpoints(); // HU #14771 — visibilidad UI DR. FLIT (SuperAdmin)
         app.MapAdminCompaniesEndpoints();

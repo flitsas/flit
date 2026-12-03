@@ -1465,10 +1465,10 @@ paths:
       - name: vigencia
         in: path
         required: true
-        description: Año AAAA o `consolidada`.
+        description: Año AAAA, `consolidada` o `paz-y-salvo`.
         schema:
           type: string
-          pattern: '^(\d{4}|consolidada)$'
+          pattern: '^(\d{4}|consolidada|paz-y-salvo)$'
     get:
       tags: [Reportes]
       operationId: descargarLiquidacionImpuesto
@@ -7329,7 +7329,7 @@ components:
         Impuesto vehicular departamental. `tiene_deuda` confirma la deuda. `monto_total` es null y se omite cuando el
         servicio no informó valor: la pantalla, el PDF y el Excel dicen «Deuda sin valor informado», nunca `$ 0`.
         Sin deuda no trae fechas ni valores que no vinieron. Sin proveedor, transacción, origen ni departamento (R-20).
-      required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada]
+      required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada, tiene_paz_y_salvo]
       properties:
         tiene_deuda: { type: boolean, description: "true si la fuente confirmó deuda, también sin monto." }
         monto_total:
@@ -7350,7 +7350,10 @@ components:
         tiene_liquidacion_consolidada: { type: boolean }
         dato_parcial:
           type: boolean
-          description: "Ausente cuando es false. true si la fuente respondió partial con deuda confirmada."
+          description: "Ausente cuando es false. true si la fuente respondió partial y el resultado igual se confirmó."
+        tiene_paz_y_salvo:
+          type: boolean
+          description: "Hay PDF de paz y salvo en el payload. El id no viaja al navegador: la descarga usa la vigencia paz-y-salvo."
         periodo_certificacion: { type: string, nullable: true }
         fecha_consulta: { type: string, nullable: true }
         vigencias:
@@ -7362,6 +7365,7 @@ components:
         tiene_deuda: true
         monto_total: 350000
         tiene_liquidacion_consolidada: false
+        tiene_paz_y_salvo: false
         vigencias:
           - { anio: 2025, valor: 180000, pagada: true, tiene_liquidacion: false }
           - { anio: 2026, valor: 350000, pagada: false, tiene_liquidacion: true }

@@ -347,7 +347,9 @@ public sealed record ResultadoImpuestoDetalle(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     bool DatoParcial = false,
     [property: JsonPropertyName("tiene_liquidacion_consolidada")]
-    bool TieneLiquidacionConsolidada = false) : ResultadoDetalleDto
+    bool TieneLiquidacionConsolidada = false,
+    [property: JsonPropertyName("tiene_paz_y_salvo")]
+    bool TienePazYSalvo = false) : ResultadoDetalleDto
 {
     private static readonly JsonSerializerOptions Json = new();
 
@@ -373,6 +375,7 @@ public sealed record ResultadoImpuestoDetalle(
                 monto = null;
             var consolidada = Texto(leido.LiquidacionConsolidadaId);
             var datoParcial = e.TryGetProperty("dato_parcial", out var parcial) && parcial.ValueKind == JsonValueKind.True;
+            var pazYSalvo = Texto(LeerTexto(e, "paz_y_salvo_archivo_id"));
             return new ResultadoImpuestoDetalle(
                 monto,
                 [.. (leido.Vigencias ?? []).Select(Vigencia).OrderBy(v => v.Anio)],
@@ -385,7 +388,8 @@ public sealed record ResultadoImpuestoDetalle(
                 Texto(leido.PeriodoCertificacion),
                 Texto(Fecha(e)),
                 datoParcial,
-                consolidada is not null);
+                consolidada is not null,
+                pazYSalvo is not null);
         }
         catch (JsonException)
         {

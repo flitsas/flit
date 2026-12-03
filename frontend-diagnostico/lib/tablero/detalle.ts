@@ -190,6 +190,8 @@ export interface ResultadoImpuestoDetalle {
   liquidacion_consolidada_id?: string | null;
   /** Hay PDF de la liquidación consolidada. */
   tiene_liquidacion_consolidada?: boolean;
+  /** Hay PDF de paz y salvo. El id no llega al navegador. */
+  tiene_paz_y_salvo?: boolean;
   /** La fuente no leyó todas las vigencias (omitido si false). */
   dato_parcial?: boolean;
   periodo_certificacion?: string | null;
@@ -200,6 +202,8 @@ export const FRASE_DEUDA_SIN_VALOR = "Deuda sin valor informado";
 export const FRASE_SIN_DEUDA = "Sin deuda";
 export const FRASE_DATO_PARCIAL = "Dato parcial. El monto que trajo la fuente no se confirma y no se muestra.";
 export const FRASE_DEUDA_DATO_PARCIAL = "Con deuda (dato parcial): la fuente no leyó todas las vigencias.";
+export const FRASE_AL_DIA_DATO_PARCIAL = "Al día (dato parcial): la fuente no entregó el documento completo.";
+export const FRASE_AL_DIA_SIN_DOCUMENTO = "Al día. El portal no entregó documento de paz y salvo.";
 
 /**
  * Frase del impuesto cuando no hay un monto que afirmar (o la deuda es un dato parcial). Null si el total informado se muestra
@@ -207,6 +211,7 @@ export const FRASE_DEUDA_DATO_PARCIAL = "Con deuda (dato parcial): la fuente no 
  */
 export function fraseImpuesto(resultado: ResultadoImpuestoDetalle): string | null {
   if (resultado.tiene_deuda && resultado.dato_parcial) return FRASE_DEUDA_DATO_PARCIAL;
+  if (resultado.tiene_deuda === false && resultado.dato_parcial) return FRASE_AL_DIA_DATO_PARCIAL;
   const sinMonto = resultado.monto_total === null || resultado.monto_total === undefined || resultado.monto_total === 0;
   if (resultado.tiene_deuda && sinMonto) return FRASE_DEUDA_SIN_VALOR;
   if (resultado.tiene_deuda === false && sinMonto) return FRASE_SIN_DEUDA;
