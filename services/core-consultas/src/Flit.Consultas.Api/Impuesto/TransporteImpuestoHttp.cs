@@ -115,7 +115,7 @@ internal sealed class TransporteImpuestoHttp(IHttpClientFactory http, OpcionesIm
             throw new InvalidOperationException("El transporte de impuesto no está configurado.");
         try
         {
-            var url = OpcionesImpuesto.Unir(opciones.BaseUrl!.AbsoluteUri, $"files/{Uri.EscapeDataString(archivoId)}/download");
+            var url = OpcionesImpuesto.Unir(opciones.BaseUrl!.AbsoluteUri, OpcionesImpuesto.RutaArchivo(opciones.Ruta, archivoId));
             using var pedido = new HttpRequestMessage(HttpMethod.Get, url);
             pedido.Headers.TryAddWithoutValidation(CabeceraApiKey, apiKey);
             using var respuesta = await http.CreateClient(HttpClientName).SendAsync(pedido, ct).ConfigureAwait(false);
