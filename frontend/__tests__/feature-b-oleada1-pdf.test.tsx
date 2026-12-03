@@ -182,12 +182,12 @@ async function consultar(placa = "  abc123 ") {
 describe("Historial por placa", () => {
   it("tras consultar ofrece el botón y pide el PDF de la placa normalizada (todos sus trámites)", async () => {
     m.listPlateHistory.mockResolvedValue({ items: [instancia(1)], total: 30 });
-    m.downloadPlateHistoryPdf.mockResolvedValue({ ...pdf("historial-placa-ABC123.pdf"), mimetype: "application/pdf" });
+    m.downloadPlateHistoryPdf.mockResolvedValue({ ...pdf("historial-placa-20261203.pdf"), mimetype: "application/pdf" });
     render(<HistorialPlaca />);
     expect(boton()).toBeNull(); // nada consultado aún
     await consultar();
     fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
-    expect(await screen.findByText("Descarga iniciada: historial-placa-ABC123.pdf")).toBeInTheDocument();
+    expect(await screen.findByText("Descarga iniciada: historial-placa-20261203.pdf")).toBeInTheDocument();
     expect(m.downloadPlateHistoryPdf).toHaveBeenCalledWith("ABC123");
   });
 
