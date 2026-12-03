@@ -318,7 +318,7 @@ export function HistorialPlaca({
             debajo del botón y se reserva su alto. Desde `sm` la celda tiene YA el ancho del aviso (botón + 18rem): que parta
             línea o no lo decide el ancho de la pantalla, nunca la aparición del aviso. */}
         {(phase === "ready" || phase === "empty") && appliedPlaca ? (
-          <div className="ml-auto flex min-h-10 min-w-0 max-w-full items-center justify-end max-sm:min-h-[5.75rem] max-sm:w-full max-sm:items-start sm:w-[29.5rem]">
+          <div className="ml-auto flex min-h-10 min-w-0 max-w-full items-center justify-end max-sm:min-h-[5.75rem] max-sm:w-full max-sm:items-start sm:min-h-12 sm:w-[29.5rem]">
             <BotonDescargarPdf
               aviso="izquierda"
               objeto="del historial de la placa"

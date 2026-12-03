@@ -108,7 +108,7 @@ export function BotonDescargarPdf({
     <div
       className={
         alLado
-          ? 'ml-auto flex min-w-0 max-w-full flex-row-reverse items-center gap-3 max-sm:flex-col max-sm:items-end max-sm:gap-1.5'
+          ? 'ml-auto flex min-w-0 max-w-full flex-row-reverse items-center gap-3 self-stretch max-sm:flex-col max-sm:items-end max-sm:gap-1.5'
           : 'ml-auto flex min-w-0 max-w-full flex-col items-end gap-1.5'
       }
     >
