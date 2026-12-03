@@ -13,6 +13,12 @@ import { Button } from '@flit/ui/Button';
  */
 
 /**
+ * Hueco fijo para el botón y su aviso (Feature B): ancho de 20rem y alto para el botón + 2 líneas de aviso. Envolver
+ * el botón con esta clase evita que «Ver trámite», las pestañas o la tabla se muevan cuando aparece o cambia el aviso.
+ */
+export const RESERVA_BOTON_PDF_CLS = 'flex w-[20rem] max-w-full min-h-[4.75rem] items-start justify-end';
+
+/**
  * Corte de red de `fetch`: TypeError con el texto del navegador (Chrome «Failed to fetch», Safari «Load failed»,
  * Firefox «NetworkError…»). Un TypeError de programación (`undefined.x`) NO es un corte: no se disfraza.
  */

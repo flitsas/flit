@@ -11,7 +11,7 @@ import { UiStateBoundary } from "@/components/admin/UiStateBoundary";
 import { HitosTimeline } from "./HitosTimeline";
 import { LogCompleto } from "./LogCompleto";
 import { descargarLogQxPdf, fetchLogQxHitos, type LogQxHitosResult } from "@/lib/api/admin-log-qx";
-import { BotonDescargarPdf } from "@/components/atom/BotonDescargarPdf";
+import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
 import { guardarBlob } from "@/lib/guardar-blob";
 import {
   codigoQx,
@@ -147,19 +147,21 @@ export function TrazabilidadScreen({
                 </dl>
 
                 {/* Feature B — el PDF trae los mismos hitos: solo se ofrece con la radicación ya cargada. */}
-                <div className="flex flex-wrap items-start gap-3 self-center">
+                {/* Hueco fijo para el botón y su aviso: «Ver trámite» no se mueve cuando aparece o cambia el aviso. */}
+                <div className="flex flex-wrap items-start gap-3">
                 <Link
                   href={
                     esAdmin && r.clientTenantId
                       ? `/tramites/${r.procedureInstanceId}?t=${encodeURIComponent(r.clientTenantId)}`
                       : `/tramites/${r.procedureInstanceId}`
                   }
-                  className="inline-flex items-center self-center rounded-lg border border-border px-3.5 py-2 text-[12.5px] font-semibold text-flit-brand transition hover:bg-flit-brand/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+                  className="inline-flex items-center rounded-lg border border-border px-3.5 py-2 text-[12.5px] font-semibold text-flit-brand transition hover:bg-flit-brand/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
                 >
                   Ver trámite
                 </Link>
                   {/* BREGUET — `key` por radicación: al cambiar de intento no queda el aviso de la anterior; y mientras
                       la nueva carga (`data` aún es la anterior) no se ofrece, para no bajar la radicación equivocada. */}
+                  <div className={RESERVA_BOTON_PDF_CLS}>
                   {!fetching ? (
                   <BotonDescargarPdf
                     key={r.id}
@@ -172,6 +174,7 @@ export function TrazabilidadScreen({
                     }}
                   />
                   ) : null}
+                  </div>
                 </div>
               </div>
 

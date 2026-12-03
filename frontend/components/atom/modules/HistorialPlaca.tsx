@@ -34,7 +34,7 @@ import { ModuleTitle } from "./ModuleTitle";
 import { TramiteDetalleModal } from "@/components/operacion/TramiteDetalleModal";
 import { TRAMITES_INPUT_CLS } from "@/components/operacion/tramites-control-styles";
 import { tramitesClient } from "@/lib/api/tramites-client";
-import { BotonDescargarPdf } from "@/components/atom/BotonDescargarPdf";
+import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
 import { guardarBlob } from "@/lib/guardar-blob";
 import type { InstanceSummary } from "@/lib/api/types/procedure-runtime";
 import { estadoLabel } from "@/lib/tramites/estados";
@@ -334,6 +334,7 @@ export function HistorialPlaca({
             trámites (el PDF lo dice). No con la consulta fallida. */}
         {(phase === "ready" || phase === "empty") && appliedPlaca ? (
           <div className="flex justify-end">
+            <div className={RESERVA_BOTON_PDF_CLS}>
             <BotonDescargarPdf
               objeto="del historial de la placa"
               ariaLabel={`Descargar PDF del historial de la placa ${appliedPlaca}`}
@@ -343,6 +344,7 @@ export function HistorialPlaca({
                 return filename;
               }}
             />
+            </div>
           </div>
         ) : null}
         <UiStateBoundary

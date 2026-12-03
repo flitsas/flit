@@ -4,7 +4,7 @@ import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import type { IconoComoProps } from "@flit/ui/iconoComo";
 import { InlineAlert } from "@/components/atom/InlineAlert";
-import { BotonDescargarPdf } from "@/components/atom/BotonDescargarPdf";
+import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
 import { guardarBlob } from "@/lib/guardar-blob";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { usePaginacion } from "@/components/atom/usePaginacion";
@@ -154,7 +154,8 @@ export function IntentoDetalle({
       className="mx-1 rounded-2xl border border-flit-brand/30 bg-card dark:border-border"
       data-testid="intento-detalle"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pr-3">
+      {/* items-start + hueco fijo: las pestañas y el contenido no se mueven cuando aparece el aviso del PDF. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 pr-3">
         <div role="tablist" aria-label={`Detalle del intento ${row.attemptNo} del trámite ${row.referenceNumber}`} className={`${PESTANAS_LISTA_CLS} px-3`}>
           {PESTANAS.map((p) => {
             const activa = pestana === p.id;
@@ -178,6 +179,7 @@ export function IntentoDetalle({
         {/* Feature B — el PDF del intento (sin la respuesta cruda): solo con el detalle ya cargado. */}
         {detalle ? (
           <div className="py-2 pl-3">
+            <div className={RESERVA_BOTON_PDF_CLS}>
             <BotonDescargarPdf
               objeto="del intento de confirmación RUNT"
               ariaLabel={`Descargar PDF del intento ${row.attemptNo} del trámite ${row.referenceNumber}`}
@@ -187,6 +189,7 @@ export function IntentoDetalle({
                 return filename;
               }}
             />
+            </div>
           </div>
         ) : null}
       </div>

@@ -39,6 +39,7 @@ import { TrazabilidadScreen } from "@/components/logqx/TrazabilidadScreen";
 import { IntentoDetalle } from "@/components/admin/plataforma/confirmacion-runt/IntentoDetalle";
 import { HistorialPlaca } from "@/components/atom/modules/HistorialPlaca";
 import { ToastProvider } from "@/components/admin/Toast";
+import { RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
 import type { LogQxHitosResult } from "@/lib/api/admin-log-qx";
 import type { RuntConfirmationAttemptRow } from "@/lib/api/admin-runt-confirmation";
 
@@ -214,3 +215,28 @@ describe("Historial por placa", () => {
     expect(m.guardarBlob).not.toHaveBeenCalled();
   });
 });
+
+// ------------------------------------------------------------------ Sin saltos al aparecer el aviso (CLS)
+// jsdom no mide; se fija la estructura que en el navegador dio 0 px de movimiento (medido a 1440/360, claro y oscuro):
+// el botón vive dentro del hueco fijo `RESERVA_BOTON_PDF_CLS` en las tres pantallas.
+const enHueco = (b: HTMLElement) => b.closest(`[class="${RESERVA_BOTON_PDF_CLS}"]`);
+
+describe("hueco fijo del botón (sin saltos de diseño)", () => {
+  it("LOG QX, RUNT e historial por placa ponen el botón dentro del hueco fijo", async () => {
+    m.fetchLogQxHitos.mockResolvedValue(logqx());
+    render(<TrazabilidadScreen submissionId={SUB} volverHref="/log-qx" />);
+    expect(enHueco(await screen.findByRole("button", { name: /descargar pdf/i }))).not.toBeNull();
+    cleanup();
+
+    m.getRuntConfirmationAttempt.mockResolvedValue(detalle);
+    intento();
+    expect(enHueco(await screen.findByRole("button", { name: /descargar pdf/i }))).not.toBeNull();
+    cleanup();
+
+    m.listPlateHistory.mockResolvedValue({ items: [instancia(1)], total: 1 });
+    render(<HistorialPlaca />);
+    await consultar();
+    expect(enHueco(await screen.findByRole("button", { name: /descargar pdf/i }))).not.toBeNull();
+  });
+});
+
