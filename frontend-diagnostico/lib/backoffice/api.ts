@@ -334,11 +334,6 @@ export function rutaVersionesDictamenPdf(id: string, vehiculoId: string, empresa
   return `${BASE}/diagnosticos/${seg(id)}/vehiculos/${seg(vehiculoId)}/dictamen/versiones/pdf?${consulta(empresa, {})}`;
 }
 
-/** Feature B (oleada 5) — GET …/consultas/{fuente}/auditoria/pdf?empresa=: la «Auditoría de consulta» de una celda (backoffice). */
-export function rutaAuditoriaCeldaPdfBackoffice(id: string, vehiculoId: string, fuente: string, empresa: string): string {
-  return `${BASE}/diagnosticos/${seg(id)}/vehiculos/${seg(vehiculoId)}/consultas/${seg(fuente)}/auditoria/pdf?${consulta(empresa, {})}`;
-}
-
 export async function obtenerVersionesDictamen(id: string, vehiculoId: string, empresa: string, signal?: AbortSignal): Promise<VersionDictamen[]> {
   const q = consulta(empresa, {});
   const r = await apiFetch<VersionDictamen[] | { versiones: VersionDictamen[] }>(

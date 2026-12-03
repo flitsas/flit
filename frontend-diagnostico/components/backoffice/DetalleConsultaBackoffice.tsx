@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { PaginaDetalleConsulta } from "@/components/tablero/PaginaDetalleConsulta";
 import { TEXTO_SECUNDARIO_CLS } from "@/components/tablero/vistasDetalle/comun";
-import { cargadorDetalleBackoffice, rutaAuditoriaCeldaPdfBackoffice, type DetalleCeldaBackoffice } from "@/lib/backoffice/api";
+import { cargadorDetalleBackoffice, type DetalleCeldaBackoffice } from "@/lib/backoffice/api";
 import type { DetalleCelda } from "@/lib/tablero/detalle";
 import { MarcaManual } from "./GrillaBackoffice";
 
@@ -41,7 +41,6 @@ export function DetalleConsultaBackoffice({ diagnosticoId, vehiculoId, fuente, e
       fuente={fuente}
       cargar={cargar}
       backoffice
-      rutaPdfAuditoria={(lote, vid, f) => rutaAuditoriaCeldaPdfBackoffice(lote, vid, f, empresa)}
       rutaListado={`/backoffice/diagnosticos?${q}`}
       rutaDiagnostico={`/backoffice/diagnosticos/${encodeURIComponent(diagnosticoId)}?${q}`}
       nota={(d) => <NotaOrigen detalle={d} />}

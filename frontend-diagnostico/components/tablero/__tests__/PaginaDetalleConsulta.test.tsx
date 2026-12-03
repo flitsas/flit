@@ -740,3 +740,13 @@ describe("Detalle de una consulta — PDF de la «Auditoría de consulta» (Feat
     expect(llamadas(api, "GET", `/diagnosticos/${ID}/vehiculos/vehiculo-1/consultas/RUNT/auditoria/pdf`)).toHaveLength(2);
   });
 });
+
+describe("Detalle de una consulta en el BACKOFFICE — sin PDF de la auditoría (decisión HARRY + JULES)", () => {
+  it("con `backoffice` no se ofrece el botón, aunque llegue una ruta (no pega a la ruta de la compañía)", async () => {
+    const api = simularApi({});
+    render(<PaginaDetalleConsulta loteId={ID} vehiculoId="vehiculo-1" fuente="RUNT" backoffice cargar={async () => runtVehiculo()} rutaPdfAuditoria={() => "/no-debe-usarse"} />);
+    await screen.findByRole("region", { name: "Auditoría de consulta" });
+    expect(screen.queryByRole("button", { name: "Descargar PDF de la auditoría de la consulta" })).toBeNull();
+    expect(api).not.toHaveBeenCalled();
+  });
+});

@@ -47,8 +47,9 @@ export interface PaginaDetalleConsultaProps {
    */
   backoffice?: boolean;
   /**
-   * Feature B (oleada 5) — ruta del PDF de la «Auditoría de consulta». Por defecto la de la compañía; el backoffice pasa
-   * la suya con `?empresa=`.
+   * Feature B (oleada 5) — ruta del PDF de la «Auditoría de consulta» (solo la compañía). En el backoffice NO hay PDF
+   * (decisión HARRY + JULES: no tiene pantalla con esos intentos y el endpoint que los tiene incluye los manuales): con
+   * `backoffice` el botón no se ofrece, se pase lo que se pase aquí.
    */
   rutaPdfAuditoria?: (loteId: string, vehiculoId: string, fuente: string) => string;
   /** Nota bajo el título con el detalle ya cargado (solo el backoffice: origen manual). */
@@ -158,7 +159,11 @@ export function PaginaDetalleConsulta({
       <VistaDetalleCelda
         detalle={carga.detalle}
         descargas={{ diagnosticoId: loteId, puedeDescargar }}
-        pdfAuditoria={() => apiGetArchivo(rutaPdfAuditoria(loteId, vehiculoId, fuente), "auditoria-consulta.pdf")}
+        pdfAuditoria={
+          backoffice
+            ? undefined
+            : () => apiGetArchivo(rutaPdfAuditoria(loteId, vehiculoId, fuente), `auditoria-consulta-${fuente}-${vehiculoId.slice(0, 8)}.pdf`)
+        }
       />
     );
   }

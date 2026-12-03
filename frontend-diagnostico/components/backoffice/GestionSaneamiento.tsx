@@ -89,7 +89,7 @@ export function GestionSaneamiento({ sid, empresa }: GestionSaneamientoProps) {
           historial={san.historial}
           usuarioSesionId={sesion?.usuario.id}
           onDescargarPdf={async () => {
-            const { blob, filename } = await apiGetArchivo(rutaHistorialSaneamientoPdfBackoffice(sid, empresa), "historial-saneamiento.pdf");
+            const { blob, filename } = await apiGetArchivo(rutaHistorialSaneamientoPdfBackoffice(sid, empresa), `saneamiento-${sid.slice(0, 8)}.pdf`);
             guardarBlob(blob, filename);
             return filename;
           }}
