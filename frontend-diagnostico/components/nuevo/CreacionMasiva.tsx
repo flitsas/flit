@@ -7,7 +7,7 @@ import { Icono } from "@flit/ui/Icono";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { ApiError } from "@/lib/api";
 import { ERRORES_CARGA, accesoNegado, analizarCarga, confirmarVehiculos, type FilaCapturada, type FilaResumen, type ResumenValidacion as Resumen } from "@/lib/carga/api";
-import { ERRORES_CABECERA, crearDiagnostico, editarDiagnostico, type Diagnostico } from "@/lib/diagnosticos/api";
+import { ERRORES_CABECERA, crearDiagnostico, descartarDiagnostico, editarDiagnostico, type Diagnostico } from "@/lib/diagnosticos/api";
 import { mensajeErrorFijo } from "@/lib/errores";
 import { correccionesAConfirmar, resumenVigente, type Analisis } from "@/components/carga/CargaMasiva";
 import { EstimadoConsultas } from "@/components/carga/EstimadoConsultas";
@@ -60,8 +60,16 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
   const [enfocar, setEnfocar] = useState(0);
   const [iniciado, setIniciado] = useState<{ id: string; vehiculos: number } | null>(null);
   const ocupado = fase !== "editando" || confirmacion.tipo === "confirmando";
+  // Al salir de la pantalla, un lote que no se puede lanzar no queda en el listado. El ref se lee en el cleanup
+  // (deps vacías) para que el doble montaje de desarrollo no lo borre al entrar.
+  const alSalir = useRef({ id: null as string | null, descartar: false });
 
   useEffect(() => onOcupado(ocupado), [ocupado, onOcupado]);
+
+  useEffect(() => () => {
+    const { id, descartar } = alSalir.current;
+    if (descartar && id) void descartarDiagnostico(id).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (enfocar === 0) return;
@@ -176,6 +184,10 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
   }
 
   const vigente = analisis ? resumenVigente(analisis) : null;
+  alSalir.current = {
+    id: iniciado ? null : cabeceraId,
+    descartar: !iniciado && vigente !== null && !vigente.puede_continuar,
+  };
   const cargando = fase === "guardando" ? "Guardando el diagnóstico…" : fase === "analizando" ? "Analizando el archivo…" : null;
 
   const vehiculos =
@@ -238,6 +250,7 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
           key={analisis.version}
           diagnosticoId={cabeceraId}
           filas={analisis.erroneas}
+          puedeContinuar={vigente.puede_continuar}
           onFilaRevalidada={alRevalidar}
           onAccesoNegado={irA403}
         />

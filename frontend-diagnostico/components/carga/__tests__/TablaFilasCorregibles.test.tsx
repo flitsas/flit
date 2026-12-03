@@ -110,10 +110,17 @@ describe("TablaFilasCorregibles — corregir ahora (AC 4)", () => {
 });
 
 describe("TablaFilasCorregibles — vacío", () => {
-  it("sin filas erróneas muestra el estado vacío", () => {
+  it("sin filas erróneas y con cupo invita a continuar", () => {
     simularApi({});
     montar([]);
-    expect(screen.getByText(/no hay filas con errores/i)).toBeInTheDocument();
+    expect(screen.getByText("No hay filas con errores. Puedes continuar con los válidos.")).toBeInTheDocument();
+  });
+
+  it("sin filas erróneas pero por encima del límite no dice que se puede continuar", () => {
+    simularApi({});
+    render(<TablaFilasCorregibles diagnosticoId={ID} filas={[]} puedeContinuar={false} onFilaRevalidada={vi.fn()} />);
+    expect(screen.getByText(/no puedes continuar/i)).toBeInTheDocument();
+    expect(screen.queryByText(/puedes continuar con los válidos/i)).not.toBeInTheDocument();
   });
 });
 
