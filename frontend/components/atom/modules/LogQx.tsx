@@ -1,24 +1,14 @@
 "use client";
 
+import { etiquetaKit } from "@flit/ui/StatusBadge";
 import { CHIP_FILTRO_CLS, CHIPS_FILTRO_FILA_CLS } from "@flit/ui/ChipsFiltro";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { decodeJwtPayload, isSuperAdmin } from "@/lib/auth/jwt";
 import { getToken } from "@/lib/api/client";
-import {
-  BadgeCheck,
-  Ban,
-  CheckCircle2,
-  ChevronRight,
-  CircleDashed,
-  Clock,
-  FileCheck2,
-  RefreshCw,
-  Search,
-  X,
-  XCircle,
-} from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
+import { iconoComo, type IconoComoProps } from "@flit/ui/iconoComo";
 import { ModuleTitle } from "./ModuleTitle";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import { Pagination } from "@/components/atom/Pagination";
@@ -28,6 +18,13 @@ import {
   TABLA_HEADER_BG,
   TABLA_HEADER_CELL_CLS,
   TABLA_HEADER_FG,
+  TABLA_MOVIL_CELL_CLS,
+  TABLA_MOVIL_CELL_TITULO_CLS,
+  TABLA_MOVIL_FILA_ANCHA_CLS,
+  TABLA_MOVIL_ROW_CLS,
+  TABLA_MOVIL_TABLE_CLS,
+  TABLA_MOVIL_TBODY_CLS,
+  TABLA_MOVIL_THEAD_CLS,
   TABLA_ROW_HOVER_CLS,
   TABLA_TARJETA_CLS,
 } from "@/components/atom/table-styles";
@@ -57,6 +54,7 @@ import {
 } from "@/lib/logqx/labels";
 import { buttonClass } from "@flit/ui/Button";
 import { TRAMITES_INPUT_CLS } from "@/components/operacion/tramites-control-styles";
+import { avisoComo, IconoAviso } from "@flit/ui/IconoAviso";
 
 /**
  * Módulo "LOG QX" — bandeja (HU #11788, Feature #11784). Reemplaza la pantalla que exigía una
@@ -322,7 +320,7 @@ export function LogQx({ initialInstanceId }: { initialInstanceId?: string } = {}
   }, [aplicar, filtros]);
 
   return (
-    <div className="app-bg min-h-screen px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary">
+    <div className="app-bg px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary">
       <ModuleTitle
         title="LOG QX"
         subtitle="Trámites con integración Quipux. Filtra por fecha, placa, documento o estado, y abre la trazabilidad completa del que necesites."
@@ -339,7 +337,7 @@ export function LogQx({ initialInstanceId }: { initialInstanceId?: string } = {}
             onClick={quitarTramite}
             className="inline-flex items-center gap-1 rounded-full border border-flit-brand/40 px-2 py-0.5 font-medium text-flit-brand hover:bg-flit-brand/10"
           >
-            <X className="h-3 w-3" aria-hidden="true" /> Ver todos
+            <Icono nombre="cerrar" className="h-3 w-3" /> Ver todos
           </button>
         </div>
       )}
@@ -476,7 +474,7 @@ export function LogQx({ initialInstanceId }: { initialInstanceId?: string } = {}
         <span className="flex-1" />
         {(hayFiltros || fetching) && (
           <button type="button" onClick={limpiar} className={ghostCls}>
-            <X className="h-3.5 w-3.5" aria-hidden="true" /> Limpiar
+            <Icono nombre="cerrar" className="h-3.5 w-3.5" /> Limpiar
           </button>
         )}
         <button
@@ -484,7 +482,7 @@ export function LogQx({ initialInstanceId }: { initialInstanceId?: string } = {}
           disabled={fetching}
           className={buttonClass({ variant: "primary", size: "sm" })}
         >
-          <Search className="h-3.5 w-3.5" aria-hidden="true" /> Aplicar
+          <Icono nombre="buscar" className="h-3.5 w-3.5" /> Aplicar
         </button>
       </form>
 
@@ -502,8 +500,8 @@ export function LogQx({ initialInstanceId }: { initialInstanceId?: string } = {}
                 pastilla #DFE5ED y cada fila como tarjeta blanca separada, no una rejilla de
                 bordes. */}
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[1040px] text-xs" style={{ borderCollapse: "separate", borderSpacing: "0 8px" }}>
-                <thead>
+              <table className={`w-full min-w-[1040px] text-xs ${TABLA_MOVIL_TABLE_CLS}`} style={{ borderCollapse: "separate", borderSpacing: "0 8px" }}>
+                <thead className={TABLA_MOVIL_THEAD_CLS}>
                   <tr>
                     <th
                       scope="col"
@@ -531,7 +529,7 @@ export function LogQx({ initialInstanceId }: { initialInstanceId?: string } = {}
                     </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className={TABLA_MOVIL_TBODY_CLS}>
                   {entries.map((entry) => (
                     <FilaTramite
                       key={entry.procedureInstanceId}
@@ -589,14 +587,14 @@ const COLUMNAS = [
 ] as const;
 
 /** Icono por estado, en la línea de `ESTADO_ICON` de la tira de KPIs de trámites. */
-const ESTADO_ICON: Record<LogQxBandejaEstado, typeof CircleDashed> = {
-  sin_radicar: CircleDashed,
-  pendiente: FileCheck2,
-  radicado: BadgeCheck,
-  en_tramite: RefreshCw,
-  aprobado: CheckCircle2,
-  rechazado: XCircle,
-  fallido: Ban,
+const ESTADO_ICON: Record<LogQxBandejaEstado, ComponentType<IconoComoProps>> = {
+  sin_radicar: iconoComo("espera"),
+  pendiente: avisoComo("pendiente"),
+  radicado: iconoComo("check"),
+  en_tramite: iconoComo("reintento"),
+  aprobado: avisoComo("ok"),
+  rechazado: avisoComo("error"),
+  fallido: avisoComo("error"),
 };
 
 const tdCls = "border-y px-4 py-3 align-middle";
@@ -639,8 +637,8 @@ function FilaTramite({
   return (
     <>
       <tr
-        className={`cursor-pointer bg-card ${TABLA_ROW_HOVER_CLS} ${
-          abierta ? "shadow-[0_8px_24px_color-mix(in_srgb,var(--color-flit-brand)_18%,transparent)]" : ""
+        className={`cursor-pointer bg-card ${TABLA_ROW_HOVER_CLS} ${TABLA_MOVIL_ROW_CLS} ${
+          abierta ? "shadow-none" : ""
         }`}
         onClick={onToggle}
         tabIndex={0}
@@ -653,21 +651,18 @@ function FilaTramite({
           }
         }}
       >
-        <td className={`${tdCls} rounded-l-xl border-l px-3`}>
-          <ChevronRight
-            className={`h-3.5 w-3.5 opacity-50 transition-transform ${abierta ? "rotate-90" : ""}`}
-            aria-hidden="true"
-          />
+        <td className={`${tdCls} rounded-l-xl border-l px-3 max-lg:hidden`}>
+          <Icono nombre="derecha" className={`h-3.5 w-3.5 opacity-50 transition-transform ${abierta ? "rotate-90" : ""}`} />
         </td>
-        <td className={tdCls}>
+        <td data-label="Trámite" className={`${tdCls} ${TABLA_MOVIL_CELL_CLS} ${TABLA_MOVIL_CELL_TITULO_CLS}`}>
           <span className="font-mono font-semibold text-flit-brand">{entry.referenceNumber}</span>
           {entry.intentos > 1 && (
-            <span className="ml-1.5 rounded-full bg-[var(--badge-danger-bg)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-destructive">
+            <span {...etiquetaKit("danger", { className: "ml-1.5 font-mono" })}>
               {entry.intentos} intentos
             </span>
           )}
         </td>
-        <td className={tdCls}>
+        <td data-label="Placa" className={`${tdCls} ${TABLA_MOVIL_CELL_CLS}`}>
           {entry.plate ? (
             <span className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono font-bold tracking-wide dark:bg-secondary">
               {entry.plate}
@@ -676,8 +671,8 @@ function FilaTramite({
             <span className="opacity-40">sin placa</span>
           )}
         </td>
-        <td className={tdCls}>{entry.procedureTypeName}</td>
-        <td className={tdCls}>
+        <td data-label="Tipo" className={`${tdCls} ${TABLA_MOVIL_CELL_CLS}`}>{entry.procedureTypeName}</td>
+        <td data-label="Estado" className={`${tdCls} ${TABLA_MOVIL_CELL_CLS}`}>
           {/* Mismo chip que el listado de trámites: la paleta por estado, no los cinco tonos
               semánticos, que dejaban tres de estos siete estados con el mismo color. */}
           <StatusBadge
@@ -687,9 +682,9 @@ function FilaTramite({
             border={meta.style.border}
           />
         </td>
-        <td className={`${tdCls} opacity-75`}>{entry.clientTenantName}</td>
-        <td className={`${tdCls} opacity-75`}>{entry.transitOfficeName}</td>
-        <td className={tdCls}>
+        <td data-label="Empresa" className={`${tdCls} opacity-75 ${TABLA_MOVIL_CELL_CLS}`}>{entry.clientTenantName}</td>
+        <td data-label="Secretaría" className={`${tdCls} opacity-75 ${TABLA_MOVIL_CELL_CLS}`}>{entry.transitOfficeName}</td>
+        <td data-label="Documento QX" className={`${tdCls} ${TABLA_MOVIL_CELL_CLS}`}>
           {entry.documentoQx ? (
             <span className="font-mono opacity-80" title={entry.documentoQx}>
               {entry.documentoQx.length > 26
@@ -700,16 +695,16 @@ function FilaTramite({
             <span className="opacity-40">—</span>
           )}
         </td>
-        <td className={`${tdCls} whitespace-nowrap opacity-75`}>
+        <td data-label="Última actividad" className={`${tdCls} whitespace-nowrap opacity-75 ${TABLA_MOVIL_CELL_CLS}`}>
           {entry.ultimaActividad ? formatFecha(entry.ultimaActividad) : "—"}
         </td>
-        <td className={`${tdCls} rounded-r-xl border-r`}>
+        <td data-label="Antigüedad" className={`${tdCls} rounded-r-xl border-r ${TABLA_MOVIL_CELL_CLS}`}>
           {espera ? (
             <span
               className={`whitespace-nowrap font-mono tabular-nums ${alta ? "font-bold text-destructive" : ""}`}
             >
               {espera}
-              {alta ? " ⚠" : ""}
+              {alta ? <IconoAviso tipo="alerta" className="ml-1 inline-block h-3.5 w-3.5 align-text-bottom" /> : null}
             </span>
           ) : (
             <span className="opacity-40">—</span>
@@ -717,9 +712,9 @@ function FilaTramite({
         </td>
       </tr>
       {abierta && (
-        <tr>
+        <tr className={TABLA_MOVIL_FILA_ANCHA_CLS}>
           {/* El detalle es su propia tarjeta, coherente con las filas-tarjeta de la tabla. */}
-          <td colSpan={10} className="rounded-xl border bg-secondary p-0">
+          <td colSpan={10} className={`rounded-xl border bg-secondary p-0 ${TABLA_MOVIL_FILA_ANCHA_CLS}`}>
             <Vistazo entry={entry} onAbrir={onAbrir} esAdmin={esAdmin} />
           </td>
         </tr>
@@ -743,13 +738,13 @@ function Vistazo({
 }) {
   return (
     <div className="flex flex-wrap items-start gap-5 px-8 py-4">
-      <div className="min-w-[380px] flex-1">
+      <div className="min-w-[min(380px,100%)] flex-1">
         <p className="max-w-[70ch] text-[13px] leading-relaxed">{resumen(entry)}</p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {pasos(entry).map((p) => (
             <span
               key={p.label}
-              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium"
+              {...etiquetaKit({ c: p.color, ct: "var(--di-text-primary)" })}
             >
               <p.Icon className="h-3.5 w-3.5" style={{ color: p.color }} aria-hidden="true" />
               {p.label}
@@ -857,7 +852,7 @@ function resumen(e: LogQxBandejaEntry): string {
  * Los iconos son del set de la app (lucide) y no glifos sueltos (⏳, ✓, ○): esos se renderizan
  * como emoji, con su propio color y su propia caja, y desentonan con el resto de la consola.
  */
-function pasos(e: LogQxBandejaEntry): { Icon: typeof CircleDashed; color: string; label: string }[] {
+function pasos(e: LogQxBandejaEntry): { Icon: ComponentType<IconoComoProps>; color: string; label: string }[] {
   const gris = ESTADO_BANDEJA.sin_radicar.style.accent;
   const espera = ESTADO_BANDEJA.en_tramite.style.accent;
   const ok = ESTADO_BANDEJA.aprobado.style.accent;
@@ -865,31 +860,31 @@ function pasos(e: LogQxBandejaEntry): { Icon: typeof CircleDashed; color: string
 
   if (e.estado === "sin_radicar") {
     return [
-      { Icon: CircleDashed, color: gris, label: "Sin encolar" },
-      { Icon: Clock, color: espera, label: "Elegible, a la espera" },
+      { Icon: iconoComo("espera"), color: gris, label: "Sin encolar" },
+      { Icon: iconoComo("reloj"), color: espera, label: "Elegible, a la espera" },
     ];
   }
 
-  const out: { Icon: typeof CircleDashed; color: string; label: string }[] = [];
+  const out: { Icon: ComponentType<IconoComoProps>; color: string; label: string }[] = [];
 
   if (e.estado === "pendiente") {
-    out.push({ Icon: CircleDashed, color: gris, label: "En cola" });
+    out.push({ Icon: iconoComo("espera"), color: gris, label: "En cola" });
   } else if (e.estado !== "fallido") {
-    out.push({ Icon: BadgeCheck, color: ok, label: "Radicado" });
+    out.push({ Icon: iconoComo("check"), color: ok, label: "Radicado" });
   }
 
   if (e.pollCount > 0) {
-    out.push({ Icon: RefreshCw, color: espera, label: `${e.pollCount} consultas` });
+    out.push({ Icon: iconoComo("reintento"), color: espera, label: `${e.pollCount} consultas` });
   }
 
-  if (e.estado === "en_tramite") out.push({ Icon: Clock, color: espera, label: "Sin decisión" });
+  if (e.estado === "en_tramite") out.push({ Icon: iconoComo("reloj"), color: espera, label: "Sin decisión" });
   if (e.estado === "radicado") {
-    out.push({ Icon: Clock, color: espera, label: "Primera consulta pendiente" });
+    out.push({ Icon: iconoComo("reloj"), color: espera, label: "Primera consulta pendiente" });
   }
-  if (e.estado === "aprobado") out.push({ Icon: CheckCircle2, color: ok, label: "Aprobado" });
-  if (e.estado === "rechazado") out.push({ Icon: XCircle, color: mal, label: "Rechazado" });
+  if (e.estado === "aprobado") out.push({ Icon: avisoComo("ok"), color: ok, label: "Aprobado" });
+  if (e.estado === "rechazado") out.push({ Icon: avisoComo("error"), color: mal, label: "Rechazado" });
   if (e.estado === "fallido") {
-    out.push({ Icon: Ban, color: ESTADO_BANDEJA.fallido.style.accent, label: "Radicación fallida" });
+    out.push({ Icon: avisoComo("error"), color: ESTADO_BANDEJA.fallido.style.accent, label: "Radicación fallida" });
   }
 
   return out;

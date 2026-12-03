@@ -40,6 +40,12 @@ export interface HitoIdentidad {
   detalle: string | null;
   cuando: string;
   tono: TonoIdentidad;
+  /** «Revisado por …»: texto aparte del detalle. Solo en aprobación/rechazo manual y solo para el Super Admin. */
+  revisadoPor?: string | null;
+  /** «Activado por …»: quién activó el flujo manual. Solo en `manual_activado` y solo para el Super Admin. */
+  activadoPor?: string | null;
+  /** Primer envío del enlace de una captura (`send` / `manual_activado`): abre un intento nuevo en la línea de tiempo. */
+  inicioCiclo?: boolean;
 }
 
 /**
@@ -58,9 +64,35 @@ const ETAPAS_VISIBLES = new Set([
   'expired',
   'webhook_received',
   'webhook_applied',
+  // Rondas de identidad: cierre de una ronda por rechazo, reemisión y agotamiento.
+  'ronda_rechazada',
+  'ronda_reemitida',
+  'ronda_agotada',
+  // Flujo manual (Épica #13202). Se omiten consentimiento, enlace copiado e imágenes consultadas:
+  // son actos internos de soporte que no le dicen nada al gestor.
+  'manual_activado',
+  'manual_enlace_regenerado',
+  'manual_correo_fallido',
+  'manual_captura_recibida',
+  'manual_aprobado',
+  'manual_rechazado',
 ]);
 
 const OUTCOMES_CORRECTOS = new Set(['ok', 'received', 'aprobado']);
+
+/**
+ * «Nombre (correo, rol)» del revisor de una validación manual. Omite lo que falte (nunca «null» ni
+ * un identificador); `null` si no hay ningún dato. Solo llega para el Super Admin FLIT.
+ */
+export function descripcionRevisor(
+  r: { name?: string | null; email?: string | null; role?: string | null } | null | undefined,
+): string | null {
+  if (!r) return null;
+  const nombre = r.name?.trim();
+  const detalle = [r.email?.trim(), r.role?.trim()].filter(Boolean).join(', ');
+  if (nombre) return detalle ? `${nombre} (${detalle})` : nombre;
+  return detalle || null;
+}
 
 /** Primer nombre, para que la línea se lea como una frase y no como un registro. */
 export function primerNombre(nombre: string | null | undefined): string {
@@ -102,6 +134,25 @@ export function estadoDeIdentidad(v: BiometricValidation, ahora: Date = new Date
       tono: 'alerta',
       explicacion: 'El enlace caducó antes de que la persona lo usara.',
       accion: 'Se puede enviar un enlace nuevo.',
+    };
+  }
+
+  // Flujo manual: la persona no usa un enlace de terceros, sube sus fotos y su firma.
+  if (v.status === 'manual_activo') {
+    return {
+      label: 'A la espera de la persona',
+      tono: 'pendiente',
+      explicacion: 'Se le envió un enlace para que suba sus fotos y su firma, y todavía no lo ha hecho.',
+      accion: 'Se puede enviar un enlace nuevo si no le llegó.',
+    };
+  }
+
+  if (v.status === 'pendiente_revision_manual') {
+    return {
+      label: 'Pendiente de revisión',
+      tono: 'pendiente',
+      explicacion: 'La persona ya envió sus fotos y su firma. Falta la decisión de FLIT.',
+      accion: null,
     };
   }
 
@@ -156,10 +207,19 @@ export function hitosDeIdentidad(
   v: BiometricValidation,
   eventos: readonly IdentityAuditEvent[],
 ): HitoIdentidad[] {
-  const visibles = colapsarRepetidos(eventos.filter((e) => ETAPAS_VISIBLES.has(e.stage)));
+  // Una consulta de respaldo a Kyverum solo se muestra cuando cierra la validación (aprobada o rechazada);
+  // los sondeos que siguen pendientes no le dicen nada a la persona ni al gestor.
+  const visibles = colapsarRepetidos(
+    eventos.filter(
+      (e) =>
+        ETAPAS_VISIBLES.has(e.stage) ||
+        (e.stage === 'reconcile' && (e.outcome === 'aprobado' || e.outcome === 'rechazado')),
+    ),
+  );
   const envio = [...visibles]
     .reverse()
-    .find((e) => e.stage === 'send' || e.stage === 'resend')?.occurredAt;
+    .find((e) => ['send', 'resend', 'manual_activado', 'manual_enlace_regenerado'].includes(e.stage))
+    ?.occurredAt;
 
   const nombre = primerNombre(v.name);
 
@@ -169,16 +229,24 @@ export function hitosDeIdentidad(
     switch (e.stage) {
       case 'send':
       case 'resend':
+      case 'manual_activado':
+      case 'manual_enlace_regenerado': {
+        // Quién activó el flujo manual: el backend solo lo manda al Super Admin; sin él no se muestra nada.
+        const activador = e.stage === 'manual_activado' ? descripcionRevisor(e.revisor) : null;
         return {
           ...base,
-          titulo: e.stage === 'resend' ? 'Se reenvió el enlace' : 'Se envió el enlace',
+          titulo: e.stage === 'resend' || e.stage === 'manual_enlace_regenerado' ? 'Se reenvió el enlace' : 'Se envió el enlace',
           // El correo es de la persona, no del sistema: decirlo permite detectar el típico
           // «no le llega» que en realidad es una dirección mal escrita.
           detalle: v.email?.trim() ? `A ${v.email.trim()}` : null,
           tono: 'neutro',
+          ...(activador ? { activadoPor: `Flujo manual activado por ${activador}` } : {}),
+          ...(e.stage === 'send' || e.stage === 'manual_activado' ? { inicioCiclo: true } : {}),
         };
+      }
 
       case 'send_error':
+      case 'manual_correo_fallido':
         return {
           ...base,
           titulo: 'No se pudo enviar el enlace',
@@ -192,6 +260,30 @@ export function hitosDeIdentidad(
           titulo: 'Se corrigieron sus datos de contacto',
           detalle: null,
           tono: 'neutro',
+        };
+
+      case 'ronda_rechazada':
+        return {
+          ...base,
+          titulo: 'Ronda cerrada en rechazo',
+          detalle: e.message?.trim() || null,
+          tono: 'alerta',
+        };
+
+      case 'ronda_reemitida':
+        return {
+          ...base,
+          titulo: 'Se abrió una ronda nueva con enlace nuevo',
+          detalle: e.message?.trim() || null,
+          tono: 'neutro',
+        };
+
+      case 'ronda_agotada':
+        return {
+          ...base,
+          titulo: 'Se agotaron las rondas de la persona',
+          detalle: e.message?.trim() || null,
+          tono: 'alerta',
         };
 
       case 'expired':
@@ -210,14 +302,32 @@ export function hitosDeIdentidad(
           tono: 'neutro',
         };
 
+      case 'manual_captura_recibida':
+        return {
+          ...base,
+          titulo: `${nombre} envió sus fotos y su firma`,
+          detalle: envio ? `${capitalizar(transcurridoEntre(envio, e.occurredAt))} de recibir el enlace` : null,
+          tono: 'neutro',
+        };
+
+      case 'manual_aprobado':
+      case 'manual_rechazado':
       case 'webhook_applied':
       default: {
-        const aprobado = OUTCOMES_CORRECTOS.has(e.outcome) || e.outcome === 'aprobado';
+        const aprobado =
+          e.stage === 'manual_aprobado' ||
+          (e.stage !== 'manual_rechazado' && OUTCOMES_CORRECTOS.has(e.outcome));
+        // Bug #14634 — el motivo de ESTE rechazo puntual vive en el evento (rejectionReasonLabel, fijo
+        // en la bitácora); v.rejectionReason es el de la validación VIGENTE y una captura nueva lo borra,
+        // así que un hito histórico (validación ya reintentada o aprobada) se quedaba sin motivo.
+        const quien =
+          e.stage === 'manual_aprobado' || e.stage === 'manual_rechazado' ? descripcionRevisor(e.revisor) : null;
         return {
           ...base,
           titulo: aprobado ? 'Identidad aprobada' : 'Identidad rechazada',
-          detalle: aprobado ? null : v.rejectionReason?.trim() || null,
+          detalle: aprobado ? null : e.rejectionReasonLabel?.trim() || v.rejectionReason?.trim() || null,
           tono: aprobado ? 'ok' : 'alerta',
+          ...(quien ? { revisadoPor: `Revisado por ${quien}` } : {}),
         };
       }
     }

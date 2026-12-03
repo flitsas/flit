@@ -95,6 +95,8 @@ public static class DependencyInjection
         // Bug #13194 (P4, D2) — gate de firma para módulos que deciden un envío al OT fuera de una
         // transición (encolado de Quipux). Misma regla que el ciclo de vida.
         services.AddScoped<ITramiteFirmaGate, TramiteFirmaGate>();
+        // Épica #14666 / HU #14698 (ADR-0092) — «firmado por todas las partes» con el criterio del listado.
+        services.AddScoped<ITramiteFirmaEvaluator, TramiteFirmaEvaluator>();
         services.AddScoped<TransitionProcedureInstanceHandler>();
         services.AddScoped<StartSubsanacionHandler>();
         services.AddScoped<CancelSubsanacionHandler>();
@@ -164,6 +166,9 @@ public static class DependencyInjection
         // HU-2 (N03): puerto de historial del lifecycle — 1 fila de status_history + 1 evento por transición.
         services.AddScoped<Domain.Tramites.Estados.ITramiteTransitionRecorder, UseCases.ProcedureInstances.Estados.TramiteTransitionRecorder>();
         services.AddScoped<UseCases.ProcedureInstances.Estados.GetStatusHistoryHandler>();
+        // Épica #14781 — PDF de tracking (trámite e identidad): misma fuente que la pantalla.
+        services.AddScoped<UseCases.ProcedureInstances.Tracking.GetTrackingPdfContentHandler>();
+        services.AddScoped<UseCases.ProcedureInstances.Tracking.GetIdentityTrackingPdfContentHandler>();
         services.AddScoped<UseCases.ProcedureInstances.Notifications.GetNotificationDispatchesHandler>();
 
         // Biométrica (Slice 6, mock). El scorer es un MOCK determinista; se reemplazará por uno real
@@ -224,6 +229,12 @@ public static class DependencyInjection
         // Punto único de aplicación del resultado (webhook + reconciliación) y reconciliación por consulta
         // (fallback cuando el webhook se pierde): desatasca validaciones colgadas consultando a Kyverum.
         services.AddScoped<Identity.IdentityValidationResultApplier>();
+        // Configurador GLOBAL de rondas de identidad: tope de reenvíos (por fila) y alerta por correo al rechazo terminal.
+        services.AddScoped<Identity.Rounds.IIdentityRoundsPolicy, Identity.Rounds.IdentityRoundsPolicy>();
+        // Reemisión automática tras un rechazo terminal de Kyverum (respeta el tope de rondas).
+        services.AddScoped<Identity.IIdentityRejectionReissue, UseCases.Persons.IdentityRejectionReissueService>();
+        services.AddScoped<UseCases.IdentityRounds.GetIdentityRoundsConfigHandler>();
+        services.AddScoped<UseCases.IdentityRounds.UpdateIdentityRoundsConfigHandler>();
         services.AddScoped<ReconciliarIdentidadHandler>();
 
         // HU #10349 (fase 2) — consumidor de IdentityValidationCompleted: encadena firma/FUR de los
@@ -260,6 +271,8 @@ public static class DependencyInjection
         // HU #10860 (ADR-0032) — el consolidado del wizard regenera en cascada el FUR/documentos en
         // caliente vía este puerto, resuelto al mismo GenerarFurHandler (mismo scope/unidad de trabajo).
         services.AddScoped<IExpedienteHotDocumentsRegenerator>(sp => sp.GetRequiredService<GenerarFurHandler>());
+        // HU #14547 — regenerar SOLO el mandato (mandatario recalculado), mismo GenerarFurHandler del scope.
+        services.AddScoped<IMandatoRegenerador>(sp => sp.GetRequiredService<GenerarFurHandler>());
         // Bug #11613 — envoltura trazada de la regeneración en caliente para los flujos internos del OT
         // (aprobar, asignar placa): inspecciona el resultado, loguea a Error y persiste evento.
         services.AddScoped<RegenerarDocumentosTrazadoHandler>();
@@ -269,9 +282,15 @@ public static class DependencyInjection
         // sin depender de que alguien genere el consolidado.
         services.AddScoped<FirmarImprontaManualSiListaHandler>();
         services.AddScoped<BackfillFirmaImprontaManualHandler>();
+        // Copia de la firma de baúl de cada parte al radicar (el trámite radicado ya no lee el baúl en vivo).
+        services.AddScoped<FirmaBaulCopiaCapturer>();
         // HU #12158 — acciones avanzadas del admin sobre el consolidado (limpiar/cargar externo).
         services.AddScoped<LimpiarConsolidadoHandler>();
         services.AddScoped<CargarConsolidadoExternoHandler>();
+        services.AddScoped<AdminDocumentoTiposHandler>(); // Bug #14604 — tipos de documento que el admin puede cargar
+        services.AddScoped<AdminCargarDocumentoHandler>(); // Bug #14604 — carga administrativa de documentos en cualquier estado
+        // HU #14547 — «Regenerar mandato y consolidado» (solo SuperAdmin).
+        services.AddScoped<RegenerarMandatoYConsolidadoHandler>();
         // HU #12159 — cambio de estado administrativo (sin TramiteStateMachine, excluye 'aprobado').
         services.AddScoped<AdminCambiarEstadoHandler>();
         // HU #12160 — anulación administrativa (cualquier origen, excluye 'aprobado' y 'revocado').

@@ -1,10 +1,12 @@
 using System.Globalization;
 using Flit.Ict.Grpc.Contracts;
+using Flit.Admin.Domain.PlatePreassign;
 using Flit.Infrastructure.Persistence;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Enums;
 using Flit.Tramites.Domain.Integration;
+using Flit.Tramites.Domain.Tramites.Catalog;
 using Flit.Tramites.Application.UseCases.ProcedureInstances.Estados;
 using Flit.Tramites.Domain.Tramites.Enums;
 using Flit.Tramites.Domain.Tramites.Estados;
@@ -38,10 +40,54 @@ public sealed class IctOrchestrationService(
     EnsureIdentityAndNotifyHandler identityNotifier,
     RepresentanteLegalDesdeDirectorio representanteDirectorio,
     ITransitOfficeResolver transitOfficeResolver,
+    IOtOperabilityGate otOperabilityGate,
+    IPlateRangeRepository plateRangeRepository,
+    IVehicleBodyworkCatalog bodyworkCatalog,
+    IVehicleColorCatalog colorCatalog,
+    EntregarConsolidadoHandler entregarConsolidadoHandler,
     FlitDbContext db,
     IConfiguration configuration,
-    ILogger<IctOrchestrationService> logger) : IctOrchestration.IctOrchestrationBase
+    ILogger<IctOrchestrationService> logger,
+    IConsolidadoRegeneracionQueue? regeneracionQueue = null) : IctOrchestration.IctOrchestrationBase
 {
+    /// <summary>
+    /// Clave de configuración que activa la carpeta automática del trámite ICT (FUR, documentos
+    /// generados y consolidado) al materializar el borrador. Por defecto activa.
+    /// </summary>
+    internal const string CarpetaAlMaterializarKey = "Ict:CarpetaAlMaterializar";
+
+    /// <summary>
+    /// ErrorCode de <see cref="DraftReply"/> cuando el nombre de organismo del RUNT corresponde a un OT del
+    /// catálogo que no está activo, no tiene grant habilitado para el tenant o no está operativo.
+    /// </summary>
+    internal const string ErrorOtRuntNoHabilitado = "ot_runt_no_habilitado";
+
+    /// <summary>
+    /// Resuelve el OT por el nombre RUNT. Devuelve <c>(office, false)</c> si hay un OT habilitado Y operativo;
+    /// <c>(null, true)</c> si el nombre SÍ es un OT del catálogo pero no está habilitado/operativo (error);
+    /// <c>(null, false)</c> si el nombre no casa con ningún OT (el gestor lo asigna, comportamiento previo).
+    /// </summary>
+    internal static async Task<(ResolvedTransitOffice? Office, bool NoHabilitado)> ResolverOtPorNombreRuntAsync(
+        ITransitOfficeResolver resolver,
+        IOtOperabilityGate operabilityGate,
+        Guid tenantId,
+        string runtName,
+        CancellationToken cancellationToken)
+    {
+        var name = runtName.Trim();
+        var enabled = await resolver.ResolveEnabledByNameAsync(tenantId, name, cancellationToken);
+        if (enabled is not null)
+        {
+            return await operabilityGate.IsOperableAsync(enabled.Id, cancellationToken)
+                ? (enabled, false)
+                : (null, true);
+        }
+
+        return await resolver.ExistsInCatalogByNameAsync(name, cancellationToken)
+            ? (null, true)
+            : (null, false);
+    }
+
     /// <summary>Bug #13304 — vigencia por defecto de la consulta RUNT de la validación ICT.</summary>
     internal const int DefaultVehicleConsultationMaxAgeHours = 24;
 
@@ -68,7 +114,7 @@ public sealed class IctOrchestrationService(
             var existing = await db.Set<ProcedureInstance>()
                 .AsNoTracking()
                 .Where(p => p.TenantId == tenantId && p.ExternalRef == externalRef && p.DeletedAt == null)
-                .Select(p => new { p.Id, p.ReferenceNumber, p.Status, p.SubsanacionActiva })
+                .Select(p => new { p.Id, p.ReferenceNumber, p.Status, p.SubsanacionActiva, p.TransitOfficeId })
                 .FirstOrDefaultAsync(context.CancellationToken);
             if (existing is not null)
             {
@@ -86,6 +132,22 @@ public sealed class IctOrchestrationService(
                 if (string.Equals(existing.Status, TramiteEstado.Borrador, StringComparison.Ordinal))
                 {
                     await CompletarFaltantesAsync(existingReply, existing.Id, tenantId, request, context.CancellationToken);
+
+                    // Tipo 4 — si el intento previo se cayó entre crear el borrador y reservar la placa, el
+                    // reintento la reserva (idempotente para el mismo trámite). Si ya no se puede, aviso: el
+                    // borrador existe y no se descarta uno ya entregado.
+                    if (IctPlacaCarroceria.TipoPlaca(request) == IctPlacaCarroceria.TipoPlacaDeRango
+                        && IctPlacaCarroceria.PlacaEntregada(request) is { } placaReintento
+                        && existing.TransitOfficeId is { } oficinaReintento)
+                    {
+                        var reservada = await plateRangeRepository.TryReservePlateAsync(
+                            tenantId, oficinaReintento, placaReintento, existing.Id, context.CancellationToken);
+                        RefrescarRastreo();
+                        if (!reservada)
+                        {
+                            AppendWarning(existingReply, "plate_warning:" + IctPlacaCarroceria.ErrorPlacaFueraDeRango);
+                        }
+                    }
                 }
 
                 // Bug #13109 — si el intento previo creó el borrador pero perdió los adjuntos (se cayó en
@@ -115,8 +177,10 @@ public sealed class IctOrchestrationService(
         // Organismo de tránsito del borrador. Preferencia: un transit_office_id explícito; si no vino
         // (caso ICT: el cliente NO lo manda) pero sí el NOMBRE del organismo del RUNT (traspaso), se
         // resuelve al OT HABILITADO del tenant por nombre — el mismo resolver (grants + catálogo) que usa
-        // el preflight de traspaso. Si el nombre RUNT no casa con un OT habilitado, queda null y el gestor
-        // asigna el OT: no se inventa uno. Paridad con v1, donde el traspaso derivaba la secretaría del RUNT.
+        // el preflight de traspaso. Si el nombre RUNT no casa con NINGÚN OT del catálogo, queda null y el
+        // gestor asigna el OT: no se inventa uno. Si SÍ es un OT del catálogo pero no está activo, no tiene
+        // grant habilitado para el tenant o no está operativo (OtOperabilityGate) → ot_runt_no_habilitado
+        // y no se crea el borrador. Paridad con v1, donde el traspaso derivaba la secretaría del RUNT.
         Guid? officeFromIct = Guid.TryParse(request.TransitOfficeId, out var office) && office != Guid.Empty
             ? office
             : null;
@@ -124,9 +188,44 @@ public sealed class IctOrchestrationService(
         ResolvedTransitOffice? officeByRuntName = null;
         if (transitOfficeId is null && !string.IsNullOrWhiteSpace(request.TransitOfficeName))
         {
-            officeByRuntName = await transitOfficeResolver.ResolveEnabledByNameAsync(
-                tenantId, request.TransitOfficeName.Trim(), context.CancellationToken);
+            var (resolved, noHabilitado) = await ResolverOtPorNombreRuntAsync(
+                transitOfficeResolver, otOperabilityGate, tenantId,
+                request.TransitOfficeName, context.CancellationToken);
+            if (noHabilitado)
+            {
+                // El nombre RUNT SÍ es un OT del catálogo pero no está activo / habilitado para el tenant /
+                // operativo: no se crea el borrador (core-ict lo mapea a novedad).
+                IctOrchestrationLog.OtRuntNoHabilitado(logger, tenantId);
+                return new DraftReply { ErrorCode = ErrorOtRuntNoHabilitado };
+            }
+
+            officeByRuntName = resolved;
             transitOfficeId = officeByRuntName?.Id;
+        }
+
+        // Matrícula con placa de un RANGO asignado por el OT (plate_assignment_type = 4): la placa debe existir
+        // y estar disponible en el inventario de (esta compañía, el OT del borrador). Se valida ANTES de crear
+        // para no dejar un borrador; la reserva va DESPUÉS (necesita el id del trámite). Sin OT conocido (ni el
+        // id de ICT ni el derivado del RUNT) no hay rango contra el cual validar → novedad fatal.
+        var tipoPlaca = IctPlacaCarroceria.TipoPlaca(request);
+        var placaRango = tipoPlaca == IctPlacaCarroceria.TipoPlacaDeRango
+            ? IctPlacaCarroceria.PlacaEntregada(request)
+            : null;
+        if (tipoPlaca == IctPlacaCarroceria.TipoPlacaDeRango)
+        {
+            if (transitOfficeId is not { } oficinaRango)
+            {
+                IctOrchestrationLog.PlacaRangoRechazada(logger, IctPlacaCarroceria.ErrorPlacaRangoSinOt, tenantId);
+                return new DraftReply { ErrorCode = IctPlacaCarroceria.ErrorPlacaRangoSinOt };
+            }
+
+            if (placaRango is null
+                || !await plateRangeRepository.IsPlateAvailableAsync(
+                    tenantId, oficinaRango, placaRango, context.CancellationToken))
+            {
+                IctOrchestrationLog.PlacaRangoRechazada(logger, IctPlacaCarroceria.ErrorPlacaFueraDeRango, tenantId);
+                return new DraftReply { ErrorCode = IctPlacaCarroceria.ErrorPlacaFueraDeRango };
+            }
         }
 
         var createRequest = new CreateProcedureInstanceRequest(
@@ -154,6 +253,19 @@ public sealed class IctOrchestrationService(
             Status = summary.Status,
         };
 
+        // Reserva de la placa del rango (tipo 4) para este trámite: misma operación y mismo ciclo de vida que el
+        // inventario del OT (disponible → preasignada; al aprobar → utilizada; al rechazar → disponible). Si otro
+        // trámite la tomó entre la validación y aquí (carrera), el borrador recién creado se descarta (borrado
+        // lógico: el índice único de external_ref lo ignora) y el reintento de ICT vuelve a validar el rango.
+        if (placaRango is not null && transitOfficeId is { } oficinaReserva)
+        {
+            if (!await ReservarPlacaDeRangoAsync(
+                    summary.Id, tenantId, oficinaReserva, placaRango, context.CancellationToken))
+            {
+                return new DraftReply { ErrorCode = IctPlacaCarroceria.ErrorPlacaFueraDeRango };
+            }
+        }
+
         // field_values del pre-trámite: vin/plate (los envía core-ict) + los datos del LOCATARIO
         // cuando el trámite NO es traspaso (matrícula leasing tipo 2 / cambio de locatario tipo 8). El
         // locatario no es una parte comprador/vendedor en esos trámites, así que se preserva como
@@ -162,6 +274,9 @@ public sealed class IctOrchestrationService(
         var fieldItems = request.FieldValues
             .Select(f => new FieldValueInput(null, f.FieldKey, f.ValueText, null))
             .ToList();
+        // Placa de la matrícula según plate_assignment_type: 3/4 → plate con origen «ict» (placa entregada);
+        // 2 → nunca plate, solo el dígito de preferencia.
+        IctPlacaCarroceria.AjustarPlaca(fieldItems, tipoPlaca);
         fieldItems.AddRange(MapLesseeFieldValues(request.Actors, request.ProcedureTypeCode));
 
         // Fecha de venta del traspaso (contrato v1): v2 NO la modela en el comercial
@@ -264,6 +379,12 @@ public sealed class IctOrchestrationService(
             await CorrerPreflightIctAsync(reply, summary.Id, tenantId, request, context.CancellationToken);
         }
 
+        // Carrocería de la transformación 17: DESPUÉS del preflight, que deja la clase RUNT (vehicle_class).
+        await ValidarCarroceriaIctAsync(reply, summary.Id, tenantId, request, context.CancellationToken);
+
+        // Color de la transformación 5: también DESPUÉS del preflight (deja vehicle_color_runt hidratado).
+        await ValidarColorIctAsync(reply, summary.Id, tenantId, request, context.CancellationToken);
+
         // Bug #13445 (D1/D3) — prenda: DESPUÉS del preflight, que es quien deja la señal runt_* en los
         // field_values. Automática solo en los casos de la matriz conservadora; el resto, aviso al gestor.
         await ResolverPrendaIctAsync(reply, summary.Id, tenantId, createdBy, context.CancellationToken);
@@ -282,7 +403,55 @@ public sealed class IctOrchestrationService(
             await AsegurarIdentidadAsync(reply, summary.Id, tenantId, parte, context.CancellationToken);
         }
 
+        EncolarCarpetaIct(tenantId, summary.Id);
+
         return reply;
+    }
+
+    /// <summary>
+    /// Qué se le entrega al cliente ICT según el estado del trámite. Aprobado: el consolidado definitivo.
+    /// Antes de aprobado, solo si pidió la versión preliminar, y nunca la de un trámite anulado.
+    /// </summary>
+    /// <returns>El código de rechazo (o null) y si el trámite está aprobado.</returns>
+    internal static (string? Rechazo, bool Aprobado) DecidirEntregaIct(string status, bool permitirPreliminar)
+    {
+        if (string.Equals(status, TramiteEstado.Aprobado, StringComparison.Ordinal))
+        {
+            return (null, true);
+        }
+
+        if (!permitirPreliminar)
+        {
+            return ("not_approved", false);
+        }
+
+        return string.Equals(status, TramiteEstado.Anulado, StringComparison.Ordinal) ? ("anulado", false) : (null, false);
+    }
+
+    /// <summary>¿Se encola la carpeta del trámite ICT al materializarlo? Por defecto sí.</summary>
+    internal static bool CarpetaAlMaterializarActiva(IConfiguration configuration) =>
+        configuration.GetValue(CarpetaAlMaterializarKey, true);
+
+    /// <summary>
+    /// Carpeta del trámite ICT: el cliente ya entregó los documentos (la materialización exige el cierre
+    /// o la dispensa), así que se encola la generación del consolidado del wizard, que en cascada genera
+    /// el FUR y los documentos del sistema (mandato, solicitud virtual, certificados). Va por la cola de
+    /// regeneración anticipada: corre en segundo plano, con su propio scope, y un fallo queda en la
+    /// bitácora del trámite sin tocar la materialización. Mientras la identidad de las partes no esté
+    /// aprobada el FUR sale sin firmar; al aprobarse, el rastreador de vigencia invalida el consolidado
+    /// existente y lo vuelve a encolar, y el FUR se regenera firmado por desactualización.
+    /// </summary>
+    private void EncolarCarpetaIct(Guid tenantId, Guid instanceId)
+    {
+        if (regeneracionQueue is null || !CarpetaAlMaterializarActiva(configuration))
+        {
+            return;
+        }
+
+        if (!regeneracionQueue.Encolar(tenantId, instanceId, TipoConsolidado.Wizard))
+        {
+            IctOrchestrationLog.CarpetaNoEncolada(logger, instanceId);
+        }
     }
 
     /// <summary>
@@ -328,6 +497,10 @@ public sealed class IctOrchestrationService(
             if (!tieneSnapshot)
             {
                 await CorrerPreflightIctAsync(reply, instanceId, tenantId, request, ct);
+                // Solo si ESTA pasada hizo el preflight: con snapshot previo la carrocería ya se validó (o el
+                // gestor la editó) y no se vuelve a tocar.
+                await ValidarCarroceriaIctAsync(reply, instanceId, tenantId, request, ct);
+                await ValidarColorIctAsync(reply, instanceId, tenantId, request, ct);
             }
         }
 
@@ -492,7 +665,7 @@ public sealed class IctOrchestrationService(
     }
 
     private static bool TieneVehiculo(CreateDraftFromIctRequest request) =>
-        FieldValueOf(request, "plate") is not null || FieldValueOf(request, "vin") is not null;
+        IctPlacaCarroceria.PlacaDelVehiculo(request) is not null || FieldValueOf(request, "vin") is not null;
 
     private static string? FieldValueOf(CreateDraftFromIctRequest request, string key) =>
         request.FieldValues
@@ -511,7 +684,7 @@ public sealed class IctOrchestrationService(
         var maxAgeHours = configuration.GetValue("Ict:VehicleConsultationMaxAgeHours", DefaultVehicleConsultationMaxAgeHours);
         var (precomputed, motivo) = ResolverPrecomputed(
             request.PrecomputedVehicle,
-            FieldValueOf(request, "plate"),
+            IctPlacaCarroceria.PlacaDelVehiculo(request),
             FieldValueOf(request, "vin"),
             maxAgeHours,
             DateTimeOffset.UtcNow);
@@ -536,6 +709,315 @@ public sealed class IctOrchestrationService(
             RefrescarRastreo();
             AppendWarning(reply, "preflight_warning:exception");
         }
+
+        // El preflight hidrata vehicle_service desde el RUNT y pisa lo que mandó ICT. En matrícula el tipo
+        // de servicio que declara el cliente (o el PARTICULAR explícito de core-ict) es el que vale: se
+        // re-aplica DESPUÉS del preflight, incluso si éste falló (el borrador ya existe). Mismo criterio
+        // que CreateFromConsultaCommand (escribe el servicio tras el preflight).
+        var servicio = ServicioMatriculaIct(request);
+        if (servicio is not null)
+        {
+            RefrescarRastreo();
+            try
+            {
+                var (_, servicioError) = await patchHandler.HandleAsync(
+                    instanceId,
+                    tenantId,
+                    new Flit.Tramites.Application.UseCases.ProcedureInstances.PatchFieldValuesRequest(
+                        [new FieldValueInput(null, "vehicle_service", servicio, null)]),
+                    ct);
+                if (servicioError is not null)
+                {
+                    AppendWarning(reply, "seed_warning:" + servicioError);
+                }
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                RefrescarRastreo();
+                AppendWarning(reply, "seed_warning:vehicle_service_exception");
+            }
+        }
+
+        await ReaplicarPlacaIctAsync(reply, instanceId, tenantId, request, ct);
+    }
+
+    /// <summary>
+    /// La hidratación RUNT del preflight escribe <c>plate</c> con origen «consultation» si el proveedor la trae.
+    /// La placa entregada por ICT (tipos 3 y 4) es la que vale: se re-aplica con origen «ict» DESPUÉS del
+    /// preflight, incluso si éste falló, solo si el valor o el origen cambiaron. Mismo patrón que
+    /// <c>vehicle_service</c> en matrícula.
+    /// </summary>
+    private async Task ReaplicarPlacaIctAsync(
+        DraftReply reply, Guid instanceId, Guid tenantId, CreateDraftFromIctRequest request, CancellationToken ct)
+    {
+        var placa = IctPlacaCarroceria.PlacaEntregada(request);
+        if (placa is null)
+        {
+            return;
+        }
+
+        RefrescarRastreo();
+        try
+        {
+            var actual = await db.Set<ProcedureInstanceFieldValue>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(f => f.ProcedureInstanceId == instanceId && f.TenantId == tenantId && f.FieldKey == "plate")
+                .Select(f => new { f.ValueText, f.Source })
+                .FirstOrDefaultAsync(ct);
+            if (actual is not null
+                && string.Equals(actual.ValueText, placa, StringComparison.Ordinal)
+                && string.Equals(actual.Source, IctPlacaCarroceria.SourceIct, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var (_, error) = await patchHandler.HandleAsync(
+                instanceId,
+                tenantId,
+                new Flit.Tramites.Application.UseCases.ProcedureInstances.PatchFieldValuesRequest(
+                    [new FieldValueInput(null, "plate", placa, null, IctPlacaCarroceria.SourceIct)]),
+                ct);
+            if (error is not null)
+            {
+                AppendWarning(reply, "seed_warning:" + error);
+            }
+        }
+        catch (Exception ex) when (EsFalloRecuperable(ex, ct))
+        {
+            RefrescarRastreo();
+            IctOrchestrationLog.StepFailed(
+                logger, "placa", CodigoDeFallo(ex), ex.GetType().Name, SqlStateDe(ex), instanceId);
+            AppendWarning(reply, "seed_warning:plate_" + CodigoDeFallo(ex));
+        }
+
+    }
+
+    /// <summary>
+    /// Reserva la placa del rango (tipo 4) para el trámite recién creado. <c>false</c> (la placa ya no está
+    /// disponible) o excepción → el borrador se descarta para no dejarlo huérfano (en la excepción se
+    /// relanza para que ICT reintente sobre una base limpia).
+    /// </summary>
+    private async Task<bool> ReservarPlacaDeRangoAsync(
+        Guid instanceId, Guid tenantId, Guid transitOfficeId, string placa, CancellationToken ct)
+    {
+        bool reservada;
+        try
+        {
+            reservada = await plateRangeRepository.TryReservePlateAsync(tenantId, transitOfficeId, placa, instanceId, ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            await DescartarBorradorAsync(instanceId, tenantId);
+            throw;
+        }
+
+        RefrescarRastreo();
+        if (!reservada)
+        {
+            IctOrchestrationLog.PlacaRangoRechazada(logger, IctPlacaCarroceria.ErrorPlacaFueraDeRango, tenantId);
+            await DescartarBorradorAsync(instanceId, tenantId);
+        }
+
+        return reservada;
+    }
+
+    /// <summary>
+    /// Compensación: borrado LÓGICO del borrador (<c>deleted_at</c>) creado por esta llamada. El índice único
+    /// parcial (tenant, external_ref) excluye los borrados, así que el reintento de ICT crea uno nuevo.
+    /// Intencionalmente sin <see cref="CancellationToken"/> del llamante: debe completarse aunque se cancele.
+    /// </summary>
+    private async Task DescartarBorradorAsync(Guid instanceId, Guid tenantId)
+    {
+        try
+        {
+            RefrescarRastreo();
+            var ahora = DateTimeOffset.UtcNow;
+            await db.Set<ProcedureInstance>()
+                .IgnoreQueryFilters()
+                .Where(p => p.Id == instanceId && p.TenantId == tenantId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.DeletedAt, ahora), CancellationToken.None);
+            IctOrchestrationLog.BorradorDescartado(logger, instanceId);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            IctOrchestrationLog.StepFailed(
+                logger, "descartar_borrador", CodigoDeFallo(ex), ex.GetType().Name, SqlStateDe(ex), instanceId);
+        }
+    }
+
+    /// <summary>
+    /// Transformación 17 (cambio de carrocería): core-ict manda la <c>description</c> como
+    /// <c>vehicle_body_type</c> junto a <c>cambio_carroceria=true</c>. Se compara con el catálogo de carrocerías
+    /// de la clase RUNT del vehículo (sin clase: filas de respaldo, como <c>GET /tramites/vehicle-bodyworks</c>).
+    /// Coincidencia exacta (salvo mayúsculas y espacios) → se guarda el nombre del catálogo. Si no coincide →
+    /// el borrador SÍ existe, la carrocería vuelve al valor del RUNT (o queda vacía) para que el gestor la elija,
+    /// <c>cambio_carroceria</c> sigue en <c>true</c> y se avisa con
+    /// <see cref="IctPlacaCarroceria.WarningCarroceriaFueraDeCatalogo"/>. Best-effort: nada tumba la materialización.
+    /// </summary>
+    private async Task ValidarCarroceriaIctAsync(
+        DraftReply reply, Guid instanceId, Guid tenantId, CreateDraftFromIctRequest request, CancellationToken ct)
+    {
+        var enviada = FieldValueOf(request, VehicleFieldKeys.BodyType);
+        var cambio = FieldValueOf(request, "cambio_carroceria");
+        if (!string.Equals(cambio?.Trim(), "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            RefrescarRastreo();
+            var campos = await db.Set<ProcedureInstanceFieldValue>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(f => f.ProcedureInstanceId == instanceId && f.TenantId == tenantId
+                            && (f.FieldKey == VehicleFieldKeys.Class || f.FieldKey == VehicleFieldKeys.BodyTypeRunt))
+                .Select(f => new { f.FieldKey, f.ValueText })
+                .ToListAsync(ct);
+            var clase = campos.FirstOrDefault(c => c.FieldKey == VehicleFieldKeys.Class)?.ValueText;
+            var runt = campos.FirstOrDefault(c => c.FieldKey == VehicleFieldKeys.BodyTypeRunt)?.ValueText;
+
+            // Vehículo SIN carrocería en el RUNT (misma regla que VehicleBodyTypePolicy): no hay carrocería que
+            // cambiar, así que no se activa el cambio y no se compara nada con el catálogo. Solo cuenta si la
+            // consulta SÍ respondió (clase o carrocería hidratadas): sin respuesta no se sabe y se sigue como antes.
+            var consultaRespondio = !string.IsNullOrWhiteSpace(clase) || !string.IsNullOrWhiteSpace(runt);
+            if (consultaRespondio && VehicleBodyTypePolicy.SinCarroceria(runt))
+            {
+                RefrescarRastreo();
+                var (_, errorSin) = await patchHandler.HandleAsync(
+                    instanceId,
+                    tenantId,
+                    new Flit.Tramites.Application.UseCases.ProcedureInstances.PatchFieldValuesRequest(
+                    [
+                        new FieldValueInput(null, "cambio_carroceria", "false", null),
+                        new FieldValueInput(null, VehicleFieldKeys.BodyType,
+                            string.IsNullOrWhiteSpace(runt) ? null : runt.Trim(), null),
+                    ]),
+                    ct);
+                if (errorSin is not null)
+                {
+                    AppendWarning(reply, "seed_warning:" + errorSin);
+                }
+
+                AppendWarning(reply, IctPlacaCarroceria.WarningVehiculoSinCarroceria);
+                return;
+            }
+
+            if (enviada is null)
+            {
+                return;
+            }
+
+            var catalogo = await bodyworkCatalog.SearchAsync(
+                string.IsNullOrWhiteSpace(clase) ? null : clase.Trim(), term: null, limit: 300, ct);
+            var coincide = IctPlacaCarroceria.CoincidenciaCarroceria(enviada, catalogo);
+
+            // Coincide: el nombre canónico del catálogo. No coincide: el valor del RUNT («sin cambio» del
+            // preflight) o vacío si el RUNT no trae carrocería.
+            var valor = coincide?.Name ?? (string.IsNullOrWhiteSpace(runt) ? null : runt.Trim());
+
+            RefrescarRastreo();
+            var (_, error) = await patchHandler.HandleAsync(
+                instanceId,
+                tenantId,
+                new Flit.Tramites.Application.UseCases.ProcedureInstances.PatchFieldValuesRequest(
+                    [new FieldValueInput(null, VehicleFieldKeys.BodyType, valor, null)]),
+                ct);
+            if (error is not null)
+            {
+                AppendWarning(reply, "seed_warning:" + error);
+            }
+
+            if (coincide is null)
+            {
+                AppendWarning(reply, IctPlacaCarroceria.WarningCarroceriaFueraDeCatalogo);
+            }
+        }
+        catch (Exception ex) when (EsFalloRecuperable(ex, ct))
+        {
+            RefrescarRastreo();
+            IctOrchestrationLog.StepFailed(
+                logger, "carroceria", CodigoDeFallo(ex), ex.GetType().Name, SqlStateDe(ex), instanceId);
+            AppendWarning(reply, "seed_warning:carroceria_" + CodigoDeFallo(ex));
+        }
+    }
+
+    /// <summary>
+    /// Transformación 5 (cambio de color): core-ict manda la <c>description</c> como <c>vehicle_color</c> junto a
+    /// <c>cambio_color=true</c>. Coincidencia exacta (salvo mayúsculas y espacios) con <c>catalogs.vehicle_colors</c>
+    /// → se guarda el nombre canónico del catálogo. Si no coincide → el color vuelve al del RUNT
+    /// (<c>vehicle_color_runt</c>, o vacío), <c>cambio_color</c> sigue en <c>true</c> para que el gestor elija y se
+    /// avisa con <see cref="IctPlacaCarroceria.WarningColorFueraDeCatalogo"/>. Sin color enviado no hace nada.
+    /// Best-effort: nada tumba la materialización.
+    /// </summary>
+    private async Task ValidarColorIctAsync(
+        DraftReply reply, Guid instanceId, Guid tenantId, CreateDraftFromIctRequest request, CancellationToken ct)
+    {
+        var enviado = FieldValueOf(request, VehicleFieldKeys.Color);
+        var cambio = FieldValueOf(request, "cambio_color");
+        if (!string.Equals(cambio?.Trim(), "true", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(enviado))
+        {
+            return;
+        }
+
+        try
+        {
+            RefrescarRastreo();
+            var runt = await db.Set<ProcedureInstanceFieldValue>()
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(f => f.ProcedureInstanceId == instanceId && f.TenantId == tenantId
+                            && f.FieldKey == VehicleFieldKeys.ColorRunt)
+                .Select(f => f.ValueText)
+                .FirstOrDefaultAsync(ct);
+
+            // Candidatos con las mismas palabras (sin límite) y comparación EXACTA salvo mayúsculas/espacios.
+            // No se usa SearchAsync: con «contiene» + máximo 100 por nombre, un color común como «GRIS» (3 091
+            // nombres lo contienen) quedaría fuera del top y daría una advertencia falsa.
+            var candidatos = await colorCatalog.FindByWordsAsync(enviado, ct);
+            var coincide = IctPlacaCarroceria.CoincidenciaColor(enviado, candidatos);
+
+            var valor = coincide?.Name ?? (string.IsNullOrWhiteSpace(runt) ? null : runt.Trim());
+
+            RefrescarRastreo();
+            var (_, error) = await patchHandler.HandleAsync(
+                instanceId,
+                tenantId,
+                new Flit.Tramites.Application.UseCases.ProcedureInstances.PatchFieldValuesRequest(
+                    [new FieldValueInput(null, VehicleFieldKeys.Color, valor, null)]),
+                ct);
+            if (error is not null)
+            {
+                AppendWarning(reply, "seed_warning:" + error);
+            }
+
+            if (coincide is null)
+            {
+                AppendWarning(reply, IctPlacaCarroceria.WarningColorFueraDeCatalogo);
+            }
+        }
+        catch (Exception ex) when (EsFalloRecuperable(ex, ct))
+        {
+            RefrescarRastreo();
+            IctOrchestrationLog.StepFailed(
+                logger, "color", CodigoDeFallo(ex), ex.GetType().Name, SqlStateDe(ex), instanceId);
+            AppendWarning(reply, "seed_warning:color_" + CodigoDeFallo(ex));
+        }
+    }
+
+    /// <summary>
+    /// <c>vehicle_service</c> que ICT declara para una MATRÍCULA (código del catálogo: PUBLICO, PARTICULAR…),
+    /// o <c>null</c> si el trámite no es de matrícula (traspaso y demás: lo hidrata el RUNT) o ICT no lo mandó.
+    /// </summary>
+    internal static string? ServicioMatriculaIct(CreateDraftFromIctRequest request)
+    {
+        var tipo = request.ProcedureTypeCode ?? string.Empty;
+        var esMatricula = tipo.Contains("MATRICULA", StringComparison.OrdinalIgnoreCase)
+                          && !tipo.Contains("TRASPASO", StringComparison.OrdinalIgnoreCase)
+                          && !tipo.Contains("CANCELACION", StringComparison.OrdinalIgnoreCase);
+        return esMatricula ? FieldValueOf(request, "vehicle_service")?.Trim() : null;
     }
 
     /// <summary>
@@ -1270,7 +1752,8 @@ public sealed class IctOrchestrationService(
     /// <summary>
     /// Pausa o reanuda un borrador (servicio v1 pauseDraftProcess). FLIT 2.0 no tenía pausa: se persiste
     /// en las columnas aditivas <c>is_paused</c>/<c>paused_observation</c> de procedure_instances. Solo
-    /// aplica en estado <c>borrador</c> (como v1). TODO(ICT-PAUSE-UI): reflejar la pausa en el dashboard.
+    /// aplica en estado <c>borrador</c> (como v1). HU #14668: registra evento de tracking
+    /// <c>tramite_pausado</c>/<c>tramite_reanudado</c> en bitácora (paridad con el handler UI).
     /// </summary>
     public override async Task<DraftReply> PauseDraft(PauseDraftRequest request, ServerCallContext context)
     {
@@ -1304,17 +1787,129 @@ public sealed class IctOrchestrationService(
         }
 
         var changedBy = await ResolveIctCreatorAsync(string.Empty, tenantId, context.CancellationToken);
-        var observation = request.Paused ? request.Observation : null;
+
+        // HU #14668 §3 — semántica: observation vacía → null (keep paused_observation si se reanuda sin
+        // observación). La observación llega siempre como string en proto3; vacío se trata como "no enviado".
+        var effectiveObservation = string.IsNullOrWhiteSpace(request.Observation) ? null : request.Observation.Trim();
+        // Al reanudar sin observation → null = keep. Al reanudar con observation → actualiza.
+        // Para hacer el UPDATE SQL condicional en ambos casos sin lógica compleja, siempre escribimos la
+        // observación efectiva: si no viene, dejamos paused_observation sin cambios en el CASE.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE tramites.procedure_instances
-            SET is_paused = {request.Paused},
-                paused_observation = {observation},
-                updated_at = now(),
-                updated_by = {changedBy}
+            SET is_paused          = {request.Paused},
+                paused_observation = CASE
+                                       WHEN {effectiveObservation} IS NOT NULL THEN {effectiveObservation}
+                                       ELSE paused_observation
+                                     END,
+                updated_at         = now(),
+                updated_by         = {changedBy}
             WHERE id = {instanceId} AND tenant_id = {tenantId}
             """, context.CancellationToken);
 
+        // HU #14668 §3 — evento de tracking (tramite_pausado/tramite_reanudado) en bitácora,
+        // con la misma observación efectiva que el handler UI. Patrón SQL directo = consistente con el
+        // resto del servicio gRPC que ya usa ExecuteSqlInterpolatedAsync.
+        var eventId = Guid.NewGuid();
+        var eventTipo = request.Paused ? "tramite_pausado" : "tramite_reanudado";
+        var eventPayload = System.Text.Json.JsonSerializer.Serialize(
+            new { observation = effectiveObservation, changedBy });
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO tramites.procedure_instance_events
+                (id, tenant_id, procedure_instance_id, tipo, payload, created_at, created_by)
+            VALUES
+                ({eventId}, {tenantId}, {instanceId}, {eventTipo}, {eventPayload}::jsonb, now(), {changedBy})
+            """, context.CancellationToken);
+
         return new DraftReply { ProcedureInstanceId = instanceId.ToString(), Status = status };
+    }
+
+    /// <summary>
+    /// HU #14668 — entrega el consolidado para <c>GET /api/v1/documents-transaction/{id}</c>.
+    /// Solo trámites <c>aprobado</c>. Delega en <see cref="EntregarConsolidadoHandler"/> (regenera
+    /// on-demand si falta o está stale) y devuelve el <c>storage_path</c> del File Manager.
+    /// </summary>
+    public override async Task<DeliverConsolidadoReply> DeliverConsolidado(
+        DeliverConsolidadoRequest request,
+        ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!Guid.TryParse(request.TenantId, out var tenantId))
+        {
+            return new DeliverConsolidadoReply { ErrorCode = "invalid_tenant" };
+        }
+
+        if (!Guid.TryParse(request.ProcedureInstanceId, out var instanceId))
+        {
+            return new DeliverConsolidadoReply { ErrorCode = "invalid_instance" };
+        }
+
+        var status = await db.Database
+            .SqlQuery<string>($"""
+                SELECT status AS "Value" FROM tramites.procedure_instances
+                WHERE id = {instanceId} AND tenant_id = {tenantId} AND deleted_at IS NULL
+                """)
+            .FirstOrDefaultAsync(context.CancellationToken);
+        if (status is null)
+        {
+            return new DeliverConsolidadoReply { ErrorCode = "not_found" };
+        }
+
+        var (rechazo, aprobado) = DecidirEntregaIct(status, request.PermitirPreliminar);
+        if (rechazo is not null)
+        {
+            return new DeliverConsolidadoReply { ErrorCode = rechazo, Status = status };
+        }
+
+        // Aprobado: la entrega de siempre (regenera solo si el PDF quedó obsoleto). Antes de aprobado, la
+        // versión preliminar se sirve tal cual (solo lectura): la mantiene al día la cola de regeneración
+        // anticipada y la consulta del cliente no dispara una composición de PDF.
+        var (result, error) = await entregarConsolidadoHandler.HandleAsync(
+            new EntregarConsolidadoRequest(
+                instanceId,
+                tenantId,
+                ConsolidadoEntregaTipo.Wizard,
+                UserId: null,
+                Force: false,
+                SoloLectura: !aprobado),
+            context.CancellationToken);
+
+        if (error is not null || result is null)
+        {
+            return new DeliverConsolidadoReply
+            {
+                Status = status,
+                ErrorCode = error switch
+                {
+                    EntregarConsolidadoHandler.ConsolidadoNoGenerado => "consolidado_no_disponible",
+                    "not_found" => "not_found",
+                    _ => error ?? "consolidado_no_disponible",
+                },
+            };
+        }
+
+        var attachmentId = result.Document.AttachmentId;
+        var storagePath = await db.Database
+            .SqlQuery<string>($"""
+                SELECT storage_path AS "Value"
+                FROM tramites.procedure_instance_attachments
+                WHERE id = {attachmentId} AND tenant_id = {tenantId}
+                LIMIT 1
+                """)
+            .FirstOrDefaultAsync(context.CancellationToken);
+
+        if (string.IsNullOrWhiteSpace(storagePath))
+        {
+            return new DeliverConsolidadoReply { ErrorCode = "consolidado_no_disponible", Status = status };
+        }
+
+        return new DeliverConsolidadoReply
+        {
+            StoragePath = storagePath,
+            AttachmentId = attachmentId.ToString(),
+            Status = status,
+            Definitivo = aprobado,
+        };
     }
 
     /// <summary>
@@ -1364,8 +1959,20 @@ public sealed class IctOrchestrationService(
 /// <summary>Logs del orquestador ICT sin PII (solo ids, parte y códigos).</summary>
 internal static partial class IctOrchestrationLog
 {
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ICT: no se pudo encolar la carpeta (FUR y consolidado) del trámite {InstanceId}.")]
+    public static partial void CarpetaNoEncolada(ILogger logger, Guid instanceId);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "ICT: identidad sin asegurar ({Code}). Instancia {InstanceId}, parte {Parte}.")]
     public static partial void IdentityWarning(ILogger logger, string code, Guid instanceId, string parte);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ICT: borrador rechazado, el organismo del RUNT no está habilitado (tenant {TenantId}).")]
+    public static partial void OtRuntNoHabilitado(ILogger logger, Guid tenantId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ICT: borrador rechazado por la placa del rango del OT ({Code}, tenant {TenantId}).")]
+    public static partial void PlacaRangoRechazada(ILogger logger, string code, Guid tenantId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ICT: borrador {InstanceId} descartado (borrado lógico) porque no se pudo reservar la placa del rango.")]
+    public static partial void BorradorDescartado(ILogger logger, Guid instanceId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "ICT: no se pudo consultar el directorio de representantes legales ({ExceptionType}).")]
     public static partial void DirectoryWarning(ILogger logger, string exceptionType);

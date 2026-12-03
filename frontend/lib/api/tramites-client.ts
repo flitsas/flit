@@ -10,6 +10,7 @@ import type {
   ActorContactLookupResult,
   ActorsResponse,
   CamaraComercioRequirement,
+  AttachmentOcrVerdict,
   AttachmentsResponse,
   BiometriaPublicView,
   BiometricParte,
@@ -342,6 +343,20 @@ function parseProblem(body: string): Record<string, unknown> | null {
  * funcionando sin cambios; los que necesitan reaccionar a un código de error concreto (p. ej. AC1
  * de HU #10882, 409 `DUPLICATE_ACTIVE_PROCEDURE`) leen `.status` / `.problem`.
  */
+/** Bug #14604 — tipo de documento habilitado para la carga administrativa. */
+export interface AdminTipoDocumento {
+  tipo: string;
+  nombre: string;
+}
+
+/** Bug #14604 — respuesta 201 de la carga administrativa de un documento. */
+export interface AdminCargarDocumentoResult {
+  attachmentId: string;
+  tipo: string;
+  filename: string;
+  previousAttachmentIds: string[];
+}
+
 export class TramitesApiError extends Error {
   constructor(
     public readonly status: number,
@@ -532,6 +547,27 @@ async function downloadBinary(
   }
   const blob = await res.blob();
   const mimetype = res.headers.get('content-type') ?? 'application/octet-stream';
+  const filename = parseContentDispositionFilename(res.headers.get('content-disposition'));
+  return { blob, filename: filename || fallbackFilename, mimetype };
+}
+
+/**
+ * GET de un PDF generado por el servidor (tracking del trámite, trazabilidad de identidad). A diferencia de
+ * `downloadBinary`, el mensaje del error es el `detail` del ProblemDetails tal cual (los textos H-1/H-2
+ * del contrato llegan listos para el usuario) y, sin cuerpo JSON, un texto amable: nunca el HTML de un gateway.
+ */
+async function downloadPdfBinary(
+  path: string,
+  headers: HeadersInit,
+  fallbackFilename: string,
+): Promise<{ blob: Blob; filename: string; mimetype: string }> {
+  const res = await fetch(apiUrl(path), { headers });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new TramitesApiError(res.status, problemMessage(res, body), parseProblem(body));
+  }
+  const blob = await res.blob();
+  const mimetype = res.headers.get('content-type') ?? 'application/pdf';
   const filename = parseContentDispositionFilename(res.headers.get('content-disposition'));
   return { blob, filename: filename || fallbackFilename, mimetype };
 }
@@ -1089,22 +1125,51 @@ export const tramitesClient = {
       },
     ),
 
-  // ICT (paridad v1 pause-unpause-massive) — pausar/reanudar en lote. Devuelve el detalle por trámite.
+  // ICT (paridad v1 pause-unpause-massive, HU #14668) — pausar/reanudar en lote.
+  // observationMode: keep | single | perItem. Backward-compat: ids+paused+observation sin mode.
   pauseInstancesMassive: (
-    ids: string[],
-    paused: boolean,
+    body:
+      | {
+          ids: string[];
+          paused: boolean;
+          observationMode?: 'keep' | 'single' | 'perItem';
+          observation?: string | null;
+          items?: { id: string; observation: string | null }[];
+        }
+      | string[],
+    pausedOrTenant?: boolean | string,
     observation?: string | null,
     tenantId?: string,
-  ) =>
-    request<{
+  ) => {
+    // Overload legacy: (ids, paused, observation?, tenantId?)
+    const payload =
+      Array.isArray(body)
+        ? {
+            ids: body,
+            paused: Boolean(pausedOrTenant),
+            observation: observation ?? null,
+          }
+        : {
+            ids: body.ids,
+            paused: body.paused,
+            observationMode: body.observationMode,
+            observation: body.observation ?? null,
+            items: body.items,
+          };
+    const tenant =
+      typeof body === 'object' && !Array.isArray(body)
+        ? (pausedOrTenant as string | undefined)
+        : tenantId;
+    return request<{
       total: number;
       processed: number;
       detail: { id: string; ok: boolean; error: string | null }[];
     }>(`/api/v1/tramites/instances/pause-massive`, {
       method: 'POST',
-      headers: tenantHeader(tenantId),
-      body: JSON.stringify({ ids, paused, observation: observation ?? null }),
-    }),
+      headers: tenantHeader(tenant),
+      body: JSON.stringify(payload),
+    });
+  },
 
   // #2 — Organismos de tránsito habilitados para la empresa (tenant del header).
   // El operador solo puede elegir/enviar a estos en el FUR.
@@ -1586,11 +1651,14 @@ export const tramitesClient = {
   //   1) presign  → el API registra el archivo en el file-manager y devuelve url + method + fields.
   //   2) PUT o POST al storage → el navegador sube el binario (PUT crudo en Contabo; POST policy en MinIO/S3).
   //   3) register → el API persiste la metadata del adjunto (incl. el sha256 que calcula el cliente).
+  // Bug #14559 — `ocr` (opcional): veredicto OCR ya calculado en el cliente; viaja en el register como
+  // códigos cerrados para que el adjunto lo conserve al volver al paso. Informativo (ADR-0085).
   uploadAttachment: async (
     instanceId: string,
     tipo: string,
     file: File,
     tenantId?: string,
+    ocr?: AttachmentOcrVerdict,
   ): Promise<ProcedureAttachment> => {
     const mimetype = file.type || 'application/octet-stream';
     const filename = file.name || 'file';
@@ -1622,6 +1690,8 @@ export const tramitesClient = {
           sizeBytes: file.size,
           sha256,
           storagePath: presign.storagePath,
+          ...(ocr ? { ocrStatus: ocr.status } : {}),
+          ...(ocr?.reason ? { ocrReason: ocr.reason } : {}),
         }),
       },
     );
@@ -1675,6 +1745,36 @@ export const tramitesClient = {
       `/api/v1/tramites/network/instances/${instanceId}/attachments/${attachmentId}/download`,
       authOnlyHeader(),
       fallbackFilename || attachmentId,
+    ),
+
+  /**
+   * Épica #14781 — PDF del tracking del trámite, con las mismas filas que la línea de tiempo.
+   * `GET /api/v1/tramites/instances/{id}/tracking/pdf`. Manda `X-Tenant-Id` (`tenantHeader`) para que el
+   * SuperAdmin descargue el de la compañía dueña; sin él el servidor respondería 404 de alcance.
+   */
+  downloadTrackingPdf: (
+    instanceId: string,
+    tenantId?: string,
+    fallbackFilename?: string,
+  ): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadPdfBinary(
+      `/api/v1/tramites/instances/${instanceId}/tracking/pdf`,
+      tenantHeader(tenantId),
+      fallbackFilename || `tracking-${instanceId}.pdf`,
+    ),
+
+  /**
+   * Épica #14781 — PDF de la trazabilidad de identidad de una validación (la misma bitácora que
+   * `getBiometricAuditByValidation`). `GET /api/v1/tramites/biometric-validations/{id}/audit/pdf`.
+   */
+  downloadIdentityAuditPdf: (
+    validationId: string,
+    tenantId?: string,
+  ): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadPdfBinary(
+      `/api/v1/tramites/biometric-validations/${validationId}/audit/pdf`,
+      tenantHeader(tenantId),
+      `trazabilidad-identidad-${validationId}.pdf`,
     ),
 
   // GET URL presignada de previsualización inline (ADR-0029). TTL ~10 min.
@@ -2510,12 +2610,19 @@ export const tramitesClient = {
   // POST generar expediente consolidado (matrícula inicial). Fusiona FUR + adjuntos.
   // 409 fur_requerido | documentos_incompletos | modalidad_no_soportada.
   // Feature #11066 — `force=true` invalida caché y regenera desde cero (sin duplicar).
-  generarConsolidado: (instanceId: string, tenantId?: string, force = false) =>
+  // Bug #14631 — `signal` opcional: permite al llamador poner un tope de espera (AbortController).
+  generarConsolidado: (
+    instanceId: string,
+    tenantId?: string,
+    force = false,
+    signal?: AbortSignal,
+  ) =>
     request<GenerarConsolidadoResult>(
       `/api/v1/tramites/instances/${instanceId}/consolidado${force ? '?force=true' : ''}`,
       {
         method: 'POST',
         headers: tenantHeader(tenantId),
+        ...(signal ? { signal } : {}),
       },
     ),
 
@@ -2736,6 +2843,17 @@ export const tramitesClient = {
     ),
 
   /**
+   * HU #14547 — regenera SOLO el mandato (firmante recalculado con la configuración vigente de
+   * Mandatos) y vuelve a armar el consolidado del gestor y el maestro del OT. Rol SuperAdmin estricto
+   * en el backend (403 para el resto); 409 en aprobado/anulado/revocado o migrado de solo lectura.
+   */
+  regenerarMandatoYConsolidado: (instanceId: string, tenantId?: string) =>
+    request<RegenerarMandatoYConsolidadoResult>(
+      `/api/v1/admin/tramites/${instanceId}/mandato/regenerar`,
+      { method: 'POST', headers: tenantHeader(tenantId) },
+    ),
+
+  /**
    * HU #12158 — registra un PDF externo como el consolidado del trámite (Source="user"). Multipart
    * (campo `file`): NO usa `request()` (fija Content-Type: application/json) — mismo patrón que
    * `analyzeDocument`/`analyzeBatch` de este archivo.
@@ -2756,6 +2874,43 @@ export const tramitesClient = {
       throw new TramitesApiError(res.status, problemMessage(res, body), parseProblem(body));
     }
     return (await res.json()) as ProcedureAttachment;
+  },
+
+  /** Bug #14604 — tipos de documento que el admin puede cargar en el trámite. */
+  adminListarTiposDocumento: (
+    instanceId: string,
+    tenantId?: string,
+  ): Promise<AdminTipoDocumento[]> =>
+    request<AdminTipoDocumento[]>(`/api/v1/admin/tramites/${instanceId}/documentos/tipos`, {
+      headers: tenantHeader(tenantId),
+    }),
+
+  /**
+   * Bug #14604 — carga un documento en el trámite en CUALQUIER estado, con observación obligatoria.
+   * Multipart (`file`, `tipo`, `observacion`): NO usa `request()` (fija Content-Type: application/json),
+   * mismo patrón que `adminCargarConsolidado`. Errores: `TramitesApiError` con `.status` y el
+   * ProblemDetails (`detail` ya viaja en `.message`): 400 missing_file | invalid_mime | file_too_large |
+   * observacion_requerida, 422 tipo_no_habilitado, 404, 409 bloqueo FLITO.
+   */
+  adminCargarDocumento: async (
+    instanceId: string,
+    input: { file: File; tipo: string; observacion: string },
+    tenantId?: string,
+  ): Promise<AdminCargarDocumentoResult> => {
+    const form = new FormData();
+    form.append('file', input.file);
+    form.append('tipo', input.tipo);
+    form.append('observacion', input.observacion);
+    const res = await fetch(apiUrl(`/api/v1/admin/tramites/${instanceId}/documentos`), {
+      method: 'POST',
+      headers: tenantHeader(tenantId),
+      body: form,
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new TramitesApiError(res.status, problemMessage(res, body), parseProblem(body));
+    }
+    return (await res.json()) as AdminCargarDocumentoResult;
   },
 
   /** HU #12159 — cambia `status` sin restricciones de flujo (rechaza 422 si origen/destino es 'aprobado'). */
@@ -2849,6 +3004,40 @@ export const tramitesClient = {
     ),
 };
 
+/** HU #14547 — aviso no bloqueante de la regeneración del mandato (el `mensaje` ya viene en texto de negocio). */
+export interface RegenerarMandatoAviso {
+  codigo:
+    | 'maestro_radicado_conservado'
+    | 'maestro_fallo'
+    | 'mandato_sin_firmar'
+    | 'mandato_personalizado_conservado'
+    | 'consolidado_fallo'
+    | (string & {});
+  mensaje: string;
+}
+
+/** HU #14547 — respuesta 200 de `POST /api/v1/admin/tramites/{id}/mandato/regenerar`. */
+export interface RegenerarMandatoYConsolidadoResult {
+  mandato: {
+    attachmentId: string | null;
+    firmanteAnteriorId: string | null;
+    firmanteNuevoId: string | null;
+    sinFirmar: boolean;
+  };
+  /** `fallo` = éxito parcial (200): el mandato sí se regeneró; llega el aviso `consolidado_fallo`. */
+  consolidado: {
+    estado: 'regenerado' | 'fallo';
+    attachmentId: string | null;
+    generadoEn: string | null;
+  };
+  maestro: {
+    estado: 'regenerado' | 'radicado_conservado' | 'fallo';
+    attachmentId: string | null;
+    generadoEn: string | null;
+  };
+  avisos: RegenerarMandatoAviso[];
+}
+
 /** HU #12159 — resultado del cambio de estado administrativo (espejo de `AdminCambiarEstadoResult`). */
 export interface AdminCambiarEstadoResult {
   id: string;
@@ -2892,9 +3081,15 @@ export interface VencerIdentidadResult {
   motivoSinEnlace: string | null;
 }
 
-/** HU #13822 — persona sin firmar que admite reenvío (espejo del contrato HU #13821). */
+/**
+ * HU #13822 — persona sin firmar que admite reenvío (espejo del contrato HU #13821).
+ *
+ * HU #14627 — `validationId` pasa a ser `string | null`: `null` = la persona NUNCA tuvo una
+ * validación de identidad (no hay fila que reenviar, status `'no_iniciada'`), caso que antes el
+ * backend no contemplaba en este listado — solo exponía personas con fila ya existente.
+ */
 export interface AdminValidacionReenviable {
-  validationId: string;
+  validationId: string | null;
   partyRole: string | null;
   ordinal: number | null;
   name: string;
@@ -2909,13 +3104,34 @@ export interface AdminValidacionesReenviablesResult {
   personas: AdminValidacionReenviable[];
 }
 
+/**
+ * HU #14627 — `validationId` nullable (fila sin iniciar) y `partyRole`/`ordinal` NUEVOS, obligatorios
+ * cuando `validationId` es `null` (el backend no tiene otra forma de saber a qué persona crear la
+ * fila); se envían siempre, también con `validationId` presente, para que el backend los pueda
+ * usar igual como echo en el resultado.
+ */
 export interface AdminReenviarLoteItemInput {
-  validationId: string;
+  validationId: string | null;
+  partyRole: string | null;
+  ordinal: number | null;
   email: string | null;
 }
 
+/**
+ * HU #14627 — `validationId` del resultado es `string | null`: id REAL (el existente, o el recién
+ * creado al enviar por primera vez) cuando el ítem tuvo éxito; `null` solo si falló ANTES de crear la
+ * fila (`ok: false`). `partyRole`/`ordinal` son el echo del item enviado — clave de emparejamiento
+ * estable entre request y resultado, tanto para filas existentes como nuevas.
+ *
+ * Nota de implementación — verificado contra el backend ya mergeado en esta rama (commit
+ * `4d4985300`, `AdminReenviarValidacionLoteItemResponse` en `AdminReenviarValidacionEndpoints.cs`):
+ * el contrato que se dio para implementar el frontend decía `validationId: string` SIN cambio de
+ * tipo en el resultado; el backend real lo deja `Guid?` (nullable). Se ajusta aquí al tipo real.
+ */
 export interface AdminReenviarLoteItemResult {
-  validationId: string;
+  validationId: string | null;
+  partyRole: string | null;
+  ordinal: number | null;
   ok: boolean;
   queued: boolean;
   captureUrl: string | null;

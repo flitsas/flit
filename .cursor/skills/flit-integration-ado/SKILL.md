@@ -22,7 +22,7 @@ description: Registra PRs de GitHub en Azure DevOps (Custom.Commits, Discussion,
 | **Deploy PDN** | `Custom.DeployPDN` | Modo B | PR **MERGED** → target `release` |
 | **Discussion** | `System.History` | Modo A y B | Comentario HTML breve (no duplicar el HTML largo de Commits) |
 
-**Prohibido:** cambiar `System.State` (Resolved/Active/Closed lo gestionan implementación y PO). **Prohibido:** `Deploy * = true` si CI del merge commit no está en verde.
+**Estado (`System.State`):** esta skill solo lo cambia en Modo B al integrar a **`staging` (QA)**: HUs del PR **+ su Feature + su Épica** pasan a `Resolved` (ver paso 7). En cualquier otro caso no se toca. Nunca se baja un ítem `Closed`/`Removed` ni se pasa a `Closed` (eso es del PO). **Prohibido:** `Deploy * = true` si CI del merge commit no está en verde.
 
 ---
 
@@ -56,7 +56,7 @@ description: Registra PRs de GitHub en Azure DevOps (Custom.Commits, Discussion,
    - Si `state != MERGED` → informar «PR aún no integrada» y **no** poner Deploy * en true.
 2. **CI del merge commit:** `gh api repos/{owner}/{repo}/commits/{merge_sha}/check-runs` — todos los checks requeridos en `success` (o `skipped` aceptable según política del repo).
    - Si algún check requerido falla → **bloquear** Deploy * = true; reportar URL del run fallido.
-3. **ADO:** leer HU actual (`GET workitem`) — comprobar `System.State == Resolved`; si no, **avisar** al humano (no cambiar estado).
+3. **ADO:** leer HU actual (`GET workitem`) y su cadena de padres (Feature → Épica) con `$expand=relations` (`System.LinkTypes.Hierarchy-Reverse`).
 4. **ADO:** `PATCH` `Custom.Commits` — **añadir** bloque **«Integrado»** **sin borrar** el bloque «PR abierta» (reemplazar campo con HTML concatenado: sección anterior + `<hr/>` + nueva sección).
 5. **ADO:** según `baseRefName` del PR merged:
 
@@ -66,7 +66,12 @@ description: Registra PRs de GitHub en Azure DevOps (Custom.Commits, Discussion,
 | `staging` | `Custom.DeployQA` = `true` |
 | `release` | `Custom.DeployPDN` = `true` |
 
-6. **ADO:** `System.History` — mensaje para desarrollador: PR integrada, rama destino, Deploy * activado, enlace PR.
+6. **ADO:** `System.History` — mensaje para desarrollador: PR integrada, rama destino, Deploy * activado, enlace PR. Si va a QA, mencionar al QA para que arranque las pruebas.
+7. **ADO — solo si `baseRefName == staging` y el CD de QA terminó en verde:** pasar a `Resolved` las **HUs del PR, su Feature y su Épica** (regla del Líder Técnico, 2026-12-01: lo integrado a QA se refleja en toda la cadena, no solo en la HU).
+   - `PATCH` con `{"op":"test","path":"/rev","value":<rev leído>}` antes del cambio de estado (concurrencia).
+   - Saltar los que ya estén en `Resolved`; **no** tocar los que estén en `Closed`/`Removed`.
+   - Integrar solo a `develop` **no** cambia estados (DEV no es QA).
+   - Si la Épica tiene otras Features abiertas de otro PR, igual pasa a `Resolved` (regla vigente); dejarlo dicho en el comentario.
 
 **Quién ejecuta Modo B:** integration-agent o **Líder Técnico** (mismo contrato).
 
@@ -225,7 +230,7 @@ Si falla una → reportar número y **no** mergear.
 | Ejecutar merge | **Humano** (GitHub UI) **o** **Líder Técnico** con `gh pr merge` tras «sí» textual |
 | Verificar merge + Deploy * + Commits integrado (Modo B) | **integration-agent** o **Líder Técnico** |
 | Evidencias unitarias (`Custom.Evidences`) | **dev-tester** (implementación) |
-| Estado `Resolved` en HU | quien implementó (gestión HU) — integration-agent **solo avisa** si falta |
+| Estado `Resolved` de HU + Feature + Épica al llegar a **QA** (`staging`) | **integration-agent** o **Líder Técnico** en Modo B (paso 7) |
 
 ---
 

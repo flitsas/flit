@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, CircleX, FileText, MailPlus, MessageSquareReply, Send } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import { InlineAlert, Modal } from "@flit/ui";
 import type { ContextoDetalle } from "@/components/detalle/extensiones";
 import { useToast } from "@/components/Toast";
-import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
+import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, TEXTAREA_CLS, controlCls } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiAbrirPdf, apiFetch } from "@/lib/api";
 import { armarRespuestaCambio, erroresRespuestaCambio, solicitudPendiente, type FormRespuestaCambio, type Viabilidad } from "@/lib/cambio";
@@ -14,6 +14,9 @@ import { P } from "@/lib/nav";
 import { capacidades, tienePermiso } from "@/lib/sesion";
 import type { DetalleComparendo } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
+import { iconoComo } from "@flit/ui/iconoComo";
+
+const ICONO_CORREO = iconoComo("correo");
 
 const Z = "z-[120]";
 type Solicitud = DetalleComparendo["solicitudesCambio"][number];
@@ -43,7 +46,7 @@ function ResponderCambio({ ctx, solicitud, onCerrar }: { ctx: ContextoDetalle; s
   };
 
   return (
-    <Modal
+    <Modal icono="log-mensajes"
       open
       onClose={onCerrar}
       busy={ocupado}
@@ -76,7 +79,7 @@ function ResponderCambio({ ctx, solicitud, onCerrar }: { ctx: ContextoDetalle; s
         </fieldset>
         <label className={ETIQUETA_CLS}>
           Fecha de la respuesta
-          <input className={INPUT_CLS} type="date" min={diaSolicitud} max={hoy} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
+          <input className={FECHA_CLS} type="date" min={diaSolicitud} max={hoy} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
         </label>
         {f.resultado === "Rechazado" && (
           <label className={`${ETIQUETA_CLS} md:col-span-2`}>
@@ -148,7 +151,7 @@ function Solicitar({ ctx }: { ctx: ContextoDetalle }) {
       <ul className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
         {v.condiciones.map((c) => (
           <li key={c.codigo} className="flex items-start gap-1.5">
-            {c.cumple ? <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--flit-success-ink)]" aria-label="Cumple" /> : <CircleX className="mt-px h-3.5 w-3.5 shrink-0 text-destructive" aria-label="No cumple" />}
+            {c.cumple ? <Icono nombre="check" className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--flit-success-ink)]" etiqueta="Cumple" /> : <Icono nombre="cerrar" className="mt-px h-3.5 w-3.5 shrink-0 text-destructive" etiqueta="No cumple" />}
             <span className={c.cumple ? "" : "font-semibold"}>{c.descripcion}</span>
           </li>
         ))}
@@ -156,22 +159,22 @@ function Solicitar({ ctx }: { ctx: ContextoDetalle }) {
       <div className="flex flex-wrap gap-2">
         {v.condiciones.find((c) => c.codigo === "CONDUCTOR")?.cumple && (
           <button type="button" className={controlCls(false)} onClick={verFormato}>
-            <FileText className="h-3.5 w-3.5" aria-hidden />
+            <Icono nombre="documento" className="h-3.5 w-3.5" />
             Ver formato
           </button>
         )}
         {v.condiciones.find((c) => c.codigo === "CONDUCTOR")?.cumple && (
           <button type="button" className={controlCls(false)} onClick={verCarta}>
-            <FileText className="h-3.5 w-3.5" aria-hidden />
+            <Icono nombre="documento" className="h-3.5 w-3.5" />
             Ver carta al conductor
           </button>
         )}
         <button type="button" className={BOTON_PRIMARIO_CLS} disabled={!v.viable} onClick={() => setConfirmar(true)}>
-          <Send className="h-3.5 w-3.5" aria-hidden />
+          <Icono nombre="radicacion" className="h-3.5 w-3.5" />
           Solicitar cambio
         </button>
       </div>
-      <Modal
+      <Modal icono="intercambio"
         open={confirmar}
         onClose={() => setConfirmar(false)}
         busy={enviando}
@@ -235,13 +238,13 @@ export function AccionesCambio({ ctx }: { ctx: ContextoDetalle }) {
         <div className="flex flex-wrap gap-2">
           {puedeResponder && (
             <button type="button" className={controlCls(false)} onClick={() => setResponder(pendiente)}>
-              <MessageSquareReply className="h-3.5 w-3.5" aria-hidden />
+              <Icono nombre="log-mensajes" className="h-3.5 w-3.5" />
               Registrar respuesta del organismo
             </button>
           )}
           {puedeAviso4 && (
             <button type="button" className={controlCls(false)} disabled={reenviando} onClick={aviso4}>
-              <MailPlus className="h-3.5 w-3.5" aria-hidden />
+              <ICONO_CORREO className="h-3.5 w-3.5" aria-hidden />
               {reenviando ? "Reenviando…" : "Reenviar aviso 4"}
             </button>
           )}

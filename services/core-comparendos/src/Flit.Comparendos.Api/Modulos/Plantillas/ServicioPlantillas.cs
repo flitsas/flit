@@ -17,12 +17,12 @@ public sealed record Armado(Guid VersionId, string? Asunto, string Html);
 /// S-23) y la arma con los valores del comparendo. Los correos van dentro del marco HTML: el de FLIT, o uno neutro sin
 /// rastro de FLIT para el conjunto Renting (D9), aunque el texto venga de la plantilla de FLIT por respaldo.
 /// </summary>
-public sealed class ServicioPlantillas(ComparendosDb db, IConfiguration configuration)
+public class ServicioPlantillas(ComparendosDb db, IConfiguration configuration)
 {
     /// <summary>Imágenes de los correos (HU #13883): las publica el frontend de Comparendos en /assets/correo.</summary>
     public string Recursos => $"{(configuration["Comparendos:AppUrl"] ?? "http://127.0.0.1:4023").TrimEnd('/')}/assets/correo";
 
-    public async Task<PlantillaVersion?> PublicadaAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, CancellationToken ct)
+    public virtual async Task<PlantillaVersion?> PublicadaAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, CancellationToken ct)
     {
         foreach (var c in conjunto == ConjuntoPlantillas.Flit ? new[] { ConjuntoPlantillas.Flit } : [conjunto, ConjuntoPlantillas.Flit])
         {
@@ -37,7 +37,7 @@ public sealed class ServicioPlantillas(ComparendosDb db, IConfiguration configur
         return null;
     }
 
-    public async Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct)
+    public virtual async Task<Armado> ArmarAsync(ConjuntoPlantillas conjunto, TipoPlantilla tipo, Guid? tipologiaId, IReadOnlyDictionary<string, string?> valores, CancellationToken ct)
     {
         var version = await PublicadaAsync(conjunto, tipo, tipologiaId, ct).ConfigureAwait(false)
             ?? throw new ReglaException("SIN_PLANTILLA", $"No hay una plantilla publicada de «{tipo}» para el conjunto de la empresa.");
@@ -49,7 +49,13 @@ public sealed class ServicioPlantillas(ComparendosDb db, IConfiguration configur
     /// (Renting). Las alertas y reportes internos conservan el marco sencillo.
     /// </summary>
     public static bool ConMarca(TipoPlantilla tipo) => tipo is TipoPlantilla.CorreoAviso1 or TipoPlantilla.CorreoAviso2 or TipoPlantilla.CorreoAviso3
-        or TipoPlantilla.CorreoAviso4 or TipoPlantilla.CorreoCambioContraventorOt;
+        or TipoPlantilla.CorreoAviso4 or TipoPlantilla.CorreoCambioContraventorOt or TipoPlantilla.CorreoEvidencia;
+
+    /// <summary>
+    /// HU #14621: correos a organismos y a la empresa con cabecera con imagen: la de FLIT, o la de Renting sin el texto de
+    /// «Fotomulta pendiente de pago» y sin el pie de dudas de los avisos al conductor (<see cref="HtmlCorreo.RentingSistema"/>).
+    /// </summary>
+    public static bool ConCabeceraSistema(TipoPlantilla tipo) => tipo is TipoPlantilla.CorreoDpOt or TipoPlantilla.CorreoAlertaSinRl;
 
     public static Armado Armar(PlantillaVersion version, TipoPlantilla tipo, IReadOnlyDictionary<string, string?> valores, ConjuntoPlantillas conjunto = ConjuntoPlantillas.Flit,
         string recursos = "http://127.0.0.1:4023/assets/correo")
@@ -63,27 +69,39 @@ public sealed class ServicioPlantillas(ComparendosDb db, IConfiguration configur
         var flit = conjunto == ConjuntoPlantillas.Flit;
         if (ConMarca(tipo))
             return new Armado(version.Id, asunto, flit ? HtmlCorreo.Flit(cuerpo, empresa, recursos, cierre: tipo != TipoPlantilla.CorreoCambioContraventorOt) : HtmlCorreo.Renting(cuerpo, recursos));
+        // El DP lo firma el representante y el aviso es del sistema: el marco no agrega «Cordialmente».
+        if (ConCabeceraSistema(tipo))
+            return new Armado(version.Id, asunto, flit ? HtmlCorreo.Flit(cuerpo, empresa, recursos, cierre: false) : HtmlCorreo.RentingSistema(cuerpo, empresa, recursos));
         var pie = empresa is null ? null : flit ? $"{empresa} · Comunicación enviada con FLIT." : $"{empresa} · Correo automático, no lo respondas.";
-        return new Armado(version.Id, asunto, HtmlCorreo.Envolver(asunto ?? (flit ? "Comparendos" : empresa ?? "Comparendos"), cuerpo, pie, flit));
+        return new Armado(version.Id, asunto, HtmlCorreo.Envolver(asunto ?? (flit ? "Comparendos" : empresa ?? "Comparendos"), cuerpo, pie, flit, flit ? recursos : null));
     }
 
     public static bool EsCorreo(TipoPlantilla tipo) => tipo.ToString().StartsWith("Correo", StringComparison.Ordinal);
 
-    public static byte[] Pdf(Armado armado, string? marcaDeAgua = null, string? titulo = null, byte[]? fondo = null)
+    public static byte[] Pdf(Armado armado, string? marcaDeAgua = null, string? titulo = null, MembretePdf? membrete = null)
     {
         ArgumentNullException.ThrowIfNull(armado);
-        return HtmlAPdf.Generar(armado.Html, marcaDeAgua, titulo, fondo);
+        return HtmlAPdf.Generar(armado.Html, marcaDeAgua, titulo, membrete);
     }
 
-    /// <summary>HU #13884: el membrete de Renting de V1 para sus documentos en PDF; null para FLIT.</summary>
-    public static byte[]? Membrete(ConjuntoPlantillas conjunto)
+    /// <summary>
+    /// El membrete de los documentos del conjunto: HU #13884, el de Renting de V1 (página completa) para la autorización; Correos 2.0,
+    /// las bandas del membrete FLIT para el conjunto FLIT.
+    /// </summary>
+    public static MembretePdf Membrete(ConjuntoPlantillas conjunto)
     {
         if (conjunto != ConjuntoPlantillas.Renting)
-            return null;
+            return MembretePdf.Flit;
         var asm = typeof(ServicioPlantillas).Assembly;
         using var stream = asm.GetManifestResourceStream(asm.GetManifestResourceNames().Single(n => n.EndsWith(".Membretes.renting.jpg", StringComparison.Ordinal)))!;
         using var memoria = new MemoryStream();
         stream.CopyTo(memoria);
-        return memoria.ToArray();
+        return MembretePdf.DeFondo(memoria.ToArray());
     }
+
+    /// <summary>
+    /// Correos 2.0: el membrete del DP, el formato y la carta de cambio de contraventor (y su vista previa). FLIT lleva sus bandas;
+    /// Renting sigue como en V1, sin membrete en estos documentos (el suyo solo va en la autorización).
+    /// </summary>
+    public static MembretePdf? MembreteDeDocumento(ConjuntoPlantillas conjunto) => conjunto == ConjuntoPlantillas.Flit ? MembretePdf.Flit : null;
 }

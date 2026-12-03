@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Network } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import Link from "next/link";
 import { ModuleTitle } from "@/components/atom/modules/ModuleTitle";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
@@ -19,8 +19,10 @@ import { AuditLogPanel } from "@/components/admin/companies/panels/AuditLogPanel
 import { RepresentativesAndVaultTab } from "@/components/admin/companies/legal-representatives/RepresentativesAndVaultTab";
 import { CompanyMandatariosPanel } from "@/components/admin/companies/mandate-signers/CompanyMandatariosPanel";
 import { CompanyUsersPanel } from "@/components/admin/companies/panels/CompanyUsersPanel";
+import { ComparendosTab } from "@/components/admin/companies/comparendos/ComparendosTab";
 import { ExternalIntegrationsPanel } from "@/components/admin/companies/external-integrations/ExternalIntegrationsPanel";
 import { fetchCompany, fetchCompanyChildren, fetchTenantSettings, updateTenantSettings } from "@/lib/api/admin-companies";
+import type { TenantProduct } from "@/lib/api/platform";
 import { isHeadTenantType } from "@/lib/api/types";
 import type { CompanyListItem, TenantSettings, TenantSettingsUpdate } from "@/lib/api/types";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -53,6 +55,13 @@ function CompanyDetail() {
   const [activeChildrenCount, setActiveChildrenCount] = useState(0);
   const [parentCompany, setParentCompany] = useState<CompanyListItem | null>(null);
   const [accessChecked, setAccessChecked] = useState(false);
+  // HU #14768 — la pestaña «Comparendos» solo aparece con el producto encendido; lo avisa la pestaña Productos.
+  const [tieneComparendos, setTieneComparendos] = useState(false);
+  const [pestana, setPestana] = useState("");
+  const handleProductsChange = useCallback(
+    (products: TenantProduct[]) => setTieneComparendos(products.some((p) => p.productCode === "comparendos" && p.enabled)),
+    [],
+  );
 
   const managingChild =
     Boolean(networkHeadId) &&
@@ -217,9 +226,9 @@ function CompanyDetail() {
   }
 
   return (
-    <main className="app-bg flex min-h-screen flex-col gap-4 px-6 py-6">
+    <main className="app-bg flex flex-col gap-4 px-6 py-6">
       <button type="button" onClick={() => router.push(backHref)} className={ADMIN_BACK_LINK_CLS}>
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> {backLabel}
+        <Icono nombre="izquierda" className="h-3.5 w-3.5" /> {backLabel}
       </button>
 
       {managingChild && company && <AdminChildContextBanner childName={company.razonSocial} />}
@@ -236,7 +245,7 @@ function CompanyDetail() {
         action={
           showNetworkLink ? (
             <Link href={`/admin/companies/${tenantId}/children`} className={ADMIN_BRAND_OUTLINE_BTN_CLS}>
-              <Network className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icono nombre="integraciones" className="h-3.5 w-3.5" />
               Panel de red
             </Link>
           ) : undefined
@@ -251,7 +260,7 @@ function CompanyDetail() {
         >
           {settings && (
             <>
-              {isNew && (
+              {isNew && pestana !== "comparendos" && (
                 <div
                   className="mb-3 rounded-xl border px-3 py-2 text-xs"
                   style={{ borderColor: "var(--badge-warning-border)", background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)" }}
@@ -263,6 +272,7 @@ function CompanyDetail() {
               )}
               <CompanyConfigTabs
                 settings={settings}
+                onTabChange={setPestana}
                 company={company}
                 restrictedToRepresentatives={restrictedToRepresentatives}
                 canConfigureImprontas={isSuperAdmin}
@@ -300,6 +310,9 @@ function CompanyDetail() {
                 }
                 // HU #14068 — integraciones externas de la compañía: solo SuperAdmin (la API también lo exige).
                 integracionesSlot={isSuperAdmin ? <ExternalIntegrationsPanel companyId={tenantId} /> : undefined}
+                // HU #14768 — NITs y frecuencia de Comparendos: solo SuperAdmin y con el producto encendido.
+                comparendosSlot={isSuperAdmin && tieneComparendos ? <ComparendosTab tenantId={tenantId} /> : undefined}
+                onProductsChange={handleProductsChange}
                 childrenSlot={
                   marcaBlancaHeadTabs && company ? <CompanyChildrenSection company={company} /> : undefined
                 }

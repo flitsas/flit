@@ -70,7 +70,9 @@ public sealed class ReconciliadorTests
             politica.TtlMs.Should().Be(ttl, $"el TTL de {cola} y Diagnostico:Consultas:Reconciliador:TtlTrabajo deben coincidir");
             (politica.Texto("dead-letter-exchange"), politica.Texto("dead-letter-routing-key")).Should().Be(($"{cola}.reintentos", $"{cola}.dlq"));
             DefinicionesBroker.PoliticaDe($"{cola}.dlq")!.Nombre.Should().Be("dlq-7d", "la DLQ conserva su purga de 7 días (Ley 1581)");
-            DefinicionesBroker.PoliticasQueAlcanzan($"{cola}.retry.1").Should().BeEmpty("las colas de reintento ya tienen su propio TTL");
+            // HU #14752: la cola de resultados espera en .espera.n (tick de 15 s); las de core-consultas siguen en .retry.n.
+            var espera = cola == BrokerDePrueba.ColaResultados ? $"{cola}.espera.1" : $"{cola}.retry.1";
+            DefinicionesBroker.PoliticasQueAlcanzan(espera).Should().BeEmpty("las colas de espera ya tienen su propio TTL");
         }
     }
 
@@ -448,6 +450,50 @@ public sealed class ReconciliadorTests
         (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Single().Republicaciones.Should().Be(1);
         (await bus.DescartarTrabajosAsync(ct)).Should().ContainSingle().Which.RoutingKey.Should().StartWith("consultas.diagnostico.");
     }
+
+    // HU #14810 (n.º 5) — el cierre en ERROR toma el tipo del último intento de la CELDA: un intento SANEAMIENTO (reconsulta del
+    // saneamiento, posterior) no cuenta, igual que en la auditoría, el reporte de consultas y las estadísticas.
+    [Fact]
+    public async Task HU14810_el_cierre_en_ERROR_ignora_los_intentos_de_la_reconsulta_del_saneamiento()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reloj = new RelojManual();
+        await using var api = await MotorRunt.ArrancarAsync(b => b.Services.AddSingleton<TimeProvider>(reloj));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST061")], ct);
+        var bus = Motor.Bus(api);
+        (await bus.DescartarTrabajosAsync(ct)).Should().ContainSingle();
+        var runt = (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Single(c => c.Fuente == Fuente.Runt);
+        var t0 = reloj.GetUtcNow();
+        await using (var db = empresa.Db())
+        {
+            db.AddRange(
+                Intento(runt, DisparadorIntento.Auto, "TIMEOUT", t0),
+                Intento(runt, Enum.Parse<DisparadorIntento>("Saneamiento"), "RED", t0.AddMinutes(1)));
+            await db.SaveChangesAsync(ct);
+        }
+
+        reloj.Avanzar(TimeSpan.FromHours(24) + TimeSpan.FromMinutes(31));
+        (await api.App.Services.GetRequiredService<ReconciliadorConsultas>().ReconciliarAsync(ct)).Should().Be(new VueltaReconciliador(1, 0, 0, 0, 0, 1));
+
+        (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Single(c => c.Fuente == Fuente.Runt).TipoError
+            .Should().Be("TIMEOUT", "el intento SANEAMIENTO, aunque sea el último, no es de la celda");
+    }
+
+    private static IntentoConsulta Intento(CeldaConsulta celda, DisparadorIntento disparador, string tipoError, DateTimeOffset fin) => new()
+    {
+        DiagnosticoId = celda.DiagnosticoId,
+        VehiculoId = celda.VehiculoId,
+        ConsultaId = celda.Id,
+        Fuente = celda.Fuente,
+        Servicio = ServicioConsulta.Intempo,
+        Disparador = disparador,
+        Inicio = fin.AddSeconds(-2),
+        Fin = fin,
+        Estado = ResultadoIntento.Error,
+        TipoError = tipoError,
+    };
 
     /// <summary>La celda de impuesto con solicitud posible y un trabajo publicado en <paramref name="publicado"/> que nadie atendió.</summary>
     private static async Task<(SolicitudImpuestoTests.Sembrado Sembrado, Guid Trabajo)> ImpuestoEnCursoAsync(

@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Download, FileSpreadsheet, Upload } from "lucide-react";
-import { DataTable, InlineAlert, usePaginacion } from "@flit/ui";
+import { Icono } from "@flit/ui/Icono";
+import { DataTable, InlineAlert, usePaginacion, VehicleLoader } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { useToast } from "@/components/Toast";
@@ -45,7 +45,7 @@ function Resultado({ id }: { id: string }) {
       toast.show(e instanceof Error ? e.message : "No se pudo descargar.", "error"),
     );
 
-  if (carga.estado === "loading") return <p className="text-sm opacity-60">Cargando resultado…</p>;
+  if (carga.estado === "loading") return <VehicleLoader label="Cargando resultado…" />;
   if (carga.estado === "error") return <InlineAlert tone="error">{carga.error}</InlineAlert>;
   if (!c) return null;
 
@@ -63,7 +63,7 @@ function Resultado({ id }: { id: string }) {
               Solo filas con error
             </button>
             <button type="button" className={controlCls(false)} onClick={descargarErrores}>
-              <Download className="h-3.5 w-3.5" aria-hidden />
+              <Icono nombre="nube-bajar" className="h-3.5 w-3.5" />
               Excel de errores
             </button>
           </>
@@ -145,7 +145,7 @@ function CargaPagos() {
         descripcion="Registra pagos de muchos comparendos con la plantilla de Excel (hasta 1.000 filas). Las filas válidas se registran y las que tienen error vuelven con su motivo."
         acciones={
           <button type="button" className={controlCls(false)} onClick={plantilla}>
-            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden />
+            <Icono nombre="reporte-detallado" className="h-3.5 w-3.5" />
             Descargar plantilla
           </button>
         }
@@ -162,10 +162,10 @@ function CargaPagos() {
               onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])}
             />
             <button type="button" className={BOTON_PRIMARIO_CLS} disabled={subiendo} onClick={() => input.current?.click()}>
-              <Upload className="h-3.5 w-3.5" aria-hidden />
+              <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
               {subiendo ? "Procesando…" : "Cargar Excel de pagos"}
             </button>
-            <span className="text-xs opacity-70">
+            <span className="text-xs text-muted-foreground">
               Columnas: tipo_pago (CC, PC o BC), placa, numero_comparendo, valor, fecha_pago. Un pago por comparendo; no hay anulación.
             </span>
           </div>

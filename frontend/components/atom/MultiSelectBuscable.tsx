@@ -7,7 +7,7 @@
 // directamente como chips conmutables, sin buscador.
 
 import { useId, useMemo, useState } from "react";
-import { Check, Search, X } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 
 export interface OpcionSeleccionable {
   id: string;
@@ -66,6 +66,8 @@ export function MultiSelectBuscable({
   textoError = "No se pudo cargar la lista.",
   errores = {},
   disabled = false,
+  listaClassName = "max-h-56",
+  esqueletoCls,
 }: {
   /** Prefijo de los `data-testid` y de los ids internos. */
   testId: string;
@@ -90,6 +92,10 @@ export function MultiSelectBuscable({
   /** Motivo del rechazo del servidor por opción (id → mensaje). */
   errores?: Record<string, string>;
   disabled?: boolean;
+  /** Alto máximo de la lista (clase Tailwind). Por defecto `max-h-56`. */
+  listaClassName?: string;
+  /** Si viene, al cargar se pinta un esqueleto con estas clases (alto estable) en vez del texto. */
+  esqueletoCls?: string;
 }) {
   const baseId = useId();
   const [consulta, setConsulta] = useState("");
@@ -142,6 +148,17 @@ export function MultiSelectBuscable({
   }
 
   if (loading) {
+    if (esqueletoCls) {
+      return (
+        <div
+          role="status"
+          data-testid={testId}
+          className={`animate-pulse rounded-xl border bg-secondary ${esqueletoCls}`}
+        >
+          <span className="sr-only">{textoCargando}</span>
+        </div>
+      );
+    }
     return (
       <p role="status" className="text-xs opacity-70" data-testid={testId}>
         {textoCargando}
@@ -187,7 +204,7 @@ export function MultiSelectBuscable({
                   onChange={() => alternar(o)}
                   aria-label={etiquetaAccesible(o)}
                 />
-                {activa ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                {activa ? <Icono nombre="check" className="h-3.5 w-3.5" /> : null}
                 <span className="text-flit-primary">{o.label}</span>
                 {o.detalle ? <span className="font-normal text-muted-foreground">· {o.detalle}</span> : null}
               </label>
@@ -238,7 +255,7 @@ export function MultiSelectBuscable({
                 aria-label={`Quitar ${s.label}`}
                 className="rounded-full p-0.5 hover:bg-black/5"
               >
-                <X className="h-3 w-3" aria-hidden="true" />
+                <Icono nombre="cerrar" className="h-3 w-3" />
               </button>
             </li>
           ))}
@@ -246,10 +263,7 @@ export function MultiSelectBuscable({
       ) : null}
 
       <div className="relative">
-        <Search
-          className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-60"
-          aria-hidden="true"
-        />
+        <Icono nombre="buscar" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 opacity-60" />
         <label htmlFor={`${baseId}-buscar`} className="sr-only">
           {buscarLabel}
         </label>
@@ -282,7 +296,7 @@ export function MultiSelectBuscable({
 
       <div
         id={listaId}
-        className="max-h-56 space-y-1 overflow-y-auto rounded-xl border bg-card p-2 dark:bg-card"
+        className={`${listaClassName} space-y-1 overflow-y-auto rounded-xl border bg-card p-2 dark:bg-card`}
         data-testid={`${testId}-lista`}
         role="group"
         aria-label={grupo}

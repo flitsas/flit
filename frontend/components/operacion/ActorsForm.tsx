@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { AlertTriangle, Info, Loader2, Search } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
 import { InlineAlert, INLINE_ALERT_TONES, type InlineAlertTone } from '@/components/atom/InlineAlert';
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
 import { Modal } from '@/components/atom/Modal';
@@ -81,6 +81,7 @@ import {
   validateOwnershipShares,
   withOwnershipFields,
 } from '@/lib/tramites/ownership-share';
+import { IconoAviso } from "@flit/ui/IconoAviso";
 
 export type ActorsModalidad = 'matricula_inicial' | 'traspaso';
 
@@ -202,17 +203,15 @@ export function isIdentityConsultationReady(
  * Documentos que puede declarar un actor. Es el ÚNICO control de la naturaleza de la persona:
  * NIT ⇒ jurídica (se consulta el RUES), cualquier otro ⇒ natural (se consulta el RUNT).
  *
- * <p>La tarjeta de identidad NO está: ninguno de los dos proveedores de conductor la consulta.
- * Verifik solo admite <c>CC · CE · PA · PPT</c> en <c>/v2/co/runt/conductor</c> (no existe un valor
- * para TI), y aunque Kyverum sí tiene el código <c>T</c>, nunca lo recibe porque el orquestador le
- * entrega el documento ya traducido al dialecto de Verifik — donde TI viaja como <c>PPT</c> y su
- * normalizador lo vuelve <c>P</c>, pasaporte. Ofrecerla solo servía para trabar el paso: la consulta
- * no encuentra a nadie y el gate de avance exige consulta exitosa. Si el negocio la pide, primero
- * hay que decidir qué se le manda a cada proveedor.</p>
+ * <p>HU #14642 — La tarjeta de identidad (TI) ahora está soportada: el backend mapea TI → TI y
+ * Kyverum la normaliza al código <c>T</c>. El orquestador ya no necesita traducirla al dialecto de
+ * Verifik como PPT; Kyverum es el proveedor que la resuelve correctamente.</p>
  */
 const DOC_OPTIONS: { value: ActorDocumentType; label: string }[] = [
   { value: 'CC', label: 'Cédula de ciudadanía (CC)' },
   { value: 'CE', label: 'Cédula de extranjería (CE)' },
+  // HU #14642 — Tarjeta de identidad: backend mapea TI→TI; Kyverum normaliza a T.
+  { value: 'TI', label: 'Tarjeta de identidad (TI)' },
   { value: 'NIT', label: 'NIT' },
   { value: 'PAS', label: 'Pasaporte (PAS)' },
   // HU #14499 / ADR-0082 — Permiso por Protección Temporal.
@@ -2452,7 +2451,8 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
           role="status"
           aria-live="polite"
         >
-          Actores guardados ✓
+          <IconoAviso tipo="ok" className="mr-1 inline-block h-3.5 w-3.5 align-text-bottom" />
+          Actores guardados
         </span>
       ) : (
         <span />
@@ -2650,7 +2650,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
               className="font-semibold mb-2 flex items-center gap-1.5 flex-wrap"
               style={cardTone('info').title}
             >
-              <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <IconoAviso tipo="info" className="h-3.5 w-3.5 shrink-0" />
               Empresa encontrada en RUES
               {originBadge(r.mode, 'RUES')}
             </p>
@@ -2913,7 +2913,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
               role="status"
             >
               <span className="flex items-center gap-2">
-                <span aria-hidden="true">{r.hasPendingFines ? '⚠' : '⊙'}</span>
+                <span aria-hidden="true" className="inline-flex">{r.hasPendingFines ? <IconoAviso tipo="alerta" className="h-4 w-4" /> : <IconoAviso tipo="ok" className="h-4 w-4" />}</span>
                 <span className="font-semibold">
                   {r.hasPendingFines
                     ? 'ALERTA: Comparendos / Multas Pendientes'
@@ -3125,6 +3125,8 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
               className="h-[42px] shrink-0 rounded-xl bg-flit-brand px-3 text-xs font-semibold text-white disabled:opacity-50"
               style={{ backgroundColor: WIZARD_BTN_SOLID, backgroundImage: 'none' }}
             >
+              {/* PDF: Autocompletar (varita) junto a los botones que traen los datos de la persona. */}
+              <Icono nombre="varita" className="mr-1.5 inline-block h-3.5 w-3.5 align-[-2px]" />
               {rlState.status === 'loading' ? 'Consultando…' : 'Consultar RUNT'}
             </button>
           )}
@@ -3180,7 +3182,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
           {/* Email — obligatorio en persona jurídica (HU #10688): el RL valida la identidad. */}
           <div>
             <label htmlFor={`${index}-rl-email`} className={WIZARD_LABEL}>
-              Correo electrónico <span style={{ color: 'var(--destructive)' }}>*</span>
+              Correo electrónico <span style={{ color: 'var(--destructive)' }}><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
             </label>
             <input
               id={`${index}-rl-email`}
@@ -3328,7 +3330,11 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
     const actor = actors[activeIndex];
     const errors = showErrors ? validation.byActor[activeIndex] : {};
     const runtState: LookupState = runt[activeIndex] ?? { status: 'idle' };
-    const docLocked = autoConsultRunt && !!actor.numeroDocumento.trim();
+    // HU #14655 — el candado del documento solo aplica al propietario ordinal 1 (inscrito /
+    // precargado RUNT). Un copropietario agregado (ordinal ≥ 2) debe poder digitar el documento
+    // completo; si se bloquea por "tiene dígitos", el primer carácter deja el input en solo lectura.
+    const docLocked =
+      autoConsultRunt && splitActiveOrdinal === 1 && !!actor.numeroDocumento.trim();
     const razonLocked = isRazonSocialLocked(actor, activeIndex);
     const ciudades = filterCiudades(actor.ciudad ?? '');
     const showCiudades = !!ciudadOpen[activeIndex] && ciudades.length > 0;
@@ -3474,7 +3480,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                       aria-busy="true"
                       className="mt-1 flex items-center gap-1.5 text-xs opacity-70"
                     >
-                      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                      <Icono nombre="girador" className="h-3.5 w-3.5 shrink-0 animate-spin" />
                       Cargando el documento del propietario…
                     </p>
                   )}
@@ -3485,7 +3491,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                       className="mt-1 flex items-center gap-1.5 text-xs"
                       style={{ color: 'var(--destructive)' }}
                     >
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <IconoAviso tipo="error" className="h-3.5 w-3.5 shrink-0" />
                       No se pudo cargar el documento del propietario. Escríbelo manualmente o{' '}
                       <button
                         type="button"
@@ -3507,6 +3513,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     style={{ backgroundColor: WIZARD_BTN_SOLID, backgroundImage: 'none' }}
                     aria-label="Consultar RUNT"
                   >
+                    <Icono nombre="varita" className="mr-1.5 inline-block h-3.5 w-3.5 align-[-2px]" />
                     {runtState.status === 'loading' ? 'Consultando…' : 'Consultar RUNT'}
                   </button>
                 )}
@@ -3593,7 +3600,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
             <div>
               <label htmlFor="comprador-nombre" className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                 {isJuridical(actor) ? 'Razón social' : 'Nombres y apellidos'}
-                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
                 id="comprador-nombre"
@@ -3645,7 +3652,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
             <div>
               <label htmlFor="comprador-email" className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                 Correo electrónico
-                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
                 id="comprador-email"
@@ -3670,7 +3677,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
             <div>
               <label htmlFor="comprador-telefono" className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                 Teléfono
-                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
                 id="comprador-telefono"
@@ -3700,7 +3707,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
             <div className={`relative ${showCiudades ? 'z-40' : ''}`}>
               <label htmlFor="comprador-ciudad" className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                 Ciudad
-                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
                 id="comprador-ciudad"
@@ -3730,7 +3737,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
               )}
               {showCiudades && (
                 <ul
-                  className="absolute left-0 right-0 top-full z-[100] mt-1 max-h-48 overflow-auto rounded-xl border bg-card shadow-lg"
+                  className="absolute left-0 right-0 top-full z-[100] mt-1 max-h-48 overflow-auto rounded-xl border bg-card shadow-[var(--kit-sombra)]"
                   style={{ borderColor: 'var(--border)' }}
                   aria-label="Sugerencias de ciudad"
                 >
@@ -3756,7 +3763,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
             <div>
               <label htmlFor="comprador-direccion" className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                 Dirección
-                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
                 id="comprador-direccion"
@@ -3867,17 +3874,23 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
             if (idxs.length === 0) return null;
             const activeOrdinal = Math.min(Math.max(activeTabByRol[rol] ?? 1, 1), idxs.length);
             const index = idxs[activeOrdinal - 1] ?? idxs[0];
-            return { actor: actors[index], index };
+            return { actor: actors[index], index, activeOrdinal };
           })
-          .filter((d): d is { actor: ProcedureActor; index: number } => d !== null)
-          .map(({ actor, index }) => {
+          .filter(
+            (d): d is { actor: ProcedureActor; index: number; activeOrdinal: number } => d !== null,
+          )
+          .map(({ actor, index, activeOrdinal }) => {
           const errors = showErrors ? validation.byActor[index] : {};
           const prefix = `actor-${actor.rol}`;
           const runtState: LookupState = runt[index] ?? { status: 'idle' };
           const razonLocked = isRazonSocialLocked(actor, index);
+          // HU #14655 — candado solo en el vendedor/propietario ordinal 1. Los copropietarios
+          // (ADR-0053, ordinal ≥ 2) comparten `rol === rolDelPropietario` pero deben poder digitar
+          // y consultar RUNT/RUES; bloquear por `numeroDocumento` no vacío congelaba el input.
           const docLocked =
             autoConsultRunt &&
             actor.rol === rolDelPropietario &&
+            activeOrdinal === 1 &&
             !!actor.numeroDocumento.trim();
           // Novedad nov.41 — este actor es el que recibe la precarga silenciosa del documento del
           // propietario (paso 1): el vendedor del traspaso, o el propietario inscrito allí donde no
@@ -4068,7 +4081,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     <div>
                       <label htmlFor={`${prefix}-numeroDoc`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                         Número de documento
-                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                       </label>
                       <input
                         id={`${prefix}-numeroDoc`}
@@ -4093,6 +4106,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                         className="flex h-[42px] shrink-0 items-center justify-center rounded-xl bg-flit-brand px-5 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                         style={{ backgroundColor: WIZARD_BTN_SOLID, backgroundImage: 'none' }}
                       >
+                        <Icono nombre="varita" className="mr-1.5 inline-block h-3.5 w-3.5 align-[-2px]" />
                         {runtState.status === 'loading'
                           ? 'Consultando…'
                           : isJuridical(actor) ? 'Consultar RUES' : 'Consultar RUNT'}
@@ -4111,7 +4125,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                   <div className="sm:max-w-md">
                     <label htmlFor={`${prefix}-numeroDoc`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                       {isJuridical(actor) ? 'NIT' : 'Número de documento'}
-                      <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                      <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                     </label>
                     <input
                       id={`${prefix}-numeroDoc`}
@@ -4144,7 +4158,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                         aria-busy="true"
                         className="mt-1 flex items-center gap-1.5 text-xs opacity-70"
                       >
-                        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />
+                        <Icono nombre="girador" className="h-3.5 w-3.5 shrink-0 animate-spin" />
                         Cargando el documento del propietario…
                       </p>
                     )}
@@ -4155,7 +4169,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                         className="mt-1 flex items-center gap-1.5 text-xs"
                         style={{ color: 'var(--destructive)' }}
                       >
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <IconoAviso tipo="error" className="h-3.5 w-3.5 shrink-0" />
                         No se pudo cargar el documento del propietario. Escríbelo manualmente o{' '}
                         <button
                           type="button"
@@ -4175,6 +4189,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                         className="mt-2 rounded-xl bg-flit-brand px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
                         style={{ backgroundColor: WIZARD_BTN_SOLID, backgroundImage: 'none' }}
                       >
+                        <Icono nombre="varita" className="mr-1.5 inline-block h-3.5 w-3.5 align-[-2px]" />
                         {runtState.status === 'loading'
                           ? 'Consultando…'
                           : isJuridical(actor) ? 'Consultar RUES' : 'Consultar RUNT'}
@@ -4197,7 +4212,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                 <div>
                   <label htmlFor={`${prefix}-nombre`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                     {isJuridical(actor) ? 'Razón social' : 'Nombres y apellidos'}
-                    <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                    <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                   </label>
                   <input
                     id={`${prefix}-nombre`}
@@ -4248,7 +4263,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     <div>
                       <label htmlFor={`${prefix}-email`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                         Correo electrónico
-                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                       </label>
                       <input
                         id={`${prefix}-email`}
@@ -4272,7 +4287,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     <div>
                       <label htmlFor={`${prefix}-telefono`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                         Teléfono
-                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                       </label>
                       <input
                         id={`${prefix}-telefono`}
@@ -4302,7 +4317,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     <div className={`relative ${showCiudadSuggestions ? 'z-40' : ''}`}>
                       <label htmlFor={`${prefix}-ciudad`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                         Ciudad
-                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                       </label>
                       <input
                         id={`${prefix}-ciudad`}
@@ -4334,7 +4349,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                       )}
                       {showCiudadSuggestions && (
                         <ul
-                          className="absolute left-0 right-0 top-full z-[100] mt-1 max-h-48 overflow-auto rounded-xl border bg-card shadow-lg"
+                          className="absolute left-0 right-0 top-full z-[100] mt-1 max-h-48 overflow-auto rounded-xl border bg-card shadow-[var(--kit-sombra)]"
                           style={{ borderColor: 'var(--border)' }}
                           aria-label="Sugerencias de ciudad"
                         >
@@ -4361,7 +4376,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                     <div>
                       <label htmlFor={`${prefix}-direccion`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                         Dirección
-                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio">*</span>
+                        <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                       </label>
                       <input
                         id={`${prefix}-direccion`}
@@ -4470,7 +4485,7 @@ function EmailReenvioConfirmModal({
       open
       onClose={onCancel}
       title="Reenviar validación de identidad"
-      icon={AlertTriangle}
+      icono="alerta"
       iconBg="var(--color-flit-alert)"
       size="sm"
     >
@@ -4527,7 +4542,7 @@ function RlSwitchConfirmModal({
       open
       onClose={onCancel}
       title="Cambiar representante legal"
-      icon={AlertTriangle}
+      icono="alerta"
       iconBg="var(--color-flit-alert)"
       size="sm"
     >

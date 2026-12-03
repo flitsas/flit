@@ -647,6 +647,37 @@ public sealed class BiometricaHandlerTests
     }
 
     [Fact]
+    public async Task Simular_ValidacionManualPendiente_NoLaAprueba()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant);
+        instance.Actors.Add(Actor(tenant, "comprador"));
+        instance.BiometricValidations.Add(new ProcedureInstanceBiometricValidation
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenant,
+            ProcedureInstanceId = id,
+            PartyRole = "comprador",
+            Provider = BiometricProviders.Manual,
+            Status = BiometricEstados.PendienteRevisionManual,
+        });
+        _repo.GetByIdWithBiometricsAndActorsAsync(id, tenant, ct).Returns(instance);
+
+        var (result, error) = await _simular.HandleAsync(id, tenant, parte: "comprador", ct: ct);
+
+        error.Should().Be("validacion_manual");
+        result.Should().BeNull();
+        var validacion = instance.BiometricValidations.Should().ContainSingle().Subject;
+        validacion.Status.Should().Be(BiometricEstados.PendienteRevisionManual);
+        validacion.Provider.Should().Be(BiometricProviders.Manual);
+        validacion.ValidatedAt.Should().BeNull();
+        validacion.ApprovalOrigin.Should().BeNull();
+        await _repo.DidNotReceive().SaveChangesAsync(ct);
+    }
+
+    [Fact]
     public async Task Simular_NoActor_ReturnsActorRequerido()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -1045,6 +1076,21 @@ public sealed class BiometricaHandlerTests
             Arg.Any<TenantScope>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<BiometricValidationListFilter?>(), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("enviado,en_proceso", true)]
+    [InlineData(" enviado , en_proceso ", true)]
+    [InlineData("aprobado", true)]
+    [InlineData("enviado,foo", false)]
+    [InlineData(",", false)]
+    public void Validate_EstadoAceptaVariosSeparadosPorComa(string estado, bool valido)
+    {
+        // La franja de Identidad filtra «En proceso» con enviado + en_proceso en un solo parámetro.
+        var error = new TenantBiometricValidationListQuery(Status: estado).Validate();
+
+        if (valido) error.Should().BeNull();
+        else error.Should().Contain("estado inválido");
+    }
+
     [Fact]
     public async Task ListTenant_ScoreMinGreaterThanMax_ReturnsValidationError()
     {
@@ -1158,5 +1204,54 @@ public sealed class BiometricaHandlerTests
         error.Should().BeNull();
         result!.Validations.Should().ContainSingle();
         result.Validations[0].RejectionReason.Should().Be("La verificación del documento no fue exitosa.");
+    }
+
+    [Fact]
+    public async Task Bug14634_RechazoManual_HomologaElMotivoEnVezDelGenerico()
+    {
+        // Antes de este fix, un rechazo manual (Detail/ProviderPayload vacíos, ninguno trae "motivo" ni
+        // "subject_motivo") caía siempre al texto genérico del final de ExtractMotivoRechazo, ignorando
+        // RejectionReasonCode (la lista cerrada, HU #13299) — en TODAS las pantallas que leen RejectionReason
+        // (no solo en el tracking del trámite).
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = Guid.NewGuid();
+        var handler = new ListTenantBiometricValidationsHandler(_repo);
+        var manual = TenantVal(tenant, BiometricEstados.Rechazado, provider: BiometricProviders.Manual);
+        manual.RejectionReasonCode = "documento_ilegible_o_incompleto";
+
+        _repo.ListBiometricValidationsByTenantAsync(OnlyTenant(tenant), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<BiometricValidationListFilter?>(), Arg.Any<DateTimeOffset>(), ct)
+            .Returns(new List<ProcedureInstanceBiometricValidation> { manual });
+        _repo.CountBiometricValidationsByEstadoAsync(OnlyTenant(tenant), Arg.Any<BiometricValidationListFilter?>(), Arg.Any<DateTimeOffset>(), ct)
+            .Returns(new Dictionary<string, int>());
+
+        var (result, error) = await handler.HandleAsync(tenant, new TenantBiometricValidationListQuery(), ct);
+
+        error.Should().BeNull();
+        result!.Validations.Should().ContainSingle()
+            .Which.RejectionReason.Should().Be("Documento ilegible o incompleto")
+            .And.NotBe("No se pudo verificar la identidad con las imágenes recibidas.");
+    }
+
+    [Fact]
+    public async Task Bug14634_RechazoManual_SinCodigoReconocido_SigueCayendoAlGenerico()
+    {
+        // Un código fuera de la lista cerrada (dato corrupto/migrado) no inventa una etiqueta: sigue el
+        // camino existente (mock/Kyverum/genérico), nunca expone el código crudo.
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = Guid.NewGuid();
+        var handler = new ListTenantBiometricValidationsHandler(_repo);
+        var manual = TenantVal(tenant, BiometricEstados.Rechazado, provider: BiometricProviders.Manual);
+        manual.RejectionReasonCode = "codigo_no_reconocido";
+
+        _repo.ListBiometricValidationsByTenantAsync(OnlyTenant(tenant), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<BiometricValidationListFilter?>(), Arg.Any<DateTimeOffset>(), ct)
+            .Returns(new List<ProcedureInstanceBiometricValidation> { manual });
+        _repo.CountBiometricValidationsByEstadoAsync(OnlyTenant(tenant), Arg.Any<BiometricValidationListFilter?>(), Arg.Any<DateTimeOffset>(), ct)
+            .Returns(new Dictionary<string, int>());
+
+        var (result, error) = await handler.HandleAsync(tenant, new TenantBiometricValidationListQuery(), ct);
+
+        error.Should().BeNull();
+        result!.Validations.Should().ContainSingle()
+            .Which.RejectionReason.Should().Be("No se pudo verificar la identidad con las imágenes recibidas.");
     }
 }

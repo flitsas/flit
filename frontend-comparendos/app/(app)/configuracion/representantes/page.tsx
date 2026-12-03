@@ -1,14 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Plus, Upload } from "lucide-react";
-import { DataTable, InlineAlert, Modal, StatusBadge, activeTone } from "@flit/ui";
+import { Icono } from "@flit/ui/Icono";
+import { DataTable, InlineAlert, Modal, StatusBadge, activeTone, EstadoVacio } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { SelectorEmpresa } from "@/components/SelectorEmpresa";
 import { useToast } from "@/components/Toast";
 import { Interruptor } from "@/components/ui/Interruptor";
-import { BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
+import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
 import { formatoFecha } from "@/lib/format/date";
 import { P } from "@/lib/nav";
@@ -92,11 +92,11 @@ function SubirDocumento({ rl, doc, onSubido }: { rl: Representante; doc: (typeof
             Ver
           </button>
         ) : (
-          <span className="text-[11px] opacity-60">Sin cargar</span>
+          <span className="text-xs text-muted-foreground">Sin cargar</span>
         )}
         <input ref={input} type="file" accept={doc.acepta} className="hidden" onChange={(e) => e.target.files?.[0] && subir(e.target.files[0])} />
         <button type="button" className={controlCls(false)} disabled={ocupado} onClick={() => input.current?.click()}>
-          <Upload className="h-3.5 w-3.5" aria-hidden />
+          <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
           {ocupado ? "Cargando…" : archivoId ? "Reemplazar" : "Cargar"}
         </button>
       </div>
@@ -130,7 +130,7 @@ function Formulario({ rl, nits, onCerrar, onGuardado }: { rl: Representante | nu
   };
 
   return (
-    <Modal
+    <Modal icono="firma"
       open
       onClose={onCerrar}
       busy={ocupado}
@@ -200,7 +200,7 @@ function Formulario({ rl, nits, onCerrar, onGuardado }: { rl: Representante | nu
         </label>
         <label className={ETIQUETA_CLS}>
           Expedición del certificado
-          <input className={INPUT_CLS} type="date" value={f.fechaExpedicionCertificado} onChange={(e) => setF({ ...f, fechaExpedicionCertificado: e.target.value })} />
+          <input className={FECHA_CLS} type="date" value={f.fechaExpedicionCertificado} onChange={(e) => setF({ ...f, fechaExpedicionCertificado: e.target.value })} />
         </label>
         <Interruptor activo={f.permisoEnvioDp} onCambio={(v) => setF({ ...f, permisoEnvioDp: v })} etiqueta="Firma derechos de petición" />
         <Interruptor activo={f.permisoCambioContraventor} onCambio={(v) => setF({ ...f, permisoCambioContraventor: v })} etiqueta="Firma cambios de contraventor" />
@@ -234,7 +234,7 @@ export default function Representantes() {
           acciones={
             puedeGestionar && (
               <button type="button" className={BOTON_PRIMARIO_CLS} onClick={() => setEditar("nuevo")}>
-                <Plus className="h-3.5 w-3.5" aria-hidden />
+                <Icono nombre="mas" className="h-3.5 w-3.5" />
                 Nuevo representante
               </button>
             )
@@ -242,7 +242,7 @@ export default function Representantes() {
         />
         {esSuper && <SelectorEmpresa valor={empresa} onCambio={setEmpresa} />}
         {clave === null ? (
-          <p className="text-sm opacity-70">Elige una empresa para ver sus representantes.</p>
+          <EstadoVacio titulo="Elige una empresa" mensaje="Elige una empresa para ver sus representantes." />
         ) : (
           <DataTable
             ariaLabel="Representantes legales"
@@ -305,7 +305,7 @@ export default function Representantes() {
           />
         )}
         {rlDocumentos && (
-          <Modal open onClose={() => setDocumentos(null)} title={`Documentos de ${rlDocumentos.nombres}`} size="md">
+          <Modal icono="documento" open onClose={() => setDocumentos(null)} title={`Documentos de ${rlDocumentos.nombres}`} size="md">
             <div className="flex flex-col gap-2">
               {DOCUMENTOS.map((d) =>
                 puedeGestionar ? (
@@ -317,7 +317,7 @@ export default function Representantes() {
                   </div>
                 ),
               )}
-              <p className="text-[11px] opacity-70">La firma se recomienda en PNG con fondo transparente. PDF, JPG o PNG de hasta 10 MB para los demás.</p>
+              <p className="text-xs text-muted-foreground">La firma se recomienda en PNG con fondo transparente. PDF, JPG o PNG de hasta 10 MB para los demás.</p>
             </div>
           </Modal>
         )}

@@ -8,7 +8,7 @@
 -- Portadas: documento/nombre/apellido/email/teléfono de seller/buyer/lessee, formato de
 -- representante legal y mandante principal, selling_date/selling_price, e integridad de adjuntos.
 -- TODO(ICT-SP-FIELDS): pendiente el requisito ESTRICTO de rep legal por tipo de actor (NIT ⇒
--- obligatorio), related_company_* y el bloque de limitations_* (gravámenes) de v1.
+-- obligatorio) y el bloque de limitations_* (gravámenes) de v1.
 -- =============================================================================
 
 -- Índice PARCIAL de apoyo al drenado batcheado: solo indexa las filas PENDIENTES de validación de
@@ -73,13 +73,15 @@ BEGIN
                     OR plate ~* '^[A-Z]{2}\d{6}$' OR plate ~* '^[A-Z]{1}\d{5}$' OR plate ~* '^\d{3}[A-Z]{3}$');
         END IF;
 
-        IF rec.transaction_type IN (1, 2) THEN
-            UPDATE ict.external_integration_master eim
-            SET business_comments_validation = business_comments_validation || ' traffic_secretary_code no es valido o no esta activo;'
-            WHERE eim.id = rec.id_master AND eim.traffic_secretary_code <> ''
-              AND NOT EXISTS (SELECT 1 FROM catalogs.transit_offices ts
-                              WHERE ts.code = eim.traffic_secretary_code AND ts.is_active = true);
+        -- Organismo de tránsito (traffic_secretary_code): se valida en TODOS los tipos cuando llega no vacío.
+        -- En traspaso (3, 4) el código es opcional: si no llega, core-api deriva el OT del RUNT.
+        UPDATE ict.external_integration_master eim
+        SET business_comments_validation = business_comments_validation || ' traffic_secretary_code no es valido o no esta activo;'
+        WHERE eim.id = rec.id_master AND eim.traffic_secretary_code <> ''
+          AND NOT EXISTS (SELECT 1 FROM catalogs.transit_offices ts
+                          WHERE ts.code = eim.traffic_secretary_code AND ts.is_active = true);
 
+        IF rec.transaction_type IN (1, 2) THEN
             UPDATE ict.external_integration_master
             SET business_comments_validation = business_comments_validation || ' vin tiene caracteres no validos;'
             WHERE id = rec.id_master AND length(COALESCE(vin, '')) NOT BETWEEN 16 AND 18;
@@ -212,6 +214,23 @@ BEGIN
             WHERE id = rec.id_master AND selling_price <= 0;
         END IF;
 
+        -- Compañía relacionada (HU #14600, v1 #78/#79): solo se valida si viene el documento.
+        UPDATE ict.external_integration_master
+        SET business_comments_validation = business_comments_validation || ' related_company_company_document invalido;'
+        WHERE id = rec.id_master
+          AND length(TRIM(COALESCE(related_company_document, ''))) > 0
+          AND TRIM(related_company_document) !~ '^\d{6,11}$';
+
+        UPDATE ict.external_integration_master
+        SET business_comments_validation = business_comments_validation || ' related_company_company_name no debe estar vacio;'
+        WHERE id = rec.id_master
+          AND length(TRIM(COALESCE(related_company_document, ''))) > 0
+          AND length(TRIM(COALESCE(related_company_name, ''))) = 0;
+
+        -- Transformaciones (v1 #85): NO se validan aquí. El código fuera del catálogo se rechaza al registrar
+        -- (RegisterTransformationInputValidator, HU #14600): la FK fk_eimtt_type impide que llegue a la tabla
+        -- puente, así que una regla en este SP nunca se dispararía. No se porta v1 #86 (estaba invertida).
+
         -- ===== Sección Integración =====
         UPDATE ict.external_integration_master eim
         SET business_comments_validation = business_comments_validation || ' company_manager_document no corresponde a la compania;'
@@ -272,28 +291,48 @@ BEGIN
                 SET business_comments_validation = business_comments_validation || ' Ya existe un tramite activo para el VIN;'
                 WHERE id = rec.id_master;
             END IF;
-
-            -- Secretaría habilitada para la compañía (grant positivo v2, HU #12517).
-            -- Si el código existe y está activo en catálogo (bloque de tipos 1/2 más arriba) pero no hay
-            -- grant is_enabled para el tenant del lote, es novedad distinta a "no es valido o no esta activo".
-            UPDATE ict.external_integration_master eim
-            SET business_comments_validation = business_comments_validation
-                || ' traffic_secretary_code no esta habilitado para la compania;'
-            WHERE eim.id = rec.id_master
-              AND eim.traffic_secretary_code <> ''
-              AND EXISTS (
-                    SELECT 1 FROM catalogs.transit_offices ts
-                    WHERE ts.code = eim.traffic_secretary_code AND ts.is_active = true)
-              AND NOT EXISTS (
-                    SELECT 1
-                    FROM catalogs.transit_offices ts
-                    JOIN admin.tenant_transit_office_grants g
-                      ON g.transit_office_id = ts.id
-                     AND g.tenant_id = rec.tenant_id
-                     AND g.is_enabled = true
-                    WHERE ts.code = eim.traffic_secretary_code
-                      AND ts.is_active = true);
         END IF;
+
+        -- Secretaría habilitada para la compañía (grant positivo v2, HU #12517), en TODOS los tipos cuando
+        -- el código llega no vacío. Si el código existe y está activo en catálogo (bloque de arriba) pero no
+        -- hay grant is_enabled para el tenant del lote, es novedad distinta a "no es valido o no esta activo".
+        UPDATE ict.external_integration_master eim
+        SET business_comments_validation = business_comments_validation
+            || ' traffic_secretary_code no esta habilitado para la compania;'
+        WHERE eim.id = rec.id_master
+          AND eim.traffic_secretary_code <> ''
+          AND EXISTS (
+                SELECT 1 FROM catalogs.transit_offices ts
+                WHERE ts.code = eim.traffic_secretary_code AND ts.is_active = true)
+          AND NOT EXISTS (
+                SELECT 1
+                FROM catalogs.transit_offices ts
+                JOIN admin.tenant_transit_office_grants g
+                  ON g.transit_office_id = ts.id
+                 AND g.tenant_id = rec.tenant_id
+                 AND g.is_enabled = true
+                WHERE ts.code = eim.traffic_secretary_code
+                  AND ts.is_active = true);
+
+        -- Estado operativo del organismo (misma lógica que core-api OtOperabilityGate): oficina activa en
+        -- catálogo + perfil OT (admin.transit_office_profiles) + tenant del OT activo (identity.tenants).
+        -- Solo si el código existe y está activo en catálogo (si no, ya hay otra novedad).
+        UPDATE ict.external_integration_master eim
+        SET business_comments_validation = business_comments_validation
+            || ' traffic_secretary_code corresponde a un organismo de transito que no esta operativo;'
+        WHERE eim.id = rec.id_master
+          AND eim.traffic_secretary_code <> ''
+          AND EXISTS (
+                SELECT 1 FROM catalogs.transit_offices ts
+                WHERE ts.code = eim.traffic_secretary_code AND ts.is_active = true)
+          AND NOT EXISTS (
+                SELECT 1
+                FROM catalogs.transit_offices ts
+                JOIN admin.transit_office_profiles p ON p.transit_office_id = ts.id
+                JOIN identity.tenants t ON t.id = p.tenant_id AND t.is_active = true
+                WHERE ts.code = eim.traffic_secretary_code
+                  AND ts.is_active = true);
+
 
         -- Organismo por código (Bug #13109, punto 1): el id que resuelve traffic_secretary_code con el
         -- mismo criterio que la validación de arriba (activo en catálogo + grant is_enabled del tenant) queda

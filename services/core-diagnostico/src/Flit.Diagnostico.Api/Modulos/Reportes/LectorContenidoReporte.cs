@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
@@ -11,7 +12,9 @@ using Flit.Diagnostico.Domain.Catalogos;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Diagnosticos;
 using Flit.Diagnostico.Domain.Personas;
+using Flit.Diagnostico.Domain.Vehiculos;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Flit.Diagnostico.Api.Modulos.Reportes;
 
@@ -36,19 +39,24 @@ namespace Flit.Diagnostico.Api.Modulos.Reportes;
 /// <remarks>
 /// Detalle del RUNT (PDF v2, ajuste 2026-10-27): solo en el contenido del vehículo (PDF y ZIP), con la respuesta completa de la
 /// fuente de la celda RUNT COMPLETADO, descifrada en memoria con <see cref="IProtectorRespuestaFuente"/> y proyectada por
-/// <see cref="LectorDetalleRunt"/> (acreedores persona natural sin nombre y enmascarados). El contenido del lote (Excel) no la lee.
+/// <see cref="LectorDetalleRunt"/> (acreedores persona natural sin nombre y enmascarados).
+/// <para>
+/// Excel del lote v4 (HU #14752, D3; ADR-0076 enmienda 2026-11-27): SOLO en <see cref="LoteAsync(CabeceraDiagnostico, string?, CancellationToken)"/>
+/// se descifran en memoria el documento del propietario y del locatario del RUNT (columnas de <see cref="VehiculoDiagnostico"/>) y la
+/// respuesta de la celda RUNT (<see cref="DatosRuntExcel"/>, con el nombre del locatario): van a <see cref="VehiculoReporte.Excel"/>, fuera
+/// de la huella. Un documento que no se puede descifrar deja la celda vacía y se registra sin valores (<see cref="Catalogo.LogReportes.NoDescifradoExcel"/>, SP-7).
+/// El PDF y el ZIP no cambian.
+/// </para>
 /// </remarks>
 internal sealed class LectorContenidoReporte(
     DiagnosticoDb db, IProtectorDocumentoPersona protector, IProtectorRespuestaFuente protectorRespuesta, IResolutorNombresUsuario nombres,
-    ICatalogoTiposTramite catalogo)
+    ICatalogoTiposTramite catalogo, IOptions<Trabajos.OpcionesRedaccion> redaccion,
+    ILogger<LectorContenidoReporte> logger)
 {
     /// <summary>Texto de cada motivo de N/A (los mismos del detalle de celda de la interfaz).</summary>
-    public static readonly IReadOnlyDictionary<MotivoNa, string> TextoMotivoNa = new Dictionary<MotivoNa, string>
-    {
-        [MotivoNa.ServicioPublico] = "El vehículo es de servicio público: esta consulta no aplica.",
-        [MotivoNa.DepartamentoNoSoportado] = "El departamento del vehículo todavía no está soportado.",
-        [MotivoNa.SinDocumentoLocatario] = "El vehículo está sin el documento del locatario: no hay a quién consultar.",
-    };
+    /// <remarks>Sale de <see cref="RotulosDiagnostico.MotivosNa"/> (punto 5): el mismo texto de <c>motivo_na_etiqueta</c> en la API.</remarks>
+    public static readonly IReadOnlyDictionary<MotivoNa, string> TextoMotivoNa =
+        Enum.GetValues<MotivoNa>().ToDictionary(m => m, RotulosDiagnostico.DeMotivoNa);
 
     /// <summary>El contenido del vehículo para la compañía del token, con su visibilidad y la empresa del claim.</summary>
     public async Task<ContenidoReporteVehiculo> VehiculoAsync(UsuarioActual usuario, Guid diagnosticoId, Guid vehiculoId, CancellationToken ct)
@@ -109,16 +117,31 @@ internal sealed class LectorContenidoReporte(
 
     /// <summary>
     /// El dictamen vigente del vehículo, si existe. Sin fila no hay claves de dictamen. Solo veredicto, estado y los textos de
-    /// los alertamientos: ni documentos ni nombres.
+    /// los alertamientos: ni documentos ni nombres. HU-3: con el estado de cola de <see cref="Trabajos.RedactorEnCola.EnCola"/>
+    /// (la misma regla de <c>redaccion_en_cola</c>), calculado sobre la misma fila.
     /// </summary>
     private async Task<DictamenEnHuella?> DictamenVigenteAsync(CabeceraDiagnostico cabecera, Guid vehiculoId, CancellationToken ct)
     {
         var fila = await db.Set<DictamenVehiculo>().AsNoTracking()
             .Where(d => d.VehiculoId == vehiculoId && d.TenantId == cabecera.TenantId && d.Vigente)
-            .Select(d => new { d.Veredicto, d.EstadoRedaccion, d.Alertamientos })
+            .Select(d => new
+            {
+                d.Veredicto,
+                d.EstadoRedaccion,
+                d.Alertamientos,
+                d.Version,
+                Ajustado = d.AjusteMotivo != null,
+                d.OverrideEn,
+                d.RedaccionDisponibleDesde,
+            })
             .SingleOrDefaultAsync(ct)
             .ConfigureAwait(false);
-        return fila is null ? null : new DictamenEnHuella(fila.Veredicto, fila.EstadoRedaccion, ContenidoReporteVehiculo.TextoDeAlertamientos(fila.Alertamientos));
+        return fila is null
+            ? null
+            : new DictamenEnHuella(
+                fila.Veredicto, fila.EstadoRedaccion, ContenidoReporteVehiculo.TextoDeAlertamientos(fila.Alertamientos), fila.Version,
+                fila.Ajustado ? fila.OverrideEn : null,
+                Trabajos.RedactorEnCola.EnCola(fila.EstadoRedaccion, fila.RedaccionDisponibleDesde, redaccion.Value));
     }
 
     /// <summary>El contenido del lote para la compañía del token, con su visibilidad y la empresa del claim.</summary>
@@ -137,19 +160,98 @@ internal sealed class LectorContenidoReporte(
         var vehiculosDelLote = db.Set<VehiculoDiagnostico>().AsNoTracking().Where(v => v.DiagnosticoId == cabecera.Id && v.TenantId == cabecera.TenantId);
         var vehiculos = await vehiculosDelLote
             .OrderBy(v => v.Orden)
-            .Select(v => new IdentificacionLeida(v.Id, v.Orden, v.IdentificadorNorm, v.TipoIdentificador, v.Placa, v.Vin))
+            .Select(v => new
+            {
+                Identificacion = new IdentificacionLeida(v.Id, v.Orden, v.IdentificadorNorm, v.TipoIdentificador, v.Placa, v.Vin),
+                v.PropietarioDeclaradoDocTipo,
+                v.PropietarioDeclaradoDocCifrado,
+                v.CambioPropietario,
+                v.PropietarioDocTipo,
+                v.PropietarioDocCifrado,
+                v.LocatarioDocTipo,
+                v.LocatarioDocCifrado,
+                v.LocatarioDocOrigen,
+            })
             .ToListAsync(ct).ConfigureAwait(false);
         var celdas = (await Celdas(cabecera, null).ToListAsync(ct).ConfigureAwait(false)).ToLookup(c => c.VehiculoId);
+        // HU #14582 (§1.3, schema.md §2): las personas históricas DECLARADO_CLIENTE no se pintan como locatario en el Excel.
         var personas = (await db.Set<PersonaVehiculo>().AsNoTracking()
                 .Where(p => p.TenantId == cabecera.TenantId && vehiculosDelLote.Any(v => v.Id == p.VehiculoId))
+                .Where(p => !(p.Rol == RolPersona.Locatario && p.Origen == OrigenDocumento.DeclaradoCliente))
                 .OrderBy(p => p.Rol).ThenBy(p => p.Orden)
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(p => p.VehiculoId);
         var encabezado = await EncabezadoAsync(cabecera, empresa, ct).ConfigureAwait(false);
+        var conRunt = Alcance.Agrupar(cabecera.Alcance).Fuentes.Contains(Fuente.Runt);
 
-        return new ContenidoReporteLote(encabezado, [.. vehiculos.Select(v => new VehiculoReporte(
-            v.Id, v.Orden, v.Identificador, CodigosDeEnum.Codigo(v.Tipo), v.Placa, v.Vin,
-            Secciones(cabecera, [.. celdas[v.Id]], [.. personas[v.Id]])))]);
+        return new ContenidoReporteLote(encabezado, [.. vehiculos.Select(f =>
+        {
+            var v = f.Identificacion;
+            // El declarado se descifra solo para enmascararlo (como las personas): el Excel no lo lleva en claro (no está en D3).
+            var declarado = f.PropietarioDeclaradoDocTipo is { } tipo && f.PropietarioDeclaradoDocCifrado is { } cifrado
+                ? $"{tipo} {EnmascaradorDocumento.EnmascararCifrado(protector, cifrado)}"
+                : null;
+            // HU #14752 (D3, SP-1): el locatario solo si lo informó el RUNT (el declarado por el cliente no sale, como en las personas).
+            var delProveedor = f.LocatarioDocOrigen == OrigenDocumento.Proveedor;
+            var runtCompletado = conRunt ? celdas[v.Id].FirstOrDefault(c => c.Fuente == Fuente.Runt && c.Estado == EstadoCelda.Completado) : null;
+            var runt = runtCompletado is null ? null
+                : LectorDetalleRunt.LeerRespuesta(protectorRespuesta, runtCompletado.Cifrada) is { } respuesta ? ProyectarParaExcel(respuesta, v.Id) : null;
+            var locatarioTipo = delProveedor ? f.LocatarioDocTipo : null;
+            var locatarioNumero = delProveedor ? DescifrarParaExcel(f.LocatarioDocCifrado, v.Id, RolLocatario) : null;
+            var excel = new DatosExcelVehiculo(
+                f.PropietarioDocTipo, conRunt ? DescifrarParaExcel(f.PropietarioDocCifrado, v.Id, RolPropietario) : null, locatarioTipo, locatarioNumero,
+                DatosExcelVehiculo.NombreDelLocatario(runt, locatarioTipo, locatarioNumero), runt, RuntSinDetalle: runtCompletado is not null && runt is null);
+            return new VehiculoReporte(
+                v.Id, v.Orden, v.Identificador, CodigosDeEnum.Codigo(v.Tipo), v.Placa, v.Vin,
+                Secciones(cabecera, [.. celdas[v.Id]], [.. personas[v.Id]]), declarado, f.CambioPropietario, excel);
+        })]);
+    }
+
+    private const string RolPropietario = "PROPIETARIO";
+
+    /// <summary>
+    /// La proyección del RUNT para el Excel del lote (por defecto <see cref="DatosRuntExcel.Desde"/>). Solo los tests la reemplazan, para
+    /// probar una respuesta legible cuya proyección falla.
+    /// </summary>
+    internal Func<Flit.Consultas.Grpc.V1.ConsultarVehiculoIntempoResponse, DatosRuntExcel?> ProyectarRuntExcel { get; set; } = DatosRuntExcel.Desde;
+
+    /// <summary>
+    /// HU #14752 (revisión del carril): un fallo al proyectar una respuesta legible no tumba el Excel. Queda sin detalle (null, así que
+    /// <see cref="DatosExcelVehiculo.RuntSinDetalle"/> sale true y la hoja «Diagnóstico» lleva el aviso D4) y se registra solo el tipo de
+    /// la excepción (SP-7). La cancelación se propaga.
+    /// </summary>
+    private DatosRuntExcel? ProyectarParaExcel(Flit.Consultas.Grpc.V1.ConsultarVehiculoIntempoResponse respuesta, Guid vehiculoId)
+    {
+        try
+        {
+            return ProyectarRuntExcel(respuesta);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Catalogo.LogReportes.RuntNoProyectableExcel(logger, vehiculoId, ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private const string RolLocatario = "LOCATARIO";
+
+    /// <summary>
+    /// HU #14752 (SP-1, SP-7): el documento en claro, solo para el Excel del lote; null sin documento o si no se puede descifrar (la celda
+    /// sale vacía). El fallo se registra con el vehículo, el rol y el tipo de la excepción: nunca el valor ni el mensaje.
+    /// </summary>
+    private string? DescifrarParaExcel(byte[]? cifrado, Guid vehiculoId, string rol)
+    {
+        if (cifrado is null)
+            return null;
+        try
+        {
+            return protector.Desproteger(cifrado);
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException or InvalidOperationException)
+        {
+            Catalogo.LogReportes.NoDescifradoExcel(logger, vehiculoId, rol, ex.GetType().Name);
+            return null;
+        }
     }
 
     /// <summary>La cabecera debe existir en la empresa del contexto: una de otra compañía pasada a mano no se lee (404).</summary>

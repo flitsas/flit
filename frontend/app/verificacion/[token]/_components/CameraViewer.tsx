@@ -2,7 +2,7 @@
 
 import { BRAND_BTN } from "@/lib/captura-manual/styles";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CameraOff, Loader2, RefreshCw } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import {
   MAX_INTENTOS,
   RESULTADO_VERIFICADA,
@@ -17,6 +17,8 @@ import {
 import { useLiveCamera, type CameraFacing } from "@/lib/captura-manual/useLiveCamera";
 import { CROP_PADDING, DOC_FRAME, GUIDANCE_HINT, frameRectInVideo } from "@/lib/captura-manual/documentDetection";
 import { useDocumentAutoCapture } from "@/lib/captura-manual/useDocumentAutoCapture";
+import { IconoAviso } from "@flit/ui/IconoAviso";
+
 
 /** Validación de la foto en el dispositivo (Feature #14307). Sin esta propiedad el visor no valida. */
 export interface ValidacionVisor {
@@ -186,14 +188,14 @@ export function CameraViewer({
         <img ref={previewRef} alt="Vista previa de la foto capturada" className="block h-auto w-full rounded-2xl bg-slate-900" />
         {revisando ? (
           <p role="status" className="flex items-center justify-center gap-2 text-base text-muted-foreground">
-            <Loader2 aria-hidden="true" className="size-5 motion-safe:animate-spin" />
+            <Icono nombre="girador" className="size-5 motion-safe:animate-spin" />
             Revisando tu foto…
           </p>
         ) : null}
         {rechazada ? (
           <div role="alert" aria-live="assertive" data-testid="rechazo-foto" className="flex flex-col items-center gap-1 text-center">
             <p className="flex items-center gap-2 text-base font-semibold text-flit-alert">
-              <AlertTriangle aria-hidden="true" className="size-5 shrink-0" />
+              <IconoAviso tipo="error" className="size-5 shrink-0" />
               {rechazada.mensaje}
             </p>
             {!rechazada.puedeContinuar && rechazada.fallos >= MAX_INTENTOS ? (
@@ -240,7 +242,7 @@ export function CameraViewer({
   if (status === "denied" || status === "no-camera" || status === "unsupported" || status === "error") {
     return (
       <div role="alert" className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-secondary p-5 text-center">
-        {status === "denied" ? <AlertTriangle aria-hidden="true" className="size-8 text-flit-alert" /> : <CameraOff aria-hidden="true" className="size-8 text-flit-alert" />}
+        {status === "denied" ? <Icono nombre="alerta" className="size-8 text-flit-alert" /> : <IconoAviso tipo="error" className="size-8" />}
         <p className="text-base font-semibold text-flit-primary">{TITLES[status]}</p>
         <p className="text-base text-muted-foreground">{BODIES[status]}</p>
         {status === "denied" || status === "error" ? (
@@ -255,10 +257,13 @@ export function CameraViewer({
   const ready = status === "ready";
   const isDoc = shape === "rect";
   // Bug #13449: con una cámara frontal (la del celular o la webcam del computador, que no reporta `facingMode`)
-  // la vista sigue el gesto como un espejo, en rostro y en documento. La trasera del celular no se invierte.
-  // Solo la vista en vivo: la foto capturada no se invierte. El marco del documento es simétrico, así que el
-  // recorte coincide con lo que se ve.
-  const mirrored = actualFacing !== "environment";
+  // la vista del ROSTRO sigue el gesto como un espejo; la trasera del celular no se invierte. Solo la vista en
+  // vivo: la foto capturada no se invierte (sale del fotograma crudo).
+  // Hallazgo posterior (QA manual, Bug #14634): el documento NUNCA se invierte, ni con cámara frontal. La guía
+  // (líneas de datos, recuadro «tu foto») se dibuja SIN espejo sobre el video — si el video se invierte, para que
+  // el documento calce con la guía en pantalla hay que sostenerlo al revés en la realidad, y la foto capturada
+  // (que sale del fotograma crudo, sin espejo) termina invertida.
+  const mirrored = !isDoc && actualFacing !== "environment";
   return (
     <div className="flex flex-col gap-4">
       <div className={`relative overflow-hidden rounded-2xl bg-slate-900 ${isDoc ? "aspect-[10/9]" : "aspect-square"}`}>
@@ -272,7 +277,7 @@ export function CameraViewer({
         />
         {!ready ? (
           <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-900 p-6 text-center text-white">
-            <Loader2 aria-hidden="true" className="size-8 motion-safe:animate-spin" />
+            <Icono nombre="girador" className="size-8 motion-safe:animate-spin" />
             <p className="text-base">Abriendo cámara… toca «Permitir» cuando tu navegador lo pida.</p>
           </div>
         ) : (
@@ -308,7 +313,7 @@ export function CameraViewer({
           onClick={() => setFacing((f) => (f === "user" ? "environment" : "user"))}
           className="inline-flex min-h-11 items-center justify-center gap-2 self-center rounded-xl px-4 text-sm font-semibold text-flit-brand-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
         >
-          <RefreshCw aria-hidden="true" className="size-4" />
+          <Icono nombre="reintento" className="size-4" />
           Cambiar cámara
         </button>
       ) : null}

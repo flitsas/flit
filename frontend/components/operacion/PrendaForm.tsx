@@ -1,7 +1,7 @@
 'use client';
 
 import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { digitsOnly } from '@/lib/format/currency';
 import { usePendingChanges } from './pending-changes';
@@ -23,6 +23,7 @@ import type {
 import { WIZARD_INPUT, WIZARD_SELECT, WIZARD_CARD, WIZARD_CTA_GRADIENT } from './wizard-field-styles';
 import { WizardCardHeader, WizardFieldToggle, WizardSegmented } from './wizard-atoms';
 import { PRENDA_DECISION_LABELS, PRENDA_OMITIR_AYUDA } from './prenda-decision-labels';
+import { IconoAviso } from "@flit/ui/IconoAviso";
 
 /**
  * Reexportada desde la fuente única (`prenda-decision-labels.ts`, HU #13112): `FirmaFurStep` y
@@ -1038,10 +1039,7 @@ export const PrendaForm = forwardRef<PrendaFormHandle, Props>(function PrendaFor
               aria-controls={runtDetailId}
             >
               <span>Ver información de prenda / gravamen del RUNT</span>
-              <ChevronDown
-                className={`h-4 w-4 shrink-0 transition-transform ${runtOpen ? 'rotate-180' : ''}`}
-                aria-hidden
-              />
+              <Icono nombre="abajo" className={`h-4 w-4 shrink-0 transition-transform ${runtOpen ? 'rotate-180' : ''}`} />
             </button>
             {runtOpen && (
               <div
@@ -1576,7 +1574,8 @@ export const PrendaForm = forwardRef<PrendaFormHandle, Props>(function PrendaFor
         <div className="flex items-center justify-between gap-3 mt-4">
           {saved ? (
             <span className="text-xs font-semibold" style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
-              Decisión de prenda guardada ✓
+              <IconoAviso tipo="ok" className="mr-1 inline-block h-3.5 w-3.5 align-text-bottom" />
+              Decisión de prenda guardada
             </span>
           ) : (
             <span className="text-xs opacity-70">{loading ? 'Cargando…' : ''}</span>

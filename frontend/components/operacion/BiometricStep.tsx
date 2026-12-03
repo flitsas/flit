@@ -1,21 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import {
-  ChevronDown,
-  Copy,
-  ExternalLink,
-  FileSignature,
-  RefreshCw,
-  RotateCcw,
-} from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
+import { Icono } from "@flit/ui/Icono";
 import { tramitesClient, getIdentitySendConflict } from '@/lib/api/tramites-client';
 import { IdentityValidationTrackingPanel } from '@/components/atom/IdentityValidationTrackingPanel';
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
 import { InlineAlert } from '@/components/atom/InlineAlert';
 import { useWizardReadOnly } from './WizardReadOnlyContext';
 import { useReconcileIdentity } from '@/hooks/useReconcileIdentity';
+import { usePermissions } from '@/hooks/usePermissions';
+import { ADMIN_TRAMITE_PERMISSIONS } from '@/lib/tramites/admin-tramite-permissions';
 import { WizardCardHeader } from './wizard-atoms';
 import { WizardAccordion } from './WizardAccordion';
 import {
@@ -675,7 +669,7 @@ function ParteBlock({
     );
   }
 
-  const showCaptureSide =
+  const enProcesoConEnlace =
     validation?.status === 'en_proceso' &&
     !!validation.captureUrl &&
     !validation.expired;
@@ -683,7 +677,7 @@ function ParteBlock({
   const actionView =
     estado === 'aprobado' ? (
       <VerifiedView validation={validation!} />
-    ) : showCaptureSide ? (
+    ) : enProcesoConEnlace ? (
       <KyverumPendingIntro validation={validation!} instanceId={instanceId} onChanged={onChanged} />
     ) : estado === 'rechazado' || estado === 'expirado' || validation?.expired ? (
       <RejectedView
@@ -724,7 +718,7 @@ function ParteBlock({
 
   return (
     <div className="space-y-3">
-      <div className={`grid grid-cols-1 gap-4 ${showCaptureSide ? 'md:grid-cols-2' : ''}`}>
+      <div className="grid grid-cols-1 gap-4">
         <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
           <p className="text-xs font-bold" style={{ color: 'var(--foreground)' }}>
             Datos de Identificación
@@ -751,11 +745,6 @@ function ParteBlock({
           </div>
           <div className="mt-3">{actionView}</div>
         </div>
-        {showCaptureSide && validation ? (
-          <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border)' }}>
-            <KyverumCapturePanel validation={validation} />
-          </div>
-        ) : null}
       </div>
       <ParteTrazabilidadSection historial={historial} vigenteId={validation?.id ?? null} />
     </div>
@@ -957,10 +946,7 @@ function TrazabilidadDisclosure({ children }: { children: ReactNode }) {
         style={{ color: 'var(--color-flit-brand)' }}
       >
         Ver trazabilidad de validación
-        <ChevronDown
-          className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}
-          aria-hidden="true"
-        />
+        <Icono nombre="abajo" className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div id={panelId} className="mt-2">
@@ -989,7 +975,7 @@ function VaultCoveredView() {
         style={{ background: 'var(--color-flit-brand)', color: 'white' }}
         aria-hidden
       >
-        <FileSignature className="h-5 w-5" />
+        <Icono nombre="firma" className="h-5 w-5" />
       </span>
       <div className="space-y-0.5">
         <p className="text-xs font-bold" style={{ color: 'var(--color-flit-brand)' }}>
@@ -1037,7 +1023,7 @@ function KyverumPendingIntro({
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <RefreshCw className="h-3.5 w-3.5 animate-spin" style={{ color: 'var(--color-flit-brand)' }} aria-hidden />
+        <Icono nombre="reintento" className="h-3.5 w-3.5 animate-spin" style={{ color: 'var(--color-flit-brand)' }} />
         <p className="text-xs font-semibold" style={{ color: 'var(--color-flit-brand)' }}>
           Esperando validación de {v.name}
         </p>
@@ -1053,65 +1039,77 @@ function KyverumPendingIntro({
       )}
 
       <p className="text-xs opacity-70">
-        Enviamos el enlace de captura al correo del cliente ({v.email}). También puedes compartirlo
-        desde el panel de captura.
+        Enviamos el enlace de captura al correo del cliente ({v.email}).
       </p>
 
+      <RegenerarEnlaceAction instanceId={instanceId} validationId={v.id} onRegenerated={onChanged} />
       <ReconcileAction instanceId={instanceId} validationId={v.id} onReconciled={onChanged} />
     </div>
   );
 }
 
-/** Columna derecha: QR + acciones de captura Kyverum (HU #12729). */
-function KyverumCapturePanel({ validation: v }: { validation: BiometricValidation }) {
-  const [copied, setCopied] = useState(false);
-  const captureUrl = v.captureUrl!;
+/**
+ * HU #14627 — "Regenerar enlace": el enlace de captura Kyverum queda atado al primer dispositivo que lo
+ * abre (p. ej. el cliente lo abrió por error en el equipo del asesor). Reenvía la validación por la
+ * ruta administrativa (mismo endpoint que "Reenviar validación" del Dashboard/Validaciones, un solo
+ * ítem con fila ya existente) para obtener un token nuevo, sin cambiar el correo del destinatario.
+ *
+ * Solo visible con el permiso `AdminTramiteReenviarValidacion` (mismo slug que gatea esa acción en
+ * `AdminTramiteAcciones.tsx`) y fuera de solo lectura. Tras un reenvío exitoso NO se muta estado local:
+ * se notifica al wizard (`onRegenerated` → `onChanged`/`handleRefresh`) para que vuelva a pedir el
+ * estado de la validación, que traerá el nuevo `captureUrl` — mismo patrón que `ReconcileAction` y
+ * `StartAction` en este archivo.
+ */
+function RegenerarEnlaceAction({
+  instanceId,
+  validationId,
+  onRegenerated,
+}: {
+  instanceId: string | null;
+  validationId: string;
+  onRegenerated: () => void;
+}) {
+  const readOnly = useWizardReadOnly();
+  const { permissions, isSuperAdmin } = usePermissions();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const copy = async () => {
+  const puedeRegenerar =
+    isSuperAdmin || permissions.includes(ADMIN_TRAMITE_PERMISSIONS.reenviarValidacion);
+
+  if (readOnly || !puedeRegenerar) return null;
+
+  const handleRegenerar = async () => {
+    if (!instanceId) return;
+    setError(null);
+    setSubmitting(true);
     try {
-      await navigator.clipboard?.writeText(captureUrl);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* clipboard no disponible */
+      await tramitesClient.adminReenviarValidacionIdentidad(instanceId, validationId, null);
+      onRegenerated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo regenerar el enlace.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="rounded-xl border bg-card p-2">
-        <QRCodeSVG value={captureUrl} size={120} aria-label="Código QR del enlace de captura" />
-      </div>
-      <a
-        href={captureUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={`${WIZARD_BTN_BRAND} inline-flex items-center gap-1.5 px-3 py-1.5`}
-        style={{ background: WIZARD_BTN_SOLID }}
-      >
-        <ExternalLink className="h-3 w-3" aria-hidden />
-        Abrir captura Kyverum
-      </a>
+    <div className="space-y-1.5 border-t pt-3">
+      <p className="text-xs opacity-70">
+        ¿El cliente abrió el enlace desde otro dispositivo? Genera uno nuevo.
+      </p>
       <button
         type="button"
-        onClick={() => void copy()}
-        className={WIZARD_BTN_BRAND_OUTLINE}
-        style={{ borderColor: WIZARD_BTN_SOLID, color: WIZARD_BTN_SOLID }}
-        aria-label="Copiar enlace de captura"
+        onClick={() => void handleRegenerar()}
+        disabled={submitting || !instanceId}
+        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+        style={{ borderColor: 'var(--color-flit-brand)', color: 'var(--color-flit-brand)' }}
+        aria-label="Regenerar enlace de captura"
       >
-        <Copy className="h-3 w-3" aria-hidden />
-        {copied ? 'Copiado' : 'Copiar enlace'}
+        <Icono nombre="reintento" className={`h-3 w-3 ${submitting ? 'animate-spin' : ''}`} />
+        {submitting ? 'Regenerando…' : 'Regenerar enlace'}
       </button>
-      <a
-        href={captureUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="block max-w-full truncate text-xs underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-        style={{ color: WIZARD_BTN_SOLID }}
-        title={captureUrl}
-      >
-        {captureUrl}
-      </a>
+      {error && <InlineAlert tone="error">{error}</InlineAlert>}
     </div>
   );
 }
@@ -1161,7 +1159,7 @@ function ReconcileAction({
         style={{ borderColor: 'var(--color-flit-brand)', color: 'var(--color-flit-brand)' }}
         aria-label="Actualizar estado de la validación consultando al proveedor"
       >
-        <RotateCcw className={`h-3 w-3 ${submitting ? 'animate-spin' : ''}`} aria-hidden />
+        <Icono nombre="reintento" className={`h-3 w-3 ${submitting ? 'animate-spin' : ''}`} />
         {submitting ? 'Consultando…' : 'Actualizar estado'}
       </button>
       {message?.tone === 'info' && (
@@ -1257,7 +1255,7 @@ function SentPendingView({
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <RefreshCw className="h-3.5 w-3.5" style={{ color: 'var(--color-flit-brand)' }} aria-hidden />
+        <Icono nombre="reintento" className="h-3.5 w-3.5" style={{ color: 'var(--color-flit-brand)' }} />
         <p className="text-xs font-semibold" style={{ color: 'var(--color-flit-brand)' }}>
           {headline} de {v.name}
         </p>

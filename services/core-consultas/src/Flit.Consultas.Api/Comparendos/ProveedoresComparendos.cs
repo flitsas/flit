@@ -230,6 +230,11 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
         if (m.Valor is { } capital) c.ValorCapital = Fuente.Pesos(capital);
         if ((m.ValorPagar ?? m.Valor) is { } total) c.ValorTotal = Fuente.Pesos(total);
         if ((m.EstadoComparendo ?? m.EstadoCartera) is { Length: > 0 } estado) c.EstadoFuente = estado.Trim();
+        // HU #14756: la resolución se conserva sea cual sea el estado de cartera (aquí no se filtra por «Pendiente»).
+        if (!string.IsNullOrWhiteSpace(m.NumeroResolucion)) c.NumeroResolucion = m.NumeroResolucion.Trim();
+        if (!string.IsNullOrWhiteSpace(m.IdResolucion)) c.IdResolucion = m.IdResolucion.Trim();
+        if (!string.IsNullOrWhiteSpace(m.IdTipoResolucion)) c.TipoResolucion = m.IdTipoResolucion.Trim();
+        if (Fuente.Fecha(m.FechaResolucion) is { } fr) c.FechaResolucion = fr;
         return c;
     }
 }

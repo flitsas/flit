@@ -126,6 +126,14 @@ public interface IProcedureInstanceRepository
         IReadOnlyCollection<Guid> instanceIds, CancellationToken ct = default);
 
     /// <summary>
+    /// Marca «Quipux» del listado: id→<see cref="Flit.Tramites.Domain.Tramites.Estados.QuipuxListadoEstado"/> de los trámites
+    /// que van por Quipux (último envío, o <c>en_cola</c> si está <c>preparado</c> con canal activo). Los que no van por
+    /// Quipux se omiten (equivale a <c>null</c>). Una consulta por página, sin N+1.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, Flit.Tramites.Domain.Tramites.Estados.QuipuxMarcaListado>> GetQuipuxEstadosAsync(
+        IReadOnlyCollection<Guid> instanceIds, CancellationToken ct = default);
+
+    /// <summary>
     /// Resuelve el nombre (razón social) de cada tenant indicado, para la columna "Compañía" del
     /// listado multi-tenant del SuperAdmin (#1). Devuelve un mapa id→nombre; ids sin tenant se omiten.
     /// </summary>
@@ -138,6 +146,20 @@ public interface IProcedureInstanceRepository
     /// </summary>
     Task<IReadOnlyDictionary<Guid, string>> GetTransitOfficeNamesAsync(
         IReadOnlyCollection<Guid> transitOfficeIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// HU #14469 — pago del portal (punto de atención) ligado al trámite; null si el trámite no tiene (web, histórico,
+    /// otro origen). Lectura lean por trámite, sin cargar el grafo.
+    /// </summary>
+    Task<Flit.Tramites.Domain.Tramites.PersonaNatural.PagoPortalTramite?> GetPagoPortalAsync(
+        Guid procedureInstanceId, Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>
+    /// HU #14469 — guarda el pago del portal ligado al trámite. Idempotente: el mismo trámite o el mismo cobro del portal
+    /// no se vuelve a guardar. Devuelve true si insertó una fila nueva.
+    /// </summary>
+    Task<bool> RegistrarPagoPortalAsync(
+        Guid procedureInstanceId, Guid tenantId, Flit.Tramites.Domain.Tramites.PersonaNatural.PagoPortalTramite pago, CancellationToken ct = default);
 
     /// <summary>
     /// HU #11056 — resuelve el nombre visible de cada usuario indicado, para la columna "Gestor" del
@@ -181,6 +203,28 @@ public interface IProcedureInstanceRepository
     /// </summary>
     Task<IReadOnlyDictionary<string, bool>> ListFirmaBaulVigenciaKeysAsync(
         IReadOnlyCollection<Guid> tenantIds, DateOnly hoy, CancellationToken ct = default);
+
+    /// <summary>
+    /// Copias activas de la firma de baúl del trámite, tomadas al radicar (<see cref="ProcedureInstance.FirmaBaulCopiadaAt"/>).
+    /// Las entidades quedan RASTREADAS: el capturador las reemplaza si el trámite vuelve a borrador y se radica otra vez.
+    /// Por defecto vacío (dobles de prueba que no ejercitan la copia).
+    /// </summary>
+    Task<IReadOnlyList<ProcedureInstanceFirmaBaulCopia>> ListFirmaBaulCopiasAsync(
+        Guid procedureInstanceId, Guid tenantId, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<ProcedureInstanceFirmaBaulCopia>>([]);
+
+    /// <summary>
+    /// Copias activas de varios trámites en UNA consulta (listado, sin N+1), sin rastreo. Por defecto vacío.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProcedureInstanceFirmaBaulCopia>>> ListFirmaBaulCopiasPorInstanciasAsync(
+        IReadOnlyCollection<Guid> procedureInstanceIds, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<ProcedureInstanceFirmaBaulCopia>>>(
+            new Dictionary<Guid, IReadOnlyList<ProcedureInstanceFirmaBaulCopia>>());
+
+    /// <summary>Encola copias nuevas; se persisten con el siguiente guardado de la unidad de trabajo. Por defecto no-op.</summary>
+    Task AddFirmaBaulCopiasAsync(
+        IReadOnlyCollection<ProcedureInstanceFirmaBaulCopia> copias, CancellationToken ct = default) =>
+        Task.CompletedTask;
 
     /// <summary>Carga la instancia con sus validaciones biométricas (Slice 6).</summary>
     Task<ProcedureInstance?> GetByIdWithBiometricsAsync(Guid id, Guid tenantId, CancellationToken ct = default);
@@ -574,6 +618,17 @@ public interface IProcedureInstanceRepository
     Task AddEventAsync(ProcedureInstanceEvent evt, CancellationToken ct = default);
 
     /// <summary>
+    /// Bug #14795 — libera la reserva de placa del inventario del OT (<c>plate_range_details</c>) que
+    /// tiene este trámite: si la fila está <c>preasignada</c> a él, vuelve a <c>disponible</c> y se
+    /// desvincula (mismo efecto que rechazar). No guarda: queda en el contexto para el próximo
+    /// <see cref="SaveChangesWithConcurrencyGuardAsync"/>, de modo que va en la misma unidad de trabajo
+    /// que el cambio de estado. Devuelve <c>true</c> si había una reserva que liberar.
+    /// <para>Solo libera filas <c>preasignada</c>: Anular no aplica a un trámite Aprobado, así que la
+    /// placa <c>utilizada</c> nunca llega aquí; esa la libera Revocar.</para>
+    /// </summary>
+    Task<bool> ReleasePlateReservationAsync(Guid procedureInstanceId, DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>
     /// HU #14494 — <c>CreatedAt</c> del último evento <c>cambio_estado</c> del trámite, o <c>null</c> si no hay historial.
     /// </summary>
     Task<DateTimeOffset?> GetUltimoCambioEstadoCreatedAtAsync(
@@ -955,7 +1010,23 @@ public sealed record ProcedureInstanceModificacionEntry(
     DateTimeOffset ChangedAt,
     Guid? ChangedByUserId,
     string? ChangedByName,
-    string? ChangedByCompania);
+    string? ChangedByCompania,
+    // Bug #14604 — solo en «documento actualizado por el administrador»: qué documento cambió y los
+    // adjuntos nuevo y anterior, para abrirlos desde la línea de tiempo.
+    DocumentoActualizadoLectura? Documento = null,
+    // Bug #14820 — correo de quien hizo el cambio de dato; null para actores de sistema.
+    string? ChangedByEmail = null);
+
+/// <summary>
+/// Bug #14604 — documento que el administrador actualizó: tipo, adjunto nuevo y el que estaba antes (si
+/// había uno). Los ids son de <c>procedure_instance_attachments</c> del mismo trámite.
+/// </summary>
+public sealed record DocumentoActualizadoLectura(
+    string Tipo,
+    Guid AttachmentId,
+    string Filename,
+    Guid? AnteriorAttachmentId,
+    string? AnteriorFilename);
 
 /// <summary>
 /// Proyección de lectura de una fila de <c>procedure_instance_status_history</c> con el nombre
@@ -983,6 +1054,9 @@ public sealed record ProcedureInstanceStatusHistoryEntry(
     /// esta HU no la traen y el historial tiene que seguir leyéndose igual.</para>
     /// </summary>
     public string? ChangedByCompania { get; init; }
+
+    /// <summary>Bug #14820 — correo de quien ejecutó el movimiento; solo para mostrarlo en la línea de tiempo.</summary>
+    public string? ChangedByEmail { get; init; }
 
     /// <summary>
     /// Metadata jsonb crudo del evento. En eventos de migración V1→V2 conserva el actor REAL de V1

@@ -1,9 +1,9 @@
 "use client";
 
 import { buttonClass } from "@flit/ui/Button";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 import { DIALOGO_PANEL_CLS, DIALOGO_TITULO_CLS, DIALOGO_VELO_CLS, FranjaDialogo } from "@/components/admin/dialogo-propio";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Tag, Trash2 } from "lucide-react";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { useToast } from "@/components/admin/Toast";
 import { getToken } from "@/lib/api/client";
@@ -29,6 +29,9 @@ import { DocumentPrecedenceList } from "./DocumentPrecedenceList";
 import { OtTabBar } from "./OtTabBar";
 import { OT_INPUT_CLS } from "./ot-form-styles";
 import { TAG_COLOR_OPTIONS, TagFormPanel } from "./TagFormPanel";
+import { iconoComo } from "@flit/ui/iconoComo";
+
+const ICONO_MARCADOR = iconoComo("marcador");
 
 /** Nombre accesible/legible del color de una etiqueta (HU #12883 AC3 — paleta cerrada). */
 function tagColorLabel(hex: string): string {
@@ -74,6 +77,7 @@ export function DocumentsSection({ transitOfficeId }: DocumentsSectionProps) {
       if (!deleting) setDeleteTarget(null);
     },
   });
+  useBloqueoScroll(superAdmin && deleteTarget !== null);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- lee el rol una sola vez al montar
@@ -211,7 +215,7 @@ export function DocumentsSection({ transitOfficeId }: DocumentsSectionProps) {
         <RowActions
           actions={[
             {
-              icon: Trash2,
+              icon: iconoComo("papelera"),
               label: `Eliminar etiqueta ${tag.name}`,
               tone: "danger",
               onClick: () => setDeleteTarget(tag),
@@ -299,7 +303,7 @@ export function DocumentsSection({ transitOfficeId }: DocumentsSectionProps) {
           <div className="flex justify-end">
             <CreateButton
               label="Nueva etiqueta"
-              icon={Tag}
+              icon={ICONO_MARCADOR}
               onClick={() => setTagFormOpen(true)}
             />
           </div>
@@ -313,7 +317,7 @@ export function DocumentsSection({ transitOfficeId }: DocumentsSectionProps) {
             emptyCta={
               <CreateButton
                 label="Crear primera etiqueta"
-                icon={Tag}
+                icon={ICONO_MARCADOR}
                 onClick={() => setTagFormOpen(true)}
               />
             }
@@ -370,9 +374,9 @@ export function DocumentsSection({ transitOfficeId }: DocumentsSectionProps) {
             aria-modal="true"
             aria-labelledby="delete-tag-title"
             aria-describedby="delete-tag-desc"
-            className={`relative w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}
+            className={`relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}
           >
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+            <FranjaDialogo icono="papelera" className="-mx-6 -mt-6 mb-4">
               <h3 id="delete-tag-title" className={`text-sm font-bold ${DIALOGO_TITULO_CLS}`}>
                 Eliminar etiqueta
               </h3>

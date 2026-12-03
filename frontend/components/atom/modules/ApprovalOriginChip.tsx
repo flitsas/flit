@@ -1,6 +1,6 @@
 'use client';
 
-import { Bot, UserCheck } from 'lucide-react';
+import { iconoComo } from "@flit/ui/iconoComo";
 import { getToken } from '@/lib/api/client';
 import { decodeJwtPayload, isSuperAdmin } from '@/lib/auth/jwt';
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
@@ -8,13 +8,14 @@ import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
 /**
  * Chip de «Origen de la aprobación» de una validación de identidad (Épica #13202, HU-C8): aprobada de forma automática o
  * por el proveedor, o revisada a mano por el Super Admin. Icono + texto, nunca solo color. Solo se pinta cuando el
- * origen existe; el nombre del revisor no se muestra en ningún caso.
+ * origen existe. El chip nunca nombra al revisor; su nombre, correo y rol solo los ve el Super Admin FLIT (el backend
+ * no los envía a la compañía ni al cliente) y se pintan en el detalle y la bitácora, no aquí.
  */
 export type ApprovalOrigin = 'automatica' | 'manual';
 
-const META: Record<ApprovalOrigin, { label: string; tone: StatusTone; Icon: typeof Bot }> = {
-  automatica: { label: 'Automática', tone: 'neutral', Icon: Bot },
-  manual: { label: 'Manual', tone: 'info', Icon: UserCheck },
+const META: Record<ApprovalOrigin, { label: string; tone: StatusTone; Icon: ReturnType<typeof iconoComo> }> = {
+  automatica: { label: 'Automática', tone: 'neutral', Icon: iconoComo("asistente") },
+  manual: { label: 'Manual', tone: 'info', Icon: iconoComo("persona") },
 };
 
 /** «Manual» es del Super Admin FLIT: la compañía y el cliente no lo ven (ni el chip ni su rótulo). */

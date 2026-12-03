@@ -22,6 +22,7 @@ import { isOidcSession } from "@/lib/auth/session-mode";
 import { buttonClass } from "@flit/ui/Button";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 export function SessionExpiredListener() {
   const [open, setOpen] = useState(false);
@@ -32,6 +33,8 @@ export function SessionExpiredListener() {
   const [reconnecting, setReconnecting] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
+  // El Modal ya bloquea el scroll mientras está abierto. La tapa de reconexión no es un Modal.
+  useBloqueoScroll(reconnecting);
 
   useEffect(() => {
     const handler = (event: Event) => {

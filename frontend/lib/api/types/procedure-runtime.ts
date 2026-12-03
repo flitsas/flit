@@ -281,6 +281,13 @@ export interface InstanceSummary {
    */
   multiplesPropietarios?: boolean;
   /**
+   * En qué punto del canal Quipux está el trámite. Nulo o ausente: no va por Quipux (o backend
+   * anterior al campo). La columna «Marcas» lo pinta como píldora con texto.
+   */
+  quipuxEstado?: 'en_cola' | 'radicado' | 'fallido' | 'rechazado' | 'aprobado' | null;
+  /** Id del último envío Quipux del trámite (trazabilidad en `/log-qx/{id}`). Nulo: aún sin envío. */
+  quipuxEnvioId?: string | null;
+  /**
    * ADR-0053 — todos los propietarios de cada lado, principal primero, con la acreditación de CADA
    * persona. `vendedorNombre`/`compradorNombre` traen solo al principal; con copropietarios la celda
    * ofrece un desplegable con esta lista. Ausentes en backends anteriores al campo: la celda cae al
@@ -294,6 +301,17 @@ export interface InstanceSummary {
    * marcas y motivos son del Historial interno de plataforma, no del gestor.
    */
   runtConfirmed?: RuntConfirmedValue | null;
+  /**
+   * Epic #14503 (HU #14744) — dígito de preferencia de placa, SOLO en matrícula inicial (en el resto
+   * de trámites los cuatro campos vienen `null`). `plateDigitoPreferido`: 0-9, o `null` si no indicó
+   * o declaró sin preferencia. `plateDigitoDeclarado`: `true` con dígito `null` = «sin preferencia»;
+   * `null`/`false` = no decidido. `clase`: vehicle_class crudo (decide Inicia/Termina). `placaRutaCorta`:
+   * `true` = la placa vino del RUNT (no hay preferencia que mostrar). Opcionales: backends anteriores.
+   */
+  plateDigitoPreferido?: string | null;
+  plateDigitoDeclarado?: boolean | null;
+  clase?: string | null;
+  placaRutaCorta?: boolean | null;
   estado: InstanceStatus;
   /** ADR-0059 — origen del último rechazo; `preasignacion` pinta «Rechazado preasignación». */
   rejectedFrom?: RejectedFrom | null;
@@ -639,6 +657,17 @@ export interface ProcedureInstanceDetail {
   consolidadoWizard?: ConsolidadoVigencia | null;
   /** HU #12791 (Épica #12760) — vigencia del consolidado maestro. Ver {@link ConsolidadoVigencia}. */
   consolidadoMaestro?: ConsolidadoVigencia | null;
+  /** HU #14470 — pago en caja del punto. Ausente si el trámite no tiene pago del portal. */
+  pagoPortal?: PagoPortal | null;
+}
+
+/** HU #14470 — pago registrado en caja (o «sin cobro») de un trámite del punto. */
+export interface PagoPortal {
+  valorCop: number;
+  medio: 'caja' | 'sin_cobro';
+  medioCaja?: 'efectivo' | 'datafono' | 'transferencia' | 'otro' | null;
+  medioDetalle?: string | null;
+  pagadoEn: string;
 }
 
 /** Ver `ProcedureInstanceDetail.events`. */
@@ -648,7 +677,9 @@ export interface ProcedureInstanceEvent {
     | 'reenvio_validacion_admin'
     | 'revocatoria_solicitada'
     | 'revocatoria_aprobada'
-    | 'revocatoria_rechazada';
+    | 'revocatoria_rechazada'
+    | 'documento_cargado_admin'
+    | 'identidad_manual_rechazada';
   createdAt: string;
   createdByName: string | null;
   // reasignar_gestor_admin
@@ -680,6 +711,20 @@ export interface ProcedureInstanceEvent {
   // distinto de `revocationReason` (motivo original del gestor al pedirla). Reutilizan
   // `revocationAttemptNumber` de arriba.
   revocationDecisionReason?: string | null;
+  // documento_cargado_admin (Bug #14604) — el payload del evento es { tipo, filename, attachmentId,
+  // previousAttachmentIds, estado, observacion }; como `tipo` ya es el discriminador del evento, el
+  // DTO lo expone con prefijo para no colisionar.
+  /** Tipo de documento cargado (código; se muestra con `documentLabel`). */
+  documentoTipo?: string | null;
+  documentoFilename?: string | null;
+  /** Estado del trámite en el momento de la carga. */
+  estadoAlMomento?: string | null;
+  /** Observación obligatoria escrita por el administrador. */
+  observacion?: string | null;
+  // identidad_manual_rechazada (Bug #14634) — motivo YA homologado a texto (lista cerrada, HU #13299): no
+  // delata el mecanismo, así que se ve en el tracking para cualquiera con acceso al módulo. Reutiliza
+  // `partyRole` de arriba.
+  rejectionReasonLabel?: string | null;
 }
 
 /** Item del body de PATCH /instances/{id}/field-values. */
@@ -1134,6 +1179,37 @@ export interface ProcedureAttachment {
    * Reemplazar el archivo no es bloqueante; se firmará de nuevo al enviar a OT.
    */
   digitallySigned?: boolean;
+  /**
+   * Bug #14559 — veredicto OCR declarado por el cliente al registrar el adjunto. Informativo, nunca
+   * compuerta (ADR-0085). null/ausente = sin dato (previo al fix, tipo sin OCR o generado) ⇒ «Cargado».
+   */
+  ocrStatus?: AttachmentOcrStatus | null;
+  /** Código cerrado del motivo (solo rejected/skipped). Nunca texto libre del documento (Ley 1581). */
+  ocrReason?: string | null;
+  /**
+   * Bug #14604 — true si el documento quedó como «versión anterior» porque un administrador cargó
+   * otro del mismo tipo. Opcional para tolerar backends que aún no lo envían (ausente = vigente).
+   * Un histórico NUNCA cuenta como el documento vigente de la casilla, pero sí se puede abrir.
+   */
+  isHistorico?: boolean;
+}
+
+/** Bug #14559 — valores persistidos del veredicto OCR del adjunto. */
+export type AttachmentOcrStatus = 'verified' | 'rejected' | 'skipped';
+
+/** Bug #14559 — códigos cerrados del motivo del veredicto OCR (whitelist del backend). */
+export type AttachmentOcrReason =
+  | 'vin_mismatch'
+  | 'tipo_invalido'
+  | 'no_confirmado'
+  | 'ilegible'
+  | 'excede_tamano'
+  | 'analisis_fallido';
+
+/** Bug #14559 — veredicto que el cliente declara en `POST .../attachments/register`. */
+export interface AttachmentOcrVerdict {
+  status: AttachmentOcrStatus;
+  reason?: AttachmentOcrReason;
 }
 
 /**
@@ -1802,6 +1878,12 @@ export interface IdentityAuditEvent {
   providerStatus: string | null;
   errorType: string | null;
   message: string | null;
+  // Bug #14634 — motivo YA homologado (lista cerrada, HU #13299) de ESTE evento de rechazo manual
+  // puntual: a diferencia de BiometricValidation.rejectionReason (que la siguiente captura borra),
+  // este queda fijo en la bitácora. Ya es texto seguro, se ve igual para todos.
+  rejectionReasonLabel?: string | null;
+  /** Quién activó (manual_activado) o aprobó/rechazó (manual_aprobado/manual_rechazado); solo para el Super Admin FLIT. */
+  revisor?: { name: string | null; email: string | null; role: string | null } | null;
 }
 
 /** Respuesta de GET .../biometric/{validationId}/audit (espejo de IdentityAuditResponse). */
@@ -2100,7 +2182,8 @@ export interface TenantBiometricPersonFilters {
   documentNumber?: string;
   /** Ajuste 2026-11-10 (D1=a) — radicado (FT…), coincidencia parcial en servidor. */
   referenceNumber?: string;
-  status?: BiometricEstado;
+  /** Uno o varios estados separados por coma: la franja de Identidad pide «enviado,en_proceso» para «En proceso». */
+  status?: BiometricEstado | 'enviado,en_proceso';
   createdFrom?: string;
   createdTo?: string;
   vigenciaEstado?: BiometricVigenciaEstado;
@@ -2674,6 +2757,21 @@ export interface StatusHistoryModification {
   changedByUserId: string | null;
   changedByName: string | null;
   changedByCompania: string | null;
+  /** Bug #14604 — solo en «documento actualizado por el administrador»: adjuntos nuevo y anterior. */
+  documento?: DocumentoActualizado | null;
+  /** Bug #14820 — motivo del paso de estado; null en el resto de modificaciones. */
+  motivo?: string | null;
+  /** Bug #14820 — correo de quien hizo el paso de estado. */
+  changedByEmail?: string | null;
+}
+
+/** Bug #14604 — documento que el administrador actualizó; los ids son adjuntos del mismo trámite. */
+export interface DocumentoActualizado {
+  tipo: string;
+  attachmentId: string;
+  filename: string;
+  anteriorAttachmentId?: string | null;
+  anteriorFilename?: string | null;
 }
 
 /** HU #11470 — fila de despacho de correo (dirección enmascarada). */

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, Search, X } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
 import { buttonClass } from '@flit/ui/Button';
 import { TRAMITES_INPUT_CLS, controlCls } from './tramites-control-styles';
 import {
@@ -11,6 +11,10 @@ import {
 } from '@/components/consultas/QueryFilterBar';
 import type { QueryCondition, QueryField } from '@/lib/api/queries';
 import { COPY } from '@/lib/copy/copy-catalog';
+
+/** Ayuda de la búsqueda múltiple: tooltip (pantallas angostas) y descripción para lector de pantalla. */
+const BUSQUEDA_AYUDA =
+  'Puedes buscar varios radicados, placas o VIN a la vez separándolos con coma. Ejemplo: AAA111, BBB222';
 
 /**
  * Fila de acciones compactas del listado de trámites (Track A). Reemplaza a la tarjeta blanca de
@@ -41,7 +45,7 @@ export type Periodo = (typeof PERIODOS)[number];
 // HU #14476 — `.control` del prototipo, compartido con Validaciones (ver tramites-control-styles).
 export const INPUT_CLS = TRAMITES_INPUT_CLS;
 export const POPOVER_SURFACE_CLS =
-  'rounded-2xl border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] shadow-[var(--shadow-modal)]';
+  'rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] shadow-[var(--kit-sombra)]';
 
 
 /**
@@ -198,7 +202,7 @@ export function PeriodoPopover({
         className={controlCls(activo)}
       >
         {activo ? periodo : 'Periodo'}
-        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        <Icono nombre="abajo" className="h-3.5 w-3.5" />
       </button>
       {open ? (
         <div
@@ -378,7 +382,7 @@ function FiltroEspecificoPopover({
         className={controlCls(count > 0)}
       >
         {count > 0 ? `Filtros (${count})` : 'Filtros'}
-        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+        <Icono nombre="abajo" className="h-3.5 w-3.5" />
       </button>
       {open ? (
         <div
@@ -386,7 +390,7 @@ function FiltroEspecificoPopover({
           id={panelId}
           role="dialog"
           aria-label="Filtros del listado"
-          className="absolute right-0 top-full z-50 mt-2 w-[22rem] rounded-xl border border-border bg-card p-3 shadow-lg"
+          className="absolute right-0 top-full z-50 mt-2 w-[22rem] rounded-[9px] border border-border bg-card p-3 shadow-[var(--kit-sombra)]"
         >
           {fieldsError ? (
             fieldsError
@@ -406,6 +410,7 @@ function FiltroEspecificoPopover({
                 onRemove={() => quitar(campoEditado.id)}
                 testIdPrefix={testIdPrefix}
                 anchored={false}
+                contieneAdmiteVarios
               />
             </>
           ) : (
@@ -566,7 +571,8 @@ export function TramitesFiltrosBar({
   onSearchChange,
   // HU #12372 — el ejemplo enseña el formato del radicado (FT1-0000012) sin decir que sea lo
   // único que acepta: el número solo (12) y el prefijo a medias (ft1 12) también encuentran.
-  searchPlaceholder = 'Buscar radicado (FT1-0000012), placa, VIN...',
+  // Búsqueda múltiple: radicado, placa o VIN separados por coma traen los que coincidan con cualquiera.
+  searchPlaceholder = 'Radicado, placa o VIN · varios con coma',
   searchAriaLabel = 'Buscar trámites',
   onAplicar,
   onEmpezarDeCero,
@@ -576,22 +582,25 @@ export function TramitesFiltrosBar({
   bulkUploadAction,
   revocationRequestsLink,
 }: TramitesFiltrosBarProps) {
+  const ayudaId = useId();
   return (
     <>
-      {/* Búsqueda: ancho fijo w-64, icono marca — spec flit-tramites-chrome. */}
-      <div className="relative w-64 shrink-0">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-flit-brand"
-          aria-hidden="true"
-        />
+      {/* Búsqueda: w-64 en móvil, w-80 desde sm y w-96 desde xl para que el ejemplo se lea completo; icono marca — spec flit-tramites-chrome. */}
+      <div className="relative w-64 shrink-0 sm:w-80 xl:w-96">
+        <Icono nombre="buscar" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-flit-brand" />
         <input
           type="search"
           aria-label={searchAriaLabel}
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={searchPlaceholder}
+          title={BUSQUEDA_AYUDA}
+          aria-describedby={ayudaId}
           className={`${INPUT_CLS} w-full pl-9`}
         />
+        <span id={ayudaId} className="sr-only">
+          {BUSQUEDA_AYUDA}
+        </span>
       </div>
 
       <PeriodoPopover
@@ -697,7 +706,7 @@ export function FiltrosChipsTira({ periodo, onQuitarPeriodo, chips, onQuitarChip
             aria-label="Quitar filtro de periodo"
             className="rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
-            <X className="h-3 w-3" aria-hidden="true" />
+            <Icono nombre="cerrar" className="h-3 w-3" />
           </button>
         </span>
       ) : null}
@@ -713,7 +722,7 @@ export function FiltrosChipsTira({ periodo, onQuitarPeriodo, chips, onQuitarChip
             aria-label={`Quitar filtro ${chip.label}`}
             className="rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
-            <X className="h-3 w-3" aria-hidden="true" />
+            <Icono nombre="cerrar" className="h-3 w-3" />
           </button>
         </span>
       ))}

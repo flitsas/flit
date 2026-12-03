@@ -63,6 +63,11 @@ public static class IctPayloadNormalizer
             ArmorLevelNumberId = row.ArmorLevelNumberId,
             NewVehicleFuelType = row.NewVehicleFuelType,
 
+            // Tipo de servicio (opcional): solo aplica a matrícula; en traspaso el RUNT lo hidrata.
+            VehicleServiceType = RegisterRowValidator.IsTraspaso(row.TransactionType)
+                ? null
+                : row.VehicleServiceType,
+
             ProcessStatusId = 1,
             BusinessValidation = 0,
             ExternalValidation = 0,
@@ -77,19 +82,20 @@ public static class IctPayloadNormalizer
 
     /// <summary>
     /// Códigos de transformación válidos en <c>more_transaction_transaction_type[].transactionType</c>: el
-    /// catálogo ICT <b>Tipo Trámite</b> (Bug #13445, D6), no códigos RUNT — 5 blindaje, 6 cambio de
-    /// carrocería, 7 cambio de color, 9 conversión de combustible. 8/10/11 son trámites, no
-    /// transformaciones. Activos en <c>ict.external_integration_transformation_type</c>
-    /// (27-ICT-transformation-type-tipo-tramite.sql); el 17 del catálogo viejo quedó inactivo.
+    /// catálogo B «Tipo de transformación ICT» (confirmado por FLIT 1; corrige la decisión D6 del Bug #13445,
+    /// que había usado el catálogo A de tipo de trámite): 5 cambio de color, 9 conversión de combustible
+    /// (transformación), 17 cambio de carrocería. El blindaje NO es una transformación de esta lista: se
+    /// declara con el trámite principal (transaction_type 5) y <c>armor_level_number_id</c>. Activos en
+    /// <c>ict.external_integration_transformation_type</c> (28-ICT-transformation-type-catalogo-b.sql); 6 y 7
+    /// quedan inactivos.
     /// </summary>
-    private static readonly int[] KnownTransformationCodes = [5, 6, 7, 9];
+    internal static readonly int[] KnownTransformationCodes = [5, 9, 17];
 
     /// <summary>
-    /// Aplana <c>more_transaction_transaction_type</c> al puente master↔transformación. Se ignoran
-    /// los códigos fuera del catálogo (la FK los rechazaría y tumbaría el registro completo) y los
-    /// repetidos (la PK es compuesta por master + código).
-    /// TODO(ICT-TRANSFORM-VALIDATION): v1 validaba el código en el SP de negocio como NOVEDAD
-    /// (business.sql reglas 85/86); aquí se descartan en silencio hasta portar esas reglas.
+    /// Aplana <c>more_transaction_transaction_type</c> al puente master↔transformación. Los códigos fuera
+    /// del catálogo ya los rechaza <c>RegisterTransformationInputValidator</c> (HU #14600, paridad v1 #85);
+    /// el filtro de aquí queda como defensa (la FK los rechazaría y tumbaría el registro completo), junto
+    /// con el descarte de repetidos (la PK es compuesta por master + código).
     /// </summary>
     private static void AddTransformations(
         ExternalIntegrationMaster master,
@@ -189,12 +195,14 @@ public static class IctPayloadNormalizer
             var rl = a.LegalRepresentative;
             if (rl is not null)
             {
-                actor.LegalRepresentativeDocumentType = Clean(rl.DocumentType);
+                actor.LegalRepresentativeDocumentType = NormalizeDocumentType(rl.DocumentType) ?? Clean(rl.DocumentType);
                 actor.LegalRepresentativeDocumentNumber = Clean(rl.DocumentNumber);
                 actor.LegalRepresentativeName = Clean(rl.Name);
                 actor.LegalRepresentativeFirstLastName = Clean(rl.FirstLastName);
                 actor.LegalRepresentativeSecondLastName = Clean(rl.SecondLastName);
-                actor.LegalRepresentativePhone = Clean(rl.Phone);
+                // HU #14600: se guarda normalizado (solo dígitos), igual que el del actor. El validador acepta hasta
+                // 64 caracteres crudos con ≤ 50 dígitos; guardarlo crudo desbordaría varchar(50) (Bug #13304).
+                actor.LegalRepresentativePhone = Clean(NormalizePhone(rl.Phone));
                 actor.LegalRepresentativeEmail = Clean(rl.Email);
                 actor.LegalRepresentativeCity = Clean(rl.City);
                 actor.LegalRepresentativeState = Clean(rl.State);
@@ -204,7 +212,7 @@ public static class IctPayloadNormalizer
             var pm = a.PrincipalMandante;
             if (pm is not null)
             {
-                actor.PrincipalMandanteDocumentType = Clean(pm.DocumentType);
+                actor.PrincipalMandanteDocumentType = NormalizeDocumentType(pm.DocumentType) ?? Clean(pm.DocumentType);
                 actor.PrincipalMandanteDocumentNumber = Clean(pm.DocumentNumber);
                 actor.PrincipalMandanteName = Clean(pm.Name);
                 actor.PrincipalMandanteFirstLastName = Clean(pm.FirstLastName);

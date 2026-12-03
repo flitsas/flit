@@ -196,6 +196,9 @@ public sealed class DerechoPeticion : Auditada
     public Guid? RespuestaRegistradaPor { get; set; }
     public DateTimeOffset? RespuestaRegistradaEn { get; set; }
     public Guid EnviadoPor { get; set; }
+
+    /// <summary>Epic #14606: lo envió el trabajo automático, no una persona (<see cref="EnviadoPor"/> queda vacío); los reportes de productividad no lo cuentan como de nadie.</summary>
+    public bool EnvioAutomatico { get; set; }
     public string? LegacyV1Id { get; set; }
 }
 
@@ -292,9 +295,13 @@ public sealed class PaqueteOcr
     public int CantidadCompletos { get; set; }
     public int CantidadIncompletos { get; set; }
     public int CantidadFallidos { get; set; }
+
+    /// <summary>GDC-EVID §10: documentos esperando al trabajador de «Asociar los N».</summary>
+    public int CantidadPorAsociar { get; set; }
     public int CantidadDuplicados { get; set; }
     public int CantidadRegistrados { get; set; }
     public int CantidadDescartados { get; set; }
+    public int CantidadAsociados { get; set; }
     public Guid PromptVersionId { get; set; }
     public Guid CreadoPor { get; set; }
     public string? CreadoPorNombre { get; set; }
@@ -391,4 +398,59 @@ public sealed class Exportacion
     public DateTimeOffset? ExpiraEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? TerminadoEn { get; set; }
+}
+
+/// <summary>GDC-EVID §10: una pulsación de «Asociar los N» en un paquete: quién y cuándo (el trabajador actúa como esa persona).</summary>
+public sealed class AsociacionLote
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public Guid PaqueteId { get; set; }
+    public Guid? SolicitadoPor { get; set; }
+    public string SolicitadoPorNombre { get; set; } = string.Empty;
+    public DateTimeOffset SolicitadoEn { get; set; }
+    public DateTimeOffset? TerminadoEn { get; set; }
+}
+
+/// <summary>
+/// GDC-EVID §10: un documento dentro de un lote. Es la cola del trabajador (se reclama esta fila, no el documento: si el proceso
+/// cae tras confirmar la asociación, la fila sigue pendiente y el trabajador retoma el correo) y guarda el resultado del resumen.
+/// </summary>
+public sealed class AsociacionLoteDocumento
+{
+    public Guid LoteId { get; set; }
+    public Guid DocumentoId { get; set; }
+    public ResultadoAsociacionLote Resultado { get; set; } = ResultadoAsociacionLote.PorAsociar;
+    public string? Motivo { get; set; }
+    public string? CorreoEstado { get; set; }
+    public string? CorreoMotivo { get; set; }
+    public DateTimeOffset? ProximoIntentoEn { get; set; }
+    public short Intentos { get; set; }
+    public DateTimeOffset? ProcesadoEn { get; set; }
+}
+
+/// <summary>
+/// HU #14757: resolución que sigue a un comparendo (la trae Verifik SIMIT en cada multa). Una por empresa y número
+/// (<c>ux_resolucion_tenant_numero</c>): la siguiente ingesta la actualiza, no crea otra. El comparendo de origen es la
+/// referencia cuando existe; el NIT es el monitoreado que la trajo. El valor total es el que cobra la fuente por el comparendo
+/// (capital + intereses + gestión).
+/// </summary>
+public sealed class Resolucion : Auditada
+{
+    public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
+    public string Numero { get; set; } = string.Empty;
+    public string? IdResolucionFuente { get; set; }
+    public string? TipoResolucion { get; set; }
+    public DateOnly? FechaResolucion { get; set; }
+    public decimal? ValorTotal { get; set; }
+    public string? NitConsultado { get; set; }
+    public Guid? IdentificacionMonitoreadaId { get; set; }
+    public Guid? ComparendoId { get; set; }
+    public string? NumeroComparendo { get; set; }
+    public string? EstadoFuente { get; set; }
+    public string? Secretaria { get; set; }
+    public CanalIngesta Canal { get; set; }
+    public Guid UltimoCicloId { get; set; }
+    public DateTimeOffset UltimaVezVistaEn { get; set; }
 }

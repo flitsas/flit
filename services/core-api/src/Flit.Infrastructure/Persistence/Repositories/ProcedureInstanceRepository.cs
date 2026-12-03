@@ -275,7 +275,7 @@ internal sealed partial class ProcedureInstanceRepository(
             .Where(i => i.DeletedAt == null
                 && (i.Status == TramiteEstado.Entregado || i.Status == TramiteEstado.Aprobado)
                 && i.Attachments.Any(a =>
-                    a.Tipo == "impronta"
+                    !a.IsHistorico && a.Tipo == "impronta"
                     && (a.Provider == null || a.Provider.ToLower() != Flit.Tramites.Domain.Documents.AttachmentProviders.Kyverum)
                     && !signedAttachmentIds.Contains(a.Id)))
             .OrderBy(i => i.CreatedAt)
@@ -571,6 +571,33 @@ internal sealed partial class ProcedureInstanceRepository(
 
         return result;
     }
+
+    public async Task<IReadOnlyList<ProcedureInstanceFirmaBaulCopia>> ListFirmaBaulCopiasAsync(
+        Guid procedureInstanceId, Guid tenantId, CancellationToken ct) =>
+        await db.ProcedureInstanceFirmaBaulCopias
+            .Where(c => c.ProcedureInstanceId == procedureInstanceId && c.TenantId == tenantId && c.DeletedAt == null)
+            .ToListAsync(ct);
+
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<ProcedureInstanceFirmaBaulCopia>>> ListFirmaBaulCopiasPorInstanciasAsync(
+        IReadOnlyCollection<Guid> procedureInstanceIds, CancellationToken ct)
+    {
+        if (procedureInstanceIds.Count == 0)
+            return new Dictionary<Guid, IReadOnlyList<ProcedureInstanceFirmaBaulCopia>>();
+
+        var ids = procedureInstanceIds.Distinct().ToList();
+        var rows = await db.ProcedureInstanceFirmaBaulCopias
+            .AsNoTracking()
+            .Where(c => ids.Contains(c.ProcedureInstanceId) && c.DeletedAt == null)
+            .ToListAsync(ct);
+
+        return rows
+            .GroupBy(c => c.ProcedureInstanceId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<ProcedureInstanceFirmaBaulCopia>)g.ToList());
+    }
+
+    public async Task AddFirmaBaulCopiasAsync(
+        IReadOnlyCollection<ProcedureInstanceFirmaBaulCopia> copias, CancellationToken ct) =>
+        await db.ProcedureInstanceFirmaBaulCopias.AddRangeAsync(copias, ct);
 
     /// <summary>Estado "activa" del baúl (ADR-0025): las revocadas no cuentan como vigentes.</summary>
     private const string SignatureVaultEstadoActiva = "activa";
@@ -1004,6 +1031,20 @@ internal sealed partial class ProcedureInstanceRepository(
     /// el modelo ni el estado persistido.
     /// </para>
     /// </summary>
+    /// <summary>
+    /// Estados pedidos en el filtro: uno o varios separados por coma («enviado,en_proceso»), en minúscula y sin
+    /// repetir. <c>null</c> si no se pidió ninguno. La franja de Identidad filtra «En proceso» con dos estados.
+    /// </summary>
+    internal static string[]? EstadosDelFiltro(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status)) return null;
+        var estados = status.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(e => e.ToLowerInvariant())
+            .Distinct()
+            .ToArray();
+        return estados.Length == 0 ? null : estados;
+    }
+
     private static string EstadoEfectivo(string status, DateTimeOffset expiresAt, DateTimeOffset now) =>
         status != BiometricEstados.Aprobado && expiresAt < now
             ? BiometricEstados.Expirado
@@ -1219,6 +1260,7 @@ internal sealed partial class ProcedureInstanceRepository(
                     v.capture_url,
                     v.attempts,
                     v.max_attempts,
+                    v.resend_count,
                     -- La validación PROPIA del mandatario se lista, pero como persona aparte: nunca se mezcla con
                     -- las del trámite o la prevalidación del mismo documento (no se apalancan entre sí).
                     (v.mandate_signer_id IS NOT NULL) AS es_mandatario
@@ -1281,11 +1323,12 @@ internal sealed partial class ProcedureInstanceRepository(
                 -- Filtra por el estado EFECTIVO (el mismo que se pinta y se cuenta): una validación no
                 -- aprobada con el enlace vencido es "expirada" aunque en base siga enviada o en proceso.
                 -- Con el estado crudo, "Expirado" no encontraba filas que en pantalla decían Expirado.
-                WHERE ({5}::text IS NULL
+                -- {5} es una lista: «En proceso» de la franja de Identidad pide enviado + en_proceso.
+                WHERE ({5}::text[] IS NULL
                        OR (CASE
                              WHEN status <> 'aprobado' AND expires_at < {14} THEN 'expirado'
                              ELSE status
-                           END) = {5})
+                           END) = ANY({5}::text[]))
                   AND ({6}::timestamptz IS NULL OR created_at >= {6})
                   AND ({7}::timestamptz IS NULL OR created_at <= {7})
                   AND (
@@ -1333,6 +1376,7 @@ internal sealed partial class ProcedureInstanceRepository(
                 capture_url,
                 attempts,
                 max_attempts,
+                resend_count,
                 es_mandatario,
                 validation_count,
                 COUNT(*) OVER() AS total_persons
@@ -1376,7 +1420,7 @@ internal sealed partial class ProcedureInstanceRepository(
         var docNumber = string.IsNullOrWhiteSpace(filter?.DocumentNumber)
             ? null
             : EscapeLike(DocumentCanonicalNormalization.NormalizePart(filter!.DocumentNumber));
-        var status = string.IsNullOrWhiteSpace(filter?.Status) ? null : filter!.Status!.Trim().ToLowerInvariant();
+        var status = EstadosDelFiltro(filter?.Status);
         var vigencia = string.IsNullOrWhiteSpace(filter?.VigenciaEstado)
             ? null
             : filter!.VigenciaEstado!.Trim().ToLowerInvariant();
@@ -1561,6 +1605,7 @@ internal sealed partial class ProcedureInstanceRepository(
                     ValidationCount = g.Count(),
                     Attempts = latest.Attempts,
                     MaxAttempts = latest.MaxAttempts,
+                    ResendCount = latest.ResendCount,
                     EsMandatario = g.Key.EsMandatario,
                 };
             })
@@ -1568,12 +1613,11 @@ internal sealed partial class ProcedureInstanceRepository(
 
         if (filter is not null)
         {
-            if (!string.IsNullOrWhiteSpace(filter.Status))
+            if (EstadosDelFiltro(filter.Status) is { } estados)
             {
-                // Estado EFECTIVO, igual que el CASE de la consulta Npgsql.
-                var st = filter.Status.Trim();
+                // Estado EFECTIVO, igual que el CASE de la consulta Npgsql; acepta varios separados por coma.
                 groups = groups
-                    .Where(g => string.Equals(EstadoEfectivo(g.Status, g.ExpiresAt, now), st, StringComparison.OrdinalIgnoreCase))
+                    .Where(g => estados.Contains(EstadoEfectivo(g.Status, g.ExpiresAt, now).ToLowerInvariant()))
                     .ToList();
             }
 
@@ -1663,6 +1707,7 @@ internal sealed partial class ProcedureInstanceRepository(
         public string? CaptureUrl { get; init; }
         public int Attempts { get; init; }
         public int MaxAttempts { get; init; }
+        public int ResendCount { get; init; }
         public bool EsMandatario { get; init; }
         public int ValidationCount { get; init; }
         public int TotalPersons { get; init; }
@@ -1692,6 +1737,7 @@ internal sealed partial class ProcedureInstanceRepository(
             ValidationCount = ValidationCount,
             Attempts = Attempts,
             MaxAttempts = MaxAttempts,
+            ResendCount = ResendCount,
             EsMandatario = EsMandatario,
         };
     }
@@ -1790,21 +1836,23 @@ internal sealed partial class ProcedureInstanceRepository(
             query = query.Where(v => EF.Functions.ILike(v.DocumentNumber, $"%{term}%", LikeEscapeChar));
         }
 
-        if (!string.IsNullOrWhiteSpace(filter.Status))
+        if (EstadosDelFiltro(filter.Status) is { } estados)
         {
-            var estado = filter.Status.Trim().ToLower();
-            if (estado == BiometricEstados.Expirado)
+            // Varios estados separados por coma (p. ej. «enviado,en_proceso»); expirado conserva su regla.
+            var otros = estados.Where(e => e != BiometricEstados.Expirado).ToArray();
+            if (estados.Contains(BiometricEstados.Expirado))
             {
                 // AC3: expirado incluye estado persistido + flag expired calculado (no aprobada y vencida).
                 // HU #13286: una fila manual no aprobada con el enlace de 24 h vencido también cuenta como expirada
                 // (aceptado: es solo presentación; ningún worker la toca y no genera alertas).
                 query = query.Where(v =>
                     v.Status == BiometricEstados.Expirado
-                    || (v.Status != BiometricEstados.Aprobado && v.ExpiresAt < now));
+                    || (v.Status != BiometricEstados.Aprobado && v.ExpiresAt < now)
+                    || otros.Contains(v.Status.ToLower()));
             }
             else
             {
-                query = query.Where(v => v.Status.ToLower() == estado);
+                query = query.Where(v => otros.Contains(v.Status.ToLower()));
             }
         }
 
@@ -2012,6 +2060,26 @@ internal sealed partial class ProcedureInstanceRepository(
 
     public async Task AddEventAsync(ProcedureInstanceEvent evt, CancellationToken ct) =>
         await db.ProcedureInstanceEvents.AddAsync(evt, ct);
+
+    /// <inheritdoc />
+    public async Task<bool> ReleasePlateReservationAsync(Guid procedureInstanceId, DateTimeOffset now, CancellationToken ct)
+    {
+        var detail = await db.PlateRangeDetails
+            .FirstOrDefaultAsync(
+                d => d.ProcedureInstanceId == procedureInstanceId
+                    && d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada,
+                ct);
+        if (detail is null)
+        {
+            return false;
+        }
+
+        detail.State = Flit.Admin.Domain.PlatePreassign.PlateState.Disponible;
+        detail.ProcedureInstanceId = null;
+        detail.ReservedAt = null;
+        detail.UpdatedAt = now;
+        return true;
+    }
 
     /// <inheritdoc />
     public Task<DateTimeOffset?> GetUltimoCambioEstadoCreatedAtAsync(
@@ -2302,7 +2370,20 @@ internal sealed partial class ProcedureInstanceRepository(
                 : i)
             .ToList();
 
-        return (conCompania, total);
+        // Bug #14820 — correo de quien movió cada estado, en una consulta para toda la página.
+        var idsConUsuario = items.Where(i => i.ChangedByUserId is not null).Select(i => i.ChangedByUserId!.Value).Distinct().ToList();
+        var correos = idsConUsuario.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users.AsNoTracking()
+                .Where(u => idsConUsuario.Contains(u.Id) && u.Email != null && u.Email != "")
+                .ToDictionaryAsync(u => u.Id, u => u.Email, ct);
+        var conCorreo = conCompania
+            .Select(i => i.ChangedByUserId is { } uid && correos.TryGetValue(uid, out var correo)
+                ? i with { ChangedByEmail = correo }
+                : i)
+            .ToList();
+
+        return (conCorreo, total);
     }
 
     /// <summary>
@@ -2430,6 +2511,13 @@ internal sealed partial class ProcedureInstanceRepository(
 
         var companias = await ResolveCompaniasDeUsuariosAsync(userIds, ct);
 
+        // Bug #14820 — correo de quien hizo cada cambio de dato, en una consulta para la página.
+        var correos = userIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users.AsNoTracking()
+                .Where(u => userIds.Contains(u.Id) && u.Email != null && u.Email != "")
+                .ToDictionaryAsync(u => u.Id, u => u.Email, ct);
+
         var items = page
             .Select(p =>
             {
@@ -2444,7 +2532,9 @@ internal sealed partial class ProcedureInstanceRepository(
                     p.ChangedAt,
                     p.CreatedBy,
                     StatusHistoryModificacionLectura.NombreActor(p.Campo, p.CreatedBy, nombre),
-                    StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania));
+                    StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
+                    p.Documento,
+                    ChangedByEmail: p.CreatedBy is { } uid3 && correos.TryGetValue(uid3, out var correo) ? correo : null);
             })
             .ToList();
 
@@ -3030,24 +3120,32 @@ internal sealed partial class ProcedureInstanceRepository(
             // Nombre y organismo van en minúsculas y placa/VIN en mayúsculas porque así se comparan
             // ya en el resto de este método; el criterio no cambia por venir de la barra de búsqueda.
             var termino = filter.Busqueda.Trim();
-            var enMinusculas = termino.ToLowerInvariant();
-            var enMayusculas = termino.ToUpperInvariant();
-            var (consecutivoBuscado, radicadoCanonico) = ProcedureInstanceFiltroSql.LeerBusquedaRadicado(termino);
 
-            query = query.Where(x =>
-                (consecutivoBuscado != null && x.Consecutivo == consecutivoBuscado)
-                || (radicadoCanonico != null && x.ReferenceNumber.ToUpper().Replace("-", "") == radicadoCanonico)
-                || (x.Plate != null && x.Plate.ToUpper().Contains(enMayusculas))
-                || (x.Vin != null && x.Vin.ToUpper().Contains(enMayusculas))
-                || (x.CompradorNombre != null && x.CompradorNombre.ToLower().Contains(enMinusculas))
-                || (x.VendedorNombre != null && x.VendedorNombre.ToLower().Contains(enMinusculas))
-                || x.Actors.Any(a => a.DocumentNumber != null
-                    && a.DocumentNumber.ToLower().Contains(enMinusculas))
-                || x.FieldValues.Any(fv => fv.FieldKey == TransitOfficeNameFieldKey
-                    && fv.ValueText != null
-                    && fv.ValueText.ToLower().Contains(enMinusculas))
-                || db.Tenants.Any(t => t.Id == x.TenantId
-                    && t.LegalName.ToLower().Contains(enMinusculas)));
+            // HU #14747 — con coma el texto es una lista de IDs / placas / VIN (OR entre tramos) y
+            // NO se busca por nombre, documento, organismo ni compañía. Sin coma, igual que siempre.
+            if (ProcedureInstanceFiltroSql.LeerBusquedaMultivalor(termino) is { } tramos)
+                query = ProcedureInstanceFiltroSql.AplicarBusquedaMultivalor(query, tramos);
+            else
+            {
+                var enMinusculas = termino.ToLowerInvariant();
+                var enMayusculas = termino.ToUpperInvariant();
+                var (consecutivoBuscado, radicadoCanonico) = ProcedureInstanceFiltroSql.LeerBusquedaRadicado(termino);
+
+                query = query.Where(x =>
+                    (consecutivoBuscado != null && x.Consecutivo == consecutivoBuscado)
+                    || (radicadoCanonico != null && x.ReferenceNumber.ToUpper().Replace("-", "") == radicadoCanonico)
+                    || (x.Plate != null && x.Plate.ToUpper().Contains(enMayusculas))
+                    || (x.Vin != null && x.Vin.ToUpper().Contains(enMayusculas))
+                    || (x.CompradorNombre != null && x.CompradorNombre.ToLower().Contains(enMinusculas))
+                    || (x.VendedorNombre != null && x.VendedorNombre.ToLower().Contains(enMinusculas))
+                    || x.Actors.Any(a => a.DocumentNumber != null
+                        && a.DocumentNumber.ToLower().Contains(enMinusculas))
+                    || x.FieldValues.Any(fv => fv.FieldKey == TransitOfficeNameFieldKey
+                        && fv.ValueText != null
+                        && fv.ValueText.ToLower().Contains(enMinusculas))
+                    || db.Tenants.Any(t => t.Id == x.TenantId
+                        && t.LegalName.ToLower().Contains(enMinusculas)));
+            }
         }
 
         if (filter.Condiciones is { Count: > 0 } condiciones)
@@ -3147,9 +3245,10 @@ internal sealed partial class ProcedureInstanceRepository(
                 QueryOperator.NoEsNinguno => query.Where(x => !x.FieldValues.Any(fv =>
                     fv.FieldKey == TransitOfficeNameFieldKey && fv.ValueText != null
                     && valores.Contains(fv.ValueText.ToUpper()))),
-                QueryOperator.Contiene => query.Where(x => x.FieldValues.Any(fv =>
-                    fv.FieldKey == TransitOfficeNameFieldKey && fv.ValueText != null
-                    && fv.ValueText.ToUpper().Contains(valores[0]))),
+                QueryOperator.Contiene => ProcedureInstanceFiltroSql.ContieneAlguno(query, valores, v => x =>
+                    x.FieldValues.Any(fv =>
+                        fv.FieldKey == TransitOfficeNameFieldKey && fv.ValueText != null
+                        && fv.ValueText.ToUpper().Contains(v))),
                 QueryOperator.EstaVacio => query.Where(x => !x.FieldValues.Any(fv =>
                     fv.FieldKey == TransitOfficeNameFieldKey && fv.ValueText != null && fv.ValueText != "")),
                 QueryOperator.NoEstaVacio => query.Where(x => x.FieldValues.Any(fv =>
@@ -3183,9 +3282,10 @@ internal sealed partial class ProcedureInstanceRepository(
                 QueryOperator.NoEsNinguno => query.Where(x => !db.Users.Any(u =>
                     u.Id == (x.AssignedToUserId ?? x.CreatedByUserId)
                     && valores.Contains(u.DisplayName.ToUpper()))),
-                QueryOperator.Contiene => query.Where(x => db.Users.Any(u =>
-                    u.Id == (x.AssignedToUserId ?? x.CreatedByUserId)
-                    && u.DisplayName.ToUpper().Contains(valores[0]))),
+                QueryOperator.Contiene => ProcedureInstanceFiltroSql.ContieneAlguno(query, valores, v => x =>
+                    db.Users.Any(u =>
+                        u.Id == (x.AssignedToUserId ?? x.CreatedByUserId)
+                        && u.DisplayName.ToUpper().Contains(v))),
                 // "Sin gestor" no es una columna nula —el id efectivo siempre trae valor, porque cae
                 // a `CreatedByUserId`— sino un usuario que ya no se puede resolver, que es justo
                 // cuando la fila muestra "—".

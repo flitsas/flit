@@ -3,6 +3,7 @@ using Flit.Infrastructure.Persistence.Entities.Analytics;
 using Flit.Infrastructure.Persistence.Entities.Catalogs;
 using Flit.Infrastructure.Persistence.Entities.Identity;
 using Flit.Infrastructure.Persistence.Entities.Integrations;
+using Flit.Infrastructure.Persistence.Entities.Platform;
 using Flit.Infrastructure.Persistence.Entities.Quipux;
 using Flit.Infrastructure.Persistence.Entities.Security;
 using Flit.Infrastructure.Persistence.Entities.Tramites;
@@ -11,6 +12,7 @@ using Flit.Modules.Quipux.Domain.Trazabilidad;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.RevocationRequests;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Flit.Platform.Sdk.IaConsumo;
 using Flit.Platform.Sdk.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -76,6 +78,12 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     public DbSet<TenantWhitelistUser> TenantWhitelistUsers => Set<TenantWhitelistUser>();
 
     public DbSet<TenantTransitOfficeGrant> TenantTransitOfficeGrants => Set<TenantTransitOfficeGrant>();
+
+    public DbSet<OtUserClientScopeEntity> OtUserClientScopes => Set<OtUserClientScopeEntity>();
+
+    public DbSet<OtUserClientScopeClientEntity> OtUserClientScopeClients => Set<OtUserClientScopeClientEntity>();
+
+    public DbSet<OtInvitationClientScopeClientEntity> OtInvitationClientScopeClients => Set<OtInvitationClientScopeClientEntity>();
 
     /// <summary>HU #12407 — bloqueos de OT para cabezas Marca Blanca.</summary>
     public DbSet<TenantTransitOfficeBlock> TenantTransitOfficeBlocks => Set<TenantTransitOfficeBlock>();
@@ -165,6 +173,9 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     // HU #11313 (Feature #11309, ADR-0042) — versiones de documento personalizado por compañía.
     public DbSet<CompanyPersonalizedDocumentEntity> CompanyPersonalizedDocuments => Set<CompanyPersonalizedDocumentEntity>();
 
+    /// <summary>HU #14642 — overrides manuales de respuesta de conductor RUNT por tenant (SuperAdmin).</summary>
+    public DbSet<TenantRuntPersonOverrideEntity> TenantRuntPersonOverrides => Set<TenantRuntPersonOverrideEntity>();
+
     // HU #12412 (Feature #12366, Épica #12237, ADR-0060 D1) — identidad de marca de la cabeza
     // MARCA_BLANCA (borrador + publicada) y versiones de su logotipo.
     public DbSet<TenantBrandingEntity> TenantBrandings => Set<TenantBrandingEntity>();
@@ -208,6 +219,12 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     public DbSet<UserPermissionOverrideEntity> UserPermissionOverrides => Set<UserPermissionOverrideEntity>();
 
     public DbSet<UserPermissionAuditEntity> UserPermissionAudits => Set<UserPermissionAuditEntity>();
+
+    // Suspensión de un usuario en UN producto (ADR-0089, HU #14587): la cuenta y los demás productos no cambian.
+    public DbSet<ProductRoleSuspensionEntity> ProductRoleSuspensions => Set<ProductRoleSuspensionEntity>();
+
+    // Estado de aprovisionamiento por empresa y producto que reporta el servicio del producto (HU #14694, ADR-0093, DDL 205).
+    public DbSet<TenantProductProvisioningEntity> TenantProductProvisionings => Set<TenantProductProvisioningEntity>();
 
     // Consultas que cada usuario del organismo arma y guarda sobre los trámites.
     public DbSet<OtSavedQueryEntity> OtSavedQueries => Set<OtSavedQueryEntity>();
@@ -286,6 +303,9 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
 
     // Trámites — marcas de firma a posteriori (HU #11196): el lote que se firma cuando el representante valida
     public DbSet<DeferredSignatureMark> DeferredSignatureMarks => Set<DeferredSignatureMark>();
+
+    // Trámites — copia de la firma de baúl tomada al radicar (DDL 195)
+    public DbSet<ProcedureInstanceFirmaBaulCopia> ProcedureInstanceFirmaBaulCopias => Set<ProcedureInstanceFirmaBaulCopia>();
 
     // Trámites — auditoría de impronta manual firmada (HU #12116, paridad vehicle_signature_imprints)
     public DbSet<VehicleSignatureImprint> VehicleSignatureImprints => Set<VehicleSignatureImprint>();
@@ -408,6 +428,10 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     internal DbSet<Entities.Admin.NotificationTestSettingsRow> NotificationTestSettings =>
         Set<Entities.Admin.NotificationTestSettingsRow>();
 
+    // HU #14771 (Feature #14769) — visibilidad UI de DR. FLIT; fila única global (sin tenant_id / RLS).
+    internal DbSet<Entities.Admin.DrFlitSettingsRow> DrFlitSettings =>
+        Set<Entities.Admin.DrFlitSettingsRow>();
+
     // Feature #13508 (Épica #13272) — configuración multi-proveedor IA por herramienta (global SuperAdmin).
     internal DbSet<Entities.Admin.AiToolProviderSettingsRow> AiToolProviderSettings =>
         Set<Entities.Admin.AiToolProviderSettingsRow>();
@@ -448,6 +472,8 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
         modelBuilder.AddFlitOutbox("tramites");
         // HU #13351: bandeja de entrada de los eventos que Trámites consume (avisos de Kyverum desde Consultas).
         modelBuilder.AddFlitInbox("tramites");
+        // Contrato ia-consumo v1 (ADR-0090): registro de consumo de IA en admin.*; lo crea el DDL 202, no EF.
+        modelBuilder.AddFlitIaConsumo(Flit.Infrastructure.Persistence.Schemas.SchemaNames.Admin, excluirDeMigraciones: true);
     }
 
     // ── Vigencia del expediente consolidado (Feature #10701 / HU #10860) ─────────────────────

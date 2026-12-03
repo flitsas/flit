@@ -61,7 +61,7 @@ public sealed class ResolutorRepresentante(ComparendosDb db)
         }
         else
         {
-            if (c.TipoDocumentoInfractor is { } tipo && tipo != TipoDocumento.NIT)
+            if (c.TipoDocumentoInfractor is not null && !Flit.Comparendos.Domain.Dp.PropietarioJuridico.Es(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor, c.NitConsultado))
                 return (false, null);
             var documento = new string(c.NumeroDocumentoInfractor.Where(char.IsAsciiDigit).ToArray()).TrimStart('0');
             esLaEmpresa = Coincide(empresaNit, documento);
@@ -163,7 +163,7 @@ public static class RepresentantesEndpoints
         if (alcance == AlcanceRepresentante.Identificacion)
         {
             nit = d.IdentificacionMonitoreadaId ?? throw new ReglaException("NIT_REQUERIDO", "Elige el NIT que representa.");
-            if (!await db.IdentificacionesMonitoreadas.AnyAsync(n => n.Id == nit && n.TenantId == tenant, ct).ConfigureAwait(false))
+            if (!await db.IdentificacionesMonitoreadas.AnyAsync(n => n.Id == nit && n.TenantId == tenant && n.EliminadoEn == null, ct).ConfigureAwait(false))
                 throw ReglaException.NoEncontrado("El NIT");
         }
 

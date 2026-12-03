@@ -27,8 +27,17 @@ namespace Flit.Integration.Tests.Tramites;
 /// el bloqueo de fila bajo concurrencia, la matriz documental real y la bitácora real. Usa el PDF sintético de ~3 MB de
 /// <c>Tramites/Fixtures</c> (sin datos reales).
 /// </summary>
-public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixture) : PostgresTestBase(fixture)
+public sealed class ExternalAttachmentEndToEndTests(
+    PostgresDatabaseFixture fixture, HostsPorClase hosts, ExternalAttachmentEndToEndTests.AlmacenEnMemoria almacenCompartido)
+    : PostgresTestBase(fixture), IClassFixture<HostsPorClase>, IClassFixture<ExternalAttachmentEndToEndTests.AlmacenEnMemoria>
 {
+    /// <summary>El almacén es de la clase (como el host): se vacía antes de cada prueba.</summary>
+    public override async ValueTask InitializeAsync()
+    {
+        almacenCompartido.Reiniciar();
+        await base.InitializeAsync();
+    }
+
     private static readonly string[] Textos = ["uno", "uno", "uno", "dos", "tres", "cuatro"];
     private const string Tipo = "liquidacion_impuesto";
     private static readonly Guid Compania = new("5a5a5a5a-0001-4000-8000-000000013263");
@@ -44,7 +53,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         pdf.Length.Should().BeGreaterThan(2_000_000, "el PDF sintético pesa ~3 MB");
         Convert.ToHexStringLower(SHA256.HashData(pdf)).Should().Be(FixtureSha);
 
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
         var response = await Post(almacen, tramite, pdf);
 
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
@@ -74,7 +83,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         await SembrarAsync();
         var tramite = await RadicadoAsync("asignado");
         var pdf = await LeerFixtureAsync();
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var primero = await Json(await Post(almacen, tramite, pdf));
         var repetido = await Post(almacen, tramite, pdf);
@@ -105,7 +114,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         var tramite = await RadicadoAsync("entregado");
         var pdf = await LeerFixtureAsync();
         var delGestor = await InsertarAdjuntoAsync(tramite, provider: null, sha: FixtureSha, path: "fm-gestor");
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var response = await Post(almacen, tramite, pdf);
 
@@ -117,22 +126,22 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
     }
 
     [PostgresTheory]
+    [InlineData("borrador", false, 201, null)]
+    [InlineData("preparado", false, 201, null)]
     [InlineData("preasignacion", false, 201, null)]
     [InlineData("asignado", false, 201, null)]
     [InlineData("entregado", false, 201, null)]
+    [InlineData("aprobado", false, 201, null)]
     [InlineData("rechazado", true, 201, null)]
-    [InlineData("rechazado", false, 409, false)]
-    [InlineData("borrador", false, 409, false)]
-    [InlineData("preparado", false, 409, false)]
-    [InlineData("aprobado", false, 409, true)]
+    [InlineData("rechazado", false, 201, null)]
     [InlineData("anulado", false, 409, true)]
     [InlineData("revocado", false, 409, true)]
-    public async Task AC3_SoloLosEstadosPermitidosArchivanYElRestoResponde409ConTerminal(
+    public async Task BUG14625_TodoEstadoSalvoAnuladoYRevocadoArchivaYEllosResponden409Terminal(
         string estado, bool subsanacion, int esperado, bool? terminal)
     {
         await SembrarAsync();
         var tramite = await RadicadoAsync(estado, subsanacion);
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var response = await Post(almacen, tramite, "%PDF-1.4 estado"u8.ToArray());
 
@@ -159,7 +168,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         var nuncaRadicado = await RadicadoAsync("asignado", radicado: false);
         var migrado = await RadicadoAsync("asignado", migrado: true);
         var eliminado = await RadicadoAsync("asignado", eliminado: true);
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         foreach (var id in new[] { nuncaRadicado, migrado, eliminado, Guid.CreateVersion7() })
         {
@@ -180,7 +189,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
     {
         await SembrarAsync();
         var tramite = await RadicadoAsync("asignado");
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var response = await Post(almacen, tramite, "%PDF-1.4 permiso"u8.ToArray(), [ExternalScopes.TramitesRead, ExternalScopes.TramitesPiiRead]);
 
@@ -194,7 +203,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
     {
         await SembrarAsync();
         var tramite = await RadicadoAsync("asignado");
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
         var anterior = await Json(await Post(almacen, tramite, "%PDF-1.4 uno"u8.ToArray()));
         almacen.Almacen.Falla = new HttpRequestException("file-manager caído");
 
@@ -211,7 +220,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
     {
         await SembrarAsync();
         var tramite = await RadicadoAsync("asignado");
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var cliente = Cliente(almacen, [ExternalScopes.AttachmentsWrite]);
         cliente.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.263");
@@ -243,7 +252,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         await EjecutarAsync(
             "DELETE FROM tramites.procedure_document_requirements WHERE procedure_type_id = (SELECT procedure_type_id FROM tramites.procedure_instances WHERE id = @id)",
             ("id", tramite));
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var sinMatriz = await Json(await Post(almacen, tramite, "%PDF-1.4 sin matriz"u8.ToArray()));
         await EjecutarAsync(
@@ -257,17 +266,70 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         conMatriz.GetProperty("enMatriz").GetBoolean().Should().BeTrue();
     }
 
-    // ── HU #13264: impuesto pagado marcado por FLITO ─────────────────────────
+    // ── Bug #14660 (ADR-0087): invalidación transaccional de los consolidados (wizard Y maestro) ───────────
+
+    [PostgresFact]
+    public async Task Bug14660_SiElTipoLlenaUnaCasillaDeLaMatriz_BajanLasDosBanderasDeVigencia()
+    {
+        await SembrarAsync();
+        var tramite = await RadicadoAsync("asignado");
+        await EjecutarAsync(
+            "INSERT INTO tramites.procedure_document_requirements (procedure_type_id, document_type_id, is_mandatory, default_sort_order) "
+            + "SELECT pi.procedure_type_id, d.id, false, 1 FROM tramites.procedure_instances pi, tramites.document_types d "
+            + "WHERE pi.id = @id AND d.code = 'liquidacion_impuesto'",
+            ("id", tramite));
+        await EjecutarAsync(
+            "UPDATE tramites.procedure_instances SET consolidado_wizard_vigente = true, consolidado_maestro_vigente = true WHERE id = @id",
+            ("id", tramite));
+        await using var almacen = NuevoAlmacen();
+
+        var response = await Post(almacen, tramite, "%PDF-1.4 bug14660"u8.ToArray());
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Json(response)).GetProperty("enMatriz").GetBoolean().Should().BeTrue();
+        var (wizard, maestro) = await BanderasConsolidadoAsync(tramite);
+        wizard.Should().BeFalse("el escritor SQL crudo del adjunto de Flito invalida igual que ConsolidadoVigenciaTracker");
+        maestro.Should().BeFalse("el trámite ya está radicado: el expediente que mira el OT es el maestro");
+    }
+
+    [PostgresFact]
+    public async Task Bug14660_AunqueElTipoNoEsteEnLaMatriz_BajanLasDosBanderas_PorqueElConsolidadoFusionaTodosLosAdjuntos()
+    {
+        await SembrarAsync();
+        var tramite = await RadicadoAsync("asignado");
+        await EjecutarAsync(
+            "DELETE FROM tramites.procedure_document_requirements WHERE procedure_type_id = (SELECT procedure_type_id FROM tramites.procedure_instances WHERE id = @id)",
+            ("id", tramite));
+        await EjecutarAsync(
+            "UPDATE tramites.procedure_instances SET consolidado_wizard_vigente = true, consolidado_maestro_vigente = true WHERE id = @id",
+            ("id", tramite));
+        await using var almacen = NuevoAlmacen();
+
+        var response = await Post(almacen, tramite, "%PDF-1.4 bug14660-sin-matriz"u8.ToArray());
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        (await Json(response)).GetProperty("enMatriz").GetBoolean().Should().BeFalse();
+        var (wizard, maestro) = await BanderasConsolidadoAsync(tramite);
+        wizard.Should().BeFalse();
+        maestro.Should().BeFalse();
+    }
+
+    // ── HU #13264 / Bug #14625: impuesto pagado marcado por FLITO ────────────
 
     [PostgresTheory]
+    [InlineData("borrador", false)]
+    [InlineData("preparado", false)]
     [InlineData("preasignacion", false)]
     [InlineData("asignado", false)]
+    [InlineData("entregado", false)]
+    [InlineData("aprobado", false)]
     [InlineData("rechazado", true)]
-    public async Task AC1_ElComprobanteMarcaElImpuestoComoPagadoConSourceFlito_YElReemplazoLaConserva(string estado, bool subsanacion)
+    [InlineData("rechazado", false)]
+    public async Task BUG14625_ElComprobanteMarcaElImpuestoComoPagadoConSourceFlitoEnTodoEstadoAdmitido_YElReemplazoLaConserva(string estado, bool subsanacion)
     {
         await SembrarAsync();
         var tramite = await RadicadoAsync(estado, subsanacion);
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var primero = await Post(almacen, tramite, "%PDF-1.4 uno"u8.ToArray());
 
@@ -294,7 +356,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         var tramite = await RadicadoAsync("borrador");
         await SembrarMarcaAsync(tramite, fuente, valor);
         await EjecutarAsync("UPDATE tramites.procedure_instances SET status = 'asignado' WHERE id = @id", ("id", tramite));
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var response = await Post(almacen, tramite, "%PDF-1.4 pisa"u8.ToArray());
 
@@ -310,7 +372,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         await SembrarAsync();
         var delGestor = await RadicadoAsync("asignado");
         await InsertarAdjuntoAsync(delGestor, provider: null, sha: "gestor", path: "fm-gestor");
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         var response = await Post(almacen, delGestor, "%PDF-1.4 rechazado"u8.ToArray());
 
@@ -318,55 +380,41 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         (await ContarMarcasAsync(delGestor)).Should().Be(0, "sin adjunto de Flito no hay marca");
     }
 
-    [PostgresFact]
-    public async Task AC2_EnEntregadoSeArchivaSinMarcar_YLaRespuestaDiceFalse()
-    {
-        await SembrarAsync();
-        var tramite = await RadicadoAsync("entregado");
-        await using var almacen = new AlmacenFactory(Fixture);
-
-        var response = await Post(almacen, tramite, "%PDF-1.4 entregado"u8.ToArray());
-
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
-        (await Json(response)).GetProperty("pagadoMarcado").GetBoolean().Should().BeFalse();
-        (await FilasAsync(tramite)).Should().ContainSingle("el adjunto se archiva");
-        (await ContarMarcasAsync(tramite)).Should().Be(0, "impuesto_departamental_pagado no cambia");
-    }
-
     [PostgresTheory]
-    [InlineData("flito", true)]
-    [InlineData("user", false)]
-    public async Task AC2_EnEntregadoLaMarcaPreviaNoCambiaYLaRespuestaReflejaLaVigenteDelConsumidor(string fuente, bool esperado)
+    [InlineData("entregado", "user")]
+    [InlineData("entregado", "flito")]
+    [InlineData("aprobado", "user")]
+    [InlineData("aprobado", "flito")]
+    public async Task BUG14625_EnEstadosCerradosUnaMarcaPreviaQuedaComoTrueConSourceFlito(string estado, string fuente)
     {
         await SembrarAsync();
         var tramite = await RadicadoAsync("borrador");
-        await SembrarMarcaAsync(tramite, fuente, "true");
-        await EjecutarAsync("UPDATE tramites.procedure_instances SET status = 'entregado' WHERE id = @id", ("id", tramite));
-        await using var almacen = new AlmacenFactory(Fixture);
+        await SembrarMarcaAsync(tramite, fuente, "false");
+        await EjecutarAsync("UPDATE tramites.procedure_instances SET status = @estado WHERE id = @id", ("id", tramite), ("estado", estado));
+        await using var almacen = NuevoAlmacen();
 
         var response = await Post(almacen, tramite, "%PDF-1.4 previa"u8.ToArray());
 
         response.StatusCode.Should().Be(HttpStatusCode.Created);
-        (await Json(response)).GetProperty("pagadoMarcado").GetBoolean().Should().Be(esperado);
-        (await MarcaAsync(tramite)).Should().Be(("true", fuente), "la marca previa queda intacta");
+        (await Json(response)).GetProperty("pagadoMarcado").GetBoolean().Should().BeTrue();
+        (await MarcaAsync(tramite)).Should().Be(("true", "flito"));
+        (await ContarMarcasAsync(tramite)).Should().Be(1);
     }
 
     [PostgresFact]
-    public async Task ElIdempotente200PoneLaMarcaFaltanteCuandoElTramiteVuelveAUnEstadoEditable()
+    public async Task BUG14625_ElIdempotente200PoneLaMarcaFaltanteEnUnTramiteAprobado()
     {
         await SembrarAsync();
-        var tramite = await RadicadoAsync("entregado");
-        await using var almacen = new AlmacenFactory(Fixture);
+        var tramite = await RadicadoAsync("asignado");
+        await using var almacen = NuevoAlmacen();
         var pdf = "%PDF-1.4 hueco"u8.ToArray();
         var primero = await Json(await Post(almacen, tramite, pdf));
-        (await ContarMarcasAsync(tramite)).Should().Be(0, "en entregado no se marcó");
+        // Un adjunto cargado antes del Bug #14625 en un estado que no marcaba: el adjunto existe y la marca no.
+        await EjecutarAsync(
+            "DELETE FROM tramites.procedure_instance_field_values WHERE procedure_instance_id = @id AND field_key = 'impuesto_departamental_pagado'",
+            ("id", tramite));
+        await EjecutarAsync("UPDATE tramites.procedure_instances SET status = 'aprobado' WHERE id = @id", ("id", tramite));
 
-        var sigueEnEntregado = await Post(almacen, tramite, pdf);
-        sigueEnEntregado.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await Json(sigueEnEntregado)).GetProperty("pagadoMarcado").GetBoolean().Should().BeFalse();
-        (await ContarMarcasAsync(tramite)).Should().Be(0, "el 200 en entregado no escribe nada");
-
-        await EjecutarAsync("UPDATE tramites.procedure_instances SET status = 'preasignacion' WHERE id = @id", ("id", tramite));
         var repetido = await Post(almacen, tramite, pdf);
 
         repetido.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -379,12 +427,31 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         almacen.Almacen.Guardados.Should().HaveCount(1);
     }
 
+    [PostgresTheory]
+    [InlineData("aprobado", "impuesto_departamental_pagado", "user")]
+    [InlineData("entregado", "soat_pagado", "flito")]
+    [InlineData("anulado", "impuesto_departamental_pagado", "flito")]
+    [InlineData("revocado", "impuesto_departamental_pagado", "flito")]
+    public async Task BUG14625_ElTriggerSoloAbreLaMarcaDeFlitoYNuncaEnAnuladoNiRevocado(string estado, string clave, string fuente)
+    {
+        await SembrarAsync();
+        var tramite = await RadicadoAsync(estado);
+
+        var escribir = () => EjecutarAsync(
+            "INSERT INTO tramites.procedure_instance_field_values (tenant_id, procedure_instance_id, form_field_id, field_key, value_text, source) "
+            + "SELECT pi.tenant_id, pi.id, (SELECT id FROM tramites.form_fields ORDER BY id LIMIT 1), @clave, 'true', @source "
+            + "FROM tramites.procedure_instances pi WHERE pi.id = @id",
+            ("id", tramite), ("clave", clave), ("source", fuente));
+
+        (await escribir.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+    }
+
     [PostgresFact]
     public async Task ElIdempotente200NoReescribeUnaMarcaYaVigente()
     {
         await SembrarAsync();
         var tramite = await RadicadoAsync("asignado");
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
         var pdf = "%PDF-1.4 vigente"u8.ToArray();
         (await Post(almacen, tramite, pdf)).StatusCode.Should().Be(HttpStatusCode.Created);
         var antes = await EscalarAsync(
@@ -406,7 +473,7 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
     {
         await SembrarAsync();
         var tramite = await RadicadoAsync("asignado");
-        await using var almacen = new AlmacenFactory(Fixture);
+        await using var almacen = NuevoAlmacen();
 
         // Seis envíos al mismo tiempo: tres con el mismo contenido y tres distintos.
         var contenidos = Textos.Select(t => System.Text.Encoding.UTF8.GetBytes($"%PDF-1.4 {t}")).ToArray();
@@ -456,28 +523,42 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
             Path.Combine(AppContext.BaseDirectory, "Tramites", "Fixtures", "comprobante-impuesto-sintetico.pdf"),
             TestContext.Current.CancellationToken);
 
-    /// <summary>Host real con el file-manager reemplazado por un almacén en memoria.</summary>
-    private sealed class AlmacenFactory : IAsyncDisposable
-    {
-        public AlmacenFactory(PostgresDatabaseFixture fixture)
+    /// <summary>
+    /// Host real con el file-manager reemplazado por el almacén en memoria de la clase. El host es uno por clase
+    /// (<see cref="HostsPorClase"/>): antes cada prueba arrancaba el suyo y no liberaba la fábrica base.
+    /// </summary>
+    private AlmacenFactory NuevoAlmacen() => new(
+        hosts.Obtener(Fixture, servicios: s =>
         {
-            Factory = new MarcaBlancaApiFactory(fixture).WithWebHostBuilder(b => b.ConfigureTestServices(s =>
-            {
-                s.RemoveAll<IAttachmentStorage>();
-                s.AddSingleton<IAttachmentStorage>(Almacen);
-            }));
-        }
+            s.RemoveAll<IAttachmentStorage>();
+            s.AddSingleton<IAttachmentStorage>(almacenCompartido);
+        }, clave: "almacen-en-memoria"),
+        almacenCompartido);
 
-        public WebApplicationFactory<Program> Factory { get; }
+    private sealed class AlmacenFactory(WebApplicationFactory<Program> factory, AlmacenEnMemoria almacen) : IAsyncDisposable
+    {
+        public WebApplicationFactory<Program> Factory { get; } = factory;
 
-        public AlmacenEnMemoria Almacen { get; } = new();
+        public AlmacenEnMemoria Almacen { get; } = almacen;
 
-        public ValueTask DisposeAsync() => Factory.DisposeAsync();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask; // el host lo libera HostsPorClase al terminar la clase
     }
 
-    private sealed class AlmacenEnMemoria : IAttachmentStorage
+    /// <summary>Doble del file-manager; fixture de clase (ver <see cref="InitializeAsync"/>).</summary>
+    public sealed class AlmacenEnMemoria : IAttachmentStorage
     {
         private int _n;
+
+        public void Reiniciar()
+        {
+            lock (Guardados)
+            {
+                _n = 0;
+                Guardados.Clear();
+                Borrados.Clear();
+                Falla = null;
+            }
+        }
 
         public List<string> Guardados { get; } = [];
 
@@ -591,6 +672,17 @@ public sealed class ExternalAttachmentEndToEndTests(PostgresDatabaseFixture fixt
         await using var reader = await cmd.ExecuteReaderAsync(TestContext.Current.CancellationToken);
         (await reader.ReadAsync(TestContext.Current.CancellationToken)).Should().BeTrue("la marca existe");
         return (reader.GetString(0), reader.GetString(1));
+    }
+
+    private async Task<(bool Wizard, bool Maestro)> BanderasConsolidadoAsync(Guid tramite)
+    {
+        await using var conn = await Fixture.OpenConnectionAsync();
+        await using var cmd = new NpgsqlCommand(
+            "SELECT consolidado_wizard_vigente, consolidado_maestro_vigente FROM tramites.procedure_instances WHERE id = @id", conn);
+        cmd.Parameters.AddWithValue("id", tramite);
+        await using var reader = await cmd.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        await reader.ReadAsync(TestContext.Current.CancellationToken);
+        return (reader.GetBoolean(0), reader.GetBoolean(1));
     }
 
     private async Task<long> ContarMarcasAsync(Guid tramite) =>

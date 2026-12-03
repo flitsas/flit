@@ -27,7 +27,7 @@ public sealed class FuenteTests
     {
         Enum.GetValues<EstadoCelda>().Select(CodigosDeEnum.Codigo).Should().Equal("PENDIENTE", "EN_CURSO", "COMPLETADO", "ERROR", "NA");
         Enum.GetValues<MotivoNa>().Select(CodigosDeEnum.Codigo).Should().Equal("SERVICIO_PUBLICO", "DEPARTAMENTO_NO_SOPORTADO", "SIN_DOCUMENTO_LOCATARIO");
-        Enum.GetValues<DisparadorIntento>().Select(CodigosDeEnum.Codigo).Should().Equal("AUTO", "REPROCESO", "MANUAL");
+        Enum.GetValues<DisparadorIntento>().Select(CodigosDeEnum.Codigo).Should().Equal("AUTO", "REPROCESO", "MANUAL", "SANEAMIENTO");
         Enum.GetValues<ServicioConsulta>().Select(CodigosDeEnum.Codigo).Should().Equal(
             "VERIFIK", "KYVERUM", "INTEMPO", "SMARTCLOUD", "FASECOLDA", "MERCADOLIBRE", "BASEGRAVABLE", "SCRAPING", "FLITFINES", "OTRO");
     }

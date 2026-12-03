@@ -126,7 +126,9 @@ export const TRABAJO: Record<string, string> = {
   ReintentoContraventor: "Reintento de consulta de conductor",
   ReporteSemanal: "Reporte semanal",
   ReporteMensual: "Reporte mensual",
+  ConsultasProgramadas: "Envío de consultas programadas",
   SincronizacionOrganismos: "Réplica de organismos de tránsito",
+  EnvioAutomaticoDp: "Envío automático de derechos de petición",
 };
 
 export const TIPO_ALERTA: Record<string, string> = {
@@ -151,7 +153,10 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   ContraventorAsignado: "Conductor asignado",
   ContraventorReemplazado: "Conductor reemplazado",
   DocumentoConductorCargado: "Documento del conductor",
+  DocumentoAsociadoOcr: "Documento escaneado asociado",
   AvisoEnviado: "Aviso enviado",
+  EvidenciaEnviada: "Correo con el documento registrado para envío",
+  EvidenciaOmitida: "Documento asociado sin correo al conductor",
   ComunicacionEstado: "Estado del correo",
   PortalAbierto: "Portal abierto",
   CambioContraventorSolicitado: "Cambio solicitado",
@@ -187,6 +192,7 @@ export const TIPO_COMUNICACION: Record<string, string> = {
   Aviso2: "Aviso 2 al conductor",
   Aviso3: "Aviso 3 al conductor",
   Aviso4: "Aviso 4 (cambio de contraventor)",
+  Evidencia: "Documento del comparendo al conductor",
   DpOt: "Derecho de petición al OT",
   CambioContraventorOt: "Cambio de contraventor al OT",
   AlertaFalloIntegracion: "Alerta de integración",
@@ -194,6 +200,7 @@ export const TIPO_COMUNICACION: Record<string, string> = {
   AlertaSinRepresentante: "Alerta sin representante legal",
   ReporteSemanal: "Reporte semanal",
   ReporteMensual: "Reporte mensual",
+  ConsultaProgramada: "Consulta programada",
   ExportacionLista: "Exportación lista",
 };
 
@@ -206,6 +213,7 @@ export const TIPO_PLANTILLA: Record<string, string> = {
   CorreoAviso2: "Correo: aviso 2",
   CorreoAviso3: "Correo: aviso 3",
   CorreoAviso4: "Correo: aviso 4",
+  CorreoEvidencia: "Correo: documento del comparendo",
   CorreoDpOt: "Correo: DP al OT",
   CorreoCambioContraventorOt: "Correo: cambio de contraventor al OT",
   CorreoAlertaFallo: "Correo: alerta de fallo",

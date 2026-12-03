@@ -954,6 +954,35 @@ public sealed class FurHandlerTests
         capturing.Captured.Observaciones.Should().Be("Carroceria nueva(NUEVA CARROCERIA: PICKUP)");
     }
 
+    [Theory]
+    [InlineData("SUV", "SUV")]
+    [InlineData("SUV", " suv ")]
+    [InlineData("SUV", "")]
+    public async Task Generar_ConBanderaPeroSinValorNuevo_NoEscribeLaLineaDeCarroceria(string runt, string efectivo)
+    {
+        // El gestor marcó el cambio y aún no eligió carrocería nueva: la casilla de trámite sigue marcada,
+        // pero las observaciones NO dicen «Carroceria nueva(NUEVA CARROCERIA: SUV)».
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoMatriculaInicial);
+        WithOrganismo(instance);
+        AddFieldValue(instance, "vehicle_body_type_runt", runt);
+        AddFieldValue(instance, "vehicle_body_type", efectivo);
+        AddFieldValue(instance, "cambio_carroceria", "true");
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+
+        var capturing = new CapturingFurGenerator();
+        var handler = new GenerarFurHandler(
+            _repo, capturing, _certClient, _ruesGenerator, _rnmcGenerator, _prendaRepo, _storage, NullLogger<GenerarFurHandler>.Instance);
+
+        var (_, error) = await handler.HandleAsync(id, tenant, ct);
+
+        error.Should().BeNull();
+        capturing.Captured!.Transformaciones.Carroceria.Should().BeTrue("la casilla de trámite no cambia");
+        capturing.Captured.Observaciones.Should().BeNull();
+    }
+
     [Fact]
     public async Task Generar_SinSnapshotCarroceria_FurCaeAlEfectivo()
     {
@@ -990,6 +1019,70 @@ public sealed class FurHandlerTests
             FullName = "EMPRESA DEMO S.A.S.",
             CreatedAt = DateTimeOffset.UtcNow,
         };
+
+    [Theory]
+    [InlineData("comprador", "certificado_rues", "aaa111", "AAA111")]
+    [InlineData("vendedor", "certificado_rues_vendedor", "aaa111", "AAA111")]
+    [InlineData("vendedor", "certificado_rues_vendedor", null, "SIN-PLACA")]
+    public async Task Epica14657_CertificadoRues_LlevaLaPlacaYConTipoDeRolConservaElNombreEstandar(
+        string rol, string tipoEsperado, string? placa, string placaEnNombre)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoTraspasoStandard);
+        instance.Plate = placa;
+        WithOrganismo(instance);
+        var actor = ActorJuridico(instance);
+        actor.ActorType = rol;
+        instance.Actors.Add(actor);
+        AddFieldValue(instance, "rues_nit", "900123456");
+        AddFieldValue(instance, "rues_razon_social", "EMPRESA DEMO S.A.S.");
+        AddFieldValue(instance, "rues_matricula_mercantil", "MM-778899");
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+        // El generador real arma el nombre con NombreDocumentoTramite a partir de data.Placa; aquí se reproduce.
+        _ruesGenerator.GenerateRuesCertificate(Arg.Any<RuesCertificateData>())
+            .Returns(ci =>
+            {
+                var d = ci.Arg<RuesCertificateData>();
+                return new GeneratedDocument("certificado_rues",
+                    Flit.Tramites.Application.UseCases.ConsolidadoLotes.NombreDocumentoTramite.Generar(
+                        "certificado_rues", d.ReferenceNumber, d.Placa),
+                    "application/pdf", Encoding.UTF8.GetBytes("RUES"));
+            });
+
+        var (result, error) = await _handler.HandleAsync(id, tenant, ct);
+
+        error.Should().BeNull();
+        result!.Documents.Should().ContainSingle(d => d.Tipo == tipoEsperado)
+            .Which.Filename.Should().Be($"{tipoEsperado}_TRM-2026-000001_{placaEnNombre}.pdf");
+    }
+
+    [Theory]
+    [InlineData("bbb222", "bbb222")]
+    [InlineData(null, "ccc333")]
+    public async Task Epica14657_CertificadoRnmc_RecibeLaPlacaDelTramite_PlateOFieldValue(string? plate, string? fieldValue)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoTraspasoStandard);
+        instance.Plate = plate;
+        WithOrganismo(instance);
+        if (plate is null)
+            AddFieldValue(instance, "plate", fieldValue!);
+        instance.Actors.Add(ActorNatural(instance, "comprador", "DANIEL AMADO", "1193552679"));
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+        _repo.GetLatestPreflightAsync(id, tenant, ct).Returns(Snapshot(
+            instance, DateTimeOffset.UtcNow,
+            new PreflightCheckDto("rnmc_comprador_medidas_correctivas", "Medidas correctivas (Policía)",
+                "ok", "verifik_rnmc", null)));
+
+        var (_, error) = await _handler.HandleAsync(id, tenant, ct);
+
+        error.Should().BeNull();
+        CapturedRnmcData!.Placa.Should().Be(fieldValue);
+    }
 
     [Fact]
     public async Task Generar_ConActorPersonaJuridica_GeneraCertificadoRuesSystem()
@@ -1204,6 +1297,111 @@ public sealed class FurHandlerTests
         var data = await DatosDelDocumento(MecanismoFirma.Baul, conBaul: true, rol: rol);
 
         (data.SellosIdentidad ?? new Dictionary<string, string>()).Should().NotContainKey(rol);
+    }
+
+    // ── Copia de la firma de baúl al radicar: el FUR posterior no vuelve a consultar el baúl ─────────
+
+    private static ProcedureInstanceFirmaBaulCopia CopiaDe(Guid id, Guid tenant, string slot, string path, string documento = "52082029") => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = tenant,
+        ProcedureInstanceId = id,
+        SlotKey = slot,
+        PartyRole = slot,
+        DocumentType = "CC",
+        DocumentNumber = documento,
+        SignatureVaultId = Guid.NewGuid(),
+        FullName = "REPRESENTANTE DEMO",
+        SignatureHash = "hash",
+        VigenciaDesde = new DateOnly(2026, 1, 1),
+        VigenciaHasta = new DateOnly(2026, 6, 30), // ya vencida hoy: la copia conserva la vigencia que tenía al radicar
+        CapturedAt = DateTimeOffset.UtcNow.AddDays(-10),
+        StoragePath = path,
+        StorageSha256 = "sha",
+    };
+
+    private async Task<FurDocumentData> FurPosteriorAlRadicarAsync(bool conCopia, ISignatureVaultPolicy vivo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenant = Guid.NewGuid();
+        var instance = Instance(id, tenant, TramiteTipologiaCatalog.CodigoTraspasoStandard);
+        WithOrganismo(instance);
+        instance.Status = TramiteEstado.Entregado;
+
+        foreach (var parte in new[] { "comprador", "vendedor" })
+        {
+            var actor = ActorJuridicoCon(null, parte);
+            actor.TenantId = tenant;
+            actor.ProcedureInstanceId = id;
+            // Representantes distintos: cada parte resuelve SU copia por el documento de su representante.
+            if (parte == "vendedor")
+                actor.Metadata = actor.Metadata.Replace("52082029", "52082030", StringComparison.Ordinal);
+            instance.Actors.Add(actor);
+        }
+
+        if (conCopia)
+        {
+            instance.FirmaBaulCopiadaAt = DateTimeOffset.UtcNow.AddDays(-10);
+            _storage.Blobs["copia/comprador"] = [1, 2, 3, 4];
+            _storage.Blobs["copia/vendedor"] = [5, 6, 7, 8];
+            _repo.ListFirmaBaulCopiasAsync(id, tenant, Arg.Any<CancellationToken>()).Returns(
+                new List<ProcedureInstanceFirmaBaulCopia>
+                {
+                    CopiaDe(id, tenant, "comprador", "copia/comprador"),
+                    CopiaDe(id, tenant, "vendedor", "copia/vendedor", "52082030"),
+                });
+        }
+
+        _repo.GetByIdWithFurGraphAsync(id, tenant, ct).Returns(instance);
+
+        var capturing = new CapturingFurGenerator();
+        var handler = new GenerarFurHandler(
+            _repo, capturing, _certClient, _ruesGenerator, _rnmcGenerator, _prendaRepo, _storage,
+            NullLogger<GenerarFurHandler>.Instance,
+            vaultPolicy: vivo);
+
+        var (_, error) = await handler.HandleAsync(id, tenant, ct);
+        error.Should().BeNull();
+        return capturing.Captured!;
+    }
+
+    [Fact]
+    public async Task FurPosteriorALaRadicacion_ConservaLaFirmaDelBaul_AunqueElBaulYaNoLaResuelva()
+    {
+        // El baúl en vivo ya no devuelve nada (vencido / desactivado), pero el trámite tiene su copia.
+        var data = await FurPosteriorAlRadicarAsync(conCopia: true, vivo: NullSignatureVaultPolicy.Instance);
+
+        data.FirmaImagenes.Should().NotBeNull();
+        data.FirmaImagenes!.Should().ContainKey("comprador").And.ContainKey("vendedor");
+        // La imagen es la de la COPIA del trámite, no la del baúl.
+        data.FirmaImagenes!["comprador"].Should().Equal(new byte[] { 1, 2, 3, 4 });
+        data.FirmaImagenes!["vendedor"].Should().Equal(new byte[] { 5, 6, 7, 8 });
+        data.FirmaBaulMetadatos!.Should().ContainKey("comprador");
+    }
+
+    [Fact]
+    public async Task FurPosteriorALaRadicacion_NoAdoptaUnBaulNuevo_SiElTramiteYaTieneCopia()
+    {
+        // Radicado con copia vacía de una parte: aunque hoy aparezca una firma vigente en el baúl, el FUR
+        // sigue el contrato «usa la copia y nunca el baúl en vivo».
+        var data = await FurPosteriorAlRadicarAsync(conCopia: true, vivo: new VaultConFirma());
+
+        data.FirmaBaulMetadatos!["comprador"].Should().NotBeNull();
+        data.FirmaBaulMetadatos["comprador"].VigenciaHasta.Should().Be(new DateOnly(2026, 6, 30),
+            "la vigencia estampada es la de la copia, no la del baúl en vivo");
+    }
+
+    [Fact]
+    public async Task FurDeBorrador_SigueLeyendoElBaulEnVivo()
+    {
+        var data = await FurPosteriorAlRadicarAsync(conCopia: false, vivo: new VaultConFirma());
+
+        // VaultConFirma apunta a una ruta que no existe en el storage: sin copia no hay imagen, pero se
+        // consultó el baúl en vivo (no se leyó ninguna copia).
+        await _repo.DidNotReceive().ListFirmaBaulCopiasAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+        (data.FirmaImagenes ?? new Dictionary<string, byte[]>()).Should().NotContainKey("comprador");
     }
 
     private static ProcedureInstanceActor ActorJuridicoVendedor(ProcedureInstance instance) =>

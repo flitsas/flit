@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, Eye, ScanFace, ShieldCheck, XCircle } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
+import { IconoAviso } from "@flit/ui/IconoAviso";
 import { Modal } from '@flit/ui/Modal';
 import { UiStateBoundary } from '@flit/ui/UiStateBoundary';
 import { useWizardFocusTrap } from '@/components/operacion/use-wizard-focus-trap';
@@ -11,6 +12,7 @@ import type { ManualDetail } from '@/lib/api/types/manual-review';
 import { formatEspera, manualOriginLabel } from '@/lib/identidad/manual-review-meta';
 import { etiquetaMotivoRechazoManual } from '@/lib/identidad/motivos-rechazo-manual';
 import { formatFechaHora } from '@/lib/format/date';
+import { descripcionRevisor } from '@/lib/tramites/identidad-lectura';
 import { MANUAL_AVISO, MANUAL_AVISO_BASE, MANUAL_BTN_SECUNDARIO } from './manual-field-styles';
 import { CertificadoIdentidadAccion } from './CertificadoIdentidadAccion';
 import { ManualImageGallery } from './ManualImageGallery';
@@ -100,7 +102,7 @@ export function ManualReviewDetailModal({
 
   return (
     // Con el visor o un diálogo de confirmación abiertos, Escape cierra solo ese: el detalle queda `busy`.
-    <Modal open onClose={onClose} busy={visorAbierto || accionAbierta} title="Detalle de validación manual" icon={ScanFace} size="xl">
+    <Modal open onClose={onClose} busy={visorAbierto || accionAbierta} title="Detalle de validación manual" icono="biometria" size="xl">
       <DetalleCuerpo
         id={id}
         client={client}
@@ -133,14 +135,32 @@ function contarNoVerificadas(detail: ManualDetail): number {
   return [fotos.rostro, fotos.anverso, fotos.reverso].filter((f) => f?.estado === 'no_verificada').length;
 }
 
+/**
+ * «Aprobada por <nombre> (<correo>, <rol>) el DD/MM/YYYY HH:mm»; solo con datos, nunca «null».
+ * El revisor (`reviewer`) solo llega al Super Admin; sin él se usa `reviewedBy` como respaldo.
+ */
+export function textoRevision(verbo: 'Aprobada' | 'Rechazada', detail: ManualDetail): string | null {
+  // El backend deja en `reviewedBy` el id del revisor cuando no resuelve su nombre: nunca se muestra un id.
+  const respaldo = detail.reviewedBy?.trim();
+  const esId = !!respaldo && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(respaldo);
+  const quien = descripcionRevisor(detail.reviewer) ?? (respaldo && !esId ? respaldo : null);
+  const cuando = detail.reviewedAt ? formatFechaHora(detail.reviewedAt) : '';
+  if (!quien && !cuando) return null;
+  return `${verbo}${quien ? ` por ${quien}` : ''}${cuando ? ` el ${cuando}` : ''}`;
+}
+
 /** Lo primero que lee quien abre el detalle: en qué va el caso y qué sigue. */
 function EstadoDelCaso({ detail, sinCapturas }: { detail: ManualDetail; sinCapturas: boolean }) {
   if (detail.status === 'aprobado') {
+    const revision = textoRevision('Aprobada', detail);
     return (
       <div className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-sm ${MANUAL_AVISO.success}`}>
-        <p className="flex items-center gap-2 font-semibold">
-          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden /> Identidad aprobada
-        </p>
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 font-semibold">
+            <IconoAviso tipo="ok" className="h-4 w-4 shrink-0" /> Identidad aprobada
+          </p>
+          {revision && <p className="mt-0.5 pl-6 text-xs">{revision}</p>}
+        </div>
         <CertificadoIdentidadAccion
           validation={{ id: detail.id, status: 'aprobado', provider: 'manual', cartaDisponible: detail.cartaDisponible }}
         />
@@ -148,10 +168,12 @@ function EstadoDelCaso({ detail, sinCapturas }: { detail: ManualDetail; sinCaptu
     );
   }
   if (detail.status === 'rechazado') {
+    const revision = textoRevision('Rechazada', detail);
     return (
       <div className={`${MANUAL_AVISO_BASE} ${MANUAL_AVISO.danger}`}>
-        <XCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        <Icono nombre="cerrar" className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="min-w-0">
+          {revision && <p className="text-xs">{revision}</p>}
           {detail.rejectionReasonCode && (
             <>
               <p className="text-xs">Motivo del rechazo</p>
@@ -170,7 +192,7 @@ function EstadoDelCaso({ detail, sinCapturas }: { detail: ManualDetail; sinCaptu
   if (sinCapturas) {
     return (
       <div role="status" className={`${MANUAL_AVISO_BASE} ${MANUAL_AVISO.info}`}>
-        <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        <Icono nombre="reloj" className="mt-0.5 h-4 w-4 shrink-0" />
         <div className="min-w-0">
           <p className="font-semibold">El cliente aún no ha capturado.</p>
           {detail.linkExpiresAt && (
@@ -188,9 +210,9 @@ function EstadoDelCaso({ detail, sinCapturas }: { detail: ManualDetail; sinCaptu
     return (
       <div className={`${MANUAL_AVISO_BASE} ${noVerificadas > 0 ? MANUAL_AVISO.warning : MANUAL_AVISO.info}`}>
         {noVerificadas > 0 ? (
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" />
         ) : (
-          <Eye className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <Icono nombre="ojo" className="mt-0.5 h-4 w-4 shrink-0" />
         )}
         <div className="min-w-0">
           <p className="font-semibold">Revisa las fotos y decide</p>
@@ -262,12 +284,15 @@ function DetalleCuerpo({
                 <Dato label="Compañía">{detail.tenantName}</Dato>
                 <Dato label="Origen">{manualOriginLabel(detail.origin)}</Dato>
                 <Dato label="Fecha de activación">{formatFechaHora(detail.activatedAt)}</Dato>
+                {descripcionRevisor(detail.activator) && (
+                  <Dato label="Activado por">{descripcionRevisor(detail.activator)}</Dato>
+                )}
                 {detail.waitingMinutes != null && (
                   <Dato label="Tiempo en espera">{formatEspera(detail.waitingMinutes)}</Dato>
                 )}
               </dl>
               <div className="mt-3 flex items-start gap-2 text-sm">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-flit-brand" aria-hidden />
+                <Icono nombre="escudo" className="mt-0.5 h-4 w-4 shrink-0 text-flit-brand" />
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-muted-foreground">Consentimiento de tratamiento de datos</p>
                   <p className="mt-0.5 font-semibold text-foreground">
@@ -284,10 +309,11 @@ function DetalleCuerpo({
                 role="status"
                 className={`${MANUAL_AVISO_BASE} items-center font-semibold ${avisoConProblema ? MANUAL_AVISO.warning : MANUAL_AVISO.success}`}
               >
+                {/* Discos de aviso del juego de íconos FLIT (PDF): el estado del aviso no es un glifo suelto. */}
                 {avisoConProblema ? (
-                  <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden />
+                  <IconoAviso tipo="alerta" className="h-4 w-4 shrink-0" />
                 ) : (
-                  <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden />
+                  <IconoAviso tipo="ok" className="h-4 w-4 shrink-0" />
                 )}{' '}
                 {mensaje}
               </p>

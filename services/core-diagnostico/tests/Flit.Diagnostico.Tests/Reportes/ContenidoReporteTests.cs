@@ -4,13 +4,17 @@ using System.Text;
 using System.Text.Json;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
+using Flit.Diagnostico.Api.Modulos.Dictamen;
 using Flit.Diagnostico.Api.Modulos.Reportes;
 using Flit.Diagnostico.Api.Modulos.Tablero;
+using Flit.Diagnostico.Api.Modulos.Trabajos;
+using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Plataforma;
 using Flit.Diagnostico.Domain.Catalogos;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Diagnosticos;
+using Flit.Diagnostico.Domain.Dictamen;
 using Flit.Diagnostico.Domain.Personas;
 using Flit.Diagnostico.Domain.Vehiculos;
 using Flit.Diagnostico.Tests.Aislamiento;
@@ -22,6 +26,9 @@ using Grpc.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Xunit;
 using Intempo = Flit.Consultas.Grpc.V1;
 using TableroAyudas = Flit.Diagnostico.Tests.Tablero.Tablero;
@@ -130,6 +137,38 @@ public sealed class ContenidoReporteTests
         Texto(aMano).Should().NotContainAny(["MANUAL", "\"API\"", manual.UsuarioManualId!.Value.ToString()]);
     }
 
+    // HU #14563 B6 AC18 (CF-23) + hallazgo M1 (R-20, opción a) — avalúo llenado a mano con referencia Fasecolda: la referencia
+    // revela el llenado manual, así que no sale en el contenido del reporte de la compañía ni en su PDF; el valor sí.
+    [Fact]
+    public async Task B6_AC18_Referencia_Fasecolda_no_sale_en_el_contenido_ni_en_el_PDF()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await TableroAyudas.SembrarAsync(empresa, ct, alcance: [Fuente.Runt, Fuente.Avaluo], vehiculos:
+            [new("TST921", [new(Fuente.Runt, EstadoCelda.Pendiente, 1), new(Fuente.Avaluo, EstadoCelda.Pendiente, 1)])]);
+        await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST921", Fuente.Runt), PayloadRunt, ct);
+        await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST921", Fuente.Avaluo),
+            """{"sin_valor_comercial":false,"valor_sugerido":52000000,"fuente_principal":"fasecolda","fuentes":[{"fuente":"fasecolda","estado":"OK","valor":52000000,"fecha":"2026-11-13"}],"referencia":{"codigo_fasecolda":"01601234","marca":"MARCA PRUEBA","linea":"LINEA PRUEBA","modelo":2020}}""",
+            ct, manual: true);
+
+        await using var db = empresa.Db();
+        var contenido = await Lector(api, db, new UsuariosIdentidadDePrueba())
+            .VehiculoAsync(Usuario(empresa.Id), lote.Id, lote.Vehiculos.Single().Id, ct);
+
+        var avaluo = contenido.Secciones.Single(s => s.Fuente == "AVALUO").Resultado;
+        var json = JsonSerializer.Serialize(avaluo, avaluo!.GetType());
+        json.Should().NotContain("referencia").And.NotContain("codigo_fasecolda").And.NotContain("01601234");
+        json.Should().Contain("\"valor_sugerido\":52000000");
+
+        var texto = PdfDePrueba.Texto(PdfVehiculo.Generar(contenido, Dato));
+        PdfDePrueba.Tiene(texto, "Código Fasecolda").Should().BeFalse(texto);
+        PdfDePrueba.Tiene(texto, "01601234").Should().BeFalse();
+        PdfDePrueba.Tiene(texto, "MARCA PRUEBA").Should().BeFalse();
+        PdfDePrueba.Tiene(texto, "LINEA PRUEBA").Should().BeFalse();
+    }
+
     // AC3 (F07-C10) — RUNT_LOCATARIO con un locatario declarado: tipo de documento, «****» y los cuatro últimos, rótulo de
     // declarado y sin nombre; RUNT_PROPIETARIO en ERROR por una persona: esa persona y la sección «consulta no disponible», sin
     // TIMEOUT. Nada del documento completo ni del id interno de la persona en el contenido; la máscara entra en la huella.
@@ -188,8 +227,120 @@ public sealed class ContenidoReporteTests
         huella.Values.Should().NotContain(v => v != null && v.Contains("12345678", StringComparison.Ordinal));
     }
 
+    // HU #14582 (contrato §1.3, schema.md §2) — contenido del lote: cada vehículo trae su propietario actual declarado enmascarado
+    // («TIPO ****1234») y el cambio_propietario persistido; la persona histórica DECLARADO_CLIENTE no entra en la sección del
+    // locatario del Excel. El declarado completo no llega al contenido ni a la huella.
+    [Fact]
+    public async Task HU14582_lote_trae_el_declarado_enmascarado_el_cambio_y_sin_locatario_declarado()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await TableroAyudas.SembrarAsync(empresa, ct, alcance: [Fuente.Runt, Fuente.RuntLocatario], vehiculos:
+            [new("TST931", [new(Fuente.Runt, EstadoCelda.Pendiente, 1), new(Fuente.RuntLocatario, EstadoCelda.Pendiente, 1)]),
+             new("TST932", [new(Fuente.Runt, EstadoCelda.Pendiente, 1), new(Fuente.RuntLocatario, EstadoCelda.Pendiente, 1)])]);
+        var vehiculo = lote.Vehiculos.Single(v => v.Placa == "TST931").Id;
+        var historico = await PersonaAsync(api, empresa, vehiculo, RolPersona.Locatario, 1, "CC", "1012340000", ct, OrigenDocumento.DeclaradoCliente);
+        var deRunt = await PersonaAsync(api, empresa, vehiculo, RolPersona.Locatario, 2, "NIT", "900555444", ct);
+        await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST931", Fuente.Runt), PayloadRunt, ct);
+        await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST931", Fuente.RuntLocatario), Personas(
+            (historico.Id, 1, "RUNT_PERSONA", "OK", """{"inscrito":true,"estado_conductor":"ACTIVO","licencias":[]}""", null),
+            (deRunt.Id, 2, "RUNT_PERSONA", "OK", """{"inscrito":true,"estado_conductor":"ACTIVO","licencias":[]}""", null)), ct);
+        var protector = api.App.Services.GetRequiredService<IProtectorDocumentoPersona>();
+        await using (var escritura = empresa.Db())
+        {
+            var fila = await escritura.Set<VehiculoDiagnostico>().SingleAsync(v => v.Id == vehiculo, ct);
+            fila.PropietarioDeclaradoDocTipo = "CC";
+            fila.PropietarioDeclaradoDocCifrado = protector.Proteger("1020304050");
+            fila.CambioPropietario = true;
+            await escritura.SaveChangesAsync(ct);
+        }
+
+        await using var db = empresa.Db();
+        var delLote = await Lector(api, db, new UsuariosIdentidadDePrueba()).LoteAsync(Usuario(empresa.Id), lote.Id, ct);
+
+        var conDeclarado = delLote.Vehiculos.Single(v => v.Placa == "TST931");
+        conDeclarado.PropietarioDeclarado.Should().Be("CC ****4050");
+        conDeclarado.CambioPropietario.Should().BeTrue();
+        var locatarios = conDeclarado.Secciones.Single(s => s.Fuente == "RUNT_LOCATARIO").Personas;
+        locatarios.Should().ContainSingle("la persona histórica DECLARADO_CLIENTE no se pinta como locatario")
+            .Which.DocumentoEnmascarado.Should().Be("****5444");
+        locatarios!.Should().OnlyContain(p => !p.DeclaradoPorCliente && p.RotuloDeclarado == null);
+        var sinDeclarado = delLote.Vehiculos.Single(v => v.Placa == "TST932");
+        sinDeclarado.PropietarioDeclarado.Should().BeNull();
+        sinDeclarado.CambioPropietario.Should().BeNull();
+        var huella = delLote.ParaHuella();
+        huella.Values.Should().Contain(v => v != null && v.Contains("****4050", StringComparison.Ordinal), "el declarado enmascarado entra en la huella");
+        huella.Values.Should().NotContain(v => v != null && (v.Contains("1020304050", StringComparison.Ordinal) || v.Contains("1012340000", StringComparison.Ordinal)));
+    }
+
     // AC1 (F07-C3) y Q7 — N/A con su motivo en código y en texto; una fuente del vehículo en ERROR sale «consulta no disponible»
     // sin tipo de error, causa ni fecha del intento.
+    /// <summary>
+    /// HU-3: el lector lleva al contenido el estado de cola del dictamen vigente con la misma regla de <c>redaccion_en_cola</c>
+    /// (<see cref="RedactorEnCola.EnCola"/>): encendida, PENDIENTE y con fecha. Apagada, o agotada (la cola deja la fecha en null), false.
+    /// </summary>
+    [Fact]
+    public async Task HU3_el_contenido_lleva_el_estado_de_cola_del_dictamen()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await TableroAyudas.SembrarAsync(empresa, ct, vehiculos: [new("TST961", [new(Fuente.Runt, EstadoCelda.Completado, 1)])]);
+        var vehiculo = lote.Vehiculos.Single().Id;
+        await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST961", Fuente.Runt), PayloadRunt, ct);
+        var fila = EmisorDictamen.FilaAlCerrar(
+            empresa.Id, vehiculo, 1, "TRASPASO_STANDARD", new DictamenEvaluado("VIABLE", []), redaccionSuspendida: false, proveedorConfigurado: true, Dato);
+        await using (var escritura = empresa.Db())
+        {
+            escritura.Add(fila);
+            await escritura.SaveChangesAsync(ct);
+        }
+
+        var encendida = new OpcionesRedaccion { Habilitado = true, MaxReintentos = 2 };
+        await using var db = empresa.Db();
+        (await Lector(api, db, new UsuariosIdentidadDePrueba(), encendida).VehiculoAsync(Usuario(empresa.Id), lote.Id, vehiculo, ct))
+            .Dictamen!.EnCola.Should().BeTrue();
+        (await Lector(api, db, new UsuariosIdentidadDePrueba()).VehiculoAsync(Usuario(empresa.Id), lote.Id, vehiculo, ct))
+            .Dictamen!.EnCola.Should().BeFalse("con la redacción apagada nadie toma la cola");
+
+        await using (var escritura = empresa.Db())
+        {
+            var guardada = await escritura.Set<DictamenVehiculo>().SingleAsync(d => d.Id == fila.Id, ct);
+            // Lo que deja Decidir al agotar reintentos (intentos 3 > MaxReintentos 2): la fecha de toma en null.
+            guardada.RedaccionIntentos = 3;
+            guardada.RedaccionDisponibleDesde = null;
+            await escritura.SaveChangesAsync(ct);
+        }
+
+        db.ChangeTracker.Clear();
+        (await Lector(api, db, new UsuariosIdentidadDePrueba(), encendida).VehiculoAsync(Usuario(empresa.Id), lote.Id, vehiculo, ct))
+            .Dictamen!.EnCola.Should().BeFalse("reintentos agotados: sin fecha de toma la cola ya no la toma");
+    }
+
+    /// <summary>
+    /// HU-3: el estado de cola entra en la huella del PDF solo con el dictamen PENDIENTE (clave <c>dictamen/en_cola</c>): al salir
+    /// de la cola cambia el rótulo y la huella invalida el PDF sin subir la versión de plantilla. Con COMPLETADA no hay clave, así
+    /// que los PDF de dictámenes ya redactados conservan su huella.
+    /// </summary>
+    [Fact]
+    public void HU3_el_estado_de_cola_entra_en_la_huella_solo_si_el_dictamen_esta_pendiente()
+    {
+        var encabezado = new EncabezadoReporte(Guid.Empty, "Lote", "Empresa", "Ana", Dato, "Diagnóstico Simple", "TST962", "PLACA_CARRO", "TST962", null);
+        var sin = new ContenidoReporteVehiculo(encabezado, []);
+        var enCola = sin with { Dictamen = new DictamenEnHuella("VIABLE", "PENDIENTE", "texto", EnCola: true) };
+        var fuera = sin with { Dictamen = new DictamenEnHuella("VIABLE", "PENDIENTE", "texto", EnCola: false) };
+        enCola.ParaHuella()["dictamen/en_cola"].Should().Be("true");
+        fuera.ParaHuella()["dictamen/en_cola"].Should().Be("false");
+        enCola.ParaHuella().Should().NotBeEquivalentTo(fuera.ParaHuella());
+
+        var completada = sin with { Dictamen = new DictamenEnHuella("VIABLE", "COMPLETADA", "texto", EnCola: true) };
+        completada.ParaHuella().Keys.Should().NotContain("dictamen/en_cola");
+        completada.ParaHuella().Should().BeEquivalentTo((sin with { Dictamen = new DictamenEnHuella("VIABLE", "COMPLETADA", "texto") }).ParaHuella());
+    }
+
     [Fact]
     public async Task Na_trae_su_motivo()
     {
@@ -210,7 +361,7 @@ public sealed class ContenidoReporteTests
         var na = contenido.Secciones.Single(s => s.Fuente == "SIMIT_LOCATARIO");
         na.Estado.Should().Be(EstadoSeccion.NoAplica);
         na.MotivoNa.Should().Be("SIN_DOCUMENTO_LOCATARIO");
-        na.Leyenda.Should().Be("El vehículo está sin el documento del locatario: no hay a quién consultar.");
+        na.Leyenda.Should().Be("El RUNT no reporta locatario");
         na.Resultado.Should().BeNull();
         na.Personas.Should().BeEmpty();
         var error = contenido.Secciones.Single(s => s.Fuente == "SIMIT_VEHICULO");
@@ -261,7 +412,7 @@ public sealed class ContenidoReporteTests
         EtiquetaTipoAnalisis.Texto(ModoDiagnostico.Simple, null).Should().Be(EtiquetaTipoAnalisis.Simple);
     }
 
-    // AC4 (F07-C2) — Con Análisis IA: «Diagnóstico Con Análisis IA — » más el nombre del tipo publicado en mayúsculas; con un
+    // AC4 (F07-C2) — Con análisis: «Diagnóstico Con análisis — » más el nombre del tipo publicado en mayúsculas; con un
     // código que ya no está publicado o con el catálogo caído, el código.
     [Fact]
     public async Task Con_analisis_se_rotula_con_el_nombre_del_tipo_de_tramite()
@@ -278,10 +429,10 @@ public sealed class ContenidoReporteTests
         await using var db = empresa.Db();
         var lector = Lector(api, db, new UsuariosIdentidadDePrueba());
         (await lector.VehiculoAsync(Usuario(empresa.Id), conTipo.Id, conTipo.Vehiculos.Single().Id, ct)).Encabezado.TipoAnalisis
-            .Should().Be("Diagnóstico Con Análisis IA — TRASPASO UNILATERAL");
+            .Should().Be("Diagnóstico Con análisis — TRASPASO UNILATERAL");
         (await lector.VehiculoAsync(Usuario(empresa.Id), sinPublicar.Id, sinPublicar.Vehiculos.Single().Id, ct)).Encabezado.TipoAnalisis
-            .Should().Be("Diagnóstico Con Análisis IA — TIPO_RETIRADO", "sin publicar sale el código");
-        EtiquetaTipoAnalisis.Texto(ModoDiagnostico.ConAnalisis, "Traspaso").Should().Be("Diagnóstico Con Análisis IA — TRASPASO");
+            .Should().Be("Diagnóstico Con análisis — TIPO_RETIRADO", "sin publicar sale el código");
+        EtiquetaTipoAnalisis.Texto(ModoDiagnostico.ConAnalisis, "Traspaso").Should().Be("Diagnóstico Con análisis — TRASPASO");
 
         await using var api2 = await ApiDePrueba.ConBaseAsync();
         api2.Catalogos.FallaSiempre = StatusCode.Unavailable;
@@ -290,7 +441,7 @@ public sealed class ContenidoReporteTests
         await ModoAsync(otra, caido.Id, "TRASPASO_UNILATERAL", ct);
         await using var db2 = otra.Db();
         (await Lector(api2, db2, new UsuariosIdentidadDePrueba()).VehiculoAsync(Usuario(otra.Id), caido.Id, caido.Vehiculos.Single().Id, ct))
-            .Encabezado.TipoAnalisis.Should().Be("Diagnóstico Con Análisis IA — TRASPASO_UNILATERAL", "con el catálogo caído, el código");
+            .Encabezado.TipoAnalisis.Should().Be("Diagnóstico Con análisis — TRASPASO_UNILATERAL", "con el catálogo caído, el código");
     }
 
     // AC4 (F07-C1, Q3) — Identidad no responde: el creador sale «No disponible» y el contenido se arma igual.
@@ -463,6 +614,114 @@ public sealed class ContenidoReporteTests
         LectorDetalleRunt.Leer(protector, protector.Proteger("""{"resultado":{"no":"es del contrato"}}""")).Should().BeNull();
     }
 
+    // HU #14752 SP-7 — el descifrado del documento del propietario falla con una excepción que cita PII: la celda sale vacía, el lote se
+    // genera (el Excel se escribe sin excepción) y el log (Warning NoDescifradoExcel) solo lleva el vehículo, el rol y el tipo de la
+    // excepción: ni el número, ni el nombre del locatario, ni el mensaje. El contenido del vehículo (PDF, VehiculoAsync) no cambia: no
+    // trae los datos del Excel.
+    [Fact]
+    public async Task HU14752_SP7_documento_no_descifrable_deja_la_celda_vacia_y_el_log_sin_pii()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await TableroAyudas.SembrarAsync(empresa, ct, alcance: [Fuente.Runt], vehiculos: [new("TST9F1", [new(Fuente.Runt, EstadoCelda.Pendiente, 1)])]);
+        var celda = await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST9F1", Fuente.Runt), PayloadRunt.Replace("TST901", "TST9F1", StringComparison.Ordinal), ct);
+        await RespuestaFuenteTests.GuardarCifradaAsync(api, celda.Id, RespuestaFuenteTests.Cifrar(api, ProtoJson(ExcelLoteTests.RespuestaExcel("TST9F1"))), ct);
+        var real = api.App.Services.GetRequiredService<IProtectorDocumentoPersona>();
+        byte[] ilegible = [0xBA, 0xD0, 0x01];
+        var vehiculo = lote.Vehiculos.Single().Id;
+        await using (var escritura = empresa.Db())
+        {
+            var fila = await escritura.Set<VehiculoDiagnostico>().SingleAsync(v => v.Id == vehiculo, ct);
+            fila.PropietarioDocTipo = "CC";
+            fila.PropietarioDocCifrado = ilegible;
+            fila.LocatarioDocTipo = "CC";
+            fila.LocatarioDocCifrado = real.Proteger("1098765432");
+            fila.LocatarioDocOrigen = OrigenDocumento.Proveedor;
+            await escritura.SaveChangesAsync(ct);
+        }
+
+        var captura = new Catalogo.CapturaLogs();
+        using var fabrica = LoggerFactory.Create(b => b.AddProvider(captura).SetMinimumLevel(LogLevel.Trace));
+        var protector = new ProtectorDocumentoQueFalla(real, ilegible, new InvalidOperationException("SECRETO 1055566677 LOCATARIO FICTICIO UNO"));
+        await using var db = empresa.Db();
+        var lector = Lector(api, db, new UsuariosIdentidadDePrueba(), protector: protector, logger: fabrica.CreateLogger<LectorContenidoReporte>());
+
+        var delLote = await lector.LoteAsync(Usuario(empresa.Id), lote.Id, ct);
+
+        var excel = delLote.Vehiculos.Single().Excel.Should().NotBeNull().And.Subject.As<DatosExcelVehiculo>();
+        excel.PropietarioTipo.Should().Be("CC");
+        excel.PropietarioNumero.Should().BeNull("no se pudo descifrar: la celda sale vacía");
+        excel.LocatarioNumero.Should().Be("1098765432");
+        excel.LocatarioNombre.Should().Be("LOCATARIO FICTICIO UNO");
+        var generar = () => Flit.Diagnostico.Api.Infraestructura.Excel.TabularWorkbookWriter.Write(
+            ExcelLote.Hojas(delLote, new Dictionary<Guid, DatosTecnicosVehiculo>(), null));
+        generar.Should().NotThrow();
+        var avisos = captura.Lineas.Where(l => l.Contains("Excel del lote", StringComparison.Ordinal)).ToList();
+        avisos.Should().ContainSingle().Which.Should().StartWith("Warning").And.Contain(vehiculo.ToString()).And.Contain("PROPIETARIO")
+            .And.Contain(nameof(InvalidOperationException));
+        captura.Lineas.Should().NotContain(l => l.Contains("1055566677", StringComparison.Ordinal) || l.Contains("1098765432", StringComparison.Ordinal)
+            || l.Contains("LOCATARIO FICTICIO", StringComparison.Ordinal) || l.Contains("SECRETO", StringComparison.Ordinal));
+
+        var delVehiculo = await Lector(api, db, new UsuariosIdentidadDePrueba()).VehiculoAsync(Usuario(empresa.Id), lote.Id, vehiculo, ct);
+        Texto(delVehiculo).Should().NotContainAny(["1098765432", "LOCATARIO FICTICIO UNO"], "el PDF no lee los datos del Excel");
+        delVehiculo.DetalleRunt!.GarantiasAFavor.Should().Contain(g => g.Acreedor == DetalleRuntGarantia.PersonaNatural, "el PDF sigue con «Persona natural»");
+    }
+
+    // HU #14752 (revisión del carril) — una respuesta RUNT legible cuya proyección para el Excel lanza: el lote se genera igual, las
+    // columnas ampliadas del RUNT quedan vacías (salvo 1-4, que salen del vehículo), sale el aviso D4 y el log solo trae el vehículo y el
+    // tipo de la excepción, nunca su mensaje.
+    [Fact]
+    public async Task HU14752_proyeccion_del_runt_que_falla_deja_las_columnas_vacias_y_el_aviso()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await TableroAyudas.SembrarAsync(empresa, ct, alcance: [Fuente.Runt], vehiculos: [new("TST9F2", [new(Fuente.Runt, EstadoCelda.Pendiente, 1)])]);
+        var celda = await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST9F2", Fuente.Runt), PayloadRunt.Replace("TST901", "TST9F2", StringComparison.Ordinal), ct);
+        await RespuestaFuenteTests.GuardarCifradaAsync(api, celda.Id, RespuestaFuenteTests.Cifrar(api, ProtoJson(ExcelLoteTests.RespuestaExcel("TST9F2"))), ct);
+        var vehiculo = lote.Vehiculos.Single().Id;
+        await using (var escritura = empresa.Db())
+        {
+            var fila = await escritura.Set<VehiculoDiagnostico>().SingleAsync(v => v.Id == vehiculo, ct);
+            fila.PropietarioDocTipo = "CC";
+            fila.PropietarioDocCifrado = api.App.Services.GetRequiredService<IProtectorDocumentoPersona>().Proteger("1055566677");
+            await escritura.SaveChangesAsync(ct);
+        }
+
+        var captura = new Catalogo.CapturaLogs();
+        using var fabrica = LoggerFactory.Create(b => b.AddProvider(captura).SetMinimumLevel(LogLevel.Trace));
+        await using var db = empresa.Db();
+        var lector = Lector(api, db, new UsuariosIdentidadDePrueba(), logger: fabrica.CreateLogger<LectorContenidoReporte>());
+        lector.ProyectarRuntExcel = _ => throw new InvalidOperationException("SECRETO LOCATARIO FICTICIO UNO");
+
+        var delLote = await lector.LoteAsync(Usuario(empresa.Id), lote.Id, ct);
+
+        var excel = delLote.Vehiculos.Single().Excel!;
+        excel.Runt.Should().BeNull();
+        excel.RuntSinDetalle.Should().BeTrue("sale el aviso D4");
+        excel.PropietarioNumero.Should().Be("1055566677", "1-4 salen del vehículo");
+        var libro = ExcelDePrueba.Leer(Flit.Diagnostico.Api.Infraestructura.Excel.TabularWorkbookWriter.Write(
+            ExcelLote.Hojas(delLote, new Dictionary<Guid, DatosTecnicosVehiculo>(), null)));
+        var filaExcel = libro.Fila("Vehículos", "TST9F2");
+        foreach (var columna in ExcelLoteTests.NuevasRunt.Skip(4))
+            libro.Valor("Vehículos", filaExcel, "RUNT — " + columna).Should().BeEmpty(columna);
+        libro.Hojas["Diagnóstico"].Should().ContainSingle(f => f[0] == "Aviso").Which[1].Should().Be(ExcelLoteTests.AvisoD4);
+        captura.Lineas.Should().ContainSingle(l => l.Contains("no proyectable", StringComparison.Ordinal))
+            .Which.Should().StartWith("Warning").And.Contain(vehiculo.ToString()).And.Contain(nameof(InvalidOperationException));
+        captura.Lineas.Should().NotContain(l => l.Contains("SECRETO", StringComparison.Ordinal) || l.Contains("1055566677", StringComparison.Ordinal));
+    }
+
+    /// <summary>Protector de documentos que falla con <paramref name="error"/> al descifrar <paramref name="marca"/>; lo demás va al real.</summary>
+    private sealed class ProtectorDocumentoQueFalla(IProtectorDocumentoPersona real, byte[] marca, Exception error) : IProtectorDocumentoPersona
+    {
+        public byte[] Proteger(string numero) => real.Proteger(numero);
+
+        public string Desproteger(byte[] cifrado) => cifrado.AsSpan().SequenceEqual(marca) ? throw error : real.Desproteger(cifrado);
+    }
+
     /// <summary>Respuesta ENCONTRADO de core-consultas para un vehículo ficticio (placa ABC123), con datos de persona que no deben salir.</summary>
     internal static Intempo.ConsultarVehiculoIntempoResponse RespuestaRunt(string placa = "ABC123") => new()
     {
@@ -567,12 +826,15 @@ public sealed class ContenidoReporteTests
                 : throw new CryptographicException("cifrado de prueba ilegible");
     }
 
-    internal static LectorContenidoReporte Lector(ApiDePrueba api, DiagnosticoDb db, UsuariosIdentidadDePrueba identidad)
+    internal static LectorContenidoReporte Lector(
+        ApiDePrueba api, DiagnosticoDb db, UsuariosIdentidadDePrueba identidad, OpcionesRedaccion? redaccion = null,
+        IProtectorDocumentoPersona? protector = null, ILogger<LectorContenidoReporte>? logger = null)
     {
         var scope = api.App.Services.CreateScope();
         return new LectorContenidoReporte(
-            db, api.App.Services.GetRequiredService<IProtectorDocumentoPersona>(), api.App.Services.GetRequiredService<IProtectorRespuestaFuente>(),
-            identidad.Resolutor(), scope.ServiceProvider.GetRequiredService<ICatalogoTiposTramite>());
+            db, protector ?? api.App.Services.GetRequiredService<IProtectorDocumentoPersona>(), api.App.Services.GetRequiredService<IProtectorRespuestaFuente>(),
+            identidad.Resolutor(), scope.ServiceProvider.GetRequiredService<ICatalogoTiposTramite>(),
+            Options.Create(redaccion ?? new OpcionesRedaccion()), logger ?? NullLogger<LectorContenidoReporte>.Instance);
     }
 
     /// <summary>Quien pide: usuario de la empresa con <c>diagnosticos.ver</c> y el claim <c>company_name</c> ficticio.</summary>

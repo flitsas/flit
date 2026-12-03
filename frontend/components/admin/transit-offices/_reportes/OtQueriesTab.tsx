@@ -7,6 +7,7 @@
 // las consultas de la empresa gestora. Aquí solo queda lo que es del organismo: qué columnas tiene
 // su tabla, sobre qué fechas filtra y a qué endpoints llama.
 
+import { FirmasCell } from "@/components/consultas/firmas";
 import { useMemo } from "react";
 import { QueryConsole } from "@/components/consultas/QueryConsole";
 import type { QuerySource, SavedQuery } from "@/lib/api/queries";
@@ -21,6 +22,7 @@ import {
 } from "@/lib/api/ot-queries";
 import { estadoMeta } from "./report-columns";
 import { defaultQueryColumns, QUERY_COLUMNS, QUERY_PRESETS } from "./query-columns";
+import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
 export interface OtQueriesTabProps {
   transitOfficeId: string;
@@ -41,6 +43,7 @@ export function OtQueriesTab({ transitOfficeId, onScheduleQuery }: OtQueriesTabP
       defaultDateField: "radicacion",
       columnsStorageKey: "flit-ot-consultas-columnas",
       exportPrefix: "consulta",
+      anchoPorActorDesdeFilas: true,
       rowNoun: ["trámite", "trámites"],
       fetchFields: (signal) => fetchOtQueryFields(transitOfficeId, signal),
       run: (definition, options) => runOtQuery(definition, { ...options, transitOfficeId }),
@@ -64,15 +67,12 @@ export function OtQueriesTab({ transitOfficeId, onScheduleQuery }: OtQueriesTabP
       rootTestId="ot-queries-tab"
       renderCell={(columnId, fila) =>
         columnId === "estado" ? (
-          <span
-            className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-            style={{
-              background: `color-mix(in srgb, ${estadoMeta(fila.estadoOt).color} 10%, transparent)`,
-              color: estadoMeta(fila.estadoOt).color,
-            }}
-          >
+          <span {...etiquetaKit({ c: estadoMeta(fila.estadoOt).color })}>
+            <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
             {estadoMeta(fila.estadoOt).label}
           </span>
+        ) : columnId === "firmado_por_todas" ? (
+          <FirmasCell fila={fila} />
         ) : null
       }
     />

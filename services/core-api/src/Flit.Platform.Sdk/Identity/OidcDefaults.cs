@@ -20,6 +20,17 @@ public static class OidcDefaults
         ["platform.identidad.read"] = ServiceAudiences.Plataforma,
         // GDC B2-1/B2-4: listado global de empresas con un producto encendido (EmpresasService). Solo para el servicio que lo pide.
         ["platform.identidad.empresas"] = ServiceAudiences.Plataforma,
+        // ADR-0092: entrega de la API key del impuesto a svc-consultas.
+        ["platform.identidad.credenciales.impuesto"] = ServiceAudiences.Plataforma,
+        // HU #14694 (ADR-0093): datos del alta en el proveedor, copia de la llave de Diagnóstico al aprovisionar y reporte del
+        // estado de aprovisionamiento. Los atiende core-identity (solo svc-impuestos).
+        ["platform.identidad.empresas.alta"] = ServiceAudiences.Plataforma,
+        ["platform.identidad.credenciales.impuesto.copia"] = ServiceAudiences.Plataforma,
+        // HU #14694 (M04b, D-ALTA-IDEM): reemplazo de la llave de Diagnóstico cuando el alta del proveedor la rota.
+        ["platform.identidad.credenciales.impuesto.actualizar"] = ServiceAudiences.Plataforma,
+        // HU #14711: secreto del webhook del impuesto para svc-consultas (verifica los avisos del proveedor).
+        ["platform.identidad.credenciales.impuesto.webhook"] = ServiceAudiences.Plataforma,
+        ["platform.aprovisionamiento.reportar"] = ServiceAudiences.Plataforma,
         ["platform.consultas"] = ServiceAudiences.Consultas,
         // HU #13344: configuración de consultas por empresa (la escribe la administración de FLIT).
         ["platform.consultas.admin"] = ServiceAudiences.Consultas,
@@ -31,8 +42,24 @@ public static class OidcDefaults
         ["platform.tramites.catalogos"] = ServiceAudiences.Tramites,
         // HU #14033 (Épica #14021): fachada gRPC del portal de persona natural (identidad, requisitos, cotización y estado).
         ["platform.tramites.persona_natural"] = ServiceAudiences.Tramites,
+        // ADR-0084 (Punto 4): creación de borradores de trámite desde Diagnóstico Vehicular (solo svc-diagnostico).
+        ["platform.tramites.derivacion"] = ServiceAudiences.Tramites,
+        // ADR-0089 (HU #14587): usuarios de Diagnóstico gestionados desde el producto; los atiende core-api (solo svc-diagnostico).
+        ["platform.usuarios.diagnostico"] = ServiceAudiences.Tramites,
+        ["platform.usuarios.diagnostico.conteos"] = ServiceAudiences.Tramites,
+        // HU #14694: usuarios de Impuestos gestionados desde el producto; los atiende core-api (solo svc-impuestos).
+        ["platform.usuarios.impuestos"] = ServiceAudiences.Tramites,
+        ["platform.usuarios.impuestos.conteos"] = ServiceAudiences.Tramites,
+        // ADR-0091: configuración de IA y llave sellada del redactor de Diagnóstico; la atiende core-api (solo svc-diagnostico).
+        ["platform.ia.diagnostico"] = ServiceAudiences.Tramites,
         // HU #14050 (Épica #14021): lectura por pull de las solicitudes radicadas en core-personanatural (la usa core-api, svc-tramites).
         ["platform.personanatural.leer"] = ServiceAudiences.PersonaNatural,
+        // HU #14461 (Épica #14210, ADR-0082): administración del cobro en caja desde el hub del OT (la usa core-api, svc-tramites).
+        ["platform.personanatural.caja"] = ServiceAudiences.PersonaNatural,
+        // ADR-0094 (HU #14761, Épica #12553): métricas por NIT de comparendos para el dashboard de Trámites; las atiende core-comparendos (la usa core-api, svc-tramites).
+        ["platform.comparendos.metricas"] = ServiceAudiences.Comparendos,
+        // ADR-0094 (HU #14778, Épica #12553): el SuperAdmin de Trámites administra NITs y agenda de consultas de Comparendos; las atiende core-comparendos (la usa core-api, svc-tramites).
+        ["platform.comparendos.admin"] = ServiceAudiences.Comparendos,
     };
 
     /// <summary>Prefijo de los clientes de servicio (contrato §3, <c>svc-&lt;código&gt;</c>): su <c>sub</c> en el token.</summary>
@@ -82,6 +109,9 @@ public static class ServiceAudiences
     public const string Consultas = "consultas";
     public const string Notificaciones = "notificaciones";
     public const string Tramites = "tramites";
+
+    /// <summary>core-comparendos (Gestión de Comparendos). Mismo código que <c>ServicioSettings.Codigo</c> del servicio.</summary>
+    public const string Comparendos = "comparendos";
 
     /// <summary>core-personanatural (portal de persona natural, ADR-0075). Mismo código que <c>ServicioSettings.Codigo</c> del servicio.</summary>
     public const string PersonaNatural = "personanatural";

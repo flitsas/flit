@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { Car, FileText, Users } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { type ComponentType, useEffect, useMemo, useState } from 'react';
+import { iconoComo } from "@flit/ui/iconoComo";
 import { Modal } from '@/components/atom/Modal';
 import { SeccionCargando, SeccionError } from '@/components/operacion/detalle/primitivos';
 import { tramitesClient } from '@/lib/api/tramites-client';
-import { estadoChipClass, estadoChipStyle, estadoLabel, estadoLabelConOrigen } from '@/lib/tramites/estados';
+import { estadoLabel, estadoLabelConOrigen } from '@/lib/tramites/estados';
+import { textoDocumentoCargadoAdmin } from '@/components/operacion/detalle/timeline-mappers';
+import { EtiquetaEstado } from './EtiquetaEstado';
 import { tramiteLabel, vehiculo } from '@/lib/tramites/tramites-row-labels';
 import type {
   InstanceSummary,
@@ -94,7 +95,6 @@ export function TramiteTrackingModal({
 
   if (!item) return null;
 
-  const chip = estadoChipStyle(item.estado);
 
   return (
     <Modal
@@ -107,12 +107,7 @@ export function TramiteTrackingModal({
         // panel desde una tabla larga necesita reconocer la fila de un vistazo, y el estado es
         // justo el dato por el que hizo clic.
         <span className="flex flex-wrap items-center gap-2">
-          <span
-            className={`${estadoChipClass(item.estado)} inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold`}
-            style={{ background: chip.bg, color: chip.color, borderColor: chip.border }}
-          >
-            {estadoLabelConOrigen(item.estado, item.rejectedFrom)}
-          </span>
+          <EtiquetaEstado estado={item.estado}>{estadoLabelConOrigen(item.estado, item.rejectedFrom)}</EtiquetaEstado>
           <span className="text-xs text-muted-foreground">
             {[item.placa?.trim(), tramiteLabel(item)].filter(Boolean).join(' · ')}
           </span>
@@ -186,7 +181,7 @@ function Bloque({
   children,
 }: {
   titulo: string;
-  icono: LucideIcon;
+  icono: ComponentType<{ className?: string }>;
   children: React.ReactNode;
 }) {
   return (
@@ -216,13 +211,13 @@ function FichaTramite({ item }: { item: InstanceSummary }) {
       aria-label="Resumen del trámite"
       className="grid items-stretch gap-3 sm:grid-cols-2 lg:grid-cols-3"
     >
-      <Bloque titulo="Vehículo" icono={Car}>
+      <Bloque titulo="Vehículo" icono={iconoComo("carro")}>
         <Dato etiqueta="Placa" valor={item.placa} mono />
         <Dato etiqueta="VIN" valor={item.vin} mono />
         <Dato etiqueta="Marca y línea" valor={vehiculo(item)} />
       </Bloque>
 
-      <Bloque titulo="Partes" icono={Users}>
+      <Bloque titulo="Partes" icono={iconoComo("usuarios")}>
         {esMatricula ? (
           <Dato
             etiqueta="Propietario"
@@ -236,7 +231,7 @@ function FichaTramite({ item }: { item: InstanceSummary }) {
         )}
       </Bloque>
 
-      <Bloque titulo="Trámite" icono={FileText}>
+      <Bloque titulo="Trámite" icono={iconoComo("documento")}>
         <Dato etiqueta="Tipo" valor={tramiteLabel(item)} />
         <Dato etiqueta="Organismo" valor={item.organismoTransito} />
         <Dato etiqueta="Gestiona" valor={item.companiaNombre} />
@@ -350,6 +345,31 @@ function eventoALinea(e: ProcedureInstanceEvent, index: number): ItemLinea {
       titulo: `Revocatoria ${aprobada ? 'aprobada' : 'rechazada'}${e.revocationAttemptNumber ? ` · Intento ${e.revocationAttemptNumber}` : ''}`,
       quien: decididoPor,
       motivo: e.revocationDecisionReason?.trim() || 'Sin motivo adicional registrado',
+    };
+  }
+
+  if (e.tipo === 'documento_cargado_admin') {
+    return {
+      key,
+      kind: 'evento',
+      fecha: e.createdAt,
+      titulo: 'Documento actualizado por el administrador',
+      quien: e.createdByName ? `Cargado por ${e.createdByName}` : 'Cargado por administrador',
+      motivo: textoDocumentoCargadoAdmin(e),
+    };
+  }
+
+  if (e.tipo === 'identidad_manual_rechazada') {
+    // Bug #14634 — mismo lenguaje que el carril de identidad. Sin esta rama caía en el reenvío
+    // (el default de abajo) y el historial mentía el tipo de acción. El título no dice «manual».
+    const parteRechazo = e.partyRole ? PARTE_LABEL[e.partyRole] ?? e.partyRole : null;
+    return {
+      key,
+      kind: 'evento',
+      fecha: e.createdAt,
+      titulo: `Validación de identidad rechazada${parteRechazo ? ` · ${parteRechazo}` : ''}`,
+      quien: e.createdByName ? `Revisado por ${e.createdByName}` : 'Revisado por un administrador',
+      motivo: e.rejectionReasonLabel?.trim() || 'Sin motivo adicional registrado',
     };
   }
 

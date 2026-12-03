@@ -1,13 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  Check,
-  Copy,
-  RefreshCw,
-  Search,
-  X,
-} from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { improntaObligatoriaEnChecklist } from './DocumentChecklist';
 import MatriculaResumen, { ResumenCard, type ResolverEdicion } from './MatriculaResumen';
@@ -21,7 +15,8 @@ import { summarizeDeclaredTransformations } from './VehicleTransformationsCard';
 import { StatusBadge } from '@/components/atom/StatusBadge';
 import { WizardCardHeader } from './wizard-atoms';
 import { useWizardFocusTrap } from './use-wizard-focus-trap';
-import { DIALOGO_FRANJA, DIALOGO_FRANJA_CERRAR, DIALOGO_FRANJA_CIRCULO, DIALOGO_FRANJA_TITULO, DIALOGO_PANEL, DIALOGO_VELO } from './dialogo-propio';
+import { DIALOGO_FRANJA, DIALOGO_FRANJA_CERRAR, DIALOGO_FRANJA_CIRCULO, DIALOGO_FRANJA_TITULO, DIALOGO_PANEL } from './dialogo-propio';
+import { MODAL_VELO_CLS } from '@flit/ui/Modal';
 import type {
   Actor,
   BiometricParte,
@@ -43,9 +38,10 @@ import type {
 } from '@/lib/api/types/procedure-runtime';
 import { WIZARD_INPUT, WIZARD_CARD, WIZARD_CTA_GRADIENT } from './wizard-field-styles';
 import { actorsOrderedByOrdinal, identityStatusForActor } from '@/lib/tramites/ownership-share';
-import { esPlacaAsignadaPorOt } from '@/lib/tramites/plate-digit-preference';
+import { esPlacaAsignadaPorOt, PLATE_SOURCE_ICT } from '@/lib/tramites/plate-digit-preference';
 import { grupoPlacaDesdeFormatoFur, grupoPlacaPideDigito, type GrupoPlaca } from '@/lib/tramites/plate-format';
 import { AvisoDigitoPlacaOt } from './AvisoDigitoPlacaOt';
+import { useBloqueoScroll } from '@flit/ui/useBloqueoScroll';
 
 /** Estado de la pre-generación del paquete al entrar al paso FUR (Feature #11066). */
 export type PaqueteDocsStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -98,9 +94,9 @@ function RnmcSection({ checks, loading }: { checks: PreflightCheck[]; loading: b
         title="Consulta RNMC — Medidas correctivas"
         action={
           loading ? (
-            <RefreshCw className="h-3.5 w-3.5 animate-spin opacity-70" aria-hidden="true" />
+            <Icono nombre="reintento" className="h-3.5 w-3.5 animate-spin opacity-70" />
           ) : (
-            <Search className="h-4 w-4 opacity-70" aria-hidden="true" />
+            <Icono nombre="buscar" className="h-4 w-4 opacity-70" />
           )
         }
       />
@@ -274,7 +270,7 @@ export function CopyLink({
         style={{ background: WIZARD_CTA_GRADIENT }}
         aria-label="Copiar enlace"
       >
-        {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+        {copied ? <Icono nombre="check" className="h-3 w-3" /> : <Icono nombre="copiar" className="h-3 w-3" />}
         {copied ? 'Copiado' : 'Copiar'}
       </button>
     </div>
@@ -948,6 +944,8 @@ export function PlacaPreasignadaSection({
   const vinTienePlacaRunt = placa !== '' && plateSource === 'consultation';
   // Borrador anterior a la Epic #12550 con una placa elegida por el gestor desde el inventario.
   const placaElegida = placa !== '' && plateSource === 'user';
+  // Placa entregada por la integración (ICT): solo lectura, sin dígito ni opción de quitarla.
+  const placaIct = placa !== '' && plateSource === PLATE_SOURCE_ICT;
   // Registro diferido 2026-11-09 (HU 3) — placa que asignó el organismo en Preasignación
   // (`source: 'ot'`, o placa con source vacío de las asignadas antes de marcar el origen). Se ve en
   // el asistente en solo lectura (enlace directo a /tramites/{id}); desde el listado, un trámite ya
@@ -1015,6 +1013,15 @@ export function PlacaPreasignadaSection({
         El vehículo ya tiene la placa <span className="font-mono font-semibold">{placa}</span>{' '}
         asignada según el RUNT. Llegará al organismo listo para su decisión; la placa y el organismo no
         se pueden modificar.
+      </p>,
+    );
+  }
+
+  if (placaIct) {
+    return shell(
+      <p className="mt-2 text-xs opacity-80" data-testid="fur-placa-ict">
+        El vehículo llega con la placa <span className="font-mono font-semibold">{placa}</span>{' '}
+        enviada por la integración. Llegará al organismo listo para su decisión.
       </p>,
     );
   }
@@ -1128,6 +1135,7 @@ function OrganismoModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   useWizardFocusTrap(dialogRef, { active: true, onEscape: onClose, initialFocusRef: searchInputRef });
+  useBloqueoScroll(true);
 
   useEffect(() => {
     let active = true;
@@ -1191,7 +1199,7 @@ function OrganismoModal({
   return (
     <div
       // Homologación #14507 — velo, panel y franja del Modal, en su sitio (mismo foco y Escape).
-      className={`fixed inset-0 z-50 grid place-items-center px-4 ${DIALOGO_VELO}`}
+      className={`fixed inset-0 z-50 grid place-items-center px-4 ${MODAL_VELO_CLS}`}
       role="dialog"
       aria-modal="true"
       aria-label="Seleccionar organismo de tránsito"
@@ -1199,7 +1207,7 @@ function OrganismoModal({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={`${DIALOGO_PANEL} p-6 w-full max-w-lg flex flex-col max-h-[85vh] outline-none focus:ring-0`}
+        className={`${DIALOGO_PANEL} p-6 w-full max-w-lg flex flex-col max-h-[85dvh] outline-none focus:ring-0`}
       >
         <div className={`${DIALOGO_FRANJA} -mx-6 -mt-6 mb-4 justify-between`}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
@@ -1208,7 +1216,7 @@ function OrganismoModal({
             <p className="mt-1 text-xs leading-snug opacity-85">Elige dónde se radicará el trámite.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar" className={DIALOGO_FRANJA_CERRAR}>
-            <X className="h-5 w-5" />
+            <Icono nombre="cerrar" className="h-5 w-5" />
           </button>
         </div>
 
@@ -1231,7 +1239,7 @@ function OrganismoModal({
         )}
 
         <div className="relative mb-3">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 opacity-50" aria-hidden="true" />
+          <Icono nombre="buscar" className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 opacity-50" />
           <input
             ref={searchInputRef}
             type="text"
@@ -1249,7 +1257,7 @@ function OrganismoModal({
           </p>
         )}
 
-        <ul className="space-y-1.5 overflow-y-auto" aria-label="Catálogo de organismos">
+        <ul className="space-y-1.5 overflow-y-auto overscroll-contain" aria-label="Catálogo de organismos">
           {results.map((o) => (
             <li key={o.id}>
               <button

@@ -10,20 +10,8 @@ import {
   type RefObject,
 } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  AlertTriangle,
-  Calendar,
-  Car,
-  ChevronLeft,
-  ChevronRight,
-  Eye,
-  Loader2,
-  PenLine,
-  RefreshCw,
-  RotateCcw,
-  Shield,
-  Wrench,
-} from 'lucide-react';
+import { Wrench } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import { resolveActorRole, resolveStepBody } from './sectionRendererRegistry';
 import {
   capacidadesEfectivas,
@@ -65,6 +53,13 @@ export function ilustracionDelAsistente({
   }
   return 'tramites';
 }
+
+/** Bug #14631 — tope de espera del cliente para el consolidado al radicar (menor al corte de nginx). */
+const CONSOLIDADO_TIMEOUT_MS = 30_000;
+
+// Bug #14672 — OT con canal Quipux: /submit responde `preparado` y el worker radica después.
+const MENSAJE_RADICACION_EN_COLA =
+  'El trámite quedó en cola para radicarse por Quipux ante el organismo de tránsito. Cambiará de estado cuando Quipux confirme la radicación.';
 
 /** Rótulo del acordeón cuando el cambio ES el trámite (familia OTROS). */
 const TITULO_CAMBIO_BASE = {
@@ -149,6 +144,8 @@ import {
 import {
   isPlateDigitDecisionRequired,
   isPlateDigitUndecided,
+  placaQueFijaSecretaria,
+  PLATE_SOURCE_ICT,
   toPlateDigitFieldValues,
   toPlateDigitUiValue,
 } from '@/lib/tramites/plate-digit-preference';
@@ -194,6 +191,7 @@ import { estadoLabel, revocationRequestLabel } from '@/lib/tramites/estados';
 import { WizardCardHeader, WizardPair } from './wizard-atoms';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
 import { InlineAlert } from '@/components/atom/InlineAlert';
+import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
 /**
  * El wizard es server-driven: una vez creada la instancia, GET /wizard decide
@@ -399,7 +397,7 @@ const READ_ONLY_NOTICE: Record<string, ReadOnlyNoticeStyle> = {
   aprobado: {
     titulo: 'Trámite aprobado — solo visualización.',
     detalle:
-      'El organismo de tránsito lo aprobó. Su documentación es definitiva: puedes consultarla y descargarla, pero ya no se regenera.',
+      'El organismo de tránsito lo aprobó. Su documentación es definitiva: puedes consultarla y descargarla. Solo cambia si un administrador actualiza un documento.',
     // El borde/fondo conservan el verde de marca crudo (relleno tintado); el texto/icono usan la
     // tinta legible unificada (`--flit-success-ink`, consolidación de verdes de texto).
     border: 'var(--badge-success-border)',
@@ -458,7 +456,7 @@ function ReadOnlyStateNotice({
       role="status"
       aria-live="polite"
     >
-      <Eye className="h-4 w-4 shrink-0 mt-0.5" style={{ color: ink }} aria-hidden="true" />
+      <Icono nombre="ojo" className="h-4 w-4 shrink-0 mt-0.5" style={{ color: ink }} />
       <div className="min-w-0 flex-1">
         <span>
           <span className="font-semibold" style={{ color: ink }}>
@@ -1460,19 +1458,19 @@ export function TramiteWizard(props: Props) {
   }, [instanceId]);
 
   // Feature #11066 — genera FUR/impronta/consolidado sin bloquear la UI de negocio.
-  // Reintenta ante fallos transitorios o consolidado incompleto (p.ej. FUR aún en vuelo).
-  // Devuelve mensaje de error o null si el consolidado quedó completo.
-  const ensureExpedienteDocs = useCallback(async (id: string): Promise<string | null> => {
-    const maxAttempts = 3;
-    // En tests, backoff mínimo para no alargar la suite.
-    const retryMs =
-      typeof process !== 'undefined' && process.env.NODE_ENV === 'test' ? 10 : 1_500;
-
-    setPaqueteDocsStatus('loading');
-    let lastError: string | null = null;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      try {
+  // Bug #14631 — UN solo intento (sin reintentos ni backoff) y consolidado SIN force: la transición
+  // a preparado ya invalida los consolidados en backend, así que igual se reconstruye, y si hay uno
+  // vigente se reutiliza. La llamada tiene tope de espera en el cliente (antes del corte de nginx).
+  // `bloqueo` solo se llena si el consolidado respondió incompleto (regla de negocio); una falla
+  // técnica (timeout, red, 5xx) NO bloquea: el backend regenera el consolidado al radicar.
+  const ensureExpedienteDocs = useCallback(
+    async (id: string): Promise<{ bloqueo: string | null; fallaTecnica: boolean }> => {
+      setPaqueteDocsStatus('loading');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), CONSOLIDADO_TIMEOUT_MS);
+      // El tope cubre TODO el bloque (FUR + impronta + consolidado): la impronta pasa por Kyverum
+      // y su timeout de servidor es mayor que el de nginx.
+      const generar = async () => {
         try {
           await tramitesClient.generarFur(id);
         } catch {
@@ -1496,30 +1494,54 @@ export function TramiteWizard(props: Props) {
             }
           }
         }
-        const result = await tramitesClient.generarConsolidado(id, undefined, true);
+        return tramitesClient.generarConsolidado(id, undefined, false, controller.signal);
+      };
+      try {
+        const result = await Promise.race([
+          generar(),
+          new Promise<never>((_, reject) => {
+            controller.signal.addEventListener(
+              'abort',
+              () => reject(new Error('Tiempo de espera agotado generando el expediente.')),
+              { once: true },
+            );
+          }),
+        ]);
         if (!result.incompleto) {
           setPaqueteDocsStatus('ready');
-          return null;
+          return { bloqueo: null, fallaTecnica: false };
         }
         const faltantes = (result.documentosFaltantes ?? []).filter(Boolean).join(', ');
-        lastError = faltantes
-          ? `Expediente incompleto: faltan ${faltantes}.`
-          : 'Expediente incompleto: faltan documentos obligatorios.';
-      } catch (genErr) {
-        lastError =
-          genErr instanceof Error
-            ? genErr.message
-            : 'No se pudieron generar los documentos del expediente.';
+        setPaqueteDocsStatus('error');
+        return {
+          bloqueo: faltantes
+            ? `Expediente incompleto: faltan ${faltantes}.`
+            : 'Expediente incompleto: faltan documentos obligatorios.',
+          fallaTecnica: false,
+        };
+      } catch (err) {
+        setPaqueteDocsStatus('error');
+        // Un 4xx (salvo 408/429) es una regla de negocio del expediente —adjunto no disponible,
+        // formato no soportado, estado final…—: sigue bloqueando con el detalle del backend. Solo
+        // timeout/abort, red caída y 5xx cuentan como falla técnica. Duck typing por `status`
+        // (misma forma que TramitesApiError), como el resto del wizard.
+        const status = (err as { status?: unknown } | null)?.status;
+        if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          return {
+            bloqueo:
+              err instanceof Error && err.message
+                ? err.message
+                : 'No se pudieron generar los documentos del expediente.',
+            fallaTecnica: false,
+          };
+        }
+        return { bloqueo: null, fallaTecnica: true };
+      } finally {
+        clearTimeout(timer);
       }
-
-      if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, retryMs * attempt));
-      }
-    }
-
-    setPaqueteDocsStatus('error');
-    return lastError ?? 'No se pudieron generar los documentos del expediente.';
-  }, []);
+    },
+    [],
+  );
 
   // N 03 — Radicar trámite (un solo click): encadena APIs existentes sin cambiar backend.
   // En borrador: borrador→preparado y luego preparado→entregado.
@@ -1539,9 +1561,9 @@ export function TramiteWizard(props: Props) {
         setInstanceStatus('preparado');
       }
 
-      const docsError = await ensureExpedienteDocs(instanceId);
-      if (docsError) {
-        setSubmitError(`No se puede radicar: ${docsError}`);
+      const docs = await ensureExpedienteDocs(instanceId);
+      if (docs.bloqueo) {
+        setSubmitError(`No se puede radicar: ${docs.bloqueo}`);
         setSubmitting(false);
         return;
       }
@@ -1551,6 +1573,15 @@ export function TramiteWizard(props: Props) {
       // `entregado` a secas dejaba la Ruta Larga en 422 (`transicion_requiere_placa`).
       const radicada = await tramitesClient.submitInstance(instanceId);
       telemetry.trackComplete();
+      if (docs.fallaTecnica) {
+        // Bug #14631 — no bloqueante: el backend encola la regeneración del consolidado al radicar.
+        show(
+          radicada.status === 'preparado'
+            ? 'El expediente consolidado se está generando y estará disponible en unos minutos.'
+            : 'Trámite enviado al OT. El expediente consolidado se está generando y estará disponible en unos minutos.',
+          'success',
+        );
+      }
       // Flujo del diseño: al radicar se abre el modal de trámite completado en vez de salir de
       // golpe con un toast. El gestor confirma qué quedó radicado y sale desde el CTA. La
       // transición ya ocurrió: el modal es acuse de recibo, no un paso más que haya que aprobar.
@@ -1941,11 +1972,10 @@ export function TramiteWizard(props: Props) {
       id="tramite-wizard-root"
       ref={wizardRootRef}
       tabIndex={-1}
-      // Propuesta (asistente lateral): desde lg la cabecera fija (pasos + salida + franja) pasa a
-      // una columna de 280px a la izquierda y todo lo demás a la derecha. Es solo CSS de rejilla: el
-      // orden del DOM —y con él el del lector de pantalla y el del Tab— no cambia. La cabecera
-      // abarca 16 filas implícitas sin hueco entre filas, así que las vacías miden cero.
-      className="flex w-full flex-col gap-3 pb-2 focus:outline-none lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start lg:gap-x-6 lg:gap-y-0 lg:[&>*]:col-start-2 lg:[&>*:not(:first-child)]:mt-3"
+      // UI Kit 2026 (`.asistente` de una columna): los pasos van en horizontal arriba del formulario a
+      // cualquier ancho; ya no hay columna lateral de 280px. Solo CSS: el orden del DOM —y con él el
+      // del lector de pantalla y el del Tab— no cambia.
+      className="flex w-full flex-col gap-3 pb-2 focus:outline-none"
     >
       {/* Radicar es la espera más larga del flujo y la que más ansiedad genera: mientras dura, el
           velo impide el doble envío y el mensaje nombra al organismo de tránsito, para que la
@@ -1955,7 +1985,7 @@ export function TramiteWizard(props: Props) {
           mismo título y la misma frase que antes iban en sr-only. Ocupa las dos columnas de la
           rejilla, encima de los pasos; va antes del centinela, así la cabecera de pasos se compacta
           cuando el encabezado ya salió de vista. Sin datos del vehículo hasta que haya consulta. */}
-      <div className="lg:!col-start-1 lg:col-span-2 lg:row-start-1 lg:!mt-0 lg:mb-3">
+      <div>
         <ModuleTitle
           title={displayTitle}
           subtitle={displaySubtitle}
@@ -1975,11 +2005,11 @@ export function TramiteWizard(props: Props) {
       {/* Al condensar también se aprieta el propio contenedor: la separación entre tarjeta, pasos y
           franja de identidad estaba calculada para la cabecera completa. */}
       <div
-        className={`sticky top-0 z-30 -mx-1 bg-flit-bg px-1 pt-1 transition-[padding] duration-200 motion-reduce:transition-none lg:!col-start-1 lg:row-start-2 lg:row-span-[16] lg:!mt-0 lg:mx-0 lg:self-start lg:bg-transparent lg:px-0 lg:!space-y-3 lg:!pb-3 ${
+        className={`sticky top-0 z-30 -mx-1 bg-flit-bg px-1 pt-1 transition-[padding] duration-200 motion-reduce:transition-none ${
           cabeceraCompacta ? 'space-y-1.5 pb-1.5' : 'space-y-3 pb-3'
         }`}
       >
-        <div className="flex items-start justify-between gap-3 lg:flex-col lg:items-stretch">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             {steps.length === 0 ? (
               <p className="text-xs opacity-60">
@@ -2011,7 +2041,7 @@ export function TramiteWizard(props: Props) {
               onExit();
             }}
             disabled={cancelandoSubsanacion}
-            className="mt-1 shrink-0 rounded-md text-xs font-medium hover:opacity-100 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-flit-brand lg:self-start lg:px-2"
+            className="mt-1 shrink-0 rounded-md text-xs font-medium hover:opacity-100 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-flit-brand"
             style={{ color: puedeCancelarSubsanacion ? 'var(--destructive)' : 'var(--muted-foreground)' }}
             aria-label={
               puedeCancelarSubsanacion
@@ -2042,10 +2072,10 @@ export function TramiteWizard(props: Props) {
             referencia del PO — no sustituir por tinte claro. */}
         {(refLabel || identificador) && (
           <div
-            className="mx-auto mt-1.5 flex w-fit max-w-full flex-wrap items-center justify-center gap-x-6 gap-y-1 rounded-xl px-4 py-1.5 lg:mx-0 lg:w-full lg:flex-col lg:items-start lg:gap-y-1.5 lg:rounded-[20px] lg:px-4 lg:py-3"
-            // Degradado de acción de la propuesta: el mismo de los botones, legible con blanco en
-            // claro y en oscuro (HU #14478).
-            style={{ background: 'var(--gradient-action)', color: '#fff' }}
+            // UI Kit 2026 (`.pildora-tramite`): píldora centrada de 22 px de radio (9 px en celular) en el azul de
+            // botones —lleva texto, así que #1D53FF y no #557EFF— con texto blanco, igual en claro y en oscuro.
+            className="mx-auto mt-2 flex w-fit max-w-[calc(100%-32px)] flex-wrap items-center justify-center gap-x-6 gap-y-1.5 rounded-[22px] px-5 py-2 text-white max-sm:rounded-[9px]"
+            style={{ background: 'var(--kit-azul-relleno)' }}
             data-testid="tramite-identity-strip"
           >
             {refLabel && (
@@ -2085,7 +2115,7 @@ export function TramiteWizard(props: Props) {
               <span className="font-semibold">{fechaStrip}</span>
             </p>
             {estadoTramite && (
-              <span className="rounded-full border border-white/30 bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold">
+              <span className="rounded-full border border-white/70 px-3 py-0.5 text-[11px] font-bold">
                 {estadoTramite === 'borrador' ? 'En borrador' : estadoLabel(estadoTramite)}
               </span>
             )}
@@ -2096,11 +2126,12 @@ export function TramiteWizard(props: Props) {
             {activeRevocationRequest && (
               <span
                 role="status"
-                className="rounded-full border border-[var(--badge-warning-border)] bg-[var(--badge-warning-bg)] px-2.5 py-0.5 text-[11px] font-semibold"
+                {...etiquetaKit('warning')}
                 aria-label={`Sub-estado de revocatoria: ${
                   revocationRequestLabel(activeRevocationRequest.status) ?? 'en curso'
                 }`}
               >
+                <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
                 {revocationRequestLabel(activeRevocationRequest.status) ?? 'Revocatoria en curso'}
               </span>
             )}
@@ -2125,12 +2156,12 @@ export function TramiteWizard(props: Props) {
                   >
                     {activandoSubsanacion ? (
                       <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        <Icono nombre="girador" className="h-3.5 w-3.5 animate-spin" />
                         Activando subsanación…
                       </>
                     ) : (
                       <>
-                        <PenLine className="h-3.5 w-3.5" aria-hidden="true" />
+                        <Icono nombre="lapiz" className="h-3.5 w-3.5" />
                         Subsanar trámite
                       </>
                     )}
@@ -2159,7 +2190,7 @@ export function TramiteWizard(props: Props) {
           role="status"
           aria-live="polite"
         >
-          <Shield className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--badge-warning-fg)' }} aria-hidden="true" />
+          <Icono nombre="escudo" className="mt-0.5 h-4 w-4 shrink-0" style={{ color: 'var(--badge-warning-fg)' }} />
           <span>
             <span className="font-semibold" style={{ color: 'var(--badge-warning-fg)' }}>
               Borrador finalizado — esperando validación del cliente.
@@ -2394,7 +2425,7 @@ export function TramiteWizard(props: Props) {
               // HU #14482 (propuesta): `.btn.secondary`.
               className={buttonClass({ variant: 'secondary', className: 'gap-1 disabled:opacity-30' })}
             >
-              <ChevronLeft className="h-3 w-3" /> Anterior
+              <Icono nombre="izquierda" className="h-3 w-3" /> Anterior
             </button>
 
             {/* PDF / prototipo: sin barra central «Estado del trámite» + Anular duplicado.
@@ -2470,7 +2501,7 @@ export function TramiteWizard(props: Props) {
                             : 'Re-radica el trámite al organismo de tránsito'
                     }
                   >
-                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <Icono nombre="reintento" className="h-3 w-3" />
                     {reradicando ? 'Re-radicando…' : 'Re-radicar'}
                   </button>
                 </>
@@ -2490,7 +2521,7 @@ export function TramiteWizard(props: Props) {
                 className={buttonClass({ variant: 'primary', className: 'gap-1 disabled:[background:var(--di-surface-sunken)] disabled:text-[color:var(--di-text-tertiary)] disabled:shadow-none disabled:opacity-100' })}
               >
                 Continuar
-                <ChevronRight className="h-3 w-3" />
+                <Icono nombre="derecha" className="h-3 w-3" />
               </button>
             ) : (
               <>
@@ -2505,7 +2536,7 @@ export function TramiteWizard(props: Props) {
                     className={`${WIZARD_BTN} flex items-center gap-1 border focus-visible:ring-flit-brand disabled:opacity-40`}
                     style={{ borderColor: 'var(--color-flit-brand)', color: 'var(--color-flit-brand)' }}
                   >
-                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <Icono nombre="reintento" className="h-3 w-3" />
                     Volver al resumen
                   </button>
                 )}
@@ -2672,7 +2703,7 @@ export function TramiteWizard(props: Props) {
           setRadicado(null);
           onExit();
         }}
-        title="¡Trámite completado!"
+        title={radicado?.estado === 'preparado' ? '¡Trámite enviado!' : '¡Trámite completado!'}
         titleClassName="text-lg font-bold text-flit-brand"
         size="sm"
       >
@@ -2698,7 +2729,9 @@ export function TramiteWizard(props: Props) {
           <p className="mt-4 text-xs opacity-70">
             {radicado?.estado === 'preasignacion'
               ? 'El trámite quedó en Preasignación: el organismo de tránsito asignará la placa.'
-              : 'El trámite fue validado y enviado correctamente al organismo de tránsito.'}
+              : radicado?.estado === 'preparado'
+                ? MENSAJE_RADICACION_EN_COLA
+                : 'El trámite fue validado y enviado correctamente al organismo de tránsito.'}
           </p>
           <button
             type="button"
@@ -2718,7 +2751,8 @@ export function TramiteWizard(props: Props) {
   );
 }
 
-const DOC_TYPES: ActorDocumentType[] = ['CC', 'CE', 'NIT', 'PAS', 'PPT'];
+// HU #14642 — TI añadida: backend mapea TI→TI; Kyverum normaliza a T.
+const DOC_TYPES: ActorDocumentType[] = ['CC', 'CE', 'TI', 'NIT', 'PAS', 'PPT'];
 
 /**
  * Trámites principales del selector del paso 1, en el orden y con el copy de la propuesta.
@@ -2963,7 +2997,7 @@ function VehicleDataCard({
             className="grid h-7 w-7 shrink-0 place-items-center rounded-lg"
             style={{ background: 'color-mix(in srgb, var(--color-flit-brand) 10%, transparent)' }}
           >
-            <Car className="h-4 w-4" style={{ color: 'var(--color-flit-brand)' }} />
+            <Icono nombre="carro" className="h-4 w-4" style={{ color: 'var(--color-flit-brand)' }} />
           </span>
           <div className="min-w-0 flex-1">
             <WizardCardHeader
@@ -3000,7 +3034,7 @@ function VehicleDataCard({
           <div className="mt-1 flex flex-wrap items-center gap-2">
             {year && (
               <span className="inline-flex items-center gap-1 text-xs opacity-70">
-                <Calendar className="h-3 w-3" /> Modelo {year}
+                <Icono nombre="calendario" className="h-3 w-3" /> Modelo {year}
               </span>
             )}
             {estado && (
@@ -3016,7 +3050,7 @@ function VehicleDataCard({
           <div className="flex shrink-0 flex-wrap gap-2">
             {(soatVencimiento || soatAseguradora) && (
               <div className="flex min-w-0 items-start gap-1.5 rounded-xl border px-2.5 py-1.5">
-                <Shield className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-flit-brand)' }} />
+                <Icono nombre="escudo" className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-flit-brand)' }} />
                 <div className="min-w-0">
                   <p className="text-xs font-bold uppercase" style={{ color: 'var(--color-flit-brand)' }}>SOAT</p>
                   {soatVencimiento && (
@@ -3065,7 +3099,7 @@ function VehicleDataCard({
           <div className="flex flex-wrap gap-3">
             {(soatVencimiento || soatAseguradora) && (
               <div className="flex min-w-0 items-start gap-2 rounded-xl border px-3 py-2">
-                <Shield className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-flit-brand)' }} />
+                <Icono nombre="escudo" className="mt-0.5 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--color-flit-brand)' }} />
                 <div className="min-w-0">
                   <p className="text-xs font-bold uppercase" style={{ color: 'var(--color-flit-brand)' }}>SOAT</p>
                   {soatVencimiento && (
@@ -3623,6 +3657,19 @@ function ConsultaStep({
   const vehiculoConPlacaRunt = placaRunt !== '';
 
   /**
+   * Placa ENTREGADA por la integración (ICT, `source === 'ict'`): el vehículo ya llega con placa, así
+   * que tampoco se ofrece el dígito ni aplica el gate HU #11628. Es una señal APARTE de la del RUNT:
+   * NO activa la Ruta Corta ni fija el organismo (`organismoFijadoPorRunt`), porque en ICT el
+   * organismo viene de la transacción y no del RUNT.
+   */
+  const placaIct = fieldValues.find(
+    (f) => f.fieldKey === 'plate' && f.source === PLATE_SOURCE_ICT,
+  )?.valueText?.trim() ?? '';
+  const vehiculoConPlacaIct = placaIct !== '' && !vehiculoConPlacaRunt;
+  /** Tipo 4: la placa está reservada en el rango de este organismo; la secretaría no se cambia. */
+  const placaFijaSecretaria = vehiculoConPlacaIct ? placaQueFijaSecretaria(fieldValues) : null;
+
+  /**
    * HU5 (registro diferido 2026-11-09) — grupo de placa de la clase consultada, por listas exactas
    * (MOTO, REMOLQUE). Remolque no lleva dígito (decisión D2): sin selector y sin el gate de la HU
    * #11628. Maquinaria la define el catálogo del backend y aquí todavía no hay trámite creado para
@@ -3635,7 +3682,8 @@ function ConsultaStep({
     grupoPlacaPreview,
     fieldValues.find((f) => f.fieldKey === 'vehicle_class')?.valueText,
   );
-  const muestraSelectorDigito = muestraDigitoPlaca && grupoPlacaPideDigito(grupoPlacaPaso1);
+  const muestraSelectorDigito =
+    muestraDigitoPlaca && !vehiculoConPlacaIct && grupoPlacaPideDigito(grupoPlacaPaso1);
   // HU10 — moto y motocarro: el dígito es el primer número de la placa.
   const digitoPrimerNumeroPaso1 = grupoPlacaPaso1 === 'MOTO' || grupoPlacaPaso1 === 'MOTOCARRO';
 
@@ -4135,7 +4183,17 @@ function ConsultaStep({
           : []),
       ])
       .then(() => onRefresh())
-      .catch(() => setError('No se pudo guardar el organismo de tránsito. Reintenta.'));
+      .catch((err: unknown) => {
+        // Un 4xx del backend (p. ej. organismo fijado por placa de rango) trae su propio mensaje.
+        const status = (err as { status?: unknown } | null)?.status;
+        const claro =
+          err instanceof Error && typeof status === 'number' && status >= 400 && status < 500;
+        setError(
+          claro && err.message
+            ? err.message
+            : 'No se pudo guardar el organismo de tránsito. Reintenta.',
+        );
+      });
   };
 
   /**
@@ -4318,7 +4376,7 @@ function ConsultaStep({
         la que recibirá el vehículo cuando radiques la cuenta allí.
       </p>
       <div className="max-w-md">
-        <span className={`mb-1 block ${WIZARD_LABEL}`}>Secretaría de destino *</span>
+        <span className={`mb-1 block ${WIZARD_LABEL}`}>Secretaría de destino <span aria-hidden="true" className="text-destructive"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span></span>
         <TransitOfficeSearchPicker
           offices={secretarias}
           valueId={destinoId}
@@ -4363,7 +4421,9 @@ function ConsultaStep({
       data-testid="ruta-matricula"
       data-ruta={rutaCorta ? 'corta' : 'larga'}
     >
-      {rutaCorta
+      {vehiculoConPlacaIct
+        ? `El vehículo llega con la placa ${placaIct} enviada por la integración. Llegará al organismo listo para su decisión.`
+        : rutaCorta
         ? 'El vehículo ya tiene placa asignada según el RUNT. Llegará al organismo listo para su decisión.'
         : 'El vehículo no tiene placa. El organismo de tránsito la asignará en Preasignación.'}
     </p>
@@ -4415,7 +4475,7 @@ function ConsultaStep({
             className={`mt-4 grid grid-cols-1 gap-4 ${muestraSelectorDigito ? 'lg:grid-cols-2' : ''}`}
           >
           <div className="min-w-0">
-            <span className={`mb-1 block ${WIZARD_LABEL}`}>Secretaría de tránsito *</span>
+            <span className={`mb-1 block ${WIZARD_LABEL}`}>Secretaría de tránsito <span aria-hidden="true" className="text-destructive"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span></span>
             <TransitOfficeSearchPicker
               offices={secretarias}
               valueId={transitOfficeId}
@@ -4431,10 +4491,23 @@ function ConsultaStep({
                 if (digitoPlaca) handleDigitoPlaca('');
                 handleOrganismo(id);
               }}
-              disabled={readOnly || secretariasLoading || secretarias.length === 0}
+              disabled={
+                readOnly ||
+                secretariasLoading ||
+                secretarias.length === 0 ||
+                placaFijaSecretaria !== null
+              }
               loading={secretariasLoading}
               describedBy="consulta-secretaria-aviso"
             />
+            {placaFijaSecretaria !== null && (
+              <p
+                className="mt-1.5 text-xs font-medium leading-tight"
+                data-testid="secretaria-fijada-por-placa"
+              >
+                {`La placa ${placaFijaSecretaria} es del rango de este organismo; no se puede cambiar la secretaría.`}
+              </p>
+            )}
             {/* Aviso ámbar mientras falta: sin secretaría la consulta no se habilita, y el botón
                 deshabilitado por sí solo no dice por qué. */}
             {!transitOfficeId && secretarias.length > 0 && (
@@ -5579,14 +5652,14 @@ function StepBody({
             >
               {paqueteDocsStatus === 'loading' ? (
                 <span className="inline-flex items-center gap-2">
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  <Icono nombre="reintento" className="h-3.5 w-3.5 animate-spin" />
                   Generando documentos del expediente (FUR, certificados
                   {caps.pideValorComercial ? ', compraventa' : ''} e impronta)… No bloquea Preparar.
                 </span>
               ) : (
                 <span>
-                  No se pudieron generar los documentos del expediente (tras reintentos). Puedes
-                  Radicar igual y regenerarlos al entregar.
+                  No se pudieron generar los documentos del expediente. Puedes radicar igual: se
+                  regeneran al entregar.
                 </span>
               )}
             </div>
@@ -5607,7 +5680,7 @@ function StepBody({
                 guardados.
               </p>
               <p className="mt-2 flex items-start gap-1.5">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
                   <span className="font-semibold">Revisa bien antes de enviar:</span> después ya
                   no podrás modificar los datos.
@@ -5627,7 +5700,7 @@ function StepBody({
               role="status"
               aria-live="polite"
             >
-              <Shield className="h-4 w-4 shrink-0 mt-0.5" style={{ color: 'var(--color-flit-brand)' }} aria-hidden="true" />
+              <Icono nombre="escudo" className="h-4 w-4 shrink-0 mt-0.5" style={{ color: 'var(--color-flit-brand)' }} />
               <span>
                 <span className="font-semibold" style={{ color: 'var(--color-flit-brand)' }}>
                   El FUR y la firma se generarán automáticamente

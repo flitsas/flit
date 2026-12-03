@@ -497,9 +497,47 @@ internal static class ProcedureInstanceEndpoints
 
             // HU #14172 — el usuario autenticado queda como CreatedBy del evento de bitácora.
             var (result, error) = await handler.HandleAsync(id, tenantId.Value, request, ResolveUserId(http.User), ct);
+
+            // Matrícula ICT con placa de rango (tipo 4): la secretaría queda fija. 409 con código estable.
+            if (PatchFieldValuesHandler.TryParseOtFijado(error, out var placaFija))
+            {
+                return Results.Problem(
+                    statusCode: 409,
+                    title: PatchFieldValuesHandler.OtFijadoPorPlacaError,
+                    detail: $"La placa {placaFija} pertenece al rango de este organismo de tránsito; no se puede cambiar la secretaría.",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = PatchFieldValuesHandler.OtFijadoPorPlacaError,
+                        ["plate"] = placaFija,
+                    });
+            }
+
+            // Y la propia placa del rango (o su tipo de asignación) tampoco se modifica.
+            if (PatchFieldValuesHandler.TryParsePlacaFijada(error, out var placaReservada))
+            {
+                return Results.Problem(
+                    statusCode: 409,
+                    title: PatchFieldValuesHandler.PlacaFijadaPorRangoError,
+                    detail: $"La placa {placaReservada} está reservada en el rango de este organismo de tránsito; no se puede modificar.",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["code"] = PatchFieldValuesHandler.PlacaFijadaPorRangoError,
+                        ["plate"] = placaReservada,
+                    });
+            }
+
             return error switch
             {
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
+                // Cambio de carrocería simultáneo sobre un vehículo sin carrocería (modo block).
+                VehicleBodyTypePolicy.ErrorCode => Results.Problem(
+                    statusCode: 422,
+                    title: VehicleBodyTypePolicy.ErrorCode,
+                    detail: "El vehículo no tiene carrocería registrada en el RUNT: el cambio de carrocería no aplica.",
+                    extensions: new Dictionary<string, object?>
+                    {
+                        ["procedureType"] = VehicleBodyTypePolicy.ProcedureTypeCambioCarroceria,
+                    }),
                 "not_draft" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Solo se pueden modificar field_values en borrador o con subsanación activa."),
                 // B11 (HU #10659) — en traspaso el OT proviene del RUNT y no puede modificarse.
                 "ot_traspaso_no_modificable" => Results.Problem(statusCode: 409, title: "Conflict", detail: "En un traspaso el organismo de tránsito proviene del RUNT y no puede modificarse."),
@@ -690,6 +728,7 @@ internal static class ProcedureInstanceEndpoints
                 "fur_requerido" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Debe generar el FUR antes de radicar."),
                 "organismo_requerido" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Debe seleccionar el organismo de tránsito antes de radicar."),
                 SubmitGate.ImprontaRequerida => Results.Problem(statusCode: 409, title: SubmitGate.ImprontaRequerida, detail: "Debe generar o cargar la impronta antes de radicar."),
+                SubmitGate.TipoServicioRequerido => Results.Problem(statusCode: 409, title: SubmitGate.TipoServicioRequerido, detail: "Debe seleccionar el tipo de servicio del vehículo (Particular, Público, Diplomático, Oficial, Especial u Otros) antes de radicar."),
                 "organismo_no_habilitado" => Results.Problem(statusCode: 422, title: "Unprocessable Entity", detail: "El organismo de tránsito seleccionado no está habilitado para la compañía."),
                 // HU #10806 — compañía con preasignación activa pero OT mal configurado (grant/allow): se
                 // bloquea la radicación para que se corrija la configuración, en vez de degradar a estándar.
@@ -730,11 +769,12 @@ internal static class ProcedureInstanceEndpoints
             if (tenantId is null || tenantId == Guid.Empty)
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
-            var (ok, error) = await handler.HandleAsync(
+            var (ok, error, pausedObservation) = await handler.HandleAsync(
                 id, tenantId.Value, body.Paused, body.Observation, ResolveUserId(http.User), ct);
             return error switch
             {
-                null => Results.Ok(new { id, isPaused = body.Paused, pausedObservation = ok && body.Paused ? body.Observation : null }),
+                // HU #14668: devolver la observación efectiva (keep / clear / set), también al reanudar.
+                null => Results.Ok(new { id, isPaused = body.Paused, pausedObservation }),
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
                 "not_ict" => Results.Problem(statusCode: 409, title: "not_ict", detail: "Solo se pueden pausar/reanudar trámites originados por ICT."),
                 "not_borrador" => Results.Problem(statusCode: 409, title: "not_borrador", detail: "Solo se puede pausar/reanudar un trámite en borrador."),
@@ -764,8 +804,15 @@ internal static class ProcedureInstanceEndpoints
             if (await Flit.Api.Middleware.FamilyReadEnforcementMiddleware.RejectIfAnyUnreadableAsync(http, body.Ids, ct) is { } familyDenied)
                 return familyDenied;
 
-            var results = await handler.HandleBulkAsync(
-                body.Ids, tenantId.Value, body.Paused, body.Observation, ResolveUserId(http.User), ct);
+            // HU #14668 — mapear el body al nuevo comando con soporte per-item.
+            var command = new PauseProcedureInstancesBulkCommand(
+                Ids: body.Ids,
+                Paused: body.Paused,
+                ObservationMode: body.ObservationMode,
+                Observation: body.Observation,
+                Items: body.Items?.Select(i => new BulkPauseItemCommand(i.Id, i.Observation)).ToList());
+
+            var results = await handler.HandleBulkAsync(command, tenantId.Value, ResolveUserId(http.User), ct);
             return Results.Ok(new
             {
                 total = results.Count,
@@ -1343,9 +1390,22 @@ internal sealed record SetPriorityRequest(bool Prioritario);
 /// </summary>
 internal sealed record PauseProcedureInstanceRequest(bool Paused, string? Observation = null);
 
-/// <summary>Body de POST /instances/pause-massive (paridad v1 pause-unpause-massive).</summary>
+/// <summary>
+/// Body de POST /instances/pause-massive (paridad v1 pause-unpause-massive, HU #14668).
+/// <para><see cref="ObservationMode"/>: <c>keep</c> (default) no toca la observación existente;
+/// <c>single</c> aplica <see cref="Observation"/> a todos; <c>perItem</c> usa <see cref="Items"/> por id.</para>
+/// Backward-compat: si solo llegan Ids+Paused+Observation (sin modo) se comporta como <c>single</c>;
+/// si no hay Observation, como <c>keep</c>.
+/// </summary>
 internal sealed record PauseProcedureInstancesBulkRequest(
-    IReadOnlyList<Guid> Ids, bool Paused, string? Observation = null);
+    IReadOnlyList<Guid> Ids,
+    bool Paused,
+    string? ObservationMode = null,
+    string? Observation = null,
+    IReadOnlyList<BulkPauseItemDto>? Items = null);
+
+/// <summary>Elemento de <see cref="PauseProcedureInstancesBulkRequest.Items"/> (modo perItem, HU #14668).</summary>
+internal sealed record BulkPauseItemDto(Guid Id, string? Observation);
 
 /// <summary>Body de PATCH /instances/{id}/current-step (HU #10879). Step = Key del paso del wizard.</summary>
 internal sealed record SetCurrentStepRequest(string? Step);

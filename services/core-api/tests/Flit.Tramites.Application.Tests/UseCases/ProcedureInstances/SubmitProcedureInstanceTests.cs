@@ -98,6 +98,16 @@ public sealed class SubmitProcedureInstanceTests
                 UploadedAt = DateTimeOffset.UtcNow,
             });
         }
+        // Matrícula inicial: el tipo de servicio es obligatorio al radicar (SubmitGate.TipoServicioRequerido).
+        i.FieldValues.Add(new ProcedureInstanceFieldValue
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            ProcedureInstanceId = id,
+            FieldKey = "vehicle_service",
+            ValueText = "PARTICULAR",
+            Source = "user",
+        });
         // Biométrica del comprador aprobada.
         i.BiometricValidations.Add(new ProcedureInstanceBiometricValidation
         {
@@ -548,6 +558,15 @@ public sealed class SubmitProcedureInstanceTests
         var tenantId = Guid.NewGuid();
         var instance = FullyGated(id, tenantId);
         instance.FieldValues.Clear();
+        instance.FieldValues.Add(new ProcedureInstanceFieldValue
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            ProcedureInstanceId = id,
+            FieldKey = "vehicle_service",
+            ValueText = "PARTICULAR",
+            Source = "user",
+        });
         Wire(instance, ct);
 
         var (result, error) = await _sut.HandleAsync(id, tenantId, changedBy: null, ct);
@@ -782,6 +801,52 @@ public sealed class SubmitProcedureInstanceTests
         error.Should().BeNull();
         result!.Status.Should().Be(TramiteEstado.Entregado);
         _recorder.Records.Should().Contain(r => r.ToStatus == TramiteEstado.Entregado);
+    }
+
+    [Fact]
+    public async Task HandleAsync_Quipux_OtConBanderas_PeroIntegracionGlobalDeshabilitada_RadicaAEntregado()
+    {
+        // Bug #14672: el worker solo trabaja con admin.quipux_settings.enabled = true. Con la
+        // integración apagada el trámite NO debe quedar atrapado en preparado.
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var otId = Guid.NewGuid();
+        var instance = ConPlaca(FullyGated(id, tenantId));
+        instance.TransitOfficeId = otId;
+        MarcarTipoConBloqueQuipux(instance);
+        _quipuxCanal
+            .GetAsync(otId, ct)
+            .Returns(new TransitOfficeQuipuxCanal("05631", true, true, true, IntegracionHabilitada: false));
+        Wire(instance, ct);
+
+        var (result, error) = await _sut.HandleAsync(id, tenantId, changedBy: null, ct);
+
+        error.Should().BeNull();
+        result!.Status.Should().Be(TramiteEstado.Entregado);
+        instance.Status.Should().Be(TramiteEstado.Entregado);
+        _recorder.Records.Should().Contain(r => r.ToStatus == TramiteEstado.Entregado);
+    }
+
+    [Fact]
+    public async Task HandleAsync_Quipux_OtConBanderas_IntegracionGlobalHabilitada_QuedaEnPreparado()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var otId = Guid.NewGuid();
+        var instance = ConPlaca(FullyGated(id, tenantId));
+        instance.TransitOfficeId = otId;
+        MarcarTipoConBloqueQuipux(instance);
+        _quipuxCanal
+            .GetAsync(otId, ct)
+            .Returns(new TransitOfficeQuipuxCanal("05631", true, true, true, IntegracionHabilitada: true));
+        Wire(instance, ct);
+
+        var (result, error) = await _sut.HandleAsync(id, tenantId, changedBy: null, ct);
+
+        error.Should().BeNull();
+        result!.Status.Should().Be(TramiteEstado.Preparado);
     }
 
     [Fact]

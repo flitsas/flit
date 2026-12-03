@@ -78,9 +78,18 @@ public sealed class UsuarioActual(IHttpContextAccessor http, IPlatformTenantAcce
 
     public PlatformTenantContext Tenant => tenants.Current;
 
-    public Guid Id => Guid.TryParse(User.FindFirstValue("sub"), out var id) ? id : Guid.Empty;
+    private (Guid Id, string Email)? _actorDeServicio;
 
-    public string Email => User.FindFirstValue("email") ?? string.Empty;
+    /// <summary>
+    /// HU #14778: una llamada gRPC de Trámites lleva token de servicio, no de usuario. La persona que hizo el cambio viaja en la
+    /// metadata y desde aquí es el usuario de la petición: su id y su correo quedan en <c>creado_por</c>/<c>actualizado_por</c> y en la
+    /// auditoría, y sus lecturas entre empresas se anotan como las del SuperAdmin.
+    /// </summary>
+    internal void ActuarComo(Guid id, string email) => _actorDeServicio = (id, email);
+
+    public Guid Id => _actorDeServicio?.Id ?? (Guid.TryParse(User.FindFirstValue("sub"), out var id) ? id : Guid.Empty);
+
+    public string Email => _actorDeServicio?.Email ?? User.FindFirstValue("email") ?? string.Empty;
 
     /// <summary>Nombre que se muestra en el timeline y en la auditoría: el correo (el token no trae nombre).</summary>
     public string Nombre => Email.Length > 0 ? Email : Id.ToString();
@@ -96,7 +105,7 @@ public sealed class UsuarioActual(IHttpContextAccessor http, IPlatformTenantAcce
     /// <summary>Anota que el SuperAdmin leyó datos de una empresa (no hace nada para los demás usuarios).</summary>
     public void AnotarLectura(Guid empresa)
     {
-        if (EsSuperAdmin)
+        if (EsSuperAdmin || _actorDeServicio is not null)
             EmpresasLeidas.Add(empresa);
     }
 

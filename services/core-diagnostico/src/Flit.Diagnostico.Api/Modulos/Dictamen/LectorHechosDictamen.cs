@@ -4,6 +4,7 @@ using Flit.Diagnostico.Api.Modulos.Reportes;
 using Flit.Diagnostico.Api.Modulos.Tablero;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Dictamen;
+using Flit.Diagnostico.Domain.Vehiculos;
 
 namespace Flit.Diagnostico.Api.Modulos.Dictamen;
 
@@ -24,7 +25,9 @@ public sealed record PedidoLectura(
     LecturaCelda<IReadOnlyList<ResultadoSimitDetalle>>? SimitPropietario,
     LecturaCelda<IReadOnlyList<ResultadoSimitDetalle>>? SimitLocatario,
     LecturaCelda<IReadOnlyList<ResultadoRuntPersonaDetalle>>? RuntLocatario,
-    LecturaCelda<ResultadoImpuestoDetalle>? Impuesto);
+    LecturaCelda<ResultadoImpuestoDetalle>? Impuesto,
+    /// <summary>Advertencias del payload de impuesto COMPLETADO (solo VALIDACION dispara el hecho).</summary>
+    IReadOnlyList<AdvertenciaImpuestoLeida>? AdvertenciasImpuesto = null);
 
 /// <summary>
 /// Arma <see cref="HechosDictamen"/> desde lecturas ya proyectadas. No evalúa reglas y no persiste.
@@ -47,6 +50,8 @@ public static class LectorHechosDictamen
         var (_, simitLocatario) = Lista(pedido.SimitLocatario, true);
         var (estadoLocatario, personasLocatario) = Lista(pedido.RuntLocatario, false);
         var impuesto = Impuesto(pedido.Impuesto);
+        var validacion = impuesto.Estado == EstadoFuenteDictamen.Disponible
+            && pedido.AdvertenciasImpuesto?.Any(a => string.Equals(a.Tipo, "VALIDACION", StringComparison.Ordinal)) == true;
 
         return new HechosDictamen(
             pedido.TipoTramiteCodigo,
@@ -65,7 +70,8 @@ public static class LectorHechosDictamen
                 : null,
             impuesto.Monto,
             impuesto.TieneDeuda,
-            impuesto.Estado);
+            impuesto.Estado,
+            validacion);
     }
 
     private static HechosRuntVehiculo Runt(DetalleRuntReporte detalle, PedidoLectura pedido)
@@ -82,8 +88,23 @@ public static class LectorHechosDictamen
             Si(detalle.General.TieneGravamenes),
             detalle.GarantiasMobiliarias?.Count ?? 0,
             Si(detalle.General.Prendas),
-            detalle.Infracciones?.Count ?? 0);
+            detalle.Infracciones?.Count ?? 0,
+            Clase(detalle.Vehiculo, normalizado),
+            ClasificadorVehiculoDictamen.Servicio(Texto(detalle.Vehiculo.TipoServicio) ?? normalizado?.Servicio));
     }
+
+    /// <summary>
+    /// Clase del dictamen (ola 2026-11-11, V4/V5): la clase del detalle RUNT o, si viene vacía, la del RUNT normalizado; luego
+    /// la clasificación; y si nada dice, el tipo de la placa (maquinaria o remolque).
+    /// </summary>
+    private static ClaseVehiculoDictamen Clase(DetalleRuntVehiculo vehiculo, VehiculoRunt? normalizado)
+    {
+        var placa = Texto(vehiculo.Placa) ?? normalizado?.Placa;
+        var tipoPlaca = placa is null ? null : ValidadorIdentificador.Validar(placa).Tipo;
+        return ClasificadorVehiculoDictamen.Clase(Texto(vehiculo.Clase) ?? normalizado?.Clase, vehiculo.Clasificacion, tipoPlaca);
+    }
+
+    private static string? Texto(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor;
 
     private static HechosSimit ResumirSimit(IReadOnlyList<ResultadoSimitDetalle> personas)
     {

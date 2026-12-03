@@ -59,7 +59,7 @@ public sealed class RechazarValidacionManualHandlerTests
     private static RechazarValidacionManualCommand Cmd(Guid id, string? motivo = "imagen_borrosa") => new(id, User, motivo);
 
     [Fact]
-    public async Task AC1_AC4_Rechaza_registra_motivo_y_revisor_queda_rechazado_con_token_nuevo_de_24h()
+    public async Task AC1_AC4_Rechaza_registra_motivo_y_revisor_queda_rechazado_con_token_nuevo_de_30_dias()
     {
         var v = Fila();
         var hashViejo = v.TokenHash;
@@ -71,7 +71,7 @@ public sealed class RechazarValidacionManualHandlerTests
         error.Should().BeNull();
         result!.Status.Should().Be("rechazado");
         result.RejectionReasonCode.Should().Be("rostro_no_coincide");
-        result.LinkExpiresAt.Should().Be(Now.AddHours(24));
+        result.LinkExpiresAt.Should().Be(Now.AddDays(30));
         result.ReviewedAt.Should().Be(Now);
         result.EmailEnviado.Should().BeTrue();
         v.Status.Should().Be(BiometricEstados.Rechazado);
@@ -84,7 +84,7 @@ public sealed class RechazarValidacionManualHandlerTests
         v.TokenHash.Should().Be(BiometricToken.Hash(enviado!.Token)).And.NotBe(hashViejo).And.NotBe(enviado.Token);
         // HU #14305 (AC1): el token cifrado sustituye al anterior.
         v.ManualCaptureTokenEncrypted.Should().Be(FakeManualCaptureTokenProtector.Prefix + enviado.Token);
-        enviado.ExpiresAt.Should().Be(Now.AddHours(24));
+        enviado.ExpiresAt.Should().Be(Now.AddDays(30));
     }
 
     [Fact]
@@ -219,6 +219,38 @@ public sealed class RechazarValidacionManualHandlerTests
         error.Should().BeNull();
         result!.EmailEnviado.Should().BeFalse();
         v.Status.Should().Be(BiometricEstados.Rechazado);
+    }
+
+    [Fact]
+    public async Task Bug14634_Con_tramite_deja_evento_identidad_manual_rechazada_con_motivo_homologado()
+    {
+        var v = Fila();
+        v.ProcedureInstanceId = Guid.NewGuid();
+        ProcedureInstanceEvent? evento = null;
+        await _repo.AddEventAsync(Arg.Do<ProcedureInstanceEvent>(e => evento = e), Arg.Any<CancellationToken>());
+
+        await Handler().HandleAsync(Cmd(v.Id, "rostro_no_coincide"), Ct);
+
+        evento.Should().NotBeNull();
+        evento!.TenantId.Should().Be(v.TenantId);
+        evento.ProcedureInstanceId.Should().Be(v.ProcedureInstanceId!.Value);
+        evento.Tipo.Should().Be(RechazarValidacionManualHandler.EventoTipo).And.Be("identidad_manual_rechazada");
+        evento.CreatedBy.Should().Be(User);
+        evento.Payload.Should()
+            .Contain("\"party_role\":\"vendedor\"")
+            .And.Contain("\"rejection_reason_code\":\"rostro_no_coincide\"")
+            .And.Contain("\"rejection_reason_label\":\"El rostro no coincide con el documento\"");
+    }
+
+    [Fact]
+    public async Task Bug14634_Sin_tramite_prevalidacion_standalone_no_deja_evento_de_bitacora()
+    {
+        var v = Fila();
+        v.ProcedureInstanceId = null;
+
+        await Handler().HandleAsync(Cmd(v.Id, "imagen_borrosa"), Ct);
+
+        await _repo.DidNotReceive().AddEventAsync(Arg.Any<ProcedureInstanceEvent>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

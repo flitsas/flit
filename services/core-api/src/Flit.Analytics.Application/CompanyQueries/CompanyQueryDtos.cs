@@ -102,7 +102,17 @@ public sealed record CompanyQueryRowDto(
     DateTimeOffset? ActualizadoEn,
     double? DiasHastaEnvio,
     double? DiasEnOrganismo,
-    int Devoluciones);
+    int Devoluciones,
+    /// <summary>Validación de identidad por persona (compradores, vendedores, propietarios), una por línea.</summary>
+    IReadOnlyList<ActorValidacionDto> Actores,
+    /// <summary>HU #14699: ¿firmaron todas las partes? <c>null</c> si la consulta no lo calculó.</summary>
+    bool? FirmadoPorTodas = null,
+    /// <summary>HU #14699: «Vendedor: A · Comprador: B (rechazada)»; vacío si ya firmaron; <c>null</c> si no se calculó.</summary>
+    string? FaltaFirmar = null,
+    /// <summary>Resumen «2 de 3 · Faltan firmas»; <c>null</c> si la consulta no calculó la firma.</summary>
+    string? FirmasResumen = null,
+    /// <summary>Firma por persona que debe firmar; <c>null</c> si la consulta no calculó la firma.</summary>
+    IReadOnlyList<Flit.Queries.Domain.FirmaPersonaDto>? FirmasPersonas = null);
 
 /// <summary>
 /// El resultado de una consulta de empresa.
@@ -118,4 +128,6 @@ public sealed record CompanyQueryResultDto(
     DateOnly Hasta,
     int TotalPeriodoAnterior,
     IReadOnlyList<CompanyQueryRowDto> Filas,
-    IReadOnlyList<QueryCoverageItemDto> Cobertura);
+    IReadOnlyList<QueryCoverageItemDto> Cobertura,
+    /// <summary>Máximo de actores por rol sobre TODO el filtro (no la página): ancho del Excel.</summary>
+    MaxActoresPorRolDto MaxActoresPorRol = default);

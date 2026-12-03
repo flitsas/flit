@@ -1,7 +1,9 @@
 "use client";
 
+import { MandatarioValidacionEtiqueta } from "@/components/admin/companies/mandate-signers/MandatarioValidacionEtiqueta";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Eye, FileText, Pencil, RotateCcw, Send, Trash2, UserX } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
+import { iconoComo } from "@flit/ui/iconoComo";
 import { MandatarioGeneralCard } from "@/components/admin/transit-offices/MandatarioGeneralCard";
 import { SectionTabs } from "@/components/atom/SectionTabs";
 import { CompanyMandatarioForm } from "@/components/admin/companies/mandate-signers/CompanyMandatarioForm";
@@ -59,13 +61,11 @@ import {
   mensajeErrorReenvio,
   mensajeReenvio,
   mensajeValidacionTrasGuardar,
-  presentarValidacion,
   puedeReenviarValidacion,
   requiereValidacionPropia,
   sincronizarValidacionesEnCurso,
 } from "@/lib/plataforma/mandatario-validacion";
 import { useSincronizarValidacionesEnCurso } from "@/lib/plataforma/useSincronizarValidacionesEnCurso";
-import { StatusBadge } from "@/components/atom/StatusBadge";
 import { MandatarioVigenciaBadge } from "@/components/admin/companies/mandate-signers/MandatarioVigenciaBadge";
 import { rlPrimaryCtaClass, rlPrimaryCtaStyle } from "@/components/admin/companies/legal-representatives/rl-flit-styles";
 import { mandatoFormatName } from "@/lib/plataforma/mandato-templates";
@@ -87,7 +87,7 @@ export function OtFormatoContratoChip({ formato }: { formato: OtFormatoVista | n
         className="inline-flex items-center gap-2 rounded-full border border-[var(--badge-info-border)] bg-[var(--badge-info-bg)] px-3 py-1.5 text-xs text-muted-foreground"
         data-testid="ot-formato-contrato"
       >
-        <FileText className="h-3.5 w-3.5 shrink-0 text-flit-brand" aria-hidden />
+        <Icono nombre="documento" className="h-3.5 w-3.5 shrink-0 text-flit-brand" />
         <span>
           Formato de contrato:{" "}
           <span className="font-semibold text-foreground">{formato.nombre}</span>
@@ -305,7 +305,7 @@ export function OtMandatosSection({
           ...(canRegisterSigner && puedeEditarMandatario(row)
             ? [
                 {
-                  icon: Pencil,
+                  icon: iconoComo("lapiz"),
                   label: `Editar mandatario ${row.fullName}`,
                   tone: "primary" as const,
                   onClick: () => setEditingSigner(row),
@@ -316,14 +316,14 @@ export function OtMandatosSection({
             ? [
                 row.isActive
                   ? {
-                      icon: UserX,
+                      icon: iconoComo("persona"),
                       label: `Desactivar mandatario ${row.fullName}`,
                       tone: "danger" as const,
                       disabled: busySignerId === row.id,
                       onClick: () => setBaja({ signer: row, accion: "desactivar" }),
                     }
                   : {
-                      icon: RotateCcw,
+                      icon: iconoComo("reintento"),
                       label: `Reactivar mandatario ${row.fullName}`,
                       disabled: busySignerId === row.id,
                       onClick: () => void reactivar(row),
@@ -333,7 +333,7 @@ export function OtMandatosSection({
           ...(canRegisterSigner && puedeEditarMandatario(row) && puedeReenviarValidacion(row)
             ? [
                 {
-                  icon: Send,
+                  icon: iconoComo("radicacion"),
                   label: `Reenviar validación a ${row.fullName}`,
                   disabled: busySignerId === row.id,
                   onClick: () => void reenviarDesdeFila(row),
@@ -343,7 +343,7 @@ export function OtMandatosSection({
           ...(canRegisterSigner && puedeEliminarMandatario(row)
             ? [
                 {
-                  icon: Trash2,
+                  icon: iconoComo("papelera"),
                   label: `Eliminar mandatario ${row.fullName}`,
                   tone: "danger" as const,
                   disabled: busySignerId === row.id,
@@ -354,7 +354,7 @@ export function OtMandatosSection({
           ...(modeloDe(row) === "natural"
             ? [
                 {
-                  icon: Eye,
+                  icon: iconoComo("ojo"),
                   label: `Ver firma de ${row.fullName}`,
                   tone: "primary" as const,
                   onClick: () => setPreviewSigner(row),
@@ -373,6 +373,11 @@ export function OtMandatosSection({
           {row.fullName}
           {/* El Admin OT ve sus acciones; el candado solo aplica a quien no puede tocarlo. */}
           {row.origin === "organismo" && !puedeEditarMandatario(row) ? <MandatarioCandado /> : null}
+          {row.origin === "compania" ? (
+            <span className="block text-xs font-normal text-muted-foreground" data-testid="mandatario-gestiona-compania">
+              Este mandatario es de una compañía y lo gestiona la compañía.
+            </span>
+          ) : null}
         </>
       ),
     },
@@ -409,11 +414,7 @@ export function OtMandatosSection({
       header: "Validación",
       render: (row) =>
         requiereValidacionPropia(row) ? (
-          <StatusBadge
-            tone={presentarValidacion(row.identityStatus).tone}
-            label={presentarValidacion(row.identityStatus).texto}
-            ariaLabel={`Validación: ${presentarValidacion(row.identityStatus).texto}`}
-          />
+          <MandatarioValidacionEtiqueta signer={row} />
         ) : (
           "—"
         ),
@@ -632,7 +633,9 @@ export function OtMandatosSection({
               documentNumber: input.documentNumber,
               email: input.email,
               companyTenantIds: editingSigner.companyTenantIds,
-              transitOfficeIds: [transitOfficeId],
+              // Sin lista de organismos: el backend conserva los que ya tiene. Mandar solo este organismo
+              // reemplazaba el conjunto y, con Super Admin, retiraba al mandatario de todos los demás.
+              transitOfficeIds: undefined,
               // Solo el mandatario del propio OT gestiona aquí su firma del baúl (el formulario no la manda para otros).
               signatureVaultId: input.signatureVaultId ?? undefined,
               signerModel: input.signerModel,

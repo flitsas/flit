@@ -1,0 +1,85 @@
+// Épica #14781 — estados del botón «Descargar PDF» del tracking y de su panel.
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { BotonDescargarPdf } from '../BotonDescargarPdf';
+import { TimelineTrackPanel } from '@/components/operacion/detalle/TimelineTrackPanel';
+
+describe('BotonDescargarPdf', () => {
+  it('muestra «Generando PDF del tracking…» (botón deshabilitado) y luego «Descarga iniciada»', async () => {
+    let resolver: () => void = () => {};
+    const onDescargar = vi.fn(() => new Promise<string>((r) => (resolver = () => r('tracking-FT1-1.pdf'))));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    expect(screen.getByRole('button', { name: /descargar pdf/i })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Generando PDF del tracking…');
+    resolver();
+    expect(await screen.findByText('Descarga iniciada: tracking-FT1-1.pdf')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('un fallo muestra el texto del servidor en role="alert" y NUNCA «Descarga iniciada»', async () => {
+    const onDescargar = vi
+      .fn()
+      .mockRejectedValue(new Error('No puedes descargar el tracking de este trámite: está fuera de tu alcance.'));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'No puedes descargar el tracking de este trámite: está fuera de tu alcance.',
+    );
+    expect(screen.queryByText(/Descarga iniciada/)).toBeNull();
+    expect(screen.getByRole('button', { name: /descargar pdf/i })).toBeEnabled();
+  });
+});
+
+describe('BotonDescargarPdf — corte de red', () => {
+  it('un TypeError («Failed to fetch») se traduce a un texto en español, sin técnica', async () => {
+    const onDescargar = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).toHaveTextContent('No se pudo generar el PDF del tracking: no hay conexión con el servidor.');
+    expect(alerta).not.toHaveTextContent(/Failed to fetch/);
+  });
+});
+
+describe('BotonDescargarPdf — falso positivo de red', () => {
+  it('un TypeError de programación NO se disfraza de «sin conexión»: sale su mensaje real', async () => {
+    const onDescargar = vi.fn().mockRejectedValue(new TypeError("Cannot read properties of undefined (reading 'blob')"));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    const alerta = await screen.findByRole('alert');
+    expect(alerta).not.toHaveTextContent(/no hay conexión con el servidor/);
+    expect(alerta).toHaveTextContent(/Cannot read properties of undefined/);
+  });
+
+  it.each(['Load failed', 'NetworkError when attempting to fetch resource.'])('«%s» (Safari/Firefox) sí es corte de red', async (msg) => {
+    const onDescargar = vi.fn().mockRejectedValue(new TypeError(msg));
+    render(<BotonDescargarPdf onDescargar={onDescargar} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('no hay conexión con el servidor');
+  });
+});
+
+describe('TimelineTrackPanel — PDF', () => {
+  it('sin onDescargarPdf no hay botón; con él aparece en la cabecera, también sin eventos', async () => {
+    const { rerender } = render(<TimelineTrackPanel title="Línea de tiempo" nodes={[]} />);
+    expect(screen.queryByRole('button', { name: /descargar pdf/i })).toBeNull();
+    const onDescargarPdf = vi.fn().mockResolvedValue(undefined);
+    rerender(<TimelineTrackPanel title="Línea de tiempo" nodes={[]} onDescargarPdf={onDescargarPdf} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    await waitFor(() => expect(onDescargarPdf).toHaveBeenCalledTimes(1));
+  });
+
+  it('si el tracking no cargó informa el motivo y no ofrece el botón', () => {
+    render(
+      <TimelineTrackPanel
+        title="Línea de tiempo"
+        nodes={[]}
+        motivoSinDescarga="No se ofrece descarga exitosa: el tracking no cargó en pantalla."
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /descargar pdf/i })).toBeNull();
+    expect(screen.getByText(/el tracking no cargó en pantalla/)).toBeInTheDocument();
+  });
+});

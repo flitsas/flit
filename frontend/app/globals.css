@@ -48,39 +48,23 @@
     font-family: var(--font-mono);
   }
 
+  /* UI Kit 2026: superficies planas, sin vidrio ni sombra (la sombra es solo del menú principal). */
   .glass {
-    background: rgba(255, 255, 255, 0.6);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.5);
-    box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.06);
+    background: var(--di-surface-elevated);
+    border: 1px solid var(--di-border);
+    box-shadow: none;
   }
 
   .app-bg {
     background-color: var(--color-flit-bg);
-    background-image:
-      radial-gradient(at 20% 0%, color-mix(in srgb, var(--color-flit-brand) 8%, transparent), transparent 50%),
-      radial-gradient(at 100% 100%, color-mix(in srgb, var(--color-flit-tech) 7%, transparent), transparent 50%);
-  }
-
-  .dark .glass {
-    background: rgba(22, 39, 68, 0.7);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.4);
-  }
-
-  .dark .app-bg {
-    background-color: #0a1428;
-    background-image:
-      radial-gradient(at 20% 0%, color-mix(in srgb, var(--color-flit-brand) 18%, transparent), transparent 50%),
-      radial-gradient(at 100% 100%, color-mix(in srgb, var(--color-flit-tech) 12%, transparent), transparent 50%);
+    background-image: none;
   }
 }
 
 /* HU #12724 — DateRangePicker (react-day-picker) con tokens FLIT */
 .flit-date-range-picker .rdp-root {
-  --rdp-accent-color: var(--color-flit-brand);
-  --rdp-accent-background-color: color-mix(in srgb, var(--color-flit-brand) 14%, transparent);
+  --rdp-accent-color: var(--kit-azul-relleno);
+  --rdp-accent-background-color: var(--kit-hover);
   --rdp-day-height: 36px;
   --rdp-day-width: 36px;
   --rdp-day_button-height: 34px;
@@ -88,7 +72,27 @@
 }
 
 .dark .flit-date-range-picker .rdp-root {
-  --rdp-accent-color: #8fa8ff;
-  --rdp-accent-background-color: rgba(143, 168, 255, 0.18);
+  --rdp-accent-color: var(--kit-azul-texto);
+  --rdp-accent-background-color: var(--kit-hover);
   color: #fff;
+}
+
+/*
+ * Responsive iOS (S2) — red de seguridad contra el zoom de WebKit al enfocar un campo: por debajo de 640px ningún
+ * input, select ni textarea de texto queda bajo 16px, aunque su clase diga `text-xs`/`text-sm`. Va FUERA de `@layer`
+ * a propósito, para ganarle a las utilidades de Tailwind (que viven en capa). Desde 640 manda la clase de cada campo.
+ * - Solo campos: quedan fuera los botones con forma de input (submit, button, reset, image) y los de casilla.
+ * - Nunca achica: `max(16px, 1em)` respeta el tamaño heredado del padre si es mayor, y los campos que ya traen una
+ *   clase de 16px o más (`text-base`, `text-lg`…) no entran en la regla, porque en `font-size` el `em` es el del
+ *   padre y no el de la propia clase.
+ */
+@media (max-width: 639.98px) {
+  :is(
+      input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], [type="reset"], [type="image"]),
+      select,
+      textarea,
+      [contenteditable="true"]
+    ):not(.text-base, .text-lg, .text-xl, .text-2xl, .text-3xl, .text-4xl) {
+    font-size: max(16px, 1em);
+  }
 }

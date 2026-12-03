@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Filter } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import {
   INPUT_CLS,
   PERIODOS,
@@ -117,8 +117,13 @@ export function EditorColumna({ columna, inicial, onAplicar, onQuitar }: EditorP
             onChange={(e) =>
               setTexto(sanitizeNoAngleBrackets(e.target.value).slice(0, SEARCH_TEXT_MAX_LENGTH))
             }
+            aria-describedby={`${uid}-ayuda`}
+            placeholder="Varios separados por coma"
             className={INPUT_CLS}
           />
+          <p id={`${uid}-ayuda`} className="text-[11px] text-muted-foreground">
+            Puedes poner varios valores separados por coma.
+          </p>
         </div>
       ) : null}
 
@@ -326,8 +331,9 @@ function BotonFiltro({
   const nombre = activo
     ? `Filtrar por ${columna.label} (${columna.label}: filtro activo)`
     : `Filtrar por ${columna.label}`;
-  const ancho =
-    typeof window === "undefined" ? PANEL_ANCHO : Math.min(PANEL_ANCHO, window.innerWidth - 16);
+  // El mismo tope que usa el posicionado (`innerWidth - 16`), pero en CSS: leer `window` durante el
+  // render da un ancho distinto en el servidor y en el cliente (riesgo de hidratación).
+  const ancho = `min(${PANEL_ANCHO}px, calc(100vw - 16px))`;
 
   return (
     <>
@@ -348,7 +354,7 @@ function BotonFiltro({
           activo ? "text-[color:var(--di-highlight-decor)]" : "text-inherit"
         }`}
       >
-        <Filter className={`h-3.5 w-3.5 ${activo ? "fill-current" : ""}`} aria-hidden="true" />
+        <Icono nombre="filtro" className={`h-3.5 w-3.5 ${activo ? "fill-current" : ""}`} />
       </button>
       {open && typeof document !== "undefined"
         ? createPortal(
@@ -365,7 +371,7 @@ function BotonFiltro({
                 width: ancho,
                 visibility: pos ? "visible" : "hidden",
               }}
-              className={`z-[60] max-h-[calc(100vh-1rem)] overflow-y-auto p-3 ${PANEL_TEXTO} ${POPOVER_SURFACE_CLS}`}
+              className={`z-[60] max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain p-3 ${PANEL_TEXTO} ${POPOVER_SURFACE_CLS}`}
             >
               <EditorColumna
                 columna={columna}

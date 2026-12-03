@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, ExternalLink, Loader2, X } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
 import { tramitesClient, getIdentitySendConflict, TramitesApiError } from '@/lib/api/tramites-client';
 import type {
   IniciarPrevalidacionRequest,
@@ -12,15 +12,13 @@ import { sanitizeDocNumber } from '@/lib/validation/fieldRules';
 import { formatFechaHora } from '@/lib/format/date';
 import { buttonClass } from '@flit/ui/Button';
 import {
-  DIALOGO_FRANJA,
-  DIALOGO_FRANJA_CERRAR,
   DIALOGO_FRANJA_CIRCULO,
-  DIALOGO_FRANJA_ICONO,
-  DIALOGO_FRANJA_TITULO,
   DIALOGO_PANEL,
   DIALOGO_PIE,
-  DIALOGO_VELO,
 } from '@/components/operacion/dialogo-propio';
+import { MODAL_CABECERA_CLS, MODAL_CERRAR_CLS, MODAL_TITULO_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
+import { IconoAviso } from "@flit/ui/IconoAviso";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 /**
 
  * Resultado de REUTILIZAR una validación existente en vez de crear una nueva (módulo unificado de
@@ -112,6 +110,7 @@ export function PrevalidacionForm({
   // HU #11267 — confirmación con destinatario (AC3) y aviso de identidad existente (AC1).
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [existingConflict, setExistingConflict] = useState<ReturnType<typeof getIdentitySendConflict>>(null);
+  useBloqueoScroll(true);
 
   const errors: Partial<Record<keyof FormValues, string>> = {};
   if (!required(values.documentType)) errors.documentType = 'Requerido';
@@ -253,34 +252,35 @@ export function PrevalidacionForm({
   return (
     /* Overlay */
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${DIALOGO_VELO}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${MODAL_VELO_CLS}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="prevalidacion-form-title"
     >
       <div className={`${DIALOGO_PANEL} w-full max-w-lg`}>
         {/* Header: franja del Modal (homologación #14507) */}
-        <div className={DIALOGO_FRANJA}>
+        <div className={MODAL_CABECERA_CLS}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-          <h2 id="prevalidacion-form-title" className={DIALOGO_FRANJA_TITULO}>
+          <Icono nombre="identidad" disco size={52} />
+          <h2 id="prevalidacion-form-title" className={MODAL_TITULO_CLS}>
             Nueva prevalidación de identidad
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar formulario"
-            className={DIALOGO_FRANJA_CERRAR}
+            className={MODAL_CERRAR_CLS}
           >
-            <X className="h-5 w-5" aria-hidden="true" />
+            <Icono nombre="cerrar" className="h-5 w-5" />
           </button>
         </div>
 
         {/* Body */}
         <form onSubmit={(e) => void handleSubmit(e)} noValidate>
-          <div className="space-y-4 overflow-y-auto max-h-[70vh] px-6 py-5">
+          <div className="space-y-4 overflow-y-auto overscroll-contain max-h-[70dvh] px-6 py-5">
             <div>
               <label htmlFor="pv-docType" className="mb-1 block text-xs font-medium text-foreground">
-                Tipo de documento <span aria-hidden="true" className="text-destructive">*</span>
+                Tipo de documento <span aria-hidden="true" className="text-destructive"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <select
                 id="pv-docType"
@@ -312,7 +312,7 @@ export function PrevalidacionForm({
             </div>
             <div>
               <label htmlFor="pv-docNum" className="mb-1 block text-xs font-medium text-foreground">
-                Número de documento <span aria-hidden="true" className="text-destructive">*</span>
+                Número de documento <span aria-hidden="true" className="text-destructive"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
                 id="pv-docNum"
@@ -339,7 +339,7 @@ export function PrevalidacionForm({
             {/* Nombre */}
             <div>
               <label htmlFor="pv-name" className="mb-1 block text-xs font-medium text-foreground">
-                Nombre completo <span aria-hidden="true" className="text-destructive">*</span>
+                Nombre completo <span aria-hidden="true" className="text-destructive"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
                 id="pv-name"
@@ -362,7 +362,7 @@ export function PrevalidacionForm({
             {/* Correo */}
             <div>
               <label htmlFor="pv-email" className="mb-1 block text-xs font-medium text-foreground">
-                Correo electrónico <span aria-hidden="true" className="text-destructive">*</span>
+                Correo electrónico <span aria-hidden="true" className="text-destructive"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
                 id="pv-email"
@@ -430,7 +430,7 @@ export function PrevalidacionForm({
                 role="alert"
                 aria-live="polite"
               >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <IconoAviso tipo="error" className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>{apiError}</span>
               </div>
             )}
@@ -467,9 +467,10 @@ export function PrevalidacionForm({
             aria-labelledby="pv-confirm-title"
           >
             <div className={`${DIALOGO_PANEL} w-full max-w-sm`}>
-              <div className={DIALOGO_FRANJA}>
+              <div className={MODAL_CABECERA_CLS}>
                 <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-                <h3 id="pv-confirm-title" className={DIALOGO_FRANJA_TITULO}>
+                <Icono nombre="radicacion" disco size={52} />
+                <h3 id="pv-confirm-title" className={MODAL_TITULO_CLS}>
                   Confirmar envío de prevalidación
                 </h3>
               </div>
@@ -492,7 +493,7 @@ export function PrevalidacionForm({
                   disabled={submitting}
                   className={buttonClass({ size: 'sm' })}
                 >
-                  {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+                  {submitting && <Icono nombre="girador" className="h-3.5 w-3.5 animate-spin" />}
                   {submitting ? 'Enviando…' : 'Confirmar y enviar'}
                 </button>
               </div>
@@ -506,8 +507,9 @@ export function PrevalidacionForm({
 }
 
 /**
- * Panel de éxito mostrado tras crear la prevalidación. Muestra el enlace de captura
- * o el estado "encolada" si el proveedor tuvo un fallo transitorio.
+ * Panel de éxito mostrado tras crear la prevalidación. Informa que el enlace de captura se envió
+ * por correo (Bug #14674: el enlace nunca se muestra ni se copia) o el estado "encolada" si el
+ * proveedor tuvo un fallo transitorio.
  */
 export function PrevalidacionSuccessPanel({
   result,
@@ -518,31 +520,20 @@ export function PrevalidacionSuccessPanel({
   onClose: () => void;
   onNew: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
-
-  const copiar = async () => {
-    if (!result.captureUrl) return;
-    try {
-      await navigator.clipboard.writeText(result.captureUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      /* sin permiso de clipboard — el enlace sigue visible */
-    }
-  };
+  useBloqueoScroll(true);
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${DIALOGO_VELO}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${MODAL_VELO_CLS}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pv-success-title"
     >
       <div className={`${DIALOGO_PANEL} w-full max-w-md`}>
-        <div className={DIALOGO_FRANJA}>
+        <div className={MODAL_CABECERA_CLS}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-          <CheckCircle2 className={DIALOGO_FRANJA_ICONO} aria-hidden="true" />
-          <h2 id="pv-success-title" className={DIALOGO_FRANJA_TITULO}>
+          <Icono nombre="check" disco size={52} />
+          <h2 id="pv-success-title" className={MODAL_TITULO_CLS}>
             Prevalidación creada
           </h2>
         </div>
@@ -553,31 +544,9 @@ export function PrevalidacionSuccessPanel({
             reintentará automáticamente. Revisa el listado en unos minutos.
           </p>
         ) : result.captureUrl ? (
-          <>
-            <p className="mt-2 text-sm opacity-70">
-              Comparte el enlace de captura con la persona para que complete la validación biométrica.
-            </p>
-            <div className="mt-4 flex items-center gap-2 rounded-xl border p-3 text-left text-xs font-mono break-all">
-              <a
-                href={result.captureUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 text-flit-brand underline underline-offset-2"
-                aria-label="Abrir enlace de captura"
-              >
-                {result.captureUrl}
-              </a>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-flit-brand" aria-hidden="true" />
-            </div>
-            <button
-              type="button"
-              onClick={() => void copiar()}
-              className={buttonClass({ variant: 'secondary', size: 'sm', className: 'mt-3' })}
-              aria-live="polite"
-            >
-              {copied ? 'Copiado ✓' : 'Copiar enlace'}
-            </button>
-          </>
+          <p className="mt-2 text-sm opacity-70">
+            Enviamos el enlace de captura al correo de la persona para que complete la validación biométrica.
+          </p>
         ) : (
           <p className="mt-2 text-sm opacity-70">
             La validación fue creada. El enlace de captura será generado en breve por el proveedor.

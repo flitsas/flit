@@ -169,6 +169,8 @@ public static class DependencyInjection
 
         // HU #12251 (Feature #12249) — flags de módulos activos del dashboard, sin AdminCompanyPolicy.
         services.AddScoped<GetActiveModulesHandler>();
+        services.AddScoped<Companies.Settings.GetComparendosMetrics.GetComparendosMetricsHandler>(); // HU #14762 (ADR-0094): métricas por NIT de Comparendos
+        services.AddScoped<Companies.Settings.GetComparendosMetrics.GetComparendosNitListingsHandler>(); // HU #14758 (ADR-0094): listados de comparendos y resoluciones por NIT
 
         // HU #10191 — interceptor propiedad vehicular + API whitelist.
         services.AddScoped<IVehicleOwnershipGuard, VehicleOwnershipGuard>();
@@ -351,6 +353,7 @@ public static class DependencyInjection
         services.AddScoped<OtMetrics.GetOtDrilldownHandler>();
         services.AddScoped<OtMetrics.GetOtReportHandler>();
         services.AddScoped<OtMetrics.ListOtClientCompaniesHandler>();
+        services.AddScoped<OtMetrics.GetOtClientsByFamilyHandler>();
         services.AddScoped<OtMetrics.GetOtReviewersReportHandler>();
         services.AddScoped<OtMetrics.ListOtReviewerOptionsHandler>();
 
@@ -413,6 +416,10 @@ public static class DependencyInjection
         // HU #10540 (R09) — diagnóstico de bandeja OT (entregados con/sin grant).
         services.AddScoped<GetOtBandejaHealthHandler>();
         services.AddScoped<GetOtBandejaCountersHandler>();
+        services.AddScoped<Flit.Admin.Application.OtClientScopes.SetOtUserClientScopeHandler>();
+        services.AddScoped<Flit.Admin.Application.OtClientScopes.ValidateOtInvitationClientScopeHandler>();
+        services.AddScoped<Flit.Admin.Application.OtClientScopes.GetOtUserClientScopeHandler>();
+        services.AddScoped<Flit.Admin.Application.OtClientScopes.ListOtClientCompaniesHandler>();
 
         // HU #10221 — motor de reglas AND/OR.
         services.AddScoped<CreateOtRuleHandler>();
@@ -499,6 +506,9 @@ public static class DependencyInjection
         services.AddScoped<Plataforma.PersonaNatural.LeerCobroPnHandler>();
         services.AddScoped<Plataforma.PersonaNatural.GuardarMedioCobroPnHandler>();
         services.AddScoped<Plataforma.PersonaNatural.GuardarSwitchCobroPnHandler>();
+        services.AddScoped<Plataforma.PersonaNatural.LeerVentanaAnulacionCajaHandler>();
+        services.AddScoped<Plataforma.PersonaNatural.GuardarVentanaAnulacionCajaHandler>();
+        services.AddScoped<Plataforma.PersonaNatural.HistorialVentanaAnulacionCajaHandler>();
         // HU #14397 / #14398 (Feature #14396, Épica #14297) — reporte de los trámites del portal y su Excel.
         services.AddScoped<Plataforma.PersonaNatural.ListarReportePortalHandler>();
         services.AddScoped<Plataforma.PersonaNatural.ExportarReportePortalHandler>();
@@ -518,6 +528,10 @@ public static class DependencyInjection
         services.AddScoped<Plataforma.Ai.ListAiProviderTransitionsHandler>();
         services.AddScoped<Plataforma.Ai.ListAiFailoverAlertsHandler>();
         services.AddScoped<Plataforma.Ai.AcknowledgeAiFailoverAlertHandler>();
+
+        // Épica #14644 (HU #14648) — contingencia de proveedor RUNT (Super Admin FLIT, permiso runt_contingency.manage).
+        services.AddScoped<Plataforma.RuntContingency.GetRuntContingencyHandler>();
+        services.AddScoped<Plataforma.RuntContingency.SaveRuntContingencyHandler>();
 
         return services;
     }

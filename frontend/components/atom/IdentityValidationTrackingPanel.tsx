@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronRight, RefreshCw } from 'lucide-react';
+import { BotonDescargarPdf } from '@/components/atom/BotonDescargarPdf';
+import { guardarBlob } from '@/lib/guardar-blob';
+import { Icono } from "@flit/ui/Icono";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import type { IdentityAuditEvent } from '@/lib/api/types/procedure-runtime';
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
@@ -10,6 +12,7 @@ import { Pagination } from '@/components/atom/Pagination';
 import { usePaginacion } from '@/components/atom/usePaginacion';
 
 import { formatFechaHora } from '@/lib/format/date';
+import { descripcionRevisor } from '@/lib/tramites/identidad-lectura';
 /**
 
  * Etiquetas legibles de `stage` (código técnico en BD sin cambiar).
@@ -21,6 +24,9 @@ const STAGE_LABEL: Record<string, string> = {
   send_error: 'Error de envío',
   webhook_received: 'Notificación recibida',
   webhook_not_verifiable: 'Notificación no verificable',
+  ronda_rechazada: 'Ronda cerrada en rechazo (intentos agotados)',
+  ronda_reemitida: 'Ronda nueva: enlace reemitido',
+  ronda_agotada: 'Rechazo final: sin rondas disponibles',
   webhook_signature_invalid: 'Firma de notificación inválida',
   webhook_applied: 'Resultado de la notificación aplicado',
   reconcile: 'Consulta de estado (reconciliación)',
@@ -51,6 +57,9 @@ const OUTCOME_LABEL: Record<string, string> = {
 const STAGE_LABEL_DETAIL: Record<string, string> = {
   send_response: 'Respuesta proveedor',
   reconcile: 'Consulta de estado',
+  ronda_rechazada: 'Ronda cerrada en rechazo',
+  ronda_reemitida: 'Ronda nueva: enlace reemitido',
+  ronda_agotada: 'Rechazo final: sin rondas disponibles',
   expired: 'Cierre por vencimiento',
 };
 
@@ -110,8 +119,26 @@ function auditOutcomeTone(e: IdentityAuditEvent): StatusTone {
 }
 
 function auditDetailText(e: IdentityAuditEvent): string {
+  // La compañía recibe el error genérico (sin nombre de proveedor ni de excepción); el Super Admin ve el técnico.
+  if (e.errorType === 'error_proveedor') return 'Error al comunicar con el proveedor de identidad';
   if (e.errorType) return e.errorType;
-  if (e.message) return e.message;
+  // Revisión manual: el mensaje crudo trae el id del revisor. Solo se muestra quién revisó (nombre, correo, rol),
+  // que el backend manda únicamente al Super Admin; sin ese dato no se enseña ningún id.
+  if (e.stage === 'manual_aprobado' || e.stage === 'manual_rechazado') {
+    const quien = descripcionRevisor(e.revisor);
+    const verbo = e.stage === 'manual_aprobado' ? 'Aprobada' : 'Rechazada';
+    return quien ? `${verbo} por ${quien}` : `${verbo} en revisión manual`;
+  }
+  if (e.stage === 'manual_activado') {
+    const quien = descripcionRevisor(e.revisor);
+    return quien ? `Flujo manual activado por ${quien}` : 'Flujo manual activado';
+  }
+  if (e.message) {
+    // Otros eventos manuales (p. ej. consulta de imágenes) citan «usuario <id>»: nunca se muestra el id.
+    return e.stage.startsWith('manual_')
+      ? e.message.replace(/(?:El )?usuario [0-9a-f-]{36}/gi, 'Un revisor')
+      : e.message;
+  }
   if (e.providerStatus) return `Estado del proveedor: ${e.providerStatus}`;
   if (e.httpStatus != null) return `Respuesta HTTP ${e.httpStatus}`;
   return 'Sin novedad';
@@ -283,10 +310,7 @@ export function IdentityValidationTrackingPanel({
         aria-expanded={open}
         aria-label="Ver tracking de la validación"
       >
-        <ChevronRight
-          className={`h-3 w-3 transition-transform ${open ? 'rotate-90' : ''}`}
-          aria-hidden
-        />
+        <Icono nombre="derecha" className={`h-3 w-3 transition-transform ${open ? 'rotate-90' : ''}`} />
         Ver tracking
       </button>
       )}
@@ -359,6 +383,17 @@ export function IdentityValidationTrackingPanel({
               }}
             />
           )}
+          {/* Épica #14781 — mismo origen que la bitácora; sin descarga si falló al cargar o es de la red. */}
+          {events && events.length > 0 && !error && !network && (
+            <BotonDescargarPdf
+              ariaLabel="Descargar PDF de la trazabilidad de identidad"
+              onDescargar={async () => {
+                const { blob, filename } = await tramitesClient.downloadIdentityAuditPdf(validationId, tenantId ?? undefined);
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          )}
           {events && events.length > 0 && !embebido && (
             <button
               type="button"
@@ -368,7 +403,7 @@ export function IdentityValidationTrackingPanel({
               style={{ color: 'var(--di-action)', outlineColor: 'var(--di-action)' }}
               aria-label="Refrescar bitácora"
             >
-              <RefreshCw className={`h-2.5 w-2.5 ${loading ? 'animate-spin' : ''}`} aria-hidden />
+              <Icono nombre="reintento" className={`h-2.5 w-2.5 ${loading ? 'animate-spin' : ''}`} />
               Refrescar
             </button>
           )}

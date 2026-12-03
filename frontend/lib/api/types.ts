@@ -133,6 +133,15 @@ export function selectableTenantTypes(isSuperAdmin: boolean): TenantType[] {
 }
 
 /**
+ * Tipos del selector del ALTA general (Bug #14714). «Concesionario» queda fuera: solo existe como
+ * hijo de una cabeza Concesión y se crea desde ella (Clientes hijos); creado aquí quedaba huérfano.
+ * La edición conserva el catálogo completo (`selectableTenantTypes`).
+ */
+export function creatableTenantTypes(isSuperAdmin: boolean): TenantType[] {
+  return selectableTenantTypes(isSuperAdmin).filter((t) => t !== "CONCESIONARIO");
+}
+
+/**
  * Payload del POST /api/v1/admin/companies (alta de compañía). Sin `code`: lo asigna el servidor
  * (consecutivo COMP-XXXX, HU #13605) y llega en la respuesta.
  */
@@ -536,6 +545,82 @@ export interface ActiveModulesResponse {
   resolucionesModuleEnabled: boolean;
 }
 
+/**
+ * Métricas de comparendos y resoluciones de un NIT (HU #14764, Feature #14763, Épica #12553).
+ * `nitId` es el Guid de la identificación monitoreada en Comparendos (lo que acepta `?nit=` de su bandeja).
+ */
+export interface ComparendosNitMetric {
+  nitId: string;
+  documentType: string;
+  nit: string;
+  businessName: string;
+  comparendosValue: number;
+  comparendosCount: number;
+  resolutionsValue: number;
+  resolutionsCount: number;
+}
+
+/**
+ * Respuesta de GET /api/v1/analytics/comparendos-metrics. Con `moduleEnabled=false` la empresa no tiene
+ * Gestión de Comparendos: `items` viene vacío y el dashboard no pinta las secciones.
+ */
+export interface ComparendosMetricsResponse {
+  moduleEnabled: boolean;
+  items: ComparendosNitMetric[];
+}
+
+/** Identificación del NIT al que pertenece un listado (HU #14759). */
+export interface ComparendosNitCabecera {
+  nitId: string;
+  documentType: string;
+  nit: string;
+  businessName: string;
+}
+
+/** Comparendo de un NIT (GET /analytics/comparendos-metrics/{nitId}/comparendos). Todo es opcional salvo id y número. */
+export interface ComparendoNitItem {
+  id: string;
+  number: string;
+  imposedOn: string | null;
+  plate: string | null;
+  infractionCode: string | null;
+  infractionDescription: string | null;
+  transitOffice: string | null;
+  legalStatus: string | null;
+  value: number | null;
+}
+
+/** Resolución de un NIT (GET /analytics/comparendos-metrics/{nitId}/resoluciones). */
+export interface ResolucionNitItem {
+  id: string;
+  number: string;
+  date: string | null;
+  type: string | null;
+  sourceComparendoNumber: string | null;
+  secretaria: string | null;
+  sourceStatus: string | null;
+  value: number | null;
+}
+
+/** Página de un listado por NIT. Con `moduleEnabled=false` no hay `nit` ni filas. */
+export interface ComparendosNitListado<T> {
+  moduleEnabled: boolean;
+  nit?: ComparendosNitCabecera | null;
+  items: T[];
+  total: number;
+  /** Suma del valor de lo filtrado (todas las páginas). Ausente en respuestas anteriores. */
+  totalValue?: number;
+  page?: number;
+  pageSize?: number;
+  /** Opciones de los selectores «Estado» y «Organismo / Secretaría» (valores existentes del NIT). */
+  filterOptions?: ComparendosNitFilterOptions;
+}
+
+export interface ComparendosNitFilterOptions {
+  statuses: string[];
+  offices: string[];
+}
+
 /** Productividad de un radicador en el periodo (RF07). */
 export interface TopProducer {
   userId: string;
@@ -721,4 +806,92 @@ export interface EmailThemeInfo {
   platformName: string;
   version?: number;
   senderName?: string;
+}
+
+// ── Comparendos en la ficha de la compañía (HU #14768, Feature #14766, Épica #12553) ────────────
+// Contrato: core-api replica 1:1 la administración de core-comparendos bajo
+// `/api/v1/admin/companies/{tenantId}/comparendos/{nits|consultas}` (solo SuperAdmin; mismos cuerpos JSON y errores `{code, error}`).
+
+/** NIT o documento monitoreado de la compañía (`NitDto`). */
+export interface ComparendosNit {
+  id: string;
+  tipoDocumento: string;
+  numeroBase: string;
+  digitoVerificacion: string | null;
+  /** Número con dígito de verificación, listo para mostrar. */
+  numero: string;
+  nombreTitular: string | null;
+  activo: boolean;
+  creadoEn: string;
+  comparendosActivos: number;
+  consultaContratoApi: boolean;
+  consultaAutomatica: boolean;
+}
+
+export interface ComparendosNitNuevo {
+  tipoDocumento?: string;
+  numero: string;
+  nombreTitular?: string | null;
+}
+
+export interface ComparendosNitCambio {
+  activo?: boolean;
+  nombreTitular?: string;
+}
+
+export interface ComparendosNitsFiltro {
+  buscar?: string;
+  activo?: boolean;
+}
+
+export type ComparendosModoAgenda = "HorasFijas" | "Intervalo";
+export type ComparendosEstadoConsultas = "Borrador" | "Activa" | "Pausada";
+
+/** Un canal de consulta (p. ej. por NIT, por placa) con su agenda (`CanalConsulta`). */
+export interface ComparendosCanal {
+  canal: string;
+  etiqueta: string;
+  configurado: boolean;
+  encendido: boolean;
+  modo: ComparendosModoAgenda;
+  horas: string[];
+  intervaloMinutos: number | null;
+  desde: string | null;
+  hasta: string | null;
+  soloDiasHabiles: boolean;
+  descripcion: string | null;
+  ultimaConsulta: string | null;
+  ultimoResultado: string | null;
+  /** Hora de Colombia sin zona («2026-10-13T13:00:00»). */
+  proximaConsulta: string | null;
+  proveedor?: string | null;
+}
+
+export interface ComparendosProveedor {
+  clave: string;
+  nombre: string;
+  canales: string[];
+  conectado: boolean;
+  motivo: string | null;
+}
+
+/** GET …/comparendos/consultas (`ConfiguracionConsultasVista`). */
+export interface ComparendosConsultasVista {
+  estado: ComparendosEstadoConsultas;
+  activadaEn: string | null;
+  canales: ComparendosCanal[];
+  productoHabilitado?: boolean;
+  proveedores?: ComparendosProveedor[];
+}
+
+/** Cuerpo del PUT …/consultas/canales/{canal}. */
+export interface ComparendosCanalCuerpo {
+  encendido: boolean;
+  proveedor: string;
+  modo: ComparendosModoAgenda;
+  horas: string[];
+  intervaloMinutos: number | null;
+  desde: string | null;
+  hasta: string | null;
+  soloDiasHabiles: boolean;
 }

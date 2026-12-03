@@ -26,7 +26,7 @@ import {
 // Bug #13055 — homologada con la tabla de trámites: cabecera y filas salen de `table-styles`
 // (cabecera fija al hacer scroll y fila-tarjeta que se realza al pasar el puntero; colores por token)
 // y la paginación es la estándar, con «Filas por página» cuando se pasa `onPageSizeChange`.
-// HU #14477 — aspecto del prototipo «Diseño Inteligente» (cabecera, realce por borde, tarjetas bajo 900px).
+// HU #14477 — aspecto del prototipo «Diseño Inteligente» (cabecera, realce por borde, tarjetas bajo 1024px).
 
 export type CellAlign = "left" | "center" | "right";
 
@@ -45,6 +45,8 @@ export interface DataTablePagination {
   totalCount: number;
   onPageChange: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
+  /** Opciones de «Filas por página» (aditiva; ver `Pagination.pageSizeOptions`). */
+  pageSizeOptions?: readonly number[];
 }
 
 export interface DataTableProps<T> {
@@ -65,6 +67,7 @@ export interface DataTableProps<T> {
    */
   allowHorizontalScroll?: boolean;
   pagination?: DataTablePagination;
+  /** Nombre de la tabla; también nombra la región desplazable que la envuelve (por defecto «Tabla desplazable»). */
   ariaLabel?: string;
   /** Contenido expandible bajo una fila (p. ej. permisos de un módulo RBAC). Si
    *  devuelve algo distinto de null, se renderiza como fila a todo el ancho. */
@@ -82,6 +85,12 @@ export interface DataTableProps<T> {
    */
   tarjeta?: boolean;
 }
+
+/** Nombre de la región desplazable cuando la pantalla no pasa `ariaLabel` (HU #14695). */
+const REGION_NOMBRE_DEFECTO = "Tabla desplazable";
+/** Foco visible del contenedor desplazable con el token de acción del kit (claro y oscuro). */
+const REGION_FOCO_CLS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--di-action)]";
 
 const ALIGN: Record<CellAlign, string> = {
   left: "text-left",
@@ -120,7 +129,7 @@ export function DataTable<T>({
     (status === undefined || status === "ready" || status === "empty");
 
   return (
-    <div className={`flex flex-1 flex-col ${tarjeta ? TABLA_TARJETA_CLS : ""}`}>
+    <div className={`flex flex-1 flex-col ${tarjeta ? TABLA_TARJETA_CLS : "kit-tabla"}`}>
       <UiStateBoundary
         status={showEmptyContent ? "ready" : effectiveStatus}
         emptyMessage={emptyMessage}
@@ -128,9 +137,17 @@ export function DataTable<T>({
         onRetry={onRetry}
         skeletonRows={6}
       >
-        <div className={allowHorizontalScroll ? "overflow-x-auto" : "overflow-x-hidden"}>
+        {/* Con scroll siempre: en una tabla `table-fixed` no cambia nada si cabe, y si un contenido no cabe se puede
+            desplazar en vez de quedar recortado. HU #14695 (axe scrollable-region-focusable, WCAG 2.1.1): como se puede
+            desplazar, es región con nombre y parada de Tab, para que el teclado lo mueva con las flechas. */}
+        <div
+          role="region"
+          aria-label={ariaLabel ?? REGION_NOMBRE_DEFECTO}
+          tabIndex={0}
+          className={`overflow-x-auto overscroll-x-contain ${REGION_FOCO_CLS}`}
+        >
           {/* HU #14477 — la tabla del prototipo «Diseño Inteligente»: cabecera hundida, filas separadas 6px y, por
-              debajo de 900px (tableta y celular, como la media query del prototipo), cada fila se lee como una tarjeta
+              debajo de 1024px (tableta y celular, como la media query del prototipo), cada fila se lee como una tarjeta
               en una rejilla de 300px: la cabecera queda para lectores de pantalla, la primera celda hace de título y
               las demás muestran su columna (data-label). Solo con CSS; se anula el ancho mínimo. */}
           <table
@@ -159,7 +176,7 @@ export function DataTable<T>({
             <tbody className={TABLA_MOVIL_TBODY_CLS}>
               {showEmptyContent && (
                 <tr className={TABLA_MOVIL_FILA_ANCHA_CLS}>
-                  <td colSpan={columns.length} className="px-4 py-6 text-center max-[900px]:block">
+                  <td colSpan={columns.length} className="px-4 py-6 text-center max-lg:block">
                     {emptyContent}
                   </td>
                 </tr>
@@ -189,6 +206,7 @@ export function DataTable<T>({
           totalCount={pagination.totalCount}
           onPageChange={pagination.onPageChange}
           onPageSizeChange={pagination.onPageSizeChange}
+          pageSizeOptions={pagination.pageSizeOptions}
           ariaLabel={ariaLabel ? `Paginación de ${ariaLabel.toLowerCase()}` : undefined}
           className="mt-auto"
         />
@@ -230,7 +248,7 @@ function FragmentRow<T>({
       </tr>
       {expanded != null && expanded !== false && (
         <tr className={TABLA_MOVIL_FILA_ANCHA_CLS}>
-          <td colSpan={columns.length} className="px-4 pb-3 max-[900px]:block">
+          <td colSpan={columns.length} className="px-4 pb-3 max-lg:block">
             {expanded}
           </td>
         </tr>

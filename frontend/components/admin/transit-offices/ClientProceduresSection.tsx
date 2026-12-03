@@ -59,13 +59,15 @@ import {
 import { AvisoMaestroRadicado } from "@/components/shared/AvisoMaestroRadicado";
 import { esDocumentoDefinitivo } from "@/lib/tramites/consolidado-entrega";
 import {
+  NOMBRE_GENERICO_CONSOLIDADO,
   conservarCamposConsolidadoOt,
   esEntregaRadicadaFija,
   mensajeEntregaOtFallida,
   resolverFuenteMaestroOt,
 } from "@/lib/tramites/consolidado-entrega-ot";
-import { Download, RefreshCw } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import { ClientProceduresTable } from "./ClientProceduresTable";
+import { useColumnWidths } from "@/components/atom/ColumnResizeHandle";
 import {
   ClientProcedureDetailModal,
   type OtDetalleSeccionId,
@@ -104,6 +106,9 @@ import type { QueryCondition, QueryField } from "@/lib/api/queries";
 import {
   OT_PROCEDURES_COLUMNS,
   DEFAULT_OT_PROCEDURES_VISIBLE_COLUMNS,
+  OT_TODOS_Y_MATRICULAS_KEYS,
+  applyOtTodosYMatriculasColumns,
+  otSelectableColumns,
 } from "@/lib/admin/ot-procedures-columns";
 import {
   otProceduresExportFields,
@@ -116,6 +121,8 @@ import { XLSX_MIME } from "@/lib/xlsx";
 import { estadoPlacaOt, grupoPlacaPideDigito, resolverGrupoPlaca } from "@/lib/tramites/plate-format";
 import { PlacaOtField } from "./PlacaOtField";
 import { usePaginacion } from "@/components/atom/usePaginacion";
+import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 // Bug #13055 — tamaño inicial; el usuario lo cambia con «Filas por página».
 
@@ -437,6 +444,8 @@ function LtOcrPanel({
   );
 }
 
+const OT_COLUMN_KEYS: readonly string[] = OT_PROCEDURES_COLUMNS.map((c) => c.key);
+
 export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?: string }) {
   const { show } = useToast();
   const [status, setStatus] = useState<UiStatus>("loading");
@@ -491,9 +500,25 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     visible: visibleColumns,
     saving: savingColumns,
     setVisible: setVisibleColumns,
+    order: columnOrder,
+    setOrder: setColumnOrder,
+    reset: resetColumns,
+    widths: savedWidths,
+    setWidth: setSavedWidth,
+    resetWidth: resetSavedWidth,
   } = useUiPreferences("ot.procedures.columns", DEFAULT_OT_PROCEDURES_VISIBLE_COLUMNS, {
     catalog: OT_PROCEDURES_COLUMNS.map((c) => c.key),
   });
+  // HU #14741 — anchos que el usuario fijó arrastrando el borde de la cabecera.
+  const columnWidths = useColumnWidths(savedWidths, OT_COLUMN_KEYS, setSavedWidth, resetSavedWidth);
+
+  // HU #14744 — «Dígito de placa» solo en «Todos» y «Matrículas»; derivado, la preferencia
+  // guardada no se toca (al volver a la pestaña reaparece).
+  const esMatriculaTab = familia === "" || familia === "MATRICULAS";
+  const columnasEfectivas = useMemo(
+    () => applyOtTodosYMatriculasColumns(visibleColumns, esMatriculaTab),
+    [visibleColumns, esMatriculaTab],
+  );
 
   /** ¿La selección de columnas se apartó del default? Es lo que marca el control en azul. */
   const columnasPersonalizadas = useMemo(() => {
@@ -581,6 +606,18 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     }
   }, []);
   const [ltTarget, setLtTarget] = useState<OtClientProcedure | null>(null);
+  useBloqueoScroll(
+    Boolean(
+      approveTarget ||
+        mandatarioTarget ||
+        assignTarget ||
+        revokeTarget ||
+        decideRevocationTarget ||
+        updatePlateTarget ||
+        rejectTarget ||
+        ltTarget,
+    ),
+  );
   const [consolidadoActingId, setConsolidadoActingId] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [profile, setProfile] = useState<OtProfile | null>(null);
@@ -1035,7 +1072,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     setExportError(null);
     try {
       const base = buildListQuery();
-      const campos = otProceduresExportFields(visibleColumns);
+      const campos = otProceduresExportFields(columnasEfectivas);
       const columnasExcel: DataColumn<OtClientProcedure>[] = campos.map((campo) => ({
         id: campo.id,
         label: campo.label,
@@ -1093,7 +1130,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     } finally {
       setExporting(false);
     }
-  }, [buildListQuery, visibleColumns, transitOfficeId]);
+  }, [buildListQuery, columnasEfectivas, transitOfficeId]);
 
   const handleSortChange = (nextSortBy: string, nextSortDir: "asc" | "desc") => {
     setSortBy(nextSortBy);
@@ -1477,7 +1514,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         radicadoEn = fuente.radicadoEn;
         if (fuente.via === "adjunto_radicado") {
           attId = fuente.attachmentId;
-          filename = `consolidado-maestro-${row.referenceNumber}.pdf`;
+          filename = NOMBRE_GENERICO_CONSOLIDADO;
         } else {
           // HU #12787 (AC1/AC3) — en modo QX read-only el maestro se pide a la ruta de entrega OT (no
           // al adjunto de `GET …/documents`, que puede estar desactualizado). La entrega reconstruye
@@ -1609,10 +1646,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     <div className="space-y-4">
       {isReadOnly && (
         <div className="flex items-center gap-2">
-          <span
-            className="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
-            style={{ background: "var(--badge-danger-bg)", color: "var(--destructive)" }}
-          >
+          <span {...etiquetaKit("danger")}>
+            <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
             Solo lectura
           </span>
           <span className="text-[11px] opacity-60">
@@ -1685,16 +1720,29 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
               }
               search={search}
               onSearchChange={setSearch}
-              searchPlaceholder="Buscar radicado (FT1-0000012), placa, VIN..."
+              searchPlaceholder="Radicado, placa o VIN · varios con coma"
               searchAriaLabel="Buscar en la bandeja de trámites"
               onAplicar={applyFilters}
               onEmpezarDeCero={clearFilters}
               empezarDeCeroDisabled={!hasActiveFilters && draftCondiciones.length === 0}
               columnSelector={
                 <ColumnSelector
-                  columns={OT_PROCEDURES_COLUMNS.map((c) => ({ key: c.key, label: c.label }))}
-                  visible={visibleColumns}
-                  onChange={setVisibleColumns}
+                  columns={otSelectableColumns(esMatriculaTab).map((c) => ({ key: c.key, label: c.label }))}
+                  visible={columnasEfectivas}
+                  onChange={(next) => {
+                    // Fuera de «Todos» y «Matrículas» la columna no se ofrece, pero la preferencia la conserva.
+                    const guardadas = esMatriculaTab
+                      ? []
+                      : visibleColumns.filter((k) => OT_TODOS_Y_MATRICULAS_KEYS.includes(k));
+                    setVisibleColumns(
+                      OT_PROCEDURES_COLUMNS.map((c) => c.key).filter(
+                        (k) => next.includes(k) || guardadas.includes(k),
+                      ),
+                    );
+                  }}
+                  order={columnOrder}
+                  onReorder={setColumnOrder}
+                  onReset={resetColumns}
                   label="Columnas"
                   disabled={savingColumns}
                   buttonClassName={controlCls(columnasPersonalizadas)}
@@ -1710,10 +1758,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
                   className={controlCls(false)}
                   data-testid="ot-bandeja-export-xlsx"
                 >
-                  <Download
-                    className={`h-3.5 w-3.5 ${exporting ? "animate-pulse" : ""}`}
-                    aria-hidden="true"
-                  />
+                  <Icono nombre="nube-bajar" className={`h-3.5 w-3.5 ${exporting ? "animate-pulse" : ""}`} />
                   {exporting ? "Exportando…" : COPY.A13}
                 </button>
               }
@@ -1729,10 +1774,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
               title="Actualizar"
               className={controlCls(false)}
             >
-              <RefreshCw
-                className={`h-3.5 w-3.5 ${status === "loading" ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
+              <Icono nombre="reintento" className={`h-3.5 w-3.5 ${status === "loading" ? "animate-spin" : ""}`} />
               Actualizar
             </button>
           </div>
@@ -1823,7 +1865,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           pageSize={pageSize}
           onPageChange={setPage}
           onPageSizeChange={setPageSize}
-          visibleColumns={visibleColumns}
+          visibleColumns={columnasEfectivas}
+          columnWidths={columnWidths}
           sortBy={sortBy}
           sortDir={sortDir}
           onSortChange={handleSortChange}
@@ -1876,8 +1919,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Confirmar aprobación"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
+            <FranjaDialogo icono="check" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>¿Aprobar este trámite?</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{approveTarget.referenceNumber}</p>
@@ -1935,8 +1978,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Elegir mandatario del mandato"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
+            <FranjaDialogo icono="firma" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Elige el mandatario que firma</h2>
             </FranjaDialogo>
             {mandatarioOptions.length > 0 && (
@@ -2012,8 +2055,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Asignar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
+            <FranjaDialogo icono="placa" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Asignar placa al trámite</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{assignTarget.referenceNumber}</p>
@@ -2075,8 +2118,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Liberar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
+            <FranjaDialogo icono="devolucion" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Liberar placa</h2>
             </FranjaDialogo>
             <p className="mt-1 text-xs opacity-70">
@@ -2108,8 +2151,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Decidir revocatoria"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
+            <FranjaDialogo icono="mazo" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Decidir revocatoria</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">Trámite {decideRevocationTarget.referenceNumber}</p>
@@ -2262,8 +2305,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Actualizar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
+            <FranjaDialogo icono="lapiz" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Corregir placa</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">
@@ -2306,8 +2349,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Rechazar trámite"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
+            <FranjaDialogo icono="alerta" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Motivo del rechazo</h2>
             </FranjaDialogo>
 
@@ -2384,8 +2427,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Adjuntar Licencia de Tránsito"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
-            <FranjaDialogo className="-mx-6 -mt-6 mb-4">
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
+            <FranjaDialogo icono="archivo-subir" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Adjuntar Licencia de Tránsito (LT)</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{ltTarget.referenceNumber}</p>

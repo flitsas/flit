@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
+import { buttonClass } from "@flit/ui/Button";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import {
+  descargarOtTrackingPdf,
   fetchOtClientProcedure,
   fetchOtDocuments,
   type OtApiScope,
@@ -22,19 +24,18 @@ import { OtDetalleActores } from "./detalle/OtDetalleActores";
 import { OtDetalleShell } from "./detalle/OtDetalleShell";
 import { OtDetalleTramiteVehiculo } from "./detalle/OtDetalleTramiteVehiculo";
 import { OtDetalleDocumentos } from "./detalle/OtDetalleDocumentos";
+import { useOtVisorArchivo } from "./detalle/useOtVisorArchivo";
 import { OtCargando } from "./detalle/OtDetallePrimitivos";
 import { pendientesDelTramite } from "./detalle/ot-detalle-pendientes";
 import {
   OT_APROBAR_GRADIENTE,
-  OT_BLUE,
-  OT_BORDER,
   OT_NAVY,
   OT_ORANGE,
   OT_WARN,
   OT_WARN_TEXT,
 } from "./detalle/ot-detalle-visual";
 import { formatOtProcedureStatus, procedureStatusChip } from "./ot-utils";
-import { estadoChipClass } from "@/lib/tramites/estados";
+import { ESTADO_ICONO, estadoChipClass, type EstadoTramite } from "@/lib/tramites/estados";
 
 import { formatFechaHora } from "@/lib/format/date";
 import { COPY } from "@/lib/copy/copy-catalog";
@@ -85,6 +86,9 @@ function modificacionesComoTarjetas(filas: OtClientProcedureModificacion[]) {
     changedByUserId: null,
     changedByName: m.actorNombre ?? null,
     changedByCompania: m.actorCompania ?? null,
+    documento: m.documento ?? null,
+    motivo: m.motivo ?? null,
+    changedByEmail: m.actorEmail ?? null,
   }));
   return mapModificacionesToTimelineNodes(rows);
 }
@@ -221,6 +225,8 @@ export function ClientProcedureDetailModal({
   }, [open, procedure, scope, initialSection, initialPanel]);
 
   const row = detail ?? procedure;
+  // Bug #14604 — «Ver» del archivo nuevo o anterior de un documento actualizado, desde la línea de tiempo.
+  const visorArchivo = useOtVisorArchivo(procedure?.id ?? "", scope);
   if (!open || !row) return null;
 
   const alternar = (id: OtDetalleSeccionId) =>
@@ -278,8 +284,7 @@ export function ClientProcedureDetailModal({
         <div className="flex flex-wrap items-center gap-2">
           <h2
             id={titleId}
-            className="text-[22px] font-bold leading-tight"
-            style={{ color: OT_BLUE }}
+            className="text-[22px] font-bold leading-tight text-[color:var(--di-heading)]"
           >
             {titulo}
           </h2>
@@ -292,7 +297,7 @@ export function ClientProcedureDetailModal({
             title="Ver línea de tiempo del trámite"
             className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
-            <StatusBadge className={estadoChipClass(row.status)} label={estadoLabel} {...procedureStatusChip(row.status)} />
+            <StatusBadge className={estadoChipClass(row.status)} label={estadoLabel} icono={ESTADO_ICONO[row.status as EstadoTramite]} {...procedureStatusChip(row.status)} />
           </button>
         </div>
         <p className="mt-1 text-[12px] text-muted-foreground">
@@ -306,12 +311,7 @@ export function ClientProcedureDetailModal({
           type="button"
           onClick={toggleTimeline}
           aria-pressed={timelineActive}
-          className="rounded-xl border-2 px-4 py-2.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
-          style={
-            timelineActive
-              ? { background: OT_BLUE, borderColor: OT_BLUE, color: "#fff" }
-              : { borderColor: OT_BORDER, color: OT_NAVY, background: "transparent" }
-          }
+          className={buttonClass({ variant: timelineActive ? "primary" : "secondary", size: "sm" })}
         >
           Línea de Tiempo del Trámite
         </button>
@@ -319,10 +319,9 @@ export function ClientProcedureDetailModal({
           type="button"
           onClick={onClose}
           aria-label="Cerrar"
-          className="rounded-xl border bg-card p-2 dark:border-border"
-          style={{ borderColor: OT_BORDER, color: OT_NAVY }}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-transparent text-[color:var(--di-text-tertiary)] transition hover:bg-[var(--kit-hover)] hover:text-[color:var(--di-action)] focus-visible:outline-2 focus-visible:outline-[var(--di-action)]"
         >
-          <X className="h-4 w-4" aria-hidden="true" />
+          <Icono nombre="cerrar" size={20} />
         </button>
       </div>
 
@@ -336,11 +335,7 @@ export function ClientProcedureDetailModal({
           role="status"
           id={avisosId}
         >
-          <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0"
-            style={{ color: OT_WARN }}
-            aria-hidden="true"
-          />
+          <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" style={{ color: OT_WARN }} />
           <div className="text-[11.5px] font-medium" style={{ color: OT_WARN_TEXT }}>
             <strong>Pendientes antes de decidir:</strong>
             <ul className="mt-1 list-disc space-y-0.5 pl-4">
@@ -368,13 +363,9 @@ export function ClientProcedureDetailModal({
           }
           role="status"
         >
-          <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0"
-            style={{
+          <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" style={{
               color: row.revocationDecisionStatus === "aprobada" ? "var(--badge-danger-fg)" : OT_WARN,
-            }}
-            aria-hidden="true"
-          />
+            }} />
           <div
             className="text-[11.5px] font-medium"
             style={{
@@ -490,6 +481,8 @@ export function ClientProcedureDetailModal({
             <TimelineTrackPanel
               title="Línea de tiempo del trámite"
               nodes={timelineNodes}
+              onVerDocumento={(a) => void visorArchivo.abrir(a)}
+              onDescargarPdf={() => descargarOtTrackingPdf(row.id, scope)}
               emptyMessage={
                 row.modificaciones != null
                   ? "Todavía no hay modificaciones"
@@ -497,6 +490,7 @@ export function ClientProcedureDetailModal({
               }
             />
           )}
+          {visorArchivo.visor}
         </div>
       ) : null}
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Flit.Tramites.Application.Documents;
 using Flit.Tramites.Application.Storage;
+using Flit.Tramites.Application.UseCases.ConsolidadoLotes;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Repositories;
 
@@ -72,12 +73,50 @@ public sealed class GenerarConsolidadoMaestroHandler(
     /// HU #13371 — se propaga a <see cref="HandleAsync(Guid, Guid, IReadOnlyList{string}?, bool, bool, CancellationToken)"/>
     /// después de la precedencia del maestro radicado, que no cambia. Solo lo pasa el lote.
     /// </param>
+    public Task<(GenerarConsolidadoResult? Result, string? Error)> HandleRespetandoRadicacionAsync(
+        Guid id,
+        Guid tenantId,
+        IReadOnlyList<string>? matrizPrecedencia,
+        bool force,
+        bool soloSiNoExiste,
+        CancellationToken ct = default) =>
+        HandleRespetandoRadicacionAsync(id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur: false, ct);
+
+    /// <summary>
+    /// HU #14547 (R3) — rearma el maestro tras regenerar SOLO el mandato: respeta el radicado ante Quipux y la matriz
+    /// del OT, fuerza la reconstrucción y NO regenera el FUR aunque esté desactualizado.
+    /// </summary>
+    /// <param name="id">Trámite.</param>
+    /// <param name="tenantId">Compañía dueña del trámite.</param>
+    /// <param name="matrizPrecedencia">Orden de la matriz documental del OT; vacío = orden por modalidad.</param>
+    /// <param name="ct">Cancelación.</param>
+    public Task<(GenerarConsolidadoResult? Result, string? Error)> RegenerarSinCascadaRespetandoRadicacionAsync(
+        Guid id,
+        Guid tenantId,
+        IReadOnlyList<string>? matrizPrecedencia,
+        CancellationToken ct = default) =>
+        HandleRespetandoRadicacionAsync(id, tenantId, matrizPrecedencia, true, false, sinCascadaFur: true, ct);
+
+    /// <summary>
+    /// Núcleo de las sobrecargas de arriba: maestro radicado ante Quipux ⇒ se sirve fijo; si no, se genera.
+    /// </summary>
+    /// <param name="id">Trámite.</param>
+    /// <param name="tenantId">Compañía dueña del trámite.</param>
+    /// <param name="matrizPrecedencia">Orden de la matriz documental del OT (ver <see cref="HandleAsync(Guid, Guid, IReadOnlyList{string}?, bool, CancellationToken)"/>).</param>
+    /// <param name="force">Reconstruir aunque el maestro esté vigente.</param>
+    /// <param name="soloSiNoExiste">HU #13371 — exclusivo del lote de descarga masiva.</param>
+    /// <param name="sinCascadaFur">
+    /// HU #14547 (R3) — la regeneración del mandato del SuperAdmin rearma el maestro SIN regenerar el FUR aunque esté
+    /// desactualizado (Bug #13055): solo cambió el mandato. Con <c>false</c>, el comportamiento de siempre.
+    /// </param>
+    /// <param name="ct">Cancelación.</param>
     public async Task<(GenerarConsolidadoResult? Result, string? Error)> HandleRespetandoRadicacionAsync(
         Guid id,
         Guid tenantId,
         IReadOnlyList<string>? matrizPrecedencia,
         bool force,
         bool soloSiNoExiste,
+        bool sinCascadaFur,
         CancellationToken ct = default)
     {
         var radicadoId = await _maestroRadicado.AttachmentRadicadoAsync(tenantId, id, ct).ConfigureAwait(false);
@@ -91,7 +130,8 @@ public sealed class GenerarConsolidadoMaestroHandler(
             return fijo.Error is null ? (fijo.Result, null) : (null, fijo.Error);
         }
 
-        return await HandleAsync(id, tenantId, matrizPrecedencia, force, soloSiNoExiste, ct).ConfigureAwait(false);
+        return await HandleCoreAsync(id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur, ct)
+            .ConfigureAwait(false);
     }
 
     /// <param name="matrizPrecedencia">
@@ -120,13 +160,23 @@ public sealed class GenerarConsolidadoMaestroHandler(
     /// antes del atajo de caché y de la regeneración del FUR. Con <c>false</c> (la otra sobrecarga) el
     /// comportamiento es el de siempre.
     /// </param>
-    public async Task<(GenerarConsolidadoResult? Result, string? Error)> HandleAsync(
+    public Task<(GenerarConsolidadoResult? Result, string? Error)> HandleAsync(
         Guid id,
         Guid tenantId,
         IReadOnlyList<string>? matrizPrecedencia,
         bool force,
         bool soloSiNoExiste,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        HandleCoreAsync(id, tenantId, matrizPrecedencia, force, soloSiNoExiste, sinCascadaFur: false, ct);
+
+    private async Task<(GenerarConsolidadoResult? Result, string? Error)> HandleCoreAsync(
+        Guid id,
+        Guid tenantId,
+        IReadOnlyList<string>? matrizPrecedencia,
+        bool force,
+        bool soloSiNoExiste,
+        bool sinCascadaFur,
+        CancellationToken ct)
     {
         // Graph con FieldValues (HU #10857): necesarios para los datos de la portada (placa, secretaría).
         var instance = await repo.GetByIdWithChecklistGraphAsync(id, tenantId, ct);
@@ -145,7 +195,7 @@ public sealed class GenerarConsolidadoMaestroHandler(
         // bandera ni el FUR. Mismo read que decidiría generar (cubre la carrera con otra generación).
         if (soloSiNoExiste && vigente is not null)
         {
-            var existenteDto = new ConsolidadoDocumentDto(vigente.Id, vigente.Tipo, vigente.Filename, vigente.Sha256);
+            var existenteDto = Flit.Tramites.Application.UseCases.ConsolidadoLotes.NombreDocumentoEntrega.ParaDocumento(vigente, instance);
             return (new GenerarConsolidadoResult(existenteDto, Regenerado: false), null);
         }
 
@@ -158,14 +208,14 @@ public sealed class GenerarConsolidadoMaestroHandler(
         var furDesactualizado = FurVigenciaExpediente.FurDesactualizado(instance);
         if (!force && instance.ConsolidadoMaestroVigente && vigente is not null && !furDesactualizado)
         {
-            var vigenteDto = new ConsolidadoDocumentDto(vigente.Id, vigente.Tipo, vigente.Filename, vigente.Sha256);
+            var vigenteDto = Flit.Tramites.Application.UseCases.ConsolidadoLotes.NombreDocumentoEntrega.ParaDocumento(vigente, instance);
             return (new GenerarConsolidadoResult(vigenteDto, Regenerado: false), null);
         }
 
         // Bug #13055 — el maestro solo fusiona lo persistido: si el FUR no refleja el último cambio del
         // expediente (datos o placa), se regenera antes de fusionar. Best-effort: si falla, se fusiona el FUR
         // que hay, igual que antes de esta corrección.
-        if (furDesactualizado && hotDocsRegenerator is not null)
+        if (furDesactualizado && !sinCascadaFur && hotDocsRegenerator is not null)
         {
             try
             {
@@ -186,7 +236,7 @@ public sealed class GenerarConsolidadoMaestroHandler(
         // descartan además la evidencia biométrica (tipos "biometric_*", que no forma parte del
         // expediente legal) y los MIME no fusionables (solo pdf/jpeg/png/webp llegan al merge); los
         // adjuntos subidos ya están acotados a esos MIME por AttachmentRules.
-        var fuentes = instance.Attachments
+        var fuentes = instance.AdjuntosEfectivos()
             .Where(a => !ConsolidadoTipos.Contains(a.Tipo))
             .ToList();
 
@@ -208,14 +258,15 @@ public sealed class GenerarConsolidadoMaestroHandler(
         if (ordered.Count == 0)
             return (null, "sin_adjuntos");
 
+        // Bug #14631 — las descargas van en paralelo (antes, una por una dentro de la misma petición).
+        var descargados = await ConsolidadoDescargaAdjuntos.DescargarAsync(storage, ordered, ct).ConfigureAwait(false);
         var pdfParts = new List<byte[]>(ordered.Count);
-        foreach (var attachment in ordered)
+        for (var i = 0; i < ordered.Count; i++)
         {
-            await using var stream = await storage.OpenReadAsync(attachment.StoragePath, ct);
-            if (stream is null)
+            var attachment = ordered[i];
+            if (descargados[i] is not { } bytes)
                 return (null, "adjunto_no_disponible");
 
-            var bytes = await ReadAllBytesAsync(stream, ct);
             try
             {
                 var pdf = merger.NormalizeToPdf(bytes, attachment.Mimetype);
@@ -248,7 +299,7 @@ public sealed class GenerarConsolidadoMaestroHandler(
             EstadoTramite: instance.Status);
         var merged = merger.Compose(mergeRequest);
         var now = DateTimeOffset.UtcNow;
-        var filename = $"consolidado_maestro_{SafeRef(instance.ReferenceNumber)}.pdf";
+        var filename = NombreDocumentoTramite.Generar("consolidado_maestro", instance);
         const string tipoMaestro = "consolidado_maestro";
         var doc = new GeneratedDocument(tipoMaestro, filename, "application/pdf", merged);
 
@@ -333,14 +384,4 @@ public sealed class GenerarConsolidadoMaestroHandler(
             return [];
         }
     }
-
-    private static async Task<byte[]> ReadAllBytesAsync(Stream stream, CancellationToken ct)
-    {
-        using var ms = new MemoryStream();
-        await stream.CopyToAsync(ms, ct);
-        return ms.ToArray();
-    }
-
-    private static string SafeRef(string reference) =>
-        string.Concat(reference.Where(c => char.IsLetterOrDigit(c) || c is '-' or '_'));
 }

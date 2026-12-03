@@ -51,11 +51,13 @@ import {
   type DataColumn,
 } from "./columns";
 import { CoverageNotice, coverageLines } from "./CoverageNotice";
+import type { MaxActoresPorRol } from "@/lib/api/company-queries";
 import { download, EXPORT_BATCH_SIZE, exportarPorLotes, queryFileName } from "./export";
 import { decodeDefinition, encodeDefinition } from "./link-state";
 import { QueryFilterBar } from "./QueryFilterBar";
 import { SavedQueryList } from "./SavedQueryList";
 import { formatInt, plural } from "./format";
+import { maxActoresDeFirma, type FilaConFirma } from "./firmas";
 import {
   CSV_EXPORT_VISIBLE,
   Empty,
@@ -152,6 +154,8 @@ export function QueryConsole<TRow>({
   // vez que se refresca la cifra, que es todo el rato mientras alguien ajusta los filtros.
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Separado de `error`: las consultas lo limpian en cada ejecución, y el catálogo se carga una sola vez.
+  const [camposError, setCamposError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -207,7 +211,15 @@ export function QueryConsole<TRow>({
     void source
       .fetchFields(controller.signal)
       .then((data) => !controller.signal.aborted && setFields(data))
-      .catch(() => undefined);
+      .catch((e: unknown) => {
+        // Sin el catálogo no hay filtros que ofrecer: se dice por qué, en vez de mostrar un constructor vacío.
+        if (controller.signal.aborted) return;
+        setCamposError(
+          e instanceof Error
+            ? `No se pudieron cargar los campos de filtro: ${e.message}`
+            : "No se pudieron cargar los campos de filtro.",
+        );
+      });
 
     void source
       .fetchSaved(controller.signal)
@@ -264,12 +276,16 @@ export function QueryConsole<TRow>({
 
   const preguntaKey = huellaPregunta(definition);
 
+  // Las columnas viajan en la definición: el servidor calcula las de firma solo si se piden, así que
+  // sin esto la columna «Firmas» de la tabla quedaba vacía hasta que se activaba un filtro de firma.
+  const columnasKey = JSON.stringify(visibleColumns);
+
   const load = useCallback(
     async (signal?: AbortSignal, targetPage = 1) => {
       setBusy(true);
       setError(null);
       try {
-        const data = await source.run(definition, {
+        const data = await source.run({ ...definition, columnas: visibleColumns }, {
           page: targetPage,
           pageSize,
           signal,
@@ -285,7 +301,7 @@ export function QueryConsole<TRow>({
     },
     // La clave serializada evita relanzar por una identidad de objeto nueva con el mismo contenido.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [definitionKey, source, pageSize],
+    [definitionKey, columnasKey, source, pageSize],
   );
 
   // Un respiro antes de consultar: el contador se actualiza mientras se marcan casillas, y sin esto
@@ -411,12 +427,25 @@ export function QueryConsole<TRow>({
         const notas = coverageLines(result.cobertura, fields);
         const nombre = saved.find((q) => q.id === activeId)?.nombre ?? null;
 
+        // Solo las consultas de empresa lo traen; sin él no se exportan las columnas por actor.
+        const maxActoresPorRol = (result as { maxActoresPorRol?: MaxActoresPorRol })
+          .maxActoresPorRol;
+
         const { exportadas, archivos: totalArchivos } = await exportarPorLotes<TRow>({
           total: result.total,
+          maxActoresPorRol,
           pageSize: QUERY_MAX_PAGE_SIZE,
+          // Mismas columnas que la pantalla: sin ellas el servidor no calcula la firma y el Excel sale en «—».
           traerPagina: async (page, pageSize) =>
-            (await source.run(definition, { page, pageSize })).filas,
+            (await source.run({ ...definition, columnas: visibleColumns }, { page, pageSize })).filas,
           volcar: (lote, parte) => {
+            // El organismo no trae el máximo del servidor: sus columnas por persona toman el ancho del
+            // propio lote (mínimo 1). Las demás fuentes sin máximo no inventan ancho.
+            const maxLote: MaxActoresPorRol | undefined =
+              parte.maxActoresPorRol ??
+              (source.anchoPorActorDesdeFilas
+                ? maxActoresDeFirma(lote as unknown as FilaConFirma[])
+                : undefined);
             const fileName = queryFileName(
               source.exportPrefix,
               nombre,
@@ -428,12 +457,19 @@ export function QueryConsole<TRow>({
 
             if (formato === "xlsx") {
               download(
-                buildWorkbook(sheetName, allColumns, lote, visibleColumns, notas),
+                buildWorkbook(
+                  sheetName,
+                  allColumns,
+                  lote,
+                  visibleColumns,
+                  notas,
+                  maxLote,
+                ),
                 fileName,
                 XLSX_MIME,
               );
             } else {
-              const csv = buildCsv(allColumns, lote, visibleColumns);
+              const csv = buildCsv(allColumns, lote, visibleColumns, maxLote);
               const conNotas =
                 notas.length > 0
                   ? `${csv}\r\n\r\n${notas.map((n) => `"${n.replace(/"/g, '""')}"`).join("\r\n")}`
@@ -555,6 +591,7 @@ export function QueryConsole<TRow>({
                 <DateField
                   label="Desde"
                   value={definition.fechas.from ?? ""}
+                  max={definition.fechas.to ?? undefined}
                   onChange={(from) =>
                     setDefinition((prev) => ({ ...prev, fechas: { ...prev.fechas, from } }))
                   }
@@ -562,6 +599,7 @@ export function QueryConsole<TRow>({
                 <DateField
                   label="Hasta"
                   value={definition.fechas.to ?? ""}
+                  min={definition.fechas.from ?? undefined}
                   onChange={(to) =>
                     setDefinition((prev) => ({ ...prev, fechas: { ...prev.fechas, to } }))
                   }
@@ -578,6 +616,7 @@ export function QueryConsole<TRow>({
           />
         </Section>
 
+        {camposError && <ErrorNotice message={camposError} />}
         {error && <ErrorNotice message={error} />}
         {result && (
           <CoverageNotice
@@ -704,7 +743,8 @@ export function QueryConsole<TRow>({
                         {columns.map((column) => (
                           <td
                             key={column.id}
-                            className={`${CARDLIST_CELL} ${column.numeric ? "text-right tabular-nums" : ""}`}
+                            className={`${CARDLIST_CELL} ${column.numeric ? "text-right tabular-nums" : ""} ${column.wrap ? "min-w-[12rem] max-w-[22rem] whitespace-normal break-words" : ""}`}
+                            data-testid={column.wrap ? `${prefix}-celda-${column.id}` : undefined}
                           >
                             {renderCell?.(column.id, fila) ?? column.value(fila)}
                           </td>
@@ -914,10 +954,15 @@ function DateField({
   label,
   value,
   onChange,
+  min,
+  max,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** Límites cruzados: Desde no pasa de Hasta y Hasta no baja de Desde. */
+  min?: string;
+  max?: string;
 }) {
   return (
     <label className="flex flex-col gap-1 text-xs font-semibold">
@@ -925,6 +970,8 @@ function DateField({
       <input
         type="date"
         value={value}
+        min={min || undefined}
+        max={max || undefined}
         onChange={(e) => onChange(e.target.value)}
         className={FIELD_CLS}
       />

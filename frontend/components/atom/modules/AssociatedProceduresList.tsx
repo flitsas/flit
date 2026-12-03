@@ -1,9 +1,12 @@
 'use client';
 
-import { useState } from 'react';
-import { ExternalLink } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Icono } from "@flit/ui/Icono";
 import type { LinkedProcedureRef } from '@/lib/api/types/procedure-runtime';
 import { familiaLabel } from '@/lib/api/types/familia-labels';
+import { decodeJwtPayload, isSuperAdmin } from '@/lib/auth/jwt';
+import { getToken } from '@/lib/api/client';
+import { hrefTramite } from '@/lib/tramites/href-tramite';
 
 export type AssociatedProcedureItem = {
   instanceId: string;
@@ -30,6 +33,11 @@ export function AssociatedProceduresList({
    * vista propia de la cabeza, así que se muestra sin enlace.
    */
   linkable = true,
+  /**
+   * Compañía dueña de los trámites. El Super Admin ve validaciones de todas las compañías: con ella el enlace
+   * lleva `?t=` y el trámite se abre en el tenant correcto. Ausente = enlace sin `?t=`.
+   */
+  tenantId,
 }: {
   procedures: AssociatedProcedureItem[];
   ariaLabel?: string;
@@ -38,8 +46,15 @@ export function AssociatedProceduresList({
   collapsible?: boolean;
   defaultOpen?: boolean;
   linkable?: boolean;
+  tenantId?: string | null;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  // ¿SuperAdmin? Se resuelve del JWT tras montar, igual que LOG QX y el listado de trámites.
+  const [esAdmin, setEsAdmin] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEsAdmin(isSuperAdmin(decodeJwtPayload(getToken())));
+  }, []);
 
   if (procedures.length === 0) return null;
 
@@ -53,7 +68,7 @@ export function AssociatedProceduresList({
         return (
           <li key={p.instanceId}>
             <ProcedureLinkTag
-              href={linkable ? `/tramites/${p.instanceId}` : undefined}
+              href={linkable ? hrefTramite(p.instanceId, tenantId, esAdmin) : undefined}
               className={
                 compact
                   ? 'block truncate underline'
@@ -70,7 +85,7 @@ export function AssociatedProceduresList({
               ) : (
                 <>
                   <span className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--di-action)' }}>
-                    {linkable ? <ExternalLink className="h-3 w-3 shrink-0" aria-hidden /> : null}
+                    {linkable ? <Icono nombre="externo" className="h-3 w-3 shrink-0" /> : null}
                     {p.referenceNumber}
                     {p.primary ? (
                       <span className="rounded-full px-1.5 py-0.5 text-[9px] font-bold opacity-70">

@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { X } from "lucide-react";
-import type { DockEntry, DockGroup } from "../nav";
-import { DockEntryLink } from "./Dock";
+import { Icono } from "@flit/ui/Icono";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
+import { formatoInsignia, type DockEntry, type DockGroup } from "../nav";
+import { DockEntryLink, Insignia } from "./Dock";
 import { DockGlyph } from "./DockGlyph";
 import { useDockHomeMark } from "./DockHomeMark";
 
@@ -27,6 +28,9 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
   const launcherRef = useRef<HTMLButtonElement>(null);
   const position = scrollRef ? "absolute" : "fixed";
   const home = useDockHomeMark(homeIconSrc);
+  // Insignia del lanzador (spec-ui §1.4): la suma de todos los grupos; la hoja repite la de cada entrada.
+  const pendientes = groups.reduce((total, g) => total + (g.badge ?? 0), 0);
+  const insignia = formatoInsignia(pendientes);
 
   const close = () => {
     setOpen(false);
@@ -45,6 +49,9 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  // iOS: la página de atrás no se mueve al arrastrar dentro de la hoja.
+  useBloqueoScroll(open);
+
   if (groups.length === 0) return null;
 
   return (
@@ -53,18 +60,23 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
         ref={launcherRef}
         type="button"
         onClick={() => setOpen(true)}
-        className={`dock-fab dock-fab--lanzador pointer-events-auto ${position} bottom-5 left-1/2 z-40 -translate-x-1/2 ${home.shape === "pill" ? "dock-fab--pastilla" : ""}`}
-        aria-label="Abrir menú de navegación"
+        className={`dock-fab dock-fab--lanzador pointer-events-auto ${position} bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 ${home.shape === "pill" ? "dock-fab--pastilla" : ""}`}
+        aria-label={insignia ? `Abrir menú de navegación, ${pendientes} pendientes` : "Abrir menú de navegación"}
         aria-expanded={open}
         aria-controls="dock-mobile-sheet"
       >
         {home.content}
+        {insignia && <Insignia texto={insignia} flotante />}
       </button>
 
       {open && (
         <div
-          className={`${position} inset-0 z-50 flex items-end justify-center p-2`}
-          style={{ background: "var(--overlay, rgba(22, 39, 68, 0.45))", backdropFilter: "blur(4px)" }}
+          className={`${position} inset-0 z-50 flex items-end justify-center p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]`}
+          style={{
+            background: "var(--overlay, rgba(22, 39, 68, 0.45))",
+            backdropFilter: "blur(4px)",
+            WebkitBackdropFilter: "blur(4px)",
+          }}
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) close();
           }}
@@ -79,7 +91,7 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
                 <strong>Navegación</strong>
               </span>
               <button type="button" onClick={close} className="dock-menu__cerrar" aria-label="Cerrar menú">
-                <X className="h-4 w-4" aria-hidden="true" />
+                <Icono nombre="cerrar" className="h-4 w-4" />
               </button>
             </div>
             <div className="dock-menu__lista">

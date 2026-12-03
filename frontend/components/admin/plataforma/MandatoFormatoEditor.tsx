@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, Eye, FileSignature, History } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
+import { iconoComo } from "@flit/ui/iconoComo";
 import { Modal } from "@/components/atom/Modal";
 import { useUnsavedWorkSource } from "@/lib/auth/unsaved-work";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
@@ -222,7 +223,7 @@ export function MandatoFormatoEditor({ code, onSaved, onConflict, onClose }: Man
         <RowActions
           actions={[
             {
-              icon: Eye,
+              icon: iconoComo("ojo"),
               label: `Ver el texto de la versión ${v.versionNumber}`,
               onClick: () => void openVersion(v.versionNumber),
               tone: "primary",
@@ -242,7 +243,7 @@ export function MandatoFormatoEditor({ code, onSaved, onConflict, onClose }: Man
         open
         onClose={onClose}
         busy={busy}
-        icon={FileSignature}
+        icono="firma"
         iconBg="var(--color-flit-brand)"
         title={title}
         titleClassName="text-base font-bold text-flit-primary"
@@ -410,7 +411,7 @@ export function MandatoFormatoEditor({ code, onSaved, onConflict, onClose }: Man
                   className="inline-flex items-center gap-1.5 font-semibold text-flit-brand disabled:opacity-50"
                   data-testid="mandato-formato-historial-toggle"
                 >
-                  <History className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Icono nombre="reloj" className="h-3.5 w-3.5" />
                   Historial de versiones ({detail?.versions.length ?? 0})
                 </button>
                 {showHistory ? (
@@ -484,7 +485,7 @@ export function MandatoFormatoEditor({ code, onSaved, onConflict, onClose }: Man
         <Modal
           open
           onClose={() => setConfirming(false)}
-          icon={AlertTriangle}
+          icono="alerta"
           iconBg="var(--color-flit-alert)"
           title="Confirmar publicación de la plantilla"
           titleClassName="text-base font-bold text-flit-primary"

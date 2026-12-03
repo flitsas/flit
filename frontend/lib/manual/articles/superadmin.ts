@@ -42,6 +42,10 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "rotar secreto",
       "bloquear integracion",
       "identificador y secreto",
+      "comparendos de la compania",
+      "nits monitoreados",
+      "frecuencia de consulta",
+      "consultas automaticas de comparendos",
     ],
     summary:
       "Alta y ciclo de vida de compañías y organismos, la ficha completa de cada compañía, entrada al hub OT y catálogo de causales de rechazo.",
@@ -51,7 +55,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "1. Compañías",
         paragraphs: [
           "Administradores → Compañías. Catálogo de compañías B2B con el toggle «incluir OT» para ver también los organismos de tránsito en el mismo listado. Arriba de la tabla está el panel con NIT, Razón social, Estado y Fecha desde/hasta, con «Buscar» y «Limpiar». Además, cada columna con datos tiene un embudo en su encabezado para filtrarla (ver «Tablas: cómo leerlas y moverte entre páginas»); los filtros del panel y los de las columnas se combinan. La primera columna, «Código», muestra el consecutivo de cada compañía (COMP-0001, COMP-0002…); las compañías que ya existían recibieron el suyo según su antigüedad. «Crear compañía»: razón social, NIT, tipo de compañía (normal, Concesión o Marca Blanca) y, para Marca Blanca, dominio propio. El código no se escribe: el sistema asigna el siguiente consecutivo (COMP-0001, COMP-0002…) al guardar. «Activar / Desactivar» cambia el estado con confirmación; una compañía de tipo de sistema no se edita desde aquí.",
-          "Abrir una fila lleva a la ficha completa de la compañía, con 8 pestañas (más «Clientes hijos» y «Marca» si es cabeza de red):",
+          "Abrir una fila lleva a la ficha completa de la compañía, con 8 pestañas, más «Comparendos» si el producto está encendido (y «Clientes hijos» y «Marca» si es cabeza de red):",
         ],
         bullets: [
           "Productos: enciende o apaga los productos de la suite para la compañía (Trámites, Comparendos, Diagnóstico). El cambio se aplica al instante, sin «Guardar todo», y queda en el historial. Cada producto muestra su estado escrito: Encendido, Apagado o Próximamente.",
@@ -61,6 +65,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           "Mandatarios: el mismo formulario que ve el Administrador de la compañía, con modelo (Persona natural, Persona jurídica o Formato en blanco), forma de firma y vigencia. La lista muestra el modelo y la etiqueta de vigencia (Vigente, Por vencer, Vencido, Inactivo, Aún no vigente; guion en Persona jurídica y Formato en blanco). Tiene buscador por nombre o documento y un embudo en el encabezado de columnas como Mandatario, Documento, Modelo, Vigencia, Validación y Organismos; las acciones de cada fila son íconos (editar, dar de baja o reactivar, eliminar) con su nombre al pasar el mouse. Ver el artículo «Representantes legales y mandatarios» de Administrador de compañía.",
           "Usuarios: usuarios de la compañía con buscador y selectores de perfil, rol y estado arriba, un embudo en cada columna (Nombre, Correo, Perfil, Rol, Estado, Fecha) e «Invitar usuario».",
           "Integraciones externas: la conexión del portal de Persona Natural con la compañía (solo la ve el Super Admin). Se explica en el apartado «5. Integraciones externas de la compañía».",
+          "Comparendos: los NITs que se monitorean y cada cuánto se consultan, para dejar listo el dashboard de la compañía (solo la ve el Super Admin y solo si el producto Comparendos está encendido en «Productos»). Se explica en el apartado «6. Comparendos de la compañía».",
           "Historial de Cambios: quién cambió qué y cuándo, con el campo en lenguaje claro y el valor anterior y el nuevo como etiquetas. «Ver detalle» abre los valores extensos. Arriba hay fechas, tipo de cambio y buscador, que actúan sobre la página cargada. Los embudos de las columnas (Fecha, Campo modificado, Valor anterior, Operador) filtran todo el historial de la compañía, no solo la página que ves; puedes buscar por lo que se ve, por ejemplo «Inicio de sesión» en Campo modificado o «Deshabilitada» en Valor anterior. Si en el rango propio la fecha inicial es posterior a la final, te avisa y no aplica.",
         ],
         callouts: [
@@ -151,6 +156,26 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           },
         ],
       },
+      {
+        id: "comparendos-compania",
+        title: "6. Comparendos de la compañía",
+        paragraphs: [
+          "En la ficha de la compañía aparece la pestaña «Comparendos» solo para el Super Admin y solo cuando el producto Comparendos está encendido en la pestaña «Productos»; si lo apagas, la pestaña desaparece. Desde ahí dejas listas las tarjetas del dashboard de Comparendos de la compañía sin salir de Trámites. Tiene dos secciones: «Documentos monitoreados» y «Frecuencia de consulta». Cada una carga por separado: si Comparendos no responde, verás el aviso con «Reintentar» en esa sección y el resto de la ficha sigue funcionando.",
+        ],
+        bullets: [
+          "Documentos monitoreados: tabla con búsqueda (razón social o número), filtro de estado, nombre o razón social, tipo, número, estado (Activo o Inactivo), botón «Acciones» y «Filas por página». «Agregar documento» abre una ventana: elige el tipo de documento (NIT, cédula de ciudadanía, cédula de extranjería, tarjeta de identidad, pasaporte o carné diplomático). Con NIT escribes el número (el dígito de verificación es opcional, el sistema lo calcula) y, si quieres, la razón social; con los demás tipos escribes el número, sin dígito de verificación, y, si quieres, el nombre completo (si lo dejas vacío se toma el que traiga la consulta). Si el documento ya está monitoreado o el dígito de verificación no es válido, se explica en la misma ventana y no pierdes lo escrito.",
+          "Editar un NIT: «Acciones» → «Editar». Puedes cambiar la razón social y el estado; el número no se edita (si está mal, elimínalo y créalo de nuevo). Un NIT inactivo deja de consultarse.",
+          "Eliminar un NIT: «Acciones» → «Eliminar» y confirmar. Desaparece de la tabla y de las tarjetas del dashboard; su historial de comparendos se conserva.",
+          "Frecuencia de consulta: arriba ves un estado general («Consultas activas», «Consultas pausadas» o «Sin configurar») con un resumen y los botones «Pausar» o «Reanudar». Debajo hay una tarjeta por canal con su horario, la última y la próxima consulta y el botón «Editar» (o «Configurar» si aún no tiene nada), que abre una ventana donde eliges proveedor, agenda («A horas fijas» con horas de Colombia en HH:mm, o «Cada cierto tiempo»), días hábiles y si el canal está encendido. Un proveedor no conectado aparece deshabilitado con su motivo.",
+          "Activar y pausar: al guardar un canal encendido, las consultas se activan solas según su agenda. «Pausar» detiene todo hasta «Reanudar», sin tocar los datos. Sin configuración no se consulta nada: no hay una frecuencia por defecto.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Si el listado de documentos está vacío verás «Esta compañía no tiene documentos monitoreados» con la invitación a agregar el primero. La consulta automática solo corre con el producto encendido, la configuración activa y el canal encendido con un proveedor conectado.",
+          },
+        ],
+      },
     ],
   },
   {
@@ -207,7 +232,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
   },
   {
     slug: "4-superadmin/3-plataforma",
-    title: "Plataforma: tipos de trámite, mandatos, FUR, notificaciones, Confirmación RUNT y banners",
+    title: "Plataforma: tipos de trámite, mandatos, FUR, notificaciones, Confirmación RUNT, banners y contingencia RUNT",
     audience: "Super Admin",
     sectionId: "superadmin",
     keywords: [
@@ -229,6 +254,11 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "confirmacion runt",
       "banners",
       "carrusel",
+      "contingencia runt",
+      "cambio de proveedor",
+      "proveedor caido",
+      "kyverum",
+      "verifik",
     ],
     summary: "Parametrización global que define qué trámites existen, cómo se recorren y cómo se comunica la plataforma.",
     blocks: [
@@ -291,6 +321,34 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           },
         ],
       },
+      {
+        id: "contingencia-runt",
+        title: "5. Contingencia de proveedor RUNT",
+        paragraphs: [
+          "Úsala cuando uno de los proveedores que consultan el RUNT (Kyverum o Verifik) está caído. En un solo paso mandas las consultas al otro proveedor para todas las compañías, sin cambiar la configuración de ninguna. La encuentras en Administradores > Plataforma > Contingencia RUNT. Solo la ve el Super Admin.",
+          "La tabla tiene tres filas: Vehículo por VIN, Vehículo por placa y Conductor. Cada una muestra su estado («Sin contingencia» o el proveedor elegido), quién hizo el último cambio, cuándo y el motivo.",
+          "Paso 1. En la fila del tipo de consulta afectado, abre «Acciones» y elige «Editar».",
+          "Paso 2. Elige el proveedor que debe atender mientras dura la caída. Para volver a la normalidad, elige «Sin contingencia».",
+          "Paso 3. Escribe el motivo, por ejemplo «Kyverum no responde desde las 9:10». Es obligatorio y no debe incluir datos personales.",
+          "Paso 4. Pulsa «Guardar» y confirma. Las consultas nuevas usan el cambio en menos de un minuto.",
+        ],
+        bullets: [
+          "Aplica a las consultas RUNT de vehículo y conductor que hacen Trámites, el portal Persona Natural y la integración ICT. Comparendos, RNMC, RUES, avalúos, validación de identidad y Diagnóstico no cambian.",
+          "El proveedor elegido se consulta primero. Si también falla, la consulta sigue con el proveedor que tenía configurado cada compañía.",
+          "Al apagar la contingencia, cada compañía vuelve sola a su configuración: no hay que tocar ninguna.",
+          "Una consulta que ya estaba guardada se reutiliza igual; el cambio solo afecta las consultas nuevas.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Las compañías no ven la contingencia: su pantalla «Proveedores de consulta RUNT» y su historial de cambios siguen iguales, y el resultado de la consulta muestra «RUNT» como origen. El cambio queda solo en la auditoría de Plataforma.",
+          },
+          {
+            variant: "warning",
+            text: "Si el servicio de consultas no responde, verás el mensaje «El servicio de consultas no responde. Intenta de nuevo en unos minutos.» y nada cambia. Usa «Reintentar».",
+          },
+        ],
+      },
     ],
   },
   {
@@ -327,6 +385,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         paragraphs: [
           "Integración Quipux: un interruptor maestro prende o apaga toda la radicación automática; puedes guardar la configuración incompleta, pero mientras falten campos obligatorios los procesos no radicarán. Debajo del interruptor: la conexión (URLs de login, registro de documento y validación de estado, usuario y contraseña, código de consumidor), el almacenamiento S3 donde se publica el PDF consolidado que Quipux lee (bucket, prefijo, región y credenciales AWS), la entidad que radica (tipo y número de documento de FLIT ante la secretaría) y la cadencia y límites de los workers (intervalos de registro y consulta, tamaño de lote, máximo de intentos y de consultas, timeout).",
           "Log QX (píldora Integraciones): bandeja de trámites con integración Quipux, filtrable por estado, fecha, placa o documento; abre cualquiera para ver la trazabilidad completa de sus envíos. Requiere el permiso de lectura de Log QX.",
+          "En el listado de Trámites, la columna «Marcas» muestra en qué va cada trámite de Quipux («QX · En cola», «QX · Radicado» o «QX · Falló»); un clic en la etiqueta abre la trazabilidad de su envío en el Log QX (o la bandeja filtrada si aún no tiene envío). «QX · Falló» solo aparece mientras el trámite sigue en Preparado: es la señal de que hay que revisarlo y reintentarlo desde la consola de Quipux.",
         ],
       },
       {
@@ -718,6 +777,14 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "editar resumen",
       "confirmacion del tramite",
       "tramite llega como borrador",
+      "pago en caja",
+      "generar pago en caja",
+      "id del tramite",
+      "vale hasta hoy",
+      "esperando identidades",
+      "tu tramite quedo",
+      "recoge en este organismo",
+      "en proceso de registro",
       "borrador en flit 2",
       "consolidado",
       "licencia de conduccion",
@@ -775,14 +842,42 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "5. Resumen y confirmación",
         paragraphs: [
           "El Resumen reúne, en este orden: Trámite, Vehículo, Titular y actores, Validación de identidad, Información del trámite, Documentos cargados y Valores. Cada sección trae el botón «Editar» para volver a corregirla.",
-          "La pantalla de confirmación al enviar no muestra datos personales y sí el estado real de la identidad: aprobada o pendiente.",
+          "En el portal web, la pantalla de confirmación al enviar no muestra datos personales y sí el estado real de la identidad: aprobada o pendiente.",
+          "En el punto del organismo no hay paso de Resumen: los pasos son Diagnóstico, Actores, Requisitos, Pago y Envío, y «Continuar» en Requisitos lleva directo a Pago. Allí no se envía el trámite desde el Resumen: el valor se ve en Pago.",
+        ],
+      },
+      {
+        id: "pago-punto",
+        title: "6. Pago en el punto del organismo",
+        paragraphs: [
+          "En el punto, el trámite se paga en la caja del organismo. Antes de pagar, todas las personas del trámite deben haber validado su identidad: si falta alguna, la pantalla muestra quién falta y no deja pagar; cuando la última valida, el pago se habilita solo.",
+          "La pantalla abre con la tarjeta «Resumen del cobro»: placa, tipo de trámite, la tarifa del organismo, el valor de FLIT y el total a pagar. Debajo está la tarjeta «Pago en caja». No hay envío a domicilio: el documento se recoge en el organismo. El botón «Atrás» regresa a Requisitos.",
+        ],
+        bullets: [
+          "Al llegar a Pago, el pago en caja se genera solo: no hay que pulsar nada. Aparece el ID del trámite (por ejemplo PN-2026-000123), con un botón para copiarlo, el total y «Vale hasta hoy a las 11:59 p. m.».",
+          "La persona va a la caja con ese ID. Cuando la caja confirma el cobro, la pantalla del punto pasa sola al cierre.",
+          "Si el día terminó sin pagar, el ID vence: pulsa «Generar pago en caja de nuevo» y el total se calcula de nuevo con los precios vigentes.",
+          "Si recargaste la página o la caja anuló el cobro, entra a «Consultar mi trámite» con la placa y el código, pulsa «Retomar el pago» y escribe la cédula de quien radicó. Si la caja anula el cobro mientras ves el cierre, la pantalla vuelve sola a Pago con el aviso «La caja anuló el cobro. Genera el pago de nuevo.».",
+          "Si no se alcanza a generar el pago, la pantalla dice el motivo y ofrece «Reintentar».",
+          "Si el total es $0, la pantalla muestra «Confirmar» y sigue al cierre sin ir a la caja.",
+          "Si el trámite no tiene precio en el organismo, o el organismo no tiene habilitado el pago en caja, la pantalla lo dice y no deja continuar.",
+        ],
+      },
+      {
+        id: "cierre-punto",
+        title: "7. Envío (cierre) en el punto",
+        paragraphs: [
+          "Con el pago confirmado, la persona ve un círculo verde con el mensaje «¡Tu trámite quedó! Recoge en este organismo.» y una tabla con el ID del trámite, el tipo, el número de radicado (o «En registro» si aún no llega) y el organismo, con el botón «Copiar ID». Más abajo están las tarjetas «Valor pagado» (con el medio) y «Vehículo». Si ya llegó a FLIT 2, la tabla muestra su radicado de FLIT 2.",
+          "Durante los primeros 15 minutos después del cobro en caja, el organismo todavía puede anular un cobro hecho por error; en ese tiempo el cierre dice «Tu trámite está en proceso de registro» (con un reloj en vez del visto bueno) y se consulta después con el ID del trámite. Luego el trámite pasa a FLIT 2.",
+          "Si la persona dio un correo propio, le llega un aviso con su ID y el lugar donde recoge. «Consultar trámite» abre la consulta con el ID ya escrito.",
         ],
       },
       {
         id: "flit2",
-        title: "6. Qué pasa en FLIT 2",
+        title: "8. Qué pasa en FLIT 2",
         paragraphs: [
           "Los trámites que llegan del portal quedan en FLIT 2 como borrador, con todos sus documentos cargados, incluido el consolidado. El equipo del organismo los revisa y los radica como cualquier otro trámite.",
+          "Los del punto del organismo llegan solo después de pagar, y su detalle muestra «Pagado en caja» (o «Sin cobro») con el valor, el medio y la fecha. No se vuelve a cobrar en FLIT 2.",
         ],
         callouts: [
           {
@@ -813,16 +908,18 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "rechazar identidad",
       "esperando captura",
       "pendiente de revision",
+      "quien aprobo",
+      "aprobada por",
     ],
     summary:
-      "Cuándo usar la validación manual, cómo activarla, cómo copiar o regenerar el enlace para el cliente y cómo aprobar o rechazar cada caso.",
+      "Cuándo usar la validación manual, cómo activarla, cómo regenerar el enlace para el cliente y cómo aprobar o rechazar cada caso.",
     blocks: [
       {
         id: "que-es",
         title: "1. Qué es y cuándo usarla",
         paragraphs: [
           "La validación manual es la alternativa cuando la persona no logra validar su identidad por el camino normal. La persona toma sus fotos y su firma desde un enlace, y tú decides si aprueba o no. Solo el Super Admin puede activarla y resolverla.",
-          "Se activa sobre cualquier validación que no esté aprobada y vigente. Al activarla, la validación en curso deja de contar para FLIT y la persona recibe un enlace nuevo por correo, vigente 24 horas.",
+          "Se activa sobre cualquier validación que no esté aprobada y vigente. Al activarla, la validación en curso deja de contar para FLIT y la persona recibe un enlace nuevo por correo, vigente 30 días.",
         ],
       },
       {
@@ -837,25 +934,13 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       },
       {
         id: "enlace",
-        title: "3. Copiar o regenerar el enlace",
+        title: "3. Regenerar el enlace",
         paragraphs: [
-          "En la fila, abre «Acciones» y usa «Copiar enlace» cuando el correo no llegó o el cliente prefiere recibirlo por otro canal.",
+          "El enlace de captura llega a la persona por correo y no se muestra ni se copia en pantalla. Si no llegó o venció, regéneralo desde el detalle.",
         ],
         bullets: [
-          "Paso 1: en la pestaña «Validaciones manuales», busca la fila de la persona.",
-          "Paso 2: en la columna Acciones, pulsa el ícono de copiar enlace. Verás el mensaje «Enlace copiado».",
-          "Paso 3: pégalo en el canal que uses con el cliente.",
-          "Copiar no cambia el enlace ni envía otro correo: el enlace que ya salió sigue funcionando.",
-          "La acción aparece mientras el caso espera una captura, también si fue rechazado y la persona debe repetirla.",
-          "Si el enlace venció o no se puede recuperar, verás el motivo y la opción «Regenerar enlace». Regenerar crea un enlace nuevo, envía el correo y deja sin servicio el anterior.",
-          "Los enlaces emitidos antes de que existiera esta opción no se pueden copiar: toca regenerarlos una vez.",
-          "Cada copia queda registrada con quién la hizo y cuándo.",
-        ],
-        callouts: [
-          {
-            variant: "warning",
-            text: "El enlace le da acceso a la captura de esa persona. Compártelo solo con ella.",
-          },
+          "Paso 1: en la pestaña «Validaciones manuales», abre «Acciones» → «Ver detalle» de la persona.",
+          "Paso 2: pulsa «Regenerar enlace». Se crea un enlace nuevo, se envía por correo y el anterior queda sin servicio.",
         ],
       },
       {
@@ -867,6 +952,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         bullets: [
           "Aprobar: la identidad queda aprobada por 30 días y el estado cambia a «Aprobada manual».",
           "Rechazar: eliges uno de los motivos de la lista. La persona recibe el motivo por correo junto con un enlace nuevo para repetir la captura.",
+          "Queda registrado quién decidió y cuándo: el detalle del caso muestra, por ejemplo, «Aprobada por Ana Pérez el 18/11/2026 10:30» o «Rechazada por …».",
         ],
       },
       {
@@ -909,7 +995,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         bullets: [
           "Selfie: debe aparecer un solo rostro dentro del óvalo.",
           "Anverso: debe verse un documento con un rostro.",
-          "Reverso: debe verse un documento con código de barras o QR.",
+          "Reverso: debe verse un documento. No se exige leer un código de barras ni un QR.",
           "Pasaporte: se revisa que sea un documento, pero no el lado. La persona toma igual las tres fotos.",
         ],
       },
@@ -986,6 +1072,107 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           {
             variant: "info",
             text: "Si ves «Certificado en preparación», la carta aún no está lista. La aprobación sigue vigente: vuelve a intentarlo en unos minutos. Si al descargar aparece un mensaje de que aún no está disponible, también se resuelve intentando de nuevo.",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "4-superadmin/12-actualizar-documento",
+    title: "Actualizar un documento de un trámite en cualquier estado",
+    audience: "Super Admin",
+    sectionId: "superadmin",
+    keywords: [
+      "actualizar documento",
+      "cargar documento",
+      "reemplazar documento",
+      "subir documento sin cambiar estado",
+      "documento entregado",
+      "documento aprobado",
+      "version anterior",
+      "historico",
+      "observacion",
+      "linea de tiempo",
+      "trazabilidad",
+      "consolidado",
+      "documento final",
+      "pestaña nueva",
+    ],
+    summary:
+      "Cómo el equipo FLIT reemplaza un documento de un trámite sin pasarlo a Borrador: qué queda como versión anterior, cómo se ve en la línea de tiempo y qué pasa con el consolidado.",
+    blocks: [
+      {
+        id: "que-es",
+        title: "1. Qué es y quién lo puede hacer",
+        paragraphs: [
+          "«Actualizar documento» permite cargar o reemplazar un documento de un trámite en cualquier estado: Borrador, Preparado, Asignado, Entregado, Aprobado, Anulado o Revocado. Ya no hace falta pasar el trámite a Borrador, subir el archivo y volver a moverlo.",
+          "Solo lo tiene el Super Admin de FLIT. El gestor sigue subiendo documentos como siempre, solo en Borrador o en Subsanación.",
+        ],
+      },
+      {
+        id: "pasos",
+        title: "2. Paso a paso",
+        paragraphs: [
+          "Paso 1. En Trámites, busca el trámite y abre «Acciones» en su fila.",
+          "Paso 2. Elige «Actualizar documento». La ventana muestra el radicado y el estado actual del trámite.",
+          "Paso 3. En «Tipo de documento» elige uno de los que pide ese tipo de trámite. Si ya hay un archivo de ese tipo, verás «El documento actual quedará como versión anterior».",
+          "Paso 4. Elige el archivo (PDF, JPG, PNG o WEBP, hasta 20 MB).",
+          "Paso 5. Escribe la observación: por qué actualizas el documento. Es obligatoria (hasta 1.000 caracteres) y el botón no se activa sin ella.",
+          "Paso 6. Pulsa «Actualizar documento». Verás «Documento actualizado.» y el trámite sigue en el mismo estado.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Si otro proceso ya cargó ese mismo documento al mismo tiempo, el sistema te lo avisa y no reemplaza nada: vuelve a abrir el trámite y revisa antes de intentarlo de nuevo.",
+          },
+        ],
+        media: [
+          {
+            kind: "diagram",
+            id: "flujo-actualizar-documento-admin",
+            alt: "Flujo para actualizar un documento: desde Acciones se elige Actualizar documento, el tipo, el archivo y la observación obligatoria; el trámite no cambia de estado, el archivo anterior queda como versión anterior, la línea de tiempo registra la actualización y el consolidado se regenera al abrirlo",
+            caption: "Actualizar un documento sin cambiar el estado del trámite.",
+          },
+        ],
+      },
+      {
+        id: "anterior",
+        title: "3. Qué pasa con el archivo anterior",
+        paragraphs: [
+          "El archivo anterior no se borra: queda como «Versión anterior» y se puede ver y descargar en «Ver documentos», en el detalle del trámite y en la vista del organismo de tránsito.",
+          "El documento que cuenta para el trámite (el que va al consolidado y el que ve el organismo como vigente) es siempre el nuevo.",
+        ],
+      },
+      {
+        id: "trazabilidad",
+        title: "4. Trazabilidad en la línea de tiempo",
+        paragraphs: [
+          "Cada actualización queda en «Línea de Tiempo del Trámite» como «Documento actualizado por el administrador», con fecha y hora, quién lo hizo, el estado en que estaba el trámite y la observación.",
+          "La tarjeta incluye el bloque «Documento» (por ejemplo, Improntas), «Archivo nuevo» y «Archivo anterior», cada uno con «Ver» para abrirlo. Si era la primera vez que se cargaba ese tipo, dice «No había un archivo anterior».",
+          "La misma tarjeta la ven la compañía y el organismo de tránsito en su línea de tiempo.",
+        ],
+      },
+      {
+        id: "consolidado",
+        title: "5. El consolidado",
+        paragraphs: [
+          "No tienes que hacer nada: al abrir «Ver consolidado» después de la actualización, el consolidado se vuelve a generar con el documento nuevo, también en Aprobado, Anulado o Revocado.",
+          "En un trámite en estado final verás el aviso «Documento final»: es su expediente definitivo y solo se vuelve a generar si un administrador actualiza un documento.",
+          "Los trámites migrados de FLIT 1 en estado final conservan su consolidado original.",
+        ],
+      },
+      {
+        id: "ver",
+        title: "6. Cómo se ven los documentos",
+        paragraphs: [
+          "Al pulsar el ojo o «Ver», el documento se abre en una pestaña nueva del navegador, a pantalla completa. Mientras carga verás el carrito de FLIT.",
+          "Si el documento trae un aviso (por ejemplo «Documento final»), aparece unos segundos en la pantalla donde estabas, abajo a la derecha.",
+          "Si el archivo no se puede abrir o no se puede ver en el navegador, el aviso aparece en la pantalla actual con el botón «Descargar».",
+        ],
+        callouts: [
+          {
+            variant: "tip",
+            text: "Si el navegador bloquea las ventanas emergentes de FLIT, el documento se muestra en la misma pantalla, como antes. Para verlo en pestaña nueva, permite las ventanas emergentes de FLIT.",
           },
         ],
       },
