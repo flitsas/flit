@@ -77,7 +77,7 @@ public static partial class AdminPlataformaPersonaNaturalEndpoints
             .WithName("AdminPnContentVersions").WithSummary("Versiones publicadas, de la más reciente a la más antigua")
             .Produces<IReadOnlyList<ResumenVersionContenidoPn>>(StatusCodes.Status200OK);
         // Feature B (Oleada 2) — PDF de las publicaciones: MISMO grupo y MISMO handler que /contenido/versiones.
-        group.MapGet("/contenido/versiones/pdf", (ContenidoPnHandler h, ITrackingDocumentoPdfGenerator generator, ILoggerFactory loggerFactory, CancellationToken ct) =>
+        group.MapGet("/contenido/versiones/pdf", (ContenidoPnHandler h, [Microsoft.AspNetCore.Mvc.FromServices] ITrackingDocumentoPdfGenerator generator, ILoggerFactory loggerFactory, CancellationToken ct) =>
                 TrackingDocumentoPdfEndpoints.LeerYArmarAsync(generator, async () =>
                 {
                     var versiones = await h.ListarVersionesAsync(ct).ConfigureAwait(false);

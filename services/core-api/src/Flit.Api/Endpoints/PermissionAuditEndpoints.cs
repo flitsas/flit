@@ -82,7 +82,7 @@ internal static class PermissionAuditEndpoints
         group.MapGet("/permission-audit/pdf", async (
             ClaimsPrincipal caller, [FromQuery] Guid? userId, [FromQuery] Guid? tenantId, [FromQuery] Guid? actorId,
             [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to,
-            QueryPermissionAuditHandler handler, ITrackingDocumentoPdfGenerator generator, ILoggerFactory loggerFactory, CancellationToken ct) =>
+            QueryPermissionAuditHandler handler, [Microsoft.AspNetCore.Mvc.FromServices] ITrackingDocumentoPdfGenerator generator, ILoggerFactory loggerFactory, CancellationToken ct) =>
         {
             if (!RequestTenantResolver.TryResolveTenantId(caller, out var callerTenant))
             {
