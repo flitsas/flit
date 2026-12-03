@@ -374,7 +374,15 @@ function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSup
         <h2 id="item-recibos" className={TITULO_CLS}>
           Recibos
         </h2>
-        <ListaRecibos liquidacionId={liquidacionId} itemId={itemId} recibos={item.recibos} empresa={empresa} puedeDescargar={puedeDescargar} />
+        <ListaRecibos
+          liquidacionId={liquidacionId}
+          itemId={itemId}
+          recibos={item.recibos}
+          empresa={empresa}
+          puedeDescargar={puedeDescargar}
+          estado={item.estado}
+          resultadoStatus={item.resultadoStatus}
+        />
       </section>
       {intentos.length > 0 ? <HistorialIntentos intentos={intentos} departamento={item.departamento} /> : null}
       {obs.hay ? (

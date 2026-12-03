@@ -208,6 +208,12 @@ describe("DetalleItem — recibos por el proxy BFF", () => {
     montar(detalle({ recibos: [] }));
     expect(await screen.findByText("Esta liquidación no tiene recibos.")).toBeInTheDocument();
   });
+
+  it("paz y salvo sin PDF: dice que está al día y el portal no entregó documento", async () => {
+    montar(detalle({ estado: "EXITOSO", resultadoStatus: "paz_y_salvo", recibos: [], periodos: [], totalAPagar: 0 }));
+    expect(await screen.findByText("Al día. El portal no entregó documento de paz y salvo.")).toBeInTheDocument();
+    expect(screen.queryByText("Esta liquidación no tiene recibos.")).toBeNull();
+  });
 });
 
 describe("DetalleItem — cargando y error", () => {
