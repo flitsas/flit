@@ -48,12 +48,14 @@ public sealed class SessionIdleCheckTests
         return new Env { Db = db, Clock = clock, Services = services.BuildServiceProvider() };
     }
 
-    private static TokenValidatedContext Context(Env env, string? sid = Sid, bool superAdmin = false)
+    private static TokenValidatedContext Context(Env env, string? sid = Sid, bool superAdmin = false, DateTimeOffset? issuedAt = null)
     {
         var http = new DefaultHttpContext { RequestServices = env.Services };
         var claims = new List<Claim> { new("sub", UserId.ToString()) };
         if (sid is not null)
             claims.Add(new Claim("oi_au_id", sid));
+        if (issuedAt is { } at)
+            claims.Add(new Claim("iat", at.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64));
         if (superAdmin)
             claims.Add(new Claim(ClaimTypes.Role, "SuperAdmin"));
         var scheme = new AuthenticationScheme(JwtBearerDefaults.AuthenticationScheme, null, typeof(JwtBearerHandler));
@@ -150,11 +152,33 @@ public sealed class SessionIdleCheckTests
     }
 
     [Fact]
-    public async Task Legacy_sin_identificador_de_sesion_no_corta()
+    public async Task Legacy_sin_oi_au_id_ni_iat_no_corta()
     {
         var env = Build();
         await Seed(env, T0.AddHours(-5));
         var ctx = Context(env, sid: null);
+
+        await SessionIdleCheck.ValidateAsync(ctx);
+
+        ctx.Result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Legacy_sin_latido_se_cierra_si_el_token_lleva_mas_de_una_hora()
+    {
+        var env = Build();
+        var ctx = Context(env, sid: null, issuedAt: T0.AddMinutes(-61));
+
+        await SessionIdleCheck.ValidateAsync(ctx);
+
+        ctx.Result!.Failure.Should().BeOfType<SessionCutoffException>().Which.Reason.Should().Be("IDLE");
+    }
+
+    [Fact]
+    public async Task Legacy_recien_emitido_no_se_cierra()
+    {
+        var env = Build();
+        var ctx = Context(env, sid: null, issuedAt: T0.AddMinutes(-10));
 
         await SessionIdleCheck.ValidateAsync(ctx);
 

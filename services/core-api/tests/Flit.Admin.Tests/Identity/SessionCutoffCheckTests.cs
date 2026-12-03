@@ -75,6 +75,20 @@ public sealed class SessionCutoffCheckTests
     }
 
     [Fact]
+    public async Task Marca_recien_escrita_se_ve_aunque_la_cache_aun_no_la_tenga()
+    {
+        var reader = Substitute.For<ISessionCutoffReader>();
+        reader.GetAsync(UserId, false, Arg.Any<CancellationToken>()).Returns((DateTimeOffset?)null);
+        reader.GetAsync(UserId, true, Arg.Any<CancellationToken>()).Returns(Cutoff);
+        var ctx = Context(reader, Cutoff.AddMinutes(-5));
+
+        await SessionCutoffCheck.ValidateAsync(ctx);
+
+        ctx.Result!.Failure.Should().BeOfType<SessionCutoffException>()
+            .Which.Reason.Should().Be("PERMISSIONS_CHANGED");
+    }
+
+    [Fact]
     public async Task Sin_marca_no_cambia_nada()
     {
         var ctx = Context(ReaderWith(null), Cutoff.AddDays(-30));

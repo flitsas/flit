@@ -13,7 +13,7 @@ public enum HeartbeatOutcome
     /// <summary>Latido aceptado hace menos de un minuto: no se escribe, sin error.</summary>
     Throttled,
 
-    /// <summary>El token no trae identificador de sesión (modo legacy): pendiente de decisión del Líder Técnico.</summary>
+    /// <summary>El token no trae <c>oi_au_id</c> ni <c>sub</c> + <c>iat</c> con los que ubicar la sesión.</summary>
     NoSessionId,
 
     /// <summary>El sid enviado no es el del token, o la fila de ese sid es de otra persona.</summary>
@@ -27,14 +27,12 @@ public sealed record SessionStatus(DateTimeOffset ServerNow, DateTimeOffset? Las
 
 /// <summary>
 /// Épica #14492, HU #14830 (ADR-0097 B1): único punto que escribe <c>security.session_activity</c>. El identificador de
-/// sesión sale SIEMPRE del token (<c>oi_au_id</c> en modo oidc); si el cliente envía uno, debe coincidir. Sin <c>oi_au_id</c>
-/// (legacy, el JWT no trae <c>jti</c>) no se inventa uno.
+/// sesión sale del token (<c>oi_au_id</c>, o <c>sub</c> + <c>iat</c> en legacy). Si el cliente envía uno, debe coincidir.
 /// </summary>
 public sealed class SessionHeartbeatService(IIdentityDb db, ISessionIdlePolicy policy, TimeProvider clock)
 {
-    public const string SessionIdClaim = "oi_au_id";
+    public const string SessionIdClaim = SessionIds.OidcClaim;
     public static readonly TimeSpan MinInterval = TimeSpan.FromMinutes(1);
-    private const int MaxSidLength = 128; // security.session_activity.sid
 
     public async Task<HeartbeatOutcome> RecordAsync(ClaimsPrincipal user, string? requestedSid, CancellationToken ct)
     {
@@ -85,17 +83,15 @@ public sealed class SessionHeartbeatService(IIdentityDb db, ISessionIdlePolicy p
                 .Where(x => x.Sid == sid && x.UserId == userId)
                 .Select(x => (DateTimeOffset?)x.LastActivityAt)
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            // Sin latido todavía, el reloj parte del login (iat) para que la hora sin usar sí cierre.
+            last ??= SessionIds.IssuedAt(user);
         }
 
         var times = await policy.GetAsync(ct).ConfigureAwait(false);
         return new SessionStatus(clock.GetUtcNow(), last, times.IdleTimeoutSec, times.WarnAfterSec);
     }
 
-    internal static string? ResolveSid(ClaimsPrincipal user)
-    {
-        var sid = user.FindFirst(SessionIdClaim)?.Value;
-        return string.IsNullOrWhiteSpace(sid) || sid.Length > MaxSidLength ? null : sid;
-    }
+    internal static string? ResolveSid(ClaimsPrincipal user) => SessionIds.FromPrincipal(user);
 
     internal static Guid? ResolveUserId(ClaimsPrincipal user)
     {
