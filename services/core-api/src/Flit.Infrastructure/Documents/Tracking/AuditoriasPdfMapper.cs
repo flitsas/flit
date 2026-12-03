@@ -141,7 +141,9 @@ internal static class AuditoriaUsuarioPdfMapper
         var campos = new List<CampoTarjeta>();
         TrackingDocumentoTexto.Campo(campos, "Fecha y hora", FlitDocumentDate.Format(e.ChangedAt));
         TrackingDocumentoTexto.Campo(campos, "Por", Actor(e.ChangedByName, e.ChangedByEmail, e.ChangedBy));
-        TrackingDocumentoTexto.Campo(campos, "Sobre", e.TargetName);
+        // En un inicio o cierre de sesión el actor ES el afectado (CredentialVerifier): «Sobre» repetiría el mismo nombre.
+        if (e.TargetEntityId is null || e.TargetEntityId != e.ChangedBy)
+            TrackingDocumentoTexto.Campo(campos, "Sobre", e.TargetName);
         foreach (var (etiqueta, cambio) in Cambios(e.OldValue, e.NewValue))
             TrackingDocumentoTexto.Campo(campos, etiqueta, cambio);
         TrackingDocumentoTexto.Campo(campos, "Módulo", TrackingDocumentoTexto.DeListaBlanca(ModuloEtiqueta, e.Module));
@@ -217,7 +219,12 @@ internal static class AuditoriaUsuarioPdfMapper
         };
         if (string.IsNullOrWhiteSpace(texto))
             return TrackingDocumentoTexto.Vacio;
-        return clave == "correo" ? TrackingPdfPrivacidad.Correo(texto) : texto;
+        if (clave == "correo")
+            return TrackingPdfPrivacidad.Correo(texto);
+        // El rol se guarda por nombre, pero SecurityEndpoints cae al id del rol si no lo encuentra: un id nunca se imprime (REX).
+        if (clave is "rolAsignado" or "roles")
+            return string.Join(", ", texto.Split(", ").Select(r => Guid.TryParse(r.Trim(), out _) ? "Rol sin nombre" : r));
+        return texto;
     }
 }
 
@@ -500,6 +507,19 @@ internal static class AuditoriaPermisosPdfMapper
         ["CLIENT_SCOPE_CHANGED"] = "Cambió los clientes visibles",
     };
 
+    /// <summary>La misma acción como intento, para los registros rechazados (no afirma lo que no pasó).</summary>
+    internal static readonly IReadOnlyDictionary<string, string> AccionIntentada = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["READ"] = "Intento de consultar los permisos",
+        ["GRANT"] = "Intento de otorgar",
+        ["DENY"] = "Intento de denegar",
+        ["REVOKE"] = "Intento de volver al rol",
+        ["MODULE_SNAPSHOT"] = "Intento de cambiar el módulo completo",
+        ["ROLE_CHANGE_PURGE"] = "Intento de limpieza por cambio de rol",
+        ["PII_REVEAL_CONFIRMED"] = "Intento de confirmar ver datos personales",
+        ["CLIENT_SCOPE_CHANGED"] = "Intento de cambiar los clientes visibles",
+    };
+
     internal static readonly IReadOnlyDictionary<string, string> MotivoRechazo = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["OUT_OF_CAP"] = "Ese permiso queda fuera de lo que puedes otorgar.",
@@ -566,11 +586,12 @@ internal static class AuditoriaPermisosPdfMapper
 
     internal static string AccionYResultado(PermissionAuditRecord r)
     {
-        var accion = TrackingDocumentoTexto.DeListaBlanca(Accion, r.Action) ?? "Cambió un permiso";
         if (string.Equals(r.Outcome, "OK", StringComparison.Ordinal))
-            return $"{accion} · Aplicado";
+            return $"{TrackingDocumentoTexto.DeListaBlanca(Accion, r.Action) ?? "Cambió un permiso"} · Aplicado";
+        // Rechazado: la acción se nombra como INTENTO; «Otorgó · Rechazado» afirmaría algo que no pasó (REX).
+        var intento = TrackingDocumentoTexto.DeListaBlanca(AccionIntentada, r.Action) ?? "Intento de cambiar un permiso";
         var motivo = r.ReasonCode is { } c && MotivoRechazo.TryGetValue(c, out var m) ? $": {m}" : "";
-        return $"{accion} · Rechazado{motivo}";
+        return $"{intento} · Rechazado{motivo}";
     }
 
     internal static string Cambio(PermissionAuditRecord r)

@@ -88,6 +88,19 @@ public sealed partial class AuditoriasPdfTests
     }
 
     [Fact]
+    public void Usuario_InicioDeSesion_ElActorEsElPropioUsuario_SinSobreRepetido()
+    {
+        // Así lo escribe CredentialVerifier: actor = afectado = el usuario que inicia sesión.
+        var login = Evento("login", actor: "Carlos Usuario", correoActor: "carlos@empresa.com", actorId: Usuario);
+
+        var t = AuditoriaUsuarioPdfMapper.Tarjeta(login);
+
+        t.Campos.Single(c => c.Etiqueta == "Por").Valor.Should().Be("Carlos Usuario");
+        t.Campos.Should().NotContain(c => c.Etiqueta == "Sobre");
+        AuditoriaUsuarioPdfMapper.Tarjeta(Evento("suspend")).Campos.Single(c => c.Etiqueta == "Sobre").Valor.Should().Be("Carlos Usuario");
+    }
+
+    [Fact]
     public void Usuario_Fallido_ElTituloNoAfirmaQueSeHizo_NiImprimeElCodigoDeError()
     {
         var t = AuditoriaUsuarioPdfMapper.Tarjeta(Evento("suspend", "failure"));
@@ -121,6 +134,10 @@ public sealed partial class AuditoriasPdfTests
             ("Roles", "Gestor → Gestor, Admin"),
             ("Cambios", "Otros datos actualizados"));
         AuditoriaUsuarioPdfMapper.Cambios("no es json", null).Should().BeEmpty();
+        AuditoriaUsuarioPdfMapper.Cambios("""{"rolAsignado":"Gestor"}""", """{"rolAsignado":"8a1f0000-0000-4000-8000-000000000001"}""")
+            .Should().Equal(("Rol asignado", "Gestor → Rol sin nombre"));
+        AuditoriaUsuarioPdfMapper.Cambios("""{"roles":["Gestor"]}""", """{"roles":["Gestor","8a1f0000-0000-4000-8000-000000000001"]}""")
+            .Should().Equal(("Roles", "Gestor → Gestor, Rol sin nombre"));
     }
 
     [Fact]
@@ -200,8 +217,10 @@ public sealed partial class AuditoriasPdfTests
     [Theory]
     [InlineData("GRANT", "OK", null, "Otorgó · Aplicado")]
     [InlineData("CLIENT_SCOPE_CHANGED", "OK", "TODOS>ESPECIFICOS:3", "Cambió los clientes visibles · Aplicado")]
-    [InlineData("GRANT", "REJECTED", "SELF", "Otorgó · Rechazado: No puedes modificar tus propios permisos.")]
-    [InlineData("GRANT", "REJECTED", "CODIGO_NUEVO", "Otorgó · Rechazado")]
+    [InlineData("GRANT", "REJECTED", "SELF", "Intento de otorgar · Rechazado: No puedes modificar tus propios permisos.")]
+    [InlineData("GRANT", "REJECTED", "CODIGO_NUEVO", "Intento de otorgar · Rechazado")]
+    [InlineData("REVOKE", "REJECTED", "OUT_OF_CAP", "Intento de volver al rol · Rechazado: Ese permiso queda fuera de lo que puedes otorgar.")]
+    [InlineData("ACCION_NUEVA", "REJECTED", null, "Intento de cambiar un permiso · Rechazado")]
     [InlineData("ACCION_NUEVA", "OK", null, "Cambió un permiso · Aplicado")]
     public void Permisos_AccionYResultado_DesdeOutcome_SinCodigos(string accion, string resultado, string? motivo, string esperado) =>
         AuditoriaPermisosPdfMapper.AccionYResultado(Registro(accion, resultado, motivo)).Should().Be(esperado);
@@ -305,11 +324,12 @@ public sealed partial class AuditoriasPdfTests
         var eventos = Enumerable.Range(0, 14).Select(i => i switch
         {
             0 => Evento("create", minuto: i, antes: null, despues: """{"nombre":"Carlos Usuario","correo":"carlos@empresa.com","roles":["Gestor"]}"""),
-            3 => Evento("login_failed", "failure", minuto: i, ip: "::ffff:181.50.7.9"),
+            3 => Evento("login_failed", "failure", minuto: i, ip: "::ffff:181.50.7.9", actor: "Carlos Usuario", correoActor: "carlos@empresa.com", actorId: Usuario),
             5 => Evento("assign_role", minuto: i, antes: """{"rolAsignado":"Gestor"}""", despues: """{"rolAsignado":"Administrador"}"""),
             7 => Evento("suspend", "failure", minuto: i, actor: null),
             9 => Evento("update", minuto: i, antes: """{"correo":"carlos@empresa.com","telefono":"3001234567"}""", despues: """{"correo":"carlos.p@empresa.com","telefono":"3009999999"}"""),
-            _ => Evento(i % 2 == 0 ? "login" : "logout", minuto: i, ip: i % 4 == 0 ? "2800:e2:1a00:5a::7" : "190.24.10.20"),
+            _ => Evento(i % 2 == 0 ? "login" : "logout", minuto: i, ip: i % 4 == 0 ? "2800:e2:1a00:5a::7" : "190.24.10.20",
+                actor: "Carlos Usuario", correoActor: "carlos@empresa.com", actorId: Usuario),
         }).ToList();
         var usuario = AuditoriaUsuarioPdfMapper.Mapear(Usuario, eventos, AuditoriaUsuarioPdfMapper.Filtros("users", null, null, T0, null));
 
