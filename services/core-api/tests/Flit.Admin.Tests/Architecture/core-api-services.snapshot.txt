@@ -500,6 +500,7 @@ Flit.Infrastructure.Analytics.Scheduling.OtOwnReportDocumentBuilder => Flit.Infr
 Flit.Infrastructure.Analytics.Scheduling.OtQueryReportDocumentBuilder => Flit.Infrastructure.Analytics.Scheduling.OtQueryReportDocumentBuilder (Scoped)
 Flit.Infrastructure.Analytics.Scheduling.OtReportDocumentBuilder => Flit.Infrastructure.Analytics.Scheduling.OtReportDocumentBuilder (Scoped)
 Flit.Infrastructure.Analytics.Scheduling.UsageReportDocumentBuilder => Flit.Infrastructure.Analytics.Scheduling.UsageReportDocumentBuilder (Scoped)
+Flit.Infrastructure.Documents.Tracking.ITrackingDocumentoPdfGenerator => Flit.Infrastructure.Documents.Tracking.TrackingDocumentoPdfGenerator (Singleton)
 Flit.Infrastructure.Documents.Tracking.ITrackingPdfGenerator => Flit.Infrastructure.Documents.Tracking.TrackingPdfGenerator (Singleton)
 Flit.Infrastructure.Domains.MemoryPublicBrandingCache => Flit.Infrastructure.Domains.MemoryPublicBrandingCache (Singleton)
 Flit.Infrastructure.DrFlit.AnthropicDrFlitChatModel => Flit.Infrastructure.DrFlit.AnthropicDrFlitChatModel (Scoped)
