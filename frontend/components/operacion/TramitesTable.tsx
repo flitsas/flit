@@ -111,6 +111,7 @@ import {
 } from '@/lib/tramites/tramites-row-labels';
 import { useUiPreferences } from '@/hooks/useUiPreferences';
 import { useNetworkScope } from '@/hooks/useNetworkScope';
+import { useEsMovil } from '@/hooks/useEsMovil';
 import { useDocumentosRed } from '@/hooks/useDocumentosRed';
 import { NetworkScopeSelector } from './NetworkScopeSelector';
 import { useNavigableModules } from '@/hooks/useNavigableModules';
@@ -1395,6 +1396,9 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     void load();
   };
 
+  // Épica #14416 — un solo «Nuevo trámite» según el ancho: cabecera fuera de celular, debajo de los contadores en celular.
+  const esMovil = useEsMovil();
+
   return (
     // Sin tarjeta blanca envolvente: en el diseño la pantalla es una pila de bloques sobre el
     // fondo azul claro (título en tarjeta, KPIs en tarjeta, tabs desnudos, filas como tarjetas).
@@ -1404,7 +1408,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
         title="Gestión Integral de trámites"
         subtitle="Administra, monitorea y radica tus trámites ante organismos de tránsito en tiempo real."
         action={
-          puedeCrearAlguna ? (
+          puedeCrearAlguna && !esMovil ? (
             <button
               type="button"
               onClick={() => onNewTramite?.()}
@@ -1577,6 +1581,26 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
             </div>
           ) : null}
         </div>
+
+        {/* Épica #14416 — celular: «Nuevo trámite» pasa debajo de los contadores, a lo ancho. Fuera de celular
+            va en la cabecera (ModuleTitle). Misma acción y mismo bloqueo. */}
+        {puedeCrearAlguna && esMovil ? (
+          <div>
+            <button
+              type="button"
+              onClick={() => onNewTramite?.()}
+              disabled={blockNew.matricula && blockNew.traspaso}
+              title={
+                blockNew.matricula && blockNew.traspaso
+                  ? 'La compañía tiene bloqueada la creación de trámites.'
+                  : undefined
+              }
+              className={buttonClass({ variant: 'primary', size: 'md', className: 'w-full justify-center' })}
+            >
+              <span>Nuevo trámite</span>
+            </button>
+          </div>
+        ) : null}
 
         {hayCambios && !loading ? <AvisoHayCambios onActualizar={() => void load()} /> : null}
 

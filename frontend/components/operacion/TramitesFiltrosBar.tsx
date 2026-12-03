@@ -578,8 +578,8 @@ export function TramitesFiltrosBar({
 }: TramitesFiltrosBarProps) {
   return (
     <>
-      {/* Búsqueda: ancho fijo w-64, icono marca — spec flit-tramites-chrome. */}
-      <div className="relative w-64 shrink-0">
+      {/* Búsqueda: a lo ancho en celular (épica #14416), w-64 desde sm; icono marca — spec flit-tramites-chrome. */}
+      <div className="relative w-full sm:w-64 sm:shrink-0">
         <Search
           className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-flit-brand"
           aria-hidden="true"
