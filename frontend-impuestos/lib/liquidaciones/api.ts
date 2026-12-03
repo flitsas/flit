@@ -33,6 +33,7 @@ export const RUTAS_LIQUIDACIONES = {
   item: (l: string, i: string) => `/liquidaciones/${id(l)}/items/${id(i)}`,
   cerrar: (l: string) => `/liquidaciones/${id(l)}/cerrar`,
   relanzar: (l: string, i: string) => `/liquidaciones/${id(l)}/items/${id(i)}/relanzar`,
+  intentosPdf: (l: string, i: string) => `/liquidaciones/${id(l)}/items/${id(i)}/intentos/pdf`,
   recibo: (l: string, i: string, r: string) => `/liquidaciones/${id(l)}/items/${id(i)}/recibos/${id(r)}`,
 } as const;
 

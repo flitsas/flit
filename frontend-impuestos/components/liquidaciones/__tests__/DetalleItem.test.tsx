@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup as cleanupPdf, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DetalleItem } from "@/components/liquidaciones/DetalleItem";
 import { detalle, errorRegla, fetchPorRuta, periodo } from "./fixtures";
 
@@ -416,5 +416,40 @@ describe("DetalleItem — contrato 1.3.0: NO_APLICA, intentos y relanzar en el m
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => /\/items\/I(\?|$)/.test(String(u))).length).toBeGreaterThan(lecturasAntes));
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+const guardarBlobPdf = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/guardar-blob", () => ({ guardarBlob: guardarBlobPdf }));
+
+describe("DetalleItem — PDF del historial de intentos (Feature B, oleada 4)", () => {
+  const UN_INTENTO = [{ numero: 1, estado: "ERROR", errorCodigo: "timeout", errorMensaje: null, totalAPagar: null, registradoEn: "2026-11-25T15:30:00Z", relanzadoPor: null }];
+  const RUTA_PDF = /^GET \/api\/v1\/impuestos\/liquidaciones\/L\/items\/I\/intentos\/pdf(\?|$)/;
+
+  it("el botón va en el encabezado del historial y pide el PDF de esa placa con la compañía elegida", async () => {
+    busqueda = new URLSearchParams("empresa=e-9");
+    const f = montar(detalle({ numeroIntento: 2, intentos: UN_INTENTO }), { esSuperAdmin: true }, [
+      [RUTA_PDF, () => new Response(new Blob(["%PDF"]), { headers: { "Content-Disposition": 'attachment; filename="intentos-ABC123.pdf"' } })],
+      [/^GET \/api\/v1\/impuestos\/liquidaciones\/L(\?|$)/, () => Response.json(null)],
+    ]);
+    const region = await screen.findByRole("region", { name: "Historial de intentos" });
+    fireEvent.click(within(region).getByRole("button", { name: /descargar pdf/i }));
+    expect(await within(region).findByText("Descarga iniciada: intentos-ABC123.pdf")).toBeInTheDocument();
+    const llamada = f.mock.calls.map(([u]) => String(u)).find((u) => u.includes("/intentos/pdf"));
+    expect(llamada).toBe("/api/v1/impuestos/liquidaciones/L/items/I/intentos/pdf?empresa=e-9");
+    expect(guardarBlobPdf).toHaveBeenCalledTimes(1);
+  });
+
+  it("sin intentos no hay historial ni botón; un 500 con detail (H-1) sale tal cual", async () => {
+    montar(detalle({ numeroIntento: 1, intentos: [] }));
+    await screen.findByRole("region", { name: "Totales" });
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+    cleanupPdf();
+    montar(detalle({ numeroIntento: 2, intentos: UN_INTENTO }), {}, [
+      [RUTA_PDF, () => Response.json({ detail: "No se pudo generar el PDF del historial de intentos: fallo al armar el archivo." }, { status: 500 })],
+      [/^GET \/api\/v1\/impuestos\/liquidaciones\/L(\?|$)/, () => Response.json(null)],
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo generar el PDF del historial de intentos: fallo al armar el archivo.");
   });
 });
