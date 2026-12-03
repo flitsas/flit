@@ -85,12 +85,13 @@ internal static class IntentosItemPdf
                 var detalle = await consulta.ItemDetalleAsync(empresa, id, itemId, referencia, ct).ConfigureAwait(false);
                 if (detalle.Intentos.Count > DocumentoPdfRespuestas.TopeFilas)
                     throw new DocumentoPdfDemasiadoGrandeException();
-                return (Mapear(detalle), NombreArchivo(id));
+                return (Mapear(detalle), NombreArchivo(id, itemId));
             },
             generador, DocumentoPdfMensajes.IntentosFallo, DocumentoPdfMensajes.IntentosFuera, loggers.CreateLogger("IntentosItemPdf"), ct);
 
-    /// <summary>Sin la placa (JULES): el id corto de la liquidación.</summary>
-    public static string NombreArchivo(Guid liquidacion) => $"historial-intentos-{DocumentoPdfRespuestas.Corto(liquidacion)}";
+    /// <summary>Sin la placa (JULES): los ids cortos de la liquidación y del ítem (dos placas del mismo lote no chocan).</summary>
+    public static string NombreArchivo(Guid liquidacion, Guid item) =>
+        $"historial-intentos-{DocumentoPdfRespuestas.Corto(liquidacion)}-{DocumentoPdfRespuestas.Corto(item)}";
 
     public static DocumentoPdf Mapear(ItemDetalleDto d)
     {

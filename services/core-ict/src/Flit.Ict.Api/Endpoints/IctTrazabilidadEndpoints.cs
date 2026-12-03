@@ -146,7 +146,11 @@ public static class IctTrazabilidadEndpoints
                 return Results.Json(new { error = "forbidden" }, statusCode: StatusCodes.Status403Forbidden);
             }
 
+            // Cabeceras de descarga segura (las mismas del DescargaSegura de Impuestos, MENOR 8af).
             context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers.Pragma = "no-cache";
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'";
             var tenant = access.IsSuperAdmin ? null : access.TenantId;
             try
             {

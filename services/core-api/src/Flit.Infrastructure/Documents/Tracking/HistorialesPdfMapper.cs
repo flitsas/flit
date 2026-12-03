@@ -132,7 +132,9 @@ internal static class HistorialesPdfMapper
     public static TrackingDocumento CajaAnulacion(IReadOnlyList<CambioVentanaAnulacionView> cambios, int maximo)
     {
         ArgumentNullException.ThrowIfNull(cambios);
-        var orden = cambios.OrderBy(c => c.CambiadoEn).ToList();
+        // Desempate explícito (MENOR 8i): la vista no trae id; minutos y actor dejan el orden estable y repetible.
+        var orden = cambios.OrderBy(c => c.CambiadoEn).ThenBy(c => c.MinutosAntes).ThenBy(c => c.MinutosDespues)
+            .ThenBy(c => c.ActorNombre, StringComparer.Ordinal).ToList();
         var filas = orden.Select(c => (IReadOnlyList<string>)
         [
             FlitDocumentDate.Format(c.CambiadoEn),

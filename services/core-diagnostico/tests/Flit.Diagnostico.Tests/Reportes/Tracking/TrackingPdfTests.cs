@@ -36,11 +36,8 @@ public sealed class TrackingPdfTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 20, 14, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] Prohibidas =
-    [
-        "kyverum", "manual", "proveedor", "simulad", "migraci", "scheduler", "worker", "webhook", "smtp", "http", "json", "timeout", "prompt",
-        "anthropic", "stack", "api ", "ambiente",
-    ];
+    /// <summary>Las del kit (<see cref="PdfSaneo.PalabrasProhibidas"/>) más las propias de Diagnóstico.</summary>
+    private static readonly string[] Prohibidas = [.. PdfSaneo.PalabrasProhibidas, "api ", "ambiente"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -98,8 +95,12 @@ public sealed class TrackingPdfTests
         (await api.Cliente(api.Token(empresa: a.Id, permisos: [Permisos.DiagnosticosVer], roles: ["usuario_diagnostico"])).GetAsync(ruta, Ct))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
         await EsH2(await api.Cliente(TokenCompania(api, b.Id, Guid.NewGuid())).GetAsync(ruta, Ct), DocumentoPdfMensajes.SaneamientoFuera);
-        await EsH2(await api.Cliente(TokenCompania(api, a.Id, Guid.NewGuid())).GetAsync(RutaSaneamiento(sinSaneamiento.Id, sinSaneamiento.Vehiculos[0].Id), Ct),
-            DocumentoPdfMensajes.SaneamientoFuera);
+        // Sin saneamiento no es «fuera de tu alcance»: responde lo mismo que la pantalla (REX).
+        var tokenA = TokenCompania(api, a.Id, Guid.NewGuid());
+        var pdfSin = await api.Cliente(tokenA).GetAsync(RutaSaneamiento(sinSaneamiento.Id, sinSaneamiento.Vehiculos[0].Id), Ct);
+        var pantallaSin = await api.Cliente(tokenA).GetAsync(SaneamientoDePrueba.Ruta(sinSaneamiento.Id, sinSaneamiento.Vehiculos[0].Id), Ct);
+        pdfSin.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await pdfSin.Content.ReadAsStringAsync(Ct)).Should().Be(await pantallaSin.Content.ReadAsStringAsync(Ct)).And.NotContain("alcance");
         await EsH2(await api.Cliente(TokenCompania(api, a.Id, Guid.NewGuid())).GetAsync(RutaSaneamiento(lote.Id, sinSaneamiento.Vehiculos[0].Id), Ct),
             DocumentoPdfMensajes.SaneamientoFuera);
 
@@ -144,7 +145,7 @@ public sealed class TrackingPdfTests
                 .Should().Be(1, "la lectura entre compañías queda auditada");
         var texto = Texto(await r.Content.ReadAsByteArrayAsync(Ct));
         Assert.SkipWhen(texto is null, "pdftotext no está instalado en esta máquina");
-        texto.Should().Contain("Historial del saneamiento").And.Contain("Sin estado previo → Saneamiento solicitado")
+        texto.Should().Contain("Historial del saneamiento").And.NotContain("Sin estado previo")
             .And.Contain("Saneamiento solicitado → En saneamiento").And.Contain("Se actualizó el concepto SIMIT del vehículo")
             .And.Contain("Se editó la observación").And.Contain("Usuario de la compañía").And.Contain("Tú").And.Contain("Otro operador de FLIT");
         texto.Should().NotContain(yo.ToString()).And.NotContain(otroOperador.ToString());
@@ -228,10 +229,13 @@ public sealed class TrackingPdfTests
 
         await EsH2(await api.Cliente(TokenAuditoria(api)).GetAsync(ruta.Replace(a.Id.ToString(), b.Id.ToString(), StringComparison.Ordinal), Ct),
             DocumentoPdfMensajes.VersionesFuera);
+        // Sin dictamen no es «fuera de tu alcance»: responde lo mismo que la pantalla (REX).
         var sinDictamen = await SaneamientoDePrueba.LoteAsync(a, ["TPD302"], Ct);
-        await EsH2(await api.Cliente(TokenAuditoria(api)).GetAsync(
-            $"{Program.Prefijo}/backoffice/diagnosticos/{sinDictamen.Id}/vehiculos/{sinDictamen.Vehiculos[0].Id}/dictamen/versiones/pdf?empresa={a.Id}", Ct),
-            DocumentoPdfMensajes.VersionesFuera);
+        var rutaSin = $"{Program.Prefijo}/backoffice/diagnosticos/{sinDictamen.Id}/vehiculos/{sinDictamen.Vehiculos[0].Id}/dictamen/versiones";
+        var pdfSin = await api.Cliente(TokenAuditoria(api)).GetAsync($"{rutaSin}/pdf?empresa={a.Id}", Ct);
+        var pantallaSin = await api.Cliente(TokenAuditoria(api)).GetAsync($"{rutaSin}?empresa={a.Id}", Ct);
+        pdfSin.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await pdfSin.Content.ReadAsStringAsync(Ct)).Should().Be(await pantallaSin.Content.ReadAsStringAsync(Ct)).And.NotContain("alcance");
     }
 
     // ── Auditoría de consulta, compañía ───────────────────────────────────
@@ -264,7 +268,11 @@ public sealed class TrackingPdfTests
         Assert.SkipWhen(texto is null, "pdftotext no está instalado en esta máquina");
         texto.Should().Contain("Auditoría de consulta").And.Contain("La fuente no respondió a tiempo").And.Contain("La fuente rechazó el acceso")
             .And.Contain("La fuente respondió con un error").And.Contain("Reproceso").And.Contain("Automático");
-        texto.Should().NotContain("504").And.NotContain("CODIGO_NUEVO_RARO").And.NotContain("Manual").And.NotContain("Intempo");
+        texto.Should().NotContain("504").And.NotContain("CODIGO_NUEVO_RARO").And.NotContain("Intempo");
+        // El intento MANUAL no se ve (la pantalla de la compañía lo oculta): 4 intentos, no 5 (REX). Desde rotula como «Automático» todo lo
+        // que no es reproceso, así que lo que lo prueba es el conteo: 2 automáticos + 2 reprocesos.
+        Ocurrencias(texto!, "Automático").Should().Be(2);
+        Ocurrencias(texto!, "Reproceso").Should().Be(2);
         SinProhibidas(texto!);
 
         // Mismo alcance y errores que el detalle de la celda.
@@ -298,6 +306,38 @@ public sealed class TrackingPdfTests
     // ── Mappers ───────────────────────────────────────────────────────────
 
     [Fact]
+    public void Texto_libre_saneado_y_enmascarado_en_los_tres_pdf_sin_tocar_nombres_ni_placa()
+    {
+        const string Sucio = "Lo confirmó el proveedor por webhook; CC 1023456789, correo ana.perez@correo.com";
+        var renglones = new List<RenglonClienteDto> { new(Guid.NewGuid(), 1, "OTRO", null, Sucio, false, "NO_PROCEDE", Sucio, null) };
+        var compania = SaneamientoPdfMapper.Compania(new SaneamientoClienteDto(Guid.NewGuid(), 1, "NO_PROCEDE", T0, true, T0, T0, Sucio, null, Sucio,
+            renglones, [new("CERRADO_NO_PROCEDE", T0, "FLIT", null, Sucio)]), "TST731");
+        var backoffice = SaneamientoPdfMapper.Backoffice(new SaneamientoBackofficeDto(Guid.NewGuid(), 1, Guid.NewGuid(), Guid.NewGuid(), "Lote", Guid.NewGuid(),
+            "TST731", null, "NO_PROCEDE", T0, T0, T0, Sucio, null, Sucio, renglones,
+            [new("CERRADO_NO_PROCEDE", T0, "FLIT", null, Sucio, Guid.NewGuid(), null, null)]), Guid.NewGuid());
+        var versiones = VersionesDictamenPdfMapper.Mapear(
+            [new(1, "VIABLE", true, [new("AJUSTE_FLIT", Sucio, "ADVIERTE", "RUNT", "AGREGADO")], [], "AJUSTE_FLIT", new UsuarioVersionDto(Guid.NewGuid(), "Pedro Proveedor"),
+                Sucio, T0, false, false)], "TST731");
+
+        foreach (var d in new[] { compania, backoffice, versiones })
+        {
+            var t = Texto(d);
+            SinProhibidas(t.Replace("Pedro Proveedor", "", StringComparison.Ordinal));
+            t.Should().NotContain("1023456789").And.NotContain("ana.perez@").And.Contain("****6789").And.Contain("TST731");
+        }
+
+        Texto(versiones).Should().Contain("Pedro Proveedor", "el nombre de una persona no se sanea (8q)");
+    }
+
+    [Fact]
+    public void Auditoria_rotula_el_identificador_segun_lo_que_es()
+    {
+        var d = AuditoriaConsultaPdfMapper.Mapear("RUNT", "VIN", "9BWZZZ377VT004251", "COMPLETADO", null, T0, false, null);
+        d.Ficha.Should().Contain(new CampoFicha("VIN", "9BWZZZ377VT004251")).And.NotContain(c => c.Etiqueta == "Placa");
+        d.Referencia.Should().Contain("VIN 9BWZZZ377VT004251");
+    }
+
+    [Fact]
     public void Listas_sin_tecnologia()
     {
         foreach (var t in AuditoriaConsultaPdfMapper.TipoError.Values.Concat(SaneamientoPdfMapper.EventoBackoffice.Values)
@@ -315,6 +355,9 @@ public sealed class TrackingPdfTests
             ]), "TST731");
 
         d.Secciones.OfType<SeccionLinea>().Single().Tarjetas.Select(t => t.Titulo).Should().Equal("Se solicitó el saneamiento");
+        // Como su pantalla, la compañía ve solo la fecha (hora de Colombia: 14:00 UTC del 20/11 → 20/11/2026), nunca la hora.
+        d.Ficha.Single(c => c.Etiqueta == "Solicitado").Valor.Should().Be("20/11/2026");
+        d.Secciones.OfType<SeccionLinea>().Single().Tarjetas[0].Campos.Single(c => c.Etiqueta == "Fecha").Valor.Should().Be("20/11/2026");
     }
 
     [Theory]
@@ -347,7 +390,9 @@ public sealed class TrackingPdfTests
     [Theory]
     [InlineData(850L, "850 ms")]
     [InlineData(2500L, "2,5 s")]
+    [InlineData(2250L, "2,3 s")]
     [InlineData(12000L, "12 s")]
+    [InlineData(1234567L, "1.234,6 s")]
     public void Duracion_como_la_pantalla(long ms, string esperado) => AuditoriaConsultaPdfMapper.Duracion(ms).Should().Be(esperado);
 
     // Uso manual: DIAGNOSTICO_PDF_OUT=/ruta/dir dotnet test --filter TrackingPdfTests.Muestra
@@ -395,10 +440,13 @@ public sealed class TrackingPdfTests
             new(3, T0.AddSeconds(12), T0.AddSeconds(14), 2500, "EXITOSO", "REPROCESO", false),
         ]);
         File.WriteAllBytes(Path.Combine(dir!, "auditoria-consulta.pdf"), g.Generar(
-            AuditoriaConsultaPdfMapper.Mapear("SIMIT_VEHICULO", "TST731", "COMPLETADO", null, T0.AddSeconds(14), false, auditoria), T0.AddDays(1)));
+            AuditoriaConsultaPdfMapper.Mapear("SIMIT_VEHICULO", "Placa", "TST731", "COMPLETADO", null, T0.AddSeconds(14), false, auditoria), T0.AddDays(1)));
     }
 
     // ── Ayudas ────────────────────────────────────────────────────────────
+
+    private static int Ocurrencias(string texto, string palabra) =>
+        (texto.Length - texto.Replace(palabra, "", StringComparison.Ordinal).Length) / palabra.Length;
 
     private static string RutaSaneamiento(Guid lote, Guid vid) => SaneamientoDePrueba.Ruta(lote, vid) + "/historial/pdf";
 
@@ -479,6 +527,12 @@ public sealed class TrackingPdfTests
     }
 
     private static string Nombre(HttpResponseMessage r) => r.Content.Headers.ContentDisposition!.FileName!.Trim('"');
+
+    /// <summary>Todo el texto del documento (sin abrir el PDF).</summary>
+    private static string Texto(DocumentoPdf d) =>
+        string.Join("\n", d.Ficha.Select(c => $"{c.Etiqueta} {c.Valor}")
+            .Concat(d.Secciones.OfType<SeccionLinea>().SelectMany(s => s.Tarjetas).SelectMany(t => new[] { t.Titulo, t.Marca ?? "" }.Concat(t.Campos.Select(c => $"{c.Etiqueta} {c.Valor}"))))
+            .Concat(d.Secciones.OfType<SeccionTabla>().SelectMany(s => s.Filas).SelectMany(f => f)));
 
     private static void SinProhibidas(string texto)
     {

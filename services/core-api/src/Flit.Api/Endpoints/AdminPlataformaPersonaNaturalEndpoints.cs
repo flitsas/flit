@@ -108,7 +108,7 @@ public static partial class AdminPlataformaPersonaNaturalEndpoints
     }
 
     private static Task<IResult> HistorialTarifaPdfAsync(
-        Guid id, HistorialTarifaPnHandler handler, ITrackingDocumentoPdfGenerator generator, ILoggerFactory loggerFactory, CancellationToken ct) =>
+        Guid id, HistorialTarifaPnHandler handler, [Microsoft.AspNetCore.Mvc.FromServices] ITrackingDocumentoPdfGenerator generator, ILoggerFactory loggerFactory, CancellationToken ct) =>
         TrackingDocumentoPdfEndpoints.LeerYArmarAsync(generator, async () =>
         {
             var historial = await handler.HandleAsync(id, ct).ConfigureAwait(false);

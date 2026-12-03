@@ -148,10 +148,26 @@ public static partial class DocumentoOcrPdfMapper
                 _ => "No se sabe",
             },
             "tipo_documento_infractor" => TipoDocumento.TryGetValue(v.Trim(), out var t) ? t : "No reconocido",
-            "numero_comparendo" or "placa" or "codigo_infraccion" or "fecha_infraccion" or "hora_infraccion" or "fecha_notificacion"
-                or "codigo_organismo" or "valor" or "tipo_vehiculo" or "nombre_infractor" or "secretaria" => DocumentoPdfTexto.Presente(SeguimientoSaneo.Limpio(v)),
+            // MENOR 8o: las fechas leídas en dd/mm/aaaa (si no son una fecha ISO, como vienen y saneadas).
+            "fecha_infraccion" or "fecha_notificacion" => Fecha(v),
+            // MENOR 8q: nombres, placa y secretaría NO pasan por el saneo de jerga (el contrato lo prohíbe en nombres y placas); el nombre sí
+            // con las cifras largas ocultas, por si el OCR pegó un documento.
+            "nombre_infractor" => DocumentoPdfTexto.SinCifrasLargas(v),
+            "placa" or "secretaria" => DocumentoPdfTexto.Presente(v),
+            "numero_comparendo" or "codigo_infraccion" or "hora_infraccion" or "codigo_organismo" or "valor" or "tipo_vehiculo"
+                => DocumentoPdfTexto.Presente(SeguimientoSaneo.Limpio(v)),
             _ => TextoLibre(v),
         };
+    }
+
+    /// <summary>«2026-10-02» (o con hora, ISO) → «02/10/2026»; otro formato, como viene y saneado.</summary>
+    internal static string? Fecha(string v)
+    {
+        var t = v.Trim();
+        if (t.Length >= 10 && DateOnly.TryParseExact(t[..10], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var dia))
+            return dia.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        return DocumentoPdfTexto.Presente(SeguimientoSaneo.Limpio(t));
     }
 
     /// <summary>Texto libre (nombre de archivo, paquete, descripción, motivo): datos personales enmascarados, cifras largas ocultas y sin jerga.</summary>

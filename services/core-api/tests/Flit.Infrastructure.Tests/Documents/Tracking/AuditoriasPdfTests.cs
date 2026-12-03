@@ -169,7 +169,8 @@ public sealed partial class AuditoriasPdfTests
     [InlineData("tenant_settings", "generate_improntas", "false", "Deshabilitada")]
     [InlineData("tenant", "is_active", "false", "Inactiva")]
     [InlineData("tenant_settings", "block_procedure_family_traspaso", "true", "Sí")]
-    [InlineData("tenant_settings", "runt_failover_timeout_ms", "1500", "1.500 ms")]
+    [InlineData("tenant_settings", "runt_failover_timeout_ms", "1500", "1,50 s")]
+    [InlineData("tenant_settings", "runt_failover_timeout_ms", "850", "850 ms")]
     [InlineData("tenant_settings", "notification_channel", "\"whatsapp\"", "WhatsApp")]
     [InlineData("tenant_settings", "notification_target", "\"texto libre del motivo\"", "Valor actualizado")]
     [InlineData("tenant_settings", "payment_methods", "[\"email\",\"sms\"]", "Correo, SMS")]
@@ -293,6 +294,24 @@ public sealed partial class AuditoriasPdfTests
 
         foreach (var d in new[] { contenido, formato, pocos })
             Limpio(Todo(d));
+    }
+
+    [Fact]
+    public void Usuario_Filtros_CompaniaPorNombreYTipoPorListaBlanca_NuncaElId()
+    {
+        var f = AuditoriaUsuarioPdfMapper.Filtros(null, null, null, null, null, "Renting Andino S.A.S.", "RENTING");
+        f.Should().Contain(new CampoFicha("Compañía u organismo", "Renting Andino S.A.S.")).And.Contain(new CampoFicha("Tipo de compañía", "Renting"));
+        AuditoriaUsuarioPdfMapper.Filtros(null, null, null, null, null, null, "TIPO_RARO").Should().BeEmpty("un tipo fuera de la lista no se imprime");
+    }
+
+    [Fact]
+    public void Caja_MismoInstante_OrdenEstableYRepetible()
+    {
+        var a = new CambioVentanaAnulacionView(10, 20, "Ana", T0);
+        var b = new CambioVentanaAnulacionView(5, 15, "Beto", T0);
+        var uno = (SeccionTabla)HistorialesPdfMapper.CajaAnulacion([a, b], 50).Secciones.Single();
+        var otro = (SeccionTabla)HistorialesPdfMapper.CajaAnulacion([b, a], 50).Secciones.Single();
+        otro.Filas.Select(f => string.Join("|", f)).Should().Equal(uno.Filas.Select(f => string.Join("|", f)), "el orden no depende del orden de llegada");
     }
 
     // ── PDF real ──────────────────────────────────────────────────────────

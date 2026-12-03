@@ -117,6 +117,24 @@ public static partial class TramiteIctPdfMapper
         ["No se ha procesado porque no se han terminado de cargar los documentos adjuntos"] = NotasRecorrido.DocumentosPendientes,
     };
 
+    /// <summary>
+    /// Avisos de «borrador creado en FLIT con novedades» (<c>MaterializacionNovedades.Mensaje</c>): «prefijo: TEXTO (código), código2…»,
+    /// con textos que pueden llevar «;» adentro. Texto exacto del productor → texto del PDF (sin el código).
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> AvisoBorrador = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["La carrocería enviada no corresponde al catálogo para la clase del vehículo consultado; el gestor debe elegirla"] =
+            "La carrocería enviada no corresponde al catálogo para la clase del vehículo; el gestor debe elegirla",
+        ["El color enviado no corresponde al catálogo de colores; el gestor debe elegirlo"] =
+            "El color enviado no corresponde al catálogo de colores; el gestor debe elegirlo",
+        ["El combustible enviado no tiene equivalencia en el catálogo; el gestor debe elegirlo"] =
+            "El combustible enviado no tiene equivalencia en el catálogo; el gestor debe elegirlo",
+        ["El vehículo no tiene carrocería registrada en el RUNT; el cambio de carrocería no aplica y no se incluyó en el trámite"] =
+            "El vehículo no tiene carrocería registrada en el RUNT; el cambio de carrocería no aplica y no se incluyó en el trámite",
+    };
+
+    public const string BorradorConNovedades = "El borrador se creó con novedades";
+
     private static readonly KeyValuePair<string, string>[] ConPuntoYComa = [.. Novedad.Where(n => n.Key.Contains(';', StringComparison.Ordinal))];
 
     public static string NombreArchivo(long numero) => $"tramite-ict-{numero.ToString(CultureInfo.InvariantCulture)}";
@@ -187,6 +205,27 @@ public static partial class TramiteIctPdfMapper
         var texto = Prefijos().Replace(m, "");
         var conocidos = new List<string>();
         var otros = 0;
+        // Aviso de borrador creado con novedades (MENOR 8ag): se reconoce ANTES de partir por «;», porque sus textos llevan «;» y sus
+        // partes van unidas por «, ». Los códigos sin texto (p. ej. «actors_warning:…») se cuentan como observaciones, nunca crudos.
+        if (BorradorPrefijo().Match(texto) is { Success: true } borrador)
+        {
+            conocidos.Add(BorradorConNovedades);
+            texto = texto.Remove(borrador.Index, borrador.Length);
+            foreach (var (clave, valor) in AvisoBorrador)
+            {
+                var conCodigo = new Regex(Regex.Escape(clave) + @"\s*(\([a-z_]+:[a-z_]+\))?", RegexOptions.None, TimeSpan.FromMilliseconds(250));
+                if (conCodigo.IsMatch(texto))
+                {
+                    conocidos.Add(valor);
+                    texto = conCodigo.Replace(texto, "");
+                }
+            }
+
+            otros += CodigoAviso().Count(texto);
+            texto = CodigoAviso().Replace(texto, "");
+            texto = string.Join(";", texto.Split(';').Select(f => f.Trim().Trim(',').Trim()));
+        }
+
         // Las frases del catálogo que llevan «;» adentro (la advertencia de multas pendientes) se reconocen antes de partir.
         foreach (var (clave, valor) in ConPuntoYComa)
         {
@@ -269,6 +308,12 @@ public static partial class TramiteIctPdfMapper
 
     [GeneratedRegex(@"\s*\([a-zA-Z_]+\)\s*$", RegexOptions.None, matchTimeoutMilliseconds: 250)]
     private static partial Regex CodigoFinal();
+
+    [GeneratedRegex(@"borrador creado en FLIT con novedades:\s*", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 250)]
+    private static partial Regex BorradorPrefijo();
+
+    [GeneratedRegex(@"\b[a-z]+_warning:[a-z_]+\b", RegexOptions.None, matchTimeoutMilliseconds: 250)]
+    private static partial Regex CodigoAviso();
 
     [GeneratedRegex(@"^Fuentes externas no disponibles tras (?<n>\d+) intentos", RegexOptions.None, matchTimeoutMilliseconds: 250)]
     private static partial Regex FuentesNoDisponibles();

@@ -38,7 +38,7 @@ internal sealed class DocumentoPdfDemasiadoGrandeException : Exception
 
 /// <summary>
 /// Ejecuta la lectura y el armado de un PDF con la MISMA semántica de errores que su pantalla (portado de core-impuestos, Feature B
-/// Oleada 4, con la corrección de REX): la regla 404 («no existe o no es de tu empresa», «sin saneamiento», «sin dictamen») → H-2;
+/// Oleada 4, con la corrección de REX): la regla 404 de alcance («no existe o no es de tu empresa») → H-2;
 /// todo lo que traduce <see cref="ManejadorReglas"/> (400 <c>FUENTE_INVALIDA</c>, 403, 409…) se relanza para que responda igual que
 /// la pantalla; el tope o cualquier otro fallo → H-1 (500) sin detalle interno. Nunca un archivo parcial.
 /// </summary>
@@ -63,7 +63,7 @@ internal static partial class DocumentoPdfRespuestas
             var pdf = generador.Generar(documento, DateTimeOffset.UtcNow);
             return Results.File(pdf, "application/pdf", $"{NombreSeguro(nombre)}.pdf");
         }
-        catch (ReglaException ex) when (ex.Status == StatusCodes.Status404NotFound)
+        catch (ReglaException ex) when (EsFueraDeAlcance(ex))
         {
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not Found", detail: fuera);
         }
@@ -82,6 +82,15 @@ internal static partial class DocumentoPdfRespuestas
             return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Internal Server Error", detail: fallo);
         }
     }
+
+    /// <summary>
+    /// Solo el 404 de alcance («no existe o no es de tu empresa», <c>NO_ENCONTRADO</c>) es H-2. Un 404 que dice otra cosa (sin
+    /// saneamiento, sin dictamen) NO está «fuera de tu alcance»: se relanza y responde igual que la pantalla (REX).
+    /// </summary>
+    internal static bool EsFueraDeAlcance(ReglaException ex) =>
+        ex.Status == StatusCodes.Status404NotFound && string.Equals(ex.Codigo, CodigoFueraDeAlcance, StringComparison.Ordinal);
+
+    internal const string CodigoFueraDeAlcance = "NO_ENCONTRADO";
 
     /// <summary>Lo que <see cref="ManejadorReglas"/> traduce para la pantalla: cualquier regla y los conflictos de base.</summary>
     internal static bool LoTraduceLaPantalla(Exception ex) => ex is ReglaException or DbUpdateConcurrencyException
