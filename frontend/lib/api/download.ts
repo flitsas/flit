@@ -58,10 +58,23 @@ async function pedirArchivo(path: string, options: Omit<DownloadOptions, "fallba
     }
     // El mensaje sale del ProblemDetails del backend (error/detail/title), nunca de la ruta
     // interna del endpoint (Bug #11626 — este sitio interpolaba literalmente `path`).
-    throw new ApiError(response.status, friendlyErrorMessage(detail as Record<string, unknown> | null), detail);
+    throw new ApiError(response.status, mensajeDeError(detail as Record<string, unknown> | null), detail);
   }
 
   return response;
+}
+
+/**
+ * Texto del error para el usuario. Feature B: además del ProblemDetails (`detail`/`title`), algunas pantallas responden
+ * con su propio cuerpo — `{code, message}`, `{error, message}` o `{errors:[{field, message}]}` (422) — y ahí el texto
+ * legible va en `message`. `error` solo se usa si es una frase (no un código como `OUT_OF_SCOPE`).
+ */
+export function mensajeDeError(data: Record<string, unknown> | null | undefined): string {
+  const texto = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+  const primerError = Array.isArray(data?.errors) ? (data.errors as Array<{ message?: unknown }>)[0]?.message : undefined;
+  for (const c of [data?.detail, data?.message, primerError, data?.title]) if (texto(c)) return c;
+  if (texto(data?.error) && /\s/.test(data.error.trim())) return data.error;
+  return friendlyErrorMessage(null);
 }
 
 /**

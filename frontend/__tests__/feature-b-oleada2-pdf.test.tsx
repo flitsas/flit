@@ -30,7 +30,8 @@ vi.mock("@/lib/api/admin-pn-contenido", async (orig) => ({
 }));
 
 import { UserAuditHistoryDrawer } from "@/components/atom/modules/users/UserAuditHistoryDrawer";
-import { AuditLogPanel } from "@/components/admin/companies/panels/AuditLogPanel";
+import { AuditLogPanel, NOTA_FILTROS_RAPIDOS } from "@/components/admin/companies/panels/AuditLogPanel";
+import { mensajeDeError } from "@/lib/api/download";
 import { PermissionAuditView } from "@/components/shared/permissions/PermissionAuditView";
 import { TarifaHistorialModal } from "@/components/admin/plataforma/persona-natural/TarifaHistorialModal";
 import { VersionesModal } from "@/components/admin/plataforma/persona-natural/contenido/VersionesModal";
@@ -163,5 +164,34 @@ describe("Publicaciones anteriores del contenido PN", () => {
     render(<VersionesModal onClose={vi.fn()} />);
     await screen.findByText(/No se pudieron cargar las publicaciones/);
     expect(boton()).toBeNull();
+  });
+});
+
+describe("Compañía — aviso de los filtros de la barra (no van al PDF)", () => {
+  const PAGINA = { data: [{ entityName: "x", fieldName: "generate_improntas", oldValue: "false", newValue: "true", changedBy: "a", changedAt: "2026-03-01T09:00:00Z" }], totalCount: 1, page: 1, pageSize: 10 };
+
+  it("sale solo con un filtro de la barra activo, en el hueco del aviso, y se va al limpiarlo", async () => {
+    m.fetchAuditLog.mockResolvedValue(PAGINA);
+    render(<AuditLogPanel tenantId="t1" />);
+    const b = await screen.findByRole("button", { name: /descargar pdf/i });
+    expect(screen.queryByTestId("nota-pdf")).toBeNull();
+    const buscar = screen.getByLabelText(/buscar en el historial/i);
+    await userEvent.type(buscar, "impr");
+    const nota = await screen.findByTestId("nota-pdf");
+    expect(nota).toHaveTextContent(NOTA_FILTROS_RAPIDOS);
+    expect(nota.textContent).not.toMatch(/servidor/i);
+    expect(enCelda(nota)).toBe(enCelda(b));
+    await userEvent.clear(buscar);
+    expect(screen.queryByTestId("nota-pdf")).toBeNull();
+  });
+});
+
+describe("Mensajes de error de los cuerpos propios de cada pantalla", () => {
+  it("usa `message` ({code,message}, {error,message}, 422 errors[]) y nunca un código suelto", () => {
+    expect(mensajeDeError({ code: "OUT_OF_SCOPE", message: "Ese organismo no es tuyo." })).toBe("Ese organismo no es tuyo.");
+    expect(mensajeDeError({ error: "NETWORK_HEAD_MISMATCH", message: "La compañía no es de tu red." })).toBe("La compañía no es de tu red.");
+    expect(mensajeDeError({ errors: [{ field: "fechaDesde", message: "La fecha no es válida." }] })).toBe("La fecha no es válida.");
+    expect(mensajeDeError({ detail: "No puedes descargar el historial de esta tarifa: está fuera de tu alcance." })).toMatch(/fuera de tu alcance/);
+    expect(mensajeDeError({ error: "OUT_OF_SCOPE" })).not.toMatch(/OUT_OF_SCOPE/);
   });
 });

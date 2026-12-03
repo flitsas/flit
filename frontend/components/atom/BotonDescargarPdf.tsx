@@ -54,6 +54,7 @@ export function BotonDescargarPdf({
   ariaLabel,
   objeto = 'del tracking',
   aviso = 'debajo',
+  nota,
 }: {
   /** Pide el PDF y dispara la descarga; puede devolver el nombre del archivo para el aviso de éxito. */
   onDescargar: () => Promise<string | void>;
@@ -67,6 +68,11 @@ export function BotonDescargarPdf({
    * usa reserva ese ancho en la celda (botón + 18rem) para que el aviso no la ensanche. En móvil, sin ancho al lado, va debajo.
    */
   aviso?: 'debajo' | 'izquierda';
+  /**
+   * Texto discreto en el sitio del aviso mientras no hay otro (reposo): ocupa el hueco ya reservado, así que aparecer o
+   * irse no mueve nada. Lo tapan «Generando…», el éxito y el error.
+   */
+  nota?: string;
 }) {
   const [estado, setEstado] = useState<'idle' | 'generando' | 'ok' | 'error'>('idle');
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -139,6 +145,11 @@ export function BotonDescargarPdf({
             <div className="h-full w-1/3 animate-pulse rounded-full bg-flit-brand" />
           </div>
         </div>
+      ) : null}
+      {estado === 'idle' && nota ? (
+        <p className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs text-muted-foreground`} data-testid="nota-pdf">
+          {nota}
+        </p>
       ) : null}
       {estado === 'ok' && mensaje ? (
         <p className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs`} style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">

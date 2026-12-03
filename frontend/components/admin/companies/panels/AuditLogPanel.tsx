@@ -34,6 +34,10 @@ const COLUMNAS: ColumnaFiltro[] = [
 
 // Slot del historial de auditoría (HU #10194, AC5). Se monta al abrir la pestaña
 // "Historial de Cambios" → carga diferida. Paginación y filtros server-side.
+/** Aviso junto al botón cuando hay activo un filtro de la barra (Fechas, Tipo de cambio o la búsqueda). */
+export const NOTA_FILTROS_RAPIDOS =
+  "El PDF incluye todos los cambios con los filtros de las columnas; no aplica Fechas, Tipo de cambio ni la búsqueda.";
+
 export function AuditLogPanel({
   tenantId,
   networkHeadId,
@@ -111,8 +115,10 @@ export function AuditLogPanel({
 
   // Feature B — PDF del historial con los mismos filtros de servidor que la tabla (todas las páginas). Solo se ofrece
   // con la tabla montada (datos cargados).
-  const botonPdf = (
+  // Fechas, Tipo de cambio y la búsqueda solo filtran la página cargada (cliente): el PDF no los aplica y se avisa.
+  const botonPdf = ({ filtrosRapidosActivos }: { filtrosRapidosActivos: boolean }) => (
     <BotonDescargarPdf
+      nota={filtrosRapidosActivos ? NOTA_FILTROS_RAPIDOS : undefined}
       aviso="izquierda"
       objeto="del historial de configuración"
       ariaLabel="Descargar PDF del historial de configuración"

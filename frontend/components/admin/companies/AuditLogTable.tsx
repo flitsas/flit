@@ -43,7 +43,7 @@ export interface AuditLogTableProps {
   /** Filtros por columna (servidor). Sin ellos, los encabezados son solo títulos. */
   filtros?: TablaFiltrosEstado;
   /** Feature B — acciones al final de la barra de filtros (p. ej. «Descargar PDF»), en una celda de tamaño reservado. */
-  acciones?: ReactNode;
+  acciones?: ReactNode | ((ctx: { filtrosRapidosActivos: boolean }) => ReactNode);
 }
 
 // HU #14483 — el `.control` del prototipo, el mismo de la barra de Trámites.
@@ -207,7 +207,11 @@ export function AuditLogTable({
             Limpiar filtros
           </button>
         ) : null}
-        {acciones ? <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>{acciones}</div> : null}
+        {acciones ? (
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+            {typeof acciones === "function" ? acciones({ filtrosRapidosActivos: filtersActive }) : acciones}
+          </div>
+        ) : null}
       </div>
       {filtersActive ? (
         <p role="status" className="text-xs opacity-70">
