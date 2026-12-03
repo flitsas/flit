@@ -1,4 +1,5 @@
 using Flit.Admin.Application.Auditing.GetAdminAuditLog;
+using Flit.Infrastructure.Documents.Tracking;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -60,5 +61,46 @@ internal static class SecurityAuditEndpoints
         .Produces<GetAdminAuditLogResult>(StatusCodes.Status200OK)
         .Produces(StatusCodes.Status401Unauthorized)
         .Produces(StatusCodes.Status403Forbidden);
+
+        // Feature B (Oleada 2) — PDF del historial de auditoría: MISMO grupo (SuperAdminPolicy), MISMO handler y MISMOS filtros que
+        // GET /audit, todas las páginas (tope 5 000 → H-1), del más antiguo al más reciente. Sin page/pageSize.
+        group.MapGet("/audit/pdf", async (
+            [FromServices] GetAdminAuditLogHandler handler,
+            [FromServices] ITrackingDocumentoPdfGenerator generator,
+            [FromServices] ILoggerFactory loggerFactory,
+            CancellationToken ct,
+            [FromQuery] Guid? userId = null,
+            [FromQuery] Guid? tenantId = null,
+            [FromQuery] string? tenantType = null,
+            [FromQuery] string? module = null,
+            [FromQuery] string? operation = null,
+            [FromQuery] string? result = null,
+            [FromQuery] DateTimeOffset? dateFrom = null,
+            [FromQuery] DateTimeOffset? dateTo = null) =>
+        {
+            const int Tamano = GetAdminAuditLogHandler.MaxPageSize;
+            var nombre = userId is { } u ? AuditoriaUsuarioPdfMapper.NombreArchivo(u) : "auditoria-usuarios";
+            return await TrackingDocumentoPdfEndpoints.LeerYArmarAsync(generator, async () =>
+            {
+                var todos = await TrackingDocumentoPdfEndpoints.LeerTodoAsync<AdminAuditLogEntryResponse>(async n =>
+                {
+                    var r = await handler.HandleAsync(
+                        new GetAdminAuditLogQuery(userId, tenantId, tenantType, module, operation, result, dateFrom, dateTo, n, Tamano), ct)
+                        .ConfigureAwait(false);
+                    return (r.Data, r.TotalCount);
+                }, Tamano).ConfigureAwait(false);
+                if (todos is null)
+                    return (null, TrackingDocumentoPdfEndpoints.Fallo(TrackingDocumentoPdfEndpoints.Mensajes.UsuarioFallo));
+                todos.Reverse(); // la pantalla ordena ChangedAt DESC, Id DESC: al revés, del más antiguo al más reciente
+                return (AuditoriaUsuarioPdfMapper.Mapear(userId, todos, AuditoriaUsuarioPdfMapper.Filtros(module, operation, result, dateFrom, dateTo)), null);
+            }, nombre, TrackingDocumentoPdfEndpoints.Mensajes.UsuarioFallo, "auditoría del usuario",
+                loggerFactory.CreateLogger("TrackingDocumentoPdf"), ct).ConfigureAwait(false);
+        })
+        .WithName("GetAdminAuditLogPdf")
+        .WithSummary("PDF del historial de auditoría (mismos filtros que la consulta, todas las páginas)")
+        .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status500InternalServerError);
     }
 }

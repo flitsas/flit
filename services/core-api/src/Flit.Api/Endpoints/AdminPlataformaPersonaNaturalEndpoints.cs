@@ -1,3 +1,4 @@
+using Flit.Infrastructure.Documents.Tracking;
 using Flit.Admin.Application.Plataforma.PersonaNatural;
 using Flit.Admin.Domain.Plataforma.PersonaNatural;
 using Flit.Api.Authorization;
@@ -59,6 +60,14 @@ public static partial class AdminPlataformaPersonaNaturalEndpoints
             .Produces<IReadOnlyList<TarifaPnView>>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status404NotFound);
 
+        // Feature B (Oleada 2) — PDF del historial: MISMO grupo (SuperAdminPolicy + platform.persona_natural.manage) y MISMO handler.
+        group.MapGet("/tarifas/{id:guid}/historial/pdf", HistorialTarifaPdfAsync)
+            .WithName("AdminPnTarifaHistorialPdf")
+            .WithSummary("PDF del historial de una tarifa, del más antiguo al más reciente")
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status500InternalServerError);
+
         group.MapPost("/tarifas", VersionarTarifasAsync)
             .WithName("AdminPnTarifasVersionar")
             .WithSummary("Registra una versión nueva de tarifa; cierra la anterior el día anterior al inicio")
@@ -97,6 +106,19 @@ public static partial class AdminPlataformaPersonaNaturalEndpoints
             ? Error(StatusCodes.Status404NotFound, TarifaPnErrores.NoEncontrada, "La tarifa no existe.")
             : Results.Ok(historial);
     }
+
+    private static Task<IResult> HistorialTarifaPdfAsync(
+        Guid id, HistorialTarifaPnHandler handler, ITrackingDocumentoPdfGenerator generator, ILoggerFactory loggerFactory, CancellationToken ct) =>
+        TrackingDocumentoPdfEndpoints.LeerYArmarAsync(generator, async () =>
+        {
+            var historial = await handler.HandleAsync(id, ct).ConfigureAwait(false);
+            if (historial is null)
+                return (null, TrackingDocumentoPdfEndpoints.Fuera(TrackingDocumentoPdfEndpoints.Mensajes.TarifaFuera, StatusCodes.Status404NotFound));
+            if (historial.Count > TrackingDocumentoPdfEndpoints.TopeFilas)
+                return (null, TrackingDocumentoPdfEndpoints.Fallo(TrackingDocumentoPdfEndpoints.Mensajes.TarifaFallo));
+            return (HistorialesPdfMapper.Tarifa(historial, HistorialesPdfMapper.ModuloPlataforma), null);
+        }, HistorialesPdfMapper.NombreArchivoTarifa(id), TrackingDocumentoPdfEndpoints.Mensajes.TarifaFallo, "historial de la tarifa",
+            loggerFactory.CreateLogger("TrackingDocumentoPdf"), ct);
 
     private static async Task<IResult> VersionarTarifasAsync(
         VersionarTarifasRequest body, VersionarTarifasPnHandler handler, HttpContext http, CancellationToken ct)
