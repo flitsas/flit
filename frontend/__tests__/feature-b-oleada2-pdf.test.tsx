@@ -104,12 +104,12 @@ describe("Historial de configuración de una compañía", () => {
 describe("Auditoría de permisos", () => {
   const registro = { id: "a1", tenantId: "t1", tenantName: "Uno", actorUserId: "u2", actorName: "Beto", actorEmail: "b@x.co", targetUserId: "u1", targetName: "Ana", targetEmail: "a@x.co", productCode: "tramites", moduleCode: "tramites", permissionSlug: "tramites.create", action: "GRANT", outcome: "OK", reasonCode: null, valueBefore: null, valueAfter: "allow", batchId: null, createdAt: "2026-10-19T19:05:00Z" };
 
-  it("la celda está montada desde el principio; el botón sale con los datos y manda los filtros activos", async () => {
+  it("sin datos no hay fila del botón (MENOR 8k); con los datos sale y manda los filtros activos", async () => {
     let soltar: () => void = () => {};
     m.listPermissionAudit.mockReturnValueOnce(new Promise((r) => (soltar = () => r({ items: [registro], total: 1, page: 1, pageSize: 10 }))));
     m.descargarPermissionAuditPdf.mockResolvedValue(pdf("auditoria-permisos-u1.pdf"));
     render(<PermissionAuditView mode="superadmin" users={[]} initialUserId="u1" />);
-    expect(screen.getByTestId("permission-audit-pdf")).toBeInTheDocument();
+    expect(screen.queryByTestId("permission-audit-pdf")).toBeNull();
     expect(boton()).toBeNull();
     soltar();
     await userEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
