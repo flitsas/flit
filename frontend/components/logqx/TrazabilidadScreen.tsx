@@ -10,7 +10,9 @@ import { StatusBadge } from "@/components/atom/StatusBadge";
 import { UiStateBoundary } from "@/components/admin/UiStateBoundary";
 import { HitosTimeline } from "./HitosTimeline";
 import { LogCompleto } from "./LogCompleto";
-import { fetchLogQxHitos, type LogQxHitosResult } from "@/lib/api/admin-log-qx";
+import { descargarLogQxPdf, fetchLogQxHitos, type LogQxHitosResult } from "@/lib/api/admin-log-qx";
+import { BotonDescargarPdf } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import {
   codigoQx,
   estadoTramiteQx,
@@ -144,6 +146,8 @@ export function TrazabilidadScreen({
                   {espera && <Dato label="Esperando" valor={espera} mono destacado />}
                 </dl>
 
+                {/* Feature B — el PDF trae los mismos hitos: solo se ofrece con la radicación ya cargada. */}
+                <div className="flex flex-wrap items-start gap-3 self-center">
                 <Link
                   href={
                     esAdmin && r.clientTenantId
@@ -154,6 +158,16 @@ export function TrazabilidadScreen({
                 >
                   Ver trámite
                 </Link>
+                  <BotonDescargarPdf
+                    objeto="del LOG QX"
+                    ariaLabel={`Descargar PDF de la trazabilidad de ${r.referenceNumber}`}
+                    onDescargar={async () => {
+                      const { blob, filename } = await descargarLogQxPdf(r.id, r.referenceNumber);
+                      guardarBlob(blob, filename);
+                      return filename;
+                    }}
+                  />
+                </div>
               </div>
 
               {/* Tira de intentos: solo cuando el trámite acumuló más de una radicación. */}

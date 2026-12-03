@@ -11,7 +11,6 @@ import { Button } from '@flit/ui/Button';
  * bloquear el resto de la pantalla. El mensaje de error es el del servidor tal cual (ya viene redactado
  * para el usuario); un fallo nunca se presenta como éxito.
  */
-const MENSAJE_SIN_CONEXION = 'No se pudo generar el PDF del tracking: no hay conexión con el servidor.';
 
 /**
  * Corte de red de `fetch`: TypeError con el texto del navegador (Chrome «Failed to fetch», Safari «Load failed»,
@@ -25,11 +24,14 @@ export function BotonDescargarPdf({
   onDescargar,
   etiqueta = 'Descargar PDF',
   ariaLabel,
+  objeto = 'del tracking',
 }: {
   /** Pide el PDF y dispara la descarga; puede devolver el nombre del archivo para el aviso de éxito. */
   onDescargar: () => Promise<string | void>;
   etiqueta?: string;
   ariaLabel?: string;
+  /** Qué se descarga, para los textos de estado y error: «del tracking», «de la trazabilidad», «del historial»… */
+  objeto?: string;
 }) {
   const [estado, setEstado] = useState<'idle' | 'generando' | 'ok' | 'error'>('idle');
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -55,10 +57,10 @@ export function BotonDescargarPdf({
       // no se le muestra a nadie. El detail del servidor (H-1/H-2) sí sale tal cual.
       setMensaje(
         esErrorDeRed(e)
-          ? MENSAJE_SIN_CONEXION
+          ? `No se pudo generar el PDF ${objeto}: no hay conexión con el servidor.`
           : e instanceof Error && e.message
             ? e.message
-            : 'No se pudo generar el PDF del tracking: fallo al armar el archivo.',
+            : `No se pudo generar el PDF ${objeto}: fallo al armar el archivo.`,
       );
       setEstado('error');
     }
@@ -81,7 +83,7 @@ export function BotonDescargarPdf({
       </Button>
       {generando ? (
         <div role="status" aria-live="polite" className="w-full min-w-[12rem] max-w-[20rem]">
-          <p className="text-right text-xs text-muted-foreground">Generando PDF del tracking…</p>
+          <p className="text-right text-xs text-muted-foreground">Generando PDF {objeto}…</p>
           <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full w-1/3 animate-pulse rounded-full bg-flit-brand" />
           </div>
