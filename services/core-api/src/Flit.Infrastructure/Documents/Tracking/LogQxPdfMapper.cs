@@ -188,14 +188,18 @@ internal static class LogQxPdfMapper
     /// «Detalle» de un hito y motivo de la radicación. El dato sale de <c>detail-&gt;&gt;'descripcion'</c>, luego <c>'mensaje'</c>,
     /// luego <c>'motivo'</c> (<c>DbQuipuxTrazabilidadRepository.ListEventosParaHitosAsync</c>): la descripción y el mensaje son
     /// texto de Quipux o de la secretaría, pero el motivo casi siempre es un CÓDIGO interno («subida_s3_fallida»). LISTA BLANCA:
-    /// un código se traduce con <see cref="Motivos"/> o no se imprime; el texto libre pasa por el saneo y, si aún lleva un
-    /// código, tampoco se imprime.
+    /// un código se traduce con <see cref="Motivos"/>; el texto libre del tercero pasa por el saneo con sus tokens internos
+    /// sustituidos. Si hay valor y no se puede mostrar, se dice <see cref="TrackingDocumentoTexto.MotivoNoMostrable"/>.
     /// </summary>
     internal static string? Detalle(string? valor)
     {
         if (TrackingDocumentoTexto.Presente(valor) is not { } v)
             return null;
-        return TrackingDocumentoTexto.EsCodigo(v) ? TrackingDocumentoTexto.DeListaBlanca(Motivos, v) : TrackingDocumentoTexto.Libre(v, Servicio);
+        // HAY motivo: nunca se dice «sin motivo» si no se puede mostrar (REX, 2.ª pasada).
+        return (TrackingDocumentoTexto.EsCodigo(v)
+                ? TrackingDocumentoTexto.DeListaBlanca(Motivos, v)
+                : TrackingDocumentoTexto.LibreDeTercero(v, Servicio))
+            ?? TrackingDocumentoTexto.MotivoNoMostrable;
     }
 
     internal static string Codigo(int c) => CodigoQx.TryGetValue(c, out var t) ? $"{c} · {t}" : c.ToString(CultureInfo.InvariantCulture);
@@ -250,7 +254,7 @@ internal static class LogQxPdfMapper
             "pendiente" => $"Está en cola para radicarse en Quipux{(espera is null ? "" : $", esperando desde hace {espera}")}. Todavía no se ha enviado a {secretaria}.",
             "registrado" => $"{radicado}. {Mayuscula(secretaria)} todavía no lo resuelve{(espera is null ? "" : $": llevamos {espera} esperando")}, con {TrackingDocumentoTexto.Miles(r.PollCount)} consultas de estado realizadas{(r.LastPolledAt is null ? "" : $", la última{Cuando(r.LastPolledAt)}")}.",
             "aprobado" => $"{radicado}, y {secretaria} lo aprobó{Cuando(r.CompletedAt)}.",
-            "rechazado" => $"{radicado}. {Mayuscula(secretaria)} lo rechazó{Cuando(r.CompletedAt)}{(motivo is null ? " sin dejar un motivo registrado" : $". Motivo: {motivo.TrimEnd('.')}")}.",
+            "rechazado" => $"{radicado}. {Mayuscula(secretaria)} lo rechazó{Cuando(r.CompletedAt)}{(motivo is null ? " sin dejar un motivo registrado." : motivo == TrackingDocumentoTexto.MotivoNoMostrable ? $". {motivo}" : $". Motivo: {motivo.TrimEnd('.')}.")}",
             "fallido" => $"La radicación falló tras {r.Attempts} {(r.Attempts == 1 ? "intento" : "intentos")}{(motivo is null ? "" : $". {motivo.TrimEnd('.')}")}. Este documento nunca llegó a {secretaria}.",
             _ => $"La radicación está en un estado no reconocido ante {secretaria}.",
         };

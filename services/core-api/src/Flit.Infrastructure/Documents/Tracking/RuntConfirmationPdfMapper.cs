@@ -95,22 +95,45 @@ internal static partial class RuntConfirmationPdfMapper
     }
 
     /// <summary>
-    /// El motivo de las reglas, sin la marca técnica «(mostrarSolicitudes=…)», enmascarado y saneado. Las reglas citan el CÓDIGO del
-    /// tipo de trámite («El tipo de trámite DUPLICADO_TARJETA no tiene…»): se cambia por su nombre. Si queda cualquier otro código,
-    /// el motivo no se imprime (lista blanca, <see cref="TrackingDocumentoTexto.Libre"/>).
+    /// Nombres de campo que escribe el refuerzo de <c>RuntConfirmationRules.Refuerzo</c> («Refuerzo: tipoCarroceria sigue en …»)
+    /// y otra jerga de esa regla, en español. Por palabra completa: el camelCase no se trata como código (borraría el motivo).
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> CamposDeRefuerzo = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["tipoCarroceria"] = "tipo de carrocería",
+        ["tipoCombustible"] = "tipo de combustible",
+        ["color"] = "color",
+        ["snapshot"] = "registro",
+    };
+
+    /// <summary>
+    /// El motivo de las reglas, sin la marca técnica «(mostrarSolicitudes=…)», con los nombres de campo en español, enmascarado y
+    /// saneado. Las reglas citan el CÓDIGO del tipo de trámite («El tipo de trámite DUPLICADO_TARJETA no tiene…»): se cambia por su
+    /// nombre o, sin nombre, se quita. Si aun así queda un código, o no se pudo revisar a tiempo, se dice
+    /// <see cref="TrackingDocumentoTexto.MotivoNoMostrable"/> (hay motivo, no se puede mostrar).
     /// </summary>
     internal static string? Motivo(string? razon, string? codigoTipo = null, string? nombreTipo = null)
     {
-        if (razon is null)
+        if (TrackingDocumentoTexto.Presente(razon) is not { } t)
             return null;
-        var t = MarcaMostrarSolicitudes().Replace(razon, "");
-        if (TrackingDocumentoTexto.Presente(codigoTipo) is { } codigo)
+        try
         {
-            // Palabra completa (un código corto no altera otras palabras); sin nombre, en neutro.
-            var nombre = TrackingDocumentoTexto.Presente(nombreTipo) is { } n ? $"«{n}»" : "(este tipo de trámite)";
-            t = Regex.Replace(t, $@"\b{Regex.Escape(codigo)}\b", nombre.Replace("$", "$$", StringComparison.Ordinal), RegexOptions.None, TimeSpan.FromMilliseconds(250));
+            t = MarcaMostrarSolicitudes().Replace(t, "");
+            t = CampoDeRefuerzo().Replace(t, m => CamposDeRefuerzo[m.Value]);
+            if (TrackingDocumentoTexto.Presente(codigoTipo) is { } codigo)
+            {
+                // Palabra completa (un código corto no altera otras palabras); sin nombre, se quita el código.
+                t = TrackingDocumentoTexto.Presente(nombreTipo) is { } n
+                    ? Regex.Replace(t, $@"\b{Regex.Escape(codigo)}\b", $"«{n}»".Replace("$", "$$", StringComparison.Ordinal), RegexOptions.None, TimeSpan.FromMilliseconds(250))
+                    : Regex.Replace(t, $@"\s*\b{Regex.Escape(codigo)}\b", "", RegexOptions.None, TimeSpan.FromMilliseconds(250));
+            }
         }
-        return TrackingDocumentoTexto.Libre(t, Servicio);
+        catch (RegexMatchTimeoutException)
+        {
+            return TrackingDocumentoTexto.MotivoNoMostrable; // falla cerrado, como Libre: nunca un 500
+        }
+
+        return TrackingDocumentoTexto.Libre(t, Servicio) ?? TrackingDocumentoTexto.MotivoNoMostrable;
     }
 
     /// <summary>«Siguiente:» de la pantalla (<c>IntentoDetalle.tsx</c> → <c>siguiente()</c>), sin nombrar al proveedor.</summary>
@@ -132,7 +155,9 @@ internal static partial class RuntConfirmationPdfMapper
     internal static string Origen(Guid? corrida, Guid? solicitadoPor) =>
         corrida is null ? "Re-evaluación" : solicitadoPor is not null ? "Solicitado por un usuario (Consultar ahora)" : "Corrida programada";
 
-
-    [GeneratedRegex(@"\s*\(\s*mostrarSolicitudes\s*=[^)]*\)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\s*\(\s*mostrarSolicitudes\s*=[^)]*\)", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 250)]
     private static partial Regex MarcaMostrarSolicitudes();
+
+    [GeneratedRegex(@"\b(?:tipoCarroceria|tipoCombustible|color|snapshot)\b", RegexOptions.None, matchTimeoutMilliseconds: 250)]
+    private static partial Regex CampoDeRefuerzo();
 }
