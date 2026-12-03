@@ -63,8 +63,11 @@ describe("AvisoInactividad (HU #14833)", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("Tu sesión se va a cerrar")).toBeInTheDocument();
     expect(
-      screen.getByText("Llevas 55 minutos sin usar la plataforma. En 5 minutos se cerrará la sesión por inactividad."),
+      screen.getByText(
+        "Llevas 55 minutos sin usar la plataforma. En 5 minutos cerraremos tu sesión. Si vuelves a usarla antes, seguirá abierta.",
+      ),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Aceptar" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /extender|continuar/i })).toBeNull();
   });
 
@@ -76,6 +79,15 @@ describe("AvisoInactividad (HU #14833)", () => {
     expect(expirada).toHaveBeenCalledTimes(1);
     expect((expirada.mock.calls[0][0] as CustomEvent).detail.reason).toBe("IDLE");
     expect(screen.queryByText("Tu sesión se va a cerrar")).toBeNull();
+  });
+
+  it("Aceptar solo oculta el aviso y el reloj sigue", async () => {
+    servidorVivo(3400);
+    await montar();
+    fireEvent.click(screen.getByRole("button", { name: "Aceptar" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await avanzar(205_000);
+    expect(expirada).toHaveBeenCalledTimes(1);
   });
 
   it("la X solo oculta el aviso y el reloj sigue", async () => {
@@ -142,7 +154,9 @@ describe("AvisoInactividad (HU #14833)", () => {
     estado.mockResolvedValue(respuesta(1300, { warnAfterSec: 1200, idleTimeoutSec: 1500 }));
     await montar();
     expect(
-      screen.getByText("Llevas 20 minutos sin usar la plataforma. En 5 minutos se cerrará la sesión por inactividad."),
+      screen.getByText(
+        "Llevas 20 minutos sin usar la plataforma. En 5 minutos cerraremos tu sesión. Si vuelves a usarla antes, seguirá abierta.",
+      ),
     ).toBeInTheDocument();
   });
 

@@ -5,9 +5,10 @@ import { registerUnsavedWorkSource } from "@/lib/auth/unsaved-work";
 import { SessionExpiredListener } from "../SessionExpiredListener";
 
 const push = vi.fn();
+const nav = vi.hoisted(() => ({ pathname: "/admin/companies" }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
-  usePathname: () => "/admin/companies",
+  usePathname: () => nav.pathname,
 }));
 
 const reauthenticate = vi.fn();
@@ -20,6 +21,7 @@ describe("SessionExpiredListener (HU #10172 AC2)", () => {
     push.mockClear();
     reauthenticate.mockReset();
     oidc.mockReturnValue(false);
+    nav.pathname = "/admin/companies";
   });
 
   it("no muestra nada hasta que la sesión expira", () => {
@@ -93,7 +95,7 @@ describe("SessionExpiredListener (HU #10172 AC2)", () => {
       "Tus permisos cambiaron. Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar.",
     );
     expect(reauthenticate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Ir a iniciar sesión" }));
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
     expect(push).toHaveBeenCalledWith("/login?returnUrl=%2Fadmin%2Fcompanies");
   });
 
@@ -167,6 +169,13 @@ describe("SessionExpiredListener (HU #10172 AC2)", () => {
 });
 
 describe("SessionExpiredListener · cierre por inactividad (HU #14833)", () => {
+  beforeEach(() => {
+    push.mockClear();
+    reauthenticate.mockReset();
+    oidc.mockReturnValue(false);
+    nav.pathname = "/admin/companies";
+  });
+
   it("con motivo IDLE muestra el texto de inactividad sin intentar reconectar", () => {
     oidc.mockReturnValue(true);
     reauthenticate.mockReset();
@@ -175,10 +184,60 @@ describe("SessionExpiredListener · cierre por inactividad (HU #14833)", () => {
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "IDLE" } }));
     });
     expect(reauthenticate).not.toHaveBeenCalled();
-    expect(screen.getByText("Tu sesión expiró")).toBeInTheDocument();
+    expect(screen.getByText("Tu sesión se cerró")).toBeInTheDocument();
     expect(
-      screen.getByText("Por inactividad, tu sesión se cerró. Vuelve a iniciar sesión para continuar."),
+      screen.getByText("La cerramos porque llevabas un tiempo sin actividad. Inicia sesión de nuevo para continuar donde ibas."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Ir a iniciar sesión" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Iniciar sesión" })).toBeInTheDocument();
+  });
+
+  it("Iniciar sesión cierra la ventana y un 401 posterior no la vuelve a abrir", () => {
+    document.cookie = "flit_token=sesion-vigente; path=/";
+    render(<SessionExpiredListener />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "IDLE" } }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.cookie).not.toContain("flit_token=sesion-vigente");
+    expect(push).toHaveBeenCalledWith("/login?returnUrl=%2Fadmin%2Fcompanies");
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "IDLE" } }));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("un segundo aviso no abre otra ventana ni pide el hub otra vez", () => {
+    oidc.mockReturnValue(true);
+    reauthenticate.mockReturnValue(false);
+    render(<SessionExpiredListener />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "IDLE" } }));
+    });
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+    });
+    expect(reauthenticate).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("en el login no tapa el formulario", () => {
+    nav.pathname = "/login";
+    render(<SessionExpiredListener />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "IDLE" } }));
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("al llegar al login cierra la ventana que ya estaba abierta", () => {
+    const { rerender } = render(<SessionExpiredListener />);
+    act(() => {
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason: "IDLE" } }));
+    });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    nav.pathname = "/login";
+    rerender(<SessionExpiredListener />);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

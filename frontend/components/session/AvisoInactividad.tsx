@@ -2,11 +2,13 @@
 
 // Épica #14492, HU #14833 (ADR-0097 C). Aviso a los 55 min y cierre a los 60 min por inactividad.
 // El tiempo se calcula con la hora del servidor + performance.now() (nunca Date.now()), se recalcula al volver a la
-// pestaña (visibilitychange/focus) y con cada respuesta del estado. Sin botón de extensión: operar reinicia el reloj.
+// pestaña (visibilitychange/focus) y con cada respuesta del estado. Aceptar, la X y Escape solo ocultan el aviso;
+// operar en la plataforma reinicia el reloj. No hay botón para alargar el tiempo.
 // Legacy (lastActivityAt nulo) o latido silenciado: no avisa ni cierra.
 import { Clock } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { buttonClass } from "@flit/ui/Button";
 import { Modal } from "@flit/ui/Modal";
 import { getToken } from "@/lib/api/client";
 import { emitSessionExpired, IDLE_REASON } from "@/lib/auth/session";
@@ -15,6 +17,7 @@ import {
   AVISO_ATTR,
   baseFromStatus,
   esDescarteDelAviso,
+  esVentanaSesionCerrada,
   fetchSessionStatus,
   idleSeconds,
   phaseOf,
@@ -88,7 +91,7 @@ export function AvisoInactividad() {
       evaluar();
     };
     const alOperar = (e: Event) => {
-      if (esDescarteDelAviso(e)) return;
+      if (esDescarteDelAviso(e) || esVentanaSesionCerrada(e)) return;
       marcarActividad();
     };
     const alVolver = () => {
@@ -132,6 +135,16 @@ export function AvisoInactividad() {
       icon={Clock}
       size="sm"
       closeOnBackdrop={false}
+      footer={
+        <button
+          type="button"
+          data-idle-descartar=""
+          onClick={() => setOculto(true)}
+          className={buttonClass({ className: "w-full" })}
+        >
+          Aceptar
+        </button>
+      }
     >
       <p {...{ [AVISO_ATTR]: "" }} className="text-sm text-muted-foreground">
         {textoAviso(aviso)}
