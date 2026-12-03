@@ -214,5 +214,5 @@ export const fetchVersionesPn = (signal?: AbortSignal) =>
 
 /** Feature B (oleada 2) — PDF de las versiones del contenido PN. `GET .../contenido/versiones/pdf`. */
 export function descargarVersionesPnPdf(): Promise<{ blob: Blob; filename: string }> {
-  return obtenerArchivo(`${PN_BASE}/contenido/versiones/pdf`, { fallbackFilename: "versiones-contenido-persona-natural.pdf" });
+  return obtenerArchivo(`${PN_BASE}/contenido/versiones/pdf`, { fallbackFilename: "versiones-contenido-pn.pdf" });
 }

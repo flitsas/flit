@@ -365,7 +365,7 @@ export function descargarAuditLogPdf(
 ): Promise<{ blob: Blob; filename: string }> {
   return obtenerArchivo(companyResourcePath(tenantId, "/audit-log/pdf", networkHeadId), {
     query: { ...filters },
-    fallbackFilename: `historial-configuracion-${tenantId}.pdf`,
+    fallbackFilename: `auditoria-compania-${tenantId}.pdf`,
   });
 }
 

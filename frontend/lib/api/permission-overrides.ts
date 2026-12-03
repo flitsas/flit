@@ -181,7 +181,7 @@ export function descargarPermissionAuditPdf(
 ): Promise<{ blob: Blob; filename: string }> {
   return obtenerArchivo("/api/v1/security/permission-audit/pdf", {
     query: { userId: filters.userId, tenantId: filters.tenantId, actorId: filters.actorId },
-    fallbackFilename: "auditoria-permisos.pdf",
+    fallbackFilename: filters.userId ? `auditoria-permisos-${filters.userId}.pdf` : "auditoria-permisos.pdf",
   });
 }
 

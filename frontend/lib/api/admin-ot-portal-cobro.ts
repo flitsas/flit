@@ -110,7 +110,7 @@ function crearApi(base: string, query: Record<string, string>, conCajaAnulacion 
         historialCajaAnulacionPdf: () =>
           obtenerArchivo(`${base}/caja-anulacion/historial/pdf`, {
             query,
-            fallbackFilename: "historial-anulaciones-caja.pdf",
+            fallbackFilename: "historial-anulacion-caja.pdf",
           }),
       }
     : {};
