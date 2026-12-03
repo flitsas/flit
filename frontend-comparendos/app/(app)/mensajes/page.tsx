@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
-import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/ui/BotonDescargarPdf";
+import { BotonDescargarPdf } from "@/components/ui/BotonDescargarPdf";
 import { guardarBlob } from "@/lib/guardar-blob";
 import { DataTable, InlineAlert, Modal, StatusBadge, VehicleLoader } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
@@ -70,15 +70,18 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
       size="2xl"
       title={m?.asunto ?? "Mensaje"}
       description={m ? `${TIPO_COMUNICACION[m.tipo] ?? m.tipo} · ${formatoFechaHora(m.creadoEn)}` : undefined}
-      // Feature B (oleada 3) — PDF del mensaje, en una celda de tamaño reservado que existe desde el principio; el botón,
-      // solo con el detalle cargado. `key` por mensaje: al abrir otro no queda el aviso del anterior.
-      footer={
-        <div className="flex justify-end">
-          <div className={CELDA_BOTON_PDF_AL_LADO_CLS} data-testid="mensaje-pdf">
-            {m ? (
+    >
+      {detalle.estado === "loading" && <VehicleLoader label="Cargando…" />}
+      {detalle.estado === "error" && <InlineAlert tone="error">{detalle.error}</InlineAlert>}
+      {m && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
+          <iframe title="Cuerpo del correo" sandbox="" srcDoc={m.html ?? "<p>El cuerpo de este correo no está disponible.</p>"} className="h-[520px] w-full rounded-xl border border-border bg-card" />
+          <aside className="flex flex-col gap-3">
+            {/* Feature B (oleada 3) — PDF del mensaje, arriba de la columna de datos y con el alto de su aviso reservado. MENOR
+                8e: antes iba en el pie del modal y le quitaba ~70 px al cuerpo (el iframe de 520 px hacía scroll antes). */}
+            <div className="flex min-h-[5.75rem] w-full items-start justify-end" data-testid="mensaje-pdf">
               <BotonDescargarPdf
                 key={id}
-                aviso="izquierda"
                 objeto="del mensaje"
                 ariaLabel="Descargar PDF del mensaje"
                 onDescargar={async () => {
@@ -87,17 +90,7 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
                   return filename;
                 }}
               />
-            ) : null}
-          </div>
-        </div>
-      }
-    >
-      {detalle.estado === "loading" && <VehicleLoader label="Cargando…" />}
-      {detalle.estado === "error" && <InlineAlert tone="error">{detalle.error}</InlineAlert>}
-      {m && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
-          <iframe title="Cuerpo del correo" sandbox="" srcDoc={m.html ?? "<p>El cuerpo de este correo no está disponible.</p>"} className="h-[520px] w-full rounded-xl border border-border bg-card" />
-          <aside className="flex flex-col gap-3">
+            </div>
             <div className="flex flex-wrap gap-2">
               <Chip e={estadoComunicacion(m.estado)} title={m.motivoFallo ?? undefined} />
               {m.desviado && <StatusBadge label="Desviado" tone="warning" title="En este ambiente los correos se desvían a una dirección de pruebas" />}

@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import CentroMensajes from "@/app/(app)/mensajes/page";
 import DocumentoOcr from "@/app/(app)/ocr/documentos/[id]/page";
 import { ToastProvider } from "@/components/Toast";
-import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/ui/BotonDescargarPdf";
+import { BotonDescargarPdf } from "@/components/ui/BotonDescargarPdf";
 
 // Feature B, oleada 3 — «Descargar PDF» en el detalle de un mensaje y en el documento OCR. API simulada.
 let qs = "";
@@ -51,17 +51,18 @@ afterEach(() => {
 });
 
 describe("Detalle de un mensaje", () => {
-  it("la celda está desde el principio; el botón sale con el detalle y descarga el PDF de ese mensaje", async () => {
+  it("el botón sale con el detalle, arriba de la columna de datos (no en el pie: MENOR 8e) y descarga el PDF de ese mensaje", async () => {
     let soltar: () => void = () => {};
     m.apiFetch.mockImplementation((ruta: string) =>
       ruta === "/mensajes/m1" ? new Promise((r) => (soltar = () => r(MENSAJE))) : Promise.resolve({ items: [], total: 0 }),
     );
     m.apiGetArchivo.mockResolvedValue(pdf("mensaje-m1.pdf"));
     await act(async () => render(<ToastProvider><CentroMensajes /></ToastProvider>));
-    const celda = await screen.findByTestId("mensaje-pdf");
-    expect(celda.className).toBe(CELDA_BOTON_PDF_AL_LADO_CLS);
+    await screen.findByRole("dialog");
+    expect(screen.queryByTestId("mensaje-pdf")).toBeNull();
     expect(boton()).toBeNull();
     await act(async () => soltar());
+    expect((await screen.findByTestId("mensaje-pdf")).closest("aside")).not.toBeNull();
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i })); });
     expect(await screen.findByText("Descarga iniciada: mensaje-m1.pdf")).toBeInTheDocument();
     expect(m.apiGetArchivo).toHaveBeenCalledWith("/mensajes/m1/pdf", "mensaje-m1.pdf");
