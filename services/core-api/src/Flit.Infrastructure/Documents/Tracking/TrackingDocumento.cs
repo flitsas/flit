@@ -60,47 +60,63 @@ internal static partial class TrackingDocumentoTexto
 {
     public const string Vacio = "—";
 
+    /// <summary>Lo que se imprime cuando HAY un motivo registrado pero no se puede mostrar (no es lo mismo que «sin motivo»).</summary>
+    public const string MotivoNoMostrable = "El motivo registrado no se puede mostrar en este documento.";
+
+    /// <summary>Lo que reemplaza a un token interno («FORMULARIO_SOLICITUD.pdf») dentro de un texto libre de un tercero.</summary>
+    public const string DatoInterno = "[dato interno]";
+
     /// <summary>
     /// Texto libre listo para el PDF: primero se enmascaran los datos personales y luego se neutraliza la tecnología con el saneo
     /// de Trámites (<see cref="TrackingPdfSaneo"/>, con límite de palabra). <paramref name="servicio"/> nombra en neutro lo que en el
-    /// texto crudo es «el proveedor» (ese saneo lo traduce a «servicio de identidad», que solo vale para identidad). <c>null</c> o
-    /// vacío → <c>null</c> (el dato no se pinta).
+    /// texto crudo es «el proveedor» (ese saneo lo traduce a «servicio de identidad», que solo vale para identidad). <c>null</c> si
+    /// está vacío, si no se pudo revisar a tiempo o si aún lleva un código interno (LISTA BLANCA, REX: el saneo por \b no ve
+    /// «subida_s3_fallida» porque «_» es carácter de palabra). Para texto de las reglas o de los procesos propios.
     /// </summary>
-    public static string? Libre(string? texto, string servicio)
+    public static string? Libre(string? texto, string servicio) => Sanear(texto, servicio, sustituirCodigos: false);
+
+    /// <summary>
+    /// Como <see cref="Libre"/>, para texto libre que escribe un TERCERO (la secretaría, Quipux): un token interno no tumba el
+    /// texto entero, se cambia por <see cref="DatoInterno"/> («Falta el archivo FORMULARIO_SOLICITUD.pdf» → «Falta el archivo
+    /// [dato interno]»). Las palabras en MAYÚSCULAS («ILEGIBLE», «SOAT») son texto legítimo y se conservan.
+    /// </summary>
+    public static string? LibreDeTercero(string? texto, string servicio) => Sanear(texto, servicio, sustituirCodigos: true);
+
+    private static string? Sanear(string? texto, string servicio, bool sustituirCodigos)
     {
         if (Presente(texto) is not { } t)
             return null;
-        var sinPersonales = TrackingPdfPrivacidad.EnTexto(t);
         string sinEnlaces;
         try
         {
-            sinEnlaces = Host().Replace(Url().Replace(sinPersonales, "el servicio externo"), "el servicio externo");
+            // Orden (JULES): primero el enmascarado y las direcciones, DESPUÉS los tokens internos. Al revés, «ana.maria_lopez@x.com»
+            // o una URL con «_» quedaban partidos por «[dato interno]» y el enmascarado o el filtro de URL ya no los reconocían.
+            var sinPersonales = TrackingPdfPrivacidad.EnTexto(t);
+            var sinDirecciones = Host().Replace(Url().Replace(sinPersonales, "el servicio externo"), "el servicio externo");
+            sinEnlaces = sustituirCodigos ? CodigoConExtension().Replace(sinDirecciones, DatoInterno) : sinDirecciones;
         }
         catch (RegexMatchTimeoutException)
         {
             // Falla CERRADO, como el enmascarado: un texto que no se pudo revisar a tiempo no se imprime.
-            return "No se muestra";
+            return null;
         }
 
         var conServicio = ComoServicio(Proveedor(), ComoServicio(Verifik(), sinEnlaces, servicio), servicio);
         var limpio = Presente(TrackingPdfSaneo.Limpio(conServicio));
-        // LISTA BLANCA (REX, lección de Comparendos): un texto que aún lleva un código interno («subida_s3_fallida»,
-        // «max_attempts») no se imprime. El saneo por \b no los ve porque «_» es carácter de palabra.
         return limpio is not null && TieneCodigo(limpio) ? null : limpio;
     }
 
     /// <summary>
-    /// El valor ENTERO tiene forma de código interno: sin espacios y con «_», o todo en minúsculas ASCII/dígitos («timeout»,
-    /// «subida_s3_fallida»). Un código nunca se imprime crudo: o tiene su texto en una lista blanca, o no se pinta.
+    /// El valor ENTERO tiene forma de código interno de los productores: sin espacios y con «_», o todo en minúsculas
+    /// ASCII/dígitos («timeout», «subida_s3_fallida»). Una palabra en MAYÚSCULAS («ILEGIBLE», «SOAT») NO es un código: es texto
+    /// legítimo de la secretaría (REX). Un código nunca se imprime crudo: o tiene su texto en una lista blanca, o no se pinta.
     /// </summary>
     public static bool EsCodigo(string valor)
     {
         var v = valor.Trim();
         return v.Length > 0 && !v.Any(char.IsWhiteSpace)
             && (v.Contains('_', StringComparison.Ordinal)
-                || v.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '.')
-                // «TIMEOUT», «ECONNRESET»: una sola palabra en mayúsculas también es un código (JULES).
-                || (v.Length >= 4 && v.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c))));
+                || v.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '.'));
     }
 
     /// <summary>El texto contiene al menos una palabra con forma de código («algo_con_guion_bajo»).</summary>
@@ -133,6 +149,10 @@ internal static partial class TrackingDocumentoTexto
 
     [GeneratedRegex(@"\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b")]
     private static partial Regex CodigoEnTexto();
+
+    // El token interno con su extensión de archivo, si la trae («FORMULARIO_SOLICITUD.pdf»).
+    [GeneratedRegex(@"\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+(?:\.[A-Za-z0-9]{1,5}\b)?", RegexOptions.None, matchTimeoutMilliseconds: 250)]
+    private static partial Regex CodigoConExtension();
 
     // Marca del otro servicio de consulta (el saneo de Trámites solo conoce a Kyverum; no se toca para no cambiar ese PDF).
     [GeneratedRegex(@"\bverifik\b", RegexOptions.IgnoreCase)]

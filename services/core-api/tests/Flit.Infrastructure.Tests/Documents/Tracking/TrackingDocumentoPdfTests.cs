@@ -234,6 +234,33 @@ public sealed class TrackingDocumentoPdfTests
         LogQxPdfMapper.Codigo(99).Should().Be("99");
     }
 
+    [Theory]
+    [InlineData("registro_respuesta", "error_definitivo", "No se pudo radicar en Quipux")]
+    [InlineData("s3_subido", "error_transitorio", "No se pudo subir el documento a Quipux")]
+    [InlineData("consolidado_generado", "error_definitivo", "No se pudo generar el consolidado")]
+    [InlineData("registro_enviado", "resultado_nuevo", "No se pudo enviar la radicación")]
+    [InlineData("registro_respuesta", "ok", "Radicado en Quipux")]
+    [InlineData("consolidado_generado", "omitido", "Consolidado generado")]
+    [InlineData("registro_error", "error_definitivo", "Error al radicar")]
+    public void LogQx_ConError_ElTituloNoAfirmaElExitoDeLaEtapa(string stage, string outcome, string titulo)
+    {
+        LogQxPdfMapper.Tarjeta(Hito(stage, outcome, 0, codigo: 76)).Titulo.Should().Be(titulo);
+        SinProhibidas(LogQxPdfMapper.EtapaConError.Values);
+        LogQxPdfMapper.EtapaConError.Keys.Should().OnlyContain(k => LogQxPdfMapper.Etapa.ContainsKey(k));
+    }
+
+    [Fact]
+    public void LogQx_LaEsperaSeEscribeIgualEnLaFichaYEnElQuePaso()
+    {
+        var r = Radicacion("pendiente", horas: 5.5);
+
+        var ficha = LogQxPdfMapper.Ficha(r).Single(c => c.Etiqueta == "Esperando").Valor;
+        ficha.Should().Be("5 h");
+        LogQxPdfMapper.Resumen(r).Should().Contain($"esperando desde hace {ficha}.");
+        LogQxPdfMapper.Duracion(850).Should().Be("850 ms");
+        LogQxPdfMapper.Duracion(1250).Should().Be("1,25 s");
+    }
+
     [Fact]
     public void LogQx_EtiquetasDeEtapa_NoNombranLaTecnologiaNiElModoManual()
     {
@@ -292,18 +319,34 @@ public sealed class TrackingDocumentoPdfTests
         codigos.Should().OnlyContain(c => LogQxPdfMapper.Motivos.ContainsKey(c));
     }
 
+    private const string NoMostrable = "El motivo registrado no se puede mostrar en este documento.";
+
     [Theory]
-    [InlineData("motivo_nuevo_desconocido")]
-    [InlineData("timeout")]
-    [InlineData("max_attempts alcanzado")]
-    [InlineData("Falló por subida_s3_fallida en el reintento")]
-    [InlineData("TIMEOUT")]
-    [InlineData("ECONNRESET")]
-    public void LogQx_CodigoDesconocidoOTextoConCodigo_NoSeImprime(string valor)
+    [InlineData("motivo_nuevo_desconocido", NoMostrable)]
+    [InlineData("timeout", NoMostrable)]
+    [InlineData("max_attempts alcanzado", "[dato interno] alcanzado")]
+    [InlineData("Falló por subida_s3_fallida en el reintento", "Falló por [dato interno] en el reintento")]
+    [InlineData("Falta el archivo FORMULARIO_SOLICITUD.pdf", "Falta el archivo [dato interno]")]
+    [InlineData("ILEGIBLE", "ILEGIBLE")]
+    [InlineData("DUPLICADO", "DUPLICADO")]
+    [InlineData("SOAT vencido", "SOAT vencido")]
+    [InlineData("TIMEOUT", "Tiempo de espera")]
+    public void LogQx_Detalle_CodigoSoloPorListaBlanca_TextoDeTerceroConTokensSustituidos_NuncaDiceSinMotivo(string valor, string esperado)
     {
-        LogQxPdfMapper.Detalle(valor).Should().BeNull();
-        LogQxPdfMapper.Tarjeta(Hito("registro_error", "error_definitivo", 0, mensaje: valor)).Campos.Should().NotContain(c => c.Etiqueta == "Detalle");
+        LogQxPdfMapper.Detalle(valor).Should().Be(esperado);
+        Campo(LogQxPdfMapper.Tarjeta(Hito("registro_error", "error_definitivo", 0, mensaje: valor)), "Detalle").Should().Be(esperado);
     }
+
+    [Theory]
+    [InlineData("Falta el archivo FORMULARIO_SOLICITUD.pdf", ". Motivo: Falta el archivo [dato interno].")]
+    [InlineData("ILEGIBLE", ". Motivo: ILEGIBLE.")]
+    [InlineData("SOAT vencido", ". Motivo: SOAT vencido.")]
+    [InlineData("motivo_que_nadie_conoce", ". El motivo registrado no se puede mostrar en este documento.")]
+    [InlineData(null, " sin dejar un motivo registrado.")]
+    [InlineData("   ", " sin dejar un motivo registrado.")]
+    public void LogQx_Rechazo_SoloDiceSinMotivoCuandoNoHayMotivo(string? motivo, string final) =>
+        LogQxPdfMapper.Resumen(Radicacion("rechazado", motivo: motivo)).Should().Be(
+            "Radicado en Quipux el 02/11/2026 11:00 como DOC-QX-0099. La Secretaría de Medellín lo rechazó el 04/11/2026 10:00" + final);
 
     [Theory]
     [InlineData("Documento consolidado ilegible", "Documento consolidado ilegible")]
@@ -318,6 +361,8 @@ public sealed class TrackingDocumentoPdfTests
         LogQxPdfMapper.Resumen(Radicacion("fallido", motivo: "subida_s3_fallida")).Should()
             .Be("La radicación falló tras 2 intentos. No se pudo subir el documento. Este documento nunca llegó a la Secretaría de Medellín.");
         LogQxPdfMapper.Resumen(Radicacion("fallido", motivo: "motivo_que_nadie_conoce")).Should()
+            .Be("La radicación falló tras 2 intentos. El motivo registrado no se puede mostrar en este documento. Este documento nunca llegó a la Secretaría de Medellín.");
+        LogQxPdfMapper.Resumen(Radicacion("fallido")).Should()
             .Be("La radicación falló tras 2 intentos. Este documento nunca llegó a la Secretaría de Medellín.");
         LogQxPdfMapper.Resumen(Radicacion("estado_raro")).Should().Be("La radicación está en un estado no reconocido ante la Secretaría de Medellín.");
         LogQxPdfMapper.Ficha(Radicacion("estado_raro")).Should().NotContain(c => c.Etiqueta == "Estado");
@@ -474,9 +519,29 @@ public sealed class TrackingDocumentoPdfTests
 
         RuntConfirmationPdfMapper.Motivo("El tipo de trámite DUPLICADO_TARJETA no tiene trámite equivalente.", "DUPLICADO_TARJETA", "Duplicado de tarjeta")
             .Should().Be("El tipo de trámite «Duplicado de tarjeta» no tiene trámite equivalente.");
-        RuntConfirmationPdfMapper.Motivo("Falla en regla_interna_x al decidir.").Should().BeNull("un código que no está en lista blanca no se imprime");
+        RuntConfirmationPdfMapper.Motivo("Falla en regla_interna_x al decidir.").Should()
+            .Be("El motivo registrado no se puede mostrar en este documento.", "hay motivo, pero lleva un código que no está en lista blanca");
+        RuntConfirmationPdfMapper.Motivo("  ").Should().BeNull("sin motivo no se pinta el dato");
         RuntConfirmationPdfMapper.Motivo("El tipo de trámite BLINDAJE no tiene equivalente; BLINDAJES no aplica.", "BLINDAJE", null)
-            .Should().Be("El tipo de trámite (este tipo de trámite) no tiene equivalente; BLINDAJES no aplica.");
+            .Should().Be("El tipo de trámite no tiene equivalente; BLINDAJES no aplica.");
+    }
+
+    // Textos REALES de RuntConfirmationRules.Campo / Refuerzo (color, tipoCarroceria, tipoCombustible).
+    [Theory]
+    [InlineData("Solicitud 123 TRANSFORMACION AUTORIZADA el 05/11/2026 en STRIA MEDELLIN, pero tipoCarroceria sigue en SEDAN: la TRANSFORMACIÓN autorizada puede ser de otro tipo; se reintenta.",
+        "Solicitud 123 TRANSFORMACION AUTORIZADA el 05/11/2026 en STRIA MEDELLIN, pero tipo de carrocería sigue en SEDAN: la TRANSFORMACIÓN autorizada puede ser de otro tipo; se reintenta.")]
+    [InlineData("Solicitud 123 TRANSFORMACION AUTORIZADA el 05/11/2026 en STRIA MEDELLIN. Refuerzo: tipoCombustible cambió GASOLINA → GAS.",
+        "Solicitud 123 TRANSFORMACION AUTORIZADA el 05/11/2026 en STRIA MEDELLIN. Refuerzo: tipo de combustible cambió GASOLINA → GAS.")]
+    [InlineData("Solicitud 9 CAMBIO COLOR AUTORIZADA el 05/11/2026 en STRIA MEDELLIN. Refuerzo: color sigue en ROJO.",
+        "Solicitud 9 CAMBIO COLOR AUTORIZADA el 05/11/2026 en STRIA MEDELLIN. Refuerzo: color sigue en ROJO.")]
+    [InlineData("Solicitud 9 TRANSFORMACION AUTORIZADA el 05/11/2026. Refuerzo: sin contraste de campo (tipoCarroceria); no hay snapshot de radicación.",
+        "Solicitud 9 TRANSFORMACION AUTORIZADA el 05/11/2026. Refuerzo: sin contraste de campo (tipo de carrocería); no hay registro de radicación.")]
+    public void Runt_Motivo_NombresDeCampoDeLaReglaEnEspanol(string razon, string esperado)
+    {
+        var motivo = RuntConfirmationPdfMapper.Motivo(razon);
+
+        motivo.Should().Be(esperado);
+        motivo.Should().NotContainAny("tipoCarroceria", "tipoCombustible", "snapshot");
     }
 
     [Fact]
@@ -526,7 +591,7 @@ public sealed class TrackingDocumentoPdfTests
     {
         var d = PlateHistoryPdfMapper.Mapear("ABC123", [Tramite(1, estado: "estado_nuevo", tipo: null, modalidad: "modalidad_nueva")], false);
 
-        d.Secciones.OfType<SeccionTabla>().Single().Filas[0].Should().Equal("FT1-0000001", "", "", "03/11/2026 10:00", "03/11/2026 13:00", "Ana Gestora");
+        d.Secciones.OfType<SeccionTabla>().Single().Filas[0].Should().Equal("FT1-0000001", "—", "—", "03/11/2026 10:00", "03/11/2026 13:00", "Ana Gestora");
     }
 
     [Fact]
@@ -554,6 +619,13 @@ public sealed class TrackingDocumentoPdfTests
     [InlineData("Sin conexión con api.verifik.co:443.", "servicio X", "Sin conexión con el servicio externo.")]
     public void TextoLibre_EnmascaraYSanea(string entrada, string servicio, string? esperado) =>
         TrackingDocumentoTexto.Libre(entrada, servicio).Should().Be(esperado);
+
+    [Theory]
+    [InlineData("Escriba a ana.maria_lopez@gmail.com para corregir", "Escriba a an***@gmail.com para corregir")]
+    [InlineData("Ver https://quipux.gov.co/doc?id=AB_12&X-Amz-Signature=abc123 y corregir", "Ver el servicio externo y corregir")]
+    [InlineData("Falta el archivo FORMULARIO_SOLICITUD.pdf del CC 1234567890", "Falta el archivo [dato interno] del CC ****7890")]
+    public void TextoDeTercero_PrimeroEnmascaraYQuitaDirecciones_DespuesLosTokensInternos(string entrada, string esperado) =>
+        TrackingDocumentoTexto.LibreDeTercero(entrada, "servicio X").Should().Be(esperado);
 
     [Theory]
     [InlineData(0, "0")]
@@ -692,12 +764,21 @@ public sealed class TrackingDocumentoPdfTests
             ])));
         Guardar("logqx-rechazado.pdf", LogQxPdfMapper.Mapear(LogQx("rechazado", hitosExtra: 2,
             motivo: "El proveedor reportó timeout; el propietario CC 1234567890 debe corregir el SOAT (juan.perez@correo.com).")));
+        Guardar("logqx-rechazo-secretaria.pdf", LogQxPdfMapper.Mapear(new ConsultarHitosQuipuxResult(
+            Radicacion("rechazado", motivo: "Falta el archivo FORMULARIO_SOLICITUD.pdf; el SOAT está ILEGIBLE."),
+            [
+                Hito("registro_respuesta", "ok", 0, codigo: 81, ms: 1250),
+                Sondeo(10, 40),
+                Hito("rechazado", "ok", 500, estado: 3, mensaje: "Falta el archivo FORMULARIO_SOLICITUD.pdf; el SOAT está ILEGIBLE."),
+            ])));
         Guardar("logqx-registrado.pdf", LogQxPdfMapper.Mapear(new ConsultarHitosQuipuxResult(
             Radicacion("registrado", horas: 50, total: 2) with { RejectionReason = null },
             [Hito("consolidado_generado", "ok", 0), Hito("s3_subido", "ok", 1, ms: 850), Hito("registro_respuesta", "ok", 3, codigo: 81, ms: 1250), Sondeo(10, 1065)])));
         Guardar("logqx-vacio.pdf", LogQxPdfMapper.Mapear(new ConsultarHitosQuipuxResult(Radicacion("pendiente", horas: 5), [])));
         Guardar("logqx-largo-380.pdf", LogQxPdfMapper.Mapear(LogQx(hitosExtra: 380)));
         Guardar("runt-discrepancia.pdf", RuntConfirmationPdfMapper.Mapear(Runt()));
+        Guardar("runt-transformacion.pdf", RuntConfirmationPdfMapper.Mapear(Runt(verdict: "pending", flag: null, queryKind: "plate",
+            razon: "Solicitud 123 TRANSFORMACION AUTORIZADA el 05/11/2026 en STRIA MEDELLIN, pero tipoCarroceria sigue en SEDAN: la TRANSFORMACIÓN autorizada puede ser de otro tipo; se reintenta.")));
         Guardar("runt-confirmado.pdf", RuntConfirmationPdfMapper.Mapear(Runt(verdict: "confirmed", flag: null, confirmado: T0.AddDays(1), queryKind: "vin",
             razon: "Solicitud 123456 de traspaso posterior a la radicación (05/11/2026). El RUNT no expone el historial de solicitudes de este vehículo (mostrarSolicitudes=NO).")));
         Guardar("placa-compania.pdf", PlateHistoryPdfMapper.Mapear("ABC123", Enumerable.Range(1, 12).Select(i => Tramite(i, estado: i % 4 == 0 ? "rechazado" : "aprobado")).ToList(), false));

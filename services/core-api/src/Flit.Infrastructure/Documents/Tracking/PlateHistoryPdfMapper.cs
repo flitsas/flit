@@ -48,7 +48,7 @@ internal static class PlateHistoryPdfMapper
             fila.AddRange(
             [
                 TrackingDocumentoTexto.Presente(t.TipoNombre) ?? Modalidad(t.Modalidad),
-                TrackingDocumentoTexto.EstadoTramite(t.Estado) ?? "",
+                TrackingDocumentoTexto.EstadoTramite(t.Estado) ?? TrackingDocumentoTexto.Vacio,
                 FlitDocumentDate.Format(t.CreatedAt),
                 t.UpdatedAt is { } u ? FlitDocumentDate.Format(u) : "",
                 t.GestorNombre ?? "",
@@ -69,6 +69,6 @@ internal static class PlateHistoryPdfMapper
     {
         "matricula_inicial" => "Matrícula inicial",
         "traspaso" => "Traspaso",
-        _ => "",
+        _ => TrackingDocumentoTexto.Vacio,
     };
 }
