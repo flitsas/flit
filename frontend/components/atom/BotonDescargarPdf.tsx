@@ -55,7 +55,7 @@ export function BotonDescargarPdf({
   objeto?: string;
   /**
    * Dónde va el aviso: `debajo` del botón (por defecto, como en Trámites) o a su `izquierda`, en la misma fila, para
-   * meter el botón en una fila que ya existe sin alargarla (historial por placa).
+   * meter el botón en una fila que ya existe sin alargarla (historial por placa). En móvil, sin ancho al lado, va debajo.
    */
   aviso?: 'debajo' | 'izquierda';
 }) {
@@ -107,7 +107,7 @@ export function BotonDescargarPdf({
     <div
       className={
         alLado
-          ? 'ml-auto flex min-w-0 max-w-full flex-row-reverse items-center gap-3'
+          ? 'ml-auto flex min-w-0 max-w-full flex-row-reverse items-center gap-3 max-sm:flex-col max-sm:items-end max-sm:gap-1.5'
           : 'ml-auto flex min-w-0 max-w-full flex-col items-end gap-1.5'
       }
     >
