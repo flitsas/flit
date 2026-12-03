@@ -5,6 +5,7 @@
 //   PUT  …/switches  { tipoTramiteId, method, charge, enabled }
 // La web de persona usa la misma forma en `/api/v1/admin/plataforma/persona-natural/cobro` y no tiene PIN.
 // El `ot_admin` trabaja con el organismo de su token; el SuperAdmin envía `transitOfficeId` siempre.
+import { obtenerArchivo } from "./download";
 import { apiFetch } from "./client";
 import { PN_BASE } from "./admin-pn-tarifas";
 
@@ -80,6 +81,8 @@ export interface CobroApi {
   /** Solo en el portal del OT: sin estos métodos la pantalla no ofrece el tiempo de anulación. */
   guardarCajaAnulacion?: (minutos: number) => Promise<CajaAnulacion>;
   historialCajaAnulacion?: (signal?: AbortSignal) => Promise<CambioCajaAnulacion[]>;
+  /** Feature B (oleada 2) — PDF del historial de anulaciones de caja (mismo ámbito). */
+  historialCajaAnulacionPdf?: () => Promise<{ blob: Blob; filename: string }>;
 }
 
 export interface OtCobroScope {
@@ -104,6 +107,11 @@ function crearApi(base: string, query: Record<string, string>, conCajaAnulacion 
               signal,
             })
           ).items,
+        historialCajaAnulacionPdf: () =>
+          obtenerArchivo(`${base}/caja-anulacion/historial/pdf`, {
+            query,
+            fallbackFilename: "historial-anulaciones-caja.pdf",
+          }),
       }
     : {};
   return {

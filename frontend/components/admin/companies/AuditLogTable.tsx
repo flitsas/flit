@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/atom/BotonDescargarPdf";
 import { Icono } from "@flit/ui/Icono";
 import type { AuditLogEntry } from "@/lib/api/types";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
@@ -41,6 +42,8 @@ export interface AuditLogTableProps {
   onPageSizeChange?: (pageSize: number) => void;
   /** Filtros por columna (servidor). Sin ellos, los encabezados son solo títulos. */
   filtros?: TablaFiltrosEstado;
+  /** Feature B — acciones al final de la barra de filtros (p. ej. «Descargar PDF»), en una celda de tamaño reservado. */
+  acciones?: ReactNode;
 }
 
 // HU #14483 — el `.control` del prototipo, el mismo de la barra de Trámites.
@@ -56,6 +59,7 @@ export function AuditLogTable({
   onPageChange,
   onPageSizeChange,
   filtros,
+  acciones,
 }: AuditLogTableProps) {
   const titulo = (columnaId: string, texto: string) =>
     filtros ? (
@@ -203,6 +207,7 @@ export function AuditLogTable({
             Limpiar filtros
           </button>
         ) : null}
+        {acciones ? <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>{acciones}</div> : null}
       </div>
       {filtersActive ? (
         <p role="status" className="text-xs opacity-70">

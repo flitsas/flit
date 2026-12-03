@@ -1,4 +1,5 @@
 import { apiFetch } from "./client";
+import { obtenerArchivo } from "./download";
 import { ApiError } from "./types";
 
 // Permisos individuales por usuario (Épica #12753, ADR-0073). Contrato: core-api.v1.yaml
@@ -168,6 +169,19 @@ export function listPermissionAudit(filters: PermissionAuditFilters = {}): Promi
       page: filters.page,
       pageSize: filters.pageSize,
     },
+  });
+}
+
+/**
+ * Feature B (oleada 2) — PDF de la auditoría de permisos con EXACTAMENTE los filtros activos de la pantalla (sin
+ * paginar). `GET /api/v1/security/permission-audit/pdf`.
+ */
+export function descargarPermissionAuditPdf(
+  filters: Pick<PermissionAuditFilters, "userId" | "tenantId" | "actorId"> = {},
+): Promise<{ blob: Blob; filename: string }> {
+  return obtenerArchivo("/api/v1/security/permission-audit/pdf", {
+    query: { userId: filters.userId, tenantId: filters.tenantId, actorId: filters.actorId },
+    fallbackFilename: "auditoria-permisos.pdf",
   });
 }
 

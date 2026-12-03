@@ -9,7 +9,9 @@ import {
   alternativasParaValor,
   clavesParaCampo,
 } from "@/components/admin/companies/auditLogLabels";
-import { fetchAuditLog, type AuditLogFilters } from "@/lib/api/admin-companies";
+import { descargarAuditLogPdf, fetchAuditLog, type AuditLogFilters } from "@/lib/api/admin-companies";
+import { BotonDescargarPdf } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { ApiValidationError, type AuditLogPageResponse } from "@/lib/api/types";
 import { condicionesAParams, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
@@ -107,6 +109,21 @@ export function AuditLogPanel({
     return () => controller.abort();
   }, [load]);
 
+  // Feature B — PDF del historial con los mismos filtros de servidor que la tabla (todas las páginas). Solo se ofrece
+  // con la tabla montada (datos cargados).
+  const botonPdf = (
+    <BotonDescargarPdf
+      aviso="izquierda"
+      objeto="del historial de configuración"
+      ariaLabel="Descargar PDF del historial de configuración"
+      onDescargar={async () => {
+        const { blob, filename } = await descargarAuditLogPdf(tenantId, networkHeadId, JSON.parse(paramsKey) as AuditLogFilters);
+        guardarBlob(blob, filename);
+        return filename;
+      }}
+    />
+  );
+
   // Primera carga: solo el loader. Al paginar/filtrar se conserva la barra montada.
   if (status === "loading" && !result) {
     return <CarLoaderModal label="Cargando historial de cambios…" />;
@@ -132,6 +149,7 @@ export function AuditLogPanel({
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
             filtros={filtros}
+            acciones={botonPdf}
           />
         ) : (
         <UiStateBoundary
@@ -149,6 +167,7 @@ export function AuditLogPanel({
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
               filtros={filtros}
+              acciones={botonPdf}
             />
           )}
         </UiStateBoundary>

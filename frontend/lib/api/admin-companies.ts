@@ -1,6 +1,7 @@
 // Cliente tipado de la API admin de compañías (HU #10194). Una función por
 // endpoint del contrato (`contracts/openapi/core-api.v1.yaml`).
 import { apiFetch } from "./client";
+import { obtenerArchivo } from "./download";
 import { ApiError } from "./types";
 import type {
   AuditLogPageResponse,
@@ -350,6 +351,21 @@ export function fetchAuditLog(
   return apiFetch<AuditLogPageResponse>(companyResourcePath(tenantId, "/audit-log", networkHeadId), {
     query: { page, pageSize, ...filters },
     signal,
+  });
+}
+
+/**
+ * Feature B (oleada 2) — PDF del historial de configuración con los MISMOS filtros de servidor que la pantalla (sin
+ * paginar). `GET /{tenantId}/audit-log/pdf` o, para una compañía hija, `/{cabeza}/children/{hija}/audit-log/pdf`.
+ */
+export function descargarAuditLogPdf(
+  tenantId: string,
+  networkHeadId?: string | null,
+  filters: AuditLogFilters = {},
+): Promise<{ blob: Blob; filename: string }> {
+  return obtenerArchivo(companyResourcePath(tenantId, "/audit-log/pdf", networkHeadId), {
+    query: { ...filters },
+    fallbackFilename: `historial-configuracion-${tenantId}.pdf`,
   });
 }
 
