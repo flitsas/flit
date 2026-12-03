@@ -160,7 +160,7 @@ public static partial class TramiteIctPdfMapper
         ]);
     }
 
-    internal static TarjetaPdf Tarjeta(HitoTrazabilidad h)
+    public static TarjetaPdf Tarjeta(HitoTrazabilidad h)
     {
         var campos = new List<CampoTarjeta>();
         DocumentoPdfTexto.Campo(campos, "Fecha y hora", h.Ocurrido is { } o ? FechaColombia.FechaHora(Utc(o)) : "Sin registrar");
@@ -175,7 +175,7 @@ public static partial class TramiteIctPdfMapper
     /// su prefijo y sin el mensaje de la excepción; los demás se cuentan como «otras observaciones». Sin fragmentos conocidos:
     /// <see cref="SinNovedadLegible"/>. Vacío: <c>null</c>.
     /// </summary>
-    internal static string? NovedadLegible(string? mensaje)
+    public static string? NovedadLegible(string? mensaje)
     {
         if (DocumentoPdfTexto.Presente(mensaje) is not { } m)
             return null;
@@ -200,7 +200,7 @@ public static partial class TramiteIctPdfMapper
     }
 
     /// <summary>La referencia la pone el cliente (texto libre): saneada, con cifras largas ocultas y recortada.</summary>
-    internal static string? Referencia(string? referencia)
+    public static string? Referencia(string? referencia)
     {
         if (DocumentoPdfTexto.SinCifrasLargas(Privacidad.EnTexto(referencia)) is not { } r)
             return null;
@@ -212,7 +212,7 @@ public static partial class TramiteIctPdfMapper
         DocumentoPdfTexto.Presente(nombre) is { } n ? (DocumentoPdfTexto.Presente(codigo) is { } c ? $"{n} ({c})" : n) : null;
 
     /// <summary>Como <c>formatearDuracion</c> de la pantalla: «45 s», «4 min 25 s», «4 h 12 min», «2 d 3 h».</summary>
-    internal static string? Duracion(long? segundos)
+    public static string? Duracion(long? segundos)
     {
         if (segundos is not { } s || s < 0)
             return null;

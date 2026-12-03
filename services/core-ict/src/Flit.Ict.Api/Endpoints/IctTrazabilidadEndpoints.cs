@@ -135,7 +135,7 @@ public static class IctTrazabilidadEndpoints
             HttpContext context,
             IRecorridoTramiteQuery recorridos,
             IConsultasFuenteQuery consultas,
-            IDocumentoPdfGenerador generador,
+            [Microsoft.AspNetCore.Mvc.FromServices] IDocumentoPdfGenerador generador,
             ILoggerFactory loggers,
             long numero,
             CancellationToken ct) =>
