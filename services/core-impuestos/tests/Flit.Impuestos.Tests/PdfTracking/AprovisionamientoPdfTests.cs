@@ -129,8 +129,7 @@ public sealed class AprovisionamientoPdfTests(ApiUsuariosFixture fixture) : ICla
     {
         foreach (var e in Enum.GetValues<EstadoAprovisionamiento>())
             AprovisionamientoPdf.EstadoDe(e).Should().NotBe("Sin clasificar");
-        foreach (var m in EmpresasBackofficeEndpoints.MotivosDelContrato)
-            AprovisionamientoPdf.Motivo.Should().ContainKey(m);
+        AprovisionamientoPdf.Motivo.Keys.Should().BeEquivalentTo(EmpresasBackofficeEndpoints.MotivosDelContrato, "el PDF muestra los mismos motivos que la pantalla");
         foreach (var t in AprovisionamientoPdf.Estado.Values.Concat(AprovisionamientoPdf.Motivo.Values).Concat(AprovisionamientoPdf.Accion.Values)
                      .Append(AprovisionamientoPdf.ModoRespaldo))
             PdfDePrueba.SinProhibidas(t);
@@ -140,6 +139,7 @@ public sealed class AprovisionamientoPdfTests(ApiUsuariosFixture fixture) : ICla
     [InlineData(null, null)]
     [InlineData("NIT_AUSENTE", "La compañía no tiene NIT.")]
     [InlineData("CODIGO_NUEVO", "El motivo registrado no se puede mostrar en este documento.")]
+    [InlineData("CLAVE_ROTADA", "El motivo registrado no se puede mostrar en este documento.")]
     public void Motivo_por_lista_blanca(string? codigo, string? esperado) => AprovisionamientoPdf.MotivoDe(codigo).Should().Be(esperado);
 
     [Fact]

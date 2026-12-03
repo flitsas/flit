@@ -35,6 +35,10 @@ internal static class AprovisionamientoPdf
         ["SUSPENDIDO"] = "Suspendido",
     };
 
+    /// <summary>
+    /// Exactamente los motivos que la pantalla expone (<see cref="EmpresasBackofficeEndpoints.MotivosDelContrato"/>, HARRY): un código
+    /// fuera de ese contrato la pantalla lo oculta, y aquí sale como «no se puede mostrar».
+    /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> Motivo = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["REINTENTO_PROGRAMADO"] = "No se pudo contactar el servicio de liquidación; se reintentará automáticamente.",
@@ -50,8 +54,6 @@ internal static class AprovisionamientoPdf
         ["NIT_AMBIGUO"] = "No se puede separar el dígito de verificación del NIT.",
         ["NIT_IGUAL_A_CABEZA"] = "El NIT es el mismo de su compañía cabeza.",
         ["PRODUCTO_DESACTIVADO"] = "Impuestos está desactivado para la compañía.",
-        ["EMPRESA_INACTIVA_EN_PROVEEDOR"] = "La compañía está desactivada en el servicio de liquidación: pide su reactivación y luego reintenta.",
-        ["CLAVE_ROTADA"] = "La credencial de la compañía fue reemplazada; la nueva quedó guardada.",
     };
 
     internal static readonly IReadOnlyDictionary<string, string> Accion = new Dictionary<string, string>(StringComparer.Ordinal)
