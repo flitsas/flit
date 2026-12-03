@@ -207,7 +207,9 @@ public sealed class TramiteIctPdfTests : IAsyncLifetime
     public void Novedad_FragmentosDelCatalogo_SeTraducen_YElMensajeDeLaExcepcionNoSale()
     {
         TramiteIctPdfMapper.NovedadLegible("CON NOVEDADES VALIDANDO REGLAS DE NEGOCIO:  plate tiene un formato errado; seller/email formato invalido;")
-            .Should().Be("La placa tiene un formato errado; Correo del vendedor con formato inválido.");
+            .Should().Be("La placa tiene un formato errado; correo del vendedor con formato inválido.");
+        TramiteIctPdfMapper.NovedadLegible(" plate tiene un formato errado; SOAT no vigente; vin tiene caracteres no validos;")
+            .Should().Be("La placa tiene un formato errado; SOAT no vigente; el VIN tiene caracteres no válidos.");
         TramiteIctPdfMapper.NovedadLegible(" Fuentes externas no disponibles tras 5 intentos: Status(StatusCode=\"Unavailable\", Detail=\"Error connecting to subchannel http://core-api:5001\")")
             .Should().Be("Las fuentes externas no estuvieron disponibles tras 5 intentos.");
         TramiteIctPdfMapper.NovedadLegible(" La red del organismo de tránsito no está activa (network_inactive);")
@@ -223,6 +225,89 @@ public sealed class TramiteIctPdfTests : IAsyncLifetime
             .Should().Be("SOAT no vigente; 2 observaciones más.");
         TramiteIctPdfMapper.NovedadLegible(" SOAT no vigente; algo nuevo;").Should().Be("SOAT no vigente; otra observación.");
         TramiteIctPdfMapper.NovedadLegible("  ").Should().BeNull();
+    }
+
+    // ── Catálogo completo (REX): cada frase REAL de los productores sale traducida, nunca como novedad genérica ──
+
+    public static TheoryData<string> FrasesDelSql()
+    {
+        var datos = new TheoryData<string>();
+        foreach (var script in Flit.Ict.Infrastructure.Persistence.Sql.EmbeddedDdl.AllScriptsInOrder())
+            foreach (var m in System.Text.RegularExpressions.Regex.Matches(
+                         Flit.Ict.Infrastructure.Persistence.Sql.EmbeddedDdl.LoadUp(script), @"' ([^';]+);'").Cast<System.Text.RegularExpressions.Match>())
+                if (!datos.Any(d => d.Data == m.Groups[1].Value))
+                    datos.Add(m.Groups[1].Value);
+        return datos;
+    }
+
+    [Theory]
+    [MemberData(nameof(FrasesDelSql))]
+    public void Catalogo_CubreCadaFraseDelSqlDeNegocio(string frase) => Traducida(frase);
+
+    [Fact]
+    public void Catalogo_LeeVariasFrasesDelSql_YNoSeQuedaCorto()
+    {
+        var frases = FrasesDelSql().Select(d => d.Data).ToList();
+        frases.Should().HaveCountGreaterThan(30).And.Contain("traffic_secretary_code no esta habilitado para la compania")
+            .And.Contain("traffic_secretary_code corresponde a un organismo de transito que no esta operativo");
+        TramiteIctPdfMapper.NovedadLegible(" traffic_secretary_code no esta habilitado para la compania;").Should().Be("El organismo de tránsito no está habilitado para la compañía.");
+        TramiteIctPdfMapper.NovedadLegible(" traffic_secretary_code corresponde a un organismo de transito que no esta operativo;").Should().Be("El organismo de tránsito no está operativo.");
+    }
+
+    [Fact]
+    public void Catalogo_CubreLasFrasesDelValidadorDeFuentes()
+    {
+        var fuente = File.ReadAllText(Repo("src/Flit.Ict.Domain/Validation/ExternalSourceValidators.cs"));
+        var frases = System.Text.RegularExpressions.Regex.Matches(fuente, @"(?:issues|warnings)\.Add\(""([^""]+)""\)").Select(m => m.Groups[1].Value).ToList();
+        frases.Should().HaveCountGreaterThanOrEqualTo(6);
+        foreach (var frase in frases)
+            Traducida(frase);
+        TramiteIctPdfMapper.NovedadLegible(" El actor tiene sanciones o medidas correctivas activas (RNMC);")
+            .Should().Be("El actor tiene sanciones o medidas correctivas activas (RNMC).");
+        TramiteIctPdfMapper.NovedadLegible(" SOAT no vigente; El actor presenta multas pendientes; el organismo de tránsito no aprobará la solicitud hasta resolverlas (paz y salvo);")
+            .Should().Contain("SOAT no vigente").And.Contain("hasta resolverlas (paz y salvo)").And.NotContain("observaci");
+    }
+
+    [Fact]
+    public void Catalogo_CubreLosMensajesDeCoreApi()
+    {
+        var fuente = File.ReadAllText(Repo("src/Flit.Ict.Infrastructure/Jobs/MaterializacionNovedades.cs"));
+        var codigos = System.Text.RegularExpressions.Regex.Matches(fuente, @"""([A-Za-z_]+)"" =>").Select(m => m.Groups[1].Value).ToList();
+        codigos.Should().HaveCountGreaterThanOrEqualTo(7);
+        foreach (var codigo in codigos)
+        {
+            var mensaje = Flit.Ict.Infrastructure.Jobs.MaterializacionNovedades.MensajeError(codigo)!;
+            var legible = TramiteIctPdfMapper.NovedadLegible($" {mensaje};");
+            legible.Should().NotBe(TramiteIctPdfMapper.SinNovedadLegible).And.NotContain(codigo).And.NotContain("observaci");
+        }
+    }
+
+    private static void Traducida(string frase)
+    {
+        var legible = TramiteIctPdfMapper.NovedadLegible($" {frase};");
+        legible.Should().NotBe(TramiteIctPdfMapper.SinNovedadLegible, $"«{frase}» es una frase real de un productor");
+        legible.Should().NotContain("observaci", $"«{frase}» no debe contarse como observación");
+    }
+
+    private static string Repo(string relativa)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var ruta = Path.Combine(dir.FullName, relativa);
+            if (File.Exists(ruta))
+                return ruta;
+        }
+
+        throw new FileNotFoundException(relativa);
+    }
+
+    [Fact]
+    public void Identificador_VinYPlacaCompletos_DocumentoSinCifrasLargas()
+    {
+        TramiteIctPdfMapper.Identificador(Consulta(tipo: "VIN", identificador: "9BWZZZ377VT004251")).Should().Be("9BWZZZ377VT004251");
+        TramiteIctPdfMapper.Identificador(Consulta(tipo: "VEHICLE", identificador: "ABC123")).Should().Be("ABC123");
+        TramiteIctPdfMapper.Identificador(Consulta(tipo: "DRIVER", identificador: "****4321")).Should().Be("****4321");
+        TramiteIctPdfMapper.Identificador(Consulta(tipo: "DRIVER", identificador: "1023456789")).Should().Be("****6789");
     }
 
     [Fact]
