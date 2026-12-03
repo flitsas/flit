@@ -2,6 +2,8 @@
 
 import { useEffect, useId, type ReactNode } from "react";
 import { InlineAlert } from "@flit/ui/InlineAlert";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { ListaDefinicion } from "@flit/ui/ListaDefinicion";
 import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
 import { nombreFuente } from "@/lib/configuracion";
@@ -105,13 +107,23 @@ const ESTADO_PERSONA: Record<EstadoPersona, EstadoCelda> = { OK: "COMPLETADO", E
 const fechaOGuion = (iso: string | null) => (iso ? fechaDelDato(iso) : "—");
 
 /** Sección del detalle con su título h2 bajo el h1 de la página (región con nombre accesible). */
-function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Seccion({ titulo, acciones, children }: { titulo: string; acciones?: ReactNode; children: ReactNode }) {
   const id = useId();
+  const h2 = (
+    <h2 id={id} className={TITULO_SECCION_CLS}>
+      {titulo}
+    </h2>
+  );
   return (
     <section aria-labelledby={id} className={`${TARJETA_DETALLE_CLS} flex flex-col gap-3`}>
-      <h2 id={id} className={TITULO_SECCION_CLS}>
-        {titulo}
-      </h2>
+      {acciones ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          {h2}
+          {acciones}
+        </div>
+      ) : (
+        h2
+      )}
       {children}
     </section>
   );
@@ -171,9 +183,28 @@ function TablaPersonas({ personas }: { personas: PersonaDetalle[] }) {
 }
 
 /** «Auditoría de consulta»: fecha y hora en Colombia (la del dato original si es reutilizada) y estado; por persona, su tabla. */
-function Auditoria({ detalle }: { detalle: Detalle }) {
+function Auditoria({ detalle, pdf }: { detalle: Detalle; pdf?: () => Promise<{ blob: Blob; filename: string }> }) {
   return (
-    <Seccion titulo="Auditoría de consulta">
+    <Seccion
+      titulo="Auditoría de consulta"
+      acciones={
+        pdf ? (
+          // Feature B (oleada 5) — PDF de la auditoría de la consulta; celda de tamaño reservado junto al título.
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+            <BotonDescargarPdf
+              aviso="izquierda"
+              objeto="de la auditoría de la consulta"
+              ariaLabel="Descargar PDF de la auditoría de la consulta"
+              onDescargar={async () => {
+                const { blob, filename } = await pdf();
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          </div>
+        ) : undefined
+      }
+    >
       <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
         <div className="flex flex-col items-start gap-1">
           <dt className={ROTULO_CLS}>Estado</dt>
@@ -543,10 +574,19 @@ function Respuesta({ detalle, descargas }: { detalle: Detalle; descargas?: Desca
  * Cuerpo del detalle ya cargado (HU #14087): «Auditoría de consulta» de FLIT y «Respuesta de la fuente». Solo lee las claves
  * del contrato (DTO cerrado, R-20): las claves de más que llegaran fuera de `resultado` y `respuesta_fuente` no se pintan.
  */
-export function VistaDetalleCelda({ detalle, descargas }: { detalle: Detalle; descargas?: DescargasDetalle }) {
+export function VistaDetalleCelda({
+  detalle,
+  descargas,
+  pdfAuditoria,
+}: {
+  detalle: Detalle;
+  descargas?: DescargasDetalle;
+  /** Feature B (oleada 5) — descarga de la «Auditoría de consulta» en PDF; sin ella, no hay botón. */
+  pdfAuditoria?: () => Promise<{ blob: Blob; filename: string }>;
+}) {
   return (
     <div className="flex flex-col gap-4">
-      <Auditoria detalle={detalle} />
+      <Auditoria detalle={detalle} pdf={pdfAuditoria} />
       {esSimitTipado(detalle) && <ResumenSimit resultado={detalle.resultado} />}
       <Respuesta detalle={detalle} descargas={descargas} />
     </div>
