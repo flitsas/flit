@@ -95,22 +95,22 @@ internal static class SaneamientoPdfMapper
         DocumentoPdfTexto.Campo(ficha, "Placa", placa);
         // Para la compañía un ANULADO es «sin saneamiento» (D-06): nunca llega aquí, y si llegara no se rotula.
         DocumentoPdfTexto.Campo(ficha, "Estado", s.Estado == "ANULADO" ? null : DocumentoPdfTexto.DeListaBlanca(Estado, s.Estado));
-        DocumentoPdfTexto.Campo(ficha, "Solicitado", FechaColombia.FechaHora(s.SolicitadoEn));
+        DocumentoPdfTexto.Campo(ficha, "Solicitado", Dia(s.SolicitadoEn));
         DocumentoPdfTexto.Campo(ficha, "Por", s.SolicitadoPorMi ? "Tú" : "Otro usuario de la compañía");
-        DocumentoPdfTexto.Campo(ficha, "Tomado por FLIT", s.TomadoEn is { } t ? FechaColombia.FechaHora(t) : null);
-        DocumentoPdfTexto.Campo(ficha, "Cerrado", s.CerradoEn is { } c ? FechaColombia.FechaHora(c) : null);
-        DocumentoPdfTexto.Campo(ficha, "Observación de FLIT", s.ObservacionFlit, 3);
-        DocumentoPdfTexto.Campo(ficha, "Motivo del cierre", s.MotivoCierre, 3);
-        DocumentoPdfTexto.Campo(ficha, "Motivo de la anulación", s.MotivoAnulacion, 3);
+        DocumentoPdfTexto.Campo(ficha, "Tomado por FLIT", s.TomadoEn is { } t ? Dia(t) : null);
+        DocumentoPdfTexto.Campo(ficha, "Cerrado", s.CerradoEn is { } c ? Dia(c) : null);
+        DocumentoPdfTexto.Campo(ficha, "Observación de FLIT", DocumentoPdfTexto.Libre(s.ObservacionFlit), 3);
+        DocumentoPdfTexto.Campo(ficha, "Motivo del cierre", DocumentoPdfTexto.Libre(s.MotivoCierre), 3);
+        DocumentoPdfTexto.Campo(ficha, "Motivo de la anulación", DocumentoPdfTexto.Libre(s.MotivoAnulacion), 3);
 
         var tarjetas = s.Historial
             .Where(e => EventoCompania.ContainsKey(e.Evento))
             .Select(e =>
             {
                 var campos = new List<CampoTarjeta>();
-                DocumentoPdfTexto.Campo(campos, "Fecha", FechaColombia.FechaHora(e.OcurridoEn));
+                DocumentoPdfTexto.Campo(campos, "Fecha", Dia(e.OcurridoEn));
                 DocumentoPdfTexto.Campo(campos, "Por", ActorCompania(e.Actor, e.Evento, s.SolicitadoPorMi));
-                DocumentoPdfTexto.Campo(campos, "Motivo", e.Motivo);
+                DocumentoPdfTexto.Campo(campos, "Motivo", DocumentoPdfTexto.Libre(e.Motivo));
                 return new TarjetaPdf(EventoCompania[e.Evento], campos, null, false, e.Actor == "FLIT" ? "#557eff" : "#546b7d");
             })
             .ToList();
@@ -126,6 +126,9 @@ internal static class SaneamientoPdfMapper
     /// Actor de un evento para la compañía (<c>actorEvento</c>): FLIT; el SOLICITADO es «Tú» u «Otro usuario de la compañía»; el resto de
     /// la compañía queda «Tu compañía», sin saber quién.
     /// </summary>
+    /// <summary>La compañía ve solo la fecha (dd/mm/aaaa, hora de Colombia), como <c>fechaColombia</c> de su pantalla (MENOR de la oleada 5).</summary>
+    internal static string Dia(DateTimeOffset instante) => FechaColombia.Fecha(FechaColombia.Dia(instante));
+
     internal static string ActorCompania(string actor, string evento, bool solicitadoPorMi)
     {
         if (actor == "FLIT")
@@ -157,10 +160,13 @@ internal static class SaneamientoPdfMapper
             var campos = new List<CampoTarjeta>();
             DocumentoPdfTexto.Campo(campos, "Fecha", FechaColombia.FechaHora(e.OcurridoEn));
             if (destino is not null)
-                DocumentoPdfTexto.Campo(campos, "Estado", $"{(estado is null ? "Sin estado previo" : DocumentoPdfTexto.DeListaBlanca(Estado, estado) ?? "Sin clasificar")} → {DocumentoPdfTexto.DeListaBlanca(Estado, destino)}");
+                // Como la pantalla: «anterior → nuevo»; sin estado anterior, solo el nuevo.
+                DocumentoPdfTexto.Campo(campos, "Estado", estado is null
+                    ? DocumentoPdfTexto.DeListaBlanca(Estado, destino)
+                    : $"{DocumentoPdfTexto.DeListaBlanca(Estado, estado) ?? "Sin clasificar"} → {DocumentoPdfTexto.DeListaBlanca(Estado, destino)}");
             DocumentoPdfTexto.Campo(campos, "Concepto", e.Fuente is { } f ? DocumentoPdfTexto.DeListaBlanca(Fuente, f) : null);
             DocumentoPdfTexto.Campo(campos, "Por", ActorBackoffice(e.Actor, e.UsuarioId, usuarioSesion));
-            DocumentoPdfTexto.Campo(campos, "Motivo", e.Motivo);
+            DocumentoPdfTexto.Campo(campos, "Motivo", DocumentoPdfTexto.Libre(e.Motivo));
             if (destino is not null)
                 estado = destino;
             tarjetas.Add(new TarjetaPdf(TituloBackoffice(e.Evento, e.Fuente), campos, null, false, e.Actor == "FLIT" ? "#557eff" : "#546b7d"));
@@ -201,7 +207,7 @@ internal static class SaneamientoPdfMapper
                 Concepto(r.Fuente, r.Descripcion),
                 r.Hallazgo is { } h ? DocumentoPdfTexto.DeListaBlanca(Hallazgo, h) ?? DocumentoPdfTexto.Vacio : DocumentoPdfTexto.Vacio,
                 DocumentoPdfTexto.DeListaBlanca(Resultado, r.Resultado) ?? Resultado["PENDIENTE"],
-                DocumentoPdfTexto.Presente(r.Nota) ?? DocumentoPdfTexto.Vacio,
+                DocumentoPdfTexto.Libre(r.Nota) ?? DocumentoPdfTexto.Vacio,
                 r.Evidencia is null ? DocumentoPdfTexto.Vacio : "Con evidencia",
             ])],
             vacio);
@@ -210,7 +216,7 @@ internal static class SaneamientoPdfMapper
     internal static string Concepto(string fuente, string? descripcion)
     {
         var nombre = DocumentoPdfTexto.DeListaBlanca(Fuente, fuente) ?? Fuente["OTRO"];
-        return fuente == "OTRO" && DocumentoPdfTexto.Presente(descripcion) is { } d ? $"{nombre}: {d}" : nombre;
+        return fuente == "OTRO" && DocumentoPdfTexto.Libre(descripcion) is { } d ? $"{nombre}: {d}" : nombre;
     }
 
     private static string Referencia(string? placa) =>

@@ -45,7 +45,7 @@ internal static class EndpointsTablero
                         var a = await detalle.AuditoriaAsync(id, vid, fuente, ct).ConfigureAwait(false);
                         if (a.Auditoria is { } aud && aud.IntentosDetalle.Count > Reportes.Tracking.DocumentoPdfRespuestas.TopeFilas)
                             throw new Reportes.Tracking.DocumentoPdfDemasiadoGrandeException();
-                        return (Reportes.Tracking.AuditoriaConsultaPdfMapper.Mapear(a.Fuente, a.Placa, a.Estado, a.MotivoNa, a.DatoObtenidoEn, a.Reutilizada, a.Auditoria),
+                        return (Reportes.Tracking.AuditoriaConsultaPdfMapper.Mapear(a.Fuente, a.RotuloIdentificador, a.Identificador, a.Estado, a.MotivoNa, a.DatoObtenidoEn, a.Reutilizada, a.Auditoria),
                             Reportes.Tracking.AuditoriaConsultaPdfMapper.NombreArchivo(a.Fuente, vid));
                     },
                     generador, Reportes.Tracking.DocumentoPdfMensajes.AuditoriaFallo, Reportes.Tracking.DocumentoPdfMensajes.AuditoriaFuera,

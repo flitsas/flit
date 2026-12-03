@@ -10,7 +10,7 @@ namespace Flit.Diagnostico.Api.Modulos.Reportes.Tracking;
 /// </summary>
 internal static partial class Privacidad
 {
-    /// <summary>«ab***@dominio.com»; un correo ilegible se reemplaza entero.</summary>
+    /// <summary>«ab***@dominio.com»; un correo ilegible se reemplaza entero (lo usa <see cref="EnTexto"/>).</summary>
     public static string Correo(string? correo)
     {
         if (string.IsNullOrWhiteSpace(correo))

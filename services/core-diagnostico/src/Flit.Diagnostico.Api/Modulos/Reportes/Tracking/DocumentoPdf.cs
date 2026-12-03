@@ -97,6 +97,13 @@ internal static partial class DocumentoPdfTexto
     [GeneratedRegex(@"\d{1,3}(?:[.\s]\d{3}){2,}(?:-\d)?|\d{6,}(?:-\d)?", RegexOptions.None, matchTimeoutMilliseconds: 250)]
     private static partial Regex CifrasLargas();
 
+    /// <summary>
+    /// Texto libre que escribe una persona (motivo, nota, observación, descripción, texto de un alertamiento): correos y documentos
+    /// enmascarados y sin jerga técnica (regla del contrato, REX). Nunca sobre nombres de personas ni placas.
+    /// </summary>
+    public static string? Libre(string? texto) =>
+        Presente(texto) is { } t ? Presente(PdfSaneo.Limpio(Privacidad.EnTexto(t))) : null;
+
     /// <summary>Busca en una lista blanca; si no está, <c>null</c> (no se imprime un código crudo).</summary>
     public static string? DeListaBlanca(IReadOnlyDictionary<string, string> lista, string? codigo) =>
         Presente(codigo) is { } c && lista.TryGetValue(c, out var t) ? t : null;

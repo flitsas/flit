@@ -65,7 +65,7 @@ internal static class VersionesDictamenPdfMapper
         if (ajusteFlit)
         {
             DocumentoPdfTexto.Campo(campos, "Usuario", DocumentoPdfTexto.Presente(v.Usuario?.Nombre) ?? "Usuario no disponible");
-            DocumentoPdfTexto.Campo(campos, "Motivo", DocumentoPdfTexto.Presente(v.Motivo) ?? "Sin motivo registrado");
+            DocumentoPdfTexto.Campo(campos, "Motivo", DocumentoPdfTexto.Libre(v.Motivo) ?? "Sin motivo registrado");
         }
 
         for (var i = 0; i < v.Alertamientos.Count; i++)
@@ -85,7 +85,7 @@ internal static class VersionesDictamenPdfMapper
             partes.Add(e);
         if (conAjuste && a.Ajuste is { } aj && DocumentoPdfTexto.DeListaBlanca(Ajuste, aj) is { } ajuste)
             partes.Add(ajuste);
-        var texto = DocumentoPdfTexto.Presente(a.Texto);
+        var texto = DocumentoPdfTexto.Libre(a.Texto);
         return texto is null ? string.Join(" · ", partes) : $"{string.Join(" · ", partes)}: {texto}";
     }
 }
@@ -126,11 +126,12 @@ internal static class AuditoriaConsultaPdfMapper
         $"auditoria-consulta-{fuente.ToLowerInvariant().Replace('_', '-')}-{DocumentoPdfRespuestas.Corto(vid)}";
 
     public static DocumentoPdf Mapear(
-        string fuente, string? placa, string estado, string? motivoNa, DateTimeOffset? datoObtenidoEn, bool reutilizada, AuditoriaConsulta? auditoria)
+        string fuente, string rotuloIdentificador, string? identificador, string estado, string? motivoNa, DateTimeOffset? datoObtenidoEn, bool reutilizada,
+        AuditoriaConsulta? auditoria)
     {
         var nombreFuente = RotulosDiagnostico.DeFuente(fuente);
         var ficha = new List<CampoFicha>();
-        DocumentoPdfTexto.Campo(ficha, "Placa", placa);
+        DocumentoPdfTexto.Campo(ficha, rotuloIdentificador, identificador);
         DocumentoPdfTexto.Campo(ficha, "Fuente", nombreFuente, 2);
         var estadoTexto = DocumentoPdfTexto.DeListaBlanca(RotulosDiagnostico.EstadosCelda, estado);
         if (estado == "NA" && motivoNa is not null && DocumentoPdfTexto.DeListaBlanca(RotulosDiagnostico.MotivosNa, motivoNa) is { } na)
@@ -156,7 +157,7 @@ internal static class AuditoriaConsultaPdfMapper
         ]).ToList();
 
         return new DocumentoPdf("Diagnóstico vehicular", "Auditoría de consulta",
-            $"{nombreFuente} · {(DocumentoPdfTexto.Presente(placa) is { } p ? $"placa {p}" : "vehículo sin placa")}", ficha,
+            $"{nombreFuente} · {(DocumentoPdfTexto.Presente(identificador) is { } p ? $"{rotuloIdentificador} {p}" : "vehículo sin identificar")}", ficha,
             [new SeccionTabla("Intentos de la consulta",
                 [new ColumnaTabla("N.º", 0.45f), new ColumnaTabla("Inicio", 1.2f), new ColumnaTabla("Duración", 0.8f), new ColumnaTabla("Resultado", 2.2f), new ColumnaTabla("Disparador", 0.9f)],
                 filas, "Sin intentos")]);
@@ -170,7 +171,15 @@ internal static class AuditoriaConsultaPdfMapper
         return $"{texto}: {DocumentoPdfTexto.DeListaBlanca(TipoError, codigo) ?? ErrorGenerico}";
     }
 
-    /// <summary>Como <c>textoDuracion</c> de la pantalla: «850 ms» o «2,5 s».</summary>
-    internal static string Duracion(long ms) =>
-        ms < 1000 ? $"{ms.ToString(CultureInfo.InvariantCulture)} ms" : $"{Math.Round(ms / 1000d, 1).ToString("0.#", CultureInfo.InvariantCulture).Replace('.', ',')} s";
+    /// <summary>
+    /// Como <c>textoDuracion</c> de la pantalla (<c>toLocaleString("es-CO", { maximumFractionDigits: 1 })</c>): «850 ms», «2,3 s» (redondeo
+    /// hacia afuera, como el navegador) y punto de miles («1.234,6 s»).
+    /// </summary>
+    internal static string Duracion(long ms)
+    {
+        if (ms < 1000)
+            return $"{ms.ToString(CultureInfo.InvariantCulture)} ms";
+        var invariante = Math.Round(ms / 1000m, 1, MidpointRounding.AwayFromZero).ToString("#,0.#", CultureInfo.InvariantCulture);
+        return string.Concat(invariante.Select(c => c switch { ',' => '.', '.' => ',', _ => c })) + " s";
+    }
 }
