@@ -45,7 +45,9 @@ function esSinPermisoSinTexto(e: unknown): boolean {
   if (typeof e !== 'object' || e === null || (e as { status?: unknown }).status !== 403) return false;
   const cuerpo = ((e as { body?: unknown }).body ?? (e as { problem?: unknown }).problem) as Record<string, unknown> | null | undefined;
   const tieneTexto = (v: unknown) => typeof v === 'string' && v.trim() !== '';
-  return !(cuerpo && (tieneTexto(cuerpo.detail) || tieneTexto(cuerpo.title) || tieneTexto(cuerpo.error)));
+  // `error` cuenta solo si es una frase: ICT responde `{"error":"forbidden"}` y un código suelto no es texto para nadie.
+  const esFrase = (v: unknown) => tieneTexto(v) && /\s/.test((v as string).trim());
+  return !(cuerpo && (tieneTexto(cuerpo.detail) || tieneTexto(cuerpo.title) || esFrase(cuerpo.error)));
 }
 
 export function BotonDescargarPdf({

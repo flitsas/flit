@@ -370,3 +370,13 @@ describe("Detalle del pretrámite ICT — PDF (Feature B, oleada 4)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("está fuera de tu alcance");
   });
 });
+
+describe("Detalle del pretrámite ICT — 403 de ICT sin texto (S1, oleada 4)", () => {
+  it("`{error:\"forbidden\"}` es un código, no un texto: el botón dice que falta permiso", async () => {
+    const { ApiError } = await import("@/lib/api/types");
+    pdfIct.descargarTramiteIctPdf.mockRejectedValue(new ApiError(403, "No se pudo completar la solicitud. Inténtalo de nuevo.", { error: "forbidden" }));
+    render(<DetalleTramiteIct tramite={tramite} esAdmin={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para descargar este PDF.");
+  });
+});
