@@ -7,7 +7,7 @@ export const ADMIN_BACK_LINK_CLS =
 
 /** Botón secundario outline azul corporativo (D7). */
 export const ADMIN_BRAND_OUTLINE_BTN_CLS =
-  "inline-flex items-center gap-1.5 rounded-xl border border-[color:var(--color-flit-brand)] " +
+  "inline-flex items-center justify-center gap-1.5 rounded-xl border border-[color:var(--color-flit-brand)] " +
   "px-4 py-2 text-xs font-semibold text-[color:var(--flit-brand-ink)] " +
   "hover:bg-secondary " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2";

@@ -198,7 +198,7 @@ export function RbacAdmin() {
 
   return (
     <div
-      className="app-bg min-h-screen px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary"
+      className="app-bg min-h-screen px-4 lg:px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary"
       style={{ fontFamily: "Poppins, sans-serif" }}
     >
       {/* Header — unificado con ModuleTitle (HU #10493): botón fuera de la caja del título. */}
@@ -216,7 +216,7 @@ export function RbacAdmin() {
             activeTab === "modules" ? (
               <button
                 onClick={() => setShowCreateModule(true)}
-                className="flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white"
+                className="flex w-full items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white sm:w-auto"
                 style={{ background: "var(--gradient-action)" }}
               >
                 Nuevo módulo
@@ -227,7 +227,7 @@ export function RbacAdmin() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-border">
+      <div className="flex flex-wrap gap-1 border-b border-border">
         {RBAC_TABS.map((t) => (
           <button
             key={t.id}

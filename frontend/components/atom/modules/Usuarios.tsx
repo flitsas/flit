@@ -371,7 +371,7 @@ export function Usuarios() {
   }
 
   return (
-    <div className="app-bg min-h-screen px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary">
+    <div className="app-bg min-h-screen px-4 lg:px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary">
       <ModuleTitle
         title={COPY.A23}
         subtitle="Gestiona el acceso de tu equipo a la plataforma."
@@ -381,17 +381,17 @@ export function Usuarios() {
           // concedido veria el boton y recibiria un 403 opaco: se gatea con el mismo criterio
           // que el resto de acciones de ciclo de vida.
           tab === "usuarios" && canManageUserLifecycle ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
               {/* HU #14427: mismo gate que «Invitar usuario» (AC2: sin permiso de invitar no aparece). */}
               <button
                 type="button"
                 onClick={() => setBulkOpen(true)}
-                className="flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl border border-[#DFE5ED] bg-white text-sm font-semibold text-[#1E293B] transition hover:bg-[#EFF6FF] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:border-white/15 dark:bg-[#0B0F14] dark:text-white"
+                className="flex flex-1 items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#DFE5ED] bg-white text-sm font-semibold text-[#1E293B] transition hover:bg-[#EFF6FF] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:border-white/15 dark:bg-[#0B0F14] dark:text-white"
               >
                 <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
                 Importar Excel
               </button>
-              <button onClick={() => setOpen(true)} className="flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white" style={{ background: "var(--gradient-action)" }}>
+              <button onClick={() => setOpen(true)} className="flex flex-1 items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white" style={{ background: "var(--gradient-action)" }}>
                 Invitar usuario
               </button>
             </div>

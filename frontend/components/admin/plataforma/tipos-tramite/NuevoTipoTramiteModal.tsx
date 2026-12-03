@@ -68,7 +68,7 @@ export function NuevoTipoTramiteModal({
       aria-modal="true"
       aria-label="Nuevo tipo de trámite"
     >
-      <div className={`w-full max-w-lg overflow-hidden p-5 ${DIALOGO_PANEL_CLS}`}>
+      <div className={`w-full max-w-lg max-h-[90dvh] overflow-y-auto p-5 ${DIALOGO_PANEL_CLS}`}>
         <FranjaDialogo className="-mx-5 -mt-5 mb-1">
           <div>
             <h2 className={`text-base font-semibold ${DIALOGO_TITULO_CLS}`}>
