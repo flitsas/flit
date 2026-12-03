@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { InlineAlert } from "@flit/ui/InlineAlert";
+import { PanelModal } from "@flit/ui/PanelModal";
 import { VehicleLoader } from "@flit/ui/Loader";
 import { BOTON_REINTENTAR_CLS } from "@/components/configuracion/estilos";
 import { fechaDelDato } from "@/lib/fechas";
@@ -18,6 +19,8 @@ export interface AuditoriaDictamenProps {
   diagnosticoId: string;
   vehiculoId: string;
   empresa: string;
+  /** Feature B — cuántas versiones cargaron (el panel decide si ofrece el PDF). */
+  onVersiones?: (n: number) => void;
 }
 
 type Carga = { tipo: "cargando" } | { tipo: "error"; error: unknown } | { tipo: "listo"; versiones: VersionDictamen[] };
@@ -50,18 +53,27 @@ function ListaAlertas({ etiqueta, alertas, conAjuste }: { etiqueta: string; aler
  * HU #14584 §6.4, el menú «Acciones» del tablero cuando la sesión trae verAuditoria (la API valida el permiso). Versiones de la más nueva a la más vieja, con origen, usuario,
  * motivo, fecha, alertamientos agregados o editados, eliminados y la marca «Superado por recálculo». Cuatro estados.
  */
-export function AuditoriaDictamen({ diagnosticoId, vehiculoId, empresa }: AuditoriaDictamenProps) {
+export function AuditoriaDictamen({ diagnosticoId, vehiculoId, empresa, onVersiones }: AuditoriaDictamenProps) {
   const [carga, setCarga] = useState<Carga>({ tipo: "cargando" });
   const [intento, setIntento] = useState(0);
 
+  // El aviso al panel va por ref: el efecto de carga depende solo de qué se pide.
+  const avisar = useRef(onVersiones);
+  useEffect(() => {
+    avisar.current = onVersiones;
+  });
   useEffect(() => {
     const control = new AbortController();
     obtenerVersionesDictamen(diagnosticoId, vehiculoId, empresa, control.signal).then(
       (versiones) => {
-        if (!control.signal.aborted) setCarga({ tipo: "listo", versiones });
+        if (control.signal.aborted) return;
+        setCarga({ tipo: "listo", versiones });
+        avisar.current?.(versiones.length);
       },
       (error: unknown) => {
-        if (!control.signal.aborted) setCarga({ tipo: "error", error });
+        if (control.signal.aborted) return;
+        setCarga({ tipo: "error", error });
+        avisar.current?.(0);
       },
     );
     return () => control.abort();
@@ -92,22 +104,6 @@ export function AuditoriaDictamen({ diagnosticoId, vehiculoId, empresa }: Audito
   if (carga.versiones.length === 0) return <p className={TEXTO_SECUNDARIO_CLS}>Este vehículo aún no tiene dictamen.</p>;
 
   return (
-    <div className="flex flex-col gap-3">
-      {/* Feature B (oleada 5) — PDF de las versiones del dictamen, en una celda de tamaño reservado sobre la lista. */}
-      <div className="flex justify-end">
-        <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
-          <BotonDescargarPdf
-            aviso="izquierda"
-            objeto="de las versiones del dictamen"
-            ariaLabel="Descargar PDF de las versiones del dictamen"
-            onDescargar={async () => {
-              const { blob, filename } = await apiGetArchivo(rutaVersionesDictamenPdf(diagnosticoId, vehiculoId, empresa), "versiones-dictamen.pdf");
-              guardarBlob(blob, filename);
-              return filename;
-            }}
-          />
-        </div>
-      </div>
     <ol aria-label="Versiones del dictamen" className="flex flex-col gap-3">
       {carga.versiones.map((v) => (
         <li
@@ -147,6 +143,47 @@ export function AuditoriaDictamen({ diagnosticoId, vehiculoId, empresa }: Audito
         </li>
       ))}
     </ol>
-    </div>
+  );
+}
+
+/**
+ * Panel «Auditoría del dictamen» (backoffice y menú «Acciones» del tablero). Feature B (oleada 5) — el PDF de las
+ * versiones va en el pie del panel (MENOR 8w: antes, una fila sobre la lista dejaba ~48 px fijos); el pie sale cuando
+ * hay versiones, junto con la lista.
+ */
+export function PanelAuditoriaDictamen({
+  titulo,
+  onCerrar,
+  diagnosticoId,
+  vehiculoId,
+  empresa,
+}: AuditoriaDictamenProps & { titulo: string; onCerrar: () => void }) {
+  const [hayVersiones, setHayVersiones] = useState(false);
+  return (
+    <PanelModal
+      abierto
+      onCerrar={onCerrar}
+      titulo={titulo}
+      pie={
+        hayVersiones ? (
+          <div className="flex justify-end">
+            <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+              <BotonDescargarPdf
+                aviso="izquierda"
+                objeto="de las versiones del dictamen"
+                ariaLabel="Descargar PDF de las versiones del dictamen"
+                onDescargar={async () => {
+                  const { blob, filename } = await apiGetArchivo(rutaVersionesDictamenPdf(diagnosticoId, vehiculoId, empresa), "versiones-dictamen.pdf");
+                  guardarBlob(blob, filename);
+                  return filename;
+                }}
+              />
+            </div>
+          </div>
+        ) : undefined
+      }
+    >
+      <AuditoriaDictamen diagnosticoId={diagnosticoId} vehiculoId={vehiculoId} empresa={empresa} onVersiones={(n) => setHayVersiones(n > 0)} />
+    </PanelModal>
   );
 }

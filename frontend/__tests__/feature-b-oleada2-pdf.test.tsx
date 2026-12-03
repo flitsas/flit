@@ -81,12 +81,14 @@ describe("Auditoría de un usuario", () => {
 describe("Historial de configuración de una compañía", () => {
   const PAGINA = { data: [{ entityName: "x", fieldName: "generate_improntas", oldValue: "false", newValue: "true", changedBy: "a", changedAt: "2026-03-01T09:00:00Z" }], totalCount: 1, page: 1, pageSize: 10 };
 
-  it("el botón va en la barra de filtros y manda la compañía (y la cabeza de red) con los filtros de servidor", async () => {
+  it("el botón va en la fila bajo la barra de filtros (no le quita ancho al buscador) y manda la compañía (y la cabeza de red) con los filtros de servidor", async () => {
     m.fetchAuditLog.mockResolvedValue(PAGINA);
     m.descargarAuditLogPdf.mockResolvedValue(pdf("auditoria-compania-t1.pdf"));
     render(<AuditLogPanel tenantId="t1" networkHeadId="h9" />);
     const b = await screen.findByRole("button", { name: /descargar pdf/i });
-    expect(within(screen.getByRole("search", { name: /filtros del historial/i })).getByRole("button", { name: /descargar pdf/i })).toBe(b);
+    const barra = screen.getByRole("search", { name: /filtros del historial/i });
+    expect(within(barra).queryByRole("button", { name: /descargar pdf/i })).toBeNull(); // MENOR 8a
+    expect(barra.nextElementSibling).toContainElement(b);
     expect(enCelda(b)).not.toBeNull();
     await userEvent.click(b);
     expect(await screen.findByText("Descarga iniciada: auditoria-compania-t1.pdf")).toBeInTheDocument();
@@ -104,12 +106,12 @@ describe("Historial de configuración de una compañía", () => {
 describe("Auditoría de permisos", () => {
   const registro = { id: "a1", tenantId: "t1", tenantName: "Uno", actorUserId: "u2", actorName: "Beto", actorEmail: "b@x.co", targetUserId: "u1", targetName: "Ana", targetEmail: "a@x.co", productCode: "tramites", moduleCode: "tramites", permissionSlug: "tramites.create", action: "GRANT", outcome: "OK", reasonCode: null, valueBefore: null, valueAfter: "allow", batchId: null, createdAt: "2026-10-19T19:05:00Z" };
 
-  it("la celda está montada desde el principio; el botón sale con los datos y manda los filtros activos", async () => {
+  it("sin datos no hay fila del botón (MENOR 8k); con los datos sale y manda los filtros activos", async () => {
     let soltar: () => void = () => {};
     m.listPermissionAudit.mockReturnValueOnce(new Promise((r) => (soltar = () => r({ items: [registro], total: 1, page: 1, pageSize: 10 }))));
     m.descargarPermissionAuditPdf.mockResolvedValue(pdf("auditoria-permisos-u1.pdf"));
     render(<PermissionAuditView mode="superadmin" users={[]} initialUserId="u1" />);
-    expect(screen.getByTestId("permission-audit-pdf")).toBeInTheDocument();
+    expect(screen.queryByTestId("permission-audit-pdf")).toBeNull();
     expect(boton()).toBeNull();
     soltar();
     await userEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
@@ -203,3 +205,21 @@ describe("mensajeDeError — orden compartido por todas las descargas (downloadF
     expect(mensajeDeError({ detail: "Texto del detail.", error: "Otra frase." })).toBe("Texto del detail.");
   });
 });
+
+describe("Compañía — «Limpiar filtros» no encoge el buscador al aparecer (MENOR 8c)", () => {
+  it("sin filtros queda montado pero invisible y fuera del teclado; con filtros, visible y usable", async () => {
+    m.fetchAuditLog.mockResolvedValue({ data: [{ entityName: "x", fieldName: "generate_improntas", oldValue: "false", newValue: "true", changedBy: "a", changedAt: "2026-03-01T09:00:00Z" }], totalCount: 1, page: 1, pageSize: 10 });
+    render(<AuditLogPanel tenantId="t1" />);
+    await screen.findByRole("button", { name: /descargar pdf/i });
+    expect(screen.queryByRole("button", { name: "Limpiar filtros" })).toBeNull();
+    const oculto = screen.getByText("Limpiar filtros").closest("button")!;
+    expect(oculto).toHaveAttribute("tabindex", "-1");
+    expect(oculto.className).toMatch(/lg:invisible/);
+    await userEvent.type(screen.getByLabelText(/buscar en el historial/i), "impr");
+    const visible = screen.getByRole("button", { name: "Limpiar filtros" });
+    expect(visible.className).not.toMatch(/invisible/);
+    await userEvent.click(visible);
+    expect(screen.getByLabelText(/buscar en el historial/i)).toHaveValue("");
+  });
+});
+

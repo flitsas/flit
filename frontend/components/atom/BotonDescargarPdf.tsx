@@ -45,7 +45,9 @@ function esSinPermisoSinTexto(e: unknown): boolean {
   if (typeof e !== 'object' || e === null || (e as { status?: unknown }).status !== 403) return false;
   const cuerpo = ((e as { body?: unknown }).body ?? (e as { problem?: unknown }).problem) as Record<string, unknown> | null | undefined;
   const tieneTexto = (v: unknown) => typeof v === 'string' && v.trim() !== '';
-  return !(cuerpo && (tieneTexto(cuerpo.detail) || tieneTexto(cuerpo.title) || tieneTexto(cuerpo.error)));
+  // `error` cuenta solo si es una frase: ICT responde `{"error":"forbidden"}` y un código suelto no es texto para nadie.
+  const esFrase = (v: unknown) => tieneTexto(v) && /\s/.test((v as string).trim());
+  return !(cuerpo && (tieneTexto(cuerpo.detail) || tieneTexto(cuerpo.title) || esFrase(cuerpo.error)));
 }
 
 export function BotonDescargarPdf({
@@ -152,7 +154,15 @@ export function BotonDescargarPdf({
         </p>
       ) : null}
       {estado === 'ok' && mensaje ? (
-        <p className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs`} style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
+        // En móvil, un nombre de archivo muy largo partiría en más líneas de las reservadas: el aviso de éxito se recorta a 3
+        // líneas en pantalla; el texto entero sigue en `title` y en la región viva.
+        <p
+          className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs max-sm:line-clamp-3`}
+          style={{ color: 'var(--flit-success-ink)' }}
+          role="status"
+          aria-live="polite"
+          title={mensaje}
+        >
           {mensaje}
         </p>
       ) : null}

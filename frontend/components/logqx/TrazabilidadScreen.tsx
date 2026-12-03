@@ -113,7 +113,8 @@ export function TrazabilidadScreen({
             {/* Cabecera fija: la identificación no se pierde al desplazar la línea de tiempo. */}
             <header className="sticky top-0 z-30 mb-4 rounded-2xl border border-border bg-card">
               <div className="flex flex-wrap items-start gap-5 px-5 py-4">
-                <div className="min-w-[300px] flex-1">
+                {/* MENOR 4: el mínimo de 300 px no puede pasar del ancho de la cabecera (a 360 la línea se salía por la derecha). */}
+                <div className="min-w-[min(300px,100%)] flex-1">
                   <h1 className="font-mono text-[19px] font-bold tracking-tight">
                     {r.referenceNumber}
                   </h1>

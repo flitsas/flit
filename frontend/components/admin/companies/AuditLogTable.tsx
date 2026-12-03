@@ -198,22 +198,31 @@ export function AuditLogTable({
           placeholder="Buscar cambio, valor u operador"
           className="h-9 flex-1"
         />
-        {filtersActive ? (
-          <button
-            type="button"
-            onClick={clearFilters}
-            className={buttonClass({ variant: "secondary", size: "sm" })}
-          >
-            Limpiar filtros
-          </button>
-        ) : null}
-        {acciones ? (
+        {/* MENOR 8c: desde lg, «Limpiar filtros» queda montado (invisible y fuera del orden de tabulación) sin filtros, para
+            que el buscador no se encoja al aparecer. Por debajo de lg se monta solo con filtros, como antes: reservarlo ahí
+            dejaba el buscador en ~150 px en reposo. */}
+        <button
+          type="button"
+          onClick={clearFilters}
+          className={`${buttonClass({ variant: "secondary", size: "sm" })} ${filtersActive ? "" : "max-lg:hidden lg:invisible"}`}
+          aria-hidden={filtersActive ? undefined : true}
+          tabIndex={filtersActive ? undefined : -1}
+        >
+          Limpiar filtros
+        </button>
+      </div>
+      {/* MENOR 8a: el botón del PDF (y su aviso) va en la fila bajo la barra, junto al resumen de los filtros de esta página,
+          y no le quita ancho al buscador. La fila existe siempre que haya acciones: el resumen ya no empuja la tabla. */}
+      {acciones ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <p role="status" className="min-w-0 flex-1 text-xs opacity-70">
+            {filtersActive ? `Los filtros se aplican a los ${entries.length} registros de esta página (${rows.length} coinciden).` : ""}
+          </p>
           <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
             {typeof acciones === "function" ? acciones({ filtrosRapidosActivos: filtersActive }) : acciones}
           </div>
-        ) : null}
-      </div>
-      {filtersActive ? (
+        </div>
+      ) : filtersActive ? (
         <p role="status" className="text-xs opacity-70">
           Los filtros se aplican a los {entries.length} registros de esta página ({rows.length} coinciden).
         </p>

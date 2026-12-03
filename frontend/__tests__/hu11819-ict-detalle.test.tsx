@@ -355,8 +355,10 @@ describe("Detalle del pretrámite ICT — PDF (Feature B, oleada 4)", () => {
     pdfIct.descargarTramiteIctPdf.mockResolvedValue({ blob: new Blob(["%PDF"]), filename: "tramite-ict-10461.pdf" });
     render(<DetalleTramiteIct tramite={tramite} esAdmin={false} />);
     const b = screen.getByRole("button", { name: "Descargar PDF del trámite 10461" });
-    expect(b.closest('[class*="min-h-[4.75rem]"]')).not.toBeNull();
-    expect(screen.getByRole("tablist").parentElement).toBe(b.closest('[class*="min-h-[4.75rem]"]')!.parentElement!.parentElement);
+    // MENOR 8m: celda con el aviso AL LADO (sm:w-[29.5rem]), en la misma fila que las pestañas.
+    const celda = b.closest('[class*="sm:w-[29.5rem]"]');
+    expect(celda).not.toBeNull();
+    expect(screen.getByRole("tablist").parentElement).toBe(celda!.parentElement);
     fireEvent.click(b);
     expect(await screen.findByText("Descarga iniciada: tramite-ict-10461.pdf")).toBeInTheDocument();
     expect(pdfIct.descargarTramiteIctPdf).toHaveBeenCalledWith(10461);
@@ -368,5 +370,15 @@ describe("Detalle del pretrámite ICT — PDF (Feature B, oleada 4)", () => {
     render(<DetalleTramiteIct tramite={tramite} esAdmin={false} />);
     fireEvent.click(screen.getByRole("button", { name: /descargar pdf/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("está fuera de tu alcance");
+  });
+});
+
+describe("Detalle del pretrámite ICT — 403 de ICT sin texto (S1, oleada 4)", () => {
+  it("`{error:\"forbidden\"}` es un código, no un texto: el botón dice que falta permiso", async () => {
+    const { ApiError } = await import("@/lib/api/types");
+    pdfIct.descargarTramiteIctPdf.mockRejectedValue(new ApiError(403, "No se pudo completar la solicitud. Inténtalo de nuevo.", { error: "forbidden" }));
+    render(<DetalleTramiteIct tramite={tramite} esAdmin={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para descargar este PDF.");
   });
 });

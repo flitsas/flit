@@ -213,11 +213,12 @@ export function PermissionAuditView({ mode, users, initialUserId }: PermissionAu
         />
       </div>
 
-      {/* Feature B — PDF con EXACTAMENTE los filtros activos (todas las páginas). La celda queda siempre montada con su
-          tamaño reservado: el botón aparece con los datos cargados y nada se mueve al recargar ni al salir el aviso. */}
-      <div className="flex justify-end">
-        <div className={CELDA_BOTON_PDF_AL_LADO_CLS} data-testid="permission-audit-pdf">
-          {data ? (
+      {/* Feature B — PDF con EXACTAMENTE los filtros activos (todas las páginas). La fila sale junto con los datos (MENOR
+          8k: sin datos no deja una fila vacía): mientras carga, el cargador es un velo y debajo no hay nada que se mueva;
+          con los datos, la fila y la tabla aparecen a la vez. La celda reserva el tamaño del aviso: el aviso no mueve nada. */}
+      {data ? (
+        <div className="flex justify-end">
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS} data-testid="permission-audit-pdf">
             <BotonDescargarPdf
               aviso="izquierda"
               objeto="de la auditoría de permisos"
@@ -232,9 +233,9 @@ export function PermissionAuditView({ mode, users, initialUserId }: PermissionAu
                 return filename;
               }}
             />
-          ) : null}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {loading && <CarLoaderModal label="Cargando auditoría de permisos…" />}
 

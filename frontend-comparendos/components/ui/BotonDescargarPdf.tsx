@@ -55,7 +55,12 @@ export function BotonDescargarPdf({
     };
   }, []);
 
+  // Mientras genera, la espera es la del kit (`cargando` de @flit/ui/Button: gris, girador, aria-disabled sin soltar el
+  // foco y clic ignorado), como en Trámites. Esta guarda cubre además el instante antes de que el estado se pinte (doble clic).
+  const enCurso = useRef(false);
   const descargar = async () => {
+    if (enCurso.current) return;
+    enCurso.current = true;
     setEstado("generando");
     setMensaje(null);
     try {
@@ -67,6 +72,8 @@ export function BotonDescargarPdf({
       if (!vivo.current) return;
       setMensaje(esErrorDeRed(e) ? sinConexion(objeto) : e instanceof Error && e.message ? e.message : generico(objeto));
       setEstado("error");
+    } finally {
+      enCurso.current = false;
     }
   };
 
@@ -81,8 +88,9 @@ export function BotonDescargarPdf({
           : "ml-auto flex min-w-0 max-w-full flex-col items-end gap-1.5"
       }
     >
-      <Button variant="navy" size="sm" onClick={() => void descargar()} disabled={generando} aria-busy={generando} aria-label={ariaLabel} className="shrink-0 rounded-full">
-        <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />
+      <Button variant="navy" size="sm" onClick={() => void descargar()} cargando={generando} aria-label={ariaLabel} className="shrink-0 rounded-full">
+        {/* Con `cargando` el kit pone su girador delante del texto: sin la nube, para no mostrar dos íconos. */}
+        {generando ? null : <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />}
         {etiqueta}
       </Button>
       {generando ? (
@@ -94,7 +102,15 @@ export function BotonDescargarPdf({
         </div>
       ) : null}
       {estado === "ok" && mensaje ? (
-        <p className={`${anchoAviso} break-words text-right text-xs`} style={{ color: "var(--flit-success-ink)" }} role="status" aria-live="polite">
+        // En móvil, un nombre de archivo muy largo partiría en más líneas de las reservadas: el aviso de éxito se recorta a 3
+        // líneas en pantalla; el texto entero sigue en `title` y en la región viva.
+        <p
+          className={`${anchoAviso} break-words text-right text-xs max-sm:line-clamp-3`}
+          style={{ color: "var(--flit-success-ink)" }}
+          role="status"
+          aria-live="polite"
+          title={mensaje}
+        >
           {mensaje}
         </p>
       ) : null}

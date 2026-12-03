@@ -222,7 +222,7 @@ export function DetalleAprovisionamiento({ tenantId }: { tenantId: string }) {
               objeto="del aprovisionamiento"
               ariaLabel="Descargar PDF del aprovisionamiento de la compañía"
               onDescargar={async () => {
-                const { blob, filename } = await apiGetArchivo(RUTAS_BACKOFFICE.aprovisionamientoPdf(tenantId), "aprovisionamiento.pdf");
+                const { blob, filename } = await apiGetArchivo(RUTAS_BACKOFFICE.aprovisionamientoPdf(tenantId), `aprovisionamiento-${tenantId.slice(0, 8)}.pdf`);
                 guardarBlob(blob, filename);
                 return filename;
               }}

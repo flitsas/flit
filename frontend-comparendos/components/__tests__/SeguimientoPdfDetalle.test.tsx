@@ -109,13 +109,17 @@ describe("PDF del seguimiento en la línea de tiempo del detalle", () => {
     expect(await screen.findByRole("alert")).not.toHaveTextContent(/no hay conexión/);
   });
 
-  it("mientras genera: «Generando PDF del seguimiento…» y el botón deshabilitado", async () => {
+  it("mientras genera: «Generando PDF del seguimiento…», la espera del kit y un segundo clic no pide otro PDF", async () => {
     let resolver: () => void = () => {};
     apiGetArchivo.mockReturnValue(new Promise((r) => (resolver = () => r({ blob: new Blob(["x"]), filename: "s.pdf" }))));
     montar();
-    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    const boton = await screen.findByRole("button", { name: /descargar pdf/i });
+    fireEvent.click(boton);
+    fireEvent.click(boton); // doble clic: la guarda `enCurso` lo ignora
     expect(screen.getByText("Generando PDF del seguimiento…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /descargar pdf/i })).toBeDisabled();
+    // `cargando` del kit: aria-disabled sin soltar el foco (como en Trámites), no `disabled`.
+    expect(screen.getByRole("button", { name: /descargar pdf/i })).toHaveAttribute("aria-disabled", "true");
+    expect(apiGetArchivo).toHaveBeenCalledTimes(1);
     resolver();
     expect(await screen.findByText("Descarga iniciada: s.pdf")).toBeInTheDocument();
   });

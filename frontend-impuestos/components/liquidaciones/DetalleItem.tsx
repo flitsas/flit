@@ -205,7 +205,7 @@ function HistorialIntentos({
             objeto="del historial de intentos"
             ariaLabel="Descargar PDF del historial de intentos"
             onDescargar={async () => {
-              const { blob, filename } = await apiGetArchivo(RUTAS_LIQUIDACIONES.intentosPdf(liquidacionId, itemId), "historial-intentos.pdf", { empresa });
+              const { blob, filename } = await apiGetArchivo(RUTAS_LIQUIDACIONES.intentosPdf(liquidacionId, itemId), `historial-intentos-${liquidacionId.slice(0, 8)}.pdf`, { empresa });
               guardarBlob(blob, filename);
               return filename;
             }}

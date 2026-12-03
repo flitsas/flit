@@ -73,7 +73,7 @@ export function BotonDescargarPdf({
   };
 
   const generando = estado === "generando";
-  const aviso = "min-w-0 max-w-[18rem] break-words text-right text-xs max-sm:line-clamp-3";
+  const aviso = "min-w-0 max-w-[18rem] break-words text-right text-xs";
   return (
     <div className="ml-auto flex min-w-0 max-w-full flex-row-reverse items-center gap-3 self-stretch max-sm:flex-col max-sm:items-end max-sm:gap-1.5">
       <button
@@ -94,7 +94,7 @@ export function BotonDescargarPdf({
         </p>
       ) : null}
       {estado === "ok" && mensaje ? (
-        <p role="status" aria-live="polite" className={`${aviso} text-success`} title={mensaje}>
+        <p role="status" aria-live="polite" className={`${aviso} text-success max-sm:line-clamp-3`} title={mensaje}>
           {mensaje}
         </p>
       ) : null}
