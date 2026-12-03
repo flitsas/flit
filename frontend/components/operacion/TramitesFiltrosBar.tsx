@@ -429,7 +429,7 @@ function FiltroEspecificoPopover({
                         type="button"
                         onClick={() => quitar(c.fieldId)}
                         aria-label={`Quitar filtro ${c.fieldId}`}
-                        className="rounded-full px-1.5 text-sm leading-none opacity-60 hover:opacity-100"
+                        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm leading-none opacity-60 hover:opacity-100"
                       >
                         ×
                       </button>
@@ -695,7 +695,7 @@ export function FiltrosChipsTira({ periodo, onQuitarPeriodo, chips, onQuitarChip
             type="button"
             onClick={onQuitarPeriodo}
             aria-label="Quitar filtro de periodo"
-            className="rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
             <X className="h-3 w-3" aria-hidden="true" />
           </button>
@@ -711,7 +711,7 @@ export function FiltrosChipsTira({ periodo, onQuitarPeriodo, chips, onQuitarChip
             type="button"
             onClick={() => onQuitarChip(chip.key)}
             aria-label={`Quitar filtro ${chip.label}`}
-            className="rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
             <X className="h-3 w-3" aria-hidden="true" />
           </button>
@@ -721,7 +721,7 @@ export function FiltrosChipsTira({ periodo, onQuitarPeriodo, chips, onQuitarChip
         <button
           type="button"
           onClick={onLimpiarTodo}
-          className="rounded-full px-2 py-1 text-xs font-semibold text-muted-foreground underline-offset-2 transition hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+          className="min-h-6 rounded-full px-2 py-1 text-xs font-semibold text-muted-foreground underline-offset-2 transition hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
         >
           Limpiar todo
         </button>

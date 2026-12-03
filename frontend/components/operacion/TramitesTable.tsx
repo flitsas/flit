@@ -2261,11 +2261,11 @@ function TableBody({
     // Scroll normal de página: la tabla crece con su contenido y solo scrollea en horizontal
     // cuando las columnas visibles no caben a lo ancho. La píldora de conteo que iba aquí se
     // fundió con "Mostrando X de Y" de `PageNav` — un solo lugar para el recuento.
-    <div className={`flex flex-col ${TABLA_TARJETA_640_CLS}`}>
+    <div className={`flex flex-col ${TABLA_TARJETA_640_CLS} min-[641px]:max-[1023px]:rounded-none min-[641px]:max-[1023px]:border-0 min-[641px]:max-[1023px]:bg-transparent min-[641px]:max-[1023px]:p-0 min-[641px]:max-[1023px]:shadow-none`}>
       <div className="overflow-x-auto">
         <table
           aria-label="Trámites en curso"
-          className="di-tabla-tarjetas"
+          className="di-tabla-tarjetas di-tabla-tarjetas--tableta"
           style={{
             // `width: 100%` + `minWidth`: la tabla ocupa SIEMPRE el ancho del contenedor y los
             // porcentajes del `<colgroup>` reparten ese ancho entre las columnas visibles. Sin el
@@ -2487,7 +2487,7 @@ function ActorCell({
           ? `Ocultar los propietarios de ${rotulo}`
           : `Ver los ${copropietarios.length} propietarios de ${rotulo} y su firma`
       }
-      className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-flit-brand/40 px-2 py-0.5 text-[11px] font-semibold text-flit-brand transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-white/90"
+      className="mt-0.5 inline-flex min-h-6 items-center gap-1 rounded-full border border-flit-brand/40 px-2 py-0.5 text-[11px] font-semibold text-flit-brand transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-white/90"
     >
       <ChevronDown
         className={`h-3 w-3 transition-transform ${desplegado ? 'rotate-180' : ''}`}
@@ -2909,7 +2909,7 @@ function TramiteRow({
                 : `Marcar como prioritario el trámite ${item.referenceNumber}`
             }
             title={item.prioritario ? 'Prioritario — clic para quitar' : 'Marcar como prioritario'}
-            className="shrink-0 rounded-md p-0.5 transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+            className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-md p-0.5 transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
           >
             <Star
               className="h-4 w-4"
@@ -3166,7 +3166,7 @@ function TramiteRow({
               aria-haspopup="dialog"
               aria-label={`Ver detalle de rechazo / subsanación de ${item.referenceNumber}`}
               title="Ver motivo del OT y subsanación"
-              className="rounded-md p-0.5 transition hover:bg-[var(--badge-danger-bg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
+              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md p-0.5 transition hover:bg-[var(--badge-danger-bg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
             >
               <AlertCircle
                 className="h-3.5 w-3.5"

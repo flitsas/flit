@@ -113,7 +113,7 @@ function VisorCard({
     <section aria-label={title} className={WIZARD_CARD}>
       <div className="mb-3 flex items-center gap-2">
         <span className="h-4 w-1 shrink-0 rounded-full" style={{ background: BLUE }} aria-hidden="true" />
-        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
           <h3 className="text-[15px] font-bold leading-snug" style={{ color: INK_BLUE }}>
             {title}
           </h3>
