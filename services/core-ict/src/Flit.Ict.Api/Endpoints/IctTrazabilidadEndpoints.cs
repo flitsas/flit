@@ -1,5 +1,6 @@
 using System.Globalization;
 using Flit.Ict.Api.Authorization;
+using Flit.Ict.Api.Pdf;
 using Flit.Ict.Domain.Trazabilidad;
 
 namespace Flit.Ict.Api.Endpoints;
@@ -125,6 +126,51 @@ public static class IctTrazabilidadEndpoints
             return consultas is null
                 ? Results.Json(new { error = "not_found" }, statusCode: StatusCodes.Status404NotFound)
                 : Results.Ok(consultas);
+        });
+
+        // Feature B (Oleada 4) — PDF del trámite: MISMO acceso (ict.trazabilidad.read + tenant del token, o Super Admin) y las MISMAS
+        // dos lecturas que /recorrido y /consultas-fuente. Sin /log, sin /datos/revelar y sin la respuesta de la fuente. Si cualquiera
+        // de las dos responde null → 404 H-2 (igual que la pantalla: no se distingue inexistente de ajeno). Fallo → 500 H-1.
+        group.MapGet("/tramites/{numero:long}/pdf", async (
+            HttpContext context,
+            IRecorridoTramiteQuery recorridos,
+            IConsultasFuenteQuery consultas,
+            IDocumentoPdfGenerador generador,
+            ILoggerFactory loggers,
+            long numero,
+            CancellationToken ct) =>
+        {
+            var access = PlatformAccessReader.Read(context);
+            if (!access.HasIctTrazabilidadAccess)
+            {
+                return Results.Json(new { error = "forbidden" }, statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            context.Response.Headers.CacheControl = "no-store";
+            var tenant = access.IsSuperAdmin ? null : access.TenantId;
+            try
+            {
+                var recorrido = await recorridos.ConsultarAsync(numero, tenant, ct);
+                var lista = recorrido is null ? null : await consultas.ConsultarAsync(numero, tenant, ct);
+                if (recorrido is null || lista is null)
+                {
+                    return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not Found", detail: TramitePdfMensajes.Fuera);
+                }
+
+                if (lista.Count > TramitePdfMensajes.TopeFilas)
+                {
+                    throw new InvalidOperationException("La lista supera el tope del PDF.");
+                }
+
+                var pdf = generador.Generar(TramiteIctPdfMapper.Mapear(recorrido, lista), DateTimeOffset.UtcNow);
+                return Results.File(pdf, "application/pdf", $"{TramitePdfMensajes.NombreSeguro(TramiteIctPdfMapper.NombreArchivo(numero))}.pdf");
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Sin datos del trámite en el log: solo el tipo de la excepción.
+                TramitePdfMensajes.LogFallo(loggers.CreateLogger("TramiteIctPdf"), ex.GetType().Name);
+                return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Internal Server Error", detail: TramitePdfMensajes.Fallo);
+            }
         });
 
         // HU #11819 — datos recibidos, agrupados por secciones de negocio.
