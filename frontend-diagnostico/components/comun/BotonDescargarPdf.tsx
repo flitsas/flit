@@ -155,7 +155,15 @@ export function BotonDescargarPdf({
         </p>
       ) : null}
       {estado === 'ok' && mensaje ? (
-        <p className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs`} style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
+        // En móvil, un nombre de archivo muy largo partía en 4 líneas y crecía la celda reservada (3): se recorta a 3 líneas
+        // en pantalla; el texto entero sigue en `title` y en la región viva.
+        <p
+          className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs max-sm:line-clamp-3`}
+          style={{ color: 'var(--flit-success-ink)' }}
+          role="status"
+          aria-live="polite"
+          title={mensaje}
+        >
           {mensaje}
         </p>
       ) : null}
