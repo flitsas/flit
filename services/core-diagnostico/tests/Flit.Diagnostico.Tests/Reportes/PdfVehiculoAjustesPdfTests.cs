@@ -26,8 +26,7 @@ public sealed class PdfVehiculoAjustesPdfTests
 
     private static readonly Guid Id = Guid.Parse("01a1d04b-3a74-74ad-a6c4-4a8fbb008981");
 
-    private static readonly string[] FilasQuitadas =
-        ["Nombre del lote", "Express TST319", "Tipo de análisis", "Diagnóstico Simple", "Fecha y hora de creación", "Creado por"];
+    private static readonly string[] FilasQuitadas = ["Fecha y hora de creación", "Creado por"];
 
     private static readonly string[] ColumnasLicencias =
         ["Número", "Categoría", "Estado", "Vencimiento", "Expedición", "Organismo", "Restricciones", "Suspensión"];
@@ -57,8 +56,8 @@ public sealed class PdfVehiculoAjustesPdfTests
     {
         var texto = PdfDePrueba.Texto(PdfVehiculo.Generar(Contenido(), GeneradoEn));
 
-        PdfDePrueba.Tiene(texto, "Placa: TST319 Fecha y hora de generación: 12/11/2026 12:09:49 DATOS DEL VEHÍCULO")
-            .Should().BeTrue($"la cabecera termina en la fecha de generación: {texto}");
+        PdfDePrueba.Tiene(texto, "Nombre del lote: Express TST319 Tipo de análisis: Diagnóstico Simple Empresa: Empresa Demo FLIT Usuario: Usuario Demo Placa: TST319 Fecha y hora de generación: 12/11/2026 12:09:49 DATOS DEL VEHÍCULO")
+            .Should().BeTrue($"la cabecera lleva lote, modo, empresa, usuario, placa y fecha: {texto}");
         texto.Should().NotContainAny([.. FilasQuitadas.Select(PdfDePrueba.Plano)]);
     }
 

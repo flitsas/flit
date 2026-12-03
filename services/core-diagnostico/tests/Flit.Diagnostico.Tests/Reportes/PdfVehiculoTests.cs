@@ -63,13 +63,12 @@ public sealed class PdfVehiculoTests
 
     private static readonly DateTimeOffset Dato = new(2026, 10, 22, 15, 0, 0, TimeSpan.Zero);
 
-    /// <summary>Datos que la cabecera dejó de pintar (ajustes 2026-11-18): lote, fecha de creación y tipo de análisis.</summary>
-    private static readonly string[] CabeceraRetirada = ["Flota octubre", "22/10/2026 14:30", "Diagnóstico Simple"];
+    /// <summary>La fecha de creación del lote no se pinta; el nombre y el tipo de análisis sí.</summary>
+    private static readonly string[] CabeceraRetirada = ["22/10/2026 14:30"];
 
-    // AC1 (F07-C1, F07-C2, Q4) — lote Simple con un vehículo terminado: el texto trae el ID, la placa y la fecha de generación, y
-    // la nota del pie nombra al creador de Identidad y la empresa del claim; desde los ajustes del 2026-11-18 la cabecera ya no
-    // pinta el lote, el tipo de análisis ni la fecha de creación. Adjunto diagnostico-{8}-{placa}.pdf sin caché; el membrete y
-    // Poppins son copia fiel de la marca de core-api.
+    // AC1 (F07-C1, F07-C2, Q4) — lote Simple con un vehículo terminado: el texto trae el ID, el lote, el tipo de análisis, la
+    // placa y la fecha de generación, y la nota del pie nombra al creador y la empresa. La fecha de creación del lote no se pinta.
+    // Adjunto diagnostico-{8}-{placa}.pdf sin caché; el membrete y Poppins son copia fiel de la marca de core-api.
     [Fact]
     public async Task Encabezado_trae_id_placa_y_fecha_de_generacion_y_la_nota_al_usuario_y_la_empresa()
     {
@@ -95,7 +94,7 @@ public sealed class PdfVehiculoTests
         var texto = await PdfDePrueba.TextoAsync(respuesta, ct);
         foreach (var esperado in new[]
                  {
-                     lote.Id.ToString(), "Ana Prueba", "Empresa de prueba", "TST301",
+                     lote.Id.ToString(), "Ana Prueba", "Empresa de prueba", "TST301", "Flota octubre", "Diagnóstico Simple",
                      "Página 1/", "Fecha y hora de generación", "Certificado de Diagnóstico",
                  })
             PdfDePrueba.Tiene(texto, esperado).Should().BeTrue($"el texto del PDF trae «{esperado}»: {texto}");
@@ -280,10 +279,9 @@ public sealed class PdfVehiculoTests
             texto.Should().NotContainEquivalentOf(prohibido);
     }
 
-    // AC6 (F07-C10) — el propietario con documento terminado en 5678 sale «****5678» y nunca completo; el locatario declarado con
-    // su rótulo.
+    // El documento de persona sale enmascarado (**** y cuatro últimos); el locatario declarado conserva su rótulo.
     [Fact]
-    public async Task Documento_sale_completo()
+    public async Task Documento_sale_enmascarado()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var api = await ListadoDePrueba.ArrancarAsync(new UsuariosIdentidadDePrueba());
@@ -303,10 +301,10 @@ public sealed class PdfVehiculoTests
 
         var texto = await PdfDePrueba.TextoOkAsync(api, PdfDePrueba.Token(api, empresa.Id), lote.Id, vehiculo, ct);
 
-        PdfDePrueba.Tiene(texto, "10005678").Should().BeTrue(texto);
-        PdfDePrueba.Tiene(texto, "20001234").Should().BeTrue(texto);
+        PdfDePrueba.Tiene(texto, "****5678").Should().BeTrue(texto);
+        PdfDePrueba.Tiene(texto, "****1234").Should().BeTrue(texto);
         PdfDePrueba.Tiene(texto, PersonaReporte.Declarado).Should().BeTrue("el locatario lo declaró el cliente");
-        texto.Should().NotContainAny(["****5678", "****1234"], "el PDF muestra el número completo");
+        texto.Should().NotContainAny(["10005678", "20001234"], "el PDF no muestra el número completo");
     }
 
     // AC5 (F07-C8) — pedido dos veces sin cambios: los mismos bytes, una sola evidencia y sin regenerar.
