@@ -25,6 +25,10 @@ public interface IIdentityDb
 
     DbSet<UserTempSuspension> UserTempSuspensions { get; }
 
+    DbSet<SessionActivity> SessionActivities { get; }
+
+    DbSet<SessionPolicySetting> SessionPolicySettings { get; }
+
     DbSet<SecurityModule> SecurityModules { get; }
 
     DbSet<RbacAction> RbacActions { get; }

@@ -14008,6 +14008,91 @@ paths:
         "401": { description: "No autenticado." }
         "404": { description: "Trámite no encontrado (o de otro tenant)." }
 
+  /api/v1/me/session/heartbeat:
+    post:
+      tags: [Session]
+      operationId: PostSessionHeartbeat
+      summary: Latido de actividad (HU #14830, ADR-0097 B1)
+      security:
+        - bearerAuth: []
+      description: >
+        Única llamada que actualiza last_activity_at. El sid sale del token (oi_au_id); si el body trae sid debe
+        coincidir. Máximo 1 escritura por minuto por sid; dentro del minuto responde 204 sin escribir.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sid: { type: string, nullable: true }
+      responses:
+        "204": { description: "Latido aceptado (o limitado por frecuencia)." }
+        "401": { description: "No autenticado." }
+        "403": { description: "El sid no corresponde al token." }
+        "409": { description: "El token no trae identificador de sesión (code SESSION_ID_UNAVAILABLE, modo legacy)." }
+
+  /api/v1/me/session/status:
+    get:
+      tags: [Session]
+      operationId: GetSessionStatus
+      summary: Estado de la sesión (HU #14830, ADR-0097 C)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Tiempos en segundos leídos de la configuración global de FLIT (HU #14834); sin valor guardado, 3600 / 3300.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  serverNow: { type: string, format: date-time }
+                  lastActivityAt: { type: string, format: date-time, nullable: true }
+                  idleTimeoutSec: { type: integer, example: 3600 }
+                  warnAfterSec: { type: integer, example: 3300 }
+        "401": { description: "No autenticado." }
+
+  /api/v1/admin/plataforma/sesion:
+    get:
+      tags: [Admin · Plataforma · Sesión]
+      operationId: AdminPlataformaSesionGet
+      summary: Minutos de inactividad y de aviso de la sesión (HU #14834, ADR-0097 C)
+      description: Configuración global de FLIT. Sin valor guardado devuelve 60 y 55.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Minutos vigentes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionPolicy" }
+        "401": { description: No autenticado. }
+        "403": { description: Sin permiso (requiere SuperAdmin). }
+    put:
+      tags: [Admin · Plataforma · Sesión]
+      operationId: AdminPlataformaSesionPut
+      summary: Guardar minutos de inactividad y de aviso (HU #14834)
+      description: >
+        Enteros positivos (máximo 10080) y aviso menor que cierre; si no se cumple responde 400
+        (`minutos_invalidos` o `aviso_mayor_o_igual_que_cierre`) y no guarda nada.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionPolicy" }
+      responses:
+        "200":
+          description: Minutos guardados.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionPolicy" }
+        "400": { description: Minutos inválidos o aviso mayor o igual que el cierre. }
+        "401": { description: No autenticado. }
+        "403": { description: Sin permiso (requiere SuperAdmin). }
+
   /api/v1/me/ui-preferences/{scope}:
     parameters:
       - name: scope
@@ -17145,6 +17230,12 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
+    SessionPolicy:
+      type: object
+      required: [idleTimeoutMinutes, warnAfterMinutes]
+      properties:
+        idleTimeoutMinutes: { type: integer, minimum: 1, maximum: 10080, example: 60 }
+        warnAfterMinutes: { type: integer, minimum: 1, maximum: 10080, example: 55 }
     CajaUsuario:
       type: object
       required: [fullName, email, status]
