@@ -2365,7 +2365,20 @@ internal sealed partial class ProcedureInstanceRepository(
                 : i)
             .ToList();
 
-        return (conCompania, total);
+        // Bug #14820 — correo de quien movió cada estado, en una consulta para toda la página.
+        var idsConUsuario = items.Where(i => i.ChangedByUserId is not null).Select(i => i.ChangedByUserId!.Value).Distinct().ToList();
+        var correos = idsConUsuario.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users.AsNoTracking()
+                .Where(u => idsConUsuario.Contains(u.Id) && u.Email != null && u.Email != "")
+                .ToDictionaryAsync(u => u.Id, u => u.Email, ct);
+        var conCorreo = conCompania
+            .Select(i => i.ChangedByUserId is { } uid && correos.TryGetValue(uid, out var correo)
+                ? i with { ChangedByEmail = correo }
+                : i)
+            .ToList();
+
+        return (conCorreo, total);
     }
 
     /// <summary>
@@ -2493,6 +2506,13 @@ internal sealed partial class ProcedureInstanceRepository(
 
         var companias = await ResolveCompaniasDeUsuariosAsync(userIds, ct);
 
+        // Bug #14820 — correo de quien hizo cada cambio de dato, en una consulta para la página.
+        var correos = userIds.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Users.AsNoTracking()
+                .Where(u => userIds.Contains(u.Id) && u.Email != null && u.Email != "")
+                .ToDictionaryAsync(u => u.Id, u => u.Email, ct);
+
         var items = page
             .Select(p =>
             {
@@ -2508,7 +2528,8 @@ internal sealed partial class ProcedureInstanceRepository(
                     p.CreatedBy,
                     StatusHistoryModificacionLectura.NombreActor(p.Campo, p.CreatedBy, nombre),
                     StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
-                    p.Documento);
+                    p.Documento,
+                    ChangedByEmail: p.CreatedBy is { } uid3 && correos.TryGetValue(uid3, out var correo) ? correo : null);
             })
             .ToList();
 
