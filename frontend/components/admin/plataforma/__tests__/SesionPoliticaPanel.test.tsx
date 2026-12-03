@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/admin/Toast";
 import { SesionPoliticaPanel } from "@/components/admin/plataforma/SesionPoliticaPanel";
 import { getPoliticaSesion, putPoliticaSesion } from "@/lib/api/admin-plataforma-sesion";
 import { ApiError } from "@/lib/api/types";
@@ -14,6 +15,14 @@ vi.mock("@/lib/api/admin-plataforma-sesion", async (importOriginal) => {
 
 const getMock = vi.mocked(getPoliticaSesion);
 const putMock = vi.mocked(putPoliticaSesion);
+
+function renderPanel() {
+  return render(
+    <ToastProvider>
+      <SesionPoliticaPanel />
+    </ToastProvider>,
+  );
+}
 
 const CIERRE = "Minutos sin actividad para cerrar la sesión";
 const AVISO = "Minutos para avisar antes del cierre";
@@ -31,7 +40,7 @@ describe("SesionPoliticaPanel (HU #14835)", () => {
   });
 
   it("muestra el estado cargando y luego 60 y 55", async () => {
-    render(<SesionPoliticaPanel />);
+    renderPanel();
     expect(screen.getByTestId("sesion-loading")).toBeInTheDocument();
     expect(await screen.findByLabelText(CIERRE)).toHaveValue(60);
     expect(screen.getByLabelText(AVISO)).toHaveValue(55);
@@ -39,14 +48,14 @@ describe("SesionPoliticaPanel (HU #14835)", () => {
 
   it("estado vacío: sin valores del servidor usa 60 y 55", async () => {
     getMock.mockResolvedValue(null);
-    render(<SesionPoliticaPanel />);
+    renderPanel();
     expect(await screen.findByLabelText(CIERRE)).toHaveValue(60);
     expect(screen.getByLabelText(AVISO)).toHaveValue(55);
   });
 
   it("error de carga: muestra el motivo y permite reintentar", async () => {
     getMock.mockRejectedValueOnce(new ApiError(500, "boom"));
-    render(<SesionPoliticaPanel />);
+    renderPanel();
     expect(
       await screen.findByText("No se pudieron cargar los minutos de sesión"),
     ).toBeInTheDocument();
@@ -56,7 +65,7 @@ describe("SesionPoliticaPanel (HU #14835)", () => {
 
   it("guardar 45 y 40 llama al PUT con el cuerpo correcto y confirma", async () => {
     putMock.mockResolvedValue({ idleTimeoutMinutes: 45, warnAfterMinutes: 40 });
-    render(<SesionPoliticaPanel />);
+    renderPanel();
     await screen.findByLabelText(CIERRE);
     await escribir(CIERRE, "45");
     await escribir(AVISO, "40");
@@ -69,7 +78,7 @@ describe("SesionPoliticaPanel (HU #14835)", () => {
   });
 
   it("aviso mayor o igual que el cierre deshabilita guardar y muestra el motivo", async () => {
-    render(<SesionPoliticaPanel />);
+    renderPanel();
     await screen.findByLabelText(CIERRE);
     await escribir(AVISO, "60");
     expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
@@ -84,7 +93,7 @@ describe("SesionPoliticaPanel (HU #14835)", () => {
         message: "Los minutos deben ser enteros positivos (máximo 10080).",
       }),
     );
-    render(<SesionPoliticaPanel />);
+    renderPanel();
     await screen.findByLabelText(CIERRE);
     await escribir(CIERRE, "45");
     await escribir(AVISO, "40");
