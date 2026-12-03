@@ -60,7 +60,21 @@ describe("ActividadSesion", () => {
     expect(sendHeartbeat).not.toHaveBeenCalled();
   });
 
-  it("un clic dentro de un elemento que detiene la propagación (el aviso) también cuenta", async () => {
+  it("un clic dentro del aviso de inactividad no envía latido", async () => {
+    const { getByText } = render(
+      <>
+        <ActividadSesion />
+        <div role="dialog">
+          <p data-idle-aviso="">Llevas un rato sin usar la plataforma</p>
+        </div>
+      </>,
+    );
+    fireEvent.click(getByText(/Llevas un rato/));
+    await Promise.resolve();
+    expect(sendHeartbeat).not.toHaveBeenCalled();
+  });
+
+  it("un clic dentro de un elemento que detiene la propagación también cuenta", async () => {
     const { getByTestId } = render(
       <>
         <ActividadSesion />

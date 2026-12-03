@@ -90,7 +90,7 @@ describe("AvisoInactividad (HU #14833)", () => {
     expect(expirada).toHaveBeenCalledTimes(1);
   });
 
-  it("la X solo oculta el aviso y el reloj sigue", async () => {
+  it("la X oculta el aviso y el reloj sigue", async () => {
     servidorVivo(3400);
     await montar();
     fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
@@ -99,21 +99,14 @@ describe("AvisoInactividad (HU #14833)", () => {
     expect(expirada).toHaveBeenCalledTimes(1);
   });
 
-  it("Escape con el aviso abierto no cuenta como actividad: el cierre llega igual", async () => {
-    servidorVivo(3400);
-    await montar();
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    await avanzar(205_000);
-    expect(expirada).toHaveBeenCalledTimes(1);
-  });
-
-  it("un clic en el aviso lo oculta y reinicia el reloj", async () => {
+  it("un clic en el texto o en la cuenta no cierra el aviso ni reinicia el reloj", async () => {
     servidorVivo(3400);
     await montar();
     fireEvent.click(screen.getByText(/Llevas 55 minutos/));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByTestId("cuenta-regresiva"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
     await avanzar(205_000);
-    expect(expirada).not.toHaveBeenCalled();
+    expect(expirada).toHaveBeenCalledTimes(1);
   });
 
   it("cambiar la hora del equipo no mueve el aviso ni el cierre", async () => {
@@ -158,6 +151,17 @@ describe("AvisoInactividad (HU #14833)", () => {
         "Llevas 20 minutos sin usar la plataforma. En 5 minutos cerraremos tu sesión. Si vuelves a usarla antes, seguirá abierta.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("la cuenta regresiva muestra lo que falta y baja cada segundo", async () => {
+    estado.mockResolvedValue(respuesta(3300));
+    await montar();
+    const reloj = screen.getByTestId("cuenta-regresiva");
+    expect(reloj).toHaveTextContent("5:00");
+    expect(reloj).toHaveAttribute("aria-label", "Tiempo restante para el cierre: 5 minutos");
+    await avanzar(1_000);
+    expect(reloj).toHaveTextContent("4:59");
+    expect(reloj).toHaveAttribute("aria-label", "Tiempo restante para el cierre: 4 minutos y 59 segundos");
   });
 
   it("no actúa en login", async () => {
