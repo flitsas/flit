@@ -1,4 +1,5 @@
 using System.Text;
+using Flit.Comparendos.Api.Infraestructura.Pdf.Documento;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
@@ -21,6 +22,8 @@ public static class MensajesEndpoints
     {
         api.MapGet("/mensajes", Listar).RequirePermiso(Permisos.MensajesVer);
         api.MapGet("/mensajes/{id:guid}", Detalle).RequirePermiso(Permisos.MensajesVer);
+        // Feature B (Oleada 3) — PDF del mensaje: MISMO permiso y MISMA guarda que el detalle (VisibleAsync).
+        api.MapGet("/mensajes/{id:guid}/pdf", Pdf).RequirePermiso(Permisos.MensajesVer);
         api.MapPost("/mensajes/{id:guid}/reintentar", Reintentar).RequirePermiso(Permisos.AvisosEnviar);
     }
 
@@ -88,9 +91,7 @@ public static class MensajesEndpoints
 
     private static async Task<IResult> Detalle(Guid id, UsuarioActual usuario, ComparendosDb db, RegistroArchivos archivos, CancellationToken ct)
     {
-        var c = await db.Comunicaciones.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false);
-        if (c is null || (!usuario.EsSuperAdmin && c.TenantId != usuario.EmpresaId))
-            throw ReglaException.NoEncontrado("El mensaje");
+        var c = await VisibleAsync(db, usuario, id, ct).ConfigureAwait(false);
         var html = await archivos.LeerAsync(c.CuerpoHtmlArchivoId, ct).ConfigureAwait(false);
         var adjuntos = await (from a in db.ComunicacionAdjuntos.AsNoTracking()
                               join f in db.Archivos.AsNoTracking() on a.ArchivoId equals f.Id
@@ -131,6 +132,42 @@ public static class MensajesEndpoints
             intentos,
         });
     }
+
+    /// <summary>
+    /// El mensaje si quien pregunta puede verlo: el Super Admin cualquiera (también las alertas internas, sin empresa); el resto
+    /// solo los de SU empresa. Un usuario SIN empresa no ve ninguno (JULES, Feature B Oleada 3: con la comparación anterior,
+    /// <c>null != null</c> dejaba ver las alertas internas de FLIT; el listado ya lo bloqueaba con SIN_EMPRESA). 404 uniforme.
+    /// </summary>
+    internal static async Task<Persistence.Modelo.ComunicacionSaliente> VisibleAsync(ComparendosDb db, UsuarioActual usuario, Guid id, CancellationToken ct)
+    {
+        var c = await db.Comunicaciones.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false);
+        // Guarda EXACTA acordada con S0 (el mismo arreglo sale aparte desde develop): no choca al integrar.
+        if (c is null || (!usuario.EsSuperAdmin && (usuario.EmpresaId is null || c.TenantId != usuario.EmpresaId)))
+            throw ReglaException.NoEncontrado("El mensaje");
+        return c;
+    }
+
+    /// <summary>
+    /// Feature B (Oleada 3) — PDF del mensaje: la misma guarda que el detalle, la lectura del Super Admin queda anotada (es una copia
+    /// que sale del sistema), los intentos en el orden de la pantalla (por número) y el número del comparendo buscado con el filtro de
+    /// la empresa del mensaje. Sin el cuerpo ni datos técnicos (<see cref="MensajePdfMapper"/>).
+    /// </summary>
+    private static Task<IResult> Pdf(Guid id, UsuarioActual usuario, ComparendosDb db, IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+        DocumentoPdfRespuestas.EjecutarAsync(async () =>
+        {
+            var c = await VisibleAsync(db, usuario, id, ct).ConfigureAwait(false);
+            if (c.TenantId is { } empresa)
+                usuario.AnotarLectura(empresa);
+            var intentos = await db.ComunicacionIntentos.AsNoTracking().Where(i => i.ComunicacionId == id).OrderBy(i => i.Numero)
+                .Take(DocumentoPdfRespuestas.TopeFilas + 1).ToListAsync(ct).ConfigureAwait(false);
+            if (intentos.Count > DocumentoPdfRespuestas.TopeFilas)
+                throw new DocumentoPdfDemasiadoGrandeException();
+            var adjuntos = await db.ComunicacionAdjuntos.AsNoTracking().CountAsync(a => a.ComunicacionId == id, ct).ConfigureAwait(false);
+            var numero = c.ComparendoId is { } cid && c.TenantId is { } tid
+                ? await db.Comparendos.AsNoTracking().Where(x => x.Id == cid && x.TenantId == tid).Select(x => x.Numero).FirstOrDefaultAsync(ct).ConfigureAwait(false)
+                : null;
+            return (MensajePdfMapper.Mapear(c, intentos, adjuntos, numero), MensajePdfMapper.NombreArchivo(id));
+        }, generador, DocumentoPdfMensajes.MensajeFallo, DocumentoPdfMensajes.MensajeFuera, loggers.CreateLogger("MensajePdf"), ct);
 
     /// <summary>Vuelve a poner en cola un correo FALLIDO (no un rebote: el destinatario no existe y hay que corregirlo).</summary>
     private static async Task<IResult> Reintentar(Guid id, UsuarioActual usuario, ComparendosDb db, DespachadorCorreos despachador, CancellationToken ct)

@@ -1,0 +1,78 @@
+namespace Flit.Comparendos.Api.Infraestructura.Pdf.Documento;
+
+/// <summary>
+/// Feature B (Oleada 3) — documento genérico de la familia «A» (membrete, ficha y secciones de línea de tiempo o tabla) para los PDF
+/// de Comparendos que no son el seguimiento del comparendo: un mensaje (correo) y un documento OCR. Portado de core-api
+/// (<c>Flit.Infrastructure/Documents/Tracking/TrackingDocumento.cs</c>, Feature B Oleada 1) sin referenciar ese servicio. El texto
+/// llega YA saneado y enmascarado desde el mapper de cada pantalla; el generador solo pinta. El PDF de seguimiento (HU 1) conserva su
+/// propio generador.
+/// </summary>
+/// <param name="Modulo">Línea pequeña sobre el título (p. ej. «Gestión de comparendos»).</param>
+/// <param name="Titulo">Título del documento.</param>
+/// <param name="Referencia">Lo que identifica el documento: va en la cabecera y en el pie de cada página.</param>
+/// <param name="Ficha">Datos fijos; un dato vacío no se incluye.</param>
+/// <param name="Secciones">Secciones en orden.</param>
+public sealed record DocumentoPdf(
+    string Modulo,
+    string Titulo,
+    string Referencia,
+    IReadOnlyList<CampoFicha> Ficha,
+    IReadOnlyList<SeccionPdf> Secciones);
+
+/// <summary>Dato de la ficha; <paramref name="Columnas"/> de 1 a 3 (la ficha tiene tres columnas).</summary>
+public sealed record CampoFicha(string Etiqueta, string Valor, uint Columnas = 1);
+
+/// <summary>Sección del documento. <paramref name="Vacio"/> se imprime si no tiene tarjetas ni filas.</summary>
+public abstract record SeccionPdf(string Titulo, string Vacio, string? Nota);
+
+/// <summary>Línea de tiempo: una tarjeta por movimiento, del más antiguo al más reciente.</summary>
+public sealed record SeccionLinea(string Titulo, IReadOnlyList<TarjetaPdf> Tarjetas, string Vacio, string? Nota = null)
+    : SeccionPdf(Titulo, Vacio, Nota);
+
+/// <summary>Tabla compacta.</summary>
+public sealed record SeccionTabla(
+    string Titulo, IReadOnlyList<ColumnaTabla> Columnas, IReadOnlyList<IReadOnlyList<string>> Filas, string Vacio, string? Nota = null)
+    : SeccionPdf(Titulo, Vacio, Nota);
+
+/// <summary>Columna de la tabla con su peso relativo de ancho.</summary>
+public sealed record ColumnaTabla(string Encabezado, float Peso = 1f);
+
+/// <summary>Tarjeta de la línea de tiempo: título azul, marca opcional a la derecha y datos en línea etiqueta/valor.</summary>
+/// <param name="Color">Color del punto del riel (los de <c>EtiquetasSeguimiento.ColorDeActor</c>).</param>
+public sealed record TarjetaPdf(
+    string Titulo,
+    IReadOnlyList<CampoTarjeta> Campos,
+    string? Marca = null,
+    bool MarcaDeAlerta = false,
+    string Color = "#557eff");
+
+/// <summary>Dato en línea de una tarjeta.</summary>
+public sealed record CampoTarjeta(string Etiqueta, string Valor);
+
+/// <summary>Ayudas comunes de los mappers.</summary>
+public static class DocumentoPdfTexto
+{
+    public const string Vacio = "—";
+
+    /// <summary>Lo que se imprime cuando HAY un motivo pero no se puede mostrar (no es lo mismo que «sin motivo»).</summary>
+    public const string MotivoNoMostrable = "El motivo registrado no se puede mostrar en este documento.";
+
+    /// <summary>Un dato sin valor (vacío o «—») no se pinta.</summary>
+    public static string? Presente(string? v) => string.IsNullOrWhiteSpace(v) || v.Trim() == Vacio ? null : v.Trim();
+
+    public static void Campo(List<CampoFicha> ficha, string etiqueta, string? valor, uint columnas = 1)
+    {
+        if (Presente(valor) is { } v)
+            ficha.Add(new CampoFicha(etiqueta, v, columnas));
+    }
+
+    public static void Campo(List<CampoTarjeta> campos, string etiqueta, string? valor)
+    {
+        if (Presente(valor) is { } v)
+            campos.Add(new CampoTarjeta(etiqueta, v));
+    }
+
+    /// <summary>Busca en una lista blanca; si no está, <c>null</c> (no se imprime un código crudo).</summary>
+    public static string? DeListaBlanca(IReadOnlyDictionary<string, string> lista, string? codigo) =>
+        Presente(codigo) is { } c && lista.TryGetValue(c, out var t) ? t : null;
+}

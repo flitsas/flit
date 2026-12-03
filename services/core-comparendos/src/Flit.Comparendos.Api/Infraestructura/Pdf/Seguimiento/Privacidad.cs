@@ -58,10 +58,10 @@ public static partial class Privacidad
     // «CC 1234567», «NIT: 900.123.456-7», «documento 1234567», «cédula No. 1234567»: el número va enmascarado.
     // Una FECHA tras la palabra clave («documento 2024-05-01», «CC 01/05/2024») no es un documento: no se enmascara. Solo con palabra
     // clave: un número suelto puede ser un comparendo, un valor o un radicado y se perdería.
-    [GeneratedRegex(@"(?<tipo>\b(?:CC|CE|NIT|TI|PA|PEP|PPT|documento|c[eé]dula|pasaporte)\b)(?<sep>\s*(?:No\.?|n[uú]mero)?\s*[:#]?\s*)(?!\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})(?<numero>\d[\d.\-]{4,})", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<tipo>\b(?:CC|CE|NIT|TI|PA|PEP|PPT|documento|c[eé]dula|pasaporte)\b)(?<sep>\s*(?:No\.?|n[uú]mero)?\s*[:#]?\s*)(?!\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})(?<numero>\d[\d.\-]{4,})", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 250)]
     private static partial Regex DocumentoEnTexto();
 
     // «teléfono 3001234567», «celular: 300 123 4567», «móvil +57 300…»: el número va enmascarado como el documento.
-    [GeneratedRegex(@"(?<tipo>\b(?:tel[eé]fono|tel|celular|m[oó]vil)\b)(?<sep>\s*[:#]?\s*)(?<numero>\+?\d[\d\s().\-]{5,}\d)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<tipo>\b(?:tel[eé]fono|tel|celular|m[oó]vil)\b)(?<sep>\s*[:#]?\s*)(?<numero>\+?\d[\d\s().\-]{5,}\d)", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 250)]
     private static partial Regex TelefonoEnTexto();
 }
