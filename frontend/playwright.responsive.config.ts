@@ -1,4 +1,4 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig, devices } from 'playwright/test';
 
 /**
  * Épica #14416 — medición responsive en los tres anchos de la épica: 375 (celular), 768 (tableta) y
@@ -10,6 +10,9 @@ export default defineConfig({
   expect: { timeout: 15000 },
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
+    // Sesión real de una cuenta de prueba (cookie cifrada del servidor). Se genera una vez con el login y se
+    // guarda en un archivo fuera del repo. Sin esto las pruebas se redirigen al ingreso y fallan.
+    storageState: process.env.E2E_STORAGE_STATE,
     headless: true,
     actionTimeout: 20000,
     navigationTimeout: 30000,

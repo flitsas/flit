@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from 'playwright/test';
 
 /**
  * Épica #14416 — responsive de la suite. Medición objetiva por ancho (375 / 768 / 1440 px):
@@ -7,7 +7,7 @@ import { test, expect, type Page } from '@playwright/test';
  *  - «Nuevo trámite» existe UNA sola vez: en la cabecera desde 640 px y debajo de los contadores,
  *    a lo ancho, por debajo de 640 px.
  *
- * Usa el mismo auth stub que las pruebas e2e-audit (`flit:authed`). Requiere la app corriendo en
+ * Requiere una sesión real de prueba en E2E_STORAGE_STATE (el stub `flit:authed` ya no basta). La app corriendo en
  * `baseURL` (por defecto http://localhost:3000). Se ejecuta con:
  *   pnpm exec playwright test -c playwright.responsive.config.ts
  */
@@ -41,10 +41,10 @@ async function desbordesFueraDelViewport(page: Page): Promise<string[]> {
 }
 
 test.describe('Épica #14416 — bandeja de trámites en distintos anchos', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      window.localStorage.setItem('flit:authed', '1');
-    });
+  test.beforeAll(() => {
+    if (!process.env.E2E_STORAGE_STATE) {
+      throw new Error('Falta E2E_STORAGE_STATE: ruta a una sesión de prueba (storageState) para la bandeja.');
+    }
   });
 
   test('nada se sale del viewport en la bandeja', async ({ page }) => {
