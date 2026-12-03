@@ -66,6 +66,14 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
 
   useEffect(() => onOcupado(ocupado), [ocupado, onOcupado]);
 
+  useEffect(() => {
+    const foto = analisis ? resumenVigente(analisis) : null;
+    alSalir.current = {
+      id: iniciado ? null : cabeceraId,
+      descartar: !iniciado && foto !== null && !foto.puede_continuar,
+    };
+  });
+
   useEffect(() => () => {
     const { id, descartar } = alSalir.current;
     if (descartar && id) void descartarDiagnostico(id).catch(() => undefined);
@@ -184,10 +192,6 @@ export function CreacionMasiva({ p, borrador, onBorrador, onOcupado, onCabecera,
   }
 
   const vigente = analisis ? resumenVigente(analisis) : null;
-  alSalir.current = {
-    id: iniciado ? null : cabeceraId,
-    descartar: !iniciado && vigente !== null && !vigente.puede_continuar,
-  };
   const cargando = fase === "guardando" ? "Guardando el diagnóstico…" : fase === "analizando" ? "Analizando el archivo…" : null;
 
   const vehiculos =
