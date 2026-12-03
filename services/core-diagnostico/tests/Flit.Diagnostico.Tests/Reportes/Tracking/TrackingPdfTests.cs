@@ -305,6 +305,18 @@ public sealed class TrackingPdfTests
             SinProhibidas(t);
     }
 
+    [Fact]
+    public void Compania_no_pinta_eventos_que_su_pantalla_no_pinta()
+    {
+        var d = SaneamientoPdfMapper.Compania(new SaneamientoClienteDto(Guid.NewGuid(), 1, "EN_GESTION", T0, true, T0, null, null, null, null, [],
+            [
+                new("SOLICITADO", T0, "COMPANIA", null, null), new("RENGLON_ACTUALIZADO", T0.AddHours(1), "FLIT", "SOAT", null),
+                new("OBSERVACION_EDITADA", T0.AddHours(2), "FLIT", null, null), new("EVENTO_NUEVO", T0.AddHours(3), "FLIT", null, null),
+            ]), "TST731");
+
+        d.Secciones.OfType<SeccionLinea>().Single().Tarjetas.Select(t => t.Titulo).Should().Equal("Se solicitó el saneamiento");
+    }
+
     [Theory]
     [InlineData("COMPANIA", "SOLICITADO", true, "Tú")]
     [InlineData("COMPANIA", "SOLICITADO", false, "Otro usuario de la compañía")]
