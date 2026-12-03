@@ -32,15 +32,15 @@ export function CifrasEstado({ conteos }: { conteos: ConteosEstado }) {
       <p className="mt-0.5 text-xs text-[color:var(--di-text-tertiary)]">Pulsa una cifra para ver esos trámites.</p>
 
       {conteos.estado === "cargando" ? (
-        <p className="mt-4 text-sm text-[color:var(--di-text-tertiary)]" role="status">
+        <p className="mt-4 break-words text-center text-sm text-[color:var(--di-text-tertiary)]" role="status">
           Cargando cifras…
         </p>
       ) : conteos.estado === "sin-datos" ? (
-        <p className="mt-4 text-sm text-[color:var(--di-text-tertiary)]">Por ahora no hay cifras para mostrar.</p>
+        <p className="mt-4 break-words text-center text-sm text-[color:var(--di-text-tertiary)]">Por ahora no hay cifras para mostrar.</p>
       ) : (
         <ul className={`mt-4 ${FRANJA_CLS}`}>
           {ESTADOS_TRAMITE.map((estado) => (
-            <li key={estado} className="min-w-[7.5rem] flex-1">
+            <li key={estado} className="min-w-[7.5rem] flex-1 basis-[7.5rem]">
               <Cifra estado={estado} total={conteos.conteos[estado] ?? 0} />
             </li>
           ))}
@@ -59,7 +59,7 @@ function Cifra({ estado, total }: { estado: EstadoTramite; total: number }) {
       aria-label={`${etiqueta}: ${total} ${total === 1 ? "trámite" : "trámites"}`}
     >
       {/* Hasta dos líneas, como en /tramites: «Solicitud de revocatoria» no cabe en una. */}
-      <span className="max-w-full text-[0.8125rem] font-medium leading-tight text-[color:var(--di-text-primary)]" aria-hidden="true">
+      <span className="max-w-full break-words text-[0.8125rem] font-medium leading-tight text-[color:var(--di-text-primary)]" aria-hidden="true">
         {etiqueta}
       </span>
       <span className="text-[1.375rem] font-bold leading-none tabular-nums text-[color:var(--di-heading)]" aria-hidden="true">
