@@ -136,3 +136,17 @@ describe("Auditoría del dictamen — PDF de las versiones (Feature B, oleada 5)
     expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para descargar este PDF.");
   });
 });
+
+describe("Auditoría del dictamen — 5xx del PDF (REX)", () => {
+  beforeEach(() => {
+    Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:prueba"), configurable: true });
+  });
+  it("un 502 con title en inglés no se muestra: sale el texto del botón en español", async () => {
+    simularApi({ [RUTA]: () => Response.json({ versiones: [automatica] }), [`${RUTA}/pdf`]: () => Response.json({ title: "Bad Gateway" }, { status: 502 }) });
+    montarPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).not.toHaveTextContent(/Bad Gateway/);
+    expect(alerta).toHaveTextContent("No se pudo generar el PDF de las versiones del dictamen: fallo al armar el archivo.");
+  });
+});
