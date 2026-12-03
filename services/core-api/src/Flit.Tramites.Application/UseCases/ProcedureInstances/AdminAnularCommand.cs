@@ -35,8 +35,13 @@ public sealed record AdminAnularResult(
 /// handler habría exigido parametrizar qué exclusiones aplican a origen vs. destino y cuáles no,
 /// duplicando la complejidad que se buscaba evitar. Se prefirió un handler propio, corto y explícito,
 /// que comparte el mismo puerto de trazabilidad (<see cref="ITramiteTransitionRecorder"/>) y el mismo
-/// criterio de "solo el estado, sin efectos colaterales" documentado en
-/// <see cref="AdminCambiarEstadoHandler"/>.
+/// criterio de "solo el estado" documentado en <see cref="AdminCambiarEstadoHandler"/>.
+/// </para>
+///
+/// <para>
+/// Única excepción de efecto colateral (Bug #14795): si el trámite tiene una placa PREASIGNADA en el
+/// inventario del OT, la reserva se libera (vuelve a <c>disponible</c>, desvinculada), igual que al
+/// rechazar. Va en la misma unidad de trabajo que el cambio de estado.
 /// </para>
 ///
 /// <para>
@@ -110,6 +115,11 @@ public sealed class AdminAnularHandler(
         // XML doc de esta clase).
         instance.Status = TramiteEstado.Anulado;
         instance.UpdatedAt = now;
+
+        // Bug #14795 — la placa reservada al trámite vuelve al inventario (como al rechazar), en la
+        // misma unidad de trabajo que el cambio de estado: sin esto la fila quedaba preasignada a un
+        // trámite anulado y la placa no se podía asignar a otro.
+        await repo.ReleasePlateReservationAsync(instance.Id, now, ct).ConfigureAwait(false);
 
         var record = new TramiteTransitionRecord(
             command.TenantId,

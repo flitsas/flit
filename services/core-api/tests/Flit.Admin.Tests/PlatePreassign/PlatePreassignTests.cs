@@ -540,6 +540,11 @@ public sealed class PlatePreassignTests
         {
             await new PlateRangeRepository(a).ReserveOutOfRangePlateAsync(
                 otraCompania, office, "QXU030", Guid.NewGuid(), TestContext.Current.CancellationToken);
+            // Bug #14795: una fila atada a un trámite inexistente ya es recuperable; para ejercitar el
+            // rechazo se bloquea la placa (nunca se reasigna).
+            var row = await a.PlateRangeDetails.SingleAsync(d => d.Plate == "QXU030", TestContext.Current.CancellationToken);
+            row.State = PlateState.Bloqueada;
+            await a.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
         await using var ctx = NewContext(db);

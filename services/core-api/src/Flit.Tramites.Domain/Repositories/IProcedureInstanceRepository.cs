@@ -610,6 +610,17 @@ public interface IProcedureInstanceRepository
     Task AddEventAsync(ProcedureInstanceEvent evt, CancellationToken ct = default);
 
     /// <summary>
+    /// Bug #14795 — libera la reserva de placa del inventario del OT (<c>plate_range_details</c>) que
+    /// tiene este trámite: si la fila está <c>preasignada</c> a él, vuelve a <c>disponible</c> y se
+    /// desvincula (mismo efecto que rechazar). No guarda: queda en el contexto para el próximo
+    /// <see cref="SaveChangesWithConcurrencyGuardAsync"/>, de modo que va en la misma unidad de trabajo
+    /// que el cambio de estado. Devuelve <c>true</c> si había una reserva que liberar.
+    /// <para>Solo libera filas <c>preasignada</c>: Anular no aplica a un trámite Aprobado, así que la
+    /// placa <c>utilizada</c> nunca llega aquí; esa la libera Revocar.</para>
+    /// </summary>
+    Task<bool> ReleasePlateReservationAsync(Guid procedureInstanceId, DateTimeOffset now, CancellationToken ct = default);
+
+    /// <summary>
     /// HU #14494 — <c>CreatedAt</c> del último evento <c>cambio_estado</c> del trámite, o <c>null</c> si no hay historial.
     /// </summary>
     Task<DateTimeOffset?> GetUltimoCambioEstadoCreatedAtAsync(
