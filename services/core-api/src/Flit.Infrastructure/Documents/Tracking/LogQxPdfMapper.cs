@@ -38,6 +38,37 @@ internal static class LogQxPdfMapper
         ["cancelado_manual"] = "Cancelado por un usuario",
     };
 
+    /// <summary>
+    /// Lista blanca de los motivos que escriben los productores de <c>tramites.quipux_submission_events</c>
+    /// (<c>RegistrarDocumentoQuipuxMotivos</c>, <c>ConsultarEstadoQuipuxMotivos</c>, <c>EncolarEnvioQuipuxMotivos</c> y el literal
+    /// «consulta_previa_a_reintento» de <c>RegistrarDocumentoQuipuxHandler</c>). Un motivo nuevo que no esté aquí no se imprime.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> Motivos = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        // RegistrarDocumentoQuipuxMotivos
+        ["tramite_no_encontrado"] = "No se encontró el trámite",
+        ["tipo_sin_parametrizacion_quipux"] = "El tipo de trámite no está configurado para la radicación",
+        ["sin_identificador_vehiculo"] = "El trámite no tiene placa ni VIN para radicar",
+        ["propietario_no_resuelto"] = "No se pudo identificar al propietario del vehículo",
+        ["tipo_documento_propietario_no_mapea"] = "El tipo de documento del propietario no es válido para la radicación",
+        ["subida_s3_fallida"] = "No se pudo subir el documento",
+        ["llamada_registro_fallida"] = "La radicación no respondió",
+        ["consulta_previa_fallida"] = "No se pudo consultar el estado antes de reintentar",
+        ["consulta_previa_a_reintento"] = "Se consultó el estado antes de reintentar",
+        ["respuesta_no_exitosa"] = "La secretaría no aceptó la radicación",
+        ["transicion_fallida"] = "No se pudo actualizar el estado del trámite",
+        // ConsultarEstadoQuipuxMotivos
+        ["llamada_consulta_fallida"] = "La consulta del estado no respondió",
+        // EncolarEnvioQuipuxMotivos
+        ["estado_no_preparado"] = "El trámite no estaba listo para radicar",
+        ["firma_pendiente"] = "Falta una firma",
+        ["sin_organismo"] = "El trámite no tiene organismo de tránsito",
+        ["organismo_sin_codigo_divipo"] = "El organismo de tránsito no tiene configurado el código del municipio",
+        ["parametrizacion_sin_identificador"] = "La configuración del tipo de trámite está incompleta",
+        ["tenant_sin_razon_social"] = "La empresa no tiene razón social registrada",
+        ["razon_social_no_sanitizable"] = "La razón social de la empresa no es válida para la radicación",
+    };
+
     private static readonly Dictionary<string, (string Texto, bool Alerta)> Resultado = new(StringComparer.Ordinal)
         {
             ["error_transitorio"] = ("Error transitorio", true),
@@ -139,27 +170,32 @@ internal static class LogQxPdfMapper
         if (h.EstadoTramite is { } estado)
             TrackingDocumentoTexto.Campo(campos, "Estado en QX", EstadoTramite(estado));
         TrackingDocumentoTexto.Campo(campos, "Duración", Duracion(h.DurationMs));
-        TrackingDocumentoTexto.Campo(campos, "Detalle", TrackingDocumentoTexto.Libre(h.Mensaje, Servicio));
+        TrackingDocumentoTexto.Campo(campos, "Detalle", Detalle(h.Mensaje));
 
         var (marca, alerta) = h.Outcome == "ok"
             ? ((string?)null, false)
-            : Resultado.TryGetValue(h.Outcome, out var res) ? (res.Texto, res.Alerta) : (Humanizar(h.Outcome), true);
+            : Resultado.TryGetValue(h.Outcome, out var res) ? (res.Texto, res.Alerta) : ("Con novedad", true);
         return new TarjetaDocumento(EtapaDe(h.Stage), campos, marca, alerta);
     }
 
     internal static string EtapaDe(string stage) =>
-        Etapa.TryGetValue(stage, out var e) ? e : Humanizar(stage) ?? "Movimiento";
+        Etapa.TryGetValue(stage, out var e) ? e : "Movimiento";
 
     private static string? EstadoDe(string status) =>
-        EstadoRadicacion.TryGetValue(status, out var e) ? e : Humanizar(status);
+        EstadoRadicacion.TryGetValue(status, out var e) ? e : null;
 
-    /// <summary>Un código desconocido de la base se lee en español neutro: sin guiones bajos, primera letra en mayúscula y saneado.</summary>
-    private static string? Humanizar(string? codigo)
+    /// <summary>
+    /// «Detalle» de un hito y motivo de la radicación. El dato sale de <c>detail-&gt;&gt;'descripcion'</c>, luego <c>'mensaje'</c>,
+    /// luego <c>'motivo'</c> (<c>DbQuipuxTrazabilidadRepository.ListEventosParaHitosAsync</c>): la descripción y el mensaje son
+    /// texto de Quipux o de la secretaría, pero el motivo casi siempre es un CÓDIGO interno («subida_s3_fallida»). LISTA BLANCA:
+    /// un código se traduce con <see cref="Motivos"/> o no se imprime; el texto libre pasa por el saneo y, si aún lleva un
+    /// código, tampoco se imprime.
+    /// </summary>
+    internal static string? Detalle(string? valor)
     {
-        if (TrackingDocumentoTexto.Presente(codigo) is not { } c)
+        if (TrackingDocumentoTexto.Presente(valor) is not { } v)
             return null;
-        var t = c.Replace('_', ' ').Replace('-', ' ');
-        return TrackingDocumentoTexto.Libre(char.ToUpperInvariant(t[0]) + t[1..], Servicio);
+        return TrackingDocumentoTexto.EsCodigo(v) ? TrackingDocumentoTexto.DeListaBlanca(Motivos, v) : TrackingDocumentoTexto.Libre(v, Servicio);
     }
 
     internal static string Codigo(int c) => CodigoQx.TryGetValue(c, out var t) ? $"{c} · {t}" : c.ToString(CultureInfo.InvariantCulture);
@@ -206,8 +242,8 @@ internal static class LogQxPdfMapper
     internal static string Resumen(QuipuxRadicacionView r)
     {
         var secretaria = Secretaria(r.TransitOfficeName);
-        var radicado = $"Radicado en Quipux{Cuando(r.RegisteredAt ?? r.CreatedAt)} como {r.DocumentoQx}";
-        var motivo = TrackingDocumentoTexto.Libre(r.RejectionReason, Servicio);
+        var radicado = $"Radicado en Quipux{Cuando(r.RegisteredAt ?? r.CreatedAt)}{(TrackingDocumentoTexto.Presente(r.DocumentoQx) is { } doc ? $" como {doc}" : "")}";
+        var motivo = Detalle(r.RejectionReason);
         var espera = Espera(r.HorasEsperando);
         return r.Status switch
         {
@@ -216,7 +252,7 @@ internal static class LogQxPdfMapper
             "aprobado" => $"{radicado}, y {secretaria} lo aprobó{Cuando(r.CompletedAt)}.",
             "rechazado" => $"{radicado}. {Mayuscula(secretaria)} lo rechazó{Cuando(r.CompletedAt)}{(motivo is null ? " sin dejar un motivo registrado" : $". Motivo: {motivo.TrimEnd('.')}")}.",
             "fallido" => $"La radicación falló tras {r.Attempts} {(r.Attempts == 1 ? "intento" : "intentos")}{(motivo is null ? "" : $". {motivo.TrimEnd('.')}")}. Este documento nunca llegó a {secretaria}.",
-            _ => $"Estado {EstadoDe(r.Status) ?? "desconocido"} en {secretaria}.",
+            _ => $"La radicación está en un estado no reconocido ante {secretaria}.",
         };
     }
 }

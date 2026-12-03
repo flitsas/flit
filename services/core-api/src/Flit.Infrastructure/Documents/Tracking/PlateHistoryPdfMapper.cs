@@ -64,11 +64,11 @@ internal static class PlateHistoryPdfMapper
             [new SeccionTabla("Trámites de la placa", columnas, filas, $"No hay trámites registrados para la placa {placa}.")]);
     }
 
-    /// <summary>Sin nombre de tipo, la modalidad legible («matricula_inicial» → «Matrícula inicial»).</summary>
+    /// <summary>Sin nombre de tipo, la modalidad legible («matricula_inicial» → «Matrícula inicial»); otra modalidad no se imprime.</summary>
     private static string Modalidad(string? modalidad) => modalidad switch
     {
         "matricula_inicial" => "Matrícula inicial",
         "traspaso" => "Traspaso",
-        _ => TrackingDocumentoTexto.EstadoTramite(modalidad) ?? "",
+        _ => "",
     };
 }

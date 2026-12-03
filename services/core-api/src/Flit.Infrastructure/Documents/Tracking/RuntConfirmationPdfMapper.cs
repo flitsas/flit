@@ -74,15 +74,15 @@ internal static partial class RuntConfirmationPdfMapper
         TrackingDocumentoTexto.Campo(ficha, "Intentos con veredicto", d.RuntAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         var campos = new List<CampoTarjeta>();
-        TrackingDocumentoTexto.Campo(campos, "Motivo", r.Verdict == "error" ? MotivoDeError : Motivo(r.ReasonText));
+        TrackingDocumentoTexto.Campo(campos, "Motivo", r.Verdict == "error" ? MotivoDeError : Motivo(r.ReasonText, r.ProcedureTypeCode, r.ProcedureTypeName));
         TrackingDocumentoTexto.Campo(campos, "Siguiente", Siguiente(r.Verdict, d.RuntConfirmedAt, d.RuntFlag));
         TrackingDocumentoTexto.Campo(campos, "Consultado", FlitDocumentDate.Format(r.QueriedAt));
-        TrackingDocumentoTexto.Campo(campos, "Cómo", ComoSeConsulto.TryGetValue(r.QueryKind, out var como) ? como : Humanizar(r.QueryKind));
+        TrackingDocumentoTexto.Campo(campos, "Cómo", TrackingDocumentoTexto.DeListaBlanca(ComoSeConsulto, r.QueryKind));
         TrackingDocumentoTexto.Campo(campos, "Origen", Origen(r.RunId, r.RequestedBy));
         if (r.FlagApplied is { } flag)
-            TrackingDocumentoTexto.Campo(campos, "Marca dejada", MarcaDejada.TryGetValue(flag, out var m) ? m : Humanizar(flag));
+            TrackingDocumentoTexto.Campo(campos, "Marca dejada", TrackingDocumentoTexto.DeListaBlanca(MarcaDejada, flag));
 
-        var titulo = Veredicto.TryGetValue(r.Verdict, out var v) ? v : Humanizar(r.Verdict) ?? "Intento";
+        var titulo = TrackingDocumentoTexto.DeListaBlanca(Veredicto, r.Verdict) ?? "Intento";
         var alerta = r.Verdict is "discrepancy" or "error";
         var tarjeta = new TarjetaDocumento(titulo, campos, $"Intento {r.AttemptNo}", alerta);
 
@@ -94,9 +94,24 @@ internal static partial class RuntConfirmationPdfMapper
             [new SeccionLinea("Veredicto", [tarjeta], "Sin veredicto registrado.", MarcarVigente: false)]);
     }
 
-    /// <summary>El motivo de las reglas, sin la marca técnica «(mostrarSolicitudes=…)», enmascarado y saneado.</summary>
-    internal static string? Motivo(string? razon) =>
-        TrackingDocumentoTexto.Libre(razon is null ? null : MarcaMostrarSolicitudes().Replace(razon, ""), Servicio);
+    /// <summary>
+    /// El motivo de las reglas, sin la marca técnica «(mostrarSolicitudes=…)», enmascarado y saneado. Las reglas citan el CÓDIGO del
+    /// tipo de trámite («El tipo de trámite DUPLICADO_TARJETA no tiene…»): se cambia por su nombre. Si queda cualquier otro código,
+    /// el motivo no se imprime (lista blanca, <see cref="TrackingDocumentoTexto.Libre"/>).
+    /// </summary>
+    internal static string? Motivo(string? razon, string? codigoTipo = null, string? nombreTipo = null)
+    {
+        if (razon is null)
+            return null;
+        var t = MarcaMostrarSolicitudes().Replace(razon, "");
+        if (TrackingDocumentoTexto.Presente(codigoTipo) is { } codigo)
+        {
+            // Palabra completa (un código corto no altera otras palabras); sin nombre, en neutro.
+            var nombre = TrackingDocumentoTexto.Presente(nombreTipo) is { } n ? $"«{n}»" : "(este tipo de trámite)";
+            t = Regex.Replace(t, $@"\b{Regex.Escape(codigo)}\b", nombre.Replace("$", "$$", StringComparison.Ordinal), RegexOptions.None, TimeSpan.FromMilliseconds(250));
+        }
+        return TrackingDocumentoTexto.Libre(t, Servicio);
+    }
 
     /// <summary>«Siguiente:» de la pantalla (<c>IntentoDetalle.tsx</c> → <c>siguiente()</c>), sin nombrar al proveedor.</summary>
     internal static string Siguiente(string veredicto, DateTimeOffset? confirmadoEn, string? marca)
@@ -117,13 +132,6 @@ internal static partial class RuntConfirmationPdfMapper
     internal static string Origen(Guid? corrida, Guid? solicitadoPor) =>
         corrida is null ? "Re-evaluación" : solicitadoPor is not null ? "Solicitado por un usuario (Consultar ahora)" : "Corrida programada";
 
-    private static string? Humanizar(string? codigo)
-    {
-        if (TrackingDocumentoTexto.Presente(codigo) is not { } c)
-            return null;
-        var t = c.Replace('_', ' ');
-        return TrackingDocumentoTexto.Libre(char.ToUpperInvariant(t[0]) + t[1..], Servicio);
-    }
 
     [GeneratedRegex(@"\s*\(\s*mostrarSolicitudes\s*=[^)]*\)", RegexOptions.IgnoreCase)]
     private static partial Regex MarcaMostrarSolicitudes();
