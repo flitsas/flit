@@ -159,8 +159,9 @@ export function PaginaDetalleConsulta({
       <VistaDetalleCelda
         detalle={carga.detalle}
         descargas={{ diagnosticoId: loteId, puedeDescargar }}
+        // REX: el PDF exige DiagnosticosVer + ReportesDescargar; sin la capacidad de descargar no se ofrece (no un 403 seguro).
         pdfAuditoria={
-          backoffice
+          backoffice || !puedeDescargar
             ? undefined
             : () => apiGetArchivo(rutaPdfAuditoria(loteId, vehiculoId, fuente), `auditoria-consulta-${fuente}-${vehiculoId.slice(0, 8)}.pdf`)
         }
