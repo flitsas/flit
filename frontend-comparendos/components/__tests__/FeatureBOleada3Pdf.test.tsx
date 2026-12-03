@@ -87,6 +87,7 @@ describe("Documento OCR", () => {
     await act(async () => { fireEvent.click(b); });
     expect(await screen.findByText("Descarga iniciada: documento-ocr-d1.pdf")).toBeInTheDocument();
     expect(m.apiGetArchivo).toHaveBeenLastCalledWith("/ocr/documentos/d1/pdf", "documento-ocr.pdf");
+    expect(m.guardarBlob).toHaveBeenCalledTimes(1); // el fallo no guarda nada; el éxito, una vez
   });
 });
 
