@@ -14013,6 +14013,8 @@ paths:
       tags: [Session]
       operationId: PostSessionHeartbeat
       summary: Latido de actividad (HU #14830, ADR-0097 B1)
+      security:
+        - bearerAuth: []
       description: >
         Única llamada que actualiza last_activity_at. El sid sale del token (oi_au_id); si el body trae sid debe
         coincidir. Máximo 1 escritura por minuto por sid; dentro del minuto responde 204 sin escribir.
@@ -14035,6 +14037,8 @@ paths:
       tags: [Session]
       operationId: GetSessionStatus
       summary: Estado de la sesión (HU #14830, ADR-0097 C)
+      security:
+        - bearerAuth: []
       responses:
         "200":
           description: Tiempos en segundos leídos de la configuración global de FLIT (HU #14834); sin valor guardado, 3600 / 3300.

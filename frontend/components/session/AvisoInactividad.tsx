@@ -59,8 +59,10 @@ export function AvisoInactividad() {
   const activo = debeLatir(pathname);
   const [aviso, setAviso] = useState<IdleBase | null>(null);
   const [oculto, setOculto] = useState(false);
+  const [marcaActividad, setMarcaActividad] = useState<number | null>(null);
   const base = useRef<IdleBase | null>(null);
   const actividadLocal = useRef<number | null>(null);
+  const [vigente, setVigente] = useState(activo);
   const cerrada = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reevaluar = useRef<() => void>(() => {});
@@ -112,7 +114,9 @@ export function AvisoInactividad() {
     };
     const marcarActividad = () => {
       if (cerrada.current) return;
-      actividadLocal.current = performance.now();
+      const ahora = performance.now();
+      actividadLocal.current = ahora;
+      setMarcaActividad(ahora);
       setOculto(false);
       evaluar();
     };
@@ -152,6 +156,11 @@ export function AvisoInactividad() {
     };
   }, [activo, evaluar, refrescar]);
 
+  if (activo !== vigente) {
+    setVigente(activo);
+    setMarcaActividad(null);
+  }
+
   if (!activo || !aviso) return null;
   return (
     <Modal
@@ -176,7 +185,7 @@ export function AvisoInactividad() {
       <p {...{ [AVISO_ATTR]: "" }} className="text-sm text-muted-foreground">
         {textoAviso(aviso)}
       </p>
-      <CuentaRegresiva base={aviso} actividadLocal={actividadLocal.current} />
+      <CuentaRegresiva base={aviso} actividadLocal={marcaActividad} />
     </Modal>
   );
 }
