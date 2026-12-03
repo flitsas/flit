@@ -104,8 +104,12 @@ internal static partial class RuntConfirmationPdfMapper
         if (razon is null)
             return null;
         var t = MarcaMostrarSolicitudes().Replace(razon, "");
-        if (TrackingDocumentoTexto.Presente(codigoTipo) is { } codigo && TrackingDocumentoTexto.Presente(nombreTipo) is { } nombre)
-            t = t.Replace(codigo, $"«{nombre}»", StringComparison.Ordinal);
+        if (TrackingDocumentoTexto.Presente(codigoTipo) is { } codigo)
+        {
+            // Palabra completa (un código corto no altera otras palabras); sin nombre, en neutro.
+            var nombre = TrackingDocumentoTexto.Presente(nombreTipo) is { } n ? $"«{n}»" : "(este tipo de trámite)";
+            t = Regex.Replace(t, $@"\b{Regex.Escape(codigo)}\b", nombre.Replace("$", "$$", StringComparison.Ordinal), RegexOptions.None, TimeSpan.FromMilliseconds(250));
+        }
         return TrackingDocumentoTexto.Libre(t, Servicio);
     }
 

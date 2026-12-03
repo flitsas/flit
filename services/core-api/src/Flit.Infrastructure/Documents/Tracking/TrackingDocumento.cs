@@ -97,7 +97,10 @@ internal static partial class TrackingDocumentoTexto
     {
         var v = valor.Trim();
         return v.Length > 0 && !v.Any(char.IsWhiteSpace)
-            && (v.Contains('_', StringComparison.Ordinal) || v.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '.'));
+            && (v.Contains('_', StringComparison.Ordinal)
+                || v.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '.')
+                // «TIMEOUT», «ECONNRESET»: una sola palabra en mayúsculas también es un código (JULES).
+                || (v.Length >= 4 && v.All(c => char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c))));
     }
 
     /// <summary>El texto contiene al menos una palabra con forma de código («algo_con_guion_bajo»).</summary>

@@ -242,7 +242,7 @@ internal static class LogQxPdfMapper
     internal static string Resumen(QuipuxRadicacionView r)
     {
         var secretaria = Secretaria(r.TransitOfficeName);
-        var radicado = $"Radicado en Quipux{Cuando(r.RegisteredAt ?? r.CreatedAt)} como {r.DocumentoQx}";
+        var radicado = $"Radicado en Quipux{Cuando(r.RegisteredAt ?? r.CreatedAt)}{(TrackingDocumentoTexto.Presente(r.DocumentoQx) is { } doc ? $" como {doc}" : "")}";
         var motivo = Detalle(r.RejectionReason);
         var espera = Espera(r.HorasEsperando);
         return r.Status switch

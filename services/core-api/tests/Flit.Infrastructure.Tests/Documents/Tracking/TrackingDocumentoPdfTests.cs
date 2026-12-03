@@ -297,6 +297,8 @@ public sealed class TrackingDocumentoPdfTests
     [InlineData("timeout")]
     [InlineData("max_attempts alcanzado")]
     [InlineData("Falló por subida_s3_fallida en el reintento")]
+    [InlineData("TIMEOUT")]
+    [InlineData("ECONNRESET")]
     public void LogQx_CodigoDesconocidoOTextoConCodigo_NoSeImprime(string valor)
     {
         LogQxPdfMapper.Detalle(valor).Should().BeNull();
@@ -319,6 +321,8 @@ public sealed class TrackingDocumentoPdfTests
             .Be("La radicación falló tras 2 intentos. Este documento nunca llegó a la Secretaría de Medellín.");
         LogQxPdfMapper.Resumen(Radicacion("estado_raro")).Should().Be("La radicación está en un estado no reconocido ante la Secretaría de Medellín.");
         LogQxPdfMapper.Ficha(Radicacion("estado_raro")).Should().NotContain(c => c.Etiqueta == "Estado");
+        LogQxPdfMapper.Resumen(Radicacion() with { DocumentoQx = "" }).Should()
+            .Be("Radicado en Quipux el 02/11/2026 11:00, y la Secretaría de Medellín lo aprobó el 04/11/2026 10:00.");
     }
 
     [Fact]
@@ -471,6 +475,8 @@ public sealed class TrackingDocumentoPdfTests
         RuntConfirmationPdfMapper.Motivo("El tipo de trámite DUPLICADO_TARJETA no tiene trámite equivalente.", "DUPLICADO_TARJETA", "Duplicado de tarjeta")
             .Should().Be("El tipo de trámite «Duplicado de tarjeta» no tiene trámite equivalente.");
         RuntConfirmationPdfMapper.Motivo("Falla en regla_interna_x al decidir.").Should().BeNull("un código que no está en lista blanca no se imprime");
+        RuntConfirmationPdfMapper.Motivo("El tipo de trámite BLINDAJE no tiene equivalente; BLINDAJES no aplica.", "BLINDAJE", null)
+            .Should().Be("El tipo de trámite (este tipo de trámite) no tiene equivalente; BLINDAJES no aplica.");
     }
 
     [Fact]
