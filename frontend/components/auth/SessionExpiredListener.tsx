@@ -42,7 +42,7 @@ export function SessionExpiredListener() {
   const router = useRouter();
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
-  pathnameRef.current = pathname;
+  const [rutaVista, setRutaVista] = useState(pathname);
   // El Modal ya bloquea el scroll mientras está abierto. La tapa de reconexión no es un Modal.
   useBloqueoScroll(reconnecting);
 
@@ -82,11 +82,10 @@ export function SessionExpiredListener() {
 
   // En el login la ventana ya cumplió: no tapa el formulario. Al volver a trabajar, la siguiente vencida sí avisa.
   useEffect(() => {
+    pathnameRef.current = pathname;
     if (esPaginaDeLogin(pathname)) {
       yendoAlLogin.current = true;
       abierta.current = false;
-      setOpen(false);
-      setReconnecting(false);
       return;
     }
     if (yendoAlLogin.current && debeLatir(pathname)) {
@@ -94,6 +93,14 @@ export function SessionExpiredListener() {
       abierta.current = false;
     }
   }, [pathname]);
+
+  if (pathname !== rutaVista) {
+    setRutaVista(pathname);
+    if (esPaginaDeLogin(pathname)) {
+      setOpen(false);
+      setReconnecting(false);
+    }
+  }
 
   function goToLogin() {
     yendoAlLogin.current = true;
