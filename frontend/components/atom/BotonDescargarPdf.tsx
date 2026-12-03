@@ -55,7 +55,8 @@ export function BotonDescargarPdf({
   objeto?: string;
   /**
    * Dónde va el aviso: `debajo` del botón (por defecto, como en Trámites) o a su `izquierda`, en la misma fila, para
-   * meter el botón en una fila que ya existe sin alargarla (historial por placa). En móvil, sin ancho al lado, va debajo.
+   * meter el botón en una fila que ya existe sin alargarla (historial por placa). Al lado mide como mucho 18rem: quien lo
+   * usa reserva ese ancho en la celda (botón + 18rem) para que el aviso no la ensanche. En móvil, sin ancho al lado, va debajo.
    */
   aviso?: 'debajo' | 'izquierda';
 }) {
@@ -132,12 +133,12 @@ export function BotonDescargarPdf({
         </div>
       ) : null}
       {estado === 'ok' && mensaje ? (
-        <p className={`${alLado ? 'min-w-0 max-w-[20rem]' : 'max-w-[20rem]'} break-words text-right text-xs`} style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
+        <p className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs`} style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
           {mensaje}
         </p>
       ) : null}
       {estado === 'error' && mensaje ? (
-        <p className={`${alLado ? 'min-w-0 max-w-[20rem]' : 'max-w-[20rem]'} break-words text-right text-xs text-destructive`} role="alert">
+        <p className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs text-destructive`} role="alert">
           {mensaje}
         </p>
       ) : null}

@@ -226,13 +226,14 @@ describe("HU #12197 — AC6: foco visible y navegación por teclado", () => {
       name: "Ver detalle del trámite RAD-0001",
     });
     screen.getByRole("button", { name: /consultar/i }).focus();
-    // Feature B (PDF de tracking): «Descargar PDF» va en la fila del formulario, tras «Consultar»: es una parada de
-    // tabulación legítima antes de la tabla.
+    // Orden real de tabulación: «Consultar» → «Descargar PDF» → región con scroll de la tabla → acción de la fila.
+    // Feature B (PDF de tracking): «Descargar PDF» va en la fila del formulario, tras «Consultar».
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /descargar pdf/i }));
-    // PREEXISTENTE (no de la Feature B, ya fallaba en develop antes del botón): el siguiente Tab cae en la región con
-    // scroll de la tabla (DataTable la hace enfocable para desplazarla con teclado), no en la acción de la primera fila.
-    // Se deja documentado; se arregla aparte.
+    // HU #14695 (axe scrollable-region-focusable, WCAG 2.1.1): la región con scroll de DataTable es parada de Tab
+    // (`tabIndex={0}` en packages/ui/src/DataTable.tsx) para desplazarla con las flechas. Es correcta, no un fallo.
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: /historial de trámites de la placa/i }));
     await user.tab();
     expect(document.activeElement).toBe(detalle);
   });

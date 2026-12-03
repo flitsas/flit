@@ -315,9 +315,10 @@ export function HistorialPlaca({
         {/* Feature B — el PDF trae TODOS los trámites de la placa (la tabla pagina); también con la placa sin trámites (el
             PDF lo dice), no con la consulta fallida. Va en ESTA fila, con el aviso a su izquierda: no añade una fila sobre
             la tabla (que queda donde estaba) y el aviso no la mueve. En móvil la celda baja a su propia línea, el aviso va
-            debajo del botón y se reserva su alto. */}
+            debajo del botón y se reserva su alto. Desde `sm` la celda tiene YA el ancho del aviso (botón + 18rem): que parta
+            línea o no lo decide el ancho de la pantalla, nunca la aparición del aviso. */}
         {(phase === "ready" || phase === "empty") && appliedPlaca ? (
-          <div className="ml-auto flex min-h-10 min-w-0 max-w-full items-center max-sm:min-h-[5.75rem] max-sm:w-full max-sm:items-start">
+          <div className="ml-auto flex min-h-10 min-w-0 max-w-full items-center justify-end max-sm:min-h-[5.75rem] max-sm:w-full max-sm:items-start sm:w-[29.5rem]">
             <BotonDescargarPdf
               aviso="izquierda"
               objeto="del historial de la placa"
