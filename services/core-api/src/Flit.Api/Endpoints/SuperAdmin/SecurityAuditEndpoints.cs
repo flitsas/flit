@@ -67,6 +67,7 @@ internal static class SecurityAuditEndpoints
         group.MapGet("/audit/pdf", async (
             [FromServices] GetAdminAuditLogHandler handler,
             [FromServices] ITrackingDocumentoPdfGenerator generator,
+            [FromServices] Flit.Tramites.Domain.Repositories.IProcedureInstanceRepository nombres,
             [FromServices] ILoggerFactory loggerFactory,
             CancellationToken ct,
             [FromQuery] Guid? userId = null,
@@ -92,7 +93,12 @@ internal static class SecurityAuditEndpoints
                 if (todos is null)
                     return (null, TrackingDocumentoPdfEndpoints.Fallo(TrackingDocumentoPdfEndpoints.Mensajes.UsuarioFallo));
                 todos.Reverse(); // la pantalla ordena ChangedAt DESC, Id DESC: al revés, del más antiguo al más reciente
-                return (AuditoriaUsuarioPdfMapper.Mapear(userId, todos, AuditoriaUsuarioPdfMapper.Filtros(module, operation, result, dateFrom, dateTo)), null);
+                // MENOR 8h: la compañía u organismo filtrado por su nombre (nunca el id) y su tipo por lista blanca.
+                string? tenantNombre = null;
+                if (tenantId is { } t)
+                    tenantNombre = (await nombres.GetTenantNamesAsync([t], ct).ConfigureAwait(false)).TryGetValue(t, out var n) ? n : null;
+                return (AuditoriaUsuarioPdfMapper.Mapear(userId, todos,
+                    AuditoriaUsuarioPdfMapper.Filtros(module, operation, result, dateFrom, dateTo, tenantNombre, tenantType)), null);
             }, nombre, TrackingDocumentoPdfEndpoints.Mensajes.UsuarioFallo, "auditoría del usuario",
                 loggerFactory.CreateLogger("TrackingDocumentoPdf"), ct).ConfigureAwait(false);
         })

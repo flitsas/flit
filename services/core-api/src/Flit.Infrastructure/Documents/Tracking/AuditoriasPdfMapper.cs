@@ -102,9 +102,22 @@ internal static class AuditoriaUsuarioPdfMapper
     public static string NombreArchivo(Guid userId) => $"auditoria-usuario-{userId}";
 
     /// <summary>Filtros activos de la consulta, en la ficha (con su etiqueta; un valor sin etiqueta conocida no se imprime).</summary>
-    public static List<CampoFicha> Filtros(string? modulo, string? operacion, string? resultado, DateTimeOffset? desde, DateTimeOffset? hasta)
+    /// <summary>Tipo de la compañía filtrada (<c>tenantType</c>); uno fuera de la lista no se imprime (MENOR 8h).</summary>
+    internal static readonly IReadOnlyDictionary<string, string> TipoCompania = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["FLIT"] = "FLIT",
+        ["RENTING"] = "Renting",
+        ["MARCA_BLANCA"] = "Marca blanca",
+        ["CONCESION"] = "Concesión",
+    };
+
+    public static List<CampoFicha> Filtros(
+        string? modulo, string? operacion, string? resultado, DateTimeOffset? desde, DateTimeOffset? hasta,
+        string? compania = null, string? tipoCompania = null)
     {
         var f = new List<CampoFicha>();
+        TrackingDocumentoTexto.Campo(f, "Compañía u organismo", TrackingDocumentoTexto.Presente(compania));
+        TrackingDocumentoTexto.Campo(f, "Tipo de compañía", TrackingDocumentoTexto.DeListaBlanca(TipoCompania, tipoCompania));
         TrackingDocumentoTexto.Campo(f, "Módulo", TrackingDocumentoTexto.DeListaBlanca(ModuloEtiqueta, modulo));
         TrackingDocumentoTexto.Campo(f, "Operación", TrackingDocumentoTexto.DeListaBlanca(Operacion, operacion));
         TrackingDocumentoTexto.Campo(f, "Resultado", resultado switch { "success" => "Completado", "failure" => "No se completó", _ => null });
@@ -381,6 +394,9 @@ internal static class AuditoriaCompaniaPdfMapper
         return ent is null ? "Cambio de configuración" : $"{ent}: cambio";
     }
 
+    /// <summary>Un tiempo en milisegundos como lo lee una persona (MENOR 8l), con el formato de LOG QX: «850 ms», «1,50 s».</summary>
+    internal static string Duracion(long ms) => LogQxPdfMapper.Duracion(ms)!;
+
     internal static bool EsProtegido(string entidad, string campo) =>
         CamposProtegidos.Contains(campo)
         || Palabras(campo).Concat(Palabras(entidad)).Any(PalabrasProtegidas.Contains);
@@ -438,7 +454,7 @@ internal static class AuditoriaCompaniaPdfMapper
             JsonValueKind.Null or JsonValueKind.Undefined => TrackingDocumentoTexto.Vacio,
             JsonValueKind.True or JsonValueKind.False => Booleano(campo, e.GetBoolean()),
             JsonValueKind.Number => campo.EndsWith("_ms", StringComparison.Ordinal)
-                ? $"{TrackingDocumentoTexto.Miles(e.TryGetInt64(out var ms) ? ms : 0)} ms"
+                ? Duracion(e.TryGetInt64(out var ms) ? ms : 0)
                 : e.TryGetInt64(out var n) ? TrackingDocumentoTexto.Miles(n) : ValorActualizado,
             JsonValueKind.String => Texto(campo, e.GetString()),
             JsonValueKind.Array => Lista(campo, e),

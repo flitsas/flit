@@ -116,7 +116,10 @@ internal static class PermissionAuditEndpoints
                 "auditoría de permisos", loggerFactory.CreateLogger("TrackingDocumentoPdf"), ct).ConfigureAwait(false);
         })
         .RequireAuthorization(AdminAuthorization.PermissionOverridesAdminPolicy).WithName("ListPermissionAuditPdf")
-        .Produces(StatusCodes.Status200OK, contentType: "application/pdf");
+        .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+        // MENOR 8j (solo OpenAPI): el 403 de la política y el H-1 (ProblemDetails) del contrato.
+        .Produces(StatusCodes.Status403Forbidden)
+        .ProducesProblem(StatusCodes.Status500InternalServerError);
 
     /// <summary>Filtros activos en la ficha, por nombre (tomado de los propios registros ya filtrados); sin nombre, «Filtrado».</summary>
     private static List<CampoFicha> Filtros(
