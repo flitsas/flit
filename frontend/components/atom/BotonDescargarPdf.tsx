@@ -11,7 +11,13 @@ import { Button } from '@flit/ui/Button';
  * bloquear el resto de la pantalla. El mensaje de error es el del servidor tal cual (ya viene redactado
  * para el usuario); un fallo nunca se presenta como éxito.
  */
-const MENSAJE_SIN_CONEXION = 'No se pudo generar el PDF del tracking: no hay conexión con el servidor.';
+
+/**
+ * Hueco fijo para el botón y su aviso (Feature B): ancho de 20rem y alto para el botón + 2 líneas de aviso (3 en móvil,
+ * donde el aviso parte en más líneas). Envolver
+ * el botón con esta clase evita que «Ver trámite», las pestañas o la tabla se muevan cuando aparece o cambia el aviso.
+ */
+export const RESERVA_BOTON_PDF_CLS = 'flex w-[20rem] max-w-full min-h-[4.75rem] max-sm:min-h-[5.75rem] items-start justify-end';
 
 /**
  * Corte de red de `fetch`: TypeError con el texto del navegador (Chrome «Failed to fetch», Safari «Load failed»,
@@ -21,15 +27,31 @@ function esErrorDeRed(e: unknown): boolean {
   return e instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(e.message);
 }
 
+/**
+ * 403 SIN texto del servidor (p. ej. el middleware de permisos responde `{code, message}`): el texto genérico de los
+ * clientes («Revisa los datos…») confunde, así que el botón dice que falta permiso. Un 403 CON `detail`/`title`/`error`
+ * (alcance de tenant, familia, compañía) se muestra tal cual: lo redactó el servidor. Vale para `ApiError` (`body`) y
+ * `TramitesApiError` (`problem`).
+ */
+function esSinPermisoSinTexto(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null || (e as { status?: unknown }).status !== 403) return false;
+  const cuerpo = ((e as { body?: unknown }).body ?? (e as { problem?: unknown }).problem) as Record<string, unknown> | null | undefined;
+  const tieneTexto = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+  return !(cuerpo && (tieneTexto(cuerpo.detail) || tieneTexto(cuerpo.title) || tieneTexto(cuerpo.error)));
+}
+
 export function BotonDescargarPdf({
   onDescargar,
   etiqueta = 'Descargar PDF',
   ariaLabel,
+  objeto = 'del tracking',
 }: {
   /** Pide el PDF y dispara la descarga; puede devolver el nombre del archivo para el aviso de éxito. */
   onDescargar: () => Promise<string | void>;
   etiqueta?: string;
   ariaLabel?: string;
+  /** Qué se descarga, para los textos de estado y error: «del tracking», «de la trazabilidad», «del historial»… */
+  objeto?: string;
 }) {
   const [estado, setEstado] = useState<'idle' | 'generando' | 'ok' | 'error'>('idle');
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -41,7 +63,12 @@ export function BotonDescargarPdf({
     };
   }, []);
 
+  // BREGUET — mientras genera el botón NO se deshabilita (un `disabled` saca el foco y quien usa teclado queda en el
+  // body): se marca `aria-disabled` y se ignoran los clics repetidos con esta guarda.
+  const enCurso = useRef(false);
   const descargar = async () => {
+    if (enCurso.current) return;
+    enCurso.current = true;
     setEstado('generando');
     setMensaje(null);
     try {
@@ -55,12 +82,16 @@ export function BotonDescargarPdf({
       // no se le muestra a nadie. El detail del servidor (H-1/H-2) sí sale tal cual.
       setMensaje(
         esErrorDeRed(e)
-          ? MENSAJE_SIN_CONEXION
+          ? `No se pudo generar el PDF ${objeto}: no hay conexión con el servidor.`
+          : esSinPermisoSinTexto(e)
+            ? 'No tienes permiso para descargar este PDF.'
           : e instanceof Error && e.message
             ? e.message
-            : 'No se pudo generar el PDF del tracking: fallo al armar el archivo.',
+            : `No se pudo generar el PDF ${objeto}: fallo al armar el archivo.`,
       );
       setEstado('error');
+    } finally {
+      enCurso.current = false;
     }
   };
 
@@ -71,17 +102,17 @@ export function BotonDescargarPdf({
         variant="navy"
         size="sm"
         onClick={() => void descargar()}
-        disabled={generando}
+        aria-disabled={generando}
         aria-busy={generando}
         aria-label={ariaLabel}
-        className="rounded-full"
+        className="rounded-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />
         {etiqueta}
       </Button>
       {generando ? (
         <div role="status" aria-live="polite" className="w-full min-w-[12rem] max-w-[20rem]">
-          <p className="text-right text-xs text-muted-foreground">Generando PDF del tracking…</p>
+          <p className="text-right text-xs text-muted-foreground">Generando PDF {objeto}…</p>
           <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-muted">
             <div className="h-full w-1/3 animate-pulse rounded-full bg-flit-brand" />
           </div>

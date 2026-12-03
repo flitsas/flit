@@ -950,6 +950,18 @@ export const tramitesClient = {
     listPlateHistory(params),
 
   /**
+   * Feature B — PDF del historial de una placa: TODOS sus trámites (la pantalla pagina). Mismo alcance que
+   * `plate-history`: solo el JWT (sin `X-Tenant-Id`), como `listPlateHistory`.
+   * `GET /api/v1/tramites/instances/plate-history/pdf?placa=`.
+   */
+  downloadPlateHistoryPdf: (placa: string): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadPdfBinary(
+      `/api/v1/tramites/instances/plate-history/pdf?placa=${encodeURIComponent(placa.trim())}`,
+      tenantHeader(ALL_TENANTS),
+      `historial-placa-${placa.trim()}.pdf`,
+    ),
+
+  /**
    * HU #12106 — el listado por POST, que es el ÚNICO camino que admite condiciones.
    *
    * <p>Lo usan la tabla y el recorrido del export, así que un filtro nuevo llega a los dos a la vez.

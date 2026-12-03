@@ -10,7 +10,9 @@ import { StatusBadge } from "@/components/atom/StatusBadge";
 import { UiStateBoundary } from "@/components/admin/UiStateBoundary";
 import { HitosTimeline } from "./HitosTimeline";
 import { LogCompleto } from "./LogCompleto";
-import { fetchLogQxHitos, type LogQxHitosResult } from "@/lib/api/admin-log-qx";
+import { descargarLogQxPdf, fetchLogQxHitos, type LogQxHitosResult } from "@/lib/api/admin-log-qx";
+import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import {
   codigoQx,
   estadoTramiteQx,
@@ -144,16 +146,36 @@ export function TrazabilidadScreen({
                   {espera && <Dato label="Esperando" valor={espera} mono destacado />}
                 </dl>
 
+                {/* Feature B — el PDF trae los mismos hitos: solo se ofrece con la radicación ya cargada. */}
+                {/* Hueco fijo para el botón y su aviso: «Ver trámite» no se mueve cuando aparece o cambia el aviso. */}
+                <div className="flex min-w-0 max-w-full flex-wrap items-start gap-3">
                 <Link
                   href={
                     esAdmin && r.clientTenantId
                       ? `/tramites/${r.procedureInstanceId}?t=${encodeURIComponent(r.clientTenantId)}`
                       : `/tramites/${r.procedureInstanceId}`
                   }
-                  className="inline-flex items-center self-center rounded-lg border border-border px-3.5 py-2 text-[12.5px] font-semibold text-flit-brand transition hover:bg-flit-brand/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+                  className="inline-flex items-center rounded-lg border border-border px-3.5 py-2 text-[12.5px] font-semibold text-flit-brand transition hover:bg-flit-brand/[0.08] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
                 >
                   Ver trámite
                 </Link>
+                  {/* BREGUET — `key` por radicación: al cambiar de intento no queda el aviso de la anterior; y mientras
+                      la nueva carga (`data` aún es la anterior) no se ofrece, para no bajar la radicación equivocada. */}
+                  <div className={RESERVA_BOTON_PDF_CLS}>
+                  {!fetching ? (
+                  <BotonDescargarPdf
+                    key={r.id}
+                    objeto="del LOG QX"
+                    ariaLabel={`Descargar PDF de la trazabilidad de ${r.referenceNumber}`}
+                    onDescargar={async () => {
+                      const { blob, filename } = await descargarLogQxPdf(r.id, r.referenceNumber);
+                      guardarBlob(blob, filename);
+                      return filename;
+                    }}
+                  />
+                  ) : null}
+                  </div>
+                </div>
               </div>
 
               {/* Tira de intentos: solo cuando el trámite acumuló más de una radicación. */}

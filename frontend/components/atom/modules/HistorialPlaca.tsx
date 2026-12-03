@@ -34,6 +34,8 @@ import { ModuleTitle } from "./ModuleTitle";
 import { TramiteDetalleModal } from "@/components/operacion/TramiteDetalleModal";
 import { TRAMITES_INPUT_CLS } from "@/components/operacion/tramites-control-styles";
 import { tramitesClient } from "@/lib/api/tramites-client";
+import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import type { InstanceSummary } from "@/lib/api/types/procedure-runtime";
 import { estadoLabel } from "@/lib/tramites/estados";
 
@@ -327,6 +329,24 @@ export function HistorialPlaca({
         // Bug #13055 — carga con el loader del carrito (antes, esqueleto).
         <CarLoaderModal label="Cargando historial de la placa…" />
       ) : (
+        <>
+        {/* Feature B — el PDF trae TODOS los trámites de la placa (la tabla pagina); también con la placa sin
+            trámites (el PDF lo dice). No con la consulta fallida. */}
+        {(phase === "ready" || phase === "empty") && appliedPlaca ? (
+          <div className="flex justify-end">
+            <div className={RESERVA_BOTON_PDF_CLS}>
+            <BotonDescargarPdf
+              objeto="del historial de la placa"
+              ariaLabel={`Descargar PDF del historial de la placa ${appliedPlaca}`}
+              onDescargar={async () => {
+                const { blob, filename } = await tramitesClient.downloadPlateHistoryPdf(appliedPlaca);
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+            </div>
+          </div>
+        ) : null}
         <UiStateBoundary
           status={boundaryStatus}
           onRetry={() => void load(appliedPlaca || placaInput, page, pageSize)}
@@ -358,6 +378,7 @@ export function HistorialPlaca({
             />
           </div>
         </UiStateBoundary>
+        </>
       )}
 
       {/* Mismo modal «Ver» del módulo de Trámites, en modo consulta (decisión D3 del PO). Sin

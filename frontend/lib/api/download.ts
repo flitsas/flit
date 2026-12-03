@@ -22,20 +22,9 @@ export interface DownloadOptions {
   captureHeaders?: readonly string[];
 }
 
-/**
- * Descarga un archivo de la API. Lanza `ApiError` con el status del backend ante
- * 4xx/5xx (AC3) para que el caller muestre el error sin bloquear la pantalla.
- */
-export async function downloadFile(
-  path: string,
-  options: DownloadOptions & { captureHeaders: readonly string[] },
-): Promise<Record<string, string | null>>;
-export async function downloadFile(path: string, options: DownloadOptions): Promise<void>;
-export async function downloadFile(
-  path: string,
-  options: DownloadOptions,
-): Promise<void | Record<string, string | null>> {
-  const { method = "GET", query, body, signal, fallbackFilename, captureHeaders } = options;
+/** Pide el archivo y valida el status: lanza `ApiError` con el mensaje del ProblemDetails ante 4xx/5xx. */
+async function pedirArchivo(path: string, options: Omit<DownloadOptions, "fallbackFilename" | "captureHeaders">): Promise<Response> {
+  const { method = "GET", query, body, signal } = options;
   const base = sessionAwareBase(API_BASE_URL) || (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
   const url = new URL(path, base);
 
@@ -72,6 +61,25 @@ export async function downloadFile(
     throw new ApiError(response.status, friendlyErrorMessage(detail as Record<string, unknown> | null), detail);
   }
 
+  return response;
+}
+
+/**
+ * Descarga un archivo de la API. Lanza `ApiError` con el status del backend ante
+ * 4xx/5xx (AC3) para que el caller muestre el error sin bloquear la pantalla.
+ */
+export async function downloadFile(
+  path: string,
+  options: DownloadOptions & { captureHeaders: readonly string[] },
+): Promise<Record<string, string | null>>;
+export async function downloadFile(path: string, options: DownloadOptions): Promise<void>;
+export async function downloadFile(
+  path: string,
+  options: DownloadOptions,
+): Promise<void | Record<string, string | null>> {
+  const { fallbackFilename, captureHeaders } = options;
+  const response = await pedirArchivo(path, options);
+
   const blob = await response.blob();
   const filename = parseFilename(response.headers.get("Content-Disposition")) ?? fallbackFilename;
   triggerBrowserDownload(blob, filename);
@@ -83,6 +91,20 @@ export async function downloadFile(
     }
     return captured;
   }
+}
+
+/**
+ * Feature B (PDF de tracking) — pide un archivo y lo devuelve con su nombre (`Content-Disposition` o
+ * `fallbackFilename`) SIN dispararlo en el navegador: quien llama lo guarda con `guardarBlob` (revoke diferido) y
+ * puede mostrar el nombre. Mismo JWT, URL y errores que `downloadFile` (el `detail` del servidor tal cual).
+ */
+export async function obtenerArchivo(
+  path: string,
+  options: Pick<DownloadOptions, "query" | "signal" | "fallbackFilename">,
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await pedirArchivo(path, options);
+  const blob = await response.blob();
+  return { blob, filename: parseFilename(response.headers.get("Content-Disposition")) ?? options.fallbackFilename };
 }
 
 /** Extrae el nombre de archivo de un header `Content-Disposition`, si existe. */
