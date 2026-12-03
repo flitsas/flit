@@ -43,7 +43,8 @@ internal sealed record VeredictoImpuesto(
     IReadOnlyList<AdvertenciaLeida> Advertencias,
     string? EstadoFuente = null,
     string? EstadoResultadoFuente = null,
-    string? CodigoErrorFuente = null)
+    string? CodigoErrorFuente = null,
+    string? PazYSalvoArchivoId = null)
 {
     public override string ToString() =>
         $"VeredictoImpuesto {{ Confirmado = {Confirmado}, Codigo = {Codigo}, TieneDeuda = {TieneDeuda}, MontoTotal = {MontoTotal}, DatoParcial = {DatoParcial}, Vigencias = {Vigencias.Count}, Advertencias = {Advertencias.Count} }}";

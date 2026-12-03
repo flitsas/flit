@@ -67,6 +67,25 @@ describe("LiquidacionesImpuesto — tabla de vigencias pendientes", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 
+  it("al día sin documento: lo dice y no ofrece descarga", () => {
+    pintar(resultado({ tiene_deuda: false, monto_total: 0, vigencias: [], tiene_liquidacion_consolidada: false, tiene_paz_y_salvo: false }));
+    expect(screen.getByText("Al día. El portal no entregó documento de paz y salvo.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Descargar paz y salvo" })).not.toBeInTheDocument();
+    expect(screen.queryByText("No hay vigencias pendientes de pago.")).not.toBeInTheDocument();
+  });
+
+  it("al día con documento y permiso: botón de paz y salvo, sin el id del archivo", () => {
+    const { container } = pintar(resultado({ tiene_deuda: false, monto_total: 0, vigencias: [], tiene_liquidacion_consolidada: false, tiene_paz_y_salvo: true }));
+    expect(screen.getByRole("button", { name: "Descargar paz y salvo" })).toBeInTheDocument();
+    expect(screen.queryByText("Al día. El portal no entregó documento de paz y salvo.")).not.toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/archivo-secreto|archivo-paz/);
+  });
+
+  it("al día con documento sin permiso: no hay botón", () => {
+    pintar(resultado({ tiene_deuda: false, monto_total: 0, vigencias: [], tiene_liquidacion_consolidada: false, tiene_paz_y_salvo: true }), false);
+    expect(screen.queryByRole("button", { name: "Descargar paz y salvo" })).not.toBeInTheDocument();
+  });
+
   it("sin el permiso de descarga: la tabla sí, pero ningún botón de liquidación", () => {
     pintar(resultado(), false);
     expect(screen.queryByRole("button", { name: /Descargar liquidación/ })).not.toBeInTheDocument();
@@ -112,6 +131,14 @@ describe("LiquidacionesImpuesto — descarga bajo demanda", () => {
     expect(screen.getByRole("button", { name: "Descargar liquidación 2024" })).toBeEnabled();
     soltar(pdf());
     await waitFor(() => expect(descargados).toEqual(["liquidacion-TST001-consolidada.pdf"]));
+  });
+
+  it("paz y salvo: pide la vigencia paz-y-salvo y guarda liquidacion-<placa>-paz-y-salvo.pdf", async () => {
+    const api = simularApi({ [RUTA("paz-y-salvo")]: () => pdf() });
+    pintar(resultado({ tiene_deuda: false, monto_total: 0, vigencias: [], tiene_liquidacion_consolidada: false, tiene_paz_y_salvo: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Descargar paz y salvo" }));
+    await waitFor(() => expect(descargados).toEqual(["liquidacion-TST001-paz-y-salvo.pdf"]));
+    expect(llamadas(api, "GET", `/diagnosticos/${ID}/vehiculos/vehiculo-1/impuesto/liquidaciones/paz-y-salvo`)).toHaveLength(1);
   });
 
   it("error 404: texto legible bajo el botón, enlazado con aria-describedby a un id que existe", async () => {

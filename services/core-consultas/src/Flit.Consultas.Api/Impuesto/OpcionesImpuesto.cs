@@ -59,6 +59,24 @@ internal sealed record OpcionesImpuesto(
         return $"{izquierda}/{derecha}";
     }
 
+    /// <summary>
+    /// Ruta de <c>GET /api/v1/files/{id}/download</c>, hermana del recurso <c>consultas</c>.
+    /// Con base <c>http://host</c> y ruta <c>api/v1/consultas</c> queda <c>api/v1/files/{id}/download</c>;
+    /// con base <c>http://host/api/v1</c> y ruta <c>consultas</c> queda <c>files/{id}/download</c>.
+    /// </summary>
+    public static string RutaArchivo(string rutaConsultas, string archivoId)
+    {
+        const string recurso = "consultas";
+        var consultas = rutaConsultas.Trim().Trim('/');
+        var carpeta = consultas.Equals(recurso, StringComparison.Ordinal)
+            ? ""
+            : consultas.EndsWith("/" + recurso, StringComparison.Ordinal)
+                ? consultas[..^(recurso.Length + 1)]
+                : "api/v1";
+        var archivo = "files/" + Uri.EscapeDataString(archivoId) + "/download";
+        return carpeta.Length == 0 ? archivo : carpeta + "/" + archivo;
+    }
+
     public static OpcionesImpuesto Desde(IConfiguration configuracion)
     {
         ArgumentNullException.ThrowIfNull(configuracion);
