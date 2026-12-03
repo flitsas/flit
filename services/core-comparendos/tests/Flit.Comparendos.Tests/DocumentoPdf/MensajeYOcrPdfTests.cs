@@ -124,6 +124,7 @@ public sealed partial class MensajeYOcrPdfTests
     [InlineData("""["ana@x.co"]""", "an***@x.co", null)]
     [InlineData("{}", null, null)]
     [InlineData("""{"para":[{"email":"ana@x.co","nombre":"soporte.interno@flit.co"}]}""", "so***@flit.co <an***@x.co>", null)]
+    [InlineData("""{"para":[{"email":"ana@x.co","nombre":"Juan Pérez 1023456789"}]}""", "Juan Pérez ****6789 <an***@x.co>", null)]
     public void Mensaje_Destinatarios_TodasLasFormas_Enmascarados(string json, string? para, string? cc)
     {
         var (p, c, _) = MensajePdfMapper.Destinatarios(json);
@@ -159,6 +160,16 @@ public sealed partial class MensajeYOcrPdfTests
     [InlineData("placa", null, null)]
     public void Ocr_Valor_PorClaveDelCampo(string campo, string? valor, string? esperado) =>
         DocumentoOcrPdfMapper.Valor(campo, valor).Should().Be(esperado);
+
+    [Theory]
+    [InlineData("1.023.456.789.pdf", "****6789.pdf")]
+    [InlineData("C.C. 1.023.456", "C.C. ****3456")]
+    [InlineData("NIT 900.123.456-7 lote", "NIT ****4567 lote")]
+    [InlineData("escaneo 1 023 456 789", "escaneo ****6789")]
+    [InlineData("Lote octubre 2026", "Lote octubre 2026")]
+    [InlineData("comparendo 004", "comparendo 004")]
+    public void Ocr_TextoLibre_EnmascaraDocumentosConPuntosEspaciosYNit(string entrada, string esperado) =>
+        DocumentoOcrPdfMapper.TextoLibre(entrada).Should().Be(esperado);
 
     [Fact]
     public void Ocr_Documento_FichaCamposEHistorial_SinTecnicaNiDatosPersonales()
@@ -210,6 +221,19 @@ public sealed partial class MensajeYOcrPdfTests
         t.Campos.Single(c => c.Etiqueta == "Quién").Valor.Should().Be("Usuario");
         d.Secciones.OfType<SeccionTabla>().Single().Filas.Should().BeEmpty();
         Limpio(Todo(d));
+    }
+
+    [Fact]
+    public void Ocr_MotivoQueNoSePuedeMostrar_LoDiceAsi_NuncaSinMotivo()
+    {
+        // «Worker:» es jerga que el saneo quita entera: hay motivo, pero no queda nada que mostrar.
+        var doc = Documento(EstadoDocumentoOcr.Descartado);
+        doc.MotivoDescarte = "Worker:";
+        var d = DocumentoOcrPdfMapper.Mapear(doc, null, null, [],
+            [new DocumentoOcrEdicion { Id = Guid.NewGuid(), Campo = "placa", ValorAnterior = "A", ValorNuevo = "B", UsuarioNombre = "Ana", EditadoEn = T0, Motivo = "Worker:" }], [], 3);
+
+        d.Ficha.Single(x => x.Etiqueta == "Motivo del descarte").Valor.Should().Be(DocumentoPdfTexto.MotivoNoMostrable);
+        d.Secciones.OfType<SeccionLinea>().Single().Tarjetas.Single().Campos.Single(c => c.Etiqueta == "Motivo").Valor.Should().Be(DocumentoPdfTexto.MotivoNoMostrable);
     }
 
     // ── PDF real ──────────────────────────────────────────────────────────

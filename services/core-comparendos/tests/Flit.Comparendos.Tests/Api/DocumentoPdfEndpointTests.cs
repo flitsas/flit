@@ -100,6 +100,43 @@ public sealed class DocumentoPdfEndpointTests(ApiConOcr api) : IClassFixture<Api
             .StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task Mensaje_AlertaInterna_UsuarioSinEmpresa_404_EnPantallaYPdf_ElCasoRealDeLaVulnerabilidad()
+    {
+        // Guid.Empty = el token no lleva tenant_id (ApiDePrueba.Token, igual que el PR #1147): antes «null != null» la dejaba ver.
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var id = await MensajeAsync(null, TipoComunicacion.AlertaFalloIntegracion);
+        var sinEmpresa = api.Cliente(new UsuarioDePrueba(Guid.Empty, [Permisos.MensajesVer]));
+
+        (await sinEmpresa.GetAsync($"/api/v1/comparendos/mensajes/{id}", ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await Problema(await sinEmpresa.GetAsync($"/api/v1/comparendos/mensajes/{id}/pdf", ct), HttpStatusCode.NotFound, MensajeH2, ct);
+        (await api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true)).GetAsync($"/api/v1/comparendos/mensajes/{id}/pdf", ct))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Mensaje_MasIntentosQueElTope_500_H1_SinArchivo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = Guid.NewGuid();
+        var id = await MensajeAsync(empresa);
+        await api.EnDbAsync(async db =>
+        {
+            db.ComunicacionIntentos.AddRange(Enumerable.Range(1, DocumentoPdfRespuestas.TopeFilas + 1).Select(n => new Flit.Comparendos.Api.Persistence.Modelo.ComunicacionIntento
+            {
+                Id = Guid.NewGuid(), ComunicacionId = id, Numero = (short)n, ResultadoPlataforma = "TIEMPO_AGOTADO", DuracionMs = 1, IntentadoEn = DateTimeOffset.UtcNow,
+            }));
+            return await db.SaveChangesAsync();
+        });
+
+        var r = await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.MensajesVer])).GetAsync($"/api/v1/comparendos/mensajes/{id}/pdf", ct);
+
+        await Problema(r, HttpStatusCode.InternalServerError, "No se pudo generar el PDF del mensaje: fallo al armar el archivo.", ct);
+        r.Content.Headers.ContentDisposition.Should().BeNull("nunca un archivo parcial");
+    }
+
     // ── Documento OCR ─────────────────────────────────────────────────────
 
     private async Task<(Guid Empresa, Guid Documento)> DocumentoOcrAsync(string clave)

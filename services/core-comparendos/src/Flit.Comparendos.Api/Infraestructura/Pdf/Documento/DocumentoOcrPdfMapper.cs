@@ -159,17 +159,9 @@ public static partial class DocumentoOcrPdfMapper
     {
         if (DocumentoPdfTexto.Presente(texto) is not { } t)
             return null;
-        string sinCifras;
-        try
-        {
-            sinCifras = CifrasLargas().Replace(Privacidad.EnTexto(t), m => Privacidad.Documento(m.Value));
-        }
-        catch (RegexMatchTimeoutException)
-        {
-            return null;
-        }
-
-        return DocumentoPdfTexto.Presente(SeguimientoSaneo.Limpio(sinCifras));
+        return DocumentoPdfTexto.SinCifrasLargas(Privacidad.EnTexto(t)) is { } sinCifras
+            ? DocumentoPdfTexto.Presente(SeguimientoSaneo.Limpio(sinCifras))
+            : null;
     }
 
     internal static IReadOnlyList<TarjetaPdf> Linea(IReadOnlyList<DocumentoOcrIntento> intentos, IReadOnlyList<DocumentoOcrEdicion> ediciones)
@@ -215,7 +207,4 @@ public static partial class DocumentoOcrPdfMapper
     /// <summary>Quién corrigió: se guarda el correo del usuario; va enmascarado. Un nombre se imprime tal cual.</summary>
     internal static string? Persona(string? nombre) =>
         DocumentoPdfTexto.Presente(nombre) is { } n ? (n.Contains('@', StringComparison.Ordinal) ? Privacidad.Correo(n) : n) : "Usuario";
-
-    [GeneratedRegex(@"\d{6,}", RegexOptions.None, matchTimeoutMilliseconds: 250)]
-    private static partial Regex CifrasLargas();
 }
