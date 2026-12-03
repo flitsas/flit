@@ -83,8 +83,29 @@ internal static partial class TrackingDocumentoTexto
         }
 
         var conServicio = ComoServicio(Proveedor(), ComoServicio(Verifik(), sinEnlaces, servicio), servicio);
-        return Presente(TrackingPdfSaneo.Limpio(conServicio));
+        var limpio = Presente(TrackingPdfSaneo.Limpio(conServicio));
+        // LISTA BLANCA (REX, lección de Comparendos): un texto que aún lleva un código interno («subida_s3_fallida»,
+        // «max_attempts») no se imprime. El saneo por \b no los ve porque «_» es carácter de palabra.
+        return limpio is not null && TieneCodigo(limpio) ? null : limpio;
     }
+
+    /// <summary>
+    /// El valor ENTERO tiene forma de código interno: sin espacios y con «_», o todo en minúsculas ASCII/dígitos («timeout»,
+    /// «subida_s3_fallida»). Un código nunca se imprime crudo: o tiene su texto en una lista blanca, o no se pinta.
+    /// </summary>
+    public static bool EsCodigo(string valor)
+    {
+        var v = valor.Trim();
+        return v.Length > 0 && !v.Any(char.IsWhiteSpace)
+            && (v.Contains('_', StringComparison.Ordinal) || v.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '.'));
+    }
+
+    /// <summary>El texto contiene al menos una palabra con forma de código («algo_con_guion_bajo»).</summary>
+    public static bool TieneCodigo(string texto) => CodigoEnTexto().IsMatch(texto);
+
+    /// <summary>Busca el texto de un código en la lista blanca; si no está, <c>null</c> (no se imprime).</summary>
+    public static string? DeListaBlanca(IReadOnlyDictionary<string, string> lista, string? codigo) =>
+        Presente(codigo) is { } c && lista.TryGetValue(c, out var texto) ? texto : null;
 
     /// <summary>Reemplaza por el servicio neutro; mayúscula inicial solo si la palabra abría una oración.</summary>
     private static string ComoServicio(Regex regex, string texto, string servicio) =>
@@ -106,6 +127,9 @@ internal static partial class TrackingDocumentoTexto
     // «el proveedor», «los proveedores»: el artículo se conserva y solo cambia el sustantivo (singular y plural por igual).
     [GeneratedRegex(@"\bproveedor(es)?\b", RegexOptions.IgnoreCase)]
     private static partial Regex Proveedor();
+
+    [GeneratedRegex(@"\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b")]
+    private static partial Regex CodigoEnTexto();
 
     // Marca del otro servicio de consulta (el saneo de Trámites solo conoce a Kyverum; no se toca para no cambiar ese PDF).
     [GeneratedRegex(@"\bverifik\b", RegexOptions.IgnoreCase)]
@@ -152,16 +176,11 @@ internal static partial class TrackingDocumentoTexto
         ["subsanacion"] = "En subsanación",
     };
 
-    /// <summary>Como <c>estadoLabel</c>: conocido → su etiqueta; desconocido → «_» por espacio y primera letra en mayúscula.</summary>
-    public static string? EstadoTramite(string? estado)
-    {
-        if (Presente(estado) is not { } e)
-            return null;
-        if (EstadosTramite.TryGetValue(e, out var etiqueta))
-            return etiqueta;
-        var t = e.Replace('_', ' ');
-        return char.ToUpperInvariant(t[0]) + t[1..];
-    }
+    /// <summary>
+    /// Etiqueta del estado (lista blanca de <c>estadoLabel</c>). Un estado desconocido es un código interno: NO se imprime
+    /// (la pantalla lo humaniza, pero el PDF no imprime códigos que no estén en la lista).
+    /// </summary>
+    public static string? EstadoTramite(string? estado) => DeListaBlanca(EstadosTramite, estado);
 
     /// <summary>Entero con punto de miles («1.065»): el runtime corre en modo globalization-invariant, sin cultura es-CO.</summary>
     public static string Miles(long n)

@@ -245,14 +245,80 @@ public sealed class TrackingDocumentoPdfTests
     }
 
     [Fact]
-    public void LogQx_EtapaOResultadoDesconocidos_SeLeenEnNeutroYSaneados_NuncaCrudos()
+    public void LogQx_EtapaOResultadoDesconocidos_NoSeImprimenCrudos_ElTextoLibreSiSeSanea()
     {
         var t = LogQxPdfMapper.Tarjeta(Hito("reintento_worker_manual", "fallo_webhook", 0, mensaje: "Worker: HTTP 503 del proveedor; mock del timeout"));
 
-        t.Titulo.Should().Be("Reintento proceso de revisión");
-        t.Marca.Should().Be("Fallo notificación");
+        t.Titulo.Should().Be("Movimiento");
+        t.Marca.Should().Be("Con novedad");
+        t.MarcaDeAlerta.Should().BeTrue();
         Campo(t, "Detalle").Should().Be("Código 503 del servicio de consulta; de prueba del tiempo de espera");
         SinProhibidas([t.Titulo, t.Marca!, .. t.Campos.Select(c => c.Valor)]);
+    }
+
+    public static TheoryData<string> MotivosReales() => [.. LogQxPdfMapper.Motivos.Keys];
+
+    [Theory]
+    [MemberData(nameof(MotivosReales))]
+    public void LogQx_MotivoReal_SeTraduceConLaListaBlanca_SinCodigos(string motivo)
+    {
+        var t = LogQxPdfMapper.Tarjeta(Hito("registro_error", "error_transitorio", 0, mensaje: motivo));
+
+        var detalle = Campo(t, "Detalle");
+        detalle.Should().Be(LogQxPdfMapper.Motivos[motivo]);
+        detalle.Should().NotContain("_");
+        SinProhibidas([detalle]);
+    }
+
+    [Fact]
+    public void LogQx_ListaBlanca_CubreTodosLosMotivosDeLosProductores()
+    {
+        // Si un productor de quipux_submission_events agrega un motivo, esta prueba lo exige en la lista blanca.
+        var productores = new[]
+        {
+            typeof(Flit.Modules.Quipux.Application.UseCases.RegistrarDocumento.RegistrarDocumentoQuipuxMotivos),
+            typeof(Flit.Modules.Quipux.Application.UseCases.ConsultarEstado.ConsultarEstadoQuipuxMotivos),
+            typeof(Flit.Modules.Quipux.Application.UseCases.EncolarEnvio.EncolarEnvioQuipuxMotivos),
+        };
+        var codigos = productores
+            .SelectMany(t => t.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Append("consulta_previa_a_reintento") // literal en RegistrarDocumentoQuipuxHandler
+            .Distinct()
+            .ToList();
+
+        codigos.Should().HaveCountGreaterThan(15);
+        codigos.Should().OnlyContain(c => LogQxPdfMapper.Motivos.ContainsKey(c));
+    }
+
+    [Theory]
+    [InlineData("motivo_nuevo_desconocido")]
+    [InlineData("timeout")]
+    [InlineData("max_attempts alcanzado")]
+    [InlineData("Falló por subida_s3_fallida en el reintento")]
+    public void LogQx_CodigoDesconocidoOTextoConCodigo_NoSeImprime(string valor)
+    {
+        LogQxPdfMapper.Detalle(valor).Should().BeNull();
+        LogQxPdfMapper.Tarjeta(Hito("registro_error", "error_definitivo", 0, mensaje: valor)).Campos.Should().NotContain(c => c.Etiqueta == "Detalle");
+    }
+
+    [Theory]
+    [InlineData("Documento consolidado ilegible", "Documento consolidado ilegible")]
+    [InlineData("Se ha excedido el tiempo máximo de espera", "Se ha excedido el tiempo máximo de espera")]
+    [InlineData("Información no disponible (error interno del organismo de tránsito)", "Información no disponible (error interno del organismo de tránsito)")]
+    public void LogQx_TextoLibreDeQuipuxODeLaSecretaria_SeConserva(string valor, string esperado) =>
+        LogQxPdfMapper.Detalle(valor).Should().Be(esperado);
+
+    [Fact]
+    public void LogQx_RadicacionFallidaConMotivoCodigo_ElQuePasoUsaLaListaBlanca()
+    {
+        LogQxPdfMapper.Resumen(Radicacion("fallido", motivo: "subida_s3_fallida")).Should()
+            .Be("La radicación falló tras 2 intentos. No se pudo subir el documento. Este documento nunca llegó a la Secretaría de Medellín.");
+        LogQxPdfMapper.Resumen(Radicacion("fallido", motivo: "motivo_que_nadie_conoce")).Should()
+            .Be("La radicación falló tras 2 intentos. Este documento nunca llegó a la Secretaría de Medellín.");
+        LogQxPdfMapper.Resumen(Radicacion("estado_raro")).Should().Be("La radicación está en un estado no reconocido ante la Secretaría de Medellín.");
+        LogQxPdfMapper.Ficha(Radicacion("estado_raro")).Should().NotContain(c => c.Etiqueta == "Estado");
     }
 
     [Fact]
@@ -390,6 +456,24 @@ public sealed class TrackingDocumentoPdfTests
     }
 
     [Fact]
+    public void Runt_CodigosDesconocidos_NoSeImprimen_ElCodigoDelTipoSeCambiaPorSuNombre()
+    {
+        var d = RuntConfirmationPdfMapper.Mapear(Runt(verdict: "veredicto_nuevo", queryKind: "consulta_nueva", flag: "marca_nueva", estado: "estado_nuevo",
+            razon: "El tipo de trámite TRASPASO no tiene trámite equivalente definido en el RUNT: sin equivalente definido."));
+
+        var t = Linea(d).Tarjetas.Single();
+        t.Titulo.Should().Be("Intento");
+        t.Campos.Should().NotContain(c => c.Etiqueta == "Cómo" || c.Etiqueta == "Marca dejada");
+        d.Ficha.Should().NotContain(c => c.Etiqueta == "Estado del trámite");
+        Campo(t, "Motivo").Should().Be("El tipo de trámite «Traspaso» no tiene trámite equivalente definido en el RUNT: sin equivalente definido.");
+        Textos(d).Should().NotContain(x => x.Contains('_'));
+
+        RuntConfirmationPdfMapper.Motivo("El tipo de trámite DUPLICADO_TARJETA no tiene trámite equivalente.", "DUPLICADO_TARJETA", "Duplicado de tarjeta")
+            .Should().Be("El tipo de trámite «Duplicado de tarjeta» no tiene trámite equivalente.");
+        RuntConfirmationPdfMapper.Motivo("Falla en regla_interna_x al decidir.").Should().BeNull("un código que no está en lista blanca no se imprime");
+    }
+
+    [Fact]
     public void Runt_NombreDeArchivo() =>
         RuntConfirmationPdfMapper.NombreArchivo(Runt()).Should().Be("confirmacion-runt-FT2-0000123-intento-2");
 
@@ -429,6 +513,14 @@ public sealed class TrackingDocumentoPdfTests
         tabla.Filas.Should().BeEmpty();
         tabla.Vacio.Should().Be("No hay trámites registrados para la placa ABC123.");
         d.Ficha.Single(c => c.Etiqueta == "Trámites").Valor.Should().Be("0");
+    }
+
+    [Fact]
+    public void Placa_EstadoOModalidadDesconocidos_NoSeImprimen()
+    {
+        var d = PlateHistoryPdfMapper.Mapear("ABC123", [Tramite(1, estado: "estado_nuevo", tipo: null, modalidad: "modalidad_nueva")], false);
+
+        d.Secciones.OfType<SeccionTabla>().Single().Filas[0].Should().Equal("FT1-0000001", "", "", "03/11/2026 10:00", "03/11/2026 13:00", "Ana Gestora");
     }
 
     [Fact]
@@ -577,6 +669,21 @@ public sealed class TrackingDocumentoPdfTests
         Directory.CreateDirectory(dir!);
         void Guardar(string nombre, TrackingDocumento d) => File.WriteAllBytes(Path.Combine(dir!, nombre), Pdf(d));
 
+        Guardar("logqx-errores-reales.pdf", LogQxPdfMapper.Mapear(new ConsultarHitosQuipuxResult(
+            Radicacion("fallido", motivo: "subida_s3_fallida") with { QxRegisterCode = null },
+            [
+                Hito("claimed", "ok", 0),
+                Hito("consolidado_generado", "ok", 1),
+                Hito("s3_subido", "error_transitorio", 2, mensaje: "subida_s3_fallida"),
+                Hito("registro_error", "error_transitorio", 12, codigo: 72, ms: 30000, mensaje: "llamada_registro_fallida"),
+                Hito("registro_enviado", "ok", 20, mensaje: "consulta_previa_a_reintento"),
+                Hito("consulta_error", "error_transitorio", 21, mensaje: "consulta_previa_fallida"),
+                Hito("consulta_error", "error_transitorio", 30, mensaje: "llamada_consulta_fallida"),
+                Hito("registro_respuesta", "error_definitivo", 31, codigo: 76, mensaje: "Información no disponible (error interno del organismo de tránsito)"),
+                Hito("consulta_error", "error_transitorio", 32, mensaje: "transicion_fallida"),
+                Hito("registro_error", "error_definitivo", 33, mensaje: "motivo_que_nadie_conoce"),
+                Hito("dead_letter", "error_definitivo", 40, mensaje: "tipo_sin_parametrizacion_quipux"),
+            ])));
         Guardar("logqx-rechazado.pdf", LogQxPdfMapper.Mapear(LogQx("rechazado", hitosExtra: 2,
             motivo: "El proveedor reportó timeout; el propietario CC 1234567890 debe corregir el SOAT (juan.perez@correo.com).")));
         Guardar("logqx-registrado.pdf", LogQxPdfMapper.Mapear(new ConsultarHitosQuipuxResult(
