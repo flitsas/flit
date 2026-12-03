@@ -100,6 +100,7 @@ public static class SecurityApplicationExtensions
         // HU #13642 (ADR-0073) - permisos individuales por usuario: foto de módulo completo.
         services.AddScoped<GrantModuleOverridesHandler>();
         services.AddScoped<PermissionCapCalculator>(); // HU #13644 - tope del administrador
+        services.AddScoped<Flit.Modules.Security.Application.PermissionOverrides.SessionCutoffCoordinator>(); // HU #14827
         services.AddScoped<ManageUserPermissionOverridesHandler>(); // HU #13644
         services.AddScoped<QueryPermissionAuditHandler>(); // HU #13647
 

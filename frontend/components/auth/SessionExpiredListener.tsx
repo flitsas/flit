@@ -16,7 +16,6 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { reauthenticate } from "@flit/auth/client";
-import { cerrarSesionHub } from "@/lib/auth/cerrar-sesion";
 import { clearToken, IDLE_REASON, PERMISSIONS_CHANGED_REASON, SESSION_EXPIRED_EVENT } from "@/lib/auth/session";
 import { hasUnsavedWork } from "@/lib/auth/unsaved-work";
 import { isOidcSession } from "@/lib/auth/session-mode";
@@ -107,11 +106,9 @@ export function SessionExpiredListener() {
     yendoAlLogin.current = true;
     abierta.current = false;
     setOpen(false);
+    // El cierre por inactividad es del reloj del navegador: el JWT sigue en la cookie.
+    // Sin borrarlo, /login ve sesión activa y el middleware devuelve al inicio.
     clearToken();
-    if (idle) {
-      cerrarSesionHub();
-      return;
-    }
     const returnUrl = encodeURIComponent(pathname || "/");
     router.push(`/login?returnUrl=${returnUrl}`);
   }

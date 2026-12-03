@@ -124,7 +124,7 @@ internal static class SecurityTenantRolesEndpoints
             try
             {
                 var detail = await handler.HandleAsync(
-                    new SetTenantRolePermissionsCommand(tenantId, id, request.PermissionIds ?? [], CallerPermissions(caller)),
+                    new SetTenantRolePermissionsCommand(tenantId, id, request.PermissionIds ?? [], CallerPermissions(caller), EditorId(caller)),
                     ct);
                 return Results.Ok(detail);
             }
@@ -160,6 +160,10 @@ internal static class SecurityTenantRolesEndpoints
           .AddEndpointFilter(new AdminAuditFilter(
               AuditVocabulary.Modules.Roles, AuditVocabulary.Operations.Delete, "role", "ROLE", "id"));
     }
+
+    // HU #14827: quien edita el rol no se corta.
+    private static Guid? EditorId(ClaimsPrincipal caller) =>
+        Guid.TryParse(caller.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? caller.FindFirst("sub")?.Value, out var id) ? id : null;
 
     private static List<string> CallerPermissions(ClaimsPrincipal caller) =>
         [.. caller.FindAll("permissions").Select(c => c.Value)];

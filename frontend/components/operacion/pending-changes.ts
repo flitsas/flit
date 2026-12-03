@@ -22,6 +22,7 @@
  *    que lo que se teclee mientras viaja sigue pendiente y debe seguir marcado.
  */
 import { useState } from 'react';
+import { useUnsavedWorkSource } from '@/lib/auth/unsaved-work';
 
 export interface PendingChangesTracker {
   /** Edición del gestor: hay captura sin persistir. */
@@ -64,5 +65,7 @@ export function createPendingChangesTracker(): PendingChangesTracker {
  */
 export function usePendingChanges(): PendingChangesTracker {
   const [tracker] = useState(createPendingChangesTracker);
+  // HU #14829: el corte por permiso consulta si hay captura sin persistir (ActorsForm, CommercialForm, PrendaForm).
+  useUnsavedWorkSource(tracker.hasPendingChanges);
   return tracker;
 }

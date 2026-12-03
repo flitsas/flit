@@ -138,6 +138,17 @@ describe("apiFetch — errores no-ok (Bug #11626)", () => {
     window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
   });
 
+  it("HU #14828: 401 SESSION_EXPIRED con reason lo envía en el detalle del evento global", async () => {
+    mockFetchOnce(401, { code: "SESSION_EXPIRED", reason: "PERMISSIONS_CHANGED" });
+    const listener = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, listener);
+
+    await expect(apiFetch("/api/v1/admin/companies")).rejects.toBeInstanceOf(ApiError);
+
+    expect((listener.mock.calls[0][0] as CustomEvent).detail).toEqual({ reason: "PERMISSIONS_CHANGED" });
+    window.removeEventListener(SESSION_EXPIRED_EVENT, listener);
+  });
+
   // HU #12424 AC5/AC6 (ADR-0060 D3) — SESSION_DOMAIN_MISMATCH en cualquier ruta autenticada se
   // trata igual que una sesión expirada: limpiar token + emitir el mismo evento global.
   it("401 SESSION_DOMAIN_MISMATCH: limpia el token y emite el mismo evento global que SESSION_EXPIRED", async () => {
