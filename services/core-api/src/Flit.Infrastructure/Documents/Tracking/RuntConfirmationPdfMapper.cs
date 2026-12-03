@@ -20,6 +20,12 @@ internal static partial class RuntConfirmationPdfMapper
     public const string Titulo = "Intento de confirmación RUNT";
     private const string Servicio = "servicio de consulta del RUNT";
 
+    /// <summary>
+    /// Con veredicto «error» el motivo guardado lleva el mensaje crudo del servicio externo (host, «Error de red: …», código y texto
+    /// en inglés, nombre del proveedor; ver <c>RuntConfirmationRunner</c> / <c>RuntVehicleRawClient</c>): no se imprime (JULES).
+    /// </summary>
+    internal const string MotivoDeError = "La consulta al RUNT no respondió.";
+
     private static readonly Dictionary<string, string> Veredicto = new(StringComparer.Ordinal)
     {
         ["confirmed"] = "Confirmado",
@@ -68,7 +74,7 @@ internal static partial class RuntConfirmationPdfMapper
         TrackingDocumentoTexto.Campo(ficha, "Intentos con veredicto", d.RuntAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         var campos = new List<CampoTarjeta>();
-        TrackingDocumentoTexto.Campo(campos, "Motivo", Motivo(r.ReasonText));
+        TrackingDocumentoTexto.Campo(campos, "Motivo", r.Verdict == "error" ? MotivoDeError : Motivo(r.ReasonText));
         TrackingDocumentoTexto.Campo(campos, "Siguiente", Siguiente(r.Verdict, d.RuntConfirmedAt, d.RuntFlag));
         TrackingDocumentoTexto.Campo(campos, "Consultado", FlitDocumentDate.Format(r.QueriedAt));
         TrackingDocumentoTexto.Campo(campos, "Cómo", ComoSeConsulto.TryGetValue(r.QueryKind, out var como) ? como : Humanizar(r.QueryKind));

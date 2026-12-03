@@ -189,6 +189,23 @@ public sealed class TrackingDocumentoPdfEndpointTests : IClassFixture<TrackingDo
         body.Should().NotContain("detalle interno");
     }
 
+    [Fact]
+    public async Task LogQx_RadicacionDeOtraCompania_200_IgualQueLaPantalla()
+    {
+        // LOG QX es una consola de plataforma (soporte): la pantalla no acota por compañía, y el PDF hereda EXACTAMENTE eso.
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        Radicacion(id); // ClientTenantId = TenantA
+        var otra = Guid.Parse("d3000000-0000-4000-8000-0000000000b2");
+        var client = Client(Token("Soporte", otra, "logqx.read"));
+
+        var pantalla = await client.GetAsync($"/api/v1/admin/log-qx/{id}/hitos", ct);
+        var pdf = await client.GetAsync(UrlLogQx(id), ct);
+
+        pantalla.StatusCode.Should().Be(HttpStatusCode.OK);
+        pdf.StatusCode.Should().Be(HttpStatusCode.OK, await pdf.Content.ReadAsStringAsync(ct));
+    }
+
     // ── Confirmación RUNT ──────────────────────────────────────────────────
 
     private static string UrlRunt(Guid id) => $"/api/v1/admin/runt-confirmation/attempts/{id}/pdf";
@@ -279,6 +296,19 @@ public sealed class TrackingDocumentoPdfEndpointTests : IClassFixture<TrackingDo
         var response = await Client(Token("SuperAdmin", TenantA)).GetAsync(UrlRunt(id), ct);
 
         (await DebeSerProblema(response, HttpStatusCode.InternalServerError, RuntH1, ct)).Should().NotContain("db caída");
+    }
+
+    [Fact]
+    public async Task Runt_IntentoDeOtraCompania_200_IgualQueLaPantalla_YAnonimo401()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        Intento(id); // TenantId = TenantA
+        var client = Client(Token("Soporte", Guid.Parse("d3000000-0000-4000-8000-0000000000b2"), "runt_confirmation.history.read"));
+
+        (await client.GetAsync($"/api/v1/admin/runt-confirmation/attempts/{id}", ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.GetAsync(UrlRunt(id), ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _factory.CreateClient().GetAsync(UrlRunt(id), ct)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     // ── Historial por placa ────────────────────────────────────────────────
@@ -423,6 +453,77 @@ public sealed class TrackingDocumentoPdfEndpointTests : IClassFixture<TrackingDo
         (await response.Content.ReadAsStringAsync(ct)).Should().Be(await pantalla.Content.ReadAsStringAsync(ct));
         await _factory.Repo.DidNotReceiveWithAnyArgs().ListWithSummaryGraphFilteredAsync(
             (Guid?)default, default, default, default!, default, default, default);
+    }
+
+    [Fact]
+    public async Task Placa_ConExigenciaDeFamilia_SoloLasFamiliasLegibles_LleganALaConsulta()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Universo(2);
+        _factory.Gate.ReadableFamilyCodes().Returns(["MATRICULAS"]);
+
+        var response = await Client(Token("AdminCompany", TenantA, "historial-placa.read")).GetAsync(UrlPlaca, ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        await _factory.Repo.Received().ListWithSummaryGraphFilteredAsync(
+            Arg.Any<Guid?>(), Arg.Any<int>(), Arg.Any<int>(),
+            Arg.Is<ProcedureInstanceListFilter>(f => f.AllowedFamilies != null && f.AllowedFamilies.SequenceEqual(new[] { "MATRICULAS" })),
+            Arg.Any<ProcedureInstanceSortBy>(), Arg.Any<SortDirection>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Placa_FalloDeLectura_500_ConElTextoH1_SinDetalleInterno()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _factory.Repo.ListWithSummaryGraphFilteredAsync(
+                Arg.Any<Guid?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<ProcedureInstanceListFilter>(),
+                Arg.Any<ProcedureInstanceSortBy>(), Arg.Any<SortDirection>(), Arg.Any<CancellationToken>())
+            .Returns<(IReadOnlyList<ProcedureInstance>, int)>(_ => throw new InvalidOperationException("db caída"));
+
+        var response = await Client(Token("SuperAdmin", TenantA)).GetAsync(UrlPlaca, ct);
+
+        (await DebeSerProblema(response, HttpStatusCode.InternalServerError, PlacaH1, ct)).Should().NotContain("db caída");
+    }
+
+    [Fact]
+    public async Task Placa_JustoEnElTope_200_ConLas5000Filas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Universo(5000);
+        _factory.GeneradorReal = false;
+
+        var response = await Client(Token("SuperAdmin", TenantA)).GetAsync(UrlPlaca, ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        ((SeccionTabla)_factory.Capturados.Single().Secciones.Single()).Filas.Should().HaveCount(5000);
+    }
+
+    [Fact]
+    public async Task Placa_TotalDesactualizado_LaPaginaCortaEsLaUltima_SinLecturasDeMas()
+    {
+        // El COUNT dice 450 pero solo quedan 300 (se borraron trámites mientras se leía): la página corta termina la lectura.
+        var ct = TestContext.Current.CancellationToken;
+        var todos = Enumerable.Range(1, 300).Select(i => Tramite(i, TenantA)).ToList();
+        _factory.Repo.ListWithSummaryGraphFilteredAsync(
+                Arg.Any<Guid?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<ProcedureInstanceListFilter>(),
+                Arg.Any<ProcedureInstanceSortBy>(), Arg.Any<SortDirection>(), Arg.Any<CancellationToken>())
+            .Returns(ci => ((IReadOnlyList<ProcedureInstance>)todos.Skip(ci.ArgAt<int>(1)).Take(ci.ArgAt<int>(2)).ToList(), 450));
+        _factory.GeneradorReal = false;
+
+        var response = await Client(Token("SuperAdmin", TenantA)).GetAsync(UrlPlaca, ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+        _factory.Repo.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IProcedureInstanceRepository.ListWithSummaryGraphFilteredAsync))
+            .Should().Be(2);
+        ((SeccionTabla)_factory.Capturados.Single().Secciones.Single()).Filas.Should().HaveCount(300);
+    }
+
+    [Fact]
+    public async Task Placa_Anonimo_401()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        (await _factory.CreateClient().GetAsync(UrlPlaca, ct)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
     // ── Utilidades ─────────────────────────────────────────────────────────

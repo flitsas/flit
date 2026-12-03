@@ -162,7 +162,8 @@ internal static partial class TrackingDocumentoPdfEndpoints
                 if (total > TopeFilas || tramites.Count + items.Count > TopeFilas)
                     return Fallo(Mensajes.PlacaFallo);
                 tramites.AddRange(items);
-                if (items.Count == 0 || tramites.Count >= total)
+                // Página corta = última (DRE): no depende de que el total siga igual si alguien borra un trámite mientras se lee.
+                if (items.Count < request.Take || tramites.Count >= total)
                     break;
             }
         }

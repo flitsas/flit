@@ -71,10 +71,25 @@ internal static partial class TrackingDocumentoTexto
         if (Presente(texto) is not { } t)
             return null;
         var sinPersonales = TrackingPdfPrivacidad.EnTexto(t);
-        var conServicio = Proveedor().Replace(sinPersonales, m =>
-            char.IsUpper(m.Value[0]) && EmpiezaOracion(sinPersonales, m.Index) ? char.ToUpperInvariant(servicio[0]) + servicio[1..] : servicio);
+        string sinEnlaces;
+        try
+        {
+            sinEnlaces = Host().Replace(Url().Replace(sinPersonales, "el servicio externo"), "el servicio externo");
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // Falla CERRADO, como el enmascarado: un texto que no se pudo revisar a tiempo no se imprime.
+            return "No se muestra";
+        }
+
+        var conServicio = ComoServicio(Proveedor(), ComoServicio(Verifik(), sinEnlaces, servicio), servicio);
         return Presente(TrackingPdfSaneo.Limpio(conServicio));
     }
+
+    /// <summary>Reemplaza por el servicio neutro; mayúscula inicial solo si la palabra abría una oración.</summary>
+    private static string ComoServicio(Regex regex, string texto, string servicio) =>
+        regex.Replace(texto, m =>
+            char.IsUpper(m.Value[0]) && EmpiezaOracion(texto, m.Index) ? char.ToUpperInvariant(servicio[0]) + servicio[1..] : servicio);
 
     private static bool EmpiezaOracion(string texto, int indice)
     {
@@ -91,6 +106,18 @@ internal static partial class TrackingDocumentoTexto
     // «el proveedor», «los proveedores»: el artículo se conserva y solo cambia el sustantivo (singular y plural por igual).
     [GeneratedRegex(@"\bproveedor(es)?\b", RegexOptions.IgnoreCase)]
     private static partial Regex Proveedor();
+
+    // Marca del otro servicio de consulta (el saneo de Trámites solo conoce a Kyverum; no se toca para no cambiar ese PDF).
+    [GeneratedRegex(@"\bverifik\b", RegexOptions.IgnoreCase)]
+    private static partial Regex Verifik();
+
+    // «https://api.x.co/v2/...»: una dirección de un servicio no se imprime.
+    [GeneratedRegex(@"\b(?:https?|wss?)://[^\s)\]»""']+", RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 250)]
+    private static partial Regex Url();
+
+    // «api.verifik.co:443» o «10.0.0.12:5432»: host con puerto.
+    [GeneratedRegex(@"\b[\w-]+(?:\.[\w-]+)+:\d{2,5}\b", RegexOptions.None, matchTimeoutMilliseconds: 250)]
+    private static partial Regex Host();
 
     /// <summary>Un dato sin valor (vacío o «—») no se pinta: devuelve <c>null</c>.</summary>
     public static string? Presente(string? v) =>

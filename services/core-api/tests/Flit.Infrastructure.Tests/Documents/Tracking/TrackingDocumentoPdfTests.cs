@@ -304,10 +304,12 @@ public sealed class TrackingDocumentoPdfTests
     [InlineData("verifik")]
     public void Runt_NoNombraAlProveedorEnNingunaParte(string proveedor)
     {
-        var d = RuntConfirmationPdfMapper.Mapear(Runt(verdict: "error", provider: proveedor, razon: "La respuesta del proveedor no se pudo interpretar."));
+        var d = RuntConfirmationPdfMapper.Mapear(Runt(verdict: "unverifiable", provider: proveedor, razon: "La respuesta del proveedor no se pudo interpretar."));
 
         SinProhibidas(Textos(d));
-        Linea(d).Tarjetas.Single().Titulo.Should().Be("Error de consulta");
+        Linea(d).Tarjetas.Single().Titulo.Should().Be("No verificable");
+        RuntConfirmationPdfMapper.Mapear(Runt(verdict: "error", provider: proveedor)).Secciones.OfType<SeccionLinea>().Single()
+            .Tarjetas.Single().Titulo.Should().Be("Error de consulta");
         Campo(Linea(d).Tarjetas.Single(), "Motivo").Should().Be("La respuesta del servicio de consulta del RUNT no se pudo interpretar.");
     }
 
@@ -365,6 +367,26 @@ public sealed class TrackingDocumentoPdfTests
         d.Ficha.Single(c => c.Etiqueta == "Confirmado en RUNT").Valor.Should().Be("03/11/2026 10:00");
         d.Ficha.Single(c => c.Etiqueta == "Estado del trámite").Valor.Should().Be("En subsanación");
         SinProhibidas(Textos(d));
+    }
+
+    [Theory]
+    [InlineData("El proveedor no respondió (Error de red: Connection refused (api.verifik.co:443)); se reintenta en la siguiente corrida.")]
+    [InlineData("El proveedor no respondió (HTTP 502 — upstream_error: Bad gateway at https://api.verifik.co/v2/co/runt/vehiculo).")]
+    [InlineData("Proveedor no soportado: verifik")]
+    public void Runt_VeredictoError_MotivoFijo_SinElMensajeCrudoDelServicio(string razon)
+    {
+        var d = RuntConfirmationPdfMapper.Mapear(Runt(verdict: "error", razon: razon, provider: "verifik"));
+
+        Campo(Linea(d).Tarjetas.Single(), "Motivo").Should().Be("La consulta al RUNT no respondió.");
+        SinProhibidas(Textos(d));
+        Textos(d).Should().NotContain(t => t.Contains("443") || t.Contains("api.") || t.Contains("Bad gateway"));
+    }
+
+    [Fact]
+    public void Runt_Motivo_EnmascaraDocumentosYTelefonos()
+    {
+        RuntConfirmationPdfMapper.Motivo("Desempate por propiedad: el propietario CC 1023456789 (tel 3001234567) responde como dueño de la placa XYZ987.")
+            .Should().Be("Desempate por propiedad: el propietario CC ****6789 (tel ****4567) responde como dueño de la placa XYZ987.");
     }
 
     [Fact]
@@ -429,6 +451,9 @@ public sealed class TrackingDocumentoPdfTests
     [InlineData("Proveedora S.A.S.", "servicio X", "Proveedora S.A.S.")]
     [InlineData("tel 3001234567 y CC 52.525.252", "servicio X", "tel ****4567 y CC ****5252")]
     [InlineData("   ", "servicio X", null)]
+    [InlineData("Verifik respondió 404", "servicio X", "Servicio X respondió 404")]
+    [InlineData("Falló https://api.x.co/v2/runt?placa=ABC123 al consultar", "servicio X", "Falló el servicio externo al consultar")]
+    [InlineData("Sin conexión con api.verifik.co:443.", "servicio X", "Sin conexión con el servicio externo.")]
     public void TextoLibre_EnmascaraYSanea(string entrada, string servicio, string? esperado) =>
         TrackingDocumentoTexto.Libre(entrada, servicio).Should().Be(esperado);
 
