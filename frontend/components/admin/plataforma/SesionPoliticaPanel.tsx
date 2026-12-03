@@ -2,6 +2,7 @@
 
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useToast } from "@/components/admin/Toast";
 import { CarLoader } from "@/components/atom/CarLoader";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import {
@@ -68,8 +69,8 @@ export function SesionPoliticaPanel() {
   const [valores, setValores] = useState<Texto>(aTexto(POLITICA_SESION_POR_DEFECTO));
   const [errorCarga, setErrorCarga] = useState("");
   const [errorServidor, setErrorServidor] = useState<string | null>(null);
-  const [resultado, setResultado] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const { show } = useToast();
 
   const cargar = useCallback(async (signal?: AbortSignal) => {
     setEstado("loading");
@@ -108,7 +109,6 @@ export function SesionPoliticaPanel() {
   const cambiar = (campo: keyof Texto, valor: string) => {
     setValores((v) => ({ ...v, [campo]: valor }));
     setErrorServidor(null);
-    setResultado("");
   };
 
   const guardar = async (e: React.FormEvent) => {
@@ -116,7 +116,6 @@ export function SesionPoliticaPanel() {
     if (hayErrores || !sucio) return;
     setGuardando(true);
     setErrorServidor(null);
-    setResultado("");
     const envio: PoliticaSesion = {
       idleTimeoutMinutes: Number(valores.cierre.trim()),
       warnAfterMinutes: Number(valores.aviso.trim()),
@@ -126,8 +125,9 @@ export function SesionPoliticaPanel() {
       const vigente = guardado && Number.isInteger(guardado.idleTimeoutMinutes) ? guardado : envio;
       setPersistido(vigente);
       setValores(aTexto(vigente));
-      setResultado(
+      show(
         "Cambios guardados. Los nuevos minutos aplican a las sesiones desde su próxima actividad.",
+        "success",
       );
     } catch (err) {
       // Conserva lo escrito: solo se muestra el motivo.
@@ -256,15 +256,6 @@ export function SesionPoliticaPanel() {
           {guardando ? "Guardando…" : "Guardar cambios"}
         </button>
       </div>
-
-      <p
-        data-testid="sesion-resultado"
-        role="status"
-        aria-live="polite"
-        className="text-xs font-semibold text-flit-primary"
-      >
-        {resultado}
-      </p>
     </form>
   );
 }

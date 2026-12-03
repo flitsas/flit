@@ -2,6 +2,7 @@
 
 import { ArrowLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { ToastProvider } from "@/components/admin/Toast";
 import { ModuleTitle } from "@/components/atom/modules/ModuleTitle";
 import { SesionPoliticaPanel } from "@/components/admin/plataforma/SesionPoliticaPanel";
 
@@ -13,6 +14,7 @@ export default function AdminSesionPage() {
   const router = useRouter();
 
   return (
+    <ToastProvider>
     <div className="flex min-h-screen flex-col gap-4 px-4 pt-6 pb-10 md:px-6">
       <button
         type="button"
@@ -32,5 +34,6 @@ export default function AdminSesionPage() {
         <SesionPoliticaPanel />
       </div>
     </div>
+    </ToastProvider>
   );
 }
