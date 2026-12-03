@@ -95,6 +95,8 @@ public static partial class TramiteIctPdfMapper
         ["selling_date vacio o formato no valido (dd-mm-yyyy)"] = "Fecha de venta vacía o con formato inválido",
         ["selling_price no debe ir vacio o en cero"] = "Falta el precio de venta",
         ["traffic_secretary_code no es valido o no esta activo"] = "El organismo de tránsito no es válido o no está activo",
+        ["traffic_secretary_code no esta habilitado para la compania"] = "El organismo de tránsito no está habilitado para la compañía",
+        ["traffic_secretary_code corresponde a un organismo de transito que no esta operativo"] = "El organismo de tránsito no está operativo",
         ["transaction_operation invalido"] = "Operación del trámite inválida",
         ["transaction_type invalido"] = "Tipo de trámite inválido",
         ["vin tiene caracteres no validos"] = "El VIN tiene caracteres no válidos",
@@ -114,6 +116,8 @@ public static partial class TramiteIctPdfMapper
         ["No se ha procesado porque no se han terminado de cargar los documentos adjuntos."] = NotasRecorrido.DocumentosPendientes,
         ["No se ha procesado porque no se han terminado de cargar los documentos adjuntos"] = NotasRecorrido.DocumentosPendientes,
     };
+
+    private static readonly KeyValuePair<string, string>[] ConPuntoYComa = [.. Novedad.Where(n => n.Key.Contains(';', StringComparison.Ordinal))];
 
     public static string NombreArchivo(long numero) => $"tramite-ict-{numero.ToString(CultureInfo.InvariantCulture)}";
 
@@ -140,7 +144,7 @@ public static partial class TramiteIctPdfMapper
         [
             DocumentoPdfTexto.DeListaBlanca(Nivel, c.NivelActor) ?? "Sin especificar",
             DocumentoPdfTexto.DeListaBlanca(TipoConsulta, c.TipoConsulta) ?? "Sin especificar",
-            DocumentoPdfTexto.SinCifrasLargas(c.Identificador) ?? DocumentoPdfTexto.Vacio,
+            Identificador(c),
             c.Consultada ? "Sí" : "No",
             c.Valida ? "Sí" : "No",
             c.Intentos.ToString(CultureInfo.InvariantCulture),
@@ -154,8 +158,9 @@ public static partial class TramiteIctPdfMapper
         [
             new SeccionLinea("Recorrido", tarjetas, "Sin registros"),
             new SeccionTabla("Consultas al RUNT", [
-                new ColumnaTabla("Nivel", 1.1f), new ColumnaTabla("Consulta", 1.2f), new ColumnaTabla("Documento o placa", 1.3f),
-                new ColumnaTabla("Consultada", 0.8f), new ColumnaTabla("Válida", 0.7f), new ColumnaTabla("Intentos", 0.7f), new ColumnaTabla("Registrada", 1.1f),
+                // Anchos para que ningún encabezado se parta a mitad de palabra en Carta («Consultada», «Intentos», «Registrada»).
+                new ColumnaTabla("Nivel", 1.0f), new ColumnaTabla("Consulta", 1.1f), new ColumnaTabla("Documento o placa", 1.3f),
+                new ColumnaTabla("Consultada", 1.05f), new ColumnaTabla("Válida", 0.7f), new ColumnaTabla("Intentos", 0.85f), new ColumnaTabla("Registrada", 1.2f),
             ], filas, vacioConsultas, "Las respuestas de la fuente no se incluyen en este documento."),
         ]);
     }
@@ -182,10 +187,22 @@ public static partial class TramiteIctPdfMapper
         var texto = Prefijos().Replace(m, "");
         var conocidos = new List<string>();
         var otros = 0;
+        // Las frases del catálogo que llevan «;» adentro (la advertencia de multas pendientes) se reconocen antes de partir.
+        foreach (var (clave, valor) in ConPuntoYComa)
+        {
+            if (texto.Contains(clave, StringComparison.OrdinalIgnoreCase))
+            {
+                conocidos.Add(valor.TrimEnd('.'));
+                texto = texto.Replace(clave, "", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
         foreach (var fragmento in texto.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
+            // Primero el fragmento completo (p. ej. «… activas (RNMC)» es la frase exacta del validador); solo si no está, sin el código
+            // de core-api entre paréntesis («… (network_inactive)», «… (OT_NOT_AUTHORIZED_FOR_TYPE)») (REX).
             var sinCodigo = CodigoFinal().Replace(fragmento, "").Trim();
-            if (Novedad.TryGetValue(sinCodigo, out var legible))
+            if (Novedad.TryGetValue(fragmento, out var legible) || Novedad.TryGetValue(sinCodigo, out legible))
                 conocidos.Add(legible.TrimEnd('.'));
             else if (FuentesNoDisponibles().Match(sinCodigo) is { Success: true } f)
                 conocidos.Add($"Las fuentes externas no estuvieron disponibles tras {f.Groups["n"].Value} intentos");
@@ -196,7 +213,27 @@ public static partial class TramiteIctPdfMapper
         var lista = conocidos.Distinct().ToList();
         if (otros > 0 && lista.Count > 0)
             lista.Add(otros == 1 ? "otra observación" : $"{otros.ToString(CultureInfo.InvariantCulture)} observaciones más");
-        return lista.Count == 0 ? SinNovedadLegible : string.Join("; ", lista) + ".";
+        // Unidas por «;», las frases que siguen a la primera van en minúscula, salvo una sigla al inicio («SOAT», «RTM», «VIN»).
+        return lista.Count == 0 ? SinNovedadLegible : string.Join("; ", lista.Select((f, i) => i == 0 ? f : EnMinuscula(f))) + ".";
+    }
+
+    private static string EnMinuscula(string frase)
+    {
+        var primera = frase.Split(' ', 2)[0];
+        var esSigla = primera.Length > 1 && primera.All(c => !char.IsLetter(c) || char.IsUpper(c));
+        return esSigla || frase.Length == 0 ? frase : char.ToLowerInvariant(frase[0]) + frase[1..];
+    }
+
+    /// <summary>
+    /// El identificador de la consulta tal como lo trae la pantalla: la placa y el VIN completos a propósito (la ficha también los
+    /// muestra); un documento ya viene enmascarado y, por si no, se le ocultan las cifras largas (REX).
+    /// </summary>
+    public static string Identificador(ConsultaFuente c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        var esVehiculo = string.Equals(c.TipoConsulta, "VEHICLE", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(c.TipoConsulta, "VIN", StringComparison.OrdinalIgnoreCase);
+        return (esVehiculo ? DocumentoPdfTexto.Presente(c.Identificador) : DocumentoPdfTexto.SinCifrasLargas(c.Identificador)) ?? DocumentoPdfTexto.Vacio;
     }
 
     /// <summary>La referencia la pone el cliente (texto libre): saneada, con cifras largas ocultas y recortada.</summary>
