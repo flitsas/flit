@@ -148,7 +148,7 @@ export function TrazabilidadScreen({
 
                 {/* Feature B — el PDF trae los mismos hitos: solo se ofrece con la radicación ya cargada. */}
                 {/* Hueco fijo para el botón y su aviso: «Ver trámite» no se mueve cuando aparece o cambia el aviso. */}
-                <div className="flex flex-wrap items-start gap-3">
+                <div className="flex min-w-0 max-w-full flex-wrap items-start gap-3">
                 <Link
                   href={
                     esAdmin && r.clientTenantId

@@ -178,7 +178,7 @@ export function IntentoDetalle({
         </div>
         {/* Feature B — el PDF del intento (sin la respuesta cruda): solo con el detalle ya cargado. */}
         {detalle ? (
-          <div className="py-2 pl-3">
+          <div className="min-w-0 max-w-full py-2 pl-3">
             <div className={RESERVA_BOTON_PDF_CLS}>
             <BotonDescargarPdf
               objeto="del intento de confirmación RUNT"
