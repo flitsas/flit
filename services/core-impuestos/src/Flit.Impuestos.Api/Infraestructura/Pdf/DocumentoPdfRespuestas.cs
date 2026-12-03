@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Flit.Impuestos.Api.Plataforma;
+using Flit.Impuestos.Domain;
 
 namespace Flit.Impuestos.Api.Infraestructura.Pdf;
 
@@ -10,7 +11,7 @@ public static class DocumentoPdfMensajes
     public const string IntentosFallo = "No se pudo generar el PDF de los intentos de la placa: fallo al armar el archivo.";
     public const string IntentosFuera = "No puedes descargar los intentos de esta placa: está fuera de tu alcance.";
     public const string AprovisionamientoFallo = "No se pudo generar el PDF del aprovisionamiento: fallo al armar el archivo.";
-    public const string AprovisionamientoFuera = "No puedes descargar el aprovisionamiento de esta empresa: está fuera de tu alcance.";
+    public const string AprovisionamientoFuera = "No puedes descargar el aprovisionamiento de esta compañía: está fuera de tu alcance.";
 }
 
 /// <summary>La lista supera el tope del PDF: nunca se entrega un archivo parcial (→ H-1).</summary>
@@ -35,7 +36,7 @@ public sealed class DocumentoPdfDemasiadoGrandeException : Exception
 /// <summary>
 /// Ejecuta la lectura y el armado de un PDF con la MISMA semántica de errores que su pantalla (portado de core-comparendos,
 /// <c>Infraestructura/Pdf/Documento/DocumentoPdfRespuestas.cs</c>): la regla 404 («no existe o no es de tu empresa») → H-2; CUALQUIER
-/// otra regla (403 <c>EMPRESA_SOLO_SUPER_ADMIN</c>, 400 <c>EMPRESA_REQUERIDA</c>…) pasa al manejador global con el MISMO cuerpo y
+/// otra regla (403 <c>EMPRESA_SOLO_SUPER_ADMIN</c>, 400 <c>EMPRESA_REQUERIDA</c>…) y todo lo que traduce <see cref="LoTraduceLaPantalla"/> pasa al manejador global con el MISMO cuerpo y
 /// código que la pantalla; el tope o cualquier otro fallo → H-1 (500) sin detalle interno. Nunca un archivo parcial.
 /// </summary>
 public static partial class DocumentoPdfRespuestas
@@ -63,7 +64,7 @@ public static partial class DocumentoPdfRespuestas
         {
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Not Found", detail: fuera);
         }
-        catch (ReglaException)
+        catch (Exception ex) when (LoTraduceLaPantalla(ex))
         {
             throw; // mismo cuerpo y código que la pantalla (manejador global)
         }
@@ -78,6 +79,16 @@ public static partial class DocumentoPdfRespuestas
             return Results.Problem(statusCode: StatusCodes.Status500InternalServerError, title: "Internal Server Error", detail: fallo);
         }
     }
+
+    /// <summary>
+    /// Lo que <see cref="ManejadorReglas"/> traduce para la pantalla (REX): cualquier regla (403, 400, 409…), la transición inválida,
+    /// la escritura entre compañías, el permiso negado por la plataforma y los conflictos de base. Si salen dentro de la lectura del PDF
+    /// (p. ej. la auditoría del Super Admin), el PDF responde lo mismo que la pantalla y no un 500.
+    /// </summary>
+    internal static bool LoTraduceLaPantalla(Exception ex) => ex is ReglaException or TransicionInvalida
+        or Modulos.Comun.EscrituraEntreEmpresasException or Modulos.Usuarios.PermisoNegadoException
+        or Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException
+        or Microsoft.EntityFrameworkCore.DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.CheckViolation } };
 
     /// <summary>Nombre de archivo seguro: solo letras, números, punto, guion y guion bajo.</summary>
     public static string NombreSeguro(string? nombre)
