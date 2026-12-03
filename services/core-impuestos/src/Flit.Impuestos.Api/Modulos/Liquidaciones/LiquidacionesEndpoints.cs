@@ -45,6 +45,8 @@ internal static class LiquidacionesEndpoints
     public static IServiceCollection AddLiquidacionesImpuestos(this IServiceCollection services)
     {
         services.AddScoped<ConsultaLiquidaciones>();
+        // Feature B (Oleada 4): generador de los PDF de tracking (sin estado; también lo usa el back-office).
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Infraestructura.Pdf.IDocumentoPdfGenerador, Infraestructura.Pdf.DocumentoPdfGenerador>(services);
         services.AddScoped<CrearLiquidacionIndividual>();
         // R3: relanzar abre un nuevo intento del mismo ítem.
         services.AddScoped<RelanzamientoItem>();
@@ -65,6 +67,8 @@ internal static class LiquidacionesEndpoints
         grupo.MapGet("/{id:guid}", ObtenerAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("ObtenerLiquidacion");
         grupo.MapGet("/{id:guid}/items", ItemsAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("ListarItemsLiquidacion");
         grupo.MapGet("/{id:guid}/items/{itemId:guid}", ItemDetalleAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("ObtenerItemLiquidacion");
+        // Feature B (Oleada 4): PDF del historial de intentos, con el mismo permiso, ?empresa y lectura que el detalle.
+        IntentosItemPdf.Map(grupo);
         return grupo;
     }
 
