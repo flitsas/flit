@@ -123,6 +123,7 @@ public sealed partial class MensajeYOcrPdfTests
     [InlineData("ana@x.co, beto@y.co", "an***@x.co, be***@y.co", null)]
     [InlineData("""["ana@x.co"]""", "an***@x.co", null)]
     [InlineData("{}", null, null)]
+    [InlineData("""{"para":[{"email":"ana@x.co","nombre":"soporte.interno@flit.co"}]}""", "so***@flit.co <an***@x.co>", null)]
     public void Mensaje_Destinatarios_TodasLasFormas_Enmascarados(string json, string? para, string? cc)
     {
         var (p, c, _) = MensajePdfMapper.Destinatarios(json);
