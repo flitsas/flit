@@ -15,12 +15,15 @@ import {
 } from "@/components/atom/table-styles";
 import type { TenantUser } from "@/lib/api/security";
 import {
+  descargarPermissionAuditPdf,
   listPermissionAudit,
   rejectionReasonMessage,
   type PermissionAuditPage,
   type PermissionAuditRecord,
 } from "@/lib/api/permission-overrides";
 import { formatFechaHora } from "@/lib/format/date";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { isAdminRole, isSuperAdminRole } from "@/lib/users/profiles";
 
 // HU #13654 (Feature #13103 F-D1, Épica #12753) — consulta de la auditoría de permisos individuales.
@@ -208,6 +211,29 @@ export function PermissionAuditView({ mode, users, initialUserId }: PermissionAu
           defaultLabel="Todos los administradores"
           placeholder="Buscar administrador…"
         />
+      </div>
+
+      {/* Feature B — PDF con EXACTAMENTE los filtros activos (todas las páginas). La celda queda siempre montada con su
+          tamaño reservado: el botón aparece con los datos cargados y nada se mueve al recargar ni al salir el aviso. */}
+      <div className="flex justify-end">
+        <div className={CELDA_BOTON_PDF_AL_LADO_CLS} data-testid="permission-audit-pdf">
+          {data ? (
+            <BotonDescargarPdf
+              aviso="izquierda"
+              objeto="de la auditoría de permisos"
+              ariaLabel="Descargar PDF de la auditoría de permisos"
+              onDescargar={async () => {
+                const { blob, filename } = await descargarPermissionAuditPdf({
+                  userId: userId || undefined,
+                  tenantId: showTenant ? tenantId || undefined : undefined,
+                  actorId: actorId || undefined,
+                });
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          ) : null}
+        </div>
       </div>
 
       {loading && <CarLoaderModal label="Cargando auditoría de permisos…" />}

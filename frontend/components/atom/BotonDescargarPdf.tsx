@@ -20,6 +20,14 @@ import { Button } from '@flit/ui/Button';
 export const RESERVA_BOTON_PDF_CLS = 'flex w-[20rem] max-w-full min-h-[4.75rem] max-sm:min-h-[5.75rem] items-start justify-end';
 
 /**
+ * Celda con el ancho y el alto del aviso YA reservados, para el botón con `aviso="izquierda"` en una fila o pie que ya
+ * existe: botón + 18rem de aviso, 3 líneas de alto (en móvil el aviso va debajo y se reserva su alto). Que la celda
+ * parta línea depende del ancho de la pantalla, nunca de que aparezca el aviso.
+ */
+export const CELDA_BOTON_PDF_AL_LADO_CLS =
+  'ml-auto flex min-h-10 min-w-0 max-w-full items-center justify-end max-sm:min-h-[5.75rem] max-sm:w-full max-sm:items-start sm:min-h-12 sm:w-[29.5rem]';
+
+/**
  * Corte de red de `fetch`: TypeError con el texto del navegador (Chrome «Failed to fetch», Safari «Load failed»,
  * Firefox «NetworkError…»). Un TypeError de programación (`undefined.x`) NO es un corte: no se disfraza.
  */
@@ -46,6 +54,7 @@ export function BotonDescargarPdf({
   ariaLabel,
   objeto = 'del tracking',
   aviso = 'debajo',
+  nota,
 }: {
   /** Pide el PDF y dispara la descarga; puede devolver el nombre del archivo para el aviso de éxito. */
   onDescargar: () => Promise<string | void>;
@@ -59,6 +68,11 @@ export function BotonDescargarPdf({
    * usa reserva ese ancho en la celda (botón + 18rem) para que el aviso no la ensanche. En móvil, sin ancho al lado, va debajo.
    */
   aviso?: 'debajo' | 'izquierda';
+  /**
+   * Texto discreto en el sitio del aviso mientras no hay otro (reposo): ocupa el hueco ya reservado, así que aparecer o
+   * irse no mueve nada. Lo tapan «Generando…», el éxito y el error.
+   */
+  nota?: string;
 }) {
   const [estado, setEstado] = useState<'idle' | 'generando' | 'ok' | 'error'>('idle');
   const [mensaje, setMensaje] = useState<string | null>(null);
@@ -132,6 +146,11 @@ export function BotonDescargarPdf({
           </div>
         </div>
       ) : null}
+      {estado === 'idle' && nota ? (
+        <p className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs text-muted-foreground`} data-testid="nota-pdf">
+          {nota}
+        </p>
+      ) : null}
       {estado === 'ok' && mensaje ? (
         <p className={`${alLado ? 'min-w-0 max-w-[18rem]' : 'max-w-[20rem]'} break-words text-right text-xs`} style={{ color: 'var(--flit-success-ink)' }} role="status" aria-live="polite">
           {mensaje}
@@ -142,6 +161,22 @@ export function BotonDescargarPdf({
           {mensaje}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Feature B (oleada 2) — fila con la celda de tamaño reservado y el botón (aviso al lado) dentro, solo cuando `listo`
+ * (datos cargados). La fila existe desde el principio: ni la carga ni el aviso mueven nada. Para pies de modal y filas
+ * de acciones.
+ */
+export function PieBotonPdf({
+  listo,
+  ...boton
+}: { listo: boolean } & Omit<Parameters<typeof BotonDescargarPdf>[0], 'aviso'>) {
+  return (
+    <div className="flex justify-end">
+      <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>{listo ? <BotonDescargarPdf aviso="izquierda" {...boton} /> : null}</div>
     </div>
   );
 }

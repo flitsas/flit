@@ -15,6 +15,7 @@ import type {
 } from "@/components/admin/plataforma/persona-natural/tarifas-api";
 import {
   fetchHistorialTarifaOt,
+  descargarHistorialTarifaOtPdf,
   fetchTarifasOt,
   fetchTiposTarifaOt,
   registrarTarifasOt,
@@ -51,6 +52,7 @@ export function OtPreciosSection({ transitOfficeId, ...puente }: OtPreciosSectio
     return {
       listar: (filtro, signal) => fetchTarifasOt(filtro, scope, signal),
       historial: (id, signal) => fetchHistorialTarifaOt(id, scope, signal),
+      historialPdf: (id) => descargarHistorialTarifaOtPdf(id, scope),
       registrar: (body) => registrarTarifasOt(body, scope),
       catalogos: async (signal) => ({
         tipos: await fetchTiposTarifaOt(scope, signal),

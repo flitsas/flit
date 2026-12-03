@@ -34,7 +34,7 @@ import { ModuleTitle } from "./ModuleTitle";
 import { TramiteDetalleModal } from "@/components/operacion/TramiteDetalleModal";
 import { TRAMITES_INPUT_CLS } from "@/components/operacion/tramites-control-styles";
 import { tramitesClient } from "@/lib/api/tramites-client";
-import { BotonDescargarPdf } from "@/components/atom/BotonDescargarPdf";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/atom/BotonDescargarPdf";
 import { guardarBlob } from "@/lib/guardar-blob";
 import type { InstanceSummary } from "@/lib/api/types/procedure-runtime";
 import { estadoLabel } from "@/lib/tramites/estados";
@@ -318,7 +318,7 @@ export function HistorialPlaca({
             debajo del botón y se reserva su alto. Desde `sm` la celda tiene YA el ancho del aviso (botón + 18rem): que parta
             línea o no lo decide el ancho de la pantalla, nunca la aparición del aviso. */}
         {(phase === "ready" || phase === "empty") && appliedPlaca ? (
-          <div className="ml-auto flex min-h-10 min-w-0 max-w-full items-center justify-end max-sm:min-h-[5.75rem] max-sm:w-full max-sm:items-start sm:min-h-12 sm:w-[29.5rem]">
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
             <BotonDescargarPdf
               aviso="izquierda"
               objeto="del historial de la placa"
