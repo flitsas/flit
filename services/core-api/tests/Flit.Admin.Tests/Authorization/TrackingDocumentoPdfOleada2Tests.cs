@@ -134,7 +134,7 @@ public sealed class TrackingDocumentoPdfOleada2Tests : IClassFixture<TrackingDoc
         tarjetas.Should().HaveCount(250);
         var textos = TodoElTexto(d);
         textos.Should().NotContain("190.24.10.20").And.NotContain("carlos@empresa.com").And.NotContain(UsuarioId.ToString());
-        textos.Should().Contain("190.24.***.***").And.Contain("ca***@empresa.com");
+        textos.Should().Contain("190.24.***.***").And.Contain("Correo actualizado", "carlos@ y carlos.nuevo@ se enmascaran igual");
         d.Ficha.Single(c => c.Etiqueta == "Usuario").Valor.Should().Be("Carlos Usuario");
         d.Ficha.Single(c => c.Etiqueta == "Módulo").Valor.Should().Be("Usuarios");
     }
