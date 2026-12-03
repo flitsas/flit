@@ -27,6 +27,19 @@ function esErrorDeRed(e: unknown): boolean {
   return e instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(e.message);
 }
 
+/**
+ * 403 SIN texto del servidor (p. ej. el middleware de permisos responde `{code, message}`): el texto genérico de los
+ * clientes («Revisa los datos…») confunde, así que el botón dice que falta permiso. Un 403 CON `detail`/`title`/`error`
+ * (alcance de tenant, familia, compañía) se muestra tal cual: lo redactó el servidor. Vale para `ApiError` (`body`) y
+ * `TramitesApiError` (`problem`).
+ */
+function esSinPermisoSinTexto(e: unknown): boolean {
+  if (typeof e !== 'object' || e === null || (e as { status?: unknown }).status !== 403) return false;
+  const cuerpo = ((e as { body?: unknown }).body ?? (e as { problem?: unknown }).problem) as Record<string, unknown> | null | undefined;
+  const tieneTexto = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+  return !(cuerpo && (tieneTexto(cuerpo.detail) || tieneTexto(cuerpo.title) || tieneTexto(cuerpo.error)));
+}
+
 export function BotonDescargarPdf({
   onDescargar,
   etiqueta = 'Descargar PDF',
@@ -70,6 +83,8 @@ export function BotonDescargarPdf({
       setMensaje(
         esErrorDeRed(e)
           ? `No se pudo generar el PDF ${objeto}: no hay conexión con el servidor.`
+          : esSinPermisoSinTexto(e)
+            ? 'No tienes permiso para descargar este PDF.'
           : e instanceof Error && e.message
             ? e.message
             : `No se pudo generar el PDF ${objeto}: fallo al armar el archivo.`,
