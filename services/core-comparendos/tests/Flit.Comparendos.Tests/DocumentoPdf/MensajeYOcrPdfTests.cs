@@ -158,6 +158,14 @@ public sealed partial class MensajeYOcrPdfTests
     [InlineData("numero_comparendo", "11001000000045678901", "11001000000045678901")]
     [InlineData("descripcion_infraccion", "Conducir sin licencia; cédula 1023456789", "Conducir sin licencia; cédula ****6789")]
     [InlineData("placa", null, null)]
+    // MENOR 8o: fechas leídas en dd/mm/aaaa.
+    [InlineData("fecha_infraccion", "2026-10-02", "02/10/2026")]
+    [InlineData("fecha_notificacion", "2026-10-02T08:30:00", "02/10/2026")]
+    [InlineData("fecha_infraccion", "02/10/2026", "02/10/2026")]
+    // MENOR 8q: nombres, placa y secretaría sin el saneo de jerga (un apellido como «Kyverum», que el saneo reemplaza siempre, no se toca); el nombre sí sin cifras largas.
+    [InlineData("nombre_infractor", "Laura Kyverum", "Laura Kyverum")]
+    [InlineData("nombre_infractor", "Ana 1023456789", "Ana ****6789")]
+    [InlineData("secretaria", "Secretaría Kyverum", "Secretaría Kyverum")]
     public void Ocr_Valor_PorClaveDelCampo(string campo, string? valor, string? esperado) =>
         DocumentoOcrPdfMapper.Valor(campo, valor).Should().Be(esperado);
 
