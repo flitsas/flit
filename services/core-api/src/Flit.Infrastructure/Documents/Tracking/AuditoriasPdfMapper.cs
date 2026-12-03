@@ -169,10 +169,13 @@ internal static class AuditoriaUsuarioPdfMapper
         var otros = false;
         foreach (var clave in claves)
         {
-            var va = Valor(clave, a is not null && a.TryGetValue(clave, out var x) ? x : null);
-            var vd = Valor(clave, d is not null && d.TryGetValue(clave, out var y) ? y : null);
-            if (va == vd)
+            JsonElement? xa = a is not null && a.TryGetValue(clave, out var x) ? x : null;
+            JsonElement? xd = d is not null && d.TryGetValue(clave, out var y) ? y : null;
+            // Se compara lo CRUDO: dos correos distintos pueden enmascararse igual («ca***@x.com») y el cambio no debe perderse.
+            if ((xa?.GetRawText() ?? "null") == (xd?.GetRawText() ?? "null"))
                 continue;
+            var va = Valor(clave, xa);
+            var vd = Valor(clave, xd);
             if (CampoEtiqueta.TryGetValue(clave, out var etiqueta))
                 lista.Add((etiqueta, $"{va} → {vd}"));
             else
@@ -262,8 +265,8 @@ internal static class AuditoriaCompaniaPdfMapper
         ["notification_target"] = "Destino de notificación",
         ["payment_methods"] = "Medios de pago",
         ["runt_failover_timeout_ms"] = "Tiempo de espera de respaldo RUNT",
-        ["consultation_provider_config"] = "Proveedores de consulta",
-        ["avaluo_provider_config"] = "Proveedores de avalúo",
+        ["consultation_provider_config"] = "Servicios de consulta", // pantalla: «Proveedores…»; el PDF no nombra al proveedor
+        ["avaluo_provider_config"] = "Servicios de avalúo",
         ["transit_office_id"] = "Organismo de tránsito",
         ["transit_office_ids"] = "Organismos de tránsito",
         ["document_optional"] = "Documento opcional",
