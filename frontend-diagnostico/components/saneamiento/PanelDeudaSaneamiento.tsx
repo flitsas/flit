@@ -494,6 +494,9 @@ export function PanelDeudaSaneamiento({
                 download
                 onClick={pdf.alHacerClic}
                 aria-busy={pdf.descargando || undefined}
+                // MENOR 8v (BREGUET): en el diálogo también está «PDF del saneamiento»; el nombre accesible dice de qué es este
+                // PDF y contiene el texto visible (WCAG 2.5.3). Mientras descarga, manda el texto «Descargando…».
+                aria-label={pdf.descargando ? undefined : "Descargar PDF de la deuda"}
                 className={BOTON_SECUNDARIO_CLS}
               >
                 <Icono nombre="nube-bajar" size={16} />
@@ -504,6 +507,7 @@ export function PanelDeudaSaneamiento({
                 download
                 onClick={excel.alHacerClic}
                 aria-busy={excel.descargando || undefined}
+                aria-label={excel.descargando ? undefined : "Descargar Excel de la deuda"}
                 className={BOTON_SECUNDARIO_CLS}
               >
                 <Icono nombre="nube-bajar" size={16} />

@@ -388,13 +388,14 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       [`GET ${RUTA_DEUDA}/excel`]: () => new Response(new Blob(["x"]), { headers: { "Content-Disposition": 'attachment; filename="deuda-TST001.xlsx"' } }),
     });
     pintar();
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
-    const excel = screen.getByRole("link", { name: "Descargar Excel" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
+    const excel = screen.getByRole("link", { name: "Descargar Excel de la deuda" });
     expect(pdf).toHaveAttribute("href", `/api/v1/diagnostico${RUTA_DEUDA}/pdf`);
     expect(excel).toHaveAttribute("href", `/api/v1/diagnostico${RUTA_DEUDA}/excel`);
     fireEvent.click(pdf);
     await waitFor(() => expect(pdf).toHaveAttribute("aria-busy", "true"));
     expect(pdf).toHaveTextContent("Descargando…");
+    expect(pdf).toHaveAccessibleName("Descargando…"); // MENOR 8v: mientras descarga, el nombre es el del estado
     await act(async () => {
       soltar(new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="deuda-TST001.pdf"' } }));
     });
@@ -413,10 +414,10 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       [`GET ${RUTA_DEUDA}/excel`]: () => new Response(new Blob(["x"])),
     });
     pintar({ identificador: "Sin placa" });
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
     fireEvent.click(pdf);
     await waitFor(() => expect(descargados).toEqual(["deuda-sin-placa.pdf"]));
-    fireEvent.click(screen.getByRole("link", { name: "Descargar Excel" }));
+    fireEvent.click(screen.getByRole("link", { name: "Descargar Excel de la deuda" }));
     await waitFor(() => expect(descargados).toEqual(["deuda-sin-placa.pdf", "deuda-sin-placa.xlsx"]));
     // El texto visible no cambia.
     expect(screen.getByRole("dialog", { name: "Deuda y saneamiento" })).toHaveTextContent("Sin placa");
@@ -433,7 +434,7 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       },
     });
     pintar();
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
     fireEvent.click(pdf);
     expect(await screen.findByText("No pudimos generar el archivo. Intenta de nuevo.")).toHaveAttribute("role", "alert");
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
