@@ -342,7 +342,11 @@ public sealed class TrackingDocumentoPdfEndpointTests : IClassFixture<TrackingDo
         var response = await Client(Token("AdminCompany", TenantA, "historial-placa.read")).GetAsync(UrlPlaca, ct);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
-        response.Content.Headers.ContentDisposition!.FileNameStar.Should().Be("historial-placa-ABC123.pdf");
+        response.Content.Headers.ContentDisposition!.FileNameStar.Should().MatchRegex(@"^historial-placa-\d{8}\.pdf$").And.NotContain("ABC123");
+        // Descarga segura (REX), como DescargaSegura de los demás servicios.
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        response.Headers.Pragma.ToString().Should().Be("no-cache");
+        response.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
         // El alcance lo fija PlateHistoryScope: la compañía del usuario, nunca null (todas), en orden ascendente por creación.
         var llamadas = _factory.Repo.ReceivedCalls()
             .Where(c => c.GetMethodInfo().Name == nameof(IProcedureInstanceRepository.ListWithSummaryGraphFilteredAsync))
@@ -499,9 +503,9 @@ public sealed class TrackingDocumentoPdfEndpointTests : IClassFixture<TrackingDo
     }
 
     [Fact]
-    public async Task Placa_TotalDesactualizado_LaPaginaCortaEsLaUltima_SinLecturasDeMas()
+    public async Task Placa_TotalQueNoCuadra_500_H1_NuncaUnPdfParcial()
     {
-        // El COUNT dice 450 pero solo quedan 300 (se borraron trámites mientras se leía): la página corta termina la lectura.
+        // El COUNT dice 450 pero solo quedan 300 (se borraron trámites mientras se leía) y no se estabiliza: H-1, nunca 300 filas (REX).
         var ct = TestContext.Current.CancellationToken;
         var todos = Enumerable.Range(1, 300).Select(i => Tramite(i, TenantA)).ToList();
         _factory.Repo.ListWithSummaryGraphFilteredAsync(
@@ -512,10 +516,29 @@ public sealed class TrackingDocumentoPdfEndpointTests : IClassFixture<TrackingDo
 
         var response = await Client(Token("SuperAdmin", TenantA)).GetAsync(UrlPlaca, ct);
 
+        response.StatusCode.Should().Be(HttpStatusCode.InternalServerError);
+        (await response.Content.ReadAsStringAsync(ct)).Should().Contain(Flit.Api.Endpoints.TrackingDocumentoPdfEndpoints.Mensajes.PlacaFallo);
+        _factory.Capturados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Placa_ListaQueCambiaUnaVez_SeReleeYSaleCompleta()
+    {
+        // La primera lectura ve 450 y luego 449 (se borró uno entre páginas); la relectura es estable: 449 filas, ninguna saltada.
+        var ct = TestContext.Current.CancellationToken;
+        var todos = Enumerable.Range(1, 449).Select(i => Tramite(i, TenantA)).ToList();
+        var llamada = 0;
+        _factory.Repo.ListWithSummaryGraphFilteredAsync(
+                Arg.Any<Guid?>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<ProcedureInstanceListFilter>(),
+                Arg.Any<ProcedureInstanceSortBy>(), Arg.Any<SortDirection>(), Arg.Any<CancellationToken>())
+            .Returns(ci => ((IReadOnlyList<ProcedureInstance>)todos.Skip(ci.ArgAt<int>(1)).Take(ci.ArgAt<int>(2)).ToList(),
+                Interlocked.Increment(ref llamada) == 1 ? 450 : 449));
+        _factory.GeneradorReal = false;
+
+        var response = await Client(Token("SuperAdmin", TenantA)).GetAsync(UrlPlaca, ct);
+
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
-        _factory.Repo.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IProcedureInstanceRepository.ListWithSummaryGraphFilteredAsync))
-            .Should().Be(2);
-        ((SeccionTabla)_factory.Capturados.Single().Secciones.Single()).Filas.Should().HaveCount(300);
+        ((SeccionTabla)_factory.Capturados.Single().Secciones.Single()).Filas.Should().HaveCount(449);
     }
 
     [Fact]
