@@ -69,14 +69,24 @@ export function phaseOf(idleSec: number, base: Pick<IdleBase, "warnAfterSec" | "
 /** Marca del aviso en el DOM, para que el detector de actividad distinga su X y Escape. */
 export const AVISO_ATTR = "data-idle-aviso";
 
-/** La X del aviso y Escape con el aviso abierto solo lo ocultan: no cuentan como actividad. */
+/**
+ * La ventana «Tu sesión se cerró» no es actividad. Si el clic mandara un latido, el 401 volvería a abrirla
+ * justo cuando la persona ya eligió ir al login.
+ */
+export function esVentanaSesionCerrada(e: Event): boolean {
+  const nodo = e.target instanceof Element ? e.target : null;
+  const dialogo = nodo?.closest('[role="dialog"]');
+  return !!dialogo?.querySelector("[data-session-ended]");
+}
+
+/** La X, Aceptar y Escape con el aviso abierto solo lo ocultan: no cuentan como actividad. */
 export function esDescarteDelAviso(e: Event): boolean {
   if (typeof document === "undefined") return false;
   if (!document.querySelector(`[${AVISO_ATTR}]`)) return false;
   if (e.type === "keydown") return (e as KeyboardEvent).key === "Escape";
   if (e.type === "click") {
     const t = e.target as Element | null;
-    const boton = t?.closest?.('button[aria-label="Cerrar"]');
+    const boton = t?.closest?.('button[aria-label="Cerrar"], button[data-idle-descartar]');
     return !!boton && !!boton.closest('[role="dialog"]')?.querySelector(`[${AVISO_ATTR}]`);
   }
   return false;
@@ -90,5 +100,5 @@ function minutos(sec: number): string {
 export function textoAviso(base: Pick<IdleBase, "warnAfterSec" | "idleTimeoutSec">): string {
   return `Llevas ${minutos(base.warnAfterSec)} sin usar la plataforma. En ${minutos(
     base.idleTimeoutSec - base.warnAfterSec,
-  )} se cerrará la sesión por inactividad.`;
+  )} cerraremos tu sesión. Si vuelves a usarla antes, seguirá abierta.`;
 }

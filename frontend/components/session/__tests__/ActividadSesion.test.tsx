@@ -39,6 +39,27 @@ describe("ActividadSesion", () => {
     expect(sendHeartbeat).not.toHaveBeenCalled();
   });
 
+  it("un clic o una tecla en la ventana de sesión cerrada no envía latido", async () => {
+    const { getByRole } = render(
+      <>
+        <ActividadSesion />
+        <div role="dialog">
+          <button type="button" aria-label="Cerrar">
+            ×
+          </button>
+          <button type="button" data-session-ended="">
+            Iniciar sesión
+          </button>
+        </div>
+      </>,
+    );
+    fireEvent.click(getByRole("button", { name: "Iniciar sesión" }));
+    fireEvent.click(getByRole("button", { name: "Cerrar" }));
+    fireEvent.keyDown(getByRole("button", { name: "Iniciar sesión" }), { key: "Escape" });
+    await Promise.resolve();
+    expect(sendHeartbeat).not.toHaveBeenCalled();
+  });
+
   it("un clic dentro de un elemento que detiene la propagación (el aviso) también cuenta", async () => {
     const { getByTestId } = render(
       <>
