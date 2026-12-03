@@ -192,7 +192,7 @@ public static class MensajePdfMapper
     {
         var c = DocumentoPdfTexto.Presente(correo) is { } x ? Privacidad.Correo(x) : null;
         // El nombre a veces es texto libre (alertas, directorio): si trae un correo o un documento, también va enmascarado (JULES).
-        return DocumentoPdfTexto.Presente(nombre) is { } n0 && DocumentoPdfTexto.Presente(Privacidad.EnTexto(n0)) is { } n ? (c is null ? n : $"{n} <{c}>") : c;
+        return DocumentoPdfTexto.Presente(nombre) is { } n0 && DocumentoPdfTexto.SinCifrasLargas(Privacidad.EnTexto(n0)) is { } n ? (c is null ? n : $"{n} <{c}>") : c;
     }
 
     private static string? Unir(IEnumerable<string?> personas)

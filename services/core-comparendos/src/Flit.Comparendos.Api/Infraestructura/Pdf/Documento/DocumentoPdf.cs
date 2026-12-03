@@ -1,3 +1,6 @@
+using System.Text.RegularExpressions;
+using Flit.Comparendos.Api.Infraestructura.Pdf.Seguimiento;
+
 namespace Flit.Comparendos.Api.Infraestructura.Pdf.Documento;
 
 /// <summary>
@@ -50,7 +53,7 @@ public sealed record TarjetaPdf(
 public sealed record CampoTarjeta(string Etiqueta, string Valor);
 
 /// <summary>Ayudas comunes de los mappers.</summary>
-public static class DocumentoPdfTexto
+public static partial class DocumentoPdfTexto
 {
     public const string Vacio = "—";
 
@@ -71,6 +74,28 @@ public static class DocumentoPdfTexto
         if (Presente(valor) is { } v)
             campos.Add(new CampoTarjeta(etiqueta, v));
     }
+
+    /// <summary>
+    /// Oculta los números que parecen un documento aunque no lleven palabra clave (REX): seis o más cifras seguidas, o grupos de
+    /// miles con punto o espacio («1.023.456.789», «1 023 456»), con el dígito de verificación de un NIT si lo trae
+    /// («900.123.456-7»). Queda «****1234». Si la revisión tarda demasiado: <c>null</c> (falla cerrado, el texto no se imprime).
+    /// </summary>
+    public static string? SinCifrasLargas(string? texto)
+    {
+        if (Presente(texto) is not { } t)
+            return null;
+        try
+        {
+            return CifrasLargas().Replace(t, m => Privacidad.Documento(new string(m.Value.Where(char.IsDigit).ToArray())));
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return null;
+        }
+    }
+
+    [GeneratedRegex(@"\d{1,3}(?:[.\s]\d{3}){2,}(?:-\d)?|\d{6,}(?:-\d)?", RegexOptions.None, matchTimeoutMilliseconds: 250)]
+    private static partial Regex CifrasLargas();
 
     /// <summary>Busca en una lista blanca; si no está, <c>null</c> (no se imprime un código crudo).</summary>
     public static string? DeListaBlanca(IReadOnlyDictionary<string, string> lista, string? codigo) =>

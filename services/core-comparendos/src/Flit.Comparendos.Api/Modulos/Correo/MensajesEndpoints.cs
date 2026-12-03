@@ -141,7 +141,8 @@ public static class MensajesEndpoints
     internal static async Task<Persistence.Modelo.ComunicacionSaliente> VisibleAsync(ComparendosDb db, UsuarioActual usuario, Guid id, CancellationToken ct)
     {
         var c = await db.Comunicaciones.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct).ConfigureAwait(false);
-        // Guarda EXACTA acordada con S0 (el mismo arreglo sale aparte desde develop): no choca al integrar.
+        // Guarda EXACTA acordada con S0: es la misma condición del arreglo aparte en develop (PR #1147, en línea en el detalle). Al
+        // integrar develop habrá un conflicto trivial en este archivo, que se resuelve quedándose con VisibleAsync.
         if (c is null || (!usuario.EsSuperAdmin && (usuario.EmpresaId is null || c.TenantId != usuario.EmpresaId)))
             throw ReglaException.NoEncontrado("El mensaje");
         return c;
