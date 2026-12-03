@@ -33,7 +33,7 @@ public static class OcrEndpoints
         g.MapPost("/paquetes/{id:guid}/reprocesar-incompletos", ReprocesarIncompletos).RequirePermiso(Permisos.OcrGestionar);
         g.MapGet("/documentos/{id:guid}", Documento).RequirePermiso(Permisos.OcrVer);
         // Feature B (Oleada 3) — PDF del documento: MISMO permiso, MISMO alcance y MISMA capacidad OCR (DocumentoAsync, operar:false).
-        g.MapGet("/documentos/{id:guid}/pdf", DocumentoPdfAsync).RequirePermiso(Permisos.OcrVer);
+        g.MapGet("/documentos/{id:guid}/pdf", DocumentoPdfAsync).RequirePermiso(Permisos.OcrVer).DescargaSegura();
         g.MapPut("/documentos/{id:guid}/campos", Corregir).RequirePermiso(Permisos.OcrGestionar);
         g.MapPost("/documentos/{id:guid}/registrar", Registrar).RequirePermiso(Permisos.OcrGestionar);
         g.MapPost("/documentos/{id:guid}/asociar", Asociar).RequirePermiso(Permisos.OcrGestionar);

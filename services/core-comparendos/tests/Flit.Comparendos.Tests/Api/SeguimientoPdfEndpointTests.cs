@@ -71,6 +71,7 @@ public sealed class SeguimientoPdfEndpointTests(ApiConFuente api) : IClassFixtur
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
         r.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
         r.Content.Headers.ContentDisposition!.FileNameStar.Should().MatchRegex("^seguimiento-[A-Za-z0-9._-]+\\.pdf$");
+        DocumentoPdfEndpointTests.DescargaSegura(r);
         (await r.Content.ReadAsByteArrayAsync(ct)).Take(4).Should().Equal(0x25, 0x50, 0x44, 0x46);
     }
 

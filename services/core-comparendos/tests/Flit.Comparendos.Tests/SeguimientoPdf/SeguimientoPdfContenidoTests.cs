@@ -587,9 +587,8 @@ public sealed class SeguimientoPdfContenidoTests
     public void Muestra_EscribeLosPdfDeEjemplo_SiSePide()
     {
         var dir = Environment.GetEnvironmentVariable("COMPARENDOS_PDF_OUT");
-        if (string.IsNullOrEmpty(dir))
-            return;
-        Directory.CreateDirectory(dir);
+        Assert.SkipWhen(string.IsNullOrEmpty(dir), "Solo se ejecuta con COMPARENDOS_PDF_OUT");
+        Directory.CreateDirectory(dir!);
         var g = new SeguimientoPdfGenerador();
         var motivoLargo = string.Join(" ", Enumerable.Repeat(
             "El organismo de tránsito rechazó la solicitud porque el documento del conductor no coincide con el registrado en el formato y pidió corregir la información y presentarla de nuevo dentro del plazo.", 4));
@@ -633,8 +632,8 @@ public sealed class SeguimientoPdfContenidoTests
         };
 
         var completo = Datos(eventos, cambios, conductores, intentos);
-        File.WriteAllBytes(Path.Combine(dir, "con-movimientos.pdf"), g.Generar(SeguimientoPdfConstructor.Construir(completo), T0.AddDays(14)));
-        File.WriteAllBytes(Path.Combine(dir, "vacio.pdf"), g.Generar(SeguimientoPdfConstructor.Construir(Datos()), T0));
+        File.WriteAllBytes(Path.Combine(dir!, "con-movimientos.pdf"), g.Generar(SeguimientoPdfConstructor.Construir(completo), T0.AddDays(14)));
+        File.WriteAllBytes(Path.Combine(dir!, "vacio.pdf"), g.Generar(SeguimientoPdfConstructor.Construir(Datos()), T0));
         File.WriteAllBytes(Path.Combine(dir, "largo-380.pdf"), g.Generar(SeguimientoPdfConstructor.Construir(Datos(
             Enumerable.Range(0, 380).Select(i => Ev("DatosActualizados", $"Se actualizó el valor del comparendo ({i}).", i * 90)).ToList())), T0));
         File.WriteAllBytes(Path.Combine(dir, "tarjeta-enorme.pdf"), g.Generar(SeguimientoPdfConstructor.Construir(Datos(

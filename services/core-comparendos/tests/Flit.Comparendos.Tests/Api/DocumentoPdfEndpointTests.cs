@@ -62,6 +62,7 @@ public sealed class DocumentoPdfEndpointTests(ApiConOcr api) : IClassFixture<Api
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
         r.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
         r.Content.Headers.ContentDisposition!.FileNameStar.Should().Be($"mensaje-{id.ToString("N")[..8]}.pdf");
+        DescargaSegura(r);
         var bytes = await r.Content.ReadAsByteArrayAsync(ct);
         bytes.Take(4).Should().Equal((byte)'%', (byte)'P', (byte)'D', (byte)'F');
         var texto = MensajeYOcrPdfTests.Pdftotext(bytes);
@@ -167,6 +168,7 @@ public sealed class DocumentoPdfEndpointTests(ApiConOcr api) : IClassFixture<Api
             var r = await cliente.GetAsync($"/api/v1/comparendos/ocr/documentos/{documento}/pdf", ct);
             r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
             r.Content.Headers.ContentDisposition!.FileNameStar.Should().Be($"documento-ocr-{documento.ToString("N")[..8]}.pdf");
+            DescargaSegura(r);
             var texto = MensajeYOcrPdfTests.Pdftotext(await r.Content.ReadAsByteArrayAsync(ct));
             Assert.SkipWhen(texto is null, "pdftotext no está instalado en esta máquina");
             texto.Should().Contain("OCR-PDF-1").And.Contain("Lote ****6789", "las cifras largas del nombre del paquete se enmascaran");
@@ -240,5 +242,13 @@ public sealed class DocumentoPdfFalloTests(ApiConDocumentoPdfQueFalla api) : ICl
         var body = await r.Content.ReadAsStringAsync(ct);
         r.StatusCode.Should().Be(HttpStatusCode.InternalServerError, body);
         body.Should().Contain("No se pudo generar el PDF del mensaje: fallo al armar el archivo.").And.NotContain("detalle interno");
+    }
+
+    /// <summary>Cabeceras de descarga segura (REX): sin caché y sin adivinar el tipo, como DescargaSegura de los demás servicios.</summary>
+    internal static void DescargaSegura(HttpResponseMessage r)
+    {
+        r.Headers.CacheControl!.NoStore.Should().BeTrue();
+        r.Headers.Pragma.ToString().Should().Be("no-cache");
+        r.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
     }
 }
