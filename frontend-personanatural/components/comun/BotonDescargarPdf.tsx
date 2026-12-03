@@ -13,9 +13,12 @@ import { mensajeDe } from "@/lib/api/errores";
  * público nunca muestra el texto crudo del servidor.
  */
 
-/** Celda con el ancho y el alto del aviso ya reservados (botón + aviso al lado; en móvil, debajo). */
+/**
+ * Celda con el ancho y el alto del aviso ya reservados (botón + aviso al lado; en móvil, debajo). En móvil: botón de 40 px
+ * (h-10, más alto que el del kit) + 6 px + 3 líneas de 16 px = 94 px → 6rem.
+ */
 export const CELDA_BOTON_PDF_CLS =
-  "ml-auto flex min-h-10 min-w-0 max-w-full items-center justify-end max-sm:min-h-[5.75rem] max-sm:w-full max-sm:items-start sm:min-h-12 sm:w-[29.5rem]";
+  "ml-auto flex min-h-10 min-w-0 max-w-full items-center justify-end max-sm:min-h-[6rem] max-sm:w-full max-sm:items-start sm:min-h-12 sm:w-[29.5rem]";
 
 function esErrorDeRed(e: unknown): boolean {
   return e instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(e.message);
