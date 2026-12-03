@@ -32,12 +32,38 @@ internal static class VersionesDictamenEndpoints
         ArgumentNullException.ThrowIfNull(backoffice);
         // HU #14563 M3: trae ajuste_motivo (@pii:low) y el autor; solo la operación FLIT (FLIT con el permiso o el SuperAdmin, D23).
         backoffice.MapGet(Ruta, Listar).RequiereOperacionFlit().RequirePermiso(Permisos.AuditoriaVer).WithName("ListarVersionesDictamenBackoffice");
+        // Feature B (Oleada 5): PDF de las versiones, en el mismo grupo, con la misma operación FLIT, permiso y lectura que la pantalla.
+        backoffice.MapGet(Ruta + "/pdf", Pdf).RequiereOperacionFlit().RequirePermiso(Permisos.AuditoriaVer).DescargaSegura()
+            .WithName("DescargarVersionesDictamenBackofficePdf");
     }
 
     private static async Task<IResult> Listar(
-        Guid id, Guid vid, HttpContext http, DiagnosticoDb db, UsuarioActual usuario, IResolutorNombresUsuario nombres, CancellationToken ct)
+        Guid id, Guid vid, HttpContext http, DiagnosticoDb db, UsuarioActual usuario, IResolutorNombresUsuario nombres, CancellationToken ct) =>
+        Results.Ok(new VersionesDictamenDto(await LeerAsync(EmpresaExplicita.De(http), id, vid, db, usuario, nombres, ct).ConfigureAwait(false)));
+
+    private static Task<IResult> Pdf(
+        Guid id, Guid vid, HttpContext http, DiagnosticoDb db, UsuarioActual usuario, IResolutorNombresUsuario nombres,
+        Reportes.Tracking.IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+        Reportes.Tracking.DocumentoPdfRespuestas.EjecutarAsync(async () =>
+            {
+                var empresa = EmpresaExplicita.De(http);
+                var versiones = await LeerAsync(empresa, id, vid, db, usuario, nombres, ct).ConfigureAwait(false);
+                if (versiones.Count > Reportes.Tracking.DocumentoPdfRespuestas.TopeFilas)
+                    throw new Reportes.Tracking.DocumentoPdfDemasiadoGrandeException();
+                var placa = await db.DeLaEmpresa<Vehiculos.VehiculoDiagnostico>(empresa).Where(v => v.Id == vid)
+                    .Select(v => v.Placa ?? v.IdentificadorNorm).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+                return (Reportes.Tracking.VersionesDictamenPdfMapper.Mapear(versiones, placa), Reportes.Tracking.VersionesDictamenPdfMapper.NombreArchivo(vid));
+            },
+            generador, Reportes.Tracking.DocumentoPdfMensajes.VersionesFallo, Reportes.Tracking.DocumentoPdfMensajes.VersionesFuera,
+            loggers.CreateLogger("VersionesDictamenPdf"), ct);
+
+    /// <summary>
+    /// Las versiones del dictamen de la más nueva a la más vieja, como las lee la pantalla (Feature B, Oleada 5: también el PDF). 404
+    /// <c>NO_ENCONTRADO</c> si el lote o el vehículo no son de la empresa; 404 si no hay dictamen.
+    /// </summary>
+    internal static async Task<List<VersionDictamenDto>> LeerAsync(
+        Guid empresa, Guid id, Guid vid, DiagnosticoDb db, UsuarioActual usuario, IResolutorNombresUsuario nombres, CancellationToken ct)
     {
-        var empresa = EmpresaExplicita.De(http);
         await OverrideDictamenEndpoints.ExigirLoteYVehiculoAsync(db, empresa, id, vid, ct).ConfigureAwait(false);
         var filas = await db.DeLaEmpresa<DictamenVehiculo>(empresa).Where(d => d.VehiculoId == vid)
             .OrderBy(d => d.Version).ToListAsync(ct).ConfigureAwait(false);
@@ -51,7 +77,7 @@ internal static class VersionesDictamenEndpoints
         if (autores.Count > 0 && usuario.EmpresaId is { } lector)
             resueltos = await nombres.ResolverAsync(lector, autores, ct).ConfigureAwait(false);
 
-        return Results.Ok(new VersionesDictamenDto([.. Armar(filas, resueltos).OrderByDescending(v => v.Version)]));
+        return [.. Armar(filas, resueltos).OrderByDescending(v => v.Version)];
     }
 
     /// <summary>
