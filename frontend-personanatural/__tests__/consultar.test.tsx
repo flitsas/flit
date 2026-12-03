@@ -291,3 +291,48 @@ describe("formato de fechas", () => {
     expect(formatearFechaHora("no es fecha")).toBeNull();
   });
 });
+
+describe("Consultar — PDF del seguimiento (Feature B, oleada 5, pendiente de JULES)", () => {
+  const PDF = () => new Response("%PDF", { headers: { "content-disposition": 'attachment; filename="seguimiento-PN-2026-0001.pdf"' } });
+
+  it("tras una consulta exitosa, el PDF se pide por POST con el MISMO cuerpo; nada viaja en la URL", async () => {
+    Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:prueba"), configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    const { fetchImpl } = montar((url) => (url.endsWith("/radicados/consulta/pdf") ? PDF() : json(respuesta())));
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+    llenar();
+    consultar();
+    const b = await screen.findByRole("button", { name: "Descargar PDF del seguimiento del trámite" });
+    fireEvent.click(b);
+    expect(await screen.findByText("Descarga iniciada: seguimiento-PN-2026-0001.pdf")).toBeInTheDocument();
+    const [consulta, pdf] = fetchImpl.mock.calls as [string, RequestInit][];
+    expect(pdf[0]).toMatch(/\/radicados\/consulta\/pdf$/);
+    expect(pdf[0]).not.toMatch(/ABC123|PN-2026/i);
+    expect(pdf[1].method).toBe("POST");
+    expect(pdf[1].body).toBe(consulta[1].body);
+  });
+
+  it("editar un campo quita el botón: desde él no se consulta con otros datos; un fallo de la consulta no lo ofrece", async () => {
+    montar((url) => (url.endsWith("/radicados/consulta/pdf") ? PDF() : json(respuesta())));
+    llenar();
+    consultar();
+    await screen.findByRole("button", { name: /descargar pdf/i });
+    fireEvent.change(screen.getByLabelText("Placa"), { target: { value: "xyz999" } });
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+  });
+
+  it("un 429 del PDF arranca la misma espera que la consulta (contador compartido) y bloquea ambos", async () => {
+    montar((url) =>
+      url.endsWith("/radicados/consulta/pdf")
+        ? new Response(JSON.stringify({ code: "RATE_LIMITED" }), { status: 429, headers: { "Retry-After": "30", "content-type": "application/json" } })
+        : json(respuesta()),
+    );
+    llenar();
+    consultar();
+    const b = await screen.findByRole("button", { name: /descargar pdf/i });
+    fireEvent.click(b);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Consultar" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: /descargar pdf/i })).toBeDisabled();
+  });
+});

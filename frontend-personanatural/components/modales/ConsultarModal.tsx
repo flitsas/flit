@@ -5,7 +5,9 @@ import { Search } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { boton } from "@/components/landing/estilos";
 import { MobilityLoader } from "@/components/MobilityLoader";
-import { portal, type CierrePuntoRespuesta, type ClientePortal, type EstadoRadicado, type TipoTramite } from "@/lib/api/cliente";
+import { portal, type CierrePuntoRespuesta, type ClientePortal, type ConsultaRadicadoRequest, type EstadoRadicado, type TipoTramite } from "@/lib/api/cliente";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_CLS } from "@/components/comun/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { ApiError, mensajeDe } from "@/lib/api/errores";
 import { useBloqueo } from "@/lib/api/useBloqueo";
 import {
@@ -107,6 +109,10 @@ function ContenidoConsulta({
   const [placa, setPlaca] = useState("");
   const [clave, setClave] = useState(radicadoInicial);
   const bloqueo = useBloqueo();
+  // Feature B (oleada 5, PENDIENTE DE JULES/S1): el cuerpo exacto de la última consulta directa que respondió bien. El PDF
+  // reusa ESOS valores (ya validados por el servidor); editar un campo reinicia la consulta y el botón desaparece, así que
+  // desde el botón no se puede consultar con otros datos. La consulta por código del punto no ofrece PDF.
+  const [consultado, setConsultado] = useState<ConsultaRadicadoRequest | null>(null);
 
   // En el punto, un código (con letra o guion) puede ser un trámite con pago: se consulta sin placa.
   const clasificadoClave = clasificarRadicadoOCedula(clave);
@@ -114,6 +120,8 @@ function ContenidoConsulta({
 
   const consulta = useMutation<EstadoRadicado | CierrePuntoRespuesta>({
     mutationFn: async () => {
+      // Antes de cualquier camino: un resultado del punto (por código) nunca hereda el cuerpo de una consulta anterior.
+      setConsultado(null);
       const clasificado = clasificarRadicadoOCedula(clave);
       if (!clasificado) throw new Error("Datos incompletos");
       if (esCodigo && "radicado" in clasificado) {
@@ -127,7 +135,10 @@ function ContenidoConsulta({
         }
       }
       if (!placaValida(placa)) throw new Error("Datos incompletos");
-      return cliente.radicados.consultar({ placa, ...clasificado });
+      const cuerpo: ConsultaRadicadoRequest = { placa, ...clasificado };
+      const estado = await cliente.radicados.consultar(cuerpo);
+      setConsultado(cuerpo);
+      return estado;
     },
     onError: (error) => {
       bloqueo.registrar(error);
@@ -198,6 +209,21 @@ function ContenidoConsulta({
               resultado={consulta.data}
               tipos={tipos}
               onCerrar={onCerrar}
+              pdf={
+                consultado ? (
+                  <BotonDescargarPdf
+                    objeto="del seguimiento"
+                    ariaLabel="Descargar PDF del seguimiento del trámite"
+                    deshabilitado={bloqueo.bloqueado}
+                    onError={(e) => bloqueo.registrar(e)}
+                    onDescargar={async () => {
+                      const { blob, filename } = await cliente.radicados.consultaPdf(consultado);
+                      guardarBlob(blob, filename);
+                      return filename;
+                    }}
+                  />
+                ) : null
+              }
               retomar={
                 consultaPunto && onRetomarPago && puedeRetomarPago(consulta.data) ? (
                   <RetomarPago cliente={cliente} resultado={consulta.data} placaEscrita={placa} onRetomarPago={onRetomarPago} onCerrar={onCerrar} />
@@ -265,12 +291,15 @@ function ResultadoConsulta({
   tipos,
   onCerrar,
   retomar,
+  pdf,
 }: {
   resultado: EstadoRadicado;
   tipos: readonly TipoTramite[];
   onCerrar: () => void;
   /** Reemplaza la fila de acciones cuando se puede retomar el pago (trae su propia fila con «Entendido»). */
   retomar: ReactNode;
+  /** Feature B — botón del PDF del seguimiento, en una celda de tamaño reservado bajo el tracking. */
+  pdf?: ReactNode;
 }) {
   const titular = titularDe(resultado);
   const nombreTipo = tipos.find((t) => t.code === resultado.tipoTramite)?.name ?? resultado.tipoTramite;
@@ -281,6 +310,11 @@ function ResultadoConsulta({
     <section aria-label="Resultado de la consulta">
       <h2 className={`mt-6 text-center text-2xl font-bold ${CLASE_TITULAR[titular.tono]}`}>{titular.texto}</h2>
       <RadicadoTracking pasos={pasos} />
+      {pdf ? (
+        <div className="mb-3 flex justify-end">
+          <div className={CELDA_BOTON_PDF_CLS}>{pdf}</div>
+        </div>
+      ) : null}
       <dl className="space-y-2 text-sm">
         {[
           ["ID del trámite", resultado.radicado],
