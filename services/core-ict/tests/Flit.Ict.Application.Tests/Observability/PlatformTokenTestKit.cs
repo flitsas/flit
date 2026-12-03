@@ -11,8 +11,20 @@ internal static class PlatformTokenTestKit
     public const string Issuer = "https://api.flit.co";
     public const string Audience = "flit-api";
 
-    private static readonly RSA PlatformRsa = RSA.Create(2048);
-    private static readonly RSA OtherRsa = RSA.Create(2048);
+    // Las llaves se GENERAN aquí, en el inicializador estático (que el runtime ejecuta una sola vez y bajo candado). En macOS,
+    // RSA.Create(2048) genera el par de forma perezosa en el primer uso y sin candado: si dos clases de prueba en paralelo lo usaban
+    // por primera vez a la vez (una exportando PublicKeyPem para su TestServer, otra firmando con Sign), cada hilo generaba un par
+    // DISTINTO, la firma no validaba y la primera petición salía sin principal (Feature B, intermitencia de la oleada 4; reproducido
+    // fuera de las pruebas: 300/300 pares distintos en el primer uso concurrente, 0/50 con la llave ya generada).
+    private static readonly RSA PlatformRsa = Generada();
+    private static readonly RSA OtherRsa = Generada();
+
+    private static RSA Generada()
+    {
+        var rsa = RSA.Create(2048);
+        _ = rsa.ExportParameters(includePrivateParameters: false); // fuerza la generación del par antes de compartir la instancia
+        return rsa;
+    }
 
     public static string PublicKeyPem => PlatformRsa.ExportSubjectPublicKeyInfoPem();
 
