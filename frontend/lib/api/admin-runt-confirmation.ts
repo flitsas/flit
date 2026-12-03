@@ -181,11 +181,11 @@ export async function listRuntConfirmationAttempts(
 }
 
 /**
- * Feature B — PDF del detalle de un intento de confirmación RUNT (Super Admin, como `/attempts/{id}`; sin la respuesta
- * cruda). `GET /admin/runt-confirmation/attempts/{id}/pdf`.
+ * Feature B — PDF del detalle de un intento de confirmación RUNT (sin la respuesta cruda). Misma autorización que
+ * `/attempts/{id}`: el permiso delegable `runt_confirmation.history.read`. `GET /admin/runt-confirmation/attempts/{id}/pdf`.
  */
 export function descargarIntentoRuntPdf(id: string, referenceNumber: string, attemptNo: number): Promise<{ blob: Blob; filename: string }> {
-  return obtenerArchivo(`${base}/attempts/${id}/pdf`, {
+  return obtenerArchivo(`${base}/attempts/${encodeURIComponent(id)}/pdf`, {
     fallbackFilename: `confirmacion-runt-${referenceNumber}-intento-${attemptNo}.pdf`,
   });
 }

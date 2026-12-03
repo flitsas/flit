@@ -7,6 +7,33 @@ import { describe, expect, it, vi } from 'vitest';
 import { BotonDescargarPdf } from '../BotonDescargarPdf';
 import { TimelineTrackPanel } from '@/components/operacion/detalle/TimelineTrackPanel';
 
+describe('BotonDescargarPdf — espera del kit (cargando)', () => {
+  it('mientras genera usa el girador del kit, sin la nube, y conserva el foco', async () => {
+    let resolver: () => void = () => {};
+    const { container } = render(<BotonDescargarPdf onDescargar={() => new Promise<string>((r) => (resolver = () => r('a.pdf')))} />);
+    const boton = screen.getByRole('button', { name: /descargar pdf/i });
+    const nubeAntes = boton.querySelectorAll('svg').length;
+    await userEvent.click(boton);
+    expect(boton).toHaveAttribute('aria-busy', 'true');
+    expect(boton.querySelector('[data-parte="girador"]')).not.toBeNull();
+    expect(boton.querySelectorAll('svg').length).toBe(nubeAntes); // girador en lugar de la nube: un solo ícono
+    expect(boton).toHaveFocus();
+    resolver();
+    await screen.findByText('Descarga iniciada: a.pdf');
+    expect(boton.querySelector('[data-parte="girador"]')).toBeNull();
+    expect(container).toBeTruthy();
+  });
+
+  it('con aviso a la izquierda el aviso queda en la misma fila, antes del botón', async () => {
+    render(<BotonDescargarPdf aviso="izquierda" onDescargar={vi.fn().mockRejectedValue(new Error('Sin alcance.'))} />);
+    await userEvent.click(screen.getByRole('button', { name: /descargar pdf/i }));
+    const alerta = await screen.findByRole('alert');
+    const fila = alerta.parentElement!;
+    expect(fila.className).toContain('flex-row-reverse');
+    expect(fila).toContainElement(screen.getByRole('button', { name: /descargar pdf/i }));
+  });
+});
+
 describe('BotonDescargarPdf — foco y clic repetido (BREGUET)', () => {
   it('mientras genera el foco se queda en el botón y un segundo clic no pide otro PDF', async () => {
     let resolver: () => void = () => {};

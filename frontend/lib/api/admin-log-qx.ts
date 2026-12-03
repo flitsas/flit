@@ -268,15 +268,17 @@ export interface LogQxHitosResult {
   hitos: LogQxHito[];
 }
 
-/** GET /api/v1/admin/log-qx/{submissionId}/hitos — con el sondeo ya agrupado. */
 /**
  * Feature B — PDF de la trazabilidad de una radicación (mismos hitos que la pantalla, misma puerta `logqx.read`).
  * `GET /admin/log-qx/{submissionId}/pdf`. Devuelve el archivo con su nombre; quien llama lo guarda.
  */
 export function descargarLogQxPdf(submissionId: string, referenceNumber: string): Promise<{ blob: Blob; filename: string }> {
-  return obtenerArchivo(`${base}/${submissionId}/pdf`, { fallbackFilename: `logqx-${referenceNumber || submissionId}.pdf` });
+  return obtenerArchivo(`${base}/${encodeURIComponent(submissionId)}/pdf`, {
+    fallbackFilename: `logqx-${referenceNumber || submissionId}.pdf`,
+  });
 }
 
+/** GET /api/v1/admin/log-qx/{submissionId}/hitos — con el sondeo ya agrupado. */
 export function fetchLogQxHitos(
   submissionId: string,
   signal?: AbortSignal,
