@@ -135,7 +135,7 @@ export function CreacionExpress({ p, configuracion, borrador, onBorrador, onOcup
     setFase({ tipo: "enviando", texto: "Calculando el estimado de consultas…" });
     estimarExpress(entrada)
       .then((r) => {
-        if (r.mostrar_estimado && r.estimado_consultas?.length) setFase({ tipo: "confirmar", entrada, estimado: r.estimado_consultas });
+        if (r.estimado_consultas?.length) setFase({ tipo: "confirmar", entrada, estimado: r.estimado_consultas });
         else lanzar(entrada);
       })
       .catch((e: unknown) => manejarError(e, () => estimar(entrada)));
@@ -154,8 +154,7 @@ export function CreacionExpress({ p, configuracion, borrador, onBorrador, onOcup
       return;
     }
     const entrada = entradaExpress(p.cabecera(nombre), borrador.placa, { tipo: borrador.tipoDocumento, documento: borrador.documento });
-    if (conEstimado) estimar(entrada);
-    else lanzar(entrada);
+    estimar(entrada);
   }
 
   if (fase.tipo === "creado") return <ResultadoCreacion diagnosticoId={fase.id} vehiculos={1} />;

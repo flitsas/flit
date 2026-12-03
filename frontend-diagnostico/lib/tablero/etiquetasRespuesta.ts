@@ -519,7 +519,7 @@ export function etiquetaCampo(clave: string): string {
 }
 
 const oculta = (clave: string, enChequeo: boolean) =>
-  CLAVES_OCULTAS.has(clave) || clave.startsWith("id_") || (enChequeo && CLAVES_OCULTAS_EN_CHEQUEOS.has(clave));
+  CLAVES_OCULTAS.has(clave) || clave === "fuente_principal" || clave.startsWith("id_") || (enChequeo && CLAVES_OCULTAS_EN_CHEQUEOS.has(clave));
 
 /**
  * Pares [clave, valor] que se pintan de un objeto de la respuesta, en orden: sin las claves ocultas y con `resultado` y

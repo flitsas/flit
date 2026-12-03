@@ -59,7 +59,7 @@ describe("manual/diagnostico (HU #14580) — artículos nuevos y actualizados", 
     expect(t).toMatch(/fecha de creación/i);
     expect(t).toMatch(/fecha de (la )?solicitud/i);
     expect(t).toMatch(/últimos 30 días/);
-    expect(t).toContain("El rango no puede superar un año");
+    expect(t).toContain("El rango no puede superar 366 días");
     for (const bloque of ["Uso en el tiempo", "Veredictos", "Tipo de análisis", "Salud de las fuentes"]) expect(t, bloque).toContain(bloque);
   });
 

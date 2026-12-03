@@ -5,11 +5,11 @@ import type { Rango } from "./tipos";
 
 export const RANGO_MAXIMO_DIAS = 366;
 export const DIAS_POR_DEFECTO = 30;
-export const MENSAJE_RANGO_MAXIMO = "El rango no puede superar un año";
+export const MENSAJE_RANGO_MAXIMO = "El rango no puede superar 366 días";
 export const MENSAJE_HASTA_FUTURO = "La fecha final no puede ser posterior a hoy";
 export const MENSAJE_HASTA_ANTERIOR = "La fecha final no puede ser anterior a la inicial";
 /** 400 RANGO_INVALIDO sin causa identificable en el cliente (p. ej. relojes desfasados): cubre las tres reglas del §0. */
-export const MENSAJE_RANGO_GENERICO = "Revisa el periodo: como máximo un año, sin fechas futuras y con la fecha final igual o posterior a la inicial";
+export const MENSAJE_RANGO_GENERICO = "Revisa el periodo: como máximo 366 días, sin fechas futuras y con la fecha final igual o posterior a la inicial";
 
 export interface ErrorRango {
   campo: "desde" | "hasta";

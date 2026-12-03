@@ -87,9 +87,11 @@ describe("/diagnosticos/{id} — los cuatro estados", () => {
     expect(screen.getByRole("table", { name: /semáforo de consultas/i })).toBeInTheDocument();
   });
 
-  it("HU #14562 AC49/AC57 error 404 (no existe o es de otro usuario con visibilidad PROPIOS): la página 404 de la app", async () => {
+  it("HU #14562 AC49/AC57 error 404 (no existe o es de otra compañía): «No disponible», sin la página 404", async () => {
     await montar({ [GRILLA]: () => Response.json({ error: "No existe" }, { status: 404 }) });
-    expect(navegacion.notFound).toHaveBeenCalled();
+    expect(screen.getByRole("heading", { name: "No disponible" })).toBeInTheDocument();
+    expect(screen.getByText("Este diagnóstico no está disponible.")).toBeInTheDocument();
+    expect(navegacion.notFound).not.toHaveBeenCalled();
     expect(navegacion.replace).not.toHaveBeenCalled();
   });
 

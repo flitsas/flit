@@ -572,6 +572,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorRegla"
+    delete:
+      tags: [Diagnosticos]
+      operationId: descartarDiagnostico
+      summary: Quita un lote que sigue sin lanzar y no tiene vehículos
+      description: >
+        Permiso diagnostico.diagnosticos.crear. Solo en CREADO y sin vehículos: borra la cabecera y el historial de su
+        creación, para que una validación que no se puede lanzar no deje el lote en el listado. Si ya se lanzó o ya tiene
+        vehículos, 409 DIAGNOSTICO_NO_DESCARTABLE y no borra nada. Una cabecera de otra compañía, o que no existe, responde 404.
+      responses:
+        "204":
+          description: El lote se quitó.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.diagnosticos.crear; sin compañía (`code` = SIN_EMPRESA); compañía sin Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: "`code` = NO_ENCONTRADO: no existe o es de otra compañía."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "409":
+          description: "`code` = DIAGNOSTICO_NO_DESCARTABLE: ya no está en CREADO o ya tiene vehículos."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
 
   /api/v1/diagnostico/plantilla:
     get:
