@@ -38,9 +38,10 @@ internal static class TrackingPdfSvg
     /// <summary>
     /// Fila completa: riel vertical, punto con halo y recuadro de la tarjeta. La separación va ARRIBA de cada tarjeta (salvo la
     /// primera) y el riel la cruza: no sobra un tramo al pie de la página y al abrir página el riel entra continuo hasta el punto.
-    /// El riel no sobresale arriba del primer punto ni debajo del último.
+    /// El riel no sobresale arriba del primer punto ni debajo del último. <paramref name="relleno"/> (Feature B) tiñe la tarjeta;
+    /// por defecto blanco, como en Trámites.
     /// </summary>
-    public static string Fila(float w, float h, bool primera, bool ultima, bool vigente, float separacion)
+    public static string Fila(float w, float h, bool primera, bool ultima, bool vigente, float separacion, string relleno = "#FFFFFF")
     {
         var top = primera ? 0 : separacion;
         var alto = Math.Max(0, h - top);
@@ -51,7 +52,7 @@ internal static class TrackingPdfSvg
         var halo = vigente ? Turquesa : AzulHalo;
         var opacidad = vigente ? "0.25" : "0.10";
         var cuerpo = $"<line x1=\"{N(CentroRiel)}\" y1=\"{N(y0)}\" x2=\"{N(CentroRiel)}\" y2=\"{N(y1)}\" stroke=\"{Riel}\" stroke-width=\"0.75\"/>"
-            + $"<rect x=\"{N(AnchoRiel)}\" y=\"{N(top + 0.4f)}\" width=\"{N(Math.Max(0, w - AnchoRiel - 0.4f))}\" height=\"{N(Math.Max(0, alto - 0.8f))}\" rx=\"{N(RadioTarjeta)}\" fill=\"#FFFFFF\" stroke=\"{Riel}\" stroke-width=\"0.75\"/>"
+            + $"<rect x=\"{N(AnchoRiel)}\" y=\"{N(top + 0.4f)}\" width=\"{N(Math.Max(0, w - AnchoRiel - 0.4f))}\" height=\"{N(Math.Max(0, alto - 0.8f))}\" rx=\"{N(RadioTarjeta)}\" fill=\"{relleno}\" stroke=\"{Riel}\" stroke-width=\"0.75\"/>"
             + $"<circle cx=\"{N(CentroRiel)}\" cy=\"{N(puntoY)}\" r=\"{N(RadioHalo)}\" fill=\"{halo}\" fill-opacity=\"{opacidad}\"/>"
             + $"<circle cx=\"{N(CentroRiel)}\" cy=\"{N(puntoY)}\" r=\"{N(RadioPunto)}\" fill=\"{color}\"/>";
         return Envolver(w, h, cuerpo);
