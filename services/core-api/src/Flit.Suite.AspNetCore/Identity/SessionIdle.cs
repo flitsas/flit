@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Flit.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -99,8 +100,8 @@ public sealed class SessionActivityReader(IIdentityDb db, IMemoryCache cache, Ti
 
 /// <summary>
 /// HU #14831: corte por inactividad. Opt-in: solo corre si el servicio registró <see cref="ISessionActivityReader"/> e
-/// <see cref="ISessionIdlePolicy"/> (core-api). Sin identificador de sesión (modo legacy) o sin latido no se corta nada.
-/// El reloj es el del servidor; el cliente no influye.
+/// <see cref="ISessionIdlePolicy"/> (core-api). Sin <c>oi_au_id</c> la sesión legacy se ubica por <c>sub</c> + <c>iat</c>.
+/// Sin latido, el reloj parte de la emisión del token. El reloj es el del servidor; el cliente no influye.
 /// </summary>
 internal static class SessionIdleCheck
 {
@@ -114,23 +115,26 @@ internal static class SessionIdleCheck
         if (!Guid.TryParse(principal?.FindFirst("sub")?.Value, out var userId))
             return;
 
-        // Modo legacy: sin oi_au_id no hay con qué ubicar la sesión; decisión pendiente del Líder Técnico.
-        var sid = principal?.FindFirst("oi_au_id")?.Value;
-        if (string.IsNullOrWhiteSpace(sid) || sid.Length > 128)
+        var sid = SessionIds.FromPrincipal(principal);
+        if (sid is null)
             return;
 
         var clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
         var ct = context.HttpContext.RequestAborted;
         var idleTimeoutSec = (await policy.GetAsync(ct).ConfigureAwait(false)).IdleTimeoutSec;
-        var last = await reader.GetLastActivityAsync(sid, userId, bypassCache: false, ct).ConfigureAwait(false);
+        var last = Activity(await reader.GetLastActivityAsync(sid, userId, bypassCache: false, ct).ConfigureAwait(false), principal);
         if (!IsIdle(last, clock.GetUtcNow(), idleTimeoutSec))
             return;
 
         // Antes de cortar se confirma sin caché: un latido reciente no puede quedar tapado por una lectura de hasta 15 s.
-        last = await reader.GetLastActivityAsync(sid, userId, bypassCache: true, ct).ConfigureAwait(false);
+        last = Activity(await reader.GetLastActivityAsync(sid, userId, bypassCache: true, ct).ConfigureAwait(false), principal);
         if (IsIdle(last, clock.GetUtcNow(), idleTimeoutSec))
             context.Fail(new SessionCutoffException(SessionCutoffReasons.Idle));
     }
+
+    /// <summary>Sin fila de latido, la actividad es el instante en que se emitió el token.</summary>
+    private static DateTimeOffset? Activity(DateTimeOffset? row, ClaimsPrincipal? principal) =>
+        row ?? SessionIds.IssuedAt(principal);
 
     internal static bool IsIdle(DateTimeOffset? last, DateTimeOffset now, int idleTimeoutSec) =>
         last is { } l && now - l > TimeSpan.FromSeconds(idleTimeoutSec);

@@ -104,7 +104,7 @@ public sealed class SessionHeartbeatServiceTests
     }
 
     [Fact]
-    public async Task Token_sin_oi_au_id_modo_legacy_no_inventa_identificador()
+    public async Task Token_sin_oi_au_id_ni_iat_no_tiene_sesion_que_latir()
     {
         var (svc, db, _) = Build();
 
@@ -112,6 +112,20 @@ public sealed class SessionHeartbeatServiceTests
 
         outcome.Should().Be(HeartbeatOutcome.NoSessionId);
         (await db.SessionActivities.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Legacy_con_iat_late_en_la_sesion_de_ese_login()
+    {
+        var (svc, db, _) = Build();
+        var iat = new DateTimeOffset(2026, 12, 2, 9, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var user = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("sub", UserId.ToString()), new Claim("iat", iat.ToString(), ClaimValueTypes.Integer64)], "test"));
+
+        var outcome = await svc.RecordAsync(user, null, default);
+
+        outcome.Should().Be(HeartbeatOutcome.Recorded);
+        (await db.SessionActivities.SingleAsync()).Sid.Should().Be($"legacy:{UserId}:{iat}");
     }
 
     [Fact]

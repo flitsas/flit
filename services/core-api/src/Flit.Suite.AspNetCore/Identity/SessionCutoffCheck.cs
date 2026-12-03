@@ -72,7 +72,12 @@ internal static class SessionCutoffCheck
         if (!long.TryParse(principal?.FindFirst("iat")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iat))
             return; // sin iat no hay con qué comparar; el emisor de la plataforma siempre lo trae
 
-        var cutoff = await reader.GetAsync(userId, bypassCache: false, context.HttpContext.RequestAborted).ConfigureAwait(false);
+        var ct = context.HttpContext.RequestAborted;
+        var cutoff = await reader.GetAsync(userId, bypassCache: false, ct).ConfigureAwait(false);
+        // La caché de 15 s no puede dejar pasar un token que acaba de cortarse: si la lectura cacheada aún lo acepta,
+        // se confirma en la base antes de dejarlo seguir.
+        if (!IsBeforeCutoff(iat, cutoff))
+            cutoff = await reader.GetAsync(userId, bypassCache: true, ct).ConfigureAwait(false);
         if (IsBeforeCutoff(iat, cutoff))
             context.Fail(new SessionCutoffException(SessionCutoffReasons.PermissionsChanged));
     }
