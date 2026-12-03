@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
 import type { VersionDictamen } from "@/lib/backoffice/api";
@@ -95,5 +95,38 @@ describe("AuditoriaDictamen — AP-8: texto fijo en el error", () => {
     expect(aviso).toHaveTextContent("Intenta de nuevo en un momento.");
     expect(aviso).not.toHaveTextContent(SECRETO_AP8);
     expect(within(aviso).getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+});
+
+describe("Auditoría del dictamen — PDF de las versiones (Feature B, oleada 5)", () => {
+  // Como en PanelDeudaSaneamiento: jsdom no sabe crear un objectURL del Blob de la respuesta; se simula la descarga.
+  beforeEach(() => {
+    Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:prueba"), configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  });
+
+  it("con versiones, el botón va sobre la lista y pide el PDF con ?empresa=", async () => {
+    const api = simularApi({
+      [RUTA]: () => Response.json({ versiones: [ajuste, automatica] }),
+      [`${RUTA}/pdf`]: () => new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="versiones-dictamen-ABC123.pdf"' } }),
+    });
+    montar();
+    await screen.findByRole("list", { name: "Versiones del dictamen" });
+    fireEvent.click(screen.getByRole("button", { name: "Descargar PDF de las versiones del dictamen" }));
+    expect(await screen.findByText("Descarga iniciada: versiones-dictamen-ABC123.pdf")).toBeInTheDocument();
+    expect(new URL(String(llamadas(api, "GET", `${PATH}/pdf`)[0][0]), "http://localhost").searchParams.get("empresa")).toBe(EMPRESA_A);
+  });
+
+  it("sin versiones no hay botón; un 403 con solo código dice que falta permiso", async () => {
+    simularApi({ [RUTA]: () => Response.json({ versiones: [] }) });
+    const { unmount } = montar();
+    await screen.findByText("Este vehículo aún no tiene dictamen.");
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+    unmount();
+    simularApi({ [RUTA]: () => Response.json({ versiones: [automatica] }), [`${RUTA}/pdf`]: () => Response.json({ code: "SIN_PERMISO", error: "SIN_PERMISO" }, { status: 403 }) });
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para descargar este PDF.");
   });
 });

@@ -6,7 +6,10 @@ import { VehicleLoader } from "@flit/ui/Loader";
 import { BOTON_REINTENTAR_CLS } from "@/components/configuracion/estilos";
 import { fechaDelDato } from "@/lib/fechas";
 import { Etiqueta, TEXTO_SECUNDARIO_CLS } from "@/components/tablero/vistasDetalle/comun";
-import { mensajeErrorBackoffice, obtenerVersionesDictamen, type AlertamientoVersion, type VersionDictamen } from "@/lib/backoffice/api";
+import { mensajeErrorBackoffice, obtenerVersionesDictamen, rutaVersionesDictamenPdf, type AlertamientoVersion, type VersionDictamen } from "@/lib/backoffice/api";
+import { apiGetArchivo } from "@/lib/api";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { CODIGO_AJUSTE_FLIT } from "@/lib/backoffice/ajusteDictamen";
 import { rotuloAlerta } from "@/lib/dictamen/api";
 import { EFECTOS_DICTAMEN } from "@/lib/rotulos";
@@ -89,6 +92,22 @@ export function AuditoriaDictamen({ diagnosticoId, vehiculoId, empresa }: Audito
   if (carga.versiones.length === 0) return <p className={TEXTO_SECUNDARIO_CLS}>Este vehículo aún no tiene dictamen.</p>;
 
   return (
+    <div className="flex flex-col gap-3">
+      {/* Feature B (oleada 5) — PDF de las versiones del dictamen, en una celda de tamaño reservado sobre la lista. */}
+      <div className="flex justify-end">
+        <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+          <BotonDescargarPdf
+            aviso="izquierda"
+            objeto="de las versiones del dictamen"
+            ariaLabel="Descargar PDF de las versiones del dictamen"
+            onDescargar={async () => {
+              const { blob, filename } = await apiGetArchivo(rutaVersionesDictamenPdf(diagnosticoId, vehiculoId, empresa), "versiones-dictamen.pdf");
+              guardarBlob(blob, filename);
+              return filename;
+            }}
+          />
+        </div>
+      </div>
     <ol aria-label="Versiones del dictamen" className="flex flex-col gap-3">
       {carga.versiones.map((v) => (
         <li
@@ -128,5 +147,6 @@ export function AuditoriaDictamen({ diagnosticoId, vehiculoId, empresa }: Audito
         </li>
       ))}
     </ol>
+    </div>
   );
 }

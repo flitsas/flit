@@ -249,6 +249,9 @@ async function llamar<T>(armar: () => string, opciones: RequestOptions = {}): Pr
 
 const recortarONull = (texto: string | null | undefined) => (texto ?? "").trim() || null;
 
+/** Feature B (oleada 5) — GET /backoffice/saneamientos/{sid}/historial/pdf?empresa=: el historial completo en PDF. Lanza si falta la compañía. */
+export const rutaHistorialSaneamientoPdfBackoffice = (sid: string, empresa: string): string => ruta(sid, "/historial/pdf", empresa);
+
 /** GET /backoffice/saneamientos/{sid}?empresa=: detalle con el historial completo. */
 export function obtenerSaneamientoBackoffice(sid: string, empresa: string, signal?: AbortSignal): Promise<SaneamientoBackoffice> {
   return llamar(() => ruta(sid, "", empresa), { signal, cache: "no-store" });
