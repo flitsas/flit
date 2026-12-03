@@ -58,6 +58,8 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/tramites/operaciones => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/tramites/operaciones/{opId:guid} => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/consultas/{fuente} => diagnostico.diagnosticos.ver",
+        // Feature B (Oleada 5): los PDF de tracking de la compañía exigen el permiso de su pantalla y el de descarga (decisión de S0).
+        "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/consultas/{fuente}/auditoria/pdf => diagnostico.diagnosticos.ver,diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/deuda => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/deuda/excel => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/deuda/pdf => diagnostico.reportes.descargar",
@@ -65,6 +67,7 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/impuesto/liquidaciones/{vigencia} => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/pdf => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/saneamiento => diagnostico.diagnosticos.ver",
+        "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/saneamiento/historial/pdf => diagnostico.diagnosticos.ver,diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/saneamiento/renglones/{rid:guid}/evidencia => diagnostico.reportes.descargar",
         // HU #14579, BE-1: E1 con el permiso de lectura de siempre.
         "GET /api/v1/diagnostico/estadisticas => diagnostico.diagnosticos.ver",
@@ -115,11 +118,15 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "GET /api/v1/diagnostico/backoffice/consultas/{consulta:guid}/manual",
         // Hallazgo M3 de seguridad: la auditoría de versiones (motivo y autor) solo la lee la operación FLIT.
         "GET /api/v1/diagnostico/backoffice/diagnosticos/{id:guid}/vehiculos/{vid:guid}/dictamen/versiones",
+        // Feature B (Oleada 5): el PDF de las versiones, con la misma política que su pantalla.
+        "GET /api/v1/diagnostico/backoffice/diagnosticos/{id:guid}/vehiculos/{vid:guid}/dictamen/versiones/pdf",
         "GET /api/v1/diagnostico/backoffice/saneamientos",
         "GET /api/v1/diagnostico/backoffice/saneamientos/excel",
         "GET /api/v1/diagnostico/backoffice/saneamientos/resumen",
         "GET /api/v1/diagnostico/backoffice/saneamientos/{sid:guid}",
         "GET /api/v1/diagnostico/backoffice/saneamientos/{sid:guid}/deuda",
+        // Feature B (Oleada 5): el PDF del historial, en el grupo de la gestión.
+        "GET /api/v1/diagnostico/backoffice/saneamientos/{sid:guid}/historial/pdf",
         "GET /api/v1/diagnostico/backoffice/saneamientos/{sid:guid}/renglones/{rid:guid}/evidencia",
         "POST /api/v1/diagnostico/backoffice/saneamientos/tomar",
         "POST /api/v1/diagnostico/backoffice/saneamientos/{sid:guid}/anular",
