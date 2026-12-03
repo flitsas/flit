@@ -226,6 +226,13 @@ describe("HU #12197 — AC6: foco visible y navegación por teclado", () => {
       name: "Ver detalle del trámite RAD-0001",
     });
     screen.getByRole("button", { name: /consultar/i }).focus();
+    // Feature B (PDF de tracking): «Descargar PDF» va en la fila del formulario, tras «Consultar»: es una parada de
+    // tabulación legítima antes de la tabla.
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /descargar pdf/i }));
+    // PREEXISTENTE (no de la Feature B, ya fallaba en develop antes del botón): el siguiente Tab cae en la región con
+    // scroll de la tabla (DataTable la hace enfocable para desplazarla con teclado), no en la acción de la primera fila.
+    // Se deja documentado; se arregla aparte.
     await user.tab();
     expect(document.activeElement).toBe(detalle);
   });
