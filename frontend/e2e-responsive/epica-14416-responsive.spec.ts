@@ -1,53 +1,43 @@
-import { test, expect, type Page } from 'playwright/test';
+import { test, expect } from 'playwright/test';
+import {
+  describirDesbordes,
+  desbordesFueraDelViewport,
+  exigirSesion,
+  paginaDesplazaDeLado,
+} from './helpers';
+import { RUTAS_RESPONSIVE, RUTA_BANDEJA } from './rutas';
 
 /**
  * Épica #14416 — responsive de la suite. Medición objetiva por ancho (375 / 768 / 1440 px):
- *  - nada se sale del viewport en la bandeja de trámites, salvo dentro de un contenedor con scroll
- *    propio (las tablas anchas lo tienen);
+ *  - nada se sale del viewport en ninguna ruta de la lista, salvo dentro de un contenedor con scroll propio;
  *  - «Nuevo trámite» existe UNA sola vez: en la cabecera desde 640 px y debajo de los contadores,
- *    a lo ancho, por debajo de 640 px.
+ *    a lo ancho, por debajo de 640 px;
+ *  - zoom del 200 % sobre la bandeja sin desborde.
  *
- * Requiere una sesión real de prueba en E2E_STORAGE_STATE (el stub `flit:authed` ya no basta). La app corriendo en
- * `baseURL` (por defecto http://localhost:3000). Se ejecuta con:
- *   pnpm exec playwright test -c playwright.responsive.config.ts
+ * Requiere una sesión real de prueba en E2E_STORAGE_STATE. La app corriendo en `baseURL`
+ * (por defecto http://localhost:3000). Se ejecuta con: pnpm test:responsive
  */
 
-const RUTA = '/tramites';
+const RUTA = RUTA_BANDEJA;
 
-/** Elementos visibles que se salen del viewport y no están dentro de un contenedor con scroll horizontal. */
-async function desbordesFueraDelViewport(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const ancho = window.innerWidth;
-    const conScroll = (el: Element | null): boolean => {
-      for (let n: Element | null = el; n; n = n.parentElement) {
-        const ov = getComputedStyle(n).overflowX;
-        if (ov === 'auto' || ov === 'scroll') return true;
-      }
-      return false;
-    };
-    const fuera: string[] = [];
-    for (const el of Array.from(document.querySelectorAll('main *'))) {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0) continue;
-      if (r.right > ancho + 1 && !conScroll(el)) {
-        const id = el.id ? `#${el.id}` : '';
-        const cls = (el.getAttribute('class') ?? '').split(' ').slice(0, 2).join('.');
-        fuera.push(`${el.tagName.toLowerCase()}${id}.${cls} right=${Math.round(r.right)}`);
-        if (fuera.length >= 10) break;
-      }
-    }
-    return fuera;
-  });
-}
-
-test.describe('Épica #14416 — bandeja de trámites en distintos anchos', () => {
+test.describe('Épica #14416 — medición responsive de la suite', () => {
   test.beforeAll(() => {
-    if (!process.env.E2E_STORAGE_STATE) {
-      throw new Error('Falta E2E_STORAGE_STATE: ruta a una sesión de prueba (storageState) para la bandeja.');
-    }
+    exigirSesion();
   });
 
-  test('nada se sale del viewport en la bandeja', async ({ page }) => {
+  for (const { grupo, ruta } of RUTAS_RESPONSIVE) {
+    test(`[${grupo}] ${ruta}: nada se sale del viewport`, async ({ page, viewport }) => {
+      await page.goto(ruta);
+      await page.waitForLoadState('networkidle').catch(() => undefined);
+      await expect(page.locator('main').first()).toBeVisible();
+      const ancho = viewport?.width ?? 0;
+      const fuera = await desbordesFueraDelViewport(page);
+      expect(fuera, describirDesbordes(ruta, ancho, fuera)).toEqual([]);
+      expect(await paginaDesplazaDeLado(page), `La página se desplaza de lado en ${ruta} a ${ancho}px`).toBe(false);
+    });
+  }
+
+  test('nada se sale del viewport en la bandeja (con título)', async ({ page }) => {
     await page.goto(RUTA);
     await expect(page.getByRole('heading', { name: /Gestión Integral de trámites/ })).toBeVisible();
     expect(await desbordesFueraDelViewport(page)).toEqual([]);
@@ -80,5 +70,27 @@ test.describe('Épica #14416 — bandeja de trámites en distintos anchos', () =
       const box = await busqueda.boundingBox();
       expect(box!.width).toBeGreaterThanOrEqual(ancho * 0.7);
     }
+  });
+});
+
+// Zoom 200 %: a 1440 px de ventana equivale a 720 px efectivos. Se emula con el viewport efectivo y
+// un factor de escala doble, que es lo que el navegador hace al ampliar.
+test.describe('Épica #14416 — zoom del 200 % en la bandeja', () => {
+  test.use({ viewport: { width: 720, height: 450 }, deviceScaleFactor: 2 });
+
+  test.beforeAll(() => {
+    exigirSesion();
+  });
+
+  test('sin desborde horizontal y con contenido accionable', async ({ page }, info) => {
+    test.skip(!info.project.name.startsWith('escritorio'), 'El zoom se mide una sola vez, en el proyecto de escritorio.');
+    await page.goto(RUTA);
+    await expect(page.getByRole('heading', { name: /Gestión Integral de trámites/ })).toBeVisible();
+    expect(await page.evaluate(() => window.innerWidth)).toBe(720);
+    const fuera = await desbordesFueraDelViewport(page);
+    expect(fuera, describirDesbordes(RUTA, 720, fuera)).toEqual([]);
+    expect(await paginaDesplazaDeLado(page), 'La bandeja se desplaza de lado a zoom 200 %').toBe(false);
+    await expect(page.getByRole('searchbox', { name: 'Buscar trámites' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Nuevo trámite' })).toBeVisible();
   });
 });
