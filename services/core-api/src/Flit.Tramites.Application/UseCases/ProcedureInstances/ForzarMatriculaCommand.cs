@@ -1,5 +1,6 @@
 using Flit.Tramites.Domain.Repositories;
 using Flit.Tramites.Domain.Enums;
+using Flit.Tramites.Domain.Tramites.Services;
 using Flit.Tramites.Domain.Tramites.ValueObjects;
 
 namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
@@ -27,7 +28,8 @@ public sealed record ForzarMatriculaResult(Guid Id, bool Forzada, PreflightSnaps
 /// </summary>
 public sealed class ForzarMatriculaHandler(
     IProcedureInstanceRepository repo,
-    RunPreflightHandler preflightHandler)
+    RunPreflightHandler preflightHandler,
+    IPreflightPreviewStore? previewStore = null)
 {
     public async Task<(ForzarMatriculaResult? Result, string? Error, Guid? ExistingProcedureInstanceId, VehicleStateBlock? VehicleState)> HandleAsync(
         Guid id,
@@ -42,10 +44,18 @@ public sealed class ForzarMatriculaHandler(
         if (instance.Family != ProcedureFamily.Matriculas)
             return (null, MatriculaForzada.NoAplicaErrorCode, null, null);
 
+        // Reusa la consulta del vehículo que dejó el preflight que bloqueó este trámite (store por instancia+VIN):
+        // evita una segunda consulta paga al proveedor. Si no hay (venció, otro proceso, nunca bloqueó) ⇒ consulta fresca.
+        PreflightVehicleSnapshot? consultaPrevia = null;
+        var vinInstancia = VinNormalizer.Normalize(instance.FieldValues
+            .FirstOrDefault(f => string.Equals(f.FieldKey, "vin", StringComparison.OrdinalIgnoreCase))?.ValueText);
+        if (previewStore is not null && vinInstancia is not null)
+            consultaPrevia = previewStore.TryTakeByBinding(tenantId, RunPreflightHandler.InstanceBindingKey(id, vinInstancia));
+
         var (preflight, error, existingId, vehicleState) = await preflightHandler.HandleAsync(
             id,
             tenantId,
-            precomputedVehicle: null,
+            precomputedVehicle: consultaPrevia,
             new PreflightRunOptions(ForzarMatricula: true, ForzadoPorUserId: forzadoPorUserId),
             ct);
 

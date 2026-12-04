@@ -82,8 +82,18 @@ public sealed class RunPreflightHandler(
     IConsultationRestrictionPolicy restrictionPolicy,
     ITransitOfficeResolver transitOfficeResolver,
     IConsultationBlockingPolicy? blockingPolicy = null,
-    TramiteValidationPolicy? validationPolicy = null)
+    TramiteValidationPolicy? validationPolicy = null,
+    IPreflightPreviewStore? previewStore = null)
 {
+    // Forzar matrícula de un trámite ya creado: al bloquear por «ya matriculado» forzable se deja la consulta
+    // CRUDA del vehículo en el store (llave instancia+VIN) para que /forzar-matricula no vuelva al proveedor.
+    // Sin inyectar (tests) ⇒ no se guarda nada y todo funciona como antes.
+    private readonly IPreflightPreviewStore? _previewStore = previewStore;
+
+    /// <summary>Llave con la que el preflight de una instancia guarda su consulta de vehículo forzable.</summary>
+    public static string InstanceBindingKey(Guid instanceId, string vinNormalizado) =>
+        $"instance:{instanceId:N}:{vinNormalizado}";
+
     // FEATURE 05 — política de bloqueo por criterio y OT (default permisivo con los defaults por
     // criterio cuando no se inyecta, p. ej. tests que no ejercitan la configurabilidad).
     private readonly IConsultationBlockingPolicy _blockingPolicy =
@@ -193,6 +203,8 @@ public sealed class RunPreflightHandler(
         // endurecer el check estado_vehiculo (ver EndurecerEstadoVehiculoMatricula). Solo aplica a
         // Matrícula Inicial: en traspaso queda siempre null.
         VehicleStateBlock? vehicleStateBlock = null;
+        List<PreflightCheckDto>? rawVehicleChecks = null;
+        List<string>? rawVehicleProviders = null;
 
         // HU #10478: la cadena de proveedores (Kyverum-first → Verifik) y el presupuesto de failover
         // salen de la config del tenant; null ⇒ defaults globales.
@@ -254,6 +266,10 @@ public sealed class RunPreflightHandler(
         {
             // Matrícula inicial: vehículo por VIN (primera matrícula, sin propietario previo).
             vehicleFields = await RunVehiculoAsync(chainResolver, checks, providersUsed, ConsultationKind.VehicleVin, instance.Id, tenantId, vin, plate, fieldValues, tenantOverride, precomputedVehicle, ct);
+            // Copia CRUDA del tramo del vehículo (antes de política de bloqueo y endurecimiento): es lo que se
+            // reusa si este preflight termina bloqueado por «ya matriculado» y luego se fuerza.
+            rawVehicleChecks = checks.ToList();
+            rawVehicleProviders = providersUsed.ToList();
             // R3 (HU #10538) / CF-03 (HU #10877, AC2): si el VIN ya tiene una matrícula previa en el
             // tenant. Con la única previa APROBADA (fuente FLIT) es bloqueo DURO CF-03 (ver
             // VehicleStateBlock); con una previa EN PROCESO se conserva el check informativo que
@@ -324,6 +340,18 @@ public sealed class RunPreflightHandler(
 
         if (vehicleStateBlock is not null)
         {
+            // Bloqueo forzable que sigue en pie (no se está forzando): se guarda la consulta cruda para que
+            // «Forzar matrícula» la reuse. No aplica a DESCONOCIDO ni a un proveedor que no respondió.
+            var vinNormBloqueo = VinNormalizer.Normalize(vin);
+            if (_previewStore is not null && vehicleStateBlock.Forzable && rawVehicleChecks is not null
+                && vinNormBloqueo is not null && vehicleFields.Count > 0)
+            {
+                _previewStore.Save(
+                    tenantId,
+                    new PreflightVehicleSnapshot(rawVehicleChecks, vehicleFields, rawVehicleProviders ?? []),
+                    InstanceBindingKey(instance.Id, vinNormBloqueo));
+            }
+
             if (persistOnBlock)
                 await PersistirBloqueoAsync(instance, tenantId, checks, providersUsed,
                     "El vehículo no puede continuar por su estado registral (" + vehicleStateBlock.VehicleStatus + ").", ct);
