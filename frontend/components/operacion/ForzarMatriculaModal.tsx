@@ -57,31 +57,35 @@ export function ForzarMatriculaModal({
 
         {error && <InlineAlert tone="error">{error}</InlineAlert>}
 
-        <div className="flex flex-wrap justify-end gap-2 pt-2">
+        {/* Pie de diálogo en una sola fila: Cancelar como acción ligera a la izquierda y las dos
+            salidas reales a la derecha, en tamaño compacto (.btn.sm) para que no se partan. */}
+        <div className="flex items-center justify-between gap-2 pt-2">
           <button
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className={buttonClass({ variant: 'secondary' })}
+            className={buttonClass({ variant: 'ghost', size: 'sm' })}
           >
             Cancelar
           </button>
-          <button
-            type="button"
-            onClick={onTraspaso}
-            disabled={busy}
-            className={buttonClass({ variant: 'secondary' })}
-          >
-            Ir a traspaso
-          </button>
-          <button
-            type="button"
-            onClick={onForzar}
-            disabled={busy}
-            className={buttonClass({ variant: 'primary' })}
-          >
-            {busy ? 'Procesando…' : 'Forzar matrícula'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onTraspaso}
+              disabled={busy}
+              className={buttonClass({ variant: 'secondary', size: 'sm', className: 'whitespace-nowrap' })}
+            >
+              Ir a traspaso
+            </button>
+            <button
+              type="button"
+              onClick={onForzar}
+              disabled={busy}
+              className={buttonClass({ variant: 'primary', size: 'sm', className: 'whitespace-nowrap' })}
+            >
+              {busy ? 'Procesando…' : 'Forzar matrícula'}
+            </button>
+          </div>
         </div>
       </div>
     </WizardModal>
