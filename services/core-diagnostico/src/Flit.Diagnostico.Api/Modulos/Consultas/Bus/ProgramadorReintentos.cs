@@ -7,36 +7,72 @@ using Microsoft.Extensions.Options;
 namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 
 /// <summary>
-/// Reintentos de las consultas por el bus (ADR-0075, Q4, U2 = a; HU #13737, D-12): los decide Diagnóstico con
-/// <see cref="PoliticaReintentos"/> (<c>Diagnostico:Consultas:MaxReintentos</c>, 0..3) y core-consultas consulta una sola vez.
+/// Reintentos de las consultas por el bus (ADR-0075, Q4, U2 = a; HU #13737, D-12; HU #14752, D5 = a): los decide Diagnóstico con
+/// <see cref="PoliticaReintentos"/> y core-consultas consulta una sola vez. Backoff 1, 2 y 4 min ±20 % (<c>Diagnostico:Consultas</c>:
+/// <c>MaxReintentos</c> 0..3, por defecto 3; <c>EsperaReintento</c>, la base, por defecto 1 min; <c>FactorAleatorio</c>, por defecto
+/// 0,2; <c>EsperaMinimaLimiteProveedor</c>, por defecto 1 min, el mínimo de un <c>LIMITE_PROVEEDOR</c>). El azar sale de
+/// <see cref="AzarReintentos"/>.
 /// Un resultado transitorio con reintentos disponibles sigue tres pasos:
 /// <list type="number">
 /// <item><see cref="ProgramarAsync"/>: en un scope PROPIO (el del mensaje se revierte) la celda vuelve a PENDIENTE con su intento
-/// auditable, <c>intentos_auto + 1</c> y <c>disponible_desde = fin + Espera(n)</c>, y lanza
+/// auditable, <c>intentos_auto + 1</c> y <c>disponible_desde = fin + espera(n)</c> (<see cref="Decidir"/>), y lanza
 /// <see cref="ReintentoProgramadoException"/>.</item>
-/// <item>El SDK lleva el resultado a <c>diagnostico.consultas-resultados.retry.n</c> (<see cref="Esperas"/>: 5, 10 y 20 s).</item>
-/// <item><see cref="ReanudarAsync"/>: el resultado demorado vuelve; si la espera de la celda no venció (un segundo o tercer
-/// reintento espera más que la cola en que cayó) da otra vuelta, y si venció publica el trabajo nuevo (<c>trabajo_id</c> nuevo) y
-/// se confirma.</item>
+/// <item>El SDK lleva el resultado a <c>diagnostico.consultas-resultados.espera.n</c> (<see cref="Esperas"/>): colas con un tick FIJO
+/// de <see cref="TickCola"/> (15 s), que no depende de la configuración, así que cambiar el backoff nunca redeclara una cola con otro
+/// TTL (406). La espera real la da <c>disponible_desde</c>: el mensaje da vueltas de 15 s hasta que vence.</item>
+/// <item><see cref="ReanudarAsync"/>: el resultado demorado vuelve; si la espera de la celda no venció da otra vuelta, y si venció
+/// publica el trabajo nuevo (<c>trabajo_id</c> nuevo) y se confirma.</item>
 /// </list>
 /// Un definitivo o los reintentos agotados cierran la celda en ERROR con su <c>tipo_error</c>; eso lo hace el consumidor. Los logs
 /// llevan ids, fuente y tipo de error; nunca documentos ni datos de la fuente.
 /// </summary>
 /// <example>
 /// <code>
-/// var decision = programador.Politica.Decidir(resultado.TipoError, celda.IntentosAuto, fin);
+/// var decision = programador.Decidir(resultado.TipoError, celda.IntentosAuto, fin);
 /// if (decision.Reintentar)
 ///     await programador.ProgramarAsync(celda, resultado, decision, intentos, ct); // lanza ReintentoProgramadoException
 /// </code>
 /// </example>
 internal sealed partial class ProgramadorReintentos(
-    IServiceScopeFactory scopes, TimeProvider reloj, IOptions<OpcionesConsultas> opciones, ILogger<ProgramadorReintentos> log)
+    IServiceScopeFactory scopes, TimeProvider reloj, IOptions<OpcionesConsultas> opciones, AzarReintentos azar, ILogger<ProgramadorReintentos> log)
 {
-    /// <summary>Esperas de la cola de reintentos del consumidor de resultados: <c>PoliticaReintentos.Espera(1..3)</c>.</summary>
-    public static IReadOnlyList<TimeSpan> Esperas { get; } = [.. Enumerable.Range(1, PoliticaReintentos.Maximo).Select(PoliticaReintentos.Espera)];
+    /// <summary>TTL de cada cola de espera: constante, NO se configura (así nunca hay 406 al redeclarar).</summary>
+    public static readonly TimeSpan TickCola = TimeSpan.FromSeconds(15);
 
-    /// <summary>La política con los reintentos configurados.</summary>
-    public PoliticaReintentos Politica { get; } = new(opciones.Value.MaxReintentos);
+    /// <summary>Sufijo de las colas de espera: <c>diagnostico.consultas-resultados.espera.1..N</c>.</summary>
+    public const string SufijoCola = "espera";
+
+    /// <summary>Vueltas extra por encima de la espera máxima: conflicto de concurrencia, desfase de reloj o un mensaje que llegó tarde.</summary>
+    private const int VueltasExtra = 4;
+
+    /// <summary>
+    /// Esperas de la cola del consumidor de resultados para una política: <see cref="TickCola"/> repetido
+    /// <c>ceil(EsperaMaximaEfectiva / TickCola) + 4</c> veces (24 con la configuración por defecto: 4 min 48 s). Agregar colas con el
+    /// mismo TTL no choca con las que ya existen.
+    /// </summary>
+    public static IReadOnlyList<TimeSpan> EsperasDe(PoliticaReintentos politica)
+    {
+        ArgumentNullException.ThrowIfNull(politica);
+        var vueltas = (int)Math.Ceiling(politica.EsperaMaximaEfectiva.Ticks / (double)TickCola.Ticks) + VueltasExtra;
+        return [.. Enumerable.Repeat(TickCola, vueltas)];
+    }
+
+    /// <summary>La política con las claves de <paramref name="opciones"/> (las inválidas toman su valor por defecto).</summary>
+    public static PoliticaReintentos PoliticaDe(OpcionesConsultas opciones)
+    {
+        ArgumentNullException.ThrowIfNull(opciones);
+        return opciones.Politica();
+    }
+
+    /// <summary>La política con los reintentos, la base, el factor y el mínimo del límite configurados.</summary>
+    public PoliticaReintentos Politica { get; } = PoliticaDe(opciones.Value);
+
+    /// <summary>Esperas de la cola con la política configurada (<see cref="EsperasDe"/>).</summary>
+    public IReadOnlyList<TimeSpan> Esperas => EsperasDe(Politica);
+
+    /// <summary>Decisión de la política con el azar inyectado (<see cref="AzarReintentos"/>).</summary>
+    public DecisionReintento Decidir(string? tipoError, int intentosAuto, DateTimeOffset fin) =>
+        Politica.Decidir(tipoError, intentosAuto, fin, azar.Siguiente());
 
     /// <summary>
     /// Deja la celda PENDIENTE con su reintento programado, en un scope propio, y lanza <see cref="ReintentoProgramadoException"/>.
@@ -96,8 +132,36 @@ internal sealed partial class ProgramadorReintentos(
             return;
         }
 
-        Programado(log, celda.Id, celda.Fuente, resultado.TipoError ?? "-", decision.IntentosAuto, Politica.MaxReintentos);
+        var esperaSegundos = (long)Math.Max(0, Math.Round((desde - reloj.GetUtcNow()).TotalSeconds));
+        Programado(log, celda.Id, celda.Fuente, resultado.TipoError ?? "-", decision.IntentosAuto, Politica.MaxReintentos, esperaSegundos);
         throw new ReintentoProgramadoException("Reintento programado de la celda: el resultado espera en la cola de reintentos.");
+    }
+
+    /// <summary>
+    /// Corre <paramref name="trabajo"/> en un scope PROPIO con la empresa fijada (HU #14810, SP-5.4: la reconsulta del saneamiento) y en
+    /// su propia transacción: si devuelve <c>Confirmar</c>, guarda y confirma; si no, revierte. Sirve para lo que debe quedar escrito
+    /// aunque el mensaje se revierta después (el reintento programado lanza <see cref="ReintentoProgramadoException"/> tras confirmar).
+    /// </summary>
+    public async Task<T> EnScopeDeLaEmpresaAsync<T>(
+        Guid empresa, Func<IServiceProvider, DiagnosticoDb, CancellationToken, Task<(bool Confirmar, T Valor)>> trabajo, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(trabajo);
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<EmpresaDelTrabajo>().Fijar(empresa);
+        var db = scope.ServiceProvider.GetRequiredService<DiagnosticoDb>();
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var (confirmar, valor) = await trabajo(scope.ServiceProvider, db, ct).ConfigureAwait(false);
+            if (confirmar)
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await transaccion.CommitAsync(ct).ConfigureAwait(false);
+            }
+
+            return valor;
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -117,10 +181,19 @@ internal sealed partial class ProgramadorReintentos(
     }
 
     [LoggerMessage(EventId = 137372, Level = LogLevel.Information,
-        Message = "La celda {CeldaId} de {Fuente} terminó en {TipoError} (transitorio): reintento {Reintento} de {Maximo}; el resultado espera en la cola de reintentos")]
-    private static partial void Programado(ILogger logger, Guid celdaId, Fuente fuente, string tipoError, int reintento, int maximo);
+        Message = "La celda {CeldaId} de {Fuente} terminó en {TipoError} (transitorio): reintento {Reintento} de {Maximo} en {EsperaSegundos} s; el resultado espera en la cola de reintentos")]
+    private static partial void Programado(ILogger logger, Guid celdaId, Fuente fuente, string tipoError, int reintento, int maximo, long esperaSegundos);
 
     [LoggerMessage(EventId = 137373, Level = LogLevel.Information,
         Message = "La celda {CeldaId} de {Fuente} ya no está en curso con ese trabajo: el resultado se descarta sin reintento")]
     private static partial void NoProgramado(ILogger logger, Guid celdaId, Fuente fuente);
+}
+
+/// <summary>
+/// Azar del backoff (HU #14752): un valor en [0, 1) por decisión. Las pruebas lo reemplazan por uno fijo para que
+/// <c>disponible_desde</c> sea determinista.
+/// </summary>
+internal class AzarReintentos
+{
+    public virtual double Siguiente() => Random.Shared.NextDouble();
 }

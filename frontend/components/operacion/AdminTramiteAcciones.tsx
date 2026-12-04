@@ -1,9 +1,10 @@
 'use client';
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ArrowRightLeft, BadgeCheck, Ban, Paperclip, RefreshCcw, Send, UserCog } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
+import { iconoComo } from "@flit/ui/iconoComo";
 import { Modal } from '@/components/atom/Modal';
-import { InlineAlert } from '@/components/atom/InlineAlert';
+import { INLINE_ALERT_TONES, InlineAlert } from '@/components/atom/InlineAlert';
 import type { ActionsMenuItem } from '@/components/atom/ActionsMenu';
 import {
   SeccionCargando,
@@ -11,6 +12,7 @@ import {
   SeccionVacia,
 } from '@/components/operacion/detalle/primitivos';
 import { WIZARD_CTA_GRADIENT } from './wizard-field-styles';
+import { AdminCargarDocumentoModal } from './AdminCargarDocumentoModal';
 import {
   ReenviarValidacionIdentidadModal,
   mensajeTodosFirmaron,
@@ -21,8 +23,12 @@ import { tramitesClient, type GestorOption } from '@/lib/api/tramites-client';
 import { ConsultNowConflictError, consultRuntNow, RUNT_VERDICT_LABEL } from '@/lib/api/admin-runt-confirmation';
 import { estadoLabel } from '@/lib/tramites/estados';
 import {
-  ADMIN_ESTADO_DESTINO_OPTIONS,
+  mensajeErrorRegenerarMandato,
+  permiteRegenerarMandato,
+} from '@/lib/tramites/regenerar-mandato';
+import {
   ADMIN_TRAMITE_PERMISSIONS,
+  opcionesEstadoDestinoAdmin,
 } from '@/lib/tramites/admin-tramite-permissions';
 import type { InstanceSummary } from '@/lib/api/types/procedure-runtime';
 
@@ -79,17 +85,21 @@ function SecondaryButton({
   disabled,
   onClick,
   className = 'w-full',
+  describedBy,
 }: {
   children: ReactNode;
   disabled?: boolean;
   onClick?: () => void;
   className?: string;
+  /** `aria-describedby` (p. ej. el motivo visible de un botón deshabilitado). */
+  describedBy?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-describedby={describedBy}
       className={`rounded-xl border py-2.5 text-sm font-medium text-foreground transition hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
       style={FIELD_BORDER}
     >
@@ -136,7 +146,7 @@ interface ModalBaseProps {
 
 /** AC3 — Cambiar estado (HU #12159): selector de destino (excluye 'aprobado') + motivo opcional. */
 function CambiarEstadoModal({ open, onClose, item, tenantId, onSuccess, onError }: ModalBaseProps) {
-  const opciones = ADMIN_ESTADO_DESTINO_OPTIONS.filter((e) => e !== item.estado);
+  const opciones = opcionesEstadoDestinoAdmin(item.estado, item.modalidad);
   const [toStatus, setToStatus] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -180,7 +190,7 @@ function CambiarEstadoModal({ open, onClose, item, tenantId, onSuccess, onError 
       onClose={onClose}
       title="Cambiar estado"
       titleClassName="text-base font-bold text-flit-brand"
-      icon={ArrowRightLeft}
+      icono="intercambio"
       description={`Trámite ${item.referenceNumber} · Estado actual: ${estadoLabel(item.estado)}`}
       size="sm"
       busy={busy}
@@ -274,7 +284,7 @@ function AnularModal({ open, onClose, item, tenantId, onSuccess, onError }: Moda
       onClose={onClose}
       title="Anular trámite"
       titleClassName="text-base font-bold text-flit-brand"
-      icon={Ban}
+      icono="distinto"
       iconBg={DANGER_COLOR}
       description={`Trámite ${item.referenceNumber} · Estado actual: ${estadoLabel(item.estado)}`}
       size="sm"
@@ -310,7 +320,11 @@ function AnularModal({ open, onClose, item, tenantId, onSuccess, onError }: Moda
   );
 }
 
-/** HU #12158 — Limpiar/Cargar consolidado: dos secciones independientes, cada una gateada por su permiso. */
+/**
+ * HU #12158 — Limpiar/Cargar consolidado: dos secciones independientes, cada una gateada por su permiso.
+ * HU #14547 — tercera sección «Regenerar mandato y consolidado», gateada por ROL (SuperAdmin) y no por
+ * permiso: no depende de `canLimpiar`/`canCargar`.
+ */
 function ConsolidadoModal({
   open,
   onClose,
@@ -318,14 +332,22 @@ function ConsolidadoModal({
   tenantId,
   canLimpiar,
   canCargar,
+  canRegenerarMandato,
   onSuccess,
   onError,
-}: ModalBaseProps & { canLimpiar: boolean; canCargar: boolean }) {
+}: ModalBaseProps & { canLimpiar: boolean; canCargar: boolean; canRegenerarMandato: boolean }) {
   const [busyLimpiar, setBusyLimpiar] = useState(false);
   const [busyCargar, setBusyCargar] = useState(false);
+  const [busyRegenerar, setBusyRegenerar] = useState(false);
+  const [confirmRegenerarOpen, setConfirmRegenerarOpen] = useState(false);
+  const [avisosRegenerar, setAvisosRegenerar] = useState<string[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const busy = busyLimpiar || busyCargar;
+  const busy = busyLimpiar || busyCargar || busyRegenerar;
+  const regenerarPermitido = permiteRegenerarMandato(item.estado);
+  const regenerarDescId = `admin-regenerar-mandato-desc-${item.id}`;
+  const regenerarMotivoId = `admin-regenerar-mandato-motivo-${item.id}`;
+  const regenerarAvisosId = `admin-regenerar-mandato-avisos-${item.id}`;
   const fileInputRef = useRef<HTMLInputElement>(null);
   // HU #12794, AC3 — tras limpiar/cargar el modal sigue abierto y vuelve a leer el detalle, para que
   // el SuperAdmin vea el estado resultante (vigencia, sello, origen) sobre el que decidir.
@@ -336,7 +358,36 @@ function ConsolidadoModal({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setFile(null);
     setError(null);
+    setAvisosRegenerar([]);
+    setConfirmRegenerarOpen(false);
   }, [open]);
+
+  // HU #14547 — tras la confirmación: regenera el mandato y ambos consolidados; los avisos del backend
+  // (maestro radicado conservado, éxito parcial, mandato sin firmar…) quedan visibles en el modal.
+  const regenerarMandato = async () => {
+    setBusyRegenerar(true);
+    setError(null);
+    setAvisosRegenerar([]);
+    try {
+      const res = await tramitesClient.regenerarMandatoYConsolidado(item.id, tenantId);
+      setAvisosRegenerar((res.avisos ?? []).map((a) => a.mensaje).filter(Boolean));
+      // Éxito parcial (200 con consolidado o maestro en `fallo`): el mandato sí cambió, así que también
+      // se relee el detalle, pero el toast no anuncia un éxito total; los avisos dicen qué faltó.
+      const parcial = res.consolidado?.estado === 'fallo' || res.maestro?.estado === 'fallo';
+      onSuccess(
+        parcial
+          ? 'Mandato regenerado con avisos: revisa el detalle.'
+          : 'Mandato y consolidado regenerados.',
+      );
+    } catch (e) {
+      const msg = mensajeErrorRegenerarMandato(e);
+      setError(msg);
+      onError(msg);
+    } finally {
+      setBusyRegenerar(false);
+      setConfirmRegenerarOpen(false);
+    }
+  };
 
   const limpiar = async () => {
     setBusyLimpiar(true);
@@ -376,10 +427,11 @@ function ConsolidadoModal({
       onClose={onClose}
       title="Gestionar consolidado"
       titleClassName="text-base font-bold text-flit-brand"
-      icon={RefreshCcw}
+      icono="reintento"
       description={`Trámite ${item.referenceNumber}`}
       size="sm"
-      busy={busy}
+      // Con la confirmación abierta encima, Escape/backdrop solo deben cerrar la confirmación.
+      busy={busy || confirmRegenerarOpen}
     >
       <div className="space-y-4" onClick={(e) => e.stopPropagation()}>
         {canLimpiar ? (
@@ -430,7 +482,7 @@ function ConsolidadoModal({
               className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition hover:bg-flit-brand/[0.06] disabled:cursor-not-allowed disabled:opacity-60"
               style={{ borderColor: 'var(--color-flit-brand)', color: 'var(--color-flit-brand)' }}
             >
-              <Paperclip className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icono nombre="archivo" className="h-3.5 w-3.5" />
               {file ? 'Cambiar archivo' : 'Elegir archivo PDF'}
             </button>
             {file ? (
@@ -447,8 +499,129 @@ function ConsolidadoModal({
           </div>
         ) : null}
 
+        {canRegenerarMandato ? (
+          <section
+            className="space-y-2 rounded-xl border p-3"
+            style={FIELD_BORDER}
+            aria-labelledby={`admin-regenerar-mandato-titulo-${item.id}`}
+          >
+            <h3
+              id={`admin-regenerar-mandato-titulo-${item.id}`}
+              className="text-xs font-semibold text-foreground"
+            >
+              Regenerar mandato y consolidado
+            </h3>
+            <p id={regenerarDescId} className="text-xs text-muted-foreground">
+              Vuelve a generar el contrato de mandato con el mandatario que indique hoy la
+              configuración de Mandatos y arma de nuevo los consolidados del gestor y del organismo
+              de tránsito. El FUR y los demás documentos no cambian. Si el consolidado fue cargado a
+              mano, se reemplaza por uno generado. No está disponible en trámites aprobados, anulados
+              o revocados.
+            </p>
+            {!regenerarPermitido ? (
+              <p
+                id={regenerarMotivoId}
+                className="text-xs font-semibold"
+                style={{ color: 'var(--badge-warning-fg)' }}
+              >
+                {`No disponible: el trámite está ${estadoLabel(item.estado).toLowerCase()}.`}
+              </p>
+            ) : null}
+            <SecondaryButton
+              onClick={() => setConfirmRegenerarOpen(true)}
+              disabled={busy || !regenerarPermitido}
+              describedBy={
+                regenerarPermitido ? regenerarDescId : `${regenerarDescId} ${regenerarMotivoId}`
+              }
+            >
+              {busyRegenerar ? 'Regenerando…' : 'Regenerar mandato'}
+            </SecondaryButton>
+            {/* Región viva SIEMPRE montada (vacía hasta que llegan avisos): así el lector de pantalla
+                anuncia los avisos asíncronos sin interrumpir. No usa `InlineAlert` porque el tono
+                warning la convertiría en `role="alert"` anidado. Colores del tono warning. */}
+            <div role="status" aria-live="polite">
+              {avisosRegenerar.length > 0 ? (
+                <div
+                  className="flex items-start gap-3 rounded-xl p-3"
+                  style={{
+                    background: INLINE_ALERT_TONES.warning.background,
+                    border: `1px solid ${INLINE_ALERT_TONES.warning.border}`,
+                    color: INLINE_ALERT_TONES.warning.color,
+                  }}
+                >
+                  <Icono nombre="alerta" className="mt-0.5 h-4 w-4 shrink-0" />
+                  <div className="min-w-0 flex-1 text-xs leading-relaxed">
+                    <p className="font-semibold">Avisos de la regeneración</p>
+                    <ul
+                      id={regenerarAvisosId}
+                      aria-label="Avisos de la regeneración"
+                      className="mt-0.5 list-disc space-y-1 pl-4"
+                    >
+                      {avisosRegenerar.map((m) => (
+                        <li key={m}>{m}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
         {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
       </div>
+
+      <Modal
+        open={confirmRegenerarOpen}
+        onClose={() => setConfirmRegenerarOpen(false)}
+        title="Confirmar regeneración del mandato"
+        titleClassName="text-base font-bold text-flit-brand"
+        icono="alerta"
+        iconBg="var(--color-flit-alert)"
+        description={`Trámite ${item.referenceNumber}`}
+        size="sm"
+        zClassName="z-[110]"
+        busy={busyRegenerar}
+      >
+        <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
+          <p className="text-sm text-foreground">
+            Se genera de nuevo el contrato de mandato y se arman otra vez los consolidados del gestor
+            y del organismo de tránsito.
+          </p>
+          <p
+            role="note"
+            className="rounded-xl border px-3 py-2 text-xs leading-relaxed"
+            style={{
+              borderColor: 'var(--badge-warning-border)',
+              background: 'var(--badge-warning-bg)',
+              color: 'var(--badge-warning-fg)',
+            }}
+          >
+            <span className="block">
+              El mandatario puede cambiar según la configuración actual de Mandatos.
+            </span>
+            <span className="block">
+              Si el consolidado fue cargado a mano, se reemplaza por uno generado.
+            </span>
+          </p>
+          <div className="flex gap-3 pt-1">
+            <SecondaryButton
+              className="flex-1"
+              onClick={() => setConfirmRegenerarOpen(false)}
+              disabled={busyRegenerar}
+            >
+              Cancelar
+            </SecondaryButton>
+            <PrimaryButton
+              className="flex-1"
+              onClick={() => void regenerarMandato()}
+              disabled={busyRegenerar}
+            >
+              {busyRegenerar ? 'Regenerando…' : 'Sí, regenerar'}
+            </PrimaryButton>
+          </div>
+        </div>
+      </Modal>
     </Modal>
   );
 }
@@ -513,7 +686,7 @@ function ReasignarGestorModal({ open, onClose, item, tenantId, onSuccess, onErro
       onClose={onClose}
       title="Reasignar gestor"
       titleClassName="text-base font-bold text-flit-brand"
-      icon={UserCog}
+      icono="rol"
       description={`Trámite ${item.referenceNumber}`}
       size="sm"
       busy={busy}
@@ -603,7 +776,7 @@ function ConsultarRuntModal({ open, onClose, item, onSuccess, onError }: Omit<Mo
       onClose={onClose}
       title="Consultar ahora en RUNT"
       titleClassName="text-base font-bold text-flit-brand"
-      icon={BadgeCheck}
+      icono="check"
       description={`Trámite ${item.referenceNumber}${item.placa ? ` · ${item.placa}` : ''}`}
       size="sm"
       busy={busy}
@@ -696,6 +869,7 @@ export function useAdminTramiteAcciones({
   const [estadoOpen, setEstadoOpen] = useState(false);
   const [anularOpen, setAnularOpen] = useState(false);
   const [consolidadoOpen, setConsolidadoOpen] = useState(false);
+  const [cargarDocOpen, setCargarDocOpen] = useState(false);
   const [reenviarOpen, setReenviarOpen] = useState(false);
   const [reasignarOpen, setReasignarOpen] = useState(false);
   const [consultarRuntOpen, setConsultarRuntOpen] = useState(false);
@@ -714,7 +888,7 @@ export function useAdminTramiteAcciones({
     items.push({
       key: 'admin-cambiar-estado',
       label: 'Cambiar estado',
-      icon: ArrowRightLeft,
+      icon: iconoComo("intercambio"),
       disabled: esAprobado,
       disabledReason: 'Un trámite Aprobado no admite cambio de estado administrativo.',
       onSelect: () => setEstadoOpen(true),
@@ -724,7 +898,7 @@ export function useAdminTramiteAcciones({
     items.push({
       key: 'admin-anular',
       label: 'Anular',
-      icon: Ban,
+      icon: iconoComo("distinto"),
       disabled: esAprobado || esAnulado,
       disabledReason: esAnulado
         ? 'Este trámite ya está Anulado.'
@@ -732,13 +906,25 @@ export function useAdminTramiteAcciones({
       onSelect: () => setAnularOpen(true),
     });
   }
+  // Bug #14604 — habilitada en TODOS los estados (entregado, aprobado, anulado, revocado...): la
+  // observación obligatoria deja la trazabilidad; no hace falta pasar el trámite a borrador.
+  if (puede(ADMIN_TRAMITE_PERMISSIONS.cargarDocumento)) {
+    items.push({
+      key: 'admin-cargar-documento',
+      label: 'Actualizar documento',
+      icon: iconoComo("archivo"),
+      onSelect: () => setCargarDocOpen(true),
+    });
+  }
   const canLimpiar = puede(ADMIN_TRAMITE_PERMISSIONS.limpiarConsolidado);
   const canCargar = puede(ADMIN_TRAMITE_PERMISSIONS.cargarConsolidado);
-  if (canLimpiar || canCargar) {
+  // HU #14547 (R5) — rol SuperAdmin estricto: ningún slug lo habilita, y el modo consulta lo oculta.
+  const canRegenerarMandato = !consultaMode && isSuperAdmin;
+  if (canLimpiar || canCargar || canRegenerarMandato) {
     items.push({
       key: 'admin-consolidado',
       label: 'Gestionar consolidado',
-      icon: RefreshCcw,
+      icon: iconoComo("reintento"),
       onSelect: () => setConsolidadoOpen(true),
     });
   }
@@ -746,7 +932,7 @@ export function useAdminTramiteAcciones({
     items.push({
       key: 'admin-reenviar-validacion',
       label: 'Reenviar validación',
-      icon: Send,
+      icon: iconoComo("radicacion"),
       disabled: identidadNoAccionable,
       disabledReason:
         esAprobado || esAnulado
@@ -759,7 +945,7 @@ export function useAdminTramiteAcciones({
     items.push({
       key: 'admin-reasignar-gestor',
       label: 'Reasignar gestor',
-      icon: UserCog,
+      icon: iconoComo("rol"),
       onSelect: () => setReasignarOpen(true),
     });
   }
@@ -769,7 +955,7 @@ export function useAdminTramiteAcciones({
     items.push({
       key: 'admin-consultar-runt',
       label: 'Consultar ahora en RUNT',
-      icon: BadgeCheck,
+      icon: iconoComo("check"),
       disabled: !esAprobado || yaConfirmado,
       disabledReason: !esAprobado
         ? 'Solo se confirman en el RUNT los trámites aprobados.'
@@ -796,6 +982,14 @@ export function useAdminTramiteAcciones({
         onSuccess={onSuccess}
         onError={onError}
       />
+      <AdminCargarDocumentoModal
+        open={cargarDocOpen}
+        onClose={() => setCargarDocOpen(false)}
+        item={item}
+        tenantId={tenantId}
+        onSuccess={onSuccess}
+        onError={onError}
+      />
       <ConsolidadoModal
         open={consolidadoOpen}
         onClose={() => setConsolidadoOpen(false)}
@@ -803,6 +997,7 @@ export function useAdminTramiteAcciones({
         tenantId={tenantId}
         canLimpiar={canLimpiar}
         canCargar={canCargar}
+        canRegenerarMandato={canRegenerarMandato}
         onSuccess={onSuccess}
         onError={onError}
       />

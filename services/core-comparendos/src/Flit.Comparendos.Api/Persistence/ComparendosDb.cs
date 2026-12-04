@@ -1,5 +1,6 @@
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Platform.Sdk.IaConsumo;
 using Flit.Platform.Sdk.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
@@ -27,6 +28,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<OrganismoTransito> OrganismosTransito => Set<OrganismoTransito>();
     public DbSet<OrganismoTransitoAlias> OrganismosTransitoAlias => Set<OrganismoTransitoAlias>();
     public DbSet<PermisoOtEmpresa> PermisosOtEmpresa => Set<PermisoOtEmpresa>();
+    public DbSet<OrganismoTransitoDp> OrganismosTransitoDp => Set<OrganismoTransitoDp>();
     public DbSet<MunicipioFuente> MunicipiosFuente => Set<MunicipioFuente>();
     public DbSet<TipologiaDp> Tipologias => Set<TipologiaDp>();
     public DbSet<TipologiaEmpresa> TipologiasEmpresa => Set<TipologiaEmpresa>();
@@ -42,6 +44,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<ConfiguracionConsultaCanal> ConfiguracionConsultaCanales => Set<ConfiguracionConsultaCanal>();
     public DbSet<Comparendo> Comparendos => Set<Comparendo>();
     public DbSet<ComparendoFuente> ComparendoFuentes => Set<ComparendoFuente>();
+    public DbSet<Resolucion> Resoluciones => Set<Resolucion>();
     public DbSet<ComparendoCambio> ComparendoCambios => Set<ComparendoCambio>();
     public DbSet<TimelineEvento> Timeline => Set<TimelineEvento>();
     public DbSet<CicloIngesta> CiclosIngesta => Set<CicloIngesta>();
@@ -65,10 +68,14 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<CargaMasivaPagosFila> CargaMasivaPagosFilas => Set<CargaMasivaPagosFila>();
     public DbSet<PaqueteOcr> PaquetesOcr => Set<PaqueteOcr>();
     public DbSet<DocumentoOcr> DocumentosOcr => Set<DocumentoOcr>();
+    public DbSet<AsociacionLote> AsociacionesLote => Set<AsociacionLote>();
+    public DbSet<AsociacionLoteDocumento> AsociacionLoteDocumentos => Set<AsociacionLoteDocumento>();
     public DbSet<DocumentoOcrCampo> DocumentoOcrCampos => Set<DocumentoOcrCampo>();
     public DbSet<DocumentoOcrEdicion> DocumentoOcrEdiciones => Set<DocumentoOcrEdicion>();
     public DbSet<DocumentoOcrIntento> DocumentoOcrIntentos => Set<DocumentoOcrIntento>();
     public DbSet<Exportacion> Exportaciones => Set<Exportacion>();
+    public DbSet<ConsultaGuardada> ConsultasGuardadas => Set<ConsultaGuardada>();
+    public DbSet<ConsultaProgramada> ConsultasProgramadas => Set<ConsultaProgramada>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -88,12 +95,37 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         modelBuilder.HasDefaultSchema(Schema);
         modelBuilder.AddFlitOutbox(Schema);
         modelBuilder.AddFlitInbox(Schema);
+        modelBuilder.AddFlitIaConsumo(Schema);
 
         Base(modelBuilder);
         Configuracion(modelBuilder);
         ComparendosEIngesta(modelBuilder);
         Gestion(modelBuilder);
         Ocr(modelBuilder);
+        Reportes(modelBuilder);
+    }
+
+    /// <summary>Reportes 2.0: consultas personalizadas guardadas y su envío programado.</summary>
+    private static void Reportes(ModelBuilder m)
+    {
+        m.Entity<ConsultaGuardada>(e =>
+        {
+            e.ToTable("consulta_guardada");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Nombre).HasMaxLength(120);
+            e.Property(x => x.Definicion).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.TenantId, x.UsuarioId });
+        });
+        m.Entity<ConsultaProgramada>(e =>
+        {
+            e.ToTable("consulta_programada");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Periodicidad).HasMaxLength(10);
+            e.Property(x => x.UltimoResultado).HasMaxLength(300);
+            e.HasOne<ConsultaGuardada>().WithMany().HasForeignKey(x => x.ConsultaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.Activa, x.ProximaEjecucion });
+            e.HasIndex(x => x.TenantId);
+        });
     }
 
     private static void Base(ModelBuilder m)
@@ -156,6 +188,9 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.CorreoRespuesta).HasMaxLength(254);
             e.Property(x => x.Cc).HasColumnType("jsonb");
             e.Property(x => x.Bcc).HasColumnType("jsonb");
+            // HU #14614: las empresas que ya existen quedan con el envío automático apagado y el tope en 50.
+            e.Property(x => x.DpAutomaticoActivo).HasDefaultValue(false);
+            e.Property(x => x.DpAutomaticoTopeDiario).HasDefaultValue((short)50);
         });
         m.Entity<IdentificacionMonitoreada>(e =>
         {
@@ -209,6 +244,11 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => x.TextoNormalizado).IsUnique();
             e.HasOne<OrganismoTransito>().WithMany().HasForeignKey(x => x.OrganismoTransitoId);
         });
+        m.Entity<OrganismoTransitoDp>(e =>
+        {
+            e.ToTable("organismo_transito_dp");
+            e.HasKey(x => x.OrganismoTransitoId);
+        });
         m.Entity<PermisoOtEmpresa>(e =>
         {
             e.ToTable("permiso_ot_empresa");
@@ -239,6 +279,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.ToTable("tipologia_empresa");
             e.HasKey(x => new { x.TenantId, x.TipologiaId });
             e.HasOne<TipologiaDp>().WithMany().HasForeignKey(x => x.TipologiaId);
+            e.Property(x => x.Automatizable).HasDefaultValue(false);
         });
         m.Entity<Plantilla>(e =>
         {
@@ -252,6 +293,8 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.ToTable("plantilla_version");
             e.HasKey(x => x.Id);
             e.Property(x => x.Asunto).HasMaxLength(300);
+            e.Property(x => x.NotaRevisionJuridica).HasMaxLength(1000);
+            e.Property(x => x.RevisadaJuridicamentePorNombre).HasMaxLength(200);
             e.HasIndex(x => new { x.PlantillaId, x.NumeroVersion }).IsUnique();
             e.HasOne<Plantilla>().WithMany().HasForeignKey(x => x.PlantillaId);
         });
@@ -374,6 +417,22 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => new { x.TenantId, x.Canal, x.PlacaMonitoreadaId, x.MunicipioCodigo }).HasFilter("presente")
                 .HasDatabaseName("ix_comparendo_fuente_presentes_placa");
             e.HasOne<Comparendo>().WithMany().HasForeignKey(x => x.ComparendoId);
+        });
+        m.Entity<Resolucion>(e =>
+        {
+            e.ToTable("resolucion", t => t.HasCheckConstraint("ck_resolucion_valor_no_negativo", "valor_total IS NULL OR valor_total >= 0"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Numero).HasMaxLength(60);
+            e.Property(x => x.IdResolucionFuente).HasMaxLength(60);
+            e.Property(x => x.TipoResolucion).HasMaxLength(60);
+            e.Property(x => x.NitConsultado).HasMaxLength(20);
+            e.Property(x => x.NumeroComparendo).HasMaxLength(60);
+            e.Property(x => x.EstadoFuente).HasMaxLength(120);
+            e.Property(x => x.Secretaria).HasMaxLength(250);
+            e.HasIndex(x => new { x.TenantId, x.Numero }).IsUnique().HasDatabaseName("ux_resolucion_tenant_numero");
+            e.HasIndex(x => new { x.TenantId, x.NitConsultado });
+            e.HasIndex(x => x.ComparendoId);
+            e.HasOne<Comparendo>().WithMany().HasForeignKey(x => x.ComparendoId).OnDelete(DeleteBehavior.Restrict);
         });
         m.Entity<ComparendoCambio>(e =>
         {
@@ -602,6 +661,29 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => new { x.TenantId, x.NumeroNormalizado });
             e.HasIndex(x => new { x.Estado, x.ProximoIntentoEn });
             e.HasOne<PaqueteOcr>().WithMany().HasForeignKey(x => x.PaqueteId);
+        });
+        // GDC-EVID §10: «Asociar los N» en segundo plano.
+        m.Entity<AsociacionLote>(e =>
+        {
+            e.ToTable("asociacion_lote");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.SolicitadoPorNombre).HasMaxLength(200);
+            e.HasIndex(x => new { x.PaqueteId, x.SolicitadoEn });
+            e.HasOne<PaqueteOcr>().WithMany().HasForeignKey(x => x.PaqueteId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<AsociacionLoteDocumento>(e =>
+        {
+            e.ToTable("asociacion_lote_documento");
+            e.HasKey(x => new { x.LoteId, x.DocumentoId });
+            e.Property(x => x.Motivo).HasMaxLength(500);
+            e.Property(x => x.CorreoEstado).HasMaxLength(20);
+            e.Property(x => x.CorreoMotivo).HasMaxLength(500);
+            e.HasIndex(x => x.DocumentoId, "ix_asociacion_lote_documento_documento_id").HasDatabaseName("ix_asociacion_lote_documento_documento_id");
+            // La cola del trabajador y la garantía de que un documento está en un solo lote activo.
+            e.HasIndex(x => x.ProximoIntentoEn, "ix_asociacion_lote_documento_cola").HasFilter("resultado = 'PorAsociar'").HasDatabaseName("ix_asociacion_lote_documento_cola");
+            e.HasIndex(x => x.DocumentoId, "ux_asociacion_lote_documento_activo").IsUnique().HasFilter("resultado = 'PorAsociar'").HasDatabaseName("ux_asociacion_lote_documento_activo");
+            e.HasOne<AsociacionLote>().WithMany().HasForeignKey(x => x.LoteId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<DocumentoOcr>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
         });
         m.Entity<DocumentoOcrCampo>(e =>
         {

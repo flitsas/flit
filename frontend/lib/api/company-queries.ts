@@ -35,6 +35,59 @@ export const COMPANY_DATE_FIELDS: { value: string; label: string }[] = [
   { value: "actualizacion", label: "Última actualización" },
 ];
 
+/** Rol del actor en el trámite (contrato `ActorValidacionDto`, reportes de identidad). */
+export type RolActor = "comprador" | "vendedor" | "propietario";
+
+export type EstadoValidacion =
+  | "aprobado"
+  | "rechazado"
+  | "en_proceso"
+  | "enviado"
+  | "pendiente_envio"
+  | "error_envio"
+  | "expirado"
+  | "esperando_captura"
+  | "pendiente_revision"
+  | "sin_validacion";
+
+/**
+ * Un actor del trámite con el estado de su validación de identidad. El DTO NO trae cómo se validó:
+ * el usuario nunca ve la fuente.
+ */
+export interface ActorValidacionDto {
+  rol: RolActor;
+  ordinal: number;
+  nombre: string;
+  tipoDocumento: string | null;
+  documento: string | null;
+  estadoValidacion: EstadoValidacion;
+  /** Último rechazo, ya en español y sin nombres de proveedor; `null` si nunca fue rechazado. */
+  motivoRechazo: string | null;
+  /** Total de todos los ciclos. */
+  intentos: number;
+  /** Texto de la firma («Firmó», «Pendiente», «Rechazada»…); ausente/`null` si no firma o no se calculó. */
+  estadoFirma?: string | null;
+  fechaFirma?: string | null;
+}
+
+/**
+ * Firma de UNA persona que debe firmar el trámite (`FirmaPersonaDto`). `rol` es «Vendedor» o
+ * «Comprador»; `estado` ya viene legible («Firmó», «Pendiente», «Rechazada», «Expirada», «Sin validar»).
+ */
+export interface FirmaPersona {
+  rol: "Vendedor" | "Comprador" | string;
+  ordinal: number;
+  nombre: string;
+  tipoDocumento?: string | null;
+  documento?: string | null;
+  firmo: boolean;
+  estado: string;
+  fechaFirma?: string | null;
+}
+
+/** Máximo de actores por rol sobre TODO el filtro (no sobre la página). */
+export type MaxActoresPorRol = Record<RolActor, number>;
+
 export interface CompanyQueryRow {
   procedureInstanceId: string;
   referenceNumber: string;
@@ -72,9 +125,22 @@ export interface CompanyQueryRow {
   diasHastaEnvio: number | null;
   diasEnOrganismo: number | null;
   devoluciones: number;
+  /** Ausente en un backend anterior: se lee como lista vacía. */
+  actores?: ActorValidacionDto[];
+  /** HU #14699: ¿firmaron todas las partes? Ausente/`null` si la consulta no lo calculó. */
+  firmadoPorTodas?: boolean | null;
+  /** HU #14699: «Vendedor: A · Comprador: B»; `""` si ya firmaron todos; ausente/`null` si no se calculó. */
+  faltaFirmar?: string | null;
+  /** «2 de 3 · Faltan firmas» / «3 de 3 · Firmas completas»; ausente/`null` si no se calculó. */
+  firmasResumen?: string | null;
+  /** Una entrada por persona que debe firmar; ausente/`null` si no se calculó. */
+  firmasPersonas?: FirmaPersona[] | null;
 }
 
-export type CompanyQueryResult = QueryResult<CompanyQueryRow>;
+export type CompanyQueryResult = QueryResult<CompanyQueryRow> & {
+  /** Ausente en un backend anterior: sin él no se exportan las columnas de identidad. */
+  maxActoresPorRol?: MaxActoresPorRol;
+};
 
 /**
  * SuperAdmin no tiene empresa propia y el backend le exige decir cuál mira; el resto de usuarios va

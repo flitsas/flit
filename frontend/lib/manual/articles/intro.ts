@@ -8,14 +8,14 @@ export const INTRO_ARTICLES: ManualArticle[] = [
     audience: "Todos",
     sectionId: "introduccion",
     keywords: ["bienvenida", "manual", "ayuda", "documentacion", "inicio", "centro", "flit"],
-    summary: `Portal de documentación operativa de FLIT para ${COPY.A06}, ${COPY.A05}, Administración de compañía y Super Admin.`,
+    summary: `Portal de documentación operativa de FLIT para ${COPY.A06}, ${COPY.A05}, Administración de compañía, Super Admin y Diagnóstico vehicular.`,
     blocks: [
       {
         id: "para-que",
         title: "1. ¿Para qué sirve este manual?",
         paragraphs: [
           "Bienvenido al ecosistema de FLIT. Este portal está diseñado para que resuelvas dudas sobre el uso de la plataforma en segundos, sin depender de una llamada a soporte en cada paso.",
-          `Documenta las acciones del ${COPY.A06} (empresa cliente que radica trámites vehiculares), del Gestor de ${COPY.A05} (OT), del Administrador de compañía (consola, red de clientes, marca) y del equipo FLIT (Super Admin: compañías, plataforma, integraciones, RBAC). Cada artículo indica «Aplica para» y DR. FLIT solo sugiere los de tu perfil.`,
+          `Documenta las acciones del ${COPY.A06} (empresa cliente que radica trámites vehiculares), del Gestor de ${COPY.A05} (OT), del Administrador de compañía (consola, red de clientes, marca) y del equipo FLIT (Super Admin: compañías, plataforma, integraciones, RBAC), además del producto Diagnóstico vehicular y su saneamiento. Cada artículo indica «Aplica para» y DR. FLIT solo sugiere los de tu perfil.`,
         ],
         media: [
           {
@@ -31,7 +31,7 @@ export const INTRO_ARTICLES: ManualArticle[] = [
         title: "2. Pasos rápidos para navegar",
         paragraphs: [],
         bullets: [
-          `Utiliza el menú lateral izquierdo para explorar Introducción, Normativa (la resolución que respalda a FLIT), ${COPY.A06}, ${COPY.A05}, Administración de compañía y Super Admin.`,
+          `Utiliza el menú lateral izquierdo para explorar Introducción, Normativa (la resolución que respalda a FLIT), ${COPY.A06}, ${COPY.A05}, Administración de compañía, Super Admin y Diagnóstico vehicular.`,
           "Si buscas algo específico (ej. «cómo crear un trámite» o «preasignación de placas»), usa la barra de Búsqueda en la parte superior (⌘ K / Ctrl K).",
           "Si el artículo es largo, usa la tabla de contenidos «En este artículo» a la derecha para saltar a la sección que necesitas.",
         ],
@@ -256,7 +256,7 @@ export const INTRO_ARTICLES: ManualArticle[] = [
         id: "sesion-expirada-acceso-denegado",
         title: "6. Sesión expirada y acceso denegado",
         paragraphs: [
-          "Si dejas la sesión inactiva por mucho tiempo, verás una ventana que dice «Tu sesión expiró. Por seguridad, tu sesión se cerró. Vuelve a iniciar sesión para continuar». Pulsa «Ir a iniciar sesión», escribe tus datos otra vez y FLIT te devuelve a donde estabas.",
+          "Si dejas la plataforma sin usar, primero verás «Tu sesión se va a cerrar»: te dice cuántos minutos llevas sin usarla, cuántos faltan para el cierre y una cuenta regresiva de ese tiempo. «Aceptar» o la X cierran ese aviso. Un clic en el texto no lo cierra. La sesión sigue abierta solo si vuelves a usar la plataforma antes de que se cumpla el tiempo. Si se cumple, verás «Tu sesión se cerró. La cerramos porque llevabas un tiempo sin actividad. Inicia sesión de nuevo para continuar donde ibas.» Pulsa «Iniciar sesión», escribe tus datos otra vez y FLIT te devuelve a donde estabas.",
           "Si escribes o abres la dirección de un módulo para el que no tienes permiso, FLIT te devuelve al inicio y te avisa con el mensaje «No tienes acceso a este módulo.»: no significa que algo esté dañado, sino que tu perfil no incluye ese módulo. Puedes cerrar el aviso con la X. Pídele acceso al administrador de tu compañía o, si crees que es un error, escríbele al equipo FLIT.",
           "En otros casos (por ejemplo, si tu sesión ya no es válida) verás la pantalla «Acceso restringido».",
         ],

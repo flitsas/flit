@@ -149,11 +149,12 @@ export const OT_ARTICLES: ManualArticle[] = [
           "La cabecera cuenta el universo completo por clase de trabajo: Preasignación (radicados sin placa), Asignado (con placa; el gestor gestiona SOAT e impuestos), Entregado (esperando tu decisión), Aprobado, Solicitud de revocatoria, Rechazado (desde entregado o desde preasignación) y Revocado. Las pestañas Todos, Matrículas, Traspaso y Otros trámites acotan la tabla y las tarjetas a esa familia; en Traspaso y Otros no hay Preasignación ni Asignado. Pulsar una tarjeta filtra la tabla. La bandeja abre en Entregado: es tu trabajo pendiente.",
         ],
         bullets: [
-          "Búsqueda libre «Buscar radicado (FT1-0000012), placa, VIN...»: el radicado casa exacto; placa, VIN, nombre y documento de las partes y razón social de la compañía, por texto parcial.",
+          "Búsqueda libre «Radicado, placa o VIN · varios con coma»: el radicado casa exacto; placa, VIN, nombre y documento de las partes y razón social de la compañía, por texto parcial. Para buscar varios radicados, placas o VIN a la vez, sepáralos con coma (por ejemplo «AAA111, BBB222»): la bandeja trae los que coincidan con cualquiera.",
           "«Búsqueda rápida»: los atajos «Por aprobar» (entregados a la espera de tu decisión), «Por preasignar» (radicados sin placa) y «Revocatorias» (aprobados con una solicitud de revocatoria activa) resaltan y filtran de una vez la tarjeta correspondiente, sin tener que ubicarla en la cabecera.",
-          "«Periodo» por fecha de radicación y «+ Filtro» con la gramática de Consultas (campo, operador, valores; admite pegar una columna de Excel).",
+          "«Periodo» por fecha de radicación y «+ Filtro» con la gramática de Consultas (campo, operador, valores; en Placa, VIN e ID/Radicado puedes poner varios valores separados por coma, uno por línea o pegar una columna de Excel; lo mismo en el filtro de cada columna).",
           "«Exportar» genera un Excel con todas las filas que cumplen los filtros, no solo la página.",
-          "Columnas configurables; la elección se guarda por usuario.",
+          "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
+          "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
         ],
       },
       {
@@ -174,6 +175,9 @@ export const OT_ARTICLES: ManualArticle[] = [
           "Abre un trámite para ver el expediente, organizado en acordeones independientes que puedes tener abiertos a la vez: vehículo, propietario y actores; transformaciones declaradas (si el vehículo cambió color, combustible o carrocería frente a lo que dice RUNT, aquí ves el antes y el después); documentos del gestor («Ver documentos»), consolidado («Ver consolidado») y el historial. El panel «Pendientes antes de decidir» lista lo que falta (por ejemplo SOAT vigente cuando la regla aplica).",
           "«Línea de Tiempo del Trámite», o el chip de estado, muestra cada cambio en tarjetas, también lo ocurrido cuando el trámite todavía estaba en borrador. El título de la tarjeta es el dato. Una bandera de transformación (color, carrocería, combustible o blindaje) se lee Sí o No. Dentro van gestor, correo, empresa, rol, fecha y hora de Colombia, y el detalle con el valor anterior y el nuevo. La de más abajo es la vigente. Si no hay cambios dice «Todavía no hay modificaciones»; si está cargando o falla, lo dice. Solo lo ves en un trámite que ya puedes abrir: un borrador que no te corresponde no llega a esta bandeja.",
           "El consolidado se mantiene al día solo: si el gestor o el organismo cambian un dato, un documento o la placa, el FUR y el consolidado se vuelven a generar en segundos. No hace falta pedir que lo limpien para ver el cambio.",
+          "Si el equipo FLIT actualizó un documento, en la línea de tiempo verás «Documento actualizado por el administrador» con la observación y un bloque con el documento, el archivo nuevo y el archivo anterior, cada uno con «Ver». En los documentos del trámite, el reemplazado aparece como «Versión anterior».",
+          "Los documentos que genera FLIT (FUR, mandato, solicitud, certificados y consolidados) se ven y se descargan con el nombre «tipo_radicado_placa.pdf», por ejemplo «consolidado_maestro_FT1-0000101_AAA111.pdf». Si el trámite no tiene placa, el nombre termina en «SIN-PLACA». Los documentos que subió el gestor o el equipo conservan el nombre original del archivo.",
+          "Los documentos y el consolidado se abren en una pestaña nueva del navegador, a pantalla completa; el documento que abres queda marcado como revisado igual que antes. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar».",
         ],
         bullets: [
           "Aprobar: opcionalmente adjunta la Licencia de Tránsito (PDF). El sistema la analiza con OCR y te dice si parece una LT y si la placa/VIN leídos coinciden con el trámite; el análisis nunca bloquea. Si hay varios mandatarios válidos, eliges uno de los que te muestra el sistema. La LT también se puede adjuntar después desde la fila aprobada («Adjuntar LT»).",
@@ -214,6 +218,8 @@ export const OT_ARTICLES: ManualArticle[] = [
       "informe",
       "revisores",
       "consultas personalizadas",
+      "firmado por todas las partes",
+      "falta firmar",
       "programacion y alertas",
     ],
     summary: "Cinco pestañas para mirar tu operación como organismo: la cola de ahora, por qué rechazas, qué recibiste, qué hizo cada revisor y tu propia consulta.",
@@ -253,6 +259,27 @@ export const OT_ARTICLES: ManualArticle[] = [
           "Usa los mismos filtros de fecha que usarías en auditorías internas. Si un número no cuadra, cruza con la bandeja: los reportes se calculan con los mismos estados que ves ahí.",
         ],
       },
+      {
+        id: "consultas-firma",
+        title: "5. Consultas personalizadas: saber quién falta por firmar",
+        paragraphs: [
+          "En la pestaña «Consultas personalizadas» ves, trámite por trámite, quién ya firmó y quién falta. La columna «Firmas» muestra el resumen «N de M»: cuántas partes que deben firmar ya firmaron, de cuántas en total.",
+        ],
+        bullets: [
+          "Paso 1. Pulsa «+ Filtro», busca el grupo «Personas» y elige «Firmas».",
+          "Paso 2. Elige «Completas» para ver los trámites en los que todas las partes ya firmaron, «Faltan firmas» para ver los que tienen al menos una parte pendiente, o «Sin partes que firmen» para los que no tienen a nadie que deba firmar. Pulsa «Aplicar»; la tabla y el contador cambian.",
+          "Paso 3. Sin filtro, la columna «Firmas» muestra el resumen del trámite («2 de 3 · Faltan firmas») y, debajo, una línea por persona con su estado: Firmó, Pendiente, Rechazada, Expirada o Sin validar. Si el trámite no tiene partes que deban firmar, dice «Sin partes que firmen».",
+          "Paso 4. Para ver cada parte en su propia columna, abre el selector de columnas y activa «Firma comprador» y «Firma vendedor».",
+          "Paso 5. Pulsa «Guardar consulta» para reutilizarla. Al reabrirla conserva el filtro y las columnas que dejaste visibles.",
+          "Paso 6. Pulsa «Exportar a Excel»: el archivo trae las mismas columnas y los mismos valores que ves en la tabla.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Las columnas de firma se calculan al ejecutar la consulta. Si una consulta no las trae, la celda muestra «—». Las consultas guardadas antes de este cambio funcionan igual que siempre; puedes agregarles la columna «Firmas» después.",
+          },
+        ],
+      },
     ],
   },
   {
@@ -277,8 +304,13 @@ export const OT_ARTICLES: ManualArticle[] = [
       "auditoria de permisos",
       "filtrar usuarios",
       "buscar usuario",
+      "clientes que gestiona",
+      "clientes especificos",
+      "todos los clientes",
+      "restringir clientes",
+      "alcance de clientes",
     ],
-    summary: "Invitar y administrar cuentas del perfil OT (Administrador OT y Gestor OT) y ajustar sus permisos.",
+    summary: "Invitar y administrar cuentas del perfil OT (Administrador OT y Gestor OT), ajustar sus permisos y elegir qué clientes gestiona cada uno.",
     blocks: [
       {
         id: "alcance",
@@ -327,8 +359,35 @@ export const OT_ARTICLES: ManualArticle[] = [
         ],
       },
       {
+        id: "clientes-que-gestiona",
+        title: "4. Clientes que gestiona una persona",
+        paragraphs: [
+          "Por defecto, cada persona de tu organismo ve y gestiona los trámites de todas las compañías cliente. Puedes limitarla a algunas: desde ese momento solo ve esas compañías en la bandeja de trámites, el Inicio, los reportes, las consultas, los lotes, las revocatorias y los mandatarios. Aplica a cualquier rol, también a otro Administrador OT.",
+          "Esta opción es del Administrador OT y del Super Admin. Un Gestor OT, aunque tenga habilitado el módulo Usuarios, no la ve.",
+        ],
+        bullets: [
+          "1. Dock → Usuarios; en la fila de la persona abre «Acciones» → «Editar usuario».",
+          "2. En «Clientes que gestiona» elige «Todos los clientes» o «Clientes específicos».",
+          "3. Con «Clientes específicos», busca por nombre o NIT y marca una o más compañías. Si no marcas ninguna ves «Elige al menos un cliente o vuelve a «Todos los clientes».» y no puedes guardar.",
+          "4. Guarda. El cambio aplica de inmediato: si le quitas un cliente, deja de ver sus trámites aunque los estuviera gestionando, y los consolidados pendientes de ese cliente en sus lotes ya no se entregan.",
+          "Al invitar a alguien también eliges sus clientes en «Clientes que gestiona»; por defecto queda en «Todos los clientes».",
+          "En la tabla, debajo del rol de cada persona, ves «Todos los clientes» o cuántos clientes tiene asignados.",
+          "Una compañía nueva que empiece a trabajar con tu organismo la ven solo quienes están en «Todos los clientes»; a los demás debes asignársela.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "No puedes cambiar tus propios clientes: al editarte ves «No puedes cambiar tu propio alcance de clientes. Pídeselo a otro administrador.». Pídeselo a otro Administrador OT o al Super Admin.",
+          },
+          {
+            variant: "warning",
+            text: "Si a ti te asignaron clientes específicos, solo puedes repartir esos mismos clientes: «Todos los clientes» aparece deshabilitado con el aviso «Solo puedes asignar los clientes que tú gestionas.». Las personas que invites quedan con tus mismos clientes, y al registrar o editar un mandatario solo puedes asociarle tus compañías (las asociaciones que ya tenía con otras compañías se conservan).",
+          },
+        ],
+      },
+      {
         id: "auditoria-permisos",
-        title: "4. Auditoría de permisos",
+        title: "5. Auditoría de permisos",
         paragraphs: [
           "Usuarios tiene dos pestañas: «Usuarios» (la tabla de personas, con buscador, selectores de perfil, rol y estado, un embudo en cada columna para filtrarla, y el botón «Invitar usuario»; ver «Tablas: cómo leerlas y moverte entre páginas») y «Auditoría de permisos», con el registro de cada cambio de permisos individuales hecho en tu organismo: fecha y hora (DD/MM/AAAA HH:mm), el administrador que lo hizo, la persona afectada, el permiso, la acción (otorgó, denegó, volvió al rol) y el valor antes y después. La pestaña «Usuarios» te devuelve a la tabla.",
           "Solo ves los registros de las personas de tu organismo. Puedes filtrar por usuario y por administrador; no hay filtro de compañía porque siempre es el tuyo. Si el servicio no responde, verás un aviso de error con el botón «Reintentar».",
@@ -336,7 +395,7 @@ export const OT_ARTICLES: ManualArticle[] = [
       },
       {
         id: "seguridad",
-        title: "5. Seguridad",
+        title: "6. Seguridad",
         paragraphs: [
           "Suspender temporalmente, desactivar indefinidamente, eliminar o restaurar una cuenta ya no lo hace el organismo: son acciones exclusivas del equipo FLIT (Super Admin). Tú, como administrador del organismo, invitas, editas datos y cancelas invitaciones pendientes; para lo demás, escala el caso a FLIT.",
         ],
@@ -588,6 +647,9 @@ export const OT_ARTICLES: ManualArticle[] = [
       "tipo de firma",
       "vigencia del mandatario",
       "por vencer",
+      "identidad vencida",
+      "valida hasta",
+      "aviso de vencimiento",
       "empresas que radican",
       "compañías activas",
       "ver firma",
@@ -611,7 +673,8 @@ export const OT_ARTICLES: ManualArticle[] = [
         ],
         bullets: [
           "Pestaña «Mandatarios» · Mandatario general del organismo: una tarjeta destacada arriba con el nombre, el documento, el modelo, la vigencia, la validación y la forma de firma de quien firma por defecto cuando la compañía no tiene uno propio. «Cambiar mandatario» elige a otra de las personas del organismo, y su botón «Acciones» permite editarla, desactivarla o ver su firma. Arriba a la derecha, «Nuevo mandatario» (solo Admin OT) registra a otra persona en este organismo. Encima de las pestañas se lee «Formato de contrato» con el nombre vigente del catálogo (el que el Super Admin editó); si el catálogo no carga, se muestra el código guardado.",
-          "Pestaña «Mandatarios» · Otros mandatarios del organismo: debajo de la tarjeta, las demás personas habilitadas para firmar mandatos ante tu OT, con su modelo (Persona natural, Persona jurídica o Formato en blanco), su tipo de firma (baúl de firmas o validación de identidad), el estado de su validación de identidad («Pendiente de validación», «En curso», «Aprobada» o «Enlace vencido») y una etiqueta de vigencia: verde «Vigente», naranja «Por vencer» (faltan 7 días o menos), rojo «Vencido», rojo «Inactivo» y azul «Aún no vigente» cuando el rango todavía no empieza. La etiqueta siempre lleva el estado escrito, no depende del color. Persona jurídica y Formato en blanco no tienen vigencia: muestran un guion. Con el icono «Reenviar validación» (Admin OT) vuelves a enviar el enlace a un mandatario con validación de identidad que aún no la tiene aprobada; la ficha también lo ofrece y muestra el estado. Con el lápiz editas un mandatario (Admin OT); el Operador OT no ve esa acción. Con los iconos de desactivar (o reactivar) y eliminar das de baja a un mandatario: antes se te muestra qué compañías y defaults quedarían sin mandatario y cuántos trámites radicados sin aprobar se reasignan con la prelación; si no queda nadie, decides tú al aprobar. Eliminar conserva el historial, y reactivar no desplaza al mandatario vigente. El botón «Ver firma» (solo en Persona natural) abre una vista previa de la firma registrada, para comprobar cuál quedará estampada antes de usarla en un mandato. La firma física ya no existe. Un mandatario eliminado no aparece en la lista.",
+          "Pestaña «Mandatarios» · Otros mandatarios del organismo: debajo de la tarjeta, las demás personas habilitadas para firmar mandatos ante tu OT, con su modelo (Persona natural, Persona jurídica o Formato en blanco), su tipo de firma (baúl de firmas o validación de identidad), el estado de su validación de identidad («Pendiente de validación», «En curso», «Aprobada» con «Válida hasta DD/MM/AAAA» si la vigencia es por rango, «Identidad vencida» o «Enlace vencido») y una etiqueta de vigencia: verde «Vigente», naranja «Por vencer» (faltan 7 días o menos), rojo «Vencido», rojo «Inactivo» y azul «Aún no vigente» cuando el rango todavía no empieza. La etiqueta siempre lleva el estado escrito, no depende del color. Persona jurídica y Formato en blanco no tienen vigencia: muestran un guion. Con el icono «Reenviar validación» (Admin OT) vuelves a enviar el enlace a un mandatario con validación de identidad que aún no la tiene aprobada; la ficha también lo ofrece y muestra el estado. Los mandatarios de una compañía muestran «Este mandatario es de una compañía y lo gestiona la compañía.». Con el lápiz editas un mandatario (Admin OT); el Operador OT no ve esa acción. Con los iconos de desactivar (o reactivar) y eliminar das de baja a un mandatario: antes se te muestra qué compañías y defaults quedarían sin mandatario y cuántos trámites radicados sin aprobar se reasignan con la prelación; si no queda nadie, decides tú al aprobar. Eliminar conserva el historial, y reactivar no desplaza al mandatario vigente. El botón «Ver firma» (solo en Persona natural) abre una vista previa de la firma registrada, para comprobar cuál quedará estampada antes de usarla en un mandato. La firma física ya no existe. Un mandatario eliminado no aparece en la lista.",
+          "Vencimiento de la identidad del mandatario: si firma con validación de identidad y su vigencia es un rango de fechas, la identidad aprobada vale hasta el último día del rango (incluido). Al día siguiente la etiqueta pasa a «Identidad vencida» (amarillo) con «Venció el DD/MM/AAAA. Amplía el rango de vigencia para que vuelva a contar.». Para recuperarla no se pide otra validación: edita al mandatario y amplía la fecha fin. Si la vigencia es Fija, la identidad no vence. Con la identidad aprobada, vigente o vencida, no aparece «Reenviar validación». En la vista previa de la firma, «Identidad vigente hasta» muestra la fecha fin del rango. Desde 5 días antes del fin, el mandatario recibe un correo diario al correo de su validación avisando la fecha de vencimiento (el último día dice que vence hoy); los avisos se detienen si amplías el rango, lo pasas a Fija o lo desactivas.",
           "Pestaña «Compañías»: aquí ves todas las compañías activas, también las que aún no te han radicado ningún trámite. Busca por nombre o NIT (mínimo 2 caracteres), cambia las «Filas por página» y revisa qué mandatario aplica por defecto a cada una; «Sin definir» significa que aún no tiene. «Sin mandatario» (en naranja) indica que la compañía no tiene ningún mandatario activo en el organismo (ni propio ni general): asígnale uno de los mandatarios del organismo o pídele a la compañía que registre el suyo, para que sus trámites puedan radicarse. Solo se muestran nombre y NIT. La bandeja de trámites y las métricas no cambian: siguen mostrando solo las compañías que te radican.",
           "Asignar un mandatario a una compañía: en «Editar mandatario», la tabla «Tipo de mandatario por compañía» tiene la columna «Mandatario del organismo». Ahí eliges, para cada compañía, uno de los mandatarios de tu organismo: firma los trámites de esa compañía antes que el mandatario propio de la compañía y que el mandatario general. La lista solo muestra mandatarios del organismo; «Sin asignar» deja que firme el propio de la compañía o, si no tiene, el general. Si una compañía tenía asignado antes un mandatario suyo, se ve marcado «(de la compañía)» para que puedas cambiarlo.",
         ],
@@ -770,15 +833,19 @@ export const OT_ARTICLES: ManualArticle[] = [
       "comprobar dominio",
       "registros dns",
       "enlace y qr",
+      "caja",
+      "usuarios de caja",
+      "cobros de caja",
+      "anular cobro",
     ],
     summary:
-      "Cómo el organismo administra su portal de Persona Natural: ve los trámites que llegan por él, define qué se cobra, le pone su marca y lo publica en sus propios dominios.",
+      "Cómo el organismo administra su portal de Persona Natural: ve los trámites que llegan por él, define qué se cobra, maneja su caja, le pone su marca y lo publica en sus propios dominios.",
     blocks: [
       {
         id: "entrada",
         title: "1. Dónde está",
         paragraphs: [
-          "En el hub del organismo, la pestaña «Portal Persona Natural» tiene tres secciones: «Reportes», «Cobro» y «Diseño». La ve el administrador del organismo, que solo trabaja con su propio organismo. El Super Admin entra al hub del organismo que necesite y ve lo mismo.",
+          "En el hub del organismo, la pestaña «Portal Persona Natural» tiene cuatro secciones: «Reportes», «Cobro», «Caja» y «Diseño». La ve el administrador del organismo, que solo trabaja con su propio organismo. El Super Admin entra al hub del organismo que necesite y ve lo mismo.",
           "Los cambios de cobro, de diseño publicado y de dominios llegan al portal sin pasos adicionales: quien lo abra después del cambio ya lo ve. Un trámite ya radicado conserva el valor con el que se radicó.",
         ],
       },
@@ -801,6 +868,7 @@ export const OT_ARTICLES: ManualArticle[] = [
         bullets: [
           "Ofrecer o quitar un medio: usa el interruptor de su tarjeta, que cambia entre «Activado» y «Desactivado». Apagado, la persona no lo ve, y puedes dejar listos sus valores para cuando lo enciendas.",
           "Dejar de cobrar un valor en un medio: apaga su interruptor en la columna de ese medio; pasa a «No se cobra» solo ahí. Si apagas los dos, el aviso dice que ese medio no se ofrecerá para ese trámite.",
+          "Cambiar el tiempo para anular un cobro de caja: debajo de las dos tarjetas de medios está la franja «Anulación de cobros en caja», con el campo «Tiempo para anular» (en minutos; se habilita si «PIN en caja» está activado). Escribe un número entero entre 0 y el máximo que indica el mensaje (hasta 60) y pulsa «Guardar» (se habilita cuando cambias el valor). Mientras corre ese tiempo, el administrador del organismo puede anular el cobro; después, el trámite se envía al organismo. Si no lo has cambiado, verás «Valor por defecto» (15 minutos). Con 0, el trámite se envía en el momento de cobrar y el cobro ya no se puede anular. El cambio aplica solo a los cobros nuevos, no a los que ya se hicieron. Con «Ver historial» ves quién cambió el tiempo, cuándo y de cuántos minutos a cuántos. Lo cambian el administrador del organismo y el Super Admin; la persona de caja no ve este campo.",
           "Encender un valor sin monto: no se guarda. Junto a ese valor aparece «Definir precio», que abre el formulario del trámite en Precios; al guardar o cerrar, vuelves a Medios de pago con el monto ya cargado.",
         ],
         callouts: [
@@ -811,8 +879,28 @@ export const OT_ARTICLES: ManualArticle[] = [
         ],
       },
       {
+        id: "caja",
+        title: "4. Caja: usuarios y cobros",
+        paragraphs: [
+          "En el punto, la persona paga en la caja de tu organismo con el ID de su trámite. La pestaña «Caja» tiene dos partes: «Usuarios de caja», para decidir quién cobra, y «Cobros de caja», para revisar lo cobrado y corregir errores.",
+          "Un usuario de caja entra a FLIT 2 con su correo y su contraseña y solo ve el módulo «Caja» del menú: no ve los demás módulos ni los trámites de otros organismos. Tú, como administrador, también ves «Caja» en el menú y puedes cobrar desde ahí. Crea un usuario por cada persona que cobra, así queda registrado quién hizo cada cobro.",
+        ],
+        bullets: [
+          "Crear un usuario de caja: pulsa «Crear usuario», escribe el nombre y el correo y guarda. Le llega una invitación para definir su contraseña; mientras no la use, aparece como «Invitación pendiente» y puedes reenviarla desde «Acciones».",
+          "Desactivar o reactivar: en «Acciones» de la fila. Un usuario desactivado ya no puede cobrar desde su siguiente intento.",
+          "Ver los cobros: «Cobros de caja» muestra los del día elegido con el ID, el valor, el medio, la hora y quién cobró, y el total del día sin contar los anulados.",
+          "Anular un cobro hecho por error: en «Acciones», «Anular», escribe el motivo (entre 10 y 300 caracteres) y confirma. Solo se puede durante los 15 minutos siguientes al cobro, antes de que el trámite pase a FLIT 2; después, la opción aparece deshabilitada con el motivo. El trámite anulado vuelve a quedar pendiente de pago. La devolución del dinero, si aplica, se hace por fuera de la plataforma.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Si la caja no está habilitada para tu organismo, la pestaña lo indica. Pide al administrador de FLIT que la habilite.",
+          },
+        ],
+      },
+      {
         id: "diseno",
-        title: "4. Diseño: tu marca en el portal",
+        title: "5. Diseño: tu marca en el portal",
         paragraphs: [
           "Aquí le pones al portal el nombre, el logo, los banners y los colores de tu organismo. La vista previa muestra cómo quedará. Lo que cambias se guarda como borrador y la persona no lo ve hasta que lo publiques.",
         ],
@@ -836,7 +924,7 @@ export const OT_ARTICLES: ManualArticle[] = [
       },
       {
         id: "dominios",
-        title: "5. Dominios del organismo",
+        title: "6. Dominios del organismo",
         paragraphs: [
           "En «Diseño» también están los dominios: las direcciones web propias por las que se abre tu portal. Un organismo puede tener varios, hasta 10, y todos llevan al mismo portal. Por estas direcciones solo se abre el portal: no hay inicio de sesión de FLIT.",
           "Cada dominio tiene su propio estado. Si uno falla, los demás siguen funcionando. Uno de los activos es el principal: el enlace y el QR del punto usan ese.",
@@ -852,6 +940,88 @@ export const OT_ARTICLES: ManualArticle[] = [
             variant: "tip",
             text: "Si no tienes ningún dominio activo, el portal sigue disponible en el enlace del punto de atención.",
           },
+        ],
+      },
+    ],
+  },
+  {
+    slug: "2-ot/15-portal-de-caja",
+    title: "Caja: cobrar un trámite del punto desde FLIT 2.0",
+    audience: "Organismo de Tránsito",
+    sectionId: "ot",
+    keywords: [
+      "caja",
+      "modulo caja",
+      "portal de caja",
+      "caja del organismo",
+      "usuario de caja",
+      "cobrar tramite",
+      "id del tramite",
+      "confirmar cobro",
+      "pago registrado",
+      "prefactura",
+      "cobros del dia",
+      "anular cobro",
+      "este tramite ya fue pagado",
+      "no encontramos ese tramite",
+      "la caja no esta habilitada",
+    ],
+    summary:
+      "Cómo el organismo cobra desde FLIT 2.0 un trámite que la persona inició en el punto: quién entra, qué ve, cómo cobra, cómo revisa los cobros del día y cómo anula el administrador del organismo.",
+    blocks: [
+      {
+        id: "entrar",
+        title: "1. Quién entra y qué ve",
+        paragraphs: [
+          "En el menú de abajo, «Administración» tiene «Portal Persona Natural», que se despliega en cuatro opciones: Reportes, Cobro, Caja y Diseño. La caja está en Administración → Portal Persona Natural → Caja, con tres pestañas: «Cobrar», «Cobros del día» y «Usuarios de caja». No es un ítem aparte del menú ni un portal distinto: la persona de caja entra a FLIT 2.0 por el inicio de sesión de siempre, con el correo y la contraseña de su usuario. El administrador del organismo la crea en la subpestaña «Usuarios de caja» y le llega una invitación para definir su contraseña.",
+          "Si tu único rol es el de caja, el menú muestra solo Administración → Portal Persona Natural → Caja y al entrar a FLIT 2.0 llegas directo a ella, con las pestañas «Cobrar» y «Cobros del día»: no ves Reportes, Cobro ni Diseño, ni «Usuarios de caja». El administrador del organismo ve las tres subpestañas y, en «Cobros del día», puede elegir el día y anular. El Super Admin entra al organismo que elija y administra «Usuarios de caja» y «Cobros de caja» (con anulación); no cobra.",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Si ves «La caja no está habilitada para tu organismo», pide al administrador de FLIT que la habilite.",
+          },
+        ],
+      },
+      {
+        id: "cobrar",
+        title: "2. Cobrar un trámite",
+        paragraphs: ["En la subpestaña «Cobrar», cada cobro se hace con el ID del trámite que la persona generó en el punto. Sigue estos pasos:"],
+        bullets: [
+          "Escribe el ID que te muestra la persona (por ejemplo PN-2026-000123) y pulsa «Buscar».",
+          "Revisa el tipo de trámite, lo que se paga y el total. El total no se puede cambiar: es el que calcula la plataforma en ese momento.",
+          "Elige el medio con que pagó: efectivo, datáfono, transferencia u otro (en «Otro», escribe cuál).",
+          "Si tienes la prefactura, adjúntala (PDF, JPG o PNG de hasta 5 MB). Es opcional.",
+          "Pulsa «Confirmar cobro». Verás «Pago registrado.» y la pantalla de la persona pasa sola al cierre. Para seguir, pulsa «Cobrar otro trámite».",
+        ],
+        callouts: [
+          {
+            variant: "warning",
+            title: "Si el total cambió",
+            text: "Si el precio cambió desde que buscaste el trámite, la pantalla muestra el total nuevo y te pide confirmar otra vez. Cobra siempre el total que muestra la pantalla.",
+          },
+        ],
+      },
+      {
+        id: "mensajes",
+        title: "3. Mensajes frecuentes",
+        paragraphs: ["Si la búsqueda no deja cobrar, la pantalla dice por qué:"],
+        bullets: [
+          "«No encontramos ese trámite.»: revisa el ID con la persona.",
+          "«Este trámite ya fue pagado.» (en amarillo): no lo cobres otra vez.",
+          "«Este trámite no es de este organismo.»: la persona debe pagar en el organismo donde lo inició.",
+          "«El pago en caja de este trámite venció.»: el ID vale solo el día en que se generó; la persona debe generarlo de nuevo en el punto.",
+          "«Este trámite no tiene el pago en caja habilitado.»: el trámite no se paga en caja.",
+          "«Demasiadas búsquedas sin resultado. Espere N minutos.»: si buscas varios ID que no existen seguidos, la caja se bloquea unos minutos por seguridad y te dice cuánto esperar.",
+        ],
+      },
+      {
+        id: "cobros-dia",
+        title: "4. Cobros del día y anulaciones",
+        paragraphs: [
+          "La subpestaña «Cobros del día» lista lo que se cobró en tu organismo, con el ID, el valor, el medio, la fecha y hora, quién cobró y el estado, y el total del día. Los cobros anulados aparecen marcados y tachados, y no suman al total. La tabla se pagina de 10, 20, 30 o 50 filas.",
+          "El administrador del organismo puede elegir otro día y anular un cobro hecho por error: en «Acciones», «Anular», escribe el motivo (entre 10 y 300 caracteres) y confirma. Un cobro se puede anular solo durante un tiempo después de cobrarlo: mientras corre, el cobro dice «Anulable hasta» con la hora (por ejemplo, «Anulable hasta 9:41 p. m.»); cuando esa hora pasa, la opción «Anular» desaparece y el trámite se envía al organismo. Ese tiempo lo define el administrador del organismo en Cobro → Medios de pago (15 minutos si no lo cambia). Si el cobro ya no se puede anular porque el trámite ya llegó a FLIT 2.0, la opción aparece deshabilitada con su motivo. La devolución del dinero, si aplica, se hace por fuera de la plataforma.",
+          "Si eres de caja y te equivocaste en un cobro, avisa al administrador de tu organismo: solo él puede anularlo.",
         ],
       },
     ],

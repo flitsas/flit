@@ -3,6 +3,7 @@ import { API_BASE_URL, apiFetch, friendlyErrorMessage, getToken } from "./client
 import { sessionAwareBase } from "@/lib/api/base-url";
 import { downloadFile } from "./download";
 import { ApiError } from "./types";
+import { NOMBRE_GENERICO_CONSOLIDADO } from "@/lib/tramites/consolidado-entrega-ot";
 import type { QueryField } from "./queries";
 import { aErrorDeLote } from "./consolidado-lotes-client";
 import type { CrearLoteConsolidadosRequest, LoteConsolidados } from "./types-consolidado-lotes";
@@ -379,6 +380,8 @@ export interface OtProcedureAttachment {
   sha256: string;
   source: string;
   uploadedAt: string;
+  /** Bug #14604 — versión anterior reemplazada por una carga del admin (ausente = vigente). */
+  isHistorico?: boolean;
 }
 
 /** Genera (o regenera) el expediente consolidado de un trámite de cliente OT. */
@@ -400,7 +403,21 @@ export function descargarOtConsolidado(
 ): Promise<void> {
   return downloadFile(`${base}/client-procedures/${id}/consolidado`, {
     query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
-    fallbackFilename: `consolidado_${referenceNumber ?? id}.pdf`,
+    fallbackFilename: NOMBRE_GENERICO_CONSOLIDADO,
+  });
+}
+
+/**
+ * Épica #14781 — descarga el PDF del tracking de un trámite de cliente OT (mismas filas que la línea
+ * de tiempo del detalle). El SuperAdmin pasa `scope.transitOfficeId` para el organismo que administra.
+ */
+export function descargarOtTrackingPdf(
+  id: string,
+  scope?: OtApiScope,
+): Promise<void> {
+  return downloadFile(`${base}/client-procedures/${id}/tracking/pdf`, {
+    query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+    fallbackFilename: `tracking-${id}.pdf`,
   });
 }
 

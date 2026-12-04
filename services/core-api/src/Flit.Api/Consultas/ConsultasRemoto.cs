@@ -1,6 +1,8 @@
 using Flit.Admin.Application.Companies.Settings;
+using Flit.Admin.Application.Plataforma.RuntContingency;
 using Flit.Admin.Domain.Companies.Settings;
 using Flit.Consultas.Grpc.V1;
+using Flit.Infrastructure.Consultations;
 using Flit.Infrastructure.Persistence;
 using Flit.Modules.Improntas.Domain;
 using Flit.Platform.Sdk.Grpc;
@@ -35,6 +37,8 @@ internal static class ConsultasRemoto
         services.AddScoped<IConsultasConfigSync, GrpcConsultasConfigSync>();
         // HU #13345: consumo por empresa para el SuperAdmin.
         services.AddScoped<IConsultasConsumo, GrpcConsultasConsumo>();
+        // Épica #14644 (HU #14648): contingencia de proveedor RUNT (global, sin empresa).
+        services.AddScoped<IRuntContingencyGateway, GrpcRuntContingencyGateway>();
 
         // HU #13346/#13348: las consultas de Trámites van a core-consultas. Deadline amplio: una consulta al RUNT con su
         // respaldo puede tardar decenas de segundos. Las cadenas globales (Consultations:DefaultChains) solo sirven
@@ -46,7 +50,22 @@ internal static class ConsultasRemoto
         services.Configure<ConsultationChainOptions>(o => configuration.GetSection(ConsultationChainOptions.SectionName).Bind(o));
         services.AddScoped<ConsultasRemotasCliente>();
         services.AddScoped<IConsultationProviderRegistry, ConsultasRemotasRegistry>();
-        services.AddScoped<IConsultationProviderChainResolver, ConsultasRemotasChainResolver>();
+        // HU #14642: resolver remoto concreto + decorador de override si el reader está registrado
+        // (AdminInfrastructure). Sin reader (tests aislados de AddConsultasRemoto) se expone el
+        // remoto directo — mismo contrato que antes del override.
+        services.AddScoped<ConsultasRemotasChainResolver>();
+        services.AddScoped<IConsultationProviderChainResolver>(sp =>
+        {
+            var inner = sp.GetRequiredService<ConsultasRemotasChainResolver>();
+            var reader = sp.GetService<ITenantRuntPersonOverrideReader>();
+            if (reader is null)
+                return inner;
+
+            return new TenantRuntPersonOverrideChainResolverDecorator(
+                inner,
+                reader,
+                sp.GetService<Microsoft.Extensions.Logging.ILogger<TenantRuntPersonOverrideChainResolverDecorator>>());
+        });
 
         // HU #13348: avalúos, Confirmación RUNT, impronta y certificado RUES.
         services.AddScoped<IAvaluoSugeridor, AvaluoSugeridorRemoto>();
@@ -64,10 +83,14 @@ internal static class ConsultasRemoto
     /// </summary>
     private static void AddValidacionIdentidadRemota(IServiceCollection services, IConfiguration configuration, Uri uri)
     {
+        var deadline = TimeSpan.FromSeconds(configuration.GetValue("Consultas:Remoto:DeadlineSegundos", 180));
         if (!configuration.GetValue("Tramites:Bus:Habilitado", false))
             throw new InvalidOperationException("core-api exige Tramites:Bus:Habilitado=true: el aviso de Kyverum Verify vuelve de Consultas por el bus.");
 
-        services.AddFlitGrpcClient<ValidacionIdentidadService.ValidacionIdentidadServiceClient>(configuration, uri, "platform.consultas");
+        // Mismo deadline que el resto de consultas: el valor por defecto del interceptor (3 s) cortaba las llamadas a Kyverum
+        // (crear, consultar estado, reemitir) antes de que core-consultas respondiera.
+        services.AddFlitGrpcClient<ValidacionIdentidadService.ValidacionIdentidadServiceClient>(
+            configuration, uri, "platform.consultas", o => o.Deadline = deadline);
         services.RemoveAll<IKyverumVerifyClient>();
         services.RemoveAll<IKyverumCertificateClient>();
         services.AddScoped<IKyverumVerifyClient, KyverumVerifyPorConsultas>();
@@ -160,3 +183,67 @@ internal sealed class GrpcConsultasConsumo(ConsultasAdminService.ConsultasAdminS
     }
 }
 
+
+/// <summary>
+/// Contingencia de proveedor RUNT (Épica #14644, HU #14648) sobre <c>ConsultasAdminService</c>. Es global: no lleva empresa en la
+/// metadata (core-consultas no la exige para estos métodos). Cualquier fallo del servicio sale como
+/// <see cref="RuntContingencyUnavailableException"/>.
+/// </summary>
+internal sealed class GrpcRuntContingencyGateway(ConsultasAdminService.ConsultasAdminServiceClient client) : IRuntContingencyGateway
+{
+    public async Task<IReadOnlyList<RuntContingencyItem>> ListAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var respuesta = await client.ObtenerContingenciaRuntAsync(new ObtenerContingenciaRuntRequest(), cancellationToken: cancellationToken).ConfigureAwait(false);
+            return [.. RuntContingencyCatalog.Kinds.Select(kind => ToItem(respuesta.Tipos.FirstOrDefault(t => t.Tipo == kind), kind))];
+        }
+        catch (RpcException ex)
+        {
+            throw new RuntContingencyUnavailableException($"Consultas respondió {ex.StatusCode}: {ex.Status.Detail}", ex);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // El token de servicio no se pudo obtener (Identidad caída o cliente mal configurado).
+            throw new RuntContingencyUnavailableException(ex.Message, ex);
+        }
+    }
+
+    public async Task<RuntContingencyItem> SaveAsync(string kind, string? provider, string reason, string actorName, Guid? actorUserId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var guardada = await client.GuardarContingenciaRuntAsync(
+                new GuardarContingenciaRuntRequest
+                {
+                    Tipo = kind,
+                    Proveedor = provider ?? string.Empty,
+                    Motivo = reason,
+                    ActualizadoPor = actorName,
+                    ActualizadoPorId = actorUserId?.ToString() ?? string.Empty,
+                },
+                cancellationToken: cancellationToken).ConfigureAwait(false);
+            return ToItem(guardada.Contingencia, kind);
+        }
+        catch (RpcException ex)
+        {
+            throw new RuntContingencyUnavailableException($"Consultas respondió {ex.StatusCode}: {ex.Status.Detail}", ex);
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new RuntContingencyUnavailableException(ex.Message, ex);
+        }
+    }
+
+    private static RuntContingencyItem ToItem(ContingenciaRunt? proto, string kind) =>
+        proto is null
+            ? new RuntContingencyItem(kind, null, null, null, null)
+            : new RuntContingencyItem(
+                kind,
+                NullIfEmpty(proto.Proveedor),
+                NullIfEmpty(proto.Motivo),
+                NullIfEmpty(proto.ActualizadoPor),
+                proto.ActualizadoEn?.ToDateTimeOffset());
+
+    private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}

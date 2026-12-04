@@ -79,6 +79,11 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         "platform.products",
         // Catálogo global de formatos de mandato (HU #13169, DDL 124): una fila por formato, sin tenant.
         "admin.mandate_format_settings",
+        // Contrato ia-consumo v1 (ADR-0090, DDL 202): tarifas de Anthropic por modelo, sin tenant ni FK; el costo estimado
+        // del registro de consumo de IA las lee.
+        "admin.ia_tarifa_modelo",
+        // Configuración global de rondas de identidad (fila única sembrada por la migración 205).
+        "admin.identity_rounds_config",
     };
 
     /// <summary>
@@ -121,6 +126,9 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         // HU #14073 (DDL 166): las cinco preguntas frecuentes iniciales son contenido de trabajo, no catálogo.
         // Se truncan; el portal y Plataforma las gestionan, y la prueba que las necesite las inserta.
         "admin.persona_natural_faqs",
+        // HU #14771 (DDL 207): fila única de visibilidad UI de DR. FLIT. Configuración, no catálogo
+        // (como persona_natural_settings): se trunca; la prueba que la necesite vuelve a insertar la fila.
+        "admin.dr_flit_settings",
     };
 
     private const string MigrationsHistoryTable = "__EFMigrationsHistory";
@@ -209,10 +217,27 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         return BuildContext();
     }
 
-    private FlitDbContext BuildContext()
+    /// <summary>
+    /// Igual que <see cref="CreateDbContext"/> pero CON <c>EnableRetryOnFailure</c>, como el contexto de
+    /// producto. Sirve para afirmar que el código abre sus transacciones dentro de la estrategia de
+    /// ejecución (Bug #14714: una transacción manual fuera de ella lanza InvalidOperationException).
+    /// </summary>
+    public FlitDbContext CreateRetryingDbContext()
+    {
+        EnsureInitialized();
+        return BuildContext(retry: true);
+    }
+
+    private FlitDbContext BuildContext(bool retry = false)
     {
         var options = new DbContextOptionsBuilder<FlitDbContext>()
-            .UseNpgsql(ConnectionString)
+            .UseNpgsql(ConnectionString, npgsql =>
+            {
+                if (retry)
+                {
+                    npgsql.EnableRetryOnFailure();
+                }
+            })
             .UseSnakeCaseNamingConvention()
             .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning))
             .Options;

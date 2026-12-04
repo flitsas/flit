@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { ChevronDown, ChevronRight, KeyRound, Trash2, PowerOff, Power, Pencil } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
+import { iconoComo } from "@flit/ui/iconoComo";
 import {
   superadminClient,
   RbacModule,
@@ -129,7 +130,7 @@ export function RbacAdmin() {
           aria-label={expanded[mod.id] ? "Colapsar permisos" : "Expandir permisos"}
           className="inline-flex min-h-[1.5rem] min-w-[1.5rem] items-center justify-center opacity-60 hover:opacity-100"
         >
-          {expanded[mod.id] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          {expanded[mod.id] ? <Icono nombre="abajo" className="h-4 w-4" /> : <Icono nombre="derecha" className="h-4 w-4" />}
         </button>
       ),
     },
@@ -160,11 +161,11 @@ export function RbacAdmin() {
           ariaLabel={`Acciones de ${mod.name}`}
           subject={mod.name}
           actions={destructivasAlFinal([
-            { icon: KeyRound, label: `Agregar permiso a ${mod.name}`, tone: "primary", onClick: () => setCreatePermissionForModule(mod) },
+            { icon: iconoComo("rol"), label: `Agregar permiso a ${mod.name}`, tone: "primary", onClick: () => setCreatePermissionForModule(mod) },
             mod.isActive
-              ? { icon: PowerOff, label: `Desactivar módulo ${mod.name}`, tone: "danger", onClick: () => void handleDeactivateModule(mod.id) }
-              : { icon: Power, label: `Activar módulo ${mod.name}`, onClick: () => void handleActivateModule(mod.id) },
-            { icon: Trash2, label: `Eliminar módulo ${mod.name}`, tone: "danger", onClick: () => void handleDeleteModule(mod.id) },
+              ? { icon: iconoComo("asistente-apagado"), label: `Desactivar módulo ${mod.name}`, tone: "danger", onClick: () => void handleDeactivateModule(mod.id) }
+              : { icon: iconoComo("encendido"), label: `Activar módulo ${mod.name}`, onClick: () => void handleActivateModule(mod.id) },
+            { icon: iconoComo("papelera"), label: `Eliminar módulo ${mod.name}`, tone: "danger", onClick: () => void handleDeleteModule(mod.id) },
           ])}
         />
       ),
@@ -444,17 +445,17 @@ function RolesTabContent() {
                 subject={r.name}
                 actions={destructivasAlFinal([
                   {
-                    icon: Pencil,
+                    icon: iconoComo("lapiz"),
                     label: `Editar permisos de ${r.name}`,
                     tone: "primary",
                     disabled: busyIds[r.id],
                     onClick: () => setEditTarget({ role: r, targetEntityType: type }),
                   },
                   r.isActive
-                    ? { icon: PowerOff, label: `Desactivar rol ${r.name}`, tone: "danger", disabled: busyIds[r.id], onClick: () => void handleToggleActive(r, type) }
-                    : { icon: Power, label: `Activar rol ${r.name}`, disabled: busyIds[r.id], onClick: () => void handleToggleActive(r, type) },
+                    ? { icon: iconoComo("asistente-apagado"), label: `Desactivar rol ${r.name}`, tone: "danger", disabled: busyIds[r.id], onClick: () => void handleToggleActive(r, type) }
+                    : { icon: iconoComo("encendido"), label: `Activar rol ${r.name}`, disabled: busyIds[r.id], onClick: () => void handleToggleActive(r, type) },
                   {
-                    icon: Trash2,
+                    icon: iconoComo("papelera"),
                     label: `Eliminar rol ${r.name}`,
                     tone: "danger",
                     disabled: busyIds[r.id] || r.isSystem,
@@ -705,7 +706,7 @@ function CreateRoleModal({
             <div className="space-y-3">
               {/* HU #13653: sin campo «Código»; el identificador interno lo genera el servidor a partir del nombre. */}
               <div>
-                <label htmlFor="role-target-type" className="text-xs font-semibold block mb-1">Tipo de entidad *</label>
+                <label htmlFor="role-target-type" className="text-xs font-semibold block mb-1">Tipo de entidad <span aria-hidden="true" className="text-destructive"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span></label>
                 <select
                   id="role-target-type"
                   required
@@ -718,7 +719,7 @@ function CreateRoleModal({
                 </select>
               </div>
               <div>
-                <label htmlFor="role-name" className="text-xs font-semibold block mb-1">Nombre *</label>
+                <label htmlFor="role-name" className="text-xs font-semibold block mb-1">Nombre <span aria-hidden="true" className="text-destructive"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span></label>
                 <input id="role-name" value={name} onChange={(e) => { setName(e.target.value); if (fieldError?.field === "name") setFieldError(null); }} placeholder="Supervisor de trámites" className="w-full text-sm px-3 py-2.5 rounded-xl border bg-transparent outline-none focus:border-flit-brand" />
                 {fieldError?.field === "name" && <span role="alert" className="mt-1 block text-xs font-semibold text-destructive">{fieldError.message}</span>}
               </div>

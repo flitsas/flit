@@ -21,6 +21,7 @@ public static class ConsultasEmpresaEndpoints
 
     public sealed record CambioCanal(bool Encendido, string? Proveedor, string? Modo, IReadOnlyList<string>? Horas, int? IntervaloMinutos, string? Desde, string? Hasta, bool SoloDiasHabiles);
 
+    // GuardarCanal, Activar, Pausar y VistaAsync son internal: la misma lógica la atiende el gRPC de Trámites (HU #14778).
     public static void Map(RouteGroupBuilder api)
     {
         var admin = api.MapGroup("/admin/empresas/{empresa:guid}/consultas").RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
@@ -51,7 +52,7 @@ public static class ConsultasEmpresaEndpoints
         return cfg;
     }
 
-    private static async Task<object> VistaAsync(ComparendosDb db, Guid empresa, bool conProveedores, IFuenteComparendos fuente, IProductosHabilitados productos,
+    internal static async Task<object> VistaAsync(ComparendosDb db, Guid empresa, bool conProveedores, IFuenteComparendos fuente, IProductosHabilitados productos,
         CalendarioService calendario, Reloj reloj, CancellationToken ct)
     {
         var cfg = await db.ConfiguracionesConsultas.AsNoTracking().FirstOrDefaultAsync(c => c.TenantId == empresa, ct).ConfigureAwait(false);
@@ -116,7 +117,7 @@ public static class ConsultasEmpresaEndpoints
         return Results.Ok(await VistaAsync(db, tenant, conProveedores: usuario.EsSuperAdmin, fuente, productos, calendario, reloj, ct).ConfigureAwait(false));
     }
 
-    private static async Task<IResult> GuardarCanal(Guid empresa, string canal, CambioCanal cambio, ComparendosDb db, IFuenteComparendos fuente, Auditoria auditoria,
+    internal static async Task<IResult> GuardarCanal(Guid empresa, string canal, CambioCanal cambio, ComparendosDb db, IFuenteComparendos fuente, Auditoria auditoria,
         UsuarioActual usuario, Reloj reloj, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(cambio);
@@ -158,7 +159,7 @@ public static class ConsultasEmpresaEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Activar(Guid empresa, ComparendosDb db, IFuenteComparendos fuente, IProductosHabilitados productos, Auditoria auditoria,
+    internal static async Task<IResult> Activar(Guid empresa, ComparendosDb db, IFuenteComparendos fuente, IProductosHabilitados productos, Auditoria auditoria,
         UsuarioActual usuario, Reloj reloj, CancellationToken ct)
     {
         if (!await productos.ComparendosHabilitadoAsync(empresa, ct).ConfigureAwait(false))
@@ -179,7 +180,7 @@ public static class ConsultasEmpresaEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Pausar(Guid empresa, ComparendosDb db, Auditoria auditoria, UsuarioActual usuario, Reloj reloj, CancellationToken ct)
+    internal static async Task<IResult> Pausar(Guid empresa, ComparendosDb db, Auditoria auditoria, UsuarioActual usuario, Reloj reloj, CancellationToken ct)
     {
         var cfg = await db.ConfiguracionesConsultas.FirstOrDefaultAsync(c => c.TenantId == empresa, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("La configuración de consultas");
         auditoria.Registrar(empresa, "configuracion_consultas", empresa, "PAUSAR", new CambioCampo("estado", cfg.Estado.ToString(), nameof(EstadoConfiguracionConsultas.Pausada)));

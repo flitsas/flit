@@ -30,9 +30,10 @@ using Flit.Infrastructure.OtRules;
 using Flit.Infrastructure.OtWebhooks;
 using Flit.Tramites.Application.UseCases.Consultations;
 using Flit.Tramites.Domain.Integration;
+using Flit.Infrastructure.Persistence.Repositories;
+using Flit.Admin.Application.Companies.RuntPersonOverrides;
 using Flit.Infrastructure.Tramites;
 using Flit.Admin.Domain.ProcedureSnapshots;
-using Flit.Infrastructure.Persistence.Repositories;
 using Flit.Queries.Domain.Tenancy;
 using Flit.Infrastructure.Services;
 using Microsoft.Extensions.Configuration;
@@ -231,6 +232,10 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<Flit.Admin.Application.Plataforma.Notificaciones.INotificationTestMailboxAdminService,
             Flit.Infrastructure.Notifications.Admin.NotificationTestMailboxAdminService>();
 
+        // HU #14771 (Feature #14769) — visibilidad UI de DR. FLIT (admin.dr_flit_settings).
+        services.AddScoped<Flit.Admin.Application.Plataforma.DrFlit.IDrFlitPlatformSettingsAdminService,
+            Flit.Infrastructure.DrFlit.DrFlitPlatformSettingsAdminService>();
+
         // HU #11367 (Feature #11349) — canales de notificación con su remitente; desde el corte (HU #13359) los da
         // core-notificaciones (ICanalesDeNotificaciones, que registra Flit.Api).
         services.AddScoped<Flit.Admin.Application.Plataforma.Notificaciones.INotificationChannelsAdminService,
@@ -304,6 +309,9 @@ public static class AdminInfrastructureExtensions
             // HU #14393 (Feature #14392) — banderas de medios y switches de cobro del portal (DDL 182).
             services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCobroRepository,
                 Flit.Infrastructure.PersonaNatural.PersonaNaturalCobroRepository>();
+            // Ventana de anulación de la caja por organismo y su historial (DDL 200).
+            services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCajaAnulacionRepository,
+                Flit.Infrastructure.PersonaNatural.PersonaNaturalCajaAnulacionRepository>();
         // HU #14072 — configuración del portal (lista blanca de tipos, parámetros y organismos).
         services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalConfigRepository,
             Flit.Infrastructure.PersonaNatural.PersonaNaturalConfigRepository>();
@@ -380,6 +388,13 @@ public static class AdminInfrastructureExtensions
         // ProcedureStateChangeNotifierRegistration (HU #11464), invocado desde AddIctStateReflection
         // (con o sin canal inverso), para que un sink nuevo no silencie OT al registrarse aparte.
         services.AddScoped<OtWebhookProcedureStateChangeNotifier>();
+
+        // Alcance de compañías cliente por usuario OT (todos|especificos). Servicio único que intersecan la bandeja,
+        // métricas, consultas, reportes del portal, Quipux y mandatos.
+        services.AddHttpContextAccessor();
+        services.AddScoped<IOtUserClientScopeResolver, HttpOtUserClientScopeResolver>();
+        services.AddScoped<IOtUserClientScopeRepository, OtUserClientScopeRepository>();
+        services.AddScoped<Flit.Modules.Security.Domain.Auth.IUserActivationHook, OtInvitationClientScopeActivationHook>();
 
         // HU #10217 — trámites de clientes OT (cross-tenant vía grants).
         services.AddScoped<IOtClientProcedureRepository, OtClientProcedureRepository>();
@@ -492,6 +507,19 @@ public static class AdminInfrastructureExtensions
             Flit.Infrastructure.Documents.Standalone.StandaloneDocumentXlsxTemplate>();
         services.AddScoped<Flit.Admin.Domain.GeneracionDocumental.IStandaloneDocumentBatchRepository,
             Flit.Infrastructure.Persistence.Repositories.StandaloneDocumentBatchRepository>();
+
+        // HU #14642 — overrides manuales de persona RUNT por tenant (SuperAdmin CRUD + reader de cortocircuito).
+        // La misma clase implementa tanto el repositorio de Admin como el lector liviano de Trámites:
+        // se registra como concreta y se exponen los dos puertos apuntando a la instancia del scope.
+        services.AddScoped<TenantRuntPersonOverrideRepository>();
+        services.AddScoped<ITenantRuntPersonOverrideRepository>(sp =>
+            sp.GetRequiredService<TenantRuntPersonOverrideRepository>());
+        services.AddScoped<Flit.Tramites.Application.UseCases.Consultations.ITenantRuntPersonOverrideReader>(sp =>
+            sp.GetRequiredService<TenantRuntPersonOverrideRepository>());
+        // Handlers de Admin para los endpoints SuperAdmin.
+        services.AddScoped<ListTenantRuntPersonOverridesHandler>();
+        services.AddScoped<CreateTenantRuntPersonOverrideHandler>();
+        services.AddScoped<UpdateTenantRuntPersonOverrideHandler>();
 
         return services;
     }

@@ -26,6 +26,10 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     public DbSet<UserTempSuspension> UserTempSuspensions => Set<UserTempSuspension>();
 
+    public DbSet<SessionActivity> SessionActivities => Set<SessionActivity>();
+
+    public DbSet<SessionPolicySetting> SessionPolicySettings => Set<SessionPolicySetting>();
+
     public DbSet<SecurityModule> SecurityModules => Set<SecurityModule>();
 
     public DbSet<RbacAction> RbacActions => Set<RbacAction>();
@@ -53,6 +57,9 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     public DbSet<ActiveNetworkDomainView> ActiveNetworkDomains => Set<ActiveNetworkDomainView>();
 
     public DbSet<TransitOfficeProfile> TransitOfficeProfiles => Set<TransitOfficeProfile>();
+
+    // HU #14694 (ADR-0093, DDL 205): estado de aprovisionamiento que reportan los productos (rpc ReportarEstadoAprovisionamiento).
+    public DbSet<TenantProductProvisioningEntity> TenantProductProvisionings => Set<TenantProductProvisioningEntity>();
 
     DbSet<NotificationDeliveryLogEntity> IIdentityDb.NotificationDeliveryLogs => Set<NotificationDeliveryLogEntity>();
 

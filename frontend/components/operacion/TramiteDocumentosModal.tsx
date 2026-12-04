@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Download, Eye, FileText } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
 import { Modal } from '@/components/atom/Modal';
 import { DocumentPreviewModal } from '@/components/shared/DocumentPreviewModal';
 import { ICON_BUTTON_HIT_AREA } from '@/components/atom/RowActions';
@@ -23,7 +23,9 @@ import { AvisoDocumentoFinal } from '@/components/shared/AvisoDocumentoFinal';
 import { AvisoFalloRegeneracion } from '@/components/shared/AvisoFalloRegeneracion';
 import { detectarFalloRegeneracion } from '@/lib/tramites/fallo-regeneracion-consolidado';
 import { mensajeErrorConsolidadoAmigable } from '@/lib/tramites/errores-consolidado';
+import { NOMBRE_GENERICO_CONSOLIDADO } from '@/lib/tramites/consolidado-entrega-ot';
 import { findConsolidadoAttachment } from './ExpedienteVisor';
+import { soloHistoricos, soloVigentes } from '@/lib/documents/vigencia';
 
 /**
  * HU #11054 / HU #11055 — consulta de los documentos de un trámite DESDE EL LISTADO, sin entrar al
@@ -240,7 +242,7 @@ export function useAttachmentPreview(
    * visor muestra el error (sin botón de descarga: no hay adjunto que bajar).
    */
   const openConsolidado = useCallback(
-    async (filename = 'expediente-consolidado.pdf') => {
+    async (filename = NOMBRE_GENERICO_CONSOLIDADO) => {
       if (!instanceId) return;
       revoke();
       setEntrega(null);
@@ -435,7 +437,7 @@ export function TramiteDocumentosModal({
         open={open}
         onClose={onClose}
         title={`Documentos · ${referenceNumber}`}
-        icon={FileText}
+        icono="documento"
         size="xl"
       >
         {loading && (
@@ -466,16 +468,25 @@ export function TramiteDocumentosModal({
         {!loading && !error && docs.length > 0 && (
           <>
             <ul className="space-y-2" aria-label="Documentos del trámite">
-              {docs.map((d) => (
+              {/* Bug #14604 — los vigentes primero; las versiones anteriores al final, rotuladas. */}
+              {[
+                ...soloVigentes(docs).map((d) => ({ d, anterior: false })),
+                ...soloHistoricos(docs).map((d) => ({ d, anterior: true })),
+              ].map(({ d, anterior }) => (
                 <li
                   key={d.id}
                   className="flex items-center gap-3 rounded-xl border p-3"
                   style={{ borderColor: BORDER }}
                 >
-                  <FileText className="h-4 w-4 shrink-0" style={{ color: BLUE }} aria-hidden="true" />
+                  <Icono nombre="documento" className="h-4 w-4 shrink-0" style={{ color: BLUE }} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold text-foreground">
                       {documentLabel(d.tipo)}
+                      {anterior ? (
+                        <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          Versión anterior
+                        </span>
+                      ) : null}
                     </p>
                     <p className="truncate text-xs opacity-60">
                       {d.filename} · {formatFechaHora(d.uploadedAt)}
@@ -494,7 +505,7 @@ export function TramiteDocumentosModal({
                     aria-label={`Previsualizar ${documentLabel(d.tipo)}`}
                     title="Previsualizar"
                   >
-                    <Eye className="h-4 w-4" aria-hidden="true" />
+                    <Icono nombre="ojo" className="h-4 w-4" />
                   </button>
                   <button
                     type="button"
@@ -505,7 +516,7 @@ export function TramiteDocumentosModal({
                     aria-label={`Descargar ${documentLabel(d.tipo)}`}
                     title="Descargar"
                   >
-                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <Icono nombre="nube-bajar" className="h-4 w-4" />
                   </button>
                 </li>
               ))}
@@ -524,7 +535,7 @@ export function TramiteDocumentosModal({
                   onClick={() => void preview.downloadConsolidado()}
                   aria-label="Descargar todo · Expediente consolidado (PDF)"
                 >
-                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Icono nombre="nube-bajar" className="h-3.5 w-3.5" />
                   Descargar todo · Expediente consolidado (PDF)
                 </button>
               );

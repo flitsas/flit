@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using Flit.Tramites.Application.Storage;
+using Flit.Tramites.Application.Tests.UseCases.ProcedureInstances.Estados;
 using Flit.Tramites.Application.UseCases.ExternalAttachments;
+using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.ExternalSync;
 using Flit.Tramites.Domain.Repositories;
 using FluentAssertions;
@@ -24,7 +26,7 @@ public sealed class SubmitExternalAttachmentHandlerTests
     private readonly FakeStorage _storage = new();
     private readonly FakeMatrix _matrix = new();
 
-    private SubmitExternalAttachmentHandler Handler() => new(_repo, _storage, _matrix);
+    private SubmitExternalAttachmentHandler Handler(IConsolidadoRegeneracionQueue? queue = null) => new(_repo, _storage, _matrix, queue);
 
     private static ExternalAttachmentFile Archivo(byte[]? bytes = null, string mime = "application/pdf") =>
         new("recibo.pdf", mime, bytes ?? Pdf);
@@ -84,11 +86,114 @@ public sealed class SubmitExternalAttachmentHandlerTests
             .Receipt!.EnMatriz.Should().BeFalse("una casilla generada por el sistema no la completa el consumidor");
     }
 
+    [Fact]
+    public async Task Bug14660_Creado_ConAmbosConsolidados_InvalidaYEncolaWizardYMaestro()
+    {
+        _repo.Target = Target("asignado");
+        _repo.Existentes = new ConsolidadosExistentes(Wizard: true, Maestro: true);
+        _matrix.Codigos = ["liquidacion_impuesto"];
+        var cola = new RecordingRegeneracionQueue();
+
+        var result = await Handler(cola).HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(SubmitExternalAttachmentStatus.Created);
+        _repo.Invalidaciones.Should().Be(1);
+        cola.Solicitudes.Should().BeEquivalentTo(
+            [(Tenant, Tramite, TipoConsolidado.Wizard), (Tenant, Tramite, TipoConsolidado.Maestro)],
+            "el trámite ya está radicado: el OT mira el maestro, no solo el del wizard");
+    }
+
+    [Fact]
+    public async Task Bug14660_Creado_SoloConMaestro_EncolaSoloElMaestro()
+    {
+        _repo.Target = Target("entregado");
+        _repo.Existentes = new ConsolidadosExistentes(Wizard: false, Maestro: true);
+        var cola = new RecordingRegeneracionQueue();
+
+        await Handler(cola).HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
+
+        cola.Solicitudes.Should().ContainSingle().Which.Should().Be((Tenant, Tramite, TipoConsolidado.Maestro));
+    }
+
+    [Fact]
+    public async Task Bug14660_EnMatrizFalso_IgualInvalidaYEncola_PorqueElConsolidadoFusionaTodosLosAdjuntos()
+    {
+        _repo.Target = Target("asignado");
+        _repo.Existentes = new ConsolidadosExistentes(Wizard: true, Maestro: true);
+        _matrix.Codigos = [];
+        var cola = new RecordingRegeneracionQueue();
+
+        var result = await Handler(cola).HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
+
+        result.Receipt!.EnMatriz.Should().BeFalse();
+        _repo.Invalidaciones.Should().Be(1);
+        cola.Solicitudes.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Bug14660_SinConsolidadosPrevios_InvalidaPeroNoEncolaNada()
+    {
+        _repo.Target = Target("asignado");
+        var cola = new RecordingRegeneracionQueue();
+
+        await Handler(cola).HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
+
+        _repo.Invalidaciones.Should().Be(1);
+        cola.Solicitudes.Should().BeEmpty("no se crean consolidados que nadie pidió");
+    }
+
+    [Fact]
+    public async Task Bug14660_EstadoFinal_InvalidaPeroNoEncola()
+    {
+        _repo.Target = Target("aprobado");
+        _repo.Existentes = new ConsolidadosExistentes(Wizard: true, Maestro: true);
+        var cola = new RecordingRegeneracionQueue();
+
+        var result = await Handler(cola).HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(SubmitExternalAttachmentStatus.Created);
+        _repo.Invalidaciones.Should().Be(1);
+        cola.Solicitudes.Should().BeEmpty("la documentación de un trámite en estado final es definitiva");
+    }
+
+    [Fact]
+    public async Task Bug14660_ElIdempotente200NoInvalidaNiEncola()
+    {
+        var vigente = new ExternalAttachmentExisting(Guid.CreateVersion7(), "flito", Sha(Pdf), "fm-1");
+        _repo.Target = Target("asignado") with { Vigentes = [vigente] };
+        _repo.Existentes = new ConsolidadosExistentes(Wizard: true, Maestro: true);
+        _matrix.Codigos = ["liquidacion_impuesto"];
+        var cola = new RecordingRegeneracionQueue();
+
+        var result = await Handler(cola).HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(SubmitExternalAttachmentStatus.Unchanged);
+        _repo.Invalidaciones.Should().Be(0, "el 200 idempotente no cambia el expediente");
+        cola.Solicitudes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Bug14660_SinColaDeRegeneracionInyectada_NoLanzaYSigueArchivando()
+    {
+        _repo.Target = Target("asignado");
+        _matrix.Codigos = ["liquidacion_impuesto"];
+
+        var result = await Handler(queue: null).HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(SubmitExternalAttachmentStatus.Created);
+        _repo.Invalidaciones.Should().Be(1, "la invalidación transaccional no depende de la cola");
+    }
+
     [Theory]
+    [InlineData("borrador", false)]
+    [InlineData("preparado", false)]
     [InlineData("preasignacion", false)]
     [InlineData("asignado", false)]
+    [InlineData("entregado", false)]
+    [InlineData("aprobado", false)]
     [InlineData("rechazado", true)]
-    public async Task AC1_EnLosEstadosEditablesElComprobanteMarcaElImpuestoComoPagado(string estado, bool subsanacion)
+    [InlineData("rechazado", false)]
+    public async Task BUG14625_EnTodoEstadoAdmitidoElComprobanteMarcaElImpuestoComoPagado(string estado, bool subsanacion)
     {
         _repo.Target = Target(estado, subsanacion);
 
@@ -97,7 +202,7 @@ public sealed class SubmitExternalAttachmentHandlerTests
         result.Status.Should().Be(SubmitExternalAttachmentStatus.Created);
         result.Receipt!.PagadoMarcado.Should().BeTrue();
         _repo.Marcas.Should().Be(1);
-        _repo.Eventos.Should().Equal("reemplazar", "marcar", "confirmar");
+        _repo.Eventos.Should().Equal("reemplazar", "invalidar", "marcar", "confirmar");
     }
 
     [Fact]
@@ -114,34 +219,15 @@ public sealed class SubmitExternalAttachmentHandlerTests
         _repo.Marcas.Should().Be(1);
     }
 
-    [Fact]
-    public async Task AC2_EnEntregadoSeArchivaSinMarcarYLaRespuestaDiceFalseSiNoHabiaMarcaPrevia()
-    {
-        _repo.Target = Target("entregado");
-
-        var result = await Handler().HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
-
-        result.Status.Should().Be(SubmitExternalAttachmentStatus.Created);
-        result.Receipt!.PagadoMarcado.Should().BeFalse();
-        _repo.Escritos.Should().ContainSingle("el adjunto se archiva");
-        _repo.Marcas.Should().Be(0);
-    }
-
-    [Fact]
-    public async Task AC2_EnEntregadoConMarcaPreviaDeFlitoLaRespuestaDiceTrueSinEscribir()
-    {
-        _repo.Target = Target("entregado") with { PagadoMarcado = true };
-
-        var result = await Handler().HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
-
-        result.Receipt!.PagadoMarcado.Should().BeTrue("la marca ya existía y se lee, no se escribe");
-        _repo.Marcas.Should().Be(0);
-    }
-
     [Theory]
+    [InlineData("borrador", false)]
+    [InlineData("preparado", false)]
     [InlineData("preasignacion", false)]
     [InlineData("asignado", false)]
+    [InlineData("entregado", false)]
+    [InlineData("aprobado", false)]
     [InlineData("rechazado", true)]
+    [InlineData("rechazado", false)]
     public async Task ElIdempotente200PoneLaMarcaFaltanteSinTocarElAdjunto(string estado, bool subsanacion)
     {
         var vigente = new ExternalAttachmentExisting(Guid.CreateVersion7(), "flito", Sha(Pdf), "fm-1");
@@ -157,19 +243,6 @@ public sealed class SubmitExternalAttachmentHandlerTests
         _repo.Escritos.Should().BeEmpty("el adjunto no se toca");
         _repo.Retirados.Should().BeEmpty();
         _storage.Guardados.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ElIdempotente200EnEntregadoNoEscribeNada()
-    {
-        var vigente = new ExternalAttachmentExisting(Guid.CreateVersion7(), "flito", Sha(Pdf), "fm-1");
-        _repo.Target = Target("entregado") with { Vigentes = [vigente], PagadoMarcado = false };
-
-        var result = await Handler().HandleAsync(Tramite, "liquidacion_impuesto", Archivo(), TestContext.Current.CancellationToken);
-
-        result.Status.Should().Be(SubmitExternalAttachmentStatus.Unchanged);
-        result.Receipt!.PagadoMarcado.Should().BeFalse();
-        _repo.Marcas.Should().Be(0);
     }
 
     [Fact]
@@ -208,21 +281,29 @@ public sealed class SubmitExternalAttachmentHandlerTests
         ExternalAttachmentRules.IsProtectedFlitoMark(clave, fuente).Should().Be(protegida);
 
     [Theory]
+    [InlineData("borrador", false, true)]
+    [InlineData("preparado", false, true)]
     [InlineData("preasignacion", false, true)]
     [InlineData("asignado", false, true)]
+    [InlineData("entregado", false, true)]
+    [InlineData("aprobado", false, true)]
     [InlineData("rechazado", true, true)]
-    [InlineData("rechazado", false, false)]
-    [InlineData("entregado", false, false)]
-    [InlineData("borrador", false, false)]
-    public void MarksPaidSoloEnLosEstadosEditables(string estado, bool subsanacion, bool marca) =>
+    [InlineData("rechazado", false, true)]
+    [InlineData("anulado", false, false)]
+    [InlineData("revocado", false, false)]
+    public void BUG14625_MarksPaidEnTodoEstadoAdmitido(string estado, bool subsanacion, bool marca) =>
         ExternalAttachmentRules.MarksPaid(estado, subsanacion).Should().Be(marca);
 
     [Theory]
+    [InlineData("borrador", false)]
+    [InlineData("preparado", false)]
     [InlineData("preasignacion", false)]
     [InlineData("asignado", false)]
     [InlineData("entregado", false)]
+    [InlineData("aprobado", false)]
     [InlineData("rechazado", true)]
-    public async Task AC3_LosEstadosQueAceptanElEnvioArchivan(string estado, bool subsanacion)
+    [InlineData("rechazado", false)]
+    public async Task BUG14625_TodoEstadoSalvoAnuladoYRevocadoArchiva(string estado, bool subsanacion)
     {
         _repo.Target = Target(estado, subsanacion);
 
@@ -232,12 +313,9 @@ public sealed class SubmitExternalAttachmentHandlerTests
     }
 
     [Theory]
-    [InlineData("aprobado", false, true)]
     [InlineData("anulado", false, true)]
     [InlineData("revocado", false, true)]
-    [InlineData("borrador", false, false)]
-    [InlineData("preparado", false, false)]
-    [InlineData("rechazado", false, false)]
+    [InlineData("ANULADO", true, true)]
     public async Task AC3_EstadoNoPermitido409ConEstadoYTerminalSinArchivar(string estado, bool subsanacion, bool terminal)
     {
         _repo.Target = Target(estado, subsanacion);
@@ -423,15 +501,18 @@ public sealed class SubmitExternalAttachmentHandlerTests
     }
 
     [Theory]
-    [InlineData("aprobado", false, true)]
-    [InlineData("borrador", false, false)]
-    [InlineData("rechazado", true, false)]
-    public void LaReglaDeEstadoDistingueSiElTramiteVolveraAAceptar(string estado, bool subsanacion, bool terminal)
+    [InlineData("anulado", false, false, true)]
+    [InlineData("revocado", false, false, true)]
+    [InlineData("aprobado", false, true, false)]
+    [InlineData("borrador", false, true, false)]
+    [InlineData("rechazado", false, true, false)]
+    [InlineData("rechazado", true, true, false)]
+    public void BUG14625_LaReglaDeEstadoSoloRechazaAnuladoYRevocado(string estado, bool subsanacion, bool permitido, bool terminal)
     {
-        var (permitido, esTerminal) = ExternalAttachmentRules.EvaluateState(estado, subsanacion);
+        var (admitido, esTerminal) = ExternalAttachmentRules.EvaluateState(estado, subsanacion);
 
+        admitido.Should().Be(permitido);
         esTerminal.Should().Be(terminal);
-        permitido.Should().Be(estado == "rechazado");
     }
 
     private static ExternalAttachmentTarget Target(string estado, bool subsanacion = false) =>
@@ -454,6 +535,8 @@ public sealed class SubmitExternalAttachmentHandlerTests
         public Exception? FalloAlReemplazar { get; set; }
 
         public int Marcas { get; private set; }
+
+        public int Invalidaciones { get; private set; }
 
         public List<string> Eventos { get; } = [];
 
@@ -489,6 +572,15 @@ public sealed class SubmitExternalAttachmentHandlerTests
             Marcas++;
             Eventos.Add("marcar");
             return Task.CompletedTask;
+        }
+
+        public ConsolidadosExistentes Existentes { get; set; } = ConsolidadosExistentes.Ninguno;
+
+        public Task<ConsolidadosExistentes> InvalidateConsolidadosAsync(CancellationToken cancellationToken)
+        {
+            Invalidaciones++;
+            Eventos.Add("invalidar");
+            return Task.FromResult(Existentes);
         }
     }
 

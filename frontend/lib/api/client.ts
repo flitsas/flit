@@ -139,12 +139,12 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     // Se lee el cuerpo una sola vez y se adjunta al ApiError para que el caller pueda
     // reaccionar a errores con detalle (p. ej. el 409 del soft-delete con `procedureTypes`).
     const data = (await safeJson(response)) as
-      | { code?: string; error?: string; detail?: string; title?: string }
+      | { code?: string; reason?: string; error?: string; detail?: string; title?: string }
       | null;
     if (response.status === 401 && data?.code === "SESSION_EXPIRED") {
       // HU #10172 AC2 — sesión expirada: limpia el token y avisa al modal global.
       clearToken();
-      emitSessionExpired();
+      emitSessionExpired(typeof data.reason === "string" ? data.reason : undefined);
       // HU #13004 — con la sesión de la suite el aviso pide una sesión nueva al hub y la página se recarga: la llamada
       // queda esperando en vez de fallar, así ninguna pantalla pinta «Tu sesión expiró» un instante antes de recargar.
       if (isReauthenticating()) return waitForReload<T>();

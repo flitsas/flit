@@ -42,6 +42,10 @@ public static class Modulos
         services.AddScoped<Avisos.ServicioAvisos>();
         services.AddScoped<Avisos.FotoFotomulta>();
         services.AddScoped<Avisos.AdjuntosAviso>();
+        services.AddScoped<Avisos.ServicioEvidencia>();
+        services.AddScoped<Ocr.AsociacionDocumentos>();
+        services.AddScoped<Ocr.AsociacionEnSegundoPlano>();
+        services.AddSingleton<Ocr.ProcesadorAsociacionLote>();
         services.AddSingleton<Avisos.IDescargaFoto, Avisos.DescargaFotoHttp>();
         services.AddHttpClient(Avisos.DescargaFotoHttp.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(15))
             .ConfigurePrimaryHttpMessageHandler(Avisos.DescargaFotoHttp.Manejador);
@@ -63,10 +67,15 @@ public static class Modulos
         else
             services.AddScoped<Contraventor.IApiContratos, Contraventor.ApiContratosNoConectada>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, Contraventor.ReintentoContraventor>();
+        services.AddScoped<Trabajos.IEjecutorTrabajo, DerechosPeticion.EnvioAutomaticoDp>();
         services.AddScoped<Bandeja.ExportacionBandeja>();
 
         // Reportes (HU #13498).
         services.AddScoped<Reportes.ServicioReportes>();
+        services.AddScoped<Plataforma.RegistroEmpresaBajoDemanda>(); // HU #14778: registra la empresa al configurarla desde Trámites
+        services.AddScoped<Reportes.ServicioMetricasPorNit>(); // HU #14761 (ADR-0094): métricas por NIT para Trámites
+        services.AddScoped<Reportes.ServicioListadosPorNit>(); // HU #14758: listados de comparendos y resoluciones por NIT para Trámites
+        services.AddScoped<Reportes.IFuenteResolucionesPorNit, Reportes.ResolucionesPorNitDb>(); // HU #14761: resoluciones por NIT (modelo de la HU #14757)
         services.AddScoped<Trabajos.IEjecutorTrabajo, Reportes.ReportesAutomaticos>();
 
         // OCR (HUs #13469–#13471): Anthropic si hay llave; si no, el modo simulado (local, DEV sin llave).
@@ -165,6 +174,7 @@ public static class Modulos
             services.AddHostedService(sp => sp.GetRequiredService<Correo.DespachadorCorreos>());
             services.AddHostedService(sp => sp.GetRequiredService<DerechosPeticion.ProcesadorLotesDp>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorOcr>());
+            services.AddHostedService(sp => sp.GetRequiredService<Ocr.ProcesadorAsociacionLote>());
             services.AddHostedService(sp => sp.GetRequiredService<Ocr.EvaluadorPromptOcr>());
         }
         return services;

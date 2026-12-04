@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import { apiFetch } from "@/lib/api";
 import {
   contarFiltros,
@@ -20,7 +20,7 @@ import {
 } from "@/lib/filtros";
 import type { Nit, Organismo, Pagina } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
-import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
+import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, FECHA_CLS, INPUT_CLS, TEXTAREA_CLS, controlCls } from "@/components/ui/estilos";
 
 /** El menú agrupado por tema que aprobó Samuel (tanda 4 de la Epic #13779). */
 const GRUPOS: { titulo: string; campos: ClaveEtiqueta[] }[] = [
@@ -126,9 +126,9 @@ export function MenuFiltros({
         aria-controls={abierto ? id : undefined}
         className={controlCls(n > 0)}
       >
-        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden />
+        <Icono nombre="filtro" className="h-3.5 w-3.5" />
         {n > 0 ? `Filtros (${n})` : "Filtros"}
-        <ChevronDown className="h-3.5 w-3.5" aria-hidden />
+        <Icono nombre="abajo" className="h-3.5 w-3.5" />
       </button>
       {abierto && (
         <div
@@ -136,7 +136,7 @@ export function MenuFiltros({
           id={id}
           role="dialog"
           aria-label="Filtros de la bandeja"
-          className="absolute left-0 top-full z-40 mt-2 flex max-h-[min(34rem,calc(100dvh-19rem))] w-[24rem] max-w-[calc(100vw-2rem)] flex-col overflow-clip rounded-[var(--di-radius-modal)] bg-card text-foreground shadow-[var(--shadow-modal)]"
+          className="absolute left-0 top-full z-40 mt-2 flex max-h-[min(34rem,calc(100dvh-19rem))] w-[min(24rem,calc(100vw-2rem))] flex-col overflow-clip rounded-[var(--di-radius-modal)] bg-card text-foreground shadow-[var(--shadow-modal)]"
         >
           <div className="min-h-0 flex-1 overflow-y-auto p-3">
             {editando ? (
@@ -176,7 +176,7 @@ export function MenuFiltros({
                           <span className="block font-medium">{NOMBRE_CAMPO[clave]}</span>
                           {valor && <span className="block truncate text-[11px] font-semibold text-flit-brand-ink">{valor}</span>}
                         </span>
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden />
+                        <Icono nombre="derecha" className="h-3.5 w-3.5 shrink-0 opacity-50" />
                       </button>
                     );
                   })}
@@ -226,7 +226,7 @@ function EsNoEs({ campo, borrador, onCambio }: { campo: CampoNegable; borrador: 
 }
 
 function Casillas({ opciones, valores, onCambio }: { opciones: { valor: string; texto: string }[]; valores: string[]; onCambio: (v: string[]) => void }) {
-  if (opciones.length === 0) return <p className="px-2 py-1 text-xs opacity-60">Sin opciones</p>;
+  if (opciones.length === 0) return <p className="px-2 py-1 text-xs text-muted-foreground">Sin opciones</p>;
   return (
     <div className="flex flex-col">
       {opciones.map((o) => (
@@ -301,11 +301,11 @@ function Editor({
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted-foreground">
             Desde
-            <input type="date" className={INPUT_CLS} value={borrador[desde]} onChange={(e) => onCambio({ ...borrador, [desde]: e.target.value })} />
+            <input type="date" className={FECHA_CLS} value={borrador[desde]} onChange={(e) => onCambio({ ...borrador, [desde]: e.target.value })} />
           </label>
           <label className="flex flex-col gap-1 text-[11px] font-semibold text-muted-foreground">
             Hasta
-            <input type="date" className={INPUT_CLS} value={borrador[hasta]} onChange={(e) => onCambio({ ...borrador, [hasta]: e.target.value })} />
+            <input type="date" className={FECHA_CLS} value={borrador[hasta]} onChange={(e) => onCambio({ ...borrador, [hasta]: e.target.value })} />
           </label>
         </div>
       );
@@ -370,7 +370,7 @@ function EditorLista({ campo, borrador, onCambio }: { campo: "placas" | "numeros
           onCambio({ ...borrador, [campo]: leerLista(e.target.value) });
         }}
       />
-      <p className="mt-1 text-[11px] opacity-70">
+      <p className="mt-1 text-xs text-muted-foreground">
         {valores.length === 0
           ? "Escribe o pega desde Excel, uno por línea. Busca el valor completo."
           : `${valores.length} ${campo === "placas" ? (valores.length === 1 ? "placa" : "placas") : valores.length === 1 ? "número" : "números"}`}
@@ -389,7 +389,7 @@ function EditorNits({ borrador, onCambio, empresa, onNombres }: { borrador: Filt
       <EsNoEs campo="nits" borrador={borrador} onCambio={onCambio} />
       <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar NIT o titular…" aria-label="Buscar NIT" className={`${INPUT_CLS} mb-2`} />
       {nits.estado === "loading" ? (
-        <p className="px-2 py-1 text-xs opacity-60">Cargando…</p>
+        <p className="px-2 py-1 text-xs text-muted-foreground">Cargando…</p>
       ) : (
         <Casillas
           opciones={opciones.filter((o) => !t || o.texto.toLowerCase().includes(t))}

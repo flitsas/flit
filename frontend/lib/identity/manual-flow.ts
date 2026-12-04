@@ -11,8 +11,8 @@ export const MANUAL_ESTADO_META: Record<
   'manual_activo' | 'pendiente_revision_manual',
   { label: string; /** Etiqueta corta para las celdas angostas de las tablas; el detalle usa `label`. */ shortLabel: string; tone: StatusTone }
 > = {
-  manual_activo: { label: 'Esperando captura del cliente', shortLabel: 'Esperando captura', tone: 'info' },
-  pendiente_revision_manual: { label: 'Pendiente de revisión', shortLabel: 'Pendiente de revisión', tone: 'info' },
+  manual_activo: { label: 'Esperando captura del cliente', shortLabel: 'Por capturar', tone: 'info' },
+  pendiente_revision_manual: { label: 'Pendiente de revisión', shortLabel: 'Por revisar', tone: 'info' },
 };
 
 /** Vigencia de una identidad aprobada (espejo de `BiometricRules.VigenciaDias`). */
@@ -43,7 +43,7 @@ export function esFlujoManualActivo(v: Pick<BiometricValidation, 'provider' | 's
   return v.provider === 'manual' && v.status === 'manual_activo';
 }
 
-/** Validación manual RECHAZADA por el Super Admin: el cliente recibió un enlace nuevo de 24 h para repetir la captura. */
+/** Validación manual RECHAZADA por el Super Admin: el cliente recibió un enlace nuevo de 30 días para repetir la captura. */
 export function esRechazadoManual(v: Pick<BiometricValidation, 'provider' | 'status'>): boolean {
   return v.provider === 'manual' && v.status === 'rechazado';
 }
@@ -108,35 +108,6 @@ export function mensajeErrorFlujoManual(err: unknown, accion: AccionManual): str
   return accion === 'activar'
     ? 'No se pudo activar el flujo manual. Inténtalo de nuevo.'
     : 'No se pudo regenerar el enlace. Inténtalo de nuevo.';
-}
-
-/** ¿La fila del listado de manuales espera captura del cliente (y por tanto tiene un enlace que copiar)? */
-export function puedeCopiarEnlaceManual(estado: string): boolean {
-  return estado === 'manual_activo' || estado === 'rechazado';
-}
-
-export type MotivoCopiaEnlace = 'vencido' | 'no_disponible' | 'inactivo' | 'otro';
-
-/** Clasifica el fallo de «Copiar enlace» por `problem.code` (o `title`) del 409; el resto, por status HTTP. */
-export function motivoFalloCopiaEnlace(err: unknown): { motivo: MotivoCopiaEnlace; mensaje: string } {
-  const { status, problem } = (err ?? {}) as { status?: unknown; problem?: unknown };
-  const p = problem && typeof problem === 'object' ? (problem as { code?: unknown; title?: unknown }) : {};
-  const code = typeof p.code === 'string' ? p.code : typeof p.title === 'string' ? p.title : '';
-  if (status === 409) {
-    if (code === 'enlace_vencido') return { motivo: 'vencido', mensaje: 'El enlace venció.' };
-    if (code === 'enlace_no_disponible') {
-      return { motivo: 'no_disponible', mensaje: 'No se puede recuperar este enlace.' };
-    }
-    if (code === 'flujo_manual_no_activo') {
-      return { motivo: 'inactivo', mensaje: 'El flujo manual ya no está activo. Actualiza la lista.' };
-    }
-    return { motivo: 'otro', mensaje: 'La validación cambió de estado. Actualiza la lista.' };
-  }
-  if (status === 403) {
-    return { motivo: 'otro', mensaje: 'No tienes permiso para esta acción. Solo el Super Admin puede hacerla.' };
-  }
-  if (status === 404) return { motivo: 'otro', mensaje: 'No se encontró la validación. Actualiza la lista.' };
-  return { motivo: 'otro', mensaje: 'No se pudo obtener el enlace. Inténtalo de nuevo.' };
 }
 
 /**

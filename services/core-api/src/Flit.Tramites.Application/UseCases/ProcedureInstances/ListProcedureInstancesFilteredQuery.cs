@@ -329,20 +329,38 @@ public sealed class ListProcedureInstancesFilteredHandler(
         IReadOnlyDictionary<Guid, string> revocacionesActivas = await repo.GetRevocationBadgeStatusesAsync(
             instances.Select(i => i.Id).ToList(), ct) ?? EmptyNames;
 
+        // Marca «Quipux»: misma consulta en lote que el listado sin filtros.
+        IReadOnlyDictionary<Guid, QuipuxMarcaListado> quipuxEstados = await repo.GetQuipuxEstadosAsync(
+            instances.Select(i => i.Id).ToList(), ct)
+            ?? new Dictionary<Guid, QuipuxMarcaListado>();
+
         var exentas = await ListProcedureInstancesHandler
             .ResolverExentasAsync(instances, quipuxCanalReader, ct).ConfigureAwait(false);
 
+        // Radicados con la firma de baúl copiada al radicar: su baúl sale de la copia, no del baúl en vivo.
+        var baulPorTramite = await ListProcedureInstancesHandler
+            .ResolverBaulPorTramiteAsync(repo, instances, ct).ConfigureAwait(false);
+
         var items = instances
-            .Select(e => ListProcedureInstancesHandler.ToSummary(
-                e,
-                IdentityApprovalResolver.ApprovedPartiesFromKeys(
-                    e, identidadKeys, now, firmaBaul, protegidasKeys, salidas.TryGetValue(e.Id, out var salida) ? salida : null),
-                nombres.GetValueOrDefault(e.TenantId),
-                gestores.GetValueOrDefault(e.GestorEfectivoUserId),
-                firmaBaul,
-                conPrenda.Contains(e.Id),
-                revocacionesActivas.GetValueOrDefault(e.Id),
-                exentas.Contains(e.Id)))
+            .Select(e =>
+            {
+                var baulDeE = baulPorTramite.TryGetValue(e.Id, out var baulCopiado) ? baulCopiado : firmaBaul;
+                return ListProcedureInstancesHandler.ToSummary(
+                    e,
+                    IdentityApprovalResolver.ApprovedPartiesFromKeys(
+                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salida) ? salida : null),
+                    nombres.GetValueOrDefault(e.TenantId),
+                    gestores.GetValueOrDefault(e.GestorEfectivoUserId),
+                    baulDeE,
+                    conPrenda.Contains(e.Id),
+                    revocacionesActivas.GetValueOrDefault(e.Id),
+                    exentas.Contains(e.Id),
+                    // ADR-0053 — igual que el listado sin filtros: sin este set el desplegable de copropietarios
+                    // pintaba «Sin firma» aunque la identidad estuviera aprobada (Bug #14603).
+                    IdentityApprovalResolver.ApprovedActorsFromKeys(
+                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salidaActores) ? salidaActores : null),
+                    quipuxEstados.GetValueOrDefault(e.Id));
+            })
             .ToList();
 
         return items;

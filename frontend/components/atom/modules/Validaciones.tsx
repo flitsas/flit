@@ -1,5 +1,6 @@
 'use client';
 
+import { etiquetaKit } from '@flit/ui/StatusBadge';
 import {
   useCallback,
   useEffect,
@@ -8,25 +9,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {
-  AlertCircle,
-  AlertTriangle,
-  Bell,
-  CheckCircle2,
-  CalendarX,
-  ChevronDown,
-  Clock,
-  Copy,
-  ExternalLink,
-  ListTree,
-  Pencil,
-  RotateCcw,
-  ScanFace,
-  Send,
-  ShieldCheck,
-  X,
-  XCircle,
-} from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
+import { iconoComo } from "@flit/ui/iconoComo";
 import { ActionsMenu, type ActionsMenuItem } from '@/components/atom/ActionsMenu';
 import { ModuleTitle } from './ModuleTitle';
 import { SectionTabs } from '@/components/atom/SectionTabs';
@@ -39,6 +23,7 @@ export const IDENTIDAD_MODULE_TITLE = COPY.A17;
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
 import { ValidacionesFiltrosBar } from './ValidacionesFiltrosBar';
 import {
+  ESTADO_EN_CURSO,
   buildPersonApiFilters,
   describeIdentityFilter,
   hasActiveValidacionesFilters,
@@ -60,6 +45,7 @@ import {
 import { ColumnSelector } from '@/components/atom/ColumnSelector';
 import { SearchableSelect } from '@/components/atom/SearchableSelect';
 import { useUiPreferences } from '@/hooks/useUiPreferences';
+import { ColumnResizeHandle, useColumnWidths, type ColumnWidthsState } from '@/components/atom/ColumnResizeHandle';
 import { useNetworkScope } from '@/hooks/useNetworkScope';
 import { NetworkScopeSelector } from '@/components/operacion/NetworkScopeSelector';
 import { NetworkScopeBadge } from '@/components/operacion/NetworkScopeBadge';
@@ -70,6 +56,8 @@ import {
 } from '@/lib/tramites/network-scope';
 import { PersonIdentityDetailDrawer } from './PersonIdentityDetailDrawer';
 import { MANUAL_ESTADO_META, enlaceDetalleManual } from '@/lib/identity/manual-flow';
+import { FranjaEstados, type FranjaItem } from '@/components/operacion/FranjaEstados';
+import { ESTADO_CHIP_STYLES, ESTADO_ICONO, estadoAcentoVar } from '@/lib/tramites/estados';
 import { puedeGestionarIdentidad } from '@/lib/identity/permisos-modulo';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -113,12 +101,15 @@ import { ZONA_COLOMBIA, formatFechaHora } from '@/lib/format/date';
 import { useTamanoDePagina } from '@/components/atom/usePaginacion';
 import { buttonClass } from '@flit/ui/Button';
 import {
-  DIALOGO_FRANJA,
   DIALOGO_FRANJA_CIRCULO,
-  DIALOGO_FRANJA_TITULO,
   DIALOGO_PANEL,
-  DIALOGO_VELO,
 } from '@/components/operacion/dialogo-propio';
+import { MODAL_CABECERA_CLS, MODAL_TITULO_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
+import { IconoAviso } from "@flit/ui/IconoAviso";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
+
+const ICONO_VENCIDO = iconoComo("vencido");
+const ICONO_RUTA = iconoComo("ruta");
 /**
 
  * Módulo ÚNICO de Identidad: validaciones y prevalidaciones viven aquí (antes había una pantalla
@@ -149,8 +140,8 @@ const ESTADO_META: Record<BiometricEstado, { label: string; shortLabel?: string;
   aprobado: { label: 'Aprobado', tone: 'success' },
   rechazado: { label: 'Rechazado', tone: 'danger' },
   expirado: { label: 'Expirado', tone: 'neutral' },
-  pendiente_envio: { label: 'Pendiente de envío', tone: 'info' },
-  error_envio: { label: 'Error de envío', tone: 'danger' },
+  pendiente_envio: { label: 'Pendiente de envío', shortLabel: 'Por enviar', tone: 'info' },
+  error_envio: { label: 'Error de envío', shortLabel: 'Falló el envío', tone: 'danger' },
   ...MANUAL_ESTADO_META,
 };
 
@@ -193,17 +184,18 @@ function maskDoc(tipoDoc: string, documento: string): string {
  * (verde holgado, ámbar por vencer, rojo vencida) + etiqueta. La vigencia es de 30 días desde la
  * aprobación; el backend ya calcula los días (0 = vencida). Null cuando la validación no está aprobada.
  */
-function vigenciaBadge(dias: number | null): { label: string; color: string; bg: string } | null {
+function vigenciaBadge(dias: number | null): { label: string; color: string; bg: string; tono: 'danger' | 'warning' | 'success' } | null {
   if (dias == null) return null;
-  if (dias <= 0) return { label: 'Vencida', color: 'var(--badge-danger-fg)', bg: 'var(--badge-danger-bg)' };
+  if (dias <= 0) return { label: 'Vencida', color: 'var(--badge-danger-fg)', bg: 'var(--badge-danger-bg)', tono: 'danger' };
   if (dias <= 7) {
     return {
       label: `Por vencer (≤${dias} día${dias === 1 ? '' : 's'})`,
       color: 'var(--badge-warning-fg)',
       bg: 'var(--badge-warning-bg)',
+      tono: 'warning',
     };
   }
-  return { label: 'Vigente', color: 'var(--badge-success-fg)', bg: 'var(--badge-success-bg)' };
+  return { label: 'Vigente', color: 'var(--badge-success-fg)', bg: 'var(--badge-success-bg)', tono: 'success' };
 }
 
 /** Cadencia del auto-refresco en vivo de la grilla (fase 2). 15 s: fresco sin presionar el backend. */
@@ -224,7 +216,8 @@ const IDENTIDAD_COLUMNS = [
   { key: 'persona', label: 'Persona', width: 'minmax(0,1.25fr)' },
   { key: 'documento', label: 'Documento', width: 'minmax(0,1.1fr)' },
   { key: 'correo', label: 'Correo', width: 'minmax(0,1.2fr)' },
-  { key: 'estado', label: 'Estado', width: 'minmax(0,1.6fr)' },
+  // Peso 1.7 + chip compacto (text-xs): con `table-fixed` los estados largos van en una sola línea y caben sin montarse sobre Score.
+  { key: 'estado', label: 'Estado', width: 'minmax(0,1.7fr)' },
   { key: 'score', label: 'Score', width: 'minmax(0,0.6fr)' },
   { key: 'registro', label: 'Registro', width: 'minmax(0,1.1fr)' },
   { key: 'aprobacion', label: 'Aprobación', width: 'minmax(0,1fr)' },
@@ -235,6 +228,12 @@ type IdentidadColumnKey = (typeof IDENTIDAD_COLUMNS)[number]['key'] | 'compania'
 const IDENTIDAD_COLUMN_KEYS = IDENTIDAD_COLUMNS.map((c) => c.key);
 const COMPANIA_COLUMN = { key: 'compania', label: 'Compañía', width: 'minmax(0,1.4fr)' } as const;
 const ACCIONES_WIDTH = 'minmax(0,0.9fr)';
+/** HU #14741 — claves cuyo ancho puede guardarse: las del catálogo y la columna de compañía. */
+const IDENTIDAD_WIDTH_KEYS: readonly string[] = [...IDENTIDAD_COLUMN_KEYS, 'compania'];
+/** HU #14741 — piso (px) al ajustar el ancho de una columna con el tirador. */
+const IDENTIDAD_COL_MIN_PX = 80;
+/** HU #14741 — ancho de referencia (px) de una columna sin ajustar, solo para `aria-valuenow`. */
+const IDENTIDAD_COL_DEFAULT_PX = 140;
 
 /** HU #10944 (D10) — tope y cooldown de reenvíos, seguidos client-side (el contrato no los expone). */
 const MAX_REENVIOS = 3;
@@ -248,8 +247,8 @@ const ESTADOS_EN_VUELO: readonly BiometricEstado[] = ['enviado', 'en_proceso', '
 
 /**
  * ¿Hay un enlace de captura REALMENTE utilizable? Exige las tres condiciones: que exista, que la
- * validación siga en vuelo y que el enlace no haya vencido. Gobierna tanto la celda "Enlace" como la
- * disponibilidad de "Copiar enlace" / "Abrir captura".
+ * validación siga en vuelo y que el enlace no haya vencido. Gobierna la celda "Enlace" (Sí/No).
+ * Bug #14674: el enlace en sí nunca se pinta ni se copia en la UI; solo se indica si hay uno vigente.
  */
 function tieneEnlaceUtilizable(r: TenantBiometricValidation, now: number): boolean {
   if (!r.captureUrl || r.expired) return false;
@@ -302,7 +301,6 @@ interface PrefillNueva {
 /** Resultado de un reenvío (manual, automático al editar el correo, o por documento ya existente). */
 interface ResendResultState {
   email: string;
-  captureUrl?: string | null;
   queued?: boolean;
   resendCount: number;
   /** Por qué se reenvió sin crear nada (documento ya existente); ausente en el reenvío manual. */
@@ -524,6 +522,7 @@ function ValidacionesLista({
     row: TenantBiometricValidation;
     mode: 'resend' | 'retry';
   } | null>(null);
+  useBloqueoScroll(Boolean(confirmAction));
   const [resendSubmitting, setResendSubmitting] = useState(false);
   const [resendConfirmError, setResendConfirmError] = useState<string | null>(null);
   const [resendResult, setResendResult] = useState<ResendResultState | null>(null);
@@ -551,6 +550,8 @@ function ValidacionesLista({
   // Tamaño recordado en la sesión; se lee sin efecto (mismo patrón que Trámites).
   const [pageSize, recordarPageSize] = useTamanoDePagina(CLAVE_TABLA);
   const [total, setTotal] = useState(0);
+  // Total de personas SIN el filtro de estado: la franja no cambia sus cifras al pulsar una de ellas.
+  const [totalSinEstado, setTotalSinEstado] = useState(0);
   const pageRef = useRef(page);
   pageRef.current = page;
   const pageSizeRef = useRef(pageSize);
@@ -579,9 +580,19 @@ function ValidacionesLista({
     visible: visibleColumns,
     saving: savingColumns,
     setVisible: setVisibleColumns,
+    order: columnOrder,
+    setOrder: setColumnOrder,
+    reset: resetColumns,
+    widths: savedWidths,
+    setWidth: setSavedWidth,
+    resetWidth: resetSavedWidth,
   } = useUiPreferences('identidad.columns', IDENTIDAD_COLUMN_KEYS, { catalog: IDENTIDAD_COLUMN_KEYS });
+  // HU #14741 — anchos que el usuario fijó arrastrando el borde de la cabecera (compañía incluida).
+  const columnWidths = useColumnWidths(savedWidths, IDENTIDAD_WIDTH_KEYS, setSavedWidth, resetSavedWidth);
   const tableColumns = useMemo<IdentidadColumnKey[]>(() => {
-    const elegidas = IDENTIDAD_COLUMN_KEYS.filter((k) => visibleColumns.includes(k));
+    const elegidas = visibleColumns.filter((k): k is IdentidadColumnKey =>
+      (IDENTIDAD_COLUMN_KEYS as readonly string[]).includes(k),
+    );
     return showCompanyColumn ? ['compania', ...elegidas] : elegidas;
   }, [visibleColumns, showCompanyColumn]);
 
@@ -605,13 +616,21 @@ function ValidacionesLista({
           pageSize: pageSizeRef.current,
         };
         // HU #12709 — en «Toda la red» o una hija, las rutas de red (el alcance lo decide el servidor).
-        const res = networkRef.current.active
-          ? await tramitesClient.listNetworkIdentityPersons(filtros, networkRef.current.child)
-          : await tramitesClient.listTenantBiometricPersons(filtros, listTenantRef.current);
+        const pedir = (f: typeof filtros) =>
+          networkRef.current.active
+            ? tramitesClient.listNetworkIdentityPersons(f, networkRef.current.child)
+            : tramitesClient.listTenantBiometricPersons(f, listTenantRef.current);
+        // Las cifras de la franja salen del conjunto SIN el filtro de estado (como en Trámites): al pulsar
+        // «Aprobadas» las demás no se ponen en cero. Solo hace falta una segunda consulta (de una fila) si hay estado.
+        const [res, sinEstado] = await Promise.all([
+          pedir(filtros),
+          filtros.status ? pedir({ ...filtros, status: undefined, page: 1, pageSize: 1 }) : Promise.resolve(null),
+        ]);
         if (reqId !== reqIdRef.current) return;
         setPersons(res.persons);
-        setStats(res.stats);
+        setStats((sinEstado ?? res).stats);
         setTotal(res.total);
+        setTotalSinEstado((sinEstado ?? res).total);
         setError(() => null);
         setLastUpdatedAt(new Date());
       } catch (err) {
@@ -925,7 +944,6 @@ function ValidacionesLista({
         : `Ya existía una validación para este documento en este tenant con ese mismo correo: no se creó una nueva ni se modificó nada, solo se reenvió el enlace.`;
     setResendResult({
       email: info.email,
-      captureUrl: info.captureUrl,
       queued: info.queued,
       resendCount: nextCount,
       notice,
@@ -970,7 +988,6 @@ function ValidacionesLista({
       const nextCount = (resendMeta[row.id]?.count ?? 0) + 1;
       setResendResult({
         email: result.validation.email,
-        captureUrl: result.captureUrl,
         resendCount: nextCount,
       });
       setLiveMessage(`Datos actualizados. Validación reenviada a ${result.validation.email}.`);
@@ -991,7 +1008,6 @@ function ValidacionesLista({
     bumpResendMeta(row.id);
     setResendResult({
       email: result.validation.email,
-      captureUrl: result.captureUrl,
       queued: result.queued,
       resendCount: nextCount,
     });
@@ -1110,7 +1126,7 @@ function ValidacionesLista({
     ) : null;
 
   return (
-    <div className="app-bg min-h-screen px-6 pt-6 pb-10 flex flex-col gap-4 text-foreground">
+    <div className="app-bg px-6 pt-6 pb-10 flex flex-col gap-4 text-foreground">
       {/* Anuncios para lector de pantalla del resultado de crear/editar/reenviar (WCAG 2.1 AA) */}
       <div className="sr-only" role="status" aria-live="polite">
         {liveMessage}
@@ -1129,7 +1145,7 @@ function ValidacionesLista({
               aria-busy={stuckLoading}
               className="relative grid h-7 w-7 place-items-center rounded-lg border border-border bg-card transition hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
             >
-              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+              <Icono nombre="campana" className="h-3.5 w-3.5" />
               {!stuckLoading && stuck && stuck.total > 0 ? (
                 <span
                   className="absolute -right-1.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white bg-flit-alert"
@@ -1151,7 +1167,21 @@ function ValidacionesLista({
 
       <div className="relative flex flex-col items-stretch gap-4 sm:flex-row">
         <div className="min-w-0 flex-1">
-          <StatsCards stats={stats} totalPersonas={total} loading={initialLoading} />
+          <FranjaIdentidad
+            stats={stats}
+            totalPersonas={totalSinEstado}
+            loading={initialLoading}
+            estadoAplicado={appliedCondiciones.find((c) => c.fieldId === 'status')?.values[0] ?? ''}
+            onElegir={(estado) => {
+              const sinEstado = appliedCondiciones.filter((c) => c.fieldId !== 'status');
+              const next: IdentityFilterCondition[] = estado
+                ? [...sinEstado, { fieldId: 'status', values: [estado] }]
+                : sinEstado;
+              setAppliedCondiciones(next);
+              setDraftCondiciones(next);
+              setPage(1);
+            }}
+          />
         </div>
         <button
           type="button"
@@ -1194,6 +1224,9 @@ function ValidacionesLista({
               columns={IDENTIDAD_COLUMNS.map(({ key, label }) => ({ key, label }))}
               visible={visibleColumns}
               onChange={setVisibleColumns}
+              order={columnOrder}
+              onReorder={setColumnOrder}
+              onReset={resetColumns}
               disabled={savingColumns}
               buttonClassName={controlCls(visibleColumns.length < IDENTIDAD_COLUMN_KEYS.length)}
             />
@@ -1245,7 +1278,7 @@ function ValidacionesLista({
           role="alert"
           aria-live="polite"
         >
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <IconoAviso tipo="error" className="h-4 w-4 shrink-0 mt-0.5" />
           <div className="space-y-2">
             <p className="font-semibold">No se pudieron cargar las validaciones.</p>
             <p className="opacity-80">{error}</p>
@@ -1268,7 +1301,7 @@ function ValidacionesLista({
           className="flex-1 min-h-0 grid place-items-center rounded-2xl border"
         >
           <div className="text-center max-w-md px-6 py-10">
-            <ScanFace className="mx-auto h-10 w-10 opacity-30" aria-hidden="true" />
+            <Icono nombre="biometria" className="mx-auto h-10 w-10 opacity-30" />
             {filtersActive ? (
               // AC2 — hubo respuesta vacía CON filtros activos: no es el estado inicial sin datos.
               <>
@@ -1304,6 +1337,7 @@ function ValidacionesLista({
           <PersonasTable
             rows={persons}
             columns={tableColumns}
+            columnWidths={columnWidths}
             esSoloConsulta={esSoloConsulta}
             companyLabel={companyLabel}
             now={nowTick}
@@ -1430,15 +1464,16 @@ function ValidacionesLista({
       {/* Confirmación de envío (HU #10944, AC2): reenvío standalone o reintento de trámite */}
       {confirmAction && (
         <div
-          className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${DIALOGO_VELO}`}
+          className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${MODAL_VELO_CLS}`}
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="val-resend-confirm-title"
         >
           <div className={`${DIALOGO_PANEL} w-full max-w-sm`}>
-            <div className={DIALOGO_FRANJA}>
+            <div className={MODAL_CABECERA_CLS}>
               <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-              <h2 id="val-resend-confirm-title" className={DIALOGO_FRANJA_TITULO}>
+              <Icono nombre="radicacion" disco size={52} />
+              <h2 id="val-resend-confirm-title" className={MODAL_TITULO_CLS}>
                 Reenviar validación
               </h2>
             </div>
@@ -1493,7 +1528,6 @@ function ValidacionesLista({
       {resendResult && (
         <PrevalidacionResendResultPanel
           email={resendResult.email}
-          captureUrl={resendResult.captureUrl}
           queued={resendResult.queued}
           resendCount={resendResult.resendCount}
           notice={resendResult.notice}
@@ -1545,17 +1579,19 @@ function CompanyPickerDialog({
   onPick: (tenantId: string) => void;
 }) {
   const [elegida, setElegida] = useState('');
+  useBloqueoScroll(true);
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${DIALOGO_VELO}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${MODAL_VELO_CLS}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="val-pick-company-title"
     >
       <div className={`${DIALOGO_PANEL} w-full max-w-md`}>
-        <div className={DIALOGO_FRANJA}>
+        <div className={MODAL_CABECERA_CLS}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-          <h2 id="val-pick-company-title" className={DIALOGO_FRANJA_TITULO}>
+          <Icono nombre="empresas" disco size={52} />
+          <h2 id="val-pick-company-title" className={MODAL_TITULO_CLS}>
             ¿Para qué compañía es la prevalidación?
           </h2>
         </div>
@@ -1607,8 +1643,7 @@ function LiveIndicator({ at }: { at: Date | null }) {
     : null;
   return (
     <span
-      className="inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold shrink-0"
-      style={{ background: 'var(--badge-success-bg)', color: 'var(--badge-success-fg)' }}
+      {...etiquetaKit('success', { className: 'shrink-0' })}
       title={time ? `La lista se actualiza automáticamente · ${time}` : 'La lista se actualiza automáticamente'}
     >
       <span className="relative flex h-2 w-2" aria-hidden="true">
@@ -1703,9 +1738,10 @@ function StuckIncidenciasDialog({
   onClose: () => void;
 }) {
   const total = stuck?.total ?? 0;
+  useBloqueoScroll(true);
   return (
     <div
-      className={`fixed inset-0 z-50 grid place-items-center p-6 ${DIALOGO_VELO}`}
+      className={`fixed inset-0 z-50 grid place-items-center p-6 ${MODAL_VELO_CLS}`}
       role="presentation"
       onClick={onClose}
     >
@@ -1713,7 +1749,7 @@ function StuckIncidenciasDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="incidencias-title"
-        className={`${DIALOGO_PANEL} flex max-h-[88vh] w-full max-w-5xl flex-col`}
+        className={`${DIALOGO_PANEL} flex max-h-[88dvh] w-full max-w-5xl flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* La X sigue primera en el orden de foco; se pinta sobre la franja, arriba a la derecha. */}
@@ -1723,15 +1759,16 @@ function StuckIncidenciasDialog({
           aria-label="Cerrar"
           className="absolute right-4 top-3 z-[2] grid h-10 w-10 place-items-center rounded-full bg-[color-mix(in_srgb,var(--di-on-accent)_18%,transparent)] text-[color:var(--di-on-accent)] transition hover:bg-[color-mix(in_srgb,var(--di-on-accent)_30%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--di-on-accent)] sm:right-5 sm:top-4"
         >
-          <X className="h-5 w-5" aria-hidden="true" />
+          <Icono nombre="cerrar" className="h-5 w-5" />
         </button>
-        <div className={`${DIALOGO_FRANJA} pr-16`}>
+        <div className={`${MODAL_CABECERA_CLS}`}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-          <h2 id="incidencias-title" className={DIALOGO_FRANJA_TITULO}>
+          <Icono nombre="alerta" disco size={52} />
+          <h2 id="incidencias-title" className={MODAL_TITULO_CLS}>
             Gestión de incidencias en validaciones
           </h2>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-[13px] leading-snug opacity-70">
@@ -1852,7 +1889,7 @@ function StuckEventsBanner({
             el encadenamiento de firma/FUR. Reencólalas para que el sistema las procese de nuevo.
           </p>
           ) : null}
-          <ul className="mt-2 max-h-[40vh] space-y-3 overflow-y-auto pr-1" aria-label="Eventos atascados agrupados por persona">
+          <ul className="mt-2 max-h-[40dvh] space-y-3 overflow-y-auto overscroll-contain pr-1" aria-label="Eventos atascados agrupados por persona">
             {groups.map((group) => {
               const open = openKeys.has(group.key);
               const panelId = `stuck-group-${group.key}`;
@@ -1873,16 +1910,12 @@ function StuckEventsBanner({
                     </span>
                     <span className="flex items-center gap-2">
                       <span
-                        className="rounded-full px-2.5 py-1 text-xs font-semibold"
-                        style={{ background: 'var(--badge-pending-bg)', color: 'var(--badge-pending-fg)' }}
+                        {...etiquetaKit({ c: 'var(--badge-pending-border)', ct: 'var(--badge-pending-fg)' })}
                       >
                         {group.events.length} evento{group.events.length === 1 ? '' : 's'} pendiente
                         {group.events.length === 1 ? '' : 's'}
                       </span>
-                    <ChevronDown
-                      className={`h-4 w-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
-                      aria-hidden="true"
-                    />
+                    <Icono nombre="abajo" className={`h-4 w-4 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
                     </span>
                   </button>
                   {open && (
@@ -1924,7 +1957,7 @@ function StuckEventsBanner({
       aria-label="Validaciones de identidad atascadas"
     >
       <div className="flex items-center gap-2">
-        <AlertTriangle className="h-4 w-4 shrink-0" style={{ color: 'var(--badge-warning-fg)' }} aria-hidden="true" />
+        <Icono nombre="alerta" className="h-4 w-4 shrink-0" style={{ color: 'var(--badge-warning-fg)' }} />
         <button
           type="button"
           onClick={() => setOpenPanel((v) => !v)}
@@ -1937,10 +1970,7 @@ function StuckEventsBanner({
             {stuck.total} validación{stuck.total === 1 ? '' : 'es'} de identidad atascada
             {stuck.total === 1 ? '' : 's'}
           </span>
-          <ChevronDown
-            className={`h-3.5 w-3.5 shrink-0 transition-transform ${openPanel ? 'rotate-180' : ''}`}
-            aria-hidden="true"
-          />
+          <Icono nombre="abajo" className={`h-3.5 w-3.5 shrink-0 transition-transform ${openPanel ? 'rotate-180' : ''}`} />
         </button>
         {stuck.total > 1 && (
           <button
@@ -1951,7 +1981,7 @@ function StuckEventsBanner({
             style={{ borderColor: 'var(--badge-warning-border)', color: 'var(--badge-warning-fg)' }}
             aria-label="Reintentar todas las validaciones atascadas"
           >
-            <RotateCcw className={`h-3 w-3 ${requeuingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <Icono nombre="reintento" className={`h-3 w-3 ${requeuingAll ? 'animate-spin' : ''}`} />
             {requeuingAll ? 'Reencolando…' : 'Reintentar todos'}
           </button>
         )}
@@ -1984,8 +2014,7 @@ function StuckRow({
     >
       <span className="min-w-0 truncate">
         <span
-          className="mr-1.5 inline-block rounded px-1.5 py-px text-[10px] font-semibold align-middle"
-          style={{ background: 'var(--badge-warning-bg)', color: 'var(--badge-warning-fg)' }}
+          {...etiquetaKit('warning', { className: 'mr-1.5 align-middle' })}
         >
           {kindLabel}
         </span>
@@ -2004,7 +2033,7 @@ function StuckRow({
         className="flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 font-semibold text-white bg-flit-alert disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
         aria-label={`Reintentar la validación de ${event.name ?? 'persona no disponible'}`}
       >
-        <RotateCcw className={`h-3 w-3 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
+        <Icono nombre="reintento" className={`h-3 w-3 ${busy ? 'animate-spin' : ''}`} />
         {busy ? 'Reencolando…' : 'Reintentar'}
       </button>
     </li>
@@ -2012,50 +2041,107 @@ function StuckRow({
 }
 
 /**
- * KPIs reales por estado. En carga muestra placeholders accesibles.
- *
- * El primer contador es de PERSONAS, no de validaciones: es el `total` del endpoint agrupado, el mismo
- * que cuenta el toolbar y el que cuadra con las filas de la grilla (una por documento). Los otros tres
- * siguen siendo conteos de validaciones — una misma persona puede tener una rechazada y otra aprobada.
+ * Franja de Identidad con el embudo del kit (la misma de Trámites, `FranjaEstados`): el disco de cada estado, el nombre
+ * y la cifra. Pulsar Aprobadas, En proceso o Rechazadas filtra la lista por ese estado (y otra vez lo quita); «Total
+ * personas» quita el filtro. «En proceso» filtra enviado + en_proceso, que es lo que suma su cifra. Las cifras son
+ * PERSONAS (estado de la validación más reciente) y no cambian al filtrar por estado.
  */
-function StatsCards({
+const FRANJA_IDENTIDAD: readonly {
+  clave: string;
+  /** Valor del filtro de estado ('' = quitar el filtro). */
+  estado: string;
+  label: string;
+  icono: string;
+  estilo: { bg: string; color: string };
+  acento: string;
+}[] = [
+  {
+    clave: 'total',
+    estado: '',
+    label: 'Total personas',
+    icono: '/assets/kit/modulo/identidad.svg',
+    estilo: ESTADO_CHIP_STYLES.preparado,
+    acento: estadoAcentoVar('preparado'),
+  },
+  {
+    clave: 'aprobado',
+    estado: 'aprobado',
+    label: 'Aprobadas',
+    icono: ESTADO_ICONO.aprobado,
+    estilo: ESTADO_CHIP_STYLES.aprobado,
+    acento: estadoAcentoVar('aprobado'),
+  },
+  {
+    clave: 'en_proceso',
+    estado: ESTADO_EN_CURSO,
+    label: 'En proceso',
+    icono: '/assets/kit/estado-pendiente.svg',
+    estilo: ESTADO_CHIP_STYLES.subsanacion,
+    acento: estadoAcentoVar('subsanacion'),
+  },
+  {
+    clave: 'rechazado',
+    estado: 'rechazado',
+    label: 'Rechazadas',
+    icono: ESTADO_ICONO.rechazado,
+    estilo: ESTADO_CHIP_STYLES.rechazado,
+    acento: estadoAcentoVar('rechazado'),
+  },
+];
+
+function FranjaIdentidad({
   stats,
   totalPersonas,
   loading,
+  estadoAplicado,
+  onElegir,
 }: {
   stats: BiometricValidationStats | null;
   totalPersonas: number;
   loading: boolean;
+  /** Valor del filtro de estado aplicado ('' = ninguno). */
+  estadoAplicado: string;
+  onElegir: (estado: string) => void;
 }) {
-  const cards = [
-    { l: 'Total personas', v: totalPersonas, i: ShieldCheck, c: 'var(--badge-info-fg)', b: 'var(--badge-info-bg)' },
-    { l: 'Aprobadas', v: stats?.aprobadas, i: CheckCircle2, c: 'var(--badge-success-fg)', b: 'var(--badge-success-bg)' },
-    { l: 'En proceso', v: stats?.enProceso, i: Clock, c: 'var(--badge-warning-fg)', b: 'var(--badge-warning-bg)' },
-    { l: 'Rechazadas', v: stats?.rechazadas, i: XCircle, c: 'var(--badge-danger-fg)', b: 'var(--badge-danger-bg)' },
-  ];
+  const cifra = (clave: string): number | null => {
+    if (loading) return null;
+    switch (clave) {
+      case 'total':
+        return totalPersonas;
+      case 'aprobado':
+        return stats?.aprobadas ?? 0;
+      case 'en_proceso':
+        return stats?.enProceso ?? 0;
+      default:
+        return stats?.rechazadas ?? 0;
+    }
+  };
+  const items: FranjaItem[] = FRANJA_IDENTIDAD.map((f) => {
+    const n = cifra(f.clave);
+    return {
+      key: f.clave,
+      label: f.label,
+      icon: f.icono,
+      count: n,
+      ariaLabel:
+        f.clave === 'total'
+          ? `Total personas: ${n ?? 0}. Quitar el filtro de estado`
+          : `${f.label}: ${n ?? 0} persona${n === 1 ? '' : 's'}. Filtrar la lista`,
+      activeBg: f.estilo.bg,
+      activeColor: f.estilo.color,
+      acento: f.acento,
+    };
+  });
+  // Solo se resalta la cifra que corresponde al filtro de estado aplicado (uno puesto desde «+ Filtro» que no
+  // está en la franja, como Expirado, no resalta ninguna).
+  const seleccionada = FRANJA_IDENTIDAD.find((f) => f.estado && f.estado === estadoAplicado)?.clave ?? '';
   return (
-    <div
-      className="grid grid-cols-2 divide-x divide-border rounded-2xl border border-border bg-card shadow-sm sm:grid-cols-4 shrink-0"
-    >
-      {cards.map((k) => {
-        const Icon = k.i;
-        return (
-          <div key={k.l} className="flex flex-col items-center justify-center gap-1 px-3 py-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full" style={{ background: k.b }}>
-              <Icon className="h-3.5 w-3.5" style={{ color: k.c }} aria-hidden="true" />
-            </span>
-            <p className="w-full truncate text-center text-xs font-medium opacity-70">{k.l}</p>
-            {loading ? (
-              <div className="h-6 w-12 animate-pulse rounded bg-secondary" aria-hidden="true" />
-            ) : (
-              <p className="text-lg font-bold leading-none" style={{ color: k.c }}>
-                {k.v ?? 0}
-              </p>
-            )}
-          </div>
-        );
-      })}
-    </div>
+    <FranjaEstados
+      items={items}
+      selected={seleccionada}
+      onSelect={(clave) => onElegir(FRANJA_IDENTIDAD.find((f) => f.clave === clave)?.estado ?? '')}
+      ariaLabel="Personas por estado de identidad"
+    />
   );
 }
 
@@ -2064,7 +2150,10 @@ function StatsCards({
  * Bug #13055 — antes eran `fr` de una grilla de div; con `table-fixed` se conservan las proporciones y
  * el contenido puede truncarse dentro de cada celda.
  */
-function anchosColumnas(columns: readonly IdentidadColumnKey[]): string[] {
+function anchosColumnas(
+  columns: readonly IdentidadColumnKey[],
+  widths: Readonly<Record<string, number>> = {},
+): string[] {
   const fr = (w: string) => Number(/([\d.]+)fr/.exec(w)?.[1] ?? 1);
   const pesos = [
     ...columns.map((key) =>
@@ -2072,8 +2161,17 @@ function anchosColumnas(columns: readonly IdentidadColumnKey[]): string[] {
     ),
     fr(ACCIONES_WIDTH),
   ];
-  const total = pesos.reduce((a, b) => a + b, 0);
-  return pesos.map((w) => `${((w / total) * 100).toFixed(2)}%`);
+  // HU #14741 — una columna con ancho propio es de ancho exacto; el resto se reparte lo que queda.
+  const propios = columns.map((key) => widths[key]);
+  const pxFijos = propios.reduce<number>((sum, w) => sum + (w ?? 0), 0);
+  const totalFlex = pesos.reduce((sum, w, i) => sum + (propios[i] ? 0 : w), 0);
+  return pesos.map((w, i) => {
+    if (propios[i]) return `${propios[i]}px`;
+    const percent = (w / totalFlex) * 100;
+    return pxFijos > 0
+      ? `calc(${percent.toFixed(4)}% - ${((percent / 100) * pxFijos).toFixed(2)}px)`
+      : `${percent.toFixed(2)}%`;
+  });
 }
 
 function columnLabel(key: IdentidadColumnKey): string {
@@ -2093,6 +2191,7 @@ type CompanyLabelFn = (
 function PersonasTable({
   rows,
   columns,
+  columnWidths,
   esSoloConsulta,
   companyLabel,
   now,
@@ -2109,6 +2208,8 @@ function PersonasTable({
 }: {
   rows: TenantBiometricPerson[];
   columns: readonly IdentidadColumnKey[];
+  /** HU #14741 — anchos ajustables por columna. */
+  columnWidths: ColumnWidthsState;
   /** HU #12709 — ¿la fila de esta compañía es de solo consulta (hija vista por la cabeza)? */
   esSoloConsulta: (tenantId: string | undefined) => boolean;
   companyLabel: CompanyLabelFn;
@@ -2168,6 +2269,7 @@ function PersonasTable({
     <ValidacionesTable
       rows={mapped}
       columns={columns}
+      columnWidths={columnWidths}
       esSoloConsulta={esSoloConsulta}
       companyLabel={companyLabel}
       now={now}
@@ -2195,6 +2297,7 @@ function PersonasTable({
 function ValidacionesTable({
   rows,
   columns,
+  columnWidths,
   esSoloConsulta,
   companyLabel,
   now,
@@ -2212,6 +2315,7 @@ function ValidacionesTable({
 }: {
   rows: TenantBiometricValidation[];
   columns: readonly IdentidadColumnKey[];
+  columnWidths: ColumnWidthsState;
   esSoloConsulta: (tenantId: string | undefined) => boolean;
   companyLabel: CompanyLabelFn;
   now: number;
@@ -2228,9 +2332,11 @@ function ValidacionesTable({
   canVencer: boolean;
   onVencerClick: (row: TenantBiometricValidation) => void;
 }) {
-  const anchos = anchosColumnas(columns);
+  const anchos = anchosColumnas(columns, columnWidths.widths);
   // Ancho mínimo proporcional a las columnas visibles: con pocas no fuerza scroll horizontal.
-  const minWidth = Math.max(640, 100 * (columns.length + 1));
+  const propiosPx = columns.reduce((sum, key) => sum + (columnWidths.widths[key] ?? 0), 0);
+  const sinAjustar = columns.filter((key) => !columnWidths.widths[key]).length + 1;
+  const minWidth = Math.max(640, propiosPx + 100 * sinAjustar);
   return (
     <div className="overflow-x-auto shrink-0">
       {/* Bug #13055 — tabla homologada con el modelo de trámites: `<table>` semántica (antes grilla de
@@ -2253,16 +2359,29 @@ function ValidacionesTable({
         </colgroup>
         <thead>
           <tr>
-            {[...columns.map((key) => columnLabel(key)), 'Acciones'].map((label, i, arr) => (
-              <th
-                key={label}
-                scope="col"
-                className={`${TABLA_HEADER_CELL_CLS} ${i === 0 ? 'rounded-l-xl' : ''} ${i === arr.length - 1 ? 'rounded-r-xl' : ''}`}
-                style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
-              >
-                {label}
-              </th>
-            ))}
+            {[...columns.map((key) => columnLabel(key)), 'Acciones'].map((label, i, arr) => {
+              const key = columns[i];
+              return (
+                <th
+                  key={label}
+                  scope="col"
+                  className={`${TABLA_HEADER_CELL_CLS} ${i === 0 ? 'rounded-l-xl' : ''} ${i === arr.length - 1 ? 'rounded-r-xl' : ''}`}
+                  style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
+                >
+                  {label}
+                  {key ? (
+                    <ColumnResizeHandle
+                      label={label}
+                      width={columnWidths.widths[key] ?? IDENTIDAD_COL_DEFAULT_PX}
+                      min={IDENTIDAD_COL_MIN_PX}
+                      onPreview={(px) => columnWidths.preview(key, px)}
+                      onCommit={(px) => columnWidths.commit(key, px)}
+                      onReset={() => columnWidths.reset(key)}
+                    />
+                  ) : null}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -2330,7 +2449,6 @@ function ValidacionRow({
   canVencer: boolean;
   onVencerClick: (row: TenantBiometricValidation) => void;
 }) {
-  const [copied, setCopied] = useState(false);
   // Estado EFECTIVO: una validación no aprobada con el enlace vencido se lee "Expirado" aunque el
   // backend la conserve como enviada o en proceso (`expired` ya aplica esa regla). Los KPIs cuentan
   // por este mismo criterio: si la fila y el contador usaran estados distintos, no cuadrarían.
@@ -2349,23 +2467,16 @@ function ValidacionRow({
   // Un rechazo con intentos AGOTADOS (intentos >= maxIntentos) es legítimo; uno con intentos DISPONIBLES
   // es el rechazo prematuro del Bug #11503 (congelaba en `rechazado` al primer intento fallido). La
   // distinción tiene que leerse por TEXTO (WCAG 2.1 AA), no solo por color: cambia label + tone.
-  const intentosAgotados = intentosInfo != null && intentosInfo.intentos >= intentosInfo.maxIntentos;
-  const esRechazoPrematuro = estado === 'rechazado' && intentosInfo != null && !intentosAgotados;
   let badgeLabel: string = meta.label;
   // Etiqueta de la CELDA: corta para los estados largos (el texto completo queda en title/aria-label y en
-  // el detalle «Ver proceso»). El badge además se parte en líneas si aun así no cupiera en la columna.
+  // el detalle «Ver proceso»). El chip va siempre en una sola línea: un texto partido lo empujaba hacia abajo.
   let badgeCelda: string = meta.shortLabel ?? meta.label;
   let badgeTone: StatusTone = meta.tone;
+  // Un rechazo que llega a la lista es final: se rotula solo «Rechazado». Las columnas muestran rondas, no intentos del enlace.
   if (estado === 'rechazado' && intentosInfo != null) {
-    if (intentosAgotados) {
-      badgeLabel = 'Rechazado (intentos agotados)';
-      badgeCelda = badgeLabel;
-      badgeTone = 'danger';
-    } else {
-      badgeLabel = 'Rechazado (intentos disponibles)';
-      badgeCelda = badgeLabel;
-      badgeTone = 'warning';
-    }
+    badgeLabel = meta.label;
+    badgeCelda = meta.shortLabel ?? meta.label;
+    badgeTone = 'danger';
   }
   // Validación PROPIA del mandatario: se lista aparte y solo se consulta (se gestiona desde su ficha).
   const esMandatario = r.esMandatario === true;
@@ -2386,7 +2497,6 @@ function ValidacionRow({
     `Validación de ${r.name}${parte}, trámite ${refLabel} (${modalidad}), ` +
     `proveedor ${provider}, correo ${emailLabel}, estado ${badgeLabel}` +
     (intentosInfo ? `, intentos ${intentosInfo.intentos} de ${intentosInfo.maxIntentos}` : '') +
-    (esRechazoPrematuro ? ', rechazo con intentos disponibles' : '') +
     (r.score != null ? `, score ${r.score}` : '') +
     (r.status === 'rechazado' && r.rejectionReason ? `, motivo: ${r.rejectionReason}` : '') +
     `, registrada ${formatFecha(r.createdAt)}` +
@@ -2403,17 +2513,6 @@ function ValidacionRow({
       : '') +
     (r.instanceId ? '.' : esMandatario ? '. Validación propia del mandatario.' : '. Prevalidación standalone.') +
     (validationCount > 1 ? ` ${validationCount} validaciones en el historial de la persona.` : '');
-
-  const copiarEnlace = async () => {
-    if (!r.captureUrl) return;
-    try {
-      await navigator.clipboard.writeText(r.captureUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* sin permiso de clipboard */
-    }
-  };
 
   // HU #10944 (D12/AC3) — pertenece a un trámite ⇒ solo lectura: editar/reenviar viven en el trámite.
   const isTramite = r.instanceId !== null;
@@ -2433,43 +2532,23 @@ function ValidacionRow({
     {
       key: 'proceso',
       label: 'Ver proceso',
-      icon: ListTree,
+      icon: ICONO_RUTA,
       onSelect: onViewProcess,
     },
   ];
-
-  // Copiar/abrir solo cuando el enlace sirve de verdad: en estados terminales no lleva a ninguna parte.
-  if (enlaceUtilizable) {
-    actionItems.push({
-      key: 'copiar',
-      label: copied ? 'Enlace copiado' : 'Copiar enlace',
-      icon: Copy,
-      onSelect: () => {
-        void copiarEnlace();
-      },
-    });
-    actionItems.push({
-      key: 'abrir',
-      label: 'Abrir captura',
-      icon: ExternalLink,
-      onSelect: () => {
-        window.open(r.captureUrl!, '_blank', 'noopener,noreferrer');
-      },
-    });
-  }
 
   if (!isTramite && isApproved) {
     actionItems.push({
       key: 'nueva',
       label: 'Nueva prevalidación',
-      icon: ScanFace,
+      icon: iconoComo("biometria"),
       onSelect: () => onNewFor(r),
     });
   } else if (!isTramite) {
     actionItems.push({
       key: 'editar',
       label: 'Editar',
-      icon: Pencil,
+      icon: iconoComo("lapiz"),
       onSelect: () => onEdit(r),
     });
   }
@@ -2485,7 +2564,7 @@ function ValidacionRow({
         // Mismo rótulo que en las prevalidaciones: para el gestor la acción es "reenviar", aunque
         // por dentro sean endpoints distintos (aquí nace una validación nueva para la parte).
         label: 'Reenviar',
-        icon: sinParte ? Clock : Send,
+        icon: sinParte ? iconoComo("reloj") : iconoComo("radicacion"),
         onSelect: () => onRetryClick(r),
         disabled: sinParte,
         disabledReason: sinParte
@@ -2506,7 +2585,7 @@ function ValidacionRow({
       actionItems.push({
         key: 'admin-reenviar',
         label: 'Reenviar',
-        icon: Send,
+        icon: iconoComo("radicacion"),
         onSelect: () => onAdminReenviarClick(r),
       });
     }
@@ -2516,7 +2595,7 @@ function ValidacionRow({
     actionItems.push({
       key: 'reenviar',
       label: 'Reenviar',
-      icon: resendDisabledReason ? Clock : Send,
+      icon: resendDisabledReason ? iconoComo("reloj") : iconoComo("radicacion"),
       onSelect: () => onResendClick(r),
       disabled: resendDisabledReason !== null,
       disabledReason: resendDisabledReason ?? undefined,
@@ -2529,7 +2608,7 @@ function ValidacionRow({
     actionItems.push({
       key: 'vencer',
       label: 'Vencer',
-      icon: CalendarX,
+      icon: ICONO_VENCIDO,
       onSelect: () => onVencerClick(r),
     });
   }
@@ -2552,8 +2631,7 @@ function ValidacionRow({
           </span>
         ) : (
           <span
-            className="inline-block max-w-full rounded-full px-2 py-0.5 text-center text-[10px] font-semibold leading-tight"
-            style={{ background: 'var(--badge-info-bg)', color: 'var(--badge-info-fg)' }}
+            {...etiquetaKit('info', { className: 'max-w-full' })}
           >
             {esMandatario ? 'Mandatario' : 'Prevalidación'}
           </span>
@@ -2586,7 +2664,7 @@ function ValidacionRow({
     ),
     estado: (
       <div className="min-w-0">
-        <StatusBadge label={badgeCelda} tone={badgeTone} ariaLabel={`Estado: ${badgeLabel}`} title={badgeLabel} wrap />
+        <StatusBadge label={badgeCelda} tone={badgeTone} ariaLabel={`Estado: ${badgeLabel}`} title={badgeLabel} className="gap-[5px] pl-2 pr-[18px] text-xs" />
         {/* HU #11505 (AC1) — contador de intentos, mismo criterio que el drawer. AC4: si falta
             `intentos` o `maxIntentos`, no se pinta nada (nunca NaN/undefined/"0 / 0"). */}
         {intentosInfo && (
@@ -2613,8 +2691,7 @@ function ValidacionRow({
         {vigencia ? (
           <span
             title={r.validUntil ? formatFechaCorta(r.validUntil) : undefined}
-            className="font-medium"
-            style={{ color: vigencia.color }}
+            {...etiquetaKit(vigencia.tono)}
           >
             {vigencia.label}
           </span>
@@ -2626,7 +2703,7 @@ function ValidacionRow({
     enlace: (
       <div className="min-w-0 text-[11px] leading-tight">
         {enlaceUtilizable ? (
-          <span title={r.captureUrl ?? undefined}>Sí</span>
+          <span>Sí</span>
         ) : (
           <span className="opacity-70">No</span>
         )}
@@ -2665,11 +2742,6 @@ function ValidacionRow({
           />
           {!isTramite && !esMandatario && admiteReenvio && resendDisabledReason && (
             <span className="text-[10px] opacity-60">{resendDisabledReason}</span>
-          )}
-          {copied && (
-            <span className="text-[10px] font-semibold text-flit-brand-ink" role="status" aria-live="polite">
-              Enlace copiado
-            </span>
           )}
         </div>
       </td>

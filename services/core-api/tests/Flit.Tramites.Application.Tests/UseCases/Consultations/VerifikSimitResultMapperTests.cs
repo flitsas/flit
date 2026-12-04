@@ -6,6 +6,8 @@ namespace Flit.Tramites.Application.Tests.UseCases.Consultations;
 
 public sealed class VerifikSimitResultMapperTests
 {
+    private static readonly System.Text.Json.JsonSerializerOptions Web = new(System.Text.Json.JsonSerializerDefaults.Web);
+
     // Construye una respuesta con la estructura doblemente anidada del doc §3.5.
     private static VerifikSimitResponse Response(
         List<VerifikSimitMulta>? multas = null,
@@ -58,6 +60,33 @@ public sealed class VerifikSimitResultMapperTests
 
     private static ConsultationCheck Check(ConsultationResult r, string key) =>
         r.Checks.Single(c => c.Key == key);
+
+    // HU #14756: los datos de resolución son solo para Comparendos; el chequeo de multas de Trámites no cambia.
+    [Fact]
+    public void DatosDeResolucion_NoCambianElChequeoDeMultas()
+    {
+        var sin = MultaPendiente();
+        var con = MultaPendiente();
+        con.NumeroResolucion = "9485";
+        con.IdResolucion = "72318935";
+        con.IdTipoResolucion = "1";
+        con.FechaResolucion = "07/08/2016 00:00:00";
+
+        var a = VerifikSimitResultMapper.Map(Response(multas: [sin]));
+        var b = VerifikSimitResultMapper.Map(Response(multas: [con]));
+
+        (b.Overall, Check(b, "multas").Status, Check(b, "multas").Message).Should().Be((a.Overall, Check(a, "multas").Status, Check(a, "multas").Message));
+    }
+
+    [Fact]
+    public void ResolucionComoNumeroOComoTexto_SeLeeSinRomperLaRespuesta()
+    {
+        const string Json = """{"data":{"multas":[{"numeroComparendo":"1","estadoComparendo":"Pendiente","valorPagar":10,"numeroResolucion":9485,"idResolucion":"72318935","idTipoResolucion":1}]}}""";
+
+        var multa = System.Text.Json.JsonSerializer.Deserialize<VerifikSimitResponse>(Json, Web)!.Data!.Multas!.Single();
+
+        (multa.NumeroResolucion, multa.IdResolucion, multa.IdTipoResolucion).Should().Be(("9485", "72318935", "1"));
+    }
 
     [Fact]
     public void SinMultas_ProduceOkGreen()

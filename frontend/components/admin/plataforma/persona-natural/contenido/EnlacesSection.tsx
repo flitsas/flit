@@ -4,7 +4,6 @@
 // legal sin documento oficial se muestra como «Sin documento oficial»: el portal conserva su aviso actual y no se
 // inventa texto legal. Cada guardado queda en el borrador. Tabla estándar con RowActions y los cuatro estados.
 import { useCallback, useEffect, useState } from "react";
-import { Link2, Pencil, Save } from "lucide-react";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { useToast } from "@/components/admin/Toast";
@@ -13,6 +12,7 @@ import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { Modal } from "@/components/atom/Modal";
 import { RowActions } from "@/components/atom/RowActions";
 import { StatusBadge } from "@/components/atom/StatusBadge";
+import { usePaginacion } from "@/components/atom/usePaginacion";
 import { formatFechaHora } from "@/lib/format/date";
 import {
   ENLACES_LEGALES,
@@ -26,6 +26,7 @@ import { PN_FIELD_ERROR_CLS, PN_HINT_CLS, PN_INPUT_CLS, PN_INPUT_ERROR_CLS, PN_L
 import { PnButton, PnSeccionHeader } from "../pn-componentes";
 import { pnErrorMessage } from "../pnErrors";
 import { validarEnlace } from "./contenidoReglas";
+import { iconoComo } from "@flit/ui/iconoComo";
 
 /** Texto de la columna «Valor»: la URL, «Sin documento oficial» (legales) o «Sin valor» (los demás). */
 export function valorEnlace(e: EnlacePn): { texto: string; vacio: boolean } {
@@ -63,14 +64,14 @@ function EnlaceFormModal({ enlace, onClose, onSave }: { enlace: EnlacePn; onClos
       busy={busy}
       title={`Editar: ${ENLACE_LABEL[enlace.codigo]}`}
       description="El ciudadano verá el cambio cuando publiques el contenido."
-      icon={Link2}
+      icono="externo"
       size="md"
       footer={
         <div className="flex justify-end gap-2">
           <PnButton variant="secondary" onClick={onClose} disabled={busy}>
             Cancelar
           </PnButton>
-          <PnButton type="submit" form="pn-enlace-form" variant="primary" icon={Save} loading={busy}>
+          <PnButton type="submit" form="pn-enlace-form" variant="primary" loading={busy}>
             Guardar enlace
           </PnButton>
         </div>
@@ -108,6 +109,8 @@ export function EnlacesSection({ onCambio }: { onCambio: () => void }) {
   const [enlaces, setEnlaces] = useState<EnlacePn[]>([]);
   const [status, setStatus] = useState<UiStatus>("loading");
   const [editando, setEditando] = useState<EnlacePn | null>(null);
+  // Paginación estándar de toda tabla (HU #13920). Son cuatro enlaces fijos, pero la tabla la lleva igual.
+  const pg = usePaginacion("pn.contenido.enlaces");
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setStatus("loading");
@@ -157,7 +160,7 @@ export function EnlacesSection({ onCambio }: { onCambio: () => void }) {
       header: "Acciones",
       align: "right",
       render: (e) => (
-        <RowActions actions={[{ icon: Pencil, label: `Editar ${ENLACE_LABEL[e.codigo]}`, tone: "primary", onClick: () => setEditando(e) }]} />
+        <RowActions actions={[{ icon: iconoComo("lapiz"), label: `Editar ${ENLACE_LABEL[e.codigo]}`, tone: "primary", onClick: () => setEditando(e) }]} />
       ),
     },
   ];
@@ -182,8 +185,15 @@ export function EnlacesSection({ onCambio }: { onCambio: () => void }) {
           <DataTable<EnlacePn>
             ariaLabel="Enlaces del portal"
             columns={columns}
-            rows={enlaces}
+            rows={pg.paginar(enlaces)}
             getRowKey={(e) => e.codigo}
+            pagination={{
+              page: pg.page,
+              pageSize: pg.pageSize,
+              totalCount: enlaces.length,
+              onPageChange: pg.setPage,
+              onPageSizeChange: pg.setPageSize,
+            }}
           />
         </UiStateBoundary>
       )}

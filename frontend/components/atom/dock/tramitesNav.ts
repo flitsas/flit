@@ -6,37 +6,7 @@
 //   siempre); Log ICT es solo del SuperAdmin (Bug #13445);
 // - las entradas que dependen del tipo de empresa (organismo de tránsito, cabeza de grupo, AdminCompany) solo se
 //   declaran para quien corresponde, porque el SuperAdmin las vería todas.
-import {
-  BadgeCheck,
-  BarChart3,
-  Bell,
-  BrainCircuit,
-  MailWarning,
-  Building2,
-  ClipboardList,
-  FileSignature,
-  FileStack,
-  FileArchive,
-  FileText,
-  FolderCog,
-  Fingerprint,
-  Webhook,
-  History,
-  Image as ImageIcon,
-  Landmark,
-  ListChecks,
-  Lock,
-  Monitor,
-  Network,
-  Radar,
-  Route,
-  ScrollText,
-  Send,
-  ShieldCheck,
-  Timer,
-  UserRound,
-  Users,
-} from "lucide-react";
+import { iconoComo } from "@flit/ui/iconoComo";
 import type { NavCatalog, NavIcon, NavItem } from "@flit/shell/nav";
 import { OT_ADM_DOCK, otHubListPath, otHubModulePath } from "@/components/admin/transit-offices/ot-nav";
 import { CONFIRMACION_RUNT_BASE_PATH } from "@/components/admin/plataforma/confirmacion-runt/confirmacion-runt-nav";
@@ -44,6 +14,7 @@ import { GENERACION_DOCUMENTAL_BASE_PATH } from "@/components/admin/generacion-d
 import { OT_ADMIN_SPA_OMIT } from "@/lib/nav/modules";
 import { navGatingFor, otHubNavGating, type OtHubDelegableTab } from "@/lib/nav/module-access";
 import { COPY } from "@/lib/copy/copy-catalog";
+import { OT_ADMIN_ROLE, OT_CAJA_ROLE } from "@/lib/auth/jwt";
 import {
   DOCK_GROUP_ICON,
   DOCK_GROUP_LABEL,
@@ -66,6 +37,8 @@ export interface TramitesNavContext {
   tenantId: string | null;
   /** Organismo del usuario OT. Sin él, las entradas del organismo no se declaran (aún no hay a dónde llevarlas). */
   otTransitOfficeId: string | null;
+  /** Su único rol es `ot_caja`: el dock le muestra solo «Portal Persona Natural» (pestaña Caja). */
+  isSoloCaja?: boolean;
 }
 
 type Entry = Omit<NavItem, "section" | "children"> & { children?: Entry[] };
@@ -106,12 +79,12 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
   // Dashboard no va en el dock: el botón central (Inicio) abre el mismo módulo. Trámites vive en su ruta.
   // Usuario OT: las pestañas de su organismo reemplazan a los módulos homónimos (invariante dock ≡ URL).
   const spaEntries = [
-    spa("tramites", FileStack, "/tramites"),
-    spa("reportes", BarChart3),
-    spa("validaciones", ShieldCheck),
+    spa("tramites", iconoComo("archivo"), "/tramites"),
+    spa("reportes", iconoComo("reportes")),
+    spa("validaciones", iconoComo("escudo")),
     // HU #12194 — el id coincide con el `code` del módulo RBAC `historial-placa`.
-    spa("historial-placa", History),
-    spa("usuarios", Users),
+    spa("historial-placa", iconoComo("reloj")),
+    spa("usuarios", iconoComo("usuarios")),
   ];
   entries.push(...spaEntries.filter((e) => !(ctx.isOtUser && OT_ADMIN_SPA_OMIT.has(e.key))));
 
@@ -125,31 +98,31 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
       key: "admin-transit",
       label: "Compañías y tránsito",
       href: "",
-      icon: Landmark,
+      icon: iconoComo("banco"),
       superAdminOnly: true,
       children: [
-        superAdmin("admin-companies", "Compañías", "/admin/companies", Building2),
-        superAdmin("admin-transit-offices", "Organismos", otHubListPath(), Landmark),
-        superAdmin("admin-rejection-reasons", "Causales de rechazo", "/admin/causales-rechazo", ClipboardList),
+        superAdmin("admin-companies", "Compañías", "/admin/companies", iconoComo("empresas")),
+        superAdmin("admin-transit-offices", "Organismos", otHubListPath(), iconoComo("banco")),
+        superAdmin("admin-rejection-reasons", "Causales de rechazo", "/admin/causales-rechazo", iconoComo("portapapeles")),
       ],
     },
     {
       key: "admin-documentos",
       label: "Documentos",
       href: "",
-      icon: FolderCog,
+      icon: iconoComo("documento"),
       children: [
-        superAdmin("admin-documents", "Documental", "/admin/documents", FolderCog),
-        superAdmin("admin-improntas", "Improntas", "/admin/improntas", Fingerprint),
+        superAdmin("admin-documents", "Documental", "/admin/documents", iconoComo("documento")),
+        superAdmin("admin-improntas", "Improntas", "/admin/improntas", iconoComo("impronta")),
         // Generación documental (Feature #12201, R12): por módulo accesible, no por rol.
         {
           key: "admin-generacion-documental",
           label: "Generación documental",
           href: GENERACION_DOCUMENTAL_BASE_PATH,
-          icon: FileText,
+          icon: iconoComo("documento"),
           ...navGatingFor("admin-generacion-documental"),
         },
-        superAdmin("admin-quipux", "Quipux", "/admin/quipux", Send),
+        superAdmin("admin-quipux", "Quipux", "/admin/quipux", iconoComo("radicacion")),
       ],
     },
     {
@@ -158,31 +131,47 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
       key: "admin-plataforma",
       label: "Plataforma",
       href: "",
-      icon: Monitor,
+      icon: iconoComo("ajustes"),
       children: [
-        superAdmin("admin-tipos-tramite", "Tipos de trámites", "/admin/plataforma/tipos-tramite", ListChecks),
+        superAdmin("admin-tipos-tramite", "Tipos de trámites", "/admin/plataforma/tipos-tramite", iconoComo("tipos-tramite")),
         {
           key: "admin-confirmacion-runt",
           label: "Confirmación RUNT",
           href: CONFIRMACION_RUNT_BASE_PATH,
-          icon: BadgeCheck,
+          icon: iconoComo("check"),
           ...navGatingFor("admin-confirmacion-runt"),
         },
-        superAdmin("admin-mandatos", "Mandatos", "/admin/plataforma/mandatos", FileSignature),
-        superAdmin("admin-fur", "FUR", "/admin/plataforma/fur", FileText),
-        superAdmin("admin-notificaciones", "Notificaciones", "/admin/plataforma/notificaciones", Bell),
+        // Épica #14644 (HU #14649) — por permiso (`runt_contingency.manage`); hijo de Plataforma, hereda su grupo del dock.
+        {
+          key: "admin-contingencia-runt",
+          label: "Contingencia RUNT",
+          href: "/admin/plataforma/contingencia-runt",
+          icon: iconoComo("alerta"),
+          ...navGatingFor("admin-contingencia-runt"),
+        },
+        superAdmin("admin-mandatos", "Mandatos", "/admin/plataforma/mandatos", iconoComo("firma")),
+        superAdmin("admin-fur", "FUR", "/admin/plataforma/fur", iconoComo("documento")),
+        superAdmin("admin-notificaciones", "Notificaciones", "/admin/plataforma/notificaciones", iconoComo("campana")),
         // Feature #13508 / HU #13511 — multi-proveedor OCR y DR. FLIT (solo SuperAdmin).
-        superAdmin("admin-configuracion-ia", "Configuración de IA", "/admin/plataforma/configuracion-ia", BrainCircuit),
+        superAdmin("admin-configuracion-ia", "Configuración de IA", "/admin/plataforma/configuracion-ia", iconoComo("asistente")),
+        // HU #14772 (Feature #14769) — visibilidad UI del asistente (solo SuperAdmin).
+        superAdmin("admin-dr-flit", "Asistente DR. FLIT", "/admin/plataforma/dr-flit", iconoComo("asistente")),
         // Epic #13316 (HU #13358): correos y webhooks que agotaron sus reintentos.
-        superAdmin("admin-mensajes-muertos", "Mensajes muertos", "/admin/plataforma/mensajes-muertos", MailWarning),
+        superAdmin("admin-mensajes-muertos", "Mensajes muertos", "/admin/plataforma/mensajes-muertos", iconoComo("correo")),
         // HU #13420 — parámetros del motor de descarga masiva de consolidados (solo SuperAdmin).
-        superAdmin("admin-descarga-masiva", "Descarga masiva", "/admin/plataforma/descarga-masiva", FileArchive),
-        superAdmin("admin-banners", "Banners", "/admin/banners", ImageIcon),
+        superAdmin("admin-descarga-masiva", "Descarga masiva", "/admin/plataforma/descarga-masiva", iconoComo("archivo")),
+        // HU #14835 (Épica #14492) — minutos de inactividad y de aviso de la sesión (solo SuperAdmin).
+        superAdmin("admin-sesion", "Sesión", "/admin/plataforma/sesion", iconoComo("reloj")),
+        // HU #14642 — overrides de persona RUNT por tenant (solo SuperAdmin).
+        superAdmin("admin-runt-persona-overrides", "Overrides persona RUNT", "/admin/plataforma/runt-persona-overrides", iconoComo("persona")),
+        // Configuración GLOBAL de rondas de validación de identidad y alerta a operación (solo SuperAdmin de FLIT).
+        superAdmin("admin-rondas-identidad", "Rondas de identidad", "/admin/plataforma/rondas-identidad", iconoComo("identidad")),
+        superAdmin("admin-banners", "Banners", "/admin/banners", iconoComo("megafono")),
         // HU #14074 (Épica #14021) — tarifas, organismos y tipos, parámetros y contenido del portal de Persona Natural.
         // Solo SuperAdmin: la API exige el rol y el permiso `platform.persona_natural.manage` (el SuperAdmin pasa todo);
         // un rol con el permiso pero sin el rol de SuperAdmin no lo ve, igual que la ruta (regla `admin`).
         {
-          ...superAdmin("admin-persona-natural", "Persona Natural", "/admin/plataforma/persona-natural", UserRound),
+          ...superAdmin("admin-persona-natural", "Persona Natural", "/admin/plataforma/persona-natural", iconoComo("persona")),
           permission: ["platform.persona_natural.manage"],
         },
       ],
@@ -191,11 +180,11 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
       key: "admin-seguridad",
       label: "Seguridad y operación",
       href: "",
-      icon: Lock,
+      icon: iconoComo("candado"),
       children: [
-        { key: "rbac", label: "RBAC Admin", href: "/?m=rbac", icon: Lock, ...navGatingFor("rbac") },
-        { key: "auditoria", label: "Auditoría", href: "/?m=auditoria", icon: ScrollText, ...navGatingFor("auditoria") },
-        superAdmin("admin-jobs", "Procesos periódicos", "/admin/jobs", Timer),
+        { key: "rbac", label: "RBAC Admin", href: "/?m=rbac", icon: iconoComo("candado"), ...navGatingFor("rbac") },
+        { key: "auditoria", label: "Auditoría", href: "/?m=auditoria", icon: iconoComo("portapapeles"), ...navGatingFor("auditoria") },
+        superAdmin("admin-jobs", "Procesos periódicos", "/admin/jobs", iconoComo("cronometro")),
       ],
     },
   );
@@ -214,21 +203,38 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
       ...otHubNavGating(tab, ctx.isOtAdmin),
     });
     entries.push(
-      ot(OT_ADM_DOCK.tramites, COPY.B21Tramites, "client-procedures", FileStack),
-      ot(OT_ADM_DOCK.documents, "Documentos", "documents", FileText),
-      ot(OT_ADM_DOCK.usuarios, COPY.B21Usuarios, "usuarios", Users),
-      ot(OT_ADM_DOCK.reportes, COPY.B21Reportes, "reportes", BarChart3),
-      ot(OT_ADM_DOCK.mandatos, "Mandatos", "mandatos", FileSignature),
-      ot(OT_ADM_DOCK.imprintValidation, "Validar impronta", "imprint-validation", Fingerprint),
-      ot(OT_ADM_DOCK.webhooks, "Webhooks", "webhooks", Webhook),
+      ot(OT_ADM_DOCK.tramites, COPY.B21Tramites, "client-procedures", iconoComo("archivo")),
+      ot(OT_ADM_DOCK.documents, "Documentos", "documents", iconoComo("documento")),
+      ot(OT_ADM_DOCK.usuarios, COPY.B21Usuarios, "usuarios", iconoComo("usuarios")),
+      ot(OT_ADM_DOCK.reportes, COPY.B21Reportes, "reportes", iconoComo("reportes")),
+      ot(OT_ADM_DOCK.mandatos, "Mandatos", "mandatos", iconoComo("firma")),
+      ot(OT_ADM_DOCK.imprintValidation, "Validar impronta", "imprint-validation", iconoComo("identidad")),
+      ot(OT_ADM_DOCK.webhooks, "Webhooks", "webhooks", iconoComo("integraciones")),
     );
-    // Épica #14297 / HU #14377 — Portal Persona Natural del organismo: solo el ot_admin (por rol, sin permiso delegable).
-    if (ctx.isOtAdmin) {
+    // Épica #14297 / HU #14377 — Portal Persona Natural: submenú desplegable dentro de Administración con sus cuatro secciones.
+    // El ot_admin las ve todas; la persona de caja (solo `ot_caja`) solo ve Caja. La caja ya no es un ítem suelto del menú.
+    if (ctx.isOtAdmin || ctx.isSoloCaja) {
+      const portal = otHubModulePath(officeId, "portal-persona-natural");
+      const seccion = (tab: string, label: string, icon: NavIcon, roles: string[]): Entry => ({
+        key: `${OT_ADM_DOCK.portalPersonaNatural}-${tab}`,
+        label,
+        href: `${portal}?tab=${tab}`,
+        icon,
+        roles,
+      });
       entries.push({
         key: OT_ADM_DOCK.portalPersonaNatural,
         label: "Portal Persona Natural",
-        href: otHubModulePath(officeId, "portal-persona-natural"),
-        icon: UserRound,
+        href: "",
+        icon: iconoComo("persona"),
+        roles: [OT_ADMIN_ROLE, OT_CAJA_ROLE],
+        desplegable: true,
+        children: [
+          seccion("reportes", "Reportes", iconoComo("reportes"), [OT_ADMIN_ROLE]),
+          seccion("cobro", "Cobro", iconoComo("pago"), [OT_ADMIN_ROLE]),
+          seccion("caja", "Caja", iconoComo("pago"), [OT_ADMIN_ROLE, OT_CAJA_ROLE]),
+          seccion("diseno", "Diseño", iconoComo("lapiz"), [OT_ADMIN_ROLE]),
+        ],
       });
     }
   }
@@ -237,14 +243,14 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
   // `ctx.isAdminCompany`, que sale del mismo claim, porque además dependen de `isGroupParent` y `tenantId`.)
   // Gestor: una sola entrada «Administración» a la consola de su compañía (/admin/companies lleva a su empresa).
   if (ctx.isAdminCompany) {
-    entries.push({ key: "mi-empresa", label: "Administración", href: "/admin/companies", icon: Building2 });
+    entries.push({ key: "mi-empresa", label: "Administración", href: "/admin/companies", icon: iconoComo("empresas") });
     if (ctx.isGroupParent && ctx.tenantId) {
-      entries.push({ key: "admin-network", label: "Red de clientes", href: `/admin/companies/${ctx.tenantId}/children`, icon: Building2 });
+      entries.push({ key: "admin-network", label: "Red de clientes", href: `/admin/companies/${ctx.tenantId}/children`, icon: iconoComo("empresas") });
     }
   }
 
   entries.push(
-    { key: "log-qx", label: "Log QX", href: "/?m=log-qx", icon: Radar, ...navGatingFor("log-qx") },
+    { key: "log-qx", label: "Log QX", href: "/?m=log-qx", icon: iconoComo("log-mensajes"), ...navGatingFor("log-qx") },
     {
       // ICT es contenedor: nombra el sistema y luego qué se quiere de él (HU #11619). Sin permiso propio, como
       // Plataforma: `buildDock` lo muestra solo si le queda algún hijo visible. Log ICT es solo del SuperAdmin;
@@ -252,11 +258,11 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
       key: "ict",
       label: "ICT",
       href: "",
-      icon: Network,
+      icon: iconoComo("integraciones"),
       children: [
-        { key: "ict-logs", label: "Log ICT", href: "/?m=ict-logs", icon: Network, ...navGatingFor("ict-logs") },
-        { key: "ict-trazabilidad", label: "Trazabilidad ICT", href: "/?m=ict-trazabilidad", icon: Route, ...navGatingFor("ict-trazabilidad") },
-        { key: "ict-reportes", label: "Reportes ICT", href: "/?m=ict-reportes", icon: BarChart3, ...navGatingFor("ict-reportes") },
+        { key: "ict-logs", label: "Log ICT", href: "/?m=ict-logs", icon: iconoComo("log-llamadas"), ...navGatingFor("ict-logs") },
+        { key: "ict-trazabilidad", label: "Trazabilidad ICT", href: "/?m=ict-trazabilidad", icon: iconoComo("ruta"), ...navGatingFor("ict-trazabilidad") },
+        { key: "ict-reportes", label: "Reportes ICT", href: "/?m=ict-reportes", icon: iconoComo("reporte-ict"), ...navGatingFor("ict-reportes") },
       ],
     },
   );

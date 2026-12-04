@@ -2,6 +2,7 @@ using Flit.Api.Telemetry;
 using Flit.Consultas.Api.Avisos;
 using Flit.Consultas.Api.Configuracion;
 using Flit.Consultas.Api.Grpc;
+using Flit.Consultas.Api.Impuesto.Avisos;
 using Flit.Infrastructure.Consultations.Avaluos;
 using Flit.Modules.Consultas;
 using Flit.Modules.Consultas.KyverumVerify;
@@ -68,6 +69,8 @@ public static class Program
         builder.Services.AddConsultationProviders(builder.Configuration);
         builder.Services.AddClientesDeDocumentos(builder.Configuration); // HU #13348: impronta, RUES y RUNT crudo
         builder.Services.AddScoped<IConsultationTenantOverrideProvider, ConsultasTenantOverrideProvider>();
+        builder.Services.AddSingleton<IFuenteContingenciaRunt, FuenteContingenciaRuntDb>();
+        builder.Services.AddSingleton<ContingenciaRuntVigente>(); // Épica #14644 (HU #14647): contingencia de proveedor RUNT, con caché corta
         builder.Services.AddScoped<IAvaluoProviderPolicy, ConsultasAvaluoPolicy>();
         builder.Services.AddScoped<IAvaluoMockValueSource, ValoresMockDeAvaluo>(); // HU #13348
         builder.Services.AddScoped<ConsumoRecorder>(); // HU #13345
@@ -129,10 +132,17 @@ public static class Program
         // (FailedPrecondition con el nombre de la variable) y el servicio arranca igual.
         var intempo = RuntIntempo.IntempoOpciones.Desde(builder.Configuration);
         builder.Services.AddHttpClient(RuntIntempo.ProveedorRuntIntempo.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(intempo.TimeoutSegundos));
-        builder.Services.AddSingleton(sp => new RuntIntempo.ProveedorRuntIntempo(sp.GetRequiredService<IHttpClientFactory>(), intempo));
+        // HU #14752 (D5 = a): tope hacia Intempo por instancia (1 concurrente y 4 por segundo por defecto), para el bus y el gRPC.
+        builder.Services.AddSingleton(sp => new RuntIntempo.LimitadorIntempo(intempo));
+        builder.Services.AddSingleton(sp => new RuntIntempo.ProveedorRuntIntempo(sp.GetRequiredService<IHttpClientFactory>(), intempo,
+            sp.GetRequiredService<RuntIntempo.LimitadorIntempo>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<RuntIntempo.ProveedorRuntIntempo>>()));
         var impuesto = Impuesto.OpcionesImpuesto.Desde(builder.Configuration);
         builder.Services.AddSingleton(impuesto);
-        builder.Services.AddHttpClient(Impuesto.TransporteImpuestoHttp.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(impuesto.TimeoutSegundos));
+        builder.Services.AddMemoryCache();
+        builder.Services.AddHttpClient(Impuesto.TransporteImpuestoHttp.HttpClientName, c =>
+            c.Timeout = TimeSpan.FromSeconds(Impuesto.OpcionesImpuesto.TimeoutPeticionSegundos));
+        builder.Services.AddSingleton<Impuesto.ISeguimientoImpuesto, Impuesto.SeguimientoImpuestoBd>();
         builder.Services.AddSingleton<Impuesto.ITransporteImpuesto>(sp =>
         {
             var simulacion = sp.GetRequiredService<Simulacion.OpcionesSimulacion>();
@@ -141,12 +151,69 @@ public static class Program
             return new Impuesto.TransporteImpuestoHttp(
                 sp.GetRequiredService<IHttpClientFactory>(), impuesto, sp.GetRequiredService<ILogger<Impuesto.TransporteImpuestoHttp>>());
         });
+        if (impuesto.IdentidadAddress is not null)
+        {
+            builder.Services.AddFlitGrpcClient<Flit.Identidad.Grpc.V1.CredencialesProductoService.CredencialesProductoServiceClient>(
+                builder.Configuration, impuesto.IdentidadAddress, Impuesto.Credencial.FuenteCredencialImpuestoPlataforma.Scope,
+                o => o.Deadline = TimeSpan.FromSeconds(5));
+            builder.Services.AddSingleton<Impuesto.Credencial.FuenteCredencialImpuestoPlataforma>();
+        }
+
+        builder.Services.AddSingleton<Impuesto.IFuenteCredencialImpuesto>(sp =>
+        {
+            var simulacion = sp.GetRequiredService<Simulacion.OpcionesSimulacion>();
+            if (simulacion.Simula(Bus.FuentesBus.Impuesto) || impuesto.IdentidadAddress is null)
+                return new Impuesto.Credencial.FuenteCredencialImpuestoSimulada();
+            return sp.GetRequiredService<Impuesto.Credencial.FuenteCredencialImpuestoPlataforma>();
+        });
         builder.Services.AddScoped<Impuesto.CatalogoDepartamentosImpuesto>();
         builder.Services.AddScoped<Impuesto.ICatalogoDepartamentosImpuesto>(sp => sp.GetRequiredService<Impuesto.CatalogoDepartamentosImpuesto>());
-        builder.Services.AddScoped(sp => new Impuesto.ProveedorImpuesto(
-            sp.GetRequiredService<Impuesto.ITransporteImpuesto>(),
-            sp.GetRequiredService<Impuesto.OpcionesImpuesto>(),
-            sp.GetRequiredService<Impuesto.ICatalogoDepartamentosImpuesto>()));
+
+        // HU #14711: aviso del proveedor de impuesto. callbackUrl con token opaco por empresa (Consultas:Impuesto:AvisoBaseUrl y
+        // AvisoTokenKey), secreto del webhook por gRPC con su scope propio, receptor POST /api/v1/impuesto/avisos/{token} con límites,
+        // deduplicación en el esquema propio (purga a 7 días) y buzón en memoria hacia el sondeo, que sigue de respaldo.
+        builder.Services.AddSingleton(Impuesto.Avisos.OpcionesAvisoImpuesto.Desde(builder.Configuration));
+        if (impuesto.IdentidadAddress is not null)
+        {
+            builder.Services.AddFlitGrpcClient<Impuesto.Avisos.ClienteSecretoWebhookImpuesto>(
+                builder.Configuration, impuesto.IdentidadAddress, Impuesto.Avisos.FuenteSecretoWebhookImpuesto.Scope,
+                o => o.Deadline = TimeSpan.FromSeconds(5));
+            builder.Services.AddSingleton<Impuesto.Avisos.FuenteSecretoWebhookImpuesto>();
+        }
+
+        builder.Services.AddSingleton<Impuesto.Avisos.IFuenteSecretoWebhookImpuesto>(sp =>
+        {
+            var simulacion = sp.GetRequiredService<Simulacion.OpcionesSimulacion>();
+            if (simulacion.Simula(Bus.FuentesBus.Impuesto) || impuesto.IdentidadAddress is null)
+                return new Impuesto.Avisos.FuenteSecretoWebhookImpuestoSimulada();
+            return sp.GetRequiredService<Impuesto.Avisos.FuenteSecretoWebhookImpuesto>();
+        });
+        // N-1: el aviso no recogido vence con el presupuesto máximo del sondeo más el margen, no a los 10 min.
+        builder.Services.AddSingleton(sp => new Impuesto.Avisos.BuzonAvisosImpuesto(
+            sp.GetRequiredService<TimeProvider>(), Impuesto.Avisos.BuzonAvisosImpuesto.RetencionPara(impuesto.TimeoutSegundos)));
+        builder.Services.AddSingleton<Impuesto.Avisos.CallbackAvisoImpuesto>();
+        builder.Services.AddSingleton<Impuesto.Avisos.IRegistroAvisosImpuesto, Impuesto.Avisos.RegistroAvisosImpuestoBd>();
+        builder.Services.AddSingleton<Impuesto.Avisos.ProcesadorAvisoImpuesto>();
+        builder.Services.AddHostedService<Impuesto.Avisos.PurgaAvisosImpuesto>();
+        builder.Services.AddLimitesAvisosImpuesto();
+        builder.Services.AddScoped(sp =>
+        {
+            var simulacion = sp.GetRequiredService<Simulacion.OpcionesSimulacion>();
+            var plan = simulacion.Simula(Bus.FuentesBus.Impuesto)
+                ? Impuesto.PlanSondeoImpuesto.Simulado(impuesto.PresupuestoSimuladoSegundos)
+                : Impuesto.PlanSondeoImpuesto.Real(impuesto.TimeoutSegundos);
+            return new Impuesto.ProveedorImpuesto(
+                sp.GetRequiredService<Impuesto.ITransporteImpuesto>(),
+                sp.GetRequiredService<Impuesto.OpcionesImpuesto>(),
+                sp.GetRequiredService<Impuesto.ICatalogoDepartamentosImpuesto>(),
+                sp.GetRequiredService<Impuesto.IFuenteCredencialImpuesto>(),
+                sp.GetRequiredService<Impuesto.ISeguimientoImpuesto>(),
+                plan,
+                sp.GetRequiredService<TimeProvider>(),
+                sp.GetRequiredService<ILogger<Impuesto.ProveedorImpuesto>>(),
+                sp.GetRequiredService<Impuesto.Avisos.CallbackAvisoImpuesto>(),
+                sp.GetRequiredService<Impuesto.Avisos.BuzonAvisosImpuesto>());
+        });
         var simulados = bool.TryParse(builder.Configuration["Consultations:ComparendosSimulados"], out var sim) ? sim : builder.Environment.IsDevelopment();
         builder.Services.AddSingleton<Comparendos.IProveedorComparendos>(sp => new Comparendos.ProveedorSimulado(sp.GetRequiredService<TimeProvider>(), simulados));
 
@@ -189,6 +256,7 @@ public static class Program
         app.UseFlitCorrelationId();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseRateLimiter(); // HU #14711: solo lo usa el receptor de avisos del impuesto
 
         app.MapGet("/health", () => Results.Ok(new { status = "alive" })).AllowAnonymous();
         app.MapGet("/health/ready", async (ConsultasDb db, CancellationToken ct) =>
@@ -205,6 +273,7 @@ public static class Program
         app.MapGrpcService<Comparendos.FuentesComparendosGrpcService>().RequireHost(grpcHost);
         app.MapGrpcService<RuntIntempo.RuntIntempoGrpcService>().RequireHost(grpcHost);
         app.MapAvisosKyverum(); // HU #13351: receptor público de avisos (lo expone el gateway)
+        app.MapAvisosImpuesto(); // HU #14711: receptor público del aviso del proveedor de impuesto (lo expone el gateway)
         app.MapFlitGrpcPlatform(app.Environment, grpcHost);
         return app;
     }

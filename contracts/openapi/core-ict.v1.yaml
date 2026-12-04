@@ -5,7 +5,7 @@
 openapi: 3.1.0
 info:
   title: FLIT Core ICT API
-  version: 1.1.0
+  version: 2.1.0
   description: |-
     API de Integración con Terceros (ICT) de FLIT. El gestor se autentica con su propio token ICT (independiente del inicio de sesión de la plataforma FLIT), registra trámites en lote, consulta su estado y los reprocesa cuando tienen novedades, adjunta los documentos del trámite, consulta las secretarías de tránsito, pausa, reanuda o anula trámites en borrador y recibe en su webhook los cambios de estado.
 
@@ -16,7 +16,7 @@ info:
   x-flit-fuente:
     repo: flitsas/flit
     contrato: contracts/openapi/core-ict.v1.yaml
-    version_contrato: 1.0.0
+    version_contrato: 2.0.0
     gateway: services/core-api/src/Flit.Gateway/appsettings.json
     excel: Contratos_Integraciones_31Jul2025.xlsx
     hojas:
@@ -35,6 +35,19 @@ info:
     generador: python -m atlas_docs.ict (ATLAS-ADR-0037); no se edita a mano
     visibilidad: las operaciones con `x-public` se comparten con clientes; las `x-internal` las quita la poda de Atlas
   x-flit-changelog:
+  - version: 2.1.0
+    fecha: '2026-11-24'
+    hoja: null
+    colaborador: Equipo de integraciones de FLIT
+    cambio: 'MINOR: GET /api/v1/documents-transaction/{id} acepta preliminar=true (carpeta antes de la aprobación,
+      con estado y definitivo) y responde 409 anulado para un trámite anulado. Sin el parámetro, igual que antes.'
+  - version: 2.0.0
+    fecha: '2026-11-23'
+    hoja: null
+    colaborador: Equipo de integraciones de FLIT
+    cambio: 'HU #14668: MAJOR al alinear QA/PDN con el contrato Atlas OpenAPI 3.1 (antes 3.0.3/1.0.0 en staging-release).
+      Añade GET /api/v1/documents-transaction/{id} (consolidado prefirmado), tag ICT · Documentos, catálogo status 1–13
+      y paridad de pausa con observación.'
   - version: 1.5.0
     fecha: '2025-05-16'
     hoja: 1 - Auth
@@ -113,6 +126,8 @@ tags:
   description: Secretarías de tránsito activas (compatibilidad v1).
 - name: ICT · Ciclo de vida
   description: Pausa, reanudación y anulación de trámites en borrador (compatibilidad v1).
+- name: ICT · Documentos
+  description: Entrega de documentos del trámite (consolidado PDF prefirmado) al gestor ICT.
 - name: Webhooks
   description: Notificaciones que FLIT envía a la URL que registró el gestor.
 paths:
@@ -1193,6 +1208,105 @@ paths:
             más específico sobre el problema
       x-flit-origen: código de core-ict (IctLifecycleEndpoints.cs (AbortAsync)); el contrato de flit no la declara
       x-flit-hoja-excel: 11 - AbortProcess
+      x-public: true
+  /api/v1/documents-transaction/{id}:
+    get:
+      operationId: getDocumentsTransaction
+      summary: URL prefirmada del consolidado PDF de un trámite aprobado
+      description: |-
+        HU #14668 Bloque 2 — Devuelve la URL prefirmada (TTL 600 s) del documento consolidado PDF
+        de un trámite de OT en estado **aprobado**. El parámetro `id` puede ser el `transaction_number`
+        o el `manager_id_transaction` registrado por el gestor.
+
+        Sin `preliminar`, solo responde con 200 si el trámite existe, está materializado y en estado
+        `aprobado`. Con `preliminar=true` también entrega la carpeta del trámite antes de su aprobación:
+        el consolidado vigente (FUR, documentos generados y documentos entregados), tal como está, con el
+        estado del trámite y `definitivo=false`. El trámite anulado no se entrega (`anulado`). En cualquier
+        otro caso devuelve el código de error correspondiente (404 / 409 / 503).
+      tags:
+      - ICT · Documentos
+      security:
+      - ictClientToken: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Referencia del pre-trámite (transaction_number o manager_id_transaction).
+        schema:
+          type: string
+          example: 'TRX-0001'
+      - name: preliminar
+        in: query
+        required: false
+        description: Con `true`, entrega también la carpeta preliminar de un trámite que aún no está aprobado.
+        schema:
+          type: boolean
+          default: false
+      responses:
+        '200':
+          description: URL prefirmada generada correctamente.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url:
+                    type: string
+                    format: uri
+                    description: URL prefirmada de descarga del consolidado PDF (TTL 600 s).
+                    example: 'https://files.example.com/presigned/abc123?X-Amz-Expires=600'
+                  estado:
+                    type: string
+                    description: Solo con `preliminar=true`. Estado del trámite en FLIT (p. ej. `borrador`, `aprobado`).
+                    example: 'borrador'
+                  definitivo:
+                    type: boolean
+                    description: Solo con `preliminar=true`. `true` cuando el trámite está aprobado; `false` para la carpeta preliminar.
+                    example: false
+              example:
+                url: 'https://files.example.com/presigned/abc123?X-Amz-Expires=600'
+        '401':
+          description: Token ICT ausente o inválido.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorIct'
+              example:
+                error: 'unauthorized'
+        '404':
+          description: Pre-trámite no encontrado (`not_found`) o no materializado en FLIT (`not_materialized`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorIct'
+              examples:
+                not_found:
+                  value: { error: 'not_found' }
+                not_materialized:
+                  value: { error: 'not_materialized' }
+        '409':
+          description: El trámite no está en estado aprobado (`not_approved`, sin `preliminar`), está anulado (`anulado`, con `preliminar`) o el consolidado no fue generado (`consolidado_no_disponible`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorIct'
+              examples:
+                not_approved:
+                  value: { error: 'not_approved' }
+                anulado:
+                  value: { error: 'anulado' }
+                consolidado_no_disponible:
+                  value: { error: 'consolidado_no_disponible' }
+        '503':
+          description: El File Manager no está disponible para firmar la URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorIct'
+              example:
+                error: 'storage_unavailable'
+      x-flit-origen: código de core-ict (IctDocumentsTransactionEndpoints.cs); HU #14668 Bloque 2
       x-public: true
 webhooks:
   estadoTramite:
@@ -2419,7 +2533,10 @@ components:
           description: 'Indica el tipo de asignacion de la placa, 2 significa un número de preferencia del 0 al 9, (Ojo, el
             campo pueder ir vacío) 3 significa que van a enviar la placa normal (ABC123) y 4 significa rango de placas, quiere
             decir que pueden enviar un placa que pero de un rango asignado por el OT: significa que van a enviar la placa
-            normal (ABC123). Es obligatorio si es Matricula'
+            normal (ABC123). Es obligatorio si es Matricula. Con 3 la placa enviada se respeta como placa entregada. Con 4 la
+            placa debe pertenecer al rango que el OT asigno a la compania y estar disponible: si no esta en el rango (o no
+            se conoce el OT del tramite) el borrador no se crea y el pre-tramite queda con novedades (placa_fuera_de_rango,
+            placa_rango_sin_ot). Con 2 el valor es solo el digito de preferencia y nunca se toma como placa.'
           examples:
           - 1
         seller:
@@ -3076,6 +3193,27 @@ components:
           $ref: '#/components/schemas/TipoCombustible'
           description: Nuevo tipo de combustible( ver tabla nuevo tipo de combustible) Es obligatorio si esta haciendo otro
             tramite tipo cambio de combustible
+        vehicle_service_type:
+          type: integer
+          enum:
+          - 1
+          - 2
+          - 3
+          - 4
+          - 5
+          - 6
+          x-enum-descriptions:
+          - Particular
+          - Publico
+          - Diplomatico
+          - Oficial
+          - Especial
+          - Otros
+          description: "Tipo de servicio del vehiculo. Opcional y solo aplica en Matricula (tipos 1 y 2): si no se envia,
+            el tramite se crea como Particular (1). Un valor fuera de 1-6 rechaza la fila en la respuesta del registro. En Traspaso
+            se ignora (lo toma el RUNT). Si es Publico, la empresa vinculadora la completa el gestor en FLIT."
+          examples:
+          - 1
         url_web_hook:
           type: string
           maxLength: 100

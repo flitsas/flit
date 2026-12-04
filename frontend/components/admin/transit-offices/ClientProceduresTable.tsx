@@ -1,22 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  Check,
-  Eye,
-  FileStack,
-  FolderOpen,
-  Paperclip,
-  Pencil,
-  Scale,
-  Star,
-  Tag,
-  Undo2,
-  X,
-} from "lucide-react";
+import { ArrowUpDown } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
+import { iconoComo } from "@flit/ui/iconoComo";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import { Placa } from "@flit/ui/Placa";
 import {
@@ -28,14 +15,18 @@ import {
   TABLA_TARJETA_CLS,
 } from "@/components/atom/table-styles";
 import { COPY } from "@/lib/copy/copy-catalog";
+import { ColumnResizeHandle, type ColumnWidthsState } from "@/components/atom/ColumnResizeHandle";
 import { OtTablePagination } from "./OtTablePagination";
 import { ActionsMenu, type ActionsMenuItem } from "@/components/atom/ActionsMenu";
 import { CasillaFilaLote } from "@/components/operacion/BarraSeleccionLote";
 import type { OtClientProcedure } from "@/lib/api/types-ot";
+import { digitoPlacaOt } from "@/lib/admin/ot-procedures-export";
 import { formatOtDate, formatOtProcedureStatus, plateUpdateWindow, procedureStatusChip } from "./ot-utils";
 import {
+  ESTADO_ICONO,
   estadoChipClass,
   esRevocationRequestStatus,
+  type EstadoTramite,
   revocationRequestListColor,
   revocationRequestListLabel,
 } from "@/lib/tramites/estados";
@@ -45,6 +36,13 @@ import {
   type OtProceduresSortOption,
   otColumnToSortBy,
 } from "@/lib/admin/ot-procedures-columns";
+import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
+
+const ICONO_PLACA = iconoComo("placa");
+
+/** Íconos del kit como componente, fuera del render (estables). */
+const IconoArriba = iconoComo("arriba");
+const IconoAbajo = iconoComo("abajo");
 
 export interface ClientProceduresTableProps {
   rows: OtClientProcedure[];
@@ -96,6 +94,8 @@ export interface ClientProceduresTableProps {
    * tabla nunca se queda sin columnas porque una preferencia no cargara.
    */
   visibleColumns?: readonly string[];
+  /** HU #14741 — anchos por columna ajustables (arrastrando el borde de la cabecera). */
+  columnWidths?: ColumnWidthsState;
   /** sortBy actual del API (vin, placa, vendedor, …). */
   sortBy?: string;
   sortDir?: "asc" | "desc";
@@ -159,7 +159,7 @@ function SortMenu({
   }, [open]);
 
   const activa = opciones.find((o) => o.sort === sortBy);
-  const Icon = !activa ? ArrowUpDown : sortDir === "asc" ? ArrowUp : ArrowDown;
+  const Icon = !activa ? ArrowUpDown : sortDir === "asc" ? IconoArriba : IconoAbajo;
 
   return (
     <div className="relative inline-block">
@@ -189,7 +189,7 @@ function SortMenu({
           ref={panelRef}
           role="menu"
           aria-label={`Ordenar por, en ${label}`}
-          className="absolute left-0 top-full z-50 mt-1.5 w-[16rem] overflow-hidden rounded-xl border border-border bg-card normal-case text-flit-primary shadow-xl"
+          className="absolute left-0 top-full z-50 mt-1.5 w-[16rem] overflow-hidden rounded-xl border border-border bg-card normal-case text-flit-primary shadow-[var(--kit-sombra)]"
         >
           <p className="border-b border-border px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Ordenar por
@@ -204,7 +204,7 @@ function SortMenu({
                 <span className="flex items-center gap-1.5">
                   {(["asc", "desc"] as const).map((dir) => {
                     const seleccionada = sortBy === opcion.sort && sortDir === dir;
-                    const Flecha = dir === "asc" ? ArrowUp : ArrowDown;
+                    const Flecha = dir === "asc" ? IconoArriba : IconoAbajo;
                     return (
                       <button
                         key={dir}
@@ -237,6 +237,13 @@ function SortMenu({
   );
 }
 
+/** HU #14741 — ancho por defecto aproximado (solo para `aria-valuenow` si la columna no se puede medir) y piso. */
+const OT_COL_DEFAULT_PX = 140;
+const OT_COL_MIN_PX = 80;
+
+/** Ancho exacto de una columna ajustada: el contenido que no cabe se recorta con puntos suspensivos. */
+const estiloAncho = (px: number) => ({ width: px, minWidth: px, maxWidth: px });
+
 function SortableTh({
   label,
   sortLabel,
@@ -245,7 +252,13 @@ function SortableTh({
   sortDir,
   onSortChange,
   className = "",
+  anchoPx,
+  columnWidths,
 }: {
+  /** HU #14741 — ancho propio (px) de la columna, si el usuario la ajustó. */
+  anchoPx?: number;
+  /** HU #14741 — con esto la cabecera lleva el tirador de ancho. */
+  columnWidths?: ColumnWidthsState;
   label: string;
   /** Por qué ordena, si no es lo que dice el rótulo (ver `sortLabel` en el catálogo). */
   sortLabel?: string;
@@ -258,15 +271,30 @@ function SortableTh({
   const apiKey = otColumnToSortBy(columnKey);
   const active = sortBy === apiKey || (columnKey === "fechaRadicacion" && sortBy === "createdAt");
   const nextDir: "asc" | "desc" = active && sortDir === "asc" ? "desc" : "asc";
-  const Icon = !active ? ArrowUpDown : sortDir === "asc" ? ArrowUp : ArrowDown;
+  const Icon = !active ? ArrowUpDown : sortDir === "asc" ? IconoArriba : IconoAbajo;
 
   const cls = `${TABLA_HEADER_CELL_CLS} ${className}`.trim();
-  const style = { background: TABLA_HEADER_BG, color: TABLA_HEADER_FG };
+  const style = {
+    background: TABLA_HEADER_BG,
+    color: TABLA_HEADER_FG,
+    ...(anchoPx ? estiloAncho(anchoPx) : {}),
+  };
+  const tirador = columnWidths ? (
+    <ColumnResizeHandle
+      label={label}
+      width={anchoPx ?? OT_COL_DEFAULT_PX}
+      min={OT_COL_MIN_PX}
+      onPreview={(px) => columnWidths.preview(columnKey, px)}
+      onCommit={(px) => columnWidths.commit(columnKey, px)}
+      onReset={() => columnWidths.reset(columnKey)}
+    />
+  ) : null;
 
   if (!onSortChange) {
     return (
       <th className={cls} style={style}>
         {label}
+        {tirador}
       </th>
     );
   }
@@ -284,6 +312,7 @@ function SortableTh({
           sortDir={sortDir}
           onSortChange={onSortChange}
         />
+        {tirador}
       </th>
     );
   }
@@ -299,6 +328,7 @@ function SortableTh({
         {label}
         <Icon className="h-3 w-3 opacity-60" aria-hidden="true" />
       </button>
+      {tirador}
     </th>
   );
 }
@@ -328,11 +358,7 @@ function renderCelda(
       return (
         <span className="flex items-center gap-1.5">
           {row.prioritario && (
-            <Star
-              className="h-3.5 w-3.5 shrink-0"
-              style={{ color: "var(--badge-warning-fg)", fill: "var(--color-flit-alert)" }}
-              aria-label="Trámite prioritario"
-            />
+            <Icono nombre="medalla" className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--badge-warning-fg)", fill: "var(--color-flit-alert)" }} etiqueta="Trámite prioritario" />
           )}
           {/* Ajuste 2026-11-10 (D3=b) — el radicado es el ÚNICO control que abre el detalle: la fila
               ya no lo hace, para poder seleccionar y copiar datos sin abrir nada. Mismo aspecto que
@@ -351,6 +377,8 @@ function renderCelda(
           )}
         </span>
       );
+    case "digitoPlaca":
+      return <span data-testid="ot-digito-placa">{digitoPlacaOt(row)}</span>;
     case "vin":
       return row.vin?.trim() || "—";
     case "placa":
@@ -385,6 +413,7 @@ function renderCelda(
         <StatusBadge
           className={estadoChipClass(row.status)}
           label={estadoLabel}
+          icono={ESTADO_ICONO[row.status as EstadoTramite]}
           {...procedureStatusChip(row.status)}
         />
       );
@@ -420,7 +449,7 @@ function renderCelda(
               style={{ color: revocationRequestListColor(row.revocationRequestStatus) }}
               title={`Sub-estado de revocatoria: ${revocationRequestListLabel(row.revocationRequestStatus)}`}
             >
-              <Undo2 className="h-3 w-3" aria-hidden="true" />
+              <Icono nombre="devolucion" className="h-3 w-3" />
               {revocationRequestListLabel(row.revocationRequestStatus)}
             </span>
           ) : null}
@@ -455,6 +484,7 @@ export function ClientProceduresTable({
   onVerDocumentos,
   onVerDetalle,
   visibleColumns,
+  columnWidths,
   sortBy,
   sortDir,
   onSortChange,
@@ -468,8 +498,10 @@ export function ClientProceduresTable({
   // no es una tabla, y eso NO puede depender de que una llamada de preferencias haya respondido.
   const columnasVisibles =
     visibleColumns && visibleColumns.length > 0
-      ? OT_PROCEDURES_COLUMNS.filter((c) => visibleColumns.includes(c.key))
-      : OT_PROCEDURES_COLUMNS;
+      ? visibleColumns
+          .map((k) => OT_PROCEDURES_COLUMNS.find((c) => c.key === k))
+          .filter((c): c is (typeof OT_PROCEDURES_COLUMNS)[number] => c !== undefined)
+      : OT_PROCEDURES_COLUMNS.filter((c) => !c.soloTodosYMatriculas);
 
   /**
    * Acciones disponibles para una fila, en el orden en que el operador las necesita: primero
@@ -487,7 +519,7 @@ export function ClientProceduresTable({
       items.push({
         key: "aprobar",
         label: COPY.E01Aprobar,
-        icon: Check,
+        icon: iconoComo("check"),
         onSelect: () => onApprove(row),
       });
     }
@@ -496,7 +528,7 @@ export function ClientProceduresTable({
       items.push({
         key: "asignar-placa",
         label: "Asignar placa",
-        icon: Tag,
+        icon: ICONO_PLACA,
         onSelect: () => onAssignPlate(row),
       });
     }
@@ -505,13 +537,13 @@ export function ClientProceduresTable({
       items.push({
         key: "rechazar",
         label: COPY.E01Rechazar,
-        icon: X,
+        icon: iconoComo("cerrar"),
         onSelect: () => onReject(row),
       });
     }
 
     if (row.status === "asignado" && showApprovalActions && onRevoke) {
-      items.push({ key: "liberar-placa", label: "Liberar placa", icon: Undo2, onSelect: () => onRevoke(row) });
+      items.push({ key: "liberar-placa", label: "Liberar placa", icon: iconoComo("devolucion"), onSelect: () => onRevoke(row) });
     }
 
     // HU #12577 (Feature #12565) AC1 — decidir la solicitud de revocatoria del gestor. Solo es
@@ -526,7 +558,7 @@ export function ClientProceduresTable({
       items.push({
         key: "decidir-revocatoria",
         label: "Decidir revocatoria",
-        icon: Scale,
+        icon: iconoComo("mazo"),
         disabled: !conSolicitudActiva,
         disabledReason: "El gestor no ha solicitado la revocatoria de este trámite.",
         onSelect: () => onDecideRevocation(row),
@@ -543,7 +575,7 @@ export function ClientProceduresTable({
       items.push({
         key: "actualizar-placa",
         label: ventana.disabled ? "Actualizar placa" : `Actualizar placa (${ventana.minutosRestantes} min)`,
-        icon: Pencil,
+        icon: iconoComo("lapiz"),
         disabled: ventana.disabled,
         disabledReason: ventana.disabledReason,
         onSelect: () => onUpdatePlate(row),
@@ -551,14 +583,14 @@ export function ClientProceduresTable({
     }
 
     if (row.status === "aprobado" && onAdjuntarLt) {
-      items.push({ key: "adjuntar-lt", label: COPY.E02, icon: Paperclip, onSelect: () => onAdjuntarLt(row) });
+      items.push({ key: "adjuntar-lt", label: COPY.E02, icon: iconoComo("archivo"), onSelect: () => onAdjuntarLt(row) });
     }
 
     if ((row.status === "entregado" || row.status === "aprobado") && onConsolidado) {
       items.push({
         key: "consolidado",
         label: COPY.A12,
-        icon: FileStack,
+        icon: iconoComo("archivo"),
         // Se deshabilita mientras se abre: el consolidado puede tener que generarse, y un segundo
         // clic dispararía una segunda generación del mismo expediente.
         disabled: consolidadoActingId === row.id,
@@ -571,7 +603,7 @@ export function ClientProceduresTable({
       items.push({
         key: "documentos",
         label: "Ver documentos",
-        icon: FolderOpen,
+        icon: iconoComo("documento"),
         onSelect: () => onVerDocumentos(row),
       });
     }
@@ -580,7 +612,7 @@ export function ClientProceduresTable({
       items.push({
         key: "detalle",
         label: "Detalle del trámite",
-        icon: Eye,
+        icon: iconoComo("ojo"),
         onSelect: () => onVerDetalle(row),
       });
     }
@@ -589,7 +621,7 @@ export function ClientProceduresTable({
   };
 
   return (
-    <div className={`flex flex-1 flex-col ${TABLA_TARJETA_CLS}`}>
+    <div className={`flex min-w-0 flex-1 flex-col ${TABLA_TARJETA_CLS}`}>
       <div className="overflow-x-auto">
       <table className="di-tabla-tarjetas w-full min-w-[1100px] border-separate border-spacing-y-2 text-xs">
         <thead>
@@ -612,6 +644,8 @@ export function ClientProceduresTable({
                 sortDir={sortDir}
                 onSortChange={columna.sortable ? onSortChange : undefined}
                 className={indice === 0 && !conCasillas ? "rounded-l-xl" : ""}
+                anchoPx={columnWidths?.widths[columna.key]}
+                columnWidths={columnWidths}
               />
             ))}
             <th
@@ -647,7 +681,12 @@ export function ClientProceduresTable({
                   // Excepción aprobada: en celular la fila es tarjeta y la celda dice su columna.
                   data-label={columna.label}
                   className={`${indice === 0 && !conCasillas ? "rounded-l-xl border-l " : ""}border-y px-4 py-3 ${CELDA_CLS[columna.key] ?? ""}`}
-                  style={{ borderColor: "var(--di-border)" }}
+                  style={{
+                    borderColor: "var(--di-border)",
+                    ...(columnWidths?.widths[columna.key]
+                      ? { ...estiloAncho(columnWidths.widths[columna.key]), overflow: "hidden", textOverflow: "ellipsis" }
+                      : {}),
+                  }}
                 >
                   {renderCelda(columna.key, row, onVerDetalle)}
                 </td>
@@ -673,12 +712,14 @@ export function ClientProceduresTable({
                   {row.status === "entregado" && (
                     <span className="flex flex-wrap justify-end gap-1">
                       {row.soatPagado && (
-                        <span className="di-estado di-estado--check rounded-full bg-[var(--di-success-soft)] px-2 py-0.5 text-xs font-semibold text-[color:var(--di-success)]">
+                        <span {...etiquetaKit("success", { className: "di-estado di-estado--check" })}>
+                          <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
                           SOAT
                         </span>
                       )}
                       {row.impuestoDepartamentalPagado && (
-                        <span className="di-estado di-estado--check rounded-full bg-[var(--di-accent-soft)] px-2 py-0.5 text-xs font-semibold text-[color:var(--di-action)]">
+                        <span {...etiquetaKit("info", { className: "di-estado di-estado--check" })}>
+                          <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
                           Impuesto
                         </span>
                       )}

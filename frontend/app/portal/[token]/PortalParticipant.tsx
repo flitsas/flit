@@ -1,13 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { Check, FileText } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
 import { portalPublicClient } from '@/lib/api/tramites-client';
 import type {
   PortalDocumentoStatus,
   PortalFirmaUrl,
   PortalView,
 } from '@/lib/api/types/procedure-runtime';
+import { IconoAviso } from "@flit/ui/IconoAviso";
 
 interface Props {
   token: string;
@@ -54,12 +55,8 @@ export function PortalParticipant({ token }: Props) {
   if (finalized) {
     return (
       <div className={CARD} role="status">
-        <div
-          className="h-14 w-14 mx-auto rounded-full grid place-items-center mb-3"
-          style={{ background: 'color-mix(in srgb, var(--color-flit-tech) 15%, transparent)' }}
-        >
-          <Check className="h-7 w-7" style={{ color: 'var(--color-flit-tech)' }} />
-        </div>
+        {/* Disco «aviso-ok» del juego de íconos FLIT (PDF): el estado de éxito no es un ✓ suelto. */}
+        <IconoAviso tipo="ok" className="mx-auto mb-3 h-14 w-14" />
         <h1 className="text-lg font-bold text-center">¡Listo!</h1>
         <p className="text-sm opacity-70 text-center mt-1">
           Completaste tu parte del trámite. Ya puedes cerrar esta página.
@@ -290,9 +287,7 @@ function DocumentosTask({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-1.5 min-w-0">
                 {d.subido && (
-                  <span style={{ color: "var(--flit-success-ink)" }} aria-hidden="true">
-                    ✓
-                  </span>
+                  <IconoAviso tipo="ok" className="h-4 w-4 shrink-0" />
                 )}
                 <span className="text-xs font-semibold truncate">{d.label}</span>
                 {d.obligatorio && (
@@ -353,7 +348,7 @@ function BiometricaTask({
         </p>
       ) : !pendiente ? (
         <p className="text-[11px] flex items-center gap-1.5 font-semibold" style={{ color: "var(--flit-success-ink)" }}>
-          <Check className="h-3.5 w-3.5" /> Identidad verificada
+          <IconoAviso tipo="ok" className="h-3.5 w-3.5 shrink-0" /> Identidad verificada
         </p>
       ) : (
         <p className="text-[11px] opacity-70">
@@ -410,7 +405,7 @@ function FirmaTask({ token, onRefresh }: { token: string; onRefresh: () => void 
       <h2 className="text-sm font-bold mb-1">Firma de la compraventa</h2>
       {firma?.firmada ? (
         <p className="text-[11px] flex items-center gap-1.5 font-semibold" style={{ color: "var(--flit-success-ink)" }}>
-          <Check className="h-3.5 w-3.5" /> Firmaste la compraventa
+          <IconoAviso tipo="ok" className="h-3.5 w-3.5 shrink-0" /> Firmaste la compraventa
         </p>
       ) : firma && firma.signatureId === null ? (
         <p className="text-[11px] opacity-70">
@@ -483,7 +478,7 @@ function FinalizarTask({
         className="w-full mt-3 py-2.5 rounded-xl text-sm font-semibold text-primary-foreground disabled:opacity-50 flex items-center justify-center gap-2"
         style={{ background: "var(--gradient-action)", boxShadow: "var(--shadow-button)" }}
       >
-        <FileText className="h-4 w-4" aria-hidden="true" />
+        <Icono nombre="documento" className="h-4 w-4" />
         {busy ? 'Finalizando…' : 'Finalizar mi parte'}
       </button>
       {error && (

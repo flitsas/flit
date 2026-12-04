@@ -1,0 +1,188 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { Icono } from "@flit/ui/Icono";
+import { TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
+import { UiStateBoundary } from "@flit/ui/UiStateBoundary";
+import { fetchComparendosMetrics } from "@/lib/api/analytics";
+import { rutaListadoNit, type ListadoNit } from "@/lib/comparendos/destinos";
+import { ApiError } from "@/lib/api/types";
+import type { ComparendosMetricsResponse, ComparendosNitMetric } from "@/lib/api/types";
+import { formatCOP } from "@/lib/format/currency";
+import { PanelInicio } from "./PanelInicio";
+
+/**
+ * Secciones «Estado de Comparendos» y «Estado de Resoluciones» del Inicio (HU #14764, Feature #14763, Épica #12553):
+ * una tarjeta por NIT. Una sola llamada alimenta las dos. Con el módulo apagado no se pinta nada (ni títulos); si
+ * Comparendos no responde, solo estas secciones muestran el error y el resto del Inicio sigue.
+ * Se monta en el Inicio del Gestor/Admin y en el del SuperAdmin (con empresa elegida); el OT no la monta.
+ */
+
+type Estado = "loading" | "ready" | "error";
+
+const MSG_ERROR = "No se pudo cargar la información de comparendos.";
+const MSG_NO_DISPONIBLE = "Comparendos no está disponible por ahora. Intenta de nuevo en unos minutos.";
+
+export interface EstadoComparendosNitProps {
+  /** Solo SuperAdmin: la empresa elegida en su Inicio. */
+  tenantId?: string;
+}
+
+interface SeccionProps {
+  testId: string;
+  titulo: string;
+  icono: "comparendos" | "documento";
+  prefijoTarjeta: string;
+  /** Singular y plural del conteo: «comparendo»/«comparendos», «resolución»/«resoluciones». */
+  singular: string;
+  plural: string;
+  valorDe: (m: ComparendosNitMetric) => number;
+  /** Enlace de «Más información» (HU #14765): el listado del NIT en Trámites. */
+  hrefDe: (m: ComparendosNitMetric) => string;
+  totalDe: (m: ComparendosNitMetric) => number;
+  items: ComparendosNitMetric[];
+  estado: Estado;
+  error?: string;
+  onRetry: () => void;
+}
+
+function SeccionNit({
+  testId,
+  titulo,
+  icono,
+  prefijoTarjeta,
+  singular,
+  plural,
+  valorDe,
+  hrefDe,
+  totalDe,
+  items,
+  estado,
+  error,
+  onRetry,
+}: SeccionProps) {
+  const uiStatus = estado === "ready" && items.length === 0 ? "empty" : estado;
+  return (
+    <PanelInicio data-testid={testId} titulo={titulo} icono={icono}>
+      <UiStateBoundary
+        status={uiStatus}
+        errorMessage={error}
+        onRetry={onRetry}
+        emptyMessage="No hay información"
+        skeletonRows={2}
+      >
+        <ul
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+          aria-label={titulo}
+          data-testid={`${testId}-lista`}
+        >
+          {items.map((m) => {
+            const total = totalDe(m);
+            const conteo = `${total} ${total === 1 ? singular : plural}`;
+            return (
+              <li key={m.nitId} data-testid={`${prefijoTarjeta}-${m.nitId}`} className="flex min-w-0">
+                <TarjetaMetrica
+                  href={hrefDe(m)}
+                  enlace={Link}
+                  icono={icono}
+                  className="w-full content-start"
+                  aria-label={`Más información de ${m.businessName}, ${m.documentType} ${m.nit}: ${formatCOP(valorDe(m))}, ${conteo}`}
+                  etiqueta={
+                    <span className="block min-w-0">
+                      <span className="block break-words font-semibold leading-tight">{m.businessName}</span>
+                      <span className="mt-0.5 block text-xs font-normal text-[color:var(--di-text-tertiary)]">
+                        {m.documentType} {m.nit}
+                      </span>
+                    </span>
+                  }
+                  cifra={
+                    <>
+                      {formatCOP(valorDe(m))}
+                      <span className="mt-0.5 block text-sm font-normal text-[color:var(--di-text-secondary)]">{conteo}</span>
+                    </>
+                  }
+                  pie="Más información →"
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </UiStateBoundary>
+    </PanelInicio>
+  );
+}
+
+export function EstadoComparendosNit({ tenantId }: EstadoComparendosNitProps) {
+  const [estado, setEstado] = useState<Estado>("loading");
+  const [datos, setDatos] = useState<ComparendosMetricsResponse | null>(null);
+  const [error, setError] = useState<string>();
+  const [reloadKey, setReloadKey] = useState(0);
+  const retry = useCallback(() => setReloadKey((k) => k + 1), []);
+  useEffect(() => {
+    const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEstado("loading");
+    fetchComparendosMetrics(tenantId, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setDatos(res);
+        setEstado("ready");
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted || (err as Error).name === "AbortError") return;
+        setError(err instanceof ApiError && err.status === 503 ? MSG_NO_DISPONIBLE : MSG_ERROR);
+        setEstado("error");
+      });
+    return () => controller.abort();
+  }, [tenantId, reloadKey]);
+
+  // Módulo apagado: ni secciones ni títulos.
+  if (estado === "ready" && datos && !datos.moduleEnabled) return null;
+
+  // Aún no se sabe si el módulo está activo: un esqueleto sin títulos, para no pintar secciones a quien no las tiene.
+  if (estado === "loading") {
+    return (
+      <div data-testid="estado-comparendos-cargando">
+        <UiStateBoundary status="loading" skeletonRows={2} />
+      </div>
+    );
+  }
+
+  const items = datos?.items ?? [];
+  const hrefA = (listado: ListadoNit) => (m: ComparendosNitMetric) => rutaListadoNit(listado, m.nitId, tenantId);
+  return (
+    <>
+      <SeccionNit
+        testId="panel-estado-comparendos"
+        titulo="Estado de Comparendos"
+        icono="comparendos"
+        prefijoTarjeta="tarjeta-nit"
+        singular="comparendo"
+        plural="comparendos"
+        valorDe={(m) => m.comparendosValue}
+        hrefDe={hrefA("comparendos")}
+        totalDe={(m) => m.comparendosCount}
+        items={items}
+        estado={estado}
+        error={error}
+        onRetry={retry}
+      />
+      <SeccionNit
+        testId="panel-estado-resoluciones"
+        titulo="Estado de Resoluciones"
+        icono="documento"
+        prefijoTarjeta="tarjeta-res-nit"
+        singular="resolución"
+        plural="resoluciones"
+        valorDe={(m) => m.resolutionsValue}
+        hrefDe={hrefA("resoluciones")}
+        totalDe={(m) => m.resolutionsCount}
+        items={items}
+        estado={estado}
+        error={error}
+        onRetry={retry}
+      />
+    </>
+  );
+}

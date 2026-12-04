@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { InlineAlert } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
-import { rutaIlustracion, type Ilustracion } from "@flit/ui/ilustraciones";
+import type { Ilustracion } from "@flit/ui/ilustraciones";
 import { tienePermiso } from "@/lib/sesion";
 
 /** Ilustración de la cabecera según el título, como `ModuleTitle` de Trámites; sin coincidencia, la de Comparendos. */
@@ -13,14 +13,18 @@ const POR_TITULO: ReadonlyArray<[RegExp, Ilustracion]> = [
   [/calendario|horario/i, "calendario"],
   [/organismo/i, "organismos"],
   [/municip|fuentes/i, "fuentes-oficiales"],
-  [/alerta|integraci|ingesta|migraci/i, "integraciones"],
+  // Mismo ícono que la entrada del dock (lib/nav.ts, ILUSTRACION): la cabecera no debe contradecir al menú.
+  [/log de migraci/i, "auditoria"],
+  [/alerta/i, "notificaciones"],
+  [/integraci|ingesta|migraci/i, "integraciones"],
   [/ocr|prompt|paquete/i, "documentos"],
-  [/plantilla|mensaje|correo/i, "notificaciones"],
-  [/representante/i, "firmas"],
+  [/plantilla/i, "generacion-documental"],
   [/empresa|parametrizador/i, "empresas"],
+  [/env[ií]o|mensaje|correo/i, "notificaciones"],
+  [/representante/i, "firmas"],
   [/tipolog|petici/i, "causales"],
   [/monitore|placa/i, "consulta-placa"],
-  [/pago/i, "fur"],
+  [/pago/i, "pagos"],
 ];
 
 function ilustracionPara(titulo: string): Ilustracion {
@@ -46,7 +50,7 @@ export function Encabezado({
     <CabeceraModulo
       titulo={titulo}
       descripcion={descripcion}
-      ilustracion={rutaIlustracion(ilustracion ?? ilustracionPara(titulo))}
+      icono={ilustracion ?? ilustracionPara(titulo)}
       acciones={acciones && <div className="flex flex-wrap items-center gap-2">{acciones}</div>}
     />
   );

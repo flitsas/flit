@@ -42,8 +42,8 @@ public static class NotificationSampleRenderer
             "security.forgot-password" => ToTuple(SecurityEmailPreviewSample.BuildForgotPassword(assetsBaseUrl: baseUrl, theme: effectiveTheme)),
             "security.admin-reset-password" => ToTuple(SecurityEmailPreviewSample.BuildAdminResetPassword(baseUrl, effectiveTheme)),
             "security.welcome-registration" => ToTuple(SecurityEmailPreviewSample.BuildWelcomeRegistration(baseUrl, effectiveTheme)),
-            "analytics.scheduled-report" => AnalyticsEmailPreviewSample.BuildScheduledReport(effectiveTheme),
-            "analytics.alert" => AnalyticsEmailPreviewSample.BuildAlert(effectiveTheme),
+            "analytics.scheduled-report" => AnalyticsEmailPreviewSample.BuildScheduledReport(effectiveTheme, baseUrl),
+            "analytics.alert" => AnalyticsEmailPreviewSample.BuildAlert(effectiveTheme, baseUrl),
             TramiteCambioEstadoEmailComposer.TemplateIdAprobado => ComposeTramiteCambio(
                 TramiteEmailPreviewSample.SampleAprobado, channel, baseUrl, procedureType, effectiveTheme),
             TramiteCambioEstadoEmailComposer.TemplateIdRechazado => ComposeTramiteCambio(
@@ -59,6 +59,16 @@ public static class NotificationSampleRenderer
                 RevocationRequestEmailMilestone.Rechazada, channel, baseUrl, effectiveTheme),
             ManualCaptureEmailComposer.TemplateId => ManualCaptureEmailPreviewSample.Build(baseUrl, effectiveTheme),
             ManualCaptureEmailComposer.RejectionTemplateId => ManualCaptureRejectedEmailPreviewSample.Build(baseUrl, effectiveTheme),
+            Flit.Infrastructure.IdentityRounds.IdentityRoundsAlertSender.TemplateKey => Flit.Infrastructure.IdentityRounds.IdentityRoundsAlertSender.Compose(
+                new Flit.Tramites.Application.Identity.Rounds.IdentityRoundsAlertMessage(
+                    Guid.Empty, Guid.Empty, null, "Trámite de ejemplo", "Persona de ejemplo", "CC", "0000000000",
+                    "Imagen borrosa", 3, 3, "al_maximo", DateTimeOffset.UnixEpoch),
+                "http://localhost:3000", // vista previa: enlace al frontend local (no es la base de imágenes)
+                effectiveTheme ?? Flit.Modules.Security.Domain.Auth.EmailTheme.Flit,
+                baseUrl),
+            Flit.Infrastructure.MandatarioIdentidadAvisos.MandatarioIdentidadAvisoEmailComposer.TemplateId =>
+                Flit.Infrastructure.MandatarioIdentidadAvisos.MandatarioIdentidadAvisoEmailComposer.Compose(
+                    "Persona de ejemplo", new DateOnly(2026, 12, 15), 3, baseUrl, effectiveTheme),
             _ => throw new InvalidOperationException(
                 $"El catálogo resolvió el id '{templateId}' pero no hay muestra registrada para él."),
         };

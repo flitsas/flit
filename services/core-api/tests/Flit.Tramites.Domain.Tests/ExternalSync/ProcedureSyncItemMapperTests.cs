@@ -24,7 +24,7 @@ public sealed class ProcedureSyncItemMapperTests
     [
         "id", "radicado", "consecutivo", "syncVersion", "fechaUltimoCambio", "eliminado", "estado", "tramite",
         "fechaCreacion", "fechaRadicacion", "fechaAprobacion", "vehiculo", "organismo", "compradores", "factura",
-        "companiaGestora",
+        "companiaGestora", "nombreGestor", "correoGestor",
     ];
 
     private static readonly string[] ClavesVehiculo =
@@ -42,6 +42,55 @@ public sealed class ProcedureSyncItemMapperTests
     ];
 
     [Fact]
+    public void CompaniaGestora_HijaLlevaTipoYPadreVigente()
+    {
+        var padre = new Guid("0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100");
+        var item = ProcedureSyncItemMapper.Map(
+            Fila() with { TenantType = "CONCESIONARIO", ParentTenantId = padre, ParentTaxId = " 900000001 " }, Servicios);
+
+        item.CompaniaGestora.Tipo.Should().Be("CONCESIONARIO");
+        item.CompaniaGestora.ParentTenantId.Should().Be(padre);
+        item.CompaniaGestora.ParentNit.Should().Be("900000001");
+    }
+
+    [Fact]
+    public void CompaniaGestora_SinPadreVaEnNullYLasClavesSiempreEstan()
+    {
+        var item = ProcedureSyncItemMapper.Map(
+            Fila() with { TenantType = "CONCESION", ParentTenantId = null, ParentTaxId = " " }, Servicios);
+        var json = JsonSerializer.SerializeToElement(item, ComoElContrato).GetProperty("companiaGestora");
+
+        item.CompaniaGestora.Tipo.Should().Be("CONCESION");
+        json.GetProperty("parentTenantId").ValueKind.Should().Be(JsonValueKind.Null);
+        json.GetProperty("parentNit").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public void CompaniaGestora_TombstoneConservaTipoYPadre()
+    {
+        var item = ProcedureSyncItemMapper.Map(
+            Fila() with { IsDeleted = true, TenantType = "RENTING", ParentTenantId = Guid.NewGuid(), ParentTaxId = "900000001" }, Servicios);
+
+        item.Eliminado.Should().BeTrue();
+        item.CompaniaGestora.Tipo.Should().Be("RENTING");
+        item.CompaniaGestora.ParentNit.Should().Be("900000001");
+    }
+
+    [Fact]
+    public void Gestor_SeEntregaPlanoYSinDatoVaEnNullNuncaVacio()
+    {
+        var con = ProcedureSyncItemMapper.Map(Fila() with { ManagerName = "  Gestora Ejemplo ", ManagerEmail = "gestora@ejemplo.test" }, Servicios);
+        var sin = ProcedureSyncItemMapper.Map(Fila() with { ManagerName = " ", ManagerEmail = null }, Servicios);
+
+        con.NombreGestor.Should().Be("Gestora Ejemplo");
+        con.CorreoGestor.Should().Be("gestora@ejemplo.test");
+        sin.NombreGestor.Should().BeNull();
+        sin.CorreoGestor.Should().BeNull();
+        JsonSerializer.SerializeToElement(sin, ComoElContrato).GetProperty("nombreGestor").ValueKind
+            .Should().Be(JsonValueKind.Null, "la clave siempre va presente");
+    }
+
+    [Fact]
     public void AC1_ElItemTraeTodasLasClavesDelContratoConNulosExplicitos()
     {
         var item = ProcedureSyncItemMapper.Map(Fila(), Servicios);
@@ -55,7 +104,7 @@ public sealed class ProcedureSyncItemMapperTests
         Claves(json.GetProperty("organismo")).Should().Equal(ClavesOrganismo);
         Claves(json.GetProperty("compradores")[0]).Should().Equal(ClavesComprador);
         Claves(json.GetProperty("factura")).Should().Equal("adjuntoId", "nombreArchivo", "cargadaEn");
-        Claves(json.GetProperty("companiaGestora")).Should().Equal("tenantId", "nit", "nombre");
+        Claves(json.GetProperty("companiaGestora")).Should().Equal("tenantId", "nit", "nombre", "tipo", "parentTenantId", "parentNit");
 
         json.GetProperty("fechaAprobacion").ValueKind.Should().Be(JsonValueKind.Null, "sin aprobación la clave va en null");
         json.GetProperty("vehiculo").GetProperty("cilindrajeTexto").ValueKind.Should().Be(JsonValueKind.Null);

@@ -19,6 +19,7 @@ import type {
   TramiteCanal,
   TramiteFuente,
 } from '@/lib/api/types/procedure-runtime';
+import { digitoEsPrimerNumero } from '@/lib/tramites/plate-format';
 import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization';
 
 export function vehiculo(item: InstanceSummary): string {
@@ -66,13 +67,13 @@ export const MARCAS_TRAMITE = [
   {
     id: 'prenda',
     label: 'Con prenda',
-    src: '/assets/marcas/prenda.svg',
+    src: '/assets/kit/tramite-prenda.svg',
     lee: (item: InstanceSummary) => item.tienePrenda === true,
   },
   {
     id: 'transformacion',
     label: 'Con transformación',
-    src: '/assets/marcas/transformacion.svg',
+    src: '/assets/kit/tramite-transformacion.svg',
     lee: (item: InstanceSummary) => item.tieneTransformacion === true,
   },
   {
@@ -95,8 +96,43 @@ export function marcasDe(item: InstanceSummary): readonly (typeof MARCAS_TRAMITE
  * dato desaparecería justo en el sitio donde nadie puede contrastarlo con la pantalla.
  */
 export function marcasLabel(item: InstanceSummary): string {
-  const activas = marcasDe(item);
-  return activas.length > 0 ? activas.map((m) => m.label.replace('Con ', '')).join(', ') : '';
+  const partes = marcasDe(item).map((m) => m.label.replace('Con ', '') as string);
+  const quipux = quipuxMarca(item);
+  if (quipux) partes.push(quipux.texto);
+  return partes.join(', ');
+}
+
+export type QuipuxEstado = NonNullable<InstanceSummary["quipuxEstado"]>;
+
+/**
+ * Etiqueta «QX · …» de la columna Marcas: en qué punto del canal Quipux está el trámite. Solo los
+ * estados que NO dice ya el estado del trámite: aprobado y rechazado no se pintan (ni van al Excel).
+ * Discreta a propósito: etiqueta plana pequeña, y solo «Falló» lleva tono de alerta.
+ */
+export const QUIPUX_MARCA: Partial<
+  Record<QuipuxEstado, { texto: string; ayuda: string; tono: "danger" | "info" | "neutral" }>
+> = {
+  en_cola: {
+    texto: "QX · En cola",
+    ayuda: "Se radica automáticamente en Quipux; el estado cambia cuando Quipux lo confirme.",
+    tono: "neutral",
+  },
+  radicado: {
+    texto: "QX · Radicado",
+    ayuda: "Radicado en Quipux; esperando la decisión del organismo.",
+    tono: "info",
+  },
+  fallido: {
+    texto: "QX · Falló",
+    ayuda: "Quipux no respondió tras varios intentos. Revisa el LOG QX y reintenta desde la consola de Quipux.",
+    tono: "danger",
+  },
+};
+
+/** Datos de la píldora Quipux de la fila, o null si no va por Quipux (o estado desconocido). */
+export function quipuxMarca(item: InstanceSummary): NonNullable<(typeof QUIPUX_MARCA)[QuipuxEstado]> | null {
+  const estado = item.quipuxEstado;
+  return estado ? (QUIPUX_MARCA[estado] ?? null) : null;
 }
 
 /**
@@ -203,4 +239,35 @@ export const RUNT_CONFIRMED_LABEL: Record<RuntConfirmedValue, string> = {
 
 export function runtConfirmadoLabel(item: InstanceSummary): string {
   return item.runtConfirmed ? RUNT_CONFIRMED_LABEL[item.runtConfirmed] : '';
+}
+
+/** Datos mínimos para leer el dígito de placa; los comparten el listado del gestor y la bandeja del OT. */
+export interface DigitoPlacaDatos {
+  digito?: string | null;
+  declarado?: boolean | null;
+  clase?: string | null;
+  rutaCorta?: boolean | null;
+}
+
+/**
+ * Epic #14503 (HU #14744) — texto de la columna «Dígito de placa» (celda y Excel). Ruta corta (placa
+ * del RUNT) y no decidido → «—»; con dígito → «Inicia en N» (moto y motocarro) o «Termina en N»;
+ * declarado sin dígito → «Sin preferencia».
+ */
+export function digitoPlacaLabel(d: DigitoPlacaDatos): string {
+  if (d.rutaCorta === true) return '—';
+  const digito = d.digito?.trim();
+  if (digito) return `${digitoEsPrimerNumero(d.clase) ? 'Inicia' : 'Termina'} en ${digito}`;
+  return d.declarado === true ? 'Sin preferencia' : '—';
+}
+
+export function digitoPlacaLabelDeFila(item: InstanceSummary): string {
+  // En «Todos» las filas que no son matrícula quedan vacías (no «—», que significa ruta corta).
+  if (item.modalidad !== 'MATRICULAS') return '';
+  return digitoPlacaLabel({
+    digito: item.plateDigitoPreferido,
+    declarado: item.plateDigitoDeclarado,
+    clase: item.clase,
+    rutaCorta: item.placaRutaCorta,
+  });
 }

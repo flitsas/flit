@@ -92,6 +92,72 @@ public sealed class ConsultasDb(DbContextOptions<ConsultasDb> options) : DbConte
             e.HasIndex(d => d.DepartmentCode).IsUnique().HasDatabaseName("uq_vehicle_tax_departments_department_code");
         });
 
+        modelBuilder.Entity<TrabajoImpuestoExterno>(e =>
+        {
+            e.ToTable("vehicle_tax_jobs", t => t.HasComment(
+                "Seguimiento TrabajoId del bus -> id de la consulta asíncrona de impuesto (D4). Sin placa, documento ni respuesta. Retención 24 h."));
+            e.HasKey(t => t.Id).HasName("pk_vehicle_tax_jobs");
+            e.Property(t => t.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(t => t.TrabajoId).HasColumnName("trabajo_id");
+            e.Property(t => t.TenantId).HasColumnName("tenant_id");
+            e.Property(t => t.DepartmentCode).HasColumnName("department_code").HasMaxLength(5).IsRequired();
+            e.Property(t => t.ExternalId).HasColumnName("external_id").HasMaxLength(64);
+            e.Property(t => t.Status).HasColumnName("status").HasMaxLength(20).IsRequired();
+            e.Property(t => t.SubmittedAt).HasColumnName("submitted_at");
+            e.Property(t => t.LastPolledAt).HasColumnName("last_polled_at");
+            e.Property(t => t.PollCount).HasColumnName("poll_count");
+            e.Property(t => t.CompletedAt).HasColumnName("completed_at");
+            e.Property(t => t.CreatedAt).HasColumnName("created_at");
+            e.Property(t => t.UpdatedAt).HasColumnName("updated_at");
+            e.HasIndex(t => t.TrabajoId).IsUnique().HasDatabaseName("uq_vehicle_tax_jobs_trabajo_id");
+            e.HasIndex(t => new { t.TenantId, t.CreatedAt }).HasDatabaseName("ix_vehicle_tax_jobs_tenant_id_created_at");
+            e.HasIndex(t => t.CreatedAt).HasDatabaseName("ix_vehicle_tax_jobs_created_at");
+            // HU #14711: el receptor del aviso busca la consulta por (empresa, id externo).
+            e.HasIndex(t => new { t.TenantId, t.ExternalId }).HasDatabaseName("ix_vehicle_tax_jobs_tenant_id_external_id");
+            e.ToTable(t => t.HasCheckConstraint("ck_vehicle_tax_jobs_status",
+                "status IN ('reserved','queued','running','succeeded','partial','failed','timeout','error')"));
+        });
+
+        // HU #14711: deduplicación de los avisos del proveedor de impuesto, por (empresa, entrega). Sin cuerpo ni PII; purga a 7 días.
+        modelBuilder.Entity<EntregaAvisoImpuesto>(e =>
+        {
+            e.ToTable("vehicle_tax_webhook_deliveries", t => t.HasComment(
+                "Avisos del proveedor de impuesto ya verificados, para deduplicar por (tenant_id, delivery_id) (HU #14711). Sin cuerpo, firma ni PII. Retención 7 días."));
+            e.HasKey(d => d.Id).HasName("pk_vehicle_tax_webhook_deliveries");
+            e.Property(d => d.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(d => d.TenantId).HasColumnName("tenant_id");
+            e.Property(d => d.DeliveryId).HasColumnName("delivery_id").HasMaxLength(120).IsRequired();
+            e.Property(d => d.ExternalId).HasColumnName("external_id").HasMaxLength(64).IsRequired();
+            e.Property(d => d.Attempt).HasColumnName("attempt");
+            e.Property(d => d.CreatedAt).HasColumnName("created_at");
+            e.HasIndex(d => new { d.TenantId, d.DeliveryId }).IsUnique().HasDatabaseName("uq_vehicle_tax_webhook_deliveries_tenant_id_delivery_id");
+            e.HasIndex(d => d.CreatedAt).HasDatabaseName("ix_vehicle_tax_webhook_deliveries_created_at");
+            e.ToTable(t => t.HasCheckConstraint("ck_vehicle_tax_webhook_deliveries_attempt", "attempt >= 0"));
+        });
+
+        // Épica #14644 (HU #14647): contingencia de proveedor RUNT, global de plataforma (sin tenant_id: la empresa no la ve).
+        modelBuilder.Entity<ContingenciaProveedorRunt>(e =>
+        {
+            e.ToTable("runt_contingencies", t =>
+            {
+                t.HasComment("Contingencia de proveedor RUNT por tipo de consulta. Global de plataforma, sin tenant_id: la empresa no la ve. provider nulo = sin contingencia. Épica #14644.");
+                t.HasCheckConstraint("ck_runt_contingencies_kind_provider",
+                    "provider IS NULL OR (kind IN ('vehicle_vin', 'vehicle_plate') AND provider IN ('kyverum_runt', 'verifik')) "
+                    + "OR (kind = 'conductor' AND provider IN ('kyverum_runt_conductor', 'verifik_conductor'))");
+                t.HasCheckConstraint("ck_runt_contingencies_kind", "kind IN ('vehicle_vin', 'vehicle_plate', 'conductor')");
+            });
+            e.HasKey(c => c.Id).HasName("pk_runt_contingencies");
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(c => c.Kind).HasColumnName("kind").HasMaxLength(20).IsRequired();
+            e.Property(c => c.Provider).HasColumnName("provider").HasMaxLength(40);
+            e.Property(c => c.Reason).HasColumnName("reason").HasMaxLength(500).IsRequired();
+            e.Property(c => c.UpdatedByName).HasColumnName("updated_by_name").HasMaxLength(200).IsRequired();
+            e.Property(c => c.UpdatedById).HasColumnName("updated_by_id");
+            e.Property(c => c.CreatedAt).HasColumnName("created_at");
+            e.Property(c => c.UpdatedAt).HasColumnName("updated_at");
+            e.HasIndex(c => c.Kind).IsUnique().HasDatabaseName("uq_runt_contingencies_kind");
+        });
+
         modelBuilder.Entity<ValorMockAvaluo>(e =>
         {
             e.ToTable("valores_mock_avaluo");
@@ -120,6 +186,12 @@ public sealed class ConsultasDb(DbContextOptions<ConsultasDb> options) : DbConte
     public DbSet<ValorMockAvaluo> ValoresMockAvaluo => Set<ValorMockAvaluo>();
 
     public DbSet<DepartamentoConsultaImpuesto> DepartamentosImpuesto => Set<DepartamentoConsultaImpuesto>();
+
+    public DbSet<TrabajoImpuestoExterno> TrabajosImpuesto => Set<TrabajoImpuestoExterno>();
+
+    public DbSet<ContingenciaProveedorRunt> ContingenciasRunt => Set<ContingenciaProveedorRunt>();
+
+    public DbSet<EntregaAvisoImpuesto> EntregasAvisoImpuesto => Set<EntregaAvisoImpuesto>();
 
     /// <summary>Opciones comunes: Npgsql con la tabla de migraciones dentro del propio esquema.</summary>
     public static void Configure(DbContextOptionsBuilder options, string connectionString) =>

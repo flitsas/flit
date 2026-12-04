@@ -1,6 +1,6 @@
 import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization';
 import type { QueryCondition } from '@/lib/api/queries';
-import type { ConsolidadoVigencia } from '@/lib/api/types/procedure-runtime';
+import type { ConsolidadoVigencia, DocumentoActualizado } from '@/lib/api/types/procedure-runtime';
 
 /** Tipos del módulo Administración OT (HU #10215 / #10217 / #10218). */
 
@@ -82,6 +82,10 @@ export interface OtClientProcedure {
    * Dígito de preferencia de placa (0-9) indicado al radicar sin placa. Guía para el OT.
    */
   platePreferredLastDigit?: string | null;
+  /** HU #14744 — `true` si el gestor decidió el dígito (también «sin preferencia»); `false` = no decidido. */
+  platePreferredLastDigitDeclared?: boolean;
+  /** HU #14744 — `true` = la placa vino del RUNT (ruta corta): no hay preferencia que mostrar. */
+  placaRutaCorta?: boolean;
   /** Check opcional del gestor al «Enviar al OT»; badge en bandeja OT en `entregado`. */
   soatPagado?: boolean;
   /** Check opcional del gestor al «Enviar al OT»; badge en bandeja OT en `entregado`. */
@@ -233,6 +237,12 @@ export interface OtClientProcedureModificacion {
   changedAt: string;
   actorNombre?: string | null;
   actorCompania?: string | null;
+  /** Bug #14604 — adjuntos nuevo y anterior de «documento actualizado por el administrador». */
+  documento?: DocumentoActualizado | null;
+  /** Bug #14820 — motivo del paso de estado; null en el resto de modificaciones. */
+  motivo?: string | null;
+  /** Bug #14820 — correo de quien hizo el paso de estado. */
+  actorEmail?: string | null;
 }
 
 export interface OtClientProcedurePagedResult {

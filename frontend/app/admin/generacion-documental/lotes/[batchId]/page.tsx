@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import { useParams, useRouter } from "next/navigation";
 import { ModuleTitle } from "@/components/atom/modules/ModuleTitle";
 import { GeneracionDocumentalTabs } from "@/components/admin/generacion-documental/GeneracionDocumentalTabs";
@@ -27,13 +27,13 @@ export default function AdminGeneracionDocumentalLoteDetallePage() {
   const batchId = typeof params?.batchId === "string" ? params.batchId : "";
 
   return (
-    <div className="flex min-h-screen flex-col gap-4 px-4 md:px-6 pt-6 pb-10">
+    <div className="flex flex-col gap-4 px-4 md:px-6 pt-6 pb-10">
       <button
         type="button"
         onClick={() => router.push(generacionDocumentalTabPath("lotes"))}
         className={ADMIN_BACK_LINK_CLS}
       >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        <Icono nombre="izquierda" className="h-3.5 w-3.5" />
         Volver a Carga masiva
       </button>
 

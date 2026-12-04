@@ -1,7 +1,9 @@
 'use client';
 
 import { CampoValorInline } from './primitivos';
+import { BotonDescargarPdf } from '@/components/atom/BotonDescargarPdf';
 import { DETALLE_CARD, DETALLE_NAVY } from './detalle-visual';
+import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
 const CARD = `${DETALLE_CARD} flex h-full flex-col p-5`;
 
@@ -15,7 +17,14 @@ export interface TimelineTrackNode {
     rol: string;
     fecha: string;
     extra?: string;
+    /** Observación del paso (p. ej. el motivo de una anulación). Se muestra en fila propia, aparte de «Detalle». */
+    observacion?: string;
   };
+  /**
+   * Bug #14604 — «documento actualizado por el administrador»: qué documento cambió y los archivos nuevo
+   * y anterior, cada uno con «Ver» cuando el panel recibe {@link TimelineTrackPanelProps.onVerDocumento}.
+   */
+  documento?: TimelineDocumento;
   /** El hito vigente (p. ej. el último estado del trámite) se marca con la etiqueta "Vigente". */
   isActive?: boolean;
   /**
@@ -26,10 +35,33 @@ export interface TimelineTrackNode {
   timestamp?: number;
 }
 
+/** Bug #14604 — archivo abrible desde la línea de tiempo (adjunto del mismo trámite). */
+export interface TimelineArchivo {
+  id: string;
+  filename: string;
+  tipo: string;
+}
+
+export interface TimelineDocumento {
+  /** Nombre legible del tipo, p. ej. «Improntas». */
+  tipoLabel: string;
+  nuevo: TimelineArchivo;
+  anterior?: TimelineArchivo;
+}
+
 export interface TimelineTrackPanelProps {
   title: string;
   nodes: TimelineTrackNode[];
   emptyMessage?: string;
+  /** Bug #14604 — abre un archivo de la línea de tiempo en el visor. Sin él, los archivos se listan sin «Ver». */
+  onVerDocumento?: (archivo: TimelineArchivo) => void;
+  /**
+   * Épica #14781 — pide el PDF del tracking y dispara la descarga. Sin él no hay botón. Si lanza, el
+   * panel muestra el mensaje del error; el llamador NO lo pasa cuando la línea de tiempo no cargó.
+   */
+  onDescargarPdf?: () => Promise<string | void>;
+  /** Si la línea de tiempo no cargó, en vez del botón se informa por qué no hay descarga. */
+  motivoSinDescarga?: string;
 }
 
 /**
@@ -57,13 +89,26 @@ export interface TimelineTrackPanelProps {
  * en pantalla, pero es exactamente la que el panel promete, y evita depender de hover/click para
  * revelarla.</p>
  */
-export function TimelineTrackPanel({ title, nodes, emptyMessage }: TimelineTrackPanelProps) {
+export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento, onDescargarPdf, motivoSinDescarga }: TimelineTrackPanelProps) {
+  const cabecera = (
+    <div className="mb-4 flex shrink-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <h4 className="min-w-0 text-sm font-bold" style={{ color: 'var(--di-heading)' }}>
+        {title}
+      </h4>
+      {onDescargarPdf ? (
+        <BotonDescargarPdf onDescargar={onDescargarPdf} ariaLabel={`Descargar PDF de ${title}`} />
+      ) : motivoSinDescarga ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          {motivoSinDescarga}
+        </p>
+      ) : null}
+    </div>
+  );
+
   if (nodes.length === 0) {
     return (
       <div className={CARD}>
-        <h4 className="mb-4 shrink-0 text-sm font-bold" style={{ color: 'var(--di-heading)' }}>
-          {title}
-        </h4>
+        {cabecera}
         <p className="text-xs opacity-70">{emptyMessage ?? 'Sin eventos registrados todavía.'}</p>
       </div>
     );
@@ -71,9 +116,7 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage }: TimelineTrack
 
   return (
     <div className={CARD}>
-      <h4 className="mb-4 shrink-0 text-sm font-bold" style={{ color: 'var(--di-heading)' }}>
-        {title}
-      </h4>
+      {cabecera}
       <ol aria-label={title} className="relative space-y-4 py-1 pl-5">
         {nodes.map((n, i) => (
           <li key={`${n.label}-${i}`} className="relative">
@@ -107,7 +150,8 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage }: TimelineTrack
                   {n.label}
                 </p>
                 {n.isActive ? (
-                  <span className="di-estado di-estado--check rounded-full bg-[var(--di-success-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--di-success)]">
+                  <span {...etiquetaKit('success')}>
+                    <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
                     Vigente
                   </span>
                 ) : null}
@@ -121,11 +165,66 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage }: TimelineTrack
                 {n.info.extra ? (
                   <CampoValorInline campo="Detalle" valor={n.info.extra} className="sm:col-span-2" />
                 ) : null}
+                {n.info.observacion ? (
+                  <CampoValorInline campo="Observación" valor={n.info.observacion} className="sm:col-span-2" />
+                ) : null}
               </dl>
+              {n.documento ? (
+                <DocumentoActualizadoBloque documento={n.documento} onVer={onVerDocumento} />
+              ) : null}
             </div>
           </li>
         ))}
       </ol>
+    </div>
+  );
+}
+
+/**
+ * Bug #14604 — qué documento se actualizó y con qué archivo: el nuevo y el que estaba antes, ambos
+ * abribles en el visor. Sin archivo anterior (primera carga de ese tipo) se dice explícitamente.
+ */
+function DocumentoActualizadoBloque({
+  documento,
+  onVer,
+}: {
+  documento: TimelineDocumento;
+  onVer?: (archivo: TimelineArchivo) => void;
+}) {
+  const fila = (rotulo: string, archivo: TimelineArchivo | undefined, vacio: string) => (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      <span className="min-w-[7.5rem] opacity-70">{rotulo}</span>
+      {archivo ? (
+        <>
+          <span className="min-w-0 break-all font-medium" style={{ color: DETALLE_NAVY }}>
+            {archivo.filename}
+          </span>
+          {onVer ? (
+            <button
+              type="button"
+              onClick={() => onVer(archivo)}
+              className="rounded-lg border border-[var(--di-border)] px-2 py-0.5 text-[11px] font-semibold text-[var(--di-action)] hover:bg-[var(--di-accent-soft)]"
+              aria-label={`Ver ${rotulo.toLowerCase()} ${archivo.filename}`}
+            >
+              Ver
+            </button>
+          ) : null}
+        </>
+      ) : (
+        <span className="italic opacity-70">{vacio}</span>
+      )}
+    </div>
+  );
+  return (
+    <div className="mt-2 space-y-1.5 rounded-lg border border-[var(--di-border)] bg-[var(--di-surface)] p-2.5">
+      <div className="flex flex-wrap items-center gap-x-2 text-xs">
+        <span className="min-w-[7.5rem] opacity-70">Documento</span>
+        <span className="font-bold" style={{ color: DETALLE_NAVY }}>
+          {documento.tipoLabel}
+        </span>
+      </div>
+      {fila('Archivo nuevo', documento.nuevo, '—')}
+      {fila('Archivo anterior', documento.anterior, 'No había un archivo anterior')}
     </div>
   );
 }

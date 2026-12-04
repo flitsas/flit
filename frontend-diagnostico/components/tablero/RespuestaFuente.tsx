@@ -1,8 +1,10 @@
 "use client";
 
 import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
+import { ListaDefinicion } from "@flit/ui/ListaDefinicion";
 import { FOCO_CLS } from "@/components/configuracion/estilos";
+import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import {
   CABECERA_TABLA_CLS,
   CABECERA_TABLA_ESTILO,
@@ -66,6 +68,8 @@ interface Modo {
   plegableHasta: number;
   /** Clase de la celda de valor. */
   valorCls: string;
+  /** HU #14562 · AC39: los campos del primer nivel van en lista de definición (dl/dt/dd) y no en tabla campo/valor. */
+  listaRaiz: boolean;
 }
 
 const FILTRADO: Modo = {
@@ -75,6 +79,7 @@ const FILTRADO: Modo = {
   enFila: vaEnFila,
   plegableHasta: 1,
   valorCls: VALOR_CLS,
+  listaRaiz: true,
 };
 
 const INTEGRO: Modo = {
@@ -85,6 +90,7 @@ const INTEGRO: Modo = {
   plegableHasta: Number.POSITIVE_INFINITY,
   // La firma y los hashes del proveedor son tokens largos sin espacios: se parten en cualquier punto.
   valorCls: `${VALOR_CLS} [overflow-wrap:anywhere]`,
+  listaRaiz: false,
 };
 
 const ModoLectura = createContext<Modo>(FILTRADO);
@@ -167,37 +173,59 @@ function TablaCampos({ etiqueta, campos }: { etiqueta: string; campos: [string, 
   );
 }
 
-/** Array de objetos → tabla con una columna por clave visible (unión de todas las filas, en orden de aparición). */
+/** Campos del primer nivel como lista de definición, agrupada con el nombre accesible de la respuesta (HU #14562 · AC39). */
+function ListaCampos({ etiqueta, campos }: { etiqueta: string; campos: [string, unknown][] }) {
+  const m = useContext(ModoLectura);
+  return (
+    <div role="group" aria-label={etiqueta} className="rounded-xl border border-border px-3 py-2">
+      <ListaDefinicion
+        columnas={2}
+        items={campos.map(([clave, valor]) => ({ termino: m.etiqueta(clave), valor: <Valor nombre={clave} valor={valor} /> }))}
+      />
+    </div>
+  );
+}
+
+/**
+ * Array de objetos → tabla con una columna por clave visible (unión de todas las filas, en orden de aparición). Las columnas
+ * salen de todas las filas; las filas se paginan en el cliente (HU #14807).
+ */
 function TablaArreglo({ nombre, items }: { nombre: string; items: Objeto[] }) {
   const m = useContext(ModoLectura);
   const filas = items.map((item) => new Map(m.campos(item, nombre === CHEQUEOS)));
   const columnas: string[] = [];
   for (const fila of filas) for (const clave of fila.keys()) if (!columnas.includes(clave)) columnas.push(clave);
+  // Clave por lista (el nombre del campo): el tamaño elegido en una tabla de la respuesta no se aplica a las otras.
+  const paginacion = usePaginacionLocal(filas, `diagnostico.detalle.respuesta.${nombre}`);
+  const etiqueta = m.etiqueta(nombre);
   return (
-    <div className={CONTENEDOR_TABLA_CLS}>
-      <table aria-label={m.etiqueta(nombre)} className="w-full border-collapse text-xs">
-        <thead>
-          <tr>
-            {columnas.map((c) => (
-              <th key={c} scope="col" className={`${CABECERA_TABLA_CLS} normal-case tracking-normal`} style={CABECERA_TABLA_ESTILO}>
-                {m.etiqueta(c)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {filas.map((fila, i) => (
-            <tr key={i} className={FILA_TABLA_CLS}>
+    <>
+      <div className={CONTENEDOR_TABLA_CLS}>
+        <table aria-label={etiqueta} className="w-full border-collapse text-xs">
+          <thead>
+            <tr>
               {columnas.map((c) => (
-                <td key={c} className={m.valorCls}>
-                  {fila.has(c) ? <Valor nombre={c} valor={fila.get(c)} /> : null}
-                </td>
+                <th key={c} scope="col" className={`${CABECERA_TABLA_CLS} normal-case tracking-normal`} style={CABECERA_TABLA_ESTILO}>
+                  {m.etiqueta(c)}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {paginacion.visibles.map((fila, i) => (
+              <tr key={(paginacion.pagina - 1) * paginacion.tamano + i} className={FILA_TABLA_CLS}>
+                {columnas.map((c) => (
+                  <td key={c} className={m.valorCls}>
+                    {fila.has(c) ? <Valor nombre={c} valor={fila.get(c)} /> : null}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <PaginadorLocal paginacion={paginacion} nombre={etiqueta} />
+    </>
   );
 }
 
@@ -226,7 +254,7 @@ function Subseccion({ nombre, valor, nivel, profundidad }: { nombre: string; val
     <section aria-labelledby={id}>
       <details open={profundidad === 0} onToggle={alCambiar} className="group flex flex-col">
         <summary className={SUMMARY_CLS}>
-          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-flit-primary transition-transform group-open:rotate-90" aria-hidden="true" />
+          <Icono nombre="derecha" className="h-3.5 w-3.5 shrink-0 text-flit-primary transition-transform group-open:rotate-90" />
           <Titulo nivel={nivel} id={id}>
             {titulo}
           </Titulo>
@@ -245,7 +273,12 @@ function Bloque({ etiqueta, datos, nivel, profundidad }: { etiqueta: string; dat
   const secciones = campos.filter(([, v]) => !m.enFila(v));
   return (
     <div className="flex flex-col gap-3">
-      {filas.length > 0 && <TablaCampos etiqueta={etiqueta} campos={filas} />}
+      {filas.length > 0 &&
+        (profundidad === 0 && m.listaRaiz ? (
+          <ListaCampos etiqueta={etiqueta} campos={filas} />
+        ) : (
+          <TablaCampos etiqueta={etiqueta} campos={filas} />
+        ))}
       {secciones.map(([clave, valor]) => (
         <Subseccion key={clave} nombre={clave} valor={valor} nivel={nivel} profundidad={profundidad} />
       ))}

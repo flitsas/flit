@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Eye, Info, Link2, Search } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
+import { iconoComo } from "@flit/ui/iconoComo";
 import { DataTable, type DataTableColumn } from '@flit/ui/DataTable';
 import { ActionsMenu } from '@/components/atom/ActionsMenu';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
@@ -23,8 +24,7 @@ import { formatFechaHora } from '@/lib/format/date';
 import { MANUAL_INPUT_CLASS, MANUAL_SELECT_CLASS } from './manual-field-styles';
 import { ManualStatusBadge } from './ManualStatusBadge';
 import { ManualReviewDetailModal } from './ManualReviewDetailModal';
-import { useCopiarEnlaceManual } from './CopiarEnlaceManual';
-import { puedeCopiarEnlaceManual } from '@/lib/identity/manual-flow';
+import { IconoAviso } from "@flit/ui/IconoAviso";
 
 /**
  * Pestaña «Validaciones manuales» de Validaciones (Épica #13202, HU-C5). Solo Super Admin: quien la monta
@@ -145,7 +145,6 @@ export function ValidacionesManuales({
 
   const recargar = useCallback(() => setReloadKey((k) => k + 1), []);
   const hayFiltros = Boolean(status || origin || q);
-  const { copiar, region: regionCopiar } = useCopiarEnlaceManual(recargar);
 
   const columns: DataTableColumn<ManualListItem>[] = [
     {
@@ -171,21 +170,9 @@ export function ValidacionesManuales({
               key: 'ver-detalle',
               label: 'Ver detalle',
               ariaLabel: `Ver detalle de ${r.fullName}`,
-              icon: Eye,
+              icon: iconoComo("ojo"),
               onSelect: () => setDetalleId(r.id),
             },
-            // HU #14306: solo si espera captura del cliente (no aprobada ni con captura enviada).
-            ...(puedeCopiarEnlaceManual(r.status)
-              ? [
-                  {
-                    key: 'copiar-enlace',
-                    label: 'Copiar enlace',
-                    ariaLabel: `Copiar enlace de ${r.fullName}`,
-                    icon: Link2,
-                    onSelect: () => void copiar(r.id),
-                  },
-                ]
-              : []),
           ]}
         />
       ),
@@ -200,7 +187,7 @@ export function ValidacionesManuales({
             Nombre o número de documento
           </label>
           <div className="relative mt-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-70" aria-hidden />
+            <Icono nombre="buscar" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 opacity-70" />
             <input
               id={`${idBase}-q`}
               type="search"
@@ -265,7 +252,7 @@ export function ValidacionesManuales({
             color: 'var(--badge-info-fg)',
           }}
         >
-          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <IconoAviso tipo="info" className="mt-0.5 h-4 w-4 shrink-0" />
           <p className="flex-1">No encontramos esa validación manual.</p>
           <button
             type="button"
@@ -277,7 +264,6 @@ export function ValidacionesManuales({
         </div>
       )}
 
-      {regionCopiar}
 
       <p className="sr-only" role="status" aria-live="polite">
         {carga === 'loading' ? 'Cargando validaciones manuales…' : `${total} validaciones manuales`}

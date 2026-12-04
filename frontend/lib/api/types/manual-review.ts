@@ -57,15 +57,29 @@ export interface ManualListResponse {
   pageSize: number;
 }
 
+/** Revisor de una validación manual. Visible solo para el Super Admin FLIT. */
+export interface RevisorIdentidad {
+  name: string | null;
+  email: string | null;
+  role: string | null;
+}
+
 export interface ManualDetail extends ManualListItem {
   consentAt: string | null;
   consentTextVersion: string | null;
   images: { kind: ManualImageKind; available: boolean }[];
   reviewedAt: string | null;
   reviewedBy: string | null;
+  /**
+   * Quién revisó (nombre, correo y rol). Solo lo envía el backend al Super Admin FLIT; la compañía y el cliente
+   * reciben `null` o nada. Todos sus campos pueden venir vacíos.
+   */
+  reviewer?: RevisorIdentidad | null;
+  /** Quién activó el flujo manual (nombre, correo y rol). Solo para el Super Admin FLIT; puede venir `null` o vacío. */
+  activator?: RevisorIdentidad | null;
   rejectionReasonCode: string | null;
   /**
-   * Vencimiento del enlace de captura vigente (24 h): solo con `manual_activo` (el cliente aún no capturó) o `rechazado`
+   * Vencimiento del enlace de captura vigente (30 días): solo con `manual_activo` (el cliente aún no capturó) o `rechazado`
    * (enlace NUEVO para repetir la captura, HU #13299); `null` en los demás. Espejo de `ManualDetail.linkExpiresAt`.
    */
   linkExpiresAt?: string | null;
@@ -99,7 +113,7 @@ export interface ManualRejectResult {
   status: 'rechazado';
   rejectionReasonCode: string;
   reviewedAt: string;
-  /** Vencimiento del enlace NUEVO (24 h). */
+  /** Vencimiento del enlace NUEVO (30 días). */
   linkExpiresAt: string;
   /** `false`: el correo con el motivo y el enlace no salió (el rechazo sí quedó). */
   emailEnviado: boolean;

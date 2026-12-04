@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
-import { DataTable, InlineAlert, StatusBadge } from "@flit/ui";
+import { Icono } from "@flit/ui/Icono";
+import { DataTable, InlineAlert, StatusBadge, EstadoVacio } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado, Requiere } from "@/components/Pantalla";
 import { SelectorEmpresa } from "@/components/SelectorEmpresa";
@@ -71,13 +71,13 @@ export default function PermisosPorOrganismo() {
               </select>
             </label>
             <button type="button" className={BOTON_PRIMARIO_CLS} disabled={!nuevoOt} onClick={() => nuevoOt && guardar(nuevoOt, nuevoRl || null, true, false).then(() => setNuevoOt(null))}>
-              <Plus className="h-3.5 w-3.5" aria-hidden />
+              <Icono nombre="mas" className="h-3.5 w-3.5" />
               Bloquear cambio
             </button>
           </div>
         )}
         {clave === null ? (
-          <p className="text-sm opacity-70">Elige una empresa para ver sus permisos.</p>
+          <EstadoVacio titulo="Elige una empresa" mensaje="Elige una empresa para ver sus permisos." />
         ) : (
           <DataTable
             ariaLabel="Permisos por organismo"
@@ -96,7 +96,7 @@ export default function PermisosPorOrganismo() {
                 key: "consulta",
                 header: "Consultar contraventor",
                 render: (p) => (
-                  <Interruptor activo={p.permiteConsultaContraventor} deshabilitado={esSuper} etiqueta={p.permiteConsultaContraventor ? "Permitido" : "Bloqueado"}
+                  <Interruptor soloControl activo={p.permiteConsultaContraventor} deshabilitado={esSuper} etiqueta={p.permiteConsultaContraventor ? "Permitido" : "Bloqueado"}
                     onCambio={(v) => guardar(p.organismoTransitoId, p.representanteLegalId, v, p.permiteCambioContraventor)} />
                 ),
               },
@@ -107,7 +107,7 @@ export default function PermisosPorOrganismo() {
                   p.cambioBloqueadoGlobal ? (
                     <StatusBadge label="El organismo no lo admite" tone="danger" title="Bloqueo global del catálogo de organismos" />
                   ) : (
-                    <Interruptor activo={p.permiteCambioContraventor} deshabilitado={esSuper} etiqueta={p.permiteCambioContraventor ? "Permitido" : "Bloqueado"}
+                    <Interruptor soloControl activo={p.permiteCambioContraventor} deshabilitado={esSuper} etiqueta={p.permiteCambioContraventor ? "Permitido" : "Bloqueado"}
                       onCambio={(v) => guardar(p.organismoTransitoId, p.representanteLegalId, p.permiteConsultaContraventor, v)} />
                   ),
               },

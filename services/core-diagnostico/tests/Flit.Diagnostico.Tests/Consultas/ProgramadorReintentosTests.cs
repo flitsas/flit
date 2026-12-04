@@ -17,7 +17,7 @@ namespace Flit.Diagnostico.Tests.Consultas;
 /// HU #13737 (ADR-0075, Q4, U2 = a) — <see cref="ProgramadorReintentos"/>: los reintentos de las consultas por el bus los decide
 /// Diagnóstico. Un transitorio con reintentos disponibles deja la celda PENDIENTE con su intento, <c>intentos_auto + 1</c> y
 /// <c>disponible_desde = fin + Espera(n)</c> en un scope propio y lanza <see cref="ReintentoProgramadoException"/> (el SDK lleva el
-/// resultado a la cola de reintentos de 5, 10 y 20 s); cuando el resultado demorado vuelve, si la espera venció se publica un
+/// resultado a la cola de reintentos con la espera fija de la política, punto 3); cuando el resultado demorado vuelve, si la espera venció se publica un
 /// trabajo con <c>trabajo_id</c> nuevo y, si no, da otra vuelta. Un resultado de un trabajo que ya no es el vigente no toca la
 /// celda. PostgreSQL real (<see cref="ApiDePrueba"/>), reloj manual; placas TST###.
 /// </summary>
@@ -28,11 +28,38 @@ namespace Flit.Diagnostico.Tests.Consultas;
 /// </example>
 public sealed class ProgramadorReintentosTests
 {
+    // HU #14752 (contrato-runt §3.4, alternativa A): colas .espera.n con un tick FIJO de 15 s, tantas como cubran la espera máxima
+    // efectiva más 4 vueltas extra. El TTL no depende de la configuración, así que cambiar el backoff nunca da 406.
     [Fact]
-    public void Las_esperas_de_la_cola_de_reintentos_son_las_de_la_politica()
+    public void Las_esperas_de_la_cola_son_24_ticks_de_15_segundos_con_la_politica_por_defecto()
     {
-        ProgramadorReintentos.Esperas.Should().Equal(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20));
-        ProgramadorReintentos.Esperas.Should().Equal(Enumerable.Range(1, PoliticaReintentos.Maximo).Select(PoliticaReintentos.Espera));
+        ProgramadorReintentos.TickCola.Should().Be(TimeSpan.FromSeconds(15));
+        ProgramadorReintentos.SufijoCola.Should().Be("espera");
+        var porDefecto = ProgramadorReintentos.PoliticaDe(new OpcionesConsultas());
+        porDefecto.EsperaMaximaEfectiva.Should().Be(TimeSpan.FromSeconds(288));
+
+        ProgramadorReintentos.EsperasDe(porDefecto).Should().HaveCount(24).And.OnlyContain(e => e == TimeSpan.FromSeconds(15));
+        // Una base mayor solo agrega colas con el mismo TTL: ceil(2 min × 4 × 1,2 / 15 s) + 4 = 43.
+        ProgramadorReintentos.EsperasDe(new PoliticaReintentos(3, TimeSpan.FromMinutes(2), 0.2, TimeSpan.FromMinutes(1)))
+            .Should().HaveCount(43).And.OnlyContain(e => e == ProgramadorReintentos.TickCola);
+    }
+
+    // HU #14752 — el programador decide con el azar inyectado (AzarReintentos): con 1,0 el primer reintento va a 72 s y con 0,5 a 60 s.
+    [Theory]
+    [InlineData(1.0, 72)]
+    [InlineData(0.5, 60)]
+    [InlineData(0.0, 48)]
+    public void DisponibleDesde_usa_el_azar_inyectado(double azar, int segundos)
+    {
+        var fin = DateTimeOffset.UnixEpoch;
+        var programador = new ProgramadorReintentos(
+            new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), new RelojManual(),
+            Options.Create(new OpcionesConsultas()), new AzarFijo(azar), NullLogger<ProgramadorReintentos>.Instance);
+
+        var decision = programador.Decidir("TIMEOUT", 0, fin);
+
+        decision.Should().Be(new DecisionReintento(true, fin.AddSeconds(segundos), 1));
+        programador.Decidir("LIMITE_PROVEEDOR", 0, fin).DisponibleDesde.Should().Be(fin.AddSeconds(Math.Max(segundos, 60)), "el límite espera al menos 60 s");
     }
 
     [Fact]
@@ -46,7 +73,7 @@ public sealed class ProgramadorReintentosTests
         var celda = await EnCursoAsync(api, empresa, ct, conReproceso: true);
         var fin = reloj.GetUtcNow();
         var programador = Programador(api, reloj, maxReintentos: 1);
-        var decision = programador.Politica.Decidir("TIMEOUT", celda.IntentosAuto, fin);
+        var decision = programador.Decidir("TIMEOUT", celda.IntentosAuto, fin);
 
         var programar = () => programador.ProgramarAsync(
             CeldaEnCurso.De(celda), ResultadoCelda.Error("TIMEOUT"), decision, [Intento(celda, fin, "TIMEOUT")], ct);
@@ -54,7 +81,7 @@ public sealed class ProgramadorReintentosTests
         await programar.Should().ThrowAsync<ReintentoProgramadoException>();
         var despues = await LeerAsync(empresa, celda.Id, ct);
         (despues.Estado, despues.IntentosAuto, despues.TipoError, despues.TrabajoId).Should().Be((EstadoCelda.Pendiente, 1, (string?)null, celda.TrabajoId));
-        despues.DisponibleDesde.Should().BeCloseTo(fin + PoliticaReintentos.Espera(1), TimeSpan.FromMilliseconds(1), "backoff desde el fin del intento (Postgres guarda microsegundos)");
+        despues.DisponibleDesde.Should().BeCloseTo(fin + PoliticaReintentos.EsperaPorDefecto, TimeSpan.FromMilliseconds(1), "backoff desde el fin del intento (Postgres guarda microsegundos)");
         despues.ReprocesoUsuarioId.Should().BeNull("el reproceso se consumió en esta ejecución; el reintento es AUTO");
         despues.VersionTablero.Should().BeGreaterThan(celda.VersionTablero);
         var intentos = await IntentosAsync(empresa, celda.Id, ct);
@@ -74,7 +101,7 @@ public sealed class ProgramadorReintentosTests
         var viejo = CeldaEnCurso.De(celda) with { TrabajoId = Guid.CreateVersion7() };
 
         await programador.ProgramarAsync(
-            viejo, ResultadoCelda.Error("RED"), programador.Politica.Decidir("RED", 0, reloj.GetUtcNow()), [Intento(celda, reloj.GetUtcNow(), "RED")], ct);
+            viejo, ResultadoCelda.Error("RED"), programador.Decidir("RED", 0, reloj.GetUtcNow()), [Intento(celda, reloj.GetUtcNow(), "RED")], ct);
 
         var despues = await LeerAsync(empresa, celda.Id, ct);
         (despues.Estado, despues.IntentosAuto, despues.TrabajoId).Should().Be((EstadoCelda.EnCurso, 0, celda.TrabajoId));
@@ -91,17 +118,22 @@ public sealed class ProgramadorReintentosTests
         var empresa = DosEmpresas.En(api).A;
         var celda = await EnCursoAsync(api, empresa, ct);
         var programador = Programador(api, reloj, maxReintentos: 2);
-        // Segundo reintento (intentos_auto = 1): espera 10 s, más que la primera cola de reintentos (5 s).
+        // Segundo reintento (intentos_auto = 1). HU #14752: backoff 1/2/4 min (azar 0,5 = sin desvío): el segundo espera 2 min; el
+        // resultado que vuelve a mitad de la espera da otra vuelta y el que vuelve cumplida la espera publica.
         await Motor.EjecutarAsync(api, $"UPDATE diagnostico.consultas SET intentos_auto = 1 WHERE id = '{celda.Id}'", ct);
-        var decision = programador.Politica.Decidir("TIMEOUT", 1, reloj.GetUtcNow());
+        var decision = programador.Decidir("TIMEOUT", 1, reloj.GetUtcNow());
+        var espera = programador.Politica.Espera * 2;
+        programador.Politica.Espera.Should().Be(PoliticaReintentos.EsperaPorDefecto);
+        decision.DisponibleDesde.Should().Be(reloj.GetUtcNow() + espera, "el segundo reintento espera el doble de la base");
         await programador.Invoking(p => p.ProgramarAsync(CeldaEnCurso.De(celda), ResultadoCelda.Error("TIMEOUT"), decision, [], ct))
             .Should().ThrowAsync<ReintentoProgramadoException>();
 
-        reloj.Avanzar(ProgramadorReintentos.Esperas[0]);
-        (await ReanudarAsync(api, empresa, celda.Id, reloj, ct)).Should().BeTrue("a los 5 s la espera de 10 s no vence: otra vuelta");
+        var mitad = espera / 2;
+        reloj.Avanzar(mitad);
+        (await ReanudarAsync(api, empresa, celda.Id, reloj, ct)).Should().BeTrue("a mitad de la espera no vence: otra vuelta");
         (await LeerAsync(empresa, celda.Id, ct)).TrabajoId.Should().Be(celda.TrabajoId);
 
-        reloj.Avanzar(ProgramadorReintentos.Esperas[1]);
+        reloj.Avanzar(espera - mitad);
         (await ReanudarAsync(api, empresa, celda.Id, reloj, ct)).Should().BeFalse("vencida la espera, se publica");
         var publicada = await LeerAsync(empresa, celda.Id, ct);
         publicada.TrabajoId.Should().NotBeNull().And.NotBe(celda.TrabajoId!.Value, "el reintento es un trabajo nuevo");
@@ -113,7 +145,13 @@ public sealed class ProgramadorReintentosTests
 
     private static ProgramadorReintentos Programador(ApiDePrueba api, TimeProvider reloj, int maxReintentos) => new(
         api.App.Services.GetRequiredService<IServiceScopeFactory>(), reloj, Options.Create(new OpcionesConsultas { MaxReintentos = maxReintentos }),
-        NullLogger<ProgramadorReintentos>.Instance);
+        new AzarFijo(0.5), NullLogger<ProgramadorReintentos>.Instance);
+
+    /// <summary>Azar fijo para que <c>DisponibleDesde</c> sea determinista (0,5 = sin desvío).</summary>
+    private sealed class AzarFijo(double valor) : AzarReintentos
+    {
+        public override double Siguiente() => valor;
+    }
 
     /// <summary>Lote de un vehículo con su RUNT publicada y en vuelo (EN_CURSO, como la deja el publicador del bus).</summary>
     private static async Task<CeldaConsulta> EnCursoAsync(ApiDePrueba api, EmpresaDePrueba empresa, CancellationToken ct, bool conReproceso = false)

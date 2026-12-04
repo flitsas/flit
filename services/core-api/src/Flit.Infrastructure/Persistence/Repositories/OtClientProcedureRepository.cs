@@ -31,6 +31,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
 {
     // HU #10805 — field_value donde el gestor guarda el dígito de preferencia de placa (0-9).
     private const string PlatePreferredLastDigitFieldKey = "plate_preferred_last_digit";
+    private const string PlatePreferredLastDigitDeclaredFieldKey = "plate_preferred_last_digit_declared";
+    private const string PlateFieldKey = "plate";
+    private const string PlateSourceConsultation = "consultation";
 
     private readonly FlitDbContext _context;
     private readonly ITramiteTransitionPublisher _transitionPublisher;
@@ -39,6 +42,19 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     private readonly ILogger<OtClientProcedureRepository> _logger;
     private readonly IEffectiveTransitOfficeListResolver? _effectiveOffices;
     private readonly Flit.Tramites.Application.Documents.IFurTemplateResolver? _furTemplateResolver;
+    private readonly IOtUserClientScopeResolver? _clientScope;
+    private readonly ITramiteFirmaEvaluator _firma;
+
+    /// <summary>
+    /// Alcance de compañías cliente del usuario en curso para la operación actual (<c>null</c> = todas). Lo fija
+    /// <see cref="ExecuteOtScopedAsync{T}(Guid,Guid?,Func{Guid,Task{T}},CancellationToken)"/> antes de leer nada
+    /// y lo aplica <see cref="BuildAccessibleQuery"/>: es el único punto por donde pasan la bandeja, los contadores,
+    /// el detalle y todas las acciones (aprobar, rechazar, revocar, placa…).
+    /// <para>Invariante: es estado mutable de un repositorio scoped (una instancia por petición), válido porque las
+    /// operaciones de la instancia son SECUENCIALES (nunca se invocan dos en paralelo con <c>Task.WhenAll</c>: tampoco
+    /// lo permitiría el <c>DbContext</c>) y cada una lo vuelve a fijar en <c>ExecuteOtScopedAsync</c> antes de leer.</para>
+    /// </summary>
+    private IReadOnlyList<Guid>? _clientRestriction;
 
     public OtClientProcedureRepository(
         FlitDbContext context,
@@ -47,8 +63,13 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         IConsolidadoRegeneracionQueue? regeneracionQueue = null,
         ILogger<OtClientProcedureRepository>? logger = null,
         IEffectiveTransitOfficeListResolver? effectiveOffices = null,
-        Flit.Tramites.Application.Documents.IFurTemplateResolver? furTemplateResolver = null)
+        Flit.Tramites.Application.Documents.IFurTemplateResolver? furTemplateResolver = null,
+        IOtUserClientScopeResolver? clientScope = null,
+        ITramiteFirmaEvaluator? firma = null)
     {
+        _firma = firma ?? new TramiteFirmaEvaluator(new ProcedureInstanceRepository(context));
+        // Alcance de compañías cliente por usuario OT. Null en tests que construyen el repo a mano: todas.
+        _clientScope = clientScope;
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _transitionPublisher = transitionPublisher ?? throw new ArgumentNullException(nameof(transitionPublisher));
         _plateRepo = plateRepo;
@@ -78,6 +99,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 return await ExecuteCrossTenantReadAsync(
                     async () =>
                     {
+                        filter = await ResolverFirmaAsync(transitOfficeId, filter, cancellationToken).ConfigureAwait(false);
                         var query = BuildAccessibleQuery(transitOfficeId);
                         query = ApplyListFilters(query, filter);
 
@@ -116,6 +138,17 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                                         && f.FieldKey == PlatePreferredLastDigitFieldKey)
                                     .Select(f => f.ValueText)
                                     .FirstOrDefault(),
+                                // HU #14743 — marca «declarado» y Ruta Corta en la MISMA consulta (subconsultas
+                                // correlacionadas por el índice de field_values por instancia; sin N+1 ni RUNT).
+                                PlatePreferredLastDigitDeclared = _context.ProcedureInstanceFieldValues
+                                    .Any(f => f.ProcedureInstanceId == p.Id
+                                        && f.FieldKey == PlatePreferredLastDigitDeclaredFieldKey
+                                        && f.ValueText == "true"),
+                                PlacaRutaCorta = _context.ProcedureInstanceFieldValues
+                                    .Any(f => f.ProcedureInstanceId == p.Id
+                                        && f.FieldKey == PlateFieldKey
+                                        && f.Source == PlateSourceConsultation
+                                        && f.ValueText != null && f.ValueText != ""),
                                 // Caso C 2026-11-09 — clase cruda del vehículo: el modal «Asignar placa» decide
                                 // si exige el formato de carro ABC123. Mismo patrón de subconsulta correlacionada.
                                 Clase = _context.ProcedureInstanceFieldValues
@@ -250,6 +283,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
             async transitOfficeId => await ExecuteCrossTenantReadAsync(
                 async () =>
                 {
+                    filter = await ResolverFirmaAsync(transitOfficeId, filter, cancellationToken).ConfigureAwait(false);
                     // Modo ids: orden por defecto de la bandeja (prioritario, fecha desc, id desc).
                     var query = ApplyListSort(AccessibleRefsQuery(transitOfficeId, filter, ids), filter ?? new OtClientProcedureFilter())
                         .Select(p => new OtClientProcedureRef(p.Id, p.TenantId, p.ReferenceNumber, p.Plate));
@@ -284,7 +318,12 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
             otTenantId,
             transitOfficeIdOverride,
             transitOfficeId => ExecuteCrossTenantReadAsync(
-                () => AccessibleRefsQuery(transitOfficeId, filter, ids).CountAsync(cancellationToken),
+                async () =>
+                {
+                    filter = await ResolverFirmaAsync(transitOfficeId, filter, cancellationToken).ConfigureAwait(false);
+                    return await AccessibleRefsQuery(transitOfficeId, filter, ids).CountAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                },
                 cancellationToken),
             cancellationToken);
 
@@ -359,12 +398,14 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     {
                         // Todos los 'entregado' dirigidos a este organismo, con o sin grant vigente:
                         // los "sin grant" son precisamente los que la bandeja no muestra (R09).
+                        var allowedForHealth = _clientRestriction?.ToList();
                         var delivered = _context.ProcedureInstances
                             .Include(x => x.ProcedureType)
                             .AsNoTracking()
                             .Where(p => p.DeletedAt == null
                                 && p.Status == TramiteEstado.Entregado
-                                && p.TransitOfficeId == transitOfficeId);
+                                && p.TransitOfficeId == transitOfficeId
+                                && (allowedForHealth == null || allowedForHealth.Contains(p.TenantId)));
 
                         var deliveredTotal = await delivered
                             .CountAsync(cancellationToken).ConfigureAwait(false);
@@ -481,7 +522,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                         var accesibles = BuildAccessibleQuery(transitOfficeId);
                         if (filter is not null)
                         {
-                            accesibles = ApplyListFilters(accesibles, SinFiltroDeTarjeta(filter));
+                            var sinTarjeta = await ResolverFirmaAsync(
+                                transitOfficeId, SinFiltroDeTarjeta(filter), cancellationToken).ConfigureAwait(false);
+                            accesibles = ApplyListFilters(accesibles, sinTarjeta);
                         }
 
                         // UNA consulta agrupada en vez de seis COUNT: la bandeja los pide juntos y
@@ -951,7 +994,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         {
             return PlateAssignmentOutcome.Fail(
                 PlateAssignmentFailure.PlateInUseByAnotherProcedure,
-                $"La placa {plate.Trim().ToUpperInvariant()} ya está registrada en el trámite {enUso.ReferenceNumber} ({enUso.Status}). No se puede asignar a otro trámite mientras ese siga abierto.");
+                PlateInUseMessage(plate, enUso));
         }
 
         var assigned = await ExecuteInClientTenantScopeAsync(
@@ -1111,7 +1154,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         {
             return PlateAssignmentOutcome.Fail(
                 PlateAssignmentFailure.PlateInUseByAnotherProcedure,
-                $"La placa {plate.Trim().ToUpperInvariant()} ya está registrada en el trámite {enUso.ReferenceNumber} ({enUso.Status}). No se puede asignar a otro trámite mientras ese siga abierto.");
+                PlateInUseMessage(plate, enUso));
         }
 
         return await ExecuteInClientTenantScopeAsync(
@@ -1342,10 +1385,24 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 entity.UpdatedAt = now;
                 entity.UpdatedBy = resolvedChangedBy;
 
-                // AC1 — el FUR/certificados vigentes quedan como históricos: visibles, no borrados. La
-                // placa se libera SIN tocar plate_range_details: 'revocado' ya está en
-                // EstadosQueLiberanPlaca, y FindProcedureHoldingPlateAsync (el chequeo real de "una
-                // placa no puede estar viva en dos trámites") filtra por ese conjunto.
+                // AC1 — el FUR/certificados vigentes quedan como históricos: visibles, no borrados.
+                // Bug #14795 — la placa se libera también en el inventario: la fila del trámite
+                // (utilizada al aprobar, o preasignada) vuelve a 'disponible' y se desvincula, para que
+                // pueda asignarse a otro trámite. FindProcedureHoldingPlateAsync ya ignora 'revocado'.
+                var plateRows = await _context.PlateRangeDetails
+                    .Where(d => d.ProcedureInstanceId == procedureInstanceId
+                        && (d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Utilizada
+                            || d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada))
+                    .ToListAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                foreach (var row in plateRows)
+                {
+                    row.State = Flit.Admin.Domain.PlatePreassign.PlateState.Disponible;
+                    row.ProcedureInstanceId = null;
+                    row.ReservedAt = null;
+                    row.UpdatedAt = now;
+                }
+
                 var attachments = await _context.ProcedureInstanceAttachments
                     .Where(a => a.ProcedureInstanceId == procedureInstanceId && !a.IsHistorico)
                     .ToListAsync(cancellationToken)
@@ -1542,6 +1599,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     SoatEstado = Field(fields, Flit.Tramites.Domain.Tramites.Services.SoatGate.FieldKey),
                     // HU #10805 — dígito de preferencia también en el detalle.
                     PlatePreferredLastDigit = Field(fields, PlatePreferredLastDigitFieldKey),
+                    PlatePreferredLastDigitDeclared = IsTrue(fields, PlatePreferredLastDigitDeclaredFieldKey),
+                    PlacaRutaCorta = await IsPlateFromConsultationAsync(mapped.Id, cancellationToken).ConfigureAwait(false),
                     SoatPagado = IsTrue(fields, Flit.Tramites.Domain.Tramites.Estados.EnvioOtCheckFields.SoatPagado),
                     ImpuestoDepartamentalPagado = IsTrue(
                         fields,
@@ -1716,6 +1775,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 ChangedAt = h.ChangedAt,
                 ActorNombre = h.ChangedByName,
                 ActorCompania = h.ChangedByCompania,
+                // Bug #14820 — el motivo del paso de estado debe viajar a la línea de tiempo del OT.
+                Motivo = h.Reason,
+                ActorEmail = h.ChangedByEmail,
             })
             .ToList();
 
@@ -1740,6 +1802,10 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         var companias = userIds.Count > 0
             ? await LoadUserCompaniasAsync(userIds, ct).ConfigureAwait(false)
             : new Dictionary<Guid, string>();
+        // Bug #14820 — correo de quien hizo cada cambio de dato de la bitácora del OT.
+        var emails = userIds.Count > 0
+            ? await LoadUserEmailsAsync(userIds, ct).ConfigureAwait(false)
+            : new Dictionary<Guid, string>();
 
         var dataMods = sinEstadoDuplicado.Select(p =>
         {
@@ -1754,6 +1820,17 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 ChangedAt = p.ChangedAt,
                 ActorNombre = StatusHistoryModificacionLectura.NombreActor(p.Campo, p.CreatedBy, nombre),
                 ActorCompania = StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
+                ActorEmail = p.CreatedBy is { } uid3 && emails.TryGetValue(uid3, out var em) ? em : null,
+                Documento = p.Documento is { } d
+                    ? new OtDocumentoActualizado
+                    {
+                        Tipo = d.Tipo,
+                        AttachmentId = d.AttachmentId,
+                        Filename = d.Filename,
+                        AnteriorAttachmentId = d.AnteriorAttachmentId,
+                        AnteriorFilename = d.AnteriorFilename,
+                    }
+                    : null,
             };
         }).ToList();
 
@@ -1925,6 +2002,15 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
             ConsolidadoVigencia.Derivar(MaestroSource, MaestroVigente, MaestroGeneradoEn, TramiteEstado.EsFinal(Status), IsMigrated);
     }
 
+    /// <summary>HU #14743 — Ruta Corta: la placa del trámite vino de la consulta al RUNT.</summary>
+    private Task<bool> IsPlateFromConsultationAsync(Guid procedureInstanceId, CancellationToken cancellationToken) =>
+        _context.ProcedureInstanceFieldValues
+            .AsNoTracking()
+            .AnyAsync(f => f.ProcedureInstanceId == procedureInstanceId
+                && f.FieldKey == PlateFieldKey
+                && f.Source == PlateSourceConsultation
+                && f.ValueText != null && f.ValueText != "", cancellationToken);
+
     /// <summary>
     /// Todos los <c>field_values</c> de la instancia en una sola lectura. La última repetición de una
     /// clave gana, que es el criterio que ya aplicaban las subconsultas con <c>FirstOrDefault</c>
@@ -1993,12 +2079,23 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     /// <c>?status=borrador</c> devuelve vacío por construcción y el detalle de un no entregado da 404,
     /// sin lógica adicional en ninguno de los consumidores.</para>
     /// </summary>
-    private IQueryable<ProcedureInstance> BuildAccessibleQuery(Guid transitOfficeId) =>
-        _context.ProcedureInstances
+    private IQueryable<ProcedureInstance> BuildAccessibleQuery(Guid transitOfficeId)
+    {
+        var query = _context.ProcedureInstances
             .AsNoTracking()
             .Where(p => p.DeletedAt == null
                 && p.TransitOfficeId == transitOfficeId
                 && TramiteEstado.RecibidosPorOrganismo.Contains(p.Status));
+
+        // Alcance por usuario: un trámite de una compañía no asignada es inexistente para quien pregunta (404).
+        if (_clientRestriction is { } restriction)
+        {
+            var allowed = restriction.ToList();
+            query = query.Where(p => allowed.Contains(p.TenantId));
+        }
+
+        return query;
+    }
 
     private async Task<IReadOnlyList<Guid>> ListClientTenantIdsFromReceivedProceduresAsync(
         Guid transitOfficeId,
@@ -2028,6 +2125,15 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
 
     private async Task<IReadOnlyList<Guid>> ListGrantedClientTenantIdsAsync(
         Guid transitOfficeId,
+        CancellationToken cancellationToken)
+    {
+        var granted = await ListGrantedClientTenantIdsCoreAsync(transitOfficeId, cancellationToken)
+            .ConfigureAwait(false);
+        return _clientRestriction is { } restriction ? [.. granted.Intersect(restriction)] : granted;
+    }
+
+    private async Task<IReadOnlyList<Guid>> ListGrantedClientTenantIdsCoreAsync(
+        Guid transitOfficeId,
         CancellationToken cancellationToken) =>
         await ExecuteCrossTenantReadAsync(
             async () => _effectiveOffices is not null
@@ -2056,10 +2162,18 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
 
         if (transitOfficeId is null)
         {
+            _clientRestriction = null;
             return typeof(T) == typeof(PagedResult<OtClientProcedure>)
                 ? (T)(object)PagedResult<OtClientProcedure>.Empty
                 : default!;
         }
+
+        // Alcance de compañías del usuario (null = todas). Se resuelve en cada operación y antes de leer.
+        _clientRestriction = _clientScope is null
+            ? null
+            : await ExecuteCrossTenantReadAsync(
+                () => _clientScope.GetRestrictionAsync(transitOfficeId.Value, cancellationToken),
+                cancellationToken).ConfigureAwait(false);
 
         return await action(transitOfficeId.Value).ConfigureAwait(false);
     }
@@ -2090,14 +2204,30 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 .Where(p => p.Id != excludedProcedureInstanceId
                     && p.DeletedAt == null
                     && p.Plate == normalized
-                    && !TramiteEstado.EstadosQueLiberanPlaca.Contains(p.Status))
+                    && !TramiteEstado.EstadosQueLiberanPlaca.Contains(p.Status)
+                    // Bug #14795 — un trámite en 'preasignacion' está ESPERANDO placa: el valor que
+                    // conserva es residuo de «Liberar placa» (HU #12077 lo deja a propósito en el
+                    // expediente) y ya no la retiene; si no, el OT no podría reasignarla.
+                    && p.Status != TramiteEstado.Preasignacion)
                 .OrderBy(p => p.CreatedAt)
-                .Select(p => new PlateHolder(p.Id, p.ReferenceNumber, p.Status))
+                .Select(p => new PlateHolder(p.Id, p.ReferenceNumber, p.Status, p.TenantId))
                 .FirstOrDefaultAsync(cancellationToken),
             cancellationToken);
     }
 
-    private sealed record PlateHolder(Guid Id, string ReferenceNumber, string Status);
+    private sealed record PlateHolder(Guid Id, string ReferenceNumber, string Status, Guid TenantId);
+
+    /// <summary>
+    /// Mensaje de «placa en uso». Si el trámite titular es de una compañía fuera del alcance del usuario, no se revela
+    /// su radicado ni su estado (sería filtrar un trámite que para él no existe).
+    /// </summary>
+    private string PlateInUseMessage(string plate, PlateHolder holder)
+    {
+        var normalized = plate.Trim().ToUpperInvariant();
+        return _clientRestriction is { } restriction && !restriction.Contains(holder.TenantId)
+            ? $"La placa {normalized} ya está registrada en otro trámite abierto. No se puede asignar a otro trámite mientras ese siga abierto."
+            : $"La placa {normalized} ya está registrada en el trámite {holder.ReferenceNumber} ({holder.Status}). No se puede asignar a otro trámite mientras ese siga abierto.";
+    }
 
     private async Task<T> ExecuteCrossTenantReadAsync<T>(
         Func<Task<T>> action,
@@ -2211,7 +2341,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     }
 
     /// <summary>Copia del filtro sin lo que eligen las tarjetas (estado y solicitud de revocatoria).</summary>
-    private static OtClientProcedureFilter SinFiltroDeTarjeta(OtClientProcedureFilter f) => new()
+    private static OtClientProcedureFilter SinFiltroDeTarjeta(OtClientProcedureFilter f) => new OtClientProcedureFilter
     {
         ProcedureTypeId = f.ProcedureTypeId,
         Familia = f.Familia,
@@ -2226,7 +2356,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         CreatedTo = f.CreatedTo,
         UpdatedFrom = f.UpdatedFrom,
         UpdatedTo = f.UpdatedTo,
-    };
+    }.ConIdsPorFirma(f.IdsPorFirmaResueltos());
 
     private IQueryable<ProcedureInstance> ApplyListFilters(
         IQueryable<ProcedureInstance> query,
@@ -2305,24 +2435,31 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         if (!string.IsNullOrWhiteSpace(filter.Busqueda))
         {
             var termino = filter.Busqueda.Trim();
-            var enMinusculas = termino.ToLowerInvariant();
-            var enMayusculas = termino.ToUpperInvariant();
-            // HU #12371 — el término se LEE como radicado (12, 0000012, FT1-0000012, ft1 12), con la
-            // misma lectura que el listado del gestor: sin prefijo casa el consecutivo, con prefijo
-            // el texto canónico. Si no es un radicado, ese OR se apaga.
-            var (consecutivoBuscado, radicadoCanonico) = ProcedureInstanceFiltroSql.LeerBusquedaRadicado(termino);
 
-            query = query.Where(p =>
-                (consecutivoBuscado != null && p.Consecutivo == consecutivoBuscado)
-                || (radicadoCanonico != null && p.ReferenceNumber.ToUpper().Replace("-", "") == radicadoCanonico)
-                || (p.Plate != null && p.Plate.ToUpper().Contains(enMayusculas))
-                || (p.Vin != null && p.Vin.ToUpper().Contains(enMayusculas))
-                || (p.CompradorNombre != null && p.CompradorNombre.ToLower().Contains(enMinusculas))
-                || (p.VendedorNombre != null && p.VendedorNombre.ToLower().Contains(enMinusculas))
-                || p.Actors.Any(a => a.DocumentNumber != null
-                    && a.DocumentNumber.ToLower().Contains(enMinusculas))
-                || _context.Tenants.Any(t => t.Id == p.TenantId
-                    && t.LegalName.ToLower().Contains(enMinusculas)));
+            // HU #14747 — con coma, lista de IDs / placas / VIN (OR entre tramos), igual que el gestor.
+            if (ProcedureInstanceFiltroSql.LeerBusquedaMultivalor(termino) is { } tramos)
+                query = ProcedureInstanceFiltroSql.AplicarBusquedaMultivalor(query, tramos);
+            else
+            {
+                var enMinusculas = termino.ToLowerInvariant();
+                var enMayusculas = termino.ToUpperInvariant();
+                // HU #12371 — el término se LEE como radicado (12, 0000012, FT1-0000012, ft1 12), con la
+                // misma lectura que el listado del gestor: sin prefijo casa el consecutivo, con prefijo
+                // el texto canónico. Si no es un radicado, ese OR se apaga.
+                var (consecutivoBuscado, radicadoCanonico) = ProcedureInstanceFiltroSql.LeerBusquedaRadicado(termino);
+
+                query = query.Where(p =>
+                    (consecutivoBuscado != null && p.Consecutivo == consecutivoBuscado)
+                    || (radicadoCanonico != null && p.ReferenceNumber.ToUpper().Replace("-", "") == radicadoCanonico)
+                    || (p.Plate != null && p.Plate.ToUpper().Contains(enMayusculas))
+                    || (p.Vin != null && p.Vin.ToUpper().Contains(enMayusculas))
+                    || (p.CompradorNombre != null && p.CompradorNombre.ToLower().Contains(enMinusculas))
+                    || (p.VendedorNombre != null && p.VendedorNombre.ToLower().Contains(enMinusculas))
+                    || p.Actors.Any(a => a.DocumentNumber != null
+                        && a.DocumentNumber.ToLower().Contains(enMinusculas))
+                    || _context.Tenants.Any(t => t.Id == p.TenantId
+                        && t.LegalName.ToLower().Contains(enMinusculas)));
+            }
         }
 
         // Rango de fechas (HU #12217). Va en SQL, no sobre la página: el total de la cabecera y el
@@ -2345,7 +2482,70 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 query = ApplyCondition(query, condicion);
         }
 
+        // HU #14700 — firma ya resuelta en memoria por ResolverFirmaAsync.
+        if (filter.IdsPorFirmaResueltos() is { } idsFirma)
+        {
+            var lista = idsFirma as List<Guid> ?? idsFirma.ToList();
+            query = query.Where(p => lista.Contains(p.Id));
+        }
+
         return query;
+    }
+
+    /// <summary>
+    /// HU #14700 — si el filtro trae «Firmado por todas las partes», resuelve en memoria (criterio único
+    /// de <see cref="ITramiteFirmaEvaluator"/>) qué trámites del universo ya filtrado cumplen el Sí/No y
+    /// devuelve una copia con esos ids. Sin esa condición devuelve el MISMO filtro (cero costo extra).
+    /// Con «Sí» y «No» a la vez no se filtra: es el universo entero.
+    /// </summary>
+    private async Task<OtClientProcedureFilter> ResolverFirmaAsync(
+        Guid transitOfficeId, OtClientProcedureFilter? filter, CancellationToken cancellationToken)
+    {
+        if (filter?.Condiciones is not { Count: > 0 } condiciones)
+            return filter!;
+
+        var firma = condiciones
+            .Where(c => c.FieldId == OtBandejaQueryFieldCatalog.FirmadoPorTodas
+                && c.Operator == QueryOperator.EsAlguno)
+            .ToList();
+        if (firma.Count == 0)
+            return filter;
+
+        // Cada condición acota a sus valores (varias condiciones = AND, es decir, intersección); una que
+        // admite los tres valores no acota. Valores: «true» completas, «false» faltan, «sin_partes».
+        HashSet<string>? permitidos = null;
+        foreach (var c in firma)
+        {
+            var valores = c.Values
+                .Select(v => v.Trim().ToLowerInvariant())
+                .Where(v => v is "true" or "false" or FirmaTextos.ValorSinPartes)
+                .ToHashSet();
+            if (valores.Count == 0 || valores.Count == 3) continue;
+            permitidos = permitidos is null ? valores : [.. permitidos.Intersect(valores)];
+        }
+
+        if (permitidos is null)
+            return filter;
+        if (permitidos.Count == 0)
+            return filter.ConIdsPorFirma([]); // p. ej. Completas AND Sin partes = nadie
+
+        // El universo ya acotado por el resto de filtros (sin la parte de firma): solo ese se evalúa.
+        var tramites = await ApplyListFilters(BuildAccessibleQuery(transitOfficeId), filter)
+            .AsSplitQuery()
+            .Include(p => p.ProcedureType)
+            .Include(p => p.Actors)
+            .Include(p => p.BiometricValidations)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var ahora = DateTimeOffset.UtcNow;
+        var contexto = await _firma.CargarContextoAsync(tramites, ahora, cancellationToken).ConfigureAwait(false);
+        var ids = tramites
+            .Where(t => permitidos.Contains(_firma.Evaluar(t, contexto, ahora).ValorFiltro))
+            .Select(t => t.Id)
+            .ToList();
+
+        return filter.ConIdsPorFirma(ids);
     }
 
     // ── Condiciones de la gramática de Consultas (HU #12217) ──────────────────────────────────
@@ -2417,8 +2617,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     u.Id == x.CreatedByUserId && valores.Contains(u.DisplayName.ToUpper()))),
                 QueryOperator.NoEsNinguno => query.Where(x => !_context.Users.Any(u =>
                     u.Id == x.CreatedByUserId && valores.Contains(u.DisplayName.ToUpper()))),
-                QueryOperator.Contiene => query.Where(x => _context.Users.Any(u =>
-                    u.Id == x.CreatedByUserId && u.DisplayName.ToUpper().Contains(valores[0]))),
+                QueryOperator.Contiene => ProcedureInstanceFiltroSql.ContieneAlguno(query, valores, v => x =>
+                    _context.Users.Any(u =>
+                        u.Id == x.CreatedByUserId && u.DisplayName.ToUpper().Contains(v))),
                 QueryOperator.EstaVacio => query.Where(x =>
                     !_context.Users.Any(u => u.Id == x.CreatedByUserId)),
                 QueryOperator.NoEstaVacio => query.Where(x =>
@@ -2557,6 +2758,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         {
             SoatEstado = Field(fields, Flit.Tramites.Domain.Tramites.Services.SoatGate.FieldKey),
             PlatePreferredLastDigit = Field(fields, PlatePreferredLastDigitFieldKey),
+            PlatePreferredLastDigitDeclared = IsTrue(fields, PlatePreferredLastDigitDeclaredFieldKey),
+            PlacaRutaCorta = await IsPlateFromConsultationAsync(entity.Id, cancellationToken).ConfigureAwait(false),
             SoatPagado = IsTrue(fields, Flit.Tramites.Domain.Tramites.Estados.EnvioOtCheckFields.SoatPagado),
             ImpuestoDepartamentalPagado = IsTrue(
                 fields, Flit.Tramites.Domain.Tramites.Estados.EnvioOtCheckFields.ImpuestoDepartamentalPagado),

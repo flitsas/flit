@@ -32,7 +32,14 @@ public sealed record StatusHistoryModificationDto(
     DateTimeOffset ChangedAt,
     Guid? ChangedByUserId,
     string? ChangedByName,
-    string? ChangedByCompania);
+    string? ChangedByCompania,
+    // Bug #14604 — aditivo: solo en «documento actualizado por el administrador».
+    DocumentoActualizadoLectura? Documento = null,
+    // Bug #14820 — aditivo: motivo del paso de estado (procedure_instance_status_history.reason).
+    // Solo lo llenan las filas «Estado»; los dato_modificado y actos administrativos lo dejan en null.
+    string? Motivo = null,
+    // Bug #14820 — aditivo: correo de quien hizo el paso de estado (solo filas «Estado»).
+    string? ChangedByEmail = null);
 
 /// <summary>
 /// Página del historial: más reciente primero.
@@ -90,26 +97,81 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
             return (null, TramiteEstadoErrores.NoEncontrado);
 
         var (entries, total) = pageData.Value;
-        var items = entries
+        var items = ToItems(entries);
+
+        // HU #14173 — colección ADITIVA de modificaciones de datos (dato_modificado), la misma página
+        // que los estados. NO se meten en Items: el front los pinta por separado.
+        var modsResult = await repo.GetModificacionesPageAsync(id, tenantId, skip, pageSize, ct);
+        var allMods = MergeModificaciones(entries, modsResult?.Items);
+        var modTotal = modsResult?.Total ?? 0;
+
+        // Total combinado: suma de ambas fuentes (la deduplicación exacta aplica solo a la página).
+        var combinedModTotal = total + modTotal;
+
+        return (new StatusHistoryPageDto(items, total, page, pageSize, allMods, combinedModTotal), null);
+    }
+
+    /// <summary>
+    /// Tracking en PDF — TODOS los movimientos visibles del trámite, más antiguo primero (igual que la
+    /// pantalla). Lee cada página de las dos fuentes (tope <see cref="MaxPageSize"/> por página y por fuente)
+    /// hasta agotarlas y aplica la MISMA proyección y deduplicación que <see cref="HandleAsync"/>, pero una
+    /// sola vez sobre el conjunto completo: así un movimiento nunca se corta ni se duplica entre páginas.
+    /// </summary>
+    public async Task<(IReadOnlyList<StatusHistoryModificationDto>? Rows, string? Error)> HandleAllAsync(
+        Guid id,
+        Guid tenantId,
+        CancellationToken ct = default)
+    {
+        var statusEntries = new List<ProcedureInstanceStatusHistoryEntry>();
+        var skip = 0;
+        while (true)
+        {
+            var pageData = await repo.GetStatusHistoryPageAsync(id, tenantId, skip, MaxPageSize, ct);
+            if (pageData is null)
+                return (null, TramiteEstadoErrores.NoEncontrado);
+            statusEntries.AddRange(pageData.Value.Items);
+            skip += MaxPageSize;
+            if (pageData.Value.Items.Count < MaxPageSize || statusEntries.Count >= pageData.Value.Total)
+                break;
+        }
+
+        // Las modificaciones se paginan en MEMORIA dentro del repositorio (leen y deduplican todo el
+        // conjunto en cada llamada): una sola lectura completa evita repetir ese trabajo por página.
+        var modsData = await repo.GetModificacionesPageAsync(id, tenantId, 0, int.MaxValue, ct);
+        IReadOnlyList<ProcedureInstanceModificacionEntry> dataEntries = modsData?.Items ?? [];
+
+        // Una fila nueva entre dos páginas desplazaría el corte: el Id único evita duplicarla.
+        var estadosUnicos = statusEntries.DistinctBy(e => e.Id).ToList();
+        var rows = MergeModificaciones(estadosUnicos, dataEntries)
+            .OrderBy(m => m.ChangedAt)
+            .ThenBy(m => m.Id)
+            .ToList();
+        return (rows, null);
+    }
+
+    private static List<StatusHistoryItemDto> ToItems(IReadOnlyList<ProcedureInstanceStatusHistoryEntry> entries) =>
+        entries
             .Select(e => new StatusHistoryItemDto(
                 e.Id, e.FromStatus, e.ToStatus, e.ChangedAt, e.ChangedByUserId, ResolveActorName(e), e.Reason,
                 e.ChangedByCompania))
             .ToList();
 
-        // HU #14173 — colección ADITIVA de modificaciones de datos (dato_modificado), la misma página
-        // que los estados. NO se meten en Items: el front los pinta por separado.
-        var modsResult = await repo.GetModificacionesPageAsync(id, tenantId, skip, pageSize, ct);
-        var dataMods = modsResult is not null
-            ? modsResult.Value.Items
+    private static List<StatusHistoryModificationDto> MergeModificaciones(
+        IReadOnlyList<ProcedureInstanceStatusHistoryEntry> entries,
+        IReadOnlyList<ProcedureInstanceModificacionEntry>? mods)
+    {
+        var dataMods = mods is not null
+            ? mods
                 .Select(m => new StatusHistoryModificationDto(
                     m.Id, m.Etiqueta, m.Campo, m.Anterior, m.Nuevo,
                     m.ChangedAt, m.ChangedByUserId,
                     // HU #14180 — consulta RUNT e identidad sin usuario: nombre de sistema, compañía vacía.
                     StatusHistoryModificacionLectura.NombreActor(m.Campo, m.ChangedByUserId, m.ChangedByName),
-                    StatusHistoryModificacionLectura.CompaniaActor(m.Campo, m.ChangedByUserId, m.ChangedByCompania)))
+                    StatusHistoryModificacionLectura.CompaniaActor(m.Campo, m.ChangedByUserId, m.ChangedByCompania),
+                    m.Documento,
+                    ChangedByEmail: m.ChangedByEmail))
                 .ToList()
             : new List<StatusHistoryModificationDto>();
-        var modTotal = modsResult?.Total ?? 0;
 
         // HU #14176 — cada fila de status history se proyecta también en Modificaciones como
         // Etiqueta="Estado" / Campo="estado". Se mezcla con dato_modificado y se ordena por
@@ -125,24 +187,21 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                 e.ChangedAt,
                 e.ChangedByUserId,
                 ResolveActorName(e),
-                e.ChangedByCompania))
+                e.ChangedByCompania,
+                Motivo: e.Reason,
+                ChangedByEmail: e.ChangedByEmail))
             .ToList();
 
+        var transiciones = statusMods.Select(s => (s.Anterior, s.Nuevo)).ToHashSet();
         var dedupedDataMods = StatusHistoryModificacionLectura.CollapseIdentical(dataMods
-            .Where(d => !(d.Campo == "estado" &&
-                statusMods.Any(s => s.Anterior == d.Anterior && s.Nuevo == d.Nuevo)))
+            .Where(d => !(d.Campo == "estado" && transiciones.Contains((d.Anterior, d.Nuevo))))
             .ToList());
 
-        var allMods = (IReadOnlyList<StatusHistoryModificationDto>)statusMods
+        return statusMods
             .Concat(dedupedDataMods)
             .OrderByDescending(m => m.ChangedAt)
             .ThenByDescending(m => m.Id)
             .ToList();
-
-        // Total combinado: suma de ambas fuentes (la deduplicación exacta aplica solo a la página).
-        var combinedModTotal = total + modTotal;
-
-        return (new StatusHistoryPageDto(items, total, page, pageSize, allMods, combinedModTotal), null);
     }
 
     private const string MigrationOrigin = "migration_v1";
@@ -197,7 +256,8 @@ public static class StatusHistoryModificacionLectura
     private const string TipoDatoModificado = "dato_modificado";
     private const int MaxFrase = 2000;
 
-    private static readonly string[] FraseKeys = ["motivo", "accion", "acción", "reason", "decision_reason"];
+    private static readonly string[] FraseKeys =
+        ["motivo", "accion", "acción", "reason", "decision_reason", "observacion", "observation"];
 
     private static readonly Dictionary<string, (string Etiqueta, string Campo)> Actos = new(StringComparer.Ordinal)
     {
@@ -206,6 +266,9 @@ public static class StatusHistoryModificacionLectura
         ["revocatoria_solicitada"] = ("Solicitud de revocatoria", "revocatoria"),
         ["revocatoria_aprobada"] = ("Revocatoria aprobada", "revocatoria"),
         ["revocatoria_rechazada"] = ("Revocatoria rechazada", "revocatoria"),
+        ["documento_cargado_admin"] = ("Documento actualizado por el administrador", "documento_admin"), // Bug #14604
+        ["tramite_pausado"] = ("Trámite pausado", "pausa"), // HU #14691
+        ["tramite_reanudado"] = ("Trámite reanudado", "reanudacion"), // HU #14691
     };
 
     /// <summary>Tipos que entran en la línea de Modificaciones. Lista local para que EF la traduzca a IN.</summary>
@@ -217,6 +280,9 @@ public static class StatusHistoryModificacionLectura
         "revocatoria_solicitada",
         "revocatoria_aprobada",
         "revocatoria_rechazada",
+        "documento_cargado_admin", // Bug #14604
+        "tramite_pausado", // HU #14691
+        "tramite_reanudado", // HU #14691
     ];
 
     public readonly record struct Fila(
@@ -228,7 +294,8 @@ public static class StatusHistoryModificacionLectura
         string Nuevo,
         DateTimeOffset ChangedAt,
         Guid? CreatedBy,
-        bool EsActoAdministrativo);
+        bool EsActoAdministrativo,
+        DocumentoActualizadoLectura? Documento = null);
 
     /// <summary>
     /// Arma una fila de Modificaciones. Un <c>dato_modificado</c> con payload roto se omite.
@@ -257,6 +324,7 @@ public static class StatusHistoryModificacionLectura
 
         var nuevoActo = map.Etiqueta;
         var anteriorActo = "";
+        DocumentoActualizadoLectura? documento = null;
         var adminDoc = OpenObject(payload);
         if (adminDoc is not null)
         {
@@ -267,11 +335,16 @@ public static class StatusHistoryModificacionLectura
                     nuevoActo = frase;
                 if (AnteriorLegible(root) is { } previo)
                     anteriorActo = previo;
+                if (tipo == TipoDocumentoCargadoAdmin)
+                {
+                    nuevoActo = DetalleDocumentoCargadoAdmin(root, nuevoActo);
+                    documento = DocumentoActualizado(root);
+                }
             }
         }
 
         fila = new Fila(
-            id, tipo, map.Etiqueta, map.Campo, anteriorActo, nuevoActo, createdAt, createdBy, true);
+            id, tipo, map.Etiqueta, map.Campo, anteriorActo, nuevoActo, createdAt, createdBy, true, documento);
         return true;
     }
 
@@ -399,6 +472,76 @@ public static class StatusHistoryModificacionLectura
         {
             return null;
         }
+    }
+
+    private const string TipoDocumentoCargadoAdmin = "documento_cargado_admin";
+
+    /// <summary>
+    /// Bug #14604 — adjunto nuevo y el que estaba antes, para abrirlos desde la línea de tiempo. El anterior
+    /// sale de <c>replacedAttachmentIds</c> (lo que se veía en la casilla); en eventos viejos, de
+    /// <c>previousAttachmentIds</c>. Sin <c>attachmentId</c> válido no hay bloque.
+    /// </summary>
+    private static DocumentoActualizadoLectura? DocumentoActualizado(JsonElement root)
+    {
+        if (!root.TryGetProperty("attachmentId", out var idEl)
+            || idEl.ValueKind != JsonValueKind.String
+            || !idEl.TryGetGuid(out var attachmentId))
+            return null;
+
+        var tipoDoc = ReadString(root, "tipo") ?? "";
+        var archivo = EsFraseCortaSegura(ReadString(root, "filename"), out var seguro) ? seguro : "";
+
+        Guid? anteriorId = PrimerGuid(root, "replacedAttachmentIds") ?? PrimerGuid(root, "previousAttachmentIds");
+        string? anteriorNombre = null;
+        if (anteriorId is not null
+            && root.TryGetProperty("previousFilenames", out var nombres)
+            && nombres.ValueKind == JsonValueKind.Array)
+        {
+            var primero = nombres.EnumerateArray().FirstOrDefault();
+            if (primero.ValueKind == JsonValueKind.String && EsFraseCortaSegura(primero.GetString(), out var n))
+                anteriorNombre = n;
+        }
+
+        return new DocumentoActualizadoLectura(tipoDoc, attachmentId, archivo, anteriorId, anteriorNombre);
+    }
+
+    private static Guid? PrimerGuid(JsonElement root, string propiedad)
+    {
+        if (!root.TryGetProperty(propiedad, out var arr) || arr.ValueKind != JsonValueKind.Array)
+            return null;
+        foreach (var el in arr.EnumerateArray())
+        {
+            if (el.ValueKind == JsonValueKind.String && el.TryGetGuid(out var g))
+                return g;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Bug #14604 — la línea de Modificaciones debe decir QUÉ se cargó y EN QUÉ ESTADO estaba el trámite, no solo
+    /// la observación: «archivo.pdf · Reemplaza a: anterior.pdf · Estado del trámite: Entregado · Observación: …».
+    /// </summary>
+    private static string DetalleDocumentoCargadoAdmin(JsonElement root, string observacion)
+    {
+        var partes = new List<string>(4);
+        var archivo = ReadString(root, "filename");
+        if (EsFraseCortaSegura(archivo, out var archivoSeguro))
+            partes.Add(archivoSeguro);
+        if (root.TryGetProperty("previousFilenames", out var previos) && previos.ValueKind == JsonValueKind.Array)
+        {
+            var anteriores = previos.EnumerateArray()
+                .Where(p => p.ValueKind == JsonValueKind.String)
+                .Select(p => EsFraseCortaSegura(p.GetString(), out var seguro) ? seguro : null)
+                .Where(s => s is not null)
+                .ToList();
+            if (anteriores.Count > 0)
+                partes.Add($"Reemplaza a: {string.Join(", ", anteriores)}");
+        }
+        var estado = ReadString(root, "estado");
+        if (!string.IsNullOrWhiteSpace(estado))
+            partes.Add($"Estado del trámite: {char.ToUpperInvariant(estado[0])}{estado[1..].Replace('_', ' ')}");
+        partes.Add($"Observación: {observacion}");
+        return string.Join(" · ", partes);
     }
 
     private static string? FraseSegura(JsonElement root)

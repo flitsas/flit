@@ -49,7 +49,28 @@ public sealed record DetalleCeldaDto(
     /// </summary>
     [property: JsonPropertyName("dato_parcial")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool DatoParcial = false);
+    bool DatoParcial = false,
+    /// <summary>
+    /// HU #14563 B5: auditoría saneada de la consulta (<see cref="AuditoriaConsultaCliente"/>), sin intentos manuales ni datos
+    /// internos. Null si la celda no tiene intentos no manuales.
+    /// </summary>
+    [property: JsonPropertyName("auditoria")] AuditoriaConsulta? Auditoria = null,
+    /// <summary>
+    /// Solo IMPUESTO_DEPARTAMENTAL en COMPLETADO o ERROR: avisos de la fuente con texto de <c>RotulosDiagnostico</c>.
+    /// Null en las demás fuentes.
+    /// </summary>
+    [property: JsonPropertyName("advertencias")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<AdvertenciaImpuestoDetalleDto>? Advertencias = null);
+
+/// <summary>Advertencia del impuesto en el detalle: tipo, campo, año y texto ya rotulado por el servidor.</summary>
+public sealed record AdvertenciaImpuestoDetalleDto(
+    [property: JsonPropertyName("tipo")] string Tipo,
+    [property: JsonPropertyName("campo")] string Campo,
+    [property: JsonPropertyName("anio")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? Anio,
+    [property: JsonPropertyName("texto")] string Texto);
 
 /// <summary>
 /// Una persona de una celda de persona: su posición y rol, el tipo de documento, el documento enmascarado (<c>****</c> más
@@ -136,7 +157,15 @@ public sealed record ResultadoSimitDetalle(
     IReadOnlyList<MultaSimitDetalle>? Multas = null,
     [property: JsonPropertyName("acuerdos_pago")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<AcuerdoSimitDetalle>? Acuerdos = null) : ResultadoDetalleDto;
+    IReadOnlyList<AcuerdoSimitDetalle>? Acuerdos = null,
+    /// <summary>HU #14563 B4: resoluciones del SIMIT. Null si la fuente no las informó (nunca una lista vacía inferida).</summary>
+    [property: JsonPropertyName("resoluciones")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<ResolucionSimitDetalle>? Resoluciones = null,
+    /// <summary>HU #14563 B4: cuántas resoluciones informó la fuente. Null (no 0) si no las informó.</summary>
+    [property: JsonPropertyName("cantidad_resoluciones")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? CantidadResoluciones = null) : ResultadoDetalleDto;
 
 /// <summary>Una multa del SIMIT. Sin el infractor: el nombre y el documento no salen.</summary>
 public sealed record MultaSimitDetalle(
@@ -146,7 +175,24 @@ public sealed record MultaSimitDetalle(
     [property: JsonPropertyName("valor_pagar")] string? ValorPagar,
     [property: JsonPropertyName("estado_cartera")] string? EstadoCartera,
     [property: JsonPropertyName("organismo")] string? Organismo,
-    [property: JsonPropertyName("codigos")] string? Codigos);
+    [property: JsonPropertyName("codigos")] string? Codigos,
+    /// <summary>HU #14563 B4: las infracciones de la multa con código y descripción (null si la fuente no trae).</summary>
+    [property: JsonPropertyName("infracciones")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<InfraccionSimitDetalle>? Infracciones = null);
+
+/// <summary>Una infracción de una multa del SIMIT (HU #14563 B4): código y descripción; la descripción es null si la fuente no la trae.</summary>
+public sealed record InfraccionSimitDetalle(
+    [property: JsonPropertyName("codigo")] string? Codigo,
+    [property: JsonPropertyName("descripcion")] string? Descripcion);
+
+/// <summary>Una resolución del SIMIT (HU #14563 B4), sin el infractor.</summary>
+public sealed record ResolucionSimitDetalle(
+    [property: JsonPropertyName("numero")] string? Numero,
+    [property: JsonPropertyName("fecha")] string? Fecha,
+    [property: JsonPropertyName("estado")] string? Estado,
+    [property: JsonPropertyName("valor")] string? Valor,
+    [property: JsonPropertyName("organismo")] string? Organismo);
 
 /// <summary>Un acuerdo de pago del SIMIT, sin el infractor.</summary>
 public sealed record AcuerdoSimitDetalle(
@@ -165,12 +211,27 @@ public sealed record ComparendoDetalle(
     [property: JsonPropertyName("estado")] string? Estado,
     [property: JsonPropertyName("organismo")] string? Organismo);
 
-/// <summary>Avalúo comercial: «sin valor comercial» (Q4 = b) o el valor sugerido con su fuente principal, y el valor de cada fuente.</summary>
+/// <summary>
+/// Avalúo comercial: «sin valor comercial» (Q4 = b) o el valor sugerido con su fuente principal, y el valor de cada fuente. La
+/// referencia Fasecolda del llenado manual (HU #14563 B6) NO viaja aquí: revelaría el llenado manual (R-20, hallazgo M1 de
+/// seguridad, opción a) y una celda llenada a mano debe tener las mismas claves que una consultada por API. Solo la ve el backoffice
+/// (<see cref="ReferenciaAvaluoDetalle"/> en el formulario del llenado manual).
+/// </summary>
 public sealed record ResultadoAvaluoDetalle(
     [property: JsonPropertyName("sin_valor_comercial")] bool SinValorComercial,
     [property: JsonPropertyName("valor_sugerido")] long? ValorSugerido,
     [property: JsonPropertyName("fuente_principal")] string? FuentePrincipal,
     [property: JsonPropertyName("fuentes")] IReadOnlyList<FuenteAvaluoDetalle>? Fuentes) : ResultadoDetalleDto;
+
+/// <summary>
+/// Referencia Fasecolda del avalúo llenado a mano (HU #14563 B6): código de 8 dígitos, marca, línea y modelo (año). Solo backoffice
+/// (hallazgo M1): nunca en un DTO de compañía, el PDF ni el contenido del reporte.
+/// </summary>
+public sealed record ReferenciaAvaluoDetalle(
+    [property: JsonPropertyName("codigo_fasecolda")] string? CodigoFasecolda,
+    [property: JsonPropertyName("marca")] string? Marca,
+    [property: JsonPropertyName("linea")] string? Linea,
+    [property: JsonPropertyName("modelo")] int? Modelo);
 
 /// <summary>Valor de una fuente del avalúo (<c>fasecolda</c>, <c>mercado_libre</c>, <c>base_gravable</c>): estado, valor, muestras y fecha.</summary>
 public sealed record FuenteAvaluoDetalle(
@@ -281,7 +342,14 @@ public sealed record ResultadoImpuestoDetalle(
     string? PeriodoCertificacion = null,
     [property: JsonPropertyName("fecha_consulta")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? FechaConsulta = null) : ResultadoDetalleDto
+    string? FechaConsulta = null,
+    [property: JsonPropertyName("dato_parcial")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    bool DatoParcial = false,
+    [property: JsonPropertyName("tiene_liquidacion_consolidada")]
+    bool TieneLiquidacionConsolidada = false,
+    [property: JsonPropertyName("tiene_paz_y_salvo")]
+    bool TienePazYSalvo = false) : ResultadoDetalleDto
 {
     private static readonly JsonSerializerOptions Json = new();
 
@@ -305,17 +373,23 @@ public sealed record ResultadoImpuestoDetalle(
             var deuda = explicita ?? monto is > 0;
             if (deuda && monto is 0)
                 monto = null;
+            var consolidada = Texto(leido.LiquidacionConsolidadaId);
+            var datoParcial = e.TryGetProperty("dato_parcial", out var parcial) && parcial.ValueKind == JsonValueKind.True;
+            var pazYSalvo = Texto(LeerTexto(e, "paz_y_salvo_archivo_id"));
             return new ResultadoImpuestoDetalle(
                 monto,
-                [.. (leido.Vigencias ?? []).OrderBy(v => v.Anio)],
+                [.. (leido.Vigencias ?? []).Select(Vigencia).OrderBy(v => v.Anio)],
                 deuda,
                 NoNegativo(leido.InteresesMora),
                 NoNegativo(leido.Sanciones),
                 NoNegativo(leido.AvaluoComercial),
                 Pago(leido.UltimoPago),
-                Texto(leido.LiquidacionConsolidadaId),
+                consolidada,
                 Texto(leido.PeriodoCertificacion),
-                Texto(Fecha(e)));
+                Texto(Fecha(e)),
+                datoParcial,
+                consolidada is not null,
+                pazYSalvo is not null);
         }
         catch (JsonException)
         {
@@ -326,8 +400,57 @@ public sealed record ResultadoImpuestoDetalle(
     /// <summary>La respuesta cifrada del impuesto trajo <c>dato_parcial</c>. No arma un monto.</summary>
     public static bool EsDatoParcial(JsonElement? respuesta) =>
         respuesta is { ValueKind: JsonValueKind.Object } e
-        && e.TryGetProperty("dato_parcial", out var valor)
-        && valor.ValueKind == JsonValueKind.True;
+        && (e.TryGetProperty("dato_parcial", out var snake) && snake.ValueKind == JsonValueKind.True
+            || e.TryGetProperty("datoParcial", out var camel) && camel.ValueKind == JsonValueKind.True);
+
+    /// <summary>Advertencias del payload (COMPLETADO) o de la respuesta cifrada (ERROR), ya tipadas.</summary>
+    public static IReadOnlyList<AdvertenciaImpuestoLeida>? LeerAdvertencias(JsonElement? origen)
+    {
+        if (origen is not { ValueKind: JsonValueKind.Object } e)
+            return null;
+        if (!e.TryGetProperty("advertencias", out var lista) || lista.ValueKind != JsonValueKind.Array)
+            return null;
+        var salida = new List<AdvertenciaImpuestoLeida>();
+        foreach (var item in lista.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+                continue;
+            var tipo = NormalizarTipoAdvertencia(item);
+            if (tipo is null)
+                continue;
+            var campo = LeerTexto(item, "campo") ?? string.Empty;
+            var codigo = LeerTexto(item, "codigo") ?? string.Empty;
+            int? anio = item.TryGetProperty("anio", out var a) && a.TryGetInt32(out var n) ? n : null;
+            salida.Add(new AdvertenciaImpuestoLeida(tipo, campo, codigo, anio));
+        }
+
+        return salida.Count == 0 ? null : salida;
+    }
+
+    private static string? NormalizarTipoAdvertencia(JsonElement item)
+    {
+        if (item.TryGetProperty("tipo", out var t))
+        {
+            if (t.ValueKind == JsonValueKind.String)
+            {
+                var texto = t.GetString();
+                if (string.Equals(texto, "VALIDACION", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(texto, "TIPO_ADVERTENCIA_IMPUESTO_VALIDACION", StringComparison.OrdinalIgnoreCase))
+                    return "VALIDACION";
+                if (string.Equals(texto, "AVISO", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(texto, "TIPO_ADVERTENCIA_IMPUESTO_AVISO", StringComparison.OrdinalIgnoreCase))
+                    return "AVISO";
+            }
+
+            if (t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var n))
+                return n switch { 1 => "VALIDACION", 2 => "AVISO", _ => null };
+        }
+
+        return null;
+    }
+
+    private static VigenciaImpuestoDetalle Vigencia(VigenciaImpuestoLeida v) =>
+        new(v.Anio, v.Valor, v.Pagada, Texto(v.ReferenciaPago), Texto(v.FechaVencimiento), !string.IsNullOrWhiteSpace(v.LiquidacionId));
 
     private static long? NoNegativo(long? valor) => valor is < 0 ? null : valor;
 
@@ -354,14 +477,25 @@ public sealed record ResultadoImpuestoDetalle(
         e.TryGetProperty(nombre, out var valor) && valor.ValueKind == JsonValueKind.String ? valor.GetString() : null;
 
     private sealed record ImpuestoLeido(
-        [property: JsonPropertyName("vigencias")] List<VigenciaImpuestoDetalle>? Vigencias,
+        [property: JsonPropertyName("vigencias")] List<VigenciaImpuestoLeida>? Vigencias,
         [property: JsonPropertyName("intereses_mora")] long? InteresesMora,
         [property: JsonPropertyName("sanciones")] long? Sanciones,
         [property: JsonPropertyName("avaluo_comercial")] long? AvaluoComercial,
         [property: JsonPropertyName("ultimo_pago")] UltimoPagoImpuestoDetalle? UltimoPago,
         [property: JsonPropertyName("liquidacion_consolidada_id")] string? LiquidacionConsolidadaId,
         [property: JsonPropertyName("periodo_certificacion")] string? PeriodoCertificacion);
+
+    private sealed record VigenciaImpuestoLeida(
+        [property: JsonPropertyName("anio")] int Anio,
+        [property: JsonPropertyName("valor")] long Valor,
+        [property: JsonPropertyName("pagada")] bool Pagada,
+        [property: JsonPropertyName("liquidacion_id")] string? LiquidacionId = null,
+        [property: JsonPropertyName("referencia_pago")] string? ReferenciaPago = null,
+        [property: JsonPropertyName("fecha_vencimiento")] string? FechaVencimiento = null);
 }
+
+/// <summary>Advertencia leída del payload o de la respuesta cifrada, sin texto de pantalla.</summary>
+public sealed record AdvertenciaImpuestoLeida(string Tipo, string Campo, string Codigo, int? Anio);
 
 /// <summary>Último pago informado. Un campo vacío no se serializa.</summary>
 public sealed record UltimoPagoImpuestoDetalle(
@@ -375,8 +509,16 @@ public sealed record UltimoPagoImpuestoDetalle(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Fecha);
 
-/// <summary>Una vigencia del impuesto: año, valor en pesos enteros y si está pagada.</summary>
+/// <summary>Una vigencia del impuesto: año, valor en pesos enteros, si está pagada y si hay liquidación descargable.</summary>
 public sealed record VigenciaImpuestoDetalle(
     [property: JsonPropertyName("anio")] int Anio,
     [property: JsonPropertyName("valor")] long Valor,
-    [property: JsonPropertyName("pagada")] bool Pagada);
+    [property: JsonPropertyName("pagada")] bool Pagada,
+    [property: JsonPropertyName("referencia_pago")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? ReferenciaPago = null,
+    [property: JsonPropertyName("fecha_vencimiento")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? FechaVencimiento = null,
+    [property: JsonPropertyName("tiene_liquidacion")]
+    bool TieneLiquidacion = false);

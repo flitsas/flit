@@ -74,7 +74,11 @@ export const DR_FLIT_INTENTS = DR_FLIT_GESTION_INTENTS;
 /**
  * HU-F — canales de soporte configurables por ambiente (`NEXT_PUBLIC_DR_FLIT_SUPPORT_*`, se hornean
  * en build). El teléfono NO tiene respaldo: sin configurar no se muestra, antes que mostrar un número
- * inventado. Correo y URL conservan el respaldo institucional.
+ * inventado. El correo conserva el respaldo institucional.
+ *
+ * Bug #14629 — se retiró `DR_FLIT_SUPPORT_CASE_URL` (formulario web legado de FLIT 1.0,
+ * `https://flitsas.com.co/SOPORTE/`): los casos ahí radicados no llegaban a Azure DevOps. El único
+ * canal de radicación vigente es «Generar un caso de soporte» dentro del chat.
  */
 function envOrNull(value: string | undefined): string | null {
   const v = value?.trim();
@@ -86,8 +90,6 @@ export const DR_FLIT_SUPPORT_EMAIL =
 export const DR_FLIT_SUPPORT_PHONE: string | null = envOrNull(
   process.env.NEXT_PUBLIC_DR_FLIT_SUPPORT_PHONE,
 );
-export const DR_FLIT_SUPPORT_CASE_URL =
-  envOrNull(process.env.NEXT_PUBLIC_DR_FLIT_SUPPORT_CASE_URL) ?? "https://flitsas.com.co/SOPORTE/";
 
 /**
  * Épica #12718 — interruptor de apagado rápido del chat con LLM (`NEXT_PUBLIC_DR_FLIT_CHAT_ENABLED`,
@@ -95,6 +97,13 @@ export const DR_FLIT_SUPPORT_CASE_URL =
  * una opción del menú, como antes de la épica.
  */
 export const DR_FLIT_CHAT_ENABLED = process.env.NEXT_PUBLIC_DR_FLIT_CHAT_ENABLED?.trim() !== "false";
+
+/**
+ * HU #14770 — interruptor de la UI completa de DR. FLIT (FAB + panel). Se hornea en build con
+ * `NEXT_PUBLIC_DR_FLIT_UI_ENABLED`. Apagado por defecto; solo con `"true"` se monta el asistente.
+ * Fase 2 (HU #14772) sustituirá/complementará este flag con un setting de plataforma.
+ */
+export const DR_FLIT_UI_ENABLED = process.env.NEXT_PUBLIC_DR_FLIT_UI_ENABLED?.trim() === "true";
 
 export function getIntentById(id: DrFlitIntentId): DrFlitIntent | undefined {
   return DR_FLIT_GESTION_INTENTS.find((i) => i.id === id);

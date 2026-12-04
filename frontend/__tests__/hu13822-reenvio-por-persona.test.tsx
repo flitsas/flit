@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 
 /**
  * HU #13822 (Feature #13819) — Modal de reenvío de validación por persona, con selección múltiple
- * y «Copiar enlace». AC6 (menú deshabilitado) vive en hu12163-admin-tramite-acciones.test.tsx.
+ * (Bug #14674: sin enlace de captura visible ni copiable). AC6 (menú deshabilitado) vive en hu12163-admin-tramite-acciones.test.tsx.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -39,9 +39,13 @@ function persona(over: Record<string, unknown> = {}) {
 function item(over: Record<string, unknown> = {}) {
   return {
     validationId: 'v-1',
+    // Echo de la persona DEFAULT (`persona()`): vendedor/ordinal 1. Los resultados de otra persona
+    // (ordinal/partyRole distinto) deben sobreescribirlos explícitamente en el `over`.
+    partyRole: 'vendedor',
+    ordinal: 1,
     ok: true,
     queued: false,
-    captureUrl: 'https://kyverum.local/nuevo',
+    captureUrl: 'https://kyverum\.local/nuevo',
     emailActualizado: false,
     email: 'ana@correo.co',
     error: null,
@@ -68,13 +72,8 @@ function renderModal(initialValidationId?: string) {
   );
 }
 
-let writeText: ReturnType<typeof vi.spyOn>;
-
-/** user-event instala su propio portapapeles en setup(): se espía después de crearlo. */
 function setupUser() {
-  const user = userEvent.setup();
-  writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
-  return user;
+  return userEvent.setup();
 }
 
 beforeEach(() => {
@@ -107,7 +106,10 @@ describe('HU #13822 — reenvío por persona', () => {
       ],
     });
     mocks.adminReenviarValidacionesLote.mockResolvedValue({
-      items: [item(), item({ validationId: 'v-3', email: 'p@correo.co' })],
+      items: [
+        item(),
+        item({ validationId: 'v-3', partyRole: 'comprador', email: 'p@correo.co' }),
+      ],
     });
     renderModal();
 
@@ -126,8 +128,8 @@ describe('HU #13822 — reenvío por persona', () => {
     expect(mocks.adminReenviarValidacionesLote).toHaveBeenCalledWith(
       'inst-1',
       [
-        { validationId: 'v-1', email: null },
-        { validationId: 'v-3', email: null },
+        { validationId: 'v-1', partyRole: 'vendedor', ordinal: 1, email: null },
+        { validationId: 'v-3', partyRole: 'comprador', ordinal: 1, email: null },
       ],
       undefined,
     );
@@ -164,48 +166,30 @@ describe('HU #13822 — reenvío por persona', () => {
 
     expect(mocks.adminReenviarValidacionesLote).toHaveBeenCalledWith(
       'inst-1',
-      [{ validationId: 'v-1', email: 'nuevo@correo.com' }],
+      [{ validationId: 'v-1', partyRole: 'vendedor', ordinal: 1, email: 'nuevo@correo.com' }],
       undefined,
     );
   });
 
-  it('AC4: «Copiar enlace» solo con enlace vigente; copia y avisa «Enlace copiado.»', async () => {
-    const user = setupUser();
+  it('Bug #14674 AC3: antes de reenviar, ninguna persona muestra enlace de captura (vigente, vencido o ausente)', async () => {
+    setupUser();
     const futuro = new Date(Date.now() + 3_600_000).toISOString();
-    const pasado = new Date(Date.now() - 3_600_000).toISOString();
     mocks.adminListValidacionesReenviables.mockResolvedValue({
       personas: [
-        persona({ captureUrl: 'https://kyverum.local/vigente', captureExpiresAt: futuro }),
-        persona({
-          validationId: 'v-2',
-          name: 'Luis',
-          captureUrl: 'https://kyverum.local/vencido',
-          captureExpiresAt: pasado,
-        }),
+        persona({ captureUrl: 'https://kyverum\.local/vigente', captureExpiresAt: futuro }),
+        persona({ validationId: 'v-2', name: 'Luis', captureUrl: 'https://kyverum\.local/vencido' }),
         persona({ validationId: 'v-3', name: 'Sin', captureUrl: null }),
       ],
     });
     renderModal();
 
-    const grupoAna = await screen.findByRole('group', { name: 'Vendedor · Ana' });
-    expect(
-      within(screen.getByRole('group', { name: 'Vendedor · Luis' })).queryByRole('button', {
-        name: 'Copiar enlace',
-      }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(screen.getByRole('group', { name: 'Vendedor · Sin' })).queryByRole('button', {
-        name: 'Copiar enlace',
-      }),
-    ).not.toBeInTheDocument();
-
-    await user.click(within(grupoAna).getByRole('button', { name: 'Copiar enlace' }));
-    expect(writeText).toHaveBeenCalledWith('https://kyverum.local/vigente');
-    const ok = await within(grupoAna).findByText('Enlace copiado.');
-    expect(ok.getAttribute('style')).toContain('var(--flit-success-ink)');
+    await screen.findByRole('group', { name: 'Vendedor · Ana' });
+    expect(screen.queryByRole('button', { name: /copiar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /enlace de captura/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/kyverum\.local/)).not.toBeInTheDocument();
   });
 
-  it('AC4: tras reenviar el modal NO se cierra y muestra el enlace nuevo con «Copiar enlace»', async () => {
+  it('AC4: tras reenviar el modal NO se cierra y muestra el resultado SIN enlace (Bug #14674)', async () => {
     const user = setupUser();
     mocks.adminListValidacionesReenviables.mockResolvedValue({ personas: [persona()] });
     mocks.adminReenviarValidacionesLote.mockResolvedValue({ items: [item()] });
@@ -219,9 +203,10 @@ describe('HU #13822 — reenvío por persona', () => {
     // el aviso solo puede salir al cerrar (validación en navegador, épica #13817).
     expect(onSuccess).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Copiar enlace' }));
-    expect(writeText).toHaveBeenCalledWith('https://kyverum.local/nuevo');
-    expect(await screen.findByText('Enlace copiado.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /copiar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /enlace de captura/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/kyverum\.local/)).not.toBeInTheDocument();
+    expect(mocks.adminReenviarValidacionesLote).toHaveBeenCalledTimes(1);
 
     const botonesCerrar = screen.getAllByRole('button', { name: 'Cerrar' });
     await user.click(botonesCerrar[botonesCerrar.length - 1]!);
@@ -229,7 +214,7 @@ describe('HU #13822 — reenvío por persona', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('AC4: el enlace se ve completo y se copia con dominio aunque el proveedor lo devuelva relativo', async () => {
+  it('AC4: aunque el proveedor devuelva un enlace relativo, no se muestra ni se copia', async () => {
     const user = setupUser();
     mocks.adminListValidacionesReenviables.mockResolvedValue({ personas: [persona()] });
     mocks.adminReenviarValidacionesLote.mockResolvedValue({
@@ -239,13 +224,10 @@ describe('HU #13822 — reenvío por persona', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Reenviar' }));
 
-    const esperado = `${window.location.origin}/api/v1/public/biometric/tok-123`;
-    const enlace = await screen.findByRole('link', { name: 'Abrir enlace de captura' });
-    expect(enlace).toHaveAttribute('href', esperado);
-    expect(enlace).toHaveTextContent(esperado);
-
-    await user.click(screen.getByRole('button', { name: 'Copiar enlace' }));
-    expect(writeText).toHaveBeenCalledWith(esperado);
+    expect(await screen.findByText('Validación de identidad reenviada.')).toBeInTheDocument();
+    expect(screen.queryByText(/tok-123/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /enlace de captura/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /copiar/i })).not.toBeInTheDocument();
   });
 
   it('AC4: cerrar sin haber reenviado no avisa éxito ni recarga el listado', async () => {
@@ -269,6 +251,7 @@ describe('HU #13822 — reenvío por persona', () => {
         item(),
         item({
           validationId: 'v-2',
+          ordinal: 2,
           ok: false,
           captureUrl: null,
           error: 'identidad_aprobada',
@@ -286,8 +269,8 @@ describe('HU #13822 — reenvío por persona', () => {
       await screen.findByText('Salió para: Vendedor · Ana. No salió para: Vendedor · Luis.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Luis ya firmó: no hay nada que reenviar.')).toBeInTheDocument();
-    // Solo Ana tiene enlace que copiar.
-    expect(screen.getAllByRole('button', { name: 'Copiar enlace' })).toHaveLength(1);
+    // Ninguna persona muestra enlace que copiar.
+    expect(screen.queryByRole('button', { name: /copiar/i })).not.toBeInTheDocument();
   });
 
   it('AC5: reenvío en cola muestra el aviso y no ofrece enlace para copiar', async () => {
@@ -394,5 +377,71 @@ describe('HU #13822 — reenvío por persona', () => {
     expect(await screen.findByText('El trámite está anulado.')).toBeInTheDocument();
     expect(onError).toHaveBeenCalledWith('El trámite está anulado.');
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // HU #14627 — `validationId: null` (status `no_iniciada`): persona que NUNCA tuvo validación.
+  // Se lista, se marca y se envía igual que las demás, pero el botón dice "Enviar" (nunca hubo
+  // nada que reenviar) y el ítem viaja con `validationId: null` + `partyRole`/`ordinal` para que
+  // el backend sepa a quién crearle la fila.
+  describe('HU #14627 — persona sin validación previa (status no_iniciada)', () => {
+    function personaSinIniciar(over: Record<string, unknown> = {}) {
+      return persona({
+        validationId: null,
+        partyRole: 'comprador',
+        ordinal: 1,
+        name: 'Nunca',
+        status: 'no_iniciada',
+        captureUrl: null,
+        captureExpiresAt: null,
+        ...over,
+      });
+    }
+
+    it('se lista, se puede marcar y el botón dice "Enviar"; el envío manda validationId null + partyRole/ordinal', async () => {
+      const user = setupUser();
+      mocks.adminListValidacionesReenviables.mockResolvedValue({
+        personas: [personaSinIniciar()],
+      });
+      mocks.adminReenviarValidacionesLote.mockResolvedValue({
+        items: [
+          item({
+            validationId: 'v-nuevo',
+            partyRole: 'comprador',
+            ordinal: 1,
+            email: 'nunca@correo.co',
+          }),
+        ],
+      });
+      renderModal();
+
+      // Única persona elegible de la lista: igual que con una sola persona EXISTENTE (HU #13822
+      // AC1), el modal la marca automáticamente.
+      const casilla = await screen.findByRole('checkbox', { name: 'Comprador · Nunca' });
+      expect(casilla).toBeChecked();
+
+      const boton = screen.getByRole('button', { name: 'Enviar' });
+      expect(boton).toBeEnabled();
+      await user.click(boton);
+
+      expect(mocks.adminReenviarValidacionesLote).toHaveBeenCalledWith(
+        'inst-1',
+        [{ validationId: null, partyRole: 'comprador', ordinal: 1, email: null }],
+        undefined,
+      );
+      expect(await screen.findByText('Validación de identidad enviada.')).toBeInTheDocument();
+    });
+
+    it('selección mixta (sin iniciar + existente) muestra el botón neutro "Enviar/Reenviar"', async () => {
+      const user = setupUser();
+      mocks.adminListValidacionesReenviables.mockResolvedValue({
+        personas: [persona(), personaSinIniciar()],
+      });
+      renderModal();
+
+      await user.click(await screen.findByRole('checkbox', { name: 'Vendedor · Ana' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Comprador · Nunca' }));
+
+      expect(screen.getByRole('button', { name: 'Enviar/Reenviar' })).toBeInTheDocument();
+    });
   });
 });

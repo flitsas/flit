@@ -3,29 +3,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatFechaHora } from '@/lib/format/date';
 import { useRouter } from 'next/navigation';
-import {
-  AlertCircle,
-  ArrowDown,
-  ArrowUp,
-  Download,
-  ArrowUpDown,
-  CheckCircle2,
-  ChevronDown,
-  Eye,
-  FileCheck,
-  FileStack,
-  FileText,
-  History,
-  Pause,
-  Play,
-  Star,
-  Undo2,
-  Upload,
-} from 'lucide-react';
+import { ArrowUpDown } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
+import { PAGINACION_SELECT_CLS } from "@flit/ui/Pagination";
+import { iconoComo } from "@flit/ui/iconoComo";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { getToken } from '@/lib/api/client';
 import { COPY } from '@/lib/copy/copy-catalog';
-import { canDescargarConsolidadosMasivo, decodeJwtPayload, isSuperAdmin } from '@/lib/auth/jwt';
+import {
+  canDescargarConsolidadosMasivo,
+  decodeJwtPayload,
+  isSuperAdmin,
+  LOG_QX_READ_PERMISSION,
+} from '@/lib/auth/jwt';
 import { useSeleccionLote, type ModeloSeleccionLote } from '@/hooks/useSeleccionLote';
 import { BarraSeleccionLote, CasillaFilaLote } from './BarraSeleccionLote';
 import { BotonDescargaMasivaZip } from './DescargaMasivaConfirmModal';
@@ -51,6 +41,7 @@ import {
 } from '@/lib/tramites/pausa-lote';
 import { TramitesListToolbar } from './TramitesListToolbar';
 import { SoatSoporteAsignado } from './SoatSoporteAsignado';
+import { ImpuestoSoporteAsignado } from './ImpuestoSoporteAsignado';
 import { ImpuestoDepartamentalCheck, useImpuestoPagadoPorFlito } from './ImpuestoDepartamentalCheck';
 import { esErrorFirmaPendiente, mensajeFirmaPendiente } from '@/lib/tramites/firma-pendiente';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
@@ -62,6 +53,8 @@ import {
 } from './TramitesFiltrosBar';
 import {
   ESTADOS_TRAMITE,
+  ESTADO_ICONO,
+  type EstadoTramite,
   FILTRO_RECHAZADO_PREASIGNACION,
   estadoChipClass,
   estadoChipStyle,
@@ -83,9 +76,11 @@ import {
 } from './dialogo-propio';
 import {
   TRAMITES_COLUMNS,
-  TRAMITES_SELECTABLE_COLUMNS,
   applyNetworkScopeColumns,
   TRAMITES_COLUMN_KEYS,
+  applyTodosYMatriculasColumns,
+  selectableColumnsFor,
+  TRAMITES_TODOS_Y_MATRICULAS_KEYS,
   TRAMITES_COLUMNS_ADDED_SINCE_LEGACY,
   TRAMITES_COLUMNS_RESHOWN_ONCE,
   DEFAULT_TRAMITES_VISIBLE_COLUMNS,
@@ -103,8 +98,10 @@ import { nombreArchivoTramites, selloDeArchivo } from './tramites-export';
 import { tramitesExportFields } from '@/lib/tramites/tramites-table-columns';
 import {
   FIRMA_TEXTO,
+  digitoPlacaLabelDeFila,
   FUENTE_LABEL,
   marcasDe,
+  quipuxMarca,
   stepLabel,
   tramiteLabel,
   vehiculo,
@@ -122,6 +119,7 @@ import {
   TABLA_HEADER_CELL_CLS,
   TABLA_HEADER_FG,
   TABLA_ROW_HOVER_CLS,
+  TABLA_TARJETA_CLS,
   TABLA_TARJETA_640_CLS,
 } from '@/components/atom/table-styles';
 import { PageNav } from '@/components/atom/PageNav';
@@ -129,6 +127,7 @@ import { TAMANOS_DE_PAGINA, useTamanoDePagina } from '@/components/atom/usePagin
 import { Modal } from '@/components/atom/Modal';
 import { ActionsMenu, type ActionsMenuItem } from '@/components/atom/ActionsMenu';
 import { ColumnSelector } from '@/components/atom/ColumnSelector';
+import { COLUMN_RESIZE_MIN_PX, ColumnResizeHandle, useColumnWidths, type ColumnWidthsState } from '@/components/atom/ColumnResizeHandle';
 import { ModuleTitle } from '@/components/atom/modules/ModuleTitle';
 import { InlineAlert } from '@/components/atom/InlineAlert';
 import { EstadoFunnel } from './EstadoFunnel';
@@ -162,6 +161,19 @@ import type {
 } from '@/lib/api/types/procedure-runtime';
 import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization';
 import { IdentidadParteTrackingModal, type ActorTracking } from './IdentidadParteTrackingModal';
+import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
+
+/** Íconos del kit que se pasan como componente; fuera del render para que sean estables. */
+const ICONO_ARCHIVO = iconoComo("archivo");
+const ICONO_AVANCE = iconoComo("avance");
+const ICONO_ABAJO = iconoComo("abajo");
+const ICONO_ARRIBA = iconoComo("arriba");
+const ICONO_CHECK = iconoComo("check");
+const ICONO_DOCUMENTO = iconoComo("documento");
+const ICONO_OJO = iconoComo("ojo");
+const ICONO_PAUSA = iconoComo("pausa");
+const ICONO_RELOJ = iconoComo("reloj");
 
 /** Tope del camino filtrado del backend (mismo MaxItems del API). */
 const SERVER_LIST_TAKE = 200;
@@ -298,6 +310,11 @@ function IdentidadChip({ chip, ayuda, tipId }: { chip: Chip; ayuda: string; tipI
         onMouseLeave={() => setTipOpen(false)}
         onFocus={() => setTipOpen(true)}
         onBlur={() => setTipOpen(false)}
+        // Táctil (iOS no emite mouseenter): el toque abre y un segundo toque cierra. Va en pointerdown,
+        // antes del focus, para que el focus del mismo toque no lo vuelva a cerrar.
+        onPointerDown={(e) => {
+          if (e.pointerType !== 'mouse') setTipOpen((abierto) => !abierto);
+        }}
       >
         <StatusBadge label={chip.label} bg={chip.bg} color={chip.color} border={chip.border} />
       </span>
@@ -305,7 +322,7 @@ function IdentidadChip({ chip, ayuda, tipId }: { chip: Chip; ayuda: string; tipI
         <span
           id={tipId}
           role="tooltip"
-          className="absolute left-0 top-full z-30 mt-1.5 w-64 rounded-xl border bg-card p-2.5 text-left text-xs leading-snug text-foreground shadow-lg"
+          className="absolute left-0 top-full z-30 mt-1.5 w-64 rounded-xl border bg-card p-2.5 text-left text-xs leading-snug text-foreground shadow-[var(--kit-sombra)]"
           style={{ borderColor: 'var(--border)' }}
         >
           {ayuda}
@@ -426,6 +443,12 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     visible: visibleColumns,
     saving: savingColumns,
     setVisible: setVisibleColumns,
+    order: columnOrder,
+    setOrder: setColumnOrder,
+    reset: resetColumns,
+    widths: savedWidths,
+    setWidth: setSavedWidth,
+    resetWidth: resetSavedWidth,
   } = useUiPreferences('tramites.columns', DEFAULT_TRAMITES_VISIBLE_COLUMNS, {
     catalog: TRAMITES_COLUMN_KEYS,
     addedSinceLegacy: TRAMITES_COLUMNS_ADDED_SINCE_LEGACY,
@@ -456,13 +479,18 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const red = useNetworkScope();
   const { networkActive, ready: alcanceListo } = red;
   const childTenantId = networkActive ? red.scope.childTenantId : undefined;
+  // HU #14744 — «Dígito de placa» se ofrece en «Todos» (modalidad vacía) y «Matrículas».
+  const digitoPlacaEnAlcance = modalidad === '' || modalidad === 'MATRICULAS';
   const effectiveColumns = useMemo(() => {
     // HU #12363 — «Cliente» entra SOLO con el alcance de red y sale con cualquier otro (aunque una
     // preferencia guardada la trajera): la manda el alcance, no el selector de columnas.
-    const conAlcance = applyNetworkScopeColumns(visibleColumns, networkActive);
+    const conAlcance = applyTodosYMatriculasColumns(
+      applyNetworkScopeColumns(visibleColumns, networkActive),
+      digitoPlacaEnAlcance,
+    );
     // En matrículas el titular es el comprador y la columna 'propietario' sale vacía.
     return modalidad === 'MATRICULAS' ? conAlcance.filter((k) => k !== 'propietario') : conAlcance;
-  }, [visibleColumns, modalidad, networkActive]);
+  }, [visibleColumns, modalidad, networkActive, digitoPlacaEnAlcance]);
   /**
    * ¿El gestor cambió las columnas respecto al default? Es lo que marca "Columnas" en azul, con el
    * mismo criterio que "Periodo" y "+ Filtro": el azul dice "aquí hay algo aplicado". Antes el
@@ -476,9 +504,11 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     );
   }, [visibleColumns]);
 
+  // HU #14741 — anchos que el usuario fijó arrastrando el borde de la cabecera (solo de columnas que existen).
+  const columnWidths = useColumnWidths(savedWidths, TRAMITES_COLUMN_KEYS, setSavedWidth, resetSavedWidth);
   const gridLayout = useMemo(
-    () => buildTramitesGridLayout(effectiveColumns, { includeSelectColumn }),
-    [effectiveColumns, includeSelectColumn],
+    () => buildTramitesGridLayout(effectiveColumns, { includeSelectColumn, widths: columnWidths.widths }),
+    [effectiveColumns, includeSelectColumn, columnWidths.widths],
   );
 
   // #1 — ¿el caller es SuperAdmin? Determina la columna/filtro Compañía y si al abrir un trámite
@@ -676,6 +706,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
 
   /** Modal «Enviar al OT» (ADR-0059: asignado → entregado) desde la tabla. */
   const [processTarget, setProcessTarget] = useState<InstanceSummary | null>(null);
+  useBloqueoScroll(Boolean(processTarget));
   const [soatPagado, setSoatPagado] = useState(false);
   const [impuestoPagado, setImpuestoPagado] = useState(false);
   const [processActing, setProcessActing] = useState(false);
@@ -687,6 +718,8 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const [processWarning, setProcessWarning] = useState<string | null>(null);
   /** Bug #13194 (P3) — carga del PDF del SOAT desplegada (se abre sola ante 409 soat_no_vigente). */
   const [soatSoporteAbierto, setSoatSoporteAbierto] = useState(false);
+  /** Carga del PDF del impuesto departamental desplegada (igual que la del SOAT). */
+  const [impuestoSoporteAbierto, setImpuestoSoporteAbierto] = useState(false);
   /** HU #13266 (AC2) — si FLITO ya marcó el impuesto, el check va fijo («Pagado (comprobante cargado)»). */
   const impuestoFlito = useImpuestoPagadoPorFlito(
     processTarget?.id ?? null,
@@ -700,6 +733,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     setProcessError(null);
     setProcessWarning(null);
     setSoatSoporteAbierto(false);
+    setImpuestoSoporteAbierto(false);
   };
 
   const confirmProcesar = async () => {
@@ -1176,27 +1210,28 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const abrirConsolidado = consolidadoPreview.openConsolidado;
   useEffect(() => {
     if (!consolidadoTramite?.consolidadoAttachmentId) return;
-    void abrirConsolidado(`expediente-consolidado-${consolidadoTramite.referenceNumber}.pdf`);
+    void abrirConsolidado();
   }, [consolidadoTramite, abrirConsolidado]);
 
   // ICT (paridad v1) — pausar/reanudar un trámite ICT con actualización optimista; revierte si falla.
-  // Solo aplica a borradores origin='ict' (el botón solo se muestra ahí). Al reanudar se limpia la nota.
+  // HU #14668 (AC1): observation editable al pausar Y al reanudar (null = keep en backend; "" limpia).
   const handleTogglePause = useCallback(
-    async (id: string, next: boolean, tenantId: string) => {
+    async (id: string, next: boolean, tenantId: string, observation: string | null) => {
       if (isNetworkReadOnly({ tenantId }, currentTenantId)) return; // HU #12362
       setItems((prev) =>
         prev.map((it) =>
           it.id === id
-            ? { ...it, isPaused: next, pausedObservation: next ? it.pausedObservation ?? null : null }
+            ? { ...it, isPaused: next, pausedObservation: observation }
             : it,
         ),
       );
       try {
-        await tramitesClient.pauseInstance(id, next, null, isAdmin ? tenantId : undefined);
-      } catch {
+        await tramitesClient.pauseInstance(id, next, observation, isAdmin ? tenantId : undefined);
+      } catch (err) {
         setItems((prev) =>
           prev.map((it) => (it.id === id ? { ...it, isPaused: !next } : it)),
         );
+        throw err; // propagar al modal para mostrar estado de error (HU #14668)
       }
     },
     [isAdmin, currentTenantId],
@@ -1242,8 +1277,22 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const accionPausa = accionPausaLote(particionPausa.pausables);
   const muestraPausa = seleccionTieneBorradorIct(particionPausa);
 
+  // HU #14668 (AC2) — estado del modal de pausa masiva.
+  const [bulkPauseModalState, setBulkPauseModalState] = useState<{ paused: boolean } | null>(null);
+
+  /**
+   * HU #14668 (AC2) — pausa/reanuda en lote. `mode` controla las observaciones (también al reanudar):
+   * - 'keep': no cambia observaciones (observationMode keep).
+   * - 'single': misma observation para todos.
+   * - 'perItem': observation por id vía items[].
+   */
   const handleBulkPause = useCallback(
-    async (paused: boolean) => {
+    async (
+      paused: boolean,
+      mode: 'keep' | 'single' | 'perItem' = 'keep',
+      globalObs: string | null = null,
+      perItemObs: Map<string, string | null> = new Map(),
+    ) => {
       // HU #12362 — solo los propios: ni actualización optimista ni llamada para los de la red.
       const pausables = particionPausa.pausables;
       if (pausables.length === 0) {
@@ -1253,28 +1302,47 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
       const pausablesIds = new Set(pausables.map((it) => it.id));
       // Optimista sobre las filas seleccionadas (solo tienen sentido las ICT en borrador).
       setItems((prev) =>
-        prev.map((it) =>
-          pausablesIds.has(it.id) && it.origin === 'ict' && it.estado === 'borrador'
-            ? { ...it, isPaused: paused, pausedObservation: paused ? it.pausedObservation ?? null : null }
-            : it,
-        ),
+        prev.map((it) => {
+          if (!pausablesIds.has(it.id) || it.origin !== 'ict' || it.estado !== 'borrador') return it;
+          let newObs: string | null = it.pausedObservation ?? null;
+          if (mode === 'single') newObs = globalObs;
+          else if (mode === 'perItem') newObs = perItemObs.get(it.id) ?? it.pausedObservation ?? null;
+          // keep: conserva newObs actual
+          return { ...it, isPaused: paused, pausedObservation: newObs };
+        }),
       );
       // El superadmin puede seleccionar trámites de varias compañías; el endpoint masivo se acota por
       // X-Tenant-Id, así que se agrupa por tenant y se llama una vez por compañía.
-      const byTenant = new Map<string, string[]>();
+      const byTenant = new Map<string, typeof pausables>();
       for (const it of pausables) {
         const arr = byTenant.get(it.tenantId) ?? [];
-        arr.push(it.id);
+        arr.push(it);
         byTenant.set(it.tenantId, arr);
       }
       try {
         await Promise.all(
-          Array.from(byTenant.entries()).map(([tenantId, ids]) =>
-            tramitesClient.pauseInstancesMassive(ids, paused, null, isAdmin ? tenantId : undefined),
+          Array.from(byTenant.entries()).map(([tenantId, items]) =>
+            tramitesClient.pauseInstancesMassive(
+              {
+                ids: items.map((i) => i.id),
+                paused,
+                observationMode: mode,
+                observation: mode === 'single' ? globalObs : null,
+                items:
+                  mode === 'perItem'
+                    ? items.map((i) => ({
+                        id: i.id,
+                        observation: perItemObs.get(i.id) ?? null,
+                      }))
+                    : undefined,
+              },
+              isAdmin ? tenantId : undefined,
+            ),
           ),
         );
-      } catch {
+      } catch (err) {
         void load(); // ante fallo parcial, refresca para reflejar el estado real del backend
+        throw err; // propagar al modal para mostrar estado de error
       } finally {
         limpiarLote();
       }
@@ -1499,9 +1567,22 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
               columnSelector={
                 <ColumnSelector
                   // HU #12363 — sin «Cliente»: esa la enciende el alcance de red, no el usuario.
-                  columns={TRAMITES_SELECTABLE_COLUMNS}
-                  visible={visibleColumns}
-                  onChange={setVisibleColumns}
+                  columns={selectableColumnsFor(digitoPlacaEnAlcance)}
+                  visible={applyTodosYMatriculasColumns(visibleColumns, digitoPlacaEnAlcance)}
+                  onChange={(next) => {
+                    // HU #14744 — fuera de «Todos» y «Matrículas» la columna no se ofrece, pero la preferencia
+                    // guardada la conserva: así reaparece al volver a la pestaña.
+                    const guardadas =
+                      digitoPlacaEnAlcance
+                        ? []
+                        : visibleColumns.filter((k) => TRAMITES_TODOS_Y_MATRICULAS_KEYS.includes(k));
+                    setVisibleColumns(
+                      TRAMITES_COLUMN_KEYS.filter((k) => next.includes(k) || guardadas.includes(k)),
+                    );
+                  }}
+                  order={columnOrder}
+                  onReorder={setColumnOrder}
+                  onReset={resetColumns}
                   label="Columnas"
                   disabled={savingColumns}
                   buttonClassName={controlCls(columnasPersonalizadas)}
@@ -1517,7 +1598,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                   className={controlCls(false)}
                   data-testid="tramites-export-xlsx"
                 >
-                  <Download className={`h-3.5 w-3.5 ${exporting ? 'animate-pulse' : ''}`} aria-hidden="true" />
+                  <Icono nombre="nube-bajar" className={`h-3.5 w-3.5 ${exporting ? 'animate-pulse' : ''}`} />
                   {exporting ? 'Exportando…' : COPY.A13}
                 </button>
               }
@@ -1536,7 +1617,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                     className={controlCls(false)}
                     data-testid="tramites-carga-masiva"
                   >
-                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
                     Carga masiva
                   </button>
                 ) : null
@@ -1666,24 +1747,24 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
             {muestraPausa && accionPausa === 'pausar' ? (
               <button
                 type="button"
-                onClick={() => void handleBulkPause(true)}
+                onClick={() => setBulkPauseModalState({ paused: true })}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] px-2.5 py-1 font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand "
               >
-                <Pause className="h-3.5 w-3.5" aria-hidden="true" /> Pausar
+                <Icono nombre="pausa" className="h-3.5 w-3.5" /> Pausar
               </button>
             ) : null}
             {muestraPausa && accionPausa === 'reanudar' ? (
               <button
                 type="button"
-                onClick={() => void handleBulkPause(false)}
+                onClick={() => setBulkPauseModalState({ paused: false })}
                 className="inline-flex items-center gap-1 rounded-lg border border-flit-brand/40 px-2.5 py-1 font-semibold text-flit-brand transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
               >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" /> Reanudar
+                <Icono nombre="avance" className="h-3.5 w-3.5" /> Reanudar
               </button>
             ) : null}
             {muestraPausa && particionPausa.excluidosRed > 0 ? (
               <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                <Icono nombre="ojo" className="h-3.5 w-3.5" />
                 {textoExcluidosRed(particionPausa.excluidosRed)}
               </span>
             ) : null}
@@ -1707,6 +1788,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
           onPageSizeChange={handlePageSizeChange}
           visibleColumns={effectiveColumns}
           gridLayout={gridLayout}
+          columnWidths={columnWidths}
           page={safePage}
           totalPages={totalPages}
           onPageChange={setPage}
@@ -1817,7 +1899,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                 Enviar al organismo de tránsito
               </h2>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-6">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
             <p className="text-sm opacity-80">
               {processTarget.referenceNumber}
               {processTarget.placa ? ` · ${processTarget.placa}` : ''}
@@ -1853,6 +1935,18 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
               onResultado={(r) => {
                 // El soporte ya acredita el SOAT: el error anterior deja de ser cierto.
                 if (r.estado === 'vigente') setProcessError(null);
+              }}
+            />
+            <ImpuestoSoporteAsignado
+              instanceId={processTarget.id}
+              tenantId={isAdmin ? processTarget.tenantId : undefined}
+              abierto={impuestoSoporteAbierto}
+              onToggle={setImpuestoSoporteAbierto}
+              // Con el comprobante de FLITO cargado no se reemplaza (HU #13265): la sección no se ofrece activa.
+              disabled={processActing || !!processWarning || impuestoFlito === 'flito'}
+              onResultado={(r) => {
+                // Con el soporte cargado el gestor ya acredita el pago: el check sale marcado (lo puede desmarcar).
+                if (r.estado === 'registrado') setImpuestoPagado(true);
               }}
             />
             {processError ? (
@@ -1901,7 +1995,209 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
       )}
 
 
+      {/* HU #14668 (AC2) — modal de pausa/reanuda masiva con observación por modo. */}
+      {bulkPauseModalState !== null ? (
+        <PausaMasivaModal
+          open
+          paused={bulkPauseModalState.paused}
+          pausables={particionPausa.pausables}
+          onClose={() => setBulkPauseModalState(null)}
+          onConfirm={handleBulkPause}
+        />
+      ) : null}
     </section>
+  );
+}
+
+// ── HU #14668 (AC2) — Modal de pausa/reanuda masiva con observación ──────────────────────────────
+
+type BulkObsMode = 'keep' | 'single' | 'perItem';
+
+function PausaMasivaModal({
+  open,
+  paused,
+  pausables,
+  onClose,
+  onConfirm,
+}: {
+  open: boolean;
+  paused: boolean;
+  pausables: InstanceSummary[];
+  onClose: () => void;
+  onConfirm: (
+    paused: boolean,
+    mode: BulkObsMode,
+    globalObs: string | null,
+    perItemObs: Map<string, string | null>,
+  ) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<BulkObsMode>('keep');
+  const [globalObs, setGlobalObs] = useState('');
+  const [perItemObs, setPerItemObs] = useState<Map<string, string>>(() => {
+    const m = new Map<string, string>();
+    for (const it of pausables) m.set(it.id, it.pausedObservation ?? '');
+    return m;
+  });
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // Estado inicial al montar: el padre desmonta el modal al cerrar (`bulkPauseModalState === null`),
+  // así que no hace falta resetear con useEffect (evita react-hooks/set-state-in-effect).
+
+  const handleConfirm = async () => {
+    setBusy(true);
+    setErrorMsg(null);
+    try {
+      const perItemMap = new Map<string, string | null>();
+      for (const [id, val] of perItemObs) perItemMap.set(id, val.trim() || null);
+      await onConfirm(paused, mode, globalObs.trim() || null, perItemMap);
+      onClose();
+    } catch {
+      setErrorMsg('Ocurrió un error al procesar la pausa. Verifica la conexión e intenta de nuevo.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const title = paused ? 'Pausar trámites' : 'Reanudar trámites';
+  const count = pausables.length;
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      icono={paused ? 'pausa' : 'avance'}
+      iconBg={paused ? 'var(--color-flit-primary)' : 'var(--color-flit-brand)'}
+      description={`${count} trámite${count !== 1 ? 's' : ''} seleccionado${count !== 1 ? 's' : ''}`}
+      size="lg"
+      busy={busy}
+      footer={
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="rounded-full border border-border px-4 py-1.5 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:opacity-50"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleConfirm()}
+            disabled={busy}
+            className="rounded-full px-4 py-1.5 text-xs font-semibold text-white transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:opacity-50"
+            style={{ background: 'linear-gradient(135deg,var(--color-flit-brand),var(--color-flit-tech))' }}
+          >
+            {busy ? 'Procesando…' : 'Confirmar'}
+          </button>
+        </div>
+      }
+    >
+      {/* Estado de error */}
+      {errorMsg ? (
+        <InlineAlert tone="warning" title="Error al procesar" className="mb-4">
+          {errorMsg}
+        </InlineAlert>
+      ) : null}
+
+      {/* HU #14668: mismos modos de observación al pausar y al reanudar. */}
+      <div className="mb-4">
+        <fieldset>
+          <legend className="mb-2 text-sm font-semibold text-foreground">
+            Observaciones
+          </legend>
+          <div className="flex flex-col gap-2">
+            {(
+              [
+                ['keep', 'Dejar observaciones tal cual'],
+                ['single', 'Una observación para todos'],
+                ['perItem', 'Editar por trámite'],
+              ] as const
+            ).map(([val, label]) => (
+              <label key={val} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="bulk-obs-mode"
+                  value={val}
+                  checked={mode === val}
+                  onChange={() => setMode(val)}
+                  className="accent-flit-brand"
+                  disabled={busy}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {mode === 'single' && (
+          <div className="mt-3">
+            <label htmlFor="bulk-global-obs" className="mb-1 block text-xs font-medium text-muted-foreground">
+              Observación para todos
+            </label>
+            <textarea
+              id="bulk-global-obs"
+              rows={3}
+              maxLength={250}
+              value={globalObs}
+              onChange={(e) => setGlobalObs(e.target.value)}
+              disabled={busy}
+              placeholder="Escribe la observación (opcional, máx. 250 caracteres)"
+              className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:opacity-50"
+            />
+            <p className="mt-0.5 text-right text-[11px] text-muted-foreground">{globalObs.length}/250</p>
+          </div>
+        )}
+      </div>
+
+      {/* Lista de trámites pausables */}
+      <div
+        className="max-h-64 overflow-y-auto rounded-lg border border-border"
+        role="list"
+        aria-label="Trámites a procesar"
+      >
+        {pausables.map((it, idx) => (
+          <div
+            key={it.id}
+            role="listitem"
+            className={`flex flex-col gap-1 px-3 py-2 ${idx < pausables.length - 1 ? 'border-b border-border' : ''}`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-foreground">{it.placa ?? '—'}</span>
+              <span className="text-xs text-muted-foreground">{it.referenceNumber}</span>
+            </div>
+            {mode === 'perItem' && (
+              <div>
+                <label
+                  htmlFor={`obs-item-${it.id}`}
+                  className="sr-only"
+                >
+                  Observación para {it.referenceNumber}
+                </label>
+                <textarea
+                  id={`obs-item-${it.id}`}
+                  rows={2}
+                  maxLength={250}
+                  value={perItemObs.get(it.id) ?? ''}
+                  onChange={(e) =>
+                    setPerItemObs((prev) => new Map(prev).set(it.id, e.target.value))
+                  }
+                  disabled={busy}
+                  placeholder="Observación (opcional)"
+                  className="w-full resize-none rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:opacity-50"
+                />
+              </div>
+            )}
+            {mode === 'keep' && it.pausedObservation ? (
+              <p className="text-xs text-muted-foreground italic">{it.pausedObservation}</p>
+            ) : null}
+            {mode === 'single' && globalObs.trim() ? (
+              <p className="text-xs text-muted-foreground italic">{globalObs.trim()}</p>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    </Modal>
   );
 }
 
@@ -1981,7 +2277,7 @@ function SortableHeaderCell({
   }
 
   const activa = opciones.find((o) => o.sort === sortBy);
-  const Icon = !activa ? ArrowUpDown : sortDir === 'asc' ? ArrowUp : ArrowDown;
+  const Icon = !activa ? ArrowUpDown : sortDir === 'asc' ? ICONO_ARRIBA : ICONO_ABAJO;
 
   return (
     <div className="relative inline-block">
@@ -2011,7 +2307,7 @@ function SortableHeaderCell({
           ref={panelRef}
           role="menu"
           aria-label={`Ordenar por, en ${column.label}`}
-          className="absolute left-0 top-full z-50 mt-1.5 w-[18rem] overflow-hidden rounded-xl border border-border bg-card normal-case shadow-xl"
+          className="absolute left-0 top-full z-50 mt-1.5 w-[18rem] overflow-hidden rounded-xl border border-border bg-card normal-case shadow-[var(--kit-sombra)]"
         >
           <p className="border-b border-border px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Ordenar por
@@ -2028,7 +2324,7 @@ function SortableHeaderCell({
                 <span className="flex items-center gap-1.5">
                   {(['asc', 'desc'] as const).map((dir) => {
                     const seleccionada = sortBy === opcion.sort && sortDir === dir;
-                    const Flecha = dir === 'asc' ? ArrowUp : ArrowDown;
+                    const Flecha = dir === 'asc' ? ICONO_ARRIBA : ICONO_ABAJO;
                     return (
                       <button
                         key={dir}
@@ -2091,6 +2387,7 @@ function TableBody({
   onPageSizeChange,
   visibleColumns,
   gridLayout,
+  columnWidths,
   page,
   totalPages,
   onPageChange,
@@ -2132,6 +2429,8 @@ function TableBody({
   /** `gridTemplateColumns` + ancho mínimo, calculados UNA vez a partir de `visibleColumns` — la
    *  cabecera y cada fila lo reciben ya resuelto, así quedan alineados por construcción. */
   gridLayout: TramitesGridLayout;
+  /** HU #14741 — anchos por columna ajustables arrastrando el borde de la cabecera. */
+  columnWidths: ColumnWidthsState;
   page: number;
   totalPages: number;
   onPageChange: (page: number) => void;
@@ -2145,7 +2444,8 @@ function TableBody({
   onRetry: () => void;
   onClearFilters: () => void;
   onTogglePriority: (id: string, next: boolean, tenantId: string) => void;
-  onTogglePause: (id: string, next: boolean, tenantId: string) => void;
+  /** HU #14668 (AC1) — incluye observation para el modal de Pausar/Reanudar. */
+  onTogglePause: (id: string, next: boolean, tenantId: string, observation: string | null) => void;
   /** HU #13380 — selección única de la tabla (descarga masiva y pausa ICT en lote). */
   seleccionLote: SeleccionLoteFilas;
   /** HU #13380 — permiso de descarga masiva: con él todas las filas llevan casilla (AC6). */
@@ -2249,12 +2549,16 @@ function TableBody({
   // llegó `visibleColumns`, que podría venir desordenado de una preferencia guardada). Header y
   // filas reciben esta MISMA lista `visibleKeysOrdered`, calculada una sola vez aquí: es lo que
   // garantiza la alineación por construcción, sin importar cuántas columnas se oculten.
-  const visibleDefs = TRAMITES_COLUMNS.filter((c) => visibleColumns.includes(c.key));
+  // Orden del usuario: el de `visibleColumns` (ya viene en el orden guardado).
+  const visibleDefs = visibleColumns
+    .map((k) => TRAMITES_COLUMNS.find((c) => c.key === k))
+    .filter((c): c is (typeof TRAMITES_COLUMNS)[number] => c !== undefined);
   const visibleKeysOrdered = visibleDefs.map((c) => c.key);
   // `<colgroup>` no admite `fr` (lo que usa `gridLayout`): los anchos en % se calculan aparte,
   // con el MISMO `visibleColumns` — así quedan alineados con `visibleDefs` por construcción.
   const colWidths = buildTramitesColWidths(visibleColumns, {
     includeSelectColumn: gridLayout.includeSelectColumn,
+    widths: columnWidths.widths,
   });
 
   return (
@@ -2322,6 +2626,14 @@ function TableBody({
                     sortDir={sortDir}
                     onSortChange={onSortChange}
                   />
+                  <ColumnResizeHandle
+                    label={col.label}
+                    width={columnWidths.widths[col.key] ?? col.minPx}
+                    min={Math.max(col.minPx, COLUMN_RESIZE_MIN_PX)}
+                    onPreview={(px) => columnWidths.preview(col.key, px)}
+                    onCommit={(px) => columnWidths.commit(col.key, px)}
+                    onReset={() => columnWidths.reset(col.key)}
+                  />
                 </th>
               ))}
               <th
@@ -2373,7 +2685,7 @@ function TableBody({
           <select
             value={pageSize}
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
-            className={controlCls(false)}
+            className={PAGINACION_SELECT_CLS}
             aria-label="Filas por página"
           >
             {TAMANOS_DE_PAGINA.map((n) => (
@@ -2489,10 +2801,7 @@ function ActorCell({
       }
       className="mt-0.5 inline-flex min-h-[1.5rem] items-center gap-1 rounded-full border border-flit-brand/40 px-2 py-0.5 text-[11px] font-semibold text-flit-brand transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-white/90"
     >
-      <ChevronDown
-        className={`h-3 w-3 transition-transform ${desplegado ? 'rotate-180' : ''}`}
-        aria-hidden="true"
-      />
+      <Icono nombre="abajo" className={`h-3 w-3 transition-transform ${desplegado ? 'rotate-180' : ''}`} />
       {desplegado ? 'Ocultar' : `+${copropietarios.length - 1} propietario${copropietarios.length > 2 ? 's' : ''}`}
     </button>
   ) : null;
@@ -2631,7 +2940,8 @@ function TramiteRow({
   onTogglePopover: (id: string) => void;
   onClosePopover: () => void;
   onTogglePriority: (id: string, next: boolean, tenantId: string) => void;
-  onTogglePause: (id: string, next: boolean, tenantId: string) => void;
+  /** HU #14668 (AC1) — incluye observation para el modal de Pausar/Reanudar. */
+  onTogglePause: (id: string, next: boolean, tenantId: string, observation: string | null) => void;
   /** HU #13380 — la fila va en la selección única (descarga masiva y pausa ICT en lote). */
   seleccionado: boolean;
   /** HU #13380 — alterna la fila en la selección única. */
@@ -2706,7 +3016,7 @@ function TramiteRow({
       : abreAsistente
         ? 'Continuar'
         : 'Ver';
-  const actionIcon = consultaMode ? Eye : async?.ready ? FileCheck : abreAsistente ? Play : Eye;
+  const actionIcon = consultaMode ? ICONO_OJO : async?.ready ? ICONO_DOCUMENTO : abreAsistente ? ICONO_AVANCE : ICONO_OJO;
   /**
    * "Pausado" y el sub-estado de revocatoria podían apilarse bajo el chip de Estado sin
    * jerarquía entre ellos — se muestra UNO SOLO, el de mayor prioridad. Revocatoria primero
@@ -2738,13 +3048,18 @@ function TramiteRow({
       onSelect: () => handleOpen(),
     },
     // ICT (paridad v1) — pausar/reanudar como acción del menú (solo borradores origin='ict').
+    // HU #14668 (AC1): ahora abre un modal con textarea de observación en vez de toglear al instante.
     ...(isIctDraft && !consultaMode
       ? [
           {
             key: 'pausa',
             label: item.isPaused ? 'Reanudar' : 'Pausar',
-            icon: item.isPaused ? Play : Pause,
-            onSelect: () => onTogglePause(item.id, !item.isPaused, item.tenantId),
+            icon: item.isPaused ? ICONO_AVANCE : ICONO_PAUSA,
+            onSelect: () => {
+              setPauseObservacion(item.pausedObservation ?? '');
+              setPauseSubmitError(null);
+              setPauseActionModal({ next: !item.isPaused });
+            },
           },
         ]
       : []),
@@ -2753,7 +3068,7 @@ function TramiteRow({
           {
             key: 'enviar-al-ot',
             label: 'Enviar al OT',
-            icon: CheckCircle2,
+            icon: ICONO_CHECK,
             attention: true,
             onSelect: () => onProcesar(item),
           },
@@ -2767,7 +3082,7 @@ function TramiteRow({
           {
             key: 'documentos',
             label: 'Ver documentos',
-            icon: FileText,
+            icon: ICONO_DOCUMENTO,
             onSelect: () => onVerDocumentos(item),
           },
         ]
@@ -2785,7 +3100,7 @@ function TramiteRow({
           {
             key: 'historial-placa',
             label: 'Ver historial de la placa',
-            icon: History,
+            icon: ICONO_RELOJ,
             disabled: !placaDeLaFila,
             disabledReason: 'Este trámite todavía no tiene placa asignada.',
             onSelect: () => onVerHistorialPlaca(placaDeLaFila),
@@ -2799,7 +3114,7 @@ function TramiteRow({
           {
             key: 'consolidado',
             label: COPY.A12,
-            icon: FileStack,
+            icon: ICONO_ARCHIVO,
             onSelect: () => onVerConsolidado(item),
           },
         ]
@@ -2822,6 +3137,11 @@ function TramiteRow({
   // ICT — abrir/continuar un trámite PAUSADO pide confirmación primero (modal FLIT, no confirm nativo):
   // recordar reanudarlo para poder radicarlo.
   const [confirmPauseOpen, setConfirmPauseOpen] = useState(false);
+  // HU #14668 (AC1) — modal de Pausar/Reanudar con observación.
+  const [pauseActionModal, setPauseActionModal] = useState<{ next: boolean } | null>(null);
+  const [pauseObservacion, setPauseObservacion] = useState('');
+  const [pauseSubmitting, setPauseSubmitting] = useState(false);
+  const [pauseSubmitError, setPauseSubmitError] = useState<string | null>(null);
   // Frente C, etapa 1 (Tramites.tsx:222 de la propuesta) — borrador → asistente; radicado → modal
   // de detalle, sin navegar. `isPaused` solo aplica a borradores ICT, así que el chequeo de pausa
   // queda intacto dentro de esa rama.
@@ -2872,6 +3192,9 @@ function TramiteRow({
   // ADR-0053 — desplegables de copropietarios de la fila. Cada celda abre el suyo; el ícono
   // «Con múltiples propietarios» de Marcas abre (o cierra) los dos a la vez.
   const [propietariosAbiertos, setPropietariosAbiertos] = useState({ vendedor: false, comprador: false });
+  // Mismo criterio que LogQxLink: la píldora Quipux enlaza al LOG QX solo a quien puede leerlo.
+  const { permissions: permisosUsuario, isSuperAdmin: esSuperAdminFila } = usePermissions();
+  const puedeVerLogQx = esSuperAdminFila || permisosUsuario.includes(LOG_QX_READ_PERMISSION);
   const alternarPropietarios = (lado: 'vendedor' | 'comprador') =>
     setPropietariosAbiertos((prev) => ({ ...prev, [lado]: !prev[lado] }));
   const alternarTodosLosPropietarios = () =>
@@ -2888,11 +3211,11 @@ function TramiteRow({
               HU #12362 — en modo consulta la estrella es solo informativa: no hay botón. */}
           {consultaMode ? (
             item.prioritario ? (
-              <Star
+              <Icono
+                nombre="medalla"
                 className="h-4 w-4 shrink-0"
-                style={{ color: 'var(--badge-warning-fg)', fill: 'var(--badge-warning-fg)' }}
-                role="img"
-                aria-label="Trámite prioritario"
+                style={{ color: 'var(--badge-warning-fg)' }}
+                etiqueta="Trámite prioritario"
               />
             ) : null
           ) : (
@@ -2911,15 +3234,11 @@ function TramiteRow({
             title={item.prioritario ? 'Prioritario — clic para quitar' : 'Marcar como prioritario'}
             className="inline-flex min-h-[1.5rem] min-w-[1.5rem] shrink-0 items-center justify-center rounded-md p-0.5 transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
           >
-            <Star
-              className="h-4 w-4"
-              style={
+            <Icono nombre="medalla" className="h-4 w-4" style={
                 item.prioritario
                   ? { color: 'var(--badge-warning-fg)', fill: 'var(--badge-warning-fg)' }
                   : { color: 'var(--color-flit-primary)', opacity: 0.3 }
-              }
-              aria-hidden="true"
-            />
+              } />
           </button>
           )}
           {/* Acceso por teclado/lector de pantalla a la fila: el `<tr>` ya no es focuseable (una
@@ -2949,7 +3268,7 @@ function TramiteRow({
               ariaLabel={`${ETIQUETA_SOLO_CONSULTA}: trámite de un cliente de la red`}
               label={
                 <span className="inline-flex items-center gap-1">
-                  <Eye className="h-3 w-3" aria-hidden="true" />
+                  <Icono nombre="ojo" className="h-3 w-3" />
                   {ETIQUETA_SOLO_CONSULTA}
                 </span>
               }
@@ -3136,6 +3455,7 @@ function TramiteRow({
                   className={estadoChipClass(item.estado)}
                   label={estadoLabel(item.estado)}
                   ariaLabel={chip.label}
+                  icono={ESTADO_ICONO[item.estado as EstadoTramite]}
                   bg={chip.bg}
                   color={chip.color}
                   border={chip.border}
@@ -3148,6 +3468,7 @@ function TramiteRow({
               <StatusBadge
                 className={estadoChipClass(item.estado)}
                 label={chip.label}
+                icono={ESTADO_ICONO[item.estado as EstadoTramite]}
                 bg={chip.bg}
                 color={chip.color}
                 border={chip.border}
@@ -3168,17 +3489,13 @@ function TramiteRow({
               title="Ver motivo del OT y subsanación"
               className="inline-flex min-h-[1.5rem] min-w-[1.5rem] items-center justify-center rounded-md p-0.5 transition hover:bg-[var(--badge-danger-bg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
             >
-              <AlertCircle
-                className="h-3.5 w-3.5"
-                style={{ color: iconColor }}
-                aria-hidden="true"
-              />
+              <Icono nombre="alerta" className="h-3.5 w-3.5" style={{ color: iconColor }} />
             </button>
             {popoverOpen ? (
               <div
                 role="dialog"
                 aria-label={`Detalle de rechazo de ${item.referenceNumber}`}
-                className="absolute left-0 top-full z-20 mt-1 w-72 rounded-xl border bg-card p-3 shadow-lg"
+                className="absolute left-0 top-full z-20 mt-1 w-72 rounded-xl border bg-card p-3 shadow-[var(--kit-sombra)]"
                 style={{ borderColor: 'var(--badge-danger-border)' }}
                 onClick={(e) => e.stopPropagation()}
               >
@@ -3203,25 +3520,17 @@ function TramiteRow({
                   >
                     {enSubsanacion ? (
                       <span
-                        className="text-xs font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap"
-                        style={{
-                          background: 'var(--badge-warning-bg)',
-                          color: 'var(--badge-warning-fg)',
-                          borderColor: 'var(--badge-warning-border)',
-                        }}
+                        {...etiquetaKit('warning')}
                       >
+                        <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
                         En subsanación
                       </span>
                     ) : null}
                     {subsanacionCount > 0 ? (
                       <span
-                        className="text-xs font-semibold px-2 py-0.5 rounded-full border whitespace-nowrap"
-                        style={{
-                          background: 'var(--badge-purple-bg)',
-                          color: 'var(--badge-purple-fg)',
-                          borderColor: 'var(--badge-purple-border)',
-                        }}
+                        {...etiquetaKit('purple')}
                       >
+                        <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
                         Subsanado ×{subsanacionCount}
                       </span>
                     ) : null}
@@ -3236,7 +3545,7 @@ function TramiteRow({
             Solo se pinta si no hay revocatoria activa (ver `muestraPausado` — uno a la vez). */}
         {muestraPausado ? (
           <span
-            className="inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-[var(--border-strong)] bg-secondary px-2 py-0.5 text-xs font-semibold text-muted-foreground"
+            {...etiquetaKit('neutral', { className: 'shrink-0' })}
             title={item.pausedObservation ?? 'Trámite pausado'}
             aria-label={
               item.pausedObservation
@@ -3244,6 +3553,7 @@ function TramiteRow({
                 : 'Trámite pausado'
             }
           >
+            <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
             Pausado
           </span>
         ) : null}
@@ -3262,7 +3572,7 @@ function TramiteRow({
             style={{ color: revocationRequestListColor(item.revocationRequestStatus) }}
             title={`Sub-estado de revocatoria: ${revocationRequestListLabel(item.revocationRequestStatus)}`}
           >
-            <Undo2 className="h-3 w-3" aria-hidden="true" />
+            <Icono nombre="devolucion" className="h-3 w-3" />
             {revocationRequestListLabel(item.revocationRequestStatus)}
           </span>
         ) : null}
@@ -3341,17 +3651,16 @@ function TramiteRow({
     // Feature #12276 (HU #12312) — «Confirmado en RUNT»: SÍ, NO o «—». Sin tooltip, sin contador,
     // sin marca: al cliente no se le explica el porqué (decisión de producto); eso vive en el
     // Historial de plataforma. El guion cubre el «no consultado» y los trámites no aprobados.
+    // HU #14744 — «Dígito de placa»: «Todos» y «Matrículas» (ver `applyTodosYMatriculasColumns`); vacía en filas que no son matrícula.
+    digitoPlaca: <span data-testid="tramite-digito-placa">{digitoPlacaLabelDeFila(item)}</span>,
     confirmadoRunt: (
       <span className="flex items-center">
         {item.runtConfirmed === 'yes' || item.runtConfirmed === 'no' ? (
           <span
             data-testid="tramite-confirmado-runt"
-            className={`inline-flex min-w-[36px] items-center justify-center rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide ${
-              item.runtConfirmed === 'yes'
-                ? 'bg-[var(--badge-success-bg)] text-[var(--badge-success-fg)]'
-                : 'bg-[var(--badge-warning-bg)] text-[var(--badge-warning-fg)]'
-            }`}
+            {...etiquetaKit(item.runtConfirmed === 'yes' ? 'success' : 'warning')}
           >
+            <span className={ETIQUETA_PUNTO_CLS} aria-hidden="true" />
             {item.runtConfirmed === 'yes' ? 'SÍ' : 'NO'}
           </span>
         ) : (
@@ -3360,8 +3669,8 @@ function TramiteRow({
       </span>
     ),
     marcas: (
-      <span className="flex items-center gap-1.5">
-        {marcasDe(item).length === 0 ? (
+      <span className="flex flex-wrap items-center gap-1.5">
+        {marcasDe(item).length === 0 && !quipuxMarca(item) ? (
           <span className="text-xs text-muted-foreground">—</span>
         ) : (
           marcasDe(item).map((marca) =>
@@ -3403,6 +3712,57 @@ function TramiteRow({
             ),
           )
         )}
+        {(() => {
+          // Etiqueta PLANA y pequeña (no la cinta del chip de estado, para no competir con él): dice
+          // en qué punto de Quipux está el trámite. Solo «Falló» lleva tono de alerta.
+          const quipux = quipuxMarca(item);
+          if (!quipux) return null;
+          const tono = quipux.tono;
+          const base =
+            'inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-px text-[11px] font-semibold leading-4';
+          const estilo = {
+            color: `var(--badge-${tono}-fg)`,
+            borderColor: `color-mix(in srgb, var(--badge-${tono}-border) ${tono === 'danger' ? 55 : 30}%, transparent)`,
+            backgroundColor: tono === 'danger' ? 'var(--badge-danger-bg)' : 'transparent',
+          };
+          if (!puedeVerLogQx) {
+            return (
+              <span
+                data-testid="tramite-marca-quipux"
+                title={quipux.ayuda}
+                aria-label={quipux.texto}
+                className={base}
+                style={estilo}
+              >
+                {quipux.texto}
+              </span>
+            );
+          }
+          // Con envío: directo a la trazabilidad (el querystring lleva el filtro para que «volver»
+          // regrese a la bandeja de este trámite). Sin envío (en cola): bandeja filtrada.
+          const conEnvio = Boolean(item.quipuxEnvioId);
+          const destino = conEnvio ? 'la trazabilidad en el Log QX' : 'el Log QX';
+          return (
+            <a
+              data-testid="tramite-marca-quipux"
+              href={
+                conEnvio
+                  ? `/log-qx/${item.quipuxEnvioId}?instanceId=${item.id}`
+                  : `/?m=log-qx&instanceId=${item.id}`
+              }
+              title={`${quipux.ayuda} — clic para ver ${destino}`}
+              aria-label={`${quipux.texto}: ver ${destino}`}
+              onClick={(e) => {
+                // La fila entera abre el asistente: este clic solo lleva al Log QX.
+                e.stopPropagation();
+              }}
+              className={`${base} cursor-pointer no-underline hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1`}
+              style={estilo}
+            >
+              {quipux.texto}
+            </a>
+          );
+        })()}
       </span>
     ),
   };
@@ -3482,7 +3842,6 @@ function TramiteRow({
         <ActionsMenu
           ariaLabel={`Acciones del trámite ${item.referenceNumber}`}
           items={actionItems}
-          className="bg-card"
           attention={puedeEnviarAlOt}
           attentionHint="Pendiente por enviar al OT: la placa ya está asignada"
         />
@@ -3494,7 +3853,7 @@ function TramiteRow({
         open={confirmPauseOpen}
         onClose={() => setConfirmPauseOpen(false)}
         title="Trámite pausado"
-        icon={Pause}
+        icono="pausa"
         iconBg="var(--color-flit-primary)"
         description={`Trámite ${item.referenceNumber}`}
         size="sm"
@@ -3522,6 +3881,96 @@ function TramiteRow({
           >
             Continuar de todos modos
           </button>
+        </div>
+      </Modal>
+
+      {/* HU #14668 (AC1) — modal Pausar/Reanudar con observación. Se porta a document.body igual que el
+          modal de confirmación de pausa: no rompe la validez de la tabla. */}
+      <Modal
+        open={pauseActionModal !== null}
+        onClose={() => { if (!pauseSubmitting) setPauseActionModal(null); }}
+        title={pauseActionModal?.next ? 'Pausar trámite' : 'Reanudar trámite'}
+        icono={pauseActionModal?.next ? 'pausa' : 'avance'}
+        iconBg={pauseActionModal?.next ? 'var(--color-flit-primary)' : 'var(--color-flit-brand)'}
+        description={`Trámite ${item.referenceNumber}`}
+        size="sm"
+        busy={pauseSubmitting}
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPauseActionModal(null)}
+              disabled={pauseSubmitting}
+              className="rounded-full border border-border px-4 py-1.5 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:opacity-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={pauseSubmitting}
+              onClick={async () => {
+                if (!pauseActionModal) return;
+                setPauseSubmitting(true);
+                setPauseSubmitError(null);
+                try {
+                  await onTogglePause(
+                    item.id,
+                    pauseActionModal.next,
+                    item.tenantId,
+                    pauseObservacion.trim() || null,
+                  );
+                  setPauseActionModal(null);
+                } catch {
+                  setPauseSubmitError('No se pudo completar la acción. Verifica tu conexión e intenta de nuevo.');
+                } finally {
+                  setPauseSubmitting(false);
+                }
+              }}
+              className="rounded-full px-4 py-1.5 text-xs font-semibold text-white transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:opacity-50"
+              style={{ background: 'linear-gradient(135deg,var(--color-flit-brand),var(--color-flit-tech))' }}
+            >
+              {pauseSubmitting ? 'Procesando…' : 'Confirmar'}
+            </button>
+          </div>
+        }
+      >
+        {pauseSubmitError ? (
+          <InlineAlert tone="warning" title="Error" className="mb-3">
+            {pauseSubmitError}
+          </InlineAlert>
+        ) : null}
+        {/* HU #14668: observación editable al pausar y al reanudar (vacío permitido). */}
+        <div>
+          {!pauseActionModal?.next ? (
+            <p className="mb-3 text-sm text-muted-foreground">
+              ¿Confirmas que deseas <strong>reanudar</strong> este trámite? Puedes ajustar la observación.
+            </p>
+          ) : null}
+          <label
+            htmlFor={`pause-obs-${item.id}`}
+            className="mb-1 block text-sm font-medium text-foreground"
+          >
+            Observación{' '}
+            <span className="font-normal text-muted-foreground">(opcional)</span>
+          </label>
+          <textarea
+            id={`pause-obs-${item.id}`}
+            rows={4}
+            maxLength={250}
+            value={pauseObservacion}
+            onChange={(e) => setPauseObservacion(e.target.value)}
+            disabled={pauseSubmitting}
+            placeholder={
+              pauseActionModal?.next
+                ? 'Escribe una observación para este trámite pausado…'
+                : 'Observación al reanudar (opcional)…'
+            }
+            className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:opacity-50"
+            autoFocus
+          />
+          <p className="mt-0.5 text-right text-[11px] text-muted-foreground">
+            {pauseObservacion.length}/250
+          </p>
         </div>
       </Modal>
 

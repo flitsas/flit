@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LifeBuoy, MessageCircle, BookOpen, Mail, Scale } from "lucide-react";
+import { iconoComo } from "@flit/ui/iconoComo";
 import { DR_FLIT_SUPPORT_EMAIL } from "@/components/dr-flit/dr-flit-intents";
 import { NORMATIVA_RESOLUCION_SLUG } from "@/lib/manual/articles/normativa";
 import { ModuleTitle } from "./ModuleTitle";
@@ -26,7 +26,7 @@ export const AYUDA_FAQ = [
 
 export function Ayuda() {
   return (
-    <div className="app-bg min-h-screen px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary">
+    <div className="app-bg px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary">
       <ModuleTitle
         title="Centro de Ayuda"
         subtitle="Documentación operativa, chat DR. FLIT y canales de soporte."
@@ -36,18 +36,18 @@ export function Ayuda() {
           {
             l: "Manual FLIT",
             d: "Docs por perfil",
-            i: BookOpen,
+            i: iconoComo("ayuda"),
             href: "/manual",
           },
-          { l: "Chat DR. FLIT", d: "«Necesito ayuda»", i: MessageCircle },
+          { l: "Chat DR. FLIT", d: "«Necesito ayuda»", i: iconoComo("log-mensajes") },
           {
             l: "Normativa",
             d: "Res. 20233040017145/2023",
-            i: Scale,
+            i: iconoComo("mazo"),
             href: `/manual/${NORMATIVA_RESOLUCION_SLUG}`,
           },
-          { l: "Email soporte", d: DR_FLIT_SUPPORT_EMAIL, i: Mail },
-          { l: "Soporte prioritario", d: "Plan Enterprise", i: LifeBuoy },
+          { l: "Email soporte", d: DR_FLIT_SUPPORT_EMAIL, i: iconoComo("correo") },
+          { l: "Soporte prioritario", d: "Plan Enterprise", i: iconoComo("ayuda") },
         ].map((k) => {
           const Icon = k.i;
           const card = (

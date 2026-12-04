@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Menu, X } from "lucide-react";
+import { Icono } from "@flit/ui/Icono";
 import { BrandLogo } from "@flit/brand/BrandLogo";
 import { ThemeToggle } from "@flit/shell/theme";
 import { PRODUCTS } from "@/lib/products";
@@ -44,7 +44,8 @@ export function LandingNav({ loginUrl }: { loginUrl: string }) {
 
   return (
     <header className="sticky top-0 z-50 border-b border-[color:var(--di-divider)] bg-[color:color-mix(in_srgb,var(--di-surface-elevated)_88%,transparent)] backdrop-blur-md">
-      <nav aria-label="Principal" className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 md:px-6">
+      {/* Barra pegada arriba de borde a borde: con viewport-fit=cover, en iPhone horizontal el padding respeta el notch. */}
+      <nav aria-label="Principal" className="mx-auto flex h-16 max-w-7xl items-center gap-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] md:pl-[max(1.5rem,env(safe-area-inset-left))] md:pr-[max(1.5rem,env(safe-area-inset-right))]">
         <a href="#inicio" aria-label="FLIT, inicio" className="shrink-0">
           <BrandLogo variant="dark" className="h-9 w-auto dark:hidden" />
           <BrandLogo variant="white" className="hidden h-9 w-auto dark:block" />
@@ -60,7 +61,7 @@ export function LandingNav({ loginUrl }: { loginUrl: string }) {
               className={`${linkClass} inline-flex items-center gap-1`}
             >
               Productos
-              <ChevronDown className={`h-4 w-4 transition ${productsOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+              <Icono nombre="abajo" className={`h-4 w-4 transition ${productsOpen ? "rotate-180" : ""}`} />
             </button>
             {productsOpen && (
               <div
@@ -110,7 +111,7 @@ export function LandingNav({ loginUrl }: { loginUrl: string }) {
             aria-controls="landing-menu-movil"
             onClick={() => setMobileOpen((v) => !v)}
           >
-            {mobileOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+            {mobileOpen ? <Icono nombre="cerrar" className="h-5 w-5" /> : <Icono nombre="lista" className="h-5 w-5" />}
           </button>
         </div>
       </nav>

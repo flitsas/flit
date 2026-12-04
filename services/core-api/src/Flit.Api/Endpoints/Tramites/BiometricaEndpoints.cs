@@ -1,8 +1,10 @@
 using Flit.Api.Authorization;
 using Flit.Queries.Domain.Tenancy;
 using Flit.Tramites.Application.Identity;
+using Flit.Tramites.Application.Identity.Rounds;
 using Flit.Tramites.Application.UseCases.Persons;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
+using Flit.Tramites.Domain.Repositories;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -47,6 +49,7 @@ internal static class BiometricaEndpoints
                         Results.Json(IdentitySendConflictDto.From(kConflict), statusCode: StatusCodes.Status409Conflict),
                     "biometria_activa" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Ya existe una biométrica activa o aprobada para esta parte."),
                     "enlace_vencido_reenvio" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Hay una validación en vuelo con enlace vencido; reenvía la existente."),
+                    "limite_rondas_alcanzado" => Results.Problem(statusCode: 409, title: "Conflict", detail: "La persona ya usó todas las rondas de validación permitidas."),
                     "proveedor_error" => Results.Problem(statusCode: 502, title: "Bad Gateway", detail: "El proveedor de validación de identidad rechazó la solicitud."),
                     "proveedor_no_disponible" => Results.Problem(statusCode: 503, title: "Service Unavailable", detail: "El proveedor de validación de identidad no está disponible. Reintenta más tarde."),
                     // Encolado (fallo transitorio del proveedor): 202 Accepted — el worker reintentará el envío.
@@ -356,6 +359,7 @@ internal static class BiometricaEndpoints
                 "instance_not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
                 "actor_requerido" => Results.Problem(statusCode: 409, title: "Conflict", detail: "Captura el actor de la parte antes de simular la biométrica."),
                 "tramite_inactivo" => Results.Problem(statusCode: 409, title: "Conflict", detail: "El trámite está anulado o revocado: no admite validaciones de identidad."),
+                "validacion_manual" => Results.Problem(statusCode: 409, title: "Conflict", detail: "La validación es manual: solo la aprueba un revisor en la revisión manual."),
                 _ => Results.Ok(result),
             };
         })
@@ -380,6 +384,7 @@ internal static class BiometricaEndpoints
             {
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Validación de identidad no encontrada."),
                 "sin_certificado" => Results.Problem(statusCode: 404, title: "Not Found", detail: "No hay certificado disponible para esta validación."),
+                "limite_rondas_alcanzado" => Results.Problem(statusCode: 409, title: "Conflict", detail: "La persona ya usó todas las rondas de validación permitidas."),
                 "proveedor_error" => Results.Problem(statusCode: 502, title: "Bad Gateway", detail: "El proveedor rechazó la descarga del certificado."),
                 "proveedor_no_disponible" => Results.Problem(statusCode: 503, title: "Service Unavailable", detail: "El proveedor de validación de identidad no está disponible. Reintenta más tarde."),
                 // HU #14302 — carta de una validación manual que aún no se pudo generar/leer: reintentable.
@@ -430,16 +435,28 @@ internal static class BiometricaEndpoints
             Guid id,
             Guid validationId,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            HttpContext http,
             GetIdentityAuditHandler handler,
+            IReviewerDirectory reviewers,
             CancellationToken ct) =>
         {
             if (tenantId is null || tenantId == Guid.Empty)
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
             var (result, error) = await handler.HandleAsync(id, tenantId.Value, validationId, ct);
-            return error is "not_found"
-                ? Results.Problem(statusCode: 404, title: "Not Found", detail: "Validación de identidad no encontrada.")
-                : Results.Ok(result);
+            if (error is "not_found")
+                return Results.Problem(statusCode: 404, title: "Not Found", detail: "Validación de identidad no encontrada.");
+
+            if (result is not null)
+            {
+                // Quién aprobó/rechazó la revisión manual (nombre, correo, rol): solo el Super Admin lo ve. La compañía y el
+                // cliente reciben la bitácora saneada (sin mensajes con el id del revisor ni eventos internos del flujo manual).
+                result = CompanyTenantAccess.IsSuperAdmin(http.User)
+                    ? await IdentityAuditRevisor.AplicarAsync(result, reviewers, ct)
+                    : result with { Events = IdentityAuditParaCliente.Aplicar(result.Events) };
+            }
+
+            return Results.Ok(result);
         })
         .WithName("GetProcedureInstanceIdentityAudit")
         .Produces<IdentityAuditResponse>(StatusCodes.Status200OK);
@@ -520,6 +537,7 @@ internal static class BiometricaEndpoints
                     detail: "Ya existe una prevalidación activa para este documento."),
                 "enlace_vencido_reenvio" => Results.Problem(statusCode: 409, title: "Conflict",
                     detail: "Hay una validación en vuelo con enlace vencido; reenvía en lugar de crear una nueva."),
+                "limite_rondas_alcanzado" => Results.Problem(statusCode: 409, title: "Conflict", detail: "La persona ya usó todas las rondas de validación permitidas."),
                 "proveedor_error" => Results.Problem(statusCode: 502, title: "Bad Gateway",
                     detail: "El proveedor de validación de identidad rechazó la solicitud."),
                 "proveedor_no_disponible" => Results.Problem(statusCode: 503, title: "Service Unavailable",
@@ -570,6 +588,9 @@ internal static class BiometricaEndpoints
                 "validacion_en_curso" => Results.Problem(statusCode: 409, title: "Conflict",
                     detail: "Ya existe otra validación de identidad en curso para este mismo documento. Espera a que finalice antes de reenviar."),
                 // HU #13286 — la validación es del flujo manual: no se reenvía a Kyverum.
+                // Configurador global de rondas: la fila ya usó todas las rondas permitidas.
+                IdentityRoundsErrors.LimiteRondasAlcanzado => Results.Problem(statusCode: 409, title: IdentityRoundsErrors.LimiteRondasAlcanzado,
+                    detail: IdentityRoundsErrors.LimiteRondasAlcanzadoMensaje),
                 "identidad_manual" => Results.Problem(statusCode: 409, title: "identidad_manual",
                     detail: "La validación está en el flujo manual: no se reenvía a Kyverum."),
                 "proveedor_error" => Results.Problem(statusCode: 502, title: "Bad Gateway",
@@ -585,7 +606,7 @@ internal static class BiometricaEndpoints
         .Produces<EditarPrevalidacionResult>(StatusCodes.Status200OK);
 
         // POST reenviar manualmente la validación de identidad de una prevalidación standalone (HU #10943,
-        // CF-03, D8): mismo registro, token/enlace nuevo, TTL 24h, intentos/sondeos reiniciados. 200 si el
+        // CF-03, D8): mismo registro, token/enlace nuevo, TTL de 30 días, intentos/sondeos reiniciados. 200 si el
         // envío se completó; 202 si quedó encolada (falla transitoria del proveedor).
         group.MapPost("/biometric-validations/{id:guid}/resend", async (
             Guid id,
@@ -612,6 +633,9 @@ internal static class BiometricaEndpoints
                 "validacion_en_curso" => Results.Problem(statusCode: 409, title: "Conflict",
                     detail: "Ya existe otra validación de identidad en curso para este mismo documento. Espera a que finalice antes de reenviar."),
                 // HU #13286 — la validación es del flujo manual: no se reenvía a Kyverum.
+                // Configurador global de rondas: la fila ya usó todas las rondas permitidas.
+                IdentityRoundsErrors.LimiteRondasAlcanzado => Results.Problem(statusCode: 409, title: IdentityRoundsErrors.LimiteRondasAlcanzado,
+                    detail: IdentityRoundsErrors.LimiteRondasAlcanzadoMensaje),
                 "identidad_manual" => Results.Problem(statusCode: 409, title: "identidad_manual",
                     detail: "La validación está en el flujo manual: no se reenvía a Kyverum."),
                 "proveedor_error" => Results.Problem(statusCode: 502, title: "Bad Gateway",
@@ -660,6 +684,7 @@ internal static class BiometricaEndpoints
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
             HttpContext http,
             GetIdentityAuditByValidationHandler handler,
+            IReviewerDirectory reviewers,
             CancellationToken ct) =>
         {
             if (tenantId is null || tenantId == Guid.Empty)
@@ -671,14 +696,63 @@ internal static class BiometricaEndpoints
 
             // El flujo manual es una herramienta interna del Super Admin FLIT: la compañía y el cliente ven la bitácora
             // de una validación biométrica normal (los eventos manuales se traducen a su equivalente normal).
-            if (result is not null && !CompanyTenantAccess.IsSuperAdmin(http.User))
-                result = result with { Events = IdentityAuditParaCliente.Aplicar(result.Events) };
+            if (result is not null)
+            {
+                // Quién aprobó/rechazó la revisión manual (nombre, correo, rol): solo el Super Admin lo ve.
+                result = CompanyTenantAccess.IsSuperAdmin(http.User)
+                    ? await IdentityAuditRevisor.AplicarAsync(result, reviewers, ct)
+                    : result with { Events = IdentityAuditParaCliente.Aplicar(result.Events) };
+            }
+
             return Results.Ok(result);
         })
         .WithName("GetIdentityAuditByValidation")
         // HU #12711 — permiso del módulo en la API y rechazo del perfil de organismo.
         .RequireIdentityModuleOrTramites()
         .Produces<IdentityAuditResponse>(StatusCodes.Status200OK);
+
+        // Épica #14781 — PDF de la trazabilidad de identidad: mismo origen, mismo saneo por rol y mismo permiso
+        // que la bitácora de arriba (quien ya la ve, la descarga). Sin permiso nuevo.
+        group.MapGet("/biometric-validations/{validationId:guid}/audit/pdf", async (
+            Guid validationId,
+            [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            HttpContext http,
+            Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking.GetIdentityTrackingPdfContentHandler handler,
+            GetIdentityAuditByValidationHandler audit,
+            IReviewerDirectory reviewers,
+            Flit.Infrastructure.Documents.Tracking.ITrackingPdfGenerator generator,
+            ILoggerFactory loggerFactory,
+            CancellationToken ct) =>
+        {
+            if (tenantId is null || tenantId == Guid.Empty)
+                return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
+
+            var esSuperAdmin = CompanyTenantAccess.IsSuperAdmin(http.User);
+            (Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking.TrackingPdfContent? content, string? error) lectura;
+            try
+            {
+                lectura = await handler.HandleAsync(
+                    tenantId.Value,
+                    validationId,
+                    async (r, token) => esSuperAdmin
+                        ? await IdentityAuditRevisor.AplicarAsync(r, reviewers, token)
+                        : r with { Events = IdentityAuditParaCliente.Aplicar(r.Events) },
+                    audit,
+                    ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                return TrackingPdfResults.FalloGeneracion();
+            }
+
+            return lectura.error is not null
+                ? TrackingPdfResults.FueraDeAlcance()
+                : TrackingPdfResults.Archivo(
+                    generator, lectura.content!, "trazabilidad-identidad", loggerFactory.CreateLogger("TrackingPdf"));
+        })
+        .WithName("GetIdentityAuditPdfByValidation")
+        .RequireIdentityModuleOrTramites()
+        .Produces(StatusCodes.Status200OK, contentType: "application/pdf");
 
         // POST asegurar identidad de una parte (HU #10350): reutiliza una validación vigente de la
         // persona (clonándola) o responde que requiere validación, para que el front la dispare sin clic.
@@ -748,7 +822,7 @@ internal static class BiometricaEndpoints
         .Produces(StatusCodes.Status409Conflict);
 
         // POST regenerar el enlace de captura manual (HU #13287, Feature #13280, Épica #13202). SOLO Super Admin (misma policy
-        // que activate-manual). Emite un token nuevo de 24 h (solo su hash en BD) que REEMPLAZA al anterior: el viejo deja de
+        // que activate-manual). Emite un token nuevo de 30 días (solo su hash en BD) que REEMPLAZA al anterior: el viejo deja de
         // encontrarse por hash (el público recibe 404, igual que ante un enlace inválido). Cross-tenant: el tenant sale de la
         // fila, no de X-Tenant-Id. El token NO viaja en la respuesta: se entrega por correo; `emailEnviado` avisa si no salió.
         group.MapPost("/biometric-validations/{id:guid}/regenerate-manual-link", async (
@@ -878,6 +952,7 @@ internal static class BiometricaEndpoints
     {
         "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Validación de identidad no encontrada."),
         "no_kyverum" => Results.Problem(statusCode: 409, title: "Conflict", detail: "La validación no es del proveedor Kyverum."),
+        "limite_rondas_alcanzado" => Results.Problem(statusCode: 409, title: "Conflict", detail: "La persona ya usó todas las rondas de validación permitidas."),
         "proveedor_error" => Results.Problem(statusCode: 502, title: "Bad Gateway", detail: "El proveedor rechazó la consulta de estado."),
         "proveedor_no_disponible" => Results.Problem(statusCode: 503, title: "Service Unavailable", detail: "El proveedor de validación de identidad no está disponible. Reintenta más tarde."),
         "persist_error" => Results.Problem(statusCode: 500, title: "Internal Server Error", detail: "No se pudo guardar el resultado de la validación. Revisa la bitácora (Historial técnico)."),

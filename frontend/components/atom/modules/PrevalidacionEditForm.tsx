@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, ExternalLink, Loader2, Lock, X } from 'lucide-react';
+import { Icono } from "@flit/ui/Icono";
 import { tramitesClient, TramitesApiError } from '@/lib/api/tramites-client';
 import type {
   EditarPrevalidacionRequest,
@@ -10,15 +10,13 @@ import type {
 } from '@/lib/api/types/procedure-runtime';
 import { buttonClass } from '@flit/ui/Button';
 import {
-  DIALOGO_FRANJA,
-  DIALOGO_FRANJA_CERRAR,
   DIALOGO_FRANJA_CIRCULO,
-  DIALOGO_FRANJA_ICONO,
-  DIALOGO_FRANJA_TITULO,
   DIALOGO_PANEL,
   DIALOGO_PIE,
-  DIALOGO_VELO,
 } from '@/components/operacion/dialogo-propio';
+import { MODAL_CABECERA_CLS, MODAL_CERRAR_CLS, MODAL_TITULO_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
+import { IconoAviso } from "@flit/ui/IconoAviso";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 /**
  * Formulario de edición de una prevalidación STANDALONE (HU #10944 — Feature #10864, CF-03;
@@ -74,6 +72,7 @@ export function PrevalidacionEditForm({
   const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [offerNueva, setOfferNueva] = useState(false);
+  useBloqueoScroll(true);
 
   const emailTrim = email.trim();
   const emailInvalid = emailTrim !== '' && !EMAIL_RE.test(emailTrim);
@@ -118,29 +117,30 @@ export function PrevalidacionEditForm({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${DIALOGO_VELO}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${MODAL_VELO_CLS}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pv-edit-title"
     >
       <div className={`${DIALOGO_PANEL} w-full max-w-lg`}>
-        <div className={DIALOGO_FRANJA}>
+        <div className={MODAL_CABECERA_CLS}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-          <h2 id="pv-edit-title" className={DIALOGO_FRANJA_TITULO}>
+          <Icono nombre="lapiz" disco size={52} />
+          <h2 id="pv-edit-title" className={MODAL_TITULO_CLS}>
             Editar prevalidación
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar formulario de edición"
-            className={DIALOGO_FRANJA_CERRAR}
+            className={MODAL_CERRAR_CLS}
           >
-            <X className="h-5 w-5" aria-hidden="true" />
+            <Icono nombre="cerrar" className="h-5 w-5" />
           </button>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} noValidate>
-          <div className="space-y-4 overflow-y-auto max-h-[70vh] px-6 py-5">
+          <div className="space-y-4 overflow-y-auto overscroll-contain max-h-[70dvh] px-6 py-5">
             {/* Documento — NO editable (D7) */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
@@ -173,7 +173,7 @@ export function PrevalidacionEditForm({
               </div>
             </div>
             <p id="pv-edit-doc-reason" className="flex items-start gap-1.5 text-[11px] opacity-70">
-              <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <Icono nombre="candado" className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               El tipo y el número de documento no son editables porque definen la identidad. Para
               corregirlos, anula este registro y crea una prevalidación nueva.
             </p>
@@ -229,7 +229,7 @@ export function PrevalidacionEditForm({
                 role="status"
                 aria-live="polite"
               >
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" style={{ color: 'var(--color-flit-brand)' }} aria-hidden="true" />
+                <Icono nombre="alerta" className="h-4 w-4 shrink-0 mt-0.5" style={{ color: 'var(--color-flit-brand)' }} />
                 <span>
                   Al guardar, la validación se reenviará al nuevo correo y el enlace anterior dejará de
                   funcionar.
@@ -245,7 +245,7 @@ export function PrevalidacionEditForm({
                 role="alert"
                 aria-live="assertive"
               >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <IconoAviso tipo="error" className="h-4 w-4 shrink-0 mt-0.5" />
                 <div className="space-y-2">
                   <span>{apiError}</span>
                   {offerNueva && (
@@ -273,7 +273,7 @@ export function PrevalidacionEditForm({
               disabled={submitting || hasErrors}
               className={buttonClass({ size: 'sm' })}
             >
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+              {submitting && <Icono nombre="girador" className="h-4 w-4 animate-spin" />}
               {submitting ? 'Guardando…' : willResend ? 'Guardar y reenviar' : 'Guardar cambios'}
             </button>
           </div>
@@ -287,11 +287,11 @@ export function PrevalidacionEditForm({
  * Panel de resultado tras un reenvío (automático al editar el correo, o manual) — HU #10944, AC1/AC2.
  * Mismo patrón visual que `PrevalidacionSuccessPanel` (HU #10868), adaptado a la forma de
  * `EditarPrevalidacionResult`/`ReenviarPrevalidacionResult` (contrato real: `{ validation, captureUrl,
- * resent/queued }`, no el shape aplanado que usa el panel de creación).
+ * resent/queued }`, no el shape aplanado que usa el panel de creación). Bug #14674: el enlace de
+ * captura nunca se muestra ni se copia; solo se informa el correo al que se envió.
  */
 export interface PrevalidacionResendResultPanelProps {
   email: string;
-  captureUrl?: string | null;
   queued?: boolean;
   resendCount: number;
   onClose: () => void;
@@ -304,37 +304,25 @@ export interface PrevalidacionResendResultPanelProps {
 
 export function PrevalidacionResendResultPanel({
   email,
-  captureUrl,
   queued,
   resendCount,
   onClose,
   notice,
 }: PrevalidacionResendResultPanelProps) {
-  const [copied, setCopied] = useState(false);
-
-  const copiar = async () => {
-    if (!captureUrl) return;
-    try {
-      await navigator.clipboard.writeText(captureUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2500);
-    } catch {
-      /* sin permiso de clipboard */
-    }
-  };
+  useBloqueoScroll(true);
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${DIALOGO_VELO}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${MODAL_VELO_CLS}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="pv-resend-title"
     >
       <div className={`${DIALOGO_PANEL} w-full max-w-md`}>
-        <div className={DIALOGO_FRANJA}>
+        <div className={MODAL_CABECERA_CLS}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-          <CheckCircle2 className={DIALOGO_FRANJA_ICONO} aria-hidden="true" />
-          <h2 id="pv-resend-title" className={DIALOGO_FRANJA_TITULO}>
+          <Icono nombre="check" disco size={52} />
+          <h2 id="pv-resend-title" className={MODAL_TITULO_CLS}>
             Validación reenviada
           </h2>
         </div>
@@ -352,31 +340,6 @@ export function PrevalidacionResendResultPanel({
             ? `El proveedor no respondió en este momento. La validación quedó encolada y se reintentará automáticamente hacia ${email}.`
             : `Se envió un enlace nuevo a ${email}.`}
         </p>
-
-        {captureUrl && (
-          <>
-            <div className="mt-4 flex items-center gap-2 rounded-xl border p-3 text-left text-xs font-mono break-all">
-              <a
-                href={captureUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 text-flit-brand underline underline-offset-2"
-                aria-label="Abrir enlace de captura"
-              >
-                {captureUrl}
-              </a>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-flit-brand" aria-hidden="true" />
-            </div>
-            <button
-              type="button"
-              onClick={() => void copiar()}
-              className={buttonClass({ variant: 'secondary', size: 'sm', className: 'mt-3' })}
-              aria-live="polite"
-            >
-              {copied ? 'Copiado ✓' : 'Copiar enlace'}
-            </button>
-          </>
-        )}
 
         <p className="mt-4 text-xs opacity-60">
           Reenvíos usados: {resendCount} de 3.

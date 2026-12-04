@@ -8,8 +8,10 @@ import type {
 } from '@/lib/api/types/procedure-runtime';
 import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization';
 import { estadoChipStyle, estadoLabel } from '@/lib/tramites/estados';
+import { documentLabel } from '@/lib/tramites/document-labels';
 import { formatFechaHora } from '@/lib/format/date';
 import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
+import { etiquetaMotivoRechazoManual } from '@/lib/identidad/motivos-rechazo-manual';
 import type { TimelineTrackNode } from './TimelineTrackPanel';
 
 const GREEN = 'var(--flit-success-ink)';
@@ -78,6 +80,25 @@ function textoValor(campo: string, valor: string, anterior: boolean): string {
  * nombre del estado), y el detalle dice de qué valor a cuál. El orden sigue el del carril:
  * el más antiguo arriba y el vigente abajo.
  */
+const SEP_OBS = ' · Observación: ';
+
+/**
+ * Separa el texto de «documento actualizado por el administrador» en Detalle y Observación.
+ * Si el bloque de archivos ya muestra el archivo nuevo, se quita del Detalle para no repetirlo.
+ */
+export function separarTextoDocumento(
+  texto: string,
+  conBloqueArchivos: boolean,
+): { detalle: string; observacion?: string } {
+  const idx = texto.indexOf(SEP_OBS);
+  const cuerpo = idx >= 0 ? texto.slice(0, idx) : texto;
+  const observacion = idx >= 0 ? texto.slice(idx + SEP_OBS.length).trim() : '';
+  let partes = cuerpo.split(' · ').map((p) => p.trim()).filter(Boolean);
+  if (conBloqueArchivos && partes.length > 0 && !partes[0].includes(':')) partes = partes.slice(1);
+  const detalle = partes.join(' · ') || '—';
+  return observacion ? { detalle, observacion } : { detalle };
+}
+
 export function mapModificacionesToTimelineNodes(
   rows: StatusHistoryModification[],
 ): TimelineTrackNode[] {
@@ -91,25 +112,49 @@ export function mapModificacionesToTimelineNodes(
     const nombre = m.changedByName?.trim() ?? '';
     const sistema = nombre === '' || nombre.startsWith('Sistema');
     const titulo = esEstado ? estadoLabel(m.nuevo) : m.etiqueta;
+    // Bug #14820 — el motivo del paso de estado va en su propia fila «Observación», no pegado a «Detalle».
+    const motivo = esEstado ? (m.motivo?.trim() ?? '') : '';
+    // Documento actualizado por el administrador: el texto llega como una sola línea
+    // («archivo · Reemplaza a: … · Estado del trámite: … · Observación: …»). Se separa en
+    // Detalle (reemplazo y estado) y Observación; el archivo nuevo ya lo muestra el bloque de archivos.
+    const doc = m.campo === 'documento_admin' ? separarTextoDocumento(nuevo, Boolean(m.documento)) : null;
     return {
       label: titulo,
       color: esEstado ? estadoChipStyle(m.nuevo).accent : BLUE,
       info: {
         gestor: nombre || 'Sistema',
-        correo: '—',
+        correo: m.changedByEmail?.trim() || '—',
         empresa: m.changedByCompania?.trim() || '—',
         rol: sistema ? 'Sistema' : 'Gestor',
         fecha: formatFechaHora(m.changedAt),
-        extra: esEstado
-          ? anterior === '—'
-            ? titulo
-            : `${titulo} desde ${anterior}`
-          : anterior === '—'
-            ? nuevo
-            : `${anterior} → ${nuevo}`,
+        extra: doc
+          ? doc.detalle
+          : esEstado
+            ? (anterior === '—' ? titulo : `${titulo} desde ${anterior}`)
+            : anterior === '—'
+              ? nuevo
+              : `${anterior} → ${nuevo}`,
+        ...(doc?.observacion ? { observacion: doc.observacion } : motivo ? { observacion: motivo } : {}),
       },
       isActive: i === sorted.length - 1,
       timestamp: new Date(m.changedAt).getTime(),
+      ...(m.documento
+        ? {
+            documento: {
+              tipoLabel: documentLabel(m.documento.tipo),
+              nuevo: { id: m.documento.attachmentId, filename: m.documento.filename, tipo: m.documento.tipo },
+              ...(m.documento.anteriorAttachmentId
+                ? {
+                    anterior: {
+                      id: m.documento.anteriorAttachmentId,
+                      filename: m.documento.anteriorFilename || "Archivo anterior",
+                      tipo: m.documento.tipo,
+                    },
+                  }
+                : {}),
+            },
+          }
+        : {}),
     };
   });
 }
@@ -177,7 +222,11 @@ export function mapIdentidadToTimelineNodes(
     const label = PARTE_LABEL[parte];
 
     if (ultima) {
+      // Bug #14634 — el motivo de una revisión manual rechazada viaja en `rejectionReasonCode` (lista
+      // cerrada, HU #13299), no en `rejectionReason` (ese es el de Kyverum/mock): sin esto, el tracking
+      // caía al nombre genérico del estado y el motivo real que escribió quien rechazó no se veía.
       const detalle =
+        etiquetaMotivoRechazoManual(ultima.rejectionReasonCode) ||
         ultima.rejectionReason?.trim() ||
         ultima.ultimoIntentoMotivo?.trim() ||
         ESTADO_LABEL[ultima.status] ||
@@ -257,6 +306,19 @@ export function mapEventsToTimelineNodes(events: ProcedureInstanceEvent[]): Time
   }));
 }
 
+/**
+ * Bug #14604 — detalle de «Documento actualizado por el administrador»: tipo y archivo, estado del trámite
+ * en ese momento y la observación obligatoria. Compartido con el Historial de `TramiteTrackingModal`.
+ */
+export function textoDocumentoCargadoAdmin(e: ProcedureInstanceEvent): string {
+  const tipo = e.documentoTipo ? documentLabel(e.documentoTipo) : 'Documento';
+  const archivo = e.documentoFilename?.trim();
+  const partes = [archivo ? `${tipo} · ${archivo}` : tipo];
+  if (e.estadoAlMomento) partes.push(`Estado del trámite: ${estadoLabel(e.estadoAlMomento)}`);
+  partes.push(`Observación: ${e.observacion?.trim() || 'Sin observación registrada'}`);
+  return partes.join(' · ');
+}
+
 function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackNode {
   if (e.tipo === 'reasignar_gestor_admin') {
     return {
@@ -310,6 +372,41 @@ function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackN
           : `${aprobada ? 'Aprobada' : 'Rechazada'} por el organismo de tránsito`,
         fecha: formatFechaHora(e.createdAt),
         extra: e.revocationDecisionReason?.trim() || 'Sin motivo adicional registrado',
+      },
+    };
+  }
+
+  if (e.tipo === 'documento_cargado_admin') {
+    return {
+      label: 'Documento actualizado por el administrador',
+      color: BLUE,
+      info: {
+        gestor: e.createdByName || '—',
+        correo: e.createdByEmail || '—',
+        empresa: e.createdByCompania || '—',
+        rol: e.createdByName ? `Cargado por ${e.createdByName}` : 'Cargado por administrador',
+        fecha: formatFechaHora(e.createdAt),
+        extra: textoDocumentoCargadoAdmin(e),
+      },
+    };
+  }
+
+  if (e.tipo === 'identidad_manual_rechazada') {
+    // Bug #14634 — deja ver el motivo de ESTE rechazo puntual aunque la validación ya se haya repetido o
+    // aprobado después (a diferencia del nodo de `mapIdentidadToTimelineNodes`, que solo muestra el
+    // estado VIGENTE). El motivo ya es texto seguro (lista cerrada); lo que sigue sin decirse es que la
+    // revisión fue del flujo manual — por eso el título es genérico, igual que cualquier otra validación.
+    const parteRechazo = e.partyRole ? PARTY_LABEL[e.partyRole] ?? e.partyRole : null;
+    return {
+      label: `Validación de identidad rechazada${parteRechazo ? ` · ${parteRechazo}` : ''}`,
+      color: RED,
+      info: {
+        gestor: e.createdByName || '—',
+        correo: '—',
+        empresa: e.createdByCompania || '—',
+        rol: e.createdByName ? `Revisado por ${e.createdByName}` : 'Revisado por un administrador',
+        fecha: formatFechaHora(e.createdAt),
+        extra: e.rejectionReasonLabel?.trim() || 'Sin motivo adicional registrado',
       },
     };
   }

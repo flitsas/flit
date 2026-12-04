@@ -1,8 +1,24 @@
-# API externa — Sincronización incremental de trámites (v3.3)
+# API externa — Sincronización incremental de trámites (v3.5)
 
 > Contrato para clientes de integración externos (primer consumidor: **Flito**).
 > Estado: **Acordado** (2026-09-29) · Épica ADO: [#12737](https://dev.azure.com/FlitDevOps/FLIT%20-%20EVOLUTION/_workitems/edit/12737) · Sin implementar.
 > Todos los ejemplos usan datos ficticios. Este documento puede copiarse al repositorio del consumidor.
+>
+> **Cambios de v3.4 → v3.5** (2026-12-02, HU [#14836](https://dev.azure.com/FlitDevOps/FLIT%20-%20EVOLUTION/_workitems/edit/14836),
+> pedido de FLITO, Épica FLITO [#14821](https://dev.azure.com/FlitDevOps/FLIT%20-%20FLITO/_workitems/edit/14821)):
+> `companiaGestora` suma `tipo`, `parentTenantId` y `parentNit` para que el consumidor reconozca las concesiones
+> (cabeza `CONCESION`/`MARCA_BLANCA` con hijos `CONCESIONARIO`/`RENTING`, profundidad máxima 2; ADR-0057). Salen del
+> **padre vigente** (`identity.tenants.parent_tenant_id` al momento de la consulta), no de la foto del padre al crear el
+> trámite. Siempre presentes; `parentTenantId` y `parentNit` en `null` si la compañía no tiene padre. Un **cambio de
+> padre, de tipo o del NIT del padre mueve `syncVersion`** de los trámites afectados (radicados y no migrados), así que
+> una desvinculación llega por el cursor de siempre. Cambio aditivo; no se enmascaran (no son datos personales).
+>
+> **Cambios de v3.3 → v3.4** (2026-11-26, pedido de FLITO): cada ítem suma `nombreGestor` y `correoGestor`, la
+> **persona** que gestiona el trámite (hoy solo viajaba la compañía). Campos planos, siempre presentes y `null` si no se
+> puede resolver la persona. Son datos personales: sin `external.tramites.pii.read` llegan **enmascarados**, como los de
+> los compradores. Cambio aditivo; un consumidor que ignora claves desconocidas no se entera. Reasignar el gestor
+> mueve `syncVersion`; **renombrar o cambiar el correo de la persona** (su perfil de usuario) **no**: el dato nuevo
+> llega con el próximo cambio del trámite.
 >
 > **Cambios de v3.2 → v3.3** (2026-10-16, Épica [#13614](https://dev.azure.com/FlitDevOps/FLIT%20-%20EVOLUTION/_workitems/edit/13614),
 > contraparte de la Épica FLITO [#13576](https://dev.azure.com/FlitDevOps/FLIT%20-%20FLITO/_workitems/edit/13576)):
@@ -18,6 +34,10 @@
 > Estado: **implementada** (HU #13263). Lo demás, sin cambios.
 > **Aclaración** (2026-10-05, HU #13264): el `200` idempotente no escribe el adjunto, pero si el trámite está en un
 > estado que marca el pago y la marca falta, la pone (`pagadoMarcado: true`).
+> **Cambio v3.2.1** (2026-11-19, Bug [#14625](https://dev.azure.com/FlitDevOps/FLIT%20-%20EVOLUTION/_workitems/edit/14625)):
+> el comprobante se acepta en **cualquier estado salvo `anulado` y `revocado`**, y en todos ellos marca el impuesto
+> como pagado (también en `aprobado` y `entregado`). `409 not_allowed_in_state` queda solo para anulado y revocado,
+> siempre con `terminal: true`, y la respuesta tiene la misma forma.
 >
 > **Aclaración (2026-09-30, HU #13077):** el endpoint de URL de adjunto entrega **solo facturas** (cualquier
 > otro adjunto responde 404) y suma `503 storage_unavailable` si el almacenamiento no responde (§3).
@@ -208,8 +228,14 @@ Devuelve una URL firmada de corta vida para descargar **la factura** del trámit
   "companiaGestora": {
     "tenantId": "0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2",
     "nit": "901000000",
-    "nombre": "TRAMITADORA EJEMPLO SAS"
-  }
+    "nombre": "TRAMITADORA EJEMPLO SAS",
+    "tipo": "CONCESIONARIO",
+    "parentTenantId": "0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100",
+    "parentNit": "900000001"
+  },
+
+  "nombreGestor": "GESTORA EJEMPLO",
+  "correoGestor": "gestora@ejemplo.test"
 }
 ```
 
@@ -250,12 +276,17 @@ Devuelve una URL firmada de corta vida para descargar **la factura** del trámit
 | `compradores[].correo` | string \| null | | alta |
 | `factura` | object \| null | Adjunto de tipo factura más reciente. Descarga vía §3. | |
 | `companiaGestora.{tenantId,nit,nombre}` | | Compañía que radicó el trámite. | |
+| `companiaGestora.tipo` | string \| null | Tipo de la compañía: `RENTING` \| `CONCESIONARIO` \| `FLIT` \| `CONCESION` \| `MARCA_BLANCA`. Las dos últimas son cabezas de red. (v3.5) | |
+| `companiaGestora.parentTenantId` | uuid \| null | Compañía padre **vigente**; `null` sin padre (cabeza, cliente suelto o hijo desvinculado). (v3.5) | |
+| `companiaGestora.parentNit` | string \| null | NIT del padre vigente; `null` cuando `parentTenantId` es `null`. (v3.5) | |
+| `nombreGestor` | string \| null | Persona que gestiona el trámite hoy: a quien se reasignó y, si nunca se reasignó, quien lo radicó. `null` si no se puede resolver. Plano en el ítem. (v3.4) | media |
+| `correoGestor` | string \| null | Correo de esa misma persona. (v3.4) | alta |
 
 Sin el scope `external.tramites.pii.read`, los campos marcados PII llegan enmascarados, nunca
 ausentes; un `null` sigue siendo `null`. Reglas: `numeroDocumento` primer carácter y últimos 4
 (`"9****0000"`); `correo` primera letra y dominio (`"c***@ejemplo.test"`); `celular` últimos 4
 (`"******0000"`); `nombreCompleto` inicial de cada palabra (`"P*** E***"`); `direccion` oculta
-(`"***"`).
+(`"***"`); `nombreGestor` como `nombreCompleto` (`"G*** E***"`) y `correoGestor` como `correo`.
 
 **Bloques en `null`.** Todo trámite entregado ha superado el control de completitud de la radicación,
 así que los bloques principales vienen poblados. Aun así, un campo sin dato llega siempre como `null`
@@ -380,27 +411,30 @@ Respuesta `201` (adjunto nuevo) o `200` (reenvío idempotente), **mismo cuerpo**
 | `sha256` | SHA-256 hexadecimal en minúsculas de los bytes recibidos. |
 | `reemplazoDe` | id del adjunto anterior **del consumidor** que este envío retiró; `null` si no había o si es el 200 idempotente. |
 | `enMatriz` | `true` si el tipo está en la matriz documental del gestor para ese trámite (completa una casilla de su checklist). `false`: queda archivado sin casilla. |
-| `pagadoMarcado` | `true` si el trámite tiene marcada por el consumidor el impuesto departamental como pagado (marca vigente). Un envío en `entregado` no marca, pero si la marca ya existía devuelve `true`. |
+| `pagadoMarcado` | `true` si el trámite tiene marcada por el consumidor el impuesto departamental como pagado (marca vigente). |
 
 Reglas:
 
-- **Estados que aceptan el envío:** `preasignacion`, `asignado`, `entregado` y `rechazado` con subsanación
-  activa. Los demás responden `409 not_allowed_in_state` sin archivar (ver la tabla de abajo).
+- **Estados que aceptan el envío:** todos salvo `anulado` y `revocado`: `borrador`, `preparado`, `preasignacion`,
+  `asignado`, `entregado`, `aprobado` y `rechazado` (con o sin subsanación). Anulado y revocado responden
+  `409 not_allowed_in_state` sin archivar (ver la tabla de abajo).
 - **Gana quien carga primero.** Si en FLIT ya se cargó ese tipo (el gestor o el portal de participantes), responde `409 attachment_exists` y su archivo
   se conserva: es definitivo, no reintentar. Si el consumidor cargó primero, el gestor **no** puede
   reemplazarlo ni borrarlo; en FLIT lo ve como un comprobante cargado, sin indicar el origen.
 - **Corrección:** un nuevo envío del consumidor con otro archivo reemplaza el suyo anterior (`reemplazoDe`).
   Es la única vía de corrección; FLIT no la ofrece al gestor.
 - **Idempotencia por contenido:** si el archivo es idéntico (mismo SHA-256) al adjunto vigente del
-  consumidor, responde `200` con el mismo cuerpo y no escribe el adjunto; si el trámite está en un estado que
-  marca (`preasignacion`, `asignado`, `rechazado` con subsanación) y la marca falta, la pone. Un reintento de red no duplica.
-- **Impuesto pagado:** al aceptar el archivo se marca el impuesto departamental como pagado en
-  `preasignacion`, `asignado` y `rechazado` con subsanación. En `entregado` **no** se marca (el trámite está
-  en el organismo); `pagadoMarcado` refleja la marca vigente del consumidor, así que vale `true` si ya existía y
-  `false` si no. El gestor no puede desmarcar lo que marcó el consumidor.
+  consumidor, responde `200` con el mismo cuerpo y no escribe el adjunto; si la marca falta, la pone. Un reintento de red no duplica.
+- **Impuesto pagado:** al aceptar el archivo se marca el impuesto departamental como pagado en todo estado
+  admitido, incluidos `entregado` y `aprobado`. `pagadoMarcado` refleja la marca vigente del consumidor. El gestor
+  no puede desmarcar lo que marcó el consumidor.
 - **Reversa en el consumidor:** si el consumidor reversa el pago, no avisa a FLIT; el adjunto y la marca
   quedan. Un nuevo comprobante posterior se reenvía y reemplaza el anterior.
-- **Solo archiva:** no corre OCR ni regenera el consolidado del trámite.
+- **Solo archiva:** no corre OCR ni toca el checklist (la casilla se satisface porque el checklist mira los adjuntos
+  del trámite). Bug #14660 (ADR-0087): cuando el envío cambió el expediente (201, no el 200 idempotente), FLIT 2
+  encola en segundo plano, de forma best-effort y sin bloquear esta respuesta, la regeneración de los consolidados
+  que el trámite ya tenga (el del wizard y el maestro del OT), salvo en estado final; no depende de `enMatriz`; no hay ningún endpoint para forzarla ni ninguna forma de request/response nueva, Flito
+  no necesita ningún cambio.
 - Exige `external.tramites.attachments.write`. Cada llamada queda en la bitácora de acceso (§6) como
   escritura con datos personales; el archivo no se registra.
 
@@ -412,7 +446,7 @@ Errores (problem+json, decidir siempre por `code`):
 | 401 | `invalid_token` | Renovar el pase una vez y reintentar. |
 | 403 | `insufficient_scope` | Falta `external.tramites.attachments.write` en el cliente; avisar a FLIT. |
 | 404 | `procedure_not_found` | Trámite inexistente o fuera de alcance. Definitivo. |
-| 409 | `not_allowed_in_state` | Lleva `estado` (estado actual) y `terminal`. `terminal: true` (`aprobado`, `anulado`, `revocado`): definitivo. `terminal: false`: reintentar con espera creciente. |
+| 409 | `not_allowed_in_state` | Lleva `estado` (estado actual) y `terminal`. Solo en `anulado` y `revocado`, con `terminal: true`: definitivo. `terminal: false` queda reservado (hoy ningún estado lo produce); si llega, reintentar con espera creciente. |
 | 409 | `attachment_exists` | El comprobante ya se cargó en FLIT (gestor o portal). Definitivo. |
 | 429 | `rate_limited` | Esperar `Retry-After`. |
 | 503 | `storage_unavailable` | Transitorio: reintentar con la misma petición. |
@@ -420,12 +454,11 @@ Errores (problem+json, decidir siempre por `code`):
 ```json
 { "type": "about:blank", "title": "not_allowed_in_state", "status": 409,
   "detail": "El trámite está en un estado que no admite este envío.",
-  "code": "not_allowed_in_state", "estado": "aprobado", "terminal": true }
+  "code": "not_allowed_in_state", "estado": "anulado", "terminal": true }
 ```
 
-`terminal` aquí significa «el trámite ya no volverá a un estado que acepte el envío». No es lo mismo que
-la columna «¿Terminal?» de §4: `aprobado` no es terminal en el feed (puede revocarse), pero nunca vuelve a
-aceptar el comprobante.
+`terminal` aquí significa «el trámite ya no volverá a un estado que acepte el envío». Coincide con la columna
+«¿Terminal?» de §4: solo `anulado` y `revocado`.
 
 **Cuota:** los envíos comparten con el feed y la URL de factura las **120 solicitudes por minuto** del
 cliente. Enviar por cola con concurrencia baja (2–4, o ~60 por minuto) para no frenar la sincronización,

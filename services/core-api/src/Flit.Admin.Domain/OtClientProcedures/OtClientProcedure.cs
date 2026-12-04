@@ -51,6 +51,14 @@ public sealed record OtClientProcedure
     /// </summary>
     public string? PlatePreferredLastDigit { get; init; }
 
+    /// <summary>HU #14743 — el gestor decidió explícitamente el dígito (incluye «sin preferencia»):
+    /// field_value <c>plate_preferred_last_digit_declared</c> = 'true'.</summary>
+    public bool PlatePreferredLastDigitDeclared { get; init; }
+
+    /// <summary>HU #14743 — Ruta Corta: la placa vino de la consulta al RUNT (field_value <c>plate</c> con
+    /// <c>source</c> = 'consultation'), aunque el trámite ya tenga placa.</summary>
+    public bool PlacaRutaCorta { get; init; }
+
     /// <summary>Check opcional del gestor al «Enviar al OT» (visible en el dashboard OT en <c>entregado</c>).</summary>
     public bool SoatPagado { get; init; }
 
@@ -268,6 +276,22 @@ public sealed class OtClientProcedureModificacion
     public string? ActorNombre { get; init; }
     /// <summary>Razón social de la compañía del actor; null si no resoluble.</summary>
     public string? ActorCompania { get; init; }
+    /// <summary>Bug #14604 — solo en «documento actualizado por el administrador»: adjuntos nuevo y anterior.</summary>
+    public OtDocumentoActualizado? Documento { get; init; }
+    /// <summary>Bug #14820 — motivo del paso de estado; solo las filas «Estado» lo traen.</summary>
+    public string? Motivo { get; init; }
+    /// <summary>Bug #14820 — correo de quien hizo el paso de estado; solo las filas «Estado».</summary>
+    public string? ActorEmail { get; init; }
+}
+
+/// <summary>Bug #14604 — documento que el administrador actualizó, para abrir el nuevo y el anterior desde la línea de tiempo.</summary>
+public sealed class OtDocumentoActualizado
+{
+    public string Tipo { get; init; } = string.Empty;
+    public Guid AttachmentId { get; init; }
+    public string Filename { get; init; } = string.Empty;
+    public Guid? AnteriorAttachmentId { get; init; }
+    public string? AnteriorFilename { get; init; }
 }
 
 /// <summary>Actor visible para el OT en el detalle del trámite de cliente.</summary>

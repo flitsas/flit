@@ -2,6 +2,7 @@
 
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { FLIT_PRIVACY_POLICY_URL } from "@/lib/brand/types";
+import * as nextNavigation from "next/navigation";
 import { usePathname } from "next/navigation";
 import { SuiteShell, type SuiteApp } from "@flit/shell/SuiteShell";
 import { useSuiteTheme } from "@flit/shell/theme";
@@ -12,13 +13,15 @@ import {
   isGroupParent,
   isOtAdmin,
   isOtUser,
+  isSoloCaja,
   isSuperAdmin,
   TOKEN_STORAGE_KEY,
 } from "@/lib/auth/jwt";
 import { apiFetch } from "@/lib/api/client";
+import { getDrFlitUiVisibility } from "@/lib/api/admin-plataforma-dr-flit";
 import { fetchOtProfile } from "@/lib/api/admin-ot";
-import { extractTransitOfficeIdFromPath, resolveOtTransitOfficeId } from "@/components/admin/transit-offices/ot-nav";
-import { DrFlitAssistant } from "@/components/dr-flit";
+import { SEGMENTO_ORGANISMO_PROPIO, extractTransitOfficeIdFromPath, resolveOtTransitOfficeId } from "@/components/admin/transit-offices/ot-nav";
+import { DrFlitAssistant, DR_FLIT_UI_ENABLED } from "@/components/dr-flit";
 import { LoteDescargaTracker, LoteDescargaTrackerProvider } from "@/components/shared/LoteDescargaTracker";
 import { tramitesNav } from "./dock/tramitesNav";
 import { ACCIONES_BUSCADOR, PLACA_BUSCADOR } from "@/components/inicio/destinos";
@@ -75,6 +78,8 @@ function useCurrentUser() {
       isOtAdmin: isOtAdmin(payload),
       // Cualquier rol de un tenant OT (no solo ot_admin) opera la superficie del organismo.
       isOtUser: isOtUser(payload),
+      // Su único rol es `ot_caja`: solo ve Portal Persona Natural → Caja y la API le niega el perfil del organismo.
+      isSoloCaja: isSoloCaja(payload),
       tenantId: (payload.tenant_id as string) ?? null,
       // HU #13382 — el seguimiento del lote de descarga masiva solo se monta con el permiso (sin polling inútil).
       puedeDescargaMasiva: canDescargarConsolidadosMasivo(payload),
@@ -83,12 +88,25 @@ function useCurrentUser() {
   return user;
 }
 
+/**
+ * `useSearchParams` tolerante: algunas pruebas sustituyen `next/navigation` por un doble sin esa función (el acceso al export
+ * lanza), y entonces la consulta se toma como vacía.
+ */
+const useQueryActual: () => { toString(): string } | null = (() => {
+  try {
+    return nextNavigation.useSearchParams;
+  } catch {
+    return () => null;
+  }
+})();
+
 /** Organismo del usuario OT: el de la ruta, el recordado en la sesión o el de su perfil. */
-function useOtTransitOfficeId(enabled: boolean, pathname: string): string | null {
+function useOtTransitOfficeId(enabled: boolean, pathname: string, soloCajaTenantId: string | null): string | null {
   const fromPath = enabled ? extractTransitOfficeIdFromPath(pathname) : null;
   const [resolved, setResolved] = useState<string | null>(null);
   useEffect(() => {
-    if (!enabled || fromPath) return;
+    // La persona de caja no puede pedir el perfil del organismo (403 `caja_sin_acceso`): su organismo es el de su token.
+    if (!enabled || fromPath || soloCajaTenantId) return;
     let alive = true;
     resolveOtTransitOfficeId(async () => (await fetchOtProfile()).transitOfficeId)
       .then((id) => alive && setResolved(id))
@@ -96,8 +114,8 @@ function useOtTransitOfficeId(enabled: boolean, pathname: string): string | null
     return () => {
       alive = false;
     };
-  }, [enabled, fromPath]);
-  return fromPath ?? resolved;
+  }, [enabled, fromPath, soloCajaTenantId]);
+  return soloCajaTenantId ?? fromPath ?? resolved;
 }
 
 /**
@@ -122,7 +140,15 @@ export function Shell({
   const { dark } = useSuiteTheme();
   const currentUser = useCurrentUser();
   const pathname = usePathname() ?? "";
-  const otTransitOfficeId = useOtTransitOfficeId(Boolean(currentUser?.isOtUser), pathname);
+  // Las entradas del dock con consulta (`…?tab=caja`) se marcan activas y abren su submenú comparando con la URL actual.
+  const consultaUrl = useQueryActual()?.toString() ?? "";
+  const searchActual = search || consultaUrl;
+  const soloCaja = Boolean(currentUser?.isSoloCaja);
+  const otTransitOfficeId = useOtTransitOfficeId(
+    Boolean(currentUser?.isOtUser),
+    pathname,
+    soloCaja ? (currentUser?.tenantId ?? SEGMENTO_ORGANISMO_PROPIO) : null,
+  );
 
   const nav = useMemo(
     () =>
@@ -133,8 +159,9 @@ export function Shell({
         isGroupParent: Boolean(currentUser?.isGroupParent),
         tenantId: currentUser?.tenantId ?? null,
         otTransitOfficeId,
+        isSoloCaja: soloCaja,
       }),
-    [currentUser, otTransitOfficeId],
+    [currentUser, otTransitOfficeId, soloCaja],
   );
 
   const user = useMemo(
@@ -154,6 +181,22 @@ export function Shell({
   // Mismo criterio que el dock: sin filtro RBAC se ve todo; con filtro, solo si el módulo viene.
   const hasModule = (code: string) => (visibleModuleCodes ? visibleModuleCodes.includes(code) : true);
 
+  // HU #14772 — setting de plataforma (API). Env `NEXT_PUBLIC_DR_FLIT_UI_ENABLED=true` fuerza ON (local/emergencia).
+  const [drFlitUiFromApi, setDrFlitUiFromApi] = useState(false);
+  useEffect(() => {
+    if (!currentUser) return;
+    const controller = new AbortController();
+    void getDrFlitUiVisibility(controller.signal)
+      .then((v) => {
+        if (!controller.signal.aborted) setDrFlitUiFromApi(Boolean(v.uiEnabled));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setDrFlitUiFromApi(false);
+      });
+    return () => controller.abort();
+  }, [currentUser]);
+  const showDrFlitUi = DR_FLIT_UI_ENABLED || drFlitUiFromApi;
+
   return (
     // HU #13382 — seguimiento global del lote de descarga masiva: el provider envuelve todo para que
     // cualquier página (p. ej. el listado al crear el lote o ante 409 `lote_activo`) pueda pedir que se
@@ -165,8 +208,10 @@ export function Shell({
         nav={nav}
         user={user}
         loadApps={loadApps}
-        homeHref="/"
-        search={search}
+        // Las páginas de Inicio (`/inicio/…`, p. ej. los listados por NIT de Comparendos) marcan el botón Inicio como
+        // activo: el shell compara con `homeHref`, y `/inicio` redirige al dashboard.
+        homeHref={pathname.startsWith("/inicio/") ? "/inicio" : "/"}
+        search={searchActual}
         onLogout={onLogout}
         // HU #14480 — buscador Ctrl K: atajos del listado y placa, solo si el rol ve Trámites en el dock.
         searchActions={ACCIONES_BUSCADOR}
@@ -174,16 +219,18 @@ export function Shell({
         layout="app"
         overlay={
           <>
-            {/* DR. FLIT — asistente conversacional sobre APIs existentes (búsqueda por rol/alcance). */}
-            <DrFlitAssistant
-              displayName={currentUser?.displayName ?? currentUser?.email ?? null}
-              routeScope={`${pathname}|${activeModule}`}
-              historialPlacaEnabled={hasModule("historial-placa")}
-              canSearchValidaciones={hasModule("validaciones")}
-              // Épica #12718 — al caso de soporte solo va un nombre real: `displayName` es null si el token no lo trae
-              // (no cae al correo); sin nombre, la persona lo escribe.
-              supportContact={{ name: currentUser?.displayName ?? null, email: currentUser?.email || null }}
-            />
+            {/* DR. FLIT — HU #14770/#14772: API de plataforma o env de emergencia. */}
+            {showDrFlitUi ? (
+              <DrFlitAssistant
+                displayName={currentUser?.displayName ?? currentUser?.email ?? null}
+                routeScope={`${pathname}|${activeModule}`}
+                historialPlacaEnabled={hasModule("historial-placa")}
+                canSearchValidaciones={hasModule("validaciones")}
+                // Épica #12718 — al caso de soporte solo va un nombre real: `displayName` es null si el token no lo trae
+                // (no cae al correo); sin nombre, la persona lo escribe.
+                supportContact={{ name: currentUser?.displayName ?? null, email: currentUser?.email || null }}
+              />
+            ) : null}
             {/* HU #13382 — aviso del lote arriba a la derecha del contenido: fuera de la barra de marca (#12237),
                 del dock y del botón de Dr. FLIT. */}
             <LoteDescargaTracker />

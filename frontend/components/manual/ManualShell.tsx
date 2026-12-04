@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ChevronDown, FileText, FolderOpen, Menu, X } from "lucide-react";
+import { Icono, IconoModulo } from "@flit/ui/Icono";
 import { getNavTree, type ManualArticle } from "@/lib/manual/catalog";
 import { MANUAL_VERSION, MANUAL_VERSION_DATE } from "@/lib/manual/articles/meta";
-import { rutaIlustracion } from "@flit/ui/ilustraciones";
 import { ManualSearch } from "./ManualSearch";
 import { ManualToc } from "./ManualToc";
+import { MODAL_VELO_CLS } from "@flit/ui/Modal";
 
 // Homologación (HU #14511): deja el logo «FLIT Docs» y usa el acceso de la vista «Ayuda» de la propuesta (`vAyuda`).
 function ManualLogo() {
@@ -17,14 +17,7 @@ function ManualLogo() {
       href="/manual"
       className="m-3 flex min-h-[72px] items-center gap-3.5 rounded-xl px-3 py-3 transition-colors hover:bg-[var(--manual-active-bg)]"
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={rutaIlustracion("ayuda")}
-        alt=""
-        aria-hidden
-        className="h-10 w-10 shrink-0 object-contain"
-        draggable={false}
-      />
+      <IconoModulo clave="ayuda" disco size={40} className="shrink-0" />
       <span className="leading-tight">
         <span className="block text-base font-bold" style={{ color: "var(--manual-heading)" }}>
           Ayuda
@@ -63,12 +56,9 @@ function SidebarNav({
               onClick={() => setOpenSections((s) => ({ ...s, [section.id]: !open }))}
               aria-expanded={open}
             >
-              <FolderOpen className="h-4 w-4 shrink-0 opacity-70" aria-hidden />
+              <Icono nombre="documento" className="h-4 w-4 shrink-0 opacity-70" />
               <span className="flex-1">{section.label}</span>
-              <ChevronDown
-                className={`h-4 w-4 shrink-0 opacity-60 transition-transform ${open ? "" : "-rotate-90"}`}
-                aria-hidden
-              />
+              <Icono nombre="abajo" className={`h-4 w-4 shrink-0 opacity-60 transition-transform ${open ? "" : "-rotate-90"}`} />
             </button>
             {open && (
               <ul className="mt-0.5 space-y-0.5 list-none m-0 p-0 pl-1">
@@ -91,10 +81,7 @@ function SidebarNav({
                             : { color: "var(--manual-text)" }
                         }
                       >
-                        <FileText
-                          className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-60"
-                          aria-hidden
-                        />
+                        <Icono nombre="documento" className="mt-0.5 h-3.5 w-3.5 shrink-0 opacity-60" />
                         <span>{a.title}</span>
                       </Link>
                     </li>
@@ -125,18 +112,18 @@ export function ManualShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <div className="manual-root min-h-screen" style={{ background: "var(--manual-bg)" }}>
+    <div className="manual-root min-h-dvh" style={{ background: "var(--manual-bg)" }}>
       {/* Mobile overlay: velo del Modal */}
       {mobileOpen && (
         <button
           type="button"
-          className="fixed inset-0 z-40 bg-[var(--overlay)] backdrop-blur-md lg:hidden"
+          className={`fixed inset-0 z-40 lg:hidden ${MODAL_VELO_CLS}`}
           aria-label="Cerrar menú"
           onClick={() => setMobileOpen(false)}
         />
       )}
 
-      <div className="mx-auto flex min-h-screen max-w-[1440px] items-start gap-6 lg:px-8 lg:py-6">
+      <div className="mx-auto flex min-h-dvh max-w-[1440px] items-start gap-6 lg:px-8 lg:py-6">
         {/* Lista de guías: tarjeta fija al viewport en escritorio; cajón con radio y sombra del Modal en celular. */}
         <aside
           className={`fixed inset-y-0 left-0 z-50 flex h-dvh max-h-dvh w-[300px] max-w-[calc(100vw-2rem)] shrink-0 flex-col overflow-clip rounded-r-[var(--di-radius-modal)] border-r shadow-[var(--shadow-modal)] transition-transform lg:sticky lg:top-6 lg:z-auto lg:h-[calc(100dvh-3rem)] lg:max-h-[calc(100dvh-3rem)] lg:translate-x-0 lg:rounded-[var(--manual-radius-card)] lg:border lg:shadow-[var(--manual-shadow)] ${
@@ -155,7 +142,7 @@ export function ManualShell({
               onClick={() => setMobileOpen(false)}
               aria-label="Cerrar menú lateral"
             >
-              <X className="h-5 w-5" style={{ color: "var(--manual-text)" }} />
+              <Icono nombre="cerrar" className="h-5 w-5" style={{ color: "var(--manual-text)" }} />
             </button>
           </div>
 
@@ -193,7 +180,7 @@ export function ManualShell({
               onClick={() => setMobileOpen(true)}
               aria-label="Abrir menú"
             >
-              <Menu className="h-5 w-5" style={{ color: "var(--manual-text)" }} />
+              <Icono nombre="lista" className="h-5 w-5" style={{ color: "var(--manual-text)" }} />
             </button>
             <div className="min-w-0 flex-1">
               <ManualSearch />

@@ -26,7 +26,8 @@ public sealed class ManageUserPermissionOverridesHandler(
     GrantModuleOverridesHandler moduleHandler,
     IEnumerable<IPermissionOverrideRule> rules,
     IPermissionEnforcementState? enforcement = null,
-    IOverrideTargetDirectory? targets = null)
+    IOverrideTargetDirectory? targets = null,
+    SessionCutoffCoordinator? sessionCutoff = null)
 {
     // Hallazgo review Épica #12753: sin estado de enforcement (null) todo permiso enforced='true' se considera exigido.
     private bool IsLive(string slug) => enforcement?.IsEffectivelyEnforced(slug) ?? true;
@@ -125,7 +126,10 @@ public sealed class ManageUserPermissionOverridesHandler(
             AddCascade(tenantId, actor, targetUserId, family, FamilyPermissionRules.Resolve(before, afterSet).CascadeDropped, removeIds, adds, audits);
         }
 
+        // HU #14827: el corte se decide con los permisos efectivos antes y después; quien edita no se corta.
+        var beforeSet = await CaptureAsync(tenantId, targetUserId, ct).ConfigureAwait(false);
         await repository.ApplyAsync(tenantId, actor.UserId, removeIds, adds, audits, ct).ConfigureAwait(false);
+        await CutIfChangedAsync(tenantId, targetUserId, beforeSet, actor, ct).ConfigureAwait(false);
         return new SetOverrideResult(permissionId, effect, true);
     }
 
@@ -167,7 +171,9 @@ public sealed class ManageUserPermissionOverridesHandler(
             AddCascade(tenantId, actor, targetUserId, family, FamilyPermissionRules.Resolve(before, afterSet).CascadeDropped, removeIds, adds, audits);
         }
 
+        var beforeSet = await CaptureAsync(tenantId, targetUserId, ct).ConfigureAwait(false);
         await repository.ApplyAsync(tenantId, actor.UserId, removeIds, adds, audits, ct).ConfigureAwait(false);
+        await CutIfChangedAsync(tenantId, targetUserId, beforeSet, actor, ct).ConfigureAwait(false);
         return true;
     }
 
@@ -202,9 +208,11 @@ public sealed class ManageUserPermissionOverridesHandler(
                 .Where(p => !IsLive(p.Slug)).Select(p => p.Id).ToHashSet();
         }
 
+        var beforeSet = await CaptureAsync(tenantId, targetUserId, ct).ConfigureAwait(false);
         var result = await moduleHandler.HandleAsync(
             new GrantModuleOverridesCommand(
                 tenantId, targetUserId, actor.UserId, moduleCode, effect, allowed, excluded, notEnforced), ct).ConfigureAwait(false);
+        await CutIfChangedAsync(tenantId, targetUserId, beforeSet, actor, ct).ConfigureAwait(false);
         if (result.Excluded > 0 && result.Created == 0 && result.Skipped == 0 && result.OutOfCap == 0)
         {
             await RejectAsync(tenantId, actor, targetUserId, null, "MODULE_SNAPSHOT", PermissionOverrideReasons.Excluded, null, effect, ct, moduleCode)
@@ -297,7 +305,7 @@ public sealed class ManageUserPermissionOverridesHandler(
         // Los permisos cuyo flag de enforcement está apagado no se ofrecen: otorgarlos o denegarlos no tendría efecto en la API.
         // Tampoco los OT (ot.*) en un tenant que no es organismo de tránsito: ahí la política OtModule rechaza la ruta igual.
         var otApplies = targets is null || await targets.IsTransitOfficeTenantAsync(tenantId, ct).ConfigureAwait(false);
-        return [.. all.Where(p => cap.Contains(p.Id) && IsLive(p.Slug) && (otApplies || !OtPermissions.IsOt(p.Slug)))];
+        return [.. all.Where(p => cap.Contains(p.Id) && IsLive(p.Slug) && !Roles.PrivilegeCeiling.IsSuperAdminOnly(p.Slug) && (otApplies || !OtPermissions.IsOt(p.Slug)))];
     }
 
     // ── HU #13666: regla «crear exige ver» por familia sobre permisos individuales ─────────────────────────────
@@ -392,6 +400,24 @@ public sealed class ManageUserPermissionOverridesHandler(
         }
 
         return grantable.Where(p => !caps.Exists(c => c.Contains(p.Id))).Select(p => p.Id).ToHashSet();
+    }
+
+    // HU #14827 (ADR-0097, A1): corte de sesión al cambiar el conjunto de permisos efectivos de la persona.
+    private async Task<Flit.Modules.Security.Domain.Sessions.EffectivePermissionsSnapshot?> CaptureAsync(
+        Guid tenantId, Guid targetUserId, CancellationToken ct) =>
+        sessionCutoff is null ? null : await sessionCutoff.CaptureUserAsync(tenantId, targetUserId, ct).ConfigureAwait(false);
+
+    private async Task CutIfChangedAsync(
+        Guid tenantId, Guid targetUserId, Flit.Modules.Security.Domain.Sessions.EffectivePermissionsSnapshot? before,
+        OverrideActor actor, CancellationToken ct)
+    {
+        if (sessionCutoff is null || before is null)
+        {
+            return;
+        }
+
+        var after = await sessionCutoff.CaptureUserAsync(tenantId, targetUserId, ct).ConfigureAwait(false);
+        await sessionCutoff.CutIfChangedAsync(before, after, actor.UserId, ct).ConfigureAwait(false);
     }
 
     private async Task<PermissionCatalogEntry> GetPermissionAsync(Guid permissionId, CancellationToken ct) =>

@@ -493,14 +493,15 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     renderValidaciones();
 
     const row = await screen.findByLabelText(/^validación de luis vendedor/i);
-    // El texto (no solo el color) dice que el rechazo es legítimo: intentos agotados.
-    expect(within(row).getByText('Rechazado (intentos agotados)')).toBeInTheDocument();
+    // Rechazo final: la etiqueta es solo «Rechazado»; el conteo 3 / 3 intentos lo explica.
+    expect(within(row).getByText('Rechazado')).toBeInTheDocument();
+    expect(within(row).queryByText(/intentos agotados/i)).not.toBeInTheDocument();
     expect(within(row).getByText('3 / 3 intentos')).toBeInTheDocument();
-    expect(row.getAttribute('aria-label')).toMatch(/estado rechazado \(intentos agotados\)/i);
+    expect(row.getAttribute('aria-label')).toMatch(/estado rechazado/i);
     expect(row.getAttribute('aria-label')).not.toMatch(/rechazo con intentos disponibles/i);
   });
 
-  it('AC2: rechazo con intentos DISPONIBLES se rotula como prematuro (Bug #11503), distinto por texto', async () => {
+  it('AC2: rechazo con intentos DISPONIBLES se muestra como Rechazado, sin texto de intentos disponibles', async () => {
     mocks.listTenantBiometricPersons.mockResolvedValue(
       personsResponse([{ ...ROW_RECHAZADA, intentos: 1, maxIntentos: 3 }]),
     );
@@ -508,10 +509,10 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     renderValidaciones();
 
     const row = await screen.findByLabelText(/^validación de luis vendedor/i);
-    expect(within(row).getByText('Rechazado (intentos disponibles)')).toBeInTheDocument();
-    expect(within(row).queryByText('Rechazado (intentos agotados)')).not.toBeInTheDocument();
+    expect(within(row).getByText('Rechazado')).toBeInTheDocument();
+    expect(within(row).queryByText(/intentos disponibles/i)).not.toBeInTheDocument();
     expect(within(row).getByText('1 / 3 intentos')).toBeInTheDocument();
-    expect(row.getAttribute('aria-label')).toMatch(/rechazo con intentos disponibles/i);
+    expect(row.getAttribute('aria-label')).not.toMatch(/intentos disponibles/i);
   });
 
   it('AC4: sin `intentos`/`maxIntentos` la celda omite el contador y conserva estado y motivo, sin NaN/undefined', async () => {
@@ -728,10 +729,15 @@ describe('Validaciones — filtros (HU #10348)', () => {
     await aplicarOpcion(user, 'Estado', 'Aprobado');
 
     await waitFor(() =>
-      expect(mocks.listTenantBiometricPersons).toHaveBeenLastCalledWith(
+      expect(mocks.listTenantBiometricPersons).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'aprobado' }),
         undefined,
       ),
+    );
+    // Las cifras de la franja salen del conjunto SIN el filtro de estado (una consulta de una fila).
+    expect(mocks.listTenantBiometricPersons).toHaveBeenCalledWith(
+      expect.objectContaining({ status: undefined, pageSize: 1 }),
+      undefined,
     );
   });
 
@@ -946,6 +952,64 @@ describe('Validaciones — filtros (HU #10348)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Validaciones — franja de estados con el embudo del kit (2026-11-19)', () => {
+  it('pinta los discos del kit y las cifras de personas', async () => {
+    mocks.listTenantBiometricPersons.mockResolvedValue(FULL);
+    renderValidaciones();
+    const franja = await screen.findByRole('group', { name: 'Personas por estado de identidad' });
+    const aprobadas = within(franja).getByRole('button', { name: /^Aprobadas: 3 personas/ });
+    expect(aprobadas.querySelector('img')).toHaveAttribute('src', '/assets/estados/aprobado.svg');
+    const enProceso = within(franja).getByRole('button', { name: /^En proceso: 3 personas/ });
+    expect(enProceso.querySelector('img')).toHaveAttribute('src', '/assets/kit/estado-pendiente.svg');
+    expect(within(franja).getByRole('button', { name: /^Rechazadas: 1 persona\./ })).toBeInTheDocument();
+    expect(within(franja).getByRole('button', { name: /^Total personas/ }).querySelector('img')).toHaveAttribute(
+      'src',
+      '/assets/kit/modulo/identidad.svg',
+    );
+  });
+
+  it('pulsar una cifra filtra la lista por ese estado y pulsarla otra vez lo quita', async () => {
+    const user = userEvent.setup();
+    mocks.listTenantBiometricPersons.mockResolvedValue(FULL);
+    renderValidaciones();
+    const franja = await screen.findByRole('group', { name: 'Personas por estado de identidad' });
+
+    await user.click(within(franja).getByRole('button', { name: /^Aprobadas/ }));
+    await waitFor(() =>
+      expect(mocks.listTenantBiometricPersons).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'aprobado' }),
+        undefined,
+      ),
+    );
+    expect(within(franja).getByRole('button', { name: /^Aprobadas/ })).toHaveAttribute('aria-pressed', 'true');
+
+    mocks.listTenantBiometricPersons.mockClear();
+    await user.click(within(franja).getByRole('button', { name: /^Aprobadas/ }));
+    await waitFor(() =>
+      expect(mocks.listTenantBiometricPersons).toHaveBeenLastCalledWith(
+        expect.objectContaining({ status: undefined }),
+        undefined,
+      ),
+    );
+    expect(within(franja).getByRole('button', { name: /^Aprobadas/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('«En proceso» filtra enviado + en_proceso, que es lo que suma su cifra', async () => {
+    const user = userEvent.setup();
+    mocks.listTenantBiometricPersons.mockResolvedValue(FULL);
+    renderValidaciones();
+    const franja = await screen.findByRole('group', { name: 'Personas por estado de identidad' });
+    await user.click(within(franja).getByRole('button', { name: /^En proceso/ }));
+    await waitFor(() =>
+      expect(mocks.listTenantBiometricPersons).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'enviado,en_proceso' }),
+        undefined,
+      ),
+    );
+    expect(await screen.findByText('Estado: En proceso (enviado o en proceso)')).toBeInTheDocument();
   });
 });
 
@@ -1285,7 +1349,7 @@ describe('Validaciones — paginación', () => {
   // CF-05 (HU #10886, AC2) — el módulo de identidad muestra el enlace vigente para reenviarlo por
   // otros medios, con su estado y su expiración.
   describe('enlace de validación vigente', () => {
-    it('ofrece "Copiar enlace" con la expiración en las validaciones en curso', async () => {
+    it('Bug #14674 AC4: en curso NO ofrece "Copiar enlace" ni "Abrir captura" (la fila conserva Ver proceso)', async () => {
       const user = userEvent.setup();
       mocks.listTenantBiometricPersons.mockResolvedValue(personsResponse([ROW_EN_PROCESO]));
 
@@ -1294,30 +1358,12 @@ describe('Validaciones — paginación', () => {
 
       expect(screen.queryByText('No disponible')).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: /acciones de validación de carlos vendedor/i }));
-      expect(screen.getByRole('menuitem', { name: /copiar enlace/i })).toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: /ver proceso/i })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /copiar enlace/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /abrir captura/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/kyv_123/)).not.toBeInTheDocument();
       // El estado sigue mostrándose (la fila y el KPI comparten la etiqueta).
       expect(screen.getAllByText('En proceso').length).toBeGreaterThan(0);
-    });
-
-    it('copia el enlace al portapapeles y confirma', async () => {
-      const user = userEvent.setup();
-      // Después de `setup()`: userEvent instala su propio stub de portapapeles y pisaría este.
-      // jsdom no lo implementa y `navigator.clipboard` es de solo lectura → defineProperty.
-      const writeText = vi.fn().mockResolvedValue(undefined);
-      Object.defineProperty(navigator, 'clipboard', {
-        value: { writeText },
-        configurable: true,
-      });
-      mocks.listTenantBiometricPersons.mockResolvedValue(personsResponse([ROW_EN_PROCESO]));
-
-      renderValidaciones();
-      await screen.findByText('TRM-2026-000003');
-
-      await user.click(screen.getByRole('button', { name: /acciones de validación de carlos vendedor/i }));
-      await user.click(screen.getByRole('menuitem', { name: /copiar enlace/i }));
-
-      expect(writeText).toHaveBeenCalledWith('https://capture.kyverum.co/kyv_123');
-      expect(await screen.findByText('Enlace copiado')).toBeInTheDocument();
     });
 
     it('no ofrece enlace cuando la validación ya está en estado terminal', async () => {
@@ -1426,8 +1472,8 @@ describe('Validaciones — paginación', () => {
       await abrirAcciones({ ...STANDALONE, status: 'en_proceso' });
 
       expect(screen.queryByRole('menuitem', { name: /^reenviar$/i })).not.toBeInTheDocument();
-      // El enlace sigue disponible para compartirlo por otro medio.
-      expect(screen.getByRole('menuitem', { name: /copiar enlace/i })).toBeInTheDocument();
+      // Bug #14674: el enlace nunca se ofrece en la UI.
+      expect(screen.queryByRole('menuitem', { name: /copiar enlace/i })).not.toBeInTheDocument();
     });
 
     it('aprobada: NO ofrece Reenviar, ofrece crear una prevalidación nueva', async () => {
@@ -1496,7 +1542,7 @@ describe('Validaciones — paginación', () => {
       await abrirAcciones(ROW_EN_PROCESO);
 
       expect(screen.queryByRole('menuitem', { name: /reintentar|reiniciar/i })).not.toBeInTheDocument();
-      expect(screen.getByRole('menuitem', { name: /copiar enlace/i })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /copiar enlace/i })).not.toBeInTheDocument();
     });
 
     it('ya no se pinta el candado de solo lectura en las filas de trámite', async () => {
@@ -1586,7 +1632,7 @@ describe('HU #12164 — reenvío administrativo de una validación de trámite (
     await waitFor(() =>
       expect(mocks.adminReenviarValidacionesLote).toHaveBeenCalledWith(
         'inst-3',
-        [{ validationId: 'v-4', email: null }],
+        [{ validationId: 'v-4', partyRole: 'vendedor', ordinal: 1, email: null }],
         undefined,
       ),
     );
@@ -1594,8 +1640,9 @@ describe('HU #12164 — reenvío administrativo de una validación de trámite (
     expect(mocks.resendPrevalidacion).not.toHaveBeenCalled();
     expect(mocks.iniciarBiometric).not.toHaveBeenCalled();
     expect(await within(dialog).findByText('Validación de identidad reenviada.')).toBeInTheDocument();
-    // HU #13822 — el modal no se cierra tras reenviar: muestra el enlace nuevo.
-    expect(within(dialog).getByRole('button', { name: 'Copiar enlace' })).toBeInTheDocument();
+    // HU #13822 — el modal no se cierra tras reenviar: muestra el resultado, sin enlace (Bug #14674).
+    expect(within(dialog).queryByRole('button', { name: /copiar/i })).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/kyverum\.local/)).not.toBeInTheDocument();
   });
 
   /**
@@ -1700,7 +1747,7 @@ describe('Validaciones — proceso de identidad (HU #11007/#11008)', () => {
     );
   });
 
-  it('muestra el QR Kyverum en el detalle cuando la validación es de trámite', async () => {
+  it('Bug #14674: el detalle de una validación de trámite NO muestra QR ni enlace de captura', async () => {
     const user = userEvent.setup();
     mocks.listTenantBiometricPersons.mockResolvedValue(personsResponse([ROW_EN_PROCESO]));
     mocks.listPersonBiometricValidations.mockResolvedValue({
@@ -1744,15 +1791,14 @@ describe('Validaciones — proceso de identidad (HU #11007/#11008)', () => {
     await user.click(screen.getByRole('button', { name: /acciones de validación de carlos vendedor/i }));
     await user.click(screen.getByRole('menuitem', { name: /ver proceso/i }));
 
-    expect(await screen.findByTestId('identity-capture-qr')).toBeInTheDocument();
-    expect(screen.getByLabelText(/código qr del enlace de captura/i)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /abrir captura kyverum/i })).toHaveAttribute(
-      'href',
-      'https://capture.kyverum.co/kyv_123',
-    );
+    expect(await screen.findByText(/tracking de auditoría y proceso/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('identity-capture-qr')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/código qr/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /abrir captura/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /copiar enlace/i })).not.toBeInTheDocument();
   });
 
-  it('muestra el QR Kyverum en el detalle de prevalidación (identidad, sin trámite)', async () => {
+  it('Bug #14674: el detalle de prevalidación (sin trámite) NO muestra QR ni enlace de captura', async () => {
     const user = userEvent.setup();
     const standalone = {
       ...ROW_EN_PROCESO,
@@ -1804,8 +1850,10 @@ describe('Validaciones — proceso de identidad (HU #11007/#11008)', () => {
     await user.click(screen.getByRole('button', { name: /acciones de validación de marta prevalidada/i }));
     await user.click(screen.getByRole('menuitem', { name: /ver proceso/i }));
 
-    expect(await screen.findByTestId('identity-capture-qr')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /abrir captura kyverum/i })).toBeInTheDocument();
+    expect(await screen.findByText(/tracking de auditoría y proceso/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('identity-capture-qr')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/código qr/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /abrir captura/i })).not.toBeInTheDocument();
   });
 
   it('HU #11069 — en el listado de Validaciones NO embebe trámites (van en el detalle)', async () => {
@@ -1894,7 +1942,7 @@ describe('HU #13825 — Vencer una identidad aprobada y vigente', () => {
     expect(screen.queryByRole('menuitem', { name: /^vencer$/i })).not.toBeInTheDocument();
   });
 
-  it('AC2: pide confirmación, vence, muestra el enlace y permite copiarlo', async () => {
+  it('AC2: pide confirmación, vence y avisa el envío, sin mostrar ni ofrecer copiar el enlace (Bug #14674)', async () => {
     mocks.vencerIdentidad.mockResolvedValue(RESULTADO_BASE);
     const { user, dialog } = await abrirModalVencer();
     expect(within(dialog).getByText(/los ya radicados\s+conservan su firma/i)).toBeInTheDocument();
@@ -1909,24 +1957,23 @@ describe('HU #13825 — Vencer una identidad aprobada y vigente', () => {
         'La identidad quedó vencida. Se envió un enlace nuevo para que la persona la vuelva a hacer.',
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByLabelText('Enlace nuevo')).toHaveValue('https://kyverum.local/captura/abc');
+    expect(within(dialog).queryByLabelText('Enlace nuevo')).not.toBeInTheDocument();
+    expect(within(dialog).queryByDisplayValue(/kyverum\.local/)).not.toBeInTheDocument();
     // La grilla se refresca tras vencer.
     await waitFor(() =>
       expect(mocks.listTenantBiometricPersons.mock.calls.length).toBeGreaterThan(llamadasAntes),
     );
 
-    await user.click(within(dialog).getByRole('button', { name: 'Copiar enlace' }));
-    expect(await within(dialog).findByText('Enlace copiado.')).toBeInTheDocument();
-    expect(await navigator.clipboard.readText()).toBe('https://kyverum.local/captura/abc');
+    expect(within(dialog).queryByRole('button', { name: /copiar/i })).not.toBeInTheDocument();
   });
 
-  it('AC2: con el proveedor mock el enlace relativo se vuelve absoluto', async () => {
+  it('AC2: con el proveedor mock (enlace relativo) tampoco se muestra el enlace', async () => {
     mocks.vencerIdentidad.mockResolvedValue({ ...RESULTADO_BASE, enlaceCaptura: '/biometric/tok123' });
     const { user, dialog } = await abrirModalVencer();
     await user.click(within(dialog).getByRole('button', { name: 'Vencer identidad' }));
-    expect(await within(dialog).findByLabelText('Enlace nuevo')).toHaveValue(
-      `${window.location.origin}/biometric/tok123`,
-    );
+    expect(await within(dialog).findByText(/se envió un enlace nuevo/i)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Enlace nuevo')).not.toBeInTheDocument();
+    expect(within(dialog).queryByDisplayValue(/tok123/)).not.toBeInTheDocument();
   });
 
   it('AC2: si el envío quedó en cola lo dice y no muestra enlace', async () => {

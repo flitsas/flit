@@ -108,6 +108,25 @@ describe('hitosDeIdentidad', () => {
     evento('webhook_applied', '2026-08-27T11:51:01Z', { outcome: 'aprobado' }),
   ];
 
+  it('las rondas de reemisión aparecen en el historial con su mensaje', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', { outcome: 'rechazado', message: 'Ronda 1 cerrada en rechazo: el enlace usó 3 de 3 intentos.' }),
+      evento('ronda_reemitida', '2026-08-27T11:51:06Z', { outcome: 'ok', message: 'Ronda 2 abierta: enlace nuevo con 0 de 3 intentos.' }),
+    ]);
+    const titulos = hitos.map((h) => h.titulo);
+    expect(titulos).toContain('Ronda cerrada en rechazo');
+    expect(titulos).toContain('Se abrió una ronda nueva con enlace nuevo');
+    expect(hitos.find((h) => h.titulo === 'Ronda cerrada en rechazo')?.detalle).toContain('3 de 3 intentos');
+  });
+
+  it('la consulta de Kyverum solo aparece cuando cierra la validación', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('reconcile', '2026-08-27T11:50:00Z', { outcome: 'pendiente' }),
+      evento('reconcile', '2026-08-27T11:51:00Z', { outcome: 'aprobado' }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Identidad aprobada']);
+  });
+
   it('cada hito nombra a la persona, no a una etapa del sistema', () => {
     const hitos = hitosDeIdentidad(validacion(), eventos);
     expect(hitos.map((h) => h.titulo)).toContain('Laura completó la validación');
@@ -283,3 +302,115 @@ describe('avisos repetidos del proveedor', () => {
   });
 });
 
+
+describe('flujo manual', () => {
+  it('manual_activo espera las fotos y la firma, sin hablar de reenvío de terceros', () => {
+    const e = estadoDeIdentidad(validacion({ status: 'manual_activo', provider: 'manual' }));
+    expect(e.label).toBe('A la espera de la persona');
+    expect(e.explicacion).toMatch(/fotos y su firma/);
+  });
+
+  it('pendiente_revision_manual dice que falta la decisión de FLIT', () => {
+    const e = estadoDeIdentidad(validacion({ status: 'pendiente_revision_manual', provider: 'manual' }));
+    expect(e.label).toBe('Pendiente de revisión');
+    expect(e.tono).toBe('pendiente');
+    expect(e.explicacion).toMatch(/decisión de FLIT/);
+  });
+
+  it('cuenta el recorrido manual con la persona como sujeto', () => {
+    const v = validacion({ provider: 'manual', status: 'aprobado' });
+    const hitos = hitosDeIdentidad(v, [
+      evento('manual_activado', '2026-08-27T11:42:00Z'),
+      evento('manual_consentimiento', '2026-08-27T11:45:00Z'),
+      evento('manual_captura_recibida', '2026-08-27T11:51:00Z'),
+      evento('manual_imagenes_consultadas', '2026-08-27T11:55:00Z'),
+      evento('manual_aprobado', '2026-08-27T12:00:00Z', { outcome: 'aprobado' }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual([
+      'Identidad aprobada',
+      'Laura envió sus fotos y su firma',
+      'Se envió el enlace',
+    ]);
+    expect(hitos[0].tono).toBe('ok');
+    expect(hitos[2].detalle).toBe('A l.restrepo@correo.com');
+    expect(hitos[1].detalle).toBe('9 minutos después de recibir el enlace');
+  });
+
+  it('un rechazo manual lleva el motivo y el enlace regenerado se lee como reenvío', () => {
+    const v = validacion({ provider: 'manual', rejectionReason: 'Firma ilegible' });
+    const hitos = hitosDeIdentidad(v, [
+      evento('manual_rechazado', '2026-08-27T12:00:00Z', { outcome: 'rechazado' }),
+      evento('manual_enlace_regenerado', '2026-08-27T12:01:00Z'),
+      evento('manual_enlace_copiado', '2026-08-27T12:02:00Z'),
+      evento('manual_correo_fallido', '2026-08-27T12:03:00Z', { outcome: 'error' }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual([
+      'No se pudo enviar el enlace',
+      'Se reenvió el enlace',
+      'Identidad rechazada',
+    ]);
+    expect(hitos[2].detalle).toBe('Firma ilegible');
+    expect(hitos[2].tono).toBe('alerta');
+  });
+
+  it('Bug #14634 — un rechazo manual YA reintentado conserva su motivo en el hito histórico', () => {
+    // La validación VIGENTE ya se volvió a capturar y se aprobó: rejectionReason quedó en null (lo
+    // borra RegistrarCapturaManual). El motivo de ESE rechazo puntual debe salir del propio evento
+    // (rejectionReasonLabel), fijo en la bitácora, no de v.rejectionReason.
+    const v = validacion({ provider: 'manual', status: 'aprobado', rejectionReason: null });
+    const hitos = hitosDeIdentidad(v, [
+      evento('manual_rechazado', '2026-08-27T12:00:00Z', {
+        outcome: 'rechazado',
+        rejectionReasonLabel: 'Documento ilegible o incompleto',
+      }),
+      evento('manual_aprobado', '2026-08-27T12:10:00Z', { outcome: 'aprobado' }),
+    ]);
+
+    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
+    expect(rechazo?.detalle).toBe('Documento ilegible o incompleto');
+  });
+
+  it('con revisor: «Revisado por nombre (correo, rol)» aparte del motivo', () => {
+    const v = validacion({ provider: 'manual', status: 'rechazado' });
+    const hitos = hitosDeIdentidad(v, [
+      evento('manual_rechazado', '2026-08-27T12:00:00Z', {
+        outcome: 'rechazado',
+        rejectionReasonLabel: 'Firma ilegible',
+        revisor: { name: 'Ana Pérez', email: 'ana@flit.co', role: 'Super Admin' },
+      }),
+      evento('manual_aprobado', '2026-08-27T12:10:00Z', {
+        outcome: 'aprobado',
+        revisor: { name: 'Luis Gómez', email: null, role: 'Super Admin' },
+      }),
+    ]);
+    const [aprobado, rechazado] = hitos;
+    expect(aprobado.revisadoPor).toBe('Revisado por Luis Gómez (Super Admin)');
+    expect(rechazado.detalle).toBe('Firma ilegible');
+    expect(rechazado.revisadoPor).toBe('Revisado por Ana Pérez (ana@flit.co, Super Admin)');
+    expect(`${aprobado.revisadoPor} ${rechazado.revisadoPor}`).not.toMatch(/null|undefined/);
+  });
+
+  it('con activador: «Flujo manual activado por …» en el hito de activación; sin él no hay línea', () => {
+    const v = validacion({ provider: 'manual', status: 'manual_activo' });
+    const [con, sin] = hitosDeIdentidad(v, [
+      evento('manual_activado', '2026-08-27T11:00:00Z', {
+        revisor: { name: 'Ana Pérez', email: 'ana@flit.co', role: 'Super Admin' },
+      }),
+      evento('manual_activado', '2026-08-27T10:00:00Z'),
+    ]);
+    expect(con.activadoPor).toBe('Flujo manual activado por Ana Pérez (ana@flit.co, Super Admin)');
+    expect(sin.activadoPor).toBeUndefined();
+  });
+
+  it('sin revisor (o vacío) no agrega la línea', () => {
+    const v = validacion({ provider: 'manual', status: 'aprobado' });
+    const hitos = hitosDeIdentidad(v, [
+      evento('manual_aprobado', '2026-08-27T12:00:00Z', { outcome: 'aprobado' }),
+      evento('manual_aprobado', '2026-08-27T12:05:00Z', {
+        outcome: 'aprobado',
+        revisor: { name: null, email: ' ', role: null },
+      }),
+    ]);
+    for (const h of hitos) expect(h.revisadoPor).toBeUndefined();
+  });
+});

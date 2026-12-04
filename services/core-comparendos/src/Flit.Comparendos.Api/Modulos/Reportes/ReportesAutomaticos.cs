@@ -17,13 +17,21 @@ namespace Flit.Comparendos.Api.Modulos.Reportes;
 /// hoy) para las empresas con <c>has_reportes_module</c> y destinatarios. Un correo HTML a <c>destinatarios_reportes</c>
 /// con copia oculta a la lista interna de FLIT. Un mismo cierre no sale dos veces el mismo día.
 /// </summary>
-public sealed class ReportesAutomaticos(ComparendosDb db, ServicioReportes reportes, ServicioCorreo correo, Reloj reloj, IProductosHabilitados productos) : IEjecutorTrabajo
+public sealed class ReportesAutomaticos(ComparendosDb db, ServicioReportes reportes, ServicioCorreo correo, Reloj reloj, IProductosHabilitados productos,
+    Bandeja.ConsultaBandeja bandeja, IUsuariosEmpresa usuarios, ILogger<ReportesAutomaticos> logger) : IEjecutorTrabajo
 {
-    public bool Atiende(TipoTrabajo tipo) => tipo is TipoTrabajo.ReporteSemanal or TipoTrabajo.ReporteMensual;
+    public bool Atiende(TipoTrabajo tipo) => tipo is TipoTrabajo.ReporteSemanal or TipoTrabajo.ReporteMensual or TipoTrabajo.ConsultasProgramadas;
 
     public async Task EjecutarAsync(SolicitudTrabajo solicitud, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(solicitud);
+        // Reportes 2.0: el envío por correo de las consultas guardadas que la empresa programó.
+        if (solicitud.Tipo == TipoTrabajo.ConsultasProgramadas)
+        {
+            await new ConsultasPersonalizadas.EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logger).EjecutarAsync(solicitud.TenantId, ct).ConfigureAwait(false);
+            return;
+        }
+
         var semanal = solicitud.Tipo == TipoTrabajo.ReporteSemanal;
         var hoy = reloj.Hoy;
         var desde = semanal ? hoy.AddDays(-(((int)hoy.DayOfWeek + 6) % 7)) : new DateOnly(hoy.Year, hoy.Month, 1);
@@ -40,7 +48,7 @@ public sealed class ReportesAutomaticos(ComparendosDb db, ServicioReportes repor
                 || !await productos.ComparendosHabilitadoAsync(empresa.TenantId, ct).ConfigureAwait(false))
                 continue;
             var a = new Alcance(empresa.TenantId, null, desde, hoy);
-            var html = await ArmarAsync(a, empresa.EmpresaNombre ?? "la empresa", semanal, ct).ConfigureAwait(false);
+            var html = await ArmarAsync(a, empresa.EmpresaNombre ?? "la empresa", semanal, ct, empresa.ConjuntoPlantillas).ConfigureAwait(false);
             await correo.RegistrarAsync(new CorreoNuevo
             {
                 TenantId = empresa.TenantId,
@@ -56,7 +64,7 @@ public sealed class ReportesAutomaticos(ComparendosDb db, ServicioReportes repor
         }
     }
 
-    public async Task<string> ArmarAsync(Alcance a, string empresa, bool semanal, CancellationToken ct)
+    public async Task<string> ArmarAsync(Alcance a, string empresa, bool semanal, CancellationToken ct, ConjuntoPlantillas conjunto = ConjuntoPlantillas.Flit)
     {
         ArgumentNullException.ThrowIfNull(a);
         var k = await reportes.KpisAsync(a, ct).ConfigureAwait(false);
@@ -67,6 +75,7 @@ public sealed class ReportesAutomaticos(ComparendosDb db, ServicioReportes repor
         var radar = await reportes.Radar(a, reloj.Hoy, k.RadarHasta).OrderBy(c => c.FechaLimiteGestion).Take(20)
             .Select(c => new { c.Numero, c.Placa, c.ValorTotal, c.FechaLimiteGestion }).ToListAsync(ct).ConfigureAwait(false);
 
+        var flit = conjunto != ConjuntoPlantillas.Renting;
         var resumen = HtmlCorreo.Tabla(
         [
             ("Deuda activa total", $"{Formato.Pesos(k.DeudaActivaTotal)} en {k.ComparendosConDeuda} comparendos"),
@@ -77,17 +86,18 @@ public sealed class ReportesAutomaticos(ComparendosDb db, ServicioReportes repor
             ("Ahorro del periodo", Formato.Pesos(k.AhorroAcumulado)),
             ("Pagos registrados", $"{await pagos.CountAsync(ct).ConfigureAwait(false)} por {Formato.Pesos(await pagos.SumAsync(p => p.ValorPagado, ct).ConfigureAwait(false))}"),
             ("Radar de vencimientos", $"{k.RadarCantidad} comparendos por {Formato.Pesos(k.RadarValor)} vencen su gestión antes del {Formato.Fecha(k.RadarHasta)}"),
-        ]);
+        ], flit);
         var lista = radar.Count == 0
             ? "<p>No hay comparendos próximos a vencer.</p>"
-            : HtmlCorreo.Tabla(radar.Select(r => ($"{r.Numero} · {r.Placa}", (string?)$"{Formato.Pesos(r.ValorTotal)} — vence {Formato.Fecha(r.FechaLimiteGestion)}")));
+            : HtmlCorreo.Tabla(radar.Select(r => ($"{r.Numero} · {r.Placa}", (string?)$"{Formato.Pesos(r.ValorTotal)} — vence {Formato.Fecha(r.FechaLimiteGestion)}")), flit);
         var cuerpo = $"""
             <p>Resumen {(semanal ? "semanal" : "mensual")} de <b>{WebUtility.HtmlEncode(empresa)}</b> del {Formato.Fecha(a.Desde)} al {Formato.Fecha(a.Hasta)}.</p>
             {resumen}
             <h3 style="font-size:15px;margin:20px 0 8px">Próximos a vencer</h3>
             {lista}
-            <p><a href="{correo.AppUrl}/reportes">Ver el dashboard</a></p>
+            {(flit ? HtmlCorreo.Boton("Ver el dashboard", $"{correo.AppUrl}/reportes") : $"<p><a href=\"{correo.AppUrl}/reportes\">Ver el dashboard</a></p>")}
             """;
-        return HtmlCorreo.Envolver(semanal ? "Cierre semanal de comparendos" : "Cierre mensual de comparendos", cuerpo);
+        // Va a los destinatarios de la empresa: lleva el marco de su conjunto (FLIT o Renting, sin rastro de FLIT).
+        return HtmlCorreo.DeEmpresa(conjunto, semanal ? "Cierre semanal de comparendos" : "Cierre mensual de comparendos", cuerpo, empresa, $"{correo.AppUrl}/assets/correo");
     }
 }

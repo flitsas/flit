@@ -72,6 +72,9 @@ public static class OidcEndpoints
         identity.AddClaim(new Claim(Claims.Email, verified.User.Email));
         identity.AddClaim(new Claim(OidcDefaults.TenantIdClaim, verified.User.TenantId.ToString()));
         identity.AddClaim(new Claim(OidcDefaults.DomainClaim, verified.DomainClaim));
+        // Inicio real de la sesión: lo conservan los tokens y sus refresh (OIDC auth_time).
+        var inicio = (http.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow().ToUnixTimeSeconds();
+        identity.AddClaim(new Claim(OidcPrincipalFactory.AuthTimeClaim, inicio.ToString(System.Globalization.CultureInfo.InvariantCulture), ClaimValueTypes.Integer64));
         if (verified.IsSuperAdmin)
             identity.AddClaim(new Claim(OidcDefaults.SuperAdminClaim, "true"));
 
@@ -171,10 +174,39 @@ public static class OidcEndpoints
         if (grant.Principal is null)
             return Forbid(Errors.InvalidGrant, grant.DeniedCode!);
 
+        // HU #14826 (ADR-0097 A1): un refresh de una autorización anterior a la marca de corte del usuario no emite access
+        // token nuevo (su iat sería posterior y burlaría el corte). Se revoca la autorización con sus tokens y se pide login.
+        if (request.IsRefreshTokenGrantType() && await IsBeforeSessionCutoffAsync(http, result.Principal, ct).ConfigureAwait(false))
+            return Forbid(Errors.InvalidGrant, "El código o el refresh token ya no es válido.");
+
         // Los refresh nuevos siguen colgando de la misma autorización (A-13): revocarla corta toda la cadena.
         if (result.Principal.GetAuthorizationId() is { } authorizationId)
             grant.Principal.SetAuthorizationId(authorizationId);
         return Results.SignIn(grant.Principal, null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+    }
+
+    private static async Task<bool> IsBeforeSessionCutoffAsync(HttpContext http, ClaimsPrincipal principal, CancellationToken ct)
+    {
+        var services = http.RequestServices;
+        if (services.GetService<ISessionCutoffReader>() is not { } reader
+            || !Guid.TryParse(principal.GetClaim(Claims.Subject), out var userId)
+            || principal.GetAuthorizationId() is not { } authorizationId)
+            return false;
+
+        var cutoff = await reader.GetAsync(userId, bypassCache: true, ct).ConfigureAwait(false);
+        if (cutoff is null)
+            return false;
+
+        var authorizations = services.GetRequiredService<IOpenIddictAuthorizationManager>();
+        var authorization = await authorizations.FindByIdAsync(authorizationId, ct).ConfigureAwait(false);
+        var created = authorization is null ? null : await authorizations.GetCreationDateAsync(authorization, ct).ConfigureAwait(false);
+        // Misma regla de segundos que el chequeo del token (SessionCutoffCheck.IsBeforeCutoff).
+        if (created is not { } at || !SessionCutoffCheck.IsBeforeCutoff(at.ToUnixTimeSeconds(), cutoff))
+            return false;
+
+        await services.GetRequiredService<IOpenIddictTokenManager>().RevokeByAuthorizationIdAsync(authorizationId, ct).ConfigureAwait(false);
+        await authorizations.TryRevokeAsync(authorization!, ct).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>

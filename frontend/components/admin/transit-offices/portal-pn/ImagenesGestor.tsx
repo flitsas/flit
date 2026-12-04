@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ImagePlus, Images, Pencil, Trash2 } from "lucide-react";
+import { Images } from "lucide-react";
 import { ActionsMenu } from "@/components/atom/ActionsMenu";
 import { Modal } from "@/components/atom/Modal";
 import {
@@ -13,6 +13,9 @@ import {
 import { PORTAL_IMAGE_ACCEPT, validatePortalCarouselLink } from "@/lib/brand/validate-portal-image";
 import type { ClienteMarcaPortal } from "./cliente-marca";
 import { useAuthedImage } from "./useAuthedImage";
+import { iconoComo } from "@flit/ui/iconoComo";
+
+const ICONO_ARCHIVO_SUBIR = iconoComo("archivo-subir");
 
 /** Operaciones que necesita el gestor (las cumplen `carrusel` y `banners` del cliente de marca). */
 export interface ApiGestorImagenes {
@@ -160,7 +163,7 @@ export function GestorImagenes({
               className={`${FOCO} inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-[color:var(--di-on-accent)] disabled:cursor-not-allowed disabled:opacity-50`}
               style={{ background: "var(--di-accent)" }}
             >
-              <ImagePlus className="h-3.5 w-3.5" aria-hidden /> {config.botonAgregar}
+              <ICONO_ARCHIVO_SUBIR className="h-3.5 w-3.5" aria-hidden /> {config.botonAgregar}
             </button>
             {lleno && (
               <p id={fullId} className="text-xs opacity-70">
@@ -235,7 +238,7 @@ export function GestorImagenes({
         onClose={() => setRemoveTarget(null)}
         busy={pending}
         size="sm"
-        icon={Trash2}
+        icono="papelera"
         title={config.tituloModalQuitar}
       >
         <p className="text-sm opacity-80">{config.confirmarQuitar(removeTarget?.alt ?? "")}</p>
@@ -303,11 +306,11 @@ function FilaImagen({ config, item, index, total, imagen, readOnly, disabled, on
           <ActionsMenu
             ariaLabel={config.accionesLabel(index + 1, item.alt)}
             items={[
-              { key: "editar", label: "Editar", icon: Pencil, onSelect: onEdit, disabled },
+              { key: "editar", label: "Editar", icon: iconoComo("lapiz"), onSelect: onEdit, disabled },
               {
                 key: "subir",
                 label: "Subir",
-                icon: ArrowUp,
+                icon: iconoComo("arriba"),
                 onSelect: () => onMove(-1),
                 disabled: disabled || index === 0,
                 disabledReason: "Ya es la primera.",
@@ -315,12 +318,12 @@ function FilaImagen({ config, item, index, total, imagen, readOnly, disabled, on
               {
                 key: "bajar",
                 label: "Bajar",
-                icon: ArrowDown,
+                icon: iconoComo("abajo"),
                 onSelect: () => onMove(1),
                 disabled: disabled || index === total - 1,
                 disabledReason: "Ya es la última.",
               },
-              { key: "quitar", label: "Quitar", icon: Trash2, onSelect: onRemove, disabled, tone: "danger" },
+              { key: "quitar", label: "Quitar", icon: iconoComo("papelera"), onSelect: onRemove, disabled, tone: "danger" },
             ]}
           />
         </div>
@@ -396,7 +399,7 @@ function FormularioImagen({ config, item, busy, onClose, onSubmit }: FormularioP
       onClose={onClose}
       busy={busy}
       size="md"
-      icon={nueva ? ImagePlus : Pencil}
+      icono={nueva ? "archivo-subir" : "lapiz"}
       title={nueva ? config.tituloModalAgregar : config.tituloModalEditar}
     >
       <form onSubmit={(e) => void handleSubmit(e)} noValidate className="flex flex-col gap-4">
@@ -430,7 +433,7 @@ function FormularioImagen({ config, item, busy, onClose, onSubmit }: FormularioP
                 <img src={vistaPrevia} alt="" className="h-16 w-28 shrink-0 rounded-md border bg-card object-contain" style={{ borderColor: BORDE }} />
               ) : (
                 <span aria-hidden className="grid h-16 w-16 shrink-0 place-items-center rounded-lg" style={{ background: "var(--di-accent-soft)", color: "var(--di-action)" }}>
-                  <ImagePlus className="h-7 w-7" />
+                  <ICONO_ARCHIVO_SUBIR className="h-7 w-7" />
                 </span>
               )}
               <div className="flex min-w-0 flex-col items-start gap-1">

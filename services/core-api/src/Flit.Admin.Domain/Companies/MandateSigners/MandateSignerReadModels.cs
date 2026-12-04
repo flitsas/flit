@@ -28,14 +28,16 @@ public sealed class MandateSignerItem
     /// <summary>
     /// Estado de la validación de identidad del mandatario (HU #10994) para la UI de gestión:
     /// <c>"valid"</c> (aprobada y vigente), <c>"expired"</c> (aprobada pero vencida / rechazada / expirada
-    /// ⇒ se puede RENOVAR), <c>"pending"</c> (enviada o en proceso) o <c>"none"</c> (nunca se envió).
+    /// ⇒ se puede RENOVAR), <c>"identity_expired"</c> (HU #14788: aprobada, pero el rango de vigencia del mandatario ya terminó;
+    /// no se renueva, vuelve a contar al ampliar el rango), <c>"pending"</c> (enviada o en proceso) o <c>"none"</c> (nunca se envió).
     /// </summary>
     public string IdentityStatus { get; init; } = "none";
 
     /// <summary>
     /// HU #11060 — hasta cuándo es válida la identidad. Solo se informa cuando
-    /// <see cref="IdentityStatus"/> es <c>"valid"</c>; <c>null</c> en el resto de estados y también en
-    /// una aprobada sin caducidad registrada. La consola lo usa para informar la vigencia en curso en
+    /// <see cref="IdentityStatus"/> es <c>"valid"</c> o <c>"identity_expired"</c> (HU #14788: el fin del rango del mandatario a las
+    /// 23:59:59 hora de Colombia); <c>null</c> en el resto de estados y también en
+    /// una aprobada con vigencia fija (sin fin). La consola lo usa para informar la vigencia en curso en
     /// vez de ofrecer una renovación que el backend rechazaría (reutiliza la vigente).
     /// </summary>
     public DateTimeOffset? IdentityValidUntil { get; init; }

@@ -36,6 +36,12 @@ public sealed class OtClientProcedureResponse
     /// al asignar; no obliga (puede asignar una placa que termine en otro dígito).</summary>
     public string? PlatePreferredLastDigit { get; init; }
 
+    /// <summary>HU #14743 — el gestor decidió explícitamente el dígito (incluye «sin preferencia»).</summary>
+    public bool PlatePreferredLastDigitDeclared { get; init; }
+
+    /// <summary>HU #14743 — Ruta Corta: la placa vino del RUNT (source 'consultation'), aunque ya tenga placa.</summary>
+    public bool PlacaRutaCorta { get; init; }
+
     /// <summary>Check opcional del gestor al «Enviar al OT»; badge en el dashboard OT en <c>entregado</c>.</summary>
     public bool SoatPagado { get; init; }
 
@@ -200,6 +206,12 @@ public sealed class OtClientProcedureModificacionResponse
     public DateTimeOffset ChangedAt { get; init; }
     public string? ActorNombre { get; init; }
     public string? ActorCompania { get; init; }
+    /// <summary>Bug #14604 — adjuntos nuevo y anterior de «documento actualizado por el administrador».</summary>
+    public OtDocumentoActualizado? Documento { get; init; }
+    /// <summary>Bug #14820 — motivo del paso de estado; null en el resto de modificaciones.</summary>
+    public string? Motivo { get; init; }
+    /// <summary>Bug #14820 — correo de quien hizo el paso de estado; null en el resto.</summary>
+    public string? ActorEmail { get; init; }
 }
 
 public sealed class RejectOtClientProcedureRequest
@@ -257,6 +269,8 @@ internal static class OtClientProcedureMapper
             PlateUpdatedAt = procedure.PlateUpdatedAt,
             SoatEstado = procedure.SoatEstado,
             PlatePreferredLastDigit = procedure.PlatePreferredLastDigit,
+            PlatePreferredLastDigitDeclared = procedure.PlatePreferredLastDigitDeclared,
+            PlacaRutaCorta = procedure.PlacaRutaCorta,
             SoatPagado = procedure.SoatPagado,
             ImpuestoDepartamentalPagado = procedure.ImpuestoDepartamentalPagado,
             TransitOfficeId = procedure.TransitOfficeId,
@@ -293,6 +307,9 @@ internal static class OtClientProcedureMapper
                 ChangedAt = m.ChangedAt,
                 ActorNombre = m.ActorNombre,
                 ActorCompania = m.ActorCompania,
+                Documento = m.Documento,
+                Motivo = m.Motivo,
+                ActorEmail = m.ActorEmail,
             }).ToList(),
             Placa = procedure.Placa,
             Vin = procedure.Vin,
