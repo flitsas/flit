@@ -4846,11 +4846,14 @@ function ConsultaStep({
         </p>
 
         {isVin ? (
-        <div className="mt-4 flex flex-wrap items-end gap-4">
+        <div className="mt-4">
+          <label htmlFor="consulta-vin" className={WIZARD_LABEL}>
+            Número VIN
+          </label>
+          {/* Campo y botón en su propia fila (items-center): el aviso de serie va DEBAJO de la
+              fila, así no empuja el botón «Consultar RUNT» fuera de la línea del campo. */}
+          <div className="mt-1 flex flex-wrap items-center gap-4">
             <div className="min-w-0 max-w-md flex-1">
-              <label htmlFor="consulta-vin" className={WIZARD_LABEL}>
-                Número VIN
-              </label>
               <input
                 id="consulta-vin"
                 type="text"
@@ -4864,20 +4867,21 @@ function ConsultaStep({
                 }}
                 disabled={readOnly}
                 aria-describedby={clasificarVinOSerie(vin.trim()) === 'serie' ? 'consulta-vin-serie-aviso' : undefined}
-                className={`mt-1 ${inputClass} disabled:opacity-60`}
+                className={`${inputClass} disabled:opacity-60`}
                 placeholder="Ej. LZWCDAGA4SC802801"
               />
-              {clasificarVinOSerie(vin.trim()) === 'serie' && (
-                <p
-                  id="consulta-vin-serie-aviso"
-                  data-testid="consulta-vin-serie-aviso"
-                  className="mt-1 text-xs leading-tight opacity-70"
-                >
-                  Se consultará como número de serie.
-                </p>
-              )}
             </div>
-          {!readOnly && consultButton}
+            {!readOnly && consultButton}
+          </div>
+          {clasificarVinOSerie(vin.trim()) === 'serie' && (
+            <p
+              id="consulta-vin-serie-aviso"
+              data-testid="consulta-vin-serie-aviso"
+              className="mt-1 text-xs leading-tight opacity-70"
+            >
+              Se consultará como número de serie.
+            </p>
+          )}
         </div>
         ) : (
           /* Traspaso — Placa | Tipo doc | Nº documento | Consultar RUNT.
