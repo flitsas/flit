@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ComponentType } from "react";
+import { useId, useState, useSyncExternalStore, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { ChevronsRight } from "lucide-react";
 import { iconoComo, type IconoComoProps } from "@flit/ui/iconoComo";
@@ -32,18 +32,26 @@ export interface AvanceLoteFlotanteProps {
  * Va en un portal de `document.body` con z-50: dentro del scroll de la suite la barra (z-40) y las columnas
  * fijas de la grilla (z-20) lo tapaban al desplazar.
  */
+/** En el servidor es falso; en el navegador, verdadero. Así el portal no se pinta en el HTML inicial. */
+function useEnCliente(): boolean {
+  return useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+}
+
 export function AvanceLoteFlotante({ grilla, sondeando, avance, errorLectura, onReintentar }: AvanceLoteFlotanteProps) {
   const cardId = useId();
   const [minimizado, setMinimizado] = useState(false);
-  const [montado, setMontado] = useState(false);
-  useEffect(() => setMontado(true), []);
+  const enCliente = useEnCliente();
   const { texto, tono } = vistaEstadoLote(grilla.estado, grilla.estado_etiqueta);
   const { vehiculos, terminados } = grilla.avance;
   const porcentaje = vehiculos > 0 ? Math.floor(Math.min(100, (terminados / vehiculos) * 100)) : 0;
   const oculto = minimizado ? { inert: true as const, "aria-hidden": true as const } : {};
   const Icono = ICONO[tono];
 
-  if (!montado) return null;
+  if (!enCliente) return null;
 
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 top-16 z-50 flex justify-end overflow-x-clip px-4 pt-3 md:px-6">
