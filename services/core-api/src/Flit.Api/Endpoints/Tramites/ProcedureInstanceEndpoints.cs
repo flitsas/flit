@@ -1037,7 +1037,8 @@ internal static class ProcedureInstanceEndpoints
                     body.TransitOfficeId,
                     body.ProcedureTypeCode,
                     // Forzar matrícula: solo el SuperAdmin; para cualquier otro rol el flag se ignora.
-                    ForzarMatricula: body.ForzarMatricula && CompanyTenantAccess.IsSuperAdmin(http.User)),
+                    ForzarMatricula: body.ForzarMatricula && CompanyTenantAccess.IsSuperAdmin(http.User),
+                    PreviewToken: body.PreviewToken),
                 ct);
 
             return err switch
@@ -1432,7 +1433,12 @@ internal sealed record PreflightPreviewBody(
     /// Forzar matrícula — el SuperAdmin pide seguir pese al bloqueo «ya matriculado» (RUNT ACTIVO /
     /// APROBADO_FLIT). Se ignora para cualquier otro rol.
     /// </summary>
-    bool ForzarMatricula = false);
+    bool ForzarMatricula = false,
+    /// <summary>
+    /// Token que devolvió el 422 forzable anterior (extension <c>previewToken</c>). Con
+    /// <c>ForzarMatricula</c> evita repetir la consulta al proveedor. Opcional: si falta o venció se consulta de nuevo.
+    /// </summary>
+    string? PreviewToken = null);
 
 /// <summary>Body de POST /rues-preview (HU sin ADO 2026-08-11). NIT a consultar en RUES.</summary>
 internal sealed record RuesPreviewBody(string? DocumentNumber);
