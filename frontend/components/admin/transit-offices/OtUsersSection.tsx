@@ -452,8 +452,8 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-56">
           <h2 className="text-sm font-bold text-foreground">
             Usuarios
           </h2>
@@ -461,7 +461,7 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
             Invita colaboradores a este organismo de tránsito y gestiona su acceso.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* AC4 (HU #10623): "Ver eliminados" es exclusivo de SuperAdmin — ot_admin nunca lo ve. */}
           {isSuperAdmin && showingUsers && (
             <button
