@@ -721,9 +721,18 @@ public sealed class RunPreflightPreviewHandler(
 
         // El endurecimiento de `estado_vehiculo` puede haber reescrito checks del tramo del vehículo:
         // se guardan los ya reescritos para que el snapshot persistido al crear sea idéntico al visto.
+        // EXCEPCIÓN — preview forzado: el relajado de «Forzar matrícula» (fail→warn) NO se persiste. Si el
+        // snapshot llegara relajado, el preflight de CreateFromConsulta no vería el ACTIVO, no habría bloqueo
+        // forzable y nunca escribiría la marca `matricula_forzada` ni la bitácora (el trámite quedaría sin
+        // marca y la radicación lo bloquearía). Se guarda el tramo CRUDO (`vehicleChecks`, sin política ni
+        // endurecimiento ni relajado), el mismo formato que ya guarda el 422 forzable: el preflight al crear
+        // re-aplica política, endurecimiento y forzado, de modo que el estado persistido coincide con el visto.
         var vehicleKeys = vehicleChecks.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
+        var forzadoEnPreview = checks.Any(c => c.Key == RunPreflightHandler.CheckMatriculaForzada);
         var snapshot = new PreflightVehicleSnapshot(
-            checks.Where(c => vehicleKeys.Contains(c.Key)).ToList(),
+            forzadoEnPreview
+                ? vehicleChecks.ToList()
+                : checks.Where(c => vehicleKeys.Contains(c.Key)).ToList(),
             vehicleFields,
             vehicleProviders.ToList());
 

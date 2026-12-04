@@ -112,7 +112,7 @@ public sealed class RunPreflightHandler(
     private const string CheckVinMatricula = "vin_matricula";
     private static readonly JsonSerializerOptions s_jsonWeb = new(JsonSerializerDefaults.Web);
     // Forzar matrícula: check amarillo que deja visible que el bloqueo «ya matriculado» se forzó.
-    private const string CheckMatriculaForzada = "matricula_forzada";
+    internal const string CheckMatriculaForzada = "matricula_forzada";
     private const string CheckSimitOmitida = "simit_omitida";
     // HU #10970 — check de duplicidad en modo advertencia. NO está en CriterioDeCheck: no es un criterio
     // configurable de FEATURE 05, así que AplicarPoliticaDeBloqueo nunca reescribe su severidad.
