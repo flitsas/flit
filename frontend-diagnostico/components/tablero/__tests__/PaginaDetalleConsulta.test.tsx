@@ -197,6 +197,32 @@ describe("PaginaDetalleConsulta — los otros estados de carga", () => {
   });
 });
 
+describe("PaginaDetalleConsulta — departamento y secretaría del impuesto", () => {
+  it("en error muestra el departamento y la secretaría del vehículo", async () => {
+    const { pagina } = await pintarDetalle(detalle("IMPUESTO_DEPARTAMENTAL", {
+      estado: "ERROR",
+      tipo_error: "TIMEOUT",
+      resultado: null,
+      departamento: "Antioquia",
+      secretaria: "Secretaría de Tránsito de Prueba",
+    }));
+    const a = auditoria(pagina);
+    expect(within(a).getByText("Departamento").nextElementSibling).toHaveTextContent("Antioquia");
+    expect(within(a).getByText("Secretaría").nextElementSibling).toHaveTextContent("Secretaría de Tránsito de Prueba");
+  });
+
+  it("sin dato muestra raya, y las demás fuentes no muestran esos campos", async () => {
+    const { pagina } = await pintarDetalle(detalle("IMPUESTO_DEPARTAMENTAL", { estado: "ERROR", tipo_error: "TIMEOUT", resultado: null }));
+    const a = auditoria(pagina);
+    expect(within(a).getByText("Departamento").nextElementSibling).toHaveTextContent("—");
+    expect(within(a).getByText("Secretaría").nextElementSibling).toHaveTextContent("—");
+
+    const runt = await pintarDetalle(runtVehiculo());
+    expect(within(auditoria(runt.pagina)).queryByText("Departamento")).not.toBeInTheDocument();
+    expect(within(auditoria(runt.pagina)).queryByText("Secretaría")).not.toBeInTheDocument();
+  });
+});
+
 describe("PaginaDetalleConsulta — HU #14087 AC7: auditoría de consulta (se queda)", () => {
   it("fecha y hora de la consulta en hora de Colombia y el estado con el mismo chip de la tabla", async () => {
     const { pagina } = await abrir("SIMIT_VEHICULO", simitVehiculo());

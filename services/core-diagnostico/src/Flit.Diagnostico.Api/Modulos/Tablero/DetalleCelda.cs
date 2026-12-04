@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Flit.Diagnostico.Api.Modulos.Catalogos;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Vehiculos;
+using Flit.Diagnostico.Domain.Catalogos;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Persistence.Configuraciones;
 using Flit.Diagnostico.Api.Plataforma;
@@ -60,10 +62,12 @@ internal sealed partial class DetalleCelda(
             .SingleOrDefaultAsync(ct).ConfigureAwait(false)
             ?? throw ReglaException.NoEncontrado("La celda");
         // HU #14087: la página del detalle en pestaña nueva se titula con la placa (o el VIN) y el nombre del lote.
-        var identificador = await db.Set<VehiculoDiagnostico>().AsNoTracking()
+        // El organismo y el código de departamento sirven solo al detalle del impuesto (secretaría y departamento).
+        var vehiculo = await db.Set<VehiculoDiagnostico>().AsNoTracking()
             .Where(v => v.Id == vehiculoId && v.DiagnosticoId == id)
-            .Select(v => v.Placa ?? v.Vin ?? v.IdentificadorNorm)
+            .Select(v => new { Identificador = v.Placa ?? v.Vin ?? v.IdentificadorNorm, v.OrganismoNombre, v.DepartamentoCodigo })
             .SingleAsync(ct).ConfigureAwait(false);
+        var identificador = vehiculo.Identificador;
 
         var conDato = celda.Estado is EstadoCelda.Completado or EstadoCelda.Error;
         IReadOnlyList<PersonaDetalleDto>? personas = null;
@@ -123,11 +127,39 @@ internal sealed partial class DetalleCelda(
             advertencias = ProyectarAdvertencias(ResultadoImpuestoDetalle.LeerAdvertencias(origenAdvertencias));
         }
 
+        string? secretaria = null;
+        string? departamento = null;
+        if (codigo == Fuente.ImpuestoDepartamental)
+        {
+            secretaria = Texto(vehiculo.OrganismoNombre);
+            departamento = await NombreDepartamentoAsync(secretaria, vehiculo.DepartamentoCodigo, ct).ConfigureAwait(false);
+        }
+
         return new DetalleCeldaDto(
             celda.Id, vehiculoId, CodigosDeEnum.Codigo(codigo), CodigosDeEnum.Codigo(celda.Estado),
             celda.MotivoNa is { } motivo ? CodigosDeEnum.Codigo(motivo) : null, celda.TipoError, celda.DatoObtenidoEn, celda.Reutilizada,
             resultado, personas, respuestaFuente, identificador, cabecera.Nombre, respuestaProveedor, datoParcial,
-            AuditoriaConsultaCliente.Desde(intentos), advertencias);
+            AuditoriaConsultaCliente.Desde(intentos), advertencias, secretaria, departamento);
+    }
+
+    /// <summary>Nombre del departamento del organismo, o null si el RUNT no dejó organismo o el catálogo no lo reconoce.</summary>
+    private async Task<string?> NombreDepartamentoAsync(string? organismo, string? departamentoCodigo, CancellationToken ct)
+    {
+        var nombre = NombreNormalizado.Normalizar(organismo);
+        var codigo = departamentoCodigo?.Trim();
+        if (nombre.Length == 0 || string.IsNullOrEmpty(codigo))
+            return null;
+        var departamento = await db.Set<Organismo>().AsNoTracking()
+            .Where(o => o.NombreNorm == nombre && o.DepartamentoCodigo == codigo)
+            .Select(o => o.DepartamentoNombre)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        return Texto(departamento);
+    }
+
+    private static string? Texto(string? valor)
+    {
+        var limpio = valor?.Trim();
+        return string.IsNullOrEmpty(limpio) ? null : limpio;
     }
 
     private static IReadOnlyList<AdvertenciaImpuestoDetalleDto>? ProyectarAdvertencias(IReadOnlyList<AdvertenciaImpuestoLeida>? leidas)

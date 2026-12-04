@@ -170,6 +170,12 @@ function TablaPersonas({ personas }: { personas: PersonaDetalle[] }) {
   );
 }
 
+/** Texto de departamento o secretaría; el vacío se muestra como raya. */
+function textoUbicacion(valor: string | null | undefined) {
+  const limpio = valor?.trim();
+  return limpio ? limpio : "—";
+}
+
 /** «Auditoría de consulta»: fecha y hora en Colombia (la del dato original si es reutilizada) y estado; por persona, su tabla. */
 function Auditoria({ detalle }: { detalle: Detalle }) {
   return (
@@ -195,6 +201,18 @@ function Auditoria({ detalle }: { detalle: Detalle }) {
           </dd>
         </div>
       </dl>
+      {detalle.fuente === "IMPUESTO_DEPARTAMENTAL" && (
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <dt className={ROTULO_CLS}>Departamento</dt>
+            <dd className="text-sm font-medium text-flit-primary">{textoUbicacion(detalle.departamento)}</dd>
+          </div>
+          <div className="flex flex-col gap-1">
+            <dt className={ROTULO_CLS}>Secretaría</dt>
+            <dd className="text-sm font-medium text-flit-primary">{textoUbicacion(detalle.secretaria)}</dd>
+          </div>
+        </dl>
+      )}
       {detalle.auditoria && <AuditoriaIntentos fuente={nombreFuente(detalle.fuente)} auditoria={detalle.auditoria} />}
       {detalle.personas && detalle.personas.length > 0 && <TablaPersonas personas={detalle.personas} />}
     </Seccion>
