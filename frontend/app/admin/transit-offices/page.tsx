@@ -113,7 +113,7 @@ function AdminTransitOfficesPageInner() {
         Volver al inicio
       </button>
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="w-full min-w-0">
         <ModuleTitle
           title="Administración de organismos de tránsito"
           subtitle="Selecciona un OT para configurar trámites, integraciones, reglas y documentos. Activa un organismo desde la fila del catálogo."

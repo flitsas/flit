@@ -145,9 +145,9 @@ export function TipoTramiteFiltro({
   onChange: (seleccion: SeleccionTipoTramite) => void;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-semibold">
+    <label className="flex min-w-0 max-w-full flex-col gap-1 text-xs font-semibold">
       Tipo de trámite
-      <TipoTramiteSelect grupos={grupos} value={value} onChange={onChange} className={FIELD_CLS} />
+      <TipoTramiteSelect grupos={grupos} value={value} onChange={onChange} className={`${FIELD_CLS} w-full min-w-0 max-w-full`} />
     </label>
   );
 }
@@ -162,13 +162,13 @@ export function EmpresaSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-semibold">
+    <label className="flex min-w-0 max-w-full flex-col gap-1 text-xs font-semibold">
       Empresa
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={companies.length === 0}
-        className={FIELD_CLS}
+        className={`${FIELD_CLS} w-full min-w-0 max-w-full`}
         aria-label="Filtrar por empresa"
       >
         <option value="">Todas las empresas</option>
