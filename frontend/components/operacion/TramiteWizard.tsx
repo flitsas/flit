@@ -151,8 +151,9 @@ import {
 } from '@/lib/tramites/plate-digit-preference';
 import { grupoPlacaPideDigito, resolverGrupoPlaca } from '@/lib/tramites/plate-format';
 import {
-  sanitizeVin,
-  validateVin,
+  sanitizeVinOSerie,
+  validateVinOSerie,
+  clasificarVinOSerie,
   sanitizePlate,
   validatePlate,
   sanitizeDocNumber,
@@ -4022,7 +4023,7 @@ function ConsultaStep({
     // Validación de formato antes de gastar una consulta al RUNT: dato del tipo equivocado, no un
     // bloqueo de negocio — se avisa en warning (ámbar), el gestor lo corrige y reintenta.
     const formatError = isVin
-      ? validateVin(vin.trim())
+      ? validateVinOSerie(vin.trim())
       : (validatePlate(plate.trim()) ?? validateDocNumber(ownerDocNumber.trim(), tipoUi));
     if (formatError) {
       setErrorTone('warning');
@@ -4854,16 +4855,26 @@ function ConsultaStep({
                 type="text"
                 value={vin}
                 onChange={(e) => {
-                  setVin(sanitizeVin(e.target.value));
+                  setVin(sanitizeVinOSerie(e.target.value));
                   invalidatePreview();
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void handleRun();
                 }}
                 disabled={readOnly}
+                aria-describedby={clasificarVinOSerie(vin.trim()) === 'serie' ? 'consulta-vin-serie-aviso' : undefined}
                 className={`mt-1 ${inputClass} disabled:opacity-60`}
                 placeholder="Ej. LZWCDAGA4SC802801"
               />
+              {clasificarVinOSerie(vin.trim()) === 'serie' && (
+                <p
+                  id="consulta-vin-serie-aviso"
+                  data-testid="consulta-vin-serie-aviso"
+                  className="mt-1 text-xs leading-tight opacity-70"
+                >
+                  Se consultará como número de serie.
+                </p>
+              )}
             </div>
           {!readOnly && consultButton}
         </div>
