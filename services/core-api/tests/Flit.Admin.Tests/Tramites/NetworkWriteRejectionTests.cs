@@ -128,6 +128,8 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
     private static readonly (string Method, string Route)[] RutasSoloSuperAdmin =
     [
         ("POST", "/api/v1/admin/tramites/{id}/mandato/regenerar"),
+        // Forzar matrícula (Épica #14898): el endpoint responde 403 FORZAR_MATRICULA_SOLO_SUPERADMIN a quien no es SuperAdmin.
+        ("POST", "/api/v1/tramites/instances/{id}/forzar-matricula"),
     ];
 
     public static TheoryData<string, string> SuperAdminRoutes()
