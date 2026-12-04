@@ -69,7 +69,18 @@ public sealed record ProcedureSyncComprador(
 
 public sealed record ProcedureSyncFactura(Guid AdjuntoId, string? NombreArchivo, DateTimeOffset CargadaEn);
 
-public sealed record ProcedureSyncCompania(Guid TenantId, string? Nit, string? Nombre);
+/// <summary>
+/// Compañía que radicó el trámite. v3.5 (HU #14836): <see cref="Tipo"/> es su <c>tenant_type</c> y
+/// <see cref="ParentTenantId"/> / <see cref="ParentNit"/> el padre VIGENTE (<c>identity.tenants.parent_tenant_id</c>),
+/// <c>null</c> si no tiene. No son datos personales: el enmascarado no los toca.
+/// </summary>
+public sealed record ProcedureSyncCompania(
+    Guid TenantId,
+    string? Nit,
+    string? Nombre,
+    string? Tipo = null,
+    Guid? ParentTenantId = null,
+    string? ParentNit = null);
 
 /// <summary>Ítem armado y su posición en el feed, para que el endpoint avance el cursor (HU #13081).</summary>
 public sealed record ProcedureSyncEntry(ProcedureSyncPosition Position, ProcedureSyncItem Item);
@@ -117,7 +128,10 @@ public sealed record ProcedureSyncRow(
     string? TenantTaxId,
     string? TenantLegalName,
     string? ManagerName = null,
-    string? ManagerEmail = null);
+    string? ManagerEmail = null,
+    string? TenantType = null,
+    Guid? ParentTenantId = null,
+    string? ParentTaxId = null);
 
 public sealed record ProcedureSyncActorRow(
     int Ordinal,
