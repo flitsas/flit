@@ -58,7 +58,14 @@ public sealed record CreateFromConsultaRequest(
     /// <see cref="Modalidad"/>: es el único dato con el que se puede crear un trámite de la familia
     /// OTROS, que por modalidad caía siempre en matrícula inicial.
     /// </summary>
-    string? ProcedureTypeCode = null);
+    string? ProcedureTypeCode = null,
+    /// <summary>
+    /// Forzar matrícula — el Admin FLIT (SuperAdmin) pide crear el trámite pese al bloqueo «ya
+    /// matriculado». El ENDPOINT lo habilita (solo lo pone en <c>true</c> si el llamador es SuperAdmin);
+    /// aquí se traduce en la marca y la bitácora del trámite recién creado, y solo si de verdad había un
+    /// bloqueo forzable. Fuera de Matrícula Inicial se ignora.
+    /// </summary>
+    bool ForzarMatricula = false);
 
 public sealed record CreateFromConsultaResult(
     ProcedureInstanceSummary Instance,
@@ -159,7 +166,11 @@ public sealed class CreateProcedureInstanceFromConsultaHandler(
         // el que el RUNT reporta y lo que envíe el cliente se ignora; sin placa (Ruta Larga) lo elige el
         // gestor, como siempre. Sin token (expirado / otra instancia) no hay forma de saber la ruta antes
         // de crear: se exige la secretaría como hasta ahora y el preflight de abajo consulta de nuevo.
-        var precomputed = previewStore.TryTake(request.TenantId, request.PreviewToken);
+        // En entrada por VIN el token solo se consume con el VIN normalizado con el que se guardó (así un
+        // token de otro vehículo no se entrega ni se consume: cae a consulta fresca). Por placa el preview
+        // se guarda sin llave, así que tampoco se pide una.
+        var precomputed = previewStore.TryTake(
+            request.TenantId, request.PreviewToken, entraPorVin ? VinNormalizer.Normalize(vin) : null);
         var rutaCorta = esMatricula && precomputed is not null
             && !string.IsNullOrWhiteSpace(RunPreflightPreviewHandler.PlacaDe(precomputed.HydratedFields));
 
@@ -321,7 +332,15 @@ public sealed class CreateProcedureInstanceFromConsultaHandler(
         // atributos del vehículo, fija el OT en traspaso y persiste el snapshot, sin segunda llamada al
         // proveedor externo (la consulta se consumió arriba; sin token consulta de nuevo).
         var (preflight, preflightError, existingId, vehicleState) =
-            await preflightHandler.HandleAsync(summary.Id, request.TenantId, precomputed, ct);
+            await preflightHandler.HandleAsync(
+                summary.Id,
+                request.TenantId,
+                precomputed,
+                // Forzar matrícula: solo en matrícula inicial; la marca y la bitácora las escribe el preflight.
+                esMatricula && request.ForzarMatricula
+                    ? new PreflightRunOptions(ForzarMatricula: true, ForzadoPorUserId: request.CreatedByUserId)
+                    : null,
+                ct);
 
         // El tipo de servicio elegido por el operador se escribe DESPUÉS del preflight, a propósito.
         //
