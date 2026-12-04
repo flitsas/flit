@@ -58,7 +58,14 @@ public sealed record CreateFromConsultaRequest(
     /// <see cref="Modalidad"/>: es el único dato con el que se puede crear un trámite de la familia
     /// OTROS, que por modalidad caía siempre en matrícula inicial.
     /// </summary>
-    string? ProcedureTypeCode = null);
+    string? ProcedureTypeCode = null,
+    /// <summary>
+    /// Forzar matrícula — el Admin FLIT (SuperAdmin) pide crear el trámite pese al bloqueo «ya
+    /// matriculado». El ENDPOINT lo habilita (solo lo pone en <c>true</c> si el llamador es SuperAdmin);
+    /// aquí se traduce en la marca y la bitácora del trámite recién creado, y solo si de verdad había un
+    /// bloqueo forzable. Fuera de Matrícula Inicial se ignora.
+    /// </summary>
+    bool ForzarMatricula = false);
 
 public sealed record CreateFromConsultaResult(
     ProcedureInstanceSummary Instance,
@@ -321,7 +328,15 @@ public sealed class CreateProcedureInstanceFromConsultaHandler(
         // atributos del vehículo, fija el OT en traspaso y persiste el snapshot, sin segunda llamada al
         // proveedor externo (la consulta se consumió arriba; sin token consulta de nuevo).
         var (preflight, preflightError, existingId, vehicleState) =
-            await preflightHandler.HandleAsync(summary.Id, request.TenantId, precomputed, ct);
+            await preflightHandler.HandleAsync(
+                summary.Id,
+                request.TenantId,
+                precomputed,
+                // Forzar matrícula: solo en matrícula inicial; la marca y la bitácora las escribe el preflight.
+                esMatricula && request.ForzarMatricula
+                    ? new PreflightRunOptions(ForzarMatricula: true, ForzadoPorUserId: request.CreatedByUserId)
+                    : null,
+                ct);
 
         // El tipo de servicio elegido por el operador se escribe DESPUÉS del preflight, a propósito.
         //

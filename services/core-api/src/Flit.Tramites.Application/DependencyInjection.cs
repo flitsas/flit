@@ -138,6 +138,7 @@ public static class DependencyInjection
         services.AddScoped<PutCommercialHandler>();
         services.AddScoped<UseCases.Avaluos.GetSuggestedCommercialValueHandler>();
         services.AddScoped<RunPreflightHandler>();
+        services.AddScoped<ForzarMatriculaHandler>(); // Forzar matrícula (SuperAdmin)
         services.AddScoped<GetPreflightHandler>();
 
         // CF-02 (HU #10879/#10883) — consulta del paso 1 sin trámite creado y creación al avanzar al
