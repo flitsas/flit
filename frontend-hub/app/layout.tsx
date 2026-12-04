@@ -29,7 +29,7 @@ const barlowCondensed = localFont({
 // La marca sale del host de la petición (Marca Blanca, ADR-0060 §D5): en un host FLIT no se llama a nadie; en el
 // dominio de una red, título, favicon y colores son los de la red. Se resuelve en el servidor, sin destello.
 export async function generateMetadata(): Promise<Metadata> {
-  if (await isNetworkMaintenance()) return { title: "FLIT · Mantenimiento" };
+  if (await isNetworkMaintenance()) return { title: "Estamos en mantenimiento" };
   const brand = await resolveFreshBrand();
   return {
     title: brand.platformName,

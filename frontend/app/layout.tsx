@@ -39,7 +39,7 @@ const jetbrainsMono = localFont({
 // esta metadata sale IDÉNTICA a la de siempre (title "FLIT 2.0", sin `icons`: `brand.logoUrl` es
 // `null`). En un dominio de red, el título y el favicon pasan a ser los de la marca resuelta.
 export async function generateMetadata(): Promise<Metadata> {
-  if (await isNetworkMaintenance()) return { title: "FLIT · Mantenimiento" };
+  if (await isNetworkMaintenance()) return { title: "Estamos en mantenimiento" };
   const brand = await resolveBrand();
   return {
     title: brand.platformName,
