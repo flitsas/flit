@@ -254,12 +254,12 @@ describe("ListadoDiagnosticos — paginación estándar 10/20/30/50 (HU #13916)"
 });
 
 describe("ListadoDiagnosticos — AC5 (negativo): sin resultados con filtros vs compañía sin diagnósticos", () => {
-  it("con filtros y sin resultados: «Ningún diagnóstico coincide» anunciado (role status) con «Limpiar filtros», no el vacío de compañía", async () => {
+  it("con filtros y sin resultados: «No hay diagnósticos con estos filtros» anunciado (role status) con «Limpiar filtros», no el vacío de compañía", async () => {
     h.params = new URLSearchParams("estado=COMPLETADO&nombre=zzz");
     const fetchMock = simularApi({ "GET /diagnosticos": () => Response.json(lista([])) });
     render(<ListadoDiagnosticos />);
-    expect(await screen.findByText("Ningún diagnóstico coincide")).toBeInTheDocument();
-    expect(screen.getByText("Ningún diagnóstico coincide").closest('[role="status"]')).not.toBeNull();
+    expect(await screen.findByText("No hay diagnósticos con estos filtros")).toBeInTheDocument();
+    expect(screen.getByText("No hay diagnósticos con estos filtros").closest('[role="status"]')).not.toBeNull();
     expect(screen.queryByText("Aún no tienes diagnósticos")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
@@ -273,7 +273,7 @@ describe("ListadoDiagnosticos — AC5 (negativo): sin resultados con filtros vs 
     simularApi({ "GET /diagnosticos": () => Response.json(lista([])) });
     render(<ListadoDiagnosticos />);
     expect(await screen.findByText("Aún no tienes diagnósticos")).toBeInTheDocument();
-    expect(screen.queryByText("Ningún diagnóstico coincide")).toBeNull();
+    expect(screen.queryByText("No hay diagnósticos con estos filtros")).toBeNull();
     expect(screen.queryByRole("button", { name: "Limpiar filtros" })).toBeNull();
   });
 });

@@ -71,7 +71,7 @@ public sealed class Hu14813NombreYColumnasTests
         {
             ("Flota octubre", "Flota octubre.xlsx"),
             ("Camión ñandú 2026", "Camión ñandú 2026.xlsx"),
-            ("Flota/Norte: 2026?", "Flota Norte 2026.xlsx"),
+            ("Flota/Norte: 2026?", "Flota-Norte 2026.xlsx"),
             ("a\\b*c\"d<e>f|g", "a b c d e f g.xlsx"),
             ("CON", "diagnostico-CON.xlsx"),
             ("lpt1", "diagnostico-lpt1.xlsx"),

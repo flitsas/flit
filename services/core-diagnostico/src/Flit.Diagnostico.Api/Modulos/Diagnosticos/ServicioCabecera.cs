@@ -5,6 +5,7 @@ using Flit.Diagnostico.Api.Persistence.Configuraciones;
 using Flit.Diagnostico.Api.Plataforma;
 using Flit.Diagnostico.Domain.Catalogos;
 using Flit.Diagnostico.Domain.Consultas;
+using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Domain.Diagnosticos;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,6 +23,7 @@ public sealed class ServicioCabecera(
     DiagnosticoDb db, UsuarioActual usuario, ICatalogoTiposTramite catalogo, Consultas.FuentesDisponibles disponibilidad, TimeProvider reloj)
 {
     public const string CodigoNoEditable = "DIAGNOSTICO_NO_EDITABLE";
+    public const string CodigoNoDescartable = "DIAGNOSTICO_NO_DESCARTABLE";
     public const string CampoModo = "modo";
 
     private readonly ValidadorCabecera _validador = new(catalogo, disponibilidad.Disponible);
@@ -95,6 +97,27 @@ public sealed class ServicioCabecera(
             throw NoEditable();
 
         return await Buscar(id).AsNoTracking().SingleAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Quita un lote que sigue en CREADO y no tiene vehículos (la validación de un archivo que no se puede lanzar no deja
+    /// cabecera en el listado). 404 si no existe o es de otra compañía. 409 <see cref="CodigoNoDescartable"/> si ya se
+    /// lanzó o ya tiene vehículos. Borra el historial de la creación y la cabecera en un solo guardado.
+    /// </summary>
+    public async Task DescartarAsync(Guid id, CancellationToken ct)
+    {
+        usuario.EmpresaPropia();
+        _ = Autor();
+        var cabecera = await Buscar(id).SingleOrDefaultAsync(ct).ConfigureAwait(false)
+            ?? throw ReglaException.NoEncontrado("El diagnóstico");
+        if (cabecera.Estado != EstadoDiagnostico.Creado
+            || await db.Set<VehiculoDiagnostico>().AnyAsync(v => v.DiagnosticoId == id, ct).ConfigureAwait(false))
+            throw ReglaException.Conflicto(CodigoNoDescartable, "Solo se puede quitar un diagnóstico que no se ha lanzado y no tiene vehículos.");
+
+        var historial = await db.Set<HistorialEstadoDiagnostico>().Where(h => h.DiagnosticoId == id).ToListAsync(ct).ConfigureAwait(false);
+        db.RemoveRange(historial);
+        db.Remove(cabecera);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     private IQueryable<CabeceraDiagnostico> Buscar(Guid id) => db.Set<CabeceraDiagnostico>().Where(c => c.Id == id);

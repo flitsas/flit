@@ -332,7 +332,7 @@ describe("GrillaBackoffice — HU #14584 §6.4 (A6.6): Dictamen y Auditoría en 
     await tabla();
     expect(screen.getByLabelText("Buscar por placa o VIN")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Fuente" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Estado" })).toBeDisabled();
+    expect(screen.queryByRole("combobox", { name: "Estado" })).toBeNull();
     expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeDisabled();
   });
 
