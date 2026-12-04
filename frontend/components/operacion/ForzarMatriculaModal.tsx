@@ -8,9 +8,21 @@ import { resolveNuevoTramiteCode } from '@/lib/tramites/nuevo-tramite-resolver';
 import { WizardModal } from './WizardModal';
 
 /**
- * Paridad FLIT 1 — aviso al Admin FLIT cuando el vehículo ya figura matriculado. Solo se monta si el
- * backend marcó el bloqueo como forzable (`canForce`); para cualquier otro rol queda el banner de
- * bloqueo de siempre. Ofrece tres salidas: ir a un traspaso nuevo, forzar la matrícula o cancelar.
+ * El bloqueo es de "ya matriculado" (RUNT ACTIVO o matrícula APROBADA en FLIT) o es forzable. Para
+ * DESCONOCIDO (RUNT sin dato) y organismo no habilitado se mantiene el banner de siempre.
+ */
+export function esVehiculoYaMatriculado(block: VehicleStateBlockInfo): boolean {
+  return (
+    block.canForce === true ||
+    block.vehicleStatus === 'ACTIVO' ||
+    block.vehicleStatus === 'APROBADO_FLIT'
+  );
+}
+
+/**
+ * Paridad FLIT 1 — aviso cuando el vehículo ya figura matriculado. Todos los roles ven el modal con
+ * «Ir a traspaso»; «Forzar matrícula» solo aparece si el backend marcó el bloqueo como forzable
+ * (`canForce`, Admin FLIT). Cancelar deja el bloqueo de siempre visible.
  */
 export function ForzarMatriculaModal({
   block,
@@ -30,12 +42,14 @@ export function ForzarMatriculaModal({
 }) {
   const fecha = block.registrationDate ? formatDateOnly(block.registrationDate) : '';
   const organismo = block.transitOfficeName?.trim() ?? '';
+  const puedeForzar = block.canForce === true;
   return (
     <WizardModal title="Vehículo ya matriculado" onClose={busy ? () => {} : onCancel}>
       <div className="space-y-4" aria-busy={busy}>
         <InlineAlert tone="warning">
-          Este vehículo ya cuenta con una matrícula registrada. Puedes iniciar un traspaso o, si
-          corresponde, forzar la matrícula.
+          {puedeForzar
+            ? 'Este vehículo ya cuenta con una matrícula registrada. Puedes iniciar un traspaso o, si corresponde, forzar la matrícula.'
+            : 'Este vehículo ya cuenta con una matrícula registrada. Para continuar, inicia un traspaso.'}
         </InlineAlert>
 
         {(organismo || fecha) && (
@@ -73,18 +87,24 @@ export function ForzarMatriculaModal({
               type="button"
               onClick={onTraspaso}
               disabled={busy}
-              className={buttonClass({ variant: 'secondary', size: 'sm', className: 'whitespace-nowrap' })}
+              className={buttonClass({
+                variant: puedeForzar ? 'secondary' : 'primary',
+                size: 'sm',
+                className: 'whitespace-nowrap',
+              })}
             >
               Ir a traspaso
             </button>
-            <button
-              type="button"
-              onClick={onForzar}
-              disabled={busy}
-              className={buttonClass({ variant: 'primary', size: 'sm', className: 'whitespace-nowrap' })}
-            >
-              {busy ? 'Procesando…' : 'Forzar matrícula'}
-            </button>
+            {puedeForzar && (
+              <button
+                type="button"
+                onClick={onForzar}
+                disabled={busy}
+                className={buttonClass({ variant: 'primary', size: 'sm', className: 'whitespace-nowrap' })}
+              >
+                {busy ? 'Procesando…' : 'Forzar matrícula'}
+              </button>
+            )}
           </div>
         </div>
       </div>
