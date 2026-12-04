@@ -30,7 +30,22 @@ public sealed record VehicleStateBlock(
     /// Dato que el mensaje al gestor necesita nombrar (Epic #12550): el organismo que el RUNT reporta
     /// para el vehículo cuando la compañía no lo tiene habilitado. <c>null</c> en los bloqueos CF-03.
     /// </summary>
-    string? Detalle = null);
+    string? Detalle = null,
+    /// <summary>
+    /// Organismo de tránsito ante el que el vehículo YA figura matriculado (el que reporta el RUNT o, con
+    /// fuente FLIT, la secretaría del trámite aprobado). Es lo que muestra el modal de «Forzar matrícula».
+    /// <c>null</c> si la fuente no lo trae.
+    /// </summary>
+    string? TransitOfficeName = null,
+    /// <summary>Fecha de matrícula/registro tal como la reporta la fuente (texto, formato de la fuente). <c>null</c> si no la trae.</summary>
+    string? RegistrationDate = null)
+{
+    /// <summary>
+    /// El bloqueo es de «ya matriculado» y por tanto un SuperAdmin puede forzarlo
+    /// (<see cref="MatriculaForzada.EsForzable"/>). No depende de quién llama: eso lo decide el endpoint.
+    /// </summary>
+    public bool Forzable => MatriculaForzada.EsForzable(VehicleStatus);
+}
 
 /// <summary>
 /// CF-03 (HU #10877) — constantes del gate de precondición registral: un trámite no puede iniciarse

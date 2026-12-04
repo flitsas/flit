@@ -545,7 +545,7 @@ internal static class ProcedureInstanceEndpoints
                 PatchFieldValuesHandler.ComplementoNoAdmitidoError => Results.Problem(statusCode: 409, title: PatchFieldValuesHandler.ComplementoNoAdmitidoError, detail: "Este tipo de trámite no admite declarar otra transformación del vehículo: radica un trámite aparte para ese cambio."),
                 "unknown_field" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "field_key no corresponde a ningún campo del tipo de trámite."),
                 // Bug #13194 — soat_estado/soat_vencimiento los escribe el sistema (RUNT u OCR del PDF).
-                PatchFieldValuesHandler.ClaveDeSistemaError => Results.Problem(statusCode: 400, title: PatchFieldValuesHandler.ClaveDeSistemaError, detail: "El estado y el vencimiento del SOAT los registra el sistema: valida el SOAT ante el RUNT o carga el PDF."),
+                PatchFieldValuesHandler.ClaveDeSistemaError => Results.Problem(statusCode: 400, title: PatchFieldValuesHandler.ClaveDeSistemaError, detail: "Ese dato lo registra el sistema (estado y vencimiento del SOAT: valida el SOAT ante el RUNT o carga el PDF; matrícula forzada: solo el Admin FLIT con la acción de forzar)."),
                 _ => Results.Ok(result)
             };
         }).WithName("PatchProcedureInstanceFieldValues");
@@ -748,7 +748,8 @@ internal static class ProcedureInstanceEndpoints
                 // CF-03 (HU #10877) — precondición registral "vehículo ya matriculado" (doble fuente
                 // RUNT/FLIT), SEGUNDO momento (el estado pudo cambiar desde el preflight). Bloqueo DURO
                 // no subsanable.
-                VehicleStatePolicy.ErrorCode => Results.Problem(statusCode: 422, title: VehicleStatePolicy.ErrorCode, detail: "El vehículo ya se encuentra matriculado: no es válido para este tipo de trámite."),
+                VehicleStatePolicy.ErrorCode => VehicleStateProblem.Crear(
+                    VehicleStateProblem.RadicacionAprobadoFlit, CompanyTenantAccess.IsSuperAdmin(http.User)),
                 // Precondición del cambio de carrocería, SEGUNDO momento: cierra la puerta de atrás de
                 // un borrador abierto antes de que la guarda del paso 1 existiera.
                 VehicleBodyTypePolicy.ErrorCode => Results.Problem(statusCode: 422, title: VehicleBodyTypePolicy.ErrorCode, detail: "El vehículo no tiene carrocería registrada en el RUNT: no es posible radicar un cambio de carrocería."),
@@ -1034,7 +1035,9 @@ internal static class ProcedureInstanceEndpoints
                     body.OwnerDocumentType,
                     body.OwnerDocumentNumber,
                     body.TransitOfficeId,
-                    body.ProcedureTypeCode),
+                    body.ProcedureTypeCode,
+                    // Forzar matrícula: solo el SuperAdmin; para cualquier otro rol el flag se ignora.
+                    ForzarMatricula: body.ForzarMatricula && CompanyTenantAccess.IsSuperAdmin(http.User)),
                 ct);
 
             return err switch
@@ -1069,15 +1072,9 @@ internal static class ProcedureInstanceEndpoints
                         ["transitOfficeName"] = vehicleState?.Detalle,
                         ["vehicleStatus"] = vehicleState?.VehicleStatus,
                     }),
-                VehicleStatePolicy.ErrorCode => Results.Problem(
-                    statusCode: 422,
-                    title: VehicleStatePolicy.ErrorCode,
-                    detail: "El vehículo ya se encuentra matriculado: no es válido para este tipo de trámite.",
-                    extensions: new Dictionary<string, object?>
-                    {
-                        ["vehicleStatus"] = vehicleState?.VehicleStatus,
-                        ["procedureType"] = vehicleState?.ProcedureType,
-                    }),
+                // Forzar matrícula: el 422 agrega canForce/transitOfficeName/registrationDate.
+                VehicleStatePolicy.ErrorCode => VehicleStateProblem.Crear(
+                    vehicleState, CompanyTenantAccess.IsSuperAdmin(http.User)),
                 // El vehículo no tiene carrocería que cambiar. Se avisa aquí —con el trámite todavía
                 // sin crear— para que el gestor pueda escoger otro tipo sin arrastrar un expediente.
                 VehicleBodyTypePolicy.ErrorCode => Results.Problem(
@@ -1152,7 +1149,9 @@ internal static class ProcedureInstanceEndpoints
                     body.TipoServicioCode,
                     body.EmpresaVinculadoraNit,
                     body.EmpresaVinculadoraRazonSocial,
-                    body.ProcedureTypeCode),
+                    body.ProcedureTypeCode,
+                    // Forzar matrícula: solo el SuperAdmin; para cualquier otro rol el flag se ignora.
+                    ForzarMatricula: body.ForzarMatricula && CompanyTenantAccess.IsSuperAdmin(http.User)),
                 ct);
 
             return err switch
@@ -1202,15 +1201,9 @@ internal static class ProcedureInstanceEndpoints
                         ["transitOfficeName"] = vehicleState?.Detalle,
                         ["vehicleStatus"] = vehicleState?.VehicleStatus,
                     }),
-                VehicleStatePolicy.ErrorCode => Results.Problem(
-                    statusCode: 422,
-                    title: VehicleStatePolicy.ErrorCode,
-                    detail: "El vehículo ya se encuentra matriculado: no es válido para este tipo de trámite.",
-                    extensions: new Dictionary<string, object?>
-                    {
-                        ["vehicleStatus"] = vehicleState?.VehicleStatus,
-                        ["procedureType"] = vehicleState?.ProcedureType,
-                    }),
+                // Forzar matrícula: el 422 agrega canForce/transitOfficeName/registrationDate.
+                VehicleStatePolicy.ErrorCode => VehicleStateProblem.Crear(
+                    vehicleState, CompanyTenantAccess.IsSuperAdmin(http.User)),
                 null => Results.Created($"/api/v1/tramites/instances/{result!.Instance.Id}", result),
                 _ => Results.Problem(statusCode: 409, title: "Conflict", detail: "No se pudo crear el trámite."),
             };
@@ -1434,7 +1427,12 @@ internal sealed record PreflightPreviewBody(
     /// <summary>HU #11199 — secretaría del paso 1; obligatoria en matrícula inicial.</summary>
     Guid? TransitOfficeId,
     /// <summary>ADR-0050 — `code` del tipo elegido; decide qué identificador exige la consulta.</summary>
-    string? ProcedureTypeCode = null);
+    string? ProcedureTypeCode = null,
+    /// <summary>
+    /// Forzar matrícula — el SuperAdmin pide seguir pese al bloqueo «ya matriculado» (RUNT ACTIVO /
+    /// APROBADO_FLIT). Se ignora para cualquier otro rol.
+    /// </summary>
+    bool ForzarMatricula = false);
 
 /// <summary>Body de POST /rues-preview (HU sin ADO 2026-08-11). NIT a consultar en RUES.</summary>
 internal sealed record RuesPreviewBody(string? DocumentNumber);
@@ -1470,7 +1468,12 @@ internal sealed record CreateFromConsultaBody(
     /// </summary>
     string? ProcedureTypeCode = null,
     string? EmpresaVinculadoraNit = null,
-    string? EmpresaVinculadoraRazonSocial = null);
+    string? EmpresaVinculadoraRazonSocial = null,
+    /// <summary>
+    /// Forzar matrícula — el SuperAdmin crea el trámite pese al bloqueo «ya matriculado» (RUNT ACTIVO /
+    /// APROBADO_FLIT); deja la marca y la bitácora del trámite. Se ignora para cualquier otro rol.
+    /// </summary>
+    bool ForzarMatricula = false);
 
 /// <summary>
 /// Cuerpo de <c>POST /instances/search</c> y <c>POST /instances/estado-counts</c> (HU #12106).
