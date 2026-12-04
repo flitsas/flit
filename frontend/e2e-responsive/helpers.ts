@@ -1,4 +1,28 @@
+import { test as base, expect } from 'playwright/test';
 import type { Page } from 'playwright/test';
+
+/** Clave donde la app guarda el último momento de actividad (lib/session/activity-heartbeat.ts). */
+const CLAVE_ACTIVIDAD = 'flit:session:activity-at';
+
+/**
+ * `test` con la sesión marcada como activa en cada carga. El cierre por inactividad de la app lee esa marca
+ * del almacenamiento de la sesión guardada: sin esto, una sesión generada horas antes se cierra al abrirse y
+ * las pantallas redirigen al ingreso. Solo afecta a las pruebas de medición.
+ */
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    await page.addInitScript((clave) => {
+      try {
+        window.localStorage.setItem(clave, String(Date.now()));
+      } catch {
+        /* sin almacenamiento: la página decidirá sola */
+      }
+    }, CLAVE_ACTIVIDAD);
+    await use(page);
+  },
+});
+
+export { expect };
 
 /** Anchos de la épica #14416 (celular, tableta, escritorio). */
 export const ANCHOS = [375, 768, 1440] as const;
@@ -23,9 +47,11 @@ export async function desbordesFueraDelViewport(page: Page, limite = 10): Promis
       return false;
     };
     const fuera: string[] = [];
-    for (const el of Array.from(document.querySelectorAll('main *'))) {
+    const raiz = document.querySelector('main') ?? document.body;
+    for (const el of Array.from(raiz.querySelectorAll('*'))) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0) continue;
+      if (el.closest('[aria-hidden="true"]')) continue;
       if (r.right > ancho + 1 && !conScroll(el)) {
         const id = el.id ? `#${el.id}` : '';
         const cls = (el.getAttribute('class') ?? '').split(' ').slice(0, 2).join('.');

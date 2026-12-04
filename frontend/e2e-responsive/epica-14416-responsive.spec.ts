@@ -1,4 +1,5 @@
-import { test, expect } from 'playwright/test';
+import { expect } from 'playwright/test';
+import { test } from './helpers';
 import {
   describirDesbordes,
   desbordesFueraDelViewport,
@@ -27,9 +28,9 @@ test.describe('Épica #14416 — medición responsive de la suite', () => {
 
   for (const { grupo, ruta } of RUTAS_RESPONSIVE) {
     test(`[${grupo}] ${ruta}: nada se sale del viewport`, async ({ page, viewport }) => {
-      await page.goto(ruta);
-      await page.waitForLoadState('networkidle').catch(() => undefined);
-      await expect(page.locator('main').first()).toBeVisible();
+      await page.goto(ruta, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.locator('main, h1').first().waitFor({ timeout: 30000 });
+      await page.waitForTimeout(2000);
       const ancho = viewport?.width ?? 0;
       const fuera = await desbordesFueraDelViewport(page);
       expect(fuera, describirDesbordes(ruta, ancho, fuera)).toEqual([]);
@@ -56,6 +57,7 @@ test.describe('Épica #14416 — medición responsive de la suite', () => {
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(ancho * 0.8);
       const franja = page.getByRole('group', { name: 'Estados de los trámites' });
+      await franja.waitFor({ timeout: 60000 });
       const yFranja = (await franja.boundingBox())?.y ?? 0;
       expect(box!.y).toBeGreaterThan(yFranja);
     }

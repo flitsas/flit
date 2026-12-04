@@ -80,7 +80,7 @@ export function TerminosCondicionesCheckbox({ checked, onChange, disabled }: Pro
           href={termsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+          className="inline-flex min-h-[1.5rem] items-center gap-1 font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           style={{ color: BLUE }}
         >
           Ver Términos y Condiciones
