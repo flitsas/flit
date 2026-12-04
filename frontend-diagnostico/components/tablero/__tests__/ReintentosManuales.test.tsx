@@ -148,6 +148,27 @@ describe("Punto 3 AC3 — «Reintentar placa» solo en las placas pegadas", () =
 });
 
 describe("Punto 3 AC4/AC5 — «Reintentar pegadas (N)» del lote", () => {
+  it("queda en la misma fila que Excel del lote y Seleccionar todos los elegibles", async () => {
+    const base = conPegadas();
+    const vehiculos = base.vehiculos.map((v, i) =>
+      i === 0 ? { ...v, derivacion: { elegible: true, motivo_no_elegible: null, estado: null, tramite: null } } : v,
+    );
+    await montar(
+      { [GRILLA]: () => Response.json({ ...base, vehiculos }) },
+      { ...ADMIN, descargarReportes: true, derivar: true },
+    );
+    const seccion = screen.getByRole("region", { name: "Grilla del lote" });
+    const pegadas = within(seccion).getByRole("button", { name: "Reintentar las 2 placas pegadas del lote" });
+    const seleccionar = within(seccion).getByRole("button", { name: "Seleccionar todos los elegibles" });
+    const excel = within(seccion).getByRole("button", { name: "Excel del lote" });
+    const acciones = pegadas.parentElement;
+    expect(acciones).toBe(seleccionar.parentElement?.parentElement?.parentElement);
+    expect(acciones?.className).toContain("flex-wrap");
+    expect(acciones?.className).toContain("items-center");
+    expect(acciones?.className).not.toContain("flex-col");
+    expect(excel.closest("section")?.parentElement).toBe(acciones?.parentElement);
+  });
+
   it("con total_pegadas > 0 se muestra encima de la grilla con N", async () => {
     await montar({ [GRILLA]: () => Response.json(conPegadas()) });
     const seccion = screen.getByRole("region", { name: "Grilla del lote" });

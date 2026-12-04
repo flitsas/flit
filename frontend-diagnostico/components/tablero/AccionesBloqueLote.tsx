@@ -47,7 +47,7 @@ export function AccionesBloqueLote({
   const hayPegadas = puedeReprocesar && totalPegadas > 0;
   if (!haySeleccion && !hayPegadas) return null;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       {haySeleccion && (
         <BarraSeleccionTablero
           elegibles={elegibles}

@@ -51,13 +51,26 @@ describe("GrillaSemaforos — HU #14087 AC3: columnas agrupadas por pilar, las 8
     const tabla = screen.getByRole("table", { name: /semáforo de consultas/i });
     expect(container.querySelectorAll("thead tr")).toHaveLength(1);
     const nombres = within(tabla).getAllByRole("columnheader").map((th) => th.textContent?.trim());
-    expect(nombres).toEqual(["Placa o VIN", "Estado", "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto departamental"]);
+    expect(nombres).toEqual(["Placa o VIN", "Estado", "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto", "Secretaría"]);
     for (const th of within(tabla).getAllByRole("columnheader")) {
       expect(th).toHaveAttribute("scope", "col");
       expect(th).not.toHaveAttribute("colspan");
     }
     for (const grupo of ["RUNT", "SIMIT"]) expect(within(tabla).queryByRole("columnheader", { name: grupo })).not.toBeInTheDocument();
     expect(within(tabla).queryByRole("columnheader", { name: "Por vehículo" })).not.toBeInTheDocument();
+  });
+
+  it("Secretaría queda a la derecha de Impuesto y muestra el organismo del RUNT, o una raya si aún no hay", () => {
+    const con = vehiculo(1, [celda(1, "RUNT", "COMPLETADO")], { secretaria: "Secretaría de Tránsito de Prueba" });
+    const sin = vehiculo(2, [celda(2, "RUNT", "PENDIENTE")]);
+    const { container } = pintar(grilla({ vehiculos: [con, sin] }));
+    const tabla = screen.getByRole("table", { name: /semáforo de consultas/i });
+    const cabeceras = within(tabla).getAllByRole("columnheader").map((th) => th.textContent?.trim());
+    const impuesto = cabeceras.indexOf("Impuesto");
+    expect(impuesto).toBeGreaterThan(-1);
+    expect(cabeceras[impuesto + 1]).toBe("Secretaría");
+    expect(filaDe(container, "vehiculo-1").querySelector('[data-columna="secretaria"]')).toHaveTextContent("Secretaría de Tránsito de Prueba");
+    expect(filaDe(container, "vehiculo-2").querySelector('[data-columna="secretaria"]')).toHaveTextContent("—");
   });
 
   it("las 8 fuentes aparecen en cada fila en el orden de FUENTES aunque el lote pidiera solo una", () => {
@@ -99,8 +112,8 @@ describe("GrillaSemaforos — HU #14087 AC3: columnas agrupadas por pilar, las 8
       expect(td).toHaveTextContent("Sin ejecutar");
       expect(within(td).queryByRole("button")).not.toBeInTheDocument();
     }
-    // Estado + 3 columnas de sujeto (dos badges cada una) + Avalúo + Impuesto.
-    expect(within(fila).getAllByRole("cell")).toHaveLength(6);
+    // Estado + 3 columnas de sujeto (dos badges cada una) + Avalúo + Impuesto + Secretaría.
+    expect(within(fila).getAllByRole("cell")).toHaveLength(7);
   });
 });
 
@@ -542,7 +555,7 @@ describe("GrillaSemaforos — HU #14562 auditoría: responsive, íconos de fuent
       "Placa o VIN",
       "Estado",
       "Dictamen",
-      "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto departamental",
+      "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto", "Secretaría",
       "Acciones",
     ]);
     for (const td of fila.children) for (const c of TABLA_MOVIL_CELL_CLS.split(" ")) expect(clases(td)).toContain(c);
@@ -566,7 +579,7 @@ describe("GrillaSemaforos — HU #14562 auditoría: responsive, íconos de fuent
       Propietario: "IconoDxRuntPersona",
       Locatario: "IconoDxLocatario",
       "Avalúo comercial": "IconoDxAvaluo",
-      "Impuesto departamental": "IconoDxImpuesto",
+      Impuesto: "IconoDxImpuesto",
     };
     for (const [nombre, componente] of Object.entries(esperado)) {
       const svg = svgDe(nombre);
@@ -665,7 +678,7 @@ describe("GrillaSemaforos — columnas por sujeto: dos badges RUNT/SIMIT por cel
     expect(chipDe(avaluo)).toHaveTextContent(/^Sin solicitar$/);
     expect(container.querySelector('[data-fuente="RUNT_PROPIETARIO"]')).toHaveAttribute("data-label", "RUNT propietario");
     const tabla = screen.getByRole("table", { name: /semáforo de consultas/i });
-    for (const nombre of ["Avalúo comercial", "Impuesto departamental"]) {
+    for (const nombre of ["Avalúo comercial", "Impuesto"]) {
       expect(within(tabla).getByRole("columnheader", { name: nombre }).className).toContain("align-middle");
     }
   });

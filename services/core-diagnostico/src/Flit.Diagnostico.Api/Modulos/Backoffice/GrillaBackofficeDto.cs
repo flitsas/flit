@@ -38,7 +38,7 @@ internal sealed record GrillaBackofficeDto(
             g.Columnas, g.Avance,
             [.. g.Vehiculos.Select(v => new FilaVehiculoBackofficeDto(
                 v.Id, v.Orden, v.Identificador, v.TipoIdentificador, v.Placa, v.Vin, v.Terminado, [.. v.Celdas.Select(CeldaGrillaBackofficeDto.De)],
-                v.CambioPropietario, saneamientos?.GetValueOrDefault(v.Id)))],
+                v.CambioPropietario, saneamientos?.GetValueOrDefault(v.Id), Secretaria: v.Secretaria))],
             g.Estimado);
     }
 }
@@ -57,7 +57,11 @@ internal sealed record FilaVehiculoBackofficeDto(
     [property: JsonPropertyName("terminado")] bool Terminado,
     [property: JsonPropertyName("celdas")] IReadOnlyList<CeldaGrillaBackofficeDto> Celdas,
     [property: JsonPropertyName("cambio_propietario")] bool? CambioPropietario,
-    [property: JsonPropertyName("saneamiento")] SaneamientoFilaBackofficeDto? Saneamiento = null)
+    [property: JsonPropertyName("saneamiento")] SaneamientoFilaBackofficeDto? Saneamiento = null,
+    /// <summary>Organismo de tránsito que dejó el RUNT. La misma clave que la grilla de la compañía.</summary>
+    [property: JsonPropertyName("secretaria")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Secretaria = null)
 {
     /// <summary>Rótulo del tipo de identificador (punto 5).</summary>
     [JsonPropertyName("tipo_identificador_etiqueta")]

@@ -82,7 +82,7 @@ test.describe("FE-2 menú de acciones y columnas por sujeto", () => {
     await expect(tabla).toBeVisible();
 
     // Cabecera de un solo nivel: una columna por sujeto (Vehículo / Propietario / Locatario) más avalúo e impuesto.
-    for (const nombre of ["Placa o VIN", "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto departamental"]) {
+    for (const nombre of ["Placa o VIN", "Vehículo", "Propietario", "Locatario", "Avalúo comercial", "Impuesto", "Secretaría"]) {
       await expect(tabla.getByRole("columnheader", { name: nombre, exact: true }), `columnheader «${nombre}»`).toHaveCount(1);
     }
     // Cada td de sujeto pone dos círculos en fila, uno por fuente, con enlace al detalle.
