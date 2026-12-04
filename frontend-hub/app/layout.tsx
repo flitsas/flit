@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { BrandProvider } from "@flit/brand/BrandProvider";
 import { BrandStyle } from "@flit/brand/BrandStyle";
-import { resolveFreshBrand } from "@flit/brand/resolve-brand.server";
+import { MaintenancePage } from "@flit/brand/MaintenancePage";
+import { isNetworkMaintenance, resolveFreshBrand } from "@flit/brand/resolve-brand.server";
 import { THEME_INIT_SCRIPT } from "@flit/shell/theme-script";
 import "./globals.css";
 
@@ -28,6 +29,7 @@ const barlowCondensed = localFont({
 // La marca sale del host de la petición (Marca Blanca, ADR-0060 §D5): en un host FLIT no se llama a nadie; en el
 // dominio de una red, título, favicon y colores son los de la red. Se resuelve en el servidor, sin destello.
 export async function generateMetadata(): Promise<Metadata> {
+  if (await isNetworkMaintenance()) return { title: "FLIT · Mantenimiento" };
   const brand = await resolveFreshBrand();
   return {
     title: brand.platformName,
@@ -37,6 +39,17 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Mantenimiento de Marca Blanca: en un dominio de red no se pinta el hub (ver `isNetworkMaintenance`).
+  if (await isNetworkMaintenance()) {
+    return (
+      <html lang="es" className={`${poppins.variable} h-full`}>
+        <body className="h-full font-sans antialiased">
+          <MaintenancePage />
+        </body>
+      </html>
+    );
+  }
+
   const brand = await resolveFreshBrand();
 
   return (

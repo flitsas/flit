@@ -5,7 +5,8 @@ import { THEME_INIT_SCRIPT } from "@flit/shell/theme-script";
 import { SessionExpiredListener } from "@/components/auth/SessionExpiredListener";
 import { BrandProvider } from "@/components/brand/BrandProvider";
 import { BrandStyle } from "@/components/brand/BrandStyle";
-import { resolveBrand } from "@/lib/brand/resolve-brand.server";
+import { MaintenancePage } from "@flit/brand/MaintenancePage";
+import { isNetworkMaintenance, resolveBrand } from "@/lib/brand/resolve-brand.server";
 import "./globals.css";
 
 // Las fuentes viven en el repo: el build no depende de lo que responda Google Fonts.
@@ -38,6 +39,7 @@ const jetbrainsMono = localFont({
 // esta metadata sale IDÉNTICA a la de siempre (title "FLIT 2.0", sin `icons`: `brand.logoUrl` es
 // `null`). En un dominio de red, el título y el favicon pasan a ser los de la marca resuelta.
 export async function generateMetadata(): Promise<Metadata> {
+  if (await isNetworkMaintenance()) return { title: "FLIT · Mantenimiento" };
   const brand = await resolveBrand();
   return {
     title: brand.platformName,
@@ -51,6 +53,17 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Mantenimiento de Marca Blanca: en un dominio de red no se pinta la app (ver `isNetworkMaintenance`).
+  if (await isNetworkMaintenance()) {
+    return (
+      <html lang="es" className={`${poppins.variable} h-full`}>
+        <body className="h-full font-sans antialiased">
+          <MaintenancePage />
+        </body>
+      </html>
+    );
+  }
+
   const brand = await resolveBrand();
 
   return (
