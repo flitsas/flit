@@ -2548,6 +2548,7 @@ export function TramiteWizard(props: Props) {
                   <button
                     type="button"
                     onClick={() => setConfirmCancel(true)}
+                    style={{ background: 'var(--di-surface-elevated)' }}
                     // HU #14482 — patrón de peligro de la propuesta (como BOTON_PELIGRO_CLS de
                     // comparendos): secundario con aro de alerta y texto de error, sin naranja sólido.
                     className={buttonClass({
