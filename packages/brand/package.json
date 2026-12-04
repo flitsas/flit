@@ -15,7 +15,8 @@
     "./BrandProvider": "./src/BrandProvider.tsx",
     "./BrandStyle": "./src/BrandStyle.tsx",
     "./BrandLogo": "./src/BrandLogo.tsx",
-    "./MaintenancePage": "./src/MaintenancePage.tsx"
+    "./MaintenancePage": "./src/MaintenancePage.tsx",
+    "./maintenance": "./src/maintenance.ts"
   },
   "peerDependencies": {
     "next": "16.4.2",
