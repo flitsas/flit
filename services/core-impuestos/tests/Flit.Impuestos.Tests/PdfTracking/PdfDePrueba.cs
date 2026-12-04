@@ -47,7 +47,7 @@ internal static class PdfDePrueba
     {
         var cuerpo = await r.Content.ReadAsStringAsync(ct);
         r.StatusCode.Should().Be(codigo, cuerpo);
-        JsonDocument.Parse(cuerpo).RootElement.GetProperty("detail").GetString().Should().Be(detalle);
+        JsonElement.Parse(cuerpo).GetProperty("detail").GetString().Should().Be(detalle);
         return cuerpo;
     }
 

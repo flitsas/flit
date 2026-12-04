@@ -434,7 +434,7 @@ public sealed class TramiteIctPdfTests : IAsyncLifetime
     {
         r.StatusCode.Should().Be(codigo);
         var cuerpo = await r.Content.ReadAsStringAsync(Ct);
-        JsonDocument.Parse(cuerpo).RootElement.GetProperty("detail").GetString().Should().Be(detalle);
+        JsonElement.Parse(cuerpo).GetProperty("detail").GetString().Should().Be(detalle);
         return cuerpo;
     }
 

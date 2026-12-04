@@ -522,7 +522,7 @@ public sealed class TrackingPdfTests
     {
         var cuerpo = await r.Content.ReadAsStringAsync(Ct);
         r.StatusCode.Should().Be(codigo, cuerpo);
-        JsonDocument.Parse(cuerpo).RootElement.GetProperty("detail").GetString().Should().Be(detalle);
+        JsonElement.Parse(cuerpo).GetProperty("detail").GetString().Should().Be(detalle);
         return cuerpo;
     }
 
