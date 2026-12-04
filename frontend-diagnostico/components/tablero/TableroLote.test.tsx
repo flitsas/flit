@@ -165,6 +165,8 @@ describe("/diagnosticos/{id} — HU #14806: contador de consultas debajo del est
     const avance = screen.getByRole("region", { name: "Avance del lote" });
     const grillaRegion = screen.getByRole("region", { name: "Grilla del lote" });
     expect(grillaRegion).not.toContainElement(avance);
+    expect(avance.parentElement).toHaveClass("z-50");
+    expect(avance.parentElement?.parentElement).toBe(document.body);
     const contador = within(avance).getByRole("region", { name: "Consultas del diagnóstico" });
     expect(within(contador).getByRole("progressbar", { name: "Consultas realizadas" })).toHaveAttribute("aria-valuenow", "4");
     expect(within(contador).getAllByText("4 de 12 consultas realizadas · faltan 8").length).toBeGreaterThan(0);
