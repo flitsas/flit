@@ -24,7 +24,7 @@ import {
 import { hayCeldasPendientes, marcarReintentada, marcarReprocesada } from "@/lib/tablero/fusionarCeldas";
 import { useGrillaIncremental } from "@/lib/tablero/useGrillaIncremental";
 import { useAvanceCeldas } from "@/lib/tablero/useAvanceCeldas";
-import { ContadorConsultas } from "./ContadorConsultas";
+import { AvanceLoteFlotante } from "./AvanceLoteFlotante";
 import { PanelDictamen } from "./PanelDictamen";
 import { PanelModal } from "@flit/ui/PanelModal";
 import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
@@ -51,7 +51,7 @@ import {
   type ProgresoOperacion,
 } from "@/lib/tablero/derivacion";
 import { DescargasLote } from "./DescargasLote";
-import { EstadoGlobal, EstimadoVsConsumido } from "./EstadoGlobal";
+import { EstimadoVsConsumido } from "./EstadoGlobal";
 import { AccionesBloqueLote } from "./AccionesBloqueLote";
 import { CabeceraLote } from "./CabeceraLote";
 import { GrillaLote } from "./GrillaLote";
@@ -462,12 +462,13 @@ export function TableroLote({
   } else {
     contenido = (
       <>
-        <section aria-label="Avance del lote" className={TARJETA_CLS}>
-          <div className="flex flex-col gap-4">
-            <EstadoGlobal grilla={grilla} sondeando={sondeando} />
-            <ContadorConsultas avance={avance} errorLectura={errorAvance} onReintentar={releerAvance} />
-          </div>
-        </section>
+        <AvanceLoteFlotante
+          grilla={grilla}
+          sondeando={sondeando}
+          avance={avance}
+          errorLectura={errorAvance}
+          onReintentar={releerAvance}
+        />
         <MetricasLote grilla={grilla} filtro={filtro} onFiltro={setFiltro} />
         {reenviadas && <AvisoReenviadas ref={reenviadasRef}>{reenviadas}</AvisoReenviadas>}
         {aviso && (
