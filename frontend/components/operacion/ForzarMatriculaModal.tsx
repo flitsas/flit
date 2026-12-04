@@ -135,8 +135,14 @@ export function mensajeErrorForzar(err: unknown): string {
     problem && typeof problem === 'object' ? (problem as { title?: unknown }).title : undefined;
   if (status === 403 || title === 'FORZAR_MATRICULA_SOLO_SUPERADMIN')
     return 'Solo el Admin FLIT puede forzar la matrícula.';
-  if (status === 422 || title === 'FORZAR_MATRICULA_NO_APLICA')
+  if (title === 'FORZAR_MATRICULA_NO_APLICA')
     return 'Este trámite no admite forzar la matrícula.';
+  if (status === 422) {
+    const detail =
+      problem && typeof problem === 'object' ? (problem as { detail?: unknown }).detail : undefined;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+    return 'No se pudo forzar la matrícula. Reintenta.';
+  }
   if (title === 'DUPLICATE_ACTIVE_PROCEDURE')
     return 'Ya existe un trámite activo para este vehículo. Retómalo desde el listado.';
   if (status === 409)
