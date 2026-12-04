@@ -141,7 +141,7 @@ public sealed class MatriculaForzadaCreateFromConsultaTests
         ArmarRepositorio(tenant);
 
         PreflightPreviewRequest Pedido(bool forzar, string? token) =>
-            new(tenant, "matricula_inicial", Vin, null, null, null, Secretaria, ForzarMatricula: forzar, PreviewToken: token);
+            new(tenant, "matricula_inicial", Vin, null, null, null, Secretaria, ForzarMatricula: forzar, PreviewToken: token, PuedeForzar: true);
 
         // 1) Preview bloqueado: 422 forzable con token.
         var (_, error1, _, block) = await Preview(conPlaca).HandleAsync(Pedido(false, null), ct);

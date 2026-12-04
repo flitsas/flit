@@ -166,7 +166,11 @@ public sealed class CreateProcedureInstanceFromConsultaHandler(
         // el que el RUNT reporta y lo que envíe el cliente se ignora; sin placa (Ruta Larga) lo elige el
         // gestor, como siempre. Sin token (expirado / otra instancia) no hay forma de saber la ruta antes
         // de crear: se exige la secretaría como hasta ahora y el preflight de abajo consulta de nuevo.
-        var precomputed = previewStore.TryTake(request.TenantId, request.PreviewToken);
+        // En entrada por VIN el token solo se consume con el VIN normalizado con el que se guardó (así un
+        // token de otro vehículo no se entrega ni se consume: cae a consulta fresca). Por placa el preview
+        // se guarda sin llave, así que tampoco se pide una.
+        var precomputed = previewStore.TryTake(
+            request.TenantId, request.PreviewToken, entraPorVin ? VinNormalizer.Normalize(vin) : null);
         var rutaCorta = esMatricula && precomputed is not null
             && !string.IsNullOrWhiteSpace(RunPreflightPreviewHandler.PlacaDe(precomputed.HydratedFields));
 

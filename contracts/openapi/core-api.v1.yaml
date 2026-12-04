@@ -16600,7 +16600,7 @@ components:
           description: Fecha de matrícula previa; null si la fuente no la trae.
         previewToken:
           type: string
-          description: Solo si el bloqueo es forzable (preflight-preview); reutilizable con `forzarMatricula`.
+          description: Solo si el bloqueo es forzable (preflight-preview) y el llamador es SuperAdmin; reutilizable con `forzarMatricula`.
 
     ErrorResponse:
       type: object
