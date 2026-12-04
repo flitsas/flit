@@ -58,7 +58,7 @@ public sealed record TrabajoConsultaDiagnostico(Guid TrabajoId, Guid ConsultaId,
     /// <summary>Cola aparte del Express (brecha 3), con su propio consumidor.</summary>
     public const string ColaExpress = "consultas.diagnostico-express";
 
-    /// <summary>Cola propia del impuesto en lote. No la ata <c>consultas.diagnostico.*</c>.</summary>
+    /// <summary>Cola propia del impuesto en lote (hasta 8 a la vez). No la ata <c>consultas.diagnostico.*</c>.</summary>
     public const string ColaImpuesto = "consultas.diagnostico-impuesto";
 
     /// <summary>Cola propia del impuesto en Express.</summary>
