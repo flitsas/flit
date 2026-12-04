@@ -89,5 +89,7 @@ button {
   input[type="radio"]:not(.sr-only) {
     width: 1.5rem;
     height: 1.5rem;
+    /* Dentro de un flex (etiqueta con texto largo) el control se encogía (13-19 px). */
+    flex-shrink: 0;
   }
 }
