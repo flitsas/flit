@@ -1,11 +1,9 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { ChipFiltro } from "@flit/ui/ChipsFiltro";
 import type { CeldaGrilla, FilaVehiculo, Grilla } from "@/lib/tablero/api";
 import {
   FILTROS_GRILLA_VACIOS,
-  FILTROS_SANEAMIENTO,
   aplicarFiltrosGrilla,
   filtrarPorSaneamiento,
   filtrarVehiculos,
@@ -99,6 +97,12 @@ export function GrillaLote({
     buscador.current?.focus();
   };
 
+  const cambiarSaneamiento = (siguiente: FiltroSaneamiento | null) => {
+    // «Sin saneamiento» no tiene estado: se apaga el select para no dejar un Y que vacíe la grilla.
+    if (siguiente === "sin" && filtros.estadoSaneamiento) setFiltros({ ...filtros, estadoSaneamiento: null });
+    onFiltroSaneamiento?.(siguiente);
+  };
+
   return (
     <>
       <FiltrosGrilla
@@ -109,21 +113,8 @@ export function GrillaLote({
         onCambiar={setFiltros}
         onLimpiar={limpiar}
         hayActivos={filtrando}
-        extra={
-          onFiltroSaneamiento && (
-            // HU #14577 AC9 (D-09): chips sin cifra, excluyentes; un clic en el activo lo apaga.
-            <div role="group" aria-label="Filtrar por saneamiento" className="flex flex-wrap gap-2">
-              {FILTROS_SANEAMIENTO.map((f) => (
-                <ChipFiltro
-                  key={f.clave}
-                  etiqueta={f.etiqueta}
-                  activo={filtroSaneamiento === f.clave}
-                  onClick={() => onFiltroSaneamiento(filtroSaneamiento === f.clave ? null : f.clave)}
-                />
-              ))}
-            </div>
-          )
-        }
+        filtroSaneamiento={filtroSaneamiento}
+        onFiltroSaneamiento={onFiltroSaneamiento ? cambiarSaneamiento : undefined}
         // spec-ui §6.6: «Mostrando N de M vehículos» siempre (aria-live); el filtro activo ya lo dicen sus controles.
         resumen={`Mostrando ${vehiculos.length} de ${total} vehículos`}
       />

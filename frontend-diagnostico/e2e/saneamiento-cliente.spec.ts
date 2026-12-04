@@ -61,7 +61,7 @@ import {
  *   - button «Ver saneamiento de la placa <placa>: En saneamiento»
  *   - button «Ver deuda de la placa <placa>» · menuitem «Ver dictamen de <placa>» (en «Acciones», oleada 2026-11-16) ·
  *     button «Ver deuda y sanear»
- *   - group «Filtrar por saneamiento» · button «Con saneamiento» · button «Sin saneamiento»
+ *   - button «Trámite y saneamiento» o «Saneamiento» · listbox · option «Con saneamiento» · option «Sin saneamiento»
  *   - searchbox «Buscar por placa o VIN» · button «Limpiar filtros» · texto «Ningún vehículo coincide»
  *   - checkbox «Seleccionar la placa <placa>» · button «Seleccionar todos los elegibles» · button «Quitar selección»
  *   - button «/^Sanear \(\d+\)$/» · button «/^Crear trámites \(\d+\)$/» · button «Crear trámite para la placa <placa>»
@@ -191,18 +191,21 @@ test.describe("PS-1 tablero del lote", () => {
       await ancho(page, 1280);
     });
 
-    await test.step("AC9 / C-2: chips «Con / Sin saneamiento» en la URL y vacío por filtro", async () => {
-      const grupo = page.getByRole("group", { name: "Filtrar por saneamiento" });
-      const con = grupo.getByRole("button", { name: "Con saneamiento" });
-      const sin = grupo.getByRole("button", { name: "Sin saneamiento" });
+    await test.step("AC9 / C-2: multiselect «Con / Sin saneamiento» en la URL y vacío por filtro", async () => {
+      const abrir = page.getByRole("button", { name: /^(Trámite y saneamiento|Saneamiento)$/ });
+      const opcion = async (nombre: string) => {
+        if ((await abrir.getAttribute("aria-expanded")) !== "true") await abrir.click();
+        return page.getByRole("option", { name: nombre });
+      };
+      const con = await opcion("Con saneamiento");
       await con.click();
-      await expect(con).toHaveAttribute("aria-pressed", "true");
+      await expect(con).toHaveAttribute("aria-selected", "true");
       await expect(page).toHaveURL(/[?&]saneamiento=con(&|$)/);
       await expect(fila(page, A)).toBeVisible();
       await expect(fila(page, C)).toHaveCount(0);
       // Al cargar con el parámetro (lo usa la campana), el chip nace activo.
       await page.goto(`${APP}/diagnosticos/${lote}?saneamiento=con`);
-      await expect(con).toHaveAttribute("aria-pressed", "true");
+      await expect(await opcion("Con saneamiento")).toHaveAttribute("aria-selected", "true");
       await expect(fila(page, A)).toBeVisible();
       await revisarTemas(page, "tablero-chip-con-1280", { captura: "C-2" });
       await page.getByRole("searchbox", { name: "Buscar por placa o VIN" }).fill(C);
@@ -215,16 +218,17 @@ test.describe("PS-1 tablero del lote", () => {
       await ancho(page, 1280);
       // HU #14584 §6.6: «Limpiar filtros» está en la barra y en el vacío por filtro; se pulsa el del vacío.
       await page.getByRole("button", { name: "Limpiar filtros" }).last().click();
-      await expect(con).toHaveAttribute("aria-pressed", "false");
+      await expect(await opcion("Con saneamiento")).toHaveAttribute("aria-selected", "false");
       await expect(page).not.toHaveURL(/saneamiento=/);
       await expect(page.getByRole("searchbox", { name: "Buscar por placa o VIN" })).toHaveValue("");
+      const sin = await opcion("Sin saneamiento");
       await sin.click();
-      await expect(sin).toHaveAttribute("aria-pressed", "true");
+      await expect(sin).toHaveAttribute("aria-selected", "true");
       await expect(page).toHaveURL(/[?&]saneamiento=sin(&|$)/);
       await expect(fila(page, A)).toHaveCount(0);
       await expect(fila(page, C)).toBeVisible();
       await sin.click();
-      await expect(sin).toHaveAttribute("aria-pressed", "false");
+      await expect(sin).toHaveAttribute("aria-selected", "false");
       await expect(page).not.toHaveURL(/saneamiento=/);
     });
 

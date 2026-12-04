@@ -48,7 +48,7 @@ import {
  *   - disparador del tooltip: el enlace «Ver detalle de <fuente> de <placa>: …» o `span[tabindex=0]` «<fuente> de <placa>:
  *     Sin solicitar»; burbuja role=tooltip referida por aria-describedby (contenido montado al abrir o con opacidad 0)
  *   - [aria-label="Filtros del lote"] (embudo) · button «<Métrica>: <n>» (aria-pressed)
- *   - combobox «Fuente» · combobox «Estado» (deshabilitado hasta elegir fuente) · combobox «Dictamen» ·
+ *   - combobox «Fuente» · combobox «Estado» (oculto hasta elegir fuente) · combobox «Dictamen» ·
  *     button «/^Cambio de propietario \(\d+\)$/» (aria-pressed) · button «Limpiar filtros» · textbox «Buscar por placa o VIN» ·
  *     texto «Mostrando N de M vehículos» · texto «Ningún vehículo coincide»
  *   - button «Acciones de la placa <placa>» · menu (data-lado=abajo|arriba en el panel o un ancestro) · separator ·
@@ -227,9 +227,8 @@ test.describe("HU #14584 grilla del detalle", () => {
     expect(opcionesFuente).toContain("Todas");
     expect(opcionesFuente).toContain(FUENTES_NOMBRE.RUNT);
     expect(opcionesFuente).not.toContain(FUENTES_NOMBRE.AVALUO);
-    // Estado deshabilitado hasta elegir fuente, con el motivo descrito.
-    await expect(estado).toBeDisabled();
-    await expect(estado).toHaveAccessibleDescription(/Elige primero una fuente/);
+    // Estado oculto hasta elegir fuente.
+    await expect(estado).toHaveCount(0);
 
     // Fuente + estado (p. ej. «SIMIT vehículo» = el primer estado presente, con su conteo).
     await fuente.selectOption({ label: FUENTES_NOMBRE.SIMIT_VEHICULO });

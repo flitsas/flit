@@ -14,8 +14,13 @@ import {
   buscarVehiculos,
   filtrarPorSaneamiento,
   filtrarVehiculos,
+  FILTRO_SIN_SECRETARIA,
+  hayDatoSecretaria,
+  hayDatoTramite,
   hayDatosSaneamiento,
   leerFiltroSaneamiento,
+  opcionesEstadoSaneamiento,
+  opcionesSecretaria,
   tarjetasVisibles,
   veredictoDeFila,
 } from "@/lib/tablero/filtrosTablero";
@@ -199,7 +204,51 @@ describe("filtrosTablero — HU #14584: barra de filtros de la grilla (en memori
 
   it("SP-21: el estado de los filtros es serializable y solo lleva códigos (sin documentos ni nombres)", () => {
     const valor = { ...FILTROS_GRILLA_VACIOS, fuente: "SIMIT_PROPIETARIO" as const, estado: "ERROR" as const, dictamen: "VIABLE" as const, cambioPropietario: true };
-    expect(Object.keys(valor).sort()).toEqual(["busqueda", "cambioPropietario", "dictamen", "estado", "fuente"]);
+    expect(Object.keys(valor).sort()).toEqual([
+      "busqueda",
+      "cambioPropietario",
+      "dictamen",
+      "estado",
+      "estadoSaneamiento",
+      "fuente",
+      "secretaria",
+      "tramite",
+    ]);
     expect(JSON.stringify(valor)).not.toMatch(/\d{5,}|\*{2,}/);
+  });
+
+  it("secretaría, trámite y estado de saneamiento filtran en Y y no cuentan si falta el dato", () => {
+    const chia = vehiculo(20, [], {
+      secretaria: "Secretaría de Chía",
+      derivacion: { elegible: false, motivo_no_elegible: "YA_TIENE_TRAMITE", estado: "CREADO", tramite: { id: "t1", numero: 1 } },
+      saneamiento: { estado: "SOLICITADO", elegible: false, motivo_no_elegible: "YA_SOLICITADO" },
+    });
+    const sinOrg = vehiculo(21, [], {
+      secretaria: "  ",
+      derivacion: { elegible: true, motivo_no_elegible: null, estado: null, tramite: null },
+      saneamiento: { estado: "SANEADO", elegible: false, motivo_no_elegible: "YA_SOLICITADO" },
+    });
+    const filasNuevas = [chia, sinOrg];
+    expect(hayDatoSecretaria(filasNuevas)).toBe(true);
+    expect(hayDatoSecretaria([V1])).toBe(false);
+    expect(opcionesSecretaria(filasNuevas)).toEqual([
+      { valor: "Secretaría de Chía", etiqueta: "Secretaría de Chía" },
+      { valor: FILTRO_SIN_SECRETARIA, etiqueta: "Sin secretaría" },
+    ]);
+    expect(aplicarFiltrosGrilla(filasNuevas, { ...FILTROS_GRILLA_VACIOS, secretaria: "Secretaría de Chía" }).map((v) => v.id)).toEqual([chia.id]);
+    expect(aplicarFiltrosGrilla(filasNuevas, { ...FILTROS_GRILLA_VACIOS, secretaria: FILTRO_SIN_SECRETARIA }).map((v) => v.id)).toEqual([sinOrg.id]);
+
+    expect(hayDatoTramite(filasNuevas)).toBe(true);
+    expect(hayDatoTramite([V1])).toBe(false);
+    expect(aplicarFiltrosGrilla(filasNuevas, { ...FILTROS_GRILLA_VACIOS, tramite: "con" }).map((v) => v.id)).toEqual([chia.id]);
+    expect(aplicarFiltrosGrilla(filasNuevas, { ...FILTROS_GRILLA_VACIOS, tramite: "sin" }).map((v) => v.id)).toEqual([sinOrg.id]);
+
+    expect(opcionesEstadoSaneamiento(filasNuevas)).toEqual([
+      { estado: "SOLICITADO", etiqueta: "Solicitado", cantidad: 1 },
+      { estado: "SANEADO", etiqueta: "Saneado", cantidad: 1 },
+    ]);
+    expect(opcionesEstadoSaneamiento([V1])).toEqual([]);
+    expect(aplicarFiltrosGrilla(filasNuevas, { ...FILTROS_GRILLA_VACIOS, estadoSaneamiento: "SOLICITADO" }).map((v) => v.id)).toEqual([chia.id]);
+    expect(hayFiltrosGrilla({ ...FILTROS_GRILLA_VACIOS, secretaria: "Secretaría de Chía", tramite: "con", estadoSaneamiento: "SOLICITADO" })).toBe(true);
   });
 });
