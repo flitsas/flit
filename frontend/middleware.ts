@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { claimsTokenFromCookieHeader, isOidcSessionMode } from "@flit/auth/request";
 import { evaluateAdminAccess, evaluateEmpresaAccess, evaluateLoginAccess, type RouteAccessOptions } from "@/lib/auth/guard";
 import { TOKEN_COOKIE } from "@/lib/auth/jwt";
+import { isNetworkMaintenanceHost, maintenanceResponse } from "@flit/brand/maintenance";
 
 // Gates en el borde, antes de renderizar:
 // - /login → si ya hay sesión activa, redirige al dashboard.
@@ -14,6 +15,11 @@ import { TOKEN_COOKIE } from "@/lib/auth/jwt";
 // (por defecto) todo sigue exactamente igual.
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  // Mantenimiento de Marca Blanca: en un dominio de red ninguna pantalla redirige ni se pinta (la API sigue igual).
+  if (!pathname.startsWith("/api/v1/") && isNetworkMaintenanceHost(request.headers.get("host"))) {
+    return maintenanceResponse();
+  }
 
   if (isOidcSessionMode()) {
     if (pathname.startsWith("/api/v1/")) {
@@ -79,5 +85,5 @@ export const config = {
   runtime: "nodejs",
   // `/`, /tramites, /profile y /log-qx solo hacen algo con la sesión de la suite (exigen sesión real); con la sesión
   // antigua pasan de largo.
-  matcher: ["/", "/tramites/:path*", "/profile/:path*", "/log-qx/:path*", "/admin/:path*", "/empresa/:path*", "/login", "/api/v1/:path*"],
+  matcher: ["/", "/auth/:path*", "/bff/:path*", "/tramites/:path*", "/profile/:path*", "/log-qx/:path*", "/admin/:path*", "/empresa/:path*", "/login", "/api/v1/:path*"],
 };
