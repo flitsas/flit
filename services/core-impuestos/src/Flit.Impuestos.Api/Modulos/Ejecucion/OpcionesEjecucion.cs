@@ -14,8 +14,8 @@ namespace Flit.Impuestos.Api.Modulos.Ejecucion;
 ///   <item>Reintentos del RUNT transitorio y del <c>rate_limited</c>: <see cref="EsperasReintento"/> (30 s, 2 min, 10 min) por
 ///   número de intento; el máximo de intentos es el del dominio (<c>TransicionesItem.MaximoIntentos</c>).</item>
 ///   <item>«No salió» (el POST no llegó al API): nuevo intento a los <see cref="EsperaNoSalio"/> (30 s), sin contar como intento.</item>
-///   <item>Freno global: <see cref="TasaPorSegundo"/> POST por segundo y una pausa de <see cref="Pausa"/> tras
-///   <see cref="TransitoriosParaPausa"/> fallos transitorios seguidos.</item>
+///   <item>Freno global: ráfaga de <see cref="Rafaga"/> POST juntos y luego <see cref="TasaPorSegundo"/> por segundo, y una pausa de
+///   <see cref="Pausa"/> tras <see cref="TransitoriosParaPausa"/> fallos transitorios seguidos.</item>
 ///   <item>El primer GET de respaldo tras el 202 sale del calendario de la conciliación (M10, <c>OpcionesConciliacion</c>).</item>
 ///   <item><see cref="Reconciliador"/>: cada cuánto se revisan los reintentos vencidos, los mensajes perdidos y el crédito.</item>
 ///   <item><see cref="PlazoRunt"/>: plazo del rpc del RUNT.</item>
@@ -39,7 +39,10 @@ public sealed class OpcionesEjecucion
 
     public TimeSpan EsperaNoSalio { get; set; } = TimeSpan.FromSeconds(30);
 
-    public double TasaPorSegundo { get; set; } = 2;
+    /// <summary>POST que pueden salir juntos antes de esperar la reposición de <see cref="TasaPorSegundo"/>.</summary>
+    public int Rafaga { get; set; } = 8;
+
+    public double TasaPorSegundo { get; set; } = 8;
 
     public int TransitoriosParaPausa { get; set; } = 5;
 

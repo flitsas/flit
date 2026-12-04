@@ -630,7 +630,7 @@ public sealed class ConsumidorLiquidacionTests
     public void El_freno_global_pausa_tras_5_transitorios_seguidos_y_un_exito_lo_reinicia()
     {
         var reloj = new RelojDePrueba();
-        var freno = new FrenoGlobal(Options.Create(new OpcionesEjecucion()), reloj);
+        using var freno = new FrenoGlobal(Options.Create(new OpcionesEjecucion()), reloj);
 
         for (var i = 0; i < 4; i++)
             freno.RegistrarTransitorio();
