@@ -16,7 +16,12 @@ internal static class PlateHistoryPdfMapper
     public const string Modulo = "Trámites";
     public const string Titulo = "Historial por placa";
 
-    public static string NombreArchivo(string placa) => $"historial-placa-{placa}";
+    /// <summary>
+    /// Sin la placa (regla del contrato: nombres de archivo sin placa ni NIT, REX): la fecha de generación en Colombia,
+    /// <c>historial-placa-aaaammdd</c>.
+    /// </summary>
+    public static string NombreArchivo(DateTimeOffset generado) =>
+        $"historial-placa-{Flit.Queries.Domain.Time.ColombiaTime.From(generado).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture)}";
 
     public static TrackingDocumento Mapear(string placa, IReadOnlyList<InstanceSummaryDto> tramites, bool alcanceGlobal)
     {

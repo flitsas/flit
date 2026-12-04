@@ -595,7 +595,9 @@ public sealed class TrackingDocumentoPdfTests
     }
 
     [Fact]
-    public void Placa_NombreDeArchivo() => PlateHistoryPdfMapper.NombreArchivo("ABC123").Should().Be("historial-placa-ABC123");
+    public void Placa_NombreDeArchivo_SinLaPlaca_ConLaFechaDeColombia() =>
+        // 03:30 UTC del 4/12 todavía es el 3/12 en Colombia.
+        PlateHistoryPdfMapper.NombreArchivo(new DateTimeOffset(2026, 12, 4, 3, 30, 0, TimeSpan.Zero)).Should().Be("historial-placa-20261203");
 
     // ── Comunes ───────────────────────────────────────────────────────────
 

@@ -13,7 +13,7 @@ namespace Flit.Comparendos.Api.Modulos.Comparendos.Seguimiento;
 public static partial class SeguimientoPdfEndpoints
 {
     public static void Map(RouteGroupBuilder api) =>
-        api.MapGet("/comparendos/{id:guid}/seguimiento/pdf", Pdf).RequirePermiso(Permisos.BandejaVer);
+        api.MapGet("/comparendos/{id:guid}/seguimiento/pdf", Pdf).RequirePermiso(Permisos.BandejaVer).DescargaSegura();
 
     private static async Task<IResult> Pdf(Guid id, SeguimientoPdfServicio servicio, ILoggerFactory loggers, CancellationToken ct)
     {

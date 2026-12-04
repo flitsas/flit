@@ -160,7 +160,7 @@ internal static partial class TrackingDocumentoPdfEndpoints
         if (placaNormalizada is null)
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Bad Request", detail: Mensajes.PlacaRequerida);
 
-        var tramites = new List<InstanceSummaryDto>();
+        List<InstanceSummaryDto>? tramites;
         try
         {
             var request = PlateHistoryScope.BuildRequest(alcance, placaNormalizada, 0, ListProcedureInstancesHandler.MaxItems) with
@@ -168,16 +168,15 @@ internal static partial class TrackingDocumentoPdfEndpoints
                 AllowedFamilies = familyGate.ReadableFamilyCodes(),
                 SortDescending = false,
             };
-            while (true)
+            // REX: la MISMA lectura completa de la oleada 2 (exige que lo leído cuadre con el total y, si cambió entre páginas, relee);
+            // antes una página corta terminaba la lectura y un borrado entre páginas dejaba un PDF parcial sin aviso.
+            tramites = await LeerTodoAsync<InstanceSummaryDto>(async n =>
             {
-                var (items, total) = await handler.HandleAsync(request with { Skip = tramites.Count }, ct).ConfigureAwait(false);
-                if (total > TopeFilas || tramites.Count + items.Count > TopeFilas)
-                    return Fallo(Mensajes.PlacaFallo);
-                tramites.AddRange(items);
-                // Página corta = última (DRE): no depende de que el total siga igual si alguien borra un trámite mientras se lee.
-                if (items.Count < request.Take || tramites.Count >= total)
-                    break;
-            }
+                var (items, total) = await handler.HandleAsync(request with { Skip = (n - 1) * request.Take }, ct).ConfigureAwait(false);
+                return (items, total);
+            }, request.Take).ConfigureAwait(false);
+            if (tramites is null)
+                return Fallo(Mensajes.PlacaFallo);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -185,8 +184,9 @@ internal static partial class TrackingDocumentoPdfEndpoints
             return Fallo(Mensajes.PlacaFallo);
         }
 
-        return Archivo(generator, () => PlateHistoryPdfMapper.Mapear(placaNormalizada, tramites, alcance.IsGlobal),
-            PlateHistoryPdfMapper.NombreArchivo(placaNormalizada), Mensajes.PlacaFallo, "historial por placa", logger);
+        var leidos = tramites;
+        return Archivo(generator, () => PlateHistoryPdfMapper.Mapear(placaNormalizada, leidos, alcance.IsGlobal),
+            PlateHistoryPdfMapper.NombreArchivo(DateTimeOffset.UtcNow), Mensajes.PlacaFallo, "historial por placa", logger);
     }
 
     internal static IResult Archivo(
@@ -204,7 +204,26 @@ internal static partial class TrackingDocumentoPdfEndpoints
             return Fallo(fallo);
         }
 
-        return Results.File(bytes, "application/pdf", $"{NombreSeguro(nombre)}.pdf");
+        return new DescargaSegura(Results.File(bytes, "application/pdf", $"{NombreSeguro(nombre)}.pdf"));
+    }
+
+    /// <summary>
+    /// Cabeceras de descarga segura de los PDF de la Feature B (REX), las mismas que el <c>DescargaSegura</c> de ICT, Impuestos y
+    /// Diagnóstico: sin caché y sin adivinar el tipo. El PDF de Trámites de la épica A no pasa por aquí.
+    /// </summary>
+    internal sealed class DescargaSegura(IResult archivo) : IResult
+    {
+        public IResult Archivo { get; } = archivo;
+
+        public Task ExecuteAsync(HttpContext httpContext)
+        {
+            ArgumentNullException.ThrowIfNull(httpContext);
+            var cabeceras = httpContext.Response.Headers;
+            cabeceras.CacheControl = "no-store";
+            cabeceras.Pragma = "no-cache";
+            cabeceras.XContentTypeOptions = "nosniff";
+            return Archivo.ExecuteAsync(httpContext);
+        }
     }
 
     /// <summary>La lista cambió mientras se leía página por página (el total no coincide): no se entrega un PDF a medias.</summary>

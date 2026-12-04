@@ -23,7 +23,7 @@ public static class MensajesEndpoints
         api.MapGet("/mensajes", Listar).RequirePermiso(Permisos.MensajesVer);
         api.MapGet("/mensajes/{id:guid}", Detalle).RequirePermiso(Permisos.MensajesVer);
         // Feature B (Oleada 3) — PDF del mensaje: MISMO permiso y MISMA guarda que el detalle (VisibleAsync).
-        api.MapGet("/mensajes/{id:guid}/pdf", Pdf).RequirePermiso(Permisos.MensajesVer);
+        api.MapGet("/mensajes/{id:guid}/pdf", Pdf).RequirePermiso(Permisos.MensajesVer).DescargaSegura();
         api.MapPost("/mensajes/{id:guid}/reintentar", Reintentar).RequirePermiso(Permisos.AvisosEnviar);
     }
 

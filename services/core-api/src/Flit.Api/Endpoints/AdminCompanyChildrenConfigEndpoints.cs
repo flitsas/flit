@@ -59,7 +59,13 @@ public static class AdminCompanyChildrenConfigEndpoints
         // Feature B (Oleada 2) — PDF del historial de la hija: MISMO grupo, MISMA política y MISMA guarda cabeza/hija que /audit-log.
         group.MapGet("/audit-log/pdf", GetAuditLogPdfAsync)
             .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
-            .WithName("AdminCompanyChildGetAuditLogPdf");
+            .WithName("AdminCompanyChildGetAuditLogPdf")
+            // Igual que su ruta hermana AdminCompanyGetAuditLogPdf (solo OpenAPI).
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .Produces(StatusCodes.Status422UnprocessableEntity)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status500InternalServerError);
 
         // Mandatarios, representantes, baúl y documentos personalizados — misma consola, tenant = hijo.
         group.MapGroup("/mandate-signers")
