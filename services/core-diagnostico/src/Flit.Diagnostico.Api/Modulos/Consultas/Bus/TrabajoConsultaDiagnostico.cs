@@ -69,7 +69,7 @@ public sealed record TrabajoConsultaDiagnostico(Guid TrabajoId, Guid ConsultaId,
     /// <summary>Prefijo de la llave de los trabajos del Express (cola aparte <c>consultas.diagnostico-express</c>).</summary>
     public const string PrefijoExpress = "consultas.diagnostico-express";
 
-    /// <summary>Prefijo de la cola propia del impuesto en lote (concurrencia 4).</summary>
+    /// <summary>Prefijo de la cola propia del impuesto en lote (concurrencia 8).</summary>
     public const string PrefijoImpuesto = "consultas.diagnostico-impuesto";
 
     /// <summary>Prefijo de la cola propia del impuesto en Express (concurrencia 1).</summary>
