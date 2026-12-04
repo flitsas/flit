@@ -169,7 +169,7 @@ function FurResultGuide({
       <p className="mt-1 text-xs text-muted-foreground">
         Guía previa al PDF. Se actualiza al cambiar tipo, prenda o transformaciones.
       </p>
-      <div className="mt-3 grid gap-4 md:grid-cols-2">
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2">
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Numeral 3 — trámite solicitado
@@ -362,7 +362,7 @@ export function FurSimulatorPanel() {
         skeletonRows={4}
       >
         <form
-          className="grid gap-4 md:grid-cols-2"
+          className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2"
           onSubmit={(e) => {
             e.preventDefault();
             void simulate();
@@ -519,7 +519,7 @@ export function FurSimulatorPanel() {
             <legend className="px-1 text-sm font-semibold text-foreground">
               Transformaciones
             </legend>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
               <CheckboxField
                 id="fur-color"
                 label="Cambio de color"
@@ -566,7 +566,7 @@ export function FurSimulatorPanel() {
       </UiStateBoundary>
 
       <div className="flex flex-col gap-2">
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-3">
           {FILL_ALL_BUTTONS.map((btn) => (
             <button
               key={btn.format}
