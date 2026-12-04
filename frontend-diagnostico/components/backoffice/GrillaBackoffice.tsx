@@ -7,8 +7,7 @@ import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
-import { PanelModal } from "@flit/ui/PanelModal";
-import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
+import { PanelAuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
 import { useSesion } from "@/components/DiagnosticoShell";
 import { AYUDA_CLS, BOTON_PRIMARIO_CLS, BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
 import { EstadoGlobal, EstimadoVsConsumido } from "@/components/tablero/EstadoGlobal";
@@ -414,17 +413,17 @@ export function GrillaBackoffice({ diagnosticoId, empresa }: GrillaBackofficePro
         />
       )}
       {auditoria && (
-        <PanelModal
-          abierto
+        <PanelAuditoriaDictamen
           onCerrar={() => {
             const { disparador } = auditoria;
             setAuditoria(null);
             if (disparador?.isConnected) disparador.focus();
           }}
           titulo={`Auditoría del dictamen · ${auditoria.vehiculo.placa || auditoria.vehiculo.vin || auditoria.vehiculo.identificador}`}
-        >
-          <AuditoriaDictamen diagnosticoId={diagnosticoId} vehiculoId={auditoria.vehiculo.id} empresa={empresa} />
-        </PanelModal>
+          diagnosticoId={diagnosticoId}
+          vehiculoId={auditoria.vehiculo.id}
+          empresa={empresa}
+        />
       )}
       {dictamen && (
         <PanelDictamen

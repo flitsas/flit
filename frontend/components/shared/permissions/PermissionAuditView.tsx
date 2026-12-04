@@ -15,12 +15,15 @@ import {
 } from "@/components/atom/table-styles";
 import type { TenantUser } from "@/lib/api/security";
 import {
+  descargarPermissionAuditPdf,
   listPermissionAudit,
   rejectionReasonMessage,
   type PermissionAuditPage,
   type PermissionAuditRecord,
 } from "@/lib/api/permission-overrides";
 import { formatFechaHora } from "@/lib/format/date";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { isAdminRole, isSuperAdminRole } from "@/lib/users/profiles";
 
 // HU #13654 (Feature #13103 F-D1, Épica #12753) — consulta de la auditoría de permisos individuales.
@@ -209,6 +212,30 @@ export function PermissionAuditView({ mode, users, initialUserId }: PermissionAu
           placeholder="Buscar administrador…"
         />
       </div>
+
+      {/* Feature B — PDF con EXACTAMENTE los filtros activos (todas las páginas). La fila sale junto con los datos (MENOR
+          8k: sin datos no deja una fila vacía): mientras carga, el cargador es un velo y debajo no hay nada que se mueva;
+          con los datos, la fila y la tabla aparecen a la vez. La celda reserva el tamaño del aviso: el aviso no mueve nada. */}
+      {data ? (
+        <div className="flex justify-end">
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS} data-testid="permission-audit-pdf">
+            <BotonDescargarPdf
+              aviso="izquierda"
+              objeto="de la auditoría de permisos"
+              ariaLabel="Descargar PDF de la auditoría de permisos"
+              onDescargar={async () => {
+                const { blob, filename } = await descargarPermissionAuditPdf({
+                  userId: userId || undefined,
+                  tenantId: showTenant ? tenantId || undefined : undefined,
+                  actorId: actorId || undefined,
+                });
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
 
       {loading && <CarLoaderModal label="Cargando auditoría de permisos…" />}
 

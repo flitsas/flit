@@ -17,8 +17,6 @@ namespace Flit.Comparendos.Api.Infraestructura.Pdf;
 /// </summary>
 public static partial class HtmlAPdf
 {
-    private static int _fuentes;
-
     /// <summary>Márgenes de la hoja con membrete FLIT: los de <c>FlitDocumentTheme</c> de core-api (2,54 cm), el alto de cada banda.</summary>
     internal const float MargenMembreteCm = 2.54f;
 
@@ -93,16 +91,30 @@ public static partial class HtmlAPdf
         t.TotalPages();
     });
 
-    private static void Inicializar()
+    private static readonly object CandadoFuentes = new();
+    private static volatile bool _fuentesListas;
+
+    /// <summary>
+    /// Registra la licencia y las fuentes UNA vez. Con candado: un segundo hilo espera a que el primero termine de registrar
+    /// (antes salía al instante y podía generar un PDF sin las fuentes registradas, en la primera petición concurrente).
+    /// </summary>
+    internal static void Inicializar()
     {
-        if (Interlocked.Exchange(ref _fuentes, 1) != 0)
+        if (_fuentesListas)
             return;
-        QuestPDF.Settings.License = LicenseType.Community;
-        var asm = typeof(HtmlAPdf).Assembly;
-        foreach (var nombre in asm.GetManifestResourceNames().Where(n => n.EndsWith(".ttf", StringComparison.Ordinal)))
+        lock (CandadoFuentes)
         {
-            using var s = asm.GetManifestResourceStream(nombre)!;
-            FontManager.RegisterFont(s);
+            if (_fuentesListas)
+                return;
+            QuestPDF.Settings.License = LicenseType.Community;
+            var asm = typeof(HtmlAPdf).Assembly;
+            foreach (var nombre in asm.GetManifestResourceNames().Where(n => n.EndsWith(".ttf", StringComparison.Ordinal)))
+            {
+                using var stream = asm.GetManifestResourceStream(nombre)!;
+                FontManager.RegisterFont(stream);
+            }
+
+            _fuentesListas = true;
         }
     }
 

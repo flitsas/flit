@@ -53,6 +53,20 @@ internal static class SaneamientosBackofficeEndpoints
             .ConEmpresaExplicita();
         b.MapGet("/{sid:guid}", (Guid sid, HttpContext http, GestionSaneamientoBackoffice g, CancellationToken ct) => g.DetalleAsync(EmpresaExplicita.De(http), sid, ct))
             .SinCacheEnRespuesta().WithName("ObtenerSaneamientoBackoffice");
+        // Feature B (Oleada 5): PDF del historial completo, en el MISMO grupo (política, operación FLIT, permiso, empresa explícita auditada)
+        // y con la MISMA lectura que la pantalla.
+        b.MapGet("/{sid:guid}/historial/pdf", (Guid sid, HttpContext http, GestionSaneamientoBackoffice g, UsuarioActual usuario,
+                    Reportes.Tracking.IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+                Reportes.Tracking.DocumentoPdfRespuestas.EjecutarAsync(async () =>
+                    {
+                        var detalle = await g.DetalleAsync(EmpresaExplicita.De(http), sid, ct).ConfigureAwait(false);
+                        if (detalle.Historial.Count > Reportes.Tracking.DocumentoPdfRespuestas.TopeFilas)
+                            throw new Reportes.Tracking.DocumentoPdfDemasiadoGrandeException();
+                        return (Reportes.Tracking.SaneamientoPdfMapper.Backoffice(detalle, usuario.Id), Reportes.Tracking.SaneamientoPdfMapper.NombreArchivo(sid));
+                    },
+                    generador, Reportes.Tracking.DocumentoPdfMensajes.SaneamientoFallo, Reportes.Tracking.DocumentoPdfMensajes.SaneamientoFuera,
+                    loggers.CreateLogger("SaneamientoBackofficePdf"), ct))
+            .DescargaSegura().WithName("DescargarHistorialSaneamientoBackofficePdf");
         b.MapGet("/{sid:guid}/deuda", Deuda).SinCacheEnRespuesta().WithName("ObtenerDeudaSaneamientoBackoffice");
         b.MapPost("/{sid:guid}/tomar", (Guid sid, HttpContext http, GestionSaneamientoBackoffice g, CancellationToken ct) => g.TomarAsync(EmpresaExplicita.De(http), sid, ct))
             .WithName("TomarSaneamientoBackoffice");

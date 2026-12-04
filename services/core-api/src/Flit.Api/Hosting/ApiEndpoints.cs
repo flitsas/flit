@@ -169,6 +169,7 @@ internal static class ApiEndpoints
         app.MapTramitesVehicleServiceTypesEndpoints();
         app.MapTramitesStatusHistoryEndpoints();
         app.MapTramitesTrackingPdfEndpoints(); // Épica #14781
+        app.MapTrackingDocumentoPdfEndpoints(); // Feature B: LOG QX, Confirmación RUNT, historial por placa
         app.MapTramitesNotificationDispatchesEndpoints();
         app.MapLegalRepresentativeConsumptionEndpoints();
 

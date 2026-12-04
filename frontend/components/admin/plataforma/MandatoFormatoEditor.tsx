@@ -8,8 +8,11 @@ import { useUnsavedWorkSource } from "@/lib/auth/unsaved-work";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { RowActions } from "@/components/atom/RowActions";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import {
+  descargarVersionesFormatoMandatoPdf,
   getMandatoFormat,
   getMandatoFormatVersion,
   previewMandatoFormatDraft,
@@ -403,6 +406,7 @@ export function MandatoFormatoEditor({ code, onSaved, onConflict, onClose }: Man
                 <h3 id={`${uid}-hist`} className="sr-only">
                   Historial de versiones
                 </h3>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
                 <button
                   type="button"
                   onClick={() => setShowHistory((v) => !v)}
@@ -414,6 +418,22 @@ export function MandatoFormatoEditor({ code, onSaved, onConflict, onClose }: Man
                   <Icono nombre="reloj" className="h-3.5 w-3.5" />
                   Historial de versiones ({detail?.versions.length ?? 0})
                 </button>
+                {/* Feature B — PDF del historial de versiones, junto al desplegable abierto y con versiones. */}
+                {showHistory && detail && detail.versions.length > 0 ? (
+                  <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+                    <BotonDescargarPdf
+                      aviso="izquierda"
+                      objeto="del historial de versiones"
+                      ariaLabel="Descargar PDF del historial de versiones de la plantilla"
+                      onDescargar={async () => {
+                        const { blob, filename } = await descargarVersionesFormatoMandatoPdf(code);
+                        guardarBlob(blob, filename);
+                        return filename;
+                      }}
+                    />
+                  </div>
+                ) : null}
+                </div>
                 {showHistory ? (
                   detail && detail.versions.length > 0 ? (
                     <div data-testid="mandato-formato-historial">

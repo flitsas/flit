@@ -1,3 +1,4 @@
+using Flit.Infrastructure.Documents.Tracking;
 using System.Security.Claims;
 using Flit.Admin.Application.Plataforma.Mandatos;
 using Flit.Admin.Domain.Companies.TransitOffices;
@@ -83,6 +84,13 @@ public static class AdminPlataformaMandatosEndpoints
         group.MapGet("/formatos/{code}", GetFormatAsync)
             .WithName("AdminPlataformaMandatosFormatGet")
             .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound);
+
+        // Feature B (Oleada 2) — PDF del historial de versiones: MISMO grupo (SuperAdminPolicy) y MISMO servicio que GET formatos/{code}
+        // (sus «versions»). Sin el texto de la plantilla ni la huella; el autor por su nombre.
+        group.MapGet("/formatos/{code}/versions/pdf", GetFormatVersionsPdfAsync)
+            .WithName("AdminPlataformaMandatosFormatVersionsPdf")
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
             .Produces(StatusCodes.Status404NotFound);
 
         group.MapGet("/formatos/{code}/versions/{versionNumber:int}", GetFormatVersionAsync)
@@ -207,6 +215,25 @@ public static class AdminPlataformaMandatosEndpoints
             }),
         });
     }
+
+    private static Task<IResult> GetFormatVersionsPdfAsync(
+        [FromRoute] string code,
+        [FromServices] IMandateFormatAdminService formats,
+        [FromServices] Flit.Tramites.Domain.Repositories.IProcedureInstanceRepository nombres,
+        [FromServices] ITrackingDocumentoPdfGenerator generator,
+        [FromServices] ILoggerFactory loggerFactory,
+        CancellationToken ct) =>
+        TrackingDocumentoPdfEndpoints.LeerYArmarAsync(generator, async () =>
+        {
+            var detail = await formats.GetAsync(code, ct).ConfigureAwait(false);
+            if (detail is null)
+                return (null, TrackingDocumentoPdfEndpoints.Fuera(TrackingDocumentoPdfEndpoints.Mensajes.FormatoFuera, StatusCodes.Status404NotFound));
+            if (detail.Versions.Count > TrackingDocumentoPdfEndpoints.TopeFilas)
+                return (null, TrackingDocumentoPdfEndpoints.Fallo(TrackingDocumentoPdfEndpoints.Mensajes.FormatoFallo));
+            var autores = await TrackingDocumentoPdfEndpoints.NombresAsync(nombres, detail.Versions.Select(v => v.CreatedBy), ct).ConfigureAwait(false);
+            return (HistorialesPdfMapper.FormatoMandato(detail, autores), null);
+        }, HistorialesPdfMapper.NombreArchivoFormato(code), TrackingDocumentoPdfEndpoints.Mensajes.FormatoFallo,
+            "versiones del formato de mandato", loggerFactory.CreateLogger("TrackingDocumentoPdf"), ct);
 
     private static async Task<IResult> GetFormatVersionAsync(
         [FromRoute] string code,

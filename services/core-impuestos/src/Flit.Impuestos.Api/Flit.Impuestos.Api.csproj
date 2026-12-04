@@ -41,6 +41,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Feature B (Oleada 4): fuentes Poppins (OFL) y bandas del membrete FLIT de los PDF de tracking (Infraestructura/Pdf/PdfKit.cs). -->
+    <EmbeddedResource Include="Infraestructura\Pdf\Fuentes\*.ttf" />
+    <EmbeddedResource Include="Infraestructura\Pdf\Membretes\*.svg" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Flit.Impuestos.Tests" />
   </ItemGroup>
 

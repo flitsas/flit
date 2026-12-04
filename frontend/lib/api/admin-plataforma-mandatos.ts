@@ -2,6 +2,7 @@
 import { API_BASE_URL, apiFetch, friendlyErrorMessage, getToken } from "./client";
 import { sessionAwareBase } from "@/lib/api/base-url";
 import { ApiError } from "./types";
+import { obtenerArchivo } from "./download";
 import type { MandateAssignmentMode } from "@/lib/plataforma/mandato-templates";
 
 const base = "/api/v1/admin/plataforma/mandatos";
@@ -280,6 +281,13 @@ function mapVersion(raw: Record<string, unknown>): MandatoFormatVersionInfo {
     createdAt: String(raw.createdAt ?? ""),
     createdBy: typeof raw.createdBy === "string" ? raw.createdBy : null,
   };
+}
+
+/** Feature B (oleada 2) — PDF del historial de versiones de un formato de mandato. `GET .../formatos/{code}/versions/pdf`. */
+export function descargarVersionesFormatoMandatoPdf(code: string): Promise<{ blob: Blob; filename: string }> {
+  return obtenerArchivo(`${base}/formatos/${encodeURIComponent(code)}/versions/pdf`, {
+    fallbackFilename: `versiones-formato-mandato-${code}.pdf`,
+  });
 }
 
 export async function getMandatoFormat(code: string, signal?: AbortSignal): Promise<MandatoFormatDetail> {
