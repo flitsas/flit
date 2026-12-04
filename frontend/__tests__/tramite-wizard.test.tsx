@@ -26,6 +26,8 @@ class FakeTramitesApiError extends Error {
 
 // ── Mock del cliente HTTP (sin red real) ───────────────────────────
 const mocks = vi.hoisted(() => ({
+  forzarMatricula: vi.fn(),
+  listPublishedProcedureTypes: vi.fn(),
   getCamaraComercioRequirements: vi.fn(() => Promise.resolve([])),
   createInstance: vi.fn(),
   getInstance: vi.fn(),
@@ -94,17 +96,26 @@ function getDuplicateActiveProcedureId(err: unknown): string | null {
 // de `getVehicleStateBlock` (lib/api/tramites-client.ts), porque el módulo real está mockeado abajo.
 function getVehicleStateBlock(
   err: unknown,
-): { vehicleStatus: string; procedureType: string } | null {
+): {
+  vehicleStatus: string;
+  procedureType: string;
+  canForce: boolean;
+  transitOfficeName: string | null;
+  registrationDate: string | null;
+} | null {
   if (!err || typeof err !== 'object') return null;
   const { status, problem } = err as { status?: unknown; problem?: unknown };
   if (status !== 422 || !problem || typeof problem !== 'object') return null;
-  const { title, vehicleStatus, procedureType } = problem as {
-    title?: unknown;
-    vehicleStatus?: unknown;
-    procedureType?: unknown;
-  };
+  const { title, vehicleStatus, procedureType, canForce, transitOfficeName, registrationDate } =
+    problem as Record<string, unknown>;
   if (title !== 'VEHICLE_STATE_INVALID_FOR_TYPE' || typeof vehicleStatus !== 'string') return null;
-  return { vehicleStatus, procedureType: typeof procedureType === 'string' ? procedureType : '' };
+  return {
+    vehicleStatus,
+    procedureType: typeof procedureType === 'string' ? procedureType : '',
+    canForce: canForce === true,
+    transitOfficeName: typeof transitOfficeName === 'string' ? transitOfficeName : null,
+    registrationDate: typeof registrationDate === 'string' ? registrationDate : null,
+  };
 }
 
 // HU #11199/#11200 — misma reimplementación local de `isTransitOfficeUnavailable`, por la misma razón.
@@ -1423,6 +1434,102 @@ describe('TramiteWizard — bloqueo de duplicidad de trámite en curso (HU #1088
     expect(
       screen.queryByRole('button', { name: /Retomar el trámite existente/ }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('TramiteWizard — forzar matrícula (paridad FLIT 1)', () => {
+  const bloqueoForzable = (extra: Record<string, unknown> = {}) =>
+    new FakeTramitesApiError(422, 'El vehículo ya se encuentra matriculado.', {
+      title: 'VEHICLE_STATE_INVALID_FOR_TYPE',
+      status: 422,
+      vehicleStatus: 'ACTIVO',
+      procedureType: 'matricula_inicial',
+      canForce: true,
+      transitOfficeName: 'Tránsito de Envigado',
+      registrationDate: '2024-03-05',
+      ...extra,
+    });
+
+  async function consultarVin(user: ReturnType<typeof userEvent.setup>) {
+    renderWizard();
+    await screen.findByRole('button', { name: /^Paso 1: Consulta Vehículo/ });
+    await user.type(screen.getByLabelText('Número VIN'), '9BWZZZ377VT004251');
+    await user.click(screen.getByRole('button', { name: /Consultar RUNT/ }));
+  }
+
+  it('SuperAdmin (canForce): muestra el modal con organismo y fecha DD/MM/YYYY', async () => {
+    const user = userEvent.setup();
+    mocks.runPreflight.mockRejectedValueOnce(bloqueoForzable());
+    await consultarVin(user);
+
+    const dialog = await screen.findByRole('dialog', { name: /Vehículo ya matriculado/ });
+    expect(dialog).toHaveTextContent('Tránsito de Envigado');
+    expect(dialog).toHaveTextContent('05/03/2024');
+    expect(screen.getByRole('button', { name: 'Ir a traspaso' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Forzar matrícula' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+  });
+
+  it('canForce falso: queda el banner de bloqueo de siempre, sin modal', async () => {
+    const user = userEvent.setup();
+    mocks.runPreflight.mockRejectedValueOnce(bloqueoForzable({ canForce: false }));
+    await consultarVin(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/ya se encuentra matriculado según el RUNT/i);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Forzar matrícula' })).not.toBeInTheDocument();
+  });
+
+  it('Forzar con trámite creado: llama al endpoint de forzar y reintenta el preflight', async () => {
+    const user = userEvent.setup();
+    mocks.runPreflight.mockRejectedValueOnce(bloqueoForzable()).mockResolvedValue(GREEN_PREFLIGHT);
+    mocks.forzarMatricula.mockResolvedValue({ id: 'inst-1', forzada: true, preflight: null });
+    await consultarVin(user);
+
+    await user.click(await screen.findByRole('button', { name: 'Forzar matrícula' }));
+
+    await waitFor(() => expect(mocks.forzarMatricula).toHaveBeenCalledWith('inst-1'));
+    await waitFor(() => expect(mocks.runPreflight).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('Forzar rechazado (403): muestra el mensaje claro y no deja pasar', async () => {
+    const user = userEvent.setup();
+    mocks.runPreflight.mockRejectedValueOnce(bloqueoForzable());
+    mocks.forzarMatricula.mockRejectedValue(
+      new FakeTramitesApiError(403, 'prohibido', { title: 'FORZAR_MATRICULA_SOLO_SUPERADMIN' }),
+    );
+    await consultarVin(user);
+
+    await user.click(await screen.findByRole('button', { name: 'Forzar matrícula' }));
+
+    expect(await screen.findByText(/Solo el Admin FLIT puede forzar la matrícula/)).toBeInTheDocument();
+  });
+
+  it('Ir a traspaso: navega a un traspaso nuevo, sin sembrar VIN ni placa', async () => {
+    const user = userEvent.setup();
+    mocks.runPreflight.mockRejectedValueOnce(bloqueoForzable());
+    mocks.listPublishedProcedureTypes.mockResolvedValue([
+      { id: 't1', code: 'TRASPASO_STANDARD', name: 'Traspaso', family: 'TRASPASO', wizardEnabled: true },
+    ]);
+    await consultarVin(user);
+
+    await user.click(await screen.findByRole('button', { name: 'Ir a traspaso' }));
+
+    await waitFor(() => expect(routerPush).toHaveBeenCalledWith('/tramites/nuevo/TRASPASO_STANDARD'));
+    expect(mocks.forzarMatricula).not.toHaveBeenCalled();
+  });
+
+  it('Cancelar: cierra el modal y queda el bloqueo actual', async () => {
+    const user = userEvent.setup();
+    mocks.runPreflight.mockRejectedValueOnce(bloqueoForzable());
+    await consultarVin(user);
+
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveTextContent(/ya se encuentra matriculado según el RUNT/i);
+    expect(mocks.forzarMatricula).not.toHaveBeenCalled();
   });
 });
 

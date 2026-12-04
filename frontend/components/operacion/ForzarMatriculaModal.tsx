@@ -1,0 +1,121 @@
+'use client';
+
+import { buttonClass } from '@flit/ui/Button';
+import { InlineAlert } from '@/components/atom/InlineAlert';
+import { formatDateOnly } from '@/lib/format/date-only';
+import { tramitesClient, type VehicleStateBlockInfo } from '@/lib/api/tramites-client';
+import { resolveNuevoTramiteCode } from '@/lib/tramites/nuevo-tramite-resolver';
+import { WizardModal } from './WizardModal';
+
+/**
+ * Paridad FLIT 1 — aviso al Admin FLIT cuando el vehículo ya figura matriculado. Solo se monta si el
+ * backend marcó el bloqueo como forzable (`canForce`); para cualquier otro rol queda el banner de
+ * bloqueo de siempre. Ofrece tres salidas: ir a un traspaso nuevo, forzar la matrícula o cancelar.
+ */
+export function ForzarMatriculaModal({
+  block,
+  busy,
+  error,
+  onForzar,
+  onTraspaso,
+  onCancel,
+}: {
+  block: VehicleStateBlockInfo;
+  /** Hay una acción en curso (forzar o resolver la ruta de traspaso): bloquea los botones. */
+  busy: boolean;
+  error: string | null;
+  onForzar: () => void;
+  onTraspaso: () => void;
+  onCancel: () => void;
+}) {
+  const fecha = block.registrationDate ? formatDateOnly(block.registrationDate) : '';
+  const organismo = block.transitOfficeName?.trim() ?? '';
+  return (
+    <WizardModal title="Vehículo ya matriculado" onClose={busy ? () => {} : onCancel}>
+      <div className="space-y-4" aria-busy={busy}>
+        <InlineAlert tone="warning">
+          Este vehículo ya cuenta con una matrícula registrada. Puedes iniciar un traspaso o, si
+          corresponde, forzar la matrícula.
+        </InlineAlert>
+
+        {(organismo || fecha) && (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            {organismo && (
+              <>
+                <dt className="font-semibold">Organismo de tránsito</dt>
+                <dd>{organismo}</dd>
+              </>
+            )}
+            {fecha && (
+              <>
+                <dt className="font-semibold">Fecha de registro</dt>
+                <dd>{fecha}</dd>
+              </>
+            )}
+          </dl>
+        )}
+
+        {error && <InlineAlert tone="error">{error}</InlineAlert>}
+
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className={buttonClass({ variant: 'secondary' })}
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={onTraspaso}
+            disabled={busy}
+            className={buttonClass({ variant: 'secondary' })}
+          >
+            Ir a traspaso
+          </button>
+          <button
+            type="button"
+            onClick={onForzar}
+            disabled={busy}
+            className={buttonClass({ variant: 'primary' })}
+          >
+            {busy ? 'Procesando…' : 'Forzar matrícula'}
+          </button>
+        </div>
+      </div>
+    </WizardModal>
+  );
+}
+
+/**
+ * Ruta del asistente para un traspaso NUEVO, sin sembrar VIN ni placa: el trámite arranca desde
+ * cero. El `code` sale del catálogo publicado (mismo resolvedor que el selector de «Nuevo trámite»);
+ * si el catálogo no responde se cae al selector, que siempre es válido.
+ */
+export async function rutaTraspasoNuevo(): Promise<string> {
+  try {
+    const tipos = await tramitesClient.listPublishedProcedureTypes();
+    const r = resolveNuevoTramiteCode({ tipo: 'TRASPASO', modalidadTraspaso: 'bilateral' }, tipos);
+    if (r.ok) return `/tramites/nuevo/${encodeURIComponent(r.procedureTypeCode)}`;
+  } catch {
+    // Sin catálogo: se deja elegir en el selector.
+  }
+  return '/tramites/nuevo';
+}
+
+/** Mensaje claro para los errores del endpoint de forzar (403/422/409). */
+export function mensajeErrorForzar(err: unknown): string {
+  const { status, problem } = (err ?? {}) as { status?: unknown; problem?: unknown };
+  const title =
+    problem && typeof problem === 'object' ? (problem as { title?: unknown }).title : undefined;
+  if (status === 403 || title === 'FORZAR_MATRICULA_SOLO_SUPERADMIN')
+    return 'Solo el Admin FLIT puede forzar la matrícula.';
+  if (status === 422 || title === 'FORZAR_MATRICULA_NO_APLICA')
+    return 'Este trámite no admite forzar la matrícula.';
+  if (title === 'DUPLICATE_ACTIVE_PROCEDURE')
+    return 'Ya existe un trámite activo para este vehículo. Retómalo desde el listado.';
+  if (status === 409)
+    return 'El trámite ya no es un borrador, por lo que no se puede forzar la matrícula.';
+  return err instanceof Error && err.message ? err.message : 'No se pudo forzar la matrícula. Reintenta.';
+}
