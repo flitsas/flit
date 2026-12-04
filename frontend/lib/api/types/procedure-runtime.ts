@@ -174,6 +174,11 @@ export interface ConsultaVehiculoInput {
    * RUNT según dónde esté matriculado el vehículo.
    */
   transitOfficeId?: string | null;
+  /**
+   * Paridad FLIT 1 — el SuperAdmin decidió seguir con la matrícula pese a que el vehículo ya figura
+   * matriculado. Solo se envía tras confirmarlo en el modal; el backend lo ignora para otros roles.
+   */
+  forzarMatricula?: boolean;
 }
 
 /**
@@ -2810,4 +2815,10 @@ export interface MandateSignerPrevisto {
   motivo?: string | null;
   /** Modo vigente de la validación al radicar. */
   modo: 'block' | 'warn' | 'off';
+}
+
+/** Respuesta de POST /instances/{id}/forzar-matricula (paridad FLIT 1). */
+export interface ForzarMatriculaResult {
+  id: string;
+  forzada: boolean;
 }

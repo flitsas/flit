@@ -191,6 +191,11 @@ import { estadoLabel, revocationRequestLabel } from '@/lib/tramites/estados';
 import { WizardCardHeader, WizardPair } from './wizard-atoms';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
 import { InlineAlert } from '@/components/atom/InlineAlert';
+import {
+  ForzarMatriculaModal,
+  mensajeErrorForzar,
+  rutaTraspasoNuevo,
+} from './ForzarMatriculaModal';
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
 /**
@@ -254,6 +259,8 @@ type PendingConsulta = {
    */
   hardBlocked?: boolean;
   red?: boolean;
+  /** Paridad FLIT 1 — el Admin FLIT forzó la matrícula de un vehículo ya matriculado: viaja a la creación. */
+  forzarMatricula?: boolean;
 };
 
 /**
@@ -742,6 +749,16 @@ export function TramiteWizard(props: Props) {
     estado: string | null;
   } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Paridad FLIT 1 — «Vehículo ya matriculado» devuelto al crear el trámite (from-consulta) o al
+  // radicar (submit). Solo se llena si el backend marcó `canForce` (Admin FLIT); `origen` decide cómo
+  // se fuerza: repetir la creación con la marca, o POST /forzar-matricula y reintentar la radicación.
+  const router = useRouter();
+  const [forzarOuter, setForzarOuter] = useState<{
+    block: VehicleStateBlockInfo;
+    origen: 'consulta' | 'submit';
+  } | null>(null);
+  const [forzarOuterBusy, setForzarOuterBusy] = useState(false);
+  const [forzarOuterError, setForzarOuterError] = useState<string | null>(null);
   /**
    * Observación de code review (Bug #11614) — salida de emergencia. Bloquear el cambio de paso
    * cuando el guardado falla es correcto (desmontar el formulario perdería lo capturado, así que
@@ -1594,11 +1611,49 @@ export function TramiteWizard(props: Props) {
       });
       setSubmitting(false);
     } catch (err) {
+      const bloqueo = getVehicleStateBlock(err);
+      if (bloqueo?.canForce) {
+        setForzarOuterError(null);
+        setForzarOuter({ block: bloqueo, origen: 'submit' });
+        setSubmitting(false);
+        return;
+      }
       setSubmitError(
         mensajeRechazoMandatario(err) ??
           (err instanceof Error ? err.message : 'Error al enviar el trámite'),
       );
       setSubmitting(false);
+    }
+  };
+
+  // Paridad FLIT 1 — acciones del modal «Vehículo ya matriculado» del Admin FLIT (creación/radicación).
+  const handleForzarOuter = async () => {
+    if (!forzarOuter) return;
+    const { origen } = forzarOuter;
+    setForzarOuterBusy(true);
+    setForzarOuterError(null);
+    try {
+      if (origen === 'submit') {
+        if (!instanceId) return;
+        await tramitesClient.forzarMatricula(instanceId);
+        setForzarOuter(null);
+        await handleRadicarTramite();
+      } else {
+        setForzarOuter(null);
+        await handleContinue(true);
+      }
+    } catch (err) {
+      setForzarOuterError(mensajeErrorForzar(err));
+    } finally {
+      setForzarOuterBusy(false);
+    }
+  };
+  const handleIrATraspasoOuter = async () => {
+    setForzarOuterBusy(true);
+    try {
+      router.push(await rutaTraspasoNuevo());
+    } finally {
+      setForzarOuterBusy(false);
     }
   };
 
@@ -1703,7 +1758,7 @@ export function TramiteWizard(props: Props) {
   // "Guardar y continuar" para pasos con form embebido: valida + persiste (vía
   // ref), refresca el wizard y avanza solo si el paso quedó complete. Otros
   // pasos: navegación directa al siguiente.
-  const handleContinue = async () => {
+  const handleContinue = async (forzar = false) => {
     // CF-02 (HU #10883, AC4) — avance del paso 1 al paso 2 SIN trámite todavía: aquí y solo aquí
     // nace el registro, con el vehículo ya consultado. Si la creación falla no se avanza y no queda
     // nada persistido; el operador puede reintentar sobre la misma consulta.
@@ -1723,6 +1778,7 @@ export function TramiteWizard(props: Props) {
           previewToken: pendingConsulta.previewToken,
           // HU #11199 — la secretaría elegida en el paso 1 queda escrita con el trámite.
           transitOfficeId: pendingConsulta.transitOfficeId,
+          ...(pendingConsulta.forzarMatricula || forzar ? { forzarMatricula: true } : {}),
           // El tipo de servicio (casilla 18) ya no viaja aquí: se captura en el paso de requisitos,
           // contra el trámite ya creado. El backend lo sigue aceptando (opcional) por compatibilidad
           // con clientes anteriores; sin él simplemente no escribe `vehicle_service` al crear.
@@ -1773,9 +1829,15 @@ export function TramiteWizard(props: Props) {
         }
         onCreated?.(created.instance);
       } catch (err) {
-        setSubmitError(
-          err instanceof Error ? err.message : 'No se pudo crear el trámite. Reintenta.',
-        );
+        const bloqueo = getVehicleStateBlock(err);
+        if (bloqueo?.canForce) {
+          setForzarOuterError(null);
+          setForzarOuter({ block: bloqueo, origen: 'consulta' });
+        } else {
+          setSubmitError(
+            err instanceof Error ? err.message : 'No se pudo crear el trámite. Reintenta.',
+          );
+        }
       } finally {
         endContinuing();
       }
@@ -2216,6 +2278,20 @@ export function TramiteWizard(props: Props) {
           onChecklistResueltoChange={setChecklistResuelto}
         />
         </div>
+      )}
+
+      {forzarOuter && (
+        <ForzarMatriculaModal
+          block={forzarOuter.block}
+          busy={forzarOuterBusy}
+          error={forzarOuterError}
+          onForzar={() => void handleForzarOuter()}
+          onTraspaso={() => void handleIrATraspasoOuter()}
+          onCancel={() => {
+            setForzarOuter(null);
+            setSubmitError(vehicleStateBlockMessage(forzarOuter.block.vehicleStatus));
+          }}
+        />
       )}
 
       {(wizardError || submitError || state.error) && (
@@ -3502,6 +3578,11 @@ function ConsultaStep({
   // subsanable (sin acción de continuar): el preflight no se persiste, así que el paso nunca
   // queda 'complete' y el avance del wizard permanece bloqueado (mismo mecanismo que AC1/#10882).
   const [vehicleStateBlock, setVehicleStateBlock] = useState<VehicleStateBlockInfo | null>(null);
+  // Paridad FLIT 1 — con `canForce` (solo Admin FLIT) el bloqueo se presenta como modal con salidas;
+  // al cancelar se cierra y queda el banner de bloqueo de siempre.
+  const [forzarModalOpen, setForzarModalOpen] = useState(false);
+  const [forzarBusy, setForzarBusy] = useState(false);
+  const [forzarError, setForzarError] = useState<string | null>(null);
   // field_values frescos de la instancia: rehidratan inputs y alimentan la
   // tarjeta "Datos del vehículo · RUNT" tras la consulta.
   const [fieldValues, setFieldValues] = useState<FieldValue[]>([]);
@@ -3905,7 +3986,9 @@ function ConsultaStep({
     ];
   };
 
-  const handleRun = async () => {
+  const handleRun = () => runConsulta(false);
+
+  const runConsulta = async (forzar: boolean) => {
     if (!instanceId && !deferred) return;
     const { tipoUi, tipoConsulta } = resolveOwnerDocTypesForConsulta();
     const items = buildItems(tipoConsulta);
@@ -3949,6 +4032,7 @@ function ConsultaStep({
     setError(null);
     setDuplicateInstanceId(null);
     setVehicleStateBlock(null);
+    setForzarModalOpen(false);
     setPersisting(true);
     try {
       // CF-02 (HU #10879, AC3) — sin trámite creado la consulta va al preview desacoplado: mismos
@@ -3969,6 +4053,7 @@ function ConsultaStep({
           // handler — el binder no sabe leer "" como `Guid?` y devuelve un 400 con cuerpo vacío,
           // que en pantalla se veía como "Revisa los datos e inténtalo de nuevo".
           transitOfficeId: eligeSecretaria ? transitOfficeId || null : null,
+          ...(forzar ? { forzarMatricula: true } : {}),
         });
         setPreviewSnapshot(result.preflight);
         setFieldValues(result.vehicleFields);
@@ -4000,11 +4085,15 @@ function ConsultaStep({
             previewChecks.some((c) => c.status === 'error') ||
             previewChecks.some((c) => c.key === 'vehiculo' && c.status === 'fail'),
           red: result.preflight?.overall === 'red',
+          ...(forzar ? { forzarMatricula: true } : {}),
         });
         return;
       }
 
       if (!instanceId) return;
+      // Paridad FLIT 1 — con trámite ya creado el Admin FLIT fuerza por el endpoint dedicado y se
+      // reintenta el preflight (la marca queda en el trámite).
+      if (forzar) await tramitesClient.forzarMatricula(instanceId);
       // UNA sola consulta a Verifik: 1) persistir identificador → 2) preflight,
       // que con la MISMA respuesta del RUNT compone el semáforo Y hidrata los
       // atributos del vehículo en field_values → 3) recargar la instancia para
@@ -4057,12 +4146,41 @@ function ConsultaStep({
         const stateBlock = getVehicleStateBlock(err);
         if (stateBlock) {
           setVehicleStateBlock(stateBlock);
+          setForzarModalOpen(stateBlock.canForce === true);
+          setForzarError(null);
         } else {
-          setError(err instanceof Error ? err.message : 'No se pudo consultar.');
+          setError(
+            forzar
+              ? mensajeErrorForzar(err)
+              : err instanceof Error
+                ? err.message
+                : 'No se pudo consultar.',
+          );
         }
       }
     } finally {
       setPersisting(false);
+    }
+  };
+
+  // Paridad FLIT 1 — acciones del modal «Vehículo ya matriculado» (solo Admin FLIT).
+  const handleForzarMatricula = async () => {
+    setForzarBusy(true);
+    setForzarError(null);
+    try {
+      await runConsulta(true);
+    } catch (err) {
+      setForzarError(mensajeErrorForzar(err));
+    } finally {
+      setForzarBusy(false);
+    }
+  };
+  const handleIrATraspaso = async () => {
+    setForzarBusy(true);
+    try {
+      router.push(await rutaTraspasoNuevo());
+    } finally {
+      setForzarBusy(false);
     }
   };
 
@@ -4936,10 +5054,20 @@ function ConsultaStep({
           ACTIVO (AC1), ya hay una matrícula APROBADA en FLIT para el mismo VIN (AC1), o el RUNT no
           respondió el estado (AC2, "RUNT sin dato"). 422 VEHICLE_STATE_INVALID_FOR_TYPE del preflight
           (CF-03, HU #10877). Sin acción de continuar: no es subsanable. */}
-      {vehicleStateBlock && (
+      {vehicleStateBlock && !forzarModalOpen && (
         <InlineAlert tone="error">
           {vehicleStateBlockMessage(vehicleStateBlock.vehicleStatus)}
         </InlineAlert>
+      )}
+      {vehicleStateBlock && forzarModalOpen && (
+        <ForzarMatriculaModal
+          block={vehicleStateBlock}
+          busy={forzarBusy}
+          error={forzarError}
+          onForzar={() => void handleForzarMatricula()}
+          onTraspaso={() => void handleIrATraspaso()}
+          onCancel={() => setForzarModalOpen(false)}
+        />
       )}
 
       {/* Datos consolidados del vehículo. Solo traspaso: es el asistente de la propuesta que los
