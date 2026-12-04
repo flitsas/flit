@@ -12,7 +12,7 @@ namespace Flit.Infrastructure.Consultations;
 /// mapean a checks (<c>fail</c>/<c>error</c>). Lee las mismas claves de contexto que
 /// <see cref="VerifikConsultationProvider"/> para ser intercambiable en la cadena de proveedores.
 /// </summary>
-internal sealed class KyverumRuntVehicleConsultationProvider(KyverumRuntApiClient client) : IConsultationProvider
+internal sealed class KyverumRuntVehicleConsultationProvider(KyverumRuntApiClient client) : IConsultationProvider, IConsultationInputSupport
 {
     public string Key => "kyverum_runt";
 
@@ -100,8 +100,12 @@ internal sealed class KyverumRuntVehicleConsultationProvider(KyverumRuntApiClien
     private static string? GetValue(ConsultationContext ctx, string key) =>
         ctx.FieldValues.TryGetValue(key, out var value) ? value : null;
 
-    private static bool IsValidVin(string? vin) =>
-        !string.IsNullOrWhiteSpace(vin) &&
-        vin.Length == 17 &&
-        vin.All(char.IsLetterOrDigit);
+    private static bool IsValidVin(string? vin) => VehicleIdentifier.IsVin(vin);
+
+    /// <summary>
+    /// Kyverum RUNT no consulta por número de serie (exige 11-17 caracteres sin I/O/Q y siempre lo
+    /// rechaza): con una serie y sin placa la cadena se salta este proveedor y va directo a Verifik.
+    /// </summary>
+    public bool Supports(ConsultationContext ctx) =>
+        !VehicleIdentifier.IsSerie(GetValue(ctx, "vin")) || !string.IsNullOrWhiteSpace(GetValue(ctx, "plate"));
 }

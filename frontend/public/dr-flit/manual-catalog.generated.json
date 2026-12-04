@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generatedFrom": "frontend/lib/manual (pnpm manual:export)",
-  "articleCount": 53,
+  "articleCount": 54,
   "articles": [
     {
       "slug": "0-introduccion/1-bienvenida",
@@ -635,7 +635,7 @@
           ],
           "bullets": [
             "Ten a mano documentos de identidad de las partes (vendedor, comprador, mandante, etc.).",
-            "Para traspaso: placa del vehículo. Para matrícula: VIN.",
+            "Para traspaso: placa del vehículo. Para matrícula: VIN (17 caracteres) o número de serie (6 a 16 letras y números).",
             "Verifica conexión estable: consultas RUNT/SIMIT pueden bloquear pasos si fallan."
           ],
           "callouts": []
@@ -648,6 +648,8 @@
             "Abre Trámites desde el dock inferior.",
             "Pulsa «Nuevo trámite». Antes de continuar debes aceptar los Términos y Condiciones (casilla con enlace al documento vigente); la aceptación queda registrada con el trámite.",
             "El sistema crea una instancia en estado Borrador y te lleva al asistente; el tipo de trámite se elige dentro del paso 1.",
+            "En matrícula, el campo «Número VIN» acepta un VIN de 17 caracteres o un número de serie de 6 a 16 letras y números. Si escribes una serie, debajo verás «Se consultará como número de serie.». Con menos de 6 caracteres aparece «Ingresa un VIN de 17 caracteres o un número de serie de 6 a 16.».",
+            "Si el RUNT o FLIT reportan que el vehículo ya está matriculado, sale el aviso «Vehículo ya matriculado» con el organismo de tránsito y la fecha de registro. Puedes pulsar «Cancelar» (el trámite sigue bloqueado) o «Ir a traspaso», que abre un traspaso nuevo desde cero. La opción de forzar la matrícula es solo del Admin FLIT.",
             "En matrícula, después de consultar el VIN, la tarjeta «Organismo de Tránsito y Radicación» indica dónde se radica. Si el vehículo no tiene placa, escoge la secretaría y el dígito de preasignación. Si ya tiene placa y el RUNT reporta su organismo, ambos se muestran sin poder cambiarlos. Si tiene placa pero el RUNT no reporta el organismo, verás «El RUNT no reporta el organismo de tránsito del vehículo» y debes escoger la secretaría para poder continuar.",
             "Completa cada paso que el servidor expone: actores, datos del vehículo, consultas externas (RUNT, SIMIT, RUES…), adjuntos, validación de identidad si aplica.",
             "Revisa los bloqueos en la barra del asistente. Solo cuando estén resueltos podrás firmar o radicar."
@@ -3652,6 +3654,54 @@
               "variant": "tip",
               "title": null,
               "text": "Si el navegador bloquea las ventanas emergentes de FLIT, el documento se muestra en la misma pantalla, como antes. Para verlo en pestaña nueva, permite las ventanas emergentes de FLIT."
+            }
+          ]
+        }
+      ],
+      "sources": []
+    },
+    {
+      "slug": "4-superadmin/13-forzar-matricula",
+      "title": "Forzar la matrícula de un vehículo ya matriculado",
+      "href": "/manual/4-superadmin/13-forzar-matricula",
+      "audience": "Super Admin",
+      "sectionId": "superadmin",
+      "summary": "Qué ve cada perfil cuando el vehículo ya está matriculado y cómo el Admin FLIT puede forzar la matrícula.",
+      "primarySource": false,
+      "blocks": [
+        {
+          "id": "consulta",
+          "title": "1. Consulta por VIN o número de serie",
+          "paragraphs": [
+            "En el paso 1 «Consulta del Vehículo» de Matrícula Inicial, el campo «Número VIN» acepta un VIN de 17 caracteres o un número de serie de 6 a 16 letras y números. Con una serie aparece debajo «Se consultará como número de serie.». Con menos de 6 caracteres verás «Ingresa un VIN de 17 caracteres o un número de serie de 6 a 16.»."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "aviso",
+          "title": "2. El aviso «Vehículo ya matriculado»",
+          "paragraphs": [
+            "Si el RUNT o FLIT reportan el vehículo como ya matriculado, sale el aviso con el Organismo de tránsito y la Fecha de registro (DD/MM/YYYY).",
+            "Todos los perfiles ven «Cancelar» (queda el bloqueo de siempre) e «Ir a traspaso» (abre un traspaso nuevo desde cero): «Este vehículo ya cuenta con una matrícula registrada. Para continuar, inicia un traspaso.».",
+            "Solo el Admin FLIT ve además «Forzar matrícula»: «Este vehículo ya cuenta con una matrícula registrada. Puedes iniciar un traspaso o, si corresponde, forzar la matrícula.»."
+          ],
+          "bullets": [],
+          "callouts": []
+        },
+        {
+          "id": "forzar",
+          "title": "3. Qué pasa al forzar",
+          "paragraphs": [
+            "El semáforo muestra «Matrícula forzada» como advertencia, el trámite sigue y se puede radicar.",
+            "Queda registrado en las Modificaciones del trámite: «Matrícula forzada: No → Sí», con quién lo hizo y cuándo."
+          ],
+          "bullets": [],
+          "callouts": [
+            {
+              "variant": "warning",
+              "title": null,
+              "text": "No se puede forzar si el RUNT no entrega el estado del vehículo."
             }
           ]
         }
