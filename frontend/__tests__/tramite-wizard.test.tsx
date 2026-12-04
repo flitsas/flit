@@ -1470,14 +1470,46 @@ describe('TramiteWizard — forzar matrícula (paridad FLIT 1)', () => {
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
   });
 
-  it('canForce falso: queda el banner de bloqueo de siempre, sin modal', async () => {
+  it('canForce falso + ACTIVO: modal solo con Ir a traspaso, sin Forzar', async () => {
     const user = userEvent.setup();
     mocks.runPreflight.mockRejectedValueOnce(bloqueoForzable({ canForce: false }));
     await consultarVin(user);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/ya se encuentra matriculado según el RUNT/i);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: /Vehículo ya matriculado/ });
+    expect(dialog).toHaveTextContent(
+      'Este vehículo ya cuenta con una matrícula registrada. Para continuar, inicia un traspaso.',
+    );
+    expect(dialog).not.toHaveTextContent(/forzar la matrícula/i);
+    expect(screen.getByRole('button', { name: 'Ir a traspaso' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Forzar matrícula' })).not.toBeInTheDocument();
+
+    // Cancelar deja el banner de bloqueo de siempre.
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/ya se encuentra matriculado según el RUNT/i);
+  });
+
+  it('DESCONOCIDO (RUNT sin dato): banner de siempre, sin modal', async () => {
+    const user = userEvent.setup();
+    mocks.runPreflight.mockRejectedValueOnce(
+      bloqueoForzable({ canForce: false, vehicleStatus: 'DESCONOCIDO' }),
+    );
+    await consultarVin(user);
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ir a traspaso' })).not.toBeInTheDocument();
+  });
+
+  it('canForce verdadero: el aviso conserva el texto con forzar', async () => {
+    const user = userEvent.setup();
+    mocks.runPreflight.mockRejectedValueOnce(bloqueoForzable());
+    await consultarVin(user);
+
+    expect(await screen.findByRole('dialog', { name: /Vehículo ya matriculado/ })).toHaveTextContent(
+      'Puedes iniciar un traspaso o, si corresponde, forzar la matrícula.',
+    );
   });
 
   it('Forzar con trámite creado: llama al endpoint de forzar y reintenta el preflight', async () => {
@@ -1562,6 +1594,8 @@ describe('TramiteWizard — bloqueo por estado del vehículo (HU #10884)', () =>
     await user.type(screen.getByLabelText('Número VIN'), '9BWZZZ377VT004251');
     await user.click(screen.getByRole('button', { name: /Consultar RUNT/ }));
 
+    // Todos los roles ven el modal con «Ir a traspaso»; al cancelar queda el banner de bloqueo.
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/ya se encuentra matriculado según el RUNT/i);
     // Bloqueo no subsanable: sin botón de acción (a diferencia del aviso de duplicidad con "Retomar").
@@ -1588,6 +1622,8 @@ describe('TramiteWizard — bloqueo por estado del vehículo (HU #10884)', () =>
     await user.type(screen.getByLabelText('Número VIN'), '9BWZZZ377VT004251');
     await user.click(screen.getByRole('button', { name: /Consultar RUNT/ }));
 
+    // Todos los roles ven el modal con «Ir a traspaso»; al cancelar queda el banner de bloqueo.
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(/ya cuenta con una matrícula aprobada/i);
   });

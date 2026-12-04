@@ -194,6 +194,7 @@ import { CarLoaderModal } from '@/components/atom/CarLoader';
 import { InlineAlert } from '@/components/atom/InlineAlert';
 import {
   ForzarMatriculaModal,
+  esVehiculoYaMatriculado,
   mensajeErrorForzar,
   rutaTraspasoNuevo,
 } from './ForzarMatriculaModal';
@@ -1613,7 +1614,7 @@ export function TramiteWizard(props: Props) {
       setSubmitting(false);
     } catch (err) {
       const bloqueo = getVehicleStateBlock(err);
-      if (bloqueo?.canForce) {
+      if (bloqueo && esVehiculoYaMatriculado(bloqueo)) {
         setForzarOuterError(null);
         setForzarOuter({ block: bloqueo, origen: 'submit' });
         setSubmitting(false);
@@ -1831,7 +1832,7 @@ export function TramiteWizard(props: Props) {
         onCreated?.(created.instance);
       } catch (err) {
         const bloqueo = getVehicleStateBlock(err);
-        if (bloqueo?.canForce) {
+        if (bloqueo && esVehiculoYaMatriculado(bloqueo)) {
           setForzarOuterError(null);
           setForzarOuter({ block: bloqueo, origen: 'consulta' });
         } else {
@@ -4147,7 +4148,7 @@ function ConsultaStep({
         const stateBlock = getVehicleStateBlock(err);
         if (stateBlock) {
           setVehicleStateBlock(stateBlock);
-          setForzarModalOpen(stateBlock.canForce === true);
+          setForzarModalOpen(esVehiculoYaMatriculado(stateBlock));
           setForzarError(null);
         } else {
           setError(
