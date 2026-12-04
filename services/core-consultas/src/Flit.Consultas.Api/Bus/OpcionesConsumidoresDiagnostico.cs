@@ -21,7 +21,9 @@ internal sealed record ColaConsumidor(ushort Concurrencia, ushort Prefetch)
 /// Configuración de los consumidores de trabajos del diagnóstico (ADR-0075), sección <see cref="Seccion"/>:
 /// <list type="bullet">
 /// <item><see cref="Lote"/> (cola <c>consultas.diagnostico</c>): Concurrencia 8 / Prefetch 16. <see cref="Express"/> (cola
-/// <c>consultas.diagnostico-express</c>): 4 / 8. Concurrencia al menos 1 y no mayor que el prefetch (lo exige el SDK).</item>
+/// <c>consultas.diagnostico-express</c>): 4 / 8. <see cref="Impuesto"/> (cola <c>consultas.diagnostico-impuesto</c>): 8 / 16, para
+/// mandar varias placas al scraper sin esperar a que termine la anterior. <see cref="ImpuestoExpress"/>: 1 / 1. Concurrencia al
+/// menos 1 y no mayor que el prefetch (lo exige el SDK).</item>
 /// <item><see cref="ProductoresPermitidos"/>: por defecto y si la lista llega vacía, <c>["diagnostico"]</c> (Q3 = 3a). La
 /// configuración puede cambiar quién (las pruebas usan su propio usuario del broker) pero nunca dejarla abierta a cualquiera.</item>
 /// <item><see cref="TiempoMaximo"/>: el tope de UNA ejecución (el deadline que hoy pone Diagnóstico a su llamada gRPC, 90 s por
@@ -57,8 +59,8 @@ internal sealed class OpcionesConsumidoresDiagnostico
 
     public ColaConsumidor Express { get; init; } = new(4, 8);
 
-    /// <summary>Impuesto en lote: una consulta a la vez. La siguiente entra al confirmar la anterior.</summary>
-    public ColaConsumidor Impuesto { get; init; } = new(1, 1);
+    /// <summary>Impuesto en lote: hasta 8 placas a la vez hacia el scraper. Cada una espera su propio resultado.</summary>
+    public ColaConsumidor Impuesto { get; init; } = new(8, 16);
 
     /// <summary>Impuesto en Express: una consulta a la vez, sin esperar detrás de los lotes.</summary>
     public ColaConsumidor ImpuestoExpress { get; init; } = new(1, 1);
@@ -85,7 +87,7 @@ internal sealed class OpcionesConsumidoresDiagnostico
             TiempoMaximoPorFuente = TiemposPorFuente(configuration),
             Lote = Cola(configuration, "Lote", new ColaConsumidor(8, 16)),
             Express = Cola(configuration, "Express", new ColaConsumidor(4, 8)),
-            Impuesto = Cola(configuration, "Impuesto", new ColaConsumidor(1, 1)),
+            Impuesto = Cola(configuration, "Impuesto", new ColaConsumidor(8, 16)),
             ImpuestoExpress = Cola(configuration, "ImpuestoExpress", new ColaConsumidor(1, 1)),
             ProductoresPermitidos = productores.Count > 0 ? productores : [ProductorDiagnostico],
         };

@@ -3,6 +3,7 @@
 // las que cambiaron. El filtro se aplica en el cliente sobre las filas fusionadas. Sin conteos (API previo a B1) solo quedan
 // Vehículos y Terminados, que salen del avance.
 import type { Fuente } from "@/lib/configuracion";
+import type { EstadoSaneamientoActivo } from "@/lib/saneamiento/api";
 import type { ColumnasGrilla, ConteosGrilla, FilaVehiculo, Grilla } from "@/lib/tablero/api";
 import { derivacionDeFila } from "@/lib/tablero/derivacion";
 import { FUENTES_TABLA, fuentesPedidas } from "@/lib/tablero/pilares";
@@ -126,6 +127,27 @@ export const DICTAMENES_FILTRO: readonly { valor: DictamenFiltro; etiqueta: stri
   { valor: "PENDIENTE", etiqueta: "Pendiente" },
 ];
 
+/** Valor del select de secretaría para las filas sin organismo de tránsito. */
+export const FILTRO_SIN_SECRETARIA = "__sin__";
+
+/** Chip «Con / Sin trámite»: con trámite es `derivacion.tramite != null`. */
+export type FiltroTramite = "con" | "sin";
+
+export const FILTROS_TRAMITE: readonly { clave: FiltroTramite; etiqueta: string }[] = [
+  { clave: "con", etiqueta: "Con trámite" },
+  { clave: "sin", etiqueta: "Sin trámite" },
+];
+
+/** Estados activos del saneamiento que la compañía puede filtrar (un anulado no viaja). */
+export type EstadoSaneamientoFiltro = EstadoSaneamientoActivo;
+
+export const ESTADOS_SANEAMIENTO_FILTRO: readonly { valor: EstadoSaneamientoFiltro; etiqueta: string }[] = [
+  { valor: "SOLICITADO", etiqueta: "Solicitado" },
+  { valor: "EN_GESTION", etiqueta: "En gestión" },
+  { valor: "SANEADO", etiqueta: "Saneado" },
+  { valor: "NO_PROCEDE", etiqueta: "No procede" },
+];
+
 export interface FiltrosGrilla {
   /** Placa o VIN (contiene, sin mayúsculas ni espacios). */
   busqueda: string;
@@ -135,13 +157,35 @@ export interface FiltrosGrilla {
   dictamen: DictamenFiltro | null;
   /** true: solo las filas con `cambio_propietario === true`. */
   cambioPropietario: boolean;
+  /** Nombre exacto de `secretaria`, `FILTRO_SIN_SECRETARIA`, o null si no filtra. */
+  secretaria: string | null;
+  tramite: FiltroTramite | null;
+  estadoSaneamiento: EstadoSaneamientoFiltro | null;
 }
 
-export const FILTROS_GRILLA_VACIOS: FiltrosGrilla = { busqueda: "", fuente: null, estado: null, dictamen: null, cambioPropietario: false };
+export const FILTROS_GRILLA_VACIOS: FiltrosGrilla = {
+  busqueda: "",
+  fuente: null,
+  estado: null,
+  dictamen: null,
+  cambioPropietario: false,
+  secretaria: null,
+  tramite: null,
+  estadoSaneamiento: null,
+};
 
 /** Algún filtro de la barra está activo (la búsqueda en blanco no cuenta). */
 export function hayFiltrosGrilla(f: FiltrosGrilla): boolean {
-  return f.busqueda.trim() !== "" || f.fuente !== null || f.estado !== null || f.dictamen !== null || f.cambioPropietario;
+  return (
+    f.busqueda.trim() !== "" ||
+    f.fuente !== null ||
+    f.estado !== null ||
+    f.dictamen !== null ||
+    f.cambioPropietario ||
+    f.secretaria !== null ||
+    f.tramite !== null ||
+    f.estadoSaneamiento !== null
+  );
 }
 
 /** Estado visible de la celda de `fuente` en la fila; sin celda (aún no llegó) o pendiente/en curso, «Sin ejecutar». */
@@ -171,14 +215,64 @@ export function fuentesFiltrables(columnas: Partial<ColumnasGrilla> | undefined)
 
 const dictamenDeFila = (v: FilaVehiculo): DictamenFiltro => (v.veredicto === "VIABLE" ? "VIABLE" : v.veredicto === "BLOQUEADO" ? "BLOQUEADO" : "PENDIENTE");
 
+const textoSecretaria = (v: FilaVehiculo) => v.secretaria?.trim() ?? "";
+
+/** Clave de la fila para el select: el nombre, o `FILTRO_SIN_SECRETARIA` si el RUNT aún no dejó organismo. */
+export function claveSecretaria(v: FilaVehiculo): string {
+  const texto = textoSecretaria(v);
+  return texto || FILTRO_SIN_SECRETARIA;
+}
+
+/** Alguna fila ya trae organismo de tránsito: solo entonces hay select de Secretaría. */
+export const hayDatoSecretaria = (vehiculos: readonly FilaVehiculo[]) => vehiculos.some((v) => textoSecretaria(v) !== "");
+
+/** Nombres distintos, en orden de es, y «Sin secretaría» si alguna fila todavía no lo tiene. */
+export function opcionesSecretaria(vehiculos: readonly FilaVehiculo[]): { valor: string; etiqueta: string }[] {
+  const nombres = new Set<string>();
+  let haySin = false;
+  for (const v of vehiculos) {
+    const texto = textoSecretaria(v);
+    if (texto) nombres.add(texto);
+    else haySin = true;
+  }
+  const lista = [...nombres].sort((a, b) => a.localeCompare(b, "es")).map((nombre) => ({ valor: nombre, etiqueta: nombre }));
+  if (haySin) lista.push({ valor: FILTRO_SIN_SECRETARIA, etiqueta: "Sin secretaría" });
+  return lista;
+}
+
+/** Alguna fila trae derivación conocida: solo entonces hay chips de trámite. */
+export const hayDatoTramite = (vehiculos: readonly FilaVehiculo[]) => vehiculos.some((v) => derivacionDeFila(v).conocida);
+
+const tieneTramite = (v: FilaVehiculo) => derivacionDeFila(v).tramite != null;
+
+/** Estados de saneamiento presentes, con conteo, en el orden del select. Sin estados activos no hay select. */
+export function opcionesEstadoSaneamiento(
+  vehiculos: readonly FilaVehiculo[],
+): { estado: EstadoSaneamientoFiltro; etiqueta: string; cantidad: number }[] {
+  const conteo = new Map<EstadoSaneamientoFiltro, number>();
+  for (const v of vehiculos) {
+    const estado = v.saneamiento?.estado;
+    if (!estado || !ESTADOS_SANEAMIENTO_FILTRO.some((o) => o.valor === estado)) continue;
+    conteo.set(estado, (conteo.get(estado) ?? 0) + 1);
+  }
+  return ESTADOS_SANEAMIENTO_FILTRO.filter((o) => conteo.has(o.valor)).map((o) => ({
+    estado: o.valor,
+    etiqueta: o.etiqueta,
+    cantidad: conteo.get(o.valor)!,
+  }));
+}
+
 /** Filas que dejan pasar todos los filtros de la barra a la vez (Y). */
 export function aplicarFiltrosGrilla(vehiculos: FilaVehiculo[], f: FiltrosGrilla): FilaVehiculo[] {
-  const { fuente, estado, dictamen, cambioPropietario } = f;
+  const { fuente, estado, dictamen, cambioPropietario, secretaria, tramite, estadoSaneamiento } = f;
   const filtradas = vehiculos.filter(
     (v) =>
       (!fuente || !estado || estadoFiltroDe(v, fuente) === estado) &&
       (!dictamen || dictamenDeFila(v) === dictamen) &&
-      (!cambioPropietario || v.cambio_propietario === true),
+      (!cambioPropietario || v.cambio_propietario === true) &&
+      (!secretaria || claveSecretaria(v) === secretaria) &&
+      (!tramite || tieneTramite(v) === (tramite === "con")) &&
+      (!estadoSaneamiento || v.saneamiento?.estado === estadoSaneamiento),
   );
   return buscarVehiculos(filtradas, f.busqueda);
 }
