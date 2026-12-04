@@ -91,8 +91,10 @@ public sealed class MatriculaForzadaReutilizaConsultaTests
             NullConsultationBlockingPolicy.Instance, previewStore: _store);
     }
 
-    private static PreflightPreviewRequest Pedido(Guid tenant, bool forzar, string? token = null, string vin = Vin) =>
-        new(tenant, "matricula_inicial", vin, null, null, null, Secretaria, ForzarMatricula: forzar, PreviewToken: token);
+    private static PreflightPreviewRequest Pedido(
+        Guid tenant, bool forzar, string? token = null, string vin = Vin, bool puedeForzar = true) =>
+        new(tenant, "matricula_inicial", vin, null, null, null, Secretaria, ForzarMatricula: forzar, PreviewToken: token,
+            PuedeForzar: puedeForzar);
 
     private async Task<(Guid Tenant, string Token)> PreviewBloqueado(string estado = "ok")
     {
@@ -112,6 +114,32 @@ public sealed class MatriculaForzadaReutilizaConsultaTests
 
         token.Should().NotBeNullOrWhiteSpace();
         _llamadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Preview_BloqueoForzable_LlamadorQueNoPuedeForzar_NoGuardaNiDevuelveToken()
+    {
+        var tenant = Guid.NewGuid();
+        _repo.FindTramitesByVinAsync(tenant, Arg.Any<string>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns([]);
+
+        var (res, error, _, block) = await Preview("ok")
+            .HandleAsync(Pedido(tenant, forzar: false, puedeForzar: false), TestContext.Current.CancellationToken);
+
+        res.Should().BeNull();
+        error.Should().Be(VehicleStatePolicy.ErrorCode);
+        block!.Forzable.Should().BeTrue();
+        block.PreviewToken.Should().BeNull();
+    }
+
+    [Fact]
+    public void Store_TokenDeOtroTenant_NoSeConsume()
+    {
+        var tenant = Guid.NewGuid();
+        var snapshot = new PreflightVehicleSnapshot([], [], []);
+        var token = _store.Save(tenant, snapshot, "VIN1");
+
+        _store.TryTake(Guid.NewGuid(), token, "VIN1").Should().BeNull();
+        _store.TryTake(tenant, token, "VIN1").Should().BeSameAs(snapshot, "el intento de otro tenant no lo consumió");
     }
 
     [Fact]

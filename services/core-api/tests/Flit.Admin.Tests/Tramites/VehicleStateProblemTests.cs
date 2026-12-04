@@ -51,12 +51,25 @@ public sealed class VehicleStateProblemTests
     }
 
     [Fact]
-    public void Extensiones_BloqueoForzableConToken_ExponePreviewToken_ParaCualquierRol()
+    public void Extensiones_BloqueoForzableConToken_ExponePreviewToken_SoloAlSuperAdmin()
     {
         var block = Bloqueo(VehicleStatePolicy.VehicleStatusActivoRunt) with { PreviewToken = "abc123" };
 
         VehicleStateProblem.Extensiones(block, llamadorEsSuperAdmin: true)["previewToken"].Should().Be("abc123");
-        VehicleStateProblem.Extensiones(block, llamadorEsSuperAdmin: false)["previewToken"].Should().Be("abc123");
+        VehicleStateProblem.Extensiones(block, llamadorEsSuperAdmin: false).Should().NotContainKey("previewToken");
+    }
+
+    [Theory]
+    [InlineData(true, "SuperAdmin", true)]
+    [InlineData(false, "SuperAdmin", false)]
+    [InlineData(true, "AdminCompany", false)]
+    [InlineData(true, "Gestor", false)]
+    [InlineData(true, "OtAdmin", false)]
+    [InlineData(false, "Gestor", false)]
+    public void PuedeForzar_SoloSiLoPideYEsSuperAdmin(bool pedido, string rol, bool esperado)
+    {
+        // Neutralización de forzarMatricula en preflight-preview y from-consulta (ambos endpoints usan esta función).
+        VehicleStateProblem.PuedeForzar(pedido, Principal(rol)).Should().Be(esperado);
     }
 
     [Fact]

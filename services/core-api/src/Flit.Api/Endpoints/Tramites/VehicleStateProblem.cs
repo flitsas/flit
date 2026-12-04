@@ -38,6 +38,13 @@ internal static class VehicleStateProblem
                 title: MatriculaForzada.SoloSuperAdminErrorCode,
                 detail: "Solo el administrador de FLIT puede forzar la matrícula de un vehículo ya matriculado.");
 
+    /// <summary>
+    /// Neutraliza el pedido de forzar: solo vale si lo pide el cliente Y el llamador es SuperAdmin. Los
+    /// endpoints que aceptan <c>forzarMatricula</c> en el body pasan SIEMPRE por aquí.
+    /// </summary>
+    internal static bool PuedeForzar(bool pedido, ClaimsPrincipal user) =>
+        pedido && CompanyTenantAccess.IsSuperAdmin(user);
+
     internal static IResult Crear(VehicleStateBlock? block, bool llamadorEsSuperAdmin) =>
         Results.Problem(
             statusCode: 422,
@@ -56,9 +63,10 @@ internal static class VehicleStateProblem
             ["registrationDate"] = block?.RegistrationDate,
         };
 
-        // Solo el preview del paso 1 lo trae (bloqueo forzable): token de la consulta ya hecha al proveedor,
-        // para que «Forzar matrícula» la reuse en vez de consultar otra vez. Ausente en el resto de 422.
-        if (block is { Forzable: true, PreviewToken: { Length: > 0 } token })
+        // Solo el preview del paso 1 lo trae (bloqueo forzable) y SOLO para quien puede forzar (SuperAdmin):
+        // token de la consulta ya hecha al proveedor, para que «Forzar matrícula» la reuse en vez de consultar
+        // otra vez. Ausente en el resto de 422 y para cualquier otro rol.
+        if (llamadorEsSuperAdmin && block is { Forzable: true, PreviewToken: { Length: > 0 } token })
             ext["previewToken"] = token;
 
         return ext;

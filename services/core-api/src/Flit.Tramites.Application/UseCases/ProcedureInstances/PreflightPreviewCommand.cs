@@ -45,7 +45,12 @@ public sealed record PreflightPreviewRequest(
     /// <see cref="ForzarMatricula"/> en matrícula inicial: reusa la consulta guardada en vez de llamar al
     /// proveedor. Token ausente, vencido, de otro tenant o de otro VIN ⇒ se consulta de nuevo.
     /// </summary>
-    string? PreviewToken = null);
+    string? PreviewToken = null,
+    /// <summary>
+    /// El llamador PODRÍA forzar la matrícula (lo calcula el endpoint: SuperAdmin). Solo entonces el 422
+    /// forzable guarda la consulta cruda y devuelve su token; para cualquier otro rol no se guarda nada.
+    /// </summary>
+    bool PuedeForzar = false);
 
 /// <summary>Atributo del vehículo hidratado por la consulta, en la forma que ya consume el wizard.</summary>
 public sealed record PreflightPreviewFieldDto(string FieldKey, string? ValueText, string? ValueJson);
@@ -314,14 +319,17 @@ public sealed class InMemoryPreflightPreviewStore : IPreflightPreviewStore
         if (string.IsNullOrWhiteSpace(token) || !_entries.TryGetValue(token, out var peek))
             return null;
 
-        // Llave pedida que no coincide: no se entrega NI se consume (el token legítimo sigue vivo).
+        // Tenant o llave que no coinciden: no se entrega NI se consume (el token legítimo sigue vivo).
+        if (peek.TenantId != tenantId)
+            return null;
+
         if (bindingKey is not null && !string.Equals(peek.BindingKey, bindingKey, StringComparison.Ordinal))
             return null;
 
         if (!_entries.TryRemove(token, out var entry))
             return null;
 
-        if (entry.TenantId != tenantId || DateTimeOffset.UtcNow >= entry.ExpiresAt)
+        if (DateTimeOffset.UtcNow >= entry.ExpiresAt)
             return null;
 
         return entry.Snapshot;
@@ -632,7 +640,9 @@ public sealed class RunPreflightPreviewHandler(
             // de bloqueo y del endurecimiento) y su token viaja en el 422, para que «Forzar matrícula» no
             // repita la consulta paga. No aplica a DESCONOCIDO (no forzable), ni si el proveedor no respondió
             // (nada que reusar), ni cuando esta corrida ya vino de un token (no se vuelve a bloquear aquí).
-            if (esMatricula && vehicleStateBlock.Forzable && vinNormConsulta is not null && vehicleFields.Count > 0)
+            // Solo se guarda si el llamador podría forzar (SuperAdmin): para otros roles el token no se usa.
+            if (request.PuedeForzar && esMatricula && vehicleStateBlock.Forzable && vinNormConsulta is not null
+                && vehicleFields.Count > 0)
             {
                 var cruda = new PreflightVehicleSnapshot(
                     vehicleChecks.Where(c => c.Key != RunPreflightHandler.CheckRutaMatricula).ToList(),
