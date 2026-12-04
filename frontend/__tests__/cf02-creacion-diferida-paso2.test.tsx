@@ -387,8 +387,10 @@ describe('Paridad FLIT 1 — forzar matrícula en el paso 1 (sin trámite creado
       canForce: true,
       transitOfficeName: 'Tránsito de Envigado',
       registrationDate: '2024-03-05',
+      previewToken: 'token-422',
     });
     mocks.runPreflightPreview.mockRejectedValueOnce(new Error('422'));
+    mocks.runPreflightPreview.mockResolvedValueOnce({ ...PREVIEW_RESULT, previewToken: 'token-nuevo' });
     renderNuevaMatricula();
 
     await user.type(await screen.findByLabelText('Número VIN'), VIN_VALIDO);
@@ -403,6 +405,7 @@ describe('Paridad FLIT 1 — forzar matrícula en el paso 1 (sin trámite creado
     expect(mocks.runPreflightPreview.mock.calls[1][0]).toMatchObject({
       vin: VIN_VALIDO,
       forzarMatricula: true,
+      previewToken: 'token-422',
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
@@ -411,7 +414,28 @@ describe('Paridad FLIT 1 — forzar matrícula en el paso 1 (sin trámite creado
     await user.click(screen.getByRole('button', { name: /Continuar/ }));
     await waitFor(() => expect(mocks.createInstanceFromConsulta).toHaveBeenCalledTimes(1));
     expect(mocks.createInstanceFromConsulta).toHaveBeenCalledWith(
-      expect.objectContaining({ forzarMatricula: true, previewToken: 'token-abc' }),
+      expect.objectContaining({ forzarMatricula: true, previewToken: 'token-nuevo' }),
     );
+  });
+
+  it('sin token en el bloqueo, Forzar envía solo forzarMatricula', async () => {
+    const user = userEvent.setup();
+    stateBlock.mockReturnValueOnce({
+      vehicleStatus: 'ACTIVO',
+      procedureType: 'matricula_inicial',
+      canForce: true,
+      previewToken: null,
+    });
+    mocks.runPreflightPreview.mockRejectedValueOnce(new Error('422'));
+    renderNuevaMatricula();
+
+    await user.type(await screen.findByLabelText('Número VIN'), VIN_VALIDO);
+    await user.click(screen.getByRole('button', { name: 'Consultar RUNT' }));
+    await screen.findByRole('dialog', { name: /Vehículo ya matriculado/ });
+    await user.click(screen.getByRole('button', { name: 'Forzar matrícula' }));
+    await waitFor(() => expect(mocks.runPreflightPreview).toHaveBeenCalledTimes(2));
+    const segunda = mocks.runPreflightPreview.mock.calls[1][0];
+    expect(segunda).toMatchObject({ forzarMatricula: true });
+    expect(segunda).not.toHaveProperty('previewToken');
   });
 });

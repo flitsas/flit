@@ -179,6 +179,11 @@ export interface ConsultaVehiculoInput {
    * matriculado. Solo se envía tras confirmarlo en el modal; el backend lo ignora para otros roles.
    */
   forzarMatricula?: boolean;
+  /**
+   * Token de la consulta guardada que trae el 422 «ya matriculado». Solo se envía junto con
+   * `forzarMatricula` para que el backend no vuelva a consultar el RUNT.
+   */
+  previewToken?: string | null;
 }
 
 /**

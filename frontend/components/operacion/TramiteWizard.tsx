@@ -3990,7 +3990,7 @@ function ConsultaStep({
 
   const handleRun = () => runConsulta(false);
 
-  const runConsulta = async (forzar: boolean) => {
+  const runConsulta = async (forzar: boolean, tokenBloqueo?: string | null) => {
     if (!instanceId && !deferred) return;
     const { tipoUi, tipoConsulta } = resolveOwnerDocTypesForConsulta();
     const items = buildItems(tipoConsulta);
@@ -4056,6 +4056,8 @@ function ConsultaStep({
           // que en pantalla se veía como "Revisa los datos e inténtalo de nuevo".
           transitOfficeId: eligeSecretaria ? transitOfficeId || null : null,
           ...(forzar ? { forzarMatricula: true } : {}),
+          // Reusa la consulta guardada del 422: sin esto el backend repite la consulta paga al RUNT.
+          ...(forzar && tokenBloqueo ? { previewToken: tokenBloqueo } : {}),
         });
         setPreviewSnapshot(result.preflight);
         setFieldValues(result.vehicleFields);
@@ -4170,7 +4172,7 @@ function ConsultaStep({
     setForzarBusy(true);
     setForzarError(null);
     try {
-      await runConsulta(true);
+      await runConsulta(true, vehicleStateBlock?.previewToken ?? null);
     } catch (err) {
       setForzarError(mensajeErrorForzar(err));
     } finally {

@@ -429,6 +429,11 @@ export interface VehicleStateBlockInfo {
   transitOfficeName?: string | null;
   /** Fecha de registro de la matrícula existente (`yyyy-MM-dd` o formato crudo del proveedor). */
   registrationDate?: string | null;
+  /**
+   * Token de la consulta guardada por el backend en el 422 «ya matriculado». Reenviarlo con
+   * `forzarMatricula` evita repetir la consulta (paga) al RUNT. `null` si no viene.
+   */
+  previewToken?: string | null;
 }
 
 /**
@@ -447,7 +452,7 @@ export function getVehicleStateBlock(err: unknown): VehicleStateBlockInfo | null
   if (!err || typeof err !== 'object') return null;
   const { status, problem } = err as { status?: unknown; problem?: unknown };
   if (status !== 422 || !problem || typeof problem !== 'object') return null;
-  const { title, vehicleStatus, procedureType, canForce, transitOfficeName, registrationDate } =
+  const { title, vehicleStatus, procedureType, canForce, transitOfficeName, registrationDate, previewToken } =
     problem as {
       title?: unknown;
       vehicleStatus?: unknown;
@@ -455,6 +460,7 @@ export function getVehicleStateBlock(err: unknown): VehicleStateBlockInfo | null
       canForce?: unknown;
       transitOfficeName?: unknown;
       registrationDate?: unknown;
+      previewToken?: unknown;
     };
   if (title !== 'VEHICLE_STATE_INVALID_FOR_TYPE' || typeof vehicleStatus !== 'string') return null;
   const texto = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
@@ -464,6 +470,7 @@ export function getVehicleStateBlock(err: unknown): VehicleStateBlockInfo | null
     canForce: canForce === true,
     transitOfficeName: texto(transitOfficeName),
     registrationDate: texto(registrationDate),
+    previewToken: texto(previewToken),
   };
 }
 
@@ -1842,6 +1849,8 @@ export const tramitesClient = {
         transitOfficeId: input.transitOfficeId || null,
         // Solo viaja cuando el SuperAdmin lo confirmó: así el cuerpo normal no cambia.
         ...(input.forzarMatricula ? { forzarMatricula: true } : {}),
+        // Consulta guardada del 422 «ya matriculado»: el backend la reusa sin ir al RUNT.
+        ...(input.previewToken ? { previewToken: input.previewToken } : {}),
       }),
     });
     return {
