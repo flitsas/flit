@@ -8633,6 +8633,201 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/tramites/preflight-preview:
+    post:
+      operationId: runProcedureInstancePreflightPreview
+      tags: [Tramites]
+      summary: Consulta del vehículo del paso 1 sin crear el trámite (CF-02)
+      description: >
+        Devuelve el semáforo y los bloqueos del preflight sin persistir nada. En matrícula inicial `vin`
+        acepta un VIN de 17 caracteres o un número de serie de 6 a 16 alfanuméricos (maquinaria).
+        **Forzar matrícula:** con `forzarMatricula=true` el SuperAdmin (Admin FLIT) omite el bloqueo
+        «vehículo ya matriculado»; para cualquier otro rol el flag se ignora. `previewToken` es el que
+        devolvió el 422 forzable anterior y evita repetir la consulta al proveedor (opcional; si falta o
+        venció se consulta de nuevo).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, modalidad]
+              properties:
+                tenantId: { type: string, format: uuid }
+                modalidad: { type: string }
+                vin:
+                  type: string
+                  nullable: true
+                  description: VIN de 17 caracteres o, en matrícula inicial, número de serie de 6 a 16 alfanuméricos.
+                plate: { type: string, nullable: true }
+                ownerDocumentType: { type: string, nullable: true }
+                ownerDocumentNumber: { type: string, nullable: true }
+                transitOfficeId: { type: string, format: uuid, nullable: true }
+                procedureTypeCode: { type: string, nullable: true }
+                forzarMatricula:
+                  type: boolean
+                  description: Solo surte efecto para el SuperAdmin; se ignora para otros roles.
+                previewToken:
+                  type: string
+                  description: Token del 422 forzable anterior (extension `previewToken`).
+      responses:
+        "200":
+          description: Resultado del preflight (semáforo y checks).
+        "400":
+          description: Identificador del vehículo o secretaría de tránsito faltante.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: El tipo de trámite indicado no existe o no está publicado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Sin tipo publicado para la modalidad o `DUPLICATE_ACTIVE_PROCEDURE` (extension `procedureInstanceId`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Bloqueo registral. `VEHICLE_STATE_INVALID_FOR_TYPE` lleva las extensions `vehicleStatus`,
+            `procedureType`, `canForce`, `transitOfficeName`, `registrationDate` y, solo si el bloqueo es
+            forzable, `previewToken` (ver `VehicleStateInvalidProblem`). Otros: `TRANSIT_OFFICE_UNAVAILABLE`
+            y bloqueos de carrocería.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VehicleStateInvalidProblem"
+
+  /api/v1/tramites/instances/from-consulta:
+    post:
+      operationId: createProcedureInstanceFromConsulta
+      tags: [Tramites]
+      summary: Crea el trámite al avanzar al paso 2 con el vehículo ya consultado (CF-02)
+      description: >
+        Crea el trámite, persiste los identificadores y deja el preflight persistido en una sola operación.
+        `vin` acepta VIN de 17 caracteres o número de serie de 6 a 16 alfanuméricos en matrícula inicial.
+        `forzarMatricula=true` (solo SuperAdmin; se ignora para otros roles) crea el trámite pese al
+        bloqueo «ya matriculado» y deja la marca y la bitácora del trámite.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, createdByUserId, modalidad]
+              properties:
+                tenantId: { type: string, format: uuid }
+                createdByUserId: { type: string, format: uuid }
+                modalidad: { type: string }
+                vin:
+                  type: string
+                  nullable: true
+                  description: VIN de 17 caracteres o, en matrícula inicial, número de serie de 6 a 16 alfanuméricos.
+                plate: { type: string, nullable: true }
+                ownerDocumentType: { type: string, nullable: true }
+                ownerDocumentNumber: { type: string, nullable: true }
+                previewToken: { type: string, nullable: true }
+                transitOfficeId: { type: string, format: uuid, nullable: true }
+                tipoServicioCode: { type: string, nullable: true }
+                empresaVinculadoraNit: { type: string, nullable: true }
+                empresaVinculadoraRazonSocial: { type: string, nullable: true }
+                procedureTypeCode: { type: string, nullable: true }
+                forzarMatricula:
+                  type: boolean
+                  description: Solo surte efecto para el SuperAdmin; se ignora para otros roles.
+      responses:
+        "201":
+          description: Trámite creado.
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Identificador del vehículo, secretaría de tránsito o `tipoServicioCode` inválidos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Duplicidad (`DUPLICATE_ACTIVE_PROCEDURE`, extension `procedureInstanceId`) u otro conflicto de creación.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Bloqueo registral (`VEHICLE_STATE_INVALID_FOR_TYPE`) o regla de compañía/OT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VehicleStateInvalidProblem"
+
+  /api/v1/tramites/instances/{id}/forzar-matricula:
+    post:
+      operationId: forzarMatriculaProcedureInstance
+      tags: [Tramites]
+      summary: Forzar matrícula de un vehículo ya matriculado (solo SuperAdmin)
+      description: >
+        Marca el trámite de Matrícula Inicial cuyo vehículo ya figura matriculado (RUNT `ACTIVO` o
+        `APROBADO_FLIT`), deja constancia en la bitácora (quién y cuándo) y re-corre el preflight, que a
+        partir de la marca no aplica el bloqueo `VEHICLE_STATE_INVALID_FOR_TYPE` ni al preflight ni al
+        radicar, solo para este trámite. Exclusivo del Admin FLIT, en todos los ambientes. Idempotente.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: "Matrícula forzada; devuelve `{ id, forzada: true, preflight }` con el preflight resultante."
+        "400":
+          description: Falta el header X-Tenant-Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "`FORZAR_MATRICULA_SOLO_SUPERADMIN` — el llamador no es SuperAdmin."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: La instancia no existe para el tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >
+            `not_draft` (solo en borrador o con subsanación activa) o `DUPLICATE_ACTIVE_PROCEDURE`
+            (extension `procedureInstanceId`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            `FORZAR_MATRICULA_NO_APLICA` — el trámite no es de matrícula inicial, el vehículo no figura
+            matriculado o su estado no se pudo confirmar (extension `vehicleStatus`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/tramites/instances/{id}/prenda:
     put:
       operationId: registrarProcedureInstancePrenda
@@ -16380,6 +16575,32 @@ components:
           type: boolean
           description: "true activa la compañía; false la desactiva (identity.tenants.is_active)."
       required: [estadoActivo]
+
+    VehicleStateInvalidProblem:
+      type: object
+      description: >
+        Problem 422 `VEHICLE_STATE_INVALID_FOR_TYPE` (vehículo ya matriculado). Extensions RFC7807 en la raíz.
+      properties:
+        status: { type: integer, example: 422 }
+        title: { type: string, example: VEHICLE_STATE_INVALID_FOR_TYPE }
+        detail: { type: string }
+        vehicleStatus: { type: string, nullable: true }
+        procedureType: { type: string, nullable: true }
+        canForce:
+          type: boolean
+          description: "`true` solo si el llamador es SuperAdmin y el bloqueo es forzable (RUNT ACTIVO / APROBADO_FLIT)."
+        transitOfficeName:
+          type: string
+          nullable: true
+          description: Organismo con el que el vehículo ya figura matriculado.
+        registrationDate:
+          type: string
+          format: date
+          nullable: true
+          description: Fecha de matrícula previa; null si la fuente no la trae.
+        previewToken:
+          type: string
+          description: Solo si el bloqueo es forzable (preflight-preview); reutilizable con `forzarMatricula`.
 
     ErrorResponse:
       type: object
