@@ -36,8 +36,16 @@ public sealed record PreflightCheckDto(
 /// Bug #13304 — opciones del preflight que solo usa la materialización ICT. Con
 /// <paramref name="PersistSnapshotOnBlock"/> en <c>true</c> el bloqueo (estado registral, carrocería,
 /// duplicidad) deja el snapshot en rojo persistido para que el gestor lo vea en el borrador.
+///
+/// <para>Forzar matrícula: con <paramref name="ForzarMatricula"/> en <c>true</c> el llamador PIDE forzar el
+/// bloqueo CF-03 «ya matriculado» (<see cref="MatriculaForzada"/>) y lo deja marcado en el trámite
+/// (<paramref name="ForzadoPorUserId"/> queda en la marca y en la bitácora). El handler NO comprueba el rol:
+/// quien lo invoca (endpoint) debe haber verificado antes que es SuperAdmin.</para>
 /// </summary>
-public sealed record PreflightRunOptions(bool PersistSnapshotOnBlock = false);
+public sealed record PreflightRunOptions(
+    bool PersistSnapshotOnBlock = false,
+    bool ForzarMatricula = false,
+    Guid? ForzadoPorUserId = null);
 
 /// <summary>
 /// Snapshot preflight server-driven. <c>Overall</c> ∈ {green|yellow|red} (DI-1: 'yellow', no 'amber').
@@ -92,6 +100,9 @@ public sealed class RunPreflightHandler(
     private const string SystemSource = "system";
     private const string FieldVinConflictoTraspaso = "vin_conflicto_traspaso";
     private const string CheckVinMatricula = "vin_matricula";
+    private static readonly JsonSerializerOptions s_jsonWeb = new(JsonSerializerDefaults.Web);
+    // Forzar matrícula: check amarillo que deja visible que el bloqueo «ya matriculado» se forzó.
+    private const string CheckMatriculaForzada = "matricula_forzada";
     private const string CheckSimitOmitida = "simit_omitida";
     // HU #10970 — check de duplicidad en modo advertencia. NO está en CriterioDeCheck: no es un criterio
     // configurable de FEATURE 05, así que AplicarPoliticaDeBloqueo nunca reescribe su severidad.
@@ -274,8 +285,43 @@ public sealed class RunPreflightHandler(
         // "clásico" (p. ej. REGISTRADO, esperado en un 0 km) conserva la degradación histórica a warn
         // (HU #10538). Si AC2 (fuente FLIT) ya bloqueó arriba, no hace falta re-endurecer.
         // HU #10970 — en modo warn/off el endurecimiento no bloquea (ver EndurecerEstadoVehiculoMatricula).
+        var bloqueoFlit = vehicleStateBlock;
         vehicleStateBlock ??= EndurecerEstadoVehiculoMatricula(
-            checks, modalidad, _validationPolicy.VehicleRegistrationState);
+            checks, modalidad, _validationPolicy.VehicleRegistrationState, vehicleFields);
+
+        // Forzar matrícula — el Admin FLIT puede dejar seguir un trámite cuyo vehículo YA figura
+        // matriculado (RUNT ACTIVO o APROBADO en FLIT). Solo vale con la marca vigente del trámite o con
+        // el pedido explícito de esta corrida (options.ForzarMatricula, ya autorizado por el endpoint).
+        // DESCONOCIDO (RUNT sin dato) y el resto de bloqueos NO se pueden forzar.
+        var marcaVigente = MarcaForzadaVigente(instance, vin);
+        var pideForzar = options?.ForzarMatricula == true;
+        var forzadaEnEstaCorrida = false;
+        if (vehicleStateBlock is { Forzable: true } && (marcaVigente || pideForzar))
+        {
+            if (bloqueoFlit is not null)
+            {
+                // La fuente FLIT cortó antes de endurecer el estado del RUNT: se endurece ahora para que los
+                // checks queden coherentes y para que un DESCONOCIDO del RUNT siga bloqueando.
+                vehicleStateBlock = EndurecerEstadoVehiculoMatricula(
+                    checks, modalidad, _validationPolicy.VehicleRegistrationState, vehicleFields);
+            }
+            else
+            {
+                vehicleStateBlock = null;
+            }
+
+            // Un ACTIVO del RUNT que aparece junto a la fuente FLIT también se fuerza.
+            if (vehicleStateBlock is { Forzable: true })
+                vehicleStateBlock = null;
+
+            if (vehicleStateBlock is null)
+            {
+                RelajarChecksDeMatriculaForzada(checks);
+                checks.Add(BuildMatriculaForzadaCheck());
+                forzadaEnEstaCorrida = !marcaVigente;
+            }
+        }
+
         if (vehicleStateBlock is not null)
         {
             if (persistOnBlock)
@@ -349,6 +395,11 @@ public sealed class RunPreflightHandler(
                 checks.Add(BuildDuplicidadCheck(duplicateId.Value));
             }
         }
+
+        // Forzar matrícula — la marca y su constancia en la bitácora se escriben SOLO cuando la corrida
+        // llega a persistir el snapshot (si la duplicidad cortó arriba no queda nada a medias).
+        if (forzadaEnEstaCorrida)
+            await MarcarMatriculaForzadaAsync(instance, tenantId, vin, options?.ForzadoPorUserId, ct);
 
         // Composición del overall con la regla del dominio.
         var overall = ComposeOverall(checks);
@@ -574,10 +625,15 @@ public sealed class RunPreflightHandler(
     internal static VehicleStateBlock? EndurecerEstadoVehiculoMatricula(
         List<PreflightCheckDto> checks,
         ProcedureFamily? modalidad,
-        TramiteValidationMode mode = TramiteValidationMode.Block)
+        TramiteValidationMode mode = TramiteValidationMode.Block,
+        IReadOnlyList<HydratedField>? vehicleFields = null)
     {
         if (modalidad != ProcedureFamily.Matriculas)
             return null;
+
+        // Organismo y fecha con los que el RUNT dice que el vehículo ya está matriculado (modal de
+        // «Forzar matrícula»). Se leen una sola vez, de los checks y de los atributos hidratados.
+        var (organismoRunt, fechaRunt) = DatosDeMatriculaRunt(checks, vehicleFields);
 
         var historial = VeredictoDelHistorialRunt(checks);
         if (historial == KyverumRuntVehicleResultMapper.VeredictoMatriculado && mode != TramiteValidationMode.Off)
@@ -597,7 +653,9 @@ public sealed class RunPreflightHandler(
             return new VehicleStateBlock(
                 VehicleStatePolicy.VehicleStatusActivoRunt,
                 VehicleStatePolicy.ProcedureTypeMatriculaInicial,
-                VehicleStateSource.Runt);
+                VehicleStateSource.Runt,
+                TransitOfficeName: organismoRunt,
+                RegistrationDate: fechaRunt);
         }
 
         var historialDescartaMatricula = historial == KyverumRuntVehicleResultMapper.VeredictoSinMatricula;
@@ -630,7 +688,9 @@ public sealed class RunPreflightHandler(
                     return new VehicleStateBlock(
                         VehicleStatePolicy.VehicleStatusActivoRunt,
                         VehicleStatePolicy.ProcedureTypeMatriculaInicial,
-                        VehicleStateSource.Runt);
+                        VehicleStateSource.Runt,
+                        TransitOfficeName: organismoRunt,
+                        RegistrationDate: fechaRunt);
 
                 case "unknown":
                     if (mode == TramiteValidationMode.Off)
@@ -690,6 +750,130 @@ public sealed class RunPreflightHandler(
             ?.Datos?
             .FirstOrDefault(d => string.Equals(d.Etiqueta, KyverumRuntVehicleResultMapper.DatoVeredicto, StringComparison.Ordinal))
             ?.Valor;
+
+    /// <summary>
+    /// Organismo y fecha de la matrícula que reporta el RUNT: primero el historial
+    /// (<c>matricula_previa_runt</c>: «Organismo» / «Matrícula inicial»), y si no hay historial los atributos
+    /// hidratados del vehículo (<c>transit_office_name</c> / <c>vehicle_registration_date</c>). <c>null</c>
+    /// cuando la fuente no los trae.
+    /// </summary>
+    internal static (string? Organismo, string? Fecha) DatosDeMatriculaRunt(
+        IReadOnlyList<PreflightCheckDto> checks,
+        IReadOnlyList<HydratedField>? vehicleFields)
+    {
+        string? DeHistorial(string etiqueta) => checks
+            .FirstOrDefault(c => string.Equals(c.Key, KyverumRuntVehicleResultMapper.CheckMatriculaPreviaRunt, StringComparison.Ordinal))
+            ?.Datos?
+            .FirstOrDefault(d => string.Equals(d.Etiqueta, etiqueta, StringComparison.Ordinal))
+            ?.Valor;
+
+        string? DeCampo(string clave) => vehicleFields?
+            .FirstOrDefault(f => string.Equals(f.FieldKey, clave, StringComparison.OrdinalIgnoreCase))
+            ?.ValueText;
+
+        static string? Limpio(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
+
+        return (
+            Limpio(DeHistorial("Organismo")) ?? Limpio(DeCampo("transit_office_name")),
+            Limpio(DeHistorial("Matrícula inicial")) ?? Limpio(DeCampo("vehicle_registration_date")));
+    }
+
+    /// <summary>Fecha de registro de la matrícula FLIT previa, en el mismo formato del check de la HU #10538.</summary>
+    internal static string? FechaDeRegistro(DateTimeOffset? fecha) =>
+        fecha?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Forzar matrícula — el bloqueo «ya matriculado» se forzó: los checks que el endurecimiento dejó en
+    /// <c>fail</c> por ese motivo pasan a <c>warn</c> (el semáforo queda amarillo, no rojo) conservando su
+    /// mensaje. Solo toca los dos checks de ese hallazgo.
+    /// </summary>
+    internal static void RelajarChecksDeMatriculaForzada(List<PreflightCheckDto> checks)
+    {
+        for (var i = 0; i < checks.Count; i++)
+        {
+            var c = checks[i];
+            if (c.Status == "fail"
+                && (string.Equals(c.Key, "estado_vehiculo", StringComparison.Ordinal)
+                    || string.Equals(c.Key, KyverumRuntVehicleResultMapper.CheckMatriculaPreviaRunt, StringComparison.Ordinal)))
+            {
+                checks[i] = c with { Status = "warn" };
+            }
+        }
+    }
+
+    /// <summary>Check del snapshot que deja visible que el trámite sigue con la matrícula forzada.</summary>
+    internal static PreflightCheckDto BuildMatriculaForzadaCheck() =>
+        new(CheckMatriculaForzada,
+            "Matrícula forzada",
+            "warn",
+            SystemSource,
+            "El vehículo ya figura matriculado; el Admin FLIT forzó la matrícula y el trámite puede seguir.");
+
+    /// <summary>La fila de la marca del trámite existe, la escribió el sistema y sigue atada al VIN actual.</summary>
+    internal static bool MarcaForzadaVigente(ProcedureInstance instance, string? vin)
+    {
+        var fila = instance.FieldValues.FirstOrDefault(f =>
+            string.Equals(f.FieldKey, MatriculaForzada.FieldKey, StringComparison.Ordinal));
+        return fila is not null
+            && MatriculaForzada.EstaVigente(fila.ValueText, fila.ValueJson, fila.Source, VinNormalizer.Normalize(vin));
+    }
+
+    /// <summary>
+    /// Fija la marca de «matrícula forzada» (field_value de sistema atado al VIN, con quién y cuándo) y deja la
+    /// constancia en la bitácora del trámite como un <c>dato_modificado</c> «Matrícula forzada: No → Sí», con
+    /// el usuario que forzó como autor. Se persiste con el SaveChanges del snapshot.
+    /// </summary>
+    private async Task MarcarMatriculaForzadaAsync(
+        ProcedureInstance instance,
+        Guid tenantId,
+        string? vin,
+        Guid? porUserId,
+        CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var detalle = MatriculaForzada.SerializarDetalle(porUserId, now, VinNormalizer.Normalize(vin));
+
+        var existente = instance.FieldValues.FirstOrDefault(f =>
+            string.Equals(f.FieldKey, MatriculaForzada.FieldKey, StringComparison.Ordinal));
+        if (existente is not null)
+        {
+            existente.ValueText = "true";
+            existente.ValueJson = detalle;
+            existente.Source = MatriculaForzada.Source;
+            existente.UpdatedAt = now;
+        }
+        else
+        {
+            var fila = new ProcedureInstanceFieldValue
+            {
+                Id = Guid.NewGuid(),
+                TenantId = tenantId,
+                ProcedureInstanceId = instance.Id,
+                FormFieldId = null,
+                FieldKey = MatriculaForzada.FieldKey,
+                ValueText = "true",
+                ValueJson = detalle,
+                Source = MatriculaForzada.Source,
+                CreatedAt = now,
+            };
+            instance.FieldValues.Add(fila);
+            // PK store-generated con Id asignado: INSERT explícito (ver SetSignalIfChanged).
+            repo.Add(fila);
+        }
+
+        await repo.AddEventAsync(new ProcedureInstanceEvent
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            ProcedureInstanceId = instance.Id,
+            Tipo = "dato_modificado",
+            Payload = JsonSerializer.Serialize(
+                new { etiqueta = MatriculaForzada.EtiquetaBitacora, campo = MatriculaForzada.FieldKey, anterior = "No", nuevo = "Sí" },
+                s_jsonWeb),
+            CreatedAt = now,
+            CreatedBy = porUserId,
+        }, ct);
+    }
 
     private static void DegradarEstadoVehiculoAInformativo(List<PreflightCheckDto> checks)
     {
@@ -966,7 +1150,11 @@ public sealed class RunPreflightHandler(
             return new VehicleStateBlock(
                 VehicleStatePolicy.VehicleStatusAprobadoFlit,
                 VehicleStatePolicy.ProcedureTypeMatriculaInicial,
-                VehicleStateSource.Flit);
+                VehicleStateSource.Flit,
+                TransitOfficeName: string.IsNullOrWhiteSpace(conflicto.ExistingTramite.Secretaria)
+                    ? null
+                    : conflicto.ExistingTramite.Secretaria,
+                RegistrationDate: FechaDeRegistro(conflicto.ExistingTramite.FechaRegistro));
         }
 
         checks.Add(BuildVinMatriculaCheck(conflicto.ExistingTramite));

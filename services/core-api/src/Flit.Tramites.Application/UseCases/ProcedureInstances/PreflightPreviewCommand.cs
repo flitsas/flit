@@ -33,7 +33,13 @@ public sealed record PreflightPreviewRequest(
     /// ADR-0050 — <c>code</c> del tipo elegido. Decide qué identificador exige la consulta; sin él
     /// se cae a la familia heredada, que solo distingue matrícula de traspaso.
     /// </summary>
-    string? ProcedureTypeCode = null);
+    string? ProcedureTypeCode = null,
+    /// <summary>
+    /// Forzar matrícula — el Admin FLIT (SuperAdmin) pide seguir pese al bloqueo «ya matriculado». El
+    /// ENDPOINT es quien lo habilita (solo lo pone en <c>true</c> si el llamador es SuperAdmin); este
+    /// handler no conoce roles. Solo salta bloqueos forzables (RUNT ACTIVO / APROBADO_FLIT).
+    /// </summary>
+    bool ForzarMatricula = false);
 
 /// <summary>Atributo del vehículo hidratado por la consulta, en la forma que ya consume el wizard.</summary>
 public sealed record PreflightPreviewFieldDto(string FieldKey, string? ValueText, string? ValueJson);
@@ -537,8 +543,29 @@ public sealed class RunPreflightPreviewHandler(
 
         RunPreflightHandler.AplicarPoliticaDeBloqueo(checks, blockingRules);
 
+        var bloqueoFlit = vehicleStateBlock;
         vehicleStateBlock ??= RunPreflightHandler.EndurecerEstadoVehiculoMatricula(
-            checks, modalidad, _validationPolicy.VehicleRegistrationState);
+            checks, modalidad, _validationPolicy.VehicleRegistrationState, vehicleFields);
+
+        // Forzar matrícula — mismo criterio que RunPreflightHandler: el SuperAdmin salta SOLO el bloqueo
+        // «ya matriculado» (RUNT ACTIVO / APROBADO_FLIT); DESCONOCIDO sigue bloqueando. Aquí no hay
+        // instancia donde dejar la marca: la deja la creación (CreateFromConsulta) con el mismo pedido.
+        if (vehicleStateBlock is { Forzable: true } && request.ForzarMatricula)
+        {
+            vehicleStateBlock = bloqueoFlit is not null
+                ? RunPreflightHandler.EndurecerEstadoVehiculoMatricula(
+                    checks, modalidad, _validationPolicy.VehicleRegistrationState, vehicleFields)
+                : null;
+            if (vehicleStateBlock is { Forzable: true })
+                vehicleStateBlock = null;
+
+            if (vehicleStateBlock is null)
+            {
+                RunPreflightHandler.RelajarChecksDeMatriculaForzada(checks);
+                checks.Add(RunPreflightHandler.BuildMatriculaForzadaCheck());
+            }
+        }
+
         if (vehicleStateBlock is not null)
             return (null, VehicleStatePolicy.ErrorCode, null, vehicleStateBlock);
 
@@ -759,7 +786,11 @@ public sealed class RunPreflightPreviewHandler(
             return new VehicleStateBlock(
                 VehicleStatePolicy.VehicleStatusAprobadoFlit,
                 VehicleStatePolicy.ProcedureTypeMatriculaInicial,
-                VehicleStateSource.Flit);
+                VehicleStateSource.Flit,
+                TransitOfficeName: string.IsNullOrWhiteSpace(conflicto.ExistingTramite.Secretaria)
+                    ? null
+                    : conflicto.ExistingTramite.Secretaria,
+                RegistrationDate: RunPreflightHandler.FechaDeRegistro(conflicto.ExistingTramite.FechaRegistro));
         }
 
         checks.Add(RunPreflightHandler.BuildVinMatriculaCheck(conflicto.ExistingTramite));

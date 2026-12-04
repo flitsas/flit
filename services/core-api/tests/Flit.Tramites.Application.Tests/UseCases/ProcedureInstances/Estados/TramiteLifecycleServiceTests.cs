@@ -261,6 +261,71 @@ public sealed class TramiteLifecycleServiceTests
         _recorder.Records.Should().BeEmpty();
     }
 
+    private void ConAprobadaEnFlitDelVin(ProcedureInstance i, string vin) =>
+        _repo.FindTramitesByVinAsync(i.TenantId, vin, i.Id, Arg.Any<CancellationToken>())
+            .Returns(new List<VinTramiteExistente>
+            {
+                new(Guid.NewGuid(), TramiteEstado.Aprobado, Paso: 5, Placa: null, Vin: vin),
+            });
+
+    private static void ConMarcaForzada(ProcedureInstance instance, string vin, string source = "system") =>
+        instance.FieldValues.Add(new ProcedureInstanceFieldValue
+        {
+            Id = Guid.NewGuid(),
+            TenantId = instance.TenantId,
+            ProcedureInstanceId = instance.Id,
+            FieldKey = MatriculaForzada.FieldKey,
+            ValueText = "true",
+            ValueJson = MatriculaForzada.SerializarDetalle(Guid.NewGuid(), DateTimeOffset.UtcNow, vin),
+            Source = source,
+        });
+
+    [Fact]
+    public async Task Radicar_MatriculaForzada_NoSeBloqueaPorYaMatriculadoEnFlit()
+    {
+        // Forzar matrícula — el trámite marcado por un SuperAdmin radica pese a que el VIN tenga una
+        // matrícula APROBADA en FLIT (segundo momento del CF-03).
+        var i = Wire(TramiteEstado.Borrador, conGates: true);
+        ConVin(i, "1HGCM82633A004352");
+        ConMarcaForzada(i, "1HGCM82633A004352");
+        ConAprobadaEnFlitDelVin(i, "1HGCM82633A004352");
+
+        var outcome = await Transition(i, TramiteEstado.Preparado);
+
+        outcome.ErrorCode.Should().NotBe(VehicleStatePolicy.ErrorCode);
+        outcome.Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Radicar_SinMarca_SigueBloqueado_AunQueOtroTramiteDelMismoVinEsteForzado()
+    {
+        // La marca es de UN trámite: este (sin marca) sigue bloqueado por CF-03.
+        var i = Wire(TramiteEstado.Borrador, conGates: true);
+        ConVin(i, "1HGCM82633A004352");
+        ConAprobadaEnFlitDelVin(i, "1HGCM82633A004352");
+
+        var outcome = await Transition(i, TramiteEstado.Preparado);
+
+        outcome.Success.Should().BeFalse();
+        outcome.ErrorCode.Should().Be(VehicleStatePolicy.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("OTROVIN0000000000", "system")]   // marca atada a otro VIN
+    [InlineData("1HGCM82633A004352", "user")]      // fila escrita por un usuario, no por el sistema
+    public async Task Radicar_MarcaNoVigente_SigueBloqueando(string vinDeLaMarca, string source)
+    {
+        var i = Wire(TramiteEstado.Borrador, conGates: true);
+        ConVin(i, "1HGCM82633A004352");
+        ConMarcaForzada(i, vinDeLaMarca, source);
+        ConAprobadaEnFlitDelVin(i, "1HGCM82633A004352");
+
+        var outcome = await Transition(i, TramiteEstado.Preparado);
+
+        outcome.Success.Should().BeFalse();
+        outcome.ErrorCode.Should().Be(VehicleStatePolicy.ErrorCode);
+    }
+
     [Fact]
     public async Task Radicar_DesdeBorrador_CopiaLaFirmaDeBaul_EnLaMismaTransicion()
     {
