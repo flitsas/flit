@@ -50,6 +50,22 @@ public sealed class VehicleStateProblemTests
         ext["vehicleStatus"].Should().Be(VehicleStatePolicy.VehicleStatusActivoRunt);
     }
 
+    [Fact]
+    public void Extensiones_BloqueoForzableConToken_ExponePreviewToken_ParaCualquierRol()
+    {
+        var block = Bloqueo(VehicleStatePolicy.VehicleStatusActivoRunt) with { PreviewToken = "abc123" };
+
+        VehicleStateProblem.Extensiones(block, llamadorEsSuperAdmin: true)["previewToken"].Should().Be("abc123");
+        VehicleStateProblem.Extensiones(block, llamadorEsSuperAdmin: false)["previewToken"].Should().Be("abc123");
+    }
+
+    [Fact]
+    public void Extensiones_SinToken_NoIncluyePreviewToken()
+    {
+        VehicleStateProblem.Extensiones(Bloqueo(VehicleStatePolicy.VehicleStatusActivoRunt), true)
+            .Should().NotContainKey("previewToken");
+    }
+
     [Theory]
     [InlineData(VehicleStatePolicy.VehicleStatusDesconocido)]
     [InlineData(VehicleStatePolicy.VehicleStatusOrganismoRuntNoHabilitado)]

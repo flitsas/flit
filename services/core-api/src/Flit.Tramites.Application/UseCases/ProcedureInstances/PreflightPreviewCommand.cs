@@ -39,7 +39,13 @@ public sealed record PreflightPreviewRequest(
     /// ENDPOINT es quien lo habilita (solo lo pone en <c>true</c> si el llamador es SuperAdmin); este
     /// handler no conoce roles. Solo salta bloqueos forzables (RUNT ACTIVO / APROBADO_FLIT).
     /// </summary>
-    bool ForzarMatricula = false);
+    bool ForzarMatricula = false,
+    /// <summary>
+    /// Token del 422 forzable previo (<see cref="VehicleStateBlock.PreviewToken"/>). Solo se usa con
+    /// <see cref="ForzarMatricula"/> en matrícula inicial: reusa la consulta guardada en vez de llamar al
+    /// proveedor. Token ausente, vencido, de otro tenant o de otro VIN ⇒ se consulta de nuevo.
+    /// </summary>
+    string? PreviewToken = null);
 
 /// <summary>Atributo del vehículo hidratado por la consulta, en la forma que ya consume el wizard.</summary>
 public sealed record PreflightPreviewFieldDto(string FieldKey, string? ValueText, string? ValueJson);
@@ -257,14 +263,25 @@ public static class PreflightVehicleSnapshotJson
 /// </summary>
 public interface IPreflightPreviewStore
 {
-    /// <summary>Guarda la consulta y devuelve el token con el que se recupera.</summary>
-    string Save(Guid tenantId, PreflightVehicleSnapshot snapshot);
+    /// <summary>
+    /// Guarda la consulta y devuelve el token con el que se recupera. <paramref name="bindingKey"/> (p. ej. el
+    /// VIN normalizado consultado) opcional: si se guarda, <see cref="TryTake"/> solo entrega la consulta a
+    /// quien presente la misma llave.
+    /// </summary>
+    string Save(Guid tenantId, PreflightVehicleSnapshot snapshot, string? bindingKey = null);
 
     /// <summary>
     /// Consume (one-shot) la consulta del token. <c>null</c> si no existe, expiró o pertenece a otro
     /// tenant: el llamador degrada a consulta fresca, nunca falla por esto.
     /// </summary>
-    PreflightVehicleSnapshot? TryTake(Guid tenantId, string? token);
+    PreflightVehicleSnapshot? TryTake(Guid tenantId, string? token, string? bindingKey = null);
+
+    /// <summary>
+    /// Consume la consulta MÁS RECIENTE guardada con esa <paramref name="bindingKey"/> en el tenant (sin
+    /// necesitar el token). La usa «Forzar matrícula» de un trámite ya creado: el preflight que lo bloqueó
+    /// dejó su consulta guardada por instancia+VIN. <c>null</c> si no hay ninguna vigente.
+    /// </summary>
+    PreflightVehicleSnapshot? TryTakeByBinding(Guid tenantId, string bindingKey);
 }
 
 /// <summary>
@@ -278,9 +295,9 @@ public sealed class InMemoryPreflightPreviewStore : IPreflightPreviewStore
 
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
-    private sealed record Entry(Guid TenantId, PreflightVehicleSnapshot Snapshot, DateTimeOffset ExpiresAt);
+    private sealed record Entry(Guid TenantId, PreflightVehicleSnapshot Snapshot, DateTimeOffset ExpiresAt, string? BindingKey);
 
-    public string Save(Guid tenantId, PreflightVehicleSnapshot snapshot)
+    public string Save(Guid tenantId, PreflightVehicleSnapshot snapshot, string? bindingKey = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
@@ -288,19 +305,51 @@ public sealed class InMemoryPreflightPreviewStore : IPreflightPreviewStore
         PurgeExpired(now);
 
         var token = Guid.NewGuid().ToString("N");
-        _entries[token] = new Entry(tenantId, snapshot, now.Add(Ttl));
+        _entries[token] = new Entry(tenantId, snapshot, now.Add(Ttl), bindingKey);
         return token;
     }
 
-    public PreflightVehicleSnapshot? TryTake(Guid tenantId, string? token)
+    public PreflightVehicleSnapshot? TryTake(Guid tenantId, string? token, string? bindingKey = null)
     {
-        if (string.IsNullOrWhiteSpace(token) || !_entries.TryRemove(token, out var entry))
+        if (string.IsNullOrWhiteSpace(token) || !_entries.TryGetValue(token, out var peek))
+            return null;
+
+        // Llave pedida que no coincide: no se entrega NI se consume (el token legítimo sigue vivo).
+        if (bindingKey is not null && !string.Equals(peek.BindingKey, bindingKey, StringComparison.Ordinal))
+            return null;
+
+        if (!_entries.TryRemove(token, out var entry))
             return null;
 
         if (entry.TenantId != tenantId || DateTimeOffset.UtcNow >= entry.ExpiresAt)
             return null;
 
         return entry.Snapshot;
+    }
+
+    public PreflightVehicleSnapshot? TryTakeByBinding(Guid tenantId, string bindingKey)
+    {
+        if (string.IsNullOrWhiteSpace(bindingKey))
+            return null;
+
+        var now = DateTimeOffset.UtcNow;
+        PreflightVehicleSnapshot? latest = null;
+        var latestExpiry = DateTimeOffset.MinValue;
+        foreach (var (key, entry) in _entries)
+        {
+            if (entry.TenantId != tenantId
+                || !string.Equals(entry.BindingKey, bindingKey, StringComparison.Ordinal))
+                continue;
+
+            // Se consumen todas las de esa llave (las viejas ya no sirven); solo se entrega la más reciente vigente.
+            if (_entries.TryRemove(key, out _) && now < entry.ExpiresAt && entry.ExpiresAt >= latestExpiry)
+            {
+                latest = entry.Snapshot;
+                latestExpiry = entry.ExpiresAt;
+            }
+        }
+
+        return latest;
     }
 
     private void PurgeExpired(DateTimeOffset now)
@@ -464,6 +513,17 @@ public sealed class RunPreflightPreviewHandler(
         // Tramo del vehículo aislado: es el ÚNICO que se guarda para reusar al crear el trámite.
         var vehicleChecks = new List<PreflightCheckDto>();
         var vehicleProviders = new SortedSet<string>(StringComparer.Ordinal);
+        // Forzar matrícula: el 422 forzable anterior dejó la consulta del VIN guardada (VehicleStateBlock.PreviewToken).
+        // Con el token válido (mismo tenant y mismo VIN normalizado) se reusa y NO se vuelve a llamar al proveedor;
+        // sin token / vencido / otro VIN ⇒ consulta fresca como siempre.
+        var vinNormConsulta = esMatricula ? VinNormalizer.Normalize(vin) : null;
+        PreflightVehicleSnapshot? reutilizada = null;
+        if (esMatricula && request.ForzarMatricula && vinNormConsulta is not null
+            && !string.IsNullOrWhiteSpace(request.PreviewToken))
+        {
+            reutilizada = previewStore.TryTake(request.TenantId, request.PreviewToken, vinNormConsulta);
+        }
+
         var vehicleFields = await RunPreflightHandler.RunVehiculoAsync(
             chainResolver,
             vehicleChecks,
@@ -475,7 +535,7 @@ public sealed class RunPreflightPreviewHandler(
             plate,
             fieldValues,
             tenantOverride,
-            precomputed: null,
+            precomputed: reutilizada,
             ct);
 
         checks.AddRange(vehicleChecks);
@@ -567,7 +627,25 @@ public sealed class RunPreflightPreviewHandler(
         }
 
         if (vehicleStateBlock is not null)
+        {
+            // Bloqueo «ya matriculado» forzable: se guarda la consulta CRUDA del vehículo (antes de la política
+            // de bloqueo y del endurecimiento) y su token viaja en el 422, para que «Forzar matrícula» no
+            // repita la consulta paga. No aplica a DESCONOCIDO (no forzable), ni si el proveedor no respondió
+            // (nada que reusar), ni cuando esta corrida ya vino de un token (no se vuelve a bloquear aquí).
+            if (esMatricula && vehicleStateBlock.Forzable && vinNormConsulta is not null && vehicleFields.Count > 0)
+            {
+                var cruda = new PreflightVehicleSnapshot(
+                    vehicleChecks.Where(c => c.Key != RunPreflightHandler.CheckRutaMatricula).ToList(),
+                    vehicleFields,
+                    vehicleProviders.ToList());
+                vehicleStateBlock = vehicleStateBlock with
+                {
+                    PreviewToken = previewStore.Save(request.TenantId, cruda, vinNormConsulta),
+                };
+            }
+
             return (null, VehicleStatePolicy.ErrorCode, null, vehicleStateBlock);
+        }
 
         // Epic #12550 (HU #12648) — la ruta la decide el RUNT: con placa el trámite va por la Ruta
         // Corta ante el organismo que el RUNT reporta. Se resuelve AQUÍ, con el vehículo ya libre de
@@ -649,7 +727,7 @@ public sealed class RunPreflightPreviewHandler(
             vehicleFields,
             vehicleProviders.ToList());
 
-        var token = previewStore.Save(request.TenantId, snapshot);
+        var token = previewStore.Save(request.TenantId, snapshot, vinNormConsulta);
         var overall = RunPreflightHandler.ComposeOverall(checks);
         var provider = providersUsed.Count == 0 ? null : string.Join(",", providersUsed);
 

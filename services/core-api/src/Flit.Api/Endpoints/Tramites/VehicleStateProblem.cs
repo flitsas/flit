@@ -45,8 +45,9 @@ internal static class VehicleStateProblem
             detail: Detail,
             extensions: Extensiones(block, llamadorEsSuperAdmin));
 
-    internal static Dictionary<string, object?> Extensiones(VehicleStateBlock? block, bool llamadorEsSuperAdmin) =>
-        new()
+    internal static Dictionary<string, object?> Extensiones(VehicleStateBlock? block, bool llamadorEsSuperAdmin)
+    {
+        var ext = new Dictionary<string, object?>
         {
             ["vehicleStatus"] = block?.VehicleStatus,
             ["procedureType"] = block?.ProcedureType,
@@ -54,4 +55,12 @@ internal static class VehicleStateProblem
             ["transitOfficeName"] = block?.TransitOfficeName,
             ["registrationDate"] = block?.RegistrationDate,
         };
+
+        // Solo el preview del paso 1 lo trae (bloqueo forzable): token de la consulta ya hecha al proveedor,
+        // para que «Forzar matrícula» la reuse en vez de consultar otra vez. Ausente en el resto de 422.
+        if (block is { Forzable: true, PreviewToken: { Length: > 0 } token })
+            ext["previewToken"] = token;
+
+        return ext;
+    }
 }

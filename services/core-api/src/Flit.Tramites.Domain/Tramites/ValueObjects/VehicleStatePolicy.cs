@@ -38,7 +38,13 @@ public sealed record VehicleStateBlock(
     /// </summary>
     string? TransitOfficeName = null,
     /// <summary>Fecha de matrícula/registro tal como la reporta la fuente (texto, formato de la fuente). <c>null</c> si no la trae.</summary>
-    string? RegistrationDate = null)
+    string? RegistrationDate = null,
+    /// <summary>
+    /// Token de la consulta del vehículo guardada en el servidor cuando el bloqueo es forzable y el trámite
+    /// aún no existe (preview del paso 1): al forzar, el cliente lo devuelve y la consulta NO se repite al
+    /// proveedor. <c>null</c> en cualquier otro caso.
+    /// </summary>
+    string? PreviewToken = null)
 {
     /// <summary>
     /// El bloqueo es de «ya matriculado» y por tanto un SuperAdmin puede forzarlo
