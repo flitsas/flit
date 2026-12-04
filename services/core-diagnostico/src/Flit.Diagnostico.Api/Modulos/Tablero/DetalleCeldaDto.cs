@@ -61,7 +61,21 @@ public sealed record DetalleCeldaDto(
     /// </summary>
     [property: JsonPropertyName("advertencias")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<AdvertenciaImpuestoDetalleDto>? Advertencias = null);
+    IReadOnlyList<AdvertenciaImpuestoDetalleDto>? Advertencias = null,
+    /// <summary>
+    /// Solo IMPUESTO_DEPARTAMENTAL: organismo de tránsito del RUNT (<c>vehiculos.organismo_nombre</c>). Null en las demás
+    /// fuentes y cuando el RUNT aún no cerró.
+    /// </summary>
+    [property: JsonPropertyName("secretaria")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Secretaria = null,
+    /// <summary>
+    /// Solo IMPUESTO_DEPARTAMENTAL: nombre del departamento del organismo en el catálogo. Null si no hay match o en las demás
+    /// fuentes. No es el <c>departamento_codigo</c> del payload.
+    /// </summary>
+    [property: JsonPropertyName("departamento")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Departamento = null);
 
 /// <summary>Advertencia del impuesto en el detalle: tipo, campo, año y texto ya rotulado por el servidor.</summary>
 public sealed record AdvertenciaImpuestoDetalleDto(

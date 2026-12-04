@@ -328,6 +328,10 @@ export interface DetalleCelda {
   advertencias?: AdvertenciaImpuestoDetalle[] | null;
   /** HU #14563 B5. Auditoría saneada; ausente o null en el API anterior o sin intentos no manuales. */
   auditoria?: AuditoriaConsulta | null;
+  /** Solo IMPUESTO_DEPARTAMENTAL: nombre del departamento del organismo. Null si el catálogo no lo reconoce. */
+  departamento?: string | null;
+  /** Solo IMPUESTO_DEPARTAMENTAL: secretaría (organismo de tránsito que dejó el RUNT). */
+  secretaria?: string | null;
 }
 
 /** Carga el detalle de una celda; la pantalla de backoffice (F06-H5) pasa la suya con `?empresa=`. */

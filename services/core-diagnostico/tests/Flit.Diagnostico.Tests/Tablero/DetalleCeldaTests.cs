@@ -2,7 +2,9 @@ using System.Net;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Flit.Diagnostico.Api.Modulos.Catalogos;
 using Flit.Diagnostico.Api.Modulos.Configuracion;
+using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Tablero;
 using Flit.Diagnostico.Api.Plataforma;
@@ -767,6 +769,44 @@ public sealed class DetalleCeldaTests
         var deLaPersona = detalle.GetProperty("personas")[0].GetProperty("respuesta_proveedor");
         deLaPersona.ValueKind.Should().Be(JsonValueKind.Object);
         JsonElement.DeepEquals(deLaPersona, JsonElement.Parse(Proveedor)).Should().BeTrue();
+    }
+
+    // El detalle del impuesto, también en ERROR, trae la secretaría guardada por el RUNT y el departamento del catálogo
+    // de organismos. Las demás fuentes no llevan esas claves.
+    [Fact]
+    public async Task Impuesto_en_error_trae_departamento_y_secretaria_del_vehiculo()
+    {
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await Tablero.SembrarAsync(empresa, ct, alcance: [Fuente.Runt, Fuente.ImpuestoDepartamental], vehiculos:
+            [new("TST491", [new(Fuente.Runt, EstadoCelda.Completado, 1), new(Fuente.ImpuestoDepartamental, EstadoCelda.Error, 2)])]);
+        var vehiculo = lote.Vehiculos.Single();
+        await using (var db = empresa.Db())
+        {
+            db.Add(new Organismo
+            {
+                Codigo = "98006100",
+                Nombre = "Secretaría de Tránsito de Prueba",
+                NombreNorm = "SECRETARIA DE TRANSITO DE PRUEBA",
+                DepartamentoCodigo = "05",
+                DepartamentoNombre = "Antioquia",
+            });
+            var guardado = await db.Set<VehiculoDiagnostico>().SingleAsync(v => v.Id == vehiculo.Id, ct);
+            guardado.OrganismoNombre = "Secretaría de Tránsito de Prueba";
+            guardado.DepartamentoCodigo = "05";
+            await db.SaveChangesAsync(ct);
+        }
+
+        var impuesto = await DetalleAsync(empresa.Cliente(), lote.Id, vehiculo.Id, "IMPUESTO_DEPARTAMENTAL", ct);
+        impuesto.GetProperty("estado").GetString().Should().Be("ERROR");
+        impuesto.GetProperty("secretaria").GetString().Should().Be("Secretaría de Tránsito de Prueba");
+        impuesto.GetProperty("departamento").GetString().Should().Be("Antioquia");
+
+        var runt = await DetalleAsync(empresa.Cliente(), lote.Id, vehiculo.Id, "RUNT", ct);
+        runt.TryGetProperty("secretaria", out _).Should().BeFalse();
+        runt.TryGetProperty("departamento", out _).Should().BeFalse();
     }
 
     private static async Task<JsonElement> DetalleAsync(HttpClient cliente, Guid lote, Guid vehiculo, string fuente, CancellationToken ct)
