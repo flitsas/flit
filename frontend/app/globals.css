@@ -83,6 +83,17 @@ button {
   min-width: 1.5rem;
 }
 
+/* Épica #14416 — en celular las pestañas se envuelven en varias líneas y ocupan el ancho (no hay barra horizontal). */
+@media (max-width: 639.98px) {
+  [role="tablist"] {
+    flex-wrap: wrap;
+    overflow: visible;
+    white-space: normal;
+    row-gap: 0.25rem;
+    column-gap: 1.25rem;
+  }
+}
+
 /* Épica #14416 — casillas y radios de 24 px por debajo de 1024 px (toque). Las ocultas (sr-only) no cuentan. */
 @media (max-width: 1023.98px) {
   input[type="checkbox"]:not(.sr-only),
