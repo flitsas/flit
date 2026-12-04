@@ -14,7 +14,8 @@
     "./resolve-brand.server": "./src/resolve-brand.server.ts",
     "./BrandProvider": "./src/BrandProvider.tsx",
     "./BrandStyle": "./src/BrandStyle.tsx",
-    "./BrandLogo": "./src/BrandLogo.tsx"
+    "./BrandLogo": "./src/BrandLogo.tsx",
+    "./MaintenancePage": "./src/MaintenancePage.tsx"
   },
   "peerDependencies": {
     "next": "16.4.2",

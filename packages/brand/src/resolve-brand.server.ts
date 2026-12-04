@@ -143,3 +143,14 @@ export const resolveBrand = cache(async (): Promise<Brand> => resolveFor("revali
  * FLIT sigue sin haber fetch).
  */
 export const resolveFreshBrand = cache(async (): Promise<Brand> => resolveFor("fresh"));
+
+/**
+ * Mantenimiento de Marca Blanca (orden urgente 2026-12-04): en un dominio de red el layout no pinta la app sino la
+ * pantalla de mantenimiento con la marca FLIT. Encendido por defecto; `FLIT_MANTENIMIENTO_RED=off` (runtime, sin
+ * recompilar) lo apaga. Los hosts FLIT no cambian.
+ */
+export async function isNetworkMaintenance(): Promise<boolean> {
+  if ((process.env.FLIT_MANTENIMIENTO_RED ?? "").trim().toLowerCase() === "off") return false;
+  const requestHeaders = await headers();
+  return !isFlitHost(requestHeaders.get("host"), flitHosts());
+}
