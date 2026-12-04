@@ -92,3 +92,18 @@
   --rdp-accent-background-color: rgba(143, 168, 255, 0.18);
   color: #fff;
 }
+
+/* Épica #14416 — objetivo táctil mínimo de 24 px en botones (WCAG 2.5.8). Sólo sube la altura de los que miden menos. */
+button {
+  min-height: 1.5rem;
+  min-width: 1.5rem;
+}
+
+/* Épica #14416 — casillas y radios de 24 px por debajo de 1024 px (toque). Las ocultas (sr-only) no cuentan. */
+@media (max-width: 1023.98px) {
+  input[type="checkbox"]:not(.sr-only),
+  input[type="radio"]:not(.sr-only) {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}

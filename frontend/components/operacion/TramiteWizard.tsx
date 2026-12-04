@@ -2385,7 +2385,7 @@ export function TramiteWizard(props: Props) {
             )}
         </div>
 
-          <div className="flex shrink-0 flex-col-reverse gap-3 border-t px-2 pb-3 pt-4 max-sm:[&_button]:min-h-6 max-sm:[&>button]:w-full sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:px-5">
+          <div className="flex shrink-0 flex-col-reverse gap-3 border-t px-2 pb-3 pt-4 max-sm:[&_button]:min-h-[1.5rem] max-sm:[&>button]:w-full sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:px-5">
             <button
               onClick={() => goToStep(Math.max(0, activeIndex - 1))}
               disabled={activeIndex === 0}
@@ -4889,7 +4889,7 @@ function ConsultaStep({
             checked={pazSalvoConfirmado}
             onChange={(e) => void handlePazSalvo(e.target.checked)}
             disabled={readOnly || pazSalvoSaving}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-flit-brand disabled:opacity-60"
+            className="mt-0.5 h-4 w-4 max-lg:h-6 max-lg:w-6 shrink-0 accent-flit-brand disabled:opacity-60"
           />
           <span className="text-xs">
             <span className="font-semibold">Confirmo paz y salvo de impuesto vehicular</span>

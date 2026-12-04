@@ -132,7 +132,7 @@ function CheckboxField({
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-4 w-4 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
+        className="h-4 w-4 max-lg:h-6 max-lg:w-6 rounded border-input disabled:cursor-not-allowed disabled:opacity-60"
       />
       {label}
     </label>

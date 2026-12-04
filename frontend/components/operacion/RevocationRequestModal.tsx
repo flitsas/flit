@@ -329,7 +329,7 @@ function RevocationCheckbox({
           aria-invalid={!!error}
           aria-describedby={error ? `${id}-err` : undefined}
           onChange={(e) => onChange(e.target.checked)}
-          className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-flit-brand disabled:opacity-60"
+          className="mt-0.5 h-4 w-4 max-lg:h-6 max-lg:w-6 shrink-0 cursor-pointer accent-flit-brand disabled:opacity-60"
         />
         <label htmlFor={id} className="cursor-pointer text-xs leading-snug" style={{ color: 'var(--color-flit-primary)' }}>
           {label}

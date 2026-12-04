@@ -127,7 +127,7 @@ export function RbacAdmin() {
         <button
           onClick={() => toggleExpand(mod)}
           aria-label={expanded[mod.id] ? "Colapsar permisos" : "Expandir permisos"}
-          className="opacity-60 hover:opacity-100"
+          className="inline-flex min-h-[1.5rem] min-w-[1.5rem] items-center justify-center opacity-60 hover:opacity-100"
         >
           {expanded[mod.id] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </button>
@@ -205,7 +205,7 @@ export function RbacAdmin() {
       <div className="flex flex-col gap-3">
         <button
           onClick={() => window.history.back()}
-          className="flex w-fit items-center gap-1 text-xs opacity-60 hover:opacity-100"
+          className="flex w-fit min-h-[1.5rem] items-center gap-1 text-xs opacity-60 hover:opacity-100"
         >
           ← Volver
         </button>

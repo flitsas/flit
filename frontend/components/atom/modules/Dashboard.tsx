@@ -629,18 +629,22 @@ export function Dashboard({ onNewTramite: _onNewTramite }: { onNewTramite: () =>
                   key={i}
                   onClick={() => setSlide(i)}
                   aria-label={`Slide ${i + 1}`}
-                  className="h-1.5 rounded-full transition-all"
-                  style={{
-                    width: i === slide ? 16 : 5,
-                    background: esBienvenida(s)
-                      ? i === slide
-                        ? "var(--di-action)"
-                        : "var(--di-border-control)"
-                      : i === slide
-                        ? "#ffffff"
-                        : "rgba(255,255,255,0.5)",
-                  }}
-                />
+                  className="-mx-1 flex h-6 w-6 items-center justify-center"
+                >
+                  <span
+                    className="block h-1.5 rounded-full transition-all"
+                    style={{
+                      width: i === slide ? 16 : 5,
+                      background: esBienvenida(s)
+                        ? i === slide
+                          ? "var(--di-action)"
+                          : "var(--di-border-control)"
+                        : i === slide
+                          ? "#ffffff"
+                          : "rgba(255,255,255,0.5)",
+                    }}
+                  />
+                </button>
               ))}
             </div>
             <div className="flex items-center gap-1">

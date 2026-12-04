@@ -70,7 +70,7 @@ export function TerminosCondicionesCheckbox({ checked, onChange, disabled }: Pro
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-flit-brand disabled:opacity-60"
+        className="mt-0.5 h-4 w-4 max-lg:h-6 max-lg:w-6 shrink-0 cursor-pointer accent-flit-brand disabled:opacity-60"
       />
       <span className="text-[13px] leading-snug text-flit-primary dark:text-white">
         <label htmlFor={checkboxId} className="cursor-pointer">

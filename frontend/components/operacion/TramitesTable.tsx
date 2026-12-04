@@ -1830,7 +1830,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
               <label className="flex cursor-pointer items-center gap-2 text-sm">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 accent-flit-brand"
+                  className="h-4 w-4 max-lg:h-6 max-lg:w-6 accent-flit-brand"
                   checked={soatPagado}
                   onChange={(e) => setSoatPagado(e.target.checked)}
                   disabled={processActing || !!processWarning}
@@ -2487,7 +2487,7 @@ function ActorCell({
           ? `Ocultar los propietarios de ${rotulo}`
           : `Ver los ${copropietarios.length} propietarios de ${rotulo} y su firma`
       }
-      className="mt-0.5 inline-flex min-h-6 items-center gap-1 rounded-full border border-flit-brand/40 px-2 py-0.5 text-[11px] font-semibold text-flit-brand transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-white/90"
+      className="mt-0.5 inline-flex min-h-[1.5rem] items-center gap-1 rounded-full border border-flit-brand/40 px-2 py-0.5 text-[11px] font-semibold text-flit-brand transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-white/90"
     >
       <ChevronDown
         className={`h-3 w-3 transition-transform ${desplegado ? 'rotate-180' : ''}`}
@@ -2909,7 +2909,7 @@ function TramiteRow({
                 : `Marcar como prioritario el trámite ${item.referenceNumber}`
             }
             title={item.prioritario ? 'Prioritario — clic para quitar' : 'Marcar como prioritario'}
-            className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-md p-0.5 transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+            className="inline-flex min-h-[1.5rem] min-w-[1.5rem] shrink-0 items-center justify-center rounded-md p-0.5 transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
           >
             <Star
               className="h-4 w-4"
@@ -2935,7 +2935,7 @@ function TramiteRow({
             aria-label={`Abrir trámite ${item.referenceNumber}`}
             // Propuesta: «Abrir» como enlace. El radicado es el control que abre el trámite, así que
             // lleva el azul de acción con subrayado al pasar.
-            className="min-w-0 truncate font-mono font-semibold text-[color:var(--di-action)] underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+            className="min-h-[1.5rem] min-w-0 truncate align-middle font-mono font-semibold text-[color:var(--di-action)] underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
             {item.referenceNumber}
           </button>
@@ -3166,7 +3166,7 @@ function TramiteRow({
               aria-haspopup="dialog"
               aria-label={`Ver detalle de rechazo / subsanación de ${item.referenceNumber}`}
               title="Ver motivo del OT y subsanación"
-              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-md p-0.5 transition hover:bg-[var(--badge-danger-bg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
+              className="inline-flex min-h-[1.5rem] min-w-[1.5rem] items-center justify-center rounded-md p-0.5 transition hover:bg-[var(--badge-danger-bg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
             >
               <AlertCircle
                 className="h-3.5 w-3.5"
