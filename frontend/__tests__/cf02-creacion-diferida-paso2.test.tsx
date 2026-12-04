@@ -12,6 +12,7 @@ import type { WizardState } from '@/lib/api/types/procedure-runtime';
  * AC4 — Al pulsar "Continuar" (paso 1 → paso 2) se crea el trámite en borrador reusando esa consulta
  * (`previewToken`) y se navega a la ruta del trámite recién creado.
  */
+const stateBlock = vi.hoisted(() => vi.fn((): unknown => null));
 const mocks = vi.hoisted(() => ({
   getCamaraComercioRequirements: vi.fn(() => Promise.resolve([])),
   createInstance: vi.fn(),
@@ -34,7 +35,7 @@ vi.mock('@/lib/api/tramites-client', () => ({
   DEV_TENANT_ID: 'tenant-dev',
   DEV_USER_ID: 'user-dev',
   getDuplicateActiveProcedureId: () => null,
-  getVehicleStateBlock: () => null,
+  getVehicleStateBlock: () => stateBlock(),
   isTransitOfficeUnavailable: () => false,
   // Epic #12550 — organismo del RUNT no habilitado (Ruta Corta); null = no es ese error.
   getOrganismoRuntNoHabilitado: () => null,
@@ -134,6 +135,7 @@ function renderNuevaMatricula() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  stateBlock.mockReturnValue(null);
   mocks.getWizardPreview.mockResolvedValue(PREVIEW_MATRICULA);
   mocks.runPreflightPreview.mockResolvedValue(PREVIEW_RESULT);
   mocks.getConsultationConfig.mockResolvedValue({ vehiclePlate: 'kyverum_runt', onlyOwnVehicles: false });
@@ -373,5 +375,43 @@ describe('CF-02 — el trámite se crea al pasar al segundo paso', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Ya existe un trámite en proceso');
     expect(routerReplace).not.toHaveBeenCalled();
+  });
+});
+
+describe('Paridad FLIT 1 — forzar matrícula en el paso 1 (sin trámite creado)', () => {
+  it('Forzar repite la consulta con forzarMatricula y la marca viaja a la creación', async () => {
+    const user = userEvent.setup();
+    stateBlock.mockReturnValueOnce({
+      vehicleStatus: 'ACTIVO',
+      procedureType: 'matricula_inicial',
+      canForce: true,
+      transitOfficeName: 'Tránsito de Envigado',
+      registrationDate: '2024-03-05',
+    });
+    mocks.runPreflightPreview.mockRejectedValueOnce(new Error('422'));
+    renderNuevaMatricula();
+
+    await user.type(await screen.findByLabelText('Número VIN'), VIN_VALIDO);
+    await user.click(screen.getByRole('button', { name: 'Consultar RUNT' }));
+    expect(await screen.findByRole('dialog', { name: /Vehículo ya matriculado/ })).toHaveTextContent(
+      '05/03/2024',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Forzar matrícula' }));
+    await waitFor(() => expect(mocks.runPreflightPreview).toHaveBeenCalledTimes(2));
+    expect(mocks.runPreflightPreview.mock.calls[0][0]).not.toHaveProperty('forzarMatricula');
+    expect(mocks.runPreflightPreview.mock.calls[1][0]).toMatchObject({
+      vin: VIN_VALIDO,
+      forzarMatricula: true,
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await elegirSecretaria(user);
+    await user.selectOptions(document.getElementById('consulta-digito-placa') as HTMLSelectElement, 'none');
+    await user.click(screen.getByRole('button', { name: /Continuar/ }));
+    await waitFor(() => expect(mocks.createInstanceFromConsulta).toHaveBeenCalledTimes(1));
+    expect(mocks.createInstanceFromConsulta).toHaveBeenCalledWith(
+      expect.objectContaining({ forzarMatricula: true, previewToken: 'token-abc' }),
+    );
   });
 });
