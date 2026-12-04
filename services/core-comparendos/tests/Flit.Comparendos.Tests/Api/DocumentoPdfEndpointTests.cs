@@ -201,6 +201,14 @@ public sealed class DocumentoPdfEndpointTests(ApiConOcr api) : IClassFixture<Api
         pdf.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await pdf.Content.ReadAsStringAsync(ct)).Should().Be(await pantalla.Content.ReadAsStringAsync(ct));
     }
+
+    /// <summary>Cabeceras de descarga segura (REX): sin caché y sin adivinar el tipo, como DescargaSegura de los demás servicios.</summary>
+    internal static void DescargaSegura(HttpResponseMessage r)
+    {
+        r.Headers.CacheControl!.NoStore.Should().BeTrue();
+        r.Headers.Pragma.ToString().Should().Be("no-cache");
+        r.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+    }
 }
 
 /// <summary>La API con un generador de PDF genérico que falla: los dos endpoints responden H-1 y nunca un archivo.</summary>
@@ -242,13 +250,5 @@ public sealed class DocumentoPdfFalloTests(ApiConDocumentoPdfQueFalla api) : ICl
         var body = await r.Content.ReadAsStringAsync(ct);
         r.StatusCode.Should().Be(HttpStatusCode.InternalServerError, body);
         body.Should().Contain("No se pudo generar el PDF del mensaje: fallo al armar el archivo.").And.NotContain("detalle interno");
-    }
-
-    /// <summary>Cabeceras de descarga segura (REX): sin caché y sin adivinar el tipo, como DescargaSegura de los demás servicios.</summary>
-    internal static void DescargaSegura(HttpResponseMessage r)
-    {
-        r.Headers.CacheControl!.NoStore.Should().BeTrue();
-        r.Headers.Pragma.ToString().Should().Be("no-cache");
-        r.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
     }
 }
