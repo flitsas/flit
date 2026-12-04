@@ -6,7 +6,7 @@ Cambios que la épica necesita en paquetes compartidos. No se hacen desde la ram
 
 - **Qué pasa:** a 375 px el botón `dock-fab` queda fijo abajo al centro y tapa botones al desplazarse (p. ej. «Limpiar» en Compañías, a 375 px en la vista inicial).
 - **Propuesta:** ocultar el botón mientras se desplaza hacia abajo y mostrarlo al detenerse. El `main` de `SuiteShell` ya reserva `pb-28`, así que el espacio al final de la página no basta para el solape en mitad del scroll.
-- **Aplicado en la rama (pedido del Líder de la épica):** `DockMobile.tsx` oculta el botón mientras la página baja y lo muestra al detenerse o al subir. Revisar con el coordinador de `packages/shell`.
+- **Aplicado en la rama (pedido del usuario en la sesión):** `DockMobile.tsx` oculta el botón mientras la página baja y lo muestra al detenerse o al subir. Revisar con el coordinador de `packages/shell`.
 
 ## 2. Cabecera de página no contiene su ancho (`packages/ui/src/CabeceraModulo.tsx`)
 
