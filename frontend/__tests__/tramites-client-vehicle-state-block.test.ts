@@ -14,6 +14,7 @@ describe('getVehicleStateBlock — extensiones de forzar matrícula', () => {
           canForce: true,
           transitOfficeName: ' Tránsito de Envigado ',
           registrationDate: '2024-03-05',
+          previewToken: ' tok-422 ',
         }),
       ),
     ).toEqual({
@@ -22,7 +23,14 @@ describe('getVehicleStateBlock — extensiones de forzar matrícula', () => {
       canForce: true,
       transitOfficeName: 'Tránsito de Envigado',
       registrationDate: '2024-03-05',
+      previewToken: 'tok-422',
     });
+  });
+
+  it('previewToken es null si no viene o no es string', () => {
+    const base = { title: 'VEHICLE_STATE_INVALID_FOR_TYPE', vehicleStatus: 'ACTIVO' };
+    expect(getVehicleStateBlock(err(base))?.previewToken).toBeNull();
+    expect(getVehicleStateBlock(err({ ...base, previewToken: 42 }))?.previewToken).toBeNull();
   });
 
   it('sin extensiones nuevas: canForce false y datos nulos (banner de siempre)', () => {
