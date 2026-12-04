@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState, type ComponentType } from "react";
+import { useEffect, useId, useState, type ComponentType } from "react";
+import { createPortal } from "react-dom";
 import { ChevronsRight } from "lucide-react";
 import { iconoComo, type IconoComoProps } from "@flit/ui/iconoComo";
 import type { StatusTone } from "@flit/ui/StatusBadge";
@@ -28,18 +29,24 @@ export interface AvanceLoteFlotanteProps {
  * Avance del lote en una tarjeta flotante, el mismo sitio que la descarga masiva de consolidados de Trámites:
  * arriba a la derecha, sin ocupar la grilla. El contenido es el de siempre (estado, vehículos y consultas).
  * «Minimizar el avance del lote» lo desliza y deja una pestaña con el porcentaje de vehículos.
+ * Va en un portal de `document.body` con z-50: dentro del scroll de la suite la barra (z-40) y las columnas
+ * fijas de la grilla (z-20) lo tapaban al desplazar.
  */
 export function AvanceLoteFlotante({ grilla, sondeando, avance, errorLectura, onReintentar }: AvanceLoteFlotanteProps) {
   const cardId = useId();
   const [minimizado, setMinimizado] = useState(false);
+  const [montado, setMontado] = useState(false);
+  useEffect(() => setMontado(true), []);
   const { texto, tono } = vistaEstadoLote(grilla.estado, grilla.estado_etiqueta);
   const { vehiculos, terminados } = grilla.avance;
   const porcentaje = vehiculos > 0 ? Math.floor(Math.min(100, (terminados / vehiculos) * 100)) : 0;
   const oculto = minimizado ? { inert: true as const, "aria-hidden": true as const } : {};
   const Icono = ICONO[tono];
 
-  return (
-    <div className="pointer-events-none fixed inset-x-0 top-16 z-30 flex justify-end overflow-x-clip px-4 pt-3 md:px-6">
+  if (!montado) return null;
+
+  return createPortal(
+    <div className="pointer-events-none fixed inset-x-0 top-16 z-50 flex justify-end overflow-x-clip px-4 pt-3 md:px-6">
       <section
         id={cardId}
         aria-label="Avance del lote"
@@ -93,6 +100,7 @@ export function AvanceLoteFlotante({ grilla, sondeando, avance, errorLectura, on
           <span aria-hidden="true">{porcentaje}%</span>
         </button>
       ) : null}
-    </div>
+    </div>,
+    document.body,
   );
 }
