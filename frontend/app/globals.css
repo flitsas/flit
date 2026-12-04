@@ -83,8 +83,8 @@ button {
   min-width: 1.5rem;
 }
 
-/* Épica #14416 — en celular las pestañas se envuelven en varias líneas y ocupan el ancho (no hay barra horizontal). */
-@media (max-width: 639.98px) {
+/* Épica #14416 — en celular y tableta las pestañas se envuelven en varias líneas (sin barra horizontal). */
+@media (max-width: 1023.98px) {
   [role="tablist"] {
     flex-wrap: wrap;
     overflow: visible;
