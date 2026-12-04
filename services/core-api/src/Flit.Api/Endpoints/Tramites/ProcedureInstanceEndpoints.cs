@@ -1037,8 +1037,9 @@ internal static class ProcedureInstanceEndpoints
                     body.TransitOfficeId,
                     body.ProcedureTypeCode,
                     // Forzar matrícula: solo el SuperAdmin; para cualquier otro rol el flag se ignora.
-                    ForzarMatricula: body.ForzarMatricula && CompanyTenantAccess.IsSuperAdmin(http.User),
-                    PreviewToken: body.PreviewToken),
+                    ForzarMatricula: VehicleStateProblem.PuedeForzar(body.ForzarMatricula, http.User),
+                    PreviewToken: body.PreviewToken,
+                    PuedeForzar: CompanyTenantAccess.IsSuperAdmin(http.User)),
                 ct);
 
             return err switch
@@ -1152,7 +1153,7 @@ internal static class ProcedureInstanceEndpoints
                     body.EmpresaVinculadoraRazonSocial,
                     body.ProcedureTypeCode,
                     // Forzar matrícula: solo el SuperAdmin; para cualquier otro rol el flag se ignora.
-                    ForzarMatricula: body.ForzarMatricula && CompanyTenantAccess.IsSuperAdmin(http.User)),
+                    ForzarMatricula: VehicleStateProblem.PuedeForzar(body.ForzarMatricula, http.User)),
                 ct);
 
             return err switch
