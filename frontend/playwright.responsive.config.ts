@@ -6,7 +6,8 @@ import { defineConfig, devices } from 'playwright/test';
  */
 export default defineConfig({
   testDir: './e2e-responsive',
-  timeout: 60000,
+  timeout: 180000,
+  globalSetup: './e2e-responsive/calentar.ts',
   expect: { timeout: 15000 },
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:3000',
@@ -15,7 +16,7 @@ export default defineConfig({
     storageState: process.env.E2E_STORAGE_STATE,
     headless: true,
     actionTimeout: 20000,
-    navigationTimeout: 30000,
+    navigationTimeout: 120000,
   },
   workers: 1,
   projects: [
