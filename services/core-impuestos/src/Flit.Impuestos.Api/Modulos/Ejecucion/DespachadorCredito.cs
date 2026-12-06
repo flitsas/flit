@@ -15,9 +15,11 @@ namespace Flit.Impuestos.Api.Modulos.Ejecucion;
 ///   transacción): dos liberaciones a la vez se ordenan y ninguna pasa los topes.</item>
 ///   <item>Guarda lo pendiente del contexto (un ítem que acaba de cerrar ya no cuenta en vuelo).</item>
 ///   <item>Cuenta los ítems en vuelo (<see cref="EnVuelo"/>) de la compañía (EF, con el filtro de empresa) y de todas (solo un
-///   conteo, sin leer filas de otra compañía) y libera hasta <see cref="Libres"/>: <c>PENDIENTE</c> de la compañía, la liquidación
-///   más antigua primero y luego la fila del archivo. Cada uno pasa a <c>CONSULTANDO_RUNT</c> (máquina de estados del dominio), su
-///   lote a <c>EN_PROCESO</c> y deja <see cref="LiquidacionSolicitada"/> (solo ids) en la outbox del scope.</item>
+///   conteo, sin leer filas de otra compañía) y libera hasta <see cref="Libres"/>: <c>PENDIENTE</c> de la compañía que todavía no
+///   tiene departamento (aún no pasó por la RUNT), la liquidación más antigua primero y luego la fila del archivo. El que ya
+///   tiene departamento espera el cupo del scraper (<see cref="DespachadorEnvio"/>). Cada uno pasa a <c>CONSULTANDO_RUNT</c>
+///   (máquina de estados del dominio), su lote a <c>EN_PROCESO</c> y deja <see cref="LiquidacionSolicitada"/> (solo ids) en la
+///   outbox del scope.</item>
 /// </list>
 /// Si el tope global está lleno, los pendientes de una compañía esperan a la siguiente liberación o a la vuelta del
 /// <see cref="ReconciliadorEjecucion"/>. Logs: ids y conteos.
@@ -87,6 +89,7 @@ public sealed partial class DespachadorCredito(
                 from i in db.Set<LiquidacionItem>()
                 join l in db.Set<Liquidacion>() on i.LiquidacionId equals l.Id
                 where i.TenantId == empresa && i.Estado == EstadoItem.Pendiente
+                    && (i.DepartamentoCodigo == null || i.DepartamentoCodigo == "")
                 orderby l.CreadaEn, l.Id, i.Fila, i.Id
                 select new { Item = i, Lote = l })
             .Take(libres).ToListAsync(ct).ConfigureAwait(false);

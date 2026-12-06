@@ -103,6 +103,9 @@ public static class Modulos
         if (configuration.GetValue($"{Trabajos.OpcionesRedaccion.Seccion}:{nameof(Trabajos.OpcionesRedaccion.Habilitado)}", false))
             services.AddHostedService<Trabajos.TrabajadorRedaccion>();
         services.AddScoped<Consultas.Bus.PublicadorCeldas>();
+        services.AddOptions<Consultas.OpcionesCupoImpuesto>()
+            .Bind(configuration.GetSection(Consultas.OpcionesCupoImpuesto.Seccion));
+        services.AddScoped<Consultas.CupoImpuesto>();
         // HU #13737 (ADR-0075, Q4): los reintentos los decide Diagnóstico; core-consultas consulta una sola vez.
         services.AddSingleton<Consultas.Bus.ProgramadorReintentos>();
         // HU #13737 (D-12) y Punto 3 (2026-11-11): reintentos de transitorios (3 por defecto, espera fija de 2 min) y umbral de
