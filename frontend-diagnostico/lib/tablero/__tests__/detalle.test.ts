@@ -148,25 +148,38 @@ describe("detalle — impuesto contra la fuente real: dato parcial, advertencias
   });
 
   it.each([
-    ["vehicleType", "Dato que no coincide con el portal: Clase del vehículo"],
-    ["secretaryCity", "Dato que no coincide con el portal: Ciudad del organismo"],
-    ["vehicleServiceType", "Dato que no coincide con el portal: Servicio"],
-    ["vehicleFuelType", "Dato que no coincide con el portal: Combustible"],
-    ["vehicleBrand", "Dato que no coincide con el portal: Marca"],
-    ["vehicleModel", "Dato que no coincide con el portal: Modelo"],
-    ["OwnerName", "Dato que no coincide con el portal: Nombre del propietario"],
-    ["campoNuevoDelProveedor", "Dato que no coincide con el portal: Otro dato"],
-    ["otro", "Dato que no coincide con el portal: Otro dato"],
-    ["", "Dato que no coincide con el portal: Otro dato"],
-  ])("validación de %s: nombra el campo en español", (campo, texto) => {
+    ["vehicleType", "La clase del vehículo no coincide con la del portal del impuesto."],
+    ["secretaryCity", "La ciudad del organismo no coincide con la del portal del impuesto."],
+    ["vehicleServiceType", "El tipo de servicio del vehículo no coincide con el del portal del impuesto."],
+    ["vehicleFuelType", "El combustible del vehículo no coincide con el del portal del impuesto."],
+    ["vehicleBrand", "La marca del vehículo no coincide con la del portal del impuesto."],
+    ["vehicleModel", "El modelo del vehículo no coincide con el del portal del impuesto."],
+    ["OwnerName", "El nombre del propietario no coincide con el del portal del impuesto."],
+    ["DocumentNumber", "El documento del propietario no coincide con el del portal del impuesto."],
+    ["campoNuevoDelProveedor", "Un dato enviado no coincide con el del portal del impuesto."],
+    ["otro", "Un dato enviado no coincide con el del portal del impuesto."],
+    ["", "Un dato enviado no coincide con el del portal del impuesto."],
+  ])("validación de %s: dice qué no coincide, sin el valor", (campo, texto) => {
     expect(textoAdvertenciaImpuesto({ tipo: "VALIDACION", campo, anio: null, texto: "valor enviado X / portal Y" })).toBe(texto);
   });
 
-  it("aviso: dice la vigencia si la trae y nunca repite el texto del servidor", () => {
-    expect(textoAdvertenciaImpuesto({ tipo: "AVISO", campo: "", anio: 2025, texto: "algo del portal" })).toBe(
-      "La fuente del impuesto dejó un aviso sobre la vigencia 2025.",
+  it("aviso: el código conocido en claro; si no se reconoce, la vigencia, y nunca el texto del servidor", () => {
+    expect(textoAdvertenciaImpuesto({ tipo: "AVISO", campo: "", anio: null, codigo: "clearance_unavailable", texto: "mensaje crudo del portal" })).toBe(
+      "El portal no entregó el documento de paz y salvo.",
     );
-    expect(textoAdvertenciaImpuesto({ tipo: "AVISO", campo: "", anio: null, texto: "algo del portal" })).toBe("La fuente del impuesto dejó un aviso.");
+    expect(textoAdvertenciaImpuesto({ tipo: "AVISO", campo: "", anio: null, codigo: "pdf_download_failed", texto: "mensaje crudo" })).toBe(
+      "El portal no entregó el PDF de la liquidación.",
+    );
+    expect(textoAdvertenciaImpuesto({ tipo: "AVISO", campo: "", anio: 2024, codigo: "period_not_liquidable", texto: "mensaje crudo" })).toBe(
+      "Hay una vigencia pendiente, pero el portal no permite liquidarla (2024).",
+    );
+    expect(textoAdvertenciaImpuesto({ tipo: "AVISO", campo: "OwnerName", anio: null, codigo: "payload_mismatch", texto: "El dato OwnerName enviado no coincide" })).toBe(
+      "El nombre del propietario no coincide con el del portal del impuesto.",
+    );
+    expect(textoAdvertenciaImpuesto({ tipo: "AVISO", campo: "", anio: 2025, texto: "algo del portal" })).toBe(
+      "El portal del impuesto informó un aviso sobre la vigencia 2025.",
+    );
+    expect(textoAdvertenciaImpuesto({ tipo: "AVISO", campo: "", anio: null, texto: "algo del portal" })).toBe("El portal del impuesto informó un aviso.");
   });
 
   it("tipo_error nuevos de la fuente real tienen su texto exacto", () => {

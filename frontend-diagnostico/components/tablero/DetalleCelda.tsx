@@ -451,7 +451,6 @@ function Impuesto({ resultado }: { resultado: ResultadoImpuestoDetalle }) {
   return (
     <>
       {frase && <p>{frase}</p>}
-      <AvisoResumido />
       <RespuestaFuente datos={resto} etiqueta="Respuesta de la fuente" />
     </>
   );

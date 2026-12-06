@@ -215,7 +215,7 @@ internal static partial class RotulosDiagnostico
     };
 
     /// <summary>
-    /// Frases de advertencias del impuesto (D6): validaciones que no coincidieron y avisos genéricos por vigencia.
+    /// Frases de advertencias del impuesto (D6): validaciones que no coincidieron y avisos por código de la fuente.
     /// Nunca pinta el valor enviado ni el del portal.
     /// </summary>
     public static IReadOnlyDictionary<string, string> AdvertenciasImpuesto { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -224,25 +224,52 @@ internal static partial class RotulosDiagnostico
         ["vehicleType"] = "La clase del vehículo no coincide con la del portal del impuesto.",
         ["vehicleFuelType"] = "El combustible del vehículo no coincide con el del portal del impuesto.",
         ["vehicleBrand"] = "La marca del vehículo no coincide con la del portal del impuesto.",
-        ["OwnerName"] = "El nombre del propietario no coincide con el del portal del impuesto.",
         ["vehicleModel"] = "El modelo del vehículo no coincide con el del portal del impuesto.",
+        ["secretaryCity"] = "La ciudad del organismo no coincide con la del portal del impuesto.",
+        ["secretaryDepartmentCode"] = "El departamento del organismo no coincide con el del portal del impuesto.",
+        ["OwnerName"] = "El nombre del propietario no coincide con el del portal del impuesto.",
+        ["DocumentNumber"] = "El documento del propietario no coincide con el del portal del impuesto.",
         ["otro"] = "Un dato enviado no coincide con el del portal del impuesto.",
     };
 
-    /// <summary>Texto de una advertencia del impuesto para el detalle. Aviso genérico si el tipo no es VALIDACION.</summary>
-    public static string DeAdvertenciaImpuesto(string? tipo, string? campo, int? anio)
+    /// <summary>Avisos de <c>warnings[].code</c> en una frase para quien lee el detalle. Un código que no esté queda genérico.</summary>
+    public static IReadOnlyDictionary<string, string> AvisosImpuesto { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        if (string.Equals(tipo, "VALIDACION", StringComparison.Ordinal))
+        ["clearance_unavailable"] = "El portal no entregó el documento de paz y salvo.",
+        ["pdf_download_failed"] = "El portal no entregó el PDF de la liquidación.",
+        ["file_download_failed"] = "El portal no entregó el PDF de la liquidación.",
+        ["s3_error"] = "El documento del impuesto no se pudo guardar.",
+        ["period_not_liquidable"] = "Hay una vigencia pendiente, pero el portal no permite liquidarla.",
+        ["periodo_en_cobro"] = "Hay una vigencia en cobro.",
+        ["periodo_en_cobro_coactivo"] = "Hay una vigencia en cobro coactivo.",
+        ["vehiculo_no_encontrado"] = "El vehículo no aparece en el portal del impuesto.",
+        ["payload_mismatch"] = "Un dato enviado no coincide con el del portal del impuesto.",
+    };
+
+    /// <summary>Texto de una advertencia del impuesto para el detalle. El código del aviso manda sobre la frase genérica.</summary>
+    public static string DeAdvertenciaImpuesto(string? tipo, string? campo, int? anio, string? codigo = null)
+    {
+        var claveCampo = string.IsNullOrWhiteSpace(campo) ? "otro" : campo.Trim();
+        var esValidacion = string.Equals(tipo, "VALIDACION", StringComparison.Ordinal);
+        var esDesajuste = string.Equals(codigo, "payload_mismatch", StringComparison.Ordinal);
+        if (esValidacion || (esDesajuste && !string.Equals(claveCampo, "otro", StringComparison.Ordinal)))
         {
-            var clave = string.IsNullOrWhiteSpace(campo) ? "otro" : campo.Trim();
-            return AdvertenciasImpuesto.TryGetValue(clave, out var frase)
+            return AdvertenciasImpuesto.TryGetValue(claveCampo, out var frase)
                 ? frase
                 : AdvertenciasImpuesto["otro"];
         }
 
+        var claveAviso = codigo?.Trim() ?? string.Empty;
+        if (claveAviso.Length > 0 && AvisosImpuesto.TryGetValue(claveAviso, out var aviso))
+        {
+            if (anio is > 0 && claveAviso is "period_not_liquidable" or "periodo_en_cobro" or "periodo_en_cobro_coactivo")
+                return aviso.TrimEnd('.') + $" ({anio}).";
+            return aviso;
+        }
+
         return anio is > 0
-            ? $"La fuente del impuesto dejó un aviso sobre la vigencia {anio}."
-            : "La fuente del impuesto dejó un aviso.";
+            ? $"El portal del impuesto informó un aviso sobre la vigencia {anio}."
+            : "El portal del impuesto informó un aviso.";
     }
 
     /// <summary>

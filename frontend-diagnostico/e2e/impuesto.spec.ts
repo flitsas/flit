@@ -97,12 +97,12 @@ test.describe("impuesto departamental en el tablero", () => {
     const [pestana] = await Promise.all([context.waitForEvent("page"), page.keyboard.press("Enter")]);
     await pestana.waitForLoadState();
     await expect(pestana.getByRole("heading", { level: 1, name: `Impuesto departamental · ${PLACA}` })).toBeVisible();
-    // HU #14087: la respuesta de la fuente en español (monto total sin formato, vigencias con año/valor/pagada en Sí/No).
+    // HU #14087: la respuesta de la fuente en español (monto total en COP, vigencias con año/valor/pagada en Sí/No).
     // HU #14562 · AC39: el primer nivel de la respuesta es una lista de definición (group + dt/dd).
     const respuesta = pestana.getByRole("group", { name: "Respuesta de la fuente" });
     const montoTotal = respuesta.locator("div", { has: pestana.getByRole("term").filter({ hasText: /^Monto total$/ }) });
     await expect(montoTotal.getByRole("term")).toBeVisible();
-    await expect(montoTotal.getByRole("definition")).toHaveText(/^\d+$/);
+    await expect(montoTotal.getByRole("definition")).toHaveText(/^\$\s*[\d.]+$/);
     const tabla = pestana.getByRole("table", { name: "Vigencias" });
     if (await tabla.count()) {
       await expect(tabla.getByRole("columnheader", { name: "Pagada" })).toBeVisible();

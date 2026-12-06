@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CLAVES_APLANADAS, CLAVES_OCULTAS, CLAVES_OCULTAS_EN_CHEQUEOS, ETIQUETAS_RESPUESTA, camposVisibles, etiquetaCampo, textoValor } from "@/lib/tablero/etiquetasRespuesta";
+import { CLAVES_APLANADAS, CLAVES_OCULTAS, CLAVES_OCULTAS_EN_CHEQUEOS, ETIQUETAS_RESPUESTA, camposVisibles, etiquetaCampo, textoValor, textoValorDe } from "@/lib/tablero/etiquetasRespuesta";
 
 // Uso de ejemplo: etiquetaCampo("document_type") → «Tipo de documento»; textoValor(true) → «Sí»; camposVisibles(respuesta)
 // devuelve los pares [clave, valor] que se pintan (sin la auditoría del proveedor, con `resultado` aplanado).
@@ -104,6 +104,16 @@ describe("etiquetaCampo / textoValor / camposVisibles", () => {
   it("clave desconocida: guiones bajos a espacios y mayúscula inicial; camelCase separado", () => {
     expect(etiquetaCampo("numero_de_siniestros")).toBe("Numero de siniestros");
     expect(etiquetaCampo("fechaUltimoReporte")).toBe("Fecha ultimo reporte");
+  });
+
+  it("montos en COP y el resto de números plano", () => {
+    expect(textoValorDe(461000, "monto_total").replace(/\s/g, " ")).toBe("$ 461.000");
+    expect(textoValorDe(461000, "valor", "vigencias").replace(/\s/g, " ")).toBe("$ 461.000");
+    expect(textoValorDe("300000", "valor", "comparendos").replace(/\s/g, " ")).toBe("$ 300.000");
+    expect(textoValorDe("750000", "valor_pagar").replace(/\s/g, " ")).toBe("$ 750.000");
+    expect(textoValorDe(2026, "anio")).toBe("2026");
+    expect(textoValorDe("ABC-1", "valor", "datos")).toBe("ABC-1");
+    expect(textoValorDe("0000026031383037", "referencia_pago")).toBe("0000026031383037");
   });
 
   it("valores: Sí/No, «—», «Sin registros», enums y textos tal cual", () => {

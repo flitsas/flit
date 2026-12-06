@@ -73,6 +73,32 @@ public sealed class InterpreteImpuestoTests
     }
 
     [Fact]
+    public void Payload_mismatch_repite_la_validacion_y_no_se_duplica_el_campo()
+    {
+        const string json = """
+            {"status":"succeeded","result":{"status":"paz_y_salvo","totals":{"totalToPay":0},"pendingPeriods":[],
+             "validations":[{"field":"OwnerName","sent":"A","portal":"B","result":"mismatch"}],
+             "warnings":[{"code":"payload_mismatch","field":"OwnerName","message":"El dato OwnerName enviado no coincide con el del portal."}]}}
+            """;
+        var v = InterpreteImpuesto.Interpretar(json);
+        v.Advertencias.Should().Equal(new AdvertenciaLeida(TipoAdvertenciaLeida.Validacion, "OwnerName", "", null));
+        v.ToString().Should().NotContain("OwnerName enviado");
+    }
+
+    [Fact]
+    public void Payload_mismatch_sin_validacion_conserva_el_campo_y_descarta_el_mensaje()
+    {
+        const string json = """
+            {"status":"succeeded","result":{"status":"paz_y_salvo","totals":{"totalToPay":0},"pendingPeriods":[],
+             "validations":[],
+             "warnings":[{"code":"payload_mismatch","field":"DocumentNumber","message":"documento 123"}]}}
+            """;
+        var v = InterpreteImpuesto.Interpretar(json);
+        v.Advertencias.Should().Equal(new AdvertenciaLeida(TipoAdvertenciaLeida.Aviso, "DocumentNumber", "payload_mismatch", null));
+        v.ToString().Should().NotContain("123");
+    }
+
+    [Fact]
     public void Un_mismatch_de_otro_campo_y_los_avisos_son_advertencias_sin_el_texto_del_proveedor()
     {
         var v = InterpreteImpuesto.Interpretar(FixturesImpuesto.Texto("resultado-mismatch-servicio-con-avisos.json"));
