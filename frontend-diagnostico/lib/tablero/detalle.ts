@@ -275,31 +275,59 @@ export interface AdvertenciaImpuestoDetalle {
   campo: string;
   anio: number | null;
   texto: string;
+  /** `warnings[].code` (`clearance_unavailable`, `payload_mismatch`…). Ausente en una validación. */
+  codigo?: string | null;
 }
 
-/** Campo de la solicitud del impuesto → nombre legible. Uno que no esté, «Otro dato». */
+/** Campo que no coincide → frase completa. Uno que no esté, la de «otro». */
 const CAMPOS_ADVERTENCIA_IMPUESTO: Readonly<Record<string, string>> = {
-  vehicleType: "Clase del vehículo",
-  secretaryCity: "Ciudad del organismo",
-  secretaryDepartmentCode: "Departamento del organismo",
-  vehicleServiceType: "Servicio",
-  vehicleFuelType: "Combustible",
-  vehicleBrand: "Marca",
-  vehicleModel: "Modelo",
-  OwnerName: "Nombre del propietario",
+  vehicleType: "La clase del vehículo no coincide con la del portal del impuesto.",
+  secretaryCity: "La ciudad del organismo no coincide con la del portal del impuesto.",
+  secretaryDepartmentCode: "El departamento del organismo no coincide con el del portal del impuesto.",
+  vehicleServiceType: "El tipo de servicio del vehículo no coincide con el del portal del impuesto.",
+  vehicleFuelType: "El combustible del vehículo no coincide con el del portal del impuesto.",
+  vehicleBrand: "La marca del vehículo no coincide con la del portal del impuesto.",
+  vehicleModel: "El modelo del vehículo no coincide con el del portal del impuesto.",
+  OwnerName: "El nombre del propietario no coincide con el del portal del impuesto.",
+  DocumentNumber: "El documento del propietario no coincide con el del portal del impuesto.",
+  otro: "Un dato enviado no coincide con el del portal del impuesto.",
 };
 
+/** Código de `warnings[].code` → frase. Un código que no esté queda en el aviso genérico. */
+const AVISOS_IMPUESTO: Readonly<Record<string, string>> = {
+  clearance_unavailable: "El portal no entregó el documento de paz y salvo.",
+  pdf_download_failed: "El portal no entregó el PDF de la liquidación.",
+  file_download_failed: "El portal no entregó el PDF de la liquidación.",
+  s3_error: "El documento del impuesto no se pudo guardar.",
+  period_not_liquidable: "Hay una vigencia pendiente, pero el portal no permite liquidarla.",
+  periodo_en_cobro: "Hay una vigencia en cobro.",
+  periodo_en_cobro_coactivo: "Hay una vigencia en cobro coactivo.",
+  vehiculo_no_encontrado: "El vehículo no aparece en el portal del impuesto.",
+  payload_mismatch: "Un dato enviado no coincide con el del portal del impuesto.",
+};
+
+const AVISOS_CON_VIGENCIA = new Set(["period_not_liquidable", "periodo_en_cobro", "periodo_en_cobro_coactivo"]);
+
 /**
- * Texto de una advertencia del impuesto: el campo que no coincide en español, o el aviso con su vigencia. Nunca el valor
- * enviado ni el del portal (ni siquiera el `texto` del servidor).
+ * Texto de una advertencia del impuesto. El código del aviso o el campo que no coincide, en español. Nunca el valor
+ * enviado ni el del portal (ni siquiera el `texto` del servidor, que puede traer el mensaje crudo).
  */
 export function textoAdvertenciaImpuesto(advertencia: AdvertenciaImpuestoDetalle): string {
+  const campo = Object.hasOwn(CAMPOS_ADVERTENCIA_IMPUESTO, advertencia.campo) ? CAMPOS_ADVERTENCIA_IMPUESTO[advertencia.campo] : CAMPOS_ADVERTENCIA_IMPUESTO.otro;
+  const codigo = advertencia.codigo ?? "";
+  const desajusteConCampo = codigo === "payload_mismatch" && advertencia.campo !== "" && advertencia.campo !== "otro";
+  if (advertencia.tipo === "VALIDACION" || desajusteConCampo) return campo;
+  if (Object.hasOwn(AVISOS_IMPUESTO, codigo)) {
+    const aviso = AVISOS_IMPUESTO[codigo];
+    return advertencia.anio !== null && advertencia.anio !== undefined && AVISOS_CON_VIGENCIA.has(codigo)
+      ? `${aviso.slice(0, -1)} (${advertencia.anio}).`
+      : aviso;
+  }
   if (advertencia.tipo === "AVISO")
     return advertencia.anio !== null && advertencia.anio !== undefined
-      ? `La fuente del impuesto dejó un aviso sobre la vigencia ${advertencia.anio}.`
-      : "La fuente del impuesto dejó un aviso.";
-  const campo = Object.hasOwn(CAMPOS_ADVERTENCIA_IMPUESTO, advertencia.campo) ? CAMPOS_ADVERTENCIA_IMPUESTO[advertencia.campo] : "Otro dato";
-  return `Dato que no coincide con el portal: ${campo}`;
+      ? `El portal del impuesto informó un aviso sobre la vigencia ${advertencia.anio}.`
+      : "El portal del impuesto informó un aviso.";
+  return campo;
 }
 
 export interface DetalleCelda {
@@ -434,7 +462,7 @@ const PESOS = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP
 export function formatearPesos(valor: string | number | null): string {
   if (valor === null || valor === "") return "—";
   const numero = typeof valor === "number" ? valor : Number(valor);
-  return Number.isFinite(numero) ? PESOS.format(numero) : "—";
+  return Number.isFinite(numero) ? PESOS.format(numero).replace(/\s/g, " ") : "—";
 }
 
 /** «AAAA-MM-DD» → «DD/MM/AAAA»; cualquier otra forma, tal cual. */

@@ -170,7 +170,8 @@ internal sealed partial class DetalleCelda(
             a.Tipo,
             a.Campo,
             a.Anio,
-            RotulosDiagnostico.DeAdvertenciaImpuesto(a.Tipo, a.Campo, a.Anio)))];
+            RotulosDiagnostico.DeAdvertenciaImpuesto(a.Tipo, a.Campo, a.Anio, a.Codigo),
+            a.Codigo))];
     }
 
     /// <summary>

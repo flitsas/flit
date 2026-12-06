@@ -20,7 +20,7 @@ internal static class InterpreteImpuesto
     {
         "secretaryDepartmentCode", "secretaryDepartmentDescription", "secretaryName", "secretaryCity",
         "vehicleModel", "vehicleServiceType", "vehicleFuelType", "vehicleType", "vehicleBrand",
-        "OwnerName", "OwnerCellPhone", "OwnerPhone", "OwnerEmail",
+        "OwnerName", "DocumentNumber", "OwnerCellPhone", "OwnerPhone", "OwnerEmail",
         "OwnerAddressDepartment", "OwnerAddressCity", "OwnerAddressComplete",
         "OwnerAddressTypeRoad", "OwnerAddressNumber1", "OwnerAddressLetter1", "OwnerAddressBis1",
         "OwnerAddressSuffixletter1", "OwnerAddressCardinality1", "OwnerAddressNumber2", "OwnerAddressLetter2",
@@ -196,13 +196,25 @@ internal static class InterpreteImpuesto
                 if (item.ValueKind != JsonValueKind.Object)
                     continue;
                 var codigo = Texto(item, "code");
+                var codigoLimpio = CodigoAviso.IsMatch(codigo) ? codigo : "otro";
+                var campo = string.Empty;
+                if (codigoLimpio == "payload_mismatch")
+                {
+                    var field = Texto(item, "field");
+                    campo = CamposDetail.Contains(field) ? field : "otro";
+                }
+
                 lista.Add(new AdvertenciaLeida(
                     TipoAdvertenciaLeida.Aviso,
-                    "",
-                    CodigoAviso.IsMatch(codigo) ? codigo : "otro",
+                    campo,
+                    codigoLimpio,
                     Anio(item, "period")));
             }
         }
+
+        // El portal repite el mismo desajuste en validations[].mismatch y en warnings[].payload_mismatch.
+        lista.RemoveAll(a => a.Codigo == "payload_mismatch"
+            && lista.Exists(v => v.Tipo == TipoAdvertenciaLeida.Validacion && v.Campo == a.Campo));
 
         return lista;
     }
