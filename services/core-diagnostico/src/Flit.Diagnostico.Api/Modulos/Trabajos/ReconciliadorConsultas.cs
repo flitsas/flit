@@ -86,6 +86,8 @@ internal sealed partial class ReconciliadorConsultas(
         var vuelta = new VueltaReconciliador(
             huerfanas.Count, acciones.Count(a => a == Accion.Publicada), acciones.Count(a => a == Accion.Republicada),
             acciones.Count(a => a == Accion.Cerrada), acciones.Count(a => a == Accion.EnPausa), acciones.Count(a => a == Accion.Vencida));
+        await using (var scope = scopes.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<CupoImpuesto>().AdmitirPendientesAsync(ct).ConfigureAwait(false);
         if (vuelta.Revisadas > 0)
             Vuelta(log, vuelta.Revisadas, vuelta.Publicadas, vuelta.Republicadas, vuelta.Cerradas, vuelta.EnPausa, vuelta.Vencidas);
         return vuelta;
@@ -158,6 +160,9 @@ internal sealed partial class ReconciliadorConsultas(
 
         if (celda.TrabajoId is null)
         {
+            // El impuesto de lote lo publica el cupo (una placa por departamento). Republicarlo aquí lo saltaría.
+            if (celda.Fuente == Fuente.ImpuestoDepartamental && !esExpress)
+                return Accion.Ninguna;
             await publicador.PublicarAsync(celda, ct).ConfigureAwait(false);
             Publicada(log, celda.Id, celda.Fuente);
             return Accion.Publicada;

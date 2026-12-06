@@ -67,7 +67,7 @@ public static class RelanzarItem
 /// </code>
 /// </example>
 public sealed partial class RelanzamientoItem(
-    IServiceScopeFactory scopes, ConsultaLiquidaciones consulta, TimeProvider reloj, ILogger<RelanzamientoItem> log)
+    IServiceScopeFactory scopes, ConsultaLiquidaciones consulta, TimeProvider reloj, Ejecucion.DespachadorEnvio envio, ILogger<RelanzamientoItem> log)
 {
     public async Task<LiquidacionConItemsDto> RelanzarAsync(
         Guid empresa, Guid id, Guid itemId, string? actorNombre, ReferenciaDto empresaRef, CancellationToken ct)
@@ -123,6 +123,7 @@ public sealed partial class RelanzamientoItem(
             }).ConfigureAwait(false);
         }
 
+        await envio.LlenarAsync(ct).ConfigureAwait(false);
         Relanzado(log, empresa, id, itemId, numero);
         return await consulta.ConItemsAsync(empresa, id, empresaRef, ct).ConfigureAwait(false);
     }

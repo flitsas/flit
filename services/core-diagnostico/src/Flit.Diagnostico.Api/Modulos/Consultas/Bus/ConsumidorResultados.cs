@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Plataforma;
@@ -47,7 +48,7 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 internal sealed partial class ConsumidorResultados(
     EmpresaDelTrabajo empresa, DiagnosticoDb db, PublicadorCeldas publicador, IEnumerable<IEjecutorCelda> ejecutores, ProgramadorReintentos programador,
     PulsoConsultas pulso, IProtectorRespuestaFuente protector, TimeProvider reloj, ILogger<ConsumidorResultados> log,
-    Saneamiento.DesvioReconsulta reconsulta)
+    Saneamiento.DesvioReconsulta reconsulta, CupoImpuesto cupo)
     : IEventConsumer<ResultadoConsultaDiagnostico>
 {
     public async Task HandleAsync(EventEnvelope envelope, ResultadoConsultaDiagnostico data, CancellationToken ct)
@@ -166,6 +167,8 @@ internal sealed partial class ConsumidorResultados(
         }
 
         await publicador.CerrarAsync(celda, resultado, intentos, versionTablero: null, ct).ConfigureAwait(false);
+        if (celda.Fuente is Fuente.ImpuestoDepartamental or Fuente.Runt)
+            await cupo.AdmitirEnEmpresaAsync(publicador, ct).ConfigureAwait(false);
         Cerrada(log, celda.Id, celda.Fuente, celda.Estado, resultado.TipoError ?? "-");
     }
 

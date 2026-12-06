@@ -76,15 +76,17 @@ internal sealed class ColaConsultas(DiagnosticoDb db)
         JOIN diagnostico.diagnosticos d ON d.tenant_id = c.tenant_id AND d.id = c.diagnostico_id
         WHERE c.estado IN ('{Pendiente}', '{EnCurso}')
           AND c.disponible_desde <= @ahora
-          AND (c.trabajo_id IS NULL
-               OR (c.disponible_desde < @limite
-                   AND (c.disponible_desde < @vencido
-                        OR c.disponible_desde < (CASE
-                             WHEN c.fuente = '{Impuesto}' AND d.es_express THEN @perdidas_impuesto_express
-                             WHEN c.fuente = '{Impuesto}' THEN @perdidas_impuesto
-                             WHEN d.es_express THEN @perdidas_express
-                             ELSE @perdidas_lote
-                           END))))
+        AND (
+             (c.trabajo_id IS NULL AND NOT (c.fuente = '{Impuesto}' AND d.es_express = false))
+             OR (c.trabajo_id IS NOT NULL
+                 AND c.disponible_desde < @limite
+                 AND (c.disponible_desde < @vencido
+                      OR c.disponible_desde < (CASE
+                           WHEN c.fuente = '{Impuesto}' AND d.es_express THEN @perdidas_impuesto_express
+                           WHEN c.fuente = '{Impuesto}' THEN @perdidas_impuesto
+                           WHEN d.es_express THEN @perdidas_express
+                           ELSE @perdidas_lote
+                         END))))
         ORDER BY c.disponible_desde, c.id
         LIMIT @maximo
         """;

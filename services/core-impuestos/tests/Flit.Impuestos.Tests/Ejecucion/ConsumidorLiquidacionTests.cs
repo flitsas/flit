@@ -10,6 +10,7 @@ using Flit.Impuestos.Tests.Api;
 using Flit.Impuestos.Tests.ApiLiquidacion;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -131,7 +132,7 @@ public sealed class ConsumidorLiquidacionTests
     {
         var ct = TestContext.Current.CancellationToken;
         var proveedor = EntornoEjecucion.ProveedorQueAcepta();
-        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, new RuntDePrueba());
+        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, new RuntDePrueba(), configurar: SinTopePorDepartamento);
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
@@ -224,7 +225,7 @@ public sealed class ConsumidorLiquidacionTests
     {
         var ct = TestContext.Current.CancellationToken;
         var proveedor = new ApiLiquidacionDePrueba { Responder = _ => throw new TaskCanceledException("timeout de prueba") };
-        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, new RuntDePrueba());
+        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, new RuntDePrueba(), configurar: SinTopePorDepartamento);
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
@@ -670,4 +671,8 @@ public sealed class ConsumidorLiquidacionTests
         item.Estado.Should().Be(EstadoItem.ConsultandoRunt);
         item.ProximoIntentoEn.Should().Be(freno.PausaHasta);
     }
+
+    /// <summary>Estos casos miran el crédito y el reenvío, no el cupo de un departamento.</summary>
+    private static void SinTopePorDepartamento(Microsoft.AspNetCore.Builder.WebApplicationBuilder b) =>
+        b.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Impuestos:Ejecucion:MaxPorDepartamento"] = "8" });
 }

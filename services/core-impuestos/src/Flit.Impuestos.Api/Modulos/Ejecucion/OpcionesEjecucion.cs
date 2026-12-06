@@ -42,6 +42,12 @@ public sealed class OpcionesEjecucion
     /// <summary>POST que pueden salir juntos antes de esperar la reposición de <see cref="TasaPorSegundo"/>.</summary>
     public int Rafaga { get; set; } = 8;
 
+    /// <summary>Placas en el scraper a la vez, de departamentos distintos.</summary>
+    public int CupoEnvio { get; set; } = 8;
+
+    /// <summary>Placas de un mismo departamento en el scraper a la vez (<c>ENVIANDO</c>, <c>ENVIADO</c> o <c>INCIERTO</c>).</summary>
+    public int MaxPorDepartamento { get; set; } = 1;
+
     public double TasaPorSegundo { get; set; } = 8;
 
     public int TransitoriosParaPausa { get; set; } = 5;
@@ -110,6 +116,7 @@ public static class EjecucionImpuestosExtensions
         services.AddSingleton<GeneradorTokenAviso>();
         services.AddSingleton<FrenoGlobal>();
         services.AddScoped<DespachadorCredito>();
+        services.AddScoped<DespachadorEnvio>();
         services.AddScoped<CredencialRechazadaEnUso>();
         services.AddSingleton<ReconciliadorEjecucion>();
         if (opciones.Reconciliador.Activo)

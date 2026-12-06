@@ -68,6 +68,7 @@ public sealed partial class ConsumidorLiquidacion(
     EmpresaDelTrabajo empresa,
     ImpuestosDb db,
     DespachadorCredito despachador,
+    DespachadorEnvio envio,
     IClienteRunt runt,
     HomologacionSecretaria homologacion,
     SincronizacionFuentes fuentes,
@@ -218,9 +219,18 @@ public sealed partial class ConsumidorLiquidacion(
         }
 
         var solicitud = lista.Solicitud;
-        await freno.EsperarTurnoAsync(ct).ConfigureAwait(false);
-        if (!await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, url is null ? null : token.Hash, desdeRunt: !reenvio, ct).ConfigureAwait(false))
+        var registro = await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, url is null ? null : token.Hash, desdeRunt: !reenvio, ct).ConfigureAwait(false);
+        if (registro == Registro.Parqueado)
+        {
+            Parqueado(log, item.Id, lista.Datos.DepartamentoCodigo);
+            await despachador.LiberarAsync(tenant, ct).ConfigureAwait(false);
+            await envio.LlenarAsync(ct).ConfigureAwait(false);
             return;
+        }
+
+        if (registro != Registro.Listo)
+            return;
+        await freno.EsperarTurnoAsync(ct).ConfigureAwait(false);
         if (credenciales is null)
         {
             await AplicarAsync(tenant, item.Id, new EventoItem.NoAutorizado(), null, ct).ConfigureAwait(false);
@@ -234,7 +244,7 @@ public sealed partial class ConsumidorLiquidacion(
             SinWebhookEnProveedor(log, tenant, item.Id);
             solicitud = solicitud with { CallbackUrl = null };
             await freno.EsperarTurnoAsync(ct).ConfigureAwait(false);
-            if (!await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, null, desdeRunt: false, ct).ConfigureAwait(false))
+            if (await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, null, desdeRunt: false, ct).ConfigureAwait(false) != Registro.Listo)
                 return;
             resultado = await EnviarAsync(credenciales.ApiKey, solicitud, ct).ConfigureAwait(false);
         }
@@ -297,13 +307,15 @@ public sealed partial class ConsumidorLiquidacion(
     /// <c>SIN_RESULTADO_LOTE_CERRADO</c> (la transición del cierre manual). False si no hay que enviar: otro proceso movió el ítem o el
     /// lote está cerrado.
     /// </summary>
-    private async Task<bool> RegistrarEnvioAsync(Guid tenant, Guid itemId, DatosItem datos, byte[]? tokenHash, bool desdeRunt, CancellationToken ct)
+    private async Task<Registro> RegistrarEnvioAsync(Guid tenant, Guid itemId, DatosItem datos, byte[]? tokenHash, bool desdeRunt, CancellationToken ct)
     {
         await using var propio = almacen.ContextoDe(tenant);
         var registro = await propio.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             propio.ChangeTracker.Clear();
             await using var tx = await propio.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            // El cupo antes de la cabecera: el despacho de envío toma el mismo candado y después el ítem.
+            await DespachadorEnvio.TomarCandadoAsync(propio, ct).ConfigureAwait(false);
             var loteId = await propio.Set<LiquidacionItem>().AsNoTracking().Where(i => i.Id == itemId)
                 .Select(i => i.LiquidacionId).SingleAsync(ct).ConfigureAwait(false);
             // Sin candado del crédito: este registro no libera (orden de bloqueos en DespachadorCredito).
@@ -318,9 +330,20 @@ public sealed partial class ConsumidorLiquidacion(
             if (fila.Estado != esperado)
                 return Registro.CambioConcurrente;
 
+            var ahora = reloj.GetUtcNow();
+            if (desdeRunt && await DepartamentoOcupadoAsync(propio, datos.DepartamentoCodigo, itemId, ct).ConfigureAwait(false))
+            {
+                GuardarDatos(fila, datos);
+                fila.Estado = EstadoItem.Pendiente;
+                fila.ProximoIntentoEn = null;
+                fila.ActualizadoEn = ahora;
+                await propio.SaveChangesAsync(ct).ConfigureAwait(false);
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return Registro.Parqueado;
+            }
+
             if (desdeRunt)
                 fila.Estado = TransicionesItem.Aplicar(Situacion(fila), new EventoItem.RuntCompleto()).Nueva.Estado;
-            var ahora = reloj.GetUtcNow();
             GuardarDatos(fila, datos);
             fila.TokenHash = tokenHash;
             fila.ConCallback = tokenHash is not null;
@@ -334,26 +357,56 @@ public sealed partial class ConsumidorLiquidacion(
 
         switch (registro)
         {
-            case Registro.Listo:
-                return true;
+            case Registro.Listo or Registro.Parqueado:
+                return registro;
             case Registro.LoteCerradoItemFinal:
                 // El cierre ya lo pasó a SIN_RESULTADO_LOTE_CERRADO.
                 LoteCerradoSinEnviar(log, itemId);
-                return false;
+                return registro;
             case Registro.LoteCerrado:
                 // Sigue en vuelo en un lote cerrado: la misma transición del cierre manual (contadores y crédito incluidos).
                 LoteCerradoSinEnviar(log, itemId);
                 await AplicarAsync(tenant, itemId, new EventoItem.CierreManual(), null, ct).ConfigureAwait(false);
-                return false;
+                return registro;
             default:
                 Descartado(log, itemId, "CAMBIO_CONCURRENTE");
-                return false;
+                return registro;
         }
     }
+
+    /// <summary>Verdadero si ese departamento ya tiene el máximo de placas en el scraper, o el cupo global está lleno.</summary>
+    private async Task<bool> DepartamentoOcupadoAsync(ImpuestosDb propio, string? departamento, Guid itemId, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(departamento))
+            return false;
+        var max = Math.Max(1, Opciones.MaxPorDepartamento);
+        var cupo = Math.Max(1, Opciones.CupoEnvio);
+        var delDepartamento = await propio.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM impuestos.liquidacion_items
+            WHERE departamento_codigo = {departamento}
+              AND id <> {itemId}
+              AND estado = ANY({DespachadorEnvioCodes()})
+            """).SingleAsync(ct).ConfigureAwait(false);
+        if (delDepartamento >= max)
+            return true;
+        var total = await propio.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM impuestos.liquidacion_items
+            WHERE id <> {itemId} AND estado = ANY({DespachadorEnvioCodes()})
+            """).SingleAsync(ct).ConfigureAwait(false);
+        return total >= cupo;
+    }
+
+    private static string[] DespachadorEnvioCodes() =>
+    [
+        CodigosDeEnum.Codigo(EstadoItem.Enviando),
+        CodigosDeEnum.Codigo(EstadoItem.Enviado),
+        CodigosDeEnum.Codigo(EstadoItem.Incierto),
+    ];
 
     private enum Registro
     {
         Listo,
+        Parqueado,
         CambioConcurrente,
         LoteCerrado,
         LoteCerradoItemFinal,
@@ -437,6 +490,9 @@ public sealed partial class ConsumidorLiquidacion(
     }
 
     private static SituacionItem Situacion(LiquidacionItem i) => new(i.Estado, i.IntentosRunt, i.IntentosReenvio, i.ErrorClase);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Liquidación: el ítem {ItemId} espera cupo; el departamento {Departamento} ya tiene una placa en el scraper.")]
+    private static partial void Parqueado(ILogger logger, Guid itemId, string? departamento);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Liquidación: mensaje del ítem {ItemId} descartado ({Motivo}).")]
     private static partial void Descartado(ILogger logger, Guid itemId, string motivo);
