@@ -3,6 +3,7 @@ using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
 using Flit.Diagnostico.Api.Modulos.Dictamen;
+using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Domain.Dictamen;
@@ -44,7 +45,7 @@ internal sealed record DatosReconsulta(string? TipoTramite, bool EsExpress, IRea
 /// </example>
 internal sealed partial class LanzadorReconsulta(
     DiagnosticoDb db, IPlatformOutbox outbox, IEnumerable<IConstructorSolicitud> constructores, IEnumerable<IEjecutorCelda> ejecutores,
-    LecturasVehiculo lecturas, TimeProvider reloj, IOptions<OpcionesReconsulta> opciones, ILogger<LanzadorReconsulta> log)
+    LecturasVehiculo lecturas, TimeProvider reloj, IOptions<OpcionesReconsulta> opciones, CupoImpuesto cupo, ILogger<LanzadorReconsulta> log)
 {
     /// <summary>
     /// Deja la reconsulta en <paramref name="saneamiento"/> (aún no guardado) y sus trabajos en la outbox; devuelve true si encoló al
@@ -140,6 +141,14 @@ internal sealed partial class LanzadorReconsulta(
             var clave = MapaReconsulta.Clave(grupo.Key);
             var celda = datos.Celdas.FirstOrDefault(c => c.Fuente == grupo.Key);
             var preparada = celda is null ? null : await publicacion.PrepararAsync(celda, datos.EsExpress, ahora, parcial: null, ct).ConfigureAwait(false);
+            if (preparada is not null && grupo.Key == Fuente.ImpuestoDepartamental && !datos.EsExpress)
+            {
+                var departamento = await db.Set<VehiculoDiagnostico>().AsNoTracking()
+                    .Where(v => v.Id == celda!.VehiculoId).Select(v => v.DepartamentoCodigo).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                if (!await cupo.CabeAsync(departamento, celda!.Id, ct).ConfigureAwait(false))
+                    preparada = null;
+            }
+
             consultas[clave] = preparada is { } p ? NodoReconsulta.EnCurso(grupo, p.Trabajo, ahora, p.Parcial) : NodoReconsulta.SinConsulta(grupo, ahora);
             if (preparada is not null)
                 preparadas.Add(preparada);
