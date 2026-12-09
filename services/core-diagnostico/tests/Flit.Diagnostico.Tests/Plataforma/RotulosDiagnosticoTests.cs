@@ -50,7 +50,7 @@ public sealed class RotulosDiagnosticoTests
         RotulosDiagnostico.DeMotivoNa(MotivoNa.DepartamentoNoSoportado)
             .Should().Be("La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.");
         RotulosDiagnostico.DeTipoError("FUENTE_INACTIVA")
-            .Should().Be("El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.");
+            .Should().Be("El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.");
     }
 
     /// <summary>
