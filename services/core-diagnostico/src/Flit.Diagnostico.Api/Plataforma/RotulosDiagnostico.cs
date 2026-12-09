@@ -212,7 +212,7 @@ internal static partial class RotulosDiagnostico
         ["CREDENCIAL_NO_CONFIGURADA"] = "Credencial de impuesto no configurada para la compañía.",
         ["NO_CONFIRMADO_TIEMPO"] = "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
         ["FUENTE_INACTIVA"] =
-            "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.",
+            "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.",
         ["PROPIETARIO_NO_COINCIDE"] =
             "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
         ["PORTAL_RECHAZO"] = "El portal del departamento rechazó la consulta de esta placa.",
