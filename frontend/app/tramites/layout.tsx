@@ -32,7 +32,8 @@ export default function TramitesLayout({ children }: { children: ReactNode }) {
     segments.length === 2 &&
     segments[0] === 'tramites' &&
     segments[1] !== 'nuevo' &&
-    segments[1] !== 'revocatorias';
+    segments[1] !== 'revocatorias' &&
+    segments[1] !== 'cambio-masivo-entregado';
 
   const { modules: accessibleModules, loading: modulesLoading } = useAccessibleModules(authed);
   const accessibleCodes = accessibleModules.map((m) => m.code);
