@@ -434,10 +434,14 @@ const TIPOS_ERROR: Record<string, string> = {
   SIN_DOCUMENTO: "Falta el documento del propietario para consultar el impuesto.",
   SIN_MODELO: "Falta el modelo del vehículo para consultar el impuesto.",
   ORGANISMO_INCOMPLETO: "El organismo de tránsito no tiene municipio para consultar el impuesto.",
-  FUENTE_INACTIVA: "La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.",
+  FUENTE_INACTIVA:
+    "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.",
   SIN_NOMBRE_PROPIETARIO: "Falta el nombre del propietario para consultar el impuesto.",
   CREDENCIAL_NO_CONFIGURADA: "Credencial de impuesto no configurada para la compañía.",
-  NO_CONFIRMADO_TIEMPO: "No confirmado (tiempo): la fuente no terminó la consulta a tiempo.",
+  NO_CONFIRMADO_TIEMPO: "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
+  PROPIETARIO_NO_COINCIDE: "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
+  PORTAL_RECHAZO: "El portal del departamento rechazó la consulta de esta placa.",
+  CAPTCHA_BLOQUEADO: "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.",
 };
 
 /** Texto claro del tipo_error de la celda o de una persona; un código desconocido no se muestra crudo. */
