@@ -195,7 +195,7 @@ function DocumentsCatalog() {
         title="Gestión documental"
         subtitle="Administra el catálogo de documentos y la configuración documental por trámite."
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => router.push("/admin/documents/procedures")}
