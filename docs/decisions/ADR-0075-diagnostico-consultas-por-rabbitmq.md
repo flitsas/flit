@@ -444,8 +444,11 @@ Se toma la opción 1 (decisión del usuario, 2026-12-09):
 - **Despliegue (orden obligatorio).**
   1. Recargar las definiciones del broker en cada ambiente. `definitions.json` solo se importa al arrancar el broker,
      así que con un broker ya en marcha hay que correr `rabbitmqctl import_definitions /etc/rabbitmq/definitions.json`.
-  2. Desplegar core-consultas, que pone el consumidor nuevo.
-  3. Desplegar core-diagnostico, que empieza a publicar con la llave nueva.
+  2. Desplegar core-diagnostico, que empieza a publicar con la llave nueva. Con la cola ya declarada por las
+     definiciones, los RUNT esperan en ella sin consumidor; la marca `Runt` no avanza y no hay republicaciones.
+  3. Desplegar core-consultas, que pone el consumidor nuevo y empieza a emitir los códigos nuevos del impuesto
+     (`PROPIETARIO_NO_COINCIDE`, `PORTAL_RECHAZO`, `CAPTCHA_BLOQUEADO`). Diagnóstico va antes porque un Diagnóstico
+     viejo no los conoce y los trataría como `HTTP_5XX` transitorio, reintentando rechazos definitivos.
 
   Si Diagnóstico publica antes de que exista la cola, el broker descarta el mensaje: el exchange es topic, no hay cola
   atada y se publica con `mandatory: false`. La celda quedaría EN_CURSO sin marca de agua que la declare perdida, y solo
