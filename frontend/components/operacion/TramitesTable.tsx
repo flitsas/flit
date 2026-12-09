@@ -370,7 +370,10 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const familyAccess = useFamilyAccess();
   const puedeCrearAlguna = familyAccess.creatable.length > 0;
   // HU #14910 — acción «Cambio masivo a entregado» (slug propio del claim `permissions`).
-  const puedeCambioMasivo = usePermissions().permissions.includes(ENVIO_OT_MASIVO_PERMISSION);
+  // El SuperAdmin pasa por bypass en el backend y su JWT no trae el slug (AC9).
+  const permisosCambioMasivo = usePermissions();
+  const puedeCambioMasivo =
+    permisosCambioMasivo.isSuperAdmin || permisosCambioMasivo.permissions.includes(ENVIO_OT_MASIVO_PERMISSION);
   const [items, setItems] = useState<InstanceSummary[]>([]);
   /** Conteo por estado del UNIVERSO filtrado — lo sirve el backend, no se deriva de `items`. */
   const [estadoCounts, setEstadoCounts] = useState<Record<string, number>>({});

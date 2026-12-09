@@ -30,7 +30,7 @@ export function EnvioOtMasivoFlow() {
   const router = useRouter();
   const params = useSearchParams();
   const { permissions, isSuperAdmin } = usePermissions();
-  const puede = permissions.includes(ENVIO_OT_MASIVO_PERMISSION);
+  const puede = isSuperAdmin || permissions.includes(ENVIO_OT_MASIVO_PERMISSION);
 
   const loteUrl = params?.get('lote') ?? null;
   const [paso, setPaso] = useState<Paso>(loteUrl ? 3 : 1);

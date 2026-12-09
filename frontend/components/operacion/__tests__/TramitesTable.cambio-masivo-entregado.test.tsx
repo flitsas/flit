@@ -36,9 +36,9 @@ vi.mock('next/navigation', () => ({
 import { TramitesTable } from '@/components/operacion/TramitesTable';
 import { ToastProvider } from '@/components/admin/Toast';
 
-function token(permissions: string[]) {
+function token(permissions: string[], extra: object = {}) {
   const b = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  return `${b({ alg: 'none' })}.${b({ sub: 'u', role: 'Gestor', permissions })}.`;
+  return `${b({ alg: 'none' })}.${b({ sub: 'u', role: 'Gestor', permissions, ...extra })}.`;
 }
 
 describe('TramitesTable — acción «Cambio masivo a entregado» (HU #14910)', () => {
@@ -47,6 +47,12 @@ describe('TramitesTable — acción «Cambio masivo a entregado» (HU #14910)', 
 
   it('se ofrece con el permiso tramites.enviar-al-ot.masivo', async () => {
     window.localStorage.setItem(TOKEN_STORAGE_KEY, token(['tramites.enviar-al-ot.masivo']));
+    render(<ToastProvider><TramitesTable /></ToastProvider>);
+    expect(await screen.findByTestId('tramites-cambio-masivo-entregado')).toBeInTheDocument();
+  });
+
+  it('SuperAdmin sin el slug también la ve (bypass del backend)', async () => {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token([], { role: 'SuperAdmin' }));
     render(<ToastProvider><TramitesTable /></ToastProvider>);
     expect(await screen.findByTestId('tramites-cambio-masivo-entregado')).toBeInTheDocument();
   });

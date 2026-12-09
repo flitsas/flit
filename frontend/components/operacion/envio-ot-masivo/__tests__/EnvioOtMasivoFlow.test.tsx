@@ -77,6 +77,12 @@ describe('EnvioOtMasivoFlow — HU #14910', () => {
     expect(screen.queryByLabelText(/Lote armado/)).toBeNull();
   });
 
+  it('SuperAdmin sin el slug puede usar la pantalla', () => {
+    window.localStorage.setItem(TOKEN_STORAGE_KEY, token([], { role: 'SuperAdmin' }));
+    render(<EnvioOtMasivoFlow />);
+    expect(screen.getByLabelText(/Lote armado/)).toBeInTheDocument();
+  });
+
   it('paso 1: muestra cabecera correcta y habilita la vista previa; con error la deshabilita', async () => {
     const user = userEvent.setup();
     render(<EnvioOtMasivoFlow />);
