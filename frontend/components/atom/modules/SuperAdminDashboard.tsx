@@ -8,6 +8,7 @@ import { BarraProgreso } from "@flit/ui/BarraProgreso";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { CarruselInicio } from "@/components/inicio/CarruselInicio";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
+import { EstadoComparendosNit } from "@/components/inicio/EstadoComparendosNit";
 import { ModalOrganismos } from "@/components/inicio/ModalOrganismos";
 import { BarrasApiladas } from "@/components/inicio/BarrasApiladas";
 import { GraficoArea } from "@/components/inicio/GraficoArea";
@@ -139,7 +140,10 @@ export function SuperAdminDashboard({ onNewTramite: _onNewTramite }: { onNewTram
   void _onNewTramite;
   const [displayName, setDisplayName] = useState("");
   const [companies, setCompanies] = useState<CompanyListItem[]>([]);
-  const [tenantId, setTenantId] = useState("");
+  // La empresa elegida sobrevive a ir y volver de un listado (HU #14765): el regreso trae `?tenantId=` en la URL.
+  const [tenantId, setTenantId] = useState(() =>
+    typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("tenantId") ?? ""),
+  );
   /** BUG #12588 — arranca SIN rango: el total es el universo real. */
   const [range, setRange] = useState<DateRange>(() => sinRango());
   const [organismoId, setOrganismoId] = useState<string | null>(null);
@@ -424,7 +428,7 @@ export function SuperAdminDashboard({ onNewTramite: _onNewTramite }: { onNewTram
   const tiempoEcosistema = organismos.data?.tiempoPromedioDias ?? null;
 
   return (
-    <div className="app-bg min-h-screen px-6 pt-6 pb-10 max-sm:px-4 flex flex-col gap-4 text-foreground" data-testid="superadmin-dashboard">
+    <div className="app-bg px-4 lg:px-6 pt-6 pb-10 max-sm:px-4 flex flex-col gap-4 text-foreground" data-testid="superadmin-dashboard">
       {/* Franja 1 — carrusel y, a la derecha, filtros + 3 KPIs. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
         <CarruselInicio bienvenida={bienvenida} banners={banners} aria-label="Novedades de la plataforma" />
@@ -700,6 +704,9 @@ export function SuperAdminDashboard({ onNewTramite: _onNewTramite }: { onNewTram
           </PanelInicio>
         )}
       </div>
+
+      {/* HU #14764 — solo con una empresa elegida (el endpoint exige tenantId al SuperAdmin). */}
+      {tenantId ? <EstadoComparendosNit tenantId={tenantId} /> : null}
     </div>
   );
 }

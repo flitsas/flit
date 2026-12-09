@@ -264,7 +264,7 @@ export function IctClientsPanel({ isSuperAdmin, tenantId }: Props) {
               type="checkbox"
               checked={testMode}
               onChange={(e) => setTestMode(e.target.checked)}
-              className="h-4 w-4 rounded border-input"
+              className="h-4 w-4 max-lg:h-6 max-lg:w-6 rounded border-input"
             />
             Modo prueba (no consulta fuentes de pago)
           </label>

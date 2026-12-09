@@ -106,7 +106,7 @@ export function SignatureVaultTab({ tenantId }: { tenantId: string }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-xl text-xs opacity-60">
           Registra las firmas de los apoderados de la compañía para reutilizarlas al firmar los
           documentos de cada trámite. El archivo de firma se guarda de forma segura y no se descarga
@@ -114,7 +114,7 @@ export function SignatureVaultTab({ tenantId }: { tenantId: string }) {
         </p>
         <button
           type="button"
-          className="shrink-0 rounded-xl px-4 py-2 text-xs font-semibold text-white"
+          className="w-full rounded-xl px-4 py-2 text-xs font-semibold text-white sm:w-auto sm:shrink-0"
           style={{ background: "var(--color-flit-brand)" }}
           onClick={() => setFormOpen(true)}
         >

@@ -128,7 +128,7 @@ export function RbacAdmin() {
         <button
           onClick={() => toggleExpand(mod)}
           aria-label={expanded[mod.id] ? "Colapsar permisos" : "Expandir permisos"}
-          className="opacity-60 hover:opacity-100"
+          className="inline-flex min-h-[1.5rem] min-w-[1.5rem] items-center justify-center opacity-60 hover:opacity-100"
         >
           {expanded[mod.id] ? <Icono nombre="abajo" className="h-4 w-4" /> : <Icono nombre="derecha" className="h-4 w-4" />}
         </button>
@@ -199,14 +199,14 @@ export function RbacAdmin() {
 
   return (
     <div
-      className="app-bg min-h-screen px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary"
+      className="app-bg min-h-screen px-4 lg:px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary"
       style={{ fontFamily: "Poppins, sans-serif" }}
     >
       {/* Header — unificado con ModuleTitle (HU #10493): botón fuera de la caja del título. */}
       <div className="flex flex-col gap-3">
         <button
           onClick={() => window.history.back()}
-          className="flex w-fit items-center gap-1 text-xs opacity-60 hover:opacity-100"
+          className="flex w-fit min-h-[1.5rem] items-center gap-1 text-xs opacity-60 hover:opacity-100"
         >
           ← Volver
         </button>
@@ -217,7 +217,7 @@ export function RbacAdmin() {
             activeTab === "modules" ? (
               <button
                 onClick={() => setShowCreateModule(true)}
-                className="flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white"
+                className="flex w-full items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white sm:w-auto"
                 style={{ background: "var(--gradient-action)" }}
               >
                 Nuevo módulo
@@ -228,7 +228,7 @@ export function RbacAdmin() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-border">
+      <div className="flex flex-wrap gap-1 border-b border-border">
         {RBAC_TABS.map((t) => (
           <button
             key={t.id}
@@ -506,10 +506,10 @@ function RolesTabContent() {
         <EditRolePermissionsModal
           role={editTarget.role}
           onClose={() => setEditTarget(null)}
-          onSaved={(_permissions, newName) => {
+          onSaved={() => {
             loadRoles(editTarget.targetEntityType);
             setEditTarget(null);
-            show(`Rol «${newName}» actualizado.`, "success");
+            show(`Permisos de «${editTarget.role.name}» actualizados.`, "success");
           }}
         />
       )}
@@ -745,10 +745,8 @@ function EditRolePermissionsModal({
 }: {
   role: RbacRole;
   onClose: () => void;
-  onSaved: (permissions: RbacRoleDetail["permissions"], name: string) => void;
+  onSaved: (permissions: RbacRoleDetail["permissions"]) => void;
 }) {
-  const [name, setName] = useState(role.name);
-  const [nameError, setNameError] = useState<string | null>(null);
   // HU #10664 — RBAC puro. HU #12964: solo los módulos del producto del rol.
   const { modules, hiddenIds, loading: modulesLoading } = useModulesCatalog(role.productCode ?? "tramites", role.targetEntityType);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -799,14 +797,6 @@ function EditRolePermissionsModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const ids = [...selected].filter((id) => catalogIds.has(id));
-    // HU #14958: el nombre vacío gana sobre el de «mínimo un permiso» y no se envía nada.
-    const trimmedName = name.trim();
-    if (!role.isSystem && !trimmedName) {
-      setNameError("El nombre no puede quedar vacío.");
-      document.getElementById("edit-role-name")?.focus();
-      return;
-    }
-    setNameError(null);
     // HU #10664 AC2 — un rol debe conservar acceso a al menos un permiso (mínimo uno por módulo).
     if (ids.length === 0) {
       setError("Selecciona al menos un permiso para el rol (mínimo uno por módulo).");
@@ -815,44 +805,17 @@ function EditRolePermissionsModal({
     setBusy(true);
     setError(null);
     try {
-      // Una sola llamada: nombre (solo si cambió y el rol no es de sistema) y permisos en la misma transacción.
-      const renamed = !role.isSystem && trimmedName !== role.name;
-      const detail = renamed
-        ? await superadminClient.setRolePermissions(role.id, ids, { name: trimmedName })
-        : await superadminClient.setRolePermissions(role.id, ids);
-      onSaved(detail.permissions, renamed ? trimmedName : role.name);
+      const detail = await superadminClient.setRolePermissions(role.id, ids);
+      onSaved(detail.permissions);
     } catch (err: unknown) {
-      const code = (err as { body?: { code?: string } | null } | null)?.body?.code;
-      if (code === "ROLE_NAME_EMPTY") setNameError("El nombre no puede quedar vacío.");
-      else if (code === "ROLE_NAME_TOO_LONG") setNameError("El nombre no puede superar 100 caracteres.");
-      else if (code === "ROLE_SYSTEM_RENAME_LOCKED") setError("El nombre de un rol de sistema no se puede cambiar.");
-      else setError(isFamilyCreateRequiresReadError(err) ? FAMILY_CREATE_REQUIRES_READ_MESSAGE : "No se pudieron actualizar los permisos.");
+      setError(isFamilyCreateRequiresReadError(err) ? FAMILY_CREATE_REQUIRES_READ_MESSAGE : "No se pudieron actualizar los permisos.");
       setBusy(false);
     }
   }
 
   return (
-    <Modal open onClose={onClose} busy={busy} size="md" title="Editar rol" titleClassName="text-lg font-bold text-flit-primary">
-      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
-        <div>
-          <label htmlFor="edit-role-name" className="text-xs font-semibold block mb-1">Nombre del rol</label>
-          <input
-            id="edit-role-name"
-            value={name}
-            onChange={(e) => { setName(e.target.value); setNameError(null); }}
-            maxLength={100}
-            readOnly={role.isSystem}
-            aria-invalid={nameError ? true : undefined}
-            aria-describedby={nameError ? "edit-role-name-error" : role.isSystem ? "edit-role-name-note" : undefined}
-            className="w-full text-sm px-3 py-2.5 rounded-xl border bg-transparent outline-none focus:border-flit-brand read-only:opacity-70"
-          />
-          {nameError && (
-            <p id="edit-role-name-error" role="alert" className="mt-1 text-xs font-semibold text-destructive">{nameError}</p>
-          )}
-          {role.isSystem && (
-            <p id="edit-role-name-note" className="mt-1 text-xs opacity-70">El nombre de un rol de sistema no se puede cambiar.</p>
-          )}
-        </div>
+    <Modal open onClose={onClose} busy={busy} size="md" title={`Editar permisos — ${role.name}`} titleClassName="text-lg font-bold text-flit-primary">
+      <form onSubmit={handleSubmit} className="space-y-3">
         {loadingCurrent ? (
           <div className="py-10 text-center text-sm opacity-60">Cargando permisos actuales…</div>
         ) : (

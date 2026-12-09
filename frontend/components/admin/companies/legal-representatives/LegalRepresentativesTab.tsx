@@ -290,7 +290,7 @@ export function LegalRepresentativesTab({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="max-w-xl text-xs" style={{ color: RL_COLOR.secondary }}>
           Gestiona los representantes legales de las compañías que la gestora representa, con sus
           datos, los tipos de trámite que pueden firmar y su estado de firma o validación de
@@ -298,7 +298,7 @@ export function LegalRepresentativesTab({
         </p>
         <button
           type="button"
-          className={`shrink-0 ${rlPrimaryCtaClass}`}
+          className={`w-full sm:w-auto sm:shrink-0 ${rlPrimaryCtaClass}`}
           style={rlPrimaryCtaStyle}
           onClick={openCreate}
         >

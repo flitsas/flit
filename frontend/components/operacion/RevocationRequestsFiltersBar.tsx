@@ -133,7 +133,7 @@ function EstadoPopover({ selected, onChange, disabled }: EstadoPopoverProps) {
                         checked ? selected.filter((s) => s !== estado) : [...selected, estado],
                       )
                     }
-                    className="h-4 w-4 accent-flit-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+                    className="h-4 w-4 max-lg:h-6 max-lg:w-6 accent-flit-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
                   />
                   {revocationRequestListLabel(estado)}
                 </label>

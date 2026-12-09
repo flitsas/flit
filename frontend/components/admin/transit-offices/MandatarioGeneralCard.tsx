@@ -115,7 +115,7 @@ export function MandatarioGeneralCard({
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2 self-start">
+        <div className="flex max-w-full flex-wrap items-center gap-2 self-start sm:shrink-0">
         {signer && acciones.length > 0 ? (
           <RowActionsMenu
             ariaLabel={`Acciones de ${signer.fullName}`}

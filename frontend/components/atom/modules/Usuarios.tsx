@@ -4,14 +4,13 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
-import { getUsers, getRoles, assignRole, blockUser, unblockUser, updateUser, deleteUser, restoreUser, resendInvitation, cancelInvitation, reactivateInvitation, updateInvitationRoles, TenantUser, TenantRole } from "@/lib/api/security";
+import { getUsers, getRoles, assignRole, blockUser, unblockUser, updateUser, deleteUser, restoreUser, resendInvitation, cancelInvitation, reactivateInvitation, TenantUser, TenantRole } from "@/lib/api/security";
 import { EditUserModal } from "./users/EditUserModal";
 import { DeleteUserDialog } from "./users/DeleteUserDialog";
 import { RestoreUserDialog } from "./users/RestoreUserDialog";
 import { ResendInvitationButton } from "./users/ResendInvitationButton";
 import { ReactivateInvitationButton } from "./users/ReactivateInvitationButton";
 import { CancelInvitationDialog } from "./users/CancelInvitationDialog";
-import { EditInvitationRoleModal } from "./users/EditInvitationRoleModal";
 import { InviteUserModal } from "./users/InviteUserModal";
 import { UsuariosBulkInvite } from "./users/UsuariosBulkInvite";
 import { UsersTable, toUserRow } from "./users/UsersTable";
@@ -116,10 +115,6 @@ export function Usuarios() {
   const [permissionsTarget, setPermissionsTarget] = useState<TenantUser | null>(null);
   const [editRoles, setEditRoles] = useState<TenantRole[]>([]);
   const [editRolesLoading, setEditRolesLoading] = useState(false);
-  // HU #14956 — objetivo del modal «Corregir rol» (filas "Pendiente") y sus roles asignables.
-  const [roleFixTarget, setRoleFixTarget] = useState<TenantUser | null>(null);
-  const [roleFixRoles, setRoleFixRoles] = useState<TenantRole[]>([]);
-  const [roleFixRolesLoading, setRoleFixRolesLoading] = useState(false);
 
   // AC4 (HU #10623): "Eliminados" es exclusivo de SuperAdmin. "Clientes ICT" requiere ict.clients.manage.
   // HU #13200 AC6: "Clientes de integración" es exclusivo de SuperAdmin (la API de la HU #13088 también).
@@ -247,52 +242,6 @@ export function Usuarios() {
     };
   }, [editTarget, isSuperAdmin, roles, rolesLoading]);
 
-  // HU #14956: roles asignables a la invitación, con la misma regla que al invitar — AdminCompany usa
-  // los de su tenant; SuperAdmin el catálogo del perfil de la fila sin el rol SuperAdmin.
-  useEffect(() => {
-    if (!roleFixTarget) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setRoleFixRoles([]);
-      setRoleFixRolesLoading(false);
-      return;
-    }
-    if (!isSuperAdmin) {
-      setRoleFixRoles(roles);
-      setRoleFixRolesLoading(rolesLoading);
-      return;
-    }
-    let cancelled = false;
-    setRoleFixRolesLoading(true);
-    void superadminClient
-      .listRoles(targetEntityTypeForProfile(resolveProfile(roleFixTarget)))
-      .then((list) => {
-        if (cancelled) return;
-        setRoleFixRoles(
-          list
-            .filter((r) => r.isActive && !isSuperAdminRole(r.code))
-            .map((r) => ({
-              id: r.id,
-              code: r.code,
-              name: r.name,
-              description: r.description,
-              isSystem: r.isSystem,
-              permissionCount: r.permissionCount,
-              createdAt: r.createdAt,
-              productCode: r.productCode,
-            })),
-        );
-      })
-      .catch(() => {
-        if (!cancelled) setRoleFixRoles([]);
-      })
-      .finally(() => {
-        if (!cancelled) setRoleFixRolesLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [roleFixTarget, isSuperAdmin, roles, rolesLoading]);
-
   // Acciones de cada fila. Se declaran como datos (RowAction[]) para que UsersTable las muestre
   // en un solo botón «Acciones» con menú (RowActionsMenu), con las destructivas al final.
   function actionsForUser(userId: string): RowAction[] {
@@ -379,16 +328,6 @@ export function Usuarios() {
       });
     }
 
-    // HU #14956: «Corregir rol» SOLO en filas pendientes, junto a Reenviar y Cancelar invitación.
-    if (u.status === "pending") {
-      actions.push({
-        icon: iconoComo("lapiz"),
-        label: `Corregir rol de ${u.fullName}`,
-        tone: "primary",
-        onClick: () => setRoleFixTarget(u),
-      });
-    }
-
     // AC2 (HU #10628): "Cancelar invitación" SOLO en filas pendientes (una cancelada ya no
     // tiene nada que cancelar — su acción es "Reactivar", ver extraActionsFor de UsersTable).
     if (u.status === "pending") {
@@ -435,7 +374,7 @@ export function Usuarios() {
   }
 
   return (
-    <div className="app-bg min-h-screen px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary">
+    <div className="app-bg min-h-screen px-4 lg:px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary">
       <ModuleTitle
         title={COPY.A23}
         subtitle="Gestiona el acceso de tu equipo a la plataforma."
@@ -445,17 +384,17 @@ export function Usuarios() {
           // concedido veria el boton y recibiria un 403 opaco: se gatea con el mismo criterio
           // que el resto de acciones de ciclo de vida.
           tab === "usuarios" && canManageUserLifecycle ? (
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
               {/* HU #14427: mismo gate que «Invitar usuario» (AC2: sin permiso de invitar no aparece). */}
               <button
                 type="button"
                 onClick={() => setBulkOpen(true)}
-                className="flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl border border-[color:var(--di-border)] bg-card text-sm font-semibold text-flit-primary transition hover:bg-[var(--kit-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-foreground"
+                className="flex flex-1 items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-[#DFE5ED] bg-white text-sm font-semibold text-[#1E293B] transition hover:bg-[#EFF6FF] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:border-white/15 dark:bg-[#0B0F14] dark:text-white"
               >
                 <Icono nombre="reporte-detallado" className="h-4 w-4" />
                 Importar Excel
               </button>
-              <button onClick={() => setOpen(true)} className="flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white" style={{ background: "var(--gradient-action)" }}>
+              <button onClick={() => setOpen(true)} className="flex flex-1 items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white" style={{ background: "var(--gradient-action)" }}>
                 Invitar usuario
               </button>
             </div>
@@ -754,22 +693,6 @@ export function Usuarios() {
           isSelf={permissionsTarget.id === currentUserId}
           invitationPending={isInvitationRow(permissionsTarget)}
           onClose={() => setPermissionsTarget(null)}
-        />
-      )}
-      {roleFixTarget && (
-        <EditInvitationRoleModal
-          invitation={{
-            id: roleFixTarget.id,
-            fullName: roleFixTarget.fullName,
-            email: roleFixTarget.email,
-            roleId: roleFixTarget.roleId ?? roleFixTarget.roleIds?.[0] ?? null,
-          }}
-          roles={roleFixRoles}
-          rolesLoading={roleFixRolesLoading}
-          onSave={updateInvitationRoles}
-          onClose={() => setRoleFixTarget(null)}
-          onSaved={() => void loadUsers()}
-          onStale={() => void loadUsers()}
         />
       )}
       {resetPasswordTarget && (

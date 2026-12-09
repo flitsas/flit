@@ -271,9 +271,9 @@ export function ConfirmacionRuntHistorialPanel() {
         }}
         aria-label="Filtros del historial"
       >
-        <label className="flex flex-col gap-1 text-[11px] font-semibold text-flit-primary">
+        <label className="flex w-full min-w-0 flex-col gap-1 text-[11px] font-semibold text-flit-primary sm:w-auto">
           Corrida
-          <select className={selectCls} value={filtros.runId} onChange={(e) => aplicar({ runId: e.target.value })}>
+          <select className={`${selectCls} w-full min-w-0 max-w-full`} value={filtros.runId} onChange={(e) => aplicar({ runId: e.target.value })}>
             <option value="">Todas</option>
             {corridas.map((r) => (
               <option key={r.id} value={r.id}>
@@ -283,9 +283,9 @@ export function ConfirmacionRuntHistorialPanel() {
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-[11px] font-semibold text-flit-primary">
+        <label className="flex w-full min-w-0 flex-col gap-1 text-[11px] font-semibold text-flit-primary sm:w-auto">
           Resultado
-          <select className={selectCls} value={filtros.verdict} onChange={(e) => aplicar({ verdict: e.target.value })}>
+          <select className={`${selectCls} w-full min-w-0 max-w-full`} value={filtros.verdict} onChange={(e) => aplicar({ verdict: e.target.value })}>
             <option value="">Todos</option>
             {VERDICTS.map((v) => (
               <option key={v} value={v}>
@@ -294,9 +294,9 @@ export function ConfirmacionRuntHistorialPanel() {
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-[11px] font-semibold text-flit-primary">
+        <label className="flex w-full min-w-0 flex-col gap-1 text-[11px] font-semibold text-flit-primary sm:w-auto">
           Tipo de trámite
-          <select className={selectCls} value={filtros.procedureTypeCode} onChange={(e) => aplicar({ procedureTypeCode: e.target.value })}>
+          <select className={`${selectCls} w-full min-w-0 max-w-full`} value={filtros.procedureTypeCode} onChange={(e) => aplicar({ procedureTypeCode: e.target.value })}>
             <option value="">Todos</option>
             {tipos.map((t) => (
               <option key={t.code} value={t.code}>
@@ -305,7 +305,7 @@ export function ConfirmacionRuntHistorialPanel() {
             ))}
           </select>
         </label>
-        <label className="flex flex-col gap-1 text-[11px] font-semibold text-flit-primary">
+        <label className="flex w-full min-w-0 flex-col gap-1 text-[11px] font-semibold text-flit-primary sm:w-auto">
           Trámite o placa
           <input
             type="search"

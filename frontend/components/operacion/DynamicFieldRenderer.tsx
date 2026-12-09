@@ -194,7 +194,7 @@ export function DynamicFieldRenderer({ field, value, onChange, showErrors, serve
               aria-describedby={describedBy}
               onChange={(e) => onChange(e.target.checked)}
               onBlur={markTouched}
-              className="h-4 w-4 accent-flit-brand disabled:opacity-60"
+              className="h-4 w-4 max-lg:h-6 max-lg:w-6 accent-flit-brand disabled:opacity-60"
             />
             <span>{field.label}</span>
           </label>
