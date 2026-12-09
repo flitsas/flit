@@ -23,6 +23,7 @@ import { useMostrarLoteDescarga } from '@/components/shared/LoteDescargaTracker'
 import type { LoteConsolidados, TipoDocumentoLote } from '@/lib/api/types-consolidado-lotes';
 import { consolidadoLotesClient } from '@/lib/api/consolidado-lotes-client';
 import { usePermissions } from '@/hooks/usePermissions';
+import { ENVIO_OT_MASIVO_PERMISSION, ENVIO_OT_MASIVO_RUTA } from '@/lib/tramites/envio-ot-masivo/permisos';
 import { useFamilyAccess } from '@/hooks/useFamilyAccess';
 import {
   ETIQUETA_CLIENTE_HIJO,
@@ -368,6 +369,11 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   // HU #13665 — Ver / Crear por familia: pestañas visibles y botón «Nuevo trámite».
   const familyAccess = useFamilyAccess();
   const puedeCrearAlguna = familyAccess.creatable.length > 0;
+  // HU #14910 — acción «Cambio masivo a entregado» (slug propio del claim `permissions`).
+  // El SuperAdmin pasa por bypass en el backend y su JWT no trae el slug (AC9).
+  const permisosCambioMasivo = usePermissions();
+  const puedeCambioMasivo =
+    permisosCambioMasivo.isSuperAdmin || permisosCambioMasivo.permissions.includes(ENVIO_OT_MASIVO_PERMISSION);
   const [items, setItems] = useState<InstanceSummary[]>([]);
   /** Conteo por estado del UNIVERSO filtrado — lo sirve el backend, no se deriva de `items`. */
   const [estadoCounts, setEstadoCounts] = useState<Record<string, number>>({});
@@ -1598,7 +1604,21 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                 </button>
               }
               bulkUploadAction={
-                onBulkUpload && puedeCrearAlguna ? (
+                <>
+                  {/* HU #14910 — «Cambio masivo a entregado»: solo con el permiso del slug masivo. */}
+                  {puedeCambioMasivo ? (
+                    <button
+                      type="button"
+                      onClick={() => router.push(ENVIO_OT_MASIVO_RUTA)}
+                      aria-label="Cambio masivo de trámites asignados a entregado"
+                      className={controlCls(false)}
+                      data-testid="tramites-cambio-masivo-entregado"
+                    >
+                      <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
+                      Cambio masivo a entregado
+                    </button>
+                  ) : null}
+                {onBulkUpload && puedeCrearAlguna ? (
                   <button
                     type="button"
                     onClick={() => onBulkUpload()}
@@ -1615,7 +1635,8 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                     <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
                     Carga masiva
                   </button>
-                ) : null
+                ) : null}
+                </>
               }
               // HU #12578 (Feature #12565, AC2) — el botón "Revocatorias" que abría la vista dedicada
               // se retira del toolbar: el filtro "Revocado" del EstadoFunnel ya cubre ese caso de uso
