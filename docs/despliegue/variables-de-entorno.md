@@ -162,6 +162,11 @@ El secreto `diagnostico_dp_pfx` se monta en `/run/secrets/diagnostico_dp_pfx`. `
 (`http://core-api:${CORE_API_GRPC_PORT}`). La simulación ya no se declara en core-diagnostico: vive en core-consultas, y
 QA y PDN nunca la encienden.
 
+**Tope de impuestos en vuelo por departamento** (solo en el código y `appsettings.json`, sin variable en el compose):
+`Diagnostico__Consultas__CupoImpuesto__Cupo` (8), `__MaxPorDepartamento` (2) y `__PorDepartamento__<código DANE>`
+(p. ej. `__PorDepartamento__11=4` para Bogotá, `__05=3` para Antioquia). Los topes son por servicio: Diagnóstico e
+Impuestos se suman frente al mismo scraper.
+
 ### 2.2 frontend-diagnostico (perfil `diagnostico`)
 
 Cliente OIDC público `diagnostico` del hub (PKCE). Se registra solo con el host del ambiente (`FLIT_SUITE_ENV`).
@@ -187,8 +192,9 @@ Cliente OIDC público `diagnostico` del hub (PKCE). Se registra solo con el host
 | `SVC_CONSULTAS_CLIENT_SECRET` | core-consultas | `Platform__ServiceClient__ClientSecret` | sí | sí | vacío | `.env.prod.example` | Token de servicio de core-consultas. Mismo valor que el registro |
 | `CORE_CONSULTAS_GRPC_PORT` | core-consultas | `Servicio__GrpcPort` | no | no | `8084` | `.env.prod.example` | Destino de `DIAGNOSTICO_CONSULTAS_ADDRESS` (`http://core-consultas:8084`) |
 | `RABBITMQ_URL_CONSULTAS` | core-consultas | `Platform__Messaging__ConnectionString` | sí | sí | `amqp://consultas:sin-clave@rabbitmq:5672/flit` | `.env.prod.example` | Consume los trabajos que Diagnóstico deja en `flit.consultas`. El default no sirve: poner la clave real |
+| (solo código) | core-consultas | `Consultas__Diagnostico__Runt__Concurrencia` / `__Prefetch` | no | no | `2` / `4` | — | Consumidor de la cola `consultas.diagnostico-runt` (enmienda Q-RUNT de ADR-0075) |
 | `CONSULTAS_IDENTIDAD_ADDRESS` | core-consultas | `Consultas__Identidad__Address` | condicional | no | vacío | `.env.impuesto.example` | gRPC de Identidad para la API key de impuesto por compañía |
-| `IMPUESTO_API_*`, `IMPUESTO_CONTACTO_*` | core-consultas | mismo nombre | condicional | ver §3.2 | vacío / `280` | `.env.impuesto.example` | Fuente de impuesto (detalle en §3) |
+| `IMPUESTO_API_*`, `IMPUESTO_CONTACTO_*` | core-consultas | mismo nombre | condicional | ver §3.2 | vacío / `120` | `.env.impuesto.example` | Fuente de impuesto (detalle en §3) |
 
 ### 2.4 Lo mínimo de core-api
 
