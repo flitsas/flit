@@ -113,7 +113,7 @@ Se acepta tener **dos clientes del mismo API** y **secretos de un proveedor fuer
   - el PUT de productos deja el trabajo `impuestos.producto.cambiado` en la outbox, en la misma transacción y en los dos hosts que lo exponen;
   - rpc nuevos en core-identity para `svc-impuestos`: datos del alta, lectura auditada de `diagnostico/impuesto_api_key` aunque Diagnóstico esté apagado (solo al aprovisionar) y reporte del estado de aprovisionamiento;
   - DDL 205.
-- **PII (DA-7=b, decisión del usuario 2026-11-24):**
+- **PII (DA-7=b, decisión del usuario 2026-11-24):** *Enmendado por ADR-0098 (2026-12-09): la dirección, el correo y los teléfonos se guardan solo dentro de la consulta del RUNT cifrada (`impuestos.consultas_runt`), sin exponerse; retención pendiente del gate G-12.*
   - Se persisten cifrados el tipo y el número de documento del propietario, su nombre y el resultado completo.
   - Se muestran sin enmascarar en el grid, el detalle, los reportes y los exportes: el cliente responde por sus datos.
   - La dirección, el correo y los teléfonos no se persisten; la dirección nunca se exporta.

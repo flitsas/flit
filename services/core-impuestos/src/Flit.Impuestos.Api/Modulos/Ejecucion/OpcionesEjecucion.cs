@@ -138,6 +138,7 @@ public static class EjecucionImpuestosExtensions
         services.AddSingleton<FrenoGlobal>();
         services.AddScoped<DespachadorCredito>();
         services.AddScoped<DespachadorEnvio>();
+        services.AddScoped<RepositorioConsultasRunt>();
         services.AddScoped<CredencialRechazadaEnUso>();
         services.AddSingleton<ReconciliadorEjecucion>();
         if (opciones.Reconciliador.Activo)

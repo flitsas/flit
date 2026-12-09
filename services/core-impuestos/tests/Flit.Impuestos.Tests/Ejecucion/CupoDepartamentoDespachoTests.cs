@@ -22,7 +22,8 @@ public sealed class CupoDepartamentoDespachoTests
     {
         var ct = TestContext.Current.CancellationToken;
         var proveedor = EntornoEjecucion.ProveedorQueAcepta();
-        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, new RuntDePrueba(), configurar: b => Topes(b, general: 1, antioquia: 1));
+        var runt = new RuntDePrueba();
+        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, runt, configurar: b => Topes(b, general: 1, antioquia: 1));
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
@@ -38,6 +39,8 @@ public sealed class CupoDepartamentoDespachoTests
         var enviado = filas.Should().ContainSingle(i => i.Estado == EstadoItem.Enviado).Subject;
         var espera = filas.Should().ContainSingle(i => i.Estado == EstadoItem.Pendiente).Subject;
         espera.DepartamentoCodigo.Should().Be("05");
+        espera.ConsultaRuntId.Should().NotBeNull("ADR-0098: la placa aparcada enlaza la consulta del RUNT que ya hizo");
+        var consultaAparcada = espera.ConsultaRuntId;
 
         await using (var db = api.Contexto(empresa))
         {
@@ -51,7 +54,11 @@ public sealed class CupoDepartamentoDespachoTests
         await EntornoEjecucion.ProcesarColaAsync(api, ct);
 
         EntornoEjecucion.Envios(proveedor).Should().Be(2);
-        (await EntornoEjecucion.ItemAsync(api, empresa, espera.Id, ct)).Estado.Should().Be(EstadoItem.Enviado);
+        var reanudado = await EntornoEjecucion.ItemAsync(api, empresa, espera.Id, ct);
+        reanudado.Estado.Should().Be(EstadoItem.Enviado);
+        reanudado.ConsultaRuntId.Should().Be(consultaAparcada, "la reanudación usa la misma consulta del día");
+        runt.Llamadas.Count(l => l.Placa == "ANT001").Should().Be(1, "ADR-0098: una sola consulta al RUNT por placa al aparcar y reanudar");
+        runt.Llamadas.Count(l => l.Placa == "ANT002").Should().Be(1, "ADR-0098: una sola consulta al RUNT por placa al aparcar y reanudar");
     }
 
     [Fact]
