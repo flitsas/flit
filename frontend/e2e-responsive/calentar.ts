@@ -1,4 +1,4 @@
-import { chromium, type FullConfig } from 'playwright/test';
+import { chromium } from 'playwright/test';
 import { RUTAS_RESPONSIVE } from './rutas';
 
 /**
@@ -7,7 +7,7 @@ import { RUTAS_RESPONSIVE } from './rutas';
  * la prueba y la prueba agota el tiempo sin medir el diseño. Aquí cada ruta se abre una vez, con la sesión
  * guardada, antes de empezar.
  */
-export default async function calentar(_config: FullConfig) {
+export default async function calentar() {
   const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
   const storageState = process.env.E2E_STORAGE_STATE;
   const navegador = await chromium.launch({ headless: true });

@@ -11,7 +11,7 @@ const CLAVE_ACTIVIDAD = 'flit:session:activity-at';
  * las pantallas redirigen al ingreso. Solo afecta a las pruebas de medición.
  */
 export const test = base.extend({
-  page: async ({ page }, use) => {
+  page: async ({ page }, entregar) => {
     await page.addInitScript((clave) => {
       try {
         window.localStorage.setItem(clave, String(Date.now()));
@@ -19,7 +19,7 @@ export const test = base.extend({
         /* sin almacenamiento: la página decidirá sola */
       }
     }, CLAVE_ACTIVIDAD);
-    await use(page);
+    await entregar(page);
   },
 });
 
