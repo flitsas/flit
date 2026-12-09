@@ -29,7 +29,7 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas;
 /// cierres, pero <see cref="RegistroIntentos"/> no inserta intentos de una N/A.</item>
 /// <item>Con respuesta: COMPLETADO con <see cref="ResultadoImpuesto"/> en snake_case, sin proveedor ni transacción (R-20); el
 /// intento lleva la placa, el servicio del proveedor y la transacción si la hay.</item>
-/// <item>Error de la fuente: su código tal cual (<c>FUENTE_INACTIVA</c> si la fuente del departamento está inactiva, definitivo); el consumidor de resultados reintenta los transitorios (D-12) y, agotados, la celda queda en
+/// <item>Error de la fuente: su código tal cual (<c>FUENTE_INACTIVA</c> si la fuente del departamento está inactiva, transitorio); el consumidor de resultados reintenta los transitorios (D-12) y, agotados, la celda queda en
 /// ERROR reprocesable. No bloquea el vehículo (solo RUNT bloquea).</item>
 /// </list>
 /// Idempotencia por (vehículo, fuente) y reutilización del mismo día (D-10) son del publicador. Sin llenado manual (R-9,

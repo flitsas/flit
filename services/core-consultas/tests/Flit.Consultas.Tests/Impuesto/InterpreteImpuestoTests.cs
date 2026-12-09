@@ -35,6 +35,10 @@ public sealed class InterpreteImpuestoTests
     [InlineData("SOURCE_INACTIVE", "FUENTE_INACTIVA")]
     [InlineData("department_unsupported", "DEPARTAMENTO_NO_SOPORTADO")]
     [InlineData("portal_unavailable", "NO_CONFIRMADO")]
+    [InlineData("owner_validation_failed", "PROPIETARIO_NO_COINCIDE")]
+    [InlineData("portal_rejected", "PORTAL_RECHAZO")]
+    [InlineData("captcha_blocked", "CAPTCHA_BLOQUEADO")]
+    [InlineData("invalid_params", "SOLICITUD_INVALIDA")]
     public void Un_failed_asincrono_traduce_su_error_code(string codigo, string esperado)
     {
         var v = InterpreteImpuesto.Interpretar("{\"status\":\"failed\",\"error_code\":\"" + codigo + "\",\"result\":null}");
@@ -70,6 +74,32 @@ public sealed class InterpreteImpuestoTests
         v.PazYSalvoArchivoId.Should().BeNull();
         (v.PeriodoCertificacion, v.FechaConsulta).Should().Be((null, null));
         v.Advertencias.Should().BeEmpty("match y not_available se ignoran");
+    }
+
+    [Fact]
+    public void Payload_mismatch_repite_la_validacion_y_no_se_duplica_el_campo()
+    {
+        const string json = """
+            {"status":"succeeded","result":{"status":"paz_y_salvo","totals":{"totalToPay":0},"pendingPeriods":[],
+             "validations":[{"field":"OwnerName","sent":"A","portal":"B","result":"mismatch"}],
+             "warnings":[{"code":"payload_mismatch","field":"OwnerName","message":"El dato OwnerName enviado no coincide con el del portal."}]}}
+            """;
+        var v = InterpreteImpuesto.Interpretar(json);
+        v.Advertencias.Should().Equal(new AdvertenciaLeida(TipoAdvertenciaLeida.Validacion, "OwnerName", "", null));
+        v.ToString().Should().NotContain("OwnerName enviado");
+    }
+
+    [Fact]
+    public void Payload_mismatch_sin_validacion_conserva_el_campo_y_descarta_el_mensaje()
+    {
+        const string json = """
+            {"status":"succeeded","result":{"status":"paz_y_salvo","totals":{"totalToPay":0},"pendingPeriods":[],
+             "validations":[],
+             "warnings":[{"code":"payload_mismatch","field":"DocumentNumber","message":"documento 123"}]}}
+            """;
+        var v = InterpreteImpuesto.Interpretar(json);
+        v.Advertencias.Should().Equal(new AdvertenciaLeida(TipoAdvertenciaLeida.Aviso, "DocumentNumber", "payload_mismatch", null));
+        v.ToString().Should().NotContain("123");
     }
 
     [Fact]

@@ -124,6 +124,39 @@ public sealed class SinSecretosEnRespuestasTests
         textos.Should().OnlyContain(t => !t.Contains(ApiKey) && !t.Contains(Secreto) && !t.Contains(Token) && !t.Contains("ops@flota.example"));
     }
 
+    /// <summary>
+    /// ADR-0098: la consulta del RUNT se guarda cifrada con el correo, el teléfono y la dirección, pero ni el detalle del ítem ni el
+    /// reporte los muestran.
+    /// </summary>
+    [Fact]
+    public async Task El_detalle_y_el_reporte_no_llevan_el_contacto_de_la_consulta_RUNT_guardada()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var datos = Flit.Impuestos.Tests.Ejecucion.RuntDePrueba.Antioquia();
+        var runt = new Flit.Impuestos.Tests.Ejecucion.RuntDePrueba();
+        await using var api = await Flit.Impuestos.Tests.Liquidaciones.EntornoMasiva.ConApiAsync(Flit.Impuestos.Tests.Ejecucion.EntornoEjecucion.ProveedorQueAcepta(), runt);
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = Guid.NewGuid();
+        await Flit.Impuestos.Tests.Ejecucion.EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
+        var (lote, items) = await Flit.Impuestos.Tests.Ejecucion.EntornoEjecucion.SembrarLoteAsync(api, empresa, ["ANT001"], ct);
+        await Flit.Impuestos.Tests.Ejecucion.EntornoEjecucion.DespacharAsync(api, empresa, ct);
+        await Flit.Impuestos.Tests.Ejecucion.EntornoEjecucion.ProcesarColaAsync(api, ct);
+        (await Flit.Impuestos.Tests.Ejecucion.EntornoEjecucion.ItemAsync(api, empresa, items[0], ct)).ConsultaRuntId
+            .Should().NotBeNull("la consulta del RUNT quedó guardada (si no, la prueba no prueba nada)");
+
+        var cliente = api.Cliente(api.Token(empresa: empresa,
+            permisos: [Flit.Impuestos.Api.Plataforma.Permisos.LiquidacionesVer, Flit.Impuestos.Api.Plataforma.Permisos.ReportesVer]));
+        using var detalle = await cliente.GetAsync($"{Program.Prefijo}/liquidaciones/{lote}/items/{items[0]}", ct);
+        using var reporte = await cliente.GetAsync($"{Program.Prefijo}/reportes/detalle", ct);
+
+        foreach (var respuesta in new[] { detalle, reporte })
+        {
+            var texto = await respuesta.Content.ReadAsStringAsync(ct);
+            respuesta.StatusCode.Should().Be(HttpStatusCode.OK, texto);
+            texto.Should().NotContain(datos.Correo!).And.NotContain(datos.Telefono!).And.NotContain(datos.Direccion!);
+        }
+    }
+
     [Fact]
     public void La_vista_de_credenciales_no_tiene_donde_llevar_un_valor()
     {

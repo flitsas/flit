@@ -292,7 +292,7 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
     const comparendos = within(r).getByRole("table", { name: "Comparendos" });
     expect(within(comparendos).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Número", "Fecha", "Valor", "Estado", "Organismo"]);
     const filas = within(comparendos).getAllByRole("row").slice(1);
-    expect(within(filas[1]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["C-0002", "2026-01-02", "1250000", "PAGADO", "ORGANISMO PRUEBA"]);
+    expect(within(filas[1]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["C-0002", "2026-01-02", "$ 1.250.000", "PAGADO", "ORGANISMO PRUEBA"]);
     expect(r).not.toHaveTextContent(/ROJO|semaforo|Semáforo/);
   });
 
@@ -334,14 +334,14 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
     expect(within(propietarios).getAllByRole("cell").map((c) => c.textContent)).toEqual(["C", "PROPIA"]);
   });
 
-  it("avalúo: números sin formato, null como «—» y las fuentes de avalúo", async () => {
+  it("avalúo: montos en COP, null como «—» y las fuentes de avalúo", async () => {
     const { pagina } = await pintarDetalle(avaluoConValor());
     const tabla = within(respuesta(pagina)).getByRole("group", { name: "Respuesta de la fuente" });
     expect(valorDe(tabla, "Sin valor comercial")).toBe("No");
-    expect(valorDe(tabla, "Valor sugerido")).toBe("45000000");
+    expect(valorDe(tabla, "Valor sugerido")).toBe("$ 45.000.000");
     expect(within(tabla).queryByText("Fuente principal")).not.toBeInTheDocument();
     const filas = within(within(respuesta(pagina)).getByRole("table", { name: "Fuentes" })).getAllByRole("row").slice(1);
-    expect(within(filas[0]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["fasecolda", "OK", "45000000", "—", "2026-10-22"]);
+    expect(within(filas[0]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["fasecolda", "OK", "$ 45.000.000", "—", "2026-10-22"]);
   });
 
   it("avalúo sin valor comercial: «Sí» y «—»", async () => {
@@ -353,12 +353,12 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
 
   it("impuesto: monto total y vigencias con año, valor y pagada", async () => {
     const { pagina } = await pintarDetalle(impuestoConVigencias());
-    expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Monto total")).toBe("350000");
+    expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Monto total")).toBe("$ 350.000");
     const vigencias = within(pagina).getByRole("table", { name: "Vigencias" });
     expect(within(vigencias).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Año", "Valor", "Pagada"]);
     expect(within(vigencias).getAllByRole("row").slice(1).map((f) => within(f).getAllByRole("cell").map((c) => c.textContent))).toEqual([
-      ["2025", "180000", "Sí"],
-      ["2026", "350000", "No"],
+      ["2025", "$ 180.000", "Sí"],
+      ["2026", "$ 350.000", "No"],
     ]);
   });
 
@@ -385,6 +385,20 @@ describe("PaginaDetalleConsulta — respuesta de la fuente: solo la consulta y e
   it("impuesto sin vigencias: «Sin registros»", async () => {
     const { pagina } = await pintarDetalle(impuestoSinVigencias());
     expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Vigencias")).toBe("Sin registros");
+  });
+
+  it("sin deuda: la respuesta ya dice vigencias y paz y salvo, sin el aviso de resultado resumido", async () => {
+    const { pagina } = await pintarDetalle(
+      detalle("IMPUESTO_DEPARTAMENTAL", {
+        resultado: { tiene_deuda: false, monto_total: 0, vigencias: [], tiene_paz_y_salvo: false, tiene_liquidacion_consolidada: false },
+      }),
+    );
+    const respuestaFuente = within(pagina).getByRole("group", { name: "Respuesta de la fuente" });
+    expect(within(pagina).getByText("Sin deuda")).toBeInTheDocument();
+    expect(valorDe(respuestaFuente, "Vigencias")).toBe("Sin registros");
+    expect(valorDe(respuestaFuente, "Tiene paz y salvo")).toBe("No");
+    expect(valorDe(respuestaFuente, "Tiene liquidación consolidada")).toBe("No");
+    expect(pagina).not.toHaveTextContent("no tiene guardada la respuesta completa");
   });
 
   it("fuentes de persona: una subsección por persona con su resultado traducido", async () => {
@@ -546,7 +560,7 @@ describe("PaginaDetalleConsulta — HU #13866: impuesto departamental", () => {
     const { api, pagina } = await abrir("IMPUESTO_DEPARTAMENTAL", impuestoConVigencias());
     expect(await screen.findByRole("heading", { level: 1, name: `${NOMBRES.IMPUESTO_DEPARTAMENTAL} · TST001` })).toBeInTheDocument();
     expect(llamadas(api, "GET", `/diagnosticos/${ID}/vehiculos/vehiculo-1/consultas/IMPUESTO_DEPARTAMENTAL`)).toHaveLength(1);
-    expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Monto total")).toBe("350000");
+    expect(valorDe(within(pagina).getByRole("group", { name: "Respuesta de la fuente" }), "Monto total")).toBe("$ 350.000");
   });
 
   it("la «Novedad» por departamento sin cobertura muestra el motivo, sin error ni reintento", async () => {
@@ -625,7 +639,7 @@ describe("PaginaDetalleConsulta — impuesto contra la fuente real: liquidacione
   const ADVERTENCIAS: Detalle["advertencias"] = [
     { tipo: "VALIDACION", campo: "vehicleType", anio: null, texto: "La clase del vehículo no coincide con el del portal del impuesto." },
     { tipo: "VALIDACION", campo: "campoRaro", anio: null, texto: "Un dato enviado no coincide con el del portal del impuesto." },
-    { tipo: "AVISO", campo: "", anio: 2025, texto: "La fuente del impuesto dejó un aviso sobre la vigencia 2025." },
+    { tipo: "AVISO", campo: "", anio: 2025, codigo: "clearance_unavailable", texto: "mensaje crudo del portal" },
   ];
   const advertencias = (pagina: HTMLElement) => within(pagina).getByRole("list", { name: "Advertencias de la fuente" });
 
@@ -662,9 +676,9 @@ describe("PaginaDetalleConsulta — impuesto contra la fuente real: liquidacione
   it("COMPLETADO con advertencias: el campo legible y los avisos, nunca los valores enviados ni los del portal", async () => {
     const { pagina } = await pintarDetalle(conLiquidaciones({ advertencias: ADVERTENCIAS }));
     expect(within(advertencias(pagina)).getAllByRole("listitem").map((i) => i.textContent)).toEqual([
-      "Dato que no coincide con el portal: Clase del vehículo",
-      "Dato que no coincide con el portal: Otro dato",
-      "La fuente del impuesto dejó un aviso sobre la vigencia 2025.",
+      "La clase del vehículo no coincide con la del portal del impuesto.",
+      "Un dato enviado no coincide con el del portal del impuesto.",
+      "El portal no entregó el documento de paz y salvo.",
     ]);
   });
 
@@ -680,7 +694,7 @@ describe("PaginaDetalleConsulta — impuesto contra la fuente real: liquidacione
       }),
     );
     expect(within(pagina).getByText("Credencial de impuesto no configurada para la compañía.")).toBeInTheDocument();
-    expect(within(advertencias(pagina)).getByText("Dato que no coincide con el portal: Clase del vehículo")).toBeInTheDocument();
+    expect(within(advertencias(pagina)).getByText("La clase del vehículo no coincide con la del portal del impuesto.")).toBeInTheDocument();
     expect(within(pagina).queryByRole("button", { name: /Descargar liquidación/ })).not.toBeInTheDocument();
   });
 

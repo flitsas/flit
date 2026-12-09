@@ -94,6 +94,27 @@ public sealed class TransicionesItemTests
     }
 
     [Fact]
+    public void Sin_cupo_del_departamento_vuelve_a_PENDIENTE_sin_tocar_los_contadores()
+    {
+        var r = TransicionesItem.Aplicar(new SituacionItem(S.ConsultandoRunt, IntentosRunt: 1), new EventoItem.SinCupoDepartamento());
+
+        r.Nueva.Should().Be(new SituacionItem(S.Pendiente, IntentosRunt: 1), "ADR-0098: la placa espera cupo con sus datos guardados");
+        r.ErrorCodigo.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(S.Pendiente)]
+    [InlineData(S.Enviando)]
+    [InlineData(S.Enviado)]
+    [InlineData(S.DatosIncompletos)]
+    public void Sin_cupo_fuera_de_CONSULTANDO_RUNT_es_invalido(S desde)
+    {
+        var act = () => Aplicar(desde, new EventoItem.SinCupoDepartamento());
+
+        act.Should().Throw<TransicionInvalida>();
+    }
+
+    [Fact]
     public void Departamento_fuera_del_contrato()
     {
         Aplicar(S.ConsultandoRunt, new EventoItem.DepartamentoFueraDeContrato()).Nueva.Estado.Should().Be(S.DepartamentoNoHabilitado);

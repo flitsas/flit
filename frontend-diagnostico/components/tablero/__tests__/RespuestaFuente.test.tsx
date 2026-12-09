@@ -72,7 +72,7 @@ describe("RespuestaFuente — valores internos traducidos; los de la fuente, tal
     expect(valorDe(tabla, "Estado del conductor").textContent).toBe("—");
     expect(valorDe(tabla, "Color").textContent).toBe("—");
     expect(valorDe(tabla, "Licencias").textContent).toBe("Sin registros");
-    expect(valorDe(tabla, "Valor sugerido").textContent).toBe("45000000");
+    expect(valorDe(tabla, "Valor sugerido").textContent).toBe("$ 45.000.000");
     expect(valorDe(tabla, "Línea").textContent).toBe("LINEA  PRUEBA");
     expect(tabla.textContent).not.toMatch(/true|false|null|\[\]/);
   });
