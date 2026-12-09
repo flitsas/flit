@@ -100,7 +100,7 @@ describe("detalle — textos de error, N/A y pesos", () => {
   it.each([
     ["AUTENTICACION", "El proveedor rechazó las credenciales de FLIT. Avísale al administrador para que las renueve; luego puedes reprocesar la consulta."],
     ["LIMITE_PROVEEDOR", "El proveedor limitó las consultas por ahora. Se reintentará automáticamente."],
-    ["FUENTE_INACTIVA", "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde."],
+    ["FUENTE_INACTIVA", "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde."],
   ])("%s (fallo del proveedor) tiene su texto exacto", (codigo, texto) => {
     expect(textoTipoError(codigo)).toBe(texto);
   });
@@ -195,7 +195,7 @@ describe("detalle — impuesto contra la fuente real: dato parcial, advertencias
     ["CAPTCHA_BLOQUEADO", "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito."],
     ["SOLICITUD_INVALIDA", "Los datos enviados para esta placa no son válidos."],
     ["NO_CONFIRMADO_TIEMPO", "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito."],
-    ["FUENTE_INACTIVA", "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde."],
+    ["FUENTE_INACTIVA", "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde."],
   ])("%s (error del portal del impuesto) tiene su texto exacto", (codigo, texto) => {
     expect(textoTipoError(codigo)).toBe(texto);
   });
