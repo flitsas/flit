@@ -27,6 +27,7 @@ import { useMostrarLoteDescarga } from '@/components/shared/LoteDescargaTracker'
 import type { LoteConsolidados, TipoDocumentoLote } from '@/lib/api/types-consolidado-lotes';
 import { consolidadoLotesClient } from '@/lib/api/consolidado-lotes-client';
 import { usePermissions } from '@/hooks/usePermissions';
+import { ENVIO_OT_MASIVO_PERMISSION, ENVIO_OT_MASIVO_RUTA } from '@/lib/tramites/envio-ot-masivo/permisos';
 import { useFamilyAccess } from '@/hooks/useFamilyAccess';
 import {
   ETIQUETA_CLIENTE_HIJO,
@@ -378,6 +379,11 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   // HU #13665 — Ver / Crear por familia: pestañas visibles y botón «Nuevo trámite».
   const familyAccess = useFamilyAccess();
   const puedeCrearAlguna = familyAccess.creatable.length > 0;
+  // HU #14910 — acción «Cambio masivo a entregado» (slug propio del claim `permissions`).
+  // El SuperAdmin pasa por bypass en el backend y su JWT no trae el slug (AC9).
+  const permisosCambioMasivo = usePermissions();
+  const puedeCambioMasivo =
+    permisosCambioMasivo.isSuperAdmin || permisosCambioMasivo.permissions.includes(ENVIO_OT_MASIVO_PERMISSION);
   const [items, setItems] = useState<InstanceSummary[]>([]);
   /** Conteo por estado del UNIVERSO filtrado — lo sirve el backend, no se deriva de `items`. */
   const [estadoCounts, setEstadoCounts] = useState<Record<string, number>>({});
@@ -1015,6 +1021,19 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
 
   // «Acciones ▾»: las masivas que crean o modifican, con los mismos permisos y `data-testid` que tenían como botones sueltos.
   const accionesItems: ActionsMenuItem[] = [
+    // HU #14910 — «Cambio masivo a entregado»: solo con el permiso del slug masivo (el SuperAdmin entra por bypass).
+    ...(puedeCambioMasivo
+      ? [
+          {
+            key: 'cambio-masivo-entregado',
+            label: 'Cambio masivo a entregado',
+            ariaLabel: 'Cambio masivo de trámites asignados a entregado',
+            icon: ICONO_ARCHIVO_SUBIR,
+            onSelect: () => router.push(ENVIO_OT_MASIVO_RUTA),
+            testId: 'tramites-cambio-masivo-entregado',
+          },
+        ]
+      : []),
     ...(onBulkUpload && puedeCrearAlguna
       ? [
           {
