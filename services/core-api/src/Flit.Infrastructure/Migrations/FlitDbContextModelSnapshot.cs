@@ -9247,6 +9247,201 @@ namespace Flit.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("Codigo")
+                        .HasColumnType("text")
+                        .HasColumnName("codigo");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Detalle")
+                        .HasColumnType("text")
+                        .HasColumnName("detalle");
+
+                    b.Property<int>("Linea")
+                        .HasColumnType("integer")
+                        .HasColumnName("linea");
+
+                    b.Property<Guid>("LoteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lote_id");
+
+                    b.Property<Guid>("ProcedureInstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_instance_id");
+
+                    b.Property<DateTimeOffset?>("ProcesadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("procesado_en");
+
+                    b.Property<string>("Radicado")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("radicado");
+
+                    b.Property<string>("Resultado")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("pendiente")
+                        .HasColumnName("resultado");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_envio_ot_masivo_items");
+
+                    b.HasIndex("ProcedureInstanceId")
+                        .HasDatabaseName("ix_envio_ot_masivo_items_procedure_instance");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_envio_ot_masivo_items_tenant")
+                        .HasFilter("tenant_id IS NOT NULL");
+
+                    b.HasIndex("LoteId", "Linea")
+                        .IsUnique()
+                        .HasDatabaseName("uq_envio_ot_masivo_items_lote_linea");
+
+                    b.HasIndex("LoteId", "Resultado")
+                        .HasDatabaseName("ix_envio_ot_masivo_items_lote_resultado");
+
+                    b.ToTable("envio_ot_masivo_items", "tramites", t =>
+                        {
+                            t.HasTrigger("tr_envio_ot_masivo_items_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoLote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("Clave")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("clave");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Destino")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("destino");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("en_cola")
+                        .HasColumnName("estado");
+
+                    b.Property<DateTimeOffset?>("FinishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("finished_at");
+
+                    b.Property<DateTimeOffset?>("LastProgressAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_progress_at");
+
+                    b.Property<int>("Listos")
+                        .HasColumnType("integer")
+                        .HasColumnName("listos");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("tramites")
+                        .HasColumnName("origen");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid?>("ScopeTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("scope_tenant_id");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("Total")
+                        .HasColumnType("integer")
+                        .HasColumnName("total");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_envio_ot_masivo_lotes");
+
+                    b.HasIndex("Clave")
+                        .IsUnique()
+                        .HasDatabaseName("uq_envio_ot_masivo_lotes_clave");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_envio_ot_masivo_lotes_created_by");
+
+                    b.HasIndex("ScopeTenantId")
+                        .HasDatabaseName("ix_envio_ot_masivo_lotes_scope_tenant")
+                        .HasFilter("scope_tenant_id IS NOT NULL");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("ix_envio_ot_masivo_lotes_tenant")
+                        .HasFilter("tenant_id IS NOT NULL");
+
+                    b.HasIndex("LastProgressAt", "CreatedAt")
+                        .HasDatabaseName("ix_envio_ot_masivo_lotes_cola")
+                        .HasFilter("estado IN ('en_cola', 'en_proceso')");
+
+                    b.ToTable("envio_ot_masivo_lotes", "tramites", t =>
+                        {
+                            t.HasTrigger("tr_envio_ot_masivo_lotes_audit");
+
+                            t.HasTrigger("tr_envio_ot_masivo_lotes_row_version");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.ExternalDataSource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14076,6 +14271,16 @@ namespace Flit.Infrastructure.Migrations
                     b.Navigation("ExternalDataSource");
                 });
 
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoItem", b =>
+                {
+                    b.HasOne("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoLote", null)
+                        .WithMany("Items")
+                        .HasForeignKey("LoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_envio_ot_masivo_items_lotes");
+                });
+
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.FieldApiBinding", b =>
                 {
                     b.HasOne("Flit.Tramites.Domain.Entities.ExternalDataSource", "ExternalDataSource")
@@ -14360,6 +14565,11 @@ namespace Flit.Infrastructure.Migrations
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.BulkTramites.BulkTramitesBatch", b =>
                 {
                     b.Navigation("Rows");
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoLote", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.Person", b =>
