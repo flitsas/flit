@@ -204,6 +204,9 @@ public interface IOtClientProcedureRepository
     /// o <see cref="PlateAssignmentFailure.PlateUpdateAlreadyUsed"/> según cuál de las dos condiciones
     /// falle. Registra un <c>ProcedureInstanceEvent</c> (placa anterior/nueva/usuario/fecha) — no hay
     /// transición de estado, así que no aplica <c>procedure_instance_status_history</c>.
+    /// <para>Bug #14904 — solo aplica a un trámite en <c>asignado</c> (<see cref="PlateAssignmentFailure.NotAssigned"/>
+    /// en otro estado) y sincroniza el inventario del OT: reserva la placa nueva (si está ocupada falla con
+    /// <see cref="PlateAssignmentFailure.PlateAlreadyAssigned"/> sin consumir la corrección) y libera la anterior.</para>
     /// </summary>
     Task<PlateAssignmentOutcome> UpdatePlateAsync(
         Guid otTenantId,
