@@ -10,7 +10,7 @@ public static class SeleccionCupoDepartamento
 {
     public const int CupoPorDefecto = 8;
 
-    public const int MaximoPorDepartamentoPorDefecto = 2;
+    public const int MaximoPorDepartamentoPorDefecto = 1;
 
     /// <summary>
     /// Tope de un departamento: la excepción de <paramref name="porDepartamento"/> o, sin ella, <paramref name="general"/>; siempre
