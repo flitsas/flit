@@ -77,6 +77,7 @@ const NOTAS_ERROR: Record<string, string> = {
   PROPIETARIO_NO_COINCIDE: "El propietario no coincide con el portal",
   PORTAL_RECHAZO: "El portal rechazó la placa",
   CAPTCHA_BLOQUEADO: "El portal bloqueó el ingreso",
+  SOLICITUD_INVALIDA: "El portal no aceptó los datos",
   NO_CONFIRMADO_TIEMPO: "El portal no respondió a tiempo",
 };
 

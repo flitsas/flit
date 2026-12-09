@@ -409,6 +409,7 @@ describe("GrillaSemaforos — fallos del proveedor: AUTENTICACION y LIMITE_PROVE
     ["PROPIETARIO_NO_COINCIDE", "El propietario no coincide con el portal"],
     ["PORTAL_RECHAZO", "El portal rechazó la placa"],
     ["CAPTCHA_BLOQUEADO", "El portal bloqueó el ingreso"],
+    ["SOLICITUD_INVALIDA", "El portal no aceptó los datos"],
     ["NO_CONFIRMADO_TIEMPO", "El portal no respondió a tiempo"],
   ])("la celda en ERROR %s dice «%s» bajo el chip y conserva «Reprocesar»", (tipo, nota) => {
     const g = grilla({ vehiculos: [vehiculo(2, [celda(2, "RUNT", "COMPLETADO"), celda(2, "SIMIT_PROPIETARIO", "ERROR", { tipo_error: tipo })])] });
