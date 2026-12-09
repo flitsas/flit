@@ -12,7 +12,9 @@ namespace Flit.Consultas.Api.Impuesto;
 /// resultado: viaja aparte como advertencia y el veredicto sale de <c>status</c>/<c>result.status</c> y las vigencias.
 /// En <c>failed</c>/<c>error</c>, el <c>error_code</c> decide el código: <c>invalid_params</c> → <c>SOLICITUD_INVALIDA</c>,
 /// <c>source_inactive</c> (la fuente se desactivó entre el POST y el worker) → <c>FUENTE_INACTIVA</c>,
-/// <c>department_unsupported</c> → <c>DEPARTAMENTO_NO_SOPORTADO</c>; cualquier otro → <c>NO_CONFIRMADO</c>.
+/// <c>department_unsupported</c> → <c>DEPARTAMENTO_NO_SOPORTADO</c>, <c>owner_validation_failed</c> →
+/// <c>PROPIETARIO_NO_COINCIDE</c>, <c>portal_rejected</c> → <c>PORTAL_RECHAZO</c>, <c>captcha_blocked</c> →
+/// <c>CAPTCHA_BLOQUEADO</c>; cualquier otro → <c>NO_CONFIRMADO</c>.
 /// </summary>
 internal static class InterpreteImpuesto
 {
@@ -84,6 +86,12 @@ internal static class InterpreteImpuesto
                 return Error("FUENTE_INACTIVA", advertencias);
             if (string.Equals(errorCode, "department_unsupported", StringComparison.OrdinalIgnoreCase))
                 return Error("DEPARTAMENTO_NO_SOPORTADO", advertencias);
+            if (string.Equals(errorCode, "owner_validation_failed", StringComparison.OrdinalIgnoreCase))
+                return Error("PROPIETARIO_NO_COINCIDE", advertencias);
+            if (string.Equals(errorCode, "portal_rejected", StringComparison.OrdinalIgnoreCase))
+                return Error("PORTAL_RECHAZO", advertencias);
+            if (string.Equals(errorCode, "captcha_blocked", StringComparison.OrdinalIgnoreCase))
+                return Error("CAPTCHA_BLOQUEADO", advertencias);
             return Error("NO_CONFIRMADO", advertencias);
         }
 

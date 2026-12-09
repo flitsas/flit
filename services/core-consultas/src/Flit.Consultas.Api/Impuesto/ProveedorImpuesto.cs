@@ -42,9 +42,24 @@ internal sealed partial class ProveedorImpuesto(
         "La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.";
 
     private const string MensajeFuenteInactiva =
-        "La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.";
+        "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.";
 
     private const string MensajeNoConfirmado = "El impuesto no quedó confirmado.";
+
+    /// <summary>
+    /// Mensaje propio de cada rechazo del scraper (ajuste 2026-12-09). La clave que no esté aquí ni en las de arriba conserva
+    /// <see cref="MensajeNoConfirmado"/>.
+    /// </summary>
+    private static readonly Dictionary<string, string> MensajesPorClave = new(StringComparer.Ordinal)
+    {
+        ["impuesto_propietario_no_coincide"] =
+            "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
+        ["impuesto_portal_rechazo"] = "El portal del departamento rechazó la consulta de esta placa.",
+        ["impuesto_captcha_bloqueado"] = "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.",
+        ["impuesto_no_confirmado_tiempo"] =
+            "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
+        ["impuesto_solicitud_invalida"] = "Los datos enviados para esta placa no son válidos.",
+    };
 
     private static readonly Regex ArchivoId = ArchivoIdRegex();
     private const string CodigoWebhookNoConfigurado = "webhook_not_configured";
@@ -454,7 +469,7 @@ internal sealed partial class ProveedorImpuesto(
         {
             ClaveDepartamentoNoSoportado => MensajeDepartamentoNoSoportado,
             ClaveFuenteInactiva => MensajeFuenteInactiva,
-            _ => MensajeNoConfirmado,
+            _ => MensajesPorClave.GetValueOrDefault(clave, MensajeNoConfirmado),
         }),
     };
 

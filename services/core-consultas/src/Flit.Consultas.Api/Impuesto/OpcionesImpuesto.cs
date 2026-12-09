@@ -29,7 +29,7 @@ internal sealed record ContactoImpuesto(
 
 /// <summary>
 /// Variables <c>IMPUESTO_API_*</c> y <c>Consultas:Identidad:Address</c>.
-/// <see cref="TimeoutSegundos"/> es el presupuesto total del sondeo (sigue &lt; 300).
+/// <see cref="TimeoutSegundos"/> es el presupuesto total del sondeo: 120 s por defecto, y la variable sigue &lt; 300.
 /// </summary>
 internal sealed record OpcionesImpuesto(
     Uri? BaseUrl,
@@ -44,7 +44,7 @@ internal sealed record OpcionesImpuesto(
     public const string VariableTimeout = "IMPUESTO_API_TIMEOUT_SECONDS";
     public const string ClaveIdentidadAddress = "Consultas:Identidad:Address";
     public const string ClavePresupuestoSimulado = "Consultas:Simulacion:ImpuestoPresupuestoSegundos";
-    public const int TimeoutPorDefecto = 280;
+    public const int TimeoutPorDefecto = 120;
     public const int TimeoutPeticionSegundos = 30;
     public const int PresupuestoSimuladoPorDefecto = 3;
 
