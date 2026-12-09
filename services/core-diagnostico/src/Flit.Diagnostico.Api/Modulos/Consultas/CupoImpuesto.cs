@@ -46,7 +46,8 @@ internal sealed record CandidataCupoImpuesto(Guid Id, Guid TenantId, string Depa
 /// <summary>
 /// Cupo del impuesto de lote hacia el scraper (no el Express). Una celda en vuelo es <c>EN_CURSO</c> con trabajo publicado.
 /// El candado es de transacción: dos réplicas no admiten la misma ráfaga. El broker solo recibe las admitidas, así la marca
-/// de agua FIFO del reconciliador sigue valiendo para lo que de verdad está en la cola.
+/// de agua FIFO del reconciliador sigue valiendo para lo que de verdad está en la cola. El departamento se compara recortado
+/// (<c>btrim</c> en SQL), igual que las claves de <see cref="OpcionesCupoImpuesto.PorDepartamento"/>.
 /// </summary>
 internal sealed partial class CupoImpuesto(
     DiagnosticoDb db, IOptions<OpcionesCupoImpuesto> opciones, IServiceScopeFactory scopes, TimeProvider reloj, ILogger<CupoImpuesto> log)
@@ -55,13 +56,18 @@ internal sealed partial class CupoImpuesto(
     private static readonly string EnCurso = CodigosDeEnum.Codigo(EstadoCelda.EnCurso);
     private static readonly string Pendiente = CodigosDeEnum.Codigo(EstadoCelda.Pendiente);
 
-    /// <summary>Verdadero si <paramref name="departamento"/> todavía cabe en el cupo. Exige la transacción de quien publica.</summary>
+    /// <summary>
+    /// Verdadero si <paramref name="departamento"/> todavía cabe en el cupo. Exige la transacción de quien publica, como
+    /// <see cref="AdmitirEnEmpresaAsync"/>: el candado se suelta con ella, así dos réplicas no pasan el tope a la vez.
+    /// </summary>
     public async Task<bool> CabeAsync(string? departamento, Guid exceptoCelda, CancellationToken ct)
     {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El cupo del impuesto se consulta en la transacción de quien publica la celda.");
         if (string.IsNullOrWhiteSpace(departamento))
             return true;
-        if (db.Database.CurrentTransaction is not null)
-            await TomarCandadoAsync(db, ct).ConfigureAwait(false);
+        departamento = departamento.Trim();
+        await TomarCandadoAsync(db, ct).ConfigureAwait(false);
         var (delDepto, total) = await ContarAsync(db, departamento, exceptoCelda, ct).ConfigureAwait(false);
         var o = opciones.Value;
         return delDepto < o.TopePara(departamento) && total < Math.Max(1, o.Cupo);
@@ -164,7 +170,7 @@ internal sealed partial class CupoImpuesto(
     {
         var fila = await db.Database.SqlQuery<Conteo>($"""
             SELECT
-                count(*) FILTER (WHERE v.departamento_codigo = {departamento} AND c.id <> {exceptoCelda})::int AS del_departamento,
+                count(*) FILTER (WHERE btrim(v.departamento_codigo) = {departamento} AND c.id <> {exceptoCelda})::int AS del_departamento,
                 count(*)::int AS total
             FROM diagnostico.consultas c
             JOIN diagnostico.diagnosticos d ON d.tenant_id = c.tenant_id AND d.id = c.diagnostico_id
@@ -180,7 +186,7 @@ internal sealed partial class CupoImpuesto(
     private static async Task<Dictionary<string, int>> EnVueloAsync(DiagnosticoDb db, CancellationToken ct)
     {
         var filas = await db.Database.SqlQuery<CuentaDepartamento>($"""
-            SELECT v.departamento_codigo AS departamento, count(*)::int AS cantidad
+            SELECT btrim(v.departamento_codigo) AS departamento, count(*)::int AS cantidad
             FROM diagnostico.consultas c
             JOIN diagnostico.diagnosticos d ON d.tenant_id = c.tenant_id AND d.id = c.diagnostico_id
             JOIN diagnostico.vehiculos v ON v.tenant_id = c.tenant_id AND v.id = c.vehiculo_id
@@ -190,7 +196,7 @@ internal sealed partial class CupoImpuesto(
               AND d.es_express = false
               AND v.departamento_codigo IS NOT NULL
               AND btrim(v.departamento_codigo) <> ''
-            GROUP BY v.departamento_codigo
+            GROUP BY btrim(v.departamento_codigo)
             """).ToListAsync(ct).ConfigureAwait(false);
         return filas.ToDictionary(f => f.Departamento, f => f.Cantidad, StringComparer.Ordinal);
     }
@@ -205,8 +211,8 @@ internal sealed partial class CupoImpuesto(
         var filas = await consulta.Database.SqlQuery<FilaCandidata>($"""
             SELECT id, tenant_id, departamento, disponible_desde
             FROM (
-                SELECT c.id, c.tenant_id, v.departamento_codigo AS departamento, c.disponible_desde,
-                       row_number() OVER (PARTITION BY v.departamento_codigo ORDER BY c.disponible_desde, c.id) AS n
+                SELECT c.id, c.tenant_id, btrim(v.departamento_codigo) AS departamento, c.disponible_desde,
+                       row_number() OVER (PARTITION BY btrim(v.departamento_codigo) ORDER BY c.disponible_desde, c.id) AS n
                 FROM diagnostico.consultas c
                 JOIN diagnostico.diagnosticos d ON d.tenant_id = c.tenant_id AND d.id = c.diagnostico_id
                 JOIN diagnostico.vehiculos v ON v.tenant_id = c.tenant_id AND v.id = c.vehiculo_id

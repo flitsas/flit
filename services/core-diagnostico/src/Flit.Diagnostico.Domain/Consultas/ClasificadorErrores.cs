@@ -16,7 +16,8 @@ public enum ClaseError
 /// transitorios, igual que los del impuesto que se resuelven solos (ajuste 2026-12-09): <c>NO_CONFIRMADO_TIEMPO</c> (el portal no
 /// terminó dentro del presupuesto), <c>FUENTE_INACTIVA</c> (el proveedor deshabilitó el departamento por un rato) y
 /// <c>CAPTCHA_BLOQUEADO</c>. <c>RESPUESTA_INVALIDA</c>, <c>AUTENTICACION</c>, <c>ESTADO_NO_OK</c> y <c>NO_CONECTADO</c> son
-/// definitivos, igual que <c>NO_CONFIRMADO</c>, <c>PROPIETARIO_NO_COINCIDE</c> (hay que corregir los datos) y <c>PORTAL_RECHAZO</c>.
+/// definitivos, igual que <c>NO_CONFIRMADO</c>, <c>PROPIETARIO_NO_COINCIDE</c> (hay que corregir los datos), <c>PORTAL_RECHAZO</c> y
+/// <c>SOLICITUD_INVALIDA</c> (los datos enviados para la placa no son válidos; revisión 2026-12-09).
 /// Todo lo demás (un código que no está en la
 /// tabla, <c>BLOQUEADA_POR_RUNT</c>, un fallo sin código) es definitivo: no se gasta consumo en lo que no se sabe si se resuelve
 /// solo. Regla pura, sin estado.
@@ -39,7 +40,7 @@ public static class ClasificadorErrores
         "NO_CONFIRMADO", "MODELO_NO_ACEPTADO", "DOCUMENTO_NO_COINCIDE", "DOCUMENTO_NO_HOMOLOGADO",
         "VEHICULO_NO_ENCONTRADO", "VEHICULO_NO_CONSULTABLE", "REQUIERE_ACTUALIZACION",
         "SIN_PLACA", "SIN_DOCUMENTO", "SIN_MODELO", "ORGANISMO_INCOMPLETO", "SIN_NOMBRE_PROPIETARIO",
-        "CREDENCIAL_NO_CONFIGURADA", "PROPIETARIO_NO_COINCIDE", "PORTAL_RECHAZO",
+        "CREDENCIAL_NO_CONFIGURADA", "PROPIETARIO_NO_COINCIDE", "PORTAL_RECHAZO", "SOLICITUD_INVALIDA",
     };
 
     /// <summary>Todos los códigos de la tabla (transitorios y definitivos), para que cada uno tenga su rótulo de negocio.</summary>

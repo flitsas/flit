@@ -160,9 +160,23 @@ internal sealed partial class ConsumidorResultados(
         }
 
         await publicador.CerrarAsync(celda, resultado, intentos, versionTablero: null, ct).ConfigureAwait(false);
-        if (celda.Fuente is Fuente.ImpuestoDepartamental or Fuente.Runt)
+        // El impuesto que cierra libera su lugar. La RUNT solo toma el candado global del cupo si su vehículo dejó un impuesto
+        // esperando turno (liberado sin cupo): las demás RUNT no tienen nada que admitir (revisión 2026-12-09, menor d).
+        if (celda.Fuente == Fuente.ImpuestoDepartamental
+            || (celda.Fuente == Fuente.Runt && await ImpuestoEsperaCupoAsync(celda.VehiculoId, ct).ConfigureAwait(false)))
             await cupo.AdmitirEnEmpresaAsync(publicador, ct).ConfigureAwait(false);
         Cerrada(log, celda.Id, celda.Fuente, celda.Estado, resultado.TipoError ?? "-");
+    }
+
+    /// <summary>
+    /// Verdadero si el impuesto del vehículo quedó PENDIENTE sin trabajo tras el cierre de su RUNT. La consulta con seguimiento
+    /// devuelve la instancia ya cargada (con lo que el cierre le dejó en memoria, aún sin guardar), no la fila de la base.
+    /// </summary>
+    private async Task<bool> ImpuestoEsperaCupoAsync(Guid vehiculoId, CancellationToken ct)
+    {
+        var impuesto = await db.Set<CeldaConsulta>()
+            .FirstOrDefaultAsync(c => c.VehiculoId == vehiculoId && c.Fuente == Fuente.ImpuestoDepartamental, ct).ConfigureAwait(false);
+        return impuesto is { Estado: EstadoCelda.Pendiente, TrabajoId: null };
     }
 
     [LoggerMessage(EventId = 137277, Level = LogLevel.Information,
