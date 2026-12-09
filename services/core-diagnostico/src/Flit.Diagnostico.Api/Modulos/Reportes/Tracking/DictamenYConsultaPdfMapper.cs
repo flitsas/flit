@@ -118,6 +118,8 @@ internal static class AuditoriaConsultaPdfMapper
         ["AUTENTICACION"] = "La fuente rechazó el acceso de FLIT.",
         ["LIMITE_PROVEEDOR"] = "La fuente limitó las consultas por ahora.",
         ["NO_CONECTADO"] = "Esta fuente no está disponible.",
+        ["FUENTE_INACTIVA"] =
+            "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.",
     };
 
     internal const string ErrorGenerico = "La fuente respondió con un error.";
