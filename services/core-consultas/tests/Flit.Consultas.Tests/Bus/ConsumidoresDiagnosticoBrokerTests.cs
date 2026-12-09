@@ -77,7 +77,8 @@ public sealed class AnfitrionBroker : AnfitrionBus
         {
             await base.InitializeAsync();
             await App.StartAsync();
-            await EsperarAsync(async () => (await ColaAsync(TrabajoConsultaDiagnostico.ColaLote)) && await ColaAsync(TrabajoConsultaDiagnostico.ColaExpress), "las colas del consumidor");
+            await EsperarAsync(async () => (await ColaAsync(TrabajoConsultaDiagnostico.ColaLote)) && await ColaAsync(TrabajoConsultaDiagnostico.ColaExpress)
+                && await ColaAsync(TrabajoConsultaDiagnostico.ColaRunt), "las colas del consumidor");
         }
         catch
         {
@@ -190,6 +191,22 @@ public sealed class ConsumidoresDiagnosticoBrokerTests(AnfitrionBroker broker) :
 
         (await broker.BindingsAsync(TrabajoConsultaDiagnostico.ColaLote)).Should().Equal("consultas.diagnostico.*");
         (await broker.BindingsAsync(TrabajoConsultaDiagnostico.ColaExpress)).Should().Equal("consultas.diagnostico-express.*");
+        (await broker.BindingsAsync(TrabajoConsultaDiagnostico.ColaRunt)).Should().Equal("consultas.diagnostico-runt.*");
+    }
+
+    // Enmienda Q-RUNT (ADR-0075): el RUNT de vehículo del lote llega con su llave propia y lo atiende ConsumidorTrabajosRunt.
+    [Fact]
+    public async Task Q_RUNT_un_trabajo_RUNT_del_lote_se_atiende_por_su_cola_propia_y_deja_su_resultado()
+    {
+        Assert.SkipWhen(broker.SkipReason is not null, broker.SkipReason ?? string.Empty);
+        var empresa = Guid.NewGuid();
+        var trabajo = AnfitrionBus.Trabajo(empresa, FuentesBus.Runt, RpcConsultas.PorPlaca, new ConsultarPorPlacaRequest { Placa = "TST002" }, producer: broker.Productor);
+        var sobre = trabajo with { Type = TrabajoConsultaDiagnostico.PrefijoRunt + "." + FuentesBus.Runt };
+
+        await broker.PublicarAsync(sobre, broker.Productor, broker.Clave);
+
+        await AnfitrionBroker.EsperarAsync(async () => (await broker.ResultadosAsync(sobre)).Count == 1, "el resultado del trabajo RUNT");
+        (await broker.ResultadosAsync(sobre)).Single().DataAs<ResultadoConsultaDiagnostico>().Estado.Should().Be("OK");
     }
 
     [Theory]

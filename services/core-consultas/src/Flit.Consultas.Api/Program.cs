@@ -99,6 +99,11 @@ public static class Program
         builder.Services.AddFlitConsumer<ConsultasDb, Bus.ConsumidorTrabajosImpuestoExpress, Bus.TrabajoConsultaDiagnostico>(
             builder.Configuration, Bus.TrabajoConsultaDiagnostico.ColaImpuestoExpress, ServicioSettings.Codigo, [Bus.TrabajoConsultaDiagnostico.PatronImpuesto(esExpress: true)],
             o => consumidores.ImpuestoExpress.Aplicar(o, consumidores.ProductoresPermitidos));
+        // Enmienda Q-RUNT (ADR-0075): el RUNT de vehículo de los lotes en su cola, para que el limitador de Intempo no retenga los
+        // espacios del Lote. El consumidor Lote sigue atendiendo los RUNT que quedaron en consultas.diagnostico.
+        builder.Services.AddFlitConsumer<ConsultasDb, Bus.ConsumidorTrabajosRunt, Bus.TrabajoConsultaDiagnostico>(
+            builder.Configuration, Bus.TrabajoConsultaDiagnostico.ColaRunt, ServicioSettings.Codigo, [Bus.TrabajoConsultaDiagnostico.PatronRunt()],
+            o => consumidores.Runt.Aplicar(o, consumidores.ProductoresPermitidos));
 
         // HU #13520: fuentes de Gestión de Comparendos (separadas de ConsultarMultas). Verifik SIMIT con las mismas
         // credenciales de Trámites; el simulado solo en DEV (Development o Consultations:ComparendosSimulados=true).
