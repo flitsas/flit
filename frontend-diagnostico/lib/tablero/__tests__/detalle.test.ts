@@ -193,6 +193,7 @@ describe("detalle — impuesto contra la fuente real: dato parcial, advertencias
     ["PROPIETARIO_NO_COINCIDE", "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario."],
     ["PORTAL_RECHAZO", "El portal del departamento rechazó la consulta de esta placa."],
     ["CAPTCHA_BLOQUEADO", "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito."],
+    ["SOLICITUD_INVALIDA", "Los datos enviados para esta placa no son válidos."],
     ["NO_CONFIRMADO_TIEMPO", "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito."],
     ["FUENTE_INACTIVA", "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde."],
   ])("%s (error del portal del impuesto) tiene su texto exacto", (codigo, texto) => {
