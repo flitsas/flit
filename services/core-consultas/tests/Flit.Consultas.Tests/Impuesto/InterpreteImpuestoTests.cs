@@ -35,6 +35,10 @@ public sealed class InterpreteImpuestoTests
     [InlineData("SOURCE_INACTIVE", "FUENTE_INACTIVA")]
     [InlineData("department_unsupported", "DEPARTAMENTO_NO_SOPORTADO")]
     [InlineData("portal_unavailable", "NO_CONFIRMADO")]
+    [InlineData("owner_validation_failed", "PROPIETARIO_NO_COINCIDE")]
+    [InlineData("portal_rejected", "PORTAL_RECHAZO")]
+    [InlineData("captcha_blocked", "CAPTCHA_BLOQUEADO")]
+    [InlineData("invalid_params", "SOLICITUD_INVALIDA")]
     public void Un_failed_asincrono_traduce_su_error_code(string codigo, string esperado)
     {
         var v = InterpreteImpuesto.Interpretar("{\"status\":\"failed\",\"error_code\":\"" + codigo + "\",\"result\":null}");

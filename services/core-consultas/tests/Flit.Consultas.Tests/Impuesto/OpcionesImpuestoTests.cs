@@ -37,6 +37,24 @@ public sealed class OpcionesImpuestoTests
         opciones.TieneRuta.Should().BeFalse();
     }
 
+    // Ajuste 2026-12-09 — el presupuesto de espera por defecto es 120 s; IMPUESTO_API_TIMEOUT_SECONDS sigue mandando y debe
+    // quedar por debajo de 300.
+    [Fact]
+    public void Sin_variable_el_presupuesto_de_espera_es_120_segundos()
+    {
+        OpcionesImpuesto.TimeoutPorDefecto.Should().Be(120);
+        OpcionesImpuesto.Desde(Config()).TimeoutSegundos.Should().Be(120);
+        OpcionesImpuesto.Desde(Config((OpcionesImpuesto.VariableTimeout, "no-numero"))).TimeoutSegundos.Should().Be(120);
+    }
+
+    [Fact]
+    public void La_variable_de_timeout_manda_y_no_puede_llegar_a_300()
+    {
+        OpcionesImpuesto.Desde(Config((OpcionesImpuesto.VariableTimeout, "200"))).TimeoutSegundos.Should().Be(200);
+        var act = () => OpcionesImpuesto.Desde(Config((OpcionesImpuesto.VariableTimeout, "300")));
+        act.Should().Throw<InvalidOperationException>().WithMessage("*300*");
+    }
+
     private static IConfiguration Config(params (string Clave, string Valor)[] pares)
     {
         var datos = pares.ToDictionary(p => p.Clave, p => (string?)p.Valor);
