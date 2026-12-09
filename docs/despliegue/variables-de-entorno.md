@@ -163,8 +163,8 @@ El secreto `diagnostico_dp_pfx` se monta en `/run/secrets/diagnostico_dp_pfx`. `
 QA y PDN nunca la encienden.
 
 **Tope de impuestos en vuelo por departamento** (solo en el código y `appsettings.json`, sin variable en el compose):
-`Diagnostico__Consultas__CupoImpuesto__Cupo` (8), `__MaxPorDepartamento` (2) y `__PorDepartamento__<código DANE>`
-(p. ej. `__PorDepartamento__11=4` para Bogotá, `__05=3` para Antioquia). Los topes son por servicio: Diagnóstico e
+`Diagnostico__Consultas__CupoImpuesto__Cupo` (8), `__MaxPorDepartamento` (1) y `__PorDepartamento__<código DANE>`
+(`appsettings.json` trae solo `__PorDepartamento__11=4`, Bogotá). Los topes son por servicio: Diagnóstico e
 Impuestos se suman frente al mismo scraper.
 
 ### 2.2 frontend-diagnostico (perfil `diagnostico`)
