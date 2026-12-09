@@ -81,7 +81,7 @@ export function BarraSeleccionLote({
       >
         {permiteSeleccionarTodos ? (
           <label
-            className={`inline-flex items-center gap-2 font-semibold text-foreground ${
+            className={`inline-flex min-h-[1.5rem] items-center gap-2 font-semibold text-foreground ${
               lleno ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'
             }`}
           >
@@ -92,7 +92,7 @@ export function BarraSeleccionLote({
               checked={lleno && estadoCabecera === 'todo'}
               aria-checked={parcial ? 'mixed' : lleno && estadoCabecera === 'todo'}
               onChange={onAlternarTodos}
-              className="h-4 w-4 shrink-0 cursor-pointer accent-flit-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1 disabled:cursor-not-allowed"
+              className="h-4 w-4 max-lg:h-6 max-lg:w-6 shrink-0 cursor-pointer accent-flit-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1 disabled:cursor-not-allowed"
             />
             Seleccionar todos (del filtro)
           </label>
@@ -168,7 +168,7 @@ export function CasillaFilaLote({
         onChange={onAlternar}
         aria-label={ariaLabel ?? `Seleccionar el trámite ${radicado} para la descarga masiva`}
         title={title}
-        className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-flit-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1"
+        className="h-3.5 w-3.5 max-lg:h-6 max-lg:w-6 shrink-0 cursor-pointer accent-flit-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1"
       />
     </span>
   );

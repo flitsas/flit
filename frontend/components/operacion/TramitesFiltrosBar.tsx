@@ -434,7 +434,7 @@ function FiltroEspecificoPopover({
                         type="button"
                         onClick={() => quitar(c.fieldId)}
                         aria-label={`Quitar filtro ${c.fieldId}`}
-                        className="rounded-full px-1.5 text-sm leading-none opacity-60 hover:opacity-100"
+                        className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-sm leading-none opacity-60 hover:opacity-100"
                       >
                         ×
                       </button>
@@ -585,8 +585,8 @@ export function TramitesFiltrosBar({
   const ayudaId = useId();
   return (
     <>
-      {/* Búsqueda: w-64 en móvil, w-80 desde sm y w-96 desde xl para que el ejemplo se lea completo; icono marca — spec flit-tramites-chrome. */}
-      <div className="relative w-64 shrink-0 sm:w-80 xl:w-96">
+      {/* Búsqueda: a lo ancho en celular (épica #14416); w-80 desde sm y w-96 desde xl (kit). */}
+      <div className="relative w-full sm:w-80 sm:shrink-0 xl:w-96">
         <Icono nombre="buscar" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-flit-brand" />
         <input
           type="search"
@@ -704,7 +704,7 @@ export function FiltrosChipsTira({ periodo, onQuitarPeriodo, chips, onQuitarChip
             type="button"
             onClick={onQuitarPeriodo}
             aria-label="Quitar filtro de periodo"
-            className="rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
             <Icono nombre="cerrar" className="h-3 w-3" />
           </button>
@@ -720,7 +720,7 @@ export function FiltrosChipsTira({ periodo, onQuitarPeriodo, chips, onQuitarChip
             type="button"
             onClick={() => onQuitarChip(chip.key)}
             aria-label={`Quitar filtro ${chip.label}`}
-            className="rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded-full transition hover:opacity-70 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
             <Icono nombre="cerrar" className="h-3 w-3" />
           </button>
@@ -730,7 +730,7 @@ export function FiltrosChipsTira({ periodo, onQuitarPeriodo, chips, onQuitarChip
         <button
           type="button"
           onClick={onLimpiarTodo}
-          className="rounded-full px-2 py-1 text-xs font-semibold text-muted-foreground underline-offset-2 transition hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+          className="min-h-6 rounded-full px-2 py-1 text-xs font-semibold text-muted-foreground underline-offset-2 transition hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
         >
           Limpiar todo
         </button>
