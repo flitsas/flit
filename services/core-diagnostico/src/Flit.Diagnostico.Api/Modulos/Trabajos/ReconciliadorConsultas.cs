@@ -73,7 +73,8 @@ internal sealed partial class ReconciliadorConsultas(
         var umbrales = new UmbralesHuerfanas(
             ahora - o.Margen, ahora - o.TtlTrabajo - o.Margen,
             pulso.UltimoAtendido(ColaPulso.Lote) - o.ToleranciaOrden, pulso.UltimoAtendido(ColaPulso.Express) - o.ToleranciaOrden,
-            pulso.UltimoAtendido(ColaPulso.Impuesto) - o.ToleranciaOrden, pulso.UltimoAtendido(ColaPulso.ImpuestoExpress) - o.ToleranciaOrden);
+            pulso.UltimoAtendido(ColaPulso.Impuesto) - o.ToleranciaOrden, pulso.UltimoAtendido(ColaPulso.ImpuestoExpress) - o.ToleranciaOrden,
+            pulso.UltimoAtendido(ColaPulso.Runt) - o.ToleranciaOrden);
         IReadOnlyList<CeldaHuerfana> huerfanas;
         await using (var scope = scopes.CreateAsyncScope())
             huerfanas = await scope.ServiceProvider.GetRequiredService<ColaConsultas>().BuscarHuerfanasAsync(umbrales, ahora, o.Maximo, ct).ConfigureAwait(false);
@@ -180,8 +181,8 @@ internal sealed partial class ReconciliadorConsultas(
         }
 
         // Dec. 6: perdida solo si su cola ya devolvió trabajos publicados después del suyo (más allá de la tolerancia).
-        // La misma marca con que BuscarHuerfanasAsync la seleccionó: el impuesto tiene su propia cola.
-        if (umbrales.De(esExpress, celda.Fuente == Fuente.ImpuestoDepartamental) is not { } perdidas || celda.DisponibleDesde >= perdidas)
+        // La misma marca con que BuscarHuerfanasAsync la seleccionó: el impuesto y el RUNT de lote (Q-RUNT) tienen su propia cola.
+        if (umbrales.De(PulsoConsultas.ColaDe(celda.Fuente, esExpress)) is not { } perdidas || celda.DisponibleDesde >= perdidas)
             return Accion.Ninguna;
         if (!vivo)
         {

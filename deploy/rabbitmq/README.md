@@ -133,6 +133,7 @@ van en `definitions.json` con los **mismos argumentos** que declara el SDK: ning
 | `consultas.diagnostico-express` | core-consultas | `consultas.diagnostico-express.*` |
 | `consultas.diagnostico-impuesto` | core-consultas | `consultas.diagnostico-impuesto.*` |
 | `consultas.diagnostico-impuesto-express` | core-consultas | `consultas.diagnostico-impuesto-express.*` |
+| `consultas.diagnostico-runt` | core-consultas | `consultas.diagnostico-runt.*` |
 | `diagnostico.consultas-resultados` | core-diagnostico | `consultas.resultado.diagnostico` |
 
 Impuestos (HU #14694): `flit.impuestos` va en los exchanges porque core-api y core-identity lo comprueban en modo
@@ -147,8 +148,17 @@ llevan identificadores (sin PII), así que no entran en `dlq-7d` ni tienen polí
 | `impuestos.liquidaciones` | core-impuestos | `impuestos.liquidacion.solicitada` |
 | `impuestos.recibos` | core-impuestos | `impuestos.recibos.descargar` |
 
+**RUNT de los lotes (enmienda Q-RUNT de ADR-0075).** `consultas.diagnostico-runt` recibe el RUNT de vehículo de los
+lotes (`consultas.diagnostico-runt.runt`), para que la espera del limitador de Intempo no ocupe los espacios de
+`consultas.diagnostico`. Lleva placa o VIN, igual que antes en la cola del lote: su política `ttl-consultas-diagnostico-runt`
+pone 24 h con DLX a su `.dlq`, y esa `.dlq` entra en `dlq-7d`. **Antes de desplegar** core-diagnostico con este cambio,
+recargar las definiciones en cada ambiente (el broker solo las lee al arrancar):
+`docker compose -f docker-compose.prod.yml exec rabbitmq rabbitmqctl import_definitions /etc/rabbitmq/definitions.json`.
+Orden: definiciones, core-consultas, core-diagnostico. Si Diagnóstico publica antes de que exista la cola, el broker
+descarta el trabajo y la celda solo cierra al vencer el TTL del reconciliador (24 h).
+
 **Retención (U1 de ADR-0075, Ley 1581).** La política `dlq-7d` (prioridad 10) pone `message-ttl` de 7 días
-(604800000 ms) en las `.dlq` de esas tres colas, que llevan placa, VIN y documentos en claro. RabbitMQ aplica **una
+(604800000 ms) en las `.dlq` de las colas de la tabla anterior, que llevan placa, VIN y documentos en claro. RabbitMQ aplica **una
 sola** política por cola, la de mayor prioridad: una política nueva cuyo patrón alcance estas `.dlq` tiene que repetir
 el `message-ttl` o tener menor prioridad. Comprobar:
 `rabbitmqctl list_queues -p flit name policy effective_policy_definition | grep dlq`.
