@@ -104,6 +104,17 @@ DA-7=b queda así: «La dirección, el correo y los teléfonos del propietario s
 - **Temporalidad: pendiente.** La conservación indefinida **no es una política**. El PO y Security deben fijar el plazo y la finalidad en el gate G-12. Mientras no la fijen, esta decisión no pasa de DEV.
 - **Seguridad:** cifrado en reposo con el Data Protection del servicio (llaves en `impuestos.data_protection_keys`, protegidas con certificado fuera de la base y del repo). Sin exposición por API, exportes ni logs. El acceso queda solo en el proceso del servicio.
 
+## Condiciones de Seguridad para QA y PDN (revisión del 2026-12-09)
+
+Veredicto del security-agent: PASS condicionado. Sin bloqueantes para DEV. Antes de QA o PDN:
+
+1. **Temporalidad (G-12).** El PO, Security y el área legal fijan plazo y finalidad de la retención, incluidos los respaldos de la base. Hasta entonces la migración R4 no pasa de DEV.
+2. **Derechos del titular (arts. 8 lit. e, 14 y 15).** Falta un procedimiento para consultar y suprimir las consultas guardadas de un titular: borrado físico por compañía y placa, o por documento. Si se espera volumen, una columna con el HMAC del documento (llave del servicio, no reversible) permite localizarlas sin descifrar todo. Se define quién lo ejecuta y cómo queda la evidencia.
+3. **Finalidad y minimización.** G-12 decide si, pasado el día de reuso, se eliminan los campos de contacto (correo, teléfono y dirección). La finalidad «proyección futura» queda inactiva hasta que exista su HU y su base contractual.
+4. **gitleaks** corre limpio en CI.
+
+Endurecimientos opcionales, que no bloquean: FK compuesto `(tenant_id, consulta_runt_id) → (tenant_id, id)`; trigger que rechace UPDATE en `consultas_runt` (el DELETE se permite para la purga y la supresión); y, en el runbook de rotación del certificado de Data Protection, conservar el certificado anterior para descifrar (`UnprotectKeysWithAnyCertificate`). Si no se conserva, las consultas guardadas quedan ilegibles.
+
 ## Consecuencias
 
 ### Lo que se gana
