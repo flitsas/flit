@@ -11,6 +11,8 @@
 HU #14087 AC8): la vuelta deja de ir minimizada (U1 = b en la vuelta y C3) y lleva el `*Response` completo, con datos
 personales; core-diagnostico lo guarda cifrado aparte de `payload`. La ida no cambia, salvo la enmienda C3 de abajo
 (el impuesto envía el nombre del propietario).
+**Enmienda Q-RUNT** (Propuesto, 2026-12-09): el RUNT de vehículo de los lotes sale de `consultas.diagnostico` a la cola
+propia `consultas.diagnostico-runt`, con su consumidor y su marca de agua. Ver «Enmienda Q-RUNT» más abajo.
 **Diseño**: `docs/diagnosticos/diseno-consultas-por-rabbitmq.md` (revisión 5)
 **Estado de la implementación**: implementado en `feature/AB-12881-diagnostico-d0-d2` (`3dbb299e7..63e0fe89c`, 37 commits, sin push), pendiente de PR, de la re-revisión del security-agent y de la revisión del LT.
 
@@ -326,6 +328,160 @@ cada alta de usuario del broker y al menos cada 6 meses.
   `fuentes_disponibles`. A ratificar con el LT.
 - **Despliegue.** La tanda A de diagnóstico no se despliega sin la B. Checklist completo en el diseño, §13.
 - **Sin cambios.** La cola del ZIP de evidencias.
+
+## Enmienda Q-RUNT (Propuesto, 2026-12-09): cola propia para el RUNT de los lotes
+
+**Status**: Propuesto. La acepta el Líder Técnico (regla FLIT 15); esta enmienda no pasa el ADR a Aceptado.
+**Trabajo**: ajuste sin work item todavía (registro diferido, rama `feature/ajuste-avisos-detalle-impuesto`).
+**Sigue el patrón de** la enmienda C3 (colas propias del impuesto).
+
+### Contexto
+
+El 2026-12-09 se corrió un lote de 1000 placas en la suite local con proveedores reales. Pasó esto:
+
+- Desde HU #14752, `LimitadorIntempo` (`services/core-consultas/src/Flit.Consultas.Api/RuntIntempo/LimitadorIntempo.cs`)
+  deja una sola petición en curso hacia Intempo y como máximo 4 por segundo, por instancia.
+- Los trabajos `consultas.diagnostico.runt` comparten la cola `consultas.diagnostico` con el resto de las fuentes del
+  lote (SIMIT, RUES, avalúo, RUNT persona). Esa cola tiene un solo consumidor, con concurrencia 8 y prefetch 16.
+- Los 8 espacios del consumidor quedaron ocupados por trabajos RUNT esperando su turno en el limitador. Con 996
+  mensajes en cola, el AVALUO esperó unos 5 minutos detrás de todo el RUNT, aunque su proveedor estaba libre.
+
+El problema no es la velocidad del RUNT. Ese ritmo lo fija Intempo y esta enmienda no lo cambia. El problema es que una
+fuente con tope externo bloquea a las que no lo tienen. El contrato ya lo preveía: «la fuente va en la llave de ruteo
+para poder aislar una fuente lenta en su propia cola sin cambiar el contrato» (AsyncAPI, canal
+`consultas.diagnostico.{fuente}`).
+
+### Alternativas consideradas
+
+#### Opción 1: cola propia para el RUNT de vehículo de los lotes (elegida)
+
+Los trabajos de lote cuya fuente del bus es `runt` usan la llave `consultas.diagnostico-runt.runt` y van a la cola
+`consultas.diagnostico-runt`. Esa cola tiene su propio consumidor en core-consultas (concurrencia 2, prefetch 4). El
+Express no cambia.
+
+- **Pros.**
+  - Aísla justo la fuente que limita `LimitadorIntempo`. Las demás vuelven a usar los 8 espacios del Lote.
+  - Copia el patrón de C3: constantes, binding, `ttl-*`, `dlq-7d`, un `ColaPulso` y un consumidor por tipo. No hay
+    mecanismo nuevo.
+  - El sobre y el contrato v1 no cambian. Solo aparece un canal con otra llave, como pasó con el impuesto.
+  - La concurrencia baja a 2, lo que el limitador deja aprovechar. Los mensajes que esperan quedan en el broker, a la
+    vista en `list_queues` y bajo el TTL de 24 h, en vez de ocupar conexiones de base.
+  - El RUNT del Express espera detrás de 2 trabajos de lote en el limitador, no de 8.
+- **Contras.**
+  - Suma una cola, un consumidor, dos políticas y una marca de agua. Los tests de topología cambian en los dos
+    servicios.
+  - El despliegue tiene orden: la cola y sus políticas deben existir antes de que Diagnóstico publique en ella.
+  - Mientras se drenan los RUNT que ya estaban en `consultas.diagnostico`, una misma cola lógica está en dos colas
+    físicas. Eso rompe por un rato la premisa FIFO de la marca de agua (Dec. 6). Ver Consecuencias.
+  - No acelera las celdas que esperan al RUNT (las diferidas de persona): siguen el ritmo de Intempo.
+- **Esfuerzo**: S/M (unas 10 piezas de código, todas siguiendo C3, más tests de topología).
+- **Riesgos.** El principal es la marca de agua sin cola propia (ver «Cambio obligatorio en Diagnóstico»). Si el RUNT
+  de lote siguiera contando en la marca `Lote`, el avalúo y el SIMIT, que son rápidos, la adelantarían. El
+  reconciliador declararía perdidos los RUNT que solo esperan su turno, los republicaría y duplicaría llamadas a
+  Intempo, justo la fuente que menos capacidad tiene.
+
+#### Opción 2: cola propia solo para el AVALUO (descartada)
+
+Se saca el avalúo de `consultas.diagnostico` y el RUNT se queda en el Lote.
+
+- **Pros.** Resuelve el síntoma medido, que era el avalúo detrás del RUNT. Cambia lo mismo que la opción 1.
+- **Contras.**
+  - Ataca el síntoma, no la causa. SIMIT vehículo, RUES y RUNT persona siguen detrás del RUNT.
+  - Con cada fuente rápida nueva habría que abrir otra cola.
+  - El Lote sigue con 8 espacios retenidos por el limitador.
+- **Esfuerzo**: S.
+- **Riesgos.** Que se repita el incidente con la siguiente fuente y que el tamaño del Lote siga siendo engañoso.
+
+#### Opción 3: una cola por fuente (descartada)
+
+Una cola por cada valor de `FuenteDiagnostico` (lote y Express), y el contrato no cambia.
+
+- **Pros.**
+  - Aislamiento total: ninguna fuente bloquea a otra.
+  - La concurrencia se ajusta a cada proveedor.
+- **Contras.**
+  - Unas 16 colas más, con sus `.dlq`, `.reintentos` y `.retry.<n>`, 16 políticas y 16 consumidores.
+  - El `ColaPulso` y el CASE de huérfanas crecen al mismo ritmo.
+  - Más conexiones de base retenidas: cada espacio de consumidor ocupa una dentro de la transacción de la bandeja.
+  - Más operación sin un problema medido que lo pida.
+- **Esfuerzo**: L.
+- **Riesgos.** Agotar el pool de core-consultas y tener una topología difícil de operar. Es sobrediseño para un solo
+  cuello de botella.
+
+**Fuera de esta enmienda, por ahora:** un estado «en cola» en el tablero. Mejora lo que ve el usuario, no el
+rendimiento, y queda para una decisión aparte. Subir la concurrencia del Lote tampoco sirve: el RUNT ocuparía también
+los espacios nuevos, porque el broker entrega en orden FIFO y el limitador los retiene.
+
+### Decisión
+
+Se toma la opción 1 (decisión del usuario, 2026-12-09):
+
+1. **Llave.** En lote, la fuente del bus `runt` (RUNT de vehículo, rpc `RuntIntempoService/ConsultarPorPlaca` o
+   `ConsultarPorVin`) se publica con `consultas.diagnostico-runt.runt`. `runt_propietario` y `runt_locatario` van por
+   `ConsultasService/ConsultarConductor`, no pasan por `LimitadorIntempo` y se quedan en `consultas.diagnostico.*`. El
+   Express no cambia (`consultas.diagnostico-express.runt`).
+2. **Cola.** `consultas.diagnostico-runt` va atada a `flit.consultas` con `consultas.diagnostico-runt.*`. En un
+   exchange topic, `diagnostico-runt` es otra palabra, así que `consultas.diagnostico.*` no la alcanza. Lleva política
+   `ttl-consultas-diagnostico-runt` (24 h, DLX a su `.dlq`) y su `.dlq` entra en `dlq-7d`. Se declara por adelantado en
+   `definitions.json`.
+3. **Consumidor.** `ConsumidorTrabajosRunt` en core-consultas: `Consultas:Diagnostico:Runt`, concurrencia 2 y prefetch
+   4. Con el limitador en 1, dos espacios bastan para que siempre haya un trabajo listo cuando se libera Intempo. Más
+   espacios solo retienen conexiones de base.
+4. **Drenaje.** El consumidor Lote sigue aceptando RUNT. Su binding `consultas.diagnostico.*` sigue alcanzando
+   `consultas.diagnostico.runt`, y `EjecutorTrabajo` despacha por rpc, no por cola. Los mensajes que ya estaban en cola
+   se atienden sin hacer nada más. No se quita en esta enmienda.
+5. **Marca de agua.** Hay un `ColaPulso.Runt` propio (extiende Dec. 6 y la enmienda C3): el avance del lote general no
+   declara perdido un RUNT, ni al revés.
+
+### Consecuencias
+
+- **Tests de topología que cambian.**
+  - core-consultas: `ContratoBusTests`, `ConfiguracionConsumidoresTests`, `ConsumidoresDiagnosticoBrokerTests` y
+    `ConsultasDiagnosticoBrokerTests`.
+  - core-diagnostico: `ConsultasDiagnosticoBrokerTests`, la copia de `definitions.json` que lee `DefinicionesBroker`,
+    `BloqueoPorRuntTests`, `ReconciliadorTests` (lista de colas y llaves) y `TrabajoConsultaDiagnosticoContratoTests`
+    (`Clave`).
+- **Despliegue (orden obligatorio).**
+  1. Recargar las definiciones del broker en cada ambiente. `definitions.json` solo se importa al arrancar el broker,
+     así que con un broker ya en marcha hay que correr `rabbitmqctl import_definitions /etc/rabbitmq/definitions.json`.
+  2. Desplegar core-consultas, que pone el consumidor nuevo.
+  3. Desplegar core-diagnostico, que empieza a publicar con la llave nueva.
+
+  Si Diagnóstico publica antes de que exista la cola, el broker descarta el mensaje: el exchange es topic, no hay cola
+  atada y se publica con `mandatory: false`. La celda quedaría EN_CURSO sin marca de agua que la declare perdida, y solo
+  cerraría en ERROR al vencer `TtlTrabajo` (24 h). Si la cola la crea el consumidor y no `definitions.json`, no lleva
+  la política de TTL ni `dlq-7d`. Los mensajes con placa y VIN quedarían en la cola y en la `.dlq` sin límite de
+  retención, en contra del registro U1 (Ley 1581).
+- **Ventana de drenaje.** Mientras queden RUNT con la llave vieja en `consultas.diagnostico`, los RUNT nuevos pueden
+  volver antes que los viejos. La marca `Runt` avanzaría por encima de celdas que solo esperan. Un RUNT así se
+  republicaría como mucho una vez, con un `trabajo_id` nuevo, y el resultado viejo se descartaría
+  (`TRABAJO_NO_VIGENTE`). Cuesta una llamada de más a Intempo por celda afectada y solo ocurre si la espera pasa de
+  `Margen` (30 min) + `ToleranciaOrden` (15 min). Mitigación: desplegar sin lotes grandes en curso.
+- **Rollback.**
+  - Si se revierte solo core-diagnostico, vuelve a publicar `consultas.diagnostico.runt`, el Lote lo atiende y la cola
+    nueva queda vacía.
+  - Si se revierte solo core-consultas, la cola nueva acumula sin consumidor. La marca `Runt` no avanza, así que no hay
+    republicaciones. Al vencer las 24 h, el mensaje pasa a la `.dlq` y la celda cierra en ERROR reprocesable. Para
+    evitarlo, revertir los dos.
+- **Pool de base de core-consultas.** Los consumidores pasan de 21 a 23 espacios simultáneos (8 + 4 + 8 + 1 + 2). El
+  infra-agent verifica que `Maximum Pool Size` y el tope del usuario `flit_consultas` (`deploy/postgres/README.md`)
+  sigan cubriéndolos con el gRPC en línea.
+- **Permisos del broker.** No cambian. El patrón propio de `consultas` (`^(flit\.consultas|consultas\..*)$`) cubre la
+  cola, su `.reintentos`, sus `.retry.<n>` y su `.dlq`. `diagnostico` ya escribe en `flit.consultas`.
+- **Varias instancias.** El limitador es por instancia. Con N réplicas de core-consultas, el tope hacia Intempo es N × 1
+  concurrente. Esta enmienda no lo cambia.
+
+### Notas para agentes (Q-RUNT)
+
+- **Backend.** La lista exacta de archivos está en el informe del architecture-agent del 2026-12-09. Lo obligatorio:
+  `Clave()` con el prefijo RUNT, `ColaPulso.Runt` y su rama en `ConsumidorResultados`, en `UmbralesHuerfanas.De` y en el
+  CASE de `ColaConsultas.SqlHuerfanas`, y el consumidor nuevo con sus opciones.
+- **Infra.** Definiciones del broker recargadas antes de desplegar, en DEV, QA y PDN. Revisar el pool.
+- **Security.** La cola nueva lleva el mismo dato que hoy lleva `consultas.diagnostico.runt` (placa o VIN). Retención:
+  24 h en la cola y 7 días en la `.dlq`, igual que las demás.
+- **QA.** En el lote real, `rabbitmqctl list_queues -p flit name messages consumers` muestra
+  `consultas.diagnostico-runt` con 1 consumidor. `consultas.diagnostico` no acumula, y el AVALUO avanza mientras
+  corre el RUNT, no después.
 
 ## Pendientes fuera de este ADR
 
