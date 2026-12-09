@@ -237,7 +237,7 @@ No hay una variable «modo». El modo sale de la simulación de core-consultas:
 |---|---|---|---|---|
 | `IMPUESTO_API_BASE_URL` | vacío | condicional (real) | no | URL base de la fuente. Vacía = no listo |
 | `IMPUESTO_API_PATH` | vacío en el compose (`api/v1/tax/detail` en el `.example`) | condicional (real) | no | Ruta. Se une a la base sin barras dobles |
-| `IMPUESTO_API_TIMEOUT_SECONDS` | `280` | no | no | Presupuesto **total** del sondeo real. Con `>= 300` core-consultas **no arranca**. Cada petición HTTP tiene 30 s fijos |
+| `IMPUESTO_API_TIMEOUT_SECONDS` | `120` | no | no | Presupuesto **total** del sondeo real. Con `>= 300` core-consultas **no arranca**. Cada petición HTTP tiene 30 s fijos |
 | `Consultas__Simulacion__ImpuestoPresupuestoSegundos` | `3` (en código) | no | no | Presupuesto del sondeo simulado. ⚠ No está en el compose ni en un `.example` |
 | `CONSULTAS_IDENTIDAD_ADDRESS` → `Consultas__Identidad__Address` | vacío | condicional (real) | no | gRPC de Identidad para la credencial: `http://core-identity:8083` |
 | `IMPUESTO_CONTACTO_*` (18) | vacío | condicional (real) | sensible | Contacto fijo de respaldo del paso 3. Valores solo en el `.env` o sealed-secret del ambiente |
