@@ -11,6 +11,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Xunit;
 using TableroAyudas = Flit.Diagnostico.Tests.Tablero.Tablero;
 
@@ -23,11 +24,23 @@ namespace Flit.Diagnostico.Tests.Consultas;
 /// </summary>
 public sealed class CupoImpuestoDespachoTests
 {
+    // Ajuste 2026-12-09 — appsettings.json trae tope general 1 y una sola excepción: Bogotá (11) en 4. Antioquia (05) no tiene excepción.
+    [Fact]
+    public async Task La_configuracion_trae_tope_uno_y_solo_Bogota_en_cuatro()
+    {
+        await using var api = await MotorNa.ArrancarAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var opciones = api.App.Services.GetRequiredService<IOptions<OpcionesCupoImpuesto>>().Value;
+
+        (opciones.TopePara("05"), opciones.TopePara("25"), opciones.TopePara("11")).Should().Be((1, 1, 4));
+        opciones.PorDepartamento.Keys.Should().Equal("11");
+    }
+
     [Fact]
     public async Task No_hay_segundo_trabajo_del_mismo_departamento_hasta_que_el_primero_sale_de_vuelo()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var api = await MotorNa.ArrancarAsync(b => Topes(b, general: 1, antioquia: 1));
+        await using var api = await MotorNa.ArrancarAsync();
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
         var segunda = await OtraPlacaAsync(api, sembrado, "TST902", 1, ct);
@@ -110,7 +123,7 @@ public sealed class CupoImpuestoDespachoTests
     public async Task Reconsulta_del_impuesto_con_el_departamento_en_su_tope_sale_igual_y_no_queda_NO_CONFIRMADO()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var api = await MotorNa.ArrancarAsync(b => Topes(b, general: 1, antioquia: 1));
+        await using var api = await MotorNa.ArrancarAsync();
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
         var segunda = await OtraPlacaAsync(api, sembrado, "TST902", 1, ct);
@@ -142,7 +155,7 @@ public sealed class CupoImpuestoDespachoTests
     public async Task Reintento_vencido_con_el_departamento_en_su_tope_queda_PENDIENTE_sin_trabajo_hasta_que_se_libera_el_cupo()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var api = await MotorNa.ArrancarAsync(b => Topes(b, general: 1, antioquia: 1));
+        await using var api = await MotorNa.ArrancarAsync();
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
         var segunda = await OtraPlacaAsync(api, sembrado, "TST902", 1, ct);
@@ -191,7 +204,7 @@ public sealed class CupoImpuestoDespachoTests
     public async Task Un_reintento_programado_del_impuesto_admite_ya_la_siguiente_placa_del_departamento()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var api = await MotorNa.ArrancarAsync(b => Topes(b, general: 1, antioquia: 1));
+        await using var api = await MotorNa.ArrancarAsync();
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
         var segunda = await OtraPlacaAsync(api, sembrado, "TST902", 1, ct);

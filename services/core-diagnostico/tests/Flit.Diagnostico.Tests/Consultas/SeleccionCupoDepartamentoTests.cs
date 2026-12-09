@@ -12,7 +12,7 @@ public sealed class SeleccionCupoDepartamentoTests
     {
         var placas = Enumerable.Range(0, 8).Select(i => new Placa("05", i)).ToList();
 
-        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int>(), topePara: UnaPorDepartamento);
+        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int>());
 
         elegidas.Should().ContainSingle().Which.Orden.Should().Be(0);
     }
@@ -22,7 +22,7 @@ public sealed class SeleccionCupoDepartamentoTests
     {
         var placas = Enumerable.Range(0, 8).Select(i => new Placa(i.ToString("00"), i)).ToList();
 
-        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int>(), topePara: UnaPorDepartamento);
+        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int>());
 
         elegidas.Should().HaveCount(8);
     }
@@ -32,7 +32,7 @@ public sealed class SeleccionCupoDepartamentoTests
     {
         var placas = new[] { new Placa("05", 0), new Placa("08", 1), new Placa("11", 2), new Placa("05", 3) };
 
-        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int> { ["05"] = 1 }, topePara: UnaPorDepartamento);
+        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int> { ["05"] = 1 });
 
         elegidas.Select(p => p.Departamento).Should().Equal("08", "11");
     }
@@ -42,7 +42,7 @@ public sealed class SeleccionCupoDepartamentoTests
     {
         var placas = new[] { new Placa("05", 0), new Placa("05", 1) };
 
-        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int> { ["05"] = 1 }, topePara: UnaPorDepartamento);
+        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int> { ["05"] = 1 });
 
         elegidas.Should().BeEmpty();
     }
@@ -52,7 +52,7 @@ public sealed class SeleccionCupoDepartamentoTests
     {
         var placas = Enumerable.Range(0, 5).Select(i => new Placa("25", i)).ToList();
 
-        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int>(), topePara: UnaPorDepartamento);
+        var elegidas = SeleccionCupoDepartamento.Elegir(placas, p => p.Departamento, new Dictionary<string, int>());
 
         elegidas.Should().ContainSingle();
     }
@@ -81,24 +81,24 @@ public sealed class SeleccionCupoDepartamentoTests
     [Fact]
     public void La_excepcion_del_departamento_gana_al_tope_general()
     {
-        var opciones = new OpcionesCupoImpuesto { Cupo = 8, MaxPorDepartamento = 2, PorDepartamento = { ["11"] = 4, ["05"] = 3 } };
+        var opciones = new OpcionesCupoImpuesto { Cupo = 8, MaxPorDepartamento = 1, PorDepartamento = { ["11"] = 4 } };
 
-        (opciones.TopePara("11"), opciones.TopePara("05")).Should().Be((4, 3));
+        (opciones.TopePara("11"), opciones.TopePara("05")).Should().Be((4, 1));
     }
 
     [Fact]
     public void Sin_excepcion_el_departamento_usa_el_tope_general()
     {
-        var opciones = new OpcionesCupoImpuesto { Cupo = 8, MaxPorDepartamento = 2, PorDepartamento = { ["11"] = 4 } };
+        var opciones = new OpcionesCupoImpuesto { Cupo = 8, MaxPorDepartamento = 1, PorDepartamento = { ["11"] = 4 } };
 
-        opciones.TopePara("25").Should().Be(2);
+        opciones.TopePara("25").Should().Be(1);
     }
 
     [Fact]
-    public void El_tope_general_por_defecto_es_dos()
+    public void El_tope_general_por_defecto_es_uno()
     {
-        SeleccionCupoDepartamento.MaximoPorDepartamentoPorDefecto.Should().Be(2);
-        new OpcionesCupoImpuesto().TopePara("25").Should().Be(2);
+        SeleccionCupoDepartamento.MaximoPorDepartamentoPorDefecto.Should().Be(1);
+        new OpcionesCupoImpuesto().TopePara("25").Should().Be(1);
     }
 
     [Theory]
@@ -117,8 +117,6 @@ public sealed class SeleccionCupoDepartamentoTests
     }
 
     private static readonly string[] Mezclados = ["11", "11", "11", "11", "05", "05", "05", "25", "25"];
-
-    private static int UnaPorDepartamento(string departamento) => 1;
 
     private sealed record Placa(string Departamento, int Orden);
 }

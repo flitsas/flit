@@ -10,6 +10,7 @@ using Flit.Impuestos.Tests.Api;
 using Flit.Impuestos.Tests.ApiLiquidacion;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using M = Flit.Impuestos.Tests.Liquidaciones.EntornoMasiva;
@@ -38,7 +39,7 @@ public sealed class ConsultasRuntTests
     {
         var ct = TestContext.Current.CancellationToken;
         var runt = new RuntDePrueba();
-        await using var api = await EntornoEjecucion.ConApiAsync(EntornoEjecucion.ProveedorQueAcepta(), runt);
+        await using var api = await EntornoEjecucion.ConApiAsync(EntornoEjecucion.ProveedorQueAcepta(), runt, configurar: DosPorDepartamento);
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
@@ -322,4 +323,11 @@ public sealed class ConsultasRuntTests
             .PostAsync($"{Program.Prefijo}/liquidaciones/{lote}/items/{item}/relanzar", null, ct);
         r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
     }
+
+    /// <summary>Las dos liquidaciones son de Antioquia y la primera sigue en el scraper; aquí se mira el reuso del RUNT, no el cupo.</summary>
+    private static void DosPorDepartamento(Microsoft.AspNetCore.Builder.WebApplicationBuilder b) =>
+        b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [OpcionesEjecucion.Seccion + ":MaxPorDepartamento"] = "2",
+        });
 }

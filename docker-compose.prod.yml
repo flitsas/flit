@@ -694,10 +694,8 @@ services:
       Impuestos__Ejecucion__ConcurrenciaPorEmpresa: ${IMPUESTOS_SVC_CONCURRENCIA_EMPRESA:-2}
       Impuestos__Ejecucion__ConcurrenciaGlobal: ${IMPUESTOS_SVC_CONCURRENCIA_GLOBAL:-6}
       Impuestos__Ejecucion__TasaPorSegundo: ${IMPUESTOS_SVC_TASA_POR_SEGUNDO:-2}
-      # Tope de placas en vuelo por departamento hacia el scraper: general en MaxPorDepartamento (defecto 2) y excepciones
-      # por código DANE de 2 dígitos en PorDepartamento (appsettings.json trae 05=3 y 11=4). Ejemplo para sobrescribir:
-      # Impuestos__Ejecucion__MaxPorDepartamento: "2"
-      # Impuestos__Ejecucion__PorDepartamento__05: "3"
+      # Tope de placas en vuelo por departamento hacia el scraper: general en MaxPorDepartamento (defecto 1) y excepciones
+      # por código DANE de 2 dígitos en PorDepartamento (appsettings.json trae general 1 y solo 11=4). Ejemplo para sobrescribir:
       # Impuestos__Ejecucion__PorDepartamento__11: "4"
       # Pausa entre rondas del reintento del alta (M07b) y espera del «Incierto» antes de buscarlo en el listado del
       # proveedor (M10, formato hh:mm:ss). Defectos del código.
