@@ -212,6 +212,10 @@ internal static partial class RotulosDiagnostico
         ["CREDENCIAL_NO_CONFIGURADA"] = "Credencial de impuesto no configurada para la compañía.",
         ["NO_CONFIRMADO_TIEMPO"] = "No confirmado (tiempo): la fuente no terminó la consulta a tiempo.",
         ["FUENTE_INACTIVA"] = "La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.",
+        ["PROPIETARIO_NO_COINCIDE"] =
+            "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
+        ["PORTAL_RECHAZO"] = "El portal del departamento rechazó la consulta de esta placa.",
+        ["CAPTCHA_BLOQUEADO"] = "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.",
     };
 
     /// <summary>

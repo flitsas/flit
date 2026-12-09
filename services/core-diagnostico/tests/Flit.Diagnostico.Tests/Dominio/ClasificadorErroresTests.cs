@@ -63,7 +63,9 @@ public sealed class ClasificadorErroresTests
     [InlineData("SIN_MODELO")]
     [InlineData("ORGANISMO_INCOMPLETO")]
     [InlineData("SIN_NOMBRE_PROPIETARIO")]
-    [InlineData("FUENTE_INACTIVA")]
+    [InlineData("ESTADO_NO_OK")]
+    [InlineData("PROPIETARIO_NO_COINCIDE")]
+    [InlineData("PORTAL_RECHAZO")]
     public void Codigos_del_impuesto_son_definitivos_y_conocidos(string codigo)
     {
         ClasificadorErrores.EsConocido(codigo).Should().BeTrue();
@@ -77,5 +79,18 @@ public sealed class ClasificadorErroresTests
         var politica = new PoliticaReintentos(1);
         politica.Decidir("TIMEOUT", 0, DateTimeOffset.UnixEpoch).Reintentar.Should().BeTrue();
         politica.Decidir("NO_CONFIRMADO", 0, DateTimeOffset.UnixEpoch).Reintentar.Should().BeFalse();
+    }
+
+    // Ajuste 2026-12-09 (registro diferido «impuesto espera y reintentos»): el tiempo agotado, la fuente inactiva y el captcha
+    // bloqueado del scraper se resuelven solos; se reintentan con la política de siempre (máx. 3).
+    [Theory]
+    [InlineData("NO_CONFIRMADO_TIEMPO")]
+    [InlineData("FUENTE_INACTIVA")]
+    [InlineData("CAPTCHA_BLOQUEADO")]
+    public void Codigos_transitorios_del_impuesto_son_conocidos_y_se_reintentan(string codigo)
+    {
+        ClasificadorErrores.EsConocido(codigo).Should().BeTrue();
+        ClasificadorErrores.Clasificar(codigo).Should().Be(ClaseError.Transitorio);
+        new PoliticaReintentos(1).Decidir(codigo, 0, DateTimeOffset.UnixEpoch).Reintentar.Should().BeTrue();
     }
 }
