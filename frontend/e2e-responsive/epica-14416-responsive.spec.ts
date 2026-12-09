@@ -1,5 +1,5 @@
 import { expect } from 'playwright/test';
-import { test } from './helpers';
+import { test, rutaPermitida } from './helpers';
 import {
   describirDesbordes,
   desbordesFueraDelViewport,
@@ -28,6 +28,7 @@ test.describe('Épica #14416 — medición responsive de la suite', () => {
 
   for (const { grupo, ruta } of RUTAS_RESPONSIVE) {
     test(`[${grupo}] ${ruta}: nada se sale del viewport`, async ({ page, viewport }) => {
+      test.skip(!rutaPermitida(ruta), 'Pantalla fuera del permiso del rol.');
       await page.goto(ruta, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await page.locator('main, h1').first().waitFor({ timeout: 30000 });
       await page.waitForTimeout(2000);

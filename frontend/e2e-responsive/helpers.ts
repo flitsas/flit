@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test as base, expect } from 'playwright/test';
 import type { Page } from 'playwright/test';
 
@@ -71,4 +72,15 @@ export async function paginaDesplazaDeLado(page: Page): Promise<boolean> {
 /** Mensaje de reporte: ruta, ancho y primeros elementos que se salen. */
 export function describirDesbordes(ruta: string, ancho: number, fuera: string[]): string {
   return fuera.length === 0 ? '' : `Desborde en ${ruta} a ${ancho}px: ${fuera.join(' | ')}`;
+}
+
+/**
+ * Épica #14416 — filtro por rol. Si RUTAS_PERMITIDAS apunta a un JSON con la lista de rutas que el rol puede abrir,
+ * las pruebas solo miden esas pantallas. Una pantalla que el rol no puede abrir redirige, no es un defecto de diseño.
+ */
+export function rutaPermitida(ruta: string): boolean {
+  const archivo = process.env.RUTAS_PERMITIDAS;
+  if (!archivo) return true;
+  const lista: string[] = JSON.parse(readFileSync(archivo, 'utf8'));
+  return lista.includes(ruta);
 }

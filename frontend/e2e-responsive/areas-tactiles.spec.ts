@@ -1,5 +1,5 @@
 import { expect } from 'playwright/test';
-import { test } from './helpers';
+import { test, rutaPermitida } from './helpers';
 import { exigirSesion } from './helpers';
 import { RUTAS_RESPONSIVE } from './rutas';
 
@@ -56,6 +56,7 @@ test.describe('Épica #14416 — áreas táctiles de 24 px por debajo de 1024 px
   for (const { grupo, ruta } of RUTAS_RESPONSIVE) {
     test(`[${grupo}] ${ruta}: controles de al menos 24 px`, async ({ page, viewport }) => {
       test.skip(!viewport || viewport.width >= 1024, 'Solo celular y tableta.');
+      test.skip(!rutaPermitida(ruta), 'Pantalla fuera del permiso del rol.');
       await page.goto(ruta, { waitUntil: 'domcontentloaded', timeout: 60000 });
       await page.locator('main, h1').first().waitFor({ timeout: 30000 }).catch(() => undefined);
       await page.waitForTimeout(2500);
