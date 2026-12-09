@@ -674,5 +674,10 @@ public sealed class ConsumidorLiquidacionTests
 
     /// <summary>Estos casos miran el crédito y el reenvío, no el cupo de un departamento.</summary>
     private static void SinTopePorDepartamento(Microsoft.AspNetCore.Builder.WebApplicationBuilder b) =>
-        b.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Impuestos:Ejecucion:MaxPorDepartamento"] = "8" });
+        b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Impuestos:Ejecucion:MaxPorDepartamento"] = "8",
+            ["Impuestos:Ejecucion:PorDepartamento:05"] = "8",
+            ["Impuestos:Ejecucion:PorDepartamento:11"] = "8",
+        });
 }

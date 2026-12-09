@@ -374,12 +374,12 @@ public sealed partial class ConsumidorLiquidacion(
         }
     }
 
-    /// <summary>Verdadero si ese departamento ya tiene el máximo de placas en el scraper, o el cupo global está lleno.</summary>
+    /// <summary>Verdadero si ese departamento ya tiene su tope de placas en el scraper (<see cref="OpcionesEjecucion.TopePara"/>), o el cupo global está lleno.</summary>
     private async Task<bool> DepartamentoOcupadoAsync(ImpuestosDb propio, string? departamento, Guid itemId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(departamento))
             return false;
-        var max = Math.Max(1, Opciones.MaxPorDepartamento);
+        var max = Opciones.TopePara(departamento);
         var cupo = Math.Max(1, Opciones.CupoEnvio);
         var delDepartamento = await propio.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM impuestos.liquidacion_items

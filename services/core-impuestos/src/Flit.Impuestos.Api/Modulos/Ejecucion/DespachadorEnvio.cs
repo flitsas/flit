@@ -12,7 +12,7 @@ internal sealed record CandidatoEnvio(Guid Id, Guid TenantId, string Departament
 
 /// <summary>
 /// Elige hasta <see cref="OpcionesEjecucion.CupoEnvio"/> placas <c>PENDIENTE</c> que ya conocen su departamento, como máximo
-/// <see cref="OpcionesEjecucion.MaxPorDepartamento"/> por departamento contando las que el scraper todavía no cerró
+/// <see cref="OpcionesEjecucion.TopePara"/> por departamento contando las que el scraper todavía no cerró
 /// (<c>ENVIANDO</c>, <c>ENVIADO</c>, <c>INCIERTO</c>). Cada una vuelve a <c>CONSULTANDO_RUNT</c> y deja
 /// <see cref="LiquidacionSolicitada"/> en la outbox de su compañía. El candado es otro que el del crédito.
 /// </summary>
@@ -50,8 +50,8 @@ public sealed partial class DespachadorEnvio(
             candidatos = await CandidatosAsync(db, ct).ConfigureAwait(false);
         }
 
-        var tope = Tope();
-        var elegidos = SeleccionCupoDepartamento.Elegir(candidatos, c => c.Departamento, enVuelo, tope.Cupo, tope.MaxPorDepartamento);
+        var o = opciones.Value;
+        var elegidos = SeleccionCupoDepartamento.Elegir(candidatos, c => c.Departamento, enVuelo, Math.Max(1, o.CupoEnvio), o.TopePara);
         var enviados = 0;
         foreach (var elegido in elegidos)
             enviados += await SoltarAsync(elegido, ct).ConfigureAwait(false);
@@ -60,19 +60,13 @@ public sealed partial class DespachadorEnvio(
         return enviados;
     }
 
-    private (int Cupo, int MaxPorDepartamento) Tope()
-    {
-        var o = opciones.Value;
-        return (Math.Max(1, o.CupoEnvio), Math.Max(1, o.MaxPorDepartamento));
-    }
-
     private async Task<int> SoltarAsync(CandidatoEnvio elegido, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<Plataforma.EmpresaDelTrabajo>().Fijar(elegido.TenantId);
         var db = scope.ServiceProvider.GetRequiredService<ImpuestosDb>();
         var outbox = scope.ServiceProvider.GetRequiredService<IPlatformOutbox>();
-        var tope = Tope();
+        var o = opciones.Value;
         return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
@@ -83,7 +77,7 @@ public sealed partial class DespachadorEnvio(
                 return 0;
 
             var enVuelo = await EnVueloAsync(db, ct).ConfigureAwait(false);
-            var cabe = SeleccionCupoDepartamento.Elegir([elegido], c => c.Departamento, enVuelo, tope.Cupo, tope.MaxPorDepartamento);
+            var cabe = SeleccionCupoDepartamento.Elegir([elegido], c => c.Departamento, enVuelo, Math.Max(1, o.CupoEnvio), o.TopePara);
             if (cabe.Count == 0)
                 return 0;
 
@@ -113,7 +107,9 @@ public sealed partial class DespachadorEnvio(
 
     private async Task<List<CandidatoEnvio>> CandidatosAsync(ImpuestosDb db, CancellationToken ct)
     {
-        var max = Tope().MaxPorDepartamento;
+        var o = opciones.Value;
+        var general = SeleccionCupoDepartamento.Tope(string.Empty, o.MaxPorDepartamento, null, o.CupoEnvio);
+        var topes = o.TopesJson();
         var pendiente = CodigosDeEnum.Codigo(EstadoItem.Pendiente);
         var filas = await db.Database.SqlQuery<FilaCandidata>($"""
             SELECT id, tenant_id, departamento_codigo AS departamento
@@ -125,7 +121,7 @@ public sealed partial class DespachadorEnvio(
                   AND departamento_codigo IS NOT NULL
                   AND btrim(departamento_codigo) <> ''
             ) t
-            WHERE n <= {max}
+            WHERE n <= COALESCE(({topes}::jsonb ->> departamento_codigo)::int, {general})
             ORDER BY actualizado_en, id
             """).ToListAsync(ct).ConfigureAwait(false);
         return filas.Select(f => new CandidatoEnvio(f.Id, f.TenantId, f.Departamento)).ToList();
