@@ -22,7 +22,8 @@ internal sealed record ColaConsumidor(ushort Concurrencia, ushort Prefetch)
 /// <list type="bullet">
 /// <item><see cref="Lote"/> (cola <c>consultas.diagnostico</c>): Concurrencia 8 / Prefetch 16. <see cref="Express"/> (cola
 /// <c>consultas.diagnostico-express</c>): 4 / 8. <see cref="Impuesto"/> (cola <c>consultas.diagnostico-impuesto</c>): 8 / 16, para
-/// mandar varias placas al scraper sin esperar a que termine la anterior. <see cref="ImpuestoExpress"/>: 1 / 1. Concurrencia al
+/// mandar varias placas al scraper sin esperar a que termine la anterior. <see cref="ImpuestoExpress"/>: 1 / 1. <see cref="Runt"/> (cola
+/// <c>consultas.diagnostico-runt</c>, enmienda Q-RUNT): 2 / 4. Concurrencia al
 /// menos 1 y no mayor que el prefetch (lo exige el SDK).</item>
 /// <item><see cref="ProductoresPermitidos"/>: por defecto y si la lista llega vacía, <c>["diagnostico"]</c> (Q3 = 3a). La
 /// configuración puede cambiar quién (las pruebas usan su propio usuario del broker) pero nunca dejarla abierta a cualquiera.</item>
@@ -65,6 +66,12 @@ internal sealed class OpcionesConsumidoresDiagnostico
     /// <summary>Impuesto en Express: una consulta a la vez, sin esperar detrás de los lotes.</summary>
     public ColaConsumidor ImpuestoExpress { get; init; } = new(1, 1);
 
+    /// <summary>
+    /// RUNT de vehículo de los lotes (enmienda Q-RUNT): con <c>LimitadorIntempo</c> en 1, dos espacios bastan para tener siempre un
+    /// trabajo listo; más solo retienen conexiones de base.
+    /// </summary>
+    public ColaConsumidor Runt { get; init; } = new(2, 4);
+
     public IReadOnlyList<string> ProductoresPermitidos { get; init; } = [ProductorDiagnostico];
 
     /// <summary>Lee y valida la sección; lanza <see cref="InvalidOperationException"/> si el servicio no debe arrancar.</summary>
@@ -89,6 +96,7 @@ internal sealed class OpcionesConsumidoresDiagnostico
             Express = Cola(configuration, "Express", new ColaConsumidor(4, 8)),
             Impuesto = Cola(configuration, "Impuesto", new ColaConsumidor(8, 16)),
             ImpuestoExpress = Cola(configuration, "ImpuestoExpress", new ColaConsumidor(1, 1)),
+            Runt = Cola(configuration, "Runt", new ColaConsumidor(2, 4)),
             ProductoresPermitidos = productores.Count > 0 ? productores : [ProductorDiagnostico],
         };
     }

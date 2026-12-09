@@ -70,6 +70,15 @@ public sealed record TrabajoConsultaDiagnostico(Guid TrabajoId, Guid ConsultaId,
     /// <summary>Prefijo de <see cref="ColaImpuestoExpress"/>.</summary>
     public const string PrefijoImpuestoExpress = "consultas.diagnostico-impuesto-express";
 
+    /// <summary>
+    /// Cola propia del RUNT de vehículo de los lotes (enmienda Q-RUNT de ADR-0075): los trabajos que esperan a
+    /// <c>LimitadorIntempo</c> no ocupan los espacios de <see cref="ColaLote"/>. No la ata <c>consultas.diagnostico.*</c>.
+    /// </summary>
+    public const string ColaRunt = "consultas.diagnostico-runt";
+
+    /// <summary>Prefijo de <see cref="ColaRunt"/>.</summary>
+    public const string PrefijoRunt = "consultas.diagnostico-runt";
+
     /// <summary>Versión del sobre de este trabajo.</summary>
     public const int VersionContrato = 1;
 
@@ -81,4 +90,7 @@ public sealed record TrabajoConsultaDiagnostico(Guid TrabajoId, Guid ConsultaId,
 
     /// <summary>Comodín de la cola propia del impuesto, en lote o en Express.</summary>
     public static string PatronImpuesto(bool esExpress) => $"{(esExpress ? PrefijoImpuestoExpress : PrefijoImpuesto)}.*";
+
+    /// <summary>Comodín de la cola propia del RUNT de vehículo de los lotes.</summary>
+    public static string PatronRunt() => $"{PrefijoRunt}.*";
 }
