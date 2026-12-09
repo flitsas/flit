@@ -128,7 +128,7 @@ export function RbacAdmin() {
         <button
           onClick={() => toggleExpand(mod)}
           aria-label={expanded[mod.id] ? "Colapsar permisos" : "Expandir permisos"}
-          className="opacity-60 hover:opacity-100"
+          className="inline-flex min-h-[1.5rem] min-w-[1.5rem] items-center justify-center opacity-60 hover:opacity-100"
         >
           {expanded[mod.id] ? <Icono nombre="abajo" className="h-4 w-4" /> : <Icono nombre="derecha" className="h-4 w-4" />}
         </button>
@@ -199,14 +199,14 @@ export function RbacAdmin() {
 
   return (
     <div
-      className="app-bg px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary"
+      className="app-bg min-h-screen px-4 lg:px-6 pt-6 pb-10 flex flex-col gap-4 text-flit-primary"
       style={{ fontFamily: "Poppins, sans-serif" }}
     >
       {/* Header — unificado con ModuleTitle (HU #10493): botón fuera de la caja del título. */}
       <div className="flex flex-col gap-3">
         <button
           onClick={() => window.history.back()}
-          className="flex w-fit items-center gap-1 text-xs opacity-60 hover:opacity-100"
+          className="flex w-fit min-h-[1.5rem] items-center gap-1 text-xs opacity-60 hover:opacity-100"
         >
           ← Volver
         </button>
@@ -217,7 +217,7 @@ export function RbacAdmin() {
             activeTab === "modules" ? (
               <button
                 onClick={() => setShowCreateModule(true)}
-                className="flex shrink-0 items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white"
+                className="flex w-full items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white sm:w-auto"
                 style={{ background: "var(--gradient-action)" }}
               >
                 Nuevo módulo
@@ -228,7 +228,7 @@ export function RbacAdmin() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-border">
+      <div className="flex flex-wrap gap-1 border-b border-border">
         {RBAC_TABS.map((t) => (
           <button
             key={t.id}

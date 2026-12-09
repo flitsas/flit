@@ -430,9 +430,9 @@ function LtOcrPanel({
       {campos.length > 0 && (
         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
           {campos.map((c) => (
-            <div key={c.clave} className="flex items-baseline gap-1 text-[11px]">
+            <div key={c.clave} className="flex min-w-0 items-baseline gap-1 text-[11px]">
               <dt className="shrink-0 opacity-60">{c.label}:</dt>
-              <dd className="font-medium">{c.valor}</dd>
+              <dd className="min-w-0 break-words font-medium">{c.valor}</dd>
             </div>
           ))}
         </dl>

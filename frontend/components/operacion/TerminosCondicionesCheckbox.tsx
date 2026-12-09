@@ -70,7 +70,7 @@ export function TerminosCondicionesCheckbox({ checked, onChange, disabled }: Pro
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-flit-brand disabled:opacity-60"
+        className="mt-0.5 h-4 w-4 max-lg:h-6 max-lg:w-6 shrink-0 cursor-pointer accent-flit-brand disabled:opacity-60"
       />
       <span className="text-[13px] leading-snug text-flit-primary dark:text-white">
         <label htmlFor={checkboxId} className="cursor-pointer">
@@ -80,7 +80,7 @@ export function TerminosCondicionesCheckbox({ checked, onChange, disabled }: Pro
           href={termsUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+          className="inline-flex min-h-[1.5rem] items-center gap-1 font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           style={{ color: BLUE }}
         >
           Ver Términos y Condiciones

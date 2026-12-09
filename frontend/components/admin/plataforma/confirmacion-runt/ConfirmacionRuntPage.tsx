@@ -50,7 +50,7 @@ export function ConfirmacionRuntPage({
         <button
           type="button"
           onClick={() => router.push("/")}
-          className="flex w-fit items-center gap-1.5 text-xs font-semibold"
+          className="flex w-fit min-h-[1.5rem] items-center gap-1.5 text-xs font-semibold"
           style={{ color: "var(--color-flit-brand)" }}
         >
           <Icono nombre="izquierda" className="h-3.5 w-3.5" />

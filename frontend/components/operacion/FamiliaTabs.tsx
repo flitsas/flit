@@ -26,7 +26,7 @@ export function FamiliaTabs({ value, onChange, familias }: Props) {
     ? TABS.filter((t) => (t.value === '' ? familias.length > 0 : familias.includes(t.value)))
     : TABS;
   return (
-    <div className={PESTANAS_LISTA_CLS} role="tablist" aria-label="Tipo de trámite">
+    <div className={`${PESTANAS_LISTA_CLS} max-sm:flex-wrap max-sm:gap-x-5 max-sm:overflow-visible max-sm:whitespace-normal`} role="tablist" aria-label="Tipo de trámite">
       {tabs.map((t) => {
         const active = value === t.value;
         return (

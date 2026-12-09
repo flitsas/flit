@@ -1111,7 +1111,7 @@ function ValidacionesLista({
 
   const companySelector =
     isFlitAdmin && companies !== null && companies.length > 0 ? (
-      <div className="w-64 shrink-0">
+      <div className="w-64 max-w-full shrink-0">
         <SearchableSelect
           id="identidad-compania"
           label="Compañía"
@@ -1126,7 +1126,7 @@ function ValidacionesLista({
     ) : null;
 
   return (
-    <div className="app-bg px-6 pt-6 pb-10 flex flex-col gap-4 text-foreground">
+    <div className="app-bg px-4 lg:px-6 pt-6 pb-10 flex flex-col gap-4 text-foreground">
       {/* Anuncios para lector de pantalla del resultado de crear/editar/reenviar (WCAG 2.1 AA) */}
       <div className="sr-only" role="status" aria-live="polite">
         {liveMessage}
