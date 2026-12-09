@@ -677,7 +677,6 @@ public sealed class ConsumidorLiquidacionTests
         b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Impuestos:Ejecucion:MaxPorDepartamento"] = "8",
-            ["Impuestos:Ejecucion:PorDepartamento:05"] = "8",
             ["Impuestos:Ejecucion:PorDepartamento:11"] = "8",
         });
 }

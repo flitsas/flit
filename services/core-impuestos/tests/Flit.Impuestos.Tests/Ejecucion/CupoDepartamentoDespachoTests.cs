@@ -5,6 +5,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Flit.Impuestos.Tests.Ejecucion;
@@ -17,13 +18,25 @@ namespace Flit.Impuestos.Tests.Ejecucion;
 /// </summary>
 public sealed class CupoDepartamentoDespachoTests
 {
+    // Ajuste 2026-12-09 — appsettings.json trae tope general 1 y una sola excepción: Bogotá (11) en 4. Antioquia (05) no tiene excepción.
+    [Fact]
+    public async Task La_configuracion_trae_tope_uno_y_solo_Bogota_en_cuatro()
+    {
+        await using var api = await EntornoEjecucion.ConApiAsync(EntornoEjecucion.ProveedorQueAcepta(), new RuntDePrueba());
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var opciones = api.App.Services.GetRequiredService<IOptions<OpcionesEjecucion>>().Value;
+
+        (opciones.TopePara("05"), opciones.TopePara("25"), opciones.TopePara("11")).Should().Be((1, 1, 4));
+        opciones.PorDepartamento.Keys.Should().Equal("11");
+    }
+
     [Fact]
     public async Task No_hay_segundo_post_del_mismo_departamento_hasta_que_el_primero_termina()
     {
         var ct = TestContext.Current.CancellationToken;
         var proveedor = EntornoEjecucion.ProveedorQueAcepta();
         var runt = new RuntDePrueba();
-        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, runt, configurar: b => Topes(b, general: 1, antioquia: 1));
+        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, runt, configurar: b => Topes(b));
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
@@ -128,7 +141,7 @@ public sealed class CupoDepartamentoDespachoTests
             Responder = placa => new ConsultaRunt.Encontrado(
                 placa.StartsWith("CUN", StringComparison.Ordinal) ? RuntDePrueba.Cundinamarca() : RuntDePrueba.Antioquia()),
         };
-        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, runt, configurar: b => Topes(b, general: 1, antioquia: 1, porEmpresa: 1));
+        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, runt, configurar: b => Topes(b, porEmpresa: 1));
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
@@ -164,7 +177,7 @@ public sealed class CupoDepartamentoDespachoTests
     {
         var ct = TestContext.Current.CancellationToken;
         var proveedor = EntornoEjecucion.ProveedorQueAcepta();
-        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, new RuntDePrueba(), configurar: b => Topes(b, general: 1, antioquia: 1));
+        await using var api = await EntornoEjecucion.ConApiAsync(proveedor, new RuntDePrueba(), configurar: b => Topes(b));
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
@@ -209,7 +222,7 @@ public sealed class CupoDepartamentoDespachoTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var api = await EntornoEjecucion.ConApiAsync(EntornoEjecucion.ProveedorQueAcepta(), new RuntDePrueba(),
-            configurar: b => Topes(b, general: 1, antioquia: 1, excepcion: ("5", 2)));
+            configurar: b => Topes(b, excepcion: ("5", 2)));
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
@@ -225,17 +238,22 @@ public sealed class CupoDepartamentoDespachoTests
                 .Be(2, "la excepción «5» aplica al código guardado «5 »");
     }
 
-    /// <summary>Tope general y excepción de Antioquia (05, el departamento que devuelve <see cref="RuntDePrueba"/> por defecto); crédito holgado.</summary>
+    /// <summary>
+    /// Crédito holgado y, si se pasan, tope general y excepción de Antioquia (05, el departamento que devuelve <see cref="RuntDePrueba"/>
+    /// por defecto). Sin ellos rige appsettings.json: general 1 y solo Bogotá (11) en 4.
+    /// </summary>
     private static void Topes(
-        Microsoft.AspNetCore.Builder.WebApplicationBuilder b, int general, int antioquia, int porEmpresa = 8, (string Codigo, int Tope)? excepcion = null)
+        Microsoft.AspNetCore.Builder.WebApplicationBuilder b, int? general = null, int? antioquia = null, int porEmpresa = 8, (string Codigo, int Tope)? excepcion = null)
     {
         var claves = new Dictionary<string, string?>
         {
-            [OpcionesEjecucion.Seccion + ":MaxPorDepartamento"] = general.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            [OpcionesEjecucion.Seccion + ":PorDepartamento:05"] = antioquia.ToString(System.Globalization.CultureInfo.InvariantCulture),
             [OpcionesEjecucion.Seccion + ":ConcurrenciaPorEmpresa"] = porEmpresa.ToString(System.Globalization.CultureInfo.InvariantCulture),
             [OpcionesEjecucion.Seccion + ":ConcurrenciaGlobal"] = "8",
         };
+        if (general is { } g)
+            claves[OpcionesEjecucion.Seccion + ":MaxPorDepartamento"] = g.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (antioquia is { } a)
+            claves[OpcionesEjecucion.Seccion + ":PorDepartamento:05"] = a.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (excepcion is { } e)
             claves[OpcionesEjecucion.Seccion + ":PorDepartamento:" + e.Codigo] = e.Tope.ToString(System.Globalization.CultureInfo.InvariantCulture);
         b.Configuration.AddInMemoryCollection(claves);
