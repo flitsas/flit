@@ -25,6 +25,8 @@ function flatten(entries: DockEntry[]): DockEntry[] {
 
 export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
   const [open, setOpen] = useState(false);
+  // Se oculta mientras la página baja (no tapa el contenido al leer) y vuelve al detenerse o al subir.
+  const [oculto, setOculto] = useState(false);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const position = scrollRef ? "absolute" : "fixed";
   const home = useDockHomeMark(homeIconSrc);
@@ -49,6 +51,27 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  useEffect(() => {
+    if (open) return;
+    const el: HTMLElement | Window = scrollRef?.current ?? window;
+    const leer = () => (el instanceof Window ? el.scrollY : (el as HTMLElement).scrollTop);
+    let previo = leer();
+    let pausa: ReturnType<typeof setTimeout> | undefined;
+    const onScroll = () => {
+      const y = leer();
+      if (y > previo + 4 && y > 80) setOculto(true);
+      else if (y < previo - 4) setOculto(false);
+      previo = y;
+      clearTimeout(pausa);
+      pausa = setTimeout(() => setOculto(false), 900);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      clearTimeout(pausa);
+    };
+  }, [scrollRef, open]);
+
   // iOS: la página de atrás no se mueve al arrastrar dentro de la hoja.
   useBloqueoScroll(open);
 
@@ -60,7 +83,8 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
         ref={launcherRef}
         type="button"
         onClick={() => setOpen(true)}
-        className={`dock-fab dock-fab--lanzador pointer-events-auto ${position} bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 ${home.shape === "pill" ? "dock-fab--pastilla" : ""}`}
+        onFocus={() => setOculto(false)}
+        className={`dock-fab dock-fab--lanzador pointer-events-auto ${position} bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 transition-[opacity,transform] duration-200 ${oculto ? "pointer-events-none translate-y-3 opacity-0" : ""} ${home.shape === "pill" ? "dock-fab--pastilla" : ""}`}
         aria-label={insignia ? `Abrir menú de navegación, ${pendientes} pendientes` : "Abrir menú de navegación"}
         aria-expanded={open}
         aria-controls="dock-mobile-sheet"
