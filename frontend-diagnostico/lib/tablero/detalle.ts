@@ -435,7 +435,7 @@ const TIPOS_ERROR: Record<string, string> = {
   SIN_MODELO: "Falta el modelo del vehículo para consultar el impuesto.",
   ORGANISMO_INCOMPLETO: "El organismo de tránsito no tiene municipio para consultar el impuesto.",
   FUENTE_INACTIVA:
-    "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.",
+    "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.",
   SIN_NOMBRE_PROPIETARIO: "Falta el nombre del propietario para consultar el impuesto.",
   CREDENCIAL_NO_CONFIGURADA: "Credencial de impuesto no configurada para la compañía.",
   NO_CONFIRMADO_TIEMPO: "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
