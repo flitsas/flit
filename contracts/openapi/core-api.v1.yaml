@@ -6513,6 +6513,159 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/LoteProblem" }
 
+  /api/v1/tramites/envio-ot-masivo/vista-previa:
+    post:
+      operationId: EnvioOtMasivoVistaPrevia
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Vista previa (solo lectura) del cambio masivo asignado -> entregado
+      description: >
+        HU #14910. Texto del lote que arma FLITO (`LOTE <clave> · destino=entregado · n=<N>` y una línea
+        `<Guid ProcedureInstance.Id>\t<radicado>` por trámite; `\r\n` y espacios extra tolerados). Un veredicto por línea;
+        NO consulta el RUNT, NO envía correos y NO escribe. Un trámite inexistente, de otra compañía, sin permiso de escritura
+        o de una familia sin lectura da `no_encontrado` sin distinguirlos. Errores de lote completo (400, sin veredictos):
+        `cabecera_invalida`, `destino_invalido`, `conteo_no_coincide`, `linea_invalida` y `linea_duplicada` (con `linea` =
+        número de línea del texto pegado, la cabecera es la 1). Sin tope de ítems (cuerpo hasta 64 MB). `tenantId` y
+        `compania` por ítem solo para el Super Admin.
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: Solo SuperAdmin; acota a una compañía (sin él, varias). Para el resto lo impone el JWT.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvioOtMasivoTextoRequest" }
+      responses:
+        "200":
+          description: Vista previa.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoVistaPrevia" }
+        "400":
+          description: Error de lote completo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+        "401":
+          description: Sin token válido.
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+
+  /api/v1/tramites/envio-ot-masivo/lotes:
+    post:
+      operationId: EnvioOtMasivoCrearLote
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Crea el lote y lo aplica en segundo plano (ítem por ítem, como «Enviar al OT»)
+      description: >
+        HU #14910. Re-evalúa los veredictos en el servidor; solo los `listo` quedan `pendiente`, el resto se guarda `omitido`
+        con su veredicto. La clave (LT-NNNN) es GLOBAL e idempotente: reenviarla con un lote dentro del alcance de quien
+        llama (su compañía, o cualquiera para el Super Admin) responde 200 con el mismo `batchId`; si el lote está fuera de
+        su alcance responde 409 `clave_en_uso` sin revelar nada de él. Un ítem ajeno nunca tumba el lote: es `no_encontrado`.
+        Solo el Super Admin arma lotes de varias compañías (cada ítem conserva el tenant de su trámite).
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvioOtMasivoTextoRequest" }
+      responses:
+        "202":
+          description: Lote creado y en cola.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoLoteCreado" }
+        "200":
+          description: La clave ya existía dentro del alcance; mismo `batchId`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoLoteCreado" }
+        "400":
+          description: Error de lote completo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "409":
+          description: "`clave_en_uso`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}:
+    get:
+      operationId: EnvioOtMasivoGetLote
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Estado y contadores del lote
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Estado del lote.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoEstadoLote" }
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}/items:
+    get:
+      operationId: EnvioOtMasivoListItems
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Ítems del lote (paginado, filtrable por resultado)
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, default: 50, maximum: 500 } }
+        - in: query
+          name: resultado
+          schema: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
+      responses:
+        "200":
+          description: Página de ítems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoItemsPagina" }
+        "400":
+          description: "`resultado_invalido`."
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}/reintentar:
+    post:
+      operationId: EnvioOtMasivoReintentar
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Reintenta SOLO los ítems fallidos y reencola el lote
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "202":
+          description: "`{ batchId, estado, reintentados }`."
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
   /api/v1/consolidados/lotes/actual:
     get:
       operationId: ObtenerLoteConsolidadosActual
@@ -17425,6 +17578,93 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
+    EnvioOtMasivoTextoRequest:
+      type: object
+      required: [texto]
+      properties:
+        texto: { type: string, description: "Texto pegado: cabecera LOTE + una línea Guid<TAB>radicado por trámite." }
+    EnvioOtMasivoError:
+      type: object
+      properties:
+        error: { type: string }
+        detail: { type: string }
+        linea: { type: integer, nullable: true }
+    EnvioOtMasivoVistaPrevia:
+      type: object
+      properties:
+        lote:
+          type: object
+          properties:
+            clave: { type: string }
+            destino: { type: string }
+            declarados: { type: integer }
+            lineas: { type: integer }
+        resumen:
+          type: object
+          properties:
+            listo: { type: integer }
+            yaEntregado: { type: integer }
+            noAsignado: { type: integer }
+            firmaPendiente: { type: integer }
+            noEncontrado: { type: integer }
+            radicadoNoCoincide: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              linea: { type: integer }
+              procedureInstanceId: { type: string, format: uuid }
+              radicado: { type: string }
+              estadoActual: { type: string, nullable: true }
+              veredicto: { type: string, enum: [listo, ya_entregado, no_asignado, firma_pendiente, no_encontrado, radicado_no_coincide] }
+              detalle: { type: string }
+              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
+              compania: { type: string, nullable: true, description: Solo Super Admin. }
+    EnvioOtMasivoLoteCreado:
+      type: object
+      properties:
+        batchId: { type: string, format: uuid }
+        clave: { type: string }
+        total: { type: integer }
+        listos: { type: integer }
+        omitidos: { type: integer }
+        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
+    EnvioOtMasivoEstadoLote:
+      type: object
+      properties:
+        batchId: { type: string, format: uuid }
+        clave: { type: string }
+        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
+        total: { type: integer }
+        pendientes: { type: integer }
+        entregados: { type: integer }
+        entregadosConAdvertencia: { type: integer }
+        fallidos: { type: integer }
+        omitidos: { type: integer }
+        creadoPor: { type: string, format: uuid }
+        creadoEn: { type: string, format: date-time }
+        terminadoEn: { type: string, format: date-time, nullable: true }
+    EnvioOtMasivoItemsPagina:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              linea: { type: integer }
+              procedureInstanceId: { type: string, format: uuid }
+              radicado: { type: string }
+              resultado: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
+              codigo: { type: string, nullable: true }
+              detalle: { type: string, nullable: true }
+              procesadoEn: { type: string, format: date-time, nullable: true }
+              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
+              compania: { type: string, nullable: true, description: Solo Super Admin. }
+        totalCount: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
     SessionPolicy:
       type: object
       required: [idleTimeoutMinutes, warnAfterMinutes]

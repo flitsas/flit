@@ -144,6 +144,10 @@ public static class InfrastructureExtensions
         services.AddScoped<
             Flit.Tramites.Domain.Repositories.IBulkTramitesBatchRepository,
             Flit.Infrastructure.Persistence.Repositories.BulkTramitesBatchRepository>();
+        // HU #14910 — persistencia del cambio masivo asignado → entregado.
+        services.AddScoped<
+            Flit.Tramites.Domain.Repositories.IEnvioOtMasivoRepository,
+            Flit.Infrastructure.Persistence.Repositories.EnvioOtMasivoRepository>();
         services.AddScoped<
             Flit.Tramites.Application.BulkTramites.IBulkTramitesXlsxParser,
             Flit.Infrastructure.Documents.BulkTramites.BulkTramitesXlsxParser>();
@@ -525,6 +529,8 @@ public static class InfrastructureExtensions
         // el de generación documental, pero recorriendo los casos de uso del wizard (consulta de
         // vehículo, creación y actores) fila a fila y en secuencia.
         services.AddHostedService<BulkTramitesBatchProcessorService>();
+        // HU #14910 — worker del cambio masivo asignado → entregado (un lote a la vez, ítems en secuencia).
+        services.AddHostedService<EnvioOtMasivoProcessorService>();
         // HU #12795 (Épica #12760, D1) — regeneración ANTICIPADA de consolidados: canal acotado en
         // memoria + worker con debounce y coalescing por (tenant, trámite, documento). Sin scheduler
         // externo (ADR-0024). Cada trabajo corre en su propio scope con el tenant de la solicitud.
