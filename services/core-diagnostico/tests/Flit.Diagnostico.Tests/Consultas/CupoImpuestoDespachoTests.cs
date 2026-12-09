@@ -6,14 +6,16 @@ using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Tests.Api;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Flit.Diagnostico.Tests.Consultas;
 
 /// <summary>
-/// El impuesto de lote no publica una segunda placa del mismo departamento mientras la primera sigue en el scraper.
-/// Al salir de vuelo, la siguiente sí se publica.
+/// El impuesto de lote no publica más placas de un departamento que su tope (la excepción de
+/// <see cref="OpcionesCupoImpuesto.PorDepartamento"/> o, sin ella, <see cref="OpcionesCupoImpuesto.MaxPorDepartamento"/>) mientras
+/// siguen en el scraper. Al salir de vuelo una, la siguiente sí se publica.
 /// </summary>
 public sealed class CupoImpuestoDespachoTests
 {
@@ -21,10 +23,10 @@ public sealed class CupoImpuestoDespachoTests
     public async Task No_hay_segundo_trabajo_del_mismo_departamento_hasta_que_el_primero_sale_de_vuelo()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var api = await MotorNa.ArrancarAsync();
+        await using var api = await MotorNa.ArrancarAsync(b => Topes(b, general: 1, antioquia: 1));
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
-        var segunda = await SegundaPlacaAsync(api, sembrado, ct);
+        var segunda = await OtraPlacaAsync(api, sembrado, "TST902", 1, ct);
 
         await PublicarAsync(api, sembrado.Empresa.Id, async (db, publicador) =>
         {
@@ -50,6 +52,62 @@ public sealed class CupoImpuestoDespachoTests
         }, ct);
     }
 
+    [Fact]
+    public async Task La_excepcion_del_departamento_deja_publicar_hasta_su_tope_aunque_el_general_sea_menor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await MotorNa.ArrancarAsync(b => Topes(b, general: 1, antioquia: 2));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
+        var segunda = await OtraPlacaAsync(api, sembrado, "TST902", 1, ct);
+        var tercera = await OtraPlacaAsync(api, sembrado, "TST903", 2, ct);
+
+        await PublicarAsync(api, sembrado.Empresa.Id, async (db, publicador) =>
+        {
+            foreach (var id in new[] { sembrado.ImpuestoId, segunda })
+            {
+                var celda = await db.Set<CeldaConsulta>().SingleAsync(c => c.Id == id, ct);
+                (await publicador.PublicarAsync(celda, ct)).Should().BeGreaterThan(0, "Antioquia admite 2 en vuelo");
+                await db.SaveChangesAsync(ct);
+            }
+
+            var otra = await db.Set<CeldaConsulta>().SingleAsync(c => c.Id == tercera, ct);
+            (await publicador.PublicarAsync(otra, ct)).Should().Be(0, "la tercera de Antioquia pasa su tope");
+            otra.TrabajoId.Should().BeNull();
+        }, ct);
+    }
+
+    [Fact]
+    public async Task Admitir_pendientes_elige_hasta_el_tope_del_departamento_y_no_el_general()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await MotorNa.ArrancarAsync(b => Topes(b, general: 1, antioquia: 2));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
+        await OtraPlacaAsync(api, sembrado, "TST902", 1, ct);
+        await OtraPlacaAsync(api, sembrado, "TST903", 2, ct);
+        await using (var db = sembrado.Empresa.Db())
+        {
+            await db.Set<CeldaConsulta>().Where(c => c.Id == sembrado.ImpuestoId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.DisponibleDesde, DateTimeOffset.UtcNow.AddMinutes(-1)), ct);
+        }
+
+        await using (var scope = api.App.Services.CreateAsyncScope())
+            (await scope.ServiceProvider.GetRequiredService<CupoImpuesto>().AdmitirPendientesAsync(ct)).Should().Be(2);
+
+        await using var lectura = sembrado.Empresa.Db();
+        (await lectura.Set<CeldaConsulta>().CountAsync(
+            c => c.Fuente == Fuente.ImpuestoDepartamental && c.Estado == EstadoCelda.EnCurso && c.TrabajoId != null, ct)).Should().Be(2);
+    }
+
+    /// <summary>Tope general y excepción de Antioquia (05, el departamento de <see cref="SolicitudImpuestoTests.SembrarAsync"/>).</summary>
+    private static void Topes(Microsoft.AspNetCore.Builder.WebApplicationBuilder b, int general, int antioquia) =>
+        b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [OpcionesCupoImpuesto.Seccion + ":MaxPorDepartamento"] = general.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [OpcionesCupoImpuesto.Seccion + ":PorDepartamento:05"] = antioquia.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
+
     private static async Task PublicarAsync(
         ApiDePrueba api, Guid empresa, Func<DiagnosticoDb, PublicadorCeldas, Task> acto, CancellationToken ct)
     {
@@ -67,7 +125,8 @@ public sealed class CupoImpuestoDespachoTests
     }
 
     /// <summary>Otra placa del mismo lote y departamento, con la RUNT ya cerrada, lista para publicarse.</summary>
-    private static async Task<Guid> SegundaPlacaAsync(ApiDePrueba api, SolicitudImpuestoTests.Sembrado sembrado, CancellationToken ct)
+    private static async Task<Guid> OtraPlacaAsync(
+        ApiDePrueba api, SolicitudImpuestoTests.Sembrado sembrado, string placa, int desplazamiento, CancellationToken ct)
     {
         await using var db = sembrado.Empresa.Db();
         var origen = await db.Set<VehiculoDiagnostico>().AsNoTracking().SingleAsync(v => v.Id == sembrado.VehiculoId, ct);
@@ -79,11 +138,11 @@ public sealed class CupoImpuestoDespachoTests
         {
             TenantId = origen.TenantId,
             DiagnosticoId = origen.DiagnosticoId,
-            IdentificadorOriginal = "TST902",
-            IdentificadorNorm = "TST902",
+            IdentificadorOriginal = placa,
+            IdentificadorNorm = placa,
             TipoIdentificador = origen.TipoIdentificador,
-            Placa = "TST902",
-            Orden = origen.Orden + 1,
+            Placa = placa,
+            Orden = origen.Orden + desplazamiento,
             DepartamentoCodigo = origen.DepartamentoCodigo,
             OrganismoNombre = origen.OrganismoNombre,
             Servicio = origen.Servicio,

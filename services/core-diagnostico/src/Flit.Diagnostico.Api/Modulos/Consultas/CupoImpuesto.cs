@@ -18,8 +18,26 @@ internal sealed class OpcionesCupoImpuesto
     /// <summary>Placas de impuesto de lote en el scraper a la vez.</summary>
     public int Cupo { get; set; } = SeleccionCupoDepartamento.CupoPorDefecto;
 
-    /// <summary>Placas de un mismo departamento en el scraper a la vez.</summary>
+    /// <summary>Placas de un mismo departamento en el scraper a la vez, salvo excepción en <see cref="PorDepartamento"/>.</summary>
     public int MaxPorDepartamento { get; set; } = SeleccionCupoDepartamento.MaximoPorDepartamentoPorDefecto;
+
+    /// <summary>
+    /// Excepciones al tope por departamento; clave = código DANE de 2 dígitos (<c>Diagnostico__Consultas__CupoImpuesto__PorDepartamento__11=4</c>).
+    /// </summary>
+    public Dictionary<string, int> PorDepartamento { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Tope de <paramref name="departamento"/>: su excepción o <see cref="MaxPorDepartamento"/>, entre 1 y <see cref="Cupo"/>.</summary>
+    public int TopePara(string departamento) =>
+        SeleccionCupoDepartamento.Tope(departamento, MaxPorDepartamento, PorDepartamento, Cupo);
+
+    /// <summary>Excepciones ya acotadas, en JSON (<c>{"11":4}</c>), para filtrar candidatas en SQL.</summary>
+    internal string TopesJson()
+    {
+        var topes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var departamento in PorDepartamento.Keys)
+            topes[departamento.Trim()] = TopePara(departamento);
+        return System.Text.Json.JsonSerializer.Serialize(topes);
+    }
 }
 
 /// <summary>Una celda de impuesto de lote que espera turno, la más antigua de su departamento.</summary>
@@ -45,8 +63,8 @@ internal sealed partial class CupoImpuesto(
         if (db.Database.CurrentTransaction is not null)
             await TomarCandadoAsync(db, ct).ConfigureAwait(false);
         var (delDepto, total) = await ContarAsync(db, departamento, exceptoCelda, ct).ConfigureAwait(false);
-        var tope = Tope();
-        return delDepto < tope.MaxPorDepartamento && total < tope.Cupo;
+        var o = opciones.Value;
+        return delDepto < o.TopePara(departamento) && total < Math.Max(1, o.Cupo);
     }
 
     /// <summary>
@@ -91,16 +109,10 @@ internal sealed partial class CupoImpuesto(
         return admitidas;
     }
 
-    private (int Cupo, int MaxPorDepartamento) Tope()
-    {
-        var o = opciones.Value;
-        return (Math.Max(1, o.Cupo), Math.Max(1, o.MaxPorDepartamento));
-    }
-
     private IReadOnlyList<CandidataCupoImpuesto> Elegir(IReadOnlyList<CandidataCupoImpuesto> candidatas, IReadOnlyDictionary<string, int> enVuelo)
     {
-        var tope = Tope();
-        return SeleccionCupoDepartamento.Elegir(candidatas, c => c.Departamento, enVuelo, tope.Cupo, tope.MaxPorDepartamento);
+        var o = opciones.Value;
+        return SeleccionCupoDepartamento.Elegir(candidatas, c => c.Departamento, enVuelo, Math.Max(1, o.Cupo), o.TopePara);
     }
 
     private async Task<int> PublicarElegidasAsync(PublicadorCeldas publicador, IReadOnlyList<CandidataCupoImpuesto> elegidas, CancellationToken ct)
@@ -185,7 +197,9 @@ internal sealed partial class CupoImpuesto(
 
     private async Task<List<CandidataCupoImpuesto>> CandidatasAsync(DiagnosticoDb consulta, Guid? empresa, DateTimeOffset ahora, CancellationToken ct)
     {
-        var tope = Tope();
+        var o = opciones.Value;
+        var general = SeleccionCupoDepartamento.Tope(string.Empty, o.MaxPorDepartamento, null, o.Cupo);
+        var topes = o.TopesJson();
         var filtrarEmpresa = empresa is not null;
         var tenant = empresa ?? Guid.Empty;
         var filas = await consulta.Database.SqlQuery<FilaCandidata>($"""
@@ -205,7 +219,7 @@ internal sealed partial class CupoImpuesto(
                   AND btrim(v.departamento_codigo) <> ''
                   AND ({filtrarEmpresa} = false OR c.tenant_id = {tenant})
             ) t
-            WHERE n <= {tope.MaxPorDepartamento}
+            WHERE n <= COALESCE(({topes}::jsonb ->> departamento)::int, {general})
             ORDER BY disponible_desde, id
             """).ToListAsync(ct).ConfigureAwait(false);
         return filas.Select(f => new CandidataCupoImpuesto(f.Id, f.TenantId, f.Departamento)).ToList();
