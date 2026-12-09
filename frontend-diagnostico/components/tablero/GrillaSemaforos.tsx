@@ -43,7 +43,7 @@ type IconoFuente = ComponentType<{ className?: string; tamano?: 16 | 20 | 24 }>;
 /**
  * Columnas de fuentes de la tabla. Vehículo, Propietario y Locatario son una columna por sujeto con dos círculos en fila, uno
  * por consulta (RUNT y SIMIT), cada uno con su tooltip y su enlace al detalle de su fuente; sin las cabeceras de grupo «RUNT»
- * y «SIMIT». Avalúo comercial e Impuesto departamental siguen con una fuente por columna. El ícono del sujeto va a la izquierda
+ * y «SIMIT». Avalúo comercial e Impuesto siguen con una fuente por columna; a la derecha de Impuesto va la secretaría del RUNT. El ícono del sujeto va a la izquierda
  * del rótulo (HU #14562 AC28: familia IconoDx).
  */
 interface ColumnaFuentes {
@@ -56,7 +56,7 @@ const COLUMNAS: readonly ColumnaFuentes[] = [
   { rotulo: "Propietario", Icono: IconoDxRuntPersona, fuentes: [{ fuente: "RUNT_PROPIETARIO", prefijo: "RUNT" }, { fuente: "SIMIT_PROPIETARIO", prefijo: "SIMIT" }] },
   { rotulo: "Locatario", Icono: IconoDxLocatario, fuentes: [{ fuente: "RUNT_LOCATARIO", prefijo: "RUNT" }, { fuente: "SIMIT_LOCATARIO", prefijo: "SIMIT" }] },
   { rotulo: "Avalúo comercial", Icono: IconoDxAvaluo, fuentes: [{ fuente: "AVALUO" }] },
-  { rotulo: "Impuesto departamental", Icono: IconoDxImpuesto, fuentes: [{ fuente: "IMPUESTO_DEPARTAMENTAL" }] },
+  { rotulo: "Impuesto", Icono: IconoDxImpuesto, fuentes: [{ fuente: "IMPUESTO_DEPARTAMENTAL" }] },
 ];
 
 /** Rótulo de cabecera con su ícono decorativo de 16 px: el nombre accesible sigue siendo el texto. */
@@ -166,7 +166,7 @@ function EncabezadoVehiculo({
  * Tabla de resultados del lote (HU #13748; rediseño HU #14087), la misma para Express (1 vehículo), Masivo y backoffice. Por
  * fila: placa del kit (o VIN en texto) con el ícono de cambio de propietario (HU #14585) y su avance «n de m consultas»
  * (m = fuentes pedidas); el badge «Terminado» va en la columna Estado. Sin columnas de documento (contrato 1.6.0 C5, SP-4/SP-19). Luego SIEMPRE las 8 fuentes: Vehículo, Propietario y Locatario
- * (dos círculos en fila por sujeto, RUNT y SIMIT), Avalúo comercial e Impuesto departamental: la no pedida dice «Sin solicitar»; la pedida sin celda todavía, «Sin ejecutar». El
+ * (dos círculos en fila por sujeto, RUNT y SIMIT), Avalúo comercial e Impuesto: la no pedida dice «Sin solicitar»; la pedida sin celda todavía, «Sin ejecutar». A la derecha de Impuesto, la secretaría del RUNT. El
  * usuario no ve acciones; el admin, «Reprocesar» solo en las rojas. Cada semáforo con consulta abre su detalle (HU #13801)
  * en una pestaña nueva (HU #14087), ya sin modal.
  * El desborde horizontal queda dentro del contenedor de la tabla, nunca en la página. Por debajo de 1024 px cada vehículo es
@@ -223,6 +223,9 @@ export function GrillaSemaforos({
                 <RotuloConIcono Icono={col.Icono}>{col.rotulo}</RotuloConIcono>
               </th>
             ))}
+            <th scope="col" className={`${CABECERA_CLS} text-center ${SEPARADOR_CLS}`} style={CABECERA_ESTILO}>
+              Secretaría
+            </th>
             {accionVehiculo && (
               <th scope="col" className={`${CABECERA_FIJA_CLS} lg:right-0 ${SEPARADOR_CLS} ${ANCHO_ACCIONES_CLS}`} style={CABECERA_ESTILO}>
                 {tituloAccionVehiculo}
@@ -275,6 +278,7 @@ export function GrillaSemaforos({
                         marca={celda && marcaCelda ? marcaCelda(celda) : undefined}
                         accion={celda && accionCelda ? accionCelda(celda, v) : undefined}
                         prefijo={prefijo}
+                        etiquetaColumna={col.rotulo}
                       />
                     );
                   });
@@ -287,6 +291,9 @@ export function GrillaSemaforos({
                     <Fragment key={col.rotulo}>{celdas}</Fragment>
                   );
                 })}
+                <td data-columna="secretaria" data-label="Secretaría" className={TD_CLS}>
+                  {v.secretaria?.trim() || "—"}
+                </td>
                 {accionVehiculo && (
                   <td data-label={tituloAccionVehiculo} className={`${TD_CLS} ${FIJA_DER_CLS} ${ANCHO_ACCIONES_CLS} ${FONDO_FIJA_CLS}`}>
                     {accionVehiculo(v)}

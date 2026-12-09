@@ -86,7 +86,8 @@ internal sealed class ConsultaGrilla(
                 Veredicto: elegibilidad.TryGetValue(v.Id, out var e) ? e.Veredicto : null,
                 DictamenAjustado: e?.DictamenAjustado ?? false,
                 Version: v.VersionFila,
-                Saneamiento: SaneamientoDeLaFila(v.Terminado, v.SaneamientoEstado, Saneamiento.LecturaReconsulta.Dto(reconsultas.GetValueOrDefault(v.Id), ahora))))],
+                Saneamiento: SaneamientoDeLaFila(v.Terminado, v.SaneamientoEstado, Saneamiento.LecturaReconsulta.Dto(reconsultas.GetValueOrDefault(v.Id), ahora)),
+                Secretaria: v.Secretaria))],
             grilla.Estimado, pegados.Count, pegados, conteos, lote)
         {
             Elegibilidad = new ElegibilidadDeLaGrilla(cabecera.TenantId, elegibilidad),
@@ -174,6 +175,13 @@ internal sealed class ConsultaGrilla(
         return orden;
     }
 
+    /// <summary>Texto visible; el vacío queda null para no mandar la clave.</summary>
+    private static string? Texto(string? valor)
+    {
+        var limpio = valor?.Trim();
+        return string.IsNullOrEmpty(limpio) ? null : limpio;
+    }
+
     /// <summary><c>desde</c> es la versión que ya tiene el cliente: 0 o mayor; si no, 400 <c>DESDE_INVALIDO</c>.</summary>
     public static void ValidarDesde(long desde)
     {
@@ -217,6 +225,7 @@ internal sealed class ConsultaGrilla(
                 v.VersionTablero,
                 v.SaneamientoEstado,
                 v.CambioPropietario,
+                v.OrganismoNombre,
             })
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -226,7 +235,7 @@ internal sealed class ConsultaGrilla(
             v.Id, v.Orden, v.IdentificadorNorm, CodigosDeEnum.Codigo(v.TipoIdentificador), v.Placa, v.Vin,
             AvanceVehiculo.Terminado(porVehiculo.GetValueOrDefault(v.Id, []).Select(c => c.Estado)),
             [.. cambiadasPorVehiculo[v.Id].OrderBy(c => ordenFuente.GetValueOrDefault(c.Fuente, int.MaxValue))],
-            v.CambioPropietario, v.VersionTablero, v.SaneamientoEstado)).ToList();
+            v.CambioPropietario, v.VersionTablero, v.SaneamientoEstado, Texto(v.OrganismoNombre))).ToList();
         var terminados = porVehiculo.Values.Count(c => AvanceVehiculo.Terminado(c.Select(x => x.Estado)));
         // HU #14563 B1: con todo el lote (también en el delta), con la lista de celdas ya leída.
         var conError = porVehiculo.Values.Count(c => c.Any(x => x.Estado == EstadoCelda.Error));
@@ -358,7 +367,7 @@ internal sealed record GrillaLeida(
 /// </summary>
 internal sealed record VehiculoLeido(
     Guid Id, int Orden, string Identificador, string TipoIdentificador, string? Placa, string? Vin, bool Terminado, IReadOnlyList<CeldaLeida> Celdas,
-    bool? CambioPropietario, long VersionFila = 0, EstadoSaneamiento? SaneamientoEstado = null);
+    bool? CambioPropietario, long VersionFila = 0, EstadoSaneamiento? SaneamientoEstado = null, string? Secretaria = null);
 
 /// <summary>
 /// La elegibilidad que ya leyó la grilla de la compañía (HU #14563 B1), con la empresa del lote: la columna de derivación la reutiliza

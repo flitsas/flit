@@ -47,9 +47,12 @@ describe("HU14588 TablaUsuarios", () => {
     expect(fila("Invitada Tres")).toHaveTextContent("Invitado");
   });
 
-  it("la fila propia y la invitación no tienen botón de acciones (SP-20, H-U2)", () => {
+  it("la fila propia muestra las acciones deshabilitadas con el motivo; la invitación no tiene menú", () => {
     render(<TablaUsuarios usuarios={USUARIOS} onAccion={vi.fn()} />);
-    expect(within(fila("Admin Demo")).queryByRole("button", { name: /^Acciones/ })).toBeNull();
+    fireEvent.click(within(fila("Admin Demo")).getByRole("button", { name: /^Acciones/ }));
+    const propias = within(screen.getByRole("menu")).getAllByRole("menuitem");
+    expect(propias.map((i) => i.textContent)).toEqual(["Cambiar rolEs tu usuario", "SuspenderEs tu usuario"]);
+    expect(propias[0]).toHaveAttribute("aria-disabled", "true");
     expect(within(fila("Invitada Tres")).queryByRole("button", { name: /^Acciones/ })).toBeNull();
     expect(within(fila("Usuario Uno")).getByRole("button", { name: /^Acciones/ })).toBeInTheDocument();
   });

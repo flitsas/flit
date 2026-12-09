@@ -92,7 +92,17 @@ export function useGrillaIncremental(
       try {
         const desde = completo ? 0 : (grillaRef.current?.version ?? 0);
         completo = false;
-        const cambios = await obtenerGrilla(id, desde, controller.signal);
+        const sondeo = new AbortController();
+        const tope = setTimeout(() => sondeo.abort(), 10_000);
+        const alCerrar = () => sondeo.abort();
+        controller.signal.addEventListener("abort", alCerrar);
+        let cambios;
+        try {
+          cambios = await obtenerGrilla(id, desde, sondeo.signal);
+        } finally {
+          clearTimeout(tope);
+          controller.signal.removeEventListener("abort", alCerrar);
+        }
         if (!vivo) return;
         fallos = 0;
         const vigente = fusionarCeldas(grillaRef.current, cambios);

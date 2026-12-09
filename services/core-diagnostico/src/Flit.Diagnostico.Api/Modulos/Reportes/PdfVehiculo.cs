@@ -463,6 +463,10 @@ internal static partial class PdfVehiculo
         ArgumentNullException.ThrowIfNull(e);
         return
         [
+            ("Nombre del lote", e.NombreLote),
+            ("Tipo de análisis", e.TipoAnalisis),
+            ("Empresa", e.Empresa),
+            ("Usuario", e.UsuarioCreador),
             e.Placa is { } placa ? ("Placa", placa) : ("VIN", e.Vin ?? e.Identificador),
             ("Fecha y hora de generación", generado.ToOffset(VigenciaDelDia.OffsetColombia).ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture)),
         ];
@@ -576,7 +580,7 @@ internal static partial class PdfVehiculo
         var rol = persona.Rol switch { "PROPIETARIO" => "Propietario", "LOCATARIO" => "Locatario", _ => persona.Rol };
         col.Item().AlignCenter().Text($"{rol} {persona.Orden.ToString(CultureInfo.InvariantCulture)}").FontFamily(FlitDocumentTheme.FontMedium)
             .FontSize(10).FontColor(FlitDocumentTheme.PrimaryBlue);
-        var numero = string.IsNullOrWhiteSpace(persona.Documento) ? persona.DocumentoEnmascarado : persona.Documento;
+        var numero = string.IsNullOrWhiteSpace(persona.DocumentoEnmascarado) ? EnmascaradorDocumento.Enmascarar(persona.Documento) : persona.DocumentoEnmascarado;
         var filas = new List<(string, string)> { ("Documento", $"{persona.TipoDocumento} {numero}") };
         if (persona.RotuloDeclarado is { } rotulo)
             filas.Add(("Declaración", rotulo));

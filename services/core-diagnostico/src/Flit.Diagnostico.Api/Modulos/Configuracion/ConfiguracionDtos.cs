@@ -60,17 +60,26 @@ public sealed record ContratoBackofficeDto(
     [property: JsonPropertyName("fuentes_por_defecto")] IReadOnlyList<string> FuentesPorDefecto,
     [property: JsonPropertyName("actualizado_por")] Guid? ActualizadoPor,
     [property: JsonPropertyName("actualizado_en")] DateTimeOffset? ActualizadoEn,
-    [property: JsonPropertyName("fuentes_disponibles")] IReadOnlyList<string> FuentesDisponibles)
+    [property: JsonPropertyName("fuentes_disponibles")] IReadOnlyList<string> FuentesDisponibles,
+    [property: JsonPropertyName("cambios")] IReadOnlyList<CambioContratoDto> Cambios)
 {
-    public static ContratoBackofficeDto De(ConfiguracionEmpresa c, IEnumerable<Fuente> disponibles)
+    public static ContratoBackofficeDto De(ConfiguracionEmpresa c, IEnumerable<Fuente> disponibles, IReadOnlyList<CambioContratoDto> cambios)
     {
         ArgumentNullException.ThrowIfNull(c);
         ArgumentNullException.ThrowIfNull(disponibles);
+        ArgumentNullException.ThrowIfNull(cambios);
         return new(
             c.TenantId, Codigos.De(c.FuentesHabilitadas), c.LimiteVehiculosLote, c.RedaccionIaSuspendida, Codigos.De(c.FuentesPorDefecto),
-            c.ContratoActualizadoPor, c.ContratoActualizadoEn, Codigos.De(disponibles));
+            c.ContratoActualizadoPor, c.ContratoActualizadoEn, Codigos.De(disponibles), cambios);
     }
 }
+
+/// <summary>Una fila de <c>cambios_contrato</c> para la lista de solo lectura del editor.</summary>
+public sealed record CambioContratoDto(
+    [property: JsonPropertyName("campo")] string Campo,
+    [property: JsonPropertyName("valor_anterior")] string? ValorAnterior,
+    [property: JsonPropertyName("valor_nuevo")] string ValorNuevo,
+    [property: JsonPropertyName("fecha")] DateTimeOffset Fecha);
 
 /// <summary>Códigos de la base de una lista de fuentes.</summary>
 internal static class Codigos

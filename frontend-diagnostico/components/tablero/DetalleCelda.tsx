@@ -34,7 +34,7 @@ import {
 import { ChipEstadoCelda } from "./CeldaSemaforo";
 import { fechaDelDato } from "@/lib/fechas";
 import { complementoProveedor, licenciasDesdeProveedor } from "@/lib/tablero/etiquetasRespuesta";
-import { RespuestaFuente, RespuestaProveedor } from "./RespuestaFuente";
+import { RespuestaFuente } from "./RespuestaFuente";
 import { nombreRol } from "@/lib/rotulos";
 import {
   CABECERA_TABLA_CLS,
@@ -130,8 +130,8 @@ function Seccion({ titulo, acciones, children }: { titulo: string; acciones?: Re
 }
 
 function DocumentoPersona({ persona }: { persona: PersonaDetalle }) {
-  const completo = Boolean(persona.documento?.trim());
-  const numero = completo ? persona.documento!.trim() : persona.documento_enmascarado;
+  const completo = false;
+  const numero = persona.documento_enmascarado;
   if (persona.declarado_por_cliente) return <DocumentoDeclarado tipo={persona.tipo_documento} documento={numero} completo={completo} />;
   return (
     <span className="font-mono text-xs font-medium text-flit-primary">{`${persona.tipo_documento} ${numero}`}</span>
@@ -182,6 +182,12 @@ function TablaPersonas({ personas }: { personas: PersonaDetalle[] }) {
   );
 }
 
+/** Texto de departamento o secretaría; el vacío se muestra como raya. */
+function textoUbicacion(valor: string | null | undefined) {
+  const limpio = valor?.trim();
+  return limpio ? limpio : "—";
+}
+
 /** «Auditoría de consulta»: fecha y hora en Colombia (la del dato original si es reutilizada) y estado; por persona, su tabla. */
 function Auditoria({ detalle, pdf }: { detalle: Detalle; pdf?: () => Promise<{ blob: Blob; filename: string }> }) {
   return (
@@ -226,6 +232,18 @@ function Auditoria({ detalle, pdf }: { detalle: Detalle; pdf?: () => Promise<{ b
           </dd>
         </div>
       </dl>
+      {detalle.fuente === "IMPUESTO_DEPARTAMENTAL" && (
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <dt className={ROTULO_CLS}>Departamento</dt>
+            <dd className="text-sm font-medium text-flit-primary">{textoUbicacion(detalle.departamento)}</dd>
+          </div>
+          <div className="flex flex-col gap-1">
+            <dt className={ROTULO_CLS}>Secretaría</dt>
+            <dd className="text-sm font-medium text-flit-primary">{textoUbicacion(detalle.secretaria)}</dd>
+          </div>
+        </dl>
+      )}
       {detalle.auditoria && <AuditoriaIntentos fuente={nombreFuente(detalle.fuente)} auditoria={detalle.auditoria} />}
       {detalle.personas && detalle.personas.length > 0 && <TablaPersonas personas={detalle.personas} />}
     </Seccion>
@@ -437,25 +455,7 @@ function RespuestaPersona({ persona }: { persona: PersonaDetalle }) {
       ) : (
         <Vacio>Sin respuesta de la fuente para esta persona.</Vacio>
       )}
-      {hayCrudo(persona.respuesta_proveedor) && (
-        <CrudoProveedor datos={persona.respuesta_proveedor} titulo={`Respuesta del proveedor · ${titulo}`} nivel={4} />
-      )}
     </section>
-  );
-}
-
-/** Hay respuesta cruda del proveedor que mostrar (null o ausente: consulta anterior, caché o llenado a mano). */
-const hayCrudo = (valor: unknown) => valor !== null && valor !== undefined;
-
-/**
- * D19 = b (HU #14562 · AC39, D1 = a): la respuesta cruda del proveedor, íntegra y sin filtrar, dentro de una TarjetaPlegable
- * cerrada por defecto. La vista curada («Respuesta de la fuente») sigue en español y sin el cuerpo del integrador.
- */
-function CrudoProveedor({ datos, titulo, nivel }: { datos: unknown; titulo: string; nivel: 3 | 4 }) {
-  return (
-    <TarjetaPlegable titulo={titulo} nivelTitulo={nivel}>
-      <RespuestaProveedor datos={datos} etiqueta={titulo} nivel={nivel + 1} />
-    </TarjetaPlegable>
   );
 }
 
@@ -565,7 +565,6 @@ function Respuesta({ detalle, descargas }: { detalle: Detalle; descargas?: Desca
           puedeDescargar={Boolean(descargas?.diagnosticoId) && (descargas?.puedeDescargar ?? false)}
         />
       )}
-      {hayCrudo(detalle.respuesta_proveedor) && <CrudoProveedor datos={detalle.respuesta_proveedor} titulo="Respuesta del proveedor" nivel={3} />}
     </Seccion>
   );
 }
