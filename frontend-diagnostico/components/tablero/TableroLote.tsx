@@ -26,8 +26,7 @@ import { useGrillaIncremental } from "@/lib/tablero/useGrillaIncremental";
 import { useAvanceCeldas } from "@/lib/tablero/useAvanceCeldas";
 import { AvanceLoteFlotante } from "./AvanceLoteFlotante";
 import { PanelDictamen } from "./PanelDictamen";
-import { PanelModal } from "@flit/ui/PanelModal";
-import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
+import { PanelAuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
 import { AccionesVehiculo } from "./AccionesVehiculo";
 import { AvisoSaneamientoEnCurso, ModalTipoTramite, saneamientoEnCurso } from "./BotonCrearTramite";
 import { CasillaTablero, mensajeSolicitudSaneamiento, seleccionDeFila, type ResultadoSanearVisible } from "./BarraSeleccionTablero";
@@ -590,17 +589,17 @@ export function TableroLote({
         />
       )}
       {auditoria && (
-        <PanelModal
-          abierto
+        <PanelAuditoriaDictamen
           onCerrar={() => {
             const { disparador } = auditoria;
             setAuditoria(null);
             if (disparador?.isConnected) disparador.focus();
           }}
           titulo={`Auditoría del dictamen · ${auditoria.vehiculo.placa || auditoria.vehiculo.vin || auditoria.vehiculo.identificador}`}
-        >
-          <AuditoriaDictamen diagnosticoId={diagnosticoId} vehiculoId={auditoria.vehiculo.id} empresa={sesion?.empresa.id ?? ""} />
-        </PanelModal>
+          diagnosticoId={diagnosticoId}
+          vehiculoId={auditoria.vehiculo.id}
+          empresa={sesion?.empresa.id ?? ""}
+        />
       )}
       {dictamen && (
         <PanelDictamen

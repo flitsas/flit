@@ -350,6 +350,11 @@ export interface ErrorDetalle {
   mensaje: string;
 }
 
+/** Feature B (oleada 5) — GET …/consultas/{fuente}/auditoria/pdf: la «Auditoría de consulta» de la celda (compañía). */
+export function rutaAuditoriaCeldaPdf(loteId: string, vehiculoId: string, fuente: string): string {
+  return `${rutaDetalleCelda(loteId, vehiculoId, fuente as Fuente)}/auditoria/pdf`;
+}
+
 /** Ruta del detalle bajo /api/v1/diagnostico. */
 export function rutaDetalleCelda(loteId: string, vehiculoId: string, fuente: Fuente): string {
   return `/diagnosticos/${encodeURIComponent(loteId)}/vehiculos/${encodeURIComponent(vehiculoId)}/consultas/${encodeURIComponent(fuente)}`;

@@ -213,6 +213,18 @@ public static class EscenariosDeFuga
     public const string RutaEvidenciaSaneamiento = RutaSaneamiento + "/renglones/{rid:guid}/evidencia";
 
     /// <summary>
+    /// Feature B (oleada 5) — PDF del saneamiento de la compañía: cada empresa siembra un vehículo terminado con su placa exclusiva y su
+    /// saneamiento; el PDF propio trae esa placa y el de la otra empresa (404 H-2) no.
+    /// </summary>
+    public const string RutaSaneamientoPdf = RutaSaneamiento + "/historial/pdf";
+
+    /// <summary>
+    /// Feature B (oleada 5) — PDF de la auditoría de consulta de la compañía: cada empresa siembra una celda de su vehículo con placa
+    /// exclusiva; el PDF propio trae esa placa y el de la otra empresa (404 H-2) no.
+    /// </summary>
+    public const string RutaAuditoriaConsultaPdf = RutaDetalleCelda + "/auditoria/pdf";
+
+    /// <summary>
     /// Panel de deuda (HU #14576 AC36, BE-C): cada empresa siembra un vehículo terminado; el panel devuelve su id y con el token de A el
     /// de B responde 404 sin él. El PDF y el Excel del panel siguen el mismo patrón: el PDF lleva la placa exclusiva de la empresa; el
     /// Excel de un vehículo no lleva placa, así que lo que no cruza es el id de la empresa (como la plantilla).
@@ -452,6 +464,17 @@ public static class EscenariosDeFuga
             await db.SaveChangesAsync(ct);
             return new Sembrado($"{Saneamiento.SaneamientoDePrueba.Ruta(lote.Id, vehiculo)}/renglones/{renglon.Id}/evidencia", [exclusivo]);
         }),
+        new EscenarioDeFuga(RutaSaneamientoPdf, async (empresa, ct) =>
+        {
+            var (lote, vehiculo) = await TerminadoAsync(empresa, ct);
+            await Saneamiento.SaneamientoDePrueba.SembrarAsync(empresa, lote, vehiculo, global::Flit.Diagnostico.Domain.Saneamiento.EstadoSaneamiento.Solicitado, ct);
+            return new Sembrado($"{Saneamiento.SaneamientoDePrueba.Ruta(lote, vehiculo)}/historial/pdf", [PlacaDe(empresa)]);
+        }, Reportes.PdfDePrueba.TextoAsync),
+        new EscenarioDeFuga(RutaAuditoriaConsultaPdf, async (empresa, ct) =>
+        {
+            var (lote, vehiculo) = await TerminadoAsync(empresa, ct);
+            return new Sembrado($"{Tablero.Tablero.RutaDetalle(lote, vehiculo, "RUNT")}/auditoria/pdf", [PlacaDe(empresa)]);
+        }, Reportes.PdfDePrueba.TextoAsync),
         new EscenarioDeFuga(RutaDeuda, async (empresa, ct) =>
         {
             var (lote, vehiculo) = await TerminadoAsync(empresa, ct);

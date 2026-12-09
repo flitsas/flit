@@ -11,7 +11,9 @@ import { Timeline, type SeccionDetalle } from "@/components/detalle/Timeline";
 import { EXTENSIONES_DETALLE, type ContextoDetalle, type ExtensionesDetalle } from "@/components/detalle/extensiones";
 import { useToast } from "@/components/Toast";
 import { BOTON_PELIGRO_CLS, controlCls, TEXTAREA_CLS } from "@/components/ui/estilos";
-import { apiDownload, apiFetch } from "@/lib/api";
+import { apiDownload, apiFetch, apiGetArchivo } from "@/lib/api";
+import { guardarBlob } from "@/lib/guardar-blob";
+import { BotonDescargarPdf } from "@/components/ui/BotonDescargarPdf";
 import {
   consultaContraventor,
   canal,
@@ -597,12 +599,21 @@ const SECCIONES_BARRA: SeccionBarra[] = [
 const BAJO_LA_BARRA = "scroll-mt-16";
 
 /** Sección del detalle, siempre abierta, con su título enfocable (?seccion= y la barra llevan el foco ahí). */
-function Seccion({ id, titulo, children, testId, className = "" }: { id: string; titulo: string; children: ReactNode; testId?: string; className?: string }) {
+function Seccion({ id, titulo, children, testId, className = "", acciones }: { id: string; titulo: string; children: ReactNode; testId?: string; className?: string; acciones?: ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-titulo`} className={`${TARJETA_CLS} ${BAJO_LA_BARRA} flex min-w-0 flex-col gap-3 p-4 ${className}`} data-testid={testId}>
-      <h2 id={`${id}-titulo`} tabIndex={-1} className="m-0 text-base font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--di-action)]">
-        {titulo}
-      </h2>
+      {acciones ? (
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <h2 id={`${id}-titulo`} tabIndex={-1} className="m-0 min-w-0 text-base font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--di-action)]">
+            {titulo}
+          </h2>
+          {acciones}
+        </div>
+      ) : (
+        <h2 id={`${id}-titulo`} tabIndex={-1} className="m-0 text-base font-semibold focus:outline-none focus-visible:outline-2 focus-visible:outline-[var(--di-action)]">
+          {titulo}
+        </h2>
+      )}
       {children}
     </section>
   );
@@ -652,6 +663,8 @@ export function ContenidoDetalle({
   const soloLectura = !!sesion?.usuario.esSuperAdmin;
   // B7-1: cada acción del detalle (conductor, documentos, cambio, DP, pago, avisos) deja eventos nuevos en el timeline.
   const [versionTimeline, setVersionTimeline] = useState(0);
+  // La línea de tiempo cargó: solo entonces se ofrece el PDF del seguimiento.
+  const [timelineCargo, setTimelineCargo] = useState(false);
   const recargar = () => {
     carga.recargar();
     setVersionTimeline((v) => v + 1);
@@ -757,8 +770,26 @@ export function ContenidoDetalle({
         <TarjetasContexto d={d} soloLectura={soloLectura} onIr={ir} onPestana={irAPestana} />
       </section>
 
-      <Seccion id="detalle-timeline" titulo="Línea de tiempo" testId="detalle-timeline">
+      <Seccion
+        id="detalle-timeline"
+        titulo="Línea de tiempo"
+        testId="detalle-timeline"
+        // El PDF trae todos los eventos (la pantalla enseña 8): se ofrece cuando la línea de tiempo cargó, aunque esté vacía.
+        acciones={
+          timelineCargo ? (
+            <BotonDescargarPdf
+              ariaLabel="Descargar PDF del seguimiento del comparendo"
+              onDescargar={async () => {
+                const { blob, filename } = await apiGetArchivo(`/comparendos/${d.id}/seguimiento/pdf`, `seguimiento-${d.numero}.pdf`);
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          ) : undefined
+        }
+      >
         <Timeline
+          onCarga={setTimelineCargo}
           comparendoId={d.id}
           version={versionTimeline}
           fechaInfraccion={d.infraccion.fechaImposicion}

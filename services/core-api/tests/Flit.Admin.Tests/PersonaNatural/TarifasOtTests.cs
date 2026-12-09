@@ -159,7 +159,7 @@ public sealed class TarifasOtTests(TarifasOtTests.Anfitrion anfitrion) : IClassF
         var rutas = anfitrion.Factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText!.StartsWith(Base, StringComparison.Ordinal)).ToList();
 
-        rutas.Should().HaveCount(4);
+        rutas.Should().HaveCount(5); // + historial/pdf (Feature B, Oleada 2)
         foreach (var ruta in rutas)
             ruta.Metadata.GetOrderedMetadata<IAuthorizeData>().Should().Contain(a => a.Policy == AdminAuthorization.OtAdminOrSuperAdminPolicy, ruta.RoutePattern.RawText);
 
