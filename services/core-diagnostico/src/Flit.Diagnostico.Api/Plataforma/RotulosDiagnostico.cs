@@ -210,8 +210,9 @@ internal static partial class RotulosDiagnostico
         ["ORGANISMO_INCOMPLETO"] = "El organismo de tránsito no tiene municipio para consultar el impuesto.",
         ["SIN_NOMBRE_PROPIETARIO"] = "Falta el nombre del propietario para consultar el impuesto.",
         ["CREDENCIAL_NO_CONFIGURADA"] = "Credencial de impuesto no configurada para la compañía.",
-        ["NO_CONFIRMADO_TIEMPO"] = "No confirmado (tiempo): la fuente no terminó la consulta a tiempo.",
-        ["FUENTE_INACTIVA"] = "La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.",
+        ["NO_CONFIRMADO_TIEMPO"] = "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
+        ["FUENTE_INACTIVA"] =
+            "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.",
         ["PROPIETARIO_NO_COINCIDE"] =
             "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
         ["PORTAL_RECHAZO"] = "El portal del departamento rechazó la consulta de esta placa.",
