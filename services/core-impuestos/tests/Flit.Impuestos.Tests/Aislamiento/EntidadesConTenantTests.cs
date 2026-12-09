@@ -71,6 +71,19 @@ public sealed class EntidadesConTenantTests
     }
 
     [Fact]
+    public void Consultas_runt_de_ADR_0098_va_por_empresa_con_filtro()
+    {
+        using var db = Contexto(Guid.NewGuid());
+
+        var tipo = db.Model.FindEntityType(typeof(ConsultaRuntGuardada));
+        tipo.Should().NotBeNull("impuestos.consultas_runt está mapeada");
+        tipo!.GetTableName().Should().Be("consultas_runt");
+        tipo!.GetSchema().Should().Be(ImpuestosDb.Schema);
+        typeof(IEntidadDeEmpresa).IsAssignableFrom(typeof(ConsultaRuntGuardada)).Should().BeTrue();
+        tipo!.GetDeclaredQueryFilters().Should().NotBeEmpty("filtro por empresa");
+    }
+
+    [Fact]
     public void Entidad_sin_IEntidadDeEmpresa_o_sin_filtro_se_detecta()
     {
         using var db = new ModeloConHuecos();
