@@ -442,6 +442,7 @@ const TIPOS_ERROR: Record<string, string> = {
   PROPIETARIO_NO_COINCIDE: "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
   PORTAL_RECHAZO: "El portal del departamento rechazó la consulta de esta placa.",
   CAPTCHA_BLOQUEADO: "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.",
+  SOLICITUD_INVALIDA: "Los datos enviados para esta placa no son válidos.",
 };
 
 /** Texto claro del tipo_error de la celda o de una persona; un código desconocido no se muestra crudo. */
