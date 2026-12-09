@@ -100,7 +100,7 @@ describe("detalle — textos de error, N/A y pesos", () => {
   it.each([
     ["AUTENTICACION", "El proveedor rechazó las credenciales de FLIT. Avísale al administrador para que las renueve; luego puedes reprocesar la consulta."],
     ["LIMITE_PROVEEDOR", "El proveedor limitó las consultas por ahora. Se reintentará automáticamente."],
-    ["FUENTE_INACTIVA", "La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde."],
+    ["FUENTE_INACTIVA", "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde."],
   ])("%s (fallo del proveedor) tiene su texto exacto", (codigo, texto) => {
     expect(textoTipoError(codigo)).toBe(texto);
   });
@@ -184,6 +184,25 @@ describe("detalle — impuesto contra la fuente real: dato parcial, advertencias
 
   it("tipo_error nuevos de la fuente real tienen su texto exacto", () => {
     expect(textoTipoError("CREDENCIAL_NO_CONFIGURADA")).toBe("Credencial de impuesto no configurada para la compañía.");
-    expect(textoTipoError("NO_CONFIRMADO_TIEMPO")).toBe("No confirmado (tiempo): la fuente no terminó la consulta a tiempo.");
+    expect(textoTipoError("NO_CONFIRMADO_TIEMPO")).toBe(
+      "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
+    );
+  });
+
+  it.each([
+    ["PROPIETARIO_NO_COINCIDE", "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario."],
+    ["PORTAL_RECHAZO", "El portal del departamento rechazó la consulta de esta placa."],
+    ["CAPTCHA_BLOQUEADO", "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito."],
+    ["NO_CONFIRMADO_TIEMPO", "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito."],
+    ["FUENTE_INACTIVA", "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde."],
+  ])("%s (error del portal del impuesto) tiene su texto exacto", (codigo, texto) => {
+    expect(textoTipoError(codigo)).toBe(texto);
+  });
+
+  it.each([
+    ["NO_CONFIRMADO", "El impuesto no quedó confirmado."],
+    ["ESTADO_NO_OK", "La fuente rechazó la consulta."],
+  ])("%s conserva su texto", (codigo, texto) => {
+    expect(textoTipoError(codigo)).toBe(texto);
   });
 });

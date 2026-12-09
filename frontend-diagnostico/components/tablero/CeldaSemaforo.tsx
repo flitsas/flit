@@ -74,6 +74,10 @@ const NOTAS_ERROR: Record<string, string> = {
   AUTENTICACION: "Credenciales del proveedor rechazadas",
   LIMITE_PROVEEDOR: "Límite del proveedor",
   FUENTE_INACTIVA: "Fuente inactiva",
+  PROPIETARIO_NO_COINCIDE: "El propietario no coincide con el portal",
+  PORTAL_RECHAZO: "El portal rechazó la placa",
+  CAPTCHA_BLOQUEADO: "El portal bloqueó el ingreso",
+  NO_CONFIRMADO_TIEMPO: "El portal no respondió a tiempo",
 };
 
 /**
