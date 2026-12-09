@@ -69,6 +69,17 @@ public sealed class RotulosDiagnosticoTests
             .Should().Be("El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.");
     }
 
+    /// <summary>
+    /// Revisión 2026-12-09 (I3): <c>impuesto_solicitud_invalida</c> tiene tipo propio, <c>SOLICITUD_INVALIDA</c>, y ya no se ve como
+    /// «La fuente rechazó la consulta.». El frontend de Diagnóstico usa el mismo literal.
+    /// </summary>
+    [Fact]
+    public void Solicitud_invalida_del_impuesto_tiene_literal_exacto_y_no_el_de_ESTADO_NO_OK()
+    {
+        RotulosDiagnostico.DeTipoError("SOLICITUD_INVALIDA").Should().Be("Los datos enviados para esta placa no son válidos.");
+        RotulosDiagnostico.DeTipoError("SOLICITUD_INVALIDA").Should().NotBe(RotulosDiagnostico.DeTipoError("ESTADO_NO_OK"));
+    }
+
     // ---- AC5: cobertura de todos los códigos ----
 
     [Fact]

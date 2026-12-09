@@ -35,7 +35,7 @@ public sealed class MapeoImpuestoTests
     [InlineData("impuesto_estado_no_ok", "ESTADO_NO_OK", ClaseError.Definitivo)]
     [InlineData("impuesto_credencial_no_configurada", "CREDENCIAL_NO_CONFIGURADA", ClaseError.Definitivo)]
     [InlineData("impuesto_no_confirmado_tiempo", "NO_CONFIRMADO_TIEMPO", ClaseError.Transitorio)]
-    [InlineData("impuesto_solicitud_invalida", "ESTADO_NO_OK", ClaseError.Definitivo)]
+    [InlineData("impuesto_solicitud_invalida", "SOLICITUD_INVALIDA", ClaseError.Definitivo)]
     [InlineData("impuesto_fuente_inactiva", "FUENTE_INACTIVA", ClaseError.Transitorio)]
     [InlineData("impuesto_captcha_bloqueado", "CAPTCHA_BLOQUEADO", ClaseError.Transitorio)]
     [InlineData("impuesto_propietario_no_coincide", "PROPIETARIO_NO_COINCIDE", ClaseError.Definitivo)]
@@ -57,12 +57,12 @@ public sealed class MapeoImpuestoTests
     }
 
     [Fact]
-    public void Una_solicitud_rechazada_por_la_fuente_es_ESTADO_NO_OK_definitivo_y_no_HTTP_5XX()
+    public void Una_solicitud_invalida_tiene_tipo_propio_definitivo_y_no_ESTADO_NO_OK_ni_HTTP_5XX()
     {
         var mapeada = MapeoImpuesto.Mapear(ConChequeo("impuesto_solicitud_invalida"), "05");
 
         mapeada.Resultado.Should().BeNull();
-        mapeada.Error!.TipoError.Should().Be("ESTADO_NO_OK").And.NotBe("HTTP_5XX");
+        mapeada.Error!.TipoError.Should().Be("SOLICITUD_INVALIDA").And.NotBe("ESTADO_NO_OK").And.NotBe("HTTP_5XX");
         ClasificadorErrores.Clasificar(mapeada.Error.TipoError).Should().Be(ClaseError.Definitivo, "no se reintenta solo");
         mapeada.Error.Mensaje.Should().NotContain("El proveedor no respondió");
     }

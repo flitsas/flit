@@ -170,7 +170,7 @@ public sealed class EncoladoTests
         var vehiculos = (await Lotes.VehiculosAsync(api, empresa.Id, id, ct)).ToDictionary(v => v.Id);
         var trabajos = await OutboxDePrueba.TrabajosAsync(api, ct);
         trabajos.Should().HaveCount(7);
-        trabajos.Should().OnlyContain(t => t.RoutingKey == "consultas.diagnostico.runt" && t.Sobre.Type == t.RoutingKey
+        trabajos.Should().OnlyContain(t => t.RoutingKey == "consultas.diagnostico-runt.runt" && t.Sobre.Type == t.RoutingKey
             && t.Sobre.Producer == "diagnostico" && t.Sobre.TenantId == empresa.Id && t.Sobre.Version == 1);
         celdas.Where(c => c.Fuente == Fuente.SimitVehiculo).Should().HaveCount(7).And.OnlyContain(c => c.TrabajoId == null, "las diferidas no se publican");
         var runt = celdas.Where(c => c.Fuente == Fuente.Runt).ToDictionary(c => c.Id);

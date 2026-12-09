@@ -220,9 +220,10 @@ internal static class InterpreteImpuesto
             }
         }
 
-        // El portal repite el mismo desajuste en validations[].mismatch y en warnings[].payload_mismatch.
-        lista.RemoveAll(a => a.Codigo == "payload_mismatch"
-            && lista.Exists(v => v.Tipo == TipoAdvertenciaLeida.Validacion && v.Campo == a.Campo));
+        // El portal repite el mismo desajuste en validations[].mismatch y en warnings[].payload_mismatch. Los campos de validación se
+        // calculan antes: RemoveAll compacta la lista mientras recorre, así que no se consulta la misma lista dentro del predicado.
+        var camposValidados = lista.Where(v => v.Tipo == TipoAdvertenciaLeida.Validacion).Select(v => v.Campo).ToHashSet(StringComparer.Ordinal);
+        lista.RemoveAll(a => a.Codigo == "payload_mismatch" && camposValidados.Contains(a.Campo));
 
         return lista;
     }

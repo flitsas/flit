@@ -230,7 +230,7 @@ internal sealed partial class PublicadorCeldas(
     private static partial void SinSolicitud(ILogger logger, Guid celdaId, Fuente fuente, string tipoError);
 
     [LoggerMessage(EventId = 137391, Level = LogLevel.Information,
-        Message = "La celda {CeldaId} de impuesto espera cupo: el departamento {Departamento} ya tiene una placa en el scraper")]
+        Message = "La celda {CeldaId} de impuesto espera cupo: el departamento {Departamento} llegó a su tope de placas en el scraper o el cupo total está lleno")]
     private static partial void EnEspera(ILogger logger, Guid celdaId, string? departamento);
 
     [LoggerMessage(EventId = 137390, Level = LogLevel.Information, Message = "La celda {CeldaId} de {Fuente} reutilizó sin consumo el dato del mismo día de la celda {Original}")]
