@@ -42,7 +42,7 @@ internal sealed partial class ProveedorImpuesto(
         "La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.";
 
     private const string MensajeFuenteInactiva =
-        "El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.";
+        "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.";
 
     private const string MensajeNoConfirmado = "El impuesto no quedó confirmado.";
 
