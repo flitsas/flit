@@ -46,3 +46,11 @@ luego `UPDATE platform.products SET status = 'inactive', updated_at = now() WHER
 
 `platform.products` no tiene trigger de auditoría (DDL 119 solo audita `tenant_products`): anotar quién lo activó y
 cuándo en la bitácora del despliegue del ambiente.
+
+## Rollback de la migración `R4_ConsultasRunt` (ADR-0098)
+
+Si un despliegue de core-impuestos con la migración `R4_ConsultasRunt` falla, **se avanza con una corrección** (nueva
+versión y, si hace falta, una migración nueva). **No se corre el `Down`**: borra `impuestos.consultas_runt` y la columna
+`liquidacion_items.consulta_runt_id`, es decir, la evidencia de qué se consultó al RUNT y qué ítem la usó (finalidad de
+auditoría de ADR-0098). Volver a la imagen anterior sin tocar la base es seguro: la versión previa no lee la tabla ni la
+columna nueva, que es nullable.

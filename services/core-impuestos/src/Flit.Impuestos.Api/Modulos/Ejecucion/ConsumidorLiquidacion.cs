@@ -38,7 +38,10 @@ public sealed record LiquidacionSolicitada(Guid LiquidacionId, Guid ItemId)
 ///   anterior «no salió»). Un <c>ENVIANDO</c> sin esa marca es un POST que quedó en el aire (el proceso cayó tras el registro previo):
 ///   pasa a <c>INCIERTO</c> sin volver a llamar.</item>
 ///   <item>Con el <see cref="FrenoGlobal"/> en pausa deja el ítem para el fin de la pausa sin consultar nada.</item>
-///   <item>RUNT por <c>svc-impuestos</c> (<see cref="IClienteRunt"/>), homologación de la secretaría, <c>/fuentes</c> de la caché y
+///   <item>RUNT por <c>svc-impuestos</c> a través de <see cref="RepositorioConsultasRunt"/> (ADR-0098): la consulta del día de la
+///   compañía y la placa si existe; si no, <see cref="IClienteRunt"/>, y la respuesta encontrada se guarda cifrada. Relanzar un ítem
+///   que estaba en <c>DATOS_INCOMPLETOS</c> fuerza una consulta nueva (<see cref="ForzarRuntAsync"/>). El ítem enlaza la consulta
+///   que usó (<c>consulta_runt_id</c>) donde se escriben sus datos. Homologación de la secretaría, <c>/fuentes</c> de la caché y
 ///   <see cref="ConstructorSolicitud"/> con la copia de configuración del lote. Un vehículo que el RUNT reporta de servicio público
 ///   (<see cref="ServicioVehiculo.EsPublico"/>) queda <c>NO_APLICA</c> antes de todo eso, sin llamar al proveedor (R3). Datos incompletos, departamento no habilitado o placa
 ///   que el RUNT no registra cierran el ítem sin llamar al API; un RUNT transitorio lo reprograma (30 s, 2 min; al tercero,
@@ -69,7 +72,7 @@ public sealed partial class ConsumidorLiquidacion(
     ImpuestosDb db,
     DespachadorCredito despachador,
     DespachadorEnvio envio,
-    IClienteRunt runt,
+    RepositorioConsultasRunt consultasRunt,
     HomologacionSecretaria homologacion,
     SincronizacionFuentes fuentes,
     AlmacenCredenciales almacen,
@@ -169,7 +172,10 @@ public sealed partial class ConsumidorLiquidacion(
             return;
         }
 
-        var consulta = await runt.ConsultarPorPlacaAsync(tenant, item.Placa, ct).ConfigureAwait(false);
+        var forzar = await ForzarRuntAsync(item, ct).ConfigureAwait(false);
+        var obtenida = await consultasRunt.ObtenerAsync(tenant, item.Placa, forzar, ct).ConfigureAwait(false);
+        var consulta = obtenida.Consulta;
+        var consultaRuntId = obtenida.ConsultaRuntId;
         if (consulta is not ConsultaRunt.Encontrado encontrado)
         {
             var transitorio = consulta is ConsultaRunt.Transitorio;
@@ -187,8 +193,11 @@ public sealed partial class ConsumidorLiquidacion(
         if (!reenvio && ServicioVehiculo.EsPublico(datos.TipoServicio))
         {
             // R3: el servicio público no paga impuesto vehicular. Final, sin homologar, sin construir la solicitud y sin el proveedor.
-            await AplicarAsync(tenant, item.Id, new EventoItem.ServicioPublico(), i => i.ErrorMensaje = TransicionesItem.MensajeServicioPublico, ct)
-                .ConfigureAwait(false);
+            await AplicarAsync(tenant, item.Id, new EventoItem.ServicioPublico(), i =>
+            {
+                i.ErrorMensaje = TransicionesItem.MensajeServicioPublico;
+                i.ConsultaRuntId = consultaRuntId;
+            }, ct).ConfigureAwait(false);
             return;
         }
 
@@ -214,12 +223,12 @@ public sealed partial class ConsumidorLiquidacion(
             EventoItem evento = construccion is Construccion.Incompleta incompleta
                 ? new EventoItem.RuntDatoFaltante(incompleta.Campo)
                 : new EventoItem.DepartamentoFueraDeContrato();
-            await AplicarAsync(tenant, item.Id, evento, i => GuardarDatos(i, construccion.Datos), ct).ConfigureAwait(false);
+            await AplicarAsync(tenant, item.Id, evento, i => GuardarDatos(i, construccion.Datos, consultaRuntId), ct).ConfigureAwait(false);
             return;
         }
 
         var solicitud = lista.Solicitud;
-        var registro = await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, url is null ? null : token.Hash, desdeRunt: !reenvio, ct).ConfigureAwait(false);
+        var registro = await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, consultaRuntId, url is null ? null : token.Hash, desdeRunt: !reenvio, ct).ConfigureAwait(false);
         if (registro == Registro.Parqueado)
         {
             var tope = Opciones.TopePara(lista.Datos.DepartamentoCodigo ?? string.Empty);
@@ -247,7 +256,7 @@ public sealed partial class ConsumidorLiquidacion(
             SinWebhookEnProveedor(log, tenant, item.Id);
             solicitud = solicitud with { CallbackUrl = null };
             await freno.EsperarTurnoAsync(ct).ConfigureAwait(false);
-            if (await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, null, desdeRunt: false, ct).ConfigureAwait(false) != Registro.Listo)
+            if (await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, consultaRuntId, null, desdeRunt: false, ct).ConfigureAwait(false) != Registro.Listo)
                 return;
             resultado = await EnviarAsync(credenciales.ApiKey, solicitud, ct).ConfigureAwait(false);
         }
@@ -310,7 +319,8 @@ public sealed partial class ConsumidorLiquidacion(
     /// <c>SIN_RESULTADO_LOTE_CERRADO</c> (la transición del cierre manual). False si no hay que enviar: otro proceso movió el ítem o el
     /// lote está cerrado.
     /// </summary>
-    private async Task<Registro> RegistrarEnvioAsync(Guid tenant, Guid itemId, DatosItem datos, byte[]? tokenHash, bool desdeRunt, CancellationToken ct)
+    private async Task<Registro> RegistrarEnvioAsync(
+        Guid tenant, Guid itemId, DatosItem datos, Guid? consultaRuntId, byte[]? tokenHash, bool desdeRunt, CancellationToken ct)
     {
         await using var propio = almacen.ContextoDe(tenant);
         var registro = await propio.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -336,8 +346,8 @@ public sealed partial class ConsumidorLiquidacion(
             var ahora = reloj.GetUtcNow();
             if (desdeRunt && await DepartamentoOcupadoAsync(propio, datos.DepartamentoCodigo, itemId, ct).ConfigureAwait(false))
             {
-                GuardarDatos(fila, datos);
-                fila.Estado = EstadoItem.Pendiente;
+                GuardarDatos(fila, datos, consultaRuntId);
+                fila.Estado = TransicionesItem.Aplicar(Situacion(fila), new EventoItem.SinCupoDepartamento()).Nueva.Estado;
                 fila.ProximoIntentoEn = null;
                 fila.ActualizadoEn = ahora;
                 await propio.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -347,7 +357,7 @@ public sealed partial class ConsumidorLiquidacion(
 
             if (desdeRunt)
                 fila.Estado = TransicionesItem.Aplicar(Situacion(fila), new EventoItem.RuntCompleto()).Nueva.Estado;
-            GuardarDatos(fila, datos);
+            GuardarDatos(fila, datos, consultaRuntId);
             fila.TokenHash = tokenHash;
             fila.ConCallback = tokenHash is not null;
             fila.EnviadoEn = ahora;
@@ -481,8 +491,25 @@ public sealed partial class ConsumidorLiquidacion(
         }
     }
 
-    private void GuardarDatos(LiquidacionItem fila, DatosItem datos)
+    /// <summary>
+    /// ADR-0098: relanzar un ítem que estaba en <c>DATOS_INCOMPLETOS</c> va al RUNT aunque haya consulta del día (el usuario espera ver
+    /// el dato corregido). La marca no viaja en el mensaje ni en una columna nueva: es el intento anterior guardado en
+    /// <c>liquidacion_item_intentos</c> (estado <c>DATOS_INCOMPLETOS</c>) mientras el intento en curso no haya enlazado todavía una
+    /// consulta (<c>consulta_runt_id</c> null, como lo deja el relanzamiento). Tras la consulta forzada, aparcar y reanudar reutiliza
+    /// esa consulta, que pasa a ser la del día.
+    /// </summary>
+    private async Task<bool> ForzarRuntAsync(LiquidacionItem item, CancellationToken ct)
     {
+        if (item.ConsultaRuntId is not null || item.NumeroIntento <= 1)
+            return false;
+        var anterior = item.NumeroIntento - 1;
+        return await db.Set<LiquidacionItemIntento>().AsNoTracking()
+            .AnyAsync(i => i.ItemId == item.Id && i.Numero == anterior && i.Estado == EstadoItem.DatosIncompletos, ct).ConfigureAwait(false);
+    }
+
+    private void GuardarDatos(LiquidacionItem fila, DatosItem datos, Guid? consultaRuntId)
+    {
+        fila.ConsultaRuntId = consultaRuntId;
         fila.DocumentoTipo = datos.DocumentoTipo;
         fila.DocumentoNumeroCifrado = datos.DocumentoNumero is null ? null : proteccion.ProtegerPii(datos.DocumentoNumero);
         fila.PropietarioNombreCifrado = datos.NombrePropietario is null ? null : proteccion.ProtegerPii(datos.NombrePropietario);

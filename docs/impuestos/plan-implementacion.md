@@ -124,7 +124,8 @@ Regla de normalización (D-TAXID). Los casos van al test de vector `NitEmpresaTe
 ### 1.7 PII (DA-7=b, Ley 1581)
 
 - **Se persisten**, cifrados con el Data Protection del servicio: el tipo y el número de documento del propietario, su nombre y el cuerpo completo del resultado (`resultado_cifrado`, porque `validations[].sent` y `portal` pueden traer datos del propietario).
-- **No se persisten** la dirección, el correo ni los teléfonos. Solo existen en memoria mientras se arma el payload.
+- **DA-7 enmendado por ADR-0098 (2026-12-09):** la dirección, el correo y los teléfonos del propietario se guardan **solo** dentro de la consulta del RUNT cifrada (`impuestos.consultas_runt`, `impuestos.pii.v1`), para liquidar, auditar y una proyección futura. Nunca van a la fila del ítem, ni se muestran, exportan o registran en logs mientras una HU no lo defina. Cada consulta `Encontrado` es una fila; se reutiliza el mismo día calendario en `America/Bogota` por compañía y placa, y relanzar un ítem en `DATOS_INCOMPLETOS` fuerza una consulta nueva. `NoEncontrado` y `Transitorio` no se guardan.
+- **Retención de `consultas_runt`: pendiente (gate G-12).** Las filas no se borran; el plazo y la finalidad los fijan el PO y Security antes de QA/PDN. Una purga futura borra por `consultado_en` (el ítem suelta el FK con `ON DELETE SET NULL`).
 - Los montos, estados, departamentos y vigencias se guardan aparte, en columnas sin PII, para el dashboard y los reportes.
 - Se muestran **sin enmascarar** en el grid, el detalle, los reportes y los exportes (decisión del usuario DA-7=b; queda en ADR-0093 para el gate de security-agent). La dirección nunca se exporta.
 - **Logs**: sin PII, sin placa, sin payload y sin secretos. `RedaccionCabeceras` redacta `X-API-Key`, `Authorization` y `X-Flit-Signature` (EP-CF3a).
@@ -436,6 +437,7 @@ Cada transición escribe una fila en `impuestos.historial_aprovisionamiento` y s
 | `CONSULTANDO_RUNT` | RUNT ok + payload completo + departamento habilitado | `ENVIANDO` |
 | `CONSULTANDO_RUNT` | Falta un dato o no hay homologación | `DATOS_INCOMPLETOS` (`campo_faltante`) |
 | `CONSULTANDO_RUNT` | Departamento fuera del contrato | `DEPARTAMENTO_NO_HABILITADO` |
+| `CONSULTANDO_RUNT` | Sin cupo del departamento | `PENDIENTE` (datos y `consulta_runt_id` guardados; al reanudar reutiliza la consulta del día, ADR-0098) |
 | `CONSULTANDO_RUNT` | RUNT transitorio (intentos < 3) | `REINTENTO_PROGRAMADO` |
 | `CONSULTANDO_RUNT` | RUNT transitorio (intentos = 3) o placa no encontrada | `ERROR` (`RUNT_*`) |
 | `REINTENTO_PROGRAMADO` | Vence `proximo_intento_en` | `PENDIENTE` (re-encola con crédito) |
@@ -549,10 +551,20 @@ CREATE TABLE impuestos.liquidacion_items (
   resultado_cifrado bytea NULL,                        -- cuerpo §6 completo (validations puede traer PII)
   warnings text[] NOT NULL DEFAULT '{}', resultado_tardio boolean NOT NULL DEFAULT false,
   relanzado_desde uuid NULL REFERENCES impuestos.liquidacion_items(id), posible_duplicado boolean NOT NULL DEFAULT false,
+  consulta_runt_id uuid NULL REFERENCES impuestos.consultas_runt(id) ON DELETE SET NULL,  -- ADR-0098 (R4)
   actualizado_en timestamptz NOT NULL, xmin_version xid);
 CREATE INDEX ix_items_liq ON impuestos.liquidacion_items (liquidacion_id, estado);
 CREATE INDEX ix_items_poll ON impuestos.liquidacion_items (proximo_poll_en) WHERE estado IN ('ENVIADO','INCIERTO');
 CREATE INDEX ix_items_tenant_placa ON impuestos.liquidacion_items (tenant_id, placa);
+CREATE INDEX ix_liquidacion_items_consulta_runt ON impuestos.liquidacion_items (consulta_runt_id) WHERE consulta_runt_id IS NOT NULL;
+
+CREATE TABLE impuestos.consultas_runt (                  -- ADR-0098: una fila por consulta real al RUNT con resultado (E8: sin auditoría de usuario)
+  id uuid PRIMARY KEY, tenant_id uuid NOT NULL, placa varchar(10) NOT NULL,          -- placa normalizada S16
+  consultado_en timestamptz NOT NULL, dia_consulta date NOT NULL,                    -- día calendario en America/Bogota
+  datos_cifrado bytea NOT NULL,                                                      -- @pii:high DatosRunt completo (impuestos.pii.v1)
+  formato smallint NOT NULL DEFAULT 1,
+  CONSTRAINT ck_consultas_runt_dia CHECK (dia_consulta = (consultado_en AT TIME ZONE 'America/Bogota')::date));
+CREATE INDEX ix_consultas_runt_tenant_placa_dia ON impuestos.consultas_runt (tenant_id, placa, dia_consulta, consultado_en DESC);
 
 CREATE TABLE impuestos.liquidacion_periodos (
   id uuid PRIMARY KEY, item_id uuid NOT NULL REFERENCES impuestos.liquidacion_items(id), tenant_id uuid NOT NULL,
