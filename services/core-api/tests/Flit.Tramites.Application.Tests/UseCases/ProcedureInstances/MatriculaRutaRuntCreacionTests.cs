@@ -56,7 +56,7 @@ public sealed class MatriculaRutaRuntCreacionTests
     {
         var ct = TestContext.Current.CancellationToken;
         var tenant = Guid.NewGuid();
-        _previewStore.TryTake(tenant, "tok").Returns(Snapshot(
+        _previewStore.TryTake(tenant, "tok", "9FBHJD209VM679113").Returns(Snapshot(
             new HydratedField("plate", "WVT948", null), new HydratedField("transit_office_name", OtEnvigado, null)));
         _resolver.ResolveEnabledByNameAsync(tenant, OtEnvigado, ct).Returns((ResolvedTransitOffice?)null);
 
@@ -75,7 +75,7 @@ public sealed class MatriculaRutaRuntCreacionTests
     {
         var ct = TestContext.Current.CancellationToken;
         var tenant = Guid.NewGuid();
-        _previewStore.TryTake(tenant, "tok").Returns(Snapshot(
+        _previewStore.TryTake(tenant, "tok", "9FBHJD209VM679113").Returns(Snapshot(
             new HydratedField("plate", "WVT948", null), new HydratedField("transit_office_name", OtEnvigado, null)));
         _resolver.ResolveEnabledByNameAsync(tenant, OtEnvigado, ct)
             .Returns(new ResolvedTransitOffice(EnvigadoId, "05266000", "Secretaría de Envigado", "05266", "ENVIGADO"));
@@ -92,7 +92,7 @@ public sealed class MatriculaRutaRuntCreacionTests
     {
         var ct = TestContext.Current.CancellationToken;
         var tenant = Guid.NewGuid();
-        _previewStore.TryTake(tenant, "tok").Returns(Snapshot(new HydratedField("vehicle_brand", "RENAULT", null)));
+        _previewStore.TryTake(tenant, "tok", "9FBHJD209VM679113").Returns(Snapshot(new HydratedField("vehicle_brand", "RENAULT", null)));
 
         var (_, error, _, _) = await BuildHandler().HandleAsync(Matricula(tenant, null), ct);
 
@@ -101,11 +101,23 @@ public sealed class MatriculaRutaRuntCreacionTests
     }
 
     [Fact]
+    public async Task EntradaPorVin_ConsumeElTokenConElVinNormalizadoComoLlave()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = Guid.NewGuid();
+        var request = Matricula(tenant, null) with { Vin = " 9fbhjd209vm679113 " };
+
+        await BuildHandler().HandleAsync(request, ct);
+
+        _previewStore.Received(1).TryTake(tenant, "tok", "9FBHJD209VM679113");
+    }
+
+    [Fact]
     public async Task SinConsultaGuardada_NoSePuedeSaberLaRuta_YSeExigeLaSecretariaComoSiempre()
     {
         var ct = TestContext.Current.CancellationToken;
         var tenant = Guid.NewGuid();
-        _previewStore.TryTake(tenant, "tok").Returns((PreflightVehicleSnapshot?)null);
+        _previewStore.TryTake(tenant, "tok", "9FBHJD209VM679113").Returns((PreflightVehicleSnapshot?)null);
 
         var (_, error, _, _) = await BuildHandler().HandleAsync(Matricula(tenant, null), ct);
 
