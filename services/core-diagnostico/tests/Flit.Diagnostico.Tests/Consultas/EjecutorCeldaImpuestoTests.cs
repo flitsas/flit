@@ -20,6 +20,7 @@ using FluentAssertions;
 using Grpc.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -113,7 +114,16 @@ public sealed class EjecutorCeldaImpuestoTests
     {
         var ct = TestContext.Current.CancellationToken;
         var grpc = new ImpuestoGrpcFalso();
-        await using var api = await ArrancarAsync(grpc.RegistrarAdaptadorReal, ct);
+        // El tope por departamento (1 por defecto, global entre compañías) dejaría a la segunda placa del 05 esperando cupo;
+        // aquí se prueba el encabezado por compañía, no el cupo, así que se admiten las dos a la vez.
+        await using var api = await ArrancarAsync(b =>
+        {
+            grpc.RegistrarAdaptadorReal(b);
+            b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [OpcionesCupoImpuesto.Seccion + ":MaxPorDepartamento"] = "2",
+            });
+        }, ct);
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var dos = DosEmpresas.En(api);
         await MotorNa.LoteAsync(api, dos.A, [Lotes.Fila("TST001")], Alcance, null, null, ct);
