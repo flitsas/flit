@@ -1,6 +1,6 @@
 {
   "eventId": "0192f3a0-0000-7000-8000-000000000101",
-  "type": "consultas.diagnostico.runt",
+  "type": "consultas.diagnostico-runt.runt",
   "version": 1,
   "occurredAt": "2026-10-26T15:00:00+00:00",
   "tenantId": "0192f3a0-0000-7000-8000-0000000000e1",

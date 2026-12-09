@@ -10,9 +10,10 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Mapeos;
 /// normaliza <c>ConsultarImpuestoVehicular</c> con <see cref="ResultadoImpuesto.Normalizar"/> y el departamento consultado; el
 /// proveedor solo va al servicio del intento (R-20). Errores: <c>UNIMPLEMENTED</c> (core-consultas sin C3) es
 /// <c>NO_CONECTADO</c>, definitivo. Un chequeo <c>impuesto_*</c> conocido se traduce a su código; <c>impuesto_rechazo</c> (400/422
-/// síncrono) e <c>impuesto_solicitud_invalida</c> (la fuente aceptó y luego rechazó los parámetros) son <c>ESTADO_NO_OK</c>,
-/// definitivo y sin reintento. <c>impuesto_fuente_inactiva</c> (la fuente del departamento está inactiva) es <c>FUENTE_INACTIVA</c>,
-/// definitivo y reprocesable por el usuario. <see cref="ClaveDepartamentoNoSoportado"/> no es un error: la API no tiene fuente para
+/// síncrono) es <c>ESTADO_NO_OK</c> e <c>impuesto_solicitud_invalida</c> (la fuente aceptó y luego rechazó los parámetros) pasa tal
+/// cual como <c>SOLICITUD_INVALIDA</c> (tipo propio desde la revisión 2026-12-09); ambos definitivos y sin reintento. <c>impuesto_fuente_inactiva</c>, <c>impuesto_no_confirmado_tiempo</c> e
+/// <c>impuesto_captcha_bloqueado</c> pasan tal cual y son transitorios (se reintentan); <c>impuesto_propietario_no_coincide</c> e
+/// <c>impuesto_portal_rechazo</c> pasan tal cual y son definitivos (ajuste 2026-12-09). <see cref="ClaveDepartamentoNoSoportado"/> no es un error: la API no tiene fuente para
 /// el departamento y <see cref="EjecutorCeldaImpuesto"/> cierra la celda en N/A <c>DEPARTAMENTO_NO_SOPORTADO</c> antes de mapear
 /// (<see cref="DepartamentoNoSoportado"/>). El resto de chequeos en ERROR sigue por <see cref="TraductorErroresConsultas"/>
 /// (<c>HTTP_5XX</c>). <c>dato_parcial</c> no arma resultado.
@@ -64,7 +65,6 @@ public static class MapeoImpuesto
         {
             "LIMITE" => "LIMITE_PROVEEDOR",
             "RECHAZO" => "ESTADO_NO_OK",
-            "SOLICITUD_INVALIDA" => "ESTADO_NO_OK",
             "CAIDA" => "HTTP_5XX",
             var otro => otro,
         };

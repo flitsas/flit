@@ -245,6 +245,60 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.ConsultaRuntGuardada", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ConsultadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consultado_en")
+                        .HasComment("Instante de la consulta al RUNT.");
+
+                    b.Property<byte[]>("DatosCifrado")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("datos_cifrado")
+                        .HasComment("@pii:high Datos del RUNT del propietario y el vehículo (documento, nombre, correo, teléfono, dirección y demás), cifrados (impuestos.pii.v1).");
+
+                    b.Property<DateOnly>("DiaConsulta")
+                        .HasColumnType("date")
+                        .HasColumnName("dia_consulta")
+                        .HasComment("Día calendario de consultado_en en America/Bogota (llave del reuso del día).");
+
+                    b.Property<short>("Formato")
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("formato")
+                        .HasComment("Versión del formato del JSON cifrado.");
+
+                    b.Property<string>("Placa")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("placa")
+                        .HasComment("@pii:low Placa normalizada (S16).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_consultas_runt");
+
+                    b.HasIndex("TenantId", "Placa", "DiaConsulta", "ConsultadoEn")
+                        .IsDescending(false, false, false, true)
+                        .HasDatabaseName("ix_consultas_runt_tenant_placa_dia");
+
+                    b.ToTable("consultas_runt", "impuestos", t =>
+                        {
+                            t.HasComment("Consultas al RUNT con resultado, cifradas, una fila por consulta real (ADR-0098). Solo se agregan filas; se reutilizan el mismo día en Colombia por compañía y placa. Excepción E8: sin created_by/updated_by/deleted_at.");
+
+                            t.HasCheckConstraint("ck_consultas_runt_dia", "dia_consulta = (consultado_en AT TIME ZONE 'America/Bogota')::date");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.CredencialEmpresa", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -638,6 +692,10 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("consulta_api_id");
 
+                    b.Property<Guid?>("ConsultaRuntId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consulta_runt_id");
+
                     b.Property<string>("ConsultaStatus")
                         .HasMaxLength(12)
                         .HasColumnType("character varying(12)")
@@ -802,6 +860,10 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_liquidacion_items");
+
+                    b.HasIndex("ConsultaRuntId")
+                        .HasDatabaseName("ix_liquidacion_items_consulta_runt")
+                        .HasFilter("consulta_runt_id IS NOT NULL");
 
                     b.HasIndex("ProximoPollEn")
                         .HasDatabaseName("ix_items_poll")
@@ -1306,6 +1368,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.LiquidacionItem", b =>
                 {
+                    b.HasOne("Flit.Impuestos.Api.Persistence.ConsultaRuntGuardada", null)
+                        .WithMany()
+                        .HasForeignKey("ConsultaRuntId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_liquidacion_items_consultas_runt");
+
                     b.HasOne("Flit.Impuestos.Api.Persistence.Liquidacion", null)
                         .WithMany()
                         .HasForeignKey("LiquidacionId")

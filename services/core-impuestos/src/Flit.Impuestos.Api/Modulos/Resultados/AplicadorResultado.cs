@@ -57,7 +57,7 @@ public enum Aplicacion
 /// </example>
 public sealed partial class AplicadorResultado(
     ImpuestosDb db, EmpresaDelTrabajo empresaDelTrabajo, IPlatformOutbox outbox, IProteccionImpuestos proteccion, EvaluadorTerminacion evaluador,
-    TimeProvider reloj, ILogger<AplicadorResultado> log)
+    TimeProvider reloj, Ejecucion.DespachadorEnvio envio, ILogger<AplicadorResultado> log)
 {
     /// <summary>Evento interno de M11 (asyncapi <c>impuestos-events.v1.yaml</c>): solo el id del ítem.</summary>
     public const string TipoRecibos = "impuestos.recibos.descargar";
@@ -129,6 +129,8 @@ public sealed partial class AplicadorResultado(
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
         Aplicado(log, item.Id, item.Estado, lote.Id, anterior, lote.Estado);
+        if (resultado == Aplicacion.Aplicado)
+            await envio.LlenarAsync(ct).ConfigureAwait(false);
         return resultado;
     }
 

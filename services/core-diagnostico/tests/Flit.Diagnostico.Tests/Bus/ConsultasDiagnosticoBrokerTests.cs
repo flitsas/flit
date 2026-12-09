@@ -43,6 +43,9 @@ public sealed class BrokerDePrueba : IAsyncDisposable
 {
     public const string ColaLote = "consultas.diagnostico";
     public const string ColaExpress = "consultas.diagnostico-express";
+
+    /// <summary>Enmienda Q-RUNT: la cola propia del RUNT de vehículo de los lotes.</summary>
+    public const string ColaRunt = "consultas.diagnostico-runt";
     public const string ColaResultados = "diagnostico.consultas-resultados";
 
     private readonly Uri _rabbit = new(Environment.GetEnvironmentVariable("FLIT_TEST_RABBITMQ") ?? "amqp://flit:flit-prueba@127.0.0.1:5672/");
@@ -273,7 +276,7 @@ public sealed class ConsultasDiagnosticoBrokerTests
         var consultas = new ConsultasDelBroker(broker, api);
 
         var lote = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST001")], ct, Fuente.SimitVehiculo);
-        await consultas.AtenderHastaAsync(async () => (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).All(c => c.Estado == EstadoCelda.Completado), BrokerDePrueba.ColaLote);
+        await consultas.AtenderHastaAsync(async () => (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).All(c => c.Estado == EstadoCelda.Completado), BrokerDePrueba.ColaRunt, BrokerDePrueba.ColaLote);
 
         consultas.Atendidos.Select(a => a.Sobre.Data.GetProperty("fuente").GetString()).Should().Equal(["runt", "simit_vehiculo"], "la SIMIT sale cuando la RUNT cierra");
         consultas.Atendidos.Should().OnlyContain(a => a.Sobre.Producer == "diagnostico" && a.UserId == broker.Usuario && a.Sobre.TenantId == empresa.Id,
@@ -312,7 +315,7 @@ public sealed class ConsultasDiagnosticoBrokerTests
 
         var lote = await MotorPersonas.LoteAsync(api, empresa, [Lotes.Fila("TST001")], ct);
         await consultas.AtenderHastaAsync(async () =>
-            (await MotorPersonas.CeldaAsync(api, empresa, lote, "TST001", Fuente.RuntPropietario, ct)).Estado == EstadoCelda.Completado, BrokerDePrueba.ColaLote);
+            (await MotorPersonas.CeldaAsync(api, empresa, lote, "TST001", Fuente.RuntPropietario, ct)).Estado == EstadoCelda.Completado, BrokerDePrueba.ColaRunt, BrokerDePrueba.ColaLote);
 
         consultas.Atendidos.Should().Contain(a => a.Sobre.Data.GetProperty("rpc").GetString() == RpcConsultas.Conductor);
         var celda = await MotorPersonas.CeldaAsync(api, empresa, lote, "TST001", Fuente.RuntPropietario, ct);
@@ -343,15 +346,38 @@ public sealed class ConsultasDiagnosticoBrokerTests
         var empresa = DosEmpresas.En(api).A;
 
         var lote = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST002")], ct);
-        await BrokerDePrueba.EsperarAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaLote)).Mensajes == 1, "el trabajo en consultas.diagnostico");
+        await BrokerDePrueba.EsperarAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaRunt)).Mensajes == 1, "el trabajo en consultas.diagnostico-runt");
         await Task.Delay(TimeSpan.FromSeconds(2), ct);
 
-        (await broker.ColaAsync(BrokerDePrueba.ColaLote)).Should().Be((1u, 0u), "espera, sin duplicarse, a que vuelva core-consultas");
+        (await broker.ColaAsync(BrokerDePrueba.ColaRunt)).Should().Be((1u, 0u), "espera, sin duplicarse, a que vuelva core-consultas");
         (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Should().ContainSingle().Which.Estado.Should().Be(EstadoCelda.EnCurso);
+        (await broker.ColaAsync(BrokerDePrueba.ColaLote)).Mensajes.Should().Be(0u, "Q-RUNT: el RUNT de vehículo no ocupa la cola del lote general");
 
         var consultas = new ConsultasDelBroker(broker, api);
-        await consultas.AtenderHastaAsync(async () => (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Single().Estado == EstadoCelda.Completado, BrokerDePrueba.ColaLote);
+        await consultas.AtenderHastaAsync(async () => (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Single().Estado == EstadoCelda.Completado, BrokerDePrueba.ColaRunt);
         consultas.Atendidos.Should().ContainSingle();
+    }
+
+    // Enmienda Q-RUNT: el RUNT de vehículo del lote espera en su cola, con la política de TTL de definitions.json, y la del lote
+    // general queda libre para las demás fuentes.
+    [Fact]
+    public async Task Q_RUNT_el_RUNT_del_lote_espera_en_su_cola_con_su_politica_y_no_en_la_del_lote()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var broker = await BrokerDePrueba.CrearAsync("diagnostico");
+        Assert.SkipWhen(broker.Omitir is not null, broker.Omitir ?? string.Empty);
+        await using var api = await ArrancarAsync(broker);
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+
+        await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST007")], ct);
+        await BrokerDePrueba.EsperarAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaRunt)).Mensajes == 1, "el trabajo en consultas.diagnostico-runt");
+
+        (await broker.ColaAsync(BrokerDePrueba.ColaLote)).Mensajes.Should().Be(0u);
+        var trabajo = await new ConsultasDelBroker(broker, api).TomarAsync(BrokerDePrueba.ColaRunt);
+        trabajo.RoutingKey.Should().Be("consultas.diagnostico-runt.runt");
+        await BrokerDePrueba.EsperarAsync(async () => await broker.PoliticaEfectivaAsync(BrokerDePrueba.ColaRunt) == "ttl-consultas-diagnostico-runt",
+            "el broker aplica la política de TTL de la cola del RUNT");
     }
 
     [Fact]
@@ -369,7 +395,7 @@ public sealed class ConsultasDiagnosticoBrokerTests
 
         var lote = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST003")], ct);
         var consultas = new ConsultasDelBroker(broker, api);
-        await consultas.AtenderHastaAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaResultados)).Mensajes == 1, BrokerDePrueba.ColaLote);
+        await consultas.AtenderHastaAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaResultados)).Mensajes == 1, BrokerDePrueba.ColaRunt);
         await Task.Delay(TimeSpan.FromSeconds(1), ct);
         (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Single().Estado.Should().Be(EstadoCelda.EnCurso, "el resultado espera en diagnostico.consultas-resultados");
 
@@ -388,14 +414,14 @@ public sealed class ConsultasDiagnosticoBrokerTests
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = DosEmpresas.En(api).A;
         var lote = await MotorRunt.LoteAsync(api, empresa, Motor.Placas(5, desde: 11), ct);
-        await BrokerDePrueba.EsperarAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaLote)).Mensajes == 5, "los cinco trabajos del lote en su cola");
+        await BrokerDePrueba.EsperarAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaRunt)).Mensajes == 5, "los cinco trabajos del lote en su cola");
 
         var express = await CrearExpressAsync(api, empresa, "TST101", ct);
         var consultas = new ConsultasDelBroker(broker, api);
         await consultas.AtenderHastaAsync(async () => (await Motor.CeldasAsync(api, empresa.Id, express, ct)).Single().Estado == EstadoCelda.Completado, BrokerDePrueba.ColaExpress);
 
         consultas.Atendidos.Should().ContainSingle().Which.RoutingKey.Should().Be("consultas.diagnostico-express.runt");
-        (await broker.ColaAsync(BrokerDePrueba.ColaLote)).Mensajes.Should().Be(5, "el lote sigue esperando su turno");
+        (await broker.ColaAsync(BrokerDePrueba.ColaRunt)).Mensajes.Should().Be(5, "el lote sigue esperando su turno");
         (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Should().HaveCount(5).And.OnlyContain(c => c.Estado == EstadoCelda.EnCurso);
     }
 
@@ -410,7 +436,7 @@ public sealed class ConsultasDiagnosticoBrokerTests
         var empresa = DosEmpresas.En(api).A;
         var lote = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST004")], ct);
         var consultas = new ConsultasDelBroker(broker, api);
-        var trabajo = await consultas.TomarAsync(BrokerDePrueba.ColaLote);
+        var trabajo = await consultas.TomarAsync(BrokerDePrueba.ColaRunt);
         var resultado = await consultas.ResultadoAsync(trabajo, ct);
 
         await broker.PublicarComoAdministradorAsync(resultado);
@@ -441,16 +467,16 @@ public sealed class ConsultasDiagnosticoBrokerTests
         var empresa = empresas.A;
         var reconciliador = api.App.Services.GetRequiredService<ReconciliadorConsultas>();
         var lote = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST005"), Lotes.Fila("TST006")], ct);
-        await BrokerDePrueba.EsperarAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaLote)).Mensajes == 2, "los dos trabajos en la cola");
+        await BrokerDePrueba.EsperarAsync(async () => (await broker.ColaAsync(BrokerDePrueba.ColaRunt)).Mensajes == 2, "los dos trabajos en la cola");
         var consultas = new ConsultasDelBroker(broker, api);
-        var perdido = await consultas.TomarAsync(BrokerDePrueba.ColaLote); // se pierde: nadie lo responde
+        var perdido = await consultas.TomarAsync(BrokerDePrueba.ColaRunt); // se pierde: nadie lo responde
 
         reloj.Avanzar(TimeSpan.FromMinutes(31));
         var mudo = await reconciliador.ReconciliarAsync(ct);
 
         (mudo.Republicadas, mudo.Cerradas).Should().Be((0, 0), "sin resultados, consultas está caído y los trabajos esperan su turno");
         await Task.Delay(TimeSpan.FromSeconds(2), ct);
-        (await broker.ColaAsync(BrokerDePrueba.ColaLote)).Mensajes.Should().Be(1, "no duplica el trabajo que espera");
+        (await broker.ColaAsync(BrokerDePrueba.ColaRunt)).Mensajes.Should().Be(1, "no duplica el trabajo que espera");
 
         // Vuelve consultas y atiende la cola en orden: el otro trabajo del lote y uno de un lote publicado 20 min después.
         var celdaPerdida = perdido.Sobre.Data.GetProperty("consultaId").GetGuid();
@@ -459,12 +485,12 @@ public sealed class ConsultasDiagnosticoBrokerTests
         await consultas.AtenderHastaAsync(
             async () => (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Count(c => c.Estado == EstadoCelda.Completado) == 1
                 && (await Motor.CeldasAsync(api, empresas.B.Id, posterior, ct)).Single().Estado == EstadoCelda.Completado,
-            BrokerDePrueba.ColaLote);
+            BrokerDePrueba.ColaRunt);
         var vivo = await reconciliador.ReconciliarAsync(ct);
 
         (vivo.Revisadas, vivo.Republicadas, vivo.EnPausa).Should().Be((1, 1, 0),
             "consultas ya devolvió un trabajo publicado después del perdido (más allá de la tolerancia): se republica una vez");
-        await consultas.AtenderHastaAsync(async () => (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).All(c => c.Estado == EstadoCelda.Completado), BrokerDePrueba.ColaLote);
+        await consultas.AtenderHastaAsync(async () => (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).All(c => c.Estado == EstadoCelda.Completado), BrokerDePrueba.ColaRunt);
         var republicado = consultas.Atendidos.Last().Sobre.DataAs<TrabajoConsultaDiagnostico>();
         republicado.ConsultaId.Should().Be(celdaPerdida);
         republicado.TrabajoId.Should().NotBe(perdido.Sobre.Data.GetProperty("trabajoId").GetGuid(), "trabajo_id nuevo");
@@ -493,7 +519,7 @@ public sealed class ConsultasDiagnosticoBrokerTests
 
         var lote = await MotorRunt.LoteAsync(api, empresa, [Lotes.Fila("TST001")], ct);
         var consultas = new ConsultasDelBroker(broker, api);
-        var resultado = await consultas.ResultadoAsync(await consultas.TomarAsync(BrokerDePrueba.ColaLote), ct);
+        var resultado = await consultas.ResultadoAsync(await consultas.TomarAsync(BrokerDePrueba.ColaRunt), ct);
         await broker.PublicarAsync(resultado, userId: OpcionesBus.Productor);
 
         var muerto = await broker.TomarAsync(BrokerDePrueba.ColaResultados + ".dlq", TimeSpan.FromSeconds(20)) ?? throw new TimeoutException("el vencido no llegó a la DLQ");
@@ -566,20 +592,26 @@ public sealed class ConsultasDiagnosticoBrokerTests
             return new BusDePrueba(api).Resultado(atendido, Ajustar?.Invoke(respuesta) ?? respuesta);
         }
 
-        /// <summary>Atiende los trabajos de <paramref name="cola"/> hasta que se cumpla <paramref name="listo"/>.</summary>
-        public async Task AtenderHastaAsync(Func<Task<bool>> listo, string cola)
+        /// <summary>
+        /// Atiende los trabajos de <paramref name="colas"/> (en ese orden en cada vuelta) hasta que se cumpla <paramref name="listo"/>.
+        /// Q-RUNT: el RUNT de vehículo del lote llega por <see cref="BrokerDePrueba.ColaRunt"/> y lo demás por la del lote.
+        /// </summary>
+        public async Task AtenderHastaAsync(Func<Task<bool>> listo, params string[] colas)
         {
             var ct = TestContext.Current.CancellationToken;
             await BrokerDePrueba.EsperarAsync(async () =>
             {
-                while (await broker.TomarAsync(cola, TimeSpan.Zero) is { } trabajo)
+                foreach (var cola in colas)
                 {
-                    Atendidos.Add(trabajo);
-                    await broker.PublicarAsync(await ResultadoAsync(trabajo, ct), userId: OpcionesBus.Productor);
+                    while (await broker.TomarAsync(cola, TimeSpan.Zero) is { } trabajo)
+                    {
+                        Atendidos.Add(trabajo);
+                        await broker.PublicarAsync(await ResultadoAsync(trabajo, ct), userId: OpcionesBus.Productor);
+                    }
                 }
 
                 return await listo();
-            }, $"atender {cola}");
+            }, $"atender {string.Join(", ", colas)}");
         }
     }
 }

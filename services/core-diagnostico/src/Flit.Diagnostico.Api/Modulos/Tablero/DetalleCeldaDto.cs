@@ -84,7 +84,11 @@ public sealed record AdvertenciaImpuestoDetalleDto(
     [property: JsonPropertyName("anio")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     int? Anio,
-    [property: JsonPropertyName("texto")] string Texto);
+    [property: JsonPropertyName("texto")] string Texto,
+    /// <summary><c>warnings[].code</c> del aviso (<c>clearance_unavailable</c>, <c>payload_mismatch</c>…). Vacío en una validación.</summary>
+    [property: JsonPropertyName("codigo")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Codigo = null);
 
 /// <summary>
 /// Una persona de una celda de persona: su posición y rol, el tipo de documento, el documento enmascarado (<c>****</c> más

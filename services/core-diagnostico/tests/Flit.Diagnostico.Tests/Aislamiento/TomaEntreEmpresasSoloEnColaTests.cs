@@ -12,8 +12,10 @@ namespace Flit.Diagnostico.Tests.Aislamiento;
 /// colas: <c>Modulos/Trabajos/ColaConsultas.cs</c> (celdas, HU #13727), <c>Modulos/Trabajos/ColaEvidencias.cs</c> (ZIP del lote,
 /// HU #13850) y <c>Modulos/Trabajos/ColaRedaccion.cs</c> (redacción del dictamen, corte 6: solo toca columnas de la cola y
 /// devuelve id, empresa, intentos y lease) y <c>Modulos/Trabajos/ColaDerivacion.cs</c> (Punto 4, incremento 3, ADR-0084: el
-/// candado por compañía del crédito y la búsqueda de ítems colgados del reconciliador, que solo devuelve id y empresa); todo lo
-/// demás pasa por EF con <c>TenantFilter</c>. Las migraciones quedan fuera.
+/// candado por compañía del crédito y la búsqueda de ítems colgados del reconciliador, que solo devuelve id y empresa) y
+/// <c>Modulos/Consultas/CupoImpuesto.cs</c> (el cupo del impuesto de lote: cuenta las placas en vuelo y elige la más antigua de
+/// cada departamento entre compañías, y toma el candado de transacción); todo lo demás pasa por EF con <c>TenantFilter</c>. Las
+/// migraciones quedan fuera.
 /// </summary>
 /// <example>
 /// <code>
@@ -24,7 +26,7 @@ public sealed partial class TomaEntreEmpresasSoloEnColaTests
 {
     private static readonly string[] ArchivosPermitidos =
         ["Modulos/Trabajos/ColaConsultas.cs", "Modulos/Trabajos/ColaEvidencias.cs", "Modulos/Trabajos/ColaRedaccion.cs", "Modulos/Trabajos/ColaDerivacion.cs",
-         "Modulos/Notificaciones/TrabajadorPurgaNotificaciones.cs"];
+         "Modulos/Notificaciones/TrabajadorPurgaNotificaciones.cs", "Modulos/Consultas/CupoImpuesto.cs"];
 
     [Fact]
     public void Solo_la_cola_usa_SQL_crudo_entre_empresas()

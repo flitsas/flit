@@ -15,7 +15,7 @@ import {
   camposVisibles,
   etiquetaCampo,
   etiquetaCampoProveedor,
-  textoValor,
+  textoValorDe,
   textoValorProveedor,
 } from "@/lib/tablero/etiquetasRespuesta";
 
@@ -61,7 +61,7 @@ interface Modo {
   /** Pares [clave, valor] que se pintan de un objeto. */
   campos: (objeto: Objeto, enChequeo?: boolean) => [string, unknown][];
   etiqueta: (clave: string) => string;
-  texto: (valor: unknown) => string;
+  texto: (valor: unknown, clave?: string, padre?: string) => string;
   /** Va en una fila de la tabla campo/valor (y no en una subsección). */
   enFila: (valor: unknown) => boolean;
   /** Última profundidad con subsección plegable (la 0 abre por defecto; las demás arrancan cerradas). */
@@ -75,7 +75,7 @@ interface Modo {
 const FILTRADO: Modo = {
   campos: camposVisibles,
   etiqueta: etiquetaCampo,
-  texto: textoValor,
+  texto: textoValorDe,
   enFila: vaEnFila,
   plegableHasta: 1,
   valorCls: VALOR_CLS,
@@ -116,9 +116,9 @@ function ListaPrimitivos({ items }: { items: unknown[] }) {
 }
 
 /** Valor dentro de una celda de tabla: primitivo, «Sin registros», lista o tabla anidada. `nombre` es la clave cruda. */
-function Valor({ nombre, valor }: { nombre: string; valor: unknown }) {
+function Valor({ nombre, valor, padre }: { nombre: string; valor: unknown; padre?: string }) {
   const m = useContext(ModoLectura);
-  if (esPrimitivo(valor)) return <>{m.texto(valor)}</>;
+  if (esPrimitivo(valor)) return <>{m.texto(valor, nombre, padre)}</>;
   if (Array.isArray(valor)) {
     if (valor.length === 0) return <>{m.texto(valor)}</>;
     if (valor.every(esPrimitivo)) return <ListaPrimitivos items={valor} />;
@@ -141,7 +141,7 @@ function ListaMixta({ nombre, items }: { nombre: string; items: unknown[] }) {
   );
 }
 
-function TablaCampos({ etiqueta, campos }: { etiqueta: string; campos: [string, unknown][] }) {
+function TablaCampos({ etiqueta, campos, padre }: { etiqueta: string; campos: [string, unknown][]; padre?: string }) {
   const m = useContext(ModoLectura);
   return (
     <div className={CONTENEDOR_TABLA_CLS}>
@@ -163,7 +163,7 @@ function TablaCampos({ etiqueta, campos }: { etiqueta: string; campos: [string, 
                 {m.etiqueta(clave)}
               </th>
               <td className={m.valorCls}>
-                <Valor nombre={clave} valor={valor} />
+                <Valor nombre={clave} valor={valor} padre={padre} />
               </td>
             </tr>
           ))}
@@ -174,13 +174,13 @@ function TablaCampos({ etiqueta, campos }: { etiqueta: string; campos: [string, 
 }
 
 /** Campos del primer nivel como lista de definición, agrupada con el nombre accesible de la respuesta (HU #14562 · AC39). */
-function ListaCampos({ etiqueta, campos }: { etiqueta: string; campos: [string, unknown][] }) {
+function ListaCampos({ etiqueta, campos, padre }: { etiqueta: string; campos: [string, unknown][]; padre?: string }) {
   const m = useContext(ModoLectura);
   return (
     <div role="group" aria-label={etiqueta} className="rounded-xl border border-border px-3 py-2">
       <ListaDefinicion
         columnas={2}
-        items={campos.map(([clave, valor]) => ({ termino: m.etiqueta(clave), valor: <Valor nombre={clave} valor={valor} /> }))}
+        items={campos.map(([clave, valor]) => ({ termino: m.etiqueta(clave), valor: <Valor nombre={clave} valor={valor} padre={padre} /> }))}
       />
     </div>
   );
@@ -216,7 +216,7 @@ function TablaArreglo({ nombre, items }: { nombre: string; items: Objeto[] }) {
               <tr key={(paginacion.pagina - 1) * paginacion.tamano + i} className={FILA_TABLA_CLS}>
                 {columnas.map((c) => (
                   <td key={c} className={m.valorCls}>
-                    {fila.has(c) ? <Valor nombre={c} valor={fila.get(c)} /> : null}
+                    {fila.has(c) ? <Valor nombre={c} valor={fila.get(c)} padre={nombre} /> : null}
                   </td>
                 ))}
               </tr>
@@ -236,7 +236,7 @@ function Subseccion({ nombre, valor, nivel, profundidad }: { nombre: string; val
   const etiqueta = m.etiqueta(nombre);
   const titulo = Array.isArray(valor) ? `${etiqueta} (${valor.length})` : etiqueta;
   const contenido = esObjeto(valor) ? (
-    <Bloque etiqueta={etiqueta} datos={valor} nivel={nivel + 1} profundidad={profundidad + 1} />
+    <Bloque etiqueta={etiqueta} datos={valor} nivel={nivel + 1} profundidad={profundidad + 1} clave={nombre} />
   ) : (
     <Valor nombre={nombre} valor={valor} />
   );
@@ -265,7 +265,7 @@ function Subseccion({ nombre, valor, nivel, profundidad }: { nombre: string; val
   );
 }
 
-function Bloque({ etiqueta, datos, nivel, profundidad }: { etiqueta: string; datos: Objeto; nivel: number; profundidad: number }) {
+function Bloque({ etiqueta, datos, nivel, profundidad, clave }: { etiqueta: string; datos: Objeto; nivel: number; profundidad: number; clave?: string }) {
   const m = useContext(ModoLectura);
   const campos = m.campos(datos);
   if (campos.length === 0) return <p className={m.valorCls}>{m.texto({})}</p>;
@@ -275,9 +275,9 @@ function Bloque({ etiqueta, datos, nivel, profundidad }: { etiqueta: string; dat
     <div className="flex flex-col gap-3">
       {filas.length > 0 &&
         (profundidad === 0 && m.listaRaiz ? (
-          <ListaCampos etiqueta={etiqueta} campos={filas} />
+          <ListaCampos etiqueta={etiqueta} campos={filas} padre={clave} />
         ) : (
-          <TablaCampos etiqueta={etiqueta} campos={filas} />
+          <TablaCampos etiqueta={etiqueta} campos={filas} padre={clave} />
         ))}
       {secciones.map(([clave, valor]) => (
         <Subseccion key={clave} nombre={clave} valor={valor} nivel={nivel} profundidad={profundidad} />

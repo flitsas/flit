@@ -42,6 +42,20 @@ public sealed class OpcionesEjecucion
     /// <summary>POST que pueden salir juntos antes de esperar la reposición de <see cref="TasaPorSegundo"/>.</summary>
     public int Rafaga { get; set; } = 8;
 
+    /// <summary>Placas en el scraper a la vez, de departamentos distintos.</summary>
+    public int CupoEnvio { get; set; } = 8;
+
+    /// <summary>
+    /// Placas de un mismo departamento en el scraper a la vez (<c>ENVIANDO</c>, <c>ENVIADO</c> o <c>INCIERTO</c>), salvo excepción en
+    /// <see cref="PorDepartamento"/>.
+    /// </summary>
+    public int MaxPorDepartamento { get; set; } = SeleccionCupoDepartamento.MaximoPorDepartamentoPorDefecto;
+
+    /// <summary>
+    /// Excepciones al tope por departamento; clave = código DANE de 2 dígitos (<c>Impuestos__Ejecucion__PorDepartamento__11=4</c>).
+    /// </summary>
+    public Dictionary<string, int> PorDepartamento { get; set; } = new(StringComparer.Ordinal);
+
     public double TasaPorSegundo { get; set; } = 8;
 
     public int TransitoriosParaPausa { get; set; } = 5;
@@ -51,6 +65,19 @@ public sealed class OpcionesEjecucion
     public TimeSpan PlazoRunt { get; set; } = TimeSpan.FromSeconds(30);
 
     public OpcionesReconciliador Reconciliador { get; set; } = new();
+
+    /// <summary>Tope de <paramref name="departamento"/>: su excepción o <see cref="MaxPorDepartamento"/>, entre 1 y <see cref="CupoEnvio"/>.</summary>
+    public int TopePara(string departamento) =>
+        SeleccionCupoDepartamento.Tope(departamento, MaxPorDepartamento, PorDepartamento, CupoEnvio);
+
+    /// <summary>Excepciones ya acotadas, en JSON (<c>{"11":4}</c>), para filtrar candidatas en SQL.</summary>
+    internal string TopesJson()
+    {
+        var topes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var departamento in PorDepartamento.Keys)
+            topes[departamento.Trim()] = TopePara(departamento);
+        return System.Text.Json.JsonSerializer.Serialize(topes);
+    }
 
     /// <summary>Espera antes del reintento número <paramref name="intento"/> (1 en adelante); desde el último, la última espera.</summary>
     public TimeSpan EsperaReintento(int intento)
@@ -110,6 +137,8 @@ public static class EjecucionImpuestosExtensions
         services.AddSingleton<GeneradorTokenAviso>();
         services.AddSingleton<FrenoGlobal>();
         services.AddScoped<DespachadorCredito>();
+        services.AddScoped<DespachadorEnvio>();
+        services.AddScoped<RepositorioConsultasRunt>();
         services.AddScoped<CredencialRechazadaEnUso>();
         services.AddSingleton<ReconciliadorEjecucion>();
         if (opciones.Reconciliador.Activo)
