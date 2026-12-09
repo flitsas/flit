@@ -13,8 +13,11 @@ internal sealed record CandidatoEnvio(Guid Id, Guid TenantId, string Departament
 /// <summary>
 /// Elige hasta <see cref="OpcionesEjecucion.CupoEnvio"/> placas <c>PENDIENTE</c> que ya conocen su departamento, como máximo
 /// <see cref="OpcionesEjecucion.TopePara"/> por departamento contando las que el scraper todavía no cerró
-/// (<c>ENVIANDO</c>, <c>ENVIADO</c>, <c>INCIERTO</c>). Cada una vuelve a <c>CONSULTANDO_RUNT</c> y deja
-/// <see cref="LiquidacionSolicitada"/> en la outbox de su compañía. El candado es otro que el del crédito.
+/// (<c>ENVIANDO</c>, <c>ENVIADO</c>, <c>INCIERTO</c>). Cada una vuelve a <c>CONSULTANDO_RUNT</c> (crédito asignado, máquina de
+/// estados del dominio) y deja <see cref="LiquidacionSolicitada"/> en la outbox de su compañía. Como así vuelve a ocupar crédito,
+/// solo sale si su compañía tiene hueco (<see cref="DespachadorCredito.Libres"/>): toma el candado del crédito y después el del cupo
+/// (orden de bloqueos en <see cref="DespachadorCredito"/>). Los códigos de departamento se comparan sin espacios a los lados, igual
+/// que las claves de <see cref="OpcionesEjecucion.PorDepartamento"/>.
 /// </summary>
 public sealed partial class DespachadorEnvio(
     IServiceScopeFactory scopes, IOptions<OpcionesEjecucion> opciones, TimeProvider reloj, ILogger<DespachadorEnvio> log)
@@ -71,9 +74,13 @@ public sealed partial class DespachadorEnvio(
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            // Crédito antes que cupo (orden de bloqueos en DespachadorCredito): la placa vuelve a ocupar crédito al salir.
+            await DespachadorCredito.TomarCandadoAsync(db, ct).ConfigureAwait(false);
             await TomarCandadoAsync(db, ct).ConfigureAwait(false);
             var item = await db.Set<LiquidacionItem>().SingleOrDefaultAsync(i => i.Id == elegido.Id, ct).ConfigureAwait(false);
             if (item is null || item.Estado != EstadoItem.Pendiente || string.IsNullOrWhiteSpace(item.DepartamentoCodigo))
+                return 0;
+            if ((await DespachadorCredito.HuecoAsync(db, elegido.TenantId, o, ct).ConfigureAwait(false)).Libres == 0)
                 return 0;
 
             var enVuelo = await EnVueloAsync(db, ct).ConfigureAwait(false);
@@ -81,7 +88,8 @@ public sealed partial class DespachadorEnvio(
             if (cabe.Count == 0)
                 return 0;
 
-            item.Estado = EstadoItem.ConsultandoRunt;
+            item.Estado = TransicionesItem.Aplicar(
+                new SituacionItem(item.Estado, item.IntentosRunt, item.IntentosReenvio, item.ErrorClase), new EventoItem.CreditoAsignado()).Nueva.Estado;
             item.ProximoIntentoEn = null;
             item.ActualizadoEn = reloj.GetUtcNow();
             outbox.Enqueue(LiquidacionSolicitada.Tipo, LiquidacionSolicitada.Version, elegido.TenantId,
@@ -95,12 +103,12 @@ public sealed partial class DespachadorEnvio(
     private static async Task<Dictionary<string, int>> EnVueloAsync(ImpuestosDb db, CancellationToken ct)
     {
         var filas = await db.Database.SqlQuery<CuentaDepartamento>($"""
-            SELECT departamento_codigo AS departamento, count(*)::int AS cantidad
+            SELECT btrim(departamento_codigo) AS departamento, count(*)::int AS cantidad
             FROM impuestos.liquidacion_items
             WHERE estado = ANY({EnScraper})
               AND departamento_codigo IS NOT NULL
               AND btrim(departamento_codigo) <> ''
-            GROUP BY departamento_codigo
+            GROUP BY btrim(departamento_codigo)
             """).ToListAsync(ct).ConfigureAwait(false);
         return filas.ToDictionary(f => f.Departamento, f => f.Cantidad, StringComparer.Ordinal);
     }
@@ -114,8 +122,8 @@ public sealed partial class DespachadorEnvio(
         var filas = await db.Database.SqlQuery<FilaCandidata>($"""
             SELECT id, tenant_id, departamento_codigo AS departamento
             FROM (
-                SELECT id, tenant_id, departamento_codigo, actualizado_en,
-                       row_number() OVER (PARTITION BY departamento_codigo ORDER BY actualizado_en, id) AS n
+                SELECT id, tenant_id, btrim(departamento_codigo) AS departamento_codigo, actualizado_en,
+                       row_number() OVER (PARTITION BY btrim(departamento_codigo) ORDER BY actualizado_en, id) AS n
                 FROM impuestos.liquidacion_items
                 WHERE estado = {pendiente}
                   AND departamento_codigo IS NOT NULL

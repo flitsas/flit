@@ -222,9 +222,12 @@ public sealed partial class ConsumidorLiquidacion(
         var registro = await RegistrarEnvioAsync(tenant, item.Id, lista.Datos, url is null ? null : token.Hash, desdeRunt: !reenvio, ct).ConfigureAwait(false);
         if (registro == Registro.Parqueado)
         {
-            Parqueado(log, item.Id, lista.Datos.DepartamentoCodigo);
-            await despachador.LiberarAsync(tenant, ct).ConfigureAwait(false);
+            var tope = Opciones.TopePara(lista.Datos.DepartamentoCodigo ?? string.Empty);
+            Parqueado(log, item.Id, lista.Datos.DepartamentoCodigo, tope);
+            // El cupo de envío antes que la liberación: abre sus propias transacciones y pide el candado del crédito, que la
+            // liberación deja tomado en la del SDK hasta el commit (orden de bloqueos en DespachadorCredito).
             await envio.LlenarAsync(ct).ConfigureAwait(false);
+            await despachador.LiberarAsync(tenant, ct).ConfigureAwait(false);
             return;
         }
 
@@ -383,7 +386,7 @@ public sealed partial class ConsumidorLiquidacion(
         var cupo = Math.Max(1, Opciones.CupoEnvio);
         var delDepartamento = await propio.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM impuestos.liquidacion_items
-            WHERE departamento_codigo = {departamento}
+            WHERE btrim(departamento_codigo) = btrim({departamento})
               AND id <> {itemId}
               AND estado = ANY({DespachadorEnvioCodes()})
             """).SingleAsync(ct).ConfigureAwait(false);
@@ -491,8 +494,8 @@ public sealed partial class ConsumidorLiquidacion(
 
     private static SituacionItem Situacion(LiquidacionItem i) => new(i.Estado, i.IntentosRunt, i.IntentosReenvio, i.ErrorClase);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Liquidación: el ítem {ItemId} espera cupo; el departamento {Departamento} ya tiene una placa en el scraper.")]
-    private static partial void Parqueado(ILogger logger, Guid itemId, string? departamento);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Liquidación: el ítem {ItemId} espera cupo; el departamento {Departamento} ya tiene en el scraper su tope de {Tope} placas, o el cupo total está lleno.")]
+    private static partial void Parqueado(ILogger logger, Guid itemId, string? departamento, int tope);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Liquidación: mensaje del ítem {ItemId} descartado ({Motivo}).")]
     private static partial void Descartado(ILogger logger, Guid itemId, string motivo);
