@@ -374,7 +374,7 @@ public sealed class OtClientProcedureHandlerTests
             SeedOt(seed, OtTenant, TransitOffice);
             SeedGrant(seed, ClientTenant, TransitOffice);
             SeedActorUser(seed, Approver);
-            SeedProcedure(seed, procedureId, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Entregado,
+            SeedProcedure(seed, procedureId, ClientTenant, TransitOffice, ProcedureTypeA, TramiteEstado.Asignado, // Bug #14904: corregir placa solo aplica en Asignado
                 plate: "ABC123");
             var proc = seed.ProcedureInstances.Single(p => p.Id == procedureId);
             proc.PlateAssignedAt = DateTimeOffset.UtcNow.AddMinutes(-30);
@@ -387,7 +387,7 @@ public sealed class OtClientProcedureHandlerTests
             OtTenant, procedureId, "XYZ987", Approver, "ot_console", TestContext.Current.CancellationToken);
 
         outcome.Succeeded.Should().BeTrue();
-        outcome.Procedure!.Status.Should().Be(TramiteEstado.Entregado);
+        outcome.Procedure!.Status.Should().Be(TramiteEstado.Asignado);
 
         await using var verify = NewContext(db);
         // El denormalizado `Plate` lo escribe un trigger de Postgres (no simulado por el proveedor
