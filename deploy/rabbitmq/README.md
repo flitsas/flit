@@ -154,8 +154,11 @@ lotes (`consultas.diagnostico-runt.runt`), para que la espera del limitador de I
 pone 24 h con DLX a su `.dlq`, y esa `.dlq` entra en `dlq-7d`. **Antes de desplegar** core-diagnostico con este cambio,
 recargar las definiciones en cada ambiente (el broker solo las lee al arrancar):
 `docker compose -f docker-compose.prod.yml exec rabbitmq rabbitmqctl import_definitions /etc/rabbitmq/definitions.json`.
-Orden: definiciones, core-consultas, core-diagnostico. Si Diagnóstico publica antes de que exista la cola, el broker
-descarta el trabajo y la celda solo cierra al vencer el TTL del reconciliador (24 h).
+Orden: definiciones, core-diagnostico, core-consultas. Con la cola ya declarada, los RUNT esperan en ella hasta que
+core-consultas ponga su consumidor; Diagnóstico va antes que core-consultas porque tiene que conocer los códigos nuevos
+del impuesto. Si Diagnóstico publica antes de que exista la cola, el broker descarta el trabajo y la celda solo cierra
+al vencer el TTL del reconciliador (24 h). Verificación por ambiente:
+`rabbitmqctl list_queues -p flit name policy | grep diagnostico-runt` debe mostrar `ttl-consultas-diagnostico-runt`.
 
 **Retención (U1 de ADR-0075, Ley 1581).** La política `dlq-7d` (prioridad 10) pone `message-ttl` de 7 días
 (604800000 ms) en las `.dlq` de las colas de la tabla anterior, que llevan placa, VIN y documentos en claro. RabbitMQ aplica **una
