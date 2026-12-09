@@ -3,6 +3,8 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
+import { BotonDescargarPdf } from "@/components/ui/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { DataTable, InlineAlert, Modal, StatusBadge, VehicleLoader } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
@@ -12,7 +14,7 @@ import { useToast } from "@/components/Toast";
 import { Chip } from "@/components/ui/Chip";
 import { Interruptor } from "@/components/ui/Interruptor";
 import { ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
-import { apiDownload, apiFetch } from "@/lib/api";
+import { apiDownload, apiFetch, apiGetArchivo } from "@/lib/api";
 import { CANAL_CORREO, estadoComunicacion, opciones, TIPO_COMUNICACION } from "@/lib/etiquetas";
 import { formatoFechaHora } from "@/lib/format/date";
 import { mensajesAParams, mensajesDeParams, opcionesEstadoMensajes } from "@/lib/estadoMensajes";
@@ -61,13 +63,34 @@ function DetalleMensaje({ id, onCerrar, onCambio, onComparendo }: { id: string; 
   };
 
   return (
-    <Modal icono="correo" open onClose={onCerrar} size="2xl" title={m?.asunto ?? "Mensaje"} description={m ? `${TIPO_COMUNICACION[m.tipo] ?? m.tipo} · ${formatoFechaHora(m.creadoEn)}` : undefined}>
+    <Modal
+      icono="correo"
+      open
+      onClose={onCerrar}
+      size="2xl"
+      title={m?.asunto ?? "Mensaje"}
+      description={m ? `${TIPO_COMUNICACION[m.tipo] ?? m.tipo} · ${formatoFechaHora(m.creadoEn)}` : undefined}
+    >
       {detalle.estado === "loading" && <VehicleLoader label="Cargando…" />}
       {detalle.estado === "error" && <InlineAlert tone="error">{detalle.error}</InlineAlert>}
       {m && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_320px]">
           <iframe title="Cuerpo del correo" sandbox="" srcDoc={m.html ?? "<p>El cuerpo de este correo no está disponible.</p>"} className="h-[520px] w-full rounded-xl border border-border bg-card" />
           <aside className="flex flex-col gap-3">
+            {/* Feature B (oleada 3) — PDF del mensaje, arriba de la columna de datos y con el alto de su aviso reservado. MENOR
+                8e: antes iba en el pie del modal y le quitaba ~70 px al cuerpo (el iframe de 520 px hacía scroll antes). */}
+            <div className="flex min-h-[5.75rem] w-full items-start justify-end" data-testid="mensaje-pdf">
+              <BotonDescargarPdf
+                key={id}
+                objeto="del mensaje"
+                ariaLabel="Descargar PDF del mensaje"
+                onDescargar={async () => {
+                  const { blob, filename } = await apiGetArchivo(`/mensajes/${encodeURIComponent(id)}/pdf`, `mensaje-${id.slice(0, 8)}.pdf`);
+                  guardarBlob(blob, filename);
+                  return filename;
+                }}
+              />
+            </div>
             <div className="flex flex-wrap gap-2">
               <Chip e={estadoComunicacion(m.estado)} title={m.motivoFallo ?? undefined} />
               {m.desviado && <StatusBadge label="Desviado" tone="warning" title="En este ambiente los correos se desvían a una dirección de pruebas" />}

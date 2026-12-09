@@ -4,6 +4,8 @@ import { PESTANAS_LISTA_CLS, pestanaClass } from "@flit/ui/Pestanas";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import type { IconoComoProps } from "@flit/ui/iconoComo";
 import { InlineAlert } from "@/components/atom/InlineAlert";
+import { BotonDescargarPdf, RESERVA_BOTON_PDF_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import { UiStateBoundary } from "@/components/admin/UiStateBoundary";
@@ -13,6 +15,7 @@ import {
   consultRuntNow,
   getRuntConfirmationAttempt,
   getRuntConfirmationAttemptRaw,
+  descargarIntentoRuntPdf,
   RUNT_VERDICT_LABEL,
   type RuntConfirmationAttemptDetail,
   type RuntConfirmationAttemptRow,
@@ -151,25 +154,44 @@ export function IntentoDetalle({
       className="mx-1 rounded-2xl border border-flit-brand/30 bg-card dark:border-border"
       data-testid="intento-detalle"
     >
-      <div role="tablist" aria-label={`Detalle del intento ${row.attemptNo} del trámite ${row.referenceNumber}`} className={`${PESTANAS_LISTA_CLS} px-3`}>
-        {PESTANAS.map((p) => {
-          const activa = pestana === p.id;
-          const deshabilitada = p.id !== "veredicto" && !row.hasRaw;
-          return (
-            <button
-              key={p.id}
-              type="button"
-              role="tab"
-              aria-selected={activa}
-              disabled={deshabilitada}
-              title={deshabilitada ? "Este intento no guardó respuesta del proveedor" : undefined}
-              onClick={() => setPestana(p.id)}
-              className={pestanaClass(activa, "disabled:cursor-not-allowed disabled:opacity-35")}
-            >
-              {p.label}
-            </button>
-          );
-        })}
+      {/* items-start + hueco fijo: las pestañas y el contenido no se mueven cuando aparece el aviso del PDF. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 pr-3">
+        <div role="tablist" aria-label={`Detalle del intento ${row.attemptNo} del trámite ${row.referenceNumber}`} className={`${PESTANAS_LISTA_CLS} px-3`}>
+          {PESTANAS.map((p) => {
+            const activa = pestana === p.id;
+            const deshabilitada = p.id !== "veredicto" && !row.hasRaw;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                role="tab"
+                aria-selected={activa}
+                disabled={deshabilitada}
+                title={deshabilitada ? "Este intento no guardó respuesta del proveedor" : undefined}
+                onClick={() => setPestana(p.id)}
+                className={pestanaClass(activa, "disabled:cursor-not-allowed disabled:opacity-35")}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+        {/* Feature B — el PDF del intento (sin la respuesta cruda): solo con el detalle ya cargado. */}
+        {detalle ? (
+          <div className="min-w-0 max-w-full py-2 pl-3">
+            <div className={RESERVA_BOTON_PDF_CLS}>
+            <BotonDescargarPdf
+              objeto="del intento de confirmación RUNT"
+              ariaLabel={`Descargar PDF del intento ${row.attemptNo} del trámite ${row.referenceNumber}`}
+              onDescargar={async () => {
+                const { blob, filename } = await descargarIntentoRuntPdf(row.id, row.referenceNumber, row.attemptNo);
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="p-4 text-xs text-flit-primary">

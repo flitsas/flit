@@ -2,6 +2,7 @@
 // Contratos en `services/core-api/src/Flit.Api/Endpoints/AdminRuntConfirmationEndpoints.cs`
 // (fuente de verdad). Configuración: HU #12277; historial, corridas y consulta manual: HU #12310.
 import { apiFetch } from "./client";
+import { obtenerArchivo } from "./download";
 import { ApiError } from "./types";
 
 const base = "/api/v1/admin/runt-confirmation";
@@ -176,6 +177,16 @@ export async function listRuntConfirmationAttempts(
       page,
       pageSize,
     },
+  });
+}
+
+/**
+ * Feature B — PDF del detalle de un intento de confirmación RUNT (sin la respuesta cruda). Misma autorización que
+ * `/attempts/{id}`: el permiso delegable `runt_confirmation.history.read`. `GET /admin/runt-confirmation/attempts/{id}/pdf`.
+ */
+export function descargarIntentoRuntPdf(id: string, referenceNumber: string, attemptNo: number): Promise<{ blob: Blob; filename: string }> {
+  return obtenerArchivo(`${base}/attempts/${encodeURIComponent(id)}/pdf`, {
+    fallbackFilename: `confirmacion-runt-${referenceNumber}-intento-${attemptNo}.pdf`,
   });
 }
 

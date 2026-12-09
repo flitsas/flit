@@ -85,6 +85,7 @@ export interface CargaCredenciales {
 export const RUTAS_BACKOFFICE = {
   empresas: RUTAS.empresas,
   aprovisionamiento: (tenantId: string) => `${RUTAS.empresas}/${encodeURIComponent(tenantId)}/aprovisionamiento`,
+  aprovisionamientoPdf: (tenantId: string) => `${RUTAS.empresas}/${encodeURIComponent(tenantId)}/aprovisionamiento/pdf`,
   reintentar: (tenantId: string) => `${RUTAS.empresas}/${encodeURIComponent(tenantId)}/aprovisionamiento/reintentar`,
   credenciales: (tenantId: string) => `${RUTAS.empresas}/${encodeURIComponent(tenantId)}/credenciales`,
   configuracionContractual: (tenantId: string) => `${RUTAS.empresas}/${encodeURIComponent(tenantId)}/configuracion-contractual`,

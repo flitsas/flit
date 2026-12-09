@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { HistorialSaneamiento, actorHistorial } from "@/components/backoffice/HistorialSaneamiento";
-import type { EventoHistorialBackoffice } from "@/lib/backoffice/saneamientos";
+import { rutaHistorialSaneamientoPdfBackoffice, type EventoHistorialBackoffice } from "@/lib/backoffice/saneamientos";
+import { EMPRESA_A as EMPRESA_VALIDA } from "@/lib/backoffice/__tests__/datos";
 
 // Uso de ejemplo: <HistorialSaneamiento historial={san.historial} usuarioSesionId={sesion?.usuario.id} /> en la gestión del
 // backoffice. E8 (D-42/UA-8): el actor de cada evento es «Tú» (FLIT con el usuario de la sesión), «Otro operador de FLIT»
@@ -79,5 +80,23 @@ describe("HistorialSaneamiento — los cuatro actores sin ningún fragmento de i
     const [item] = within(screen.getByRole("list", { name: "Historial" })).getAllByRole("listitem");
     expect(item).toHaveTextContent("Otro operador de FLIT");
     expect(item.textContent).not.toContain(YO.slice(0, 8));
+  });
+});
+
+describe("HistorialSaneamiento — PDF (Feature B, oleada 5)", () => {
+  it("con `onDescargarPdf` hay botón junto al título; sin ella, no", async () => {
+    const { rerender } = render(<HistorialSaneamiento historial={[evento({})]} />);
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+    const descargar = vi.fn().mockResolvedValue("historial-saneamiento-s1.pdf");
+    rerender(<HistorialSaneamiento historial={[evento({})]} onDescargarPdf={descargar} />);
+    const seccion = screen.getByRole("region", { name: "Historial" });
+    fireEvent.click(within(seccion).getByRole("button", { name: "Descargar PDF del historial del saneamiento" }));
+    expect(await within(seccion).findByText("Descarga iniciada: historial-saneamiento-s1.pdf")).toBeInTheDocument();
+    expect(descargar).toHaveBeenCalledTimes(1);
+  });
+
+  it("la ruta del backoffice lleva la compañía y se niega sin ella", () => {
+    expect(rutaHistorialSaneamientoPdfBackoffice("s 1", EMPRESA_VALIDA)).toBe(`/backoffice/saneamientos/s%201/historial/pdf?empresa=${EMPRESA_VALIDA}`);
+    expect(() => rutaHistorialSaneamientoPdfBackoffice("s1", "")).toThrow();
   });
 });

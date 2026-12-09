@@ -5,6 +5,8 @@
 // por concepto, así que si la fila tiene varios se elige cuál ver.
 import { useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/atom/Modal";
+import { PieBotonPdf } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import { usePaginacion } from "@/components/atom/usePaginacion";
@@ -106,6 +108,23 @@ export function TarifaHistorialModal({
       description={`${grupo.tipoTramiteNombre ?? "Todos los trámites"} · ${grupo.organismoNombre ?? "Todos los organismos"}`}
       icono="reloj"
       size="xl"
+      // Feature B — PDF del historial del cargo elegido (mismo alcance que la lista); `key` por cargo: al cambiarlo no
+      // queda el aviso del anterior.
+      footer={
+        api.historialPdf ? (
+          <PieBotonPdf
+            key={idDelConcepto}
+            listo={Boolean(idDelConcepto) && (status === "ready" || status === "empty")}
+            objeto="del historial de la tarifa"
+            ariaLabel="Descargar PDF del historial de la tarifa"
+            onDescargar={async () => {
+              const { blob, filename } = await api.historialPdf!(idDelConcepto!);
+              guardarBlob(blob, filename);
+              return filename;
+            }}
+          />
+        ) : undefined
+      }
     >
       <div className="flex flex-col gap-4">
         {conceptos.length > 1 && (

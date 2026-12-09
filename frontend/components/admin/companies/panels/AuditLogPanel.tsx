@@ -9,7 +9,9 @@ import {
   alternativasParaValor,
   clavesParaCampo,
 } from "@/components/admin/companies/auditLogLabels";
-import { fetchAuditLog, type AuditLogFilters } from "@/lib/api/admin-companies";
+import { descargarAuditLogPdf, fetchAuditLog, type AuditLogFilters } from "@/lib/api/admin-companies";
+import { BotonDescargarPdf } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { ApiValidationError, type AuditLogPageResponse } from "@/lib/api/types";
 import { condicionesAParams, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
@@ -32,6 +34,10 @@ const COLUMNAS: ColumnaFiltro[] = [
 
 // Slot del historial de auditoría (HU #10194, AC5). Se monta al abrir la pestaña
 // "Historial de Cambios" → carga diferida. Paginación y filtros server-side.
+/** Aviso junto al botón cuando hay activo un filtro de la barra (Fechas, Tipo de cambio o la búsqueda). */
+export const NOTA_FILTROS_RAPIDOS =
+  "El PDF incluye todos los cambios con los filtros de las columnas; no aplica Fechas, Tipo de cambio ni la búsqueda.";
+
 export function AuditLogPanel({
   tenantId,
   networkHeadId,
@@ -107,6 +113,23 @@ export function AuditLogPanel({
     return () => controller.abort();
   }, [load]);
 
+  // Feature B — PDF del historial con los mismos filtros de servidor que la tabla (todas las páginas). Solo se ofrece
+  // con la tabla montada (datos cargados).
+  // Fechas, Tipo de cambio y la búsqueda solo filtran la página cargada (cliente): el PDF no los aplica y se avisa.
+  const botonPdf = ({ filtrosRapidosActivos }: { filtrosRapidosActivos: boolean }) => (
+    <BotonDescargarPdf
+      nota={filtrosRapidosActivos ? NOTA_FILTROS_RAPIDOS : undefined}
+      aviso="izquierda"
+      objeto="del historial de configuración"
+      ariaLabel="Descargar PDF del historial de configuración"
+      onDescargar={async () => {
+        const { blob, filename } = await descargarAuditLogPdf(tenantId, networkHeadId, JSON.parse(paramsKey) as AuditLogFilters);
+        guardarBlob(blob, filename);
+        return filename;
+      }}
+    />
+  );
+
   // Primera carga: solo el loader. Al paginar/filtrar se conserva la barra montada.
   if (status === "loading" && !result) {
     return <CarLoaderModal label="Cargando historial de cambios…" />;
@@ -132,6 +155,7 @@ export function AuditLogPanel({
             onPageChange={setPage}
             onPageSizeChange={setPageSize}
             filtros={filtros}
+            acciones={botonPdf}
           />
         ) : (
         <UiStateBoundary
@@ -149,6 +173,7 @@ export function AuditLogPanel({
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
               filtros={filtros}
+              acciones={botonPdf}
             />
           )}
         </UiStateBoundary>

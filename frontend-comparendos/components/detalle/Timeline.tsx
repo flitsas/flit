@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { InlineAlert } from "@flit/ui";
 import { useSesion } from "@/components/ComparendosShell";
@@ -49,6 +49,7 @@ export function Timeline({
   onCambio,
   onIr,
   fechaInfraccion = null,
+  onCarga,
 }: {
   comparendoId: string;
   /** Fecha de imposición: cada evento dice cuántos días después de la infracción ocurrió (junto a su fecha). */
@@ -59,6 +60,8 @@ export function Timeline({
   onCambio?: () => void;
   /** Abre la sección del detalle que originó el evento. */
   onIr?: (seccion: SeccionDetalle) => void;
+  /** Dice si la línea de tiempo cargó (true) o falló (false); mientras recarga no cambia. La usa el botón del PDF. */
+  onCarga?: (cargo: boolean) => void;
 }) {
   const toast = useToast();
   const { sesion } = useSesion();
@@ -72,6 +75,14 @@ export function Timeline({
   const eventos = useCarga(`timeline:${comparendoId}:${tipo}:${version}`, (signal) =>
     apiFetch<EventoTimeline[]>(`/comparendos/${comparendoId}/timeline`, { signal, query: { tipo: tipo || undefined } }),
   );
+
+  const estadoCarga = eventos.estado;
+  useEffect(() => {
+    if (estadoCarga === "ready") onCarga?.(true);
+    else if (estadoCarga === "error") onCarga?.(false);
+    // `onCarga` cambia en cada render; lo que dispara el aviso es el estado de la carga.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [estadoCarga]);
 
   const guardar = async () => {
     setGuardando(true);
