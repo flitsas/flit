@@ -8,7 +8,9 @@ import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { Modal } from "@/components/atom/Modal";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import { formatFechaHora } from "@/lib/format/date";
-import { fetchVersionesPn, type ResumenVersionContenidoPn } from "@/lib/api/admin-pn-contenido";
+import { descargarVersionesPnPdf, fetchVersionesPn, type ResumenVersionContenidoPn } from "@/lib/api/admin-pn-contenido";
+import { PieBotonPdf } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 
 const columns: DataTableColumn<ResumenVersionContenidoPn>[] = [
   { key: "version", header: "N.º", cellClassName: "font-semibold", render: (v) => v.version },
@@ -42,7 +44,27 @@ export function VersionesModal({ onClose }: { onClose: () => void }) {
   }, [load]);
 
   return (
-    <Modal open onClose={onClose} title="Publicaciones anteriores" description="Cada vez que publicas queda aquí, de la más reciente a la más antigua." icono="reloj" size="lg">
+    <Modal
+      open
+      onClose={onClose}
+      title="Publicaciones anteriores"
+      description="Cada vez que publicas queda aquí, de la más reciente a la más antigua."
+      icono="reloj"
+      size="lg"
+      // Feature B — PDF de las publicaciones; solo con la lista cargada.
+      footer={
+        <PieBotonPdf
+          listo={status === "ready" || status === "empty"}
+          objeto="de las publicaciones"
+          ariaLabel="Descargar PDF de las publicaciones anteriores"
+          onDescargar={async () => {
+            const { blob, filename } = await descargarVersionesPnPdf();
+            guardarBlob(blob, filename);
+            return filename;
+          }}
+        />
+      }
+    >
       {status === "loading" ? (
         <CarLoaderModal label="Cargando publicaciones…" />
       ) : (

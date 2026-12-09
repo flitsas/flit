@@ -56,6 +56,17 @@ public static class AdminCompanyChildrenConfigEndpoints
             .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
             .WithName("AdminCompanyChildGetAuditLog");
 
+        // Feature B (Oleada 2) — PDF del historial de la hija: MISMO grupo, MISMA política y MISMA guarda cabeza/hija que /audit-log.
+        group.MapGet("/audit-log/pdf", GetAuditLogPdfAsync)
+            .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
+            .WithName("AdminCompanyChildGetAuditLogPdf")
+            // Igual que su ruta hermana AdminCompanyGetAuditLogPdf (solo OpenAPI).
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .Produces(StatusCodes.Status422UnprocessableEntity)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status500InternalServerError);
+
         // Mandatarios, representantes, baúl y documentos personalizados — misma consola, tenant = hijo.
         group.MapGroup("/mandate-signers")
             // HU #13195/#13136 — el índice «un activo por origen» responde 409, no 500.
@@ -245,6 +256,47 @@ public static class AdminCompanyChildrenConfigEndpoints
                 ValorAnteriorAlternativas = valorAnteriorAlternativas,
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<IResult> GetAuditLogPdfAsync(
+        Guid headTenantId,
+        Guid childTenantId,
+        ClaimsPrincipal user,
+        [FromServices] ICompanyHierarchyRepository hierarchy,
+        [FromServices] GetTenantAuditLogHandler handler,
+        [FromServices] Flit.Tramites.Domain.Repositories.IProcedureInstanceRepository nombres,
+        [FromServices] Flit.Infrastructure.Documents.Tracking.ITrackingDocumentoPdfGenerator generator,
+        [FromServices] ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken,
+        [FromQuery] DateOnly? fechaDesde = null,
+        [FromQuery] DateOnly? fechaHasta = null,
+        [FromQuery] string? campo = null,
+        [FromQuery] string? valorAnterior = null,
+        [FromQuery] string? operador = null,
+        [FromQuery] string? campoClaves = null,
+        [FromQuery] string? valorAnteriorAlternativas = null)
+    {
+        var forbid = await GuardChildWriteAsync(user, headTenantId, childTenantId, hierarchy, cancellationToken)
+            .ConfigureAwait(false);
+        if (forbid is not null)
+        {
+            return forbid;
+        }
+
+        return await TenantAuditLogResponses.PdfAsync(
+            handler,
+            new GetTenantAuditLogQuery
+            {
+                TenantId = childTenantId,
+                FechaDesde = fechaDesde,
+                FechaHasta = fechaHasta,
+                Campo = campo,
+                ValorAnterior = valorAnterior,
+                Operador = operador,
+                CampoClaves = campoClaves,
+                ValorAnteriorAlternativas = valorAnteriorAlternativas,
+            },
+            nombres, generator, loggerFactory.CreateLogger("TrackingDocumentoPdf"), cancellationToken).ConfigureAwait(false);
     }
 
     internal static Guid? ResolveUserId(ClaimsPrincipal user)

@@ -89,6 +89,9 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
     /// <summary>Intento en curso del ítem (R3): 1 al crear; cada relanzamiento cierra el actual en <c>liquidacion_item_intentos</c> y suma 1.</summary>
     public int NumeroIntento { get; set; } = 1;
 
+    /// <summary>Consulta al RUNT que alimentó el envío (ADR-0098); null si el ítem no llegó a consultar o la consulta se purgó.</summary>
+    public Guid? ConsultaRuntId { get; set; }
+
     public DateTimeOffset ActualizadoEn { get; set; }
 
     /// <summary>Token de concurrencia (columna de sistema <c>xmin</c>).</summary>
@@ -117,6 +120,8 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
             .HasConstraintName("fk_liquidacion_items_liquidaciones").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LiquidacionItem>().WithMany().HasForeignKey(x => x.RelanzadoDesde)
             .HasConstraintName("fk_liquidacion_items_relanzado_desde").OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ConsultaRuntGuardada>().WithMany().HasForeignKey(x => x.ConsultaRuntId)
+            .HasConstraintName("fk_liquidacion_items_consultas_runt").OnDelete(DeleteBehavior.SetNull);
         builder.Property(x => x.Placa).HasMaxLength(10).HasComment("@pii:low Placa normalizada (S16).");
         builder.Property(x => x.Estado).HasConversion(CodigosDeEnum.Convertidor<EstadoItem>()).HasMaxLength(32);
         builder.Property(x => x.ErrorCodigo).HasMaxLength(48);
@@ -156,5 +161,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.HasIndex(x => x.TenantId).HasFilter($"estado IN ({ListaSql(EnVuelo)})").HasDatabaseName("ix_liquidacion_items_en_vuelo");
         builder.HasIndex(x => new { x.TenantId, x.LiquidacionId }).HasFilter($"estado = {ListaSql([EstadoItem.Pendiente])}")
             .HasDatabaseName("ix_liquidacion_items_pendientes");
+        // Índice de la FK a consultas_runt (ADR-0098): solo ítems que enlazan una consulta.
+        builder.HasIndex(x => x.ConsultaRuntId).HasFilter("consulta_runt_id IS NOT NULL").HasDatabaseName("ix_liquidacion_items_consulta_runt");
     }
 }

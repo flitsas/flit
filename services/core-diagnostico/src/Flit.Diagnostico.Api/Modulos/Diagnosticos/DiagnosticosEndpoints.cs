@@ -18,6 +18,7 @@ internal static class DiagnosticosEndpoints
     {
         api.MapPost(Ruta, Crear).RequirePermiso(Permisos.DiagnosticosCrear).WithName("CrearDiagnostico");
         api.MapPut(Ruta + "/{id:guid}", Editar).RequirePermiso(Permisos.DiagnosticosCrear).WithName("EditarDiagnostico");
+        api.MapDelete(Ruta + "/{id:guid}", Descartar).RequirePermiso(Permisos.DiagnosticosCrear).WithName("DescartarDiagnostico");
         api.MapGet(Ruta, Listar).RequirePermiso(Permisos.DiagnosticosVer).WithName("ListarDiagnosticos");
     }
 
@@ -37,4 +38,10 @@ internal static class DiagnosticosEndpoints
 
     private static async Task<IResult> Editar(Guid id, CabeceraEntradaDto cuerpo, ServicioCabecera servicio, CancellationToken ct) =>
         Results.Ok(DiagnosticoDto.De(await servicio.EditarAsync(id, cuerpo, ct).ConfigureAwait(false)));
+
+    private static async Task<IResult> Descartar(Guid id, ServicioCabecera servicio, CancellationToken ct)
+    {
+        await servicio.DescartarAsync(id, ct).ConfigureAwait(false);
+        return Results.NoContent();
+    }
 }

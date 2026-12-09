@@ -61,7 +61,13 @@ export function TablaUsuarios({ usuarios, onAccion, ocupado = null }: TablaUsuar
         </thead>
         <tbody className={TABLA_MOVIL_TBODY_CLS}>
           {usuarios.map((u) => (
-            <FilaUsuario key={u.id} usuario={u} onAccion={onAccion} ocupado={ocupado === u.id} />
+            <FilaUsuario
+              key={u.id}
+              usuario={u}
+              onAccion={onAccion}
+              ocupado={ocupado === u.id}
+              ultimoAdministrador={esUltimoAdministrador(usuarios, u)}
+            />
           ))}
         </tbody>
       </table>
@@ -73,8 +79,30 @@ export function TablaUsuarios({ usuarios, onAccion, ocupado = null }: TablaUsuar
  * Una fila. El disparador del menú se llama «Acciones del usuario» y se describe con el nombre visible de su celda
  * (`aria-describedby`): ni el nombre ni el correo se copian en `aria-label` o `title` (SP-19, SP-20; CR-1).
  */
-function FilaUsuario({ usuario: u, onAccion, ocupado }: { usuario: UsuarioDiagnostico; onAccion: TablaUsuariosProps["onAccion"]; ocupado: boolean }) {
+/** Acciones que se muestran deshabilitadas en la fila propia, con el motivo «Es tu usuario». */
+const ACCIONES_PROPIAS: readonly AccionUsuario[] = ["CAMBIAR_ROL", "SUSPENDER"];
+const TEXTO_MOTIVO_ULTIMO = "Debe quedar al menos un administrador de Diagnóstico activo en la compañía.";
+
+function esUltimoAdministrador(usuarios: readonly UsuarioDiagnostico[], usuario: UsuarioDiagnostico): boolean {
+  if (usuario.rol !== "admin_diagnostico" || usuario.estado !== "ACTIVO" || usuario.tipo !== "USUARIO") return false;
+  const activos = usuarios.filter((u) => u.tipo === "USUARIO" && u.rol === "admin_diagnostico" && u.estado === "ACTIVO");
+  return activos.length === 1 && activos[0]?.id === usuario.id;
+}
+
+function FilaUsuario({
+  usuario: u,
+  onAccion,
+  ocupado,
+  ultimoAdministrador,
+}: {
+  usuario: UsuarioDiagnostico;
+  onAccion: TablaUsuariosProps["onAccion"];
+  ocupado: boolean;
+  ultimoAdministrador: boolean;
+}) {
   const nombreId = useId();
+  const propias = u.acciones.length === 0 && u.motivo_sin_acciones === "USTED_MISMO";
+  const acciones = propias ? ACCIONES_PROPIAS : u.acciones;
   return (
     <tr
       className={`${FILA_TABLA_CLS} bg-card transition-colors duration-[var(--dx-motion-rapido)] hover:bg-[var(--table-row-hover)] motion-reduce:transition-none ${TABLA_MOVIL_ROW_CLS}`}
@@ -92,16 +120,23 @@ function FilaUsuario({ usuario: u, onAccion, ocupado }: { usuario: UsuarioDiagno
         <EtiquetaEstadoUsuario estado={u.estado} />
       </td>
       <td data-label="Acciones" className={`${CELDA_CLS} ${FIJA_CLS}`}>
-        {u.acciones.length > 0 ? (
+        {acciones.length > 0 ? (
           <MenuAcciones
             ariaLabel="Acciones del usuario"
             ariaDescribedBy={nombreId}
             ocupado={ocupado}
-            items={u.acciones.map((accion) => ({
-              key: accion,
-              ...ACCION[accion],
-              onSelect: ({ disparador }) => onAccion(accion, u, disparador),
-            }))}
+            items={acciones.map((accion) => {
+              const proteger = ultimoAdministrador && (accion === "CAMBIAR_ROL" || accion === "SUSPENDER");
+              const disabled = propias || proteger;
+              const disabledReason = propias ? TEXTO_MOTIVO.USTED_MISMO : proteger ? TEXTO_MOTIVO_ULTIMO : undefined;
+              return {
+                key: accion,
+                ...ACCION[accion],
+                disabled,
+                disabledReason,
+                onSelect: ({ disparador }) => onAccion(accion, u, disparador),
+              };
+            })}
           />
         ) : (
           <span className={TEXTO_SECUNDARIO_CLS}>{u.motivo_sin_acciones ? TEXTO_MOTIVO[u.motivo_sin_acciones] : "Sin acciones"}</span>

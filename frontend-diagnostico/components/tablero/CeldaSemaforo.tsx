@@ -74,6 +74,11 @@ const NOTAS_ERROR: Record<string, string> = {
   AUTENTICACION: "Credenciales del proveedor rechazadas",
   LIMITE_PROVEEDOR: "Límite del proveedor",
   FUENTE_INACTIVA: "Fuente inactiva",
+  PROPIETARIO_NO_COINCIDE: "El propietario no coincide con el portal",
+  PORTAL_RECHAZO: "El portal rechazó la placa",
+  CAPTCHA_BLOQUEADO: "El portal bloqueó el ingreso",
+  SOLICITUD_INVALIDA: "El portal no aceptó los datos",
+  NO_CONFIRMADO_TIEMPO: "El portal no respondió a tiempo",
 };
 
 /**
@@ -235,6 +240,11 @@ function CirculoConsulta({
 }
 
 export interface CeldaSemaforoProps extends Pick<BotonReprocesarProps, "onReprocesada" | "onErrorReproceso"> {
+  /**
+   * Rótulo de la columna en la tarjeta móvil (`data-label`). En Impuesto es «Impuesto»; sin él, el nombre de la fuente.
+   * El enlace accesible sigue usando `nombreFuente`.
+   */
+  etiquetaColumna?: string;
   /** Fuente de la columna (siempre, aunque no haya celda). */
   fuente: Fuente;
   /** Sin celda: la fuente aún no llegó en la grilla («Sin ejecutar») o el lote no la pidió («Sin solicitar»). */
@@ -298,8 +308,10 @@ export function CeldaSemaforo({
   marca,
   accion,
   prefijo,
+  etiquetaColumna,
 }: CeldaSemaforoProps) {
   const compacto = prefijo !== undefined;
+  const etiqueta = compacto ? nombreFuente : (etiquetaColumna ?? nombreFuente);
   /** En la columna de un sujeto el tooltip dice «RUNT · Sin ejecutar»; en avalúo e impuesto, solo el estado. */
   const enTooltip = (texto: string) => (prefijo ? `${prefijo} · ${texto}` : texto);
   const circulo = (estado: EstadoVisible, texto: string, conDeuda = false) => (
@@ -308,7 +320,7 @@ export function CeldaSemaforo({
   if (!solicitada) {
     const texto = textoEstadoCelda(SIN_SOLICITAR);
     return (
-      <Contenedor compacto={compacto} data-fuente={fuente} data-label={nombreFuente} data-estado="NA" data-motivo={SIN_SOLICITAR}>
+      <Contenedor compacto={compacto} data-fuente={fuente} data-label={etiqueta} data-estado="NA" data-motivo={SIN_SOLICITAR}>
         <div className={CONTENIDO_CLS}>
           <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={MOTIVO_SIN_SOLICITAR} />}>
             {circulo(SIN_SOLICITAR, texto)}
@@ -321,7 +333,7 @@ export function CeldaSemaforo({
   if (!celda) {
     const texto = textoEstadoCelda("PENDIENTE");
     return (
-      <Contenedor compacto={compacto} data-fuente={fuente} data-label={nombreFuente} data-estado="SIN_CELDA">
+      <Contenedor compacto={compacto} data-fuente={fuente} data-label={etiqueta} data-estado="SIN_CELDA">
         <div className={CONTENIDO_CLS}>
           <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={LA_CONSULTA_NO_TERMINA} />}>
             {circulo("PENDIENTE", texto)}
@@ -337,7 +349,7 @@ export function CeldaSemaforo({
   const texto = vistaDe(celda.estado, conDeuda).texto;
   const rotulo = enTooltip(texto);
   return (
-    <Contenedor compacto={compacto} data-fuente={fuente} data-label={nombreFuente} data-celda={celda.id} data-estado={celda.estado}>
+    <Contenedor compacto={compacto} data-fuente={fuente} data-label={etiqueta} data-celda={celda.id} data-estado={celda.estado}>
       <div className={CONTENIDO_CLS}>
         {hrefDetalle ? (
           // HU #14584 §6.2: el enlace del círculo es el disparador del tooltip (ya es enfocable).

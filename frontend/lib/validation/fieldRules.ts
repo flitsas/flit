@@ -71,6 +71,22 @@ export const validateVin = (value: string): string | null =>
     : "El VIN debe tener 17 caracteres (letras y números, sin I, O ni Q).";
 
 /**
+ * Matrícula Inicial: el campo «Número VIN» también acepta el número de serie (p. ej. el de un
+ * montacargas, `A5AD01144`). 17 caracteres válidos = VIN; 6 a 16 alfanuméricos = serie.
+ */
+export const SERIE_PATTERN = /^[A-Z0-9]{6,16}$/;
+export type TipoIdentificadorVehiculo = "vin" | "serie" | "invalido";
+export const clasificarVinOSerie = (value: string): TipoIdentificadorVehiculo =>
+  VIN_PATTERN.test(value) ? "vin" : SERIE_PATTERN.test(value) ? "serie" : "invalido";
+/** Saneo que no destruye una serie: A–Z y 0–9 en mayúsculas, tope de 17 (I/O/Q se conservan). */
+export const sanitizeVinOSerie = (v: string): string =>
+  v.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 17);
+export const validateVinOSerie = (value: string): string | null =>
+  clasificarVinOSerie(value) === "invalido"
+    ? "Ingresa un VIN de 17 caracteres o un número de serie de 6 a 16."
+    : null;
+
+/**
  * Placa colombiana (unión de formatos): carro/público `AAA123`, moto actual
  * `AAA12A` o antigua `AAA12`, remolque/semirremolque `R12345`/`S12345` o de 6 dígitos
  * `R123456`/`S123456` (HU #10999 — así el paso 1 no bloquea la consulta de remolques,

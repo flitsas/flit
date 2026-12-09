@@ -80,11 +80,8 @@ internal sealed partial class ServicioExpress(
             };
         }
 
-        var copia = await CopiaConfiguracion.TomarAsync(db, ct).ConfigureAwait(false);
-        if (copia.EstimadoConsultas != EstimadoConsultas.AntesDeLanzar)
-            return new EstimadoExpressDto(false, null);
-
-        // HU #14582: el declarado no alimenta al locatario; antes del RUNT sus fuentes cuentan 0.
+        _ = await CopiaConfiguracion.TomarAsync(db, ct).ConfigureAwait(false);
+        // El estimado se muestra antes de lanzar aunque el contrato no esté en ANTES_DE_LANZAR.
         var estimado = EstimadorConsultas.Estimar(alcance.Fuentes, [new VehiculoAEstimar(true, TieneDocumentoLocatario: false)]);
         return new EstimadoExpressDto(true, [.. estimado.Select(EstimadoFuenteDto.De)]);
     }

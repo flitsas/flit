@@ -46,7 +46,7 @@ import {
  *
  * Lista congelada (pantalla nueva de la Fase 2; ajustar en la Fase 3 si el nombre final cambia):
  *   - heading (h1) «Dashboard» · texto «/^Resumen de diagnósticos de /» · texto «Vista global · todas las compañías»
- *   - etiqueta «Desde» · etiqueta «Hasta» · texto «El rango no puede superar un año» · combobox «Compañía» (SearchableSelect)
+ *   - etiqueta «Desde» · etiqueta «Hasta» · texto «El rango no puede superar 366 días» · combobox «Compañía» (SearchableSelect)
  *     con «Todas las compañías» · option «<razón social>» · texto «No se pudo cargar la lista de compañías»
  *   - link o button «Nuevo diagnóstico» · heading (h2) «Uso en el tiempo», «Resultado», «Salud de las fuentes»,
  *     «Saneamientos», «Trámites», «Compañías con más uso» · figure (con figcaption) · table (datos alternativos)
@@ -171,7 +171,7 @@ test.describe("FE-5 Dashboard de la compañía", () => {
     const pedidas = registrarPeticiones(page, RUTA.estadisticas);
     const hoy = hoyBogota();
     await desde(page).fill(sumarDias(hoy, -400));
-    await expect(page.getByText("El rango no puede superar un año")).toBeVisible();
+    await expect(page.getByText("El rango no puede superar 366 días")).toBeVisible();
     await expect(hasta(page)).toHaveAttribute("aria-invalid", "true");
     await page.waitForTimeout(800);
     expect(pedidas.filter((u) => u.searchParams.get("desde") === sumarDias(hoy, -400)), "no pide un rango inválido").toEqual([]);
@@ -181,7 +181,7 @@ test.describe("FE-5 Dashboard de la compañía", () => {
     const valido = page.waitForResponse((r) => RUTA.estadisticas.test(r.url()) && new URL(r.url()).searchParams.get("desde") === sumarDias(hoy, -60));
     await desde(page).fill(sumarDias(hoy, -60));
     expect((await valido).status()).toBe(200);
-    await expect(page.getByText("El rango no puede superar un año")).toHaveCount(0);
+    await expect(page.getByText("El rango no puede superar 366 días")).toHaveCount(0);
 
     // El servidor también lo rechaza (contrato §0) sin decir la causa: con el rango válido en el cliente, el texto
     // genérico (CR-FE-4), sin el mensaje del servidor.

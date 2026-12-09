@@ -9,6 +9,7 @@
 import { apiFetch, friendlyErrorMessage, getToken, resolveApiUrl } from "./client";
 import { PN_BASE } from "./admin-pn-tarifas";
 import { ApiError } from "./types";
+import { obtenerArchivo } from "./download";
 
 const BASE = `${PN_BASE}/contenido`;
 
@@ -210,3 +211,8 @@ export const fetchBorradorPn = (signal?: AbortSignal) => apiFetch<BorradorConten
 export const publicarContenidoPn = () => apiFetch<VersionContenidoPn>(`${BASE}/publicar`, { method: "POST" });
 export const fetchVersionesPn = (signal?: AbortSignal) =>
   apiFetch<ResumenVersionContenidoPn[]>(`${BASE}/versiones`, { signal });
+
+/** Feature B (oleada 2) — PDF de las versiones del contenido PN. `GET .../contenido/versiones/pdf`. */
+export function descargarVersionesPnPdf(): Promise<{ blob: Blob; filename: string }> {
+  return obtenerArchivo(`${PN_BASE}/contenido/versiones/pdf`, { fallbackFilename: "versiones-contenido-pn.pdf" });
+}

@@ -214,7 +214,7 @@ export function InviteUserModal({
     } catch (err) {
       const apiErr = err as ApiError;
       const code = emailConflictErrorCode(apiErr.body);
-      setError(resolveErrorMessage(code, apiErr.status));
+      setError(resolveErrorMessage(code, apiErr.status, textoErrorApi(apiErr)));
       setStatus("idle");
     }
   }
@@ -460,7 +460,14 @@ export function InviteUserModal({
   );
 }
 
-function resolveErrorMessage(code: string | undefined, status: number | undefined): string {
+function textoErrorApi(error: ApiError): string | undefined {
+  const body = error.body as { error?: unknown; message?: unknown } | undefined;
+  const texto = typeof body?.error === "string" ? body.error : typeof body?.message === "string" ? body.message : undefined;
+  const limpio = texto?.trim();
+  return limpio && !limpio.startsWith("{") ? limpio : undefined;
+}
+
+function resolveErrorMessage(code: string | undefined, status: number | undefined, detalle?: string): string {
   // El conflicto de correo ya asociado a otra cuenta (código único
   // EMAIL_ALREADY_IN_USE desde HU #11580, antes tres códigos distintos) usa el
   // mismo mensaje visible unificado (HU #11550) — se resuelve primero y por
@@ -487,7 +494,7 @@ function resolveErrorMessage(code: string | undefined, status: number | undefine
   // repetir el mismo defecto en sentido inverso).
   if (status === 409) return "No se pudo completar la invitación por un conflicto. Inténtalo de nuevo.";
   if (status === 404) return "Alguno de los roles seleccionados no existe.";
-  if (status === 400) return "Revisa el destino y los roles seleccionados.";
+  if (status === 400) return detalle?.trim() || "Revisa el destino y los roles seleccionados.";
   return "No se pudo enviar la invitación. Inténtalo de nuevo.";
 }
 

@@ -18,7 +18,7 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas;
 /// ya existe (en cualquier estado, también <c>COMPLETADO</c> o <c>NA</c>) no se crea ni se reabre, y un lote que ya está en
 /// proceso no repite la transición. Escribe con el filtro de la empresa del contexto. Desde ADR-0075 (HU #13727) deja además, en
 /// esa misma transacción, el trabajo de consulta de la celda RUNT de CADA vehículo nuevo en la outbox
-/// (<see cref="PublicadorCeldas"/>, <c>consultas.diagnostico[-express].runt</c>) o, si la misma compañía ya tiene hoy el dato de la
+/// (<see cref="PublicadorCeldas"/>, <c>consultas.diagnostico-runt.runt</c> en lote, <c>consultas.diagnostico-express.runt</c> en Express) o, si la misma compañía ya tiene hoy el dato de la
 /// placa, lo copia sin mensaje (HU #13739); las diferidas se publican al liberarse.
 /// </summary>
 internal sealed class EncoladorConsultas(DiagnosticoDb db, TimeProvider reloj, PublicadorCeldas publicador) : IEncoladorConsultas

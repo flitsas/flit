@@ -6,6 +6,9 @@ import {
   validatePlate,
   sanitizeDocNumber,
   validateDocNumber,
+  clasificarVinOSerie,
+  sanitizeVinOSerie,
+  validateVinOSerie,
 } from '../fieldRules';
 
 describe('VIN (ISO 3779)', () => {
@@ -87,5 +90,21 @@ describe('Placa de motocarro (HU10)', () => {
     expect(validatePlate('1234AB')).toBe(
       'Placa inválida. Ej: ABC123 (carro), ABC12D (moto), 123ABC (motocarro), R12345 (remolque), S12345 (semirremolque) o MC029554 (maquinaria).',
     );
+  });
+});
+
+describe('VIN o número de serie (Matrícula Inicial)', () => {
+  it('clasifica VIN, serie e inválido', () => {
+    expect(clasificarVinOSerie('1HGCM82633A004352')).toBe('vin');
+    expect(clasificarVinOSerie('A5AD01144')).toBe('serie');
+    expect(clasificarVinOSerie('ABCDE')).toBe('invalido');
+    expect(clasificarVinOSerie('IHGCM82633A004352')).toBe('invalido');
+    expect(validateVinOSerie('A5AD01144')).toBeNull();
+    expect(validateVinOSerie('AB123')).toContain('número de serie de 6 a 16');
+  });
+  it('el saneo conserva I/O/Q y topa en 17', () => {
+    expect(sanitizeVinOSerie('a5ad-0114 4')).toBe('A5AD01144');
+    expect(sanitizeVinOSerie('IOQ123')).toBe('IOQ123');
+    expect(sanitizeVinOSerie('1'.repeat(19))).toHaveLength(17);
   });
 });

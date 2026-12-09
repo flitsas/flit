@@ -6,7 +6,7 @@ import { diagnosticoConfig } from "@/lib/config.server";
 // al hub.
 const MESSAGES: Record<string, string> = {
   PRODUCTO_NO_HABILITADO: "Diagnóstico no está habilitado para tu empresa o su suscripción está suspendida.",
-  PRODUCT_NOT_ENABLED: "Diagnóstico no está habilitado para tu empresa.",
+  PRODUCT_NOT_ENABLED: "Diagnóstico no está habilitado para tu empresa o su suscripción está suspendida.",
   SIN_PERMISOS_DIAGNOSTICO: "No tienes permisos en Diagnóstico. Pídele acceso a tu administrador.",
   PRODUCT_ROLE_REQUIRED: "No tienes un rol en Diagnóstico. Pídele acceso a tu administrador.",
   SIN_EMPRESA: "Tu usuario no tiene una empresa asociada. Pídele ayuda a tu administrador.",

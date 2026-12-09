@@ -22,6 +22,7 @@ import type {
   SuggestedCommercialValue,
   CompletarBiometriaResult,
   ConsultaVehiculoInput,
+  ForzarMatriculaResult,
   ConsultationProvidersConfig,
   ConsultationResult,
   CreateFromConsultaResult,
@@ -418,6 +419,21 @@ export function getDuplicateActiveProcedureId(err: unknown): string | null {
 export interface VehicleStateBlockInfo {
   vehicleStatus: string;
   procedureType: string;
+  /**
+   * Paridad FLIT 1 — `true` solo cuando el bloqueo es forzable Y quien consulta es SuperAdmin (el
+   * backend decide el rol). Con `true` el wizard ofrece "Forzar matrícula" / "Ir a traspaso"; sin
+   * él (ausente o `false`) queda el banner de bloqueo de siempre.
+   */
+  canForce?: boolean;
+  /** Organismo donde está matriculado hoy el vehículo, si el proveedor lo informa. */
+  transitOfficeName?: string | null;
+  /** Fecha de registro de la matrícula existente (`yyyy-MM-dd` o formato crudo del proveedor). */
+  registrationDate?: string | null;
+  /**
+   * Token de la consulta guardada por el backend en el 422 «ya matriculado». Reenviarlo con
+   * `forzarMatricula` evita repetir la consulta (paga) al RUNT. `null` si no viene.
+   */
+  previewToken?: string | null;
 }
 
 /**
@@ -436,13 +452,26 @@ export function getVehicleStateBlock(err: unknown): VehicleStateBlockInfo | null
   if (!err || typeof err !== 'object') return null;
   const { status, problem } = err as { status?: unknown; problem?: unknown };
   if (status !== 422 || !problem || typeof problem !== 'object') return null;
-  const { title, vehicleStatus, procedureType } = problem as {
-    title?: unknown;
-    vehicleStatus?: unknown;
-    procedureType?: unknown;
-  };
+  const { title, vehicleStatus, procedureType, canForce, transitOfficeName, registrationDate, previewToken } =
+    problem as {
+      title?: unknown;
+      vehicleStatus?: unknown;
+      procedureType?: unknown;
+      canForce?: unknown;
+      transitOfficeName?: unknown;
+      registrationDate?: unknown;
+      previewToken?: unknown;
+    };
   if (title !== 'VEHICLE_STATE_INVALID_FOR_TYPE' || typeof vehicleStatus !== 'string') return null;
-  return { vehicleStatus, procedureType: typeof procedureType === 'string' ? procedureType : '' };
+  const texto = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+  return {
+    vehicleStatus,
+    procedureType: typeof procedureType === 'string' ? procedureType : '',
+    canForce: canForce === true,
+    transitOfficeName: texto(transitOfficeName),
+    registrationDate: texto(registrationDate),
+    previewToken: texto(previewToken),
+  };
 }
 
 /**
@@ -948,6 +977,19 @@ export const tramitesClient = {
    */
   listPlateHistory: (params: { placa: string; skip?: number; take?: number }) =>
     listPlateHistory(params),
+
+  /**
+   * Feature B — PDF del historial de una placa: TODOS sus trámites (la pantalla pagina). Mismo alcance que
+   * `plate-history`: solo el JWT (sin `X-Tenant-Id`), como `listPlateHistory`.
+   * `GET /api/v1/tramites/instances/plate-history/pdf?placa=`.
+   */
+  downloadPlateHistoryPdf: (placa: string): Promise<{ blob: Blob; filename: string; mimetype: string }> =>
+    downloadPdfBinary(
+      `/api/v1/tramites/instances/plate-history/pdf?placa=${encodeURIComponent(placa.trim())}`,
+      tenantHeader(ALL_TENANTS),
+      // Sin la placa en el nombre (REX/JULES, como el servidor): historial-placa-{aaaammdd}.pdf, fecha de Colombia.
+      `historial-placa-${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date()).replaceAll('-', '')}.pdf`,
+    ),
 
   /**
    * HU #12106 — el listado por POST, que es el ÚNICO camino que admite condiciones.
@@ -1825,6 +1867,28 @@ export const tramitesClient = {
     return mapPreflight(dto);
   },
 
+  // Paridad FLIT 1 — el SuperAdmin fuerza la matrícula de un vehículo que ya figura matriculado.
+  // 403 FORZAR_MATRICULA_SOLO_SUPERADMIN, 422 FORZAR_MATRICULA_NO_APLICA, 409 not_draft /
+  // DUPLICATE_ACTIVE_PROCEDURE. Tras el 200 el semáforo queda amarillo con el check `matricula_forzada`.
+  forzarMatricula: async (
+    instanceId: string,
+    tenantId?: string,
+  ): Promise<ForzarMatriculaResult & { preflight: PreflightSnapshot | null }> => {
+    const dto = await request<{
+      id: string;
+      forzada: boolean;
+      preflight?: PreflightSnapshotDto | null;
+    }>(`/api/v1/tramites/instances/${instanceId}/forzar-matricula`, {
+      method: 'POST',
+      headers: tenantHeader(tenantId),
+    });
+    return {
+      id: dto.id,
+      forzada: dto.forzada === true,
+      preflight: dto.preflight ? mapPreflight(dto.preflight) : null,
+    };
+  },
+
   // CF-02 (HU #10879 AC3 / #10883 AC3) — consulta del vehículo del PASO 1 SIN crear el trámite.
   // Devuelve el mismo semáforo que el preflight de una instancia (y los mismos bloqueos 409/422),
   // más el token con el que la creación posterior reusa esta consulta.
@@ -1847,6 +1911,10 @@ export const tramitesClient = {
         // de consultar). El backend lo lee como `Guid?` y un `""` lo rechaza el binder con un 400 sin
         // cuerpo, antes de que el handler pueda explicar nada. Sin elegir es null, no "".
         transitOfficeId: input.transitOfficeId || null,
+        // Solo viaja cuando el SuperAdmin lo confirmó: así el cuerpo normal no cambia.
+        ...(input.forzarMatricula ? { forzarMatricula: true } : {}),
+        // Consulta guardada del 422 «ya matriculado»: el backend la reusa sin ir al RUNT.
+        ...(input.previewToken ? { previewToken: input.previewToken } : {}),
       }),
     });
     return {
@@ -1918,6 +1986,7 @@ export const tramitesClient = {
         tipoServicioCode: input.tipoServicioCode ?? null,
         empresaVinculadoraNit: input.empresaVinculadoraNit ?? null,
         empresaVinculadoraRazonSocial: input.empresaVinculadoraRazonSocial ?? null,
+        ...(input.forzarMatricula ? { forzarMatricula: true } : {}),
       }),
     });
     return {

@@ -164,4 +164,29 @@ public sealed class PoliticaReintentosTests
     [InlineData(1.01)]
     public void Aleatorio_fuera_de_0_y_1_lanza(double aleatorio) =>
         FluentActions.Invoking(() => PorDefecto().Decidir("TIMEOUT", 0, DateTimeOffset.UnixEpoch, aleatorio)).Should().Throw<ArgumentOutOfRangeException>();
+
+    // Ajuste 2026-12-09 — los transitorios del impuesto siguen el backoff de 1, 2 y 4 min y luego quedan en ERROR; los
+    // definitivos del impuesto no se reintentan nunca.
+    [Theory]
+    [InlineData("NO_CONFIRMADO_TIEMPO")]
+    [InlineData("FUENTE_INACTIVA")]
+    [InlineData("CAPTCHA_BLOQUEADO")]
+    public void Un_transitorio_del_impuesto_se_reintenta_3_veces_a_1_2_y_4_minutos(string codigo)
+    {
+        var ahora = new RelojManual().GetUtcNow();
+        var tres = new PoliticaReintentos(3, TimeSpan.FromMinutes(1), 0, PoliticaReintentos.EsperaMinimaLimitePorDefecto);
+
+        tres.Decidir(codigo, 0, ahora).Should().Be(new DecisionReintento(true, ahora.AddMinutes(1), 1));
+        tres.Decidir(codigo, 1, ahora).Should().Be(new DecisionReintento(true, ahora.AddMinutes(2), 2));
+        tres.Decidir(codigo, 2, ahora).Should().Be(new DecisionReintento(true, ahora.AddMinutes(4), 3));
+        tres.Decidir(codigo, 3, ahora).Should().Be(new DecisionReintento(false, null, 3));
+    }
+
+    [Theory]
+    [InlineData("NO_CONFIRMADO")]
+    [InlineData("ESTADO_NO_OK")]
+    [InlineData("PROPIETARIO_NO_COINCIDE")]
+    [InlineData("PORTAL_RECHAZO")]
+    public void Un_definitivo_del_impuesto_no_se_reintenta(string codigo) =>
+        PorDefecto().Decidir(codigo, 0, new RelojManual().GetUtcNow()).Reintentar.Should().BeFalse();
 }
