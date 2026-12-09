@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.8.0"
+  version: "1.8.1"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -74,6 +74,11 @@ info:
     (Diagnostico:Redaccion:Habilitado), estado_redaccion es PENDIENTE y redaccion_disponible_desde no es nula, el mismo
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
+
+    Versión 1.8.1 (ajuste del impuesto, revisión 2026-12-09): cambio aditivo. Las advertencias de DetalleCelda declaran codigo
+    (string, nullable, opcional): el warnings[].code del aviso, que el servidor ya enviaba; ausente en una validación. tipo_error
+    del detalle suma SOLICITUD_INVALIDA (los datos enviados para la placa no son válidos; definitivo), que antes se veía como
+    ESTADO_NO_OK. Ningún campo existente cambia de forma.
 
     Versión 1.8.0 (épica #14776). Feature #14804 (HUs #14812 y #14813, ADR-0096): cambio aditivo. Rutas nuevas GET y PUT
     /preferencias/excel-columnas (permiso diagnostico.reportes.descargar) con la preferencia de columnas del Excel del lote del
@@ -7064,6 +7069,7 @@ components:
             del propietario no coinciden con el portal; definitivo), PORTAL_RECHAZO (el portal rechazó la consulta;
             definitivo), CAPTCHA_BLOQUEADO (el portal bloqueó el ingreso; transitorio) y FUENTE_INACTIVA (el proveedor
             deshabilitó el departamento; transitorio). NO_CONFIRMADO_TIEMPO también es transitorio: se reintenta solo.
+            SOLICITUD_INVALIDA (1.8.1): los datos enviados para la placa no son válidos; definitivo.
         dato_parcial:
           type: boolean
           description: >
@@ -7083,6 +7089,7 @@ components:
               campo: { type: string }
               anio: { type: integer, nullable: true }
               texto: { type: string }
+              codigo: { type: string, nullable: true }
         auditoria:
           nullable: true
           description: >

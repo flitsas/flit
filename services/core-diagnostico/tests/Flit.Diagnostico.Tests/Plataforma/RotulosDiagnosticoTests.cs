@@ -70,6 +70,17 @@ public sealed class RotulosDiagnosticoTests
     }
 
     /// <summary>
+    /// Revisión 2026-12-09 (I3): <c>impuesto_solicitud_invalida</c> tiene tipo propio, <c>SOLICITUD_INVALIDA</c>, y ya no se ve como
+    /// «La fuente rechazó la consulta.». El frontend de Diagnóstico usa el mismo literal.
+    /// </summary>
+    [Fact]
+    public void Solicitud_invalida_del_impuesto_tiene_literal_exacto_y_no_el_de_ESTADO_NO_OK()
+    {
+        RotulosDiagnostico.DeTipoError("SOLICITUD_INVALIDA").Should().Be("Los datos enviados para esta placa no son válidos.");
+        RotulosDiagnostico.DeTipoError("SOLICITUD_INVALIDA").Should().NotBe(RotulosDiagnostico.DeTipoError("ESTADO_NO_OK"));
+    }
+
+    /// <summary>
     /// Decisión del usuario 2026-11-26: el N/A por servicio público dice que el vehículo no paga impuesto, con el mismo texto en
     /// <c>motivo_na_etiqueta</c> de la API y en el PDF/Excel (<see cref="Flit.Diagnostico.Api.Modulos.Reportes.LectorContenidoReporte.TextoMotivoNa"/>).
     /// </summary>
