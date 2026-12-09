@@ -52,6 +52,15 @@ public static class DependencyInjection
         services.AddScoped<BulkTramitesBatchProcessor>();
         // HU #12524 — resumen de lotes en /tramites.
         services.AddScoped<BulkTramites.Query.GetBulkTramitesBatchesHandler>();
+        // HU #14910 — cambio masivo asignado → entregado.
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoEvaluador>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoVistaPreviaHandler>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoCrearLoteHandler>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoConsultaHandler>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoReintentarHandler>();
+        services.AddScoped<EnvioOtMasivo.IEnvioOtMasivoEnviador, EnvioOtMasivo.EnvioOtMasivoEnviador>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoItemProcessor>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoBatchProcessor>();
         services.AddScoped<GetProcedureInstanceHandler>();
         services.AddScoped<ListProcedureInstancesHandler>();
         // Filtrado/ordenamiento server-side del listado (WHERE/ORDER BY en SQL, no en memoria).
