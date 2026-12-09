@@ -694,6 +694,11 @@ services:
       Impuestos__Ejecucion__ConcurrenciaPorEmpresa: ${IMPUESTOS_SVC_CONCURRENCIA_EMPRESA:-2}
       Impuestos__Ejecucion__ConcurrenciaGlobal: ${IMPUESTOS_SVC_CONCURRENCIA_GLOBAL:-6}
       Impuestos__Ejecucion__TasaPorSegundo: ${IMPUESTOS_SVC_TASA_POR_SEGUNDO:-2}
+      # Tope de placas en vuelo por departamento hacia el scraper: general en MaxPorDepartamento (defecto 2) y excepciones
+      # por código DANE de 2 dígitos en PorDepartamento (appsettings.json trae 05=3 y 11=4). Ejemplo para sobrescribir:
+      # Impuestos__Ejecucion__MaxPorDepartamento: "2"
+      # Impuestos__Ejecucion__PorDepartamento__05: "3"
+      # Impuestos__Ejecucion__PorDepartamento__11: "4"
       # Pausa entre rondas del reintento del alta (M07b) y espera del «Incierto» antes de buscarlo en el listado del
       # proveedor (M10, formato hh:mm:ss). Defectos del código.
       Impuestos__Aprovisionamiento__IntervaloSegundos: ${IMPUESTOS_SVC_ALTA_INTERVALO_SEGUNDOS:-10}
@@ -830,7 +835,7 @@ services:
       # valores van en el .env del ambiente (ver .env.impuesto.example), nunca versionados.
       IMPUESTO_API_BASE_URL: ${IMPUESTO_API_BASE_URL:-}
       IMPUESTO_API_PATH: ${IMPUESTO_API_PATH:-}
-      IMPUESTO_API_TIMEOUT_SECONDS: ${IMPUESTO_API_TIMEOUT_SECONDS:-280}
+      IMPUESTO_API_TIMEOUT_SECONDS: ${IMPUESTO_API_TIMEOUT_SECONDS:-120}
       IMPUESTO_CONTACTO_CELULAR: ${IMPUESTO_CONTACTO_CELULAR:-}
       IMPUESTO_CONTACTO_TELEFONO: ${IMPUESTO_CONTACTO_TELEFONO:-}
       IMPUESTO_CONTACTO_CORREO: ${IMPUESTO_CONTACTO_CORREO:-}

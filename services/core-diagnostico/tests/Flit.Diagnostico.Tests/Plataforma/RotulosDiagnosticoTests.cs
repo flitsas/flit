@@ -50,7 +50,23 @@ public sealed class RotulosDiagnosticoTests
         RotulosDiagnostico.DeMotivoNa(MotivoNa.DepartamentoNoSoportado)
             .Should().Be("La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.");
         RotulosDiagnostico.DeTipoError("FUENTE_INACTIVA")
-            .Should().Be("La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.");
+            .Should().Be("El proveedor tiene deshabilitado temporalmente este departamento. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.");
+    }
+
+    /// <summary>
+    /// Ajuste 2026-12-09 (impuesto de 120 s con reintento de transitorios): los rótulos del tiempo agotado y de los rechazos del
+    /// scraper dicen lo mismo que el frontend de Diagnóstico (<c>frontend-diagnostico/lib/tablero/detalle.ts</c>).
+    /// </summary>
+    [Fact]
+    public void Impuesto_tiempo_agotado_y_rechazos_del_scraper_tienen_literales_exactos()
+    {
+        RotulosDiagnostico.DeTipoError("NO_CONFIRMADO_TIEMPO")
+            .Should().Be("El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.");
+        RotulosDiagnostico.DeTipoError("PROPIETARIO_NO_COINCIDE")
+            .Should().Be("Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.");
+        RotulosDiagnostico.DeTipoError("PORTAL_RECHAZO").Should().Be("El portal del departamento rechazó la consulta de esta placa.");
+        RotulosDiagnostico.DeTipoError("CAPTCHA_BLOQUEADO")
+            .Should().Be("El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.");
     }
 
     /// <summary>
