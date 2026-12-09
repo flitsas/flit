@@ -3,6 +3,8 @@
 // Tiempo para anular un cobro de caja (por organismo, 0 a `maxMinutos`, 15 por defecto). Vive en una franja propia bajo las tarjetas de
 // Cobro → Medios de pago. Lo cambian el Admin OT (su organismo) y el SuperAdmin; con 0 el trámite se envía al cobrar y el
 // cobro no se puede anular. Aplica solo a los cobros nuevos. Incluye el historial de cambios en un modal.
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Button } from "@flit/ui/Button";
 import { Modal } from "@/components/atom/Modal";
@@ -189,7 +191,26 @@ function HistorialModal({ api, onClose }: { api: CobroApi; onClose: () => void }
       size="lg"
       description="Cada vez que se cambió el tiempo para anular un cobro de caja."
       footer={
-        <div className="flex justify-end gap-3 px-6 pb-5">
+        <div className="flex flex-wrap items-center justify-end gap-3 px-6 pb-5">
+          {/* Feature B — PDF del historial (mismo ámbito), en una celda de tamaño reservado junto a «Cerrar». */}
+          {api.historialCajaAnulacionPdf ? (
+            // MENOR 8b: en el modal lg (pie de ~574 px útiles) la celda de 29,5rem + «Cerrar» no cabían y «Cerrar» bajaba de
+            // línea. Con 28rem caben (el aviso, min-w-0, queda en ~274 px y sigue en 3 líneas reservadas).
+            <div className={CELDA_BOTON_PDF_AL_LADO_CLS.replace("sm:w-[29.5rem]", "sm:w-[28rem]")}>
+              {status === "ready" || status === "empty" ? (
+                <BotonDescargarPdf
+                  aviso="izquierda"
+                  objeto="del historial de anulaciones"
+                  ariaLabel="Descargar PDF del historial del tiempo para anular"
+                  onDescargar={async () => {
+                    const { blob, filename } = await api.historialCajaAnulacionPdf!();
+                    guardarBlob(blob, filename);
+                    return filename;
+                  }}
+                />
+              ) : null}
+            </div>
+          ) : null}
           <Button variant="secondary" onClick={onClose}>
             Cerrar
           </Button>

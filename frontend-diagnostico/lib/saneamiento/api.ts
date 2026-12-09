@@ -256,6 +256,8 @@ export function obtenerDeuda(id: string, vid: string, signal?: AbortSignal): Pro
   return apiFetch<PanelDeuda>(`${rutaVehiculo(id, vid)}/deuda`, { signal, cache: "no-store" });
 }
 
+/** Feature B (oleada 5) — GET …/saneamiento/historial/pdf: el saneamiento y su historial, como los ve la compañía. */
+export const rutaHistorialSaneamientoPdf = (id: string, vid: string): string => `${rutaSaneamiento(id, vid)}/historial/pdf`;
 export const urlDeudaPdf = (id: string, vid: string): string => `${API_PREFIX}${rutaVehiculo(id, vid)}/deuda/pdf`;
 export const urlDeudaExcel = (id: string, vid: string): string => `${API_PREFIX}${rutaVehiculo(id, vid)}/deuda/excel`;
 

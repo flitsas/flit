@@ -22,8 +22,11 @@ import { EtiquetaReconsulta, ListaFuentesReconsulta, useRelojReconsulta } from "
 import { EtiquetaSaneamiento } from "@/components/saneamiento/EtiquetaSaneamiento";
 import { EtiquetaTono, SeccionesDeuda } from "@/components/saneamiento/SeccionesDeuda";
 import { CABECERA_TABLA_CLS, CABECERA_TABLA_ESTILO, CELDA_TABLA_CLS, CONTENEDOR_TABLA_CLS, FILA_TABLA_CLS, FILA_TABLA_HOVER_CLS } from "@/components/tablero/vistasDetalle/comun";
-import { ApiError } from "@/lib/api";
+import { ApiError, apiGetArchivo } from "@/lib/api";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import {
+  rutaHistorialSaneamientoPdf,
   obtenerDeuda,
   obtenerSaneamiento,
   urlDeudaExcel,
@@ -426,9 +429,27 @@ export function PanelDeudaSaneamiento({
         <SeccionesDeuda deuda={deuda.deuda} />
         {verSaneamiento ? (
           <section aria-labelledby={`${idSeccion}-saneamiento`} className="flex flex-col gap-3">
-            <h3 id={`${idSeccion}-saneamiento`} className="text-base font-semibold text-flit-primary">
-              Saneamiento
-            </h3>
+            {/* Feature B (oleada 5) — PDF del saneamiento y su historial, con la capacidad de descargar; celda de tamaño reservado. */}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <h3 id={`${idSeccion}-saneamiento`} className="text-base font-semibold text-flit-primary">
+                Saneamiento
+              </h3>
+              {puedeDescargar ? (
+                <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+                  <BotonDescargarPdf
+                    aviso="izquierda"
+                    objeto="del saneamiento"
+                    etiqueta="PDF del saneamiento"
+                    ariaLabel="Descargar PDF del saneamiento y su historial"
+                    onDescargar={async () => {
+                      const { blob, filename } = await apiGetArchivo(rutaHistorialSaneamientoPdf(diagnosticoId, vehiculoId), `saneamiento-${vehiculoId.slice(0, 8)}.pdf`);
+                      guardarBlob(blob, filename);
+                      return filename;
+                    }}
+                  />
+                </div>
+              ) : null}
+            </div>
             <SeccionSaneamiento saneamiento={verSaneamiento} veredicto={veredicto} evidenciaDe={evidenciaDe} />
           </section>
         ) : estado !== null && detalle.tipo === "error" ? (
@@ -473,6 +494,9 @@ export function PanelDeudaSaneamiento({
                 download
                 onClick={pdf.alHacerClic}
                 aria-busy={pdf.descargando || undefined}
+                // MENOR 8v (BREGUET): en el diálogo también está «PDF del saneamiento»; el nombre accesible dice de qué es este
+                // PDF y contiene el texto visible (WCAG 2.5.3). Mientras descarga, manda el texto «Descargando…».
+                aria-label={pdf.descargando ? undefined : "Descargar PDF de la deuda"}
                 className={BOTON_SECUNDARIO_CLS}
               >
                 <Icono nombre="nube-bajar" size={16} />
@@ -483,6 +507,7 @@ export function PanelDeudaSaneamiento({
                 download
                 onClick={excel.alHacerClic}
                 aria-busy={excel.descargando || undefined}
+                aria-label={excel.descargando ? undefined : "Descargar Excel de la deuda"}
                 className={BOTON_SECUNDARIO_CLS}
               >
                 <Icono nombre="nube-bajar" size={16} />

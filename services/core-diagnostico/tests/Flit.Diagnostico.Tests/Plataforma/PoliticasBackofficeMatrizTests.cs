@@ -101,6 +101,9 @@ public sealed class PoliticasBackofficeMatrizTests
         new("resumen de saneamientos", HttpMethod.Get, $"{Base}/saneamientos/resumen", null, true, Senal.NoDenegada),
         new("tomar varios saneamientos", HttpMethod.Post, $"{Base}/saneamientos/tomar", """{ "items": [] }""", true, Senal.NoDenegada),
         new("detalle de un saneamiento", HttpMethod.Get, $"{Base}/saneamientos/{Saneamiento}", null, true, Senal.EmpresaRequerida),
+        // Feature B (Oleada 5): los PDF del back-office se comportan igual que sus pantallas para cada actor.
+        new("PDF del historial de un saneamiento", HttpMethod.Get, $"{Base}/saneamientos/{Saneamiento}/historial/pdf", null, true, Senal.EmpresaRequerida),
+        new("PDF de las versiones del dictamen", HttpMethod.Get, $"{Base}/diagnosticos/{Lote}/vehiculos/{Vehiculo}/dictamen/versiones/pdf", null, true, Senal.EmpresaRequerida),
         new("cerrar un saneamiento", HttpMethod.Post, $"{Base}/saneamientos/{Saneamiento}/cerrar", "{}", true, Senal.EmpresaRequerida),
         // HU #14587 (contrato-api §3.2, PoliticaUsuariosBackoffice): el backoffice de usuarios es SOLO del SuperAdmin; el operador FLIT con
         // diagnostico.backoffice.ver recibe 403. Sin plataforma configurada, quien pasa recibe 503 PLATAFORMA_NO_CONFIGURADA o, en la

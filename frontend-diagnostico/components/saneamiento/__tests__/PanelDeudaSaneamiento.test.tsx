@@ -388,15 +388,16 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       [`GET ${RUTA_DEUDA}/excel`]: () => new Response(new Blob(["x"]), { headers: { "Content-Disposition": 'attachment; filename="deuda-TST001.xlsx"' } }),
     });
     pintar();
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
-    const excel = screen.getByRole("link", { name: "Descargar Excel" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
+    const excel = screen.getByRole("link", { name: "Descargar Excel de la deuda" });
     expect(pdf).toHaveAttribute("href", `/api/v1/diagnostico${RUTA_DEUDA}/pdf`);
     expect(excel).toHaveAttribute("href", `/api/v1/diagnostico${RUTA_DEUDA}/excel`);
     fireEvent.click(pdf);
     await waitFor(() => expect(pdf).toHaveAttribute("aria-busy", "true"));
     expect(pdf).toHaveTextContent("Descargando…");
+    expect(pdf).toHaveAccessibleName("Descargando…"); // MENOR 8v: mientras descarga, el nombre es el del estado
     await act(async () => {
-      soltar(new Response(new Blob(["%PDF"]), { headers: { "Content-Disposition": 'attachment; filename="deuda-TST001.pdf"' } }));
+      soltar(new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="deuda-TST001.pdf"' } }));
     });
     await waitFor(() => expect(pdf).not.toHaveAttribute("aria-busy"));
     expect(pdf).toHaveTextContent("Descargar PDF");
@@ -413,10 +414,10 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       [`GET ${RUTA_DEUDA}/excel`]: () => new Response(new Blob(["x"])),
     });
     pintar({ identificador: "Sin placa" });
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
     fireEvent.click(pdf);
     await waitFor(() => expect(descargados).toEqual(["deuda-sin-placa.pdf"]));
-    fireEvent.click(screen.getByRole("link", { name: "Descargar Excel" }));
+    fireEvent.click(screen.getByRole("link", { name: "Descargar Excel de la deuda" }));
     await waitFor(() => expect(descargados).toEqual(["deuda-sin-placa.pdf", "deuda-sin-placa.xlsx"]));
     // El texto visible no cambia.
     expect(screen.getByRole("dialog", { name: "Deuda y saneamiento" })).toHaveTextContent("Sin placa");
@@ -433,7 +434,7 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       },
     });
     pintar();
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
     fireEvent.click(pdf);
     expect(await screen.findByText("No pudimos generar el archivo. Intenta de nuevo.")).toHaveAttribute("role", "alert");
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
@@ -667,5 +668,34 @@ describe("PanelDeudaSaneamiento — HU #14811: reconsulta al marcar", () => {
     pintar();
     await screen.findByRole("region", { name: "Saneamiento" });
     expect(screen.queryByText("Reconsulta:")).toBeNull();
+  });
+});
+
+describe("PanelDeudaSaneamiento — PDF del saneamiento (Feature B, oleada 5)", () => {
+  const RUTA_PDF = `GET ${RUTA_SANEAMIENTO}/historial/pdf`;
+
+  it("con la capacidad de descargar, el botón va junto al título «Saneamiento» y baja el PDF de ese vehículo", async () => {
+    const api = simularApi({
+      [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()),
+      [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion()),
+      [RUTA_PDF]: () => new Response("%PDF", { headers: { "Content-Disposition": `attachment; filename="saneamiento-${PLACA}.pdf"` } }),
+    });
+    pintar();
+    const seccion = await waitFor(() => {
+      const s = seccionSaneamiento();
+      expect(s).not.toBeNull();
+      return s!;
+    });
+    fireEvent.click(within(seccion).getByRole("button", { name: "Descargar PDF del saneamiento y su historial" }));
+    expect(await within(seccion).findByText(`Descarga iniciada: saneamiento-${PLACA}.pdf`)).toBeInTheDocument();
+    expect(llamadas(api, "GET", RUTA_PDF.slice(4))).toHaveLength(1);
+    expect(descargados).toContain(`saneamiento-${PLACA}.pdf`);
+  });
+
+  it("sin la capacidad de descargar no hay botón del saneamiento", async () => {
+    simularApi({ [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()), [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion()) });
+    pintar({ puedeDescargar: false });
+    await waitFor(() => expect(seccionSaneamiento()).not.toBeNull());
+    expect(screen.queryByRole("button", { name: /PDF del saneamiento/ })).toBeNull();
   });
 });

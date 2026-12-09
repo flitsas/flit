@@ -690,3 +690,53 @@ describe("PaginaDetalleConsulta — impuesto contra la fuente real: liquidacione
     expect(within(pagina).queryByText("Advertencias de la fuente")).not.toBeInTheDocument();
   });
 });
+
+describe("Detalle de una consulta — PDF de la «Auditoría de consulta» (Feature B, oleada 5)", () => {
+  // Como en PanelDeudaSaneamiento: jsdom no sabe crear un objectURL del Blob de la respuesta; se simula la descarga.
+  beforeEach(() => {
+    Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:prueba"), configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  });
+
+  it("el botón va junto al título de la auditoría y pide el PDF de esa celda; el detail del servidor (H-2) sale tal cual", async () => {
+    h.capacidades = { verDiagnosticos: true, descargarReportes: true };
+    let n = 0;
+    const api = simularApi({
+      [rutaDetalle("RUNT")]: () => Response.json(runtVehiculo()),
+      [`${rutaDetalle("RUNT")}/auditoria/pdf`]: () =>
+        n++ === 0
+          ? Response.json({ detail: "No puedes descargar esta consulta: está fuera de tu alcance." }, { status: 404 })
+          : new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="auditoria-consulta-RUNT.pdf"' } }),
+    });
+    render(await PaginaConsulta({ params: Promise.resolve({ id: ID, vehiculoId: "vehiculo-1", fuente: "RUNT" }) }));
+    const seccion = await screen.findByRole("region", { name: "Auditoría de consulta" });
+    const b = within(seccion).getByRole("button", { name: "Descargar PDF de la auditoría de la consulta" });
+    fireEvent.click(b);
+    expect(await within(seccion).findByRole("alert")).toHaveTextContent("está fuera de tu alcance");
+    fireEvent.click(b);
+    expect(await within(seccion).findByText("Descarga iniciada: auditoria-consulta-RUNT.pdf")).toBeInTheDocument();
+    expect(llamadas(api, "GET", `/diagnosticos/${ID}/vehiculos/vehiculo-1/consultas/RUNT/auditoria/pdf`)).toHaveLength(2);
+  });
+});
+
+describe("Detalle de una consulta — sin la capacidad de descargar no hay PDF de la auditoría (REX)", () => {
+  it("con solo verDiagnosticos (el PDF exige además descargarReportes) no hay botón ni petición", async () => {
+    h.capacidades = { verDiagnosticos: true };
+    const api = simularApi({ [rutaDetalle("RUNT")]: () => Response.json(runtVehiculo()) });
+    render(await PaginaConsulta({ params: Promise.resolve({ id: ID, vehiculoId: "vehiculo-1", fuente: "RUNT" }) }));
+    await screen.findByRole("region", { name: "Auditoría de consulta" });
+    expect(screen.queryByRole("button", { name: "Descargar PDF de la auditoría de la consulta" })).toBeNull();
+    expect(api.mock.calls.some(([u]) => String(u).includes("/auditoria/pdf"))).toBe(false);
+  });
+});
+
+describe("Detalle de una consulta en el BACKOFFICE — sin PDF de la auditoría (decisión HARRY + JULES)", () => {
+  it("con `backoffice` no se ofrece el botón, aunque llegue una ruta (no pega a la ruta de la compañía)", async () => {
+    const api = simularApi({});
+    render(<PaginaDetalleConsulta loteId={ID} vehiculoId="vehiculo-1" fuente="RUNT" backoffice cargar={async () => runtVehiculo()} rutaPdfAuditoria={() => "/no-debe-usarse"} />);
+    await screen.findByRole("region", { name: "Auditoría de consulta" });
+    expect(screen.queryByRole("button", { name: "Descargar PDF de la auditoría de la consulta" })).toBeNull();
+    expect(api).not.toHaveBeenCalled();
+  });
+});
