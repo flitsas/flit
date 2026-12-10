@@ -58,9 +58,18 @@ export interface IdentityManualFlowActionsProps {
    * si la validación es manual). Quien lo provee cierra el detalle y navega por enlace profundo.
    */
   onVerEnManuales?: (validationId: string) => void;
+  /**
+   * «Reenviar» de la validación (la misma acción del menú de Acciones de la lista). Va al otro lado de «Activar
+   * flujo manual» y lo ve quien gestiona el módulo, no solo el Super Admin. Ausente = sin botón.
+   */
+  reenviar?: {
+    onClick: () => void;
+    /** Motivo por el que no se puede reenviar ahora (tope, espera): el botón se ve deshabilitado con el motivo. */
+    disabledReason?: string | null;
+  };
 }
 
-export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnManuales }: IdentityManualFlowActionsProps) {
+export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnManuales, reenviar }: IdentityManualFlowActionsProps) {
   const [esSuperAdmin] = useState(() => isSuperAdmin(decodeJwtPayload(getToken())));
   const [dialog, setDialog] = useState<AccionManual | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,22 +111,49 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
     }
   }
 
-  if (!esSuperAdmin) return null;
-
+  // El flujo manual es solo del Super Admin; «Reenviar» lo ve quien gestiona el módulo.
   const items: ActionsMenuItem[] = [];
-  if (puedeActivar) {
+  if (esSuperAdmin && puedeActivar) {
     items.push({ key: 'activar', label: 'Activar flujo manual', icon: iconoComo("radicacion"), onSelect: () => openDialog('activar') });
   }
-  if (esperaCaptura) {
+  if (esSuperAdmin && esperaCaptura) {
     items.push({ key: 'regenerar', label: 'Regenerar enlace', icon: iconoComo("reintento"), onSelect: () => openDialog('regenerar') });
   }
-  const verEnManuales = onVerEnManuales && tieneDetalleManual(v) ? onVerEnManuales : undefined;
-  if (items.length === 0 && !correoFallo && !verEnManuales) return null;
+  const verEnManuales = esSuperAdmin && onVerEnManuales && tieneDetalleManual(v) ? onVerEnManuales : undefined;
+  if (items.length === 0 && !correoFallo && !verEnManuales && !reenviar) return null;
 
   return (
     <div ref={regionRef} tabIndex={-1} className="space-y-2 outline-none" data-testid="identity-manual-flow">
       <div className="flex flex-wrap items-center gap-2">
-        {esperaCaptura && (
+        {reenviar && (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className={GHOST_BTN}
+              onClick={reenviar.onClick}
+              disabled={Boolean(reenviar.disabledReason)}
+              data-testid="identity-reenviar"
+            >
+              <Icono nombre="radicacion" className="h-3.5 w-3.5" />
+              Reenviar validación
+            </button>
+            {reenviar.disabledReason ? (
+              <span
+                role="status"
+                className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold"
+                style={{
+                  borderColor: 'var(--badge-warning-border)',
+                  background: 'var(--badge-warning-bg)',
+                  color: 'var(--badge-warning-fg)',
+                }}
+              >
+                <Icono nombre="reloj" className="h-3.5 w-3.5" />
+                {reenviar.disabledReason}
+              </span>
+            ) : null}
+          </span>
+        )}
+        {esSuperAdmin && esperaCaptura && (
           <>
             <StatusBadge
               label={
