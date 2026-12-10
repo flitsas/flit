@@ -25,6 +25,8 @@ builder.Services.AddIctApiSecurity(builder.Configuration);
 // Token de plataforma (Logs/Trazabilidad/Clientes): firma, emisor, audiencia y vencimiento; fail-fast sin llave.
 builder.Services.AddIctPlatformTokenValidation(builder.Configuration, builder.Environment);
 builder.Services.AddGrpc();
+// Feature B (Oleada 4): PDF del trámite de la integración (generador sin estado).
+builder.Services.AddSingleton<Flit.Ict.Api.Pdf.IDocumentoPdfGenerador, Flit.Ict.Api.Pdf.DocumentoPdfGenerador>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 

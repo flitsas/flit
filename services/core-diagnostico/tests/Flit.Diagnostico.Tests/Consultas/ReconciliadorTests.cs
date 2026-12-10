@@ -39,7 +39,7 @@ public sealed class ReconciliadorTests
     private static readonly string[] ColasPrincipales =
     [
         BrokerDePrueba.ColaLote, BrokerDePrueba.ColaExpress, BrokerDePrueba.ColaResultados,
-        "consultas.diagnostico-impuesto", "consultas.diagnostico-impuesto-express",
+        "consultas.diagnostico-impuesto", "consultas.diagnostico-impuesto-express", "consultas.diagnostico-runt",
     ];
 
     [Fact]
@@ -81,9 +81,13 @@ public sealed class ReconciliadorTests
     {
         var ahora = DateTimeOffset.Parse("2026-11-04T15:00:00Z");
         var umbrales = new UmbralesHuerfanas(ahora, ahora, ahora.AddMinutes(20), null, null, ahora.AddMinutes(20));
-        umbrales.De(esExpress: false, esImpuesto: true).Should().BeNull("sin marca propia el impuesto espera");
-        umbrales.De(esExpress: false, esImpuesto: false).Should().Be(ahora.AddMinutes(20));
-        umbrales.De(esExpress: true, esImpuesto: true).Should().Be(ahora.AddMinutes(20));
+        umbrales.De(PulsoConsultas.ColaDe(Fuente.ImpuestoDepartamental, esExpress: false)).Should().BeNull("sin marca propia el impuesto espera");
+        umbrales.De(PulsoConsultas.ColaDe(Fuente.Avaluo, esExpress: false)).Should().Be(ahora.AddMinutes(20));
+        umbrales.De(PulsoConsultas.ColaDe(Fuente.ImpuestoDepartamental, esExpress: true)).Should().Be(ahora.AddMinutes(20));
+        // Q-RUNT: el RUNT de vehículo del lote tampoco usa la marca general; el de persona y el del Express no cambian.
+        umbrales.De(PulsoConsultas.ColaDe(Fuente.Runt, esExpress: false)).Should().BeNull("sin marca propia el RUNT espera a Intempo");
+        (PulsoConsultas.ColaDe(Fuente.Runt, esExpress: false), PulsoConsultas.ColaDe(Fuente.Runt, esExpress: true), PulsoConsultas.ColaDe(Fuente.RuntPropietario, esExpress: false))
+            .Should().Be((ColaPulso.Runt, ColaPulso.Express, ColaPulso.Lote));
     }
 
     [Fact]
@@ -147,7 +151,7 @@ public sealed class ReconciliadorTests
             reloj.Avanzar(TimeSpan.FromHours(horas));
             pulso.Registrar(reloj.GetUtcNow());
             // consultas atiende trabajos de antes y del mismo instante (concurrencia), nunca más allá de la tolerancia.
-            pulso.RegistrarAtendido(esExpress: false, Guid.CreateVersion7(publicado.AddMinutes(10)));
+            pulso.RegistrarAtendido(ColaPulso.Runt, Guid.CreateVersion7(publicado.AddMinutes(10)));
             (await reconciliador.ReconciliarAsync(ct)).Should().Be(new VueltaReconciliador(0, 0, 0, 0, 0, 0), $"a las {horas} h más siguen esperando su turno");
         }
 
@@ -237,7 +241,7 @@ public sealed class ReconciliadorTests
         (await Motor.CeldasAsync(api, empresas.A.Id, lote, ct)).Single().Republicaciones.Should().Be(0, "el lote espera su turno en su cola");
         (await bus.DescartarTrabajosAsync(ct)).Should().ContainSingle().Which.RoutingKey.Should().StartWith("consultas.diagnostico-express.");
 
-        pulso.RegistrarAtendido(esExpress: false, Guid.CreateVersion7(publicado.AddMinutes(20)));
+        pulso.RegistrarAtendido(ColaPulso.Runt, Guid.CreateVersion7(publicado.AddMinutes(20)));
         (await reconciliador.ReconciliarAsync(ct)).Should().Be(new VueltaReconciliador(1, 0, 1, 0, 0, 0),
             "ahora la del lote; la del Express se republicó a los 31 min, después de la marca del Express");
         (await Motor.CeldasAsync(api, empresas.A.Id, lote, ct)).Single().Republicaciones.Should().Be(1);
@@ -261,7 +265,7 @@ public sealed class ReconciliadorTests
         var pulso = api.App.Services.GetRequiredService<PulsoConsultas>();
         reloj.Avanzar(TimeSpan.FromMinutes(20));
         pulso.Registrar(reloj.GetUtcNow());
-        pulso.RegistrarAtendido(esExpress: false, Guid.CreateVersion7(publicado.AddMinutes(20)));
+        pulso.RegistrarAtendido(ColaPulso.Runt, Guid.CreateVersion7(publicado.AddMinutes(20)));
 
         reloj.Avanzar(TimeSpan.FromHours(3));
         (await reconciliador.ReconciliarAsync(ct)).Should().Be(new VueltaReconciliador(1, 0, 0, 0, 1, 0), "consultas mudo hace más de 10 min: en pausa");
@@ -352,7 +356,7 @@ public sealed class ReconciliadorTests
         var pulso = api.App.Services.GetRequiredService<PulsoConsultas>();
         reloj.Avanzar(TimeSpan.FromMinutes(31));
         pulso.Registrar(reloj.GetUtcNow());
-        pulso.RegistrarAtendido(esExpress: false, Guid.CreateVersion7(publicado.AddMinutes(20)));
+        pulso.RegistrarAtendido(ColaPulso.Runt, Guid.CreateVersion7(publicado.AddMinutes(20)));
         (await api.App.Services.GetRequiredService<ReconciliadorConsultas>().ReconciliarAsync(ct)).Republicadas.Should().Be(1);
 
         (await bus.EntregarAsync(bus.Resultado(viejo, await ConsultasSimuladas.ResponderAsync(api, viejo, ct)), ct)).Should().BeTrue();
@@ -423,7 +427,7 @@ public sealed class ReconciliadorTests
         (await Motor.Bus(api).DescartarTrabajosAsync(ct)).Should().BeEmpty("cerrar no publica nada");
     }
 
-    // La marca del impuesto no mueve a las demás fuentes: la RUNT sigue midiéndose con la cola general.
+    // La marca del impuesto no mueve a las demás fuentes: la RUNT de vehículo del lote se mide con la de su cola (Q-RUNT).
     [Fact]
     public async Task Las_otras_fuentes_siguen_con_la_marca_general_y_no_con_la_del_impuesto()
     {
@@ -445,10 +449,46 @@ public sealed class ReconciliadorTests
         pulso.RegistrarAtendido(ColaPulso.ImpuestoExpress, Guid.CreateVersion7(publicado.AddMinutes(20)));
         (await reconciliador.ReconciliarAsync(ct)).Should().Be(new VueltaReconciliador(0, 0, 0, 0, 0, 0), "la marca del impuesto no declara perdida a la RUNT");
 
-        pulso.RegistrarAtendido(ColaPulso.Lote, Guid.CreateVersion7(publicado.AddMinutes(20)));
+        pulso.RegistrarAtendido(ColaPulso.Runt, Guid.CreateVersion7(publicado.AddMinutes(20)));
         (await reconciliador.ReconciliarAsync(ct)).Should().Be(new VueltaReconciliador(1, 0, 1, 0, 0, 0));
         (await Motor.CeldasAsync(api, empresa.Id, lote, ct)).Single().Republicaciones.Should().Be(1);
-        (await bus.DescartarTrabajosAsync(ct)).Should().ContainSingle().Which.RoutingKey.Should().StartWith("consultas.diagnostico.");
+        (await bus.DescartarTrabajosAsync(ct)).Should().ContainSingle().Which.RoutingKey.Should().StartWith("consultas.diagnostico-runt.");
+    }
+
+    // Enmienda Q-RUNT (ADR-0075): el RUNT de vehículo del lote tiene su cola y su marca. Un avalúo (cola del lote general) atendido
+    // después no lo declara perdido; un RUNT posterior devuelto por su propia cola sí, y se republica por consultas.diagnostico-runt.
+    [Fact]
+    public async Task Q_RUNT_RUNT_perdido_segun_su_cola_y_un_avaluo_atendido_despues_no_lo_declara_perdido()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reloj = new RelojManual();
+        await using var api = await MotorRunt.ArrancarAsync(b => b.Services.AddSingleton<TimeProvider>(reloj));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresas = DosEmpresas.En(api);
+        var publicado = reloj.GetUtcNow();
+        var lote = await MotorRunt.LoteAsync(api, empresas.A, [Lotes.Fila("TST001")], ct);
+        var bus = Motor.Bus(api);
+        var perdido = (await bus.DescartarTrabajosAsync(ct)).Should().ContainSingle().Subject;
+        var reconciliador = api.App.Services.GetRequiredService<ReconciliadorConsultas>();
+        var pulso = api.App.Services.GetRequiredService<PulsoConsultas>();
+
+        reloj.Avanzar(TimeSpan.FromMinutes(31));
+        pulso.Registrar(reloj.GetUtcNow());
+        // Un avalúo publicado 20 min después ya volvió por la cola del lote general: no prueba nada del RUNT, que espera a Intempo.
+        pulso.RegistrarAtendido(esExpress: false, Guid.CreateVersion7(publicado.AddMinutes(20)));
+        (await reconciliador.ReconciliarAsync(ct)).Should().Be(new VueltaReconciliador(0, 0, 0, 0, 0, 0), "la marca del lote general no declara perdido al RUNT");
+        (await Motor.CeldasAsync(api, empresas.A.Id, lote, ct)).Single().Republicaciones.Should().Be(0);
+
+        // Un RUNT publicado después vuelve por la cola del RUNT (consumidor real): ahora sí está perdido.
+        await OtroLoteAtendidoAsync(api, bus, empresas.B, "TST032", ct);
+        reloj.Avanzar(TimeSpan.FromMinutes(16));
+        pulso.Registrar(reloj.GetUtcNow());
+        (await reconciliador.ReconciliarAsync(ct)).Should().Be(new VueltaReconciliador(1, 0, 1, 0, 0, 0), "su propia cola devolvió un RUNT publicado 31 min después");
+        var celda = (await Motor.CeldasAsync(api, empresas.A.Id, lote, ct)).Single();
+        (celda.Estado, celda.Republicaciones).Should().Be((EstadoCelda.EnCurso, (short)1));
+        var nuevo = (await bus.DescartarTrabajosAsync(ct)).Should().ContainSingle().Subject;
+        (nuevo.RoutingKey, nuevo.TrabajoId).Should().Be(("consultas.diagnostico-runt.runt", celda.TrabajoId!.Value));
+        perdido.RoutingKey.Should().Be("consultas.diagnostico-runt.runt", "también la primera publicación");
     }
 
     // HU #14810 (n.º 5) — el cierre en ERROR toma el tipo del último intento de la CELDA: un intento SANEAMIENTO (reconsulta del

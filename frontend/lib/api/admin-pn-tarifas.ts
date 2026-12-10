@@ -6,6 +6,7 @@
 // Las versiones no se editan ni se borran: cambiar un valor es registrar una versión nueva. NO hay datos bancarios
 // ni de pago en este módulo (decisión del PO: viven en otra épica).
 import { apiFetch } from "./client";
+import { obtenerArchivo } from "./download";
 
 export const PN_BASE = "/api/v1/admin/plataforma/persona-natural";
 
@@ -86,6 +87,13 @@ export function fetchTarifasPn(filtro: TarifasFiltro = {}, signal?: AbortSignal)
 
 export function fetchHistorialTarifaPn(id: string, signal?: AbortSignal): Promise<TarifaPn[]> {
   return apiFetch<TarifaPn[]>(`${PN_BASE}/tarifas/${id}/historial`, { signal });
+}
+
+/** Feature B (oleada 2) — PDF del historial de una tarifa PN. `GET .../tarifas/{id}/historial/pdf`. */
+export function descargarHistorialTarifaPnPdf(id: string): Promise<{ blob: Blob; filename: string }> {
+  return obtenerArchivo(`${PN_BASE}/tarifas/${encodeURIComponent(id)}/historial/pdf`, {
+    fallbackFilename: `historial-tarifa-${id}.pdf`,
+  });
 }
 
 export function registrarTarifasPn(body: NuevasTarifas): Promise<TarifaPn[]> {

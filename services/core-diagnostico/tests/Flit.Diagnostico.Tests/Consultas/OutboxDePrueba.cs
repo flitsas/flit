@@ -26,7 +26,7 @@ public sealed record MensajeOutbox(string Exchange, string RoutingKey, EventEnve
 /// <example>
 /// <code>
 /// var trabajos = await OutboxDePrueba.TrabajosAsync(api, ct);
-/// trabajos.Should().OnlyContain(t => t.RoutingKey == "consultas.diagnostico.runt");
+/// trabajos.Should().OnlyContain(t => t.RoutingKey == "consultas.diagnostico-runt.runt");
 /// </code>
 /// </example>
 internal static class OutboxDePrueba

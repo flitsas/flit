@@ -1178,4 +1178,54 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       },
     ],
   },
+  {
+    slug: "4-superadmin/13-forzar-matricula",
+    title: "Forzar la matrícula de un vehículo ya matriculado",
+    audience: "Super Admin",
+    sectionId: "superadmin",
+    keywords: [
+      "forzar matricula",
+      "matricula forzada",
+      "vehiculo ya matriculado",
+      "ir a traspaso",
+      "numero de serie",
+      "vin",
+      "matricula inicial",
+      "modificaciones del tramite",
+    ],
+    summary:
+      "Qué ve cada perfil cuando el vehículo ya está matriculado y cómo el Admin FLIT puede forzar la matrícula.",
+    blocks: [
+      {
+        id: "consulta",
+        title: "1. Consulta por VIN o número de serie",
+        paragraphs: [
+          "En el paso 1 «Consulta del Vehículo» de Matrícula Inicial, el campo «Número VIN» acepta un VIN de 17 caracteres o un número de serie de 6 a 16 letras y números. Con una serie aparece debajo «Se consultará como número de serie.». Con menos de 6 caracteres verás «Ingresa un VIN de 17 caracteres o un número de serie de 6 a 16.».",
+        ],
+      },
+      {
+        id: "aviso",
+        title: "2. El aviso «Vehículo ya matriculado»",
+        paragraphs: [
+          "Si el RUNT o FLIT reportan el vehículo como ya matriculado, sale el aviso con el Organismo de tránsito y la Fecha de registro (DD/MM/YYYY).",
+          "Todos los perfiles ven «Cancelar» (queda el bloqueo de siempre) e «Ir a traspaso» (abre un traspaso nuevo desde cero): «Este vehículo ya cuenta con una matrícula registrada. Para continuar, inicia un traspaso.».",
+          "Solo el Admin FLIT ve además «Forzar matrícula»: «Este vehículo ya cuenta con una matrícula registrada. Puedes iniciar un traspaso o, si corresponde, forzar la matrícula.».",
+        ],
+      },
+      {
+        id: "forzar",
+        title: "3. Qué pasa al forzar",
+        paragraphs: [
+          "El semáforo muestra «Matrícula forzada» como advertencia, el trámite sigue y se puede radicar.",
+          "Queda registrado en las Modificaciones del trámite: «Matrícula forzada: No → Sí», con quién lo hizo y cuándo.",
+        ],
+        callouts: [
+          {
+            variant: "warning",
+            text: "No se puede forzar si el RUNT no entrega el estado del vehículo.",
+          },
+        ],
+      },
+    ],
+  },
 ];

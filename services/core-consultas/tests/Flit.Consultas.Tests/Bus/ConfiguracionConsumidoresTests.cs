@@ -27,6 +27,9 @@ public sealed class ConfiguracionConsumidoresTests
         var o = OpcionesConsumidoresDiagnostico.Desde(Config([]));
 
         (o.Lote, o.Express, o.TiempoMaximo).Should().Be((new ColaConsumidor(8, 16), new ColaConsumidor(4, 8), TimeSpan.FromSeconds(90)));
+        (o.Impuesto, o.ImpuestoExpress).Should().Be((new ColaConsumidor(8, 16), new ColaConsumidor(1, 1)));
+        o.Runt.Should().Be(new ColaConsumidor(2, 4), "Q-RUNT: con el limitador de Intempo en 1, dos espacios bastan");
+        new OpcionesConsumidoresDiagnostico().Runt.Should().Be(new ColaConsumidor(2, 4));
         o.TiempoDe(FuentesBus.Impuesto).Should().Be(TimeSpan.FromSeconds(300));
         o.TiempoDe(FuentesBus.Runt).Should().Be(TimeSpan.FromSeconds(90));
         o.ProductoresPermitidos.Should().Equal("diagnostico");
@@ -41,11 +44,14 @@ public sealed class ConfiguracionConsumidoresTests
             ["Consultas:Diagnostico:Lote:Prefetch"] = "4",
             ["Consultas:Diagnostico:Express:Concurrencia"] = "1",
             ["Consultas:Diagnostico:Express:Prefetch"] = "1",
+            ["Consultas:Diagnostico:Runt:Concurrencia"] = "1",
+            ["Consultas:Diagnostico:Runt:Prefetch"] = "3",
             ["Consultas:Diagnostico:TiempoMaximoSegundos"] = "30",
             ["Consultas:Diagnostico:ProductoresPermitidos:0"] = "",
         }));
 
         (o.Lote, o.Express, o.TiempoMaximo).Should().Be((new ColaConsumidor(2, 4), new ColaConsumidor(1, 1), TimeSpan.FromSeconds(30)));
+        o.Runt.Should().Be(new ColaConsumidor(1, 3));
         o.ProductoresPermitidos.Should().Equal("diagnostico");
     }
 
@@ -54,6 +60,7 @@ public sealed class ConfiguracionConsumidoresTests
     [InlineData("Consultas:Diagnostico:Express:Prefetch", "2")]
     [InlineData("Consultas:Diagnostico:Lote:Prefetch", "70000")]
     [InlineData("Consultas:Diagnostico:TiempoMaximoSegundos", "0")]
+    [InlineData("Consultas:Diagnostico:Runt:Prefetch", "1")]
     public void Un_valor_invalido_impide_arrancar_y_dice_la_variable(string clave, string valor) =>
         FluentActions.Invoking(() => OpcionesConsumidoresDiagnostico.Desde(Config(new() { [clave] = valor })))
             .Should().Throw<InvalidOperationException>().WithMessage($"*{clave.Replace(":", "__", StringComparison.Ordinal)}*");
@@ -67,9 +74,9 @@ public sealed class ConfiguracionConsumidoresTests
 
         (Numero(diagnostico, "Lote", "Concurrencia"), Numero(diagnostico, "Lote", "Prefetch")).Should().Be((8, 16));
         (Numero(diagnostico, "Express", "Concurrencia"), Numero(diagnostico, "Express", "Prefetch")).Should().Be((4, 8));
-        (Numero(diagnostico, "Impuesto", "Concurrencia"), Numero(diagnostico, "Impuesto", "Prefetch")).Should().Be((4, 8));
-        (Numero(diagnostico, "ImpuestoExpress", "Concurrencia"), Numero(diagnostico, "ImpuestoExpress", "Prefetch")).Should().Be((1, 2));
-        (Numero(diagnostico, "Impuesto", "Concurrencia") + Numero(diagnostico, "ImpuestoExpress", "Concurrencia")).Should().Be(5);
+        (Numero(diagnostico, "Impuesto", "Concurrencia"), Numero(diagnostico, "Impuesto", "Prefetch")).Should().Be((8, 16));
+        (Numero(diagnostico, "ImpuestoExpress", "Concurrencia"), Numero(diagnostico, "ImpuestoExpress", "Prefetch")).Should().Be((1, 1));
+        (Numero(diagnostico, "Runt", "Concurrencia"), Numero(diagnostico, "Runt", "Prefetch")).Should().Be((2, 4));
         diagnostico.GetProperty("ProductoresPermitidos").EnumerateArray().Select(p => p.GetString()).Should().Equal("diagnostico");
         consultas.GetProperty("Simulacion").GetProperty("Habilitada").GetBoolean().Should().BeFalse();
     }
@@ -83,7 +90,8 @@ public sealed class ConfiguracionConsumidoresTests
             .Where(t => t.IsGenericType && t.Name.StartsWith("PlatformConsumer", StringComparison.Ordinal)).ToList();
 
         consumidores.Select(t => t.GetGenericArguments()[1]).Should().BeEquivalentTo(
-            [typeof(ConsumidorTrabajosLote), typeof(ConsumidorTrabajosExpress), typeof(ConsumidorTrabajosImpuesto), typeof(ConsumidorTrabajosImpuestoExpress)]);
+            [typeof(ConsumidorTrabajosLote), typeof(ConsumidorTrabajosExpress), typeof(ConsumidorTrabajosImpuesto), typeof(ConsumidorTrabajosImpuestoExpress),
+                typeof(ConsumidorTrabajosRunt)]);
         consumidores.Should().OnlyContain(t => t.GetGenericArguments()[2] == typeof(TrabajoConsultaDiagnostico));
     }
 

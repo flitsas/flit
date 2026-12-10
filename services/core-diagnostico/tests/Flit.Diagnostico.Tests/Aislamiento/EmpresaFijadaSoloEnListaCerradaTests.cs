@@ -41,6 +41,8 @@ public sealed partial class EmpresaFijadaSoloEnListaCerradaTests
         Api + "Modulos/Backoffice/AmbitoDeLaEmpresa.cs",
         Api + "Modulos/Consultas/Bus/ConsumidorResultados.cs",
         Api + "Modulos/Consultas/Bus/ProgramadorReintentos.cs",
+        // HU #14872: el cupo de impuesto admite una placa por departamento en un scope propio de la compañía.
+        Api + "Modulos/Consultas/CupoImpuesto.cs",
         Api + "Modulos/Derivacion/Bus/ConsumidorDerivacion.cs",
         Api + "Modulos/Derivacion/ReintentoDerivacion.cs",
         // HU #14582 (H-A3): el subcomando de backfill recorre las compañías que le pasa infra y fija cada una en su propio scope.

@@ -9,12 +9,13 @@ import { VehicleLoader } from "@flit/ui/Loader";
 import { useSesion } from "@/components/DiagnosticoShell";
 import { Migas } from "@/components/comun/Migas";
 import { BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
-import { ApiError } from "@/lib/api";
+import { ApiError, apiGetArchivo } from "@/lib/api";
 import { accesoNegado } from "@/lib/carga/api";
 import { nombreFuente } from "@/lib/configuracion";
 import {
   esFuente,
   obtenerDetalleCelda,
+  rutaAuditoriaCeldaPdf,
   traducirErrorDetalle,
   type CargadorDetalle,
   type DetalleCelda as Detalle,
@@ -45,6 +46,12 @@ export interface PaginaDetalleConsultaProps {
    * En la compañía, un 403 de sesión va a /403?code=… como en el tablero.
    */
   backoffice?: boolean;
+  /**
+   * Feature B (oleada 5) — ruta del PDF de la «Auditoría de consulta» (solo la compañía). En el backoffice NO hay PDF
+   * (decisión HARRY + JULES: no tiene pantalla con esos intentos y el endpoint que los tiene incluye los manuales): con
+   * `backoffice` el botón no se ofrece, se pase lo que se pase aquí.
+   */
+  rutaPdfAuditoria?: (loteId: string, vehiculoId: string, fuente: string) => string;
   /** Nota bajo el título con el detalle ya cargado (solo el backoffice: origen manual). */
   nota?: (detalle: Detalle) => ReactNode;
 }
@@ -66,6 +73,7 @@ export function PaginaDetalleConsulta({
   rutaListado = "/diagnosticos",
   rutaDiagnostico = `/diagnosticos/${encodeURIComponent(loteId)}`,
   backoffice = false,
+  rutaPdfAuditoria = rutaAuditoriaCeldaPdf,
   nota,
 }: PaginaDetalleConsultaProps) {
   const router = useRouter();
@@ -147,7 +155,18 @@ export function PaginaDetalleConsulta({
       </InlineAlert>
     );
   } else {
-    contenido = <VistaDetalleCelda detalle={carga.detalle} descargas={{ diagnosticoId: loteId, puedeDescargar }} />;
+    contenido = (
+      <VistaDetalleCelda
+        detalle={carga.detalle}
+        descargas={{ diagnosticoId: loteId, puedeDescargar }}
+        // REX: el PDF exige DiagnosticosVer + ReportesDescargar; sin la capacidad de descargar no se ofrece (no un 403 seguro).
+        pdfAuditoria={
+          backoffice || !puedeDescargar
+            ? undefined
+            : () => apiGetArchivo(rutaPdfAuditoria(loteId, vehiculoId, fuente), `auditoria-consulta-${fuente}-${vehiculoId.slice(0, 8)}.pdf`)
+        }
+      />
+    );
   }
 
   return (

@@ -228,7 +228,7 @@ export function IctJobSettingsForm() {
           title="Consultas RUNT"
           description="Familia y placa del pre-trámite vía proveedor. No es Confirmación RUNT."
         />
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <NumberField
             id="ict-orch-poll"
             label="Intervalo (segundos)"
@@ -264,7 +264,7 @@ export function IctJobSettingsForm() {
           title="Envío a FLIT"
           description="Pasa el pre-trámite validado a core-api."
         />
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <NumberField
             id="ict-send-poll"
             label="Intervalo (segundos)"

@@ -35,7 +35,7 @@ internal static class ContratoBackofficeEndpoints
         var empresa = EmpresaExplicita.De(http);
         var configuracion = await db.DeLaEmpresa<ConfiguracionEmpresa>(empresa).SingleOrDefaultAsync(ct).ConfigureAwait(false)
             ?? new ConfiguracionEmpresa { TenantId = empresa };
-        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas()));
+        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas(), await CambiosAsync(db, empresa, ct).ConfigureAwait(false)));
     }
 
     private static async Task<IResult> Editar(
@@ -58,6 +58,16 @@ internal static class ContratoBackofficeEndpoints
                 AuditoriaConfiguracionBackoffice.SeccionContrato, empresa, cambios.Select(c => c.Campo));
         }
 
-        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas()));
+        return Results.Ok(ContratoBackofficeDto.De(configuracion, fuentes.Todas(), await CambiosAsync(db, empresa, ct).ConfigureAwait(false)));
+    }
+
+    private static async Task<IReadOnlyList<CambioContratoDto>> CambiosAsync(DiagnosticoDb db, Guid empresa, CancellationToken ct)
+    {
+        var filas = await db.DeLaEmpresa<CambioContrato>(empresa)
+            .OrderByDescending(c => c.Fecha)
+            .Take(20)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return filas.Select(c => new CambioContratoDto(c.Campo, c.ValorAnterior, c.ValorNuevo, c.Fecha)).ToList();
     }
 }

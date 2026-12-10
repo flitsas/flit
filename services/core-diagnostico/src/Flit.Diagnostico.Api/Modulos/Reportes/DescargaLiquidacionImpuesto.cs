@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Flit.Diagnostico.Api.Modulos.Reportes;
 
 /// <summary>
-/// PDF de liquidación de impuesto por vigencia o consolidada (D5). El <c>fileId</c> sale del payload de la celda
+/// PDF de liquidación de impuesto por vigencia, consolidada o paz y salvo (D5). El <c>fileId</c> sale del payload de la celda
 /// COMPLETADO; el cliente no lo envía. Llama a <c>DescargarLiquidacionImpuesto</c> con el tenant de la celda.
 /// </summary>
 internal sealed partial class DescargaLiquidacionImpuesto(
@@ -34,7 +34,7 @@ internal sealed partial class DescargaLiquidacionImpuesto(
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(vigencia);
         if (!EsVigencia(vigencia))
-            throw new ReglaException("VIGENCIA_INVALIDA", "vigencia debe ser un año AAAA o consolidada.", StatusCodes.Status400BadRequest) { Campo = "vigencia" };
+            throw new ReglaException("VIGENCIA_INVALIDA", "vigencia debe ser un año AAAA, consolidada o paz-y-salvo.", StatusCodes.Status400BadRequest) { Campo = "vigencia" };
 
         var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, diagnosticoId, seguir: false, ct).ConfigureAwait(false);
         var vehiculo = await db.Set<VehiculoDiagnostico>().AsNoTracking()
@@ -87,6 +87,8 @@ internal sealed partial class DescargaLiquidacionImpuesto(
             var raiz = doc.RootElement;
             if (string.Equals(vigencia, "consolidada", StringComparison.OrdinalIgnoreCase))
                 return Texto(raiz, "liquidacion_consolidada_id");
+            if (string.Equals(vigencia, "paz-y-salvo", StringComparison.OrdinalIgnoreCase))
+                return Texto(raiz, "paz_y_salvo_archivo_id");
 
             if (!int.TryParse(vigencia, out var anio) || !raiz.TryGetProperty("vigencias", out var lista) || lista.ValueKind != JsonValueKind.Array)
                 return null;
@@ -113,7 +115,9 @@ internal sealed partial class DescargaLiquidacionImpuesto(
     }
 
     private static bool EsVigencia(string vigencia) =>
-        string.Equals(vigencia, "consolidada", StringComparison.OrdinalIgnoreCase) || Anio().IsMatch(vigencia);
+        string.Equals(vigencia, "consolidada", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(vigencia, "paz-y-salvo", StringComparison.OrdinalIgnoreCase)
+        || Anio().IsMatch(vigencia);
 
     private static ReglaException MapearError(StatusCode? codigo, string? reason) => codigo switch
     {

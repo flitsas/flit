@@ -48,6 +48,8 @@ internal static class ApiEndpoints
         app.MapSecurityEndpoints();
         app.MapSecurityBulkInvitationEndpoints(); // Feature #14420 (HU #14424) — /security/invitations/bulk*
         app.MapUserUiPreferencesEndpoints();
+        app.MapSessionPolicyEndpoints(); // Épica #14492 (HU #14834) — /api/v1/admin/plataforma/sesion
+        app.MapSessionActivityEndpoints(); // Épica #14492 (HU #14830) — /api/v1/me/session/{heartbeat,status}
         app.MapDrFlitEndpoints(); // Épica #12718 — POST /api/v1/dr-flit/chat
         app.MapAdminPlataformaDrFlitEndpoints(); // HU #14771 — visibilidad UI DR. FLIT (SuperAdmin)
         app.MapAdminCompaniesEndpoints();
@@ -119,6 +121,7 @@ internal static class ApiEndpoints
         app.MapAdminGeneracionDocumentalEndpoints();
         app.MapTramitesEndpoints();
         app.MapBulkTramitesEndpoints();
+        app.MapEnvioOtMasivoEndpoints(); // HU #14910
         // Epic #12543 — aceptación de Términos y Condiciones antes de abrir el asistente.
         app.MapTramitesTermsAcceptanceEndpoints();
         app.MapTransfersEndpoints();
@@ -168,6 +171,8 @@ internal static class ApiEndpoints
         app.MapTramitesVehicleBodyworksEndpoints();
         app.MapTramitesVehicleServiceTypesEndpoints();
         app.MapTramitesStatusHistoryEndpoints();
+        app.MapTramitesTrackingPdfEndpoints(); // Épica #14781
+        app.MapTrackingDocumentoPdfEndpoints(); // Feature B: LOG QX, Confirmación RUNT, historial por placa
         app.MapTramitesNotificationDispatchesEndpoints();
         app.MapLegalRepresentativeConsumptionEndpoints();
 

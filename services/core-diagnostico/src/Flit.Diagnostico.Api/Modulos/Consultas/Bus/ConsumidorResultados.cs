@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
 using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Plataforma;
@@ -47,7 +48,7 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 internal sealed partial class ConsumidorResultados(
     EmpresaDelTrabajo empresa, DiagnosticoDb db, PublicadorCeldas publicador, IEnumerable<IEjecutorCelda> ejecutores, ProgramadorReintentos programador,
     PulsoConsultas pulso, IProtectorRespuestaFuente protector, TimeProvider reloj, ILogger<ConsumidorResultados> log,
-    Saneamiento.DesvioReconsulta reconsulta)
+    Saneamiento.DesvioReconsulta reconsulta, CupoImpuesto cupo)
     : IEventConsumer<ResultadoConsultaDiagnostico>
 {
     public async Task HandleAsync(EventEnvelope envelope, ResultadoConsultaDiagnostico data, CancellationToken ct)
@@ -74,14 +75,7 @@ internal sealed partial class ConsumidorResultados(
         // Dec. 6: marca de agua FIFO de la cola del trabajo (la del lote o la del Express), también si el resultado se descarta.
         var esExpress = await db.Set<CabeceraDiagnostico>().AsNoTracking()
             .Where(c => c.Id == celda.DiagnosticoId).Select(c => c.EsExpress).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        var cola = (esExpress, celda.Fuente == Fuente.ImpuestoDepartamental) switch
-        {
-            (true, true) => ColaPulso.ImpuestoExpress,
-            (false, true) => ColaPulso.Impuesto,
-            (true, false) => ColaPulso.Express,
-            _ => ColaPulso.Lote,
-        };
-        pulso.RegistrarAtendido(cola, data.TrabajoId);
+        pulso.RegistrarAtendido(PulsoConsultas.ColaDe(celda.Fuente, esExpress), data.TrabajoId);
 
         if (celda.TrabajoId is null || celda.TrabajoId != data.TrabajoId)
         {
@@ -166,7 +160,23 @@ internal sealed partial class ConsumidorResultados(
         }
 
         await publicador.CerrarAsync(celda, resultado, intentos, versionTablero: null, ct).ConfigureAwait(false);
+        // El impuesto que cierra libera su lugar. La RUNT solo toma el candado global del cupo si su vehículo dejó un impuesto
+        // esperando turno (liberado sin cupo): las demás RUNT no tienen nada que admitir (revisión 2026-12-09, menor d).
+        if (celda.Fuente == Fuente.ImpuestoDepartamental
+            || (celda.Fuente == Fuente.Runt && await ImpuestoEsperaCupoAsync(celda.VehiculoId, ct).ConfigureAwait(false)))
+            await cupo.AdmitirEnEmpresaAsync(publicador, ct).ConfigureAwait(false);
         Cerrada(log, celda.Id, celda.Fuente, celda.Estado, resultado.TipoError ?? "-");
+    }
+
+    /// <summary>
+    /// Verdadero si el impuesto del vehículo quedó PENDIENTE sin trabajo tras el cierre de su RUNT. La consulta con seguimiento
+    /// devuelve la instancia ya cargada (con lo que el cierre le dejó en memoria, aún sin guardar), no la fila de la base.
+    /// </summary>
+    private async Task<bool> ImpuestoEsperaCupoAsync(Guid vehiculoId, CancellationToken ct)
+    {
+        var impuesto = await db.Set<CeldaConsulta>()
+            .FirstOrDefaultAsync(c => c.VehiculoId == vehiculoId && c.Fuente == Fuente.ImpuestoDepartamental, ct).ConfigureAwait(false);
+        return impuesto is { Estado: EstadoCelda.Pendiente, TrabajoId: null };
     }
 
     [LoggerMessage(EventId = 137277, Level = LogLevel.Information,

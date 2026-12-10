@@ -116,17 +116,20 @@ public sealed class ProveedorImpuestoTests
     }
 
     [Fact]
-    public async Task Parcial_con_deuda_es_FAIL_con_dato_parcial_y_parcial_sin_deuda_es_ERROR()
+    public async Task Parcial_con_deuda_es_FAIL_y_parcial_paz_y_salvo_es_OK_sin_deuda()
     {
         var conDeuda = new TransporteGuionado();
         conDeuda.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Parcial, Guion.ConDeuda.Replace("\"status\":\"succeeded\"", "\"status\":\"partial\"", StringComparison.Ordinal)));
         var fail = await Proveedor(conDeuda).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
         (fail.Resultado.Chequeos[0].Estado, fail.DatoParcial, fail.TieneDeuda).Should().Be((EstadoChequeo.Fail, true, true));
+        fail.HasPazYSalvoArchivoId.Should().BeFalse();
 
         var sinDeuda = new TransporteGuionado();
-        sinDeuda.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Parcial, Guion.PazYSalvo.Replace("\"status\":\"succeeded\"", "\"status\":\"partial\"", StringComparison.Ordinal)));
-        var error = await Proveedor(sinDeuda).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
-        (Clave(error), error.Resultado.Chequeos[0].Estado, error.DatoParcial).Should().Be(("impuesto_no_confirmado", EstadoChequeo.Error, true));
+        var cuerpo = Guion.PazYSalvo.Replace("\"status\":\"succeeded\"", "\"status\":\"partial\"", StringComparison.Ordinal)
+            .Replace("\"warnings\":[]}", "\"warnings\":[],\"clearance\":{\"fileId\":\"archivo-paz-1\"}}", StringComparison.Ordinal);
+        sinDeuda.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Parcial, cuerpo));
+        var ok = await Proveedor(sinDeuda).ConsultarAsync(Pedido(), Llamador, Guid.NewGuid(), CancellationToken.None);
+        (ok.Resultado.Chequeos[0].Estado, ok.DatoParcial, ok.TieneDeuda, ok.PazYSalvoArchivoId).Should().Be((EstadoChequeo.Ok, true, false, "archivo-paz-1"));
     }
 
     [Fact]
@@ -154,6 +157,8 @@ public sealed class ProveedorImpuestoTests
 
         Clave(respuesta).Should().Be("impuesto_no_confirmado_tiempo");
         respuesta.Resultado.Chequeos[0].Estado.Should().Be(EstadoChequeo.Error);
+        respuesta.Resultado.Chequeos[0].Mensaje.Should().Be(
+            "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.");
         RegistroFallosProveedor.Motivo().Should().BeNull();
         _seguimiento.Fila(trabajo)!.Estado.Should().Be("timeout");
         _reloj.Esperas.Select(e => e.TotalSeconds).Should().Equal(5, 5, 10, 15, 15, 10);
@@ -434,6 +439,30 @@ public sealed class ProveedorImpuestoTests
         (await proveedor.DepartamentosAsync(CancellationToken.None)).Should().Equal("50", "52");
     }
 
+    // Ajuste 2026-12-09 (registro diferido «impuesto códigos de error»): cada rechazo del scraper cierra con su clave y un mensaje
+    // propio; lo que no se reconoce sigue en impuesto_no_confirmado con su texto de siempre.
+    [Theory]
+    [InlineData("owner_validation_failed", "impuesto_propietario_no_coincide",
+        "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.")]
+    [InlineData("portal_rejected", "impuesto_portal_rechazo", "El portal del departamento rechazó la consulta de esta placa.")]
+    [InlineData("captcha_blocked", "impuesto_captcha_bloqueado",
+        "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.")]
+    [InlineData("invalid_params", "impuesto_solicitud_invalida", "Los datos enviados para esta placa no son válidos.")]
+    [InlineData("portal_unavailable", "impuesto_no_confirmado", "El impuesto no quedó confirmado.")]
+    public async Task Un_failed_asincrono_del_scraper_cierra_con_su_clave_y_su_mensaje_propio(string codigo, string clave, string mensaje)
+    {
+        var trabajo = Guid.NewGuid();
+        var transporte = new TransporteGuionado();
+        transporte.Estados.Enqueue(Guion.Terminal(EstadoTrabajoExterno.Fallido,
+            "{\"id\":\"ext-1\",\"status\":\"failed\",\"error_code\":\"" + codigo + "\",\"result\":null}"));
+
+        var respuesta = await Proveedor(transporte).ConsultarAsync(Pedido(), Llamador, trabajo, CancellationToken.None);
+
+        Clave(respuesta).Should().Be(clave);
+        respuesta.Resultado.Chequeos[0].Estado.Should().Be(EstadoChequeo.Error);
+        respuesta.Resultado.Chequeos[0].Mensaje.Should().Be(mensaje);
+    }
+
     [Fact]
     public void La_credencial_no_muestra_la_llave_al_imprimirse()
     {
@@ -525,7 +554,7 @@ public sealed class ProveedorImpuestoTests
     private const string MensajeDepartamentoNoSoportado =
         "La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.";
     private const string MensajeFuenteInactiva =
-        "La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.";
+        "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.";
 
     private static OpcionesImpuesto Opciones() =>
         OpcionesImpuesto.Desde(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

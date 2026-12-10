@@ -35,10 +35,12 @@ import { DialogoRelanzar } from "@/components/liquidaciones/DialogoRelanzar";
 import { EligeCompania } from "@/components/liquidaciones/EligeCompania";
 import { ListaRecibos } from "@/components/liquidaciones/ListaRecibos";
 import { Monto, TablaVigencias } from "@/components/liquidaciones/TablaVigencias";
-import { ApiError } from "@/lib/api";
+import { ApiError, apiGetArchivo } from "@/lib/api";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { esErrorDeEmpresa, mensajeErrorFijo } from "@/lib/errores";
-import { obtenerItem, obtenerLiquidacion, useCargaConSondeo } from "@/lib/liquidaciones/api";
+import { obtenerItem, obtenerLiquidacion, RUTAS_LIQUIDACIONES, useCargaConSondeo } from "@/lib/liquidaciones/api";
 import {
   ERRORES_LIQUIDACIONES,
   PANTALLA,
@@ -177,12 +179,39 @@ function mensajeIntento(intento: IntentoItem, departamento: Departamento | null)
  * el más reciente primero. Una fila por intento con su número, el chip del estado en que quedó, el mensaje, el total
  * («Sin dato» si es null), cuándo se relanzó y quién. Sin datos del propietario.
  */
-function HistorialIntentos({ intentos, departamento }: { intentos: IntentoItem[]; departamento: Departamento | null }) {
+function HistorialIntentos({
+  intentos,
+  departamento,
+  liquidacionId,
+  itemId,
+  empresa,
+}: {
+  intentos: IntentoItem[];
+  departamento: Departamento | null;
+  liquidacionId: string;
+  itemId: string;
+  empresa: string | null;
+}) {
   return (
     <section aria-labelledby="item-intentos" className={`${TARJETA_CLS} flex flex-col gap-3`}>
-      <h2 id="item-intentos" className={TITULO_CLS}>
-        Historial de intentos
-      </h2>
+      {/* Feature B (oleada 4) — PDF del historial de intentos, en una celda de tamaño reservado junto al título. */}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 id="item-intentos" className={TITULO_CLS}>
+          Historial de intentos
+        </h2>
+        <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+          <BotonDescargarPdf
+            aviso="izquierda"
+            objeto="del historial de intentos"
+            ariaLabel="Descargar PDF del historial de intentos"
+            onDescargar={async () => {
+              const { blob, filename } = await apiGetArchivo(RUTAS_LIQUIDACIONES.intentosPdf(liquidacionId, itemId), `historial-intentos-${liquidacionId.slice(0, 8)}-${itemId.slice(0, 8)}.pdf`, { empresa });
+              guardarBlob(blob, filename);
+              return filename;
+            }}
+          />
+        </div>
+      </div>
       <div className={CONTENEDOR_TABLA_CLS}>
         <table aria-label="Historial de intentos" className={`w-full min-w-[760px] border-collapse text-sm ${TABLA_MOVIL_TABLE_CLS}`}>
           <thead className={TABLA_MOVIL_THEAD_CLS}>
@@ -374,9 +403,17 @@ function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSup
         <h2 id="item-recibos" className={TITULO_CLS}>
           Recibos
         </h2>
-        <ListaRecibos liquidacionId={liquidacionId} itemId={itemId} recibos={item.recibos} empresa={empresa} puedeDescargar={puedeDescargar} />
+        <ListaRecibos
+          liquidacionId={liquidacionId}
+          itemId={itemId}
+          recibos={item.recibos}
+          empresa={empresa}
+          puedeDescargar={puedeDescargar}
+          estado={item.estado}
+          resultadoStatus={item.resultadoStatus}
+        />
       </section>
-      {intentos.length > 0 ? <HistorialIntentos intentos={intentos} departamento={item.departamento} /> : null}
+      {intentos.length > 0 ? <HistorialIntentos intentos={intentos} departamento={item.departamento} liquidacionId={liquidacionId} itemId={itemId} empresa={empresa} /> : null}
       {obs.hay ? (
         <TarjetaPlegable titulo="Observaciones del proveedor" nivelTitulo={2}>
           <div className="flex flex-col gap-3 px-4 pb-4">

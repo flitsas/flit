@@ -2,6 +2,8 @@
 
 import { useEffect, useId, type ReactNode } from "react";
 import { InlineAlert } from "@flit/ui/InlineAlert";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import { ListaDefinicion } from "@flit/ui/ListaDefinicion";
 import { TarjetaPlegable } from "@flit/ui/TarjetaPlegable";
 import { nombreFuente } from "@/lib/configuracion";
@@ -32,7 +34,7 @@ import {
 import { ChipEstadoCelda } from "./CeldaSemaforo";
 import { fechaDelDato } from "@/lib/fechas";
 import { complementoProveedor, licenciasDesdeProveedor } from "@/lib/tablero/etiquetasRespuesta";
-import { RespuestaFuente, RespuestaProveedor } from "./RespuestaFuente";
+import { RespuestaFuente } from "./RespuestaFuente";
 import { nombreRol } from "@/lib/rotulos";
 import {
   CABECERA_TABLA_CLS,
@@ -105,21 +107,31 @@ const ESTADO_PERSONA: Record<EstadoPersona, EstadoCelda> = { OK: "COMPLETADO", E
 const fechaOGuion = (iso: string | null) => (iso ? fechaDelDato(iso) : "—");
 
 /** Sección del detalle con su título h2 bajo el h1 de la página (región con nombre accesible). */
-function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+function Seccion({ titulo, acciones, children }: { titulo: string; acciones?: ReactNode; children: ReactNode }) {
   const id = useId();
+  const h2 = (
+    <h2 id={id} className={TITULO_SECCION_CLS}>
+      {titulo}
+    </h2>
+  );
   return (
     <section aria-labelledby={id} className={`${TARJETA_DETALLE_CLS} flex flex-col gap-3`}>
-      <h2 id={id} className={TITULO_SECCION_CLS}>
-        {titulo}
-      </h2>
+      {acciones ? (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          {h2}
+          {acciones}
+        </div>
+      ) : (
+        h2
+      )}
       {children}
     </section>
   );
 }
 
 function DocumentoPersona({ persona }: { persona: PersonaDetalle }) {
-  const completo = Boolean(persona.documento?.trim());
-  const numero = completo ? persona.documento!.trim() : persona.documento_enmascarado;
+  const completo = false;
+  const numero = persona.documento_enmascarado;
   if (persona.declarado_por_cliente) return <DocumentoDeclarado tipo={persona.tipo_documento} documento={numero} completo={completo} />;
   return (
     <span className="font-mono text-xs font-medium text-flit-primary">{`${persona.tipo_documento} ${numero}`}</span>
@@ -170,10 +182,35 @@ function TablaPersonas({ personas }: { personas: PersonaDetalle[] }) {
   );
 }
 
+/** Texto de departamento o secretaría; el vacío se muestra como raya. */
+function textoUbicacion(valor: string | null | undefined) {
+  const limpio = valor?.trim();
+  return limpio ? limpio : "—";
+}
+
 /** «Auditoría de consulta»: fecha y hora en Colombia (la del dato original si es reutilizada) y estado; por persona, su tabla. */
-function Auditoria({ detalle }: { detalle: Detalle }) {
+function Auditoria({ detalle, pdf }: { detalle: Detalle; pdf?: () => Promise<{ blob: Blob; filename: string }> }) {
   return (
-    <Seccion titulo="Auditoría de consulta">
+    <Seccion
+      titulo="Auditoría de consulta"
+      acciones={
+        pdf ? (
+          // Feature B (oleada 5) — PDF de la auditoría de la consulta; celda de tamaño reservado junto al título.
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+            <BotonDescargarPdf
+              aviso="izquierda"
+              objeto="de la auditoría de la consulta"
+              ariaLabel="Descargar PDF de la auditoría de la consulta"
+              onDescargar={async () => {
+                const { blob, filename } = await pdf();
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          </div>
+        ) : undefined
+      }
+    >
       <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
         <div className="flex flex-col items-start gap-1">
           <dt className={ROTULO_CLS}>Estado</dt>
@@ -195,6 +232,18 @@ function Auditoria({ detalle }: { detalle: Detalle }) {
           </dd>
         </div>
       </dl>
+      {detalle.fuente === "IMPUESTO_DEPARTAMENTAL" && (
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1">
+            <dt className={ROTULO_CLS}>Departamento</dt>
+            <dd className="text-sm font-medium text-flit-primary">{textoUbicacion(detalle.departamento)}</dd>
+          </div>
+          <div className="flex flex-col gap-1">
+            <dt className={ROTULO_CLS}>Secretaría</dt>
+            <dd className="text-sm font-medium text-flit-primary">{textoUbicacion(detalle.secretaria)}</dd>
+          </div>
+        </dl>
+      )}
       {detalle.auditoria && <AuditoriaIntentos fuente={nombreFuente(detalle.fuente)} auditoria={detalle.auditoria} />}
       {detalle.personas && detalle.personas.length > 0 && <TablaPersonas personas={detalle.personas} />}
     </Seccion>
@@ -406,25 +455,7 @@ function RespuestaPersona({ persona }: { persona: PersonaDetalle }) {
       ) : (
         <Vacio>Sin respuesta de la fuente para esta persona.</Vacio>
       )}
-      {hayCrudo(persona.respuesta_proveedor) && (
-        <CrudoProveedor datos={persona.respuesta_proveedor} titulo={`Respuesta del proveedor · ${titulo}`} nivel={4} />
-      )}
     </section>
-  );
-}
-
-/** Hay respuesta cruda del proveedor que mostrar (null o ausente: consulta anterior, caché o llenado a mano). */
-const hayCrudo = (valor: unknown) => valor !== null && valor !== undefined;
-
-/**
- * D19 = b (HU #14562 · AC39, D1 = a): la respuesta cruda del proveedor, íntegra y sin filtrar, dentro de una TarjetaPlegable
- * cerrada por defecto. La vista curada («Respuesta de la fuente») sigue en español y sin el cuerpo del integrador.
- */
-function CrudoProveedor({ datos, titulo, nivel }: { datos: unknown; titulo: string; nivel: 3 | 4 }) {
-  return (
-    <TarjetaPlegable titulo={titulo} nivelTitulo={nivel}>
-      <RespuestaProveedor datos={datos} etiqueta={titulo} nivel={nivel + 1} />
-    </TarjetaPlegable>
   );
 }
 
@@ -451,7 +482,6 @@ function Impuesto({ resultado }: { resultado: ResultadoImpuestoDetalle }) {
   return (
     <>
       {frase && <p>{frase}</p>}
-      <AvisoResumido />
       <RespuestaFuente datos={resto} etiqueta="Respuesta de la fuente" />
     </>
   );
@@ -534,7 +564,6 @@ function Respuesta({ detalle, descargas }: { detalle: Detalle; descargas?: Desca
           puedeDescargar={Boolean(descargas?.diagnosticoId) && (descargas?.puedeDescargar ?? false)}
         />
       )}
-      {hayCrudo(detalle.respuesta_proveedor) && <CrudoProveedor datos={detalle.respuesta_proveedor} titulo="Respuesta del proveedor" nivel={3} />}
     </Seccion>
   );
 }
@@ -543,10 +572,19 @@ function Respuesta({ detalle, descargas }: { detalle: Detalle; descargas?: Desca
  * Cuerpo del detalle ya cargado (HU #14087): «Auditoría de consulta» de FLIT y «Respuesta de la fuente». Solo lee las claves
  * del contrato (DTO cerrado, R-20): las claves de más que llegaran fuera de `resultado` y `respuesta_fuente` no se pintan.
  */
-export function VistaDetalleCelda({ detalle, descargas }: { detalle: Detalle; descargas?: DescargasDetalle }) {
+export function VistaDetalleCelda({
+  detalle,
+  descargas,
+  pdfAuditoria,
+}: {
+  detalle: Detalle;
+  descargas?: DescargasDetalle;
+  /** Feature B (oleada 5) — descarga de la «Auditoría de consulta» en PDF; sin ella, no hay botón. */
+  pdfAuditoria?: () => Promise<{ blob: Blob; filename: string }>;
+}) {
   return (
     <div className="flex flex-col gap-4">
-      <Auditoria detalle={detalle} />
+      <Auditoria detalle={detalle} pdf={pdfAuditoria} />
       {esSimitTipado(detalle) && <ResumenSimit resultado={detalle.resultado} />}
       <Respuesta detalle={detalle} descargas={descargas} />
     </div>

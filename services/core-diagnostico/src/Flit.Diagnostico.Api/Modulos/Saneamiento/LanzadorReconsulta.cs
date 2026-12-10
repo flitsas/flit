@@ -34,7 +34,8 @@ internal sealed record DatosReconsulta(string? TipoTramite, bool EsExpress, IRea
 /// saneamiento: lee los hallazgos actuales del vehículo (los mismos de la toma del backoffice), arma por cada celda con novedad sus
 /// solicitudes sobre una copia desconectada y las encola con un <c>trabajo_id</c> propio, y deja el jsonb en
 /// <see cref="Saneamiento.Reconsulta"/>. No inyecta <c>PublicadorCeldas</c> ni <c>ReutilizacionMismoDia</c>: la reutilización del mismo
-/// día (D-10) no se aplica por construcción, y la celda, su semáforo, el dictamen y el estado del lote no cambian. Sin límites (Seg D1).
+/// día (D-10) no se aplica por construcción, y la celda, su semáforo, el dictamen y el estado del lote no cambian. Sin límites (Seg D1),
+/// tampoco el cupo del impuesto de lote (<see cref="CupoImpuesto"/>): la reconsulta es una placa por acción del usuario.
 /// Logs sin PII con <c>origen=SANEAMIENTO</c>.
 /// </summary>
 /// <example>
@@ -139,6 +140,9 @@ internal sealed partial class LanzadorReconsulta(
         {
             var clave = MapaReconsulta.Clave(grupo.Key);
             var celda = datos.Celdas.FirstOrDefault(c => c.Fuente == grupo.Key);
+            // Revisión 2026-12-09 (B2): la reconsulta puntual NO pasa por CupoImpuesto. Sin cupo, el nodo quedaba SinConsulta
+            // (NO_CONFIRMADO / ERROR_DEFINITIVO) por un límite interno; y el cupo no puede admitirla después sin un camino propio sobre el
+            // jsonb (ni cuenta sus trabajos en vuelo, que no ponen la celda EN_CURSO). Es una placa por acción del usuario (Seg D1).
             var preparada = celda is null ? null : await publicacion.PrepararAsync(celda, datos.EsExpress, ahora, parcial: null, ct).ConfigureAwait(false);
             consultas[clave] = preparada is { } p ? NodoReconsulta.EnCurso(grupo, p.Trabajo, ahora, p.Parcial) : NodoReconsulta.SinConsulta(grupo, ahora);
             if (preparada is not null)

@@ -327,7 +327,7 @@ function ConfirmarRetiro({
       aria-modal="true"
       aria-label="Retirar tipo de trámite"
     >
-      <div className={`w-full max-w-md overflow-hidden p-5 ${DIALOGO_PANEL_CLS}`}>
+      <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 ${DIALOGO_PANEL_CLS}`}>
         <FranjaDialogo icono="archivo" className="-mx-5 -mt-5 mb-4">
           <h2 className={`text-base font-semibold ${DIALOGO_TITULO_CLS}`}>
             Retirar «{nombre}» del catálogo

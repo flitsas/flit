@@ -4,6 +4,7 @@ using Flit.Api.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -129,8 +130,21 @@ public static class TokenValidationExtensions
     /// 401 con <c>SESSION_EXPIRED</c> ante un token presente pero inválido, y rechazo de tokens de sesiones cerradas
     /// (<see cref="OidcSessionCheck"/>). Salió de <c>Program.cs</c> de core-api.
     /// </summary>
-    public static IServiceCollection AddFlitSessionExpiredResponses(this IServiceCollection services)
+    /// <param name="checkSessionCutoff">
+    /// HU #14826 (Épica #14492, ADR-0097 A1): opt-in. Con <c>true</c> un token emitido antes de la marca de corte del usuario
+    /// (<c>identity.users.session_valid_after</c>) se rechaza con <c>SESSION_EXPIRED</c> y motivo <c>PERMISSIONS_CHANGED</c>.
+    /// Lo encienden core-api y core-identity; core-ict no llama a este método y no cambia.
+    /// </param>
+    public static IServiceCollection AddFlitSessionExpiredResponses(this IServiceCollection services, bool checkSessionCutoff = false)
     {
+        if (checkSessionCutoff)
+        {
+            services.AddMemoryCache();
+            services.AddScoped<ISessionCutoffReader, SessionCutoffReader>();
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddScoped<ISessionActivityReader, SessionActivityReader>(); // HU #14831: solo actúa si hay ISessionIdlePolicy
+        }
+
         // Respuesta 401 con código SESSION_EXPIRED para tokens expirados (HU #10168, AC3).
         // Aditivo sobre AddApiSecurity: solo fija Events, sin alterar TokenValidationParameters.
         services.PostConfigure<JwtBearerOptions>(
@@ -138,7 +152,14 @@ public static class TokenValidationExtensions
             options => options.Events = new JwtBearerEvents
             {
                 // Cierre de sesión en toda la suite: un token OIDC de una sesión ya cerrada se rechaza (SESSION_EXPIRED).
-                OnTokenValidated = Flit.Api.Identity.OidcSessionCheck.ValidateAsync,
+                OnTokenValidated = async context =>
+                {
+                    await Flit.Api.Identity.OidcSessionCheck.ValidateAsync(context).ConfigureAwait(false);
+                    if (context.Result?.Failure is null)
+                        await Flit.Api.Identity.SessionCutoffCheck.ValidateAsync(context).ConfigureAwait(false);
+                    if (context.Result?.Failure is null)
+                        await Flit.Api.Identity.SessionIdleCheck.ValidateAsync(context).ConfigureAwait(false);
+                },
                 // HU #12896: la respuesta SESSION_EXPIRED la escribe SOLO OnChallenge. Antes también la escribía
                 // OnAuthenticationFailed y el segundo intento reventaba («the response has already started»); nunca
                 // se había visto porque sin validar el vencimiento ningún token llegaba aquí como vencido.
@@ -153,11 +174,19 @@ public static class TokenValidationExtensions
                         context.HandleResponse();
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                         context.Response.ContentType = "application/json";
-                        return context.Response.WriteAsync(JsonSerializer.Serialize(new
-                        {
-                            code = "SESSION_EXPIRED",
-                            message = "Session expired. Please sign in again.",
-                        }));
+                        // HU #14826: el corte por permisos añade el motivo (sin datos del usuario).
+                        return context.Response.WriteAsync(context.AuthenticateFailure is Flit.Api.Identity.SessionCutoffException cut
+                            ? JsonSerializer.Serialize(new
+                            {
+                                code = "SESSION_EXPIRED",
+                                message = "Session expired. Please sign in again.",
+                                reason = cut.Reason,
+                            })
+                            : JsonSerializer.Serialize(new
+                            {
+                                code = "SESSION_EXPIRED",
+                                message = "Session expired. Please sign in again.",
+                            }));
                     }
 
                     return Task.CompletedTask;

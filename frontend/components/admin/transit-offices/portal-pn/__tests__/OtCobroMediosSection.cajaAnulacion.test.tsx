@@ -183,3 +183,27 @@ describe("Tiempo para anular un cobro de caja", () => {
     expect(screen.queryByLabelText(/^Tiempo para anular/)).not.toBeInTheDocument();
   });
 });
+
+describe("Historial del tiempo para anular — PDF (Feature B)", () => {
+  it("con el historial cargado ofrece el botón junto a «Cerrar» y descarga con el ámbito de la API", async () => {
+    const historialCajaAnulacionPdf = vi.fn().mockResolvedValue({ blob: new Blob(["%PDF"]), filename: "historial-anulacion-caja.pdf" });
+    montar(api(datos(POR_DEFECTO), { historialCajaAnulacionPdf }));
+    await campo();
+    await userEvent.click(screen.getByRole("button", { name: /Ver historial/ }));
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.click(await within(dlg).findByRole("button", { name: /descargar pdf/i }));
+    expect(await within(dlg).findByText("Descarga iniciada: historial-anulacion-caja.pdf")).toBeInTheDocument();
+    expect(historialCajaAnulacionPdf).toHaveBeenCalledTimes(1);
+    expect(within(dlg).getAllByRole("button", { name: "Cerrar" }).length).toBeGreaterThan(0);
+  });
+
+  it("sin el método en la API (Plataforma) no hay botón", async () => {
+    montar(api(datos(POR_DEFECTO)));
+    await campo();
+    await userEvent.click(screen.getByRole("button", { name: /Ver historial/ }));
+    const dlg = await screen.findByRole("dialog");
+    await within(dlg).findByText(/Aún no se ha cambiado este tiempo/);
+    expect(within(dlg).queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+  });
+});
+

@@ -48,7 +48,7 @@ import {
  *   - disparador del tooltip: el enlace «Ver detalle de <fuente> de <placa>: …» o `span[tabindex=0]` «<fuente> de <placa>:
  *     Sin solicitar»; burbuja role=tooltip referida por aria-describedby (contenido montado al abrir o con opacidad 0)
  *   - [aria-label="Filtros del lote"] (embudo) · button «<Métrica>: <n>» (aria-pressed)
- *   - combobox «Fuente» · combobox «Estado» (deshabilitado hasta elegir fuente) · combobox «Dictamen» ·
+ *   - combobox «Fuente» · combobox «Estado» (oculto hasta elegir fuente) · combobox «Dictamen» ·
  *     button «/^Cambio de propietario \(\d+\)$/» (aria-pressed) · button «Limpiar filtros» · textbox «Buscar por placa o VIN» ·
  *     texto «Mostrando N de M vehículos» · texto «Ningún vehículo coincide»
  *   - button «Acciones de la placa <placa>» · menu (data-lado=abajo|arriba en el panel o un ancestro) · separator ·
@@ -111,7 +111,7 @@ test.describe("HU #14584 grilla del detalle", () => {
     // A6.1 / SP-4: sin columnas de documento.
     for (const nombre of ["Documento declarado", "Documento del propietario"]) await expect(grilla(page).getByRole("columnheader", { name: nombre })).toHaveCount(0);
     await expect(grilla(page).locator('td[data-columna^="documento-"]')).toHaveCount(0);
-    // A6.2: una columna por sujeto; cada td del sujeto apila los badges RUNT y SIMIT de su fuente.
+    // A6.2: una columna por sujeto; cada td del sujeto pone en fila los círculos RUNT y SIMIT.
     for (const sujeto of ["Vehículo", "Propietario", "Locatario"]) {
       await expect(grilla(page).getByRole("columnheader", { name: sujeto, exact: true })).toHaveCount(1);
     }
@@ -227,9 +227,8 @@ test.describe("HU #14584 grilla del detalle", () => {
     expect(opcionesFuente).toContain("Todas");
     expect(opcionesFuente).toContain(FUENTES_NOMBRE.RUNT);
     expect(opcionesFuente).not.toContain(FUENTES_NOMBRE.AVALUO);
-    // Estado deshabilitado hasta elegir fuente, con el motivo descrito.
-    await expect(estado).toBeDisabled();
-    await expect(estado).toHaveAccessibleDescription(/Elige primero una fuente/);
+    // Estado oculto hasta elegir fuente.
+    await expect(estado).toHaveCount(0);
 
     // Fuente + estado (p. ej. «SIMIT vehículo» = el primer estado presente, con su conteo).
     await fuente.selectOption({ label: FUENTES_NOMBRE.SIMIT_VEHICULO });

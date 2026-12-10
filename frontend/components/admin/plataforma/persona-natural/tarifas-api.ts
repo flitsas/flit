@@ -2,6 +2,7 @@
 // inyecta el suyo (`lib/api/admin-ot-portal-tarifas.ts`). Vive aquí, y no en el cliente, para que las pruebas que
 // sustituyen las funciones de `admin-pn-tarifas` y `admin-pn-config` sigan interceptando las llamadas.
 import {
+  descargarHistorialTarifaPnPdf,
   fetchHistorialTarifaPn,
   fetchTarifasPn,
   registrarTarifasPn,
@@ -21,6 +22,8 @@ export interface TipoTarifa {
 export interface TarifasApi {
   listar(filtro: TarifasFiltro, signal?: AbortSignal): Promise<TarifaPn[]>;
   historial(id: string, signal?: AbortSignal): Promise<TarifaPn[]>;
+  /** Feature B — PDF del historial de una tarifa (mismo alcance que `historial`). Sin él, el modal no ofrece el PDF. */
+  historialPdf?(id: string): Promise<{ blob: Blob; filename: string }>;
   registrar(body: NuevasTarifas): Promise<TarifaPn[]>;
   catalogos(signal?: AbortSignal): Promise<{ tipos: TipoTarifa[]; organismos: OrganismoPn[] }>;
 }
@@ -28,6 +31,7 @@ export interface TarifasApi {
 export const TARIFAS_API_PLATAFORMA: TarifasApi = {
   listar: (filtro, signal) => fetchTarifasPn(filtro, signal),
   historial: (id, signal) => fetchHistorialTarifaPn(id, signal),
+  historialPdf: (id) => descargarHistorialTarifaPnPdf(id),
   registrar: (body) => registrarTarifasPn(body),
   catalogos: async (signal) => {
     const [tipos, organismos] = await Promise.all([

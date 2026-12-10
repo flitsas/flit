@@ -1,3 +1,4 @@
+using Flit.Modules.Security.Application.PermissionOverrides;
 using Flit.Modules.Security.Domain.PermissionOverrides;
 using Flit.Modules.Security.Domain.UserRoles;
 
@@ -17,7 +18,8 @@ namespace Flit.Modules.Security.Application.UserRoles;
 /// </summary>
 public sealed class RemoveRoleAssignmentHandler(
     IUserRoleAssignmentRepository repo,
-    IRoleChangeOverridesPurger? purger = null)
+    IRoleChangeOverridesPurger? purger = null,
+    SessionCutoffCoordinator? sessionCutoff = null)
 {
     public async Task HandleAsync(
         Guid userId, Guid tenantId, Guid roleId, Guid removedBy, CancellationToken ct,
@@ -35,6 +37,7 @@ public sealed class RemoveRoleAssignmentHandler(
         if (purger is null)
         {
             await repo.SoftDeleteAssignmentAsync(existing.Id, removedBy, ct);
+            await CutAsync(userId, removedBy, ct);
             return;
         }
 
@@ -43,6 +46,7 @@ public sealed class RemoveRoleAssignmentHandler(
         if (await OtherActiveRoleInProductAsync(userId, tenantId, roleId, product, ct))
         {
             await repo.SoftDeleteAssignmentAsync(existing.Id, removedBy, ct);
+            await CutAsync(userId, removedBy, ct);
             return;
         }
 
@@ -51,7 +55,12 @@ public sealed class RemoveRoleAssignmentHandler(
             await repo.SoftDeleteAssignmentAsync(existing.Id, removedBy, ct);
             await purger.PurgeAsync(tenantId, userId, product, removedBy, ct);
         }, ct);
+        await CutAsync(userId, removedBy, ct);
     }
+
+    // HU #14827 (ADR-0097, A1): quitar el rol cierra la sesión de la persona; quien lo quita no se corta.
+    private Task CutAsync(Guid userId, Guid removedBy, CancellationToken ct) =>
+        sessionCutoff is null ? Task.CompletedTask : sessionCutoff.CutAsync([userId], removedBy, ct);
 
     private async Task<bool> OtherActiveRoleInProductAsync(Guid userId, Guid tenantId, Guid removedRoleId, string product, CancellationToken ct)
     {

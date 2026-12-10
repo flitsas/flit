@@ -32,7 +32,7 @@ public sealed class ReportesDtoTests
         ["consultas"] =
         [
             "fecha_diagnostico", "diagnostico_nombre", "placa", "fuente", "estado", "motivo_na", "tipo_error", "intentos", "duracion_ms",
-            "dato_obtenido_en", "reutilizada",
+            "dato_obtenido_en", "reutilizada", "origen",
         ],
         ["saneamientos"] =
         [

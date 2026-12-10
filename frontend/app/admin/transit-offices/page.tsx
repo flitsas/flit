@@ -91,7 +91,7 @@ function AdminTransitOfficesPageInner() {
 
   if (role === "checking" || role === "ot_admin") {
     return (
-      <div className="flex min-h-[50dvh] flex-col items-center justify-center gap-3 px-6 pt-6 pb-10" role="status" aria-busy="true" aria-live="polite">
+      <div className="flex min-h-[50dvh] flex-col items-center justify-center gap-3 px-4 lg:px-6 pt-6 pb-10" role="status" aria-busy="true" aria-live="polite">
         <span className="sr-only">Cargando…</span>
         <div
           className="h-10 w-10 animate-spin rounded-full border-2 border-t-transparent"
@@ -103,7 +103,7 @@ function AdminTransitOfficesPageInner() {
   }
 
   return (
-    <div className="flex flex-col gap-4 px-6 pt-6 pb-10">
+    <div className="flex min-h-screen flex-col gap-4 px-4 pt-6 pb-10 lg:px-6">
       <button
         type="button"
         onClick={() => router.push("/")}
@@ -113,7 +113,7 @@ function AdminTransitOfficesPageInner() {
         Volver al inicio
       </button>
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="w-full min-w-0">
         <ModuleTitle
           title="Administración de organismos de tránsito"
           subtitle="Selecciona un OT para configurar trámites, integraciones, reglas y documentos. Activa un organismo desde la fila del catálogo."

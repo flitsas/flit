@@ -98,7 +98,11 @@ public sealed record FilaVehiculoDto(
     [property: JsonPropertyName("veredicto")] string? Veredicto = null,
     [property: JsonPropertyName("dictamen_ajustado")] bool DictamenAjustado = false,
     [property: JsonPropertyName("version")] long Version = 0,
-    [property: JsonPropertyName("saneamiento")] Saneamiento.SaneamientoFilaDto? Saneamiento = null)
+    [property: JsonPropertyName("saneamiento")] Saneamiento.SaneamientoFilaDto? Saneamiento = null,
+    /// <summary>Organismo de tránsito que dejó el RUNT (<c>transit_office_name</c>). Ausente hasta que esa consulta cierra.</summary>
+    [property: JsonPropertyName("secretaria")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Secretaria = null)
 {
     /// <summary>Rótulo del tipo de identificador (punto 5): «Placa de carro», «Placa de motocarro», «VIN»…</summary>
     [JsonPropertyName("tipo_identificador_etiqueta")]

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState , type ComponentType } from "react";
 import Link from "next/link";
-import { notFound, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { INLINE_ALERT_TONES, InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
@@ -24,10 +24,9 @@ import {
 import { hayCeldasPendientes, marcarReintentada, marcarReprocesada } from "@/lib/tablero/fusionarCeldas";
 import { useGrillaIncremental } from "@/lib/tablero/useGrillaIncremental";
 import { useAvanceCeldas } from "@/lib/tablero/useAvanceCeldas";
-import { ContadorConsultas } from "./ContadorConsultas";
+import { AvanceLoteFlotante } from "./AvanceLoteFlotante";
 import { PanelDictamen } from "./PanelDictamen";
-import { PanelModal } from "@flit/ui/PanelModal";
-import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
+import { PanelAuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
 import { AccionesVehiculo } from "./AccionesVehiculo";
 import { AvisoSaneamientoEnCurso, ModalTipoTramite, saneamientoEnCurso } from "./BotonCrearTramite";
 import { CasillaTablero, mensajeSolicitudSaneamiento, seleccionDeFila, type ResultadoSanearVisible } from "./BarraSeleccionTablero";
@@ -51,7 +50,7 @@ import {
   type ProgresoOperacion,
 } from "@/lib/tablero/derivacion";
 import { DescargasLote } from "./DescargasLote";
-import { EstadoGlobal, EstimadoVsConsumido } from "./EstadoGlobal";
+import { EstimadoVsConsumido } from "./EstadoGlobal";
 import { AccionesBloqueLote } from "./AccionesBloqueLote";
 import { CabeceraLote } from "./CabeceraLote";
 import { GrillaLote } from "./GrillaLote";
@@ -412,9 +411,14 @@ export function TableroLote({
     }
   }
 
-  // HU #14562 AC49/AC57: el 404 (no existe o es de otro usuario con visibilidad PROPIOS) es la página 404 de la app, que no
-  // revela si el lote existe.
-  if (puedeVer && error instanceof ApiError && error.status === 404) notFound();
+  // El 404 (no existe o es de otra compañía) se queda en la pantalla: el mismo texto, sin decir si el lote existe.
+  if (puedeVer && error instanceof ApiError && error.status === 404) {
+    return (
+      <Vacio titulo="No disponible">
+        <p className="max-w-md text-sm text-muted-foreground">Este diagnóstico no está disponible.</p>
+      </Vacio>
+    );
+  }
 
   // HU #14577 AC12: cuántos de los que se van a crear tienen un saneamiento en curso (aviso de la confirmación masiva).
   const enCursoMasivo = (grilla?.vehiculos ?? []).filter((v) => seleccionadasDerivar.includes(v.id) && saneamientoEnCurso(v)).length;
@@ -457,13 +461,13 @@ export function TableroLote({
   } else {
     contenido = (
       <>
-        <section aria-label="Avance del lote" className={TARJETA_CLS}>
-          <div className="flex flex-col gap-4">
-            <EstadoGlobal grilla={grilla} sondeando={sondeando} />
-            <ContadorConsultas avance={avance} errorLectura={errorAvance} onReintentar={releerAvance} />
-          </div>
-        </section>
-        <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} columnasGrilla={grilla.columnas} />
+        <AvanceLoteFlotante
+          grilla={grilla}
+          sondeando={sondeando}
+          avance={avance}
+          errorLectura={errorAvance}
+          onReintentar={releerAvance}
+        />
         <MetricasLote grilla={grilla} filtro={filtro} onFiltro={setFiltro} />
         {reenviadas && <AvisoReenviadas ref={reenviadasRef}>{reenviadas}</AvisoReenviadas>}
         {aviso && (
@@ -501,24 +505,27 @@ export function TableroLote({
           </InlineAlert>
         )}
         <section aria-label="Grilla del lote" className={`${TARJETA_CLS} flex flex-col gap-4`}>
-          <AccionesBloqueLote
-            diagnosticoId={diagnosticoId}
-            haySeleccion={haySeleccion}
-            elegibles={elegibles.length}
-            seleccionadas={seleccionadas.length}
-            onSeleccionarTodas={() => setSeleccion(new Set(elegibles))}
-            onQuitar={() => setSeleccion(new Set())}
-            crear={hayDerivacion ? { cantidad: seleccionadasDerivar.length, enviando: encolando, onCrear: alCrearMasivo, error: errorMasivo } : undefined}
-            sanear={
-              haySaneamiento
-                ? { cantidad: seleccionadasSanear.length, enviando: sanearEnviando, onSanear: () => void sanearMasivo(), error: errorSanear, resultado: resultadoSanear }
-                : undefined
-            }
-            totalPegadas={grilla.total_pegadas ?? 0}
-            puedeReprocesar={puedeReprocesar}
-            onReintentado={(r) => alReintentar(r)}
-            onErrorReintento={alFallarReproceso}
-          />
+          <div className="flex flex-wrap items-start gap-3">
+            <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} columnasGrilla={grilla.columnas} />
+            <AccionesBloqueLote
+              diagnosticoId={diagnosticoId}
+              haySeleccion={haySeleccion}
+              elegibles={elegibles.length}
+              seleccionadas={seleccionadas.length}
+              onSeleccionarTodas={() => setSeleccion(new Set(elegibles))}
+              onQuitar={() => setSeleccion(new Set())}
+              crear={hayDerivacion ? { cantidad: seleccionadasDerivar.length, enviando: encolando, onCrear: alCrearMasivo, error: errorMasivo } : undefined}
+              sanear={
+                haySaneamiento
+                  ? { cantidad: seleccionadasSanear.length, enviando: sanearEnviando, onSanear: () => void sanearMasivo(), error: errorSanear, resultado: resultadoSanear }
+                  : undefined
+              }
+              totalPegadas={grilla.total_pegadas ?? 0}
+              puedeReprocesar={puedeReprocesar}
+              onReintentado={(r) => alReintentar(r)}
+              onErrorReintento={alFallarReproceso}
+            />
+          </div>
           <GrillaLote
             grilla={grilla}
             ahora={ahora}
@@ -582,17 +589,17 @@ export function TableroLote({
         />
       )}
       {auditoria && (
-        <PanelModal
-          abierto
+        <PanelAuditoriaDictamen
           onCerrar={() => {
             const { disparador } = auditoria;
             setAuditoria(null);
             if (disparador?.isConnected) disparador.focus();
           }}
           titulo={`Auditoría del dictamen · ${auditoria.vehiculo.placa || auditoria.vehiculo.vin || auditoria.vehiculo.identificador}`}
-        >
-          <AuditoriaDictamen diagnosticoId={diagnosticoId} vehiculoId={auditoria.vehiculo.id} empresa={sesion?.empresa.id ?? ""} />
-        </PanelModal>
+          diagnosticoId={diagnosticoId}
+          vehiculoId={auditoria.vehiculo.id}
+          empresa={sesion?.empresa.id ?? ""}
+        />
       )}
       {dictamen && (
         <PanelDictamen

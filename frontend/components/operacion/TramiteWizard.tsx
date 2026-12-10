@@ -151,8 +151,9 @@ import {
 } from '@/lib/tramites/plate-digit-preference';
 import { grupoPlacaPideDigito, resolverGrupoPlaca } from '@/lib/tramites/plate-format';
 import {
-  sanitizeVin,
-  validateVin,
+  sanitizeVinOSerie,
+  validateVinOSerie,
+  clasificarVinOSerie,
   sanitizePlate,
   validatePlate,
   sanitizeDocNumber,
@@ -191,6 +192,12 @@ import { estadoLabel, revocationRequestLabel } from '@/lib/tramites/estados';
 import { WizardCardHeader, WizardPair } from './wizard-atoms';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
 import { InlineAlert } from '@/components/atom/InlineAlert';
+import {
+  ForzarMatriculaModal,
+  esVehiculoYaMatriculado,
+  mensajeErrorForzar,
+  rutaTraspasoNuevo,
+} from './ForzarMatriculaModal';
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
 /**
@@ -254,6 +261,8 @@ type PendingConsulta = {
    */
   hardBlocked?: boolean;
   red?: boolean;
+  /** Paridad FLIT 1 — el Admin FLIT forzó la matrícula de un vehículo ya matriculado: viaja a la creación. */
+  forzarMatricula?: boolean;
 };
 
 /**
@@ -742,6 +751,16 @@ export function TramiteWizard(props: Props) {
     estado: string | null;
   } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Paridad FLIT 1 — «Vehículo ya matriculado» devuelto al crear el trámite (from-consulta) o al
+  // radicar (submit). Solo se llena si el backend marcó `canForce` (Admin FLIT); `origen` decide cómo
+  // se fuerza: repetir la creación con la marca, o POST /forzar-matricula y reintentar la radicación.
+  const router = useRouter();
+  const [forzarOuter, setForzarOuter] = useState<{
+    block: VehicleStateBlockInfo;
+    origen: 'consulta' | 'submit';
+  } | null>(null);
+  const [forzarOuterBusy, setForzarOuterBusy] = useState(false);
+  const [forzarOuterError, setForzarOuterError] = useState<string | null>(null);
   /**
    * Observación de code review (Bug #11614) — salida de emergencia. Bloquear el cambio de paso
    * cuando el guardado falla es correcto (desmontar el formulario perdería lo capturado, así que
@@ -1594,11 +1613,49 @@ export function TramiteWizard(props: Props) {
       });
       setSubmitting(false);
     } catch (err) {
+      const bloqueo = getVehicleStateBlock(err);
+      if (bloqueo && esVehiculoYaMatriculado(bloqueo)) {
+        setForzarOuterError(null);
+        setForzarOuter({ block: bloqueo, origen: 'submit' });
+        setSubmitting(false);
+        return;
+      }
       setSubmitError(
         mensajeRechazoMandatario(err) ??
           (err instanceof Error ? err.message : 'Error al enviar el trámite'),
       );
       setSubmitting(false);
+    }
+  };
+
+  // Paridad FLIT 1 — acciones del modal «Vehículo ya matriculado» del Admin FLIT (creación/radicación).
+  const handleForzarOuter = async () => {
+    if (!forzarOuter) return;
+    const { origen } = forzarOuter;
+    setForzarOuterBusy(true);
+    setForzarOuterError(null);
+    try {
+      if (origen === 'submit') {
+        if (!instanceId) return;
+        await tramitesClient.forzarMatricula(instanceId);
+        setForzarOuter(null);
+        await handleRadicarTramite();
+      } else {
+        setForzarOuter(null);
+        await handleContinue(true);
+      }
+    } catch (err) {
+      setForzarOuterError(mensajeErrorForzar(err));
+    } finally {
+      setForzarOuterBusy(false);
+    }
+  };
+  const handleIrATraspasoOuter = async () => {
+    setForzarOuterBusy(true);
+    try {
+      router.push(await rutaTraspasoNuevo());
+    } finally {
+      setForzarOuterBusy(false);
     }
   };
 
@@ -1703,7 +1760,7 @@ export function TramiteWizard(props: Props) {
   // "Guardar y continuar" para pasos con form embebido: valida + persiste (vía
   // ref), refresca el wizard y avanza solo si el paso quedó complete. Otros
   // pasos: navegación directa al siguiente.
-  const handleContinue = async () => {
+  const handleContinue = async (forzar = false) => {
     // CF-02 (HU #10883, AC4) — avance del paso 1 al paso 2 SIN trámite todavía: aquí y solo aquí
     // nace el registro, con el vehículo ya consultado. Si la creación falla no se avanza y no queda
     // nada persistido; el operador puede reintentar sobre la misma consulta.
@@ -1723,6 +1780,7 @@ export function TramiteWizard(props: Props) {
           previewToken: pendingConsulta.previewToken,
           // HU #11199 — la secretaría elegida en el paso 1 queda escrita con el trámite.
           transitOfficeId: pendingConsulta.transitOfficeId,
+          ...(pendingConsulta.forzarMatricula || forzar ? { forzarMatricula: true } : {}),
           // El tipo de servicio (casilla 18) ya no viaja aquí: se captura en el paso de requisitos,
           // contra el trámite ya creado. El backend lo sigue aceptando (opcional) por compatibilidad
           // con clientes anteriores; sin él simplemente no escribe `vehicle_service` al crear.
@@ -1773,9 +1831,15 @@ export function TramiteWizard(props: Props) {
         }
         onCreated?.(created.instance);
       } catch (err) {
-        setSubmitError(
-          err instanceof Error ? err.message : 'No se pudo crear el trámite. Reintenta.',
-        );
+        const bloqueo = getVehicleStateBlock(err);
+        if (bloqueo && esVehiculoYaMatriculado(bloqueo)) {
+          setForzarOuterError(null);
+          setForzarOuter({ block: bloqueo, origen: 'consulta' });
+        } else {
+          setSubmitError(
+            err instanceof Error ? err.message : 'No se pudo crear el trámite. Reintenta.',
+          );
+        }
       } finally {
         endContinuing();
       }
@@ -2218,6 +2282,20 @@ export function TramiteWizard(props: Props) {
         </div>
       )}
 
+      {forzarOuter && (
+        <ForzarMatriculaModal
+          block={forzarOuter.block}
+          busy={forzarOuterBusy}
+          error={forzarOuterError}
+          onForzar={() => void handleForzarOuter()}
+          onTraspaso={() => void handleIrATraspasoOuter()}
+          onCancel={() => {
+            setForzarOuter(null);
+            setSubmitError(vehicleStateBlockMessage(forzarOuter.block.vehicleStatus));
+          }}
+        />
+      )}
+
       {(wizardError || submitError || state.error) && (
         <InlineAlert tone="error">
           <p>{wizardError ?? submitError ?? state.error}</p>
@@ -2416,7 +2494,7 @@ export function TramiteWizard(props: Props) {
             )}
         </div>
 
-          <div className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 border-t px-2 pb-3 pt-4 sm:px-5">
+          <div className="flex shrink-0 flex-col-reverse gap-3 border-t px-2 pb-3 pt-4 max-sm:[&_button]:min-h-[1.5rem] max-sm:[&>button]:w-full sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:px-5">
             <button
               onClick={() => goToStep(Math.max(0, activeIndex - 1))}
               disabled={activeIndex === 0}
@@ -2430,11 +2508,11 @@ export function TramiteWizard(props: Props) {
 
             {/* PDF / prototipo: sin barra central «Estado del trámite» + Anular duplicado.
                 El estado vive en la franja de identidad; Anular queda solo junto a Continuar. */}
-            <div className="min-w-0" aria-hidden="true" />
+            <div className="hidden min-w-0 sm:block" aria-hidden="true" />
 
             {/* `gap-3` como el pie de la propuesta: sin él los botones quedaban pegados y se leían
                 como una sola pieza, con "Anular trámite" y el avance sin aire entre medias. */}
-            <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="flex flex-col gap-3 max-sm:[&>button]:w-full sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
             {/* Acción derecha del footer:
                 · Preparado o borrador con identidad OK / en borrador finalizado: la acción terminal
                   ("Finalizar y enviar trámite") ya NO vive aquí — se movió al cuerpo del paso de
@@ -2548,6 +2626,7 @@ export function TramiteWizard(props: Props) {
                   <button
                     type="button"
                     onClick={() => setConfirmCancel(true)}
+                    style={{ background: 'var(--di-surface-elevated)' }}
                     // HU #14482 — patrón de peligro de la propuesta (como BOTON_PELIGRO_CLS de
                     // comparendos): secundario con aro de alerta y texto de error, sin naranja sólido.
                     className={buttonClass({
@@ -3502,6 +3581,11 @@ function ConsultaStep({
   // subsanable (sin acción de continuar): el preflight no se persiste, así que el paso nunca
   // queda 'complete' y el avance del wizard permanece bloqueado (mismo mecanismo que AC1/#10882).
   const [vehicleStateBlock, setVehicleStateBlock] = useState<VehicleStateBlockInfo | null>(null);
+  // Paridad FLIT 1 — con `canForce` (solo Admin FLIT) el bloqueo se presenta como modal con salidas;
+  // al cancelar se cierra y queda el banner de bloqueo de siempre.
+  const [forzarModalOpen, setForzarModalOpen] = useState(false);
+  const [forzarBusy, setForzarBusy] = useState(false);
+  const [forzarError, setForzarError] = useState<string | null>(null);
   // field_values frescos de la instancia: rehidratan inputs y alimentan la
   // tarjeta "Datos del vehículo · RUNT" tras la consulta.
   const [fieldValues, setFieldValues] = useState<FieldValue[]>([]);
@@ -3905,7 +3989,9 @@ function ConsultaStep({
     ];
   };
 
-  const handleRun = async () => {
+  const handleRun = () => runConsulta(false);
+
+  const runConsulta = async (forzar: boolean, tokenBloqueo?: string | null) => {
     if (!instanceId && !deferred) return;
     const { tipoUi, tipoConsulta } = resolveOwnerDocTypesForConsulta();
     const items = buildItems(tipoConsulta);
@@ -3939,7 +4025,7 @@ function ConsultaStep({
     // Validación de formato antes de gastar una consulta al RUNT: dato del tipo equivocado, no un
     // bloqueo de negocio — se avisa en warning (ámbar), el gestor lo corrige y reintenta.
     const formatError = isVin
-      ? validateVin(vin.trim())
+      ? validateVinOSerie(vin.trim())
       : (validatePlate(plate.trim()) ?? validateDocNumber(ownerDocNumber.trim(), tipoUi));
     if (formatError) {
       setErrorTone('warning');
@@ -3949,6 +4035,7 @@ function ConsultaStep({
     setError(null);
     setDuplicateInstanceId(null);
     setVehicleStateBlock(null);
+    setForzarModalOpen(false);
     setPersisting(true);
     try {
       // CF-02 (HU #10879, AC3) — sin trámite creado la consulta va al preview desacoplado: mismos
@@ -3969,6 +4056,9 @@ function ConsultaStep({
           // handler — el binder no sabe leer "" como `Guid?` y devuelve un 400 con cuerpo vacío,
           // que en pantalla se veía como "Revisa los datos e inténtalo de nuevo".
           transitOfficeId: eligeSecretaria ? transitOfficeId || null : null,
+          ...(forzar ? { forzarMatricula: true } : {}),
+          // Reusa la consulta guardada del 422: sin esto el backend repite la consulta paga al RUNT.
+          ...(forzar && tokenBloqueo ? { previewToken: tokenBloqueo } : {}),
         });
         setPreviewSnapshot(result.preflight);
         setFieldValues(result.vehicleFields);
@@ -4000,11 +4090,15 @@ function ConsultaStep({
             previewChecks.some((c) => c.status === 'error') ||
             previewChecks.some((c) => c.key === 'vehiculo' && c.status === 'fail'),
           red: result.preflight?.overall === 'red',
+          ...(forzar ? { forzarMatricula: true } : {}),
         });
         return;
       }
 
       if (!instanceId) return;
+      // Paridad FLIT 1 — con trámite ya creado el Admin FLIT fuerza por el endpoint dedicado y se
+      // reintenta el preflight (la marca queda en el trámite).
+      if (forzar) await tramitesClient.forzarMatricula(instanceId);
       // UNA sola consulta a Verifik: 1) persistir identificador → 2) preflight,
       // que con la MISMA respuesta del RUNT compone el semáforo Y hidrata los
       // atributos del vehículo en field_values → 3) recargar la instancia para
@@ -4057,12 +4151,41 @@ function ConsultaStep({
         const stateBlock = getVehicleStateBlock(err);
         if (stateBlock) {
           setVehicleStateBlock(stateBlock);
+          setForzarModalOpen(esVehiculoYaMatriculado(stateBlock));
+          setForzarError(null);
         } else {
-          setError(err instanceof Error ? err.message : 'No se pudo consultar.');
+          setError(
+            forzar
+              ? mensajeErrorForzar(err)
+              : err instanceof Error
+                ? err.message
+                : 'No se pudo consultar.',
+          );
         }
       }
     } finally {
       setPersisting(false);
+    }
+  };
+
+  // Paridad FLIT 1 — acciones del modal «Vehículo ya matriculado» (solo Admin FLIT).
+  const handleForzarMatricula = async () => {
+    setForzarBusy(true);
+    setForzarError(null);
+    try {
+      await runConsulta(true, vehicleStateBlock?.previewToken ?? null);
+    } catch (err) {
+      setForzarError(mensajeErrorForzar(err));
+    } finally {
+      setForzarBusy(false);
+    }
+  };
+  const handleIrATraspaso = async () => {
+    setForzarBusy(true);
+    try {
+      router.push(await rutaTraspasoNuevo());
+    } finally {
+      setForzarBusy(false);
     }
   };
 
@@ -4726,28 +4849,42 @@ function ConsultaStep({
         </p>
 
         {isVin ? (
-        <div className="mt-4 flex flex-wrap items-end gap-4">
+        <div className="mt-4">
+          <label htmlFor="consulta-vin" className={WIZARD_LABEL}>
+            Número VIN
+          </label>
+          {/* Campo y botón en su propia fila (items-center): el aviso de serie va DEBAJO de la
+              fila, así no empuja el botón «Consultar RUNT» fuera de la línea del campo. */}
+          <div className="mt-1 flex flex-wrap items-center gap-4">
             <div className="min-w-0 max-w-md flex-1">
-              <label htmlFor="consulta-vin" className={WIZARD_LABEL}>
-                Número VIN
-              </label>
               <input
                 id="consulta-vin"
                 type="text"
                 value={vin}
                 onChange={(e) => {
-                  setVin(sanitizeVin(e.target.value));
+                  setVin(sanitizeVinOSerie(e.target.value));
                   invalidatePreview();
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void handleRun();
                 }}
                 disabled={readOnly}
-                className={`mt-1 ${inputClass} disabled:opacity-60`}
+                aria-describedby={clasificarVinOSerie(vin.trim()) === 'serie' ? 'consulta-vin-serie-aviso' : undefined}
+                className={`${inputClass} disabled:opacity-60`}
                 placeholder="Ej. LZWCDAGA4SC802801"
               />
             </div>
-          {!readOnly && consultButton}
+            {!readOnly && consultButton}
+          </div>
+          {clasificarVinOSerie(vin.trim()) === 'serie' && (
+            <p
+              id="consulta-vin-serie-aviso"
+              data-testid="consulta-vin-serie-aviso"
+              className="mt-1 text-xs leading-tight opacity-70"
+            >
+              Se consultará como número de serie.
+            </p>
+          )}
         </div>
         ) : (
           /* Traspaso — Placa | Tipo doc | Nº documento | Consultar RUNT.
@@ -4936,10 +5073,20 @@ function ConsultaStep({
           ACTIVO (AC1), ya hay una matrícula APROBADA en FLIT para el mismo VIN (AC1), o el RUNT no
           respondió el estado (AC2, "RUNT sin dato"). 422 VEHICLE_STATE_INVALID_FOR_TYPE del preflight
           (CF-03, HU #10877). Sin acción de continuar: no es subsanable. */}
-      {vehicleStateBlock && (
+      {vehicleStateBlock && !forzarModalOpen && (
         <InlineAlert tone="error">
           {vehicleStateBlockMessage(vehicleStateBlock.vehicleStatus)}
         </InlineAlert>
+      )}
+      {vehicleStateBlock && forzarModalOpen && (
+        <ForzarMatriculaModal
+          block={vehicleStateBlock}
+          busy={forzarBusy}
+          error={forzarError}
+          onForzar={() => void handleForzarMatricula()}
+          onTraspaso={() => void handleIrATraspaso()}
+          onCancel={() => setForzarModalOpen(false)}
+        />
       )}
 
       {/* Datos consolidados del vehículo. Solo traspaso: es el asistente de la propuesta que los
@@ -4962,7 +5109,7 @@ function ConsultaStep({
             checked={pazSalvoConfirmado}
             onChange={(e) => void handlePazSalvo(e.target.checked)}
             disabled={readOnly || pazSalvoSaving}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-flit-brand disabled:opacity-60"
+            className="mt-0.5 h-4 w-4 max-lg:h-6 max-lg:w-6 shrink-0 accent-flit-brand disabled:opacity-60"
           />
           <span className="text-xs">
             <span className="font-semibold">Confirmo paz y salvo de impuesto vehicular</span>

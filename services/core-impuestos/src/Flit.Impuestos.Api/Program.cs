@@ -79,6 +79,9 @@ public static class Program
         // M09: solicitud de liquidación (RUNT por core-consultas, crédito 2/6, consumidor de impuestos.liquidaciones y reconciliador).
         builder.Services.AddEjecucionImpuestos(builder.Configuration);
         builder.Services.AddLiquidacionesImpuestos();
+        // Feature B: generador de los PDF de tracking (liquidaciones y back-office), sin estado; TryAdd para que una prueba lo reemplace.
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<
+            Infraestructura.Pdf.IDocumentoPdfGenerador, Infraestructura.Pdf.DocumentoPdfGenerador>(builder.Services);
         // IMP-3 / M-1: IP real del cliente detrás del proxy de confianza para el límite por IP del webhook.
         builder.Services.AddProxiesConfiables(builder.Configuration);
         builder.Services.AddLimitesSolicitudes(builder.Configuration);

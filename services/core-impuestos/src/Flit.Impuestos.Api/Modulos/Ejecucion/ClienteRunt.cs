@@ -8,8 +8,9 @@ namespace Flit.Impuestos.Api.Modulos.Ejecucion;
 /// Lo que la liquidación necesita del RUNT (plan §2.2, D-ENTRADA): el propietario (tipo y número de documento ya en el código del
 /// API: <c>CC</c>, <c>NIT</c>, <c>CE</c>, <c>PA</c>, <c>TI</c> o <c>CD</c>), el vehículo, el organismo de tránsito y el contacto y la
 /// dirección del propietario, y el tipo de servicio del vehículo (<see cref="TipoServicio"/>, tal cual lo da el RUNT: Particular,
-/// Público u Oficial; R3). Solo vive en memoria mientras se arma la solicitud: la dirección, el correo y el teléfono no se guardan
-/// (DA-7, Ley 1581). <see cref="ToString"/> no imprime ningún dato.
+/// Público u Oficial; R3). Se guarda completo y cifrado solo dentro de la consulta del RUNT (<c>impuestos.consultas_runt</c>,
+/// ADR-0098, que enmienda DA-7) para reutilizarlo el mismo día en Colombia; nunca sale en DTOs, reportes, exportes ni logs (Ley 1581).
+/// <see cref="ToString"/> no imprime ningún dato.
 /// </summary>
 public sealed record DatosRunt(
     string? TipoDocumento,

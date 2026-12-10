@@ -110,7 +110,7 @@ describe("HU #12197 — AC1: color por token, no por literal", () => {
     expect(CODIGO).toMatch(/<ModuleTitle/);
     expect(CODIGO).not.toMatch(/<h1/);
     // Cáscara canónica de módulo (idéntica a Auditoría / LOG QX / Reportes).
-    expect(CODIGO).toMatch(/app-bg[^"]*px-6 pt-6 pb-10/);
+    expect(CODIGO).toMatch(/app-bg[^"]*lg:px-6 pt-6 pb-10/);
   });
 });
 
@@ -226,6 +226,14 @@ describe("HU #12197 — AC6: foco visible y navegación por teclado", () => {
       name: "Ver detalle del trámite RAD-0001",
     });
     screen.getByRole("button", { name: /consultar/i }).focus();
+    // Orden real de tabulación: «Consultar» → «Descargar PDF» → región con scroll de la tabla → acción de la fila.
+    // Feature B (PDF de tracking): «Descargar PDF» va en la fila del formulario, tras «Consultar».
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /descargar pdf/i }));
+    // HU #14695 (axe scrollable-region-focusable, WCAG 2.1.1): la región con scroll de DataTable es parada de Tab
+    // (`tabIndex={0}` en packages/ui/src/DataTable.tsx) para desplazarla con las flechas. Es correcta, no un fallo.
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: /historial de trámites de la placa/i }));
     await user.tab();
     expect(document.activeElement).toBe(detalle);
   });

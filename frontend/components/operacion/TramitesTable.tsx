@@ -23,6 +23,7 @@ import { useMostrarLoteDescarga } from '@/components/shared/LoteDescargaTracker'
 import type { LoteConsolidados, TipoDocumentoLote } from '@/lib/api/types-consolidado-lotes';
 import { consolidadoLotesClient } from '@/lib/api/consolidado-lotes-client';
 import { usePermissions } from '@/hooks/usePermissions';
+import { ENVIO_OT_MASIVO_PERMISSION, ENVIO_OT_MASIVO_RUTA } from '@/lib/tramites/envio-ot-masivo/permisos';
 import { useFamilyAccess } from '@/hooks/useFamilyAccess';
 import {
   ETIQUETA_CLIENTE_HIJO,
@@ -108,6 +109,7 @@ import {
 } from '@/lib/tramites/tramites-row-labels';
 import { useUiPreferences } from '@/hooks/useUiPreferences';
 import { useNetworkScope } from '@/hooks/useNetworkScope';
+import { useEsMovil } from '@/hooks/useEsMovil';
 import { useDocumentosRed } from '@/hooks/useDocumentosRed';
 import { NetworkScopeSelector } from './NetworkScopeSelector';
 import { useNavigableModules } from '@/hooks/useNavigableModules';
@@ -119,6 +121,7 @@ import {
   TABLA_HEADER_FG,
   TABLA_ROW_HOVER_CLS,
   TABLA_TARJETA_CLS,
+  TABLA_TARJETA_640_CLS,
 } from '@/components/atom/table-styles';
 import { PageNav } from '@/components/atom/PageNav';
 import { TAMANOS_DE_PAGINA, useTamanoDePagina } from '@/components/atom/usePaginacion';
@@ -368,6 +371,11 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   // HU #13665 — Ver / Crear por familia: pestañas visibles y botón «Nuevo trámite».
   const familyAccess = useFamilyAccess();
   const puedeCrearAlguna = familyAccess.creatable.length > 0;
+  // HU #14910 — acción «Cambio masivo a entregado» (slug propio del claim `permissions`).
+  // El SuperAdmin pasa por bypass en el backend y su JWT no trae el slug (AC9).
+  const permisosCambioMasivo = usePermissions();
+  const puedeCambioMasivo =
+    permisosCambioMasivo.isSuperAdmin || permisosCambioMasivo.permissions.includes(ENVIO_OT_MASIVO_PERMISSION);
   const [items, setItems] = useState<InstanceSummary[]>([]);
   /** Conteo por estado del UNIVERSO filtrado — lo sirve el backend, no se deriva de `items`. */
   const [estadoCounts, setEstadoCounts] = useState<Record<string, number>>({});
@@ -1462,6 +1470,9 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     void load();
   };
 
+  // Épica #14416 — un solo «Nuevo trámite» según el ancho: cabecera fuera de celular, debajo de los contadores en celular.
+  const esMovil = useEsMovil();
+
   return (
     // Sin tarjeta blanca envolvente: en el diseño la pantalla es una pila de bloques sobre el
     // fondo azul claro (título en tarjeta, KPIs en tarjeta, tabs desnudos, filas como tarjetas).
@@ -1471,7 +1482,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
         title="Gestión Integral de trámites"
         subtitle="Administra, monitorea y radica tus trámites ante organismos de tránsito en tiempo real."
         action={
-          puedeCrearAlguna ? (
+          puedeCrearAlguna && !esMovil ? (
             <button
               type="button"
               onClick={() => onNewTramite?.()}
@@ -1598,7 +1609,21 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                 </button>
               }
               bulkUploadAction={
-                onBulkUpload && puedeCrearAlguna ? (
+                <>
+                  {/* HU #14910 — «Cambio masivo a entregado»: solo con el permiso del slug masivo. */}
+                  {puedeCambioMasivo ? (
+                    <button
+                      type="button"
+                      onClick={() => router.push(ENVIO_OT_MASIVO_RUTA)}
+                      aria-label="Cambio masivo de trámites asignados a entregado"
+                      className={controlCls(false)}
+                      data-testid="tramites-cambio-masivo-entregado"
+                    >
+                      <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
+                      Cambio masivo a entregado
+                    </button>
+                  ) : null}
+                {onBulkUpload && puedeCrearAlguna ? (
                   <button
                     type="button"
                     onClick={() => onBulkUpload()}
@@ -1615,7 +1640,8 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                     <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
                     Carga masiva
                   </button>
-                ) : null
+                ) : null}
+                </>
               }
               // HU #12578 (Feature #12565, AC2) — el botón "Revocatorias" que abría la vista dedicada
               // se retira del toolbar: el filtro "Revocado" del EstadoFunnel ya cubre ese caso de uso
@@ -1657,6 +1683,26 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
             </div>
           ) : null}
         </div>
+
+        {/* Épica #14416 — celular: «Nuevo trámite» pasa debajo de los contadores, a lo ancho. Fuera de celular
+            va en la cabecera (ModuleTitle). Misma acción y mismo bloqueo. */}
+        {puedeCrearAlguna && esMovil ? (
+          <div>
+            <button
+              type="button"
+              onClick={() => onNewTramite?.()}
+              disabled={blockNew.matricula && blockNew.traspaso}
+              title={
+                blockNew.matricula && blockNew.traspaso
+                  ? 'La compañía tiene bloqueada la creación de trámites.'
+                  : undefined
+              }
+              className={buttonClass({ variant: 'primary', size: 'md', className: 'w-full justify-center' })}
+            >
+              <span>Nuevo trámite</span>
+            </button>
+          </div>
+        ) : null}
 
         {hayCambios && !loading ? <AvisoHayCambios onActualizar={() => void load()} /> : null}
 
@@ -1887,7 +1933,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
               <label className="flex cursor-pointer items-center gap-2 text-sm">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 accent-flit-brand"
+                  className="h-4 w-4 max-lg:h-6 max-lg:w-6 accent-flit-brand"
                   checked={soatPagado}
                   onChange={(e) => setSoatPagado(e.target.checked)}
                   disabled={processActing || !!processWarning}
@@ -2540,11 +2586,11 @@ function TableBody({
     // Scroll normal de página: la tabla crece con su contenido y solo scrollea en horizontal
     // cuando las columnas visibles no caben a lo ancho. La píldora de conteo que iba aquí se
     // fundió con "Mostrando X de Y" de `PageNav` — un solo lugar para el recuento.
-    <div className={`flex flex-col ${TABLA_TARJETA_CLS}`}>
+    <div className={`flex flex-col ${TABLA_TARJETA_640_CLS} min-[641px]:max-[1023px]:rounded-none min-[641px]:max-[1023px]:border-0 min-[641px]:max-[1023px]:bg-transparent min-[641px]:max-[1023px]:p-0 min-[641px]:max-[1023px]:shadow-none`}>
       <div className="overflow-x-auto">
         <table
           aria-label="Trámites en curso"
-          className="di-tabla-tarjetas"
+          className="di-tabla-tarjetas di-tabla-tarjetas--tableta"
           style={{
             // `width: 100%` + `minWidth`: la tabla ocupa SIEMPRE el ancho del contenedor y los
             // porcentajes del `<colgroup>` reparten ese ancho entre las columnas visibles. Sin el
@@ -2774,7 +2820,7 @@ function ActorCell({
           ? `Ocultar los propietarios de ${rotulo}`
           : `Ver los ${copropietarios.length} propietarios de ${rotulo} y su firma`
       }
-      className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-flit-brand/40 px-2 py-0.5 text-[11px] font-semibold text-flit-brand transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-white/90"
+      className="mt-0.5 inline-flex min-h-[1.5rem] items-center gap-1 rounded-full border border-flit-brand/40 px-2 py-0.5 text-[11px] font-semibold text-flit-brand transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-white/90"
     >
       <Icono nombre="abajo" className={`h-3 w-3 transition-transform ${desplegado ? 'rotate-180' : ''}`} />
       {desplegado ? 'Ocultar' : `+${copropietarios.length - 1} propietario${copropietarios.length > 2 ? 's' : ''}`}
@@ -3207,7 +3253,7 @@ function TramiteRow({
                 : `Marcar como prioritario el trámite ${item.referenceNumber}`
             }
             title={item.prioritario ? 'Prioritario — clic para quitar' : 'Marcar como prioritario'}
-            className="shrink-0 rounded-md p-0.5 transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+            className="inline-flex min-h-[1.5rem] min-w-[1.5rem] shrink-0 items-center justify-center rounded-md p-0.5 transition hover:bg-flit-brand/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
           >
             <Icono nombre="medalla" className="h-4 w-4" style={
                 item.prioritario
@@ -3229,7 +3275,7 @@ function TramiteRow({
             aria-label={`Abrir trámite ${item.referenceNumber}`}
             // Propuesta: «Abrir» como enlace. El radicado es el control que abre el trámite, así que
             // lleva el azul de acción con subrayado al pasar.
-            className="min-w-0 truncate font-mono font-semibold text-[color:var(--di-action)] underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
+            className="min-h-[1.5rem] min-w-0 truncate align-middle font-mono font-semibold text-[color:var(--di-action)] underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-2"
           >
             {item.referenceNumber}
           </button>
@@ -3462,7 +3508,7 @@ function TramiteRow({
               aria-haspopup="dialog"
               aria-label={`Ver detalle de rechazo / subsanación de ${item.referenceNumber}`}
               title="Ver motivo del OT y subsanación"
-              className="rounded-md p-0.5 transition hover:bg-[var(--badge-danger-bg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
+              className="inline-flex min-h-[1.5rem] min-w-[1.5rem] items-center justify-center rounded-md p-0.5 transition hover:bg-[var(--badge-danger-bg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
             >
               <Icono nombre="alerta" className="h-3.5 w-3.5" style={{ color: iconColor }} />
             </button>

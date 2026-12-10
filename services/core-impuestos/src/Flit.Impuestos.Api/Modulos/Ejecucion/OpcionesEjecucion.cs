@@ -14,8 +14,8 @@ namespace Flit.Impuestos.Api.Modulos.Ejecucion;
 ///   <item>Reintentos del RUNT transitorio y del <c>rate_limited</c>: <see cref="EsperasReintento"/> (30 s, 2 min, 10 min) por
 ///   número de intento; el máximo de intentos es el del dominio (<c>TransicionesItem.MaximoIntentos</c>).</item>
 ///   <item>«No salió» (el POST no llegó al API): nuevo intento a los <see cref="EsperaNoSalio"/> (30 s), sin contar como intento.</item>
-///   <item>Freno global: <see cref="TasaPorSegundo"/> POST por segundo y una pausa de <see cref="Pausa"/> tras
-///   <see cref="TransitoriosParaPausa"/> fallos transitorios seguidos.</item>
+///   <item>Freno global: ráfaga de <see cref="Rafaga"/> POST juntos y luego <see cref="TasaPorSegundo"/> por segundo, y una pausa de
+///   <see cref="Pausa"/> tras <see cref="TransitoriosParaPausa"/> fallos transitorios seguidos.</item>
 ///   <item>El primer GET de respaldo tras el 202 sale del calendario de la conciliación (M10, <c>OpcionesConciliacion</c>).</item>
 ///   <item><see cref="Reconciliador"/>: cada cuánto se revisan los reintentos vencidos, los mensajes perdidos y el crédito.</item>
 ///   <item><see cref="PlazoRunt"/>: plazo del rpc del RUNT.</item>
@@ -39,7 +39,24 @@ public sealed class OpcionesEjecucion
 
     public TimeSpan EsperaNoSalio { get; set; } = TimeSpan.FromSeconds(30);
 
-    public double TasaPorSegundo { get; set; } = 2;
+    /// <summary>POST que pueden salir juntos antes de esperar la reposición de <see cref="TasaPorSegundo"/>.</summary>
+    public int Rafaga { get; set; } = 8;
+
+    /// <summary>Placas en el scraper a la vez, de departamentos distintos.</summary>
+    public int CupoEnvio { get; set; } = 8;
+
+    /// <summary>
+    /// Placas de un mismo departamento en el scraper a la vez (<c>ENVIANDO</c>, <c>ENVIADO</c> o <c>INCIERTO</c>), salvo excepción en
+    /// <see cref="PorDepartamento"/>.
+    /// </summary>
+    public int MaxPorDepartamento { get; set; } = SeleccionCupoDepartamento.MaximoPorDepartamentoPorDefecto;
+
+    /// <summary>
+    /// Excepciones al tope por departamento; clave = código DANE de 2 dígitos (<c>Impuestos__Ejecucion__PorDepartamento__11=4</c>).
+    /// </summary>
+    public Dictionary<string, int> PorDepartamento { get; set; } = new(StringComparer.Ordinal);
+
+    public double TasaPorSegundo { get; set; } = 8;
 
     public int TransitoriosParaPausa { get; set; } = 5;
 
@@ -48,6 +65,19 @@ public sealed class OpcionesEjecucion
     public TimeSpan PlazoRunt { get; set; } = TimeSpan.FromSeconds(30);
 
     public OpcionesReconciliador Reconciliador { get; set; } = new();
+
+    /// <summary>Tope de <paramref name="departamento"/>: su excepción o <see cref="MaxPorDepartamento"/>, entre 1 y <see cref="CupoEnvio"/>.</summary>
+    public int TopePara(string departamento) =>
+        SeleccionCupoDepartamento.Tope(departamento, MaxPorDepartamento, PorDepartamento, CupoEnvio);
+
+    /// <summary>Excepciones ya acotadas, en JSON (<c>{"11":4}</c>), para filtrar candidatas en SQL.</summary>
+    internal string TopesJson()
+    {
+        var topes = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var departamento in PorDepartamento.Keys)
+            topes[departamento.Trim()] = TopePara(departamento);
+        return System.Text.Json.JsonSerializer.Serialize(topes);
+    }
 
     /// <summary>Espera antes del reintento número <paramref name="intento"/> (1 en adelante); desde el último, la última espera.</summary>
     public TimeSpan EsperaReintento(int intento)
@@ -107,6 +137,8 @@ public static class EjecucionImpuestosExtensions
         services.AddSingleton<GeneradorTokenAviso>();
         services.AddSingleton<FrenoGlobal>();
         services.AddScoped<DespachadorCredito>();
+        services.AddScoped<DespachadorEnvio>();
+        services.AddScoped<RepositorioConsultasRunt>();
         services.AddScoped<CredencialRechazadaEnUso>();
         services.AddSingleton<ReconciliadorEjecucion>();
         if (opciones.Reconciliador.Activo)

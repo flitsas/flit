@@ -6,6 +6,7 @@
 //   POST …/portal-tarifas   { tipoTramiteId, valores:[{concepto,valorCop}], vigenteDesde }
 // El `ot_admin` trabaja con el organismo de su token y no envía `transitOfficeId`; el SuperAdmin lo envía siempre.
 import { apiFetch } from "./client";
+import { obtenerArchivo } from "./download";
 import type { NuevasTarifas, TarifaPn, TarifasFiltro } from "./admin-pn-tarifas";
 
 export const OT_PORTAL_TARIFAS_BASE = "/api/v1/admin/ot/portal-tarifas";
@@ -47,6 +48,17 @@ export function fetchHistorialTarifaOt(
   return apiFetch<TarifaOt[]>(`${OT_PORTAL_TARIFAS_BASE}/${id}/historial`, {
     query: q(scope),
     signal,
+  });
+}
+
+/**
+ * Feature B (oleada 2) — PDF del historial de una tarifa del OT. `GET .../portal-tarifas/{id}/historial/pdf`, con el
+ * mismo `transitOfficeId` que la pantalla (solo cuando entra un SuperAdmin).
+ */
+export function descargarHistorialTarifaOtPdf(id: string, scope?: OtTarifasScope): Promise<{ blob: Blob; filename: string }> {
+  return obtenerArchivo(`${OT_PORTAL_TARIFAS_BASE}/${encodeURIComponent(id)}/historial/pdf`, {
+    query: q(scope),
+    fallbackFilename: `historial-tarifa-${id}.pdf`,
   });
 }
 

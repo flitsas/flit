@@ -96,7 +96,7 @@ export const DIAGNOSTICO_REPORTES_ARTICLES: ManualArticle[] = [
         title: "4. Cambiar el periodo",
         paragraphs: [
           "Por defecto el Dashboard muestra los últimos 30 días, con hoy incluido. Cambia «Desde» y «Hasta» y el resumen se actualiza solo, sin botón de aplicar. Las fechas son días completos en hora de Colombia. El periodo queda en la dirección de la página: puedes compartir el enlace o guardarlo.",
-          "Si el rango es inválido, el campo «Hasta» lo marca y no se pide nada: «El rango no puede superar un año», «La fecha final no puede ser posterior a hoy» o «La fecha final no puede ser anterior a la inicial».",
+          "Si el rango es inválido, el campo «Hasta» lo marca y no se pide nada: «El rango no puede superar 366 días», «La fecha final no puede ser posterior a hoy» o «La fecha final no puede ser anterior a la inicial».",
         ],
       },
       {

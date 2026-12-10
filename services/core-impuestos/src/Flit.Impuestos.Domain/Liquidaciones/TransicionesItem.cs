@@ -18,6 +18,12 @@ public abstract record EventoItem
     /// <summary>El RUNT reporta el vehículo como de servicio público (<see cref="ServicioVehiculo.EsPublico"/>): no paga impuesto.</summary>
     public sealed record ServicioPublico : EventoItem;
 
+    /// <summary>
+    /// El RUNT respondió completo pero el departamento ya tiene su tope de placas en el scraper (o el cupo total está lleno): el
+    /// ítem espera cupo en <c>PENDIENTE</c> con sus datos guardados (ADR-0098).
+    /// </summary>
+    public sealed record SinCupoDepartamento : EventoItem;
+
     /// <summary>El RUNT falló de forma transitoria.</summary>
     public sealed record RuntTransitorio : EventoItem;
 
@@ -140,6 +146,7 @@ public static class TransicionesItem
             (EstadoItem.ConsultandoRunt, EventoItem.RuntDatoFaltante f) => Hacia(actual, EstadoItem.DatosIncompletos) with { CampoFaltante = f.Campo },
             (EstadoItem.ConsultandoRunt, EventoItem.DepartamentoFueraDeContrato) => Hacia(actual, EstadoItem.DepartamentoNoHabilitado),
             (EstadoItem.ConsultandoRunt, EventoItem.RuntTransitorio) => RuntTransitorio(actual),
+            (EstadoItem.ConsultandoRunt, EventoItem.SinCupoDepartamento) => Hacia(actual, EstadoItem.Pendiente),
             (EstadoItem.ConsultandoRunt, EventoItem.ServicioPublico) => Hacia(actual, EstadoItem.NoAplica) with { ErrorCodigo = CodigoServicioPublico },
             (EstadoItem.ConsultandoRunt, EventoItem.RuntPlacaNoEncontrada) => ErrorCon(actual, CodigoRuntPlacaNoEncontrada, ClaseError.CorregirDatos),
             (EstadoItem.ReintentoProgramado, EventoItem.VenceReintento) => Hacia(actual, EstadoItem.Pendiente),

@@ -186,7 +186,7 @@ function DocumentsCatalog() {
   };
 
   return (
-    <div className="flex flex-col gap-4 px-6 pt-6 pb-10">
+    <div className="flex min-h-screen flex-col gap-4 px-4 pt-6 pb-10 lg:px-6">
       <button type="button" onClick={() => router.push("/")} className={ADMIN_BACK_LINK_CLS}>
         <Icono nombre="izquierda" className="h-3.5 w-3.5" /> Volver al inicio
       </button>
@@ -195,7 +195,7 @@ function DocumentsCatalog() {
         title="Gestión documental"
         subtitle="Administra el catálogo de documentos y la configuración documental por trámite."
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex max-w-full flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => router.push("/admin/documents/procedures")}

@@ -34,6 +34,8 @@ import { ModuleTitle } from "./ModuleTitle";
 import { TramiteDetalleModal } from "@/components/operacion/TramiteDetalleModal";
 import { TRAMITES_INPUT_CLS } from "@/components/operacion/tramites-control-styles";
 import { tramitesClient } from "@/lib/api/tramites-client";
+import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import type { InstanceSummary } from "@/lib/api/types/procedure-runtime";
 import { estadoLabel } from "@/lib/tramites/estados";
 
@@ -268,7 +270,7 @@ export function HistorialPlaca({
     // respiro px-6/pt-6/pb-10 y tinta de marca. Antes era `p-4` sin `app-bg`, que dejaba el
     // módulo con menos aire y sin el fondo azul claro del prototipo.
     <div
-      className="app-bg flex flex-col gap-4 px-6 pt-6 pb-10 text-foreground"
+      className="app-bg flex flex-col gap-4 px-4 lg:px-6 pt-6 pb-10 text-foreground"
       data-testid="historial-placa-module"
     >
       {/* El título de una pantalla interna va SIEMPRE en tarjeta blanca (prototipo FLIT +
@@ -310,6 +312,25 @@ export function HistorialPlaca({
           <Icono nombre="buscar" className="h-3.5 w-3.5" />
           Consultar
         </button>
+        {/* Feature B — el PDF trae TODOS los trámites de la placa (la tabla pagina); también con la placa sin trámites (el
+            PDF lo dice), no con la consulta fallida. Va en ESTA fila, con el aviso a su izquierda: no añade una fila sobre
+            la tabla (que queda donde estaba) y el aviso no la mueve. En móvil la celda baja a su propia línea, el aviso va
+            debajo del botón y se reserva su alto. Desde `sm` la celda tiene YA el ancho del aviso (botón + 18rem): que parta
+            línea o no lo decide el ancho de la pantalla, nunca la aparición del aviso. */}
+        {(phase === "ready" || phase === "empty") && appliedPlaca ? (
+          <div className={CELDA_BOTON_PDF_AL_LADO_CLS}>
+            <BotonDescargarPdf
+              aviso="izquierda"
+              objeto="del historial de la placa"
+              ariaLabel={`Descargar PDF del historial de la placa ${appliedPlaca}`}
+              onDescargar={async () => {
+                const { blob, filename } = await tramitesClient.downloadPlateHistoryPdf(appliedPlaca);
+                guardarBlob(blob, filename);
+                return filename;
+              }}
+            />
+          </div>
+        ) : null}
       </form>
 
       <p role="status" aria-live="polite" className="sr-only" data-testid="historial-placa-anuncio">

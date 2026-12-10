@@ -39,7 +39,8 @@ public sealed record ResultadoImpuesto(
     string? PeriodoCertificacion = null,
     string? FechaConsultaProveedor = null,
     bool DatoParcial = false,
-    IReadOnlyList<AdvertenciaResultadoImpuesto>? Advertencias = null)
+    IReadOnlyList<AdvertenciaResultadoImpuesto>? Advertencias = null,
+    string? PazYSalvoArchivoId = null)
 {
     /// <summary>
     /// Lee el monto, las vigencias y los opcionales. <c>monto_total</c> solo si <c>monto_informado</c>; un negativo es sin dato.
@@ -73,7 +74,8 @@ public sealed record ResultadoImpuesto(
             respuesta.HasPeriodoCertificacion ? Texto(respuesta.PeriodoCertificacion) : null,
             respuesta.HasFechaConsultaProveedor ? Texto(respuesta.FechaConsultaProveedor) : null,
             respuesta.DatoParcial,
-            LeerAdvertencias(respuesta));
+            LeerAdvertencias(respuesta),
+            respuesta.HasPazYSalvoArchivoId ? Texto(respuesta.PazYSalvoArchivoId) : null);
     }
 
     private static List<AdvertenciaResultadoImpuesto>? LeerAdvertencias(ConsultarImpuestoVehicularResponse respuesta)

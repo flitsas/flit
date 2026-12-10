@@ -129,6 +129,11 @@ public static class Program
         builder.Services.AddFlitConsumer<ConsultasDb, Bus.ConsumidorTrabajosImpuestoExpress, Bus.TrabajoConsultaDiagnostico>(
             builder.Configuration, Bus.TrabajoConsultaDiagnostico.ColaImpuestoExpress, ServicioSettings.Codigo, [Bus.TrabajoConsultaDiagnostico.PatronImpuesto(esExpress: true)],
             o => consumidores.ImpuestoExpress.Aplicar(o, consumidores.ProductoresPermitidos));
+        // Enmienda Q-RUNT (ADR-0075): el RUNT de vehículo de los lotes en su cola, para que el limitador de Intempo no retenga los
+        // espacios del Lote. El consumidor Lote sigue atendiendo los RUNT que quedaron en consultas.diagnostico.
+        builder.Services.AddFlitConsumer<ConsultasDb, Bus.ConsumidorTrabajosRunt, Bus.TrabajoConsultaDiagnostico>(
+            builder.Configuration, Bus.TrabajoConsultaDiagnostico.ColaRunt, ServicioSettings.Codigo, [Bus.TrabajoConsultaDiagnostico.PatronRunt()],
+            o => consumidores.Runt.Aplicar(o, consumidores.ProductoresPermitidos));
 
         // HU #13520: fuentes de Gestión de Comparendos (separadas de ConsultarMultas). Verifik SIMIT con las mismas
         // credenciales de Trámites; el simulado solo en DEV (Development o Consultations:ComparendosSimulados=true).
@@ -162,7 +167,7 @@ public static class Program
         // (FailedPrecondition con el nombre de la variable) y el servicio arranca igual.
         var intempo = RuntIntempo.IntempoOpciones.Desde(builder.Configuration);
         builder.Services.AddHttpClient(RuntIntempo.ProveedorRuntIntempo.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(intempo.TimeoutSegundos));
-        // HU #14752 (D5 = a): tope hacia Intempo por instancia (4 concurrentes y 4 por segundo por defecto), para el bus y el gRPC.
+        // HU #14752 (D5 = a): tope hacia Intempo por instancia (1 concurrente y 4 por segundo por defecto), para el bus y el gRPC.
         builder.Services.AddSingleton(sp => new RuntIntempo.LimitadorIntempo(intempo));
         builder.Services.AddSingleton(sp => new RuntIntempo.ProveedorRuntIntempo(sp.GetRequiredService<IHttpClientFactory>(), intempo,
             sp.GetRequiredService<RuntIntempo.LimitadorIntempo>(), sp.GetRequiredService<TimeProvider>(),

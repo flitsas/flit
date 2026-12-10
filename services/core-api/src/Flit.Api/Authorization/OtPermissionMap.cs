@@ -23,7 +23,7 @@ public static partial class OtPermissionMap
     /// <summary>Firma normalizada (<c>VERBO /ruta</c>, ver <see cref="Signature"/>) → slug.</summary>
     public static IReadOnlyDictionary<string, string> BySignature { get; } = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        // ot.tramites.manage (29)
+        // ot.tramites.manage (30)
         ["GET /api/v1/admin/ot/client-procedures"] = Tramites,
         ["GET /api/v1/admin/ot/client-procedures/fields"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/search"] = Tramites,
@@ -31,6 +31,8 @@ public static partial class OtPermissionMap
         ["GET /api/v1/admin/ot/client-procedures/counters"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/counters"] = Tramites,
         ["GET /api/v1/admin/ot/client-procedures/{id}"] = Tramites,
+        // Épica #14781: PDF del tracking del trámite. Lee lo mismo que el detalle, así que exige el mismo slug.
+        ["GET /api/v1/admin/ot/client-procedures/{id}/tracking/pdf"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/approve"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/reject"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/revocation-requests/approve"] = Tramites,
