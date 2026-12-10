@@ -23,7 +23,22 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
     /// <summary>Placa normalizada (S16).</summary>
     public string Placa { get; set; } = string.Empty;
 
+    /// <summary>Placa única de la compañía. Las ejecuciones cuelgan de ella.</summary>
+    public Guid? PlacaCompaniaId { get; set; }
+
     public EstadoItem Estado { get; set; } = EstadoItem.Pendiente;
+
+    /// <summary>Capa del fallo (RUNT o IMPUESTO). Null si no hay fallo.</summary>
+    public CapaFallo? CapaFallo { get; set; }
+
+    /// <summary>De dónde salió la dirección enviada: RUNT o RESPALDO. Null si no se envió.</summary>
+    public string? OrigenDireccion { get; set; }
+
+    /// <summary>De dónde salió el correo enviado: RUNT o RESPALDO.</summary>
+    public string? OrigenCorreo { get; set; }
+
+    /// <summary>De dónde salió el teléfono enviado: RUNT o RESPALDO.</summary>
+    public string? OrigenTelefono { get; set; }
 
     public string? ErrorCodigo { get; set; }
 
@@ -123,7 +138,18 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.HasOne<ConsultaRuntGuardada>().WithMany().HasForeignKey(x => x.ConsultaRuntId)
             .HasConstraintName("fk_liquidacion_items_consultas_runt").OnDelete(DeleteBehavior.SetNull);
         builder.Property(x => x.Placa).HasMaxLength(10).HasComment("@pii:low Placa normalizada (S16).");
+        builder.HasOne<PlacaCompania>().WithMany().HasForeignKey(x => x.PlacaCompaniaId)
+            .HasConstraintName("fk_liquidacion_items_placas_compania").OnDelete(DeleteBehavior.Restrict);
         builder.Property(x => x.Estado).HasConversion(CodigosDeEnum.Convertidor<EstadoItem>()).HasMaxLength(32);
+        builder.Property(x => x.CapaFallo)
+            .HasConversion(
+                v => v.HasValue ? CodigosDeEnum.Codigo(v.Value) : null,
+                c => string.IsNullOrEmpty(c) ? null : CodigosDeEnum.Leer<CapaFallo>(c))
+            .HasMaxLength(16);
+        builder.Property(x => x.OrigenDireccion).HasMaxLength(16);
+        builder.Property(x => x.OrigenCorreo).HasMaxLength(16);
+        builder.Property(x => x.OrigenTelefono).HasMaxLength(16);
+        builder.HasIndex(x => x.PlacaCompaniaId).HasDatabaseName("ix_items_placa_compania");
         builder.Property(x => x.ErrorCodigo).HasMaxLength(48);
         builder.Property(x => x.ErrorClase).HasConversion(CodigosDeEnum.Convertidor<ClaseError>()).HasMaxLength(16);
         builder.Property(x => x.ErrorMensaje).HasMaxLength(500);

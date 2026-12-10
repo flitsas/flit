@@ -7,7 +7,6 @@ import { AYUDA_CLS, CAMPO_CLS, CAMPO_INVALIDO_CLS, ERROR_CLS, ETIQUETA_CLS } fro
 import { campoDeError, conTope, mensajeErrorFijo } from "@/lib/errores";
 import {
   ERRORES_CONFIGURACION,
-  MAXIMO_ABSOLUTO_LOTE,
   guardarConfiguracionOperativa,
   type ConfiguracionImpuestos,
 } from "@/lib/configuracion/api";
@@ -20,13 +19,13 @@ type Errores = Partial<Record<Campo, string>>;
 
 const lineas = (texto: string) => texto.split("\n").map((l) => l.trim());
 
-function validar(maximo: string, correos: string, contractual: number): Errores {
+function validar(maximo: string, correos: string, contractual: number | null): Errores {
   const e: Errores = {};
   const m = maximo.trim();
   if (m) {
     const n = Number(m);
-    if (!Number.isInteger(n) || n < 1 || n > MAXIMO_ABSOLUTO_LOTE) e.maximo = ERRORES_CONFIGURACION.TOPE_INVALIDO;
-    else if (n > contractual) e.maximo = conTope(ERRORES_CONFIGURACION.TOPE_SUPERA_CONTRACTUAL, contractual);
+    if (!Number.isInteger(n) || n < 1) e.maximo = ERRORES_CONFIGURACION.TOPE_INVALIDO;
+    else if (contractual !== null && n > contractual) e.maximo = conTope(ERRORES_CONFIGURACION.TOPE_SUPERA_CONTRACTUAL, contractual);
   }
   const invalida = lineas(correos).findIndex((l) => l !== "" && !CORREO_RE.test(l));
   if (invalida >= 0) e.correos = `La línea ${invalida + 1} no es un correo válido.`;
@@ -120,7 +119,7 @@ export function PestanaOperativa({ configuracion, puedeEditar, empresa, onGuarda
           type="number"
           inputMode="numeric"
           min={1}
-          max={contractual}
+          max={contractual ?? undefined}
           step={1}
           value={maximo}
           onChange={(e) => setMaximo(e.target.value)}
@@ -130,7 +129,7 @@ export function PestanaOperativa({ configuracion, puedeEditar, empresa, onGuarda
           className={`${CAMPO_CLS} ${CAMPO_INVALIDO_CLS} tabular-nums`}
         />
         <p id={ayudaMaximoId} className={AYUDA_CLS}>
-          {`Hasta ${new Intl.NumberFormat("es-CO").format(contractual)}, lo contratado.`}
+          {contractual === null ? "Vacío: sin límite propio." : `Hasta ${new Intl.NumberFormat("es-CO").format(contractual)}, lo contratado.`}
         </p>
         {errores.maximo && (
           <p id={errorId("maximo")} className={ERROR_CLS}>

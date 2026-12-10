@@ -11,6 +11,9 @@ namespace Flit.Impuestos.Api.Modulos.Ejecucion;
 /// departamento y ciudad de la secretaría. La dirección, el correo y el teléfono no van al ítem: solo quedan cifrados en la consulta
 /// del RUNT que el ítem enlaza (<c>impuestos.consultas_runt</c>, ADR-0098). <see cref="ToString"/> no imprime datos.
 /// </summary>
+/// <summary>Dirección, correo y teléfono de la compañía. Solo llenan lo que el RUNT no trajo.</summary>
+public sealed record ContactoRespaldo(string? Direccion, string? Correo, string? Telefono);
+
 public sealed record DatosItem(
     string? DocumentoTipo, string? DocumentoNumero, string? NombrePropietario, string? DepartamentoCodigo, string? DepartamentoNombre, string? Ciudad)
 {
@@ -19,6 +22,13 @@ public sealed record DatosItem(
 
     /// <summary>Nombre de la secretaría (el organismo del RUNT, el mismo que va como <c>secretaryName</c>); null si el RUNT no lo trae.</summary>
     public string? SecretariaNombre { get; init; }
+
+    /// <summary>RUNT o RESPALDO, si ese dato se envió.</summary>
+    public string? OrigenDireccion { get; init; }
+
+    public string? OrigenCorreo { get; init; }
+
+    public string? OrigenTelefono { get; init; }
 
     public override string ToString() => $"DatosItem {{ Departamento = {DepartamentoCodigo}, [REDACTADO: PII] }}";
 }
@@ -75,7 +85,8 @@ public static class ConstructorSolicitud
     public const string CampoDireccion = "OwnerAddress";
 
     public static Construccion Construir(
-        string placa, DatosRunt runt, SecretariaHomologada? secretaria, CopiaConfiguracion copia, IReadOnlyList<FuenteApi> fuentes, string? callbackUrl)
+        string placa, DatosRunt runt, SecretariaHomologada? secretaria, CopiaConfiguracion copia, IReadOnlyList<FuenteApi> fuentes, string? callbackUrl,
+        ContactoRespaldo? respaldo = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(placa);
         ArgumentNullException.ThrowIfNull(runt);
@@ -86,10 +97,17 @@ public static class ConstructorSolicitud
         var numero = tipo is null ? null : NumeroDocumento(tipo, runt.NumeroDocumento);
         var fuente = secretaria is null ? null : fuentes.FirstOrDefault(f => f.DepartamentoCodigo == secretaria.DepartamentoCodigo);
         var organismo = Texto(runt.OrganismoNombre);
+        var correo = Texto(runt.Correo) ?? Texto(respaldo?.Correo);
+        var telefono = Texto(runt.Telefono) ?? Texto(respaldo?.Telefono);
+        var direccion = Texto(runt.Direccion) ?? Texto(respaldo?.Direccion);
+        var efectivo = runt with { Correo = correo, Telefono = telefono, Direccion = direccion };
         var datos = new DatosItem(tipo, numero ?? Texto(runt.NumeroDocumento), Texto(runt.NombrePropietario),
             secretaria?.DepartamentoCodigo, fuente?.Nombre, secretaria?.Ciudad)
         {
             SecretariaNombre = organismo is { Length: > DatosItem.LargoMaximoSecretariaNombre } ? organismo[..DatosItem.LargoMaximoSecretariaNombre] : organismo,
+            OrigenDireccion = Texto(runt.Direccion) is not null ? "RUNT" : direccion is not null ? "RESPALDO" : null,
+            OrigenCorreo = Texto(runt.Correo) is not null ? "RUNT" : correo is not null ? "RESPALDO" : null,
+            OrigenTelefono = Texto(runt.Telefono) is not null ? "RUNT" : telefono is not null ? "RESPALDO" : null,
         };
 
         if (tipo is null)
@@ -110,20 +128,20 @@ public static class ConstructorSolicitud
         Agregar(detalle, "vehicleModel", runt.Modelo);
         Agregar(detalle, "OwnerName", runt.NombrePropietario);
 
-        var celular = EsCelular(runt.Telefono);
+        var celular = EsCelular(efectivo.Telefono);
         if (secretaria.DepartamentoCodigo == DepartamentoContacto)
         {
-            if (Texto(runt.Correo) is null)
+            if (Texto(efectivo.Correo) is null)
                 return new Construccion.Incompleta(CampoCorreo, datos);
-            if (Texto(runt.Telefono) is null)
+            if (Texto(efectivo.Telefono) is null)
                 return new Construccion.Incompleta(CampoTelefono, datos);
-            Agregar(detalle, CampoCorreo, runt.Correo);
-            Agregar(detalle, celular ? CampoCelular : CampoTelefono, runt.Telefono);
+            Agregar(detalle, CampoCorreo, efectivo.Correo);
+            Agregar(detalle, celular ? CampoCelular : CampoTelefono, efectivo.Telefono);
         }
 
         foreach (var requerido in ValidadorParamsSchema.RequeridosDetalle(fuente?.ParamsSchema))
         {
-            if (!detalle.ContainsKey(requerido) && Valor(requerido, runt, celular) is { } valor)
+            if (!detalle.ContainsKey(requerido) && Valor(requerido, efectivo, celular) is { } valor)
                 detalle[requerido] = valor;
         }
 

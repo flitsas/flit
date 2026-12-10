@@ -12,7 +12,8 @@ public sealed class ConfiguracionEmpresa : IEntidadDeEmpresa
 {
     public Guid TenantId { get; set; }
 
-    public int MaxRegistrosLoteContractual { get; set; } = 500;
+    /// <summary>Tope contractual de placas por lote. Null = sin límite.</summary>
+    public int? MaxRegistrosLoteContractual { get; set; }
 
     /// <summary>Códigos DANE de departamento habilitados; null = todos los activos de <c>/fuentes</c>.</summary>
     public string[]? DepartamentosHabilitados { get; set; }
@@ -21,6 +22,15 @@ public sealed class ConfiguracionEmpresa : IEntidadDeEmpresa
     public int? MaxRegistrosLoteOperativo { get; set; }
 
     public string[] CorreosAviso { get; set; } = [];
+
+    /// <summary>Dirección de respaldo. Solo se usa si el RUNT no trajo dirección.</summary>
+    public string? DireccionRespaldo { get; set; }
+
+    /// <summary>Correo de respaldo. Solo se usa si el RUNT no trajo correo.</summary>
+    public string? CorreoRespaldo { get; set; }
+
+    /// <summary>Teléfono de respaldo. Solo se usa si el RUNT no trajo teléfono.</summary>
+    public string? TelefonoRespaldo { get; set; }
 
     public long Version { get; set; } = 1;
 
@@ -43,14 +53,17 @@ internal sealed class ConfiguracionEmpresaConfig : IEntityTypeConfiguration<Conf
         builder.ToTable("configuracion_empresa", t =>
         {
             t.HasComment("Configuración de Impuestos por compañía (contractual y operativa).");
-            t.HasCheckConstraint("ck_configuracion_empresa_max_contractual", "max_registros_lote_contractual BETWEEN 1 AND 5000");
+            t.HasCheckConstraint("ck_configuracion_empresa_max_contractual", "max_registros_lote_contractual IS NULL OR max_registros_lote_contractual >= 1");
         });
         builder.HasKey(x => x.TenantId).HasName("pk_configuracion_empresa");
         builder.Property(x => x.TenantId).ValueGeneratedNever();
-        builder.Property(x => x.MaxRegistrosLoteContractual).HasDefaultValue(500).ValueGeneratedNever();
+        builder.Property(x => x.MaxRegistrosLoteContractual).HasComment("NULL = sin límite de placas por lote.");
         builder.Property(x => x.DepartamentosHabilitados).HasColumnType("varchar(2)[]").HasComment("NULL = todos los activos de /fuentes.");
         builder.Property(x => x.CorreosAviso).HasColumnType("varchar(254)[]").HasDefaultValueSql("'{}'").ValueGeneratedNever()
             .HasComment("@pii:low Correos de aviso de la compañía.");
+        builder.Property(x => x.DireccionRespaldo).HasMaxLength(200).HasComment("@pii:high Dirección de respaldo de la compañía.");
+        builder.Property(x => x.CorreoRespaldo).HasMaxLength(254).HasComment("@pii:high Correo de respaldo de la compañía.");
+        builder.Property(x => x.TelefonoRespaldo).HasMaxLength(20).HasComment("@pii:high Teléfono de respaldo de la compañía.");
         builder.Property(x => x.Version).HasDefaultValue(1L).ValueGeneratedNever();
         builder.Property(x => x.ActualizadoPor).HasComment(ComentariosPii.Actor);
         builder.Property(x => x.Xmin).IsRowVersion();

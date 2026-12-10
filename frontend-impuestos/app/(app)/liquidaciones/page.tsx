@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { useSesion } from "@/components/ImpuestosShell";
 import { GridLiquidaciones } from "@/components/liquidaciones/GridLiquidaciones";
@@ -18,6 +19,9 @@ export default function PaginaLiquidaciones() {
   return (
     <>
       <CabeceraModulo titulo="Liquidaciones" icono="pesos" descripcion={descripcion} />
+      <p className="mb-3 text-sm">
+        <Link href="/liquidaciones/placas">Ver todas las placas, con el historial de cada ejecución</Link>
+      </p>
       <GridLiquidaciones
         puedeCrear={tienePermiso(sesion, PERMISOS.liquidacionesCrear)}
         bloqueo={bloqueoCreacion(sesion)}

@@ -112,6 +112,13 @@ internal sealed partial class PublicadorCeldas(
         }
 
         var esExpress = await EsExpressAsync(celda.DiagnosticoId, ct).ConfigureAwait(false);
+        if (celda.Fuente == Fuente.ImpuestoDepartamental && !esExpress && celda.ReprocesoUsuarioId is null
+            && await ImpuestoExitosoHoyAsync(celda, ct).ConfigureAwait(false))
+        {
+            await CerrarAsync(celda, ResultadoCelda.Na(MotivoNa.YaLiquidadaHoy), [], versionTablero, ct, recalcular).ConfigureAwait(false);
+            return 0;
+        }
+
         if (celda.Fuente == Fuente.ImpuestoDepartamental && !esExpress && celda.Estado == EstadoCelda.Pendiente)
         {
             var departamento = await db.Set<VehiculoDiagnostico>().AsNoTracking()
@@ -157,6 +164,25 @@ internal sealed partial class PublicadorCeldas(
     /// Cierra la celda con su resultado e intentos en la transacción de quien llama (<see cref="EscritorCeldas"/>), con los efectos
     /// del resultado; si es la RUNT, libera (y publica) o bloquea las demás celdas del vehículo, y recalcula el estado del lote.
     /// </summary>
+    private async Task<bool> ImpuestoExitosoHoyAsync(CeldaConsulta celda, CancellationToken ct)
+    {
+        var identificador = await db.Set<VehiculoDiagnostico>().AsNoTracking()
+            .Where(v => v.Id == celda.VehiculoId).Select(v => v.IdentificadorNorm).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (string.IsNullOrEmpty(identificador))
+            return false;
+        var ahora = reloj.GetUtcNow();
+        var local = ahora.ToOffset(TimeSpan.FromHours(-5));
+        var inicio = new DateTimeOffset(local.Year, local.Month, local.Day, 0, 0, 0, local.Offset).ToUniversalTime();
+        var fin = inicio.AddDays(1);
+        return await db.Set<CeldaConsulta>().AsNoTracking().AnyAsync(c =>
+            c.Id != celda.Id
+            && c.Fuente == Fuente.ImpuestoDepartamental
+            && c.Estado == EstadoCelda.Completado
+            && c.ActualizadoEn >= inicio
+            && c.ActualizadoEn < fin
+            && db.Set<VehiculoDiagnostico>().Any(v => v.Id == c.VehiculoId && v.IdentificadorNorm == identificador), ct).ConfigureAwait(false);
+    }
+
     public async Task CerrarAsync(
         CeldaConsulta celda, ResultadoCelda resultado, IReadOnlyCollection<IntentoConsulta> intentos, long? versionTablero, CancellationToken ct,
         bool recalcular = true)

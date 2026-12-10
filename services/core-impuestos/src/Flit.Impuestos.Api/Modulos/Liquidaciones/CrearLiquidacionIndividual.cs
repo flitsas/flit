@@ -76,14 +76,9 @@ public sealed partial class CrearLiquidacionIndividual(
                 };
                 RegistrarNombreCreador(lote, actorNombre);
                 db.Add(lote);
-                db.Add(new LiquidacionItem
-                {
-                    TenantId = empresa,
-                    LiquidacionId = lote.Id,
-                    Placa = placa,
-                    Estado = EstadoItem.Pendiente,
-                    ActualizadoEn = ahora,
-                });
+                var items = await ServicioHistorialPlaca.MaterializarAsync(
+                    db, empresa, lote.Id, [(null, placa)], manual: true, ahora, ct).ConfigureAwait(false);
+                ServicioHistorialPlaca.AplicarContadoresDeAlta(lote, items, ahora);
                 await despachador.LiberarAsync(empresa, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return lote.Id;

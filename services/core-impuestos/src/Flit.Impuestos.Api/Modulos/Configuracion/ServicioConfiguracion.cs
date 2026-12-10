@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using Flit.Impuestos.Api.Modulos.Catalogos;
+using Flit.Impuestos.Api.Modulos.Ejecucion;
 using Flit.Impuestos.Api.Modulos.Credenciales;
 using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Api.Persistence.Siembra;
@@ -65,8 +66,8 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         await using var db = almacen.ContextoDe(empresa);
         var ahora = reloj.GetUtcNow();
         var fila = await ConfiguracionPorDefecto.SembrarAsync(db, empresa, ahora, ct).ConfigureAwait(false);
-        if (entrada.MaxRegistrosLote > fila.MaxRegistrosLoteContractual)
-            throw ErroresConfiguracion.SuperaContractual(fila.MaxRegistrosLoteContractual);
+        if (entrada.MaxRegistrosLote is int pedido && fila.MaxRegistrosLoteContractual is int contractual && pedido > contractual)
+            throw ErroresConfiguracion.SuperaContractual(contractual);
 
         fila.MaxRegistrosLoteOperativo = entrada.MaxRegistrosLote;
         fila.CorreosAviso = correos;
@@ -76,7 +77,7 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
     public async Task<ConfiguracionDto> GuardarContractualAsync(Guid empresa, ConfiguracionContractualEntrada entrada, Guid? actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entrada);
-        if (entrada.MaxRegistrosLote is not { } maximo || !EnRango(maximo))
+        if (entrada.MaxRegistrosLote is int maximo && !EnRango(maximo))
             throw ErroresConfiguracion.TopeInvalidoEn(CampoMaximo);
 
         await using var db = almacen.ContextoDe(empresa);
@@ -98,11 +99,42 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
 
         var ahora = reloj.GetUtcNow();
         var fila = await ConfiguracionPorDefecto.SembrarAsync(db, empresa, ahora, ct).ConfigureAwait(false);
-        fila.MaxRegistrosLoteContractual = maximo;
+        fila.MaxRegistrosLoteContractual = entrada.MaxRegistrosLote;
         fila.DepartamentosHabilitados = departamentos;
-        if (fila.MaxRegistrosLoteOperativo > maximo)
-            fila.MaxRegistrosLoteOperativo = maximo;
+        if (fila.MaxRegistrosLoteOperativo is int operativo && fila.MaxRegistrosLoteContractual is int tope && operativo > tope)
+            fila.MaxRegistrosLoteOperativo = tope;
         return await GuardarAsync(db, fila, ahora, actor, ct).ConfigureAwait(false);
+    }
+
+    public async Task<ContactoRespaldo> LeerContactoAsync(Guid empresa, CancellationToken ct)
+    {
+        await using var db = almacen.ContextoDe(empresa);
+        var fila = await db.Set<ConfiguracionEmpresa>().AsNoTracking().FirstOrDefaultAsync(c => c.TenantId == empresa, ct).ConfigureAwait(false);
+        return new ContactoRespaldo(fila?.DireccionRespaldo, fila?.CorreoRespaldo, fila?.TelefonoRespaldo);
+    }
+
+    public async Task<ContactoRespaldo> GuardarContactoAsync(Guid empresa, ContactoRespaldo entrada, Guid? actor, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entrada);
+        await using var db = almacen.ContextoDe(empresa);
+        var ahora = reloj.GetUtcNow();
+        var fila = await ConfiguracionPorDefecto.SembrarAsync(db, empresa, ahora, ct).ConfigureAwait(false);
+        fila.DireccionRespaldo = TextoContacto(entrada.Direccion, 200);
+        fila.CorreoRespaldo = TextoContacto(entrada.Correo, 254);
+        fila.TelefonoRespaldo = TextoContacto(entrada.Telefono, 20);
+        fila.Version++;
+        fila.ActualizadoEn = ahora;
+        fila.ActualizadoPor = actor;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return new ContactoRespaldo(fila.DireccionRespaldo, fila.CorreoRespaldo, fila.TelefonoRespaldo);
+    }
+
+    private static string? TextoContacto(string? valor, int largo)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+            return null;
+        var texto = valor.Trim();
+        return texto.Length <= largo ? texto : texto[..largo];
     }
 
     public async Task<CopiaConfiguracion> CopiaAsync(Guid empresa, int concurrencia, CancellationToken ct)
@@ -112,8 +144,7 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         return CopiaConfiguracion.De(fila, concurrencia);
     }
 
-    private static bool EnRango(int maximo) =>
-        maximo is >= ConfiguracionPorDefecto.MaxRegistrosLoteMinimo and <= ConfiguracionPorDefecto.MaxRegistrosLoteMaximo;
+    private static bool EnRango(int maximo) => maximo >= ConfiguracionPorDefecto.MaxRegistrosLoteMinimo;
 
     /// <summary>Correos recortados y sin repetir (sin distinguir mayúsculas); 422 <c>CORREO_INVALIDO</c> si uno no es válido o son más de 20.</summary>
     private static string[] Correos(IReadOnlyList<string>? correos)

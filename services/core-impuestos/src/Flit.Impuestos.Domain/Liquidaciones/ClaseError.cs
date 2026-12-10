@@ -37,6 +37,7 @@ public static class ClasificacionErrores
         ["vehicle_data_required"] = ClaseError.CorregirDatos,
         ["portal_rejected"] = ClaseError.Depende,
         ["captcha_blocked"] = ClaseError.Reintentable,
+        ["solver_unavailable"] = ClaseError.Reintentable,
         ["auth_failed"] = ClaseError.Reintentable,
         ["rate_limited"] = ClaseError.Reintentable,
         ["timeout"] = ClaseError.Reintentable,

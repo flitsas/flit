@@ -1,9 +1,12 @@
 using Flit.Impuestos.Api.Modulos.Backoffice;
 using Flit.Impuestos.Api.Modulos.Comun;
 using Flit.Impuestos.Api.Modulos.Configuracion;
+using Flit.Impuestos.Api.Modulos.Credenciales;
 using Flit.Impuestos.Api.Modulos.Liquidaciones;
+using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Api.Plataforma;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Impuestos.Api.Modulos.Carga;
 
@@ -39,6 +42,9 @@ internal static class CargaEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(AnalizadorCarga.MaximoBytes + MargenMultipart)).WithName("AnalizarCargaMasiva");
         liquidaciones.MapPost("/masiva", CrearAsync).RequirePermiso(Permisos.LiquidacionesCrear)
             .WithMetadata(new RequestSizeLimitAttribute(AnalizadorCarga.MaximoBytes + MargenMultipart)).WithName("CrearLiquidacionMasiva");
+        liquidaciones.MapPost("/masiva/trabajos", EncolarAsync).RequirePermiso(Permisos.LiquidacionesCrear)
+            .WithMetadata(new RequestSizeLimitAttribute(AnalizadorCarga.MaximoBytes + MargenMultipart)).WithName("EncolarCargaMasiva");
+        liquidaciones.MapGet("/masiva/trabajos/{id:guid}", EstadoTrabajoAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("EstadoCargaMasiva");
         return liquidaciones;
     }
 
@@ -69,6 +75,32 @@ internal static class CargaEndpoints
         var actorNombre = await nombres.NombreAsync(usuario, ct).ConfigureAwait(false);
         var creada = await masiva.CrearAsync(empresa, archivo, usuario.Id, actorNombre, referencia, ct).ConfigureAwait(false);
         return Results.Created($"{Program.Prefijo}{LiquidacionesEndpoints.Ruta}/{creada.Id}", creada);
+    }
+
+    private static async Task<IResult> EncolarAsync(
+        HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito, CrearLiquidacionMasiva masiva,
+        INombreActor nombres, CancellationToken ct)
+    {
+        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeEscrituraAsync(
+            http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, ct).ConfigureAwait(false);
+        var archivo = await ArchivoAsync(http.Request, ct).ConfigureAwait(false);
+        var actorNombre = await nombres.NombreAsync(usuario, ct).ConfigureAwait(false);
+        var trabajo = await masiva.EncolarAsync(empresa, archivo, usuario.Id, actorNombre, ct).ConfigureAwait(false);
+        return Results.Accepted($"{Program.Prefijo}{LiquidacionesEndpoints.Ruta}/masiva/trabajos/{trabajo.Id}",
+            new { id = trabajo.Id, liquidacionId = trabajo.LiquidacionId, estado = trabajo.Estado, procesadas = trabajo.Procesadas, total = trabajo.Total });
+    }
+
+    private static async Task<IResult> EstadoTrabajoAsync(
+        Guid id, HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito,
+        AlmacenCredenciales almacen, AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
+    {
+        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeLecturaAsync(
+            http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
+        await using var db = almacen.ContextoDe(empresa);
+        var trabajo = await db.Set<CargaMasivaTrabajo>().AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false);
+        return trabajo is null
+            ? Results.NotFound()
+            : Results.Ok(new { id = trabajo.Id, liquidacionId = trabajo.LiquidacionId, estado = trabajo.Estado, procesadas = trabajo.Procesadas, total = trabajo.Total, mensaje = trabajo.Mensaje });
     }
 
     /// <summary>La parte <c>archivo</c> del multipart en memoria; 413 si pasa del tope y 415 si no hay multipart o falta la parte.</summary>

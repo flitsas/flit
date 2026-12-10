@@ -61,7 +61,7 @@ public sealed class LiquidacionIndividualEndpointsTests
         raiz.GetProperty("contadores").GetProperty("pendientes").GetInt32().Should().Be(1);
         raiz.GetProperty("contadores").GetProperty("noAplica").GetInt32().Should().Be(0, "contador de la 1.3.0");
         var copia = raiz.GetProperty("configCopia");
-        copia.GetProperty("maxRegistrosLote").GetInt32().Should().Be(500);
+        copia.GetProperty("maxRegistrosLote").ValueKind.Should().Be(JsonValueKind.Null);
         copia.GetProperty("departamentosHabilitados").ValueKind.Should().Be(JsonValueKind.Null);
         copia.GetProperty("concurrencia").GetInt32().Should().Be(2);
         var item = raiz.GetProperty("items").EnumerateArray().Should().ContainSingle().Subject;
@@ -243,7 +243,7 @@ public sealed class LiquidacionIndividualEndpointsTests
         using var detalle = JsonDocument.Parse(await cliente.GetStringAsync($"{Lista}/{individual}", ct));
         detalle.RootElement.GetProperty("itemId").GetGuid().Should().Be(itemsIndividual[0]);
         detalle.RootElement.GetProperty("estadoItem").GetString().Should().Be("EXITOSO");
-        detalle.RootElement.GetProperty("configCopia").GetProperty("maxRegistrosLote").GetInt32().Should().Be(500);
+        detalle.RootElement.GetProperty("configCopia").GetProperty("maxRegistrosLote").ValueKind.Should().Be(JsonValueKind.Null);
 
         using var items = JsonDocument.Parse(await cliente.GetStringAsync($"{Lista}/{masiva}/items", ct));
         items.RootElement.GetProperty("total").GetInt32().Should().Be(2);

@@ -98,6 +98,7 @@ public static class Program
         builder.Services.AddHttpClient(RegistroManifiesto.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
         if (builder.Configuration.GetValue(RegistroManifiesto.RegistrarKey, true))
             builder.Services.AddHostedService<RegistroManifiesto>();
+            builder.Services.AddHostedService<Modulos.Backoffice.ProcesadorCargaMasiva>();
 
         // h2c necesita un endpoint solo HTTP/2: se vuelven a declarar las URLs del REST (Kestrel ignora ASPNETCORE_URLS
         // cuando se declaran endpoints por código) y se suma el del gRPC.
@@ -151,6 +152,7 @@ public static class Program
         Modulos.Carga.CargaEndpoints.Map(liquidaciones);
         Modulos.Liquidaciones.CerrarLiquidacion.Map(liquidaciones);
         Modulos.Liquidaciones.RelanzarItem.Map(liquidaciones);
+        Modulos.Liquidaciones.FlotaEndpoints.Map(api, liquidaciones);
         Modulos.Recibos.RecibosEndpoints.Map(liquidaciones);
         Modulos.Notificaciones.NotificacionesEndpoints.Map(api);
         Modulos.Estadisticas.EstadisticasEndpoints.Map(api);
