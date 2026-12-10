@@ -12709,6 +12709,12 @@ paths:
                     type: string
                     format: date-time
                     description: Momento de expiración de la URL (UTC, ≈ +10 min).
+                  filename:
+                    type: string
+                    nullable: true
+                    description: >
+                      Nombre de entrega ({tipo}_{radicado}_{placa}.pdf) solo para consolidado y
+                      consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                 required: [url, expiresAt]
         "404": { description: "Trámite o adjunto no encontrado." }
         "503": { description: "No se pudo obtener la URL de previsualización del backend de almacenamiento." }
@@ -12833,7 +12839,9 @@ paths:
         por la descarga / preview-url del adjunto con document.attachmentId.
         Épica #12760 — un GET no fuerza escrituras: force=true responde 400 force_no_permitido_en_get (la
         reconstrucción forzada queda en el POST de generación). HU #12787 — el consolidado maestro es del
-        OT: tipo=consolidado_maestro solo lo pide el SuperAdmin (el resto recibe 403 maestro_solo_ot); si el
+        OT: tipo=consolidado_maestro lo piden también Admin Company/Radicador (Bug #14912), siempre en solo
+        lectura (nunca lo regeneran; sin maestro generado responde 404); el SuperAdmin conserva la entrega
+        con regeneración. Si el
         trámite ya se radicó ante Quipux se sirve el maestro radicado tal cual (modo "radicado_fijo").
       parameters:
         - name: tipo
@@ -13583,6 +13591,12 @@ paths:
                     type: string
                     format: date-time
                     description: Momento de expiración de la URL (UTC, ≈ +10 min).
+                  filename:
+                    type: string
+                    nullable: true
+                    description: >
+                      Nombre de entrega ({tipo}_{radicado}_{placa}.pdf) solo para consolidado y
+                      consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                 required: [url, expiresAt]
         "401": { description: "No autenticado." }
         "403": { description: "Sin acceso a este trámite." }
