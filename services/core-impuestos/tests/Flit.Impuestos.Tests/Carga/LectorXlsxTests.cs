@@ -100,9 +100,6 @@ public sealed class LectorXlsxTests
         carga.Resumen(tope).SuperaTope.Should().BeTrue();
     }
 
-    /// <summary>Tope absoluto de filas leídas que fija el encargo B-1/N-2: 4 veces el tope de placas más alto.</summary>
-    private const int TopeFilasLeidas = 4 * ConfiguracionPorDefecto.MaxRegistrosLoteMaximo;
-
     /// <summary>Tope de columnas que fija N-2.</summary>
     private const int TopeColumnas = 64;
 
@@ -169,7 +166,7 @@ public sealed class LectorXlsxTests
     public void N2_las_filas_vacias_de_un_xlsx_cuentan_para_el_tope_absoluto_de_filas_leidas()
     {
         var celdas = new List<(string, string)> { ("A1", "placa") };
-        celdas.AddRange(Enumerable.Range(2, TopeFilasLeidas).Select(f => ($"ZZZ{f}", string.Empty)));
+        celdas.AddRange(Enumerable.Range(2, AnalizadorCarga.MaximoFilasLeidas).Select(f => ($"ZZZ{f}", string.Empty)));
         var libro = ConCeldasEn(celdas);
 
         libro.Length.Should().BeLessThan(AnalizadorCarga.MaximoBytes);
@@ -182,7 +179,7 @@ public sealed class LectorXlsxTests
     public void N2_las_lineas_vacias_de_un_csv_cuentan_para_el_tope_absoluto_de_filas_leidas()
     {
         var lineas = new List<string> { "placa", "ABC123" };
-        lineas.AddRange(Enumerable.Repeat(string.Empty, TopeFilasLeidas));
+        lineas.AddRange(Enumerable.Repeat(string.Empty, AnalizadorCarga.MaximoFilasLeidas));
 
         var accion = () => AnalizadorCarga.Analizar(new ArchivoCarga("placas.csv", M.Csv([.. lineas])));
 
