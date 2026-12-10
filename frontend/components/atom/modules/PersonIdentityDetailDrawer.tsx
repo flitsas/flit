@@ -341,6 +341,14 @@ export function PersonIdentityDetailDrawer({
               <div>
                 <p className="font-semibold">No se pudo cargar el historial.</p>
                 <p className="opacity-80">{error}</p>
+                <button
+                  type="button"
+                  onClick={() => void load()}
+                  disabled={loading}
+                  className="mt-1 font-semibold underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  Reintentar
+                </button>
               </div>
             </div>
           )}
@@ -359,7 +367,7 @@ export function PersonIdentityDetailDrawer({
           {!loading && data && data.validations.length === 0 && (
             <div className="text-center py-10 text-xs opacity-70">
               <Icono nombre="biometria" className="mx-auto h-8 w-8 opacity-30" />
-              <p className="mt-2">Sin validaciones para este documento.</p>
+              <p className="mt-2">Sin validaciones para {data.name?.trim() || 'esta persona'}.</p>
             </div>
           )}
 
@@ -528,8 +536,8 @@ function ValidationAccordionItem({
             {/* El flujo manual no tiene contador de intentos del proveedor (los reenvíos están en la bitácora). */}
             {v.provider !== 'manual' && (
               <SessionStat
-                label={v.provider === 'mock' ? 'Intentos' : 'Intentos Kyverum'}
-                value={`${v.intentos} / ${v.maxIntentos}`}
+                label="Intentos con este enlace"
+                value={`${v.intentos} de ${v.maxIntentos}`}
               />
             )}
             <SessionStat
