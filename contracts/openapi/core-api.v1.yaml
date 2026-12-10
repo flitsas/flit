@@ -24033,6 +24033,8 @@ components:
           enum: [aprobado, rechazado, intento_rechazado, nueva_validacion]
           description: >
             HU #14937 — resultado normalizado del evento para la línea de tiempo; un solo resultado por ronda (sin duplicados).
+            `rechazado` también lo lleva la etapa `ronda_rechazada` (Kyverum cierra la ronda en rechazo final) cuando ningún
+            otro evento de esa ronda ya narra el rechazo; si lo narra, `ronda_rechazada` queda con resultado null.
         autor:
           type: string
           nullable: true

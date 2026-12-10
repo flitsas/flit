@@ -251,4 +251,67 @@ public sealed class IdentityAuditLecturaTrackingTests
         ManualRejectionReasons.Todos.Should().HaveCount(6);
         ManualRejectionReasons.LabelFor("imagen_borrosa").Should().Be("Imagen borrosa");
     }
+
+    // ── ronda_rechazada (Kyverum cierra la ronda en rechazo final) ───────────────────────────────
+
+    [Fact]
+    public void Ronda_rechazada_sola_es_el_rechazo_terminal_con_accion_generica_y_el_cliente_lo_conserva()
+    {
+        var e = Leer(
+            Ev(IdentityValidationAuditStages.Send),
+            Ev(IdentityValidationAuditStages.Reconcile, "pendiente", "validado_at=x; sondeo=1/10"),
+            Ev(IdentityValidationAuditStages.RoundRejected, "rechazado", "ronda=1; intentos=3/3", "rechazado"),
+            Ev(IdentityValidationAuditStages.RoundReissued, "ok", "ronda=2"),
+            Ev(IdentityValidationAuditStages.Resend));
+
+        var r = e.Single(x => x.Stage == "ronda_rechazada");
+        r.Resultado.Should().Be("rechazado");
+        r.RejectionReasonLabel.Should().BeNull();
+        r.AccionSugerida.Should().Be(ManualRejectionReasons.AccionGenerica);
+
+        IdentityAuditParaCliente.Aplicar(e).Single(x => x.Stage == "ronda_rechazada").Resultado.Should().Be("rechazado");
+    }
+
+    [Fact]
+    public void Ronda_rechazada_toma_el_motivo_del_evento_previo_de_su_ronda()
+    {
+        var e = Leer(
+            Ev(IdentityValidationAuditStages.Send),
+            Ev(IdentityValidationAuditStages.Reconcile, "en_proceso", "validado_at=x; motivo=coincidencia facial insuficiente"),
+            Ev(IdentityValidationAuditStages.RoundRejected, "rechazado", "ronda=1; intentos=3/3"));
+
+        e.Last().Resultado.Should().Be("rechazado");
+        e.Last().RejectionReasonLabel.Should().Be("coincidencia facial insuficiente");
+    }
+
+    [Fact]
+    public void Ronda_rechazada_no_duplica_el_rechazo_que_el_webhook_ya_narro_en_la_misma_ronda()
+    {
+        var e = Leer(
+            Ev(IdentityValidationAuditStages.Send),
+            Ev(IdentityValidationAuditStages.WebhookApplied, "rechazado", "motivo=documento ilegible", "validation.rejected"),
+            Ev(IdentityValidationAuditStages.RoundRejected, "rechazado", "ronda=1; intentos=3/3"),
+            Ev(IdentityValidationAuditStages.RoundReissued, "ok", "ronda=2"),
+            Ev(IdentityValidationAuditStages.Resend),
+            Ev(IdentityValidationAuditStages.RoundRejected, "rechazado", "ronda=2; intentos=3/3"));
+
+        e.Count(x => x.Resultado == "rechazado").Should().Be(2, "uno por ronda");
+        e.Single(x => x.Stage == "webhook_applied").Resultado.Should().Be("rechazado");
+        e.Where(x => x.Stage == "ronda_rechazada").Select(x => x.Resultado).Should().Equal(null, "rechazado");
+    }
+
+    [Fact]
+    public void Ronda_reemitida_abre_ronda_y_el_resend_que_la_sigue_no_abre_otra()
+    {
+        var e = Leer(
+            Ev(IdentityValidationAuditStages.Send),
+            Ev(IdentityValidationAuditStages.RoundRejected, "rechazado"),
+            Ev(IdentityValidationAuditStages.RoundReissued, "ok", "ronda=2"),
+            Ev(IdentityValidationAuditStages.Resend),
+            Ev(IdentityValidationAuditStages.WebhookApplied, "aprobado"),
+            Ev(IdentityValidationAuditStages.WebhookApplied, "aprobado"));
+
+        e.Count(x => x.Resultado == "aprobado").Should().Be(1);
+        e.Count(x => x.Resultado == "rechazado").Should().Be(1);
+    }
 }
