@@ -10,7 +10,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom";
 import { Icono } from "@flit/ui/Icono";
 import { Modal } from "@/components/atom/Modal";
-import { openLoadingDocumentTab, openObjectUrlInWindow } from "@/lib/documents/open-document-tab";
+import {
+  openLoadingDocumentTab,
+  openNamedPdfInWindow,
+  openObjectUrlInWindow,
+} from "@/lib/documents/open-document-tab";
 
 export type PreviewState = "idle" | "loading" | "loaded" | "error";
 
@@ -34,6 +38,18 @@ export interface DocumentPreviewModalProps {
    * cualquiera de los cuatro estados. Omitido = sin aviso (comportamiento previo).
    */
   notice?: ReactNode;
+  /**
+   * Bug #14912 — cuando el documento se entrega a otra pestaña, el navegador lo guarda con un GUID.
+   * Con `true`, el aviso de la pantalla actual incluye «Descargar» (usa `onDownload`, que baja el
+   * archivo con su nombre real). Omitido = comportamiento previo.
+   */
+  descargaEnAviso?: boolean;
+  /**
+   * Bug #14912 — nombre real del archivo (`{tipo}_{radicado}_{placa}.pdf`). Si viene y es un PDF, la
+   * pestaña nueva lo muestra como título y ofrece «Descargar» con ese nombre (el visor del navegador lo
+   * guardaría con un GUID). Omitido = comportamiento previo.
+   */
+  nombreArchivo?: string | null;
 }
 
 function isPreviewable(mime: string | null): boolean {
@@ -84,6 +100,10 @@ export function DocumentPreviewModal(props: DocumentPreviewModalProps) {
   useEffect(() => {
     noticeRef.current = notice;
   }, [notice]);
+  const onDownloadRef = useRef(props.onDownload);
+  useEffect(() => {
+    onDownloadRef.current = props.onDownload;
+  }, [props.onDownload]);
   const [avisoEnPantalla, setAvisoEnPantalla] = useState<ReactNode>(null);
   /** «pestana»: el documento va a otra pestaña; «modal»: el navegador la bloqueó y se usa el visor de siempre. */
   const [modo, setModo] = useState<"pestana" | "modal" | null>(null);
@@ -127,12 +147,36 @@ export function DocumentPreviewModal(props: DocumentPreviewModalProps) {
         if (!res.ok) throw new Error(String(res.status));
         const blob = await res.blob();
         if (cancelado) return;
-        const copia = URL.createObjectURL(new Blob([blob], { type: mimetype ?? blob.type }));
-        openObjectUrlInWindow(copia, win);
-        window.setTimeout(() => URL.revokeObjectURL(copia), VIDA_COPIA_PESTANA_MS);
+        const tipado = new Blob([blob], { type: mimetype ?? blob.type });
+        const nombre = props.nombreArchivo?.trim();
+        if (nombre && tipado.type === "application/pdf") {
+          openNamedPdfInWindow(tipado, nombre, win);
+        } else {
+          const copia = URL.createObjectURL(tipado);
+          openObjectUrlInWindow(copia, win);
+          window.setTimeout(() => URL.revokeObjectURL(copia), VIDA_COPIA_PESTANA_MS);
+        }
         entregadoRef.current = true;
         setEntregado(true);
-        if (noticeRef.current) setAvisoEnPantalla(noticeRef.current);
+        const descargar = props.descargaEnAviso ? onDownloadRef.current : undefined;
+        if (noticeRef.current || descargar) {
+          setAvisoEnPantalla(
+            <div className="space-y-2">
+              {noticeRef.current}
+              {descargar ? (
+                <button
+                  type="button"
+                  className="flex items-center gap-1.5 rounded-xl border border-border px-3 py-1.5 text-[11px] font-semibold text-flit-primary dark:text-foreground"
+                  aria-label="Descargar documento"
+                  onClick={descargar}
+                >
+                  <Icono nombre="nube-bajar" className="h-3.5 w-3.5" />
+                  Descargar
+                </button>
+              ) : null}
+            </div>,
+          );
+        }
         onClose();
       } catch {
         if (cancelado) return;

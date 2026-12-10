@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   downloadAttachment: vi.fn(),
   openLoadingDocumentTab: vi.fn(),
   openObjectUrlInWindow: vi.fn(),
+  nombresAbiertos: [] as string[],
   showDocumentTabError: vi.fn(),
 }));
 
@@ -43,6 +44,12 @@ vi.mock('@/lib/api/tramites-client', () => ({
 vi.mock('@/lib/documents/open-document-tab', () => ({
   openLoadingDocumentTab: mocks.openLoadingDocumentTab,
   openObjectUrlInWindow: mocks.openObjectUrlInWindow,
+  // Bug #14912 — el consolidado se abre con su nombre; aquí se comporta como la apertura de siempre
+  // (blob → URL local → pestaña) para conservar el contrato de apertura que verifican estas pruebas.
+  openNamedPdfInWindow: (blob: Blob, nombre: string, win: Window | null) => {
+    mocks.nombresAbiertos.push(nombre);
+    mocks.openObjectUrlInWindow(URL.createObjectURL(blob), win);
+  },
   showDocumentTabError: mocks.showDocumentTabError,
 }));
 
