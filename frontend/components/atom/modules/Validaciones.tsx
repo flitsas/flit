@@ -284,7 +284,7 @@ interface PrefillNueva {
 interface ResendResultState {
   email: string;
   queued?: boolean;
-  /** Intentos de envío usados tras el reenvío y su máximo (rondas del servidor, como la columna «intentos»). */
+  /** Envíos usados tras el reenvío y su máximo (rondas del servidor, como la columna «envíos»). */
   usados: number;
   max: number;
   /** Por qué se reenvió sin crear nada (documento ya existente); ausente en el reenvío manual. */
