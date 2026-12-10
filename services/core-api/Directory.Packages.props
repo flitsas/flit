@@ -111,9 +111,9 @@
          corregidos en 10.0.13. Con TreatWarningsAsErrors (NU1902/NU1903) rompía el build de core-api, core-identity y
          core-notificaciones, que importan este archivo. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
-    <!-- Pin transitivo: Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg, CVE-2026-128145, DoS alta).
-         Afecta 10.0.0–10.0.15. Con TreatWarningsAsErrors (NU1903) el restore de los servicios de plataforma aborta.
-         El parche del tramo 10.0 es 10.0.16. -->
+    <!-- Pin transitivo: Microsoft.Bcl.Cryptography 10.0.2 (vía OpenIddict / IdentityModel) quedó marcado el 2026-12-10 por
+         GHSA-jhxf-6qff-p2jg (alta, CVE-2026-128145 DoS). Parche en 10.0.16. Sin este pin el CD de core-api aborta
+         el restore con NU1903 + TreatWarningsAsErrors. -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
 
     <!-- Servidor OIDC del hub (FLIT Suite A-05, HU #12990; decisión de la espiga A-04, HU #12897).
