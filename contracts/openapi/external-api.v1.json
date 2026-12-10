@@ -1027,6 +1027,117 @@
           }
         }
       }
+    },
+    "/api/v1/external/iruc/consultas/{servicio}": {
+      "post": {
+        "tags": [
+          "IRUC"
+        ],
+        "operationId": "consultarServicioIruc",
+        "summary": "Consultar un servicio de IRUC",
+        "description": "Consulta un servicio de IRUC para la compañía del cliente. Requiere el alcance external.iruc.consultas. El alcance external.iruc.prueba solo lo lleva la consulta de prueba de FLIT: no consume cupo ni cobra.",
+        "parameters": [
+          {
+            "name": "servicio",
+            "in": "path",
+            "required": true,
+            "description": "Código del servicio de IRUC, p. ej. CONS-FICHA-LOCAL.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "example": {
+                "cedula": "1020304050"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resultado de la consulta. El cuerpo lo define el servicio consultado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Cuerpo inválido: se espera un JSON con el campo que pide el servicio.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sin pase, pase caducado o de otro emisor. Incluye WWW-Authenticate: Bearer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "invalid_token": {
+                    "value": {
+                      "type": "about:blank",
+                      "title": "invalid_token",
+                      "status": 401,
+                      "detail": "Falta el pase o no es válido para este recurso.",
+                      "code": "invalid_token"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "El pase no tiene el permiso que exige el recurso.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "insufficient_scope": {
+                    "value": {
+                      "type": "about:blank",
+                      "title": "insufficient_scope",
+                      "status": 403,
+                      "detail": "El pase no tiene el permiso que exige este recurso.",
+                      "code": "insufficient_scope"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "IRUC no responde en este momento. Reintenta más tarde.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
