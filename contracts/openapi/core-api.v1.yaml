@@ -24023,6 +24023,28 @@ components:
         providerStatus: { type: string, nullable: true }
         errorType: { type: string, nullable: true }
         message: { type: string, nullable: true }
+        rejectionReasonLabel:
+          type: string
+          nullable: true
+          description: Motivo en texto de un rechazo (manual homologado o motivo del proveedor). Solo en resultado rechazado/intento_rechazado.
+        resultado:
+          type: string
+          nullable: true
+          enum: [aprobado, rechazado, intento_rechazado, nueva_validacion]
+          description: >
+            HU #14937 — resultado normalizado del evento para la línea de tiempo; un solo resultado por ronda (sin duplicados).
+        autor:
+          type: string
+          nullable: true
+          description: >
+            HU #14937 — nombre de quien envió/reenvió (o resolvió la revisión manual). Solo para Super Admin FLIT; null para el resto
+            y para eventos históricos sin usuario registrado.
+        accionSugerida:
+          type: string
+          nullable: true
+          description: >
+            HU #14938 — qué hacer tras un rechazo (resultado rechazado/intento_rechazado): del catálogo para motivos manuales, genérica
+            ("Revisa el motivo con la persona y envía un enlace nuevo.") para el resto.
     IdentityAuditResponse:
       type: object
       required: [validationId, events]
@@ -24261,13 +24283,14 @@ components:
         reviewedAt: { type: string, format: date-time }
     ManualRejectionReason:
       type: object
-      required: [code, label]
+      required: [code, label, action]
       description: Motivo homologado de rechazo de una validación manual (HU #13299).
       properties:
         code:
           type: string
           enum: [imagen_borrosa, rostro_no_coincide, documento_ilegible_o_incompleto, documento_no_corresponde, firma_ilegible_o_no_corresponde, captura_fuera_de_encuadre]
         label: { type: string, description: Etiqueta en español legible (la del correo al cliente). }
+        action: { type: string, description: "HU #14938 — acción sugerida para quien hace seguimiento tras este motivo (aditivo)." }
     RechazarValidacionManualRequest:
       type: object
       required: [reasonCode]
