@@ -1442,8 +1442,8 @@ describe('Validaciones — paginación', () => {
   });
 
   /**
-   * Reenviar invalida el enlace anterior: no tiene sentido cuando la identidad ya está aprobada
-   * (no hay nada que capturar) ni mientras la persona está EN PROCESO (le rompería la sesión abierta).
+   * Reenviar invalida el enlace anterior y genera uno nuevo: no tiene sentido cuando la identidad ya está
+   * aprobada (no hay nada que capturar). En proceso SÍ se ofrece (correo equivocado o enlace perdido).
    */
   describe('cuándo se ofrece Reenviar', () => {
     /** Prevalidación standalone (sin trámite): es la única gestionable desde esta pantalla. */
@@ -1465,10 +1465,10 @@ describe('Validaciones — paginación', () => {
       await user.click(screen.getByRole('button', { name: /acciones de validación/i }));
     }
 
-    it('en proceso: NO ofrece Reenviar (el enlace vigente ya le sirve a la persona)', async () => {
+    it('en proceso: SÍ ofrece Reenviar (invalida el enlace anterior y genera uno nuevo)', async () => {
       await abrirAcciones({ ...STANDALONE, status: 'en_proceso' });
 
-      expect(screen.queryByRole('menuitem', { name: /^reenviar$/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: /^reenviar$/i })).toBeInTheDocument();
       // Bug #14674: el enlace nunca se ofrece en la UI.
       expect(screen.queryByRole('menuitem', { name: /copiar enlace/i })).not.toBeInTheDocument();
     });
