@@ -4711,7 +4711,7 @@ function ConsultaStep({
                   {Array.from({ length: 10 }, (_, i) => (
                     <option key={i} value={String(i)}>
                       {/* D4 — en motos el dígito es el primer número de la placa. */}
-                      {digitoPrimerNumeroPaso1 ? `Primer número ${i}` : `Termina en ${i}`}
+                      {digitoPrimerNumeroPaso1 ? `Inicia en ${i}` : `Termina en ${i}`}
                     </option>
                   ))}
                 </select>
