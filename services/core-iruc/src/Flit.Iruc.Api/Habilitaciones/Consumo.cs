@@ -8,7 +8,7 @@ public enum ResultadoConsumo
 
 /// <summary>
 /// Una consulta que salió al proveedor (HU #14857). Guarda quién la hizo, desde dónde, cómo terminó y lo que se cobró.
-/// NO guarda el dato consultado ni la respuesta del proveedor: no hay ningún campo para ellos (privacidad de IRUC).
+/// El contenido de la consulta (dato y respuesta del proveedor) va cifrado en <see cref="ContenidoCifrado"/>.
 /// <see cref="CostoUnitario"/> es el precio base del servicio en ese momento (referencia del costo para el margen).
 /// </summary>
 public sealed class Consumo
@@ -21,6 +21,9 @@ public sealed class Consumo
     public Guid HabilitacionId { get; private set; }
     public int Ciclo { get; private set; }
     public string Usuario { get; private set; } = string.Empty;
+
+    /// <summary>Nombre visible de quien consultó (para el historial). Puede estar vacío si el token no lo trae.</summary>
+    public string NombreUsuario { get; private set; } = string.Empty;
     public string Origen { get; private set; } = string.Empty;
     public ResultadoConsumo Resultado { get; private set; }
 
@@ -29,9 +32,18 @@ public sealed class Consumo
     public decimal CostoUnitario { get; private set; }
     public DateTimeOffset OcurridoEn { get; private set; }
 
+    /// <summary>Dato consultado, respuesta del proveedor y datos mostrados, cifrados con el contexto <c>consumo:{Id}</c>.</summary>
+    public byte[]? ContenidoCifrado { get; private set; }
+
+    public void AdjuntarContenido(byte[] cifrado)
+    {
+        ArgumentNullException.ThrowIfNull(cifrado);
+        ContenidoCifrado = cifrado;
+    }
+
     public static readonly string[] Origenes = ["web", "api"];
 
-    public static Consumo Registrar(Habilitacion h, string usuario, string origen, ResultadoConsumo resultado, decimal costoUnitario, DateTimeOffset ahora)
+    public static Consumo Registrar(Habilitacion h, string usuario, string origen, ResultadoConsumo resultado, decimal costoUnitario, DateTimeOffset ahora, string? nombreUsuario = null)
     {
         ArgumentNullException.ThrowIfNull(h);
         if (string.IsNullOrWhiteSpace(usuario))
@@ -41,7 +53,8 @@ public sealed class Consumo
         return new Consumo
         {
             Id = Guid.CreateVersion7(), TenantId = h.TenantId, ServicioId = h.ServicioId, HabilitacionId = h.Id, Ciclo = h.Ciclo,
-            Usuario = usuario.Trim(), Origen = origen, Resultado = resultado,
+            Usuario = usuario.Trim(), NombreUsuario = (nombreUsuario ?? string.Empty).Trim() is { Length: > 200 } n ? n[..200] : (nombreUsuario ?? string.Empty).Trim(),
+            Origen = origen, Resultado = resultado,
             PrecioCobrado = resultado == ResultadoConsumo.Exitosa ? h.PrecioUnitario : 0m,
             CostoUnitario = resultado == ResultadoConsumo.Exitosa ? costoUnitario : 0m,
             OcurridoEn = ahora,

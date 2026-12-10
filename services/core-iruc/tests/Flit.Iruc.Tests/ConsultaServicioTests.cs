@@ -1,4 +1,6 @@
+using Flit.Iruc.Api.Catalogo;
 using Flit.Iruc.Api.Habilitaciones;
+using Flit.Iruc.Api.Persistence;
 using Flit.Iruc.Tests.Apoyo;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -39,6 +41,46 @@ public sealed class ConsultaServicioTests : BaseConsulta
     }
 
     [Fact]
+    public async Task ConsultaExitosa_GuardaElContenidoCifrado_YElDetalleLoDevuelve_SoloALaCompania()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        await SembrarServicioAsync();
+        await HabilitarAsync(Semilla.ClienteA, cupo: 10);
+
+        await ConsultarAsync(Semilla.ClienteA, dato: "DATO-SECRETO-42", usuario: "usuario-9");
+
+        await using var db = NuevoContexto();
+        var c = await db.Consumos.SingleAsync(Ct);
+        c.ContenidoCifrado.Should().NotBeNull();
+        System.Text.Encoding.UTF8.GetString(c.ContenidoCifrado!).Should().NotContain("DATO-SECRETO-42");
+
+        var historial = new HistorialHandler(new ConsumosRepositorio(db), Cifrador);
+        var detalle = await historial.DetalleAsync(Cliente(Semilla.ClienteA, "usuario-9"), c.Id, Ct);
+        detalle.Estado.Should().Be(EstadoOperacion.Ok);
+        detalle.Valor!.Contenido!.Dato.Should().Be("DATO-SECRETO-42");
+        detalle.Valor.Contenido.Datos.Should().Be("{\"ok\":true}");
+
+        var otra = await historial.DetalleAsync(Cliente(Semilla.ClienteB, "usuario-x"), c.Id, Ct);
+        otra.Estado.Should().Be(EstadoOperacion.Prohibido);
+    }
+
+    [Fact]
+    public async Task SuperAdminEnModoPrueba_UsaElProveedor_SinCupoSinCobroNiHistorial()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        await SembrarServicioAsync();
+
+        await using var db = NuevoContexto();
+        var r = await Consulta(db).EjecutarAsync(new Alcance(true, Semilla.ClienteA, "admin-1"), Semilla.Servicio, new ConsultarSolicitud { Dato = "DATO-PRUEBA" }, CancellationToken.None);
+
+        r.Resultado.Should().Be(ResultadoConsulta.Exitosa);
+        r.CupoRestante.Should().BeNull();
+        Proveedor.Llamadas.Should().ContainSingle(l => l.Tenant == Semilla.ClienteA);
+        Contador.Reservas.Should().Be(0);
+        (await db.Consumos.CountAsync(Ct)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task FalloDelProveedor_ElCupoReservadoSeDevuelve_YNoSeCobra()
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
@@ -76,7 +118,7 @@ public sealed class ConsultaServicioTests : BaseConsulta
 
         r.Resultado.Should().Be(ResultadoConsulta.ProveedorFallo);
         (await Contador.ObtenerAsync(Semilla.ClienteA, Semilla.Servicio, Ct)).Consumido.Should().Be(0);
-        registro.Todo.Should().NotBeEmpty().And.NotContain(dato).And.NotContain(ClaveDe(Semilla.ClienteA));
+        registro.Todo.Should().NotBeEmpty().And.NotContain(dato);
     }
 
     [Fact]
@@ -109,23 +151,7 @@ public sealed class ConsultaServicioTests : BaseConsulta
     }
 
     [Fact]
-    public async Task SinCredencialPropia_LaConsultaNoSaleAlProveedor_NiGastaCupo()
-    {
-        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
-        await SembrarServicioAsync();
-        await HabilitarAsync(Semilla.ClienteA, conCredencial: false);
-
-        var r = await ConsultarAsync(Semilla.ClienteA);
-
-        r.Resultado.Should().Be(ResultadoConsulta.SinCredencial);
-        Proveedor.Llamadas.Should().BeEmpty("la consulta no salió al proveedor");
-        Contador.Reservas.Should().Be(0);
-        await using var db = NuevoContexto();
-        (await db.Consumos.CountAsync(Ct)).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task CadaConsultaUsaLaCredencialDelClienteQueLaHace_YSoloEsa()
+    public async Task CadaConsultaSaleConLaEmpresaQueLaHace_YSoloConSuDato()
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
         await SembrarServicioAsync();
@@ -136,8 +162,8 @@ public sealed class ConsultaServicioTests : BaseConsulta
         await ConsultarAsync(Semilla.ClienteB, "DATO-B");
 
         Proveedor.Llamadas.Should().Equal(
-            (ClaveDe(Semilla.ClienteA), "DATO-A"),
-            (ClaveDe(Semilla.ClienteB), "DATO-B"));
+            (Semilla.ClienteA, "DATO-A"),
+            (Semilla.ClienteB, "DATO-B"));
     }
 
     [Fact]
@@ -219,7 +245,7 @@ public sealed class ConsultaServicioTests : BaseConsulta
     }
 
     [Fact]
-    public async Task ElDatoConsultadoNoSeGuardaEnNingunaTabla_NiElRegistroTieneColumnaParaEl()
+    public async Task ElDatoConsultadoSoloSeGuardaCifrado_NingunaTablaLoTieneEnClaro()
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
         await SembrarServicioAsync();
@@ -235,7 +261,7 @@ public sealed class ConsultaServicioTests : BaseConsulta
         await using (var rd = await q.ExecuteReaderAsync(Ct))
             while (await rd.ReadAsync(Ct))
                 columnas.Add(rd.GetString(0));
-        columnas.Should().BeEquivalentTo(["id", "tenant_id", "service_id", "enablement_id", "cycle", "user_id", "origin", "status", "charged_amount", "unit_cost", "occurred_at"]);
+        columnas.Should().BeEquivalentTo(["id", "tenant_id", "service_id", "enablement_id", "cycle", "user_id", "user_name", "origin", "status", "charged_amount", "unit_cost", "occurred_at", "content_encrypted"]); // content_encrypted: dato y respuesta cifrados; user_name: nombre de quien consulta, nunca el dato consultado.
 
         var tablas = new List<string>();
         await using (var q = new NpgsqlCommand("SELECT table_name FROM information_schema.tables WHERE table_schema = 'iruc' AND table_type = 'BASE TABLE'", conexion))
@@ -245,7 +271,7 @@ public sealed class ConsultaServicioTests : BaseConsulta
         foreach (var tabla in tablas)
         {
             await using var q = new NpgsqlCommand($"SELECT COALESCE(string_agg(t::text, ' '), '') FROM iruc.\"{tabla}\" t", conexion);
-            ((string)(await q.ExecuteScalarAsync(Ct))!).Should().NotContain("424242", $"la tabla {tabla} no puede guardar el dato consultado ni la respuesta");
+            ((string)(await q.ExecuteScalarAsync(Ct))!).Should().NotContain("424242", $"la tabla {tabla} no puede guardar el dato consultado en claro");
         }
     }
 

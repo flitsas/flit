@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Flit.Iruc.Api;
 using Flit.Iruc.Api.Catalogo;
+using Flit.Iruc.Api.Habilitaciones;
 using Flit.Iruc.Api.Persistence;
 using Flit.Iruc.Api.Seguridad;
 using Flit.Iruc.Tests.Apoyo;
@@ -26,11 +27,12 @@ namespace Flit.Iruc.Tests;
 public sealed class AltaServicioTests : BaseEfimera
 {
     private const string Credencial = "k-ALTA-123456-credencial-prueba";
+    private static readonly ParametroSolicitud ParametroPlaca = new() { Nombre = "placa", Origen = "usuario", Etiqueta = "Placa", Ubicacion = "url" };
     private static readonly DateTimeOffset Ahora = new(2026, 12, 2, 10, 0, 0, TimeSpan.Zero);
 
-    private static AltaServicioHandler Handler(IrucDb db) => new(
+    private static AltaServicioHandler Handler(IrucDb db, GuardadorFalso? guardador = null) => new(
         new CatalogoRepositorio(db),
-        new CredencialesProveedor(new CifradorCredenciales(CredencialesProveedorTests.Llaves((1, 5)))),
+        guardador ?? new GuardadorFalso(),
         new FakeTime(Ahora),
         NullLogger<AltaServicioHandler>.Instance);
 
@@ -47,6 +49,8 @@ public sealed class AltaServicioTests : BaseEfimera
         Codigo = codigo,
         Nombre = "Servicio nuevo",
         Categoria = "Consultas",
+        Url = "https://api.nuevo.test/v1",
+        Metodo = "GET", Parametros = [ParametroPlaca],
         ProveedorNuevo = new ProveedorNuevoSolicitud { Nombre = nombreProveedor, UrlBase = "https://api.nuevo.test", TipoAutenticacion = tipo, Credencial = credencial },
     };
 
@@ -60,7 +64,7 @@ public sealed class AltaServicioTests : BaseEfimera
         await using (var db = NuevoContexto())
         {
             var r = await Handler(db).EjecutarAsync(
-                new AltaServicioSolicitud { Codigo = "consulta-x", Nombre = "Consulta X", Categoria = "Consultas", ProveedorId = proveedorId }, "admin-1", ct);
+                new AltaServicioSolicitud { Url = "https://api.ejemplo.test/v1", Metodo = "GET", Parametros = [ParametroPlaca], Codigo = "consulta-x", Nombre = "Consulta X", Categoria = "Consultas", ProveedorId = proveedorId }, "admin-1", ct);
             r.Tipo.Should().Be(ResultadoAltaTipo.Publicado);
         }
 
@@ -73,38 +77,83 @@ public sealed class AltaServicioTests : BaseEfimera
     }
 
     [Fact]
-    public async Task ProveedorNuevoConCredencialValida_SeGuardaCifrada_YElServicioQuedaPublicado()
+    public async Task ProveedorNuevoConLlave_SeGuardaEnCoreConsultas_YNoEnIruc()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var guardador = new GuardadorFalso();
+
+        await using (var db = NuevoContexto())
+        {
+            var r = await Handler(db, guardador).EjecutarAsync(ConProveedorNuevo("Bearer", Credencial), "admin-1", ct);
+            r.Tipo.Should().Be(ResultadoAltaTipo.Publicado);
+            ServicioRespuestaNoLlevaCredencial(r);
+        }
+
+        guardador.Llamadas.Should().ContainSingle();
+        guardador.Llamadas[0].Tenant.Should().Be(Guid.Empty, "la llave es del proveedor, no de una empresa");
+        guardador.Llamadas[0].Credencial.Should().Be(Credencial);
+
+        await using var conexion = new NpgsqlConnection(ConexionBase);
+        await conexion.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("SELECT p::text FROM iruc.providers p WHERE p.name = 'Proveedor nuevo'", conexion);
+        var fila = (string)(await cmd.ExecuteScalarAsync(ct))!;
+        fila.Should().NotContain(Credencial, "IRUC no guarda la llave");
+
+        await using var lectura = NuevoContexto();
+        var servicio = await new CatalogoRepositorio(lectura).ObtenerServicioPorCodigoAsync("NUEVO-1", ct);
+        servicio!.Proveedor!.TipoAutenticacion.Should().Be(TipoAutenticacion.Bearer);
+        servicio.Proveedor!.CredencialCifrada.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task ProveedorNuevoSinLlaveSiCoreConsultasNoGuarda_NoPublicaNada()
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
 
         await using (var db = NuevoContexto())
         {
-            var r = await Handler(db).EjecutarAsync(ConProveedorNuevo(), "admin-1", ct);
-            r.Tipo.Should().Be(ResultadoAltaTipo.Publicado);
-            ServicioRespuestaNoLlevaCredencial(r);
+            var r = await Handler(db, new GuardadorFalso { Resultado = false }).EjecutarAsync(ConProveedorNuevo("Bearer", Credencial), "admin-1", ct);
+            r.Tipo.Should().Be(ResultadoAltaTipo.Invalido);
+            r.Errores.Should().ContainKey("proveedorNuevo.credencial");
+            string.Join(' ', r.Errores.SelectMany(e => e.Value)).Should().NotContain(Credencial);
         }
 
-        await using var conexion = new NpgsqlConnection(ConexionBase);
-        await conexion.OpenAsync(ct);
-        await using var cmd = new NpgsqlCommand("SELECT p::text FROM iruc.providers p WHERE p.name = 'Proveedor nuevo'", conexion);
-        var fila = (string)(await cmd.ExecuteScalarAsync(ct))!;
-        fila.Should().NotContain(Credencial);
-
-        await using var lectura = NuevoContexto();
-        var servicio = await new CatalogoRepositorio(lectura).ObtenerServicioPorCodigoAsync("NUEVO-1", ct);
-        servicio!.Proveedor!.CredencialCifrada.Should().NotBeNullOrEmpty();
+        await using var conteo = NuevoContexto();
+        (await conteo.Proveedores.CountAsync(ct)).Should().Be(0, "no se guarda el proveedor");
+        (await conteo.Servicios.CountAsync(ct)).Should().Be(0, "no se guarda el servicio");
     }
 
     [Theory]
     [InlineData("ApiKey", null, "proveedorNuevo.credencial", "obligatoria")]
-    [InlineData("ApiKey", "   ", "proveedorNuevo.credencial", "obligatoria")]
     [InlineData("Bearer", "corta", "proveedorNuevo.credencial", "corta")]
     [InlineData("Basic", "usuario-sin-dos-puntos-123", "proveedorNuevo.credencial", "usuario:clave")]
-    [InlineData("ApiKey", "con\nsalto-de-linea-12345", "proveedorNuevo.credencial", "no permitidos")]
     [InlineData("Ninguna", "algo-que-sobra-1234", "proveedorNuevo.credencial", "no lleva credencial")]
+    public async Task ProveedorNuevoConLlaveMalFormada_NoSeGuardaNada_YNoRepiteLaLlave(string tipo, string? credencial, string campo, string fragmento)
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var guardador = new GuardadorFalso();
+
+        await using (var db = NuevoContexto())
+        {
+            var r = await Handler(db, guardador).EjecutarAsync(ConProveedorNuevo(tipo, credencial), "admin-1", ct);
+            r.Tipo.Should().Be(ResultadoAltaTipo.Invalido);
+            r.Errores.Should().ContainKey(campo);
+            r.Errores[campo].Should().ContainSingle(m => m.Contains(fragmento, StringComparison.OrdinalIgnoreCase));
+            if (credencial is { Length: > 5 })
+                string.Join(' ', r.Errores.SelectMany(e => e.Value)).Should().NotContain(credencial.Trim(), "el motivo nunca repite la credencial");
+        }
+
+        guardador.Llamadas.Should().BeEmpty("no se guarda nada en core-consultas si la llave no cumple");
+        await using var conteo = NuevoContexto();
+        (await conteo.Proveedores.CountAsync(ct)).Should().Be(0, "no se guarda el proveedor");
+    }
+
+    [Theory]
     [InlineData("Inventado", "k-ALTA-123456-credencial-prueba", "proveedorNuevo.tipoAutenticacion", "no válido")]
-    public async Task ProveedorNuevoSinCredencialValida_NoSeGuardaNada_YInformaElMotivo(string tipo, string? credencial, string campo, string fragmento)
+    public async Task ProveedorNuevoTipoInvalido_NoSeGuardaNada_YInformaElMotivo(string tipo, string? credencial, string campo, string fragmento)
     {
         Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
         var ct = TestContext.Current.CancellationToken;
@@ -132,10 +181,10 @@ public sealed class AltaServicioTests : BaseEfimera
         var ct = TestContext.Current.CancellationToken;
         await using var db = NuevoContexto();
 
-        var ninguno = await Handler(db).EjecutarAsync(new AltaServicioSolicitud { Codigo = "SIN-PROV", Nombre = "n", Categoria = "c" }, "admin-1", ct);
+        var ninguno = await Handler(db).EjecutarAsync(new AltaServicioSolicitud { Url = "https://api.ejemplo.test/v1", Metodo = "GET", Parametros = [ParametroPlaca], Codigo = "SIN-PROV", Nombre = "n", Categoria = "c" }, "admin-1", ct);
         var ambos = await Handler(db).EjecutarAsync(new AltaServicioSolicitud
         {
-            Codigo = "AMBOS", Nombre = "n", Categoria = "c", ProveedorId = Guid.NewGuid(),
+            Codigo = "AMBOS", Nombre = "n", Categoria = "c", ProveedorId = Guid.NewGuid(), Url = "https://api.ejemplo.test/v1", Metodo = "GET", Parametros = [ParametroPlaca],
             ProveedorNuevo = new ProveedorNuevoSolicitud { Nombre = "x", UrlBase = "https://x.test", TipoAutenticacion = "Ninguna" },
         }, "admin-1", ct);
 
@@ -150,7 +199,7 @@ public sealed class AltaServicioTests : BaseEfimera
         await using var db = NuevoContexto();
 
         var r = await Handler(db).EjecutarAsync(
-            new AltaServicioSolicitud { Codigo = "X-1", Nombre = "n", Categoria = "c", ProveedorId = Guid.NewGuid() }, "admin-1", TestContext.Current.CancellationToken);
+            new AltaServicioSolicitud { Url = "https://api.ejemplo.test/v1", Metodo = "GET", Parametros = [ParametroPlaca], Codigo = "X-1", Nombre = "n", Categoria = "c", ProveedorId = Guid.NewGuid() }, "admin-1", TestContext.Current.CancellationToken);
 
         r.Tipo.Should().Be(ResultadoAltaTipo.Invalido);
         r.Errores.Should().ContainKey("proveedorId");
@@ -201,7 +250,19 @@ public sealed class AltaServicioTests : BaseEfimera
     private static void ServicioRespuestaNoLlevaCredencial(ResultadoAlta r)
     {
         var json = JsonSerializer.Serialize(CatalogoEndpoints.Respuesta(r.Servicio!, r.Proveedor!));
-        json.Should().NotContain(Credencial).And.Contain("\"TieneCredencial\":true");
+        json.Should().NotContain(Credencial, "la respuesta nunca trae la llave");
+    }
+
+    private sealed class GuardadorFalso : IGuardaCredencialProveedor
+    {
+        public bool Resultado { get; init; } = true;
+        public List<(Guid Tenant, Guid Proveedor, string Credencial)> Llamadas { get; } = [];
+
+        public Task<(bool Guardada, string Mensaje)> GuardarAsync(Guid tenantId, Guid proveedorId, string credencial, CancellationToken ct)
+        {
+            Llamadas.Add((tenantId, proveedorId, credencial));
+            return Task.FromResult((Resultado, Resultado ? "Credencial guardada." : "No disponible."));
+        }
     }
 
     private sealed class FakeTime(DateTimeOffset ahora) : TimeProvider

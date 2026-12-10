@@ -18,7 +18,7 @@ public sealed class HabilitacionesTests : BaseEfimera
     private readonly ContadorEnMemoria _contador = new();
 
     private HabilitacionesHandler Handler(IrucDb db) =>
-        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), _contador, _reloj, Semilla.Log<HabilitacionesHandler>());
+        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), new PreciosPactadosRepositorio(db), _contador, _reloj, Semilla.Log<HabilitacionesHandler>());
 
     private static HabilitarSolicitud Solicitud(long? cupo = 100, decimal? precio = 900m, Guid? cliente = null) => new()
     {
@@ -48,6 +48,40 @@ public sealed class HabilitacionesTests : BaseEfimera
         r0.Estado.Should().Be(EstadoOperacion.Invalido);
         await using var lectura = NuevoContexto();
         (await lectura.Habilitaciones.CountAsync(ct)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task PrimeraHabilitacion_FijaElPrecioPactadoDelCliente()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        await SembrarAsync();
+        await using (var db = NuevoContexto())
+            (await Handler(db).HabilitarAsync(Solicitud(precio: 900m), "admin-1", ct)).Estado.Should().Be(EstadoOperacion.Ok);
+
+        await using var lectura = NuevoContexto();
+        (await lectura.PreciosPactados.SingleAsync(p => p.TenantId == Semilla.ClienteA, ct)).Valor.Should().Be(900m);
+    }
+
+    [Fact]
+    public async Task ConPrecioPactadoExistente_LaHabilitacionNoLoCambia_YCobraSuPrecio()
+    {
+        Assert.SkipWhen(Omitir is not null, Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        await SembrarAsync();
+        Guid servicioId;
+        await using (var db = NuevoContexto())
+        {
+            servicioId = (await db.Servicios.SingleAsync(x => x.Codigo == Semilla.Servicio, ct)).Id;
+            db.PreciosPactados.Add(PrecioPactado.Crear(Semilla.ClienteA, servicioId, null, 750m, "admin-0", Semilla.T0));
+            await db.SaveChangesAsync(ct);
+        }
+        await using (var db = NuevoContexto())
+            (await Handler(db).HabilitarAsync(Solicitud(precio: 900m), "admin-1", ct)).Estado.Should().Be(EstadoOperacion.Ok);
+
+        await using var lectura = NuevoContexto();
+        (await lectura.PreciosPactados.SingleAsync(p => p.TenantId == Semilla.ClienteA, ct)).Valor.Should().Be(750m);
+        (await lectura.Habilitaciones.SingleAsync(h => h.TenantId == Semilla.ClienteA, ct)).PrecioUnitario.Should().Be(900m);
     }
 
     [Fact]

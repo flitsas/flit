@@ -515,15 +515,35 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("status");
 
+                    b.Property<string>("Mapeo")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("response_map");
+
+                    b.Property<string>("Metodo")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("method");
+
                     b.Property<string>("Nombre")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<string>("Parametros")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("parameters");
+
                     b.Property<Guid>("ProveedorId")
                         .HasColumnType("uuid")
                         .HasColumnName("provider_id");
+
+                    b.Property<string>("Url")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("url");
 
                     b.Property<uint>("row_version")
                         .IsConcurrencyToken()
@@ -624,6 +644,10 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("cycle");
 
+                    b.Property<byte[]>("ContenidoCifrado")
+                        .HasColumnType("bytea")
+                        .HasColumnName("content_encrypted");
+
                     b.Property<decimal>("CostoUnitario")
                         .HasColumnType("numeric(15,2)")
                         .HasColumnName("unit_cost");
@@ -631,6 +655,14 @@ namespace Flit.Iruc.Api.Persistence.Migrations
                     b.Property<Guid>("HabilitacionId")
                         .HasColumnType("uuid")
                         .HasColumnName("enablement_id");
+
+                    b.Property<string>("NombreUsuario")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasDefaultValue("")
+                        .HasColumnName("user_name");
 
                     b.Property<DateTimeOffset>("OcurridoEn")
                         .HasColumnType("timestamp with time zone")
@@ -678,7 +710,7 @@ namespace Flit.Iruc.Api.Persistence.Migrations
 
                     b.ToTable("usage_records", "iruc", t =>
                         {
-                            t.HasComment("Consultas ejecutadas: quién, desde dónde, resultado y cobro. NUNCA el dato consultado ni la respuesta del proveedor.");
+                            t.HasComment("Consultas ejecutadas: quién, desde dónde, resultado, cobro y el contenido cifrado de la consulta.");
 
                             t.HasCheckConstraint("ck_usage_records_charged", "charged_amount >= 0 AND unit_cost >= 0");
 

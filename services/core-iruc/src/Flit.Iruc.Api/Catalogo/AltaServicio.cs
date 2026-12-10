@@ -1,3 +1,4 @@
+using Flit.Iruc.Api.Habilitaciones;
 using Flit.Iruc.Api.Seguridad;
 
 namespace Flit.Iruc.Api.Catalogo;
@@ -16,6 +17,23 @@ public sealed class ProveedorNuevoSolicitud
     public override string ToString() => $"ProveedorNuevoSolicitud({Nombre})";
 }
 
+/// <summary>Parámetro tal como llega del formulario (texto plano; se valida al dar de alta).</summary>
+/// <summary>Campo de la respuesta que IRUC muestra, tal como llega del formulario.</summary>
+public sealed class CampoMapeoSolicitud
+{
+    public string? CampoProveedor { get; init; }
+    public string? CampoIruc { get; init; }
+}
+
+public sealed class ParametroSolicitud
+{
+    public string? Nombre { get; init; }
+    public string? Origen { get; init; }
+    public string? Etiqueta { get; init; }
+    public string? ValorFijo { get; init; }
+    public string? Ubicacion { get; init; }
+}
+
 /// <summary>Formulario de alta: un proveedor existente (<see cref="ProveedorId"/>) o uno nuevo, no ambos.</summary>
 public sealed class AltaServicioSolicitud
 {
@@ -24,6 +42,10 @@ public sealed class AltaServicioSolicitud
     public string? Categoria { get; init; }
     public Guid? ProveedorId { get; init; }
     public ProveedorNuevoSolicitud? ProveedorNuevo { get; init; }
+    public IReadOnlyList<ParametroSolicitud>? Parametros { get; init; }
+    public string? Url { get; init; }
+    public string? Metodo { get; init; }
+    public IReadOnlyList<CampoMapeoSolicitud>? Mapeo { get; init; }
 
     public override string ToString() => $"AltaServicioSolicitud({Codigo})";
 }
@@ -48,6 +70,9 @@ public sealed record ResultadoAlta(
 }
 
 /// <summary>Reglas del formulario de credencial (HU #14839): qué es una credencial utilizable para cada tipo de autenticación.</summary>
+/// <summary>FLIT Consultas no pudo registrar la llave del proveedor: la transacción se revierte.</summary>
+internal sealed class CredencialNoRegistradaException : Exception;
+
 public static class ReglasCredencial
 {
     public const int Minimo = 8;
@@ -77,7 +102,7 @@ public static class ReglasCredencial
 /// credencial válida, la guarda cifrada (HU #14864) y crea proveedor y servicio en una sola transacción. Si algo no
 /// cumple, no se guarda nada y se informa el motivo por campo.
 /// </summary>
-public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, ICredencialesProveedor credenciales, TimeProvider reloj, ILogger<AltaServicioHandler> logger)
+public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuardaCredencialProveedor guardador, TimeProvider reloj, ILogger<AltaServicioHandler> logger)
 {
     public const string CampoProveedor = "proveedor";
 
@@ -113,12 +138,36 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, ICrede
             }
         }
 
+        // Parámetros que IRUC enviará a la API externa: nombre, origen y ubicación. Se validan antes de guardar.
+        var parametros = (solicitud.Parametros ?? []).Select(p => new ParametroServicio(
+            (p.Nombre ?? string.Empty).Trim(), (p.Origen ?? string.Empty).Trim().ToLowerInvariant(), (p.Etiqueta ?? string.Empty).Trim(),
+            (p.ValorFijo ?? string.Empty).Trim(), (p.Ubicacion ?? string.Empty).Trim().ToLowerInvariant())).ToList();
+        var motivoParametros = ParametroServicio.Validar(parametros);
+        if (motivoParametros is not null)
+            Agregar(errores, "parametros", motivoParametros);
+
+        // Endpoint y método de la consulta: son del servicio. Campos de la respuesta que IRUC muestra (opcional).
+        if (string.IsNullOrWhiteSpace(solicitud.Url))
+            Agregar(errores, "url", "Indique la URL del endpoint del proveedor.");
+        if (string.IsNullOrWhiteSpace(solicitud.Metodo))
+            Agregar(errores, "metodo", "Elija el método de la consulta: GET o POST.");
+        var campos = (solicitud.Mapeo ?? []).Select(c => new CampoMapeo((c.CampoProveedor ?? string.Empty).Trim(), (c.CampoIruc ?? string.Empty).Trim())).ToList();
+        var motivoMapeo = CampoMapeo.Validar(campos);
+        if (motivoMapeo is not null)
+            Agregar(errores, "mapeo", motivoMapeo);
+
+        // Una categoría escrita a mano se reutiliza si ya existe (sin importar mayúsculas): no se crean duplicados.
+        var categoriaLimpia = (solicitud.Categoria ?? string.Empty).Trim();
+        if (categoriaLimpia.Length > 0)
+            categoriaLimpia = (await repositorio.CategoriasAsync(ct).ConfigureAwait(false))
+                .FirstOrDefault(c => string.Equals(c, categoriaLimpia, StringComparison.OrdinalIgnoreCase)) ?? categoriaLimpia;
+
         ServicioCatalogo? servicio = null;
         try
         {
             servicio = ServicioCatalogo.Crear(
-                solicitud.Codigo ?? string.Empty, solicitud.Nombre ?? string.Empty, solicitud.Categoria ?? string.Empty,
-                proveedor?.Id ?? Guid.NewGuid(), usuario, ahora);
+                solicitud.Codigo ?? string.Empty, solicitud.Nombre ?? string.Empty, categoriaLimpia,
+                proveedor?.Id ?? Guid.NewGuid(), usuario, ahora, parametros, solicitud.Url, solicitud.Metodo, campos);
         }
         catch (ArgumentException ex)
         {
@@ -128,12 +177,35 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, ICrede
         if (errores.Count > 0 || servicio is null || proveedor is null)
             return ResultadoAlta.Fallo(ResultadoAltaTipo.Invalido, errores);
 
+        // La llave del proveedor nuevo va a core-consultas, nunca a IRUC (ADR-0065 opción B). Se registra dentro de la misma
+        // transacción que el proveedor y el servicio: si la llave no se registra, no queda nada publicado. Es del proveedor
+        // (tenant vacío): sirve a todas las empresas habilitadas.
+        var llave = nuevo && proveedor.TipoAutenticacion != TipoAutenticacion.Ninguna ? solicitud.ProveedorNuevo!.Credencial! : null;
         try
         {
             if (nuevo)
-                await repositorio.AgregarServicioConProveedorNuevoAsync(proveedor, servicio, ct).ConfigureAwait(false);
+            {
+                await repositorio.AgregarServicioConProveedorNuevoAsync(proveedor, servicio, async token =>
+                {
+                    if (llave is null) return;
+                    var (guardada, _) = await guardador.GuardarAsync(Guid.Empty, proveedor.Id, llave, token).ConfigureAwait(false);
+                    if (!guardada) throw new CredencialNoRegistradaException();
+                }, ct).ConfigureAwait(false);
+            }
             else
+            {
                 await repositorio.AgregarServicioAsync(servicio, ct).ConfigureAwait(false);
+            }
+        }
+        catch (CredencialNoRegistradaException)
+        {
+            Agregar(errores, "proveedorNuevo.credencial", MensajeClaveNoRegistrada);
+            return ResultadoAlta.Fallo(ResultadoAltaTipo.Invalido, errores);
+        }
+        catch (Grpc.Core.RpcException)
+        {
+            Agregar(errores, "proveedorNuevo.credencial", MensajeClaveNoRegistrada);
+            return ResultadoAlta.Fallo(ResultadoAltaTipo.Invalido, errores);
         }
         catch (CodigoServicioDuplicadoException ex)
         {
@@ -155,7 +227,9 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, ICrede
         return new ResultadoAlta(ResultadoAltaTipo.Publicado, servicio, proveedor, new Dictionary<string, string[]>());
     }
 
-    private Proveedor? CrearProveedorNuevo(ProveedorNuevoSolicitud pn, string usuario, DateTimeOffset ahora, Dictionary<string, List<string>> errores)
+    internal const string MensajeClaveNoRegistrada = "No se pudo registrar la clave en FLIT Consultas. No se guardó nada. Intente de nuevo.";
+
+    internal static Proveedor? CrearProveedorNuevo(ProveedorNuevoSolicitud pn, string usuario, DateTimeOffset ahora, Dictionary<string, List<string>> errores)
     {
         var tipo = TipoAutenticacion.Ninguna;
         if (!Enum.TryParse(pn.TipoAutenticacion, ignoreCase: true, out tipo) || !Enum.IsDefined(tipo))
@@ -180,8 +254,6 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, ICrede
             Agregar(errores, "proveedorNuevo." + Campo(ex.ParamName), SinParametro(ex));
         }
 
-        if (proveedor is not null && errores.Count == 0 && tipo != TipoAutenticacion.Ninguna)
-            credenciales.Proteger(proveedor, new CredencialSecreta(pn.Credencial!));
         return proveedor;
     }
 
@@ -199,6 +271,9 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, ICrede
         "categoria" => "categoria",
         "codigo" => "codigo",
         "proveedorId" => "proveedorId",
+        "url" => "url",
+        "metodo" => "metodo",
+        "mapeo" => "mapeo",
         _ => parametro ?? "solicitud",
     };
 

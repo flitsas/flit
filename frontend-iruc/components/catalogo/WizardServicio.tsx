@@ -9,14 +9,18 @@ import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
 import { PasosHorizontal, type PasoHorizontal } from "@flit/ui/PasosHorizontal";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
-import { catalogo as catalogoPorDefecto } from "@/lib/catalogo/muestra";
+import { catalogo as catalogoPorDefecto } from "@/lib/catalogo/api";
+import { categoriaCanonica } from "@/lib/catalogo/categorias";
 import type { CatalogoRepositorio } from "@/lib/catalogo/repositorio";
-import { BORRADOR_VACIO, type BorradorServicio, type MetodoHttp } from "@/lib/catalogo/tipos";
+import { BORRADOR_VACIO, PROVEEDOR_NUEVO, requiereLlave, type BorradorServicio, type MetodoHttp, type ServicioCatalogo, type TipoAutenticacion } from "@/lib/catalogo/tipos";
 import { PASOS, validarPaso, validarTodo, type ErroresPaso } from "@/lib/catalogo/validacion";
+import { MapeoRespuesta } from "./MapeoRespuesta";
+import { ParametrosConsulta } from "./ParametrosConsulta";
 import { WIZARD_INPUT, WIZARD_LABEL } from "./wizard-field-styles";
+import { ClaveProveedorActual, ProveedorNuevoCampos } from "./ProveedorNuevoCampos";
 
-const METODOS: MetodoHttp[] = ["GET", "POST"];
 const ERROR_CLS = "text-xs font-medium text-flit-alert";
+const METODOS: MetodoHttp[] = ["GET", "POST"];
 
 function Campo({ id, etiqueta, error, children }: { id: string; etiqueta: string; error?: string; children: ReactNode }) {
   return (
@@ -34,26 +38,41 @@ function Campo({ id, etiqueta, error, children }: { id: string; etiqueta: string
   );
 }
 
-function ErrorDeSelector({ error }: { error?: string }) {
-  return error ? (
-    <span role="alert" className={ERROR_CLS}>
-      {error}
-    </span>
-  ) : null;
+type EstadoEditable = "Activo" | "Inactivo";
+const ESTADOS_EDITABLES: { value: EstadoEditable; label: string }[] = [
+  { value: "Activo", label: "Activo" },
+  { value: "Inactivo", label: "Inactivo" },
+];
+
+interface Props {
+  repo?: CatalogoRepositorio;
+  /** «alta» publica un servicio nuevo; «edicion» guarda todos los datos del servicio existente (mismos pasos). */
+  modo?: "alta" | "edicion";
+  /** Tipo de autenticación del proveedor actual (edición): decide si se puede cambiar su clave. */
+  tipoAutenticacionProveedor?: TipoAutenticacion;
+  codigo?: string;
+  inicial?: BorradorServicio;
+  estadoInicial?: EstadoEditable;
 }
 
-/** Wizard de alta de un servicio del catálogo en 5 pasos. Un paso incompleto no avanza y marca los campos. */
-export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoRepositorio }) {
+/**
+ * Formulario de un servicio del catálogo en 3 pasos: Servicio, Conexión (endpoint, método y parámetros) y Mapeo (datos
+ * que muestra IRUC). El alta y la edición usan estos mismos pasos. La credencial no se pide aquí: cada empresa la
+ * registra para el proveedor.
+ */
+export function WizardServicio({ repo = catalogoPorDefecto, modo = "alta", codigo, inicial, estadoInicial = "Activo", tipoAutenticacionProveedor }: Props) {
   const router = useRouter();
   const base = useId();
+  const edicion = modo === "edicion";
   const [paso, setPaso] = useState(0);
-  const [borrador, setBorrador] = useState<BorradorServicio>(BORRADOR_VACIO);
+  const [borrador, setBorrador] = useState<BorradorServicio>(inicial ?? BORRADOR_VACIO);
+  const [estado, setEstado] = useState<EstadoEditable>(estadoInicial);
   const [errores, setErrores] = useState<ErroresPaso>({});
   const [categorias, setCategorias] = useState<string[]>([]);
   const [proveedores, setProveedores] = useState<string[]>([]);
   const [publicando, setPublicando] = useState(false);
-  const [falloPublicar, setFalloPublicar] = useState(false);
-  const [publicado, setPublicado] = useState<string | null>(null);
+  const [errorPublicar, setErrorPublicar] = useState<string | null>(null);
+  const [publicado, setPublicado] = useState<ServicioCatalogo | null>(null);
 
   useEffect(() => {
     let vigente = true;
@@ -69,8 +88,10 @@ export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoR
     };
   }, [repo]);
 
-  const opcionesCategoria = useMemo(() => categorias.map((c) => ({ value: c, label: c })), [categorias]);
-  const opcionesProveedor = useMemo(() => proveedores.map((c) => ({ value: c, label: c })), [proveedores]);
+  const opcionesProveedor = useMemo(
+    () => [{ value: PROVEEDOR_NUEVO, label: "+ Registrar proveedor nuevo…" }, ...proveedores.map((c) => ({ value: c, label: c }))],
+    [proveedores],
+  );
   const opcionesMetodo = useMemo(() => METODOS.map((m) => ({ value: m, label: m })), []);
 
   const cambiar = <K extends keyof BorradorServicio>(k: K, v: BorradorServicio[K]) => {
@@ -79,7 +100,7 @@ export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoR
   };
 
   const avanzar = () => {
-    const e = validarPaso(paso, borrador);
+    const e = validarPaso(paso, borrador, tipoAutenticacionProveedor);
     setErrores(e);
     if (Object.keys(e).length === 0) setPaso((p) => p + 1);
   };
@@ -89,19 +110,22 @@ export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoR
   };
 
   const publicar = async () => {
-    const pasoConError = validarTodo(borrador);
+    const pasoConError = validarTodo(borrador, tipoAutenticacionProveedor);
     if (pasoConError !== null) {
-      setErrores(validarPaso(pasoConError, borrador));
+      setErrores(validarPaso(pasoConError, borrador, tipoAutenticacionProveedor));
       setPaso(pasoConError);
       return;
     }
     setPublicando(true);
-    setFalloPublicar(false);
+    setErrorPublicar(null);
     try {
-      const nuevo = await repo.publicar(borrador);
-      setPublicado(nuevo.nombre);
-    } catch {
-      setFalloPublicar(true);
+      // La categoría se envía con la forma que ya existe en el catálogo, si la hay.
+      const categoria = categoriaCanonica(borrador.categoria, categorias);
+      const datos = { ...borrador, categoria };
+      const guardado = edicion && codigo ? await repo.actualizar(codigo, datos, estado) : await repo.publicar(datos);
+      setPublicado(guardado);
+    } catch (error) {
+      setErrorPublicar(error instanceof Error && error.message ? error.message : "Intenta de nuevo en unos segundos.");
     } finally {
       setPublicando(false);
     }
@@ -118,15 +142,16 @@ export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoR
     "aria-describedby": errores[campo] ? `${id(campo)}-error` : undefined,
   });
   const irAlCatalogo = () => router.push("/catalogo");
+  const etiquetaFinal = edicion ? "Guardar cambios" : "Confirmar y publicar";
 
   return (
-    <section aria-labelledby="titulo-nuevo-servicio" className="flex flex-col gap-4">
+    <section aria-labelledby="titulo-nuevo-servicio" className="flex flex-col gap-4 pb-28">
       <CabeceraModulo
         as="section"
         tituloId="titulo-nuevo-servicio"
         aria-labelledby="titulo-nuevo-servicio"
-        titulo="Nuevo servicio"
-        descripcion="Registra un servicio en el catálogo en cinco pasos"
+        titulo={edicion ? "Editar servicio" : "Nuevo servicio"}
+        descripcion={edicion ? "Cambia los datos del servicio: son los mismos del alta" : "Registra un servicio en el catálogo en tres pasos"}
         icono="integraciones"
       />
 
@@ -143,9 +168,9 @@ export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoR
             Completa los campos marcados para continuar.
           </InlineAlert>
         ) : null}
-        {falloPublicar ? (
+        {errorPublicar ? (
           <InlineAlert tone="error" title="No se pudo publicar">
-            Intenta de nuevo en unos segundos.
+            {errorPublicar}
           </InlineAlert>
         ) : null}
 
@@ -154,79 +179,115 @@ export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoR
             <Campo id={id("nombre")} etiqueta="Nombre del servicio" error={errores.nombre}>
               <input id={id("nombre")} className={WIZARD_INPUT} value={borrador.nombre} onChange={(e) => cambiar("nombre", e.target.value)} {...atributos("nombre")} />
             </Campo>
-            <div>
-              <SearchableSelect label="Categoría" options={opcionesCategoria} value={borrador.categoria} onChange={(v) => cambiar("categoria", v)} id={id("categoria")} />
-              <ErrorDeSelector error={errores.categoria} />
-            </div>
-            <Campo id={id("descripcion")} etiqueta="Descripción (opcional)">
-              <textarea id={id("descripcion")} rows={3} className={WIZARD_INPUT} value={borrador.descripcion} onChange={(e) => cambiar("descripcion", e.target.value)} />
+            <Campo id={id("categoria")} etiqueta="Categoría" error={errores.categoria}>
+              <input
+                id={id("categoria")}
+                list={`${base}-categorias`}
+                autoComplete="off"
+                className={WIZARD_INPUT}
+                value={borrador.categoria}
+                onChange={(e) => cambiar("categoria", e.target.value)}
+                onBlur={() => cambiar("categoria", categoriaCanonica(borrador.categoria, categorias))}
+                {...atributos("categoria")}
+              />
+              <datalist id={`${base}-categorias`}>
+                {categorias.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+              <span className="text-xs text-[color:var(--di-text-tertiary)]">Elige una existente o escribe una nueva.</span>
             </Campo>
+            <div className="flex flex-col gap-1.5">
+              <span className={WIZARD_LABEL}>Proveedor</span>
+              <SearchableSelect label="Proveedor" hideLabel options={opcionesProveedor} value={borrador.proveedor} onChange={(v) => cambiar("proveedor", v)} id={id("proveedor")} />
+              {errores.proveedor ? (
+                <span role="alert" className={ERROR_CLS}>
+                  {errores.proveedor}
+                </span>
+              ) : null}
+            </div>
+            {borrador.proveedor === PROVEEDOR_NUEVO ? (
+              <ProveedorNuevoCampos value={borrador.proveedorNuevo} onChange={(p) => cambiar("proveedorNuevo", p)} errores={errores} />
+            ) : null}
+            {edicion && borrador.proveedor === inicial?.proveedor && requiereLlave(tipoAutenticacionProveedor ?? "Ninguna") ? (
+              <ClaveProveedorActual
+                tipo={tipoAutenticacionProveedor ?? "Bearer"}
+                value={borrador.claveProveedor ?? ""}
+                onChange={(v) => cambiar("claveProveedor", v)}
+                error={errores.claveProveedor}
+              />
+            ) : null}
+            {edicion ? (
+              <div className="flex flex-col gap-1.5">
+                <span className={WIZARD_LABEL}>Estado</span>
+                <SearchableSelect label="Estado" hideLabel options={ESTADOS_EDITABLES} value={estado} onChange={(v) => setEstado(v as EstadoEditable)} id={id("estado")} />
+              </div>
+            ) : null}
           </>
         )}
 
         {paso === 1 && (
           <>
-            <div>
-              <SearchableSelect label="Proveedor" options={opcionesProveedor} value={borrador.proveedor} onChange={(v) => cambiar("proveedor", v)} id={id("proveedor")} />
-              <ErrorDeSelector error={errores.proveedor} />
-            </div>
-            <Campo id={id("credencial")} etiqueta="Credencial del proveedor" error={errores.credencial}>
+            <Campo id={id("url")} etiqueta="Dirección del servicio" error={errores.url}>
               <input
-                id={id("credencial")}
-                type="password"
-                autoComplete="new-password"
+                id={id("url")}
+                inputMode="url"
+                placeholder="https://api.proveedor.com/consulta"
                 className={WIZARD_INPUT}
-                value={borrador.credencial}
-                onChange={(e) => cambiar("credencial", e.target.value)}
-                {...atributos("credencial")}
+                value={borrador.url}
+                onChange={(e) => cambiar("url", e.target.value)}
+                {...atributos("url")}
               />
+              <span className="text-xs text-[color:var(--di-text-tertiary)]">Dirección completa a la que se conecta el servicio. Debe empezar por https://.</span>
             </Campo>
+            <div>
+              <SearchableSelect
+                label="Tipo de consulta"
+                options={opcionesMetodo}
+                value={borrador.metodo}
+                onChange={(v) =>
+                  setBorrador((b) => ({
+                    ...b,
+                    metodo: v as MetodoHttp | "",
+                    parametros: b.parametros.map((p) => ({ ...p, ubicacion: v === "POST" ? "cuerpo" : "url" })),
+                  }))
+                }
+                id={id("metodo")}
+              />
+              <span className="text-xs text-[color:var(--di-text-tertiary)]">Si no sabes cuál es, revisa la documentación del proveedor.</span>
+              {errores.metodo ? (
+                <span role="alert" className={ERROR_CLS}>
+                  {errores.metodo}
+                </span>
+              ) : null}
+            </div>
+            <ParametrosConsulta value={borrador.parametros} onChange={(p) => cambiar("parametros", p)} metodo={borrador.metodo} error={errores.parametros} />
           </>
         )}
 
         {paso === 2 && (
           <>
-            <Campo id={id("url")} etiqueta="URL del endpoint" error={errores.url}>
-              <input id={id("url")} inputMode="url" placeholder="https://" className={WIZARD_INPUT} value={borrador.url} onChange={(e) => cambiar("url", e.target.value)} {...atributos("url")} />
-            </Campo>
-            <div>
-              <SearchableSelect label="Método" options={opcionesMetodo} value={borrador.metodo} onChange={(v) => cambiar("metodo", v as MetodoHttp | "")} id={id("metodo")} />
-              <ErrorDeSelector error={errores.metodo} />
-            </div>
+            <MapeoRespuesta value={borrador.mapeo} onChange={(c) => cambiar("mapeo", c)} error={errores.mapeo} />
+            <dl className="grid gap-3 border-t border-[color:var(--di-border)] pt-4 sm:grid-cols-2">
+              {[
+                ["Nombre", borrador.nombre],
+                ["Categoría", borrador.categoria],
+                ["Proveedor", borrador.proveedor === PROVEEDOR_NUEVO ? `${borrador.proveedorNuevo?.nombre ?? ""} (nuevo)` : borrador.proveedor],
+                ["Dirección del servicio", borrador.url || "—"],
+                ["Tipo de consulta", borrador.metodo || "—"],
+                ["Datos que se envían", borrador.parametros.map((p) => p.nombre.trim()).filter(Boolean).join(", ") || "Ninguno"],
+                ["Datos que ve el usuario", borrador.mapeo.map((c) => c.campoIruc.trim()).filter(Boolean).join(", ") || "Respuesta completa"],
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <dt className={WIZARD_LABEL}>{k}</dt>
+                  <dd className="break-all text-sm">{v}</dd>
+                </div>
+              ))}
+            </dl>
           </>
         )}
 
-        {paso === 3 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Campo id={id("campoOrigen")} etiqueta="Campo del proveedor" error={errores.campoOrigen}>
-              <input id={id("campoOrigen")} className={WIZARD_INPUT} value={borrador.campoOrigen} onChange={(e) => cambiar("campoOrigen", e.target.value)} {...atributos("campoOrigen")} />
-            </Campo>
-            <Campo id={id("campoDestino")} etiqueta="Campo en IRUC" error={errores.campoDestino}>
-              <input id={id("campoDestino")} className={WIZARD_INPUT} value={borrador.campoDestino} onChange={(e) => cambiar("campoDestino", e.target.value)} {...atributos("campoDestino")} />
-            </Campo>
-          </div>
-        )}
-
-        {paso === 4 && (
-          <dl className="grid gap-3 sm:grid-cols-2">
-            {[
-              ["Nombre", borrador.nombre],
-              ["Categoría", borrador.categoria],
-              ["Proveedor", borrador.proveedor],
-              // Nunca se muestra el valor de la credencial.
-              ["Credencial", "Configurada"],
-              ["Endpoint", `${borrador.metodo} ${borrador.url}`],
-              ["Mapeo", `${borrador.campoOrigen} → ${borrador.campoDestino}`],
-            ].map(([k, v]) => (
-              <div key={k}>
-                <dt className={WIZARD_LABEL}>{k}</dt>
-                <dd className="break-all text-sm">{v}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--di-border)] pt-4">
           {paso === 0 ? (
             <Link href="/catalogo" className={buttonClass({ variant: "secondary" })}>
               Cancelar
@@ -240,7 +301,7 @@ export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoR
             <Button onClick={avanzar}>Continuar</Button>
           ) : (
             <Button onClick={publicar} cargando={publicando}>
-              Confirmar y publicar
+              {etiquetaFinal}
             </Button>
           )}
         </div>
@@ -249,9 +310,9 @@ export function WizardServicio({ repo = catalogoPorDefecto }: { repo?: CatalogoR
       <Modal
         open={publicado !== null}
         onClose={irAlCatalogo}
-        title="Servicio publicado"
+        title={edicion ? "Servicio actualizado" : "Servicio publicado"}
         icono="check"
-        description={`«${publicado ?? ""}» quedó en el catálogo en estado Prueba.`}
+        description={`«${publicado?.nombre ?? ""}» quedó en el catálogo en estado ${publicado?.estado ?? ""}.`}
         footer={<Button onClick={irAlCatalogo}>Ir al catálogo</Button>}
       >
         <p className="text-sm">Ya puedes verlo en el listado del catálogo.</p>

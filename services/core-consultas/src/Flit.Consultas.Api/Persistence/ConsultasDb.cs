@@ -158,6 +158,20 @@ public sealed class ConsultasDb(DbContextOptions<ConsultasDb> options) : DbConte
             e.HasIndex(c => c.Kind).IsUnique().HasDatabaseName("uq_runt_contingencies_kind");
         });
 
+        // Épica #14780 (opción B): credencial de una empresa ante un proveedor externo, cifrada. Sin datos personales.
+        modelBuilder.Entity<ConsultaExterna.CredencialProveedorExterna>(e =>
+        {
+            e.ToTable("credenciales_proveedor", t =>
+                t.HasComment("Credencial de una empresa ante un proveedor externo, cifrada (AES-GCM). Épica #14780, opción B."));
+            e.HasKey(c => new { c.TenantId, c.ProveedorId }).HasName("pk_credenciales_proveedor");
+            e.Property(c => c.TenantId).HasColumnName("tenant_id");
+            e.Property(c => c.ProveedorId).HasColumnName("proveedor_id");
+            e.Property(c => c.CredencialCifrada).HasColumnName("credencial_cifrada").IsRequired();
+            e.Property(c => c.CreadoEn).HasColumnName("creado_en");
+            e.Property(c => c.CreadoPor).HasColumnName("creado_por").HasMaxLength(200).IsRequired();
+            e.Property(c => c.ActualizadoEn).HasColumnName("actualizado_en");
+        });
+
         // Épica #14780 (HU #14848): contador atómico de cupos de IRUC. Aditivo; sin datos personales.
         modelBuilder.Entity<Cupos.CupoConsulta>(e =>
         {
@@ -200,6 +214,8 @@ public sealed class ConsultasDb(DbContextOptions<ConsultasDb> options) : DbConte
     public DbSet<ConfiguracionEmpresa> ConfiguracionEmpresas => Set<ConfiguracionEmpresa>();
 
     public DbSet<Cupos.CupoConsulta> CuposConsulta => Set<Cupos.CupoConsulta>();
+
+    public DbSet<ConsultaExterna.CredencialProveedorExterna> CredencialesExternas => Set<ConsultaExterna.CredencialProveedorExterna>();
 
     public DbSet<ValorMockAvaluo> ValoresMockAvaluo => Set<ValorMockAvaluo>();
 

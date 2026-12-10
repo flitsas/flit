@@ -18,11 +18,39 @@ internal sealed class CatalogoRepositorio(IrucDb db) : ICatalogoRepositorio
         return GuardarAsync(null, servicio, ct);
     }
 
-    public Task AgregarServicioConProveedorNuevoAsync(Proveedor proveedor, ServicioCatalogo servicio, CancellationToken ct)
+    public async Task AgregarServicioConProveedorNuevoAsync(Proveedor proveedor, ServicioCatalogo servicio, Func<CancellationToken, Task> alConfirmar, CancellationToken ct)
     {
         db.Proveedores.Add(proveedor);
         db.Servicios.Add(servicio);
-        return GuardarAsync(proveedor, servicio, ct);
+        // Los duplicados se detectan en SaveChanges, antes de confirmar: así no se llega a registrar ninguna llave.
+        await EnTransaccionAsync(async token =>
+        {
+            await GuardarAsync(proveedor, servicio, token).ConfigureAwait(false);
+            await alConfirmar(token).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+
+    public async Task GuardarEdicionAsync(ServicioCatalogo servicio, Proveedor? proveedorNuevo, Func<CancellationToken, Task> alConfirmar, CancellationToken ct)
+    {
+        if (proveedorNuevo is not null)
+            db.Proveedores.Add(proveedorNuevo);
+        await EnTransaccionAsync(async token =>
+        {
+            await GuardarAsync(proveedorNuevo, servicio, token).ConfigureAwait(false);
+            await alConfirmar(token).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+    }
+
+    // La estrategia de reintento de Npgsql exige pasar la transacción por ella (si no, EF la rechaza).
+    private async Task EnTransaccionAsync(Func<CancellationToken, Task> trabajo, CancellationToken ct)
+    {
+        var estrategia = db.Database.CreateExecutionStrategy();
+        await estrategia.ExecuteAsync(async token =>
+        {
+            await using var transaccion = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+            await trabajo(token).ConfigureAwait(false);
+            await transaccion.CommitAsync(token).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
     }
 
     public Task<Proveedor?> ObtenerProveedorAsync(Guid id, CancellationToken ct) =>
@@ -56,6 +84,23 @@ internal sealed class CatalogoRepositorio(IrucDb db) : ICatalogoRepositorio
             db.Entry(proveedorNuevo).State = EntityState.Detached;
     }
 
+    public Task<ServicioCatalogo?> ObtenerServicioRastreadoAsync(string codigo, CancellationToken ct)
+    {
+        var cod = ServicioCatalogo.NormalizarCodigo(codigo);
+        return db.Servicios.Include(s => s.Proveedor).FirstOrDefaultAsync(s => s.Codigo == cod, ct);
+    }
+
+    public Task ActualizarServicioAsync(ServicioCatalogo servicio, CancellationToken ct) => db.SaveChangesAsync(ct);
+
+    public Task<bool> TieneHabilitacionesAsync(Guid servicioId, CancellationToken ct) =>
+        db.Habilitaciones.AnyAsync(h => h.ServicioId == servicioId, ct);
+
+    public Task EliminarServicioAsync(ServicioCatalogo servicio, CancellationToken ct)
+    {
+        db.Servicios.Remove(servicio);
+        return db.SaveChangesAsync(ct);
+    }
+
     public Task<ServicioCatalogo?> ObtenerServicioPorCodigoAsync(string codigo, CancellationToken ct)
     {
         var cod = ServicioCatalogo.NormalizarCodigo(codigo);
@@ -77,4 +122,21 @@ internal sealed class CatalogoRepositorio(IrucDb db) : ICatalogoRepositorio
         ids.Count == 0
             ? []
             : await db.Servicios.AsNoTracking().Include(s => s.Proveedor).Where(s => ids.Contains(s.Id)).ToListAsync(ct).ConfigureAwait(false);
+
+    public async Task<IReadOnlyList<ServicioCatalogo>> ListarServiciosFiltradosAsync(string? categoria, EstadoServicio? estado, int pagina, int tamano, CancellationToken ct)
+    {
+        pagina = Math.Max(pagina, 1);
+        tamano = Math.Clamp(tamano, 1, 100);
+        var consulta = db.Servicios.AsNoTracking().Include(s => s.Proveedor).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(categoria))
+            consulta = consulta.Where(s => s.Categoria == categoria.Trim());
+        if (estado is { } e)
+            consulta = consulta.Where(s => s.Estado == e);
+        return await consulta.OrderBy(s => s.Codigo)
+            .Skip((pagina - 1) * tamano).Take(tamano)
+            .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<string>> CategoriasAsync(CancellationToken ct) =>
+        await db.Servicios.AsNoTracking().Select(s => s.Categoria).Distinct().OrderBy(c => c).ToListAsync(ct).ConfigureAwait(false);
 }

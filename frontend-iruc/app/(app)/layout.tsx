@@ -18,7 +18,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       user={{
         email: user.email,
         tenantName: user.tenant.name,
-        permissions: user.permissions.map((p) => p.toLowerCase()),
+        // El admin de IRUC ve «Integración API» en solo lectura de su compañía (Épica #14780).
+        permissions: [
+          ...user.permissions.map((p) => p.toLowerCase()),
+          ...(user.roles.some((r) => r.code === "admin_iruc") ? ["iruc.integracion.ver"] : []),
+        ],
         roles: user.roles.map((r) => r.code),
         isSuperAdmin: user.isSuperAdmin,
       }}

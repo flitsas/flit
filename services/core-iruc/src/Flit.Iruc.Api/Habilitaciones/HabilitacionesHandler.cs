@@ -26,7 +26,8 @@ public sealed class CambiarEstadoSolicitud
 
 public sealed record HabilitacionVista(
     Guid Id, Guid TenantId, string Cliente, string Servicio, string ServicioNombre, decimal Precio, string Moneda, long CupoTotal,
-    long Consumido, long Restante, int PorcentajeConsumido, string Estado, decimal SaldoAFavor, DateOnly Inicio, DateOnly? Fin, bool CupoSincronizado);
+    long Consumido, long Restante, int PorcentajeConsumido, string Estado, decimal SaldoAFavor, DateOnly Inicio, DateOnly? Fin, bool CupoSincronizado,
+    string CampoConsulta, string ClaveConsulta, IReadOnlyList<string> CamposRespuesta);
 
 public sealed record RecargaVista(Guid Id, decimal ValorPagado, decimal PrecioUnitario, long CuposSumados, long CupoTotal, decimal SaldoAFavor, bool CupoSincronizado);
 
@@ -36,7 +37,8 @@ public sealed record RecargaVista(Guid Id, decimal ValorPagado, decimal PrecioUn
 /// no responde, la operación sigue y la consulta repara el total antes de reservar (<see cref="ConsultaServicioHandler"/>).
 /// </summary>
 public sealed class HabilitacionesHandler(
-    ICatalogoRepositorio catalogo, IHabilitacionesRepositorio habilitaciones, IContadorCupos contador, TimeProvider reloj, ILogger<HabilitacionesHandler> logger)
+    ICatalogoRepositorio catalogo, IHabilitacionesRepositorio habilitaciones, IPreciosPactadosRepositorio pactados, IContadorCupos contador,
+    TimeProvider reloj, ILogger<HabilitacionesHandler> logger)
 {
     public async Task<ResultadoOperacion<HabilitacionVista>> HabilitarAsync(HabilitarSolicitud solicitud, string usuario, CancellationToken ct)
     {
@@ -74,6 +76,16 @@ public sealed class HabilitacionesHandler(
         var h = Habilitacion.Crear(solicitud.TenantId.Value, solicitud.NombreCliente!, servicio.Id, solicitud.Precio!.Value, solicitud.Cupo!.Value,
             inicio, solicitud.Fin, solicitud.CorreoAvisos, usuario, reloj.GetUtcNow());
         habilitaciones.Agregar(h);
+
+        // Si el cliente aún no tiene precio pactado para este servicio, el precio de esta habilitación queda como su precio pactado
+        // (mismo guardado). Si ya tiene uno, no se cambia: un precio distinto solo aplica a esta habilitación.
+        var ahora = reloj.GetUtcNow();
+        if (await pactados.ObtenerAsync(solicitud.TenantId.Value, servicio.Id, null, ct).ConfigureAwait(false) is null)
+        {
+            pactados.Agregar(PrecioPactado.Crear(solicitud.TenantId.Value, servicio.Id, null, solicitud.Precio!.Value, usuario, ahora));
+            pactados.Agregar(HistorialPrecioPactado.Registrar(solicitud.TenantId.Value, servicio.Id, null, null, solicitud.Precio!.Value, usuario, ahora));
+        }
+
         try
         {
             await habilitaciones.GuardarAsync(ct).ConfigureAwait(false);
@@ -209,6 +221,9 @@ public sealed class HabilitacionesHandler(
         return new HabilitacionVista(
             h.Id, h.TenantId, h.NombreCliente, s.Codigo, s.Nombre, h.PrecioUnitario, Dinero.Moneda, h.CupoTotal, consumido,
             Math.Max(0, h.CupoTotal - consumido), EstadoDeCupo.Porcentaje(h.CupoTotal, consumido), calculado.ToString(), h.SaldoAFavor,
-            h.PeriodoInicio, h.PeriodoFin, estado is not null && estado.Total >= h.CupoTotal);
+            h.PeriodoInicio, h.PeriodoFin, estado is not null && estado.Total >= h.CupoTotal,
+            s.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Etiqueta is { Length: > 0 } campo ? campo : "Dato a consultar",
+            s.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Nombre ?? "dato",
+            s.Mapeo.Select(m => m.CampoIruc).ToList());
     }
 }

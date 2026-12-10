@@ -30,6 +30,9 @@ public static class ExternalIntegrationAdminErrors
     public const string NotFound = "integration_not_found";
     public const string InvalidType = "invalid_integration_type";
 
+    /// <summary>Épica #14780 — la consulta de prueba de FLIT solo se crea para compañías de tipo FLIT.</summary>
+    public const string PruebaSoloFlit = "prueba_solo_flit";
+
     /// <summary>409 del AC2: ya existe una integración activa del mismo tipo en la compañía.</summary>
     public const string AlreadyActive = "integracion_ya_activa";
 
@@ -67,9 +70,16 @@ public sealed class CreateExternalIntegrationHandler(IExternalClientRepository c
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        if (!ExternalIntegrationTypes.EsPorCompania(command.Tipo))
+        var esPrueba = string.Equals(command.Tipo, ExternalIntegrationTypes.IrucPrueba, StringComparison.Ordinal);
+        if (!esPrueba && !ExternalIntegrationTypes.EsPorCompania(command.Tipo))
         {
             return (null, ExternalIntegrationAdminErrors.InvalidType);
+        }
+
+        // La consulta de prueba no descuenta cupo ni cobra: solo se permite en la compañía de FLIT.
+        if (esPrueba && !await clients.CompanyIsFlitAsync(command.CompanyId, cancellationToken).ConfigureAwait(false))
+        {
+            return (null, ExternalIntegrationAdminErrors.PruebaSoloFlit);
         }
 
         var displayName = string.IsNullOrWhiteSpace(command.DisplayName) ? "Portal Persona Natural" : command.DisplayName;

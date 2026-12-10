@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package flit.consultas.v1;
+
+option csharp_namespace = "Flit.Consultas.Grpc.V1";
+
+// Consulta externa configurable (Épica #14780 IRUC, opción B: la cuenta del proveedor es de cada empresa). core-consultas
+// hace la llamada al proveedor y guarda las credenciales por empresa cifradas: ningún otro servicio recibe la credencial
+// ni la llave de cifrado (ADR-0065, punto 7). ADITIVO: no cambia ConsultasService ni el consumo existente.
+//
+// Autenticación: token de servicio con `aud=consultas` y scope `platform.consultas`. Empresa en `tenant_id`.
+service ConsultaExternaService {
+  // Llama al proveedor con los parámetros configurados y la credencial de (empresa, proveedor).
+  rpc ConsultarProveedor(ConsultarProveedorRequest) returns (ConsultarProveedorResponse);
+
+  // Guarda o reemplaza la credencial de (empresa, proveedor). Cifrada en reposo; nunca se devuelve.
+  rpc GuardarCredencialProveedor(GuardarCredencialRequest) returns (GuardarCredencialResponse);
+}
+
+message ConsultarProveedorRequest {
+  string tenant_id = 1;
+  // Usuario que consulta (para la medición; no se guarda el dato consultado).
+  string usuario = 2;
+  // Id del proveedor en el catálogo de IRUC: con él se busca la credencial de la empresa.
+  string proveedor_id = 3;
+  // URL base del endpoint del proveedor (https).
+  string url_base = 4;
+  // Ninguna | ApiKey | Bearer | Basic | OAuth2.
+  string tipo_autenticacion = 5;
+  // GET | POST.
+  string metodo = 6;
+  repeated Parametro parametros = 7;
+  // Lo que escribió el usuario. Solo se usa en la petición; nunca se registra ni se guarda.
+  string dato = 8;
+}
+
+message Parametro {
+  // Nombre que espera el proveedor (p. ej. "placa").
+  string nombre = 1;
+  string valor = 2;
+  // "url" (?nombre=valor) o "cuerpo" (JSON).
+  string ubicacion = 3;
+}
+
+message ConsultarProveedorResponse {
+  bool exitosa = 1;
+  // Código HTTP del proveedor; 0 si no hubo respuesta.
+  int32 estado_http = 2;
+  // Respuesta del proveedor tal como llegó (máximo 1 MB).
+  string cuerpo = 3;
+  // Motivo para mostrar. Nunca contiene la credencial ni el cuerpo del proveedor.
+  string mensaje = 4;
+}
+
+message GuardarCredencialRequest {
+  string tenant_id = 1;
+  string proveedor_id = 2;
+  string credencial = 3;
+}
+
+message GuardarCredencialResponse {
+  bool guardada = 1;
+  string mensaje = 2;
+}

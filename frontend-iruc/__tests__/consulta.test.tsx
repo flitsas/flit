@@ -27,7 +27,8 @@ describe("ConsultaRapida (HU #14858)", () => {
     elegir("Servicio", "Consulta de ficha técnica");
     fireEvent.change(screen.getByLabelText("Placa"), { target: { value: "ABC123" } });
     fireEvent.click(screen.getByRole("button", { name: "Consultar" }));
-    expect(await screen.findByText("Consulta exitosa")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Resultado de la consulta" })).toBeInTheDocument();
+    expect(screen.getByText("Estado licencia")).toBeInTheDocument();
     expect(screen.getByTestId("cupo")).toHaveTextContent("3 de 10");
     expect(screen.queryByText("ABC123")).not.toBeInTheDocument();
   });
@@ -72,13 +73,24 @@ describe("ConsultaRapida (HU #14858)", () => {
 describe("HistorialConsultas (HU #14858)", () => {
   const repo = () => crearConsultaDeMuestra({ retardoMs: 0 });
 
-  it("lista el historial sin el dato consultado", async () => {
+  it("lista el historial con la acción Ver consulta, sin el dato en la tabla", async () => {
     render(<HistorialConsultas repo={repo()} />);
     await screen.findByRole("table");
     expect(filasDeLaTabla()).toBe(6);
     const encabezados = screen.getAllByRole("columnheader").map((h) => h.textContent);
-    expect(encabezados).toEqual(["Fecha", "Servicio", "Usuario", "Origen", "Resultado"]);
+    expect(encabezados).toEqual(["Fecha", "Servicio", "Quién consultó", "Desde", "Resultado", "Acciones"]);
+    expect(screen.queryByText("DATO-DE-MUESTRA")).not.toBeInTheDocument();
     expect(screen.getAllByText("Exitosa").length).toBeGreaterThan(0);
+  });
+
+  it("Ver consulta abre el detalle con el dato consultado y su respuesta", async () => {
+    render(<HistorialConsultas repo={repo()} />);
+    await screen.findByRole("table");
+    fireEvent.click(screen.getAllByRole("button", { name: /Acciones para la consulta de/ })[0]);
+    fireEvent.click(screen.getByText("Ver consulta"));
+    expect(await screen.findByText("DATO-DE-MUESTRA")).toBeInTheDocument();
+    expect(screen.getByText("Consulta realizada")).toBeInTheDocument();
+    expect(screen.getByText("Dato consultado")).toBeInTheDocument();
   });
 
   it("el filtro por resultado muestra solo ese resultado", async () => {

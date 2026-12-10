@@ -29,3 +29,14 @@ export function formatearPesos(valor: number): string {
 export function formatearNumero(valor: number): string {
   return new Intl.NumberFormat("es-CO").format(valor);
 }
+
+/** Solo dígitos: lo que se guarda en un campo de dinero, sin puntos, comas ni símbolos. */
+export function soloDigitos(valor: string): string {
+  return valor.replace(/\D/g, "");
+}
+
+/** Lo que se ve en un campo de pesos mientras se escribe: "1200" → "1.200". Vacío si no hay dígitos. */
+export function formatearEntradaPesos(digitos: string): string {
+  const limpio = soloDigitos(digitos);
+  return limpio ? new Intl.NumberFormat("es-CO").format(Number(limpio)) : "";
+}

@@ -28,10 +28,8 @@ public sealed record CredencialResuelta(EstadoCredencialCliente Estado, Credenci
 /// Credencial por cliente ante el proveedor (HU #14865). Cada consulta usa la credencial del cliente que la hace y solo esa: el
 /// cifrado la ata a (cliente, proveedor), así que ni copiada a la fila de otro cliente se abre. Nunca se devuelve ni se registra.
 /// </summary>
-public sealed class CredencialesClienteHandler(
-    ICatalogoRepositorio catalogo, ICredencialesClienteRepositorio repositorio, ICifradorCredenciales cifrador, TimeProvider reloj)
+public sealed class CredencialesClienteHandler(ICatalogoRepositorio catalogo, IGuardaCredencialProveedor guardador)
 {
-    internal static string Contexto(Guid tenantId, Guid proveedorId) => $"iruc.customer_credentials|{tenantId:N}|{proveedorId:N}";
 
     public async Task<ResultadoOperacion<bool>> FijarAsync(Guid tenantId, Guid proveedorId, FijarCredencialClienteSolicitud solicitud, string usuario, CancellationToken ct)
     {
@@ -46,36 +44,11 @@ public sealed class CredencialesClienteHandler(
         if (ReglasCredencial.Motivo(proveedor.TipoAutenticacion, solicitud.Credencial) is { } motivo)
             return ResultadoOperacion<bool>.Falla(EstadoOperacion.Invalido, "credencial", motivo);
 
-        var cifrada = cifrador.Cifrar(solicitud.Credencial!, Contexto(tenantId, proveedorId));
-        var existente = await repositorio.ObtenerAsync(tenantId, proveedorId, ct).ConfigureAwait(false);
-        if (existente is null)
-        {
-            existente = CredencialCliente.Crear(tenantId, proveedorId);
-            repositorio.Agregar(existente);
-        }
-
-        existente.Asignar(cifrada, usuario, reloj.GetUtcNow());
-        try
-        {
-            await repositorio.GuardarAsync(ct).ConfigureAwait(false);
-        }
-        catch (CambioConcurrenteException ex)
-        {
-            return ResultadoOperacion<bool>.Falla(EstadoOperacion.Conflicto, "credencial", ex.Message);
-        }
+        // La credencial la guarda core-consultas, cifrada y atada a (empresa, proveedor). IRUC no la conserva.
+        var (guardada, mensaje) = await guardador.GuardarAsync(tenantId, proveedorId, solicitud.Credencial!, ct).ConfigureAwait(false);
+        if (!guardada)
+            return ResultadoOperacion<bool>.Falla(EstadoOperacion.Invalido, "credencial", mensaje);
 
         return ResultadoOperacion<bool>.Ok(true);
-    }
-
-    /// <summary>La credencial de ESTE cliente para el proveedor; nunca la de otro.</summary>
-    public async Task<CredencialResuelta> ResolverAsync(Guid tenantId, Proveedor proveedor, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(proveedor);
-        if (proveedor.TipoAutenticacion == TipoAutenticacion.Ninguna)
-            return new CredencialResuelta(EstadoCredencialCliente.NoAplica, null);
-        var guardada = await repositorio.ObtenerAsync(tenantId, proveedor.Id, ct).ConfigureAwait(false);
-        return guardada is null || guardada.Cifrada.Length == 0
-            ? new CredencialResuelta(EstadoCredencialCliente.Faltante, null)
-            : new CredencialResuelta(EstadoCredencialCliente.Disponible, new CredencialSecreta(cifrador.Descifrar(guardada.Cifrada, Contexto(tenantId, proveedor.Id))));
     }
 }

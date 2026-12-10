@@ -121,7 +121,7 @@ public sealed class AvisosTests : BaseEfimera
 
         emisor.Enviados.Select(c => c.Email).Should().BeEquivalentTo(["operaciones@flit.test", "contacto@cliente.test"]);
         emisor.Enviados[0].Asunto.Should().Be("Aviso de Consulta IRUC-CONSULTA");
-        emisor.Enviados[0].Html.Should().Be("<p>Cliente Uno SAS usó 80 de 100.</p>");
+        emisor.Enviados[0].Html.Should().Contain("<p>Cliente Uno SAS usó 80 de 100.</p>", "el texto del aviso va dentro del diseño de FLIT");
 
         _reloj.Avanzar(TimeSpan.FromHours(1));
         await using var db2 = NuevoContexto();
@@ -196,7 +196,7 @@ public sealed class AvisosTests : BaseEfimera
 
         await Handler(db, emisor).DespacharPendientesAsync(50, ct);
 
-        emisor.Enviados[0].Html.Should().Be("<p>&lt;script&gt;alert(1)&lt;/script&gt; SAS</p>");
+        emisor.Enviados[0].Html.Should().Contain("<p>&lt;script&gt;alert(1)&lt;/script&gt; SAS</p>").And.NotContain("<script>", "el nombre del cliente se escapa");
     }
 
     [Fact]
@@ -239,5 +239,23 @@ public sealed class AvisosTests : BaseEfimera
         salida[0].Exchange.Should().Be("flit.notificaciones");
         salida[0].RoutingKey.Should().Be("notificaciones.email.send");
         salida[0].Payload.Should().Contain("contacto@cliente.test").And.Contain("Cupo agotado");
+        salida[0].Payload.Should().Contain("\"remitenteNombre\":\"FLIT\"");
+    }
+
+    [Fact]
+    public void ElAvisoSaleConElDisenoDeFlitYEscapaLosDatos()
+    {
+        var html = AvisosHandler.ArmarHtml(
+            100, "Cupo agotado: Consulta", "<p>Texto del aviso</p>", "<b>Cliente</b> S.A.S", "Consulta de ficha", 12, 12, 0,
+            "https://assets.test");
+
+        html.Should().Contain("https://assets.test/flit-banner-correo.png");
+        html.Should().Contain("Cupo agotado</h1>", "el título va en su texto; las mayúsculas las pone el CSS del layout");
+        html.Should().Contain("IRUC · Servicio de consultas", "el correo dice de qué servicio viene");
+        html.Should().Contain("Este aviso lo envía IRUC");
+        html.Should().Contain("Detalle del cupo");
+        html.Should().Contain("12 de 12");
+        html.Should().Contain("&lt;b&gt;Cliente&lt;/b&gt; S.A.S", "el nombre del cliente nunca inyecta marcado");
+        html.Should().NotContain("<b>Cliente</b>");
     }
 }

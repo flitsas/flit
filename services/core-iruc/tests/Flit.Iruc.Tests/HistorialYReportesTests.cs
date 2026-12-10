@@ -17,7 +17,7 @@ public sealed class HistorialYReportesTests : BaseConsulta
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static HistorialHandler Historial(IrucDb db) => new(new ConsumosRepositorio(db));
+    private static HistorialHandler Historial(IrucDb db) => new(new ConsumosRepositorio(db), Cifrador);
 
     private ReportesHandler Reportes(IrucDb db) => new(new ConsumosRepositorio(db), Reloj);
 

@@ -2,7 +2,7 @@
 export interface ServicioHabilitado {
   id: string;
   nombre: string;
-  /** Ayuda del campo a consultar (placa, documento…). */
+  /** Etiqueta del dato que pide el servicio (p. ej. «Cédula del conductor»). */
   campo: string;
 }
 
@@ -14,16 +14,33 @@ export interface Cupo {
 export type ResultadoConsulta = "Exitosa" | "Fallida";
 export const RESULTADOS_CONSULTA: readonly ResultadoConsulta[] = ["Exitosa", "Fallida"];
 
-/** Un registro del historial. NO tiene campo para el dato consultado: ese dato nunca se guarda ni se muestra. */
+/** Un registro del historial. El dato consultado no va aquí: se ve en el detalle de la consulta. */
 export interface RegistroHistorial {
   id: string;
   /** Instante ISO 8601. */
   fecha: string;
   servicioId: string;
   servicio: string;
+  /** Identificador de quien consultó (usuario de FLIT). */
   usuario: string;
+  /** Nombre visible de quien consultó; vacío si no se conoce. */
+  nombreUsuario?: string;
   origen: string;
   resultado: ResultadoConsulta;
+  /** Compañía que hizo la consulta; el Super Admin la ve en todos los reportes. */
+  companiaId?: string;
+  compania?: string;
+}
+
+/** Detalle de una consulta: lo que se consultó y lo que respondió el proveedor. Los campos de contenido son nulos si la consulta es anterior a guardarlo. */
+export interface DetalleConsulta extends RegistroHistorial {
+  precioCobrado: number;
+  /** Dato consultado. */
+  dato: string | null;
+  /** Datos mostrados al cliente (texto JSON). */
+  datos: string | null;
+  /** Respuesta completa del proveedor (texto). */
+  respuesta: string | null;
 }
 
 export interface FiltrosHistorial {
@@ -36,7 +53,7 @@ export interface FiltrosHistorial {
 }
 
 export type RespuestaConsulta =
-  | { estado: "ok"; resumen: string; cupo: Cupo }
+  | { estado: "ok"; resumen: string; datos: string | null; cupo: Cupo }
   | { estado: "cupo-agotado"; cupo: Cupo }
   /** El proveedor falló: el cupo reservado se devolvió. */
   | { estado: "fallo-proveedor"; cupo: Cupo };

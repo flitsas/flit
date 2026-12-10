@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Mail;
 using System.Text.RegularExpressions;
 using Flit.Iruc.Api.Catalogo;
+using Flit.Modules.Security.Domain.Auth;
 using Flit.Platform.Sdk.Messaging;
 
 namespace Flit.Iruc.Api.Habilitaciones;
@@ -53,14 +54,41 @@ public sealed record ResultadoDespacho(int Enviados, int Fallidos);
 /// (<see cref="ConsultaServicioHandler"/>); aquí se entregan por la outbox hacia core-notificaciones, en segundo plano. Un fallo
 /// no toca la consulta del cliente: el aviso sigue pendiente y se reintenta con espera creciente; un envío bueno no se repite.
 /// </summary>
-public sealed class AvisosHandler(IAvisosRepositorio repositorio, IEmisorAvisos emisor, TimeProvider reloj, ILogger<AvisosHandler> logger)
+public sealed class AvisosHandler(IAvisosRepositorio repositorio, IEmisorAvisos emisor, TimeProvider reloj, ILogger<AvisosHandler> logger, EmailAssetsConfig? assets = null)
 {
     public const string Plantilla = "iruc.aviso-cupo";
+    /// <summary>Remitente que ve la persona: el de FLIT, no el de Trámites. La dirección sale de la configuración de correo (info@).</summary>
+    public const string NombreRemitente = "FLIT";
     private const int MaximoCorreos = 10;
+
+    /// <summary>
+    /// Arma el correo con el diseño de FLIT («Correos 2.0»): banner, título, el texto del aviso, la tarjeta con el cupo y el pie.
+    /// </summary>
+    public static string ArmarHtml(int umbral, string asunto, string cuerpoHtml, string cliente, string servicio, long consumido, long cupo, long restante, string? assetsBaseUrl)
+    {
+        var titulo = FlitEmailLayout.Titulo(
+            umbral == EstadoDeCupo.UmbralAgotada ? "Cupo agotado" : "Cupo por agotarse",
+            antetituloHtml: "IRUC · Servicio de consultas"); // texto fijo de FLIT, sin datos del usuario
+        var origen = FlitEmailLayout.Parrafo(
+            "Este aviso lo envía IRUC, el servicio de consultas de FLIT, porque tu compañía tiene un cupo habilitado. " +
+            "Si no esperabas este mensaje, escribe a soporte.",
+            centrado: false,
+            margen: "16px 0 0");
+        var tarjeta = FlitEmailLayout.TarjetaDetalle(
+            "Detalle del cupo",
+            [
+                (FlitEmailLayout.Enc("Compañía"), FlitEmailLayout.Enc(cliente)),
+                (FlitEmailLayout.Enc("Servicio"), FlitEmailLayout.Enc(servicio)),
+                (FlitEmailLayout.Enc("Consultas usadas"), FlitEmailLayout.Enc($"{consumido} de {cupo}")),
+                (FlitEmailLayout.Enc("Consultas que quedan"), FlitEmailLayout.Enc(restante.ToString(System.Globalization.CultureInfo.InvariantCulture))),
+            ]);
+        var pie = FlitEmailLayout.PieFlit(assetsBaseUrl, FlitEmailLayout.SoporteEstandarHtml, politicaPrivacidad: true);
+        return FlitEmailLayout.Documento(assetsBaseUrl, titulo, cuerpoHtml + tarjeta + origen, pie, asunto);
+    }
 
     public static (string Asunto, string Cuerpo) Predeterminada(int umbral) => umbral == EstadoDeCupo.UmbralAgotada
         ? ("Cupo agotado: {{servicio}}", "<p>El cupo de <strong>{{servicio}}</strong> de {{cliente}} se agotó ({{consumido}} de {{cupo}} consultas). Recargue para seguir consultando.</p>")
-        : ("Cupo por agotarse: {{servicio}}", "<p>{{cliente}} ha usado el {{porcentaje}} % del cupo de <strong>{{servicio}}</strong> ({{consumido}} de {{cupo}}). Quedan {{restante}} consultas.</p>");
+        : ("Cupo por agotarse: {{servicio}}", "<p>{{cliente}} ha usado el {{porcentaje}} % del cupo de <strong>{{servicio}}</strong> ({{consumido}} de {{cupo}}). Consultas que quedan: {{restante}}.</p>");
 
     public async Task<ResultadoOperacion<PlantillaVista>> ObtenerAsync(int umbral, CancellationToken ct)
     {
@@ -161,7 +189,8 @@ public sealed class AvisosHandler(IAvisosRepositorio repositorio, IEmisorAvisos 
             ["restante"] = Math.Max(0, h.CupoTotal - consumido).ToString(System.Globalization.CultureInfo.InvariantCulture),
         };
         var asunto = VariablesAviso.Armar(asuntoBase, valores, codificarHtml: false);
-        var html = VariablesAviso.Armar(cuerpoBase, valores, codificarHtml: true);
+        var cuerpo = VariablesAviso.Armar(cuerpoBase, valores, codificarHtml: true);
+        var html = ArmarHtml(aviso.Umbral, asunto, cuerpo, h.NombreCliente, s.Nombre, consumido, h.CupoTotal, Math.Max(0, h.CupoTotal - consumido), assets?.BaseUrl);
 
         var destinos = new List<string>(plantilla?.ListaDestinatarios ?? []);
         if (!string.IsNullOrWhiteSpace(h.CorreoAvisos))
@@ -219,12 +248,15 @@ internal sealed class EmisorAvisosOutbox(IPlatformOutbox outbox) : IEmisorAvisos
         ArgumentNullException.ThrowIfNull(correo);
         outbox.EnqueueJob(
             "notificaciones.email.send", 1, correo.TenantId,
-            new TrabajoCorreoAviso(correo.Plantilla, "flit_smtp", new PersonaAviso(correo.Email, correo.Email), correo.Asunto, correo.Html));
+            new TrabajoCorreoAviso(correo.Plantilla, "flit_smtp", new PersonaAviso(correo.Email, correo.Email), correo.Asunto, correo.Html, AvisosHandler.NombreRemitente));
     }
 }
 
+/// <summary>URL base de los assets del correo (banner y logo). Se lee de <c>Notifications:EmailAssets:BaseUrl</c>.</summary>
+public sealed record EmailAssetsConfig(string? BaseUrl);
+
 /// <summary>Mismo contrato JSON que <c>TrabajoCorreo</c> de core-api (contracts/asyncapi/notificaciones-events.v1.yaml).</summary>
-internal sealed record TrabajoCorreoAviso(string Plantilla, string Canal, PersonaAviso Destinatario, string Asunto, string Html);
+internal sealed record TrabajoCorreoAviso(string Plantilla, string Canal, PersonaAviso Destinatario, string Asunto, string Html, string RemitenteNombre);
 
 internal sealed record PersonaAviso(string Email, string Nombre);
 

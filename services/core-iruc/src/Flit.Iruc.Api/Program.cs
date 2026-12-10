@@ -1,8 +1,10 @@
 using Flit.Api.Telemetry;
 using Flit.Iruc.Api;
 using Flit.Consultas.Grpc.V1;
+using Flit.Identidad.Grpc.V1;
 using Flit.Iruc.Api.Catalogo;
 using Flit.Iruc.Api.Habilitaciones;
+using Flit.Iruc.Api.Integraciones;
 using Flit.Iruc.Api.Persistence;
 using Flit.Iruc.Api.Seguridad;
 using Flit.Platform.Sdk.Authentication;
@@ -10,6 +12,7 @@ using Flit.Platform.Sdk.Grpc;
 using Flit.Platform.Sdk.Messaging;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Flit.Iruc.Api;
 
@@ -50,7 +53,8 @@ public static class Program
         builder.Services.AddFlitPlatformAuthentication(builder.Configuration);
         builder.Services.AddAuthorizationBuilder()
             .AddPolicy(PoliticaSuperAdmin.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaSuperAdmin.Cumple(c.User)))
-            .AddPolicy(PoliticaUsuarioIruc.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaUsuarioIruc.Cumple(c.User)));
+            .AddPolicy(PoliticaUsuarioIruc.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaUsuarioIruc.Cumple(c.User)))
+            .AddPolicy(PoliticaConsumoExternoIruc.Nombre, p => p.RequireAuthenticatedUser().RequireAssertion(c => PoliticaConsumoExternoIruc.Cumple(c.User)));
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<AltaServicioHandler>();
         builder.Services.AddScoped<ProbarConexionHandler>();
@@ -64,34 +68,59 @@ public static class Program
         builder.Services.AddScoped<CredencialesClienteHandler>();
         builder.Services.AddScoped<IAvisosRepositorio, AvisosRepositorio>();
         builder.Services.AddScoped<IEmisorAvisos, EmisorAvisosOutbox>();
+        builder.Services.AddSingleton(new EmailAssetsConfig(builder.Configuration["Notifications:EmailAssets:BaseUrl"]));
         builder.Services.AddScoped<AvisosHandler>();
         builder.Services.AddScoped<IConsumosRepositorio, ConsumosRepositorio>();
         builder.Services.AddScoped<ConsultaServicioHandler>();
         builder.Services.AddScoped<HistorialHandler>();
         builder.Services.AddScoped<ReportesHandler>();
-        builder.Services.AddHttpClient<IProveedorConsulta, ProveedorConsultaHttp>(ProveedorConsultaHttp.ClienteNombre, c =>
-            {
-                c.Timeout = TimeSpan.FromSeconds(20);
-                c.MaxResponseContentBufferSize = 1024 * 1024;
-            })
-            .ConfigurePrimaryHttpMessageHandler(sp =>
-                GuardaDestino.CrearHandler(sp.GetRequiredService<IConfiguration>().GetValue(GuardaDestino.ClavePermitirRedesPrivadas, false)));
         builder.Services.AddHostedService<DespachadorAvisosServicio>(); // HU #14854: reintento en segundo plano
+        // Compañías con IRUC encendido, de Identidad (EmpresasService). Sin dirección no hay lista: el selector lo informa.
+        if (Uri.TryCreate(builder.Configuration[CompaniasPlataformaIdentidad.ClaveAddress], UriKind.Absolute, out var identidadUri))
+        {
+            builder.Services.AddFlitGrpcClient<EmpresasService.EmpresasServiceClient>(
+                builder.Configuration, identidadUri, CompaniasPlataformaIdentidad.Scope, o => o.Deadline = TimeSpan.FromSeconds(15));
+            builder.Services.AddScoped<ICompaniasPlataforma, CompaniasPlataformaIdentidad>();
+        }
+        else
+        {
+            builder.Services.AddSingleton<ICompaniasPlataforma, CompaniasNoConfiguradas>();
+        }
         // Contador atómico de cupos en core-consultas (HU #14848). Sin dirección configurada no se reserva nada (falla cerrado).
         if (Uri.TryCreate(builder.Configuration[ContadorCuposGrpc.ClaveAddress], UriKind.Absolute, out var consultasUri))
         {
             builder.Services.AddFlitGrpcClient<CuposConsultaService.CuposConsultaServiceClient>(
                 builder.Configuration, consultasUri, ContadorCuposGrpc.Scope, o => o.Deadline = TimeSpan.FromSeconds(5));
             builder.Services.AddScoped<IContadorCupos, ContadorCuposGrpc>();
+            // Consultas externas (ADR-0065): core-consultas guarda la credencial de cada empresa y hace la llamada al proveedor.
+            // Scope propio de consultas externas (core-consultas lo exige en ConsultaExternaService); no el de cupos.
+            builder.Services.AddFlitGrpcClient<ConsultaExternaService.ConsultaExternaServiceClient>(
+                builder.Configuration, consultasUri, ConsultaExternaGrpc.Scope, o => o.Deadline = TimeSpan.FromSeconds(25));
+            builder.Services.AddScoped<IProveedorConsulta, ConsultaExternaGrpc>();
+            builder.Services.AddScoped<IGuardaCredencialProveedor, ConsultaExternaGrpc>();
         }
         else
         {
             builder.Services.AddSingleton<IContadorCupos, ContadorCuposNoConfigurado>();
+            builder.Services.AddSingleton<IProveedorConsulta, ConsultaExternaNoConfigurada>();
+            builder.Services.AddSingleton<IGuardaCredencialProveedor, ConsultaExternaNoConfigurada>();
         }
 
         builder.Services.AddHttpClient<IProbadorConexion, ProbadorConexionHttp>(ProbadorConexionHttp.ClienteNombre, c => c.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(sp =>
                 GuardaDestino.CrearHandler(sp.GetRequiredService<IConfiguration>().GetValue(GuardaDestino.ClavePermitirRedesPrivadas, false)));
+        // Épica #14780 — gestión de clientes de API de IRUC: core-iruc llama a core-api con su token svc-iruc (scope propio).
+        builder.Services.AddSingleton(sp => new ServiceTokenProvider(
+            sp.GetRequiredService<IHttpClientFactory>(),
+            Options.Create(builder.Configuration.GetSection("Platform:ServiceClient").Get<PlatformServiceClientOptions>() ?? new PlatformServiceClientOptions()),
+            sp.GetRequiredService<TimeProvider>()));
+        builder.Services.AddHttpClient<IIntegracionesApi, IntegracionesApiCliente>(c =>
+        {
+            if (Uri.TryCreate(builder.Configuration[IntegracionesApiCliente.ClaveBaseUrl], UriKind.Absolute, out var coreApi))
+            {
+                c.BaseAddress = coreApi;
+            }
+        });
         builder.Services.AddFlitGrpcServer();
         builder.Services.AddFlitOutbox<IrucDb>(builder.Configuration);
 
@@ -130,6 +159,7 @@ public static class Program
         HabilitacionesEndpoints.Map(app);
         AvisosEndpoints.Map(app);
         ConsultasEndpoints.Map(app);
+        IntegracionesIrucEndpoints.Map(app);
 
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";

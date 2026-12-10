@@ -1,5 +1,6 @@
 using Flit.Iruc.Api.Catalogo;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Flit.Iruc.Api.Persistence;
@@ -27,6 +28,19 @@ internal sealed class ProveedorConfiguration : IEntityTypeConfiguration<Proveedo
 
 internal sealed class ServicioCatalogoConfiguration : IEntityTypeConfiguration<ServicioCatalogo>
 {
+    private static readonly System.Text.Json.JsonSerializerOptions JsonParametros = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    /// <summary>Filas anteriores a la columna no tienen una lista JSON: se leen como «sin parámetros», no como error.</summary>
+    private static List<CampoMapeo> LeerMapeo(string texto) =>
+        texto.TrimStart().StartsWith('[')
+            ? System.Text.Json.JsonSerializer.Deserialize<List<CampoMapeo>>(texto, JsonParametros) ?? new List<CampoMapeo>()
+            : new List<CampoMapeo>();
+
+    private static List<ParametroServicio> LeerParametros(string texto) =>
+        texto.TrimStart().StartsWith('[')
+            ? System.Text.Json.JsonSerializer.Deserialize<List<ParametroServicio>>(texto, JsonParametros) ?? new List<ParametroServicio>()
+            : new List<ParametroServicio>();
+
     public void Configure(EntityTypeBuilder<ServicioCatalogo> b)
     {
         b.ToTable("catalog_services", IrucDb.Schema, t =>
@@ -38,6 +52,24 @@ internal sealed class ServicioCatalogoConfiguration : IEntityTypeConfiguration<S
         b.Property(x => x.Categoria).HasColumnName("category").HasMaxLength(100).IsRequired();
         b.Property(x => x.Estado).HasColumnName("status").HasConversion<string>().HasMaxLength(20).IsRequired();
         b.Property(x => x.ProveedorId).HasColumnName("provider_id").IsRequired();
+        b.Property(x => x.Parametros).HasColumnName("parameters").HasColumnType("jsonb").IsRequired()
+            .HasConversion(
+                v => System.Text.Json.JsonSerializer.Serialize(v, JsonParametros),
+                s => LeerParametros(s),
+                new ValueComparer<IReadOnlyList<ParametroServicio>>(
+                    (x, y) => System.Text.Json.JsonSerializer.Serialize(x, JsonParametros) == System.Text.Json.JsonSerializer.Serialize(y, JsonParametros),
+                    v => System.Text.Json.JsonSerializer.Serialize(v, JsonParametros).GetHashCode(),
+                    v => v.ToList()));
+        b.Property(x => x.Url).HasColumnName("url").HasMaxLength(500);
+        b.Property(x => x.Metodo).HasColumnName("method").HasMaxLength(10);
+        b.Property(x => x.Mapeo).HasColumnName("response_map").HasColumnType("jsonb").IsRequired()
+            .HasConversion(
+                v => System.Text.Json.JsonSerializer.Serialize(v, JsonParametros),
+                s => LeerMapeo(s),
+                new ValueComparer<IReadOnlyList<CampoMapeo>>(
+                    (x, y) => System.Text.Json.JsonSerializer.Serialize(x, JsonParametros) == System.Text.Json.JsonSerializer.Serialize(y, JsonParametros),
+                    v => System.Text.Json.JsonSerializer.Serialize(v, JsonParametros).GetHashCode(),
+                    v => v.ToList()));
         b.Property(x => x.CreadoEn).HasColumnName("created_at").IsRequired();
         b.Property(x => x.CreadoPor).HasColumnName("created_by").HasMaxLength(200).IsRequired();
         b.Property(x => x.ActualizadoEn).HasColumnName("updated_at");

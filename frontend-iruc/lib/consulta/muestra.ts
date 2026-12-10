@@ -29,6 +29,7 @@ export function historialDeMuestra(): RegistroHistorial[] {
     servicioId,
     servicio: nombres[servicioId],
     usuario: i % 2 === 0 ? "usuario.uno@ejemplo.com" : "usuario.dos@ejemplo.com",
+    nombreUsuario: i % 2 === 0 ? "María López" : "Andrés Ruiz",
     origen,
     resultado,
   }));
@@ -53,6 +54,10 @@ export function crearConsultaDeMuestra({ cupo = { total: 100, usado: 20 }, histo
       await espera();
       return serviciosDeMuestra();
     },
+    async serviciosDePrueba() {
+      await espera();
+      return serviciosDeMuestra();
+    },
     async cupo() {
       await espera();
       return { ...estadoCupo };
@@ -61,14 +66,32 @@ export function crearConsultaDeMuestra({ cupo = { total: 100, usado: 20 }, histo
       await espera();
       if (estadoCupo.usado >= estadoCupo.total) return { estado: "cupo-agotado", cupo: { ...estadoCupo } };
       const servicio = serviciosDeMuestra().find((s) => s.id === servicioId);
-      const base = { id: `con-${String(registros.length + 1).padStart(3, "0")}`, fecha: new Date().toISOString(), servicioId, servicio: servicio?.nombre ?? servicioId, usuario: "usuario.uno@ejemplo.com", origen: "Portal web" };
+      const base = { id: `con-${String(registros.length + 1).padStart(3, "0")}`, fecha: new Date().toISOString(), servicioId, servicio: servicio?.nombre ?? servicioId, usuario: "usuario.uno@ejemplo.com", nombreUsuario: "María López", origen: "Portal web" };
       if (dato.trim() === FALLO_DE_MUESTRA) {
         registros.push({ ...base, resultado: "Fallida" });
         return { estado: "fallo-proveedor", cupo: { ...estadoCupo } };
       }
       estadoCupo = { ...estadoCupo, usado: estadoCupo.usado + 1 };
       registros.push({ ...base, resultado: "Exitosa" });
-      return { estado: "ok", resumen: "Consulta realizada. Datos de muestra: sin novedades.", cupo: { ...estadoCupo } };
+      return {
+        estado: "ok",
+        resumen: "Consulta realizada.",
+        datos: JSON.stringify({ estado_licencia: "Activa", vencimiento: "2027-03-15", puntos: 0, bloqueado: false, nombre: "Dato de muestra" }),
+        cupo: { ...estadoCupo },
+      };
+    },
+    async detalle(id) {
+      await espera();
+      const r = registros.find((x) => x.id === id);
+      if (!r) throw new Error("No existe la consulta de muestra.");
+      const exitosa = r.resultado === "Exitosa";
+      return {
+        ...r,
+        precioCobrado: exitosa ? 900 : 0,
+        dato: "DATO-DE-MUESTRA",
+        datos: exitosa ? JSON.stringify({ estado_licencia: "Activa", vencimiento: "2027-03-15", puntos: 0, bloqueado: false, nombre: "Dato de muestra" }) : null,
+        respuesta: exitosa ? JSON.stringify({ estado: "Activa", vencimiento: "2027-03-15", puntos: 0, bloqueado: false, nombre: "Dato de muestra", fuente: "muestra" }) : null,
+      };
     },
     async historial(filtros: FiltrosHistorial = {}) {
       await espera();

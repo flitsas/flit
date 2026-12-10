@@ -1,4 +1,4 @@
-using System.Net.Http.Json;
+using System.Text.Json;
 using Flit.Iruc.Api.Catalogo;
 using Flit.Iruc.Api.Seguridad;
 
@@ -6,7 +6,11 @@ namespace Flit.Iruc.Api.Habilitaciones;
 
 public sealed class ConsultarSolicitud
 {
+    /// <summary>Dato genérico (respaldo): se usa si el cuerpo no trae el campo que define el servicio.</summary>
     public string? Dato { get; init; }
+
+    /// <summary>Campos del cuerpo tal cual los envió el cliente de API. El que define el servicio (p. ej. «cedula») es el dato.</summary>
+    public IReadOnlyDictionary<string, string>? Campos { get; init; }
 
     /// <summary><c>web</c> (por defecto) o <c>api</c>.</summary>
     public string? Origen { get; init; }
@@ -37,12 +41,12 @@ public sealed record RespuestaConsulta(ResultadoConsulta Resultado, string Mensa
 /// <summary>
 /// Consulta rápida de un servicio (HUs #14856, #14857 y #14865). Orden: servicio y habilitación vigentes → credencial propia del
 /// cliente → reserva atómica de un cupo (core-consultas) → proveedor. Si el proveedor falla, el cupo vuelve y nada se cobra.
-/// Solo se guarda quién consultó, desde dónde y cómo terminó: el dato consultado y la respuesta del proveedor no se guardan ni se
-/// registran. Un fallo guardando el registro o el aviso nunca tumba la consulta.
+/// Se guarda quién consultó, desde dónde, cómo terminó y el contenido de la consulta (dato y respuesta), cifrado. Un fallo
+/// guardando el registro o el aviso nunca tumba la consulta.
 /// </summary>
 public sealed class ConsultaServicioHandler(
     ICatalogoRepositorio catalogo, IPreciosRepositorio precios, IHabilitacionesRepositorio habilitaciones, IConsumosRepositorio consumos,
-    CredencialesClienteHandler credenciales, IContadorCupos contador, IProveedorConsulta proveedorConsulta, TimeProvider reloj, ILogger<ConsultaServicioHandler> logger)
+    IContadorCupos contador, IProveedorConsulta proveedorConsulta, ICifradorCredenciales cifrador, TimeProvider reloj, ILogger<ConsultaServicioHandler> logger)
 {
     public const int LargoMaximoDato = 100;
 
@@ -52,26 +56,25 @@ public sealed class ConsultaServicioHandler(
         ArgumentNullException.ThrowIfNull(solicitud);
         if (quien.TenantId is not { } tenantId || string.IsNullOrEmpty(quien.Usuario))
             return new RespuestaConsulta(ResultadoConsulta.Invalida, "La consulta se hace a nombre de una compañía.");
-        var dato = solicitud.Dato?.Trim();
+        var servicio = await catalogo.ObtenerServicioPorCodigoAsync(codigoServicio, ct).ConfigureAwait(false);
+        var (dato, nombreDato) = ResolverDato(solicitud, servicio);
         if (string.IsNullOrEmpty(dato) || dato.Length > LargoMaximoDato || dato.Any(char.IsControl))
-            return new RespuestaConsulta(ResultadoConsulta.Invalida, $"Indique el dato a consultar (máximo {LargoMaximoDato} caracteres).");
+            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato));
         var origen = string.IsNullOrWhiteSpace(solicitud.Origen) ? "web" : solicitud.Origen.Trim().ToLowerInvariant();
         if (!Consumo.Origenes.Contains(origen))
             return new RespuestaConsulta(ResultadoConsulta.Invalida, "El origen debe ser web o api.");
 
+        // Modo prueba del Super Admin: prueba los servicios del catálogo sin habilitación, sin cupo, sin cobro y sin historial.
+        if (quien.EsSuperAdmin)
+            return await PruebaAsync(quien.TenantId ?? Guid.Empty, quien.Usuario, codigoServicio, dato, ct).ConfigureAwait(false);
+
         // 1. Servicio habilitado y vigente para ESTA compañía (los pausados no se consultan).
-        var servicio = await catalogo.ObtenerServicioPorCodigoAsync(codigoServicio, ct).ConfigureAwait(false);
         var h = servicio is null ? null : await habilitaciones.ObtenerAsync(tenantId, servicio.Id, ct).ConfigureAwait(false);
         var hoy = DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime);
         if (servicio is null || servicio.Proveedor is null || servicio.Estado != EstadoServicio.Activo || h is null || h.Estado != EstadoHabilitacion.Activa || !h.Vigente(hoy))
             return new RespuestaConsulta(ResultadoConsulta.ServicioNoDisponible, "El servicio no está habilitado para su compañía.");
 
-        // 2. Credencial propia del cliente: sin ella la consulta no sale al proveedor ni gasta cupo.
-        var credencial = await credenciales.ResolverAsync(tenantId, servicio.Proveedor, ct).ConfigureAwait(false);
-        if (credencial.Estado == EstadoCredencialCliente.Faltante)
-            return new RespuestaConsulta(ResultadoConsulta.SinCredencial, "Su compañía no tiene credencial configurada para este proveedor. Contacte a FLIT.");
-
-        // 3. Reserva atómica de un cupo.
+        // 2. Reserva atómica de un cupo.
         (bool Reservado, CupoContador Estado) reserva;
         try
         {
@@ -86,17 +89,17 @@ public sealed class ConsultaServicioHandler(
         if (!reserva.Reservado)
             return new RespuestaConsulta(ResultadoConsulta.CupoAgotado, "El cupo de este servicio se agotó.", CupoRestante: 0);
 
-        // 4. Proveedor. Cualquier falla (o cancelación) devuelve el cupo reservado.
+        // 3. Proveedor (vía core-consultas, con la credencial de la empresa). Cualquier falla (o cancelación) devuelve el cupo reservado.
         RespuestaProveedor respuesta;
         try
         {
-            respuesta = await proveedorConsulta.ConsultarAsync(servicio.Proveedor, credencial.Credencial, dato, ct).ConfigureAwait(false);
+            respuesta = await proveedorConsulta.ConsultarAsync(servicio.Proveedor, servicio, tenantId, quien.Usuario, dato, ct).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // Cualquier error del proveedor es "fallo del proveedor": se devuelve el cupo y se registra sin el dato.
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
 #pragma warning restore CA1031
         {
-            logger.ErrorSinSecretos("Consulta al proveedor", ex, dato, credencial.Credencial?.Revelar());
+            logger.ErrorSinSecretos("Consulta al proveedor", ex, dato, null);
             respuesta = new RespuestaProveedor(false, null, null);
         }
         catch (OperationCanceledException)
@@ -108,13 +111,86 @@ public sealed class ConsultaServicioHandler(
         if (!respuesta.Exitosa)
         {
             await DevolverAsync(servicio.Codigo, tenantId).ConfigureAwait(false);
-            await RegistrarAsync(h, quien.Usuario, origen, ResultadoConsumo.Fallida, 0m, servicio.Codigo, null).ConfigureAwait(false);
-            return new RespuestaConsulta(ResultadoConsulta.ProveedorFallo, "El proveedor no pudo atender la consulta. No se descontó de su cupo.", CupoRestante: Restante(h, reserva.Estado, devuelto: true));
+            await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Fallida, 0m, servicio.Codigo, null, new ContenidoConsulta(dato, respuesta.Cuerpo, null)).ConfigureAwait(false);
+            return new RespuestaConsulta(ResultadoConsulta.ProveedorFallo, respuesta.Mensaje ?? "El proveedor no pudo atender la consulta. No se descontó de su cupo.", CupoRestante: Restante(h, reserva.Estado, devuelto: true));
+        }
+
+        // Los campos que pidió el servicio (mapeo) se extraen de la respuesta. Si no se puede, la consulta falla y no se cobra.
+        var datos = CampoMapeo.Aplicar(servicio.Mapeo, respuesta.Cuerpo, out var motivoMapeo);
+        if (motivoMapeo is not null)
+        {
+            await DevolverAsync(servicio.Codigo, tenantId).ConfigureAwait(false);
+            await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Fallida, 0m, servicio.Codigo, null, new ContenidoConsulta(dato, respuesta.Cuerpo, null)).ConfigureAwait(false);
+            return new RespuestaConsulta(ResultadoConsulta.ProveedorFallo, motivoMapeo, CupoRestante: Restante(h, reserva.Estado, devuelto: true));
         }
 
         var costo = (await precios.ObtenerPrecioBaseAsync(servicio.Id, ct).ConfigureAwait(false))?.Valor ?? 0m;
-        await RegistrarAsync(h, quien.Usuario, origen, ResultadoConsumo.Exitosa, costo, servicio.Codigo, reserva.Estado).ConfigureAwait(false);
-        return new RespuestaConsulta(ResultadoConsulta.Exitosa, "Consulta realizada.", respuesta.Cuerpo, Restante(h, reserva.Estado, devuelto: false));
+        await RegistrarAsync(h, quien.Usuario, quien.NombreVisible, origen, ResultadoConsumo.Exitosa, costo, servicio.Codigo, reserva.Estado, new ContenidoConsulta(dato, respuesta.Cuerpo, datos)).ConfigureAwait(false);
+        return new RespuestaConsulta(ResultadoConsulta.Exitosa, "Consulta realizada.", datos, Restante(h, reserva.Estado, devuelto: false));
+    }
+
+    /// <summary>
+    /// Consulta de prueba de FLIT por API (cliente de prueba de una compañía FLIT, ver core-api). Mismo modo prueba que la web:
+    /// sin habilitación, sin cupo, sin cobro y sin historial. El dato se valida como en la consulta normal.
+    /// </summary>
+    public async Task<RespuestaConsulta> EjecutarPruebaExternaAsync(Guid tenantId, string consumidor, string codigoServicio, ConsultarSolicitud solicitud, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(solicitud);
+        var servicio = await catalogo.ObtenerServicioPorCodigoAsync(codigoServicio, ct).ConfigureAwait(false);
+        var (valor, nombreDato) = ResolverDato(solicitud, servicio);
+        if (string.IsNullOrEmpty(valor) || valor.Length > LargoMaximoDato || valor.Any(char.IsControl))
+            return new RespuestaConsulta(ResultadoConsulta.Invalida, MensajeDatoInvalido(nombreDato));
+        return await PruebaAsync(tenantId, "api-prueba:" + consumidor, codigoServicio, valor, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Dato a consultar: el campo que el servicio define para el usuario, con el nombre que espera el proveedor (p. ej. «cedula»).
+    /// «dato» queda como respaldo para quien aún lo envía. Devuelve también el nombre que se pide, para el mensaje de error.
+    /// </summary>
+    private static (string? Valor, string Nombre) ResolverDato(ConsultarSolicitud solicitud, ServicioCatalogo? servicio)
+    {
+        var definido = servicio?.Parametros.FirstOrDefault(p => p.Origen == ParametroServicio.OrigenUsuario)?.Nombre;
+        var nombre = string.IsNullOrWhiteSpace(definido) ? "dato" : definido.Trim();
+        string? valor = null;
+        if (solicitud.Campos is not null)
+            valor = solicitud.Campos.FirstOrDefault(kv => string.Equals(kv.Key, nombre, StringComparison.OrdinalIgnoreCase)).Value;
+        valor ??= solicitud.Dato;
+        return (valor?.Trim(), nombre);
+    }
+
+    private static string MensajeDatoInvalido(string nombre) =>
+        $"Indique el dato a consultar: envíe el campo «{nombre}» (máximo {LargoMaximoDato} caracteres).";
+
+    /// <summary>
+    /// Consulta de prueba (Super Admin): usa el proveedor y la credencial de su propia cuenta. No reserva cupo, no cobra
+    /// y no deja registro en el historial de consumo.
+    /// </summary>
+    private async Task<RespuestaConsulta> PruebaAsync(Guid tenantId, string usuario, string codigoServicio, string dato, CancellationToken ct)
+    {
+        var servicio = await catalogo.ObtenerServicioPorCodigoAsync(codigoServicio, ct).ConfigureAwait(false);
+        if (servicio is null || servicio.Proveedor is null || servicio.Estado != EstadoServicio.Activo)
+            return new RespuestaConsulta(ResultadoConsulta.ServicioNoDisponible, "El servicio no está activo o no tiene proveedor configurado.");
+
+        RespuestaProveedor respuesta;
+        try
+        {
+            respuesta = await proveedorConsulta.ConsultarAsync(servicio.Proveedor, servicio, tenantId, usuario, dato, ct).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Cualquier error del proveedor en prueba se devuelve como fallo, sin el dato.
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+#pragma warning restore CA1031
+        {
+            logger.ErrorSinSecretos("Consulta de prueba al proveedor", ex, dato, null);
+            respuesta = new RespuestaProveedor(false, null, null);
+        }
+
+        if (!respuesta.Exitosa)
+            return new RespuestaConsulta(ResultadoConsulta.ProveedorFallo, respuesta.Mensaje ?? "El proveedor no pudo atender la consulta de prueba. Revisa su conexión y la credencial de tu cuenta.");
+
+        var datos = CampoMapeo.Aplicar(servicio.Mapeo, respuesta.Cuerpo, out var motivoMapeo);
+        if (motivoMapeo is not null)
+            return new RespuestaConsulta(ResultadoConsulta.ProveedorFallo, motivoMapeo);
+        return new RespuestaConsulta(ResultadoConsulta.Exitosa, "Consulta de prueba realizada. No descontó cupo ni se cobró.", datos);
     }
 
     private async Task<(bool Reservado, CupoContador Estado)> ReservarAsync(Habilitacion h, string servicio, CancellationToken ct)
@@ -143,12 +219,14 @@ public sealed class ConsultaServicioHandler(
         }
     }
 
-    /// <summary>Guarda el consumo (sin el dato) y, si corresponde, el aviso del 80 % o del 100 %. Nada de esto tumba la consulta.</summary>
-    private async Task RegistrarAsync(Habilitacion h, string usuario, string origen, ResultadoConsumo resultado, decimal costo, string servicio, CupoContador? estado)
+    /// <summary>Guarda el consumo con su contenido cifrado y, si corresponde, el aviso del 80 % o del 100 %. Nada de esto tumba la consulta.</summary>
+    private async Task RegistrarAsync(Habilitacion h, string usuario, string nombreUsuario, string origen, ResultadoConsumo resultado, decimal costo, string servicio, CupoContador? estado, ContenidoConsulta contenido)
     {
         try
         {
-            consumos.Agregar(Consumo.Registrar(h, usuario, origen, resultado, costo, reloj.GetUtcNow()));
+            var consumo = Consumo.Registrar(h, usuario, origen, resultado, costo, reloj.GetUtcNow(), nombreUsuario);
+            consumo.AdjuntarContenido(cifrador.Cifrar(JsonSerializer.Serialize(contenido), $"consumo:{consumo.Id:D}"));
+            consumos.Agregar(consumo);
             await consumos.GuardarAsync(CancellationToken.None).ConfigureAwait(false);
             if (estado is not null)
                 await AvisarSiCorrespondeAsync(h, estado).ConfigureAwait(false);
@@ -174,34 +252,5 @@ public sealed class ConsultaServicioHandler(
             return;
         consumos.Agregar(AvisoCupo.Crear(h, umbral, estado.Consumido, reloj.GetUtcNow()));
         await consumos.GuardarAvisoAsync(CancellationToken.None).ConfigureAwait(false);
-    }
-}
-
-/// <summary>
-/// Cliente HTTP del proveedor: <c>POST {UrlBase}</c> con <c>{"dato": …}</c> y la credencial del cliente en el encabezado que
-/// corresponde al tipo de autenticación; sin redirecciones y con la guarda contra la red interna. El contrato exacto de cada
-/// proveedor no está definido todavía (pendiente de la HU de integración): este es el formato genérico.
-/// </summary>
-public sealed class ProveedorConsultaHttp(HttpClient http, ILogger<ProveedorConsultaHttp> logger) : IProveedorConsulta
-{
-    public const string ClienteNombre = "iruc-consulta-proveedor";
-
-    public async Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, CredencialSecreta? credencial, string dato, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(proveedor);
-        using var peticion = new HttpRequestMessage(HttpMethod.Post, proveedor.UrlBase) { Content = JsonContent.Create(new { dato }) };
-        ProbadorConexionHttp.Aplicar(peticion, proveedor.TipoAutenticacion, credencial);
-        try
-        {
-            using var respuesta = await http.SendAsync(peticion, ct).ConfigureAwait(false);
-            if (!respuesta.IsSuccessStatusCode)
-                return new RespuestaProveedor(false, null, (int)respuesta.StatusCode);
-            return new RespuestaProveedor(true, await respuesta.Content.ReadAsStringAsync(ct).ConfigureAwait(false), (int)respuesta.StatusCode);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
-        {
-            logger.ErrorSinSecretos("Consulta al proveedor", ex, dato, credencial?.Revelar());
-            return new RespuestaProveedor(false, null, null);
-        }
     }
 }

@@ -41,7 +41,7 @@ export function validarPlantilla(p: PlantillaAviso = PLANTILLA_VACIA): ErroresPl
   for (const campo of ["asunto", "cuerpo"] as const) {
     const malas = variablesDesconocidas(p[campo]);
     if (malas.length > 0 && !e[campo]) {
-      e[campo] = `Variable desconocida: ${malas.map((m) => `{{${m}}}`).join(", ")}.`;
+      e[campo] = `Usaste un dato que no existe (${malas.join(", ")}). Usa los botones de datos para insertarlo.`;
     }
   }
   return e;

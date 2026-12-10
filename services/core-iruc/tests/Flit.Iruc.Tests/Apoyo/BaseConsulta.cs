@@ -7,18 +7,18 @@ using Microsoft.Extensions.Logging;
 
 namespace Flit.Iruc.Tests.Apoyo;
 
-/// <summary>Proveedor simulado: responde lo que se le diga y recuerda con qué credencial y qué dato lo llamaron.</summary>
+/// <summary>Proveedor simulado: responde lo que se le diga y recuerda de qué empresa y con qué dato lo llamaron.</summary>
 public sealed class ProveedorFalso : IProveedorConsulta
 {
     public RespuestaProveedor Respuesta { get; set; } = new(true, "{\"ok\":true}", 200);
 
     public Exception? Lanza { get; set; }
 
-    public List<(string? Credencial, string Dato)> Llamadas { get; } = [];
+    public List<(Guid Tenant, string Dato)> Llamadas { get; } = [];
 
-    public Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, CredencialSecreta? credencial, string dato, CancellationToken ct)
+    public Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, CancellationToken ct)
     {
-        Llamadas.Add((credencial?.Revelar(), dato));
+        Llamadas.Add((tenantId, dato));
         return Lanza is not null ? Task.FromException<RespuestaProveedor>(Lanza) : Task.FromResult(Respuesta);
     }
 }
@@ -41,14 +41,11 @@ public abstract class BaseConsulta : BaseEfimera
     protected Guid ServicioId { get; private set; }
 
     protected HabilitacionesHandler Habilitaciones(IrucDb db) =>
-        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), Contador, Reloj, Semilla.Log<HabilitacionesHandler>());
-
-    protected CredencialesClienteHandler Credenciales(IrucDb db) =>
-        new(new CatalogoRepositorio(db), new CredencialesClienteRepositorio(db), Cifrador, Reloj);
+        new(new CatalogoRepositorio(db), new HabilitacionesRepositorio(db), new PreciosPactadosRepositorio(db), Contador, Reloj, Semilla.Log<HabilitacionesHandler>());
 
     protected ConsultaServicioHandler Consulta(IrucDb db, ILogger<ConsultaServicioHandler>? log = null) =>
         new(new CatalogoRepositorio(db), new PreciosRepositorio(db), new HabilitacionesRepositorio(db), new ConsumosRepositorio(db),
-            Credenciales(db), Contador, Proveedor, Reloj, log ?? Semilla.Log<ConsultaServicioHandler>());
+            Contador, Proveedor, Cifrador, Reloj, log ?? Semilla.Log<ConsultaServicioHandler>());
 
     protected static Alcance Cliente(Guid tenant, string usuario = "usuario-1") => new(false, tenant, usuario);
 
@@ -61,7 +58,7 @@ public abstract class BaseConsulta : BaseEfimera
         (ServicioId, ProveedorId) = await Semilla.ServicioAsync(db);
     }
 
-    protected async Task<Guid> HabilitarAsync(Guid tenant, long cupo = 10, decimal precio = 900m, bool conCredencial = true, string nombre = "Cliente Uno SAS")
+    protected async Task<Guid> HabilitarAsync(Guid tenant, long cupo = 10, decimal precio = 900m, string nombre = "Cliente Uno SAS")
     {
         await using var db = NuevoContexto();
         var r = await Habilitaciones(db).HabilitarAsync(new HabilitarSolicitud
@@ -69,8 +66,6 @@ public abstract class BaseConsulta : BaseEfimera
             TenantId = tenant, NombreCliente = nombre, Servicio = Semilla.Servicio, Precio = precio, Cupo = cupo,
             Inicio = new DateOnly(2026, 12, 1), CorreoAvisos = "contacto@cliente.test",
         }, "admin-1", CancellationToken.None);
-        if (conCredencial)
-            await Credenciales(db).FijarAsync(tenant, ProveedorId, new FijarCredencialClienteSolicitud { Credencial = $"clave-ficticia-{tenant:N}"[..28] }, "admin-1", CancellationToken.None);
         return r.Valor!.Id;
     }
 

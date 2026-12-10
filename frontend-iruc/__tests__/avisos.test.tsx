@@ -4,6 +4,7 @@ import { PlantillaAvisos } from "@/components/avisos/PlantillaAvisos";
 import { crearAvisosDeMuestra, plantillaDeMuestra } from "@/lib/avisos/muestra";
 import type { AvisosRepositorio } from "@/lib/avisos/repositorio";
 import { reemplazarConMuestra, validarPlantilla, variablesDesconocidas } from "@/lib/avisos/validacion";
+import { htmlATexto, textoAHtml } from "@/lib/avisos/texto";
 
 function repoEspia(): AvisosRepositorio & { guardar: ReturnType<typeof vi.fn> } {
   const base = crearAvisosDeMuestra(plantillaDeMuestra(), 0);
@@ -12,11 +13,11 @@ function repoEspia(): AvisosRepositorio & { guardar: ReturnType<typeof vi.fn> } 
 
 describe("validación de la plantilla (HU #14852)", () => {
   it("detecta las variables desconocidas sin repetirlas", () => {
-    expect(variablesDesconocidas("{{compania}} {{foo}} {{ foo }} {{bar}}")).toEqual(["foo", "bar"]);
+    expect(variablesDesconocidas("{{cliente}} {{foo}} {{ foo }} {{bar}}")).toEqual(["foo", "bar"]);
   });
 
   it("reemplaza las variables conocidas con datos de muestra", () => {
-    expect(reemplazarConMuestra("{{compania}} usó {{porcentaje}}%")).toBe("Compañía Demo usó 80%");
+    expect(reemplazarConMuestra("{{cliente}} usó {{porcentaje}}%")).toBe("Empresa Demo S.A.S usó 80%");
   });
 
   it("la plantilla de muestra es válida y la vacía exige destinatario, asunto y cuerpo", () => {
@@ -37,17 +38,16 @@ describe("PlantillaAvisos", () => {
     render(<PlantillaAvisos repo={repo} />);
     const asunto = await screen.findByLabelText("Asunto");
     fireEvent.change(asunto, { target: { value: "Aviso {{inventada}}" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar plantilla" }));
-    expect(await screen.findByText(/Variable desconocida: \{\{inventada\}\}/)).toBeInTheDocument();
-    expect(screen.getByText("No se guardó la plantilla")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Guardar aviso" }));
+    expect(await screen.findByText(/Usaste un dato que no existe \(inventada\)/)).toBeInTheDocument();
+    expect(screen.getByText("No se guardó el aviso")).toBeInTheDocument();
     expect(repo.guardar).not.toHaveBeenCalled();
   });
 
   it("la vista previa reemplaza las variables por datos de muestra", async () => {
     render(<PlantillaAvisos repo={repoEspia()} />);
     await screen.findByLabelText("Asunto");
-    fireEvent.click(screen.getByRole("button", { name: "Vista previa" }));
-    expect(screen.getByTestId("previa-asunto")).toHaveTextContent("Aviso de cupo: 80% consumido en Compañía Demo");
+    expect(screen.getByTestId("previa-asunto")).toHaveTextContent("Aviso de cupo: 80% consumido en Empresa Demo S.A.S");
     expect(screen.getByTestId("previa-cuerpo")).not.toHaveTextContent("{{");
     expect(screen.getByText("operaciones@ejemplo.com")).toBeInTheDocument();
   });
@@ -55,18 +55,18 @@ describe("PlantillaAvisos", () => {
   it("una plantilla válida se guarda y lo confirma", async () => {
     const repo = repoEspia();
     render(<PlantillaAvisos repo={repo} />);
-    fireEvent.change(await screen.findByLabelText("Con copia (CC)"), { target: { value: "copia@ejemplo.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar plantilla" }));
-    expect(await screen.findByText("La plantilla de avisos se guardó.")).toBeInTheDocument();
-    expect(repo.guardar).toHaveBeenCalledWith(expect.objectContaining({ cc: "copia@ejemplo.com" }));
+    fireEvent.change(await screen.findByLabelText("Copia (opcional)"), { target: { value: "copia@ejemplo.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar aviso" }));
+    expect(await screen.findByText("Listo: el aviso se guardó.")).toBeInTheDocument();
+    expect(repo.guardar).toHaveBeenCalledWith(expect.objectContaining({ cc: "copia@ejemplo.com" }), 80);
   });
 
   it("muestra el error si no se puede guardar", async () => {
     const base = crearAvisosDeMuestra(plantillaDeMuestra(), 0);
     render(<PlantillaAvisos repo={{ obtener: base.obtener, guardar: () => Promise.reject(new Error("x")) }} />);
     await screen.findByLabelText("Asunto");
-    fireEvent.click(screen.getByRole("button", { name: "Guardar plantilla" }));
-    expect(await screen.findByText("No se pudo guardar la plantilla. Intenta de nuevo.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Guardar aviso" }));
+    expect(await screen.findByText("No se pudo guardar el aviso. Intenta de nuevo.")).toBeInTheDocument();
   });
 
   it("muestra cargando y luego el error con reintento", async () => {
@@ -74,8 +74,20 @@ describe("PlantillaAvisos", () => {
     const obtener = vi.fn().mockRejectedValueOnce(new Error("x")).mockImplementation(base.obtener);
     render(<PlantillaAvisos repo={{ obtener, guardar: base.guardar }} />);
     expect(screen.getByTestId("ui-loading")).toBeInTheDocument();
-    expect(await screen.findByText("No se pudo cargar la plantilla de avisos.")).toBeInTheDocument();
+    expect(await screen.findByText("No se pudo cargar el aviso.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /reintentar/i }));
     await waitFor(() => expect(screen.getByLabelText("Asunto")).toBeInTheDocument());
+  });
+});
+
+describe("texto simple del aviso (sin HTML para el usuario)", () => {
+  it("convierte el HTML guardado en párrafos de texto", () => {
+    expect(htmlATexto("<p>{{cliente}} ha usado el 80 %.</p><p>Quedan {{restante}}.</p>")).toBe("{{cliente}} ha usado el 80 %.\n\nQuedan {{restante}}.");
+  });
+
+  it("escapa lo que escribe el usuario y deja las variables intactas al guardar", () => {
+    expect(textoAHtml("Cliente {{cliente}} & <b>x</b>\n\nQuedan {{restante}}")).toBe(
+      "<p>Cliente {{cliente}} &amp; &lt;b&gt;x&lt;/b&gt;</p><p>Quedan {{restante}}</p>",
+    );
   });
 });

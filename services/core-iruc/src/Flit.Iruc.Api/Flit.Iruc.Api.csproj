@@ -14,9 +14,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\core-api\src\Flit.Platform.Sdk\Flit.Platform.Sdk.csproj" />
+    <!-- Diseño de correos FLIT («Correos 2.0»): el mismo layout de los demás servicios (sin dependencias propias). -->
+    <ProjectReference Include="..\..\..\core-api\src\Flit.Modules.Security.Domain\Flit.Modules.Security.Domain.csproj" />
     <ProjectReference Include="..\Flit.Iruc.Grpc.Contracts\Flit.Iruc.Grpc.Contracts.csproj" />
     <!-- Cliente del contador atómico de cupos (HU #14848, aditivo en core-consultas). -->
     <ProjectReference Include="..\..\..\core-consultas\src\Flit.Consultas.Grpc.Contracts\Flit.Consultas.Grpc.Contracts.csproj" />
+    <!-- Lista de compañías con IRUC encendido (EmpresasService de Identidad, scope platform.identidad.empresas). -->
+    <ProjectReference Include="..\..\..\core-identity\src\Flit.Identidad.Grpc.Contracts\Flit.Identidad.Grpc.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

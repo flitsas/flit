@@ -22,6 +22,21 @@ internal static class HabilitacionesEndpoints
             var r = await h.HabilitarAsync(s, PoliticaSuperAdmin.Usuario(http.User), ct).ConfigureAwait(false);
             return r.Estado == EstadoOperacion.Ok ? Results.Json(r.Valor, statusCode: StatusCodes.Status201Created) : PreciosEndpoints.Resultado(r);
         }).WithName("HabilitarServicioIruc");
+        // Compañías con IRUC encendido (de Identidad): alimenta el selector de «Habilitar servicio a un cliente».
+        admin.MapGet("/companias", async (ICompaniasPlataforma companias, CancellationToken ct) =>
+        {
+            try
+            {
+                var lista = await companias.ListarAsync(ct).ConfigureAwait(false);
+                return lista is null
+                    ? Results.Problem(title: "La lista de compañías no está configurada.", statusCode: StatusCodes.Status503ServiceUnavailable)
+                    : Results.Ok(lista);
+            }
+            catch (Grpc.Core.RpcException)
+            {
+                return Results.Problem(title: "La lista de compañías no está disponible por ahora.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        }).WithName("ListarCompaniasIruc");
         admin.MapGet("", async (Guid? tenantId, int? pagina, int? tamano, HabilitacionesHandler h, CancellationToken ct) =>
             Results.Ok(await h.ListarAsync(tenantId, false, pagina ?? 1, tamano ?? 50, ct).ConfigureAwait(false))).WithName("ListarHabilitacionesIruc");
         admin.MapPatch("/{id:guid}/estado", async (Guid id, CambiarEstadoSolicitud s, HabilitacionesHandler h, HttpContext http, CancellationToken ct) =>

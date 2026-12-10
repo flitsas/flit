@@ -143,10 +143,10 @@ internal sealed class ConsumoConfiguration : IEntityTypeConfiguration<Consumo>
 {
     public void Configure(EntityTypeBuilder<Consumo> b)
     {
-        // Sin columna para el dato consultado ni para la respuesta del proveedor: IRUC no los guarda (privacidad).
+        // El dato y la respuesta del proveedor viajan juntos, cifrados, en content_encrypted.
         b.ToTable("usage_records", IrucDb.Schema, t =>
         {
-            t.HasComment("Consultas ejecutadas: quién, desde dónde, resultado y cobro. NUNCA el dato consultado ni la respuesta del proveedor.");
+            t.HasComment("Consultas ejecutadas: quién, desde dónde, resultado, cobro y el contenido cifrado de la consulta.");
             t.HasCheckConstraint("ck_usage_records_status", "status IN (1, 2)");
             t.HasCheckConstraint("ck_usage_records_charged", "charged_amount >= 0 AND unit_cost >= 0");
         });
@@ -157,11 +157,13 @@ internal sealed class ConsumoConfiguration : IEntityTypeConfiguration<Consumo>
         b.Property(x => x.HabilitacionId).HasColumnName("enablement_id").IsRequired();
         b.Property(x => x.Ciclo).HasColumnName("cycle").IsRequired();
         b.Property(x => x.Usuario).HasColumnName("user_id").HasMaxLength(200).IsRequired();
+        b.Property(x => x.NombreUsuario).HasColumnName("user_name").HasMaxLength(200).IsRequired().HasDefaultValue(string.Empty);
         b.Property(x => x.Origen).HasColumnName("origin").HasMaxLength(20).IsRequired();
         b.Property(x => x.Resultado).HasColumnName("status").HasConversion<int>().IsRequired();
         b.Property(x => x.PrecioCobrado).HasColumnName("charged_amount").HasColumnType("numeric(15,2)").IsRequired();
         b.Property(x => x.CostoUnitario).HasColumnName("unit_cost").HasColumnType("numeric(15,2)").IsRequired();
         b.Property(x => x.OcurridoEn).HasColumnName("occurred_at").IsRequired();
+        b.Property(x => x.ContenidoCifrado).HasColumnName("content_encrypted");
         b.HasIndex(x => new { x.TenantId, x.OcurridoEn }).HasDatabaseName("ix_usage_records_tenant_id_occurred_at");
         b.HasIndex(x => new { x.ServicioId, x.OcurridoEn }).HasDatabaseName("ix_usage_records_service_id_occurred_at");
         b.HasIndex(x => x.HabilitacionId).HasDatabaseName("ix_usage_records_enablement_id");

@@ -7,16 +7,25 @@ import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
-import { consulta as consultaPorDefecto } from "@/lib/consulta/muestra";
+import { consulta as consultaPorDefecto } from "@/lib/consulta/api";
 import type { ConsultaRepositorio } from "@/lib/consulta/repositorio";
 import type { Cupo, ServicioHabilitado } from "@/lib/consulta/tipos";
 import { formatearNumero } from "@/lib/formato";
 import { WIZARD_INPUT, WIZARD_LABEL } from "../catalogo/wizard-field-styles";
+import { ResultadoConsulta } from "./ResultadoConsulta";
 
-type Salida = { tipo: "ok"; resumen: string } | { tipo: "fallo-proveedor" } | { tipo: "error" } | null;
+type Salida = { tipo: "ok"; mensaje: string; datos: string | null } | { tipo: "fallo-proveedor" } | { tipo: "error" } | null;
 
-/** Consulta rápida: servicio habilitado, dato a consultar y botón de consulta. Sin cupo la consulta queda bloqueada. */
-export function ConsultaRapida({ repo = consultaPorDefecto }: { repo?: ConsultaRepositorio }) {
+const PANEL = "rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4";
+
+interface Props {
+  repo?: ConsultaRepositorio;
+  /** Super Admin: prueba los servicios de su catálogo. No descuenta cupo, no cobra y no entra al historial. */
+  modoPrueba?: boolean;
+}
+
+/** Consulta rápida: elige el servicio, escribe el dato y mira el resultado al lado, sin desplazarse. */
+export function ConsultaRapida({ repo = consultaPorDefecto, modoPrueba = false }: Props) {
   const idDato = useId();
   const [servicios, setServicios] = useState<ServicioHabilitado[]>([]);
   const [cupo, setCupo] = useState<Cupo | null>(null);
@@ -30,7 +39,8 @@ export function ConsultaRapida({ repo = consultaPorDefecto }: { repo?: ConsultaR
 
   useEffect(() => {
     let vigente = true;
-    Promise.all([repo.servicios(), repo.cupo()])
+    const lista = modoPrueba ? repo.serviciosDePrueba() : repo.servicios();
+    Promise.all([lista, modoPrueba ? Promise.resolve(null) : repo.cupo()])
       .then(([s, c]) => {
         if (!vigente) return;
         setServicios(s);
@@ -41,7 +51,7 @@ export function ConsultaRapida({ repo = consultaPorDefecto }: { repo?: ConsultaR
     return () => {
       vigente = false;
     };
-  }, [repo, intento]);
+  }, [repo, intento, modoPrueba]);
 
   const reintentarCarga = useCallback(() => {
     setCarga("cargando");
@@ -50,7 +60,8 @@ export function ConsultaRapida({ repo = consultaPorDefecto }: { repo?: ConsultaR
 
   const opciones = useMemo(() => servicios.map((s) => ({ value: s.id, label: s.nombre })), [servicios]);
   const servicio = servicios.find((s) => s.id === servicioId);
-  const agotado = cupo !== null && cupo.usado >= cupo.total;
+  const agotado = !modoPrueba && cupo !== null && cupo.usado >= cupo.total;
+  const porcentaje = cupo && cupo.total > 0 ? Math.min(100, Math.round((cupo.usado / cupo.total) * 100)) : 0;
 
   const consultar = async () => {
     setSalida(null);
@@ -60,9 +71,9 @@ export function ConsultaRapida({ repo = consultaPorDefecto }: { repo?: ConsultaR
     setConsultando(true);
     try {
       const r = await repo.consultar(servicio.id, dato.trim());
-      setCupo(r.cupo);
+      if (!modoPrueba) setCupo(r.cupo);
       if (r.estado === "ok") {
-        setSalida({ tipo: "ok", resumen: r.resumen });
+        setSalida({ tipo: "ok", mensaje: r.resumen, datos: r.datos });
         setDato("");
       } else if (r.estado === "fallo-proveedor") {
         setSalida({ tipo: "fallo-proveedor" });
@@ -77,91 +88,119 @@ export function ConsultaRapida({ repo = consultaPorDefecto }: { repo?: ConsultaR
   const status: UiStatus = carga === "cargando" ? "loading" : carga === "error" ? "error" : "ready";
 
   return (
-    <section aria-labelledby="titulo-consulta" className="flex flex-col gap-4">
+    <section aria-labelledby="titulo-consulta" className="flex min-w-0 flex-col gap-4 pb-28">
       <CabeceraModulo
         as="section"
         tituloId="titulo-consulta"
         aria-labelledby="titulo-consulta"
         titulo="Consulta rápida"
-        descripcion="Consulta uno de tus servicios habilitados"
+        descripcion={modoPrueba ? "Prueba los servicios de tu catálogo antes de habilitarlos a un cliente" : "Elige un servicio, escribe el dato y consulta"}
         icono="consulta-placa"
       />
 
       <UiStateBoundary status={status} errorMessage="No se pudo cargar la consulta." onRetry={reintentarCarga}>
         {servicios.length === 0 ? (
-          <EstadoVacio titulo="No tienes servicios habilitados" mensaje="Cuando se habilite un servicio para tu compañía, podrás consultarlo aquí." />
+          <EstadoVacio
+            titulo={modoPrueba ? "No hay servicios activos para probar" : "No tienes servicios habilitados"}
+            mensaje={modoPrueba ? "Crea un servicio en el catálogo y déjalo Activo para probarlo aquí." : "Cuando se habilite un servicio para tu compañía, podrás consultarlo aquí."}
+          />
         ) : (
-          <form
-            noValidate
-            className="flex max-w-xl flex-col gap-4"
-            onSubmit={(ev) => {
-              ev.preventDefault();
-              void consultar();
-            }}
-          >
-            {cupo ? (
-              <p className="text-sm text-[color:var(--di-text-primary)]" data-testid="cupo">
-                Cupo usado: <strong>{formatearNumero(cupo.usado)}</strong> de {formatearNumero(cupo.total)} consultas
-              </p>
-            ) : null}
-
-            {agotado ? (
-              <InlineAlert tone="warning" title="Cupo agotado">
-                Llegaste al límite de consultas de tu plan. Comunícate con operaciones para ampliarlo.
-              </InlineAlert>
-            ) : null}
-            {salida?.tipo === "fallo-proveedor" ? (
-              <InlineAlert tone="error" title="El proveedor no respondió">
-                La consulta no se pudo completar y no se descontó de tu cupo. Intenta de nuevo en unos minutos.
-              </InlineAlert>
-            ) : null}
-            {salida?.tipo === "error" ? <InlineAlert tone="error">No se pudo realizar la consulta. Intenta de nuevo.</InlineAlert> : null}
-            {salida?.tipo === "ok" ? (
-              <InlineAlert tone="success" title="Consulta exitosa">
-                {salida.resumen}
-              </InlineAlert>
-            ) : null}
-
-            <SearchableSelect
-              label="Servicio"
-              options={opciones}
-              value={servicioId}
-              placeholder="Elige un servicio"
-              onChange={(v) => {
-                setServicioId(v);
-                setFalta(null);
-                setSalida(null);
+          <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+            <form
+              noValidate
+              className={`flex min-w-0 flex-col gap-4 ${PANEL}`}
+              onSubmit={(ev) => {
+                ev.preventDefault();
+                void consultar();
               }}
-            />
-            <div className="flex flex-col gap-1">
-              <label htmlFor={idDato} className={WIZARD_LABEL}>
-                {servicio ? servicio.campo : "Dato a consultar"}
-              </label>
-              <input
-                id={idDato}
-                className={WIZARD_INPUT}
-                value={dato}
-                autoComplete="off"
-                disabled={agotado}
-                aria-invalid={falta ? true : undefined}
-                aria-describedby={falta ? `${idDato}-error` : undefined}
-                onChange={(e) => {
-                  setDato(e.target.value);
+            >
+              {modoPrueba ? (
+                <InlineAlert tone="info" title="Modo prueba">
+                  No descuenta cupo, no cobra y no aparece en el historial.
+                </InlineAlert>
+              ) : cupo ? (
+                <div className="flex flex-col gap-1.5" data-testid="cupo">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className={WIZARD_LABEL}>Tu cupo</span>
+                    <span className="text-sm text-[color:var(--di-text-secondary)]">
+                      Usado: <strong className="text-[color:var(--di-text-primary)]">{formatearNumero(cupo.usado)}</strong> de {formatearNumero(cupo.total)}
+                    </span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-[color:var(--di-surface-sunken)]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={porcentaje}>
+                    <div className="h-full rounded-full bg-[color:var(--di-action)]" style={{ width: `${porcentaje}%` }} />
+                  </div>
+                </div>
+              ) : null}
+
+              {agotado ? (
+                <InlineAlert tone="warning" title="Cupo agotado">
+                  Llegaste al límite de consultas de tu plan. Comunícate con operaciones para ampliarlo.
+                </InlineAlert>
+              ) : null}
+
+              <SearchableSelect
+                label="Servicio"
+                options={opciones}
+                value={servicioId}
+                placeholder="Elige un servicio"
+                onChange={(v) => {
+                  setServicioId(v);
                   setFalta(null);
+                  setSalida(null);
                 }}
               />
-              {falta ? (
-                <span id={`${idDato}-error`} role="alert" className="text-xs font-medium text-flit-alert">
-                  {falta}
-                </span>
-              ) : null}
-            </div>
-            <div>
+
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={idDato} className={WIZARD_LABEL}>
+                  {servicio ? servicio.campo : "Dato a consultar"}
+                </label>
+                <input
+                  id={idDato}
+                  className={WIZARD_INPUT}
+                  value={dato}
+                  autoComplete="off"
+                  disabled={agotado}
+                  aria-invalid={falta ? true : undefined}
+                  aria-describedby={falta ? `${idDato}-error` : undefined}
+                  onChange={(e) => {
+                    setDato(e.target.value);
+                    setFalta(null);
+                  }}
+                />
+                {falta ? (
+                  <span id={`${idDato}-error`} role="alert" className="text-xs font-medium text-flit-alert">
+                    {falta}
+                  </span>
+                ) : (
+                  <span className="text-xs text-[color:var(--di-text-tertiary)]">
+                    {modoPrueba ? "Escribe un dato real o de prueba del proveedor." : "Cada consulta exitosa descuenta una del cupo."}
+                  </span>
+                )}
+              </div>
+
               <Button type="submit" variant="primary" disabled={agotado} cargando={consultando}>
                 Consultar
               </Button>
+            </form>
+
+            <div className="flex min-w-0 flex-col gap-3">
+              {salida?.tipo === "fallo-proveedor" ? (
+                <InlineAlert tone="error" title="El proveedor no respondió">
+                  {modoPrueba
+                    ? "La prueba no se pudo completar. Revisa la conexión del servicio y la credencial de tu cuenta."
+                    : "La consulta no se pudo completar y no se descontó de tu cupo. Intenta de nuevo en unos minutos."}
+                </InlineAlert>
+              ) : null}
+              {salida?.tipo === "error" ? <InlineAlert tone="error">No se pudo realizar la consulta. Intenta de nuevo.</InlineAlert> : null}
+              {salida?.tipo === "ok" ? (
+                <ResultadoConsulta mensaje={salida.mensaje} datos={salida.datos} />
+              ) : (
+                <div className="flex min-h-40 items-center justify-center rounded-[9px] border border-dashed border-[color:var(--di-border)] p-6 text-center text-sm text-[color:var(--di-text-tertiary)]">
+                  El resultado de la consulta aparecerá aquí.
+                </div>
+              )}
             </div>
-          </form>
+          </div>
         )}
       </UiStateBoundary>
     </section>

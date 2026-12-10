@@ -6,8 +6,8 @@ export function plantillaDeMuestra(): PlantillaAviso {
   return {
     destinatarios: "operaciones@ejemplo.com",
     cc: "",
-    asunto: "Aviso de cupo: {{porcentaje}}% consumido en {{compania}}",
-    cuerpo: "Hola, {{compania}} ha usado {{cupo_usado}} de {{cupo_total}} consultas ({{porcentaje}}%). El ciclo cierra el {{fecha_ciclo}}.",
+    asunto: "Aviso de cupo: {{porcentaje}}% consumido en {{cliente}}",
+    cuerpo: "Hola, {{cliente}} ha usado el {{porcentaje}} % del cupo de {{servicio}} ({{consumido}} de {{cupo}}). Quedan {{restante}} consultas.",
   };
 }
 

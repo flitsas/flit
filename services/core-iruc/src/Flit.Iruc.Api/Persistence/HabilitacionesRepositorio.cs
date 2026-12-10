@@ -112,6 +112,17 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
         }
     }
 
+    public async Task<ConsumoDetallado?> ObtenerDetalleAsync(Guid id, CancellationToken ct)
+    {
+        var fila = await (
+            from c in db.Consumos.AsNoTracking()
+            join s in db.Servicios.AsNoTracking() on c.ServicioId equals s.Id
+            where c.Id == id
+            select new { c.Id, c.OcurridoEn, s.Codigo, s.Nombre, c.TenantId, c.Usuario, c.NombreUsuario, c.Origen, c.Resultado, c.PrecioCobrado, c.ContenidoCifrado })
+            .SingleOrDefaultAsync(ct).ConfigureAwait(false);
+        return fila is null ? null : new ConsumoDetallado(fila.Id, fila.OcurridoEn, fila.Codigo, fila.Nombre, fila.TenantId, fila.Usuario, fila.NombreUsuario, fila.Origen, fila.Resultado.ToString(), fila.PrecioCobrado, fila.ContenidoCifrado);
+    }
+
     public async Task<IReadOnlyList<ItemHistorial>> HistorialAsync(Guid? tenantId, FiltroHistorial f, CancellationToken ct)
     {
         var pagina = Math.Max(f.Pagina, 1);
@@ -119,16 +130,17 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
         var filas = await (
             from c in db.Consumos.AsNoTracking()
             join s in db.Servicios.AsNoTracking() on c.ServicioId equals s.Id
+            join h in db.Habilitaciones.AsNoTracking() on c.HabilitacionId equals h.Id
             where (tenantId == null || c.TenantId == tenantId)
                 && (f.Desde == null || c.OcurridoEn >= f.Desde)
                 && (f.Hasta == null || c.OcurridoEn <= f.Hasta)
                 && (f.Servicio == null || s.Codigo == f.Servicio)
                 && (f.Resultado == null || c.Resultado == f.Resultado)
             orderby c.OcurridoEn descending, c.Id descending
-            select new { c.Id, c.OcurridoEn, s.Codigo, s.Nombre, c.Usuario, c.Origen, c.Resultado, c.PrecioCobrado })
+            select new { c.Id, c.OcurridoEn, s.Codigo, s.Nombre, c.Usuario, c.NombreUsuario, c.Origen, c.Resultado, c.PrecioCobrado, c.TenantId, h.NombreCliente })
             .Skip((pagina - 1) * tamano).Take(tamano)
             .ToListAsync(ct).ConfigureAwait(false);
-        return [.. filas.Select(x => new ItemHistorial(x.Id, x.OcurridoEn, x.Codigo, x.Nombre, x.Usuario, x.Origen, x.Resultado.ToString(), x.PrecioCobrado))];
+        return [.. filas.Select(x => new ItemHistorial(x.Id, x.OcurridoEn, x.Codigo, x.Nombre, x.Usuario, x.Origen, x.Resultado.ToString(), x.PrecioCobrado, x.NombreUsuario, x.TenantId, x.NombreCliente))];
     }
 
     public async Task<IReadOnlyList<FilaReporte>> ReporteAsync(Guid? tenantId, DateTimeOffset desde, DateTimeOffset hasta, bool conMargen, CancellationToken ct)
@@ -138,18 +150,18 @@ internal sealed class ConsumosRepositorio(IrucDb db) : IConsumosRepositorio
             join h in db.Habilitaciones.AsNoTracking() on c.HabilitacionId equals h.Id
             join s in db.Servicios.AsNoTracking() on c.ServicioId equals s.Id
             where (tenantId == null || c.TenantId == tenantId) && c.OcurridoEn >= desde && c.OcurridoEn <= hasta
-            group c by new { c.TenantId, h.NombreCliente, s.Codigo } into g
+            group c by new { c.TenantId, h.NombreCliente, s.Codigo, s.Nombre } into g
             orderby g.Key.NombreCliente, g.Key.Codigo
             select new
             {
-                g.Key.TenantId, g.Key.NombreCliente, g.Key.Codigo,
+                g.Key.TenantId, g.Key.NombreCliente, g.Key.Codigo, g.Key.Nombre,
                 Consultas = g.Count(),
                 Exitosas = g.Count(x => x.Resultado == ResultadoConsumo.Exitosa),
                 Ingreso = g.Sum(x => x.PrecioCobrado),
                 Costo = g.Sum(x => x.CostoUnitario),
             }).Take(1000).ToListAsync(ct).ConfigureAwait(false);
         return [.. filas.Select(x => new FilaReporte(
-            x.TenantId, x.NombreCliente, x.Codigo, x.Consultas, x.Exitosas, x.Consultas - x.Exitosas, x.Ingreso,
+            x.TenantId, x.NombreCliente, x.Nombre, x.Consultas, x.Exitosas, x.Consultas - x.Exitosas, x.Ingreso,
             conMargen ? x.Costo : null, conMargen ? x.Ingreso - x.Costo : null))];
     }
 }

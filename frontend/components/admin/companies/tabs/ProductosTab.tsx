@@ -41,26 +41,28 @@ function lastChange(p: TenantProduct): string {
   return p.updatedByEmail ? `Último cambio: ${when}, por ${p.updatedByEmail}.` : `Último cambio: ${when}`;
 }
 
-/** Estado del producto como chip tintado con icono + texto (nunca solo color). */
+/**
+ * Chip junto al nombre solo para lo que NO es un estado de uso: «Próximamente». El estado Encendido/Apagado ya lo muestra
+ * el interruptor en texto, así no aparece dos veces.
+ */
 function ProductBadges({ product }: { product: TenantProduct }) {
+  if (!product.comingSoon) return null;
   return (
-    <>
-      <StatusBadge
-        tone={product.enabled ? "success" : "neutral"}
-        icono={rutaKit(product.enabled ? ICONO_TONO.ok : ICONO_TONO[""])}
-        ariaLabel={`Estado de ${product.name}: ${product.enabled ? "Encendido" : "Apagado"}`}
-        label={product.enabled ? "Encendido" : "Apagado"}
-      />
-      {product.comingSoon && (
-        <StatusBadge
-          tone="neutral"
-          icono={rutaKit(ICONO_TONO[""])}
-          ariaLabel={`${product.name}: próximamente`}
-          label="Próximamente"
-        />
-      )}
-    </>
+    <StatusBadge
+      tone="neutral"
+      icono={rutaKit(ICONO_TONO[""])}
+      ariaLabel={`${product.name}: próximamente`}
+      label="Próximamente"
+    />
   );
+}
+
+/** Qué significa el estado para la compañía, en lenguaje directo (la pista bajo el interruptor). */
+function consecuencia(p: TenantProduct): string {
+  if (p.comingSoon) return "Aún no está disponible para la compañía.";
+  return p.enabled
+    ? `Los usuarios de la compañía pueden usar ${p.name}.`
+    : `Nadie de la compañía puede entrar a ${p.name} hasta que lo enciendas.`;
 }
 
 export interface ProductosTabProps {
@@ -172,9 +174,9 @@ export function ProductosTab({ tenantId, onEditarCompania, onProductsChange }: P
       <div>
         <h3 className="text-xs font-semibold">Productos de la FLIT Suite</h3>
         <p className="mt-0.5 max-w-2xl text-xs opacity-70">
-          Enciende los productos que puede usar esta compañía. El cambio se aplica al instante, sin «Guardar todo», y
-          queda en el historial. Con el producto encendido, el Administrador de Compañía entra de una vez; él da acceso a
-          los demás usuarios. Si la compañía pertenece a una red, el producto también debe estar encendido en la cabeza.
+          Enciende un producto para que la compañía pueda usarlo. El cambio es inmediato y queda en el historial. Después, el
+          Administrador de Compañía da acceso a cada usuario. Si la compañía pertenece a una red, el producto también debe
+          estar encendido en la cabeza.
         </p>
       </div>
 
@@ -194,6 +196,8 @@ export function ProductosTab({ tenantId, onEditarCompania, onProductsChange }: P
                       id={`producto-${p.productCode}`}
                       label={p.name}
                       badge={<ProductBadges product={p} />}
+                      state={{ on: "Encendido", off: "Apagado", onTone: "success", offTone: "neutral" }}
+                      hint={consecuencia(p)}
                       description={
                         (p.comingSoon ? "Próximamente: todavía no está desplegado; sus usuarios verán la pantalla «Próximamente». " : "") +
                         lastChange(p)

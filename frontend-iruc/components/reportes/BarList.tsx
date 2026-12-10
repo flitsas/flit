@@ -35,21 +35,21 @@ export function BarList({ items, color = "var(--color-flit-brand)", max, emptyMe
   const scale = Math.max(max ?? 0, ...items.map((i) => i.value), 1);
 
   return (
-    <ul className="flex flex-col gap-1.5" data-testid={testId}>
+    <ul className="flex flex-col gap-3" data-testid={testId}>
       {items.map((item) => {
         // El mínimo del 2 % mantiene visible un valor pequeño pero real; el cero no lleva barra.
         const width = item.value > 0 ? `${Math.max(2, Math.round((item.value / scale) * 100))}%` : "0%";
         return (
           <li key={item.key}>
-            <div className="px-1.5 py-1">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="truncate font-medium">{item.label}</span>
-                <span className="font-semibold shrink-0">{item.valueLabel ?? formatearNumero(item.value)}</span>
+            <div className="px-1 py-0.5">
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="truncate font-medium text-[color:var(--di-text-primary)]">{item.label}</span>
+                <span className="font-bold shrink-0 text-[color:var(--di-text-primary)]">{item.valueLabel ?? formatearNumero(item.value)}</span>
               </div>
-              <div className="h-2 rounded-full bg-flit-gray overflow-hidden mt-0.5">
+              <div className="h-3 rounded-full bg-[color:var(--di-surface-sunken)] overflow-hidden mt-1">
                 <div className="h-full rounded-full" style={{ width, background: color }} />
               </div>
-              {item.hint && <p className="text-[10px] opacity-60 mt-0.5">{item.hint}</p>}
+              {item.hint && <p className="text-xs text-[color:var(--di-text-secondary)] mt-1">{item.hint}</p>}
             </div>
           </li>
         );

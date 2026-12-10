@@ -25,12 +25,22 @@ public interface IContadorCupos
 }
 
 /// <summary>Respuesta del proveedor a una consulta. El cuerpo solo viaja de vuelta al cliente: no se guarda ni se registra.</summary>
-public sealed record RespuestaProveedor(bool Exitosa, string? Cuerpo, int? EstadoHttp);
+/// <summary>Respuesta del proveedor. <see cref="Mensaje"/> es el motivo para mostrar cuando no fue exitosa (nunca la credencial).</summary>
+public sealed record RespuestaProveedor(bool Exitosa, string? Cuerpo, int? EstadoHttp, string? Mensaje = null);
 
-/// <summary>Llama al proveedor con la credencial del cliente. En pruebas se reemplaza por uno simulado.</summary>
+/// <summary>
+/// Consulta al proveedor a través de core-consultas, que aplica la credencial de la empresa (ADR-0065). IRUC no ve la credencial.
+/// En pruebas se reemplaza por uno simulado.
+/// </summary>
 public interface IProveedorConsulta
 {
-    Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, CredencialSecreta? credencial, string dato, CancellationToken ct);
+    Task<RespuestaProveedor> ConsultarAsync(Proveedor proveedor, ServicioCatalogo servicio, Guid tenantId, string usuario, string dato, CancellationToken ct);
+}
+
+/// <summary>Guarda la credencial de una empresa ante un proveedor en core-consultas (cifrada allá; nunca vuelve a IRUC).</summary>
+public interface IGuardaCredencialProveedor
+{
+    Task<(bool Guardada, string Mensaje)> GuardarAsync(Guid tenantId, Guid proveedorId, string credencial, CancellationToken ct);
 }
 
 /// <summary>Un correo de aviso ya armado, para una persona.</summary>
@@ -62,7 +72,15 @@ public interface IHabilitacionesRepositorio
 public sealed record FiltroHistorial(DateTimeOffset? Desde, DateTimeOffset? Hasta, string? Servicio, ResultadoConsumo? Resultado, int Pagina, int Tamano);
 
 public sealed record ItemHistorial(
-    Guid Id, DateTimeOffset OcurridoEn, string ServicioCodigo, string ServicioNombre, string Usuario, string Origen, string Resultado, decimal PrecioCobrado);
+    Guid Id, DateTimeOffset OcurridoEn, string ServicioCodigo, string ServicioNombre, string Usuario, string Origen, string Resultado, decimal PrecioCobrado, string NombreUsuario,
+    Guid TenantId, string Cliente);
+
+/// <summary>Lo que se consultó y lo que respondió el proveedor. Se guarda cifrado; solo se descifra al abrir el detalle.</summary>
+public sealed record ContenidoConsulta(string Dato, string? Respuesta, string? Datos);
+
+public sealed record ConsumoDetallado(
+    Guid Id, DateTimeOffset OcurridoEn, string ServicioCodigo, string ServicioNombre, Guid TenantId, string Usuario, string NombreUsuario,
+    string Origen, string Resultado, decimal PrecioCobrado, byte[]? ContenidoCifrado);
 
 public sealed record FilaReporte(
     Guid TenantId, string Cliente, string Servicio, int Consultas, int Exitosas, int Fallidas, decimal Ingreso, decimal? Costo, decimal? Margen);
@@ -83,6 +101,8 @@ public interface IConsumosRepositorio
 
     /// <summary><paramref name="tenantId"/> nulo = todas las compañías (solo Super Admin).</summary>
     Task<IReadOnlyList<ItemHistorial>> HistorialAsync(Guid? tenantId, FiltroHistorial filtro, CancellationToken ct);
+
+    Task<ConsumoDetallado?> ObtenerDetalleAsync(Guid id, CancellationToken ct);
 
     Task<IReadOnlyList<FilaReporte>> ReporteAsync(Guid? tenantId, DateTimeOffset desde, DateTimeOffset hasta, bool conMargen, CancellationToken ct);
 }
@@ -118,13 +138,20 @@ public interface ICredencialesClienteRepositorio
 /// </summary>
 public sealed record Alcance(bool EsSuperAdmin, Guid? TenantId, string Usuario)
 {
+    /// <summary>Nombre para mostrar en el historial: el del token si lo trae; si no, vacío (el historial muestra la compañía).</summary>
+    public string NombreVisible { get; init; } = string.Empty;
+
     public static Alcance De(ClaimsPrincipal user)
     {
         ArgumentNullException.ThrowIfNull(user);
         var usuario = user.FindFirstValue("sub") ?? string.Empty;
         var superAdmin = user.Identity?.IsAuthenticated == true && !PlatformPrincipal.IsService(user) && PlatformPrincipal.IsSuperAdmin(user);
         var tenant = Guid.TryParse(user.FindFirstValue("tenant_id"), out var t) && t != Guid.Empty ? t : (Guid?)null;
-        return new Alcance(superAdmin, tenant, usuario);
+        var nombre = user.FindFirstValue("name")
+            ?? string.Join(" ", new[] { user.FindFirstValue("given_name"), user.FindFirstValue("family_name") }.Where(x => !string.IsNullOrWhiteSpace(x)))
+            ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(nombre)) nombre = user.FindFirstValue("preferred_username") ?? user.FindFirstValue("email") ?? string.Empty;
+        return new Alcance(superAdmin, tenant, usuario) { NombreVisible = nombre.Trim() };
     }
 
     /// <summary>Puede operar como usuario de un cliente: autenticado, con compañía (o Super Admin).</summary>

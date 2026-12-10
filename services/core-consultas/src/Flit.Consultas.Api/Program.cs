@@ -62,6 +62,26 @@ public static class Program
             .RequireServiceToken<RuntIntempo.RuntIntempoGrpcService>(ConsultasGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas);
         builder.Services.AddFlitOutbox<ConsultasDb>(builder.Configuration);
 
+        // Épica #14780 (opción B): consulta externa configurable para IRUC. ADITIVO y apagado por defecto: sin la bandera no se
+        // registra nada y sin las llaves de cifrado el servicio no arranca por esta vía.
+        if (builder.Configuration.GetValue(ConsultaExterna.ConsultaExternaFlags.ClaveHabilitado, false))
+        {
+            builder.Services.AddSingleton<ConsultaExterna.ICifradorCredencialesExternas, ConsultaExterna.CifradorCredencialesExternas>();
+            builder.Services.AddScoped<ConsultaExterna.IConsultaExternaRepositorio, ConsultaExterna.ConsultaExternaRepositorio>();
+            builder.Services.AddScoped<ConsultaExterna.ConsultaExternaHandler>();
+            builder.Services.AddScoped<ConsultaExterna.ConsultaExternaGrpcService>();
+            builder.Services.AddHttpClient<ConsultaExterna.IEnvioProveedorExterno, ConsultaExterna.ProveedorExternoHttp>(
+                    ConsultaExterna.ProveedorExternoHttp.ClienteNombre, c =>
+                    {
+                        c.Timeout = TimeSpan.FromSeconds(20);
+                        c.MaxResponseContentBufferSize = 1024 * 1024;
+                    })
+                .ConfigurePrimaryHttpMessageHandler(sp =>
+                    ConsultaExterna.GuardaDestinoExterno.CrearHandler(
+                        sp.GetRequiredService<IConfiguration>().GetValue(ConsultaExterna.GuardaDestinoExterno.ClavePermitirRedesPrivadas, false)));
+            grpcServer.RequireServiceToken<ConsultaExterna.ConsultaExternaGrpcService>(ConsultaExterna.ConsultaExternaGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas);
+        }
+
         // Épica #14780 (HU #14848): contador atómico de cupos para IRUC. ADITIVO y apagado por defecto: sin la bandera no se
         // registra ni se expone nada y el comportamiento de FLIT 2 no cambia.
         var cuposHabilitado = builder.Configuration.GetValue(Cupos.ContadorCupos.ClaveHabilitado, false);
@@ -282,6 +302,8 @@ public static class Program
         app.MapGrpcService<ValidacionIdentidadGrpcService>().RequireHost(grpcHost);
         app.MapGrpcService<Comparendos.FuentesComparendosGrpcService>().RequireHost(grpcHost);
         app.MapGrpcService<RuntIntempo.RuntIntempoGrpcService>().RequireHost(grpcHost);
+        if (app.Configuration.GetValue(ConsultaExterna.ConsultaExternaFlags.ClaveHabilitado, false))
+            app.MapGrpcService<ConsultaExterna.ConsultaExternaGrpcService>().RequireHost(grpcHost); // Épica #14780, opción B (aditivo)
         if (app.Configuration.GetValue(Cupos.ContadorCupos.ClaveHabilitado, false))
             app.MapGrpcService<Cupos.CuposGrpcService>().RequireHost(grpcHost); // HU #14848 (aditivo, apagado por defecto)
         app.MapAvisosKyverum(); // HU #13351: receptor público de avisos (lo expone el gateway)

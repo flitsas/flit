@@ -35,10 +35,9 @@ describe("ReportesIruc: alcance (HUs #14860 y #14861)", () => {
   });
 
   it("el cliente ve solo su compañía y no ve el margen", async () => {
-    render(<ReportesIruc repo={crearReportesDeMuestra(0)} />);
-    await screen.findByText("Margen");
-    fireEvent.click(screen.getByRole("radio", { name: "Cliente: mi compañía" }));
+    render(<ReportesIruc repo={crearReportesDeMuestra(0)} alcance="mi-compania" />);
     await screen.findByText("Ingreso");
+    expect(screen.queryByRole("radio", { name: /Super Admin/ })).not.toBeInTheDocument();
     expect(screen.queryByText("Margen")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Por compañía" }));
     const barras = await screen.findByTestId("barras-compania");
@@ -53,7 +52,7 @@ describe("ReportesIruc: alcance (HUs #14860 y #14861)", () => {
     expect(screen.getByTestId("ui-loading")).toBeInTheDocument();
     expect(await screen.findByText("No se pudo cargar el reporte.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /reintentar/i }));
-    expect(await screen.findByText("Sin datos para el reporte")).toBeInTheDocument();
+    expect(await screen.findByText("Todavía no hay consultas en el reporte")).toBeInTheDocument();
   });
 });
 
