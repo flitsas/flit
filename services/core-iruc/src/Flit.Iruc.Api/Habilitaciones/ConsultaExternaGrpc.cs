@@ -16,7 +16,7 @@ public sealed class ConsultaExternaGrpc(ConsultaExternaService.ConsultaExternaSe
     public async Task<(bool Guardada, string Mensaje)> GuardarAsync(Guid tenantId, Guid proveedorId, string credencial, CancellationToken ct)
     {
         var r = await cliente.GuardarCredencialProveedorAsync(
-            new GuardarCredencialRequest { TenantId = tenantId.ToString(), ProveedorId = proveedorId.ToString(), Credencial = credencial },
+            new GuardarCredencialProveedorRequest { TenantId = tenantId.ToString(), ProveedorId = proveedorId.ToString(), Credencial = credencial },
             cancellationToken: ct);
         return (r.Guardada, r.Mensaje);
     }

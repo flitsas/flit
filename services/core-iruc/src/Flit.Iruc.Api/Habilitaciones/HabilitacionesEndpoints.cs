@@ -32,7 +32,7 @@ internal static class HabilitacionesEndpoints
                     ? Results.Problem(title: "La lista de compañías no está configurada.", statusCode: StatusCodes.Status503ServiceUnavailable)
                     : Results.Ok(lista);
             }
-            catch (Grpc.Core.RpcException)
+            catch (global::Grpc.Core.RpcException)
             {
                 return Results.Problem(title: "La lista de compañías no está disponible por ahora.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }

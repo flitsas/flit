@@ -13,39 +13,39 @@ internal sealed class CuposGrpcService(ContadorCupos contador) : CuposConsultaSe
     public const string Scope = "platform.consultas.admin";
     internal const string ClienteAutorizado = "svc-iruc";
 
-    public override async Task<EstadoCupo> FijarTotal(FijarTotalRequest request, ServerCallContext context)
+    public override async Task<FijarTotalResponse> FijarTotal(FijarTotalRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         Autorizar(context);
         if (request.Total < 0)
             throw new RpcException(new Status(StatusCode.InvalidArgument, "El total no puede ser negativo."));
         var (tenant, servicio) = Leer(request.TenantId, request.Servicio);
-        return AProto(await contador.FijarTotalAsync(tenant, servicio, request.Total, context.CancellationToken).ConfigureAwait(false));
+        return new FijarTotalResponse { Estado = AProto(await contador.FijarTotalAsync(tenant, servicio, request.Total, context.CancellationToken).ConfigureAwait(false)) };
     }
 
-    public override async Task<ReservaCupoResponse> Reservar(CupoRequest request, ServerCallContext context)
+    public override async Task<ReservarResponse> Reservar(ReservarRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         Autorizar(context);
         var (tenant, servicio) = Leer(request.TenantId, request.Servicio);
         var (reservado, estado) = await contador.ReservarAsync(tenant, servicio, context.CancellationToken).ConfigureAwait(false);
-        return new ReservaCupoResponse { Reservado = reservado, Estado = AProto(estado) };
+        return new ReservarResponse { Reservado = reservado, Estado = AProto(estado) };
     }
 
-    public override async Task<EstadoCupo> Devolver(CupoRequest request, ServerCallContext context)
+    public override async Task<DevolverResponse> Devolver(DevolverRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         Autorizar(context);
         var (tenant, servicio) = Leer(request.TenantId, request.Servicio);
-        return AProto(await contador.DevolverAsync(tenant, servicio, context.CancellationToken).ConfigureAwait(false));
+        return new DevolverResponse { Estado = AProto(await contador.DevolverAsync(tenant, servicio, context.CancellationToken).ConfigureAwait(false)) };
     }
 
-    public override async Task<EstadoCupo> Obtener(CupoRequest request, ServerCallContext context)
+    public override async Task<ObtenerResponse> Obtener(ObtenerRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         Autorizar(context);
         var (tenant, servicio) = Leer(request.TenantId, request.Servicio);
-        return AProto(await contador.ObtenerAsync(tenant, servicio, context.CancellationToken).ConfigureAwait(false));
+        return new ObtenerResponse { Estado = AProto(await contador.ObtenerAsync(tenant, servicio, context.CancellationToken).ConfigureAwait(false)) };
     }
 
     private static void Autorizar(ServerCallContext context)

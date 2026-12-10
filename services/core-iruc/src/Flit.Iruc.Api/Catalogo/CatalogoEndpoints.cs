@@ -186,7 +186,7 @@ internal static class CatalogoEndpoints
         {
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["claveProveedor"] = [AltaServicioHandler.MensajeClaveNoRegistrada] }, title: "El servicio no se guardó: revise los datos.");
         }
-        catch (Grpc.Core.RpcException)
+        catch (global::Grpc.Core.RpcException)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["claveProveedor"] = [AltaServicioHandler.MensajeClaveNoRegistrada] }, title: "El servicio no se guardó: revise los datos.");
         }

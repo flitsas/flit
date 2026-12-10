@@ -13,22 +13,20 @@ internal sealed class ContadorCuposGrpc(CuposConsultaService.CuposConsultaServic
     public const string ClaveAddress = "Iruc:Consultas:Address";
 
     public Task<CupoContador> FijarTotalAsync(Guid tenantId, string servicio, long total, CancellationToken ct) =>
-        Llamar(async () => A(await cliente.FijarTotalAsync(new FijarTotalRequest { TenantId = tenantId.ToString(), Servicio = servicio, Total = total }, cancellationToken: ct).ConfigureAwait(false)));
+        Llamar(async () => A((await cliente.FijarTotalAsync(new FijarTotalRequest { TenantId = tenantId.ToString(), Servicio = servicio, Total = total }, cancellationToken: ct).ConfigureAwait(false)).Estado));
 
     public Task<(bool Reservado, CupoContador Estado)> ReservarAsync(Guid tenantId, string servicio, CancellationToken ct) =>
         Llamar(async () =>
         {
-            var r = await cliente.ReservarAsync(Pedido(tenantId, servicio), cancellationToken: ct).ConfigureAwait(false);
+            var r = await cliente.ReservarAsync(new ReservarRequest { TenantId = tenantId.ToString(), Servicio = servicio }, cancellationToken: ct).ConfigureAwait(false);
             return (r.Reservado, A(r.Estado));
         });
 
     public Task<CupoContador> DevolverAsync(Guid tenantId, string servicio, CancellationToken ct) =>
-        Llamar(async () => A(await cliente.DevolverAsync(Pedido(tenantId, servicio), cancellationToken: ct).ConfigureAwait(false)));
+        Llamar(async () => A((await cliente.DevolverAsync(new DevolverRequest { TenantId = tenantId.ToString(), Servicio = servicio }, cancellationToken: ct).ConfigureAwait(false)).Estado));
 
     public Task<CupoContador> ObtenerAsync(Guid tenantId, string servicio, CancellationToken ct) =>
-        Llamar(async () => A(await cliente.ObtenerAsync(Pedido(tenantId, servicio), cancellationToken: ct).ConfigureAwait(false)));
-
-    private static CupoRequest Pedido(Guid tenantId, string servicio) => new() { TenantId = tenantId.ToString(), Servicio = servicio };
+        Llamar(async () => A((await cliente.ObtenerAsync(new ObtenerRequest { TenantId = tenantId.ToString(), Servicio = servicio }, cancellationToken: ct).ConfigureAwait(false)).Estado));
 
     private static CupoContador A(EstadoCupo e) => new(e.Existe, e.Total, e.Consumido);
 

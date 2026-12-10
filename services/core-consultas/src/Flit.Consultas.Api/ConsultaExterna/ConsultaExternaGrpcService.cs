@@ -67,7 +67,7 @@ internal sealed class ConsultaExternaGrpcService(
         };
     }
 
-    public override async Task<GuardarCredencialResponse> GuardarCredencialProveedor(GuardarCredencialRequest request, ServerCallContext context)
+    public override async Task<GuardarCredencialProveedorResponse> GuardarCredencialProveedor(GuardarCredencialProveedorRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         // Tenant vacío = credencial del proveedor (la configura FLIT). Con tenant, es la de esa empresa.
@@ -81,7 +81,7 @@ internal sealed class ConsultaExternaGrpcService(
 
         var cifrada = cifrador.Cifrar(credencial, tenant, proveedor);
         await repositorio.GuardarCredencialAsync(tenant, proveedor, cifrada, "iruc", reloj.GetUtcNow(), context.CancellationToken).ConfigureAwait(false);
-        return new GuardarCredencialResponse { Guardada = true, Mensaje = "Credencial guardada." };
+        return new GuardarCredencialProveedorResponse { Guardada = true, Mensaje = "Credencial guardada." };
     }
 
     private static Guid LeerTenant(string valor) => LeerGuid(valor, "La empresa no es válida.");

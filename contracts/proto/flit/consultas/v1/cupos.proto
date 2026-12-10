@@ -12,20 +12,42 @@ option csharp_namespace = "Flit.Consultas.Grpc.V1";
 // Autenticación: token de servicio con `aud=consultas` y scope `platform.consultas.admin`; solo svc-iruc.
 service CuposConsultaService {
   // Fija el cupo total (idempotente: el mismo valor dos veces deja lo mismo). No toca lo ya consumido.
-  rpc FijarTotal(FijarTotalRequest) returns (EstadoCupo);
+  rpc FijarTotal(FijarTotalRequest) returns (FijarTotalResponse);
 
   // Reserva una consulta si queda cupo. Atómico: dos reservas simultáneas con un solo cupo restante, una sola gana.
-  rpc Reservar(CupoRequest) returns (ReservaCupoResponse);
+  rpc Reservar(ReservarRequest) returns (ReservarResponse);
 
   // Devuelve una reserva (la consulta falló). Nunca deja el consumido por debajo de cero.
-  rpc Devolver(CupoRequest) returns (EstadoCupo);
+  rpc Devolver(DevolverRequest) returns (DevolverResponse);
 
-  rpc Obtener(CupoRequest) returns (EstadoCupo);
+  rpc Obtener(ObtenerRequest) returns (ObtenerResponse);
 }
 
-message CupoRequest {
+message ReservarRequest {
   string tenant_id = 1;
   string servicio = 2;
+}
+
+message DevolverRequest {
+  string tenant_id = 1;
+  string servicio = 2;
+}
+
+message ObtenerRequest {
+  string tenant_id = 1;
+  string servicio = 2;
+}
+
+message FijarTotalResponse {
+  EstadoCupo estado = 1;
+}
+
+message DevolverResponse {
+  EstadoCupo estado = 1;
+}
+
+message ObtenerResponse {
+  EstadoCupo estado = 1;
 }
 
 message FijarTotalRequest {
@@ -41,7 +63,7 @@ message EstadoCupo {
   int64 consumido = 3;
 }
 
-message ReservaCupoResponse {
+message ReservarResponse {
   // false = sin cupo (agotado o inexistente): no se descontó nada.
   bool reservado = 1;
   EstadoCupo estado = 2;

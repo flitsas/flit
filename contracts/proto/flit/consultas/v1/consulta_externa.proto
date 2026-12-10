@@ -14,7 +14,7 @@ service ConsultaExternaService {
   rpc ConsultarProveedor(ConsultarProveedorRequest) returns (ConsultarProveedorResponse);
 
   // Guarda o reemplaza la credencial de (empresa, proveedor). Cifrada en reposo; nunca se devuelve.
-  rpc GuardarCredencialProveedor(GuardarCredencialRequest) returns (GuardarCredencialResponse);
+  rpc GuardarCredencialProveedor(GuardarCredencialProveedorRequest) returns (GuardarCredencialProveedorResponse);
 }
 
 message ConsultarProveedorRequest {
@@ -52,13 +52,13 @@ message ConsultarProveedorResponse {
   string mensaje = 4;
 }
 
-message GuardarCredencialRequest {
+message GuardarCredencialProveedorRequest {
   string tenant_id = 1;
   string proveedor_id = 2;
   string credencial = 3;
 }
 
-message GuardarCredencialResponse {
+message GuardarCredencialProveedorResponse {
   bool guardada = 1;
   string mensaje = 2;
 }

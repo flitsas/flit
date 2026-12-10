@@ -202,7 +202,7 @@ public sealed class AltaServicioHandler(ICatalogoRepositorio repositorio, IGuard
             Agregar(errores, "proveedorNuevo.credencial", MensajeClaveNoRegistrada);
             return ResultadoAlta.Fallo(ResultadoAltaTipo.Invalido, errores);
         }
-        catch (Grpc.Core.RpcException)
+        catch (global::Grpc.Core.RpcException)
         {
             Agregar(errores, "proveedorNuevo.credencial", MensajeClaveNoRegistrada);
             return ResultadoAlta.Fallo(ResultadoAltaTipo.Invalido, errores);
