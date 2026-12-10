@@ -320,6 +320,11 @@ export function hitosDeIdentidad(
         };
 
       case 'ronda_rechazada':
+        // HU #14937 — si la API la marca como el rechazo terminal de su ronda, se narra como «Identidad rechazada»
+        // (motivo + acción + tiempo); si ya la narró otro evento de la ronda, queda como fila informativa.
+        if (resultadoDeEvento(e) === 'rechazado') {
+          return { ...resultadoHito(e, 'rechazado', nombre, v, despues()), id: base.id };
+        }
         return {
           ...base,
           titulo: 'Ronda cerrada en rechazo',

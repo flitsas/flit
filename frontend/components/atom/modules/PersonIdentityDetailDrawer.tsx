@@ -625,11 +625,13 @@ function ValidationAccordionItem({
           )}
 
           <div className="rounded-xl border p-3" style={{ borderColor: 'var(--border)' }}>
-            <p className="mb-1 text-[13px] font-semibold text-foreground">Tracking de la validación</p>
-            <p className="mb-3 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-              Historial del proceso, del más reciente al más antiguo.
-            </p>
-            <IdentidadTrackingTimeline validation={v} refreshKey={trackingTick} network={red} />
+            <IdentidadTrackingTimeline
+              validation={v}
+              refreshKey={trackingTick}
+              network={red}
+              titulo="Tracking de la validación"
+              subtitulo="Historial del proceso, del más reciente al más antiguo."
+            />
           </div>
         </div>
       )}
