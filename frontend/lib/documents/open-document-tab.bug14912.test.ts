@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  borrarVisorDocumento,
   dispositionInline,
   nombreArchivoVisor,
   openNamedPdfInWindow,
@@ -64,8 +65,9 @@ describe("Bug #14912 — openNamedPdfInWindow", () => {
     expect(register).toHaveBeenCalledWith("/visor-documento-sw.js", { scope: VISOR_DOCUMENTO_SCOPE });
     expect(caches.open).toHaveBeenCalledWith(VISOR_DOCUMENTO_CACHE);
     const [ruta, respuesta] = put.mock.calls[0] as [string, Response];
-    expect(ruta).toMatch(/^\/visor-documento\/\d+-[a-z0-9]+\/consolidado_maestro_FT1-0000332_ZZT921\.pdf$/);
+    expect(ruta).toMatch(/^\/visor-documento\/\d+-[0-9a-f-]{36}\/consolidado_maestro_FT1-0000332_ZZT921\.pdf$/);
     expect(respuesta.headers.get("content-type")).toBe("application/pdf");
+    expect(respuesta.headers.get("cache-control")).toBeNull();
     expect(respuesta.headers.get("content-disposition")).toContain(
       'filename="consolidado_maestro_FT1-0000332_ZZT921.pdf"',
     );
@@ -94,5 +96,12 @@ describe("Bug #14912 — openNamedPdfInWindow", () => {
     await openNamedPdfInWindow(new Blob(["%PDF"], { type: "application/pdf" }), "c.pdf", pestana() as unknown as Window);
     expect(borrar).toHaveBeenCalledTimes(1);
     expect((borrar.mock.calls[0][0] as Request).url).toContain("/1-viejo/");
+  });
+
+  it("borrarVisorDocumento borra la caché entera del visor (cierre de sesión)", async () => {
+    const borrarCache = vi.fn(async () => true);
+    vi.stubGlobal("caches", { delete: borrarCache });
+    borrarVisorDocumento();
+    expect(borrarCache).toHaveBeenCalledWith(VISOR_DOCUMENTO_CACHE);
   });
 });

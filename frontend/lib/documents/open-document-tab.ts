@@ -186,8 +186,17 @@ export function openObjectUrlInWindow(url: string, existingWin: Window | null) {
 export const VISOR_DOCUMENTO_CACHE = "flit-visor-documento";
 export const VISOR_DOCUMENTO_SCOPE = "/visor-documento/";
 const VISOR_DOCUMENTO_SW = "/visor-documento-sw.js";
-/** Cuánto queda el PDF en la caché del navegador (recargar o guardar desde el visor lo vuelve a pedir). */
-export const VISOR_DOCUMENTO_VIDA_MS = 15 * 60_000;
+/**
+ * Cuánto queda el PDF en la caché del navegador: alcanza para recargar o guardar desde el visor. El service
+ * worker tampoco lo sirve pasado este tiempo (lo borra), y cerrar sesión borra la caché entera.
+ */
+export const VISOR_DOCUMENTO_VIDA_MS = 5 * 60_000;
+
+/** Borra todos los PDF del visor (cerrar sesión o sesión vencida: el expediente lleva datos personales). */
+export function borrarVisorDocumento(): void {
+  if (typeof caches === "undefined") return;
+  void caches.delete(VISOR_DOCUMENTO_CACHE).catch(() => undefined);
+}
 
 /** Nombre seguro para la ruta y la cabecera: sin rutas, sin comillas y con extensión .pdf. */
 export function nombreArchivoVisor(filename: string): string {
@@ -245,7 +254,7 @@ export async function openNamedPdfInWindow(blob: Blob, filename: string, existin
   try {
     if (!(await visorDocumentoListo())) throw new Error("visor_sw_no_disponible");
     const nombre = nombreArchivoVisor(filename);
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const id = `${Date.now()}-${crypto.randomUUID()}`;
     const ruta = `${VISOR_DOCUMENTO_SCOPE}${id}/${encodeURIComponent(nombre)}`;
     const cache = await caches.open(VISOR_DOCUMENTO_CACHE);
     await purgarVisorDocumento(cache);
@@ -255,7 +264,6 @@ export async function openNamedPdfInWindow(blob: Blob, filename: string, existin
         headers: {
           "content-type": "application/pdf",
           "content-disposition": dispositionInline(nombre),
-          "cache-control": "no-store",
         },
       }),
     );
