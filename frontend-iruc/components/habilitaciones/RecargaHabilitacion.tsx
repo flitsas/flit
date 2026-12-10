@@ -1,11 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Button } from "@flit/ui/Button";
-import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
-import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { InlineAlert } from "@flit/ui/InlineAlert";
+import { Modal } from "@flit/ui/Modal";
+import { EstadoVacio } from "@flit/ui/EstadoVacio";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { formatearEntradaPesos, formatearNumero, formatearPesos, soloDigitos } from "@/lib/formato";
 import { habilitaciones as repoPorDefecto, type HabilitacionesRepositorio } from "@/lib/habilitaciones/repositorio";
@@ -33,8 +32,15 @@ function Fila({ etiqueta, valor, destacado = false }: { etiqueta: string; valor:
   );
 }
 
-/** Recarga del cupo por valor pagado: el valor se convierte en consultas al precio pactado. */
-export function RecargaHabilitacion({ habilitacionId, repo = repoPorDefecto }: { habilitacionId: string; repo?: HabilitacionesRepositorio }) {
+type Props = {
+  habilitacionId: string;
+  /** Se llama al cerrar. `recargado` indica si se aplicó una recarga, para que el listado se actualice. */
+  onCerrar: (recargado: boolean) => void;
+  repo?: HabilitacionesRepositorio;
+};
+
+/** Recarga del cupo por valor pagado, en modal: el valor se convierte en consultas al precio pactado. */
+export function RecargaHabilitacion({ habilitacionId, onCerrar, repo = repoPorDefecto }: Props) {
   const id = useId();
   const [habilitacion, setHabilitacion] = useState<Habilitacion | null>(null);
   const [status, setStatus] = useState<UiStatus>("loading");
@@ -43,7 +49,9 @@ export function RecargaHabilitacion({ habilitacionId, repo = repoPorDefecto }: {
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState<ResultadoRecarga | null>(null);
+  const [huboRecarga, setHuboRecarga] = useState(false);
 
+  // El listado monta este componente solo al abrirlo: cada apertura empieza con estado limpio.
   useEffect(() => {
     let vigente = true;
     repo
@@ -74,6 +82,7 @@ export function RecargaHabilitacion({ habilitacionId, repo = repoPorDefecto }: {
     setEnviando(true);
     try {
       setResultado(await repo.recargar(habilitacion.id, numero));
+      setHuboRecarga(true);
     } catch {
       setError("No se pudo aplicar la recarga. Intenta de nuevo; no se cobró ni se sumó nada.");
     } finally {
@@ -81,17 +90,21 @@ export function RecargaHabilitacion({ habilitacionId, repo = repoPorDefecto }: {
     }
   };
 
-  return (
-    <section aria-labelledby="titulo-recarga" className="flex min-w-0 flex-col gap-4 pb-28">
-      <CabeceraModulo
-        as="section"
-        tituloId="titulo-recarga"
-        aria-labelledby="titulo-recarga"
-        titulo="Recargar cupo"
-        descripcion="Escribe lo que pagó el cliente y se convierte en consultas al precio pactado"
-        icono="empresas"
-      />
+  const cerrar = () => {
+    if (enviando) return;
+    onCerrar(huboRecarga);
+  };
 
+  return (
+    <Modal
+      open
+      onClose={cerrar}
+      title="Recargar cupo"
+      description="Escribe lo que pagó el cliente y se convierte en consultas al precio pactado"
+      icono="empresas"
+      size="lg"
+      busy={enviando}
+    >
       <UiStateBoundary
         status={status}
         errorMessage="No se pudo cargar la habilitación."
@@ -103,23 +116,20 @@ export function RecargaHabilitacion({ habilitacionId, repo = repoPorDefecto }: {
         {!habilitacion ? (
           <EstadoVacio
             titulo="No encontramos esta habilitación"
-            mensaje="Puede que ya no exista. Vuelve a la lista de clientes habilitados."
+            mensaje="Puede que ya no exista. Cierra esta ventana y revisa la lista de clientes habilitados."
             acciones={[
-              <Link key="volver" href="/habilitaciones" className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)]">
-                Volver a clientes
-              </Link>,
+              <Button key="cerrar" variant="primary" onClick={cerrar}>
+                Cerrar
+              </Button>,
             ]}
           />
         ) : resultado ? (
-          <div className="flex w-full max-w-2xl flex-col gap-4">
+          <div className="flex w-full flex-col gap-4">
             <InlineAlert tone="success" title="Cupo recargado">
               Se sumaron {formatearNumero(resultado.cuposSumados)} consultas. El cupo quedó en {formatearNumero(resultado.cupoTotal)}.
               {resultado.saldoAFavor > 0 ? ` Quedó ${formatearPesos(resultado.saldoAFavor)} a favor del cliente.` : ""}
             </InlineAlert>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/habilitaciones" className="rounded-[9px] bg-[color:var(--di-action)] px-4 py-2 text-sm font-semibold text-[color:var(--di-on-action)]">
-                Volver a clientes
-              </Link>
+            <div className="flex flex-wrap justify-end gap-3">
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -130,10 +140,13 @@ export function RecargaHabilitacion({ habilitacionId, repo = repoPorDefecto }: {
               >
                 Hacer otra recarga
               </Button>
+              <Button variant="primary" onClick={cerrar}>
+                Cerrar
+              </Button>
             </div>
           </div>
         ) : (
-          <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
             <div className="flex min-w-0 flex-col gap-4">
               <section className={PANEL} aria-label="Habilitación">
                 <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
@@ -172,8 +185,8 @@ export function RecargaHabilitacion({ habilitacionId, repo = repoPorDefecto }: {
               {error ? <InlineAlert tone="error">{error}</InlineAlert> : null}
             </div>
 
-            <aside aria-label="Así quedará" className={`${PANEL} lg:sticky lg:top-4`}>
-              <h2 className="text-base font-bold text-[color:var(--di-text-primary)]">Así quedará</h2>
+            <aside aria-label="Así quedará" className={PANEL}>
+              <h3 className="text-base font-bold text-[color:var(--di-text-primary)]">Así quedará</h3>
               <div id={`${id}-calculo`} aria-live="polite" className="mt-4">
                 <dl className="flex flex-col gap-3">
                   <Fila etiqueta="Cupo ahora" valor={leyendaCupo(habilitacion.restante, habilitacion.cupoTotal)} />
@@ -200,13 +213,13 @@ export function RecargaHabilitacion({ habilitacionId, repo = repoPorDefecto }: {
               >
                 Aplicar recarga al cupo
               </Button>
-              <Link href="/habilitaciones" className="mt-3 block text-center text-sm font-semibold text-[color:var(--di-action)] hover:underline">
+              <Button variant="secondary" className="mt-3 w-full" onClick={cerrar} disabled={enviando}>
                 Cancelar
-              </Link>
+              </Button>
             </aside>
           </div>
         )}
       </UiStateBoundary>
-    </section>
+    </Modal>
   );
 }
