@@ -119,6 +119,29 @@ describe('hitosDeIdentidad', () => {
     expect(hitos.find((h) => h.titulo === 'Ronda cerrada en rechazo')?.detalle).toContain('3 de 3 intentos');
   });
 
+  it('HU #14937 — la ronda cerrada en rechazo con resultado de la API se narra como «Identidad rechazada» con acción y tiempo', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('send', '2026-08-27T11:42:00Z'),
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', {
+        outcome: 'rechazado',
+        resultado: 'rechazado',
+        accionSugerida: 'Revisa el motivo con la persona y envía un enlace nuevo.',
+      }),
+    ]);
+    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
+    expect(rechazo).toBeDefined();
+    expect(rechazo?.accion).toBe('Acción: Revisa el motivo con la persona y envía un enlace nuevo.');
+    expect(rechazo?.despuesDe).toContain('después del envío anterior');
+    expect(hitos.map((h) => h.titulo)).not.toContain('Ronda cerrada en rechazo');
+  });
+
+  it('HU #14937 — la ronda cerrada en rechazo sin resultado (ya narrada por otro evento) queda informativa', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', { outcome: 'rechazado', resultado: null }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Ronda cerrada en rechazo']);
+  });
+
   it('la consulta de Kyverum solo aparece cuando cierra la validación', () => {
     const hitos = hitosDeIdentidad(validacion(), [
       evento('reconcile', '2026-08-27T11:50:00Z', { outcome: 'pendiente' }),
