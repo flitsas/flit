@@ -148,6 +148,46 @@ public sealed class AdminReenviarValidacionIdentidadHandlerTests
         await _repo.Received(1).SaveChangesAsync(ct);
     }
 
+    // HU #14937 — el autor del reenvío queda en la bitácora (Detail usuario=<guid>) sin romper el formato clave=valor.
+    [Fact]
+    public async Task HU14937_Reenvio_guarda_el_usuario_en_el_detalle_de_la_bitacora()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var instanceId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        _repo.GetByIdAsync(instanceId, _tenantId, Arg.Any<CancellationToken>())
+            .Returns(Instance(instanceId, _tenantId, TramiteEstado.Entregado));
+        var validation = SeedTramiteValidation(instanceId);
+
+        var command = new AdminReenviarValidacionIdentidadCommand(instanceId, validation.Id, null, null, _tenantId, null, userId);
+        await BuildHandler().HandleAsync(command, ct);
+
+        await _audit.Received(1).LogAsync(
+            Arg.Is<IdentityValidationAuditEntry>(e =>
+                e.Stage == IdentityValidationAuditStages.Resend
+                && e.Detail!.EndsWith($"; usuario={userId}")
+                && e.Detail.Contains("correo_destino=")
+                && e.Detail.Contains("encolado=")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task HU14937_Reenvio_sin_usuario_no_inventa_autor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var instanceId = Guid.NewGuid();
+        _repo.GetByIdAsync(instanceId, _tenantId, Arg.Any<CancellationToken>())
+            .Returns(Instance(instanceId, _tenantId, TramiteEstado.Entregado));
+        var validation = SeedTramiteValidation(instanceId);
+
+        var command = new AdminReenviarValidacionIdentidadCommand(instanceId, validation.Id, null, null, _tenantId, null, null);
+        await BuildHandler().HandleAsync(command, ct);
+
+        await _audit.Received(1).LogAsync(
+            Arg.Is<IdentityValidationAuditEntry>(e => e.Stage == IdentityValidationAuditStages.Resend && !e.Detail!.Contains("usuario=")),
+            Arg.Any<CancellationToken>());
+    }
+
     // ── AC2 — actualiza el correo y reenvía al nuevo destinatario ───────────────────────────────────
 
     [Fact]
