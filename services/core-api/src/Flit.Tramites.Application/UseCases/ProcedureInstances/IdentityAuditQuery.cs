@@ -123,9 +123,23 @@ internal static class IdentityAuditEventMapper
         var rondas = new int[events.Count];
         for (var i = 0; i < events.Count; i++)
         {
-            if (AbreRonda(events[i], resultados[i]))
+            // ronda_reemitida abre ronda (enlace nuevo); el resend automático que la sigue es la misma ronda, no otra.
+            var sigueAReemision = events[i].Stage == IdentityValidationAuditStages.Resend
+                && i > 0 && events[i - 1].Stage == IdentityValidationAuditStages.RoundReissued;
+            if (AbreRonda(events[i], resultados[i]) && !sigueAReemision)
                 ronda++;
             rondas[i] = ronda;
+        }
+
+        // ronda_rechazada (Kyverum cierra la ronda en rechazo final): es el rechazo terminal de esa ronda, salvo que otro
+        // evento de la misma ronda (webhook_applied, revisión manual) ya lo narre; entonces queda como fila sin resultado.
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (events[i].Stage != IdentityValidationAuditStages.RoundRejected)
+                continue;
+            var yaNarrado = Enumerable.Range(0, events.Count).Any(j =>
+                j != i && rondas[j] == rondas[i] && resultados[j] == IdentityAuditResultado.Rechazado);
+            resultados[i] = yaNarrado ? null : IdentityAuditResultado.Rechazado;
         }
 
         var vistos = new HashSet<(int Ronda, string Resultado)>();
@@ -176,6 +190,7 @@ internal static class IdentityAuditEventMapper
             case IdentityValidationAuditStages.ManualAprobado:
                 return IdentityAuditResultado.Aprobado;
             case IdentityValidationAuditStages.ManualRechazado:
+            case IdentityValidationAuditStages.RoundRejected:
                 return IdentityAuditResultado.Rechazado;
             case IdentityValidationAuditStages.WebhookApplied:
                 if (string.Equals(e.ProviderStatus, EventoReabierta, StringComparison.Ordinal))
@@ -203,7 +218,7 @@ internal static class IdentityAuditEventMapper
         resultado == IdentityAuditResultado.NuevaValidacion
         || e.Stage is IdentityValidationAuditStages.Send or IdentityValidationAuditStages.Resend
             or IdentityValidationAuditStages.ManualActivado or IdentityValidationAuditStages.ManualEnlaceRegenerado
-            or IdentityValidationAuditStages.ManualCapturaRecibida;
+            or IdentityValidationAuditStages.ManualCapturaRecibida or IdentityValidationAuditStages.RoundReissued;
 
     private static bool EsReconcileConVeredicto(IdentityValidationAuditEvent e, out string veredicto)
     {
@@ -237,6 +252,19 @@ internal static class IdentityAuditEventMapper
         }
 
         var texto = MotivoDe(e.Detail);
+        if (texto is null && e.Stage == IdentityValidationAuditStages.RoundRejected)
+        {
+            // El motivo de Kyverum quedó en el último evento de la ronda que lo trae (webhook o reconcile previo).
+            for (var j = i - 1; j >= 0; j--)
+            {
+                if (events[j].Stage is IdentityValidationAuditStages.Send or IdentityValidationAuditStages.Resend
+                    or IdentityValidationAuditStages.RoundReissued)
+                    break;
+                texto = MotivoDe(events[j].Detail);
+                if (texto is not null)
+                    break;
+            }
+        }
         if (texto is null && resultado == IdentityAuditResultado.IntentoRechazado)
         {
             for (var j = i + 1; j < events.Count; j++)
