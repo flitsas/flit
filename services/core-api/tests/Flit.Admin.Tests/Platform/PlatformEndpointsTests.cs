@@ -70,7 +70,7 @@ public sealed class PlatformEndpointsTests : IClassFixture<WebApplicationFactory
         Use(_client, "SuperAdmin", Guid.NewGuid());
 
         // BLOQ-1 (a, HU #14694): `impuestos` nace inactivo en el catálogo; no sale hasta activarlo en el ambiente.
-        (await GetAppCodesAsync(_client)).Should().Equal("plataforma", "tramites", "comparendos", "diagnostico");
+        (await GetAppCodesAsync(_client)).Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "iruc");
     }
 
     // ── HU #12967: el Admin de Compañía entra a todo producto encendido ──────────────
@@ -87,7 +87,7 @@ public sealed class PlatformEndpointsTests : IClassFixture<WebApplicationFactory
             where a.UserId == _adminId && a.TenantId == _tenantId && a.DeletedAt == null
             select r.Code).ToListAsync(TestContext.Current.CancellationToken);
 
-        roles.Should().BeEquivalentTo("AdminCompany", "admin_tramites", "admin_comparendos", "admin_diagnostico", "admin_impuestos");
+        roles.Should().BeEquivalentTo("AdminCompany", "admin_tramites", "admin_comparendos", "admin_diagnostico", "admin_impuestos", "admin_iruc");
     }
 
     [Fact]
