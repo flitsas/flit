@@ -159,11 +159,11 @@ export function InicioIruc({ cargar = cargarInicio }: { cargar?: () => Promise<D
                     <p className="text-sm text-[color:var(--di-text-tertiary)]">No hay servicios habilitados.</p>
                   ) : (
                     <ul className="flex flex-col gap-4">
-                      {datos.habilitaciones.map((h) => {
+                      {datos.habilitaciones.map((h, i) => {
                         const pct = h.total > 0 ? Math.round((h.usado / h.total) * 100) : 0;
                         const agotado = h.total > 0 && h.usado >= h.total;
                         return (
-                          <li key={h.id} className="flex min-w-0 flex-col gap-1.5">
+                          <li key={`${h.id}-${i}`} className="flex min-w-0 flex-col gap-1.5">
                             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                               <span className="min-w-0 break-words text-sm font-semibold text-[color:var(--di-text-primary)]">{h.nombre}</span>
                               <span className="text-sm text-[color:var(--di-text-secondary)]">
@@ -190,10 +190,10 @@ export function InicioIruc({ cargar = cargarInicio }: { cargar?: () => Promise<D
                   <p className="text-sm text-[color:var(--di-text-tertiary)]">Tu compañía no tiene servicios habilitados.</p>
                 ) : (
                   <ul className="flex flex-col gap-1">
-                    {datos.habilitaciones.map((h) => {
+                    {datos.habilitaciones.map((h, i) => {
                       const agotado = h.total > 0 && h.usado >= h.total;
                       return (
-                        <li key={h.id} className="flex min-w-0 items-start gap-3 rounded-[7px] px-2 py-2.5 hover:bg-[color:var(--di-surface-sunken)]">
+                        <li key={`${h.id}-${i}`} className="flex min-w-0 items-start gap-3 rounded-[7px] px-2 py-2.5 hover:bg-[color:var(--di-surface-sunken)]">
                           <span
                             aria-hidden="true"
                             className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${agotado ? "bg-[color:var(--di-danger)]" : "bg-[color:var(--di-success)]"}`}
