@@ -150,7 +150,7 @@ export function DocumentPreviewModal(props: DocumentPreviewModalProps) {
         const tipado = new Blob([blob], { type: mimetype ?? blob.type });
         const nombre = props.nombreArchivo?.trim();
         if (nombre && tipado.type === "application/pdf") {
-          openNamedPdfInWindow(tipado, nombre, win);
+          void openNamedPdfInWindow(tipado, nombre, win);
         } else {
           const copia = URL.createObjectURL(tipado);
           openObjectUrlInWindow(copia, win);

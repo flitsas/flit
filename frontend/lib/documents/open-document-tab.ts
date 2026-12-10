@@ -182,82 +182,90 @@ export function openObjectUrlInWindow(url: string, existingWin: Window | null) {
   a.remove();
 }
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+/** Bug #14912 — caché y alcance del service worker del visor con nombre (`public/visor-documento-sw.js`). */
+export const VISOR_DOCUMENTO_CACHE = "flit-visor-documento";
+export const VISOR_DOCUMENTO_SCOPE = "/visor-documento/";
+const VISOR_DOCUMENTO_SW = "/visor-documento-sw.js";
+/** Cuánto queda el PDF en la caché del navegador (recargar o guardar desde el visor lo vuelve a pedir). */
+export const VISOR_DOCUMENTO_VIDA_MS = 15 * 60_000;
+
+/** Nombre seguro para la ruta y la cabecera: sin rutas, sin comillas y con extensión .pdf. */
+export function nombreArchivoVisor(filename: string): string {
+  const base = (filename.split(/[\\/]/).pop() ?? "").replace(/["\r\n]/g, "").trim() || "documento.pdf";
+  return /\.pdf$/i.test(base) ? base : `${base}.pdf`;
+}
+
+/** Content-Disposition inline con el nombre (ASCII de respaldo + UTF-8 para tildes y eñes). */
+export function dispositionInline(nombre: string): string {
+  const ascii = nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "_");
+  return `inline; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(nombre)}`;
+}
+
+async function visorDocumentoListo(): Promise<boolean> {
+  if (typeof navigator === "undefined" || !navigator.serviceWorker || typeof caches === "undefined") return false;
+  const reg = await navigator.serviceWorker.register(VISOR_DOCUMENTO_SW, { scope: VISOR_DOCUMENTO_SCOPE });
+  if (reg.active) return true;
+  const sw = reg.installing ?? reg.waiting;
+  if (!sw) return false;
+  await new Promise<void>((ok, falla) => {
+    const t = window.setTimeout(() => falla(new Error("visor_sw_timeout")), 5000);
+    sw.addEventListener("statechange", () => {
+      if (sw.state === "activated") {
+        window.clearTimeout(t);
+        ok();
+      } else if (sw.state === "redundant") {
+        window.clearTimeout(t);
+        falla(new Error("visor_sw_redundant"));
+      }
+    });
+  });
+  return true;
+}
+
+/** Borra los PDF del visor que ya vencieron (el id de la ruta empieza con la hora en que se guardó). */
+async function purgarVisorDocumento(cache: Cache): Promise<void> {
+  const ahora = Date.now();
+  for (const req of await cache.keys()) {
+    const id = new URL(req.url).pathname.slice(VISOR_DOCUMENTO_SCOPE.length).split("/")[0] ?? "";
+    const guardado = Number(id.split("-")[0]);
+    if (!Number.isFinite(guardado) || ahora - guardado > VISOR_DOCUMENTO_VIDA_MS) await cache.delete(req);
+  }
 }
 
 /**
- * Bug #14912 — página del visor con nombre: título de la pestaña = nombre del archivo, barra con
- * «Descargar» (guarda con ese nombre) y el PDF debajo. La URL local la asigna después quien la abre.
+ * Bug #14912 — abre un PDF en la pestaña ya abierta con su NOMBRE real: el visor del navegador lo muestra
+ * arriba y lo guarda con ese nombre (con un blob: saldría un GUID). El PDF queda un momento en la caché
+ * del navegador bajo `/visor-documento/<id>/<nombre>.pdf` y lo responde el service worker del visor; la
+ * URL firmada del almacenamiento nunca queda en la barra de direcciones (Bug #14604). Si el navegador no
+ * soporta service workers o algo falla, se abre como siempre.
  */
-export function buildNamedPdfViewerHtml(filename: string): string {
-  const nombre = escapeHtml(filename);
-  return `<!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>${nombre}</title>
-<style>
-  html, body { margin: 0; height: 100%; background: #e6f0ff; font-family: ui-sans-serif, system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; }
-  .barra { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: #fff; border-bottom: 1px solid #d6e0f5; }
-  .nombre { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: #0b1f4d; }
-  .descargar { flex-shrink: 0; display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 12px; background: #1D53FF; color: #fff; font-size: 13px; font-weight: 600; text-decoration: none; }
-  .descargar:focus-visible { outline: 3px solid #00dbd5; outline-offset: 2px; }
-  iframe { flex: 1; width: 100%; border: 0; }
-</style>
-</head>
-<body>
-  <div class="barra">
-    <span class="nombre" title="${nombre}">${nombre}</span>
-    <a class="descargar" id="descargar" download="${nombre}" aria-label="Descargar ${nombre}">Descargar</a>
-  </div>
-  <iframe id="visor" title="${nombre}"></iframe>
-</body>
-</html>`;
-}
-
-/**
- * Bug #14912 — muestra un PDF en la pestaña ya abierta con su NOMBRE (título y «Descargar»). La URL local
- * se crea dentro de la pestaña: vive lo que viva ella, aunque se cierre FLIT, y la URL firmada del
- * almacenamiento nunca queda en la barra de direcciones (Bug #14604). Si no se puede escribir en la
- * pestaña, cae a la apertura de siempre.
- */
-export function openNamedPdfInWindow(blob: Blob, filename: string, existingWin: Window | null): void {
+export async function openNamedPdfInWindow(blob: Blob, filename: string, existingWin: Window | null): Promise<void> {
   const pdf = blob.type === "application/pdf" ? blob : new Blob([blob], { type: "application/pdf" });
   const win = existingWin && !existingWin.closed ? existingWin : openLoadingDocumentTab();
-  if (win && !win.closed) {
-    try {
-      const pestanaUrl = (win as unknown as { URL?: typeof URL }).URL ?? URL;
-      const src = pestanaUrl.createObjectURL(pdf);
-      win.document.open();
-      win.document.write(buildNamedPdfViewerHtml(filename));
-      win.document.close();
-      const enlace = win.document.getElementById("descargar") as HTMLAnchorElement | null;
-      const visor = win.document.getElementById("visor") as HTMLIFrameElement | null;
-      if (enlace && visor) {
-        enlace.href = src;
-        visor.src = src;
-        try {
-          win.opener = null;
-        } catch {
-          // ignore
-        }
-        return;
-      }
-    } catch {
-      // Se usa la apertura de siempre.
-    }
+  try {
+    if (!(await visorDocumentoListo())) throw new Error("visor_sw_no_disponible");
+    const nombre = nombreArchivoVisor(filename);
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    const ruta = `${VISOR_DOCUMENTO_SCOPE}${id}/${encodeURIComponent(nombre)}`;
+    const cache = await caches.open(VISOR_DOCUMENTO_CACHE);
+    await purgarVisorDocumento(cache);
+    await cache.put(
+      ruta,
+      new Response(pdf, {
+        headers: {
+          "content-type": "application/pdf",
+          "content-disposition": dispositionInline(nombre),
+          "cache-control": "no-store",
+        },
+      }),
+    );
+    window.setTimeout(() => void cache.delete(ruta), VISOR_DOCUMENTO_VIDA_MS);
+    openObjectUrlInWindow(ruta, win);
+  } catch {
+    const objectUrl = URL.createObjectURL(pdf);
+    openObjectUrlInWindow(objectUrl, win);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 120_000);
   }
-  const objectUrl = URL.createObjectURL(pdf);
-  openObjectUrlInWindow(objectUrl, win);
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 120_000);
 }
 
 function asInlinePreviewBlob(blob: Blob): Blob {
