@@ -3,7 +3,7 @@ import { API_BASE_URL, apiFetch, friendlyErrorMessage, getToken } from "./client
 import { sessionAwareBase } from "@/lib/api/base-url";
 import { downloadFile } from "./download";
 import { ApiError } from "./types";
-import { NOMBRE_GENERICO_CONSOLIDADO } from "@/lib/tramites/consolidado-entrega-ot";
+import { nombreConsolidadoRespaldo } from "@/lib/tramites/consolidado-entrega-ot";
 import type { QueryField } from "./queries";
 import { aErrorDeLote } from "./consolidado-lotes-client";
 import type { CrearLoteConsolidadosRequest, LoteConsolidados } from "./types-consolidado-lotes";
@@ -403,7 +403,7 @@ export function descargarOtConsolidado(
 ): Promise<void> {
   return downloadFile(`${base}/client-procedures/${id}/consolidado`, {
     query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
-    fallbackFilename: NOMBRE_GENERICO_CONSOLIDADO,
+    fallbackFilename: nombreConsolidadoRespaldo("consolidado", referenceNumber, null),
   });
 }
 
@@ -501,8 +501,8 @@ export function fetchOtAttachmentPreviewUrl(
   id: string,
   attachmentId: string,
   scope?: OtApiScope,
-): Promise<{ url: string; expiresAt: string }> {
-  return apiFetch<{ url: string; expiresAt: string }>(
+): Promise<{ url: string; expiresAt: string; filename?: string | null }> {
+  return apiFetch<{ url: string; expiresAt: string; filename?: string | null }>(
     `${base}/client-procedures/${id}/documents/${attachmentId}/preview-url`,
     {
       query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
