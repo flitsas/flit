@@ -1,74 +1,98 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildNamedPdfViewerHtml, openNamedPdfInWindow } from "@/lib/documents/open-document-tab";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  dispositionInline,
+  nombreArchivoVisor,
+  openNamedPdfInWindow,
+  VISOR_DOCUMENTO_CACHE,
+  VISOR_DOCUMENTO_SCOPE,
+} from "@/lib/documents/open-document-tab";
 
-// Bug #14912 — el consolidado y el maestro se abren en una pestaña con su nombre y «Descargar».
-describe("Bug #14912 — pestaña del PDF con nombre", () => {
-  afterEach(() => vi.restoreAllMocks());
+// Uso de ejemplo: void openNamedPdfInWindow(blob, "consolidado_maestro_FT1-1_ABC123.pdf", pestanaAbierta)
+// Bug #14912 — el consolidado y el maestro se abren en el visor del navegador con su nombre real.
 
-  it("la página lleva el nombre como título y en el enlace de descarga, escapado", () => {
-    const html = buildNamedPdfViewerHtml('consolidado_maestro_RAD-1_ABC123.pdf');
-    expect(html).toContain("<title>consolidado_maestro_RAD-1_ABC123.pdf</title>");
-    expect(html).toContain('download="consolidado_maestro_RAD-1_ABC123.pdf"');
+function pestana() {
+  return { closed: false, opener: {}, location: { replace: vi.fn() } };
+}
 
-    const peligroso = buildNamedPdfViewerHtml('a"><script>x</script>.pdf');
-    expect(peligroso).not.toContain("<script>x</script>");
-    expect(peligroso).toContain("&lt;script&gt;");
+describe("Bug #14912 — nombre del archivo en el visor", () => {
+  it("nombreArchivoVisor quita rutas y comillas y asegura la extensión .pdf", () => {
+    expect(nombreArchivoVisor("consolidado_maestro_FT1-0000332_ZZT921.pdf")).toBe(
+      "consolidado_maestro_FT1-0000332_ZZT921.pdf",
+    );
+    expect(nombreArchivoVisor('../x/"raro"')).toBe("raro.pdf");
+    expect(nombreArchivoVisor("")).toBe("documento.pdf");
   });
 
-  it("escribe la página en la pestaña ya abierta, con la URL local creada por la pestaña", () => {
-    const doc = document.implementation.createHTMLDocument("pestana");
-    const createObjectURL = vi.fn(() => "blob:pestana/1");
-    const win = {
-      closed: false,
-      opener: {},
-      URL: { createObjectURL },
-      document: {
-        open: vi.fn(() => doc.open()),
-        write: vi.fn((html: string) => doc.write(html)),
-        close: vi.fn(() => doc.close()),
-        getElementById: (id: string) => doc.getElementById(id),
-      },
-      location: { replace: vi.fn() },
-    };
+  it("dispositionInline lleva el nombre en ASCII y en UTF-8", () => {
+    expect(dispositionInline("consolidado_FT1-9_SIN-PLACA.pdf")).toBe(
+      "inline; filename=\"consolidado_FT1-9_SIN-PLACA.pdf\"; filename*=UTF-8''consolidado_FT1-9_SIN-PLACA.pdf",
+    );
+    expect(dispositionInline("año.pdf")).toContain('filename="ano.pdf"');
+    expect(dispositionInline("año.pdf")).toContain("filename*=UTF-8''a%C3%B1o.pdf");
+  });
+});
 
-    openNamedPdfInWindow(
+describe("Bug #14912 — openNamedPdfInWindow", () => {
+  const put = vi.fn();
+  const keys = vi.fn(async () => [] as Request[]);
+  const borrar = vi.fn();
+  const register = vi.fn();
+
+  beforeEach(() => {
+    put.mockReset();
+    keys.mockClear();
+    borrar.mockReset();
+    register.mockReset().mockResolvedValue({ active: {} });
+    vi.stubGlobal("caches", { open: vi.fn(async () => ({ put, keys, delete: borrar })) });
+    Object.defineProperty(navigator, "serviceWorker", { value: { register }, configurable: true });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(navigator, "serviceWorker");
+    vi.restoreAllMocks();
+  });
+
+  it("guarda el PDF bajo /visor-documento/<id>/<nombre> con Content-Disposition y abre esa ruta en la pestaña", async () => {
+    const win = pestana();
+    await openNamedPdfInWindow(
       new Blob(["%PDF"], { type: "application/pdf" }),
-      "consolidado_RAD-9_SIN-PLACA.pdf",
+      "consolidado_maestro_FT1-0000332_ZZT921.pdf",
       win as unknown as Window,
     );
 
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(win.location.replace).not.toHaveBeenCalled();
-    expect(doc.title).toBe("consolidado_RAD-9_SIN-PLACA.pdf");
-    const enlace = doc.getElementById("descargar") as HTMLAnchorElement;
-    expect(enlace.getAttribute("download")).toBe("consolidado_RAD-9_SIN-PLACA.pdf");
-    expect(enlace.getAttribute("href")).toBe("blob:pestana/1");
-    expect((doc.getElementById("visor") as HTMLIFrameElement).getAttribute("src")).toBe("blob:pestana/1");
-    expect(win.opener).toBeNull();
+    expect(register).toHaveBeenCalledWith("/visor-documento-sw.js", { scope: VISOR_DOCUMENTO_SCOPE });
+    expect(caches.open).toHaveBeenCalledWith(VISOR_DOCUMENTO_CACHE);
+    const [ruta, respuesta] = put.mock.calls[0] as [string, Response];
+    expect(ruta).toMatch(/^\/visor-documento\/\d+-[a-z0-9]+\/consolidado_maestro_FT1-0000332_ZZT921\.pdf$/);
+    expect(respuesta.headers.get("content-type")).toBe("application/pdf");
+    expect(respuesta.headers.get("content-disposition")).toContain(
+      'filename="consolidado_maestro_FT1-0000332_ZZT921.pdf"',
+    );
+    expect(win.location.replace).toHaveBeenCalledWith(ruta);
   });
 
-  it("si no puede escribir en la pestaña, la abre como antes con la URL local", () => {
-    const win = {
-      closed: false,
-      opener: null,
-      URL: { createObjectURL: vi.fn(() => "blob:pestana/2") },
-      document: {
-        open: vi.fn(() => {
-          throw new Error("bloqueado");
-        }),
-        write: vi.fn(),
-        close: vi.fn(),
-        getElementById: vi.fn(),
-      },
-      location: { replace: vi.fn() },
-    };
+  it("sin service worker abre el PDF como antes (URL local), sin romper la apertura", async () => {
+    Reflect.deleteProperty(navigator, "serviceWorker");
     const original = URL.createObjectURL;
-    URL.createObjectURL = vi.fn(() => "blob:fflit/3");
+    URL.createObjectURL = vi.fn(() => "blob:flit/1");
+    const win = pestana();
     try {
-      openNamedPdfInWindow(new Blob(["%PDF"], { type: "application/pdf" }), "x.pdf", win as unknown as Window);
+      await openNamedPdfInWindow(new Blob(["%PDF"], { type: "application/pdf" }), "x.pdf", win as unknown as Window);
     } finally {
       URL.createObjectURL = original;
     }
-    expect(win.location.replace).toHaveBeenCalledWith("blob:fflit/3");
+    expect(put).not.toHaveBeenCalled();
+    expect(win.location.replace).toHaveBeenCalledWith("blob:flit/1");
+  });
+
+  it("purga los PDF vencidos del visor antes de guardar uno nuevo", async () => {
+    keys.mockResolvedValueOnce([
+      new Request("http://localhost/visor-documento/1-viejo/a.pdf"),
+      new Request(`http://localhost/visor-documento/${Date.now()}-nuevo/b.pdf`),
+    ]);
+    await openNamedPdfInWindow(new Blob(["%PDF"], { type: "application/pdf" }), "c.pdf", pestana() as unknown as Window);
+    expect(borrar).toHaveBeenCalledTimes(1);
+    expect((borrar.mock.calls[0][0] as Request).url).toContain("/1-viejo/");
   });
 });

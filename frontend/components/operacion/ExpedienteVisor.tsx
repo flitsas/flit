@@ -191,7 +191,7 @@ export async function openAttachmentInNewTab(
     // y con «Descargar» en la pestaña: el visor del navegador lo guardaría con un GUID.
     const tipo = attachment.tipo?.toLowerCase();
     if ((tipo === 'consolidado' || tipo === 'consolidado_maestro') && attachment.filename && blob.type === 'application/pdf') {
-      openNamedPdfInWindow(blob, attachment.filename, win);
+      void openNamedPdfInWindow(blob, attachment.filename, win);
       return;
     }
     const objectUrl = URL.createObjectURL(blob);
