@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { ActionsMenuItem } from "@flit/ui/ActionsMenu";
 import { AccionesFila } from "@/components/AccionesFila";
-import { RecargaHabilitacion } from "@/components/habilitaciones/RecargaHabilitacion";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
@@ -100,10 +100,10 @@ function CeldaCupo({ h }: { h: Habilitacion }) {
 
 /** Lista de habilitaciones por cliente con su estado calculado, cupo y acciones (solo Super Admin). */
 export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: HabilitacionesRepositorio }) {
+  const router = useRouter();
   const [filas, setFilas] = useState<Habilitacion[]>([]);
   const [status, setStatus] = useState<UiStatus>("loading");
   const [intento, setIntento] = useState(0);
-  const [recargando, setRecargando] = useState<string | null>(null);
   const [clienteFiltro, setClienteFiltro] = useState("");
   const [aviso, setAviso] = useState<{ tono: "success" | "error"; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
@@ -199,7 +199,7 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
       key: "acciones",
       header: "Acciones",
       render: (h) => {
-        const items: ActionsMenuItem[] = [{ key: "recargar", label: "Recargar cupo", icon: iconoComo("pesos"), onSelect: () => setRecargando(h.id) }];
+        const items: ActionsMenuItem[] = [{ key: "recargar", label: "Recargar cupo", icon: iconoComo("pesos"), onSelect: () => router.push(`/habilitaciones/${encodeURIComponent(h.id)}/recargar`) }];
         if (h.estado !== "Vencida" && h.estado !== "Agotada") {
           items.push({
             key: "pausa",
@@ -263,16 +263,6 @@ export function ListadoHabilitaciones({ repo = repoPorDefecto }: { repo?: Habili
           />
         )}
       </UiStateBoundary>
-
-      {recargando !== null ? (
-        <RecargaHabilitacion
-          habilitacionId={recargando}
-          onCerrar={(recargado) => {
-            setRecargando(null);
-            if (recargado) setIntento((n) => n + 1);
-          }}
-        />
-      ) : null}
     </section>
   );
 }
