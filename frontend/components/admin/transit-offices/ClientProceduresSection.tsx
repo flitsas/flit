@@ -2074,15 +2074,13 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
               >
                 {assignGrupo === "MOTOCARRO" ? (
                   <>
-                    Dígito numérico de preferencia: el cliente prefiere el número <b>{preferredDigit}</b> como
-                    primer número de la placa (ej. {preferredDigit}23ABC) — solo guía para elegir la placa;
-                    puedes asignar esa u otra cualquiera.
+                    Dígito de preferencia: <b>Inicia en {preferredDigit}</b> (ej. {preferredDigit}23ABC) — solo
+                    guía para elegir la placa; puedes asignar esa u otra cualquiera.
                   </>
                 ) : assignGrupo === "MOTO" ? (
                   <>
-                    Dígito numérico de preferencia: el cliente prefiere el número <b>{preferredDigit}</b> como
-                    primer número de la placa (ej. ABC{preferredDigit}2D o ABC{preferredDigit}2) — solo guía
-                    para elegir la placa; puedes asignar esa u otra cualquiera.
+                    Dígito de preferencia: <b>Inicia en {preferredDigit}</b> (ej. ABC{preferredDigit}2D o
+                    ABC{preferredDigit}2) — solo guía para elegir la placa; puedes asignar esa u otra cualquiera.
                   </>
                 ) : (
                   <>
