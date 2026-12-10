@@ -647,7 +647,7 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_consultas_intentos_auto", "intentos_auto >= 0");
 
-                            t.HasCheckConstraint("ck_consultas_motivo_na", "motivo_na IS NULL OR motivo_na IN ('SERVICIO_PUBLICO', 'DEPARTAMENTO_NO_SOPORTADO', 'SIN_DOCUMENTO_LOCATARIO')");
+                            t.HasCheckConstraint("ck_consultas_motivo_na", "motivo_na IS NULL OR motivo_na IN ('SERVICIO_PUBLICO', 'DEPARTAMENTO_NO_SOPORTADO', 'SIN_DOCUMENTO_LOCATARIO', 'YA_LIQUIDADA_HOY')");
 
                             t.HasCheckConstraint("ck_consultas_origen", "origen IS NULL OR origen IN ('API', 'MANUAL')");
 

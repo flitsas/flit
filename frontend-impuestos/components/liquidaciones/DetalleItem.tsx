@@ -357,6 +357,7 @@ function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSup
           {a.texto}
         </InlineAlert>
       ))}
+      {item.capaFallo ? <p className={TEXTO_SECUNDARIO_CLS}>{`Capa: ${item.capaFallo === "RUNT" ? "RUNT" : "Impuesto"}`}</p> : null}
       {esSuperAdmin && item.errorCodigo ? <p className={TEXTO_SECUNDARIO_CLS}>{`Código: ${item.errorCodigo}`}</p> : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <section aria-labelledby="item-vehiculo" className={`${TARJETA_CLS} flex flex-col gap-3`}>

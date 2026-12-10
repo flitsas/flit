@@ -210,7 +210,10 @@ public sealed partial class ConsumidorLiquidacion(
         var conCallback = aprovisionamiento is not null && ConstructorSolicitud.ConCallback(
             aprovisionamiento.Estado, aprovisionamiento.ModoRespaldoFirma, credenciales?.WebhookSecret is not null, tokens.Configurado);
         var url = conCallback ? tokens.CallbackUrl(token.Token) : null;
-        var construccion = ConstructorSolicitud.Construir(item.Placa, datos, secretaria, copia, await FuentesAsync(tenant, ct).ConfigureAwait(false), url);
+        var respaldoFila = await db.Set<ConfiguracionEmpresa>().AsNoTracking()
+            .Select(c => new { c.DireccionRespaldo, c.CorreoRespaldo, c.TelefonoRespaldo }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var respaldo = respaldoFila is null ? null : new ContactoRespaldo(respaldoFila.DireccionRespaldo, respaldoFila.CorreoRespaldo, respaldoFila.TelefonoRespaldo);
+        var construccion = ConstructorSolicitud.Construir(item.Placa, datos, secretaria, copia, await FuentesAsync(tenant, ct).ConfigureAwait(false), url, respaldo);
 
         if (construccion is not Construccion.Lista lista)
         {
@@ -450,6 +453,12 @@ public sealed partial class ConsumidorLiquidacion(
                 }
 
                 AplicarReintento(fila, resultado, ahora, Opciones);
+                fila.CapaFallo = evento switch
+                {
+                    EventoItem.RuntTransitorio or EventoItem.RuntPlacaNoEncontrada or EventoItem.RuntDatoFaltante => CapaFallo.Runt,
+                    EventoItem.Final => CapaFallo.Impuesto,
+                    _ => fila.CapaFallo,
+                };
                 ajustar?.Invoke(fila);
                 final = fila.Estado;
                 return Aplicacion.Aplicado;
@@ -516,7 +525,10 @@ public sealed partial class ConsumidorLiquidacion(
         fila.DepartamentoCodigo = datos.DepartamentoCodigo;
         fila.DepartamentoNombre = datos.DepartamentoNombre;
         fila.SecretariaCiudad = datos.Ciudad;
-        fila.SecretariaNombre = datos.SecretariaNombre;
+                fila.SecretariaNombre = datos.SecretariaNombre;
+        fila.OrigenDireccion = datos.OrigenDireccion;
+        fila.OrigenCorreo = datos.OrigenCorreo;
+        fila.OrigenTelefono = datos.OrigenTelefono;
     }
 
     private static SituacionItem Situacion(LiquidacionItem i) => new(i.Estado, i.IntentosRunt, i.IntentosReenvio, i.ErrorClase);

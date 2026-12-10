@@ -61,6 +61,8 @@ export const NAV: NavCatalog = {
       permission: PERMISOS.liquidacionesVer,
     },
     { key: "reportes", label: "Reportes", href: "/reportes", section: "reportes", icon: iconoComo("reportes"), ilustracion: rutaKit("modulo/reportes"), permission: PERMISOS.reportesVer },
+    { key: "gerencial", label: "Gerencial", href: "/gerencial", section: "reportes", icon: iconoComo("reportes"), ilustracion: rutaKit("modulo/reportes"), permission: PERMISOS.configuracionVer },
+    { key: "alertas", label: "Alertas", href: "/alertas", section: "reportes", icon: iconoComo("campana"), ilustracion: rutaKit("modulo/reportes"), permission: PERMISOS.configuracionVer },
     {
       key: "backoffice",
       label: "Backoffice",

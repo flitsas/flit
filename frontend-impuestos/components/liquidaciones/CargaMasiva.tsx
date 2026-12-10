@@ -19,7 +19,7 @@ import { analizarCarga, crearMasiva, descargarPlantilla } from "@/lib/liquidacio
 import { ERRORES_LIQUIDACIONES, PANTALLA } from "@/lib/liquidaciones/estados";
 import type { AnalisisCarga } from "@/lib/liquidaciones/tipos";
 
-const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_BYTES = 20 * 1024 * 1024;
 /** Códigos con literal propio del contrato; el resto cae en el texto genérico con Reintentar. */
 const CODIGOS_CON_LITERAL = new Set([
   "FORMATO_NO_SOPORTADO",
@@ -34,7 +34,7 @@ const CODIGOS_CON_LITERAL = new Set([
 type Fallo = { tipo: "regla"; texto: string } | { tipo: "otro"; al: "analizar" | "crear" } | null;
 
 /**
- * Carga masiva (spec-visual §3.4, F3-CF1/CF2). Paso 1: archivo (.xlsx o .csv, máximo 5 MB) y plantilla; el análisis no
+ * Carga masiva (spec-visual §3.4, F3-CF1/CF2). Paso 1: archivo (.xlsx o .csv, máximo 20 MB) y plantilla; el análisis no
  * consulta el RUNT ni el proveedor. Paso 2: resumen (ResumenAnalisis). Paso 3: «Iniciar liquidación de N placas» crea el
  * lote con el mismo archivo y navega a su detalle. Con `superaTope` el CTA queda deshabilitado con el literal
  * LIMITE_SUPERADO asociado y no se llama a la API. Errores con los literales del contrato (413, 415, 422, 409); otro,
@@ -152,7 +152,7 @@ export function CargaMasiva({ bloqueo: bloqueoSesion, esSuperAdmin = false }: { 
                 setArchivo(f);
                 setFallo(null);
               }}
-              ayuda="Una columna Placa. Máximo 5 MB."
+              ayuda="Una columna Placa. Máximo 20 MB."
             />
             <p className={AYUDA_CLS}>El análisis no consulta el RUNT ni el proveedor: solo revisa el archivo.</p>
             <div className="flex flex-wrap gap-2">

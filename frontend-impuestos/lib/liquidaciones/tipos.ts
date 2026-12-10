@@ -20,7 +20,8 @@ export type EstadoItem =
   | "ERROR"
   | "SIN_RESULTADO_LOTE_CERRADO"
   /** 1.3.0: el RUNT reporta el vehículo como de servicio público; final, no se relanza, ni error ni exitosa. */
-  | "NO_APLICA";
+  | "NO_APLICA"
+  | "OMITIDA";
 
 export type ResultadoStatus = "con_deuda" | "paz_y_salvo" | "error" | null;
 export type ClaseError = "CORREGIR_DATOS" | "DEPENDE" | "REINTENTABLE" | null;
@@ -98,6 +99,10 @@ export interface Secretaria {
 export interface Item {
   id: string;
   liquidacionId: string;
+  capaFallo?: "RUNT" | "IMPUESTO" | null;
+  origenDireccion?: string | null;
+  origenCorreo?: string | null;
+  origenTelefono?: string | null;
   fila?: number | null;
   placa: string;
   estado: EstadoItem;

@@ -187,6 +187,75 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.CargaMasivaTrabajo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<byte[]>("Contenido")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("contenido");
+
+                    b.Property<DateTimeOffset>("CreadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creada_en");
+
+                    b.Property<Guid>("CreadaPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creada_por");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("estado");
+
+                    b.Property<Guid>("LiquidacionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("liquidacion_id");
+
+                    b.Property<string>("Mensaje")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("mensaje");
+
+                    b.Property<string>("NombreArchivo")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("nombre_archivo");
+
+                    b.Property<int>("Procesadas")
+                        .HasColumnType("integer")
+                        .HasColumnName("procesadas");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("Total")
+                        .HasColumnType("integer")
+                        .HasColumnName("total");
+
+                    b.HasKey("Id")
+                        .HasName("pk_cargas_masivas");
+
+                    b.HasIndex("Estado")
+                        .HasDatabaseName("ix_cargas_masivas_estado");
+
+                    b.HasIndex("LiquidacionId")
+                        .HasDatabaseName("ix_cargas_masivas_liquidacion_id");
+
+                    b.ToTable("cargas_masivas", "impuestos", t =>
+                        {
+                            t.HasComment("Archivos de carga masiva procesados por trozos en segundo plano.");
+
+                            t.HasCheckConstraint("ck_cargas_masivas_estado", "estado IN ('PENDIENTE', 'PROCESANDO', 'LISTA', 'ERROR')");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.ConfiguracionEmpresa", b =>
                 {
                     b.Property<Guid>("TenantId")
@@ -202,6 +271,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("actualizado_por")
                         .HasComment("@pii:low Seudónimo del usuario (id de usuario de la plataforma).");
 
+                    b.Property<string>("CorreoRespaldo")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)")
+                        .HasColumnName("correo_respaldo")
+                        .HasComment("@pii:high Correo de respaldo de la compañía.");
+
                     b.PrimitiveCollection<string[]>("CorreosAviso")
                         .IsRequired()
                         .HasColumnType("varchar(254)[]")
@@ -214,14 +289,26 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("departamentos_habilitados")
                         .HasComment("NULL = todos los activos de /fuentes.");
 
-                    b.Property<int>("MaxRegistrosLoteContractual")
+                    b.Property<string>("DireccionRespaldo")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("direccion_respaldo")
+                        .HasComment("@pii:high Dirección de respaldo de la compañía.");
+
+                    b.Property<int?>("MaxRegistrosLoteContractual")
                         .HasColumnType("integer")
-                        .HasDefaultValue(500)
-                        .HasColumnName("max_registros_lote_contractual");
+                        .HasColumnName("max_registros_lote_contractual")
+                        .HasComment("NULL = sin límite de placas por lote.");
 
                     b.Property<int?>("MaxRegistrosLoteOperativo")
                         .HasColumnType("integer")
                         .HasColumnName("max_registros_lote_operativo");
+
+                    b.Property<string>("TelefonoRespaldo")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("telefono_respaldo")
+                        .HasComment("@pii:high Teléfono de respaldo de la compañía.");
 
                     b.Property<long>("Version")
                         .HasColumnType("bigint")
@@ -241,7 +328,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         {
                             t.HasComment("Configuración de Impuestos por compañía (contractual y operativa).");
 
-                            t.HasCheckConstraint("ck_configuracion_empresa_max_contractual", "max_registros_lote_contractual BETWEEN 1 AND 5000");
+                            t.HasCheckConstraint("ck_configuracion_empresa_max_contractual", "max_registros_lote_contractual IS NULL OR max_registros_lote_contractual >= 1");
                         });
                 });
 
@@ -682,6 +769,11 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("campo_faltante");
 
+                    b.Property<string>("CapaFallo")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("capa_fallo");
+
                     b.Property<bool>("ConCallback")
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
@@ -770,6 +862,21 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("numero_intento")
                         .HasComment("Intento en curso (1..n). Los cerrados están en liquidacion_item_intentos (R3).");
 
+                    b.Property<string>("OrigenCorreo")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origen_correo");
+
+                    b.Property<string>("OrigenDireccion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origen_direccion");
+
+                    b.Property<string>("OrigenTelefono")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origen_telefono");
+
                     b.Property<bool>("Parcial")
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
@@ -781,6 +888,10 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("placa")
                         .HasComment("@pii:low Placa normalizada (S16).");
+
+                    b.Property<Guid?>("PlacaCompaniaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("placa_compania_id");
 
                     b.Property<bool>("PosibleDuplicado")
                         .HasColumnType("boolean")
@@ -865,6 +976,9 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasDatabaseName("ix_liquidacion_items_consulta_runt")
                         .HasFilter("consulta_runt_id IS NOT NULL");
 
+                    b.HasIndex("PlacaCompaniaId")
+                        .HasDatabaseName("ix_items_placa_compania");
+
                     b.HasIndex("ProximoPollEn")
                         .HasDatabaseName("ix_items_poll")
                         .HasFilter("estado IN ('ENVIADO','INCIERTO')");
@@ -896,7 +1010,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_liquidacion_items_error_clase", "error_clase IS NULL OR error_clase IN ('CORREGIR_DATOS', 'DEPENDE', 'REINTENTABLE')");
 
-                            t.HasCheckConstraint("ck_liquidacion_items_estado", "estado IN ('PENDIENTE', 'CONSULTANDO_RUNT', 'REINTENTO_PROGRAMADO', 'ENVIANDO', 'ENVIADO', 'INCIERTO', 'INCIERTO_REQUIERE_DECISION', 'DATOS_INCOMPLETOS', 'DEPARTAMENTO_NO_HABILITADO', 'EXITOSO', 'ERROR', 'SIN_RESULTADO_LOTE_CERRADO', 'NO_APLICA')");
+                            t.HasCheckConstraint("ck_liquidacion_items_estado", "estado IN ('PENDIENTE', 'CONSULTANDO_RUNT', 'REINTENTO_PROGRAMADO', 'ENVIANDO', 'ENVIADO', 'INCIERTO', 'INCIERTO_REQUIERE_DECISION', 'DATOS_INCOMPLETOS', 'DEPARTAMENTO_NO_HABILITADO', 'EXITOSO', 'ERROR', 'SIN_RESULTADO_LOTE_CERRADO', 'NO_APLICA', 'OMITIDA')");
                         });
                 });
 
@@ -973,7 +1087,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_liquidacion_item_intentos_error_clase", "error_clase IS NULL OR error_clase IN ('CORREGIR_DATOS', 'DEPENDE', 'REINTENTABLE')");
 
-                            t.HasCheckConstraint("ck_liquidacion_item_intentos_estado", "estado IN ('PENDIENTE', 'CONSULTANDO_RUNT', 'REINTENTO_PROGRAMADO', 'ENVIANDO', 'ENVIADO', 'INCIERTO', 'INCIERTO_REQUIERE_DECISION', 'DATOS_INCOMPLETOS', 'DEPARTAMENTO_NO_HABILITADO', 'EXITOSO', 'ERROR', 'SIN_RESULTADO_LOTE_CERRADO', 'NO_APLICA')");
+                            t.HasCheckConstraint("ck_liquidacion_item_intentos_estado", "estado IN ('PENDIENTE', 'CONSULTANDO_RUNT', 'REINTENTO_PROGRAMADO', 'ENVIANDO', 'ENVIADO', 'INCIERTO', 'INCIERTO_REQUIERE_DECISION', 'DATOS_INCOMPLETOS', 'DEPARTAMENTO_NO_HABILITADO', 'EXITOSO', 'ERROR', 'SIN_RESULTADO_LOTE_CERRADO', 'NO_APLICA', 'OMITIDA')");
 
                             t.HasCheckConstraint("ck_liquidacion_item_intentos_numero", "numero >= 1");
                         });
@@ -1169,6 +1283,40 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.PlacaCompania", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creada_en");
+
+                    b.Property<string>("Placa")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("placa")
+                        .HasComment("@pii:low Placa normalizada (S16).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_placas_compania");
+
+                    b.HasIndex("TenantId", "Placa")
+                        .IsUnique()
+                        .HasDatabaseName("ux_placas_compania_tenant_placa");
+
+                    b.ToTable("placas_compania", "impuestos", t =>
+                        {
+                            t.HasComment("Placa única por compañía. Las liquidaciones son sus ejecuciones.");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.Recibo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1356,6 +1504,16 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.CargaMasivaTrabajo", b =>
+                {
+                    b.HasOne("Flit.Impuestos.Api.Persistence.Liquidacion", null)
+                        .WithMany()
+                        .HasForeignKey("LiquidacionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_cargas_masivas_liquidaciones");
+                });
+
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.CredencialEmpresa", b =>
                 {
                     b.HasOne("Flit.Impuestos.Api.Persistence.AprovisionamientoEmpresa", null)
@@ -1380,6 +1538,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_liquidacion_items_liquidaciones");
+
+                    b.HasOne("Flit.Impuestos.Api.Persistence.PlacaCompania", null)
+                        .WithMany()
+                        .HasForeignKey("PlacaCompaniaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_liquidacion_items_placas_compania");
 
                     b.HasOne("Flit.Impuestos.Api.Persistence.LiquidacionItem", null)
                         .WithMany()

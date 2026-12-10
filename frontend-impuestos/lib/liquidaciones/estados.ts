@@ -22,7 +22,7 @@ export const ERRORES_LIQUIDACIONES: Readonly<Record<string, string>> = {
   PRODUCTO_SUSPENDIDO: "Impuestos está suspendido para la compañía: solo lectura.",
   PLACA_INVALIDA: "Escribe una placa válida: de 4 a 10 letras o números.",
   FORMATO_NO_SOPORTADO: "Solo se admiten archivos CSV y XLSX.",
-  ARCHIVO_DEMASIADO_GRANDE: "El archivo supera el máximo de 5 MB.",
+  ARCHIVO_DEMASIADO_GRANDE: "El archivo supera el máximo de 20 MB.",
   COLUMNA_PLACA_AUSENTE: "Falta la columna de placa.",
   ARCHIVO_SIN_PLACAS: "El archivo no tiene placas válidas.",
   LIMITE_SUPERADO: "El archivo supera el tope de {tope} placas por lote.",
@@ -86,6 +86,7 @@ export const ESTADOS_ITEM: Readonly<Record<EstadoItem, string>> = {
   ERROR: "Con error",
   SIN_RESULTADO_LOTE_CERRADO: "Sin resultado (lote cerrado)",
   NO_APLICA: "No aplica (servicio público)",
+  OMITIDA: "Ya liquidada hoy",
 };
 
 export const RESULTADOS: Readonly<Record<string, string>> = { con_deuda: "Con deuda", paz_y_salvo: "Paz y salvo", error: "Con error" };
@@ -187,6 +188,7 @@ const TONO_ITEM: Readonly<Record<EstadoItem, StatusBadgeTone>> = {
   ERROR: "danger",
   SIN_RESULTADO_LOTE_CERRADO: "neutral",
   NO_APLICA: "neutral",
+  OMITIDA: "neutral",
 };
 
 const tiene = <K extends string>(mapa: Readonly<Record<K, unknown>>, clave: string | null | undefined): clave is K =>

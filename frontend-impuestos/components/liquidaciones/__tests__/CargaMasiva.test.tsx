@@ -119,7 +119,7 @@ describe("CargaMasiva — análisis y creación", () => {
 describe("CargaMasiva — errores del análisis con los literales del contrato", () => {
   it.each([
     [415, "FORMATO_NO_SOPORTADO", "Solo se admiten archivos CSV y XLSX."],
-    [413, "ARCHIVO_DEMASIADO_GRANDE", "El archivo supera el máximo de 5 MB."],
+    [413, "ARCHIVO_DEMASIADO_GRANDE", "El archivo supera el máximo de 20 MB."],
     [422, "COLUMNA_PLACA_AUSENTE", "Falta la columna de placa."],
   ])("%s %s", async (status, code, literal) => {
     vi.stubGlobal("fetch", fetchPorRuta([[/analizar/, () => errorRegla(status, code, literal)]]));

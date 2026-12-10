@@ -54,8 +54,8 @@ public sealed partial class CrearLiquidacionMasiva(
             if (carga.Placas.Count == 0)
                 throw ErroresCarga.SinPlacas();
             var copia = await configuracion.CopiaAsync(empresa, opciones.Value.ConcurrenciaPorEmpresa, ct).ConfigureAwait(false);
-            if (carga.Placas.Count > copia.MaxRegistros)
-                throw ErroresCarga.Limite(copia.MaxRegistros);
+            if (copia.MaxRegistros is int tope && carga.Placas.Count > tope)
+                throw ErroresCarga.Limite(tope);
 
             loteId = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
@@ -76,16 +76,13 @@ public sealed partial class CrearLiquidacionMasiva(
                 };
                 RegistrarNombreCreador(lote, actorNombre);
                 db.Add(lote);
-                db.AddRange(carga.Placas.Select(p => new LiquidacionItem
-                {
-                    TenantId = empresa,
-                    LiquidacionId = lote.Id,
-                    Fila = p.Fila,
-                    Placa = p.Placa,
-                    Estado = EstadoItem.Pendiente,
-                    ActualizadoEn = ahora,
-                }));
-                await despachador.LiberarAsync(empresa, ct).ConfigureAwait(false);
+                var items = await ServicioHistorialPlaca.MaterializarAsync(
+                    db, empresa, lote.Id, carga.Placas.Select(p => ((int?)p.Fila, p.Placa)).ToList(), manual: false, ahora, ct).ConfigureAwait(false);
+                ServicioHistorialPlaca.AplicarContadoresDeAlta(lote, items, ahora);
+                if (lote.CPendientes > 0)
+                    await despachador.LiberarAsync(empresa, ct).ConfigureAwait(false);
+                else
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return lote.Id;
             }).ConfigureAwait(false);
@@ -93,6 +90,51 @@ public sealed partial class CrearLiquidacionMasiva(
 
         Creada(log, empresa, loteId, carga.Placas.Count);
         return await consulta.LiquidacionAsync(empresa, loteId, empresaRef, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Acepta el archivo y deja el lote para que <see cref="ProcesadorCargaMasiva"/> inserte los ítems por trozos.</summary>
+    public async Task<CargaMasivaTrabajo> EncolarAsync(Guid empresa, ArchivoCarga archivo, Guid actor, string? actorNombre, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(archivo);
+        var carga = AnalizadorCarga.Analizar(archivo);
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<EmpresaDelTrabajo>().Fijar(empresa);
+        var db = scope.ServiceProvider.GetRequiredService<ImpuestosDb>();
+        await CrearLiquidacionIndividual.ExigirAprovisionamientoAsync(db, empresa, ct).ConfigureAwait(false);
+        if (carga.Placas.Count == 0)
+            throw ErroresCarga.SinPlacas();
+        var copia = await configuracion.CopiaAsync(empresa, opciones.Value.ConcurrenciaPorEmpresa, ct).ConfigureAwait(false);
+        if (copia.MaxRegistros is int tope && carga.Placas.Count > tope)
+            throw ErroresCarga.Limite(tope);
+
+        var ahora = reloj.GetUtcNow();
+        var lote = new Liquidacion
+        {
+            TenantId = empresa,
+            Tipo = TipoLiquidacion.Masiva,
+            Estado = EstadoLote.Creado,
+            NombreArchivo = NombreArchivo(archivo.Nombre),
+            TotalItems = carga.Placas.Count,
+            CPendientes = carga.Placas.Count,
+            ConfigCopia = copia.ComoJson(),
+            CreadaPor = actor,
+            CreadaEn = ahora,
+        };
+        RegistrarNombreCreador(lote, actorNombre);
+        var trabajo = new CargaMasivaTrabajo
+        {
+            TenantId = empresa,
+            LiquidacionId = lote.Id,
+            NombreArchivo = lote.NombreArchivo ?? string.Empty,
+            Contenido = archivo.Contenido,
+            Total = carga.Placas.Count,
+            CreadaPor = actor,
+            CreadaEn = ahora,
+        };
+        db.Add(lote);
+        db.Add(trabajo);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return trabajo;
     }
 
     /// <summary>

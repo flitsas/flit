@@ -14,4 +14,7 @@ public enum MotivoNa
 
     /// <summary>RUNT o SIMIT del locatario sin documento declarado ni hidratado (R-3).</summary>
     SinDocumentoLocatario,
+
+    /// <summary>La misma placa ya tuvo una liquidación de impuesto exitosa hoy. La carga automática no la repite.</summary>
+    YaLiquidadaHoy,
 }

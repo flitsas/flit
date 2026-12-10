@@ -6,7 +6,7 @@ namespace Flit.Impuestos.Api.Modulos.Configuracion;
 public sealed record ConfiguracionDto(ConfiguracionContractualDto Contractual, ConfiguracionOperativaDto Operativa, IReadOnlyList<DepartamentoDto> DepartamentosDisponibles);
 
 /// <summary>Nivel contractual: lo fija el Super Admin. <see cref="DepartamentosHabilitados"/> null = todos los activos de /fuentes.</summary>
-public sealed record ConfiguracionContractualDto(int MaxRegistrosLote, IReadOnlyList<string>? DepartamentosHabilitados);
+public sealed record ConfiguracionContractualDto(int? MaxRegistrosLote, IReadOnlyList<string>? DepartamentosHabilitados);
 
 /// <summary>Nivel operativo: lo fija el Administrador Impuestos. <see cref="MaxRegistrosLote"/> null = el contractual.</summary>
 public sealed record ConfiguracionOperativaDto(int? MaxRegistrosLote, IReadOnlyList<string> CorreosAviso);
@@ -36,7 +36,7 @@ internal static class ErroresConfiguracion
     public const string EmpresaNoEncontrada = "EMPRESA_NO_ENCONTRADA";
 
     public static ReglaException TopeInvalidoEn(string campo) =>
-        new(TopeInvalido, "El máximo por lote debe ser un número entre 1 y 5000.") { Campo = campo };
+        new(TopeInvalido, "El máximo por lote debe ser un entero mayor o igual que 1.") { Campo = campo };
 
     public static ReglaException SuperaContractual(int tope) =>
         new(TopeSuperaContractual, $"El máximo por lote no puede superar el tope contractual de {tope}.") { Campo = "maxRegistrosLote", Tope = tope };

@@ -180,6 +180,7 @@ internal static partial class RotulosDiagnostico
         ["SERVICIO_PUBLICO"] = "Vehículo de servicio público: no paga impuesto vehicular",
         ["DEPARTAMENTO_NO_SOPORTADO"] = "La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.",
         ["SIN_DOCUMENTO_LOCATARIO"] = "El RUNT no reporta locatario",
+        ["YA_LIQUIDADA_HOY"] = "Ya hubo una liquidación exitosa de esta placa hoy.",
     };
 
     /// <summary>Tipo de error de una celda o persona (los de <see cref="ClasificadorErrores"/> y los propios del orquestador).</summary>

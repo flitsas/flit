@@ -28,13 +28,13 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
     {
         var copia = CopiaConfiguracion.De(null, concurrencia: 2);
 
-        copia.MaxRegistros.Should().Be(ConfiguracionPorDefecto.MaxRegistrosLoteContractual).And.Be(500);
+        copia.MaxRegistros.Should().BeNull("sin fila no hay tope: la compañía puede cargar cualquier cantidad");
         copia.DepartamentosHabilitados.Should().BeNull("null = todos los activos de /fuentes");
         copia.Concurrencia.Should().Be(2);
     }
 
     [Fact]
-    public void Los_valores_por_defecto_son_500_todos_los_departamentos_sin_operativo_ni_correos()
+    public void Los_valores_por_defecto_no_limitan_el_lote_y_no_traen_operativo_ni_correos()
     {
         var empresa = Guid.NewGuid();
         var ahora = new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero);
@@ -42,7 +42,7 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
         var fila = ConfiguracionPorDefecto.Nueva(empresa, ahora);
 
         fila.TenantId.Should().Be(empresa);
-        fila.MaxRegistrosLoteContractual.Should().Be(500);
+        fila.MaxRegistrosLoteContractual.Should().BeNull();
         fila.DepartamentosHabilitados.Should().BeNull();
         fila.MaxRegistrosLoteOperativo.Should().BeNull();
         fila.CorreosAviso.Should().BeEmpty();
@@ -164,6 +164,6 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
         var porDefecto = await servicio.CopiaAsync(sinFila, 2, ct);
 
         guardada.Should().BeEquivalentTo(new CopiaConfiguracion(250, ["25"], 2));
-        porDefecto.Should().BeEquivalentTo(new CopiaConfiguracion(500, null, 2), "AC-BE-79: el primer lote usa los valores sembrados");
+        porDefecto.Should().BeEquivalentTo(new CopiaConfiguracion(null, null, 2), "sin fila no hay tope de placas");
     }
 }

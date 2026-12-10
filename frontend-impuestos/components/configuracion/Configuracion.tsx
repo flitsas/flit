@@ -15,11 +15,12 @@ import { ERRORES_CONFIGURACION, obtenerConfiguracion, type ConfiguracionImpuesto
 import { useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { mensajeErrorFijo } from "@/lib/errores";
 import { PERMISOS, tienePermiso } from "@/lib/sesion";
+import { PestanaContacto } from "./PestanaContacto";
 import { PestanaContractual } from "./PestanaContractual";
 import { PestanaOperativa } from "./PestanaOperativa";
 
 type Carga = { tipo: "cargando" } | { tipo: "error"; mensaje: string } | { tipo: "listo"; configuracion: ConfiguracionImpuestos };
-type IdPestana = "operativa" | "contractual";
+type IdPestana = "operativa" | "contractual" | "contacto";
 
 const IconoEmpresas = iconoComo("empresas");
 
@@ -42,7 +43,9 @@ export function Configuracion() {
   const faltaEmpresa = superAdmin && !empresaVista;
   const consultar = sesion !== null && puedeVer && !faltaEmpresa;
 
-  const [pestana, setPestana] = useState<IdPestana>(params?.get("pestana") === "contractual" ? "contractual" : "operativa");
+  const [pestana, setPestana] = useState<IdPestana>(
+    params?.get("pestana") === "contractual" ? "contractual" : params?.get("pestana") === "contacto" ? "contacto" : "operativa",
+  );
   const [carga, setCarga] = useState<Carga>({ tipo: "cargando" });
   const [intento, setIntento] = useState(0);
 
@@ -134,6 +137,11 @@ export function Configuracion() {
                   onGuardado={alGuardar}
                 />
               ),
+            },
+            {
+              id: "contacto",
+              label: "Contacto",
+              content: <PestanaContacto key={clave} empresa={empresaVista} puedeEditar={tienePermiso(sesion, PERMISOS.configuracionEditar)} />,
             },
           ]}
         />

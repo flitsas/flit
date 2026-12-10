@@ -188,6 +188,7 @@ public sealed partial class AplicadorResultado(
         item.ProximoIntentoEn = null;
         item.ErrorClase = exitoso ? null : t.Nueva.ClaseError;
         item.ErrorCodigo = exitoso ? null : Recortar(t.ErrorCodigo, 48);
+        item.CapaFallo = exitoso ? null : CapaFallo.Impuesto;
         item.ErrorMensaje = exitoso ? null : Recortar(r.ErrorMensaje, 500);
         item.Parcial = t.Parcial;
         if (!reemplaza)
