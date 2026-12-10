@@ -120,4 +120,40 @@ describe('Detalle de Identidad: ID de Verify', () => {
     expect(await screen.findByText(VERIFY_ID)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copiar ID de Verify' })).toBeInTheDocument();
   });
+
+  describe('Referencia en Verify (el id del trámite que FLIT envía al crear la validación)', () => {
+    const TRAMITE_ID = '7b1f6c0e-3a52-4c1d-8e77-5d9a2f4b6c10';
+
+    it('muestra los DOS ids: el de Verify y la referencia, cada uno con su botón de copiar', async () => {
+      mocks.listPersonBiometricValidations.mockResolvedValue(
+        respuesta(validacion({ kyverumVerificationId: VERIFY_ID, procedureInstanceId: TRAMITE_ID })),
+      );
+      render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
+      expect(await screen.findByText('ID de Verify')).toBeInTheDocument();
+      expect(screen.getByText('Referencia en Verify')).toBeInTheDocument();
+      expect(screen.getByText(VERIFY_ID)).toBeInTheDocument();
+      expect(screen.getByText(TRAMITE_ID)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copiar ID de Verify' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Copiar Referencia en Verify' })).toBeInTheDocument();
+    });
+
+    it('prevalidación sin trámite: la referencia es «—» (Kyverum la recibe vacía) y sin botón', async () => {
+      mocks.listPersonBiometricValidations.mockResolvedValue(
+        respuesta(validacion({ kyverumVerificationId: VERIFY_ID, procedureInstanceId: null })),
+      );
+      render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
+      const etiqueta = await screen.findByText('Referencia en Verify');
+      expect(etiqueta.parentElement?.textContent).toContain('—');
+      expect(screen.queryByRole('button', { name: 'Copiar Referencia en Verify' })).not.toBeInTheDocument();
+    });
+
+    it('si la validación nunca llegó a Verify, no se muestra una referencia que Kyverum nunca recibió', async () => {
+      mocks.listPersonBiometricValidations.mockResolvedValue(
+        respuesta(validacion({ kyverumVerificationId: null, procedureInstanceId: TRAMITE_ID })),
+      );
+      render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" onClose={() => {}} />);
+      await screen.findByText('Referencia en Verify');
+      expect(screen.queryByText(TRAMITE_ID)).not.toBeInTheDocument();
+    });
+  });
 });

@@ -13,6 +13,7 @@ import {
 } from '@/components/atom/modules/AssociatedProceduresList';
 import { IdentityManualFlowActions } from '@/components/atom/modules/IdentityManualFlowActions';
 import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
+import { modoReenvio } from '@/lib/identity/reenvio-validacion';
 import { CertificadoIdentidadAccion } from '@/components/atom/modules/CertificadoIdentidadAccion';
 import { etiquetaMotivoRechazoManual } from '@/lib/identidad/motivos-rechazo-manual';
 import { ETIQUETA_SOLO_CONSULTA } from '@/lib/tramites/network-scope';
@@ -100,6 +101,18 @@ export interface PersonIdentityDetailDrawerProps {
    */
   canManage?: boolean;
   /**
+   * «Reenviar» desde el detalle (la misma acción del menú de Acciones de la lista): el botón sale en la sesión más
+   * reciente, al otro lado de «Activar flujo manual». Quien monta el detalle hace el reenvío (mismo modal, mismo
+   * endpoint, mismas reglas). Ausente = sin botón.
+   */
+  reenvio?: {
+    /** Permiso del reenvío administrativo de una validación de trámite pendiente. */
+    canAdminReenviar: boolean;
+    /** Tope/espera del reenvío de una prevalidación sin trámite; `null` = disponible. */
+    motivoBloqueo?: (v: BiometricValidation) => string | null;
+    onReenviar: (v: BiometricValidation) => void;
+  };
+  /**
    * Compañía de la persona (fila del listado). La consulta al proveedor sale con ese `X-Tenant-Id`: un
    * SuperAdmin que mira otra compañía recibiría 404 con el suyo. Ausente = tenant activo del cliente.
    */
@@ -115,6 +128,7 @@ export function PersonIdentityDetailDrawer({
   mandatario = false,
   onVerEnManuales,
   canManage = false,
+  reenvio,
   tenantId,
 }: PersonIdentityDetailDrawerProps) {
   const esRed = Boolean(networkTenantId);
@@ -404,6 +418,7 @@ export function PersonIdentityDetailDrawer({
                       onStatusChanged?.();
                     }}
                     onVerEnManuales={onVerEnManuales}
+                    reenviar={idx === 0 ? reenvioDeLaSesion(v, reenvio) : undefined}
                   />
                 ))}
               </div>
@@ -413,6 +428,30 @@ export function PersonIdentityDetailDrawer({
       </div>
     </div>
   );
+}
+
+/**
+ * «Reenviar» de la sesión más reciente. Mismo criterio que el menú de Acciones de la lista (`modoReenvio`): no
+ * aplica si ya está aprobada, si es del flujo manual (tiene su propio «Regenerar enlace») ni a un trámite
+ * pendiente sin el permiso administrativo.
+ */
+function reenvioDeLaSesion(
+  v: BiometricValidation,
+  reenvio: PersonIdentityDetailDrawerProps['reenvio'],
+): { onClick: () => void; disabledReason?: string | null } | undefined {
+  if (!reenvio || v.provider === 'manual') return undefined;
+  const modo = modoReenvio(
+    { status: v.status, expired: v.expired, esTramite: Boolean(v.procedureInstanceId) },
+    reenvio.canAdminReenviar,
+  );
+  if (!modo) return undefined;
+  const disabledReason =
+    modo === 'standalone'
+      ? (reenvio.motivoBloqueo?.(v) ?? null)
+      : modo === 'retry' && !v.partyRole
+        ? 'No identifica la parte del trámite: hazlo desde el trámite.'
+        : null;
+  return { onClick: () => reenvio.onReenviar(v), disabledReason };
 }
 
 function ValidationAccordionItem({
@@ -425,8 +464,11 @@ function ValidationAccordionItem({
   tenantId,
   onManualChanged,
   onVerEnManuales,
+  reenviar,
 }: {
   validation: BiometricValidation;
+  /** «Reenviar» de esta sesión (solo la más reciente lo recibe). */
+  reenviar?: { onClick: () => void; disabledReason?: string | null };
   /** HU #13288 — recarga el detalle tras activar el flujo manual o regenerar el enlace. */
   onManualChanged?: () => void;
   onVerEnManuales?: (validationId: string) => void;
@@ -500,7 +542,22 @@ function ValidationAccordionItem({
               value={v.score != null ? String(v.score) : '—'}
             />
             <SessionStat label="Fecha aprobación" value={formatFecha(v.validatedAt)} />
-            <VerifyIdStat verificationId={v.kyverumVerificationId} />
+            <div
+              className="grid gap-4 border-t pt-3 sm:col-span-3 sm:grid-cols-2"
+              style={{ borderColor: 'var(--border)' }}
+            >
+            <CopiableIdStat
+              label="ID de Verify"
+              descripcion="Identifica esta validación en Verify. Úsalo para buscarla allá."
+              value={v.kyverumVerificationId}
+            />
+            {/* Referencia que FLIT le envió a Kyverum al crear la validación (`externalRef`): el id del trámite. */}
+            <CopiableIdStat
+              label="Referencia en Verify"
+              descripcion="Es el ID del trámite que FLIT envía a Verify al crear la validación. Sin trámite no hay referencia."
+              value={v.kyverumVerificationId ? v.procedureInstanceId : null}
+            />
+            </div>
             {puedeVerOrigenAprobacion(v.approvalOrigin) && v.approvalOrigin ? (
               <div className="min-w-0">
                 <p className="text-xs font-semibold uppercase tracking-wide opacity-70">Origen de la aprobación</p>
@@ -512,7 +569,12 @@ function ValidationAccordionItem({
           </div>
 
           {!soloConsulta && onManualChanged && (
-            <IdentityManualFlowActions validation={v} onChanged={onManualChanged} onVerEnManuales={onVerEnManuales} />
+            <IdentityManualFlowActions
+              validation={v}
+              onChanged={onManualChanged}
+              onVerEnManuales={onVerEnManuales}
+              reenviar={reenviar}
+            />
           )}
 
           {/* HU #14303 — carta de la validación manual aprobada; con trámite por instancia, sin trámite por validación. */}
@@ -568,12 +630,22 @@ function ValidationAccordionItem({
 }
 
 /**
- * Ajustes 2026-11-10 — id de la verificación en Kyverum Verify, para soporte con el proveedor. Solo lectura:
- * se ve también en solo consulta (red / mandatario). Sin id → «—» y sin botón.
+ * Ajustes 2026-11-10 — ids de la verificación en Kyverum Verify, para soporte con el proveedor: el «ID de Verify»
+ * (el que asigna Kyverum) y la «Referencia» (el id del trámite que FLIT envía al crearla; sin trámite no hay). Solo
+ * lectura: se ven también en solo consulta (red / mandatario). Sin valor → «—» y sin botón.
  */
-function VerifyIdStat({ verificationId }: { verificationId?: string | null }) {
+function CopiableIdStat({
+  label,
+  descripcion,
+  value,
+}: {
+  label: string;
+  /** Qué es este id y para qué sirve: soporte lo lee en pantalla, sin tener que preguntar. */
+  descripcion: string;
+  value?: string | null;
+}) {
   const [copied, setCopied] = useState(false);
-  const id = verificationId?.trim() ?? '';
+  const id = value?.trim() ?? '';
 
   useEffect(() => {
     if (!copied) return;
@@ -592,11 +664,11 @@ function VerifyIdStat({ verificationId }: { verificationId?: string | null }) {
 
   return (
     <div className="min-w-0">
-      <p className="text-xs font-semibold uppercase tracking-wide opacity-70">ID de Verify</p>
+      <p className="text-xs font-semibold uppercase tracking-wide opacity-70">{label}</p>
       {id ? (
-        <div className="mt-0.5 flex items-start gap-1.5">
+        <div className="mt-1 flex items-start gap-1.5">
           <span
-            className="min-w-0 select-all break-all font-mono text-[12px] font-semibold"
+            className="min-w-0 select-all break-all font-mono text-[13px] font-semibold"
             style={{ color: 'var(--di-action)' }}
           >
             {id}
@@ -604,8 +676,8 @@ function VerifyIdStat({ verificationId }: { verificationId?: string | null }) {
           <button
             type="button"
             onClick={() => void copy()}
-            aria-label="Copiar ID de Verify"
-            title="Copiar ID de Verify"
+            aria-label={`Copiar ${label}`}
+            title={`Copiar ${label}`}
             className="grid h-6 w-6 shrink-0 place-items-center rounded-full border hover:bg-[var(--badge-info-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
             style={{ borderColor: 'var(--di-action)', color: 'var(--di-action)' }}
           >
@@ -613,7 +685,7 @@ function VerifyIdStat({ verificationId }: { verificationId?: string | null }) {
           </button>
         </div>
       ) : (
-        <p className="mt-0.5 text-[12px] font-semibold" style={{ color: 'var(--foreground)' }}>
+        <p className="mt-1 text-[13px] font-semibold" style={{ color: 'var(--foreground)' }}>
           —
         </p>
       )}
@@ -622,6 +694,7 @@ function VerifyIdStat({ verificationId }: { verificationId?: string | null }) {
           {copied ? 'Copiado' : ''}
         </span>
       ) : null}
+      <p className="mt-1 text-xs leading-snug text-muted-foreground">{descripcion}</p>
     </div>
   );
 }

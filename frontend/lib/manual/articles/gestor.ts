@@ -318,6 +318,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         bullets: [
           "Desde el wizard, en el paso de identidad, se invita a cada parte: el enlace de validación le llega por correo.",
           "El enlace de captura le llega a la persona por correo; la pantalla no lo muestra ni se puede copiar. Si no le llegó, usa «Reenviar validación».",
+          "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Reenviar validación», dentro del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada.",
+          "En el detalle de cada sesión ves el «ID de Verify» y la «Referencia en Verify» (el número del trámite que se le envía al proveedor), cada uno con su botón de copiar y una línea que explica qué es: el ID de Verify identifica la validación en el proveedor y sirve para buscarla allá; la referencia es el ID del trámite que FLIT le envía al crearla (sin trámite no hay). Sirven para dar soporte con el proveedor.",
           "La persona completa el flujo biométrico en el dispositivo indicado.",
           "El estado vuelve al trámite: pendiente, aprobado, rechazado o vencido.",
           "Con todas las identidades aprobadas, el wizard puede quitar el bloqueo correspondiente.",
