@@ -55,7 +55,7 @@ public sealed class ConfiguracionTests(ApiConfiguracionFixture fixture) : IClass
         r.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
         var raiz = json.RootElement;
-        raiz.GetProperty("contractual").GetProperty("maxRegistrosLote").GetInt32().Should().Be(500, "F5a-CF4: tope sembrado por defecto");
+        raiz.GetProperty("contractual").GetProperty("maxRegistrosLote").ValueKind.Should().Be(JsonValueKind.Null, "sin fila, el tope contractual es ilimitado");
         raiz.GetProperty("contractual").GetProperty("departamentosHabilitados").ValueKind.Should().Be(JsonValueKind.Null, "null = todos los activos");
         raiz.GetProperty("operativa").GetProperty("maxRegistrosLote").ValueKind.Should().Be(JsonValueKind.Null, "null = el contractual");
         raiz.GetProperty("operativa").GetProperty("correosAviso").GetArrayLength().Should().Be(0);

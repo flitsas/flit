@@ -120,20 +120,25 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
     }
 
     [Fact]
-    public void El_modelo_de_configuracion_no_tiene_ningun_parametro_de_contacto_del_propietario()
+    public void El_contacto_de_respaldo_completa_huecos_y_no_es_dato_del_propietario()
     {
+        string[] respaldo = ["DireccionRespaldo", "CorreoRespaldo", "TelefonoRespaldo"];
         Type[] tipos =
         [
             typeof(ConfiguracionEmpresa), typeof(CopiaConfiguracion), typeof(ConfiguracionDto), typeof(ConfiguracionContractualDto),
             typeof(ConfiguracionOperativaDto), typeof(ConfiguracionOperativaEntrada), typeof(ConfiguracionContractualEntrada),
         ];
-        string[] prohibidos = ["contact", "owner", "propietario", "telefono", "phone", "celular", "direccion", "address"];
+        string[] prohibidos = ["contact", "owner", "propietario", "phone", "celular", "address"];
 
-        var nombres = tipos.SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance)).Select(p => p.Name).ToList();
+        typeof(ConfiguracionEmpresa).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name)
+            .Should().Contain(respaldo, "el respaldo de la compañía solo llena lo que el RUNT no trajo");
+
+        var nombres = tipos.SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance)).Select(p => p.Name)
+            .Where(n => !respaldo.Contains(n, StringComparer.Ordinal)).ToList();
 
         nombres.Should().NotBeEmpty();
         nombres.Where(n => prohibidos.Any(p => n.Contains(p, StringComparison.OrdinalIgnoreCase)))
-            .Should().BeEmpty("CO-04 (DA-9a): la configuración no tiene parámetro de contacto del propietario");
+            .Should().BeEmpty("CO-04 (DA-9a): la configuración no pide el contacto del propietario");
     }
 
     [Fact]

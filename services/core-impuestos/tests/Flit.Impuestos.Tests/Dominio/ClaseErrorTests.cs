@@ -22,6 +22,7 @@ public sealed class ClaseErrorTests
     [InlineData("vehicle_data_required", ClaseError.CorregirDatos)]
     [InlineData("portal_rejected", ClaseError.Depende)]
     [InlineData("captcha_blocked", ClaseError.Reintentable)]
+    [InlineData("solver_unavailable", ClaseError.Reintentable)]
     [InlineData("auth_failed", ClaseError.Reintentable)]
     [InlineData("rate_limited", ClaseError.Reintentable)]
     [InlineData("timeout", ClaseError.Reintentable)]
@@ -38,9 +39,10 @@ public sealed class ClaseErrorTests
     }
 
     [Fact]
-    public void La_tabla_tiene_exactamente_los_15_codigos_de_error_de_la_guia()
+    public void La_tabla_tiene_los_codigos_de_error_de_la_guia_y_solver_unavailable()
     {
-        ClasificacionErrores.Tabla.Should().HaveCount(15);
+        ClasificacionErrores.Tabla.Should().HaveCount(16);
+        ClasificacionErrores.Tabla.Should().ContainKey("solver_unavailable");
         ClasificacionErrores.Tabla.Keys.Should().NotContain(["pdf_download_failed", "s3_error"], "esos acompañan un resultado parcial");
     }
 

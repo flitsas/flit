@@ -243,7 +243,7 @@ public sealed class LiquidacionIndividualEndpointsTests
         using var detalle = JsonDocument.Parse(await cliente.GetStringAsync($"{Lista}/{individual}", ct));
         detalle.RootElement.GetProperty("itemId").GetGuid().Should().Be(itemsIndividual[0]);
         detalle.RootElement.GetProperty("estadoItem").GetString().Should().Be("EXITOSO");
-        detalle.RootElement.GetProperty("configCopia").GetProperty("maxRegistrosLote").ValueKind.Should().Be(JsonValueKind.Null);
+        detalle.RootElement.GetProperty("configCopia").GetProperty("maxRegistrosLote").GetInt32().Should().Be(500, "la copia sembrada del lote conserva su tope");
 
         using var items = JsonDocument.Parse(await cliente.GetStringAsync($"{Lista}/{masiva}/items", ct));
         items.RootElement.GetProperty("total").GetInt32().Should().Be(2);
