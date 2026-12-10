@@ -94,7 +94,7 @@ function documentar(s) {
   lineas.push("");
   lineas.push("# 2. Consultar con el accessToken del paso 1");
   lineas.push(`curl -X POST "${ruta(s.code)}" \\`);
-  lineas.push(`  -H "Authorization: Bearer ACCESS_TOKEN" \\`);
+  lineas.push(`  -H "Authorization: Bearer $ACCESS_TOKEN" \\`);
   lineas.push(`  -H "Content-Type: application/json" \\`);
   lineas.push(`  -d '{"dato": "${ejemploDato}"}'`);
   lineas.push("```", "");

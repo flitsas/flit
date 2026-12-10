@@ -83,7 +83,7 @@ export function construirGuiaServicio(opciones: {
     "",
     `# 2. Consultar «${opciones.codigo}» con el accessToken del paso 1. En "${clave}" va el valor de «${campoConsulta}».`,
     `curl -X POST "${general.baseUrl}${general.rutaConsulta}" \\`,
-    '  -H "Authorization: Bearer ACCESS_TOKEN" \\',
+    '  -H "Authorization: Bearer $ACCESS_TOKEN" \\',
     '  -H "Content-Type: application/json" \\',
     `  -d '{"${clave}": "${marcador}"}'`,
   ].join("\n");
@@ -138,7 +138,7 @@ export function construirGuia(opciones: { baseUrl?: string; servicio?: string } 
     "",
     "# 2. Consultar con el accessToken que devolvió el paso 1",
     `curl -X POST "${base}${rutaConsulta}" \\`,
-    '  -H "Authorization: Bearer ACCESS_TOKEN" \\',
+    '  -H "Authorization: Bearer $ACCESS_TOKEN" \\',
     '  -H "Content-Type: application/json" \\',
     `  -d '${cuerpoConsulta}'`,
   ].join("\n");

@@ -33,7 +33,7 @@ curl -X POST "{URL_API}/api/v1/external/auth/token" \
 
 # 2. Consultar con el accessToken del paso 1
 curl -X POST "{URL_API}/api/v1/external/iruc/consultas/CONS-FICHA-LOCAL" \
-  -H "Authorization: Bearer ACCESS_TOKEN" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"dato": "VALOR_A_CONSULTAR"}'
 ```
