@@ -124,6 +124,10 @@ public sealed class OtClientProcedureResponse
     public string? RevocationRequestReason { get; init; }
     public string? RevocationDecisionReason { get; init; }
 
+    /// <summary>HU #14945 — motivo completo del rechazo (JSON <c>motivoRechazo</c>). Solo con estado actual
+    /// <c>rechazado</c>; null si no está rechazado o se rechazó sin motivo. Lista y detalle.</summary>
+    public string? MotivoRechazo { get; init; }
+
     /// <summary>HU #12791 — vigencia + sello del consolidado del wizard (<c>consolidadoWizard</c>). Aditivo; null en respuestas de acciones.</summary>
     public ConsolidadoVigenciaDto? ConsolidadoWizard { get; init; }
 
@@ -371,6 +375,7 @@ internal static class OtClientProcedureMapper
             RevocationDecisionAt = procedure.RevocationDecisionAt,
             RevocationRequestReason = procedure.RevocationRequestReason,
             RevocationDecisionReason = procedure.RevocationDecisionReason,
+            MotivoRechazo = procedure.MotivoRechazo,
             ConsolidadoWizard = procedure.ConsolidadoWizard,
             ConsolidadoMaestro = procedure.ConsolidadoMaestro,
             QuipuxRadicadoEn = procedure.QuipuxRadicadoEn,

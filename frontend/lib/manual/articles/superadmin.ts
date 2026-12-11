@@ -434,6 +434,8 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
     audience: "Super Admin",
     sectionId: "superadmin",
     keywords: [
+      "editar nombre del rol",
+      "renombrar rol",
       "usuario ya creado",
       "correo duplicado",
       "rbac",
@@ -472,7 +474,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           },
           {
             variant: "info",
-            text: "El editor de un rol es una sola lista, en este orden: «Datos del rol» (solo al crear: tipo de entidad, nombre y descripción), «Módulos» y «Tipos de servicio». No se escribe ningún código: la plataforma asigna uno interno a partir del nombre. «Crear rol» y «Guardar permisos» guardan todo; si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Sin tipos de servicio en el catálogo solo ves la lista de módulos.",
+            text: "El editor de un rol es una sola lista, en este orden: «Datos del rol» (solo al crear: tipo de entidad, nombre y descripción), «Módulos» y «Tipos de servicio». No se escribe ningún código: la plataforma asigna uno interno a partir del nombre. «Crear rol» y «Guardar permisos» guardan todo. Al editar un rol personalizado, el cuadro «Editar rol» también trae el campo «Nombre del rol»: corriges el nombre y los permisos y se guardan juntos (el nombre no puede quedar vacío; el de un rol de sistema no se puede cambiar); si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Sin tipos de servicio en el catálogo solo ves la lista de módulos.",
           },
           {
             variant: "info",
@@ -894,6 +896,10 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
     audience: "Super Admin",
     sectionId: "superadmin",
     keywords: [
+      "capturas de identidad",
+      "foto del rostro",
+      "anverso reverso",
+      "capturas del proveedor",
       "validaciones manuales",
       "validacion manual",
       "identidad manual",
@@ -965,6 +971,19 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
           "Aprobada manual: la aprobaste y la identidad está vigente.",
           "Rechazada: la rechazaste y la persona puede repetir la captura.",
           "Vencida: el plazo terminó sin completarse.",
+        ],
+      },
+      {
+        id: "capturas-proveedor",
+        title: "6. Capturas de identidad del proveedor",
+        paragraphs: [
+          "Cuando la validación la hizo el proveedor de identidad, también puedes ver sus capturas: rostro, documento por delante, documento por detrás y firma. Aparecen en «Ver proceso» de Identidad y en el detalle del trámite, con el mismo visor de la revisión manual, solo en validaciones aprobadas. Solo el Super Admin las ve.",
+        ],
+        bullets: [
+          "Las capturas salen del certificado que entrega el proveedor y se guardan junto a los documentos del trámite. Si una validación aprobada aún no las tiene, se completan al abrir su detalle.",
+          "Solo se muestran las capturas que llegaron: si el certificado no trae una de ellas, esa no aparece y las demás se ven normal.",
+          "Mientras no haya ninguna foto, el recuadro de capturas no se muestra.",
+          "Si una imagen no carga, aparece «No se pudo cargar la imagen.» con el botón «Reintentar».",
         ],
       },
     ],

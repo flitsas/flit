@@ -83,7 +83,7 @@ public sealed class LicenciaTransitoHandlerTests
 
     private static UploadAttachmentInput LtPdf(string name = "lt.pdf") =>
         new(AdjuntarLicenciaTransitoHandler.Tipo, name, "application/pdf", 512,
-            new MemoryStream(Encoding.UTF8.GetBytes("licencia-transito")));
+            new MemoryStream(Encoding.UTF8.GetBytes("%PDF-1.4 licencia-transito")));
 
     // ── Adjuntar LT ───────────────────────────────────────────────────────────
 
@@ -183,6 +183,88 @@ public sealed class LicenciaTransitoHandlerTests
 
         error.Should().Be("invalid_mime");
         result.Should().BeNull();
+    }
+
+    // ── HU #14947 — la LT del organismo es solo PDF ───────────────────────────
+
+    [Theory]
+    [InlineData("image/jpeg")]
+    [InlineData("image/png")]
+    [InlineData("image/webp")]
+    public async Task HU14947_AdjuntarLt_ImagenConMimeNoPdf_RechazaInvalidMime(string mime)
+    {
+        // Given un trámite aprobado con una LT previa, When el organismo sube una imagen,
+        // Then invalid_mime y la LT anterior se conserva (sin borrar ni guardar nada).
+        var ct = TestContext.Current.CancellationToken;
+        var (id, tenantId) = (Guid.NewGuid(), Guid.NewGuid());
+        var instance = InstanceConLtPrevia(id, tenantId);
+        _repo.GetByIdWithAttachmentsAsync(id, tenantId, ct).Returns(instance);
+        var input = new UploadAttachmentInput(
+            AdjuntarLicenciaTransitoHandler.Tipo, "lt.jpg", mime, 4, new MemoryStream([0xFF, 0xD8, 0xFF, 0xE0]));
+
+        var (result, error, _) = await _adjuntar.HandleAsync(id, tenantId, input, null, null, ct);
+
+        error.Should().Be("invalid_mime");
+        result.Should().BeNull();
+        instance.Attachments.Should().ContainSingle(a => a.Filename == "lt_vieja.pdf");
+        _storage.Deleted.Should().BeEmpty();
+        _storage.Saved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task HU14947_AdjuntarLt_MimePdfPeroSinFirmaPdf_RechazaYConservaLtPrevia()
+    {
+        // Given un archivo que declara application/pdf pero no empieza por %PDF-,
+        // Then invalid_mime y la LT previa no se toca.
+        var ct = TestContext.Current.CancellationToken;
+        var (id, tenantId) = (Guid.NewGuid(), Guid.NewGuid());
+        var instance = InstanceConLtPrevia(id, tenantId);
+        _repo.GetByIdWithAttachmentsAsync(id, tenantId, ct).Returns(instance);
+        var input = new UploadAttachmentInput(
+            AdjuntarLicenciaTransitoHandler.Tipo, "falso.pdf", "application/pdf", 12,
+            new MemoryStream(Encoding.UTF8.GetBytes("MZ-ejecutable")));
+
+        var (result, error, _) = await _adjuntar.HandleAsync(id, tenantId, input, null, null, ct);
+
+        error.Should().Be("invalid_mime");
+        result.Should().BeNull();
+        instance.Attachments.Should().ContainSingle(a => a.Filename == "lt_vieja.pdf");
+        _storage.Deleted.Should().BeEmpty();
+        _storage.Saved.Should().BeEmpty();
+        await _repo.DidNotReceive().SaveChangesAsync(ct);
+    }
+
+    [Fact]
+    public async Task HU14947_AdjuntarLt_PdfValido_SeAceptaYReemplazaLaPrevia()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (id, tenantId) = (Guid.NewGuid(), Guid.NewGuid());
+        var instance = InstanceConLtPrevia(id, tenantId);
+        _repo.GetByIdWithAttachmentsAsync(id, tenantId, ct).Returns(instance);
+
+        var (result, error, _) = await _adjuntar.HandleAsync(id, tenantId, LtPdf("nueva.pdf"), null, null, ct);
+
+        error.Should().BeNull();
+        result!.Filename.Should().Be("nueva.pdf");
+        _storage.Deleted.Should().Contain("old/lt");
+    }
+
+    private static ProcedureInstance InstanceConLtPrevia(Guid id, Guid tenantId)
+    {
+        var instance = Instance(id, tenantId, TramiteEstado.Aprobado);
+        instance.Attachments.Add(new ProcedureInstanceAttachment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = tenantId,
+            ProcedureInstanceId = id,
+            Tipo = "licencia_transito",
+            Filename = "lt_vieja.pdf",
+            Mimetype = "application/pdf",
+            StoragePath = "old/lt",
+            Source = "ot",
+            UploadedAt = DateTimeOffset.UtcNow.AddDays(-1),
+        });
+        return instance;
     }
 
     [Fact]

@@ -269,6 +269,7 @@ public static class StatusHistoryModificacionLectura
         ["documento_cargado_admin"] = ("Documento actualizado por el administrador", "documento_admin"), // Bug #14604
         ["tramite_pausado"] = ("Trámite pausado", "pausa"), // HU #14691
         ["tramite_reanudado"] = ("Trámite reanudado", "reanudacion"), // HU #14691
+        ["observacion_fur_actualizada"] = ("Observación del FUR actualizada", "observacion_fur"), // HU #14949
     };
 
     /// <summary>Tipos que entran en la línea de Modificaciones. Lista local para que EF la traduzca a IN.</summary>
@@ -283,6 +284,7 @@ public static class StatusHistoryModificacionLectura
         "documento_cargado_admin", // Bug #14604
         "tramite_pausado", // HU #14691
         "tramite_reanudado", // HU #14691
+        "observacion_fur_actualizada", // HU #14949
     ];
 
     public readonly record struct Fila(
@@ -559,7 +561,9 @@ public static class StatusHistoryModificacionLectura
 
     private static string? AnteriorLegible(JsonElement root)
     {
-        if (!root.TryGetProperty("anterior", out var el) || el.ValueKind != JsonValueKind.String)
+        // HU #14949 — la observación del FUR guarda su valor previo en «observacion_anterior».
+        if ((!root.TryGetProperty("anterior", out var el) || el.ValueKind != JsonValueKind.String)
+            && (!root.TryGetProperty("observacion_anterior", out el) || el.ValueKind != JsonValueKind.String))
             return null;
         return EsFraseCortaSegura(el.GetString(), out var previo) ? previo : null;
     }

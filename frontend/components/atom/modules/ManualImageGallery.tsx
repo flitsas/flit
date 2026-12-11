@@ -46,9 +46,12 @@ type Estado =
 
 type Estados = Record<ManualGalleryKind, Estado>;
 
+/** Origen de las capturas: basta con saber pedir una imagen (manual-images o provider-images). */
+export type ImageSource = Pick<ManualReviewClient, 'getManualImage'>;
+
 /** Carga las capturas disponibles y administra el ciclo de vida de sus URLs de blob. */
 function useManualImages(
-  client: ManualReviewClient,
+  client: ImageSource,
   id: string,
   images: { kind: ManualGalleryKind; available: boolean }[],
 ) {
@@ -98,7 +101,16 @@ function useManualImages(
     };
   }, [id, disponibles, cargar, revocar]);
 
-  return { estados, reintentar: (kind: ManualGalleryKind) => void cargar(kind) };
+  // HU #14952 — el archivo llegó pero el navegador no lo puede pintar (no es una imagen): mismo aviso que un fallo de carga.
+  const fallar = useCallback(
+    (kind: ManualGalleryKind) => {
+      revocar(kind);
+      setEstados((s) => ({ ...s, [kind]: { status: 'error' } }));
+    },
+    [revocar],
+  );
+
+  return { estados, reintentar: (kind: ManualGalleryKind) => void cargar(kind), fallar };
 }
 
 function inicial(images: { kind: ManualGalleryKind; available: boolean }[]): Estados {
@@ -116,8 +128,14 @@ export function ManualImageGallery({
   vidaImagenes,
   onViewerChange,
   validacionFotos,
+  unavailableText = 'Sin captura',
+  soloDisponibles = false,
 }: {
-  client: ManualReviewClient;
+  client: ImageSource;
+  /** Texto de una tarjeta sin captura (HU #14952: «El certificado no trae esta captura.»). */
+  unavailableText?: string;
+  /** Mejora (Épica #14914): pinta solo las capturas que llegaron, sin tarjetas vacías. */
+  soloDisponibles?: boolean;
   id: string;
   images: { kind: ManualImageKind; available: boolean }[];
   /** Fotos de la prueba de vida (Épica #14777); sin ellas no hay tarjetas de vida. */
@@ -128,12 +146,16 @@ export function ManualImageGallery({
   onViewerChange?: (open: boolean) => void;
 }) {
   const todasImagenes = [...images, ...(vidaImagenes ?? []).map((kind) => ({ kind, available: true }))];
-  const { estados, reintentar } = useManualImages(client, id, todasImagenes);
+  const { estados, reintentar, fallar } = useManualImages(client, id, todasImagenes);
   const [ampliada, setAmpliada] = useState<ManualGalleryKind | null>(null);
-  const kindsVisibles: readonly ManualGalleryKind[] = [
+  const kindsBase: readonly ManualGalleryKind[] = [
     ...MANUAL_IMAGE_KINDS,
     ...MANUAL_VIDA_KINDS.filter((k) => vidaImagenes?.includes(k)),
   ];
+  // HU #14952 / Épica #14914: opcionalmente solo las capturas que llegaron (sin tarjetas vacías).
+  const kindsVisibles = soloDisponibles
+    ? kindsBase.filter((k) => todasImagenes.some((i) => i.kind === k && i.available))
+    : kindsBase;
   const vida = validacionFotos?.vida;
   const vidaNoVerificada = vida?.estado === 'no_verificada';
 
@@ -164,7 +186,7 @@ export function ManualImageGallery({
                     className="group relative h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-flit-brand"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element -- URL de blob de una imagen protegida */}
-                    <img src={estado.url} alt={alt} className="h-full w-full object-contain" />
+                    <img src={estado.url} alt={alt} onError={() => fallar(kind)} className="h-full w-full object-contain" />
                     <span className="absolute bottom-2 right-2 inline-flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground transition group-hover:text-flit-brand">
                       <Icono nombre="buscar" className="h-3.5 w-3.5" />
                     </span>
@@ -189,7 +211,7 @@ export function ManualImageGallery({
                 ) : (
                   <div className="flex flex-col items-center gap-1 text-muted-foreground">
                     <ImageOff className="h-5 w-5" aria-hidden />
-                    <p className="text-xs">Sin captura</p>
+                    <p className="px-2 text-center text-xs">{unavailableText}</p>
                   </div>
                 )}
               </div>

@@ -240,4 +240,114 @@ public sealed class InvitationRepository(IIdentityDb db) : IInvitationRepository
         ex.InnerException is PostgresException pg
         && pg.SqlState == PostgresErrorCodes.UniqueViolation
         && pg.ConstraintName == PendingUniqueIndex;
+
+    public async Task<InvitationForEdit?> FindForEditAsync(
+        Guid invitationId, Guid? scopeTenantId, CancellationToken cancellationToken)
+    {
+        var query = db.UserInvitations.AsNoTracking().Where(x => x.Id == invitationId);
+
+        if (scopeTenantId is { } tenantId)
+            query = query.Where(x => x.TenantId == tenantId);
+
+        var entity = await query
+            .Select(x => new { x.Id, x.TenantId, x.Status, x.RoleId })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (entity is null)
+            return null;
+
+        var roleIds = await db.InvitationRoles
+            .AsNoTracking()
+            .Where(r => r.InvitationId == entity.Id && r.DeletedAt == null)
+            .Select(r => r.RoleId)
+            .ToListAsync(cancellationToken);
+
+        if (roleIds.Count == 0 && entity.RoleId is { } single)
+            roleIds.Add(single);
+
+        return new InvitationForEdit(entity.Id, entity.TenantId, entity.Status, roleIds);
+    }
+
+    public async Task<bool> ReplaceRolesAsync(
+        Guid invitationId, IReadOnlyList<Guid> roleIds, Guid updatedBy, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(roleIds);
+
+        // Con Npgsql la transacción de usuario corre DENTRO de la estrategia de reintentos.
+        if (db.Database.IsRelational() && db.Database.CurrentTransaction is null)
+        {
+            var strategy = db.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+                var done = await ApplyRolesAsync(invitationId, roleIds, updatedBy, cancellationToken);
+                if (done)
+                    await transaction.CommitAsync(cancellationToken);
+                else
+                    await transaction.RollbackAsync(cancellationToken);
+                return done;
+            });
+        }
+
+        return await ApplyRolesAsync(invitationId, roleIds, updatedBy, cancellationToken);
+    }
+
+    private async Task<bool> ApplyRolesAsync(
+        Guid invitationId, IReadOnlyList<Guid> roleIds, Guid updatedBy, CancellationToken cancellationToken)
+    {
+        var invitation = await db.UserInvitations
+            .FirstOrDefaultAsync(x => x.Id == invitationId, cancellationToken);
+
+        // Estado comprobado dentro de la transacción: si otro proceso la aceptó o canceló, no se toca nada.
+        if (invitation is null || invitation.Status != "pending")
+            return false;
+
+        var now = DateTimeOffset.UtcNow;
+        var wanted = roleIds.Distinct().ToList();
+
+        // Incluye las filas ya en soft-delete: el índice único (tenant, invitación, rol) no es parcial, así que un rol
+        // que vuelve se REVIVE en vez de insertarse otra vez.
+        var existing = await db.InvitationRoles
+            .Where(r => r.InvitationId == invitationId)
+            .ToListAsync(cancellationToken);
+
+        // El índice uq_invitation_roles_single permite UNA sola fila activa por invitación: primero se
+        // borran (y guardan) las que ya no se quieren; si no, EF puede mandar el INSERT/revive antes del UPDATE.
+        foreach (var row in existing.Where(r => r.DeletedAt is null && !wanted.Contains(r.RoleId)))
+        {
+            row.DeletedAt = now;
+            row.DeletedBy = updatedBy;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        foreach (var row in existing.Where(r => r.DeletedAt is not null && wanted.Contains(r.RoleId)))
+        {
+            row.DeletedAt = null;
+            row.DeletedBy = null;
+            row.UpdatedAt = now;
+            row.UpdatedBy = updatedBy;
+        }
+
+        foreach (var roleId in wanted.Where(w => existing.TrueForAll(e => e.RoleId != w)))
+        {
+            db.InvitationRoles.Add(new InvitationRole
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = invitation.TenantId,
+                InvitationId = invitationId,
+                RoleId = roleId,
+                CreatedAt = now,
+                RowVersion = 0,
+            });
+        }
+
+        invitation.RoleId = wanted[0];
+        invitation.UpdatedAt = now;
+        invitation.UpdatedBy = updatedBy;
+
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
 }

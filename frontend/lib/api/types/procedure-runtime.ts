@@ -690,6 +690,7 @@ export interface ProcedureInstanceEvent {
     | 'revocatoria_rechazada'
     | 'documento_cargado_admin'
     | 'identidad_manual_rechazada'
+    | 'observacion_fur_actualizada'
     | 'identidad_solicitada'
     | 'identidad_ayuda_solicitada';
   createdAt: string;
@@ -1839,6 +1840,21 @@ export interface BiometricValidation {
    * `null`/ausente si la validación no llegó a Verify (manual, simulada) o la respuesta es anterior al campo.
    */
   kyverumVerificationId?: string | null;
+  /**
+   * HU #14952 (backend #14951) — estado de las 4 capturas del certificado. Ausente en respuestas anteriores.
+   * Abrir el detalle (`GET .../biometric-validations/{id}`) dispara el backfill en el backend.
+   */
+  imagenes?: IdentityImagesStatus | null;
+}
+
+/** `no_devuelta`: el proveedor respondió pero el certificado no trae esa captura. */
+export type IdentityImageState = 'disponible' | 'no_devuelta';
+
+export interface IdentityImagesStatus {
+  rostro: IdentityImageState;
+  anverso: IdentityImageState;
+  reverso: IdentityImageState;
+  firma: IdentityImageState;
 }
 
 /**
@@ -2867,4 +2883,13 @@ export interface MandateSignerPrevisto {
 export interface ForzarMatriculaResult {
   id: string;
   forzada: boolean;
+}
+
+/** HU #14949/#14950 — respuesta de `PUT /instances/{id}/fur-observaciones`. */
+export interface FurObservacionesResult {
+  observacion: string | null;
+  cambio: boolean;
+  /** `false`: la observación quedó guardada pero el FUR no se regeneró. */
+  furRegenerado: boolean;
+  errorRegeneracion?: string | null;
 }
