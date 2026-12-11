@@ -27,7 +27,6 @@ import {
   getGrantablePermissions,
   getTenantRole,
   setTenantRolePermissions,
-  updateTenantRole,
   type GrantablePermission,
   type TenantRole,
   type TenantRoleDetail,
@@ -178,8 +177,8 @@ export function CompanyRoleFormModal({ mode, onClose, onSaved }: CompanyRoleForm
           permissionIds,
         });
       } else if (role) {
-        await updateTenantRole(role.id, { name: name.trim(), description: description.trim() || null });
-        await setTenantRolePermissions(role.id, permissionIds);
+        // HU #14958: una sola llamada (una transacción) con nombre, descripción y permisos.
+        await setTenantRolePermissions(role.id, permissionIds, { name: name.trim(), description: description.trim() || null });
       }
       onSaved();
     } catch (err) {

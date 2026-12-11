@@ -1,3 +1,4 @@
+using Flit.Tramites.Application.Identity;
 using Flit.Tramites.Application.UseCases.ProcedureInstances;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Repositories;
@@ -13,7 +14,9 @@ namespace Flit.Tramites.Application.UseCases.Persons;
 /// endpoint cada pocos segundos mientras el estado no sea terminal.
 /// HU #11069 — enriquece el DTO con el trámite primario y <c>linkedProcedures</c> (misma identidad).
 /// </summary>
-public sealed class GetPrevalidacionDetailHandler(IProcedureInstanceRepository repo)
+public sealed class GetPrevalidacionDetailHandler(
+    IProcedureInstanceRepository repo,
+    IIdentitySignatureCapture? signatureCapture = null)
 {
     public async Task<(BiometricValidationDto? Result, string? Error)> HandleAsync(
         Guid tenantId, Guid id, CancellationToken ct = default)
@@ -23,6 +26,10 @@ public sealed class GetPrevalidacionDetailHandler(IProcedureInstanceRepository r
         // criterio que GetIdentityAuditHandler/GetIdentityAuditByValidationHandler).
         if (validation is null || validation.TenantId != tenantId)
             return (null, "not_found");
+
+        // HU #14951 — backfill perezoso de las fotos del certificado Kyverum (rostro, anverso, reverso): validaciones aprobadas
+        // antes de este cambio, o cuyo PDF aún no existía. Best-effort: nunca rompe el detalle.
+        await TryBackfillCapturesAsync(validation, ct);
 
         var now = DateTimeOffset.UtcNow;
         var baseDto = IniciarBiometriaHandler.ToDto(validation, now);
@@ -35,6 +42,26 @@ public sealed class GetPrevalidacionDetailHandler(IProcedureInstanceRepository r
             Modalidad = (validation.ProcedureInstance != null && validation.ProcedureInstance.ProcedureType != null ? validation.ProcedureInstance.ProcedureType.Family : ""),
             LinkedProcedures = linked,
         }, null);
+    }
+
+    private async Task TryBackfillCapturesAsync(ProcedureInstanceBiometricValidation validation, CancellationToken ct)
+    {
+        if (signatureCapture is null)
+            return;
+
+        try
+        {
+            if (await signatureCapture.EnsureCapturesAsync(validation, ct) == IdentitySignatureCaptureOutcome.Captured)
+                await repo.SaveChangesAsync(ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // El detalle se sirve igual; las fotos se reintentan en la próxima apertura.
+        }
     }
 
     private async Task<IReadOnlyList<LinkedProcedureDto>> LoadLinkedProceduresAsync(

@@ -302,10 +302,11 @@ export const superadminClient = {
     request<{ id: string }>('/api/v1/superadmin/roles', { method: 'POST', body: JSON.stringify(body) }),
   deleteRole: (id: string) =>
     request<void>(`/api/v1/superadmin/roles/${id}`, { method: 'DELETE' }),
-  setRolePermissions: (id: string, permissionIds: string[]) =>
+  // HU #14958: `name` opcional; nombre y permisos viajan en una sola transacción.
+  setRolePermissions: (id: string, permissionIds: string[], extra?: { name?: string }) =>
     request<RbacRoleDetail>(`/api/v1/superadmin/roles/${id}/permissions`, {
       method: 'PUT',
-      body: JSON.stringify({ permissionIds }),
+      body: JSON.stringify(extra?.name !== undefined ? { permissionIds, name: extra.name } : { permissionIds }),
     }),
   activateRole: (id: string) =>
     request<void>(`/api/v1/superadmin/roles/${id}/activate`, { method: 'PATCH' }),

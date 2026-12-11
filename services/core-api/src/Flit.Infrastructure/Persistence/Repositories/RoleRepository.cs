@@ -175,6 +175,34 @@ public sealed class RoleRepository(FlitDbContext db) : IRoleRepository
                 ct);
     }
 
+    public async Task SaveDetailsAndPermissionsAsync(
+        Guid roleId, string? name, string? description, IReadOnlyList<Guid> permissionIds, CancellationToken ct)
+    {
+        // HU #14957: sin nombre es el flujo de siempre. Con nombre, ambos cambios van en la misma transacción
+        // (dentro de la estrategia de reintentos de Npgsql); SetPermissionsAsync reutiliza la transacción abierta.
+        if (name is null)
+        {
+            await SetPermissionsAsync(roleId, permissionIds, ct);
+            return;
+        }
+
+        if (db.Database.IsRelational() && db.Database.CurrentTransaction is null)
+        {
+            var strategy = db.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                await UpdateDetailsAsync(roleId, name, description, ct);
+                await SetPermissionsAsync(roleId, permissionIds, ct);
+                await transaction.CommitAsync(ct);
+            });
+            return;
+        }
+
+        await UpdateDetailsAsync(roleId, name, description, ct);
+        await SetPermissionsAsync(roleId, permissionIds, ct);
+    }
+
     public async Task<IReadOnlyList<PermissionInfo>> GetPermissionInfosAsync(IReadOnlyList<Guid> permissionIds, CancellationToken ct)
     {
         return await (

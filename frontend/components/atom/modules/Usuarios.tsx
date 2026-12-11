@@ -4,13 +4,14 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
-import { getUsers, getRoles, assignRole, blockUser, unblockUser, updateUser, deleteUser, restoreUser, resendInvitation, cancelInvitation, reactivateInvitation, TenantUser, TenantRole } from "@/lib/api/security";
+import { getUsers, getRoles, assignRole, blockUser, unblockUser, updateUser, deleteUser, restoreUser, resendInvitation, cancelInvitation, reactivateInvitation, updateInvitationRoles, TenantUser, TenantRole } from "@/lib/api/security";
 import { EditUserModal } from "./users/EditUserModal";
 import { DeleteUserDialog } from "./users/DeleteUserDialog";
 import { RestoreUserDialog } from "./users/RestoreUserDialog";
 import { ResendInvitationButton } from "./users/ResendInvitationButton";
 import { ReactivateInvitationButton } from "./users/ReactivateInvitationButton";
 import { CancelInvitationDialog } from "./users/CancelInvitationDialog";
+import { EditInvitationRoleModal } from "./users/EditInvitationRoleModal";
 import { InviteUserModal } from "./users/InviteUserModal";
 import { UsuariosBulkInvite } from "./users/UsuariosBulkInvite";
 import { UsersTable, toUserRow } from "./users/UsersTable";
@@ -115,6 +116,10 @@ export function Usuarios() {
   const [permissionsTarget, setPermissionsTarget] = useState<TenantUser | null>(null);
   const [editRoles, setEditRoles] = useState<TenantRole[]>([]);
   const [editRolesLoading, setEditRolesLoading] = useState(false);
+  // HU #14956 — objetivo del modal «Corregir rol» (filas "Pendiente") y sus roles asignables.
+  const [roleFixTarget, setRoleFixTarget] = useState<TenantUser | null>(null);
+  const [roleFixRoles, setRoleFixRoles] = useState<TenantRole[]>([]);
+  const [roleFixRolesLoading, setRoleFixRolesLoading] = useState(false);
 
   // AC4 (HU #10623): "Eliminados" es exclusivo de SuperAdmin. "Clientes ICT" requiere ict.clients.manage.
   // HU #13200 AC6: "Clientes de integración" es exclusivo de SuperAdmin (la API de la HU #13088 también).
@@ -242,6 +247,52 @@ export function Usuarios() {
     };
   }, [editTarget, isSuperAdmin, roles, rolesLoading]);
 
+  // HU #14956: roles asignables a la invitación, con la misma regla que al invitar — AdminCompany usa
+  // los de su tenant; SuperAdmin el catálogo del perfil de la fila sin el rol SuperAdmin.
+  useEffect(() => {
+    if (!roleFixTarget) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setRoleFixRoles([]);
+      setRoleFixRolesLoading(false);
+      return;
+    }
+    if (!isSuperAdmin) {
+      setRoleFixRoles(roles);
+      setRoleFixRolesLoading(rolesLoading);
+      return;
+    }
+    let cancelled = false;
+    setRoleFixRolesLoading(true);
+    void superadminClient
+      .listRoles(targetEntityTypeForProfile(resolveProfile(roleFixTarget)))
+      .then((list) => {
+        if (cancelled) return;
+        setRoleFixRoles(
+          list
+            .filter((r) => r.isActive && !isSuperAdminRole(r.code))
+            .map((r) => ({
+              id: r.id,
+              code: r.code,
+              name: r.name,
+              description: r.description,
+              isSystem: r.isSystem,
+              permissionCount: r.permissionCount,
+              createdAt: r.createdAt,
+              productCode: r.productCode,
+            })),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setRoleFixRoles([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRoleFixRolesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [roleFixTarget, isSuperAdmin, roles, rolesLoading]);
+
   // Acciones de cada fila. Se declaran como datos (RowAction[]) para que UsersTable las muestre
   // en un solo botón «Acciones» con menú (RowActionsMenu), con las destructivas al final.
   function actionsForUser(userId: string): RowAction[] {
@@ -325,6 +376,16 @@ export function Usuarios() {
         label: `Eliminar usuario ${u.fullName}`,
         tone: "danger",
         onClick: () => setDeleteTarget(u),
+      });
+    }
+
+    // HU #14956: «Corregir rol» SOLO en filas pendientes, junto a Reenviar y Cancelar invitación.
+    if (u.status === "pending") {
+      actions.push({
+        icon: iconoComo("lapiz"),
+        label: `Corregir rol de ${u.fullName}`,
+        tone: "primary",
+        onClick: () => setRoleFixTarget(u),
       });
     }
 
@@ -693,6 +754,22 @@ export function Usuarios() {
           isSelf={permissionsTarget.id === currentUserId}
           invitationPending={isInvitationRow(permissionsTarget)}
           onClose={() => setPermissionsTarget(null)}
+        />
+      )}
+      {roleFixTarget && (
+        <EditInvitationRoleModal
+          invitation={{
+            id: roleFixTarget.id,
+            fullName: roleFixTarget.fullName,
+            email: roleFixTarget.email,
+            roleId: roleFixTarget.roleId ?? roleFixTarget.roleIds?.[0] ?? null,
+          }}
+          roles={roleFixRoles}
+          rolesLoading={roleFixRolesLoading}
+          onSave={updateInvitationRoles}
+          onClose={() => setRoleFixTarget(null)}
+          onSaved={() => void loadUsers()}
+          onStale={() => void loadUsers()}
         />
       )}
       {resetPasswordTarget && (

@@ -24,6 +24,7 @@ import { EncabezadoFiltrable } from "@/components/atom/FiltroColumna";
 import { filtrarFilas, type AccesoresFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 import { columnasHijas } from "./company-filter-columns";
+import { BulkDeactivateChildrenDialog } from "./BulkDeactivateChildrenDialog";
 import { ChildCompanyStatusDialog } from "./ChildCompanyStatusDialog";
 import { CreateChildCompanyDialog } from "./CreateChildCompanyDialog";
 
@@ -65,9 +66,15 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
   const pg = usePaginacion("companies.NetworkChildrenPanel");
   // HU #13999 — filtros por columna en cliente (estándar HU #13997).
   const { setPage } = pg;
+  // HU #14954 — selección múltiple de hijas activas; se limpia al cambiar página o filtro.
+  const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
   const filtros = useTablaFiltros({
     columnas: COLUMNAS,
-    onCambio: () => setPage(1),
+    onCambio: () => {
+      setPage(1);
+      setSeleccion(new Set());
+    },
   });
   const [children, setChildren] = useState<CompanyChildListItem[]>([]);
   const visibles = useMemo(
@@ -142,6 +149,34 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
     setStatus("ready");
   };
 
+  const paginaActual = pg.paginar(visibles);
+  const activasPagina = paginaActual.filter((c) => c.estadoActivo);
+  const todasMarcadas =
+    activasPagina.length > 0 && activasPagina.every((c) => seleccion.has(c.id));
+  const seleccionadas = children.filter((c) => seleccion.has(c.id) && c.estadoActivo);
+
+  const toggleUna = (id: string) =>
+    setSeleccion((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleTodas = () =>
+    setSeleccion(todasMarcadas ? new Set() : new Set(activasPagina.map((c) => c.id)));
+
+  const handleBulkConfirmed = (updated: CompanyListItem[]) => {
+    const porId = new Map(updated.map((u) => [u.id, u]));
+    setChildren((prev) =>
+      prev.map((c) => {
+        const u = porId.get(c.id);
+        return u ? { ...c, estadoActivo: u.estadoActivo, rowVersion: u.rowVersion } : c;
+      }),
+    );
+    setSeleccion(new Set());
+    setBulkOpen(false);
+  };
+
   const handleStatusConfirmed = (updated: CompanyChildListItem) => {
     setChildren((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
     setStatusTarget(null);
@@ -189,6 +224,33 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
         >
           {(
             <div className={TABLA_TARJETA_CLS}>
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs"
+                role="status"
+              >
+                <span className="font-semibold">
+                  {seleccionadas.length} {seleccionadas.length === 1 ? "hija seleccionada" : "hijas seleccionadas"}
+                </span>
+                <span className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSeleccion(new Set())}
+                    disabled={seleccionadas.length === 0}
+                    className="rounded-xl border px-3 py-1.5 text-xs font-medium disabled:opacity-60"
+                  >
+                    Quitar selección
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkOpen(true)}
+                    disabled={seleccionadas.length === 0}
+                    className="rounded-xl px-3 py-1.5 text-xs font-semibold disabled:opacity-60"
+                    style={{ background: "var(--destructive)", color: "var(--destructive-foreground)" }}
+                  >
+                    Desactivar seleccionadas
+                  </button>
+                </span>
+              </div>
               <div className="overflow-x-auto">
                 {/* Bug #13055 — tabla homologada con el modelo de trámites */}
                 <table
@@ -200,7 +262,21 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                     <tr>
                       <th
                         scope="col"
-                        className={`${TABLA_HEADER_CELL_CLS} rounded-l-xl`}
+                        className={`${TABLA_HEADER_CELL_CLS} rounded-l-xl w-10`}
+                        style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
+                      >
+                        <input
+                          type="checkbox"
+                          aria-label="Seleccionar todas las hijas activas de esta página"
+                          className="h-4 w-4 accent-flit-brand"
+                          checked={todasMarcadas}
+                          disabled={activasPagina.length === 0}
+                          onChange={toggleTodas}
+                        />
+                      </th>
+                      <th
+                        scope="col"
+                        className={`${TABLA_HEADER_CELL_CLS}`}
                         style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
                       >
                         <EncabezadoFiltrable filtros={filtros} columnaId="razonSocial">
@@ -255,19 +331,33 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                   <tbody className={TABLA_MOVIL_TBODY_CLS}>
                     {visibles.length === 0 && filtros.hayFiltros ? (
                       <tr className={TABLA_MOVIL_FILA_ANCHA_CLS}>
-                        <td colSpan={6} className={TABLA_MOVIL_FILA_ANCHA_CLS}>
+                        <td colSpan={7} className={TABLA_MOVIL_FILA_ANCHA_CLS}>
                           <TablaFiltrosVacio onLimpiar={filtros.limpiar} />
                         </td>
                       </tr>
                     ) : null}
-                    {pg.paginar(visibles).map((child) => (
+                    {paginaActual.map((child) => (
                       <tr
                         key={child.id}
                         className={`bg-card ${TABLA_ROW_HOVER_CLS} ${TABLA_MOVIL_ROW_CLS}`}
                       >
                         <td
+                          data-label="Seleccionar"
+                          className={`rounded-l-xl border-y border-l px-4 py-3 ${TABLA_MOVIL_CELL_CLS}`}
+                          style={{ borderColor: "var(--border)" }}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`Seleccionar ${child.razonSocial}`}
+                            className="h-4 w-4 accent-flit-brand"
+                            checked={seleccion.has(child.id)}
+                            disabled={!child.estadoActivo}
+                            onChange={() => toggleUna(child.id)}
+                          />
+                        </td>
+                        <td
                           data-label="Cliente"
-                          className={`rounded-l-xl border-y border-l px-4 py-3 font-semibold ${TABLA_MOVIL_CELL_CLS} ${TABLA_MOVIL_CELL_TITULO_CLS}`}
+                          className={`border-y px-4 py-3 font-semibold ${TABLA_MOVIL_CELL_CLS} ${TABLA_MOVIL_CELL_TITULO_CLS}`}
                           style={{ borderColor: "var(--border)" }}
                         >
                           {child.razonSocial}
@@ -340,8 +430,14 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
                   page={pg.page}
                   pageSize={pg.pageSize}
                   totalCount={visibles.length}
-                  onPageChange={pg.setPage}
-                  onPageSizeChange={pg.setPageSize}
+                  onPageChange={(p) => {
+                    setSeleccion(new Set());
+                    pg.setPage(p);
+                  }}
+                  onPageSizeChange={(n) => {
+                    setSeleccion(new Set());
+                    pg.setPageSize(n);
+                  }}
                   noun="clientes"
                 />
               )}
@@ -365,6 +461,15 @@ export function NetworkChildrenPanel({ headTenantId, headTenantType }: NetworkCh
           child={statusTarget}
           onClose={() => setStatusTarget(null)}
           onConfirmed={handleStatusConfirmed}
+        />
+      )}
+
+      {bulkOpen && seleccionadas.length > 0 && (
+        <BulkDeactivateChildrenDialog
+          headTenantId={headTenantId}
+          selected={seleccionadas}
+          onClose={() => setBulkOpen(false)}
+          onConfirmed={handleBulkConfirmed}
         />
       )}
 

@@ -14,6 +14,9 @@ const MESSAGES: Record<string, string> = {
   ROLE_PERMISSION_PRODUCT_MISMATCH: "Un rol solo puede incluir permisos de su mismo producto.",
   ROLE_CODE_DUPLICATE: "No se pudo crear el rol. Intenta de nuevo.",
   ROLE_HAS_ACTIVE_USERS: "El rol está asignado a usuarios. Cámbialos de rol antes de eliminarlo.",
+  ROLE_NAME_EMPTY: "El nombre no puede quedar vacío.",
+  ROLE_NAME_TOO_LONG: "El nombre no puede superar 100 caracteres.",
+  ROLE_SYSTEM_RENAME_LOCKED: "El nombre de un rol de sistema no se puede cambiar.",
   ROLE_READ_ONLY: "Los roles globales de FLIT son de solo lectura.",
   // HU #13666: «Crear» de un tipo de servicio sin su «Ver» (mismo texto que el Panel SA).
   [FAMILY_CREATE_REQUIRES_READ_CODE]: FAMILY_CREATE_REQUIRES_READ_MESSAGE,

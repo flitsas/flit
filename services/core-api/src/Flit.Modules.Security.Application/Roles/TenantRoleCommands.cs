@@ -21,7 +21,9 @@ public sealed record SetTenantRolePermissionsCommand(
     Guid RoleId,
     IReadOnlyList<Guid> PermissionIds,
     IReadOnlyCollection<string> CallerPermissions,
-    Guid? EditorUserId = null);
+    Guid? EditorUserId = null,
+    string? Name = null,
+    string? Description = null);
 
 /// <summary>HU #13441 — cambio de nombre y descripción de un rol propio del tenant.</summary>
 public sealed record UpdateTenantRoleCommand(Guid TenantId, Guid RoleId, string Name, string? Description);

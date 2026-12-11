@@ -3854,12 +3854,6 @@ paths:
           in: query
           required: false
           schema: { type: string, format: uuid }
-        - name: excludeUserId
-          in: query
-          required: false
-          description: >
-            Usuario que se está editando: `reservedBy` no lo nombra a él mismo. Las invitaciones pendientes tampoco reservan.
-          schema: { type: string, format: uuid }
       responses:
         "200":
           description: Compañías cliente del OT.
@@ -3913,15 +3907,15 @@ paths:
         "204":
           description: Alcance actualizado.
         "400":
-          description: CLIENT_SCOPE_EMPTY, CLIENT_SCOPE_INVALID_CLIENT o CLIENT_SCOPE_INVALID_MODE (modo fuera de `todos`, `especificos`, `excepto_reservados`).
+          description: CLIENT_SCOPE_EMPTY o CLIENT_SCOPE_INVALID_CLIENT.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: >
-            CLIENT_SCOPE_SELF, CLIENT_SCOPE_EXCEEDS_ACTOR (el actor restringido pide ampliar: con lista no da `todos`
-            ni `excepto_reservados` ni clientes fuera de su lista; con `excepto_reservados` no da `todos` ni clientes reservados por otros) o sin permiso.
+            CLIENT_SCOPE_SELF, CLIENT_SCOPE_EXCEEDS_ACTOR (el actor tiene alcance `especificos` y pide `todos` o
+            compañías fuera del suyo) o sin permiso.
           content:
             application/json:
               schema:
@@ -4892,6 +4886,68 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResendCooldownErrorResponse"
 
+  /api/v1/security/invitations/{invitationId}/roles:
+    parameters:
+      - name: invitationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Security]
+      operationId: securityUpdateInvitationRoles
+      summary: Corrige los roles de una invitación pendiente (HU #14955)
+      description: >
+        Reemplaza el conjunto COMPLETO de roles de una invitación pendiente. No cambia el token, `LastSentAt`
+        ni el estado; el usuario activará su cuenta con los roles corregidos. Mismas reglas de rol que al invitar
+        (SuperAdmin no asignable, tipo de entidad, roles de administrador solo para administradores, alcance OT)
+        y mismo permiso/alcance que reenviar o cancelar. Compañía (`AdminCompany`) o SuperAdmin.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInvitationRolesRequest"
+      responses:
+        "200":
+          description: Roles actualizados.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateInvitationRolesResponse"
+        "400":
+          description: Sin roles (`NO_ROLES_SELECTED`) o rol de caja (`CAJA_ROLE_EXCLUSIVE`, solo ruta de compañía).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado.
+        "403":
+          description: Sin permiso o fuera de alcance.
+        "404":
+          description: La invitación no existe o no pertenece al alcance del caller (`INVITATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: La invitación ya no está pendiente (`INVITATION_NOT_PENDING`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Algún rol no es asignable. `code` = `SUPERADMIN_ROLE_NOT_ASSIGNABLE`, `ADMIN_ROLE_NOT_ASSIGNABLE`,
+            `ROLE_TARGET_ENTITY_TYPE_MISMATCH`, `ROLE_NOT_FOUND`, `TARGET_NOT_TRANSIT_OFFICE`,
+            `TARGET_TENANT_OUT_OF_SCOPE`, `CANNOT_INVITE_TO_OWN_TENANT`, `INVITER_NOT_AUTHORIZED` o `ROLE_NOT_ALLOWED` (hijas).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/security/invitations/{invitationId}:
     parameters:
       - name: invitationId
@@ -4928,6 +4984,73 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: La invitación ya no está pendiente (fue aceptada o cancelada previamente).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/admin/ot/invitations/{invitationId}/roles:
+    parameters:
+      - name: invitationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: transitOfficeId
+        in: query
+        required: false
+        description: Obligatorio para SuperAdmin.
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Admin OT]
+      operationId: adminOtUpdateInvitationRoles
+      summary: Corrige los roles de una invitación pendiente (HU #14955)
+      description: >
+        Reemplaza el conjunto COMPLETO de roles de una invitación pendiente. No cambia el token, `LastSentAt`
+        ni el estado; el usuario activará su cuenta con los roles corregidos. Mismas reglas de rol que al invitar
+        (SuperAdmin no asignable, tipo de entidad, roles de administrador solo para administradores, alcance OT)
+        y mismo permiso/alcance que reenviar o cancelar. Permiso `ot.usuarios.manage`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInvitationRolesRequest"
+      responses:
+        "200":
+          description: Roles actualizados.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateInvitationRolesResponse"
+        "400":
+          description: Sin roles (`NO_ROLES_SELECTED`) o rol de caja (`CAJA_ROLE_EXCLUSIVE`, solo ruta de compañía).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado.
+        "403":
+          description: Sin permiso o fuera de alcance.
+        "404":
+          description: La invitación no existe o no pertenece al alcance del caller (`INVITATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: La invitación ya no está pendiente (`INVITATION_NOT_PENDING`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Algún rol no es asignable. `code` = `SUPERADMIN_ROLE_NOT_ASSIGNABLE`, `ADMIN_ROLE_NOT_ASSIGNABLE`,
+            `ROLE_TARGET_ENTITY_TYPE_MISMATCH`, `ROLE_NOT_FOUND`, `TARGET_NOT_TRANSIT_OFFICE`,
+            `TARGET_TENANT_OUT_OF_SCOPE`, `CANNOT_INVITE_TO_OWN_TENANT`, `INVITER_NOT_AUTHORIZED` o `ROLE_NOT_ALLOWED` (hijas).
           content:
             application/json:
               schema:
@@ -8386,6 +8509,53 @@ paths:
         "404":
           description: Kind inválido, validación inexistente o sin esa imagen en el ciclo actual (code not_found).
 
+  /api/v1/tramites/biometric-validations/{id}/provider-images/{kind}:
+    get:
+      operationId: getIdentityValidationProviderImage
+      tags: [Tramites, Identidad]
+      summary: Imagen de una validación de identidad, Kyverum o manual (solo Super Admin) — HU #14951, Feature #14943
+      description: >
+        Contrato uniforme para prevalidación, validación de trámite y validación manual. Entrega los bytes de la imagen desde
+        el almacenamiento de adjuntos, con su Content-Type real y `Cache-Control: no-store` (más `Pragma: no-cache` y
+        `X-Content-Type-Options: nosniff`). Es el único acceso: no hay URL pública ni firmada ni ruta de storage. Solo Super
+        Admin (403 `super_admin_required` al resto, 401 anónimo). `kind` ∈ `rostro`, `anverso`, `reverso`, `firma`
+        (alias `face`, `front`, `back`, `signature`); 404 `not_found` si el kind es otro, la validación no existe o esa imagen
+        no está disponible (`BiometricValidationDto.imagenes` = `no_devuelta`). En una validación manual solo cuenta la
+        captura del ciclo actual. Cada entrega queda auditada (`manual_imagenes_consultadas`, `recurso=imagen:<kind>; origen=<proveedor>`,
+        sin rutas ni PII).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [rostro, anverso, reverso, firma, face, front, back, signature]
+      responses:
+        "200":
+          description: Contenido de la imagen.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        "401":
+          description: Sin sesión.
+        "403":
+          description: El usuario no es Super Admin (code super_admin_required).
+        "404":
+          description: Kind inválido, validación inexistente o imagen no disponible (code not_found).
+
   /api/v1/tramites/biometric-validations/{id}/manual-approve:
     post:
       operationId: approveManualIdentityValidation
@@ -8902,6 +9072,263 @@ paths:
           description: >
             La instancia no está en `draft` (`not_draft`) o faltan datos para finalizar
             (`actores_incompletos`, `documentos_incompletos`, `organismo_requerido`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/tramites/preflight-preview:
+    post:
+      operationId: runProcedureInstancePreflightPreview
+      tags: [Tramites]
+      summary: Consulta del vehículo del paso 1 sin crear el trámite (CF-02)
+      description: >
+        Devuelve el semáforo y los bloqueos del preflight sin persistir nada. En matrícula inicial `vin`
+        acepta un VIN de 17 caracteres o un número de serie de 6 a 16 alfanuméricos (maquinaria).
+        **Forzar matrícula:** con `forzarMatricula=true` el SuperAdmin (Admin FLIT) omite el bloqueo
+        «vehículo ya matriculado»; para cualquier otro rol el flag se ignora. `previewToken` es el que
+        devolvió el 422 forzable anterior y evita repetir la consulta al proveedor (opcional; si falta o
+        venció se consulta de nuevo).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, modalidad]
+              properties:
+                tenantId: { type: string, format: uuid }
+                modalidad: { type: string }
+                vin:
+                  type: string
+                  nullable: true
+                  description: VIN de 17 caracteres o, en matrícula inicial, número de serie de 6 a 16 alfanuméricos.
+                plate: { type: string, nullable: true }
+                ownerDocumentType: { type: string, nullable: true }
+                ownerDocumentNumber: { type: string, nullable: true }
+                transitOfficeId: { type: string, format: uuid, nullable: true }
+                procedureTypeCode: { type: string, nullable: true }
+                forzarMatricula:
+                  type: boolean
+                  description: Solo surte efecto para el SuperAdmin; se ignora para otros roles.
+                previewToken:
+                  type: string
+                  description: Token del 422 forzable anterior (extension `previewToken`).
+      responses:
+        "200":
+          description: Resultado del preflight (semáforo y checks).
+        "400":
+          description: Identificador del vehículo o secretaría de tránsito faltante.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: El tipo de trámite indicado no existe o no está publicado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Sin tipo publicado para la modalidad o `DUPLICATE_ACTIVE_PROCEDURE` (extension `procedureInstanceId`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Bloqueo registral. `VEHICLE_STATE_INVALID_FOR_TYPE` lleva las extensions `vehicleStatus`,
+            `procedureType`, `canForce`, `transitOfficeName`, `registrationDate` y, solo si el bloqueo es
+            forzable, `previewToken` (ver `VehicleStateInvalidProblem`). Otros: `TRANSIT_OFFICE_UNAVAILABLE`
+            y bloqueos de carrocería.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VehicleStateInvalidProblem"
+
+  /api/v1/tramites/instances/from-consulta:
+    post:
+      operationId: createProcedureInstanceFromConsulta
+      tags: [Tramites]
+      summary: Crea el trámite al avanzar al paso 2 con el vehículo ya consultado (CF-02)
+      description: >
+        Crea el trámite, persiste los identificadores y deja el preflight persistido en una sola operación.
+        `vin` acepta VIN de 17 caracteres o número de serie de 6 a 16 alfanuméricos en matrícula inicial.
+        `forzarMatricula=true` (solo SuperAdmin; se ignora para otros roles) crea el trámite pese al
+        bloqueo «ya matriculado» y deja la marca y la bitácora del trámite.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, createdByUserId, modalidad]
+              properties:
+                tenantId: { type: string, format: uuid }
+                createdByUserId: { type: string, format: uuid }
+                modalidad: { type: string }
+                vin:
+                  type: string
+                  nullable: true
+                  description: VIN de 17 caracteres o, en matrícula inicial, número de serie de 6 a 16 alfanuméricos.
+                plate: { type: string, nullable: true }
+                ownerDocumentType: { type: string, nullable: true }
+                ownerDocumentNumber: { type: string, nullable: true }
+                previewToken: { type: string, nullable: true }
+                transitOfficeId: { type: string, format: uuid, nullable: true }
+                tipoServicioCode: { type: string, nullable: true }
+                empresaVinculadoraNit: { type: string, nullable: true }
+                empresaVinculadoraRazonSocial: { type: string, nullable: true }
+                procedureTypeCode: { type: string, nullable: true }
+                forzarMatricula:
+                  type: boolean
+                  description: Solo surte efecto para el SuperAdmin; se ignora para otros roles.
+      responses:
+        "201":
+          description: Trámite creado.
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Identificador del vehículo, secretaría de tránsito o `tipoServicioCode` inválidos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Duplicidad (`DUPLICATE_ACTIVE_PROCEDURE`, extension `procedureInstanceId`) u otro conflicto de creación.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Bloqueo registral (`VEHICLE_STATE_INVALID_FOR_TYPE`) o regla de compañía/OT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VehicleStateInvalidProblem"
+
+  /api/v1/tramites/instances/{id}/forzar-matricula:
+    post:
+      operationId: forzarMatriculaProcedureInstance
+      tags: [Tramites]
+      summary: Forzar matrícula de un vehículo ya matriculado (solo SuperAdmin)
+      description: >
+        Marca el trámite de Matrícula Inicial cuyo vehículo ya figura matriculado (RUNT `ACTIVO` o
+        `APROBADO_FLIT`), deja constancia en la bitácora (quién y cuándo) y re-corre el preflight, que a
+        partir de la marca no aplica el bloqueo `VEHICLE_STATE_INVALID_FOR_TYPE` ni al preflight ni al
+        radicar, solo para este trámite. Exclusivo del Admin FLIT, en todos los ambientes. Idempotente.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: "Matrícula forzada; devuelve `{ id, forzada: true, preflight }` con el preflight resultante."
+        "400":
+          description: Falta el header X-Tenant-Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "`FORZAR_MATRICULA_SOLO_SUPERADMIN` — el llamador no es SuperAdmin."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: La instancia no existe para el tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >
+            `not_draft` (solo en borrador o con subsanación activa) o `DUPLICATE_ACTIVE_PROCEDURE`
+            (extension `procedureInstanceId`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            `FORZAR_MATRICULA_NO_APLICA` — el trámite no es de matrícula inicial, el vehículo no figura
+            matriculado o su estado no se pudo confirmar (extension `vehicleStatus`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/tramites/instances/{id}/fur-observaciones:
+    put:
+      operationId: guardarProcedureInstanceFurObservaciones
+      tags: [Tramites]
+      summary: Guardar la observación del FUR con el trámite Entregado (HU #14949)
+      description: >
+        Guarda la observación que se imprime en el recuadro de observaciones del FUR (field value `fur_observations`),
+        regenera el FUR, invalida los consolidados y registra el evento de control `observacion_fur_actualizada` (autor,
+        hora y texto) en el tracking. NO es un cambio de estado: no agrega línea al historial de estados. Solo con el
+        trámite en `entregado`; en cualquier otro estado responde 409 sin cambios. Acepta texto vacío (limpia la
+        observación). Máximo 2.000 caracteres (tras recortar espacios). Si el texto es idéntico al vigente responde
+        200 con `cambio=false` y no regenera ni registra evento. Si la regeneración del FUR falla, la observación queda
+        guardada y `furRegenerado=false` con el código en `errorRegeneracion`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuardarFurObservacionesRequest"
+      responses:
+        "200":
+          description: Observación guardada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuardarFurObservacionesResult"
+        "400":
+          description: Falta X-Tenant-Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Trámite no encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: El trámite no está en estado `entregado` (`estado_invalido`). No se modifica nada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: La observación supera 2.000 caracteres (`observacion_demasiado_larga`).
           content:
             application/json:
               schema:
@@ -12367,6 +12794,12 @@ paths:
                     type: string
                     format: date-time
                     description: Momento de expiración de la URL (UTC, ≈ +10 min).
+                  filename:
+                    type: string
+                    nullable: true
+                    description: >
+                      Nombre de entrega ({tipo}_{radicado}_{placa}.pdf) solo para consolidado y
+                      consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                 required: [url, expiresAt]
         "404": { description: "Trámite o adjunto no encontrado." }
         "503": { description: "No se pudo obtener la URL de previsualización del backend de almacenamiento." }
@@ -12491,7 +12924,9 @@ paths:
         por la descarga / preview-url del adjunto con document.attachmentId.
         Épica #12760 — un GET no fuerza escrituras: force=true responde 400 force_no_permitido_en_get (la
         reconstrucción forzada queda en el POST de generación). HU #12787 — el consolidado maestro es del
-        OT: tipo=consolidado_maestro solo lo pide el SuperAdmin (el resto recibe 403 maestro_solo_ot); si el
+        OT: tipo=consolidado_maestro lo piden también Admin Company/Radicador (Bug #14912), siempre en solo
+        lectura (nunca lo regeneran; sin maestro generado responde 404); el SuperAdmin conserva la entrega
+        con regeneración. Si el
         trámite ya se radicó ante Quipux se sirve el maestro radicado tal cual (modo "radicado_fijo").
       parameters:
         - name: tipo
@@ -13195,7 +13630,7 @@ paths:
                     description: Indica si existe un adjunto de tipo "consolidado_maestro".
                 required: [data, consolidado, consolidado_maestro]
         "401": { description: "No autenticado." }
-        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
+        "403": { description: "Sin acceso a este trámite." }
         "404": { description: "Trámite no encontrado." }
 
   /api/v1/admin/ot/client-procedures/{id}/documents/{attachmentId}/preview-url:
@@ -13241,9 +13676,15 @@ paths:
                     type: string
                     format: date-time
                     description: Momento de expiración de la URL (UTC, ≈ +10 min).
+                  filename:
+                    type: string
+                    nullable: true
+                    description: >
+                      Nombre de entrega ({tipo}_{radicado}_{placa}.pdf) solo para consolidado y
+                      consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                 required: [url, expiresAt]
         "401": { description: "No autenticado." }
-        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
+        "403": { description: "Sin acceso a este trámite." }
         "404": { description: "Adjunto no encontrado." }
         "503": { description: "No se pudo obtener la URL de previsualización del backend de almacenamiento." }
 
@@ -13300,7 +13741,7 @@ paths:
               schema: { $ref: "#/components/schemas/ConsolidadoEntregaResponse" }
         "400": { description: "tipo inválido o force=true (error force_no_permitido_en_get)." }
         "401": { description: "No autenticado." }
-        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
+        "403": { description: "Sin acceso a este trámite." }
         "404": { description: "Trámite no encontrado, o estado final / soloLectura sin consolidado generado." }
         "409": { description: "Migrado V1 sin consolidado, FUR faltante, sin adjuntos, adjunto no disponible o formato no soportado." }
         "503": { description: "No se pudo guardar el consolidado reconstruido en el almacenamiento." }
@@ -13345,14 +13786,7 @@ paths:
                   sha256: { type: string }
                 required: [id, tipo, filename, sha256]
         "401": { description: "No autenticado." }
-        "403":
-          description: "Trámite de un cliente fuera de tu alcance (`OT_PROCEDURE_OUT_OF_SCOPE`, HU #14966) o entidad en modo sólo lectura (`QUIPUX_READONLY`)."
-          content:
-            application/json:
-              schema:
-                oneOf:
-                  - $ref: "#/components/schemas/OtProcedureOutOfScopeError"
-                  - type: object
+        "403": { description: "Sin acceso a este trámite o entidad en modo sólo lectura (QUIPUX_READONLY)." }
         "404": { description: "Trámite no encontrado, o radicado ante Quipux sin consolidado maestro disponible (consolidado_no_generado)." }
         "409": { description: "sin_adjuntos — No hay adjuntos disponibles para consolidar; o adjunto_no_disponible / mimetype_no_soportado." }
 
@@ -17032,6 +17466,112 @@ paths:
         "409": { description: "cobro_no_anulable: el trámite ya llegó a FLIT 2.0 o pasó la ventana." }
         "503": { description: "portal_no_disponible." }
 
+  /api/v1/admin/companies/{headTenantId}/children/{childTenantId}/invitations/{invitationId}/roles:
+    parameters:
+      - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: childTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Admin · Usuarios de hijos]
+      operationId: adminCompanyChildUpdateInvitationRoles
+      summary: Corrige los roles de una invitación pendiente (HU #14955)
+      description: >
+        Reemplaza el conjunto COMPLETO de roles de una invitación pendiente. No cambia el token, `LastSentAt`
+        ni el estado; el usuario activará su cuenta con los roles corregidos. Mismas reglas de rol que al invitar
+        (SuperAdmin no asignable, tipo de entidad, roles de administrador solo para administradores, alcance OT)
+        y mismo permiso/alcance que reenviar o cancelar. Cabeza de grupo sobre una hija propia.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInvitationRolesRequest"
+      responses:
+        "200":
+          description: Roles actualizados.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateInvitationRolesResponse"
+        "400":
+          description: Sin roles (`NO_ROLES_SELECTED`) o rol de caja (`CAJA_ROLE_EXCLUSIVE`, solo ruta de compañía).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado.
+        "403":
+          description: Sin permiso o fuera de alcance.
+        "404":
+          description: La invitación no existe o no pertenece al alcance del caller (`INVITATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: La invitación ya no está pendiente (`INVITATION_NOT_PENDING`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Algún rol no es asignable. `code` = `SUPERADMIN_ROLE_NOT_ASSIGNABLE`, `ADMIN_ROLE_NOT_ASSIGNABLE`,
+            `ROLE_TARGET_ENTITY_TYPE_MISMATCH`, `ROLE_NOT_FOUND`, `TARGET_NOT_TRANSIT_OFFICE`,
+            `TARGET_TENANT_OUT_OF_SCOPE`, `CANNOT_INVITE_TO_OWN_TENANT`, `INVITER_NOT_AUTHORIZED` o `ROLE_NOT_ALLOWED` (hijas).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/admin/companies/{headTenantId}/children/status/bulk:
+    parameters:
+      - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Admin · Red de compañías]
+      operationId: adminCompanyChildrenBulkSetStatus
+      summary: Activa o desactiva varias compañías hijas en lote (HU #14953)
+      description: >
+        Aplica el mismo efecto que `PUT .../children/{childTenantId}/status` a cada hija, en UNA transacción
+        (todo o nada). Se valida el parentesco de TODAS antes de escribir: si alguna no es hija de la cabeza no
+        cambia ninguna (403 `FORBIDDEN_GROUP_HEAD_SCOPE`). Tope de 100 ids por llamada; los repetidos se ignoran.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [childTenantIds, estadoActivo]
+              properties:
+                childTenantIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, format: uuid }
+                estadoActivo:
+                  type: boolean
+      responses:
+        "200":
+          description: Hijas actualizadas (proyección de listado de cada una).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object }
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es la cabeza del grupo o alguna compañía no es hija suya (nada cambia).
+        "404":
+          description: Alguna compañía no existe (nada cambia).
+        "422":
+          description: Lista vacía (`CHILD_IDS_EMPTY`) o más de 100 (`CHILD_IDS_TOO_MANY`).
+
 components:
   securitySchemes:
     bearerAuth:
@@ -17040,17 +17580,6 @@ components:
       bearerFormat: JWT
 
   responses:
-    OtProcedureOutOfScope:
-      description: >-
-        HU #14966 (Épica #14724, ADR-0099): el trámite existe en el organismo del usuario OT pero es de un cliente fuera de su
-        alcance (lista `especificos` sin ese cliente, o `excepto_reservados` con ese cliente reservado). Aplica a TODO endpoint de
-        trámite del OT bajo `/api/v1/admin/ot/**` y `/api/v1/admin/plate-ranges/procedures/**` (detalle, aprobar, rechazar,
-        placa, revocatorias, adjuntos, consolidados, mandato, tracking). El cuerpo no lleva datos del trámite ni del cliente. Un
-        trámite inexistente, borrado o de otro organismo sigue siendo 404 (no se filtra existencia entre organismos).
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/OtProcedureOutOfScopeError"
     ComparendosAdminError:
       description: >-
         Error de negocio de Comparendos con la misma forma que su REST (`{ code, error }`): por ejemplo `YA_MONITOREADO`,
@@ -17254,17 +17783,6 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
-    OtProcedureOutOfScopeError:
-      type: object
-      description: Cuerpo del 403 «sin alcance» (HU #14966). Sin datos del trámite ni del cliente.
-      properties:
-        error:
-          type: string
-          enum: [OT_PROCEDURE_OUT_OF_SCOPE]
-        message:
-          type: string
-          example: "No tienes alcance sobre este trámite: el cliente no está en tu asignación."
-      required: [error, message]
     SessionPolicy:
       type: object
       required: [idleTimeoutMinutes, warnAfterMinutes]
@@ -19818,6 +20336,48 @@ components:
           description: "true activa la compañía; false la desactiva (identity.tenants.is_active)."
       required: [estadoActivo]
 
+    VehicleStateInvalidProblem:
+      type: object
+      description: >
+        Problem 422 `VEHICLE_STATE_INVALID_FOR_TYPE` (vehículo ya matriculado). Extensions RFC7807 en la raíz.
+      properties:
+        status: { type: integer, example: 422 }
+        title: { type: string, example: VEHICLE_STATE_INVALID_FOR_TYPE }
+        detail: { type: string }
+        vehicleStatus: { type: string, nullable: true }
+        procedureType: { type: string, nullable: true }
+        canForce:
+          type: boolean
+          description: "`true` solo si el llamador es SuperAdmin y el bloqueo es forzable (RUNT ACTIVO / APROBADO_FLIT)."
+        transitOfficeName:
+          type: string
+          nullable: true
+          description: Organismo con el que el vehículo ya figura matriculado.
+        registrationDate:
+          type: string
+          format: date
+          nullable: true
+          description: Fecha de matrícula previa; null si la fuente no la trae.
+        previewToken:
+          type: string
+          description: Solo si el bloqueo es forzable (preflight-preview) y el llamador es SuperAdmin; reutilizable con `forzarMatricula`.
+
+    UpdateInvitationRolesRequest:
+      type: object
+      required: [roleIds]
+      properties:
+        roleIds:
+          type: array
+          minItems: 1
+          description: Conjunto completo de roles de la invitación (reemplaza a los anteriores).
+          items: { type: string, format: uuid }
+    UpdateInvitationRolesResponse:
+      type: object
+      properties:
+        invitationId: { type: string, format: uuid }
+        roleIds:
+          type: array
+          items: { type: string, format: uuid }
     ErrorResponse:
       type: object
       properties:
@@ -21321,14 +21881,10 @@ components:
         Compañías cliente del OT que gestiona el usuario. Ausente = todos los clientes.
         `especificos` exige al menos un `clientTenantIds` (400 CLIENT_SCOPE_EMPTY) y todos
         deben ser clientes del OT (400 CLIENT_SCOPE_INVALID_CLIENT). Quien invita o edita con alcance
-        `especificos` no puede dar `todos`, `excepto_reservados` ni compañías fuera de su alcance; quien tiene
-        `excepto_reservados` no puede dar `todos` ni clientes reservados por otros (403 CLIENT_SCOPE_EXCEEDS_ACTOR).
-        `excepto_reservados` = todo el OT menos los clientes que otro usuario activo tiene en `especificos`;
-        `clientTenantIds` se ignora con `todos` y `excepto_reservados`. Modo fuera de los tres: 400 CLIENT_SCOPE_INVALID_MODE.
-        Si invita sin `clientScope`, el invitado hereda el alcance de quien invita (la lista, o el modo `excepto_reservados`).
-        Sin `clientScope` y sin restricción de quien invita, el invitado nace con `todos` explícito.
+        `especificos` no puede dar `todos` ni compañías fuera de su alcance (403 CLIENT_SCOPE_EXCEEDS_ACTOR);
+        si invita sin `clientScope`, el invitado hereda exactamente el alcance de quien invita.
       properties:
-        mode: { type: string, enum: [todos, especificos, excepto_reservados] }
+        mode: { type: string, enum: [todos, especificos] }
         clientTenantIds:
           type: array
           items: { type: string, format: uuid }
@@ -21337,14 +21893,14 @@ components:
     OtClientScopeSummary:
       type: object
       properties:
-        mode: { type: string, enum: [todos, especificos, excepto_reservados] }
+        mode: { type: string, enum: [todos, especificos] }
         clientCount: { type: integer }
       required: [mode, clientCount]
 
     OtClientScopeResponse:
       type: object
       properties:
-        mode: { type: string, enum: [todos, especificos, excepto_reservados] }
+        mode: { type: string, enum: [todos, especificos] }
         clients:
           type: array
           items:
@@ -21366,29 +21922,12 @@ components:
               tenantId: { type: string, format: uuid }
               name: { type: string }
               nit: { type: string, nullable: true }
-              reservedBy:
-                type: array
-                description: >
-                  Usuarios activos que tienen el cliente en `especificos` (solo nombre visible, sin correo ni documento).
-                  Vacío = libre. Para un actor restringido, quien reserva fuera de su alcance viene sin identidad
-                  (`userId` = 00000000-0000-0000-0000-000000000000 y `name` vacío).
-                items:
-                  type: object
-                  properties:
-                    userId: { type: string, format: uuid }
-                    name: { type: string }
-                  required: [userId, name]
-            required: [tenantId, name, reservedBy]
+            required: [tenantId, name]
         actorRestricted:
           type: boolean
           description: >
-            `true` si quien consulta tiene alcance `especificos` o `excepto_reservados`: `items` ya viene limitado a SU
-            alcance (no puede repartir más de lo que ve). `false` = sin restricción, `items` son todas las compañías cliente del OT.
-        actorScopeMode:
-          type: string
-          nullable: true
-          enum: [especificos, excepto_reservados]
-          description: Tipo de restricción del actor cuando `actorRestricted` es `true`; `null` si no está restringido.
+            `true` si quien consulta tiene alcance `especificos`: `items` ya viene limitado a SU alcance (no puede
+            repartir más de lo que ve). `false` = sin restricción, `items` son todas las compañías cliente del OT.
       required: [items, actorRestricted]
 
     InviteOtUserResponse:
@@ -22909,6 +23448,14 @@ components:
           description: >
             HU #12791 — adjunto `consolidado_maestro` enviado en esa radicación
             (`quipux_submissions.attachment_id`). Null si no se ha radicado.
+        motivoRechazo:
+          type: string
+          nullable: true
+          description: >
+            HU #14945 — motivo completo del rechazo (`procedure_instance_status_history.reason` de la última
+            fila a `rechazado`), en la lista y en el detalle. Solo con estado actual `rechazado` (incluye el
+            rechazo desde preasignación); null si el trámite no está rechazado o se rechazó sin motivo.
+            Aditivo; se proyecta en la misma consulta de la lista (sin N+1).
         clase:
           type: string
           nullable: true
@@ -23215,6 +23762,22 @@ components:
         metadataJson:
           type: string
           nullable: true
+    GuardarFurObservacionesRequest:
+      type: object
+      properties:
+        observacion:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: Texto de la observación del FUR. Nulo o vacío limpia la observación.
+    GuardarFurObservacionesResult:
+      type: object
+      required: [cambio, furRegenerado]
+      properties:
+        observacion: { type: string, nullable: true, description: Observación vigente tras guardar. }
+        cambio: { type: boolean, description: "false si el texto era idéntico al vigente (no se regeneró ni se registró evento)." }
+        furRegenerado: { type: boolean }
+        errorRegeneracion: { type: string, nullable: true, description: Código de error si el FUR no se pudo regenerar. }
     PrendaDto:
       type: object
       description: >
@@ -23320,6 +23883,8 @@ components:
             HU #14302 (Épica #14271) — `true` solo si la validación es MANUAL, está aprobada y su carta de identidad ya fue
             generada. Cuando es `true`, la carta se descarga por `GET /api/v1/tramites/instances/{id}/biometric/{validationId}/certificado`.
             No expone la ruta, la serie ni el hash.
+        imagenes:
+          $ref: "#/components/schemas/IdentityImagesStatus"
         kyverumVerificationId:
           type: string
           nullable: true
@@ -23965,6 +24530,20 @@ components:
           description: >
             HU #14302 — `true` solo si la validación es manual, está aprobada y su carta de identidad ya fue generada (misma regla
             que `BiometricValidationDto.cartaDisponible`). Se descarga por `GET /api/v1/tramites/biometric-validations/{id}/certificado`.
+    IdentityImagesStatus:
+      type: object
+      description: >
+        HU #14951 (Feature #14943) — estado de las 4 imágenes de una validación, uniforme para Kyverum y manual. Sin rutas ni URLs:
+        los bytes salen por `GET /api/v1/tramites/biometric-validations/{id}/provider-images/{kind}` (solo Super Admin). Solo es
+        significativo con la validación aprobada (Kyverum) o con captura recibida (manual); antes todas vienen `no_devuelta`.
+        Las validaciones Kyverum aprobadas antes de este cambio llenan rostro/anverso/reverso al abrir el detalle
+        (`GET /api/v1/tramites/biometric-validations/{id}`), no en el listado.
+      required: [rostro, anverso, reverso, firma]
+      properties:
+        rostro: { type: string, enum: [disponible, no_devuelta] }
+        anverso: { type: string, enum: [disponible, no_devuelta] }
+        reverso: { type: string, enum: [disponible, no_devuelta] }
+        firma: { type: string, enum: [disponible, no_devuelta] }
     ManualPhotoCheck:
       type: object
       required: [estado]
