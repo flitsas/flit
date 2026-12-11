@@ -13,6 +13,30 @@ option csharp_namespace = "Flit.Impuestos.Grpc.V1";
 service ImpuestosService {
   // Totales de liquidaciones de la empresa de la metadata.
   rpc ObtenerResumenEmpresa(ObtenerResumenEmpresaRequest) returns (ObtenerResumenEmpresaResponse);
+
+  // Contacto de liquidación de la empresa de la metadata para un departamento (HU #14959 D4, D7=b, D8=a): el del departamento o
+  // el general («Todos los departamentos»). Lo llama Diagnóstico para completar lo que el RUNT no trae; funciona también para
+  // empresas que solo tienen Diagnóstico. Sin contacto: encontrado=false, nunca un error. Scope platform.impuestos.
+  // PII en claro por la red interna (enmienda C3-bis de ADR-0075, Propuesto).
+  rpc ResolverContactoLiquidacion(ResolverContactoLiquidacionRequest) returns (ContactoLiquidacion);
+}
+
+message ResolverContactoLiquidacionRequest {
+  // Código DANE de dos dígitos del departamento del vehículo; vacío = solo el contacto general.
+  string departamento_codigo = 1;
+}
+
+message ContactoLiquidacion {
+  bool encontrado = 1;
+  // uuid del contacto; vacío si encontrado=false.
+  string contacto_id = 2;
+  string nombre = 3;
+  // Campos vacíos = el contacto no tiene ese dato.
+  string direccion = 4;
+  string municipio_codigo = 5;
+  string departamento_codigo = 6;
+  string correo = 7;
+  string telefono = 8;
 }
 
 message ObtenerResumenEmpresaRequest {}

@@ -91,7 +91,8 @@ public static class Program
         builder.Services.AddAvisosYConciliacion(builder.Configuration);
         // M11: recibos PDF (cola impuestos.recibos con reintentos 1/5/30 min y file-manager categoría impuestos, fail-closed).
         Modulos.Recibos.RecibosEndpoints.AddRecibosImpuestos(builder.Services, builder.Configuration);
-        builder.Services.AddFlitGrpcServer();
+        builder.Services.AddFlitGrpcServer()
+            .RequireServiceToken<Grpc.ImpuestosGrpcService>(Grpc.ImpuestosGrpcService.Scope, ServicioSettings.Codigo);
         builder.Services.AddFlitOutbox<ImpuestosDb>(builder.Configuration);
         builder.Services.AddExceptionHandler<ManejadorReglas>();
         builder.Services.AddProblemDetails();
@@ -169,6 +170,7 @@ public static class Program
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";
         app.MapFlitGrpcPlatform(app.Environment, grpcHost);
+        app.MapGrpcService<Grpc.ImpuestosGrpcService>().RequireHost(grpcHost);
         return app;
     }
 
