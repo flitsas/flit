@@ -291,7 +291,9 @@ export function PrevalidacionEditForm({
 export interface PrevalidacionResendResultPanelProps {
   email: string;
   queued?: boolean;
-  resendCount: number;
+  /** Intentos de envío usados tras este reenvío, y el máximo: los mismos números de la columna «intentos». */
+  usados: number;
+  max: number;
   onClose: () => void;
   /**
    * Aviso previo cuando el reenvío nace de intentar crear una prevalidación de un documento que ya
@@ -303,7 +305,8 @@ export interface PrevalidacionResendResultPanelProps {
 export function PrevalidacionResendResultPanel({
   email,
   queued,
-  resendCount,
+  usados,
+  max,
   onClose,
   notice,
 }: PrevalidacionResendResultPanelProps) {
@@ -339,7 +342,7 @@ export function PrevalidacionResendResultPanel({
         </p>
 
         <p className="mt-4 text-xs opacity-60">
-          Reenvíos usados: {resendCount} de 3.
+          Intentos de envío usados: {usados} de {max}.
         </p>
 
         <div className="mt-6 flex justify-center">
