@@ -24,6 +24,7 @@ public static class ReportesEndpoints
         api.MapGet("/admin/reportes/plataforma", Plataforma).RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
         OperacionEndpoints.Map(api);
         InformeGerencialEndpoints.Map(g);
+        GerenteEndpoints.Map(g);
     }
 
     internal static async Task<Alcance> AlcanceAsync(UsuarioActual usuario, Capacidades capacidades, Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, Reloj reloj, CancellationToken ct)
