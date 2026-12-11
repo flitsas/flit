@@ -8,3 +8,9 @@ export function destinoPlacasVieja(params: URLSearchParams): string {
   const q = destino.toString();
   return q ? `/liquidaciones?${q}` : "/liquidaciones";
 }
+
+/** D13: el módulo gerencial pasó a la pestaña «Gerencial» de Reportes; /gerencial redirige y conserva la compañía. */
+export function destinoGerencialViejo(params: URLSearchParams): string {
+  const empresa = params.get("empresa");
+  return empresa ? `/reportes/gerencial?empresa=${encodeURIComponent(empresa)}` : "/reportes/gerencial";
+}
