@@ -50,6 +50,8 @@ export interface FiltrosHistorial {
   hasta?: string;
   servicioId?: string;
   resultado?: string;
+  /** Solo Super Admin: limita el historial a una compañía (tenant). Sin él, trae todas. */
+  companiaId?: string;
 }
 
 export type RespuestaConsulta =

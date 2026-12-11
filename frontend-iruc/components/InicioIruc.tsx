@@ -8,9 +8,10 @@ import { CabeceraModulo } from "@flit/ui/CabeceraModulo";
 import { DataTable, type DataTableColumn } from "@flit/ui/DataTable";
 import { StatusBadge, type StatusTone } from "@flit/ui/StatusBadge";
 import { TarjetaMetrica, METRICAS_GRID_CLS } from "@flit/ui/TarjetaMetrica";
+import { SearchableSelect } from "@flit/ui/SearchableSelect";
 import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { formatearFechaHora } from "@/lib/formato";
-import { cargarInicio, type DatosInicio } from "@/lib/inicio/api";
+import { cargarInicio, listarCompanias, type CompaniaInicio, type DatosInicio } from "@/lib/inicio/api";
 import type { RegistroHistorial, ResultadoConsulta } from "@/lib/consulta/tipos";
 import { encabezadoFiltrable } from "@/components/tablas/EncabezadoFiltrable";
 import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
@@ -47,22 +48,49 @@ const ULTIMAS = 5;
  * Inicio de IRUC: cupo del ciclo, consultas de hoy, gasto del mes, fallidas, últimas consultas, consumo por servicio y
  * servicios disponibles. Todo sale de core-iruc: el cupo de `/servicios`, el historial y el reporte del cliente.
  */
-export function InicioIruc({ cargar = cargarInicio }: { cargar?: () => Promise<DatosInicio> }) {
+export function InicioIruc({
+  cargar = cargarInicio,
+  companias = listarCompanias,
+  superAdmin = false,
+}: {
+  cargar?: (companiaId?: string) => Promise<DatosInicio>;
+  companias?: () => Promise<CompaniaInicio[]>;
+  /** Solo el Super Admin ve todas las compañías y elige una en el selector. */
+  superAdmin?: boolean;
+}) {
   const router = useRouter();
   const [intento, setIntento] = useState(0);
-  const [estado, setEstado] = useState<{ intento: number; datos: DatosInicio | null } | null>(null);
+  // Compañía elegida en el selector del Super Admin; vacío = todas. Cambiarla vuelve a cargar el inicio.
+  const [compania, setCompania] = useState("");
+  const [opciones, setOpciones] = useState<CompaniaInicio[]>([]);
+  const clave = `${intento}|${compania}`;
+  const [estado, setEstado] = useState<{ clave: string; datos: DatosInicio | null } | null>(null);
 
   useEffect(() => {
     let vigente = true;
-    cargar()
-      .then((datos) => vigente && setEstado({ intento, datos }))
-      .catch(() => vigente && setEstado({ intento, datos: null }));
+    cargar(compania || undefined)
+      .then((datos) => vigente && setEstado({ clave, datos }))
+      .catch(() => vigente && setEstado({ clave, datos: null }));
     return () => {
       vigente = false;
     };
-  }, [cargar, intento]);
+  }, [cargar, clave, compania]);
 
-  const actual = estado?.intento === intento ? estado : null;
+  useEffect(() => {
+    if (!superAdmin) return;
+    let vigente = true;
+    companias().then((lista) => vigente && setOpciones(lista));
+    return () => {
+      vigente = false;
+    };
+  }, [companias, superAdmin]);
+
+  // Una compañía puede tener filas de habilitación con nombres distintos (cada una guarda el suyo). El nombre oficial
+  // sale de la lista de compañías de Identidad, por tenant; si la compañía no está en esa lista, queda el guardado.
+  const nombreOficial = useMemo(() => new Map(opciones.map((c) => [c.id, c.nombre])), [opciones]);
+  const etiquetaCompania = (companiaId?: string, guardado?: string) => (companiaId && nombreOficial.get(companiaId)) || guardado;
+
+  const actual = estado?.clave === clave ? estado : null;
   const datos = actual?.datos ?? null;
   const status: UiStatus = !actual ? "loading" : datos === null ? "error" : "ready";
   const filtros = useTablaFiltros({ columnas: COLUMNAS_FILTRO });
@@ -74,6 +102,8 @@ export function InicioIruc({ cargar = cargarInicio }: { cargar?: () => Promise<D
   const columnas: DataTableColumn<RegistroHistorial>[] = [
     { key: "fecha", header: encabezadoFiltrable(COLUMNAS_FILTRO, "fecha", filtros), render: (r) => formatearFechaHora(r.fecha) },
     { key: "servicio", header: encabezadoFiltrable(COLUMNAS_FILTRO, "servicio", filtros), render: (r) => <span className="font-semibold">{r.servicio}</span> },
+    // Solo el Super Admin ve de qué compañía es cada consulta; el resto solo ve la suya.
+    ...(superAdmin ? [{ key: "compania", header: "Compañía", render: (r: RegistroHistorial) => etiquetaCompania(r.companiaId, r.compania) ?? "—" }] : []),
     { key: "usuario", header: encabezadoFiltrable(COLUMNAS_FILTRO, "usuario", filtros), render: (r) => r.nombreUsuario || "Usuario de la compañía" },
     { key: "resultado", header: encabezadoFiltrable(COLUMNAS_FILTRO, "resultado", filtros), render: (r) => <StatusBadge label={r.resultado} tone={TONO[r.resultado]} /> },
     { key: "cobro", header: "Cobro", render: (r) => (r.resultado === "Exitosa" ? "Descontada" : "No descontada") },
@@ -99,9 +129,22 @@ export function InicioIruc({ cargar = cargarInicio }: { cargar?: () => Promise<D
         descripcion="Cupo del ciclo, consultas del mes y servicios disponibles"
         icono="consulta-placa"
         acciones={
-          <Button onClick={() => router.push("/consulta")} disabled={status !== "ready"}>
-            Nueva consulta
-          </Button>
+          <div className="flex flex-wrap items-end justify-end gap-3">
+            {superAdmin && opciones.length > 0 && (
+              <div className="w-64">
+                <SearchableSelect
+                  label="Compañía"
+                  options={opciones.map((c) => ({ value: c.id, label: c.nombre }))}
+                  value={compania}
+                  defaultLabel="Todas las compañías"
+                  onChange={(v) => setCompania(v)}
+                />
+              </div>
+            )}
+            <Button onClick={() => router.push("/consulta")} disabled={status !== "ready"}>
+              Nueva consulta
+            </Button>
+          </div>
         }
       />
 
@@ -165,7 +208,12 @@ export function InicioIruc({ cargar = cargarInicio }: { cargar?: () => Promise<D
                         return (
                           <li key={`${h.id}-${i}`} className="flex min-w-0 flex-col gap-1.5">
                             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-                              <span className="min-w-0 break-words text-sm font-semibold text-[color:var(--di-text-primary)]">{h.nombre}</span>
+                              <span className="min-w-0 break-words text-sm font-semibold text-[color:var(--di-text-primary)]">
+                                {h.nombre}
+                                {superAdmin && etiquetaCompania(h.companiaId, h.cliente) && (
+                                  <span className="ml-2 font-normal text-[color:var(--di-text-secondary)]">· {etiquetaCompania(h.companiaId, h.cliente)}</span>
+                                )}
+                              </span>
                               <span className="text-sm text-[color:var(--di-text-secondary)]">
                                 <strong className="text-[color:var(--di-text-primary)]">{h.usado}</strong> de {h.total} · {Math.min(100, pct)} % usado
                               </span>
@@ -200,6 +248,9 @@ export function InicioIruc({ cargar = cargarInicio }: { cargar?: () => Promise<D
                           />
                           <div className="flex min-w-0 flex-col">
                             <span className="break-words text-sm font-semibold leading-snug text-[color:var(--di-text-primary)]">{h.nombre}</span>
+                            {superAdmin && etiquetaCompania(h.companiaId, h.cliente) && (
+                              <span className="break-words text-xs text-[color:var(--di-text-secondary)]">{etiquetaCompania(h.companiaId, h.cliente)}</span>
+                            )}
                             <span className="text-xs text-[color:var(--di-text-tertiary)]">
                               {agotado ? "Cupo agotado" : `${h.total - h.usado} consultas disponibles`}
                             </span>

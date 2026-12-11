@@ -129,6 +129,7 @@ export const consulta: ConsultaRepositorio = {
     if (filtros.hasta) q.set("hasta", finDelDia(filtros.hasta));
     if (filtros.servicioId) q.set("servicio", filtros.servicioId);
     if (filtros.resultado) q.set("resultado", filtros.resultado);
+    if (filtros.companiaId) q.set("tenantId", filtros.companiaId);
     q.set("tamano", String(TAMANO_PAGINA));
     // El servidor pagina de a 100: se piden todas las páginas para que «Todo el historial» no se corte.
     const filas: ItemHistorialApi[] = [];

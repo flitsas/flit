@@ -45,4 +45,48 @@ describe("InicioIruc", () => {
     render(<InicioIruc cargar={() => Promise.reject(new Error("caído"))} />);
     expect(await screen.findByText("No se pudo cargar el inicio.")).toBeInTheDocument();
   });
+
+  it("al Super Admin le muestra la columna Compañía con el nombre de cada consulta", async () => {
+    const conCompania = {
+      ...DATOS,
+      consultasDelMes: [{ ...DATOS.consultasDelMes[0], compania: "Transportes Norte" }],
+      habilitaciones: [{ ...DATOS.habilitaciones[0], cliente: "Transportes Norte" }],
+    };
+    render(
+      <InicioIruc
+        superAdmin
+        cargar={() => Promise.resolve(conCompania)}
+        companias={() => Promise.resolve([{ id: "t-1", nombre: "Transportes Norte" }])}
+      />,
+    );
+    expect(await screen.findByRole("columnheader", { name: "Compañía" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Transportes Norte/).length).toBeGreaterThan(0);
+  });
+
+  it("muestra el nombre oficial de la compañía aunque las filas guarden nombres distintos", async () => {
+    // Misma compañía (t-1): la consulta guarda un nombre viejo y la habilitación otro. Se muestra el de Identidad.
+    const mezclado = {
+      ...DATOS,
+      consultasDelMes: [{ ...DATOS.consultasDelMes[0], companiaId: "t-1", compania: "Empresa Demo S.A.S" }],
+      habilitaciones: [{ ...DATOS.habilitaciones[0], companiaId: "t-1", cliente: "Empresa Demo FLIT" }],
+    };
+    render(
+      <InicioIruc
+        superAdmin
+        cargar={() => Promise.resolve(mezclado)}
+        companias={() => Promise.resolve([{ id: "t-1", nombre: "Empresa Demo FLIT" }])}
+      />,
+    );
+    expect(await screen.findByRole("columnheader", { name: "Compañía" })).toBeInTheDocument();
+    expect(screen.queryByText("Empresa Demo S.A.S")).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Empresa Demo FLIT/).length).toBeGreaterThan(0);
+  });
+
+  it("al usuario de una compañía no le muestra la columna Compañía ni consulta las compañías", async () => {
+    const listar = vi.fn(() => Promise.resolve([{ id: "t-1", nombre: "Transportes Norte" }]));
+    render(<InicioIruc cargar={() => Promise.resolve(DATOS)} companias={listar} />);
+    expect(await screen.findByText("Servicios disponibles")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Compañía" })).not.toBeInTheDocument();
+    expect(listar).not.toHaveBeenCalled();
+  });
 });
