@@ -269,7 +269,7 @@ describe("ClientProceduresSection — guía del dígito por grupo (HU6)", () => 
     await abrirAsignar(user, fila({ grupoPlaca: "MOTO" }));
     const guia = screen.getByTestId("ot-guia-digito");
     expect(guia).toHaveTextContent(
-      "Dígito numérico de preferencia: el cliente prefiere el número 5 como primer número de la placa (ej. ABC52D o ABC52) — solo guía para elegir la placa; puedes asignar esa u otra cualquiera.",
+      "Dígito de preferencia: Inicia en 5 (ej. ABC52D o ABC52) — solo guía para elegir la placa; puedes asignar esa u otra cualquiera.",
     );
     expect(guia.querySelector("b")).toHaveTextContent("5");
   });
@@ -342,7 +342,7 @@ describe("ClientProceduresSection — motocarro (HU10)", () => {
     await abrirAsignar(user, fila({ grupoPlaca: "MOTOCARRO" }));
     const guia = screen.getByTestId("ot-guia-digito");
     expect(guia).toHaveTextContent(
-      "Dígito numérico de preferencia: el cliente prefiere el número 5 como primer número de la placa (ej. 523ABC) — solo guía para elegir la placa; puedes asignar esa u otra cualquiera.",
+      "Dígito de preferencia: Inicia en 5 (ej. 523ABC) — solo guía para elegir la placa; puedes asignar esa u otra cualquiera.",
     );
     expect(guia.querySelector("b")).toHaveTextContent("5");
   });

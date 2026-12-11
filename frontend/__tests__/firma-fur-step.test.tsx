@@ -1046,4 +1046,17 @@ describe('FirmaFurStep — dígito de preferencia según la clase (HU5)', () => 
       /Dígito numérico de preferencia \(opcional\):/,
     );
   });
+
+  it('moto → opciones «Inicia en N»; carro → «Termina en N»', async () => {
+    mocks.getInstance.mockResolvedValue(conClase('MOTOCICLETA'));
+    const { unmount } = render(<FirmaFurStep instanceId={INSTANCE} modalidad="matricula_inicial" />);
+    const sel = await screen.findByLabelText('Dígito de preferencia de placa');
+    const textos = Array.from(sel.querySelectorAll('option')).map((o) => o.textContent);
+    expect(textos).toEqual(['Sin preferencia', ...Array.from({ length: 10 }, (_, i) => `Inicia en ${i}`)]);
+    unmount();
+    mocks.getInstance.mockResolvedValue(conClase('AUTOMOVIL'));
+    render(<FirmaFurStep instanceId={INSTANCE} modalidad="matricula_inicial" />);
+    const sel2 = await screen.findByLabelText('Dígito de preferencia de placa');
+    expect(sel2.querySelector('option[value="3"]')?.textContent).toBe('Termina en 3');
+  });
 });

@@ -262,10 +262,10 @@ describe('HU5 — dígito de preferencia según la clase (paso 1)', () => {
   });
 });
 
-// D4 (decisión del usuario 2026-11-09) — en motos las opciones dicen «Primer número N».
-// Uso de ejemplo: clase «MOTOCICLETA» → opciones «Sin preferencia», «Primer número 0» … «Primer número 9».
+// D4 (decisión del usuario 2026-11-09) — en motos las opciones dicen «Inicia en N».
+// Uso de ejemplo: clase «MOTOCICLETA» → opciones «Sin preferencia», «Inicia en 0» … «Inicia en 9».
 describe('D4 — opciones del selector de dígito (paso 1)', () => {
-  it('MOTO — «Primer número N» y el valor enviado sigue siendo el dígito', async () => {
+  it('MOTO — «Inicia en N» y el valor enviado sigue siendo el dígito', async () => {
     mocks.runPreflightPreview.mockResolvedValue(previewConClase('MOTOCICLETA'));
     const user = userEvent.setup();
     renderNuevo();
@@ -273,7 +273,7 @@ describe('D4 — opciones del selector de dígito (paso 1)', () => {
     await elegirSecretaria(user);
     const sel = (await screen.findByLabelText('Dígito numérico de preferencia')) as HTMLSelectElement;
     const textos = Array.from(sel.options).filter((o) => !o.hidden).map((o) => o.textContent);
-    expect(textos).toEqual(['Sin preferencia', ...Array.from({ length: 10 }, (_, i) => `Primer número ${i}`)]);
+    expect(textos).toEqual(['Sin preferencia', ...Array.from({ length: 10 }, (_, i) => `Inicia en ${i}`)]);
     await waitFor(() => expect(sel).toBeEnabled());
     await user.selectOptions(sel, '4');
     expect(sel.value).toBe('4');
@@ -366,7 +366,7 @@ describe('HU10 — motocarro en el paso 1', () => {
   it.each([
     ['grupoPlaca del preview', 'MOTOCARRO', 'MOTOCARRO'],
     ['fallback por clase', 'MOTOTRICICLO', undefined],
-  ] as const)('%s — etiqueta, nota, «Primer número N» y gate', async (_n, clase, grupo) => {
+  ] as const)('%s — etiqueta, nota, «Inicia en N» y gate', async (_n, clase, grupo) => {
     mocks.runPreflightPreview.mockResolvedValue({ ...previewConClase(clase), grupoPlaca: grupo });
     const user = userEvent.setup();
     renderNuevo();
@@ -376,7 +376,7 @@ describe('HU10 — motocarro en el paso 1', () => {
     await waitFor(() => expect(sel).toBeEnabled());
     expect(screen.getByRole('button', { name: /Continuar/ })).toBeDisabled();
     const textos = Array.from(sel.options).filter((o) => !o.hidden).map((o) => o.textContent);
-    expect(textos).toEqual(['Sin preferencia', ...Array.from({ length: 10 }, (_, i) => `Primer número ${i}`)]);
+    expect(textos).toEqual(['Sin preferencia', ...Array.from({ length: 10 }, (_, i) => `Inicia en ${i}`)]);
     await user.selectOptions(sel, '2');
     expect(
       screen.getByText(
