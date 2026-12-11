@@ -9,7 +9,6 @@ import { decodeJwtPayload, isSuperAdmin } from '@/lib/auth/jwt';
 import { MANUAL_IMAGE_KINDS } from '@/lib/api/types/manual-review';
 import type { IdentityImagesStatus } from '@/lib/api/types/procedure-runtime';
 import { ManualImageGallery, type ImageSource } from './ManualImageGallery';
-import { MANUAL_AVISO, MANUAL_AVISO_BASE } from './manual-field-styles';
 
 /**
  * HU #14952 (Feature #14943) — capturas del certificado de identidad (rostro, anverso, reverso y firma)
@@ -18,12 +17,14 @@ import { MANUAL_AVISO, MANUAL_AVISO_BASE } from './manual-field-styles';
  *
  * Con `imagenes` (el detalle ya cargado) no pide nada; sin ellas abre el detalle de la validación, que
  * además dispara el backfill de capturas en el backend.
+ *
+ * Mejora (Épica #14914): mientras no haya ninguna foto el recuadro no se pinta (ni cargando ni vacío); si llegaron
+ * algunas, se ven solo esas, sin tarjetas de «no trae esta captura».
  */
 
 const origenProveedor: ImageSource = { getManualImage: getProviderImage };
 
 export const TEXTO_CAPTURA_NO_DEVUELTA = 'El certificado no trae esta captura.';
-export const TEXTO_SIN_CAPTURAS = 'El proveedor respondió y no devolvió las capturas.';
 
 export function CapturasIdentidadSuperAdmin({
   validationId,
@@ -94,19 +95,9 @@ function Capturas({
         </button>
       </div>
     );
-  } else if (necesitaDetalle && !propias) {
-    cuerpo = (
-      <div role="status" aria-busy="true" className="space-y-2">
-        <span className="sr-only">Cargando capturas…</span>
-        <div className="h-24 w-full animate-pulse rounded-xl bg-secondary" />
-      </div>
-    );
   } else if (estado == null || sinCapturas) {
-    cuerpo = (
-      <p role="status" className={`${MANUAL_AVISO_BASE} ${MANUAL_AVISO.info}`}>
-        {TEXTO_SIN_CAPTURAS}
-      </p>
-    );
+    // Sin fotos todavía (o aún consultando): no se muestra el recuadro.
+    return null;
   } else {
     cuerpo = (
       <ManualImageGallery
@@ -114,6 +105,7 @@ function Capturas({
         id={validationId}
         images={images}
         unavailableText={TEXTO_CAPTURA_NO_DEVUELTA}
+        soloDisponibles
       />
     );
   }

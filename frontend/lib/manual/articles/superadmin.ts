@@ -975,12 +975,12 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "capturas-proveedor",
         title: "6. Capturas de identidad del proveedor",
         paragraphs: [
-          "Cuando la validación la hizo el proveedor de identidad, también puedes ver sus capturas: rostro, documento por delante, documento por detrás y firma. Aparecen en el detalle de la prevalidación, de la validación y del trámite, con el mismo visor de la revisión manual. Solo el Super Admin las ve.",
+          "Cuando la validación la hizo el proveedor de identidad, también puedes ver sus capturas: rostro, documento por delante, documento por detrás y firma. Aparecen en «Ver proceso» de Identidad y en el detalle del trámite, con el mismo visor de la revisión manual, solo en validaciones aprobadas. Solo el Super Admin las ve.",
         ],
         bullets: [
           "Las capturas salen del certificado que entrega el proveedor y se guardan junto a los documentos del trámite. Si una validación aprobada aún no las tiene, se completan al abrir su detalle.",
-          "Si el certificado no trae una de ellas, esa tarjeta dice «El certificado no trae esta captura.» y las demás se ven normal.",
-          "Si no trae ninguna, verás «El proveedor respondió y no devolvió las capturas.».",
+          "Solo se muestran las capturas que llegaron: si el certificado no trae una de ellas, esa no aparece y las demás se ven normal.",
+          "Mientras no haya ninguna foto, el recuadro de capturas no se muestra.",
           "Si una imagen no carga, aparece «No se pudo cargar la imagen.» con el botón «Reintentar».",
         ],
       },
