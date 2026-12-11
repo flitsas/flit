@@ -65,7 +65,7 @@ internal sealed partial class EjecutorCeldaImpuesto(
     {
         ArgumentNullException.ThrowIfNull(contexto);
         var preparada = await PreparacionSolicitudImpuesto.PrepararAsync(
-            contexto.Db, contexto.Celda.TenantId, contexto.Celda.VehiculoId, documentos, respuestas, ct).ConfigureAwait(false);
+            contexto.Db, contexto.Celda.TenantId, contexto.Celda.VehiculoId, documentos, respuestas, contactos: null, ct).ConfigureAwait(false);
         var cierre = preparada.Cierre ?? ResultadoCelda.Na(MotivoNa.DepartamentoNoSoportado);
         if (cierre.MotivoNa == MotivoNa.ServicioPublico)
             ImpuestoServicioPublico(log, contexto.Celda.Id);

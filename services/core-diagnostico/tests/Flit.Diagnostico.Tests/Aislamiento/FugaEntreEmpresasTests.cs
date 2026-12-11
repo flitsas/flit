@@ -100,6 +100,8 @@ public sealed class FugaEntreEmpresasTests
         // Descarga de liquidación del impuesto (D5): el doble devuelve un PDF con el fileId pedido (escenario RutaLiquidacionImpuesto).
         b.Services.RemoveAll<ClienteConsultas>();
         b.Services.AddSingleton<ClienteConsultas>(new ClienteConsultasDeFuga());
+        // HU #14959 (D8): contactos de liquidación del impuesto en core-impuestos (escenarios RutaContactosImpuesto y su cobertura).
+        new Configuracion.ImpuestosContactosFalso().Registrar(b);
     }
 
     private static IEnumerable<EndpointDataSource> Fuentes(WebApplication app) => app.Services.GetServices<EndpointDataSource>();

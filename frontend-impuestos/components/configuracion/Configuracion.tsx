@@ -15,11 +15,13 @@ import { ERRORES_CONFIGURACION, obtenerConfiguracion, type ConfiguracionImpuesto
 import { useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { mensajeErrorFijo } from "@/lib/errores";
 import { PERMISOS, tienePermiso } from "@/lib/sesion";
+import { PestanaAlertas } from "./PestanaAlertas";
+import { PestanaContactos } from "./PestanaContactos";
 import { PestanaContractual } from "./PestanaContractual";
 import { PestanaOperativa } from "./PestanaOperativa";
 
 type Carga = { tipo: "cargando" } | { tipo: "error"; mensaje: string } | { tipo: "listo"; configuracion: ConfiguracionImpuestos };
-type IdPestana = "operativa" | "contractual";
+type IdPestana = "operativa" | "contractual" | "contacto" | "alertas";
 
 const IconoEmpresas = iconoComo("empresas");
 
@@ -42,7 +44,9 @@ export function Configuracion() {
   const faltaEmpresa = superAdmin && !empresaVista;
   const consultar = sesion !== null && puedeVer && !faltaEmpresa;
 
-  const [pestana, setPestana] = useState<IdPestana>(params?.get("pestana") === "contractual" ? "contractual" : "operativa");
+  const [pestana, setPestana] = useState<IdPestana>(
+    params?.get("pestana") === "contractual" ? "contractual" : params?.get("pestana") === "contacto" ? "contacto" : params?.get("pestana") === "alertas" ? "alertas" : "operativa",
+  );
   const [carga, setCarga] = useState<Carga>({ tipo: "cargando" });
   const [intento, setIntento] = useState(0);
 
@@ -131,6 +135,24 @@ export function Configuracion() {
                   configuracion={configuracion}
                   puedeEditar={tienePermiso(sesion, PERMISOS.contratoEditar)}
                   tenantId={empresaVista}
+                  onGuardado={alGuardar}
+                />
+              ),
+            },
+            {
+              id: "contacto",
+              label: "Contactos",
+              content: <PestanaContactos key={clave} empresa={empresaVista} puedeEditar={tienePermiso(sesion, PERMISOS.configuracionEditar)} />,
+            },
+            {
+              id: "alertas",
+              label: "Alertas",
+              content: (
+                <PestanaAlertas
+                  key={clave}
+                  configuracion={configuracion}
+                  puedeEditar={tienePermiso(sesion, PERMISOS.configuracionEditar)}
+                  empresa={empresaVista}
                   onGuardado={alGuardar}
                 />
               ),

@@ -45,7 +45,8 @@ describe("pantalla 10", () => {
 
     const tablist = await screen.findByRole("tablist", { name: "Configuración de Diagnóstico" });
     const pestanas = within(tablist).getAllByRole("tab");
-    expect(pestanas.map((t) => t.textContent)).toEqual(["Contrato", "Operación"]);
+    // D7: tercera pestaña «Contactos de impuesto» (se ve con verConfiguracion).
+    expect(pestanas.map((t) => t.textContent)).toEqual(["Contrato", "Operación", "Contactos de impuesto"]);
     expect(pestanas[0]).toHaveAttribute("aria-selected", "true");
     const panel = screen.getByRole("tabpanel", { name: "Contrato" });
     expect(within(panel).getByText("500")).toBeInTheDocument();
@@ -67,7 +68,7 @@ describe("pantalla 10", () => {
     simularApi(ADMIN);
     montar();
 
-    const [contrato, operacion] = within(await screen.findByRole("tablist")).getAllByRole("tab");
+    const [contrato, operacion, contactos] = within(await screen.findByRole("tablist")).getAllByRole("tab");
     expect(contrato).toHaveAttribute("tabindex", "0");
     expect(operacion).toHaveAttribute("tabindex", "-1");
     expect(contrato).toHaveAttribute("aria-controls", screen.getByRole("tabpanel").id);
@@ -78,11 +79,14 @@ describe("pantalla 10", () => {
     expect(operacion).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel", { name: "Operación" })).toBeInTheDocument();
 
+    // D7: con la pestaña «Contactos de impuesto», la vuelta y Fin pasan por ella.
     fireEvent.keyDown(operacion, { key: "ArrowRight" });
+    expect(contactos).toHaveFocus();
+    fireEvent.keyDown(contactos, { key: "ArrowRight" });
     expect(contrato).toHaveFocus();
     fireEvent.keyDown(contrato, { key: "End" });
-    expect(operacion).toHaveFocus();
-    fireEvent.keyDown(operacion, { key: "Home" });
+    expect(contactos).toHaveFocus();
+    fireEvent.keyDown(contactos, { key: "Home" });
     expect(contrato).toHaveFocus();
   });
 

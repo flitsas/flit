@@ -102,9 +102,12 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
             ?? throw ErroresLiquidaciones.NoEncontrada();
         var item = await db.Set<LiquidacionItem>().AsNoTracking().SingleOrDefaultAsync(i => i.Id == itemId && i.LiquidacionId == id, ct).ConfigureAwait(false)
             ?? throw ErroresLiquidaciones.ItemNoEncontrado();
-        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => p.ItemId == itemId).OrderBy(p => p.Periodo).ToListAsync(ct).ConfigureAwait(false);
-        var recibos = await db.Set<Recibo>().AsNoTracking().Where(r => r.ItemId == itemId).OrderBy(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
-        var intentos = await db.Set<LiquidacionItemIntento>().AsNoTracking().Where(i => i.ItemId == itemId).OrderByDescending(i => i.Numero)
+        // C.0: el detalle del ítem muestra el intento en curso; los cerrados salen en «intentos» y en el detalle de la placa.
+        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => p.ItemId == itemId && p.IntentoNumero == item.NumeroIntento)
+            .OrderBy(p => p.Periodo).ToListAsync(ct).ConfigureAwait(false);
+        var recibos = await db.Set<Recibo>().AsNoTracking().Where(r => r.ItemId == itemId && r.IntentoNumero == item.NumeroIntento)
+            .OrderBy(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+        var intentos = await db.Set<LiquidacionItemIntento>().AsNoTracking().Where(i => i.ItemId == itemId && !i.Abierto).OrderByDescending(i => i.Numero)
             .Select(i => new { i.Numero, i.Estado, i.ErrorCodigo, i.ErrorMensaje, i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor })
             .ToListAsync(ct).ConfigureAwait(false);
         var origenes = await LotesDeOrigenAsync(db, [item], ct).ConfigureAwait(false);
@@ -120,7 +123,13 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
                 p.FileIdApi is { } f && reciboPorArchivo.TryGetValue(f, out var r) ? r : null))],
             [.. recibos.Select(r => new ReciboDto(r.Id, CodigosDeEnum.Codigo(r.Tipo), r.Periodos, CodigosDeEnum.Codigo(r.Estado), r.Motivo, null))],
             item.NumeroIntento,
-            [.. intentos.Select(i => new IntentoItemDto(i.Numero, CodigosDeEnum.Codigo(i.Estado), i.ErrorCodigo, i.ErrorMensaje, i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor))]);
+            [.. intentos.Select(i => new IntentoItemDto(i.Numero, CodigosDeEnum.Codigo(i.Estado), i.ErrorCodigo, i.ErrorMensaje, i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor))])
+        {
+            CapaFallo = b.CapaFallo,
+            OrigenDireccion = b.OrigenDireccion,
+            OrigenCorreo = b.OrigenCorreo,
+            OrigenTelefono = b.OrigenTelefono,
+        };
     }
 
     /// <summary>El ítem del contrato; <paramref name="origenes"/> da el lote de cada ítem original (relanzamientos).</summary>
@@ -135,7 +144,13 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
         return new ItemDto(i.Id, i.LiquidacionId, i.Fila, i.Placa, CodigosDeEnum.Codigo(i.Estado), i.ErrorCodigo,
             i.ErrorClase is { } c ? CodigosDeEnum.Codigo(c) : null, i.ErrorMensaje, i.CampoFaltante, departamento, propietario, i.TotalAPagar,
             i.ResultadoStatus, i.Parcial, i.PosibleDuplicado, i.ResultadoTardio, i.RelanzadoDesde, i.RelanzadoDesde, loteOrigen,
-            i.SecretariaNombre is null && i.SecretariaCiudad is null ? null : new SecretariaDto(i.SecretariaNombre, i.SecretariaCiudad));
+            i.SecretariaNombre is null && i.SecretariaCiudad is null ? null : new SecretariaDto(i.SecretariaNombre, i.SecretariaCiudad))
+        {
+            CapaFallo = i.CapaFallo is { } capa ? CodigosDeEnum.Codigo(capa) : null,
+            OrigenDireccion = i.OrigenDireccion,
+            OrigenCorreo = i.OrigenCorreo,
+            OrigenTelefono = i.OrigenTelefono,
+        };
     }
 
     /// <summary>Motivo del cierre manual de la cabecera (columna <c>motivo_cierre</c> de la 1.2.0); null sin motivo. Es el único punto que lo lee.</summary>

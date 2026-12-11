@@ -48,6 +48,9 @@ public sealed class Recibo : IEntidadDeEmpresa
 
     public string? Motivo { get; set; }
 
+    /// <summary>Intento del ítem que declaró el archivo (C.0): los recibos de un intento cerrado se conservan.</summary>
+    public int IntentoNumero { get; set; } = 1;
+
     /// <summary>Token de concurrencia optimista (columna de sistema <c>xmin</c>).</summary>
     public uint Xmin { get; set; }
 }
@@ -76,6 +79,7 @@ internal sealed class ReciboConfig : IEntityTypeConfiguration<Recibo>
         builder.Property(x => x.Intentos).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.Motivo).HasMaxLength(64);
         builder.Property(x => x.Xmin).IsRowVersion();
-        builder.HasIndex(x => new { x.ItemId, x.FileIdApi }).IsUnique().HasDatabaseName("ux_recibos_item_file");
+        builder.Property(x => x.IntentoNumero).HasDefaultValue(1).ValueGeneratedNever();
+        builder.HasIndex(x => new { x.ItemId, x.IntentoNumero, x.FileIdApi }).IsUnique().HasDatabaseName("ux_recibos_item_intento_file");
     }
 }
