@@ -1,6 +1,7 @@
 // Reportería para el gerente (Epic #14971): tipos del contrato (records de ServicioReportes.Gerente.cs, en camelCase) y
 // utilidades puras de las pantallas. Escalas (aclaración del contrato, 11-12): Hallazgo.cifra con unidad «porcentaje» va en
 // 0–100 y con signo en la tendencia; ParteCartera.porcentaje y todas las tasas van en 0–1.
+import { diaColombia } from "@/lib/format/date";
 import { finDeMes, hrefBandeja, type PlacaValor } from "@/lib/reportes";
 
 export type { PlacaValor };
@@ -192,14 +193,21 @@ export function porcentajeCorto(p: number | null | undefined): string {
   return `${decimal(p * 100)} %`;
 }
 
+/** «2026-12» si el periodo es el mes de hoy en Colombia: ese mes todavía no cierra. */
+export function esMesEnCurso(periodo: string, hoy: string = diaColombia()): boolean {
+  return periodo === hoy.slice(0, 7);
+}
+
 /**
- * La lectura bajo la serie por fecha de infracción: el último mes cerrado contra el promedio de los tres anteriores. Solo
- * describe; la alerta (±20 % con al menos 30) la decide la API en los hallazgos. null si no hay cuatro meses.
+ * La lectura bajo la serie por fecha de infracción: el último mes CERRADO contra el promedio de los tres anteriores, como
+ * el hallazgo «tendencia» de la API (REX: comparar el mes en curso, con pocos días, decía «65 % menos»). Solo describe; la
+ * alerta (±20 % con al menos 30) la decide la API. null si no hay cuatro meses cerrados.
  */
-export function lecturaTendencia(meses: MesInfraccion[], nombre: (periodo: string) => string): string | null {
-  if (meses.length < 4) return null;
-  const ultimo = meses[meses.length - 1];
-  const previos = meses.slice(-4, -1);
+export function lecturaTendencia(meses: MesInfraccion[], nombre: (periodo: string) => string, hoy: string = diaColombia()): string | null {
+  const cerrados = meses.length > 0 && esMesEnCurso(meses[meses.length - 1].periodo, hoy) ? meses.slice(0, -1) : meses;
+  if (cerrados.length < 4) return null;
+  const ultimo = cerrados[cerrados.length - 1];
+  const previos = cerrados.slice(-4, -1);
   const promedio = previos.reduce((s, m) => s + m.cantidad, 0) / 3;
   const n = (x: number) => Math.round(x).toLocaleString("es-CO");
   const base = `${nombre(ultimo.periodo)}: ${n(ultimo.cantidad)} ${ultimo.cantidad === 1 ? "infracción" : "infracciones"}`;

@@ -96,7 +96,7 @@ describe("Gestión del gerente (Epic #14971, HU #14980)", () => {
     const panel = await screen.findByTestId("infracciones-costosas");
     const codigos = () => within(panel).getAllByRole("link").filter((l) => !l.closest("details")).map((l) => l.textContent?.slice(0, 3));
     expect(codigos()).toEqual(["C29", "D02", "C14"]);
-    fireEvent.click(within(panel).getByRole("button", { name: "Por cantidad" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Ordenar por cantidad" }));
     expect(codigos()).toEqual(["C29", "C14", "D02"]);
     expect(within(panel).getByRole("link", { name: /^C29 Velocidad: 3\.414 comparendos/ }).getAttribute("href")).toBe("/bandeja?codigoInfraccion=C29&pagado=false&origen=reportes");
   });

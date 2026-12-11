@@ -140,5 +140,12 @@ describe("utilidades del gerente (Epic #14971, HU #14979)", () => {
     expect(lecturaTendencia([m("a", 100), m("b", 100), m("c", 100), m("d", 80)], (p) => p)).toBe("d: 80 infracciones, 20 % menos que el promedio de los tres meses anteriores (100).");
     expect(lecturaTendencia([m("a", 0), m("b", 0), m("c", 0), m("d", 1)], (p) => p)).toBe("d: 1 infracción; en los tres meses anteriores no hubo.");
     expect(lecturaTendencia([m("a", 1)], (p) => p)).toBeNull();
+    // REX: el mes de hoy no ha cerrado: se compara noviembre (cerrado) y no diciembre con 11 días.
+    const serie = [m("2026-08", 600), m("2026-09", 655), m("2026-10", 710), m("2026-11", 812), m("2026-12", 50)];
+    expect(lecturaTendencia(serie, (p) => p, "2026-12-11")).toBe("2026-11: 812 infracciones, 24 % más que el promedio de los tres meses anteriores (655).");
+    // Si el último mes ya cerró (la serie termina antes de hoy), es el que se compara.
+    expect(lecturaTendencia(serie, (p) => p, "2027-01-05")).toBe("2026-12: 50 infracciones, 93 % menos que el promedio de los tres meses anteriores (726).");
+    // Con el mes en curso fuera, deben quedar cuatro meses cerrados.
+    expect(lecturaTendencia(serie.slice(1), (p) => p, "2026-12-11")).toBeNull();
   });
 });

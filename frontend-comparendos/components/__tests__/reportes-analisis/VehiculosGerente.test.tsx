@@ -108,6 +108,19 @@ describe("Reportes › Vehículos (Epic #14971, HU #14982)", () => {
     expect(apiFetch.mock.calls.filter(([r]) => r === "/reportes/vehiculos").at(-1)![1].query.pagina).toBe(2);
   });
 
+  it("AC1 (REX): al cambiar empresa, NIT o periodo, el ranking vuelve a la página 1", async () => {
+    const vista = render(<VehiculosPage />);
+    const ranking = await screen.findByTestId("placas-ranking");
+    await within(ranking).findByRole("link", { name: /^GZL987/ });
+    fireEvent.click(within(ranking).getByRole("button", { name: /siguiente/i }));
+    expect(apiFetch.mock.calls.filter(([r]) => r === "/reportes/vehiculos").at(-1)![1].query.pagina).toBe(2);
+    busqueda = "nit=n1";
+    vista.rerender(<VehiculosPage />);
+    await within(screen.getByTestId("placas-ranking")).findByRole("link", { name: /^GZL987/ });
+    const ultima = apiFetch.mock.calls.filter(([r]) => r === "/reportes/vehiculos").at(-1)![1].query;
+    expect(ultima).toMatchObject({ nit: "n1", pagina: 1 });
+  });
+
   it("AC2: la ficha muestra pendientes, resueltos, DP, coactivo, fechas y su tabla; «Abrir en la bandeja» trae toda la historia", async () => {
     busqueda = "placa=gzl-987";
     render(<VehiculosPage />);

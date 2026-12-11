@@ -20,7 +20,7 @@ import { BotonInformePdf } from "@/components/reportes/resumen/BotonInformePdf";
 import { CarteraGerente } from "@/components/reportes/resumen/CarteraGerente";
 import { LoQueHayQueSaber } from "@/components/reportes/resumen/LoQueHayQueSaber";
 import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
-import { hrefMesInfraccion, lecturaTendencia, type CarteraGerente as Cartera, type Hallazgo, type MesInfraccion } from "@/lib/gerente";
+import { cifraHallazgo, esMesEnCurso, hrefMesInfraccion, lecturaTendencia, type CarteraGerente as Cartera, type Hallazgo, type MesInfraccion } from "@/lib/gerente";
 import { ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
@@ -119,7 +119,13 @@ function Contenido() {
     ? { clave: "infraccion", titulo: "Infracciones por fecha en que ocurrieron", pesos: false }
     : (SERIES.find((s) => s.clave === serie) ?? SERIES[0]);
   const meses = serieInfraccion.estado === "ready" ? (serieInfraccion.datos?.meses ?? []) : [];
-  const lectura = lecturaTendencia(meses, (p) => etiquetaMes(p));
+  // Si la API mandó el hallazgo de tendencia, la pantalla dice su misma frase; si no, la lectura del último mes cerrado.
+  const hallazgoTendencia = hallazgos.estado === "ready" ? hallazgos.datos?.hallazgos.find((h) => h.tipo === "tendencia") : undefined;
+  const lectura = hallazgoTendencia
+    ? `${cifraHallazgo(hallazgoTendencia)} ${hallazgoTendencia.titulo}. ${hallazgoTendencia.detalle}`
+    : lecturaTendencia(meses, (p) => etiquetaMes(p));
+  // El mes en curso se sigue viendo, pero rotulado: todavía no cierra.
+  const rotuloMes = (p: string) => (esMesEnCurso(p) ? `${etiquetaMes(p)} (en curso)` : etiquetaMes(p));
   // Cada mes abre la bandeja con lo que ocurrió en él, pagado o no (activos=todos): la serie cuenta también lo resuelto.
   const hrefMes = (m: MesInfraccion) => hrefMesInfraccion(m.periodo, alcanceEnlace);
   const formato = (n: number) => (def.pesos ? formatoPesos(n) : n.toLocaleString("es-CO"));
@@ -258,7 +264,7 @@ function Contenido() {
                   <>
                     <BarrasApiladas
                       orientacion="vertical"
-                      filas={meses.map((m) => ({ etiqueta: etiquetaMes(m.periodo), valor: m.cantidad }))}
+                      filas={meses.map((m) => ({ etiqueta: rotuloMes(m.periodo), valor: m.cantidad }))}
                       series={[{ clave: "valor", etiqueta: "Infracciones", color: AZUL }]}
                       formatoEje={numeroCorto}
                       formato={(v) => v.toLocaleString("es-CO")}
@@ -274,9 +280,10 @@ function Contenido() {
                       columnas={[{ titulo: "Mes" }, { titulo: "Infracciones", numero: true }, { titulo: "Valor", numero: true }]}
                       filas={meses.map((m) => ({
                         clave: m.periodo,
-                        celdas: [etiquetaMes(m.periodo), m.cantidad.toLocaleString("es-CO"), formatoPesos(m.valor)],
+                        celdas: [rotuloMes(m.periodo), m.cantidad.toLocaleString("es-CO"), formatoPesos(m.valor)],
                         href: m.cantidad > 0 ? hrefMes(m) : undefined,
-                        ariaLabel: `${etiquetaMes(m.periodo)}: ${m.cantidad.toLocaleString("es-CO")} infracciones. Ver en la bandeja`,
+                        // 4. Plural correcto: «1 infracción».
+                        ariaLabel: `${rotuloMes(m.periodo)}: ${m.cantidad.toLocaleString("es-CO")} ${m.cantidad === 1 ? "infracción" : "infracciones"}. Ver en la bandeja`,
                       }))}
                     />
                   </>
@@ -286,7 +293,7 @@ function Contenido() {
                 {serieInfraccion.estado === "ready" ? (
                   <BarrasApiladas
                     orientacion="vertical"
-                    filas={meses.map((m) => ({ etiqueta: etiquetaMes(m.periodo), valor: m.valor }))}
+                    filas={meses.map((m) => ({ etiqueta: rotuloMes(m.periodo), valor: m.valor }))}
                     series={[{ clave: "valor", etiqueta: "Valor", color: AZUL }]}
                     formatoEje={(v) => (v === 0 ? "0" : `$${numeroCorto(v)}`)}
                     formato={formatoPesos}
