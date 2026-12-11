@@ -92,7 +92,7 @@ describe("Feature #13915 — tablas migradas", () => {
       expiresAt: "2030-01-01T00:00:00Z",
       consentTextVersion: RENDERED_CONSENT_TEXT_VERSION,
     };
-    const client: ManualCaptureClient = { getManualCapture: vi.fn(), postConsent: vi.fn(), submit: vi.fn() };
+    const client: ManualCaptureClient = { getManualCapture: vi.fn(), postConsent: vi.fn(), submit: vi.fn(), postHelp: vi.fn() };
     render(<PasoDatos token="tok" view={view} client={client} onDone={vi.fn()} />);
 
     const ficha = screen.getByRole("table", { name: "Tus datos" });

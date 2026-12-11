@@ -199,7 +199,7 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
         // contra inyección de cabeceras); la DIRECCIÓN de envío NUNCA cambia: siempre es la de FLIT
         // configurada por ambiente (settings.DefaultSenderEmail), sin importar el tema.
         var senderName = ResolveSenderName(settings, message);
-        mime.From.Add(new MailboxAddress(senderName, settings.DefaultSenderEmail));
+        mime.From.Add(new MailboxAddress(senderName, ResolveSenderEmail(settings, message)));
         mime.To.Add(new MailboxAddress(message.ToName, message.ToEmail));
 
         // Épica #14775 (HU 2.2, ADR-0091) — destinatarios adicionales en el encabezado Para (To).

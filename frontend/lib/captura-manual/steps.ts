@@ -3,8 +3,8 @@
 export const STEPS = [
   { id: "datos", label: "Datos" },
   { id: "rostro", label: "Rostro" },
-  { id: "anverso", label: "Anverso" },
-  { id: "reverso", label: "Reverso" },
+  { id: "anverso", label: "Frente" },
+  { id: "reverso", label: "Atrás" },
   { id: "firma", label: "Firma" },
 ] as const;
 

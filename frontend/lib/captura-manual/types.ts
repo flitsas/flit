@@ -24,6 +24,24 @@ export interface ManualSubmitFiles {
   reverso: Blob;
   /** PNG */
   firma: Blob;
+  /** Fotogramas de la prueba de vida (JPEG, opcionales: faltan si no hubo soporte o no se detectó el giro). */
+  vidaDerecha?: Blob;
+  vidaIzquierda?: Blob;
+}
+
+/** Paso del flujo desde el que el cliente pide ayuda (contrato `POST .../help`). */
+export type HelpPaso = "datos" | "rostro" | "anverso" | "reverso" | "firma" | "enviando" | "terminal";
+
+export interface HelpBody {
+  novedad: string;
+  paso: HelpPaso | null;
+}
+
+/** 202 de `POST .../help`: `reenvio` = se agregó a una solicitud abierta anterior. */
+export interface HelpResult {
+  solicitudId: string;
+  ticketId: string | null;
+  reenvio: boolean;
 }
 
 /** Cliente de la captura manual: lo implementan el adaptador simulado y el real. */
@@ -32,6 +50,8 @@ export interface ManualCaptureClient {
   postConsent(token: string, body: ConsentBody): Promise<void>;
   /** `validacion`: resultado de la validación en el dispositivo de cada foto (informativo; ver validacionFotos.ts). */
   submit(token: string, files: ManualSubmitFiles, validacion?: ValidacionFotos): Promise<{ status: string }>;
+  /** «Solicitar ayuda»: anónimo, sin datos personales. 429 → ManualCaptureError(429). */
+  postHelp(token: string, body: HelpBody): Promise<HelpResult>;
 }
 
 /** Motivo por el que el enlace ya no sirve (estados terminales). */

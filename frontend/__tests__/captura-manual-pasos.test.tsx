@@ -24,6 +24,7 @@ function fakeClient(over: Partial<ManualCaptureClient> = {}): ManualCaptureClien
     getManualCapture: vi.fn().mockResolvedValue(VIEW),
     postConsent: vi.fn().mockResolvedValue(undefined),
     submit: vi.fn().mockResolvedValue({ status: "pendiente_revision_manual" }),
+    postHelp: vi.fn().mockResolvedValue({ solicitudId: "s1", ticketId: null, reenvio: false }),
     ...over,
   };
 }
@@ -78,13 +79,16 @@ describe("StepBar", () => {
   it("muestra las 5 etiquetas, el activo con aria-current y el completado con check", () => {
     const s = stepsReducer(initialStepsState, { type: "next" });
     render(<StepBar state={s} />);
-    for (const l of ["Datos", "Rostro", "Anverso", "Reverso", "Firma"]) {
+    for (const l of ["Datos", "Rostro", "Frente", "Atrás", "Firma"]) {
       expect(screen.getByText(l)).toBeInTheDocument();
     }
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(5);
     expect(items[1]).toHaveAttribute("aria-current", "step");
-    expect(items[0]).toHaveTextContent("completado");
+    expect(items[0]).toHaveTextContent("Paso 1 de 5: Datos, completado");
+    expect(items[1]).toHaveTextContent("Paso 2 de 5: Rostro, actual");
+    expect(items[2]).toHaveTextContent("Paso 3 de 5: Frente, pendiente");
+    expect(within(items[0]).getByTestId("insignia-completado")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Paso 2 de 5: Rostro");
   });
 });
@@ -100,15 +104,16 @@ describe("CapturaManualFlow", () => {
     expect(logos[0]).toHaveClass("dark:hidden");
     expect(logos[1]).toHaveClass("hidden", "dark:block");
     expect(screen.queryByText("Verify")).not.toBeInTheDocument();
-    // Cabecera: solo el logo, sin el texto «FLIT 2.0» al lado.
+    // Cabecera (Épica #14777): producto en negrita a la izquierda y logo FLIT a la derecha, sin «Verify».
     const header = screen.getByRole("banner");
-    expect(header).toHaveTextContent("");
+    expect(within(header).getByTestId("cabecera-producto")).toHaveTextContent("FLIT 2.0");
+    expect(within(header).getByTestId("cabecera-producto")).toHaveClass("font-bold");
     expect(within(header).getAllByRole("img")).toHaveLength(2);
     for (const logo of logos) expect(logo).toHaveClass("h-10");
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Iniciar verificación" }));
     await screen.findByRole("heading", { name: "Verificación facial" });
-    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("completado");
+    expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Datos, completado");
   });
 
   it.each([
@@ -124,7 +129,15 @@ describe("CapturaManualFlow", () => {
     expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
     expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
     expect(screen.queryByText(/Persona de Prueba/)).not.toBeInTheDocument();
-    expect(screen.getByText("¿Problemas? Escríbele a FLIT 2.0")).toBeInTheDocument();
+    if (code === "not_found" || code === "reemplazado") {
+      // Sin validación posible: correo de soporte como texto, sin botón.
+      expect(screen.queryByRole("button", { name: "¿Problemas? Solicita ayuda" })).not.toBeInTheDocument();
+      expect(screen.getByText("soporte@flitsas.com")).toBeInTheDocument();
+    } else {
+      expect(screen.getByRole("button", { name: "¿Problemas? Solicita ayuda" })).toBeInTheDocument();
+    }
+    expect(screen.queryByText(/¿Problemas\? Escríbele/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pídele a FLIT/)).not.toBeInTheDocument();
   });
 
   it("un fallo de red ofrece reintentar y recupera", async () => {

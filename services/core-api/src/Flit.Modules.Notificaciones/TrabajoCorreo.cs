@@ -18,6 +18,7 @@ public sealed record TrabajoCorreo(
     string? RemitenteNombre = null,
     string? Tema = null,
     int? TemaVersion = null,
+    string? RemitenteEmail = null,
     IReadOnlyList<string>? DestinatariosAdicionales = null)
 {
     public const string Tipo = "notificaciones.email.send";
@@ -41,6 +42,7 @@ public sealed record TrabajoCorreo(
             mensaje.SenderDisplayName,
             mensaje.ThemeKind,
             mensaje.ThemeVersion,
+            mensaje.SenderEmail,
             mensaje.AdditionalToEmails.Count == 0 ? null : mensaje.AdditionalToEmails);
     }
 
@@ -57,5 +59,6 @@ public sealed record TrabajoCorreo(
             SenderDisplayName = RemitenteNombre,
             ThemeKind = Tema,
             ThemeVersion = TemaVersion,
+            SenderEmail = RemitenteEmail,
         };
 }

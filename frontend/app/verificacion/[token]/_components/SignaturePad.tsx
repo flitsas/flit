@@ -118,15 +118,17 @@ export function SignaturePad({
 
   useImperativeHandle(ref, () => ({ clear }));
 
+  // Fondo #eef5ff de Kyverum solo A LA VISTA: los píxeles del lienzo siguen blancos (el PNG enviado no cambia) y
+  // `mix-blend-multiply` los funde con el color del contenedor; la tinta oscura queda igual.
   return (
-    <div className="overflow-hidden rounded-2xl border-2 border-dashed border-[var(--border-strong)] bg-white">
+    <div className="overflow-hidden rounded-2xl border-2 border-dashed border-[var(--border-strong)] bg-[#eef5ff]">
       <canvas
         ref={canvasRef}
         width={W}
         height={H}
         role="img"
         aria-label="Lienzo para trazar tu firma con el dedo o el mouse"
-        className={`aspect-[760/340] h-auto w-full touch-none bg-white ${disabled ? "cursor-not-allowed" : "cursor-crosshair"}`}
+        className={`aspect-[760/340] h-auto w-full touch-none bg-white mix-blend-multiply ${disabled ? "cursor-not-allowed" : "cursor-crosshair"}`}
         onPointerDown={start}
         onPointerMove={move}
         onPointerUp={end}

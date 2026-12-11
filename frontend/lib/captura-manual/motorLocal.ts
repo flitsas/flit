@@ -7,6 +7,7 @@
 import type { FaceDetector } from "@mediapipe/tasks-vision";
 import { THRESHOLDS, analyzeDocumentFrame, toGray } from "./documentDetection";
 import { SinSoporteError, type MotorFotos, type RostrosDetectados } from "./validacionFotos";
+import { estimarYawImagen, yawPersona, type EstimadorGiro } from "./pruebaVida";
 
 /** Ruta pública (mismo origen) de los motores. */
 export const RUTA_MOTORES = "/captura-manual";
@@ -49,6 +50,42 @@ function cargarDetector(): Promise<FaceDetector> {
     throw new SinSoporteError(e instanceof Error ? e.message : undefined);
   });
   return detectorRostro;
+}
+
+/**
+ * Detector APARTE para la prueba de vida (modo VIDEO): el de las fotos corre en modo IMAGE y cambiarle el modo
+ * rompería la validación de las fotos. Mismos archivos (mismo origen), así que el navegador los reutiliza.
+ */
+async function crearEstimadorGiro(): Promise<EstimadorGiro> {
+  exigirNavegador();
+  try {
+    const { FaceDetector, FilesetResolver } = await import("@mediapipe/tasks-vision");
+    const vision = await FilesetResolver.forVisionTasks(RUTA_VISION);
+    const detector = await FaceDetector.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: RUTA_MODELO_ROSTRO, delegate: "CPU" },
+      runningMode: "VIDEO",
+      minDetectionConfidence: CONFIANZA_ROSTRO,
+    });
+    let ultimoTs = -1;
+    return {
+      estimar(video, tMs) {
+        // MediaPipe exige marcas de tiempo estrictamente crecientes.
+        const ts = Math.max(Math.round(tMs), ultimoTs + 1);
+        ultimoTs = ts;
+        const { detections } = detector.detectForVideo(video, ts);
+        // Con más de una persona no se puede saber quién gira: el fotograma no cuenta.
+        if (detections.length !== 1) return null;
+        const yaw = estimarYawImagen(detections[0].keypoints);
+        // El fotograma llega crudo (sin el espejo CSS de la vista previa).
+        return yaw === null ? null : yawPersona(yaw, false);
+      },
+      cerrar() {
+        detector.close();
+      },
+    };
+  } catch (e) {
+    throw new SinSoporteError(e instanceof Error ? e.message : undefined);
+  }
 }
 
 function cargarZxing(): Promise<typeof import("zxing-wasm/reader")> {
@@ -96,6 +133,18 @@ function pixeles(bmp: ImageBitmap, ancho: number, giroGrados = 0): ImageData {
 }
 
 export const motorLocal: MotorFotos = {
+  vida: {
+    disponible() {
+      try {
+        exigirNavegador();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    cargar: crearEstimadorGiro,
+  },
+
   precargar(kind, sinReverso) {
     try {
       exigirNavegador();

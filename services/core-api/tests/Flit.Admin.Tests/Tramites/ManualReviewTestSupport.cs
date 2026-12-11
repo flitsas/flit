@@ -196,7 +196,8 @@ public sealed class ManualReviewHost : IDisposable
         string? approvalOrigin = null,
         string? rejectionReasonCode = null,
         Guid? reviewedBy = null,
-        Guid? procedureInstanceId = null)
+        Guid? procedureInstanceId = null,
+        bool conVida = false)
     {
         await using var db = NewDb();
         var now = DateTimeOffset.UtcNow;
@@ -239,6 +240,16 @@ public sealed class ManualReviewHost : IDisposable
             paths["reverso"] = v.IdBackPhotoPath = Factory.Storage.Put(JpegBytes);
             paths["firma"] = v.SignatureImagePath = Factory.Storage.Put(PngBytes);
             v.SignatureImageSha256 = new string('a', 64);
+        }
+
+        if (conVida)
+        {
+            // Épica #14777 — fotos de la prueba de vida y su resultado (no verificada: giro no detectado).
+            paths["vida-derecha"] = v.LifeRightPhotoPath = Factory.Storage.Put(JpegBytes);
+            paths["vida-izquierda"] = v.LifeLeftPhotoPath = Factory.Storage.Put(JpegBytes);
+            v.FaceCheckStatus = v.IdFrontCheckStatus = v.IdBackCheckStatus = "verificada";
+            v.LifeCheckStatus = "no_verificada";
+            v.LifeCheckReason = "giro_no_detectado";
         }
 
         db.ProcedureInstanceBiometricValidations.Add(v);

@@ -71,3 +71,40 @@ describe('Bug #14634 — identidad_manual_rechazada deja rastro en el timeline d
     expect(nodes[0]!.info.extra).toBe('Sin motivo adicional registrado');
   });
 });
+
+describe('Épica #14777 — identidad solicitada y ayuda del cliente no caen en el reenvío', () => {
+  it('identidad_solicitada dice quién la pidió', () => {
+    const nodes = mapEventsToTimelineNodes([
+      {
+        tipo: 'identidad_solicitada',
+        createdAt: '2026-12-01T15:00:00Z',
+        createdByName: 'Laura Restrepo',
+        requestedByRole: 'AdminCompany',
+        requestedByCompany: 'Renting Colombia S.A.S',
+        partyRole: 'comprador',
+      },
+    ]);
+    expect(nodes[0]!.label).toBe('Validación de identidad solicitada · Comprador');
+    // Cada dato en su campo y el rol con su rótulo legible, no el código del JWT (hallazgo de la prueba en vivo).
+    expect(nodes[0]!.info.gestor).toBe('Laura Restrepo');
+    expect(nodes[0]!.info.rol).toBe('Admin de Compañía');
+    expect(nodes[0]!.info.empresa).toBe('Renting Colombia S.A.S');
+  });
+
+  it('identidad_ayuda_solicitada muestra el caso y la novedad', () => {
+    const nodes = mapEventsToTimelineNodes([
+      {
+        tipo: 'identidad_ayuda_solicitada',
+        createdAt: '2026-12-01T16:00:00Z',
+        createdByName: null,
+        partyRole: 'vendedor',
+        helpNovedad: 'No abre la cámara',
+        helpTicketId: null,
+      },
+    ]);
+    expect(nodes[0]!.label).toBe('El cliente solicitó ayuda · Vendedor');
+    expect(nodes[0]!.info.gestor).toBe('Cliente');
+    expect(nodes[0]!.info.rol).toBe('Vendedor');
+    expect(nodes[0]!.info.extra).toBe('No abre la cámara · Caso en radicación');
+  });
+});

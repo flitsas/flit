@@ -1,6 +1,6 @@
 "use client";
 
-import { BRAND_BTN } from "@/lib/captura-manual/styles";
+import { BRAND_BTN, GHOST_BTN } from "@/lib/captura-manual/styles";
 import { useEffect, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import {
@@ -214,7 +214,7 @@ export function CameraViewer({
               Repetir
             </button>
             {rechazada.puedeContinuar ? (
-              <button type="button" onClick={confirmar} className={`${btnBase} border-2 border-flit-brand text-base font-semibold text-flit-brand`}>
+              <button type="button" onClick={confirmar} className={`${btnBase} ${GHOST_BTN}`}>
                 Continuar sin verificar
               </button>
             ) : null}
@@ -226,7 +226,7 @@ export function CameraViewer({
               type="button"
               onClick={repeat}
               disabled={revisando}
-              className={`${btnBase} min-w-0 flex-1 border-2 border-flit-brand text-base font-semibold text-flit-brand`}
+              className={`${btnBase} min-w-0 flex-1 ${GHOST_BTN}`}
             >
               Repetir
             </button>
@@ -380,7 +380,7 @@ function DocumentSilhouette({ side }: { side: "anverso" | "reverso" }) {
     <svg
       viewBox="0 0 160 100"
       role="img"
-      aria-label={side === "anverso" ? "Guía del anverso: líneas de datos y recuadro de tu foto" : "Guía del reverso: recuadro de huella y código de barras"}
+      aria-label={side === "anverso" ? "Guía del frente: líneas de datos y recuadro de tu foto" : "Guía de la parte de atrás: recuadro de huella y código de barras"}
       data-testid="guia-documento"
       data-side={side}
       className="size-full"

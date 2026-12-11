@@ -166,7 +166,9 @@ internal sealed class ManualIdentityReviewReadRepository(FlitDbContext db) : IMa
                 current ? v.PhotoChecks : null,
                 v.CorrespondeCartaIdentidad && v.TieneCartaIdentidad,
                 reviewerInfo,
-                activatorInfo);
+                activatorInfo,
+                current && !string.IsNullOrWhiteSpace(v.LifeRightPhotoPath),
+                current && !string.IsNullOrWhiteSpace(v.LifeLeftPhotoPath));
         }, ct);
 
     /// <summary>
@@ -199,6 +201,7 @@ internal sealed class ManualIdentityReviewReadRepository(FlitDbContext db) : IMa
                 {
                     v.Id, v.TenantId, v.ProcedureInstanceId, v.PartyRole, v.Status,
                     v.FacePhotoPath, v.IdFrontPhotoPath, v.IdBackPhotoPath, v.SignatureImagePath,
+                    v.LifeRightPhotoPath, v.LifeLeftPhotoPath,
                 })
                 .FirstOrDefaultAsync(ct)
                 .ConfigureAwait(false);
@@ -211,6 +214,8 @@ internal sealed class ManualIdentityReviewReadRepository(FlitDbContext db) : IMa
                 ManualImageKinds.Anverso => row.IdFrontPhotoPath,
                 ManualImageKinds.Reverso => row.IdBackPhotoPath,
                 ManualImageKinds.Firma => row.SignatureImagePath,
+                ManualImageKinds.VidaDerecha => row.LifeRightPhotoPath,
+                ManualImageKinds.VidaIzquierda => row.LifeLeftPhotoPath,
                 _ => null,
             };
             return new ManualIdentityImageRef(
