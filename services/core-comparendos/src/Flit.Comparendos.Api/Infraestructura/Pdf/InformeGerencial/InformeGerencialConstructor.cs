@@ -105,7 +105,7 @@ public static class InformeGerencialConstructor
         if (d.Serie.Count > 0 && d.Serie[^1] is { Cantidad: > 0 } ultimo)
             partes.Add($"En {MesLargo(ultimo.Periodo)} {(ultimo.Cantidad == 1 ? "ocurrió 1 infracción" : $"ocurrieron {Miles(ultimo.Cantidad)} infracciones")}.");
         if (d.Kpis.TasaExitoDp is { } tasa)
-            partes.Add($"De los derechos de petición respondidos, el {Tasa(tasa)} salió favorable.");
+            partes.Add($"En el periodo, el {Tasa(tasa)} de los derechos de petición respondidos salió favorable.");
         return string.Join(" ", partes);
     }
 
@@ -118,7 +118,7 @@ public static class InformeGerencialConstructor
             new("Deuda sin pagar", Pesos(d.Kpis.DeudaActivaTotal), $"{Pesos(d.Dinero.Exigible.Valor)} se puede cobrar"),
             new("Promedio por vehículo", Pesos(c.PromedioPorVehiculo), "por vehículo con pendientes"),
             new("En cobro coactivo", Miles(c.Coactivo.Cantidad), $"{Pesos(c.Coactivo.Valor)} con riesgo de embargo", c.Coactivo.Cantidad > 0),
-            new("Ahorro acumulado", Pesos(d.Kpis.AhorroAcumulado), "valor al radicar de los favorables"),
+            new("Ahorro en el periodo", Pesos(d.Kpis.AhorroAcumulado), "valor al radicar de los favorables"),
             new("Nuevos en 30 días", Miles(r.Nuevos30), $"{Plural(r.Resueltos30, "resuelto", "resueltos")} en 30 días"),
             new("Detectados por cámara", Tasa(c.Camara.Porcentaje), Plural(c.Camara.Cantidad, "comparendo", "comparendos")),
             new("Evitables", Miles(c.Evitables.Cantidad), $"{Pesos(c.Evitables.Valor)} · SOAT y técnico-mecánica", c.Evitables.Cantidad > 0),
