@@ -434,6 +434,18 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     internal DbSet<Entities.Admin.NotificationTestSettingsRow> NotificationTestSettings =>
         Set<Entities.Admin.NotificationTestSettingsRow>();
 
+    // Épica #14676 (HU #14997) — lote de carga masiva de documentos (DDL 217, tablas excluidas de las migraciones EF).
+    public DbSet<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosSettings> CargaDocumentosSettings =>
+        Set<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosSettings>();
+    public DbSet<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosBatch> CargaDocumentosBatches =>
+        Set<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosBatch>();
+    public DbSet<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosBatchTramite> CargaDocumentosBatchTramites =>
+        Set<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosBatchTramite>();
+    public DbSet<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosFile> CargaDocumentosFiles =>
+        Set<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosFile>();
+    public DbSet<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosAudit> CargaDocumentosAudits =>
+        Set<Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosAudit>();
+
     // HU #14771 (Feature #14769) — visibilidad UI de DR. FLIT; fila única global (sin tenant_id / RLS).
     internal DbSet<Entities.Admin.DrFlitSettingsRow> DrFlitSettings =>
         Set<Entities.Admin.DrFlitSettingsRow>();

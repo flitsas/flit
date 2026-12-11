@@ -156,6 +156,7 @@ internal static class ApiEndpoints
         app.MapTramitesFirmaEndpoints();
         app.MapTramitesFurEndpoints();
         app.MapTramitesConsolidadoEndpoints();
+        app.MapCargaDocumentosLotesEndpoints(); // Épica #14676 — HU14997: lotes de carga masiva de documentos (crear, subir, leer)
         app.MapConsolidadoLoteEndpoints(); // Épica #13216 — HU13374: POST /api/v1/tramites/consolidados/lotes (descarga masiva)
         app.MapAdminTramiteConsolidadoEndpoints(); // HU #12158 — limpiar/cargar consolidado (admin)
         app.MapAdminTramiteDocumentoEndpoints(); // Bug #14604 — carga administrativa de documentos en cualquier estado (admin)

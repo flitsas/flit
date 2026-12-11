@@ -1,0 +1,45 @@
+using Flit.Tramites.Application.Storage;
+using Flit.Tramites.Domain.Repositories;
+
+namespace Flit.Tramites.Application.UseCases.CargaDocumentos;
+
+/// <summary>
+/// Épica #14676 (HU #14997) — lectura del lote del propio principal: por id o el activo (rehidrata la tarjeta tras recargar la
+/// página). Un lote de otra persona o de otra compañía devuelve <c>null</c> (HTTP 404, nunca 403: no se confirma que exista).
+/// El avance detallado y la revisión son de F3.
+/// </summary>
+public sealed class GetLoteCargaDocumentosHandler(
+    ICargaDocumentosLoteRepository repositorio,
+    ICargaDocumentosOcrSwitch ocrSwitch)
+{
+    public async Task<LoteCargaDocumentosDto?> PorIdAsync(CargaDocumentosPrincipal principal, Guid loteId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        if (principal.TenantId is not { } tenantId || tenantId == Guid.Empty
+            || !Guid.TryParse(principal.Clave, out var principalKey) || principalKey == Guid.Empty)
+            return null;
+
+        var lote = await repositorio.ObtenerDelPrincipalAsync(loteId, tenantId, principalKey, ct).ConfigureAwait(false);
+        return lote is null ? null : await ADtoAsync(lote, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Lote activo del principal en la compañía con la que trabaja, o <c>null</c> (HTTP 204).</summary>
+    public async Task<LoteCargaDocumentosDto?> ActivoAsync(CargaDocumentosPrincipal principal, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        if (principal.TenantId is not { } tenantId || tenantId == Guid.Empty
+            || !Guid.TryParse(principal.Clave, out var principalKey) || principalKey == Guid.Empty)
+            return null;
+
+        var lote = await repositorio.ObtenerActivoAsync(principalKey, ct).ConfigureAwait(false);
+        // El índice único es por principal en cualquier compañía; el lote de otra compañía no se muestra aquí.
+        return lote is null || lote.TenantId != tenantId ? null : await ADtoAsync(lote, ct).ConfigureAwait(false);
+    }
+
+    private async Task<LoteCargaDocumentosDto> ADtoAsync(Flit.Tramites.Domain.Entities.CargaDocumentos.CargaDocumentosBatch lote, CancellationToken ct)
+    {
+        var settings = await repositorio.ObtenerSettingsAsync(ct).ConfigureAwait(false);
+        var config = await ocrSwitch.GetAsync(ct).ConfigureAwait(false);
+        return LoteCargaDocumentosDto.Desde(lote, settings, config.MaxZipMb);
+    }
+}

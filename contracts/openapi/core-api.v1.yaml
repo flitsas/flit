@@ -6642,6 +6642,179 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/LoteProblem" }
 
+  # ── Trámites · Carga masiva de documentos entre trámites: recepción del lote (Épica #14676, Feature #14995, HU #14997, ADR-0100) ──
+  /api/v1/tramites/carga-documentos/lotes:
+    post:
+      operationId: CrearLoteCargaDocumentos
+      tags: [Tramites, CargaDocumentos]
+      summary: Crea un lote de carga masiva de documentos y congela su conjunto de trámites
+      description: >
+        HU #14997. Servicio agnóstico del canal: el canal (`tramites` hoy) y el tipo de principal los fija el servidor desde el
+        token, nunca el cuerpo; un canal no registrado responde 400 `canal_no_registrado`. Los trámites se identifican por
+        `instanceIds` (la selección del listado) y/o por `tramites[{id, placa}]` (canales sin UI), SIEMPRE dentro del alcance de
+        quien llama (Gestor: su compañía; Super Admin: la compañía elegida con `X-Tenant-Id`; OT: su alcance de clientes). Lo que
+        no se ve, no existe o está en otra compañía sale con el mismo `no_encontrado`; un trámite que ya no admite cambios sale
+        como `no_editable`; una placa con varios trámites vigentes, como `placa_ambigua`. El lote nace en estado `subiendo`.
+        Idempotencia: la cabecera `Idempotency-Key` (hasta 100 caracteres) es única por compañía y canal; misma clave y mismo
+        contenido devuelve el lote ya creado (200) sin duplicar nada; misma clave con otro contenido, o de otra persona, 409
+        `idempotencia_conflicto`. Un lote activo por persona (409 `lote_activo` con `loteActivoId`). Códigos estables en `error`
+        (raíz del ProblemDetails): 400 `canal_no_registrado`, `compania_requerida`, `seleccion_vacia`, `origen_invalido`,
+        `confirmacion_invalida`, `clave_idempotencia_invalida`, `excede_tope_tramites` (más de 100 trámites; no se crea el
+        lote); 409 `lote_activo`, `idempotencia_conflicto`; 422 `confirmacion_automatica_no_habilitada` (modo previsto, aún
+        inactivo) y `sin_tramites_elegibles` (con `noDisponibles`).
+      x-required-permission: "El mismo que habilita adjuntar documentos a un trámite (usuario autenticado de compañía)."
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: false
+          schema: { type: string, maxLength: 100 }
+          description: Clave de idempotencia del envío, única por compañía y canal.
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: "Solo Super Admin: la compañía con la que trabaja. Para el resto lo impone el JWT."
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CrearLoteCargaDocumentosRequest" }
+      responses:
+        "201":
+          description: Lote creado (`Location` = `/api/v1/tramites/carga-documentos/lotes/{id}`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoteCargaDocumentosRespuesta" }
+        "200":
+          description: "Repetición idempotente (misma clave y mismo contenido): el lote ya creado."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoteCargaDocumentosRespuesta" }
+        "400":
+          description: Petición inválida o más de 100 trámites (códigos en la descripción).
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "401": { description: Sin token válido. }
+        "409":
+          description: "`lote_activo` (con `loteActivoId`) o `idempotencia_conflicto`."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "422":
+          description: "`confirmacion_automatica_no_habilitada` o `sin_tramites_elegibles` (con `noDisponibles`)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+
+  /api/v1/tramites/carga-documentos/lotes/activo:
+    get:
+      operationId: GetLoteActivoCargaDocumentos
+      tags: [Tramites, CargaDocumentos]
+      summary: Lote activo de quien consulta (rehidrata la tarjeta tras recargar)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: El lote activo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoteCargaDocumentos" }
+        "204": { description: Sin lote activo. }
+        "401": { description: Sin token válido. }
+
+  /api/v1/tramites/carga-documentos/lotes/{id}:
+    get:
+      operationId: GetLoteCargaDocumentos
+      tags: [Tramites, CargaDocumentos]
+      summary: Estado de un lote propio
+      description: Solo el dueño, en su compañía. El lote de otra persona o compañía responde 404 (nunca 403).
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: El lote.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoteCargaDocumentos" }
+        "401": { description: Sin token válido. }
+        "404":
+          description: "`lote_no_encontrado`."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+
+  /api/v1/tramites/carga-documentos/lotes/{id}/archivos:
+    post:
+      operationId: SubirArchivoLoteCargaDocumentos
+      tags: [Tramites, CargaDocumentos]
+      summary: Sube UN archivo del lote (modo por trámite) o el zip de la plantilla (modo zip)
+      description: >
+        HU #14997. `multipart/form-data` con `file` (obligatorio) e `instanceId` (opcional; modo por trámite, la fila a la que se
+        asigna; se envía ANTES de `file`). Se lee en streaming (sin cargar el archivo en memoria) y NO usa `/ocr/lote` ni su
+        límite de 32 MB: el límite del cuerpo sube SOLO en esta ruta, hasta el tope del zip vigente (200 MB por defecto,
+        configurable por el Super Admin en Plataforma). El formato se decide por los primeros bytes, no por la extensión: PDF,
+        JPG, PNG o WEBP de hasta 20 MB cada uno; en modo zip, un `.zip` con carpetas `ID_placa/` (solo se lee el ID; la placa no
+        decide) y un `faltantes.txt` que se ignora. Cada archivo del zip se asigna al trámite cuyo ID está en la carpeta SOLO
+        contra el conjunto del lote; una carpeta con ID desconocido deja el archivo sin asignar sin revelar si ese ID existe en
+        otra compañía. Entradas con `..`, rutas absolutas, zip anidados, vacías, de formato no admitido o de más de 20 MB se
+        descartan y se informan en `rechazados` sin frenar el resto; si la suma descomprimida excede el tope del lote, o hay más
+        archivos de los permitidos, o el zip está dañado, se rechaza completo y no se guarda nada. Los archivos se guardan
+        cifrados con la clave del lote. Nada se adjunta a un trámite ni se analiza en esta operación. Códigos en `error`: 400
+        `archivo_vacio`, `formato_no_admitido`, `zip_invalido`, `archivo_requerido`; 404 `lote_no_encontrado`; 409
+        `lote_no_admite_archivos`; 413 `archivo_muy_grande` (el mensaje indica el límite vigente); 422 `tramite_no_seleccionado`,
+        `excede_tope_archivos`, `excede_tope_total`, `zip_excede_descomprimido`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                instanceId: { type: string, format: uuid, description: "Modo por trámite: fila destino. Debe ser un trámite del lote." }
+                file: { type: string, format: binary }
+      responses:
+        "202":
+          description: Archivos guardados (y, en modo zip, entradas descartadas).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ArchivosRecibidosCargaDocumentos" }
+        "400":
+          description: Archivo vacío, formato no admitido, zip dañado o sin archivo.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "401": { description: Sin token válido. }
+        "404":
+          description: "`lote_no_encontrado` (también el lote de otra persona o compañía)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "409":
+          description: "`lote_no_admite_archivos`: el lote ya no está en `subiendo`."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "413":
+          description: "`archivo_muy_grande`: más de 20 MB por archivo o más del tope vigente del zip (el mensaje lo indica)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "422":
+          description: "`tramite_no_seleccionado`, `excede_tope_archivos`, `excede_tope_total` o `zip_excede_descomprimido`."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+
   /api/v1/tramites/envio-ot-masivo/vista-previa:
     post:
       operationId: EnvioOtMasivoVistaPrevia
@@ -25769,6 +25942,102 @@ components:
           minLength: 1
           maxLength: 500
           description: "Motivo del cambio, obligatorio; se recorta antes de validar."
+    CrearLoteCargaDocumentosRequest:
+      type: object
+      description: Al menos `instanceIds` o `tramites`; máximo 100 trámites en total. Sin canal ni compañía (los fija el servidor).
+      properties:
+        instanceIds: { type: array, items: { type: string, format: uuid } }
+        tramites:
+          type: array
+          description: Trámites identificados por ID de negocio y/o placa (canales sin UI), siempre dentro del alcance de quien llama.
+          items:
+            type: object
+            properties:
+              id: { type: string, nullable: true, description: ID de negocio del trámite (p. ej. FT1-0000101). }
+              placa: { type: string, nullable: true }
+        origen: { type: string, enum: [porTramite, zip] }
+        confirmacion: { type: string, enum: [manual, automatica_por_regla], default: manual, description: "Solo `manual` está activo; `automatica_por_regla` responde 422." }
+    LoteCargaDocumentos:
+      type: object
+      required: [id, estado, origen, canal, tipoPrincipal, confirmacion, creadoEn]
+      properties:
+        id: { type: string, format: uuid }
+        estado: { type: string, enum: [subiendo, en_cola, analizando, listo_revision, confirmando, completado, completado_parcial, fallido, cancelado, expirado] }
+        ocrHabilitado: { type: boolean, description: "Valor del interruptor de OCR cuando se creó el lote." }
+        totalTramites: { type: integer }
+        avance:
+          type: object
+          properties:
+            archivosTotal: { type: integer }
+            archivosAnalizados: { type: integer }
+            archivosConError: { type: integer }
+            tramitesTotal: { type: integer }
+        limites:
+          type: object
+          properties:
+            maxAdjuntoMb: { type: integer }
+            maxZipMb: { type: integer }
+            maxArchivos: { type: integer }
+        origen: { type: string, enum: [porTramite, zip] }
+        canal: { type: string, description: "Canal del lote (catálogo de la Épica #14296); lo fija el servidor. Hoy `tramites`." }
+        tipoPrincipal: { type: string, enum: [usuario, integracion_ict, buzon_correo, formulario] }
+        confirmacion: { type: string, enum: [manual, automatica_por_regla] }
+        creadoEn: { type: string, format: date-time }
+        expiraEn: { type: string, format: date-time, nullable: true }
+    LoteCargaDocumentosRespuesta:
+      type: object
+      required: [lote, noDisponibles]
+      properties:
+        lote: { $ref: "#/components/schemas/LoteCargaDocumentos" }
+        noDisponibles:
+          type: array
+          description: Trámites pedidos que no entraron al lote.
+          items: { $ref: "#/components/schemas/CargaDocumentosNoDisponible" }
+    CargaDocumentosNoDisponible:
+      type: object
+      required: [codigo, motivo]
+      properties:
+        instanceId: { type: string, format: uuid, nullable: true }
+        referencia: { type: string, nullable: true, description: ID o placa pedidos (canales sin UI). }
+        codigo: { type: string, enum: [no_encontrado, no_editable, placa_ambigua] }
+        motivo: { type: string }
+    ArchivosRecibidosCargaDocumentos:
+      type: object
+      required: [archivos, rechazados, totalArchivos]
+      properties:
+        archivos:
+          type: array
+          items:
+            type: object
+            properties:
+              archivoId: { type: string, format: uuid }
+              nombre: { type: string }
+              tamanoBytes: { type: integer, format: int64 }
+              instanceId: { type: string, format: uuid, nullable: true, description: "Trámite asignado; `null` = sin asignar (se resuelve en la revisión)." }
+              carpeta: { type: string, nullable: true, description: "Carpeta del zip de la que salió (solo modo zip)." }
+        rechazados:
+          type: array
+          items:
+            type: object
+            properties:
+              nombre: { type: string }
+              codigo: { type: string, description: "`archivo_vacio`, `archivo_muy_grande`, `formato_no_admitido`, `zip_anidado`, `ruta_insegura`." }
+              motivo: { type: string }
+        totalArchivos: { type: integer, description: Archivos del lote tras esta operación. }
+    CargaDocumentosProblem:
+      type: object
+      description: ProblemDetails con el código estable en `error` (raíz del cuerpo).
+      required: [error]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: Texto de negocio para la persona usuaria. }
+        error: { type: string }
+        loteActivoId: { type: string, format: uuid, description: "Solo en 409 `lote_activo`." }
+        noDisponibles:
+          type: array
+          items: { $ref: "#/components/schemas/CargaDocumentosNoDisponible" }
     CargaDocumentosOcrSettings:
       type: object
       required: [habilitado, maxZipMb, motivo, actualizadoPorNombre, actualizadoEn]
