@@ -90,10 +90,10 @@ public sealed partial class ServicioReportes
         CalcularSerieInfraccionAsync(a, ct);
 
     public Task<OperacionGerente> OperacionGerenteAsync(Alcance a, CancellationToken ct) =>
-        throw new NotImplementedException("S1: Epic #14971");
+        CalcularOperacionGerenteAsync(a, ct);
 
     public Task<DpGerente> DpGerenteAsync(Alcance a, CancellationToken ct) =>
-        throw new NotImplementedException("S1: Epic #14971");
+        CalcularDpGerenteAsync(a, ct);
 
     public Task<VehiculosGerente> VehiculosAsync(Alcance a, int pagina, CancellationToken ct) =>
         throw new NotImplementedException("S1: Epic #14971");
