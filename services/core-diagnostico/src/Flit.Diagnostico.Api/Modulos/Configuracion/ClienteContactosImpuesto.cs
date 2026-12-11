@@ -159,7 +159,7 @@ internal sealed partial class ClienteContactosImpuestoGrpc(
             Actor = actor ?? string.Empty,
         };
         pedido.Departamentos.AddRange(entrada.Departamentos);
-        return Contacto(await LlamarAsync(() => cliente.GuardarContactoLiquidacionAsync(pedido, Opciones(empresa, plazo, ct)).ResponseAsync).ConfigureAwait(false));
+        return Contacto((await LlamarAsync(() => cliente.GuardarContactoLiquidacionAsync(pedido, Opciones(empresa, plazo, ct)).ResponseAsync).ConfigureAwait(false)).Contacto);
     }
 
     public Task EliminarAsync(Guid empresa, Guid id, CancellationToken ct) =>
@@ -169,9 +169,9 @@ internal sealed partial class ClienteContactosImpuestoGrpc(
     {
         try
         {
-            var r = await cliente.ResolverContactoLiquidacionAsync(
-                new ResolverContactoLiquidacionRequest { DepartamentoCodigo = departamento }, Opciones(empresa, plazoResolucion, ct)).ResponseAsync.ConfigureAwait(false);
-            return r.Encontrado
+            var r = (await cliente.ResolverContactoLiquidacionAsync(
+                new ResolverContactoLiquidacionRequest { DepartamentoCodigo = departamento }, Opciones(empresa, plazoResolucion, ct)).ResponseAsync.ConfigureAwait(false)).Contacto;
+            return r is { Encontrado: true }
                 ? new ResolucionContactoImpuesto(EstadoResolucionContacto.Encontrado, Texto(r.Nombre), Texto(r.Direccion), Texto(r.Correo), Texto(r.Telefono))
                 : ResolucionContactoImpuesto.SinConfiguracion;
         }

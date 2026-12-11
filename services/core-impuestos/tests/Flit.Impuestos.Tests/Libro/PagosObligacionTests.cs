@@ -93,7 +93,7 @@ public sealed class PagosObligacionTests
         var o = await EntornoLibro.ObligacionAsync(flota, 0, 2026, ct);
         var cliente = Cliente(api, flota.Empresa, Registrar);
         using var pago = await cliente.PostAsJsonAsync($"{Base}/obligaciones/{o.Id}/pagos", new { fecha = "2026-04-15", monto = 900_000m }, ct);
-        var pagoId = JsonDocument.Parse(await pago.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetGuid();
+        var pagoId = JsonElement.Parse(await pago.Content.ReadAsStringAsync(ct)).GetProperty("id").GetGuid();
 
         using var r = await cliente.PostAsync($"{Base}/pagos/{pagoId}/anular", null, ct);
 
@@ -135,9 +135,9 @@ public sealed class PagosObligacionTests
         creado.RootElement.GetProperty("anulado").GetBoolean().Should().BeFalse();
         var idPrimero = creado.RootElement.GetProperty("id").GetGuid();
         using var segundo = await cliente.PostAsJsonAsync($"{Base}/obligaciones/{o.Id}/pagos", new { fecha = "2026-04-20", monto = 400_000m }, ct);
-        var idSegundo = JsonDocument.Parse(await segundo.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetGuid();
+        var idSegundo = JsonElement.Parse(await segundo.Content.ReadAsStringAsync(ct)).GetProperty("id").GetGuid();
         using var anular = await cliente.PostAsync($"{Base}/pagos/{idPrimero}/anular", null, ct);
-        var idAnulacion = JsonDocument.Parse(await anular.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetGuid();
+        var idAnulacion = JsonElement.Parse(await anular.Content.ReadAsStringAsync(ct)).GetProperty("id").GetGuid();
 
         using var r = await Cliente(api, flota.Empresa, [Permisos.GerencialVer]).GetAsync($"{Base}/obligaciones/{o.Id}/pagos", ct);
 

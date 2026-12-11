@@ -103,7 +103,7 @@ public sealed class ConfiguracionContactosBffTests
             new { nombre = "Costa", aplicaTodos = false, departamentos = D05, direccion = "CL 1 2 3", correo = "costa@empresa.test", telefono = (string?)null }, ct);
         var textoCreado = await creado.Content.ReadAsStringAsync(ct);
         creado.StatusCode.Should().Be(HttpStatusCode.Created, textoCreado);
-        var id = JsonDocument.Parse(textoCreado).RootElement.GetProperty("id").GetString()!;
+        var id = JsonElement.Parse(textoCreado).GetProperty("id").GetString()!;
         var guardar = (GuardarContactoLiquidacionRequest)falso.Llamadas.Single().Pedido;
         (guardar.ContactoId, guardar.Nombre, guardar.AplicaTodos, guardar.Direccion, guardar.Correo, guardar.Telefono)
             .Should().Be((string.Empty, "Costa", false, "CL 1 2 3", "costa@empresa.test", string.Empty));
@@ -115,7 +115,7 @@ public sealed class ConfiguracionContactosBffTests
             new { nombre = "Costa", aplicaTodos = true, departamentos = Array.Empty<string>(), direccion = (string?)null, correo = (string?)null, telefono = "6051234567" }, ct);
         var textoEditado = await editado.Content.ReadAsStringAsync(ct);
         editado.StatusCode.Should().Be(HttpStatusCode.OK, textoEditado);
-        JsonDocument.Parse(textoEditado).RootElement.GetProperty("aplicaTodos").GetBoolean().Should().BeTrue();
+        JsonElement.Parse(textoEditado).GetProperty("aplicaTodos").GetBoolean().Should().BeTrue();
         ((GuardarContactoLiquidacionRequest)falso.Llamadas.Last().Pedido).ContactoId.Should().Be(id);
 
         (await cliente.DeleteAsync($"{Ruta}/{id}", ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);

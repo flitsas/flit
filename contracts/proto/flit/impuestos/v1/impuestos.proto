@@ -18,7 +18,7 @@ service ImpuestosService {
   // el general («Todos los departamentos»). Lo llama Diagnóstico para completar lo que el RUNT no trae; funciona también para
   // empresas que solo tienen Diagnóstico. Sin contacto: encontrado=false, nunca un error. Scope platform.impuestos.
   // PII en claro por la red interna (enmienda C3-bis de ADR-0075, Propuesto).
-  rpc ResolverContactoLiquidacion(ResolverContactoLiquidacionRequest) returns (ContactoLiquidacion);
+  rpc ResolverContactoLiquidacion(ResolverContactoLiquidacionRequest) returns (ResolverContactoLiquidacionResponse);
 
   // Administración de los contactos de liquidación de la empresa de la metadata (HU #14959 D8, D8=a): la misma lógica y unicidad
   // de /configuracion/contactos (D2). La usa el BFF de Diagnóstico con los permisos de configuración de Diagnóstico; funciona
@@ -30,7 +30,7 @@ service ImpuestosService {
   //   NOT_FOUND         CONTACTO_NO_ENCONTRADO.
   rpc ListarContactosLiquidacion(ListarContactosLiquidacionRequest) returns (ListarContactosLiquidacionResponse);
   // contacto_id vacío crea; con contacto_id reemplaza ese contacto (nombre, datos y departamentos).
-  rpc GuardarContactoLiquidacion(GuardarContactoLiquidacionRequest) returns (ContactoLiquidacionAdministrado);
+  rpc GuardarContactoLiquidacion(GuardarContactoLiquidacionRequest) returns (GuardarContactoLiquidacionResponse);
   rpc EliminarContactoLiquidacion(EliminarContactoLiquidacionRequest) returns (EliminarContactoLiquidacionResponse);
   // Departamentos habilitados con el contacto que los cubre: el propio, el general o ninguno.
   rpc CoberturaContactosLiquidacion(CoberturaContactosLiquidacionRequest) returns (CoberturaContactosLiquidacionResponse);
@@ -78,6 +78,11 @@ message GuardarContactoLiquidacionRequest {
   string actor = 9;
 }
 
+message GuardarContactoLiquidacionResponse {
+  // El contacto como quedó guardado.
+  ContactoLiquidacionAdministrado contacto = 1;
+}
+
 message EliminarContactoLiquidacionRequest {
   string contacto_id = 1;
 }
@@ -107,6 +112,11 @@ message CoberturaDepartamentoContacto {
 message ResolverContactoLiquidacionRequest {
   // Código DANE de dos dígitos del departamento del vehículo; vacío = solo el contacto general.
   string departamento_codigo = 1;
+}
+
+message ResolverContactoLiquidacionResponse {
+  // Siempre presente; encontrado=false si la empresa no tiene contacto para el departamento ni general.
+  ContactoLiquidacion contacto = 1;
 }
 
 message ContactoLiquidacion {

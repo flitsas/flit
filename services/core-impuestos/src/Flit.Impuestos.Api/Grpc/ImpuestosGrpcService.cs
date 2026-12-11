@@ -33,7 +33,7 @@ internal sealed class ImpuestosGrpcService(AlmacenCredenciales almacen, IProtecc
     /// D4: el contacto del departamento o el general de la empresa de la metadata (contexto con la empresa fijada: nunca el de
     /// otra). Sin contacto, <c>encontrado=false</c>. No exige configuración de Impuestos (empresas solo con Diagnóstico, D8=a).
     /// </summary>
-    public override async Task<ContactoLiquidacion> ResolverContactoLiquidacion(ResolverContactoLiquidacionRequest request, ServerCallContext context)
+    public override async Task<ResolverContactoLiquidacionResponse> ResolverContactoLiquidacion(ResolverContactoLiquidacionRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
@@ -41,19 +41,22 @@ internal sealed class ImpuestosGrpcService(AlmacenCredenciales almacen, IProtecc
         await using var db = almacen.ContextoDe(empresa);
         var departamento = string.IsNullOrWhiteSpace(request.DepartamentoCodigo) ? null : request.DepartamentoCodigo.Trim();
         var c = await ResolucionContacto.ResolverAsync(db, proteccion, departamento, context.CancellationToken).ConfigureAwait(false);
-        return c is null
-            ? new ContactoLiquidacion { Encontrado = false }
-            : new ContactoLiquidacion
-            {
-                Encontrado = true,
-                ContactoId = c.Id.ToString(),
-                Nombre = c.Nombre,
-                Direccion = c.Direccion ?? string.Empty,
-                MunicipioCodigo = c.MunicipioCodigo ?? string.Empty,
-                DepartamentoCodigo = c.DepartamentoDireccion ?? string.Empty,
-                Correo = c.Correo ?? string.Empty,
-                Telefono = c.Telefono ?? string.Empty,
-            };
+        return new ResolverContactoLiquidacionResponse
+        {
+            Contacto = c is null
+                ? new ContactoLiquidacion { Encontrado = false }
+                : new ContactoLiquidacion
+                {
+                    Encontrado = true,
+                    ContactoId = c.Id.ToString(),
+                    Nombre = c.Nombre,
+                    Direccion = c.Direccion ?? string.Empty,
+                    MunicipioCodigo = c.MunicipioCodigo ?? string.Empty,
+                    DepartamentoCodigo = c.DepartamentoDireccion ?? string.Empty,
+                    Correo = c.Correo ?? string.Empty,
+                    Telefono = c.Telefono ?? string.Empty,
+                },
+        };
     }
 
     /// <summary>D8: los contactos de la empresa de la metadata, con sus datos descifrados (primero el general).</summary>
@@ -67,7 +70,7 @@ internal sealed class ImpuestosGrpcService(AlmacenCredenciales almacen, IProtecc
     }
 
     /// <summary>D8: crea (sin <c>contacto_id</c>) o reemplaza un contacto con las reglas y la unicidad de D2.</summary>
-    public override async Task<ContactoLiquidacionAdministrado> GuardarContactoLiquidacion(GuardarContactoLiquidacionRequest request, ServerCallContext context)
+    public override async Task<GuardarContactoLiquidacionResponse> GuardarContactoLiquidacion(GuardarContactoLiquidacionRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(context);
@@ -80,7 +83,10 @@ internal sealed class ImpuestosGrpcService(AlmacenCredenciales almacen, IProtecc
             Vacio(request.Correo), Vacio(request.Telefono));
         try
         {
-            return Administrado(await contactos.GuardarAsync(empresa, id, entrada, Vacio(request.Actor), context.CancellationToken).ConfigureAwait(false));
+            return new GuardarContactoLiquidacionResponse
+            {
+                Contacto = Administrado(await contactos.GuardarAsync(empresa, id, entrada, Vacio(request.Actor), context.CancellationToken).ConfigureAwait(false)),
+            };
         }
         catch (ReglaException ex)
         {
