@@ -5,6 +5,7 @@ import Link from "next/link";
 import { InlineAlert } from "@flit/ui";
 import { ChipFiltro, CHIPS_FILTRO_FILA_CLS } from "@flit/ui/ChipsFiltro";
 import { Cargador } from "@flit/ui/Loader";
+import { TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { BarrasSimples } from "@/components/inicio/BarrasSimples";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
@@ -36,7 +37,7 @@ function MapaHoraDia({ celdas, sinHora }: { celdas: number[][]; sinHora: number 
     : "Sin infracciones con hora registrada.";
   if (!pico) return <p className="text-sm text-[color:var(--di-text-tertiary)]">Ningún comparendo pendiente tiene hora registrada.</p>;
   return (
-    <>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
       <div role="img" aria-label={resumen} className="grid grid-cols-[2.5rem_repeat(8,minmax(0,1fr))] items-center gap-[3px] text-[0.6875rem]" data-testid="mapa-hora-dia">
         <span />
         {FRANJAS.map((h) => (
@@ -58,14 +59,17 @@ function MapaHoraDia({ celdas, sinHora }: { celdas: number[][]; sinHora: number 
           </div>
         ))}
       </div>
-      <p className="mt-2 text-[0.8125rem] text-[color:var(--di-text-secondary)]">{resumen.replace("Mapa de infracciones por día y franja de 3 horas. ", "")}</p>
-      {sinHora > 0 && <p className="text-xs text-[color:var(--di-text-tertiary)]">{comparendos(sinHora)} sin hora registrada no entran en el mapa.</p>}
-      <VerComoTabla
+      {/* La lectura: al lado del mapa en pantallas anchas, debajo en móvil (forma, Samuel). */}
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="m-0 text-[0.8125rem] text-[color:var(--di-text-secondary)]">{resumen.replace("Mapa de infracciones por día y franja de 3 horas. ", "")}</p>
+        {sinHora > 0 && <p className="m-0 text-xs text-[color:var(--di-text-tertiary)]">{comparendos(sinHora)} sin hora registrada no entran en el mapa.</p>}
+        <VerComoTabla
         titulo="Infracciones por día y franja de 3 horas"
         columnas={[{ titulo: "Día" }, ...FRANJAS.map((h) => ({ titulo: franja(h), numero: true }))]}
         filas={celdas.map((fila, d) => ({ clave: DIAS[d], celdas: [DIAS[d], ...fila.map(n)] }))}
-      />
-    </>
+        />
+      </div>
+    </div>
   );
 }
 
@@ -97,10 +101,9 @@ export function GestionGerente({ carga, corte, empresa }: { carga: Carga<Operaci
   const conPesos = g.infraccionesCostosas.some((i) => i.valor !== null);
   const valorDe = conPesos && porValor;
   const infracciones = [...g.infraccionesCostosas].sort((a, b) => (valorDe ? (b.valor ?? 0) - (a.valor ?? 0) : b.cantidad - a.cantidad));
-  const sn = g.sinNotificacion;
   return (
     <>
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+      {/* Forma (Samuel): cada panel a todo el ancho; «Sin fecha de notificación» es una tarjeta de la fila de arriba. */}
         <PanelInicio
           titulo="Infracciones más costosas"
           subtitulo="Las diez que más deuda suman. Cada una abre la bandeja con sus comparendos sin pagar."
@@ -144,31 +147,31 @@ export function GestionGerente({ carga, corte, empresa }: { carga: Carga<Operaci
           />
         </PanelInicio>
 
-        <div className="flex min-w-0 flex-col gap-6">
-          <PanelInicio
-            titulo="Sin fecha de notificación"
-            subtitulo="Sin notificación no arrancan los plazos: estos comparendos no reciben derecho de petición automático."
-            icono="documento"
-            data-testid="sin-notificacion"
-          >
-            {sn.cantidad === 0 ? (
-              <p className="text-sm text-[color:var(--di-text-tertiary)]">Todos los pendientes tienen fecha de notificación.</p>
-            ) : (
-              <Link
-                href={bandeja({ estadoLegal: "SinNotificar", pagado: "false" })}
-                aria-label={`${comparendos(sn.cantidad)} sin fecha de notificación${sn.valor === null ? "" : ` por ${formatoPesos(sn.valor)}`}. Ver en la bandeja`}
-                className="-mx-2 flex flex-col rounded-[9px] px-2 py-1 no-underline hover:bg-[var(--kit-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-azul-texto)]"
-              >
-                <span className="text-2xl font-bold tabular-nums text-[color:var(--kit-azul-texto)]">{n(sn.cantidad)}</span>
-                <span className="text-xs text-[color:var(--di-text-tertiary)]">{sn.valor === null ? "Ver en la bandeja" : `${pesosCorto(sn.valor)} · ver en la bandeja`}</span>
-              </Link>
-            )}
-          </PanelInicio>
           <PanelInicio titulo="Cuándo ocurren" subtitulo="Infracciones pendientes por día y franja de 3 horas. Más oscuro = más infracciones." icono="reloj" data-testid="hora-dia">
             <MapaHoraDia celdas={g.horaDia.celdas} sinHora={g.horaDia.sinHora} />
           </PanelInicio>
-        </div>
-      </div>
     </>
+  );
+}
+
+/**
+ * «Sin fecha de notificación» como tarjeta de la fila de arriba de Gestión (forma, Samuel: es una sola cifra). Mientras
+ * carga ocupa su sitio con «—»; si falló no aparece (el aviso con «Reintentar» va con los paneles nuevos).
+ */
+export function TarjetaSinNotificacion({ carga, corte, empresa }: { carga: Carga<OperacionGerente>; corte: Record<string, string>; empresa: string | null }) {
+  if (carga.estado === "error") return null;
+  const sn = carga.estado === "ready" ? carga.datos?.sinNotificacion : undefined;
+  const enlaza = !!sn && sn.cantidad > 0;
+  return (
+    <TarjetaMetrica
+      etiqueta="Sin fecha de notificación"
+      cifra={sn ? n(sn.cantidad) : "—"}
+      pie={!sn ? "Sin notificación no arrancan los plazos" : sn.valor === null ? "No reciben DP automático" : `${pesosCorto(sn.valor)} · no reciben DP automático`}
+      colorCifra={sn && sn.cantidad === 0 ? "var(--di-text-tertiary)" : undefined}
+      href={enlaza ? hrefBandeja({ estadoLegal: "SinNotificar", pagado: "false", ...corte }, { empresa, origen: "reportes" }) : undefined}
+      enlace={Link}
+      aria-label={enlaza ? `${comparendos(sn!.cantidad)} sin fecha de notificación${sn!.valor === null ? "" : ` por ${formatoPesos(sn!.valor)}`}. Ver en la bandeja` : undefined}
+      data-testid="sin-notificacion"
+    />
   );
 }

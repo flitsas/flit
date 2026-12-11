@@ -90,6 +90,17 @@ afterEach(() => {
 });
 
 
+/** «Ver como tabla» abre un modal del kit (forma, Samuel): se pulsa el botón del panel y se lee la tabla del diálogo. */
+function abrirTabla(panel: HTMLElement, nombre: string): HTMLElement {
+  expect(within(panel).queryByRole("table")).toBeNull();
+  // Como con el teclado: el botón tiene el foco al abrir (en jsdom un clic no lo enfoca).
+  const boton = within(panel).getByRole("button", { name: "Ver como tabla" });
+  boton.focus();
+  fireEvent.click(boton);
+  const dialogo = screen.getByRole("dialog", { name: nombre });
+  return within(dialogo).getByRole("table", { name: nombre });
+}
+
 /** Pulsa «Descargar Excel» y devuelve el XML del libro (STORE: el zip no está comprimido y se lee como texto). */
 async function descargarExcel(): Promise<string> {
   let blob: Blob | null = null;
@@ -152,8 +163,10 @@ describe("Gestión del gerente (Epic #14971, HU #14980)", () => {
     busqueda = "desde=2026-06-01&hasta=2026-11-24&nit=n1";
     respuestas["/reportes/gestion"] = () => ({ ...gestion, alcance: { empresa: "e1", nit: "n1", desde: "2026-06-01", hasta: "2026-11-24" }, gestion: { ...gestion.gestion, conPeriodo: true } });
     render(<GestionPage />);
-    const sn = await screen.findByTestId("sin-notificacion");
-    expect(within(sn).getByRole("link").getAttribute("href")).toBe(
+    // «Sin fecha de notificación» es ahora una tarjeta de la fila de arriba (forma, Samuel): la tarjeta es el enlace.
+    await waitFor(() => expect(screen.getByTestId("sin-notificacion").getAttribute("href")).not.toBeNull());
+    expect(screen.getByTestId("gestion-resumen").contains(screen.getByTestId("sin-notificacion"))).toBe(true);
+    expect(screen.getByTestId("sin-notificacion").getAttribute("href")).toBe(
       "/bandeja?estadoLegal=SinNotificar&pagado=false&imposicionDesde=2026-06-01&imposicionHasta=2026-11-24&nits=n1&origen=reportes",
     );
     expect(apiFetch.mock.calls.find(([r]) => r === "/reportes/gerente/operacion")![1].query).toMatchObject({ desde: "2026-06-01", hasta: "2026-11-24", nit: "n1" });
@@ -172,7 +185,7 @@ describe("Gestión del gerente (Epic #14971, HU #14980)", () => {
     const panel = await screen.findByTestId("hora-dia");
     expect(within(panel).getByRole("img").getAttribute("aria-label")).toMatch(/viernes de 15 a 18 h \(90\)/);
     expect(within(panel).getByText("312 comparendos sin hora registrada no entran en el mapa.")).toBeTruthy();
-    const tabla = within(panel).getByRole("table", { name: "Infracciones por día y franja de 3 horas" });
+    const tabla = abrirTabla(panel, "Infracciones por día y franja de 3 horas");
     expect(within(tabla).getAllByRole("row")).toHaveLength(8);
     expect(picoHoraDia([[0, 0], [0, 0]])).toBeNull();
   });
@@ -181,9 +194,13 @@ describe("Gestión del gerente (Epic #14971, HU #14980)", () => {
     ruta = "/reportes/gestion";
     render(<GestionPage />);
     await screen.findByTestId("infracciones-costosas");
-    const cal = within(screen.getByTestId("calendario")).getByRole("table", { name: "Calendario legal" });
+    const cal = abrirTabla(screen.getByTestId("calendario"), "Calendario legal");
     expect(within(cal).getAllByRole("cell").map((c) => c.textContent)).toEqual(["dic 26", "36", "6", expect.stringMatching(/26\.000\.000/)]);
-    const inf = within(screen.getByTestId("infracciones-costosas")).getByRole("table", { name: "Infracciones más costosas" });
+    // Escape cierra el modal y el foco vuelve al botón que lo abrió.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(within(screen.getByTestId("calendario")).getByRole("button", { name: "Ver como tabla" }));
+    const inf = abrirTabla(screen.getByTestId("infracciones-costosas"), "Infracciones más costosas");
     expect(within(inf).getAllByRole("row")).toHaveLength(4);
   });
 
@@ -234,7 +251,7 @@ describe("Derechos de petición del gerente (Epic #14971, HU #14980)", () => {
     const t = await screen.findByTestId("dp-tipologias");
     expect(within(t).getByText(/^12 · \$\s7,4 M · 75 %$/)).toBeTruthy();
     expect(within(t).queryAllByRole("link")).toHaveLength(0);
-    expect(within(t).getByRole("table", { name: "Tipologías alegadas" })).toBeTruthy();
+    expect(abrirTabla(t, "Tipologías alegadas")).toBeTruthy();
   });
 
   it("AC5: si lo nuevo falla, la pestaña sigue con lo de siempre", async () => {

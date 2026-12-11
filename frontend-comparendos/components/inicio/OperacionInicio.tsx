@@ -187,11 +187,12 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
       </PanelInicio>
 
       {recorte ? (
-        // Revisión visual: el calendario no se estira a lo alto de la columna de al lado.
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+        // Forma (Samuel): calendario y placas lado a lado con el mismo alto; lo evitable, a todo el ancho y compacto.
+        <>
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
           {calendarioLegal}
+
           {/* Epic #14971: vuelven las placas y lo evitable (los datos ya llegan aquí); el resto sigue en Reportes. */}
-          <div className="flex min-w-0 flex-col gap-6">
             <PanelInicio
               titulo="Placas que más deben"
               subtitulo={
@@ -216,6 +217,7 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
                 }))}
               />
             </PanelInicio>
+        </div>
             <PanelInicio
               titulo="Lo que se pudo evitar"
               subtitulo={pendientes === 0 ? "Sin comparendos pendientes." : `${comparendos(evitables)} por SOAT o técnico-mecánica vencidos.`}
@@ -233,7 +235,7 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
               }
               data-testid="evitables"
             >
-              <div className={METRICAS_GRID_CLS}>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Evitable etiqueta="SOAT vencido (D02)" cifra={o.evitables.soat} pie="Seguro obligatorio" href={bandeja({ codigoInfraccion: "D02", pagado: "false" })} />
                 <Evitable
                   etiqueta="Técnico-mecánica (C35)"
@@ -243,8 +245,8 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
                 />
               </div>
             </PanelInicio>
-          </div>
-        </div>
+          </>
+
       ) : (
         <>
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">

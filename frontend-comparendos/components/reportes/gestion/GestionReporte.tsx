@@ -12,7 +12,7 @@ import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { hrefBandeja, pesosCorto } from "@/lib/reportes";
 import { useCarga } from "@/lib/useCarga";
-import { GestionGerente } from "@/components/reportes/gerente/GestionGerente";
+import { GestionGerente, TarjetaSinNotificacion } from "@/components/reportes/gerente/GestionGerente";
 import { hojasGestionGerente, parte } from "@/components/reportes/gerente/excelGerente";
 import type { OperacionGerente } from "@/lib/gerente";
 import { BotonExcel } from "./excel";
@@ -127,6 +127,7 @@ export function GestionReporte() {
             <TarjetaMetrica etiqueta="Vehículos" cifra={n(r.vehiculos)} pie="Con al menos un pendiente" />
             <TarjetaMetrica etiqueta="Entraron" cifra={n(r.nuevos30)} pie={`Comparendos nuevos ${ventana}`} />
             <TarjetaMetrica etiqueta="Dejaron de estar pendientes" cifra={n(r.resueltos30)} pie={`Pagados o cerrados ${ventana}`} />
+            <TarjetaSinNotificacion carga={gerente} corte={limpio(corte)} empresa={filtros.empresa} />
           </div>
 
           <OperacionInicio

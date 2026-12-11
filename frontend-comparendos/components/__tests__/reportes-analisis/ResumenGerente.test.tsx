@@ -83,6 +83,12 @@ afterEach(() => {
 });
 
 
+/** «Ver como tabla» abre un modal del kit (forma, Samuel). */
+function abrirTabla(nombre: string): HTMLElement {
+  fireEvent.click(screen.getByRole("button", { name: "Ver como tabla" }));
+  return within(screen.getByRole("dialog", { name: nombre })).getByRole("table", { name: nombre });
+}
+
 /** Pulsa «Descargar Excel» y devuelve el XML del libro (STORE: el zip no está comprimido y se lee como texto). */
 async function descargarExcel(): Promise<string> {
   let blob: Blob | null = null;
@@ -189,7 +195,7 @@ describe("Resumen del gerente (Epic #14971, HU #14979)", () => {
     // REX: si llega el hallazgo «tendencia», la pantalla dice su misma frase (la del backend y el PDF).
     expect(screen.getByTestId("lectura-tendencia").textContent).toBe("+24 % más infracciones en noviembre. 812 frente a un promedio de 655.");
     // HU #14980: cada mes abre la bandeja con lo impuesto en él, pagado o no (la serie cuenta todo).
-    const tabla = screen.getByRole("table", { name: "Infracciones por mes en que ocurrieron" });
+    const tabla = abrirTabla("Infracciones por mes en que ocurrieron");
     expect(within(tabla).getByRole("link", { name: "nov 26: 812 infracciones. Ver en la bandeja" }).getAttribute("href")).toBe(
       "/bandeja?imposicionDesde=2026-11-01&imposicionHasta=2026-11-30&activos=todos&origen=reportes",
     );
@@ -214,7 +220,7 @@ describe("Resumen del gerente (Epic #14971, HU #14979)", () => {
     const lectura = await screen.findByTestId("lectura-tendencia");
     // Compara el mes anterior (812) con los tres de antes (600, 655, 710), no los 50 del mes que va corriendo.
     expect(lectura.textContent).toMatch(/: 812 infracciones, 24 % más que el promedio de los tres meses anteriores \(655\)\.$/);
-    const tabla = screen.getByRole("table", { name: "Infracciones por mes en que ocurrieron" });
+    const tabla = abrirTabla("Infracciones por mes en que ocurrieron");
     expect(within(tabla).getByText(/\(en curso\)$/)).toBeTruthy();
     expect(within(tabla).getAllByText(/\(en curso\)/)).toHaveLength(1);
   });
@@ -224,8 +230,21 @@ describe("Resumen del gerente (Epic #14971, HU #14979)", () => {
     render(<ResumenPage />);
     await screen.findByTestId("cartera");
     fireEvent.click(screen.getByRole("button", { name: "Por fecha de infracción" }));
-    const tabla = await screen.findByRole("table", { name: "Infracciones por mes en que ocurrieron" });
+    await screen.findByTestId("lectura-tendencia").catch(() => null);
+    const tabla = await (async () => {
+      await waitFor(() => expect(screen.getByRole("button", { name: "Ver como tabla" })).toBeTruthy());
+      return abrirTabla("Infracciones por mes en que ocurrieron");
+    })();
     expect(within(tabla).getByRole("link", { name: "may 26: 1 infracción. Ver en la bandeja" })).toBeTruthy();
+  });
+
+  it("forma: la franja es sutil (punto y texto gris, sin etiqueta) y con datos viejos lo dice en texto", async () => {
+    respuestas["/reportes/gerente/cartera"] = () => ({ ...cartera, datosAl: new Date(Date.now() - 31 * 86_400_000).toISOString() });
+    render(<ResumenPage />);
+    const franja = await screen.findByTestId("franja-actualizacion");
+    expect(franja.textContent).toMatch(/^Datos al .+ · hace 31 días que no se actualizan$/);
+    expect(franja.getAttribute("data-viejo")).toBe("true");
+    expect(franja.querySelector(".kit-etiqueta")).toBeNull();
   });
 
   it("AC4: «Informe gerencial (PDF)» descarga con el periodo y el NIT aplicados; si falla, avisa y vuelve a estar disponible", async () => {
