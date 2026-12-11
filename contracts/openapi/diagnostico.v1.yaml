@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.10.0"
+  version: "1.11.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -74,6 +74,13 @@ info:
     (Diagnostico:Redaccion:Habilitado), estado_redaccion es PENDIENTE y redaccion_disponible_desde no es nula, el mismo
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
+
+    Versión 1.11.0 (HU #14959, procesos fiscales del impuesto): cambio aditivo. Cada vigencia del impuesto, en DetalleCelda
+    (VigenciaImpuestoDetalle) y en el panel de deuda (FuenteDeuda.vigencias), trae procesos_fiscales (siempre arreglo de
+    ProcesoFiscalImpuesto {codigo, descripcion, estado, resolucion}, copiado del portal sin el nombre ni el documento del deudor;
+    la vigencia tiene proceso si no está vacío) y valor_por_confirmar (boolean): el portal no dio el monto de la vigencia, valor
+    sigue en 0 solo por compatibilidad y la pantalla y el PDF dicen «Por confirmar», nunca $ 0. Las celdas guardadas antes se
+    leen con [] y false. Ningún campo existente cambia de forma.
 
     Versión 1.10.0 (HU #14959, D8 y D5 del plan de corrección de flota, D8=a y D7=b): cambio aditivo. Rutas nuevas
     GET y POST /configuracion/contactos-impuesto, PUT y DELETE /configuracion/contactos-impuesto/{id} y GET
@@ -7808,14 +7815,40 @@ components:
 
     VigenciaImpuestoDetalle:
       type: object
-      required: [anio, valor, pagada, tiene_liquidacion]
+      required: [anio, valor, pagada, tiene_liquidacion, procesos_fiscales, valor_por_confirmar]
       properties:
         anio: { type: integer, example: 2026 }
-        valor: { type: integer, format: int64, description: "Pesos colombianos.", example: 350000 }
+        valor:
+          type: integer
+          format: int64
+          description: "Pesos colombianos. 0 cuando valor_por_confirmar es true: no es un monto informado."
+          example: 350000
         pagada: { type: boolean }
         referencia_pago: { type: string, nullable: true }
         fecha_vencimiento: { type: string, nullable: true, description: "AAAA-MM-DD" }
         tiene_liquidacion: { type: boolean }
+        procesos_fiscales:
+          type: array
+          maxItems: 20
+          description: >
+            1.11.0. Procesos fiscales o de cobro coactivo que el portal informa para la vigencia, en su orden. Vacío si no hay.
+            La vigencia tiene proceso si no está vacío; no ramificar por el texto de descripcion, que es del portal.
+          items:
+            $ref: "#/components/schemas/ProcesoFiscalImpuesto"
+        valor_por_confirmar: { type: boolean, description: "1.11.0. El portal no dio el monto: se muestra «Por confirmar», nunca $ 0." }
+      example: { anio: 2024, valor: 0, pagada: false, tiene_liquidacion: false, valor_por_confirmar: true, procesos_fiscales: [{ codigo: null, descripcion: "Proceso fiscal o cobro coactivo abierto", estado: null, resolucion: null }] }
+
+    ProcesoFiscalImpuesto:
+      type: object
+      description: >
+        1.11.0. Un proceso fiscal o de cobro coactivo de una vigencia, copiado del portal sin interpretarlo (sin nombre ni documento
+        del deudor). Texto saneado: sin caracteres de control y con los espacios colapsados. Cada campo es null si el portal no lo trae.
+      required: [codigo, descripcion, estado, resolucion]
+      properties:
+        codigo: { type: string, nullable: true, maxLength: 64 }
+        descripcion: { type: string, nullable: true, maxLength: 300 }
+        estado: { type: string, nullable: true, maxLength: 64, description: "Según el portal, p. ej. EN PROCESO o CERRADO." }
+        resolucion: { type: string, nullable: true, maxLength: 64 }
 
     ResultadoRuntPersonaDetalle:
       type: object
@@ -8390,11 +8423,18 @@ components:
           type: array
           items:
             type: object
-            required: [anio, valor, pagada]
+            required: [anio, valor, pagada, procesos_fiscales, valor_por_confirmar]
             properties:
               anio: { type: integer }
-              valor: { type: integer, format: int64 }
+              valor: { type: integer, format: int64, description: "0 cuando valor_por_confirmar es true: no es un monto informado." }
               pagada: { type: boolean }
+              procesos_fiscales:
+                type: array
+                maxItems: 20
+                description: 1.11.0. Procesos fiscales de la vigencia; vacío si no hay.
+                items:
+                  $ref: "#/components/schemas/ProcesoFiscalImpuesto"
+              valor_por_confirmar: { type: boolean }
         vence: { type: string }
 
     PanelDeuda:

@@ -534,7 +534,28 @@ internal sealed partial class ProveedorImpuesto(
 
         foreach (var vigencia in veredicto.Vigencias)
         {
-            var item = new VigenciaImpuesto { Anio = vigencia.Anio, Valor = vigencia.Valor, Pagada = vigencia.Pagada };
+            var item = new VigenciaImpuesto
+            {
+                Anio = vigencia.Anio,
+                Valor = vigencia.Valor,
+                Pagada = vigencia.Pagada,
+                ValorPorConfirmar = vigencia.ValorPorConfirmar,
+            };
+            foreach (var proceso in vigencia.ProcesosFiscales)
+            {
+                // HU #14959: un campo null no viaja (optional sin presencia), no como texto vacío.
+                var fiscal = new ProcesoFiscalImpuesto();
+                if (proceso.Codigo is { } codigo)
+                    fiscal.Codigo = codigo;
+                if (proceso.Descripcion is { } descripcion)
+                    fiscal.Descripcion = descripcion;
+                if (proceso.Estado is { } estado)
+                    fiscal.Estado = estado;
+                if (proceso.Resolucion is { } resolucion)
+                    fiscal.Resolucion = resolucion;
+                item.ProcesosFiscales.Add(fiscal);
+            }
+
             if (vigencia.LiquidacionId is { } id)
                 item.LiquidacionId = id;
             if (vigencia.Avaluo is { } avaluoVigencia)

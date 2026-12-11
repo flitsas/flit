@@ -284,4 +284,58 @@ public sealed class InterpreteImpuestoTests
 
         FixturesImpuesto.Bytes("liquidacion-sintetica.pdf").AsSpan(0, 5).ToArray().Should().Equal("%PDF-"u8.ToArray());
     }
+    // HU #14959 (contrato del webhook §4.2.1) — fiscalProcesses por vigencia: se copian saneados (sin caracteres de control,
+    // espacios colapsados, descripción ≤ 300 y lo demás ≤ 64, vacío = null), un proceso todo-null se descarta y una vigencia sin
+    // totalToPay (null o ausente) queda «por confirmar» con valor 0. La ausencia del arreglo (avisos viejos) es [].
+    [Fact]
+    public void FiscalProcesses_se_leen_saneados_y_sin_totalToPay_la_vigencia_queda_por_confirmar()
+    {
+        var largo = new string('D', 400);
+        var json = """
+            {"status":"succeeded","result":{"status":"con_deuda","totals":{"totalToPay":884000},"pendingPeriods":[
+              {"period":2024,"totalToPay":null,"fiscalProcesses":[
+                {"code":13,"description":"  Ejecutoria\u0007 de la\n  Liquidación   de Aforo ","status":null,"resolutionNumber":null},
+                {"code":null,"description":null,"status":null,"resolutionNumber":null},
+                {"code":"   ","description":"","status":"EN PROCESO","resolutionNumber":"RES-2024-001"},
+                "no es un objeto"]},
+              {"period":2025,"fiscalProcesses":[{"code":"CODIGO","description":"LARGO","status":"ESTADO","resolutionNumber":"RESOLUCION"}]},
+              {"period":2026,"totalToPay":884000,"fiscalProcesses":[]},
+              {"period":2027,"totalToPay":100,"fiscalProcesses":null}]}}
+            """
+            .Replace("\"LARGO\"", "\"" + largo + "\"", StringComparison.Ordinal)
+            .Replace("\"CODIGO\"", "\"" + new string('C', 70) + "\"", StringComparison.Ordinal)
+            .Replace("\"ESTADO\"", "\"" + new string('E', 70) + "\"", StringComparison.Ordinal)
+            .Replace("\"RESOLUCION\"", "\"" + new string('R', 70) + "\"", StringComparison.Ordinal);
+
+        var v = InterpreteImpuesto.Interpretar(json);
+
+        v.Vigencias.Select(x => (x.Anio, x.Valor, x.ValorPorConfirmar)).Should().Equal(
+            (2024, 0L, true), (2025, 0L, true), (2026, 884_000L, false), (2027, 100L, false));
+        v.Vigencias[0].ProcesosFiscales.Should().Equal(
+            new ProcesoFiscalLeido("13", "Ejecutoria de la Liquidación de Aforo", null, null),
+            new ProcesoFiscalLeido(null, null, "EN PROCESO", "RES-2024-001"));
+        var recortado = v.Vigencias[1].ProcesosFiscales.Should().ContainSingle().Subject;
+        (recortado.Codigo, recortado.Descripcion, recortado.Estado, recortado.Resolucion).Should().Be(
+            (new string('C', 64), new string('D', 300), new string('E', 64), new string('R', 64)));
+        v.Vigencias[2].ProcesosFiscales.Should().BeEmpty();
+        v.Vigencias[3].ProcesosFiscales.Should().BeEmpty("fiscalProcesses null se trata como []");
+    }
+
+    // HU #14959 — tope de 20 procesos por vigencia (los primeros, en el orden del portal); los avisos viejos sin el campo dan [].
+    [Fact]
+    public void FiscalProcesses_se_cortan_en_20_y_su_ausencia_es_lista_vacia()
+    {
+        var procesos = string.Join(",", Enumerable.Range(1, 25).Select(i => $$$"""{"code":"{{{i}}}","description":"Oficio {{{i}}}"}"""));
+        var v = InterpreteImpuesto.Interpretar(
+            $$$"""{"status":"succeeded","result":{"status":"con_deuda","pendingPeriods":[{"period":2025,"totalToPay":5000,"fiscalProcesses":[{{{procesos}}}]}]}}""");
+
+        v.Vigencias.Should().ContainSingle().Which.ProcesosFiscales.Select(p => p.Codigo).Should().Equal(Enumerable.Range(1, 20).Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+        var viejo = InterpreteImpuesto.Interpretar(FixturesImpuesto.Texto("resultado-con-deuda.json"));
+        viejo.Vigencias.Should().AllSatisfy(x =>
+        {
+            x.ProcesosFiscales.Should().BeEmpty();
+            x.ValorPorConfirmar.Should().BeFalse("el fixture trae totalToPay");
+        });
+    }
 }

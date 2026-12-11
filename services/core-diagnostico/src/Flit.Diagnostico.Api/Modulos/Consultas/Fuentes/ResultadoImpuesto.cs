@@ -2,7 +2,11 @@ using Flit.Consultas.Grpc.V1;
 
 namespace Flit.Diagnostico.Api.Modulos.Consultas.Fuentes;
 
-/// <summary>Una vigencia (año gravable) del impuesto en el payload de la celda: año, valor en pesos enteros y si está pagada.</summary>
+/// <summary>
+/// Una vigencia (año gravable) del impuesto en el payload de la celda: año, valor en pesos enteros y si está pagada.
+/// HU #14959: <c>procesos_fiscales</c> (lo que el portal informa, vacío si no hay) y <c>valor_por_confirmar</c> (el portal no dio el
+/// monto: <c>valor</c> queda en 0 solo por compatibilidad). Un payload guardado antes de estos campos se lee con [] y false.
+/// </summary>
 public sealed record VigenciaResultadoImpuesto(
     int Anio,
     long Valor,
@@ -10,7 +14,12 @@ public sealed record VigenciaResultadoImpuesto(
     string? LiquidacionId = null,
     long? Avaluo = null,
     string? ReferenciaPago = null,
-    string? FechaVencimiento = null);
+    string? FechaVencimiento = null,
+    IReadOnlyList<ProcesoFiscalResultadoImpuesto>? ProcesosFiscales = null,
+    bool ValorPorConfirmar = false);
+
+/// <summary>Un proceso fiscal o de cobro coactivo de la vigencia (HU #14959). Un campo vacío queda null y no se guarda.</summary>
+public sealed record ProcesoFiscalResultadoImpuesto(string? Codigo, string? Descripcion, string? Estado, string? Resolucion);
 
 /// <summary>Último pago informado. Un campo vacío queda null: no se inventa cero ni fecha.</summary>
 public sealed record UltimoPagoResultadoImpuesto(int? Anio, long? Valor, string? Fecha);
@@ -59,7 +68,9 @@ public sealed record ResultadoImpuesto(
                 v.HasLiquidacionId ? Texto(v.LiquidacionId) : null,
                 v.HasAvaluo ? NoNegativo(v.Avaluo) : null,
                 v.HasReferenciaPago ? Texto(v.ReferenciaPago) : null,
-                v.HasFechaVencimiento ? Texto(v.FechaVencimiento) : null))
+                v.HasFechaVencimiento ? Texto(v.FechaVencimiento) : null,
+                Procesos(v),
+                v.ValorPorConfirmar))
             .ToList();
         return new ResultadoImpuesto(
             respuesta.MontoInformado ? NoNegativo(respuesta.MontoTotal) : null,
@@ -102,6 +113,16 @@ public sealed record ResultadoImpuesto(
 
         return lista.Count == 0 ? null : lista;
     }
+
+    /// <summary>Procesos fiscales de la vigencia: textos recortados (vacío = null); un proceso sin ningún campo se descarta.</summary>
+    private static List<ProcesoFiscalResultadoImpuesto> Procesos(VigenciaImpuesto vigencia) =>
+        [.. vigencia.ProcesosFiscales
+            .Select(p => new ProcesoFiscalResultadoImpuesto(
+                p.HasCodigo ? Texto(p.Codigo) : null,
+                p.HasDescripcion ? Texto(p.Descripcion) : null,
+                p.HasEstado ? Texto(p.Estado) : null,
+                p.HasResolucion ? Texto(p.Resolucion) : null))
+            .Where(p => p is not { Codigo: null, Descripcion: null, Estado: null, Resolucion: null })];
 
     private static long? NoNegativo(long valor) => valor < 0 ? null : valor;
 

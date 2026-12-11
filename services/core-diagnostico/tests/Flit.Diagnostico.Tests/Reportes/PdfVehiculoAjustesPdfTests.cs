@@ -223,6 +223,42 @@ public sealed class PdfVehiculoAjustesPdfTests
         PdfDePrueba.Tiene(texto, "— – 10/01/2025").Should().BeTrue(texto);
     }
 
+    // HU #14959 — en la tabla de vigencias, una vigencia por confirmar dice «Por confirmar» (nunca $ 0) y bajo la vigencia con
+    // procesos va una línea «Proceso fiscal: descripción · estado · Resolución n» por proceso, máximo 3, y «y N más».
+    [Fact]
+    public void Impuesto_por_confirmar_y_procesos_fiscales_bajo_su_vigencia()
+    {
+        ProcesoFiscalImpuestoDetalle[] procesos =
+        [
+            new(null, "Cobro coactivo de prueba", "EN PROCESO", "RES-0001"),
+            new(null, "Proceso fiscal o cobro coactivo abierto", null, null),
+            new("13", null, "CERRADO", null),
+            new(null, "Oficio cuatro", null, null),
+            new(null, "Oficio cinco", null, null),
+        ];
+        var impuesto = new ResultadoImpuestoDetalle(null,
+        [
+            new VigenciaImpuestoDetalle(2024, 0, false, ProcesosFiscales: procesos, ValorPorConfirmar: true),
+            new VigenciaImpuestoDetalle(2025, 180000, true, ProcesosFiscales: [new(null, "Oficio liquidado", null, "RES-0002")]),
+            new VigenciaImpuestoDetalle(2026, 0, false, ValorPorConfirmar: true),
+        ], TieneDeuda: true);
+        var contenido = Contenido();
+        var seccion = new SeccionReporte("IMPUESTO_DEPARTAMENTAL", "POR_VEHICULO", EstadoSeccion.Completado, null, null, GeneradoEn, impuesto, null);
+
+        var texto = PdfDePrueba.SinPies(PdfDePrueba.Texto(PdfVehiculo.Generar(contenido with { Secciones = [.. contenido.Secciones, seccion] }, GeneradoEn)));
+        var tabla = PdfDePrueba.Seccion(texto, "IMPUESTO VEHICULAR DEPARTAMENTAL");
+
+        PdfDePrueba.Tiene(tabla, "Vigencia Valor Estado 2024 Por confirmar Pendiente"
+            + " Proceso fiscal: Cobro coactivo de prueba · EN PROCESO · Resolución RES-0001"
+            + " Proceso fiscal: Proceso fiscal o cobro coactivo abierto"
+            + " Proceso fiscal: Código 13 · CERRADO"
+            + " y 2 más"
+            + " 2025 $ 180.000 Pagada Proceso fiscal: Oficio liquidado · Resolución RES-0002"
+            + " 2026 Por confirmar Pendiente").Should().BeTrue(tabla);
+        tabla.Should().NotContain(PdfDePrueba.Plano("$ 0"), "una vigencia sin monto no se pinta en cero");
+        tabla.Should().NotContain(PdfDePrueba.Plano("Oficio cuatro"));
+    }
+
     // Auditoría 1 — el resumen del avalúo y su grilla de fuentes van en la misma página; el propietario, con sus tablas y licencias.
     [Fact]
     public void Avaluo_y_propietario_no_se_parten_entre_paginas()
@@ -320,9 +356,20 @@ public sealed class PdfVehiculoAjustesPdfTests
             Vin = "MBHZF63S0PG000001",
             InformacionGeneral = new InformacionGeneralIntempo
             {
-                NoPlaca = "TST319", NoLicenciaTransito = "010000048733", TipoServicio = "PARTICULAR", Clasificacion = "AUTOMOVIL",
-                ClaseVehiculo = "AUTOMOVIL", Modelo = "2023", FechaMatricula = "27/10/2022", OrganismoTransito = "STRIA TTOyTTE MCPAL SABANETA",
-                Marca = "MARCA FICTICIA", Linea = "LINEA", Cilidraje = "1197", Color = "BLANCO", NoVin = "MBHZF63S0PG000001", EstadoDelVehiculo = "ACTIVO",
+                NoPlaca = "TST319",
+                NoLicenciaTransito = "010000048733",
+                TipoServicio = "PARTICULAR",
+                Clasificacion = "AUTOMOVIL",
+                ClaseVehiculo = "AUTOMOVIL",
+                Modelo = "2023",
+                FechaMatricula = "27/10/2022",
+                OrganismoTransito = "STRIA TTOyTTE MCPAL SABANETA",
+                Marca = "MARCA FICTICIA",
+                Linea = "LINEA",
+                Cilidraje = "1197",
+                Color = "BLANCO",
+                NoVin = "MBHZF63S0PG000001",
+                EstadoDelVehiculo = "ACTIVO",
             },
             DatosTecnicos = new DatosTecnicosIntempo { NoEjes = "2", PasajerosSentados = "5", PesoBrutoVehicular = "1315" },
         };
@@ -337,8 +384,12 @@ public sealed class PdfVehiculoAjustesPdfTests
         {
             vehiculo.Soat.Add(new SoatIntempo
             {
-                Estado = s.Estado, NoPoliza = s.Poliza, FechaVigencia = s.Vigencia, FechaExpedicion = s.Expedicion,
-                FechaVencimiento = s.Vencimiento, EntidadExpideSoat = s.Entidad,
+                Estado = s.Estado,
+                NoPoliza = s.Poliza,
+                FechaVigencia = s.Vigencia,
+                FechaExpedicion = s.Expedicion,
+                FechaVencimiento = s.Vencimiento,
+                EntidadExpideSoat = s.Entidad,
             });
         }
 

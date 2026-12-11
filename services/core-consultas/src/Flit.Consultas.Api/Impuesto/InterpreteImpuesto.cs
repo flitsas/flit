@@ -15,6 +15,13 @@ namespace Flit.Consultas.Api.Impuesto;
 /// <c>department_unsupported</c> → <c>DEPARTAMENTO_NO_SOPORTADO</c>, <c>owner_validation_failed</c> →
 /// <c>PROPIETARIO_NO_COINCIDE</c>, <c>portal_rejected</c> → <c>PORTAL_RECHAZO</c>, <c>captcha_blocked</c> →
 /// <c>CAPTCHA_BLOQUEADO</c>; cualquier otro → <c>NO_CONFIRMADO</c>.
+/// <para>
+/// Excepción al «nunca texto libre de la fuente» (HU #14959): <c>pendingPeriods[].fiscalProcesses[]</c> se copia por vigencia
+/// (<c>code</c>, <c>description</c>, <c>status</c>, <c>resolutionNumber</c>), porque el contrato del webhook (§4.2.1) garantiza que no
+/// trae el nombre ni el documento del deudor. Se sanea: sin caracteres de control, espacios colapsados, <c>description</c> de hasta
+/// 300 caracteres y los demás de hasta 64, vacío = null; un proceso todo null se descarta y se guardan como mucho 20 por vigencia.
+/// Una vigencia sin <c>totalToPay</c> (ausente o null) queda <c>ValorPorConfirmar</c> con valor 0.
+/// </para>
 /// </summary>
 internal static class InterpreteImpuesto
 {
@@ -32,6 +39,14 @@ internal static class InterpreteImpuesto
     private static readonly Regex CodigoAviso = new("^[a-z0-9_]{1,64}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex IdArchivo = new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex ReferenciaPago = new("^[A-Za-z0-9-]{1,64}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>Tope de procesos fiscales por vigencia (HU #14959).</summary>
+    internal const int MaxProcesosFiscales = 20;
+
+    /// <summary>Largo máximo de <c>description</c> de un proceso fiscal; los demás campos, <see cref="MaxTextoProceso"/>.</summary>
+    internal const int MaxDescripcionProceso = 300;
+
+    internal const int MaxTextoProceso = 64;
 
     public static VeredictoImpuesto Interpretar(string json)
     {
@@ -246,6 +261,7 @@ internal static class InterpreteImpuesto
 
             var anio = Anio(item, "period");
             var valor = Monto(item, "totalToPay") ?? 0;
+            var porConfirmar = !item.TryGetProperty("totalToPay", out var total) || total.ValueKind == JsonValueKind.Null;
             if (anio is null)
             {
                 if (valor > 0)
@@ -260,10 +276,72 @@ internal static class InterpreteImpuesto
                 IdSeguro(Texto(item, "fileId")),
                 Monto(item, "appraisal"),
                 RefSegura(Texto(item, "paymentReference")),
-                LectorFechaImpuesto.Leer(Texto(item, "dueDate"))));
+                LectorFechaImpuesto.Leer(Texto(item, "dueDate")),
+                ProcesosFiscales(item),
+                porConfirmar));
         }
 
         return (lista, parcial);
+    }
+
+    /// <summary>
+    /// <c>fiscalProcesses[]</c> de la vigencia, saneado. Ausente, null o no arreglo (avisos viejos) es vacío; un elemento que no es
+    /// objeto o que queda sin ningún campo se descarta; como mucho <see cref="MaxProcesosFiscales"/>, en el orden del portal.
+    /// </summary>
+    private static List<ProcesoFiscalLeido> ProcesosFiscales(JsonElement vigencia)
+    {
+        var lista = new List<ProcesoFiscalLeido>();
+        if (!vigencia.TryGetProperty("fiscalProcesses", out var arreglo) || arreglo.ValueKind != JsonValueKind.Array)
+            return lista;
+        foreach (var item in arreglo.EnumerateArray())
+        {
+            if (lista.Count == MaxProcesosFiscales)
+                break;
+            if (item.ValueKind != JsonValueKind.Object)
+                continue;
+            var proceso = new ProcesoFiscalLeido(
+                TextoProceso(item, "code", MaxTextoProceso),
+                TextoProceso(item, "description", MaxDescripcionProceso),
+                TextoProceso(item, "status", MaxTextoProceso),
+                TextoProceso(item, "resolutionNumber", MaxTextoProceso));
+            if (proceso is { Codigo: null, Descripcion: null, Estado: null, Resolucion: null })
+                continue;
+            lista.Add(proceso);
+        }
+
+        return lista;
+    }
+
+    /// <summary>Texto de un campo del proceso: control → espacio, espacios colapsados, recortado al máximo; vacío = null.</summary>
+    private static string? TextoProceso(JsonElement proceso, string campo, int maximo)
+    {
+        var texto = Texto(proceso, campo);
+        if (texto.Length == 0)
+            return null;
+        var limpio = new System.Text.StringBuilder(texto.Length);
+        var espacio = false;
+        foreach (var c in texto)
+        {
+            if (char.IsControl(c) || char.IsWhiteSpace(c))
+            {
+                espacio = limpio.Length > 0;
+                continue;
+            }
+
+            if (espacio)
+                limpio.Append(' ');
+            espacio = false;
+            limpio.Append(c);
+        }
+
+        if (limpio.Length > maximo)
+        {
+            limpio.Length = char.IsHighSurrogate(limpio[maximo - 1]) ? maximo - 1 : maximo;
+            while (limpio.Length > 0 && limpio[^1] == ' ')
+                limpio.Length--;
+        }
+
+        return limpio.Length == 0 ? null : limpio.ToString();
     }
 
     private static long? MontoTotal(JsonElement result)

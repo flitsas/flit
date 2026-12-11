@@ -75,7 +75,7 @@ public sealed class ArquitecturaReportesTests
             ["monto_total", "vigencias", "tiene_deuda", "intereses_mora", "sanciones", "avaluo_comercial", "ultimo_pago", "liquidacion_consolidada_id", "periodo_certificacion", "fecha_consulta",
              "dato_parcial", "tiene_liquidacion_consolidada", "tiene_paz_y_salvo"]);
         Json(typeof(VigenciaImpuestoDetalle)).Should().BeEquivalentTo(
-            ["anio", "valor", "pagada", "referencia_pago", "fecha_vencimiento", "tiene_liquidacion"]);
+            ["anio", "valor", "pagada", "referencia_pago", "fecha_vencimiento", "tiene_liquidacion", "procesos_fiscales", "valor_por_confirmar"]);
         Propiedades([typeof(ResultadoImpuestoDetalle)]).Select(p => p.Name)
             .Should().NotContain(n => n.Contains("Proveedor", StringComparison.OrdinalIgnoreCase) || n.Contains("Departamento", StringComparison.OrdinalIgnoreCase));
     }
