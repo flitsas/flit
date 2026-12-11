@@ -62,6 +62,8 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         if (entrada.MaxRegistrosLote is { } maximo && !EnRango(maximo))
             throw ErroresConfiguracion.TopeInvalidoEn(CampoMaximo);
         var correos = Correos(entrada.CorreosAviso);
+        if (entrada.VentanaReciboPorVencerDias is { } ventana && ventana is < 1 or > 90)
+            throw ErroresConfiguracion.VentanaInvalidaEn("ventanaReciboPorVencerDias");
 
         await using var db = almacen.ContextoDe(empresa);
         var ahora = reloj.GetUtcNow();
@@ -71,6 +73,8 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
 
         fila.MaxRegistrosLoteOperativo = entrada.MaxRegistrosLote;
         fila.CorreosAviso = correos;
+        if (entrada.VentanaReciboPorVencerDias is int dias)
+            fila.VentanaReciboPorVencerDias = dias;
         return await GuardarAsync(db, fila, ahora, actor, ct).ConfigureAwait(false);
     }
 
@@ -182,7 +186,7 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         var disponibles = await SincronizacionFuentes.CacheAsync(db, ct).ConfigureAwait(false);
         return new ConfiguracionDto(
             new ConfiguracionContractualDto(fila.MaxRegistrosLoteContractual, fila.DepartamentosHabilitados is { } d ? [.. d] : null),
-            new ConfiguracionOperativaDto(fila.MaxRegistrosLoteOperativo, [.. fila.CorreosAviso]),
+            new ConfiguracionOperativaDto(fila.MaxRegistrosLoteOperativo, [.. fila.CorreosAviso], fila.VentanaReciboPorVencerDias),
             [.. disponibles.Select(f => new DepartamentoDto(f.DepartamentoCodigo, f.Nombre, f.Activa))]);
     }
 }

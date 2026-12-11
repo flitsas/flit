@@ -339,6 +339,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("telefono_respaldo")
                         .HasComment("@pii:high Teléfono de respaldo de la compañía.");
 
+                    b.Property<int>("VentanaReciboPorVencerDias")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(15)
+                        .HasColumnName("ventana_recibo_por_vencer_dias")
+                        .HasComment("Días de aviso de recibo por vencer (B12, D5): 1 a 90.");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint")
                         .HasDefaultValue(1L)
@@ -358,6 +364,8 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                             t.HasComment("Configuración de Impuestos por compañía (contractual y operativa).");
 
                             t.HasCheckConstraint("ck_configuracion_empresa_max_contractual", "max_registros_lote_contractual IS NULL OR max_registros_lote_contractual >= 1");
+
+                            t.HasCheckConstraint("ck_configuracion_empresa_ventana_recibo", "ventana_recibo_por_vencer_dias BETWEEN 1 AND 90");
                         });
                 });
 
