@@ -40,7 +40,8 @@ public sealed class AmpliacionesInicioTests(ApiConFuente api) : IClassFixture<Ap
         await Poner("I1", u => u.SetProperty(c => c.FechaCaducidad, new DateOnly(2026, 10, 5)));
         await Poner("I2", u => u.SetProperty(c => c.FechaCaducidad, new DateOnly(2026, 10, 20)));
         await Poner("I3", u => u.SetProperty(c => c.FechaCaducidad, new DateOnly(2026, 11, 1)));
-        await Poner("I4", u => u.SetProperty(c => c.FechaCaducidad, new DateOnly(2026, 11, 30)));
+        // I-4 caduca y prescribe en noviembre: en el valor del mes va una sola vez (REX).
+        await Poner("I4", u => u.SetProperty(c => c.FechaCaducidad, new DateOnly(2026, 11, 30)).SetProperty(c => c.FechaPrescripcion, new DateOnly(2026, 11, 30)));
         await Poner("I5", u => u.SetProperty(c => c.FechaPrescripcion, new DateOnly(2026, 12, 15)));
         await Poner("I9", u => u.SetProperty(c => c.FechaCaducidad, new DateOnly(2026, 10, 25)).SetProperty(c => c.Pagado, true));
         await Poner("I10", u => u.SetProperty(c => c.EnCobroCoactivo, true));
@@ -68,7 +69,7 @@ public sealed class AmpliacionesInicioTests(ApiConFuente api) : IClassFixture<Ap
         // Calendario: cada mes con sus dos enlaces (en el mes en curso desde hoy) y el valor de los dos.
         var calendario = operacion.GetProperty("calendario").EnumerateArray().ToList();
         calendario.Select(m => (m.GetProperty("periodo").GetString(), m.GetProperty("caducan").GetInt32(), m.GetProperty("prescriben").GetInt32(), m.GetProperty("valor").GetDecimal()))
-            .Take(3).Should().Equal(("2026-10", 1, 0, 400000m), ("2026-11", 2, 0, 1200000m), ("2026-12", 0, 1, 800000m));
+            .Take(3).Should().Equal(("2026-10", 1, 0, 400000m), ("2026-11", 2, 1, 1200000m), ("2026-12", 0, 1, 800000m));
         foreach (var m in calendario)
         {
             var inicio = DateOnly.ParseExact(m.GetProperty("periodo").GetString()! + "-01", "yyyy-MM-dd");

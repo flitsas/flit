@@ -29,7 +29,8 @@ public sealed partial class ServicioReportes
         var costosas = codigos.Select(c => new InfraccionFrecuente(c.Codigo, catalogo.GetValueOrDefault(c.Codigo) ?? c.Descripcion ?? c.Codigo, c.N, c.V)).ToList();
 
         // Concentración por valor: qué parte del valor de lo que tiene placa suma el 10 % de las placas que más deben (0–1).
-        var placas = await pendientes.Where(c => c.Placa != null).GroupBy(c => c.Placa!).Select(g => g.Sum(c => c.ValorTotal ?? 0))
+        // Un vehículo es (empresa, placa): con «todas las empresas» no se mezclan (REX).
+        var placas = await pendientes.Where(c => c.Placa != null).GroupBy(c => new { c.TenantId, c.Placa }).Select(g => g.Sum(c => c.ValorTotal ?? 0))
             .ToListAsync(ct).ConfigureAwait(false);
         var total = placas.Sum();
         decimal? concentracion = total == 0 ? null
