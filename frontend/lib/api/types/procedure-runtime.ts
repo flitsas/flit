@@ -689,7 +689,8 @@ export interface ProcedureInstanceEvent {
     | 'revocatoria_aprobada'
     | 'revocatoria_rechazada'
     | 'documento_cargado_admin'
-    | 'identidad_manual_rechazada';
+    | 'identidad_manual_rechazada'
+    | 'observacion_fur_actualizada';
   createdAt: string;
   createdByName: string | null;
   // reasignar_gestor_admin
@@ -2844,4 +2845,13 @@ export interface MandateSignerPrevisto {
 export interface ForzarMatriculaResult {
   id: string;
   forzada: boolean;
+}
+
+/** HU #14949/#14950 — respuesta de `PUT /instances/{id}/fur-observaciones`. */
+export interface FurObservacionesResult {
+  observacion: string | null;
+  cambio: boolean;
+  /** `false`: la observación quedó guardada pero el FUR no se regeneró. */
+  furRegenerado: boolean;
+  errorRegeneracion?: string | null;
 }
