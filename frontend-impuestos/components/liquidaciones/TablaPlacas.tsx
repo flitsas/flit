@@ -118,7 +118,8 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
   const [elegidas, setElegidas] = useState<string[]>([]);
   const [aviso, setAviso] = useState<{ tono: "success" | "error" | "info"; texto: string } | null>(null);
   const [ocupado, setOcupado] = useState(false);
-  const claveResumen = `${origen}|${filtros.departamento ?? ""}`;
+  // La compañía entra en la clave: al cambiarla, los indicadores vuelven a «cargando». El departamento va al final.
+  const claveResumen = `${origen}|${empresa ?? ""}|${filtros.departamento ?? ""}`;
   const [resumen, setResumen] = useState<CargaResumen>({ tipo: "cargando" });
   const [claveResumenVista, setClaveResumenVista] = useState(claveResumen);
   const [intentoResumen, setIntentoResumen] = useState(0);
@@ -150,14 +151,13 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
   // Después del listado: su efecto corre antes y la grilla no espera al resumen. Error propio con su Reintentar.
   useEffect(() => {
     const control = new AbortController();
-    const departamento = claveResumen.slice(claveResumen.indexOf("|") + 1) || null;
+    const departamento = claveResumen.slice(claveResumen.lastIndexOf("|") + 1) || null;
     resumenPlacas({ origen, departamento }, { empresa, signal: control.signal }).then(
       (r) => {
         if (control.signal.aborted) return;
         setResumen({ tipo: "listo", resumen: r });
-        // La lista del selector se toma del resumen sin departamento (o del primero que llegue), para no reducirla a uno.
-        if (!departamento) setDepartamentos(r.departamentos);
-        else setDepartamentos((d) => (d.length > 0 ? d : r.departamentos));
+        // El backend calcula la lista sin el filtro de departamento (sí con origen y compañía): manda la del último resumen.
+        setDepartamentos(r.departamentos);
       },
       (e: unknown) => {
         if (!control.signal.aborted) setResumen({ tipo: "error", texto: mensajeErrorFijo(e, "Revisa tu conexión e intenta de nuevo.", ERRORES) });
@@ -183,6 +183,7 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
       await liquidarAhora(placa, { empresa });
       setAviso({ tono: "success", texto: "Liquidación iniciada" });
       setIntento((n) => n + 1);
+      setIntentoResumen((n) => n + 1);
     } catch (e) {
       setAviso({ tono: "error", texto: mensajeErrorFijo(e, "No se pudo iniciar la liquidación. Intenta de nuevo.", ERRORES) });
     }
@@ -204,6 +205,7 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
       setAviso({ tono: r.rechazadas.length ? "info" : "success", texto: partes.join(" · ") });
       setElegidas([]);
       setIntento((n) => n + 1);
+      setIntentoResumen((n) => n + 1);
     } catch (e) {
       setAviso({ tono: "error", texto: mensajeErrorFijo(e, "No se pudo reprocesar. Intenta de nuevo.", ERRORES) });
     } finally {
@@ -294,8 +296,10 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
                       <td data-label="Seleccionar" className={CELDA_CLS}>
                         <input
                           type="checkbox"
-                          aria-label={`Seleccionar ${f.placa}`}
-                          checked={elegidas.includes(f.placa)}
+                          // SIN_COBERTURA y NO_APLICA no se reprocesan (las mismas que no tienen «Liquidar ahora»).
+                          disabled={!liquidable}
+                          aria-label={liquidable ? `Seleccionar ${f.placa}` : `No se puede reprocesar ${f.placa}: ${situacion?.texto ?? ""}`}
+                          checked={liquidable && elegidas.includes(f.placa)}
                           onChange={(e) => setElegidas((a) => (e.target.checked ? [...a, f.placa] : a.filter((x) => x !== f.placa)))}
                           className={MARCA_CLS}
                         />
@@ -381,82 +385,83 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
           setResumen({ tipo: "cargando" });
           setIntentoResumen((n) => n + 1);
         }}
-      />
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-departamento`} className={ETIQUETA_CLS}>
-            Departamento
-          </label>
-          <select id={`${id}-departamento`} value={filtros.departamento ?? ""} onChange={(e) => aplicar({ departamento: e.target.value || null })} className={`${CAMPO_CLS} w-56`}>
-            <option value="">Todos</option>
-            {opcionesDepartamento.map((d) => (
-              <option key={d.codigo} value={d.codigo}>
-                {d.placas === null ? nombreDepartamento(d.nombre) : `${nombreDepartamento(d.nombre)} (${formatoCifra(d.placas)})`}
-              </option>
-            ))}
-          </select>
+      >
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-departamento`} className={ETIQUETA_CLS}>
+              Departamento
+            </label>
+            <select id={`${id}-departamento`} value={filtros.departamento ?? ""} onChange={(e) => aplicar({ departamento: e.target.value || null })} className={`${CAMPO_CLS} w-56`}>
+              <option value="">Todos</option>
+              {opcionesDepartamento.map((d) => (
+                <option key={d.codigo} value={d.codigo}>
+                  {d.placas === null ? nombreDepartamento(d.nombre) : `${nombreDepartamento(d.nombre)} (${formatoCifra(d.placas)})`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-capa`} className={ETIQUETA_CLS}>
+              Capa del error
+            </label>
+            <select id={`${id}-capa`} value={filtros.capa ?? ""} onChange={(e) => aplicar({ capa: (e.target.value || null) as CapaFallo | null })} className={`${CAMPO_CLS} w-48`}>
+              <option value="">Todas las capas</option>
+              {Object.entries(CAPAS).map(([v, t]) => (
+                <option key={v} value={v}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-desde`} className={ETIQUETA_CLS}>
+              Desde
+            </label>
+            <input id={`${id}-desde`} type="date" value={filtros.desde} onChange={(e) => aplicar({ desde: e.target.value })} className={`${CAMPO_FECHA_CLS} w-44`} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor={`${id}-hasta`} className={ETIQUETA_CLS}>
+              Hasta
+            </label>
+            <input id={`${id}-hasta`} type="date" value={filtros.hasta} onChange={(e) => aplicar({ hasta: e.target.value })} className={`${CAMPO_FECHA_CLS} w-44`} />
+          </div>
+          <form
+            role="search"
+            aria-label="Buscar placa"
+            className="flex flex-col gap-1"
+            onSubmit={(e) => {
+              e.preventDefault();
+              aplicar({ placa: normalizarPlaca(placaTexto) });
+            }}
+          >
+            <label htmlFor={`${id}-placa`} className={ETIQUETA_CLS}>
+              Buscar placa
+            </label>
+            <input
+              id={`${id}-placa`}
+              type="search"
+              maxLength={10}
+              autoComplete="off"
+              value={placaTexto}
+              onChange={(e) => setPlacaTexto(e.target.value.toUpperCase())}
+              className={`${CAMPO_CLS} w-44 uppercase tracking-[0.08em]`}
+            />
+          </form>
+          {puedeLiquidar ? (
+            <Button variant="secondary" size="sm" className="ml-auto" disabled={elegidas.length === 0} cargando={ocupado} onClick={() => void reprocesar()}>
+              Reprocesar selección
+            </Button>
+          ) : null}
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-capa`} className={ETIQUETA_CLS}>
-            Capa del error
-          </label>
-          <select id={`${id}-capa`} value={filtros.capa ?? ""} onChange={(e) => aplicar({ capa: (e.target.value || null) as CapaFallo | null })} className={`${CAMPO_CLS} w-48`}>
-            <option value="">Todas las capas</option>
-            {Object.entries(CAPAS).map(([v, t]) => (
-              <option key={v} value={v}>
-                {t}
-              </option>
-            ))}
-          </select>
+        <div role="status" aria-live="polite" aria-atomic="true">
+          {aviso ? (
+            <InlineAlert tone={aviso.tono} vivo={false}>
+              {aviso.texto}
+            </InlineAlert>
+          ) : null}
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-desde`} className={ETIQUETA_CLS}>
-            Desde
-          </label>
-          <input id={`${id}-desde`} type="date" value={filtros.desde} onChange={(e) => aplicar({ desde: e.target.value })} className={`${CAMPO_FECHA_CLS} w-44`} />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-hasta`} className={ETIQUETA_CLS}>
-            Hasta
-          </label>
-          <input id={`${id}-hasta`} type="date" value={filtros.hasta} onChange={(e) => aplicar({ hasta: e.target.value })} className={`${CAMPO_FECHA_CLS} w-44`} />
-        </div>
-        <form
-          role="search"
-          aria-label="Buscar placa"
-          className="flex flex-col gap-1"
-          onSubmit={(e) => {
-            e.preventDefault();
-            aplicar({ placa: normalizarPlaca(placaTexto) });
-          }}
-        >
-          <label htmlFor={`${id}-placa`} className={ETIQUETA_CLS}>
-            Buscar placa
-          </label>
-          <input
-            id={`${id}-placa`}
-            type="search"
-            maxLength={10}
-            autoComplete="off"
-            value={placaTexto}
-            onChange={(e) => setPlacaTexto(e.target.value.toUpperCase())}
-            className={`${CAMPO_CLS} w-44 uppercase tracking-[0.08em]`}
-          />
-        </form>
-        {puedeLiquidar ? (
-          <Button variant="secondary" size="sm" className="ml-auto" disabled={elegidas.length === 0} cargando={ocupado} onClick={() => void reprocesar()}>
-            Reprocesar selección
-          </Button>
-        ) : null}
-      </div>
-      <div role="status" aria-live="polite" aria-atomic="true">
-        {aviso ? (
-          <InlineAlert tone={aviso.tono} vivo={false}>
-            {aviso.texto}
-          </InlineAlert>
-        ) : null}
-      </div>
-      {contenido}
+        {contenido}
+      </IndicadoresSituacion>
     </div>
   );
 }
