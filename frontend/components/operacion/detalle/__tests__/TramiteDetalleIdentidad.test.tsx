@@ -15,6 +15,8 @@ vi.mock('@/lib/api/tramites-client', () => ({
   DEV_USER_ID: 'user-dev',
 }));
 
+// HU #14952 — las capturas del certificado tienen su propio test (CapturasIdentidadSuperAdmin.test.tsx).
+vi.mock('@/components/atom/modules/CapturasIdentidadSuperAdmin', () => ({ CapturasIdentidadSuperAdmin: () => null }));
 import { TramiteDetalleIdentidad } from '@/components/operacion/detalle/TramiteDetalleIdentidad';
 
 const ITEM_TRASPASO: InstanceSummary = {

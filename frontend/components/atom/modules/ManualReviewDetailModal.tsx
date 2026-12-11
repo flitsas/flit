@@ -329,7 +329,7 @@ function DetalleCuerpo({
                   </h3>
                   <p className="text-xs text-muted-foreground">Toca una foto para verla en grande.</p>
                 </div>
-                <ManualImageGallery client={client} id={detail.id} images={detail.images} onViewerChange={onViewerChange} validacionFotos={detail.validacionFotos} />
+                <ManualImageGallery client={client} id={detail.id} images={detail.images} onViewerChange={onViewerChange} validacionFotos={detail.validacionFotos} unavailableText="El certificado no trae esta captura." />
               </section>
             )}
           </>

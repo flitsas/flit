@@ -34,9 +34,12 @@ type Estado =
 
 type Estados = Record<ManualImageKind, Estado>;
 
+/** Origen de las capturas: basta con saber pedir una imagen (manual-images o provider-images). */
+export type ImageSource = Pick<ManualReviewClient, 'getManualImage'>;
+
 /** Carga las capturas disponibles y administra el ciclo de vida de sus URLs de blob. */
 function useManualImages(
-  client: ManualReviewClient,
+  client: ImageSource,
   id: string,
   images: { kind: ManualImageKind; available: boolean }[],
 ) {
@@ -103,8 +106,11 @@ export function ManualImageGallery({
   images,
   onViewerChange,
   validacionFotos,
+  unavailableText = 'Sin captura',
 }: {
-  client: ManualReviewClient;
+  client: ImageSource;
+  /** Texto de una tarjeta sin captura (HU #14952: «El certificado no trae esta captura.»). */
+  unavailableText?: string;
   id: string;
   images: { kind: ManualImageKind; available: boolean }[];
   /** Resultado de la validación en el dispositivo (HU #14311). `null` o ausente: captura anterior, sin aviso. */
@@ -166,7 +172,7 @@ export function ManualImageGallery({
                 ) : (
                   <div className="flex flex-col items-center gap-1 text-muted-foreground">
                     <ImageOff className="h-5 w-5" aria-hidden />
-                    <p className="text-xs">Sin captura</p>
+                    <p className="px-2 text-center text-xs">{unavailableText}</p>
                   </div>
                 )}
               </div>
