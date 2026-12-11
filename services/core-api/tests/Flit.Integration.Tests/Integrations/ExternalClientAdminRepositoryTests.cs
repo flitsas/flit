@@ -162,6 +162,6 @@ public sealed class ExternalClientAdminRepositoryTests(PostgresDatabaseFixture f
     {
         public bool IsAvailable => true;
 
-        public ExternalAccessToken Issue(string clientId, IReadOnlyList<string> scopes) => new("jwt", 1800);
+        public ExternalAccessToken Issue(string clientId, IReadOnlyList<string> scopes, Guid? companyId = null) => new("jwt", 1800);
     }
 }

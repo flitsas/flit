@@ -243,6 +243,8 @@ public sealed class AdminExternalIntegrationsEndpointTests : IClassFixture<Admin
             return id;
         }
 
+        public Task<bool> CompanyIsFlitAsync(Guid companyId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public Task<bool> CompanyExistsAsync(Guid companyId, CancellationToken cancellationToken = default) =>
             Task.FromResult(_companies.ContainsKey(companyId));
 
