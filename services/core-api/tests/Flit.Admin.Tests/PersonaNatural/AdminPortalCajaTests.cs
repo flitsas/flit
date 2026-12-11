@@ -224,6 +224,25 @@ public sealed class AdminPortalCajaTests : IClassFixture<AdminPortalCajaTests.An
     }
 
     [Fact]
+    public async Task CorregirRolesDeInvitacionOt_NoAsignaElRolDeCaja_NiConOtrosRoles()
+    {
+        using var client = ClienteDe(_on, "ot_admin", _tenantA, _adminA);
+        var id = Guid.NewGuid();
+
+        foreach (var roles in new[] { new[] { _roleCaja }, new[] { _roleAdmin, _roleCaja } })
+        {
+            var response = await client.PutAsJsonAsync($"/api/v1/admin/ot/invitations/{id}/roles", new { roleIds = roles }, Ct);
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await response.Content.ReadAsStringAsync(Ct)).Should().Contain("CAJA_ROLE_EXCLUSIVE");
+        }
+
+        // Un rol normal pasa el guardián (la invitación no existe: 404, no 400 de caja).
+        var normal = await client.PutAsJsonAsync($"/api/v1/admin/ot/invitations/{id}/roles", new { roleIds = new[] { _roleAdmin } }, Ct);
+        normal.StatusCode.Should().NotBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task UnOtAdmin_SigueInvitandoConSusRolesDeSiempre()
     {
         using var client = ClienteDe(_on, "ot_admin", _tenantA, _adminA);

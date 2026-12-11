@@ -3518,12 +3518,22 @@ public static partial class AdminOtEndpoints
             return Results.Unauthorized();
         }
 
+        var requestedRoleIds = (request?.RoleIds ?? []).Distinct().ToList();
+
+        // HU #14955 (ADR-0082): corregir roles no puede dar el rol de caja (igual que al invitar).
+        if (await CajaRoleExclusivity.ContainsCajaRoleAsync(db, requestedRoleIds, cancellationToken).ConfigureAwait(false))
+        {
+            return Results.Json(
+                new { error = CajaRoleExclusivity.Code, message = CajaRoleExclusivity.Message },
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
         return await InvitationRolesEditSupport.ExecuteAsync(
             handler,
             new UpdateInvitationRolesCommand(
                 invitationId,
                 tenantId,
-                (request?.RoleIds ?? []).Distinct().ToList(),
+                requestedRoleIds,
                 updatedBy.Value,
                 new InvitationRoleEditor(
                     updatedBy.Value,
