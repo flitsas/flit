@@ -21,6 +21,14 @@ public sealed record VigenciaResultadoImpuesto(
 /// <summary>Un proceso fiscal o de cobro coactivo de la vigencia (HU #14959). Un campo vacío queda null y no se guarda.</summary>
 public sealed record ProcesoFiscalResultadoImpuesto(string? Codigo, string? Descripcion, string? Estado, string? Resolucion);
 
+/// <summary>
+/// Un PDF del portal aparte de los recibos y del paz y salvo (HU #14959, webhook §4.6). <see cref="Tipo"/> es <c>HISTORIAL_PAGOS</c>,
+/// <c>ESTADO_CUENTA</c> o <c>NOTIFICACION</c>. <see cref="ArchivoId"/> se guarda en el payload para la descarga por posición
+/// (<c>documento-{n}</c>) y nunca viaja al navegador; null si la fuente no guardó el PDF.
+/// </summary>
+public sealed record DocumentoPortalResultadoImpuesto(
+    string Tipo, int? Anio, string? Numero, string? Fecha, string? Descripcion, string? ArchivoId);
+
 /// <summary>Último pago informado. Un campo vacío queda null: no se inventa cero ni fecha.</summary>
 public sealed record UltimoPagoResultadoImpuesto(int? Anio, long? Valor, string? Fecha);
 
@@ -49,7 +57,9 @@ public sealed record ResultadoImpuesto(
     string? FechaConsultaProveedor = null,
     bool DatoParcial = false,
     IReadOnlyList<AdvertenciaResultadoImpuesto>? Advertencias = null,
-    string? PazYSalvoArchivoId = null)
+    string? PazYSalvoArchivoId = null,
+    IReadOnlyList<DocumentoPortalResultadoImpuesto>? DocumentosPortal = null,
+    string? ConstanciaConsultaArchivoId = null)
 {
     /// <summary>
     /// Lee el monto, las vigencias y los opcionales. <c>monto_total</c> solo si <c>monto_informado</c>; un negativo es sin dato.
@@ -86,7 +96,44 @@ public sealed record ResultadoImpuesto(
             respuesta.HasFechaConsultaProveedor ? Texto(respuesta.FechaConsultaProveedor) : null,
             respuesta.DatoParcial,
             LeerAdvertencias(respuesta),
-            respuesta.HasPazYSalvoArchivoId ? Texto(respuesta.PazYSalvoArchivoId) : null);
+            respuesta.HasPazYSalvoArchivoId ? Texto(respuesta.PazYSalvoArchivoId) : null,
+            Documentos(respuesta),
+            respuesta.HasConstanciaConsultaArchivoId ? Texto(respuesta.ConstanciaConsultaArchivoId) : null);
+    }
+
+    /// <summary>
+    /// Documentos del portal en el orden de la fuente (HU #14959). Un tipo sin especificar no se guarda; sin documentos queda null y
+    /// la clave no se escribe, así el payload de un aviso viejo no cambia.
+    /// </summary>
+    /// <summary>Tope de documentos del portal guardados: el mismo de la fuente y del patrón <c>documento-{n}</c> (n 1..20).</summary>
+    public const int MaxDocumentosPortal = 20;
+
+    private static List<DocumentoPortalResultadoImpuesto>? Documentos(ConsultarImpuestoVehicularResponse respuesta)
+    {
+        var lista = new List<DocumentoPortalResultadoImpuesto>(respuesta.Documentos.Count);
+        foreach (var d in respuesta.Documentos)
+        {
+            if (lista.Count == MaxDocumentosPortal)
+                break;
+            var tipo = d.Tipo switch
+            {
+                TipoDocumentoPortalImpuesto.HistorialPagos => "HISTORIAL_PAGOS",
+                TipoDocumentoPortalImpuesto.EstadoCuenta => "ESTADO_CUENTA",
+                TipoDocumentoPortalImpuesto.Notificacion => "NOTIFICACION",
+                _ => null,
+            };
+            if (tipo is null)
+                continue;
+            lista.Add(new DocumentoPortalResultadoImpuesto(
+                tipo,
+                d.HasAnio ? d.Anio : null,
+                d.HasNumero ? Texto(d.Numero) : null,
+                d.HasFecha ? Texto(d.Fecha) : null,
+                d.HasDescripcion ? Texto(d.Descripcion) : null,
+                d.HasArchivoId ? Texto(d.ArchivoId) : null));
+        }
+
+        return lista.Count == 0 ? null : lista;
     }
 
     private static List<AdvertenciaResultadoImpuesto>? LeerAdvertencias(ConsultarImpuestoVehicularResponse respuesta)

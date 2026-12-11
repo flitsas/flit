@@ -122,6 +122,38 @@ public sealed class MapeoImpuestoTests
         JsonSerializer.Serialize(sin, EjecutorPorPersonas.Json).Should().NotContain("paz_y_salvo_archivo_id");
     }
 
+    // HU #14959 (§4.4 y §4.6) — el payload de la celda guarda documentos_portal {tipo, anio, numero, fecha, descripcion, archivo_id}
+    // en el orden de la fuente (un tipo sin especificar no se guarda) y constancia_consulta_archivo_id. Una respuesta sin ellos
+    // (aviso viejo) serializa exactamente igual que antes: sin las dos claves.
+    [Fact]
+    public void Documentos_del_portal_y_constancia_se_guardan_en_el_payload_y_sin_ellos_el_payload_no_cambia()
+    {
+        var con = Confirmada(tieneDeuda: true, montoInformado: false);
+        con.Documentos.Add(new DocumentoPortalImpuesto { Tipo = TipoDocumentoPortalImpuesto.HistorialPagos, Descripcion = "Historial de pagos", ArchivoId = "archivo-historial" });
+        con.Documentos.Add(new DocumentoPortalImpuesto { Tipo = TipoDocumentoPortalImpuesto.Unspecified, Descripcion = "raro", ArchivoId = "archivo-raro" });
+        con.Documentos.Add(new DocumentoPortalImpuesto { Tipo = TipoDocumentoPortalImpuesto.EstadoCuenta, Descripcion = " Estado de cuenta " });
+        con.Documentos.Add(new DocumentoPortalImpuesto
+        {
+            Tipo = TipoDocumentoPortalImpuesto.Notificacion, Anio = 2026, Numero = "GOB-SINTETICO-1", Fecha = "2026-01-26",
+            Descripcion = "NOTIFICACION FACTURA 2026", ArchivoId = "archivo-notif",
+        });
+        con.ConstanciaConsultaArchivoId = "constancia-1";
+
+        var json = JsonSerializer.Serialize(MapeoImpuesto.Mapear(con, "13").Resultado, EjecutorPorPersonas.Json);
+        using var doc = JsonDocument.Parse(json);
+        var docs = doc.RootElement.GetProperty("documentos_portal").EnumerateArray().ToList();
+        docs.Select(d => d.GetProperty("tipo").GetString()).Should().Equal("HISTORIAL_PAGOS", "ESTADO_CUENTA", "NOTIFICACION");
+        docs[0].GetProperty("archivo_id").GetString().Should().Be("archivo-historial");
+        docs[1].GetProperty("descripcion").GetString().Should().Be("Estado de cuenta");
+        docs[1].TryGetProperty("archivo_id", out _).Should().BeFalse("sin archivo no se guarda el id");
+        (docs[2].GetProperty("anio").GetInt32(), docs[2].GetProperty("numero").GetString(), docs[2].GetProperty("fecha").GetString(), docs[2].GetProperty("archivo_id").GetString())
+            .Should().Be((2026, "GOB-SINTETICO-1", "2026-01-26", "archivo-notif"));
+        doc.RootElement.GetProperty("constancia_consulta_archivo_id").GetString().Should().Be("constancia-1");
+
+        var viejo = JsonSerializer.Serialize(MapeoImpuesto.Mapear(Confirmada(tieneDeuda: true, montoInformado: false), "13").Resultado, EjecutorPorPersonas.Json);
+        viejo.Should().NotContain("documentos_portal").And.NotContain("constancia_consulta_archivo_id");
+    }
+
     [Fact]
     public void Error_con_dato_parcial_no_arma_monto_y_la_respuesta_ok_se_puede_cifrar()
     {
