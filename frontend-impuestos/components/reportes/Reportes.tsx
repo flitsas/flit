@@ -31,7 +31,7 @@ import { GRUPOS_REPORTES, TEXTO_TOPE_PDF_FLOTA, reporteDe, reportesDelGrupo, typ
 import { useDescarga } from "@/lib/reportes/useDescarga";
 import { PERMISOS, tienePermiso, type SesionImpuestos } from "@/lib/sesion";
 import { BotonesExportar } from "./BotonesExportar";
-import { DialogoImportarPagos, DialogoRegistrarPago } from "./Pagos";
+import { DialogoHistorialPagos, DialogoImportarPagos, DialogoRegistrarPago } from "./Pagos";
 import { FiltrosReporte } from "./FiltrosReporte";
 import { TablaReporte } from "./TablaReporte";
 
@@ -93,7 +93,10 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
   const reporte = reporteDe(tipo);
   const puedeGerencial = tienePermiso(sesion, PERMISOS.gerencialVer);
   const puedePagos = tienePermiso(sesion, PERMISOS.pagosRegistrar) && tipo === "flota-pagos";
+  // D21: el historial de pagos lo ve quien registra pagos o quien ve la vista gerencial; anular exige registrar.
+  const puedeHistorial = tipo === "flota-pagos" && (puedePagos || puedeGerencial);
   const [pago, setPago] = useState<{ obligacionId: string; placa: string; vigencia: number } | null>(null);
+  const [historial, setHistorial] = useState<{ obligacionId: string; placa: string; vigencia: number } | null>(null);
   const [importando, setImportando] = useState(false);
   const [avisoPagos, setAvisoPagos] = useState<string | null>(null);
 
@@ -214,19 +217,24 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
         vistaGlobal={vistaGlobal}
         onPagina={setPage}
         accionFila={
-          puedePagos
-            ? (fila) =>
+          puedeHistorial
+            ? (fila) => {
                 // La fila de «Estados de pago» identifica la obligación con `obligacionId` (o `id`).
-                typeof fila.placa === "string" && typeof fila.vigencia === "number" && typeof (fila.obligacionId ?? fila.id) === "string" ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    aria-label={`Registrar pago ${fila.placa} ${fila.vigencia}`}
-                    onClick={() => setPago({ obligacionId: String(fila.obligacionId ?? fila.id), placa: fila.placa as string, vigencia: fila.vigencia as number })}
-                  >
-                    Registrar pago
-                  </Button>
-                ) : null
+                if (typeof fila.placa !== "string" || typeof fila.vigencia !== "number" || typeof (fila.obligacionId ?? fila.id) !== "string") return null;
+                const obligacion = { obligacionId: String(fila.obligacionId ?? fila.id), placa: fila.placa, vigencia: fila.vigencia };
+                return (
+                  <span className="inline-flex flex-wrap justify-end gap-2">
+                    <Button variant="secondary" size="sm" aria-label={`Historial de pagos ${obligacion.placa} ${obligacion.vigencia}`} onClick={() => setHistorial(obligacion)}>
+                      Historial de pagos
+                    </Button>
+                    {puedePagos ? (
+                      <Button variant="secondary" size="sm" aria-label={`Registrar pago ${obligacion.placa} ${obligacion.vigencia}`} onClick={() => setPago(obligacion)}>
+                        Registrar pago
+                      </Button>
+                    ) : null}
+                  </span>
+                );
+              }
             : undefined
         }
       />
@@ -291,6 +299,21 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
           onGuardado={() => {
             setPago(null);
             setAvisoPagos("Pago registrado.");
+            setIntento((n) => n + 1);
+          }}
+        />
+      ) : null}
+      {historial ? (
+        <DialogoHistorialPagos
+          abierto
+          obligacionId={historial.obligacionId}
+          placa={historial.placa}
+          vigencia={historial.vigencia}
+          empresa={empresa}
+          puedeAnular={puedePagos}
+          onCerrar={() => setHistorial(null)}
+          onAnulado={() => {
+            setAvisoPagos("Pago anulado.");
             setIntento((n) => n + 1);
           }}
         />

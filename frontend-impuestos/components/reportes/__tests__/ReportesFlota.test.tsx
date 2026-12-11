@@ -42,6 +42,7 @@ const COLUMNAS_PAGOS = [
 
 let filasPagos: Array<Record<string, unknown>>;
 let totalReporte: number;
+let anulado: boolean;
 const posts: Array<{ ruta: string; cuerpo: unknown }> = [];
 
 function api() {
@@ -50,6 +51,11 @@ function api() {
     const metodo = init?.method ?? "GET";
     if (metodo === "POST") {
       posts.push({ ruta: url.pathname, cuerpo: init?.body instanceof FormData ? "archivo" : JSON.parse(String(init?.body ?? "null")) });
+      if (url.pathname === "/api/v1/impuestos/gerencial/pagos/p9/anular") {
+        anulado = true;
+        filasPagos = filasPagos.map((f) => (f.placa === "ABC123" ? { ...f, estado: "ABIERTA", fuentePago: null } : f));
+        return Response.json({ id: "a9", obligacionId: "o1", fecha: "2026-04-15", monto: -900000, origen: "ANULACION", anulaId: "p9", registradoEn: "2026-04-16T15:00:00Z" });
+      }
       if (url.pathname === "/api/v1/impuestos/gerencial/obligaciones/o1/pagos") {
         filasPagos = filasPagos.map((f) => (f.placa === "ABC123" ? { ...f, estado: "PAGADA", fuentePago: "MANUAL" } : f));
         return Response.json({}, { status: 201 });
@@ -66,6 +72,8 @@ function api() {
       if (url.pathname === "/api/v1/impuestos/gerencial/pagos/importacion/analizar") return Response.json(analisis(0));
       if (url.pathname === "/api/v1/impuestos/gerencial/pagos/importacion") return Response.json(analisis(8));
     }
+    if (url.pathname === "/api/v1/impuestos/gerencial/obligaciones/o1/pagos")
+      return Response.json([{ id: "p9", obligacionId: "o1", fecha: "2026-04-15", monto: 900000, referencia: null, origen: "MANUAL", anulaId: null, anulado, registradoPor: "Persona Demo", registradoEn: "2026-04-15T15:00:00Z" }]);
     if (/\/reportes\/[a-z-]+\/(excel|pdf)$/.test(url.pathname))
       return new Response(new Blob(["x"]), { status: 200, headers: { "Content-Disposition": 'attachment; filename="exp-123.zip"' } });
     if (url.pathname.startsWith("/api/v1/impuestos/reportes/")) {
@@ -94,6 +102,7 @@ beforeEach(() => {
   push.mockReset();
   replace.mockReset();
   posts.length = 0;
+  anulado = false;
   busqueda = new URLSearchParams("grupo=flota&reporte=flota-pagos");
   filasPagos = [
     { obligacionId: "o1", placa: "ABC123", vigencia: 2026, departamento: "Antioquia", estado: "PAGADA", fuentePago: "INFERIDO", descuentoInformado: 12000 },
@@ -187,10 +196,25 @@ describe("E9 — registrar e importar pagos", () => {
     fireEvent.change(within(dialogo).getByLabelText("Archivo de pagos"), { target: { files: [archivo] } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Revisar archivo" }));
     expect(await within(dialogo).findByText("8 filas válidas · 2 rechazadas")).toBeInTheDocument();
-    expect(within(dialogo).getAllByText("Placa inexistente")).toHaveLength(2);
+    expect(within(dialogo).getAllByText("La placa no es de tu compañía.")).toHaveLength(2);
     fireEvent.click(within(dialogo).getByRole("button", { name: "Confirmar 8 pagos válidos" }));
     await waitFor(() => expect(posts.map((p) => p.ruta)).toContain("/api/v1/impuestos/gerencial/pagos/importacion"));
     expect(await screen.findByText("8 pagos registrados.")).toBeInTheDocument();
+  });
+
+  it("D21: «Historial de pagos» de la fila; anular un pago recarga el historial y el reporte (totales)", async () => {
+    conSesion(PAGOS);
+    render(<Reportes />);
+    const tabla = await screen.findByRole("table", { name: "Estados de pago" });
+    fireEvent.click(within(tabla).getByRole("button", { name: "Historial de pagos ABC123 2026" }));
+    const historial = await screen.findByRole("dialog", { name: "Historial de pagos" });
+    fireEvent.click(await within(historial).findByRole("button", { name: "Anular pago del 15/04/2026" }));
+    const confirmacion = await screen.findByRole("dialog", { name: "Anular pago" });
+    fireEvent.click(within(confirmacion).getByRole("button", { name: "Anular pago" }));
+    expect(await within(historial).findByText("Anulado")).toBeInTheDocument();
+    expect(posts.map((p) => p.ruta)).toContain("/api/v1/impuestos/gerencial/pagos/p9/anular");
+    await waitFor(() => expect(screen.queryByText("Pagada · Inferido")).toBeNull());
+    expect(within(screen.getByRole("table", { name: "Estados de pago" })).getAllByText("Pendiente")).toHaveLength(2);
   });
 
   it("sin permiso de registrar pagos no ve «Registrar pago» ni «Importar pagos»", async () => {

@@ -79,7 +79,7 @@ describe("G8 — alertas y reliquidación programada", () => {
     render(<PestanaAlertas configuracion={BASE} puedeEditar empresa={null} onGuardado={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Minutos para considerar detenido un reproceso"), { target: { value: "0" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar configuración" }));
-    expect(await screen.findByText("Escribe un número entero de minutos mayor que cero.")).toBeInTheDocument();
+    expect(await screen.findByText("El valor no es válido.")).toBeInTheDocument();
     expect(cuerpos).toHaveLength(0);
   });
 
@@ -197,10 +197,83 @@ describe("D6 — contactos por departamento", () => {
     expect(await screen.findByText("Uno o más departamentos ya tienen un contacto configurado.")).toBeInTheDocument();
   });
 
+  it("validación local con los literales del contrato (CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS)", async () => {
+    const fetchMock = apiContactos([]);
+    render(<PestanaContactos empresa={null} puedeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Agregar contacto" }));
+    const nuevo = screen.getByRole("group", { name: "Nuevo contacto" });
+    fireEvent.change(within(nuevo).getByLabelText("Nombre del contacto"), { target: { value: "Costa" } });
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await within(nuevo).findByText("Escribe al menos una dirección, un correo o un teléfono.")).toBeInTheDocument();
+    fireEvent.change(within(nuevo).getByLabelText("Dirección"), { target: { value: "Carrera 1 # 2-3" } });
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await within(nuevo).findByText("Elige al menos un departamento o marca «Todos los departamentos».")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([, i]) => i?.method === "POST")).toBe(false);
+  });
+
   it("sin permiso de editar: ve los contactos sin «Agregar contacto»", async () => {
     apiContactos([contacto("c1", "Sede Norte", ["05"])]);
     render(<PestanaContactos empresa={null} puedeEditar={false} />);
     expect(await screen.findByRole("group", { name: "Contacto Sede Norte" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Agregar contacto" })).toBeNull();
+  });
+});
+
+describe("D7 — un departamento cubierto solo por el contacto General queda libre", () => {
+  const GENERAL = { id: "g1", nombre: "General", aplicaTodos: true, departamentos: [], direccion: "Calle 1 # 2-3", correo: null, telefono: null };
+  const NORTE = contacto("c1", "Sede Norte", ["05"]);
+
+  function stub(coberturaRespuesta: unknown) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (u: RequestInfo | URL) => {
+        const url = new URL(String(u), "http://app");
+        if (url.pathname.endsWith("/contactos/cobertura")) return Response.json(coberturaRespuesta);
+        if (url.pathname.endsWith("/contactos")) return Response.json([GENERAL, NORTE]);
+        throw new Error(`sin simular ${url.pathname}`);
+      }),
+    );
+  }
+
+  async function abrirNuevo() {
+    render(<PestanaContactos empresa={null} puedeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Agregar contacto" }));
+    return screen.getByRole("group", { name: "Nuevo contacto" });
+  }
+
+  it("contrato 1.4.0 (fuente GENERAL): Atlántico se puede elegir; Antioquia (PROPIO) sigue «Usado por: Sede Norte»", async () => {
+    stub({
+      habilitados: 32,
+      conContacto: 1,
+      usanGeneral: 6,
+      sinConfiguracion: 0,
+      departamentos: DEPTOS.map(([codigo, nombre]) => ({
+        departamento: { codigo, nombre },
+        contacto: codigo === "05" ? { id: "c1", nombre: "Sede Norte" } : { id: "g1", nombre: "General" },
+        fuente: codigo === "05" ? "PROPIO" : "GENERAL",
+      })),
+    });
+    const nuevo = await abrirNuevo();
+    expect(within(nuevo).getByRole("checkbox", { name: /Atlántico/ })).toBeEnabled();
+    expect(within(nuevo).getByRole("checkbox", { name: /Antioquia/ })).toBeDisabled();
+    expect(within(within(nuevo).getByRole("group", { name: "Departamentos" })).queryByText("Usado por: General")).toBeNull();
+  });
+
+  it("cobertura que nombra al General en el departamento: igual queda libre (la regla usadoPorOtro ignora al General)", async () => {
+    stub({
+      totalDepartamentos: 32,
+      conContacto: 1,
+      usanGeneral: 6,
+      departamentos: DEPTOS.map(([codigo, nombre]) => ({
+        codigo,
+        nombre,
+        contactoId: codigo === "05" ? "c1" : "g1",
+        contactoNombre: codigo === "05" ? "Sede Norte" : "General",
+      })),
+    });
+    const nuevo = await abrirNuevo();
+    expect(within(nuevo).getByRole("checkbox", { name: /Bolívar/ })).toBeEnabled();
+    expect(within(within(nuevo).getByRole("group", { name: "Departamentos" })).queryByText("Usado por: General")).toBeNull();
+    expect(within(nuevo).getByText("Usado por: Sede Norte")).toBeInTheDocument();
   });
 });

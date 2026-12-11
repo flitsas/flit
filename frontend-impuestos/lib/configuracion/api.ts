@@ -57,7 +57,7 @@ export const ERRORES_CONFIGURACION: Readonly<Record<string, string>> = {
   PRODUCTO_SUSPENDIDO: "Impuestos está suspendido para la compañía: solo lectura.",
   // 1.4.0 (flota): B12, G4 y D2.
   VENTANA_INVALIDA: "La ventana debe estar entre 1 y 90 días",
-  UMBRAL_INVALIDO: "Escribe un número entero de minutos mayor que cero.",
+  UMBRAL_INVALIDO: "El valor no es válido.",
   // D2 (x-flit-literales.errores 1.4.0). Con `departamentos` en el 409, la pestaña nombra los departamentos en conflicto.
   DEPARTAMENTO_YA_CONFIGURADO: "Uno o más departamentos ya tienen un contacto configurado.",
   CONTACTO_GENERAL_EXISTE: "Ya hay un contacto para todos los departamentos.",

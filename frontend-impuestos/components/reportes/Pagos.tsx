@@ -1,22 +1,28 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@flit/ui/Button";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
-import { AYUDA_CLS, CAMPO_CLS, CAMPO_FECHA_CLS, ERROR_CLS, ETIQUETA_CLS } from "@/components/comun/estilos";
+import { StatusBadge } from "@flit/ui/StatusBadge";
+import {
+  AYUDA_CLS,
+  CABECERA_TABLA_CLS,
+  CABECERA_TABLA_ESTILO,
+  CAMPO_CLS,
+  CAMPO_FECHA_CLS,
+  CELDA_TABLA_CLS,
+  CONTENEDOR_TABLA_CLS,
+  ERROR_CLS,
+  ETIQUETA_CLS,
+  FILA_TABLA_CLS,
+} from "@/components/comun/estilos";
 import { mensajeErrorFijo } from "@/lib/errores";
-import { analizarPagos, confirmarPagos, descargarPlantillaPagos, registrarPago } from "@/lib/flota/api";
-import type { VistaPreviaPagos } from "@/lib/flota/tipos";
+import { ERRORES_PAGOS, analizarPagos, anularPago, confirmarPagos, descargarPlantillaPagos, listarPagosObligacion, registrarPago } from "@/lib/flota/api";
+import type { PagoHistorial, VistaPreviaPagos } from "@/lib/flota/tipos";
 import { guardarBlob } from "@/lib/guardar-blob";
-import { formatoCifra } from "@/lib/liquidaciones/formato";
-
-/** Literales de error de pagos (E8). */
-const ERRORES_PAGOS: Readonly<Record<string, string>> = {
-  OBLIGACION_NO_ENCONTRADA: "No encontramos esa vigencia para la placa en tu compañía.",
-  MONTO_INVALIDO: "El monto debe ser mayor o igual que cero.",
-  FECHA_INVALIDA: "La fecha de pago no es válida.",
-};
+import { formatoCifra, formatoFechaDia, formatoMonto } from "@/lib/liquidaciones/formato";
+import { ETIQUETA_FUENTE_PAGO } from "@/lib/reportes/catalogo";
 
 /**
  * E9: «Registrar pago» de una obligación (D1: fuente MANUAL, rotulada «Registrado a mano»). Fecha y monto obligatorios;
@@ -51,7 +57,7 @@ export function DialogoRegistrarPago({
     ev.preventDefault();
     const n = Number(monto);
     if (!fecha) return setError("Escribe la fecha de pago.");
-    if (!monto.trim() || !Number.isFinite(n) || n < 0) return setError(ERRORES_PAGOS.MONTO_INVALIDO);
+    if (!monto.trim() || !Number.isFinite(n) || n < 0) return setError(ERRORES_PAGOS.PAGO_MONTO_INVALIDO);
     setError(null);
     setGuardando(true);
     try {
@@ -207,6 +213,210 @@ export function DialogoImportarPagos({ abierto, empresa, onCerrar, onImportado }
           </p>
         ) : null}
       </div>
+    </Modal>
+  );
+}
+
+type CargaHistorial = { tipo: "cargando" } | { tipo: "error"; mensaje: string } | { tipo: "listo"; pagos: PagoHistorial[] };
+
+/** Etiqueta de la fuente de un pago del historial; un origen que la pantalla no conoce se muestra como «Sin clasificar». */
+const fuenteDe = (origen: string) => ETIQUETA_FUENTE_PAGO[origen] ?? "Sin clasificar";
+
+/**
+ * D21 (E8): historial de pagos de una obligación (GET /gerencial/obligaciones/{obligacionId}/pagos), una fila por pago
+ * con fecha, valor, fuente, quién registró y estado. «Anular pago» (impuestos.gerencial.pagos.registrar) en las filas
+ * vigentes que no vienen del portal: pide confirmación en un diálogo propio, anula sin cuerpo, recarga el historial y
+ * avisa a quien abrió el diálogo para releer los totales. Los cuatro estados: cargando, error, vacío y lleno.
+ */
+export function DialogoHistorialPagos({
+  abierto,
+  obligacionId,
+  placa,
+  vigencia,
+  empresa,
+  puedeAnular,
+  onCerrar,
+  onAnulado,
+}: {
+  abierto: boolean;
+  obligacionId: string;
+  placa: string;
+  vigencia: number;
+  empresa: string | null;
+  puedeAnular: boolean;
+  onCerrar: () => void;
+  onAnulado: () => void;
+}) {
+  const [intento, setIntento] = useState(0);
+  const clave = `${obligacionId}|${empresa ?? ""}|${intento}`;
+  const [resultado, setResultado] = useState<{ clave: string; carga: CargaHistorial } | null>(null);
+  const carga: CargaHistorial = resultado?.clave === clave ? resultado.carga : { tipo: "cargando" };
+  const [aAnular, setAAnular] = useState<PagoHistorial | null>(null);
+  const [anulando, setAnulando] = useState(false);
+  const [errorAnular, setErrorAnular] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const avisoRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const controller = new AbortController();
+    listarPagosObligacion(obligacionId, empresa, controller.signal).then(
+      (pagos) => {
+        if (!controller.signal.aborted) setResultado({ clave, carga: { tipo: "listo", pagos } });
+      },
+      (e: unknown) => {
+        if (!controller.signal.aborted)
+          setResultado({ clave, carga: { tipo: "error", mensaje: mensajeErrorFijo(e, "No se pudo cargar el historial de pagos. Intenta de nuevo.", ERRORES_PAGOS) } });
+      },
+    );
+    return () => controller.abort();
+  }, [abierto, obligacionId, empresa, clave]);
+
+  // Tras anular, el botón de la fila desaparece: el foco va al aviso para no perderse fuera del diálogo.
+  useEffect(() => {
+    if (aviso) avisoRef.current?.focus();
+  }, [aviso]);
+
+  function cerrarConfirmacion() {
+    if (anulando) return;
+    setAAnular(null);
+    setErrorAnular(null);
+  }
+
+  async function confirmarAnulacion() {
+    if (!aAnular || anulando) return;
+    setAnulando(true);
+    setErrorAnular(null);
+    try {
+      await anularPago(aAnular.id, empresa);
+      setAnulando(false);
+      setAAnular(null);
+      setAviso("Pago anulado.");
+      setIntento((n) => n + 1);
+      onAnulado();
+    } catch (e) {
+      setAnulando(false);
+      setErrorAnular(mensajeErrorFijo(e, "No se pudo anular el pago. Intenta de nuevo.", ERRORES_PAGOS));
+    }
+  }
+
+  let cuerpo: ReactNode;
+  if (carga.tipo === "cargando")
+    cuerpo = (
+      <p role="status" className={AYUDA_CLS}>
+        Cargando pagos…
+      </p>
+    );
+  else if (carga.tipo === "error")
+    cuerpo = (
+      <InlineAlert
+        tone="error"
+        action={
+          <Button variant="secondary" size="sm" onClick={() => setIntento((n) => n + 1)}>
+            Reintentar
+          </Button>
+        }
+      >
+        {carga.mensaje}
+      </InlineAlert>
+    );
+  else if (carga.pagos.length === 0) cuerpo = <p className="text-sm text-flit-primary">Esta vigencia no tiene pagos registrados.</p>;
+  else
+    cuerpo = (
+      <div className={CONTENEDOR_TABLA_CLS}>
+        <table className="w-full border-collapse">
+          <caption className="sr-only">{`Historial de pagos ${placa} ${vigencia}`}</caption>
+          <thead>
+            <tr>
+              {["Fecha de pago", "Valor", "Fuente", "Registrado por", "Estado"].map((c) => (
+                <th key={c} scope="col" className={`${CABECERA_TABLA_CLS}${c === "Valor" ? " text-right" : ""}`} style={CABECERA_TABLA_ESTILO}>
+                  {c}
+                </th>
+              ))}
+              {puedeAnular ? (
+                <th scope="col" className={CABECERA_TABLA_CLS} style={CABECERA_TABLA_ESTILO}>
+                  <span className="sr-only">Acciones</span>
+                </th>
+              ) : null}
+            </tr>
+          </thead>
+          <tbody>
+            {carga.pagos.map((p) => (
+              <tr key={p.id} className={FILA_TABLA_CLS}>
+                <td className={`${CELDA_TABLA_CLS} tabular-nums`}>{formatoFechaDia(p.fecha)}</td>
+                <td className={`${CELDA_TABLA_CLS} text-right tabular-nums`}>{formatoMonto(p.monto)}</td>
+                <td className={CELDA_TABLA_CLS}>{fuenteDe(p.origen)}</td>
+                <td className={CELDA_TABLA_CLS}>{p.registradoPor ?? "Sin dato"}</td>
+                <td className={CELDA_TABLA_CLS}>{p.anulado ? <StatusBadge tone="danger" label="Anulado" /> : <StatusBadge tone="success" label="Vigente" />}</td>
+                {puedeAnular ? (
+                  <td className={`${CELDA_TABLA_CLS} text-right`}>
+                    {!p.anulado && p.origen !== "PORTAL" ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={`Anular pago del ${formatoFechaDia(p.fecha)}`}
+                        onClick={() => {
+                          setAviso(null);
+                          setAAnular(p);
+                        }}
+                      >
+                        Anular pago
+                      </Button>
+                    ) : null}
+                  </td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+
+  return (
+    <Modal open={abierto} onClose={onCerrar} title="Historial de pagos" description={`${placa} · vigencia ${vigencia}`} icono="pago" size="lg" busy={anulando}>
+      <div className="flex flex-col gap-3">
+        <div role="status" aria-live="polite" aria-atomic="true">
+          {aviso ? (
+            <p ref={avisoRef} tabIndex={-1} className="text-sm font-semibold text-flit-primary">
+              {aviso}
+            </p>
+          ) : null}
+        </div>
+        {cuerpo}
+      </div>
+      {aAnular ? (
+        <Modal
+          open
+          onClose={cerrarConfirmacion}
+          title="Anular pago"
+          icono="alerta"
+          size="md"
+          zClassName="z-[110]"
+          closeOnBackdrop={false}
+          busy={anulando}
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button variant="secondary" onClick={cerrarConfirmacion} disabled={anulando} data-autofocus>
+                Cancelar
+              </Button>
+              <Button variant="alerta" cargando={anulando} onClick={() => void confirmarAnulacion()}>
+                Anular pago
+              </Button>
+            </div>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-flit-primary">
+              {`Se anulará el pago de ${formatoMonto(aAnular.monto)} del ${formatoFechaDia(aAnular.fecha)} (${placa} · vigencia ${vigencia}). La vigencia vuelve al estado que tenía antes del pago.`}
+            </p>
+            {errorAnular ? (
+              <p role="alert" className={ERROR_CLS}>
+                {errorAnular}
+              </p>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
     </Modal>
   );
 }

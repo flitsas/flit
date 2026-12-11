@@ -135,6 +135,8 @@ export const ERRORES_REPORTES: Readonly<Record<string, string>> = {
   REPORTE_NO_ENCONTRADO: "El reporte no existe.",
   ...ERRORES_EMPRESA,
   TOPE_EXPORTACION: "El reporte supera el máximo de {tope} filas para exportar: ajusta los filtros.",
+  // E14 (1.4.0): reportes flota-* y vistas gerenciales con más de 1.000 filas en PDF.
+  PDF_TOPE: "El PDF admite hasta 1.000 filas. Usa Excel.",
   DEMASIADAS_SOLICITUDES: "Hiciste demasiadas solicitudes. Espera un momento e intenta de nuevo.",
 };
 

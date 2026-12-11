@@ -8,25 +8,34 @@ import { RUTAS, apiFetch } from "@/lib/api";
 import { contarAlertas } from "@/lib/flota/api";
 import { rotular } from "@/lib/rotulos";
 
-/** Aviso del producto (plan §5.1, GET /notificaciones). */
+/** Notificacion 1.4.0 (GET /notificaciones): `liquidacionId` es null en RECIBOS_POR_VENCER (G5), que trae `texto`. */
 export interface AvisoImpuestos {
   id: string;
   tipo: string;
-  liquidacionId: string;
+  liquidacionId: string | null;
   creadaEn: string;
   leida: boolean;
+  texto?: string | null;
 }
 
-/** Títulos de los avisos por tipo (MA-11). Un tipo desconocido se pinta «Sin clasificar», nunca el código. */
+/** x-flit-etiquetas de TipoNotificacion (MA-11). Un tipo desconocido se pinta «Sin clasificar», nunca el código. */
 const TIPOS_AVISO: Readonly<Record<string, string>> = {
   LOTE_TERMINADO: "Lote terminado",
+  RECIBOS_POR_VENCER: "Recibos por vencer",
 };
 
-/** Mensaje bajo el título (spec-visual §4.4); el tipo desconocido lleva el genérico. */
+/** Mensaje bajo el título (spec-visual §4.4) cuando el aviso no trae `texto`; el tipo desconocido lleva el genérico. */
 const MENSAJES_AVISO: Readonly<Record<string, string>> = {
   LOTE_TERMINADO: "Ya está el resultado de cada placa del lote.",
+  RECIBOS_POR_VENCER: "Hay placas con el recibo por vencer.",
 };
 const MENSAJE_SIN_CLASIFICAR = "Abre el lote para ver el detalle.";
+
+function mensajeDe(aviso: AvisoImpuestos): string {
+  const texto = aviso.texto?.trim();
+  if (texto) return texto;
+  return Object.prototype.hasOwnProperty.call(MENSAJES_AVISO, aviso.tipo) ? MENSAJES_AVISO[aviso.tipo] : MENSAJE_SIN_CLASIFICAR;
+}
 
 type Estado = { tipo: "cargando" } | { tipo: "error" } | { tipo: "listo"; items: AvisoImpuestos[] };
 
@@ -43,7 +52,8 @@ const fecha = (iso: string) => {
 /**
  * Campana de avisos de Impuestos (plan §6.1, AC-FE-29): se monta en la barra por `headerActions`. Lee los avisos al abrir
  * el producto y otra vez al cambiar de ruta, sin sondeo. Botón con el número de no leídas (oculto en 0), panel con
- * cargando, error con Reintentar, vacío y la lista con «Ver lote», que lleva al detalle y marca el aviso como leído.
+ * cargando, error con Reintentar, vacío y la lista con «Ver lote», que lleva al detalle y marca el aviso como leído. Un aviso
+ * sin lote (RECIBOS_POR_VENCER, 1.4.0) muestra su `texto` y lleva a /alertas o, sin ese permiso, «Marcar como leído».
  * Escape o un clic fuera cierran el panel; Escape devuelve el foco al botón.
  */
 export function CampanaAvisos({ verAlertas = false }: { verAlertas?: boolean } = {}) {
@@ -142,8 +152,40 @@ export function CampanaAvisos({ verAlertas = false }: { verAlertas?: boolean } =
       <ul className="flex max-h-96 flex-col overflow-y-auto">
         {items.map((aviso) => {
           const titulo = rotular({ contexto: "tipo de aviso", codigo: aviso.tipo, respaldo: TIPOS_AVISO });
-          const mensaje = Object.prototype.hasOwnProperty.call(MENSAJES_AVISO, aviso.tipo) ? MENSAJES_AVISO[aviso.tipo] : MENSAJE_SIN_CLASIFICAR;
+          const mensaje = mensajeDe(aviso);
           const cuando = fecha(aviso.creadaEn);
+          const contexto = <span className="sr-only">{`: ${titulo}${cuando ? ` (${cuando})` : ""}`}</span>;
+          // Con lote, «Ver lote»; sin lote (RECIBOS_POR_VENCER), «Ver alertas» si puede verlas; si no, «Marcar como leído».
+          let accion: React.ReactNode = null;
+          if (aviso.liquidacionId) {
+            accion = (
+              <Link href={`/liquidaciones/${encodeURIComponent(aviso.liquidacionId)}`} onClick={() => marcarLeida(aviso)} className={BOTON_TEXTO}>
+                Ver lote
+                {contexto}
+              </Link>
+            );
+          } else if (verAlertas) {
+            accion = (
+              <Link href="/alertas" onClick={() => marcarLeida(aviso)} className={BOTON_TEXTO}>
+                Ver alertas
+                {contexto}
+              </Link>
+            );
+          } else if (!aviso.leida) {
+            accion = (
+              <button
+                type="button"
+                onClick={() => {
+                  marcarLeida(aviso);
+                  cerrarPanel();
+                }}
+                className={BOTON_TEXTO}
+              >
+                Marcar como leído
+                {contexto}
+              </button>
+            );
+          }
           return (
             <li key={aviso.id} className="flex gap-3 border-t border-[color:var(--di-divider)] px-4 py-3 first:border-t-0">
               <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${aviso.leida ? "bg-transparent" : "bg-[color:var(--di-action)]"}`} />
@@ -156,12 +198,7 @@ export function CampanaAvisos({ verAlertas = false }: { verAlertas?: boolean } =
                 <time dateTime={aviso.creadaEn} className="text-xs tabular-nums text-[color:var(--di-text-tertiary)]">
                   {cuando}
                 </time>
-                <div>
-                  <Link href={`/liquidaciones/${encodeURIComponent(aviso.liquidacionId)}`} onClick={() => marcarLeida(aviso)} className={BOTON_TEXTO}>
-                    Ver lote
-                    <span className="sr-only">{`: ${titulo}${cuando ? ` (${cuando})` : ""}`}</span>
-                  </Link>
-                </div>
+                {accion ? <div>{accion}</div> : null}
               </div>
             </li>
           );
