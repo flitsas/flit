@@ -23074,6 +23074,14 @@ components:
           description: >
             HU #12791 — adjunto `consolidado_maestro` enviado en esa radicación
             (`quipux_submissions.attachment_id`). Null si no se ha radicado.
+        motivoRechazo:
+          type: string
+          nullable: true
+          description: >
+            HU #14945 — motivo completo del rechazo (`procedure_instance_status_history.reason` de la última
+            fila a `rechazado`), en la lista y en el detalle. Solo con estado actual `rechazado` (incluye el
+            rechazo desde preasignación); null si el trámite no está rechazado o se rechazó sin motivo.
+            Aditivo; se proyecta en la misma consulta de la lista (sin N+1).
         clase:
           type: string
           nullable: true
