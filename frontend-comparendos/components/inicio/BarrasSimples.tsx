@@ -16,6 +16,8 @@ export interface FilaBarra {
   ariaLabel?: string;
   /** Texto completo cuando la etiqueta se corta a dos líneas (descripciones largas de infracciones). */
   titulo?: string;
+  /** Color de esta barra (si no, el de la lista). */
+  color?: string;
 }
 
 /**
@@ -23,8 +25,19 @@ export interface FilaBarra {
  * vehículos, infracciones) y así no carga la librería de gráficas para la gestora (HANNAH). Cada fila es texto real —se
  * lee igual con lector de pantalla— y, si tiene `href`, es un enlace con foco visible.
  */
-export function BarrasSimples({ filas, color = "var(--kit-azul)", vacio }: { filas: readonly FilaBarra[]; color?: string; vacio?: ReactNode }) {
-  const maximo = Math.max(1, ...filas.map((f) => f.valor));
+export function BarrasSimples({
+  filas,
+  color = "var(--kit-azul)",
+  vacio,
+  maximo: tope,
+}: {
+  filas: readonly FilaBarra[];
+  color?: string;
+  vacio?: ReactNode;
+  /** Escala fija (p. ej. el 100 % de una parte); sin ella, la fila más grande llena la barra. */
+  maximo?: number;
+}) {
+  const maximo = tope ?? Math.max(1, ...filas.map((f) => f.valor));
   if (filas.length === 0) return <p className="text-sm text-[color:var(--di-text-tertiary)]">{vacio ?? "Nada por mostrar."}</p>;
   return (
     <ul className="m-0 flex list-none flex-col gap-3 p-0">
@@ -39,7 +52,7 @@ export function BarrasSimples({ filas, color = "var(--kit-azul)", vacio }: { fil
             </span>
             {f.detalle && <span className="text-xs text-[color:var(--di-text-tertiary)]">{f.detalle}</span>}
             <span aria-hidden="true" className="mt-1 block h-2 overflow-hidden rounded-full bg-[var(--kit-hover)]">
-              <span className="block h-full rounded-full" style={{ width: `${Math.max(2, (f.valor / maximo) * 100)}%`, background: color }} />
+              <span className="block h-full rounded-full" style={{ width: `${Math.min(100, Math.max(2, (f.valor / maximo) * 100))}%`, background: f.color ?? color }} />
             </span>
           </>
         );
