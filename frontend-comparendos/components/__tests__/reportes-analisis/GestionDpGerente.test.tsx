@@ -220,6 +220,14 @@ describe("Derechos de petición del gerente (Epic #14971, HU #14980)", () => {
     expect(filas[1].textContent).toMatch(/—$/);
   });
 
+  it("revisión visual: la tarjeta «Tasa de éxito» usa el plural correcto", async () => {
+    ruta = "/reportes/dp";
+    respuestas["/reportes/dp"] = () => ({ ...dp, dp: { ...dp.dp, favorables: 1, desfavorables: 0 } });
+    render(<DpPage />);
+    const kpis = await screen.findByTestId("dp-kpis");
+    expect(kpis.textContent).toMatch(/1 favorable de 1 respondido ·/);
+  });
+
   it("AC2: tipologías con cantidad, valor y tasa, SIN enlace (la bandeja no filtra por fecha de radicación)", async () => {
     ruta = "/reportes/dp";
     render(<DpPage />);

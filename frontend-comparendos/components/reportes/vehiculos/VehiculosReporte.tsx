@@ -344,7 +344,7 @@ export function VehiculosReporte() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
         <PanelInicio
           titulo="Placas que más deben"
           subtitulo={v ? `Ordenadas por valor pendiente; ${n(v.total)} ${v.total === 1 ? "placa" : "placas"} con pendientes. «Ver ficha» con la placa.` : "Ordenadas por valor pendiente."}

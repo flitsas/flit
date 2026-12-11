@@ -134,6 +134,22 @@ describe("utilidades del gerente (Epic #14971, HU #14979)", () => {
     expect(hrefEnlace({ destino: "reportes", ruta: "/reportes/gestion", query: {} })).toBe("/reportes/gestion");
   });
 
+  it("revisión visual: la tendencia nunca dice «100 % menos» ni «igual» si no es exacto", async () => {
+    const { lecturaTendencia, textoCambio } = await import("@/lib/gerente");
+    expect(textoCambio(24.2)).toBe("24 %");
+    expect(textoCambio(99.5)).toBe("99,5 %");
+    expect(textoCambio(99.96)).toBe("99,9 %");
+    expect(textoCambio(100)).toBe("100 %");
+    expect(textoCambio(0.4)).toBe("0,4 %");
+    expect(textoCambio(0.04)).toBe("menos de 0,1 %");
+    const m = (periodo: string, cantidad: number) => ({ periodo, cantidad, valor: 0 });
+    // El caso de la revisión: 3 contra un promedio de 600 es 99,5 % menos, no 100 %.
+    expect(lecturaTendencia([m("2026-08", 600), m("2026-09", 600), m("2026-10", 600), m("2026-11", 3)], (p) => p, "2026-12-11")).toBe(
+      "2026-11: 3 infracciones, 99,5 % menos que el promedio de los tres meses anteriores (600).",
+    );
+    expect(lecturaTendencia([m("2026-08", 10), m("2026-09", 10), m("2026-10", 10), m("2026-11", 0)], (p) => p, "2026-12-11")).toMatch(/100 % menos/);
+  });
+
   it("el mes cerrado sale del corte min(hasta, hoy), igual que MesCerrado del backend", async () => {
     const { mesCerrado } = await import("@/lib/gerente");
     expect(mesCerrado("2026-12-11")).toBe("2026-11");

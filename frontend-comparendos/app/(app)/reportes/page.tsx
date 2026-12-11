@@ -133,6 +133,11 @@ function Contenido() {
     : lecturaTendencia(meses, (p) => etiquetaMes(p), undefined, periodo.hasta);
   // El mes en curso se sigue viendo, pero rotulado: todavía no cierra.
   const rotuloMes = (p: string) => (esMesEnCurso(p) ? `${etiquetaMes(p)} (en curso)` : etiquetaMes(p));
+  // El eje lleva el rótulo corto (el largo escondía el mes anterior); el tooltip y la tabla dicen «(en curso)».
+  const rotuloEje = (etiqueta: string) => {
+    const m = meses.find((x) => etiquetaMes(x.periodo) === etiqueta);
+    return m ? rotuloMes(m.periodo) : etiqueta;
+  };
   // Cada mes abre la bandeja con lo que ocurrió en él, pagado o no (activos=todos): la serie cuenta también lo resuelto.
   const hrefMes = (m: MesInfraccion) => hrefMesInfraccion(m.periodo, alcanceEnlace);
   const formato = (n: number) => (def.pesos ? formatoPesos(n) : n.toLocaleString("es-CO"));
@@ -279,7 +284,8 @@ function Contenido() {
                   <>
                     <BarrasApiladas
                       orientacion="vertical"
-                      filas={meses.map((m) => ({ etiqueta: rotuloMes(m.periodo), valor: m.cantidad }))}
+                      filas={meses.map((m) => ({ etiqueta: etiquetaMes(m.periodo), valor: m.cantidad }))}
+                      rotuloTooltip={rotuloEje}
                       series={[{ clave: "valor", etiqueta: "Infracciones", color: AZUL }]}
                       formatoEje={numeroCorto}
                       formato={(v) => v.toLocaleString("es-CO")}
@@ -308,7 +314,8 @@ function Contenido() {
                 {serieInfraccion.estado === "ready" ? (
                   <BarrasApiladas
                     orientacion="vertical"
-                    filas={meses.map((m) => ({ etiqueta: rotuloMes(m.periodo), valor: m.valor }))}
+                    filas={meses.map((m) => ({ etiqueta: etiquetaMes(m.periodo), valor: m.valor }))}
+                    rotuloTooltip={rotuloEje}
                     series={[{ clave: "valor", etiqueta: "Valor", color: AZUL }]}
                     formatoEje={(v) => (v === 0 ? "0" : `$${numeroCorto(v)}`)}
                     formato={formatoPesos}

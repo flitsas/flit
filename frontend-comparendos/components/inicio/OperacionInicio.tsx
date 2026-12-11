@@ -187,7 +187,8 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
       </PanelInicio>
 
       {recorte ? (
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        // Revisión visual: el calendario no se estira a lo alto de la columna de al lado.
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
           {calendarioLegal}
           {/* Epic #14971: vuelven las placas y lo evitable (los datos ya llegan aquí); el resto sigue en Reportes. */}
           <div className="flex min-w-0 flex-col gap-6">

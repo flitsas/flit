@@ -150,7 +150,7 @@ export function DpReporte() {
       {d && (
         <>
           <div className={METRICAS_GRID_CLS} data-testid="dp-kpis">
-            <TarjetaMetrica etiqueta="Tasa de éxito" cifra={formatoTasa(d.tasaExito)} pie={`${n(d.favorables)} favorables de ${n(respondidos)} respondidos · ${texto}`} />
+            <TarjetaMetrica etiqueta="Tasa de éxito" cifra={formatoTasa(d.tasaExito)} pie={`${n(d.favorables)} ${d.favorables === 1 ? "favorable" : "favorables"} de ${n(respondidos)} ${respondidos === 1 ? "respondido" : "respondidos"} · ${texto}`} />
             <TarjetaMetrica etiqueta="Ahorro" cifra={pesosCorto(d.ahorro)} title={formatoPesos(d.ahorro)} pie="Valor al radicar de los favorables del periodo" />
             <TarjetaMetrica etiqueta="Enviados" cifra={n(d.enviados)} pie={`Radicados ${texto}`} />
             <TarjetaMetrica
