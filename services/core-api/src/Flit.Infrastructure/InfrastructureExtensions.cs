@@ -373,6 +373,8 @@ public static class InfrastructureExtensions
         // Épica #14676 (HU #14994) — lectura lean del estado de los trámites de la carga masiva de documentos.
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosEstadoReader,
             CargaDocumentos.CargaDocumentosEstadoReader>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosFaltantesReader,
+            CargaDocumentos.CargaDocumentosFaltantesReader>();
 
         // Épica #13216 — HU13373: persistencia de la creación del lote (lote + ítems + auditoría en una transacción)
         // y de su purga (borrado criptográfico), reutilizada por #13379.

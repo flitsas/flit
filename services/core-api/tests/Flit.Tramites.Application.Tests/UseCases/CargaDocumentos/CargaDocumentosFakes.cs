@@ -44,3 +44,20 @@ internal sealed class EstadoReaderFalso(params TramiteEstadoLectura[] estados) :
         return Task.FromResult(r);
     }
 }
+
+/// <summary>Lector de grafo falso que cuenta sus llamadas (una lectura por lote, sin importar cuántos trámites).</summary>
+internal sealed class FaltantesReaderFalso(params Flit.Tramites.Domain.Repositories.TramiteParaFaltantes[] datos)
+    : Flit.Tramites.Domain.Repositories.ICargaDocumentosFaltantesReader
+{
+    public int Llamadas { get; private set; }
+
+    public Task<IReadOnlyList<Flit.Tramites.Domain.Repositories.TramiteParaFaltantes>> LeerAsync(
+        IReadOnlyCollection<ProcedureInstanceRef> refs, bool cruzaTenants, CancellationToken ct = default)
+    {
+        Llamadas++;
+        var ids = refs.Select(r => r.Id).ToHashSet();
+        IReadOnlyList<Flit.Tramites.Domain.Repositories.TramiteParaFaltantes> r =
+            datos.Where(d => ids.Contains(d.Instancia.Id)).ToList();
+        return Task.FromResult(r);
+    }
+}
