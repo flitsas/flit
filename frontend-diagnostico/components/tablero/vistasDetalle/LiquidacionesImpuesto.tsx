@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
-import { AYUDA_CLS, BOTON_SECUNDARIO_CLS } from "@/components/configuracion/estilos";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { AYUDA_CLS, BOTON_SECUNDARIO_CLS, ENLACE_ACCION_CLS } from "@/components/configuracion/estilos";
 import { RegionDesplazable } from "@/components/comun/RegionDesplazable";
 import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
 import {
@@ -9,12 +9,26 @@ import {
   mensajeDescargaLiquidacion,
   type VigenciaLiquidacion,
 } from "@/lib/reportes/api";
-import { fechaCorta, formatearPesos, FRASE_AL_DIA_SIN_DOCUMENTO, type ResultadoImpuestoDetalle } from "@/lib/tablero/detalle";
+import {
+  AYUDA_VALOR_POR_CONFIRMAR,
+  fechaCorta,
+  formatearPesos,
+  FRASE_AL_DIA_SIN_DOCUMENTO,
+  FRASE_VALOR_POR_CONFIRMAR,
+  procesosFiscalesDe,
+  textoMetaProcesoFiscal,
+  valorPorConfirmar,
+  type ProcesoFiscalImpuesto,
+  type ResultadoImpuestoDetalle,
+  type VigenciaImpuestoDetalle,
+} from "@/lib/tablero/detalle";
 import { iconoComo } from "@flit/ui/iconoComo";
-import { CABECERA_TABLA_CLS, CABECERA_TABLA_ESTILO, CELDA_TABLA_CLS, FILA_TABLA_CLS, Vacio } from "./comun";
+import { CABECERA_TABLA_CLS, CABECERA_TABLA_ESTILO, CELDA_TABLA_CLS, Etiqueta, FILA_TABLA_CLS, TEXTO_SECUNDARIO_CLS, Vacio } from "./comun";
 
 const ICONO_NUBE_BAJAR = iconoComo("nube-bajar");
 const TITULO_CLS = "text-sm font-semibold text-flit-primary";
+/** Procesos visibles antes de «Ver N más». */
+const PROCESOS_VISIBLES = 3;
 
 function textoDescarga(vigencia: VigenciaLiquidacion, descargando: boolean): string {
   if (vigencia === "paz-y-salvo") return descargando ? "Descargando paz y salvo…" : "Descargar paz y salvo";
@@ -82,6 +96,48 @@ function BotonLiquidacion({ diagnosticoId, vehiculoId, identificador, vigencia }
   );
 }
 
+/** Valor de la vigencia: en pesos, o «Por confirmar» con su ayuda cuando el portal no informó el monto (nunca $ 0). */
+function ValorVigencia({ vigencia }: { vigencia: VigenciaImpuestoDetalle }) {
+  if (!valorPorConfirmar(vigencia)) return <>{formatearPesos(vigencia.valor)}</>;
+  return (
+    <span className="flex flex-col gap-0.5">
+      <span className="font-semibold">{FRASE_VALOR_POR_CONFIRMAR}</span>
+      <span className={AYUDA_CLS}>{AYUDA_VALOR_POR_CONFIRMAR}</span>
+    </span>
+  );
+}
+
+/**
+ * Procesos fiscales o de cobro coactivo de una vigencia: descripción y, en tinta secundaria, «Estado · Resolución · Código»
+ * (solo lo que exista). Pasados 3, «Ver N más» despliega el resto (`aria-expanded`). Texto del portal: siempre como texto.
+ */
+function ProcesosFiscales({ anio, procesos }: { anio: number; procesos: ProcesoFiscalImpuesto[] }) {
+  const idLista = useId();
+  const [abierto, setAbierto] = useState(false);
+  const ocultos = procesos.length - PROCESOS_VISIBLES;
+  const visibles = abierto || ocultos <= 0 ? procesos : procesos.slice(0, PROCESOS_VISIBLES);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <ul id={idLista} aria-label={`Procesos fiscales de la vigencia ${anio}`} className="flex flex-col gap-1.5">
+        {visibles.map((p, i) => {
+          const meta = textoMetaProcesoFiscal(p);
+          return (
+            <li key={i} className="flex flex-col gap-0.5">
+              <span className="font-medium">{p.descripcion?.trim() || "Proceso sin descripción"}</span>
+              {meta && <span className={TEXTO_SECUNDARIO_CLS}>{meta}</span>}
+            </li>
+          );
+        })}
+      </ul>
+      {ocultos > 0 && (
+        <button type="button" aria-expanded={abierto} aria-controls={idLista} onClick={() => setAbierto((a) => !a)} className={ENLACE_ACCION_CLS}>
+          {abierto ? "Ver menos" : `Ver ${ocultos} más`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * «Liquidaciones del impuesto» (ola impuesto-fuente-real, diseno.md §5.2): tabla «Vigencias pendientes» (año, valor,
  * vencimiento y referencia de pago) y, con el permiso de descarga, «Descargar liquidación <año>» por vigencia con archivo y
@@ -123,15 +179,34 @@ export function LiquidacionesImpuesto({ diagnosticoId, vehiculoId, identificador
                 </tr>
               </thead>
               <tbody>
-                {paginacion.visibles.map((v) => (
-                  <tr key={v.anio} className={FILA_TABLA_CLS}>
-                    <td className={CELDA_TABLA_CLS}>{v.anio}</td>
-                    <td className={CELDA_TABLA_CLS}>{formatearPesos(v.valor)}</td>
-                    <td className={CELDA_TABLA_CLS}>{fechaCorta(v.fecha_vencimiento ?? null)}</td>
-                    <td className={`${CELDA_TABLA_CLS} break-all`}>{v.referencia_pago || "—"}</td>
-                    {conBotones && <td className={CELDA_TABLA_CLS}>{v.tiene_liquidacion ? boton(v.anio) : <span className={AYUDA_CLS}>Sin archivo</span>}</td>}
-                  </tr>
-                ))}
+                {paginacion.visibles.map((v) => {
+                  const procesos = procesosFiscalesDe(v);
+                  return (
+                    <Fragment key={v.anio}>
+                      <tr className={FILA_TABLA_CLS}>
+                        <td className={CELDA_TABLA_CLS}>
+                          <span className="flex flex-col items-start gap-1">
+                            {v.anio}
+                            {procesos.length > 0 && <Etiqueta tono="danger">Proceso fiscal</Etiqueta>}
+                          </span>
+                        </td>
+                        <td className={CELDA_TABLA_CLS}>
+                          <ValorVigencia vigencia={v} />
+                        </td>
+                        <td className={CELDA_TABLA_CLS}>{fechaCorta(v.fecha_vencimiento ?? null)}</td>
+                        <td className={`${CELDA_TABLA_CLS} break-all`}>{v.referencia_pago || "—"}</td>
+                        {conBotones && <td className={CELDA_TABLA_CLS}>{v.tiene_liquidacion ? boton(v.anio) : <span className={AYUDA_CLS}>Sin archivo</span>}</td>}
+                      </tr>
+                      {procesos.length > 0 && (
+                        <tr>
+                          <td colSpan={columnas.length} className={`${CELDA_TABLA_CLS} pt-0 break-words`}>
+                            <ProcesosFiscales anio={v.anio} procesos={procesos} />
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </RegionDesplazable>
