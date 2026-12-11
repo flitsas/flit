@@ -64,7 +64,8 @@ internal sealed class HttpOtUserClientScopeResolver : IOtUserClientScopeResolver
 /// <summary>Lectura compartida del alcance de un usuario en un organismo.</summary>
 internal static class OtUserClientScopeReader
 {
-    /// <returns><c>null</c> si no hay fila o el modo es <c>todos</c>; si no, las compañías asignadas.</returns>
+    /// <returns><c>null</c> si no hay fila o el modo es <c>todos</c>; lista vacía (nada visible) ante un modo no soportado
+    /// como <c>excepto_reservados</c> hasta A2; si no, las compañías asignadas.</returns>
     public static async Task<IReadOnlyList<Guid>?> ReadAsync(
         FlitDbContext db, Guid userId, Guid transitOfficeId, CancellationToken cancellationToken)
     {
@@ -75,9 +76,17 @@ internal static class OtUserClientScopeReader
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        if (scope is null || scope.Mode != OtUserClientScopeModes.Especificos)
+        if (scope is null || scope.Mode == OtUserClientScopeModes.Todos)
         {
             return null;
+        }
+
+        if (scope.Mode != OtUserClientScopeModes.Especificos)
+        {
+            // FAIL-CLOSED (HU #14962 / ADR-0099): 'excepto_reservados' (o cualquier modo que este contrato no entienda) NO es
+            // «sin restricción». Este contrato solo sabe expresar una lista permitida; hasta que A2 lo reemplace por
+            // OtClientRestriction, la lista vacía = el usuario no ve ninguna compañía. A1 no permite escribir el modo por API.
+            return [];
         }
 
         return await db.OtUserClientScopeClients

@@ -1847,6 +1847,34 @@ namespace Flit.Infrastructure.Migrations
                     b.ToTable("ot_invitation_client_scope_clients", "admin");
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtInvitationClientScopeEntity", b =>
+                {
+                    b.Property<Guid>("InvitationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("invitation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("mode");
+
+                    b.HasKey("InvitationId")
+                        .HasName("pk_ot_invitation_client_scopes");
+
+                    b.ToTable("ot_invitation_client_scopes", "admin");
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.OtRequirementsEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2031,8 +2059,8 @@ namespace Flit.Infrastructure.Migrations
                     b.Property<string>("Mode")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
                         .HasDefaultValue("todos")
                         .HasColumnName("mode");
 
