@@ -75,6 +75,12 @@ public sealed class ObligacionFiscal : IEntidadDeEmpresa
 
     public int ReabiertaVeces { get; set; }
 
+    /// <summary>
+    /// La última observación de la vigencia trae procesos fiscales (<c>fiscalProcesses</c> no vacío, CONTRATO §4.2.1). Una placa con
+    /// alguna obligación ABIERTA o NO_LIQUIDABLE así es «Cobro coactivo» en el listado de flota.
+    /// </summary>
+    public bool ConProcesoFiscal { get; set; }
+
     public DateTimeOffset ActualizadoEn { get; set; }
 }
 
@@ -153,6 +159,8 @@ internal sealed class ObligacionFiscalConfig : IEntityTypeConfiguration<Obligaci
         foreach (var monto in new[] { "ImpuestoInicial", "ImpuestoPleno", "DescuentoInicial", "TotalInicial", "Avaluo", "TotalUltimo", "DescuentoUltimo", "SancionUltima", "InteresesUltimos", "ValorPagado" })
             builder.Property(monto).HasPrecision(18, 2);
         builder.Property(x => x.ReabiertaVeces).HasDefaultValue(0).ValueGeneratedNever();
+        builder.Property(x => x.ConProcesoFiscal).HasDefaultValue(false).ValueGeneratedNever()
+            .HasComment("@pii:none La última observación de la vigencia trae procesos fiscales (fiscalProcesses no vacío).");
         builder.HasOne<PlacaCompania>().WithMany().HasForeignKey(x => x.PlacaCompaniaId)
             .HasConstraintName("fk_obligaciones_fiscales_placa").OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => new { x.TenantId, x.PlacaCompaniaId, x.Vigencia }).IsUnique().HasDatabaseName("ux_obligacion");

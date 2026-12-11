@@ -40,7 +40,8 @@ internal static class ListadoPlacas
     /// <summary>
     /// Una fila por placa de la compañía: la última ejecución (<c>u</c>, intento abierto más reciente de sus ítems), los contadores
     /// (<c>c</c>), la última ejecución EXITOSA (<c>x</c>, ítem vivo o intento cerrado) y la situación unificada. COACTIVO = alguna
-    /// obligación del libro en NO_LIQUIDABLE; manda sobre CON_DEUDA, AL_DIA y SIN_OBLIGACION, no sobre NO_APLICA.
+    /// obligación del libro abierta (ABIERTA o NO_LIQUIDABLE) cuya última observación trae procesos fiscales (contrato del webhook
+    /// §4.2.1); una NO_LIQUIDABLE sin procesos no lo es. Manda sobre CON_DEUDA, AL_DIA y SIN_OBLIGACION, no sobre NO_APLICA.
     /// </summary>
     private const string Clasificadas = """
         WITH base AS (
@@ -51,7 +52,8 @@ internal static class ListadoPlacas
                    AND u.estado IN ('ERROR', 'DATOS_INCOMPLETOS', 'DEPARTAMENTO_NO_HABILITADO', 'INCIERTO_REQUIERE_DECISION',
                                     'SIN_RESULTADO_LOTE_CERRADO')) AS ultima_fallida,
                  EXISTS (SELECT 1 FROM impuestos.obligaciones_fiscales o
-                          WHERE o.tenant_id = p.tenant_id AND o.placa_compania_id = p.id AND o.estado = 'NO_LIQUIDABLE') AS coactivo
+                          WHERE o.tenant_id = p.tenant_id AND o.placa_compania_id = p.id AND o.estado IN ('ABIERTA', 'NO_LIQUIDABLE')
+                            AND o.con_proceso_fiscal) AS coactivo
             FROM impuestos.placas_compania p
             CROSS JOIN LATERAL (
               SELECT i.id AS item_id, COALESCE(t.iniciado_en, i.creado_en, i.actualizado_en) AS iniciado_en, i.estado, i.capa_fallo,

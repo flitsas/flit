@@ -275,6 +275,45 @@ public sealed class EjecucionesPlacaTests
             .Should().Be(JsonValueKind.Null, "sin resultado guardado no se inventa texto");
     }
 
+    // ------------------------------------------------------------------ procesos fiscales (contrato del webhook §4.2.1)
+
+    [Fact]
+    public async Task Vigencia_con_procesos_fiscales_los_publica_y_activa_coactivo_por_fiscal_processes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = Guid.NewGuid();
+        var limite = new DateOnly(2027, 3, 1);
+        const string consulta = """
+            {"id":"c-1","status":"succeeded","result":{"status":"con_deuda","warnings":[],"pendingPeriods":[
+              {"period":2024,"totalToPay":300000,"fiscalProcesses":[
+                {"code":null,"description":"Cobro Coactivo - Auto de Apertura (Cobro Coactivo)","status":"EN PROCESO","resolutionNumber":"2024001234567"},
+                {"code":null,"description":"Mandamiento de pago","status":"CERRADO","resolutionNumber":null}]},
+              {"period":2025,"totalToPay":884000,"fiscalProcesses":[]}]}}
+            """;
+        await SembrarAsync(api, empresa, "VAL123", ct, new Ejecucion(Dia(5), Consulta: consulta, Departamento: "76",
+            Vigencias: [new Vigencia(2024, 300_000m, limite), new Vigencia(2025, 884_000m, limite)]));
+        await SembrarAsync(api, empresa, "SIN123", ct, new Ejecucion(Dia(5), Vigencias: [new Vigencia(2025, 884_000m, limite)]));
+
+        using var json = await EjecucionesAsync(api, empresa, "VAL123", ct);
+        using var sinResultado = await EjecucionesAsync(api, empresa, "SIN123", ct);
+
+        var vigencias = json.RootElement.GetProperty("items")[0].GetProperty("vigencias");
+        var procesos = Vigencia_(vigencias, 2024).GetProperty("procesosFiscales").EnumerateArray().ToList();
+        procesos.Should().HaveCount(2, "Valle manda la historia completa, también los cerrados");
+        procesos[0].GetProperty("codigo").ValueKind.Should().Be(JsonValueKind.Null);
+        procesos[0].GetProperty("descripcion").GetString().Should().Be("Cobro Coactivo - Auto de Apertura (Cobro Coactivo)");
+        procesos[0].GetProperty("estado").GetString().Should().Be("EN PROCESO");
+        procesos[0].GetProperty("resolucion").GetString().Should().Be("2024001234567", "las resoluciones no se redactan");
+        procesos[1].GetProperty("estado").GetString().Should().Be("CERRADO");
+        Senal(vigencias, 2024, "COACTIVO_O_EMBARGO").GetProperty("texto").GetString().Should().Be("Proceso fiscal o de cobro coactivo");
+        Vigencia_(vigencias, 2025).GetProperty("procesosFiscales").GetArrayLength().Should().Be(0);
+        Senales(vigencias, 2025).Should().NotContain("COACTIVO_O_EMBARGO");
+        Vigencia_(sinResultado.RootElement.GetProperty("items")[0].GetProperty("vigencias"), 2025).GetProperty("procesosFiscales")
+            .ValueKind.Should().Be(JsonValueKind.Array, "siempre un arreglo, también sin resultado guardado");
+    }
+
     // ------------------------------------------------------------------ ayudas
 
     private static JsonElement Vigencia_(JsonElement vigencias, int periodo) =>

@@ -124,6 +124,45 @@ public sealed class ItemDetalleTests
     }
 
     [Fact]
+    public async Task Vigencia_con_procesos_fiscales_los_publica_en_el_detalle_del_item()
+    {
+        // Contrato del webhook §4.2.1: Periodo.procesosFiscales sale del resultado del intento en curso, como en las ejecuciones.
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await M.ConApiAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, lote, item) = await SembrarAsync(api, ct);
+        var consulta = R.Consulta("c-1").Replace("\"otherCharges\":",
+            "\"fiscalProcesses\":[{\"code\":\"13\",\"description\":\"Ejecutoria de la Liquidación de Aforo\",\"status\":null,\"resolutionNumber\":null}],\"otherCharges\":",
+            StringComparison.Ordinal);
+        (await R.AplicarAsync(api, empresa, item, consulta, ct)).Should().Be(Flit.Impuestos.Api.Modulos.Resultados.Aplicacion.Aplicado);
+
+        var d = await DetalleAsync(api, empresa, lote, item, ct);
+
+        var proceso = d.GetProperty("periodos").EnumerateArray().Should().ContainSingle().Subject
+            .GetProperty("procesosFiscales").EnumerateArray().Should().ContainSingle().Subject;
+        proceso.GetProperty("codigo").GetString().Should().Be("13");
+        proceso.GetProperty("descripcion").GetString().Should().Be("Ejecutoria de la Liquidación de Aforo");
+        proceso.GetProperty("estado").ValueKind.Should().Be(JsonValueKind.Null);
+        proceso.GetProperty("resolucion").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Aviso_sin_procesos_fiscales_publica_un_arreglo_vacio()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await M.ConApiAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, lote, item) = await SembrarAsync(api, ct);
+        await R.AplicarAsync(api, empresa, item, R.Consulta("c-1"), ct);
+
+        var d = await DetalleAsync(api, empresa, lote, item, ct);
+
+        var procesos = d.GetProperty("periodos")[0].GetProperty("procesosFiscales");
+        procesos.ValueKind.Should().Be(JsonValueKind.Array, "un aviso anterior al campo es []");
+        procesos.GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
     public async Task Un_total_null_del_proveedor_sale_null_y_nunca_0()
     {
         var ct = TestContext.Current.CancellationToken;

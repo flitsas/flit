@@ -1718,6 +1718,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("cierre_regla");
 
+                    b.Property<bool>("ConProcesoFiscal")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("con_proceso_fiscal")
+                        .HasComment("@pii:none La última observación de la vigencia trae procesos fiscales (fiscalProcesses no vacío).");
+
                     b.Property<string>("DepartamentoCodigo")
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)")

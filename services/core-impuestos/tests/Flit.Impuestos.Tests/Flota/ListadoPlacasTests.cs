@@ -172,7 +172,7 @@ public sealed class ListadoPlacasTests
         filas["COB001"].GetProperty("situacionTotal").ValueKind.Should().Be(JsonValueKind.Null);
         Situacion(filas["CUR001"]).Should().Be("EN_CURSO");
         Situacion(filas["ERR001"]).Should().Be("SIN_INFORMACION");
-        Situacion(filas["COA001"]).Should().Be("COACTIVO", "una obligación NO_LIQUIDABLE manda sobre CON_DEUDA");
+        Situacion(filas["COA001"]).Should().Be("COACTIVO", "una obligación NO_LIQUIDABLE con proceso fiscal manda sobre CON_DEUDA");
         filas["COA001"].GetProperty("situacionTotal").GetDecimal().Should().Be(100m);
         Situacion(filas["LOT001"]).Should().Be("CON_DEUDA");
     }
@@ -233,7 +233,7 @@ public sealed class ListadoPlacasTests
     [Fact]
     public async Task Filtro_situacion_COACTIVO_no_suma_placas_ni_obligaciones_de_otra_compania()
     {
-        // Revisión M-6: otra compañía con las mismas placas y obligaciones NO_LIQUIDABLE no cambia la situación de las propias.
+        // Revisión M-6: otra compañía con las mismas placas y obligaciones coactivas no cambia la situación de las propias.
         var ct = TestContext.Current.CancellationToken;
         await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -248,11 +248,63 @@ public sealed class ListadoPlacasTests
         json.RootElement.GetProperty("total").GetInt32().Should().Be(1);
     }
 
+    [Fact]
+    public async Task COACTIVO_se_define_por_procesos_fiscales_de_una_obligacion_abierta_y_no_por_NO_LIQUIDABLE()
+    {
+        // Contrato del webhook §4.2.1: COACTIVO = alguna obligación ABIERTA o NO_LIQUIDABLE cuya última observación trae procesos
+        // fiscales. Una NO_LIQUIDABLE sin procesos queda CON_DEUDA; una liquidada con procesos sí es COACTIVO; una cerrada no.
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var flota = await EscenarioProcesosFiscalesAsync(api, ct);
+
+        using var todas = await PlacasAsync(api, flota.Empresa, ct, "?pageSize=100");
+        using var coactivo = await PlacasAsync(api, flota.Empresa, ct, "?situacion=COACTIVO&orden=placa");
+        using var conDeuda = await PlacasAsync(api, flota.Empresa, ct, "?situacion=CON_DEUDA&orden=placa&placa=P");
+
+        var filas = todas.RootElement.GetProperty("items").EnumerateArray().ToDictionary(f => f.GetProperty("placa").GetString()!);
+        Situacion(filas["PNL001"]).Should().Be("CON_DEUDA", "NO_LIQUIDABLE sin procesos fiscales ya no es cobro coactivo");
+        Situacion(filas["PNL002"]).Should().Be("CON_DEUDA");
+        filas["PNL001"].GetProperty("situacionTotal").ValueKind.Should().Be(JsonValueKind.Null);
+        Situacion(filas["PFA001"]).Should().Be("COACTIVO", "una vigencia liquidada (ABIERTA) con procesos fiscales sí lo es");
+        filas["PFA001"].GetProperty("situacionTotal").GetDecimal().Should().Be(300m);
+        Situacion(filas["PFN001"]).Should().Be("COACTIVO");
+        Situacion(filas["PFC001"]).Should().Be("AL_DIA", "una obligación ya cerrada con procesos no cuenta");
+        coactivo.RootElement.GetProperty("items").EnumerateArray().Select(f => f.GetProperty("placa").GetString()).Should().Equal("PFA001", "PFN001");
+        conDeuda.RootElement.GetProperty("items").EnumerateArray().Select(f => f.GetProperty("placa").GetString())
+            .Should().Equal("PFA001", "PFN001", "PNL001", "PNL002");
+    }
+
     private static string? Situacion(JsonElement fila) => fila.GetProperty("situacion").GetString();
 
     /// <summary>
+    /// Flota de procesos fiscales: LOT001 (lote, con deuda), PNL001 (con deuda sin valor y una obligación NO_LIQUIDABLE sin procesos),
+    /// PNL002 (con deuda 50 y una NO_LIQUIDABLE sin procesos),
+    /// PFA001 (con deuda 300 y una obligación ABIERTA con procesos), PFN001 (con deuda sin valor y una NO_LIQUIDABLE con procesos) y
+    /// PFC001 (paz y salvo y una obligación PAGADA que tuvo procesos).
+    /// </summary>
+    internal static async Task<EntornoFlota> EscenarioProcesosFiscalesAsync(ApiDePrueba api, CancellationToken ct)
+    {
+        var flota = await EntornoFlota.CrearAsync(api, ct, "LOT001");
+        await E.SembrarAsync(api, flota.Empresa, "PNL001", ct, new E.Ejecucion(Hoy.AddDays(-2), Total: null));
+        await E.SembrarAsync(api, flota.Empresa, "PNL002", ct, new E.Ejecucion(Hoy.AddDays(-2), Total: 50m));
+        await E.SembrarAsync(api, flota.Empresa, "PFA001", ct, new E.Ejecucion(Hoy.AddDays(-2), Total: 300m));
+        await E.SembrarAsync(api, flota.Empresa, "PFN001", ct, new E.Ejecucion(Hoy.AddDays(-2), Total: null));
+        await E.SembrarAsync(api, flota.Empresa, "PFC001", ct, new E.Ejecucion(Hoy.AddDays(-2), Resultado: "paz_y_salvo", Total: 0m));
+        await using var db = flota.Contexto();
+        var placas = await db.Set<PlacaCompania>().ToDictionaryAsync(p => p.Placa, p => p.Id, ct);
+        db.Add(Obligacion(flota.Empresa, placas["PNL001"], conProceso: false));
+        db.Add(Obligacion(flota.Empresa, placas["PNL002"], conProceso: false));
+        db.Add(Obligacion(flota.Empresa, placas["PFA001"], EstadosObligacion.Abierta));
+        db.Add(Obligacion(flota.Empresa, placas["PFN001"]));
+        db.Add(Obligacion(flota.Empresa, placas["PFC001"], EstadosObligacion.Pagada));
+        await db.SaveChangesAsync(ct);
+        return flota;
+    }
+
+    /// <summary>
     /// Otra compañía con DEU001 y COA001 (las mismas placas del escenario) y AJE001, ejecuciones con deuda y una obligación
-    /// NO_LIQUIDABLE por placa: nada de eso debe verse en la compañía del escenario.
+    /// NO_LIQUIDABLE con procesos fiscales por placa: nada de eso debe verse en la compañía del escenario.
     /// </summary>
     internal static async Task<EntornoFlota> AjenaConCoactivoAsync(ApiDePrueba api, CancellationToken ct)
     {
@@ -261,12 +313,13 @@ public sealed class ListadoPlacasTests
         await E.SembrarAsync(api, ajena.Empresa, "AJE001", ct, new E.Ejecucion(Hoy.AddDays(-1), Total: 9_000m));
         await using var db = ajena.Contexto();
         foreach (var placa in await db.Set<PlacaCompania>().ToListAsync(ct))
-            db.Add(ObligacionNoLiquidable(ajena.Empresa, placa.Id));
+            db.Add(Obligacion(ajena.Empresa, placa.Id));
         await db.SaveChangesAsync(ct);
         return ajena;
     }
 
-    private static ObligacionFiscal ObligacionNoLiquidable(Guid empresa, Guid placaCompaniaId)
+    /// <summary>Obligación 2024 de la placa; por defecto NO_LIQUIDABLE con procesos fiscales (cobro coactivo).</summary>
+    private static ObligacionFiscal Obligacion(Guid empresa, Guid placaCompaniaId, string estado = EstadosObligacion.NoLiquidable, bool conProceso = true)
     {
         var ahora = DateTimeOffset.UtcNow;
         return new ObligacionFiscal
@@ -275,7 +328,8 @@ public sealed class ListadoPlacasTests
             PlacaCompaniaId = placaCompaniaId,
             Vigencia = 2024,
             DepartamentoCodigo = "05",
-            Estado = EstadosObligacion.NoLiquidable,
+            Estado = estado,
+            ConProcesoFiscal = conProceso,
             PrimerIntentoId = Guid.NewGuid(),
             PrimeraObservacion = ahora,
             UltimoIntentoDeudaId = Guid.NewGuid(),
@@ -287,7 +341,7 @@ public sealed class ListadoPlacasTests
     /// <summary>
     /// Flota con una placa por situación: LOT001 (lote, con deuda, sin departamento), DEU001 (exitosa con deuda y luego ERROR),
     /// DEU002 (con deuda sin valor), PAZ001, SIN001, COB001 (departamento 25 no habilitado), CUR001 (ENVIADO), ERR001, COA001
-    /// (con deuda y una obligación NO_LIQUIDABLE) y PUB001 (NO_APLICA).
+    /// (con deuda y una obligación NO_LIQUIDABLE con procesos fiscales) y PUB001 (NO_APLICA).
     /// </summary>
     internal static async Task<EntornoFlota> EscenarioSituacionesAsync(ApiDePrueba api, CancellationToken ct)
     {
@@ -306,7 +360,7 @@ public sealed class ListadoPlacasTests
         await E.SembrarAsync(api, flota.Empresa, "PUB001", ct, new E.Ejecucion(Hoy.AddDays(-2), Estado: EstadoItem.NoAplica, Resultado: null, Total: null));
         await using var db = flota.Contexto();
         var coa = await db.Set<PlacaCompania>().SingleAsync(p => p.Placa == "COA001", ct);
-        db.Add(ObligacionNoLiquidable(flota.Empresa, coa.Id));
+        db.Add(Obligacion(flota.Empresa, coa.Id));
         await db.SaveChangesAsync(ct);
         return flota;
     }
