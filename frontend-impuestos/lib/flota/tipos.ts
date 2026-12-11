@@ -199,6 +199,19 @@ export interface PagoEntrada {
   referencia?: string | null;
 }
 
+/** Fila del historial de pagos (PagoObligacion adaptado, D21). `origen`: PORTAL, MANUAL o IMPORTACION. */
+export interface PagoHistorial {
+  id: string;
+  /** Fecha de calendario aaaa-mm-dd. */
+  fecha: string;
+  monto: number | null;
+  referencia: string | null;
+  origen: string;
+  registradoPor: string | null;
+  registradoEn: string | null;
+  anulado: boolean;
+}
+
 /** AnalisisImportacionPagos 1.4.0; el motivo ya viene en texto. Confirmar vuelve a enviar el mismo archivo. */
 export interface VistaPreviaPagos {
   validas: Array<{ fila: number; placa: string; vigencia: number; fecha: string; monto: number }>;

@@ -24,6 +24,7 @@ import type {
   Pagina,
   PaginaEjecuciones,
   PagoEntrada,
+  PagoHistorial,
   PlacaFlota,
   ProyeccionGerencial,
   ReprocesoRespuesta,
@@ -50,6 +51,7 @@ export const RUTAS_FLOTA = {
   contacto: (c: string) => `/configuracion/contactos/${id(c)}`,
   cobertura: "/configuracion/contactos/cobertura",
   pagosObligacion: (o: string) => `/gerencial/obligaciones/${id(o)}/pagos`,
+  anularPago: (p: string) => `/gerencial/pagos/${id(p)}/anular`,
   plantillaPagos: "/gerencial/pagos/plantilla",
   analizarPagos: "/gerencial/pagos/importacion/analizar",
   importarPagos: "/gerencial/pagos/importacion",
@@ -318,12 +320,48 @@ export const eliminarContacto = (c: string, empresa: string | null) => apiFetch<
 export const registrarPago = (obligacionId: string, entrada: PagoEntrada, empresa: string | null) =>
   apiFetch<unknown>(RUTAS_FLOTA.pagosObligacion(obligacionId), { method: "POST", body: entrada, empresa });
 
-/** x-flit-literales.errores de POST /gerencial/obligaciones/{obligacionId}/pagos (404 y 422, contrato 1.4.0). */
+/**
+ * x-flit-literales.errores de los pagos de una obligación (contrato 1.4.0): registrar (404 y 422), historial (404) y
+ * anular (404 y 409).
+ */
 export const ERRORES_PAGOS: Readonly<Record<string, string>> = {
   OBLIGACION_NO_ENCONTRADA: "La vigencia no existe en el libro.",
   PAGO_MONTO_INVALIDO: "El monto del pago no es válido.",
   PAGO_FECHA_INVALIDA: "La fecha del pago no es válida.",
+  PAGO_NO_ANULABLE: "Este pago no se puede anular.",
+  PAGO_NO_ENCONTRADO: "El pago no existe.",
 };
+
+/**
+ * PagoObligacion[] (D21) → una fila por pago, en el orden del servidor (más reciente primero). Las filas de origen
+ * ANULACION no se pintan: marcan como anulado el pago que nombran en `anulaId`. También vale el `anulado` del servidor.
+ */
+export function adaptarHistorialPagos(v: unknown): PagoHistorial[] {
+  const filas = lista(v).map(obj);
+  const anulados = new Set(filas.filter((f) => f.origen === "ANULACION" && typeof f.anulaId === "string").map((f) => f.anulaId as string));
+  return filas
+    .filter((f) => f.origen !== "ANULACION")
+    .map((f) => {
+      const pagoId = String(f.id ?? "");
+      return {
+        id: pagoId,
+        fecha: String(f.fecha ?? ""),
+        monto: num(f.monto),
+        referencia: txt(f.referencia),
+        origen: String(f.origen ?? ""),
+        registradoPor: txt(f.registradoPor),
+        registradoEn: txt(f.registradoEn),
+        anulado: f.anulado === true || anulados.has(pagoId),
+      };
+    });
+}
+
+/** GET /gerencial/obligaciones/{obligacionId}/pagos (D21): historial de pagos de la vigencia. */
+export const listarPagosObligacion = async (obligacionId: string, empresa: string | null, signal?: AbortSignal) =>
+  adaptarHistorialPagos(await apiFetch<unknown>(RUTAS_FLOTA.pagosObligacion(obligacionId), { empresa, signal }));
+
+/** POST /gerencial/pagos/{pagoId}/anular, sin cuerpo (E8). 409 PAGO_NO_ANULABLE si es del portal o ya está anulado. */
+export const anularPago = (pagoId: string, empresa: string | null) => apiFetch<unknown>(RUTAS_FLOTA.anularPago(pagoId), { method: "POST", empresa });
 
 /** x-flit-etiquetas del motivo de una fila rechazada en la importación de pagos (contrato 1.4.0). */
 export const MOTIVOS_FILA_PAGO: Readonly<Record<string, string>> = {
