@@ -238,7 +238,11 @@ public sealed partial class AplicadorResultado(
                 Libro.ProyectorAtributosFlota.DesdeResultado(placa, r, ahora);
         }
 
-        RegistrarEnIntento(await IntentoAbiertoAsync(item, ct).ConfigureAwait(false), item, r, ahora);
+        var intento = await IntentoAbiertoAsync(item, ct).ConfigureAwait(false);
+        RegistrarEnIntento(intento, item, r, ahora);
+        // E3: el libro mayor se proyecta en la misma transacción (un failed no toca obligaciones).
+        if (Libro.ProyectorLibro.Observacion(item, intento, r, ahora) is { } observacion)
+            await Libro.ProyectorLibro.ProyectarAsync(db, observacion, ct).ConfigureAwait(false);
         return Aplicacion.Aplicado;
     }
 

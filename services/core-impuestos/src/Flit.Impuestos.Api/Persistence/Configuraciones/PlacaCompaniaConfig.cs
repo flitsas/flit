@@ -48,6 +48,14 @@ public sealed class PlacaCompania : IEntidadDeEmpresa
 
     /// <summary>False a mano o con <c>sin_obligacion: cancelado_o_trasladado</c>; no cuenta en la cobertura de flota.</summary>
     public bool Activa { get; set; } = true;
+
+    // Marca del libro mayor (E3, M7): la última ejecución proyectada, para no retroceder con un aviso viejo o un attempt menor.
+
+    public Guid? LibroIntentoId { get; set; }
+
+    public int? LibroAttempt { get; set; }
+
+    public DateTimeOffset? LibroObservadoEn { get; set; }
 }
 
 internal sealed class PlacaCompaniaConfig : IEntityTypeConfiguration<PlacaCompania>
