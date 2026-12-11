@@ -1100,7 +1100,7 @@ export function PlacaPreasignadaSection({
             {['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
               <option key={d} value={d}>
                 {/* D4 — en motos el dígito es el primer número de la placa. */}
-                {digitoPrimerNumero ? `Primer número ${d}` : `Termina en ${d}`}
+                {digitoPrimerNumero ? `Inicia en ${d}` : `Termina en ${d}`}
               </option>
             ))}
           </select>

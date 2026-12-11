@@ -172,7 +172,15 @@ public static class ApiSecurityExtensions
             .AddPolicy(ExternalClientAuthorization.AttachmentsWritePolicy, policy => policy
                 .AddAuthenticationSchemes(ExternalClientAuthorization.Scheme)
                 .RequireAuthenticatedUser()
-                .RequireClaim(ExternalClientAuthorization.ScopeClaim, ExternalScopes.AttachmentsWrite));
+                .RequireClaim(ExternalClientAuthorization.ScopeClaim, ExternalScopes.AttachmentsWrite))
+            // Épica #14780 — consultas de IRUC por API: el pase debe traer el alcance de IRUC y la compañía.
+            .AddPolicy(ExternalClientAuthorization.IrucConsultasPolicy, policy => policy
+                .AddAuthenticationSchemes(ExternalClientAuthorization.Scheme)
+                .RequireAuthenticatedUser()
+                .RequireClaim(ExternalClientAuthorization.ScopeClaim, ExternalScopes.IrucConsultas)
+                .RequireClaim(ExternalClientAuthorization.CompanyIdClaim))
+            // Épica #14780 — gestión de clientes de API de IRUC: solo svc-iruc con su scope (core-iruc ya validó al Super Admin).
+            .AddPolicy(IrucIntegracionesServicioAuthorization.Policy, IrucIntegracionesServicioAuthorization.Configure);
 
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, SuperAdminForbiddenResultHandler>();
 
