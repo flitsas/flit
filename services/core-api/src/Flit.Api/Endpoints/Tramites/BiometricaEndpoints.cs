@@ -611,13 +611,19 @@ internal static class BiometricaEndpoints
         group.MapPost("/biometric-validations/{id:guid}/resend", async (
             Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            HttpContext http,
             ReenviarPrevalidacionHandler handler,
             CancellationToken ct) =>
         {
             if (tenantId is null || tenantId == Guid.Empty)
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
 
-            var (result, error, _) = await handler.HandleAsync(tenantId.Value, id, ct);
+            // HU #14937 — el usuario de la sesión queda en la bitácora (Detail usuario=<guid>) como autor del reenvío.
+            var rawUser = http.User.FindFirst("sub")?.Value
+                ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            Guid? userId = Guid.TryParse(rawUser, out var parsedUser) ? parsedUser : null;
+
+            var (result, error, _) = await handler.HandleAsync(tenantId.Value, id, userId, ct);
             return error switch
             {
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Prevalidación no encontrada."),

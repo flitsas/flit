@@ -39,6 +39,7 @@ internal static class IntentosItemPdf
         ["ERROR"] = "Con error",
         ["SIN_RESULTADO_LOTE_CERRADO"] = "Sin resultado (lote cerrado)",
         ["NO_APLICA"] = "No aplica (servicio público)",
+        ["OMITIDA"] = "Ya liquidada hoy",
     };
 
     private const string MasTarde = "Puedes relanzar la placa más tarde.";

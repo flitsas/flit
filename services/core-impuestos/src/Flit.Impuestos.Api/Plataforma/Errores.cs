@@ -46,6 +46,9 @@ public sealed class ReglaException : Exception
     /// <summary>Tope de la regla (<c>LIMITE_SUPERADO</c>, <c>TOPE_SUPERA_CONTRACTUAL</c>, <c>TOPE_EXPORTACION</c>); null si no aplica.</summary>
     public int? Tope { get; init; }
 
+    /// <summary>Departamentos en conflicto (<c>DEPARTAMENTO_YA_CONFIGURADO</c>, HU #14959 D2); null si no aplica.</summary>
+    public IReadOnlyList<string>? Departamentos { get; init; }
+
     /// <summary>Segundos de <c>Retry-After</c>; null si no aplica.</summary>
     public int? RetryAfterSegundos { get; init; }
 
@@ -116,6 +119,8 @@ internal sealed class ManejadorReglas : IExceptionHandler
             cuerpo["campo"] = regla.Campo;
         if (regla.Tope is { } tope)
             cuerpo["tope"] = tope;
+        if (regla.Departamentos is { } departamentos)
+            cuerpo["departamentos"] = departamentos;
         await httpContext.Response.WriteAsJsonAsync(cuerpo, cancellationToken).ConfigureAwait(false);
         return true;
     }

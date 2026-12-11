@@ -28,7 +28,16 @@ public sealed record IdentityAuditEventDto(
     // Se resuelve al leer (la auditoría no guarda PII); null para cualquier otro caller.
     ReviewerInfo? Revisor = null,
     // Solo uso interno (resolver al revisor): nunca se serializa.
-    [property: JsonIgnore] Guid? RevisorId = null);
+    [property: JsonIgnore] Guid? RevisorId = null,
+    // HU #14937 (Feature #14936) — resultado normalizado del evento para la línea de tiempo: aprobado | rechazado |
+    // intento_rechazado | nueva_validacion | null. Se calcula al leer a partir de la etapa/desenlace (ver IdentityAuditResultado).
+    string? Resultado = null,
+    // HU #14937 — nombre de quien envió/reenvió (o resolvió el flujo manual): SOLO Super Admin; null para el resto y sin usuario registrado.
+    string? Autor = null,
+    // HU #14938 — qué hacer tras un rechazo (resultado rechazado/intento_rechazado): del catálogo para motivos manuales, genérica para el resto.
+    string? AccionSugerida = null,
+    // Solo uso interno: guid de quien envió/reenvió/resolvió; nunca se serializa.
+    [property: JsonIgnore] Guid? AutorId = null);
 
 /// <summary>Completa <see cref="IdentityAuditEventDto.Revisor"/> para el Super Admin resolviendo el usuario al leer.</summary>
 public static class IdentityAuditRevisor
@@ -37,17 +46,25 @@ public static class IdentityAuditRevisor
 
     /// <summary>
     /// Extrae el guid de <c>usuario=&lt;guid&gt;</c> del Detail de un evento manual_activado (quien activó el flujo manual) o
-    /// manual_aprobado/manual_rechazado (quien lo resolvió).
+    /// manual_aprobado/manual_rechazado (quien lo resolvió),
+    /// o de un send/resend (HU #14937: quién envió o reenvió el enlace).
     /// </summary>
     public static Guid? ExtraerUsuario(string stage, string? detail)
     {
         if (stage is not (IdentityValidationAuditStages.ManualActivado
             or IdentityValidationAuditStages.ManualAprobado
-            or IdentityValidationAuditStages.ManualRechazado))
+            or IdentityValidationAuditStages.ManualRechazado
+            or IdentityValidationAuditStages.Send
+            or IdentityValidationAuditStages.Resend))
             return null;
         var m = detail is null ? null : UsuarioEnDetalle.Match(detail);
         return m is { Success: true } && Guid.TryParse(m.Groups[1].Value, out var id) ? id : null;
     }
+
+    private static bool EsEventoManual(string stage) =>
+        stage is IdentityValidationAuditStages.ManualActivado
+            or IdentityValidationAuditStages.ManualAprobado
+            or IdentityValidationAuditStages.ManualRechazado;
 
     /// <summary>
     /// Rellena <c>Revisor</c> en los eventos manual_activado/manual_aprobado/manual_rechazado. El llamador DEBE haber verificado que es Super Admin.
@@ -55,37 +72,218 @@ public static class IdentityAuditRevisor
     public static async Task<IdentityAuditResponse> AplicarAsync(
         IdentityAuditResponse response, IReviewerDirectory directory, CancellationToken ct = default)
     {
-        var ids = response.Events.Where(e => e.RevisorId is not null).Select(e => e.RevisorId!.Value).Distinct().ToList();
+        var ids = response.Events.Where(e => e.AutorId is not null).Select(e => e.AutorId!.Value).Distinct().ToList();
         if (ids.Count == 0)
             return response;
 
         var map = await directory.ResolveAsync(ids, ct).ConfigureAwait(false);
         var events = response.Events
-            .Select(e => e.RevisorId is { } id
-                ? e with { Revisor = map.TryGetValue(id, out var info) ? info : new ReviewerInfo(null, null, null) }
-                : e)
+            .Select(e =>
+            {
+                if (e.AutorId is not { } id)
+                    return e;
+                var info = map.TryGetValue(id, out var found) ? found : new ReviewerInfo(null, null, null);
+                // Revisor (nombre, correo, rol) sigue siendo solo de los eventos manuales; Autor (nombre) aplica también a send/resend.
+                return e with
+                {
+                    Revisor = EsEventoManual(e.Stage) ? info : e.Revisor,
+                    Autor = string.IsNullOrWhiteSpace(info.Name) ? null : info.Name,
+                };
+            })
             .ToList();
         return response with { Events = events };
     }
 }
 
+/// <summary>Valores de <see cref="IdentityAuditEventDto.Resultado"/> (HU #14937).</summary>
+public static class IdentityAuditResultado
+{
+    public const string Aprobado = "aprobado";
+    public const string Rechazado = "rechazado";
+    public const string IntentoRechazado = "intento_rechazado";
+    public const string NuevaValidacion = "nueva_validacion";
+}
+
 internal static class IdentityAuditEventMapper
 {
-    private static readonly Regex MotivoEnDetalle = new(@"motivo=([^;]+)", RegexOptions.Compiled);
+    private static readonly Regex MotivoEnDetalle = new("motivo=([^;\"]+)", RegexOptions.Compiled);
+    private static readonly Regex ConteoEnDetalle = new(@"conteo=(\d+)/(\d+)", RegexOptions.Compiled);
 
-    public static IdentityAuditEventDto ToDto(IdentityValidationAuditEvent e) => new(
-        e.OccurredAt, e.Stage, e.Outcome, e.HttpStatus,
-        e.SignaturePresent, e.SecretPresent, e.DecryptOk,
-        e.ProviderStatus, e.ErrorType, e.Message,
-        RejectionReasonLabel: RechazoManualLabel(e),
-        RevisorId: IdentityAuditRevisor.ExtraerUsuario(e.Stage, e.Detail));
+    /// <summary>Estado del proveedor del aviso de reapertura (Kyverum <c>validation.reopened</c>).</summary>
+    internal const string EventoReabierta = "validation.reopened";
 
-    private static string? RechazoManualLabel(IdentityValidationAuditEvent e)
+    /// <summary>
+    /// Mapea la bitácora completa (orden cronológico): calcula <c>resultado</c>, motivo y acción sugerida por evento y
+    /// deja UN solo resultado por ronda (HU #14937: un webhook_applied/reconcile repetido no duplica el hito).
+    /// </summary>
+    public static List<IdentityAuditEventDto> ToDtos(IReadOnlyList<IdentityValidationAuditEvent> events)
     {
-        if (!string.Equals(e.Stage, IdentityValidationAuditStages.ManualRechazado, StringComparison.Ordinal))
-            return null;
-        var match = e.Detail is null ? null : MotivoEnDetalle.Match(e.Detail);
-        return match is { Success: true } ? ManualRejectionReasons.LabelFor(match.Groups[1].Value.Trim()) : null;
+        var resultados = events.Select(Resultado).ToArray();
+        var ronda = 0;
+        var rondas = new int[events.Count];
+        for (var i = 0; i < events.Count; i++)
+        {
+            // ronda_reemitida abre ronda (enlace nuevo); el resend automático que la sigue es la misma ronda, no otra.
+            var sigueAReemision = events[i].Stage == IdentityValidationAuditStages.Resend
+                && i > 0 && events[i - 1].Stage == IdentityValidationAuditStages.RoundReissued;
+            if (AbreRonda(events[i], resultados[i]) && !sigueAReemision)
+                ronda++;
+            rondas[i] = ronda;
+        }
+
+        // ronda_rechazada (Kyverum cierra la ronda en rechazo final): es el rechazo terminal de esa ronda, salvo que otro
+        // evento de la misma ronda (webhook_applied, revisión manual) ya lo narre; entonces queda como fila sin resultado.
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (events[i].Stage != IdentityValidationAuditStages.RoundRejected)
+                continue;
+            var yaNarrado = Enumerable.Range(0, events.Count).Any(j =>
+                j != i && rondas[j] == rondas[i] && resultados[j] == IdentityAuditResultado.Rechazado);
+            resultados[i] = yaNarrado ? null : IdentityAuditResultado.Rechazado;
+        }
+
+        var vistos = new HashSet<(int Ronda, string Resultado)>();
+        var salida = new List<IdentityAuditEventDto>(events.Count);
+        for (var i = 0; i < events.Count; i++)
+        {
+            var e = events[i];
+            var resultado = resultados[i];
+            if (resultado is IdentityAuditResultado.Aprobado or IdentityAuditResultado.Rechazado
+                && !vistos.Add((rondas[i], resultado)))
+                continue;
+            // Un reconcile que ya aplicó el mismo veredicto de la ronda repite el hito: se deja el del webhook/revisión.
+            if (resultado is null && EsReconcileConVeredicto(e, out var veredicto)
+                && Enumerable.Range(0, events.Count).Any(j => j != i && rondas[j] == rondas[i] && resultados[j] == veredicto))
+                continue;
+
+            var motivo = Motivo(events, i, resultado);
+            salida.Add(ToDto(e, resultado, motivo));
+        }
+        return salida;
+    }
+
+    /// <summary>Mapeo individual (sin deduplicar): útil para pruebas y para quien solo tiene un evento.</summary>
+    public static IdentityAuditEventDto ToDto(IdentityValidationAuditEvent e) => ToDto(e, Resultado(e), Motivo([e], 0, Resultado(e)));
+
+    private static IdentityAuditEventDto ToDto(IdentityValidationAuditEvent e, string? resultado, (string? Label, string? Code) motivo)
+    {
+        var rechazo = resultado is IdentityAuditResultado.Rechazado or IdentityAuditResultado.IntentoRechazado;
+        var usuario = IdentityAuditRevisor.ExtraerUsuario(e.Stage, e.Detail);
+        return new IdentityAuditEventDto(
+            e.OccurredAt, e.Stage, e.Outcome, e.HttpStatus,
+            e.SignaturePresent, e.SecretPresent, e.DecryptOk,
+            e.ProviderStatus, e.ErrorType, e.Message,
+            RejectionReasonLabel: rechazo ? motivo.Label : null,
+            RevisorId: usuario is not null && e.Stage.StartsWith("manual", StringComparison.Ordinal) ? usuario : null,
+            Resultado: resultado,
+            AccionSugerida: rechazo
+                ? (ManualRejectionReasons.ActionFor(motivo.Code) ?? ManualRejectionReasons.AccionGenerica)
+                : null,
+            AutorId: usuario);
+    }
+
+    /// <summary>Regla de resultado por evento (contrato del Feature #14936).</summary>
+    internal static string? Resultado(IdentityValidationAuditEvent e)
+    {
+        switch (e.Stage)
+        {
+            case IdentityValidationAuditStages.ManualAprobado:
+                return IdentityAuditResultado.Aprobado;
+            case IdentityValidationAuditStages.ManualRechazado:
+            case IdentityValidationAuditStages.RoundRejected:
+                return IdentityAuditResultado.Rechazado;
+            case IdentityValidationAuditStages.WebhookApplied:
+                if (string.Equals(e.ProviderStatus, EventoReabierta, StringComparison.Ordinal))
+                    return IdentityAuditResultado.NuevaValidacion;
+                if (string.Equals(e.Outcome, IdentityValidationAuditOutcomes.Approved, StringComparison.Ordinal))
+                    return IdentityAuditResultado.Aprobado;
+                return string.Equals(e.Outcome, IdentityValidationAuditOutcomes.Rejected, StringComparison.Ordinal)
+                    ? IdentityAuditResultado.Rechazado
+                    : null;
+            case IdentityValidationAuditStages.WebhookReceived
+                when string.Equals(e.Outcome, IdentityValidationAuditOutcomes.Pending, StringComparison.Ordinal):
+                // Intento rechazado CON intentos disponibles: el conteo n/max trae n < max (al llegar a max el rechazo
+                // terminal es el webhook_applied siguiente).
+                var m = e.Detail is null ? null : ConteoEnDetalle.Match(e.Detail);
+                return m is { Success: true }
+                    && int.TryParse(m.Groups[1].Value, out var n) && int.TryParse(m.Groups[2].Value, out var max) && n < max
+                        ? IdentityAuditResultado.IntentoRechazado
+                        : null;
+            default:
+                return null;
+        }
+    }
+
+    private static bool AbreRonda(IdentityValidationAuditEvent e, string? resultado) =>
+        resultado == IdentityAuditResultado.NuevaValidacion
+        || e.Stage is IdentityValidationAuditStages.Send or IdentityValidationAuditStages.Resend
+            or IdentityValidationAuditStages.ManualActivado or IdentityValidationAuditStages.ManualEnlaceRegenerado
+            or IdentityValidationAuditStages.ManualCapturaRecibida or IdentityValidationAuditStages.RoundReissued;
+
+    private static bool EsReconcileConVeredicto(IdentityValidationAuditEvent e, out string veredicto)
+    {
+        veredicto = string.Empty;
+        if (e.Stage != IdentityValidationAuditStages.Reconcile)
+            return false;
+        if (string.Equals(e.Outcome, IdentityValidationAuditOutcomes.Approved, StringComparison.Ordinal))
+            veredicto = IdentityAuditResultado.Aprobado;
+        else if (string.Equals(e.Outcome, IdentityValidationAuditOutcomes.Rejected, StringComparison.Ordinal))
+            veredicto = IdentityAuditResultado.Rechazado;
+        else
+            return false;
+        return true;
+    }
+
+    /// <summary>
+    /// Motivo del rechazo: manual = etiqueta del catálogo (el código sale en <c>Code</c>); Kyverum = texto del motivo guardado en
+    /// el Detail (<c>motivo=</c>) del propio evento o, para un intento, del reconcile que lo enriqueció justo después.
+    /// </summary>
+    private static (string? Label, string? Code) Motivo(
+        IReadOnlyList<IdentityValidationAuditEvent> events, int i, string? resultado)
+    {
+        if (resultado is not (IdentityAuditResultado.Rechazado or IdentityAuditResultado.IntentoRechazado))
+            return (null, null);
+
+        var e = events[i];
+        if (e.Stage == IdentityValidationAuditStages.ManualRechazado)
+        {
+            var code = MotivoDe(e.Detail);
+            return (ManualRejectionReasons.LabelFor(code), code);
+        }
+
+        var texto = MotivoDe(e.Detail);
+        if (texto is null && e.Stage == IdentityValidationAuditStages.RoundRejected)
+        {
+            // El motivo de Kyverum quedó en el último evento de la ronda que lo trae (webhook o reconcile previo).
+            for (var j = i - 1; j >= 0; j--)
+            {
+                if (events[j].Stage is IdentityValidationAuditStages.Send or IdentityValidationAuditStages.Resend
+                    or IdentityValidationAuditStages.RoundReissued)
+                    break;
+                texto = MotivoDe(events[j].Detail);
+                if (texto is not null)
+                    break;
+            }
+        }
+        if (texto is null && resultado == IdentityAuditResultado.IntentoRechazado)
+        {
+            for (var j = i + 1; j < events.Count; j++)
+            {
+                if (events[j].Stage != IdentityValidationAuditStages.Reconcile)
+                    break;
+                texto = MotivoDe(events[j].Detail);
+                if (texto is not null)
+                    break;
+            }
+        }
+        return (texto, null);
+    }
+
+    private static string? MotivoDe(string? detail)
+    {
+        var match = detail is null ? null : MotivoEnDetalle.Match(detail);
+        var v = match is { Success: true } ? match.Groups[1].Value.Trim() : null;
+        return string.IsNullOrEmpty(v) ? null : v;
     }
 }
 
@@ -122,7 +320,7 @@ public sealed class GetIdentityAuditHandler(IProcedureInstanceRepository repo)
         var referenciada = v.ProcedureInstanceId != instanceId;
 
         var events = await repo.ListIdentityAuditByValidationAsync(validationId, ct);
-        var dtos = events.Select(IdentityAuditEventMapper.ToDto).ToList();
+        var dtos = IdentityAuditEventMapper.ToDtos(events);
 
         return (new IdentityAuditResponse(validationId, dtos, referenciada), null);
     }

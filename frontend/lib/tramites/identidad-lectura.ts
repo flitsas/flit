@@ -46,6 +46,40 @@ export interface HitoIdentidad {
   activadoPor?: string | null;
   /** Primer envío del enlace de una captura (`send` / `manual_activado`): abre un intento nuevo en la línea de tiempo. */
   inicioCiclo?: boolean;
+  /** Épica #14913 — «20 minutos después del envío anterior»: se mide contra el envío inmediatamente anterior. */
+  despuesDe?: string | null;
+  /** Nota de acción bajo el motivo («Acción: …» / «Se puede enviar un enlace nuevo.»). */
+  accion?: string | null;
+  /** «Reenviado por {autor}»: solo si el backend manda el autor (Super Admin FLIT); nunca se inventa. */
+  reenviadoPor?: string | null;
+  /** El detalle es el motivo de un rechazo: se destaca. */
+  destacado?: boolean;
+}
+
+export type ResultadoIdentidad = NonNullable<IdentityAuditEvent['resultado']>;
+
+/** Envíos del enlace: el tiempo de cada respuesta se mide contra el inmediatamente anterior. */
+/** Etapas que solo existen para narrar un resultado: con `resultado: null` explícito no hay nada que contar. */
+const ETAPAS_RESULTADO = new Set(['webhook_applied', 'reconcile', 'manual_aprobado', 'manual_rechazado']);
+
+const ETAPAS_ENVIO = new Set(['send', 'resend', 'manual_activado', 'manual_enlace_regenerado', 'ronda_reemitida']);
+
+/**
+ * Qué significa un evento. Usa `resultado` del backend; solo si el campo NO viene (respuesta de una API
+ * anterior a la HU #14937) lo deriva de stage/outcome/providerStatus. Un `null` explícito es una decisión
+ * del backend (repetido de la ronda, pendiente que no es intento rechazado, outcome sin resultado) y no se
+ * vuelve a derivar. `null` = no cuenta nada para el gestor.
+ */
+export function resultadoDeEvento(e: IdentityAuditEvent): ResultadoIdentidad | null {
+  if (e.resultado !== undefined) return e.resultado;
+  if (e.stage === 'manual_aprobado') return 'aprobado';
+  if (e.stage === 'manual_rechazado') return 'rechazado';
+  if (e.providerStatus === 'validation.reopened') return 'nueva_validacion';
+  if (e.stage === 'webhook_received') return e.outcome === 'pendiente' ? 'intento_rechazado' : null;
+  if (e.stage === 'webhook_applied' || e.stage === 'reconcile') {
+    return OUTCOMES_CORRECTOS.has(e.outcome) ? 'aprobado' : 'rechazado';
+  }
+  return null;
 }
 
 /**
@@ -108,7 +142,11 @@ export function primerNombre(nombre: string | null | undefined): string {
  * soporte; con el motivo y la salida, el gestor resuelve solo. El motivo lo trae el backend ya
  * saneado (`rejectionReason`), así que no hay que inventarlo ni exponer el resultado crudo.</p>
  */
-export function estadoDeIdentidad(v: BiometricValidation, ahora: Date = new Date()): EstadoIdentidad {
+export function estadoDeIdentidad(
+  v: BiometricValidation,
+  ahora: Date = new Date(),
+  eventos: readonly IdentityAuditEvent[] = [],
+): EstadoIdentidad {
   if (v.status === 'aprobado') {
     return {
       label: 'Identidad aprobada',
@@ -124,7 +162,7 @@ export function estadoDeIdentidad(v: BiometricValidation, ahora: Date = new Date
       label: 'Identidad rechazada',
       tono: 'alerta',
       explicacion: motivo || 'La validación no se pudo completar.',
-      accion: 'Se puede enviar un enlace nuevo para que lo intente otra vez.',
+      accion: accionDeRechazo(eventos) ?? 'Se puede enviar un enlace nuevo para que lo intente otra vez.',
     };
   }
 
@@ -174,6 +212,14 @@ export function estadoDeIdentidad(v: BiometricValidation, ahora: Date = new Date
   };
 }
 
+/** `accionSugerida` del último rechazo final que la traiga, ya en la voz del gestor. */
+function accionDeRechazo(eventos: readonly IdentityAuditEvent[]): string | null {
+  const ultimo = [...eventos]
+    .filter((e) => resultadoDeEvento(e) === 'rechazado' && e.accionSugerida?.trim())
+    .sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime())[0];
+  return ultimo?.accionSugerida?.trim() ?? null;
+}
+
 /**
  * El proveedor puede notificar VARIAS veces el mismo hecho —reintentos de entrega, una notificación
  * por paso— y cada aviso deja su fila en la bitácora. Para quien gestiona eso es un solo hito: la
@@ -190,7 +236,16 @@ function colapsarRepetidos(eventos: readonly IdentityAuditEvent[]): IdentityAudi
   const salida: IdentityAuditEvent[] = [];
   for (const e of orden) {
     const anterior = salida[salida.length - 1];
-    if (anterior && anterior.stage === e.stage && e.stage === 'webhook_received') continue;
+    // Mismo aviso repetido (reintento de entrega): menos de un minuto entre uno y otro. Dos intentos
+    // rechazados separados en el tiempo SÍ son dos intentos.
+    if (
+      anterior &&
+      anterior.stage === e.stage &&
+      e.stage === 'webhook_received' &&
+      resultadoDeEvento(anterior) === resultadoDeEvento(e) &&
+      new Date(e.occurredAt).getTime() - new Date(anterior.occurredAt).getTime() < 60_000
+    )
+      continue;
     salida.push(e);
   }
   return salida;
@@ -212,18 +267,23 @@ export function hitosDeIdentidad(
   const visibles = colapsarRepetidos(
     eventos.filter(
       (e) =>
-        ETAPAS_VISIBLES.has(e.stage) ||
-        (e.stage === 'reconcile' && (e.outcome === 'aprobado' || e.outcome === 'rechazado')),
+        (ETAPAS_VISIBLES.has(e.stage) ||
+          (e.stage === 'reconcile' && (e.outcome === 'aprobado' || e.outcome === 'rechazado'))) &&
+        // «Llegó una respuesta» no es un hito: solo cuenta si es un intento rechazado.
+        (e.stage !== 'webhook_received' || resultadoDeEvento(e) !== null) &&
+        // Un resultado que el backend anuló a propósito (repetido de la ronda) no se narra otra vez.
+        !(ETAPAS_RESULTADO.has(e.stage) && e.resultado === null),
     ),
   );
-  const envio = [...visibles]
-    .reverse()
-    .find((e) => ['send', 'resend', 'manual_activado', 'manual_enlace_regenerado'].includes(e.stage))
-    ?.occurredAt;
 
   const nombre = primerNombre(v.name);
 
+  // Recorrido cronológico: cada respuesta se mide contra el envío INMEDIATAMENTE anterior a ella.
+  let ultimoEnvio: string | null = null;
   const hitos = visibles.map((e, i): HitoIdentidad => {
+    const envio = ultimoEnvio;
+    if (ETAPAS_ENVIO.has(e.stage)) ultimoEnvio = e.occurredAt;
+    const despues = (): string | null => (envio ? despuesDelEnvio(envio, e.occurredAt) : null);
     const base = { id: `${e.stage}-${e.occurredAt}-${i}`, cuando: e.occurredAt };
 
     switch (e.stage) {
@@ -233,6 +293,8 @@ export function hitosDeIdentidad(
       case 'manual_enlace_regenerado': {
         // Quién activó el flujo manual: el backend solo lo manda al Super Admin; sin él no se muestra nada.
         const activador = e.stage === 'manual_activado' ? descripcionRevisor(e.revisor) : null;
+        const reenvio = e.stage === 'resend' || e.stage === 'manual_enlace_regenerado';
+        const autor = reenvio ? e.autor?.trim() : null;
         return {
           ...base,
           titulo: e.stage === 'resend' || e.stage === 'manual_enlace_regenerado' ? 'Se reenvió el enlace' : 'Se envió el enlace',
@@ -241,6 +303,7 @@ export function hitosDeIdentidad(
           detalle: v.email?.trim() ? `A ${v.email.trim()}` : null,
           tono: 'neutro',
           ...(activador ? { activadoPor: `Flujo manual activado por ${activador}` } : {}),
+          ...(autor ? { reenviadoPor: `Reenviado por ${autor}` } : {}),
           ...(e.stage === 'send' || e.stage === 'manual_activado' ? { inicioCiclo: true } : {}),
         };
       }
@@ -263,6 +326,11 @@ export function hitosDeIdentidad(
         };
 
       case 'ronda_rechazada':
+        // HU #14937 — si la API la marca como el rechazo terminal de su ronda, se narra como «Identidad rechazada»
+        // (motivo + acción + tiempo); si ya la narró otro evento de la ronda, queda como fila informativa.
+        if (resultadoDeEvento(e) === 'rechazado') {
+          return { ...resultadoHito(e, 'rechazado', nombre, v, despues()), id: base.id };
+        }
         return {
           ...base,
           titulo: 'Ronda cerrada en rechazo',
@@ -295,18 +363,15 @@ export function hitosDeIdentidad(
         };
 
       case 'webhook_received':
-        return {
-          ...base,
-          titulo: `${nombre} completó la validación`,
-          detalle: envio ? `${capitalizar(transcurridoEntre(envio, e.occurredAt))} de recibir el enlace` : null,
-          tono: 'neutro',
-        };
+        // Solo llega aquí un intento rechazado (el resto se filtró arriba).
+        return { ...resultadoHito(e, 'intento_rechazado', nombre, v, despues()), id: base.id };
 
       case 'manual_captura_recibida':
         return {
           ...base,
           titulo: `${nombre} envió sus fotos y su firma`,
-          detalle: envio ? `${capitalizar(transcurridoEntre(envio, e.occurredAt))} de recibir el enlace` : null,
+          detalle: null,
+          despuesDe: despues(),
           tono: 'neutro',
         };
 
@@ -314,26 +379,74 @@ export function hitosDeIdentidad(
       case 'manual_rechazado':
       case 'webhook_applied':
       default: {
-        const aprobado =
-          e.stage === 'manual_aprobado' ||
-          (e.stage !== 'manual_rechazado' && OUTCOMES_CORRECTOS.has(e.outcome));
-        // Bug #14634 — el motivo de ESTE rechazo puntual vive en el evento (rejectionReasonLabel, fijo
-        // en la bitácora); v.rejectionReason es el de la validación VIGENTE y una captura nueva lo borra,
-        // así que un hito histórico (validación ya reintentada o aprobada) se quedaba sin motivo.
-        const quien =
-          e.stage === 'manual_aprobado' || e.stage === 'manual_rechazado' ? descripcionRevisor(e.revisor) : null;
-        return {
-          ...base,
-          titulo: aprobado ? 'Identidad aprobada' : 'Identidad rechazada',
-          detalle: aprobado ? null : e.rejectionReasonLabel?.trim() || v.rejectionReason?.trim() || null,
-          tono: aprobado ? 'ok' : 'alerta',
-          ...(quien ? { revisadoPor: `Revisado por ${quien}` } : {}),
-        };
+        const resultado = resultadoDeEvento(e) ?? 'rechazado';
+        const manual = e.stage === 'manual_aprobado' || e.stage === 'manual_rechazado';
+        return { ...resultadoHito(e, resultado, nombre, v, manual ? null : despues(), manual), id: base.id };
       }
     }
   });
 
   return hitos.sort((a, b) => new Date(b.cuando).getTime() - new Date(a.cuando).getTime());
+}
+
+/** «20 minutos después del envío anterior». */
+function despuesDelEnvio(envio: string, cuando: string): string | null {
+  const texto = transcurridoEntre(envio, cuando);
+  if (!texto) return null;
+  return texto === 'en el mismo momento'
+    ? 'menos de un minuto después del envío anterior'
+    : `${texto} del envío anterior`;
+}
+
+const ACCION_POR_DEFECTO = 'Se puede enviar un enlace nuevo.';
+
+/** Hito de un resultado: título y tono por significado, motivo destacado y nota de acción. */
+function resultadoHito(
+  e: IdentityAuditEvent,
+  resultado: ResultadoIdentidad,
+  nombre: string,
+  v: BiometricValidation,
+  despuesDe: string | null,
+  manual = false,
+): HitoIdentidad {
+  const id = `${e.stage}-${e.occurredAt}`;
+  const quien = manual ? descripcionRevisor(e.revisor) : null;
+  const sugerida = e.accionSugerida?.trim();
+  // Bug #14634 — el motivo de ESTE rechazo vive en el evento (fijo en la bitácora); v.rejectionReason es el de
+  // la validación VIGENTE y una captura nueva lo borra. Solo el rechazo final cae a él.
+  const motivo = e.rejectionReasonLabel?.trim() || (resultado === 'rechazado' ? v.rejectionReason?.trim() : '') || null;
+  const comun = { id, cuando: e.occurredAt, despuesDe, ...(quien ? { revisadoPor: `Revisado por ${quien}` } : {}) };
+
+  switch (resultado) {
+    case 'aprobado':
+      return { ...comun, titulo: 'Identidad aprobada', detalle: null, tono: 'ok' };
+    case 'nueva_validacion':
+      return {
+        ...comun,
+        titulo: 'Pidió una nueva validación',
+        detalle: v.name?.trim() ? `Lo pidió ${nombre}` : 'Lo pidió la persona',
+        tono: 'pendiente',
+      };
+    case 'intento_rechazado':
+      return {
+        ...comun,
+        titulo: 'Intento rechazado',
+        detalle: motivo,
+        destacado: Boolean(motivo),
+        accion: sugerida ? `Acción: ${sugerida}` : null,
+        tono: 'pendiente',
+      };
+    case 'rechazado':
+    default:
+      return {
+        ...comun,
+        titulo: 'Identidad rechazada',
+        detalle: motivo,
+        destacado: Boolean(motivo),
+        accion: sugerida ? `Acción: ${sugerida}` : ACCION_POR_DEFECTO,
+        tono: 'alerta',
+      };
+  }
 }
 
 /** «hace 9 minutos» / «hace 2 días». Para contar cuánto lleva algo esperando. */
@@ -365,10 +478,6 @@ function sinDespues(texto: string): string {
 
 function plural(n: number, palabra: string): string {
   return n === 1 ? palabra : `${palabra}s`;
-}
-
-function capitalizar(texto: string): string {
-  return texto ? texto.charAt(0).toLocaleUpperCase('es') + texto.slice(1) : texto;
 }
 
 function minuscula(texto: string): string {

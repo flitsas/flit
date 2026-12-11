@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Flit.Consultas.Grpc.V1;
 using Flit.Diagnostico.Api.Modulos.Catalogos;
+using Flit.Diagnostico.Api.Modulos.Configuracion;
 using Flit.Diagnostico.Api.Modulos.Consultas.Fuentes;
 using Flit.Diagnostico.Api.Modulos.Vehiculos;
 using Flit.Diagnostico.Domain.Catalogos;
@@ -19,18 +20,26 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas;
 /// guardó, público según <see cref="ReglasAplicabilidad.EsServicioPublico"/>, cierra en N/A <see cref="MotivoNa.ServicioPublico"/>
 /// antes que cualquier otra falta y sin consultar al proveedor (la misma regla que aplica <see cref="OrquestadorVehiculo"/> al
 /// liberar la celda; aquí cubre la republicación y el reproceso).
+/// <para>
+/// HU #14959 (D5, D7=b): con <paramref name="contactos"/>, después de leer el contacto del propietario en el RUNT pide a core-impuestos el
+/// contacto de liquidación de la compañía para el departamento del vehículo y completa SOLO la dirección, el correo y el teléfono que el
+/// RUNT no trae (<see cref="ContactoAplicadoImpuesto.Completar"/>). Si core-impuestos falla o no hay contacto, sigue con lo del RUNT;
+/// <see cref="Contacto"/> dice de dónde salió cada campo. Sin <paramref name="contactos"/> (el cierre sin consulta) no se llama.
+/// </para>
 /// </summary>
-internal sealed record PreparacionSolicitudImpuesto(ConsultarImpuestoVehicularRequest? Solicitud, ResultadoCelda? Cierre)
+internal sealed record PreparacionSolicitudImpuesto(ConsultarImpuestoVehicularRequest? Solicitud, ResultadoCelda? Cierre, ContactoAplicadoImpuesto? Contacto = null)
 {
     public static Task<PreparacionSolicitudImpuesto> PrepararAsync(
-        Persistence.DiagnosticoDb db, CeldaConsulta celda, IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas, CancellationToken ct)
+        Persistence.DiagnosticoDb db, CeldaConsulta celda, IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas,
+        IClienteContactosImpuesto? contactos, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(celda);
-        return PrepararAsync(db, celda.TenantId, celda.VehiculoId, documentos, respuestas, ct);
+        return PrepararAsync(db, celda.TenantId, celda.VehiculoId, documentos, respuestas, contactos, ct);
     }
 
     public static async Task<PreparacionSolicitudImpuesto> PrepararAsync(
-        Persistence.DiagnosticoDb db, Guid tenantId, Guid vehiculoId, IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas, CancellationToken ct)
+        Persistence.DiagnosticoDb db, Guid tenantId, Guid vehiculoId, IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas,
+        IClienteContactosImpuesto? contactos, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         var celda = new CeldaConsulta { TenantId = tenantId, VehiculoId = vehiculoId, Fuente = Fuente.ImpuestoDepartamental };
@@ -105,7 +114,14 @@ internal sealed record PreparacionSolicitudImpuesto(ConsultarImpuestoVehicularRe
         if (vehiculoRunt?.Combustible is { } combustible)
             solicitud.VehiculoCombustible = combustible;
 
-        return new(solicitud, null);
+        ContactoAplicadoImpuesto? origenContacto = null;
+        if (contactos is not null)
+        {
+            var resolucion = await contactos.ResolverAsync(tenantId, departamento, ct).ConfigureAwait(false);
+            origenContacto = ContactoAplicadoImpuesto.Completar(solicitud, contacto, resolucion);
+        }
+
+        return new(solicitud, null, origenContacto);
     }
 
     private static PreparacionSolicitudImpuesto Cerrar(string tipo, string mensaje) =>

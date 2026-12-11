@@ -60,13 +60,13 @@ public sealed partial class LiteralesErroresTransversalesTests(ApiReportesFixtur
     }
 
     [Fact]
-    public void El_contrato_esta_en_la_1_3_0_con_relanzar_como_nuevo_intento_y_NO_APLICA()
+    public void El_contrato_esta_en_la_1_4_0_con_relanzar_como_nuevo_intento_y_NO_APLICA()
     {
         var texto = File.ReadAllText(RutaContrato());
         var lineas = File.ReadAllLines(RutaContrato());
         var version = lineas.Single(l => l.StartsWith("  version: ", StringComparison.Ordinal))["  version: ".Length..].Trim('"');
 
-        Version.Parse(version).Should().Be(new Version(1, 3, 0));
+        Version.Parse(version).Should().Be(new Version(1, 4, 0), "la ola de flota (HU #14959) subió el contrato a la 1.4.0 sin cambiar relanzar ni NO_APLICA");
         texto.Should().Contain("        - NO_APLICA", "EstadoItem suma NO_APLICA");
         texto.Should().Contain("    IntentoItem:", "esquema del intento cerrado de un ítem");
     }

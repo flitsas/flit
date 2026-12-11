@@ -27,7 +27,7 @@ public record ResumenLiquidacionDto(
     ReferenciaDto Empresa, string? NombreArchivo, string? Placa, Guid? ItemId, string? EstadoItem, bool? PlacaNoInscrita);
 
 /// <summary>Copia de configuración de la cabecera (<c>configCopia</c>; en la base <c>maxRegistros</c>, en el contrato <c>maxRegistrosLote</c>).</summary>
-public sealed record ConfigCopiaDto(int MaxRegistrosLote, IReadOnlyList<string>? DepartamentosHabilitados, int Concurrencia);
+public sealed record ConfigCopiaDto(int? MaxRegistrosLote, IReadOnlyList<string>? DepartamentosHabilitados, int Concurrencia);
 
 /// <summary>
 /// Esquema <c>Liquidacion</c>: el resumen más fechas de terminación y cierre, el motivo del cierre manual (delta 5; null hasta que se
@@ -69,7 +69,19 @@ public record ItemDto(
     Guid Id, Guid LiquidacionId, int? Fila, string Placa, string Estado, string? ErrorCodigo, string? ErrorClase, string? ErrorMensaje,
     string? CampoFaltante, DepartamentoItemDto? Departamento, PropietarioDto? Propietario, decimal? TotalAPagar, string? ResultadoStatus,
     bool Parcial, bool PosibleDuplicado, bool ResultadoTardio, Guid? RelanzadoDesde, Guid? RelanzadoDesdeItemId, Guid? RelanzadoDesdeLiquidacionId,
-    SecretariaDto? Secretaria);
+    SecretariaDto? Secretaria)
+{
+    public string? CapaFallo { get; init; }
+
+    /// <summary>Capa del fallo con el nombre del contrato 1.4.0 (<c>capa</c>, C3); <see cref="CapaFallo"/> queda como alias.</summary>
+    public string? Capa => CapaFallo;
+
+    public string? OrigenDireccion { get; init; }
+
+    public string? OrigenCorreo { get; init; }
+
+    public string? OrigenTelefono { get; init; }
+}
 
 /// <summary>Esquema <c>Periodo</c>: una vigencia; todo monto puede ser null («Sin dato»). <see cref="ReciboId"/> es el recibo de su <c>fileId</c>.</summary>
 public sealed record PeriodoDto(

@@ -13,7 +13,7 @@ public sealed record ArchivoCarga(string Nombre, byte[] Contenido);
 public sealed record FilaInvalidaDto(int Fila, string Valor, string Motivo);
 
 /// <summary>Esquema <c>AnalisisCarga</c> de impuestos.v1.yaml 1.1.0.</summary>
-public sealed record AnalisisCargaDto(int Validas, int Duplicadas, IReadOnlyList<FilaInvalidaDto> Invalidas, int Tope, bool SuperaTope);
+public sealed record AnalisisCargaDto(int Validas, int Duplicadas, IReadOnlyList<FilaInvalidaDto> Invalidas, int? Tope, bool SuperaTope);
 
 /// <summary>Placa única válida del archivo con la fila donde apareció primero.</summary>
 public sealed record PlacaCargada(int Fila, string Placa);
@@ -21,7 +21,7 @@ public sealed record PlacaCargada(int Fila, string Placa);
 /// <summary>Resultado del análisis: placas únicas en orden de aparición, repetidas e inválidas.</summary>
 public sealed record ResultadoCarga(IReadOnlyList<PlacaCargada> Placas, int Duplicadas, IReadOnlyList<FilaInvalidaDto> Invalidas)
 {
-    public AnalisisCargaDto Resumen(int tope) => new(Placas.Count, Duplicadas, Invalidas, tope, Placas.Count > tope);
+    public AnalisisCargaDto Resumen(int? tope) => new(Placas.Count, Duplicadas, Invalidas, tope, tope is int limite && Placas.Count > limite);
 }
 
 /// <summary>
@@ -37,8 +37,8 @@ public sealed record ResultadoCarga(IReadOnlyList<PlacaCargada> Placas, int Dupl
 ///   <c>COLUMNA_PLACA_AUSENTE</c>.</item>
 ///   <item>Cada fila: celda vacía ⇒ <c>PLACA_VACIA</c>; placa que no se normaliza (S16) o de menos de 4 caracteres ⇒
 ///   <c>PLACA_INVALIDA</c>; repetida tras normalizar ⇒ cuenta como duplicada contra su primera aparición (S4).</item>
-///   <item>Topes (B-1, M-3, N-2), iguales en CSV y XLSX: se deja de leer al juntar <see cref="MaximoPlacas"/> placas únicas válidas;
-///   más de <see cref="MaximoFilasLeidas"/> filas leídas antes de eso ⇒ 415 <c>FORMATO_NO_SOPORTADO</c>; cada fila se lee hasta la
+///   <item>Topes (B-1, M-3, N-2), iguales en CSV y XLSX: más de <see cref="MaximoPlacas"/> placas únicas válidas ⇒ 422
+///   <c>LIMITE_SUPERADO</c> con ese tope; más de <see cref="MaximoFilasLeidas"/> filas leídas ⇒ 415 <c>FILAS_SUPERAN_TOPE</c> (A1); cada fila se lee hasta la
 ///   columna <see cref="LectorXlsx.MaximoColumnas"/>.</item>
 /// </list>
 /// No escribe nada: la masiva lo vuelve a correr al crear el lote.
@@ -51,21 +51,19 @@ public sealed record ResultadoCarga(IReadOnlyList<PlacaCargada> Placas, int Dupl
 /// </example>
 public static class AnalizadorCarga
 {
-    public const int MaximoBytes = 5 * 1024 * 1024;
+    public const int MaximoBytes = 20 * 1024 * 1024;
 
     /// <summary>
-    /// Placas únicas válidas que se juntan como mucho (B-1): el tope de placas más alto que admite cualquier compañía
-    /// (<see cref="Persistence.Siembra.ConfiguracionPorDefecto.MaxRegistrosLoteMaximo"/>) más una, que basta para saber que lo supera.
-    /// Al llegar ahí se deja de leer, en CSV y en XLSX; las filas siguientes no cuentan como duplicadas ni inválidas.
+    /// Tope técnico antibomba (A1): placas únicas válidas por archivo. No es el tope de negocio: ese lo pone la compañía, y vacío
+    /// significa sin límite. Se junta una más para saber que el archivo lo supera (422 LIMITE_SUPERADO con este tope).
     /// </summary>
-    public const int MaximoPlacas = Persistence.Siembra.ConfiguracionPorDefecto.MaxRegistrosLoteMaximo + 1;
+    public const int MaximoPlacas = 100_000;
 
     /// <summary>
-    /// Filas que se leen como mucho, contando encabezado, vacías, repetidas e inválidas (M-3, B-1, N-2): 4 veces el tope de placas
-    /// más alto, holgura para un archivo real con el tope completo y tres filas de ruido por placa. Si se pasa antes de juntar
-    /// <see cref="MaximoPlacas"/>, el archivo se rechaza con 415 <c>FORMATO_NO_SOPORTADO</c>, como los demás topes contra la bomba.
+    /// Filas que se leen como mucho, contando encabezado, vacías, repetidas e inválidas (A1): 1,5 filas por placa del tope técnico.
+    /// Si se pasa, el archivo se rechaza con 415 <c>FILAS_SUPERAN_TOPE</c> («El archivo pasa de 150.000 filas…»).
     /// </summary>
-    public const int MaximoFilasLeidas = 4 * Persistence.Siembra.ConfiguracionPorDefecto.MaxRegistrosLoteMaximo;
+    public const int MaximoFilasLeidas = 150_000;
     public const string Columna = "placa";
     public const string MotivoVacia = "PLACA_VACIA";
     public const string MotivoInvalida = "PLACA_INVALIDA";
@@ -83,17 +81,24 @@ public static class AnalizadorCarga
         var extension = Path.GetExtension(archivo.Nombre ?? string.Empty).ToUpperInvariant();
         var esZip = archivo.Contenido.AsSpan().StartsWith(FirmaZip);
         var recolector = new Recolector();
+        var excedio = false;
+        void AlExceder() => excedio = true;
         var tabla = extension switch
         {
-            ".XLSX" when esZip => LectorXlsx.Leer(archivo.Contenido, MaximoFilasLeidas, recolector.Seguir),
-            ".CSV" when !esZip => LeerCsv(archivo.Contenido, MaximoFilasLeidas, recolector.Seguir),
+            ".XLSX" when esZip => LectorXlsx.Leer(archivo.Contenido, MaximoFilasLeidas, recolector.Seguir, AlExceder),
+            ".CSV" when !esZip => LeerCsv(archivo.Contenido, MaximoFilasLeidas, recolector.Seguir, AlExceder),
             _ => null,
-        } ?? throw ErroresCarga.Formato();
+        };
+        if (tabla is null)
+            throw excedio ? ErroresCarga.FilasSuperan() : ErroresCarga.Formato();
 
         if (ColumnaPlaca(tabla.Encabezados) < 0)
             throw ErroresCarga.ColumnaAusente();
 
-        return recolector.Resultado();
+        var resultado = recolector.Resultado();
+        if (resultado.Placas.Count > MaximoPlacas)
+            throw ErroresCarga.Limite(MaximoPlacas);
+        return resultado;
     }
 
     /// <summary>Índice de la columna «placa» en los encabezados; -1 si no está.</summary>
@@ -137,7 +142,7 @@ public static class AnalizadorCarga
             else
                 duplicadas++;
 
-            return placas.Count < MaximoPlacas;
+            return placas.Count <= MaximoPlacas;
         }
 
         public ResultadoCarga Resultado() => new(placas, duplicadas, invalidas);
@@ -163,7 +168,7 @@ public static class AnalizadorCarga
     /// y todo registro (encabezado y líneas vacías incluidos) cuenta contra <paramref name="maximoFilasLeidas"/>. Null si no es texto
     /// UTF-8 (bytes nulos o secuencias inválidas) o si pasa ese tope.
     /// </summary>
-    internal static TablaLeida? LeerCsv(byte[] contenido, int maximoFilasLeidas, Func<IReadOnlyList<string?>, FilaLeida, bool>? seguir = null)
+    internal static TablaLeida? LeerCsv(byte[] contenido, int maximoFilasLeidas, Func<IReadOnlyList<string?>, FilaLeida, bool>? seguir = null, Action? alExceder = null)
     {
         string texto;
         try
@@ -188,7 +193,11 @@ public static class AnalizadorCarga
         foreach (var (linea, crudo) in registros)
         {
             if (++leidas > maximoFilasLeidas)
+            {
+                alExceder?.Invoke();
                 return null;
+            }
+
             if (encabezados is null)
             {
                 if (string.IsNullOrWhiteSpace(crudo))
@@ -323,12 +332,14 @@ internal static class ErroresCarga
     public const string ColumnaPlacaAusente = "COLUMNA_PLACA_AUSENTE";
     public const string ArchivoSinPlacas = "ARCHIVO_SIN_PLACAS";
     public const string LimiteSuperado = "LIMITE_SUPERADO";
+    public const string FilasSuperanTope = "FILAS_SUPERAN_TOPE";
 
     public const string LiteralFormato = "Solo se admiten archivos CSV y XLSX.";
-    public const string LiteralDemasiadoGrande = "El archivo supera el máximo de 5 MB.";
+    public const string LiteralDemasiadoGrande = "El archivo supera el máximo de 20 MB.";
     public const string LiteralColumnaAusente = "Falta la columna de placa.";
     public const string LiteralSinPlacas = "El archivo no tiene placas válidas.";
     public const string LiteralLimite = "El archivo supera el tope de {tope} placas por lote.";
+    public const string LiteralFilasSuperan = "El archivo pasa de 150.000 filas. Pártelo en varios archivos.";
 
     public static ReglaException Formato() => new(FormatoNoSoportado, LiteralFormato, StatusCodes.Status415UnsupportedMediaType) { Campo = "archivo" };
 
@@ -338,6 +349,9 @@ internal static class ErroresCarga
     public static ReglaException ColumnaAusente() => new(ColumnaPlacaAusente, LiteralColumnaAusente) { Campo = "archivo" };
 
     public static ReglaException SinPlacas() => new(ArchivoSinPlacas, LiteralSinPlacas) { Campo = "archivo" };
+
+    public static ReglaException FilasSuperan() =>
+        new(FilasSuperanTope, LiteralFilasSuperan, StatusCodes.Status415UnsupportedMediaType) { Campo = "archivo" };
 
     public static ReglaException Limite(int tope) =>
         new(LimiteSuperado, LiteralLimite.Replace("{tope}", tope.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)) { Campo = "archivo", Tope = tope };

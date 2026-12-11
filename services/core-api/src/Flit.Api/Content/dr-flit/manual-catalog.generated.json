@@ -1113,7 +1113,7 @@
       "href": "/manual/1-gestor/8-identidad",
       "audience": "Gestor",
       "sectionId": "gestor",
-      "summary": "Qué muestra el módulo Identidad, cómo buscar una persona, leer estados y vigencias, desatascar una validación y quién puede vencer una identidad aprobada.",
+      "summary": "Qué muestra el módulo Identidad, cómo buscar una persona, leer estados y vigencias, leer el historial de cada validación, desatascar una validación y quién puede vencer una identidad aprobada.",
       "primarySource": false,
       "blocks": [
         {
@@ -1163,8 +1163,33 @@
           ]
         },
         {
+          "id": "historial",
+          "title": "4. Leer el historial de la validación",
+          "paragraphs": [
+            "Al abrir una fila, el panel «Historial y tracking de identidad» cuenta lo que pasó con la validación, del evento más reciente al más antiguo."
+          ],
+          "bullets": [
+            "«Identidad aprobada» (en verde) o «Identidad rechazada» (en rojo) es el resultado real. Un rechazo nunca se presenta como una validación completada.",
+            "«Intento rechazado» (en naranja) es un intento fallido que todavía no es definitivo: la persona puede volver a intentarlo con el mismo enlace.",
+            "Si hay rechazo, verás el motivo destacado y debajo una acción sugerida, por ejemplo «Pide alejar la cámara y encuadrar el rostro completo». Si no hay una acción específica, el panel sugiere enviar un enlace nuevo.",
+            "Junto a la hora de cada resultado se indica cuánto tiempo pasó desde el envío o reenvío anterior, por ejemplo «20 minutos después del envío anterior».",
+            "«Pidió una nueva validación» indica que la persona misma solicitó empezar de nuevo; aparece separado de los reenvíos que hace un usuario.",
+            "«Intentos con este enlace: 2 de 3» cuenta los intentos que hizo la persona con el enlace vigente. No se confunde con los envíos: la lista muestra «2 de 3 envíos», que son las veces que se mandó el enlace.",
+            "Cuando se agotan los intentos de una ronda, el historial lo muestra como «Identidad rechazada», con su motivo y la acción sugerida.",
+            "El historial muestra los últimos 5 hitos; con «Ver los N anteriores» despliegas el resto. «Descargar PDF», junto al título, guarda el historial completo.",
+            "«Actualizar estado» vuelve a consultar la validación y refresca el historial. Si no se pudo cargar, pulsa «Reintentar»."
+          ],
+          "callouts": [
+            {
+              "variant": "info",
+              "title": null,
+              "text": "El equipo FLIT (Super Admin) ve además quién reenvió cada enlace («Reenviado por …»). Los reenvíos hechos antes de esta mejora no guardaron el autor, así que aparecen sin nombre."
+            }
+          ]
+        },
+        {
           "id": "red",
-          "title": "4. Si tu compañía es cabeza de red",
+          "title": "5. Si tu compañía es cabeza de red",
           "paragraphs": [
             "Con el selector de alcance en «Toda la red» o sobre un cliente puntual, ves también las validaciones de tus hijas: esas filas quedan en solo lectura (puedes abrir el detalle, pero no reenviar, editar ni reintentar desde ahí). Crear una prevalidación nueva solo aplica sobre tu propia compañía."
           ],

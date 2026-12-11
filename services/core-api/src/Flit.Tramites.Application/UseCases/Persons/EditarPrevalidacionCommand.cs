@@ -463,10 +463,18 @@ public sealed class ReenviarPrevalidacionHandler(
 {
     private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds);
 
+    public Task<(ReenviarPrevalidacionResult? Result, string? Error, int? CooldownMinutos)> HandleAsync(
+        Guid tenantId,
+        Guid validationId,
+        CancellationToken ct = default) =>
+        HandleAsync(tenantId, validationId, null, ct);
+
+    /// <summary>HU #14937 — con el usuario de la sesión, que queda como autor del reenvío en la bitácora.</summary>
     public async Task<(ReenviarPrevalidacionResult? Result, string? Error, int? CooldownMinutos)> HandleAsync(
         Guid tenantId,
         Guid validationId,
-        CancellationToken ct = default)
+        Guid? requestedByUserId,
+        CancellationToken ct)
     {
         var validation = await repo.GetBiometricByIdWithPersonAsync(validationId, tenantId, ct);
         if (validation is null)
@@ -498,7 +506,9 @@ public sealed class ReenviarPrevalidacionHandler(
             ValidationId: validation.Id,
             Message: $"Reenvío manual de la prevalidación a {EditarPrevalidacionHandler.MaskEmail(subject.Email)}.",
             Detail: $"correo_destino={EditarPrevalidacionHandler.MaskEmail(subject.Email)}; "
-                + $"reenvios_acumulados={validation.ResendCount}; encolado={queued}"), ct);
+                + $"reenvios_acumulados={validation.ResendCount}; encolado={queued}"
+                // HU #14937 — quién reenvió (solo el guid; el nombre se resuelve al leer, solo para Super Admin).
+                + (requestedByUserId is { } uid && uid != Guid.Empty ? $"; usuario={uid}" : string.Empty)), ct);
 
         // Ver comentario equivalente en EditarPrevalidacionHandler.HandleAsync (mismo guard, mismo motivo).
         try

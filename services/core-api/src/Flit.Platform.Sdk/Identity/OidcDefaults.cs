@@ -64,6 +64,8 @@ public static class OidcDefaults
         ["platform.comparendos.metricas"] = ServiceAudiences.Comparendos,
         // ADR-0094 (HU #14778, Épica #12553): el SuperAdmin de Trámites administra NITs y agenda de consultas de Comparendos; las atiende core-comparendos (la usa core-api, svc-tramites).
         ["platform.comparendos.admin"] = ServiceAudiences.Comparendos,
+        // HU #14959 (D4, D5 y D8): ImpuestosService de core-impuestos, contactos de liquidación de la compañía (solo svc-diagnostico).
+        ["platform.impuestos"] = ServiceAudiences.Impuestos,
     };
 
     /// <summary>Prefijo de los clientes de servicio (contrato §3, <c>svc-&lt;código&gt;</c>): su <c>sub</c> en el token.</summary>
@@ -119,6 +121,9 @@ public static class ServiceAudiences
 
     /// <summary>core-personanatural (portal de persona natural, ADR-0075). Mismo código que <c>ServicioSettings.Codigo</c> del servicio.</summary>
     public const string PersonaNatural = "personanatural";
+
+    /// <summary>core-impuestos (Impuestos vehiculares, HU #14694/#14959). Mismo código que <c>ServicioSettings.Codigo</c> del servicio.</summary>
+    public const string Impuestos = "impuestos";
 
     /// <summary>core-iruc (IRUC). Mismo código que <c>Platform:Auth:Audience</c> de ese servicio.</summary>
     public const string Iruc = "iruc";

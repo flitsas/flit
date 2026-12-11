@@ -44,6 +44,12 @@ public enum EstadoItem
 
     /// <summary>El impuesto vehicular no aplica: el RUNT reporta el vehículo como de servicio público. Final; no se llama al proveedor.</summary>
     NoAplica,
+
+    /// <summary>
+    /// Carga automática del mismo día cuando ya hubo una liquidación exitosa. Final: queda constancia y no se despacha.
+    /// Una carga manual o un fallo previo del día no usan este estado.
+    /// </summary>
+    Omitida,
 }
 
 /// <summary>Cómo cuenta un ítem en el dashboard (columna «Cuenta en el dashboard como» del plan §3.2).</summary>
@@ -70,7 +76,7 @@ public static class EstadosItem
     /// <summary>Final para el cierre del lote (incluye <c>INCIERTO_REQUIERE_DECISION</c>, DA-6b, y <c>NO_APLICA</c>, R3).</summary>
     public static bool EsFinal(EstadoItem estado) => estado is EstadoItem.InciertoRequiereDecision or EstadoItem.DatosIncompletos
         or EstadoItem.DepartamentoNoHabilitado or EstadoItem.Exitoso or EstadoItem.Error or EstadoItem.SinResultadoLoteCerrado
-        or EstadoItem.NoAplica;
+        or EstadoItem.NoAplica or EstadoItem.Omitida;
 
     /// <summary>Categoría del dashboard; <c>NO_APLICA</c> cuenta aparte: ni error ni exitosa ni pendiente.</summary>
     public static CategoriaDashboard Categoria(EstadoItem estado) => estado switch
@@ -80,7 +86,7 @@ public static class EstadosItem
         EstadoItem.DepartamentoNoHabilitado => CategoriaDashboard.DepartamentoNoHabilitado,
         EstadoItem.Exitoso => CategoriaDashboard.Exitosa,
         EstadoItem.Error => CategoriaDashboard.Error,
-        EstadoItem.SinResultadoLoteCerrado => CategoriaDashboard.SinResultado,
+        EstadoItem.SinResultadoLoteCerrado or EstadoItem.Omitida => CategoriaDashboard.SinResultado,
         EstadoItem.NoAplica => CategoriaDashboard.NoAplica,
         _ => CategoriaDashboard.Pendiente,
     };

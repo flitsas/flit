@@ -483,8 +483,8 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     renderValidaciones();
 
     const row = await screen.findByLabelText(/^validación de ana compradora/i);
-    expect(within(row).getByText('1 / 3 intentos')).toBeInTheDocument();
-    expect(row.getAttribute('aria-label')).toMatch(/intentos 1 de 3/i);
+    expect(within(row).getByText('1 de 3 envíos')).toBeInTheDocument();
+    expect(row.getAttribute('aria-label')).toMatch(/1 de 3 envíos/i);
   });
 
   it('AC2: rechazo con intentos AGOTADOS se distingue por texto de uno con intentos disponibles', async () => {
@@ -495,10 +495,10 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     renderValidaciones();
 
     const row = await screen.findByLabelText(/^validación de luis vendedor/i);
-    // Rechazo final: la etiqueta es solo «Rechazado»; el conteo 3 / 3 intentos lo explica.
+    // Rechazo final: la etiqueta es solo «Rechazado»; el conteo 3 de 3 envíos lo explica.
     expect(within(row).getByText('Rechazado')).toBeInTheDocument();
     expect(within(row).queryByText(/intentos agotados/i)).not.toBeInTheDocument();
-    expect(within(row).getByText('3 / 3 intentos')).toBeInTheDocument();
+    expect(within(row).getByText('3 de 3 envíos')).toBeInTheDocument();
     expect(row.getAttribute('aria-label')).toMatch(/estado rechazado/i);
     expect(row.getAttribute('aria-label')).not.toMatch(/rechazo con intentos disponibles/i);
   });
@@ -513,7 +513,7 @@ describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
     const row = await screen.findByLabelText(/^validación de luis vendedor/i);
     expect(within(row).getByText('Rechazado')).toBeInTheDocument();
     expect(within(row).queryByText(/intentos disponibles/i)).not.toBeInTheDocument();
-    expect(within(row).getByText('1 / 3 intentos')).toBeInTheDocument();
+    expect(within(row).getByText('1 de 3 envíos')).toBeInTheDocument();
     expect(row.getAttribute('aria-label')).not.toMatch(/intentos disponibles/i);
   });
 

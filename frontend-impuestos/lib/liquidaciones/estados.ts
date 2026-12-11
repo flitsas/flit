@@ -22,7 +22,7 @@ export const ERRORES_LIQUIDACIONES: Readonly<Record<string, string>> = {
   PRODUCTO_SUSPENDIDO: "Impuestos está suspendido para la compañía: solo lectura.",
   PLACA_INVALIDA: "Escribe una placa válida: de 4 a 10 letras o números.",
   FORMATO_NO_SOPORTADO: "Solo se admiten archivos CSV y XLSX.",
-  ARCHIVO_DEMASIADO_GRANDE: "El archivo supera el máximo de 5 MB.",
+  ARCHIVO_DEMASIADO_GRANDE: "El archivo supera el máximo de 20 MB.",
   COLUMNA_PLACA_AUSENTE: "Falta la columna de placa.",
   ARCHIVO_SIN_PLACAS: "El archivo no tiene placas válidas.",
   LIMITE_SUPERADO: "El archivo supera el tope de {tope} placas por lote.",
@@ -86,14 +86,30 @@ export const ESTADOS_ITEM: Readonly<Record<EstadoItem, string>> = {
   ERROR: "Con error",
   SIN_RESULTADO_LOTE_CERRADO: "Sin resultado (lote cerrado)",
   NO_APLICA: "No aplica (servicio público)",
+  OMITIDA: "Ya liquidada hoy",
 };
 
-export const RESULTADOS: Readonly<Record<string, string>> = { con_deuda: "Con deuda", paz_y_salvo: "Paz y salvo", error: "Con error" };
+export const RESULTADOS: Readonly<Record<string, string>> = {
+  con_deuda: "Con deuda",
+  paz_y_salvo: "Paz y salvo",
+  error: "Con error",
+  // C5/C6 (contrato del scraper §4): éxito sin impuesto que pagar; nunca es paz y salvo.
+  sin_obligacion: "Sin obligación",
+};
+
+/** Motivo de `sin_obligacion` (statusReason.code del scraper), en minúscula para seguir a «Sin obligación: ». */
+export const MOTIVOS_SIN_OBLIGACION: Readonly<Record<string, string>> = {
+  excluido: "excluido del impuesto en este departamento",
+  cancelado_o_trasladado: "matrícula cancelada o trasladada",
+};
 
 export const CLASES_ERROR: Readonly<Record<string, string>> = {
   CORREGIR_DATOS: "Corregir datos",
   DEPENDE: "Depende del mensaje",
   REINTENTABLE: "Reintentable como nueva consulta",
+  // C5/C6: clases nuevas del contrato del scraper (plan 3f). Ninguna se reprocesa desde FLIT.
+  GESTION_DIRECTA: "Gestión directa con el departamento",
+  OPERACION: "Lo resuelve operación",
 };
 
 export const CAMPOS_FALTANTES: Readonly<Record<string, string>> = {
@@ -187,6 +203,7 @@ const TONO_ITEM: Readonly<Record<EstadoItem, StatusBadgeTone>> = {
   ERROR: "danger",
   SIN_RESULTADO_LOTE_CERRADO: "neutral",
   NO_APLICA: "neutral",
+  OMITIDA: "neutral",
 };
 
 const tiene = <K extends string>(mapa: Readonly<Record<K, unknown>>, clave: string | null | undefined): clave is K =>
@@ -331,7 +348,7 @@ export const MENSAJES_ERROR: Readonly<Record<string, (departamento: string | nul
   vehicle_data_required: () => "El portal del departamento pide datos del vehículo que no tenemos. Complétalos y crea una nueva liquidación.",
   portal_rejected: () => "El portal del departamento rechazó la consulta de esta placa.",
   captcha_blocked: () => "El portal del departamento bloqueó el ingreso. Relánzala en unos minutos.",
-  auth_failed: () => `No se pudo ingresar al portal del departamento. ${PUEDES_MAS_TARDE}`,
+  auth_failed: () => "No se pudo ingresar al portal. Lo resuelve operación.",
   rate_limited: () => "El portal del departamento recibió demasiadas consultas. Relánzala en unos minutos.",
   timeout: () => "El portal del departamento tardó demasiado en responder. Puedes relanzar la placa.",
   http_status: () => `El portal del departamento respondió con una falla. ${PUEDES_MAS_TARDE}`,
@@ -339,7 +356,11 @@ export const MENSAJES_ERROR: Readonly<Record<string, (departamento: string | nul
   source_inactive: (departamento) =>
     `El proveedor tiene deshabilitado temporalmente ${departamento ? `el departamento de ${departamento}` : "este departamento"}. ${PUEDES_MAS_TARDE}`,
   adapter_unavailable: () => `La consulta para este departamento no está disponible por ahora. ${PUEDES_MAS_TARDE}`,
-  parse_error: () => "No se pudo leer la respuesta del portal del departamento. Puedes relanzar la placa.",
+  parse_error: () => "El portal cambió y no se pudo leer. Lo resuelve operación.",
+  // C6 (plan 3f, CONTRATO §6): códigos que antes caían al texto genérico.
+  debt_not_liquidable: () => "El portal reconoce deuda pero no la liquida en línea. Gestiónala directamente con el departamento.",
+  department_unsupported: () => "El proveedor no liquida este departamento.",
+  solver_unavailable: () => "El servicio de captcha no está disponible. Se reintentará; operación está avisada.",
   unexpected: () => "Ocurrió una falla inesperada al liquidar esta placa. Puedes relanzarla.",
   worker_lost: () => "La consulta se interrumpió antes de terminar. Puedes relanzar la placa.",
   // 1.3.0: NO_APLICA (vehículo de servicio público), literal del contrato (EstadoItem).

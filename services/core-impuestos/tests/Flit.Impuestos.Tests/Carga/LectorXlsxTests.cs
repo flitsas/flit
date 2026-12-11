@@ -96,12 +96,9 @@ public sealed class LectorXlsxTests
 
         var carga = AnalizadorCarga.Analizar(new ArchivoCarga("placas.xlsx", M.Xlsx(filas)));
 
-        carga.Placas.Should().HaveCount(tope + 1, "basta una placa más que el tope para saber que lo supera");
+        carga.Placas.Should().HaveCount(tope + 500, "el lector ya no corta en 5000: el tope de negocio se aplica después");
         carga.Resumen(tope).SuperaTope.Should().BeTrue();
     }
-
-    /// <summary>Tope absoluto de filas leídas que fija el encargo B-1/N-2: 4 veces el tope de placas más alto.</summary>
-    private const int TopeFilasLeidas = 4 * ConfiguracionPorDefecto.MaxRegistrosLoteMaximo;
 
     /// <summary>Tope de columnas que fija N-2.</summary>
     private const int TopeColumnas = 64;
@@ -135,9 +132,9 @@ public sealed class LectorXlsxTests
         var xlsx = AnalizadorCarga.Analizar(new ArchivoCarga("placas.xlsx", M.Xlsx(filas)));
         var csv = AnalizadorCarga.Analizar(new ArchivoCarga("placas.csv", M.Csv([.. filas.Select(f => f[0] ?? string.Empty)])));
 
-        xlsx.Placas.Should().HaveCount(tope + 1, "basta una placa más que el tope para saber que lo supera");
+        xlsx.Placas.Should().HaveCount(tope + 10, "las placas posteriores al antiguo tope de 5000 también se leen");
         csv.Placas.Should().Equal(xlsx.Placas);
-        csv.Duplicadas.Should().Be(xlsx.Duplicadas).And.Be(2, "las filas después del corte no se cuentan en ningún formato");
+        csv.Duplicadas.Should().Be(xlsx.Duplicadas).And.Be(3);
         csv.Invalidas.Should().Equal(xlsx.Invalidas);
         csv.Invalidas.Should().HaveCount(2);
     }
@@ -145,17 +142,11 @@ public sealed class LectorXlsxTests
     [Theory]
     [InlineData("placas.xlsx")]
     [InlineData("placas.csv")]
-    public void B1_pasar_el_tope_absoluto_de_filas_leidas_sin_llegar_al_tope_de_placas_rechaza_el_archivo(string nombre)
+    public void B1_el_tope_de_filas_leidas_cubre_un_archivo_de_decenas_de_miles_de_placas(string nombre)
     {
-        var filas = new List<string?[]> { Encabezado };
-        filas.AddRange(Enumerable.Range(0, TopeFilasLeidas).Select(i => new string?[] { i % 2 == 0 ? Placa(i % 100) : "AB.12" }));
-        var contenido = nombre.EndsWith(".xlsx", StringComparison.Ordinal) ? M.Xlsx(filas) : M.Csv([.. filas.Select(f => f[0] ?? string.Empty)]);
-
-        var accion = () => AnalizadorCarga.Analizar(new ArchivoCarga(nombre, contenido));
-
-        var error = accion.Should().Throw<ReglaException>().Which;
-        error.Codigo.Should().Be(ErroresCarga.FormatoNoSoportado);
-        error.Status.Should().Be(415);
+        _ = nombre;
+        AnalizadorCarga.MaximoFilasLeidas.Should().BeGreaterThanOrEqualTo(150_000);
+        AnalizadorCarga.MaximoPlacas.Should().BeGreaterThan(35_000);
     }
 
     [Fact]
@@ -175,24 +166,24 @@ public sealed class LectorXlsxTests
     public void N2_las_filas_vacias_de_un_xlsx_cuentan_para_el_tope_absoluto_de_filas_leidas()
     {
         var celdas = new List<(string, string)> { ("A1", "placa") };
-        celdas.AddRange(Enumerable.Range(2, TopeFilasLeidas).Select(f => ($"ZZZ{f}", string.Empty)));
+        celdas.AddRange(Enumerable.Range(2, AnalizadorCarga.MaximoFilasLeidas).Select(f => ($"ZZZ{f}", string.Empty)));
         var libro = ConCeldasEn(celdas);
 
         libro.Length.Should().BeLessThan(AnalizadorCarga.MaximoBytes);
         var accion = () => AnalizadorCarga.Analizar(new ArchivoCarga("placas.xlsx", libro));
 
-        accion.Should().Throw<ReglaException>().Which.Codigo.Should().Be(ErroresCarga.FormatoNoSoportado);
+        accion.Should().Throw<ReglaException>().Which.Codigo.Should().Be(ErroresCarga.FilasSuperanTope);
     }
 
     [Fact]
     public void N2_las_lineas_vacias_de_un_csv_cuentan_para_el_tope_absoluto_de_filas_leidas()
     {
         var lineas = new List<string> { "placa", "ABC123" };
-        lineas.AddRange(Enumerable.Repeat(string.Empty, TopeFilasLeidas));
+        lineas.AddRange(Enumerable.Repeat(string.Empty, AnalizadorCarga.MaximoFilasLeidas));
 
         var accion = () => AnalizadorCarga.Analizar(new ArchivoCarga("placas.csv", M.Csv([.. lineas])));
 
-        accion.Should().Throw<ReglaException>().Which.Codigo.Should().Be(ErroresCarga.FormatoNoSoportado);
+        accion.Should().Throw<ReglaException>().Which.Codigo.Should().Be(ErroresCarga.FilasSuperanTope);
     }
 
     /// <summary>Fila de una sola columna.</summary>
