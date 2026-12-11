@@ -13,14 +13,28 @@ export interface Departamento {
 
 export interface ConfiguracionImpuestos {
   contractual: { maxRegistrosLote: number | null; departamentosHabilitados: string[] | null };
-  operativa: { maxRegistrosLote: number | null; correosAviso: string[] };
+  operativa: ConfiguracionOperativaEntrada;
   departamentosDisponibles: Departamento[];
 }
 
+/**
+ * Operativa de la compañía. 1.4.0 (flota): ventana de «recibo por vencer» (B12, 1 a 90 días, 15 por defecto), umbral del
+ * reproceso detenido (G4, minutos, 15 por defecto) y reliquidación después del vencimiento (G7, opt-in). Opcionales: un
+ * backend 1.3.x no los manda; el PUT los reenvía tal como llegaron para no borrarlos.
+ */
 export interface ConfiguracionOperativaEntrada {
   maxRegistrosLote: number | null;
   correosAviso: string[];
+  ventanaReciboPorVencerDias?: number;
+  umbralReprocesoDetenidoMinutos?: number;
+  reliquidacionActiva?: boolean;
+  reliquidacionFrecuenciaDias?: number | null;
 }
+
+export const VENTANA_POR_DEFECTO = 15;
+export const UMBRAL_POR_DEFECTO = 15;
+/** Opciones de «Frecuencia» de la reliquidación programada (G8). */
+export const FRECUENCIAS_RELIQUIDACION = [7, 15, 30] as const;
 
 export interface ConfiguracionContractualEntrada {
   maxRegistrosLote: number | null;
@@ -39,6 +53,10 @@ export const ERRORES_CONFIGURACION: Readonly<Record<string, string>> = {
   APROVISIONAMIENTO_NO_LISTO: "La compañía todavía no puede liquidar porque su configuración con el proveedor no está lista.",
   ...ERRORES_EMPRESA,
   PRODUCTO_SUSPENDIDO: "Impuestos está suspendido para la compañía: solo lectura.",
+  // 1.4.0 (flota): B12, G4 y D2.
+  VENTANA_INVALIDA: "La ventana debe estar entre 1 y 90 días",
+  UMBRAL_INVALIDO: "Escribe un número entero de minutos mayor que cero.",
+  DEPARTAMENTO_YA_CONFIGURADO: "{departamentos} ya tiene un contacto configurado",
 };
 
 const RUTA = "/configuracion";
@@ -52,14 +70,5 @@ export const guardarConfiguracionOperativa = (entrada: ConfiguracionOperativaEnt
 export const guardarConfiguracionContractual = (tenantId: string, entrada: ConfiguracionContractualEntrada) =>
   apiFetch<ConfiguracionImpuestos>(RUTAS_BACKOFFICE.configuracionContractual(tenantId), { method: "PUT", body: entrada });
 
-export interface ContactoRespaldo {
-  direccion: string | null;
-  correo: string | null;
-  telefono: string | null;
-}
-
-export const obtenerContacto = (empresa: string | null, signal?: AbortSignal) =>
-  apiFetch<ContactoRespaldo>(`${RUTA}/contacto`, { signal, empresa });
-
-export const guardarContacto = (entrada: ContactoRespaldo, empresa: string | null) =>
-  apiFetch<ContactoRespaldo>(`${RUTA}/contacto`, { method: "PUT", body: entrada, empresa });
+// D6 (1.4.0): el contacto único de respaldo (/configuracion/contacto) se reemplazó por los contactos por departamento
+// de lib/flota/api.ts (/configuracion/contactos).

@@ -270,7 +270,7 @@ export interface ProyeccionGerencial {
   vehiculosAcantilado?: number;
 }
 
-// ── Alertas (G4/G6) y configuración (B14/G8) ─────────────────────────────────────────────────────────────────────────
+// ── Alertas (G4/G6) ─────────────────────────────────────────────────────────────────────────
 
 export interface Alerta {
   id: string;
@@ -281,11 +281,4 @@ export interface Alerta {
   total?: number | null;
   /** «Liquidar ahora» sobre las placas de la alerta. */
   accionable: boolean;
-}
-
-export interface ConfiguracionFlota {
-  ventanaReciboPorVencerDias: number;
-  umbralReprocesoDetenidoMinutos: number;
-  reliquidacionActiva: boolean;
-  reliquidacionFrecuenciaDias: number | null;
 }

@@ -7,7 +7,6 @@ import type {
   Alerta,
   CoberturaContactos,
   ComposicionFlota,
-  ConfiguracionFlota,
   ContactoEntrada,
   ContactoLiquidacion,
   DescuentosGerencial,
@@ -37,7 +36,6 @@ export const RUTAS_FLOTA = {
   liquidar: (placa: string) => `/liquidaciones/placas/${id(placa)}/liquidar`,
   reprocesos: "/liquidaciones/reprocesos",
   runt: (l: string, i: string) => `/liquidaciones/${id(l)}/items/${id(i)}/runt`,
-  configuracionFlota: "/configuracion/flota",
   contactos: "/configuracion/contactos",
   contacto: (c: string) => `/configuracion/contactos/${id(c)}`,
   cobertura: "/configuracion/contactos/cobertura",
@@ -115,13 +113,7 @@ export const reprocesarPlacas = (placas: string[], o: Opciones = {}) =>
 
 export const obtenerRunt = (l: string, i: string, o: Opciones = {}) => apiFetch<RespuestaRunt>(RUTAS_FLOTA.runt(l, i), o);
 
-// ── Configuración de flota y contactos ───────────────────────────────────────────────────────────────────────────────
-
-export const obtenerConfiguracionFlota = (empresa: string | null, signal?: AbortSignal) =>
-  apiFetch<ConfiguracionFlota>(RUTAS_FLOTA.configuracionFlota, { empresa, signal });
-
-export const guardarConfiguracionFlota = (entrada: ConfiguracionFlota, empresa: string | null) =>
-  apiFetch<ConfiguracionFlota>(RUTAS_FLOTA.configuracionFlota, { method: "PUT", body: entrada, empresa });
+// ── Contactos por departamento (D2). La ventana, el umbral y la reliquidación viajan en PUT /configuracion (operativa). ───────────────────────────────────────────────────────────────────────────────
 
 export const listarContactos = (empresa: string | null, signal?: AbortSignal) =>
   apiFetch<ContactoLiquidacion[]>(RUTAS_FLOTA.contactos, { empresa, signal });
