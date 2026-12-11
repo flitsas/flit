@@ -445,6 +445,11 @@ public static class DependencyInjection
             UseCases.ConsolidadoLotes.SuperAdminSeleccionResolver>();
         services.AddScoped<UseCases.ConsolidadoLotes.LoteSeleccionResolverPorOrigen>();
 
+        // Épica #14676 (HU #14994) — carga masiva de documentos: trámites visibles y elegibles por principal de canal.
+        services.AddScoped<UseCases.CargaDocumentos.ICargaDocumentosVisibilidad,
+            UseCases.CargaDocumentos.CargaDocumentosVisibilidad>();
+        services.AddScoped<UseCases.CargaDocumentos.ResolverTramitesCargablesHandler>();
+
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();
         // Épica #13216 — HU13420: ver y editar los parámetros del motor desde el Super Admin.
