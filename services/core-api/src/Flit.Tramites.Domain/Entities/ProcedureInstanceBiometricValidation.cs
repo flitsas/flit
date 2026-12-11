@@ -258,7 +258,20 @@ public sealed class ProcedureInstanceBiometricValidation
             : new ManualPhotoChecks(
                 ManualPhotoCheck.FromColumns(FaceCheckStatus, FaceCheckReason) ?? ManualPhotoCheck.Unknown,
                 ManualPhotoCheck.FromColumns(IdFrontCheckStatus, IdFrontCheckReason) ?? ManualPhotoCheck.Unknown,
-                ManualPhotoCheck.FromColumns(IdBackCheckStatus, IdBackCheckReason) ?? ManualPhotoCheck.Unknown);
+                ManualPhotoCheck.FromColumns(IdBackCheckStatus, IdBackCheckReason) ?? ManualPhotoCheck.Unknown,
+                LifeCheck ?? ManualPhotoCheck.Unknown);
+
+    // Épica #14777 — prueba de vida (dos giros de cabeza): una foto por giro y el resultado informativo. NULL sin prueba de vida.
+    public string? LifeRightPhotoPath { get; set; }
+
+    public string? LifeLeftPhotoPath { get; set; }
+
+    public string? LifeCheckStatus { get; set; }
+
+    public string? LifeCheckReason { get; set; }
+
+    /// <summary>Épica #14777 — resultado de la prueba de vida, o <c>null</c> si la captura es anterior a este cambio.</summary>
+    public ManualPhotoCheck? LifeCheck => ManualPhotoCheck.FromColumns(LifeCheckStatus, LifeCheckReason, ManualPhotoCheckReasons.Vida);
 
     /// <summary>
     /// HU #14301 (Feature #14300, Épica #14271) — serie del código de integridad de la carta de identidad que FLIT emite al
@@ -478,7 +491,8 @@ public sealed class ProcedureInstanceBiometricValidation
     /// <exception cref="ArgumentException">Falta alguna ruta o el hash de la firma no es SHA-256.</exception>
     public void RegistrarCapturaManual(
         string facePath, string idFrontPath, string idBackPath, string signaturePath, string signatureSha256, DateTimeOffset now,
-        ManualPhotoChecks? photoChecks = null)
+        ManualPhotoChecks? photoChecks = null,
+        string? lifeRightPath = null, string? lifeLeftPath = null)
     {
         AsegurarSesionManualVigente(now);
         if (!TieneConsentimientoManualVigente)
@@ -502,6 +516,11 @@ public sealed class ProcedureInstanceBiometricValidation
         IdFrontCheckReason = checks.IdFront.Reason;
         IdBackCheckStatus = checks.IdBack.State;
         IdBackCheckReason = checks.IdBack.Reason;
+        // Épica #14777 — la prueba de vida también se sobrescribe: sin fotos (opcionales) las rutas quedan en NULL.
+        LifeRightPhotoPath = string.IsNullOrWhiteSpace(lifeRightPath) ? null : lifeRightPath;
+        LifeLeftPhotoPath = string.IsNullOrWhiteSpace(lifeLeftPath) ? null : lifeLeftPath;
+        LifeCheckStatus = checks.Life.State;
+        LifeCheckReason = checks.Life.Reason;
         Status = BiometricEstados.PendienteRevisionManual;
         // HU #14305 — el enlace se consumió: el token cifrado se borra (el hash queda para que el público lo reconozca).
         ManualCaptureTokenEncrypted = null;

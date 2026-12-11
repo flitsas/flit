@@ -48,6 +48,7 @@ function fakeClient(view: ManualCaptureView = VIEW, submit: Mock = vi.fn().mockR
     getManualCapture: vi.fn().mockResolvedValue(view),
     postConsent: vi.fn().mockResolvedValue(undefined),
     submit,
+    postHelp: vi.fn(),
   };
 }
 
@@ -109,7 +110,7 @@ describe("selfie (HU #14308)", () => {
     await capturar(/Capturar rostro/);
     expect(screen.queryByTestId("rechazo-foto")).not.toBeInTheDocument();
     fireEvent.click(confirmar());
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
   });
 
   it("AC2: sin rostro → «No vemos tu rostro» en una región aria-live y se repite; no hay Confirmar", async () => {
@@ -147,7 +148,7 @@ describe("selfie (HU #14308)", () => {
     await capturar(/Capturar rostro/);
     expect(screen.getByTestId("rechazo-foto")).toHaveTextContent("No vemos tu rostro");
     fireEvent.click(screen.getByRole("button", { name: /Continuar sin verificar/ }));
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
   });
 
   it("AC5: si el dispositivo no puede validar, se puede continuar y se avisa sin bloquear", async () => {
@@ -157,7 +158,7 @@ describe("selfie (HU #14308)", () => {
     expect(screen.getByText("No pudimos revisar esta foto. Puedes continuar.")).toBeInTheDocument();
     expect(screen.queryByTestId("rechazo-foto")).not.toBeInTheDocument();
     fireEvent.click(confirmar());
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
   });
 
   it("AC6: la validación no envía imágenes a la red (ni fetch ni sendBeacon) y los motores se precargan", async () => {
@@ -183,27 +184,27 @@ describe("documento (HU #14309)", () => {
     await aRostro(motor, client);
     await capturar(/Capturar rostro/);
     fireEvent.click(confirmar());
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
     return client;
   }
 
   it("AC1: anverso con un rostro visible → se puede confirmar", async () => {
     await aAnverso(motorOk({ rostros: rostrosPorPaso([SELFIE_OK], [RETRATO]) }));
-    await capturar(/Capturar documento/);
+    await capturar(/Capturar (frente|parte de atrás)/);
     expect(screen.queryByTestId("rechazo-foto")).not.toBeInTheDocument();
     fireEvent.click(confirmar());
-    await screen.findByRole("heading", { name: "Documento — reverso" });
+    await screen.findByRole("heading", { name: "Documento — parte de atrás" });
   });
 
   it("AC2: anverso sin rostro → «Muestra el lado de tu documento con tu foto»", async () => {
     await aAnverso(motorOk({ rostros: rostrosPorPaso([SELFIE_OK], []) }));
-    await capturar(/Capturar documento/);
+    await capturar(/Capturar (frente|parte de atrás)/);
     expect(screen.getByTestId("rechazo-foto")).toHaveTextContent("Muestra el lado de tu documento con tu foto");
   });
 
   it("AC5: sin documento → pide encuadrar el documento y se repite", async () => {
     await aAnverso(motorOk({ rostros: rostrosPorPaso([SELFIE_OK], []), hayDocumento: vi.fn(async () => false) }));
-    await capturar(/Capturar documento/);
+    await capturar(/Capturar (frente|parte de atrás)/);
     expect(screen.getByTestId("rechazo-foto")).toHaveTextContent(/Encuadra el documento/);
     expect(screen.getByRole("button", { name: "Repetir" })).toBeInTheDocument();
   });
@@ -212,14 +213,14 @@ describe("documento (HU #14309)", () => {
     const hayDocumento = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
     const hayCodigo = vi.fn(async () => false);
     await aAnverso(motorOk({ rostros: rostrosPorPaso([SELFIE_OK], [RETRATO]), hayDocumento, hayCodigo }));
-    await capturar(/Capturar documento/);
+    await capturar(/Capturar (frente|parte de atrás)/);
     fireEvent.click(confirmar());
-    await screen.findByRole("heading", { name: "Documento — reverso" });
-    await capturar(/Capturar documento/);
+    await screen.findByRole("heading", { name: "Documento — parte de atrás" });
+    await capturar(/Capturar (frente|parte de atrás)/);
     expect(screen.getByTestId("rechazo-foto")).toHaveTextContent(/Encuadra el documento/);
     expect(hayCodigo).not.toHaveBeenCalled();
     fireEvent.click(repetir());
-    await capturar(/Capturar documento/);
+    await capturar(/Capturar (frente|parte de atrás)/);
     expect(screen.queryByTestId("rechazo-foto")).not.toBeInTheDocument();
     fireEvent.click(confirmar());
     await screen.findByRole("heading", { name: "Autorización de trámite digital" });
@@ -232,16 +233,16 @@ describe("documento (HU #14309)", () => {
     const motor = motorOk({ rostros: rostrosPorPaso([SELFIE_OK], () => cajas.anverso) });
     await aAnverso(motor, VIEW, submit);
     for (let i = 0; i < 2; i++) {
-      await capturar(/Capturar documento/);
+      await capturar(/Capturar (frente|parte de atrás)/);
       expect(screen.getByTestId("rechazo-foto")).toBeInTheDocument();
       fireEvent.click(repetir());
-      await screen.findByRole("button", { name: /Capturar documento/ });
+      await screen.findByRole("button", { name: /Capturar (frente|parte de atrás)/ });
     }
     cajas.anverso = [RETRATO]; // el tercer intento pasa
-    await capturar(/Capturar documento/);
+    await capturar(/Capturar (frente|parte de atrás)/);
     fireEvent.click(confirmar());
-    await screen.findByRole("heading", { name: "Documento — reverso" });
-    await capturar(/Capturar documento/);
+    await screen.findByRole("heading", { name: "Documento — parte de atrás" });
+    await capturar(/Capturar (frente|parte de atrás)/);
     fireEvent.click(confirmar());
     await screen.findByRole("heading", { name: "Autorización de trámite digital" });
     sign();
@@ -249,28 +250,28 @@ describe("documento (HU #14309)", () => {
     await waitFor(() => expect(firmar).toBeEnabled());
     fireEvent.click(firmar);
     // De vuelta en el anverso (foto ya confirmada, vista previa): «Repetir» y fallar de nuevo cuenta como el 3.º fallo.
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
     cajas.anverso = [];
     fireEvent.click(repetir());
-    await screen.findByRole("button", { name: /Capturar documento/ });
-    await capturar(/Capturar documento/);
+    await screen.findByRole("button", { name: /Capturar (frente|parte de atrás)/ });
+    await capturar(/Capturar (frente|parte de atrás)/);
     expect(screen.queryByRole("button", { name: /Continuar sin verificar/ })).not.toBeInTheDocument();
     expect(screen.getByText("Si no pasa otra vez, podrás continuar.")).toBeInTheDocument(); // el contador llegó a 3, no a 1
     fireEvent.click(repetir());
     // Cuarta foto: ya puede continuar.
-    await capturar(/Capturar documento/);
+    await capturar(/Capturar (frente|parte de atrás)/);
     fireEvent.click(screen.getByRole("button", { name: /Continuar sin verificar/ }));
-    await screen.findByRole("heading", { name: "Documento — reverso" });
+    await screen.findByRole("heading", { name: "Documento — parte de atrás" });
   });
 
   it("AC7: pasaporte (sin reverso): valida que sea un documento, no el lado, y el flujo sigue con las tres fotos", async () => {
     const motor = motorOk({ rostros: rostrosPorPaso([SELFIE_OK], []), hayCodigo: vi.fn(async () => false) });
     await aAnverso(motor, { ...VIEW, documentType: "PAS" });
-    await capturar(/Capturar documento/); // anverso sin rostro: pasa porque es un documento
+    await capturar(/Capturar (frente|parte de atrás)/); // anverso sin rostro: pasa porque es un documento
     expect(screen.queryByTestId("rechazo-foto")).not.toBeInTheDocument();
     fireEvent.click(confirmar());
-    await screen.findByRole("heading", { name: "Documento — reverso" });
-    await capturar(/Capturar documento/); // reverso sin código: pasa
+    await screen.findByRole("heading", { name: "Documento — parte de atrás" });
+    await capturar(/Capturar (frente|parte de atrás)/); // reverso sin código: pasa
     expect(screen.queryByTestId("rechazo-foto")).not.toBeInTheDocument();
     expect(motor.hayCodigo).not.toHaveBeenCalled();
     fireEvent.click(confirmar());
@@ -287,16 +288,16 @@ describe("envío del resultado (contrato validacionFotos)", () => {
     await aRostro(motor, fakeClient(VIEW, submit));
     await capturar(/Capturar rostro/);
     fireEvent.click(confirmar());
-    await screen.findByRole("heading", { name: "Documento — anverso" });
+    await screen.findByRole("heading", { name: "Documento — frente" });
     for (let i = 0; i < 3; i++) {
-      await capturar(/Capturar documento/);
+      await capturar(/Capturar (frente|parte de atrás)/);
       fireEvent.click(repetir());
-      await screen.findByRole("button", { name: /Capturar documento/ });
+      await screen.findByRole("button", { name: /Capturar (frente|parte de atrás)/ });
     }
-    await capturar(/Capturar documento/);
+    await capturar(/Capturar (frente|parte de atrás)/);
     fireEvent.click(screen.getByRole("button", { name: /Continuar sin verificar/ }));
-    await screen.findByRole("heading", { name: "Documento — reverso" });
-    await capturar(/Capturar documento/);
+    await screen.findByRole("heading", { name: "Documento — parte de atrás" });
+    await capturar(/Capturar (frente|parte de atrás)/);
     fireEvent.click(confirmar());
     await screen.findByRole("heading", { name: "Autorización de trámite digital" });
     sign();
@@ -308,6 +309,8 @@ describe("envío del resultado (contrato validacionFotos)", () => {
       rostro: { estado: "verificada", motivo: null },
       anverso: { estado: "no_verificada", motivo: "lado_incorrecto" },
       reverso: { estado: "verificada", motivo: null },
+      // El motor falso no sabe medir giros: la prueba de vida se omite y queda «sin soporte».
+      vida: { estado: "no_verificada", motivo: "sin_soporte" },
     });
   });
 

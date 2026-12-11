@@ -350,7 +350,7 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
         // duplica esa integración, solo decide a quién y cuándo se le dispara.
         var (coreResult, coreError, _) = await kyverumVerify.EnviarYCrearValidacionAsync(
             instance, command.TenantId, parte, subject.Nombre!, subject.TipoDocumento!, subject.NumeroDocumento!,
-            emailDestino, ct).ConfigureAwait(false);
+            emailDestino, requestedBy: null, ct).ConfigureAwait(false);
         if (coreError is not null)
             return (null, coreError, null, null);
 

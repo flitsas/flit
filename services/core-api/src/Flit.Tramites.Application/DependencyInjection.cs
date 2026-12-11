@@ -315,6 +315,8 @@ public static class DependencyInjection
         services.AddScoped<UseCases.ProcedureInstances.ManualCapture.GetManualCaptureHandler>();
         services.AddScoped<UseCases.ProcedureInstances.ManualCapture.RegistrarConsentimientoManualHandler>();
         services.AddScoped<UseCases.ProcedureInstances.ManualCapture.EnviarCapturaManualHandler>();
+        // Épica #14777 — solicitud de ayuda del cliente desde el enlace de captura (despacho en segundo plano en Infraestructura).
+        services.AddScoped<UseCases.ProcedureInstances.ManualCapture.SolicitarAyudaCapturaManualHandler>();
         // HU #12162 — reasignar el gestor responsable del trámite (AssignedToUserId), sin tocar
         // CreatedByUserId (quién radicó).
         services.AddScoped<AdminReasignarGestorHandler>();

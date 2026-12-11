@@ -349,6 +349,91 @@ describe('TramiteTrackingModal', () => {
     expect(within(historial).queryByText(/manual/i)).not.toBeInTheDocument();
   });
 
+  // Épica #14777 — quién pidió la validación de identidad.
+  it('una validación de identidad solicitada muestra parte, quién y su rol/compañía', async () => {
+    getInstance.mockResolvedValue({
+      events: [
+        {
+          tipo: 'identidad_solicitada',
+          createdAt: '2026-12-01T15:00:00Z',
+          createdByName: 'Laura Restrepo',
+          requestedByRole: 'Gestor',
+          requestedByCompany: 'Renting Colombia S.A.S',
+          partyRole: 'comprador',
+        },
+      ],
+    });
+    render(<TramiteTrackingModal open item={fila()} onClose={() => undefined} />);
+
+    const historial = await screen.findByRole('list', { name: 'Historial de estados del trámite' });
+    expect(within(historial).getByText('Validación de identidad solicitada · Comprador')).toBeInTheDocument();
+    expect(
+      within(historial).getByText('Solicitada por Laura Restrepo (Gestor · Renting Colombia S.A.S)'),
+    ).toBeInTheDocument();
+    expect(within(historial).queryByText(/Reenvío de validación/)).not.toBeInTheDocument();
+  });
+
+  it('identidad solicitada omite lo que falte (sin compañía)', async () => {
+    getInstance.mockResolvedValue({
+      events: [
+        {
+          tipo: 'identidad_solicitada',
+          createdAt: '2026-12-01T15:00:00Z',
+          createdByName: 'Laura Restrepo',
+          requestedByRole: 'Gestor',
+          requestedByCompany: null,
+          partyRole: 'vendedor',
+        },
+      ],
+    });
+    render(<TramiteTrackingModal open item={fila()} onClose={() => undefined} />);
+
+    const historial = await screen.findByRole('list', { name: 'Historial de estados del trámite' });
+    expect(within(historial).getByText('Solicitada por Laura Restrepo (Gestor)')).toBeInTheDocument();
+  });
+
+  it('la ayuda solicitada por el cliente muestra el caso y la novedad', async () => {
+    getInstance.mockResolvedValue({
+      events: [
+        {
+          tipo: 'identidad_ayuda_solicitada',
+          createdAt: '2026-12-01T16:00:00Z',
+          createdByName: null,
+          partyRole: 'vendedor',
+          helpNovedad: 'No me abre la cámara',
+          helpPaso: 'rostro',
+          helpTicketId: '14999',
+        },
+      ],
+    });
+    render(<TramiteTrackingModal open item={fila()} onClose={() => undefined} />);
+
+    const historial = await screen.findByRole('list', { name: 'Historial de estados del trámite' });
+    expect(within(historial).getByText('El cliente solicitó ayuda · Vendedor')).toBeInTheDocument();
+    expect(within(historial).getByText('Caso #14999')).toBeInTheDocument();
+    expect(within(historial).getByText('No me abre la cámara')).toBeInTheDocument();
+    expect(within(historial).queryByText(/Reenvío de validación/)).not.toBeInTheDocument();
+  });
+
+  it('la ayuda sin ticket dice «Caso en radicación»', async () => {
+    getInstance.mockResolvedValue({
+      events: [
+        {
+          tipo: 'identidad_ayuda_solicitada',
+          createdAt: '2026-12-01T16:00:00Z',
+          createdByName: null,
+          partyRole: 'comprador',
+          helpNovedad: 'Error al firmar',
+          helpTicketId: null,
+        },
+      ],
+    });
+    render(<TramiteTrackingModal open item={fila()} onClose={() => undefined} />);
+
+    const historial = await screen.findByRole('list', { name: 'Historial de estados del trámite' });
+    expect(within(historial).getByText('Caso en radicación')).toBeInTheDocument();
+  });
+
   it('cerrado no consulta nada', async () => {
     render(<TramiteTrackingModal open={false} item={fila()} onClose={() => undefined} />);
     await waitFor(() => expect(getStatusHistory).not.toHaveBeenCalled());

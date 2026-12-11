@@ -820,7 +820,8 @@
             "El enlace de captura le llega a la persona por correo; la pantalla no lo muestra ni se puede copiar. Si no le llegó, usa «Reenviar validación».",
             "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Reenviar validación», dentro del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada.",
             "En el detalle de cada sesión ves el «ID de Verify» y la «Referencia en Verify» (el número del trámite que se le envía al proveedor), cada uno con su botón de copiar y una línea que explica qué es: el ID de Verify identifica la validación en el proveedor y sirve para buscarla allá; la referencia es el ID del trámite que FLIT le envía al crearla (sin trámite no hay). Sirven para dar soporte con el proveedor.",
-            "La persona completa el flujo biométrico en el dispositivo indicado.",
+            "La persona completa el flujo biométrico en el dispositivo indicado. Si el proveedor no está disponible para esa persona, completa una captura manual de cinco pasos (Datos, Rostro, Frente, Atrás y Firma) desde su celular o computador. En el paso Rostro, después de la foto, hace una prueba de vida: gira la cabeza despacio hacia su derecha y luego hacia su izquierda cuando se le indica, y la página toma una foto en cada giro sin que tenga que pulsar nada. Si el celular no puede detectar el giro o no lo logra tras tres intentos, puede continuar y la prueba queda marcada para revisión.",
+            "En cualquier momento de esa página (también si la cámara falla o se niega el permiso, o si el enlace venció) la persona puede pulsar el enlace «¿Problemas? Solicita ayuda» que está al final de la tarjeta, escribir qué problema tiene y enviarlo. Se le recuerda no escribir su número de documento ni datos bancarios: no hace falta dar datos personales y soporte recibe su mensaje junto con el paso en el que estaba y la contacta. Al enviar ve «Recibimos tu solicitud. Soporte te contactará.» y, si ya hay número, «Caso #…»; si ya había pedido ayuda antes, su mensaje se suma a esa solicitud. Si pide ayuda muchas veces seguidas, se le pide esperar un momento. Si el enlace no existe, la página muestra el correo de soporte en lugar del enlace.",
             "El estado vuelve al trámite: pendiente, aprobado, rechazado o vencido.",
             "Con todas las identidades aprobadas, el wizard puede quitar el bloqueo correspondiente."
           ],
@@ -939,7 +940,9 @@
             "Paso 3 (opcional): si el correo registrado está mal, escribe el correcto en «Nuevo correo» de esa persona. Se guarda en el trámite y en Validaciones de Identidad, y el enlace sale a ese correo. Si lo dejas vacío, se envía al correo de siempre.",
             "Paso 4: pulsa «Reenviar». El cuadro no se cierra: te muestra el resultado de cada persona (enviado o el motivo por el que no salió). El enlace llega a la persona por correo; no se muestra en pantalla.",
             "Matrícula: solo aparece el comprador. Otros trámites: aparecen las personas que ese trámite pide validar.",
-            "Cada reenvío queda en el seguimiento del trámite: quién lo hizo, a qué persona y, si se corrigió, el correo anterior y el nuevo."
+            "Cada reenvío queda en el seguimiento del trámite: quién lo hizo, a qué persona y, si se corrigió, el correo anterior y el nuevo.",
+            "Cuando se solicita la validación de identidad de una parte, el seguimiento muestra «Validación de identidad solicitada · Vendedor/Comprador», con quién la pidió, su rol y su compañía.",
+            "Si el cliente pide ayuda desde la página de captura, el seguimiento muestra «El cliente solicitó ayuda · Vendedor/Comprador» con el número de caso (o «Caso en radicación» mientras se crea) y lo que escribió."
           ],
           "callouts": [
             {
@@ -3578,8 +3581,9 @@
           ],
           "bullets": [
             "Selfie: debe aparecer un solo rostro dentro del óvalo.",
-            "Anverso: debe verse un documento con un rostro.",
-            "Reverso: debe verse un documento. No se exige leer un código de barras ni un QR.",
+            "Frente del documento: debe verse un documento con un rostro.",
+            "Parte de atrás del documento: debe verse un documento. No se exige leer un código de barras ni un QR.",
+            "Prueba de vida: la persona gira la cabeza hacia su derecha y luego hacia su izquierda cuando la página se lo indica, y se toma una foto en cada giro. El giro se mide en el mismo celular.",
             "Pasaporte: se revisa que sea un documento, pero no el lado. La persona toma igual las tres fotos."
           ],
           "callouts": []
@@ -3588,7 +3592,7 @@
           "id": "repetir",
           "title": "2. Si la foto no pasa",
           "paragraphs": [
-            "La persona ve el motivo y repite la foto. Tras tres fotos rechazadas de un mismo lado, si la siguiente tampoco pasa, puede elegir «Continuar sin verificar». También puede continuar si su celular no logra hacer la revisión."
+            "La persona ve el motivo y repite la foto. Tras tres fotos rechazadas de un mismo lado, si la siguiente tampoco pasa, puede elegir «Continuar sin verificar». También puede continuar si su celular no logra hacer la revisión. En la prueba de vida, si no se detecta el giro tras tres intentos (cada uno dura unos ocho segundos), aparece el botón «Continuar»."
           ],
           "bullets": [],
           "callouts": []
@@ -3598,7 +3602,8 @@
           "title": "3. Qué hacer con una foto «No verificada»",
           "paragraphs": [
             "En el detalle de revisión, esas fotos muestran «No verificada» y el motivo. Es información para que las mires con más cuidado: no impide aprobar ni rechazar.",
-            "Una foto verificada tampoco es una aprobación. La revisión no comprueba si la persona está presente ni si el rostro coincide con el del documento: esa decisión sigue siendo tuya."
+            "Si la persona hizo la prueba de vida, el detalle muestra las dos fotos de los giros (derecha e izquierda) junto a las demás. Si no se logró, ves el aviso «Prueba de vida no verificada» con el motivo: giro no detectado, o sin soporte cuando el celular no pudo hacerla. Tampoco impide aprobar ni rechazar.",
+            "Una foto verificada tampoco es una aprobación. La revisión no comprueba si el rostro coincide con el del documento ni reemplaza tu criterio: las fotos de la prueba de vida te ayudan a ver que la persona estaba presente, pero esa decisión sigue siendo tuya."
           ],
           "bullets": [],
           "callouts": [

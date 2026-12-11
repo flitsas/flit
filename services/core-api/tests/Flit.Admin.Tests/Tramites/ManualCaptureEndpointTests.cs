@@ -270,6 +270,68 @@ public sealed class ManualCaptureEndpointTests : IClassFixture<ManualCaptureEndp
         _factory.Storage.Saved.Where(s => s.Key == id).Should().HaveCount(4);
     }
 
+    // ── Épica #14777: prueba de vida por HTTP real + Postgres real ──────────────────────────
+
+    [Fact]
+    public async Task Epica14777_Submit_con_fotos_de_vida_las_guarda_con_su_resultado_y_con_los_4_originales()
+    {
+        var (id, token) = await SeedAsync(consentAt: DateTimeOffset.UtcNow.AddHours(-1));
+        var form = Form();
+        form.Add(Contenido(Jpeg(70), "image/jpeg"), "vida_derecha", "vida_derecha.jpg");
+        form.Add(Contenido(Png(70), "image/png"), "vida_izquierda", "vida_izquierda.png");
+        form.Add(new StringContent("""{"vida":{"estado":"no_verificada","motivo":"giro_no_detectado"}}"""), "validacionFotos");
+
+        var response = await Submit(token, form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        await using var db = NewDb();
+        var v = await db.ProcedureInstanceBiometricValidations.AsNoTracking().SingleAsync(x => x.Id == id, Ct);
+        v.Status.Should().Be(BiometricEstados.PendienteRevisionManual);
+        v.LifeRightPhotoPath.Should().NotBeNullOrWhiteSpace();
+        v.LifeLeftPhotoPath.Should().NotBeNullOrWhiteSpace();
+        v.LifeCheckStatus.Should().Be("no_verificada");
+        v.LifeCheckReason.Should().Be("giro_no_detectado");
+        _factory.Storage.Saved.Where(s => s.Key == id).Select(s => s.Tipo).Should().BeEquivalentTo(
+            "manual_rostro", "manual_anverso", "manual_reverso", "identity_signature", "manual_vida_derecha", "manual_vida_izquierda");
+    }
+
+    [Fact]
+    public async Task Epica14777_Submit_sin_fotos_de_vida_funciona_igual_y_deja_la_vida_sin_resultado()
+    {
+        var (id, token) = await SeedAsync(consentAt: DateTimeOffset.UtcNow.AddHours(-1));
+
+        var response = await Submit(token, Form());
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        await using var db = NewDb();
+        var v = await db.ProcedureInstanceBiometricValidations.AsNoTracking().SingleAsync(x => x.Id == id, Ct);
+        v.LifeRightPhotoPath.Should().BeNull();
+        v.LifeLeftPhotoPath.Should().BeNull();
+        v.LifeCheckStatus.Should().Be("no_verificada");
+        v.LifeCheckReason.Should().Be("sin_resultado");
+        _factory.Storage.Saved.Where(s => s.Key == id).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public async Task Epica14777_Submit_con_foto_de_vida_que_no_es_imagen_responde_415_y_no_guarda_nada()
+    {
+        var (id, token) = await SeedAsync(consentAt: DateTimeOffset.UtcNow.AddHours(-1));
+        var form = Form();
+        form.Add(Contenido("GIF89a-no-soportado"u8.ToArray(), "image/gif"), "vida_derecha", "vida_derecha.gif");
+
+        var response = await Submit(token, form);
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnsupportedMediaType);
+        _factory.Storage.Saved.Where(s => s.Key == id).Should().BeEmpty();
+    }
+
+    private static ByteArrayContent Contenido(byte[] bytes, string tipo)
+    {
+        var contenido = new ByteArrayContent(bytes);
+        contenido.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(tipo);
+        return contenido;
+    }
+
     // ── HU #14310: validacionFotos por HTTP real + Postgres real ────────────────────────────
 
     [Theory]

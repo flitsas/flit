@@ -92,3 +92,71 @@ describe('Detalle manual — fotos no verificadas (HU #14311)', () => {
     expect(within(dialog).getByRole('button', { name: /rechazar/i })).toBeEnabled();
   });
 });
+
+/** Épica #14777 — prueba de vida: fotos `vida-derecha` / `vida-izquierda` y su resultado en la revisión. */
+describe('Detalle manual — prueba de vida (Épica #14777)', () => {
+  const VIDA_IMAGENES: ('vida-derecha' | 'vida-izquierda')[] = ['vida-derecha', 'vida-izquierda'];
+
+  function clienteVida(
+    validacionFotos: ManualPhotoChecks | null,
+    vidaImagenes: ('vida-derecha' | 'vida-izquierda')[] | undefined,
+  ): ManualReviewClient & { pedidas: string[] } {
+    const base = createMockManualReviewClient({ delayMs: 0, now: NOW });
+    const pedidas: string[] = [];
+    return {
+      ...base,
+      pedidas,
+      getManualDetail: async (id, signal) => ({ ...(await base.getManualDetail(id, signal)), validacionFotos, vidaImagenes }),
+      getManualImage: async (id, kind, signal) => {
+        pedidas.push(kind);
+        return kind.startsWith('vida-') ? new Blob(['<svg/>'], { type: 'image/svg+xml' }) : base.getManualImage(id, kind, signal);
+      },
+    };
+  }
+
+  it('muestra las dos fotos de vida y las pide a manual-images/vida-derecha|vida-izquierda', async () => {
+    const client = clienteVida({ rostro: OK, anverso: OK, reverso: OK, vida: OK }, VIDA_IMAGENES);
+    const dialog = await abrir(client);
+    expect(await within(dialog).findByAltText('fotograma del giro a la derecha')).toBeInTheDocument();
+    expect(await within(dialog).findByAltText('fotograma del giro a la izquierda')).toBeInTheDocument();
+    expect(within(dialog).getByText('Prueba de vida (giro a la derecha)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Prueba de vida (giro a la izquierda)')).toBeInTheDocument();
+    expect(client.pedidas).toEqual(expect.arrayContaining(['vida-derecha', 'vida-izquierda']));
+    // Verificada: ningún aviso.
+    expect(within(dialog).queryByText(/Prueba de vida no verificada/)).not.toBeInTheDocument();
+  });
+
+  it('vida no verificada por giro no detectado: aviso con el mismo lenguaje que las demás fotos', async () => {
+    const dialog = await abrir(
+      clienteVida(
+        { rostro: OK, anverso: OK, reverso: OK, vida: { estado: 'no_verificada', motivo: 'giro_no_detectado' } },
+        VIDA_IMAGENES,
+      ),
+    );
+    const aviso = within(dialog).getByTestId('aviso-vida');
+    expect(aviso).toHaveTextContent('Prueba de vida no verificada · giro no detectado');
+  });
+
+  it('vida no verificada sin soporte del dispositivo: aviso sin fotos de vida', async () => {
+    const dialog = await abrir(
+      clienteVida({ rostro: OK, anverso: OK, reverso: OK, vida: { estado: 'no_verificada', motivo: 'sin_soporte' } }, undefined),
+    );
+    expect(within(dialog).getByTestId('aviso-vida')).toHaveTextContent('Prueba de vida no verificada · sin soporte');
+    expect(within(dialog).queryByText(/Prueba de vida \(giro/)).not.toBeInTheDocument();
+  });
+
+  it('capturas anteriores (sin vida ni vidaImagenes): ni fotos ni aviso de vida', async () => {
+    const dialog = await abrir(clienteVida({ rostro: OK, anverso: OK, reverso: OK }, undefined));
+    expect(within(dialog).queryByTestId('aviso-vida')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/Prueba de vida/)).not.toBeInTheDocument();
+  });
+
+  it('la vida no verificada no cuenta como foto del trío y no bloquea aprobar ni rechazar', async () => {
+    const dialog = await abrir(
+      clienteVida({ rostro: OK, anverso: OK, reverso: OK, vida: { estado: 'no_verificada', motivo: 'giro_no_detectado' } }, VIDA_IMAGENES),
+    );
+    expect(within(dialog).getByRole('button', { name: /aprobar/i })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: /rechazar/i })).toBeEnabled();
+    expect(within(dialog).queryByText('No verificada.')).not.toBeInTheDocument();
+  });
+});
