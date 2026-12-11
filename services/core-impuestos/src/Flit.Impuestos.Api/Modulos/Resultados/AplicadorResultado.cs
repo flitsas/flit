@@ -189,6 +189,8 @@ public sealed partial class AplicadorResultado(
         item.ErrorClase = exitoso ? null : t.Nueva.ClaseError;
         item.ErrorCodigo = exitoso ? null : Recortar(t.ErrorCodigo, 48);
         item.CapaFallo = CapasDeFallo.De(item.Estado, item.ErrorCodigo);
+        if (!exitoso && ClasificacionErrores.FueraDeContrato(item.ErrorCodigo))
+            FueraDeContrato(log, item.ErrorCodigo!);
         item.ErrorMensaje = exitoso ? null : Recortar(r.ErrorMensaje, 500);
         item.Parcial = t.Parcial;
         if (!reemplaza)
@@ -280,6 +282,10 @@ public sealed partial class AplicadorResultado(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Resultado aplicado al ítem {Item}: {Estado}; lote {Lote} de {Antes} a {Despues}.")]
     private static partial void Aplicado(ILogger logger, Guid item, EstadoItem estado, Guid lote, EstadoLote antes, EstadoLote despues);
+
+    /// <summary>C5: el scraper mandó un código que su contrato no declara (p. ej. job_not_retryable). Solo el código, sin datos.</summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Evento codigo_scraper_fuera_de_contrato: código {Codigo}; queda en DEPENDE.")]
+    private static partial void FueraDeContrato(ILogger logger, string codigo);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Conflicto de concurrencia al aplicar el resultado del ítem {Item} (intento {Intento}); se reintenta.")]
     private static partial void Reintento(ILogger logger, Guid item, int intento);

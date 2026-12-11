@@ -1054,7 +1054,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         {
                             t.HasComment("Placas de cada liquidación con su estado y resultado. PII cifrada (DA-7).");
 
-                            t.HasCheckConstraint("ck_liquidacion_items_error_clase", "error_clase IS NULL OR error_clase IN ('CORREGIR_DATOS', 'DEPENDE', 'REINTENTABLE')");
+                            t.HasCheckConstraint("ck_liquidacion_items_error_clase", "error_clase IS NULL OR error_clase IN ('CORREGIR_DATOS', 'DEPENDE', 'REINTENTABLE', 'GESTION_DIRECTA', 'OPERACION')");
 
                             t.HasCheckConstraint("ck_liquidacion_items_estado", "estado IN ('PENDIENTE', 'CONSULTANDO_RUNT', 'REINTENTO_PROGRAMADO', 'ENVIANDO', 'ENVIADO', 'INCIERTO', 'INCIERTO_REQUIERE_DECISION', 'DATOS_INCOMPLETOS', 'DEPARTAMENTO_NO_HABILITADO', 'EXITOSO', 'ERROR', 'SIN_RESULTADO_LOTE_CERRADO', 'NO_APLICA', 'OMITIDA')");
                         });
@@ -1267,7 +1267,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_liquidacion_item_intentos_disparo", "disparo IN ('CARGA', 'EXPRESS', 'REPROCESO', 'LIQUIDAR_AHORA')");
 
-                            t.HasCheckConstraint("ck_liquidacion_item_intentos_error_clase", "error_clase IS NULL OR error_clase IN ('CORREGIR_DATOS', 'DEPENDE', 'REINTENTABLE')");
+                            t.HasCheckConstraint("ck_liquidacion_item_intentos_error_clase", "error_clase IS NULL OR error_clase IN ('CORREGIR_DATOS', 'DEPENDE', 'REINTENTABLE', 'GESTION_DIRECTA', 'OPERACION')");
 
                             t.HasCheckConstraint("ck_liquidacion_item_intentos_estado", "estado IN ('PENDIENTE', 'CONSULTANDO_RUNT', 'REINTENTO_PROGRAMADO', 'ENVIANDO', 'ENVIADO', 'INCIERTO', 'INCIERTO_REQUIERE_DECISION', 'DATOS_INCOMPLETOS', 'DEPARTAMENTO_NO_HABILITADO', 'EXITOSO', 'ERROR', 'SIN_RESULTADO_LOTE_CERRADO', 'NO_APLICA', 'OMITIDA')");
 
