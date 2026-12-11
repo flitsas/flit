@@ -59,6 +59,75 @@ public sealed class ManualDetailEndpointTests : IClassFixture<ManualReviewFactor
     }
 
     [Fact]
+    public async Task Epica14777_Detalle_expone_vida_y_vidaImagenes_cuando_hubo_prueba_de_vida()
+    {
+        var seeded = await _host.SeedAsync(conVida: true);
+        _host.AuthenticateSuperAdmin();
+
+        var response = await _host.GetAsync($"{Base}/{seeded.Id}/manual-detail");
+
+        var body = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var json = JsonDocument.Parse(body);
+        var root = json.RootElement;
+        var vida = root.GetProperty("validacionFotos").GetProperty("vida");
+        vida.GetProperty("estado").GetString().Should().Be("no_verificada");
+        vida.GetProperty("motivo").GetString().Should().Be("giro_no_detectado");
+        root.GetProperty("vidaImagenes").EnumerateArray().Select(e => e.GetString())
+            .Should().Equal("vida-derecha", "vida-izquierda");
+        root.GetProperty("images").EnumerateArray().Select(i => i.GetProperty("kind").GetString())
+            .Should().Equal("rostro", "anverso", "reverso", "firma");
+        foreach (var path in seeded.Paths.Values)
+            body.Should().NotContain(path);
+    }
+
+    [Fact]
+    public async Task Epica14777_Detalle_sin_prueba_de_vida_trae_vidaImagenes_vacia()
+    {
+        var seeded = await _host.SeedAsync();
+        _host.AuthenticateSuperAdmin();
+
+        var response = await _host.GetAsync($"{Base}/{seeded.Id}/manual-detail");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        json.RootElement.GetProperty("vidaImagenes").EnumerateArray().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("vida-derecha")]
+    [InlineData("vida-izquierda")]
+    public async Task Epica14777_Imagenes_de_vida_se_entregan_al_SuperAdmin_y_dan_403_a_AdminCompany(string kind)
+    {
+        var seeded = await _host.SeedAsync(conVida: true);
+        _host.AuthenticateSuperAdmin();
+
+        var response = await _host.GetAsync($"{Base}/{seeded.Id}/manual-images/{kind}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("image/jpeg");
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        (await response.Content.ReadAsByteArrayAsync(Ct)).Should().Equal(ManualReviewHost.JpegBytes);
+
+        _host.AuthenticateAdminCompany();
+        (await _host.GetAsync($"{Base}/{seeded.Id}/manual-images/{kind}")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Theory]
+    [InlineData("vida-derecha")]
+    [InlineData("vida-izquierda")]
+    public async Task Epica14777_Imagenes_de_vida_inexistentes_responden_404_sin_auditar(string kind)
+    {
+        var seeded = await _host.SeedAsync();
+        _host.AuthenticateSuperAdmin();
+
+        var response = await _host.GetAsync($"{Base}/{seeded.Id}/manual-images/{kind}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await _host.AuditAsync(seeded.Id)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task AC4_Sin_captura_aun_el_detalle_no_trae_imagenes_y_si_el_vencimiento_del_enlace()
     {
         var seeded = await _host.SeedAsync(BiometricEstados.ManualActivo, conImagenes: false, consentimientoVigente: false);

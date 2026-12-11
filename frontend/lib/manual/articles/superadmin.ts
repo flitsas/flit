@@ -994,8 +994,9 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         ],
         bullets: [
           "Selfie: debe aparecer un solo rostro dentro del óvalo.",
-          "Anverso: debe verse un documento con un rostro.",
-          "Reverso: debe verse un documento. No se exige leer un código de barras ni un QR.",
+          "Frente del documento: debe verse un documento con un rostro.",
+          "Parte de atrás del documento: debe verse un documento. No se exige leer un código de barras ni un QR.",
+          "Prueba de vida: la persona gira la cabeza hacia su derecha y luego hacia su izquierda cuando la página se lo indica, y se toma una foto en cada giro. El giro se mide en el mismo celular.",
           "Pasaporte: se revisa que sea un documento, pero no el lado. La persona toma igual las tres fotos.",
         ],
       },
@@ -1003,7 +1004,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         id: "repetir",
         title: "2. Si la foto no pasa",
         paragraphs: [
-          "La persona ve el motivo y repite la foto. Tras tres fotos rechazadas de un mismo lado, si la siguiente tampoco pasa, puede elegir «Continuar sin verificar». También puede continuar si su celular no logra hacer la revisión.",
+          "La persona ve el motivo y repite la foto. Tras tres fotos rechazadas de un mismo lado, si la siguiente tampoco pasa, puede elegir «Continuar sin verificar». También puede continuar si su celular no logra hacer la revisión. En la prueba de vida, si no se detecta el giro tras tres intentos (cada uno dura unos ocho segundos), aparece el botón «Continuar».",
         ],
       },
       {
@@ -1011,7 +1012,8 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
         title: "3. Qué hacer con una foto «No verificada»",
         paragraphs: [
           "En el detalle de revisión, esas fotos muestran «No verificada» y el motivo. Es información para que las mires con más cuidado: no impide aprobar ni rechazar.",
-          "Una foto verificada tampoco es una aprobación. La revisión no comprueba si la persona está presente ni si el rostro coincide con el del documento: esa decisión sigue siendo tuya.",
+          "Si la persona hizo la prueba de vida, el detalle muestra las dos fotos de los giros (derecha e izquierda) junto a las demás. Si no se logró, ves el aviso «Prueba de vida no verificada» con el motivo: giro no detectado, o sin soporte cuando el celular no pudo hacerla. Tampoco impide aprobar ni rechazar.",
+          "Una foto verificada tampoco es una aprobación. La revisión no comprueba si el rostro coincide con el del documento ni reemplaza tu criterio: las fotos de la prueba de vida te ayudan a ver que la persona estaba presente, pero esa decisión sigue siendo tuya.",
         ],
         callouts: [
           {

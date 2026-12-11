@@ -120,6 +120,138 @@ public sealed class ManualCaptureSubmitHandlerTests
         $"{entry.Message} {entry.Detail}".Should().NotContain("900111222").And.NotContain("Ana").And.NotContain(Token);
     }
 
+    // ── Épica #14777 — prueba de vida ───────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Epica14777_EnvioConFotosDeVida_LasGuardaConSuTipoYElResultado()
+    {
+        var v = Fila();
+        var cmd = Command() with
+        {
+            VidaDerecha = Up(Img.Jpeg()),
+            VidaIzquierda = Up(Img.Png()),
+            ValidacionFotos = """{"vida":{"estado":"verificada","motivo":null}}""",
+        };
+
+        var (_, error) = await Handler().HandleAsync(cmd, Ct);
+
+        error.Should().BeNull();
+        _storage.Saved.Select(s => s.Tipo).Should().Equal(
+            "manual_rostro", "manual_anverso", "manual_reverso", "identity_signature", "manual_vida_derecha", "manual_vida_izquierda");
+        v.LifeRightPhotoPath.Should().Be(_storage.Saved[4].Path);
+        v.LifeLeftPhotoPath.Should().Be(_storage.Saved[5].Path);
+        _storage.Saved[4].Filename.Should().StartWith("vida-derecha-").And.EndWith(".jpg");
+        _storage.Saved[5].Filename.Should().StartWith("vida-izquierda-").And.EndWith(".png");
+        v.LifeCheckStatus.Should().Be("verificada");
+        v.LifeCheckReason.Should().BeNull();
+        v.Status.Should().Be(BiometricEstados.PendienteRevisionManual);
+        await _repo.Received(1).TryPersistManualCaptureAsync(v, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Epica14777_EnvioSinFotosDeVida_FuncionaIgualYDejaLaVidaSinResultado()
+    {
+        var v = Fila();
+
+        var (result, error) = await Handler().HandleAsync(Command(), Ct);
+
+        error.Should().BeNull();
+        result.Should().Be(new EnviarCapturaManualResult("pendiente_revision_manual"));
+        _storage.Saved.Should().HaveCount(4);
+        v.LifeRightPhotoPath.Should().BeNull();
+        v.LifeLeftPhotoPath.Should().BeNull();
+        v.LifeCheckStatus.Should().Be("no_verificada");
+        v.LifeCheckReason.Should().Be("sin_resultado");
+    }
+
+    [Fact]
+    public async Task Epica14777_FotoDeVidaVacia_SeTrataComoAusente()
+    {
+        var v = Fila();
+
+        var (_, error) = await Handler().HandleAsync(Command() with { VidaDerecha = Up([]) }, Ct);
+
+        error.Should().BeNull();
+        _storage.Saved.Should().HaveCount(4);
+        v.LifeRightPhotoPath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Epica14777_SoloUnaFotoDeVida_SeGuardaLaQueViene()
+    {
+        var v = Fila();
+
+        var (_, error) = await Handler().HandleAsync(Command() with { VidaIzquierda = Up(Img.Jpeg()) }, Ct);
+
+        error.Should().BeNull();
+        v.LifeRightPhotoPath.Should().BeNull();
+        v.LifeLeftPhotoPath.Should().Be(_storage.Saved[4].Path);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Epica14777_FotoDeVidaMasGrandeQueElTope_Responde413SinGuardarNada(bool derecha)
+    {
+        Fila();
+        var grande = Up(Img.Jpeg((int)ManualCaptureImages.MaxImageBytes + 1));
+        var cmd = derecha ? Command() with { VidaDerecha = grande } : Command() with { VidaIzquierda = grande };
+
+        (await Handler().HandleAsync(cmd, Ct)).Error.Should().Be(ManualCaptureErrors.ArchivoDemasiadoGrande);
+        NadaGuardado();
+    }
+
+    [Fact]
+    public async Task Epica14777_FotoDeVidaConTamanoDeclaradoMentiroso_SeCortaPorElContenidoReal()
+    {
+        Fila();
+        var real = Img.Jpeg((int)ManualCaptureImages.MaxImageBytes + 10);
+
+        var cmd = Command() with { VidaDerecha = new ManualCaptureUpload(new MemoryStream(real), 100) };
+
+        (await Handler().HandleAsync(cmd, Ct)).Error.Should().Be(ManualCaptureErrors.ArchivoDemasiadoGrande);
+        NadaGuardado();
+    }
+
+    [Fact]
+    public async Task Epica14777_FotoDeVidaQueNoEsImagen_Responde415SinGuardarNada()
+    {
+        Fila();
+
+        var cmd = Command() with { VidaIzquierda = Up("GIF89a-no-soportado"u8.ToArray()) };
+
+        (await Handler().HandleAsync(cmd, Ct)).Error.Should().Be(ManualCaptureErrors.TipoNoSoportado);
+        NadaGuardado();
+    }
+
+    [Fact]
+    public async Task Epica14777_SiFallaElGuardadoDeUnaFotoDeVida_LimpiaLoYaSubidoYNoCambiaLaFila()
+    {
+        var v = Fila();
+        _storage.FailOnSave = 5;
+
+        var act = () => Handler().HandleAsync(Command() with { VidaDerecha = Up(Img.Jpeg()) }, Ct);
+
+        await act.Should().ThrowAsync<IOException>();
+        _storage.Deleted.Should().HaveCount(4);
+        v.Status.Should().Be(BiometricEstados.ManualActivo);
+        v.LifeRightPhotoPath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Epica14777_CapturaNuevaSinFotosDeVida_LimpiaLasRutasDeLaCapturaAnterior()
+    {
+        var v = Fila();
+        v.LifeRightPhotoPath = "fm-previa-derecha";
+        v.LifeLeftPhotoPath = "fm-previa-izquierda";
+
+        var (_, error) = await Handler().HandleAsync(Command(), Ct);
+
+        error.Should().BeNull();
+        v.LifeRightPhotoPath.Should().BeNull();
+        v.LifeLeftPhotoPath.Should().BeNull();
+    }
+
     // ── HU #14310 — resultado de la validación de las fotos ─────────────────────────────────
 
     private const string FotosJson =

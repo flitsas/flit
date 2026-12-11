@@ -17,12 +17,20 @@ using Xunit;
 
 namespace Flit.Admin.Tests.OtQueries;
 
+/// <summary>Serializa la clase: la prueba de volumen compara tiempos y no debe competir por CPU con otras clases.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class OtQueryFirmaSerial
+{
+    public const string Name = "HU14700-firma-volumen";
+}
+
 /// <summary>
 /// Épica #14666 / HU #14700 (A3) — «Firmado por todas las partes» y «Falta firmar» en el organismo:
 /// catálogo de Consultas, catálogo de la bandeja, motor de Consultas y listado/contadores de la bandeja.
 /// La regla es la de <see cref="ITramiteFirmaEvaluator"/> (en memoria, ADR-0092): aquí solo se prueba que
 /// el organismo la aplique igual que el gestor, sin tocar las consultas anteriores.
 /// </summary>
+[Collection(OtQueryFirmaSerial.Name)]
 public sealed class OtQueryFirmaTests
 {
     private static readonly Guid OtTenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -380,6 +388,10 @@ public sealed class OtQueryFirmaTests
         {
             repoSintetico.GetSavedByIdAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
                 .Returns(Task.FromResult<SavedQueryDto?>(saved));
+            // Sin basura pendiente: una recolección dentro del cronómetro mide al GC, no al exportador.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var r = await new OtQueryReportDocumentBuilder(repoSintetico)
                 .BuildAsync(OtTenant, saved.Id, TestContext.Current.CancellationToken);

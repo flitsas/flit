@@ -7,8 +7,16 @@ import { Modal } from '@flit/ui/Modal';
 import { useWizardFocusTrap } from '@/components/operacion/use-wizard-focus-trap';
 import type { ManualReviewClient } from '@/lib/api/manual-review-client';
 import { MANUAL_BTN_SECUNDARIO, MANUAL_FOCO } from './manual-field-styles';
-import { MANUAL_IMAGE_KINDS, type ManualImageKind, type ManualPhotoChecks } from '@/lib/api/types/manual-review';
-import { etiquetaMotivoFoto } from '@/lib/identidad/manual-review-meta';
+import {
+  MANUAL_IMAGE_KINDS,
+  MANUAL_VIDA_KINDS,
+  type ManualGalleryKind,
+  type ManualImageKind,
+  type ManualPhotoChecks,
+  type ManualPhotoKind,
+  type ManualVidaKind,
+} from '@/lib/api/types/manual-review';
+import { etiquetaMotivoFoto, etiquetaMotivoVida } from '@/lib/identidad/manual-review-meta';
 import { MANUAL_AVISO } from './manual-field-styles';
 
 /**
@@ -19,12 +27,16 @@ import { MANUAL_AVISO } from './manual-field-styles';
  */
 
 /** Título visible y `alt` funcional: describen la captura, nunca a la persona. */
-export const MANUAL_IMAGE_TEXT: Record<ManualImageKind, { title: string; alt: string }> = {
+export const MANUAL_IMAGE_TEXT: Record<ManualGalleryKind, { title: string; alt: string }> = {
   rostro: { title: 'Rostro', alt: 'fotografía de rostro' },
   anverso: { title: 'Documento (anverso)', alt: 'documento anverso' },
   reverso: { title: 'Documento (reverso)', alt: 'documento reverso' },
   firma: { title: 'Firma', alt: 'firma' },
+  'vida-derecha': { title: 'Prueba de vida (giro a la derecha)', alt: 'fotograma del giro a la derecha' },
+  'vida-izquierda': { title: 'Prueba de vida (giro a la izquierda)', alt: 'fotograma del giro a la izquierda' },
 };
+
+const TODAS: readonly ManualGalleryKind[] = [...MANUAL_IMAGE_KINDS, ...MANUAL_VIDA_KINDS];
 
 type Estado =
   | { status: 'unavailable' }
@@ -32,23 +44,23 @@ type Estado =
   | { status: 'error' }
   | { status: 'ready'; url: string };
 
-type Estados = Record<ManualImageKind, Estado>;
+type Estados = Record<ManualGalleryKind, Estado>;
 
 /** Carga las capturas disponibles y administra el ciclo de vida de sus URLs de blob. */
 function useManualImages(
   client: ManualReviewClient,
   id: string,
-  images: { kind: ManualImageKind; available: boolean }[],
+  images: { kind: ManualGalleryKind; available: boolean }[],
 ) {
   const [estados, setEstados] = useState<Estados>(() => inicial(images));
-  const urls = useRef<Partial<Record<ManualImageKind, string>>>({});
+  const urls = useRef<Partial<Record<ManualGalleryKind, string>>>({});
   const disponibles = images
     .filter((i) => i.available)
     .map((i) => i.kind)
     .join(',');
 
-  const revocar = useCallback((kind?: ManualImageKind) => {
-    const kinds = kind ? [kind] : (Object.keys(urls.current) as ManualImageKind[]);
+  const revocar = useCallback((kind?: ManualGalleryKind) => {
+    const kinds = kind ? [kind] : (Object.keys(urls.current) as ManualGalleryKind[]);
     for (const k of kinds) {
       const u = urls.current[k];
       if (u) URL.revokeObjectURL(u);
@@ -57,7 +69,7 @@ function useManualImages(
   }, []);
 
   const cargar = useCallback(
-    async (kind: ManualImageKind, signal?: AbortSignal) => {
+    async (kind: ManualGalleryKind, signal?: AbortSignal) => {
       setEstados((s) => ({ ...s, [kind]: { status: 'loading' } }));
       try {
         const blob = await client.getManualImage(id, kind, signal);
@@ -76,9 +88,9 @@ function useManualImages(
 
   useEffect(() => {
     const ctrl = new AbortController();
-    const kinds = disponibles ? (disponibles.split(',') as ManualImageKind[]) : [];
+    const kinds = disponibles ? (disponibles.split(',') as ManualGalleryKind[]) : [];
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reinicio al cambiar de registro + carga asíncrona
-    setEstados(inicial(MANUAL_IMAGE_KINDS.map((kind) => ({ kind, available: kinds.includes(kind) }))));
+    setEstados(inicial(TODAS.map((kind) => ({ kind, available: kinds.includes(kind) }))));
     kinds.forEach((k) => void cargar(k, ctrl.signal));
     return () => {
       ctrl.abort();
@@ -86,12 +98,12 @@ function useManualImages(
     };
   }, [id, disponibles, cargar, revocar]);
 
-  return { estados, reintentar: (kind: ManualImageKind) => void cargar(kind) };
+  return { estados, reintentar: (kind: ManualGalleryKind) => void cargar(kind) };
 }
 
-function inicial(images: { kind: ManualImageKind; available: boolean }[]): Estados {
+function inicial(images: { kind: ManualGalleryKind; available: boolean }[]): Estados {
   const out = {} as Estados;
-  for (const kind of MANUAL_IMAGE_KINDS) {
+  for (const kind of TODAS) {
     out[kind] = images.find((i) => i.kind === kind)?.available ? { status: 'loading' } : { status: 'unavailable' };
   }
   return out;
@@ -101,19 +113,29 @@ export function ManualImageGallery({
   client,
   id,
   images,
+  vidaImagenes,
   onViewerChange,
   validacionFotos,
 }: {
   client: ManualReviewClient;
   id: string;
   images: { kind: ManualImageKind; available: boolean }[];
+  /** Fotos de la prueba de vida (Épica #14777); sin ellas no hay tarjetas de vida. */
+  vidaImagenes?: ManualVidaKind[] | null;
   /** Resultado de la validación en el dispositivo (HU #14311). `null` o ausente: captura anterior, sin aviso. */
   validacionFotos?: ManualPhotoChecks | null;
   /** Avisa si el visor está abierto, para que el modal padre no se cierre con el mismo Escape. */
   onViewerChange?: (open: boolean) => void;
 }) {
-  const { estados, reintentar } = useManualImages(client, id, images);
-  const [ampliada, setAmpliada] = useState<ManualImageKind | null>(null);
+  const todasImagenes = [...images, ...(vidaImagenes ?? []).map((kind) => ({ kind, available: true }))];
+  const { estados, reintentar } = useManualImages(client, id, todasImagenes);
+  const [ampliada, setAmpliada] = useState<ManualGalleryKind | null>(null);
+  const kindsVisibles: readonly ManualGalleryKind[] = [
+    ...MANUAL_IMAGE_KINDS,
+    ...MANUAL_VIDA_KINDS.filter((k) => vidaImagenes?.includes(k)),
+  ];
+  const vida = validacionFotos?.vida;
+  const vidaNoVerificada = vida?.estado === 'no_verificada';
 
   useEffect(() => {
     onViewerChange?.(ampliada !== null);
@@ -122,10 +144,11 @@ export function ManualImageGallery({
   return (
     <>
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Capturas del cliente">
-        {MANUAL_IMAGE_KINDS.map((kind) => {
+        {kindsVisibles.map((kind) => {
           const estado = estados[kind];
           const { title, alt } = MANUAL_IMAGE_TEXT[kind];
-          const noVerificada = kind !== 'firma' && validacionFotos?.[kind]?.estado === 'no_verificada';
+          const noVerificada =
+            kind !== 'firma' && !kind.startsWith('vida-') && validacionFotos?.[kind as ManualPhotoKind]?.estado === 'no_verificada';
           return (
             <li
               key={kind}
@@ -174,7 +197,7 @@ export function ManualImageGallery({
                 <p className={`flex items-start gap-1.5 border-t px-3 py-2 text-xs ${MANUAL_AVISO.warning}`}>
                   <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>
-                    <strong className="font-semibold">No verificada.</strong> {etiquetaMotivoFoto(validacionFotos?.[kind]?.motivo)}
+                    <strong className="font-semibold">No verificada.</strong> {etiquetaMotivoFoto(validacionFotos?.[kind as ManualPhotoKind]?.motivo)}
                   </span>
                 </p>
               )}
@@ -182,6 +205,17 @@ export function ManualImageGallery({
           );
         })}
       </ul>
+      {vidaNoVerificada && (
+        <p
+          data-testid="aviso-vida"
+          className={`mt-3 flex items-start gap-1.5 rounded-2xl border px-3 py-2 text-xs ${MANUAL_AVISO.warning}`}
+        >
+          <Icono nombre="alerta" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            <strong className="font-semibold">Prueba de vida no verificada</strong> · {etiquetaMotivoVida(vida?.motivo)}
+          </span>
+        </p>
+      )}
       {ampliada && (
         <ManualImageViewer
           estados={estados}
@@ -201,12 +235,12 @@ function ManualImageViewer({
   onClose,
 }: {
   estados: Estados;
-  current: ManualImageKind;
-  onChange: (kind: ManualImageKind) => void;
+  current: ManualGalleryKind;
+  onChange: (kind: ManualGalleryKind) => void;
   onClose: () => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
-  const navegables = MANUAL_IMAGE_KINDS.filter((k) => estados[k].status === 'ready');
+  const navegables = TODAS.filter((k) => estados[k].status === 'ready');
   const index = Math.max(0, navegables.indexOf(current));
   const estado = estados[current];
   const { title, alt } = MANUAL_IMAGE_TEXT[current];
