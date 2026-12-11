@@ -178,6 +178,8 @@ export const ADMIN_COMPANY_ARTICLES: ManualArticle[] = [
     audience: "Admin de Compañía",
     sectionId: "admin-company",
     keywords: [
+      "desactivar varias hijas",
+      "desactivar seleccionadas",
       "red de clientes",
       "concesion",
       "marca blanca",
@@ -217,7 +219,8 @@ export const ADMIN_COMPANY_ARTICLES: ManualArticle[] = [
         paragraphs: ["Administración → Red de clientes (solo cabezas de red):"],
         bullets: [
           "Agregar cliente a la red: razón social, NIT y tipo de compañía. El código lo asigna el sistema (COMP-XXXX). Nace vinculado a tu red.",
-          "Activar / Desactivar cliente, con confirmación.",
+          "Activar / Desactivar cliente, con confirmación. Para desactivar varios a la vez, marca sus casillas (solo los activos tienen casilla; la del encabezado marca los activos de la página) y pulsa «Desactivar seleccionadas»: confirmas una sola vez con la lista de nombres. Se desactivan todos o, si algo falla, ninguno.",
+          "Si invitaste a un usuario de un cliente con el rol equivocado, en la pestaña Usuarios de su ficha abre «Acciones» → «Corregir rol» mientras la invitación siga pendiente.",
           "Encontrar un cliente: la tabla del Panel de red no tiene filtros arriba: usa el embudo del encabezado de cada columna (Cliente, NIT, Tipo, Estado y la fecha de vinculación).",
           "Invitar usuario a un cliente: eliges el cliente como destino y el rol (Administrador de compañía, Radicador, Gestor, Documentador, Validador u Operario full).",
           "Cada correo corresponde a un solo usuario en toda la plataforma, sin importar la compañía ni las mayúsculas (Juan@empresa.com y juan@empresa.com son el mismo). El correo se guarda siempre en minúsculas. Si ya existe un usuario con ese correo, o ya hay una invitación pendiente para él en cualquier compañía, la invitación no se crea, ves «El usuario ya se encuentra previamente creado» y el campo de correo queda marcado en rojo; corrige el correo para continuar.",
