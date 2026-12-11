@@ -41,16 +41,20 @@ public sealed partial class InformeGerencialServicio(ComparendosDb db, ServicioR
             nit = string.IsNullOrWhiteSpace(titular) || string.Equals(titular, empresa?.EmpresaNombre?.Trim(), StringComparison.OrdinalIgnoreCase) ? numero : $"{titular} ({numero})";
         }
 
+        // Dos bases, como la pantalla (REX, bloqueante 1): la cartera es «a hoy» (lo pendiente, sin mirar el periodo: Inicio y Gestión
+        // sin fechas) y lo que ocurre en el tiempo (DP del periodo y la serie que termina en «hasta») usa el periodo. Sin esto, un cierre
+        // semanal decía «500 pendientes» en la portada y «Ningún vehículo tiene comparendos pendientes» en las tablas.
+        var aHoy = ServicioReportes.SinPeriodo(a.Tenant, a.Nit);
         var kpis = await reportes.KpisAsync(a, ct).ConfigureAwait(false);
         var dinero = await reportes.DineroAsync(a, bandeja, ct).ConfigureAwait(false);
-        var operacion = await reportes.OperacionAsync(a, conValores: true, bandeja, ct).ConfigureAwait(false);
+        var operacion = await reportes.OperacionAsync(aHoy, conValores: true, bandeja, ct).ConfigureAwait(false);
         var dp = await reportes.DpAsync(a, consolidado: false, ct).ConfigureAwait(false);
         var hallazgos = await reportes.HallazgosAsync(a, bandeja, ct).ConfigureAwait(false);
         var cartera = await reportes.CarteraAsync(a, bandeja, ct).ConfigureAwait(false);
         var serie = await reportes.SerieInfraccionAsync(a, ct).ConfigureAwait(false);
-        var operacionGerente = await reportes.OperacionGerenteAsync(a, ct).ConfigureAwait(false);
+        var operacionGerente = await reportes.OperacionGerenteAsync(aHoy, ct).ConfigureAwait(false);
         var dpGerente = await reportes.DpGerenteAsync(a, ct).ConfigureAwait(false);
-        var vehiculos = await reportes.VehiculosAsync(a, 1, ct).ConfigureAwait(false);
+        var vehiculos = await reportes.VehiculosAsync(aHoy, 1, ct).ConfigureAwait(false);
 
         return new InformeGerencialDatos(
             string.IsNullOrWhiteSpace(empresa?.EmpresaNombre) ? "La empresa" : empresa.EmpresaNombre.Trim(),

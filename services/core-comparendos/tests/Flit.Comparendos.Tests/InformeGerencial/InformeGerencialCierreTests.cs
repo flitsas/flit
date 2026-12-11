@@ -3,6 +3,7 @@ using Flit.Comparendos.Api.Modulos.Reportes;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Domain.Modelo;
 using Flit.Comparendos.Tests.Api;
+using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -129,5 +130,64 @@ public sealed class InformeGerencialCierreTests(ApiConFuente api) : IClassFixtur
         if (InformeGerencialPdfTests.Pdftotext(pdf) is { } texto)
             texto.Should().NotContainEquivalentOf("flit").And.Contain("5 al 9 de octubre de 2026")
                 .And.Contain("tiene 2 comparendos pendientes en 2 vehículos", "la cartera es «a hoy»; las tablas del periodo de la semana van con su frase de vacío");
+    }
+
+    /// <summary>
+    /// REX, bloqueante 1: la cartera del informe es «a hoy». En un cierre semanal con todo lo pendiente impuesto (e ingresado) antes
+    /// del lunes, las placas, las infracciones y el calendario no salen vacíos, y «Nuevos en 30 días» es la cifra de 30 días del Inicio.
+    /// </summary>
+    [Fact]
+    public async Task Cierre_semanal_la_cartera_es_a_hoy_aunque_lo_pendiente_sea_anterior_al_lunes()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        api.Reloj.Hoy(new DateOnly(2026, 10, 9)); // viernes: el cierre semanal va del lunes 5 al viernes 9
+        var empresa = await EmpresaConDestinatariosAsync();
+        // Impuestos hace casi un año y notificados: caducan dentro de los próximos seis meses (el calendario no queda vacío).
+        var viejo = new DateOnly(2025, 11, 20);
+        await IngresarAsync(api, empresa,
+            Item("93000001", placa: "QWE111", notificacion: viejo.AddDays(5)) with { FechaImposicion = viejo },
+            Item("93000002", placa: "QWE111", notificacion: viejo.AddDays(5)) with { FechaImposicion = viejo },
+            Item("93000003", placa: "RTY222", notificacion: viejo.AddDays(5)) with { FechaImposicion = viejo });
+        // Ingresados hace 14 días: entran en «Nuevos en 30 días», pero no en la semana del cierre.
+        await api.EnDbAsync(db => db.Comparendos.Where(c => c.TenantId == empresa)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.CreadoEn, new DateTimeOffset(2026, 9, 25, 15, 0, 0, TimeSpan.Zero)), ct));
+        var inicio = await api.Cliente(new UsuarioDePrueba(empresa, [Flit.Comparendos.Api.Plataforma.Permisos.BandejaVer]))
+            .GetFromJsonAsync<System.Text.Json.JsonElement>("/api/v1/comparendos/comparendos/operacion", ct);
+        var nuevos30 = inicio.GetProperty("operacion").GetProperty("resumen").GetProperty("nuevos30").GetInt32();
+        nuevos30.Should().Be(3);
+        byte[]? pdf = null;
+
+        await CorrerAsync(empresa, TipoTrabajo.ReporteSemanal, async (a, c) =>
+        {
+            await using var scope = api.App.Services.CreateAsyncScope();
+            var r = await new InformeGerencialServicio(scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Persistence.ComparendosDb>(),
+                scope.ServiceProvider.GetRequiredService<ServicioReportes>(), scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Modulos.Bandeja.ConsultaBandeja>(),
+                scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Plataforma.Reloj>()).GenerarAsync(a, c);
+            pdf = r.Pdf;
+            return r;
+        });
+
+        pdf.Should().NotBeNull();
+        var datos = InformeGerencialConstructor.Construir(await LeerAsync(empresa, new DateOnly(2026, 10, 5), new DateOnly(2026, 10, 9)));
+        datos.Placas.Filas.Select(f => f[0]).Should().Equal("QWE111", "RTY222");
+        datos.Infracciones.Filas.Should().ContainSingle().Which[0].Should().StartWith("C29");
+        datos.Calendario.Should().NotBeEmpty();
+        datos.Indicadores.Single(i => i.Etiqueta == "Nuevos en 30 días").Valor.Should().Be(nuevos30.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (pdf is not null && InformeGerencialPdfTests.Pdftotext(pdf) is { } texto)
+        {
+            var plano = System.Text.RegularExpressions.Regex.Replace(texto, @"\s+", " ");
+            plano.Should().Contain("QWE111").And.Contain("A hoy, ordenadas por valor pendiente.")
+                .And.NotContain(InformeGerencialConstructor.SinPlacas).And.NotContain(InformeGerencialConstructor.SinInfracciones).And.NotContain(InformeGerencialConstructor.SinCalendario);
+        }
+    }
+
+    private async Task<InformeGerencialDatos> LeerAsync(Guid empresa, DateOnly desde, DateOnly hasta)
+    {
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        return await new InformeGerencialServicio(sp.GetRequiredService<Flit.Comparendos.Api.Persistence.ComparendosDb>(), sp.GetRequiredService<ServicioReportes>(),
+            sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Bandeja.ConsultaBandeja>(), sp.GetRequiredService<Flit.Comparendos.Api.Plataforma.Reloj>())
+            .LeerAsync(new Alcance(empresa, null, desde, hasta), TestContext.Current.CancellationToken);
     }
 }

@@ -164,7 +164,7 @@ public sealed class InformeGerencialPdfTests
         c.LecturaCalendario.Should().Be("695 comparendos caducan o prescriben en los próximos seis meses por $ 434 M: ahí se puede pedir que no se cobren.");
         c.Calendario[1].Should().Be(new MesLegal("Ene 27", 77, 15, 92m / 241m, 58_000_000m));
         c.Juridica.Filas[0].Should().Equal("Secretaria Distrital de Movilidad de Bogota", "14", "7", "64 %", "5 de 11", "19");
-        c.LecturaJuridica.Should().Be("29 derechos de petición enviados, con una tasa de éxito de 62 %. 12 de 29 respondidos llegaron en término. "
+        c.LecturaJuridica.Should().Be("En el periodo: 29 derechos de petición enviados, con una tasa de éxito de 62 %. 12 de 29 respondidos llegaron en término. "
             + "En promedio se radican 11 meses después de la infracción.");
         c.Tipologias.Filas[0].Should().Equal("Caducidad (DCI)", "12", "$ 7,4 M", "9", "75 %");
         c.Placas.Filas[0].Should().Equal("GZL987", "33", "2", "$ 31,5 M");

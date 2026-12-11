@@ -46,14 +46,14 @@ public sealed record InformeGerencialContenido(
 /// </summary>
 public static class InformeGerencialConstructor
 {
-    public const string SinHallazgos = "No hay nada que destacar en este periodo: ninguna cifra cruzó los umbrales de alerta.";
+    public const string SinHallazgos = "No hay nada que destacar: ninguna cifra cruzó los umbrales de alerta.";
     public const string SinSerie = "No hay infracciones en los últimos doce meses.";
     public const string SinOrganismos = "No hay deuda pendiente ante ningún organismo de tránsito.";
     public const string SinCalendario = "Ningún comparendo caduca ni prescribe en los próximos seis meses.";
-    public const string SinJuridica = "No se enviaron derechos de petición en este periodo.";
+    public const string SinJuridica = "No se enviaron derechos de petición en el periodo.";
     public const string SinTipologias = "Ningún derecho de petición del periodo tiene tipología registrada.";
     public const string SinPlacas = "Ningún vehículo tiene comparendos pendientes.";
-    public const string SinInfracciones = "No hay infracciones pendientes en este periodo.";
+    public const string SinInfracciones = "No hay infracciones pendientes.";
 
     /// <summary>Contrato (S1, #14981): las tipologías son el cohorte de DP radicados en el periodo; sus respuestas son de ese cohorte.</summary>
     public const string LecturaTipologias = "Derechos de petición radicados en el periodo, por tipología alegada. Los favorables son de esos mismos derechos de petición, aunque la respuesta haya llegado después.";
@@ -77,7 +77,7 @@ public static class InformeGerencialConstructor
             Serie(d.Serie),
             LecturaSerie(d),
             Organismos(d.Dinero),
-            "Deuda pendiente por organismo de tránsito, los que más suman.",
+            "A hoy: deuda pendiente por organismo de tránsito, los que más suman.",
             Calendario(d.Operacion.Calendario),
             LecturaCalendario(d.Operacion.Calendario),
             Juridica(d.Dp, d.DpGerente),
@@ -194,7 +194,7 @@ public static class InformeGerencialConstructor
     {
         if (dp.Enviados == 0)
             return SinJuridica;
-        var partes = new List<string> { $"{Plural(dp.Enviados, "derecho de petición enviado", "derechos de petición enviados")}, con una tasa de éxito de {Tasa(dp.TasaExito)}." };
+        var partes = new List<string> { $"En el periodo: {Plural(dp.Enviados, "derecho de petición enviado", "derechos de petición enviados")}, con una tasa de éxito de {Tasa(dp.TasaExito)}." };
         if (g.Respondidos > 0)
             partes.Add($"{Miles(g.ATiempo)} de {Plural(g.Respondidos, "respondido", "respondidos")} {(g.ATiempo == 1 ? "llegó" : "llegaron")} en término.");
         if (g.Edad.PromedioDias is { } dias)
