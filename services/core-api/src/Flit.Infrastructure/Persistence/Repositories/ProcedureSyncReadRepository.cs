@@ -128,12 +128,16 @@ internal sealed class ProcedureSyncReadRepository(FlitDbContext context) : IProc
                t.id AS tenant_id,
                t.tax_id AS nit,
                t.legal_name AS compania_nombre,
+               t.tenant_type AS compania_tipo,
+               padre.id AS padre_tenant_id,
+               padre.tax_id AS padre_nit,
                gu.display_name AS gestor_nombre,
                gu.email AS gestor_correo
           FROM page p
           JOIN tramites.procedure_instances pi ON pi.id = p.id
           JOIN tramites.procedure_types pt     ON pt.id = pi.procedure_type_id
           JOIN identity.tenants t              ON t.id = pi.tenant_id
+          LEFT JOIN identity.tenants padre ON padre.id = t.parent_tenant_id
           LEFT JOIN identity.users gu          ON gu.id = COALESCE(pi.assigned_to_user_id, pi.created_by_user_id)
           LEFT JOIN catalogs.transit_offices tof ON tof.id = pi.transit_office_id
           LEFT JOIN LATERAL (
@@ -383,7 +387,10 @@ internal sealed class ProcedureSyncReadRepository(FlitDbContext context) : IProc
         TenantTaxId: Str(r, "nit"),
         TenantLegalName: Str(r, "compania_nombre"),
         ManagerName: Str(r, "gestor_nombre"),
-        ManagerEmail: Str(r, "gestor_correo"));
+        ManagerEmail: Str(r, "gestor_correo"),
+        TenantType: Str(r, "compania_tipo"),
+        ParentTenantId: r.IsDBNull(r.GetOrdinal("padre_tenant_id")) ? null : r.GetGuid(r.GetOrdinal("padre_tenant_id")),
+        ParentTaxId: Str(r, "padre_nit"));
 
     private static List<ProcedureSyncActorRow> ReadActors(string? json)
     {
