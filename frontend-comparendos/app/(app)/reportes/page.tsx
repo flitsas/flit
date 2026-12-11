@@ -19,7 +19,8 @@ import { FranjaActualizacion } from "@/components/reportes/FranjaActualizacion";
 import { BotonInformePdf } from "@/components/reportes/resumen/BotonInformePdf";
 import { CarteraGerente } from "@/components/reportes/resumen/CarteraGerente";
 import { LoQueHayQueSaber } from "@/components/reportes/resumen/LoQueHayQueSaber";
-import { lecturaTendencia, type CarteraGerente as Cartera, type Hallazgo, type MesInfraccion } from "@/lib/gerente";
+import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
+import { hrefMesInfraccion, lecturaTendencia, type CarteraGerente as Cartera, type Hallazgo, type MesInfraccion } from "@/lib/gerente";
 import { ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
@@ -119,6 +120,8 @@ function Contenido() {
     : (SERIES.find((s) => s.clave === serie) ?? SERIES[0]);
   const meses = serieInfraccion.estado === "ready" ? (serieInfraccion.datos?.meses ?? []) : [];
   const lectura = lecturaTendencia(meses, (p) => etiquetaMes(p));
+  // Cada mes abre la bandeja con lo que ocurrió en él, pagado o no (activos=todos): la serie cuenta también lo resuelto.
+  const hrefMes = (m: MesInfraccion) => hrefMesInfraccion(m.periodo, alcanceEnlace);
   const formato = (n: number) => (def.pesos ? formatoPesos(n) : n.toLocaleString("es-CO"));
   const formatoEje = (n: number) => (def.pesos ? (n === 0 ? "0" : `$${numeroCorto(n)}`) : numeroCorto(n));
   const anioActual = Number(periodo.hasta.slice(0, 4));
@@ -212,6 +215,7 @@ function Contenido() {
                 const q = new URLSearchParams({ rapido: "Radar" });
                 if (nit) q.set("nit", nit);
                 if (sesion?.usuario.esSuperAdmin && periodo.empresa) q.set("empresa", periodo.empresa);
+                q.set("origen", "reportes");
                 router.push(`/bandeja?${q.toString()}`);
               }}
             />
@@ -258,12 +262,23 @@ function Contenido() {
                       series={[{ clave: "valor", etiqueta: "Infracciones", color: AZUL }]}
                       formatoEje={numeroCorto}
                       formato={(v) => v.toLocaleString("es-CO")}
+                      onClickBarra={(i) => meses[i] && router.push(hrefMes(meses[i]))}
                     />
                     {lectura && (
                       <p className="mt-2 text-[0.8125rem] text-[color:var(--di-text-secondary)]" data-testid="lectura-tendencia">
                         {lectura}
                       </p>
                     )}
+                    <VerComoTabla
+                      titulo="Infracciones por mes en que ocurrieron"
+                      columnas={[{ titulo: "Mes" }, { titulo: "Infracciones", numero: true }, { titulo: "Valor", numero: true }]}
+                      filas={meses.map((m) => ({
+                        clave: m.periodo,
+                        celdas: [etiquetaMes(m.periodo), m.cantidad.toLocaleString("es-CO"), formatoPesos(m.valor)],
+                        href: m.cantidad > 0 ? hrefMes(m) : undefined,
+                        ariaLabel: `${etiquetaMes(m.periodo)}: ${m.cantidad.toLocaleString("es-CO")} infracciones. Ver en la bandeja`,
+                      }))}
+                    />
                   </>
                 )}
               </PanelInicio>
@@ -275,6 +290,7 @@ function Contenido() {
                     series={[{ clave: "valor", etiqueta: "Valor", color: AZUL }]}
                     formatoEje={(v) => (v === 0 ? "0" : `$${numeroCorto(v)}`)}
                     formato={formatoPesos}
+                    onClickBarra={(i) => meses[i] && router.push(hrefMes(meses[i]))}
                   />
                 ) : (
                   <div className="min-h-64" aria-hidden="true" />
