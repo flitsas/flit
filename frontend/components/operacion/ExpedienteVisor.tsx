@@ -5,6 +5,7 @@ import { Icono } from "@flit/ui/Icono";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import {
   openLoadingDocumentTab,
+  openNamedPdfInWindow,
   openObjectUrlInWindow,
   showDocumentTabError,
 } from '@/lib/documents/open-document-tab';
@@ -95,6 +96,20 @@ export function findConsolidadoAttachment(
 }
 
 /**
+ * Bug #14912 — qué consolidado ofrece «Descargar todo»: el del wizard si existe y, si no, el maestro
+ * (también lo bajan Admin Company y Radicador). `null` si no hay ninguno vigente.
+ */
+export function findConsolidadoDescargable(
+  attachments: ProcedureAttachment[],
+): 'consolidado' | 'consolidado_maestro' | null {
+  const vigentes = soloVigentes(attachments);
+  const tiene = (t: string) => vigentes.some((a) => (a.tipo ?? '').toLowerCase() === t);
+  if (tiene('consolidado')) return 'consolidado';
+  if (tiene('consolidado_maestro')) return 'consolidado_maestro';
+  return null;
+}
+
+/**
  * Tarjeta de sección siempre abierta (rediseño): mismo tratamiento que `ResumenCard` de
  * `MatriculaResumen` (radio, borde, franja azul junto al título), sin acordeón. «Documentos
  * cargados» y «Expediente consolidado» son ahora dos de estas, no un único desplegable.
@@ -172,6 +187,13 @@ export async function openAttachmentInNewTab(
         : new Blob([downloaded.blob], { type: mime });
     }
 
+    // Bug #14912 — el consolidado y el maestro se muestran con su nombre ({tipo}_{radicado}_{placa}.pdf)
+    // y con «Descargar» en la pestaña: el visor del navegador lo guardaría con un GUID.
+    const tipo = attachment.tipo?.toLowerCase();
+    if ((tipo === 'consolidado' || tipo === 'consolidado_maestro') && attachment.filename && blob.type === 'application/pdf') {
+      void openNamedPdfInWindow(blob, attachment.filename, win);
+      return;
+    }
     const objectUrl = URL.createObjectURL(blob);
     openObjectUrlInWindow(objectUrl, win);
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 120_000);

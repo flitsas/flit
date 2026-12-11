@@ -2457,7 +2457,7 @@ public static partial class AdminOtEndpoints
             "storage_unavailable" => Results.Json(
                 new { error = "storage_unavailable" },
                 statusCode: StatusCodes.Status503ServiceUnavailable),
-            _ => Results.Ok(new { url = previewResult!.Url, expiresAt = previewResult.ExpiresAt }),
+            _ => Results.Ok(new { url = previewResult!.Url, expiresAt = previewResult.ExpiresAt, filename = previewResult.Filename }),
         };
     }
 
