@@ -184,6 +184,21 @@ describe("CompanyRoleFormModal — par Ver / Crear por tipo de servicio (HU #136
     expect([...ids].sort()).toEqual(["rp", "tr"]);
   });
 
+  it("HU #14958: al editar envía nombre y permisos en UNA sola llamada (sin updateTenantRole)", async () => {
+    vi.mocked(setTenantRolePermissions).mockResolvedValue(undefined as never);
+    const ue = userEvent.setup();
+    render(<CompanyRoleFormModal mode={{ kind: "edit", role: own }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog");
+    const nombre = await within(dialog).findByLabelText(/^nombre/i);
+    await ue.clear(nombre);
+    await ue.type(nombre, "Contador senior");
+    await ue.click(within(dialog).getByRole("button", { name: /guardar cambios/i }));
+
+    await waitFor(() => expect(setTenantRolePermissions).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(setTenantRolePermissions).mock.calls[0][2]).toEqual({ name: "Contador senior", description: null });
+    expect(updateTenantRole).not.toHaveBeenCalled();
+  });
+
   it("HU #13653: sin nombre avisa y lleva el foco al campo; «Crear rol» guarda toda la lista", async () => {
     const { ue, dialog } = await openCreate();
     await ue.click(within(dialog).getByRole("checkbox", { name: "Ver — Trámites: Matrículas" }));
