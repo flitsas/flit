@@ -53,6 +53,8 @@ describe('carga de documentos · permiso (HU 5.1)', () => {
     expect(canCargarDocumentosMasivo({ role: 'SuperAdmin' } as never)).toBe(true);
     expect(canCargarDocumentosMasivo({ permissions: ['tramites.create'] } as never)).toBe(true);
     expect(canCargarDocumentosMasivo({ permissions: ['tramites.read'] } as never)).toBe(false);
+    // Igual que el backend (HU #14993): un permiso de familia sin tramites.create no basta.
+    expect(canCargarDocumentosMasivo({ permissions: ['matriculas.create'] } as never)).toBe(false);
     expect(canCargarDocumentosMasivo(null)).toBe(false);
   });
 });
