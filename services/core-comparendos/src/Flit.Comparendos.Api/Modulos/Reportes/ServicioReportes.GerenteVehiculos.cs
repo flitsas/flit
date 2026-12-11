@@ -19,14 +19,18 @@ public sealed partial class ServicioReportes
     /// <summary>Tope del ranking de conductores: es un ranking, no un listado completo.</summary>
     public const int TopeConductores = 50;
 
-    private static int PaginaValida(int pagina) => pagina < 1 ? 1 : pagina;
+    /// <summary>Tope de página: más allá, <c>(pagina - 1) * 20</c> se desborda (REX). Nadie pagina 100.000 placas.</summary>
+    public const int PaginaMaxima = 5000;
+
+    private static int PaginaValida(int pagina) => Math.Clamp(pagina, 1, PaginaMaxima);
 
     private async Task<VehiculosGerente> CalcularVehiculosAsync(Alcance a, int pagina, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(a);
         pagina = PaginaValida(pagina);
-        var grupos = Pendientes(a).Where(c => c.Placa != null).GroupBy(c => c.Placa!)
-            .Select(g => new { Placa = g.Key, N = g.Count(), Organismos = g.Select(c => c.OrganismoTransitoId).Distinct().Count(), V = g.Sum(c => c.ValorTotal ?? 0) });
+        // Un vehículo es (empresa, placa): con «todas las empresas», la misma placa en dos empresas son dos filas (REX).
+        var grupos = Pendientes(a).Where(c => c.Placa != null).GroupBy(c => new { c.TenantId, c.Placa })
+            .Select(g => new { Placa = g.Key.Placa!, N = g.Count(), Organismos = g.Select(c => c.OrganismoTransitoId).Distinct().Count(), V = g.Sum(c => c.ValorTotal ?? 0) });
         var total = await grupos.CountAsync(ct).ConfigureAwait(false);
         var filas = await grupos.OrderByDescending(p => p.V).ThenByDescending(p => p.N).ThenBy(p => p.Placa)
             .Skip((pagina - 1) * TamanoPaginaVehiculos).Take(TamanoPaginaVehiculos).ToListAsync(ct).ConfigureAwait(false);

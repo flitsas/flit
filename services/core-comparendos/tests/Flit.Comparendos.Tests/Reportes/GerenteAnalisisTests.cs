@@ -101,7 +101,7 @@ public sealed class GerenteAnalisisTests(ApiConFuente api) : IClassFixture<ApiCo
         (tipologia.GetProperty("codigo").GetString(), tipologia.GetProperty("enviados").GetInt32(), tipologia.GetProperty("favorables").GetInt32(),
             tipologia.GetProperty("desfavorables").GetInt32(), tipologia.GetProperty("tasaExito").GetDecimal()).Should().Be(("DA", 2, 1, 1, 0.5m));
         tipologia.GetProperty("valor").GetDecimal().Should().Be(2 * 604100m, "valor al radicar");
-        tipologia.GetProperty("enviados").GetInt32().Should().Be(await TotalBandejaAsync(cliente, "tipologia=DA", ct));
+        // Sin comparación con la bandeja: tipologia=DA no filtra por fecha de radicación (las tipologías no llevan enlace, contrato).
 
         // Edad: O-4 a 11 días de la infracción, O-5 a 495 días.
         var edad = dp.GetProperty("edad");

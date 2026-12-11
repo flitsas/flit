@@ -75,23 +75,41 @@ public sealed partial class ServicioReportes
 
         async Task<ParteCartera> ParteAsync(FiltrosBandeja f, EnlaceReporte enlace)
         {
-            var m = await FrenteAsync(bandeja, a, f with { Pagado = false }, h, ct).ConfigureAwait(false);
+            var m = await FrenteAsync(bandeja, a, f, h, ct).ConfigureAwait(false);
             return new ParteCartera(m.Cantidad, m.Valor, Parte(m.Cantidad, pendientes.Cantidad), enlace);
         }
 
-        var camara = await ParteAsync(new FiltrosBandeja { Fotomulta = true }, ABandeja(("pagado", "false"), ("fotomulta", "true"))).ConfigureAwait(false);
-        var evitables = await ParteAsync(new FiltrosBandeja { CodigoInfraccion = [CodigoSoat, CodigoTecnicoMecanica] },
+        var camara = await ParteAsync(new FiltrosBandeja { Pagado = false, Fotomulta = true }, ABandeja(("pagado", "false"), ("fotomulta", "true"))).ConfigureAwait(false);
+        var evitables = await ParteAsync(new FiltrosBandeja { Pagado = false, CodigoInfraccion = [CodigoSoat, CodigoTecnicoMecanica] },
             ABandeja(("pagado", "false"), ("codigoInfraccion", $"{CodigoSoat},{CodigoTecnicoMecanica}"))).ConfigureAwait(false);
-        var coactivo = await ParteAsync(new FiltrosBandeja { CobroCoactivo = true }, ABandeja(("pagado", "false"), ("cobroCoactivo", "true"))).ConfigureAwait(false);
+        // Cobro coactivo: la MISMA cifra que la tarjeta que ya existía en Dinero e Inicio y que el hallazgo (cobroCoactivo=true,
+        // sin pagado; decisión de la coordinadora tras REX). El porcentaje sigue sobre los pendientes.
+        var coactivo = await ParteAsync(new FiltrosBandeja { CobroCoactivo = true }, ABandeja(("cobroCoactivo", "true"))).ConfigureAwait(false);
 
         // «Por vehículo con pendientes»: el valor de lo que tiene placa entre las placas distintas (lo que no tiene placa no es de ningún vehículo).
         var conPlaca = Pendientes(SinPeriodo(a.Tenant, a.Nit)).Where(c => c.Placa != null);
-        var v = await conPlaca.GroupBy(_ => 1).Select(g => new { Vehiculos = g.Select(c => c.Placa).Distinct().Count(), Valor = g.Sum(c => c.ValorTotal ?? 0) })
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        var vehiculos = v?.Vehiculos ?? 0;
+        // Un vehículo es (empresa, placa): con «todas las empresas», la misma placa en dos empresas son dos (REX).
+        var vehiculos = await conPlaca.Select(c => new { c.TenantId, c.Placa }).Distinct().CountAsync(ct).ConfigureAwait(false);
+        var valorConPlaca = await conPlaca.SumAsync(c => c.ValorTotal ?? 0, ct).ConfigureAwait(false);
         return new CarteraGerente(pendientes.Cantidad, vehiculos, camara, evitables, coactivo,
-            vehiculos == 0 ? null : Math.Round(v!.Valor / vehiculos, 0, MidpointRounding.AwayFromZero),
+            vehiculos == 0 ? null : Math.Round(valorConPlaca / vehiculos, 0, MidpointRounding.AwayFromZero),
             await DatosAlAsync(a.Tenant, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Valor por mes de lo que caduca o prescribe en [<paramref name="desde"/>, <paramref name="hasta"/>), cada comparendo una
+    /// sola vez por mes (UNION por id y mes), agrupado en SQL.
+    /// </summary>
+    private static async Task<List<(int Year, int Month, decimal V)>> ValorPlazosPorMesAsync(IQueryable<Persistence.Modelo.Comparendo> pendientes, DateOnly desde, DateOnly hasta,
+        CancellationToken ct)
+    {
+        var caducan = pendientes.Where(c => c.FechaCaducidad >= desde && c.FechaCaducidad < hasta)
+            .Select(c => new { c.Id, c.FechaCaducidad!.Value.Year, c.FechaCaducidad!.Value.Month, V = c.ValorTotal ?? 0 });
+        var prescriben = pendientes.Where(c => c.FechaPrescripcion >= desde && c.FechaPrescripcion < hasta)
+            .Select(c => new { c.Id, c.FechaPrescripcion!.Value.Year, c.FechaPrescripcion!.Value.Month, V = c.ValorTotal ?? 0 });
+        var filas = await caducan.Union(prescriben).GroupBy(x => new { x.Year, x.Month }).Select(g => new { g.Key.Year, g.Key.Month, V = g.Sum(x => x.V) })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return filas.Select(f => (f.Year, f.Month, f.V)).ToList();
     }
 
     /// <summary>Comparendos impuestos por mes (todos: también lo pagado o inactivado), agrupado en SQL.</summary>
@@ -138,14 +156,13 @@ public sealed partial class ServicioReportes
         var pendientes = Pendientes(SinPeriodo(a.Tenant, a.Nit));
         var proximo = new DateOnly(hoy.Year, hoy.Month, 1).AddMonths(1);
         var finProximo = proximo.AddMonths(1);
-        var caducan = await pendientes.Where(c => c.FechaCaducidad >= proximo && c.FechaCaducidad < finProximo).GroupBy(_ => 1)
-            .Select(g => new { N = g.Count(), V = g.Sum(c => c.ValorTotal ?? 0) }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        var prescriben = await pendientes.Where(c => c.FechaPrescripcion >= proximo && c.FechaPrescripcion < finProximo).GroupBy(_ => 1)
-            .Select(g => new { N = g.Count(), V = g.Sum(c => c.ValorTotal ?? 0) }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        var (nc, np) = (caducan?.N ?? 0, prescriben?.N ?? 0);
+        // La cifra es caducan + prescriben, la suma que muestra el calendario de Gestión al que lleva el enlace; el valor
+        // cuenta cada comparendo una vez, aunque caduque y prescriba en el mismo mes (REX).
+        var nc = await pendientes.CountAsync(c => c.FechaCaducidad >= proximo && c.FechaCaducidad < finProximo, ct).ConfigureAwait(false);
+        var np = await pendientes.CountAsync(c => c.FechaPrescripcion >= proximo && c.FechaPrescripcion < finProximo, ct).ConfigureAwait(false);
         if (nc + np > 0)
         {
-            var valor = (caducan?.V ?? 0) + (prescriben?.V ?? 0);
+            var valor = (await ValorPlazosPorMesAsync(pendientes, proximo, finProximo, ct).ConfigureAwait(false)).Sum(x => x.V);
             var partes = new List<string>();
             if (nc > 0)
                 partes.Add($"{Cantidad(nc)} {(nc == 1 ? "caduca" : "caducan")}");
@@ -171,7 +188,7 @@ public sealed partial class ServicioReportes
         }
 
         // 4. Concentración: qué parte del valor pendiente tiene el 10 % de los vehículos que más deben (por valor, no por cantidad).
-        var placas = await pendientes.Where(c => c.Placa != null).GroupBy(c => c.Placa!)
+        var placas = await pendientes.Where(c => c.Placa != null).GroupBy(c => new { c.TenantId, c.Placa })
             .Select(g => new { N = g.Count(), V = g.Sum(c => c.ValorTotal ?? 0) }).ToListAsync(ct).ConfigureAwait(false);
         var totalPlacas = placas.Sum(p => p.V);
         if (placas.Count >= MinimoVehiculosConcentracion && totalPlacas > 0)

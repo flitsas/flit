@@ -53,9 +53,12 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
         await Poner([33, 34, 35], u => u.SetProperty(c => c.CodigoInfraccion, "D02"));
         await Poner([36], u => u.SetProperty(c => c.CodigoInfraccion, "C35"));
         await Poner([37, 38], u => u.SetProperty(c => c.FechaCaducidad, new DateOnly(2026, 11, 15)));
+        // T-37 además prescribe en noviembre: su valor cuenta una sola vez (REX).
+        await Poner([37], u => u.SetProperty(c => c.FechaPrescripcion, new DateOnly(2026, 11, 25)));
         await Poner([39], u => u.SetProperty(c => c.FechaPrescripcion, new DateOnly(2026, 11, 20)));
         await Poner([40, 41, 42, 43, 44], u => u.SetProperty(c => c.OrganismoTransitoId, (Guid?)null));
-        await Poner([45], u => u.SetProperty(c => c.Pagado, true));
+        // Pagado pero todavía marcado en cobro coactivo: cuenta en la tarjeta de siempre (cobroCoactivo=true, sin pagado).
+        await Poner([45], u => u.SetProperty(c => c.Pagado, true).SetProperty(c => c.EnCobroCoactivo, true));
         // El catálogo trae los nombres en MAYÚSCULAS (como el real): el del organismo de estos comparendos se deja así.
         var organismoId = await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == ids["T0"]).Select(c => c.OrganismoTransitoId!.Value).SingleAsync(ct));
         await api.EnDbAsync(db => db.OrganismosTransito.Where(o => o.Id == organismoId)
@@ -102,12 +105,13 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
 
         var coactivo = porTipo["cobroCoactivo"];
         (coactivo.GetProperty("cifra").GetDecimal(), coactivo.GetProperty("gravedad").GetString(), coactivo.GetProperty("titulo").GetString())
-            .Should().Be((2m, "alerta", "comparendos están en cobro coactivo"));
+            .Should().Be((3m, "alerta", "comparendos están en cobro coactivo"));
 
         var plazos = porTipo["plazosProximoMes"];
-        plazos.GetProperty("cifra").GetDecimal().Should().Be(3);
+        plazos.GetProperty("cifra").GetDecimal().Should().Be(4, "caducan + prescriben, la suma que muestra el calendario");
         plazos.GetProperty("titulo").GetString().Should().Be("cumplen plazo legal en noviembre de 2026");
-        plazos.GetProperty("detalle").GetString().Should().StartWith("2 caducan y 1 prescribe · $ ");
+        plazos.GetProperty("detalle").GetString().Should().StartWith("2 caducan y 2 prescriben · $ ");
+        plazos.GetProperty("valor").GetDecimal().Should().Be(110000m + 120000m + 130000m, "T-37 caduca y prescribe en noviembre: su valor va una vez");
         plazos.GetProperty("enlace").GetProperty("ruta").GetString().Should().Be("/reportes/gestion");
 
         var autoridad = porTipo["autoridadPrincipal"];
@@ -180,7 +184,13 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
             p.GetProperty("porcentaje").GetDecimal().Should().Be(Math.Round((decimal)p.GetProperty("cantidad").GetInt32() / pendientes, 4), $"{parte}: 0–1 sobre los pendientes");
         }
 
-        (cartera.GetProperty("evitables").GetProperty("cantidad").GetInt32(), cartera.GetProperty("coactivo").GetProperty("cantidad").GetInt32()).Should().Be((4, 2));
+        (cartera.GetProperty("evitables").GetProperty("cantidad").GetInt32(), cartera.GetProperty("coactivo").GetProperty("cantidad").GetInt32()).Should().Be((4, 3));
+
+        // Cobro coactivo: un solo número en la cartera, el hallazgo y la tarjeta que ya existía en Dinero (REX).
+        var hallazgoCoactivo = (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/gerente/hallazgos", ct)).GetProperty("hallazgos").EnumerateArray()
+            .Single(x => x.GetProperty("tipo").GetString() == "cobroCoactivo").GetProperty("cifra").GetDecimal();
+        var dineroCoactivo = (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/dinero", ct)).GetProperty("dinero").GetProperty("cobroCoactivo").GetProperty("cantidad").GetInt32();
+        (cartera.GetProperty("coactivo").GetProperty("cantidad").GetInt32(), (int)hallazgoCoactivo, dineroCoactivo).Should().Be((3, 3, 3));
         var valor = await api.EnDbAsync(db => db.Comparendos.Where(c => c.TenantId == empresa && c.Activo && !c.Pagado).SumAsync(c => c.ValorTotal ?? 0, ct));
         cartera.GetProperty("promedioPorVehiculo").GetDecimal().Should().Be(Math.Round(valor / 12, 0, MidpointRounding.AwayFromZero));
         cartera.GetProperty("datosAl").ValueKind.Should().Be(JsonValueKind.String, "hubo una consulta exitosa a las fuentes");
@@ -201,6 +211,51 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
             (await sinModulo.GetAsync($"{Base}/reportes/gerente/{ruta}", ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden, ruta);
         (await api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer])).GetAsync($"{Base}/reportes/gerente/cartera", ct))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden, "sin ReportesVer");
+    }
+
+    [Fact]
+    public async Task ConNit_CadaCifraDeHallazgosYCarteraEsLaDeLaBandejaConEseNit()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var (empresa, cliente, ids) = await EscenarioAsync(ct);
+        var t0 = ids["T0"];
+        var nit = await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == t0).Select(c => c.IdentificacionMonitoreadaId!.Value).SingleAsync(ct));
+
+        // Otro NIT de la misma empresa con dos en coactivo, un D02 y otro organismo vacío: sin el filtro, las cifras cambiarían.
+        var otros = await IngresarAsync(api, empresa, Item("N-1", placa: "NIT001"), Item("N-2", placa: "NIT002"), Item("N-3", placa: "NIT003") with { CodigoInfraccion = "D02" });
+        var coactivos = new[] { otros["N1"], otros["N2"] };
+        await api.EnDbAsync(db => db.Comparendos.Where(c => coactivos.Contains(c.Id)).ExecuteUpdateAsync(u => u.SetProperty(c => c.EnCobroCoactivo, true), ct));
+
+        var hallazgos = (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/gerente/hallazgos?nit={nit}", ct)).GetProperty("hallazgos").EnumerateArray().ToList();
+        hallazgos.Single(x => x.GetProperty("tipo").GetString() == "cobroCoactivo").GetProperty("cifra").GetDecimal().Should().Be(3, "solo los de este NIT");
+        foreach (var h in hallazgos.Where(x => x.GetProperty("enlace").GetProperty("destino").GetString() == "bandeja"))
+        {
+            var tipo = h.GetProperty("tipo").GetString();
+            var total = await TotalBandejaAsync(cliente, $"{Query(h.GetProperty("enlace"))}&nits={nit}", ct);
+            switch (tipo)
+            {
+                case "autoridadPrincipal":
+                    h.GetProperty("detalle").GetString().Should().EndWith($" en {total} comparendos.");
+                    break;
+                case "tendencia":
+                    h.GetProperty("detalle").GetString().Should().StartWith($"{total} frente a");
+                    break;
+                default:
+                    h.GetProperty("cifra").GetDecimal().Should().Be(total, $"{tipo} con nit");
+                    break;
+            }
+        }
+
+        var cartera = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/gerente/cartera?nit={nit}", ct);
+        cartera.GetProperty("pendientes").GetInt32().Should().Be(68).And.Be(await TotalBandejaAsync(cliente, $"pagado=false&nits={nit}", ct));
+        foreach (var parte in new[] { "camara", "evitables", "coactivo" })
+        {
+            var p = cartera.GetProperty(parte);
+            p.GetProperty("cantidad").GetInt32().Should().Be(await TotalBandejaAsync(cliente, $"{Query(p.GetProperty("enlace"))}&nits={nit}", ct), $"{parte} con nit");
+        }
+
+        (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/gerente/cartera", ct)).GetProperty("pendientes").GetInt32().Should().Be(71, "sin nit entran los tres del otro");
     }
 
     [Theory]

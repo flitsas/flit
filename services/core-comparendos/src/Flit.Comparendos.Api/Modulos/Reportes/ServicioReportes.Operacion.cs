@@ -24,7 +24,7 @@ public sealed record InfraccionFrecuente(string Codigo, string Descripcion, int 
 
 public sealed record EvitablesOperacion(Cifra Soat, Cifra TecnicoMecanica);
 
-/// <summary><c>Valor</c> (Epic #14971): lo que suman los que caducan y los que prescriben ese mes; null sin el módulo de reportes.</summary>
+/// <summary><c>Valor</c> (Epic #14971): lo que suman los que caducan o prescriben ese mes, cada comparendo una vez; null sin el módulo de reportes.</summary>
 public sealed record MesCalendario(string Periodo, int Caducan, int Prescriben, decimal? Valor = null);
 
 public sealed record TramoAntiguedad(string Tramo, int Cantidad, decimal? Valor, DateOnly? Desde, DateOnly? Hasta);
@@ -177,16 +177,18 @@ public sealed partial class ServicioReportes
         var primerMes = new DateOnly(hoy.Year, hoy.Month, 1);
         var finVentana = primerMes.AddMonths(6);
         var caducan = await pendientes.Where(c => c.FechaCaducidad >= hoy && c.FechaCaducidad < finVentana)
-            .GroupBy(c => new { c.FechaCaducidad!.Value.Year, c.FechaCaducidad!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count(), V = g.Sum(c => c.ValorTotal ?? 0) })
+            .GroupBy(c => new { c.FechaCaducidad!.Value.Year, c.FechaCaducidad!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count() })
             .ToListAsync(ct).ConfigureAwait(false);
         var prescriben = await pendientes.Where(c => c.FechaPrescripcion >= hoy && c.FechaPrescripcion < finVentana)
-            .GroupBy(c => new { c.FechaPrescripcion!.Value.Year, c.FechaPrescripcion!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count(), V = g.Sum(c => c.ValorTotal ?? 0) })
+            .GroupBy(c => new { c.FechaPrescripcion!.Value.Year, c.FechaPrescripcion!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count() })
             .ToListAsync(ct).ConfigureAwait(false);
+        // Epic #14971: el valor de cada comparendo una sola vez por mes, aunque caduque y prescriba en el mismo (REX).
+        var valores = conValores ? await ValorPlazosPorMesAsync(pendientes, hoy, finVentana, ct).ConfigureAwait(false) : [];
         var calendario = Enumerable.Range(0, 6).Select(i => primerMes.AddMonths(i)).Select(m => new MesCalendario(
             m.ToString("yyyy-MM", CultureInfo.InvariantCulture),
             caducan.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.N),
             prescriben.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.N),
-            V(caducan.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.V) + prescriben.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.V)))).ToList();
+            V(valores.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.V)))).ToList();
 
         // 5. Movimientos: lo que entró y lo que dejó de estar pendiente (pagado o inactivado). Sin periodo, los últimos 30
         // días (el Inicio); con periodo, los días del periodo (Gestión).

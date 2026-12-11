@@ -69,6 +69,22 @@ public sealed class GerenteVehiculosTests(ApiConFuente api) : IClassFixture<ApiC
         var p2 = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos?pagina=2", ct);
         (p2.GetProperty("pagina").GetInt32(), p2.GetProperty("placas").GetArrayLength()).Should().Be((2, 5));
         (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos?pagina=0", ct)).GetProperty("pagina").GetInt32().Should().Be(1);
+        // Página enorme: tope, no un 500 por desborde (REX).
+        var enorme = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos?pagina={int.MaxValue}", ct);
+        (enorme.GetProperty("pagina").GetInt32(), enorme.GetProperty("placas").GetArrayLength()).Should().Be((ServicioReportes.PaginaMaxima, 0));
+        (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos/AAA111?pagina={int.MaxValue}", ct)).GetProperty("pagina").GetInt32().Should().Be(ServicioReportes.PaginaMaxima);
+
+        // «Todas las empresas» (SuperAdmin): la misma placa en dos empresas son dos filas, nunca una sumada (REX).
+        var otra = await EmpresaAsync(api, reportes: true);
+        await IngresarAsync(api, otra, Item("Y-1", placa: "BBB222", valor: 3000000m));
+        var todas = (await Super(api).GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos", ct)).GetProperty("placas").EnumerateArray()
+            .Where(p => p.GetProperty("placa").GetString() == "BBB222").ToList();
+        todas.Should().HaveCountGreaterThanOrEqualTo(2).And.OnlyContain(p => p.GetProperty("cantidad").GetInt32() == 1);
+
+        // Con periodo: lo impuesto en él (V-2, de enero), y la cantidad es la de la bandeja con ese periodo.
+        var enero = (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos?desde=2026-01-01&hasta=2026-01-31", ct)).GetProperty("placas").EnumerateArray().ToList();
+        enero.Select(p => (p.GetProperty("placa").GetString(), p.GetProperty("cantidad").GetInt32())).Should().Equal([("AAA111", 1)]);
+        enero[0].GetProperty("cantidad").GetInt32().Should().Be(await TotalBandejaAsync(cliente, "placas=AAA111&pagado=false&imposicionDesde=2026-01-01&imposicionHasta=2026-01-31", ct));
     }
 
     [Fact]
