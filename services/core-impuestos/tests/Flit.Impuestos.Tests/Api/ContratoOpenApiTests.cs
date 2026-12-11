@@ -39,13 +39,10 @@ public sealed partial class ContratoOpenApiTests
     [Theory]
     [InlineData("/api/v1/impuestos/gerencial/vigencias:")]
     [InlineData("/api/v1/impuestos/gerencial/resumen:")]
-    public void Las_rutas_retiradas_estan_marcadas_deprecated(string ruta)
+    public void Las_rutas_retiradas_en_F4_ya_no_estan_en_el_contrato(string ruta)
     {
-        var lineas = File.ReadAllLines(RutaContrato());
-        var inicio = Array.FindIndex(lineas, l => l == "  " + ruta);
-        inicio.Should().BeGreaterThan(0, $"{ruta} sigue en el contrato");
-        var fin = Array.FindIndex(lineas, inicio + 1, l => l.StartsWith("  /", StringComparison.Ordinal) || l == "components:");
-        lineas[inicio..fin].Should().Contain(l => l.Trim() == "deprecated: true", $"{ruta} está retirada");
+        // HU #14959 (F3): /gerencial/kpis y el reporte flota-pagos las reemplazan; el plan las borra en F4.
+        File.ReadAllLines(RutaContrato()).Should().NotContain("  " + ruta);
     }
 
     [Fact]

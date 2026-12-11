@@ -37,7 +37,7 @@ info:
     de pagos, presupuesto anual, proyección y catálogo de tarifas (backoffice). Nuevos códigos de error y clases
     GESTION_DIRECTA y OPERACION; ResultadoStatus suma sin_obligacion; TipoReporte suma los seis reportes de flota.
     Retiradas (deprecated): POST /liquidaciones/masiva (solo clientes de API), /configuracion/contacto (F2),
-    /gerencial/resumen y /gerencial/vigencias (F4). Montos null = «Sin dato», nunca 0.
+    /gerencial/resumen y /gerencial/vigencias (borradas en F4: las reemplazan /gerencial/kpis y flota-pagos). Montos null = «Sin dato», nunca 0.
 
 
     Delta 1.2.2 (solo literales): `x-flit-literales.errores` declara los códigos transversales que ya emitía el
@@ -1536,34 +1536,6 @@ paths:
         "200":
           description: Contador.
           content: { application/json: { schema: { type: object, required: [abiertas], properties: { abiertas: { type: integer } } } } }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Prohibido" }
-
-  /api/v1/impuestos/gerencial/resumen:
-    get:
-      tags: [Gerencial]
-      operationId: gerencialResumenRetirado
-      deprecated: true
-      summary: Resumen gerencial de la rama (retirado en F4)
-      description: Lo reemplaza /gerencial/kpis. Se borra en la fase F4.
-      parameters:
-        - $ref: "#/components/parameters/Empresa"
-      responses:
-        "200": { description: Resumen. }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Prohibido" }
-
-  /api/v1/impuestos/gerencial/vigencias:
-    get:
-      tags: [Gerencial]
-      operationId: gerencialVigenciasRetirado
-      deprecated: true
-      summary: Libro de vigencias de la rama (retirado en F4)
-      description: Lo reemplaza el reporte flota-pagos sobre obligaciones_fiscales (E12). Se borra en la fase F4.
-      parameters:
-        - $ref: "#/components/parameters/Empresa"
-      responses:
-        "200": { description: Vigencias. }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Prohibido" }
 

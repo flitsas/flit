@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Impuestos.Api.Modulos.Liquidaciones;
 
-/// <summary>Placas de la compañía, reproceso masivo, alertas, RUNT completo y el libro gerencial.</summary>
+/// <summary>Placas de la compañía, reproceso masivo, alertas, RUNT completo, pagos y vistas gerenciales (estas dos en <c>Modulos/Libro</c>).</summary>
 public static class FlotaEndpoints
 {
     private static readonly string[] CodigosCapSolver = ["solver_unavailable", "captcha_blocked"];
@@ -25,8 +25,7 @@ public static class FlotaEndpoints
         RuntCompleto.Map(liquidaciones);
         Libro.PagosEndpoints.Map(api);
         api.MapGet("/alertas", AlertasAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("AlertasImpuestos");
-        api.MapGet("/gerencial/resumen", ResumenAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("GerencialResumen");
-        api.MapGet("/gerencial/vigencias", VigenciasAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("GerencialVigencias");
+        Libro.GerencialEndpoints.Map(api);
         return liquidaciones;
     }
 
@@ -144,82 +143,14 @@ public static class FlotaEndpoints
         });
     }
 
-    private static async Task<IResult> ResumenAsync(
-        HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito, AlmacenCredenciales almacen, AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
-    {
-        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeLecturaAsync(http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
-        var libro = await LibroAsync(almacen, empresa, ct).ConfigureAwait(false);
-        return Results.Ok(new
-        {
-            placas = libro.Select(v => v.Placa).Distinct().Count(),
-            deuda = libro.Where(v => v.Estado == "PENDIENTE").Sum(v => v.Total ?? 0),
-            pendientes = libro.Count(v => v.Estado == "PENDIENTE"),
-            pazYSalvo = libro.Count(v => v.Estado == "PAZ_Y_SALVO"),
-            descuentoInformado = libro.Where(v => v.Descuentos is not null).Sum(v => v.Descuentos ?? 0),
-        });
-    }
-
-    private static async Task<IResult> VigenciasAsync(
-        HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito, AlmacenCredenciales almacen, AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
-    {
-        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeLecturaAsync(http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
-        var libro = await LibroAsync(almacen, empresa, ct).ConfigureAwait(false);
-        return Results.Ok(libro.Take(500));
-    }
-
     private static async Task<List<AlertaFallo>> FallosAsync(ImpuestosDb db, IReadOnlyList<string> codigos, CancellationToken ct) =>
         await db.Set<LiquidacionItem>().AsNoTracking().Where(i => i.ErrorCodigo != null && codigos.Contains(i.ErrorCodigo))
             .OrderByDescending(i => i.ActualizadoEn).Take(50)
             .Select(i => new AlertaFallo(i.Id, i.LiquidacionId, i.Placa, i.ErrorCodigo!, i.ErrorMensaje, i.ActualizadoEn))
             .ToListAsync(ct).ConfigureAwait(false);
-
-    /// <summary>
-    /// Por placa y vigencia: si una ejecución tuvo la vigencia y una posterior exitosa ya no la trae, queda en paz y salvo.
-    /// No se inventa el valor pagado. El descuento es el que informó el portal.
-    /// </summary>
-    private static async Task<List<VigenciaLibro>> LibroAsync(AlmacenCredenciales almacen, Guid empresa, CancellationToken ct)
-    {
-        await using var db = almacen.ContextoDe(empresa);
-        var items = await db.Set<LiquidacionItem>().AsNoTracking()
-            .Where(i => i.Estado == EstadoItem.Exitoso)
-            .OrderBy(i => i.ActualizadoEn)
-            .Select(i => new { i.Id, i.Placa, i.ResultadoStatus, i.ActualizadoEn, i.DepartamentoCodigo }).ToListAsync(ct).ConfigureAwait(false);
-        var ids = items.Select(i => i.Id).ToList();
-        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking()
-            .Where(p => ids.Contains(p.ItemId) && db.Set<LiquidacionItem>().Any(i => i.Id == p.ItemId && i.NumeroIntento == p.IntentoNumero))
-            .ToListAsync(ct).ConfigureAwait(false);
-        var porItem = periodos.GroupBy(p => p.ItemId).ToDictionary(g => g.Key, g => g.ToList());
-        var abiertas = new Dictionary<(string Placa, string Periodo), VigenciaLibro>();
-        foreach (var item in items)
-        {
-            var vigentes = porItem.GetValueOrDefault(item.Id) ?? [];
-            var claves = vigentes.Select(p => (item.Placa, p.Periodo)).ToHashSet();
-            if (item.ResultadoStatus == "paz_y_salvo")
-            {
-                foreach (var clave in abiertas.Keys.Where(k => k.Placa == item.Placa && !claves.Contains(k)).ToList())
-                {
-                    var anterior = abiertas[clave];
-                    abiertas[clave] = anterior with { Estado = "PAZ_Y_SALVO", Total = null };
-                }
-            }
-
-            foreach (var periodo in vigentes)
-            {
-                abiertas[(item.Placa, periodo.Periodo)] = new VigenciaLibro(
-                    item.Placa, periodo.Periodo, item.DepartamentoCodigo, "PENDIENTE", periodo.Avaluo, periodo.Impuesto,
-                    periodo.Descuentos, periodo.TotalAPagar, periodo.Vencimiento);
-            }
-        }
-
-        return abiertas.Values.OrderBy(v => v.Placa).ThenByDescending(v => v.Periodo).ToList();
-    }
 }
 
 /// <summary>Cuerpo de <c>POST /liquidaciones/reprocesos</c> (impuestos.v1.yaml 1.4.0): las placas a reprocesar.</summary>
 public sealed record ReprocesoMasivoDto(IReadOnlyList<string>? Placas);
 
 public sealed record AlertaFallo(Guid Id, Guid LiquidacionId, string Placa, string ErrorCodigo, string? ErrorMensaje, DateTimeOffset ActualizadoEn);
-
-public sealed record VigenciaLibro(
-    string Placa, string Periodo, string? Departamento, string Estado, decimal? Avaluo, decimal? Impuesto, decimal? Descuentos,
-    decimal? Total, DateOnly? Vencimiento);
