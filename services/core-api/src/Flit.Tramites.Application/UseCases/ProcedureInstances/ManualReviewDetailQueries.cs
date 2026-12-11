@@ -42,7 +42,9 @@ public sealed record ManualDetail(
     // Quién revisó (nombre, correo, rol); null si no hubo revisión. El endpoint es solo Super Admin.
     ReviewerInfo? Reviewer = null,
     // Quién activó el flujo manual (nombre, correo, rol); null si no se registró. El endpoint es solo Super Admin.
-    ReviewerInfo? Activator = null);
+    ReviewerInfo? Activator = null,
+    // Épica #14777 — fotos de la prueba de vida disponibles, en este orden: «vida-derecha», «vida-izquierda» (solo las que existen).
+    IReadOnlyList<string>? VidaImagenes = null);
 
 /// <summary>
 /// HU #14310 — resultado de la validación en el dispositivo de UNA foto: <c>estado</c> ∈ {verificada, no_verificada};
@@ -54,10 +56,15 @@ public sealed record ManualPhotoCheckDto(string Estado, string? Motivo)
 }
 
 /// <summary>HU #14310 — <c>ManualDetail.validacionFotos</c>; <c>null</c> en capturas anteriores a este cambio.</summary>
-public sealed record ManualPhotoChecksDto(ManualPhotoCheckDto Rostro, ManualPhotoCheckDto Anverso, ManualPhotoCheckDto Reverso)
+public sealed record ManualPhotoChecksDto(
+    ManualPhotoCheckDto Rostro, ManualPhotoCheckDto Anverso, ManualPhotoCheckDto Reverso, ManualPhotoCheckDto Vida)
 {
     internal static ManualPhotoChecksDto? From(ManualPhotoChecks? c) =>
-        c is null ? null : new(ManualPhotoCheckDto.From(c.Face), ManualPhotoCheckDto.From(c.IdFront), ManualPhotoCheckDto.From(c.IdBack));
+        c is null
+            ? null
+            : new(
+                ManualPhotoCheckDto.From(c.Face), ManualPhotoCheckDto.From(c.IdFront), ManualPhotoCheckDto.From(c.IdBack),
+                ManualPhotoCheckDto.From(c.Life));
 }
 
 /// <summary>Consulta del detalle: <paramref name="ConsultedByUserId"/> es quien lo pidió (queda en la auditoría).</summary>
@@ -105,7 +112,17 @@ public sealed class GetManualDetailHandler(
             ManualPhotoChecksDto.From(r.PhotoChecks),
             r.CartaDisponible,
             r.Reviewer,
-            r.Activator), null);
+            r.Activator,
+            VidaImagenes(r)), null);
+    }
+
+    /// <summary>Épica #14777 — kinds de las fotos de vida que existen (vacío si no hubo prueba de vida).</summary>
+    private static List<string> VidaImagenes(ManualIdentityReviewDetailRow r)
+    {
+        var list = new List<string>(2);
+        if (r.HasVidaDerecha) list.Add(ManualImageKinds.VidaDerecha);
+        if (r.HasVidaIzquierda) list.Add(ManualImageKinds.VidaIzquierda);
+        return list;
     }
 }
 

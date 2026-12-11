@@ -1,5 +1,6 @@
 using Flit.Admin.Domain.Companies.MandateSigners;
 using Flit.Infrastructure.Notifications;
+using Flit.Infrastructure.Notifications.Identity;
 using Flit.Infrastructure.Persistence;
 using Flit.Modules.Security.Domain.Auth;
 using Flit.Queries.Domain.Time;
@@ -35,7 +36,8 @@ internal sealed partial class MandatarioIdentidadAvisosRunner(
     IEmailSender emailSender,
     IOptions<NotificationEmailAssetsOptions> assets,
     TimeProvider clock,
-    ILogger<MandatarioIdentidadAvisosRunner> logger)
+    ILogger<MandatarioIdentidadAvisosRunner> logger,
+    IOptions<IdentitySenderOptions>? identitySender = null)
 {
     private sealed record Candidato(Guid SignerId, string Nombre, DateOnly FinDeRango, int DiasRestantes, string? Email);
 
@@ -88,9 +90,11 @@ internal sealed partial class MandatarioIdentidadAvisosRunner(
         {
             var (subject, html) = MandatarioIdentidadAvisoEmailComposer.Compose(
                 c.Nombre, c.FinDeRango, c.DiasRestantes, assets.Value.BaseUrl);
-            var result = await emailSender.SendAsync(
-                new EmailMessage(PlatformTenants.Plataforma, MandatarioIdentidadAvisoEmailComposer.TemplateId, c.Email!, c.Nombre, subject, html), ct)
-                .ConfigureAwait(false);
+            // Épica #14777 — remitente configurable de los correos de identidad (vacío = el del canal, sin cambio).
+            var message = IdentitySender.Apply(
+                new EmailMessage(PlatformTenants.Plataforma, MandatarioIdentidadAvisoEmailComposer.TemplateId, c.Email!, c.Nombre, subject, html),
+                identitySender?.Value);
+            var result = await emailSender.SendAsync(message, ct).ConfigureAwait(false);
             if (!result.Success)
                 LogSendFailed(logger, c.SignerId);
             return result.Success ? MandatarioIdentidadAvisoResultados.Enviado : MandatarioIdentidadAvisoResultados.Fallido;

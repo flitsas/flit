@@ -820,7 +820,8 @@
             "El enlace de captura le llega a la persona por correo; la pantalla no lo muestra ni se puede copiar. Si no le llegó, usa «Reenviar validación».",
             "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Reenviar validación», dentro del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada.",
             "En el detalle de cada sesión ves el «ID de Verify» y la «Referencia en Verify» (el número del trámite que se le envía al proveedor), cada uno con su botón de copiar y una línea que explica qué es: el ID de Verify identifica la validación en el proveedor y sirve para buscarla allá; la referencia es el ID del trámite que FLIT le envía al crearla (sin trámite no hay). Sirven para dar soporte con el proveedor.",
-            "La persona completa el flujo biométrico en el dispositivo indicado.",
+            "La persona completa el flujo biométrico en el dispositivo indicado. Si el proveedor no está disponible para esa persona, completa una captura manual de cinco pasos (Datos, Rostro, Frente, Atrás y Firma) desde su celular o computador. En el paso Rostro, después de la foto, hace una prueba de vida: gira la cabeza despacio hacia su derecha y luego hacia su izquierda cuando se le indica, y la página toma una foto en cada giro sin que tenga que pulsar nada. Si el celular no puede detectar el giro o no lo logra tras tres intentos, puede continuar y la prueba queda marcada para revisión.",
+            "En cualquier momento de esa página (también si la cámara falla o se niega el permiso, o si el enlace venció) la persona puede pulsar el enlace «¿Problemas? Solicita ayuda» que está al final de la tarjeta, escribir qué problema tiene y enviarlo. Se le recuerda no escribir su número de documento ni datos bancarios: no hace falta dar datos personales y soporte recibe su mensaje junto con el paso en el que estaba y la contacta. Al enviar ve «Recibimos tu solicitud. Soporte te contactará.» y, si ya hay número, «Caso #…»; si ya había pedido ayuda antes, su mensaje se suma a esa solicitud. Si pide ayuda muchas veces seguidas, se le pide esperar un momento. Si el enlace no existe, la página muestra el correo de soporte en lugar del enlace.",
             "El estado vuelve al trámite: pendiente, aprobado, rechazado o vencido.",
             "Con todas las identidades aprobadas, el wizard puede quitar el bloqueo correspondiente."
           ],
@@ -871,7 +872,8 @@
             "La estrella marca un trámite como prioritario; el filtro «solo prioritarios» los aísla y, sin orden explícito, van primero.",
             "«Exportar» genera un Excel con TODAS las filas que cumplen los filtros actuales, no solo las de pantalla.",
             "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
-            "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites."
+            "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
+            "Desde «Columnas» también puedes activar «Motivo del rechazo». En los trámites rechazados muestra el motivo que escribió el organismo, en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro. En los demás estados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel."
           ],
           "callouts": []
         },
@@ -886,7 +888,7 @@
             "Preparado: datos completos, listo para radicar. Si el organismo recibe por Quipux, también es el estado mientras el trámite espera en cola a que Quipux confirme la radicación.",
             "Preasignación (solo matrícula inicial en ruta larga): radicado sin placa; el organismo debe asignarla. Aún no está en su cola de decisión.",
             "Asignado: el organismo ya asignó la placa. Te toca gestionar SOAT e impuestos y pulsar «Enviar al OT» (acción de la fila).",
-            "Entregado: en revisión del organismo de tránsito.",
+            "Entregado: en revisión del organismo de tránsito. En el detalle puedes escribir o corregir las «Observaciones del FUR» (hasta 2.000 caracteres): al pulsar «Guardar observación» el FUR se vuelve a generar con ese texto y la línea de tiempo registra «Observación del FUR actualizada» con quién la hizo y cuándo. En los demás estados la observación solo se lee.",
             "En subsanación: el organismo pide correcciones; corrige lo indicado desde el detalle y reenvía.",
             "Aprobado: decisión final favorable. Solo el Administrador de la compañía puede pedir revocatoria dentro de la ventana permitida.",
             "Rechazado: decisión desfavorable; revisa el motivo en el detalle. El distintivo «Rechazado preasignación» indica que el organismo rechazó antes de asignar la placa.",
@@ -939,7 +941,9 @@
             "Paso 3 (opcional): si el correo registrado está mal, escribe el correcto en «Nuevo correo» de esa persona. Se guarda en el trámite y en Validaciones de Identidad, y el enlace sale a ese correo. Si lo dejas vacío, se envía al correo de siempre.",
             "Paso 4: pulsa «Reenviar». El cuadro no se cierra: te muestra el resultado de cada persona (enviado o el motivo por el que no salió). El enlace llega a la persona por correo; no se muestra en pantalla.",
             "Matrícula: solo aparece el comprador. Otros trámites: aparecen las personas que ese trámite pide validar.",
-            "Cada reenvío queda en el seguimiento del trámite: quién lo hizo, a qué persona y, si se corrigió, el correo anterior y el nuevo."
+            "Cada reenvío queda en el seguimiento del trámite: quién lo hizo, a qué persona y, si se corrigió, el correo anterior y el nuevo.",
+            "Cuando se solicita la validación de identidad de una parte, el seguimiento muestra «Validación de identidad solicitada · Vendedor/Comprador», con quién la pidió, su rol y su compañía.",
+            "Si el cliente pide ayuda desde la página de captura, el seguimiento muestra «El cliente solicitó ayuda · Vendedor/Comprador» con el número de caso (o «Caso en radicación» mientras se crea) y lo que escribió."
           ],
           "callouts": [
             {
@@ -1413,7 +1417,8 @@
           "id": "invitar",
           "title": "2. Invitar un usuario",
           "paragraphs": [
-            "En la pestaña Usuarios, «Invitar usuario»: nombre, correo, perfil y roles que aplican a tu compañía. La persona recibe un enlace de activación por correo; hasta que lo use, la fila queda en «Onboarding» y puedes reenviar o cancelar la invitación."
+            "En la pestaña Usuarios, «Invitar usuario»: nombre, correo, perfil y roles que aplican a tu compañía. La persona recibe un enlace de activación por correo; hasta que lo use, la fila queda en «Onboarding» y puedes reenviar o cancelar la invitación.",
+            "Si invitaste a alguien con el rol equivocado, en «Acciones» de su fila pendiente elige «Corregir rol», marca el rol correcto y guarda. La invitación sigue pendiente y el correo que ya le llegó sigue sirviendo: no hace falta reenviarlo."
           ],
           "bullets": [],
           "callouts": []
@@ -1481,7 +1486,7 @@
             "1. Pulsa «Nuevo rol». El editor es una sola lista: «Datos del rol», «Módulos» y «Tipos de servicio».",
             "2. En «Datos del rol» escribe el nombre y, si quieres, una descripción.",
             "3. En «Módulos» y «Tipos de servicio» marca los permisos del rol. La lista solo muestra los que tú tienes y que están habilitados para tu compañía; los permisos de plataforma (como los banners) no se pueden dar. En «Trámites: Matrículas», «Traspasos» y «Otros trámites» cada tipo de servicio tiene «Ver» y «Crear»: «Crear» solo se habilita si «Ver» está marcado y, al quitar «Ver», también se quita «Crear».",
-            "4. Pulsa «Crear rol»: guarda todo. Si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Para cambiarlo o quitarlo después, abre «Acciones» en su fila y elige «Editar» o «Eliminar»; en un rol de FLIT, «Ver permisos»."
+            "4. Pulsa «Crear rol»: guarda todo. Si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Para cambiarlo o quitarlo después (nombre, descripción o permisos, que se guardan juntos), abre «Acciones» en su fila y elige «Editar» o «Eliminar»; en un rol de FLIT, «Ver permisos»."
           ],
           "callouts": [
             {
@@ -1774,7 +1779,8 @@
             "«Periodo» por fecha de radicación y «+ Filtro» con la gramática de Consultas (campo, operador, valores; en Placa, VIN e ID/Radicado puedes poner varios valores separados por coma, uno por línea o pegar una columna de Excel; lo mismo en el filtro de cada columna).",
             "«Exportar» genera un Excel con todas las filas que cumplen los filtros, no solo la página.",
             "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
-            "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites."
+            "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
+            "En todas las pestañas puedes activar la columna «Motivo del rechazo» desde «Columnas». En los trámites rechazados muestra el motivo que escribiste al rechazar en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro; en los que no están rechazados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel. Aunque la ocultes, el motivo se sigue leyendo en el detalle del trámite rechazado, con quién rechazó y cuándo."
           ],
           "callouts": []
         },
@@ -1802,7 +1808,7 @@
             "Los documentos y el consolidado se abren en una pestaña nueva del navegador, a pantalla completa; el documento que abres queda marcado como revisado igual que antes. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar»."
           ],
           "bullets": [
-            "Aprobar: opcionalmente adjunta la Licencia de Tránsito (PDF). El sistema la analiza con OCR y te dice si parece una LT y si la placa/VIN leídos coinciden con el trámite; el análisis nunca bloquea. Si hay varios mandatarios válidos, eliges uno de los que te muestra el sistema. La LT también se puede adjuntar después desde la fila aprobada («Adjuntar LT»).",
+            "Aprobar: opcionalmente arrastra el PDF de la Licencia de Tránsito a la zona «Arrastra el PDF de la licencia de tránsito» (o pulsa «elige un archivo»). Solo acepta PDF: si sueltas otro tipo de archivo verás «Este archivo no es un PDF.» y, si ya tenías un PDF listo, se conserva. Con el PDF listo aparece «PDF listo para adjuntar al aprobar» y puedes quitarlo antes de aprobar. El sistema la analiza con OCR y te dice si parece una LT y si la placa/VIN leídos coinciden con el trámite; el análisis nunca bloquea. Si hay varios mandatarios válidos, eliges uno de los que te muestra el sistema. La LT también se puede adjuntar después desde la fila aprobada («Adjuntar LT»).",
             "Rechazar: marca las causales del catálogo que apliquen (dependen de la familia: matrícula o traspaso) y describe qué debe corregirse. El gestor podrá subsanar y reenviar sin volver a borrador.",
             "Decidir revocatoria: solo en aprobados con solicitud activa (ver «Decidir solicitudes de revocatoria»)."
           ],
@@ -1922,7 +1928,7 @@
             "Elige «Gestor OT» para quien solo opera la bandeja de trámites; «Administrador OT» para quien administra el organismo. Puedes cambiar entre los dos desde «Acciones» → «Editar usuario» en su fila.",
             "Verifica que el correo sea institucional del OT cuando la política lo exija.",
             "Cada correo corresponde a un solo usuario en toda la plataforma, sin importar la compañía ni las mayúsculas (Juan@empresa.com y juan@empresa.com son el mismo). El correo se guarda siempre en minúsculas. Si ya existe un usuario con ese correo, o ya hay una invitación pendiente para él en cualquier compañía, la invitación no se crea, ves «El usuario ya se encuentra previamente creado» y el campo de correo queda marcado en rojo; corrige el correo para continuar.",
-            "Una invitación pendiente se reenvía con el ícono «Reenviar invitación» de su fila y se cancela desde «Acciones» → «Cancelar invitación».",
+            "Una invitación pendiente se reenvía con el ícono «Reenviar invitación» de su fila y se cancela desde «Acciones» → «Cancelar invitación». Si el rol quedó mal, «Acciones» → «Corregir rol» lo cambia sin reenviar el correo; la invitación sigue pendiente.",
             "Al cambiar el rol de una persona desde «Editar usuario», si tiene permisos individuales de ese producto el sistema te avisa cuántos se eliminarán («Este usuario tiene 3 permisos individuales de este producto que se eliminarán al cambiar su rol. Los de otros productos se conservan.»). El rol solo cambia si confirmas con «Cambiar rol»; «Mantener rol actual» no cambia nada. El aviso de un permiso individual dice que entra en vigor en el siguiente refresco de la sesión, como máximo 15 minutos."
           ],
           "callouts": []
@@ -2731,7 +2737,8 @@
           ],
           "bullets": [
             "Agregar cliente a la red: razón social, NIT y tipo de compañía. El código lo asigna el sistema (COMP-XXXX). Nace vinculado a tu red.",
-            "Activar / Desactivar cliente, con confirmación.",
+            "Activar / Desactivar cliente, con confirmación. Para desactivar varios a la vez, marca sus casillas (solo los activos tienen casilla; la del encabezado marca los activos de la página) y pulsa «Desactivar seleccionadas»: confirmas una sola vez con la lista de nombres. Se desactivan todos o, si algo falla, ninguno.",
+            "Si invitaste a un usuario de un cliente con el rol equivocado, en la pestaña Usuarios de su ficha abre «Acciones» → «Corregir rol» mientras la invitación siga pendiente.",
             "Encontrar un cliente: la tabla del Panel de red no tiene filtros arriba: usa el embudo del encabezado de cada columna (Cliente, NIT, Tipo, Estado y la fecha de vinculación).",
             "Invitar usuario a un cliente: eliges el cliente como destino y el rol (Administrador de compañía, Radicador, Gestor, Documentador, Validador u Operario full).",
             "Cada correo corresponde a un solo usuario en toda la plataforma, sin importar la compañía ni las mayúsculas (Juan@empresa.com y juan@empresa.com son el mismo). El correo se guarda siempre en minúsculas. Si ya existe un usuario con ese correo, o ya hay una invitación pendiente para él en cualquier compañía, la invitación no se crea, ves «El usuario ya se encuentra previamente creado» y el campo de correo queda marcado en rojo; corrige el correo para continuar.",
@@ -3171,7 +3178,7 @@
             {
               "variant": "info",
               "title": null,
-              "text": "El editor de un rol es una sola lista, en este orden: «Datos del rol» (solo al crear: tipo de entidad, nombre y descripción), «Módulos» y «Tipos de servicio». No se escribe ningún código: la plataforma asigna uno interno a partir del nombre. «Crear rol» y «Guardar permisos» guardan todo; si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Sin tipos de servicio en el catálogo solo ves la lista de módulos."
+              "text": "El editor de un rol es una sola lista, en este orden: «Datos del rol» (solo al crear: tipo de entidad, nombre y descripción), «Módulos» y «Tipos de servicio». No se escribe ningún código: la plataforma asigna uno interno a partir del nombre. «Crear rol» y «Guardar permisos» guardan todo. Al editar un rol personalizado, el cuadro «Editar rol» también trae el campo «Nombre del rol»: corriges el nombre y los permisos y se guardan juntos (el nombre no puede quedar vacío; el de un rol de sistema no se puede cambiar); si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Sin tipos de servicio en el catálogo solo ves la lista de módulos."
             },
             {
               "variant": "info",
@@ -3582,6 +3589,20 @@
             "Vencida: el plazo terminó sin completarse."
           ],
           "callouts": []
+        },
+        {
+          "id": "capturas-proveedor",
+          "title": "6. Capturas de identidad del proveedor",
+          "paragraphs": [
+            "Cuando la validación la hizo el proveedor de identidad, también puedes ver sus capturas: rostro, documento por delante, documento por detrás y firma. Aparecen en «Ver proceso» de Identidad y en el detalle del trámite, con el mismo visor de la revisión manual, solo en validaciones aprobadas. Solo el Super Admin las ve."
+          ],
+          "bullets": [
+            "Las capturas salen del certificado que entrega el proveedor y se guardan junto a los documentos del trámite. Si una validación aprobada aún no las tiene, se completan al abrir su detalle.",
+            "Solo se muestran las capturas que llegaron: si el certificado no trae una de ellas, esa no aparece y las demás se ven normal.",
+            "Mientras no haya ninguna foto, el recuadro de capturas no se muestra.",
+            "Si una imagen no carga, aparece «No se pudo cargar la imagen.» con el botón «Reintentar»."
+          ],
+          "callouts": []
         }
       ],
       "sources": []
@@ -3603,8 +3624,9 @@
           ],
           "bullets": [
             "Selfie: debe aparecer un solo rostro dentro del óvalo.",
-            "Anverso: debe verse un documento con un rostro.",
-            "Reverso: debe verse un documento. No se exige leer un código de barras ni un QR.",
+            "Frente del documento: debe verse un documento con un rostro.",
+            "Parte de atrás del documento: debe verse un documento. No se exige leer un código de barras ni un QR.",
+            "Prueba de vida: la persona gira la cabeza hacia su derecha y luego hacia su izquierda cuando la página se lo indica, y se toma una foto en cada giro. El giro se mide en el mismo celular.",
             "Pasaporte: se revisa que sea un documento, pero no el lado. La persona toma igual las tres fotos."
           ],
           "callouts": []
@@ -3613,7 +3635,7 @@
           "id": "repetir",
           "title": "2. Si la foto no pasa",
           "paragraphs": [
-            "La persona ve el motivo y repite la foto. Tras tres fotos rechazadas de un mismo lado, si la siguiente tampoco pasa, puede elegir «Continuar sin verificar». También puede continuar si su celular no logra hacer la revisión."
+            "La persona ve el motivo y repite la foto. Tras tres fotos rechazadas de un mismo lado, si la siguiente tampoco pasa, puede elegir «Continuar sin verificar». También puede continuar si su celular no logra hacer la revisión. En la prueba de vida, si no se detecta el giro tras tres intentos (cada uno dura unos ocho segundos), aparece el botón «Continuar»."
           ],
           "bullets": [],
           "callouts": []
@@ -3623,7 +3645,8 @@
           "title": "3. Qué hacer con una foto «No verificada»",
           "paragraphs": [
             "En el detalle de revisión, esas fotos muestran «No verificada» y el motivo. Es información para que las mires con más cuidado: no impide aprobar ni rechazar.",
-            "Una foto verificada tampoco es una aprobación. La revisión no comprueba si la persona está presente ni si el rostro coincide con el del documento: esa decisión sigue siendo tuya."
+            "Si la persona hizo la prueba de vida, el detalle muestra las dos fotos de los giros (derecha e izquierda) junto a las demás. Si no se logró, ves el aviso «Prueba de vida no verificada» con el motivo: giro no detectado, o sin soporte cuando el celular no pudo hacerla. Tampoco impide aprobar ni rechazar.",
+            "Una foto verificada tampoco es una aprobación. La revisión no comprueba si el rostro coincide con el del documento ni reemplaza tu criterio: las fotos de la prueba de vida te ayudan a ver que la persona estaba presente, pero esa decisión sigue siendo tuya."
           ],
           "bullets": [],
           "callouts": [

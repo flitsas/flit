@@ -25,6 +25,14 @@ public interface IIdentitySignatureCapture
         byte[] pdfBytes,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// HU #14951 — completa las fotos del certificado (rostro, anverso, reverso) de una validación Kyverum aprobada que aún
+    /// no las tenga. <c>Captured</c> = hay rutas nuevas en la entidad (el llamador hace <c>SaveChanges</c>).
+    /// </summary>
+    Task<IdentitySignatureCaptureOutcome> EnsureCapturesAsync(
+        ProcedureInstanceBiometricValidation validation,
+        CancellationToken cancellationToken = default);
+
     /// <summary>Carga la validación, captura y persiste si hubo recorte nuevo.</summary>
     Task<IdentitySignatureCaptureOutcome> EnsureForValidationAsync(
         Guid validationId,

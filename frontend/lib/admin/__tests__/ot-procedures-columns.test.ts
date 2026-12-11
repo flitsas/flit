@@ -30,7 +30,7 @@ describe("ot-procedures-columns", () => {
 
   it("todas las columnas arrancan visibles por defecto, salvo las exclusivas de Todos y Matrículas (HU #14744)", () => {
     expect(DEFAULT_OT_PROCEDURES_VISIBLE_COLUMNS).toEqual(
-      OT_PROCEDURES_COLUMNS.filter((c) => !c.soloTodosYMatriculas).map((c) => c.key),
+      OT_PROCEDURES_COLUMNS.filter((c) => !c.soloTodosYMatriculas && !c.opcional).map((c) => c.key),
     );
   });
 });

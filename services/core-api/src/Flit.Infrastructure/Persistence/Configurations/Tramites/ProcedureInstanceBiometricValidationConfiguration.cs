@@ -84,6 +84,13 @@ internal sealed class ProcedureInstanceBiometricValidationConfiguration
         builder.Property(x => x.IdBackCheckReason).HasColumnName("id_back_check_reason").HasMaxLength(30);
         builder.Ignore(x => x.PhotoChecks);
 
+        // Épica #14777 (DDL 215) — prueba de vida: una foto por giro de cabeza + resultado informativo; NULL si no hubo.
+        builder.Property(x => x.LifeRightPhotoPath).HasColumnName("life_right_photo_path").HasMaxLength(1000);
+        builder.Property(x => x.LifeLeftPhotoPath).HasColumnName("life_left_photo_path").HasMaxLength(1000);
+        builder.Property(x => x.LifeCheckStatus).HasColumnName("life_check_status").HasMaxLength(20);
+        builder.Property(x => x.LifeCheckReason).HasColumnName("life_check_reason").HasMaxLength(30);
+        builder.Ignore(x => x.LifeCheck);
+
         // HU #14301 — carta de identidad que FLIT emite al aprobar una validación manual (DDL 169). Propias de FLIT: no usan
         // certificate_hash (la serie de Kyverum que lee el sello del FUR).
         builder.Property(x => x.CartaSerie).HasColumnName("letter_series").HasMaxLength(60);

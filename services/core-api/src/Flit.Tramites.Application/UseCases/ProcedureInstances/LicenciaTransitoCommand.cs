@@ -40,6 +40,12 @@ public sealed class AdjuntarLicenciaTransitoHandler(
     /// <summary>Tipo documental de la Licencia de Tránsito en <c>procedure_instance_attachments</c>.</summary>
     public const string Tipo = "licencia_transito";
 
+    private const string PdfMimetype = "application/pdf";
+    private static readonly byte[] PdfMagic = "%PDF-"u8.ToArray();
+
+    private static bool EsPdf(byte[] bytes) =>
+        bytes.Length >= PdfMagic.Length && bytes.AsSpan(0, PdfMagic.Length).SequenceEqual(PdfMagic);
+
     /// <param name="ocrPrecomputado">
     /// HU #12042 — resultado que el frontend YA obtuvo al seleccionar el archivo, para mostrárselo al OT
     /// ANTES de que decida. Si viene, NO se vuelve a analizar: además de no pagar dos veces, garantiza
@@ -57,7 +63,9 @@ public sealed class AdjuntarLicenciaTransitoHandler(
     {
         if (input.Content is null || input.SizeBytes <= 0)
             return (null, "missing_file", null);
-        if (string.IsNullOrWhiteSpace(input.Mimetype) || !AttachmentRules.ValidMimetypes.Contains(input.Mimetype))
+        // HU #14947 — la LT del organismo es solo PDF (la del gestor y AttachmentRules global no cambian).
+        if (string.IsNullOrWhiteSpace(input.Mimetype)
+            || !string.Equals(input.Mimetype.Trim(), PdfMimetype, StringComparison.OrdinalIgnoreCase))
             return (null, "invalid_mime", null);
         if (input.SizeBytes > AttachmentRules.MaxSizeBytes)
             return (null, "file_too_large", null);
@@ -73,6 +81,12 @@ public sealed class AdjuntarLicenciaTransitoHandler(
         // El stream se consume una sola vez y el OCR necesita los mismos bytes que se guardan,
         // así que se materializa antes de tocar el almacenamiento.
         var bytes = await LeerTodoAsync(input.Content, ct).ConfigureAwait(false);
+
+        // HU #14947 — firma de archivo %PDF-: un .exe o imagen renombrada con content-type pdf no pasa.
+        // Se valida ANTES de borrar la LT previa para que un archivo inválido la conserve.
+        if (!EsPdf(bytes))
+            return (null, "invalid_mime", null);
+
         var ocrResultado = ocrPrecomputado is not null
             ? new DocumentOcrResponse(true, TipoOcr, ocrPrecomputado)
             : await AnalizarSinBloquearAsync(bytes, instance.Plate, id, ct).ConfigureAwait(false);

@@ -43,6 +43,11 @@ export function digitoPlacaOt(r: OtClientProcedure): string {
   });
 }
 
+/** HU #14946 — texto completo del motivo; vacío si el trámite no está rechazado o no hay motivo. */
+export function motivoRechazoOt(r: OtClientProcedure): string {
+  return r.status === 'rechazado' ? texto(r.motivoRechazo) : '';
+}
+
 /**
  * Los campos que aporta cada columna de la tabla. Una columna puede aportar VARIOS —ahí está el
  * desapilado— y el orden del arreglo es el orden de las columnas en la hoja.
@@ -148,6 +153,15 @@ const EXPORT_FIELDS: Record<string, OtProcedureExportField[]> = {
       value: (r) => digitoPlacaOt(r),
       raw: (r) => digitoPlacaOt(r),
       width: 18,
+    },
+  ],
+  motivoRechazo: [
+    {
+      id: 'motivoRechazo',
+      label: 'Motivo del rechazo',
+      value: (r) => motivoRechazoOt(r),
+      raw: (r) => motivoRechazoOt(r),
+      width: 50,
     },
   ],
   fechaRadicacion: [
