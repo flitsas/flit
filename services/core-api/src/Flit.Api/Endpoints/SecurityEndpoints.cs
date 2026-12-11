@@ -9,6 +9,8 @@ using Flit.Modules.Security.Application.Auth.CancelInvitation;
 using Flit.Modules.Security.Application.Auth.CreateInvitation;
 using Flit.Modules.Security.Application.Auth.ReactivateInvitation;
 using Flit.Modules.Security.Application.Auth.ResendInvitation;
+using Flit.Modules.Security.Application.Auth.UpdateInvitationRoles;
+using Flit.Modules.Security.Application.Auth.BulkInvitation;
 using Flit.Modules.Security.Application.Modules;
 using Flit.Modules.Security.Application.Products;
 using Flit.Modules.Security.Application.UserManagement.DeleteUser;
@@ -354,6 +356,51 @@ public static class SecurityEndpoints
         }).RequireAuthorization(AdminAuthorization.AdminCompanyPolicy)
           .AddEndpointFilter(new AdminAuditFilter(
               AuditVocabulary.Modules.Users, AuditVocabulary.Operations.Delete, "invitation",
+              "INVITATION", "invitationId"));
+
+        // HU #14955 — corregir los roles de una invitación PENDIENTE (reemplazo completo). No cambia token, LastSentAt
+        // ni estado. Mismas reglas de rol que al invitar (IInvitationScopePolicy). Mismo permiso/alcance que reenviar.
+        group.MapPut("/invitations/{invitationId:guid}/roles", async (
+            Guid invitationId,
+            UpdateInvitationRolesRequest request,
+            ClaimsPrincipal caller,
+            UpdateInvitationRolesHandler handler,
+            FlitDbContext db,
+            CancellationToken cancellationToken) =>
+        {
+            if (!RequestTenantResolver.TryResolveTenantId(caller, out var callerTenantId))
+                return Results.Unauthorized();
+
+            var subClaim = caller.FindFirstValue(ClaimTypes.NameIdentifier) ?? caller.FindFirstValue("sub");
+            if (!Guid.TryParse(subClaim, out var updatedBy))
+                return Results.Unauthorized();
+
+            var isSuperAdmin = caller.Claims.Any(c =>
+                c.Type == AdminAuthorization.RoleClaimType
+                && string.Equals(c.Value, AdminAuthorization.SuperAdminRole, StringComparison.OrdinalIgnoreCase));
+            Guid? scopeTenantId = isSuperAdmin ? null : callerTenantId;
+
+            var roleIds = (request?.RoleIds ?? []).Distinct().ToList();
+
+            // HU #14454 (ADR-0082): el rol de caja se reparte solo desde «Usuarios de caja» (igual que al invitar).
+            if (roleIds.Count > 0 && await CajaRoleExclusivity.ContainsCajaRoleAsync(db, roleIds, cancellationToken))
+                return Results.Json(
+                    new ErrorResponse(CajaRoleExclusivity.Code, CajaRoleExclusivity.Message),
+                    statusCode: StatusCodes.Status400BadRequest);
+
+            return await InvitationRolesEditSupport.ExecuteAsync(
+                handler,
+                new UpdateInvitationRolesCommand(
+                    invitationId,
+                    scopeTenantId,
+                    roleIds,
+                    updatedBy,
+                    new InvitationRoleEditor(
+                        updatedBy, callerTenantId, [.. RequestTenantResolver.RoleValues(caller)], InvitationChannel.Security)),
+                cancellationToken);
+        }).RequireAuthorization(AdminAuthorization.AdminCompanyPolicy)
+          .AddEndpointFilter(new AdminAuditFilter(
+              AuditVocabulary.Modules.Users, AuditVocabulary.Operations.Update, "invitation",
               "INVITATION", "invitationId"));
 
         // HU #11552 / ADR-0048 — reactivar una invitación cancelada: es UNA sola acción que

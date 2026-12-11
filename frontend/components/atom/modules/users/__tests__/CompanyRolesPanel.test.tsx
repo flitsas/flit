@@ -327,8 +327,14 @@ describe("CompanyRolesPanel — crear, editar y eliminar (AC1)", () => {
     await ue.click(within(dialog).getByRole("checkbox", { name: /crear trámites/i }));
     await ue.click(within(dialog).getByRole("button", { name: /guardar cambios/i }));
 
-    await waitFor(() => expect(updateTenantRole).toHaveBeenCalledWith("o1", { name: "Contador senior", description: null }));
-    expect(setTenantRolePermissions).toHaveBeenCalledWith("o1", expect.arrayContaining(["p1", "p2"]));
+    // HU #14958: una sola llamada con nombre, descripción y permisos.
+    await waitFor(() =>
+      expect(setTenantRolePermissions).toHaveBeenCalledWith("o1", expect.arrayContaining(["p1", "p2"]), {
+        name: "Contador senior",
+        description: null,
+      }),
+    );
+    expect(updateTenantRole).not.toHaveBeenCalled();
   });
 
   it("avisa al contenedor (onChanged) tras crear o eliminar, para que Usuarios refresque sus roles asignables", async () => {

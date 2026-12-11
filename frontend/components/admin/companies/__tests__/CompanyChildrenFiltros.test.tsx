@@ -80,7 +80,12 @@ describe.each(casos)("$nombre — filtros por columna (HU #13999)", ({ texto, ta
     within(screen.getByRole("table", { name: tabla }))
       .getAllByRole("row")
       .slice(1)
-      .map((r) => within(r).getAllByRole("cell")[0].textContent);
+      .map(
+        (r) =>
+          within(r)
+            .getAllByRole("cell")
+            .find((c) => !c.querySelector("input[type=checkbox]"))?.textContent,
+      ); // la casilla de selección (HU #14954) no es el nombre
 
   it("AC2: Razón social/Cliente (texto) y NIT filtran con AND", async () => {
     const user = userEvent.setup();

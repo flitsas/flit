@@ -10,6 +10,7 @@ using Flit.Infrastructure.Persistence;
 using Flit.Modules.Security.Application.Auth.CancelInvitation;
 using Flit.Modules.Security.Application.Auth.CreateInvitation;
 using Flit.Modules.Security.Application.Auth.ResendInvitation;
+using Flit.Modules.Security.Application.Auth.UpdateInvitationRoles;
 using Flit.Modules.Security.Application.Products;
 using Flit.Modules.Security.Domain.Auth;
 using Flit.Modules.Security.Domain.UserManagement;
@@ -43,6 +44,16 @@ public static class AdminCompanyChildrenInvitationsEndpoints
 
         group.MapPost("/invitations/{invitationId:guid}/resend", ResendInvitationAsync)
             .WithName("AdminCompanyChildResendInvitation");
+
+        // HU #14955 — corregir los roles de una invitación pendiente del hijo.
+        group.MapPut("/invitations/{invitationId:guid}/roles", UpdateInvitationRolesAsync)
+            .WithName("AdminCompanyChildUpdateInvitationRoles")
+            .AddEndpointFilter(new AdminAuditFilter(
+                AuditVocabulary.Modules.Users,
+                AuditVocabulary.Operations.Update,
+                "invitation",
+                "INVITATION",
+                "invitationId"));
 
         group.MapGet("/users", ListUsersAsync)
             .WithName("AdminCompanyChildListUsers");
@@ -193,6 +204,51 @@ public static class AdminCompanyChildrenInvitationsEndpoints
                 new { code = "RESEND_COOLDOWN_ACTIVE", retryAfterSeconds },
                 statusCode: StatusCodes.Status429TooManyRequests);
         }
+    }
+
+    private static async Task<IResult> UpdateInvitationRolesAsync(
+        Guid headTenantId,
+        Guid childTenantId,
+        Guid invitationId,
+        UpdateInvitationRolesRequest request,
+        ClaimsPrincipal user,
+        [FromServices] ICompanyHierarchyRepository hierarchy,
+        [FromServices] IGroupHeadInvitationRolePolicy rolePolicy,
+        [FromServices] UpdateInvitationRolesHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var forbid = await GroupHeadTenantAccess
+            .EnsureHeadAndChildAsync(user, headTenantId, childTenantId, hierarchy, cancellationToken)
+            .ConfigureAwait(false);
+        if (forbid is not null)
+        {
+            return forbid;
+        }
+
+        var sub = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
+        if (!Guid.TryParse(sub, out var updatedBy))
+        {
+            return Results.Unauthorized();
+        }
+
+        var roleIds = (request?.RoleIds ?? []).Distinct().ToList();
+        foreach (var roleId in roleIds)
+        {
+            // Misma política que al invitar a un hijo (IGroupHeadInvitationRolePolicy).
+            if (!await rolePolicy.IsAllowedRoleIdAsync(roleId, cancellationToken).ConfigureAwait(false))
+            {
+                return InvitationRolesEditSupport.Error(
+                    StatusCodes.Status422UnprocessableEntity,
+                    "ROLE_NOT_ALLOWED",
+                    "El rol seleccionado no está permitido para invitaciones a clientes hijos.");
+            }
+        }
+
+        // Editor = null: los roles ya se validaron con la política de cabeza de grupo; el alcance es el hijo.
+        return await InvitationRolesEditSupport.ExecuteAsync(
+            handler,
+            new UpdateInvitationRolesCommand(invitationId, childTenantId, roleIds, updatedBy, null),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<IResult> ListUsersAsync(

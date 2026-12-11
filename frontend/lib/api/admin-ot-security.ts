@@ -288,3 +288,24 @@ export function reactivateOtInvitation(
     { method: "POST", query: scopeQuery(scope) },
   );
 }
+
+/** HU #14956 - resultado de corregir los roles de una invitacion pendiente OT (200). */
+export interface UpdateOtInvitationRolesResponse {
+  invitationId: string;
+  roleIds: string[];
+}
+
+/** PUT /api/v1/admin/ot/invitations/{invitationId}/roles?transitOfficeId= - reemplazo COMPLETO de
+ *  los roles de una invitacion pendiente del tenant OT resuelto (HU #14955). `transitOfficeId` es
+ *  obligatorio solo para SuperAdmin. La invitacion sigue Pendiente. Errores `{ error, code, message }`. */
+export function updateOtInvitationRoles(
+  invitationId: string,
+  roleIds: string[],
+  scope?: OtApiScope,
+): Promise<UpdateOtInvitationRolesResponse> {
+  return apiFetch<UpdateOtInvitationRolesResponse>(`${base}/invitations/${invitationId}/roles`, {
+    method: "PUT",
+    body: { roleIds },
+    query: scopeQuery(scope),
+  });
+}
