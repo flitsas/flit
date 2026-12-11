@@ -28,7 +28,11 @@ public static class GerenteEndpoints
         var a = await ReportesEndpoints.AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false);
         if (desde is null && hasta is null)
             a = ServicioReportes.SinPeriodo(a.Tenant, a.Nit);
-        return Results.Ok(await reportes.VehiculosAsync(a, pagina ?? 1, ct).ConfigureAwait(false));
+        var vehiculos = await reportes.VehiculosAsync(a, pagina ?? 1, ct).ConfigureAwait(false);
+        // §2.4, como /reportes/dp: con «todas», cada empresa que aparece con su nombre queda anotada como lectura del SuperAdmin.
+        foreach (var leida in vehiculos.Placas.Where(p => p.EmpresaId is not null).Select(p => p.EmpresaId!.Value).Distinct())
+            usuario.AnotarLectura(leida);
+        return Results.Ok(vehiculos);
     }
 
     /// <summary>La historia completa de la placa en el alcance (empresa y NIT), sin periodo; 404 si no tiene comparendos ahí.</summary>

@@ -25,8 +25,11 @@ public sealed record CarteraGerente(int Pendientes, int Vehiculos, ParteCartera 
 /// <summary>Un mes de la serie por fecha de infracción (<c>FechaImposicion</c>), contando también lo ya pagado o resuelto.</summary>
 public sealed record MesInfraccion(string Periodo, int Cantidad, decimal Valor);
 
-/// <summary>Una placa ordenada por valor pendiente.</summary>
-public sealed record PlacaValor(string Placa, int Cantidad, int Organismos, decimal Valor);
+/// <summary>
+/// Una placa ordenada por valor pendiente. <c>EmpresaId</c> y <c>Empresa</c> (cambio de contrato autorizado tras REX) solo
+/// van con «todas las empresas» (SuperAdmin), donde la misma placa puede salir una vez por empresa; con una empresa, null.
+/// </summary>
+public sealed record PlacaValor(string Placa, int Cantidad, int Organismos, decimal Valor, Guid? EmpresaId = null, string? Empresa = null);
 
 /// <summary>Matriz hora × día: 7 filas (lunes a domingo) × 8 franjas de 3 horas (0, 3, …, 21). <c>SinHora</c> no entra en la matriz.</summary>
 public sealed record HoraDia(IReadOnlyList<IReadOnlyList<int>> Celdas, int SinHora);

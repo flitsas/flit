@@ -73,18 +73,18 @@ public sealed partial class ServicioReportes
         var h = await bandeja.HoyAsync(ct).ConfigureAwait(false);
         var pendientes = await FrenteAsync(bandeja, a, new FiltrosBandeja { Pagado = false }, h, ct).ConfigureAwait(false);
 
-        async Task<ParteCartera> ParteAsync(FiltrosBandeja f, EnlaceReporte enlace)
+        async Task<ParteCartera> ParteAsync(FiltrosBandeja f, EnlaceReporte enlace, bool deLosPendientes = true)
         {
             var m = await FrenteAsync(bandeja, a, f, h, ct).ConfigureAwait(false);
-            return new ParteCartera(m.Cantidad, m.Valor, Parte(m.Cantidad, pendientes.Cantidad), enlace);
+            return new ParteCartera(m.Cantidad, m.Valor, deLosPendientes ? Parte(m.Cantidad, pendientes.Cantidad) : null, enlace);
         }
 
         var camara = await ParteAsync(new FiltrosBandeja { Pagado = false, Fotomulta = true }, ABandeja(("pagado", "false"), ("fotomulta", "true"))).ConfigureAwait(false);
         var evitables = await ParteAsync(new FiltrosBandeja { Pagado = false, CodigoInfraccion = [CodigoSoat, CodigoTecnicoMecanica] },
             ABandeja(("pagado", "false"), ("codigoInfraccion", $"{CodigoSoat},{CodigoTecnicoMecanica}"))).ConfigureAwait(false);
         // Cobro coactivo: la MISMA cifra que la tarjeta que ya existía en Dinero e Inicio y que el hallazgo (cobroCoactivo=true,
-        // sin pagado; decisión de la coordinadora tras REX). El porcentaje sigue sobre los pendientes.
-        var coactivo = await ParteAsync(new FiltrosBandeja { CobroCoactivo = true }, ABandeja(("cobroCoactivo", "true"))).ConfigureAwait(false);
+        // sin pagado; decisión de la coordinadora tras REX). Como cuenta también lo pagado, no es parte de los pendientes: sin porcentaje.
+        var coactivo = await ParteAsync(new FiltrosBandeja { CobroCoactivo = true }, ABandeja(("cobroCoactivo", "true")), deLosPendientes: false).ConfigureAwait(false);
 
         // «Por vehículo con pendientes»: el valor de lo que tiene placa entre las placas distintas (lo que no tiene placa no es de ningún vehículo).
         var conPlaca = Pendientes(SinPeriodo(a.Tenant, a.Nit)).Where(c => c.Placa != null);

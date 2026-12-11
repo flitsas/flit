@@ -30,11 +30,19 @@ public sealed partial class ServicioReportes
         pagina = PaginaValida(pagina);
         // Un vehículo es (empresa, placa): con «todas las empresas», la misma placa en dos empresas son dos filas (REX).
         var grupos = Pendientes(a).Where(c => c.Placa != null).GroupBy(c => new { c.TenantId, c.Placa })
-            .Select(g => new { Placa = g.Key.Placa!, N = g.Count(), Organismos = g.Select(c => c.OrganismoTransitoId).Distinct().Count(), V = g.Sum(c => c.ValorTotal ?? 0) });
+            .Select(g => new { g.Key.TenantId, Placa = g.Key.Placa!, N = g.Count(), Organismos = g.Select(c => c.OrganismoTransitoId).Distinct().Count(), V = g.Sum(c => c.ValorTotal ?? 0) });
         var total = await grupos.CountAsync(ct).ConfigureAwait(false);
-        var filas = await grupos.OrderByDescending(p => p.V).ThenByDescending(p => p.N).ThenBy(p => p.Placa)
+        // Orden total (valor, cantidad, placa, empresa): con «todas», dos filas con la misma placa no se cruzan entre páginas.
+        var filas = await grupos.OrderByDescending(p => p.V).ThenByDescending(p => p.N).ThenBy(p => p.Placa).ThenBy(p => p.TenantId)
             .Skip((pagina - 1) * TamanoPaginaVehiculos).Take(TamanoPaginaVehiculos).ToListAsync(ct).ConfigureAwait(false);
-        return new VehiculosGerente(filas.Select(p => new PlacaValor(p.Placa, p.N, p.Organismos, p.V)).ToList(), total, pagina);
+        if (a.Tenant is not null)
+            return new VehiculosGerente(filas.Select(p => new PlacaValor(p.Placa, p.N, p.Organismos, p.V)).ToList(), total, pagina);
+
+        var tenants = filas.Select(p => p.TenantId).Distinct().ToList();
+        var empresas = await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => tenants.Contains(e.TenantId))
+            .ToDictionaryAsync(e => e.TenantId, e => e.EmpresaNombre, ct).ConfigureAwait(false);
+        return new VehiculosGerente(filas.Select(p => new PlacaValor(p.Placa, p.N, p.Organismos, p.V, p.TenantId, empresas.GetValueOrDefault(p.TenantId) ?? "Empresa sin nombre"))
+            .ToList(), total, pagina);
     }
 
     private async Task<FichaPlaca?> CalcularFichaPlacaAsync(Alcance a, string placa, int pagina, CancellationToken ct)
