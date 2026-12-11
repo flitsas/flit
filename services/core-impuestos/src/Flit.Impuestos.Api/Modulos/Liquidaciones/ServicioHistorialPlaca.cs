@@ -21,6 +21,13 @@ public static class ServicioHistorialPlaca
         return (inicioLocal.ToUniversalTime(), inicioLocal.AddDays(1).ToUniversalTime());
     }
 
+    /// <summary>La fecha de <paramref name="ahora"/> en America/Bogota (señales de la placa y regla del mismo día).</summary>
+    public static DateOnly FechaColombia(DateTimeOffset ahora)
+    {
+        var local = Zona is null ? ahora.ToOffset(DesfaseColombia) : TimeZoneInfo.ConvertTime(ahora, Zona);
+        return DateOnly.FromDateTime(local.DateTime);
+    }
+
     /// <summary>
     /// Asegura la placa de la compañía y arma los ítems. <paramref name="manual"/> true (express o reproceso de alta) siempre liquida.
     /// Cada ítem nace con su intento 1 abierto (HU #14959, C.0) con <paramref name="disparo"/> y quien lo disparó: es el único punto

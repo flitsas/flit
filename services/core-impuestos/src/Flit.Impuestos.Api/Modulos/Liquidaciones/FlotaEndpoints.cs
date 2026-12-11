@@ -19,7 +19,7 @@ public static class FlotaEndpoints
     public static RouteGroupBuilder Map(RouteGroupBuilder api, RouteGroupBuilder liquidaciones)
     {
         liquidaciones.MapGet("/placas", PlacasAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("ListarPlacasFlota");
-        liquidaciones.MapGet("/placas/{placa}/ejecuciones", EjecucionesAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("EjecucionesPlaca");
+        EjecucionesPlaca.Map(liquidaciones);
         liquidaciones.MapPost("/reprocesos", ReprocesarAsync).RequirePermiso(Permisos.LiquidacionesCrear).CuerpoAcotado().WithName("ReprocesarPlacas");
         liquidaciones.MapGet("/{id:guid}/items/{itemId:guid}/runt", RuntAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("RespuestaRuntItem");
         api.MapGet("/alertas", AlertasAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("AlertasImpuestos");
@@ -68,37 +68,6 @@ public static class FlotaEndpoints
             page = pagina,
             pageSize = tamano,
         });
-    }
-
-    private static async Task<IResult> EjecucionesAsync(
-        string placa, HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito,
-        AlmacenCredenciales almacen, AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
-    {
-        if (!Placa.TryNormalizar(placa, out var normalizada))
-            throw ErroresLiquidaciones.Placa();
-        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeLecturaAsync(http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
-        await using var db = almacen.ContextoDe(empresa);
-        var items = await db.Set<LiquidacionItem>().AsNoTracking().Where(i => i.Placa == normalizada)
-            .OrderByDescending(i => i.ActualizadoEn).Take(100).ToListAsync(ct).ConfigureAwait(false);
-        var lotes = await db.Set<Liquidacion>().AsNoTracking().Where(l => items.Select(i => i.LiquidacionId).Contains(l.Id))
-            .ToDictionaryAsync(l => l.Id, ct).ConfigureAwait(false);
-        return Results.Ok(items.Select(i => new
-        {
-            i.Id,
-            i.LiquidacionId,
-            tipo = lotes.TryGetValue(i.LiquidacionId, out var lote) ? CodigosDeEnum.Codigo(lote.Tipo) : null,
-            estado = CodigosDeEnum.Codigo(i.Estado),
-            capa = i.CapaFallo is { } c ? CodigosDeEnum.Codigo(c) : null,
-            i.ErrorCodigo,
-            i.ErrorMensaje,
-            i.ResultadoStatus,
-            i.TotalAPagar,
-            i.OrigenDireccion,
-            i.OrigenCorreo,
-            i.OrigenTelefono,
-            i.ActualizadoEn,
-            exitosa = i.Estado == EstadoItem.Exitoso,
-        }));
     }
 
     private static async Task<IResult> ReprocesarAsync(
