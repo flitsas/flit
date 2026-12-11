@@ -190,6 +190,7 @@ public sealed class OtConsolidadoLoteEntregadorIntegrationTests(PostgresDatabase
         services.AddSingleton<IResolvedDocumentMatrixResolver>(new MatrizVacia());
         services.AddScoped<IOtClientProcedureConsolidadoContext, OtClientProcedureConsolidadoContext>();
         services.AddSingleton<IQuipuxReadOnlyGuard>(guard);
+        services.AddMemoryCache();
         services.AddScoped<ILoteItemEntregador>(sp => generador.Para(sp.GetRequiredService<FlitDbContext>()));
         services.AddScoped<Flit.Admin.Domain.Companies.TransitOffices.IOtUserClientScopeResolver, SinAlcance>();
         services.AddScoped<ILoteItemOrigen, OtConsolidadoLoteEntregador>();
