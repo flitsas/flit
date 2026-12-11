@@ -201,7 +201,7 @@ public sealed class InformeGerencialPdfTests
         {
             texto.Should().Contain("Informe gerencial de comparendos").And.Contain("Lo que hay que saber").And.Contain("comparendos están en cobro coactivo")
                 .And.Contain("Cómo evoluciona").And.Contain("Dónde está la deuda").And.Contain("Calendario legal").And.Contain("Gestión jurídica")
-                .And.Contain("Tipologías alegadas").And.Contain("Placas con más deuda").And.Contain("Infracciones más costosas").And.Contain("GZL987");
+                .And.Contain("Tipologías alegadas").And.Contain("Derechos de petición radicados en el periodo, por tipología alegada").And.Contain("Placas con más deuda").And.Contain("Infracciones más costosas").And.Contain("GZL987");
             texto.Should().Contain($"Página 1 de {Paginas(pdf)}").And.Contain($"Página {Paginas(pdf)} de {Paginas(pdf)}");
             texto.Should().Contain("Generado el 01/12/2026 09:30 · Página 1 de");
         }

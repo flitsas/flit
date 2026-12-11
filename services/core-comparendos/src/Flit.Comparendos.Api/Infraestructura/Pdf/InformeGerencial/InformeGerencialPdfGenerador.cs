@@ -280,7 +280,7 @@ public sealed class InformeGerencialPdfGenerador
         if (c.Juridica.Filas.Count > 0)
             col.Item().Element(x => Tabla(x, c.Juridica));
 
-        Seccion(col, "Tipologías alegadas", "Cuántos derechos de petición alegaron cada tipología, por cuánto valor y cuántos salieron favorables.", c.Tipologias, InformeGerencialConstructor.SinTipologias);
+        Seccion(col, "Tipologías alegadas", InformeGerencialConstructor.LecturaTipologias, c.Tipologias, InformeGerencialConstructor.SinTipologias);
         Seccion(col, "Placas con más deuda", "Ordenadas por valor pendiente.", c.Placas, InformeGerencialConstructor.SinPlacas);
         Seccion(col, "Infracciones más costosas", "Las que más deuda suman.", c.Infracciones, InformeGerencialConstructor.SinInfracciones);
     }
