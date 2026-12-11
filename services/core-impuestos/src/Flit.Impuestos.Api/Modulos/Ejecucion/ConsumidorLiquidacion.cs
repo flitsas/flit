@@ -190,6 +190,7 @@ public sealed partial class ConsumidorLiquidacion(
         }
 
         var datos = encontrado.Datos;
+        await ProyectarRuntAsync(item, encontrado.CuerpoCompleto, ct).ConfigureAwait(false);
         if (!reenvio && ServicioVehiculo.EsPublico(datos.TipoServicio))
         {
             // R3: el servicio público no paga impuesto vehicular. Final, sin homologar, sin construir la solicitud y sin el proveedor.
@@ -476,6 +477,16 @@ public sealed partial class ConsumidorLiquidacion(
     }
 
     /// <summary>El ítem sigue en vuelo y se vuelve a intentar desde <paramref name="desde"/> (lo republica el reconciliador).</summary>
+    /// <summary>E4: atributos de flota desde el RUNT, solo con la bandera de G-12 encendida.</summary>
+    private async Task ProyectarRuntAsync(LiquidacionItem item, string? cuerpo, CancellationToken ct)
+    {
+        if (!Opciones.ProyectarAtributosRunt || item.PlacaCompaniaId is not { } placaId)
+            return;
+        var placa = await db.Set<PlacaCompania>().SingleOrDefaultAsync(p => p.Id == placaId, ct).ConfigureAwait(false);
+        if (placa is not null && Libro.ProyectorAtributosFlota.DesdeRunt(placa, cuerpo, reloj.GetUtcNow(), habilitado: true))
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
     private async Task ReprogramarAsync(Guid itemId, DateTimeOffset desde, CancellationToken ct)
     {
         var fila = await db.Set<LiquidacionItem>().SingleAsync(i => i.Id == itemId, ct).ConfigureAwait(false);

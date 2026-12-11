@@ -21,6 +21,9 @@ public sealed record PeriodoLeido(
     string? FileId,
     bool NoLiquidable);
 
+/// <summary><c>result.vehicle</c> del portal (CONTRATO §4.1): cada campo puede ser null.</summary>
+public sealed record VehiculoLeido(string? Combustible, string? Clase, string? Servicio, string? Modelo, decimal? Avaluo);
+
 /// <summary>
 /// Lo que el servicio usa de una consulta del proveedor (el <c>consulta</c> del aviso o la respuesta de
 /// <c>GET /api/v1/consultas/{id}</c>, que tienen la misma forma, guía §6–§7): estado, <c>attempt</c>, error, montos sin PII y el
@@ -66,6 +69,9 @@ public sealed record ResultadoLeido(
 
     /// <summary><c>clearance.fileId</c>.</summary>
     public string? PazYSalvoArchivoId { get; init; }
+
+    /// <summary><c>result.vehicle</c> (E4): datos no personales del vehículo; null si el portal no lo trae.</summary>
+    public VehiculoLeido? Vehiculo { get; init; }
 
     public override string ToString() =>
         $"ResultadoLeido {{ ConsultaId = {ConsultaId}, Status = {Status}, Attempt = {Attempt}, ErrorCodigo = {ErrorCodigo}, Periodos = {Periodos.Count}, [cuerpo REDACTADO] }}";
@@ -210,6 +216,7 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
         var pago = resultado is { } rl ? Objeto(rl, "lastPayment") : null;
         var motivo = resultado is { } rm ? Objeto(rm, "statusReason") : null;
         var clearance = resultado is { } rc ? Objeto(rc, "clearance") : null;
+        var vehiculo = resultado is { } rv ? Objeto(rv, "vehicle") : null;
         return new ResultadoLeido(
             id,
             status,
@@ -232,6 +239,9 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
                 ? cuando : null,
             UltimoPago = pago is { } up ? (Entero(up, "period"), Fecha(up, "date"), Monto(up, "amount")) : null,
             PazYSalvoArchivoId = clearance is { } cl ? Texto(cl, "fileId") : null,
+            Vehiculo = vehiculo is { } v
+                ? new VehiculoLeido(Texto(v, "fuelType"), Texto(v, "class"), Texto(v, "serviceType"), TextoONumero(v, "model"), Monto(v, "appraisal"))
+                : null,
         };
     }
 

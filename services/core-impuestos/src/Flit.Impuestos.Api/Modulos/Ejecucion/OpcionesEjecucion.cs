@@ -33,6 +33,12 @@ public sealed class OpcionesEjecucion
 
     public int ConcurrenciaPorEmpresa { get; set; } = 2;
 
+    /// <summary>
+    /// Proyección de los atributos de flota desde el RUNT (HU #14959 E4). Apagada por defecto: la retención del RUNT depende del gate
+    /// G-12 de ADR-0098, así que solo se enciende en DEV (<c>Impuestos__Ejecucion__ProyectarAtributosRunt=true</c>).
+    /// </summary>
+    public bool ProyectarAtributosRunt { get; set; }
+
     public int ConcurrenciaGlobal { get; set; } = 6;
 
     public TimeSpan[] EsperasReintento { get; set; } = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10)];

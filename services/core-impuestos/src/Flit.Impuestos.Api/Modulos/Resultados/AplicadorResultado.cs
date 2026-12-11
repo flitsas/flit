@@ -233,6 +233,9 @@ public sealed partial class AplicadorResultado(
 
             if (r.TieneArchivos)
                 outbox.Enqueue(TipoRecibos, 1, empresa, new { itemId = item.Id });
+            if (item.PlacaCompaniaId is { } placaId
+                && await db.Set<PlacaCompania>().SingleOrDefaultAsync(p => p.Id == placaId, ct).ConfigureAwait(false) is { } placa)
+                Libro.ProyectorAtributosFlota.DesdeResultado(placa, r, ahora);
         }
 
         RegistrarEnIntento(await IntentoAbiertoAsync(item, ct).ConfigureAwait(false), item, r, ahora);

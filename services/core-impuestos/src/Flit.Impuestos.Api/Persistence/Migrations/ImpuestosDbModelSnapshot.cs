@@ -1577,9 +1577,70 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("Activa")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("activa");
+
+                    b.Property<DateTimeOffset?>("AtributosActualizadosEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("atributos_actualizados_en");
+
+                    b.Property<string>("AvaluoFuente")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("avaluo_fuente")
+                        .HasComment("@pii:none Atributo del vehículo, no personal (ADR-0098 enmienda 1).");
+
+                    b.Property<decimal?>("AvaluoUltimo")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("avaluo_ultimo")
+                        .HasComment("@pii:none Último avalúo conocido; null = sin dato, nunca 0.");
+
+                    b.Property<string>("CentroCosto")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("centro_costo")
+                        .HasComment("@pii:none Centro de costo de la compañía.");
+
+                    b.Property<string>("Clase")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("clase")
+                        .HasComment("@pii:none Atributo del vehículo, no personal (ADR-0098 enmienda 1).");
+
+                    b.Property<string>("CombustibleRunt")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("combustible_runt")
+                        .HasComment("@pii:none Atributo del vehículo, no personal (ADR-0098 enmienda 1).");
+
                     b.Property<DateTimeOffset>("CreadaEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creada_en");
+
+                    b.Property<string>("DepartamentoMatricula")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("departamento_matricula")
+                        .HasComment("@pii:none Atributo del vehículo, no personal (ADR-0098 enmienda 1).");
+
+                    b.Property<string>("Energia")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("energia")
+                        .HasComment("@pii:none Atributo del vehículo, no personal (ADR-0098 enmienda 1).");
+
+                    b.Property<DateOnly?>("FechaMatricula")
+                        .HasColumnType("date")
+                        .HasColumnName("fecha_matricula")
+                        .HasComment("@pii:none Atributo del vehículo, no personal (ADR-0098 enmienda 1).");
+
+                    b.Property<int?>("ModeloAnio")
+                        .HasColumnType("integer")
+                        .HasColumnName("modelo_anio")
+                        .HasComment("@pii:none Atributo del vehículo, no personal (ADR-0098 enmienda 1).");
 
                     b.Property<string>("Placa")
                         .IsRequired()
@@ -1587,6 +1648,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("placa")
                         .HasComment("@pii:low Placa normalizada (S16).");
+
+                    b.Property<string>("Servicio")
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("servicio")
+                        .HasComment("@pii:none Atributo del vehículo, no personal (ADR-0098 enmienda 1).");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
@@ -1602,6 +1669,10 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                     b.ToTable("placas_compania", "impuestos", t =>
                         {
                             t.HasComment("Placa única por compañía. Las liquidaciones son sus ejecuciones.");
+
+                            t.HasCheckConstraint("ck_placas_compania_avaluo_fuente", "avaluo_fuente IS NULL OR avaluo_fuente IN ('PORTAL', 'VIGENCIA')");
+
+                            t.HasCheckConstraint("ck_placas_compania_energia", "energia IS NULL OR energia IN ('COMBUSTION', 'HIBRIDO', 'ELECTRICO', 'OTRO')");
                         });
                 });
 
