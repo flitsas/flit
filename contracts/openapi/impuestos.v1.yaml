@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Impuestos
-  version: "1.5.0"
+  version: "1.6.0"
   description: >
     Endpoints REST del producto Impuestos (core-impuestos) bajo /api/v1/impuestos (HU #14694, ADR-0093; plan
     docs/impuestos/plan-implementacion.md §5.1; deltas de la 1.1.0 en §5.7 y de la 1.2.0 en §5.8). La app web llega por el gateway con el
@@ -61,6 +61,15 @@ info:
     `ahorroBeneficios` y `placasSinDatoServicio`. Catálogo de tarifas: tramos inclusivos, sin huecos ni solapes, el primero
     desde 0 (400 TRAMOS_INVALIDOS). Importación de pagos: una fila repetida (obligación, referencia, fecha, monto) se
     rechaza con PAGO_DUPLICADO.
+
+
+    Deltas 1.6.0 (ajustes de flota tomados de Kyverum, HU #14959; aditivos salvo el filtro por defecto): PlacaFlota suma
+    `situacion` (NO_APLICA, COACTIVO, CON_DEUDA, AL_DIA, SIN_OBLIGACION, SIN_COBERTURA, EN_CURSO o SIN_INFORMACION,
+    calculada con la última ejecución EXITOSA de la placa y el estado de la última), `situacionTotal` (total de esa
+    exitosa) y `ultimaFallida`. GET .../liquidaciones/placas suma el filtro `situacion` y, sin él, EXCLUYE las placas
+    NO_APLICA (servicio público, que no paga el impuesto); con `situacion=NO_APLICA` se listan solo esas. Nuevo
+    GET .../liquidaciones/placas/resumen con los indicadores por situación y las placas por departamento.
+    VigenciaEjecucion suma `motivoNoLiquidable` (mensaje del portal de la vigencia no liquidable).
 
 
     Delta 1.2.2 (solo literales): `x-flit-literales.errores` declara los códigos transversales que ya emitía el
@@ -1275,11 +1284,18 @@ paths:
         `origen=express` deja las placas con al menos una ejecución EXPRESS o LIQUIDAR_AHORA (POR PLACA). `desde` y
         `hasta` filtran por la fecha de la última ejecución (America/Bogota); sin ninguno de los dos no se filtra por fecha.
         pageSize mayor que 100 responde 400 PAGINACION_INVALIDA; un filtro inválido, 400 FILTRO_INVALIDO. Sin datos del
-        propietario.
+        propietario. Desde la 1.6.0, sin `situacion` se excluyen las placas cuya situación es NO_APLICA (servicio público).
       parameters:
         - name: origen
           in: query
           schema: { type: string, enum: [todas, express], default: todas }
+        - name: situacion
+          in: query
+          description: >
+            Situación de la placa (1.6.0). CON_DEUDA incluye las COACTIVO cuya última exitosa quedó con deuda («con impuesto
+            pendiente»); SIN_INFORMACION agrupa SIN_INFORMACION, SIN_COBERTURA y EN_CURSO. Sin este parámetro se excluyen las
+            NO_APLICA; con NO_APLICA se listan solo esas. Otro valor responde 400 FILTRO_INVALIDO (campo situacion).
+          schema: { type: string, enum: [CON_DEUDA, COACTIVO, AL_DIA, SIN_OBLIGACION, SIN_INFORMACION, NO_APLICA] }
         - $ref: "#/components/parameters/ReporteEstado"
         - name: capa
           in: query
@@ -1303,6 +1319,32 @@ paths:
         "200":
           description: Página de placas.
           content: { application/json: { schema: { $ref: "#/components/schemas/PaginaPlacasFlota" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/liquidaciones/placas/resumen:
+    get:
+      tags: [Flota]
+      operationId: resumenPlacasFlota
+      summary: Indicadores de la flota por situación y por departamento (1.6.0)
+      description: >
+        Permiso impuestos.liquidaciones.ver; misma resolución de compañía (y `?empresa` del Super Admin) que el listado. Mismas
+        definiciones que el filtro `situacion` de GET .../liquidaciones/placas: `conDeuda` incluye las COACTIVO con deuda en su
+        última exitosa; `total` suma el total de la última exitosa de las que lo traen (0 si ninguna) y `sinValor` cuenta las
+        que no; `sinInformacion` agrupa SIN_INFORMACION, SIN_COBERTURA y EN_CURSO. `departamentos`: placas por departamento de
+        su última ejecución (las que lo tienen), sin NO_APLICA, de más a menos placas; el filtro `departamento` no la afecta
+        (sí a las cifras). Un filtro inválido responde 400 FILTRO_INVALIDO. Sin datos del propietario.
+      parameters:
+        - name: origen
+          in: query
+          schema: { type: string, enum: [todas, express], default: todas }
+        - $ref: "#/components/parameters/ReporteDepartamento"
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Indicadores de la flota.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ResumenPlacasFlota" } } }
         "400": { $ref: "#/components/responses/Regla400" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Prohibido" }
@@ -3347,6 +3389,12 @@ components:
         fechaLimite: { type: string, format: date, nullable: true, description: "dueDate: fecha límite del recibo." }
         referencia: { type: string, nullable: true }
         noLiquidable: { type: boolean }
+        motivoNoLiquidable:
+          type: string
+          nullable: true
+          description: >
+            1.6.0: el `message` del warning period_not_liquidable del portal para esta vigencia (p. ej. un proceso fiscal), tal
+            cual lo guardó el resultado. Null si la vigencia es liquidable o el portal no lo informó.
         senales: { type: array, items: { $ref: "#/components/schemas/SenalVigencia" } }
 
     ReciboEjecucion:
@@ -3453,7 +3501,7 @@ components:
 
     PlacaFlota:
       type: object
-      required: [placa, origenes, ultimaEjecucion, estado, capa, errorCodigo, errorClase, mensajeAmigable, total, ejecuciones, departamento, liquidacionId, itemId, senalesActivas]
+      required: [placa, origenes, ultimaEjecucion, estado, capa, errorCodigo, errorClase, mensajeAmigable, total, ejecuciones, departamento, liquidacionId, itemId, senalesActivas, situacion, situacionTotal, ultimaFallida]
       properties:
         placa: { type: string }
         origenes: { type: array, items: { type: string, enum: [EXPRESS, LOTE] } }
@@ -3476,6 +3524,49 @@ components:
           nullable: true
           description: "Id estable de la última ejecución (intento abierto); el mismo `ejecucionId` de PaginaEjecucionesPlaca.items. Null solo en ítems anteriores a 1.4.0 sin intento registrado."
         senalesActivas: { type: boolean }
+        situacion:
+          type: string
+          enum: [NO_APLICA, COACTIVO, CON_DEUDA, AL_DIA, SIN_OBLIGACION, SIN_COBERTURA, EN_CURSO, SIN_INFORMACION]
+          description: >
+            1.6.0, nunca null. Con la última ejecución EXITOSA de la placa y el estado de la última: NO_APLICA (la última es
+            NO_APLICA, servicio público); COACTIVO (alguna obligación del libro en NO_LIQUIDABLE: deuda sin cuantificar,
+            posible cobro coactivo; manda sobre CON_DEUDA, AL_DIA y SIN_OBLIGACION); CON_DEUDA, AL_DIA (paz_y_salvo) o
+            SIN_OBLIGACION según el resultado de la última exitosa; sin exitosa: SIN_COBERTURA (la última es
+            DEPARTAMENTO_NO_HABILITADO), EN_CURSO (la última no ha terminado) o SIN_INFORMACION (cualquier otro caso).
+        situacionTotal: { type: number, nullable: true, description: "1.6.0: total a pagar de la última exitosa; null sin exitosa o sin valor del portal." }
+        ultimaFallida: { type: boolean, description: "1.6.0: hay una exitosa y la ejecución más reciente, posterior a ella, terminó fallida." }
+
+    ResumenPlacasFlota:
+      type: object
+      required: [conDeuda, coactivo, alDia, sinObligacion, sinInformacion, noAplica, departamentos]
+      properties:
+        conDeuda:
+          type: object
+          required: [placas, total, sinValor]
+          properties:
+            placas: { type: integer }
+            total: { type: number, description: "Σ total de la última exitosa de las que lo traen (0 si ninguna)." }
+            sinValor: { type: integer, description: "Placas con deuda cuya última exitosa no trae total." }
+        coactivo: { $ref: "#/components/schemas/ConteoPlacas" }
+        alDia: { $ref: "#/components/schemas/ConteoPlacas" }
+        sinObligacion: { $ref: "#/components/schemas/ConteoPlacas" }
+        sinInformacion: { $ref: "#/components/schemas/ConteoPlacas" }
+        noAplica: { $ref: "#/components/schemas/ConteoPlacas" }
+        departamentos:
+          type: array
+          items:
+            type: object
+            required: [codigo, nombre, placas]
+            properties:
+              codigo: { type: string }
+              nombre: { type: string }
+              placas: { type: integer }
+
+    ConteoPlacas:
+      type: object
+      required: [placas]
+      properties:
+        placas: { type: integer }
 
     PaginaPlacasFlota:
       type: object

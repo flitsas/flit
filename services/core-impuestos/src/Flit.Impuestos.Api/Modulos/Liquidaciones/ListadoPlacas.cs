@@ -19,24 +19,43 @@ namespace Flit.Impuestos.Api.Modulos.Liquidaciones;
 /// menos una ejecución EXPRESS o LIQUIDAR_AHORA (o una liquidación INDIVIDUAL). Filtros: estado, capa, desde/hasta (día de la última
 /// ejecución en America/Bogota), prefijo de placa y departamento; <c>pageSize</c> de 1 a 100 (si no, 400 PAGINACION_INVALIDA).
 /// Siempre filtra por la compañía de la lectura: el SQL no pasa por el filtro de EF. Sin datos del propietario.
+/// Ajustes Kyverum (impuestos.v1.yaml 1.6.0): cada fila suma <c>situacion</c>, <c>situacionTotal</c> y <c>ultimaFallida</c>, calculadas
+/// con la última ejecución EXITOSA; el filtro <c>situacion</c> y, sin él, la exclusión de las NO_APLICA (servicio público); y
+/// <c>GET /liquidaciones/placas/resumen</c> con los indicadores por situación y por departamento.
 /// </summary>
 /// <example>
 /// <code>
 /// GET /api/v1/impuestos/liquidaciones/placas?origen=express&amp;orden=placa&amp;pageSize=50
+/// GET /api/v1/impuestos/liquidaciones/placas?situacion=CON_DEUDA
+/// GET /api/v1/impuestos/liquidaciones/placas/resumen?origen=express
 /// </code>
 /// </example>
 internal static class ListadoPlacas
 {
     public const int TamanoMaximo = 100;
 
-    private const string Base = """
+    /// <summary>Situaciones de una fila (ajustes Kyverum A) y valores admitidos por el filtro <c>situacion</c> (B).</summary>
+    internal static readonly string[] SituacionesFiltro = ["CON_DEUDA", "COACTIVO", "AL_DIA", "SIN_OBLIGACION", "SIN_INFORMACION", "NO_APLICA"];
+
+    /// <summary>
+    /// Una fila por placa de la compañía: la última ejecución (<c>u</c>, intento abierto más reciente de sus ítems), los contadores
+    /// (<c>c</c>), la última ejecución EXITOSA (<c>x</c>, ítem vivo o intento cerrado) y la situación unificada. COACTIVO = alguna
+    /// obligación del libro en NO_LIQUIDABLE; manda sobre CON_DEUDA, AL_DIA y SIN_OBLIGACION, no sobre NO_APLICA.
+    /// </summary>
+    private const string Clasificadas = """
         WITH base AS (
           SELECT p.id AS placa_compania_id, p.placa, u.item_id, u.iniciado_en, u.estado, u.capa_fallo, u.departamento_codigo,
-                 c.ejecuciones, c.express, c.lote
+                 u.departamento_nombre, c.ejecuciones, c.express, c.lote,
+                 x.iniciado_en IS NOT NULL AS hay_exitosa, x.resultado_status AS exitosa_resultado, x.total_a_pagar AS exitosa_total,
+                 (x.iniciado_en IS NOT NULL AND x.iniciado_en < u.iniciado_en
+                   AND u.estado IN ('ERROR', 'DATOS_INCOMPLETOS', 'DEPARTAMENTO_NO_HABILITADO', 'INCIERTO_REQUIERE_DECISION',
+                                    'SIN_RESULTADO_LOTE_CERRADO')) AS ultima_fallida,
+                 EXISTS (SELECT 1 FROM impuestos.obligaciones_fiscales o
+                          WHERE o.tenant_id = p.tenant_id AND o.placa_compania_id = p.id AND o.estado = 'NO_LIQUIDABLE') AS coactivo
             FROM impuestos.placas_compania p
             CROSS JOIN LATERAL (
               SELECT i.id AS item_id, COALESCE(t.iniciado_en, i.creado_en, i.actualizado_en) AS iniciado_en, i.estado, i.capa_fallo,
-                     i.departamento_codigo
+                     i.departamento_codigo, i.departamento_nombre
                 FROM impuestos.liquidacion_items i
                 LEFT JOIN impuestos.liquidacion_item_intentos t ON t.item_id = i.id AND t.abierto
                WHERE i.placa_compania_id = p.id AND i.tenant_id = p.tenant_id
@@ -51,28 +70,93 @@ internal static class ListadoPlacas
                 FROM impuestos.liquidacion_items i
                 JOIN impuestos.liquidaciones l ON l.id = i.liquidacion_id
                WHERE i.placa_compania_id = p.id AND i.tenant_id = p.tenant_id) c
+            LEFT JOIN LATERAL (
+              SELECT e.iniciado_en, e.resultado_status, e.total_a_pagar
+                FROM (
+                  SELECT COALESCE(t.iniciado_en, i.creado_en, i.actualizado_en) AS iniciado_en,
+                         COALESCE(i.resultado_status, t.resultado_status) AS resultado_status, i.total_a_pagar, i.numero_intento AS numero
+                    FROM impuestos.liquidacion_items i
+                    LEFT JOIN impuestos.liquidacion_item_intentos t ON t.item_id = i.id AND t.abierto
+                   WHERE i.placa_compania_id = p.id AND i.tenant_id = p.tenant_id AND i.estado = 'EXITOSO'
+                  UNION ALL
+                  SELECT t.iniciado_en, t.resultado_status, t.total_a_pagar, t.numero
+                    FROM impuestos.liquidacion_items i
+                    JOIN impuestos.liquidacion_item_intentos t ON t.item_id = i.id AND NOT t.abierto AND t.numero <> i.numero_intento
+                   WHERE i.placa_compania_id = p.id AND i.tenant_id = p.tenant_id AND t.estado = 'EXITOSO') e
+               ORDER BY e.iniciado_en DESC, e.numero DESC
+               LIMIT 1) x ON true
            WHERE p.tenant_id = @empresa
+        ), clasificadas AS (
+          SELECT base.*,
+                 CASE
+                   WHEN estado = 'NO_APLICA' THEN 'NO_APLICA'
+                   WHEN coactivo THEN 'COACTIVO'
+                   WHEN hay_exitosa AND exitosa_resultado = 'con_deuda' THEN 'CON_DEUDA'
+                   WHEN hay_exitosa AND exitosa_resultado = 'paz_y_salvo' THEN 'AL_DIA'
+                   WHEN hay_exitosa AND exitosa_resultado = 'sin_obligacion' THEN 'SIN_OBLIGACION'
+                   WHEN hay_exitosa THEN 'SIN_INFORMACION'
+                   WHEN estado = 'DEPARTAMENTO_NO_HABILITADO' THEN 'SIN_COBERTURA'
+                   WHEN estado IN ('PENDIENTE', 'CONSULTANDO_RUNT', 'REINTENTO_PROGRAMADO', 'ENVIANDO', 'ENVIADO', 'INCIERTO') THEN 'EN_CURSO'
+                   ELSE 'SIN_INFORMACION'
+                 END AS situacion
+            FROM base
+           WHERE (NOT @soloExpress OR express)
         )
-        SELECT placa_compania_id, placa, item_id, iniciado_en, ejecuciones, express, lote, count(*) OVER () AS total
-          FROM base
-         WHERE (NOT @soloExpress OR express)
-           AND (@estado IS NULL OR estado = @estado)
+        """;
+
+    private const string Listado = Clasificadas + """
+        SELECT placa_compania_id, placa, item_id, iniciado_en, ejecuciones, express, lote, situacion, exitosa_total, ultima_fallida,
+               count(*) OVER () AS total
+          FROM clasificadas
+         WHERE (@estado IS NULL OR estado = @estado)
            AND (@capa IS NULL OR capa_fallo = @capa)
            AND (@desde IS NULL OR (iniciado_en AT TIME ZONE 'America/Bogota')::date >= @desde)
            AND (@hasta IS NULL OR (iniciado_en AT TIME ZONE 'America/Bogota')::date <= @hasta)
            AND (@prefijo IS NULL OR placa LIKE @prefijo || '%')
            AND (@departamento IS NULL OR departamento_codigo = @departamento)
+           AND ((@situacion IS NULL AND situacion <> 'NO_APLICA')
+             OR (@situacion = 'CON_DEUDA' AND (situacion = 'CON_DEUDA' OR (situacion = 'COACTIVO' AND exitosa_resultado = 'con_deuda')))
+             OR (@situacion = 'SIN_INFORMACION' AND situacion IN ('SIN_INFORMACION', 'SIN_COBERTURA', 'EN_CURSO'))
+             OR (@situacion IN ('COACTIVO', 'AL_DIA', 'SIN_OBLIGACION', 'NO_APLICA') AND situacion = @situacion))
          ORDER BY CASE WHEN @porPlaca THEN placa END ASC, iniciado_en DESC, placa ASC
          LIMIT @limite OFFSET @salto
+        """;
+
+    /// <summary>Cifras del resumen (C) con el filtro de departamento; la lista de departamentos sale aparte, sin ese filtro.</summary>
+    private const string Resumen = Clasificadas + """
+        SELECT count(*) FILTER (WHERE con_deuda)::int,
+               COALESCE(sum(exitosa_total) FILTER (WHERE con_deuda), 0),
+               count(*) FILTER (WHERE con_deuda AND exitosa_total IS NULL)::int,
+               count(*) FILTER (WHERE situacion = 'COACTIVO')::int,
+               count(*) FILTER (WHERE situacion = 'AL_DIA')::int,
+               count(*) FILTER (WHERE situacion = 'SIN_OBLIGACION')::int,
+               count(*) FILTER (WHERE situacion IN ('SIN_INFORMACION', 'SIN_COBERTURA', 'EN_CURSO'))::int,
+               count(*) FILTER (WHERE situacion = 'NO_APLICA')::int
+          FROM (SELECT clasificadas.*,
+                       situacion = 'CON_DEUDA' OR (situacion = 'COACTIVO' AND exitosa_resultado = 'con_deuda') AS con_deuda
+                  FROM clasificadas
+                 WHERE @departamento IS NULL OR departamento_codigo = @departamento) f
+        """;
+
+    private const string Departamentos = Clasificadas + """
+        SELECT departamento_codigo, max(departamento_nombre), count(*)::int AS placas
+          FROM clasificadas
+         WHERE departamento_codigo IS NOT NULL AND situacion <> 'NO_APLICA'
+         GROUP BY departamento_codigo
+         ORDER BY placas DESC, departamento_codigo ASC
         """;
 
     public static void Map(RouteGroupBuilder liquidaciones)
     {
         ArgumentNullException.ThrowIfNull(liquidaciones);
         liquidaciones.MapGet("/placas", PlacasAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("ListarPlacasFlota");
+        // Antes de cualquier /placas/{placa}: «resumen» no es una placa.
+        liquidaciones.MapGet("/placas/resumen", ResumenAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("ResumenPlacasFlota");
     }
 
-    private sealed record Fila(Guid PlacaCompaniaId, string Placa, Guid ItemId, DateTimeOffset IniciadoEn, int Ejecuciones, bool Express, bool Lote);
+    private sealed record Fila(
+        Guid PlacaCompaniaId, string Placa, Guid ItemId, DateTimeOffset IniciadoEn, int Ejecuciones, bool Express, bool Lote, string Situacion,
+        decimal? SituacionTotal, bool UltimaFallida);
 
     private static async Task<IResult> PlacasAsync(
         HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito, AlmacenCredenciales almacen,
@@ -89,9 +173,10 @@ internal static class ListadoPlacas
             throw ErroresLiquidaciones.Filtro("orden");
         var estado = LiquidacionesEndpoints.Enumerado<EstadoItem>(query, "estado");
         var capa = LiquidacionesEndpoints.Enumerado<CapaFallo>(query, "capa");
-        var departamento = query["departamento"].ToString();
-        if (departamento.Length > 0 && (departamento.Length != 2 || !departamento.All(char.IsAsciiDigit)))
-            throw ErroresLiquidaciones.Filtro("departamento");
+        var departamento = Departamento(query);
+        var situacion = query["situacion"].ToString();
+        if (situacion.Length > 0 && !SituacionesFiltro.Contains(situacion, StringComparer.Ordinal))
+            throw ErroresLiquidaciones.Filtro("situacion");
         RangoDias? rango = query.ContainsKey("desde") || query.ContainsKey("hasta") ? LiquidacionesEndpoints.Rango(query, reloj) : null;
         var prefijo = LiquidacionesEndpoints.PlacaFiltro(query);
 
@@ -99,7 +184,8 @@ internal static class ListadoPlacas
         await using var db = almacen.ContextoDe(empresa);
         var (filas, total) = await LeerFilasAsync(db, empresa, new Filtros(
             origen == "express", estado is { } e ? CodigosDeEnum.Codigo(e) : null, capa is { } c ? CodigosDeEnum.Codigo(c) : null,
-            rango?.Desde, rango?.Hasta, prefijo, departamento.Length > 0 ? departamento : null, orden == "placa", tamano, (pagina - 1) * tamano), ct)
+            rango?.Desde, rango?.Hasta, prefijo, departamento, situacion.Length > 0 ? situacion : null, orden == "placa", tamano,
+            (pagina - 1) * tamano), ct)
             .ConfigureAwait(false);
 
         var ids = filas.Select(f => f.ItemId).ToList();
@@ -132,6 +218,9 @@ internal static class ListadoPlacas
                     itemId = item.Id,
                     ejecucionId = intentos.TryGetValue(item.Id, out var intento) ? intento : (Guid?)null,
                     senalesActivas = conSenales.Contains(f.Placa),
+                    situacion = f.Situacion,
+                    situacionTotal = f.SituacionTotal,
+                    ultimaFallida = f.UltimaFallida,
                 };
             }).ToList(),
             total,
@@ -150,25 +239,103 @@ internal static class ListadoPlacas
         return origenes;
     }
 
+    /// <summary>
+    /// <c>GET /liquidaciones/placas/resumen</c> (ajustes Kyverum C): placas por situación con las definiciones del filtro
+    /// <c>situacion</c>, total y placas sin valor de las que tienen deuda, y placas por departamento de la última ejecución (sin
+    /// NO_APLICA ni placas sin departamento; el filtro <c>departamento</c> no la afecta). Misma resolución de empresa que el listado.
+    /// </summary>
+    private static async Task<IResult> ResumenAsync(
+        HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito, AlmacenCredenciales almacen,
+        AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
+    {
+        var query = http.Request.Query;
+        var origen = query["origen"].ToString();
+        if (origen.Length > 0 && origen is not ("todas" or "express"))
+            throw ErroresLiquidaciones.Filtro("origen");
+        var departamento = Departamento(query);
+
+        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeLecturaAsync(query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
+        await using var db = almacen.ContextoDe(empresa);
+        await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        try
+        {
+            CifrasResumen cifras;
+            await using (var cmd = Comando(db, Resumen, empresa, origen == "express"))
+            {
+                Parametro(cmd, "departamento", NpgsqlDbType.Text, departamento);
+                await using var lector = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                await lector.ReadAsync(ct).ConfigureAwait(false);
+                cifras = new CifrasResumen(
+                    lector.GetInt32(0), lector.GetDecimal(1), lector.GetInt32(2), lector.GetInt32(3), lector.GetInt32(4), lector.GetInt32(5),
+                    lector.GetInt32(6), lector.GetInt32(7));
+            }
+
+            var departamentos = new List<object>();
+            await using (var cmd = Comando(db, Departamentos, empresa, origen == "express"))
+            {
+                await using var lector = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                while (await lector.ReadAsync(ct).ConfigureAwait(false))
+                {
+                    var codigo = lector.GetString(0);
+                    departamentos.Add(new { codigo, nombre = lector.IsDBNull(1) ? codigo : lector.GetString(1), placas = lector.GetInt32(2) });
+                }
+            }
+
+            return Results.Ok(new
+            {
+                conDeuda = new { placas = cifras.ConDeuda, total = cifras.Total, sinValor = cifras.SinValor },
+                coactivo = new { placas = cifras.Coactivo },
+                alDia = new { placas = cifras.AlDia },
+                sinObligacion = new { placas = cifras.SinObligacion },
+                sinInformacion = new { placas = cifras.SinInformacion },
+                noAplica = new { placas = cifras.NoAplica },
+                departamentos,
+            });
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync().ConfigureAwait(false);
+        }
+    }
+
+    private sealed record CifrasResumen(
+        int ConDeuda, decimal Total, int SinValor, int Coactivo, int AlDia, int SinObligacion, int SinInformacion, int NoAplica);
+
+    /// <summary><c>departamento</c> de dos dígitos o null; otro valor, 400 FILTRO_INVALIDO.</summary>
+    private static string? Departamento(IQueryCollection query)
+    {
+        var departamento = query["departamento"].ToString();
+        if (departamento.Length > 0 && (departamento.Length != 2 || !departamento.All(char.IsAsciiDigit)))
+            throw ErroresLiquidaciones.Filtro("departamento");
+        return departamento.Length > 0 ? departamento : null;
+    }
+
+    private static DbCommand Comando(ImpuestosDb db, string sql, Guid empresa, bool soloExpress)
+    {
+        var cmd = db.Database.GetDbConnection().CreateCommand();
+        cmd.CommandText = sql;
+        Parametro(cmd, "empresa", NpgsqlDbType.Uuid, empresa);
+        Parametro(cmd, "soloExpress", NpgsqlDbType.Boolean, soloExpress);
+        return cmd;
+    }
+
     private sealed record Filtros(
         bool SoloExpress, string? Estado, string? Capa, DateOnly? Desde, DateOnly? Hasta, string? Prefijo, string? Departamento,
-        bool PorPlaca, int Limite, int Salto);
+        string? Situacion, bool PorPlaca, int Limite, int Salto);
 
     private static async Task<(List<Fila> Filas, int Total)> LeerFilasAsync(ImpuestosDb db, Guid empresa, Filtros f, CancellationToken ct)
     {
         await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
         try
         {
-            await using var cmd = db.Database.GetDbConnection().CreateCommand();
-            cmd.CommandText = Base;
-            Parametro(cmd, "empresa", NpgsqlDbType.Uuid, empresa);
-            Parametro(cmd, "soloExpress", NpgsqlDbType.Boolean, f.SoloExpress);
+            await using var cmd = Comando(db, Listado, empresa, f.SoloExpress);
             Parametro(cmd, "estado", NpgsqlDbType.Text, f.Estado);
             Parametro(cmd, "capa", NpgsqlDbType.Text, f.Capa);
             Parametro(cmd, "desde", NpgsqlDbType.Date, f.Desde);
             Parametro(cmd, "hasta", NpgsqlDbType.Date, f.Hasta);
             Parametro(cmd, "prefijo", NpgsqlDbType.Text, f.Prefijo);
             Parametro(cmd, "departamento", NpgsqlDbType.Text, f.Departamento);
+            Parametro(cmd, "situacion", NpgsqlDbType.Text, f.Situacion);
             Parametro(cmd, "porPlaca", NpgsqlDbType.Boolean, f.PorPlaca);
             Parametro(cmd, "limite", NpgsqlDbType.Integer, f.Limite);
             Parametro(cmd, "salto", NpgsqlDbType.Integer, f.Salto);
@@ -180,8 +347,9 @@ internal static class ListadoPlacas
                 {
                     filas.Add(new Fila(
                         lector.GetGuid(0), lector.GetString(1), lector.GetGuid(2), lector.GetFieldValue<DateTimeOffset>(3), lector.GetInt32(4),
-                        lector.GetBoolean(5), lector.GetBoolean(6)));
-                    total = (int)lector.GetInt64(7);
+                        lector.GetBoolean(5), lector.GetBoolean(6), lector.GetString(7), lector.IsDBNull(8) ? null : lector.GetDecimal(8),
+                        lector.GetBoolean(9)));
+                    total = (int)lector.GetInt64(10);
                 }
             }
 
