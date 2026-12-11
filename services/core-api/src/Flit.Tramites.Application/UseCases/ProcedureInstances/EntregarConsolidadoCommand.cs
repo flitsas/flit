@@ -68,6 +68,11 @@ public static class ConsolidadoEntregaModos
 /// Devuelve el adjunto existente tal cual, sin mirar la bandera y sin escribir nada. Es la vía de la
 /// vista read-only del OT: el maestro radicado ante Quipux se sirve sin regenerarlo.
 /// </param>
+/// <param name="NoRegenerar">
+/// Bug #14912 — lectura estricta también en estado final: nunca regenera (ni JIT por obsolescencia) ni escribe;
+/// sirve el adjunto vigente tal cual o <c>consolidado_no_generado</c>. Lo fuerza la ruta de trámites al maestro
+/// pedido por quien no es SuperAdmin.
+/// </param>
 /// <param name="MatrizPrecedencia">Orden resuelto de la matriz del OT (solo maestro; ver <see cref="GenerarConsolidadoMaestroHandler"/>).</param>
 public sealed record EntregarConsolidadoRequest(
     Guid Id,
@@ -76,7 +81,8 @@ public sealed record EntregarConsolidadoRequest(
     Guid? UserId = null,
     bool Force = false,
     bool SoloLectura = false,
-    IReadOnlyList<string>? MatrizPrecedencia = null);
+    IReadOnlyList<string>? MatrizPrecedencia = null,
+    bool NoRegenerar = false);
 
 /// <summary>
 /// HU #12785 — ruta ÚNICA de obtención del consolidado (wizard o maestro): reconstruye SOLO si el PDF
@@ -234,6 +240,13 @@ public sealed class EntregarConsolidadoHandler(
 
         if (existente is not null && string.Equals(existente.Source, "user", StringComparison.OrdinalIgnoreCase))
             return (Servir(existente, ConsolidadoEntregaModos.CargadoPorUsuario, definitivo: false), null);
+
+        if (request.NoRegenerar)
+        {
+            return existente is null
+                ? (null, ConsolidadoNoGenerado)
+                : (Servir(existente, ConsolidadoEntregaModos.SoloLectura, definitivo: false), null);
+        }
 
         var ultimoCambio = await repo
             .GetUltimoCambioEstadoCreatedAtAsync(instance.Id, instance.TenantId, ct)

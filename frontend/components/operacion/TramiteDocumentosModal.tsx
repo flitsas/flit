@@ -23,8 +23,8 @@ import { AvisoDocumentoFinal } from '@/components/shared/AvisoDocumentoFinal';
 import { AvisoFalloRegeneracion } from '@/components/shared/AvisoFalloRegeneracion';
 import { detectarFalloRegeneracion } from '@/lib/tramites/fallo-regeneracion-consolidado';
 import { mensajeErrorConsolidadoAmigable } from '@/lib/tramites/errores-consolidado';
-import { NOMBRE_GENERICO_CONSOLIDADO } from '@/lib/tramites/consolidado-entrega-ot';
-import { findConsolidadoAttachment } from './ExpedienteVisor';
+import { nombreConsolidadoRespaldo } from '@/lib/tramites/consolidado-entrega-ot';
+import { findConsolidadoDescargable } from './ExpedienteVisor';
 import { soloHistoricos, soloVigentes } from '@/lib/documents/vigencia';
 
 /**
@@ -62,7 +62,15 @@ export interface AttachmentPreviewOptions {
    * como blob en memoria. Por defecto `false`: el trámite propio no cambia (AC4/AC5).
    */
   consultaMode?: boolean;
+  /**
+   * Bug #14912 — radicado y placa del trámite en pantalla. Solo arman el nombre de respaldo del
+   * consolidado cuando ni la entrega ni `Content-Disposition` traen el nombre del servidor.
+   */
+  nombreRespaldo?: { radicado?: string | null; placa?: string | null };
 }
+
+/** Bug #14912 — consolidados que se piden a la ruta de entrega (no por el adjunto persistido). */
+export type TipoConsolidado = 'consolidado' | 'consolidado_maestro';
 
 /** Respaldo cuando la entrega falla sin un código conocido. */
 export const COPY_ENTREGA_CONSOLIDADO_FALLIDA = 'No se pudo obtener el consolidado vigente.';
@@ -81,6 +89,8 @@ export function useAttachmentPreview(
   options: AttachmentPreviewOptions = {},
 ) {
   const consultaMode = options.consultaMode === true;
+  const respaldoRadicado = options.nombreRespaldo?.radicado ?? null;
+  const respaldoPlaca = options.nombreRespaldo?.placa ?? null;
   const [doc, setDoc] = useState<PreviewTarget | null>(null);
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -146,6 +156,11 @@ export function useAttachmentPreview(
           setError('El servidor no devolvió una URL de previsualización.');
           return;
         }
+        // Bug #14912 — nombre del servidor para consolidado/maestro abierto por id.
+        const nombreServidor = res.filename;
+        if (nombreServidor && esTipoConsolidado(attachment.tipo)) {
+          setDoc((prev) => (prev && prev.id === attachment.id ? { ...prev, filename: nombreServidor } : prev));
+        }
         // El file-manager sirve el objeto como binary/octet-stream y SIN Content-Disposition, así que
         // un <iframe> apuntando a la URL prefirmada dispara la descarga en vez de mostrar el PDF. Se
         // re-empaquetan los bytes como Blob con el mimetype real para forzar el render inline; es la
@@ -193,11 +208,22 @@ export function useAttachmentPreview(
       try {
         const { blob, filename } = consultaMode
           ? await tramitesClient.downloadNetworkAttachment(instanceId, target.id, target.filename)
-          : await tramitesClient.downloadAttachment(instanceId, target.id, tenantId);
+          : await tramitesClient.downloadAttachment(
+              instanceId,
+              target.id,
+              tenantId,
+              target.filename,
+            );
         const objectUrl = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = objectUrl;
-        a.download = filename || target.filename;
+        // Bug #14912 — el consolidado se guarda con el nombre que dio la entrega del servidor.
+        const esCons = target.tipo === 'consolidado' || target.tipo === 'consolidado_maestro';
+        a.download = esCons
+          ? target.filename ||
+            filename ||
+            nombreConsolidadoRespaldo(target.tipo, respaldoRadicado, respaldoPlaca)
+          : filename || target.filename;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -215,7 +241,7 @@ export function useAttachmentPreview(
         setError(e instanceof Error ? e.message : 'No se pudo descargar el documento.');
       }
     },
-    [instanceId, doc, tenantId, consultaMode],
+    [instanceId, doc, tenantId, consultaMode, respaldoRadicado, respaldoPlaca],
   );
 
   /**
@@ -224,17 +250,27 @@ export function useAttachmentPreview(
    * está abajo; si está arriba responde `modo: "vigente"` con el cacheado. El `attachmentId` del
    * resumen o de la lista de adjuntos NO se usa: puede ser el PDF antiguo.
    */
-  const resolverConsolidado = useCallback(async (): Promise<PreviewTarget | null> => {
-    if (!instanceId) return null;
-    const res = await tramitesClient.entregarConsolidado(instanceId, {}, tenantId);
-    setEntrega(res);
-    return {
-      id: res.document.attachmentId,
-      tipo: res.document.tipo || 'consolidado',
-      filename: res.document.filename,
-      mimetype: 'application/pdf',
-    };
-  }, [instanceId, tenantId]);
+  const resolverConsolidado = useCallback(
+    async (tipo: TipoConsolidado = 'consolidado'): Promise<PreviewTarget | null> => {
+      if (!instanceId) return null;
+      const res = await tramitesClient.entregarConsolidado(
+        instanceId,
+        tipo === 'consolidado_maestro' ? { tipo } : {},
+        tenantId,
+      );
+      setEntrega(res);
+      const tipoRes = res.document.tipo || tipo;
+      return {
+        id: res.document.attachmentId,
+        tipo: tipoRes,
+        filename:
+          res.document.filename ||
+          nombreConsolidadoRespaldo(tipoRes, respaldoRadicado, respaldoPlaca),
+        mimetype: 'application/pdf',
+      };
+    },
+    [instanceId, tenantId, respaldoRadicado, respaldoPlaca],
+  );
 
   /**
    * HU #12786 (AC1/AC2/AC3) — abre el visor con el consolidado vigente. Mientras se resuelve la
@@ -242,17 +278,19 @@ export function useAttachmentPreview(
    * visor muestra el error (sin botón de descarga: no hay adjunto que bajar).
    */
   const openConsolidado = useCallback(
-    async (filename = NOMBRE_GENERICO_CONSOLIDADO) => {
+    async (filename?: string, tipo: TipoConsolidado = 'consolidado') => {
       if (!instanceId) return;
+      const nombreMarcador =
+        filename || nombreConsolidadoRespaldo(tipo, respaldoRadicado, respaldoPlaca);
       revoke();
       setEntrega(null);
       setError(null);
       setPendienteAuditoria(null);
-      setDoc({ id: '', tipo: 'consolidado', filename, mimetype: 'application/pdf' });
+      setDoc({ id: '', tipo, filename: nombreMarcador, mimetype: 'application/pdf' });
       setLoading(true);
       let target: PreviewTarget | null;
       try {
-        target = await resolverConsolidado();
+        target = await resolverConsolidado(tipo);
       } catch (e: unknown) {
         setError(mensajeEntregaFallida(e));
         setLoading(false);
@@ -260,20 +298,20 @@ export function useAttachmentPreview(
       }
       if (target) await open(target);
     },
-    [instanceId, revoke, resolverConsolidado, open],
+    [instanceId, revoke, resolverConsolidado, open, respaldoRadicado, respaldoPlaca],
   );
 
   /**
    * HU #12786 (AC1/AC3) — descarga directa del consolidado vigente: una petición a la entrega y una
    * a la descarga del adjunto que devolvió. No abre el visor.
    */
-  const downloadConsolidado = useCallback(async () => {
+  const downloadConsolidado = useCallback(async (tipo: TipoConsolidado = 'consolidado') => {
     if (!instanceId) return;
     setError(null);
     setEntrega(null);
     let target: PreviewTarget | null;
     try {
-      target = await resolverConsolidado();
+      target = await resolverConsolidado(tipo);
     } catch (e: unknown) {
       setError(mensajeEntregaFallida(e));
       return;
@@ -348,6 +386,15 @@ export function AvisoDescargaFallida({
   );
 }
 
+function esTipoConsolidado(tipo: string | undefined): boolean {
+  return tipo === 'consolidado' || tipo === 'consolidado_maestro';
+}
+
+function downloadDe(preview: ReturnType<typeof useAttachmentPreview>): () => void {
+  const doc = preview.doc;
+  return () => void preview.download(doc ?? undefined);
+}
+
 /** Visor del adjunto abierto por {@link useAttachmentPreview}. Nada si no hay documento abierto. */
 export function AttachmentPreview({
   preview,
@@ -364,7 +411,11 @@ export function AttachmentPreview({
       loading={preview.loading}
       error={preview.error}
       // HU #12786 — el marcador del consolidado (sin id) aún no tiene adjunto que descargar.
-      onDownload={preview.doc?.id ? () => void preview.download() : undefined}
+      // Bug #14912 — se captura el documento ya resuelto: el visor lo entrega a otra pestaña y
+      // cierra, y la descarga del aviso necesita su id y su nombre del servidor.
+      onDownload={preview.doc?.id ? downloadDe(preview) : undefined}
+      descargaEnAviso={esTipoConsolidado(preview.doc?.tipo)}
+      nombreArchivo={esTipoConsolidado(preview.doc?.tipo) ? preview.doc?.filename : null}
       notice={
         preview.definitivo || preview.fallo ? (
           <div className="space-y-2">
@@ -385,11 +436,17 @@ export interface TramiteDocumentosModalProps {
   referenceNumber: string;
   /** Tenant de la fila: el SuperAdmin consulta trámites de otras compañías. */
   tenantId?: string;
+  /** Bug #14912 — placa del trámite (nombre de respaldo del consolidado). */
+  placa?: string | null;
 }
 
-/** HU #12786 — el consolidado del trámite (no el maestro del OT) va por la ruta de entrega. */
-function esConsolidado(d: Pick<ProcedureAttachment, 'tipo'>): boolean {
-  return (d.tipo ?? '').toLowerCase() === 'consolidado';
+/**
+ * HU #12786 / Bug #14912 — el consolidado del wizard y el maestro van por la ruta de entrega
+ * (vigente), no por el adjunto persistido de la lista, que puede ser el antiguo.
+ */
+function tipoConsolidado(d: Pick<ProcedureAttachment, 'tipo'>): TipoConsolidado | null {
+  const t = (d.tipo ?? '').toLowerCase();
+  return t === 'consolidado' || t === 'consolidado_maestro' ? t : null;
 }
 
 /** Panel de documentos del expediente de un trámite, abierto desde la fila del listado. */
@@ -399,11 +456,14 @@ export function TramiteDocumentosModal({
   instanceId,
   referenceNumber,
   tenantId,
+  placa = null,
 }: TramiteDocumentosModalProps) {
   const [docs, setDocs] = useState<ProcedureAttachment[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const preview = useAttachmentPreview(instanceId, tenantId);
+  const preview = useAttachmentPreview(instanceId, tenantId, {
+    nombreRespaldo: { radicado: referenceNumber, placa },
+  });
 
   useEffect(() => {
     if (!open || !instanceId) return;
@@ -498,9 +558,10 @@ export function TramiteDocumentosModal({
                     type="button"
                     // HU #12786 (AC2) — el consolidado se pide a la ruta de entrega (vigente), no
                     // al adjunto persistido de la lista, que puede ser el antiguo.
-                    onClick={() =>
-                      void (esConsolidado(d) ? preview.openConsolidado(d.filename) : preview.open(d))
-                    }
+                    onClick={() => {
+                      const tc = tipoConsolidado(d);
+                      void (tc ? preview.openConsolidado(d.filename, tc) : preview.open(d));
+                    }}
                     className={`${ICON_BUTTON_HIT_AREA} shrink-0 rounded-lg border border-border p-1.5 text-flit-brand transition hover:bg-flit-brand/10`}
                     aria-label={`Previsualizar ${documentLabel(d.tipo)}`}
                     title="Previsualizar"
@@ -509,9 +570,10 @@ export function TramiteDocumentosModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      void (esConsolidado(d) ? preview.downloadConsolidado() : preview.download(d))
-                    }
+                    onClick={() => {
+                      const tc = tipoConsolidado(d);
+                      void (tc ? preview.downloadConsolidado(tc) : preview.download(d));
+                    }}
                     className={`${ICON_BUTTON_HIT_AREA} shrink-0 rounded-lg border border-border p-1.5 text-foreground transition hover:bg-flit-brand/10`}
                     aria-label={`Descargar ${documentLabel(d.tipo)}`}
                     title="Descargar"
@@ -522,8 +584,9 @@ export function TramiteDocumentosModal({
               ))}
             </ul>
             {(() => {
-              const consolidado = findConsolidadoAttachment(docs);
-              if (!consolidado) return null;
+              // Bug #14912 — también con solo el maestro (Admin Company y Radicador lo descargan).
+              const tipoDescarga = findConsolidadoDescargable(docs);
+              if (!tipoDescarga) return null;
               return (
                 <button
                   type="button"
@@ -532,7 +595,7 @@ export function TramiteDocumentosModal({
                     background: 'var(--di-gradient-action)',
                     boxShadow: 'var(--shadow-button)',
                   }}
-                  onClick={() => void preview.downloadConsolidado()}
+                  onClick={() => void preview.downloadConsolidado(tipoDescarga)}
                   aria-label="Descargar todo · Expediente consolidado (PDF)"
                 >
                   <Icono nombre="nube-bajar" className="h-3.5 w-3.5" />
