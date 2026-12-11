@@ -184,6 +184,9 @@ public sealed class CargaAsincronaTests
             CodigoError = codigo,
             CreadaPor = Guid.NewGuid(),
             CreadaEn = DateTimeOffset.UtcNow.AddDays(-9),
+            // Un PROCESANDO real siempre tiene el latido del reclamo (ColaCargaMasiva.ReclamarAsync). Sin él, el procesador en
+            // segundo plano de la API de prueba lo toma como huérfano, no encuentra archivo y lo deja en ERROR antes del GET.
+            ReclamadaEn = estado == CargaMasivaTrabajo.Procesando ? DateTimeOffset.UtcNow : null,
             TerminadaEn = terminadaHace is { } h ? DateTimeOffset.UtcNow - h : null,
         };
         db.Add(trabajo);
