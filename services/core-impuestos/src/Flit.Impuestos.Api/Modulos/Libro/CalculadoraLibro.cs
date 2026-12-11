@@ -45,6 +45,19 @@ public static class CalculadoraLibro
         return o.TotalInicial is { } inicial && o.ValorPagado is { } pagado ? inicial - pagado : null;
     }
 
+    /// <summary>
+    /// Descuento informado por el portal y sobrecosto por mora de un conjunto de obligaciones (E5): sumas con dato y el conteo de
+    /// vigencias sin dato de descuento (Bogotá). Sin porcentaje, tramo, ahorro perdido ni tasa de captura (D3=c).
+    /// </summary>
+    public static ResumenDescuentos Descuentos(IEnumerable<ObligacionFiscal> obligaciones)
+    {
+        ArgumentNullException.ThrowIfNull(obligaciones);
+        var lista = obligaciones.Where(o => o.Estado is EstadosObligacion.Abierta or EstadosObligacion.Pagada).ToList();
+        var (descuento, sinDato) = SumaConDato(lista.Select(DescuentoInformado));
+        var (mora, _) = SumaConDato(lista.Select(SobrecostoMora));
+        return new ResumenDescuentos(descuento, sinDato, mora);
+    }
+
     /// <summary>Suma con dato y conteo de vigencias sin dato de un monto (la regla de null).</summary>
     public static (decimal Suma, int SinDato) SumaConDato(IEnumerable<decimal?> montos)
     {
@@ -61,3 +74,6 @@ public static class CalculadoraLibro
         return (suma, sinDato);
     }
 }
+
+/// <summary>Descuento informado por el portal (suma con dato), vigencias sin dato de descuento y sobrecosto por mora.</summary>
+public sealed record ResumenDescuentos(decimal DescuentoInformado, int VigenciasSinDato, decimal SobrecostoMora);
