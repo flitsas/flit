@@ -141,6 +141,9 @@ export const OT_ARTICLES: ManualArticle[] = [
       "linea de tiempo",
       "modificaciones",
       "borrador",
+      "sin alcance",
+      "filtro de empresa",
+      "tramite fuera de alcance",
     ],
     summary: "Revisar, filtrar y decidir trámites radicados por compañías cliente; asignar, corregir y liberar placas.",
     blocks: [
@@ -159,6 +162,8 @@ export const OT_ARTICLES: ManualArticle[] = [
           "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
           "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
           "En todas las pestañas puedes activar la columna «Motivo del rechazo» desde «Columnas». En los trámites rechazados muestra el motivo que escribiste al rechazar en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro; en los que no están rechazados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel. Aunque la ocultes, el motivo se sigue leyendo en el detalle del trámite rechazado, con quién rechazó y cuándo.",
+          "Solo ves los trámites de los clientes de tu alcance (ver «Clientes que gestiona una persona»). El filtro «Empresa» ofrece únicamente esos clientes; si no tienes ninguno ves «Sin empresas en tu alcance». Si guardaste o abriste un enlace con un cliente que ya no está en tu alcance, el filtro se quita solo y ves «Se quitó el filtro de empresa: ese cliente ya no está en tu alcance.». Si no hay trámites para mostrar, dice «No hay trámites en tu alcance.».",
+          "Si abres el detalle de un trámite de un cliente fuera de tu alcance (por ejemplo desde un enlace antiguo) ves «Sin alcance»: «No tienes alcance sobre este trámite: el cliente no está en tu asignación.», con el botón «Volver a la bandeja». Si intentas una acción sobre un trámite así, ves ese mismo aviso y no se ejecuta. Pídele a un Administrador OT que te asigne el cliente.",
         ],
       },
       {
@@ -313,6 +318,9 @@ export const OT_ARTICLES: ManualArticle[] = [
       "todos los clientes",
       "restringir clientes",
       "alcance de clientes",
+      "todos excepto reservados",
+      "cliente reservado",
+      "reservado por",
     ],
     summary: "Invitar y administrar cuentas del perfil OT (Administrador OT y Gestor OT), ajustar sus permisos y elegir qué clientes gestiona cada uno.",
     blocks: [
@@ -366,17 +374,20 @@ export const OT_ARTICLES: ManualArticle[] = [
         id: "clientes-que-gestiona",
         title: "4. Clientes que gestiona una persona",
         paragraphs: [
-          "Por defecto, cada persona de tu organismo ve y gestiona los trámites de todas las compañías cliente. Puedes limitarla a algunas: desde ese momento solo ve esas compañías en la bandeja de trámites, el Inicio, los reportes, las consultas, los lotes, las revocatorias y los mandatarios. Aplica a cualquier rol, también a otro Administrador OT.",
+          "Por defecto, cada persona de tu organismo ve y gestiona los trámites de todas las compañías cliente. Puedes limitarla: desde ese momento solo ve las compañías de su alcance en la bandeja de trámites, el Inicio, los reportes, las consultas, los lotes, las revocatorias y los mandatarios. Aplica a cualquier rol, también a otro Administrador OT.",
+          "Un cliente queda «reservado» cuando a alguna persona de tu organismo se le asignó con «Clientes específicos». Reservar sirve para que ese cliente lo atienda un equipo concreto sin que lo vea el resto.",
           "Esta opción es del Administrador OT y del Super Admin. Un Gestor OT, aunque tenga habilitado el módulo Usuarios, no la ve.",
         ],
         bullets: [
           "1. Dock → Usuarios; en la fila de la persona abre «Acciones» → «Editar usuario».",
-          "2. En «Clientes que gestiona» elige «Todos los clientes» o «Clientes específicos».",
-          "3. Con «Clientes específicos», busca por nombre o NIT y marca una o más compañías. Si no marcas ninguna ves «Elige al menos un cliente o vuelve a «Todos los clientes».» y no puedes guardar.",
-          "4. Guarda. El cambio aplica de inmediato: si le quitas un cliente, deja de ver sus trámites aunque los estuviera gestionando, y los consolidados pendientes de ese cliente en sus lotes ya no se entregan.",
+          "2. En «Clientes que gestiona» elige una de las tres opciones. «Todos los clientes»: verá todos los clientes del organismo, también los reservados y los que se agreguen después. «Todos excepto reservados»: verá los clientes que nadie tiene reservados, incluidos los que se agreguen después; si otra persona reserva un cliente, esta deja de verlo, y si se libera, vuelve a verlo. «Clientes específicos»: verá solo los que marques.",
+          "3. Con «Clientes específicos», busca por nombre o NIT y marca una o más compañías. Si un cliente ya está reservado ves «Reservado por …» con el nombre de quien lo tiene; es solo informativo, puedes marcarlo igual y compartirlo. Si no marcas ninguno ves «Elige al menos un cliente o vuelve a «Todos los clientes».» y no puedes guardar.",
+          "4. Con «Todos excepto reservados» no hay nada más que elegir: el botón Guardar queda habilitado.",
+          "5. Guarda. Ves «Asignación de clientes guardada.» El cambio aplica de inmediato: si le quitas un cliente, deja de ver sus trámites aunque los estuviera gestionando, y los consolidados pendientes de ese cliente en sus lotes ya no se entregan.",
           "Al invitar a alguien también eliges sus clientes en «Clientes que gestiona»; por defecto queda en «Todos los clientes».",
-          "En la tabla, debajo del rol de cada persona, ves «Todos los clientes» o cuántos clientes tiene asignados.",
-          "Una compañía nueva que empiece a trabajar con tu organismo la ven solo quienes están en «Todos los clientes»; a los demás debes asignársela.",
+          "En la tabla, debajo del rol de cada persona, ves «Todos los clientes», «Todos excepto reservados» o cuántos clientes tiene asignados («1 cliente», «3 clientes»).",
+          "Una compañía nueva que empiece a trabajar con tu organismo la ven quienes están en «Todos los clientes» o «Todos excepto reservados»; a quienes tienen clientes específicos debes asignársela.",
+          "Invitar a una persona no reserva clientes: una invitación pendiente no aparece en «Reservado por».",
         ],
         callouts: [
           {
@@ -385,7 +396,7 @@ export const OT_ARTICLES: ManualArticle[] = [
           },
           {
             variant: "warning",
-            text: "Si a ti te asignaron clientes específicos, solo puedes repartir esos mismos clientes: «Todos los clientes» aparece deshabilitado con el aviso «Solo puedes asignar los clientes que tú gestionas.». Las personas que invites quedan con tus mismos clientes, y al registrar o editar un mandatario solo puedes asociarle tus compañías (las asociaciones que ya tenía con otras compañías se conservan).",
+            text: "Si a ti te asignaron clientes específicos, solo puedes repartir esos mismos clientes: «Todos los clientes» aparece deshabilitado con el aviso «Solo puedes asignar los clientes que tú gestionas.». Las opciones «Todos los clientes» y «Todos excepto reservados» aparecen deshabilitadas, y en «Reservado por» solo ves a las personas de tu alcance; si lo reservó alguien fuera de él, dice «Reservado por otro usuario». Las personas que invites quedan con tus mismos clientes, y al registrar o editar un mandatario solo puedes asociarle tus compañías (las asociaciones que ya tenía con otras compañías se conservan).",
           },
         ],
       },
