@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import GestionPage from "@/app/(app)/reportes/gestion/page";
 import DpPage from "@/app/(app)/reportes/dp/page";
 import { picoHoraDia } from "@/components/reportes/gerente/GestionGerente";
@@ -89,7 +89,53 @@ afterEach(() => {
   apiFetch.mockReset();
 });
 
+
+/** Pulsa «Descargar Excel» y devuelve el XML del libro (STORE: el zip no está comprimido y se lee como texto). */
+async function descargarExcel(): Promise<string> {
+  let blob: Blob | null = null;
+  let nombre = "";
+  const crear = vi.spyOn(URL, "createObjectURL").mockImplementation((b) => {
+    blob = b as Blob;
+    return "blob:prueba";
+  });
+  const revocar = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    nombre = this.download;
+  });
+  await waitFor(() => expect((screen.getByTestId("descargar-excel") as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByTestId("descargar-excel"));
+  await waitFor(() => expect(nombre).not.toBe(""));
+  const bytes = await new Promise<ArrayBuffer>((ok) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result as ArrayBuffer);
+    r.readAsArrayBuffer(blob!);
+  });
+  crear.mockRestore();
+  revocar.mockRestore();
+  clic.mockRestore();
+  return new TextDecoder().decode(bytes);
+}
+
 describe("Gestión del gerente (Epic #14971, HU #14980)", () => {
+  it("HU #14990: el Excel de Gestión trae las hojas nuevas y «Notas» dice su base", async () => {
+    ruta = "/reportes/gestion";
+    render(<GestionPage />);
+    await screen.findByTestId("infracciones-costosas");
+    const xml = await descargarExcel();
+    // Contenido que solo está en las hojas (los nombres también salen en «Notas»).
+    for (const t of ["Pendientes sin fecha de notificación", "Viernes", "15 a 18 h", "Sitios prohibidos", "lo pendiente a hoy."]) expect(xml).toContain(t);
+  });
+
+  it("HU #14990: si lo nuevo falló, el Excel sale sin sus hojas y «Notas» lo dice", async () => {
+    ruta = "/reportes/gestion";
+    respuestas["/reportes/gerente/operacion"] = () => Promise.reject(new Error("Error del servidor."));
+    render(<GestionPage />);
+    await screen.findByText(/No se pudieron cargar las infracciones más costosas/);
+    const xml = await descargarExcel();
+    expect(xml).toContain("No se incluyó la hoja «Hora y día»: no cargó en la pantalla.");
+    expect(xml).not.toContain("Lunes");
+  });
+
   it("AC1: infracciones más costosas por valor y por cantidad, y cada una abre la bandeja con sus pendientes", async () => {
     ruta = "/reportes/gestion";
     render(<GestionPage />);
@@ -152,6 +198,14 @@ describe("Gestión del gerente (Epic #14971, HU #14980)", () => {
 });
 
 describe("Derechos de petición del gerente (Epic #14971, HU #14980)", () => {
+  it("HU #14990: el Excel de DP trae tipologías (con la nota del cohorte), edad y «En término» por organismo", async () => {
+    ruta = "/reportes/dp";
+    render(<DpPage />);
+    await screen.findByTestId("dp-tipologias");
+    const xml = await descargarExcel();
+    for (const t of ["Promedio (días desde la infracción)", "Respondidos en término", "Cohorte: los derechos de petición radicados en el periodo", "Caducidad"]) expect(xml).toContain(t);
+  });
+
   it("AC2: suma «Respondidos en término», «Edad al radicar» y la columna «En término» por organismo", async () => {
     ruta = "/reportes/dp";
     render(<DpPage />);

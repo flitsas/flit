@@ -16,6 +16,7 @@ import { formatoTasa, numeroCorto, pesosCorto, textoPeriodo } from "@/lib/report
 import { useCarga } from "@/lib/useCarga";
 import { BotonExcel } from "@/components/reportes/gestion/excel";
 import { DpGerente, enTermino, textoEdad } from "@/components/reportes/gerente/DpGerente";
+import { hojasDpGerente, parte } from "@/components/reportes/gerente/excelGerente";
 import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
 import type { DpGerente as DatosGerente } from "@/lib/gerente";
 import { hojasDp } from "./excelDp";
@@ -98,6 +99,7 @@ export function DpReporte() {
   const dg = gerente.estado === "ready" ? gerente.datos : null;
   const termino = new Map((dg?.porOrganismo ?? []).map((t) => [t.clave, t]));
   const d = datos.estado === "ready" ? datos.datos?.dp : undefined;
+  const excelGerente = hojasDpGerente(parte(gerente));
   const texto = textoPeriodo(periodo.desde, periodo.hasta);
   const respondidos = d ? d.favorables + d.desfavorables : 0;
 
@@ -126,10 +128,11 @@ export function DpReporte() {
                 "La tasa de éxito y el ahorro son los mismos del Resumen para el mismo periodo.",
                 "«Esperando respuesta» y «Vencidos sin respuesta» son a hoy, sin importar el periodo.",
                 "Por organismo: el organismo al que se radicó el derecho de petición.",
+                ...excelGerente.notas,
               ],
             }}
-            hojas={d ? () => hojasDp(d) : null}
-            deshabilitado={datos.estado !== "ready" || !!errorUrl}
+            hojas={d ? () => [...hojasDp(d, dg ? termino : undefined), ...excelGerente.hojas] : null}
+            deshabilitado={datos.estado !== "ready" || gerente.estado === "loading" || !!errorUrl}
           />
         }
       />

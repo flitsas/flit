@@ -19,6 +19,7 @@ import { FranjaActualizacion } from "@/components/reportes/FranjaActualizacion";
 import { BotonInformePdf } from "@/components/reportes/resumen/BotonInformePdf";
 import { CarteraGerente } from "@/components/reportes/resumen/CarteraGerente";
 import { LoQueHayQueSaber } from "@/components/reportes/resumen/LoQueHayQueSaber";
+import { hojasResumenGerente, parte } from "@/components/reportes/gerente/excelGerente";
 import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
 import { cifraHallazgo, esMesEnCurso, hrefMesInfraccion, lecturaTendencia, type CarteraGerente as Cartera, type Hallazgo, type MesInfraccion } from "@/lib/gerente";
 import { ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
@@ -111,6 +112,12 @@ function Contenido() {
     apiFetch<{ meses: MesInfraccion[] }>("/reportes/gerente/serie-infraccion", { signal, query: alcanceQuery }),
   );
   const esSuperAdmin = !!sesion?.usuario.esSuperAdmin;
+  // HU #14990: las hojas nuevas salen de lo ya cargado (la serie, solo si se abrió); lo que no cargó, «Notas» lo dice.
+  const excelGerente = hojasResumenGerente({
+    hallazgos: parte({ estado: hallazgos.estado, datos: hallazgos.datos?.hallazgos ?? null }),
+    cartera: parte(cartera),
+    serie: parte({ estado: serieInfraccion.estado, datos: serieInfraccion.datos?.meses ?? null }, porInfraccion),
+  });
   const alcanceEnlace = { empresa: esSuperAdmin ? periodo.empresa : null, nit };
   const d = datos.datos;
   const empresaNits = sesion?.usuario.esSuperAdmin ? periodo.empresa : (sesion?.empresa?.id ?? null);
@@ -161,11 +168,19 @@ function Contenido() {
                 "La deuda sin pagar incluye lo caducado y lo prescrito.",
                 // REX: si las gráficas de dinero no cargaron, el archivo lo dice en vez de omitirlas en silencio.
                 ...(dinero.estado === "error" ? ["No se incluyeron las hojas de dinero (deuda por estado, ingresado y pagado, deuda por organismo): no cargaron en la pantalla."] : []),
+                ...excelGerente.notas,
               ],
             }}
-            hojas={d && datos.estado === "ready" ? () => hojasResumen(d, dinero.estado === "ready" ? (reparto ?? null) : null) : null}
-            // Espera también las gráficas de dinero: sin ellas el archivo no sería el de la pantalla.
-            deshabilitado={datos.estado !== "ready" || dinero.estado === "loading" || !!errorUrl}
+            hojas={d && datos.estado === "ready" ? () => [...hojasResumen(d, dinero.estado === "ready" ? (reparto ?? null) : null), ...excelGerente.hojas] : null}
+            // Espera también las gráficas de dinero y lo nuevo del gerente: sin ellas el archivo no sería el de la pantalla.
+            deshabilitado={
+              datos.estado !== "ready" ||
+              dinero.estado === "loading" ||
+              hallazgos.estado === "loading" ||
+              cartera.estado === "loading" ||
+              (porInfraccion && serieInfraccion.estado === "loading") ||
+              !!errorUrl
+            }
           />
           <BotonInformePdf
             empresa={periodo.empresa}

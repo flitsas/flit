@@ -43,8 +43,9 @@ export function hojasGestion(r: RespuestaGestion, ventana: string): XlsxSheet[] 
     },
     {
       name: "Calendario legal",
-      columns: [{ header: "Mes", width: 14 }, { header: "Caducan", width: 12 }, { header: "Prescriben", width: 12 }],
-      rows: o.calendario.map((m) => [etiquetaMes(m.periodo), m.caducan, m.prescriben]),
+      // Epic #14971: el valor de lo que caduca o prescribe cada mes (solo con el módulo de reportes, como en la pantalla).
+      columns: [{ header: "Mes", width: 14 }, { header: "Caducan", width: 12 }, { header: "Prescriben", width: 12 }, ...(o.conValores ? [{ header: "Valor", width: 18 }] : [])],
+      rows: o.calendario.map((m) => [etiquetaMes(m.periodo), m.caducan, m.prescriben, ...(o.conValores ? [m.valor ?? null] : [])]),
     },
     {
       name: "Antigüedad",

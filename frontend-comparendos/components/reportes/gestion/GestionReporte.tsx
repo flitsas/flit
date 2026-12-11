@@ -13,6 +13,7 @@ import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { hrefBandeja, pesosCorto } from "@/lib/reportes";
 import { useCarga } from "@/lib/useCarga";
 import { GestionGerente } from "@/components/reportes/gerente/GestionGerente";
+import { hojasGestionGerente, parte } from "@/components/reportes/gerente/excelGerente";
 import type { OperacionGerente } from "@/lib/gerente";
 import { BotonExcel } from "./excel";
 import { hojasGestion } from "./excelGestion";
@@ -38,6 +39,8 @@ export function GestionReporte() {
     apiFetch<OperacionGerente>("/reportes/gerente/operacion", { signal, query: { empresa: filtros.empresa, nit: filtros.nit, desde: filtros.desde, hasta: filtros.hasta } }),
   );
   const g = datos.estado === "ready" ? datos.datos?.gestion : undefined;
+  // HU #14990: las hojas nuevas salen de lo ya cargado; si no cargó, la hoja no sale y «Notas» lo dice.
+  const excelGerente = hojasGestionGerente(parte(gerente), conPeriodo);
   const a = datos.estado === "ready" ? datos.datos?.alcance : undefined;
   const corte: CorteBandeja = {
     imposicionDesde: a?.desde ?? undefined,
@@ -76,10 +79,12 @@ export function GestionReporte() {
                   : "Todo lo pendiente (activo y sin pagar) a hoy, sin importar cuándo se impuso.",
                 `«Entraron» y «Dejaron de estar pendientes» cuentan ${ventana}.`,
                 "Derechos de petición por organismo: agrupados por el organismo del comparendo.",
+                ...excelGerente.notas,
               ],
             }}
-            hojas={datos.datos && datos.estado === "ready" ? () => hojasGestion(datos.datos!, ventana) : null}
-            deshabilitado={datos.estado !== "ready" || !!errorUrl}
+            hojas={datos.datos && datos.estado === "ready" ? () => [...hojasGestion(datos.datos!, ventana), ...excelGerente.hojas] : null}
+            // Espera también lo nuevo del gerente: sin ello el archivo no sería el de la pantalla.
+            deshabilitado={datos.estado !== "ready" || gerente.estado === "loading" || !!errorUrl}
           />
         }
       />

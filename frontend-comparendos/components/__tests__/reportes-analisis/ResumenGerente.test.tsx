@@ -82,7 +82,51 @@ afterEach(() => {
   toast.mockReset();
 });
 
+
+/** Pulsa «Descargar Excel» y devuelve el XML del libro (STORE: el zip no está comprimido y se lee como texto). */
+async function descargarExcel(): Promise<string> {
+  let blob: Blob | null = null;
+  let nombre = "";
+  const crear = vi.spyOn(URL, "createObjectURL").mockImplementation((b) => {
+    blob = b as Blob;
+    return "blob:prueba";
+  });
+  const revocar = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    nombre = this.download;
+  });
+  await waitFor(() => expect((screen.getByTestId("descargar-excel") as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByTestId("descargar-excel"));
+  await waitFor(() => expect(nombre).not.toBe(""));
+  const bytes = await new Promise<ArrayBuffer>((ok) => {
+    const r = new FileReader();
+    r.onload = () => ok(r.result as ArrayBuffer);
+    r.readAsArrayBuffer(blob!);
+  });
+  crear.mockRestore();
+  revocar.mockRestore();
+  clic.mockRestore();
+  return new TextDecoder().decode(bytes);
+}
+
 describe("Resumen del gerente (Epic #14971, HU #14979)", () => {
+  it("HU #14990: el Excel del Resumen trae «Lo que hay que saber» y «Cartera»; la serie sin abrir no sale y «Notas» lo dice", async () => {
+    respuestas["/reportes/dinero"] = () => new Promise(() => {});
+    render(<ResumenPage />);
+    await screen.findByTestId("hallazgos");
+    // El dinero sigue cargando: el botón espera (el archivo debe ser el de la pantalla).
+    expect((screen.getByTestId("descargar-excel") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("HU #14990: con todo cargado, el libro lleva las hojas nuevas", async () => {
+    respuestas["/reportes/dinero"] = () => Promise.reject(new Error("Error del servidor."));
+    render(<ResumenPage />);
+    await screen.findByTestId("hallazgos");
+    await screen.findByTestId("cartera");
+    const xml = await descargarExcel();
+    for (const t of ["Deuda promedio por vehículo con pendientes", "Cobro coactivo", "comparendos están en cobro coactivo", "«Cartera»: a hoy (no depende del periodo).", "No se incluyó la hoja «Serie por fecha de infracción»: no se abrió en la pantalla."]) expect(xml).toContain(t);
+  });
+
   it("AC1: los hallazgos salen en el orden de la API, con su cifra, y abren la bandeja o la pestaña con origen=reportes", async () => {
     render(<ResumenPage />);
     const panel = await screen.findByTestId("hallazgos");
