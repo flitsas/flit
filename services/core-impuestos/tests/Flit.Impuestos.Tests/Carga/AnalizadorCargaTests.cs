@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Flit.Impuestos.Api.Modulos.Carga;
 using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Api.Plataforma;
 using Flit.Impuestos.Tests.Api;
@@ -43,7 +44,7 @@ public sealed class AnalizadorCargaTests
 
         analisis.GetProperty("validas").GetInt32().Should().Be(2, "ABC123 y XYZ987");
         analisis.GetProperty("duplicadas").GetInt32().Should().Be(1, "« abc-123 » y «ABC123» son la misma placa (S16, S4)");
-        analisis.GetProperty("tope").GetInt32().Should().Be(500);
+        analisis.GetProperty("tope").ValueKind.Should().Be(JsonValueKind.Null);
         analisis.GetProperty("superaTope").GetBoolean().Should().BeFalse();
         var invalidas = analisis.GetProperty("invalidas").EnumerateArray()
             .Select(i => (i.GetProperty("fila").GetInt32(), i.GetProperty("valor").GetString(), i.GetProperty("motivo").GetString())).ToList();
@@ -164,13 +165,13 @@ public sealed class AnalizadorCargaTests
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
-        var grande = new byte[(5 * 1024 * 1024) + 1];
+        var grande = new byte[AnalizadorCarga.MaximoBytes + 1];
         Array.Fill(grande, (byte)'A');
 
         var r = await api.Cliente(api.Token(empresa: empresa, permisos: Gestor)).PostAsync(M.Analizar, M.Archivo(grande, "placas.csv"), ct);
 
         await LiquidacionIndividualEndpointsTests.EsperarError(
-            r, HttpStatusCode.RequestEntityTooLarge, "ARCHIVO_DEMASIADO_GRANDE", "El archivo supera el máximo de 5 MB.");
+            r, HttpStatusCode.RequestEntityTooLarge, "ARCHIVO_DEMASIADO_GRANDE", "El archivo supera el máximo de 20 MB.");
     }
 
     [Fact]

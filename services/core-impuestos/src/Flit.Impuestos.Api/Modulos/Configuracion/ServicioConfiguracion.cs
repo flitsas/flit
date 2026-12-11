@@ -1,5 +1,6 @@
 using System.Net.Mail;
 using Flit.Impuestos.Api.Modulos.Catalogos;
+using Flit.Impuestos.Api.Modulos.Ejecucion;
 using Flit.Impuestos.Api.Modulos.Credenciales;
 using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Api.Persistence.Siembra;
@@ -61,22 +62,41 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         if (entrada.MaxRegistrosLote is { } maximo && !EnRango(maximo))
             throw ErroresConfiguracion.TopeInvalidoEn(CampoMaximo);
         var correos = Correos(entrada.CorreosAviso);
+        if (entrada.VentanaReciboPorVencerDias is { } ventana && ventana is < 1 or > 90)
+            throw ErroresConfiguracion.VentanaInvalidaEn("ventanaReciboPorVencerDias");
+        if (entrada.UmbralReprocesoDetenidoMinutos is { } umbral && umbral is < 1 or > 1440)
+            throw ErroresConfiguracion.UmbralInvalidoEn("umbralReprocesoDetenidoMinutos");
+        if (entrada.VentanaAlertasHoras is { } horas && horas is < 1 or > 720)
+            throw ErroresConfiguracion.UmbralInvalidoEn("ventanaAlertasHoras");
+        if (entrada.ReliquidacionProgramada is { } rp && (rp.Activa ? rp.FrecuenciaDias is not (1 or 7 or 15 or 30) : rp.FrecuenciaDias is not (null or 1 or 7 or 15 or 30)))
+            throw ErroresConfiguracion.UmbralInvalidoEn("reliquidacionProgramada.frecuenciaDias");
 
         await using var db = almacen.ContextoDe(empresa);
         var ahora = reloj.GetUtcNow();
         var fila = await ConfiguracionPorDefecto.SembrarAsync(db, empresa, ahora, ct).ConfigureAwait(false);
-        if (entrada.MaxRegistrosLote > fila.MaxRegistrosLoteContractual)
-            throw ErroresConfiguracion.SuperaContractual(fila.MaxRegistrosLoteContractual);
+        if (entrada.MaxRegistrosLote is int pedido && fila.MaxRegistrosLoteContractual is int contractual && pedido > contractual)
+            throw ErroresConfiguracion.SuperaContractual(contractual);
 
         fila.MaxRegistrosLoteOperativo = entrada.MaxRegistrosLote;
         fila.CorreosAviso = correos;
+        if (entrada.VentanaReciboPorVencerDias is int dias)
+            fila.VentanaReciboPorVencerDias = dias;
+        if (entrada.UmbralReprocesoDetenidoMinutos is int minutos)
+            fila.AlertasUmbralReprocesoMinutos = minutos;
+        if (entrada.VentanaAlertasHoras is int ventanaHoras)
+            fila.AlertasVentanaHoras = ventanaHoras;
+        if (entrada.ReliquidacionProgramada is { } reliquidacion)
+        {
+            fila.ReliquidacionActiva = reliquidacion.Activa;
+            fila.ReliquidacionFrecuenciaDias = reliquidacion.FrecuenciaDias;
+        }
         return await GuardarAsync(db, fila, ahora, actor, ct).ConfigureAwait(false);
     }
 
     public async Task<ConfiguracionDto> GuardarContractualAsync(Guid empresa, ConfiguracionContractualEntrada entrada, Guid? actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entrada);
-        if (entrada.MaxRegistrosLote is not { } maximo || !EnRango(maximo))
+        if (entrada.MaxRegistrosLote is int maximo && !EnRango(maximo))
             throw ErroresConfiguracion.TopeInvalidoEn(CampoMaximo);
 
         await using var db = almacen.ContextoDe(empresa);
@@ -98,10 +118,10 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
 
         var ahora = reloj.GetUtcNow();
         var fila = await ConfiguracionPorDefecto.SembrarAsync(db, empresa, ahora, ct).ConfigureAwait(false);
-        fila.MaxRegistrosLoteContractual = maximo;
+        fila.MaxRegistrosLoteContractual = entrada.MaxRegistrosLote;
         fila.DepartamentosHabilitados = departamentos;
-        if (fila.MaxRegistrosLoteOperativo > maximo)
-            fila.MaxRegistrosLoteOperativo = maximo;
+        if (fila.MaxRegistrosLoteOperativo is int operativo && fila.MaxRegistrosLoteContractual is int tope && operativo > tope)
+            fila.MaxRegistrosLoteOperativo = tope;
         return await GuardarAsync(db, fila, ahora, actor, ct).ConfigureAwait(false);
     }
 
@@ -112,8 +132,7 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         return CopiaConfiguracion.De(fila, concurrencia);
     }
 
-    private static bool EnRango(int maximo) =>
-        maximo is >= ConfiguracionPorDefecto.MaxRegistrosLoteMinimo and <= ConfiguracionPorDefecto.MaxRegistrosLoteMaximo;
+    private static bool EnRango(int maximo) => maximo >= ConfiguracionPorDefecto.MaxRegistrosLoteMinimo;
 
     /// <summary>Correos recortados y sin repetir (sin distinguir mayúsculas); 422 <c>CORREO_INVALIDO</c> si uno no es válido o son más de 20.</summary>
     private static string[] Correos(IReadOnlyList<string>? correos)
@@ -131,7 +150,7 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         return lista.Count > MaxCorreos ? throw ErroresConfiguracion.CorreoInvalidoEn(CampoCorreos) : [.. lista];
     }
 
-    private static bool EsCorreo(string correo) =>
+    internal static bool EsCorreo(string correo) =>
         correo.Length is > 0 and <= LargoMaximoCorreo
         && MailAddress.TryCreate(correo, out var direccion)
         && string.Equals(direccion.Address, correo, StringComparison.Ordinal)
@@ -151,7 +170,8 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         var disponibles = await SincronizacionFuentes.CacheAsync(db, ct).ConfigureAwait(false);
         return new ConfiguracionDto(
             new ConfiguracionContractualDto(fila.MaxRegistrosLoteContractual, fila.DepartamentosHabilitados is { } d ? [.. d] : null),
-            new ConfiguracionOperativaDto(fila.MaxRegistrosLoteOperativo, [.. fila.CorreosAviso]),
+            new ConfiguracionOperativaDto(fila.MaxRegistrosLoteOperativo, [.. fila.CorreosAviso], fila.VentanaReciboPorVencerDias,
+                fila.AlertasUmbralReprocesoMinutos, fila.AlertasVentanaHoras, new ReliquidacionProgramadaDto(fila.ReliquidacionActiva, fila.ReliquidacionFrecuenciaDias)),
             [.. disponibles.Select(f => new DepartamentoDto(f.DepartamentoCodigo, f.Nombre, f.Activa))]);
     }
 }

@@ -31,17 +31,23 @@ public sealed record DatosRuntGuardados(
     string? DireccionDepartamento,
     string? DireccionCiudad,
     string? Direccion,
-    string? TipoServicio)
+    string? TipoServicio,
+    string? Cuerpo = null,
+    string? Marcador = null)
 {
+    /// <summary>Marcador de una consulta cuyo JSON completo no se pudo formatear (C7).</summary>
+    public const string CuerpoNoDisponible = "cuerpo_no_disponible";
+
     /// <summary>Formato vigente: el mismo número que <see cref="ConsultaRuntGuardada.FormatoActual"/>.</summary>
     public const int FormatoActual = ConsultaRuntGuardada.FormatoActual;
 
-    public static DatosRuntGuardados De(DatosRunt datos)
+    public static DatosRuntGuardados De(DatosRunt datos, string? cuerpo = null)
     {
         ArgumentNullException.ThrowIfNull(datos);
         return new DatosRuntGuardados(
             FormatoActual, datos.TipoDocumento, datos.NumeroDocumento, datos.NombrePropietario, datos.Modelo, datos.Marca, datos.OrganismoNombre,
-            datos.Correo, datos.Telefono, datos.DireccionDepartamento, datos.DireccionCiudad, datos.Direccion, datos.TipoServicio);
+            datos.Correo, datos.Telefono, datos.DireccionDepartamento, datos.DireccionCiudad, datos.Direccion, datos.TipoServicio, cuerpo,
+            cuerpo is null ? CuerpoNoDisponible : null);
     }
 
     public DatosRunt ADatosRunt() => new(
@@ -112,12 +118,14 @@ public sealed partial class RepositorioConsultasRunt(
             Placa = placa,
             ConsultadoEn = ahora,
             DiaConsulta = DiaEnColombia(ahora),
-            DatosCifrado = proteccion.ProtegerPii(JsonSerializer.Serialize(DatosRuntGuardados.De(encontrado.Datos))),
+            DatosCifrado = proteccion.ProtegerPii(JsonSerializer.Serialize(DatosRuntGuardados.De(encontrado.Datos, encontrado.CuerpoCompleto))),
             Formato = ConsultaRuntGuardada.FormatoActual,
         };
         db.Add(fila);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         Guardada(log, tenant, fila.Id, forzarConsulta);
+        if (encontrado.CuerpoNoFormateado)
+            CuerpoNoFormateado(log, tenant, fila.Id);
         return new ConsultaRuntDelDia(consulta, fila.Id, false);
     }
 
@@ -151,8 +159,12 @@ public sealed partial class RepositorioConsultasRunt(
         }
 
         Reutilizada(log, tenant, fila.Id);
-        return new ConsultaRuntDelDia(new ConsultaRunt.Encontrado(datos.ADatosRunt()), fila.Id, true);
+        return new ConsultaRuntDelDia(new ConsultaRunt.Encontrado(datos.ADatosRunt()) { CuerpoCompleto = datos.Cuerpo }, fila.Id, true);
     }
+
+    /// <summary>C7: evento <c>runt_cuerpo_no_formateado</c>; solo ids, nunca la placa ni los datos.</summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Evento runt_cuerpo_no_formateado: la compañía {Empresa}, consulta {ConsultaId}; se guarda el marcador cuerpo_no_disponible.")]
+    private static partial void CuerpoNoFormateado(ILogger logger, Guid empresa, Guid consultaId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "RUNT: la compañía {Empresa} " + MarcaLogReuso + " {ConsultaId}; no se llama al RUNT.")]
     private static partial void Reutilizada(ILogger logger, Guid empresa, Guid consultaId);

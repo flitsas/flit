@@ -197,6 +197,7 @@ public static class Modulos
         var api = app.MapGroup(prefijo).RequireAuthorization();
         Sesion.SesionEndpoints.Map(api);
         Configuracion.ConfiguracionEndpoints.Map(api);
+        Configuracion.ContactosImpuestoEndpoints.Map(api);
         Backoffice.BackofficeEndpoints.Map(api);
         Catalogos.TiposTramiteEndpoints.Map(api);
         Diagnosticos.DiagnosticosEndpoints.Map(api);
@@ -207,6 +208,7 @@ public static class Modulos
         Derivacion.DerivacionEndpoints.Map(api);
         Dictamen.DictamenEndpoints.Map(api);
         Consultas.EndpointsReproceso.Map(api);
+        Consultas.EndpointsImpuesto.Map(api);
         Reportes.ReportesEndpoints.Map(api);
         Reportes.EvidenciasEndpoints.Map(api);
         Preferencias.PreferenciasEndpoints.Map(api);

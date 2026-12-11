@@ -28,13 +28,13 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
     {
         var copia = CopiaConfiguracion.De(null, concurrencia: 2);
 
-        copia.MaxRegistros.Should().Be(ConfiguracionPorDefecto.MaxRegistrosLoteContractual).And.Be(500);
+        copia.MaxRegistros.Should().BeNull("sin fila no hay tope: la compañía puede cargar cualquier cantidad");
         copia.DepartamentosHabilitados.Should().BeNull("null = todos los activos de /fuentes");
         copia.Concurrencia.Should().Be(2);
     }
 
     [Fact]
-    public void Los_valores_por_defecto_son_500_todos_los_departamentos_sin_operativo_ni_correos()
+    public void Los_valores_por_defecto_no_limitan_el_lote_y_no_traen_operativo_ni_correos()
     {
         var empresa = Guid.NewGuid();
         var ahora = new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero);
@@ -42,7 +42,7 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
         var fila = ConfiguracionPorDefecto.Nueva(empresa, ahora);
 
         fila.TenantId.Should().Be(empresa);
-        fila.MaxRegistrosLoteContractual.Should().Be(500);
+        fila.MaxRegistrosLoteContractual.Should().BeNull();
         fila.DepartamentosHabilitados.Should().BeNull();
         fila.MaxRegistrosLoteOperativo.Should().BeNull();
         fila.CorreosAviso.Should().BeEmpty();
@@ -120,20 +120,25 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
     }
 
     [Fact]
-    public void El_modelo_de_configuracion_no_tiene_ningun_parametro_de_contacto_del_propietario()
+    public void La_configuracion_ya_no_tiene_contacto_de_respaldo_ni_datos_del_propietario()
     {
+        string[] respaldo = ["DireccionRespaldo", "CorreoRespaldo", "TelefonoRespaldo"];
         Type[] tipos =
         [
             typeof(ConfiguracionEmpresa), typeof(CopiaConfiguracion), typeof(ConfiguracionDto), typeof(ConfiguracionContractualDto),
             typeof(ConfiguracionOperativaDto), typeof(ConfiguracionOperativaEntrada), typeof(ConfiguracionContractualEntrada),
         ];
-        string[] prohibidos = ["contact", "owner", "propietario", "telefono", "phone", "celular", "direccion", "address"];
+        string[] prohibidos = ["contact", "owner", "propietario", "phone", "celular", "address"];
 
-        var nombres = tipos.SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance)).Select(p => p.Name).ToList();
+        typeof(ConfiguracionEmpresa).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name)
+            .Should().NotContain(respaldo, "M5 (HU #14959 D1): el respaldo pasó a contactos_liquidacion por departamento");
+
+        var nombres = tipos.SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance)).Select(p => p.Name)
+            .Where(n => !respaldo.Contains(n, StringComparer.Ordinal)).ToList();
 
         nombres.Should().NotBeEmpty();
         nombres.Where(n => prohibidos.Any(p => n.Contains(p, StringComparison.OrdinalIgnoreCase)))
-            .Should().BeEmpty("CO-04 (DA-9a): la configuración no tiene parámetro de contacto del propietario");
+            .Should().BeEmpty("CO-04 (DA-9a): la configuración no pide el contacto del propietario");
     }
 
     [Fact]
@@ -164,6 +169,6 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
         var porDefecto = await servicio.CopiaAsync(sinFila, 2, ct);
 
         guardada.Should().BeEquivalentTo(new CopiaConfiguracion(250, ["25"], 2));
-        porDefecto.Should().BeEquivalentTo(new CopiaConfiguracion(500, null, 2), "AC-BE-79: el primer lote usa los valores sembrados");
+        porDefecto.Should().BeEquivalentTo(new CopiaConfiguracion(null, null, 2), "sin fila no hay tope de placas");
     }
 }

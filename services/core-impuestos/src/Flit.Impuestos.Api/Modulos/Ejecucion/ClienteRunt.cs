@@ -33,7 +33,14 @@ public sealed record DatosRunt(
 public abstract record ConsultaRunt
 {
     /// <summary>El RUNT registra el vehículo.</summary>
-    public sealed record Encontrado(DatosRunt Datos) : ConsultaRunt;
+    public sealed record Encontrado(DatosRunt Datos) : ConsultaRunt
+    {
+        /// <summary>JSON completo del vehículo que devolvió el RUNT. No se imprime.</summary>
+        public string? CuerpoCompleto { get; init; }
+
+        /// <summary>El RUNT respondió pero su JSON completo no se pudo formatear (C7): se guarda el marcador <c>cuerpo_no_disponible</c>.</summary>
+        public bool CuerpoNoFormateado { get; init; }
+    }
 
     /// <summary>El RUNT respondió y no registra el vehículo: definitivo.</summary>
     public sealed record NoEncontrado : ConsultaRunt;
@@ -72,7 +79,7 @@ internal sealed class ClienteRuntGrpc(RuntIntempoService.RuntIntempoServiceClien
                 new Metadata { { CabeceraEmpresa, empresa.ToString() } }, cancellationToken: ct).ConfigureAwait(false);
             return r.Resultado switch
             {
-                ResultadoRuntIntempo.Encontrado when r.Vehiculo is not null => new ConsultaRunt.Encontrado(Mapear(r.Vehiculo)),
+                ResultadoRuntIntempo.Encontrado when r.Vehiculo is not null => Encontrado(r.Vehiculo),
                 ResultadoRuntIntempo.NoEncontrado => new ConsultaRunt.NoEncontrado(),
                 _ => new ConsultaRunt.Transitorio($"RUNT respondió {r.Resultado} ({r.TipoError})"),
             };
@@ -132,6 +139,22 @@ internal sealed class ClienteRuntGrpc(RuntIntempoService.RuntIntempoServiceClien
             "D" or "CD" or "CARNE DIPLOMATICO" => "CD",
             _ => null,
         };
+    }
+
+    /// <summary>El vehículo mapeado con su JSON completo; si el formateo falla, sin cuerpo y con la marca de formateo fallido (C7).</summary>
+    private static ConsultaRunt.Encontrado Encontrado(VehiculoIntempo vehiculo)
+    {
+        string? cuerpo;
+        try
+        {
+            cuerpo = Google.Protobuf.JsonFormatter.Default.Format(vehiculo);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            cuerpo = null;
+        }
+
+        return new ConsultaRunt.Encontrado(Mapear(vehiculo)) { CuerpoCompleto = cuerpo, CuerpoNoFormateado = cuerpo is null };
     }
 
     private static string? Texto(string? valor) => string.IsNullOrWhiteSpace(valor) ? null : valor.Trim();

@@ -117,6 +117,9 @@ describe("detalle — textos de error, N/A y pesos", () => {
     );
     expect(textoMotivoNa("SIN_DOCUMENTO_LOCATARIO")).toMatch(/locatario/i);
     expect(textoMotivoNa(null)).toBe("Esta consulta no aplica a este vehículo.");
+    // Contrato 1.9.0 (HU #14959): regla del mismo día del impuesto.
+    expect(textoMotivoNa("YA_LIQUIDADA_HOY")).toBe("Ya consultado hoy: paz y salvo");
+    expect(textoMotivoNa("EN_CURSO_HOY")).toBe("Consulta de impuesto en curso hoy");
   });
 
   it("pesos sin decimales a partir de texto o número; vacío como guion", () => {

@@ -156,18 +156,24 @@ internal sealed class ConstructorSolicitudAvaluo : IConstructorSolicitud
 
 /// <summary>
 /// Impuesto departamental. Publica solo si la preparación tiene solicitud; si falta un dato, la lista queda vacía y
-/// <see cref="EjecutorCeldaImpuesto.SinConsultaAsync"/> cierra con el código de esa falta.
+/// <see cref="EjecutorCeldaImpuesto.SinConsultaAsync"/> cierra con el código de esa falta. HU #14959 (D5): completa el contacto del
+/// propietario con la configuración de la compañía en core-impuestos (<see cref="IClienteContactosImpuesto"/>) y deja en la celda
+/// (seguida por el contexto, la guarda quien publica) de dónde salió cada campo (<see cref="CeldaConsulta.ContactoImpuesto"/>).
 /// </summary>
-internal sealed class ConstructorSolicitudImpuesto(IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas) : IConstructorSolicitud
+internal sealed class ConstructorSolicitudImpuesto(
+    IProtectorDocumentoPersona documentos, IProtectorRespuestaFuente respuestas, Configuracion.IClienteContactosImpuesto contactos) : IConstructorSolicitud
 {
     public Fuente Fuente => Fuente.ImpuestoDepartamental;
 
     public async Task<IReadOnlyList<SolicitudConsulta>> ConstruirAsync(DiagnosticoDb db, CeldaConsulta celda, CancellationToken ct)
     {
-        var preparada = await PreparacionSolicitudImpuesto.PrepararAsync(db, celda, documentos, respuestas, ct).ConfigureAwait(false);
-        return preparada.Solicitud is { } solicitud
-            ? [new SolicitudConsulta(FuentesBus.Impuesto, RpcConsultas.Impuesto, solicitud)]
-            : [];
+        ArgumentNullException.ThrowIfNull(celda);
+        var preparada = await PreparacionSolicitudImpuesto.PrepararAsync(db, celda, documentos, respuestas, contactos, ct).ConfigureAwait(false);
+        if (preparada.Solicitud is not { } solicitud)
+            return [];
+        if (preparada.Contacto is { } contacto)
+            celda.ContactoImpuesto = contacto.Json();
+        return [new SolicitudConsulta(FuentesBus.Impuesto, RpcConsultas.Impuesto, solicitud)];
     }
 }
 

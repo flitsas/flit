@@ -7,7 +7,7 @@ import { bloqueoCreacion } from "@/lib/liquidaciones/estados";
 import { PERMISOS, tienePermiso } from "@/lib/sesion";
 
 /**
- * /liquidaciones (plan §6.1, spec-visual §3.2): grid mixto de liquidaciones por placa y masivas con las tarjetas de
+ * /liquidaciones (plan §6.1, spec-visual §3.2; C2): TODAS y POR PLACA por placa, MASIVAS por lote, con las tarjetas de
  * creación. El Super Admin trabaja sobre la compañía de ?empresa (el backend 1.1.0 la exige en GET /liquidaciones):
  * sin ella, el grid le pide elegir una y no consulta. No hay vista global: siempre se lee una sola compañía.
  */
@@ -22,6 +22,7 @@ export default function PaginaLiquidaciones() {
         puedeCrear={tienePermiso(sesion, PERMISOS.liquidacionesCrear)}
         bloqueo={bloqueoCreacion(sesion)}
         esSuperAdmin={esSuperAdmin}
+        puedeLiquidar={tienePermiso(sesion, PERMISOS.liquidacionesCrear)}
       />
     </>
   );
