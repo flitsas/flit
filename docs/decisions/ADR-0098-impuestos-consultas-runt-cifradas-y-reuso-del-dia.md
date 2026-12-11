@@ -165,6 +165,32 @@ Endurecimientos opcionales, que no bloquean: FK compuesto `(tenant_id, consulta_
   - sin variables nuevas;
   - la imagen debe traer los datos de zona horaria (`tzdata`/ICU) para resolver `America/Bogota`, o el servicio usa el desfase fijo −05:00 (Colombia no tiene horario de verano).
 
+## Enmienda 1 (2026-12-11): visualización del RUNT completo y atributos de flota (HU #14959, T1)
+
+**Status de la enmienda**: Propuesto. La aceptación es exclusiva del Líder Técnico humano. Mientras siga en Propuesto, C8 (visor) y E4 (proyección de atributos) no pasan de DEV.
+**Origen**: plan `docs/impuestos/plan-correccion-flota-2026-12-10.md` §3e (C7, C8), §E4 y decisión D14 (`docs/impuestos/decisiones-flota.md`).
+
+Esta enmienda define «la HU» que pedía el texto de DA-7 de arriba («Nunca se muestran … mientras una HU no lo defina») para dos usos, y deja todo lo demás igual.
+
+### E1-a. Quién ve el RUNT completo y qué ve (C7, C8, D14=a)
+
+- **Quién:** quien ya ve al propietario en el detalle del ítem, es decir, el permiso `impuestos.liquidaciones.ver` de su compañía (y el Super Admin en la vista entre compañías, que ya se audita aparte). **Sin permiso nuevo.**
+- **Qué:** el JSON del vehículo guardado en `consultas_runt` (campo `Cuerpo` de `DatosRuntGuardados`), por secciones: información general, datos técnicos, SOAT, RTM, propietarios, gravámenes y limitaciones (`GET …/liquidaciones/{id}/items/{itemId}/runt`, esquema `RuntCompleto` de `impuestos.v1.yaml`).
+- **Qué no:** sin descarga ni exportación, ni en reportes ni en exportes Excel/PDF. La dirección, el correo y los teléfonos del propietario siguen fuera de cualquier otro DTO, reporte y log.
+- **Auditoría:** cada lectura deja una fila en `impuestos.auditoria_lectura_backoffice` (quién por su `sub`, cuándo y el recurso `runt_completo:{itemId}`) **antes** de leer: si no se puede auditar, no se lee.
+- **Sin cuerpo:** si el formateo del RUNT falló, se guarda el marcador `cuerpo_no_disponible` y el evento `runt_cuerpo_no_formateado` (solo ids); la API responde `disponible=false`.
+
+### E1-b. Atributos no personales de flota (E4)
+
+- Se proyectan a `placas_compania` solo atributos **del vehículo**, nunca del propietario: clase, servicio, tipo de energía (combustible), año del modelo, fecha de matrícula y último avalúo informado por el portal.
+- Un dato ausente queda null o conserva el anterior; nunca 0.
+- La proyección desde el RUNT corre detrás de una bandera de configuración, apagada en QA y PDN mientras G-12 no se resuelva.
+
+### E1-c. Lo que no cambia
+
+- G-12 (retención y finalidad) sigue bloqueando QA y PDN para `consultas_runt`, y con ella C8 y la proyección E4.
+- DA-7=b sigue vigente para todo lo no dicho aquí.
+
 ## ADRs relacionados
 
 - `ADR-0093-impuestos-integracion-directa-api-liquidacion.md`: DA-7=b, que esta decisión enmienda.

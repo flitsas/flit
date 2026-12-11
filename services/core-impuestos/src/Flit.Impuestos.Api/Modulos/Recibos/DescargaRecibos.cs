@@ -80,7 +80,7 @@ public sealed partial class DescargaRecibos(
     {
         await using var db = almacen.ContextoDe(empresa);
         var item = await db.Set<LiquidacionItem>().AsNoTracking().Where(i => i.Id == itemId)
-            .Select(i => new { i.Estado, i.ResultadoCifrado }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
+            .Select(i => new { i.Estado, i.ResultadoCifrado, i.NumeroIntento }).SingleOrDefaultAsync(ct).ConfigureAwait(false);
         if (item is null)
         {
             SinItem(log, itemId);
@@ -90,7 +90,7 @@ public sealed partial class DescargaRecibos(
         IReadOnlyList<ArchivoDeclarado>? declarados = item.ResultadoCifrado is { } cifrado
             ? item.Estado == EstadoItem.Exitoso ? Declarados(proteccion.DesprotegerResultado(cifrado)) : []
             : null;
-        var recibos = await SincronizarAsync(db, empresa, itemId, declarados, ct).ConfigureAwait(false);
+        var recibos = await SincronizarAsync(db, empresa, itemId, item.NumeroIntento, declarados, ct).ConfigureAwait(false);
         var pendientes = recibos.Where(r => r.Estado == EstadoRecibo.Pendiente).OrderBy(r => r.Id).ToList();
         if (pendientes.Count == 0)
             return ResultadoDescarga.Nada;
@@ -176,11 +176,13 @@ public sealed partial class DescargaRecibos(
     /// Deja en la base un recibo por archivo declarado (los nuevos <c>PENDIENTE</c>; tipo y vigencias al día) y retira los que ya no
     /// están declarados. Sin resultado (<paramref name="declarados"/> null) no toca nada. Devuelve los recibos del ítem con seguimiento.
     /// </summary>
-    private static async Task<List<Recibo>> SincronizarAsync(ImpuestosDb db, Guid empresa, Guid itemId, IReadOnlyList<ArchivoDeclarado>? declarados, CancellationToken ct)
+    private static async Task<List<Recibo>> SincronizarAsync(
+        ImpuestosDb db, Guid empresa, Guid itemId, int intento, IReadOnlyList<ArchivoDeclarado>? declarados, CancellationToken ct)
     {
         for (var vuelta = 0; ; vuelta++)
         {
-            var recibos = await db.Set<Recibo>().Where(r => r.ItemId == itemId).ToListAsync(ct).ConfigureAwait(false);
+            // C.0: solo los recibos del intento en curso; los de intentos cerrados se conservan.
+            var recibos = await db.Set<Recibo>().Where(r => r.ItemId == itemId && r.IntentoNumero == intento).ToListAsync(ct).ConfigureAwait(false);
             if (declarados is null)
                 return recibos;
 
@@ -195,7 +197,7 @@ public sealed partial class DescargaRecibos(
                     continue;
                 }
 
-                var nuevo = new Recibo { ItemId = itemId, TenantId = empresa, FileIdApi = d.FileId, Tipo = d.Tipo, Periodos = [.. d.Periodos] };
+                var nuevo = new Recibo { ItemId = itemId, TenantId = empresa, IntentoNumero = intento, FileIdApi = d.FileId, Tipo = d.Tipo, Periodos = [.. d.Periodos] };
                 db.Add(nuevo);
                 recibos.Add(nuevo);
             }

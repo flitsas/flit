@@ -36,39 +36,33 @@ function render_(props: Partial<Parameters<typeof GridLiquidaciones>[0]> = {}) {
 beforeEach(() => {
   push.mockReset();
   replace.mockReset();
-  busqueda = new URLSearchParams();
+  // C2: TODAS y POR PLACA son vistas por placa (TablaPlacas.test.tsx); el grid de liquidaciones es la pestaña MASIVAS.
+  busqueda = new URLSearchParams("tipo=MASIVA");
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("GridLiquidaciones — grid mixto (F3-CF6) y aislamiento (F2a-CF9/CF10)", () => {
-  it("«Todas» por defecto: individuales y masivas juntas con la columna Tipo y el chip de cada una", async () => {
-    const fetchMock = fetchPorRuta([[/^GET \/api\/v1\/impuestos\/liquidaciones\?/, () => Response.json(pagina([MASIVA, INDIVIDUAL]))]]);
+  it("C2: «Todas» por defecto ya no lista liquidaciones: pide las placas (una fila por placa)", async () => {
+    busqueda = new URLSearchParams();
+    const fetchMock = fetchPorRuta([[/^GET \/api\/v1\/impuestos\/liquidaciones\/placas/, () => Response.json({ items: [], total: 0, page: 1, pageSize: 20 })]]);
     vi.stubGlobal("fetch", fetchMock);
 
     render_();
 
-    const tabla = await screen.findByRole("table", { name: "Liquidaciones" });
+    expect(await screen.findByText("Aún no hay placas liquidadas")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Todas" })).toHaveAttribute("aria-selected", "true");
-    expect(within(tabla).getByRole("columnheader", { name: "Tipo" })).toBeInTheDocument();
-    const filas = within(tabla).getAllByRole("row").slice(1);
-    expect(filas).toHaveLength(2);
-    expect(within(filas[0]).getByText("Masiva")).toBeInTheDocument();
-    expect(within(filas[0]).getByText("En proceso")).toBeInTheDocument();
-    expect(within(filas[0]).getByText("3/10")).toBeInTheDocument();
-    expect(within(filas[1]).getByText("Individual")).toBeInTheDocument();
-    // La individual muestra el resultado de su única placa.
-    expect(within(filas[1]).getByText("Con deuda")).toBeInTheDocument();
-    // Los chips de la tabla no son regiones vivas.
-    expect(within(tabla).queryAllByRole("status")).toHaveLength(0);
-    const url = new URL(String(fetchMock.mock.calls[0][0]), "http://app");
-    expect(url.searchParams.has("tipo")).toBe(false);
+    expect(fetchMock.mock.calls.every(([u]) => new URL(String(u), "http://app").pathname.endsWith("/liquidaciones/placas"))).toBe(true);
   });
 
   it("«Masivas» pide tipo=MASIVA, quita la columna Tipo y lo guarda en la URL", async () => {
-    const fetchMock = fetchPorRuta([[/^GET \/api\/v1\/impuestos\/liquidaciones\?/, () => Response.json(pagina([MASIVA]))]]);
+    busqueda = new URLSearchParams();
+    const fetchMock = fetchPorRuta([
+      [/^GET \/api\/v1\/impuestos\/liquidaciones\/placas/, () => Response.json({ items: [], total: 0, page: 1, pageSize: 20 })],
+      [/^GET \/api\/v1\/impuestos\/liquidaciones\?/, () => Response.json(pagina([MASIVA]))],
+    ]);
     vi.stubGlobal("fetch", fetchMock);
     render_();
-    await screen.findByRole("table", { name: "Liquidaciones" });
+    await screen.findByText("Aún no hay placas liquidadas");
 
     fireEvent.click(screen.getByRole("tab", { name: "Masivas" }));
 
@@ -81,20 +75,21 @@ describe("GridLiquidaciones — grid mixto (F3-CF6) y aislamiento (F2a-CF9/CF10)
     expect(within(tabla).queryByRole("columnheader", { name: "Tipo" })).toBeNull();
   });
 
-  it("«Por placa» filtra tipo=INDIVIDUAL desde la URL", async () => {
+  it("C2: «Por placa» desde la URL pide las placas express", async () => {
     busqueda = new URLSearchParams("tipo=INDIVIDUAL");
-    const fetchMock = fetchPorRuta([[/^GET \/api\/v1\/impuestos\/liquidaciones\?/, () => Response.json(pagina([INDIVIDUAL]))]]);
+    const fetchMock = fetchPorRuta([[/^GET \/api\/v1\/impuestos\/liquidaciones\/placas/, () => Response.json({ items: [], total: 0, page: 1, pageSize: 20 })]]);
     vi.stubGlobal("fetch", fetchMock);
 
     render_();
 
     expect(await screen.findByRole("tab", { name: "Por placa" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const url = new URL(String(fetchMock.mock.calls[0][0]), "http://app");
-    expect(url.searchParams.get("tipo")).toBe("INDIVIDUAL");
+    expect(url.searchParams.get("origen")).toBe("express");
   });
 
   it("propaga la compañía elegida (?empresa=) a la API y a los enlaces; sin columna Compañía (no hay vista global)", async () => {
-    busqueda = new URLSearchParams("empresa=e-9");
+    busqueda = new URLSearchParams("tipo=MASIVA&empresa=e-9");
     const fetchMock = fetchPorRuta([[/^GET \/api\/v1\/impuestos\/liquidaciones\?/, () => Response.json(pagina([MASIVA]))]]);
     vi.stubGlobal("fetch", fetchMock);
 
@@ -141,11 +136,11 @@ describe("GridLiquidaciones — cuatro estados", () => {
     expect(screen.getByText("Liquida una placa o sube un archivo para empezar.")).toBeInTheDocument();
     unmount();
 
-    busqueda = new URLSearchParams("placa=XYZ");
+    busqueda = new URLSearchParams("tipo=MASIVA&placa=XYZ");
     render_();
     expect(await screen.findByText("Ninguna liquidación coincide con los filtros")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Limpiar filtros" })[0]);
-    expect(replace).toHaveBeenCalledWith("/liquidaciones", { scroll: false });
+    expect(replace).toHaveBeenCalledWith("/liquidaciones?tipo=MASIVA", { scroll: false });
   });
 
   it("error: texto fijo y Reintentar vuelve a pedir", async () => {
@@ -252,7 +247,7 @@ describe("GridLiquidaciones — contrato 1.1.0 (delta 4: itemId y estadoItem de 
   });
 
   it("la individual enlaza directo al detalle de su placa y muestra el chip de estadoItem; la masiva sigue con el lote", async () => {
-    busqueda = new URLSearchParams("empresa=e-9");
+    busqueda = new URLSearchParams("tipo=MASIVA&empresa=e-9");
     vi.stubGlobal("fetch", fetchPorRuta([[/^GET \/api\/v1\/impuestos\/liquidaciones\?/, () => Response.json(pagina([MASIVA, INDIVIDUAL_110]))]]));
 
     render_({ esSuperAdmin: true });
@@ -351,7 +346,7 @@ describe("GridLiquidaciones — Super Admin y ?empresa (delta 2)", () => {
     [400, "EMPRESA_REQUERIDA", "Elige una compañía."],
     [404, "EMPRESA_NO_ENCONTRADA", "La compañía no existe o no tiene Impuestos."],
   ])("un %i %s del grid se pinta en línea con el literal del contrato, sin ir a la 403", async (status, code, literal) => {
-    busqueda = new URLSearchParams("empresa=e-9&desde=2026-12-01&hasta=2026-01-01");
+    busqueda = new URLSearchParams("tipo=MASIVA&empresa=e-9&desde=2026-12-01&hasta=2026-01-01");
     vi.stubGlobal("fetch", fetchPorRuta([[/liquidaciones\?/, () => errorRegla(status, code, "detalle interno")]]));
     render_({ esSuperAdmin: true });
     expect(await screen.findByText("No se pudieron cargar las liquidaciones")).toBeInTheDocument();

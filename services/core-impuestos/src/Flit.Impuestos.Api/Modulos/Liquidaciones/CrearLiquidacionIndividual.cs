@@ -46,7 +46,8 @@ public sealed partial class CrearLiquidacionIndividual(
     /// mismo ítem (<see cref="RelanzamientoItem"/>).
     /// </summary>
     public async Task<LiquidacionConItemsDto> CrearAsync(
-        Guid empresa, string? placaEntrada, Guid actor, ReferenciaDto empresaRef, CancellationToken ct, string? actorNombre = null)
+        Guid empresa, string? placaEntrada, Guid actor, ReferenciaDto empresaRef, CancellationToken ct, string? actorNombre = null,
+        Disparo disparo = Disparo.Express)
     {
         var placa = NormalizarPlaca(placaEntrada);
         Guid loteId;
@@ -77,7 +78,7 @@ public sealed partial class CrearLiquidacionIndividual(
                 RegistrarNombreCreador(lote, actorNombre);
                 db.Add(lote);
                 var items = await ServicioHistorialPlaca.MaterializarAsync(
-                    db, empresa, lote.Id, [(null, placa)], manual: true, ahora, ct).ConfigureAwait(false);
+                    db, empresa, lote.Id, [(null, placa)], manual: true, ahora, ct, disparo, lote.CreadaPorNombre).ConfigureAwait(false);
                 ServicioHistorialPlaca.AplicarContadoresDeAlta(lote, items, ahora);
                 await despachador.LiberarAsync(empresa, ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);

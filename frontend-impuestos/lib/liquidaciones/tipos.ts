@@ -23,8 +23,8 @@ export type EstadoItem =
   | "NO_APLICA"
   | "OMITIDA";
 
-export type ResultadoStatus = "con_deuda" | "paz_y_salvo" | "error" | null;
-export type ClaseError = "CORREGIR_DATOS" | "DEPENDE" | "REINTENTABLE" | null;
+export type ResultadoStatus = "con_deuda" | "paz_y_salvo" | "sin_obligacion" | "error" | null;
+export type ClaseError = "CORREGIR_DATOS" | "DEPENDE" | "REINTENTABLE" | "GESTION_DIRECTA" | "OPERACION" | null;
 export type EstadoRecibo = "PENDIENTE" | "GUARDADO" | "SIN_ARCHIVO" | "PENDIENTE_REINTENTO_MANUAL";
 export type MotivoRecibo = "SIN_FILE_ID" | "FILE_MISSING" | "NOT_FOUND" | "STORAGE_UNAVAILABLE" | null;
 export type TipoRecibo = "VIGENCIA" | "CONSOLIDADO" | "PAZ_Y_SALVO";
@@ -99,7 +99,10 @@ export interface Secretaria {
 export interface Item {
   id: string;
   liquidacionId: string;
-  capaFallo?: "RUNT" | "IMPUESTO" | null;
+  /** Capa de la falla (1.4.0). `capaFallo` es su alias deprecado y no se lee. */
+  capa?: "RUNT" | "IMPUESTO" | null;
+  /** Texto amigable del código (1.4.0); el detail técnico nunca viaja. */
+  mensajeAmigable?: string | null;
   origenDireccion?: string | null;
   origenCorreo?: string | null;
   origenTelefono?: string | null;

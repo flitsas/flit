@@ -40,6 +40,7 @@ import {
 import { ChipEstado } from "@/components/liquidaciones/ChipEstado";
 import { EligeCompania } from "@/components/liquidaciones/EligeCompania";
 import { FormularioPlaca } from "@/components/liquidaciones/FormularioPlaca";
+import { TablaPlacas } from "@/components/liquidaciones/TablaPlacas";
 import { ApiError } from "@/lib/api";
 import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { ERRORES_EMPRESA, esErrorDeEmpresa, mensajeErrorFijo } from "@/lib/errores";
@@ -96,6 +97,8 @@ export interface GridLiquidacionesProps {
    * se pide nada: «Elige una compañía.» en la tabla y las acciones de creación deshabilitadas con ese motivo.
    */
   esSuperAdmin?: boolean;
+  /** impuestos.liquidaciones.crear: «Liquidar ahora» y «Reprocesar selección» en TODAS y POR PLACA (B5, B7). */
+  puedeLiquidar?: boolean;
 }
 
 /**
@@ -104,7 +107,7 @@ export interface GridLiquidacionesProps {
  * y la tabla paginada. Cuatro estados: cargando (las tarjetas siguen usables), error con Reintentar, vacío sin datos y
  * vacío por filtro, y lleno. La compañía elegida por el Super Admin (?empresa=) viaja a la API y a cada enlace.
  */
-export function GridLiquidaciones({ puedeCrear, bloqueo: bloqueoSesion, esSuperAdmin = false }: GridLiquidacionesProps) {
+export function GridLiquidaciones({ puedeCrear, bloqueo: bloqueoSesion, esSuperAdmin = false, puedeLiquidar = false }: GridLiquidacionesProps) {
   const router = useRouter();
   const params = useSearchParams();
   const { empresa } = useEmpresaSeleccionada();
@@ -131,8 +134,10 @@ export function GridLiquidaciones({ puedeCrear, bloqueo: bloqueoSesion, esSuperA
     }
   }
 
+  // C2 (D4, D9): TODAS y POR PLACA son vistas por placa (TablaPlacas); solo MASIVAS lista liquidaciones.
+  const soloLotes = filtros.tipo === "MASIVA";
   useEffect(() => {
-    if (faltaEmpresa) return;
+    if (faltaEmpresa || !soloLotes) return;
     const control = new AbortController();
     listarLiquidaciones(filtros, { empresa, signal: control.signal }).then(
       (pagina) => {
@@ -147,7 +152,7 @@ export function GridLiquidaciones({ puedeCrear, bloqueo: bloqueoSesion, esSuperA
       },
     );
     return () => control.abort();
-  }, [filtros, empresa, intento, faltaEmpresa]);
+  }, [filtros, empresa, intento, faltaEmpresa, soloLotes]);
 
   useEffect(() => {
     if (acceso) router.replace(`/403?code=${encodeURIComponent(acceso)}`);
@@ -312,6 +317,8 @@ export function GridLiquidaciones({ puedeCrear, bloqueo: bloqueoSesion, esSuperA
   }
 
   const activa = pestanaDe(filtros.tipo);
+  const porPlaca = (origen: "todas" | "express") =>
+    faltaEmpresa ? <EligeCompania nivelTitulo={3} enTarjeta={false} /> : <TablaPlacas key={origen} origen={origen} empresa={empresa} puedeLiquidar={puedeLiquidar} />;
   const listado = (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end gap-3">
@@ -441,9 +448,9 @@ export function GridLiquidaciones({ puedeCrear, bloqueo: bloqueoSesion, esSuperA
         active={activa}
         onChange={(p) => aplicar({ tipo: TIPO_DE_PESTANA[p] })}
         tabs={[
-          { id: "todas", label: "Todas", content: activa === "todas" ? listado : null },
+          { id: "todas", label: "Todas", content: activa === "todas" ? porPlaca("todas") : null },
           { id: "masivas", label: "Masivas", content: activa === "masivas" ? listado : null },
-          { id: "placa", label: "Por placa", content: activa === "placa" ? listado : null },
+          { id: "placa", label: "Por placa", content: activa === "placa" ? porPlaca("express") : null },
         ]}
       />
     </div>

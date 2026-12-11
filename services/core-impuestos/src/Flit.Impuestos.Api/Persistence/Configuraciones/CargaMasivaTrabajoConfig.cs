@@ -22,7 +22,26 @@ public sealed class CargaMasivaTrabajo : IEntidadDeEmpresa
 
     public string NombreArchivo { get; set; } = string.Empty;
 
-    public byte[] Contenido { get; set; } = [];
+    /// <summary>Solo trabajos anteriores a M1: el archivo va al almacén (<see cref="ReferenciaArchivo"/>) y esta columna queda null.</summary>
+    public byte[]? Contenido { get; set; }
+
+    /// <summary>Referencia del archivo en el almacén de archivos (A3); null cuando ya se borró.</summary>
+    public string? ReferenciaArchivo { get; set; }
+
+    /// <summary>Número de la última fila del archivo ya guardada como ítem (A2): la reanudación sigue desde la siguiente.</summary>
+    public int UltimaFila { get; set; }
+
+    /// <summary>Cuándo lo reclamó el procesador; un PROCESANDO reclamado hace más de 5 min se vuelve a reclamar.</summary>
+    public DateTimeOffset? ReclamadaEn { get; set; }
+
+    /// <summary>Veces que se reclamó.</summary>
+    public int Intentos { get; set; }
+
+    /// <summary>Código de error (mapa de <c>x-flit-literales.errores</c>); nunca el nombre de una excepción.</summary>
+    public string? CodigoError { get; set; }
+
+    /// <summary>Cuándo quedó LISTA o ERROR (el archivo de un ERROR se borra 7 días después).</summary>
+    public DateTimeOffset? TerminadaEn { get; set; }
 
     public int Procesadas { get; set; }
 
@@ -49,6 +68,10 @@ internal sealed class CargaMasivaTrabajoConfig : IEntityTypeConfiguration<CargaM
         builder.Property(x => x.Estado).HasMaxLength(16);
         builder.Property(x => x.NombreArchivo).HasMaxLength(200);
         builder.Property(x => x.Mensaje).HasMaxLength(500);
+        builder.Property(x => x.ReferenciaArchivo).HasMaxLength(64);
+        builder.Property(x => x.CodigoError).HasMaxLength(40);
+        builder.Property(x => x.UltimaFila).HasDefaultValue(0);
+        builder.Property(x => x.Intentos).HasDefaultValue(0);
         builder.HasIndex(x => x.Estado).HasDatabaseName("ix_cargas_masivas_estado");
         builder.HasOne<Liquidacion>().WithMany().HasForeignKey(x => x.LiquidacionId)
             .HasConstraintName("fk_cargas_masivas_liquidaciones").OnDelete(DeleteBehavior.Restrict);

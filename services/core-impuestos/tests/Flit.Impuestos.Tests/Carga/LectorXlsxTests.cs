@@ -145,7 +145,7 @@ public sealed class LectorXlsxTests
     public void B1_el_tope_de_filas_leidas_cubre_un_archivo_de_decenas_de_miles_de_placas(string nombre)
     {
         _ = nombre;
-        AnalizadorCarga.MaximoFilasLeidas.Should().BeGreaterThanOrEqualTo(40_000);
+        AnalizadorCarga.MaximoFilasLeidas.Should().BeGreaterThanOrEqualTo(150_000);
         AnalizadorCarga.MaximoPlacas.Should().BeGreaterThan(35_000);
     }
 
@@ -172,7 +172,7 @@ public sealed class LectorXlsxTests
         libro.Length.Should().BeLessThan(AnalizadorCarga.MaximoBytes);
         var accion = () => AnalizadorCarga.Analizar(new ArchivoCarga("placas.xlsx", libro));
 
-        accion.Should().Throw<ReglaException>().Which.Codigo.Should().Be(ErroresCarga.FormatoNoSoportado);
+        accion.Should().Throw<ReglaException>().Which.Codigo.Should().Be(ErroresCarga.FilasSuperanTope);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class LectorXlsxTests
 
         var accion = () => AnalizadorCarga.Analizar(new ArchivoCarga("placas.csv", M.Csv([.. lineas])));
 
-        accion.Should().Throw<ReglaException>().Which.Codigo.Should().Be(ErroresCarga.FormatoNoSoportado);
+        accion.Should().Throw<ReglaException>().Which.Codigo.Should().Be(ErroresCarga.FilasSuperanTope);
     }
 
     /// <summary>Fila de una sola columna.</summary>

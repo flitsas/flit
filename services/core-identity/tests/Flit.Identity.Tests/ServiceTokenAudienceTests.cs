@@ -37,6 +37,8 @@ public sealed class ServiceTokenAudienceTests
     [InlineData("platform.aprovisionamiento.reportar", "plataforma")]
     [InlineData("platform.usuarios.impuestos", "tramites")]
     [InlineData("platform.usuarios.impuestos.conteos", "tramites")]
+    // HU #14959 (D4, D5 y D8): ImpuestosService de core-impuestos (contactos de liquidación); lo usa svc-diagnostico.
+    [InlineData("platform.impuestos", "impuestos")]
     public void CadaScopeVaASuServicio(string scope, string audiencia) =>
         OidcDefaults.AudiencesForServiceScopes([scope]).Should().Equal(audiencia);
 
@@ -52,7 +54,24 @@ public sealed class ServiceTokenAudienceTests
     [Fact]
     public void LosScopesRegistradosSonExactamenteLosDelMapa() =>
         OidcDefaults.ServiceScopes.Should().BeEquivalentTo(
-            ["platform.manifest", "platform.me.read", "platform.identidad.read", "platform.identidad.empresas", "platform.identidad.credenciales.impuesto", "platform.consultas", "platform.consultas.admin", "platform.notificaciones.send", "platform.notificaciones.admin", "platform.tramites.ict", "platform.tramites.catalogos", "platform.tramites.persona_natural", "platform.tramites.derivacion", "platform.usuarios.diagnostico", "platform.usuarios.diagnostico.conteos", "platform.ia.diagnostico", "platform.personanatural.leer", "platform.personanatural.caja", "platform.identidad.empresas.alta", "platform.identidad.credenciales.impuesto.copia", "platform.identidad.credenciales.impuesto.actualizar", "platform.aprovisionamiento.reportar", "platform.usuarios.impuestos", "platform.usuarios.impuestos.conteos", "platform.identidad.credenciales.impuesto.webhook", "platform.comparendos.metricas", "platform.comparendos.admin"]);
+            ["platform.manifest", "platform.me.read", "platform.identidad.read", "platform.identidad.empresas", "platform.identidad.credenciales.impuesto", "platform.consultas", "platform.consultas.admin", "platform.notificaciones.send", "platform.notificaciones.admin", "platform.tramites.ict", "platform.tramites.catalogos", "platform.tramites.persona_natural", "platform.tramites.derivacion", "platform.usuarios.diagnostico", "platform.usuarios.diagnostico.conteos", "platform.ia.diagnostico", "platform.personanatural.leer", "platform.personanatural.caja", "platform.identidad.empresas.alta", "platform.identidad.credenciales.impuesto.copia", "platform.identidad.credenciales.impuesto.actualizar", "platform.aprovisionamiento.reportar", "platform.usuarios.impuestos", "platform.usuarios.impuestos.conteos", "platform.identidad.credenciales.impuesto.webhook", "platform.comparendos.metricas", "platform.comparendos.admin", "platform.impuestos"]);
+
+    /// <summary>
+    /// HU #14959 (D5 y D8): svc-diagnostico pide el token de platform.impuestos para leer y administrar en core-impuestos los
+    /// contactos de liquidación de la compañía. Lo lee del appsettings.json de Flit.Api, el mismo que usa core-identity.
+    /// </summary>
+    [Fact]
+    public void SvcDiagnostico_TieneElScopeDeImpuestos()
+    {
+        var archivo = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(archivo));
+        var svc = json.RootElement.GetProperty("Suite").GetProperty("Oidc").GetProperty("ServiceClients").GetProperty("svc-diagnostico");
+
+        var scopes = svc.GetProperty("Scopes").EnumerateArray().Select(s => s.GetString()).ToList();
+        scopes.Should().Contain("platform.impuestos");
+        scopes.Should().OnlyContain(s => OidcDefaults.ServiceScopes.Contains(s!), "todo scope del cliente debe existir en el mapa de audiencias");
+        OidcDefaults.AudiencesForServiceScopes(["platform.impuestos"]).Should().Equal(["impuestos"], "RequireServiceToken de core-impuestos exige aud=impuestos");
+    }
 
     /// <summary>
     /// HU #14694 (plan §5.3): el cliente de servicio svc-impuestos de core-api tiene exactamente sus scopes. Lo lee del

@@ -11,9 +11,6 @@ namespace Flit.Impuestos.Api.Modulos.Ejecucion;
 /// departamento y ciudad de la secretaría. La dirección, el correo y el teléfono no van al ítem: solo quedan cifrados en la consulta
 /// del RUNT que el ítem enlaza (<c>impuestos.consultas_runt</c>, ADR-0098). <see cref="ToString"/> no imprime datos.
 /// </summary>
-/// <summary>Dirección, correo y teléfono de la compañía. Solo llenan lo que el RUNT no trajo.</summary>
-public sealed record ContactoRespaldo(string? Direccion, string? Correo, string? Telefono);
-
 public sealed record DatosItem(
     string? DocumentoTipo, string? DocumentoNumero, string? NombrePropietario, string? DepartamentoCodigo, string? DepartamentoNombre, string? Ciudad)
 {
@@ -23,12 +20,17 @@ public sealed record DatosItem(
     /// <summary>Nombre de la secretaría (el organismo del RUNT, el mismo que va como <c>secretaryName</c>); null si el RUNT no lo trae.</summary>
     public string? SecretariaNombre { get; init; }
 
-    /// <summary>RUNT o RESPALDO, si ese dato se envió.</summary>
+    /// <summary>RUNT o CONFIGURACION (contacto de liquidación, D3), si ese dato se envió; null = ninguno.</summary>
     public string? OrigenDireccion { get; init; }
 
     public string? OrigenCorreo { get; init; }
 
     public string? OrigenTelefono { get; init; }
+
+    /// <summary>Contacto de liquidación que completó al menos un campo (D3); null si todo vino del RUNT o no hubo dato.</summary>
+    public Guid? ContactoId { get; init; }
+
+    public string? ContactoNombre { get; init; }
 
     public override string ToString() => $"DatosItem {{ Departamento = {DepartamentoCodigo}, [REDACTADO: PII] }}";
 }
@@ -76,6 +78,12 @@ public static class ConstructorSolicitud
     /// <summary>Cundinamarca: sin correo y teléfono el portal no genera la factura (guía §4).</summary>
     public const string DepartamentoContacto = "25";
 
+    public const string OrigenRunt = "RUNT";
+    public const string OrigenConfiguracion = "CONFIGURACION";
+
+    private static string? Origen(string? delRunt, string? efectivo) =>
+        Texto(delRunt) is not null ? OrigenRunt : efectivo is not null ? OrigenConfiguracion : null;
+
     public const string CampoDocumentoTipo = "documentType";
     public const string CampoDocumentoNumero = "documentNumber";
     public const string CampoSecretaria = "secretaryDepartmentCode";
@@ -86,7 +94,7 @@ public static class ConstructorSolicitud
 
     public static Construccion Construir(
         string placa, DatosRunt runt, SecretariaHomologada? secretaria, CopiaConfiguracion copia, IReadOnlyList<FuenteApi> fuentes, string? callbackUrl,
-        ContactoRespaldo? respaldo = null)
+        Contactos.ContactoAplicable? contacto = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(placa);
         ArgumentNullException.ThrowIfNull(runt);
@@ -97,17 +105,24 @@ public static class ConstructorSolicitud
         var numero = tipo is null ? null : NumeroDocumento(tipo, runt.NumeroDocumento);
         var fuente = secretaria is null ? null : fuentes.FirstOrDefault(f => f.DepartamentoCodigo == secretaria.DepartamentoCodigo);
         var organismo = Texto(runt.OrganismoNombre);
-        var correo = Texto(runt.Correo) ?? Texto(respaldo?.Correo);
-        var telefono = Texto(runt.Telefono) ?? Texto(respaldo?.Telefono);
-        var direccion = Texto(runt.Direccion) ?? Texto(respaldo?.Direccion);
+        // D7=b: el contacto configurado solo completa lo que el RUNT no trae.
+        var correo = Texto(runt.Correo) ?? Texto(contacto?.Correo);
+        var telefono = Texto(runt.Telefono) ?? Texto(contacto?.Telefono);
+        var direccion = Texto(runt.Direccion) ?? Texto(contacto?.Direccion);
+        var origenDireccion = Origen(runt.Direccion, direccion);
+        var origenCorreo = Origen(runt.Correo, correo);
+        var origenTelefono = Origen(runt.Telefono, telefono);
+        var usaContacto = contacto is not null && (origenDireccion == OrigenConfiguracion || origenCorreo == OrigenConfiguracion || origenTelefono == OrigenConfiguracion);
         var efectivo = runt with { Correo = correo, Telefono = telefono, Direccion = direccion };
         var datos = new DatosItem(tipo, numero ?? Texto(runt.NumeroDocumento), Texto(runt.NombrePropietario),
             secretaria?.DepartamentoCodigo, fuente?.Nombre, secretaria?.Ciudad)
         {
             SecretariaNombre = organismo is { Length: > DatosItem.LargoMaximoSecretariaNombre } ? organismo[..DatosItem.LargoMaximoSecretariaNombre] : organismo,
-            OrigenDireccion = Texto(runt.Direccion) is not null ? "RUNT" : direccion is not null ? "RESPALDO" : null,
-            OrigenCorreo = Texto(runt.Correo) is not null ? "RUNT" : correo is not null ? "RESPALDO" : null,
-            OrigenTelefono = Texto(runt.Telefono) is not null ? "RUNT" : telefono is not null ? "RESPALDO" : null,
+            OrigenDireccion = origenDireccion,
+            OrigenCorreo = origenCorreo,
+            OrigenTelefono = origenTelefono,
+            ContactoId = usaContacto ? contacto!.Id : null,
+            ContactoNombre = usaContacto ? contacto!.Nombre : null,
         };
 
         if (tipo is null)
