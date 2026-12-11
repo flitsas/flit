@@ -227,7 +227,11 @@ function AcordeonEjecucion({
       <Marca tono="tinta">{DISPAROS[e.disparo] ?? e.disparo}</Marca>
       <Marca tono={marca.tono}>{marca.texto}</Marca>
       <span className="ml-auto flex items-center gap-2 text-right text-sm">
-        {resultado ? <span className="font-medium">{resultado}</span> : null}
+        {resultado ? (
+          <Marca tono={e.resultadoStatus === "con_deuda" ? "warning" : e.resultadoStatus === "paz_y_salvo" ? "success" : "neutral"}>
+            {resultado}
+          </Marca>
+        ) : null}
         <Monto valor={e.total} />
       </span>
     </span>
