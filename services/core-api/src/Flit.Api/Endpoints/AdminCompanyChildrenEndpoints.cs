@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Flit.Admin.Application.Companies.Children.BulkSetChildCompanyStatus;
 using Flit.Admin.Application.Companies.Children.CreateChildCompany;
 using Flit.Admin.Application.Companies.Children.ListChildCompanies;
 using Flit.Admin.Application.Companies.Children.SetChildCompanyStatus;
@@ -67,6 +68,16 @@ public static class AdminCompanyChildrenEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
+
+        // HU #14953 — desactivar/activar varias hijas en una sola operación atómica.
+        group.MapPost("/status/bulk", BulkSetChildStatusAsync)
+            .WithName("AdminCompanyChildrenBulkSetStatus")
+            .WithSummary("Activa o desactiva varios clientes hijos propios en lote (atómico)")
+            .Produces<IReadOnlyList<CompanyListItem>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status422UnprocessableEntity);
 
         return app;
     }
@@ -219,6 +230,43 @@ public static class AdminCompanyChildrenEndpoints
         {
             SetCompanyStatusOutcome.Updated => Results.Ok(result.Company),
             _ => Results.NotFound(new { error = "NOT_FOUND" }),
+        };
+    }
+
+    private static async Task<IResult> BulkSetChildStatusAsync(
+        Guid headTenantId,
+        BulkSetChildCompanyStatusRequest request,
+        ClaimsPrincipal user,
+        [FromServices] ICompanyHierarchyRepository hierarchy,
+        [FromServices] BulkSetChildCompanyStatusHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var forbid = await GroupHeadTenantAccess
+            .EnsureHeadCallerAsync(user, headTenantId, hierarchy, cancellationToken)
+            .ConfigureAwait(false);
+        if (forbid is not null)
+        {
+            return forbid;
+        }
+
+        var result = await handler.HandleAsync(
+            new BulkSetChildCompanyStatusCommand
+            {
+                HeadTenantId = headTenantId,
+                ChildTenantIds = request?.ChildTenantIds ?? [],
+                EstadoActivo = request?.EstadoActivo ?? false,
+                ChangedBy = ResolveUserId(user),
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        return result.Outcome switch
+        {
+            BulkSetChildCompanyStatusOutcome.Updated => Results.Ok(result.Companies),
+            BulkSetChildCompanyStatusOutcome.Forbidden => GroupHeadTenantAccess.Forbidden(),
+            BulkSetChildCompanyStatusOutcome.NotFound => Results.NotFound(new { error = "NOT_FOUND" }),
+            _ => Results.Json(
+                new { error = result.Error },
+                statusCode: StatusCodes.Status422UnprocessableEntity),
         };
     }
 
