@@ -103,14 +103,14 @@ export function GestionGerente({ carga, corte, empresa }: { carga: Carga<Operaci
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <PanelInicio
           titulo="Infracciones más costosas"
-          subtitulo="Las diez que más deuda pendiente suman. Cada una abre la bandeja con sus comparendos sin pagar."
+          subtitulo="Las diez que más deuda suman. Cada una abre la bandeja con sus comparendos sin pagar."
           icono="alerta"
           data-testid="infracciones-costosas"
           accion={
             conPesos ? (
               <div className={CHIPS_FILTRO_FILA_CLS} role="group" aria-label="Ordenar las infracciones">
-                <ChipFiltro etiqueta="Por valor" activo={porValor} onClick={() => setPorValor(true)} />
-                <ChipFiltro etiqueta="Por cantidad" activo={!porValor} onClick={() => setPorValor(false)} />
+                <ChipFiltro etiqueta="Ordenar por valor" activo={porValor} onClick={() => setPorValor(true)} />
+                <ChipFiltro etiqueta="Ordenar por cantidad" activo={!porValor} onClick={() => setPorValor(false)} />
               </div>
             ) : undefined
           }

@@ -74,6 +74,12 @@ export function VehiculosReporte() {
     setPaginaFicha(1);
     setTexto(placa ?? "");
   }
+  // REX: al cambiar empresa, NIT o periodo, el ranking vuelve a la página 1 (la página 3 de antes puede no existir).
+  const [baseVista, setBaseVista] = useState(base);
+  if (base !== baseVista) {
+    setBaseVista(base);
+    setPagina(1);
+  }
 
   const placas = useCarga(base && `vehiculos:${base}:${pagina}`, (signal) =>
     apiFetch<VehiculosGerente>("/reportes/vehiculos", { signal, query: { ...alcance, desde: filtros.desde, hasta: filtros.hasta, pagina } }),

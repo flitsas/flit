@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import ResumenPage from "@/app/(app)/reportes/page";
+import { diaColombia } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 
 // Epic #14971, HU #14979: Resumen del gerente. API, sesión y navegación simuladas: nada sale a la red.
@@ -136,7 +137,8 @@ describe("Resumen del gerente (Epic #14971, HU #14979)", () => {
     for (const s of ["Comparendos ingresados", "Valor ingresado", "DPs enviados", "DPs favorables", "Ahorro", "Pagos registrados por tipo"]) expect(screen.getByRole("button", { name: s })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Por fecha de infracción" }));
     expect(await screen.findByTestId("lectura-tendencia")).toBeTruthy();
-    expect(screen.getByTestId("lectura-tendencia").textContent).toBe("nov 26: 812 infracciones, 24 % más que el promedio de los tres meses anteriores (655).");
+    // REX: si llega el hallazgo «tendencia», la pantalla dice su misma frase (la del backend y el PDF).
+    expect(screen.getByTestId("lectura-tendencia").textContent).toBe("+24 % más infracciones en noviembre. 812 frente a un promedio de 655.");
     // HU #14980: cada mes abre la bandeja con lo impuesto en él, pagado o no (la serie cuenta todo).
     const tabla = screen.getByRole("table", { name: "Infracciones por mes en que ocurrieron" });
     expect(within(tabla).getByRole("link", { name: "nov 26: 812 infracciones. Ver en la bandeja" }).getAttribute("href")).toBe(
@@ -145,6 +147,36 @@ describe("Resumen del gerente (Epic #14971, HU #14979)", () => {
     // Volver a una serie de siempre la deja como estaba.
     fireEvent.click(screen.getByRole("button", { name: "Comparendos ingresados" }));
     expect(screen.queryByTestId("serie-infraccion")).toBeNull();
+  });
+
+  it("AC3 (REX): sin hallazgo de tendencia, la lectura compara el último mes CERRADO; el mes en curso se ve rotulado «en curso»", async () => {
+    // Cinco meses que terminan en el mes de hoy (Colombia): el de hoy va incompleto, con pocas infracciones.
+    const hoy = diaColombia();
+    const mes = (atras: number) => {
+      const d = new Date(Date.UTC(Number(hoy.slice(0, 4)), Number(hoy.slice(5, 7)) - 1 - atras, 1));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    };
+    const serie = [4, 3, 2, 1, 0].map((atras, i) => ({ periodo: mes(atras), cantidad: [600, 655, 710, 812, 50][i], valor: 1e8 }));
+    respuestas["/reportes/gerente/hallazgos"] = () => ({ hallazgos: hallazgos.filter((h) => h.tipo !== "tendencia") });
+    respuestas["/reportes/gerente/serie-infraccion"] = () => ({ meses: serie });
+    render(<ResumenPage />);
+    await screen.findByTestId("hallazgos");
+    fireEvent.click(screen.getByRole("button", { name: "Por fecha de infracción" }));
+    const lectura = await screen.findByTestId("lectura-tendencia");
+    // Compara el mes anterior (812) con los tres de antes (600, 655, 710), no los 50 del mes que va corriendo.
+    expect(lectura.textContent).toMatch(/: 812 infracciones, 24 % más que el promedio de los tres meses anteriores \(655\)\.$/);
+    const tabla = screen.getByRole("table", { name: "Infracciones por mes en que ocurrieron" });
+    expect(within(tabla).getByText(/\(en curso\)$/)).toBeTruthy();
+    expect(within(tabla).getAllByText(/\(en curso\)/)).toHaveLength(1);
+  });
+
+  it("AC3 (REX): el nombre accesible de cada mes usa el plural correcto", async () => {
+    respuestas["/reportes/gerente/serie-infraccion"] = () => ({ meses: [{ periodo: "2026-05", cantidad: 1, valor: 500_000 }] });
+    render(<ResumenPage />);
+    await screen.findByTestId("cartera");
+    fireEvent.click(screen.getByRole("button", { name: "Por fecha de infracción" }));
+    const tabla = await screen.findByRole("table", { name: "Infracciones por mes en que ocurrieron" });
+    expect(within(tabla).getByRole("link", { name: "may 26: 1 infracción. Ver en la bandeja" })).toBeTruthy();
   });
 
   it("AC4: «Informe gerencial (PDF)» descarga con el periodo y el NIT aplicados; si falla, avisa y vuelve a estar disponible", async () => {
