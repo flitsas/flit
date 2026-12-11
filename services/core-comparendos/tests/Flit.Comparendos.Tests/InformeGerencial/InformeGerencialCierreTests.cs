@@ -14,23 +14,31 @@ namespace Flit.Comparendos.Tests.InformeGerencial;
 /// <summary>
 /// HU #14985 — el cierre semanal y mensual (<see cref="ReportesAutomaticos"/>) lleva adjunto el informe gerencial del mismo periodo
 /// y de toda la empresa; si el informe falla, el correo sale igual y sin adjunto; un cierre no sale (ni se genera) dos veces el
-/// mismo día. El informe se reemplaza por el generador de verdad con los datos de ejemplo: los métodos de S1 se prueban al integrar.
+/// mismo día. Las primeras pruebas reemplazan el informe por el generador con datos de ejemplo; la de Renting usa el informe de verdad.
 /// </summary>
 public sealed class InformeGerencialCierreTests(ApiConFuente api) : IClassFixture<ApiConFuente>
 {
-    private async Task<Guid> EmpresaConDestinatariosAsync()
+    private async Task<Guid> EmpresaConDestinatariosAsync(bool renting = false)
     {
-        var empresa = await EmpresaAsync(api, reportes: true);
+        var empresa = await EmpresaAsync(api, reportes: true, conjunto: renting ? "Renting" : "Flit");
+        if (renting)
+        {
+            // HU #13882: el conjunto sale del enrutamiento de Trámites; «API Renting cliente» es Renting (como en AutorizacionMembreteTests).
+            api.Empresas.Agregar(empresa, "Renting Colombia S.A.S", NitGestora, CanalCorreo.EmpresaApi);
+            api.App.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove(Flit.Comparendos.Api.Plataforma.CanalDeTramites.ClaveCache);
+        }
+
         await api.EnDbAsync(db => db.ConfiguracionesEmpresa.Where(e => e.TenantId == empresa)
             .ExecuteUpdateAsync(u => u.SetProperty(e => e.DestinatariosReportes, ["gerencia@cliente.test"]), TestContext.Current.CancellationToken));
         return empresa;
     }
 
-    private async Task CorrerAsync(Guid empresa, TipoTrabajo tipo, Func<Alcance, CancellationToken, Task<(byte[] Pdf, string Archivo)>> informe)
+    private async Task CorrerAsync(Guid empresa, TipoTrabajo tipo, Func<Alcance, CancellationToken, Task<(byte[] Pdf, string Archivo)>>? informe)
     {
         await using var scope = api.App.Services.CreateAsyncScope();
         var ejecutor = scope.ServiceProvider.GetServices<IEjecutorTrabajo>().OfType<ReportesAutomaticos>().Single();
-        ejecutor.GenerarInforme = informe;
+        if (informe is not null)
+            ejecutor.GenerarInforme = informe;
         await ejecutor.EjecutarAsync(new SolicitudTrabajo(tipo, Disparo.Programado, empresa), CancellationToken.None);
     }
 
@@ -87,5 +95,39 @@ public sealed class InformeGerencialCierreTests(ApiConFuente api) : IClassFixtur
         var correos = await api.EnDbAsync(db => db.Comunicaciones.Where(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ReporteSemanal).ToListAsync(ct));
         correos.Should().ContainSingle("el cierre no se pierde por el PDF").Which.Destinatarios.Should().Contain("gerencia@cliente.test");
         (await AdjuntosAsync(empresa, TipoComunicacion.ReporteSemanal)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Renting_de_punta_a_punta_el_cierre_lleva_el_informe_real_en_A4_sin_rastro_de_FLIT()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        api.Reloj.Hoy(new DateOnly(2026, 10, 9));
+        var empresa = await EmpresaConDestinatariosAsync(renting: true);
+        await IngresarAsync(api, empresa, Item("92000001", placa: "GZL987"), Item("92000002", placa: "LLX518", valor: 900_000m));
+
+        await CorrerAsync(empresa, TipoTrabajo.ReporteSemanal, informe: null); // el informe real: los métodos de S1 sobre la base
+
+        // Con adjunto no pasó por el camino de fallo (el que escribe «El cierre sale sin el informe gerencial…» en el log).
+        var adjunto = (await AdjuntosAsync(empresa, TipoComunicacion.ReporteSemanal)).Should().ContainSingle().Subject;
+        adjunto.Nombre.Should().MatchRegex("^informe-gerencial-[a-z0-9-]+-2026-10-05-2026-10-09\\.pdf$");
+        var pdf = await api.EnDbAsync(async db =>
+        {
+            var archivo = await (from a in db.ComunicacionAdjuntos
+                                 join f in db.Archivos on a.ArchivoId equals f.Id
+                                 where a.ComunicacionId == adjunto.Comunicacion
+                                 select f).SingleAsync(ct);
+            archivo.ContentType.Should().Be("application/pdf");
+            await using var scope = api.App.Services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Infraestructura.Archivos.IAlmacenArchivos>().LeerAsync(archivo.Referencia, ct);
+        });
+        pdf.Should().NotBeNull();
+        if (pdf is null)
+            return;
+        pdf.Take(4).Should().Equal(0x25, 0x50, 0x44, 0x46);
+        System.Text.Encoding.Latin1.GetString(pdf).Should().MatchRegex(@"/MediaBox\s*\[\s*0\s+0\s+595(\.\d+)?\s+842(\.\d+)?", "el membrete de Renting es A4");
+        if (InformeGerencialPdfTests.Pdftotext(pdf) is { } texto)
+            texto.Should().NotContainEquivalentOf("flit").And.Contain("5 al 9 de octubre de 2026")
+                .And.Contain("tiene 2 comparendos pendientes en 2 vehículos", "la cartera es «a hoy»; las tablas del periodo de la semana van con su frase de vacío");
     }
 }

@@ -92,7 +92,7 @@ public sealed class InformeGerencialPdfTests
 
     private static int Paginas(byte[] pdf) => Regex.Count(System.Text.Encoding.Latin1.GetString(pdf), @"/Type\s*/Page(?![A-Za-z])");
 
-    private static string? Pdftotext(byte[] pdf)
+    internal static string? Pdftotext(byte[] pdf)
     {
         var exe = PdftotextRutas.FirstOrDefault(File.Exists);
         if (exe is null)

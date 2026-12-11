@@ -1,6 +1,10 @@
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Tests.Api;
+using Flit.Comparendos.Tests.Reportes;
 using FluentAssertions;
 using Xunit;
 using static Flit.Comparendos.Tests.Api.ComparendosDePrueba;
@@ -9,7 +13,7 @@ namespace Flit.Comparendos.Tests.InformeGerencial;
 
 /// <summary>
 /// HU #14984 — borde de <c>GET /reportes/informe-gerencial.pdf</c> sobre la API de verdad con Postgres: permiso, módulo de reportes,
-/// otra empresa, SuperAdmin sin empresa y rango. La generación con datos reales se prueba al integrar los métodos de S1.
+/// otra empresa, SuperAdmin sin empresa y rango; y la descarga de verdad con los métodos de S1 sobre datos reales.
 /// </summary>
 public sealed class InformeGerencialEndpointTests(ApiConFuente api) : IClassFixture<ApiConFuente>
 {
@@ -66,5 +70,38 @@ public sealed class InformeGerencialEndpointTests(ApiConFuente api) : IClassFixt
 
         r.StatusCode.Should().Be(HttpStatusCode.BadRequest, await r.Content.ReadAsStringAsync(ct));
         (await r.Content.ReadAsStringAsync(ct)).Should().Contain("NIT_INVALIDO");
+    }
+
+    [Fact]
+    public async Task ConDatosReales_200_ElPdfDeLaEmpresa_ConNombreSeguroYSinCache()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        api.Reloj.Hoy(new DateOnly(2026, 10, 9));
+        var (empresa, cliente, da) = await EscenarioGerente.EmpresaConDpAsync(api, ct);
+        var ids = await IngresarAsync(api, empresa, Item("91000001", placa: "GZL987", valor: 1_200_000m), Item("91000002", placa: "GZL987"), Item("91000003", placa: "LLX518", fotomulta: false));
+        await EscenarioGerente.DpAsync(cliente, ids.Single(x => x.Key.EndsWith("91000001", StringComparison.Ordinal)).Value, da, "Favorable", "2026-10-09", ct);
+        const string alcance = "desde=2026-09-01&hasta=2026-10-09";
+
+        var r = await cliente.GetAsync($"{Url}?{alcance}", ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+        r.Content.Headers.ContentType!.MediaType.Should().Be("application/pdf");
+        r.Content.Headers.ContentDisposition!.FileNameStar.Should().Be("informe-gerencial-gestora-de-prueba-2026-09-01-2026-10-09.pdf");
+        r.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var pdf = await r.Content.ReadAsByteArrayAsync(ct);
+        pdf.Take(4).Should().Equal(0x25, 0x50, 0x44, 0x46);
+        if (InformeGerencialPdfTests.Pdftotext(pdf) is not { } crudo)
+            return; // Solo local: en CI basta el 200 y el %PDF.
+
+        // Cifra = pantalla: lo que dicen los endpoints de la pantalla con el mismo alcance aparece tal cual en el PDF.
+        var texto = Regex.Replace(crudo, @"\s+", " ");
+        var cartera = await cliente.GetFromJsonAsync<JsonElement>($"{EscenarioGerente.Base}/reportes/gerente/cartera?{alcance}", ct);
+        var hallazgos = await cliente.GetFromJsonAsync<JsonElement>($"{EscenarioGerente.Base}/reportes/gerente/hallazgos?{alcance}", ct);
+        var pendientes = cartera.GetProperty("pendientes").GetInt32();
+        texto.Should().Contain("Gestora de prueba").And.Contain("1 de septiembre al 9 de octubre de 2026").And.Contain("GZL987").And.Contain("Gestión jurídica");
+        texto.Should().Contain($"A hoy, Gestora de prueba tiene {pendientes} comparendo{(pendientes == 1 ? "" : "s")} pendiente");
+        foreach (var h in hallazgos.GetProperty("hallazgos").EnumerateArray())
+            texto.Should().Contain(h.GetProperty("titulo").GetString());
     }
 }
