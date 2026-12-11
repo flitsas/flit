@@ -358,6 +358,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
     audience: "Gestor",
     sectionId: "gestor",
     keywords: [
+      "observaciones del fur",
+      "observación entregado",
       "seguimiento",
       "estados",
       "borrador",
@@ -419,7 +421,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Preparado: datos completos, listo para radicar. Si el organismo recibe por Quipux, también es el estado mientras el trámite espera en cola a que Quipux confirme la radicación.",
           "Preasignación (solo matrícula inicial en ruta larga): radicado sin placa; el organismo debe asignarla. Aún no está en su cola de decisión.",
           "Asignado: el organismo ya asignó la placa. Te toca gestionar SOAT e impuestos y pulsar «Enviar al OT» (acción de la fila).",
-          "Entregado: en revisión del organismo de tránsito.",
+          "Entregado: en revisión del organismo de tránsito. En el detalle puedes escribir o corregir las «Observaciones del FUR» (hasta 2.000 caracteres): al pulsar «Guardar observación» el FUR se vuelve a generar con ese texto y la línea de tiempo registra «Observación del FUR actualizada» con quién la hizo y cuándo. En los demás estados la observación solo se lee.",
           "En subsanación: el organismo pide correcciones; corrige lo indicado desde el detalle y reenvía.",
           "Aprobado: decisión final favorable. Solo el Administrador de la compañía puede pedir revocatoria dentro de la ventana permitida.",
           "Rechazado: decisión desfavorable; revisa el motivo en el detalle. El distintivo «Rechazado preasignación» indica que el organismo rechazó antes de asignar la placa.",
