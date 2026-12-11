@@ -300,12 +300,6 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("actualizado_por")
                         .HasComment("@pii:low Seudónimo del usuario (id de usuario de la plataforma).");
 
-                    b.Property<string>("CorreoRespaldo")
-                        .HasMaxLength(254)
-                        .HasColumnType("character varying(254)")
-                        .HasColumnName("correo_respaldo")
-                        .HasComment("@pii:high Correo de respaldo de la compañía.");
-
                     b.PrimitiveCollection<string[]>("CorreosAviso")
                         .IsRequired()
                         .HasColumnType("varchar(254)[]")
@@ -318,12 +312,6 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("departamentos_habilitados")
                         .HasComment("NULL = todos los activos de /fuentes.");
 
-                    b.Property<string>("DireccionRespaldo")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("direccion_respaldo")
-                        .HasComment("@pii:high Dirección de respaldo de la compañía.");
-
                     b.Property<int?>("MaxRegistrosLoteContractual")
                         .HasColumnType("integer")
                         .HasColumnName("max_registros_lote_contractual")
@@ -332,12 +320,6 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                     b.Property<int?>("MaxRegistrosLoteOperativo")
                         .HasColumnType("integer")
                         .HasColumnName("max_registros_lote_operativo");
-
-                    b.Property<string>("TelefonoRespaldo")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("telefono_respaldo")
-                        .HasComment("@pii:high Teléfono de respaldo de la compañía.");
 
                     b.Property<int>("VentanaReciboPorVencerDias")
                         .HasColumnType("integer")
@@ -420,6 +402,110 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                             t.HasComment("Consultas al RUNT con resultado, cifradas, una fila por consulta real (ADR-0098). Solo se agregan filas; se reutilizan el mismo día en Colombia por compañía y placa. Excepción E8: sin created_by/updated_by/deleted_at.");
 
                             t.HasCheckConstraint("ck_consultas_runt_dia", "dia_consulta = (consultado_en AT TIME ZONE 'America/Bogota')::date");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.ContactoLiquidacion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<string>("ActualizadoPor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("actualizado_por")
+                        .HasComment("@pii:medium Nombre del usuario interno (en claro por decisión del usuario)");
+
+                    b.Property<bool>("AplicaTodos")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("aplica_todos");
+
+                    b.Property<byte[]>("CorreoCifrado")
+                        .HasColumnType("bytea")
+                        .HasColumnName("correo_cifrado")
+                        .HasComment("@pii:high Correo de liquidación cifrado (impuestos.pii.v1).");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<string>("DepartamentoDireccion")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("departamento_direccion");
+
+                    b.Property<byte[]>("DireccionCifrada")
+                        .HasColumnType("bytea")
+                        .HasColumnName("direccion_cifrada")
+                        .HasComment("@pii:high Dirección de liquidación cifrada (impuestos.pii.v1).");
+
+                    b.Property<string>("MunicipioCodigo")
+                        .HasMaxLength(5)
+                        .HasColumnType("character varying(5)")
+                        .HasColumnName("municipio_codigo");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("nombre");
+
+                    b.Property<byte[]>("TelefonoCifrado")
+                        .HasColumnType("bytea")
+                        .HasColumnName("telefono_cifrado")
+                        .HasComment("@pii:high Teléfono de liquidación cifrado (impuestos.pii.v1).");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_contactos_liquidacion");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_contacto_todos")
+                        .HasFilter("aplica_todos");
+
+                    b.ToTable("contactos_liquidacion", "impuestos", t =>
+                        {
+                            t.HasComment("Contactos de liquidación por compañía y departamento (D1). Solo completan lo que el RUNT no trae. PII cifrada.");
+
+                            t.HasCheckConstraint("ck_contacto_algo", "direccion_cifrada IS NOT NULL OR correo_cifrado IS NOT NULL OR telefono_cifrado IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.ContactoLiquidacionDepartamento", b =>
+                {
+                    b.Property<Guid>("ContactoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contacto_id");
+
+                    b.Property<string>("DepartamentoCodigo")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("departamento_codigo");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("ContactoId", "DepartamentoCodigo")
+                        .HasName("pk_contactos_liquidacion_departamentos");
+
+                    b.HasIndex("TenantId", "DepartamentoCodigo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_contacto_departamento");
+
+                    b.ToTable("contactos_liquidacion_departamentos", "impuestos", t =>
+                        {
+                            t.HasComment("Departamentos de cada contacto de liquidación (D1).");
                         });
                 });
 
@@ -830,6 +916,15 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(12)")
                         .HasColumnName("consulta_status");
 
+                    b.Property<Guid?>("ContactoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contacto_id");
+
+                    b.Property<string>("ContactoNombre")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("contacto_nombre");
+
                     b.Property<DateTimeOffset?>("CreadoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("creado_en");
@@ -1102,6 +1197,11 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                     b.Property<Guid?>("ContactoId")
                         .HasColumnType("uuid")
                         .HasColumnName("contacto_id");
+
+                    b.Property<string>("ContactoNombre")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("contacto_nombre");
 
                     b.Property<string>("Disparo")
                         .IsRequired()
@@ -1705,6 +1805,16 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_cargas_masivas_liquidaciones");
+                });
+
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.ContactoLiquidacionDepartamento", b =>
+                {
+                    b.HasOne("Flit.Impuestos.Api.Persistence.ContactoLiquidacion", null)
+                        .WithMany()
+                        .HasForeignKey("ContactoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_contactos_liquidacion_departamentos_contacto");
                 });
 
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.CredencialEmpresa", b =>

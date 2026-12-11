@@ -90,8 +90,13 @@ public sealed class LiquidacionItemIntento : IEntidadDeEmpresa
 
     public string? OrigenTelefono { get; set; }
 
-    /// <summary>Contacto por departamento aplicado (F2; la FK llega con M5).</summary>
+    /// <summary>
+    /// Contacto de liquidación aplicado (D3). Sin FK a propósito: borrar un contacto no puede tocar un intento cerrado (inmutable);
+    /// <see cref="ContactoNombre"/> conserva el nombre con que se aplicó.
+    /// </summary>
     public Guid? ContactoId { get; set; }
+
+    public string? ContactoNombre { get; set; }
 
     public int? UltimoPagoVigencia { get; set; }
 
@@ -167,6 +172,8 @@ public sealed class LiquidacionItemIntento : IEntidadDeEmpresa
         OrigenDireccion = item.OrigenDireccion;
         OrigenCorreo = item.OrigenCorreo;
         OrigenTelefono = item.OrigenTelefono;
+        ContactoId = item.ContactoId;
+        ContactoNombre = item.ContactoNombre;
         ConsultaRuntId = item.ConsultaRuntId ?? ConsultaRuntId;
     }
 }
@@ -220,6 +227,7 @@ internal sealed class LiquidacionItemIntentoConfig : IEntityTypeConfiguration<Li
         builder.Property(x => x.OrigenDireccion).HasMaxLength(16);
         builder.Property(x => x.OrigenCorreo).HasMaxLength(16);
         builder.Property(x => x.OrigenTelefono).HasMaxLength(16);
+        builder.Property(x => x.ContactoNombre).HasMaxLength(ContactoLiquidacion.LargoNombre);
         builder.Property(x => x.UltimoPagoMonto).HasPrecision(18, 2);
         builder.Property(x => x.PazYSalvoArchivoId).HasMaxLength(64);
         builder.Property(x => x.IniciadoPor).HasMaxLength(200).HasComment(ComentariosPii.NombreUsuarioInterno);

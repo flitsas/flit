@@ -1392,32 +1392,6 @@ paths:
         "403": { $ref: "#/components/responses/Prohibido" }
         "404": { $ref: "#/components/responses/NoEncontrado" }
 
-  /api/v1/impuestos/configuracion/contacto:
-    get:
-      tags: [Configuracion]
-      operationId: obtenerContactoRespaldo
-      deprecated: true
-      summary: Contacto de respaldo único (retirado en la fase F2)
-      description: Lo reemplaza /configuracion/contactos (D2). Se borra con la migración M5.
-      parameters:
-        - $ref: "#/components/parameters/Empresa"
-      responses:
-        "200": { description: Contacto de respaldo. }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Prohibido" }
-    put:
-      tags: [Configuracion]
-      operationId: guardarContactoRespaldo
-      deprecated: true
-      summary: Guardar el contacto de respaldo único (retirado en la fase F2)
-      description: Lo reemplaza /configuracion/contactos (D2). Se borra con la migración M5.
-      parameters:
-        - $ref: "#/components/parameters/Empresa"
-      responses:
-        "200": { description: Contacto guardado. }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Prohibido" }
-
   /api/v1/impuestos/configuracion/contactos:
     get:
       tags: [Configuracion]
@@ -2171,6 +2145,10 @@ components:
         error: { type: string, description: "Literal de x-flit-literales.errores para el código, con {tope} sustituido." }
         campo: { type: string, description: "Campo del cuerpo que incumple la regla." }
         tope: { type: integer, description: "En LIMITE_SUPERADO, TOPE_SUPERA_CONTRACTUAL y TOPE_EXPORTACION." }
+        departamentos:
+          type: array
+          items: { type: string, pattern: "^[0-9]{2}$" }
+          description: "En DEPARTAMENTO_YA_CONFIGURADO: los departamentos que ya tienen otro contacto."
         motivo: { $ref: "#/components/schemas/MotivoRecibo" }
 
     Referencia:

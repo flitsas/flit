@@ -40,6 +40,12 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
     /// <summary>De dónde salió el teléfono enviado: RUNT o RESPALDO.</summary>
     public string? OrigenTelefono { get; set; }
 
+    /// <summary>Contacto de liquidación aplicado en el intento en curso (D3); sin FK, como en el intento.</summary>
+    public Guid? ContactoId { get; set; }
+
+    /// <summary>Nombre del contacto aplicado, tal como estaba al aplicarlo.</summary>
+    public string? ContactoNombre { get; set; }
+
     public string? ErrorCodigo { get; set; }
 
     public ClaseError? ErrorClase { get; set; }
@@ -153,6 +159,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.Property(x => x.OrigenDireccion).HasMaxLength(16);
         builder.Property(x => x.OrigenCorreo).HasMaxLength(16);
         builder.Property(x => x.OrigenTelefono).HasMaxLength(16);
+        builder.Property(x => x.ContactoNombre).HasMaxLength(ContactoLiquidacion.LargoNombre);
         builder.HasIndex(x => x.PlacaCompaniaId).HasDatabaseName("ix_items_placa_compania");
         builder.Property(x => x.ErrorCodigo).HasMaxLength(48);
         builder.Property(x => x.ErrorClase).HasConversion(CodigosDeEnum.Convertidor<ClaseError>()).HasMaxLength(16);

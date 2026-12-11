@@ -157,7 +157,8 @@ public static class EjecucionesPlaca
     private sealed record VistaEjecucion(
         LiquidacionItemIntento Intento, LiquidacionItem Item, Liquidacion Lote, int Numero, DateTimeOffset IniciadoEn, DateTimeOffset? TerminadoEn,
         EstadoItem Estado, string? ResultadoStatus, CapaFallo? Capa, string? ErrorCodigo, ClaseError? ErrorClase, string? ErrorMensaje,
-        decimal? Total, bool Parcial, byte[]? Propietario, string? OrigenDireccion, string? OrigenCorreo, string? OrigenTelefono, Guid? ConsultaRunt,
+        decimal? Total, bool Parcial, byte[]? Propietario, string? OrigenDireccion, string? OrigenCorreo, string? OrigenTelefono, string? ContactoNombre,
+        Guid? ConsultaRunt,
         List<LiquidacionPeriodo> Periodos, List<Recibo> Recibos, bool Registrada);
 
     private static VistaEjecucion Vista(
@@ -179,6 +180,7 @@ public static class EjecucionesPlaca
             vivo ? i.OrigenDireccion : t.OrigenDireccion,
             vivo ? i.OrigenCorreo : t.OrigenCorreo,
             vivo ? i.OrigenTelefono : t.OrigenTelefono,
+            vivo ? i.ContactoNombre : t.ContactoNombre,
             vivo ? i.ConsultaRuntId : t.ConsultaRuntId,
             [.. periodos.Where(p => p.ItemId == i.Id && p.IntentoNumero == t.Numero).OrderBy(p => p.Periodo, StringComparer.Ordinal)],
             [.. recibos.Where(r => r.ItemId == i.Id && r.IntentoNumero == t.Numero).OrderBy(r => r.Id)],
@@ -247,7 +249,7 @@ public static class EjecucionesPlaca
             origenDireccion = Origen(v.OrigenDireccion),
             origenCorreo = Origen(v.OrigenCorreo),
             origenTelefono = Origen(v.OrigenTelefono),
-            nombre = (string?)null,
+            nombre = v.ContactoNombre,
         },
         tieneRunt = v.ConsultaRunt is not null,
         iniciadoPor = v.Intento.IniciadoPor ?? v.Lote.CreadaPorNombre,
@@ -267,7 +269,7 @@ public static class EjecucionesPlaca
     private static object? Departamento(LiquidacionItem? item) =>
         item?.DepartamentoCodigo is { } codigo ? new { codigo, nombre = item.DepartamentoNombre } : null;
 
-    /// <summary>RUNT, RESPALDO (configuración de la compañía) o sin dato.</summary>
+    /// <summary>RUNT, CONFIGURACION (contacto de liquidación; RESPALDO en ejecuciones anteriores a M5) o sin dato.</summary>
     private static string Origen(string? origen) => origen switch
     {
         "RUNT" => "RUNT",

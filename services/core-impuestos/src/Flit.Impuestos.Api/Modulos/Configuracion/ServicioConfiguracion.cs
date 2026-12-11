@@ -110,37 +110,6 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         return await GuardarAsync(db, fila, ahora, actor, ct).ConfigureAwait(false);
     }
 
-    public async Task<ContactoRespaldo> LeerContactoAsync(Guid empresa, CancellationToken ct)
-    {
-        await using var db = almacen.ContextoDe(empresa);
-        var fila = await db.Set<ConfiguracionEmpresa>().AsNoTracking().FirstOrDefaultAsync(c => c.TenantId == empresa, ct).ConfigureAwait(false);
-        return new ContactoRespaldo(fila?.DireccionRespaldo, fila?.CorreoRespaldo, fila?.TelefonoRespaldo);
-    }
-
-    public async Task<ContactoRespaldo> GuardarContactoAsync(Guid empresa, ContactoRespaldo entrada, Guid? actor, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(entrada);
-        await using var db = almacen.ContextoDe(empresa);
-        var ahora = reloj.GetUtcNow();
-        var fila = await ConfiguracionPorDefecto.SembrarAsync(db, empresa, ahora, ct).ConfigureAwait(false);
-        fila.DireccionRespaldo = TextoContacto(entrada.Direccion, 200);
-        fila.CorreoRespaldo = TextoContacto(entrada.Correo, 254);
-        fila.TelefonoRespaldo = TextoContacto(entrada.Telefono, 20);
-        fila.Version++;
-        fila.ActualizadoEn = ahora;
-        fila.ActualizadoPor = actor;
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return new ContactoRespaldo(fila.DireccionRespaldo, fila.CorreoRespaldo, fila.TelefonoRespaldo);
-    }
-
-    private static string? TextoContacto(string? valor, int largo)
-    {
-        if (string.IsNullOrWhiteSpace(valor))
-            return null;
-        var texto = valor.Trim();
-        return texto.Length <= largo ? texto : texto[..largo];
-    }
-
     public async Task<CopiaConfiguracion> CopiaAsync(Guid empresa, int concurrencia, CancellationToken ct)
     {
         await using var db = almacen.ContextoDe(empresa);

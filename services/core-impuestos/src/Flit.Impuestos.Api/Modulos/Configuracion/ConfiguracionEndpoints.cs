@@ -41,8 +41,6 @@ internal static class ConfiguracionEndpoints
         ArgumentNullException.ThrowIfNull(api);
         api.MapGet(Ruta, LeerAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("ObtenerConfiguracionImpuestos");
         api.MapPut(Ruta, GuardarAsync).RequirePermiso(Permisos.ConfiguracionEditar).CuerpoAcotado().WithName("GuardarConfiguracionOperativa");
-        api.MapGet(Ruta + "/contacto", LeerContactoAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("ObtenerContactoRespaldo");
-        api.MapPut(Ruta + "/contacto", GuardarContactoAsync).RequirePermiso(Permisos.ConfiguracionEditar).CuerpoAcotado().WithName("GuardarContactoRespaldo");
     }
 
     private static async Task<IResult> LeerAsync(
@@ -63,26 +61,6 @@ internal static class ConfiguracionEndpoints
         }
 
         return Results.Ok(await servicio.GuardarOperativaAsync(empresa, entrada, Actor(usuario), ct).ConfigureAwait(false));
-    }
-
-    private static async Task<IResult> LeerContactoAsync(
-        HttpContext http, ServicioConfiguracion servicio, UsuarioActual usuario, AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
-    {
-        var empresa = await EmpresaDeLecturaAsync(http.Request.Query[EmpresaExplicita.Parametro], usuario, servicio, auditoria, ct).ConfigureAwait(false);
-        return Results.Ok(await servicio.LeerContactoAsync(empresa, ct).ConfigureAwait(false));
-    }
-
-    private static async Task<IResult> GuardarContactoAsync(
-        HttpContext http, ContactoRespaldo entrada, ServicioConfiguracion servicio, UsuarioActual usuario, CancellationToken ct)
-    {
-        var empresa = usuario.EmpresaPropia();
-        if (EmpresaExplicita.Opcional(usuario.EsSuperAdmin, http.Request.Query[EmpresaExplicita.Parametro]) is { } elegida)
-        {
-            await servicio.ExigirConImpuestosAsync(elegida, ct).ConfigureAwait(false);
-            empresa = elegida;
-        }
-
-        return Results.Ok(await servicio.GuardarContactoAsync(empresa, entrada, Actor(usuario), ct).ConfigureAwait(false));
     }
 
     /// <summary>
