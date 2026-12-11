@@ -35,6 +35,8 @@ import { DialogoRelanzar } from "@/components/liquidaciones/DialogoRelanzar";
 import { EligeCompania } from "@/components/liquidaciones/EligeCompania";
 import { ListaRecibos } from "@/components/liquidaciones/ListaRecibos";
 import { Monto, TablaVigencias } from "@/components/liquidaciones/TablaVigencias";
+import { VisorRunt } from "@/components/liquidaciones/VisorRunt";
+import { useBanderas } from "@/lib/banderas";
 import { ApiError, apiGetArchivo } from "@/lib/api";
 import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/comun/BotonDescargarPdf";
 import { guardarBlob } from "@/lib/guardar-blob";
@@ -271,7 +273,9 @@ export function DetalleItem(props: Props) {
 
 function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSuperAdmin }: Props) {
   const { empresa } = useEmpresaSeleccionada();
+  const { visorRunt } = useBanderas();
   const [relanzando, setRelanzando] = useState(false);
+  const [runtAbierto, setRuntAbierto] = useState(false);
   const { carga, reintentar } = useCargaConSondeo<Vista>(
     `${liquidacionId}/${itemId}/${empresa ?? ""}`,
     async (signal) => {
@@ -358,6 +362,18 @@ function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSup
         </InlineAlert>
       ))}
       {item.capaFallo ? <p className={TEXTO_SECUNDARIO_CLS}>{`Capa: ${item.capaFallo === "RUNT" ? "RUNT" : "Impuesto"}`}</p> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        {/* B6: todas las ejecuciones de la placa; C8: el RUNT completo, para quien ya ve al propietario (D14). */}
+        <Link href={hrefConEmpresa(`/liquidaciones/placas/${encodeURIComponent(item.placa)}`, empresa)} className={ENLACE_ACCION_CLS}>
+          Ver todas las ejecuciones de la placa
+        </Link>
+        {visorRunt ? (
+          <Button variant="secondary" size="sm" onClick={() => setRuntAbierto(true)}>
+            Ver respuesta RUNT completa
+          </Button>
+        ) : null}
+      </div>
+      {runtAbierto ? <VisorRunt abierto onCerrar={() => setRuntAbierto(false)} liquidacionId={liquidacionId} itemId={itemId} empresa={empresa} /> : null}
       {esSuperAdmin && item.errorCodigo ? <p className={TEXTO_SECUNDARIO_CLS}>{`Código: ${item.errorCodigo}`}</p> : null}
       <div className="grid gap-4 lg:grid-cols-2">
         <section aria-labelledby="item-vehiculo" className={`${TARJETA_CLS} flex flex-col gap-3`}>
