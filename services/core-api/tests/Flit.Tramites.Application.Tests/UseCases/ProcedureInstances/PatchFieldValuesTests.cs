@@ -122,6 +122,35 @@ public sealed class PatchFieldValuesTests
         await _repo.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// Forzar matrícula — <c>matricula_forzada</c> es marca de SISTEMA: el PATCH del cliente la rechaza
+    /// (400 clave_de_sistema) en cualquier estado y no persiste nada, ni siquiera los demás ítems.
+    /// </summary>
+    [Theory]
+    [InlineData(TramiteEstado.Borrador, "matricula_forzada")]
+    [InlineData(TramiteEstado.Asignado, "MATRICULA_FORZADA")]
+    public async Task HandleAsync_MarcaMatriculaForzada_Rechazada(string status, string key)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var id = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var instance = Instance(id, tenantId, status);
+        _repo.GetByIdWithDetailsAsync(id, tenantId, ct).Returns(instance);
+
+        var request = new PatchFieldValuesRequest(
+        [
+            new FieldValueInput(null, "vehicle_color", "ROJO", null),
+            new FieldValueInput(null, key, "true", null),
+        ]);
+
+        var (result, error) = await _sut.HandleAsync(id, tenantId, request, ct);
+
+        error.Should().Be(PatchFieldValuesHandler.ClaveDeSistemaError);
+        result.Should().BeNull();
+        instance.FieldValues.Should().BeEmpty();
+        await _repo.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
     // ── HU #10870 (AC1): subsanación reabre la edición COMPLETA, no solo transit_office_* ─────────
 
     [Fact]

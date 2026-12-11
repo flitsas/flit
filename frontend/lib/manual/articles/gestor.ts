@@ -107,6 +107,9 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "secretaria de transito matricula",
       "el runt no reporta el organismo",
       "vehiculo con placa asignada",
+      "numero de serie",
+      "vehiculo ya matriculado",
+      "ir a traspaso",
     ],
     summary: "Guía paso a paso para iniciar un trámite desde el módulo Trámites.",
     blocks: [
@@ -120,7 +123,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         ],
         bullets: [
           "Ten a mano documentos de identidad de las partes (vendedor, comprador, mandante, etc.).",
-          "Para traspaso: placa del vehículo. Para matrícula: VIN.",
+          "Para traspaso: placa del vehículo. Para matrícula: VIN (17 caracteres) o número de serie (6 a 16 letras y números).",
           "Verifica conexión estable: consultas RUNT/SIMIT pueden bloquear pasos si fallan.",
         ],
       },
@@ -132,6 +135,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Abre Trámites desde el dock inferior.",
           "Pulsa «Nuevo trámite». Antes de continuar debes aceptar los Términos y Condiciones (casilla con enlace al documento vigente); la aceptación queda registrada con el trámite.",
           "El sistema crea una instancia en estado Borrador y te lleva al asistente; el tipo de trámite se elige dentro del paso 1.",
+          "En matrícula, el campo «Número VIN» acepta un VIN de 17 caracteres o un número de serie de 6 a 16 letras y números. Si escribes una serie, debajo verás «Se consultará como número de serie.». Con menos de 6 caracteres aparece «Ingresa un VIN de 17 caracteres o un número de serie de 6 a 16.».",
+          "Si el RUNT o FLIT reportan que el vehículo ya está matriculado, sale el aviso «Vehículo ya matriculado» con el organismo de tránsito y la fecha de registro. Puedes pulsar «Cancelar» (el trámite sigue bloqueado) o «Ir a traspaso», que abre un traspaso nuevo desde cero. La opción de forzar la matrícula es solo del Admin FLIT.",
           "En matrícula, después de consultar el VIN, la tarjeta «Organismo de Tránsito y Radicación» indica dónde se radica. Si el vehículo no tiene placa, escoge la secretaría y el dígito de preasignación. Si ya tiene placa y el RUNT reporta su organismo, ambos se muestran sin poder cambiarlos. Si tiene placa pero el RUNT no reporta el organismo, verás «El RUNT no reporta el organismo de tránsito del vehículo» y debes escoger la secretaría para poder continuar.",
           "Completa cada paso que el servidor expone: actores, datos del vehículo, consultas externas (RUNT, SIMIT, RUES…), adjuntos, validación de identidad si aplica.",
           "Revisa los bloqueos en la barra del asistente. Solo cuando estén resueltos podrás firmar o radicar.",

@@ -884,6 +884,16 @@ public sealed class TramiteLifecycleService(
         if (vinNorm is null)
             return null;
 
+        // Forzar matrícula — un SuperAdmin forzó ESTE trámite (marca de sistema atada al VIN): la fuente
+        // FLIT «ya matriculado» no lo corta. Solo ese trámite; cualquier otro con el mismo VIN sigue bloqueado.
+        var marca = instance.FieldValues.FirstOrDefault(f =>
+            string.Equals(f.FieldKey, MatriculaForzada.FieldKey, StringComparison.Ordinal));
+        if (marca is not null
+            && MatriculaForzada.EstaVigente(marca.ValueText, marca.ValueJson, marca.Source, vinNorm))
+        {
+            return null;
+        }
+
         var existentes = await repo.FindTramitesByVinAsync(instance.TenantId, vinNorm, instance.Id, ct)
             .ConfigureAwait(false);
         var conflicto = VinPolicyEvaluator.EvaluarConflicto(existentes);
