@@ -52,6 +52,28 @@ describe("DetalleItem — montos (F2b-CF7: null ≠ 0)", () => {
     expect(await screen.findByText("El portal no permite liquidar esta vigencia")).toBeInTheDocument();
   });
 
+  // 1.6.0: motivo del portal por vigencia no liquidable («proceso fiscal») y total «Por confirmar».
+  it("no liquidable sin total: «Por confirmar» en vez de «Sin dato»; columna «Proceso fiscal» con el motivo o «Ninguno»", async () => {
+    montar(
+      detalle({
+        periodos: [periodo({ periodo: "2023", noLiquidable: true, totalAPagar: null, motivoNoLiquidable: "Proceso de cobro coactivo" }), periodo({ periodo: "2024" })],
+      }),
+    );
+    const tabla = await screen.findByRole("table", { name: "Vigencias" });
+    expect(within(tabla).getByRole("columnheader", { name: "Proceso fiscal" })).toBeInTheDocument();
+    const [, f2023, f2024] = within(tabla).getAllByRole("row");
+    expect(within(f2023).getByText((_, el) => el?.getAttribute("data-label") === "Total a pagar")).toHaveTextContent("Por confirmar");
+    expect(within(f2023).getByText((_, el) => el?.getAttribute("data-label") === "Proceso fiscal")).toHaveTextContent("Proceso de cobro coactivo");
+    expect(within(f2024).getByText((_, el) => el?.getAttribute("data-label") === "Proceso fiscal")).toHaveTextContent("Ninguno");
+  });
+
+  it("sin motivo en ninguna vigencia: no hay columna «Proceso fiscal»; un null liquidable sigue «Sin dato»", async () => {
+    montar(detalle({ periodos: [periodo({ totalAPagar: null })] }));
+    const tabla = await screen.findByRole("table", { name: "Vigencias" });
+    expect(within(tabla).queryByRole("columnheader", { name: "Proceso fiscal" })).toBeNull();
+    expect(within(tabla).getAllByRole("row")[1].querySelector("[data-label='Total a pagar']")).toHaveTextContent("Sin dato");
+  });
+
   it("sin vigencias: «Sin vigencias pendientes»", async () => {
     montar(detalle({ periodos: [] }));
     expect(await screen.findByText("Sin vigencias pendientes")).toBeInTheDocument();

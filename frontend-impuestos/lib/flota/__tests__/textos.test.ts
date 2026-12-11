@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { ERRORES_FLOTA, capaYError, marcaEjecucion, textoOmision, textoResultado } from "@/lib/flota/textos";
+import {
+  ERRORES_FLOTA,
+  TEXTOS_VIGENCIA,
+  TEXTO_ULTIMA_FALLIDA,
+  VER_PARTICULARES,
+  capaYError,
+  chipSituacion,
+  marcaEjecucion,
+  nombreDepartamento,
+  notaConDeuda,
+  notaSinObligacion,
+  textoOmision,
+  textoResultado,
+  textoServicioPublico,
+} from "@/lib/flota/textos";
+import { formatoMonto } from "@/lib/liquidaciones/formato";
 import { CLASES_ERROR, esRelanzable, mensajeError } from "@/lib/liquidaciones/estados";
 
 // Uso de ejemplo: capaYError({ estado: "DATOS_INCOMPLETOS", capa: "RUNT", campoFaltante: "documentNumber" })
@@ -105,5 +120,87 @@ describe("literales de error de flota (x-flit-literales.errores 1.4.0)", () => {
     expect(ERRORES_FLOTA.PLACA_NO_ENCONTRADA).toBe("No encontramos esta placa en tu compañía.");
     expect(ERRORES_FLOTA.PAGINA_TOPE).toBe("pageSize admite hasta 100");
     expect(ERRORES_FLOTA.PAGINACION_INVALIDA).toBeUndefined();
+  });
+});
+
+// Situación por placa (impuestos.v1 1.6.0): chip de la grilla, notas de los indicadores y nombre del departamento en
+// formato título. Uso de ejemplo: chipSituacion("CON_DEUDA", 884000) → { texto: "Debe $ 884.000", tono: "warning" }.
+describe("situación de la placa — chip de la grilla", () => {
+  const monto = (v: number) => formatoMonto(v);
+  it.each([
+    ["CON_DEUDA", 884000, `Debe ${monto(884000)}`, "warning"],
+    ["CON_DEUDA", null, "Debe · valor por confirmar", "warning"],
+    ["COACTIVO", null, "Cobro coactivo", "danger"],
+    ["COACTIVO", 120000, `Cobro coactivo · ${monto(120000)}`, "danger"],
+    ["AL_DIA", null, "Al día", "success"],
+    ["SIN_OBLIGACION", null, "Sin obligación en el departamento", "neutral"],
+    ["NO_APLICA", null, "Servicio público: no aplica", "neutral"],
+    ["SIN_COBERTURA", null, "Departamento sin consulta automática", "neutral"],
+    ["EN_CURSO", null, "Consultando", "info"],
+    ["SIN_INFORMACION", null, "Sin información", "neutral"],
+  ] as const)("%s (total %s) → «%s»", (situacion, total, texto, tono) => {
+    expect(chipSituacion(situacion, total)).toEqual({ texto, tono });
+  });
+
+  it("backend viejo (sin situación) o valor desconocido: sin chip", () => {
+    expect(chipSituacion(undefined, null)).toBeNull();
+    expect(chipSituacion(null, 100)).toBeNull();
+    expect(chipSituacion("OTRA_COSA", 100)).toBeNull();
+  });
+
+  it("última ejecución fallida: nota fija", () => {
+    expect(TEXTO_ULTIMA_FALLIDA).toBe("No se pudo actualizar la última vez");
+  });
+});
+
+describe("indicadores de situación — notas", () => {
+  it("con deuda: monto por pagar y placas sin valor; ninguna si no hay placas", () => {
+    expect(notaConDeuda({ placas: 174, total: 346149333, sinValor: 121 })).toBe(`${formatoMonto(346149333)} por pagar; 121 sin valor confirmado`);
+    expect(notaConDeuda({ placas: 3, total: 1000, sinValor: 0 })).toBe(`${formatoMonto(1000)} por pagar`);
+    expect(notaConDeuda({ placas: 0, total: 0, sinValor: 0 })).toBe("Ninguna placa debe");
+    expect(notaConDeuda({ placas: 2, total: null, sinValor: 2 })).toBe("2 sin valor confirmado");
+  });
+
+  it("servicio público y sin obligación, en singular y plural con separador de miles", () => {
+    expect(textoServicioPublico(1117)).toBe("1.117 vehículos de servicio público: no pagan este impuesto");
+    expect(textoServicioPublico(1)).toBe("1 vehículo de servicio público: no paga este impuesto");
+    expect(VER_PARTICULARES).toBe("Ver los particulares");
+    expect(notaSinObligacion(3)).toBe("Además, 3 placas sin obligación en el departamento");
+    expect(notaSinObligacion(1)).toBe("Además, 1 placa sin obligación en el departamento");
+  });
+
+  it("vigencias: «Proceso fiscal», «Ninguno» y «Por confirmar»", () => {
+    expect(TEXTOS_VIGENCIA).toEqual({ procesoFiscal: "Proceso fiscal", ninguno: "Ninguno", porConfirmar: "Por confirmar" });
+  });
+});
+
+describe("nombreDepartamento — formato título con tildes", () => {
+  it.each([
+    ["CUNDINAMARCA", "Cundinamarca"],
+    ["BOGOTA D.C.", "Bogotá D.C."],
+    ["BOGOTÁ, D.C.", "Bogotá, D.C."],
+    ["NORTE DE SANTANDER", "Norte de Santander"],
+    ["VALLE DEL CAUCA", "Valle del Cauca"],
+    ["ATLANTICO", "Atlántico"],
+    ["BOLIVAR", "Bolívar"],
+    ["BOYACA", "Boyacá"],
+    ["CAQUETA", "Caquetá"],
+    ["CHOCO", "Chocó"],
+    ["CORDOBA", "Córdoba"],
+    ["GUAINIA", "Guainía"],
+    ["NARIÑO", "Nariño"],
+    ["NARINO", "Nariño"],
+    ["QUINDIO", "Quindío"],
+    ["VAUPES", "Vaupés"],
+    ["LA GUAJIRA", "La Guajira"],
+    ["ARCHIPIELAGO DE SAN ANDRES, PROVIDENCIA Y SANTA CATALINA", "Archipiélago de San Andrés, Providencia y Santa Catalina"],
+    ["Antioquia", "Antioquia"],
+  ])("«%s» → «%s»", (entrada, salida) => {
+    expect(nombreDepartamento(entrada)).toBe(salida);
+  });
+
+  it("vacío o espacios: cadena vacía, sin lanzar", () => {
+    expect(nombreDepartamento("")).toBe("");
+    expect(nombreDepartamento("   ")).toBe("");
   });
 });

@@ -153,6 +153,8 @@ export interface Periodo {
   vencimiento: string | null;
   referenciaPago: string | null;
   noLiquidable: boolean;
+  /** impuestos.v1 1.6.0: texto del portal por el que la vigencia no se liquida («proceso fiscal»); null si no lo informa. */
+  motivoNoLiquidable?: string | null;
   reciboId?: string | null;
 }
 

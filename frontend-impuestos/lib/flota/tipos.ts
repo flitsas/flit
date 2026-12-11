@@ -61,6 +61,29 @@ export interface PlacaFlota {
   senalesActivas?: number;
   /** Solo en la vista global del Super Admin. */
   empresa?: { id: string; nombre: string } | null;
+  /** 1.6.0: situación calculada con la última ejecución exitosa; null si el backend no la manda (anterior a 1.6.0). */
+  situacion?: SituacionPlaca | null;
+  /** 1.6.0: total de la última ejecución exitosa; null si no hay valor. */
+  situacionTotal?: number | null;
+  /** 1.6.0: hay una exitosa y la ejecución más reciente, posterior, falló. */
+  ultimaFallida?: boolean;
+}
+
+/** Situación de una placa (impuestos.v1 1.6.0). */
+export type SituacionPlaca = "NO_APLICA" | "COACTIVO" | "CON_DEUDA" | "AL_DIA" | "SIN_OBLIGACION" | "SIN_COBERTURA" | "EN_CURSO" | "SIN_INFORMACION";
+
+/** Valores del query `situacion` de GET /liquidaciones/placas (1.6.0). Sin él, el backend excluye las NO_APLICA. */
+export type FiltroSituacion = "CON_DEUDA" | "COACTIVO" | "AL_DIA" | "SIN_OBLIGACION" | "SIN_INFORMACION" | "NO_APLICA";
+
+/** GET /liquidaciones/placas/resumen (1.6.0): conteos de los indicadores y departamentos con placas. */
+export interface ResumenPlacas {
+  conDeuda: { placas: number; total: number | null; sinValor: number };
+  coactivo: { placas: number };
+  alDia: { placas: number };
+  sinObligacion: { placas: number };
+  sinInformacion: { placas: number };
+  noAplica: { placas: number };
+  departamentos: Array<{ codigo: string; nombre: string; placas: number }>;
 }
 
 export interface FiltrosPlacas {
@@ -71,6 +94,7 @@ export interface FiltrosPlacas {
   hasta?: string;
   placa?: string;
   departamento?: string | null;
+  situacion?: FiltroSituacion | null;
   page: number;
   pageSize: number;
   orden?: "fecha" | "placa";

@@ -1,4 +1,4 @@
-// Capa de datos de flota (HU #14960) sobre contracts/openapi/impuestos.v1.yaml 1.5.0 (gerencial; resto 1.4.0), relativa a /api/v1/impuestos.
+// Capa de datos de flota (HU #14960) sobre contracts/openapi/impuestos.v1.yaml 1.6.0 (situación y resumen de placas), 1.5.0 (gerencial; resto 1.4.0), relativa a /api/v1/impuestos.
 // Cada función pide la ruta del contrato y ADAPTA la respuesta a los tipos internos de lib/flota/tipos.ts, así las
 // pantallas no dependen de la forma del cable. Los adaptadores aceptan también la forma interna (respuestas ya adaptadas o
 // dobles de prueba), para no romper si el backend se adelanta a un renombre. Un monto null sigue siendo «Sin dato».
@@ -29,6 +29,8 @@ import type {
   PlacaFlota,
   ProyeccionGerencial,
   ReprocesoRespuesta,
+  ResumenPlacas,
+  SituacionPlaca,
   RespuestaRunt,
   Senal,
   TrabajoCarga,
@@ -44,6 +46,7 @@ export const RUTAS_FLOTA = {
   trabajo: (t: string) => `/liquidaciones/masiva/trabajos/${id(t)}`,
   reintentarTrabajo: (t: string) => `/liquidaciones/masiva/trabajos/${id(t)}/reintentar`,
   placas: "/liquidaciones/placas",
+  resumenPlacas: "/liquidaciones/placas/resumen",
   ejecuciones: (placa: string) => `/liquidaciones/placas/${id(placa)}/ejecuciones`,
   liquidar: (placa: string) => `/liquidaciones/placas/${id(placa)}/liquidar`,
   reprocesos: "/liquidaciones/reprocesos",
@@ -120,6 +123,7 @@ export function queryPlacas(f: Partial<FiltrosPlacas>): string {
     hasta: f.hasta,
     placa: f.placa,
     departamento: f.departamento,
+    situacion: f.situacion,
     orden: f.orden,
     page: f.page,
     pageSize: f.pageSize ? Math.min(f.pageSize, PAGE_SIZE_MAXIMO) : f.pageSize,
@@ -140,12 +144,41 @@ export function adaptarPlaca(v: unknown): PlacaFlota {
     departamento: departamento(r.departamento),
     ejecucionId: txt(r.ejecucionId),
     senalesActivas: typeof senales === "boolean" ? (senales ? 1 : 0) : (num(senales) ?? 0),
+    // 1.6.0; un backend anterior no los manda: sin situación no se pinta chip.
+    situacion: txt(r.situacion) as SituacionPlaca | null,
+    situacionTotal: num(r.situacionTotal),
+    ultimaFallida: r.ultimaFallida === true,
   };
 }
 
 export async function listarPlacas(f: FiltrosPlacas, o: Opciones = {}): Promise<Pagina<PlacaFlota>> {
   const p = await apiFetch<Crudo>(`${RUTAS_FLOTA.placas}${queryPlacas(f)}`, o);
   return { items: lista(p.items).map(adaptarPlaca), total: num(p.total) ?? 0, page: num(p.page) ?? f.page, pageSize: num(p.pageSize) ?? f.pageSize };
+}
+
+const conteo = (v: unknown) => num(obj(v).placas) ?? 0;
+
+/** ResumenPlacas 1.6.0 → interna: un grupo ausente cuenta 0; el total de la deuda ausente es null («Sin dato»), nunca 0. */
+export function adaptarResumenPlacas(v: unknown): ResumenPlacas {
+  const r = obj(v);
+  const deuda = obj(r.conDeuda);
+  return {
+    conDeuda: { placas: conteo(deuda), total: num(deuda.total), sinValor: num(deuda.sinValor) ?? 0 },
+    coactivo: { placas: conteo(r.coactivo) },
+    alDia: { placas: conteo(r.alDia) },
+    sinObligacion: { placas: conteo(r.sinObligacion) },
+    sinInformacion: { placas: conteo(r.sinInformacion) },
+    noAplica: { placas: conteo(r.noAplica) },
+    departamentos: lista(r.departamentos)
+      .map((x) => ({ codigo: txt(obj(x).codigo) ?? "", nombre: txt(obj(x).nombre) ?? "", placas: conteo(x) }))
+      .filter((d) => d.codigo !== ""),
+  };
+}
+
+/** GET /liquidaciones/placas/resumen (1.6.0): indicadores de la grilla con el origen y el departamento vigentes. */
+export async function resumenPlacas(f: Pick<FiltrosPlacas, "origen" | "departamento">, o: Opciones = {}): Promise<ResumenPlacas> {
+  const q = query({ origen: f.origen === "express" ? "express" : undefined, departamento: f.departamento });
+  return adaptarResumenPlacas(await apiFetch<unknown>(`${RUTAS_FLOTA.resumenPlacas}${q}`, o));
 }
 
 function adaptarSenal(v: unknown): Senal {
@@ -174,6 +207,7 @@ function adaptarVigencia(v: unknown): VigenciaEjecucion {
     vencimiento: txt(g.vencimiento ?? g.fechaLimite),
     referenciaPago: txt(g.referenciaPago ?? g.referencia),
     noLiquidable: g.noLiquidable === true,
+    motivoNoLiquidable: txt(g.motivoNoLiquidable)?.trim() || null,
     senales: lista(g.senales).map(adaptarSenal),
   };
 }

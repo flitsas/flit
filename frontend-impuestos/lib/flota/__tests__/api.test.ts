@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MOTIVOS_FILA_PAGO,
   NOMBRES_KPI,
+  RUTAS_FLOTA,
   adaptarAlerta,
   adaptarAuditoria,
   adaptarCobertura,
@@ -17,6 +18,8 @@ import {
   listarEjecucionesHasta,
   obtenerAuditoria,
   obtenerProyeccion,
+  queryPlacas,
+  resumenPlacas,
   urlExportarAuditoria,
 } from "@/lib/flota/api";
 import { formatoMillones, formatoPorcentaje } from "@/lib/flota/formatoGerencial";
@@ -395,5 +398,84 @@ describe("adaptadores del contrato 1.5.0 (gerencial)", () => {
     expect(p.escenarios[1]).toMatchObject({ clave: "simulado", ipc: 4.5, total: 111 });
     expect(p.placasSinDatoServicio).toBe(2);
     expect(adaptarProyeccion({ anio: 2027, escenarios: [] }, 2027)).toMatchObject({ cierreActual: null, ahorroBeneficios: null, porEnergia: [], vehiculosAcantiladoEco: [] });
+  });
+});
+
+// impuestos.v1 1.6.0: situación por placa, resumen de indicadores y motivo de vigencia no liquidable.
+// Uso de ejemplo: await resumenPlacas({ origen: "todas", departamento: "25" }, { empresa }) → ResumenPlacas.
+describe("contrato 1.6.0 — situación, resumen y proceso fiscal", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("PlacaFlota: situacion, situacionTotal y ultimaFallida; sin ellos (backend viejo) valores seguros", () => {
+    expect(adaptarPlaca({ placa: "ABC123", origenes: ["LOTE"], situacion: "CON_DEUDA", situacionTotal: 884000, ultimaFallida: true })).toMatchObject({
+      situacion: "CON_DEUDA",
+      situacionTotal: 884000,
+      ultimaFallida: true,
+    });
+    expect(adaptarPlaca({ placa: "ABC123", origenes: ["LOTE"] })).toMatchObject({ situacion: null, situacionTotal: null, ultimaFallida: false });
+    expect(adaptarPlaca({ placa: "ABC123", origenes: ["LOTE"], situacion: "", situacionTotal: "x", ultimaFallida: "si" })).toMatchObject({
+      situacion: null,
+      situacionTotal: null,
+      ultimaFallida: false,
+    });
+  });
+
+  it("queryPlacas lleva situacion y departamento; sin situacion no se manda", () => {
+    const q = new URLSearchParams(queryPlacas({ origen: "todas", situacion: "COACTIVO", departamento: "25", page: 1, pageSize: 20 }));
+    expect([q.get("situacion"), q.get("departamento")]).toEqual(["COACTIVO", "25"]);
+    expect(new URLSearchParams(queryPlacas({ origen: "todas", situacion: null, page: 1, pageSize: 20 })).has("situacion")).toBe(false);
+  });
+
+  it("resumenPlacas: GET /liquidaciones/placas/resumen con origen y departamento; adapta los grupos", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        conDeuda: { placas: 174, total: 346149333, sinValor: 121 },
+        coactivo: { placas: 8 },
+        alDia: { placas: 2291 },
+        sinObligacion: { placas: 3 },
+        sinInformacion: { placas: 373 },
+        noAplica: { placas: 1117 },
+        departamentos: [{ codigo: "25", nombre: "CUNDINAMARCA", placas: 1756 }],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    expect(RUTAS_FLOTA.resumenPlacas).toBe("/liquidaciones/placas/resumen");
+    const r = await resumenPlacas({ origen: "express", departamento: "25" }, { empresa: "e-9" });
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]), "http://app");
+    expect(url.pathname).toBe("/api/v1/impuestos/liquidaciones/placas/resumen");
+    expect([url.searchParams.get("origen"), url.searchParams.get("departamento"), url.searchParams.get("empresa")]).toEqual(["express", "25", "e-9"]);
+    expect(r).toEqual({
+      conDeuda: { placas: 174, total: 346149333, sinValor: 121 },
+      coactivo: { placas: 8 },
+      alDia: { placas: 2291 },
+      sinObligacion: { placas: 3 },
+      sinInformacion: { placas: 373 },
+      noAplica: { placas: 1117 },
+      departamentos: [{ codigo: "25", nombre: "CUNDINAMARCA", placas: 1756 }],
+    });
+  });
+
+  it("resumenPlacas: TODAS sin departamento no manda parámetros; grupos ausentes en 0, total ausente null", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ conDeuda: { placas: 2 } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await resumenPlacas({ origen: "todas", departamento: null });
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]), "http://app");
+    expect(url.search).toBe("");
+    expect(r).toEqual({
+      conDeuda: { placas: 2, total: null, sinValor: 0 },
+      coactivo: { placas: 0 },
+      alDia: { placas: 0 },
+      sinObligacion: { placas: 0 },
+      sinInformacion: { placas: 0 },
+      noAplica: { placas: 0 },
+      departamentos: [],
+    });
+  });
+
+  it("vigencia de la ejecución: motivoNoLiquidable del portal; ausente → null", () => {
+    const base = { numero: 1, itemId: "I1", liquidacion: { id: "L1", tipo: "INDIVIDUAL" }, disparo: "CARGA", iniciadoEn: "2026-12-10T15:00:00Z", estado: "EXITOSO", recibos: [] };
+    const e = adaptarEjecucion({ ...base, vigencias: [{ periodo: 2023, noLiquidable: true, total: null, motivoNoLiquidable: "Proceso de cobro coactivo" }, { periodo: 2024 }] });
+    expect(e.vigencias[0]).toMatchObject({ noLiquidable: true, totalAPagar: null, motivoNoLiquidable: "Proceso de cobro coactivo" });
+    expect(e.vigencias[1].motivoNoLiquidable).toBeNull();
   });
 });
