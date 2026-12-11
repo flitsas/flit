@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Impuestos
-  version: "1.6.0"
+  version: "1.7.0"
   description: >
     Endpoints REST del producto Impuestos (core-impuestos) bajo /api/v1/impuestos (HU #14694, ADR-0093; plan
     docs/impuestos/plan-implementacion.md §5.1; deltas de la 1.1.0 en §5.7 y de la 1.2.0 en §5.8). La app web llega por el gateway con el
@@ -61,6 +61,15 @@ info:
     `ahorroBeneficios` y `placasSinDatoServicio`. Catálogo de tarifas: tramos inclusivos, sin huecos ni solapes, el primero
     desde 0 (400 TRAMOS_INVALIDOS). Importación de pagos: una fila repetida (obligación, referencia, fecha, monto) se
     rechaza con PAGO_DUPLICADO.
+
+
+    Deltas 1.7.0 (contacto de liquidación, HU #14959): ContactoLiquidacionEntrada y ContactoLiquidacion suman
+    `departamentoDireccion` (código DANE de 2 dígitos del departamento de la dirección, uno de los 33; si no, 422
+    VALOR_INVALIDO con `campo=departamentoDireccion`; con `municipioCodigo`, manda su prefijo) y `celular` (solo dígitos,
+    de 1 a 10; si no, 422 CELULAR_INVALIDO). `telefono` pasa a fijo de exactamente 7 dígitos (422 TELEFONO_INVALIDO,
+    literal nuevo). CONTACTO_SIN_DATOS cuenta también el celular. Al liquidar, el contacto solo completa lo que el RUNT
+    no trae: su celular para `OwnerCellPhone`, su fijo para `OwnerPhone` y el nombre del departamento para
+    `OwnerAddressDepartment`.
 
 
     Deltas 1.6.0 (ajustes de flota tomados de Kyverum, HU #14959; aditivos salvo el filtro por defecto): PlacaFlota suma
@@ -198,10 +207,12 @@ x-flit-literales:
     UMBRAL_INVALIDO: El valor no es válido.
     DEPARTAMENTO_YA_CONFIGURADO: Uno o más departamentos ya tienen un contacto configurado.
     CONTACTO_GENERAL_EXISTE: Ya hay un contacto para todos los departamentos.
-    CONTACTO_SIN_DATOS: Escribe al menos una dirección, un correo o un teléfono.
+    CONTACTO_SIN_DATOS: Escribe al menos una dirección, un correo, un teléfono o un celular.
     CONTACTO_SIN_DEPARTAMENTOS: Elige al menos un departamento o marca «Todos los departamentos».
     CONTACTO_NO_ENCONTRADO: El contacto no existe.
-    TELEFONO_INVALIDO: El teléfono no es válido.
+    TELEFONO_INVALIDO: El teléfono debe tener 7 dígitos.
+    # 1.7.0: celular del contacto de liquidación.
+    CELULAR_INVALIDO: El celular debe tener máximo 10 dígitos.
     PRESUPUESTO_INVALIDO: El presupuesto debe ser mayor que cero
     PAGO_MONTO_INVALIDO: El monto del pago no es válido.
     PAGO_FECHA_INVALIDA: La fecha del pago no es válida.
@@ -1515,7 +1526,7 @@ paths:
           description: DEPARTAMENTO_YA_CONFIGURADO (con `departamentos`) o CONTACTO_GENERAL_EXISTE.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
         "422":
-          description: CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, CORREO_INVALIDO, TELEFONO_INVALIDO o DEPARTAMENTO_NO_DISPONIBLE.
+          description: CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, CORREO_INVALIDO, TELEFONO_INVALIDO, CELULAR_INVALIDO, VALOR_INVALIDO (departamentoDireccion) o DEPARTAMENTO_NO_DISPONIBLE.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
 
   /api/v1/impuestos/configuracion/contactos/{contactoId}:
@@ -1543,7 +1554,7 @@ paths:
           description: DEPARTAMENTO_YA_CONFIGURADO (con `departamentos`) o CONTACTO_GENERAL_EXISTE.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
         "422":
-          description: CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, CORREO_INVALIDO, TELEFONO_INVALIDO o DEPARTAMENTO_NO_DISPONIBLE.
+          description: CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, CORREO_INVALIDO, TELEFONO_INVALIDO, CELULAR_INVALIDO, VALOR_INVALIDO (departamentoDireccion) o DEPARTAMENTO_NO_DISPONIBLE.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
     delete:
       tags: [Configuracion]
@@ -3681,7 +3692,7 @@ components:
 
     ContactoLiquidacion:
       type: object
-      required: [id, nombre, aplicaTodos, departamentos, direccion, municipioCodigo, correo, telefono, actualizadoEn]
+      required: [id, nombre, aplicaTodos, departamentos, direccion, municipioCodigo, departamentoDireccion, correo, telefono, celular, actualizadoEn]
       properties:
         id: { type: string, format: uuid }
         nombre: { type: string, maxLength: 80 }
@@ -3689,8 +3700,10 @@ components:
         departamentos: { type: array, items: { type: string, pattern: "^[0-9]{2}$" } }
         direccion: { type: string, nullable: true }
         municipioCodigo: { type: string, nullable: true, pattern: "^[0-9]{5}$" }
+        departamentoDireccion: { type: string, nullable: true, pattern: "^[0-9]{2}$" }
         correo: { type: string, nullable: true, format: email }
-        telefono: { type: string, nullable: true }
+        telefono: { type: string, nullable: true, pattern: "^[0-9]{7}$" }
+        celular: { type: string, nullable: true, pattern: "^[0-9]{1,10}$" }
         actualizadoEn: { type: string, format: date-time }
         actualizadoPor: { type: string, nullable: true }
 
@@ -3704,8 +3717,10 @@ components:
         departamentos: { type: array, maxItems: 40, items: { type: string, pattern: "^[0-9]{2}$" } }
         direccion: { type: string, nullable: true, maxLength: 200 }
         municipioCodigo: { type: string, nullable: true, pattern: "^[0-9]{5}$" }
+        departamentoDireccion: { type: string, nullable: true, pattern: "^[0-9]{2}$" }
         correo: { type: string, nullable: true, format: email, maxLength: 254 }
-        telefono: { type: string, nullable: true, maxLength: 20 }
+        telefono: { type: string, nullable: true, pattern: "^[0-9]{7}$" }
+        celular: { type: string, nullable: true, pattern: "^[0-9]{1,10}$" }
 
     CoberturaContactos:
       type: object

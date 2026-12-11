@@ -575,6 +575,11 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("aplica_todos");
 
+                    b.Property<byte[]>("CelularCifrado")
+                        .HasColumnType("bytea")
+                        .HasColumnName("celular_cifrado")
+                        .HasComment("@pii:high Celular de liquidación cifrado (impuestos.pii.v1).");
+
                     b.Property<byte[]>("CorreoCifrado")
                         .HasColumnType("bytea")
                         .HasColumnName("correo_cifrado")
@@ -632,7 +637,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         {
                             t.HasComment("Contactos de liquidación por compañía y departamento (D1). Solo completan lo que el RUNT no trae. PII cifrada.");
 
-                            t.HasCheckConstraint("ck_contacto_algo", "direccion_cifrada IS NOT NULL OR correo_cifrado IS NOT NULL OR telefono_cifrado IS NOT NULL");
+                            t.HasCheckConstraint("ck_contacto_algo", "direccion_cifrada IS NOT NULL OR correo_cifrado IS NOT NULL OR telefono_cifrado IS NOT NULL OR celular_cifrado IS NOT NULL");
                         });
                 });
 
