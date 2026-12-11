@@ -14,6 +14,26 @@ public static class GerenteEndpoints
         g.MapGet("/gerente/hallazgos", Hallazgos).RequirePermiso(Permisos.ReportesVer);
         g.MapGet("/gerente/cartera", Cartera).RequirePermiso(Permisos.ReportesVer);
         g.MapGet("/gerente/serie-infraccion", SerieInfraccion).RequirePermiso(Permisos.ReportesVer);
+        g.MapGet("/gerente/operacion", Operacion).RequirePermiso(Permisos.ReportesVer);
+        g.MapGet("/gerente/dp", Dp).RequirePermiso(Permisos.ReportesVer);
+    }
+
+    /// <summary>El alcance de Gestión: sin <c>desde</c> ni <c>hasta</c>, lo pendiente a hoy; con ellos, lo impuesto en el periodo.</summary>
+    private static async Task<IResult> Operacion(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, UsuarioActual usuario, Capacidades capacidades,
+        ServicioReportes reportes, Reloj reloj, CancellationToken ct)
+    {
+        var a = await ReportesEndpoints.AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false);
+        if (desde is null && hasta is null)
+            a = ServicioReportes.SinPeriodo(a.Tenant, a.Nit);
+        return Results.Ok(await reportes.OperacionGerenteAsync(a, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>El mismo periodo que <c>/reportes/dp</c>.</summary>
+    private static async Task<IResult> Dp(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, UsuarioActual usuario, Capacidades capacidades,
+        ServicioReportes reportes, Reloj reloj, CancellationToken ct)
+    {
+        var a = await ReportesEndpoints.AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false);
+        return Results.Ok(await reportes.DpGerenteAsync(a, ct).ConfigureAwait(false));
     }
 
     /// <summary>Hasta 6 hallazgos ya redactados y ordenados; lo pendiente es a hoy y la tendencia mira el mes cerrado a <c>hasta</c>.</summary>
