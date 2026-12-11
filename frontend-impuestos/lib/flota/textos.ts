@@ -120,7 +120,7 @@ export function textoResultado(resultado: string | null | undefined, motivo?: st
 }
 
 export const DISPAROS: Readonly<Record<Disparo, string>> = {
-  CARGA: "Carga",
+  CARGA: "Carga masiva",
   EXPRESS: "Express",
   REPROCESO: "Reproceso",
   LIQUIDAR_AHORA: "Liquidar ahora",

@@ -219,15 +219,15 @@ function AcordeonEjecucion({
   const marca = marcaEjecucion(e);
   const resultado = e.estado === "EXITOSO" ? textoResultado(e.resultadoStatus, e.statusMotivo) : null;
   const titulo = (
-    <span className="flex flex-wrap items-center gap-2">
+    <span className="flex w-full flex-wrap items-center gap-2">
       <span className="sr-only">Ejecución del </span>
       <time dateTime={e.iniciadoEn} className="tabular-nums">
         {formatoFecha(e.iniciadoEn)}
       </time>
       <Marca tono="tinta">{DISPAROS[e.disparo] ?? e.disparo}</Marca>
       <Marca tono={marca.tono}>{marca.texto}</Marca>
-      {resultado ? <span className="text-sm font-medium">{resultado}</span> : null}
-      <span className="ml-auto text-sm">
+      <span className="ml-auto flex items-center gap-2 text-right text-sm">
+        {resultado ? <span className="font-medium">{resultado}</span> : null}
         <Monto valor={e.total} />
       </span>
     </span>
