@@ -134,12 +134,26 @@ describe("utilidades del gerente (Epic #14971, HU #14979)", () => {
     expect(hrefEnlace({ destino: "reportes", ruta: "/reportes/gestion", query: {} })).toBe("/reportes/gestion");
   });
 
+  it("el mes cerrado sale del corte min(hasta, hoy), igual que MesCerrado del backend", async () => {
+    const { mesCerrado } = await import("@/lib/gerente");
+    expect(mesCerrado("2026-12-11")).toBe("2026-11");
+    expect(mesCerrado("2026-12-11", "2026-11-30")).toBe("2026-11");
+    expect(mesCerrado("2026-12-11", "2026-11-15")).toBe("2026-10");
+    // hasta después de hoy no cuenta: no se pasa de hoy.
+    expect(mesCerrado("2026-12-11", "2026-12-31")).toBe("2026-11");
+    expect(mesCerrado("2027-01-31")).toBe("2027-01");
+    expect(mesCerrado("2027-01-01", "2026-12-31")).toBe("2026-12");
+  });
+
   it("la lectura de la serie compara el último mes con el promedio de los tres anteriores", async () => {
     const { lecturaTendencia } = await import("@/lib/gerente");
     const m = (periodo: string, cantidad: number) => ({ periodo, cantidad, valor: 0 });
-    expect(lecturaTendencia([m("a", 100), m("b", 100), m("c", 100), m("d", 80)], (p) => p)).toBe("d: 80 infracciones, 20 % menos que el promedio de los tres meses anteriores (100).");
-    expect(lecturaTendencia([m("a", 0), m("b", 0), m("c", 0), m("d", 1)], (p) => p)).toBe("d: 1 infracción; en los tres meses anteriores no hubo.");
-    expect(lecturaTendencia([m("a", 1)], (p) => p)).toBeNull();
+    const hoy = "2026-12-11";
+    expect(lecturaTendencia([m("2026-08", 100), m("2026-09", 100), m("2026-10", 100), m("2026-11", 80)], (p) => p, hoy)).toBe(
+      "2026-11: 80 infracciones, 20 % menos que el promedio de los tres meses anteriores (100).",
+    );
+    expect(lecturaTendencia([m("2026-08", 0), m("2026-09", 0), m("2026-10", 0), m("2026-11", 1)], (p) => p, hoy)).toBe("2026-11: 1 infracción; en los tres meses anteriores no hubo.");
+    expect(lecturaTendencia([m("2026-11", 1)], (p) => p, hoy)).toBeNull();
     // REX: el mes de hoy no ha cerrado: se compara noviembre (cerrado) y no diciembre con 11 días.
     const serie = [m("2026-08", 600), m("2026-09", 655), m("2026-10", 710), m("2026-11", 812), m("2026-12", 50)];
     expect(lecturaTendencia(serie, (p) => p, "2026-12-11")).toBe("2026-11: 812 infracciones, 24 % más que el promedio de los tres meses anteriores (655).");
@@ -147,5 +161,11 @@ describe("utilidades del gerente (Epic #14971, HU #14979)", () => {
     expect(lecturaTendencia(serie, (p) => p, "2027-01-05")).toBe("2026-12: 50 infracciones, 93 % menos que el promedio de los tres meses anteriores (726).");
     // Con el mes en curso fuera, deben quedar cuatro meses cerrados.
     expect(lecturaTendencia(serie.slice(1), (p) => p, "2026-12-11")).toBeNull();
+    // REX (2.ª vuelta): el corte es min(hasta, hoy), como MesCerrado del backend. Con hasta = 15-nov, noviembre no ha
+    // cerrado: se compara octubre (710) con julio, agosto y septiembre.
+    const conJulio = [m("2026-07", 590), ...serie.slice(0, 4)];
+    expect(lecturaTendencia(conJulio, (p) => p, "2026-12-11", "2026-11-15")).toBe("2026-10: 710 infracciones, 15 % más que el promedio de los tres meses anteriores (615).");
+    // Con hasta = 30-nov, noviembre ya cerró.
+    expect(lecturaTendencia(conJulio, (p) => p, "2026-12-11", "2026-11-30")).toMatch(/^2026-11: 812 infracciones/);
   });
 });

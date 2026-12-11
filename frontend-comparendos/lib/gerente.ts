@@ -199,12 +199,30 @@ export function esMesEnCurso(periodo: string, hoy: string = diaColombia()): bool
 }
 
 /**
- * La lectura bajo la serie por fecha de infracción: el último mes CERRADO contra el promedio de los tres anteriores, como
- * el hallazgo «tendencia» de la API (REX: comparar el mes en curso, con pocos días, decía «65 % menos»). Solo describe; la
- * alerta (±20 % con al menos 30) la decide la API. null si no hay cuatro meses cerrados.
+ * El último mes cerrado al corte del periodo, sin pasar de hoy: el mismo `MesCerrado` del backend. Con hasta = 30-nov es
+ * noviembre; con hasta = 15-nov, octubre; con hoy = 11-dic, noviembre. Devuelve «aaaa-mm».
  */
-export function lecturaTendencia(meses: MesInfraccion[], nombre: (periodo: string) => string, hoy: string = diaColombia()): string | null {
-  const cerrados = meses.length > 0 && esMesEnCurso(meses[meses.length - 1].periodo, hoy) ? meses.slice(0, -1) : meses;
+export function mesCerrado(hoy: string, hasta?: string | null): string {
+  const corte = hasta && hasta < hoy ? hasta : hoy;
+  const d = new Date(`${corte}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  const m = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1));
+  return `${m.getUTCFullYear()}-${String(m.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * La lectura bajo la serie por fecha de infracción: el último mes CERRADO (al corte min(hasta, hoy)) contra el promedio de
+ * los tres anteriores, como el hallazgo «tendencia» de la API (REX: comparar el mes en curso, con pocos días, decía «65 %
+ * menos»). Solo describe; la alerta (±20 % con al menos 30) la decide la API. null si no hay cuatro meses cerrados.
+ */
+export function lecturaTendencia(
+  meses: MesInfraccion[],
+  nombre: (periodo: string) => string,
+  hoy: string = diaColombia(),
+  hasta?: string | null,
+): string | null {
+  const cerrado = mesCerrado(hoy, hasta);
+  const cerrados = meses.filter((m) => m.periodo <= cerrado);
   if (cerrados.length < 4) return null;
   const ultimo = cerrados[cerrados.length - 1];
   const previos = cerrados.slice(-4, -1);

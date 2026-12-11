@@ -195,6 +195,27 @@ describe("Reportes › Vehículos (Epic #14971, HU #14982)", () => {
     expect(screen.getByTestId("conductores")).toBeTruthy();
   });
 
+  it("REX (2.ª vuelta): con «todas las empresas», cada fila dice su empresa y abre la bandeja de esa empresa", async () => {
+    sesion = superAdmin;
+    respuestas["/reportes/vehiculos"] = () => ({
+      placas: [
+        { placa: "GZL987", cantidad: 3, organismos: 1, valor: 2_000_000, empresaId: "e1", empresa: "Renting" },
+        { placa: "GZL987", cantidad: 2, organismos: 1, valor: 1_000_000, empresaId: "e2", empresa: "Bancolombia" },
+      ],
+      total: 2,
+      pagina: 1,
+    });
+    render(<VehiculosPage />);
+    const ranking = await screen.findByTestId("placas-ranking");
+    const renting = await within(ranking).findByRole("link", { name: /^GZL987 de Renting: 3 comparendos/ });
+    expect(renting.getAttribute("href")).toBe("/bandeja?placas=GZL987&pagado=false&empresa=e1&origen=reportes");
+    expect(within(ranking).getByRole("link", { name: /^GZL987 de Bancolombia: 2 comparendos/ }).getAttribute("href")).toBe(
+      "/bandeja?placas=GZL987&pagado=false&empresa=e2&origen=reportes",
+    );
+    expect(within(ranking).getByText("Renting")).toBeTruthy();
+    expect(within(ranking).getByText("Bancolombia")).toBeTruthy();
+  });
+
   it("textos del conductor y de la placa", () => {
     expect(normalizarPlaca(" abc-12 3 ")).toBe("ABC123");
     expect(textoConductor({ tipoDocumento: "CE", documentoEnmascarado: "···0187", nombreCorto: "Diana M. G." })).toBe("CE ···0187 · Diana M. G.");

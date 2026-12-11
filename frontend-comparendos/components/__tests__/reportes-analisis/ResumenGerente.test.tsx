@@ -47,7 +47,8 @@ const cartera = {
   vehiculos: 4542,
   camara: parte(4243, 0.71, { fotomulta: "true", pagado: "false" }),
   evitables: parte(826, 0.138, { codigoInfraccion: "D02,C35", pagado: "false" }),
-  coactivo: parte(137, 0.023, { cobroCoactivo: "true" }),
+  // El coactivo cuenta también lo pagado: no es una parte de los pendientes y su porcentaje llega null (REX).
+  coactivo: { ...parte(137, 0, { cobroCoactivo: "true" }), porcentaje: null },
   promedioPorVehiculo: 880_000,
   datosAl: new Date(Date.now() - 60_000).toISOString(),
 };
@@ -124,6 +125,10 @@ describe("Resumen del gerente (Epic #14971, HU #14979)", () => {
     expect(within(c).getByText("13,8 % · 826")).toBeTruthy();
     expect(within(c).getByRole("link", { name: /^Detectados por cámara: 71 %/ }).getAttribute("href")).toBe("/bandeja?fotomulta=true&pagado=false&origen=reportes");
     expect(within(c).getByRole("link", { name: /^Evitables/ }).getAttribute("href")).toBe("/bandeja?codigoInfraccion=D02%2CC35&pagado=false&origen=reportes");
+    // El coactivo, sin «%»: solo cantidad y valor, también en el nombre accesible.
+    const coactivo = within(c).getByRole("link", { name: /^En cobro coactivo/ });
+    expect(coactivo.getAttribute("aria-label")).toBe("En cobro coactivo: 137 comparendos por $\u00a0137.000.000. Ver en la bandeja");
+    expect(coactivo.textContent).not.toMatch(/%/);
     expect(within(c).getByText("Deuda promedio por vehículo con pendientes")).toBeTruthy();
     expect(within(c).getByText("$ 880.000")).toBeTruthy();
     // La franja dice de cuándo son los datos.

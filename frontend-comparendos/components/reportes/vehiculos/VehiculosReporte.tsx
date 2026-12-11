@@ -114,6 +114,9 @@ export function VehiculosReporte() {
   }, [placa]);
 
   const bandeja = (q: Record<string, string>) => hrefBandeja({ ...q, ...(filtros.nit ? { nits: filtros.nit } : {}) }, { empresa: filtros.empresa, origen: "reportes" });
+  // Una fila de «todas las empresas» abre la bandeja de SU empresa: así la cifra coincide.
+  const bandejaDe = (q: Record<string, string>, empresaId?: string | null) =>
+    hrefBandeja({ ...q, ...(filtros.nit ? { nits: filtros.nit } : {}) }, { empresa: empresaId ?? filtros.empresa, origen: "reportes" });
   // Con periodo, las placas y lo evitable son lo pendiente impuesto en él: el enlace lleva el mismo corte (como Gestión).
   const corteImposicion: Record<string, string> = conPeriodo && filtros.desde && filtros.hasta ? { imposicionDesde: filtros.desde, imposicionHasta: filtros.hasta } : {};
   const noEncontrada = ficha.estado === "ready" && ficha.datos === null;
@@ -123,9 +126,13 @@ export function VehiculosReporte() {
       key: "placa",
       header: "Placa",
       render: (p) => (
-        <button type="button" onClick={() => verFicha(p.placa)} aria-label={`Ver la ficha de ${p.placa}`} className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-azul-texto)]" disabled={sinEmpresa}>
-          <Placa placa={p.placa} />
-        </button>
+        <span className="inline-flex flex-col items-start gap-1">
+          <button type="button" onClick={() => verFicha(p.placa)} aria-label={`Ver la ficha de ${p.placa}`} className="rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-azul-texto)]" disabled={sinEmpresa}>
+            <Placa placa={p.placa} />
+          </button>
+          {/* Con «todas las empresas» la misma placa puede salir en dos empresas: la fila dice de cuál es. */}
+          {p.empresa && <span className="text-xs text-[color:var(--di-text-tertiary)]">{p.empresa}</span>}
+        </span>
       ),
     },
     { key: "cantidad", header: "Pendientes", align: "right", render: (p) => n(p.cantidad) },
@@ -136,8 +143,8 @@ export function VehiculosReporte() {
       header: <span className="sr-only">En la bandeja</span>,
       render: (p) => (
         <Link
-          href={bandeja({ placas: p.placa, pagado: "false", ...corteImposicion })}
-          aria-label={`${p.placa}: ${comparendos(p.cantidad)} pendientes ante ${organismos(p.organismos)}${p.valor === null ? "" : ` por ${formatoPesos(p.valor)}`}. Ver en la bandeja`}
+          href={bandejaDe({ placas: p.placa, pagado: "false", ...corteImposicion }, p.empresaId)}
+          aria-label={`${p.placa}${p.empresa ? ` de ${p.empresa}` : ""}: ${comparendos(p.cantidad)} pendientes ante ${organismos(p.organismos)}${p.valor === null ? "" : ` por ${formatoPesos(p.valor)}`}. Ver en la bandeja`}
           className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-semibold text-[color:var(--kit-azul-texto)] underline-offset-2 hover:underline"
         >
           Ver en la bandeja
@@ -315,7 +322,7 @@ export function VehiculosReporte() {
             ariaLabel="Placas que más deben"
             tarjeta={false}
             rows={v?.placas ?? []}
-            getRowKey={(p) => p.placa}
+            getRowKey={(p) => (p.empresaId ? `${p.empresaId}:${p.placa}` : p.placa)}
             columns={columnasPlacas}
             status={placas.estado}
             errorMessage={placas.error ?? undefined}
