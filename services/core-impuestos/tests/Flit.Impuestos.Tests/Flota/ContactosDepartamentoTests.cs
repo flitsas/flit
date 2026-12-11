@@ -146,7 +146,7 @@ public sealed class ContactosDepartamentoTests
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = Guid.NewGuid();
         var sinContactos = Guid.NewGuid();
-        await SembrarContactoAsync(api, empresa, "General", [], aplicaTodos: true, telefono: "6010000000", ct: ct);
+        await SembrarContactoAsync(api, empresa, "General", [], aplicaTodos: true, telefono: "6010000", ct: ct);
         await SembrarContactoAsync(api, empresa, "Sede Antioquia", ["05"], correo: "a@empresa.test", ct: ct);
         var proteccion = api.App.Services.GetRequiredService<IProteccionImpuestos>();
 
@@ -160,7 +160,7 @@ public sealed class ContactosDepartamentoTests
 
     internal static async Task<Guid> SembrarContactoAsync(
         ApiDePrueba api, Guid empresa, string nombre, string[] departamentos, bool aplicaTodos = false, string? correo = null,
-        string? direccion = null, string? telefono = null, CancellationToken ct = default)
+        string? direccion = null, string? telefono = null, string? celular = null, string? departamentoDireccion = null, CancellationToken ct = default)
     {
         var proteccion = api.App.Services.GetRequiredService<IProteccionImpuestos>();
         await using var db = api.Contexto(empresa);
@@ -172,6 +172,8 @@ public sealed class ContactosDepartamentoTests
             CorreoCifrado = correo is null ? null : proteccion.ProtegerPii(correo),
             DireccionCifrada = direccion is null ? null : proteccion.ProtegerPii(direccion),
             TelefonoCifrado = telefono is null ? null : proteccion.ProtegerPii(telefono),
+            CelularCifrado = celular is null ? null : proteccion.ProtegerPii(celular),
+            DepartamentoDireccion = departamentoDireccion,
             CreadoEn = DateTimeOffset.UtcNow,
             ActualizadoEn = DateTimeOffset.UtcNow,
         };

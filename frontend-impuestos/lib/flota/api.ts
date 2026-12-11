@@ -1,10 +1,10 @@
-// Capa de datos de flota (HU #14960) sobre contracts/openapi/impuestos.v1.yaml 1.4.0, relativa a /api/v1/impuestos.
+// Capa de datos de flota (HU #14960) sobre contracts/openapi/impuestos.v1.yaml 1.6.0 (situación y resumen de placas), 1.5.0 (gerencial; resto 1.4.0), relativa a /api/v1/impuestos.
 // Cada función pide la ruta del contrato y ADAPTA la respuesta a los tipos internos de lib/flota/tipos.ts, así las
 // pantallas no dependen de la forma del cable. Los adaptadores aceptan también la forma interna (respuestas ya adaptadas o
 // dobles de prueba), para no romper si el backend se adelanta a un renombre. Un monto null sigue siendo «Sin dato».
 import { API_PREFIX, apiFetch, apiGetArchivo } from "@/lib/api";
 import { conEmpresa } from "@/lib/empresaSeleccionada";
-import type { Departamento, Recibo } from "@/lib/liquidaciones/tipos";
+import type { Departamento, ProcesoFiscal, Recibo } from "@/lib/liquidaciones/tipos";
 import type {
   Alerta,
   CoberturaContactos,
@@ -25,9 +25,12 @@ import type {
   PaginaEjecuciones,
   PagoEntrada,
   PagoHistorial,
+  ParametrosProyeccion,
   PlacaFlota,
   ProyeccionGerencial,
   ReprocesoRespuesta,
+  ResumenPlacas,
+  SituacionPlaca,
   RespuestaRunt,
   Senal,
   TrabajoCarga,
@@ -43,6 +46,7 @@ export const RUTAS_FLOTA = {
   trabajo: (t: string) => `/liquidaciones/masiva/trabajos/${id(t)}`,
   reintentarTrabajo: (t: string) => `/liquidaciones/masiva/trabajos/${id(t)}/reintentar`,
   placas: "/liquidaciones/placas",
+  resumenPlacas: "/liquidaciones/placas/resumen",
   ejecuciones: (placa: string) => `/liquidaciones/placas/${id(placa)}/ejecuciones`,
   liquidar: (placa: string) => `/liquidaciones/placas/${id(placa)}/liquidar`,
   reprocesos: "/liquidaciones/reprocesos",
@@ -119,6 +123,7 @@ export function queryPlacas(f: Partial<FiltrosPlacas>): string {
     hasta: f.hasta,
     placa: f.placa,
     departamento: f.departamento,
+    situacion: f.situacion,
     orden: f.orden,
     page: f.page,
     pageSize: f.pageSize ? Math.min(f.pageSize, PAGE_SIZE_MAXIMO) : f.pageSize,
@@ -139,12 +144,41 @@ export function adaptarPlaca(v: unknown): PlacaFlota {
     departamento: departamento(r.departamento),
     ejecucionId: txt(r.ejecucionId),
     senalesActivas: typeof senales === "boolean" ? (senales ? 1 : 0) : (num(senales) ?? 0),
+    // 1.6.0; un backend anterior no los manda: sin situación no se pinta chip.
+    situacion: txt(r.situacion) as SituacionPlaca | null,
+    situacionTotal: num(r.situacionTotal),
+    ultimaFallida: r.ultimaFallida === true,
   };
 }
 
 export async function listarPlacas(f: FiltrosPlacas, o: Opciones = {}): Promise<Pagina<PlacaFlota>> {
   const p = await apiFetch<Crudo>(`${RUTAS_FLOTA.placas}${queryPlacas(f)}`, o);
   return { items: lista(p.items).map(adaptarPlaca), total: num(p.total) ?? 0, page: num(p.page) ?? f.page, pageSize: num(p.pageSize) ?? f.pageSize };
+}
+
+const conteo = (v: unknown) => num(obj(v).placas) ?? 0;
+
+/** ResumenPlacas 1.6.0 → interna: un grupo ausente cuenta 0; el total de la deuda ausente es null («Sin dato»), nunca 0. */
+export function adaptarResumenPlacas(v: unknown): ResumenPlacas {
+  const r = obj(v);
+  const deuda = obj(r.conDeuda);
+  return {
+    conDeuda: { placas: conteo(deuda), total: num(deuda.total), sinValor: num(deuda.sinValor) ?? 0 },
+    coactivo: { placas: conteo(r.coactivo) },
+    alDia: { placas: conteo(r.alDia) },
+    sinObligacion: { placas: conteo(r.sinObligacion) },
+    sinInformacion: { placas: conteo(r.sinInformacion) },
+    noAplica: { placas: conteo(r.noAplica) },
+    departamentos: lista(r.departamentos)
+      .map((x) => ({ codigo: txt(obj(x).codigo) ?? "", nombre: txt(obj(x).nombre) ?? "", placas: conteo(x) }))
+      .filter((d) => d.codigo !== ""),
+  };
+}
+
+/** GET /liquidaciones/placas/resumen (1.6.0): indicadores de la grilla con el origen y el departamento vigentes. */
+export async function resumenPlacas(f: Pick<FiltrosPlacas, "origen" | "departamento">, o: Opciones = {}): Promise<ResumenPlacas> {
+  const q = query({ origen: f.origen === "express" ? "express" : undefined, departamento: f.departamento });
+  return adaptarResumenPlacas(await apiFetch<unknown>(`${RUTAS_FLOTA.resumenPlacas}${q}`, o));
 }
 
 function adaptarSenal(v: unknown): Senal {
@@ -156,6 +190,12 @@ function adaptarSenal(v: unknown): Senal {
     texto,
     origen: txt(s.origen) ?? (texto && /propietario anterior/i.test(texto) ? "receipt_other_holder" : null),
   };
+}
+
+/** ProcesoFiscal 1.6.0: cada campo texto o null (un vacío o un no-texto es null). */
+function adaptarProcesoFiscal(v: unknown): ProcesoFiscal {
+  const p = obj(v);
+  return { codigo: txt(p.codigo), descripcion: txt(p.descripcion), estado: txt(p.estado), resolucion: txt(p.resolucion) };
 }
 
 function adaptarVigencia(v: unknown): VigenciaEjecucion {
@@ -173,16 +213,21 @@ function adaptarVigencia(v: unknown): VigenciaEjecucion {
     vencimiento: txt(g.vencimiento ?? g.fechaLimite),
     referenciaPago: txt(g.referenciaPago ?? g.referencia),
     noLiquidable: g.noLiquidable === true,
+    motivoNoLiquidable: txt(g.motivoNoLiquidable)?.trim() || null,
     senales: lista(g.senales).map(adaptarSenal),
+    procesosFiscales: lista(g.procesosFiscales).map(adaptarProcesoFiscal),
   };
 }
+
+/** TipoRecibo 1.8.0; un tipo que no está aquí sigue cayendo en VIGENCIA, como antes. */
+const TIPOS_RECIBO_CONOCIDOS: ReadonlySet<string> = new Set(["VIGENCIA", "CONSOLIDADO", "PAZ_Y_SALVO", "HISTORIAL_PAGOS", "ESTADO_CUENTA", "NOTIFICACION", "CONSTANCIA_CONSULTA"]);
 
 function adaptarRecibo(v: unknown): Recibo {
   const r = obj(v);
   const tipo = txt(r.tipo);
   return {
     id: String(r.id ?? ""),
-    tipo: tipo === "PAZ_Y_SALVO" ? "PAZ_Y_SALVO" : tipo === "CONSOLIDADO" ? "CONSOLIDADO" : "VIGENCIA",
+    tipo: tipo && TIPOS_RECIBO_CONOCIDOS.has(tipo) ? (tipo as Recibo["tipo"]) : "VIGENCIA",
     periodos: lista(r.periodos).map(String),
     estado: (txt(r.estado) ?? "GUARDADO") as Recibo["estado"],
     motivo: (txt(r.motivo) as Recibo["motivo"]) ?? null,
@@ -363,13 +408,14 @@ export const listarPagosObligacion = async (obligacionId: string, empresa: strin
 /** POST /gerencial/pagos/{pagoId}/anular, sin cuerpo (E8). 409 PAGO_NO_ANULABLE si es del portal o ya está anulado. */
 export const anularPago = (pagoId: string, empresa: string | null) => apiFetch<unknown>(RUTAS_FLOTA.anularPago(pagoId), { method: "POST", empresa });
 
-/** x-flit-etiquetas del motivo de una fila rechazada en la importación de pagos (contrato 1.4.0). */
+/** x-flit-etiquetas del motivo de una fila rechazada en la importación de pagos (contrato impuestos.v1, enum `motivo` de la fila). */
 export const MOTIVOS_FILA_PAGO: Readonly<Record<string, string>> = {
   PLACA_INEXISTENTE: "La placa no es de tu compañía.",
   VIGENCIA_SIN_OBLIGACION: "La placa no tiene esa vigencia en el libro.",
   FECHA_INVALIDA: "La fecha no es válida.",
   MONTO_INVALIDO: "El monto no es válido.",
   FILA_INCOMPLETA: "Faltan datos en la fila.",
+  PAGO_DUPLICADO: "El pago ya está registrado (misma vigencia, referencia, fecha y monto).",
 };
 
 function adaptarAnalisisPagos(v: unknown): VistaPreviaPagos {
@@ -399,8 +445,19 @@ export const descargarPlantillaPagos = (empresa: string | null) => apiGetArchivo
 
 // ── Gerencial ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const qGerencial = (f: FiltrosGerencial, extra: Record<string, string | number | null | undefined> = {}) =>
-  query({ anio: f.anio, departamento: f.departamento, energia: f.energia, ...extra });
+/**
+ * Filtros compartidos (F11, contrato 1.5.0): departamento, servicio, energía y antigüedad van a todas las vistas
+ * gerenciales; el estado (EstadoObligacion) solo existe en la auditoría y su exportación.
+ */
+const filtrosQuery = (f: Omit<FiltrosGerencial, "anio">) => ({
+  departamento: f.departamento,
+  servicio: f.servicio,
+  energia: f.energia,
+  antiguedad: f.antiguedad,
+});
+
+const qGerencial = (f: FiltrosGerencial, extra: Record<string, string | number | null | undefined> = {}) => query({ anio: f.anio, ...filtrosQuery(f), ...extra });
+const qAuditoria = (f: FiltrosGerencial, extra: Record<string, string | number | null | undefined>) => qGerencial(f, { estado: f.estado, ...extra });
 
 /** x-flit-etiquetas de KpiGerencial.codigo (contrato 1.4.0). */
 export const NOMBRES_KPI: Readonly<Record<string, string>> = {
@@ -413,14 +470,39 @@ export const NOMBRES_KPI: Readonly<Record<string, string>> = {
   COSTO_PROMEDIO_VEHICULO: "Costo tributario promedio por vehículo",
 };
 
+const nombreDepartamento = (v: unknown): string => (typeof v === "string" ? v : (departamento(v)?.nombre ?? ""));
+
+/** Objeto anidado opcional: null si no llegó (un campo 1.5.0 ausente es «Sin dato», no un objeto de ceros). */
+function anidado<T>(v: unknown, adaptar: (o: Crudo) => T): T | null {
+  return v && typeof v === "object" && !Array.isArray(v) ? adaptar(v as Crudo) : null;
+}
+
+const costoPromedio = (v: unknown) => lista(v).map((x) => ({ grupo: String(obj(x).grupo ?? ""), placas: num(obj(x).placas), promedio: num(obj(x).promedio) }));
+
 export function adaptarKpis(v: unknown, anio: number): KpisGerencial {
   const k = obj(v);
   const cascada = obj(k.cascada);
+  const en = (campo: string) => num(cascada[campo] ?? k[campo]);
   const presupuesto = k.sinPresupuesto === true ? null : num(k.presupuesto ?? cascada.presupuesto);
+  const costo = lista(k.kpis).map(obj).find((i) => i.codigo === "COSTO_PROMEDIO_VEHICULO");
   return {
     anio: num(k.anio) ?? anio,
+    fechaCorte: txt(k.fechaCorte),
+    totalPlacas: num(k.totalPlacas),
     presupuesto,
-    cascada: { liquidado: num(cascada.liquidado), descuentoInformado: num(cascada.descuentoInformado), pagado: num(cascada.pagado), pendiente: num(cascada.pendiente) },
+    cascada: {
+      liquidadoPleno: en("liquidadoPleno"),
+      liquidado: en("liquidado"),
+      descuentoInformado: en("descuentoInformado"),
+      descuentoCapturado: en("descuentoCapturado"),
+      descuentoDisponible: en("descuentoDisponible"),
+      pagado: en("pagado"),
+      pendiente: en("pendiente"),
+      moraRealizada: en("moraRealizada"),
+      moraEnCurso: en("moraEnCurso"),
+      presupuestoProrrateado: (cascada.presupuestoProrrateado ?? k.presupuestoProrrateado) === true,
+      companiasSinPresupuesto: en("companiasSinPresupuesto"),
+    },
     kpis: lista(k.kpis).map((x): Kpi => {
       const i = obj(x);
       const m = obj(i.mezcla);
@@ -435,6 +517,39 @@ export function adaptarKpis(v: unknown, anio: number): KpisGerencial {
         vigenciasSinDato: num(i.vigenciasSinDato ?? m.vigenciasSinDato) ?? 0,
       };
     }),
+    conteoPorEstado: lista(k.conteoPorEstado).map((x) => ({ estado: String(obj(x).estado ?? ""), placas: num(obj(x).placas) ?? 0 })),
+    deudaSinCuantificar: anidado(k.deudaSinCuantificar, (d) => ({ vigencias: num(d.vigencias), placas: num(d.placas) })),
+    porDepartamento: lista(k.porDepartamento).map((x) => {
+      const r = obj(x);
+      const dep = departamento(r.departamento) ?? { codigo: String(r.codigo ?? ""), nombre: String(r.nombre ?? "") };
+      return {
+        codigo: dep.codigo,
+        nombre: dep.nombre,
+        placas: num(r.placas),
+        liquidadoPleno: num(r.liquidadoPleno),
+        liquidado: num(r.liquidado),
+        pagado: num(r.pagado),
+        descuentoCapturado: num(r.descuentoCapturado),
+        pendiente: num(r.pendiente),
+      };
+    }),
+    // 1.4.0 traía la serie sin acumular (liquidado, pagado): sin los campos acumulados la serie queda «Sin dato».
+    serieMensual: lista(k.serieMensual).map((x) => {
+      const r = obj(x);
+      return {
+        mes: String(r.mes ?? ""),
+        liquidadoPlenoAcum: num(r.liquidadoPlenoAcum),
+        pagadoAcum: num(r.pagadoAcum),
+        pagadoInformadoAcum: num(r.pagadoInformadoAcum),
+        pagadoInferidoAcum: num(r.pagadoInferidoAcum),
+      };
+    }),
+    riesgoInminente: anidado(k.riesgoInminente, (r) => ({ placas: num(r.placas), total: num(r.total), descuento: num(r.descuento) })),
+    cobertura: anidado(k.cobertura, (c) => ({ cubiertas: num(c.cubiertas), activas: num(c.activas), porcentaje: num(c.porcentaje) })),
+    ejecucion: anidado(k.ejecucion, (e) => ({ presupuesto: num(e.presupuesto), comprometido: num(e.comprometido), porcentaje: num(e.porcentaje), holgura: num(e.holgura) })),
+    costoPromedio: num(k.costoPromedio ?? costo?.valor),
+    costoPromedioPorEnergia: costoPromedio(k.costoPromedioPorEnergia),
+    costoPromedioPorAntiguedad: costoPromedio(k.costoPromedioPorAntiguedad),
   };
 }
 
@@ -443,7 +558,12 @@ export const obtenerKpis = async (f: FiltrosGerencial, o: Opciones = {}) => adap
 export const guardarPresupuesto = (anio: number, monto: number, empresa: string | null) =>
   apiFetch<unknown>(RUTAS_FLOTA.presupuesto(anio), { method: "PUT", body: { monto }, empresa });
 
-/** DescuentosGerenciales 1.4.0 → interna; los recibos por vencer (uno por placa) se agrupan por departamento y fecha límite. */
+const sumar = (a: number | null, b: number | null) => (b === null ? a : (a ?? 0) + b);
+
+/**
+ * DescuentosGerenciales 1.5.0 → interna: los recibos por vencer (uno por placa) se agrupan por departamento y fecha límite,
+ * suman el total y el descuento informado (D6=b) y se ordenan por días restantes (agenda de tesorería, D-11).
+ */
 export function adaptarDescuentos(v: unknown): DescuentosGerencial {
   const d = obj(v);
   const porDepartamento = lista(d.porDepartamento).map((x) => {
@@ -451,38 +571,59 @@ export function adaptarDescuentos(v: unknown): DescuentosGerencial {
     const dep = departamento(r.departamento) ?? { codigo: String(r.codigo ?? ""), nombre: String(r.nombre ?? "") };
     return { codigo: dep.codigo, nombre: dep.nombre, descuentoInformado: num(r.descuentoInformado), sinDatoDescuento: r.sinDatoDescuento === true, sinFechaLimite: r.sinFechaLimite === true };
   });
-  const grupos = new Map<string, { departamento: string; placas: number; fechaLimite: string; totalADesembolsar: number | null }>();
+  const grupos = new Map<string, DescuentosGerencial["recibosPorVencer"][number]>();
   for (const x of lista(d.recibosPorVencer)) {
     const r = obj(x);
-    const nombre = typeof r.departamento === "string" ? r.departamento : (departamento(r.departamento)?.nombre ?? "");
+    const nombre = nombreDepartamento(r.departamento);
     const fecha = String(r.fechaLimite ?? "");
     const clave = `${nombre}|${fecha}`;
-    const actual = grupos.get(clave) ?? { departamento: nombre, placas: 0, fechaLimite: fecha, totalADesembolsar: null };
+    const actual = grupos.get(clave) ?? { departamento: nombre, placas: 0, fechaLimite: fecha, dias: num(r.dias), totalADesembolsar: null, descuentoInformado: null };
     actual.placas += num(r.placas) ?? 1;
-    const monto = num(r.totalADesembolsar ?? r.total);
-    if (monto !== null) actual.totalADesembolsar = (actual.totalADesembolsar ?? 0) + monto;
+    actual.totalADesembolsar = sumar(actual.totalADesembolsar, num(r.totalADesembolsar ?? r.total));
+    actual.descuentoInformado = sumar(actual.descuentoInformado, num(r.descuentoInformado));
     grupos.set(clave, actual);
   }
-  return { porDepartamento, recibosPorVencer: [...grupos.values()] };
+  const recibosPorVencer = [...grupos.values()].sort((a, b) => (a.dias ?? Number.MAX_SAFE_INTEGER) - (b.dias ?? Number.MAX_SAFE_INTEGER) || a.fechaLimite.localeCompare(b.fechaLimite));
+  return { fechaCorte: txt(d.fechaCorte), totalPlacas: num(d.totalPlacas), ventanaDias: num(d.ventanaDias), porDepartamento, recibosPorVencer };
 }
 
 export const obtenerDescuentos = async (f: FiltrosGerencial, o: Opciones = {}) => adaptarDescuentos(await apiFetch<unknown>(`${RUTAS_FLOTA.descuentos}${qGerencial(f)}`, o));
 
 export function adaptarComposicion(v: unknown): ComposicionFlota {
   const c = obj(v);
-  const grupos = (x: unknown): GrupoComposicion[] => lista(x).map((g) => ({ etiqueta: String(obj(g).etiqueta ?? ""), placas: num(obj(g).placas) ?? 0, total: num(obj(g).total) }));
+  const grupos = (x: unknown): GrupoComposicion[] =>
+    lista(x).map((g) => {
+      const r = obj(g);
+      return { clave: txt(r.clave), etiqueta: String(r.etiqueta ?? ""), placas: num(r.placas) ?? 0, total: num(r.total), placasGravadas: num(r.placasGravadas), promedioPorVehiculo: num(r.promedioPorVehiculo) };
+    });
   const disponibles = c.atributosDisponibles !== false;
   return {
+    fechaCorte: txt(c.fechaCorte),
+    totalPlacas: num(c.totalPlacas),
     porDepartamento: grupos(c.porDepartamento),
     porServicio: grupos(c.porServicio),
     porEnergia: disponibles && Array.isArray(c.porEnergia) ? grupos(c.porEnergia) : null,
     porAntiguedad: disponibles && Array.isArray(c.porAntiguedad) ? grupos(c.porAntiguedad) : null,
+    matrizServicioEnergia:
+      disponibles && Array.isArray(c.matrizServicioEnergia)
+        ? c.matrizServicioEnergia.map((x) => {
+            const r = obj(x);
+            return {
+              servicio: String(r.servicio ?? ""),
+              energia: String(r.energia ?? ""),
+              placas: num(r.placas),
+              avaluoPromedio: num(r.avaluoPromedio),
+              impuestoPromedio: num(r.impuestoPromedio),
+              total: num(r.total),
+            };
+          })
+        : null,
   };
 }
 
 export const obtenerComposicion = async (f: FiltrosGerencial, o: Opciones = {}) => adaptarComposicion(await apiFetch<unknown>(`${RUTAS_FLOTA.composicion}${qGerencial(f)}`, o));
 
-/** ObligacionAuditoria 1.4.0 → fila interna: apertura y cierre son las dos ejecuciones que determinaron el cierre. */
+/** ObligacionAuditoria 1.5.0 → fila interna: apertura y cierre son las dos ejecuciones que determinaron el cierre. */
 export function adaptarAuditoria(v: unknown): FilaAuditoria {
   const a = obj(v);
   if (typeof a.obligacionId === "string") return a as unknown as FilaAuditoria;
@@ -490,46 +631,80 @@ export function adaptarAuditoria(v: unknown): FilaAuditoria {
     { id: txt(a.aperturaItemId), fecha: txt(a.aperturaEn) },
     { id: txt(a.cierreItemId), fecha: txt(a.cierreEn) },
   ].filter((e): e is { id: string; fecha: string } => Boolean(e.id && e.fecha));
+  const tipo = a.tipoDiferencia === "AHORRO" || a.tipoDiferencia === "MORA" ? a.tipoDiferencia : null;
   return {
     obligacionId: String(a.id ?? ""),
     placa: String(a.placa ?? ""),
     vigencia: num(a.vigencia) ?? 0,
-    departamento: departamento(a.departamento)?.nombre ?? null,
+    departamento: nombreDepartamento(a.departamento) || null,
     estado: String(a.estado ?? ""),
     fuentePago: (txt(a.fuentePago) as FilaAuditoria["fuentePago"]) ?? null,
     reglaCierre: txt(a.reglaCierre),
     ejecucionesCierre: ejecuciones,
     ejecucionCierreId: txt(a.cierreItemId),
     total: num(a.totalUltimo ?? a.total),
+    impuestoPleno: num(a.impuestoPleno),
+    totalInicial: num(a.totalInicial),
+    valorPagado: num(a.valorPagado),
+    avaluo: num(a.avaluo),
+    servicio: txt(a.servicio),
+    energia: txt(a.energia),
+    antiguedad: txt(a.antiguedad),
+    diferencia: num(a.diferencia),
+    tipoDiferencia: tipo,
   };
 }
 
-export async function obtenerAuditoria(f: FiltrosGerencial, placa: string, page: number, pageSize: number, o: Opciones = {}): Promise<Pagina<FilaAuditoria>> {
-  const p = await apiFetch<Crudo>(`${RUTAS_FLOTA.auditoria}${qGerencial(f, { placa, page, pageSize })}`, o);
-  return { items: lista(p.items).map(adaptarAuditoria), total: num(p.total) ?? 0, page: num(p.page) ?? page, pageSize: num(p.pageSize) ?? pageSize };
+/** Listado completo de la auditoría (D-3): sin placa, con búsqueda `q` (placa, departamento o servicio) y paginación. */
+export async function obtenerAuditoria(f: FiltrosGerencial, q: string, page: number, pageSize: number, o: Opciones = {}): Promise<Pagina<FilaAuditoria> & { fechaCorte: string | null }> {
+  const p = await apiFetch<Crudo>(`${RUTAS_FLOTA.auditoria}${qAuditoria(f, { q: q.trim(), page, pageSize })}`, o);
+  return { items: lista(p.items).map(adaptarAuditoria), total: num(p.total) ?? 0, page: num(p.page) ?? page, pageSize: num(p.pageSize) ?? pageSize, fechaCorte: txt(p.fechaCorte) };
 }
 
-/** URL de la exportación de Auditoría por el BFF: Excel (o .zip con partes si pasa de 50.000 filas, D15) o PDF. */
-export const urlExportarAuditoria = (formato: "excel" | "pdf", f: FiltrosGerencial, empresa: string | null) =>
-  `${API_PREFIX}${conEmpresa(`${RUTAS_FLOTA.exportarVista("auditoria", formato)}${qGerencial(f)}`, empresa)}`;
+/** URL de la exportación de Auditoría por el BFF con los mismos filtros y búsqueda de la pantalla (D-9): Excel (o .zip, D15) o PDF. */
+export const urlExportarAuditoria = (formato: "excel" | "pdf", f: FiltrosGerencial, q: string, empresa: string | null) =>
+  `${API_PREFIX}${conEmpresa(`${RUTAS_FLOTA.exportarVista("auditoria", formato)}${qAuditoria(f, { q: q.trim() })}`, empresa)}`;
 
-const ESCENARIOS: Readonly<Record<string, ["optimista" | "base" | "conservador", string]>> = {
+const ESCENARIOS: Readonly<Record<string, [ProyeccionGerencial["escenarios"][number]["clave"], string]>> = {
   OPTIMISTA: ["optimista", "Optimista"],
   BASE: ["base", "Base"],
   CONSERVADOR: ["conservador", "Conservador"],
+  SIMULADO: ["simulado", "Tu simulación"],
 };
 
-export async function obtenerProyeccion(anio: number, o: Opciones = {}): Promise<ProyeccionGerencial> {
-  const p = obj(await apiFetch<unknown>(`${RUTAS_FLOTA.proyeccion}${query({ anio })}`, o));
+/** Parámetros base del simulador (los del diseño; la «disciplina de pronto pago» no aplica por D3=c). */
+export const PARAMETROS_BASE_PROYECCION: ParametrosProyeccion = { ipc: 4.5, vehiculosNuevos: 25, porcentajeElectricos: 40 };
+
+export function adaptarProyeccion(v: unknown, anio: number): ProyeccionGerencial {
+  const p = obj(v);
+  const escenarios = lista(p.escenarios).map((x) => {
+    const e = obj(x);
+    const [clave, nombre] = ESCENARIOS[String(e.escenario ?? "").toUpperCase()] ?? [String(e.clave ?? "base") as "base", String(e.nombre ?? "Escenario")];
+    return { clave, nombre: txt(e.nombre) ?? nombre, ipc: num(e.ipc), total: num(e.total), variacionVsCierre: num(e.variacionVsCierre), porEnergia: e.porEnergia };
+  });
+  // porEnergia viene en la raíz; si el backend la deja por escenario, se toma la del escenario base.
+  const porEnergiaCruda = Array.isArray(p.porEnergia) ? p.porEnergia : (escenarios.find((e) => e.clave === "base")?.porEnergia ?? []);
   return {
     anio: num(p.anio) ?? anio,
-    escenarios: lista(p.escenarios).map((x) => {
-      const e = obj(x);
-      const [clave, nombre] = ESCENARIOS[String(e.escenario ?? "").toUpperCase()] ?? [String(e.clave ?? "base") as "base", String(e.nombre ?? "Escenario")];
-      return { clave, nombre: txt(e.nombre) ?? nombre, total: num(e.total) };
+    fechaCorte: txt(p.fechaCorte),
+    totalPlacas: num(p.totalPlacas),
+    cierreActual: num(p.cierreActual),
+    escenarios: escenarios.map(({ clave, nombre, ipc, total, variacionVsCierre }) => ({ clave, nombre, ipc, total, variacionVsCierre })),
+    porEnergia: lista(porEnergiaCruda).map((x) => ({ energia: String(obj(x).energia ?? ""), actual: num(obj(x).actual), proyectado: num(obj(x).proyectado) })),
+    vehiculosAcantiladoEco: lista(p.vehiculosAcantiladoEco).map((x) => {
+      const r = obj(x);
+      return { placa: String(r.placa ?? ""), energia: txt(r.energia), departamento: nombreDepartamento(r.departamento) || null, edad: num(r.edad) };
     }),
+    ahorroBeneficios: num(p.ahorroBeneficios),
+    placasSinDatoServicio: num(p.placasSinDatoServicio),
     vehiculosAcantilado: Array.isArray(p.vehiculosAcantilado) ? p.vehiculosAcantilado.length : (num(p.vehiculosAcantilado) ?? 0),
   };
+}
+
+/** GET /gerencial/proyeccion con los parámetros del simulador y los filtros de la pantalla (D-5, G-8). */
+export async function obtenerProyeccion(anio: number, f: Omit<FiltrosGerencial, "anio"> & { anio?: number }, parametros: ParametrosProyeccion, o: Opciones = {}): Promise<ProyeccionGerencial> {
+  const q = query({ anio, ipc: parametros.ipc, vehiculosNuevos: parametros.vehiculosNuevos, porcentajeElectricos: parametros.porcentajeElectricos, ...filtrosQuery(f) });
+  return adaptarProyeccion(await apiFetch<unknown>(`${RUTAS_FLOTA.proyeccion}${q}`, o), anio);
 }
 
 // ── Alertas (G4/G6) ──────────────────────────────────────────────────────────────────────────────────────────────────

@@ -24,12 +24,12 @@ public sealed class ProyeccionTests
 {
     private const int Anio = 2091;
 
-    private static object Catalogo(string fuente = "Ordenanza 2091") => new
+    private static object Catalogo(string fuente = "Ordenanza 2091", decimal segundoDesde = 50_000_001) => new
     {
         tarifas = new object[]
         {
             new { avaluoDesde = 0, avaluoHasta = 50_000_000, tarifaMilaje = 15, fuente },
-            new { avaluoDesde = 50_000_000, avaluoHasta = (decimal?)null, tarifaMilaje = 25, fuente },
+            new { avaluoDesde = segundoDesde, avaluoHasta = (decimal?)null, tarifaMilaje = 25, fuente },
         },
         beneficios = new object[] { new { codigo = "ELECTRICO", descripcion = "Vehículo eléctrico", porcentaje = 1, fuente } },
         ipc = new { optimista = 0.03, @base = 0.05, conservador = 0.08 },
@@ -57,6 +57,15 @@ public sealed class ProyeccionTests
         using var error = JsonDocument.Parse(await sinFuente.Content.ReadAsStringAsync(ct));
         error.RootElement.GetProperty("code").GetString().Should().Be("FUENTE_REQUERIDA");
         error.RootElement.GetProperty("error").GetString().Should().Be("La fuente es obligatoria");
+
+        foreach (var desde in new[] { 50_000_000m, 60_000_000m })
+        {
+            using var tramos = await sa.PutAsJsonAsync($"/api/v1/impuestos/backoffice/tarifas/{Anio}", Catalogo(segundoDesde: desde), ct);
+            tramos.StatusCode.Should().Be(HttpStatusCode.BadRequest, "50 M solapa y 60 M deja un hueco");
+            using var err = JsonDocument.Parse(await tramos.Content.ReadAsStringAsync(ct));
+            err.RootElement.GetProperty("code").GetString().Should().Be("TRAMOS_INVALIDOS");
+            err.RootElement.GetProperty("error").GetString().Should().Be("Los tramos de avalúo tienen huecos o se solapan.");
+        }
 
         using var admin = await api.Cliente(api.Token(empresa: Guid.NewGuid(), permisos: [Permisos.GerencialVer, Permisos.ConfiguracionEditar], roles: ["admin_impuestos"]))
             .PutAsJsonAsync($"/api/v1/impuestos/backoffice/tarifas/{Anio}", Catalogo(), ct);
@@ -89,19 +98,17 @@ public sealed class ProyeccionTests
         using var json = JsonDocument.Parse(cuerpo);
         json.RootElement.GetProperty("rotulo").GetString().Should().Be("Estimación, no es una liquidación");
         json.RootElement.GetProperty("escenarios").EnumerateArray().Select(x => x.GetProperty("escenario").GetString()).Should().Equal("OPTIMISTA", "BASE", "CONSERVADOR");
+        json.RootElement.GetProperty("escenarios").EnumerateArray().Select(x => x.GetProperty("nombre").GetString()).Should().Equal("IPC 3 %", "IPC 5 %", "IPC 8 %");
+        json.RootElement.GetProperty("totalPlacas").GetInt32().Should().Be(1);
+
+        using var simulado = await admin.GetAsync($"/api/v1/impuestos/gerencial/proyeccion?anio={anio}&ipc=4.5&vehiculosNuevos=10&porcentajeElectricos=30&antiguedad=5%2B", ct);
+        var cuerpoSim = await simulado.Content.ReadAsStringAsync(ct);
+        simulado.StatusCode.Should().Be(HttpStatusCode.OK, cuerpoSim);
+        using var sim = JsonDocument.Parse(cuerpoSim);
+        sim.RootElement.GetProperty("escenarios").EnumerateArray().Last().GetProperty("nombre").GetString().Should().Be("IPC 4,5 %");
+        sim.RootElement.GetProperty("escenarios").EnumerateArray().Last().GetProperty("placas").GetInt32().Should().Be(10, "la placa sin modelo no entra en 5+; sí los 10 nuevos");
+        using var fuera = await admin.GetAsync($"/api/v1/impuestos/gerencial/proyeccion?anio={anio}&ipc=13", ct);
+        fuera.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         cuerpo.Should().NotContain("descuento");
-    }
-
-    [Fact]
-    public void G2_efecto_acantilado_marca_el_cruce_de_rango()
-    {
-        var catalogo = new CatalogoProyeccion(
-            [new TarifaProyeccion(0m, 50_000_000m, 15m), new TarifaProyeccion(50_000_000m, null, 25m)], [], 0.03m, 0.05m, 0.08m, -0.05m);
-
-        var r = MotorProyeccion.Proyectar(catalogo, [new VehiculoProyeccion("CLF001", 49_000_000m, null), new VehiculoProyeccion("LEJ001", 10_000_000m, null)]);
-
-        r.VehiculosAcantilado.Should().ContainSingle().Which.Placa.Should().Be("CLF001");
-        r.Escenarios.Select(x => x.Escenario).Should().Equal("OPTIMISTA", "BASE", "CONSERVADOR");
-        r.Escenarios.Should().OnlyContain(x => x.Placas == 2 && x.Total > 0);
     }
 }

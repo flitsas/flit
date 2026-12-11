@@ -601,7 +601,10 @@ public sealed class DetalleCeldaTests
         detalle.GetProperty("personas").ValueKind.Should().Be(JsonValueKind.Null, "es una fuente del vehículo");
         var resultado = detalle.GetProperty("resultado");
         resultado.ValueKind.Should().Be(JsonValueKind.Object, cuerpo);
-        resultado.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["monto_total", "vigencias", "tiene_deuda", "tiene_liquidacion_consolidada", "tiene_paz_y_salvo"]);
+        resultado.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["monto_total", "vigencias", "tiene_deuda", "tiene_liquidacion_consolidada", "tiene_paz_y_salvo", "documentos_portal", "tiene_constancia_consulta"]);
+        // HU #14959 (1.13.0) — un payload guardado antes de los documentos del portal se lee con [] y false.
+        resultado.GetProperty("documentos_portal").GetArrayLength().Should().Be(0);
+        resultado.GetProperty("tiene_constancia_consulta").GetBoolean().Should().BeFalse();
         resultado.GetProperty("tiene_deuda").GetBoolean().Should().BeTrue("un monto positivo sin bandera sigue siendo deuda");
         resultado.GetProperty("tiene_liquidacion_consolidada").GetBoolean().Should().BeFalse();
         resultado.GetProperty("tiene_paz_y_salvo").GetBoolean().Should().BeFalse();
@@ -610,9 +613,70 @@ public sealed class DetalleCeldaTests
         vigencias.Select(v => v.GetProperty("anio").GetInt32()).Should().Equal([2025, 2026], "por año ascendente");
         vigencias.Select(v => v.GetProperty("valor").GetInt64()).Should().Equal([180000L, 350000L]);
         vigencias.Select(v => v.GetProperty("pagada").GetBoolean()).Should().Equal([true, false]);
-        vigencias.Should().AllSatisfy(v => v.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["anio", "valor", "pagada", "tiene_liquidacion"]));
+        // HU #14959 — un payload guardado antes de procesos_fiscales y valor_por_confirmar se lee con [] y false.
+        vigencias.Should().AllSatisfy(v => v.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["anio", "valor", "pagada", "tiene_liquidacion", "procesos_fiscales", "valor_por_confirmar"]));
+        vigencias.Should().AllSatisfy(v =>
+        {
+            v.GetProperty("procesos_fiscales").ValueKind.Should().Be(JsonValueKind.Array);
+            v.GetProperty("procesos_fiscales").GetArrayLength().Should().Be(0);
+            v.GetProperty("valor_por_confirmar").GetBoolean().Should().BeFalse();
+        });
         Claves(detalle).Should().NotContain(c => Prohibida(c) || c.Contains("departamento", StringComparison.Ordinal));
         cuerpo.Should().NotContainAny([ImpuestoDePrueba.ProveedorFicticio, ImpuestoDePrueba.TransaccionFicticia, "INTEMPO", "departamento_codigo", "id_transaccion", "\"API\""]);
+    }
+
+    // HU #14959 — DetalleCeldaDto del impuesto: cada vigencia expone procesos_fiscales [{codigo, descripcion, estado, resolucion}]
+    // (siempre arreglo; texto recortado y un proceso todo vacío descartado) y valor_por_confirmar. Sin base de datos.
+    [Fact]
+    public void Impuesto_detalle_expone_procesos_fiscales_y_valor_por_confirmar()
+    {
+        const string Payload = """
+            {"tiene_deuda":true,"vigencias":[
+              {"anio":2025,"valor":0,"pagada":false,"valor_por_confirmar":true,"procesos_fiscales":[
+                {"codigo":"13","descripcion":" Ejecutoria de prueba ","resolucion":"RES-0001"},{"estado":"   "}]},
+              {"anio":2026,"valor":150000,"pagada":false,"procesos_fiscales":[],"valor_por_confirmar":false}],"departamento_codigo":"05"}
+            """;
+
+        var detalle = ResultadoImpuestoDetalle.Desde(JsonElement.Parse(Payload))!;
+        var json = JsonSerializer.SerializeToElement(detalle);
+
+        var vigencias = json.GetProperty("vigencias").EnumerateArray().ToList();
+        vigencias.Select(v => (v.GetProperty("anio").GetInt32(), v.GetProperty("valor_por_confirmar").GetBoolean())).Should().Equal((2025, true), (2026, false));
+        var proceso = vigencias[0].GetProperty("procesos_fiscales").EnumerateArray().Should().ContainSingle().Subject;
+        proceso.EnumerateObject().Select(p => p.Name).Should().Equal("codigo", "descripcion", "estado", "resolucion");
+        (proceso.GetProperty("codigo").GetString(), proceso.GetProperty("descripcion").GetString(), proceso.GetProperty("resolucion").GetString())
+            .Should().Be(("13", "Ejecutoria de prueba", "RES-0001"));
+        proceso.GetProperty("estado").ValueKind.Should().Be(JsonValueKind.Null);
+        vigencias[1].GetProperty("procesos_fiscales").GetArrayLength().Should().Be(0);
+    }
+
+    // HU #14959 (1.13.0) — documentos_portal [{tipo, anio, numero, fecha, descripcion, tiene_archivo}] en el orden del payload (el índice
+    // 1-based es el n de documento-n) y tiene_constancia_consulta. Ningún archivo_id llega al JSON del detalle. Sin base de datos.
+    [Fact]
+    public void Impuesto_detalle_expone_documentos_portal_y_tiene_constancia_sin_ids_de_archivo()
+    {
+        const string Payload = """
+            {"tiene_deuda":true,"vigencias":[],"departamento_codigo":"13","constancia_consulta_archivo_id":"constancia-1",
+             "documentos_portal":[
+               {"tipo":"HISTORIAL_PAGOS","descripcion":"Historial de pagos","archivo_id":"archivo-historial"},
+               {"tipo":"ESTADO_CUENTA","descripcion":" Estado de cuenta "},
+               {"tipo":"NOTIFICACION","anio":2026,"numero":"GOB-SINTETICO-1","fecha":"2026-01-26","descripcion":"NOTIFICACION FACTURA 2026","archivo_id":"archivo-notif"}]}
+            """;
+
+        var detalle = ResultadoImpuestoDetalle.Desde(JsonElement.Parse(Payload))!;
+        var texto = JsonSerializer.Serialize(detalle);
+        var json = JsonElement.Parse(texto);
+
+        json.GetProperty("tiene_constancia_consulta").GetBoolean().Should().BeTrue();
+        var docs = json.GetProperty("documentos_portal").EnumerateArray().ToList();
+        docs.Should().AllSatisfy(d => d.EnumerateObject().Select(p => p.Name).Should().Equal("tipo", "anio", "numero", "fecha", "descripcion", "tiene_archivo"));
+        docs.Select(d => (d.GetProperty("tipo").GetString(), d.GetProperty("tiene_archivo").GetBoolean()))
+            .Should().Equal(("HISTORIAL_PAGOS", true), ("ESTADO_CUENTA", false), ("NOTIFICACION", true));
+        docs[0].GetProperty("anio").ValueKind.Should().Be(JsonValueKind.Null);
+        docs[1].GetProperty("descripcion").GetString().Should().Be("Estado de cuenta");
+        (docs[2].GetProperty("anio").GetInt32(), docs[2].GetProperty("numero").GetString(), docs[2].GetProperty("fecha").GetString())
+            .Should().Be((2026, "GOB-SINTETICO-1", "2026-01-26"));
+        texto.Should().NotContain("archivo_id").And.NotContain("archivo-historial").And.NotContain("archivo-notif").And.NotContain("constancia-1");
     }
 
     // HU #13864 AC3 (F09-C9) — celdas del impuesto en N/A: el detalle trae el motivo DEPARTAMENTO_NO_SOPORTADO o SERVICIO_PUBLICO,

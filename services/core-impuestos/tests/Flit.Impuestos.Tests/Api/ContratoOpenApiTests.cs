@@ -8,7 +8,7 @@ using Xunit;
 namespace Flit.Impuestos.Tests.Api;
 
 /// <summary>
-/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.4.0 y documenta toda ruta que la API
+/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.8.0 y documenta toda ruta que la API
 /// mapea bajo <see cref="Program.Prefijo"/>. Una ruta mapeada que falta en el yaml hace fallar la prueba con su nombre.
 /// </summary>
 /// <example>
@@ -20,13 +20,15 @@ namespace Flit.Impuestos.Tests.Api;
 public sealed partial class ContratoOpenApiTests
 {
     [Fact]
-    public void El_contrato_es_la_1_4_0_con_las_rutas_de_flota()
+    public void El_contrato_es_la_1_8_0_con_las_rutas_de_flota()
     {
         var texto = File.ReadAllText(RutaContrato());
-        texto.Should().Contain("version: \"1.4.0\"");
+        texto.Should().Contain("version: \"1.8.0\"");
+        texto.Should().Contain("Deltas 1.5.0").And.Contain("Deltas 1.6.0").And.Contain("Deltas 1.7.0").And.Contain("Deltas 1.8.0");
         var rutas = RutasDelContrato();
         rutas.Should().Contain([
             "/api/v1/impuestos/liquidaciones/placas",
+            "/api/v1/impuestos/liquidaciones/placas/resumen",
             "/api/v1/impuestos/liquidaciones/placas/{}/ejecuciones",
             "/api/v1/impuestos/liquidaciones/placas/{}/liquidar",
             "/api/v1/impuestos/liquidaciones/reprocesos",
@@ -49,6 +51,123 @@ public sealed partial class ContratoOpenApiTests
         var propiedades = lineas.Skip(esquema + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)).ToList();
         propiedades.Should().Contain(l => l.Contains("anulado: { type: boolean }", StringComparison.Ordinal));
         propiedades.Should().Contain(l => l.Contains("required:", StringComparison.Ordinal) && l.Contains("anulado", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("PlacaFlota", "situacion,situacionTotal,ultimaFallida,NO_APLICA,COACTIVO,CON_DEUDA,AL_DIA,SIN_OBLIGACION,SIN_COBERTURA,EN_CURSO,SIN_INFORMACION")]
+    [InlineData("ResumenPlacasFlota", "conDeuda,coactivo,alDia,sinObligacion,sinInformacion,noAplica,departamentos,sinValor")]
+    [InlineData("VigenciaEjecucion", "motivoNoLiquidable,maxLength: 300")]
+    [InlineData("Periodo", "motivoNoLiquidable,maxLength: 300")]
+    public void El_contrato_1_6_0_publica_la_situacion_el_resumen_y_el_motivo_no_liquidable(string esquema, string campos)
+    {
+        // Ajustes Kyverum (HU #14959): campos exactos que consume el frontend de flota.
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, $"    {esquema}:");
+        inicio.Should().BeGreaterThan(0, $"falta el esquema {esquema}");
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        foreach (var campo in campos.Split(','))
+            bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
+        var ruta = Array.IndexOf(lineas, "  /api/v1/impuestos/liquidaciones/placas:");
+        string.Join('\n', lineas.Skip(ruta + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal))).Should().Contain("name: situacion");
+    }
+
+    [Theory]
+    [InlineData("VigenciaEjecucion", "procesosFiscales,#/components/schemas/ProcesoFiscal")]
+    [InlineData("Periodo", "procesosFiscales,#/components/schemas/ProcesoFiscal")]
+    [InlineData("ProcesoFiscal", "codigo,descripcion,estado,resolucion,maxLength: 300,maxLength: 64,nullable: true")]
+    public void El_contrato_1_6_0_publica_los_procesos_fiscales_por_vigencia(string esquema, string campos)
+    {
+        // Contrato del webhook §4.2.1 (HU #14959): procesos fiscales por vigencia y el literal de su señal, en los Deltas 1.6.0.
+        var texto = File.ReadAllText(RutaContrato());
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, $"    {esquema}:");
+        inicio.Should().BeGreaterThan(0, $"falta el esquema {esquema}");
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        foreach (var campo in campos.Split(','))
+            bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
+        texto.Should().Contain("version: \"1.8.0\"");
+        var deltas = texto[texto.IndexOf("Deltas 1.6.0", StringComparison.Ordinal)..texto.IndexOf("Delta 1.2.2", StringComparison.Ordinal)];
+        deltas.Should().Contain("procesosFiscales").And.Contain("COACTIVO");
+        texto.Should().Contain("procesoFiscal: Proceso fiscal o de cobro coactivo");
+    }
+
+    [Theory]
+    [InlineData("ContactoLiquidacionEntrada", "departamentoDireccion: { type: string, nullable: true, pattern: \"^[0-9]{2}$\" },celular: { type: string, nullable: true, pattern: \"^[0-9]{1,10}$\" },telefono: { type: string, nullable: true, pattern: \"^[0-9]{7}$\" }")]
+    [InlineData("ContactoLiquidacion", "departamentoDireccion: { type: string, nullable: true, pattern: \"^[0-9]{2}$\" },celular: { type: string, nullable: true, pattern: \"^[0-9]{1,10}$\" },telefono: { type: string, nullable: true, pattern: \"^[0-9]{7}$\" }")]
+    public void El_contrato_1_7_0_publica_el_departamento_y_el_celular_del_contacto(string esquema, string campos)
+    {
+        // HU #14959: el contacto suma departamento de la dirección (DANE) y celular; el fijo es de 7 dígitos. Literales de los errores.
+        var texto = File.ReadAllText(RutaContrato());
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, $"    {esquema}:");
+        inicio.Should().BeGreaterThan(0, $"falta el esquema {esquema}");
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        foreach (var campo in campos.Split(','))
+            bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
+        texto.Should().Contain("CELULAR_INVALIDO: El celular debe tener máximo 10 dígitos.")
+            .And.Contain("TELEFONO_INVALIDO: El teléfono debe tener 7 dígitos.")
+            .And.Contain("CONTACTO_SIN_DATOS: Escribe al menos una dirección, un correo, un teléfono o un celular.");
+    }
+
+    [Fact]
+    public void El_contrato_1_8_0_publica_los_tipos_de_recibo_de_los_documentos_del_portal_y_la_constancia()
+    {
+        // Contrato del webhook §4.4, §4.6 y §10 (HU #14959): TipoRecibo = el enum del servicio, con sus etiquetas; el detalle de la
+        // placa (ReciboEjecucion) conserva RECIBO y PAZ_Y_SALVO y suma los cuatro tipos nuevos.
+        var texto = File.ReadAllText(RutaContrato());
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, "    TipoRecibo:");
+        inicio.Should().BeGreaterThan(0);
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        var codigos = string.Join(", ", Enum.GetValues<Flit.Impuestos.Api.Persistence.TipoRecibo>().Select(Flit.Impuestos.Api.Persistence.CodigosDeEnum.Codigo));
+        bloque.Should().Contain($"enum: [{codigos}]")
+            .And.Contain("VIGENCIA: Recibo de vigencia").And.Contain("CONSOLIDADO: Recibo consolidado").And.Contain("PAZ_Y_SALVO: Paz y salvo")
+            .And.Contain("HISTORIAL_PAGOS: Historial de pagos").And.Contain("ESTADO_CUENTA: Estado de cuenta")
+            .And.Contain("NOTIFICACION: Notificación").And.Contain("CONSTANCIA_CONSULTA: Constancia de consulta");
+        codigos.Should().Be("VIGENCIA, CONSOLIDADO, PAZ_Y_SALVO, HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION, CONSTANCIA_CONSULTA");
+        var ejecucion = Array.IndexOf(lineas, "    ReciboEjecucion:");
+        string.Join('\n', lineas.Skip(ejecucion + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)))
+            .Should().Contain("tipo: { type: string, enum: [RECIBO, PAZ_Y_SALVO, HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION, CONSTANCIA_CONSULTA] }");
+        texto.Should().Contain("version: \"1.8.0\"");
+        var deltas = texto[texto.IndexOf("Deltas 1.8.0", StringComparison.Ordinal)..texto.IndexOf("Deltas 1.7.0", StringComparison.Ordinal)];
+        deltas.Should().Contain("documents").And.Contain("consultationRecordFileId").And.Contain("CONSTANCIA_CONSULTA");
+    }
+
+    [Theory]
+    [InlineData("KpisGerenciales", "fechaCorte,totalPlacas,presupuestoProrrateado,companiasSinPresupuesto,conteoPorEstado,deudaSinCuantificar,porDepartamento,riesgoInminente,cobertura,ejecucion,costoPromedio,costoPromedioPorEnergia,costoPromedioPorAntiguedad,liquidadoPleno,descuentoCapturado,descuentoDisponible,moraRealizada,moraEnCurso,liquidadoPlenoAcum,pagadoAcum,pagadoInformadoAcum,pagadoInferidoAcum,PAGADA_CON_DESCUENTO,PENDIENTE_EN_VENTANA,SIN_LIQUIDAR,DEUDA_SIN_CUANTIFICAR,holgura")]
+    [InlineData("DescuentosGerenciales", "fechaCorte,totalPlacas,descuentoInformado,dias")]
+    [InlineData("ComposicionFlota", "fechaCorte,totalPlacas,matrizServicioEnergia,avaluoPromedio,impuestoPromedio")]
+    [InlineData("GrupoComposicion", "placasGravadas,promedioPorVehiculo")]
+    [InlineData("ObligacionAuditoria", "impuestoPleno,avaluo,servicio,energia,antiguedad,diferencia,tipoDiferencia,AHORRO,MORA")]
+    [InlineData("PaginaAuditoriaGerencial", "fechaCorte,totalPlacas,page,pageSize,total")]
+    [InlineData("ProyeccionAnual", "fechaCorte,totalPlacas,cierreActual,nombre,variacionVsCierre,porEnergia,vehiculosAcantiladoEco,ahorroBeneficios")]
+    public void El_contrato_1_5_0_publica_los_campos_gerenciales(string esquema, string campos)
+    {
+        // HU #14959 (plan de revisión gerencial §4, C-API-1..9): campos exactos que consume el frontend.
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, $"    {esquema}:");
+        inicio.Should().BeGreaterThan(0, $"falta el esquema {esquema}");
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        foreach (var campo in campos.Split(','))
+            bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
+    }
+
+    [Fact]
+    public void El_contrato_1_5_0_documenta_rangos_de_antiguedad_y_parametros_de_la_proyeccion()
+    {
+        var texto = File.ReadAllText(RutaContrato());
+        texto.Should().Contain("enum: [\"0-2\", \"3\", \"4\", \"5+\"]");
+        var lineas = File.ReadAllLines(RutaContrato());
+        var ruta = Array.IndexOf(lineas, "  /api/v1/impuestos/gerencial/proyeccion:");
+        var bloque = string.Join('\n', lineas.Skip(ruta + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal)));
+        bloque.Should().Contain("name: ipc").And.Contain("name: vehiculosNuevos").And.Contain("name: porcentajeElectricos")
+            .And.Contain("FiltroGerencialServicio").And.Contain("FiltroGerencialAntiguedad");
+        var auditoria = Array.IndexOf(lineas, "  /api/v1/impuestos/gerencial/auditoria:");
+        string.Join('\n', lineas.Skip(auditoria + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal))).Should().Contain("BusquedaAuditoria");
+        var excel = Array.IndexOf(lineas, "  /api/v1/impuestos/gerencial/{vista}/excel:");
+        string.Join('\n', lineas.Skip(excel + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal))).Should().Contain("BusquedaAuditoria").And.Contain("name: placa");
+        lineas[Array.IndexOf(lineas, "    BusquedaAuditoria:") + 1].Should().Be("      name: q");
+        texto.Should().Contain("TRAMOS_INVALIDOS").And.Contain("PAGO_DUPLICADO");
     }
 
     [Theory]

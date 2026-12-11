@@ -62,8 +62,12 @@ public abstract record Construccion(DatosItem Datos)
 ///   <item><c>detail</c>: siempre <c>secretaryDepartmentCode</c> y <c>secretaryCity</c>; <c>secretaryName</c>,
 ///   <c>vehicleModel</c> y <c>OwnerName</c> si el RUNT los trae; y los que exija el <c>params_schema</c> del departamento (el
 ///   contacto y la dirección solo así). Cundinamarca (25) exige siempre correo (<c>OwnerEmail</c>) y celular o teléfono
-///   (<c>OwnerPhone</c>): sin contacto de respaldo (DA-9a=d). Un campo exigido que falta deja «Datos incompletos» con ese campo
-///   (<c>OwnerCellPhone</c> y el teléfono cuentan como <c>OwnerPhone</c>; las partes de la dirección, como <c>OwnerAddress</c>).</item>
+///   (<c>OwnerPhone</c>): el del RUNT o, si no lo trae, el celular y luego el fijo del contacto de liquidación; va como
+///   <c>OwnerCellPhone</c> si es celular (10 dígitos que empiezan por 3) y si no como <c>OwnerPhone</c>. El contacto solo completa
+///   lo que el RUNT no trae (D7=b): <c>OwnerCellPhone</c> exigido = el teléfono del RUNT si es celular, si no el celular del
+///   contacto; <c>OwnerPhone</c> = el del RUNT si no es celular, si no el fijo del contacto; <c>OwnerAddressDepartment</c> = el del
+///   RUNT o el nombre en mayúsculas del departamento del contacto. Un campo exigido que falta deja «Datos incompletos» con ese
+///   campo (<c>OwnerCellPhone</c> y el teléfono cuentan como <c>OwnerPhone</c>; las partes de la dirección, como <c>OwnerAddress</c>).</item>
 /// </list>
 /// Nunca agrega los campos del contrato anterior. El <c>callbackUrl</c> lo decide quien llama (<see cref="ConCallback"/>).
 /// </summary>
@@ -107,7 +111,11 @@ public static class ConstructorSolicitud
         var organismo = Texto(runt.OrganismoNombre);
         // D7=b: el contacto configurado solo completa lo que el RUNT no trae.
         var correo = Texto(runt.Correo) ?? Texto(contacto?.Correo);
-        var telefono = Texto(runt.Telefono) ?? Texto(contacto?.Telefono);
+        var telefonoRunt = Texto(runt.Telefono);
+        var runtEsCelular = EsCelular(telefonoRunt);
+        var celularContacto = Texto(contacto?.Celular);
+        var fijoContacto = Texto(contacto?.Telefono);
+        var telefono = telefonoRunt ?? celularContacto ?? fijoContacto;
         var direccion = Texto(runt.Direccion) ?? Texto(contacto?.Direccion);
         var origenDireccion = Origen(runt.Direccion, direccion);
         var origenCorreo = Origen(runt.Correo, correo);
@@ -143,7 +151,6 @@ public static class ConstructorSolicitud
         Agregar(detalle, "vehicleModel", runt.Modelo);
         Agregar(detalle, "OwnerName", runt.NombrePropietario);
 
-        var celular = EsCelular(efectivo.Telefono);
         if (secretaria.DepartamentoCodigo == DepartamentoContacto)
         {
             if (Texto(efectivo.Correo) is null)
@@ -151,14 +158,28 @@ public static class ConstructorSolicitud
             if (Texto(efectivo.Telefono) is null)
                 return new Construccion.Incompleta(CampoTelefono, datos);
             Agregar(detalle, CampoCorreo, efectivo.Correo);
-            Agregar(detalle, celular ? CampoCelular : CampoTelefono, efectivo.Telefono);
+            Agregar(detalle, EsCelular(efectivo.Telefono) ? CampoCelular : CampoTelefono, efectivo.Telefono);
         }
 
+        // D7=b: lo exigido por el esquema sale del RUNT; el contacto solo completa lo que el RUNT no trae.
+        var aportoContacto = false;
         foreach (var requerido in ValidadorParamsSchema.RequeridosDetalle(fuente?.ParamsSchema))
         {
-            if (!detalle.ContainsKey(requerido) && Valor(requerido, efectivo, celular) is { } valor)
+            if (detalle.ContainsKey(requerido))
+                continue;
+            if (Valor(requerido, efectivo with { Telefono = telefonoRunt }, runtEsCelular) is { } valor)
+            {
                 detalle[requerido] = valor;
+            }
+            else if (contacto is not null && DelContacto(requerido, contacto, telefonoRunt, runtEsCelular) is { } delContacto)
+            {
+                detalle[requerido] = delContacto;
+                aportoContacto = true;
+            }
         }
+
+        if (aportoContacto && datos.ContactoId is null)
+            datos = datos with { ContactoId = contacto!.Id, ContactoNombre = contacto.Nombre };
 
         var falta = ValidadorParamsSchema.PrimerFaltante(ValidadorParamsSchema.RequeridosDetalle(fuente?.ParamsSchema), detalle);
         if (falta is not null)
@@ -225,6 +246,18 @@ public static class ConstructorSolicitud
         "OwnerAddressDepartment" => Texto(runt.DireccionDepartamento),
         "OwnerAddressCity" => Texto(runt.DireccionCiudad),
         "OwnerAddressComplete" => Texto(runt.Direccion),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Lo que el contacto de liquidación completa de un campo exigido cuando el RUNT no lo trae (D7=b): el celular si el teléfono del
+    /// RUNT no es celular, el fijo si el RUNT no trae fijo y el nombre en mayúsculas del departamento de su dirección.
+    /// </summary>
+    private static string? DelContacto(string campo, Contactos.ContactoAplicable contacto, string? telefonoRunt, bool runtEsCelular) => campo switch
+    {
+        CampoCelular => runtEsCelular ? null : Texto(contacto.Celular),
+        CampoTelefono => telefonoRunt is not null && !runtEsCelular ? null : Texto(contacto.Telefono),
+        "OwnerAddressDepartment" => Contactos.DepartamentosDane.NombreMayusculas(Texto(contacto.DepartamentoDireccion)),
         _ => null,
     };
 

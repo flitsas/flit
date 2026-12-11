@@ -3,10 +3,13 @@ using Flit.Impuestos.Domain.Libro;
 
 namespace Flit.Impuestos.Api.Modulos.Libro;
 
-/// <summary>Una vigencia observada en <c>pendingPeriods</c>; todo monto puede ser null («sin dato», nunca 0).</summary>
+/// <summary>
+/// Una vigencia observada en <c>pendingPeriods</c>; todo monto puede ser null («sin dato», nunca 0). <see cref="ConProcesoFiscal"/>:
+/// la vigencia trae <c>fiscalProcesses</c> no vacío (CONTRATO §4.2.1), liquidada o no.
+/// </summary>
 public sealed record VigenciaObservada(
     int Vigencia, decimal? Avaluo, decimal? Impuesto, decimal? Sancion, decimal? Intereses, decimal? Descuento, decimal? Total,
-    DateOnly? Vencimiento, bool NoLiquidable);
+    DateOnly? Vencimiento, bool NoLiquidable, bool ConProcesoFiscal = false);
 
 /// <summary><c>lastPayment</c> del portal.</summary>
 public sealed record UltimoPagoObservado(int Vigencia, DateOnly? Fecha, decimal? Monto);
@@ -38,6 +41,8 @@ public sealed record ObservacionLibro(
 ///   <item>Vigencia con montos: crea ABIERTA con la foto inicial congelada (<c>total_inicial = totalToPay</c>, que ya incluye
 ///   <c>otherCharges</c>), actualiza la última observación con deuda o reabre una cerrada con rastro.</item>
 ///   <item>Vigencia con <c>period_not_liquidable</c>: NO_LIQUIDABLE mientras siga así; no suma como 0.</item>
+///   <item><c>con_proceso_fiscal</c>: si la última observación de la vigencia trae <c>fiscalProcesses</c> (CONTRATO §4.2.1), liquidada
+///   o no; se enciende y se apaga con cada observación.</item>
 ///   <item>ABIERTA o NO_LIQUIDABLE que no viene: <c>paz_y_salvo</c> ⇒ PAGADA; <c>con_deuda</c> ⇒ PAGADA (DESAPARECE_CON_DEUDA),
 ///   salvo vigencia de más de 5 años (INDETERMINADA, PRESCRIPCION_PROBABLE) o cambio de departamento (INDETERMINADA, TRASLADO);
 ///   <c>sin_obligacion</c> ⇒ SIN_OBLIGACION, nunca PAGADA.</item>
@@ -81,6 +86,7 @@ public static class ConciliadorObligaciones
                     PrimerIntentoId = obs.IntentoId,
                     PrimeraObservacion = t,
                     ImpuestoInicial = v.NoLiquidable ? null : v.Impuesto,
+                    ImpuestoPleno = v.NoLiquidable ? null : v.Impuesto,
                     DescuentoInicial = v.NoLiquidable ? null : v.Descuento,
                     TotalInicial = v.NoLiquidable ? null : v.Total,
                     Avaluo = v.Avaluo,
@@ -102,6 +108,7 @@ public static class ConciliadorObligaciones
             }
 
             o.Estado = v.NoLiquidable ? EstadosObligacion.NoLiquidable : EstadosObligacion.Abierta;
+            o.ConProcesoFiscal = v.ConProcesoFiscal;
             o.UltimoIntentoDeudaId = obs.IntentoId;
             o.UltimaObservacionDeuda = t;
             if (!v.NoLiquidable)
@@ -112,6 +119,7 @@ public static class ConciliadorObligaciones
                 o.InteresesUltimos = v.Intereses;
                 o.VencimientoRecibo = v.Vencimiento;
                 o.Avaluo = v.Avaluo ?? o.Avaluo;
+                o.ImpuestoPleno = v.Impuesto ?? o.ImpuestoPleno;
             }
 
             o.ActualizadoEn = t;
@@ -147,7 +155,7 @@ public static class ConciliadorObligaciones
                 o.CierreRegla = ReglasCierre.SinObligacion;
                 o.EstadoMotivo = obs.Motivo is { Length: > 32 } m ? m[..32] : obs.Motivo;
                 return;
-            case ObservacionLibro.Resultados.ConDeuda when o.Vigencia < obs.Instante.Year - AniosPrescripcion:
+            case ObservacionLibro.Resultados.ConDeuda when o.Vigencia < AnioBogota(obs.Instante) - AniosPrescripcion:
                 Indeterminada(o, ReglasCierre.PrescripcionProbable, obs);
                 return;
             case ObservacionLibro.Resultados.ConDeuda when o.DepartamentoCodigo is { } antes && obs.Departamento is { } ahora
@@ -193,6 +201,9 @@ public static class ConciliadorObligaciones
         o.PagoFuente = FuentesPago.Portal;
     }
 
+    /// <summary>Año calendario en America/Bogota (UTC−5, sin horario de verano): el borde del 31 de diciembre (C21).</summary>
+    public static int AnioBogota(DateTimeOffset instante) => instante.ToOffset(TimeSpan.FromHours(-5)).Year;
+
     private static void Reabrir(ObligacionFiscal o, DateTimeOffset t)
     {
         o.ReabiertaEn = t;
@@ -200,9 +211,12 @@ public static class ConciliadorObligaciones
         o.CierreIntentoId = null;
         o.CierreDetectadoEn = null;
         o.CierreRegla = null;
+        o.EstadoMotivo = null;
+        // Un pago registrado a mano o importado no se borra al reabrir (C10): reabrir solo afecta lo inferido o informado.
+        if (FuentesPago.EsRegistrada(o.PagoFuente))
+            return;
         o.ValorPagado = null;
         o.FechaPago = null;
         o.PagoFuente = null;
-        o.EstadoMotivo = null;
     }
 }

@@ -24,6 +24,7 @@ import {
 import { CapaError } from "@/components/liquidaciones/CapaError";
 import { Marca } from "@/components/liquidaciones/ChipEstado";
 import { ListaRecibos } from "@/components/liquidaciones/ListaRecibos";
+import { ProcesosFiscales, hayProcesoFiscal, vacioTotal } from "@/components/liquidaciones/ProcesosFiscales";
 import { Monto } from "@/components/liquidaciones/TablaVigencias";
 import { VisorRunt } from "@/components/liquidaciones/VisorRunt";
 import { ApiError } from "@/lib/api";
@@ -38,6 +39,7 @@ import {
   chipSenal,
   marcaEjecucion,
   resumenSenales,
+  TEXTOS_VIGENCIA,
   textoOmision,
   textoResultado,
 } from "@/lib/flota/textos";
@@ -219,15 +221,19 @@ function AcordeonEjecucion({
   const marca = marcaEjecucion(e);
   const resultado = e.estado === "EXITOSO" ? textoResultado(e.resultadoStatus, e.statusMotivo) : null;
   const titulo = (
-    <span className="flex flex-wrap items-center gap-2">
+    <span className="flex w-full flex-wrap items-center gap-2">
       <span className="sr-only">Ejecución del </span>
       <time dateTime={e.iniciadoEn} className="tabular-nums">
         {formatoFecha(e.iniciadoEn)}
       </time>
       <Marca tono="tinta">{DISPAROS[e.disparo] ?? e.disparo}</Marca>
       <Marca tono={marca.tono}>{marca.texto}</Marca>
-      {resultado ? <span className="text-sm font-medium">{resultado}</span> : null}
-      <span className="ml-auto text-sm">
+      <span className="ml-auto flex items-center gap-2 text-right text-sm">
+        {resultado ? (
+          <Marca tono={e.resultadoStatus === "con_deuda" ? "warning" : e.resultadoStatus === "paz_y_salvo" ? "success" : "neutral"}>
+            {resultado}
+          </Marca>
+        ) : null}
         <Monto valor={e.total} />
       </span>
     </span>
@@ -266,6 +272,7 @@ function AcordeonEjecucion({
               puedeDescargar={puedeDescargar}
               estado={e.estado}
               resultadoStatus={e.resultadoStatus}
+              nivelTituloDocumentos={5}
             />
           </div>
         ) : null}
@@ -318,12 +325,15 @@ function Senales({ senales }: { senales: readonly Senal[] }): ReactNode {
 }
 
 function TablaVigenciasEjecucion({ ejecucion: e }: { ejecucion: Ejecucion }) {
+  // 1.6.0: «Proceso fiscal» si alguna vigencia trae procesos fiscales o el motivo del portal; sin total, «Por confirmar» si no se liquida o tiene procesos.
+  const conMotivo = hayProcesoFiscal(e.vigencias);
+  const columnas = conMotivo ? [...COLUMNAS_VIGENCIA, TEXTOS_VIGENCIA.procesoFiscal] : COLUMNAS_VIGENCIA;
   return (
     <div className={CONTENEDOR_TABLA_CLS}>
       <table aria-label={`Vigencias de la ejecución del ${formatoFecha(e.iniciadoEn)}`} className="w-full min-w-[960px] border-collapse text-sm">
         <thead>
           <tr>
-            {COLUMNAS_VIGENCIA.map((t, i) => (
+            {columnas.map((t, i) => (
               <th key={t} scope="col" className={`${CABECERA_TABLA_CLS} ${i > 0 && i < 7 ? "text-right" : ""}`} style={CABECERA_TABLA_ESTILO}>
                 {t}
               </th>
@@ -352,12 +362,17 @@ function TablaVigenciasEjecucion({ ejecucion: e }: { ejecucion: Ejecucion }) {
                 <Monto valor={v.descuentos} />
               </td>
               <td className={`${CELDA} text-right font-semibold`}>
-                <Monto valor={v.totalAPagar} />
+                <Monto valor={v.totalAPagar} vacio={vacioTotal(v)} />
               </td>
               <td className={CELDA}>{v.vencimiento ? <time dateTime={v.vencimiento}>{formatoFechaDia(v.vencimiento)}</time> : <Monto valor={null} />}</td>
               <td className={CELDA}>
                 <Senales senales={v.senales ?? []} />
               </td>
+              {conMotivo ? (
+                <td className={CELDA}>
+                  <ProcesosFiscales vigencia={v} />
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>
