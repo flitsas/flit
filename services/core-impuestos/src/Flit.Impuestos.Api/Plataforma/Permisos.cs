@@ -22,6 +22,9 @@ public static class Permisos
     public const string BackofficeVer = "impuestos.backoffice.ver";
     public const string CredencialesCargar = "impuestos.credenciales.cargar";
 
+    /// <summary>Alertas operativas con guarda propia (HU #14959 G4, G6).</summary>
+    public const string AlertasVer = "impuestos.alertas.ver";
+
     /// <summary>Reportes gerenciales (HU #14959 F1, 11b): solo <c>admin_impuestos</c> y el Super Admin.</summary>
     public const string GerencialVer = "impuestos.gerencial.ver";
 
@@ -52,6 +55,10 @@ public static class Permisos
             (GerencialVer, "Ver los reportes gerenciales"), (GerencialPresupuestoEditar, "Editar el presupuesto anual de la compañía"),
             (GerencialPagosRegistrar, "Registrar e importar pagos de impuestos"),
         ]),
+        ("impuestos_alertas", "Impuestos · Alertas",
+        [
+            (AlertasVer, "Ver las alertas operativas de impuestos"),
+        ]),
         ("impuestos_usuarios", "Impuestos · Usuarios",
         [
             (UsuariosGestionar, "Gestionar los usuarios de Impuestos de la compañía"),
@@ -73,7 +80,7 @@ public static class Permisos
     public static IReadOnlyList<(string Codigo, string Nombre, string[] Permisos)> RolesPorDefecto { get; } =
     [
         ("gestor_impuestos", "Gestor de Impuestos", Gestor),
-        ("admin_impuestos", "Administrador de Impuestos", [.. Gestor, LiquidacionesCerrar, UsuariosGestionar, ConfiguracionVer, ConfiguracionEditar, GerencialVer, GerencialPresupuestoEditar, GerencialPagosRegistrar]),
+        ("admin_impuestos", "Administrador de Impuestos", [.. Gestor, LiquidacionesCerrar, UsuariosGestionar, ConfiguracionVer, ConfiguracionEditar, GerencialVer, GerencialPresupuestoEditar, GerencialPagosRegistrar, AlertasVer]),
     ];
 
     /// <summary>Permisos que solo tiene el Super Admin (columna «Solo SA»); fuera de él exigen además <c>tenant_type=FLIT</c>.</summary>

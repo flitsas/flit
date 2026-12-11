@@ -300,6 +300,20 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("actualizado_por")
                         .HasComment("@pii:low Seudónimo del usuario (id de usuario de la plataforma).");
 
+                    b.Property<int>("AlertasUmbralReprocesoMinutos")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(15)
+                        .HasColumnName("alertas_umbral_reproceso_minutos");
+
+                    b.Property<int>("AlertasVentanaHoras")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(24)
+                        .HasColumnName("alertas_ventana_horas");
+
+                    b.Property<DateTimeOffset?>("AvisoRecibosUltimoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("aviso_recibos_ultimo_en");
+
                     b.PrimitiveCollection<string[]>("CorreosAviso")
                         .IsRequired()
                         .HasColumnType("varchar(254)[]")
@@ -320,6 +334,23 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                     b.Property<int?>("MaxRegistrosLoteOperativo")
                         .HasColumnType("integer")
                         .HasColumnName("max_registros_lote_operativo");
+
+                    b.Property<bool>("ReliquidacionActiva")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("reliquidacion_activa");
+
+                    b.Property<int?>("ReliquidacionFrecuenciaDias")
+                        .HasColumnType("integer")
+                        .HasColumnName("reliquidacion_frecuencia_dias");
+
+                    b.Property<DateTimeOffset?>("ReliquidacionUltimaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reliquidacion_ultima_en");
+
+                    b.Property<DateTimeOffset?>("ResumenSemanalUltimoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resumen_semanal_ultimo_en");
 
                     b.Property<int>("VentanaReciboPorVencerDias")
                         .HasColumnType("integer")
@@ -346,6 +377,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                             t.HasComment("Configuración de Impuestos por compañía (contractual y operativa).");
 
                             t.HasCheckConstraint("ck_configuracion_empresa_max_contractual", "max_registros_lote_contractual IS NULL OR max_registros_lote_contractual >= 1");
+
+                            t.HasCheckConstraint("ck_configuracion_empresa_reliquidacion", "reliquidacion_frecuencia_dias IS NULL OR reliquidacion_frecuencia_dias IN (1, 7, 15, 30)");
+
+                            t.HasCheckConstraint("ck_configuracion_empresa_umbral_reproceso", "alertas_umbral_reproceso_minutos BETWEEN 1 AND 1440");
+
+                            t.HasCheckConstraint("ck_configuracion_empresa_ventana_alertas", "alertas_ventana_horas BETWEEN 1 AND 720");
 
                             t.HasCheckConstraint("ck_configuracion_empresa_ventana_recibo", "ventana_recibo_por_vencer_dias BETWEEN 1 AND 90");
                         });
@@ -1492,13 +1529,24 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasDefaultValueSql("'{}'")
                         .HasComment("@pii:low Seudónimos (ids de usuario de la plataforma) de quienes leyeron el aviso.");
 
-                    b.Property<Guid>("LiquidacionId")
+                    b.Property<Guid?>("LiquidacionId")
                         .HasColumnType("uuid")
                         .HasColumnName("liquidacion_id");
+
+                    b.Property<string>("Referencia")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("referencia")
+                        .HasComment("@pii:none Referencia del aviso (sin placas ni PII).");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<string>("Texto")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("texto")
+                        .HasComment("@pii:none Texto del aviso.");
 
                     b.Property<string>("Tipo")
                         .IsRequired()
@@ -2262,7 +2310,6 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("LiquidacionId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_notificaciones_liquidaciones");
                 });
 

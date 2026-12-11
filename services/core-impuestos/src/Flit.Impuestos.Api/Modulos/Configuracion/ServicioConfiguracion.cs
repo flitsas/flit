@@ -64,6 +64,12 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         var correos = Correos(entrada.CorreosAviso);
         if (entrada.VentanaReciboPorVencerDias is { } ventana && ventana is < 1 or > 90)
             throw ErroresConfiguracion.VentanaInvalidaEn("ventanaReciboPorVencerDias");
+        if (entrada.UmbralReprocesoDetenidoMinutos is { } umbral && umbral is < 1 or > 1440)
+            throw ErroresConfiguracion.UmbralInvalidoEn("umbralReprocesoDetenidoMinutos");
+        if (entrada.VentanaAlertasHoras is { } horas && horas is < 1 or > 720)
+            throw ErroresConfiguracion.UmbralInvalidoEn("ventanaAlertasHoras");
+        if (entrada.ReliquidacionProgramada is { } rp && (rp.Activa ? rp.FrecuenciaDias is not (1 or 7 or 15 or 30) : rp.FrecuenciaDias is not (null or 1 or 7 or 15 or 30)))
+            throw ErroresConfiguracion.UmbralInvalidoEn("reliquidacionProgramada.frecuenciaDias");
 
         await using var db = almacen.ContextoDe(empresa);
         var ahora = reloj.GetUtcNow();
@@ -75,6 +81,15 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         fila.CorreosAviso = correos;
         if (entrada.VentanaReciboPorVencerDias is int dias)
             fila.VentanaReciboPorVencerDias = dias;
+        if (entrada.UmbralReprocesoDetenidoMinutos is int minutos)
+            fila.AlertasUmbralReprocesoMinutos = minutos;
+        if (entrada.VentanaAlertasHoras is int ventanaHoras)
+            fila.AlertasVentanaHoras = ventanaHoras;
+        if (entrada.ReliquidacionProgramada is { } reliquidacion)
+        {
+            fila.ReliquidacionActiva = reliquidacion.Activa;
+            fila.ReliquidacionFrecuenciaDias = reliquidacion.FrecuenciaDias;
+        }
         return await GuardarAsync(db, fila, ahora, actor, ct).ConfigureAwait(false);
     }
 
@@ -155,7 +170,8 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         var disponibles = await SincronizacionFuentes.CacheAsync(db, ct).ConfigureAwait(false);
         return new ConfiguracionDto(
             new ConfiguracionContractualDto(fila.MaxRegistrosLoteContractual, fila.DepartamentosHabilitados is { } d ? [.. d] : null),
-            new ConfiguracionOperativaDto(fila.MaxRegistrosLoteOperativo, [.. fila.CorreosAviso], fila.VentanaReciboPorVencerDias),
+            new ConfiguracionOperativaDto(fila.MaxRegistrosLoteOperativo, [.. fila.CorreosAviso], fila.VentanaReciboPorVencerDias,
+                fila.AlertasUmbralReprocesoMinutos, fila.AlertasVentanaHoras, new ReliquidacionProgramadaDto(fila.ReliquidacionActiva, fila.ReliquidacionFrecuenciaDias)),
             [.. disponibles.Select(f => new DepartamentoDto(f.DepartamentoCodigo, f.Nombre, f.Activa))]);
     }
 }

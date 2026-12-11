@@ -13,9 +13,6 @@ namespace Flit.Impuestos.Api.Modulos.Liquidaciones;
 /// <summary>Placas de la compañía, reproceso masivo, alertas, RUNT completo, pagos y vistas gerenciales (estas dos en <c>Modulos/Libro</c>).</summary>
 public static class FlotaEndpoints
 {
-    private static readonly string[] CodigosCapSolver = ["solver_unavailable", "captcha_blocked"];
-    private static readonly string[] CodigosApi = ["timeout", "http_status", "worker_lost", "source_inactive", "adapter_unavailable"];
-
     public static RouteGroupBuilder Map(RouteGroupBuilder api, RouteGroupBuilder liquidaciones)
     {
         ListadoPlacas.Map(liquidaciones);
@@ -24,7 +21,7 @@ public static class FlotaEndpoints
         liquidaciones.MapPost("/placas/{placa}/liquidar", LiquidarAhoraAsync).RequirePermiso(Permisos.LiquidacionesCrear).WithName("LiquidarPlacaAhora");
         RuntCompleto.Map(liquidaciones);
         Libro.PagosEndpoints.Map(api);
-        api.MapGet("/alertas", AlertasAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("AlertasImpuestos");
+        Alertas.AlertasEndpoints.Map(api);
         Libro.GerencialEndpoints.Map(api);
         return liquidaciones;
     }
@@ -120,37 +117,7 @@ public static class FlotaEndpoints
             .ToListAsync(ct).ConfigureAwait(false);
         return items.OrderByDescending(x => x.Inicio ?? x.Item.CreadoEn ?? x.Item.ActualizadoEn).Select(x => x.Item).FirstOrDefault();
     }
-
-    private static async Task<IResult> AlertasAsync(
-        HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito, AlmacenCredenciales almacen,
-        TimeProvider reloj, AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
-    {
-        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeLecturaAsync(http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
-        var limite = reloj.GetUtcNow().AddMinutes(-15);
-        await using var db = almacen.ContextoDe(empresa);
-        var enVuelo = new[] { EstadoItem.ConsultandoRunt, EstadoItem.Enviando, EstadoItem.Enviado, EstadoItem.ReintentoProgramado };
-        var detenidas = await db.Set<LiquidacionItem>().AsNoTracking()
-            .Where(i => enVuelo.Contains(i.Estado) && i.ActualizadoEn < limite)
-            .OrderBy(i => i.ActualizadoEn).Take(50)
-            .Select(i => new { i.Id, i.LiquidacionId, i.Placa, estado = i.Estado, i.ActualizadoEn }).ToListAsync(ct).ConfigureAwait(false);
-        var capsolver = await FallosAsync(db, CodigosCapSolver, ct).ConfigureAwait(false);
-        var api = await FallosAsync(db, CodigosApi, ct).ConfigureAwait(false);
-        return Results.Ok(new
-        {
-            detenidas = detenidas.Select(d => new { d.Id, d.LiquidacionId, d.Placa, estado = CodigosDeEnum.Codigo(d.estado), d.ActualizadoEn }),
-            capsolver,
-            api,
-        });
-    }
-
-    private static async Task<List<AlertaFallo>> FallosAsync(ImpuestosDb db, IReadOnlyList<string> codigos, CancellationToken ct) =>
-        await db.Set<LiquidacionItem>().AsNoTracking().Where(i => i.ErrorCodigo != null && codigos.Contains(i.ErrorCodigo))
-            .OrderByDescending(i => i.ActualizadoEn).Take(50)
-            .Select(i => new AlertaFallo(i.Id, i.LiquidacionId, i.Placa, i.ErrorCodigo!, i.ErrorMensaje, i.ActualizadoEn))
-            .ToListAsync(ct).ConfigureAwait(false);
 }
 
 /// <summary>Cuerpo de <c>POST /liquidaciones/reprocesos</c> (impuestos.v1.yaml 1.4.0): las placas a reprocesar.</summary>
 public sealed record ReprocesoMasivoDto(IReadOnlyList<string>? Placas);
-
-public sealed record AlertaFallo(Guid Id, Guid LiquidacionId, string Placa, string ErrorCodigo, string? ErrorMensaje, DateTimeOffset ActualizadoEn);

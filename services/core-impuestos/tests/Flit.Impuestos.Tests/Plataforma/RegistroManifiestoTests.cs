@@ -54,7 +54,7 @@ public sealed class RegistroManifiestoTests
         raiz.GetProperty("version").GetString().Should().Be("1");
         var slugs = raiz.GetProperty("modules").EnumerateArray()
             .SelectMany(m => m.GetProperty("permissions").EnumerateArray().Select(p => p.GetProperty("slug").GetString()!)).ToList();
-        slugs.Should().HaveCount(16).And.OnlyHaveUniqueItems().And.AllSatisfy(s => s.Should().StartWith("impuestos."));
+        slugs.Should().HaveCount(17).And.OnlyHaveUniqueItems().And.AllSatisfy(s => s.Should().StartWith("impuestos."));
         slugs.Should().Contain(Permisos.SoloSuperAdmin, "los permisos solo SA van en el manifiesto para un rol armado a mano");
         var roles = raiz.GetProperty("defaultRoles").EnumerateArray().ToList();
         roles.Select(r => r.GetProperty("code").GetString()).Should().BeEquivalentTo("gestor_impuestos", "admin_impuestos");
