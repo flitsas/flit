@@ -284,7 +284,7 @@ interface PrefillNueva {
 interface ResendResultState {
   email: string;
   queued?: boolean;
-  /** Intentos de envío usados tras el reenvío y su máximo (rondas del servidor, como la columna «intentos»). */
+  /** Envíos usados tras el reenvío y su máximo (rondas del servidor, como la columna «envíos»). */
   usados: number;
   max: number;
   /** Por qué se reenvió sin crear nada (documento ya existente); ausente en el reenvío manual. */
@@ -2504,7 +2504,7 @@ function ValidacionRow({
   const estado: BiometricEstado = r.expired && r.status !== 'aprobado' ? 'expirado' : r.status;
   const meta = ESTADO_META[estado] ?? ESTADO_META.enviado;
   // HU #11505 (AC1/AC2/AC4) — intentos consumidos, con el mismo criterio de lectura que el drawer
-  // (PersonIdentityDetailDrawer: `${v.intentos} / ${v.maxIntentos}`). Ambos campos son opcionales: si
+  // (envíos del enlace, no los intentos de la persona). Ambos campos son opcionales: si
   // falta cualquiera de los dos, se omite el contador entero (nunca se pinta NaN/undefined/"0 / 0").
   const intentosInfo =
     typeof r.intentos === 'number' &&
@@ -2545,7 +2545,7 @@ function ValidacionRow({
     (soloConsulta ? `${ETIQUETA_SOLO_CONSULTA}. ` : '') +
     `Validación de ${r.name}${parte}, trámite ${refLabel} (${modalidad}), ` +
     `proveedor ${provider}, correo ${emailLabel}, estado ${badgeLabel}` +
-    (intentosInfo ? `, intentos ${intentosInfo.intentos} de ${intentosInfo.maxIntentos}` : '') +
+    (intentosInfo ? `, ${intentosInfo.intentos} de ${intentosInfo.maxIntentos} envíos` : '') +
     (r.score != null ? `, score ${r.score}` : '') +
     (r.status === 'rechazado' && r.rejectionReason ? `, motivo: ${r.rejectionReason}` : '') +
     `, registrada ${formatFecha(r.createdAt)}` +
@@ -2712,7 +2712,7 @@ function ValidacionRow({
             `intentos` o `maxIntentos`, no se pinta nada (nunca NaN/undefined/"0 / 0"). */}
         {intentosInfo && (
           <span className="mt-0.5 block text-[10px] opacity-70">
-            {intentosInfo.intentos} / {intentosInfo.maxIntentos} intentos
+            {intentosInfo.intentos} de {intentosInfo.maxIntentos} envíos
           </span>
         )}
         {r.status === 'rechazado' && r.rejectionReason && (
