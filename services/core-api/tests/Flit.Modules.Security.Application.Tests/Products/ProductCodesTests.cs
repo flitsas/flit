@@ -16,9 +16,9 @@ public sealed class ProductCodesTests
     /// salen el cliente OIDC del producto (<c>OidcClientSync</c>), su host y las audiencias que aceptan los servicios.
     /// </summary>
     [Fact]
-    public void All_son_los_cuatro_codigos_del_contrato_v1_mas_caja_e_impuestos()
+    public void All_son_los_cuatro_codigos_del_contrato_v1_mas_caja_impuestos_e_iruc()
     {
-        ProductCodes.All.Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "caja", "impuestos");
+        ProductCodes.All.Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "caja", "impuestos", "iruc");
     }
 
     [Fact]

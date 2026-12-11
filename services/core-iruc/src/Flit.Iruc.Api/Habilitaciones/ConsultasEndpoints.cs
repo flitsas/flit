@@ -1,0 +1,120 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Flit.Iruc.Api.Catalogo;
+using Flit.Iruc.Api.Seguridad;
+
+namespace Flit.Iruc.Api.Habilitaciones;
+
+/// <summary>
+/// Lo que usa el cliente de IRUC, bajo <c>/api/v1/iruc</c> (política <see cref="PoliticaUsuarioIruc"/>; todo limitado a la
+/// compañía del token): <c>POST consultas/{servicio}</c> (HU #14856: 200, 409 sin cupo o sin credencial, 404 no habilitado, 502
+/// si el proveedor falla sin descontar), <c>GET consultas/historial</c> (HUs #14857/#14858: fecha, servicio, resultado) y
+/// <c>GET reportes</c> (HUs #14860/#14861: el Super Admin ve todas las compañías; los demás solo la suya, 403 si piden otra).
+/// </summary>
+internal static class ConsultasEndpoints
+{
+    public static void Map(IEndpointRouteBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var grupo = app.MapGroup(HabilitacionesEndpoints.Prefijo).RequireAuthorization(PoliticaUsuarioIruc.Nombre);
+        grupo.MapPost("/consultas/{servicio}", async (string servicio, Dictionary<string, JsonElement>? cuerpo, HttpContext http, ConsultaServicioHandler h, CancellationToken ct) =>
+            ResponderConsulta(await h.EjecutarAsync(Alcance.De(http.User), servicio, SolicitudDesde(cuerpo), ct).ConfigureAwait(false)))
+            .WithName("ConsultarServicioIruc");
+
+        // Épica #14780 — consulta por API. Solo la fachada de core-api llama aquí, con su token de servicio (ver
+        // PoliticaConsumoExternoIruc). El origen lo fija el servidor: "api". Quien consume queda como "api:<cliente>".
+        var externa = app.MapGroup(HabilitacionesEndpoints.Prefijo).RequireAuthorization(PoliticaConsumoExternoIruc.Nombre);
+        externa.MapPost("/consultas/externa/{servicio}", async (string servicio, Dictionary<string, JsonElement>? cuerpo, HttpContext http, ConsultaServicioHandler h, CancellationToken ct) =>
+        {
+            var compania = Guid.TryParse(http.Request.Headers[PoliticaConsumoExternoIruc.HeaderCompania].ToString(), out var t) && t != Guid.Empty ? t : (Guid?)null;
+            var consumidor = http.Request.Headers[PoliticaConsumoExternoIruc.HeaderConsumidor].ToString().Trim();
+            if (compania is null || consumidor.Length == 0)
+                return Results.BadRequest(new { codigo = "cliente_sin_compania", mensaje = "Falta la compañía o el cliente que consulta." });
+
+            // Consulta de prueba de FLIT por API: core-api la marca solo para clientes de prueba de compañías FLIT. Mismo modo
+            // prueba que la consulta web del Super Admin: sin habilitación, sin cupo, sin cobro y sin historial.
+            if (string.Equals(http.Request.Headers["x-flit-modo-prueba"].ToString(), "true", StringComparison.OrdinalIgnoreCase))
+                return ResponderConsulta(await h.EjecutarPruebaExternaAsync(compania.Value, consumidor, servicio, SolicitudDesde(cuerpo), ct).ConfigureAwait(false));
+
+            var quien = new Alcance(false, compania, "api:" + consumidor) { NombreVisible = consumidor };
+            var solicitud = SolicitudDesde(cuerpo, "api");
+            return ResponderConsulta(await h.EjecutarAsync(quien, servicio, solicitud, ct).ConfigureAwait(false));
+        }).WithName("ConsultarServicioIrucExterna");
+
+        grupo.MapGet("/consultas/historial", async (HttpContext http, HistorialHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta,
+            string? servicio, string? resultado, int? pagina, int? tamano, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ListarAsync(Alcance.De(http.User), tenantId, desde, hasta, servicio, resultado, pagina ?? 1, tamano ?? 20, ct).ConfigureAwait(false)))
+            .WithName("HistorialConsultasIruc");
+
+        grupo.MapGet("/consultas/historial/{id:guid}", async (Guid id, HttpContext http, HistorialHandler h, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.DetalleAsync(Alcance.De(http.User), id, ct).ConfigureAwait(false)))
+            .WithName("DetalleConsultaIruc");
+
+        grupo.MapGet("/reportes", async (HttpContext http, ReportesHandler h, Guid? tenantId, DateTimeOffset? desde, DateTimeOffset? hasta, CancellationToken ct) =>
+            PreciosEndpoints.Resultado(await h.ResumenAsync(Alcance.De(http.User), tenantId, desde, hasta, ct).ConfigureAwait(false)))
+            .WithName("ReporteConsumoIruc");
+    }
+
+    /// <summary>Mismo contrato de respuesta para la consulta web y la de API.</summary>
+    /// <summary>
+    /// El dato se guarda como texto, pero se entrega como objeto JSON. Si el proveedor no devolvió JSON válido,
+    /// se entrega el texto tal cual para no perder la respuesta.
+    /// </summary>
+    private static object? DatosComoObjeto(string? datos)
+    {
+        if (string.IsNullOrWhiteSpace(datos))
+            return null;
+        try
+        {
+            return JsonNode.Parse(datos);
+        }
+        catch (JsonException)
+        {
+            return datos;
+        }
+    }
+
+    /// <summary>
+    /// Cuerpo de la consulta: todos los campos de texto (el que pide el servicio, p. ej. «documentNumber», y «dato» como respaldo).
+    /// «origen» lo envía la consulta web; la API lo fija el servidor.
+    /// </summary>
+    private static ConsultarSolicitud SolicitudDesde(Dictionary<string, JsonElement>? cuerpo, string? origenFijo = null)
+    {
+        // core-api reenvía los campos del cliente dentro de «campos»; la consulta web los manda en el primer nivel.
+        var campos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in cuerpo ?? [])
+        {
+            if (kv.Value.ValueKind == JsonValueKind.String)
+                campos[kv.Key] = kv.Value.GetString() ?? string.Empty;
+            else if (kv.Value.ValueKind == JsonValueKind.Object && string.Equals(kv.Key, "campos", StringComparison.OrdinalIgnoreCase))
+            {
+                foreach (var c in kv.Value.EnumerateObject())
+                {
+                    if (c.Value.ValueKind == JsonValueKind.String)
+                        campos[c.Name] = c.Value.GetString() ?? string.Empty;
+                }
+            }
+        }
+        return new ConsultarSolicitud
+        {
+            Dato = campos.GetValueOrDefault("dato"),
+            Campos = campos,
+            Origen = origenFijo ?? campos.GetValueOrDefault("origen"),
+        };
+    }
+
+    private static IResult ResponderConsulta(RespuestaConsulta r)
+    {
+        var cuerpo = new { r.Mensaje, r.CupoRestante };
+        return r.Resultado switch
+        {
+            ResultadoConsulta.Exitosa => Results.Ok(new { r.Mensaje, r.CupoRestante, datos = DatosComoObjeto(r.Datos) }),
+            ResultadoConsulta.Invalida => Results.BadRequest(cuerpo),
+            ResultadoConsulta.ServicioNoDisponible => Results.NotFound(cuerpo),
+            ResultadoConsulta.SinCredencial => Results.Conflict(new { codigo = "sin_credencial", r.Mensaje }),
+            ResultadoConsulta.CupoAgotado => Results.Conflict(new { codigo = "cupo_agotado", r.Mensaje, r.CupoRestante }),
+            ResultadoConsulta.ContadorNoDisponible => Results.Json(cuerpo, statusCode: StatusCodes.Status503ServiceUnavailable),
+            _ => Results.Json(cuerpo, statusCode: StatusCodes.Status502BadGateway),
+        };
+    }
+}
