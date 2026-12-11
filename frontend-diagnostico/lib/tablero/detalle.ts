@@ -165,6 +165,55 @@ export interface VigenciaImpuestoDetalle {
   fecha_vencimiento?: string | null;
   /** Hay PDF de liquidación de esta vigencia; se baja por vehículo + año, nunca por id de archivo. */
   tiene_liquidacion?: boolean;
+  /** Procesos fiscales o de cobro coactivo de la vigencia (contrato 1.11.0). Respuestas viejas no lo traen: leer con `procesosFiscalesDe`. */
+  procesos_fiscales?: ProcesoFiscalImpuesto[];
+  /** El portal no informó el monto: `valor` llega en 0 pero no es cero (contrato 1.11.0). Leer con `valorPorConfirmar`. */
+  valor_por_confirmar?: boolean;
+}
+
+/** Proceso fiscal o de cobro coactivo de una vigencia. Texto del portal: se pinta como texto, nunca como HTML. */
+export interface ProcesoFiscalImpuesto {
+  codigo: string | null;
+  descripcion: string | null;
+  estado: string | null;
+  resolucion: string | null;
+}
+
+export const FRASE_VALOR_POR_CONFIRMAR = "Por confirmar";
+export const AYUDA_VALOR_POR_CONFIRMAR = "El portal no informa el monto; confírmalo con la entidad";
+
+const textoONulo = (valor: unknown): string | null => (typeof valor === "string" ? valor : null);
+
+/** Procesos fiscales de la vigencia, leídos a la defensiva: ausente o no arreglo ⇒ []; un campo que no es texto ⇒ null. */
+export function procesosFiscalesDe(vigencia: VigenciaImpuestoDetalle): ProcesoFiscalImpuesto[] {
+  const procesos: unknown = vigencia.procesos_fiscales;
+  if (!Array.isArray(procesos)) return [];
+  return procesos
+    .filter((p): p is Record<string, unknown> => typeof p === "object" && p !== null)
+    .map((p) => ({
+      codigo: textoONulo(p.codigo),
+      descripcion: textoONulo(p.descripcion),
+      estado: textoONulo(p.estado),
+      resolucion: textoONulo(p.resolucion),
+    }));
+}
+
+/** El monto de la vigencia está por confirmar (ausente ⇒ false). */
+export function valorPorConfirmar(vigencia: VigenciaImpuestoDetalle): boolean {
+  return vigencia.valor_por_confirmar === true;
+}
+
+/** «Estado: X · Resolución: Y · Código: Z» con solo los datos que existan; vacío si ninguno. */
+export function textoMetaProcesoFiscal(proceso: ProcesoFiscalImpuesto): string {
+  const partes: [string, string | null][] = [
+    ["Estado", proceso.estado],
+    ["Resolución", proceso.resolucion],
+    ["Código", proceso.codigo],
+  ];
+  return partes
+    .filter(([, valor]) => valor !== null && valor.trim() !== "")
+    .map(([rotulo, valor]) => `${rotulo}: ${valor?.trim()}`)
+    .join(" · ");
 }
 
 /** Último pago informado. Un campo que no vino no se pinta. */

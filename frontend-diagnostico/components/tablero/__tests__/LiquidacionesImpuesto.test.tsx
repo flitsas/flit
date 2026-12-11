@@ -183,3 +183,85 @@ describe("LiquidacionesImpuesto — descarga bajo demanda", () => {
     expect(container.querySelectorAll("[tabindex]:not(button)")).toHaveLength(0);
   });
 });
+
+// Uso de ejemplo: una vigencia con `valor_por_confirmar: true` pinta «Por confirmar» (no $ 0) con su ayuda; una con
+// `procesos_fiscales` lleva la marca «Proceso fiscal» y la lista (descripción + «Estado · Resolución · Código»), con «Ver N más»
+// pasados 3.
+describe("LiquidacionesImpuesto — valor por confirmar y procesos fiscales", () => {
+  const proceso = (n: number) => ({ codigo: `C-${n}`, descripcion: `Proceso ${n}`, estado: "ACTIVO", resolucion: `R-${n}` });
+
+  it("valor por confirmar: «Por confirmar» con su ayuda, nunca $ 0", () => {
+    pintar(resultado({ vigencias: [{ anio: 2024, valor: 0, pagada: false, valor_por_confirmar: true }] }), false);
+    const tabla = screen.getByRole("table", { name: "Vigencias pendientes" });
+    const celdaValor = within(tabla).getAllByRole("row")[1].querySelectorAll("td")[1];
+    expect(celdaValor).toHaveTextContent("Por confirmar");
+    expect(celdaValor).toHaveTextContent("El portal no informa el monto; confírmalo con la entidad");
+    expect(celdaValor).not.toHaveTextContent("$");
+  });
+
+  it("valor informado (sin la bandera) sigue en pesos y sin marca de proceso", () => {
+    pintar(resultado(), false);
+    expect(screen.queryByText("Por confirmar")).not.toBeInTheDocument();
+    expect(screen.queryByText("Proceso fiscal")).not.toBeInTheDocument();
+  });
+
+  it("vigencia con procesos: marca «Proceso fiscal» y la lista con descripción y meta (solo lo que existe)", () => {
+    pintar(
+      resultado({
+        vigencias: [
+          {
+            anio: 2024,
+            valor: 180000,
+            pagada: false,
+            procesos_fiscales: [
+              { codigo: "C-1", descripcion: "Mandamiento de pago", estado: "ACTIVO", resolucion: "R-77" },
+              { codigo: null, descripcion: "Embargo", estado: null, resolucion: "R-9" },
+            ],
+          },
+        ],
+      }),
+      false,
+    );
+    expect(screen.getByText("Proceso fiscal")).toBeInTheDocument();
+    const lista = screen.getByRole("list", { name: "Procesos fiscales de la vigencia 2024" });
+    const items = within(lista).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Mandamiento de pago");
+    expect(items[0]).toHaveTextContent("Estado: ACTIVO · Resolución: R-77 · Código: C-1");
+    expect(items[1]).toHaveTextContent("Embargo");
+    expect(items[1]).toHaveTextContent("Resolución: R-9");
+    expect(items[1]).not.toHaveTextContent("Estado:");
+    expect(items[1]).not.toHaveTextContent("Código:");
+  });
+
+  it("más de 3 procesos: muestra 3 y «Ver N más» con aria-expanded que despliega el resto", () => {
+    pintar(resultado({ vigencias: [{ anio: 2024, valor: 1, pagada: false, procesos_fiscales: [1, 2, 3, 4, 5].map(proceso) }] }), false);
+    const lista = screen.getByRole("list", { name: "Procesos fiscales de la vigencia 2024" });
+    expect(within(lista).getAllByRole("listitem")).toHaveLength(3);
+    const ver = screen.getByRole("button", { name: "Ver 2 más" });
+    expect(ver).toHaveAttribute("aria-expanded", "false");
+    expect(ver).toHaveAttribute("aria-controls", lista.id);
+    fireEvent.click(ver);
+    expect(within(lista).getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getByRole("button", { name: "Ver menos" })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("3 procesos o menos: sin botón «Ver más»", () => {
+    pintar(resultado({ vigencias: [{ anio: 2024, valor: 1, pagada: false, procesos_fiscales: [1, 2, 3].map(proceso) }] }), false);
+    expect(screen.queryByRole("button", { name: /^Ver/ })).not.toBeInTheDocument();
+  });
+
+  it("el texto del portal se pinta como texto, nunca como HTML", () => {
+    const { container } = pintar(
+      resultado({ vigencias: [{ anio: 2024, valor: 1, pagada: false, procesos_fiscales: [{ codigo: null, descripcion: "<b>negrita</b><img src=x>", estado: "<i>x</i>", resolucion: null }] }] }),
+      false,
+    );
+    expect(screen.getByText("<b>negrita</b><img src=x>")).toBeInTheDocument();
+    expect(container.querySelector("b, img, i")).toBeNull();
+  });
+
+  it("respuesta vieja: procesos_fiscales ausente no pinta marca ni lista", () => {
+    pintar(resultado({ vigencias: [{ anio: 2024, valor: 1, pagada: false }] }), false);
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+});

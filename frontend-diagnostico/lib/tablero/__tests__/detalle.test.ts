@@ -1,15 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import {
+  AYUDA_VALOR_POR_CONFIRMAR,
   FRASE_DEUDA_DATO_PARCIAL,
+  FRASE_VALOR_POR_CONFIRMAR,
   formatearPesos,
   fraseImpuesto,
   obtenerDetalleCelda,
+  procesosFiscalesDe,
   rutaDetalleCelda,
   textoAdvertenciaImpuesto,
+  textoMetaProcesoFiscal,
   textoMotivoNa,
   textoTipoError,
   traducirErrorDetalle,
+  valorPorConfirmar,
 } from "@/lib/tablero/detalle";
 import { simitVehiculo } from "./datosDetalle";
 
@@ -208,5 +213,49 @@ describe("detalle — impuesto contra la fuente real: dato parcial, advertencias
     ["ESTADO_NO_OK", "La fuente rechazó la consulta."],
   ])("%s conserva su texto", (codigo, texto) => {
     expect(textoTipoError(codigo)).toBe(texto);
+  });
+});
+
+// Uso de ejemplo: procesosFiscalesDe(vigencia) → [] si la respuesta vieja no trae `procesos_fiscales`; valorPorConfirmar(v) →
+// true solo con `valor_por_confirmar: true`; textoMetaProcesoFiscal(p) → «Estado: X · Resolución: Y · Código: Z» con lo que exista.
+describe("detalle — impuesto: procesos fiscales y valor por confirmar (contrato 1.11.0)", () => {
+  const base = { anio: 2024, valor: 0, pagada: false };
+
+  it("respuesta vieja sin los campos nuevos: sin procesos y el valor no queda por confirmar", () => {
+    expect(procesosFiscalesDe(base)).toEqual([]);
+    expect(valorPorConfirmar(base)).toBe(false);
+  });
+
+  it("valor_por_confirmar true lo marca; false o null no", () => {
+    expect(valorPorConfirmar({ ...base, valor_por_confirmar: true })).toBe(true);
+    expect(valorPorConfirmar({ ...base, valor_por_confirmar: false })).toBe(false);
+    expect(valorPorConfirmar({ ...base, valor_por_confirmar: null as never })).toBe(false);
+  });
+
+  it("procesos: conserva los campos y lleva a null lo que no es texto; un procesos_fiscales que no es arreglo da []", () => {
+    const procesos = [
+      { codigo: "C-1", descripcion: "Cobro coactivo", estado: "ACTIVO", resolucion: "R-77" },
+      { codigo: 12 as never, descripcion: null, estado: undefined as never, resolucion: "R-9" },
+      null as never,
+    ];
+    expect(procesosFiscalesDe({ ...base, procesos_fiscales: procesos })).toEqual([
+      { codigo: "C-1", descripcion: "Cobro coactivo", estado: "ACTIVO", resolucion: "R-77" },
+      { codigo: null, descripcion: null, estado: null, resolucion: "R-9" },
+    ]);
+    expect(procesosFiscalesDe({ ...base, procesos_fiscales: null as never })).toEqual([]);
+    expect(procesosFiscalesDe({ ...base, procesos_fiscales: "x" as never })).toEqual([]);
+  });
+
+  it("meta del proceso: solo lo que existe, en orden estado · resolución · código", () => {
+    expect(textoMetaProcesoFiscal({ codigo: "C-1", descripcion: "d", estado: "ACTIVO", resolucion: "R-77" })).toBe(
+      "Estado: ACTIVO · Resolución: R-77 · Código: C-1",
+    );
+    expect(textoMetaProcesoFiscal({ codigo: null, descripcion: "d", estado: " ", resolucion: "R-77" })).toBe("Resolución: R-77");
+    expect(textoMetaProcesoFiscal({ codigo: null, descripcion: "d", estado: null, resolucion: null })).toBe("");
+  });
+
+  it("literales de «Por confirmar»", () => {
+    expect(FRASE_VALOR_POR_CONFIRMAR).toBe("Por confirmar");
+    expect(AYUDA_VALOR_POR_CONFIRMAR).toBe("El portal no informa el monto; confírmalo con la entidad");
   });
 });
