@@ -281,8 +281,8 @@ public sealed class InformeGerencialPdfGenerador
             col.Item().Element(x => Tabla(x, c.Juridica));
 
         Seccion(col, "Tipologías alegadas", InformeGerencialConstructor.LecturaTipologias, c.Tipologias, InformeGerencialConstructor.SinTipologias);
-        Seccion(col, "Placas con más deuda", "Ordenadas por valor pendiente.", c.Placas, InformeGerencialConstructor.SinPlacas);
-        Seccion(col, "Infracciones más costosas", "Las que más deuda suman.", c.Infracciones, InformeGerencialConstructor.SinInfracciones);
+        Seccion(col, "Placas con más deuda", "A hoy, ordenadas por valor pendiente.", c.Placas, InformeGerencialConstructor.SinPlacas);
+        Seccion(col, "Infracciones más costosas", "A hoy, las que más deuda pendiente suman.", c.Infracciones, InformeGerencialConstructor.SinInfracciones);
     }
 
     private static void Seccion(ColumnDescriptor col, string titulo, string lectura, TablaInforme tabla, string vacio)
