@@ -56,7 +56,7 @@ public sealed class InformeGerencialPdfTests
                 new Hallazgo("tendencia", "alerta", 24, "porcentaje", "más infracciones en noviembre", "812 frente a un promedio de 655 en agosto, septiembre y octubre.", null, null),
             ],
             new CarteraGerente(5_975, 4_542, new ParteCartera(4_243, 2_850_000_000m, 0.71m, null), new ParteCartera(826, 788_700_000m, 0.138m, null),
-                new ParteCartera(137, 126_000_000m, 0.023m, null), 880_000m, Generado),
+                new ParteCartera(137, 126_000_000m, null, null), 880_000m, Generado),
             serie,
             new OperacionGerente(
                 [
@@ -127,10 +127,10 @@ public sealed class InformeGerencialPdfTests
         var c = InformeGerencialConstructor.Construir(Ejemplo());
 
         c.Frase.Should().Be("A hoy, Renting Colombia SAS tiene 5.975 comparendos pendientes en 4.542 vehículos, con una deuda sin pagar de $ 4 mil M. "
-            + "En noviembre de 2026 ocurrieron 812 infracciones. De los derechos de petición respondidos, el 62 % salió favorable.");
+            + "En noviembre de 2026 ocurrieron 812 infracciones. En el periodo, el 62 % de los derechos de petición respondidos salió favorable.");
         c.Indicadores.Should().HaveCount(8);
         c.Indicadores.Select(i => (i.Etiqueta, i.Valor)).Should().Equal(
-            ("Deuda sin pagar", "$ 4 mil M"), ("Promedio por vehículo", "$ 880.000"), ("En cobro coactivo", "137"), ("Ahorro acumulado", "$ 9,8 M"),
+            ("Deuda sin pagar", "$ 4 mil M"), ("Promedio por vehículo", "$ 880.000"), ("En cobro coactivo", "137"), ("Ahorro en el periodo", "$ 9,8 M"),
             ("Nuevos en 30 días", "812"), ("Detectados por cámara", "71 %"), ("Evitables", "826"), ("Vehículos reincidentes", "258"));
         c.Indicadores[0].Nota.Should().Be("$ 3,4 mil M se puede cobrar");
         c.Alcance.Should().Be("Renting Colombia SAS · NIT 900123456-7 · 1 al 30 de noviembre de 2026");
