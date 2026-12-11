@@ -1,36 +1,36 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
-import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
-import { IdentityValidationTrackingPanel } from '@/components/atom/IdentityValidationTrackingPanel';
-import { CapturasIdentidadSuperAdmin } from '@/components/atom/modules/CapturasIdentidadSuperAdmin';
-import { tramitesClient } from '@/lib/api/tramites-client';
-import { useConsultaMode } from '@/components/operacion/ConsultaModeContext';
+import { StatusBadge, type StatusTone } from "@/components/atom/StatusBadge";
+import { IdentityValidationTrackingPanel } from "@/components/atom/IdentityValidationTrackingPanel";
+import { CapturasIdentidadSuperAdmin } from "@/components/atom/modules/CapturasIdentidadSuperAdmin";
+import { tramitesClient } from "@/lib/api/tramites-client";
+import { useConsultaMode } from "@/components/operacion/ConsultaModeContext";
 import {
   COPY_SECCION_FUERA_DE_ALCANCE,
   describirErrorDeSeccion,
-} from '@/lib/tramites/network-scope';
-import { formatFechaHora } from '@/lib/format/date';
+} from "@/lib/tramites/network-scope";
+import { formatFechaHora } from "@/lib/format/date";
 import type {
   BiometricEstado,
   BiometricParte,
   BiometricValidation,
-} from '@/lib/api/types/procedure-runtime';
+} from "@/lib/api/types/procedure-runtime";
 import {
   SeccionCargando,
   SeccionError,
   SeccionVacia,
   TarjetaDetalle,
   type SeccionDetalleProps,
-} from './primitivos';
-import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization';
-import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
+} from "./primitivos";
+import type { ProcedureFamily } from "@/lib/api/types/procedure-parametrization";
+import { MANUAL_ESTADO_META } from "@/lib/identity/manual-flow";
 import {
   estadoCertificado,
   TEXTO_CERTIFICADO_EN_PREPARACION,
   type EstadoCertificado,
-} from '@/lib/identity/certificado-validacion';
+} from "@/lib/identity/certificado-validacion";
 
 /**
  * Sección «Validación de identidad» del modal de detalle (Frente C).
@@ -39,37 +39,37 @@ import {
  * cuando hay `validationId`. Firma del baúl: sin tracking de identidad.
  */
 
-const AZUL = 'var(--color-flit-brand)';
+const AZUL = "var(--color-flit-brand)";
 
 const PARTE_LABEL: Record<BiometricParte, string> = {
-  vendedor: 'Vendedor',
-  comprador: 'Comprador',
+  vendedor: "Vendedor",
+  comprador: "Comprador",
 };
 
 /** Orden de presentación: saliente antes que entrante (mismo criterio que el resto del detalle). */
-const PARTES_TRASPASO: BiometricParte[] = ['vendedor', 'comprador'];
-const PARTES_MATRICULA: BiometricParte[] = ['comprador'];
+const PARTES_TRASPASO: BiometricParte[] = ["vendedor", "comprador"];
+const PARTES_MATRICULA: BiometricParte[] = ["comprador"];
 
 const ESTADO_LABEL: Record<BiometricEstado, string> = {
-  enviado: 'Enviado',
-  en_proceso: 'En proceso',
-  aprobado: 'Aprobado',
-  rechazado: 'Rechazado',
-  expirado: 'Expirado',
-  pendiente_envio: 'Pendiente de envío',
-  error_envio: 'Error de envío',
+  enviado: "Enviado",
+  en_proceso: "En proceso",
+  aprobado: "Aprobado",
+  rechazado: "Rechazado",
+  expirado: "Expirado",
+  pendiente_envio: "Pendiente de envío",
+  error_envio: "Error de envío",
   manual_activo: MANUAL_ESTADO_META.manual_activo.label,
   pendiente_revision_manual: MANUAL_ESTADO_META.pendiente_revision_manual.label,
 };
 
 const ESTADO_TONE: Record<BiometricEstado, StatusTone> = {
-  enviado: 'info',
-  en_proceso: 'warning',
-  aprobado: 'success',
-  rechazado: 'danger',
-  expirado: 'neutral',
-  pendiente_envio: 'info',
-  error_envio: 'danger',
+  enviado: "info",
+  en_proceso: "warning",
+  aprobado: "success",
+  rechazado: "danger",
+  expirado: "neutral",
+  pendiente_envio: "info",
+  error_envio: "danger",
   manual_activo: MANUAL_ESTADO_META.manual_activo.tone,
   pendiente_revision_manual: MANUAL_ESTADO_META.pendiente_revision_manual.tone,
 };
@@ -82,6 +82,8 @@ interface FilaIdentidad {
   timestamp: string | null;
   validationId: string | null;
   certificado: EstadoCertificado;
+  /** HU #14952 — solo una validación aprobada tiene certificado con capturas. */
+  aprobada?: boolean;
 }
 
 /**
@@ -95,13 +97,13 @@ function construirFilas(
   validations: BiometricValidation[],
   firmaBaulPartes: string[],
 ): FilaIdentidad[] | null {
-  const partes = modalidad === 'TRASPASO' ? PARTES_TRASPASO : PARTES_MATRICULA;
+  const partes = modalidad === "TRASPASO" ? PARTES_TRASPASO : PARTES_MATRICULA;
 
   const resueltas = partes.map((parte) => {
     const matches = validations.filter((v) =>
-      modalidad === 'TRASPASO'
+      modalidad === "TRASPASO"
         ? v.partyRole === parte
-        : v.partyRole === null || v.partyRole === 'comprador',
+        : v.partyRole === null || v.partyRole === "comprador",
     );
     // La última del arreglo es la vigente (mismo criterio que el panel de historial de identidad).
     const ultima = matches.length > 0 ? matches[matches.length - 1]! : null;
@@ -117,32 +119,33 @@ function construirFilas(
       return {
         key: ultima.id,
         label: PARTE_LABEL[parte],
-        tone: ESTADO_TONE[ultima.status] ?? 'neutral',
+        tone: ESTADO_TONE[ultima.status] ?? "neutral",
         statusText: ESTADO_LABEL[ultima.status] ?? ultima.status,
         timestamp: ultima.validatedAt ?? ultima.createdAt ?? null,
         validationId: ultima.id,
         certificado: estadoCertificado(ultima),
+        aprobada: ultima.status === "aprobado",
       };
     }
     if (enBaul) {
       return {
         key: `baul-${parte}`,
         label: PARTE_LABEL[parte],
-        tone: 'info' as StatusTone,
-        statusText: 'Acreditado por firma del baúl',
+        tone: "info" as StatusTone,
+        statusText: "Acreditado por firma del baúl",
         timestamp: null,
         validationId: null,
-        certificado: 'ninguno' as EstadoCertificado,
+        certificado: "ninguno" as EstadoCertificado,
       };
     }
     return {
       key: `sin-iniciar-${parte}`,
       label: PARTE_LABEL[parte],
-      tone: 'neutral' as StatusTone,
-      statusText: 'Sin iniciar',
+      tone: "neutral" as StatusTone,
+      statusText: "Sin iniciar",
       timestamp: null,
       validationId: null,
-      certificado: 'ninguno' as EstadoCertificado,
+      certificado: "ninguno" as EstadoCertificado,
     };
   });
 }
@@ -164,9 +167,7 @@ function FilaValidacion({
 }) {
   return (
     <li className="space-y-2">
-      <div
-        className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 border-border"
-      >
+      <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 border-border">
         <span className="min-w-0">
           <span className="block text-xs font-medium text-foreground">{fila.label}</span>
           {fila.timestamp ? (
@@ -177,16 +178,12 @@ function FilaValidacion({
         </span>
         <span className="flex shrink-0 items-center gap-2">
           <StatusBadge tone={fila.tone} label={fila.statusText} />
-          {fila.certificado === 'en_preparacion' && !sinDescarga ? (
-            <span
-              className="text-xs text-muted-foreground"
-              role="status"
-              aria-live="polite"
-            >
+          {fila.certificado === "en_preparacion" && !sinDescarga ? (
+            <span className="text-xs text-muted-foreground" role="status" aria-live="polite">
               {TEXTO_CERTIFICADO_EN_PREPARACION}
             </span>
           ) : null}
-          {fila.certificado === 'descargable' && fila.validationId && !sinDescarga ? (
+          {fila.certificado === "descargable" && fila.validationId && !sinDescarga ? (
             <button
               type="button"
               onClick={() => onDescargar(fila.validationId as string, fila.label)}
@@ -201,11 +198,15 @@ function FilaValidacion({
           ) : null}
         </span>
       </div>
-      {fila.validationId ? (
+      {fila.validationId && fila.aprobada ? (
         <CapturasIdentidadSuperAdmin validationId={fila.validationId} tenantId={tenantId} />
       ) : null}
       {fila.validationId ? (
-        <IdentityValidationTrackingPanel validationId={fila.validationId} tenantId={tenantId} compacto />
+        <IdentityValidationTrackingPanel
+          validationId={fila.validationId}
+          tenantId={tenantId}
+          compacto
+        />
       ) : null}
     </li>
   );
@@ -244,7 +245,7 @@ export function TramiteDetalleIdentidad({ instanceId, tenantId, item }: SeccionD
           const d = describirErrorDeSeccion(
             e,
             consultaMode,
-            'No se pudo cargar la validación de identidad del trámite.',
+            "No se pudo cargar la validación de identidad del trámite.",
           );
           setError(d.mensaje);
           setFueraDeAlcance(d.fueraDeAlcance);
@@ -304,7 +305,7 @@ export function TramiteDetalleIdentidad({ instanceId, tenantId, item }: SeccionD
         tenantId,
       );
       const objectUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
+      const a = document.createElement("a");
       a.href = objectUrl;
       a.download = filename;
       document.body.appendChild(a);
@@ -335,7 +336,7 @@ export function TramiteDetalleIdentidad({ instanceId, tenantId, item }: SeccionD
         ))}
       </ul>
       {descargaError ? (
-        <p className="mt-2 text-xs" style={{ color: 'var(--destructive)' }} role="alert">
+        <p className="mt-2 text-xs" style={{ color: "var(--destructive)" }} role="alert">
           {descargaError}
         </p>
       ) : null}
