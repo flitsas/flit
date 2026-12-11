@@ -211,6 +211,8 @@ export interface Frentes {
   sinGestion: Monto;
   vencidos: Monto;
   caducidadInmediata: Monto;
+  /** Epic #14971: en cobro coactivo (riesgo de embargo). Opcional mientras la API no lo mande. */
+  cobroCoactivo?: Monto;
 }
 
 export interface Dinero {
@@ -249,12 +251,18 @@ export interface DefFrente {
   /** Filtro de la bandeja con las mismas claves de `aQuery`. */
   query: Record<string, string>;
   pendiente?: boolean;
+  /** Solo se muestra con el módulo de reportes: sin él no hay de dónde contarlo. */
+  soloConDinero?: boolean;
+  /** Color de la cifra cuando hay algo (la plata en riesgo). */
+  riesgo?: boolean;
 }
 
 export const FRENTES: DefFrente[] = [
   { clave: "proximosAVencer", titulo: "Próximos a vencer", accion: "Vencen en 2 días hábiles o menos", query: { rapido: "ProximosAVencer" }, pendiente: true },
   { clave: "caducidadInmediata", titulo: "Caducidad inmediata", accion: "Caducados o por caducar en 30 días, sin DP", query: { juridico: "CaducidadInmediata" } },
   { clave: "sinContraventor", titulo: "Sin contraventor", accion: "Falta el conductor responsable", query: { rapido: "SinContraventor" } },
+  // Epic #14971: el riesgo más caro. Lo cuenta FrenteAsync con el mismo filtro de la bandeja.
+  { clave: "cobroCoactivo", titulo: "En cobro coactivo", accion: "Con riesgo de embargo", query: { cobroCoactivo: "true" }, soloConDinero: true, riesgo: true },
   { clave: "rechazadosOt", titulo: "Rechazados por el organismo", accion: "El cambio de contraventor no fue aceptado", query: { rapido: "RechazadosOt" }, pendiente: true },
   { clave: "sinGestion", titulo: "Sin gestión", accion: "Nadie ha hecho nada todavía", query: { sinGestion: "true" } },
   { clave: "vencidos", titulo: "Vencidos", accion: "Se pasó el plazo de gestión", query: { estadoLegal: "Vencido" } },
@@ -310,7 +318,10 @@ export interface Operacion {
   vehiculos: { conTresOMas: number; concentracionDiezPorCiento: number | null; top: { placa: string; cantidad: number; organismos: number; valor: number | null }[] };
   infracciones: { codigo: string; descripcion: string; cantidad: number; valor: number | null }[];
   evitables: { soat: Cifra; tecnicoMecanica: Cifra };
-  calendario: { periodo: string; caducan: number; prescriben: number }[];
+  /** `valor` (Epic #14971): la plata de los que caducan o prescriben ese mes; null sin el módulo de reportes. */
+  calendario: { periodo: string; caducan: number; prescriben: number; valor?: number | null }[];
+  /** Epic #14971: las 5 placas con más valor pendiente (valor null sin el módulo). */
+  placasPorValor?: PlacaValor[];
   antiguedad: { tramo: string; cantidad: number; valor: number | null; desde: string | null; hasta: string | null }[];
   dpPorOrganismo: { organismoId: string | null; nombre: string; enviados: number; favorables: number; respondidos: number; diasPromedio: number | null }[];
 }
@@ -318,6 +329,53 @@ export interface Operacion {
 export interface RespuestaOperacion {
   empresa: string;
   operacion: Operacion;
+  /** Epic #14971: última consulta exitosa a las fuentes de la empresa (ISO); null si nunca hubo. */
+  datosAl?: string | null;
+}
+
+/** Una placa ordenada por valor pendiente (`PlacaValor` del contrato de la reportería para el gerente). */
+export interface PlacaValor {
+  placa: string;
+  cantidad: number;
+  organismos: number;
+  valor: number | null;
+}
+
+/** Último día de un mes «2027-02» → «2027-02-28». */
+export function finDeMes(periodo: string): string {
+  const [a, m] = periodo.split("-").map(Number);
+  return `${periodo}-${String(new Date(Date.UTC(a, m, 0)).getUTCDate()).padStart(2, "0")}`;
+}
+
+/**
+ * Rango de un mes del calendario legal en los filtros de la bandeja: lo que caduca (o prescribe) de hoy al fin del mes en
+ * el mes en curso, y el mes completo en los demás. Es el mismo corte que cuenta la API (`>= hoy`, pendientes).
+ */
+export function queryCalendario(periodo: string, hoy: string, tipo: "caducidad" | "prescripcion"): Record<string, string> {
+  const primero = `${periodo}-01`;
+  return { [`${tipo}Desde`]: hoy > primero ? hoy : primero, [`${tipo}Hasta`]: finDeMes(periodo), pagado: "false" };
+}
+
+/**
+ * «Actualizado a las 9:42 a. m.» según la última consulta exitosa (`datosAl`), en hora de Colombia. Si no es de hoy dice el
+ * día; con más de 7 días avisa que los datos están viejos. Sin `datosAl` no hay nada que decir (null).
+ */
+export function textoActualizacion(
+  datosAl: string | null | undefined,
+  ahora: Date = new Date(),
+): { texto: string; nota: string | null; viejo: boolean } | null {
+  if (!datosAl) return null;
+  const fecha = new Date(datosAl);
+  if (Number.isNaN(fecha.getTime())) return null;
+  const zona = "America/Bogota";
+  const hora = new Intl.DateTimeFormat("es-CO", { timeZone: zona, hour: "numeric", minute: "2-digit", hour12: true }).format(fecha).replace(/\s+/g, " ");
+  const dia = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zona, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  const dias = Math.floor((Date.parse(`${dia(ahora)}T00:00:00Z`) - Date.parse(`${dia(fecha)}T00:00:00Z`)) / 86_400_000);
+  if (dias <= 0) return { texto: `Actualizado a las ${hora}`, nota: null, viejo: false };
+  const cuando = new Intl.DateTimeFormat("es-CO", { timeZone: zona, day: "numeric", month: "long" }).format(fecha);
+  if (dias <= 7) return { texto: `Actualizado el ${cuando}`, nota: null, viejo: false };
+  // La etiqueta no parte línea: corta; la explicación va al lado, como texto que sí parte.
+  return { texto: `Datos al ${cuando}`, nota: `Hace ${dias} días que no se actualizan.`, viejo: true };
 }
 
 /**
@@ -335,12 +393,12 @@ export const PASOS_GESTION: Record<string, string> = {
  * Enlace a la bandeja con los comparendos pendientes (activos y sin pagar) de un tramo de antigüedad. El tramo «Sin fecha
  * de imposición» no tiene desde ni hasta y la bandeja no filtra eso: no lleva enlace (null).
  */
-export function hrefTramo(t: { desde: string | null; hasta: string | null }, empresa?: string | null): string | null {
+export function hrefTramo(t: { desde: string | null; hasta: string | null }, empresa?: string | null, origen?: "inicio" | "reportes"): string | null {
   if (!t.desde && !t.hasta) return null;
   const q: Record<string, string> = { pagado: "false" };
   if (t.desde) q.imposicionDesde = t.desde;
   if (t.hasta) q.imposicionHasta = t.hasta;
-  return hrefBandeja(q, { empresa });
+  return hrefBandeja(q, { empresa, origen });
 }
 
 // ── Inicio del SuperAdmin (GET /admin/resumen) ──────────────────────────────────────────────────────────────────────
