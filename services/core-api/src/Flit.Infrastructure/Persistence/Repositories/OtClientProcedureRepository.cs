@@ -191,6 +191,16 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                                     .OrderByDescending(r => r.AttemptNumber)
                                     .Select(r => r.Status)
                                     .FirstOrDefault(),
+                                // HU #14945 — motivo del rechazo en la MISMA consulta (subconsulta correlacionada,
+                                // sin N+1): última fila del historial a 'rechazado', solo si el estado actual lo es.
+                                MotivoRechazo = p.Status == TramiteEstado.Rechazado
+                                    ? _context.ProcedureInstanceStatusHistories
+                                        .Where(h => h.ProcedureInstanceId == p.Id && h.ToStatus == TramiteEstado.Rechazado)
+                                        .OrderByDescending(h => h.ChangedAt)
+                                        .ThenByDescending(h => h.Id)
+                                        .Select(h => h.Reason)
+                                        .FirstOrDefault()
+                                    : null,
                             },
                                 // HU #12791 — vigencia de los consolidados en la MISMA consulta de la fila:
                                 // columnas de la instancia + Source del adjunto más reciente de cada tipo por
@@ -245,6 +255,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                             .Select(r => r.Row with
                             {
                                 GrupoPlaca = PlateClassGroupResolution.Lookup(grupos, r.Row.Clase),
+                                MotivoRechazo = string.IsNullOrWhiteSpace(r.Row.MotivoRechazo) ? null : r.Row.MotivoRechazo,
                                 ConsolidadoWizard = r.Consolidado.Wizard(),
                                 ConsolidadoMaestro = r.Consolidado.Maestro(),
                                 QuipuxRadicadoEn = r.QuipuxRadicadoEn,
@@ -1707,6 +1718,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     RevocationDecisionAt = revocationDecided ? revocation!.DecidedAt : null,
                     RevocationRequestReason = revocationDecided ? revocation!.Reason : null,
                     RevocationDecisionReason = revocationDecided ? revocation!.DecisionReason : null,
+                    MotivoRechazo = MotivoRechazoDe(mapped.Status, statusHistory),
                     ConsolidadoWizard = mapped.Consolidado.Wizard(),
                     ConsolidadoMaestro = mapped.Consolidado.Maestro(),
                     QuipuxRadicadoEn = mapped.QuipuxRadicadoEn,
@@ -1718,6 +1730,18 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 return enriched[0];
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// HU #14945 — motivo del rechazo para el detalle: última fila del historial (ya ordenado por fecha
+    /// ascendente) a <c>rechazado</c>, solo si el estado actual es <c>rechazado</c>. Sin motivo → null.
+    /// </summary>
+    internal static string? MotivoRechazoDe(string status, IReadOnlyList<OtClientProcedureStatusHistory> history)
+    {
+        if (status != TramiteEstado.Rechazado)
+            return null;
+        var reason = history.LastOrDefault(h => h.ToStatus == TramiteEstado.Rechazado)?.Reason;
+        return string.IsNullOrWhiteSpace(reason) ? null : reason;
     }
 
     /// <summary>
