@@ -15,6 +15,13 @@ import { periodoEfectivo, useFiltrosUrl } from "@/components/reportes/gestion/fi
 import { BarrasApiladas } from "@/components/inicio/BarrasApiladas";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { RequiereReportes } from "@/components/reportes/RequiereReportes";
+import { FranjaActualizacion } from "@/components/reportes/FranjaActualizacion";
+import { BotonInformePdf } from "@/components/reportes/resumen/BotonInformePdf";
+import { CarteraGerente } from "@/components/reportes/resumen/CarteraGerente";
+import { LoQueHayQueSaber } from "@/components/reportes/resumen/LoQueHayQueSaber";
+import { hojasResumenGerente, parte } from "@/components/reportes/gerente/excelGerente";
+import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
+import { cifraHallazgo, esMesEnCurso, hrefMesInfraccion, lecturaTendencia, type CarteraGerente as Cartera, type Hallazgo, type MesInfraccion } from "@/lib/gerente";
 import { ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
@@ -77,7 +84,9 @@ function Contenido() {
   const periodo: Periodo = { ...periodoEfectivo(filtros), empresa: filtros.empresa };
   const nit = filtros.nit;
   const setNit = (id: string | null) => escribir({ nit: id });
-  const [serie, setSerie] = useState<Serie>("ingresados");
+  // Epic #14971: «Por fecha de infracción» cambia la base del eje (cuándo ocurrió, no cuándo entró a FLIT); no quita series.
+  const [serie, setSerie] = useState<Serie | "infraccion">("ingresados");
+  const porInfraccion = serie === "infraccion";
   const router = useRouter();
   const pg = usePaginacion(10);
 
@@ -91,10 +100,46 @@ function Contenido() {
     apiFetch<RespuestaDinero>("/reportes/dinero", { signal, query: { empresa: periodo.empresa, nit, desde: periodo.desde, hasta: periodo.hasta } }),
   );
   const reparto = dinero.datos?.dinero;
+  // Epic #14971: hallazgos y cartera del gerente, con el mismo alcance. Cada uno falla por su lado sin tumbar el Resumen.
+  const alcanceQuery = { empresa: periodo.empresa, nit, desde: periodo.desde, hasta: periodo.hasta };
+  const claveAlcance = errorUrl ? null : JSON.stringify(alcanceQuery);
+  const hallazgos = useCarga(claveAlcance && `hallazgos:${claveAlcance}`, (signal) =>
+    apiFetch<{ hallazgos: Hallazgo[] }>("/reportes/gerente/hallazgos", { signal, query: alcanceQuery }),
+  );
+  const cartera = useCarga(claveAlcance && `cartera:${claveAlcance}`, (signal) => apiFetch<Cartera>("/reportes/gerente/cartera", { signal, query: alcanceQuery }));
+  // La serie por fecha de infracción solo se pide al elegir el chip (HANNAH).
+  const serieInfraccion = useCarga(claveAlcance && porInfraccion ? `serie-infraccion:${claveAlcance}` : null, (signal) =>
+    apiFetch<{ meses: MesInfraccion[] }>("/reportes/gerente/serie-infraccion", { signal, query: alcanceQuery }),
+  );
+  const esSuperAdmin = !!sesion?.usuario.esSuperAdmin;
+  // HU #14990: las hojas nuevas salen de lo ya cargado (la serie, solo si se abrió); lo que no cargó, «Notas» lo dice.
+  const excelGerente = hojasResumenGerente({
+    hallazgos: parte({ estado: hallazgos.estado, datos: hallazgos.datos?.hallazgos ?? null }),
+    cartera: parte(cartera),
+    serie: parte({ estado: serieInfraccion.estado, datos: serieInfraccion.datos?.meses ?? null }, porInfraccion),
+  });
+  const alcanceEnlace = { empresa: esSuperAdmin ? periodo.empresa : null, nit };
   const d = datos.datos;
   const empresaNits = sesion?.usuario.esSuperAdmin ? periodo.empresa : (sesion?.empresa?.id ?? null);
   const puedeVerNits = !!empresaNits && tienePermiso(sesion, P.monitoreoVer);
-  const def = SERIES.find((s) => s.clave === serie) ?? SERIES[0];
+  const def = porInfraccion
+    ? { clave: "infraccion", titulo: "Infracciones por fecha en que ocurrieron", pesos: false }
+    : (SERIES.find((s) => s.clave === serie) ?? SERIES[0]);
+  const meses = serieInfraccion.estado === "ready" ? (serieInfraccion.datos?.meses ?? []) : [];
+  // Si la API mandó el hallazgo de tendencia, la pantalla dice su misma frase; si no, la lectura del último mes cerrado.
+  const hallazgoTendencia = hallazgos.estado === "ready" ? hallazgos.datos?.hallazgos.find((h) => h.tipo === "tendencia") : undefined;
+  const lectura = hallazgoTendencia
+    ? `${cifraHallazgo(hallazgoTendencia)} ${hallazgoTendencia.titulo}. ${hallazgoTendencia.detalle}`
+    : lecturaTendencia(meses, (p) => etiquetaMes(p), undefined, periodo.hasta);
+  // El mes en curso se sigue viendo, pero rotulado: todavía no cierra.
+  const rotuloMes = (p: string) => (esMesEnCurso(p) ? `${etiquetaMes(p)} (en curso)` : etiquetaMes(p));
+  // El eje lleva el rótulo corto (el largo escondía el mes anterior); el tooltip y la tabla dicen «(en curso)».
+  const rotuloEje = (etiqueta: string) => {
+    const m = meses.find((x) => etiquetaMes(x.periodo) === etiqueta);
+    return m ? rotuloMes(m.periodo) : etiqueta;
+  };
+  // Cada mes abre la bandeja con lo que ocurrió en él, pagado o no (activos=todos): la serie cuenta también lo resuelto.
+  const hrefMes = (m: MesInfraccion) => hrefMesInfraccion(m.periodo, alcanceEnlace);
   const formato = (n: number) => (def.pesos ? formatoPesos(n) : n.toLocaleString("es-CO"));
   const formatoEje = (n: number) => (def.pesos ? (n === 0 ? "0" : `$${numeroCorto(n)}`) : numeroCorto(n));
   const anioActual = Number(periodo.hasta.slice(0, 4));
@@ -113,6 +158,7 @@ function Contenido() {
         valor={periodo}
         onAplicar={aplicar}
         accion={
+          <span className="flex flex-wrap items-center gap-2">
           <BotonExcel
             corte={{
               pestana: "resumen",
@@ -127,16 +173,34 @@ function Contenido() {
                 "La deuda sin pagar incluye lo caducado y lo prescrito.",
                 // REX: si las gráficas de dinero no cargaron, el archivo lo dice en vez de omitirlas en silencio.
                 ...(dinero.estado === "error" ? ["No se incluyeron las hojas de dinero (deuda por estado, ingresado y pagado, deuda por organismo): no cargaron en la pantalla."] : []),
+                ...excelGerente.notas,
               ],
             }}
-            hojas={d && datos.estado === "ready" ? () => hojasResumen(d, dinero.estado === "ready" ? (reparto ?? null) : null) : null}
-            // Espera también las gráficas de dinero: sin ellas el archivo no sería el de la pantalla.
-            deshabilitado={datos.estado !== "ready" || dinero.estado === "loading" || !!errorUrl}
+            hojas={d && datos.estado === "ready" ? () => [...hojasResumen(d, dinero.estado === "ready" ? (reparto ?? null) : null), ...excelGerente.hojas] : null}
+            // Espera también las gráficas de dinero y lo nuevo del gerente: sin ellas el archivo no sería el de la pantalla.
+            deshabilitado={
+              datos.estado !== "ready" ||
+              dinero.estado === "loading" ||
+              hallazgos.estado === "loading" ||
+              cartera.estado === "loading" ||
+              (porInfraccion && serieInfraccion.estado === "loading") ||
+              !!errorUrl
+            }
           />
+          <BotonInformePdf
+            empresa={periodo.empresa}
+            nit={nit}
+            desde={periodo.desde}
+            hasta={periodo.hasta}
+            sinEmpresa={esSuperAdmin && !periodo.empresa}
+            deshabilitado={!!errorUrl}
+          />
+          </span>
         }
         extra={puedeVerNits ? <SelectorNit key={empresaNits} empresa={empresaNits} valor={nit} onCambio={setNit} /> : undefined}
       />
 
+      {cartera.estado === "ready" && <FranjaActualizacion datosAl={cartera.datos?.datosAl} />}
       {datos.estado === "loading" && <Cargador />}
       {datos.estado === "error" && (
         <InlineAlert tone="error" title="No se pudo cargar el dashboard">
@@ -177,10 +241,20 @@ function Contenido() {
                 const q = new URLSearchParams({ rapido: "Radar" });
                 if (nit) q.set("nit", nit);
                 if (sesion?.usuario.esSuperAdmin && periodo.empresa) q.set("empresa", periodo.empresa);
+                q.set("origen", "reportes");
                 router.push(`/bandeja?${q.toString()}`);
               }}
             />
           </div>
+
+          <LoQueHayQueSaber
+            estado={hallazgos.estado}
+            hallazgos={hallazgos.datos?.hallazgos ?? null}
+            error={hallazgos.error}
+            onReintentar={hallazgos.recargar}
+            alcance={alcanceEnlace}
+          />
+          <CarteraGerente carga={cartera} alcance={alcanceEnlace} />
 
           {reparto && <DineroGraficas d={reparto} empresa={sesion?.usuario.esSuperAdmin ? periodo.empresa : null} />}
 
@@ -188,7 +262,71 @@ function Contenido() {
             {SERIES.map((s) => (
               <ChipFiltro key={s.clave} etiqueta={s.titulo} activo={serie === s.clave} onClick={() => setSerie(s.clave)} />
             ))}
+            <ChipFiltro etiqueta="Por fecha de infracción" activo={porInfraccion} onClick={() => setSerie("infraccion")} />
           </div>
+          {porInfraccion ? (
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2" data-testid="serie-infraccion">
+              <PanelInicio titulo="Infracciones por mes en que ocurrieron · últimos 12 meses" subtitulo="Cuenta también lo ya pagado o resuelto." icono="reportes">
+                {serieInfraccion.estado === "loading" && (
+                  <div className="flex min-h-64 items-center justify-center" role="status" aria-label="Cargando la serie">
+                    <Cargador />
+                  </div>
+                )}
+                {serieInfraccion.estado === "error" && (
+                  <InlineAlert tone="error" compact>
+                    No se pudo cargar la serie por fecha de infracción. {serieInfraccion.error}{" "}
+                    <button type="button" className="font-semibold underline" onClick={serieInfraccion.recargar}>
+                      Reintentar
+                    </button>
+                  </InlineAlert>
+                )}
+                {serieInfraccion.estado === "ready" && (
+                  <>
+                    <BarrasApiladas
+                      orientacion="vertical"
+                      filas={meses.map((m) => ({ etiqueta: etiquetaMes(m.periodo), valor: m.cantidad }))}
+                      rotuloTooltip={rotuloEje}
+                      series={[{ clave: "valor", etiqueta: "Infracciones", color: AZUL }]}
+                      formatoEje={numeroCorto}
+                      formato={(v) => v.toLocaleString("es-CO")}
+                      onClickBarra={(i) => meses[i] && router.push(hrefMes(meses[i]))}
+                    />
+                    {lectura && (
+                      <p className="mt-2 text-[0.8125rem] text-[color:var(--di-text-secondary)]" data-testid="lectura-tendencia">
+                        {lectura}
+                      </p>
+                    )}
+                    <VerComoTabla
+                      titulo="Infracciones por mes en que ocurrieron"
+                      columnas={[{ titulo: "Mes" }, { titulo: "Infracciones", numero: true }, { titulo: "Valor", numero: true }]}
+                      filas={meses.map((m) => ({
+                        clave: m.periodo,
+                        celdas: [rotuloMes(m.periodo), m.cantidad.toLocaleString("es-CO"), formatoPesos(m.valor)],
+                        href: m.cantidad > 0 ? hrefMes(m) : undefined,
+                        // 4. Plural correcto: «1 infracción».
+                        ariaLabel: `${rotuloMes(m.periodo)}: ${m.cantidad.toLocaleString("es-CO")} ${m.cantidad === 1 ? "infracción" : "infracciones"}. Ver en la bandeja`,
+                      }))}
+                    />
+                  </>
+                )}
+              </PanelInicio>
+              <PanelInicio titulo="Valor de esas infracciones · últimos 12 meses" icono="calendario">
+                {serieInfraccion.estado === "ready" ? (
+                  <BarrasApiladas
+                    orientacion="vertical"
+                    filas={meses.map((m) => ({ etiqueta: etiquetaMes(m.periodo), valor: m.valor }))}
+                    rotuloTooltip={rotuloEje}
+                    series={[{ clave: "valor", etiqueta: "Valor", color: AZUL }]}
+                    formatoEje={(v) => (v === 0 ? "0" : `$${numeroCorto(v)}`)}
+                    formato={formatoPesos}
+                    onClickBarra={(i) => meses[i] && router.push(hrefMes(meses[i]))}
+                  />
+                ) : (
+                  <div className="min-h-64" aria-hidden="true" />
+                )}
+              </PanelInicio>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <PanelInicio titulo={`${def.titulo} · últimos 12 meses`} icono="reportes">
               <BarrasApiladas
@@ -217,6 +355,7 @@ function Contenido() {
               />
             </PanelInicio>
           </div>
+          )}
 
           <div className="flex flex-col gap-2">
             <h2 className="text-sm font-semibold">Totales por NIT</h2>

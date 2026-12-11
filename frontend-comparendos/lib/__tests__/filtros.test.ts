@@ -122,3 +122,88 @@ describe("filtros de la bandeja en la URL (rediseño S1)", () => {
     expect(vista).toEqual(VISTA_POR_DEFECTO);
   });
 });
+
+describe("filtros que llegan desde Reportes y el Inicio (Epic #14971, HU #14977)", () => {
+  const todos: Partial<FiltrosBandeja> = {
+    fotomulta: "true",
+    codigoInfraccion: ["D02", "C35"],
+    caducidadDesde: "2027-01-01",
+    caducidadHasta: "2027-01-31",
+    prescripcionDesde: "2027-02-01",
+    prescripcionHasta: "2027-02-28",
+    tipologia: "DCI",
+    mismoConductorQue: "3f2c1a9e-0b7d-4c55-9e21-7a0d5b6c8e11",
+    sinDpFavorable: true,
+  };
+
+  it("AC1: los 7 filtros nuevos viajan a la API con las claves del contrato", () => {
+    expect(aQuery(f(todos))).toMatchObject({
+      fotomulta: "true",
+      codigoInfraccion: "D02,C35",
+      caducidadDesde: "2027-01-01",
+      caducidadHasta: "2027-01-31",
+      prescripcionDesde: "2027-02-01",
+      prescripcionHasta: "2027-02-28",
+      tipologia: "DCI",
+      mismoConductorQue: "3f2c1a9e-0b7d-4c55-9e21-7a0d5b6c8e11",
+      sinDpFavorable: true,
+    });
+    // Sin valor no viajan: la bandeja de fábrica pide lo mismo que antes.
+    const vacia = aQuery(FILTROS_VACIOS);
+    for (const k of ["fotomulta", "codigoInfraccion", "caducidadDesde", "tipologia", "mismoConductorQue", "sinDpFavorable"]) expect(vacia[k]).toBeUndefined();
+  });
+
+  it("AC1: ida y vuelta por la URL, con el origen del enlace", () => {
+    const x = f(todos);
+    const p = filtrosAParams(x, { ...VISTA_POR_DEFECTO, origen: "reportes" });
+    expect(p.get("origen")).toBe("reportes");
+    expect(filtrosDeParams(p)).toEqual({ filtros: x, vista: { ...VISTA_POR_DEFECTO, origen: "reportes" } });
+    // El origen no es un filtro: no va a la API.
+    expect(aQuery(x)).not.toHaveProperty("origen");
+  });
+
+  it("AC1: acepta el enlace de «Lo que se pudo evitar» del Inicio tal como lo arma Reportes", () => {
+    const { filtros, vista } = filtrosDeParams(new URLSearchParams("codigoInfraccion=d02,C35&pagado=false&origen=inicio"));
+    expect(filtros).toEqual(f({ codigoInfraccion: ["D02", "C35"], pagado: "false" }));
+    expect(vista.origen).toBe("inicio");
+  });
+
+  it("AC2: cada filtro nuevo tiene una etiqueta corta, y la × quita solo ese", () => {
+    const x = f(todos);
+    expect(textos(x)).toEqual(
+      expect.arrayContaining([
+        "Detectados por cámara",
+        "Infracción D02, C35",
+        "Caduca en enero de 2027",
+        "Prescribe en febrero de 2027",
+        "Tipología DCI",
+        "Mismo conductor",
+        "Sin DP favorable",
+      ]),
+    );
+    // Nada pasa de 36 caracteres: la etiqueta no parte línea y debe caber a 360 px.
+    for (const t of textos(x)) expect(t.length).toBeLessThanOrEqual(36);
+    expect(textos(f({ codigoInfraccion: ["A01", "B02", "C03", "D04"] }))).toContain("Infracción 4 códigos");
+    // Un rango que no es un mes completo dice sus dos fechas, como las demás fechas de la tira.
+    expect(textos(f({ caducidadDesde: "2027-01-05" }))).toContain("Caduca: desde 05 de ene de 2027");
+    expect(quitarEtiqueta(x, "caducidad")).toEqual({ ...x, caducidadDesde: "", caducidadHasta: "" });
+    expect(quitarEtiqueta(x, "codigoInfraccion")).toEqual({ ...x, codigoInfraccion: [] });
+    expect(quitarEtiqueta(x, "sinDpFavorable")).toEqual({ ...x, sinDpFavorable: false });
+    expect(quitarEtiqueta(x, "mismoConductorQue")).toEqual({ ...x, mismoConductorQue: "" });
+  });
+
+  it("AC3: los valores mal escritos se ignoran sin romper el resto", () => {
+    const { filtros, vista } = filtrosDeParams(
+      new URLSearchParams("fotomulta=si&codigoInfraccion=C29,<script>&caducidadDesde=enero&tipologia=D C I&mismoConductorQue=123&sinDpFavorable=1&origen=otro&pagado=false"),
+    );
+    expect(filtros).toEqual(f({ codigoInfraccion: ["C29"], pagado: "false" }));
+    expect(vista).toEqual(VISTA_POR_DEFECTO);
+  });
+
+  it("AC4: el conductor viaja solo como id de un comparendo y la etiqueta no muestra documento", () => {
+    const x = f({ mismoConductorQue: "3f2c1a9e-0b7d-4c55-9e21-7a0d5b6c8e11" });
+    const p = filtrosAParams(x);
+    expect([...p.keys()]).toEqual(["mismoConductorQue"]);
+    expect(etiquetasAplicadas(x)).toEqual([expect.objectContaining({ clave: "activos" }), { clave: "mismoConductorQue", texto: "Mismo conductor" }]);
+  });
+});
