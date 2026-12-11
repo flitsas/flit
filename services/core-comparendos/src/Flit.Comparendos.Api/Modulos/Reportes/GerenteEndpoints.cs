@@ -16,7 +16,43 @@ public static class GerenteEndpoints
         g.MapGet("/gerente/serie-infraccion", SerieInfraccion).RequirePermiso(Permisos.ReportesVer);
         g.MapGet("/gerente/operacion", Operacion).RequirePermiso(Permisos.ReportesVer);
         g.MapGet("/gerente/dp", Dp).RequirePermiso(Permisos.ReportesVer);
+        g.MapGet("/vehiculos", Vehiculos).RequirePermiso(Permisos.ReportesVer);
+        g.MapGet("/vehiculos/{placa}", Ficha).RequirePermiso(Permisos.ReportesVer);
+        g.MapGet("/conductores", Conductores).RequirePermiso(Permisos.ReportesVer);
     }
+
+    /// <summary>Placas por valor pendiente, 20 por página; el alcance de Gestión (sin fechas, lo pendiente a hoy).</summary>
+    private static async Task<IResult> Vehiculos(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, int? pagina, UsuarioActual usuario, Capacidades capacidades,
+        ServicioReportes reportes, Reloj reloj, CancellationToken ct)
+    {
+        var a = await ReportesEndpoints.AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false);
+        if (desde is null && hasta is null)
+            a = ServicioReportes.SinPeriodo(a.Tenant, a.Nit);
+        return Results.Ok(await reportes.VehiculosAsync(a, pagina ?? 1, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>La historia completa de la placa en el alcance (empresa y NIT), sin periodo; 404 si no tiene comparendos ahí.</summary>
+    private static async Task<IResult> Ficha(string placa, Guid? empresa, Guid? nit, int? pagina, UsuarioActual usuario, Capacidades capacidades,
+        ServicioReportes reportes, Reloj reloj, CancellationToken ct)
+    {
+        var a = DeUnaEmpresa(await ReportesEndpoints.AlcanceAsync(usuario, capacidades, empresa, nit, null, null, reloj, ct).ConfigureAwait(false));
+        return await reportes.FichaPlacaAsync(a, placa, pagina ?? 1, ct).ConfigureAwait(false) is { } ficha ? Results.Ok(ficha) : Results.NotFound();
+    }
+
+    /// <summary>Conductores con dos o más comparendos impuestos en el periodo (por defecto, el mes en curso).</summary>
+    private static async Task<IResult> Conductores(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, UsuarioActual usuario, Capacidades capacidades,
+        ServicioReportes reportes, Reloj reloj, CancellationToken ct)
+    {
+        var a = DeUnaEmpresa(await ReportesEndpoints.AlcanceAsync(usuario, capacidades, empresa, nit, desde, hasta, reloj, ct).ConfigureAwait(false));
+        return Results.Ok(await reportes.ConductoresAsync(a, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// Conductores y ficha de placa llevan datos de personas: el SuperAdmin tiene que elegir la empresa (JULES; como la
+    /// bandeja con mismoConductorQue y el informe PDF). Así nada mezcla empresas ni queda una lectura sin anotar (§2.4).
+    /// </summary>
+    private static Alcance DeUnaEmpresa(Alcance a) =>
+        a.Tenant is null ? throw new ReglaException("EMPRESA_REQUERIDA", "Elige una empresa para ver su información.", StatusCodes.Status400BadRequest) : a;
 
     /// <summary>El alcance de Gestión: sin <c>desde</c> ni <c>hasta</c>, lo pendiente a hoy; con ellos, lo impuesto en el periodo.</summary>
     private static async Task<IResult> Operacion(Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, UsuarioActual usuario, Capacidades capacidades,

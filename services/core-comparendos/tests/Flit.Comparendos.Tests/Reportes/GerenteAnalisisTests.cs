@@ -69,9 +69,14 @@ public sealed class GerenteAnalisisTests(ApiConFuente api) : IClassFixture<ApiCo
         (celdas[0][2], celdas[4][7], celdas.Sum(f => f.Sum())).Should().Be((1, 1, 2), "lunes 6–9 h y viernes 21–24 h; el pagado no cuenta");
         horaDia.GetProperty("sinHora").GetInt32().Should().Be(3);
 
-        // Con periodo: solo lo impuesto en él (O-2, del 2-oct).
-        (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/gerente/operacion?{Periodo}", ct)).GetProperty("infraccionesCostosas")
-            .EnumerateArray().Select(i => i.GetProperty("codigo").GetString()).Should().Equal("D02");
+        // Con periodo: solo lo impuesto en él (O-2, del 2-oct), y las cifras siguen siendo las de la bandeja con ese periodo.
+        var conPeriodo = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/gerente/operacion?{Periodo}", ct);
+        const string imposicion = "imposicionDesde=2026-10-01&imposicionHasta=2026-10-09&pagado=false";
+        var primera = conPeriodo.GetProperty("infraccionesCostosas").EnumerateArray().Single();
+        primera.GetProperty("codigo").GetString().Should().Be("D02");
+        primera.GetProperty("cantidad").GetInt32().Should().Be(await TotalBandejaAsync(cliente, $"codigoInfraccion=D02&{imposicion}", ct));
+        conPeriodo.GetProperty("sinNotificacion").GetProperty("cantidad").GetInt32().Should().Be(0)
+            .And.Be(await TotalBandejaAsync(cliente, $"estadoLegal=SinNotificar&{imposicion}", ct));
     }
 
     [Fact]

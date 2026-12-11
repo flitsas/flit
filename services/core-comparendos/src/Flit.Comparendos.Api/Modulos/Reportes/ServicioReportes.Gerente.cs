@@ -96,12 +96,12 @@ public sealed partial class ServicioReportes
         CalcularDpGerenteAsync(a, ct);
 
     public Task<VehiculosGerente> VehiculosAsync(Alcance a, int pagina, CancellationToken ct) =>
-        throw new NotImplementedException("S1: Epic #14971");
+        CalcularVehiculosAsync(a, pagina, ct);
 
     /// <summary>Null si la placa no tiene comparendos en el alcance.</summary>
     public Task<FichaPlaca?> FichaPlacaAsync(Alcance a, string placa, int pagina, CancellationToken ct) =>
-        throw new NotImplementedException("S1: Epic #14971");
+        CalcularFichaPlacaAsync(a, placa, pagina, ct);
 
     public Task<ConductoresGerente> ConductoresAsync(Alcance a, CancellationToken ct) =>
-        throw new NotImplementedException("S1: Epic #14971");
+        CalcularConductoresAsync(a, ct);
 }
