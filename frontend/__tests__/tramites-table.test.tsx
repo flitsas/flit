@@ -602,7 +602,7 @@ function instance(over: Partial<InstanceSummary>): InstanceSummary {
 describe('TramitesTable — subsanación / motivo de rechazo', () => {
   const [base] = makeInstances(1);
 
-  it('no muestra chips en la fila; el icono abre el popover con flags', async () => {
+  it('no muestra chips en la fila; el aviso abre la ventanita de subsanación con flags', async () => {
     mocks.listInstances.mockResolvedValue([
       {
         ...base,
@@ -621,18 +621,27 @@ describe('TramitesTable — subsanación / motivo de rechazo', () => {
     expect(within(row).queryByText('Subsanado ×2')).not.toBeInTheDocument();
 
     await userEvent.click(
-      screen.getByRole('button', {
-        name: /Ver detalle de rechazo \/ subsanación de TR-0001/,
-      }),
+      screen.getByRole('button', { name: 'Ver subsanación de TR-0001' }),
     );
-    const dialog = screen.getByRole('dialog', { name: /Detalle de rechazo de TR-0001/ });
+    const dialog = screen.getByRole('dialog', { name: 'Subsanación de TR-0001' });
     expect(within(dialog).getByText('En subsanación')).toBeInTheDocument();
     expect(within(dialog).getByText('Subsanado ×2')).toBeInTheDocument();
     expect(within(dialog).queryByText('Motivo del OT')).not.toBeInTheDocument();
     expect(routerPush).not.toHaveBeenCalled();
+
+    // Escape cierra la ventanita.
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog', { name: 'Subsanación de TR-0001' })).not.toBeInTheDocument();
+
+    // Clic fuera también la cierra.
+    await userEvent.click(screen.getByRole('button', { name: 'Ver subsanación de TR-0001' }));
+    expect(screen.getByRole('dialog', { name: 'Subsanación de TR-0001' })).toBeInTheDocument();
+    await userEvent.click(document.body);
+    expect(screen.queryByRole('dialog', { name: 'Subsanación de TR-0001' })).not.toBeInTheDocument();
+    expect(routerPush).not.toHaveBeenCalled();
   });
 
-  it('abre y cierra el popover con el motivo del OT sin abrir el trámite', async () => {
+  it('un rechazado sin subsanación no muestra el aviso; su motivo vive en la columna «Motivo del rechazo»', async () => {
     mocks.listInstances.mockResolvedValue([
       {
         ...base,
@@ -640,26 +649,22 @@ describe('TramitesTable — subsanación / motivo de rechazo', () => {
         placa: 'REJ001',
         estado: 'rechazado',
         subsanacionActiva: false,
-        subsanacionCount: 1,
+        subsanacionCount: 0,
         ultimoRechazoMotivo: 'Falta certificado de tradición',
       },
     ]);
     render(<ToastProvider><TramitesTable /></ToastProvider>);
 
     await screen.findByText('REJ001');
+    expect(screen.queryByRole('button', { name: /Ver subsanación de/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Falta certificado de tradición')).not.toBeInTheDocument();
 
-    const trigger = screen.getByRole('button', {
-      name: /Ver detalle de rechazo \/ subsanación de TR-0001/,
-    });
-    await userEvent.click(trigger);
-    expect(screen.getByText('Motivo del OT')).toBeInTheDocument();
-    expect(screen.getByText('Falta certificado de tradición')).toBeInTheDocument();
-    expect(screen.getByText('Subsanado ×1')).toBeInTheDocument();
+    await activarColumnas('Motivo del rechazo');
+    expect(screen.getByTestId('tramite-motivo-rechazo')).toHaveTextContent(
+      'Falta certificado de tradición',
+    );
+    expect(screen.queryByText('Motivo del OT')).not.toBeInTheDocument();
     expect(routerPush).not.toHaveBeenCalled();
-
-    await userEvent.click(trigger);
-    expect(screen.queryByText('Falta certificado de tradición')).not.toBeInTheDocument();
   });
 
   // Bug #12376, defecto 1 — al anular un trámite que venía de Rechazado, el motivo del OT ya NO es
@@ -679,11 +684,15 @@ describe('TramitesTable — subsanación / motivo de rechazo', () => {
     render(<ToastProvider><TramitesTable /></ToastProvider>);
 
     await screen.findByText('ANU001');
-    const trigger = screen.getByRole('button', {
-      name: /Ver detalle de rechazo \/ subsanación de TR-0001/,
-    });
-    await userEvent.click(trigger);
+    await activarColumnas('Motivo del rechazo');
+    // La celda de la columna no pinta el motivo en Anulado.
+    expect(screen.queryByText('Falta certificado de tradición')).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Motivo del rechazo/ })).toBeInTheDocument();
+    expect(screen.queryByTestId('tramite-motivo-rechazo')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('tramite-motivo-rechazo-vacio')).not.toBeInTheDocument();
 
+    const trigger = screen.getByRole('button', { name: 'Ver subsanación de TR-0001' });
+    await userEvent.click(trigger);
     expect(screen.queryByText('Motivo del OT')).not.toBeInTheDocument();
     expect(screen.queryByText('Falta certificado de tradición')).not.toBeInTheDocument();
     // La subsanación histórica (conteo) sí puede seguir mostrándose: no es "motivo activo".
