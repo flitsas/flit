@@ -21,6 +21,7 @@ import { ActionsMenu, type ActionsMenuItem } from "@/components/atom/ActionsMenu
 import { CasillaFilaLote } from "@/components/operacion/BarraSeleccionLote";
 import type { OtClientProcedure } from "@/lib/api/types-ot";
 import { digitoPlacaOt } from "@/lib/admin/ot-procedures-export";
+import { MotivoRechazoCelda } from "@/components/shared/MotivoRechazoCelda";
 import { formatOtDate, formatOtProcedureStatus, plateUpdateWindow, procedureStatusChip } from "./ot-utils";
 import {
   ESTADO_ICONO,
@@ -379,23 +380,9 @@ function renderCelda(
       );
     case "digitoPlaca":
       return <span data-testid="ot-digito-placa">{digitoPlacaOt(row)}</span>;
-    case "motivoRechazo": {
-      // HU #14946 — texto completo, en varias líneas y sin truncar (el motivo es la razón de la decisión).
-      if (row.status !== "rechazado") return "—";
-      const motivo = row.motivoRechazo?.trim();
-      return motivo ? (
-        <span
-          data-testid="ot-motivo-rechazo"
-          className="block max-w-[360px] whitespace-normal break-words text-left"
-        >
-          {motivo}
-        </span>
-      ) : (
-        <span data-testid="ot-motivo-rechazo-vacio" className="text-muted-foreground">
-          Sin motivo registrado
-        </span>
-      );
-    }
+    case "motivoRechazo":
+      // HU #14946 — render compartido con la bandeja del gestor (2 líneas + «Ver completo»).
+      return <MotivoRechazoCelda rechazado={row.status === "rechazado"} motivo={row.motivoRechazo} testIdPrefix="ot" />;
     case "vin":
       return row.vin?.trim() || "—";
     case "placa":

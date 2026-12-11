@@ -131,6 +131,7 @@ import { ColumnSelector } from '@/components/atom/ColumnSelector';
 import { COLUMN_RESIZE_MIN_PX, ColumnResizeHandle, useColumnWidths, type ColumnWidthsState } from '@/components/atom/ColumnResizeHandle';
 import { ModuleTitle } from '@/components/atom/modules/ModuleTitle';
 import { InlineAlert } from '@/components/atom/InlineAlert';
+import { MotivoRechazoCelda } from '@/components/shared/MotivoRechazoCelda';
 import { EstadoFunnel } from './EstadoFunnel';
 import { panelesDeEstado } from '@/lib/tramites/panelesEstado';
 import { ATAJOS_GESTOR, atajoGestor, type AtajoGestor } from '@/lib/tramites/busquedaRapida';
@@ -3674,6 +3675,8 @@ function TramiteRow({
     // Historial de plataforma. El guion cubre el «no consultado» y los trámites no aprobados.
     // HU #14744 — «Dígito de placa»: «Todos» y «Matrículas» (ver `applyTodosYMatriculasColumns`); vacía en filas que no son matrícula.
     digitoPlaca: <span data-testid="tramite-digito-placa">{digitoPlacaLabelDeFila(item)}</span>,
+    // Mejora sobre la marcha (Épica #14914) — «Motivo del rechazo», mismo render que la bandeja del OT.
+    motivoRechazo: <MotivoRechazoCelda rechazado={item.estado === 'rechazado'} motivo={item.ultimoRechazoMotivo} testIdPrefix="tramite" />,
     confirmadoRunt: (
       <span className="flex items-center">
         {item.runtConfirmed === 'yes' || item.runtConfirmed === 'no' ? (
