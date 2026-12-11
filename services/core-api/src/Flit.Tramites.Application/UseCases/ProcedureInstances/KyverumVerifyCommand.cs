@@ -716,7 +716,7 @@ public sealed class KyverumWebhookHandler(
                 KyverumVerificationId: v.KyverumVerificationId, PartyRole: v.PartyRole,
                 SecretPresent: true, DecryptOk: true, ProviderStatus: payload.Evento, HttpStatus: 200,
                 Message: $"Webhook de intento rechazado contado ({v.Attempts}/{v.MaxAttempts}). Se reconcilia contra el resultado.",
-                Detail: $"attempt_key={attemptKey}; conteo={v.Attempts}/{v.MaxAttempts}"), ct);
+                Detail: $"attempt_key={attemptKey}; conteo={v.Attempts}/{v.MaxAttempts}{MotivoDetail(IniciarBiometriaHandler.ExtractUltimoIntentoMotivo(v))}"), ct);
 
             // Terminalización DETERMINISTA al agotar intentos: no depende de que GetStatusAsync devuelva
             // `rechazado_intento` (si Kyverum ya cerró o el GET falla, antes quedaba en_proceso para siempre).
@@ -776,7 +776,7 @@ public sealed class KyverumWebhookHandler(
             KyverumVerificationId: v.KyverumVerificationId, PartyRole: v.PartyRole,
             SecretPresent: true, DecryptOk: true, ProviderStatus: payload.Evento, HttpStatus: 200,
             Message: $"Intentos agotados ({v.Attempts}/{v.MaxAttempts}): rechazo terminal aplicado desde el webhook.",
-            Detail: $"attempt_key={Truncate(FirstNonEmpty(payload.Data?.ClosedAt, payload.Ts, payload.RequestId), 40) ?? "<null>"}"), ct);
+            Detail: $"attempt_key={Truncate(FirstNonEmpty(payload.Data?.ClosedAt, payload.Ts, payload.RequestId), 40) ?? "<null>"}{MotivoDetail(IniciarBiometriaHandler.ExtractMotivoRechazo(v))}"), ct);
         return true;
     }
 
@@ -828,8 +828,22 @@ public sealed class KyverumWebhookHandler(
             Message: applied
                 ? $"Respaldo del webhook: sincronizado (estado: {v.Status}; intentos {v.Attempts}/{v.MaxAttempts})."
                 : "Respaldo del webhook: Kyverum aún no resuelve (sigue en proceso).",
-            Detail: $"validado_at={status.AttemptAt ?? "<null>"}"), ct);
+            Detail: $"validado_at={status.AttemptAt ?? "<null>"}"
+                + MotivoDetail(IniciarBiometriaHandler.ExtractUltimoIntentoMotivo(v) ?? IniciarBiometriaHandler.ExtractMotivoRechazo(v))), ct);
         return ("ok", null);
+    }
+
+    /// <summary>
+    /// HU #14937 (Feature #14936) — fragmento <c>; motivo=&lt;texto&gt;</c> del Detail de la bitácora para que la lectura muestre el
+    /// motivo de un rechazo de Kyverum. El texto ya es sanitizado (sin PII); se quitan <c>;</c> y comillas para no romper el formato
+    /// clave=valor. Vacío si no hay motivo.
+    /// </summary>
+    private static string MotivoDetail(string? motivo)
+    {
+        if (string.IsNullOrWhiteSpace(motivo))
+            return string.Empty;
+        var limpio = motivo.Replace(';', ',').Replace('"', '\'').Trim();
+        return $"; motivo={Truncate(limpio, 300)}";
     }
 
     /// <summary>Primer valor no vacío (recortado), o null si todos están vacíos.</summary>
