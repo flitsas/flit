@@ -224,7 +224,8 @@ export const INDICADORES = {
 export function notaConDeuda(d: ResumenPlacas["conDeuda"]): string {
   if (d.placas === 0) return "Ninguna placa debe";
   const partes: string[] = [];
-  if (typeof d.total === "number") partes.push(`${formatoMonto(d.total)} por pagar`);
+  // El backend manda total 0 cuando ninguna placa con deuda trae valor: no se pinta «$ 0 por pagar».
+  if (typeof d.total === "number" && d.total > 0) partes.push(`${formatoMonto(d.total)} por pagar`);
   if (d.sinValor > 0) partes.push(`${formatoCifra(d.sinValor)} sin valor confirmado`);
   return partes.join("; ");
 }

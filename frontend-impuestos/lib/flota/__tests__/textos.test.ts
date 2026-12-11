@@ -161,6 +161,12 @@ describe("indicadores de situación — notas", () => {
     expect(notaConDeuda({ placas: 2, total: null, sinValor: 2 })).toBe("2 sin valor confirmado");
   });
 
+  it("con deuda y total 0 (ninguna con valor): sin «$ 0 por pagar», solo las placas sin valor confirmado", () => {
+    expect(notaConDeuda({ placas: 5, total: 0, sinValor: 5 })).toBe("5 sin valor confirmado");
+    expect(notaConDeuda({ placas: 1, total: 0, sinValor: 1 })).toBe("1 sin valor confirmado");
+    expect(notaConDeuda({ placas: 4, total: 2500, sinValor: 1 })).toBe(`${formatoMonto(2500)} por pagar; 1 sin valor confirmado`);
+  });
+
   it("servicio público y sin obligación, en singular y plural con separador de miles", () => {
     expect(textoServicioPublico(1117)).toBe("1.117 vehículos de servicio público: no pagan este impuesto");
     expect(textoServicioPublico(1)).toBe("1 vehículo de servicio público: no paga este impuesto");
