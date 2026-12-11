@@ -52,10 +52,11 @@ public static class RelanzarItem
 ///   <c>FOR UPDATE</c> → ítem <c>FOR UPDATE</c>): el ítem debe admitir <see cref="EventoItem.Relanzar"/> (<c>INCIERTO_REQUIERE_DECISION</c>,
 ///   <c>DATOS_INCOMPLETOS</c>, <c>ERROR</c> reintentable o de placa no inscrita) y el lote no estar <c>CERRADO_MANUALMENTE</c>; si no,
 ///   409 <c>NO_RELANZABLE</c>. Dos relanzamientos seguidos o simultáneos quedan en serie: el segundo ve el ítem en vuelo (409).</item>
-///   <item>Guarda la foto del intento en curso en <c>liquidacion_item_intentos</c> (<see cref="LiquidacionItemIntento.De"/>), sube
-///   <c>numero_intento</c>, limpia error, resultado (también el cifrado), total, warnings, token, consulta, la consulta del RUNT
-///   enlazada (<c>consulta_runt_id</c>, ADR-0098), reintentos y las vigencias
-///   (<c>liquidacion_periodos</c>), y deja el ítem en <c>PENDIENTE</c>, como nace al crear. <c>posible_duplicado</c> no se marca.</item>
+///   <item>Cierra el intento abierto con la foto del ítem (<see cref="LiquidacionItemIntento.Cerrar"/>; HU #14959, C.0: desde ahí es
+///   inmutable y conserva sus vigencias y recibos), sube <c>numero_intento</c>, limpia en el ítem error, resultado (también el
+///   cifrado), total, warnings, token, consulta, la consulta del RUNT enlazada (<c>consulta_runt_id</c>, ADR-0098) y reintentos,
+///   abre el intento nuevo (disparo <c>REPROCESO</c>) y deja el ítem en <c>PENDIENTE</c>, como nace al crear. <c>posible_duplicado</c>
+///   no se marca.</item>
 ///   <item>El lote vuelve a estar en curso: un lote terminado pasa a <c>EN_PROCESO</c> (sin <c>terminada_en</c>) y sus contadores se
 ///   recalculan con <see cref="ContadoresLote.Recalcular"/>. <see cref="DespachadorCredito.LiberarAsync"/> le da crédito si cabe y deja
 ///   <c>impuestos.liquidacion.solicitada</c> (eventId nuevo) en la outbox, igual que al crear.</item>
@@ -102,9 +103,17 @@ public sealed partial class RelanzamientoItem(
                 var nueva = NuevoIntento(item);
 
                 var ahora = reloj.GetUtcNow();
-                db.Add(LiquidacionItemIntento.De(item, ahora, CerrarLiquidacion.NombreDelActor(actorNombre)));
+                var quien = CerrarLiquidacion.NombreDelActor(actorNombre);
+                // C.0: el intento en curso se cierra con la foto final del ítem y queda inmutable; sus vigencias y recibos se conservan.
+                var abierto = await db.Set<LiquidacionItemIntento>()
+                    .SingleOrDefaultAsync(t => t.ItemId == itemId && t.Abierto, ct).ConfigureAwait(false);
+                if (abierto is null)
+                    db.Add(LiquidacionItemIntento.De(item, ahora, quien, DisparoDe(lote)));
+                else
+                    abierto.Cerrar(item, ahora, quien);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 Reiniciar(item, nueva, ahora);
-                await db.Set<LiquidacionPeriodo>().Where(p => p.ItemId == itemId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                db.Add(LiquidacionItemIntento.Abrir(item, Disparo.Reproceso, ahora, quien));
 
                 if (CierreLote.EsTerminal(lote.Estado))
                 {
@@ -128,6 +137,9 @@ public sealed partial class RelanzamientoItem(
         Relanzado(log, empresa, id, itemId, numero);
         return await consulta.ConItemsAsync(empresa, id, empresaRef, ct).ConfigureAwait(false);
     }
+
+    /// <summary>Disparo de un intento sin fila (ítems anteriores a M2): express si el lote es individual.</summary>
+    internal static Disparo DisparoDe(Liquidacion lote) => lote.Tipo == TipoLiquidacion.Individual ? Disparo.Express : Disparo.Carga;
 
     /// <summary>La situación del nuevo intento según la tabla del dominio; 409 <c>NO_RELANZABLE</c> si el estado no lo admite.</summary>
     private static SituacionItem NuevoIntento(LiquidacionItem item)

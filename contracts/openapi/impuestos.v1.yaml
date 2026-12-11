@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Impuestos
-  version: "1.3.0"
+  version: "1.4.0"
   description: >
     Endpoints REST del producto Impuestos (core-impuestos) bajo /api/v1/impuestos (HU #14694, ADR-0093; plan
     docs/impuestos/plan-implementacion.md §5.1; deltas de la 1.1.0 en §5.7 y de la 1.2.0 en §5.8). La app web llega por el gateway con el
@@ -28,6 +28,16 @@ info:
     declara LISTO_SIN_WEBHOOK entre los estados admitidos (ya lo admitía en la 1.2.0) y
     `x-flit-literales.pantalla.avisoRotacionCredenciales` describe el REQUIERE_CREDENCIALES de la 1.2.0, que nace de una
     API key rechazada (CREDENCIAL_RECHAZADA) y no de una empresa ya registrada.
+
+    Deltas 1.4.0 (ajustes de flota, docs/impuestos/plan-correccion-flota-2026-12-10.md, HU #14959): ejecuciones
+    completas e inmutables por placa (GET .../placas/{placa}/ejecuciones), listado por última ejecución
+    (GET .../liquidaciones/placas), «Liquidar ahora» y reproceso unificado, carga masiva asíncrona con estado del trabajo
+    y reintento, RUNT completo auditado, contactos de liquidación por departamento (/configuracion/contactos),
+    alertas con ventana, umbral y paginación, módulo gerencial (/gerencial/*, permiso impuestos.gerencial.ver), libro
+    de pagos, presupuesto anual, proyección y catálogo de tarifas (backoffice). Nuevos códigos de error y clases
+    GESTION_DIRECTA y OPERACION; ResultadoStatus suma sin_obligacion; TipoReporte suma los seis reportes de flota.
+    Retiradas (deprecated): POST /liquidaciones/masiva (solo clientes de API), /configuracion/contacto (F2),
+    /gerencial/resumen y /gerencial/vigencias (borradas en F4: las reemplazan /gerencial/kpis y flota-pagos). Montos null = «Sin dato», nunca 0.
 
 
     Delta 1.2.2 (solo literales): `x-flit-literales.errores` declara los códigos transversales que ya emitía el
@@ -133,6 +143,33 @@ x-flit-literales:
     ESCRITURA_ENTRE_EMPRESAS: No puedes modificar datos de otra compañía.
     SIN_USUARIO: Tu sesión no identifica a un usuario. Vuelve a iniciar sesión.
     VALOR_INVALIDO: Un valor enviado no es válido. Revisa los datos e inténtalo de nuevo.
+    # 1.4.0: ajustes de flota.
+    FILAS_SUPERAN_TOPE: El archivo pasa de 150.000 filas. Pártelo en varios archivos.
+    TRABAJO_NO_REINTENTABLE: Esta carga no se puede reintentar. Vuelve a subir el archivo.
+    CARGA_ARCHIVO_ILEGIBLE: No pudimos leer el archivo. Revisa que no esté dañado y vuelve a subirlo.
+    CARGA_ERROR_INTERNO: La carga se interrumpió. Puedes reintentarla.
+    PLACA_NO_ENCONTRADA: No encontramos esta placa en tu compañía.
+    REPROCESO_TOPE: Puedes reprocesar hasta 5.000 placas por vez.
+    PAGINA_TOPE: pageSize admite hasta 100
+    VENTANA_INVALIDA: La ventana debe estar entre 1 y 90 días
+    UMBRAL_INVALIDO: El valor no es válido.
+    DEPARTAMENTO_YA_CONFIGURADO: Uno o más departamentos ya tienen un contacto configurado.
+    CONTACTO_GENERAL_EXISTE: Ya hay un contacto para todos los departamentos.
+    CONTACTO_SIN_DATOS: Escribe al menos una dirección, un correo o un teléfono.
+    CONTACTO_SIN_DEPARTAMENTOS: Elige al menos un departamento o marca «Todos los departamentos».
+    CONTACTO_NO_ENCONTRADO: El contacto no existe.
+    TELEFONO_INVALIDO: El teléfono no es válido.
+    PRESUPUESTO_INVALIDO: El presupuesto debe ser mayor que cero
+    PAGO_MONTO_INVALIDO: El monto del pago no es válido.
+    PAGO_FECHA_INVALIDA: La fecha del pago no es válida.
+    PAGO_NO_ANULABLE: Este pago no se puede anular.
+    PAGO_NO_ENCONTRADO: El pago no existe.
+    OBLIGACION_NO_ENCONTRADA: La vigencia no existe en el libro.
+    PDF_TOPE: El PDF admite hasta 1.000 filas. Usa Excel.
+    FUENTE_REQUERIDA: La fuente es obligatoria
+    TARIFA_INVALIDA: Una tarifa no es válida.
+    CATALOGO_NO_VALIDADO: "El catálogo {anio} no está validado"
+    CATALOGO_VACIO: El catálogo no tiene tarifas.
   pantalla:
     montoSinDato: Sin dato
     liquidacionesSinMonto: "{n} liquidaciones sin monto"
@@ -155,6 +192,25 @@ x-flit-literales:
     credencialNoConfigurada: Sin configurar
     avisoRotacionCredenciales: "El proveedor rechazó la API key guardada: reintenta el aprovisionamiento o carga credenciales nuevas."
     sinResultados: No hay resultados para los filtros elegidos.
+    omitidaLiquidadaHoy: "Omitida: esta placa ya se liquidó hoy"
+    omitidaEnCursoHoy: "Omitida: ya hay una liquidación en curso de esta placa hoy"
+    omitidaPazYSalvoHoy: "Omitida: esta placa ya quedó en paz y salvo hoy"
+    omitidaSinObligacionHoy: "Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento"
+    liquidacionIniciada: Liquidación iniciada
+    reprocesoEnviado: "{n} placas enviadas a reproceso"
+    accionLiquidarAhora: Liquidar ahora
+    accionVerificarPago: Verificar pago
+    accionReintentarCarga: Reintentar carga
+    cargandoPlacas: "Cargando placas: {procesadas} de {total}"
+    sinFechaLimite: El portal no informa fecha límite
+    cambioPropietario: Cambió el propietario
+    descuentoInformado: Descuento informado por el portal
+    contactoAyuda: Estos datos se usan solo cuando el RUNT no los trae
+    estimacionProyeccion: Estimación, no es una liquidación
+    sinPresupuesto: "Sin presupuesto para {anio}"
+    atributosNoDisponibles: No disponible en este ambiente
+    coactivoOtroPropietario: Cobro coactivo a nombre de un propietario anterior
+    todasLasCompanias: Todas las compañías
 
 tags:
   - name: Sesion
@@ -178,6 +234,12 @@ tags:
       Solo Super Admin (PoliticaBackoffice): compañías con su aprovisionamiento, carga de credenciales del proveedor y
       configuración contractual. Lectura entre compañías con IgnoreQueryFilters solo en Modulos/Backoffice y auditoría
       en impuestos.auditoria_lectura_backoffice.
+  - name: Flota
+    description: "Placas de la compañía con su última ejecución, detalle de la placa con ejecuciones, liquidar ahora y reproceso (1.4.0)."
+  - name: Alertas
+    description: "Alertas operativas accionables con ventana y umbral por compañía (1.4.0)."
+  - name: Gerencial
+    description: "Módulo gerencial: KPIs, descuentos, composición, auditoría, presupuesto, pagos y proyección (1.4.0)."
   - name: Avisos
     description: "Receptor del webhook del proveedor (anónimo, autenticado por firma HMAC v1)."
 
@@ -335,7 +397,8 @@ paths:
     post:
       tags: [Liquidaciones]
       operationId: crearLiquidacionMasiva
-      summary: Crear un lote con un archivo de placas
+      deprecated: true
+      summary: Crear un lote con un archivo de placas (síncrono; solo clientes de API desde la 1.4.0)
       description: >
         Permiso impuestos.liquidaciones.crear. El servidor vuelve a analizar el archivo. Crea un lote MASIVA con un ítem
         por placa única válida y la copia de la configuración vigente (F3-CF3). Los ítems se leen aparte (GET .../items).
@@ -582,7 +645,9 @@ paths:
       summary: Exportar el reporte a Excel (hasta 5000 filas)
       description: >
         Permiso impuestos.reportes.exportar. Mismos filtros que el reporte (sin paginación; declarados desde la 1.1.0). Más de 5000 filas responde 422
-        TOPE_EXPORTACION con tope=5000 (no trunca en silencio). Sin límite de exportaciones por usuario (DA-9b).
+        TOPE_EXPORTACION con tope=5000 (no trunca en silencio). Sin límite de exportaciones por usuario (DA-9b). Los
+        reportes flota-* (1.4.0, E14, D15) se escriben en streaming hasta 50000 filas por archivo; si pasan, responden un
+        .zip nombrado con el id de exportación (cabecera X-Flit-Exportacion-Id) con las partes «parte 1 de N»…
       parameters:
         - $ref: "#/components/parameters/Desde"
         - $ref: "#/components/parameters/Hasta"
@@ -594,9 +659,11 @@ paths:
         - $ref: "#/components/parameters/Empresa"
       responses:
         "200":
-          description: Archivo .xlsx.
+          description: Archivo .xlsx, o .zip con las partes en los reportes flota-* de más de 50000 filas.
           content:
             application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema: { type: string, format: binary }
+            application/zip:
               schema: { type: string, format: binary }
         "400": { $ref: "#/components/responses/Regla400" }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -612,7 +679,9 @@ paths:
       tags: [Reportes]
       operationId: exportarReportePdf
       summary: Exportar el reporte a PDF (hasta 1000 filas)
-      description: Igual que /excel con tope 1000.
+      description: >
+        Igual que /excel con tope 1000. En los reportes flota-* (E14) más de 1000 filas responde 422 PDF_TOPE con el literal
+        «El PDF admite hasta 1.000 filas. Usa Excel.».
       parameters:
         - $ref: "#/components/parameters/Desde"
         - $ref: "#/components/parameters/Hasta"
@@ -632,7 +701,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Prohibido" }
         "422":
-          description: TOPE_EXPORTACION (tope 1000).
+          description: TOPE_EXPORTACION (tope 1000) o PDF_TOPE en los reportes flota-*.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
 
   /api/v1/impuestos/catalogos/reportes:
@@ -1046,6 +1115,829 @@ paths:
         "413": { description: "Cuerpo de más de 256 KB." }
         "429": { description: "Más de 60 peticiones por minuto desde la misma IP." }
 
+  # ---------------------------------------------------------------------------------------------------------------
+  # 1.4.0 — Ajustes de flota (plan-correccion-flota-2026-12-10.md, HU #14959). Rutas nuevas o cambiadas.
+  # ---------------------------------------------------------------------------------------------------------------
+  /api/v1/impuestos/liquidaciones/{id}/items/{itemId}/intentos/pdf:
+    parameters:
+      - $ref: "#/components/parameters/LiquidacionId"
+      - $ref: "#/components/parameters/ItemId"
+    get:
+      tags: [Liquidaciones]
+      operationId: descargarIntentosItemPdf
+      summary: PDF del historial de intentos de una placa
+      description: >
+        Permiso impuestos.liquidaciones.ver, misma regla de `empresa` que el detalle (documentado en la 1.4.0; la ruta ya
+        existía). Sin datos del propietario ni el resultado del proveedor.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: PDF.
+          content: { application/pdf: { schema: { type: string, format: binary } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+
+  /api/v1/impuestos/backoffice/empresas/{tenantId}/aprovisionamiento/pdf:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    get:
+      tags: [Backoffice]
+      operationId: descargarAprovisionamientoPdf
+      summary: PDF del aprovisionamiento de una compañía (solo Super Admin)
+      description: Permiso impuestos.backoffice.ver (documentado en la 1.4.0; la ruta ya existía).
+      responses:
+        "200":
+          description: PDF.
+          content: { application/pdf: { schema: { type: string, format: binary } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+
+  /api/v1/impuestos/liquidaciones/masiva/trabajos:
+    post:
+      tags: [Liquidaciones]
+      operationId: encolarCargaMasiva
+      summary: Encolar la carga de un archivo de placas (asíncrona)
+      description: >
+        Permiso impuestos.liquidaciones.crear (A4, A5). El servidor vuelve a analizar el archivo, crea el lote MASIVA sin
+        ítems y guarda el archivo en el almacén de archivos (A3). Las placas se cargan en segundo plano por tandas de 1000
+        (A2); el avance se lee con GET .../masiva/trabajos/{trabajoId}. Tope técnico: 100000 placas y 150000 filas (A1).
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [archivo]
+              properties:
+                archivo: { type: string, format: binary }
+      responses:
+        "202":
+          description: Trabajo encolado. Location apunta al estado del trabajo.
+          content: { application/json: { schema: { $ref: "#/components/schemas/TrabajoCarga" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "409":
+          description: APROVISIONAMIENTO_NO_LISTO o PRODUCTO_SUSPENDIDO.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "413":
+          description: ARCHIVO_DEMASIADO_GRANDE.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "415":
+          description: FORMATO_NO_SOPORTADO o FILAS_SUPERAN_TOPE (más de 150000 filas).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "422":
+          description: COLUMNA_PLACA_AUSENTE, ARCHIVO_SIN_PLACAS o LIMITE_SUPERADO (con `tope`).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/liquidaciones/masiva/trabajos/{trabajoId}:
+    parameters:
+      - $ref: "#/components/parameters/TrabajoId"
+    get:
+      tags: [Liquidaciones]
+      operationId: obtenerTrabajoCarga
+      summary: Estado del trabajo de carga
+      description: >
+        Permiso impuestos.liquidaciones.ver (A4). Un trabajo de otra compañía responde 404. `mensajeAmigable` sale del
+        mapa de códigos de `x-flit-literales.errores` (nunca el nombre de una excepción).
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Estado del trabajo.
+          content: { application/json: { schema: { $ref: "#/components/schemas/TrabajoCarga" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+
+  /api/v1/impuestos/liquidaciones/masiva/trabajos/{trabajoId}/reintentar:
+    parameters:
+      - $ref: "#/components/parameters/TrabajoId"
+    post:
+      tags: [Liquidaciones]
+      operationId: reintentarTrabajoCarga
+      summary: Reintentar una carga que terminó en ERROR
+      description: >
+        Permiso impuestos.liquidaciones.crear (A2, A5 «Reintentar carga»). Vuelve el trabajo a PENDIENTE y continúa desde
+        la última fila guardada, sin duplicar ítems. Solo si el archivo sigue en el almacén (7 días tras el ERROR).
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "202":
+          description: Trabajo reencolado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/TrabajoCarga" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+        "409":
+          description: TRABAJO_NO_REINTENTABLE (no está en ERROR o el archivo ya se borró).
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/liquidaciones/placas:
+    get:
+      tags: [Flota]
+      operationId: listarPlacasFlota
+      summary: Una fila por placa con su última ejecución (pestañas TODAS y POR PLACA)
+      description: >
+        Permiso impuestos.liquidaciones.ver (C1). Consulta en SQL sobre la última ejecución de cada placa de la compañía.
+        `origen=express` deja las placas con al menos una ejecución EXPRESS o LIQUIDAR_AHORA (POR PLACA). `desde` y
+        `hasta` filtran por la fecha de la última ejecución (America/Bogota); sin ninguno de los dos no se filtra por fecha.
+        pageSize mayor que 100 responde 400 PAGINACION_INVALIDA; un filtro inválido, 400 FILTRO_INVALIDO. Sin datos del
+        propietario.
+      parameters:
+        - name: origen
+          in: query
+          schema: { type: string, enum: [todas, express], default: todas }
+        - $ref: "#/components/parameters/ReporteEstado"
+        - name: capa
+          in: query
+          schema: { $ref: "#/components/schemas/CapaFallo" }
+        - $ref: "#/components/parameters/Desde"
+        - $ref: "#/components/parameters/Hasta"
+        - name: placa
+          in: query
+          description: Prefijo de placa.
+          schema: { type: string, maxLength: 10 }
+        - $ref: "#/components/parameters/ReporteDepartamento"
+        - name: orden
+          in: query
+          schema: { type: string, enum: [fecha, placa], default: fecha }
+        - $ref: "#/components/parameters/Page"
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Página de placas.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PaginaPlacasFlota" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/liquidaciones/placas/{placa}/ejecuciones:
+    parameters:
+      - $ref: "#/components/parameters/PlacaRuta"
+    get:
+      tags: [Flota]
+      operationId: listarEjecucionesPlaca
+      summary: Detalle de la placa con sus ejecuciones, la más reciente primero
+      description: >
+        Permiso impuestos.liquidaciones.ver (B3, B11). Orden `iniciadoEn DESC, numero DESC`; páginas de 20 por defecto
+        (máximo 100). Cada ejecución trae sus vigencias, recibos, último pago informado, orígenes de contacto y señales.
+        `resumen` trae la cabecera del detalle con las señales activas de la placa. Una placa de otra compañía o
+        inexistente responde 404 PLACA_NO_ENCONTRADA. Sin documento ni nombre de ningún propietario.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Ejecuciones de la placa.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PaginaEjecucionesPlaca" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+
+  /api/v1/impuestos/liquidaciones/placas/{placa}/liquidar:
+    parameters:
+      - $ref: "#/components/parameters/PlacaRuta"
+    post:
+      tags: [Flota]
+      operationId: liquidarPlacaAhora
+      summary: Liquidar ahora o verificar el pago de una placa
+      description: >
+        Permiso impuestos.liquidaciones.crear (B5, D12, D10.1). Crea una liquidación INDIVIDUAL con una ejecución de
+        disparo LIQUIDAR_AHORA, sin la regla del mismo día y sin importar el estado anterior. La ejecución anterior queda
+        intacta. «Verificar pago» usa esta misma ruta. Una placa que no es de la compañía responde 404.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "202":
+          description: Liquidación iniciada.
+          content: { application/json: { schema: { $ref: "#/components/schemas/LiquidacionIniciada" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+        "409":
+          description: APROVISIONAMIENTO_NO_LISTO o PRODUCTO_SUSPENDIDO.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/liquidaciones/reprocesos:
+    post:
+      tags: [Flota]
+      operationId: reprocesarPlacas
+      summary: Reprocesar una selección de placas
+      description: >
+        Permiso impuestos.liquidaciones.crear (B5, D12). Por cada placa: si su última ejecución es relanzable, abre un
+        intento nuevo del mismo ítem (disparo REPROCESO); si no (EXITOSO, OMITIDA, NO_APLICA…), crea una ejecución
+        LIQUIDAR_AHORA. Una placa en curso se rechaza con motivo EN_CURSO; una placa que no es de la compañía, con
+        PLACA_NO_ENCONTRADA. Más de 5000 placas responde 400 REPROCESO_TOPE.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [placas]
+              properties:
+                placas: { type: array, minItems: 1, items: { type: string, maxLength: 10 } }
+      responses:
+        "200":
+          description: Resultado del reproceso.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ResultadoReproceso" } } }
+        "400":
+          description: REPROCESO_TOPE, PLACA_INVALIDA o EMPRESA_REQUERIDA.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "409":
+          description: APROVISIONAMIENTO_NO_LISTO o PRODUCTO_SUSPENDIDO.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/liquidaciones/{id}/items/{itemId}/runt:
+    parameters:
+      - $ref: "#/components/parameters/LiquidacionId"
+      - $ref: "#/components/parameters/ItemId"
+    get:
+      tags: [Flota]
+      operationId: obtenerRuntCompletoItem
+      summary: Respuesta RUNT completa del ítem, por secciones
+      description: >
+        Permiso impuestos.liquidaciones.ver y el permiso de ver al propietario del detalle (C7, D14; sin permiso nuevo).
+        Cada lectura queda auditada (quién y cuándo). Sin descarga ni exportación. `disponible=false` con
+        `motivo=cuerpo_no_disponible` si el RUNT no se pudo formatear, y `motivo=sin_consulta` si el ítem no consultó el
+        RUNT. Sujeto al gate G-12 (ADR-0098): solo DEV hasta su aprobación.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: RUNT completo.
+          content: { application/json: { schema: { $ref: "#/components/schemas/RuntCompleto" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+
+  /api/v1/impuestos/configuracion/contactos:
+    get:
+      tags: [Configuracion]
+      operationId: listarContactosLiquidacion
+      summary: Contactos de liquidación de la compañía
+      description: >
+        Permiso impuestos.configuracion.ver (D2). Los contactos solo completan lo que el RUNT no trae (D7=b). El Super
+        Admin usa `empresa`.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Contactos.
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ContactoLiquidacion" } } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+    post:
+      tags: [Configuracion]
+      operationId: crearContactoLiquidacion
+      summary: Crear un contacto de liquidación
+      description: >
+        Permiso impuestos.configuracion.editar (D2). Un departamento solo puede estar en un contacto
+        (ux_contacto_departamento) y solo un contacto puede aplicar a todos (ux_contacto_todos): el conflicto responde
+        409 DEPARTAMENTO_YA_CONFIGURADO con `departamentos`, o CONTACTO_GENERAL_EXISTE.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ContactoLiquidacionEntrada" } } }
+      responses:
+        "201":
+          description: Contacto creado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ContactoLiquidacion" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "409":
+          description: DEPARTAMENTO_YA_CONFIGURADO (con `departamentos`) o CONTACTO_GENERAL_EXISTE.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "422":
+          description: CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, CORREO_INVALIDO, TELEFONO_INVALIDO o DEPARTAMENTO_NO_DISPONIBLE.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/configuracion/contactos/{contactoId}:
+    parameters:
+      - $ref: "#/components/parameters/ContactoId"
+    put:
+      tags: [Configuracion]
+      operationId: actualizarContactoLiquidacion
+      summary: Actualizar un contacto de liquidación
+      description: Permiso impuestos.configuracion.editar (D2). Mismas reglas que el alta.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ContactoLiquidacionEntrada" } } }
+      responses:
+        "200":
+          description: Contacto actualizado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ContactoLiquidacion" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+        "409":
+          description: DEPARTAMENTO_YA_CONFIGURADO (con `departamentos`) o CONTACTO_GENERAL_EXISTE.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "422":
+          description: CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, CORREO_INVALIDO, TELEFONO_INVALIDO o DEPARTAMENTO_NO_DISPONIBLE.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+    delete:
+      tags: [Configuracion]
+      operationId: eliminarContactoLiquidacion
+      summary: Eliminar un contacto de liquidación
+      description: Permiso impuestos.configuracion.editar (D2). Las ejecuciones que lo usaron conservan su nombre.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "204": { description: Eliminado. }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+
+  /api/v1/impuestos/configuracion/contactos/cobertura:
+    get:
+      tags: [Configuracion]
+      operationId: coberturaContactosLiquidacion
+      summary: Departamentos habilitados con su contacto o «sin configuración»
+      description: Permiso impuestos.configuracion.ver (D2, D6).
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Cobertura.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CoberturaContactos" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/alertas:
+    get:
+      tags: [Alertas]
+      operationId: listarAlertasImpuestos
+      summary: Alertas operativas agrupadas por código, con ventana y umbral de la compañía
+      description: >
+        Permiso impuestos.alertas.ver (G4, G6). Errores: solo placas cuya ÚLTIMA ejecución tiene el código, dentro de la
+        ventana de la compañía (24 h por defecto). Reprocesos detenidos: más viejos que el umbral (15 min por defecto).
+        Recibos por vencer: obligaciones ABIERTAS con fecha límite dentro de la ventana D5; sin dueDate no entran.
+        Paginado, sin corte en 50.
+      parameters:
+        - name: tipo
+          in: query
+          schema: { $ref: "#/components/schemas/TipoAlerta" }
+        - $ref: "#/components/parameters/Page"
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Alertas.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PaginaAlertas" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/alertas/contador:
+    get:
+      tags: [Alertas]
+      operationId: contarAlertasImpuestos
+      summary: Número de alertas abiertas (chip de la campana)
+      description: Permiso impuestos.alertas.ver (G6).
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Contador.
+          content: { application/json: { schema: { type: object, required: [abiertas], properties: { abiertas: { type: integer } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/kpis:
+    get:
+      tags: [Gerencial]
+      operationId: gerencialKpis
+      summary: KPIs, cascada presupuestal y serie mensual
+      description: >
+        Permiso impuestos.gerencial.ver (F1, F3). Super Admin sin `empresa`: todas las compañías con Impuestos (lectura
+        auditada); con `empresa`: una. Admin de compañía: toda su compañía (D11). Cada KPI trae la mezcla de fuentes.
+        Sin presupuesto del año, `ejecucionPresupuestal` es null y `sinPresupuesto` true.
+      parameters:
+        - $ref: "#/components/parameters/Anio"
+        - $ref: "#/components/parameters/FiltroGerencialDepartamento"
+        - $ref: "#/components/parameters/FiltroGerencialServicio"
+        - $ref: "#/components/parameters/FiltroGerencialEnergia"
+        - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - $ref: "#/components/parameters/EmpresaGlobal"
+      responses:
+        "200":
+          description: KPIs.
+          content: { application/json: { schema: { $ref: "#/components/schemas/KpisGerenciales" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/descuentos:
+    get:
+      tags: [Gerencial]
+      operationId: gerencialDescuentos
+      summary: Descuento informado por el portal y recibos por vencer, por departamento
+      description: >
+        Permiso impuestos.gerencial.ver (F4). Sin porcentajes ni tramos (D3=c). Departamentos sin dueDate vienen con
+        `sinFechaLimite=true`; Bogotá con `sinDatoDescuento=true`.
+      parameters:
+        - $ref: "#/components/parameters/Anio"
+        - $ref: "#/components/parameters/FiltroGerencialDepartamento"
+        - $ref: "#/components/parameters/FiltroGerencialServicio"
+        - $ref: "#/components/parameters/FiltroGerencialEnergia"
+        - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - $ref: "#/components/parameters/EmpresaGlobal"
+      responses:
+        "200":
+          description: Descuentos y recibos por vencer.
+          content: { application/json: { schema: { $ref: "#/components/schemas/DescuentosGerenciales" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/composicion:
+    get:
+      tags: [Gerencial]
+      operationId: gerencialComposicion
+      summary: Composición de la flota por departamento, servicio, energía y antigüedad
+      description: >
+        Permiso impuestos.gerencial.ver (F4). Energía y antigüedad salen de la proyección del RUNT (E4); con el gate G-12
+        sin resolver, `atributosDisponibles=false`.
+      parameters:
+        - $ref: "#/components/parameters/Anio"
+        - $ref: "#/components/parameters/FiltroGerencialDepartamento"
+        - $ref: "#/components/parameters/FiltroGerencialServicio"
+        - $ref: "#/components/parameters/FiltroGerencialEnergia"
+        - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - $ref: "#/components/parameters/EmpresaGlobal"
+      responses:
+        "200":
+          description: Composición.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ComposicionFlota" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/auditoria:
+    get:
+      tags: [Gerencial]
+      operationId: gerencialAuditoria
+      summary: Auditoría placa a placa (obligaciones con estado, fuente del pago y ejecuciones de apertura y cierre)
+      description: Permiso impuestos.gerencial.ver (F5). Búsqueda por prefijo de placa.
+      parameters:
+        - $ref: "#/components/parameters/Anio"
+        - name: placa
+          in: query
+          schema: { type: string, maxLength: 10 }
+        - name: estado
+          in: query
+          schema: { $ref: "#/components/schemas/EstadoObligacion" }
+        - $ref: "#/components/parameters/FiltroGerencialDepartamento"
+        - $ref: "#/components/parameters/FiltroGerencialServicio"
+        - $ref: "#/components/parameters/FiltroGerencialEnergia"
+        - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - $ref: "#/components/parameters/Page"
+        - name: pageSize
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - $ref: "#/components/parameters/EmpresaGlobal"
+      responses:
+        "200":
+          description: Obligaciones.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PaginaAuditoriaGerencial" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/{vista}/excel:
+    parameters:
+      - $ref: "#/components/parameters/VistaGerencial"
+    get:
+      tags: [Gerencial]
+      operationId: gerencialExportarExcel
+      summary: Exportar una vista gerencial a Excel (streaming, partición automática)
+      description: >
+        Permiso impuestos.gerencial.ver (F5, F11, D15). Mismos filtros que la vista. Hasta 50000 filas por archivo; si
+        pasa, un .zip nombrado con el id de exportación con las partes «parte 1 de N»…
+      parameters:
+        - $ref: "#/components/parameters/Anio"
+        - $ref: "#/components/parameters/FiltroGerencialDepartamento"
+        - $ref: "#/components/parameters/FiltroGerencialServicio"
+        - $ref: "#/components/parameters/FiltroGerencialEnergia"
+        - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - $ref: "#/components/parameters/EmpresaGlobal"
+      responses:
+        "200":
+          description: .xlsx (hasta 50000 filas) o .zip con las partes.
+          headers:
+            X-Flit-Exportacion-Id: { schema: { type: string, format: uuid }, description: "Id de exportación (nombre del .zip)." }
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
+            application/zip: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/{vista}/pdf:
+    parameters:
+      - $ref: "#/components/parameters/VistaGerencial"
+    get:
+      tags: [Gerencial]
+      operationId: gerencialExportarPdf
+      summary: Exportar una vista gerencial a PDF (hasta 1000 filas)
+      description: Permiso impuestos.gerencial.ver (F5, F11). Más de 1000 filas responde 422 PDF_TOPE.
+      parameters:
+        - $ref: "#/components/parameters/Anio"
+        - $ref: "#/components/parameters/FiltroGerencialDepartamento"
+        - $ref: "#/components/parameters/FiltroGerencialServicio"
+        - $ref: "#/components/parameters/FiltroGerencialEnergia"
+        - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - $ref: "#/components/parameters/EmpresaGlobal"
+      responses:
+        "200":
+          description: PDF.
+          content: { application/pdf: { schema: { type: string, format: binary } } }
+        "400": { $ref: "#/components/responses/Regla400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "422":
+          description: PDF_TOPE.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/gerencial/presupuestos/{anio}:
+    parameters:
+      - name: anio
+        in: path
+        required: true
+        schema: { type: integer, minimum: 2000, maximum: 2100 }
+    get:
+      tags: [Gerencial]
+      operationId: obtenerPresupuestoAnual
+      summary: Presupuesto anual de la compañía
+      description: Permiso impuestos.gerencial.ver (F6). Sin presupuesto, 200 con `monto` null.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Presupuesto.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PresupuestoAnual" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+    put:
+      tags: [Gerencial]
+      operationId: guardarPresupuestoAnual
+      summary: Guardar el presupuesto anual de la compañía
+      description: >
+        Permiso impuestos.gerencial.presupuesto.editar (F6, D2). Monto menor o igual a cero responde 400
+        PRESUPUESTO_INVALIDO. Queda quién y cuándo.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [monto]
+              properties:
+                monto: { type: number }
+      responses:
+        "200":
+          description: Presupuesto guardado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PresupuestoAnual" } } }
+        "400":
+          description: PRESUPUESTO_INVALIDO o EMPRESA_REQUERIDA.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/obligaciones/{obligacionId}/pagos:
+    parameters:
+      - $ref: "#/components/parameters/ObligacionId"
+    post:
+      tags: [Gerencial]
+      operationId: registrarPagoObligacion
+      summary: Registrar un pago a mano
+      description: >
+        Permiso impuestos.gerencial.pagos.registrar (E8, D1). La obligación pasa a PAGADA con fuente MANUAL. Monto
+        negativo o fecha futura responden 422.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PagoEntrada" } } }
+      responses:
+        "201":
+          description: Pago registrado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PagoObligacion" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+        "422":
+          description: PAGO_MONTO_INVALIDO o PAGO_FECHA_INVALIDA.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/gerencial/pagos/{pagoId}/anular:
+    parameters:
+      - $ref: "#/components/parameters/PagoId"
+    post:
+      tags: [Gerencial]
+      operationId: anularPagoObligacion
+      summary: Anular un pago registrado a mano o importado
+      description: >
+        Permiso impuestos.gerencial.pagos.registrar (E8). Agrega una fila de anulación; la obligación vuelve al estado que
+        tenía antes del pago. Un pago del portal o ya anulado responde 409 PAGO_NO_ANULABLE.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Anulación registrada.
+          content: { application/json: { schema: { $ref: "#/components/schemas/PagoObligacion" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+        "409":
+          description: PAGO_NO_ANULABLE.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/gerencial/pagos/plantilla:
+    get:
+      tags: [Gerencial]
+      operationId: descargarPlantillaPagos
+      summary: Plantilla Excel de importación de pagos (placa, vigencia, fecha, monto, referencia)
+      description: Permiso impuestos.gerencial.pagos.registrar (E8).
+      responses:
+        "200":
+          description: .xlsx
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/pagos/importacion/analizar:
+    post:
+      tags: [Gerencial]
+      operationId: analizarImportacionPagos
+      summary: Vista previa de una importación de pagos
+      description: Permiso impuestos.gerencial.pagos.registrar (E8). No guarda nada.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [archivo], properties: { archivo: { type: string, format: binary } } }
+      responses:
+        "200":
+          description: Vista previa.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AnalisisImportacionPagos" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "413":
+          description: ARCHIVO_DEMASIADO_GRANDE.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "415":
+          description: FORMATO_NO_SOPORTADO.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/gerencial/pagos/importacion:
+    post:
+      tags: [Gerencial]
+      operationId: confirmarImportacionPagos
+      summary: Importar los pagos válidos de un archivo
+      description: >
+        Permiso impuestos.gerencial.pagos.registrar (E8). Vuelve a analizar el archivo y registra solo las filas válidas
+        con origen IMPORTACION.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [archivo], properties: { archivo: { type: string, format: binary } } }
+      responses:
+        "200":
+          description: Resultado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/AnalisisImportacionPagos" } } }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/gerencial/proyeccion:
+    get:
+      tags: [Gerencial]
+      operationId: gerencialProyeccion
+      summary: Proyección del impuesto del año siguiente con escenarios (estimación)
+      description: >
+        Permiso impuestos.gerencial.ver (G2). Escenarios OPTIMISTA, BASE y CONSERVADOR sobre el catálogo de tarifas del
+        año, sin descuento por pronto pago. Catálogo del año sin validar responde 409 CATALOGO_NO_VALIDADO.
+      parameters:
+        - $ref: "#/components/parameters/Anio"
+        - $ref: "#/components/parameters/FiltroGerencialDepartamento"
+        - $ref: "#/components/parameters/EmpresaGlobal"
+      responses:
+        "200":
+          description: Proyección.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ProyeccionAnual" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "409":
+          description: CATALOGO_NO_VALIDADO.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
+  /api/v1/impuestos/backoffice/tarifas/{anio}:
+    parameters:
+      - name: anio
+        in: path
+        required: true
+        schema: { type: integer, minimum: 2000, maximum: 2100 }
+    get:
+      tags: [Backoffice]
+      operationId: obtenerCatalogoTarifas
+      summary: Catálogo de tarifas y beneficios de una vigencia (solo Super Admin)
+      description: G1. Sin tramos de descuento (D3=c).
+      responses:
+        "200":
+          description: Catálogo.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CatalogoTarifas" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+    put:
+      tags: [Backoffice]
+      operationId: guardarCatalogoTarifas
+      summary: Guardar el catálogo de tarifas y beneficios de una vigencia (solo Super Admin)
+      description: >
+        G1. Toda tarifa y beneficio lleva `fuente` (400 FUENTE_REQUERIDA). Guardar deja el catálogo sin validar.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/CatalogoTarifasEntrada" } } }
+      responses:
+        "200":
+          description: Catálogo guardado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CatalogoTarifas" } } }
+        "400":
+          description: FUENTE_REQUERIDA o TARIFA_INVALIDA.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+
+  /api/v1/impuestos/backoffice/tarifas/{anio}/validar:
+    parameters:
+      - name: anio
+        in: path
+        required: true
+        schema: { type: integer, minimum: 2000, maximum: 2100 }
+    post:
+      tags: [Backoffice]
+      operationId: validarCatalogoTarifas
+      summary: Marcar el catálogo como validado por el área tributaria (solo Super Admin)
+      description: G1, G2. Un catálogo vacío responde 409 CATALOGO_VACIO.
+      responses:
+        "200":
+          description: Catálogo validado.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CatalogoTarifas" } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "409":
+          description: CATALOGO_VACIO.
+          content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -1128,6 +2020,66 @@ components:
       required: true
       schema: { $ref: "#/components/schemas/TipoReporte" }
 
+    TrabajoId:
+      name: trabajoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PlacaRuta:
+      name: placa
+      in: path
+      required: true
+      schema: { type: string, minLength: 4, maxLength: 10 }
+    ContactoId:
+      name: contactoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ObligacionId:
+      name: obligacionId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    PagoId:
+      name: pagoId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Anio:
+      name: anio
+      in: query
+      description: Vigencia; por defecto el año en curso (America/Bogota).
+      schema: { type: integer, minimum: 2000, maximum: 2100 }
+    FiltroGerencialDepartamento:
+      name: departamento
+      in: query
+      schema: { type: string, pattern: "^[0-9]{2}$" }
+    FiltroGerencialServicio:
+      name: servicio
+      in: query
+      schema: { type: string, enum: [PARTICULAR, PUBLICO, OFICIAL, OTRO] }
+    FiltroGerencialEnergia:
+      name: energia
+      in: query
+      schema: { $ref: "#/components/schemas/EnergiaVehiculo" }
+    FiltroGerencialAntiguedad:
+      name: antiguedad
+      in: query
+      schema: { type: string, enum: ["0-5", "6-10", "11-20", "21+"] }
+    EmpresaGlobal:
+      name: empresa
+      in: query
+      required: false
+      description: >
+        Solo Super Admin. Sin `empresa`, la vista es global (todas las compañías con Impuestos, lectura auditada); con
+        `empresa`, una compañía. Quien no es Super Admin recibe 403 EMPRESA_SOLO_SUPER_ADMIN si la envía.
+      schema: { type: string, format: uuid }
+    VistaGerencial:
+      name: vista
+      in: path
+      required: true
+      schema: { type: string, enum: [descuentos, composicion, auditoria] }
+
   responses:
     Unauthorized:
       description: Sin sesión, token inválido o de otro producto.
@@ -1167,6 +2119,10 @@ components:
         error: { type: string, description: "Literal de x-flit-literales.errores para el código, con {tope} sustituido." }
         campo: { type: string, description: "Campo del cuerpo que incumple la regla." }
         tope: { type: integer, description: "En LIMITE_SUPERADO, TOPE_SUPERA_CONTRACTUAL y TOPE_EXPORTACION." }
+        departamentos:
+          type: array
+          items: { type: string, pattern: "^[0-9]{2}$" }
+          description: "En DEPARTAMENTO_YA_CONFIGURADO: los departamentos que ya tienen otro contacto."
         motivo: { $ref: "#/components/schemas/MotivoRecibo" }
 
     Referencia:
@@ -1347,22 +2303,25 @@ components:
     ResultadoStatus:
       type: string
       nullable: true
-      enum: [con_deuda, paz_y_salvo, error]
-      description: result.status del proveedor (guía §6). null sin resultado.
+      enum: [con_deuda, paz_y_salvo, sin_obligacion, error]
+      description: result.status del proveedor (guía §6). null sin resultado. sin_obligacion (1.4.0) no es paz y salvo.
       x-flit-etiquetas:
         con_deuda: Con deuda
         paz_y_salvo: Paz y salvo
+        sin_obligacion: Sin obligación
         error: Con error
 
     ClaseError:
       type: string
       nullable: true
-      enum: [CORREGIR_DATOS, DEPENDE, REINTENTABLE]
+      enum: [CORREGIR_DATOS, DEPENDE, REINTENTABLE, GESTION_DIRECTA, OPERACION]
       description: Clase del error según la guía §9 (AC-BE-49).
       x-flit-etiquetas:
         CORREGIR_DATOS: Corregir datos
         DEPENDE: Depende del mensaje
         REINTENTABLE: Reintentable como nueva consulta
+        GESTION_DIRECTA: Gestionar directamente con el departamento
+        OPERACION: Lo resuelve operación
 
     CampoFaltante:
       type: string
@@ -1428,18 +2387,25 @@ components:
 
     TipoNotificacion:
       type: string
-      enum: [LOTE_TERMINADO]
+      enum: [LOTE_TERMINADO, RECIBOS_POR_VENCER]
       x-flit-etiquetas:
         LOTE_TERMINADO: Lote terminado
+        RECIBOS_POR_VENCER: Recibos por vencer
 
     TipoReporte:
       type: string
-      enum: [detalle, lotes, deuda, errores]
+      enum: [detalle, lotes, deuda, errores, flota-runt, flota-liquidaciones, flota-datos-faltantes, flota-contacto, flota-pagos, flota-reprocesos]
       x-flit-etiquetas:
         detalle: Detalle de liquidaciones
         lotes: Resumen por lote
         deuda: Placas con deuda
         errores: Errores de liquidación
+        flota-runt: Problemas RUNT
+        flota-liquidaciones: Liquidaciones de flota
+        flota-datos-faltantes: Datos faltantes
+        flota-contacto: Dirección aplicada
+        flota-pagos: Estados de pago
+        flota-reprocesos: Historial de reprocesos
 
     OrigenCredencial:
       type: string
@@ -1598,6 +2564,14 @@ components:
             Id de la liquidación (lote) del ítem original (1.2.0), para armar /liquidaciones/{id}/items/{itemId} del
             original. null si el ítem no es un relanzamiento. Se deriva del ítem original; no es una columna propia.
         secretaria: { $ref: "#/components/schemas/Secretaria" }
+        capa: { $ref: "#/components/schemas/CapaFallo" }
+        capaFallo:
+          type: string
+          nullable: true
+          enum: [RUNT, IMPUESTO]
+          deprecated: true
+          description: "Alias de `capa` (mismo valor) para clientes de 1.3.x; se retira cuando el front lea solo `capa`."
+        mensajeAmigable: { type: string, nullable: true, description: "Texto amigable del código (1.4.0); el detail técnico nunca viaja." }
 
     PaginaItems:
       type: object
@@ -1840,9 +2814,17 @@ components:
               - $ref: "#/components/schemas/FilaReporteLotes"
               - $ref: "#/components/schemas/FilaReporteDeuda"
               - $ref: "#/components/schemas/FilaReporteErrores"
+              - $ref: "#/components/schemas/FilaReporteFlota"
         total: { type: integer }
         page: { type: integer }
         pageSize: { type: integer }
+
+    FilaReporteFlota:
+      type: object
+      description: >
+        Fila de un reporte flota-* (1.4.0): una propiedad por cada `columnas[].clave`. Nunca documento ni nombre del
+        propietario; montos null = «Sin dato». En flota-datos-faltantes, `bloque` vale PLACA o DEPARTAMENTO.
+      additionalProperties: true
 
     FilaReporteDetalle:
       type: object
@@ -1989,6 +2971,16 @@ components:
           properties:
             maxRegistrosLote: { type: integer, nullable: true, description: "null = el contractual." }
             correosAviso: { type: array, items: { type: string, format: email } }
+            ventanaReciboPorVencerDias: { type: integer, minimum: 1, maximum: 90, default: 15, description: "Días de aviso de recibo por vencer (B12, D5)." }
+            umbralReprocesoDetenidoMinutos: { type: integer, minimum: 1, maximum: 1440, default: 15, description: "G4." }
+            ventanaAlertasHoras: { type: integer, minimum: 1, maximum: 720, default: 24, description: "G4." }
+            reliquidacionProgramada:
+              type: object
+              description: G7, D17. Desactivada por defecto.
+              required: [activa, frecuenciaDias]
+              properties:
+                activa: { type: boolean, default: false }
+                frecuenciaDias: { type: integer, nullable: true, enum: [1, 7, 15, 30] }
         departamentosDisponibles: { type: array, items: { $ref: "#/components/schemas/Departamento" } }
       x-flit-etiquetas:
         contractual: Contractual
@@ -2004,6 +2996,16 @@ components:
       properties:
         maxRegistrosLote: { type: integer, nullable: true, minimum: 1, maximum: 5000 }
         correosAviso: { type: array, maxItems: 20, items: { type: string, format: email, maxLength: 254 } }
+        ventanaReciboPorVencerDias: { type: integer, minimum: 1, maximum: 90, description: "Opcional (1.4.0); ausente conserva el valor. Fuera de rango, 400 VENTANA_INVALIDA." }
+        umbralReprocesoDetenidoMinutos: { type: integer, minimum: 1, maximum: 1440, description: "Opcional (G4). Fuera de rango, 400 UMBRAL_INVALIDO." }
+        ventanaAlertasHoras: { type: integer, minimum: 1, maximum: 720, description: "Opcional (G4). Fuera de rango, 400 UMBRAL_INVALIDO." }
+        reliquidacionProgramada:
+          type: object
+          additionalProperties: false
+          required: [activa, frecuenciaDias]
+          properties:
+            activa: { type: boolean }
+            frecuenciaDias: { type: integer, nullable: true, enum: [1, 7, 15, 30] }
 
     ConfiguracionContractualEntrada:
       type: object
@@ -2071,9 +3073,10 @@ components:
       properties:
         id: { type: string, format: uuid }
         tipo: { $ref: "#/components/schemas/TipoNotificacion" }
-        liquidacionId: { type: string, format: uuid }
+        liquidacionId: { type: string, format: uuid, nullable: true, description: "null en RECIBOS_POR_VENCER (G5): el aviso no es de un lote." }
         creadaEn: { type: string, format: date-time }
         leida: { type: boolean, description: "Leída por el usuario del token." }
+        texto: { type: string, nullable: true, description: "G5: «12 placas con recibo por vencer · $14,2 M». Sin placas ni PII." }
 
     AprovisionamientoResumen:
       type: object
@@ -2156,3 +3159,674 @@ components:
       properties:
         apiKey: { type: string, nullable: true, minLength: 16, maxLength: 256, description: "Nunca se devuelve ni se registra." }
         webhookSecret: { type: string, nullable: true, minLength: 16, maxLength: 256, description: "Nunca se devuelve ni se registra." }
+
+    # ------------------------------------------------------------------ 1.4.0 (ajustes de flota)
+    TrabajoCarga:
+      type: object
+      required: [id, liquidacionId, estado, procesadas, total, mensajeAmigable]
+      properties:
+        id: { type: string, format: uuid }
+        liquidacionId: { type: string, format: uuid }
+        estado:
+          type: string
+          enum: [PENDIENTE, PROCESANDO, LISTA, ERROR]
+          x-flit-etiquetas:
+            PENDIENTE: En cola
+            PROCESANDO: Cargando placas
+            LISTA: Carga terminada
+            ERROR: Error en la carga
+        procesadas: { type: integer, description: "Placas guardadas hasta ahora (avanza de a 1000)." }
+        total: { type: integer }
+        codigoError: { type: string, nullable: true, description: "Código de x-flit-literales.errores." }
+        mensajeAmigable: { type: string, nullable: true, description: "Literal en español del código; null si no hay error." }
+        reintentable: { type: boolean, description: "true si está en ERROR y el archivo sigue en el almacén." }
+
+    Disparo:
+      type: string
+      enum: [CARGA, EXPRESS, REPROCESO, LIQUIDAR_AHORA]
+      x-flit-etiquetas:
+        CARGA: Carga
+        EXPRESS: Express
+        REPROCESO: Reproceso
+        LIQUIDAR_AHORA: Liquidar ahora
+
+    CapaFallo:
+      type: string
+      nullable: true
+      enum: [RUNT, IMPUESTO]
+      description: Capa del fallo (C3). El parcial es éxito con aviso, no fallo (null).
+      x-flit-etiquetas:
+        RUNT: RUNT
+        IMPUESTO: Impuestos
+
+    MarcaEjecucion:
+      type: string
+      enum: [EXITOSA, FALLIDA, EN_CURSO, OMITIDA]
+      x-flit-etiquetas:
+        EXITOSA: Exitosa
+        FALLIDA: Fallida
+        EN_CURSO: En curso
+        OMITIDA: Omitida
+
+    OrigenCampoContacto:
+      type: string
+      nullable: true
+      enum: [RUNT, CONFIGURACION, NINGUNO]
+      x-flit-etiquetas:
+        RUNT: RUNT
+        CONFIGURACION: Configuración
+        NINGUNO: Ninguno
+
+    SenalVigencia:
+      type: object
+      required: [tipo, texto]
+      properties:
+        tipo:
+          type: string
+          enum: [VENCIDA, RECIBO_POR_VENCER, SIN_FECHA_LIMITE, DEUDA_CAMBIO, INDETERMINADA, COACTIVO_O_EMBARGO]
+          x-flit-etiquetas:
+            VENCIDA: Vencida
+            RECIBO_POR_VENCER: Recibo por vencer
+            SIN_FECHA_LIMITE: El portal no informa fecha límite
+            DEUDA_CAMBIO: La deuda cambió
+            INDETERMINADA: "Indeterminada: prescripción probable"
+            COACTIVO_O_EMBARGO: Deuda sin cuantificar — posible cobro coactivo, bloqueo o acuerdo de pago
+        texto: { type: string, description: "Literal de la señal (x-flit-etiquetas o x-flit-literales.pantalla)." }
+        dias: { type: integer, nullable: true, description: "En RECIBO_POR_VENCER, días hasta la fecha límite." }
+
+    VigenciaEjecucion:
+      type: object
+      required: [periodo, avaluo, impuesto, sancion, intereses, descuentos, otrosCargos, total, fechaLimite, referencia, noLiquidable, senales]
+      description: Montos null = «Sin dato» del portal (nunca 0).
+      properties:
+        periodo: { type: integer }
+        avaluo: { type: number, nullable: true }
+        impuesto: { type: number, nullable: true }
+        sancion: { type: number, nullable: true }
+        intereses: { type: number, nullable: true }
+        descuentos: { type: number, nullable: true, description: "Descuento informado por el portal (suma del día)." }
+        otrosCargos:
+          type: array
+          items: { type: object, required: [concepto, valor], properties: { concepto: { type: string }, valor: { type: number, nullable: true } } }
+        total: { type: number, nullable: true }
+        fechaLimite: { type: string, format: date, nullable: true, description: "dueDate: fecha límite del recibo." }
+        referencia: { type: string, nullable: true }
+        noLiquidable: { type: boolean }
+        senales: { type: array, items: { $ref: "#/components/schemas/SenalVigencia" } }
+
+    ReciboEjecucion:
+      type: object
+      required: [id, tipo, periodos, estado]
+      properties:
+        id: { type: string, format: uuid }
+        tipo: { type: string, enum: [RECIBO, PAZ_Y_SALVO] }
+        periodos: { type: array, items: { type: integer } }
+        estado: { type: string, description: "Estado de descarga del recibo." }
+        descarga: { type: string, nullable: true, description: "Ruta relativa de descarga en la API, si está disponible." }
+
+    Ejecucion:
+      type: object
+      required: [numero, itemId, liquidacion, disparo, iniciadoEn, terminadoEn, estado, marca, resultado, capa, errorCodigo, errorClase, mensajeAmigable, departamento, total, vigencias, recibos, ultimoPago, contacto, tieneRunt, iniciadoPor, senales]
+      properties:
+        ejecucionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Id estable de la ejecución (fila del intento): sirve de enlace desde reportes y del drill-down. Null solo en ítems anteriores a 1.4.0 sin intento registrado."
+        numero: { type: integer, description: "Número de intento del ítem." }
+        itemId: { type: string, format: uuid }
+        liquidacion:
+          type: object
+          required: [id, tipo, nombreArchivo]
+          properties:
+            id: { type: string, format: uuid }
+            tipo: { $ref: "#/components/schemas/TipoLiquidacion" }
+            nombreArchivo: { type: string, nullable: true }
+        disparo: { $ref: "#/components/schemas/Disparo" }
+        iniciadoEn: { type: string, format: date-time }
+        terminadoEn: { type: string, format: date-time, nullable: true }
+        estado: { $ref: "#/components/schemas/EstadoItem" }
+        marca: { $ref: "#/components/schemas/MarcaEjecucion" }
+        resultado: { $ref: "#/components/schemas/ResultadoStatus" }
+        resultadoMotivo: { $ref: "#/components/schemas/MotivoSinObligacion" }
+        parcial: { type: boolean }
+        capa: { $ref: "#/components/schemas/CapaFallo" }
+        errorCodigo: { type: string, nullable: true }
+        errorClase: { $ref: "#/components/schemas/ClaseError" }
+        mensajeAmigable: { type: string, nullable: true }
+        departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
+        secretaria: { $ref: "#/components/schemas/Secretaria" }
+        total: { type: number, nullable: true }
+        vigencias: { type: array, items: { $ref: "#/components/schemas/VigenciaEjecucion" } }
+        recibos: { type: array, items: { $ref: "#/components/schemas/ReciboEjecucion" } }
+        pazYSalvo: { type: object, nullable: true, properties: { archivoId: { type: string } } }
+        ultimoPago:
+          type: object
+          nullable: true
+          description: lastPayment del portal (solo Antioquia, Norte de Santander y Valle).
+          properties:
+            vigencia: { type: integer }
+            fecha: { type: string, format: date }
+            monto: { type: number }
+        contacto:
+          type: object
+          required: [origenDireccion, origenCorreo, origenTelefono, nombre]
+          description: Solo orígenes y nombre del contacto aplicado; nunca los valores.
+          properties:
+            origenDireccion: { $ref: "#/components/schemas/OrigenCampoContacto" }
+            origenCorreo: { $ref: "#/components/schemas/OrigenCampoContacto" }
+            origenTelefono: { $ref: "#/components/schemas/OrigenCampoContacto" }
+            nombre: { type: string, nullable: true }
+        tieneRunt: { type: boolean }
+        iniciadoPor: { type: string, nullable: true, description: "Nombre de quien la disparó." }
+        senales:
+          type: object
+          required: [cambioPropietario]
+          properties:
+            cambioPropietario: { type: boolean, description: "Sin datos del propietario (B11)." }
+
+    MotivoSinObligacion:
+      type: string
+      nullable: true
+      enum: [excluido, cancelado_o_trasladado]
+      x-flit-etiquetas:
+        excluido: Excluido del impuesto en este departamento
+        cancelado_o_trasladado: Matrícula cancelada o trasladada
+
+    PaginaEjecucionesPlaca:
+      type: object
+      required: [placa, resumen, items, total, page, pageSize]
+      properties:
+        placa: { type: string }
+        resumen:
+          type: object
+          required: [departamento, ultimaEjecucion, vigenciasVencidas, recibosPorVencer, deudaSinCuantificar, cambioPropietario, puedeVerificarPago]
+          properties:
+            departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
+            ultimaEjecucion: { type: string, format: date-time, nullable: true }
+            vigenciasVencidas: { type: integer }
+            recibosPorVencer:
+              type: array
+              items: { type: object, required: [periodo, dias], properties: { periodo: { type: integer }, dias: { type: integer } } }
+            deudaSinCuantificar: { type: boolean }
+            cambioPropietario: { type: boolean }
+            puedeVerificarPago: { type: boolean, description: "true si la última ejecución quedó con deuda: el botón dice «Verificar pago»." }
+        items: { type: array, items: { $ref: "#/components/schemas/Ejecucion" } }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+
+    PlacaFlota:
+      type: object
+      required: [placa, origenes, ultimaEjecucion, estado, capa, errorCodigo, errorClase, mensajeAmigable, total, ejecuciones, departamento, liquidacionId, itemId, senalesActivas]
+      properties:
+        placa: { type: string }
+        origenes: { type: array, items: { type: string, enum: [EXPRESS, LOTE] } }
+        ultimaEjecucion: { type: string, format: date-time, nullable: true }
+        estado: { $ref: "#/components/schemas/EstadoItem" }
+        marca: { $ref: "#/components/schemas/MarcaEjecucion" }
+        resultado: { $ref: "#/components/schemas/ResultadoStatus" }
+        capa: { $ref: "#/components/schemas/CapaFallo" }
+        errorCodigo: { type: string, nullable: true }
+        errorClase: { $ref: "#/components/schemas/ClaseError" }
+        mensajeAmigable: { type: string, nullable: true }
+        total: { type: number, nullable: true }
+        ejecuciones: { type: integer }
+        departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
+        liquidacionId: { type: string, format: uuid, nullable: true }
+        itemId: { type: string, format: uuid, nullable: true }
+        ejecucionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Id estable de la última ejecución (intento abierto); el mismo `ejecucionId` de PaginaEjecucionesPlaca.items. Null solo en ítems anteriores a 1.4.0 sin intento registrado."
+        senalesActivas: { type: boolean }
+
+    PaginaPlacasFlota:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/PlacaFlota" } }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+
+    LiquidacionIniciada:
+      type: object
+      required: [liquidacionId, itemId, placa]
+      properties:
+        liquidacionId: { type: string, format: uuid }
+        itemId: { type: string, format: uuid }
+        placa: { type: string }
+
+    ResultadoReproceso:
+      type: object
+      required: [aceptadas, rechazadas]
+      properties:
+        aceptadas: { type: integer }
+        rechazadas:
+          type: array
+          items:
+            type: object
+            required: [placa, motivo]
+            properties:
+              placa: { type: string }
+              motivo:
+                type: string
+                enum: [EN_CURSO, PLACA_NO_ENCONTRADA, PLACA_INVALIDA]
+                x-flit-etiquetas:
+                  EN_CURSO: La placa tiene una liquidación en curso.
+                  PLACA_NO_ENCONTRADA: La placa no es de tu compañía.
+                  PLACA_INVALIDA: La placa no es válida.
+
+    RuntCompleto:
+      type: object
+      required: [disponible, consultadoEn, secciones]
+      properties:
+        disponible: { type: boolean }
+        motivo: { type: string, nullable: true, enum: [cuerpo_no_disponible, sin_consulta, null] }
+        consultadoEn: { type: string, format: date-time, nullable: true }
+        secciones:
+          type: object
+          nullable: true
+          description: JSON del RUNT por secciones; sin descarga ni exportación (D14).
+          properties:
+            informacionGeneral: { type: object, nullable: true }
+            datosTecnicos: { type: object, nullable: true }
+            soat: { type: array, items: { type: object } }
+            rtm: { type: array, items: { type: object } }
+            propietarios: { type: array, items: { type: object } }
+            gravamenes: { type: array, items: { type: object } }
+            limitaciones: { type: array, items: { type: object } }
+
+    ContactoLiquidacion:
+      type: object
+      required: [id, nombre, aplicaTodos, departamentos, direccion, municipioCodigo, correo, telefono, actualizadoEn]
+      properties:
+        id: { type: string, format: uuid }
+        nombre: { type: string, maxLength: 80 }
+        aplicaTodos: { type: boolean, description: "Contacto general: aplica a los departamentos sin contacto propio." }
+        departamentos: { type: array, items: { type: string, pattern: "^[0-9]{2}$" } }
+        direccion: { type: string, nullable: true }
+        municipioCodigo: { type: string, nullable: true, pattern: "^[0-9]{5}$" }
+        correo: { type: string, nullable: true, format: email }
+        telefono: { type: string, nullable: true }
+        actualizadoEn: { type: string, format: date-time }
+        actualizadoPor: { type: string, nullable: true }
+
+    ContactoLiquidacionEntrada:
+      type: object
+      additionalProperties: false
+      required: [nombre, aplicaTodos, departamentos]
+      properties:
+        nombre: { type: string, minLength: 1, maxLength: 80 }
+        aplicaTodos: { type: boolean }
+        departamentos: { type: array, maxItems: 40, items: { type: string, pattern: "^[0-9]{2}$" } }
+        direccion: { type: string, nullable: true, maxLength: 200 }
+        municipioCodigo: { type: string, nullable: true, pattern: "^[0-9]{5}$" }
+        correo: { type: string, nullable: true, format: email, maxLength: 254 }
+        telefono: { type: string, nullable: true, maxLength: 20 }
+
+    CoberturaContactos:
+      type: object
+      required: [habilitados, conContacto, usanGeneral, sinConfiguracion, departamentos]
+      properties:
+        habilitados: { type: integer }
+        conContacto: { type: integer }
+        usanGeneral: { type: integer }
+        sinConfiguracion: { type: integer }
+        departamentos:
+          type: array
+          items:
+            type: object
+            required: [departamento, contacto, fuente]
+            properties:
+              departamento: { $ref: "#/components/schemas/Departamento" }
+              contacto: { type: object, nullable: true, allOf: [{ $ref: "#/components/schemas/Referencia" }] }
+              fuente: { type: string, enum: [PROPIO, GENERAL, SIN_CONFIGURACION] }
+
+    TipoAlerta:
+      type: string
+      enum: [ERROR_RECIENTE, REPROCESO_DETENIDO, RECIBO_POR_VENCER]
+      x-flit-etiquetas:
+        ERROR_RECIENTE: Errores recientes
+        REPROCESO_DETENIDO: Reproceso detenido
+        RECIBO_POR_VENCER: Recibos por vencer
+
+    PaginaAlertas:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [tipo, codigo, texto, conteo, placas]
+            properties:
+              tipo: { $ref: "#/components/schemas/TipoAlerta" }
+              codigo: { type: string, nullable: true }
+              texto: { type: string }
+              conteo: { type: integer }
+              monto: { type: number, nullable: true }
+              departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
+              diasMinimos: { type: integer, nullable: true }
+              placas: { type: array, maxItems: 5000, items: { type: string } }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+
+    EstadoObligacion:
+      type: string
+      enum: [ABIERTA, PAGADA, SIN_OBLIGACION, INDETERMINADA, NO_LIQUIDABLE]
+      x-flit-etiquetas:
+        ABIERTA: Pendiente
+        PAGADA: Pagada
+        SIN_OBLIGACION: Sin obligación
+        INDETERMINADA: Indeterminada
+        NO_LIQUIDABLE: Deuda sin cuantificar
+
+    SituacionObligacion:
+      type: string
+      nullable: true
+      enum: [VENCIDA, POR_VENCER, CON_RECIBO_VIGENTE, SIN_FECHA_LIMITE]
+      x-flit-etiquetas:
+        VENCIDA: Vencida
+        POR_VENCER: Recibo por vencer
+        CON_RECIBO_VIGENTE: Con recibo vigente
+        SIN_FECHA_LIMITE: Sin fecha límite del portal
+
+    FuentePago:
+      type: string
+      nullable: true
+      enum: [INFERIDO, PORTAL, MANUAL, IMPORTACION]
+      x-flit-etiquetas:
+        INFERIDO: Inferido
+        PORTAL: Informado por el portal
+        MANUAL: Registrado a mano
+        IMPORTACION: Registrado a mano
+
+    EnergiaVehiculo:
+      type: string
+      enum: [COMBUSTION, HIBRIDO, ELECTRICO, OTRO]
+      x-flit-etiquetas:
+        COMBUSTION: Combustión
+        HIBRIDO: Híbrido
+        ELECTRICO: Eléctrico
+        OTRO: Otro
+
+    MezclaFuentes:
+      type: object
+      required: [porcentajeInformadoORegistrado, porcentajeInferido, vigenciasSinDato]
+      properties:
+        porcentajeInformadoORegistrado: { type: number }
+        porcentajeInferido: { type: number }
+        vigenciasSinDato: { type: integer }
+
+    KpiGerencial:
+      type: object
+      required: [codigo, valor, mezcla]
+      properties:
+        codigo:
+          type: string
+          enum: [EJECUCION_PRESUPUESTAL, DESVIACION, DESCUENTO_INFORMADO, SOBRECOSTO_MORA, COBERTURA_FLOTA, RIESGO_INMINENTE, COSTO_PROMEDIO_VEHICULO]
+          x-flit-etiquetas:
+            EJECUCION_PRESUPUESTAL: Ejecución presupuestal
+            DESVIACION: Desviación liquidado vs pagado
+            DESCUENTO_INFORMADO: Descuento informado por el portal
+            SOBRECOSTO_MORA: Sobrecosto por mora
+            COBERTURA_FLOTA: Cobertura de flota
+            RIESGO_INMINENTE: Recibos por vencer
+            COSTO_PROMEDIO_VEHICULO: Costo tributario promedio por vehículo
+        valor: { type: number, nullable: true }
+        unidad: { type: string, enum: [PESOS, PORCENTAJE] }
+        mezcla: { $ref: "#/components/schemas/MezclaFuentes" }
+
+    KpisGerenciales:
+      type: object
+      required: [anio, alcance, sinPresupuesto, kpis, cascada, serieMensual]
+      properties:
+        anio: { type: integer }
+        alcance: { type: object, required: [global], properties: { global: { type: boolean }, empresa: { $ref: "#/components/schemas/Referencia" } } }
+        sinPresupuesto: { type: boolean }
+        kpis: { type: array, items: { $ref: "#/components/schemas/KpiGerencial" } }
+        cascada:
+          type: object
+          required: [presupuesto, liquidado, descuentoInformado, pagado, pendiente]
+          properties:
+            presupuesto: { type: number, nullable: true }
+            liquidado: { type: number }
+            descuentoInformado: { type: number }
+            pagado: { type: number }
+            pendiente: { type: number }
+        serieMensual:
+          type: array
+          items:
+            type: object
+            required: [mes, liquidado, pagado, pagadoInferido]
+            properties:
+              mes: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" }
+              liquidado: { type: number }
+              pagado: { type: number }
+              pagadoInferido: { type: number }
+
+    DescuentosGerenciales:
+      type: object
+      required: [anio, ventanaDias, porDepartamento, recibosPorVencer]
+      properties:
+        anio: { type: integer }
+        ventanaDias: { type: integer }
+        porDepartamento:
+          type: array
+          items:
+            type: object
+            required: [departamento, descuentoInformado, vigenciasSinDato, sinFechaLimite, sinDatoDescuento, recibosPorVencer, montoPorVencer]
+            properties:
+              departamento: { $ref: "#/components/schemas/Departamento" }
+              descuentoInformado: { type: number }
+              vigenciasSinDato: { type: integer }
+              sinFechaLimite: { type: boolean }
+              sinDatoDescuento: { type: boolean }
+              recibosPorVencer: { type: integer, description: "Placas con recibo por vencer." }
+              montoPorVencer: { type: number }
+        recibosPorVencer:
+          type: array
+          items:
+            type: object
+            required: [empresa, placa, vigencia, departamento, fechaLimite, dias, total]
+            properties:
+              empresa: { $ref: "#/components/schemas/Referencia" }
+              placa: { type: string }
+              vigencia: { type: integer }
+              departamento: { $ref: "#/components/schemas/Departamento" }
+              fechaLimite: { type: string, format: date }
+              dias: { type: integer }
+              total: { type: number, nullable: true }
+
+    ComposicionFlota:
+      type: object
+      required: [atributosDisponibles, totalPlacas, porDepartamento, porServicio, porEnergia, porAntiguedad, avaluoPromedio]
+      properties:
+        atributosDisponibles: { type: boolean, description: "false si la proyección del RUNT no está habilitada en el ambiente (G-12)." }
+        totalPlacas: { type: integer }
+        porDepartamento: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" } }
+        porServicio: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" } }
+        porEnergia: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" } }
+        porAntiguedad: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" } }
+        avaluoPromedio: { type: number, nullable: true }
+
+    GrupoComposicion:
+      type: object
+      required: [clave, etiqueta, placas, total]
+      properties:
+        clave: { type: string, description: "EXENTO_SIN_OBLIGACION agrupa sin_obligacion y NO_APLICA." }
+        etiqueta: { type: string }
+        placas: { type: integer }
+        total: { type: number, nullable: true }
+
+    ObligacionAuditoria:
+      type: object
+      required: [id, empresa, placa, vigencia, departamento, estado, situacion, totalInicial, totalUltimo, descuentoInformado, valorPagado, fuentePago, fechaPago, reglaCierre, aperturaEn, cierreEn, aperturaItemId, cierreItemId]
+      properties:
+        id: { type: string, format: uuid }
+        empresa: { $ref: "#/components/schemas/Referencia" }
+        placa: { type: string }
+        vigencia: { type: integer }
+        departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
+        estado: { $ref: "#/components/schemas/EstadoObligacion" }
+        situacion: { $ref: "#/components/schemas/SituacionObligacion" }
+        totalInicial: { type: number, nullable: true }
+        totalUltimo: { type: number, nullable: true }
+        descuentoInformado: { type: number, nullable: true }
+        valorPagado: { type: number, nullable: true }
+        fuentePago: { $ref: "#/components/schemas/FuentePago" }
+        fechaPago: { type: string, format: date, nullable: true }
+        fechaPagoDesde: { type: string, format: date, nullable: true, description: "Inferido: inicio del intervalo (t0)." }
+        reglaCierre:
+          type: string
+          nullable: true
+          enum: [PAZ_Y_SALVO, DESAPARECE_CON_DEUDA, SIN_OBLIGACION, PRESCRIPCION_PROBABLE, TRASLADO, PAGO_MANUAL, PAGO_PORTAL]
+        aperturaEn: { type: string, format: date-time }
+        cierreEn: { type: string, format: date-time, nullable: true }
+        aperturaItemId: { type: string, format: uuid }
+        cierreItemId: { type: string, format: uuid, nullable: true }
+
+    PaginaAuditoriaGerencial:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ObligacionAuditoria" } }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+
+    PresupuestoAnual:
+      type: object
+      required: [anio, monto, actualizadoPor, actualizadoEn]
+      properties:
+        anio: { type: integer }
+        monto: { type: number, nullable: true }
+        actualizadoPor: { type: string, nullable: true }
+        actualizadoEn: { type: string, format: date-time, nullable: true }
+
+    PagoEntrada:
+      type: object
+      additionalProperties: false
+      required: [fecha, monto]
+      properties:
+        fecha: { type: string, format: date }
+        monto: { type: number, minimum: 0 }
+        referencia: { type: string, nullable: true, maxLength: 80 }
+
+    PagoObligacion:
+      type: object
+      required: [id, obligacionId, fecha, monto, origen, anulaId, registradoEn]
+      properties:
+        id: { type: string, format: uuid }
+        obligacionId: { type: string, format: uuid }
+        fecha: { type: string, format: date }
+        monto: { type: number }
+        referencia: { type: string, nullable: true }
+        origen: { type: string, enum: [PORTAL, MANUAL, IMPORTACION, ANULACION] }
+        anulaId: { type: string, format: uuid, nullable: true }
+        registradoPor: { type: string, nullable: true }
+        registradoEn: { type: string, format: date-time }
+
+    AnalisisImportacionPagos:
+      type: object
+      required: [validas, rechazadas, registradas]
+      properties:
+        validas:
+          type: array
+          items:
+            type: object
+            required: [fila, placa, vigencia, fecha, monto]
+            properties:
+              fila: { type: integer }
+              placa: { type: string }
+              vigencia: { type: integer }
+              fecha: { type: string, format: date }
+              monto: { type: number }
+              referencia: { type: string, nullable: true }
+        rechazadas:
+          type: array
+          items:
+            type: object
+            required: [fila, motivo]
+            properties:
+              fila: { type: integer }
+              placa: { type: string, nullable: true }
+              motivo:
+                type: string
+                enum: [PLACA_INEXISTENTE, VIGENCIA_SIN_OBLIGACION, FECHA_INVALIDA, MONTO_INVALIDO, FILA_INCOMPLETA]
+                x-flit-etiquetas:
+                  PLACA_INEXISTENTE: La placa no es de tu compañía.
+                  VIGENCIA_SIN_OBLIGACION: La placa no tiene esa vigencia en el libro.
+                  FECHA_INVALIDA: La fecha no es válida.
+                  MONTO_INVALIDO: El monto no es válido.
+                  FILA_INCOMPLETA: Faltan datos en la fila.
+        registradas: { type: integer, description: "0 en la vista previa." }
+
+    ProyeccionAnual:
+      type: object
+      required: [anio, rotulo, escenarios, vehiculosAcantilado]
+      properties:
+        anio: { type: integer }
+        rotulo: { type: string, example: "Estimación, no es una liquidación" }
+        escenarios:
+          type: array
+          items:
+            type: object
+            required: [escenario, total, placas]
+            properties:
+              escenario: { type: string, enum: [OPTIMISTA, BASE, CONSERVADOR] }
+              total: { type: number }
+              placas: { type: integer }
+        vehiculosAcantilado:
+          type: array
+          items:
+            type: object
+            required: [placa, avaluoProyectado, rangoAnterior, rangoNuevo]
+            properties:
+              placa: { type: string }
+              avaluoProyectado: { type: number }
+              rangoAnterior: { type: string }
+              rangoNuevo: { type: string }
+
+    TarifaVigencia:
+      type: object
+      required: [avaluoDesde, avaluoHasta, tarifaMilaje, fuente]
+      properties:
+        avaluoDesde: { type: number, minimum: 0 }
+        avaluoHasta: { type: number, nullable: true }
+        tarifaMilaje: { type: number, minimum: 0, description: "Tarifa por mil del avalúo." }
+        fuente: { type: string, minLength: 1, maxLength: 200 }
+
+    BeneficioVigencia:
+      type: object
+      required: [codigo, descripcion, porcentaje, fuente]
+      properties:
+        codigo: { type: string, maxLength: 40 }
+        descripcion: { type: string, maxLength: 200 }
+        porcentaje: { type: number, minimum: 0, maximum: 100 }
+        fuente: { type: string, minLength: 1, maxLength: 200 }
+
+    CatalogoTarifasEntrada:
+      type: object
+      additionalProperties: false
+      required: [tarifas, beneficios, ipc, depreciacion]
+      properties:
+        tarifas: { type: array, items: { $ref: "#/components/schemas/TarifaVigencia" } }
+        beneficios: { type: array, items: { $ref: "#/components/schemas/BeneficioVigencia" } }
+        ipc: { type: object, required: [optimista, base, conservador], properties: { optimista: { type: number }, base: { type: number }, conservador: { type: number } } }
+        depreciacion: { type: number, description: "Depreciación anual del avalúo (fracción, p. ej. 0.08)." }
+
+    CatalogoTarifas:
+      allOf:
+        - $ref: "#/components/schemas/CatalogoTarifasEntrada"
+        - type: object
+          required: [anio, validado]
+          properties:
+            anio: { type: integer }
+            validado: { type: boolean }
+            validadoPor: { type: string, nullable: true }
+            validadoEn: { type: string, format: date-time, nullable: true }

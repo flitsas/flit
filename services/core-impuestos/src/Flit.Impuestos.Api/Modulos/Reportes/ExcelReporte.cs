@@ -44,7 +44,7 @@ internal sealed record ArchivoReporte(DefinicionReporte Definicion, RangoDias Ra
         switch (valor.ValueKind)
         {
             case JsonValueKind.Undefined or JsonValueKind.Null:
-                return new(clave == "totalAPagar" ? CatalogoReportes.MontoSinDato : string.Empty);
+                return new(clave == "totalAPagar" || CatalogoReportes.MontosFlota.Contains(clave) ? CatalogoReportes.MontoSinDato : string.Empty);
             case JsonValueKind.Number:
                 var numero = valor.GetDecimal();
                 return new(numero.ToString(CultureInfo.InvariantCulture), numero);

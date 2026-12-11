@@ -69,6 +69,8 @@ public static class Program
         // M08: configuración contractual/operativa, réplica de organismos (gRPC de catálogos de core-api) y caché de /fuentes.
         builder.Services.AddCatalogosImpuestos(builder.Configuration);
         builder.Services.AddConfiguracionImpuestos();
+        builder.Services.AddScoped<Modulos.Contactos.ServicioContactos>();
+        builder.Services.AddScoped<Modulos.Libro.ServicioPagos>();
         builder.Services.AddSuscripcionImpuestos(builder.Configuration);
         // M07: aprovisionamiento (D-CRED-DIAG, D-ALTA-REINTENTOS, D-DESACT): consumidor de impuestos.plataforma, rondas y rpc de
         // Identidad con el token de svc-impuestos.
@@ -90,15 +92,32 @@ public static class Program
         builder.Services.AddAvisosYConciliacion(builder.Configuration);
         // M11: recibos PDF (cola impuestos.recibos con reintentos 1/5/30 min y file-manager categoría impuestos, fail-closed).
         Modulos.Recibos.RecibosEndpoints.AddRecibosImpuestos(builder.Services, builder.Configuration);
-        builder.Services.AddFlitGrpcServer();
+        builder.Services.AddFlitGrpcServer()
+            .RequireServiceToken<Grpc.ImpuestosGrpcService>(Grpc.ImpuestosGrpcService.Scope, ServicioSettings.Codigo);
         builder.Services.AddFlitOutbox<ImpuestosDb>(builder.Configuration);
         builder.Services.AddExceptionHandler<ManejadorReglas>();
         builder.Services.AddProblemDetails();
         AddTokensDeServicio(builder.Services, builder.Configuration);
         builder.Services.AddHttpClient(RegistroManifiesto.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(20));
         if (builder.Configuration.GetValue(RegistroManifiesto.RegistrarKey, true))
+        {
             builder.Services.AddHostedService<RegistroManifiesto>();
-            builder.Services.AddHostedService<Modulos.Backoffice.ProcesadorCargaMasiva>();
+        }
+
+        builder.Services.AddHostedService<Modulos.Backoffice.ProcesadorCargaMasiva>();
+        builder.Services.AddScoped<Modulos.Contactos.MigradorContactosRespaldo>();
+        builder.Services.AddHostedService<Modulos.Contactos.ArranqueMigradorContactos>();
+        builder.Services.AddScoped<Modulos.Libro.BackfillLibroMayor>();
+        builder.Services.AddScoped<Modulos.Alertas.AvisosRecibosPorVencer>();
+        builder.Services.AddScoped<Modulos.Alertas.ReliquidacionProgramada>();
+        if (builder.Configuration.GetValue(Modulos.Alertas.TrabajadorAvisosFlota.ActivoKey, true))
+        {
+            builder.Services.AddHostedService<Modulos.Alertas.TrabajadorAvisosFlota>();
+        }
+        if (builder.Configuration.GetValue(Modulos.Libro.BackfillLibroMayor.AlArrancarKey, true))
+        {
+            builder.Services.AddHostedService<Modulos.Libro.ArranqueBackfillLibro>();
+        }
 
         // h2c necesita un endpoint solo HTTP/2: se vuelven a declarar las URLs del REST (Kestrel ignora ASPNETCORE_URLS
         // cuando se declaran endpoints por código) y se suma el del gRPC.
@@ -143,6 +162,7 @@ public static class Program
         Modulos.Credenciales.CredencialesBackofficeEndpoints.Map(api);
         Modulos.Aprovisionamiento.AprovisionamientoBackofficeEndpoints.Map(api);
         Modulos.Configuracion.ConfiguracionEndpoints.Map(api);
+        Modulos.Contactos.ContactosEndpoints.Map(api);
         Modulos.Configuracion.ConfiguracionContractualBackofficeEndpoints.Map(api);
         Modulos.Catalogos.FuentesEndpoints.Map(api);
         Modulos.Usuarios.UsuariosEndpoints.Map(api);
@@ -162,6 +182,7 @@ public static class Program
         // gRPC solo en su puerto: los servicios gRPC del dominio se mapean aquí con .RequireHost(grpcHost).
         var grpcHost = $"*:{grpcPort}";
         app.MapFlitGrpcPlatform(app.Environment, grpcHost);
+        app.MapGrpcService<Grpc.ImpuestosGrpcService>().RequireHost(grpcHost);
         return app;
     }
 

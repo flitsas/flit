@@ -56,7 +56,9 @@ public sealed class LecturaEntreEmpresas(ImpuestosDb db)
     public IQueryable<LiquidacionPeriodo> PeriodosDe(IReadOnlyCollection<Guid> empresas)
     {
         var ids = Lista(empresas);
-        return db.Set<LiquidacionPeriodo>().IgnoreQueryFilters().AsNoTracking().Where(p => ids.Contains(p.TenantId));
+        // C.0: solo las vigencias del intento en curso de cada ítem.
+        return db.Set<LiquidacionPeriodo>().IgnoreQueryFilters().AsNoTracking().Where(p => ids.Contains(p.TenantId)
+            && db.Set<LiquidacionItem>().IgnoreQueryFilters().Any(i => i.Id == p.ItemId && i.NumeroIntento == p.IntentoNumero));
     }
 
     /// <summary>El contexto de la petición (para las tablas globales, como la caché de <c>/fuentes</c>).</summary>

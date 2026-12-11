@@ -40,6 +40,12 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
     /// <summary>De dónde salió el teléfono enviado: RUNT o RESPALDO.</summary>
     public string? OrigenTelefono { get; set; }
 
+    /// <summary>Contacto de liquidación aplicado en el intento en curso (D3); sin FK, como en el intento.</summary>
+    public Guid? ContactoId { get; set; }
+
+    /// <summary>Nombre del contacto aplicado, tal como estaba al aplicarlo.</summary>
+    public string? ContactoNombre { get; set; }
+
     public string? ErrorCodigo { get; set; }
 
     public ClaseError? ErrorClase { get; set; }
@@ -109,6 +115,9 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
 
     public DateTimeOffset ActualizadoEn { get; set; }
 
+    /// <summary>Alta del ítem (HU #14959, C.0); null en filas anteriores a M2 que el backfill no pudo fechar.</summary>
+    public DateTimeOffset? CreadoEn { get; set; }
+
     /// <summary>Token de concurrencia (columna de sistema <c>xmin</c>).</summary>
     public uint Version { get; set; }
 }
@@ -131,6 +140,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         });
         builder.HasKey(x => x.Id).HasName("pk_liquidacion_items");
         builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.HasIndex(x => new { x.LiquidacionId, x.Fila }).IsUnique().HasDatabaseName("ux_items_liquidacion_fila");
         builder.HasOne<Liquidacion>().WithMany().HasForeignKey(x => x.LiquidacionId)
             .HasConstraintName("fk_liquidacion_items_liquidaciones").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LiquidacionItem>().WithMany().HasForeignKey(x => x.RelanzadoDesde)
@@ -149,6 +159,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.Property(x => x.OrigenDireccion).HasMaxLength(16);
         builder.Property(x => x.OrigenCorreo).HasMaxLength(16);
         builder.Property(x => x.OrigenTelefono).HasMaxLength(16);
+        builder.Property(x => x.ContactoNombre).HasMaxLength(ContactoLiquidacion.LargoNombre);
         builder.HasIndex(x => x.PlacaCompaniaId).HasDatabaseName("ix_items_placa_compania");
         builder.Property(x => x.ErrorCodigo).HasMaxLength(48);
         builder.Property(x => x.ErrorClase).HasConversion(CodigosDeEnum.Convertidor<ClaseError>()).HasMaxLength(16);
@@ -169,7 +180,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.Property(x => x.IntentosReenvio).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.AttemptApiMax).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.ConsultaStatus).HasMaxLength(12);
-        builder.Property(x => x.ResultadoStatus).HasMaxLength(12);
+        builder.Property(x => x.ResultadoStatus).HasMaxLength(16).HasComment("result.status: con_deuda, paz_y_salvo, sin_obligacion (14) o error.");
         builder.Property(x => x.Parcial).HasDefaultValue(false).ValueGeneratedNever();
         builder.Property(x => x.TotalAPagar).HasPrecision(18, 2).HasComment("NULL no es 0 (F2-CF14).");
         builder.Property(x => x.ResultadoCifrado).HasComment("@pii:high Cuerpo completo del resultado, cifrado (impuestos.resultado.v1).");

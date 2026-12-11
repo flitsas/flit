@@ -1,3 +1,4 @@
+using Flit.Impuestos.Api.Infraestructura.Archivos;
 using Flit.Impuestos.Api.Modulos.Carga;
 using Flit.Impuestos.Api.Modulos.Configuracion;
 using Flit.Impuestos.Api.Modulos.Ejecucion;
@@ -30,6 +31,9 @@ public sealed partial class CrearLiquidacionMasiva(
     IServiceScopeFactory scopes, ServicioConfiguracion configuracion, ConsultaLiquidaciones consulta, IOptions<OpcionesEjecucion> opciones,
     TimeProvider reloj, ILogger<CrearLiquidacionMasiva> log)
 {
+    /// <summary>Tipo con que el archivo de la carga se guarda en el almacén (A3).</summary>
+    public const string TipoArchivoCarga = "carga-masiva";
+
     /// <summary>Largo de <c>liquidaciones.nombre_archivo</c>.</summary>
     public const int LargoNombreArchivo = 200;
 
@@ -77,7 +81,8 @@ public sealed partial class CrearLiquidacionMasiva(
                 RegistrarNombreCreador(lote, actorNombre);
                 db.Add(lote);
                 var items = await ServicioHistorialPlaca.MaterializarAsync(
-                    db, empresa, lote.Id, carga.Placas.Select(p => ((int?)p.Fila, p.Placa)).ToList(), manual: false, ahora, ct).ConfigureAwait(false);
+                    db, empresa, lote.Id, carga.Placas.Select(p => ((int?)p.Fila, p.Placa)).ToList(), manual: false, ahora, ct,
+                    Disparo.Carga, lote.CreadaPorNombre).ConfigureAwait(false);
                 ServicioHistorialPlaca.AplicarContadoresDeAlta(lote, items, ahora);
                 if (lote.CPendientes > 0)
                     await despachador.LiberarAsync(empresa, ct).ConfigureAwait(false);
@@ -121,12 +126,14 @@ public sealed partial class CrearLiquidacionMasiva(
             CreadaEn = ahora,
         };
         RegistrarNombreCreador(lote, actorNombre);
+        var guardado = await scope.ServiceProvider.GetRequiredService<IAlmacenArchivos>()
+            .GuardarAsync(empresa, TipoArchivoCarga, lote.NombreArchivo ?? "carga", "application/octet-stream", archivo.Contenido, ct).ConfigureAwait(false);
         var trabajo = new CargaMasivaTrabajo
         {
             TenantId = empresa,
             LiquidacionId = lote.Id,
             NombreArchivo = lote.NombreArchivo ?? string.Empty,
-            Contenido = archivo.Contenido,
+            ReferenciaArchivo = guardado.Referencia,
             Total = carga.Placas.Count,
             CreadaPor = actor,
             CreadaEn = ahora,
