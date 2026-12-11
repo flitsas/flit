@@ -5,8 +5,8 @@ package flit.impuestos.v1;
 option csharp_namespace = "Flit.Impuestos.Grpc.V1";
 
 // Impuestos (HU #14694, M05; ADR-0093, ADR-0070). Lo que otros servicios de la suite pueden pedirle a Impuestos por la red
-// interna. Hoy solo el resumen de una empresa (para el hub); la operación del producto va por su REST (/api/v1/impuestos/*)
-// con el token del usuario.
+// interna: el resumen de una empresa (para el hub) y los contactos de liquidación que lee y administra Diagnóstico (HU #14959
+// D4 y D8); la operación del producto va por su REST (/api/v1/impuestos/*) con el token del usuario.
 //
 // Autenticación: token de servicio con `aud=impuestos`; la empresa en la metadata `x-flit-tenant-id`. Se publica cuando
 // exista el primer consumidor y su scope en el contrato de plataforma (§3).
@@ -19,6 +19,89 @@ service ImpuestosService {
   // empresas que solo tienen Diagnóstico. Sin contacto: encontrado=false, nunca un error. Scope platform.impuestos.
   // PII en claro por la red interna (enmienda C3-bis de ADR-0075, Propuesto).
   rpc ResolverContactoLiquidacion(ResolverContactoLiquidacionRequest) returns (ContactoLiquidacion);
+
+  // Administración de los contactos de liquidación de la empresa de la metadata (HU #14959 D8, D8=a): la misma lógica y unicidad
+  // de /configuracion/contactos (D2). La usa el BFF de Diagnóstico con los permisos de configuración de Diagnóstico; funciona
+  // para empresas sin Impuestos aprovisionado. Scope platform.impuestos. PII en claro por la red interna (enmienda C3-bis de
+  // ADR-0075, Propuesto). Errores con google.rpc.ErrorInfo (domain flitsas.com, reason = código de la regla):
+  //   ALREADY_EXISTS    DEPARTAMENTO_YA_CONFIGURADO (metadata "departamentos": códigos separados por coma) o CONTACTO_GENERAL_EXISTE.
+  //   INVALID_ARGUMENT  VALOR_INVALIDO, CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, DEPARTAMENTO_NO_DISPONIBLE, CORREO_INVALIDO
+  //                     o TELEFONO_INVALIDO (metadata "campo" si la regla es de un campo).
+  //   NOT_FOUND         CONTACTO_NO_ENCONTRADO.
+  rpc ListarContactosLiquidacion(ListarContactosLiquidacionRequest) returns (ListarContactosLiquidacionResponse);
+  // contacto_id vacío crea; con contacto_id reemplaza ese contacto (nombre, datos y departamentos).
+  rpc GuardarContactoLiquidacion(GuardarContactoLiquidacionRequest) returns (ContactoLiquidacionAdministrado);
+  rpc EliminarContactoLiquidacion(EliminarContactoLiquidacionRequest) returns (EliminarContactoLiquidacionResponse);
+  // Departamentos habilitados con el contacto que los cubre: el propio, el general o ninguno.
+  rpc CoberturaContactosLiquidacion(CoberturaContactosLiquidacionRequest) returns (CoberturaContactosLiquidacionResponse);
+}
+
+message ListarContactosLiquidacionRequest {}
+
+message ListarContactosLiquidacionResponse {
+  // Primero el general («Todos los departamentos»), luego por nombre.
+  repeated ContactoLiquidacionAdministrado contactos = 1;
+}
+
+// Un contacto de liquidación con sus datos descifrados. Campos vacíos = el contacto no tiene ese dato.
+message ContactoLiquidacionAdministrado {
+  // uuid del contacto.
+  string id = 1;
+  string nombre = 2;
+  bool aplica_todos = 3;
+  // Códigos DANE de dos dígitos, ordenados; vacío si aplica_todos.
+  repeated string departamentos = 4;
+  string direccion = 5;
+  string municipio_codigo = 6;
+  string correo = 7;
+  string telefono = 8;
+  // ISO 8601 UTC.
+  string actualizado_en = 9;
+  string actualizado_por = 10;
+}
+
+message GuardarContactoLiquidacionRequest {
+  // uuid del contacto a reemplazar; vacío para crear.
+  string contacto_id = 1;
+  // 1 a 80 caracteres.
+  string nombre = 2;
+  bool aplica_todos = 3;
+  // Códigos DANE de los departamentos habilitados; al menos uno si aplica_todos=false.
+  repeated string departamentos = 4;
+  // Al menos uno de dirección, correo o teléfono. Vacío = sin ese dato.
+  string direccion = 5;
+  // Código DIVIPOLA de 5 dígitos del municipio de la dirección; vacío si no aplica.
+  string municipio_codigo = 6;
+  string correo = 7;
+  string telefono = 8;
+  // Quién guarda, para actualizado_por (hasta 200 caracteres). Vacío = sin actor.
+  string actor = 9;
+}
+
+message EliminarContactoLiquidacionRequest {
+  string contacto_id = 1;
+}
+
+message EliminarContactoLiquidacionResponse {}
+
+message CoberturaContactosLiquidacionRequest {}
+
+message CoberturaContactosLiquidacionResponse {
+  int32 habilitados = 1;
+  int32 con_contacto = 2;
+  int32 usan_general = 3;
+  int32 sin_configuracion = 4;
+  repeated CoberturaDepartamentoContacto departamentos = 5;
+}
+
+message CoberturaDepartamentoContacto {
+  string codigo = 1;
+  string nombre = 2;
+  // uuid y nombre del contacto que cubre el departamento; vacíos si fuente = SIN_CONFIGURACION.
+  string contacto_id = 3;
+  string contacto_nombre = 4;
+  // PROPIO, GENERAL o SIN_CONFIGURACION.
+  string fuente = 5;
 }
 
 message ResolverContactoLiquidacionRequest {

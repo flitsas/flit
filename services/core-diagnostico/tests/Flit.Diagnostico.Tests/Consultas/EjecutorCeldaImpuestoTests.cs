@@ -396,10 +396,11 @@ public sealed class EjecutorCeldaImpuestoTests
         reproceso.StatusCode.Should().Be(HttpStatusCode.Accepted, await reproceso.Content.ReadAsStringAsync(ct));
     }
 
-    // AC3 (F09-C5) — celda COMPLETADO: un segundo disparo del mismo lote no la reabre ni llama; otro lote de la misma compañía
-    // con la misma placa el mismo día reutiliza el dato con su fecha y hora, sin llamar.
+    // AC3 (F09-C5) — celda COMPLETADO: un segundo disparo del mismo lote no la reabre ni llama. Desde la HU #14959 (B8, D10.1) el
+    // impuesto ya no se reutiliza el mismo día: la de las 08:00 quedó con deuda, así que otro lote de la misma compañía con la misma
+    // placa a las 15:00 vuelve a consultar y su celda muestra esa consulta nueva (no una copia).
     [Fact]
-    public async Task Segundo_disparo_no_repite_una_celda_COMPLETADO_y_el_mismo_dia_se_reutiliza_sin_llamar()
+    public async Task Segundo_disparo_no_repite_una_celda_COMPLETADO_y_otro_lote_con_deuda_hoy_vuelve_a_consultar()
     {
         var ct = TestContext.Current.CancellationToken;
         var reloj = new RelojManual();
@@ -427,11 +428,11 @@ public sealed class EjecutorCeldaImpuestoTests
         var segundo = await SegundoLoteAsync(api, empresa, "TST001", ct);
         await MotorRunt.ProcesarTodoAsync(Motor.Bus(api), ct);
 
-        grpc.Llamadas.Should().ContainSingle("ni el segundo disparo ni el otro lote del mismo día llaman al servidor");
-        var copia = await MotorPersonas.CeldaAsync(api, empresa, segundo, "TST001", Fuente.ImpuestoDepartamental, ct);
-        (copia.Estado, copia.ReutilizadaDeId, copia.Payload, copia.DatoObtenidoEn)
-            .Should().Be((EstadoCelda.Completado, (Guid?)original.Id, original.Payload, original.DatoObtenidoEn));
-        (await MotorPersonas.IntentosAsync(empresa, copia.Id, ct)).Should().ContainSingle().Which.DesdeCache.Should().BeTrue();
+        grpc.Llamadas.Should().HaveCount(2, "el segundo disparo no llama; el otro lote, con la de hoy en deuda, sí");
+        var nueva = await MotorPersonas.CeldaAsync(api, empresa, segundo, "TST001", Fuente.ImpuestoDepartamental, ct);
+        (nueva.Estado, nueva.ReutilizadaDeId).Should().Be((EstadoCelda.Completado, (Guid?)null));
+        nueva.DatoObtenidoEn.Should().BeAfter(original.DatoObtenidoEn!.Value, "es la consulta de las 15:00");
+        (await MotorPersonas.IntentosAsync(empresa, nueva.Id, ct)).Should().ContainSingle().Which.DesdeCache.Should().BeFalse();
     }
 
     [Fact]

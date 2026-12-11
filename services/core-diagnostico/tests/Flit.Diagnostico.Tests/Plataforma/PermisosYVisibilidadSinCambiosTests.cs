@@ -65,6 +65,8 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/deuda/excel => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/deuda/pdf => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/dictamen => diagnostico.diagnosticos.ver",
+        // HU #14959 (B9): consultas de impuesto del vehículo y «Verificar pago».
+        "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/impuesto/consultas => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/impuesto/liquidaciones/{vigencia} => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/pdf => diagnostico.reportes.descargar",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/saneamiento => diagnostico.diagnosticos.ver",
@@ -94,6 +96,7 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/tramites => diagnostico.derivacion.crear",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/tramites/operaciones/{opId:guid}/reintentar-fallidas => diagnostico.derivacion.crear",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos => diagnostico.diagnosticos.crear",
+        "POST /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/impuesto/verificar-pago => diagnostico.consultas.reprocesar",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/reintentar => diagnostico.consultas.reprocesar",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/tramite => diagnostico.derivacion.crear",
         "POST /api/v1/diagnostico/express => diagnostico.diagnosticos.crear",

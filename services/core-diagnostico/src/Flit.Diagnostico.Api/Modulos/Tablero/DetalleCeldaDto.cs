@@ -75,7 +75,15 @@ public sealed record DetalleCeldaDto(
     /// </summary>
     [property: JsonPropertyName("departamento")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    string? Departamento = null);
+    string? Departamento = null,
+    /// <summary>
+    /// HU #14959 (D5, D7=b): solo IMPUESTO_DEPARTAMENTAL, de dónde salió el contacto del propietario de la última consulta armada
+    /// (<see cref="Consultas.ContactoAplicadoImpuesto"/>): estado de la configuración de la compañía, nombre del contacto aplicado y origen
+    /// de dirección, correo y teléfono. Nunca los datos de contacto. Ausente en las demás fuentes o si la celda no armó consulta.
+    /// </summary>
+    [property: JsonPropertyName("contacto_impuesto")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    Consultas.ContactoAplicadoImpuesto? ContactoImpuesto = null);
 
 /// <summary>Advertencia del impuesto en el detalle: tipo, campo, año y texto ya rotulado por el servidor.</summary>
 public sealed record AdvertenciaImpuestoDetalleDto(
