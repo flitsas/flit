@@ -370,6 +370,21 @@ public static class InfrastructureExtensions
         services.AddScoped<Flit.Tramites.Application.UseCases.ConsolidadoLotes.ILoteSeleccionResolver,
             ConsolidadoLotes.Ot.OtBandejaSeleccionResolver>();
 
+        // Épica #14676 (HU #14994) — lectura lean del estado de los trámites de la carga masiva de documentos.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosEstadoReader,
+            CargaDocumentos.CargaDocumentosEstadoReader>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosFaltantesReader,
+            CargaDocumentos.CargaDocumentosFaltantesReader>();
+        // Épica #14676 (HU #14997) — lote de carga masiva: persistencia, lectura de trámites y temporales cifrados.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosLoteRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosTramiteReader,
+            CargaDocumentos.CargaDocumentosTramiteReader>();
+        services.AddScoped<Flit.Tramites.Application.Storage.ICargaDocumentosTemporales,
+            CargaDocumentos.CargaDocumentosTemporales>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosReferenciaReader,
+            CargaDocumentos.CargaDocumentosReferenciaReader>();
+
         // Épica #13216 — HU13373: persistencia de la creación del lote (lote + ítems + auditoría en una transacción)
         // y de su purga (borrado criptográfico), reutilizada por #13379.
         services.AddScoped<IConsolidadoLoteRepository, ConsolidadoLoteRepository>();

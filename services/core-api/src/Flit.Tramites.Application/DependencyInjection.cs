@@ -445,6 +445,20 @@ public static class DependencyInjection
             UseCases.ConsolidadoLotes.SuperAdminSeleccionResolver>();
         services.AddScoped<UseCases.ConsolidadoLotes.LoteSeleccionResolverPorOrigen>();
 
+        // Épica #14676 (HU #14994) — carga masiva de documentos: trámites visibles y elegibles por principal de canal.
+        services.AddScoped<UseCases.CargaDocumentos.ICargaDocumentosVisibilidad,
+            UseCases.CargaDocumentos.CargaDocumentosVisibilidad>();
+        services.AddScoped<UseCases.CargaDocumentos.ResolverTramitesCargablesHandler>();
+        // Épica #14676 (HU #14992) — consulta de faltantes documentales por lote.
+        services.AddScoped<UseCases.CargaDocumentos.GetFaltantesDocumentalesHandler>();
+        // Épica #14676 (HU #14997) — recepción del lote: crear, subir archivos, leer.
+        services.AddScoped<UseCases.CargaDocumentos.CargaDocumentosResolverTramites>();
+        services.AddScoped<UseCases.CargaDocumentos.CrearLoteCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.SubirArchivoCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.GetLoteCargaDocumentosHandler>();
+        // Épica #14676 (HU #14993) — endpoint masivo de faltantes: ids o ID/placa, tope y mensajes por lote.
+        services.AddScoped<UseCases.CargaDocumentos.ConsultarFaltantesLoteHandler>();
+
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();
         // Épica #13216 — HU13420: ver y editar los parámetros del motor desde el Super Admin.
