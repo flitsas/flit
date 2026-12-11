@@ -78,7 +78,11 @@ internal static class RecibosEndpoints
             new Dictionary<string, object?> { ["code"] = CodigoNoDisponible, ["error"] = LiteralNoDisponible, ["motivo"] = motivo },
             statusCode: StatusCodes.Status409Conflict);
 
-    /// <summary><c>recibo-{placa}-{vigencias}.pdf</c>, <c>recibo-{placa}-consolidado.pdf</c> o <c>recibo-{placa}-paz-y-salvo.pdf</c>.</summary>
+    /// <summary>
+    /// <c>recibo-{placa}-{vigencias}.pdf</c>, <c>recibo-{placa}-consolidado.pdf</c> o <c>recibo-{placa}-paz-y-salvo.pdf</c>; los
+    /// documentos del portal y la constancia, con su tipo (<c>…-historial-de-pagos</c>, <c>…-estado-de-cuenta</c>,
+    /// <c>…-notificacion-{vigencia}</c>, <c>…-constancia-de-consulta</c>).
+    /// </summary>
     internal static string NombreArchivo(string placa, Recibo recibo)
     {
         ArgumentNullException.ThrowIfNull(recibo);
@@ -86,6 +90,10 @@ internal static class RecibosEndpoints
         {
             TipoRecibo.Consolidado => "consolidado",
             TipoRecibo.PazYSalvo => "paz-y-salvo",
+            TipoRecibo.HistorialPagos => "historial-de-pagos",
+            TipoRecibo.EstadoCuenta => "estado-de-cuenta",
+            TipoRecibo.Notificacion => recibo.Periodos.Length > 0 ? "notificacion-" + string.Join('-', recibo.Periodos) : "notificacion",
+            TipoRecibo.ConstanciaConsulta => "constancia-de-consulta",
             _ => recibo.Periodos.Length > 0 ? string.Join('-', recibo.Periodos) : "vigencia",
         };
         return $"recibo-{placa}-{sufijo}.pdf";

@@ -119,7 +119,18 @@ public sealed class ContratoImpuestoProtoTests
         Campo(vigencia, "avaluo", 5, FieldType.Int64);
         Campo(vigencia, "referencia_pago", 6, FieldType.String);
         Campo(vigencia, "fecha_vencimiento", 7, FieldType.String);
-        vigencia.Fields.InFieldNumberOrder().Should().HaveCount(7);
+        // HU #14959 — procesos fiscales de la vigencia y saldo por confirmar (aditivo, campos 8 y 9).
+        Campo(vigencia, "procesos_fiscales", 8, FieldType.Message, repetido: true, tipoMensaje: "flit.consultas.v1.ProcesoFiscalImpuesto");
+        Campo(vigencia, "valor_por_confirmar", 9, FieldType.Bool);
+        vigencia.Fields.InFieldNumberOrder().Should().HaveCount(9);
+
+        var proceso = MensajeObligatorio("ProcesoFiscalImpuesto");
+        Campo(proceso, "codigo", 1, FieldType.String);
+        Campo(proceso, "descripcion", 2, FieldType.String);
+        Campo(proceso, "estado", 3, FieldType.String);
+        Campo(proceso, "resolucion", 4, FieldType.String);
+        proceso.Fields.InFieldNumberOrder().Should().HaveCount(4);
+        proceso.Fields.InFieldNumberOrder().Should().OnlyContain(f => f.HasPresence, "un texto ausente del portal no es cadena vacía");
 
         var ultimoPago = MensajeObligatorio("UltimoPagoImpuesto");
         Campo(ultimoPago, "anio", 1, FieldType.Int32);

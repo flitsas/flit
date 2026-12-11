@@ -99,6 +99,79 @@ public sealed class DescargaLiquidacionImpuestoTests
         cuerpo.GetProperty("code").GetString().Should().Be(DescargaLiquidacionImpuesto.CodigoNoDisponible);
     }
 
+    private const string PayloadConDocumentos =
+        """{"tiene_deuda":true,"vigencias":[],"departamento_codigo":"13","constancia_consulta_archivo_id":"constancia-1","documentos_portal":[{"tipo":"HISTORIAL_PAGOS","descripcion":"Historial de pagos","archivo_id":"archivo-historial"},{"tipo":"ESTADO_CUENTA","descripcion":"Estado de cuenta"},{"tipo":"NOTIFICACION","anio":2026,"numero":"GOB-SINTETICO-1","fecha":"2026-01-26","archivo_id":"archivo-notif"}]}""";
+
+    // HU #14959 (1.13.0) — documento-n descarga el n-ésimo de documentos_portal y constancia la constancia de consulta, con el id del
+    // payload (el cliente no lo envía) y su nombre propio.
+    [Fact]
+    public async Task Documento_n_y_constancia_usan_el_id_del_payload_y_su_nombre()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var falsa = new ClienteConsultasFalsa(PdfMinimo);
+        await using var api = await ApiDePrueba.ConBaseAsync(configurar: b =>
+        {
+            b.Services.RemoveAll<ClienteConsultas>();
+            b.Services.AddSingleton<ClienteConsultas>(falsa);
+        });
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await TableroAyudas.SembrarAsync(empresa, ct, alcance: [Fuente.Runt, Fuente.ImpuestoDepartamental], vehiculos:
+            [new("TST906", [new(Fuente.Runt, EstadoCelda.Pendiente, 1), new(Fuente.ImpuestoDepartamental, EstadoCelda.Pendiente, 1)])]);
+        var vid = lote.Vehiculos.Single().Id;
+        await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST906", Fuente.ImpuestoDepartamental), PayloadConDocumentos, ct);
+
+        foreach (var (vigencia, archivo, nombre) in new[]
+                 {
+                     ("documento-1", "archivo-historial", "historial-pagos-TST906.pdf"),
+                     ("documento-3", "archivo-notif", "notificacion-TST906-2026.pdf"),
+                     ("constancia", "constancia-1", "constancia-TST906.pdf"),
+                 })
+        {
+            var resp = await empresa.Cliente().GetAsync(Ruta(lote.Id, vid, vigencia), ct);
+            resp.StatusCode.Should().Be(HttpStatusCode.OK, vigencia);
+            resp.Content.Headers.ContentDisposition!.FileName!.Trim('"').Should().Be(nombre);
+            falsa.UltimoArchivoId.Should().Be(archivo, vigencia);
+        }
+    }
+
+    // HU #14959 (1.13.0) — documento-n sin documento o sin archivo y constancia ausente son 409 LIQUIDACION_NO_DISPONIBLE, sin llamar a
+    // la fuente; documento-0 y documento-21 no pasan el patrón (400 VIGENCIA_INVALIDA).
+    [Fact]
+    public async Task Documento_n_inexistente_o_sin_archivo_y_constancia_ausente_son_409_y_fuera_de_rango_400()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var falsa = new ClienteConsultasFalsa(PdfMinimo);
+        await using var api = await ApiDePrueba.ConBaseAsync(configurar: b =>
+        {
+            b.Services.RemoveAll<ClienteConsultas>();
+            b.Services.AddSingleton<ClienteConsultas>(falsa);
+        });
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await TableroAyudas.SembrarAsync(empresa, ct, alcance: [Fuente.Runt, Fuente.ImpuestoDepartamental], vehiculos:
+            [new("TST907", [new(Fuente.Runt, EstadoCelda.Pendiente, 1), new(Fuente.ImpuestoDepartamental, EstadoCelda.Pendiente, 1)])]);
+        var vid = lote.Vehiculos.Single().Id;
+        await TableroAyudas.PayloadAsync(empresa, lote.Celda("TST907", Fuente.ImpuestoDepartamental),
+            PayloadConDocumentos.Replace("\"constancia_consulta_archivo_id\":\"constancia-1\",", "", StringComparison.Ordinal), ct);
+
+        foreach (var vigencia in new[] { "documento-2", "documento-4", "documento-20", "constancia" })
+        {
+            var resp = await empresa.Cliente().GetAsync(Ruta(lote.Id, vid, vigencia), ct);
+            resp.StatusCode.Should().Be(HttpStatusCode.Conflict, vigencia);
+            (await resp.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be(DescargaLiquidacionImpuesto.CodigoNoDisponible);
+        }
+
+        foreach (var vigencia in new[] { "documento-0", "documento-21", "documento-archivo-historial", "constancia-consulta" })
+        {
+            var resp = await empresa.Cliente().GetAsync(Ruta(lote.Id, vid, vigencia), ct);
+            resp.StatusCode.Should().Be(HttpStatusCode.BadRequest, vigencia);
+            (await resp.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be("VIGENCIA_INVALIDA");
+        }
+
+        falsa.UltimoArchivoId.Should().BeNull("ningún id ajeno llega a la fuente");
+    }
+
     [Fact]
     public async Task Celda_no_completada_es_409()
     {

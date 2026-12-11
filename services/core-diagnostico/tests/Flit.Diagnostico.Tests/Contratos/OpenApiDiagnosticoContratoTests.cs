@@ -27,7 +27,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     {
         var info = Bloque("info:", sangria: 0);
 
-        info.Should().Contain("version: \"1.10.0\"", "HU #14582 sube a 1.6.0 (propietario actual declarado); 1.6.2 cambia el texto de SERVICIO_PUBLICO");
+        info.Should().Contain("version: \"1.13.0\"", "HU #14582 sube a 1.6.0 (propietario actual declarado); 1.6.2 cambia el texto de SERVICIO_PUBLICO");
         info.Should().Contain("Versión 1.6.2").And.Contain("SERVICIO_PUBLICO").And.Contain("«Vehículo de servicio público: no paga impuesto vehicular»");
         Yaml.Value.Should().NotContain("esta consulta no aplica", "el ejemplo de motivo_na_etiqueta usa el texto nuevo")
             .And.Contain("example: \"Vehículo de servicio público: no paga impuesto vehicular\"");
@@ -124,6 +124,29 @@ public sealed class OpenApiDiagnosticoContratoTests
             .And.Contain("solo contadores y códigos, sin PII");
     }
 
+    // HU #14959 (1.11.0, aditivo) — las vigencias del impuesto en el detalle y en el panel de deuda declaran procesos_fiscales
+    // (siempre arreglo de {codigo, descripcion, estado, resolucion}) y valor_por_confirmar.
+    [Fact]
+    public void HU14959_version_1_11_0_con_procesos_fiscales_y_valor_por_confirmar_en_las_vigencias()
+    {
+        var info = Bloque("info:", sangria: 0);
+        info.Should().Contain("Versión 1.11.0").And.Contain("procesos_fiscales").And.Contain("valor_por_confirmar").And.Contain("«Por confirmar»");
+
+        var vigencia = Bloque("VigenciaImpuestoDetalle:", sangria: 4);
+        vigencia.Should().Contain("required: [anio, valor, pagada, tiene_liquidacion, procesos_fiscales, valor_por_confirmar]")
+            .And.Contain("valor_por_confirmar: { type: boolean")
+            .And.Contain("$ref: \"#/components/schemas/ProcesoFiscalImpuesto\"");
+        var proceso = Bloque("ProcesoFiscalImpuesto:", sangria: 4);
+        proceso.Should().Contain("required: [codigo, descripcion, estado, resolucion]")
+            .And.Contain("descripcion: { type: string, nullable: true, maxLength: 300 }")
+            .And.Contain("codigo: { type: string, nullable: true, maxLength: 64 }");
+
+        var fuente = Bloque("FuenteDeuda:", sangria: 4);
+        fuente.Should().Contain("required: [anio, valor, pagada, procesos_fiscales, valor_por_confirmar]")
+            .And.Contain("valor_por_confirmar: { type: boolean }")
+            .And.Contain("$ref: \"#/components/schemas/ProcesoFiscalImpuesto\"");
+    }
+
     /// <summary>Las rutas nuevas que reciben JSON y llevan el tope de 64 KiB (CR-11); la subida de la evidencia tiene el suyo.</summary>
     private static readonly string[] OperacionesConCuerpoAcotado =
     [
@@ -187,7 +210,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void BE0_version_1_5_0_con_rutas_esquemas_y_codigos_de_estadisticas_y_reportes()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.5.0").And.Contain("aditivo");
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.5.0").And.Contain("aditivo");
         var paths = Bloque("paths:", sangria: 0).Split('\n');
         foreach (var ruta in RutasEstadisticasYReportes)
             paths.Should().Contain("  /api/v1/diagnostico" + ruta, $"el contrato declara {ruta}");
@@ -276,7 +299,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void HU14582_version_1_6_0_propietario_declarado_y_cambio_propietario()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.6.0").And.Contain("propietario actual");
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.6.0").And.Contain("propietario actual");
 
         var fila = Bloque("FilaVehiculo:", sangria: 4);
         fila.Should().Contain("required: [id, orden, identificador, tipo_identificador, tipo_identificador_etiqueta, placa, vin, terminado, celdas, cambio_propietario]");
@@ -306,7 +329,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void HU14587_usuarios_de_Diagnostico_en_la_version_1_6_0()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("ADR-0089").And.Contain("diagnostico.usuarios.gestionar");
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("ADR-0089").And.Contain("diagnostico.usuarios.gestionar");
 
         string[] rutas =
         [
@@ -365,7 +388,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void HU2_version_1_6_1_redaccion_en_cola_requerido_en_el_dictamen()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.6.1").And.Contain("redaccion_en_cola");
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.6.1").And.Contain("redaccion_en_cola");
         foreach (var esquema in new[] { "DictamenVehiculo:", "DictamenVehiculoBackoffice:" })
         {
             var bloque = Bloque(esquema, sangria: 4);
@@ -380,7 +403,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     [Fact]
     public void HU14752_version_1_6_3_excel_del_lote_v4_con_cabeceras()
     {
-        Bloque("info:", sangria: 0).Should().Contain("version: \"1.10.0\"");
+        Bloque("info:", sangria: 0).Should().Contain("version: \"1.13.0\"");
         var excel = Bloque("/api/v1/diagnostico/diagnosticos/{id}/excel:", sangria: 2);
         excel.Should().Contain("operationId: descargarExcelLote");
         excel.Should().ContainAll(
@@ -395,7 +418,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void HU14805_version_1_7_0_avance_de_celdas_con_estimado_opcional()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.7.0").And.Contain("/diagnosticos/{id}/avance");
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.7.0").And.Contain("/diagnosticos/{id}/avance");
 
         var avance = Bloque("/api/v1/diagnostico/diagnosticos/{id}/avance:", sangria: 2);
         avance.Should().Contain("operationId: obtenerAvanceDiagnostico").And.Contain("diagnostico.diagnosticos.ver")
@@ -418,7 +441,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     [Fact]
     public void HU14812_version_1_8_0_preferencia_de_columnas_del_excel()
     {
-        Bloque("info:", sangria: 0).Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.8.0").And.Contain("/preferencias/excel-columnas");
+        Bloque("info:", sangria: 0).Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.8.0").And.Contain("/preferencias/excel-columnas");
 
         var ruta = Bloque("/api/v1/diagnostico/preferencias/excel-columnas:", sangria: 2);
         ruta.Should().Contain("operationId: leerPreferenciaColumnasExcel").And.Contain("operationId: guardarPreferenciaColumnasExcel")
@@ -453,7 +476,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void HU14810_version_1_8_0_reconsulta_del_saneamiento()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.8.0").And.Contain("reconsulta");
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.8.0").And.Contain("reconsulta");
 
         var reconsulta = Bloque("ReconsultaSaneamiento:", sangria: 4);
         reconsulta.Should().Contain("required: [estado, iniciada_en, vence_en, terminada_en, fuentes]")
@@ -494,7 +517,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void Version_1_8_1_codigo_en_advertencias_y_SOLICITUD_INVALIDA_en_tipo_error()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.8.1").And.Contain("SOLICITUD_INVALIDA").And.Contain("codigo");
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.8.1").And.Contain("SOLICITUD_INVALIDA").And.Contain("codigo");
 
         var detalle = Bloque("DetalleCelda:", sangria: 4);
         var advertencias = detalle[detalle.IndexOf("advertencias:", StringComparison.Ordinal)..];
@@ -512,7 +535,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void Version_1_9_0_consultas_de_impuesto_y_verificar_pago()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.9.0").And.Contain("YA_LIQUIDADA_HOY");
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.9.0").And.Contain("YA_LIQUIDADA_HOY");
 
         var consultas = Bloque("/api/v1/diagnostico/diagnosticos/{id}/vehiculos/{vid}/impuesto/consultas:", sangria: 2);
         consultas.Should().Contain("operationId: listarConsultasImpuesto").And.Contain("diagnostico.diagnosticos.ver")
@@ -547,7 +570,7 @@ public sealed class OpenApiDiagnosticoContratoTests
     public void Version_1_10_0_contactos_de_impuesto_y_contacto_en_el_detalle()
     {
         var info = Bloque("info:", sangria: 0);
-        info.Should().Contain("version: \"1.10.0\"").And.Contain("Versión 1.10.0").And.Contain("/configuracion/contactos-impuesto")
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.10.0").And.Contain("/configuracion/contactos-impuesto")
             .And.Contain("contacto_impuesto").And.Contain("platform.impuestos");
 
         var lista = Bloque("/api/v1/diagnostico/configuracion/contactos-impuesto:", sangria: 2);
@@ -560,7 +583,7 @@ public sealed class OpenApiDiagnosticoContratoTests
         Bloque("/api/v1/diagnostico/configuracion/contactos-impuesto/cobertura:", sangria: 2)
             .Should().Contain("operationId: coberturaContactosImpuesto").And.Contain("#/components/schemas/CoberturaContactosImpuesto");
 
-        Bloque("ContactoImpuesto:", sangria: 4).Should().Contain("required: [id, nombre, aplicaTodos, departamentos, direccion, correo, telefono]");
+        Bloque("ContactoImpuesto:", sangria: 4).Should().Contain("required: [id, nombre, aplicaTodos, departamentos, direccion, correo, telefono, departamentoDireccion, celular]");
         Bloque("ContactoImpuestoEntrada:", sangria: 4).Should().Contain("required: [nombre, aplicaTodos, departamentos]");
         Bloque("CoberturaContactosImpuesto:", sangria: 4).Should().Contain("required: [totalDepartamentos, conContacto, usanGeneral, departamentos]")
             .And.Contain("required: [codigo, nombre, contactoId, contactoNombre]");
@@ -569,6 +592,54 @@ public sealed class OpenApiDiagnosticoContratoTests
         detalle.Should().Contain("contacto_impuesto:").And.Contain("#/components/schemas/ContactoImpuestoAplicado");
         Bloque("ContactoImpuestoAplicado:", sangria: 4).Should().Contain("required: [estado, contacto, direccion, correo, telefono]")
             .And.Contain("enum: [APLICADO, SIN_CONFIGURACION, NO_DISPONIBLE]").And.Contain("enum: [RUNT, CONFIGURACION, NINGUNO]");
+    }
+
+    // HU #14959 (1.12.0, aditivo) — el contacto de liquidación suma departamentoDireccion (DANE de 2 dígitos) y celular (hasta 10
+    // dígitos); el teléfono pasa a 7 dígitos; CELULAR_INVALIDO en el 422; contacto_impuesto suma departamento (opcional).
+    [Fact]
+    public void Version_1_12_0_departamento_de_la_direccion_y_celular_en_los_contactos_de_impuesto()
+    {
+        var info = Bloque("info:", sangria: 0);
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.12.0").And.Contain("departamentoDireccion").And.Contain("celular")
+            .And.Contain("CELULAR_INVALIDO");
+
+        var contacto = Bloque("ContactoImpuesto:", sangria: 4);
+        contacto.Should().Contain("departamentoDireccion: { type: string, nullable: true, pattern: \"^[0-9]{2}$\" }")
+            .And.Contain("celular: { type: string, nullable: true, pattern: \"^[0-9]{1,10}$\" }")
+            .And.Contain("telefono: { type: string, nullable: true, pattern: \"^[0-9]{7}$\" }");
+        var entrada = Bloque("ContactoImpuestoEntrada:", sangria: 4);
+        entrada.Should().Contain("departamentoDireccion: { type: string, nullable: true, pattern: \"^[0-9]{2}$\" }")
+            .And.Contain("celular: { type: string, nullable: true, pattern: \"^[0-9]{1,10}$\" }")
+            .And.Contain("telefono: { type: string, nullable: true, pattern: \"^[0-9]{7}$\" }");
+        Bloque("/api/v1/diagnostico/configuracion/contactos-impuesto:", sangria: 2).Should().Contain("CELULAR_INVALIDO");
+        var aplicado = Bloque("ContactoImpuestoAplicado:", sangria: 4);
+        aplicado.Should().Contain("required: [estado, contacto, direccion, correo, telefono]")
+            .And.Contain("departamento: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO]");
+    }
+
+    // HU #14959 (1.13.0, aditivo) — el detalle del impuesto trae documentos_portal (siempre arreglo; sin archivo_id) y
+    // tiene_constancia_consulta; la descarga suma las vigencias constancia y documento-n (n 1..20).
+    [Fact]
+    public void Version_1_13_0_documentos_del_portal_y_constancia_de_consulta()
+    {
+        var info = Bloque("info:", sangria: 0);
+        info.Should().Contain("version: \"1.13.0\"").And.Contain("Versión 1.13.0").And.Contain("documentos_portal")
+            .And.Contain("tiene_constancia_consulta").And.Contain("documento-{n}").And.Contain("no es paz y salvo");
+
+        var resultado = Bloque("ResultadoImpuestoDetalle:", sangria: 4);
+        resultado.Should().Contain("required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada, tiene_paz_y_salvo, documentos_portal, tiene_constancia_consulta]")
+            .And.Contain("$ref: \"#/components/schemas/DocumentoPortalImpuesto\"")
+            .And.Contain("tiene_constancia_consulta: { type: boolean");
+        var documento = Bloque("DocumentoPortalImpuesto:", sangria: 4);
+        documento.Should().Contain("required: [tipo, anio, numero, fecha, descripcion, tiene_archivo]")
+            .And.Contain("enum: [HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION]")
+            .And.Contain("numero: { type: string, nullable: true, maxLength: 64 }")
+            .And.Contain("descripcion: { type: string, nullable: true, maxLength: 300 }")
+            .And.NotContain("archivo_id");
+
+        var descarga = Bloque("/api/v1/diagnostico/diagnosticos/{id}/vehiculos/{vid}/impuesto/liquidaciones/{vigencia}:", sangria: 2);
+        descarga.Should().Contain("pattern: '^(\\d{4}|consolidada|paz-y-salvo|constancia|documento-([1-9]|1\\d|20))$'")
+            .And.Contain("constancia-{placa}.pdf").And.Contain("notificacion-{placa}-{anio o n}.pdf");
     }
 
     private static string Bloque(string cabecera, int sangria, string? desde = null)

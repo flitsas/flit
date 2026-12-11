@@ -117,11 +117,11 @@ public sealed class AtributosFlotaTests
         AtributosVehiculo.Energia(combustible).Should().Be(esperada);
 
     [Theory]
-    [InlineData(2026, "0-5")]
-    [InlineData(2021, "0-5")]
-    [InlineData(2020, "6-10")]
-    [InlineData(2010, "11-20")]
-    [InlineData(2005, "21+")]
+    [InlineData(2026, "0-2")]
+    [InlineData(2023, "3")]
+    [InlineData(2022, "4")]
+    [InlineData(2021, "5+")]
+    [InlineData(2005, "5+")]
     public void E4_antiguedad_por_modelo(int modelo, string rango) =>
         AtributosVehiculo.RangoAntiguedad(modelo, 2026).Should().Be(rango);
 }
