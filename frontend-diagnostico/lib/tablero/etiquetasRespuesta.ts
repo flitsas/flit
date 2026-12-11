@@ -4,6 +4,8 @@
 // contracts/proto/flit/consultas/v1 (runt_intempo, resultado, certificaciones y ConsultarAvaluosResponse) y los del resumen
 // del DTO de detalle; el test de contrato (etiquetasRespuesta.test.ts) falla si aparece un campo nuevo sin traducir.
 
+import { formatearPesos } from "@/lib/tablero/detalle";
+
 type Objeto = Record<string, unknown>;
 
 const esObjeto = (v: unknown): v is Objeto => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -80,6 +82,7 @@ export const ETIQUETAS_RESPUESTA: Readonly<Record<string, string>> = {
   ultimo_pago: "Último pago",
   liquidacion_consolidada_id: "Liquidación consolidada",
   tiene_liquidacion_consolidada: "Tiene liquidación consolidada",
+  tiene_paz_y_salvo: "Tiene paz y salvo",
   tiene_liquidacion: "Tiene liquidación",
   referencia_pago: "Referencia de pago",
   periodo_certificacion: "Periodo de certificación",
@@ -346,6 +349,79 @@ export function textoValor(v: unknown): string {
   return String(v);
 }
 
+/**
+ * Claves que son pesos colombianos en cualquier objeto (impuesto, avalúo, SIMIT de vehículo, propietario y locatario,
+ * y el JSON del proveedor). `valor` a secas no entra: en los chequeos es un dato libre.
+ */
+const CLAVES_PESOS: ReadonlySet<string> = new Set([
+  "monto_total",
+  "montoTotal",
+  "intereses_mora",
+  "interesesMora",
+  "sanciones",
+  "avaluo",
+  "avaluo_comercial",
+  "avaluoComercial",
+  "appraisal",
+  "valor_sugerido",
+  "valorSugerido",
+  "total_general",
+  "totalGeneral",
+  "total_por_pagar",
+  "totalMultasPagar",
+  "totalPagar",
+  "valor_pagar",
+  "valorPagar",
+  "valor_capital",
+  "valorCapital",
+  "valor_adicional",
+  "valorAdicional",
+  "valor_total",
+  "valorTotal",
+  "valor_infraccion",
+  "valorInfraccion",
+  "valor_gestion",
+  "valorGestion",
+  "valor_intereses",
+  "valorIntereses",
+  "valor_descuento_capital",
+  "valorDescuentoCapital",
+  "valor_descuento_intereses",
+  "valorDescuentoIntereses",
+  "valor_descuento_pronto_pago",
+  "valorDescuentoProntoPago",
+  "valor_acuerdo",
+  "valorAcuerdo",
+  "pendiente",
+]);
+
+/** Listas cuyo campo `valor` es un monto (vigencia, comparendo, resolución, fuente de avalúo, último pago). */
+const PADRES_VALOR_PESOS: ReadonlySet<string> = new Set([
+  "vigencias",
+  "ultimo_pago",
+  "comparendos",
+  "resoluciones",
+  "fuentes",
+  "multas",
+  "infracciones",
+  "acuerdos_pago",
+]);
+
+const esMonto = (clave: string, padre?: string) =>
+  CLAVES_PESOS.has(clave) || (clave === "valor" && padre !== undefined && PADRES_VALOR_PESOS.has(padre));
+
+/**
+ * Igual que `textoValor`, y los montos en COP («$ 461.000»). Un número que no es dinero (año, cuotas, muestras) sigue plano.
+ * El `valor` de un chequeo (`datos`) no se toca.
+ */
+export function textoValorDe(valor: unknown, clave?: string, padre?: string): string {
+  if (clave && esMonto(clave, padre) && (typeof valor === "number" || typeof valor === "string") && valor !== "") {
+    const numero = typeof valor === "number" ? valor : Number(valor);
+    if (Number.isFinite(numero)) return formatearPesos(numero);
+  }
+  return textoValor(valor);
+}
+
 /** Quita el nombre del integrador. Si no queda texto útil, «—». */
 function sinMarcaComercial(texto: string): string {
   if (!/verifik|intempo|kyverum/i.test(texto)) return texto;
@@ -519,7 +595,7 @@ export function etiquetaCampo(clave: string): string {
 }
 
 const oculta = (clave: string, enChequeo: boolean) =>
-  CLAVES_OCULTAS.has(clave) || clave.startsWith("id_") || (enChequeo && CLAVES_OCULTAS_EN_CHEQUEOS.has(clave));
+  CLAVES_OCULTAS.has(clave) || clave === "fuente_principal" || clave.startsWith("id_") || (enChequeo && CLAVES_OCULTAS_EN_CHEQUEOS.has(clave));
 
 /**
  * Pares [clave, valor] que se pintan de un objeto de la respuesta, en orden: sin las claves ocultas y con `resultado` y
@@ -700,12 +776,16 @@ export function etiquetaCampoProveedor(clave: string): string {
   return propio(ETIQUETAS_PROVEEDOR, clave) ?? propio(ETIQUETAS_RESPUESTA, clave) ?? clave;
 }
 
-/** Texto de un valor del proveedor: «—» vacío, null u objeto vacío; «Sin registros» lista vacía; Sí/No; el resto, tal cual. */
-export function textoValorProveedor(v: unknown): string {
+/** Texto de un valor del proveedor: «—» vacío, null u objeto vacío; «Sin registros» lista vacía; Sí/No; montos en COP; el resto, tal cual. */
+export function textoValorProveedor(v: unknown, clave?: string, padre?: string): string {
+  if (clave && esMonto(clave, padre) && (typeof v === "number" || typeof v === "string") && v !== "") {
+    const numero = typeof v === "number" ? v : Number(v);
+    if (Number.isFinite(numero)) return formatearPesos(numero);
+  }
   if (v === null || v === undefined || v === "") return "—";
   if (v === true) return "Sí";
   if (v === false) return "No";
-  if (Array.isArray(v)) return v.length === 0 ? "Sin registros" : v.map(textoValorProveedor).join(", ");
+  if (Array.isArray(v)) return v.length === 0 ? "Sin registros" : v.map((item) => textoValorProveedor(item)).join(", ");
   if (typeof v === "object") return Object.keys(v).length === 0 ? "—" : JSON.stringify(v);
   return String(v);
 }

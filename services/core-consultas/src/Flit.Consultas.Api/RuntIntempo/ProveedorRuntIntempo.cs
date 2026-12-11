@@ -13,7 +13,7 @@ namespace Flit.Consultas.Api.RuntIntempo;
 /// Configuración del cliente nativo de Intempo (HU #13875, F10-H3; §2 de la especificación de migración). Solo la URL
 /// base es obligatoria y no tiene defecto (Q2=a: cada ambiente la define); los paths y el timeout traen el de la
 /// especificación. Sin la URL base la fuente queda no conectada y el servicio arranca igual (sin fail-fast). HU #14752 (D5 = a):
-/// el tope hacia Intempo (<see cref="LimitadorIntempo"/>), por defecto 4 concurrentes y 4 por segundo; un valor fuera de rango o
+/// el tope hacia Intempo (<see cref="LimitadorIntempo"/>), por defecto 1 concurrente y 4 por segundo; un valor fuera de rango o
 /// que no parsea toma el defecto, como el timeout.
 /// </summary>
 internal sealed record IntempoOpciones(
@@ -29,7 +29,7 @@ internal sealed record IntempoOpciones(
     public const string RutaPlacaPorDefecto = "/api/RuntConsulta/consultar-vehiculo";
     public const string RutaVinPorDefecto = "/api/RuntConsulta/consultar-vin";
     public const int TimeoutPorDefecto = 20;
-    public const int MaxConcurrentesPorDefecto = 4;
+    public const int MaxConcurrentesPorDefecto = 1;
     public const int MaxPorSegundoPorDefecto = 4;
 
     public static IntempoOpciones Desde(IConfiguration c)
@@ -245,7 +245,9 @@ internal sealed partial class ProveedorRuntIntempo(
     {
         if (raiz.ValueKind == JsonValueKind.Array)
             return ErroresDeIntempo(raiz, codigo, reloj);
-        if (raiz.ValueKind != JsonValueKind.Object || !(Presente(raiz, "noPlaca") || Presente(raiz, "noVin")))
+        if (raiz.ValueKind == JsonValueKind.Object && !(Presente(raiz, "noPlaca") || Presente(raiz, "noVin")))
+            return Resultado(ResultadoRuntIntempo.NoEncontrado, codigo, reloj);
+        if (raiz.ValueKind != JsonValueKind.Object)
             return Error(TipoErrorFuente.RespuestaInvalida, "La respuesta de Intempo no trae un vehículo.", codigo, reloj);
 
         var r = Resultado(ResultadoRuntIntempo.Encontrado, codigo, reloj);

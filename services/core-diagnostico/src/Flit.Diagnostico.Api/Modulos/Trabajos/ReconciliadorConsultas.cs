@@ -73,7 +73,8 @@ internal sealed partial class ReconciliadorConsultas(
         var umbrales = new UmbralesHuerfanas(
             ahora - o.Margen, ahora - o.TtlTrabajo - o.Margen,
             pulso.UltimoAtendido(ColaPulso.Lote) - o.ToleranciaOrden, pulso.UltimoAtendido(ColaPulso.Express) - o.ToleranciaOrden,
-            pulso.UltimoAtendido(ColaPulso.Impuesto) - o.ToleranciaOrden, pulso.UltimoAtendido(ColaPulso.ImpuestoExpress) - o.ToleranciaOrden);
+            pulso.UltimoAtendido(ColaPulso.Impuesto) - o.ToleranciaOrden, pulso.UltimoAtendido(ColaPulso.ImpuestoExpress) - o.ToleranciaOrden,
+            pulso.UltimoAtendido(ColaPulso.Runt) - o.ToleranciaOrden);
         IReadOnlyList<CeldaHuerfana> huerfanas;
         await using (var scope = scopes.CreateAsyncScope())
             huerfanas = await scope.ServiceProvider.GetRequiredService<ColaConsultas>().BuscarHuerfanasAsync(umbrales, ahora, o.Maximo, ct).ConfigureAwait(false);
@@ -86,6 +87,8 @@ internal sealed partial class ReconciliadorConsultas(
         var vuelta = new VueltaReconciliador(
             huerfanas.Count, acciones.Count(a => a == Accion.Publicada), acciones.Count(a => a == Accion.Republicada),
             acciones.Count(a => a == Accion.Cerrada), acciones.Count(a => a == Accion.EnPausa), acciones.Count(a => a == Accion.Vencida));
+        await using (var scope = scopes.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<CupoImpuesto>().AdmitirPendientesAsync(ct).ConfigureAwait(false);
         if (vuelta.Revisadas > 0)
             Vuelta(log, vuelta.Revisadas, vuelta.Publicadas, vuelta.Republicadas, vuelta.Cerradas, vuelta.EnPausa, vuelta.Vencidas);
         return vuelta;
@@ -158,6 +161,9 @@ internal sealed partial class ReconciliadorConsultas(
 
         if (celda.TrabajoId is null)
         {
+            // El impuesto de lote lo publica el cupo (una placa por departamento). Republicarlo aquí lo saltaría.
+            if (celda.Fuente == Fuente.ImpuestoDepartamental && !esExpress)
+                return Accion.Ninguna;
             await publicador.PublicarAsync(celda, ct).ConfigureAwait(false);
             Publicada(log, celda.Id, celda.Fuente);
             return Accion.Publicada;
@@ -175,8 +181,8 @@ internal sealed partial class ReconciliadorConsultas(
         }
 
         // Dec. 6: perdida solo si su cola ya devolvió trabajos publicados después del suyo (más allá de la tolerancia).
-        // La misma marca con que BuscarHuerfanasAsync la seleccionó: el impuesto tiene su propia cola.
-        if (umbrales.De(esExpress, celda.Fuente == Fuente.ImpuestoDepartamental) is not { } perdidas || celda.DisponibleDesde >= perdidas)
+        // La misma marca con que BuscarHuerfanasAsync la seleccionó: el impuesto y el RUNT de lote (Q-RUNT) tienen su propia cola.
+        if (umbrales.De(PulsoConsultas.ColaDe(celda.Fuente, esExpress)) is not { } perdidas || celda.DisponibleDesde >= perdidas)
             return Accion.Ninguna;
         if (!vivo)
         {
@@ -206,7 +212,8 @@ internal sealed partial class ReconciliadorConsultas(
         DiagnosticoDb db, PublicadorCeldas publicador, CeldaConsulta celda, DateTimeOffset ahora, string mensaje, CancellationToken ct)
     {
         var tipo = await db.Set<IntentoConsulta>().AsNoTracking()
-            .Where(i => i.ConsultaId == celda.Id)
+            // HU #14810: los intentos de la reconsulta del saneamiento no son de la celda (como en la auditoría y los reportes).
+            .Where(i => i.ConsultaId == celda.Id && i.Disparador != DisparadorIntento.Saneamiento)
             .OrderByDescending(i => i.Fin).ThenByDescending(i => i.Id)
             .Select(i => i.TipoError)
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);

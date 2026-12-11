@@ -40,11 +40,13 @@ describe("FiltrosGrilla — HU #14584 §6.6: barra de filtros en memoria", () =>
     expect(opciones).toEqual(["Todas", "RUNT vehículo", "RUNT locatario", "SIMIT propietario", "Impuesto departamental"]);
   });
 
-  it("Estado está deshabilitado hasta elegir una fuente y lo explica con aria-describedby", () => {
+  it("Estado no se pinta con fuente «Todas» y aparece al elegir una fuente", () => {
     pintar();
-    expect(estado()).toBeDisabled();
-    const ayuda = document.getElementById(estado().getAttribute("aria-describedby") ?? "");
-    expect(ayuda).toHaveTextContent("Elige primero una fuente");
+    expect(screen.queryByRole("combobox", { name: "Estado" })).toBeNull();
+    fireEvent.change(fuente(), { target: { value: "SIMIT_PROPIETARIO" } });
+    expect(estado()).toBeEnabled();
+    fireEvent.change(fuente(), { target: { value: "" } });
+    expect(screen.queryByRole("combobox", { name: "Estado" })).toBeNull();
   });
 
   it("A6.8: SIMIT propietario = Error deja solo esas filas; el estado muestra los presentes con su conteo", () => {
@@ -108,7 +110,7 @@ describe("FiltrosGrilla — HU #14584 §6.6: barra de filtros en memoria", () =>
     fireEvent.click(limpiar);
     expect(screen.getByLabelText("Buscar por placa o VIN")).toHaveValue("");
     expect(fuente()).toHaveValue("");
-    expect(estado()).toHaveValue("");
+    expect(screen.queryByRole("combobox", { name: "Estado" })).toBeNull();
     expect(screen.getByRole("button", { name: "Cambio de propietario (1)" })).toHaveAttribute("aria-pressed", "false");
     expect(onQuitarFiltro).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Buscar por placa o VIN")).toHaveFocus();
@@ -127,6 +129,63 @@ describe("FiltrosGrilla — HU #14584 §6.6: barra de filtros en memoria", () =>
     fireEvent.change(screen.getByRole("combobox", { name: "Dictamen" }), { target: { value: "VIABLE" } });
     const contador = document.querySelector('[aria-live="polite"]')!;
     expect(contador).toHaveTextContent("1 de 5");
+  });
+
+  it("sin secretaría, trámite ni saneamiento esos controles no se pintan", () => {
+    pintar();
+    expect(screen.queryByRole("combobox", { name: "Secretaría" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Trámite" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Estado del saneamiento" })).toBeNull();
+  });
+
+  it("Secretaría, trámite y estado del saneamiento filtran; «Sin saneamiento» oculta el select y lo apaga", () => {
+    const onFiltroSaneamiento = vi.fn();
+    const conDatos = [
+      vehiculo(1, [celda(1, "RUNT", "COMPLETADO")], {
+        secretaria: "Secretaría de Chía",
+        derivacion: { elegible: false, motivo_no_elegible: "YA_TIENE_TRAMITE", estado: "CREADO", tramite: { id: "t1", numero: 1 } },
+        saneamiento: { estado: "SOLICITADO", elegible: false, motivo_no_elegible: "YA_SOLICITADO" },
+      }),
+      vehiculo(2, [celda(2, "RUNT", "COMPLETADO")], {
+        secretaria: " ",
+        derivacion: { elegible: true, motivo_no_elegible: null, estado: null, tramite: null },
+        saneamiento: { estado: "SANEADO", elegible: false, motivo_no_elegible: "YA_SOLICITADO" },
+      }),
+    ];
+    const props = {
+      grilla: grilla({ estado: "COMPLETADO" as const, vehiculos: conDatos }),
+      onFiltroSaneamiento,
+    };
+    const { rerender } = pintar(props);
+    fireEvent.change(screen.getByRole("combobox", { name: "Secretaría" }), { target: { value: "Secretaría de Chía" } });
+    expect(filasVisibles()).toEqual(["TST001"]);
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+    const mas = screen.getByRole("button", { name: "Trámite y saneamiento" });
+    fireEvent.click(mas);
+    fireEvent.click(screen.getByRole("option", { name: "Con trámite" }));
+    expect(filasVisibles()).toEqual(["TST001"]);
+    fireEvent.click(screen.getByRole("option", { name: "Sin trámite" }));
+    expect(filasVisibles()).toEqual(["TST002"]);
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Estado del saneamiento" }), { target: { value: "SANEADO" } });
+    expect(filasVisibles()).toEqual(["TST002"]);
+    if (mas.getAttribute("aria-expanded") !== "true") fireEvent.click(mas);
+    fireEvent.click(screen.getByRole("option", { name: "Sin saneamiento" }));
+    expect(onFiltroSaneamiento).toHaveBeenCalledWith("sin");
+    expect(screen.getByRole("combobox", { name: "Estado del saneamiento" })).toHaveValue("");
+    rerender(
+      <GrillaLote
+        grilla={grilla({ estado: "COMPLETADO", vehiculos: conDatos })}
+        filtro={null}
+        filtroSaneamiento="sin"
+        onFiltroSaneamiento={onFiltroSaneamiento}
+        puedeReprocesar={false}
+        onReprocesada={vi.fn()}
+        onErrorReproceso={vi.fn()}
+        tituloAccionVehiculo="Acciones"
+      />,
+    );
+    expect(screen.queryByRole("combobox", { name: "Estado del saneamiento" })).toBeNull();
   });
 
   it("SP-21: los filtros no escriben en la URL ni en localStorage", () => {

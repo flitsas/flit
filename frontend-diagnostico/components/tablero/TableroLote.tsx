@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState , type ComponentType } from "react";
 import Link from "next/link";
-import { notFound, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { INLINE_ALERT_TONES, InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
@@ -21,11 +21,12 @@ import {
   type Grilla,
   type ResultadoReintento,
 } from "@/lib/tablero/api";
-import { hayPendientes, marcarReintentada, marcarReprocesada } from "@/lib/tablero/fusionarCeldas";
+import { hayCeldasPendientes, marcarReintentada, marcarReprocesada } from "@/lib/tablero/fusionarCeldas";
 import { useGrillaIncremental } from "@/lib/tablero/useGrillaIncremental";
+import { useAvanceCeldas } from "@/lib/tablero/useAvanceCeldas";
+import { AvanceLoteFlotante } from "./AvanceLoteFlotante";
 import { PanelDictamen } from "./PanelDictamen";
-import { PanelModal } from "@flit/ui/PanelModal";
-import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
+import { PanelAuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
 import { AccionesVehiculo } from "./AccionesVehiculo";
 import { AvisoSaneamientoEnCurso, ModalTipoTramite, saneamientoEnCurso } from "./BotonCrearTramite";
 import { CasillaTablero, mensajeSolicitudSaneamiento, seleccionDeFila, type ResultadoSanearVisible } from "./BarraSeleccionTablero";
@@ -33,7 +34,9 @@ import { SANEAMIENTO_SOLICITADO } from "@/components/saneamiento/BotonSanear";
 import { banderaPanelDeuda, filaDeEstado } from "@/components/saneamiento/BanderaPanelDeuda";
 import { PanelDeudaSaneamiento } from "@/components/saneamiento/PanelDeudaSaneamiento";
 import { useRegionVivaPantalla } from "@/components/saneamiento/RegionVivaPantalla";
-import { mensajeErrorSaneamiento, solicitarSaneamientos } from "@/lib/saneamiento/api";
+import { useRelojReconsulta } from "@/components/saneamiento/EtiquetaReconsulta";
+import { mensajeErrorSaneamiento, solicitarSaneamientos, type EstadoReconsulta } from "@/lib/saneamiento/api";
+import { anuncioReconsultas, reconsultaEnCurso, reconsultaVigente } from "@/lib/saneamiento/estados";
 import { puedeSanear as tieneSanear } from "@/lib/sesion";
 import { ProgresoDerivacion, type PlacaNoEncolada } from "./ProgresoDerivacion";
 import {
@@ -47,7 +50,7 @@ import {
   type ProgresoOperacion,
 } from "@/lib/tablero/derivacion";
 import { DescargasLote } from "./DescargasLote";
-import { EstadoGlobal, EstimadoVsConsumido } from "./EstadoGlobal";
+import { EstimadoVsConsumido } from "./EstadoGlobal";
 import { AccionesBloqueLote } from "./AccionesBloqueLote";
 import { CabeceraLote } from "./CabeceraLote";
 import { GrillaLote } from "./GrillaLote";
@@ -86,8 +89,9 @@ type OperacionVisible = { inicial: ProgresoOperacion; leerAlInicio: boolean; noE
 
 const placaDe = (v: FilaVehiculo) => v.placa || v.vin || v.identificador;
 
+// HU #14811: una reconsulta del saneamiento en curso no es una consulta del lote: no impide cerrarlo.
 const puedeCerrarPanel = (g: Grilla) =>
-  g.estado === "EN_PROCESO" && !hayPendientes(g) && g.vehiculos.some((v) => v.celdas.some((c) => c.estado === "ERROR"));
+  g.estado === "EN_PROCESO" && !hayCeldasPendientes(g) && g.vehiculos.some((v) => v.celdas.some((c) => c.estado === "ERROR"));
 
 /** Ícono del estado vacío: del kit (`iconoComo`) o de lucide cuando el kit no trae el glifo (iconoComo("buscar")). */
 type IconoVacio = ComponentType<{ className?: string; strokeWidth?: number; "aria-hidden"?: boolean | "true" | "false" }>;
@@ -140,6 +144,34 @@ export function TableroLote({
   const { grilla, cargando, error, errorSondeo, sondeando, actualizadoEn, reintentar, reanudar, refrescar, actualizar } = useGrillaIncremental(diagnosticoId, {
     habilitado: puedeVer,
   });
+  // HU #14806: contador de consultas en vivo. Si la grilla ve otro estado del lote (p. ej. un reproceso lo devuelve a
+  // EN_PROCESO después de que el contador se detuvo al terminar), el contador vuelve a leer.
+  const { avance, errorLectura: errorAvance, reintentar: releerAvance } = useAvanceCeldas(diagnosticoId, { habilitado: puedeVer });
+  // HU #14811: reloj de la reconsulta del saneamiento (vence por el FE aunque no llegue otro sondeo) y un solo anuncio en la
+  // región viva al pasar de EN_CURSO a un estado final (no en la carga inicial ni en un sondeo sin cambio).
+  const ahora = useRelojReconsulta((grilla?.vehiculos ?? []).map((v) => v.saneamiento?.reconsulta));
+  const reconsultasPrevias = useRef<Map<string, EstadoReconsulta> | null>(null);
+  useEffect(() => {
+    if (!grilla) return;
+    const actuales = new Map<string, EstadoReconsulta>();
+    for (const v of grilla.vehiculos) {
+      const r = reconsultaVigente(v.saneamiento?.reconsulta, ahora);
+      if (r) actuales.set(v.id, r.estado);
+    }
+    const previas = reconsultasPrevias.current;
+    reconsultasPrevias.current = actuales;
+    if (!previas) return;
+    const terminadas = grilla.vehiculos
+      .filter((v) => previas.get(v.id) === "EN_CURSO" && actuales.has(v.id) && actuales.get(v.id) !== "EN_CURSO")
+      .map((v) => ({ identificador: placaDe(v), estado: actuales.get(v.id)! }));
+    const texto = anuncioReconsultas(terminadas);
+    if (texto) anunciar(texto);
+  }, [grilla, ahora, anunciar]);
+  const estadoGrilla = grilla?.estado;
+  const estadoAvance = avance?.estado;
+  useEffect(() => {
+    if (estadoGrilla && estadoAvance && estadoGrilla !== estadoAvance) releerAvance();
+  }, [estadoGrilla, estadoAvance, releerAvance]);
   const [aviso, setAviso] = useState<string | null>(null);
   // Punto 3: «N consultas reenviadas» tras un reintento manual; recibe el foco porque el botón pulsado desaparece.
   const [reenviadas, setReenviadas] = useState<string | null>(null);
@@ -324,8 +356,11 @@ export function TableroLote({
     if (reenviadas) reenviadasRef.current?.focus();
   }, [reenviadas]);
 
-  const actualizarSaneamientoFila = (vehiculoId: string, saneamientoFila: FilaVehiculo["saneamiento"]) =>
+  const actualizarSaneamientoFila = (vehiculoId: string, saneamientoFila: FilaVehiculo["saneamiento"]) => {
     actualizar((g) => ({ ...g, vehiculos: g.vehiculos.map((f) => (f.id === vehiculoId ? { ...f, saneamiento: saneamientoFila } : f)) }));
+    // HU #14811: el 201 trajo una reconsulta en curso; el sondeo vuelve al ritmo de 3 s para traer su resultado sin recargar.
+    if (reconsultaEnCurso(saneamientoFila?.reconsulta)) reanudar();
+  };
 
   // FE-2 (spec-ui §2.3): las acciones de la fila van en el menú «Acciones» (desplegable + mensajes; UA-1 retiró el chip del saneamiento).
   const accionVehiculo =
@@ -376,9 +411,14 @@ export function TableroLote({
     }
   }
 
-  // HU #14562 AC49/AC57: el 404 (no existe o es de otro usuario con visibilidad PROPIOS) es la página 404 de la app, que no
-  // revela si el lote existe.
-  if (puedeVer && error instanceof ApiError && error.status === 404) notFound();
+  // El 404 (no existe o es de otra compañía) se queda en la pantalla: el mismo texto, sin decir si el lote existe.
+  if (puedeVer && error instanceof ApiError && error.status === 404) {
+    return (
+      <Vacio titulo="No disponible">
+        <p className="max-w-md text-sm text-muted-foreground">Este diagnóstico no está disponible.</p>
+      </Vacio>
+    );
+  }
 
   // HU #14577 AC12: cuántos de los que se van a crear tienen un saneamiento en curso (aviso de la confirmación masiva).
   const enCursoMasivo = (grilla?.vehiculos ?? []).filter((v) => seleccionadasDerivar.includes(v.id) && saneamientoEnCurso(v)).length;
@@ -421,10 +461,13 @@ export function TableroLote({
   } else {
     contenido = (
       <>
-        <section aria-label="Avance del lote" className={TARJETA_CLS}>
-          <EstadoGlobal grilla={grilla} sondeando={sondeando} />
-        </section>
-        <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} />
+        <AvanceLoteFlotante
+          grilla={grilla}
+          sondeando={sondeando}
+          avance={avance}
+          errorLectura={errorAvance}
+          onReintentar={releerAvance}
+        />
         <MetricasLote grilla={grilla} filtro={filtro} onFiltro={setFiltro} />
         {reenviadas && <AvisoReenviadas ref={reenviadasRef}>{reenviadas}</AvisoReenviadas>}
         {aviso && (
@@ -462,26 +505,30 @@ export function TableroLote({
           </InlineAlert>
         )}
         <section aria-label="Grilla del lote" className={`${TARJETA_CLS} flex flex-col gap-4`}>
-          <AccionesBloqueLote
-            diagnosticoId={diagnosticoId}
-            haySeleccion={haySeleccion}
-            elegibles={elegibles.length}
-            seleccionadas={seleccionadas.length}
-            onSeleccionarTodas={() => setSeleccion(new Set(elegibles))}
-            onQuitar={() => setSeleccion(new Set())}
-            crear={hayDerivacion ? { cantidad: seleccionadasDerivar.length, enviando: encolando, onCrear: alCrearMasivo, error: errorMasivo } : undefined}
-            sanear={
-              haySaneamiento
-                ? { cantidad: seleccionadasSanear.length, enviando: sanearEnviando, onSanear: () => void sanearMasivo(), error: errorSanear, resultado: resultadoSanear }
-                : undefined
-            }
-            totalPegadas={grilla.total_pegadas ?? 0}
-            puedeReprocesar={puedeReprocesar}
-            onReintentado={(r) => alReintentar(r)}
-            onErrorReintento={alFallarReproceso}
-          />
+          <div className="flex flex-wrap items-start gap-3">
+            <DescargasLote diagnosticoId={diagnosticoId} estadoLote={grilla.estado} puedeDescargar={puedeDescargar} columnasGrilla={grilla.columnas} />
+            <AccionesBloqueLote
+              diagnosticoId={diagnosticoId}
+              haySeleccion={haySeleccion}
+              elegibles={elegibles.length}
+              seleccionadas={seleccionadas.length}
+              onSeleccionarTodas={() => setSeleccion(new Set(elegibles))}
+              onQuitar={() => setSeleccion(new Set())}
+              crear={hayDerivacion ? { cantidad: seleccionadasDerivar.length, enviando: encolando, onCrear: alCrearMasivo, error: errorMasivo } : undefined}
+              sanear={
+                haySaneamiento
+                  ? { cantidad: seleccionadasSanear.length, enviando: sanearEnviando, onSanear: () => void sanearMasivo(), error: errorSanear, resultado: resultadoSanear }
+                  : undefined
+              }
+              totalPegadas={grilla.total_pegadas ?? 0}
+              puedeReprocesar={puedeReprocesar}
+              onReintentado={(r) => alReintentar(r)}
+              onErrorReintento={alFallarReproceso}
+            />
+          </div>
           <GrillaLote
             grilla={grilla}
+            ahora={ahora}
             filtro={filtro}
             filtroSaneamiento={conDatosSaneamiento ? filtroSaneamiento : null}
             onFiltroSaneamiento={conDatosSaneamiento ? cambiarFiltroSaneamiento : undefined}
@@ -542,17 +589,17 @@ export function TableroLote({
         />
       )}
       {auditoria && (
-        <PanelModal
-          abierto
+        <PanelAuditoriaDictamen
           onCerrar={() => {
             const { disparador } = auditoria;
             setAuditoria(null);
             if (disparador?.isConnected) disparador.focus();
           }}
           titulo={`Auditoría del dictamen · ${auditoria.vehiculo.placa || auditoria.vehiculo.vin || auditoria.vehiculo.identificador}`}
-        >
-          <AuditoriaDictamen diagnosticoId={diagnosticoId} vehiculoId={auditoria.vehiculo.id} empresa={sesion?.empresa.id ?? ""} />
-        </PanelModal>
+          diagnosticoId={diagnosticoId}
+          vehiculoId={auditoria.vehiculo.id}
+          empresa={sesion?.empresa.id ?? ""}
+        />
       )}
       {dictamen && (
         <PanelDictamen

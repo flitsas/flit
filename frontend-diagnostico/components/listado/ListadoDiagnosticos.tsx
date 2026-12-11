@@ -17,7 +17,7 @@ import {
   TABLA_MOVIL_THEAD_CLS,
 } from "@flit/ui/table-styles";
 import { BOTON_PRIMARIO_CLS, BOTON_REINTENTAR_CLS, BOTON_SECUNDARIO_CLS, FOCO_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
-import { fechaDelDato } from "@/components/tablero/CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import {
   CABECERA_TABLA_CLS,
   CABECERA_TABLA_ESTILO,
@@ -154,7 +154,7 @@ export function ListadoDiagnosticos({ puedeCrear = false }: { puedeCrear?: boole
         anunciar
         nivelTitulo={3}
         icono={<IconoBuscar className="h-7 w-7" aria-hidden="true" strokeWidth={1.5} />}
-        titulo="Ningún diagnóstico coincide"
+        titulo="No hay diagnósticos con estos filtros"
         mensaje="Prueba con otro rango de fechas o quita algún filtro."
         acciones={[
           <button key="limpiar" type="button" onClick={limpiar} className={BOTON_SECUNDARIO_CLS}>

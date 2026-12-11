@@ -2,6 +2,8 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { tramitesClient } from '@/lib/api/tramites-client';
+import { BotonDescargarPdf } from '@/components/atom/BotonDescargarPdf';
+import { guardarBlob } from '@/lib/guardar-blob';
 import { Hito } from '@/components/operacion/IdentidadLecturaHumana';
 import { hitosDeIdentidad, type HitoIdentidad } from '@/lib/tramites/identidad-lectura';
 import type { BiometricValidation, IdentityAuditEvent } from '@/lib/api/types/procedure-runtime';
@@ -167,6 +169,20 @@ export function IdentidadTrackingTimeline({
           Validación reutilizada de otro trámite del mismo cliente (identidad ya verificada). El historial corresponde a
           ese trámite.
         </p>
+      ) : null}
+      {/* Épica #14781 — un PDF por validación, mismo origen y permiso que la bitácora (ruta normal). La ruta de
+          red no tiene PDF; sin eventos o con la carga fallida no se ofrece. */}
+      {!network && !error && eventos && eventos.length > 0 ? (
+        <div className="flex justify-end">
+          <BotonDescargarPdf
+            ariaLabel="Descargar PDF de la trazabilidad de la validación"
+            onDescargar={async () => {
+              const { blob, filename } = await tramitesClient.downloadIdentityAuditPdf(validation.id, tenantId ?? undefined);
+              guardarBlob(blob, filename);
+              return filename;
+            }}
+          />
+        </div>
       ) : null}
       {!error && hitos.length === 0 ? (
         <p className="text-xs opacity-60">Todavía no hay movimientos que mostrar.</p>

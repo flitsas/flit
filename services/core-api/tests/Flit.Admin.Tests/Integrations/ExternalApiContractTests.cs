@@ -499,7 +499,8 @@ public sealed class ExternalApiContractTests : IClassFixture<ExternalApiContract
             new ProcedureSyncComprador(2, 40.00m, "comprador", "natural", "CC", "1000000000", "PERSONA EJEMPLO", "CARRERA 4 # 5-6", "PALMIRA", "3100000000", "persona@ejemplo.test"),
         ],
         new ProcedureSyncFactura(Factura, "factura.pdf", DateTimeOffset.Parse("2026-09-02T10:00:00-05:00", CultureInfo.InvariantCulture)),
-        new ProcedureSyncCompania(new Guid("0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2"), "901000000", "TRAMITADORA EJEMPLO SAS"));
+        new ProcedureSyncCompania(new Guid("0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2"), "901000000", "TRAMITADORA EJEMPLO SAS",
+            "CONCESIONARIO", new Guid("0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100"), "900000001"));
 
     private static ProcedureSyncItem Tombstone() => ItemCompleto() with
     {
@@ -603,6 +604,8 @@ public sealed class ExternalApiContractTests : IClassFixture<ExternalApiContract
         }
 
         // HU #14067 — integraciones por compañía: este doble solo cubre la ruta que prueba su clase.
+        public Task<bool> CompanyIsFlitAsync(Guid companyId, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public Task<bool> CompanyExistsAsync(Guid companyId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

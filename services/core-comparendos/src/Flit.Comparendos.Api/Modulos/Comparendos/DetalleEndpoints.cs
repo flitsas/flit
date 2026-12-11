@@ -1,5 +1,6 @@
 using Flit.Comparendos.Api.Modulos.Bandeja;
 using Flit.Comparendos.Api.Modulos.Calendario;
+using Flit.Comparendos.Api.Modulos.Comparendos.Seguimiento;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Modelo;
@@ -40,16 +41,13 @@ public static class DetalleEndpoints
         var pago = await db.Pagos.AsNoTracking().FirstOrDefaultAsync(p => p.ComparendoId == id, ct).ConfigureAwait(false);
         var fuentes = await db.ComparendoFuentes.AsNoTracking().Where(f => f.ComparendoId == id).OrderBy(f => f.PrimeraVezEn)
             .Select(f => new { canal = f.Canal.ToString(), f.MunicipioCodigo, f.Presente, f.PrimeraVezEn, f.UltimaVezVistaEn, f.AusenteDesde }).ToListAsync(ct).ConfigureAwait(false);
-        var historial = await db.ContraventorHistorial.AsNoTracking().Where(h => h.ComparendoId == id).OrderByDescending(h => h.RegistradoEn)
-            .Select(h => new { h.Id, origen = h.Origen.ToString(), h.Motivo, h.DatosAnteriores, h.DatosNuevos, h.ActorNombre, h.RegistradoEn }).ToListAsync(ct).ConfigureAwait(false);
+        var historial = await ConsultasSeguimiento.ConductoresAsync(db, id, recientesPrimero: true, ct).ConfigureAwait(false);
         var documentos = await (from d in db.DocumentosSoporte.AsNoTracking()
                                 join a in db.Archivos.AsNoTracking() on d.ArchivoId equals a.Id
                                 where d.ComparendoId == id
                                 orderby d.CreadoEn descending
                                 select new { d.Id, tipo = d.Tipo.ToString(), d.Vigente, d.CreadoEn, archivoId = a.Id, nombre = a.NombreOriginal, a.ContentType }).ToListAsync(ct).ConfigureAwait(false);
-        var solicitudes = await db.SolicitudesCambio.AsNoTracking().Where(x => x.ComparendoId == id).OrderByDescending(x => x.NumeroIntento)
-            .Select(x => new { x.Id, x.NumeroIntento, estado = x.Estado.ToString(), x.CausalRechazo, x.FechaRespuestaOt, x.SolicitadoEn, x.RespondidoEn, x.FormatoArchivoId, x.SoporteRespuestaArchivoId })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var solicitudes = await ConsultasSeguimiento.IntentosAsync(db, id, recientesPrimero: true, ct).ConfigureAwait(false);
         var avisos = await db.AvisosConductor.AsNoTracking().Where(a => a.ComparendoId == id).OrderByDescending(a => a.RegistradoEn)
             .Select(a => new { a.Id, tipo = a.TipoAviso.ToString(), disparo = a.Disparo.ToString(), ventana = a.VentanaAlEnvio.ToString(), a.PorcentajeDescuento, a.CorreoDestino, a.RegistradoEn, a.ComunicacionId })
             .ToListAsync(ct).ConfigureAwait(false);
@@ -144,24 +142,13 @@ public static class DetalleEndpoints
     private static async Task<IResult> Linea(Guid id, string? tipo, AccesoComparendo acceso, ComparendosDb db, CancellationToken ct)
     {
         await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false);
-        var q = db.Timeline.AsNoTracking().Where(t => t.ComparendoId == id);
-        if (!string.IsNullOrWhiteSpace(tipo))
-        {
-            var tipos = tipo.Split(',').Select(x => Enum.TryParse<TipoEventoTimeline>(x, true, out var e) ? (TipoEventoTimeline?)e : null).OfType<TipoEventoTimeline>().ToList();
-            q = q.Where(t => tipos.Contains(t.Tipo));
-        }
-
-        var eventos = await q.OrderByDescending(t => t.OcurridoEn).ThenByDescending(t => t.Id)
-            .Select(t => new { t.Id, tipo = t.Tipo.ToString(), t.OcurridoEn, actorTipo = t.ActorTipo.ToString(), t.ActorNombre, t.Descripcion, t.Datos, t.RelacionadoTipo, t.RelacionadoId })
-            .ToListAsync(ct).ConfigureAwait(false);
-        return Results.Ok(eventos);
+        return Results.Ok(await ConsultasSeguimiento.EventosAsync(db, id, tipo, recientesPrimero: true, ct).ConfigureAwait(false));
     }
 
     private static async Task<IResult> Cambios(Guid id, AccesoComparendo acceso, ComparendosDb db, CancellationToken ct)
     {
         await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false);
-        return Results.Ok(await db.ComparendoCambios.AsNoTracking().Where(x => x.ComparendoId == id).OrderByDescending(x => x.RegistradoEn).Take(500)
-            .Select(x => new { canal = x.Canal.ToString(), x.Campo, x.ValorAnterior, x.ValorNuevo, x.AplicadoAMaestro, x.RegistradoEn }).ToListAsync(ct).ConfigureAwait(false));
+        return Results.Ok(await ConsultasSeguimiento.CambiosAsync(db, id, recientesPrimero: true, ConsultasSeguimiento.TopeCambios, ct).ConfigureAwait(false));
     }
 
     /// <summary>Observación manual: un hito más del timeline, que no se edita ni se borra (RN-188).</summary>

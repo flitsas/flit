@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { RespuestaFuente } from "@/components/tablero/RespuestaFuente";
 import { respuestaFuenteRunt } from "@/lib/tablero/__tests__/datosDetalle";
@@ -72,7 +72,7 @@ describe("RespuestaFuente — valores internos traducidos; los de la fuente, tal
     expect(valorDe(tabla, "Estado del conductor").textContent).toBe("—");
     expect(valorDe(tabla, "Color").textContent).toBe("—");
     expect(valorDe(tabla, "Licencias").textContent).toBe("Sin registros");
-    expect(valorDe(tabla, "Valor sugerido").textContent).toBe("45000000");
+    expect(valorDe(tabla, "Valor sugerido").textContent).toBe("$ 45.000.000");
     expect(valorDe(tabla, "Línea").textContent).toBe("LINEA  PRUEBA");
     expect(tabla.textContent).not.toMatch(/true|false|null|\[\]/);
   });
@@ -224,5 +224,22 @@ describe("RespuestaFuente — respuesta completa grande y profunda (RUNT Intempo
     render(<RespuestaFuente datos={{ proveedor: "X", http_status: 200 }} etiqueta="Respuesta de la fuente" />);
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByText("Sin registros")).toBeInTheDocument();
+  });
+});
+
+// Corrección de la épica #14776 (auditoría UI #14807): cada lista de la respuesta recuerda su propio tamaño de página.
+describe("RespuestaFuente — HU #14807: tamaño de página por tabla", () => {
+  beforeEach(() => sessionStorage.clear());
+
+  it("elegir 20 filas en una lista no cambia el tamaño de otra lista de la misma respuesta", () => {
+    const lista = (n: number) => Array.from({ length: n }, (_, i) => ({ document_number: `****${i}` }));
+    const datos = { owner: lista(12), comparendos: lista(12) };
+    const { rerender } = render(<RespuestaFuente datos={datos} etiqueta="Respuesta de la fuente" />);
+    const selectores = () => screen.getAllByRole("combobox", { name: /^Filas por página de / });
+    expect(selectores()).toHaveLength(2);
+    fireEvent.change(selectores()[0], { target: { value: "20" } });
+    rerender(<RespuestaFuente datos={{ ...datos }} etiqueta="Respuesta de la fuente" />);
+    expect(selectores()[0]).toHaveValue("20");
+    expect(selectores()[1]).toHaveValue("10");
   });
 });

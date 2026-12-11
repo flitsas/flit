@@ -103,6 +103,9 @@ public static class Modulos
         if (configuration.GetValue($"{Trabajos.OpcionesRedaccion.Seccion}:{nameof(Trabajos.OpcionesRedaccion.Habilitado)}", false))
             services.AddHostedService<Trabajos.TrabajadorRedaccion>();
         services.AddScoped<Consultas.Bus.PublicadorCeldas>();
+        services.AddOptions<Consultas.OpcionesCupoImpuesto>()
+            .Bind(configuration.GetSection(Consultas.OpcionesCupoImpuesto.Seccion));
+        services.AddScoped<Consultas.CupoImpuesto>();
         // HU #13737 (ADR-0075, Q4): los reintentos los decide Diagnóstico; core-consultas consulta una sola vez.
         services.AddSingleton<Consultas.Bus.ProgramadorReintentos>();
         // HU #13737 (D-12) y Punto 3 (2026-11-11): reintentos de transitorios (3 por defecto, espera fija de 2 min) y umbral de
@@ -170,6 +173,8 @@ public static class Modulos
         services.AddScoped<Reportes.DescargaPdfVehiculo>();
         // HU #13849: Excel del lote (mismo contenido de F07-H2, huella del lote y registro de F07-H1).
         services.AddScoped<Reportes.DescargaExcelLote>();
+        // HU #14812 (ADR-0096): preferencia de columnas del Excel por usuario.
+        services.AddScoped<Preferencias.ServicioPreferenciaColumnas>();
         // Impuesto fuente real (D5): PDF de liquidación por vigencia; fileId del payload, no del cliente.
         services.AddScoped<Reportes.DescargaLiquidacionImpuesto>();
         // HU #13850: ZIP de los PDF del lote en segundo plano (pedido/estado/archivo, cola entre compañías y empaquetador con la
@@ -204,6 +209,7 @@ public static class Modulos
         Consultas.EndpointsReproceso.Map(api);
         Reportes.ReportesEndpoints.Map(api);
         Reportes.EvidenciasEndpoints.Map(api);
+        Preferencias.PreferenciasEndpoints.Map(api);
         Saneamiento.DeudaEndpoints.Map(api);
         Notificaciones.NotificacionesEndpoints.Map(api);
         Saneamiento.SaneamientoEndpoints.Map(api);

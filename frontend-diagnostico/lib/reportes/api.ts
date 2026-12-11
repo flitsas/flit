@@ -35,8 +35,12 @@ const ruta = (id: string, sufijo: string) => `/diagnosticos/${encodeURIComponent
 /** URL del BFF del PDF de un vehículo (para el `href` del enlace con `download`). */
 export const urlPdfVehiculo = (id: string, vid: string): string => `${API_PREFIX}${ruta(id, `/vehiculos/${encodeURIComponent(vid)}/pdf`)}`;
 
-/** URL del BFF del Excel del lote. */
-export const urlExcelLote = (id: string): string => `${API_PREFIX}${ruta(id, "/excel")}`;
+/**
+ * URL del BFF del Excel del lote. HU #14814 (contrato F#14804 §3): con `columnas`, `?columnas=a,b` (códigos estables, manda
+ * sobre la preferencia guardada); sin ellas, la ruta de siempre y el servidor aplica la preferencia o todas.
+ */
+export const urlExcelLote = (id: string, columnas?: readonly string[]): string =>
+  `${API_PREFIX}${ruta(id, "/excel")}${columnas === undefined ? "" : `?columnas=${columnas.map(encodeURIComponent).join(",")}`}`;
 
 /** URL del BFF del archivo de un ZIP LISTA. */
 export const urlArchivoZip = (id: string, eid: string): string => `${API_PREFIX}${ruta(id, `/evidencias/${encodeURIComponent(eid)}/archivo`)}`;
@@ -127,7 +131,7 @@ export function mensajeDescarga(error: unknown): string {
 // GET /diagnosticos/{id}/vehiculos/{vid}/impuesto/liquidaciones/{vigencia}: la API toma el id del archivo del payload
 // guardado; el navegador solo manda el vehículo y el año (o «consolidada»). Exige `diagnostico.reportes.descargar`.
 
-export type VigenciaLiquidacion = number | "consolidada";
+export type VigenciaLiquidacion = number | "consolidada" | "paz-y-salvo";
 
 /** URL del BFF del PDF de liquidación de una vigencia o de la consolidada. */
 export const urlLiquidacionImpuesto = (id: string, vid: string, vigencia: VigenciaLiquidacion): string =>

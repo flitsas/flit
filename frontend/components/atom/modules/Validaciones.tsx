@@ -84,9 +84,18 @@ import { useToast } from '@/components/admin/Toast';
 import { ADMIN_TRAMITE_PERMISSIONS } from '@/lib/tramites/admin-tramite-permissions';
 import { VencerIdentidadModal } from '@/components/operacion/VencerIdentidadModal';
 import { ReenviarValidacionIdentidadModal } from '@/components/operacion/ReenviarValidacionIdentidadModal';
+import {
+  MAX_REENVIOS,
+  estadoAdmiteReenvio,
+  esTerminalRecuperable,
+  modoReenvio,
+  motivoReenvioBloqueado,
+  rondasDeFila,
+} from '@/lib/identity/reenvio-validacion';
 import type {
   BiometricEstado,
   BiometricParte,
+  BiometricValidation,
   BiometricValidationStats,
   EditarPrevalidacionResult,
   IniciarPrevalidacionResult,
@@ -235,9 +244,6 @@ const IDENTIDAD_COL_MIN_PX = 80;
 /** HU #14741 — ancho de referencia (px) de una columna sin ajustar, solo para `aria-valuenow`. */
 const IDENTIDAD_COL_DEFAULT_PX = 140;
 
-/** HU #10944 (D10) — tope y cooldown de reenvíos, seguidos client-side (el contrato no los expone). */
-const MAX_REENVIOS = 3;
-
 /**
  * Estados en los que la validación sigue EN VUELO: la persona todavía no terminó el proceso, así que
  * el enlace de captura sirve. En cualquier otro estado el enlace ya no funciona aunque el backend lo
@@ -258,32 +264,8 @@ function tieneEnlaceUtilizable(r: TenantBiometricValidation, now: number): boole
   return Number.isNaN(vence) || vence > now;
 }
 
-/**
- * ¿El ESTADO admite reenvío? No cuando la identidad ya está aprobada (no hay nada que capturar) ni
- * mientras la persona está EN PROCESO: el enlace vigente ya le sirve y reenviar invalidaría el que
- * está usando. Sí en el resto (enviado sin abrir, rechazado, expirado, error de envío).
- *
- * Ojo: que el estado lo admita no significa que la acción esté habilitada — el tope/cooldown de
- * reenvíos también la deshabilita. Esos casos se muestran como opción deshabilitada CON motivo, no
- * ocultándola: el gestor necesita saber por qué no puede.
- */
-function estadoAdmiteReenvio(r: TenantBiometricValidation): boolean {
-  return r.status !== 'aprobado' && r.status !== 'en_proceso';
-}
-
-/**
- * La validación terminó MAL y la persona se quedó sin forma de validarse: rechazada, expirada o con
- * el envío al proveedor agotado. Es el caso en el que un trámite se queda atascado si nadie vuelve a
- * lanzar la identidad, y por eso desde aquí se ofrece reintentarla (ver `onRetryClick`).
- */
-function esTerminalRecuperable(r: TenantBiometricValidation): boolean {
-  return (
-    r.status === 'rechazado' ||
-    r.status === 'expirado' ||
-    r.status === 'error_envio' ||
-    r.expired
-  );
-}
+// La regla de «Reenviar» (estado admitido, terminal recuperable, tope/cooldown) vive en
+// `lib/identity/reenvio-validacion.ts`: la comparten este menú de Acciones y el botón del detalle.
 
 /** Estado de cooldown/tope de una fila, rastreado en memoria por la sesión de esta pantalla. */
 interface ResendMeta {
@@ -302,7 +284,9 @@ interface PrefillNueva {
 interface ResendResultState {
   email: string;
   queued?: boolean;
-  resendCount: number;
+  /** Intentos de envío usados tras el reenvío y su máximo (rondas del servidor, como la columna «intentos»). */
+  usados: number;
+  max: number;
   /** Por qué se reenvió sin crear nada (documento ya existente); ausente en el reenvío manual. */
   notice?: string;
 }
@@ -934,10 +918,26 @@ function ValidacionesLista({
    * El documento ya tenía validación en vuelo: no se creó fila nueva. El formulario ya actualizó el
    * correo (si venía distinto) y reenvió el enlace; aquí solo se refleja el resultado y se refresca.
    */
+  /** Rondas de envío (según el servidor) de una validación: las de la fila si las trae, o las de su persona en la lista. */
+  const rondasDe = (validationId: string, row?: TenantBiometricValidation) =>
+    (row ? rondasDeFila(row) : null) ??
+    rondasDeFila(persons?.find((p) => p.latestValidationId === validationId) ?? {});
+
+  /**
+   * Intentos de envío tras un reenvío: UNA ronda más que las que ya tenía, con los mismos números de la columna
+   * «intentos». Solo si el servidor no los informa se cae al conteo de esta sesión (que empieza en 0 al recargar).
+   */
+  const intentosTrasReenvio = (validationId: string, row?: TenantBiometricValidation) => {
+    const r = rondasDe(validationId, row);
+    return r
+      ? { usados: Math.min(r.usadas + 1, r.max), max: r.max }
+      : { usados: (resendMeta[validationId]?.count ?? 0) + 1, max: MAX_REENVIOS };
+  };
+
   const handleReused = (info: PrevalidacionReuseInfo) => {
     closeForm();
     bumpResendMeta(info.validationId);
-    const nextCount = (resendMeta[info.validationId]?.count ?? 0) + 1;
+    const intentos = intentosTrasReenvio(info.validationId);
     const notice =
       info.kind === 'email_actualizado'
         ? `Ya existía una validación para este documento en este tenant: no se creó una nueva. Se actualizó el correo a ${info.email} y se reenvió el enlace.`
@@ -945,7 +945,7 @@ function ValidacionesLista({
     setResendResult({
       email: info.email,
       queued: info.queued,
-      resendCount: nextCount,
+      ...intentos,
       notice,
     });
     setLiveMessage(notice);
@@ -985,10 +985,9 @@ function ValidacionesLista({
     closeTenantScope();
     if (result.resent) {
       bumpResendMeta(row.id);
-      const nextCount = (resendMeta[row.id]?.count ?? 0) + 1;
       setResendResult({
         email: result.validation.email,
-        resendCount: nextCount,
+        ...intentosTrasReenvio(row.id, row),
       });
       setLiveMessage(`Datos actualizados. Validación reenviada a ${result.validation.email}.`);
     } else {
@@ -1004,12 +1003,12 @@ function ValidacionesLista({
   /** Reenvío de una prevalidación standalone: mismo registro, enlace nuevo. */
   const confirmarReenvio = async (row: TenantBiometricValidation) => {
     const result = await tramitesClient.resendPrevalidacion(row.id, rowTenant(row));
-    const nextCount = (resendMeta[row.id]?.count ?? 0) + 1;
+    const intentos = intentosTrasReenvio(row.id, row);
     bumpResendMeta(row.id);
     setResendResult({
       email: result.validation.email,
       queued: result.queued,
-      resendCount: nextCount,
+      ...intentos,
     });
     setLiveMessage(
       result.queued
@@ -1078,6 +1077,46 @@ function ValidacionesLista({
     showToast(message, 'error');
   };
 
+  /**
+   * «Reenviar» desde el detalle de la persona: hace EXACTAMENTE lo mismo que «Reenviar» del menú de Acciones de la
+   * lista (mismo modal, mismo endpoint, mismas reglas — `modoReenvio`). El detalle trae `BiometricValidation`; se
+   * arma la fila equivalente de la lista para reutilizar esos mismos manejadores.
+   */
+  const filaDesdeDetalle = (v: BiometricValidation): TenantBiometricValidation => ({
+    id: v.id,
+    tenantId: personDetail?.tenantId,
+    instanceId: v.procedureInstanceId ?? null,
+    referenceNumber: v.referenceNumber ?? null,
+    modalidad: v.modalidad ?? null,
+    partyRole: v.partyRole,
+    name: v.name,
+    documentType: v.documentType,
+    documentNumber: v.documentNumber,
+    status: v.status,
+    score: v.score,
+    provider: v.provider,
+    expired: v.expired,
+    createdAt: v.createdAt ?? '',
+    validatedAt: v.validatedAt,
+    validUntil: null,
+    daysRemaining: null,
+    captureUrl: v.captureUrl,
+    linkExpiresAt: v.expiresAt,
+    email: v.email,
+  });
+  const reenviarDesdeDetalle = (v: BiometricValidation) => {
+    const row = filaDesdeDetalle(v);
+    const modo = modoReenvio(
+      { status: row.status, expired: row.expired, esTramite: row.instanceId !== null },
+      puedeReenviarValidacionAdmin,
+    );
+    if (modo === 'admin') setAdminReenviarRow(row);
+    else if (modo) {
+      setResendConfirmError(null);
+      setConfirmAction({ row, mode: modo === 'retry' ? 'retry' : 'resend' });
+    }
+  };
+
   // AC8 — estados de UI. La carga inicial (skeleton) solo aplica antes de la primera respuesta.
   const initialLoading = !hasLoadedOnce && persons === null && error === null;
   const isEmpty = persons !== null && persons.length === 0;
@@ -1111,7 +1150,7 @@ function ValidacionesLista({
 
   const companySelector =
     isFlitAdmin && companies !== null && companies.length > 0 ? (
-      <div className="w-64 shrink-0">
+      <div className="w-64 max-w-full shrink-0">
         <SearchableSelect
           id="identidad-compania"
           label="Compañía"
@@ -1126,7 +1165,7 @@ function ValidacionesLista({
     ) : null;
 
   return (
-    <div className="app-bg px-6 pt-6 pb-10 flex flex-col gap-4 text-foreground">
+    <div className="app-bg px-4 lg:px-6 pt-6 pb-10 flex flex-col gap-4 text-foreground">
       {/* Anuncios para lector de pantalla del resultado de crear/editar/reenviar (WCAG 2.1 AA) */}
       <div className="sr-only" role="status" aria-live="polite">
         {liveMessage}
@@ -1396,6 +1435,15 @@ function ValidacionesLista({
           networkTenantId={personDetail.soloConsulta ? personDetail.tenantId : undefined}
           mandatario={personDetail.mandatario}
           canManage={puedeGestionarModulo}
+          reenvio={
+            puedeGestionarModulo
+              ? {
+                  canAdminReenviar: puedeReenviarValidacionAdmin,
+                  motivoBloqueo: (v) => motivoReenvioBloqueado(resendMeta[v.id], nowTick, rondasDe(v.id)),
+                  onReenviar: reenviarDesdeDetalle,
+                }
+              : undefined
+          }
           tenantId={personDetail.tenantId}
           onClose={() => {
             setPersonDetail(null);
@@ -1529,7 +1577,8 @@ function ValidacionesLista({
         <PrevalidacionResendResultPanel
           email={resendResult.email}
           queued={resendResult.queued}
-          resendCount={resendResult.resendCount}
+          usados={resendResult.usados}
+          max={resendResult.max}
           notice={resendResult.notice}
           onClose={() => setResendResult(null)}
         />
@@ -2520,13 +2569,7 @@ function ValidacionRow({
   const isApproved = r.status === 'aprobado';
   const admiteReenvio = estadoAdmiteReenvio(r);
 
-  let resendDisabledReason: string | null = null;
-  if (resendMeta.count >= MAX_REENVIOS) {
-    resendDisabledReason = 'Se agotó el tope de 3 reenvíos.';
-  } else if (resendMeta.cooldownUntil && resendMeta.cooldownUntil > now) {
-    const minsLeft = Math.max(1, Math.ceil((resendMeta.cooldownUntil - now) / 60_000));
-    resendDisabledReason = `Disponible en ${minsLeft} min.`;
-  }
+  const resendDisabledReason = motivoReenvioBloqueado(resendMeta, now, rondasDeFila(r));
 
   const actionItems: ActionsMenuItem[] = [
     {
@@ -2740,9 +2783,6 @@ function ValidacionRow({
             items={menuItems}
             className="bg-card"
           />
-          {!isTramite && !esMandatario && admiteReenvio && resendDisabledReason && (
-            <span className="text-[10px] opacity-60">{resendDisabledReason}</span>
-          )}
         </div>
       </td>
     </tr>

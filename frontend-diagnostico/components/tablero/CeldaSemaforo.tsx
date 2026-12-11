@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentType, ReactNode } from "react";
+import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { etiquetaKit } from "@flit/ui/StatusBadge";
 import { TOOLTIP_SECUNDARIO_CLS, Tooltip } from "@flit/ui/Tooltip";
@@ -9,13 +10,19 @@ import type { Fuente } from "@/lib/configuracion";
 import { BLOQUEADA_POR_RUNT, type CeldaGrilla, type EstadoCelda, type MotivoNa } from "@/lib/tablero/api";
 import { FOCO_CLS } from "@/components/configuracion/estilos";
 import { rotular } from "@/lib/rotulos";
+import { fechaDelDato } from "@/lib/fechas";
 import { BotonReprocesar, type BotonReprocesarProps } from "./BotonReprocesar";
+import { IconoDxAvaluo } from "@/components/dx/iconos/IconoDxAvaluo";
 import { IconoDxDeuda } from "@/components/dx/iconos/IconoDxDeuda";
 import { IconoDxEjecutado } from "@/components/dx/iconos/IconoDxEjecutado";
 import { IconoDxEnCurso } from "@/components/dx/iconos/IconoDxEnCurso";
 import { IconoDxError } from "@/components/dx/iconos/IconoDxError";
+import { IconoDxImpuesto } from "@/components/dx/iconos/IconoDxImpuesto";
+import { IconoDxLocatario } from "@/components/dx/iconos/IconoDxLocatario";
 import { IconoDxNovedad } from "@/components/dx/iconos/IconoDxNovedad";
 import { IconoDxPendiente } from "@/components/dx/iconos/IconoDxPendiente";
+import { IconoDxRuntPersona } from "@/components/dx/iconos/IconoDxRuntPersona";
+import { IconoDxSimit } from "@/components/dx/iconos/IconoDxSimit";
 
 /** HU #14562 AC11: tono del semáforo = sufijo del token --dx-estado-<tono> (app/dx/tokens-dx.css). */
 type Tono = "ejecutado" | "deuda" | "error" | "en-curso" | "pendiente" | "novedad" | "sin-solicitar";
@@ -61,28 +68,17 @@ const MOTIVOS_NA: Record<MotivoNa, string> = {
   SIN_DOCUMENTO_LOCATARIO: "El RUNT no reporta locatario",
 };
 
-const FECHA_DATO = new Intl.DateTimeFormat("es-CO", {
-  timeZone: "America/Bogota",
-  day: "2-digit",
-  month: "2-digit",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-/** «dd/mm/aaaa hh:mm» en hora de Colombia. */
-export function fechaDelDato(iso: string): string {
-  const partes = Object.fromEntries(FECHA_DATO.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
-  return `${partes.day}/${partes.month}/${partes.year} ${partes.hour}:${partes.minute}`;
-}
-
 /** Nota corta bajo el chip de una celda en ERROR, por tipo_error; el resto dice «No se pudo consultar». */
 const NOTAS_ERROR: Record<string, string> = {
   [BLOQUEADA_POR_RUNT]: "Espera al RUNT del vehículo",
   AUTENTICACION: "Credenciales del proveedor rechazadas",
   LIMITE_PROVEEDOR: "Límite del proveedor",
   FUENTE_INACTIVA: "Fuente inactiva",
+  PROPIETARIO_NO_COINCIDE: "El propietario no coincide con el portal",
+  PORTAL_RECHAZO: "El portal rechazó la placa",
+  CAPTCHA_BLOQUEADO: "El portal bloqueó el ingreso",
+  SOLICITUD_INVALIDA: "El portal no aceptó los datos",
+  NO_CONFIRMADO_TIEMPO: "El portal no respondió a tiempo",
 };
 
 /**
@@ -168,7 +164,87 @@ export function ChipEstadoCelda({ estado, conDeuda = false, prefijo }: { estado:
   );
 }
 
+/** Ícono de la fuente dentro del círculo de la grilla. RUNT del vehículo usa el carro del kit; el resto, la familia IconoDx. */
+function IconoFuenteConsulta({ fuente, className }: { fuente: Fuente; className?: string }) {
+  if (fuente === "RUNT") return <Icono nombre="carro" size={20} className={className} />;
+  const PorFuente = {
+    RUNT_PROPIETARIO: IconoDxRuntPersona,
+    RUNT_LOCATARIO: IconoDxLocatario,
+    SIMIT_VEHICULO: IconoDxSimit,
+    SIMIT_PROPIETARIO: IconoDxSimit,
+    SIMIT_LOCATARIO: IconoDxSimit,
+    AVALUO: IconoDxAvaluo,
+    IMPUESTO_DEPARTAMENTAL: IconoDxImpuesto,
+  }[fuente];
+  return <PorFuente className={className} tamano={20} />;
+}
+
+/** Glifo de 12px en la esquina: el anillo no distingue error, novedad y sin solicitar. */
+function MarcaEsquina({ estado, tono }: { estado: EstadoVisible; tono: Tono }) {
+  const marca =
+    estado === "ERROR" ? (
+      <IconoDxError tamano={16} className="size-3" />
+    ) : estado === "NA" ? (
+      <IconoDxNovedad tamano={16} className="size-3" />
+    ) : estado === "SIN_SOLICITAR" ? (
+      <IconoMenos className="size-3" />
+    ) : null;
+  if (!marca) return null;
+  // La marca va sobre la superficie y conserva la tinta AA del estado, la misma del texto del badge.
+  return (
+    <span className="absolute -right-0.5 -bottom-0.5 inline-flex rounded-full bg-card" style={{ color: `var(--dx-estado-${tono})` }}>
+      {marca}
+    </span>
+  );
+}
+
+/** Mismo relleno que la etiqueta del kit: 10 % del color pleno sobre la superficie elevada (`.kit-etiqueta::after`). */
+const rellenoBadge = (tono: Tono) => `color-mix(in srgb, var(--dx-estado-${tono}-borde) 10%, var(--di-surface-elevated))`;
+
+/**
+ * Círculo de 40px de una consulta en la grilla. El relleno, el contorno y la tinta del ícono son los del badge original:
+ * fondo al 10 % del color pleno, borde en ese color pleno y ícono en la tinta del texto. El anillo (discontinuo, doble o
+ * continuo) y, en error / novedad / sin solicitar, el glifo de la esquina evitan que el estado dependa solo del color.
+ * El texto del estado va en sr-only: el tooltip y el nombre accesible lo anuncian.
+ */
+function CirculoConsulta({
+  fuente,
+  estado,
+  conDeuda = false,
+  etiqueta,
+}: {
+  fuente: Fuente;
+  estado: EstadoVisible;
+  conDeuda?: boolean;
+  etiqueta: string;
+}) {
+  const { tono } = vistaDe(estado, conDeuda);
+  const anillo = estado === "PENDIENTE" ? "discontinuo" : estado === "EN_CURSO" ? "doble" : "continuo";
+  return (
+    <span
+      data-tono={tono}
+      data-anillo={anillo}
+      className={`relative inline-flex size-10 shrink-0 items-center justify-center rounded-full border-2 ${anillo === "discontinuo" ? "border-dashed" : "border-solid"}`}
+      style={{
+        backgroundColor: rellenoBadge(tono),
+        color: `var(--dx-estado-${tono})`,
+        borderColor: `var(--dx-estado-${tono}-borde)`,
+        boxShadow: anillo === "doble" ? `inset 0 0 0 2px var(--dx-estado-${tono}-borde)` : undefined,
+      }}
+    >
+      <span className="sr-only">{etiqueta}</span>
+      <IconoFuenteConsulta fuente={fuente} className="size-5" />
+      <MarcaEsquina estado={estado} tono={tono} />
+    </span>
+  );
+}
+
 export interface CeldaSemaforoProps extends Pick<BotonReprocesarProps, "onReprocesada" | "onErrorReproceso"> {
+  /**
+   * Rótulo de la columna en la tarjeta móvil (`data-label`). En Impuesto es «Impuesto»; sin él, el nombre de la fuente.
+   * El enlace accesible sigue usando `nombreFuente`.
+   */
+  etiquetaColumna?: string;
   /** Fuente de la columna (siempre, aunque no haya celda). */
   fuente: Fuente;
   /** Sin celda: la fuente aún no llegó en la grilla («Sin ejecutar») o el lote no la pidió («Sin solicitar»). */
@@ -188,16 +264,16 @@ export interface CeldaSemaforoProps extends Pick<BotonReprocesarProps, "onReproc
   /** Acción extra bajo el semáforo. Solo la pasa el backoffice («Llenar a mano», HU #13802). */
   accion?: ReactNode;
   /**
-   * Badge compacto dentro de la columna de un sujeto (Vehículo / Propietario / Locatario): el chip dice «<prefijo> · <estado>»
-   * («RUNT · Ejecutado»), el tooltip nombra la fuente y la celda se pinta como bloque (div), no como td: la td es del sujeto.
+   * Consulta dentro de la columna de un sujeto (Vehículo / Propietario / Locatario): el círculo se pinta como bloque (div),
+   * no como td, y el tooltip dice «<prefijo> · <estado>» («RUNT · Ejecutado»).
    */
   prefijo?: string;
 }
 
-/** Celda de la grilla; por debajo de 1024 px, renglón de la tarjeta del vehículo con el nombre de la fuente (HU #14562 AC56). */
-const TD_CLS = `px-3 py-2.5 align-top ${TABLA_MOVIL_CELL_CLS}`;
-/** Contenido de la celda: arriba a la izquierda en la tabla, a la derecha en la tarjeta. */
-const CONTENIDO_CLS = "flex flex-col items-start gap-1 max-lg:items-end";
+/** Celda de la grilla; por debajo de 1024 px, renglón de la tarjeta del vehículo con el nombre de la fuente (HU #14562 AC56). Avalúo e Impuesto son su propia td: van al centro vertical, igual que el resto de columnas. */
+const TD_CLS = `px-3 py-2.5 text-center align-middle ${TABLA_MOVIL_CELL_CLS}`;
+/** Contenido de la celda: centrado en la columna; a la derecha en la tarjeta (etiqueta a la izquierda). */
+const CONTENIDO_CLS = "flex w-full flex-col items-center gap-1 max-lg:items-end";
 
 type PropsContenedor = { compacto: boolean; children: ReactNode } & { [dato: `data-${string}`]: string | undefined };
 /** td en una columna de fuente propia; div cuando el badge comparte la td del sujeto con el de la otra fuente. */
@@ -232,17 +308,22 @@ export function CeldaSemaforo({
   marca,
   accion,
   prefijo,
+  etiquetaColumna,
 }: CeldaSemaforoProps) {
   const compacto = prefijo !== undefined;
-  /** Con prefijo, el tooltip nombra la fuente: la cabecera de la columna ya no la dice (es la del sujeto). */
-  const enTooltip = (texto: string) => (compacto ? `${nombreFuente} · ${texto}` : texto);
+  const etiqueta = compacto ? nombreFuente : (etiquetaColumna ?? nombreFuente);
+  /** En la columna de un sujeto el tooltip dice «RUNT · Sin ejecutar»; en avalúo e impuesto, solo el estado. */
+  const enTooltip = (texto: string) => (prefijo ? `${prefijo} · ${texto}` : texto);
+  const circulo = (estado: EstadoVisible, texto: string, conDeuda = false) => (
+    <CirculoConsulta fuente={fuente} estado={estado} conDeuda={conDeuda} etiqueta={enTooltip(texto)} />
+  );
   if (!solicitada) {
     const texto = textoEstadoCelda(SIN_SOLICITAR);
     return (
-      <Contenedor compacto={compacto} data-fuente={fuente} data-label={nombreFuente} data-estado="NA" data-motivo={SIN_SOLICITAR}>
+      <Contenedor compacto={compacto} data-fuente={fuente} data-label={etiqueta} data-estado="NA" data-motivo={SIN_SOLICITAR}>
         <div className={CONTENIDO_CLS}>
           <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={MOTIVO_SIN_SOLICITAR} />}>
-            <ChipEstadoCelda estado={SIN_SOLICITAR} prefijo={prefijo} />
+            {circulo(SIN_SOLICITAR, texto)}
           </ChipEnfocable>
           <LineaMovil>{MOTIVO_SIN_SOLICITAR}</LineaMovil>
         </div>
@@ -252,10 +333,10 @@ export function CeldaSemaforo({
   if (!celda) {
     const texto = textoEstadoCelda("PENDIENTE");
     return (
-      <Contenedor compacto={compacto} data-fuente={fuente} data-label={nombreFuente} data-estado="SIN_CELDA">
+      <Contenedor compacto={compacto} data-fuente={fuente} data-label={etiqueta} data-estado="SIN_CELDA">
         <div className={CONTENIDO_CLS}>
           <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={LA_CONSULTA_NO_TERMINA} />}>
-            <ChipEstadoCelda estado="PENDIENTE" prefijo={prefijo} />
+            {circulo("PENDIENTE", texto)}
           </ChipEnfocable>
           <LineaMovil>{LA_CONSULTA_NO_TERMINA}</LineaMovil>
         </div>
@@ -266,26 +347,27 @@ export function CeldaSemaforo({
   const nota = detalle(celda);
   const conDeuda = fuente === "IMPUESTO_DEPARTAMENTAL" && celda.estado === "COMPLETADO" && celda.tiene_deuda === true;
   const texto = vistaDe(celda.estado, conDeuda).texto;
+  const rotulo = enTooltip(texto);
   return (
-    <Contenedor compacto={compacto} data-fuente={fuente} data-label={nombreFuente} data-celda={celda.id} data-estado={celda.estado}>
+    <Contenedor compacto={compacto} data-fuente={fuente} data-label={etiqueta} data-celda={celda.id} data-estado={celda.estado}>
       <div className={CONTENIDO_CLS}>
         {hrefDetalle ? (
-          // HU #14584 §6.2: el enlace del chip es el disparador del tooltip (ya es enfocable).
-          <Tooltip contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={nota} />}>
+          // HU #14584 §6.2: el enlace del círculo es el disparador del tooltip (ya es enfocable).
+          <Tooltip contenido={<ContenidoTooltip texto={rotulo} nota={nota} />}>
             <a
               href={hrefDetalle}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Ver detalle de ${nombreFuente} de ${identificador}: ${prefijo ? `${prefijo} · ${texto}` : texto} ${NUEVA_PESTANA}`}
-              className={`inline-flex cursor-pointer items-center gap-1 rounded-full transition duration-[var(--dx-motion-rapido)] hover:opacity-90 motion-reduce:transition-none ${FOCO_CLS}`}
+              aria-label={`Ver detalle de ${nombreFuente} de ${identificador}: ${rotulo} ${NUEVA_PESTANA}`}
+              className={`inline-flex cursor-pointer items-center rounded-full transition duration-[var(--dx-motion-rapido)] hover:opacity-90 motion-reduce:transition-none ${FOCO_CLS}`}
             >
-              <ChipEstadoCelda estado={celda.estado} conDeuda={conDeuda} prefijo={prefijo} />
+              {circulo(celda.estado, texto, conDeuda)}
               <span className="sr-only">{NUEVA_PESTANA}</span>
             </a>
           </Tooltip>
         ) : (
-          <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${texto}`} contenido={<ContenidoTooltip texto={enTooltip(texto)} nota={nota} />}>
-            <ChipEstadoCelda estado={celda.estado} conDeuda={conDeuda} prefijo={prefijo} />
+          <ChipEnfocable etiqueta={`${nombreFuente} de ${identificador}: ${rotulo}`} contenido={<ContenidoTooltip texto={rotulo} nota={nota} />}>
+            {circulo(celda.estado, texto, conDeuda)}
           </ChipEnfocable>
         )}
         {marca}

@@ -139,6 +139,28 @@ public sealed class EsquemaRevisionR2Tests
         (await EscalarAsync<long>(c, "SELECT count(*) FROM pg_constraint WHERE conname = 'fk_notificaciones_liquidaciones'", ct)).Should().Be(1);
     }
 
+    /// <summary>
+    /// R4 (ADR-0098): <c>ck_consultas_runt_dia</c> exige que <c>dia_consulta</c> sea el día de <c>consultado_en</c> en Colombia. A las
+    /// 19:30 de Bogotá ya es el día siguiente en UTC: ese día UTC se rechaza y el de Colombia se acepta.
+    /// </summary>
+    [Fact]
+    public async Task R4_el_CHECK_del_dia_de_consultas_runt_rechaza_un_dia_que_no_es_el_de_Colombia()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await A.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        await using var c = new NpgsqlConnection(api.BaseDeDatos);
+        await c.OpenAsync(ct);
+        const string insertar = "INSERT INTO impuestos.consultas_runt (id, tenant_id, placa, consultado_en, dia_consulta, datos_cifrado) "
+            + "VALUES (gen_random_uuid(), gen_random_uuid(), 'ABC123', '2026-12-09 19:30:00-05', '{0}', '\\x00')";
+
+        var diaUtc = () => EscalarAsync<object?>(c, string.Format(System.Globalization.CultureInfo.InvariantCulture, insertar, "2026-12-10"), ct);
+
+        (await diaUtc.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("ck_consultas_runt_dia");
+        await EscalarAsync<object?>(c, string.Format(System.Globalization.CultureInfo.InvariantCulture, insertar, "2026-12-09"), ct);
+        (await EscalarAsync<short>(c, "SELECT formato FROM impuestos.consultas_runt", ct)).Should().Be(1, "formato por defecto");
+    }
+
     private static Task<string?> ComentarioAsync(NpgsqlConnection c, string tabla, string columna, CancellationToken ct) =>
         EscalarAsync<string?>(c,
             $"SELECT col_description('impuestos.{tabla}'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'impuestos.{tabla}'::regclass AND attname = '{columna}'))", ct);

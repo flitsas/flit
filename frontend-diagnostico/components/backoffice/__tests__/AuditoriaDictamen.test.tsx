@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { AuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
+import { AuditoriaDictamen, PanelAuditoriaDictamen } from "@/components/backoffice/AuditoriaDictamen";
 import type { VersionDictamen } from "@/lib/backoffice/api";
 import { EMPRESA_A, LOTE, llamadas, simularApi } from "@/lib/backoffice/__tests__/datos";
 
@@ -95,5 +95,58 @@ describe("AuditoriaDictamen — AP-8: texto fijo en el error", () => {
     expect(aviso).toHaveTextContent("Intenta de nuevo en un momento.");
     expect(aviso).not.toHaveTextContent(SECRETO_AP8);
     expect(within(aviso).getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+});
+
+const montarPanel = () =>
+  render(<PanelAuditoriaDictamen titulo="Auditoría del dictamen · TST001" onCerrar={() => {}} diagnosticoId={LOTE} vehiculoId={VEHICULO} empresa={EMPRESA_A} />);
+
+describe("Auditoría del dictamen — PDF de las versiones (Feature B, oleada 5)", () => {
+  // Como en PanelDeudaSaneamiento: jsdom no sabe crear un objectURL del Blob de la respuesta; se simula la descarga.
+  beforeEach(() => {
+    Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:prueba"), configurable: true });
+    Object.defineProperty(URL, "revokeObjectURL", { value: vi.fn(), configurable: true });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  });
+
+  it("con versiones, el botón va sobre la lista y pide el PDF con ?empresa=", async () => {
+    const api = simularApi({
+      [RUTA]: () => Response.json({ versiones: [ajuste, automatica] }),
+      [`${RUTA}/pdf`]: () => new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="versiones-dictamen-ABC123.pdf"' } }),
+    });
+    montarPanel();
+    const lista = await screen.findByRole("list", { name: "Versiones del dictamen" });
+    const b = screen.getByRole("button", { name: "Descargar PDF de las versiones del dictamen" });
+    // MENOR 8w: en el pie del panel, no en una fila sobre la lista.
+    expect(lista.parentElement).not.toContainElement(b);
+    fireEvent.click(b);
+    expect(await screen.findByText("Descarga iniciada: versiones-dictamen-ABC123.pdf")).toBeInTheDocument();
+    expect(new URL(String(llamadas(api, "GET", `${PATH}/pdf`)[0][0]), "http://localhost").searchParams.get("empresa")).toBe(EMPRESA_A);
+  });
+
+  it("sin versiones no hay botón; un 403 con solo código dice que falta permiso", async () => {
+    simularApi({ [RUTA]: () => Response.json({ versiones: [] }) });
+    const { unmount } = montarPanel();
+    await screen.findByText("Este vehículo aún no tiene dictamen.");
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+    unmount();
+    simularApi({ [RUTA]: () => Response.json({ versiones: [automatica] }), [`${RUTA}/pdf`]: () => Response.json({ code: "SIN_PERMISO", error: "SIN_PERMISO" }, { status: 403 }) });
+    montarPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("No tienes permiso para descargar este PDF.");
+  });
+});
+
+describe("Auditoría del dictamen — 5xx del PDF (REX)", () => {
+  beforeEach(() => {
+    Object.defineProperty(URL, "createObjectURL", { value: vi.fn(() => "blob:prueba"), configurable: true });
+  });
+  it("un 502 con title en inglés no se muestra: sale el texto del botón en español", async () => {
+    simularApi({ [RUTA]: () => Response.json({ versiones: [automatica] }), [`${RUTA}/pdf`]: () => Response.json({ title: "Bad Gateway" }, { status: 502 }) });
+    montarPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).not.toHaveTextContent(/Bad Gateway/);
+    expect(alerta).toHaveTextContent("No se pudo generar el PDF de las versiones del dictamen: fallo al armar el archivo.");
   });
 });

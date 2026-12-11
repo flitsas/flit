@@ -34,9 +34,12 @@ public sealed class MapeoImpuestoTests
     [InlineData("impuesto_caida", "HTTP_5XX", ClaseError.Transitorio)]
     [InlineData("impuesto_estado_no_ok", "ESTADO_NO_OK", ClaseError.Definitivo)]
     [InlineData("impuesto_credencial_no_configurada", "CREDENCIAL_NO_CONFIGURADA", ClaseError.Definitivo)]
-    [InlineData("impuesto_no_confirmado_tiempo", "NO_CONFIRMADO_TIEMPO", ClaseError.Definitivo)]
-    [InlineData("impuesto_solicitud_invalida", "ESTADO_NO_OK", ClaseError.Definitivo)]
-    [InlineData("impuesto_fuente_inactiva", "FUENTE_INACTIVA", ClaseError.Definitivo)]
+    [InlineData("impuesto_no_confirmado_tiempo", "NO_CONFIRMADO_TIEMPO", ClaseError.Transitorio)]
+    [InlineData("impuesto_solicitud_invalida", "SOLICITUD_INVALIDA", ClaseError.Definitivo)]
+    [InlineData("impuesto_fuente_inactiva", "FUENTE_INACTIVA", ClaseError.Transitorio)]
+    [InlineData("impuesto_captcha_bloqueado", "CAPTCHA_BLOQUEADO", ClaseError.Transitorio)]
+    [InlineData("impuesto_propietario_no_coincide", "PROPIETARIO_NO_COINCIDE", ClaseError.Definitivo)]
+    [InlineData("impuesto_portal_rechazo", "PORTAL_RECHAZO", ClaseError.Definitivo)]
     public void Cada_clave_de_chequeo_produce_su_tipo_error_y_su_clase(string clave, string tipo, ClaseError clase)
     {
         var respuesta = ConChequeo(clave);
@@ -54,12 +57,12 @@ public sealed class MapeoImpuestoTests
     }
 
     [Fact]
-    public void Una_solicitud_rechazada_por_la_fuente_es_ESTADO_NO_OK_definitivo_y_no_HTTP_5XX()
+    public void Una_solicitud_invalida_tiene_tipo_propio_definitivo_y_no_ESTADO_NO_OK_ni_HTTP_5XX()
     {
         var mapeada = MapeoImpuesto.Mapear(ConChequeo("impuesto_solicitud_invalida"), "05");
 
         mapeada.Resultado.Should().BeNull();
-        mapeada.Error!.TipoError.Should().Be("ESTADO_NO_OK").And.NotBe("HTTP_5XX");
+        mapeada.Error!.TipoError.Should().Be("SOLICITUD_INVALIDA").And.NotBe("ESTADO_NO_OK").And.NotBe("HTTP_5XX");
         ClasificadorErrores.Clasificar(mapeada.Error.TipoError).Should().Be(ClaseError.Definitivo, "no se reintenta solo");
         mapeada.Error.Mensaje.Should().NotContain("El proveedor no respondió");
     }
@@ -97,8 +100,26 @@ public sealed class MapeoImpuestoTests
         resultado.AvaluoComercial.Should().BeNull();
         resultado.UltimoPago.Should().BeNull();
         resultado.LiquidacionConsolidadaId.Should().BeNull();
+        resultado.PazYSalvoArchivoId.Should().BeNull();
         resultado.PeriodoCertificacion.Should().BeNull();
         resultado.FechaConsultaProveedor.Should().BeNull();
+    }
+
+    [Fact]
+    public void Paz_y_salvo_guarda_el_archivo_en_el_payload_y_un_id_en_blanco_queda_fuera()
+    {
+        var conArchivo = Confirmada(tieneDeuda: false, montoInformado: false);
+        conArchivo.PazYSalvoArchivoId = "archivo-paz-1";
+        var json = JsonSerializer.Serialize(MapeoImpuesto.Mapear(conArchivo, "76").Resultado, EjecutorPorPersonas.Json);
+        using var doc = JsonDocument.Parse(json);
+        doc.RootElement.GetProperty("paz_y_salvo_archivo_id").GetString().Should().Be("archivo-paz-1");
+        doc.RootElement.GetProperty("tiene_deuda").GetBoolean().Should().BeFalse();
+
+        var vacio = Confirmada(tieneDeuda: false, montoInformado: false);
+        vacio.PazYSalvoArchivoId = " ";
+        var sin = MapeoImpuesto.Mapear(vacio, "76").Resultado!;
+        sin.PazYSalvoArchivoId.Should().BeNull();
+        JsonSerializer.Serialize(sin, EjecutorPorPersonas.Json).Should().NotContain("paz_y_salvo_archivo_id");
     }
 
     [Fact]

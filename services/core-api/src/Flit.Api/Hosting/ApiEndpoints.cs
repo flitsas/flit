@@ -43,10 +43,13 @@ internal static class ApiEndpoints
         app.MapInternalJwksEndpoints(); // JWKS público del token de usuario (core-ict valida con él)
         app.MapExternalAuthEndpoints(); // HU #13087 (Épica #12737) — POST /api/v1/external/auth/token
         app.MapExternalAttachmentEndpoints(); // HU #13263 (Épica #12741) — POST /api/v1/external/tramites/{id}/adjuntos
+        app.MapExternalIrucEndpoints(); // Épica #14780 (IRUC) — POST /api/v1/external/iruc/consultas/{servicio}
         app.MapExternalSyncEndpoints(); // HU #13081 (Épica #12737) — GET /api/v1/external/tramites/sync
         app.MapSecurityEndpoints();
         app.MapSecurityBulkInvitationEndpoints(); // Feature #14420 (HU #14424) — /security/invitations/bulk*
         app.MapUserUiPreferencesEndpoints();
+        app.MapSessionPolicyEndpoints(); // Épica #14492 (HU #14834) — /api/v1/admin/plataforma/sesion
+        app.MapSessionActivityEndpoints(); // Épica #14492 (HU #14830) — /api/v1/me/session/{heartbeat,status}
         app.MapDrFlitEndpoints(); // Épica #12718 — POST /api/v1/dr-flit/chat
         app.MapAdminPlataformaDrFlitEndpoints(); // HU #14771 — visibilidad UI DR. FLIT (SuperAdmin)
         app.MapAdminCompaniesEndpoints();
@@ -97,6 +100,7 @@ internal static class ApiEndpoints
         app.MapAdminBannersEndpoints();
         app.MapAdminExternalClientsEndpoints(); // HU #13088 (Épica #12737) — clientes de integración externos (SuperAdmin)
         app.MapAdminExternalIntegrationsEndpoints(); // HU #14067 (Épica #14021) — integraciones externas por compañía (SuperAdmin)
+        app.MapServiceIrucExternalIntegrationsEndpoints(); // Épica #14780 — clientes de API de IRUC, para core-iruc (svc-iruc)
         app.MapAdminPlataformaPersonaNaturalEndpoints(); // Feature J (Épica #14021) — tarifas, configuración y contenido del portal (SuperAdmin)
         app.MapAdminOtPortalTarifasEndpoints(); // Épica #14297 (Feature #14387) — precios del portal Persona Natural desde el dashboard del OT
         app.MapAdminPortalCobroEndpoints(); // HU#14393 (Feature #14392, Épica #14297) — medios de pago y switches de cobro del portal
@@ -117,6 +121,7 @@ internal static class ApiEndpoints
         app.MapAdminGeneracionDocumentalEndpoints();
         app.MapTramitesEndpoints();
         app.MapBulkTramitesEndpoints();
+        app.MapEnvioOtMasivoEndpoints(); // HU #14910
         // Epic #12543 — aceptación de Términos y Condiciones antes de abrir el asistente.
         app.MapTramitesTermsAcceptanceEndpoints();
         app.MapTransfersEndpoints();
@@ -166,6 +171,8 @@ internal static class ApiEndpoints
         app.MapTramitesVehicleBodyworksEndpoints();
         app.MapTramitesVehicleServiceTypesEndpoints();
         app.MapTramitesStatusHistoryEndpoints();
+        app.MapTramitesTrackingPdfEndpoints(); // Épica #14781
+        app.MapTrackingDocumentoPdfEndpoints(); // Feature B: LOG QX, Confirmación RUNT, historial por placa
         app.MapTramitesNotificationDispatchesEndpoints();
         app.MapLegalRepresentativeConsumptionEndpoints();
 

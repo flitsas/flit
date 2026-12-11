@@ -98,7 +98,11 @@ public sealed record FilaVehiculoDto(
     [property: JsonPropertyName("veredicto")] string? Veredicto = null,
     [property: JsonPropertyName("dictamen_ajustado")] bool DictamenAjustado = false,
     [property: JsonPropertyName("version")] long Version = 0,
-    [property: JsonPropertyName("saneamiento")] Saneamiento.SaneamientoFilaDto? Saneamiento = null)
+    [property: JsonPropertyName("saneamiento")] Saneamiento.SaneamientoFilaDto? Saneamiento = null,
+    /// <summary>Organismo de tránsito que dejó el RUNT (<c>transit_office_name</c>). Ausente hasta que esa consulta cierra.</summary>
+    [property: JsonPropertyName("secretaria")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? Secretaria = null)
 {
     /// <summary>Rótulo del tipo de identificador (punto 5): «Placa de carro», «Placa de motocarro», «VIN»…</summary>
     [JsonPropertyName("tipo_identificador_etiqueta")]
@@ -108,7 +112,8 @@ public sealed record FilaVehiculoDto(
 
 /// <summary>
 /// Una celda del semáforo: fuente, estado, motivo de N/A, tipo de error y la fecha y hora del dato (D-10; en la reutilizada,
-/// la del dato original). Sin origen, usuario manual, payload ni documentos (R-20).
+/// la del dato original). Sin origen, usuario manual, payload ni documentos (R-20). En reintento automático (HU #14808) trae además
+/// <c>intento</c> e <c>intentos_max</c> para el indicador «Intento n/m».
 /// </summary>
 public sealed record CeldaGrillaDto(
     [property: JsonPropertyName("id")] Guid Id,
@@ -122,7 +127,18 @@ public sealed record CeldaGrillaDto(
     /// <summary>Solo impuesto COMPLETADO con deuda confirmada. Ausente si es false. El semáforo no se pinta en verde.</summary>
     [property: JsonPropertyName("tiene_deuda")]
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    bool TieneDeuda = false)
+    bool TieneDeuda = false,
+    /// <summary>
+    /// HU #14808: reintento automático en que va la celda (<c>intentos_auto</c>), solo si está PENDIENTE o EN_CURSO con
+    /// <c>intentos_auto &gt; 0</c>; ausente en otro caso (error definitivo, reintentos agotados, completada o sin reintento).
+    /// </summary>
+    [property: JsonPropertyName("intento")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? Intento = null,
+    /// <summary>HU #14808: reintentos automáticos permitidos (<c>MaxReintentos</c> configurado); presente solo junto con <c>intento</c>.</summary>
+    [property: JsonPropertyName("intentos_max")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    int? IntentosMax = null)
 {
     /// <summary>Rótulo del estado de la celda (punto 5): «Pendiente», «En curso», «Completado», «Error» o «No aplica».</summary>
     [JsonPropertyName("estado_etiqueta")]

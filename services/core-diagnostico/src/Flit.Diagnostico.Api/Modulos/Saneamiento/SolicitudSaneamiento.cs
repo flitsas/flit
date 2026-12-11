@@ -20,7 +20,8 @@ namespace Flit.Diagnostico.Api.Modulos.Saneamiento;
 /// escrituras van por <see cref="EscritorSaneamiento"/> en una transacción. Logs: ids, estados y conteos; nunca placa ni textos.
 /// </summary>
 internal sealed partial class SolicitudSaneamiento(
-    DiagnosticoDb db, UsuarioActual usuario, TimeProvider reloj, ILogger<SolicitudSaneamiento> logger, Infraestructura.Archivos.IFabricaAlmacen almacenes)
+    DiagnosticoDb db, UsuarioActual usuario, TimeProvider reloj, ILogger<SolicitudSaneamiento> logger, Infraestructura.Archivos.IFabricaAlmacen almacenes,
+    LanzadorReconsulta lanzador)
 {
     public const string CodigoNoTerminado = "VEHICULO_NO_TERMINADO";
     public const string CodigoYaSolicitado = ElegibilidadSaneamiento.YaSolicitado;
@@ -55,7 +56,11 @@ internal sealed partial class SolicitudSaneamiento(
         var aplicadas = await EnTransaccionAsync(async () =>
         {
             var escritas = await EscritorSaneamiento.SolicitarAsync(db, [new(cabecera.TenantId, id, vid)], usuario.Id, reloj.GetUtcNow(), ct).ConfigureAwait(false);
-            return escritas.Creados.Count == 0 ? throw YaSolicitado() : escritas;
+            if (escritas.Creados.Count == 0)
+                throw YaSolicitado();
+            // HU #14810: la reconsulta de las fuentes con novedad sale en el mismo INSERT (y sus trabajos en la misma outbox).
+            await lanzador.LanzarAsync(escritas.Creados[0], ct).ConfigureAwait(false);
+            return escritas;
         }, ct).ConfigureAwait(false);
         LogMarcado(logger, aplicadas.Creados[0].Id, vid, id);
         return Results.Created((string?)null, await DetalleDeAsync(cabecera.TenantId, vid, ct).ConfigureAwait(false));
@@ -68,21 +73,37 @@ internal sealed partial class SolicitudSaneamiento(
         await VehiculoDelLoteAsync(cabecera, vid, ct).ConfigureAwait(false);
         try
         {
-            var saneamiento = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            var (saneamiento, canceladas) = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 db.ChangeTracker.Clear();
                 await using var transaccion = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                // HU #14810 (ADR-0095): cabecera → vehículo bloqueados ANTES de leer el saneamiento, como el backoffice; así una escritura
+                // de la reconsulta no cae entre la lectura y el guardado (sin 409 SANEAMIENTO_EN_GESTION falso).
+                await EscritorReconsulta.BloquearAsync(db, cabecera.TenantId, id, vid, ct).ConfigureAwait(false);
                 var saneamiento = await Vigentes(cabecera.TenantId, vid).SingleOrDefaultAsync(ct).ConfigureAwait(false)
                     ?? throw SinSaneamiento();
                 if (saneamiento.Estado != EstadoSaneamiento.Solicitado)
                     throw EnGestion();
+                var ahora = reloj.GetUtcNow();
                 await EscritorSaneamiento.TransicionarAsync(
-                    db, saneamiento, AccionSaneamiento.Desmarcar, ActorSaneamiento.Compania, usuario.Id, null, reloj.GetUtcNow(), ct).ConfigureAwait(false);
+                    db, saneamiento, AccionSaneamiento.Desmarcar, ActorSaneamiento.Compania, usuario.Id, null, ahora, ct).ConfigureAwait(false);
+                // La reconsulta en curso queda NO_CONFIRMADO / CANCELADA en la propiedad seguida (nunca SQL sobre el mismo saneamiento).
+                var canceladas = 0;
+                if (ReconsultaGuardada.Leer(saneamiento.Reconsulta) is { } reconsulta)
+                {
+                    var (cancelada, cuantas) = reconsulta.Cancelar(ahora);
+                    canceladas = cuantas;
+                    if (cuantas > 0)
+                        saneamiento.Reconsulta = cancelada.Serializar();
+                }
+
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await transaccion.CommitAsync(ct).ConfigureAwait(false);
-                return saneamiento;
+                return (saneamiento, canceladas);
             }).ConfigureAwait(false);
             LogDesmarcado(logger, saneamiento.Id, vid, id);
+            if (canceladas > 0)
+                LogReconsultaCancelada(logger, saneamiento.Id, vid, canceladas, LanzadorReconsulta.Origen);
             return Results.NoContent();
         }
         catch (DbUpdateConcurrencyException)
@@ -131,15 +152,31 @@ internal sealed partial class SolicitudSaneamiento(
                 elegibles.Add(vehiculo);
         }
 
+        var lanzadas = 0;
         var aplicadas = elegibles.Count == 0
             ? new SolicitudesAplicadas([], [])
-            : await EnTransaccionAsync(() => EscritorSaneamiento.SolicitarAsync(db, elegibles, usuario.Id, reloj.GetUtcNow(), ct), ct).ConfigureAwait(false);
+            : await EnTransaccionAsync(async () =>
+            {
+                var escritas = await EscritorSaneamiento.SolicitarAsync(db, elegibles, usuario.Id, reloj.GetUtcNow(), ct).ConfigureAwait(false);
+                // HU #14810: una reconsulta por saneamiento creado, sin límite (Seg D1); cuenta los que encolaron al menos un trabajo.
+                // Cabeceras y celdas se leen una vez por lote antes del bucle, no por vehículo.
+                lanzadas = 0;
+                var datos = await lanzador.PrecargarAsync(escritas.Creados, ct).ConfigureAwait(false);
+                foreach (var creado in escritas.Creados)
+                {
+                    if (await lanzador.LanzarAsync(creado, datos[creado.VehiculoId], ct).ConfigureAwait(false))
+                        lanzadas++;
+                }
+
+                return escritas;
+            }, ct).ConfigureAwait(false);
         foreach (var vid in aplicadas.YaSolicitados)
             motivos[vid] = ElegibilidadSaneamiento.YaSolicitado;
         LogMasivo(logger, ids.Count, aplicadas.Creados.Count, motivos.Count);
         return Results.Ok(new SolicitudesSaneamientoDto(
             aplicadas.Creados.Count,
-            [.. ids.Where(motivos.ContainsKey).Select(vid => new OmitidoSaneamientoDto(vid, motivos[vid]))]));
+            [.. ids.Where(motivos.ContainsKey).Select(vid => new OmitidoSaneamientoDto(vid, motivos[vid]))],
+            lanzadas));
     }
 
     /// <summary>GET: el saneamiento no anulado del vehículo para la compañía (§6.3); 404 <see cref="CodigoSinSaneamiento"/> si no hay.</summary>
@@ -148,6 +185,20 @@ internal sealed partial class SolicitudSaneamiento(
         var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, id, seguir: false, ct).ConfigureAwait(false);
         await VehiculoDelLoteAsync(cabecera, vid, ct).ConfigureAwait(false);
         return await DetalleDeAsync(cabecera.TenantId, vid, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Feature B (Oleada 5) — el MISMO detalle que ve la compañía (<see cref="DetalleAsync"/>: lote visible → vehículo del lote → saneamiento
+    /// no anulado) más la placa del vehículo para el PDF, leída en la compañía del lote.
+    /// </summary>
+    public async Task<(SaneamientoClienteDto Detalle, string? Placa)> DetalleConPlacaAsync(Guid id, Guid vid, CancellationToken ct)
+    {
+        var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, id, seguir: false, ct).ConfigureAwait(false);
+        await VehiculoDelLoteAsync(cabecera, vid, ct).ConfigureAwait(false);
+        var detalle = await DetalleDeAsync(cabecera.TenantId, vid, ct).ConfigureAwait(false);
+        var placa = await db.Set<VehiculoDiagnostico>().AsNoTracking().Where(v => v.TenantId == cabecera.TenantId && v.Id == vid)
+            .Select(v => v.Placa ?? v.IdentificadorNorm).SingleAsync(ct).ConfigureAwait(false);
+        return (detalle, placa);
     }
 
     /// <summary>
@@ -195,7 +246,8 @@ internal sealed partial class SolicitudSaneamiento(
                     ? new EvidenciaClienteDto(nombre, tamano, subida)
                     : null))],
             [.. historial.Select(e => new EventoClienteDto(
-                CodigosDeEnum.Codigo(e.Evento), e.OcurridoEn, e.EsFlit ? "FLIT" : "COMPANIA", e.Fuente is { } f ? CodigosDeEnum.Codigo(f) : null, e.Motivo))]);
+                CodigosDeEnum.Codigo(e.Evento), e.OcurridoEn, e.EsFlit ? "FLIT" : "COMPANIA", e.Fuente is { } f ? CodigosDeEnum.Codigo(f) : null, e.Motivo))],
+            LecturaReconsulta.Dto(saneamiento.Reconsulta, reloj.GetUtcNow()));
     }
 
     /// <summary>El saneamiento no anulado del vehículo en la compañía del lote (seguido salvo que se pida AsNoTracking).</summary>
@@ -287,6 +339,10 @@ internal sealed partial class SolicitudSaneamiento(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Saneamiento {SaneamientoId} desmarcado por la compañía (vehículo {VehiculoId}, lote {DiagnosticoId}).")]
     private static partial void LogDesmarcado(ILogger logger, Guid saneamientoId, Guid vehiculoId, Guid diagnosticoId);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Reconsulta del saneamiento {SaneamientoId} (vehículo {VehiculoId}) cancelada al desmarcar: {Consultas} consultas (origen={Origen}).")]
+    private static partial void LogReconsultaCancelada(ILogger logger, Guid saneamientoId, Guid vehiculoId, int consultas, string origen);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Saneamiento masivo: {Pedidos} vehículos, {Solicitados} solicitados, {Omitidos} omitidos.")]
     private static partial void LogMasivo(ILogger logger, int pedidos, int solicitados, int omitidos);

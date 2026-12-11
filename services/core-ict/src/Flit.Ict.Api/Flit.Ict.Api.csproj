@@ -18,6 +18,14 @@
     <PackageReference Include="Grpc.AspNetCore" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
     <PackageReference Include="Microsoft.IdentityModel.Tokens" />
+    <!-- Feature B (Oleada 4): PDF del recorrido del pretrámite. -->
+    <PackageReference Include="QuestPDF" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Fuentes Poppins (OFL) y bandas del membrete FLIT del PDF (Pdf/PdfKit.cs). -->
+    <EmbeddedResource Include="Pdf\Fuentes\*.ttf" />
+    <EmbeddedResource Include="Pdf\Membretes\*.svg" />
   </ItemGroup>
 
 </Project>

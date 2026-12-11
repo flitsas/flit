@@ -3,6 +3,7 @@
 // La grilla nunca trae el origen de la celda ni quién la llenó (R-20): la pantalla no muestra ningún indicador de dato
 // manual. La API vuelve a validar cada permiso.
 import { ApiError, apiFetch } from "@/lib/api";
+import type { EstimadoFuente } from "@/lib/carga/api";
 import type { Fuente } from "@/lib/configuracion";
 import type { EstadoDiagnostico, ModoDiagnostico } from "@/lib/diagnosticos/api";
 import type { SaneamientoFila } from "@/lib/saneamiento/api";
@@ -29,6 +30,13 @@ export interface CeldaGrilla {
   version: number;
   /** Impuesto COMPLETADO con deuda confirmada. El semáforo no se pinta en verde. */
   tiene_deuda?: boolean;
+  /**
+   * HU #14809: intento en curso (1..3) de una celda PENDIENTE o EN_CURSO que ya se reintentó. Viene junto con `intentos_max`
+   * y solo entonces; en ERROR, COMPLETADO, NA o sin reintentos no viene.
+   */
+  intento?: number;
+  /** HU #14809: MaxReintentos configurado (0..3). Viaja junto con `intento`. */
+  intentos_max?: number;
 }
 
 export interface FilaVehiculo {
@@ -85,6 +93,11 @@ export interface FilaVehiculo {
    */
   saneamiento?: SaneamientoFila | null;
   celdas: CeldaGrilla[];
+  /**
+   * Organismo de tránsito que dejó el RUNT (`transit_office_name`). Ausente hasta que esa consulta cierra.
+   * La columna «Secretaría» lo muestra tal cual.
+   */
+  secretaria?: string | null;
 }
 
 /** Trámite creado desde el diagnóstico (Punto 4): id del borrador en Trámites y su número visible. */
@@ -156,6 +169,36 @@ export interface LoteGrilla {
   usuario_creador: { id: string; nombre: string | null };
 }
 
+/** HU #14806 (contrato F#14800): conteo de celdas del lote por estado. total = realizadas + faltantes. */
+export interface ConteoCeldas {
+  total: number;
+  /** COMPLETADO + ERROR + NA. */
+  realizadas: number;
+  /** PENDIENTE + EN_CURSO. */
+  faltantes: number;
+  pendientes: number;
+  en_curso: number;
+  completadas: number;
+  error: number;
+  na: number;
+}
+
+/** GET /diagnosticos/{id}/avance (HU #14805/#14806, contrato v2). */
+export interface AvanceCeldas {
+  estado: EstadoDiagnostico;
+  /** true solo con el lote EN_PROCESO. */
+  en_vivo: boolean;
+  /** true con el lote COMPLETADO o INCOMPLETO. */
+  terminado: boolean;
+  /** null con el lote CREADO (sin lanzar). */
+  celdas: ConteoCeldas | null;
+  /**
+   * Solo con `?estimado=true` y estimado_consultas = ANTES_DE_LANZAR en la copia de configuración del lote; en otro caso no
+   * viene. `useAvanceCeldas` conserva el último recibido.
+   */
+  estimado?: EstimadoFuente[];
+}
+
 export interface PanelCerrado {
   id: string;
   estado: "INCOMPLETO";
@@ -167,6 +210,14 @@ const ruta = (id: string, sufijo: string) => `/diagnosticos/${encodeURIComponent
 /** GET /diagnosticos/{id}/grilla?desde=N: solo vehículos y celdas con versión mayor que N; estado, columnas y avance siempre. */
 export function obtenerGrilla(id: string, desde: number, signal?: AbortSignal): Promise<Grilla> {
   return apiFetch<Grilla>(ruta(id, `/grilla?desde=${desde}`), { signal });
+}
+
+/**
+ * GET /diagnosticos/{id}/avance: conteo de consultas del lote para el contador en vivo (HU #14806). Sin caché. El `estimado`
+ * solo viene con `?estimado=true` (y estimado ANTES_DE_LANZAR): se pide en la primera lectura, no en cada sondeo.
+ */
+export function obtenerAvance(id: string, { estimado = false, signal }: { estimado?: boolean; signal?: AbortSignal } = {}): Promise<AvanceCeldas> {
+  return apiFetch<AvanceCeldas>(ruta(id, estimado ? "/avance?estimado=true" : "/avance"), { signal, cache: "no-store" });
 }
 
 /** POST /diagnosticos/{id}/cerrar-panel: el lote terminado con errores pasa a INCOMPLETO. */

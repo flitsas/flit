@@ -1022,7 +1022,9 @@ public sealed record ProcedureInstanceModificacionEntry(
     string? ChangedByCompania,
     // Bug #14604 — solo en «documento actualizado por el administrador»: qué documento cambió y los
     // adjuntos nuevo y anterior, para abrirlos desde la línea de tiempo.
-    DocumentoActualizadoLectura? Documento = null);
+    DocumentoActualizadoLectura? Documento = null,
+    // Bug #14820 — correo de quien hizo el cambio de dato; null para actores de sistema.
+    string? ChangedByEmail = null);
 
 /// <summary>
 /// Bug #14604 — documento que el administrador actualizó: tipo, adjunto nuevo y el que estaba antes (si
@@ -1061,6 +1063,9 @@ public sealed record ProcedureInstanceStatusHistoryEntry(
     /// esta HU no la traen y el historial tiene que seguir leyéndose igual.</para>
     /// </summary>
     public string? ChangedByCompania { get; init; }
+
+    /// <summary>Bug #14820 — correo de quien ejecutó el movimiento; solo para mostrarlo en la línea de tiempo.</summary>
+    public string? ChangedByEmail { get; init; }
 
     /// <summary>
     /// Metadata jsonb crudo del evento. En eventos de migración V1→V2 conserva el actor REAL de V1

@@ -1,6 +1,7 @@
 'use client';
 
 import { CampoValorInline } from './primitivos';
+import { BotonDescargarPdf } from '@/components/atom/BotonDescargarPdf';
 import { DETALLE_CARD, DETALLE_NAVY } from './detalle-visual';
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 
@@ -16,6 +17,8 @@ export interface TimelineTrackNode {
     rol: string;
     fecha: string;
     extra?: string;
+    /** Observación del paso (p. ej. el motivo de una anulación). Se muestra en fila propia, aparte de «Detalle». */
+    observacion?: string;
   };
   /**
    * Bug #14604 — «documento actualizado por el administrador»: qué documento cambió y los archivos nuevo
@@ -52,6 +55,13 @@ export interface TimelineTrackPanelProps {
   emptyMessage?: string;
   /** Bug #14604 — abre un archivo de la línea de tiempo en el visor. Sin él, los archivos se listan sin «Ver». */
   onVerDocumento?: (archivo: TimelineArchivo) => void;
+  /**
+   * Épica #14781 — pide el PDF del tracking y dispara la descarga. Sin él no hay botón. Si lanza, el
+   * panel muestra el mensaje del error; el llamador NO lo pasa cuando la línea de tiempo no cargó.
+   */
+  onDescargarPdf?: () => Promise<string | void>;
+  /** Si la línea de tiempo no cargó, en vez del botón se informa por qué no hay descarga. */
+  motivoSinDescarga?: string;
 }
 
 /**
@@ -79,13 +89,26 @@ export interface TimelineTrackPanelProps {
  * en pantalla, pero es exactamente la que el panel promete, y evita depender de hover/click para
  * revelarla.</p>
  */
-export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento }: TimelineTrackPanelProps) {
+export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento, onDescargarPdf, motivoSinDescarga }: TimelineTrackPanelProps) {
+  const cabecera = (
+    <div className="mb-4 flex shrink-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <h4 className="min-w-0 text-sm font-bold" style={{ color: 'var(--di-heading)' }}>
+        {title}
+      </h4>
+      {onDescargarPdf ? (
+        <BotonDescargarPdf onDescargar={onDescargarPdf} ariaLabel={`Descargar PDF de ${title}`} />
+      ) : motivoSinDescarga ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          {motivoSinDescarga}
+        </p>
+      ) : null}
+    </div>
+  );
+
   if (nodes.length === 0) {
     return (
       <div className={CARD}>
-        <h4 className="mb-4 shrink-0 text-sm font-bold" style={{ color: 'var(--di-heading)' }}>
-          {title}
-        </h4>
+        {cabecera}
         <p className="text-xs opacity-70">{emptyMessage ?? 'Sin eventos registrados todavía.'}</p>
       </div>
     );
@@ -93,9 +116,7 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento 
 
   return (
     <div className={CARD}>
-      <h4 className="mb-4 shrink-0 text-sm font-bold" style={{ color: 'var(--di-heading)' }}>
-        {title}
-      </h4>
+      {cabecera}
       <ol aria-label={title} className="relative space-y-4 py-1 pl-5">
         {nodes.map((n, i) => (
           <li key={`${n.label}-${i}`} className="relative">
@@ -143,6 +164,9 @@ export function TimelineTrackPanel({ title, nodes, emptyMessage, onVerDocumento 
                 <CampoValorInline campo="Fecha y hora" valor={n.info.fecha} />
                 {n.info.extra ? (
                   <CampoValorInline campo="Detalle" valor={n.info.extra} className="sm:col-span-2" />
+                ) : null}
+                {n.info.observacion ? (
+                  <CampoValorInline campo="Observación" valor={n.info.observacion} className="sm:col-span-2" />
                 ) : null}
               </dl>
               {n.documento ? (

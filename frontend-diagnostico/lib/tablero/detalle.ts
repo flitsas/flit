@@ -190,6 +190,8 @@ export interface ResultadoImpuestoDetalle {
   liquidacion_consolidada_id?: string | null;
   /** Hay PDF de la liquidación consolidada. */
   tiene_liquidacion_consolidada?: boolean;
+  /** Hay PDF de paz y salvo. El id no llega al navegador. */
+  tiene_paz_y_salvo?: boolean;
   /** La fuente no leyó todas las vigencias (omitido si false). */
   dato_parcial?: boolean;
   periodo_certificacion?: string | null;
@@ -200,6 +202,8 @@ export const FRASE_DEUDA_SIN_VALOR = "Deuda sin valor informado";
 export const FRASE_SIN_DEUDA = "Sin deuda";
 export const FRASE_DATO_PARCIAL = "Dato parcial. El monto que trajo la fuente no se confirma y no se muestra.";
 export const FRASE_DEUDA_DATO_PARCIAL = "Con deuda (dato parcial): la fuente no leyó todas las vigencias.";
+export const FRASE_AL_DIA_DATO_PARCIAL = "Al día (dato parcial): la fuente no entregó el documento completo.";
+export const FRASE_AL_DIA_SIN_DOCUMENTO = "Al día. El portal no entregó documento de paz y salvo.";
 
 /**
  * Frase del impuesto cuando no hay un monto que afirmar (o la deuda es un dato parcial). Null si el total informado se muestra
@@ -207,6 +211,7 @@ export const FRASE_DEUDA_DATO_PARCIAL = "Con deuda (dato parcial): la fuente no 
  */
 export function fraseImpuesto(resultado: ResultadoImpuestoDetalle): string | null {
   if (resultado.tiene_deuda && resultado.dato_parcial) return FRASE_DEUDA_DATO_PARCIAL;
+  if (resultado.tiene_deuda === false && resultado.dato_parcial) return FRASE_AL_DIA_DATO_PARCIAL;
   const sinMonto = resultado.monto_total === null || resultado.monto_total === undefined || resultado.monto_total === 0;
   if (resultado.tiene_deuda && sinMonto) return FRASE_DEUDA_SIN_VALOR;
   if (resultado.tiene_deuda === false && sinMonto) return FRASE_SIN_DEUDA;
@@ -270,31 +275,59 @@ export interface AdvertenciaImpuestoDetalle {
   campo: string;
   anio: number | null;
   texto: string;
+  /** `warnings[].code` (`clearance_unavailable`, `payload_mismatch`…). Ausente en una validación. */
+  codigo?: string | null;
 }
 
-/** Campo de la solicitud del impuesto → nombre legible. Uno que no esté, «Otro dato». */
+/** Campo que no coincide → frase completa. Uno que no esté, la de «otro». */
 const CAMPOS_ADVERTENCIA_IMPUESTO: Readonly<Record<string, string>> = {
-  vehicleType: "Clase del vehículo",
-  secretaryCity: "Ciudad del organismo",
-  secretaryDepartmentCode: "Departamento del organismo",
-  vehicleServiceType: "Servicio",
-  vehicleFuelType: "Combustible",
-  vehicleBrand: "Marca",
-  vehicleModel: "Modelo",
-  OwnerName: "Nombre del propietario",
+  vehicleType: "La clase del vehículo no coincide con la del portal del impuesto.",
+  secretaryCity: "La ciudad del organismo no coincide con la del portal del impuesto.",
+  secretaryDepartmentCode: "El departamento del organismo no coincide con el del portal del impuesto.",
+  vehicleServiceType: "El tipo de servicio del vehículo no coincide con el del portal del impuesto.",
+  vehicleFuelType: "El combustible del vehículo no coincide con el del portal del impuesto.",
+  vehicleBrand: "La marca del vehículo no coincide con la del portal del impuesto.",
+  vehicleModel: "El modelo del vehículo no coincide con el del portal del impuesto.",
+  OwnerName: "El nombre del propietario no coincide con el del portal del impuesto.",
+  DocumentNumber: "El documento del propietario no coincide con el del portal del impuesto.",
+  otro: "Un dato enviado no coincide con el del portal del impuesto.",
 };
 
+/** Código de `warnings[].code` → frase. Un código que no esté queda en el aviso genérico. */
+const AVISOS_IMPUESTO: Readonly<Record<string, string>> = {
+  clearance_unavailable: "El portal no entregó el documento de paz y salvo.",
+  pdf_download_failed: "El portal no entregó el PDF de la liquidación.",
+  file_download_failed: "El portal no entregó el PDF de la liquidación.",
+  s3_error: "El documento del impuesto no se pudo guardar.",
+  period_not_liquidable: "Hay una vigencia pendiente, pero el portal no permite liquidarla.",
+  periodo_en_cobro: "Hay una vigencia en cobro.",
+  periodo_en_cobro_coactivo: "Hay una vigencia en cobro coactivo.",
+  vehiculo_no_encontrado: "El vehículo no aparece en el portal del impuesto.",
+  payload_mismatch: "Un dato enviado no coincide con el del portal del impuesto.",
+};
+
+const AVISOS_CON_VIGENCIA = new Set(["period_not_liquidable", "periodo_en_cobro", "periodo_en_cobro_coactivo"]);
+
 /**
- * Texto de una advertencia del impuesto: el campo que no coincide en español, o el aviso con su vigencia. Nunca el valor
- * enviado ni el del portal (ni siquiera el `texto` del servidor).
+ * Texto de una advertencia del impuesto. El código del aviso o el campo que no coincide, en español. Nunca el valor
+ * enviado ni el del portal (ni siquiera el `texto` del servidor, que puede traer el mensaje crudo).
  */
 export function textoAdvertenciaImpuesto(advertencia: AdvertenciaImpuestoDetalle): string {
+  const campo = Object.hasOwn(CAMPOS_ADVERTENCIA_IMPUESTO, advertencia.campo) ? CAMPOS_ADVERTENCIA_IMPUESTO[advertencia.campo] : CAMPOS_ADVERTENCIA_IMPUESTO.otro;
+  const codigo = advertencia.codigo ?? "";
+  const desajusteConCampo = codigo === "payload_mismatch" && advertencia.campo !== "" && advertencia.campo !== "otro";
+  if (advertencia.tipo === "VALIDACION" || desajusteConCampo) return campo;
+  if (Object.hasOwn(AVISOS_IMPUESTO, codigo)) {
+    const aviso = AVISOS_IMPUESTO[codigo];
+    return advertencia.anio !== null && advertencia.anio !== undefined && AVISOS_CON_VIGENCIA.has(codigo)
+      ? `${aviso.slice(0, -1)} (${advertencia.anio}).`
+      : aviso;
+  }
   if (advertencia.tipo === "AVISO")
     return advertencia.anio !== null && advertencia.anio !== undefined
-      ? `La fuente del impuesto dejó un aviso sobre la vigencia ${advertencia.anio}.`
-      : "La fuente del impuesto dejó un aviso.";
-  const campo = Object.hasOwn(CAMPOS_ADVERTENCIA_IMPUESTO, advertencia.campo) ? CAMPOS_ADVERTENCIA_IMPUESTO[advertencia.campo] : "Otro dato";
-  return `Dato que no coincide con el portal: ${campo}`;
+      ? `El portal del impuesto informó un aviso sobre la vigencia ${advertencia.anio}.`
+      : "El portal del impuesto informó un aviso.";
+  return campo;
 }
 
 export interface DetalleCelda {
@@ -328,6 +361,10 @@ export interface DetalleCelda {
   advertencias?: AdvertenciaImpuestoDetalle[] | null;
   /** HU #14563 B5. Auditoría saneada; ausente o null en el API anterior o sin intentos no manuales. */
   auditoria?: AuditoriaConsulta | null;
+  /** Solo IMPUESTO_DEPARTAMENTAL: nombre del departamento del organismo. Null si el catálogo no lo reconoce. */
+  departamento?: string | null;
+  /** Solo IMPUESTO_DEPARTAMENTAL: secretaría (organismo de tránsito que dejó el RUNT). */
+  secretaria?: string | null;
 }
 
 /** Carga el detalle de una celda; la pantalla de backoffice (F06-H5) pasa la suya con `?empresa=`. */
@@ -339,6 +376,11 @@ export interface ErrorDetalle {
   tipo: TipoErrorDetalle;
   titulo: string;
   mensaje: string;
+}
+
+/** Feature B (oleada 5) — GET …/consultas/{fuente}/auditoria/pdf: la «Auditoría de consulta» de la celda (compañía). */
+export function rutaAuditoriaCeldaPdf(loteId: string, vehiculoId: string, fuente: string): string {
+  return `${rutaDetalleCelda(loteId, vehiculoId, fuente as Fuente)}/auditoria/pdf`;
 }
 
 /** Ruta del detalle bajo /api/v1/diagnostico. */
@@ -392,10 +434,15 @@ const TIPOS_ERROR: Record<string, string> = {
   SIN_DOCUMENTO: "Falta el documento del propietario para consultar el impuesto.",
   SIN_MODELO: "Falta el modelo del vehículo para consultar el impuesto.",
   ORGANISMO_INCOMPLETO: "El organismo de tránsito no tiene municipio para consultar el impuesto.",
-  FUENTE_INACTIVA: "La consulta del impuesto de este departamento no está disponible en este momento. Intenta de nuevo más tarde.",
+  FUENTE_INACTIVA:
+    "El portal del departamento está temporalmente deshabilitado. Se reintentó automáticamente sin éxito; intenta de nuevo más tarde.",
   SIN_NOMBRE_PROPIETARIO: "Falta el nombre del propietario para consultar el impuesto.",
   CREDENCIAL_NO_CONFIGURADA: "Credencial de impuesto no configurada para la compañía.",
-  NO_CONFIRMADO_TIEMPO: "No confirmado (tiempo): la fuente no terminó la consulta a tiempo.",
+  NO_CONFIRMADO_TIEMPO: "El portal del departamento tardó demasiado en responder. Se reintentó automáticamente sin éxito.",
+  PROPIETARIO_NO_COINCIDE: "Los datos del propietario no coinciden con los del portal del departamento. Revisa el documento del propietario.",
+  PORTAL_RECHAZO: "El portal del departamento rechazó la consulta de esta placa.",
+  CAPTCHA_BLOQUEADO: "El portal del departamento bloqueó el ingreso. Se reintentó automáticamente sin éxito.",
+  SOLICITUD_INVALIDA: "Los datos enviados para esta placa no son válidos.",
 };
 
 /** Texto claro del tipo_error de la celda o de una persona; un código desconocido no se muestra crudo. */
@@ -420,7 +467,7 @@ const PESOS = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP
 export function formatearPesos(valor: string | number | null): string {
   if (valor === null || valor === "") return "—";
   const numero = typeof valor === "number" ? valor : Number(valor);
-  return Number.isFinite(numero) ? PESOS.format(numero) : "—";
+  return Number.isFinite(numero) ? PESOS.format(numero).replace(/\s/g, " ") : "—";
 }
 
 /** «AAAA-MM-DD» → «DD/MM/AAAA»; cualquier otra forma, tal cual. */

@@ -351,3 +351,48 @@ describe("FE-C — onConfirmado: aviso cuando la API confirma", () => {
     expect(screen.getByRole("button", { name: NOMBRE })).toHaveAttribute("aria-pressed", "true");
   });
 });
+
+// HU #14811 (spec-ui F14803 §4): tras el 201 la fila adopta el saneamiento del servidor, que trae `reconsulta`; el optimista no
+// inventa «Reconsultando…». Con la reconsulta EN_CURSO, quitar la solicitud la cancela: se avisa como texto secundario de la
+// variante «fila» enlazado por aria-describedby.
+describe("HU #14811 — reconsulta al marcar", () => {
+  const RECONSULTA = {
+    estado: "EN_CURSO" as const,
+    iniciada_en: "2026-12-01T15:02:11Z",
+    vence_en: "2026-12-01T15:17:11Z",
+    terminada_en: null,
+    fuentes: [{ fuente: "SOAT" as const, celda: "RUNT" as const, estado: "EN_CURSO" as const, motivo: null }],
+  };
+  const AVISO = "Si quitas la solicitud, se cancela la reconsulta en curso.";
+
+  it("AC1: PUT 201 con reconsulta → onCambio y onConfirmado reciben la fila con la reconsulta del servidor (el optimista no la trae)", async () => {
+    simularApi({ [PUT]: () => Response.json({ ...SANEAMIENTO_API, reconsulta: RECONSULTA }, { status: 201 }) });
+    const onCambio = vi.fn();
+    const onConfirmado = vi.fn();
+    montar(SIN, { onCambio, onConfirmado });
+    fireEvent.click(screen.getByRole("button", { name: NOMBRE }));
+    expect(onCambio).toHaveBeenNthCalledWith(1, "SOLICITADO", SOLICITADO);
+    await esperar();
+    expect(onCambio).toHaveBeenLastCalledWith("SOLICITADO", { ...SOLICITADO, reconsulta: RECONSULTA });
+    expect(onConfirmado).toHaveBeenCalledWith("SOLICITADO", { ...SOLICITADO, reconsulta: RECONSULTA });
+  });
+
+  it("encendida con la reconsulta EN_CURSO: el aviso de cancelación es visible y describe el botón", () => {
+    simularApi({});
+    montar({ ...SOLICITADO, reconsulta: RECONSULTA });
+    const boton = screen.getByRole("button", { name: NOMBRE });
+    const aviso = screen.getByText(AVISO);
+    expect(aviso).toBeVisible();
+    expect(boton.getAttribute("aria-describedby")).toBe(aviso.id);
+  });
+
+  it("sin reconsulta en curso (null o ya final) no hay aviso", () => {
+    simularApi({});
+    const { unmount } = montar({ ...SOLICITADO, reconsulta: null });
+    expect(screen.queryByText(AVISO)).toBeNull();
+    unmount();
+    montar({ ...SOLICITADO, reconsulta: { ...RECONSULTA, estado: "SANEADO" } });
+    expect(screen.queryByText(AVISO)).toBeNull();
+    expect(screen.getByRole("button", { name: NOMBRE })).not.toHaveAttribute("aria-describedby");
+  });
+});

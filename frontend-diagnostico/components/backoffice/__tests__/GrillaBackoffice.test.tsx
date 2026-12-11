@@ -332,7 +332,7 @@ describe("GrillaBackoffice — HU #14584 §6.4 (A6.6): Dictamen y Auditoría en 
     await tabla();
     expect(screen.getByLabelText("Buscar por placa o VIN")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Fuente" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Estado" })).toBeDisabled();
+    expect(screen.queryByRole("combobox", { name: "Estado" })).toBeNull();
     expect(screen.getByRole("button", { name: "Limpiar filtros" })).toBeDisabled();
   });
 
@@ -417,5 +417,19 @@ describe("GrillaBackoffice — AP-8: textos fijos", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actualizar" }));
     expect(await screen.findByText("No se pudo volver a leer la grilla. Intenta de nuevo en un momento.")).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(SECRETO_AP8);
+  });
+});
+
+// Corrección de la épica #14776 (auditoría UI #14807): cambiar un filtro vuelve a la página 1 en vez de quedarse en la 4.
+describe("GrillaBackoffice — HU #14807: un filtro nuevo vuelve a la página 1", () => {
+  it("en la última página, escribir en la búsqueda abre la grilla en «Pág. 1»", async () => {
+    const muchos = Array.from({ length: 35 }, (_, i) => vehiculoBo(i + 1, [celdaBo(i + 1, "RUNT", "COMPLETADO")]));
+    montar(grillaBo({ vehiculos: muchos, avance: { vehiculos: 35, terminados: 35 } }));
+    await tabla();
+    const nav = () => screen.getByRole("navigation", { name: "Paginación de Semáforo de consultas del lote" });
+    fireEvent.click(within(nav()).getByRole("button", { name: "Última página" }));
+    expect(within(nav()).getByText("Pág. 4 de 4")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar por placa o VIN"), { target: { value: "TST0" } });
+    expect(within(nav()).getByText("Pág. 1 de 4")).toBeInTheDocument();
   });
 });

@@ -53,6 +53,12 @@ public enum PlateAssignmentFailure
     /// sigue en preasignación.
     /// </summary>
     InvalidPlateFormatForClass,
+
+    /// <summary>
+    /// Bug #14904 — «Corregir placa» solo aplica a un trámite en <c>asignado</c>: en cualquier otro
+    /// estado la placa ya no está en la etapa editable (la UI tampoco lo ofrece). La corrección no se consume.
+    /// </summary>
+    NotAssigned,
 }
 
 /// <summary>

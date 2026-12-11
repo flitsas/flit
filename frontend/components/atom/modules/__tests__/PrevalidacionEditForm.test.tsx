@@ -142,9 +142,19 @@ describe('PrevalidacionEditForm (HU #10944)', () => {
 
 describe('PrevalidacionResendResultPanel — sin enlace de captura (Bug #14674 AC4)', () => {
   it('informa el correo de envío y no muestra ni ofrece copiar el enlace', () => {
-    render(<PrevalidacionResendResultPanel email="a@b.co" resendCount={1} onClose={() => {}} />);
+    render(<PrevalidacionResendResultPanel email="a@b.co" usados={2} max={3} onClose={() => {}} />);
     expect(screen.getByText(/se envió un enlace nuevo a a@b\.co/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /copiar/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('los intentos de envío usan los mismos números de la columna «intentos» (usados de máximo)', () => {
+    render(<PrevalidacionResendResultPanel email="a@b.co" usados={2} max={3} onClose={() => {}} />);
+    expect(screen.getByText('Intentos de envío usados: 2 de 3.')).toBeInTheDocument();
+  });
+
+  it('respeta un máximo distinto de 3 (configurable por compañía)', () => {
+    render(<PrevalidacionResendResultPanel email="a@b.co" usados={4} max={5} onClose={() => {}} />);
+    expect(screen.getByText('Intentos de envío usados: 4 de 5.')).toBeInTheDocument();
   });
 });

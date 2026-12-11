@@ -168,6 +168,7 @@ public static class DevelopmentAuthSeeder
         await SeedResetPasswordPermissionsAsync(db, cancellationToken);
         await SeedAdminTramiteAdvancedPermissionsAsync(db, cancellationToken);
         await SeedConsolidadoMasivoPermissionsAsync(db, cancellationToken); // Épica #13216 — HU13369
+        await SeedEnvioOtMasivoPermissionsAsync(db, cancellationToken); // HU14910
     }
 
     /// <summary>
@@ -1816,6 +1817,78 @@ public static class DevelopmentAuthSeeder
             .ToListAsync(ct);
         // HU #13640: solo SuperAdmin se re-concilia en cada arranque; el resto recibe el default únicamente
         // cuando el permiso se crea en esta ejecución (un grant retirado por el Super Admin no vuelve).
+        foreach (var role in roles.Where(r => actionCreated || r.Code == "SuperAdmin"))
+        {
+            var alreadyGranted = await db.RoleGrants
+                .AnyAsync(g => g.RoleId == role.Id && g.PermissionId == action.Id, ct);
+            if (!alreadyGranted)
+            {
+                db.RoleGrants.Add(new RoleGrant
+                {
+                    Id = Guid.CreateVersion7(),
+                    RoleId = role.Id,
+                    PermissionId = action.Id,
+                    CreatedAt = now,
+                });
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Cambio masivo de trámites asignado → entregado (HU #14910) — módulo <c>envio-ot-masivo</c> + permiso
+    /// <c>tramites.enviar-al-ot.masivo</c> que protege <c>/api/v1/tramites/envio-ot-masivo/*</c>. Calcado de
+    /// <see cref="SeedConsolidadoMasivoPermissionsAsync"/>: crea módulo y permiso si faltan y concede el permiso sin
+    /// duplicar. Grants directos: <c>SuperAdmin</c> (bypass; se re-concilia en cada arranque) y <c>admin_tramites</c> (solo al
+    /// crear el permiso: un grant retirado por el Super Admin no vuelve; AdminCompany lo hereda por el espejo hacia
+    /// admin_tramites, ver SeedConsolidadoMasivoPermissionsAsync). Los demás roles lo reciben por RBAC.
+    /// </summary>
+    private static async Task SeedEnvioOtMasivoPermissionsAsync(FlitDbContext db, CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        var module = await db.SecurityModules
+            .FirstOrDefaultAsync(m => m.Code == "envio-ot-masivo" && m.DeletedAt == null, ct);
+        if (module is null)
+        {
+            module = new SecurityModule
+            {
+                Id = Guid.CreateVersion7(),
+                Code = "envio-ot-masivo",
+                Name = "Cambio masivo a entregado",
+                SortOrder = 14,
+                IsActive = true,
+                CreatedAt = now,
+            };
+            db.SecurityModules.Add(module);
+            await db.SaveChangesAsync(ct);
+        }
+
+        var action = await db.RbacActions
+            .FirstOrDefaultAsync(a => a.Slug == "tramites.enviar-al-ot.masivo", ct);
+        var actionCreated = action is null;
+        if (action is null)
+        {
+            action = new RbacAction
+            {
+                Id = Guid.CreateVersion7(),
+                ModuleId = module.Id,
+                Slug = "tramites.enviar-al-ot.masivo",
+                Name = "Enviar al OT en lote (asignado → entregado)",
+                HttpMethod = "POST",
+                RoutePattern = "/api/v1/tramites/envio-ot-masivo/lotes",
+                IsActive = true,
+                CreatedAt = now,
+            };
+            db.RbacActions.Add(action);
+            await db.SaveChangesAsync(ct);
+        }
+
+        string[] targetRoleCodes = ["SuperAdmin", ProductRoleCodes.AdminTramites];
+        var roles = await db.Roles
+            .Where(r => targetRoleCodes.Contains(r.Code) && r.DeletedAt == null)
+            .ToListAsync(ct);
         foreach (var role in roles.Where(r => actionCreated || r.Code == "SuperAdmin"))
         {
             var alreadyGranted = await db.RoleGrants

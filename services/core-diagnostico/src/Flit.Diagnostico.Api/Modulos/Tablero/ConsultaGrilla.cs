@@ -63,8 +63,11 @@ internal sealed class ConsultaGrilla(
         ValidarDesde(desde);
         var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, id, seguir: false, ct).ConfigureAwait(false);
         var lectura = new LecturaDeLaCompania(db);
+        var maxReintentos = opciones.Value.Politica().MaxReintentos;
         var grilla = await LeerAsync(lectura, cabecera, desde, ct).ConfigureAwait(false);
         var pegados = await VehiculosPegadosAsync(lectura, cabecera.Id, reloj.GetUtcNow(), opciones.Value.UmbralPegada, ct).ConfigureAwait(false);
+        var reconsultas = await ReconsultasAsync(lectura, cabecera, grilla.Vehiculos.Select(v => v.Id).ToList(), ct).ConfigureAwait(false);
+        var ahora = reloj.GetUtcNow();
         var esPegado = pegados.ToHashSet();
         // HU #14563 B1: veredicto vigente y elegibilidad de TODO el lote en consultas por conjunto (sin N+1), para los conteos, las filas
         // y la columna de derivación (DerivacionEndpoints.CompletarGrillaAsync la reutiliza). Los estados de las celdas ya están leídos.
@@ -78,12 +81,13 @@ internal sealed class ConsultaGrilla(
             grilla.Cabecera.Id, grilla.Cabecera.Nombre, CodigosDeEnum.Codigo(grilla.Cabecera.Estado), grilla.Cabecera.VersionTablero,
             grilla.Desde, grilla.Columnas, grilla.Avance,
             [.. grilla.Vehiculos.Select(v => new FilaVehiculoDto(
-                v.Id, v.Orden, v.Identificador, v.TipoIdentificador, v.Placa, v.Vin, v.Terminado, [.. v.Celdas.Select(Dto)],
+                v.Id, v.Orden, v.Identificador, v.TipoIdentificador, v.Placa, v.Vin, v.Terminado, [.. v.Celdas.Select(c => Dto(c, maxReintentos))],
                 v.CambioPropietario, esPegado.Contains(v.Id),
                 Veredicto: elegibilidad.TryGetValue(v.Id, out var e) ? e.Veredicto : null,
                 DictamenAjustado: e?.DictamenAjustado ?? false,
                 Version: v.VersionFila,
-                Saneamiento: SaneamientoDeLaFila(v.Terminado, v.SaneamientoEstado)))],
+                Saneamiento: SaneamientoDeLaFila(v.Terminado, v.SaneamientoEstado, Saneamiento.LecturaReconsulta.Dto(reconsultas.GetValueOrDefault(v.Id), ahora)),
+                Secretaria: v.Secretaria))],
             grilla.Estimado, pegados.Count, pegados, conteos, lote)
         {
             Elegibilidad = new ElegibilidadDeLaGrilla(cabecera.TenantId, elegibilidad),
@@ -94,10 +98,29 @@ internal sealed class ConsultaGrilla(
     /// Saneamiento de la fila (HU #14576 AC35): la copia <c>vehiculos.saneamiento_estado</c> (sin join) y la elegibilidad de
     /// <see cref="ElegibilidadSaneamiento"/> con el <c>terminado</c> de la fila, calculado con todas sus celdas.
     /// </summary>
-    internal static Saneamiento.SaneamientoFilaDto SaneamientoDeLaFila(bool terminado, EstadoSaneamiento? estado)
+    internal static Saneamiento.SaneamientoFilaDto SaneamientoDeLaFila(
+        bool terminado, EstadoSaneamiento? estado, Saneamiento.ReconsultaSaneamientoDto? reconsulta = null)
     {
         var motivo = ElegibilidadSaneamiento.MotivoNoElegible(terminado, estado);
-        return new Saneamiento.SaneamientoFilaDto(estado is { } e ? CodigosDeEnum.Codigo(e) : null, motivo is null, motivo);
+        return new Saneamiento.SaneamientoFilaDto(estado is { } e ? CodigosDeEnum.Codigo(e) : null, motivo is null, motivo, reconsulta);
+    }
+
+    /// <summary>
+    /// HU #14810 (SP-4.2): la reconsulta del saneamiento no anulado de las filas que viajan, con la misma lectura del tablero (EF, la
+    /// empresa del lote explícita, sin SQL crudo). Solo el jsonb: la vista (<see cref="Saneamiento.LecturaReconsulta"/>) no materializa
+    /// los campos internos.
+    /// </summary>
+    private static async Task<Dictionary<Guid, string?>> ReconsultasAsync(
+        LecturaDeLaCompania lectura, CabeceraDiagnostico cabecera, List<Guid> vehiculos, CancellationToken ct)
+    {
+        if (vehiculos.Count == 0)
+            return [];
+        var (tenant, id) = (cabecera.TenantId, cabecera.Id);
+        return await lectura.Filas<Saneamiento.Saneamiento>()
+            .Where(s => s.TenantId == tenant && s.DiagnosticoId == id && vehiculos.Contains(s.VehiculoId) && s.Estado != EstadoSaneamiento.Anulado
+                && s.Reconsulta != null)
+            .Select(s => new { s.VehiculoId, s.Reconsulta })
+            .ToDictionaryAsync(s => s.VehiculoId, s => s.Reconsulta, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -152,6 +175,13 @@ internal sealed class ConsultaGrilla(
         return orden;
     }
 
+    /// <summary>Texto visible; el vacío queda null para no mandar la clave.</summary>
+    private static string? Texto(string? valor)
+    {
+        var limpio = valor?.Trim();
+        return string.IsNullOrEmpty(limpio) ? null : limpio;
+    }
+
     /// <summary><c>desde</c> es la versión que ya tiene el cliente: 0 o mayor; si no, 400 <c>DESDE_INVALIDO</c>.</summary>
     public static void ValidarDesde(long desde)
     {
@@ -173,7 +203,7 @@ internal sealed class ConsultaGrilla(
             .Where(c => c.DiagnosticoId == id)
             .Select(c => new CeldaLeida(
                 c.Id, c.VehiculoId, c.Fuente, c.Estado, c.MotivoNa, c.TipoError, c.DatoObtenidoEn, c.ReutilizadaDeId != null, c.VersionTablero,
-                c.Origen, c.UsuarioManualId, c.Payload))
+                c.Origen, c.UsuarioManualId, c.Payload, c.IntentosAuto))
             .ToListAsync(ct).ConfigureAwait(false);
         var porVehiculo = celdas.GroupBy(c => c.VehiculoId).ToDictionary(g => g.Key, g => g.ToList());
         var cambiadas = celdas.Where(c => c.Version > desde).ToList();
@@ -195,6 +225,7 @@ internal sealed class ConsultaGrilla(
                 v.VersionTablero,
                 v.SaneamientoEstado,
                 v.CambioPropietario,
+                v.OrganismoNombre,
             })
             .ToListAsync(ct).ConfigureAwait(false);
 
@@ -204,7 +235,7 @@ internal sealed class ConsultaGrilla(
             v.Id, v.Orden, v.IdentificadorNorm, CodigosDeEnum.Codigo(v.TipoIdentificador), v.Placa, v.Vin,
             AvanceVehiculo.Terminado(porVehiculo.GetValueOrDefault(v.Id, []).Select(c => c.Estado)),
             [.. cambiadasPorVehiculo[v.Id].OrderBy(c => ordenFuente.GetValueOrDefault(c.Fuente, int.MaxValue))],
-            v.CambioPropietario, v.VersionTablero, v.SaneamientoEstado)).ToList();
+            v.CambioPropietario, v.VersionTablero, v.SaneamientoEstado, Texto(v.OrganismoNombre))).ToList();
         var terminados = porVehiculo.Values.Count(c => AvanceVehiculo.Terminado(c.Select(x => x.Estado)));
         // HU #14563 B1: con todo el lote (también en el delta), con la lista de celdas ya leída.
         var conError = porVehiculo.Values.Count(c => c.Any(x => x.Estado == EstadoCelda.Error));
@@ -222,9 +253,20 @@ internal sealed class ConsultaGrilla(
     }
 
 
-    private static CeldaGrillaDto Dto(CeldaLeida c) => new(
-        c.Id, CodigosDeEnum.Codigo(c.Fuente), CodigosDeEnum.Codigo(c.Estado), c.MotivoNa is { } m ? CodigosDeEnum.Codigo(m) : null,
-        c.TipoError, c.DatoObtenidoEn, c.Reutilizada, c.Version, TieneDeuda(c));
+    private static CeldaGrillaDto Dto(CeldaLeida c, int maxReintentos)
+    {
+        var intento = IntentoEnCurso(c.Estado, c.IntentosAuto);
+        return new(
+            c.Id, CodigosDeEnum.Codigo(c.Fuente), CodigosDeEnum.Codigo(c.Estado), c.MotivoNa is { } m ? CodigosDeEnum.Codigo(m) : null,
+            c.TipoError, c.DatoObtenidoEn, c.Reutilizada, c.Version, TieneDeuda(c), intento, intento is null ? null : maxReintentos);
+    }
+
+    /// <summary>
+    /// HU #14808: el reintento automático en que va la celda (<c>intentos_auto</c>) si está PENDIENTE o EN_CURSO y ya se reintentó;
+    /// null en otro caso (ERROR, COMPLETADO, NA o sin reintento), para que la UI no muestre un intento falso.
+    /// </summary>
+    internal static int? IntentoEnCurso(EstadoCelda estado, int intentosAuto) =>
+        (estado is EstadoCelda.Pendiente or EstadoCelda.EnCurso) && intentosAuto > 0 ? intentosAuto : null;
 
     /// <summary>
     /// Estimado frente a consumido solo con AL_FINALIZAR (copia de la cabecera) y el lote cerrado; null en todo otro caso. También lo
@@ -236,6 +278,24 @@ internal sealed class ConsultaGrilla(
             return null;
 
         var id = cabecera.Id;
+        var estimado = await EstimarAsync(lectura, cabecera, ct).ConfigureAwait(false);
+        var consumidas = (await lectura.Filas<IntentoConsulta>()
+                .Where(i => i.DiagnosticoId == id && !i.DesdeCache && i.Disparador != DisparadorIntento.Manual && i.Disparador != DisparadorIntento.Saneamiento)
+                .GroupBy(i => i.Fuente)
+                .Select(g => new { Fuente = g.Key, Consultas = g.Count() })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(x => x.Fuente, x => x.Consultas);
+        return [.. estimado.Select(e => new EstimadoVsConsumidoDto(CodigosDeEnum.Codigo(e.Fuente), e.Consultas, consumidas.GetValueOrDefault(e.Fuente), e.Minimo))];
+    }
+
+    /// <summary>
+    /// Estimado por fuente del lote con sus vehículos y las personas registradas por rol (HU #13796); sin personas, el mínimo de
+    /// antes de lanzar. Lo comparten el estimado frente a consumido de la grilla (AL_FINALIZAR) y el avance del lote con
+    /// ANTES_DE_LANZAR (HU #14805): no decide visibilidad, eso lo hace quien llama con <see cref="EstimadoDeLaCopia"/>.
+    /// </summary>
+    internal static async Task<IReadOnlyList<EstimadoPorFuente>> EstimarAsync(ILecturaTablero lectura, CabeceraDiagnostico cabecera, CancellationToken ct)
+    {
+        var id = cabecera.Id;
         var tenant = cabecera.TenantId;
         var vehiculosDelLote = lectura.Filas<VehiculoDiagnostico>().Where(v => v.DiagnosticoId == id);
         // HU #14582: el declarado ya no es locatario; sin personas registradas el locatario cuenta 0.
@@ -246,23 +306,16 @@ internal sealed class ConsultaGrilla(
                 .Select(g => new { g.Key.VehiculoId, g.Key.Rol, Personas = g.Count() })
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(x => x.VehiculoId);
-        var estimado = EstimadorConsultas.Estimar(cabecera.Alcance, vehiculos.Select(v => new VehiculoAEstimar(true, TieneDocumentoLocatario: false,
+        return EstimadorConsultas.Estimar(cabecera.Alcance, vehiculos.Select(v => new VehiculoAEstimar(true, TieneDocumentoLocatario: false,
             personas.Contains(v.Id)
                 ? new PersonasRegistradas(
                     personas[v.Id].Where(x => x.Rol == RolPersona.Propietario).Sum(x => x.Personas),
                     personas[v.Id].Where(x => x.Rol == RolPersona.Locatario).Sum(x => x.Personas))
                 : null)));
-        var consumidas = (await lectura.Filas<IntentoConsulta>()
-                .Where(i => i.DiagnosticoId == id && !i.DesdeCache && i.Disparador != DisparadorIntento.Manual)
-                .GroupBy(i => i.Fuente)
-                .Select(g => new { Fuente = g.Key, Consultas = g.Count() })
-                .ToListAsync(ct).ConfigureAwait(false))
-            .ToDictionary(x => x.Fuente, x => x.Consultas);
-        return [.. estimado.Select(e => new EstimadoVsConsumidoDto(CodigosDeEnum.Codigo(e.Fuente), e.Consultas, consumidas.GetValueOrDefault(e.Fuente), e.Minimo))];
     }
 
     /// <summary><c>estimado_consultas</c> de la copia de configuración guardada en la cabecera; sin él, <c>NO_MOSTRAR</c>.</summary>
-    private static EstimadoConsultas EstimadoDeLaCopia(string configuracion)
+    internal static EstimadoConsultas EstimadoDeLaCopia(string configuracion)
     {
         using var copia = JsonDocument.Parse(configuracion);
         return copia.RootElement.ValueKind == JsonValueKind.Object
@@ -314,7 +367,7 @@ internal sealed record GrillaLeida(
 /// </summary>
 internal sealed record VehiculoLeido(
     Guid Id, int Orden, string Identificador, string TipoIdentificador, string? Placa, string? Vin, bool Terminado, IReadOnlyList<CeldaLeida> Celdas,
-    bool? CambioPropietario, long VersionFila = 0, EstadoSaneamiento? SaneamientoEstado = null);
+    bool? CambioPropietario, long VersionFila = 0, EstadoSaneamiento? SaneamientoEstado = null, string? Secretaria = null);
 
 /// <summary>
 /// La elegibilidad que ya leyó la grilla de la compañía (HU #14563 B1), con la empresa del lote: la columna de derivación la reutiliza
@@ -329,4 +382,4 @@ internal sealed record ElegibilidadDeLaGrilla(Guid TenantId, IReadOnlyDictionary
 /// </summary>
 internal sealed record CeldaLeida(
     Guid Id, Guid VehiculoId, Fuente Fuente, EstadoCelda Estado, MotivoNa? MotivoNa, string? TipoError, DateTimeOffset? DatoObtenidoEn,
-    bool Reutilizada, long Version, OrigenCelda? Origen, Guid? UsuarioManualId, string? Payload = null);
+    bool Reutilizada, long Version, OrigenCelda? Origen, Guid? UsuarioManualId, string? Payload = null, int IntentosAuto = 0);

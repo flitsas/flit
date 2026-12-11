@@ -51,6 +51,22 @@ public sealed class MensajesTests(ApiDePrueba api) : IClassFixture<ApiDePrueba>
     }
 
     [Fact]
+    public async Task Detalle_DeUnaAlertaInterna_NoSeEntregaAUnUsuarioSinEmpresa()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var alerta = await RegistrarAsync(null, TipoComunicacion.AlertaFalloIntegracion);
+
+        // Usuario con el permiso pero sin empresa en su token (no es SuperAdmin): antes recibía la alerta (null == null).
+        var sinEmpresa = api.Cliente(new UsuarioDePrueba(Guid.Empty, [Permisos.MensajesVer]));
+        (await sinEmpresa.GetAsync($"/api/v1/comparendos/mensajes/{alerta}", ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        // El SuperAdmin sigue viéndola.
+        var superAdmin = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
+        (await superAdmin.GetAsync($"/api/v1/comparendos/mensajes/{alerta}", ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task Reintentar_SoloFallidos()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);

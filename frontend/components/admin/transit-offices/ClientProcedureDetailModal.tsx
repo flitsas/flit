@@ -5,6 +5,7 @@ import { Icono } from "@flit/ui/Icono";
 import { buttonClass } from "@flit/ui/Button";
 import { StatusBadge } from "@/components/atom/StatusBadge";
 import {
+  descargarOtTrackingPdf,
   fetchOtClientProcedure,
   fetchOtDocuments,
   type OtApiScope,
@@ -86,6 +87,8 @@ function modificacionesComoTarjetas(filas: OtClientProcedureModificacion[]) {
     changedByName: m.actorNombre ?? null,
     changedByCompania: m.actorCompania ?? null,
     documento: m.documento ?? null,
+    motivo: m.motivo ?? null,
+    changedByEmail: m.actorEmail ?? null,
   }));
   return mapModificacionesToTimelineNodes(rows);
 }
@@ -479,6 +482,7 @@ export function ClientProcedureDetailModal({
               title="Línea de tiempo del trámite"
               nodes={timelineNodes}
               onVerDocumento={(a) => void visorArchivo.abrir(a)}
+              onDescargarPdf={() => descargarOtTrackingPdf(row.id, scope)}
               emptyMessage={
                 row.modificaciones != null
                   ? "Todavía no hay modificaciones"

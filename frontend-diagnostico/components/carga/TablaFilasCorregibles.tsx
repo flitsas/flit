@@ -15,9 +15,21 @@ export interface TablaFilasCorregiblesProps {
   diagnosticoId: string;
   /** Filas erróneas del análisis: siguen en la tabla aunque pasen a válidas, para ver el cambio. */
   filas: FilaResumen[];
+  /**
+   * False cuando el resumen no deja continuar (más válidos que el límite). Sin filas con error, el vacío no puede
+   * decir que sí se puede continuar.
+   */
+  puedeContinuar?: boolean;
   /** Cada revalidación del servidor: la fila nueva y lo que se envió (el documento escrito solo vive en memoria). */
   onFilaRevalidada: (fila: FilaResumen, capturada: FilaCapturada) => void;
   onAccesoNegado?: (code: string) => void;
+}
+
+/** Vacío de la tabla: solo invita a continuar cuando el resumen lo permite. */
+export function mensajeSinFilasErroneas(puedeContinuar: boolean): string {
+  return puedeContinuar
+    ? "No hay filas con errores. Puedes continuar con los válidos."
+    : "No hay filas con errores. No puedes continuar: hay más vehículos válidos que el límite del lote.";
 }
 
 export const TABLA_FILAS_ID = "filas-corregibles";
@@ -109,7 +121,13 @@ const mensajes = (errores: ErrorFila[], campos: readonly ErrorFila["campo"][]) =
  * «Reintentar» aparece solo si falló la revalidación y lleva el motivo como descripción. La región viva de la tabla
  * anuncia «3: Revalidando», «3: Corregida» o «3: Inválido».
  */
-export function TablaFilasCorregibles({ diagnosticoId, filas, onFilaRevalidada, onAccesoNegado }: TablaFilasCorregiblesProps) {
+export function TablaFilasCorregibles({
+  diagnosticoId,
+  filas,
+  puedeContinuar = true,
+  onFilaRevalidada,
+  onAccesoNegado,
+}: TablaFilasCorregiblesProps) {
   const [ediciones, setEdiciones] = useState<Map<number, Edicion>>(() => new Map(filas.map((f) => [f.fila, edicionDe(f)])));
   const temporizadores = useRef(new Map<number, ReturnType<typeof setTimeout>>());
   const controladores = useRef(new Map<number, AbortController>());
@@ -190,7 +208,7 @@ export function TablaFilasCorregibles({ diagnosticoId, filas, onFilaRevalidada, 
   if (filas.length === 0) {
     return (
       <section id={TABLA_FILAS_ID} tabIndex={-1} aria-label="Filas con errores" className={`${TARJETA_CLS} text-center`}>
-        <p className={AYUDA_CLS}>No hay filas con errores. Puedes continuar con los válidos.</p>
+        <p className={AYUDA_CLS}>{mensajeSinFilasErroneas(puedeContinuar)}</p>
       </section>
     );
   }

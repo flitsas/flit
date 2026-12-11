@@ -29,7 +29,8 @@ internal static class RegistroIntentos
     private const int LargoTransaccion = 128;
 
     /// <summary>El intento de la ejecución; null si el resultado es N/A (no hubo llamada).</summary>
-    public static IntentoConsulta? Crear(CeldaEnCurso celda, DateTimeOffset inicio, DateTimeOffset fin, ResultadoCelda resultado)
+    public static IntentoConsulta? Crear(
+        CeldaEnCurso celda, DateTimeOffset inicio, DateTimeOffset fin, ResultadoCelda resultado, DisparadorIntento? disparador = null)
     {
         ArgumentNullException.ThrowIfNull(celda);
         ArgumentNullException.ThrowIfNull(resultado);
@@ -47,15 +48,15 @@ internal static class RegistroIntentos
             Fuente = celda.Fuente,
             IdentificadorConsultado = Recortar(datos?.Identificador, LargoIdentificador),
             Servicio = datos?.Servicio,
-            Disparador = celda.ReprocesoUsuarioId is null ? DisparadorIntento.Auto : DisparadorIntento.Reproceso,
+            Disparador = disparador ?? Disparador(celda),
             Inicio = inicio,
             Fin = fin < inicio ? inicio : fin,
             Estado = exito ? ResultadoIntento.Success : ResultadoIntento.Error,
             TipoError = exito ? null : resultado.TipoError,
             MensajeError = exito ? null : Recortar(datos?.MensajeError, LargoMensaje),
             TransaccionProveedorId = Recortar(datos?.TransaccionProveedorId, LargoTransaccion),
-            DesdeCache = exito && resultado.ReutilizadaDeId is not null,
-            UsuarioId = celda.ReprocesoUsuarioId,
+            DesdeCache = disparador is null && exito && resultado.ReutilizadaDeId is not null,
+            UsuarioId = disparador is null ? celda.ReprocesoUsuarioId : null,
         };
     }
 
@@ -65,15 +66,20 @@ internal static class RegistroIntentos
     /// celda sigue EN_CURSO esperando a otras personas; en las demás, el intento único de <see cref="Crear"/>. Vacío si el resultado
     /// es N/A.
     /// </summary>
-    public static IReadOnlyList<IntentoConsulta> CrearTodos(CeldaEnCurso celda, DateTimeOffset inicio, DateTimeOffset fin, ResultadoCelda resultado)
+    /// <remarks>
+    /// Con <paramref name="disparador"/> (HU #14810: <see cref="DisparadorIntento.Saneamiento"/>, la reconsulta del saneamiento) el
+    /// intento lleva ese disparador, sin usuario y con <c>desde_cache=false</c>: es una llamada real al proveedor.
+    /// </remarks>
+    public static IReadOnlyList<IntentoConsulta> CrearTodos(
+        CeldaEnCurso celda, DateTimeOffset inicio, DateTimeOffset fin, ResultadoCelda resultado, DisparadorIntento? disparador = null)
     {
         ArgumentNullException.ThrowIfNull(celda);
         ArgumentNullException.ThrowIfNull(resultado);
         // HU #13792: también la celda de persona que aún espera a otras (EN_CURSO) deja el intento de la persona que respondió.
         if (resultado.IntentosPorPersona is not { } porPersona || resultado.Estado is not (EstadoCelda.Completado or EstadoCelda.Error or EstadoCelda.EnCurso))
-            return Crear(celda, inicio, fin, resultado) is { } unico ? [unico] : [];
+            return Crear(celda, inicio, fin, resultado, disparador) is { } unico ? [unico] : [];
 
-        var desdeCache = resultado.ReutilizadaDeId is not null;
+        var desdeCache = disparador is null && resultado.ReutilizadaDeId is not null;
         return [.. porPersona.Select(p =>
         {
             var exito = p.TipoError is null;
@@ -86,7 +92,7 @@ internal static class RegistroIntentos
                 Fuente = celda.Fuente,
                 IdentificadorConsultado = null,
                 Servicio = p.Datos.Servicio,
-                Disparador = celda.ReprocesoUsuarioId is null ? DisparadorIntento.Auto : DisparadorIntento.Reproceso,
+                Disparador = disparador ?? Disparador(celda),
                 Inicio = p.Inicio,
                 Fin = p.Fin < p.Inicio ? p.Inicio : p.Fin,
                 Estado = exito ? ResultadoIntento.Success : ResultadoIntento.Error,
@@ -94,11 +100,14 @@ internal static class RegistroIntentos
                 MensajeError = exito ? null : Recortar(p.Datos.MensajeError, LargoMensaje),
                 TransaccionProveedorId = Recortar(p.Datos.TransaccionProveedorId, LargoTransaccion),
                 DesdeCache = exito && desdeCache,
-                UsuarioId = celda.ReprocesoUsuarioId,
+                UsuarioId = disparador is null ? celda.ReprocesoUsuarioId : null,
                 PersonaId = p.PersonaId,
             };
         })];
     }
+
+    private static DisparadorIntento Disparador(CeldaEnCurso celda) =>
+        celda.ReprocesoUsuarioId is null ? DisparadorIntento.Auto : DisparadorIntento.Reproceso;
 
     private static string? Recortar(string? valor, int largo) =>
         string.IsNullOrWhiteSpace(valor) ? null : valor.Length <= largo ? valor : valor[..largo];

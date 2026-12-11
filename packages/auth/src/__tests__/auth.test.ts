@@ -71,6 +71,12 @@ describe("cifrado y cookies", () => {
     expect(readChunked(parseCookies(cookieHeader(headers)), SESSION)).toBe(value);
   });
 
+  it("una sesión de Super Admin (token con todos los permisos, ~25 KB cifrados) cabe y se vuelve a unir", () => {
+    const value = "y".repeat(25000);
+    const headers = chunkedCookies(SESSION, value, { secure: true, maxAgeSeconds: 60 });
+    expect(readChunked(parseCookies(cookieHeader(headers)), SESSION)).toBe(value);
+  });
+
   it("ninguna cookie lleva Domain y todas son HttpOnly y SameSite=Lax", () => {
     for (const header of chunkedCookies(SESSION, "x".repeat(5000), { secure: true, maxAgeSeconds: 60 })) {
       expect(header.toLowerCase()).not.toContain("domain=");

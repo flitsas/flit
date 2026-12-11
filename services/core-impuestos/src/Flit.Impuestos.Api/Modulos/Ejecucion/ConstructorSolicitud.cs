@@ -7,8 +7,9 @@ using Flit.Impuestos.Domain.Aprovisionamiento;
 namespace Flit.Impuestos.Api.Modulos.Ejecucion;
 
 /// <summary>
-/// Lo que se guarda del ítem al armar la solicitud (DA-7): documento y nombre del propietario (se cifran al guardar), departamento y
-/// ciudad de la secretaría. Nunca la dirección, el correo ni el teléfono. <see cref="ToString"/> no imprime datos.
+/// Lo que se guarda en la fila del ítem al armar la solicitud (DA-7): documento y nombre del propietario (se cifran al guardar),
+/// departamento y ciudad de la secretaría. La dirección, el correo y el teléfono no van al ítem: solo quedan cifrados en la consulta
+/// del RUNT que el ítem enlaza (<c>impuestos.consultas_runt</c>, ADR-0098). <see cref="ToString"/> no imprime datos.
 /// </summary>
 public sealed record DatosItem(
     string? DocumentoTipo, string? DocumentoNumero, string? NombrePropietario, string? DepartamentoCodigo, string? DepartamentoNombre, string? Ciudad)

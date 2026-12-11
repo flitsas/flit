@@ -268,15 +268,26 @@ public sealed class RuntIntempoProveedorTests
         await llamar.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Fact]
+    public async Task Objeto_sin_placa_ni_vin_es_no_encontrado()
+    {
+        foreach (var cuerpo in new[] { """{"marca":"X"}""", """{"marca":"MARCA PRUEBA","noPlaca":""}""" })
+        {
+            var (p, _) = Crear(Responde(HttpStatusCode.OK, cuerpo));
+            var r = await p.ConsultarPorPlacaAsync("TST301", Ct);
+            r.Resultado.Should().Be(ResultadoRuntIntempo.NoEncontrado, cuerpo);
+            r.Vehiculo.Should().BeNull(cuerpo);
+        }
+    }
+
     [Theory]
     [InlineData("{no es json")]
     [InlineData("")]
-    [InlineData("""{"marca":"MARCA PRUEBA","noPlaca":""}""")]
     [InlineData("null")]
     [InlineData("\"texto\"")]
     [InlineData("[]")]
     [InlineData("[1,2]")]
-    public async Task Json_invalido_u_objeto_sin_placa_ni_vin_es_RESPUESTA_INVALIDA(string cuerpo)
+    public async Task Json_invalido_es_RESPUESTA_INVALIDA(string cuerpo)
     {
         var (p, _) = Crear(Responde(HttpStatusCode.OK, cuerpo));
 
@@ -314,7 +325,6 @@ public sealed class RuntIntempoProveedorTests
             ("403", Responde(HttpStatusCode.Forbidden), 403),
             ("502", Responde(HttpStatusCode.BadGateway, new string('y', 1000)), 502),
             ("json inválido", Responde(HttpStatusCode.OK, "{"), 200),
-            ("objeto sin placa ni vin", Responde(HttpStatusCode.OK, """{"marca":"X"}"""), 200),
             ("timeout", _ => throw new TaskCanceledException(), 404),
             ("red", _ => throw new HttpRequestException(), 404),
         };
@@ -437,8 +447,8 @@ public sealed class RuntIntempoProveedorTests
 
         var r = await p.ConsultarPorPlacaAsync("TST301", Ct);
 
-        (r.Resultado, r.TipoError).Should().Be((ResultadoRuntIntempo.Error, TipoErrorFuente.RespuestaInvalida));
-        r.MensajeError.Should().Be("La respuesta de Intempo no trae un vehículo.");
+        r.Resultado.Should().Be(ResultadoRuntIntempo.NoEncontrado);
+        r.Vehiculo.Should().BeNull();
         intempo.Pedidos.Should().HaveCount(1, "un JSON sin vehículo es definitivo");
         log.Eventos.Should().BeEmpty("un JSON bien formado no se registra");
     }
@@ -484,15 +494,15 @@ public sealed class RuntIntempoProveedorTests
     }
 
     [Fact]
-    public void HU14752_IntempoOpciones_limites_por_defecto_4_y_4_y_fuera_de_rango_toma_el_defecto()
+    public void HU14752_IntempoOpciones_limites_por_defecto_1_y_4_y_fuera_de_rango_toma_el_defecto()
     {
         var o = Opciones(new() { ["INTEMPO_API_BASE_URL"] = Base });
-        (o.MaxConcurrentes, o.MaxPorSegundo).Should().Be((4, 4));
+        (o.MaxConcurrentes, o.MaxPorSegundo).Should().Be((1, 4));
         IntempoOpciones.VariableMaxConcurrentes.Should().Be("INTEMPO_API_MAX_CONCURRENT");
         IntempoOpciones.VariableMaxPorSegundo.Should().Be("INTEMPO_API_MAX_REQUESTS_PER_SECOND");
 
         foreach (var invalido in new[] { "0", "-1", "65", "abc", " ", "4.5" })
-            Opciones(new() { ["INTEMPO_API_MAX_CONCURRENT"] = invalido }).MaxConcurrentes.Should().Be(4, $"«{invalido}» está fuera de 1..64");
+            Opciones(new() { ["INTEMPO_API_MAX_CONCURRENT"] = invalido }).MaxConcurrentes.Should().Be(1, $"«{invalido}» está fuera de 1..64");
         foreach (var invalido in new[] { "0", "-1", "101", "abc", " " })
             Opciones(new() { ["INTEMPO_API_MAX_REQUESTS_PER_SECOND"] = invalido }).MaxPorSegundo.Should().Be(4, $"«{invalido}» está fuera de 1..100");
 

@@ -5,7 +5,7 @@ import { Placa } from "@flit/ui/Placa";
 import { TABLA_MOVIL_CELL_CLS, TABLA_MOVIL_CELL_TITULO_CLS, TABLA_MOVIL_ROW_CLS, TABLA_MOVIL_TABLE_CLS, TABLA_MOVIL_TBODY_CLS, TABLA_MOVIL_THEAD_CLS } from "@flit/ui/table-styles";
 import { FOCO_CLS } from "@/components/configuracion/estilos";
 import { EtiquetaSaneamiento } from "@/components/saneamiento/EtiquetaSaneamiento";
-import { fechaDelDato } from "@/components/tablero/CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 import { IconoCambioPropietario } from "@/components/tablero/IconoCambioPropietario";
 import {
   CABECERA_TABLA_CLS,

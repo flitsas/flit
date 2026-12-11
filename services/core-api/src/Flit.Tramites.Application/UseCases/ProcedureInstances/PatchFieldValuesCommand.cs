@@ -374,8 +374,13 @@ public sealed class PatchFieldValuesHandler(
     /// <summary>Error: el PATCH intenta escribir una clave que solo escribe el sistema (Bug #13194).</summary>
     public const string ClaveDeSistemaError = "clave_de_sistema";
 
-    /// <summary>Claves del SOAT que solo escribe el sistema (consulta RUNT u OCR del PDF), nunca el PATCH.</summary>
-    private static readonly string[] ClavesSoatDeSistema = [SoatGate.FieldKey, "soat_vencimiento"];
+    /// <summary>
+    /// Claves que solo escribe el sistema, nunca el PATCH: el estado/vencimiento del SOAT (consulta RUNT u OCR
+    /// del PDF) y la marca de «matrícula forzada», que únicamente fija el servidor tras comprobar que el
+    /// llamador es SuperAdmin (<see cref="Flit.Tramites.Domain.Tramites.ValueObjects.MatriculaForzada"/>).
+    /// </summary>
+    private static readonly string[] ClavesSoatDeSistema =
+        [SoatGate.FieldKey, "soat_vencimiento", Flit.Tramites.Domain.Tramites.ValueObjects.MatriculaForzada.FieldKey];
 
     private static bool IsClaveSoatDeSistema(string fieldKey) =>
         ClavesSoatDeSistema.Contains(fieldKey, StringComparer.OrdinalIgnoreCase);

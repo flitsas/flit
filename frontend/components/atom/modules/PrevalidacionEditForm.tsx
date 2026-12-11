@@ -142,7 +142,7 @@ export function PrevalidacionEditForm({
         <form onSubmit={(e) => void handleSubmit(e)} noValidate>
           <div className="space-y-4 overflow-y-auto overscroll-contain max-h-[70dvh] px-6 py-5">
             {/* Documento — NO editable (D7) */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label htmlFor="pv-edit-docType" className="mb-1 block text-xs font-medium text-foreground">
                   Tipo de documento
@@ -293,7 +293,9 @@ export function PrevalidacionEditForm({
 export interface PrevalidacionResendResultPanelProps {
   email: string;
   queued?: boolean;
-  resendCount: number;
+  /** Intentos de envío usados tras este reenvío, y el máximo: los mismos números de la columna «intentos». */
+  usados: number;
+  max: number;
   onClose: () => void;
   /**
    * Aviso previo cuando el reenvío nace de intentar crear una prevalidación de un documento que ya
@@ -305,7 +307,8 @@ export interface PrevalidacionResendResultPanelProps {
 export function PrevalidacionResendResultPanel({
   email,
   queued,
-  resendCount,
+  usados,
+  max,
   onClose,
   notice,
 }: PrevalidacionResendResultPanelProps) {
@@ -342,7 +345,7 @@ export function PrevalidacionResendResultPanel({
         </p>
 
         <p className="mt-4 text-xs opacity-60">
-          Reenvíos usados: {resendCount} de 3.
+          Intentos de envío usados: {usados} de {max}.
         </p>
 
         <div className="mt-6 flex justify-center">

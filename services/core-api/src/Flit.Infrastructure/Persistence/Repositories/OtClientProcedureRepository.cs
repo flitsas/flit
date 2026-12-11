@@ -707,11 +707,16 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 // utilizada (terminal); al rechazar, se libera y vuelve al inventario (disponible).
                 if (targetStatus == TramiteEstado.Aprobado || targetStatus == TramiteEstado.Rechazado)
                 {
+                    // Bug #14904 — si el trámite tiene placa vigente, solo se mueve la fila de ESA placa
+                    // (una fila vieja preasignada al mismo trámite no debe quedar utilizada).
+                    var placaVigente = string.IsNullOrWhiteSpace(entity.Plate)
+                        ? null
+                        : entity.Plate.Trim().ToUpperInvariant();
                     var plateDetail = await _context.PlateRangeDetails
-                        .FirstOrDefaultAsync(
-                            d => d.ProcedureInstanceId == procedureInstanceId
-                                && d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada,
-                            cancellationToken)
+                        .Where(d => d.ProcedureInstanceId == procedureInstanceId
+                            && d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada
+                            && (placaVigente == null || d.Plate == placaVigente))
+                        .FirstOrDefaultAsync(cancellationToken)
                         .ConfigureAwait(false);
                     if (plateDetail is not null)
                     {
@@ -1122,8 +1127,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     // HU #12167 (Feature #12156) — el OT corrige la placa dentro de la ventana de 1 hora desde
     // plate_assigned_at, una única vez (plate_updated_at nulo). NO reutiliza AssignPlateAsync: ese
     // método exige 'preasignacion' (la placa aún no existe); aquí la placa YA está asignada
-    // (asignado o incluso ya entregado/aprobado — la HU no acota el estado, solo la ventana de
-    // tiempo) y solo se corrige el valor, sin cambiar de estado (HU #12598 AC4).
+    // en 'asignado' (Bug #14904: solo ese estado, igual que la UI) y solo se corrige el valor, sin
+    // cambiar de estado (HU #12598 AC4). Bug #14904 — la corrección también mueve el inventario
+    // (admin.plate_range_details): reserva la placa nueva y libera la anterior (preasignada → revocada).
     public async Task<PlateAssignmentOutcome> UpdatePlateAsync(
         Guid otTenantId,
         Guid procedureInstanceId,
@@ -1142,7 +1148,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
             transitOfficeId => FindAccessibleProcedureAsync(transitOfficeId, procedureInstanceId, cancellationToken),
             cancellationToken).ConfigureAwait(false);
 
-        if (accessible is null)
+        if (accessible is null || accessible.TransitOfficeId is not { } officeId)
         {
             return PlateAssignmentOutcome.Fail(PlateAssignmentFailure.ProcedureNotAccessible);
         }
@@ -1188,6 +1194,13 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     return PlateAssignmentOutcome.Fail(PlateAssignmentFailure.PlateUpdateAlreadyUsed);
                 }
 
+                // Bug #14904 — solo se corrige en 'asignado' (la UI tampoco lo ofrece en otro estado). Antes de
+                // escribir nada: la corrección no se consume.
+                if (entity.Status != TramiteEstado.Asignado)
+                {
+                    return PlateAssignmentOutcome.Fail(PlateAssignmentFailure.NotAssigned);
+                }
+
                 var previousPlate = entity.Plate;
                 var normalizedPlate = plate.Trim().ToUpperInvariant();
 
@@ -1197,6 +1210,41 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                         .ConfigureAwait(false) is { } formatFailure)
                 {
                     return formatFailure;
+                }
+
+                // Bug #14904 — el inventario del OT acompaña a la corrección: la placa nueva se reserva para
+                // el trámite y la anterior se libera (revocada, sin trámite) para que otro trámite pueda
+                // usarla. Si la nueva no se puede reservar (ocupada) falla ANTES de escribir nada y la
+                // corrección no se consume. Misma placa: no se toca el inventario. Sin _plateRepo (repo
+                // armado a mano, sin inventario) no hay con qué sincronizar: se conserva el comportamiento previo.
+                if (_plateRepo is not null
+                    && !string.Equals(previousPlate, normalizedPlate, StringComparison.OrdinalIgnoreCase))
+                {
+                    var outResult = await _plateRepo
+                        .ReserveOutOfRangePlateAsync(
+                            accessible.ClientTenantId, officeId, normalizedPlate, procedureInstanceId, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (!outResult.Success)
+                    {
+                        return PlateAssignmentOutcome.Fail(
+                            PlateAssignmentFailure.PlateAlreadyAssigned,
+                            outResult.Error);
+                    }
+
+                    // Cualquier otra fila preasignada a ESTE trámite (la placa anterior) se libera.
+                    var anteriores = await _context.PlateRangeDetails
+                        .Where(d => d.ProcedureInstanceId == procedureInstanceId
+                            && d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada
+                            && d.Plate != normalizedPlate)
+                        .ToListAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                    foreach (var anterior in anteriores)
+                    {
+                        anterior.State = Flit.Admin.Domain.PlatePreassign.PlateState.Revocada;
+                        anterior.ProcedureInstanceId = null;
+                        anterior.ReservedAt = null;
+                        anterior.UpdatedAt = now;
+                    }
                 }
 
                 // Mismo orden que AssignPlateAsync: escribe field_values y persiste ANTES de tocar la
@@ -1229,6 +1277,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 await _context.Entry(entity).ReloadAsync(cancellationToken).ConfigureAwait(false);
 
                 var resolvedChangedBy = await ResolveChangedByAsync(changedBy, cancellationToken).ConfigureAwait(false);
+                // Bug #14904 — como en AssignPlateAsync: la columna denormalizada la copia el trigger en PostgreSQL;
+                // se fija aquí para no depender del proveedor (InMemory no tiene triggers).
+                entity.Plate = normalizedPlate;
                 entity.PlateUpdatedAt = now;
                 entity.UpdatedAt = now;
                 entity.UpdatedBy = resolvedChangedBy;
@@ -1296,11 +1347,15 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 var now = DateTimeOffset.UtcNow;
                 var resolvedChangedBy = await ResolveChangedByAsync(changedBy, cancellationToken).ConfigureAwait(false);
 
+                // Bug #14904 — solo la fila de la placa vigente del trámite (si la tiene).
+                var placaVigente = string.IsNullOrWhiteSpace(entity.Plate)
+                    ? null
+                    : entity.Plate.Trim().ToUpperInvariant();
                 var plateDetail = await _context.PlateRangeDetails
-                    .FirstOrDefaultAsync(
-                        d => d.ProcedureInstanceId == procedureInstanceId
-                            && d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada,
-                        cancellationToken)
+                    .Where(d => d.ProcedureInstanceId == procedureInstanceId
+                        && d.State == Flit.Admin.Domain.PlatePreassign.PlateState.Preasignada
+                        && (placaVigente == null || d.Plate == placaVigente))
+                    .FirstOrDefaultAsync(cancellationToken)
                     .ConfigureAwait(false);
                 if (plateDetail is not null)
                 {
@@ -1775,6 +1830,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 ChangedAt = h.ChangedAt,
                 ActorNombre = h.ChangedByName,
                 ActorCompania = h.ChangedByCompania,
+                // Bug #14820 — el motivo del paso de estado debe viajar a la línea de tiempo del OT.
+                Motivo = h.Reason,
+                ActorEmail = h.ChangedByEmail,
             })
             .ToList();
 
@@ -1799,6 +1857,10 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         var companias = userIds.Count > 0
             ? await LoadUserCompaniasAsync(userIds, ct).ConfigureAwait(false)
             : new Dictionary<Guid, string>();
+        // Bug #14820 — correo de quien hizo cada cambio de dato de la bitácora del OT.
+        var emails = userIds.Count > 0
+            ? await LoadUserEmailsAsync(userIds, ct).ConfigureAwait(false)
+            : new Dictionary<Guid, string>();
 
         var dataMods = sinEstadoDuplicado.Select(p =>
         {
@@ -1813,6 +1875,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 ChangedAt = p.ChangedAt,
                 ActorNombre = StatusHistoryModificacionLectura.NombreActor(p.Campo, p.CreatedBy, nombre),
                 ActorCompania = StatusHistoryModificacionLectura.CompaniaActor(p.Campo, p.CreatedBy, compania),
+                ActorEmail = p.CreatedBy is { } uid3 && emails.TryGetValue(uid3, out var em) ? em : null,
                 Documento = p.Documento is { } d
                     ? new OtDocumentoActualizado
                     {

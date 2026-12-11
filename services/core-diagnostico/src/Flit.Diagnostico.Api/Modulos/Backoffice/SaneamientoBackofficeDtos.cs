@@ -27,7 +27,8 @@ internal sealed record SaneamientoBackofficeDto(
     [property: JsonPropertyName("motivo_anulacion")] string? MotivoAnulacion,
     [property: JsonPropertyName("observacion_flit")] string? ObservacionFlit,
     [property: JsonPropertyName("renglones")] IReadOnlyList<RenglonClienteDto> Renglones,
-    [property: JsonPropertyName("historial")] IReadOnlyList<EventoBackofficeDto> Historial);
+    [property: JsonPropertyName("historial")] IReadOnlyList<EventoBackofficeDto> Historial,
+    [property: JsonPropertyName("reconsulta")] ReconsultaSaneamientoDto? Reconsulta = null);
 
 /// <summary>Un evento del historial para FLIT: el de la compañía más quién actuó y los estados de la transición (null en las ediciones).</summary>
 internal sealed record EventoBackofficeDto(

@@ -46,10 +46,17 @@ internal sealed class ConsumidorTrabajosLote(EjecutorTrabajo ejecutor, Publicado
 internal sealed class ConsumidorTrabajosExpress(EjecutorTrabajo ejecutor, PublicadorResultado publicador, ILogger<ConsumidorTrabajosExpress> logger)
     : ConsumidorTrabajosDiagnostico(ejecutor, publicador, logger);
 
-/// <summary>Cola <see cref="TrabajoConsultaDiagnostico.ColaImpuesto"/>: el impuesto de los lotes, con concurrencia 4.</summary>
+/// <summary>Cola <see cref="TrabajoConsultaDiagnostico.ColaImpuesto"/>: el impuesto de los lotes, hasta 8 placas a la vez.</summary>
 internal sealed class ConsumidorTrabajosImpuesto(EjecutorTrabajo ejecutor, PublicadorResultado publicador, ILogger<ConsumidorTrabajosImpuesto> logger)
     : ConsumidorTrabajosDiagnostico(ejecutor, publicador, logger);
 
 /// <summary>Cola <see cref="TrabajoConsultaDiagnostico.ColaImpuestoExpress"/>: el impuesto del Express, con concurrencia 1.</summary>
 internal sealed class ConsumidorTrabajosImpuestoExpress(EjecutorTrabajo ejecutor, PublicadorResultado publicador, ILogger<ConsumidorTrabajosImpuestoExpress> logger)
+    : ConsumidorTrabajosDiagnostico(ejecutor, publicador, logger);
+
+/// <summary>
+/// Cola <see cref="TrabajoConsultaDiagnostico.ColaRunt"/> (enmienda Q-RUNT): el RUNT de vehículo de los lotes, con concurrencia 2.
+/// Los RUNT que ya estaban en <see cref="TrabajoConsultaDiagnostico.ColaLote"/> los sigue atendiendo <see cref="ConsumidorTrabajosLote"/>.
+/// </summary>
+internal sealed class ConsumidorTrabajosRunt(EjecutorTrabajo ejecutor, PublicadorResultado publicador, ILogger<ConsumidorTrabajosRunt> logger)
     : ConsumidorTrabajosDiagnostico(ejecutor, publicador, logger);

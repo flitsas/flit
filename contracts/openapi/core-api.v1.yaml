@@ -6513,6 +6513,159 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/LoteProblem" }
 
+  /api/v1/tramites/envio-ot-masivo/vista-previa:
+    post:
+      operationId: EnvioOtMasivoVistaPrevia
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Vista previa (solo lectura) del cambio masivo asignado -> entregado
+      description: >
+        HU #14910. Texto del lote que arma FLITO (`LOTE <clave> · destino=entregado · n=<N>` y una línea
+        `<Guid ProcedureInstance.Id>\t<radicado>` por trámite; `\r\n` y espacios extra tolerados). Un veredicto por línea;
+        NO consulta el RUNT, NO envía correos y NO escribe. Un trámite inexistente, de otra compañía, sin permiso de escritura
+        o de una familia sin lectura da `no_encontrado` sin distinguirlos. Errores de lote completo (400, sin veredictos):
+        `cabecera_invalida`, `destino_invalido`, `conteo_no_coincide`, `linea_invalida` y `linea_duplicada` (con `linea` =
+        número de línea del texto pegado, la cabecera es la 1). Sin tope de ítems (cuerpo hasta 64 MB). `tenantId` y
+        `compania` por ítem solo para el Super Admin.
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: Solo SuperAdmin; acota a una compañía (sin él, varias). Para el resto lo impone el JWT.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvioOtMasivoTextoRequest" }
+      responses:
+        "200":
+          description: Vista previa.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoVistaPrevia" }
+        "400":
+          description: Error de lote completo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+        "401":
+          description: Sin token válido.
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+
+  /api/v1/tramites/envio-ot-masivo/lotes:
+    post:
+      operationId: EnvioOtMasivoCrearLote
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Crea el lote y lo aplica en segundo plano (ítem por ítem, como «Enviar al OT»)
+      description: >
+        HU #14910. Re-evalúa los veredictos en el servidor; solo los `listo` quedan `pendiente`, el resto se guarda `omitido`
+        con su veredicto. La clave (LT-NNNN) es GLOBAL e idempotente: reenviarla con un lote dentro del alcance de quien
+        llama (su compañía, o cualquiera para el Super Admin) responde 200 con el mismo `batchId`; si el lote está fuera de
+        su alcance responde 409 `clave_en_uso` sin revelar nada de él. Un ítem ajeno nunca tumba el lote: es `no_encontrado`.
+        Solo el Super Admin arma lotes de varias compañías (cada ítem conserva el tenant de su trámite).
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvioOtMasivoTextoRequest" }
+      responses:
+        "202":
+          description: Lote creado y en cola.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoLoteCreado" }
+        "200":
+          description: La clave ya existía dentro del alcance; mismo `batchId`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoLoteCreado" }
+        "400":
+          description: Error de lote completo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "409":
+          description: "`clave_en_uso`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}:
+    get:
+      operationId: EnvioOtMasivoGetLote
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Estado y contadores del lote
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Estado del lote.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoEstadoLote" }
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}/items:
+    get:
+      operationId: EnvioOtMasivoListItems
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Ítems del lote (paginado, filtrable por resultado)
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, default: 50, maximum: 500 } }
+        - in: query
+          name: resultado
+          schema: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
+      responses:
+        "200":
+          description: Página de ítems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoItemsPagina" }
+        "400":
+          description: "`resultado_invalido`."
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}/reintentar:
+    post:
+      operationId: EnvioOtMasivoReintentar
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Reintenta SOLO los ítems fallidos y reencola el lote
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "202":
+          description: "`{ batchId, estado, reintentados }`."
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
   /api/v1/consolidados/lotes/actual:
     get:
       operationId: ObtenerLoteConsolidadosActual
@@ -8896,6 +9049,201 @@ paths:
           description: >
             La instancia no está en `draft` (`not_draft`) o faltan datos para finalizar
             (`actores_incompletos`, `documentos_incompletos`, `organismo_requerido`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/tramites/preflight-preview:
+    post:
+      operationId: runProcedureInstancePreflightPreview
+      tags: [Tramites]
+      summary: Consulta del vehículo del paso 1 sin crear el trámite (CF-02)
+      description: >
+        Devuelve el semáforo y los bloqueos del preflight sin persistir nada. En matrícula inicial `vin`
+        acepta un VIN de 17 caracteres o un número de serie de 6 a 16 alfanuméricos (maquinaria).
+        **Forzar matrícula:** con `forzarMatricula=true` el SuperAdmin (Admin FLIT) omite el bloqueo
+        «vehículo ya matriculado»; para cualquier otro rol el flag se ignora. `previewToken` es el que
+        devolvió el 422 forzable anterior y evita repetir la consulta al proveedor (opcional; si falta o
+        venció se consulta de nuevo).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, modalidad]
+              properties:
+                tenantId: { type: string, format: uuid }
+                modalidad: { type: string }
+                vin:
+                  type: string
+                  nullable: true
+                  description: VIN de 17 caracteres o, en matrícula inicial, número de serie de 6 a 16 alfanuméricos.
+                plate: { type: string, nullable: true }
+                ownerDocumentType: { type: string, nullable: true }
+                ownerDocumentNumber: { type: string, nullable: true }
+                transitOfficeId: { type: string, format: uuid, nullable: true }
+                procedureTypeCode: { type: string, nullable: true }
+                forzarMatricula:
+                  type: boolean
+                  description: Solo surte efecto para el SuperAdmin; se ignora para otros roles.
+                previewToken:
+                  type: string
+                  description: Token del 422 forzable anterior (extension `previewToken`).
+      responses:
+        "200":
+          description: Resultado del preflight (semáforo y checks).
+        "400":
+          description: Identificador del vehículo o secretaría de tránsito faltante.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: El tipo de trámite indicado no existe o no está publicado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Sin tipo publicado para la modalidad o `DUPLICATE_ACTIVE_PROCEDURE` (extension `procedureInstanceId`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Bloqueo registral. `VEHICLE_STATE_INVALID_FOR_TYPE` lleva las extensions `vehicleStatus`,
+            `procedureType`, `canForce`, `transitOfficeName`, `registrationDate` y, solo si el bloqueo es
+            forzable, `previewToken` (ver `VehicleStateInvalidProblem`). Otros: `TRANSIT_OFFICE_UNAVAILABLE`
+            y bloqueos de carrocería.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VehicleStateInvalidProblem"
+
+  /api/v1/tramites/instances/from-consulta:
+    post:
+      operationId: createProcedureInstanceFromConsulta
+      tags: [Tramites]
+      summary: Crea el trámite al avanzar al paso 2 con el vehículo ya consultado (CF-02)
+      description: >
+        Crea el trámite, persiste los identificadores y deja el preflight persistido en una sola operación.
+        `vin` acepta VIN de 17 caracteres o número de serie de 6 a 16 alfanuméricos en matrícula inicial.
+        `forzarMatricula=true` (solo SuperAdmin; se ignora para otros roles) crea el trámite pese al
+        bloqueo «ya matriculado» y deja la marca y la bitácora del trámite.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tenantId, createdByUserId, modalidad]
+              properties:
+                tenantId: { type: string, format: uuid }
+                createdByUserId: { type: string, format: uuid }
+                modalidad: { type: string }
+                vin:
+                  type: string
+                  nullable: true
+                  description: VIN de 17 caracteres o, en matrícula inicial, número de serie de 6 a 16 alfanuméricos.
+                plate: { type: string, nullable: true }
+                ownerDocumentType: { type: string, nullable: true }
+                ownerDocumentNumber: { type: string, nullable: true }
+                previewToken: { type: string, nullable: true }
+                transitOfficeId: { type: string, format: uuid, nullable: true }
+                tipoServicioCode: { type: string, nullable: true }
+                empresaVinculadoraNit: { type: string, nullable: true }
+                empresaVinculadoraRazonSocial: { type: string, nullable: true }
+                procedureTypeCode: { type: string, nullable: true }
+                forzarMatricula:
+                  type: boolean
+                  description: Solo surte efecto para el SuperAdmin; se ignora para otros roles.
+      responses:
+        "201":
+          description: Trámite creado.
+          content:
+            application/json:
+              schema:
+                type: object
+        "400":
+          description: Identificador del vehículo, secretaría de tránsito o `tipoServicioCode` inválidos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Duplicidad (`DUPLICATE_ACTIVE_PROCEDURE`, extension `procedureInstanceId`) u otro conflicto de creación.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Bloqueo registral (`VEHICLE_STATE_INVALID_FOR_TYPE`) o regla de compañía/OT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VehicleStateInvalidProblem"
+
+  /api/v1/tramites/instances/{id}/forzar-matricula:
+    post:
+      operationId: forzarMatriculaProcedureInstance
+      tags: [Tramites]
+      summary: Forzar matrícula de un vehículo ya matriculado (solo SuperAdmin)
+      description: >
+        Marca el trámite de Matrícula Inicial cuyo vehículo ya figura matriculado (RUNT `ACTIVO` o
+        `APROBADO_FLIT`), deja constancia en la bitácora (quién y cuándo) y re-corre el preflight, que a
+        partir de la marca no aplica el bloqueo `VEHICLE_STATE_INVALID_FOR_TYPE` ni al preflight ni al
+        radicar, solo para este trámite. Exclusivo del Admin FLIT, en todos los ambientes. Idempotente.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: "Matrícula forzada; devuelve `{ id, forzada: true, preflight }` con el preflight resultante."
+        "400":
+          description: Falta el header X-Tenant-Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: "`FORZAR_MATRICULA_SOLO_SUPERADMIN` — el llamador no es SuperAdmin."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: La instancia no existe para el tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >
+            `not_draft` (solo en borrador o con subsanación activa) o `DUPLICATE_ACTIVE_PROCEDURE`
+            (extension `procedureInstanceId`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            `FORZAR_MATRICULA_NO_APLICA` — el trámite no es de matrícula inicial, el vehículo no figura
+            matriculado o su estado no se pudo confirmar (extension `vehicleStatus`).
           content:
             application/json:
               schema:
@@ -14008,6 +14356,91 @@ paths:
         "401": { description: "No autenticado." }
         "404": { description: "Trámite no encontrado (o de otro tenant)." }
 
+  /api/v1/me/session/heartbeat:
+    post:
+      tags: [Session]
+      operationId: PostSessionHeartbeat
+      summary: Latido de actividad (HU #14830, ADR-0097 B1)
+      security:
+        - bearerAuth: []
+      description: >
+        Única llamada que actualiza last_activity_at. El sid sale del token (oi_au_id); si el body trae sid debe
+        coincidir. Máximo 1 escritura por minuto por sid; dentro del minuto responde 204 sin escribir.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                sid: { type: string, nullable: true }
+      responses:
+        "204": { description: "Latido aceptado (o limitado por frecuencia)." }
+        "401": { description: "No autenticado." }
+        "403": { description: "El sid no corresponde al token." }
+        "409": { description: "El token no trae identificador de sesión (code SESSION_ID_UNAVAILABLE, modo legacy)." }
+
+  /api/v1/me/session/status:
+    get:
+      tags: [Session]
+      operationId: GetSessionStatus
+      summary: Estado de la sesión (HU #14830, ADR-0097 C)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Tiempos en segundos leídos de la configuración global de FLIT (HU #14834); sin valor guardado, 3600 / 3300.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  serverNow: { type: string, format: date-time }
+                  lastActivityAt: { type: string, format: date-time, nullable: true }
+                  idleTimeoutSec: { type: integer, example: 3600 }
+                  warnAfterSec: { type: integer, example: 3300 }
+        "401": { description: "No autenticado." }
+
+  /api/v1/admin/plataforma/sesion:
+    get:
+      tags: [Admin · Plataforma · Sesión]
+      operationId: AdminPlataformaSesionGet
+      summary: Minutos de inactividad y de aviso de la sesión (HU #14834, ADR-0097 C)
+      description: Configuración global de FLIT. Sin valor guardado devuelve 60 y 55.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Minutos vigentes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionPolicy" }
+        "401": { description: No autenticado. }
+        "403": { description: Sin permiso (requiere SuperAdmin). }
+    put:
+      tags: [Admin · Plataforma · Sesión]
+      operationId: AdminPlataformaSesionPut
+      summary: Guardar minutos de inactividad y de aviso (HU #14834)
+      description: >
+        Enteros positivos (máximo 10080) y aviso menor que cierre; si no se cumple responde 400
+        (`minutos_invalidos` o `aviso_mayor_o_igual_que_cierre`) y no guarda nada.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SessionPolicy" }
+      responses:
+        "200":
+          description: Minutos guardados.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionPolicy" }
+        "400": { description: Minutos inválidos o aviso mayor o igual que el cierre. }
+        "401": { description: No autenticado. }
+        "403": { description: Sin permiso (requiere SuperAdmin). }
+
   /api/v1/me/ui-preferences/{scope}:
     parameters:
       - name: scope
@@ -17145,6 +17578,99 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
+    EnvioOtMasivoTextoRequest:
+      type: object
+      required: [texto]
+      properties:
+        texto: { type: string, description: "Texto pegado: cabecera LOTE + una línea Guid<TAB>radicado por trámite." }
+    EnvioOtMasivoError:
+      type: object
+      properties:
+        error: { type: string }
+        detail: { type: string }
+        linea: { type: integer, nullable: true }
+    EnvioOtMasivoVistaPrevia:
+      type: object
+      properties:
+        lote:
+          type: object
+          properties:
+            clave: { type: string }
+            destino: { type: string }
+            declarados: { type: integer }
+            lineas: { type: integer }
+        resumen:
+          type: object
+          properties:
+            listo: { type: integer }
+            yaEntregado: { type: integer }
+            noAsignado: { type: integer }
+            firmaPendiente: { type: integer }
+            noEncontrado: { type: integer }
+            radicadoNoCoincide: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              linea: { type: integer }
+              procedureInstanceId: { type: string, format: uuid }
+              radicado: { type: string }
+              estadoActual: { type: string, nullable: true }
+              veredicto: { type: string, enum: [listo, ya_entregado, no_asignado, firma_pendiente, no_encontrado, radicado_no_coincide] }
+              detalle: { type: string }
+              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
+              compania: { type: string, nullable: true, description: Solo Super Admin. }
+    EnvioOtMasivoLoteCreado:
+      type: object
+      properties:
+        batchId: { type: string, format: uuid }
+        clave: { type: string }
+        total: { type: integer }
+        listos: { type: integer }
+        omitidos: { type: integer }
+        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
+    EnvioOtMasivoEstadoLote:
+      type: object
+      properties:
+        batchId: { type: string, format: uuid }
+        clave: { type: string }
+        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
+        total: { type: integer }
+        pendientes: { type: integer }
+        entregados: { type: integer }
+        entregadosConAdvertencia: { type: integer }
+        fallidos: { type: integer }
+        omitidos: { type: integer }
+        creadoPor: { type: string, format: uuid }
+        creadoEn: { type: string, format: date-time }
+        terminadoEn: { type: string, format: date-time, nullable: true }
+    EnvioOtMasivoItemsPagina:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              linea: { type: integer }
+              procedureInstanceId: { type: string, format: uuid }
+              radicado: { type: string }
+              resultado: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
+              codigo: { type: string, nullable: true }
+              detalle: { type: string, nullable: true }
+              procesadoEn: { type: string, format: date-time, nullable: true }
+              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
+              compania: { type: string, nullable: true, description: Solo Super Admin. }
+        totalCount: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
+    SessionPolicy:
+      type: object
+      required: [idleTimeoutMinutes, warnAfterMinutes]
+      properties:
+        idleTimeoutMinutes: { type: integer, minimum: 1, maximum: 10080, example: 60 }
+        warnAfterMinutes: { type: integer, minimum: 1, maximum: 10080, example: 55 }
     CajaUsuario:
       type: object
       required: [fullName, email, status]
@@ -19691,6 +20217,32 @@ components:
           type: boolean
           description: "true activa la compañía; false la desactiva (identity.tenants.is_active)."
       required: [estadoActivo]
+
+    VehicleStateInvalidProblem:
+      type: object
+      description: >
+        Problem 422 `VEHICLE_STATE_INVALID_FOR_TYPE` (vehículo ya matriculado). Extensions RFC7807 en la raíz.
+      properties:
+        status: { type: integer, example: 422 }
+        title: { type: string, example: VEHICLE_STATE_INVALID_FOR_TYPE }
+        detail: { type: string }
+        vehicleStatus: { type: string, nullable: true }
+        procedureType: { type: string, nullable: true }
+        canForce:
+          type: boolean
+          description: "`true` solo si el llamador es SuperAdmin y el bloqueo es forzable (RUNT ACTIVO / APROBADO_FLIT)."
+        transitOfficeName:
+          type: string
+          nullable: true
+          description: Organismo con el que el vehículo ya figura matriculado.
+        registrationDate:
+          type: string
+          format: date
+          nullable: true
+          description: Fecha de matrícula previa; null si la fuente no la trae.
+        previewToken:
+          type: string
+          description: Solo si el bloqueo es forzable (preflight-preview) y el llamador es SuperAdmin; reutilizable con `forzarMatricula`.
 
     ErrorResponse:
       type: object

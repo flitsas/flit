@@ -388,15 +388,16 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       [`GET ${RUTA_DEUDA}/excel`]: () => new Response(new Blob(["x"]), { headers: { "Content-Disposition": 'attachment; filename="deuda-TST001.xlsx"' } }),
     });
     pintar();
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
-    const excel = screen.getByRole("link", { name: "Descargar Excel" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
+    const excel = screen.getByRole("link", { name: "Descargar Excel de la deuda" });
     expect(pdf).toHaveAttribute("href", `/api/v1/diagnostico${RUTA_DEUDA}/pdf`);
     expect(excel).toHaveAttribute("href", `/api/v1/diagnostico${RUTA_DEUDA}/excel`);
     fireEvent.click(pdf);
     await waitFor(() => expect(pdf).toHaveAttribute("aria-busy", "true"));
     expect(pdf).toHaveTextContent("Descargando…");
+    expect(pdf).toHaveAccessibleName("Descargando…"); // MENOR 8v: mientras descarga, el nombre es el del estado
     await act(async () => {
-      soltar(new Response(new Blob(["%PDF"]), { headers: { "Content-Disposition": 'attachment; filename="deuda-TST001.pdf"' } }));
+      soltar(new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="deuda-TST001.pdf"' } }));
     });
     await waitFor(() => expect(pdf).not.toHaveAttribute("aria-busy"));
     expect(pdf).toHaveTextContent("Descargar PDF");
@@ -413,10 +414,10 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       [`GET ${RUTA_DEUDA}/excel`]: () => new Response(new Blob(["x"])),
     });
     pintar({ identificador: "Sin placa" });
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
     fireEvent.click(pdf);
     await waitFor(() => expect(descargados).toEqual(["deuda-sin-placa.pdf"]));
-    fireEvent.click(screen.getByRole("link", { name: "Descargar Excel" }));
+    fireEvent.click(screen.getByRole("link", { name: "Descargar Excel de la deuda" }));
     await waitFor(() => expect(descargados).toEqual(["deuda-sin-placa.pdf", "deuda-sin-placa.xlsx"]));
     // El texto visible no cambia.
     expect(screen.getByRole("dialog", { name: "Deuda y saneamiento" })).toHaveTextContent("Sin placa");
@@ -433,7 +434,7 @@ describe("PanelDeudaSaneamiento — AC18: descargas", () => {
       },
     });
     pintar();
-    const pdf = await screen.findByRole("link", { name: "Descargar PDF" });
+    const pdf = await screen.findByRole("link", { name: "Descargar PDF de la deuda" });
     fireEvent.click(pdf);
     expect(await screen.findByText("No pudimos generar el archivo. Intenta de nuevo.")).toHaveAttribute("role", "alert");
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
@@ -623,5 +624,78 @@ describe("PanelDeudaSaneamiento — HU #14585: tabla por defecto", () => {
     simularApi({ [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()), [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion()) });
     pintar();
     esperarTablaPorDefecto(await screen.findByRole("table", { name: "Conceptos del saneamiento" }));
+  });
+});
+
+// HU #14811 (spec-ui F14803 §1): en el panel la etiqueta de la reconsulta va junto a la del saneamiento, con el detalle por
+// fuente VISIBLE (teclado y táctil, donde el tooltip no ayuda). Sin reconsulta no se pinta nada.
+describe("PanelDeudaSaneamiento — HU #14811: reconsulta al marcar", () => {
+  const reconsulta = {
+    estado: "NO_CONFIRMADO" as const,
+    iniciada_en: "2026-11-04T15:00:00Z",
+    vence_en: "2026-11-04T15:15:00Z",
+    terminada_en: "2026-11-04T15:15:00Z",
+    fuentes: [
+      { fuente: "SOAT" as const, celda: "RUNT" as const, estado: "SANEADO" as const, motivo: null },
+      { fuente: "SIMIT_PROPIETARIO" as const, celda: "SIMIT_PROPIETARIO" as const, estado: "NO_CONFIRMADO" as const, motivo: "REINTENTOS_AGOTADOS" as const },
+    ],
+  };
+
+  it("AC2: «Reconsulta: No se pudo confirmar» junto al estado y la lista por fuente visible; nunca «Saneado» como resultado", async () => {
+    simularApi({
+      [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()),
+      [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion({ estado: "SOLICITADO", reconsulta })),
+    });
+    pintar();
+    const estado = await screen.findByRole("region", { name: "Estado" });
+    await waitFor(() => expect(within(estado).getByRole("group", { name: "Reconsulta: No se pudo confirmar, Sin respuesta" })).toBeInTheDocument());
+    const lista = within(estado).getByRole("list", { name: "Reconsulta por fuente" });
+    expect(within(lista).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "SOAT: Saneado",
+      "SIMIT del propietario: No se pudo confirmar — La fuente no respondió después de varios intentos.",
+    ]);
+    // Corrección de la épica #14776 (spec-ui F14803 §1): la lista por fuente va en su propia fila, debajo de la fila de la placa
+    // y las etiquetas, no dentro de ella (con dos o más fuentes la fila crecía de alto).
+    const etiqueta = within(estado).getByRole("group", { name: /^Reconsulta:/ });
+    const filaEtiquetas = etiqueta.parentElement?.closest(".flex-wrap") as HTMLElement;
+    expect(filaEtiquetas).not.toBeNull();
+    expect(filaEtiquetas).not.toContainElement(lista);
+    expect(filaEtiquetas.compareDocumentPosition(lista) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("sin reconsulta (saneamiento sin fuentes con novedad) no pinta la etiqueta", async () => {
+    simularApi({ [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()), [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion({ reconsulta: null })) });
+    pintar();
+    await screen.findByRole("region", { name: "Saneamiento" });
+    expect(screen.queryByText("Reconsulta:")).toBeNull();
+  });
+});
+
+describe("PanelDeudaSaneamiento — PDF del saneamiento (Feature B, oleada 5)", () => {
+  const RUTA_PDF = `GET ${RUTA_SANEAMIENTO}/historial/pdf`;
+
+  it("con la capacidad de descargar, el botón va junto al título «Saneamiento» y baja el PDF de ese vehículo", async () => {
+    const api = simularApi({
+      [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()),
+      [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion()),
+      [RUTA_PDF]: () => new Response("%PDF", { headers: { "Content-Disposition": `attachment; filename="saneamiento-${PLACA}.pdf"` } }),
+    });
+    pintar();
+    const seccion = await waitFor(() => {
+      const s = seccionSaneamiento();
+      expect(s).not.toBeNull();
+      return s!;
+    });
+    fireEvent.click(within(seccion).getByRole("button", { name: "Descargar PDF del saneamiento y su historial" }));
+    expect(await within(seccion).findByText(`Descarga iniciada: saneamiento-${PLACA}.pdf`)).toBeInTheDocument();
+    expect(llamadas(api, "GET", RUTA_PDF.slice(4))).toHaveLength(1);
+    expect(descargados).toContain(`saneamiento-${PLACA}.pdf`);
+  });
+
+  it("sin la capacidad de descargar no hay botón del saneamiento", async () => {
+    simularApi({ [`GET ${RUTA_DEUDA}`]: () => json(deudaCompleta()), [`GET ${RUTA_SANEAMIENTO}`]: () => json(saneamientoEnGestion()) });
+    pintar({ puedeDescargar: false });
+    await waitFor(() => expect(seccionSaneamiento()).not.toBeNull());
+    expect(screen.queryByRole("button", { name: /PDF del saneamiento/ })).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ import { Migas } from "@/components/comun/Migas";
 import { AYUDA_CLS, BOTON_PRIMARIO_CLS, BOTON_SECUNDARIO_CLS } from "@/components/configuracion/estilos";
 import { idCorto } from "@/lib/diagnosticos/listado";
 import type { Grilla } from "@/lib/tablero/api";
-import { fechaDelDato } from "./CeldaSemaforo";
+import { fechaDelDato } from "@/lib/fechas";
 
 /**
  * HU #14562 AC23/AC31: «ID · modo · trámite · Creado dd/mm/aaaa hh:mm · Por nombre» de `grilla.lote` (B2). Sin `lote` (API

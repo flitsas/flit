@@ -34,7 +34,12 @@ public sealed record StatusHistoryModificationDto(
     string? ChangedByName,
     string? ChangedByCompania,
     // Bug #14604 — aditivo: solo en «documento actualizado por el administrador».
-    DocumentoActualizadoLectura? Documento = null);
+    DocumentoActualizadoLectura? Documento = null,
+    // Bug #14820 — aditivo: motivo del paso de estado (procedure_instance_status_history.reason).
+    // Solo lo llenan las filas «Estado»; los dato_modificado y actos administrativos lo dejan en null.
+    string? Motivo = null,
+    // Bug #14820 — aditivo: correo de quien hizo el paso de estado (solo filas «Estado»).
+    string? ChangedByEmail = null);
 
 /// <summary>
 /// Página del historial: más reciente primero.
@@ -92,27 +97,81 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
             return (null, TramiteEstadoErrores.NoEncontrado);
 
         var (entries, total) = pageData.Value;
-        var items = entries
+        var items = ToItems(entries);
+
+        // HU #14173 — colección ADITIVA de modificaciones de datos (dato_modificado), la misma página
+        // que los estados. NO se meten en Items: el front los pinta por separado.
+        var modsResult = await repo.GetModificacionesPageAsync(id, tenantId, skip, pageSize, ct);
+        var allMods = MergeModificaciones(entries, modsResult?.Items);
+        var modTotal = modsResult?.Total ?? 0;
+
+        // Total combinado: suma de ambas fuentes (la deduplicación exacta aplica solo a la página).
+        var combinedModTotal = total + modTotal;
+
+        return (new StatusHistoryPageDto(items, total, page, pageSize, allMods, combinedModTotal), null);
+    }
+
+    /// <summary>
+    /// Tracking en PDF — TODOS los movimientos visibles del trámite, más antiguo primero (igual que la
+    /// pantalla). Lee cada página de las dos fuentes (tope <see cref="MaxPageSize"/> por página y por fuente)
+    /// hasta agotarlas y aplica la MISMA proyección y deduplicación que <see cref="HandleAsync"/>, pero una
+    /// sola vez sobre el conjunto completo: así un movimiento nunca se corta ni se duplica entre páginas.
+    /// </summary>
+    public async Task<(IReadOnlyList<StatusHistoryModificationDto>? Rows, string? Error)> HandleAllAsync(
+        Guid id,
+        Guid tenantId,
+        CancellationToken ct = default)
+    {
+        var statusEntries = new List<ProcedureInstanceStatusHistoryEntry>();
+        var skip = 0;
+        while (true)
+        {
+            var pageData = await repo.GetStatusHistoryPageAsync(id, tenantId, skip, MaxPageSize, ct);
+            if (pageData is null)
+                return (null, TramiteEstadoErrores.NoEncontrado);
+            statusEntries.AddRange(pageData.Value.Items);
+            skip += MaxPageSize;
+            if (pageData.Value.Items.Count < MaxPageSize || statusEntries.Count >= pageData.Value.Total)
+                break;
+        }
+
+        // Las modificaciones se paginan en MEMORIA dentro del repositorio (leen y deduplican todo el
+        // conjunto en cada llamada): una sola lectura completa evita repetir ese trabajo por página.
+        var modsData = await repo.GetModificacionesPageAsync(id, tenantId, 0, int.MaxValue, ct);
+        IReadOnlyList<ProcedureInstanceModificacionEntry> dataEntries = modsData?.Items ?? [];
+
+        // Una fila nueva entre dos páginas desplazaría el corte: el Id único evita duplicarla.
+        var estadosUnicos = statusEntries.DistinctBy(e => e.Id).ToList();
+        var rows = MergeModificaciones(estadosUnicos, dataEntries)
+            .OrderBy(m => m.ChangedAt)
+            .ThenBy(m => m.Id)
+            .ToList();
+        return (rows, null);
+    }
+
+    private static List<StatusHistoryItemDto> ToItems(IReadOnlyList<ProcedureInstanceStatusHistoryEntry> entries) =>
+        entries
             .Select(e => new StatusHistoryItemDto(
                 e.Id, e.FromStatus, e.ToStatus, e.ChangedAt, e.ChangedByUserId, ResolveActorName(e), e.Reason,
                 e.ChangedByCompania))
             .ToList();
 
-        // HU #14173 — colección ADITIVA de modificaciones de datos (dato_modificado), la misma página
-        // que los estados. NO se meten en Items: el front los pinta por separado.
-        var modsResult = await repo.GetModificacionesPageAsync(id, tenantId, skip, pageSize, ct);
-        var dataMods = modsResult is not null
-            ? modsResult.Value.Items
+    private static List<StatusHistoryModificationDto> MergeModificaciones(
+        IReadOnlyList<ProcedureInstanceStatusHistoryEntry> entries,
+        IReadOnlyList<ProcedureInstanceModificacionEntry>? mods)
+    {
+        var dataMods = mods is not null
+            ? mods
                 .Select(m => new StatusHistoryModificationDto(
                     m.Id, m.Etiqueta, m.Campo, m.Anterior, m.Nuevo,
                     m.ChangedAt, m.ChangedByUserId,
                     // HU #14180 — consulta RUNT e identidad sin usuario: nombre de sistema, compañía vacía.
                     StatusHistoryModificacionLectura.NombreActor(m.Campo, m.ChangedByUserId, m.ChangedByName),
                     StatusHistoryModificacionLectura.CompaniaActor(m.Campo, m.ChangedByUserId, m.ChangedByCompania),
-                    m.Documento))
+                    m.Documento,
+                    ChangedByEmail: m.ChangedByEmail))
                 .ToList()
             : new List<StatusHistoryModificationDto>();
-        var modTotal = modsResult?.Total ?? 0;
 
         // HU #14176 — cada fila de status history se proyecta también en Modificaciones como
         // Etiqueta="Estado" / Campo="estado". Se mezcla con dato_modificado y se ordena por
@@ -128,24 +187,21 @@ public sealed class GetStatusHistoryHandler(IProcedureInstanceRepository repo)
                 e.ChangedAt,
                 e.ChangedByUserId,
                 ResolveActorName(e),
-                e.ChangedByCompania))
+                e.ChangedByCompania,
+                Motivo: e.Reason,
+                ChangedByEmail: e.ChangedByEmail))
             .ToList();
 
+        var transiciones = statusMods.Select(s => (s.Anterior, s.Nuevo)).ToHashSet();
         var dedupedDataMods = StatusHistoryModificacionLectura.CollapseIdentical(dataMods
-            .Where(d => !(d.Campo == "estado" &&
-                statusMods.Any(s => s.Anterior == d.Anterior && s.Nuevo == d.Nuevo)))
+            .Where(d => !(d.Campo == "estado" && transiciones.Contains((d.Anterior, d.Nuevo))))
             .ToList());
 
-        var allMods = (IReadOnlyList<StatusHistoryModificationDto>)statusMods
+        return statusMods
             .Concat(dedupedDataMods)
             .OrderByDescending(m => m.ChangedAt)
             .ThenByDescending(m => m.Id)
             .ToList();
-
-        // Total combinado: suma de ambas fuentes (la deduplicación exacta aplica solo a la página).
-        var combinedModTotal = total + modTotal;
-
-        return (new StatusHistoryPageDto(items, total, page, pageSize, allMods, combinedModTotal), null);
     }
 
     private const string MigrationOrigin = "migration_v1";

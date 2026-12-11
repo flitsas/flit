@@ -22,7 +22,7 @@ internal sealed class ReporteConsultas : IReporte
             consulta = consulta.Take(t);
         var leidas = await consulta.ToListAsync(ct).ConfigureAwait(false);
 
-        var intentos = new List<(Guid Empresa, Guid ConsultaId, DateTimeOffset Inicio, DateTimeOffset Fin)>();
+        var intentos = new List<(Guid Empresa, Guid ConsultaId, DateTimeOffset Inicio, DateTimeOffset Fin, DisparadorIntento Disparador)>();
         var conSoporte = contexto.ConSoporte;
         foreach (var lote in ValoresReporte.Lotes(leidas))
         {
@@ -30,9 +30,9 @@ internal sealed class ReporteConsultas : IReporte
             var empresas = lote.Select(l => l.Empresa).Distinct().ToList();
             var filas = await contexto.Fuentes.Intentos
                 .Where(i => empresas.Contains(i.TenantId) && ids.Contains(i.ConsultaId) && (conSoporte || i.Disparador != DisparadorIntento.Manual))
-                .Select(i => new { i.TenantId, i.ConsultaId, i.Inicio, i.Fin })
+                .Select(i => new { i.TenantId, i.ConsultaId, i.Inicio, i.Fin, i.Disparador })
                 .ToListAsync(ct).ConfigureAwait(false);
-            intentos.AddRange(filas.Select(i => (i.TenantId, i.ConsultaId, i.Inicio, i.Fin)));
+            intentos.AddRange(filas.Select(i => (i.TenantId, i.ConsultaId, i.Inicio, i.Fin, i.Disparador)));
         }
 
         var porCelda = intentos.ToLookup(i => (i.Empresa, i.ConsultaId));
@@ -52,7 +52,9 @@ internal sealed class ReporteConsultas : IReporte
             v["duracion_ms"] = propios.Count == 0 ? null : (long)propios.Sum(i => (i.Fin - i.Inicio).TotalMilliseconds);
             v["dato_obtenido_en"] = ValoresReporte.Instante(l.DatoObtenidoEn);
             v["reutilizada"] = l.Reutilizada ? "SI" : "NO";
-            if (conSoporte)
+            if (propios.Any(i => i.Disparador == DisparadorIntento.Saneamiento))
+                v[DefinicionReporte.Origen] = ValoresReporte.Codigo<DisparadorIntento>(DisparadorIntento.Saneamiento);
+            else if (conSoporte)
                 v[DefinicionReporte.Origen] = ValoresReporte.Codigo(l.Origen);
             return fila;
         })];

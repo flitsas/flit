@@ -76,7 +76,8 @@ internal sealed partial class ProgramadorReintentos(
 
     /// <summary>
     /// Deja la celda PENDIENTE con su reintento programado, en un scope propio, y lanza <see cref="ReintentoProgramadoException"/>.
-    /// Si la celda ya no es de ese trabajo (o ya no está en curso) no cambia nada y no lanza: el resultado se descarta.
+    /// Si la celda ya no es de ese trabajo (o ya no está en curso) no cambia nada y no lanza: el resultado se descarta. En el impuesto,
+    /// antes de lanzar, el cupo admite la siguiente placa (<see cref="AdmitirTrasReintentoAsync"/>).
     /// </summary>
     public async Task ProgramarAsync(
         CeldaEnCurso celda, ResultadoCelda resultado, DecisionReintento decision, IReadOnlyCollection<IntentoConsulta> intentos, CancellationToken ct)
@@ -134,7 +135,69 @@ internal sealed partial class ProgramadorReintentos(
 
         var esperaSegundos = (long)Math.Max(0, Math.Round((desde - reloj.GetUtcNow()).TotalSeconds));
         Programado(log, celda.Id, celda.Fuente, resultado.TipoError ?? "-", decision.IntentosAuto, Politica.MaxReintentos, esperaSegundos);
+        if (celda.Fuente == Fuente.ImpuestoDepartamental)
+            await AdmitirTrasReintentoAsync(scope.ServiceProvider, db, celda.Id, ct).ConfigureAwait(false);
         throw new ReintentoProgramadoException("Reintento programado de la celda: el resultado espera en la cola de reintentos.");
+    }
+
+    /// <summary>
+    /// Revisión 2026-12-09 (menor c): el impuesto que pasó a reintento salió del scraper y liberó su lugar en
+    /// <see cref="CupoImpuesto"/>. Ya confirmado el reintento, en otra transacción del mismo scope (empresa fijada), el cupo admite la
+    /// siguiente placa de la compañía sin esperar al reconciliador. Si falla, el reintento ya quedó y el reconciliador admite en su
+    /// vuelta: solo queda un log.
+    /// </summary>
+    private async Task AdmitirTrasReintentoAsync(IServiceProvider servicios, DiagnosticoDb db, Guid celdaId, CancellationToken ct)
+    {
+        try
+        {
+            var cupo = servicios.GetRequiredService<CupoImpuesto>();
+            var publicador = servicios.GetRequiredService<PublicadorCeldas>();
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaccion = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                await cupo.AdmitirEnEmpresaAsync(publicador, ct).ConfigureAwait(false);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await transaccion.CommitAsync(ct).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+#pragma warning disable CA1031 // Admitir es un extra del reintento (ya confirmado): si falla, lo hace el reconciliador en su vuelta.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            CupoNoAdmitido(log, celdaId, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Corre <paramref name="trabajo"/> en un scope PROPIO con la empresa fijada (HU #14810, SP-5.4: la reconsulta del saneamiento) y en
+    /// su propia transacción: si devuelve <c>Confirmar</c>, guarda y confirma; si no, revierte. Sirve para lo que debe quedar escrito
+    /// aunque el mensaje se revierta después (el reintento programado lanza <see cref="ReintentoProgramadoException"/> tras confirmar).
+    /// </summary>
+    public async Task<T> EnScopeDeLaEmpresaAsync<T>(
+        Guid empresa, Func<IServiceProvider, DiagnosticoDb, CancellationToken, Task<(bool Confirmar, T Valor)>> trabajo, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(trabajo);
+        await using var scope = scopes.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<EmpresaDelTrabajo>().Fijar(empresa);
+        var db = scope.ServiceProvider.GetRequiredService<DiagnosticoDb>();
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaccion = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var (confirmar, valor) = await trabajo(scope.ServiceProvider, db, ct).ConfigureAwait(false);
+            if (confirmar)
+            {
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await transaccion.CommitAsync(ct).ConfigureAwait(false);
+            }
+
+            return valor;
+        }).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -156,6 +219,10 @@ internal sealed partial class ProgramadorReintentos(
     [LoggerMessage(EventId = 137372, Level = LogLevel.Information,
         Message = "La celda {CeldaId} de {Fuente} terminó en {TipoError} (transitorio): reintento {Reintento} de {Maximo} en {EsperaSegundos} s; el resultado espera en la cola de reintentos")]
     private static partial void Programado(ILogger logger, Guid celdaId, Fuente fuente, string tipoError, int reintento, int maximo, long esperaSegundos);
+
+    [LoggerMessage(EventId = 137374, Level = LogLevel.Warning,
+        Message = "El reintento de la celda {CeldaId} de impuesto quedó programado, pero el cupo no admitió la siguiente placa ({TipoError}); lo hará el reconciliador")]
+    private static partial void CupoNoAdmitido(ILogger logger, Guid celdaId, string tipoError);
 
     [LoggerMessage(EventId = 137373, Level = LogLevel.Information,
         Message = "La celda {CeldaId} de {Fuente} ya no está en curso con ese trabajo: el resultado se descarta sin reintento")]

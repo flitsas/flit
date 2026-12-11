@@ -132,7 +132,7 @@ export function DrFlitChatPanel({
       aria-labelledby={`${panelId}-title`}
       // overflow-clip y no overflow-hidden: recorta igual, pero un focus() de un campo del formulario del
       // caso no puede desplazar el panel fijo (con hidden lo desplazaba y el panel quedaba en blanco).
-      className="dr-flit dr-flit-panel-enter fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col overflow-clip"
+      className="dr-flit dr-flit-panel-enter fixed inset-y-0 right-0 z-50 flex h-dvh max-h-dvh w-full max-w-md flex-col overflow-clip"
       style={{
         background: "var(--dr-flit-panel-bg)",
         borderTopLeftRadius: "var(--dr-flit-radius-widget)",
@@ -183,7 +183,7 @@ export function DrFlitChatPanel({
 
         <div
           ref={threadRef}
-          className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3"
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden break-words px-4 py-4 space-y-3"
           style={{ background: "var(--dr-flit-panel-bg)" }}
           aria-live="polite"
         >

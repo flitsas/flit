@@ -173,6 +173,7 @@ describe("catálogo de Trámites", () => {
       "Asistente DR. FLIT",
       "Mensajes muertos",
       "Descarga masiva",
+      "Sesión",
       "Overrides persona RUNT",
       "Rondas de identidad",
       "Banners",

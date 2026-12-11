@@ -1,3 +1,4 @@
+using Flit.Comparendos.Api.Infraestructura.Pdf.Documento;
 using Flit.Comparendos.Api.Modulos.Avisos;
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Persistence;
@@ -31,6 +32,8 @@ public static class OcrEndpoints
         g.MapPost("/paquetes/{id:guid}/descartar-fallidos", DescartarFallidos).RequirePermiso(Permisos.OcrGestionar);
         g.MapPost("/paquetes/{id:guid}/reprocesar-incompletos", ReprocesarIncompletos).RequirePermiso(Permisos.OcrGestionar);
         g.MapGet("/documentos/{id:guid}", Documento).RequirePermiso(Permisos.OcrVer);
+        // Feature B (Oleada 3) — PDF del documento: MISMO permiso, MISMO alcance y MISMA capacidad OCR (DocumentoAsync, operar:false).
+        g.MapGet("/documentos/{id:guid}/pdf", DocumentoPdfAsync).RequirePermiso(Permisos.OcrVer).DescargaSegura();
         g.MapPut("/documentos/{id:guid}/campos", Corregir).RequirePermiso(Permisos.OcrGestionar);
         g.MapPost("/documentos/{id:guid}/registrar", Registrar).RequirePermiso(Permisos.OcrGestionar);
         g.MapPost("/documentos/{id:guid}/asociar", Asociar).RequirePermiso(Permisos.OcrGestionar);
@@ -248,6 +251,33 @@ public static class OcrEndpoints
 
         return Results.Ok(new { encolados, omitidos = docs.Count - encolados });
     }
+
+    /// <summary>
+    /// Feature B (Oleada 3) — PDF del documento OCR: el mismo <see cref="DocumentoAsync"/> de la pantalla (404 si no es de tu empresa,
+    /// 403 si la empresa no tiene OCR: el mismo cuerpo), la lectura del Super Admin anotada, y las mismas listas y orden de la pantalla
+    /// (campos, ediciones por fecha, lecturas por fecha y número) con tope. El mapper NUNCA modifica la entidad (va con tracking).
+    /// </summary>
+    private static Task<IResult> DocumentoPdfAsync(Guid id, UsuarioActual usuario, ComparendosDb db, Capacidades capacidades,
+        IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+        DocumentoPdfRespuestas.EjecutarAsync(async () =>
+        {
+            var d = await DocumentoAsync(db, id, usuario, operar: false, capacidades, ct).ConfigureAwait(false);
+            usuario.AnotarLectura(d.TenantId);
+            const int Tope = DocumentoPdfRespuestas.TopeFilas;
+            var campos = await db.DocumentoOcrCampos.AsNoTracking().Where(c => c.DocumentoOcrId == id).ToListAsync(ct).ConfigureAwait(false);
+            var ediciones = await db.DocumentoOcrEdiciones.AsNoTracking().Where(e => e.DocumentoOcrId == id).OrderBy(e => e.EditadoEn).ThenBy(e => e.Id)
+                .Take(Tope + 1).ToListAsync(ct).ConfigureAwait(false);
+            var intentos = await db.DocumentoOcrIntentos.AsNoTracking().Where(i => i.DocumentoOcrId == id).OrderBy(i => i.IntentadoEn).ThenBy(i => i.Numero)
+                .Take(Tope + 1).ToListAsync(ct).ConfigureAwait(false);
+            if (ediciones.Count > Tope || intentos.Count > Tope)
+                throw new DocumentoPdfDemasiadoGrandeException();
+            var paquete = await db.PaquetesOcr.AsNoTracking().Where(p => p.Id == d.PaqueteId && p.TenantId == d.TenantId).Select(p => p.Nombre)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            var numero = d.ComparendoId is { } cid
+                ? await db.Comparendos.AsNoTracking().Where(x => x.Id == cid && x.TenantId == d.TenantId).Select(x => x.Numero).FirstOrDefaultAsync(ct).ConfigureAwait(false)
+                : null;
+            return (DocumentoOcrPdfMapper.Mapear(d, paquete, numero, campos, ediciones, intentos, ServicioOcr.MaximoReprocesos), DocumentoOcrPdfMapper.NombreArchivo(id));
+        }, generador, DocumentoPdfMensajes.OcrFallo, DocumentoPdfMensajes.OcrFuera, loggers.CreateLogger("DocumentoOcrPdf"), ct);
 
     private static async Task<IResult> Documento(Guid id, UsuarioActual usuario, ComparendosDb db, Capacidades capacidades, ServicioEvidencia evidencia, CancellationToken ct)
     {

@@ -20,6 +20,7 @@ using FluentAssertions;
 using Grpc.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
@@ -113,7 +114,16 @@ public sealed class EjecutorCeldaImpuestoTests
     {
         var ct = TestContext.Current.CancellationToken;
         var grpc = new ImpuestoGrpcFalso();
-        await using var api = await ArrancarAsync(grpc.RegistrarAdaptadorReal, ct);
+        // El tope por departamento (1 por defecto, global entre compañías) dejaría a la segunda placa del 05 esperando cupo;
+        // aquí se prueba el encabezado por compañía, no el cupo, así que se admiten las dos a la vez.
+        await using var api = await ArrancarAsync(b =>
+        {
+            grpc.RegistrarAdaptadorReal(b);
+            b.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [OpcionesCupoImpuesto.Seccion + ":MaxPorDepartamento"] = "2",
+            });
+        }, ct);
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var dos = DosEmpresas.En(api);
         await MotorNa.LoteAsync(api, dos.A, [Lotes.Fila("TST001")], Alcance, null, null, ct);
@@ -349,26 +359,39 @@ public sealed class EjecutorCeldaImpuestoTests
         (await MotorPersonas.IntentosAsync(empresa, celda.Id, ct)).Should().BeEmpty("RegistroIntentos no deja intento de una N/A");
     }
 
-    // Decisión del usuario 2026-11-23 — chequeo impuesto_fuente_inactiva: ERROR FUENTE_INACTIVA definitivo tras una sola llamada
-    // (MaxReintentos=3), con su intento en ERROR y reprocesable desde el tablero.
+    // Ajuste 2026-12-09 (antes decisión del usuario 2026-11-23, definitivo) — chequeo impuesto_fuente_inactiva: FUENTE_INACTIVA es
+    // transitorio (ClasificadorErrores). Con MaxReintentos=1: dos llamadas, la segunda después del backoff, ambos intentos en
+    // ERROR FUENTE_INACTIVA con el servicio del proveedor, y la celda queda en ERROR reprocesable desde el tablero.
     [Fact]
-    public async Task Fuente_inactiva_queda_en_ERROR_FUENTE_INACTIVA_sin_reintento_y_reprocesable()
+    public async Task Fuente_inactiva_se_reintenta_hasta_MaxReintentos_y_queda_en_ERROR_FUENTE_INACTIVA_reprocesable()
     {
         var ct = TestContext.Current.CancellationToken;
+        var reloj = new RelojManual();
         var grpc = new ImpuestoGrpcFalso { ClaveError = "impuesto_fuente_inactiva" };
-        await using var api = await ArrancarAsync(grpc.RegistrarAdaptadorReal, ct);
+        await using var api = await ArrancarAsync(b =>
+        {
+            b.Services.AddSingleton<TimeProvider>(reloj);
+            grpc.RegistrarAdaptadorReal(b);
+        }, ct);
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var empresa = DosEmpresas.En(api).A;
         var lote = await MotorNa.LoteAsync(api, empresa, [Lotes.Fila("TST001")], Alcance, null, null, ct);
+        var procesador = Motor.Bus(api, maxReintentos: 1);
 
-        await MotorRunt.ProcesarTodoAsync(Motor.Bus(api, maxReintentos: 3), ct);
+        await MotorRunt.ProcesarTodoAsync(procesador, ct);
+        var enEspera = await MotorPersonas.CeldaAsync(api, empresa, lote, "TST001", Fuente.ImpuestoDepartamental, ct);
+        (enEspera.Estado, enEspera.IntentosAuto).Should().Be((EstadoCelda.Pendiente, 1), "FUENTE_INACTIVA es transitorio: queda el reintento");
+        reloj.Avanzar(PoliticaReintentos.EsperaPorDefecto);
+        await MotorRunt.ProcesarTodoAsync(procesador, ct);
 
-        grpc.Llamadas.Should().ContainSingle("FUENTE_INACTIVA es definitivo: no se reintenta");
+        grpc.Llamadas.Should().HaveCount(2);
         var celda = await MotorPersonas.CeldaAsync(api, empresa, lote, "TST001", Fuente.ImpuestoDepartamental, ct);
-        (celda.Estado, celda.TipoError, celda.IntentosAuto).Should().Be((EstadoCelda.Error, "FUENTE_INACTIVA", 0));
-        var intento = (await MotorPersonas.IntentosAsync(empresa, celda.Id, ct)).Should().ContainSingle().Subject;
-        (intento.Estado, intento.TipoError, intento.IdentificadorConsultado, intento.Servicio)
-            .Should().Be((ResultadoIntento.Error, "FUENTE_INACTIVA", "TST001", (ServicioConsulta?)ServicioConsulta.Verifik));
+        (celda.Estado, celda.TipoError).Should().Be((EstadoCelda.Error, "FUENTE_INACTIVA"));
+        (await MotorPersonas.IntentosAsync(empresa, celda.Id, ct))
+            .Select(i => (i.Estado, i.TipoError, i.IdentificadorConsultado, i.Servicio))
+            .Should().Equal(
+                (ResultadoIntento.Error, "FUENTE_INACTIVA", "TST001", (ServicioConsulta?)ServicioConsulta.Verifik),
+                (ResultadoIntento.Error, "FUENTE_INACTIVA", "TST001", (ServicioConsulta?)ServicioConsulta.Verifik));
         var reproceso = await api.Cliente(MotorPersonas.Admin(api, empresa)).PostAsync($"{Program.Prefijo}/consultas/{celda.Id}/reprocesar", null, ct);
         reproceso.StatusCode.Should().Be(HttpStatusCode.Accepted, await reproceso.Content.ReadAsStringAsync(ct));
     }

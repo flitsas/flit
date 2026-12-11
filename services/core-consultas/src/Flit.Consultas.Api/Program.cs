@@ -54,13 +54,43 @@ public static class Program
         builder.Services.AddDbContext<ConsultasDb>(o => ConsultasDb.Configure(o, connectionString));
         builder.Services.AddFlitPlatformAuthentication(builder.Configuration);
         builder.Services.AddAuthorization();
-        builder.Services.AddFlitGrpcServer()
+        var grpcServer = builder.Services.AddFlitGrpcServer()
             .RequireServiceToken<ConsultasGrpcService>(ConsultasGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas)
             .RequireServiceToken<ConsultasAdminGrpcService>(ConsultasAdminGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas)
             .RequireServiceToken<ValidacionIdentidadGrpcService>(ValidacionIdentidadGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas)
             .RequireServiceToken<Comparendos.FuentesComparendosGrpcService>(ConsultasGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas)
             .RequireServiceToken<RuntIntempo.RuntIntempoGrpcService>(ConsultasGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas);
         builder.Services.AddFlitOutbox<ConsultasDb>(builder.Configuration);
+
+        // Épica #14780 (opción B): consulta externa configurable para IRUC. ADITIVO y apagado por defecto: sin la bandera no se
+        // registra nada y sin las llaves de cifrado el servicio no arranca por esta vía.
+        if (builder.Configuration.GetValue(ConsultaExterna.ConsultaExternaFlags.ClaveHabilitado, false))
+        {
+            builder.Services.AddSingleton<ConsultaExterna.ICifradorCredencialesExternas, ConsultaExterna.CifradorCredencialesExternas>();
+            builder.Services.AddScoped<ConsultaExterna.IConsultaExternaRepositorio, ConsultaExterna.ConsultaExternaRepositorio>();
+            builder.Services.AddScoped<ConsultaExterna.ConsultaExternaHandler>();
+            builder.Services.AddScoped<ConsultaExterna.ConsultaExternaGrpcService>();
+            builder.Services.AddHttpClient<ConsultaExterna.IEnvioProveedorExterno, ConsultaExterna.ProveedorExternoHttp>(
+                    ConsultaExterna.ProveedorExternoHttp.ClienteNombre, c =>
+                    {
+                        c.Timeout = TimeSpan.FromSeconds(20);
+                        c.MaxResponseContentBufferSize = 1024 * 1024;
+                    })
+                .ConfigurePrimaryHttpMessageHandler(sp =>
+                    ConsultaExterna.GuardaDestinoExterno.CrearHandler(
+                        sp.GetRequiredService<IConfiguration>().GetValue(ConsultaExterna.GuardaDestinoExterno.ClavePermitirRedesPrivadas, false)));
+            grpcServer.RequireServiceToken<ConsultaExterna.ConsultaExternaGrpcService>(ConsultaExterna.ConsultaExternaGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas);
+        }
+
+        // Épica #14780 (HU #14848): contador atómico de cupos para IRUC. ADITIVO y apagado por defecto: sin la bandera no se
+        // registra ni se expone nada y el comportamiento de FLIT 2 no cambia.
+        var cuposHabilitado = builder.Configuration.GetValue(Cupos.ContadorCupos.ClaveHabilitado, false);
+        if (cuposHabilitado)
+        {
+            builder.Services.AddScoped<Cupos.ContadorCupos>();
+            builder.Services.AddScoped<Cupos.CuposGrpcService>();
+            grpcServer.RequireServiceToken<Cupos.CuposGrpcService>(Cupos.CuposGrpcService.Scope, Flit.Api.Identity.ServiceAudiences.Consultas);
+        }
 
         // HU #13343 (ADR-0065): los proveedores del módulo, con sus modos mock|real y credenciales (las mismas claves de
         // configuración que core-api), y los puentes sobre el esquema propio.
@@ -99,6 +129,11 @@ public static class Program
         builder.Services.AddFlitConsumer<ConsultasDb, Bus.ConsumidorTrabajosImpuestoExpress, Bus.TrabajoConsultaDiagnostico>(
             builder.Configuration, Bus.TrabajoConsultaDiagnostico.ColaImpuestoExpress, ServicioSettings.Codigo, [Bus.TrabajoConsultaDiagnostico.PatronImpuesto(esExpress: true)],
             o => consumidores.ImpuestoExpress.Aplicar(o, consumidores.ProductoresPermitidos));
+        // Enmienda Q-RUNT (ADR-0075): el RUNT de vehículo de los lotes en su cola, para que el limitador de Intempo no retenga los
+        // espacios del Lote. El consumidor Lote sigue atendiendo los RUNT que quedaron en consultas.diagnostico.
+        builder.Services.AddFlitConsumer<ConsultasDb, Bus.ConsumidorTrabajosRunt, Bus.TrabajoConsultaDiagnostico>(
+            builder.Configuration, Bus.TrabajoConsultaDiagnostico.ColaRunt, ServicioSettings.Codigo, [Bus.TrabajoConsultaDiagnostico.PatronRunt()],
+            o => consumidores.Runt.Aplicar(o, consumidores.ProductoresPermitidos));
 
         // HU #13520: fuentes de Gestión de Comparendos (separadas de ConsultarMultas). Verifik SIMIT con las mismas
         // credenciales de Trámites; el simulado solo en DEV (Development o Consultations:ComparendosSimulados=true).
@@ -132,7 +167,7 @@ public static class Program
         // (FailedPrecondition con el nombre de la variable) y el servicio arranca igual.
         var intempo = RuntIntempo.IntempoOpciones.Desde(builder.Configuration);
         builder.Services.AddHttpClient(RuntIntempo.ProveedorRuntIntempo.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(intempo.TimeoutSegundos));
-        // HU #14752 (D5 = a): tope hacia Intempo por instancia (4 concurrentes y 4 por segundo por defecto), para el bus y el gRPC.
+        // HU #14752 (D5 = a): tope hacia Intempo por instancia (1 concurrente y 4 por segundo por defecto), para el bus y el gRPC.
         builder.Services.AddSingleton(sp => new RuntIntempo.LimitadorIntempo(intempo));
         builder.Services.AddSingleton(sp => new RuntIntempo.ProveedorRuntIntempo(sp.GetRequiredService<IHttpClientFactory>(), intempo,
             sp.GetRequiredService<RuntIntempo.LimitadorIntempo>(), sp.GetRequiredService<TimeProvider>(),
@@ -272,6 +307,10 @@ public static class Program
         app.MapGrpcService<ValidacionIdentidadGrpcService>().RequireHost(grpcHost);
         app.MapGrpcService<Comparendos.FuentesComparendosGrpcService>().RequireHost(grpcHost);
         app.MapGrpcService<RuntIntempo.RuntIntempoGrpcService>().RequireHost(grpcHost);
+        if (app.Configuration.GetValue(ConsultaExterna.ConsultaExternaFlags.ClaveHabilitado, false))
+            app.MapGrpcService<ConsultaExterna.ConsultaExternaGrpcService>().RequireHost(grpcHost); // Épica #14780, opción B (aditivo)
+        if (app.Configuration.GetValue(Cupos.ContadorCupos.ClaveHabilitado, false))
+            app.MapGrpcService<Cupos.CuposGrpcService>().RequireHost(grpcHost); // HU #14848 (aditivo, apagado por defecto)
         app.MapAvisosKyverum(); // HU #13351: receptor público de avisos (lo expone el gateway)
         app.MapAvisosImpuesto(); // HU #14711: receptor público del aviso del proveedor de impuesto (lo expone el gateway)
         app.MapFlitGrpcPlatform(app.Environment, grpcHost);

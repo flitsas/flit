@@ -51,6 +51,10 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
 
     public DbSet<UserTempSuspension> UserTempSuspensions => Set<UserTempSuspension>();
 
+    public DbSet<SessionActivity> SessionActivities => Set<SessionActivity>();
+
+    public DbSet<SessionPolicySetting> SessionPolicySettings => Set<SessionPolicySetting>();
+
     // ── Seguridad / RBAC (develop) ────────────────────────────────────────────
     public DbSet<SecurityModule> SecurityModules => Set<SecurityModule>();
 
@@ -320,6 +324,12 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
         Set<Flit.Tramites.Domain.Entities.BulkTramites.BulkTramitesBatch>();
     public DbSet<Flit.Tramites.Domain.Entities.BulkTramites.BulkTramitesBatchRow> BulkTramitesBatchRows =>
         Set<Flit.Tramites.Domain.Entities.BulkTramites.BulkTramitesBatchRow>();
+
+    // Trámites — cambio masivo asignado → entregado (HU #14910)
+    public DbSet<Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoLote> EnvioOtMasivoLotes =>
+        Set<Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoLote>();
+    public DbSet<Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoItem> EnvioOtMasivoItems =>
+        Set<Flit.Tramites.Domain.Entities.EnvioOtMasivo.EnvioOtMasivoItem>();
 
     // Trámites — motor de lotes de descarga masiva de consolidados (HU #13367, Feature #13306, ADR-0070)
     public DbSet<Flit.Tramites.Domain.Entities.ConsolidadoLotes.ConsolidadoExportSettings> ConsolidadoExportSettings =>

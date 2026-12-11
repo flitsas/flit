@@ -32,7 +32,8 @@ export default function TramitesLayout({ children }: { children: ReactNode }) {
     segments.length === 2 &&
     segments[0] === 'tramites' &&
     segments[1] !== 'nuevo' &&
-    segments[1] !== 'revocatorias';
+    segments[1] !== 'revocatorias' &&
+    segments[1] !== 'cambio-masivo-entregado';
 
   const { modules: accessibleModules, loading: modulesLoading } = useAccessibleModules(authed);
   const accessibleCodes = accessibleModules.map((m) => m.code);
@@ -49,7 +50,7 @@ export default function TramitesLayout({ children }: { children: ReactNode }) {
         className={
           immersive
             ? 'app-bg flex min-h-full flex-col gap-3 px-6 pt-4 pb-24 text-foreground'
-            : 'app-bg flex flex-col gap-4 px-6 pt-6 pb-10 text-foreground'
+            : 'app-bg flex flex-col gap-4 px-4 lg:px-6 pt-6 pb-10 text-foreground'
         }
       >
         {children}

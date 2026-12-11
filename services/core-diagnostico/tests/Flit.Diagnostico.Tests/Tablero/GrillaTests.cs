@@ -331,6 +331,70 @@ public sealed class GrillaTests
         fila.Should().NotContain(n => n.Contains("motivo") || n.Contains("override"));
     }
 
+    // HU #14810 SP-4 (R-20 ampliada) — la grilla, el saneamiento de la compañía y el del backoffice traen la reconsulta como records
+    // tipados (nunca el jsonb crudo como string, JsonElement, JsonNode u object) y ninguno de sus tipos tiene parcial, trabajo ni
+    // intentos: payload_parcial, trabajo_id e intentos_auto no se pueden materializar en la respuesta.
+    [Fact]
+    public void R20_reconsulta_tipada_sin_parcial_trabajo_ni_intentos_en_grilla_y_saneamiento()
+    {
+        var raices = new[]
+        {
+            typeof(GrillaDto), typeof(global::Flit.Diagnostico.Api.Modulos.Saneamiento.SaneamientoClienteDto),
+            typeof(global::Flit.Diagnostico.Api.Modulos.Backoffice.SaneamientoBackofficeDto),
+        };
+        string[] internos = ["parcial", "trabajo"];
+        foreach (var raiz in raices)
+        {
+            var propiedades = PropiedadesDe(raiz).ToList();
+            var reconsulta = propiedades.Where(p => (p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name) == "reconsulta").ToList();
+            reconsulta.Should().NotBeEmpty($"{raiz.Name} trae el bloque reconsulta");
+            foreach (var p in reconsulta)
+            {
+                var tipo = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+                new[] { typeof(string), typeof(JsonElement), typeof(object), typeof(System.Text.Json.Nodes.JsonNode) }
+                    .Should().NotContain(tipo, "la reconsulta viaja tipada, nunca el jsonb crudo");
+                tipo.Assembly.Should().BeSameAs(typeof(GrillaDto).Assembly);
+            }
+
+            var nombres = propiedades.Select(p => (p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name).ToLowerInvariant()).ToList();
+            nombres.Should().NotContain(n => internos.Any(x => n.Contains(x, StringComparison.Ordinal)), raiz.Name);
+            nombres.Should().NotContain(n => n.Contains("payload", StringComparison.Ordinal) || n.Contains("cifrad", StringComparison.Ordinal), raiz.Name);
+            if (raiz != typeof(GrillaDto))
+                nombres.Should().NotContain(n => n.Contains("intentos", StringComparison.Ordinal), $"{raiz.Name}: sin intentos_auto");
+        }
+
+        PropiedadesDe(typeof(global::Flit.Diagnostico.Api.Modulos.Saneamiento.SaneamientoFilaDto))
+            .Select(p => p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name)
+            .Should().NotContain(n => n.Contains("intentos", StringComparison.Ordinal), "la reconsulta de la fila no trae intentos_auto");
+    }
+
+    // La columna Secretaría lee el organismo que el RUNT ya guardó en el vehículo. Sin RUNT, la clave no viaja.
+    [Fact]
+    public async Task Fila_trae_la_secretaria_que_dejo_el_runt()
+    {
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = DosEmpresas.En(api).A;
+        var lote = await Tablero.SembrarAsync(empresa, ct, vehiculos:
+        [
+            new("TST171", [new(Fuente.Runt, EstadoCelda.Completado, 1)]),
+            new("TST172", [new(Fuente.Runt, EstadoCelda.Pendiente, 1)]),
+        ]);
+        var idConRunt = lote.Vehiculos.Single(x => x.IdentificadorNorm == "TST171").Id;
+        await using (var db = empresa.Db())
+        {
+            var conRunt = await db.Set<VehiculoDiagnostico>().SingleAsync(v => v.Id == idConRunt, ct);
+            conRunt.OrganismoNombre = "  Secretaría de Tránsito de Prueba  ";
+            await db.SaveChangesAsync(ct);
+        }
+
+        var grilla = await Tablero.JsonAsync(await empresa.Cliente().GetAsync(Tablero.RutaGrilla(lote.Id), ct), ct);
+        var filas = grilla.GetProperty("vehiculos").EnumerateArray().ToDictionary(v => v.GetProperty("identificador").GetString()!);
+        filas["TST171"].GetProperty("secretaria").GetString().Should().Be("Secretaría de Tránsito de Prueba");
+        filas["TST172"].TryGetProperty("secretaria", out _).Should().BeFalse();
+    }
+
     private static IEnumerable<string?> Cadenas(JsonElement objeto, string propiedad) =>
         objeto.GetProperty(propiedad).EnumerateArray().Select(e => e.GetString());
 

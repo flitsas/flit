@@ -15,6 +15,8 @@ namespace Flit.Diagnostico.Api.Modulos.Tablero;
 /// presenta como <c>AUTO</c> y sin usuario (HU #13798, Q5).</item>
 /// <item><c>GET /diagnosticos/{id}/vehiculos/{vid}/consultas/{fuente}</c>: detalle normalizado de una celda con los documentos
 /// de persona enmascarados (<see cref="DetalleCelda"/>, HU #13798).</item>
+/// <item><c>GET /diagnosticos/{id}/avance</c>: avance de celdas del lote con una consulta agregada por estado
+/// (<see cref="AvanceCeldas"/>, HU #14805); sondeo en vivo, sin caché. El estimado solo con <c>?estimado=true</c>.</item>
 /// </list>
 /// Ningún endpoint edita el estado a mano: COMPLETADO lo pone el procesador (<see cref="RecalculadorEstado"/>).
 /// </summary>
@@ -23,6 +25,7 @@ internal static class EndpointsTablero
     public const string RutaGrilla = DiagnosticosEndpoints.Ruta + "/{id:guid}/grilla";
     public const string RutaCierrePanel = DiagnosticosEndpoints.Ruta + "/{id:guid}/cerrar-panel";
     public const string RutaHistorial = DiagnosticosEndpoints.Ruta + "/{id:guid}/historial";
+    public const string RutaAvance = DiagnosticosEndpoints.Ruta + "/{id:guid}/avance";
     public const string RutaDetalleCelda = DiagnosticosEndpoints.Ruta + "/{id:guid}/vehiculos/{vid:guid}/consultas/{fuente}";
 
     public static void Map(RouteGroupBuilder api)
@@ -33,6 +36,26 @@ internal static class EndpointsTablero
         api.MapGet(RutaHistorial, Historial).RequirePermiso(Permisos.DiagnosticosVer).WithName("ObtenerHistorialDiagnostico");
         // HU #14563 M2: el detalle trae respuesta_proveedor, respuesta_fuente y personas; no se guarda en caché.
         api.MapGet(RutaDetalleCelda, Detalle).RequirePermiso(Permisos.DiagnosticosVer).SinCacheEnRespuesta().WithName("ObtenerDetalleCelda");
+        // Feature B (Oleada 5): PDF de la «Auditoría de consulta» de la celda (compañía): el mismo permiso que el detalle y, como las demás
+        // descargas, además reportes.descargar + DescargaSegura (decisión de S0). Sin respuesta de la fuente ni personas (JULES).
+        api.MapGet(RutaDetalleCelda + "/auditoria/pdf", (Guid id, Guid vid, string fuente, DetalleCelda detalle,
+                    Reportes.Tracking.IDocumentoPdfGenerador generador, ILoggerFactory loggers, CancellationToken ct) =>
+                Reportes.Tracking.DocumentoPdfRespuestas.EjecutarAsync(async () =>
+                    {
+                        var a = await detalle.AuditoriaAsync(id, vid, fuente, ct).ConfigureAwait(false);
+                        if (a.Auditoria is { } aud && aud.IntentosDetalle.Count > Reportes.Tracking.DocumentoPdfRespuestas.TopeFilas)
+                            throw new Reportes.Tracking.DocumentoPdfDemasiadoGrandeException();
+                        return (Reportes.Tracking.AuditoriaConsultaPdfMapper.Mapear(a.Fuente, a.RotuloIdentificador, a.Identificador, a.Estado, a.MotivoNa, a.DatoObtenidoEn, a.Reutilizada, a.Auditoria),
+                            Reportes.Tracking.AuditoriaConsultaPdfMapper.NombreArchivo(a.Fuente, vid));
+                    },
+                    generador, Reportes.Tracking.DocumentoPdfMensajes.AuditoriaFallo, Reportes.Tracking.DocumentoPdfMensajes.AuditoriaFuera,
+                    loggers.CreateLogger("AuditoriaConsultaPdf"), ct))
+            .RequirePermiso(Permisos.DiagnosticosVer)
+            .RequirePermiso(Permisos.ReportesDescargar)
+            .DescargaSegura()
+            .WithName("DescargarAuditoriaConsultaPdf");
+        // HU #14805: sondeo en vivo del avance de celdas; no se guarda en caché.
+        api.MapGet(RutaAvance, Avance).RequirePermiso(Permisos.DiagnosticosVer).SinCacheEnRespuesta().WithName("ObtenerAvanceDiagnostico");
     }
 
     public static IServiceCollection AddTablero(this IServiceCollection services)
@@ -41,6 +64,7 @@ internal static class EndpointsTablero
         services.AddScoped<CierrePanel>();
         services.AddScoped<HistorialLote>();
         services.AddScoped<DetalleCelda>();
+        services.AddScoped<AvanceCeldas>();
         return services;
     }
 
@@ -55,6 +79,9 @@ internal static class EndpointsTablero
 
     private static async Task<IResult> Historial(Guid id, HistorialLote historial, CancellationToken ct) =>
         Results.Ok(await historial.ObtenerAsync(id, ct).ConfigureAwait(false));
+
+    private static async Task<IResult> Avance(Guid id, bool? estimado, AvanceCeldas avance, CancellationToken ct) =>
+        Results.Ok(await avance.ObtenerAsync(id, estimado == true, ct).ConfigureAwait(false));
 
     private static async Task<IResult> Detalle(Guid id, Guid vid, string fuente, DetalleCelda detalle, CancellationToken ct) =>
         Results.Ok(await detalle.ObtenerAsync(id, vid, fuente, ct).ConfigureAwait(false));

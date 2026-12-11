@@ -52,6 +52,15 @@ public static class DependencyInjection
         services.AddScoped<BulkTramitesBatchProcessor>();
         // HU #12524 — resumen de lotes en /tramites.
         services.AddScoped<BulkTramites.Query.GetBulkTramitesBatchesHandler>();
+        // HU #14910 — cambio masivo asignado → entregado.
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoEvaluador>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoVistaPreviaHandler>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoCrearLoteHandler>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoConsultaHandler>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoReintentarHandler>();
+        services.AddScoped<EnvioOtMasivo.IEnvioOtMasivoEnviador, EnvioOtMasivo.EnvioOtMasivoEnviador>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoItemProcessor>();
+        services.AddScoped<EnvioOtMasivo.EnvioOtMasivoBatchProcessor>();
         services.AddScoped<GetProcedureInstanceHandler>();
         services.AddScoped<ListProcedureInstancesHandler>();
         // Filtrado/ordenamiento server-side del listado (WHERE/ORDER BY en SQL, no en memoria).
@@ -138,6 +147,7 @@ public static class DependencyInjection
         services.AddScoped<PutCommercialHandler>();
         services.AddScoped<UseCases.Avaluos.GetSuggestedCommercialValueHandler>();
         services.AddScoped<RunPreflightHandler>();
+        services.AddScoped<ForzarMatriculaHandler>(); // Forzar matrícula (SuperAdmin)
         services.AddScoped<GetPreflightHandler>();
 
         // CF-02 (HU #10879/#10883) — consulta del paso 1 sin trámite creado y creación al avanzar al
@@ -166,6 +176,9 @@ public static class DependencyInjection
         // HU-2 (N03): puerto de historial del lifecycle — 1 fila de status_history + 1 evento por transición.
         services.AddScoped<Domain.Tramites.Estados.ITramiteTransitionRecorder, UseCases.ProcedureInstances.Estados.TramiteTransitionRecorder>();
         services.AddScoped<UseCases.ProcedureInstances.Estados.GetStatusHistoryHandler>();
+        // Épica #14781 — PDF de tracking (trámite e identidad): misma fuente que la pantalla.
+        services.AddScoped<UseCases.ProcedureInstances.Tracking.GetTrackingPdfContentHandler>();
+        services.AddScoped<UseCases.ProcedureInstances.Tracking.GetIdentityTrackingPdfContentHandler>();
         services.AddScoped<UseCases.ProcedureInstances.Notifications.GetNotificationDispatchesHandler>();
 
         // Biométrica (Slice 6, mock). El scorer es un MOCK determinista; se reemplazará por uno real

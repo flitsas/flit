@@ -174,6 +174,16 @@ export interface ConsultaVehiculoInput {
    * RUNT según dónde esté matriculado el vehículo.
    */
   transitOfficeId?: string | null;
+  /**
+   * Paridad FLIT 1 — el SuperAdmin decidió seguir con la matrícula pese a que el vehículo ya figura
+   * matriculado. Solo se envía tras confirmarlo en el modal; el backend lo ignora para otros roles.
+   */
+  forzarMatricula?: boolean;
+  /**
+   * Token de la consulta guardada que trae el 422 «ya matriculado». Solo se envía junto con
+   * `forzarMatricula` para que el backend no vuelva a consultar el RUNT.
+   */
+  previewToken?: string | null;
 }
 
 /**
@@ -2773,6 +2783,10 @@ export interface StatusHistoryModification {
   changedByCompania: string | null;
   /** Bug #14604 — solo en «documento actualizado por el administrador»: adjuntos nuevo y anterior. */
   documento?: DocumentoActualizado | null;
+  /** Bug #14820 — motivo del paso de estado; null en el resto de modificaciones. */
+  motivo?: string | null;
+  /** Bug #14820 — correo de quien hizo el paso de estado. */
+  changedByEmail?: string | null;
 }
 
 /** Bug #14604 — documento que el administrador actualizó; los ids son adjuntos del mismo trámite. */
@@ -2838,4 +2852,10 @@ export interface MandateSignerPrevisto {
   motivo?: string | null;
   /** Modo vigente de la validación al radicar. */
   modo: 'block' | 'warn' | 'off';
+}
+
+/** Respuesta de POST /instances/{id}/forzar-matricula (paridad FLIT 1). */
+export interface ForzarMatriculaResult {
+  id: string;
+  forzada: boolean;
 }

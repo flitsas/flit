@@ -26,14 +26,22 @@ internal static class CuerpoAcotadoFiltro
 
     public static TBuilder CuerpoAcotado<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>
-        builder.WithMetadata(new RequestSizeLimitAttribute(MaximoBytes));
+        builder.CuerpoAcotado(MaximoBytes);
+
+    /// <summary>Como <see cref="CuerpoAcotado{TBuilder}(TBuilder)"/> con un tope propio de la ruta (menor que el general).</summary>
+    public static TBuilder CuerpoAcotado<TBuilder>(this TBuilder builder, int maximo)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(new RequestSizeLimitAttribute(maximo));
 
     /// <summary>El cuerpo entero en memoria (a lo sumo <see cref="MaximoBytes"/>), en la posición 0; 413 si lo pasa.</summary>
-    public static async Task<MemoryStream> LeerAsync(HttpRequest request, CancellationToken ct)
+    public static Task<MemoryStream> LeerAsync(HttpRequest request, CancellationToken ct) => LeerAsync(request, MaximoBytes, ct);
+
+    /// <summary>El cuerpo entero en memoria (a lo sumo <paramref name="maximo"/> bytes), en la posición 0; 413 si lo pasa.</summary>
+    public static async Task<MemoryStream> LeerAsync(HttpRequest request, int maximo, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (request.ContentLength > MaximoBytes)
-            throw MuyGrande();
+        if (request.ContentLength > maximo)
+            throw MuyGrande(maximo);
         var memoria = new MemoryStream();
         var bufer = new byte[8192];
         try
@@ -41,15 +49,15 @@ internal static class CuerpoAcotadoFiltro
             int leidos;
             while ((leidos = await request.Body.ReadAsync(bufer, ct).ConfigureAwait(false)) > 0)
             {
-                if (memoria.Length + leidos > MaximoBytes)
-                    throw MuyGrande();
+                if (memoria.Length + leidos > maximo)
+                    throw MuyGrande(maximo);
                 memoria.Write(bufer, 0, leidos);
             }
         }
         catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
             await memoria.DisposeAsync().ConfigureAwait(false);
-            throw MuyGrande();
+            throw MuyGrande(maximo);
         }
         catch
         {
@@ -61,6 +69,6 @@ internal static class CuerpoAcotadoFiltro
         return memoria;
     }
 
-    private static ReglaException MuyGrande() =>
-        new(CodigoMuyGrande, $"El cuerpo admite hasta {MaximoBytes / 1024} KB.", StatusCodes.Status413PayloadTooLarge);
+    private static ReglaException MuyGrande(int maximo) =>
+        new(CodigoMuyGrande, $"El cuerpo admite hasta {maximo / 1024} KB.", StatusCodes.Status413PayloadTooLarge);
 }

@@ -1,3 +1,4 @@
+using Flit.Infrastructure.Documents.Tracking;
 using System.Security.Claims;
 using Flit.Admin.Application.Plataforma.PersonaNatural;
 using Flit.Admin.Domain.OtProfile;
@@ -48,6 +49,16 @@ public static class AdminOtPortalTarifasEndpoints
             .WithName("AdminOtPortalTarifasHistorial")
             .WithSummary("Versiones de un ámbito, de la más reciente a la más antigua, con quién hizo cada cambio")
             .Produces<IReadOnlyList<TarifaOtView>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
+
+        // Feature B (Oleada 2) — PDF del historial: MISMO grupo (OtAdminOrSuperAdminPolicy, sin OtPermissionMap como todo portal-*),
+        // MISMO alcance (ResolverAlcanceAsync) y MISMO handler. 403/400 del alcance con el MISMO cuerpo; inexistente → H-2.
+        group.MapGet("/{id:guid}/historial/pdf", HistorialPdfAsync)
+            .WithName("AdminOtPortalTarifasHistorialPdf")
+            .WithSummary("PDF del historial de una tarifa del organismo, del más antiguo al más reciente")
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
 
@@ -105,6 +116,38 @@ public static class AdminOtPortalTarifasEndpoints
             return error;
         var r = await handler.HandleAsync(alcance!, id, ct).ConfigureAwait(false);
         return r.Error is null ? Results.Ok(r.Tarifas) : Falla(r.Error);
+    }
+
+    private static async Task<IResult> HistorialPdfAsync(
+        Guid id,
+        HttpContext http,
+        [FromServices] HistorialTarifaOtHandler handler,
+        [FromServices] IOtProfileRepository perfiles,
+        [FromServices] ITrackingDocumentoPdfGenerator generator,
+        [FromServices] ILoggerFactory loggerFactory,
+        CancellationToken ct,
+        [FromQuery] Guid? transitOfficeId = null)
+    {
+        var (alcance, error) = await ResolverAlcanceAsync(http.User, transitOfficeId, null, perfiles, ct).ConfigureAwait(false);
+        if (error is not null)
+            return error;
+        return await TrackingDocumentoPdfEndpoints.LeerYArmarAsync(generator, async () =>
+        {
+            var r = await handler.HandleAsync(alcance!, id, ct).ConfigureAwait(false);
+            if (r.Error == TarifaPnErrores.NoEncontrada)
+                return (null, TrackingDocumentoPdfEndpoints.Fuera(TrackingDocumentoPdfEndpoints.Mensajes.TarifaFuera, StatusCodes.Status404NotFound));
+            if (r.Error is not null)
+                return (null, Falla(r.Error));
+            if (r.Tarifas!.Count > TrackingDocumentoPdfEndpoints.TopeFilas)
+                return (null, TrackingDocumentoPdfEndpoints.Fallo(TrackingDocumentoPdfEndpoints.Mensajes.TarifaFallo));
+            // La vista del OT (con el autor ya protegido por la Ley 1581 en los valores generales), en la forma común del mapper.
+            var vistas = r.Tarifas.Select(t => new Flit.Admin.Domain.Plataforma.PersonaNatural.TarifaPnView(
+                t.Id, t.Concepto, t.TipoTramiteId, t.TipoTramiteCodigo, t.TipoTramiteNombre, t.OrganismoId, t.OrganismoCodigo,
+                t.OrganismoNombre, t.ValorCop, t.VigenteDesde, t.VigenteHasta, t.Estado, t.CreadaEn, t.CreadaPor, t.ActualizadaEn,
+                t.ActualizadaPor, t.CreadaPorNombre)).ToList();
+            return (HistorialesPdfMapper.Tarifa(vistas, "Portal de Persona Natural"), null);
+        }, HistorialesPdfMapper.NombreArchivoTarifa(id), TrackingDocumentoPdfEndpoints.Mensajes.TarifaFallo, "historial de la tarifa",
+            loggerFactory.CreateLogger("TrackingDocumentoPdf"), ct).ConfigureAwait(false);
     }
 
     private static async Task<IResult> VersionarAsync(
