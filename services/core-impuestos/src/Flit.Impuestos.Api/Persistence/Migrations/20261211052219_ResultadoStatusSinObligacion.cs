@@ -27,6 +27,9 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // 'sin_obligacion' (14) no cabe en varchar(12): esos ítems vuelven sin status, como antes de conocerlo.
+            migrationBuilder.Sql("UPDATE impuestos.liquidacion_items SET resultado_status = NULL WHERE length(resultado_status) > 12;");
+
             migrationBuilder.AlterColumn<string>(
                 name: "resultado_status",
                 schema: "impuestos",

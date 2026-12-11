@@ -5,18 +5,21 @@ namespace Flit.Impuestos.Api.Persistence;
 /// existían y los triggers de inmutabilidad de un intento cerrado. El backfill es idempotente (solo abre el intento que falta) y
 /// enciende, solo dentro de su transacción, la marca <c>impuestos.reescribir_intentos</c> que los triggers respetan para poder
 /// renumerar vigencias anteriores a M2. La aplicación nunca la enciende.
+/// La migración lleva una copia literal de este SQL (una migración es inmutable y no depende de código que pueda cambiar); esta
+/// clase queda para los tests que ejercitan el backfill. Si cambias el SQL aquí, el cambio va en una migración nueva.
 /// </summary>
 /// <example>
 /// <code>
-/// migrationBuilder.Sql(EjecucionesCompletas.SqlBackfill);
-/// migrationBuilder.Sql(EjecucionesCompletas.SqlTriggers);
+/// await SqlFlota.EjecutarAsync(api, EjecucionesCompletas.SqlBackfill, ct); // test del backfill de M2
 /// </code>
 /// </example>
 public static class EjecucionesCompletas
 {
     /// <summary>
-    /// <c>creado_en</c> del ítem = <c>liquidaciones.creada_en</c>; intento abierto = foto del ítem actual (numero = numero_intento,
-    /// disparo EXPRESS si el lote es INDIVIDUAL); vigencias y recibos pasan al intento en curso.
+    /// <c>creado_en</c> del ítem = <c>liquidaciones.creada_en</c>; los intentos cerrados anteriores a M2 toman
+    /// <c>iniciado_en = registrado_en</c> (el default <c>now()</c> de M2 quedó después del cierre) y disparo EXPRESS si el lote es
+    /// INDIVIDUAL (solo los que quedaron con el default CARGA; así es idempotente); intento abierto = foto del ítem actual
+    /// (numero = numero_intento, disparo EXPRESS si el lote es INDIVIDUAL); vigencias y recibos pasan al intento en curso.
     /// </summary>
     public const string SqlBackfill =
         """
@@ -26,6 +29,14 @@ public static class EjecucionesCompletas
            SET creado_en = l.creada_en
           FROM impuestos.liquidaciones l
          WHERE l.id = i.liquidacion_id AND i.creado_en IS NULL;
+
+        UPDATE impuestos.liquidacion_item_intentos t
+           SET iniciado_en = CASE WHEN t.iniciado_en > t.registrado_en THEN t.registrado_en ELSE t.iniciado_en END,
+               disparo = CASE WHEN l.tipo = 'INDIVIDUAL' AND t.disparo = 'CARGA' THEN 'EXPRESS' ELSE t.disparo END
+          FROM impuestos.liquidacion_items i
+          JOIN impuestos.liquidaciones l ON l.id = i.liquidacion_id
+         WHERE i.id = t.item_id AND NOT t.abierto
+           AND (t.iniciado_en > t.registrado_en OR (l.tipo = 'INDIVIDUAL' AND t.disparo = 'CARGA'));
 
         INSERT INTO impuestos.liquidacion_item_intentos (
             id, item_id, tenant_id, numero, estado, error_codigo, error_clase, error_mensaje, campo_faltante, total_a_pagar,
@@ -60,7 +71,7 @@ public static class EjecucionesCompletas
     /// </summary>
     public const string SqlTriggers =
         """
-        CREATE OR REPLACE FUNCTION impuestos.fn_intentos_cerrados_inmutables() RETURNS trigger LANGUAGE plpgsql AS $$
+        CREATE OR REPLACE FUNCTION impuestos.fn_intentos_cerrados_inmutables() RETURNS trigger LANGUAGE plpgsql SET search_path = impuestos, pg_temp AS $$
         BEGIN
             IF current_setting('impuestos.reescribir_intentos', true) = 'on' THEN
                 RETURN NEW;
@@ -76,7 +87,7 @@ public static class EjecucionesCompletas
             BEFORE UPDATE ON impuestos.liquidacion_item_intentos
             FOR EACH ROW EXECUTE FUNCTION impuestos.fn_intentos_cerrados_inmutables();
 
-        CREATE OR REPLACE FUNCTION impuestos.fn_vigencias_de_intento_cerrado() RETURNS trigger LANGUAGE plpgsql AS $$
+        CREATE OR REPLACE FUNCTION impuestos.fn_vigencias_de_intento_cerrado() RETURNS trigger LANGUAGE plpgsql SET search_path = impuestos, pg_temp AS $$
         BEGIN
             IF current_setting('impuestos.reescribir_intentos', true) = 'on' THEN
                 RETURN COALESCE(NEW, OLD);

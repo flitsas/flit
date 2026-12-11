@@ -112,6 +112,10 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                 schema: "impuestos",
                 table: "cargas_masivas");
 
+            // Las cargas que ya guardaban el archivo en el almacén (contenido NULL) quedan con contenido vacío: al revertir, el
+            // archivo del almacén se pierde para esa carga (referencia_archivo ya se borró arriba).
+            migrationBuilder.Sql("UPDATE impuestos.cargas_masivas SET contenido = ''::bytea WHERE contenido IS NULL;");
+
             migrationBuilder.AlterColumn<byte[]>(
                 name: "contenido",
                 schema: "impuestos",

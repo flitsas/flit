@@ -171,6 +171,9 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                 schema: "impuestos",
                 table: "configuracion_empresa");
 
+            // Los avisos sin lote (alertas de flota) no existían antes de esta migración y no caben en el NOT NULL.
+            migrationBuilder.Sql("DELETE FROM impuestos.notificaciones WHERE liquidacion_id IS NULL;");
+
             migrationBuilder.AlterColumn<Guid>(
                 name: "liquidacion_id",
                 schema: "impuestos",

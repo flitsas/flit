@@ -25,6 +25,9 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // EN_CURSO_HOY no existía antes de esta migración: vuelve como YA_LIQUIDADA_HOY, su equivalente más cercano.
+            migrationBuilder.Sql("UPDATE diagnostico.consultas SET motivo_na = 'YA_LIQUIDADA_HOY' WHERE motivo_na = 'EN_CURSO_HOY';");
+
             migrationBuilder.DropCheckConstraint(
                 name: "ck_consultas_motivo_na",
                 schema: "diagnostico",
