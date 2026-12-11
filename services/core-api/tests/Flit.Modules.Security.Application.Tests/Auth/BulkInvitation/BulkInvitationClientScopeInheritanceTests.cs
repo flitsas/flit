@@ -103,6 +103,31 @@ public sealed class BulkInvitationClientScopeInheritanceTests
         await _scopes.DidNotReceiveWithAnyArgs().SetInvitationScopeAsync(default, default!, default, TestContext.Current.CancellationToken);
     }
 
+    [Fact] // HU #14965 AC2/AC6: invitación masiva con invitador excepto_reservados hereda el MODO (cabecera), no ids
+    public async Task Commit_InvitadorExceptoReservados_CadaInvitadoHeredaElModo_NoUnaListaDeIds()
+    {
+        _resolver.GetRestrictionForUserAsync(Inviter, Office, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([ClientA]));
+
+        var result = await Sut().ProcessAsync(OtScope(), new MemoryStream([1]), dryRun: false, CancellationToken.None);
+
+        result.Report!.Created.Should().Be(2);
+        await _scopes.Received(2).SetInvitationExceptReservedAsync(Arg.Any<Guid>(), Inviter, Arg.Any<CancellationToken>());
+        await _scopes.DidNotReceiveWithAnyArgs().SetInvitationScopeAsync(default, default!, default, TestContext.Current.CancellationToken);
+    }
+
+    [Fact] // HU #14965 AC6: el dryRun tampoco rechaza al invitador excepto_reservados (antes fallaba cerrado)
+    public async Task DryRun_InvitadorExceptoReservados_NoSeRechaza()
+    {
+        _resolver.GetRestrictionForUserAsync(Inviter, Office, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([ClientA]));
+
+        var result = await Sut().ProcessAsync(OtScope(), new MemoryStream([1]), dryRun: true, CancellationToken.None);
+
+        result.FileError.Should().BeNull();
+        await _scopes.DidNotReceiveWithAnyArgs().SetInvitationExceptReservedAsync(default, default, TestContext.Current.CancellationToken);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

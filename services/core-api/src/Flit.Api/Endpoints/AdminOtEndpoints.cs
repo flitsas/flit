@@ -2825,6 +2825,7 @@ public static partial class AdminOtEndpoints
 
         // Alcance de compañías cliente del invitado (opcional; ausente = todos). Solo Admin OT y Super Admin lo fijan.
         IReadOnlyList<Guid> invitedClientScope = [];
+        var invitedExceptReserved = false;
         if (request.ClientScope is { } requestedScope)
         {
             // Quien invita y está restringido ('especificos') no puede dar 'todos' ni compañías fuera de las suyas.
@@ -2836,28 +2837,32 @@ public static partial class AdminOtEndpoints
                 return ClientScopeError(scopeStatus);
             }
 
-            if (scopeIds.Count > 0 && !CanManageClientScopes(httpContext.User))
+            var invitesExceptReserved = requestedScope.Mode == OtClientScopeModes.ExceptoReservados;
+            if ((scopeIds.Count > 0 || invitesExceptReserved) && !CanManageClientScopes(httpContext.User))
             {
                 return ClientScopeForbidden();
             }
 
             invitedClientScope = scopeIds;
+            invitedExceptReserved = invitesExceptReserved;
         }
         else
         {
             // Sin clientScope: un invitador restringido (Gestor OT con «Usuarios» delegado o Admin OT restringido) no puede
             // dejar al invitado en 'todos'; hereda exactamente su alcance. Con alcance huérfano (sin compañías) no hay qué
             // heredar y se rechaza, porque guardar una lista vacía equivaldría a 'todos'.
-            var (restricted, inherited) = await clientScopeValidator
+            var inherited = await clientScopeValidator
                 .InheritFromActorAsync(tenantId, invitedBy.Value, cancellationToken).ConfigureAwait(false);
-            if (restricted)
+            if (inherited.Restricted)
             {
-                if (inherited.Count == 0)
+                if (!inherited.IsDeliverable)
                 {
                     return ClientScopeError(SetOtUserClientScopeStatus.ExceedsActor);
                 }
 
-                invitedClientScope = inherited;
+                // Actor 'excepto_reservados': el invitado hereda el MODO (no una foto de ids).
+                invitedExceptReserved = inherited.Mode == OtClientScopeModes.ExceptoReservados;
+                invitedClientScope = inherited.ClientTenantIds;
             }
         }
 
@@ -2869,7 +2874,7 @@ public static partial class AdminOtEndpoints
             // Con alcance de compañías, invitación y alcance se guardan en UNA transacción (el usuario aún no existe: las
             // compañías quedan ligadas a la invitación y se materializan al activarse la cuenta). Si guardar el alcance falla se
             // revierte también la invitación: nunca queda una invitación vigente sin su restricción (falla cerrada).
-            var result = invitedClientScope.Count == 0
+            var result = invitedClientScope.Count == 0 && !invitedExceptReserved
                 ? await handler.HandleAsync(command, cancellationToken).ConfigureAwait(false)
                 : await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
                 {
@@ -2877,8 +2882,17 @@ public static partial class AdminOtEndpoints
                     await using (tx.ConfigureAwait(false))
                     {
                         var created = await handler.HandleAsync(command, cancellationToken).ConfigureAwait(false);
-                        await clientScopes.SetInvitationScopeAsync(
-                            created.InvitationId, invitedClientScope, invitedBy.Value, cancellationToken).ConfigureAwait(false);
+                        if (invitedExceptReserved)
+                        {
+                            await clientScopes.SetInvitationExceptReservedAsync(
+                                created.InvitationId, invitedBy.Value, cancellationToken).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await clientScopes.SetInvitationScopeAsync(
+                                created.InvitationId, invitedClientScope, invitedBy.Value, cancellationToken).ConfigureAwait(false);
+                        }
+
                         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
                         return created;
                     }
@@ -3082,7 +3096,7 @@ public static partial class AdminOtEndpoints
             new { error = "CLIENT_SCOPE_INVALID_CLIENT", message = "Alguna compañía no es cliente de este organismo." },
             statusCode: StatusCodes.Status400BadRequest),
         SetOtUserClientScopeStatus.InvalidMode => Results.Json(
-            new { error = "CLIENT_SCOPE_INVALID_MODE", message = "El alcance debe ser 'todos' o 'especificos'." },
+            new { error = "CLIENT_SCOPE_INVALID_MODE", message = "El alcance debe ser 'todos', 'especificos' o 'excepto_reservados'." },
             statusCode: StatusCodes.Status400BadRequest),
         SetOtUserClientScopeStatus.Self => Results.Json(
             new { error = "CLIENT_SCOPE_SELF", message = "No puedes cambiar tu propio alcance de clientes." },
@@ -3100,6 +3114,7 @@ public static partial class AdminOtEndpoints
         FlitDbContext db,
         ListOtClientCompaniesHandler handler,
         [FromQuery] Guid? transitOfficeId,
+        [FromQuery] Guid? excludeUserId,
         CancellationToken cancellationToken)
     {
         if (!CanManageClientScopes(httpContext.User))
@@ -3114,13 +3129,23 @@ public static partial class AdminOtEndpoints
             return scopeError;
         }
 
-        // Con alcance 'especificos' el llamador solo puede repartir SUS compañías: items ya viene recortado a su alcance.
+        // Con alcance restringido el llamador solo puede repartir SUS compañías: items ya viene recortado a su alcance.
         var actor = ResolveUserId(httpContext.User) ?? Guid.Empty;
-        var result = await handler.HandleAsync(tenantId, null, actor, cancellationToken).ConfigureAwait(false);
+        var result = await handler.HandleAsync(tenantId, null, actor, excludeUserId, cancellationToken).ConfigureAwait(false);
         return Results.Ok(new
         {
-            items = result.Items.Select(c => new { tenantId = c.TenantId, name = c.Name, nit = c.Nit }),
+            items = result.Items.Select(c => new
+            {
+                tenantId = c.TenantId,
+                name = c.Name,
+                nit = c.Nit,
+                reservedBy = (result.ReservedBy is not null && result.ReservedBy.TryGetValue(c.TenantId, out var by)
+                    ? by
+                    : [])
+                    .Select(r => new { userId = r.UserId, name = r.Name }),
+            }),
             actorRestricted = result.ActorRestricted,
+            actorScopeMode = result.ActorScopeMode,
         });
     }
 

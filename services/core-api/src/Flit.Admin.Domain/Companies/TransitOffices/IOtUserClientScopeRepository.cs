@@ -3,11 +3,17 @@ namespace Flit.Admin.Domain.Companies.TransitOffices;
 /// <summary>Compañía cliente visible para un organismo de tránsito (selector del alcance de usuarios).</summary>
 public sealed record OtClientCompanyItem(Guid TenantId, string Name, string? Nit);
 
-/// <summary>Alcance de compañías cliente de un usuario del OT (<c>todos</c> | <c>especificos</c>).</summary>
+/// <summary>Alcance de compañías cliente de un usuario del OT (<c>todos</c> | <c>especificos</c> | <c>excepto_reservados</c>).</summary>
 public sealed record OtUserClientScopeView(string Mode, IReadOnlyList<OtClientCompanyItem> Clients);
 
 /// <summary>Resumen del alcance para el listado de usuarios.</summary>
 public sealed record OtUserClientScopeSummary(string Mode, int ClientCount);
+
+/// <summary>
+/// Un usuario activo del OT que tiene clientes en <c>especificos</c> (reserva). <paramref name="Name"/> es solo el nombre visible
+/// (sin correo ni documento; vacío si no tiene).
+/// </summary>
+public sealed record OtClientReserver(Guid UserId, string Name, IReadOnlyList<Guid> ClientTenantIds);
 
 /// <summary>Valores del campo <c>mode</c> del alcance.</summary>
 public static class OtClientScopeModes
@@ -15,13 +21,10 @@ public static class OtClientScopeModes
     public const string Todos = "todos";
     public const string Especificos = "especificos";
 
-    /// <summary>
-    /// Todo el OT menos los clientes reservados por otros (DDL 216, ADR-0099). Existe solo en base de datos: NO es válido
-    /// para escritura por API hasta A4 (<see cref="IsValid"/> lo rechaza a propósito: fail-closed).
-    /// </summary>
+    /// <summary>Todo el OT menos los clientes reservados por otros usuarios (DDL 216, ADR-0099; HU #14965).</summary>
     public const string ExceptoReservados = "excepto_reservados";
 
-    public static bool IsValid(string? mode) => mode is Todos or Especificos;
+    public static bool IsValid(string? mode) => mode is Todos or Especificos or ExceptoReservados;
 }
 
 /// <summary>
@@ -45,7 +48,14 @@ public interface IOtUserClientScopeRepository
     Task<OtUserClientScopeView> GetAsync(
         Guid otTenantId, Guid userId, CancellationToken cancellationToken = default);
 
-    /// <summary>Resumen por usuario (usuarios con fila 'especificos'); el resto es 'todos'. Clave: user id.</summary>
+    /// <summary>
+    /// Usuarios que reservan clientes del organismo (<c>OtClientReservations</c>: activos, no eliminados, alcance 'especificos'),
+    /// sin <paramref name="excludeUserId"/>. Una sola consulta; cada elemento trae todos los clientes que reserva.
+    /// </summary>
+    Task<IReadOnlyList<OtClientReserver>> ListReserversAsync(
+        Guid otTenantId, Guid? excludeUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>Resumen por usuario (filas 'especificos' y 'excepto_reservados'); sin fila es 'todos'. Clave: user id.</summary>
     Task<IReadOnlyDictionary<Guid, OtUserClientScopeSummary>> GetSummariesAsync(
         Guid otTenantId, CancellationToken cancellationToken = default);
 
@@ -65,6 +75,10 @@ public interface IOtUserClientScopeRepository
         IReadOnlyCollection<Guid> clientTenantIds,
         Guid actorUserId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Marca la invitación con el modo <c>excepto_reservados</c> (cabecera, DDL 216); al aceptarla el usuario nace con ese modo.</summary>
+    Task SetInvitationExceptReservedAsync(
+        Guid invitationId, Guid actorUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Guarda el alcance de una invitación recién creada; se materializa al aceptarla (el usuario aún no existe).

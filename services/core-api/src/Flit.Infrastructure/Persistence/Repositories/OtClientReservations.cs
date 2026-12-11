@@ -21,7 +21,32 @@ internal static class OtClientReservations
     {
         ArgumentNullException.ThrowIfNull(db);
 
-        var query =
+        return await Query(db, transitOfficeId, excludeUserId).Select(x => x.ClientTenantId).Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Pares (usuario, cliente) de la misma definición de reserva, para mostrar «Reservado por» (HU #14965). Una sola consulta;
+    /// <c>Name</c> es solo el nombre visible del usuario.
+    /// </summary>
+    public static async Task<IReadOnlyList<(Guid UserId, string Name, Guid ClientTenantId)>> ListReservationPairsAsync(
+        FlitDbContext db, Guid transitOfficeId, Guid? excludeUserId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        var rows = await Query(db, transitOfficeId, excludeUserId)
+            .Select(x => new { x.UserId, x.DisplayName, x.ClientTenantId })
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. rows.Select(r => (r.UserId, r.DisplayName ?? string.Empty, r.ClientTenantId))];
+    }
+
+    private static IQueryable<ReservationRow> Query(FlitDbContext db, Guid transitOfficeId, Guid? excludeUserId)
+    {
+        // La exclusión va ANTES de la proyección: filtrar sobre un tipo construido en la proyección no se traduce a SQL.
+        var self = excludeUserId ?? Guid.Empty;
+        var hasSelf = excludeUserId is not null;
+        return
             from s in db.OtUserClientScopes.AsNoTracking()
             join c in db.OtUserClientScopeClients.AsNoTracking() on s.Id equals c.ScopeId
             join u in db.Users.AsNoTracking() on s.UserId equals u.Id
@@ -29,14 +54,16 @@ internal static class OtClientReservations
                   && s.Mode == OtUserClientScopeModes.Especificos
                   && u.DeletedAt == null
                   && u.Status == "active"
-            select new { s.UserId, c.ClientTenantId };
+                  && (!hasSelf || s.UserId != self)
+            select new ReservationRow { UserId = s.UserId, DisplayName = u.DisplayName, ClientTenantId = c.ClientTenantId };
+    }
 
-        if (excludeUserId is Guid self)
-        {
-            query = query.Where(x => x.UserId != self);
-        }
+    private sealed class ReservationRow
+    {
+        public Guid UserId { get; init; }
 
-        return await query.Select(x => x.ClientTenantId).Distinct()
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        public string? DisplayName { get; init; }
+
+        public Guid ClientTenantId { get; init; }
     }
 }

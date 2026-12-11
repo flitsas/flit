@@ -113,7 +113,7 @@ public sealed partial class BulkInvitationService(
         // 1b) Canal OT: un invitador con alcance de compañías 'especificos' no puede dejar a los invitados en 'todos'; cada
         // invitado hereda SU alcance. Con alcance huérfano (sin compañías) no hay qué heredar: se rechaza todo (fail-closed).
         var inheritedScope = await ResolveInheritedClientScopeAsync(scope, cancellationToken).ConfigureAwait(false);
-        if (inheritedScope is { Count: 0 })
+        if (inheritedScope is { IsDeliverable: false })
         {
             throw new InvitationScopeDeniedException(InvitationScopeReasons.ClientScopeExceedsActor);
         }
@@ -140,8 +140,8 @@ public sealed partial class BulkInvitationService(
         return new BulkInvitationResult(null, BuildReport(dryRun: false, validCount, committed));
     }
 
-    /// <returns><c>null</c> si el invitador no está restringido (o el canal no es OT); si no, sus compañías.</returns>
-    private async Task<IReadOnlyList<Guid>?> ResolveInheritedClientScopeAsync(
+    /// <returns><c>null</c> si el invitador no está restringido (o el canal no es OT); si no, su alcance (lista o modo).</returns>
+    private async Task<OtInheritedClientScope?> ResolveInheritedClientScopeAsync(
         InvitationScopeContext scope, CancellationToken cancellationToken)
     {
         if (scope.Channel != InvitationChannel.Ot)
@@ -156,9 +156,9 @@ public sealed partial class BulkInvitationService(
             return null;
         }
 
-        var (restricted, ids) = await validator
+        var inherited = await validator
             .InheritFromActorAsync(scope.TargetTenantId, scope.InviterUserId, cancellationToken).ConfigureAwait(false);
-        return restricted ? ids : null;
+        return inherited.Restricted ? inherited : null;
     }
 
     private async Task<BulkInvitationRowResult[]> ValidateAsync(
@@ -262,7 +262,7 @@ public sealed partial class BulkInvitationService(
         InvitationScopeContext scope,
         InvitationScopeDecision decision,
         BulkInvitationRowResult[] validated,
-        IReadOnlyList<Guid>? inheritedScope)
+        OtInheritedClientScope? inheritedScope)
     {
         var pending = new List<(int Index, Guid RoleId)>();
         for (var i = 0; i < validated.Length; i++)
@@ -333,7 +333,7 @@ public sealed partial class BulkInvitationService(
         InvitationScopeContext scope,
         BulkInvitationRowResult row,
         Guid roleId,
-        IReadOnlyList<Guid>? inheritedScope)
+        OtInheritedClientScope? inheritedScope)
     {
         try
         {
@@ -346,11 +346,21 @@ public sealed partial class BulkInvitationService(
 
             // Invitador restringido: el invitado hereda su alcance (ligado a la invitación, se materializa al activarse).
             // Si esto fallara, el gancho de activación vuelve a aplicar el alcance del invitador (nunca queda en 'todos').
-            if (inheritedScope is { Count: > 0 })
+            if (inheritedScope is { IsDeliverable: true })
             {
                 var scopes = rowScope.ServiceProvider.GetRequiredService<IOtUserClientScopeRepository>();
-                await scopes.SetInvitationScopeAsync(
-                    created.InvitationId, inheritedScope, scope.InviterUserId, CancellationToken.None).ConfigureAwait(false);
+                if (inheritedScope.Mode == OtClientScopeModes.ExceptoReservados)
+                {
+                    // Invitador 'excepto_reservados': el invitado hereda el modo (cabecera DDL 216), no una lista de ids.
+                    await scopes.SetInvitationExceptReservedAsync(
+                        created.InvitationId, scope.InviterUserId, CancellationToken.None).ConfigureAwait(false);
+                }
+                else
+                {
+                    await scopes.SetInvitationScopeAsync(
+                        created.InvitationId, inheritedScope.ClientTenantIds, scope.InviterUserId, CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
             }
 
             return row with { Status = BulkInvitationRowStatus.Created, EmailSent = created.EmailSent };

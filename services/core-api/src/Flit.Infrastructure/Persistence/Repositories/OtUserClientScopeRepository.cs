@@ -9,7 +9,7 @@ namespace Flit.Infrastructure.Persistence.Repositories;
 /// Mantenimiento del alcance de compañías cliente por usuario de un OT (Admin OT / Super Admin). La lista de
 /// compañías elegibles sale de <see cref="OtTenantScope"/> + <see cref="OtVisibleCompanies"/> SIN restricción por
 /// usuario: es la misma definición de «compañía visible del OT» que usan las consultas y las métricas.
-/// Ausencia de fila = <c>todos</c>; guardar <c>todos</c> borra la fila. Cada cambio deja un registro en la auditoría
+/// Ausencia de fila = <c>todos</c> (compatibilidad); guardar <c>todos</c> escribe la fila explícita (HU #14965). Cada cambio deja un registro en la auditoría
 /// de permisos (<c>security.user_permission_audit</c>, acción <see cref="AuditAction"/>).
 /// </summary>
 internal sealed class OtUserClientScopeRepository(
@@ -71,6 +71,11 @@ internal sealed class OtUserClientScopeRepository(
                     .Select(s => new { s.Id, s.Mode })
                     .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
+                if (scope is not null && scope.Mode == OtUserClientScopeModes.ExceptoReservados)
+                {
+                    return new OtUserClientScopeView(OtClientScopeModes.ExceptoReservados, []);
+                }
+
                 if (scope is null || scope.Mode != OtUserClientScopeModes.Especificos)
                 {
                     return new OtUserClientScopeView(OtClientScopeModes.Todos, []);
@@ -95,10 +100,31 @@ internal sealed class OtUserClientScopeRepository(
         Guid otTenantId, CancellationToken cancellationToken = default)
     {
         var rows = await db.OtUserClientScopes.AsNoTracking()
-            .Where(s => s.TenantId == otTenantId && s.Mode == OtUserClientScopeModes.Especificos)
-            .Select(s => new { s.UserId, Count = s.Clients.Count })
+            .Where(s => s.TenantId == otTenantId
+                && (s.Mode == OtUserClientScopeModes.Especificos || s.Mode == OtUserClientScopeModes.ExceptoReservados))
+            .Select(s => new { s.UserId, s.Mode, Count = s.Clients.Count })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows.ToDictionary(r => r.UserId, r => new OtUserClientScopeSummary(OtClientScopeModes.Especificos, r.Count));
+        return rows.ToDictionary(
+            r => r.UserId,
+            r => r.Mode == OtUserClientScopeModes.ExceptoReservados
+                ? new OtUserClientScopeSummary(OtClientScopeModes.ExceptoReservados, 0)
+                : new OtUserClientScopeSummary(OtClientScopeModes.Especificos, r.Count));
+    }
+
+    public async Task<IReadOnlyList<OtClientReserver>> ListReserversAsync(
+        Guid otTenantId, Guid? excludeUserId, CancellationToken cancellationToken = default)
+    {
+        var office = await _scope.ResolveTransitOfficeIdAsync(otTenantId, cancellationToken).ConfigureAwait(false);
+        if (office is null)
+        {
+            return [];
+        }
+
+        var pairs = await OtClientReservations
+            .ListReservationPairsAsync(db, office.Value, excludeUserId, cancellationToken).ConfigureAwait(false);
+        return [.. pairs
+            .GroupBy(p => p.UserId)
+            .Select(g => new OtClientReserver(g.Key, g.First().Name, [.. g.Select(p => p.ClientTenantId).Distinct()]))];
     }
 
     public async Task<IReadOnlyDictionary<Guid, OtUserClientScopeSummary>> GetInvitationSummariesAsync(
@@ -116,7 +142,26 @@ internal sealed class OtUserClientScopeRepository(
                 select new { InvitationId = g.Key, Count = g.Count() })
                 .ToListAsync(cancellationToken).ConfigureAwait(false),
             cancellationToken).ConfigureAwait(false);
-        return rows.ToDictionary(r => r.InvitationId, r => new OtUserClientScopeSummary(OtClientScopeModes.Especificos, r.Count));
+        var result = rows.ToDictionary(
+            r => r.InvitationId, r => new OtUserClientScopeSummary(OtClientScopeModes.Especificos, r.Count));
+
+        // Cabecera 'excepto_reservados' (DDL 216): la invitación se aceptará con ese modo. No coexiste con compañías.
+        var headers = await TenantRlsScope.ExecuteAsync(
+            db.Database,
+            otTenantId,
+            async () => await (
+                from h in db.OtInvitationClientScopes.AsNoTracking()
+                join i in db.UserInvitations.AsNoTracking() on h.InvitationId equals i.Id
+                where i.TenantId == otTenantId && h.Mode == OtUserClientScopeModes.ExceptoReservados
+                select h.InvitationId)
+                .ToListAsync(cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
+        foreach (var id in headers)
+        {
+            result.TryAdd(id, new OtUserClientScopeSummary(OtClientScopeModes.ExceptoReservados, 0));
+        }
+
+        return result;
     }
 
     public Task SetAsync(
@@ -138,59 +183,53 @@ internal sealed class OtUserClientScopeRepository(
                     .FirstOrDefaultAsync(s => s.UserId == userId && s.TransitOfficeId == transitOfficeId, cancellationToken)
                     .ConfigureAwait(false);
 
-                var before = scope?.Mode == OtUserClientScopeModes.Especificos
-                    ? OtClientScopeModes.Especificos
-                    : OtClientScopeModes.Todos;
-
-                if (mode == OtClientScopeModes.Todos)
+                var before = scope?.Mode switch
                 {
-                    // Ausencia de fila = todos: se borra la fila (y por cascada la lista).
-                    if (scope is not null)
+                    OtUserClientScopeModes.Especificos => OtClientScopeModes.Especificos,
+                    OtUserClientScopeModes.ExceptoReservados => OtClientScopeModes.ExceptoReservados,
+                    _ => OtClientScopeModes.Todos,
+                };
+
+                // Siempre fila explícita (HU #14965): 'todos' ya no borra; la lista solo existe con 'especificos'.
+                if (scope is null)
+                {
+                    scope = new OtUserClientScopeEntity
                     {
-                        db.OtUserClientScopes.Remove(scope);
-                    }
+                        Id = Guid.CreateVersion7(),
+                        TenantId = otTenantId,
+                        UserId = userId,
+                        TransitOfficeId = transitOfficeId,
+                        CreatedAt = now,
+                        CreatedBy = actorUserId,
+                    };
+                    db.OtUserClientScopes.Add(scope);
                 }
-                else
+
+                scope.Mode = mode;
+                scope.UpdatedAt = now;
+                scope.UpdatedBy = actorUserId;
+
+                var wanted = mode == OtClientScopeModes.Especificos ? clientTenantIds.ToHashSet() : [];
+                foreach (var stale in scope.Clients.Where(c => !wanted.Contains(c.ClientTenantId)).ToList())
                 {
-                    if (scope is null)
-                    {
-                        scope = new OtUserClientScopeEntity
-                        {
-                            Id = Guid.CreateVersion7(),
-                            TenantId = otTenantId,
-                            UserId = userId,
-                            TransitOfficeId = transitOfficeId,
-                            CreatedAt = now,
-                            CreatedBy = actorUserId,
-                        };
-                        db.OtUserClientScopes.Add(scope);
-                    }
+                    db.OtUserClientScopeClients.Remove(stale);
+                }
 
-                    scope.Mode = OtUserClientScopeModes.Especificos;
-                    scope.UpdatedAt = now;
-                    scope.UpdatedBy = actorUserId;
-
-                    var wanted = clientTenantIds.ToHashSet();
-                    foreach (var stale in scope.Clients.Where(c => !wanted.Contains(c.ClientTenantId)).ToList())
+                var existing = scope.Clients.Select(c => c.ClientTenantId).ToHashSet();
+                foreach (var add in wanted.Where(w => !existing.Contains(w)))
+                {
+                    scope.Clients.Add(new OtUserClientScopeClientEntity
                     {
-                        db.OtUserClientScopeClients.Remove(stale);
-                    }
-
-                    var existing = scope.Clients.Select(c => c.ClientTenantId).ToHashSet();
-                    foreach (var add in wanted.Where(w => !existing.Contains(w)))
-                    {
-                        scope.Clients.Add(new OtUserClientScopeClientEntity
-                        {
-                            ScopeId = scope.Id,
-                            ClientTenantId = add,
-                            CreatedAt = now,
-                            CreatedBy = actorUserId,
-                        });
-                    }
+                        ScopeId = scope.Id,
+                        ClientTenantId = add,
+                        CreatedAt = now,
+                        CreatedBy = actorUserId,
+                    });
                 }
 
                 // Rastro en la auditoría de permisos (HU #13647): sin PII, solo modos y cantidad.
-                var after = mode == OtClientScopeModes.Especificos ? OtClientScopeModes.Especificos : OtClientScopeModes.Todos;
+                var after = mode;
+                var count = wanted.Count;
                 db.UserPermissionAudits.Add(new UserPermissionAuditEntity
                 {
                     Id = Guid.CreateVersion7(),
@@ -199,7 +238,7 @@ internal sealed class OtUserClientScopeRepository(
                     TargetUserId = userId,
                     Action = AuditAction,
                     Outcome = "OK",
-                    ReasonCode = $"{before}>{after}:{clientTenantIds.Count}",
+                    ReasonCode = $"{before}>{after}:{count}",
                     CreatedAt = now,
                 });
 
@@ -207,6 +246,19 @@ internal sealed class OtUserClientScopeRepository(
                 return true;
             },
             cancellationToken);
+
+    public async Task SetInvitationExceptReservedAsync(
+        Guid invitationId, Guid actorUserId, CancellationToken cancellationToken = default)
+    {
+        db.OtInvitationClientScopes.Add(new OtInvitationClientScopeEntity
+        {
+            InvitationId = invitationId,
+            Mode = OtUserClientScopeModes.ExceptoReservados,
+            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedBy = actorUserId,
+        });
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task SetInvitationScopeAsync(
         Guid invitationId, IReadOnlyCollection<Guid> clientTenantIds, Guid actorUserId,
