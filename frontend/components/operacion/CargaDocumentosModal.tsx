@@ -24,22 +24,33 @@ import { Placa } from '@flit/ui/Placa';
 import { obtenerFuenteCargaDocumentos } from '@/lib/tramites/carga-documentos/fuente';
 import { textoExcedidos, textoNoElegibles, tituloVentana } from '@/lib/tramites/carga-documentos/seleccion';
 import {
+  clasificarArchivos,
+  totalArchivos,
+  type ArchivosPorTramite,
+} from '@/lib/tramites/carga-documentos/archivos';
+import {
   CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO,
   type ConfigCargaDocumentos,
   type ItemFaltantes,
   type TramiteMarcado,
 } from '@/lib/tramites/carga-documentos/tipos';
+import { estadoLabel } from '@/lib/tramites/estados';
+import { hrefTramite } from '@/lib/tramites/href-tramite';
+import { FaltantesTramite } from './carga-documentos/FaltantesTramite';
+import { ZonaSueltaTramite } from './carga-documentos/ZonaSueltaTramite';
 
 /**
- * Épica #14676 · HU 5.1 — ventana de la carga masiva de documentos entre trámites (paso de entrada).
+ * Épica #14676 · HU 5.1 y 5.2 — ventana de la carga masiva de documentos entre trámites.
  *
  * Modal normal (no lateral) con el título «Cargar documentos · N trámites», la ayuda de formatos y las
- * pestañas «Por trámite» / «Zip con plantilla». Aquí solo vive la entrada: la zona de suelta por fila
- * (HU 5.2), el zip y la plantilla (HU 5.3) y el análisis en segundo plano (HU 5.4) llegan después, por
- * eso «Analizar documentos» aparece deshabilitado. Es una pieza NUEVA y aparte: no usa ni modifica la
- * carga masiva de dentro del trámite (DocumentChecklist, BatchDropzone, BatchReviewPanel).
+ * pestañas «Por trámite» / «Zip con plantilla». HU 5.2: la pestaña «Por trámite» muestra una fila por
+ * trámite con lo que le falta y su zona de suelta; los archivos quedan atados a su fila (en memoria) y
+ * «Analizar documentos» se habilita con al menos uno. El zip y la plantilla (HU 5.3) y el envío con el
+ * análisis en segundo plano (HU 5.4) llegan después: aquí «Analizar» entrega los archivos por trámite a
+ * `onAnalizar`. Es una pieza NUEVA y aparte: no usa ni modifica la carga masiva de dentro del trámite
+ * (DocumentChecklist, BatchDropzone, BatchReviewPanel).
  *
- * Los faltantes salen de la fuente tipada (`fuente.ts`); hoy simulada, mañana el endpoint de la HU 1.2.
+ * Los faltantes salen de la fuente tipada (`fuente.ts`): hoy la HTTP real (`POST …/carga-documentos/faltantes`).
  */
 
 export interface CargaDocumentosModalProps {
@@ -53,6 +64,8 @@ export interface CargaDocumentosModalProps {
   excedidos: number;
   /** Super Admin: compañía de la carga (se muestra fija). */
   companiaNombre?: string | null;
+  /** HU 5.4: recibe los archivos de cada trámite (clave = id de instancia) al pulsar «Analizar documentos». */
+  onAnalizar?: (porTramite: ArchivosPorTramite) => void;
 }
 
 type EstadoFaltantes =
@@ -62,7 +75,10 @@ type EstadoFaltantes =
 
 type IdPestana = 'por-tramite' | 'zip';
 
-function useFaltantes(ids: readonly string[], activo: boolean) {
+/** Filas que se pintan de una vez; el resto se agrega con «Mostrar más» para mantener fluida la lista. */
+const FILAS_POR_TANDA = 25;
+
+function useFaltantes(ids: readonly string[], activo: boolean, tenantId?: string) {
   const [estado, setEstado] = useState<EstadoFaltantes>({ estado: 'cargando' });
   const [intento, setIntento] = useState(0);
   const clave = ids.join('|');
@@ -73,7 +89,7 @@ function useFaltantes(ids: readonly string[], activo: boolean) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reinicia al abrir o reintentar
     setEstado({ estado: 'cargando' });
     obtenerFuenteCargaDocumentos()
-      .obtenerFaltantes(clave ? clave.split('|') : [], ctl.signal)
+      .obtenerFaltantes(clave ? clave.split('|') : [], ctl.signal, tenantId)
       .then((r) => {
         if (!ctl.signal.aborted) setEstado({ estado: 'lleno', items: r.items });
       })
@@ -81,7 +97,7 @@ function useFaltantes(ids: readonly string[], activo: boolean) {
         if (!ctl.signal.aborted) setEstado({ estado: 'error' });
       });
     return () => ctl.abort();
-  }, [clave, activo, intento]);
+  }, [clave, activo, intento, tenantId]);
 
   const reintentar = useCallback(() => setIntento((n) => n + 1), []);
   return { estado, reintentar };
@@ -108,55 +124,29 @@ function useConfig(activo: boolean): ConfigCargaDocumentos {
 }
 
 const BORDE_FILA = { borderColor: 'var(--di-border)' } as const;
-
-function ListaFaltan({ faltantes }: { faltantes: ItemFaltantes['faltantes'] }) {
-  const [abierta, setAbierta] = useState(false);
-  const cargables = faltantes.filter((f) => f.cargableEnLote);
-  const bloqueados = faltantes.filter((f) => !f.cargableEnLote);
-  if (cargables.length === 0 && bloqueados.length === 0) {
-    return <span className="text-muted-foreground">Este trámite no tiene documentos pendientes.</span>;
-  }
-  const visibles = abierta ? cargables : cargables.slice(0, 4);
-  const resto = cargables.length - 4;
-  return (
-    <div className="flex flex-col gap-1">
-      {cargables.length > 0 ? (
-        <p className="text-foreground">
-          <span className="font-semibold">Faltan: </span>
-          {visibles.map((f) => f.label).join(', ')}
-          {resto > 0 ? (
-            <>
-              {' '}
-              <button
-                type="button"
-                aria-expanded={abierta}
-                onClick={() => setAbierta((v) => !v)}
-                className="font-semibold text-flit-brand-ink underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
-              >
-                {abierta ? 'ver menos' : `y ${resto} más`}
-              </button>
-            </>
-          ) : null}
-        </p>
-      ) : null}
-      {bloqueados.map((f) => (
-        <p key={f.docTipo} className="text-muted-foreground">
-          {f.motivoNoCargable ?? 'Se completa en el trámite.'}
-        </p>
-      ))}
-    </div>
-  );
-}
+const COLUMNAS = ['ID', 'Placa', 'Tipo', 'Estado', 'Faltan', 'Documentos'] as const;
 
 function PestanaPorTramite({
   tramites,
   faltantes,
   onReintentar,
+  archivos,
+  errores,
+  esSuperAdmin,
+  onAgregar,
+  onQuitar,
 }: {
   tramites: readonly TramiteMarcado[];
   faltantes: EstadoFaltantes;
   onReintentar: () => void;
+  archivos: ArchivosPorTramite;
+  errores: Readonly<Record<string, readonly string[]>>;
+  esSuperAdmin: boolean;
+  onAgregar: (instanceId: string, nuevos: File[]) => void;
+  onQuitar: (instanceId: string, indice: number) => void;
 }) {
+  const [visibles, setVisibles] = useState(FILAS_POR_TANDA);
+
   if (faltantes.estado === 'cargando') {
     return <VehicleLoader label="Buscando lo que falta en tus trámites…" />;
   }
@@ -180,53 +170,92 @@ function PestanaPorTramite({
   if (tramites.length === 0) {
     return <p className="text-sm text-muted-foreground">No hay trámites para cargar.</p>;
   }
+  const filas = tramites.slice(0, visibles);
+  const restantes = tramites.length - filas.length;
   return (
-    <div className={`${TABLA_TARJETA_SUPERFICIE_CLS} ${TABLA_CONTENEDOR_WRAP_CLS} overflow-x-auto`}>
-      <table className={`w-full border-separate border-spacing-y-0 text-left text-xs ${TABLA_CONTENEDOR_TABLE_CLS}`}>
-        <caption className="sr-only">Trámites de la carga y los documentos que les faltan</caption>
-        <thead className={TABLA_CONTENEDOR_THEAD_CLS}>
-          <tr>
-            {['ID', 'Placa', 'Tipo', 'Faltan'].map((col) => (
-              <th
-                key={col}
-                scope="col"
-                className={TABLA_HEADER_CELL_CLS}
-                style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
-              >
-                {col}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className={TABLA_CONTENEDOR_TBODY_CLS}>
-          {tramites.map((t) => {
-            const item = porId.get(t.id);
-            return (
-              <tr key={t.id} className={`align-top ${TABLA_ROW_HOVER_CLS} ${TABLA_CONTENEDOR_ROW_CLS}`}>
-                <td
-                  data-label="ID"
-                  className={`border-y px-3.5 py-3 font-bold text-foreground ${TABLA_CONTENEDOR_CELL_CLS} ${TABLA_CONTENEDOR_CELL_TITULO_CLS}`}
-                  style={BORDE_FILA}
+    <div className="flex flex-col gap-3">
+      <div className={`${TABLA_TARJETA_SUPERFICIE_CLS} ${TABLA_CONTENEDOR_WRAP_CLS} overflow-x-auto`}>
+        <table className={`w-full border-separate border-spacing-y-0 text-left text-xs ${TABLA_CONTENEDOR_TABLE_CLS}`}>
+          <caption className="sr-only">Trámites de la carga, lo que les falta y la zona para soltar sus documentos</caption>
+          <thead className={TABLA_CONTENEDOR_THEAD_CLS}>
+            <tr>
+              {COLUMNAS.map((col) => (
+                <th
+                  key={col}
+                  scope="col"
+                  className={TABLA_HEADER_CELL_CLS}
+                  style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
                 >
-                  {t.referenceNumber}
-                </td>
-                <td data-label="Placa" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
-                  {t.placa ? <Placa placa={t.placa} /> : <span className="text-muted-foreground">—</span>}
-                </td>
-                <td data-label="Tipo" className={`border-y px-3.5 py-3 text-foreground ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
-                  {t.tipoNombre ?? '—'}
-                  {t.estado === 'subsanacion' ? (
-                    <span className="ml-1.5 font-semibold text-muted-foreground">· Subsanación</span>
-                  ) : null}
-                </td>
-                <td data-label="Faltan" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
-                  {item ? <ListaFaltan faltantes={item.faltantes} /> : <span className="text-muted-foreground">—</span>}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  {col}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className={TABLA_CONTENEDOR_TBODY_CLS}>
+            {filas.map((t) => {
+              const item = porId.get(t.id);
+              const href = hrefTramite(t.id, t.tenantId, esSuperAdmin);
+              const sinPendientes =
+                !!item && !item.faltantes.some((f) => f.cargableEnLote);
+              return (
+                <tr key={t.id} className={`align-top ${TABLA_ROW_HOVER_CLS} ${TABLA_CONTENEDOR_ROW_CLS}`}>
+                  <td
+                    data-label="ID"
+                    className={`border-y px-3.5 py-3 font-bold text-foreground ${TABLA_CONTENEDOR_CELL_CLS} ${TABLA_CONTENEDOR_CELL_TITULO_CLS}`}
+                    style={BORDE_FILA}
+                  >
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Abrir el trámite ${t.referenceNumber} en una pestaña nueva`}
+                      className="inline-flex items-center gap-1 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                    >
+                      {t.referenceNumber}
+                      <Icono nombre="ojo" className="h-3.5 w-3.5" />
+                    </a>
+                  </td>
+                  <td data-label="Placa" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
+                    {t.placa ? <Placa placa={t.placa} /> : <span className="text-muted-foreground">—</span>}
+                  </td>
+                  <td data-label="Tipo" className={`border-y px-3.5 py-3 text-foreground ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
+                    {t.tipoNombre ?? '—'}
+                  </td>
+                  <td data-label="Estado" className={`border-y px-3.5 py-3 text-foreground ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
+                    {estadoLabel(t.estado)}
+                  </td>
+                  <td data-label="Faltan" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
+                    {item ? (
+                      <FaltantesTramite faltantes={item.faltantes} yaCargados={item.yaCargados} hrefTramite={href} />
+                    ) : (
+                      <span className="text-muted-foreground">No se pudo calcular lo que falta.</span>
+                    )}
+                  </td>
+                  <td data-label="Documentos" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
+                    <ZonaSueltaTramite
+                      tramiteId={t.referenceNumber}
+                      archivos={archivos[t.id] ?? []}
+                      errores={errores[t.id] ?? []}
+                      soloReemplazo={sinPendientes}
+                      onAgregar={(nuevos) => onAgregar(t.id, nuevos)}
+                      onQuitar={(i) => onQuitar(t.id, i)}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {restantes > 0 ? (
+        <button
+          type="button"
+          onClick={() => setVisibles((v) => v + FILAS_POR_TANDA)}
+          className="self-start rounded-lg border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+        >
+          Mostrar más trámites ({restantes} restantes)
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -254,18 +283,58 @@ export function CargaDocumentosModal({
   noElegibles,
   excedidos,
   companiaNombre,
+  onAnalizar,
 }: CargaDocumentosModalProps) {
   const [pestana, setPestana] = useState<IdPestana>('por-tramite');
+  const [archivos, setArchivos] = useState<ArchivosPorTramite>({});
+  const [errores, setErrores] = useState<Record<string, readonly string[]>>({});
+  const [confirmandoSalida, setConfirmandoSalida] = useState(false);
   const ids = tramites.map((t) => t.id);
-  const { estado, reintentar } = useFaltantes(ids, open);
+  // El Super Admin trabaja con la compañía de la carga (X-Tenant-Id); el resto lo impone su JWT.
+  const tenantId = companiaNombre ? (tramites[0]?.tenantId ?? undefined) : undefined;
+  const { estado, reintentar } = useFaltantes(ids, open, tenantId);
   const config = useConfig(open);
   const n = tramites.length;
+  const total = totalArchivos(archivos);
+
+  const agregar = (instanceId: string, nuevos: File[]) => {
+    const { aceptados, errores: rechazos } = clasificarArchivos(nuevos, archivos[instanceId] ?? [], config.maxAdjuntoMb);
+    if (aceptados.length > 0) {
+      setArchivos((prev) => ({ ...prev, [instanceId]: [...(prev[instanceId] ?? []), ...aceptados] }));
+    }
+    setErrores((prev) => ({ ...prev, [instanceId]: rechazos }));
+  };
+
+  const quitar = (instanceId: string, indice: number) => {
+    setArchivos((prev) => {
+      const fila = (prev[instanceId] ?? []).filter((_, i) => i !== indice);
+      const resto = Object.fromEntries(Object.entries(prev).filter(([k]) => k !== instanceId));
+      return fila.length > 0 ? { ...resto, [instanceId]: fila } : resto;
+    });
+    setErrores((prev) => ({ ...prev, [instanceId]: [] }));
+  };
+
+  const pedirCierre = () => {
+    if (total > 0) setConfirmandoSalida(true);
+    else onClose();
+  };
 
   const tabs: SectionTab<IdPestana>[] = [
     {
       id: 'por-tramite',
       label: 'Por trámite',
-      content: <PestanaPorTramite tramites={tramites} faltantes={estado} onReintentar={reintentar} />,
+      content: (
+        <PestanaPorTramite
+          tramites={tramites}
+          faltantes={estado}
+          onReintentar={reintentar}
+          archivos={archivos}
+          errores={errores}
+          esSuperAdmin={!!companiaNombre}
+          onAgregar={agregar}
+          onQuitar={quitar}
+        />
+      ),
     },
     { id: 'zip', label: 'Zip con plantilla', content: <PestanaZip total={n} /> },
   ];
@@ -273,39 +342,69 @@ export function CargaDocumentosModal({
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={pedirCierre}
       title={tituloVentana(n)}
       icono="nube-subir"
       size="xl"
       description={
         <>
-          PDF, JPG o PNG · hasta {config.maxAdjuntoMb} MB por archivo
+          PDF, JPG, PNG o WEBP · hasta {config.maxAdjuntoMb} MB por archivo
           {companiaNombre ? (
             <span className="mt-0.5 block font-semibold">Compañía: {companiaNombre}</span>
           ) : null}
         </>
       }
       footer={
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-muted-foreground">Suelta al menos un archivo para continuar.</p>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
-            >
-              Volver
-            </button>
-            <button
-              type="button"
-              disabled
-              aria-disabled="true"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white opacity-50 cursor-not-allowed max-lg:min-h-11"
-            >
-              <Icono nombre="nube-subir" className="h-4 w-4" />
-              Analizar documentos
-            </button>
-          </div>
+        <div className="flex flex-col gap-2">
+          {confirmandoSalida ? (
+            <div role="alertdialog" aria-label="Confirmar salida" className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-foreground">
+                Si sales, se descartan los archivos que subiste. ¿Salir?
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmandoSalida(false)}
+                  className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                >
+                  Seguir aquí
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                >
+                  Salir
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground" aria-live="polite">
+                {total > 0
+                  ? `${total} archivo${total === 1 ? '' : 's'} listo${total === 1 ? '' : 's'} para analizar.`
+                  : 'Suelta al menos un archivo para continuar.'}
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={pedirCierre}
+                  className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                >
+                  Volver
+                </button>
+                <button
+                  type="button"
+                  disabled={total === 0}
+                  onClick={() => onAnalizar?.(archivos)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-11"
+                >
+                  <Icono nombre="nube-subir" className="h-4 w-4" />
+                  Analizar documentos
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       }
     >

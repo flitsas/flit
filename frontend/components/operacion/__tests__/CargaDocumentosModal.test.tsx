@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { CargaDocumentosModal } from '../CargaDocumentosModal';
@@ -22,6 +22,7 @@ const item = (instanceId: string, labels: string[]): ItemFaltantes => ({
   })),
 });
 
+beforeEach(() => usarFuenteCargaDocumentos(fuenteSimulada));
 afterEach(() => usarFuenteCargaDocumentos(fuenteSimulada));
 
 const montar = (extra: Partial<React.ComponentProps<typeof CargaDocumentosModal>> = {}) =>
@@ -33,7 +34,7 @@ describe('CargaDocumentosModal (HU 5.1)', () => {
   it('ventana normal con título, ayuda y las dos pestañas', async () => {
     montar();
     expect(screen.getByRole('dialog', { name: 'Cargar documentos · 2 trámites' })).toBeInTheDocument();
-    expect(screen.getByText(/PDF, JPG o PNG · hasta 20 MB por archivo/)).toBeInTheDocument();
+    expect(screen.getByText(/PDF, JPG, PNG o WEBP · hasta 20 MB por archivo/)).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Por trámite' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Zip con plantilla' })).toBeInTheDocument();
     await screen.findByText('TR-0001');
@@ -45,7 +46,7 @@ describe('CargaDocumentosModal (HU 5.1)', () => {
     expect(screen.getByRole('status', { name: 'Buscando lo que falta en tus trámites…' })).toBeInTheDocument();
   });
 
-  it('estado lleno: ID, placa, tipo y faltantes; subsanación marcada', async () => {
+  it('estado lleno: ID, placa, tipo, estado y faltantes', async () => {
     const fuente: FuenteCargaDocumentos = {
       ...fuenteSimulada,
       obtenerFaltantes: async () => ({ items: [item('i-1', ['SOAT', 'Cédula']), item('i-2', [])], noDisponibles: [] }),
@@ -54,7 +55,7 @@ describe('CargaDocumentosModal (HU 5.1)', () => {
     montar();
     expect(await screen.findByText(/SOAT, Cédula/)).toBeInTheDocument();
     expect(screen.getByText('ABC123')).toBeInTheDocument();
-    expect(screen.getByText('· Subsanación')).toBeInTheDocument();
+    expect(screen.getByText('En subsanación')).toBeInTheDocument();
     expect(screen.getByText('Este trámite no tiene documentos pendientes.')).toBeInTheDocument();
   });
 

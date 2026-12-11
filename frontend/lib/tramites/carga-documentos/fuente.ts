@@ -1,3 +1,4 @@
+import { fuenteHttpCargaDocumentos } from './fuente-http';
 import {
   CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO,
   type ConfigCargaDocumentos,
@@ -7,12 +8,16 @@ import {
 
 /**
  * Épica #14676 · HU 5.1 — fuente de datos de la ventana de carga. La UI solo conoce esta interfaz:
- * cuando el endpoint `POST /api/v1/tramites/carga-documentos/faltantes` (HU 1.2) esté expuesto, se
- * escribe una fuente HTTP y se cambia `fuenteVigente` — sin tocar componentes.
+ * la fuente real es `fuente-http.ts` (HU 5.2); la simulada sirve para pruebas — sin tocar componentes.
  */
 export interface FuenteCargaDocumentos {
   obtenerConfig(signal?: AbortSignal): Promise<ConfigCargaDocumentos>;
-  obtenerFaltantes(instanceIds: readonly string[], signal?: AbortSignal): Promise<RespuestaFaltantes>;
+  /** `tenantId`: compañía de la carga (Super Admin → `X-Tenant-Id`); sin él rige el tenant de la sesión. */
+  obtenerFaltantes(
+    instanceIds: readonly string[],
+    signal?: AbortSignal,
+    tenantId?: string,
+  ): Promise<RespuestaFaltantes>;
 }
 
 /**
@@ -49,8 +54,8 @@ export const fuenteSimulada: FuenteCargaDocumentos = {
   },
 };
 
-/** Fuente vigente de la ventana. Se cambia aquí al conectar el backend (HU 1.2). */
-let fuenteVigente: FuenteCargaDocumentos = fuenteSimulada;
+/** Fuente vigente de la ventana: la HTTP real (HU 5.2). La simulada queda solo para pruebas. */
+let fuenteVigente: FuenteCargaDocumentos = fuenteHttpCargaDocumentos;
 
 export function obtenerFuenteCargaDocumentos(): FuenteCargaDocumentos {
   return fuenteVigente;
