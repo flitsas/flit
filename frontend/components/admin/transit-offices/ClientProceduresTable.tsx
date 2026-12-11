@@ -379,6 +379,23 @@ function renderCelda(
       );
     case "digitoPlaca":
       return <span data-testid="ot-digito-placa">{digitoPlacaOt(row)}</span>;
+    case "motivoRechazo": {
+      // HU #14946 — texto completo, en varias líneas y sin truncar (el motivo es la razón de la decisión).
+      if (row.status !== "rechazado") return "—";
+      const motivo = row.motivoRechazo?.trim();
+      return motivo ? (
+        <span
+          data-testid="ot-motivo-rechazo"
+          className="block max-w-[360px] whitespace-normal break-words text-left"
+        >
+          {motivo}
+        </span>
+      ) : (
+        <span data-testid="ot-motivo-rechazo-vacio" className="text-muted-foreground">
+          Sin motivo registrado
+        </span>
+      );
+    }
     case "vin":
       return row.vin?.trim() || "—";
     case "placa":
@@ -501,7 +518,7 @@ export function ClientProceduresTable({
       ? visibleColumns
           .map((k) => OT_PROCEDURES_COLUMNS.find((c) => c.key === k))
           .filter((c): c is (typeof OT_PROCEDURES_COLUMNS)[number] => c !== undefined)
-      : OT_PROCEDURES_COLUMNS.filter((c) => !c.soloTodosYMatriculas);
+      : OT_PROCEDURES_COLUMNS.filter((c) => !c.soloTodosYMatriculas && !c.opcional);
 
   /**
    * Acciones disponibles para una fila, en el orden en que el operador las necesita: primero
