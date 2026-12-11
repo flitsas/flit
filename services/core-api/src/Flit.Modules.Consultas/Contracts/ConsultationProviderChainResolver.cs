@@ -45,6 +45,10 @@ public sealed class ConsultationProviderChainResolver(
             if (provider is null)
                 continue;
 
+            // Proveedor que no atiende este identificador (serie en Kyverum): no se gasta la llamada.
+            if (provider is IConsultationInputSupport support && !support.Supports(ctx))
+                continue;
+
             // Solo se acota con timeout mientras quede un proveedor de fallback por delante; el último
             // corre con su propio presupuesto (HttpClient.Timeout) para no cortar la única respuesta.
             var applyTimeout = i < chain.Count - 1;

@@ -1,8 +1,17 @@
-# API externa — Sincronización incremental de trámites (v3.4)
+# API externa — Sincronización incremental de trámites (v3.5)
 
 > Contrato para clientes de integración externos (primer consumidor: **Flito**).
 > Estado: **Acordado** (2026-09-29) · Épica ADO: [#12737](https://dev.azure.com/FlitDevOps/FLIT%20-%20EVOLUTION/_workitems/edit/12737) · Sin implementar.
 > Todos los ejemplos usan datos ficticios. Este documento puede copiarse al repositorio del consumidor.
+>
+> **Cambios de v3.4 → v3.5** (2026-12-02, HU [#14836](https://dev.azure.com/FlitDevOps/FLIT%20-%20EVOLUTION/_workitems/edit/14836),
+> pedido de FLITO, Épica FLITO [#14821](https://dev.azure.com/FlitDevOps/FLIT%20-%20FLITO/_workitems/edit/14821)):
+> `companiaGestora` suma `tipo`, `parentTenantId` y `parentNit` para que el consumidor reconozca las concesiones
+> (cabeza `CONCESION`/`MARCA_BLANCA` con hijos `CONCESIONARIO`/`RENTING`, profundidad máxima 2; ADR-0057). Salen del
+> **padre vigente** (`identity.tenants.parent_tenant_id` al momento de la consulta), no de la foto del padre al crear el
+> trámite. Siempre presentes; `parentTenantId` y `parentNit` en `null` si la compañía no tiene padre. Un **cambio de
+> padre, de tipo o del NIT del padre mueve `syncVersion`** de los trámites afectados (radicados y no migrados), así que
+> una desvinculación llega por el cursor de siempre. Cambio aditivo; no se enmascaran (no son datos personales).
 >
 > **Cambios de v3.3 → v3.4** (2026-11-26, pedido de FLITO): cada ítem suma `nombreGestor` y `correoGestor`, la
 > **persona** que gestiona el trámite (hoy solo viajaba la compañía). Campos planos, siempre presentes y `null` si no se
@@ -222,7 +231,10 @@ Devuelve una URL firmada de corta vida para descargar **la factura** del trámit
   "companiaGestora": {
     "tenantId": "0189a0b1-c2d3-7e4f-a5b6-c7d8e9f0a1b2",
     "nit": "901000000",
-    "nombre": "TRAMITADORA EJEMPLO SAS"
+    "nombre": "TRAMITADORA EJEMPLO SAS",
+    "tipo": "CONCESIONARIO",
+    "parentTenantId": "0189a0b1-0000-7e4f-a5b6-c7d8e9f0a100",
+    "parentNit": "900000001"
   },
 
   "nombreGestor": "GESTORA EJEMPLO",
@@ -267,6 +279,9 @@ Devuelve una URL firmada de corta vida para descargar **la factura** del trámit
 | `compradores[].correo` | string \| null | | alta |
 | `factura` | object \| null | Adjunto de tipo factura más reciente. Descarga vía §3. | |
 | `companiaGestora.{tenantId,nit,nombre}` | | Compañía que radicó el trámite. | |
+| `companiaGestora.tipo` | string \| null | Tipo de la compañía: `RENTING` \| `CONCESIONARIO` \| `FLIT` \| `CONCESION` \| `MARCA_BLANCA`. Las dos últimas son cabezas de red. (v3.5) | |
+| `companiaGestora.parentTenantId` | uuid \| null | Compañía padre **vigente**; `null` sin padre (cabeza, cliente suelto o hijo desvinculado). (v3.5) | |
+| `companiaGestora.parentNit` | string \| null | NIT del padre vigente; `null` cuando `parentTenantId` es `null`. (v3.5) | |
 | `nombreGestor` | string \| null | Persona que gestiona el trámite hoy: a quien se reasignó y, si nunca se reasignó, quien lo radicó. `null` si no se puede resolver. Plano en el ítem. (v3.4) | media |
 | `correoGestor` | string \| null | Correo de esa misma persona. (v3.4) | alta |
 

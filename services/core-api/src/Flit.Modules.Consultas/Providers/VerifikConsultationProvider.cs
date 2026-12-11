@@ -43,6 +43,11 @@ internal sealed class VerifikConsultationProvider(
         if (IsValidVin(vin))
             return await ConsultByVinAsync(vin!, ct);
 
+        // Número de serie (maquinaria / vehículos sin VIN): Verifik lo consulta por el mismo
+        // endpoint y parámetro que el VIN (`vehicle-by-vin?vin=`), en mayúsculas.
+        if (VehicleIdentifier.IsSerie(vin))
+            return await ConsultByVinAsync(VehicleIdentifier.NormalizeSerie(vin!), ct);
+
         if (!string.IsNullOrWhiteSpace(plate))
         {
             var documentType = GetValue(ctx, "owner_document_type") ?? GetValue(ctx, "documentType");
@@ -271,8 +276,5 @@ internal sealed class VerifikConsultationProvider(
     private static string? GetValue(ConsultationContext ctx, string key) =>
         ctx.FieldValues.TryGetValue(key, out var value) ? value : null;
 
-    private static bool IsValidVin(string? vin) =>
-        !string.IsNullOrWhiteSpace(vin) &&
-        vin.Length == 17 &&
-        vin.All(char.IsLetterOrDigit);
+    private static bool IsValidVin(string? vin) => VehicleIdentifier.IsVin(vin);
 }

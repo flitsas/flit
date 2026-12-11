@@ -380,12 +380,19 @@ public static class AdminPlateRangesEndpoints
                     "Este trámite ya usó su única oportunidad de corregir la placa.",
                 // Caso C 2026-11-09 (tanda 2) + HU8 — mismo criterio que la asignación (Detail del repo o unión).
                 PlateAssignmentFailure.InvalidPlateFormatForClass => PlateRangeRules.InvalidPlateFormatMessage,
+                // Bug #14904 — la corrección solo aplica en Asignado.
+                PlateAssignmentFailure.NotAssigned =>
+                    "Solo se puede corregir la placa de un trámite en estado Asignado.",
+                PlateAssignmentFailure.PlateAlreadyAssigned =>
+                    $"La placa {plate} ya está asignada a otro trámite de este organismo de tránsito. Elija una placa diferente.",
                 _ => "La placa es obligatoria.",
             };
 
             var statusCode = outcome.Failure switch
             {
                 PlateAssignmentFailure.PlateInUseByAnotherProcedure => 409,
+                PlateAssignmentFailure.PlateAlreadyAssigned => 409,
+                PlateAssignmentFailure.NotAssigned => 409,
                 PlateAssignmentFailure.ProcedureNotAccessible => 404,
                 PlateAssignmentFailure.PlateUpdateWindowExpired => 409,
                 PlateAssignmentFailure.PlateUpdateAlreadyUsed => 409,
