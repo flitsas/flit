@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Impuestos
-  version: "1.4.0"
+  version: "1.5.0"
   description: >
     Endpoints REST del producto Impuestos (core-impuestos) bajo /api/v1/impuestos (HU #14694, ADR-0093; plan
     docs/impuestos/plan-implementacion.md §5.1; deltas de la 1.1.0 en §5.7 y de la 1.2.0 en §5.8). La app web llega por el gateway con el
@@ -38,6 +38,29 @@ info:
     GESTION_DIRECTA y OPERACION; ResultadoStatus suma sin_obligacion; TipoReporte suma los seis reportes de flota.
     Retiradas (deprecated): POST /liquidaciones/masiva (solo clientes de API), /configuracion/contacto (F2),
     /gerencial/resumen y /gerencial/vigencias (borradas en F4: las reemplazan /gerencial/kpis y flota-pagos). Montos null = «Sin dato», nunca 0.
+
+
+    Deltas 1.5.0 (revisión del reporte gerencial, docs/impuestos/plan-revision-gerencial-2026-12-11.md §2 y §4, decisiones
+    G-1 a G-8, HU #14959): toda respuesta gerencial (/kpis, /descuentos, /composicion, /auditoria, /proyeccion) suma
+    `fechaCorte` (última observación incluida; null sin observaciones) y `totalPlacas` (placas activas del filtro). /kpis:
+    la cascada separa `liquidadoPleno` (Σ impuesto pleno, `tax`; G-1) de `liquidado` (Σ totalToPay inicial),
+    `descuentoCapturado` (pagadas con descuento) de `descuentoDisponible` (abiertas) y `moraRealizada` (pagadas con mora)
+    de `moraEnCurso` (abiertas); `descuentoInformado` queda como alias de `descuentoCapturado` (deprecated). Suma
+    `presupuestoProrrateado` y `companiasSinPresupuesto` (G-2), `conteoPorEstado`, `deudaSinCuantificar`, `porDepartamento`,
+    `riesgoInminente`, `cobertura`, `ejecucion` (holgura negativa = sobregiro), `costoPromedio` y sus desgloses por
+    energía y antigüedad; `serieMensual` pasa a ser ACUMULADA (los pagos fuera del año se acumulan en el primer o el
+    último mes para cuadrar con el KPI). DESVIACION = Σ liquidadoPleno − Σ pagado (G-4; el pendiente va aparte en la
+    cascada). Recibos por vencer suman `descuentoInformado` y salen ordenados por `dias`. Composición: `placasGravadas`,
+    `promedioPorVehiculo`, `porClase` y `matrizServicioEnergia`; el total por grupo es Σ impuesto pleno de ABIERTA y PAGADA
+    (cuadra con la cascada). Antigüedad en rangos 0-2, 3, 4 y 5+ (G-6, también como filtro; los rangos viejos responden 400
+    FILTRO_INVALIDO). Auditoría: `impuestoPleno`, `avaluo`, `servicio`, `energia`, `antiguedad`, `diferencia` y
+    `tipoDiferencia`; búsqueda `q` (prefijo de placa, código o nombre de departamento, o servicio) y la exportación acepta
+    los mismos filtros (`q`, `placa`, `estado`). Proyección: parámetros `ipc`, `vehiculosNuevos`, `porcentajeElectricos` y
+    los filtros gerenciales (G-8); escenarios con `nombre` explícito «IPC x %» (G-3) y SIMULADO cuando llega `ipc`;
+    `cierreActual`, `variacionVsCierre`, `porEnergia`, `vehiculosAcantiladoEco` (reemplaza `vehiculosAcantilado`),
+    `ahorroBeneficios` y `placasSinDatoServicio`. Catálogo de tarifas: tramos inclusivos, sin huecos ni solapes, el primero
+    desde 0 (400 TRAMOS_INVALIDOS). Importación de pagos: una fila repetida (obligación, referencia, fecha, monto) se
+    rechaza con PAGO_DUPLICADO.
 
 
     Delta 1.2.2 (solo literales): `x-flit-literales.errores` declara los códigos transversales que ya emitía el
@@ -168,6 +191,7 @@ x-flit-literales:
     PDF_TOPE: El PDF admite hasta 1.000 filas. Usa Excel.
     FUENTE_REQUERIDA: La fuente es obligatoria
     TARIFA_INVALIDA: Una tarifa no es válida.
+    TRAMOS_INVALIDOS: Los tramos de avalúo tienen huecos o se solapan.
     CATALOGO_NO_VALIDADO: "El catálogo {anio} no está validado"
     CATALOGO_VACIO: El catálogo no tiene tarifas.
   pantalla:
@@ -1614,12 +1638,15 @@ paths:
       tags: [Gerencial]
       operationId: gerencialAuditoria
       summary: Auditoría placa a placa (obligaciones con estado, fuente del pago y ejecuciones de apertura y cierre)
-      description: Permiso impuestos.gerencial.ver (F5). Búsqueda por prefijo de placa.
+      description: >
+        Permiso impuestos.gerencial.ver (F5). Sin `placa` ni `q` devuelve el listado completo paginado. `placa` filtra
+        por prefijo de placa; `q` (1.5.0) busca por prefijo de placa, código o nombre de departamento, o servicio.
       parameters:
         - $ref: "#/components/parameters/Anio"
         - name: placa
           in: query
           schema: { type: string, maxLength: 10 }
+        - $ref: "#/components/parameters/BusquedaAuditoria"
         - name: estado
           in: query
           schema: { $ref: "#/components/schemas/EstadoObligacion" }
@@ -1656,6 +1683,15 @@ paths:
         - $ref: "#/components/parameters/FiltroGerencialServicio"
         - $ref: "#/components/parameters/FiltroGerencialEnergia"
         - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - name: placa
+          in: query
+          description: Solo vista auditoria. Prefijo de placa (1.5.0).
+          schema: { type: string, maxLength: 10 }
+        - $ref: "#/components/parameters/BusquedaAuditoria"
+        - name: estado
+          in: query
+          description: Solo vista auditoria (1.5.0).
+          schema: { $ref: "#/components/schemas/EstadoObligacion" }
         - $ref: "#/components/parameters/EmpresaGlobal"
       responses:
         "200":
@@ -1683,6 +1719,15 @@ paths:
         - $ref: "#/components/parameters/FiltroGerencialServicio"
         - $ref: "#/components/parameters/FiltroGerencialEnergia"
         - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - name: placa
+          in: query
+          description: Solo vista auditoria. Prefijo de placa (1.5.0).
+          schema: { type: string, maxLength: 10 }
+        - $ref: "#/components/parameters/BusquedaAuditoria"
+        - name: estado
+          in: query
+          description: Solo vista auditoria (1.5.0).
+          schema: { $ref: "#/components/schemas/EstadoObligacion" }
         - $ref: "#/components/parameters/EmpresaGlobal"
       responses:
         "200":
@@ -1888,16 +1933,37 @@ paths:
       operationId: gerencialProyeccion
       summary: Proyección del impuesto del año siguiente con escenarios (estimación)
       description: >
-        Permiso impuestos.gerencial.ver (G2). Escenarios OPTIMISTA, BASE y CONSERVADOR sobre el catálogo de tarifas del
-        año, sin descuento por pronto pago. Catálogo del año sin validar responde 409 CATALOGO_NO_VALIDADO.
+        Permiso impuestos.gerencial.ver (G2). Escenarios OPTIMISTA, BASE y CONSERVADOR (IPC bajo, medio y alto del
+        catálogo, con nombre «IPC x %», G-3) y SIMULADO si llega `ipc`; sin descuento por pronto pago (D3=c). El simulador
+        calcula en el servidor (G-8). Por vehículo: avalúo × (1 − depreciación: 8,5 % hasta 3 años, 4,5 % después) × (1 +
+        IPC) × tarifa del tramo (inclusivo) + 0,2 % en Bogotá (11) y Cundinamarca (25), tope 1 % para eléctricos, ×
+        (1 − beneficio eco) solo en 11, 25 y 05 y hasta 5 años de matrícula; redondeo a miles por vehículo. Excluye placas
+        SIN_OBLIGACION, OFICIAL y PUBLICO (NO_APLICA); servicio null entra y se cuenta en `placasSinDatoServicio`. Vehículos
+        nuevos (supuesto del diseño): 1.450.000 por eléctrico (con 9 % de descuento) y 3.150.000 por combustión. Catálogo
+        del año sin validar responde 409 CATALOGO_NO_VALIDADO.
       parameters:
         - $ref: "#/components/parameters/Anio"
         - $ref: "#/components/parameters/FiltroGerencialDepartamento"
+        - $ref: "#/components/parameters/FiltroGerencialServicio"
+        - $ref: "#/components/parameters/FiltroGerencialEnergia"
+        - $ref: "#/components/parameters/FiltroGerencialAntiguedad"
+        - name: ipc
+          in: query
+          description: Ajuste de avalúos en puntos porcentuales (p. ej. 4.5). Agrega el escenario SIMULADO.
+          schema: { type: number, minimum: -4, maximum: 12 }
+        - name: vehiculosNuevos
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 100, default: 0 }
+        - name: porcentajeElectricos
+          in: query
+          description: Porcentaje de los vehículos nuevos que son eléctricos.
+          schema: { type: number, minimum: 0, maximum: 100, default: 0 }
         - $ref: "#/components/parameters/EmpresaGlobal"
       responses:
         "200":
           description: Proyección.
           content: { application/json: { schema: { $ref: "#/components/schemas/ProyeccionAnual" } } }
+        "400": { $ref: "#/components/responses/Regla400" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Prohibido" }
         "409":
@@ -1935,7 +2001,7 @@ paths:
           description: Catálogo guardado.
           content: { application/json: { schema: { $ref: "#/components/schemas/CatalogoTarifas" } } }
         "400":
-          description: FUENTE_REQUERIDA o TARIFA_INVALIDA.
+          description: FUENTE_REQUERIDA, TARIFA_INVALIDA o TRAMOS_INVALIDOS (huecos o solapes entre tramos inclusivos; el primero desde 0).
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Prohibido" }
@@ -2088,7 +2154,8 @@ components:
     FiltroGerencialAntiguedad:
       name: antiguedad
       in: query
-      schema: { type: string, enum: ["0-5", "6-10", "11-20", "21+"] }
+      description: Años desde el modelo (G-6). 0-2, 3, 4 y 5+ muestran el corte de 5 años del beneficio eco.
+      schema: { type: string, enum: ["0-2", "3", "4", "5+"] }
     EmpresaGlobal:
       name: empresa
       in: query
@@ -2097,6 +2164,11 @@ components:
         Solo Super Admin. Sin `empresa`, la vista es global (todas las compañías con Impuestos, lectura auditada); con
         `empresa`, una compañía. Quien no es Super Admin recibe 403 EMPRESA_SOLO_SUPER_ADMIN si la envía.
       schema: { type: string, format: uuid }
+    BusquedaAuditoria:
+      name: q
+      in: query
+      description: Prefijo de placa, código o nombre de departamento, o servicio (1.5.0). Sin distinguir mayúsculas.
+      schema: { type: string, maxLength: 40 }
     VistaGerencial:
       name: vista
       in: path
@@ -3606,38 +3678,135 @@ components:
 
     KpisGerenciales:
       type: object
-      required: [anio, alcance, sinPresupuesto, kpis, cascada, serieMensual]
+      required: [anio, alcance, fechaCorte, totalPlacas, sinPresupuesto, presupuestoProrrateado, companiasSinPresupuesto, kpis, cascada, serieMensual, conteoPorEstado, deudaSinCuantificar, porDepartamento, riesgoInminente, cobertura, ejecucion, costoPromedio, costoPromedioPorEnergia, costoPromedioPorAntiguedad]
       properties:
         anio: { type: integer }
         alcance: { type: object, required: [global], properties: { global: { type: boolean }, empresa: { $ref: "#/components/schemas/Referencia" } } }
+        fechaCorte: { $ref: "#/components/schemas/FechaCorteGerencial" }
+        totalPlacas: { type: integer, description: "Placas activas del filtro." }
         sinPresupuesto: { type: boolean }
+        presupuestoProrrateado:
+          type: boolean
+          description: "true con algún filtro (departamento, servicio, energía o antigüedad): el presupuesto de cada compañía se prorratea por sus placas del filtro sobre sus placas activas (G-2)."
+        companiasSinPresupuesto: { type: integer, description: "Compañías del alcance sin presupuesto del año; quedan fuera de numerador y denominador de la ejecución." }
         kpis: { type: array, items: { $ref: "#/components/schemas/KpiGerencial" } }
         cascada:
           type: object
-          required: [presupuesto, liquidado, descuentoInformado, pagado, pendiente]
+          required: [presupuesto, liquidadoPleno, liquidado, descuentoCapturado, descuentoDisponible, descuentoInformado, moraRealizada, moraEnCurso, pagado, pendiente]
           properties:
             presupuesto: { type: number, nullable: true }
-            liquidado: { type: number }
-            descuentoInformado: { type: number }
+            liquidadoPleno: { type: number, nullable: true, description: "Σ impuesto pleno (`tax`) de ABIERTA y PAGADA (G-1). null si ninguna tiene dato." }
+            liquidado: { type: number, description: "Σ totalToPay inicial de ABIERTA y PAGADA." }
+            descuentoCapturado: { type: number, nullable: true, description: "Σ descuento informado de las PAGADAS sin mora (pagaron con descuento)." }
+            descuentoDisponible: { type: number, nullable: true, description: "Σ descuento informado de las ABIERTAS." }
+            descuentoInformado: { type: number, deprecated: true, description: "Alias de descuentoCapturado (0 si es null); se conserva para clientes 1.4.0." }
+            moraRealizada: { type: number, nullable: true, description: "Σ sanción + intereses de las PAGADAS (pagadas fuera de plazo)." }
+            moraEnCurso: { type: number, nullable: true, description: "Σ sanción + intereses de las ABIERTAS." }
             pagado: { type: number }
             pendiente: { type: number }
         serieMensual:
           type: array
+          description: Acumulada por mes (enero a diciembre del año); el último mes cuadra con la cascada.
           items:
             type: object
-            required: [mes, liquidado, pagado, pagadoInferido]
+            required: [mes, liquidadoPlenoAcum, pagadoAcum, pagadoInformadoAcum, pagadoInferidoAcum]
             properties:
               mes: { type: string, pattern: "^[0-9]{4}-[0-9]{2}$" }
+              liquidadoPlenoAcum: { type: number, description: "Por mes de la primera observación." }
+              pagadoAcum: { type: number, description: "Por mes de pago; informado + inferido." }
+              pagadoInformadoAcum: { type: number, description: "Portal, manual o importado." }
+              pagadoInferidoAcum: { type: number }
+        conteoPorEstado:
+          type: array
+          description: Una fila por estado con al menos una placa activa; suma totalPlacas.
+          items:
+            type: object
+            required: [estado, placas]
+            properties:
+              estado:
+                type: string
+                enum: [PAGADA_CON_DESCUENTO, PAGADA, PAGADA_CON_MORA, PENDIENTE_EN_VENTANA, PENDIENTE, SIN_OBLIGACION, SIN_LIQUIDAR, DEUDA_SIN_CUANTIFICAR, INDETERMINADA]
+                x-flit-etiquetas:
+                  PAGADA_CON_DESCUENTO: Pagada con descuento
+                  PAGADA: Pagada
+                  PAGADA_CON_MORA: Pagada con mora
+                  PENDIENTE_EN_VENTANA: Pendiente por vencer
+                  PENDIENTE: Pendiente
+                  SIN_OBLIGACION: Sin obligación
+                  SIN_LIQUIDAR: Sin liquidar
+                  DEUDA_SIN_CUANTIFICAR: Deuda sin cuantificar
+                  INDETERMINADA: Indeterminada
+              placas: { type: integer }
+        deudaSinCuantificar:
+          type: object
+          required: [vigencias, placas]
+          properties:
+            vigencias: { type: integer, description: "Obligaciones NO_LIQUIDABLE (posible cobro coactivo, bloqueo o acuerdo de pago)." }
+            placas: { type: integer }
+        porDepartamento:
+          type: array
+          description: Por departamento de la obligación, ordenado por liquidadoPleno descendente.
+          items:
+            type: object
+            required: [codigo, nombre, placas, liquidadoPleno, liquidado, pagado, descuentoCapturado, pendiente]
+            properties:
+              codigo: { type: string }
+              nombre: { type: string }
+              placas: { type: integer }
+              liquidadoPleno: { type: number, nullable: true }
               liquidado: { type: number }
               pagado: { type: number }
-              pagadoInferido: { type: number }
+              descuentoCapturado: { type: number, nullable: true }
+              pendiente: { type: number }
+        riesgoInminente:
+          type: object
+          required: [placas, total, descuento]
+          properties:
+            placas: { type: integer, description: "Placas con recibo ABIERTO dentro de la ventana de su compañía." }
+            total: { type: number }
+            descuento: { type: number, nullable: true }
+        cobertura:
+          type: object
+          required: [cubiertas, activas, porcentaje]
+          description: "(Pagadas + exentas verificadas + sin deuda en la última ejecución exitosa) / activas; una placa nunca liquidada o solo con ejecuciones fallidas no está cubierta."
+          properties:
+            cubiertas: { type: integer }
+            activas: { type: integer }
+            porcentaje: { type: number, nullable: true }
+        ejecucion:
+          type: object
+          required: [presupuesto, comprometido, porcentaje, holgura]
+          properties:
+            presupuesto: { type: number, nullable: true }
+            comprometido: { type: number, description: "Pagado + pendiente de las compañías con presupuesto." }
+            porcentaje: { type: number, nullable: true }
+            holgura: { type: number, nullable: true, description: "presupuesto − comprometido; negativa = sobregiro." }
+        costoPromedio: { type: number, nullable: true, description: "Σ impuesto pleno / placas con dato (los null no entran en el denominador)." }
+        costoPromedioPorEnergia: { type: array, items: { $ref: "#/components/schemas/CostoPromedioGrupo" } }
+        costoPromedioPorAntiguedad: { type: array, items: { $ref: "#/components/schemas/CostoPromedioGrupo" } }
+
+    FechaCorteGerencial:
+      type: string
+      format: date-time
+      nullable: true
+      description: Instante de la última observación incluida en la respuesta; null si no hay observaciones.
+
+    CostoPromedioGrupo:
+      type: object
+      required: [grupo, placas, promedio]
+      properties:
+        grupo: { type: string, description: "Energía (COMBUSTION, HIBRIDO, ELECTRICO, OTRO) o rango de antigüedad (0-2, 3, 4, 5+); SIN_DATO si falta." }
+        placas: { type: integer, description: "Placas con impuesto pleno." }
+        promedio: { type: number, nullable: true }
 
     DescuentosGerenciales:
       type: object
-      required: [anio, ventanaDias, porDepartamento, recibosPorVencer]
+      required: [anio, fechaCorte, totalPlacas, ventanaDias, porDepartamento, recibosPorVencer]
       properties:
         anio: { type: integer }
-        ventanaDias: { type: integer }
+        fechaCorte: { $ref: "#/components/schemas/FechaCorteGerencial" }
+        totalPlacas: { type: integer }
+        ventanaDias: { type: integer, description: "Ventana de la compañía; en la vista global, la mayor de las compañías con recibos." }
         porDepartamento:
           type: array
           items:
@@ -3653,9 +3822,10 @@ components:
               montoPorVencer: { type: number }
         recibosPorVencer:
           type: array
+          description: Ordenados por `dias` ascendente.
           items:
             type: object
-            required: [empresa, placa, vigencia, departamento, fechaLimite, dias, total]
+            required: [empresa, placa, vigencia, departamento, fechaLimite, dias, total, descuentoInformado]
             properties:
               empresa: { $ref: "#/components/schemas/Referencia" }
               placa: { type: string }
@@ -3664,31 +3834,48 @@ components:
               fechaLimite: { type: string, format: date }
               dias: { type: integer }
               total: { type: number, nullable: true }
+              descuentoInformado: { type: number, nullable: true }
 
     ComposicionFlota:
       type: object
-      required: [atributosDisponibles, totalPlacas, porDepartamento, porServicio, porEnergia, porAntiguedad, avaluoPromedio]
+      required: [atributosDisponibles, fechaCorte, totalPlacas, porDepartamento, porServicio, porEnergia, porAntiguedad, porClase, matrizServicioEnergia, avaluoPromedio]
       properties:
         atributosDisponibles: { type: boolean, description: "false si la proyección del RUNT no está habilitada en el ambiente (G-12)." }
+        fechaCorte: { $ref: "#/components/schemas/FechaCorteGerencial" }
         totalPlacas: { type: integer }
         porDepartamento: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" } }
         porServicio: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" } }
         porEnergia: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" } }
-        porAntiguedad: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" } }
+        porAntiguedad: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" }, description: "Rangos 0-2, 3, 4 y 5+ (G-6)." }
+        porClase: { type: array, items: { $ref: "#/components/schemas/GrupoComposicion" }, description: "Clase del RUNT (C24)." }
+        matrizServicioEnergia:
+          type: array
+          items:
+            type: object
+            required: [servicio, energia, placas, avaluoPromedio, impuestoPromedio, total]
+            properties:
+              servicio: { type: string, description: "PARTICULAR, PUBLICO, OFICIAL, OTRO o SIN_DATO." }
+              energia: { type: string, description: "COMBUSTION, HIBRIDO, ELECTRICO, OTRO o SIN_DATO." }
+              placas: { type: integer }
+              avaluoPromedio: { type: number, nullable: true }
+              impuestoPromedio: { type: number, nullable: true, description: "Σ impuesto pleno / placas gravadas de la celda." }
+              total: { type: number, nullable: true }
         avaluoPromedio: { type: number, nullable: true }
 
     GrupoComposicion:
       type: object
-      required: [clave, etiqueta, placas, total]
+      required: [clave, etiqueta, placas, placasGravadas, total, promedioPorVehiculo]
       properties:
         clave: { type: string, description: "EXENTO_SIN_OBLIGACION agrupa sin_obligacion y NO_APLICA." }
         etiqueta: { type: string }
         placas: { type: integer }
-        total: { type: number, nullable: true }
+        placasGravadas: { type: integer, description: "Placas con impuesto pleno de ABIERTA o PAGADA." }
+        total: { type: number, nullable: true, description: "Σ impuesto pleno de ABIERTA y PAGADA; null si ninguna placa del grupo tiene dato." }
+        promedioPorVehiculo: { type: number, nullable: true, description: "total / placasGravadas." }
 
     ObligacionAuditoria:
       type: object
-      required: [id, empresa, placa, vigencia, departamento, estado, situacion, totalInicial, totalUltimo, descuentoInformado, valorPagado, fuentePago, fechaPago, reglaCierre, aperturaEn, cierreEn, aperturaItemId, cierreItemId]
+      required: [id, empresa, placa, vigencia, departamento, estado, situacion, impuestoPleno, totalInicial, totalUltimo, descuentoInformado, valorPagado, diferencia, tipoDiferencia, avaluo, servicio, energia, antiguedad, fuentePago, fechaPago, reglaCierre, aperturaEn, cierreEn, aperturaItemId, cierreItemId]
       properties:
         id: { type: string, format: uuid }
         empresa: { $ref: "#/components/schemas/Referencia" }
@@ -3697,10 +3884,24 @@ components:
         departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
         estado: { $ref: "#/components/schemas/EstadoObligacion" }
         situacion: { $ref: "#/components/schemas/SituacionObligacion" }
+        impuestoPleno: { type: number, nullable: true, description: "Impuesto pleno (`tax`) de la última observación con dato (G-1)." }
         totalInicial: { type: number, nullable: true }
         totalUltimo: { type: number, nullable: true }
         descuentoInformado: { type: number, nullable: true }
         valorPagado: { type: number, nullable: true }
+        diferencia: { type: number, nullable: true, description: "impuestoPleno − valorPagado cuando hay pago con ambos datos; null en otro caso." }
+        tipoDiferencia:
+          type: string
+          nullable: true
+          enum: [AHORRO, MORA]
+          description: AHORRO si la diferencia es positiva, MORA si es negativa, null si es 0 o no hay diferencia.
+          x-flit-etiquetas:
+            AHORRO: Ahorro
+            MORA: Mora
+        avaluo: { type: number, nullable: true }
+        servicio: { type: string, nullable: true, description: "PARTICULAR, PUBLICO, OFICIAL u OTRO." }
+        energia: { type: string, nullable: true, description: "COMBUSTION, HIBRIDO, ELECTRICO u OTRO." }
+        antiguedad: { type: string, nullable: true, enum: ["0-2", "3", "4", "5+"] }
         fuentePago: { $ref: "#/components/schemas/FuentePago" }
         fechaPago: { type: string, format: date, nullable: true }
         fechaPagoDesde: { type: string, format: date, nullable: true, description: "Inferido: inicio del intervalo (t0)." }
@@ -3715,8 +3916,10 @@ components:
 
     PaginaAuditoriaGerencial:
       type: object
-      required: [items, total, page, pageSize]
+      required: [items, total, page, pageSize, fechaCorte, totalPlacas]
       properties:
+        fechaCorte: { $ref: "#/components/schemas/FechaCorteGerencial" }
+        totalPlacas: { type: integer }
         items: { type: array, items: { $ref: "#/components/schemas/ObligacionAuditoria" } }
         total: { type: integer }
         page: { type: integer }
@@ -3786,40 +3989,59 @@ components:
               placa: { type: string, nullable: true }
               motivo:
                 type: string
-                enum: [PLACA_INEXISTENTE, VIGENCIA_SIN_OBLIGACION, FECHA_INVALIDA, MONTO_INVALIDO, FILA_INCOMPLETA]
+                enum: [PLACA_INEXISTENTE, VIGENCIA_SIN_OBLIGACION, FECHA_INVALIDA, MONTO_INVALIDO, FILA_INCOMPLETA, PAGO_DUPLICADO]
                 x-flit-etiquetas:
                   PLACA_INEXISTENTE: La placa no es de tu compañía.
                   VIGENCIA_SIN_OBLIGACION: La placa no tiene esa vigencia en el libro.
                   FECHA_INVALIDA: La fecha no es válida.
                   MONTO_INVALIDO: El monto no es válido.
                   FILA_INCOMPLETA: Faltan datos en la fila.
+                  PAGO_DUPLICADO: El pago ya está registrado (misma vigencia, referencia, fecha y monto).
         registradas: { type: integer, description: "0 en la vista previa." }
 
     ProyeccionAnual:
       type: object
-      required: [anio, rotulo, escenarios, vehiculosAcantilado]
+      required: [anio, rotulo, fechaCorte, totalPlacas, cierreActual, escenarios, porEnergia, vehiculosAcantiladoEco, ahorroBeneficios, placasSinDatoServicio]
       properties:
         anio: { type: integer }
         rotulo: { type: string, example: "Estimación, no es una liquidación" }
+        fechaCorte: { $ref: "#/components/schemas/FechaCorteGerencial" }
+        totalPlacas: { type: integer, description: "Placas activas del filtro (antes de las exclusiones)." }
+        cierreActual: { type: number, description: "Pagado + pendiente del año anterior a `anio` (el año en curso)." }
         escenarios:
           type: array
           items:
             type: object
-            required: [escenario, total, placas]
+            required: [escenario, nombre, ipc, total, placas, variacionVsCierre]
             properties:
-              escenario: { type: string, enum: [OPTIMISTA, BASE, CONSERVADOR] }
+              escenario: { type: string, enum: [OPTIMISTA, BASE, CONSERVADOR, SIMULADO] }
+              nombre: { type: string, example: "IPC 3 %" }
+              ipc: { type: number, description: "En puntos porcentuales." }
               total: { type: number }
-              placas: { type: integer }
-        vehiculosAcantilado:
+              placas: { type: integer, description: "Placas proyectadas + vehículos nuevos." }
+              variacionVsCierre: { type: number, nullable: true, description: "% frente a cierreActual; null si el cierre es 0." }
+        porEnergia:
           type: array
+          description: Del escenario SIMULADO si llega `ipc`; si no, del BASE.
           items:
             type: object
-            required: [placa, avaluoProyectado, rangoAnterior, rangoNuevo]
+            required: [energia, actual, proyectado]
+            properties:
+              energia: { type: string, description: "COMBUSTION, HIBRIDO, ELECTRICO, OTRO o SIN_DATO." }
+              actual: { type: number, description: "Σ impuesto pleno del año en curso." }
+              proyectado: { type: number }
+        vehiculosAcantiladoEco:
+          type: array
+          description: Vehículos híbridos o eléctricos con beneficio eco (11, 25, 05) que cumplen 5 años y lo pierden el año proyectado.
+          items:
+            type: object
+            required: [placa, energia, edad]
             properties:
               placa: { type: string }
-              avaluoProyectado: { type: number }
-              rangoAnterior: { type: string }
-              rangoNuevo: { type: string }
+              energia: { type: string }
+              edad: { type: integer }
+        ahorroBeneficios: { type: number, description: "Σ beneficio eco aplicado en el escenario de porEnergia." }
+        placasSinDatoServicio: { type: integer, description: "Placas proyectadas con servicio null (G-5: entran, marcadas)." }
 
     TarifaVigencia:
       type: object
@@ -3847,7 +4069,7 @@ components:
         tarifas: { type: array, items: { $ref: "#/components/schemas/TarifaVigencia" } }
         beneficios: { type: array, items: { $ref: "#/components/schemas/BeneficioVigencia" } }
         ipc: { type: object, required: [optimista, base, conservador], properties: { optimista: { type: number }, base: { type: number }, conservador: { type: number } } }
-        depreciacion: { type: number, description: "Depreciación anual del avalúo (fracción, p. ej. 0.08)." }
+        depreciacion: { type: number, description: "Depreciación anual del avalúo (fracción, p. ej. 0.08). Desde la 1.5.0 es informativa: la proyección usa 8,5 % hasta 3 años y 4,5 % después (supuesto del diseño)." }
 
     CatalogoTarifas:
       allOf:
