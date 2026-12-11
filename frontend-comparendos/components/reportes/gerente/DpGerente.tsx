@@ -50,7 +50,8 @@ export function DpGerente({ carga }: { carga: Carga<Datos> }) {
   const d = carga.datos;
   if (!d) return null;
   return (
-    <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
+    // Forma (Samuel): tipologías y edad en pareja con el mismo alto; «Ver como tabla» ya no las estira (es un modal).
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
       <PanelInicio
         titulo="Tipologías alegadas"
         subtitulo="De los derechos de petición radicados en el periodo: cuántos, por cuánto valor y cuántos salieron favorables."

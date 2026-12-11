@@ -102,7 +102,7 @@ describe("Inicio del gerente (Epic #14971, HU #14978)", () => {
     const ahora = new Date("2026-12-11T20:00:00Z"); // 3:00 p. m. en Colombia
     expect(textoActualizacion("2026-12-11T14:42:00Z", ahora)).toEqual({ texto: "Actualizado a las 9:42 a. m.", nota: null, viejo: false });
     expect(textoActualizacion("2026-12-09T14:42:00Z", ahora)).toEqual({ texto: "Actualizado el 9 de diciembre", nota: null, viejo: false });
-    expect(textoActualizacion("2026-11-28T14:42:00Z", ahora)).toEqual({ texto: "Datos al 28 de noviembre", nota: "Hace 13 días que no se actualizan.", viejo: true });
+    expect(textoActualizacion("2026-11-28T14:42:00Z", ahora)).toEqual({ texto: "Datos al 28 de noviembre", nota: "hace 13 días que no se actualizan", viejo: true });
     // A las 11 p. m. del 10 en Colombia ya es 11 en UTC: sigue siendo «el 10», no «hoy».
     expect(textoActualizacion("2026-12-11T04:00:00Z", ahora)?.texto).toBe("Actualizado el 10 de diciembre");
     expect(textoActualizacion(null, ahora)).toBeNull();

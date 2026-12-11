@@ -377,8 +377,8 @@ export function textoActualizacion(
   if (dias <= 0) return { texto: `Actualizado a las ${hora}`, nota: null, viejo: false };
   const cuando = new Intl.DateTimeFormat("es-CO", { timeZone: zona, day: "numeric", month: "long" }).format(fecha);
   if (dias <= 7) return { texto: `Actualizado el ${cuando}`, nota: null, viejo: false };
-  // La etiqueta no parte línea: corta; la explicación va al lado, como texto que sí parte.
-  return { texto: `Datos al ${cuando}`, nota: `Hace ${dias} días que no se actualizan.`, viejo: true };
+  // Se lee seguido en la franja: «Datos al 10 de noviembre · hace 31 días que no se actualizan».
+  return { texto: `Datos al ${cuando}`, nota: `hace ${dias} días que no se actualizan`, viejo: true };
 }
 
 /**

@@ -390,6 +390,16 @@ describe("Inicio de Comparendos", () => {
       expect(within(cal).queryByText(/\$/)).toBeNull();
     });
 
+    it("forma: calendario y placas en la misma fila; lo evitable debajo, a todo el ancho", async () => {
+      sesion = gestora(true);
+      conGerente();
+      render(<Inicio />);
+      const placas = await screen.findByTestId("placas-valor");
+      const cal = screen.getByTestId("calendario");
+      expect(placas.parentElement).toBe(cal.parentElement);
+      expect(screen.getByTestId("evitables").parentElement).not.toBe(cal.parentElement);
+    });
+
     it("AC4: vuelven las placas por valor y lo evitable, cada cifra abre la bandeja con el mismo número", async () => {
       sesion = gestora(true);
       conGerente();
