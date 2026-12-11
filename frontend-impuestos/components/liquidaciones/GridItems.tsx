@@ -12,6 +12,7 @@ import {
   TABLA_MOVIL_THEAD_CLS,
 } from "@flit/ui/table-styles";
 import { CABECERA_TABLA_CLS, CABECERA_TABLA_ESTILO, CELDA_TABLA_CLS, CONTENEDOR_TABLA_CLS, FILA_TABLA_CLS, FILA_TABLA_HOVER_CLS, FOCO_CLS } from "@/components/comun/estilos";
+import { CapaError } from "@/components/liquidaciones/CapaError";
 import { ChipEstado } from "@/components/liquidaciones/ChipEstado";
 import { Monto } from "@/components/liquidaciones/TablaVigencias";
 import { hrefConEmpresa } from "@/lib/empresaSeleccionada";
@@ -30,7 +31,7 @@ interface Props {
   onRelanzar: (item: Item) => void;
 }
 
-const COLUMNAS = ["Placa", "Propietario", "Documento", "Departamento", "Estado", "Total a pagar", "Acciones"] as const;
+const COLUMNAS = ["Placa", "Propietario", "Documento", "Departamento", "Estado", "Capa · Error", "Total a pagar", "Acciones"] as const;
 const CELDA_CLS = `${CELDA_TABLA_CLS} ${TABLA_MOVIL_CELL_CLS}`;
 
 /**
@@ -43,7 +44,7 @@ export function GridItems({ liquidacionId, items, empresa, puedeRelanzar, estado
   const router = useRouter();
   return (
     <div className={CONTENEDOR_TABLA_CLS}>
-      <table aria-label="Placas del lote" className={`w-full min-w-[900px] border-collapse text-sm ${TABLA_MOVIL_TABLE_CLS}`}>
+      <table aria-label="Placas del lote" className={`w-full min-w-[1080px] border-collapse text-sm ${TABLA_MOVIL_TABLE_CLS}`}>
         <thead className={TABLA_MOVIL_THEAD_CLS}>
           <tr>
             {COLUMNAS.map((t) => (
@@ -76,6 +77,11 @@ export function GridItems({ liquidacionId, items, empresa, puedeRelanzar, estado
                 </td>
                 <td data-label="Estado" className={CELDA_CLS}>
                   <ChipEstado chip={chipItem(it)} />
+                </td>
+                <td data-label="Capa · Error" className={CELDA_CLS}>
+                  <CapaError
+                    fuente={{ estado: it.estado, capa: it.capaFallo, errorCodigo: it.errorCodigo, campoFaltante: it.campoFaltante, departamento: it.departamento }}
+                  />
                 </td>
                 <td data-label="Total a pagar" className={`${CELDA_CLS} text-right`}>
                   <Monto valor={it.totalAPagar} />
