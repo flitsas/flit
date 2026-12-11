@@ -89,7 +89,16 @@ function useManualImages(
     };
   }, [id, disponibles, cargar, revocar]);
 
-  return { estados, reintentar: (kind: ManualImageKind) => void cargar(kind) };
+  // HU #14952 — el archivo llegó pero el navegador no lo puede pintar (no es una imagen): mismo aviso que un fallo de carga.
+  const fallar = useCallback(
+    (kind: ManualImageKind) => {
+      revocar(kind);
+      setEstados((s) => ({ ...s, [kind]: { status: 'error' } }));
+    },
+    [revocar],
+  );
+
+  return { estados, reintentar: (kind: ManualImageKind) => void cargar(kind), fallar };
 }
 
 function inicial(images: { kind: ManualImageKind; available: boolean }[]): Estados {
@@ -118,7 +127,7 @@ export function ManualImageGallery({
   /** Avisa si el visor está abierto, para que el modal padre no se cierre con el mismo Escape. */
   onViewerChange?: (open: boolean) => void;
 }) {
-  const { estados, reintentar } = useManualImages(client, id, images);
+  const { estados, reintentar, fallar } = useManualImages(client, id, images);
   const [ampliada, setAmpliada] = useState<ManualImageKind | null>(null);
 
   useEffect(() => {
@@ -147,7 +156,7 @@ export function ManualImageGallery({
                     className="group relative h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-flit-brand"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element -- URL de blob de una imagen protegida */}
-                    <img src={estado.url} alt={alt} className="h-full w-full object-contain" />
+                    <img src={estado.url} alt={alt} onError={() => fallar(kind)} className="h-full w-full object-contain" />
                     <span className="absolute bottom-2 right-2 inline-flex h-7 w-7 items-center justify-center rounded-full border border-border bg-card text-foreground transition group-hover:text-flit-brand">
                       <Icono nombre="buscar" className="h-3.5 w-3.5" />
                     </span>
