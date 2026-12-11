@@ -679,7 +679,9 @@ paths:
       tags: [Reportes]
       operationId: exportarReportePdf
       summary: Exportar el reporte a PDF (hasta 1000 filas)
-      description: Igual que /excel con tope 1000.
+      description: >
+        Igual que /excel con tope 1000. En los reportes flota-* (E14) más de 1000 filas responde 422 PDF_TOPE con el literal
+        «El PDF admite hasta 1.000 filas. Usa Excel.».
       parameters:
         - $ref: "#/components/parameters/Desde"
         - $ref: "#/components/parameters/Hasta"
@@ -699,7 +701,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Prohibido" }
         "422":
-          description: TOPE_EXPORTACION (tope 1000).
+          description: TOPE_EXPORTACION (tope 1000) o PDF_TOPE en los reportes flota-*.
           content: { application/json: { schema: { $ref: "#/components/schemas/ErrorRegla" } } }
 
   /api/v1/impuestos/catalogos/reportes:
