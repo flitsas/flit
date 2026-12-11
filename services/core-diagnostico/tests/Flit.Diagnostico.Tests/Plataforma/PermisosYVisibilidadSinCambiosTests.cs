@@ -44,11 +44,15 @@ public sealed class PermisosYVisibilidadSinCambiosTests
     private static readonly string[] PermisosDeCompania =
     [
         "* /api/v1/diagnostico/{*path:nonfile} => -",
+        // HU #14959 (D8): contactos del impuesto por compañía, mismos permisos que la configuración.
+        "DELETE /api/v1/diagnostico/configuracion/contactos-impuesto/{contactoId:guid} => diagnostico.configuracion.editar",
         "DELETE /api/v1/diagnostico/diagnosticos/{id:guid} => diagnostico.diagnosticos.crear",
         "DELETE /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/saneamiento => diagnostico.saneamiento.solicitar",
         // HU #14587 (ADR-0089, contrato-api §3.1): las cinco rutas de Usuarios exigen diagnostico.usuarios.gestionar.
         "DELETE /api/v1/diagnostico/usuarios/{usuario:guid}/suspension => diagnostico.usuarios.gestionar",
         "GET /api/v1/diagnostico/configuracion => diagnostico.configuracion.ver",
+        "GET /api/v1/diagnostico/configuracion/contactos-impuesto => diagnostico.configuracion.ver",
+        "GET /api/v1/diagnostico/configuracion/contactos-impuesto/cobertura => diagnostico.configuracion.ver",
         "GET /api/v1/diagnostico/diagnosticos => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/avance => diagnostico.diagnosticos.ver",
         "GET /api/v1/diagnostico/diagnosticos/{id:guid}/evidencias/{eid:guid} => diagnostico.reportes.descargar",
@@ -86,6 +90,7 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "GET /api/v1/diagnostico/tipos-tramite => diagnostico.diagnosticos.crear",
         "GET /api/v1/diagnostico/usuarios/ => diagnostico.usuarios.gestionar",
         "GET /api/v1/diagnostico/vehiculos => diagnostico.diagnosticos.ver",
+        "POST /api/v1/diagnostico/configuracion/contactos-impuesto => diagnostico.configuracion.editar",
         "POST /api/v1/diagnostico/consultas/{cid:guid}/reprocesar => diagnostico.consultas.reprocesar",
         "POST /api/v1/diagnostico/diagnosticos => diagnostico.diagnosticos.crear",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/carga => diagnostico.diagnosticos.crear",
@@ -108,6 +113,7 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "POST /api/v1/diagnostico/usuarios/{usuario:guid}/suspension => diagnostico.usuarios.gestionar",
         "POST /api/v1/diagnostico/vehiculos/deuda/excel => diagnostico.reportes.descargar",
         "PUT /api/v1/diagnostico/configuracion => diagnostico.configuracion.editar",
+        "PUT /api/v1/diagnostico/configuracion/contactos-impuesto/{contactoId:guid} => diagnostico.configuracion.editar",
         "PUT /api/v1/diagnostico/diagnosticos/{id:guid} => diagnostico.diagnosticos.crear",
         "PUT /api/v1/diagnostico/diagnosticos/{id:guid}/vehiculos/{vid:guid}/saneamiento => diagnostico.saneamiento.solicitar",
         "PUT /api/v1/diagnostico/preferencias/excel-columnas => diagnostico.reportes.descargar",
