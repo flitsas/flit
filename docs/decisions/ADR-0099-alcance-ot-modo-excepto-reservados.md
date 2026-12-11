@@ -29,3 +29,38 @@
 
 ## Cumplimiento
 Solo reduce visibilidad; sin PII nueva (el nombre visible de quien reserva se muestra únicamente a Admin OT/Super Admin del mismo OT). Sin dependencias nuevas.
+
+## Cumplimiento de convenciones de datos
+**Excepción registrada — `admin.ot_invitation_client_scopes`** (DDL 216): la tabla NO lleva `tenant_id`, RLS, `row_version`, trigger de auditoría ni borrado lógico (`deleted_at`); su PK es `invitation_id`.
+
+Justificación:
+- Precedente directo: `admin.ot_invitation_client_scope_clients` (DDL 198) y `admin.ot_user_client_scopes` / `ot_user_client_scope_clients` (DDL 197) ya operan sin RLS, con la misma razón (la app conecta como owner y el aislamiento lo da el filtro por OT en el repositorio; la RLS sería nominal).
+- Es una tabla cabecera 1:1 de la invitación (`invitation_id` es PK y FK a `security.user_invitations`): el tenant se hereda de la invitación y repetirlo duplicaría el dato.
+- Ciclo de vida atado a la invitación: `ON DELETE CASCADE`; no hay historia propia que conservar (por eso sin soft delete ni `row_version`: solo se inserta y se borra en cascada o se consume al aceptar).
+- Sin trigger `trg_audit_log`: la función lee `NEW.id` y la tabla no tiene columna `id`. El cambio efectivo queda auditado en `security.user_permission_audit` (`CLIENT_SCOPE_CHANGED`) al materializarse el alcance del usuario.
+- Sin PII (solo identificadores y el modo).
+
+Esta excepción requiere la aprobación del Líder Técnico humano junto con el ADR; mientras tanto el estado sigue en Propuesto.
+
+## Rollback (hallazgo de seguridad)
+**No revertir el binario del backend mientras existan filas `excepto_reservados`**: un backend anterior a esta épica no conoce el modo y lo leería como «sin restricción» (fail-open), mostrando todos los clientes del OT. El `Down` de la migración 216 se niega a ejecutarse si existen esas filas (usuarios o cabeceras de invitación).
+
+Orden obligatorio antes de revertir:
+1. Verificar:
+```sql
+SELECT count(*) FILTER (WHERE mode = 'excepto_reservados') AS usuarios_excepto,
+       (SELECT count(*) FROM admin.ot_invitation_client_scopes) AS cabeceras_invitacion
+FROM admin.ot_user_client_scopes;
+```
+2. Convertir a `todos` (o a `especificos` con lista si el OT lo exige; `todos` es lo más amplio, así que revisar con el Admin OT antes) y limpiar las cabeceras:
+```sql
+BEGIN;
+UPDATE admin.ot_user_client_scopes
+   SET mode = 'todos', updated_at = now()
+ WHERE mode = 'excepto_reservados';
+DELETE FROM admin.ot_invitation_client_scopes;
+COMMIT;
+```
+3. Repetir la verificación del paso 1 (ambos conteos en 0) y solo entonces revertir el binario y/o ejecutar el `Down`.
+
+Desplegar el backend completo (A1–A4) antes de exponer el modo en la UI sigue siendo la mitigación principal.
