@@ -360,6 +360,10 @@ export function ConditionEditor({
               className={`${FIELD_CLS} mb-2 w-full`}
             />
           )}
+          {/* HU #14969 — alcance sin clientes: el catálogo llega vacío y la tabla no se bloquea. */}
+          {field.id === "empresa" && field.options.length === 0 && (
+            <p className="px-1.5 py-1 text-xs text-muted-foreground">Sin empresas en tu alcance</p>
+          )}
           <div className="max-h-48 overflow-y-auto">
             {grupos.map((bloque, i) => (
               <div key={bloque.titulo ?? `sin-grupo-${i}`}>
