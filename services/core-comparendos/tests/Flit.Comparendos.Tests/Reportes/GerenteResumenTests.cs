@@ -56,6 +56,10 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
         await Poner([39], u => u.SetProperty(c => c.FechaPrescripcion, new DateOnly(2026, 11, 20)));
         await Poner([40, 41, 42, 43, 44], u => u.SetProperty(c => c.OrganismoTransitoId, (Guid?)null));
         await Poner([45], u => u.SetProperty(c => c.Pagado, true));
+        // El catálogo trae los nombres en MAYÚSCULAS (como el real): el del organismo de estos comparendos se deja así.
+        var organismoId = await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == ids["T0"]).Select(c => c.OrganismoTransitoId!.Value).SingleAsync(ct));
+        await api.EnDbAsync(db => db.OrganismosTransito.Where(o => o.Id == organismoId)
+            .ExecuteUpdateAsync(u => u.SetProperty(o => o.Nombre, "SECRETARÍA DISTRITAL DE MOVILIDAD DE BOGOTÁ"), ct));
         await Poner([46], u => u.SetProperty(c => c.Activo, false).SetProperty(c => c.InactivadoEn, DateTimeOffset.UtcNow)
             .SetProperty(c => c.MotivoInactivacion, Flit.Comparendos.Domain.Modelo.MotivoInactivacion.InactivadoOperador));
         return (empresa, api.Cliente(new UsuarioDePrueba(empresa, Operador)), ids);
@@ -108,6 +112,10 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
 
         var autoridad = porTipo["autoridadPrincipal"];
         autoridad.GetProperty("unidad").GetString().Should().Be("porcentaje");
+        autoridad.GetProperty("titulo").GetString().Should().Be("de la deuda está ante Secretaría Distrital de Movilidad de Bogotá",
+            "el catálogo lo trae en MAYÚSCULAS y el texto va en nombre propio (S3)");
+        var organismo = autoridad.GetProperty("enlace").GetProperty("query").GetProperty("organismos").GetString();
+        Guid.TryParse(organismo, out _).Should().BeTrue("el enlace sigue con el id, no con el nombre");
         autoridad.GetProperty("cifra").GetDecimal().Should().BeInRange(80, 99, "0–100, sin los cinco sin organismo");
 
         var tendencia = porTipo["tendencia"];
