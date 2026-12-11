@@ -18,7 +18,7 @@ public static class FlotaEndpoints
 
     public static RouteGroupBuilder Map(RouteGroupBuilder api, RouteGroupBuilder liquidaciones)
     {
-        liquidaciones.MapGet("/placas", PlacasAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("ListarPlacasFlota");
+        ListadoPlacas.Map(liquidaciones);
         EjecucionesPlaca.Map(liquidaciones);
         liquidaciones.MapPost("/reprocesos", ReprocesarAsync).RequirePermiso(Permisos.LiquidacionesCrear).CuerpoAcotado().WithName("ReprocesarPlacas");
         liquidaciones.MapPost("/placas/{placa}/liquidar", LiquidarAhoraAsync).RequirePermiso(Permisos.LiquidacionesCrear).WithName("LiquidarPlacaAhora");
@@ -27,48 +27,6 @@ public static class FlotaEndpoints
         api.MapGet("/gerencial/resumen", ResumenAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("GerencialResumen");
         api.MapGet("/gerencial/vigencias", VigenciasAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("GerencialVigencias");
         return liquidaciones;
-    }
-
-    private static async Task<IResult> PlacasAsync(
-        HttpContext http, string? origen, int? page, int? pageSize, UsuarioActual usuario, ServicioConfiguracion configuracion,
-        AmbitoDeLaEmpresa ambito, AlmacenCredenciales almacen, AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
-    {
-        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeLecturaAsync(http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
-        var pagina = page is > 0 ? page.Value : 1;
-        var tamano = pageSize is > 0 and <= 100 ? pageSize.Value : 20;
-        await using var db = almacen.ContextoDe(empresa);
-        var q = db.Set<PlacaCompania>().AsNoTracking();
-        if (string.Equals(origen, "express", StringComparison.OrdinalIgnoreCase))
-            q = q.Where(p => db.Set<LiquidacionItem>().Any(i => i.PlacaCompaniaId == p.Id
-                && db.Set<Liquidacion>().Any(l => l.Id == i.LiquidacionId && l.Tipo == TipoLiquidacion.Individual)));
-        var total = await q.CountAsync(ct).ConfigureAwait(false);
-        var filas = await q.OrderBy(p => p.Placa).Skip((pagina - 1) * tamano).Take(tamano).ToListAsync(ct).ConfigureAwait(false);
-        var ids = filas.Select(p => p.Id).ToList();
-        var candidatas = await db.Set<LiquidacionItem>().AsNoTracking()
-            .Where(i => i.PlacaCompaniaId != null && ids.Contains(i.PlacaCompaniaId.Value))
-            .ToListAsync(ct).ConfigureAwait(false);
-        var porPlaca = candidatas.GroupBy(i => i.PlacaCompaniaId!.Value)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(i => i.ActualizadoEn).First());
-        return Results.Ok(new
-        {
-            items = filas.Select(p =>
-            {
-                porPlaca.TryGetValue(p.Id, out var ultima);
-                return new
-                {
-                    p.Id,
-                    p.Placa,
-                    estado = ultima is null ? null : CodigosDeEnum.Codigo(ultima.Estado),
-                    capa = ultima?.CapaFallo is { } c ? CodigosDeEnum.Codigo(c) : null,
-                    errorCodigo = ultima?.ErrorCodigo,
-                    ejecucionId = ultima?.Id,
-                    liquidacionId = ultima?.LiquidacionId,
-                };
-            }),
-            total,
-            page = pagina,
-            pageSize = tamano,
-        });
     }
 
     /// <summary>Tope de placas por petición de reproceso (B5).</summary>

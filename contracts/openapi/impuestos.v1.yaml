@@ -1247,8 +1247,9 @@ paths:
       description: >
         Permiso impuestos.liquidaciones.ver (C1). Consulta en SQL sobre la última ejecución de cada placa de la compañía.
         `origen=express` deja las placas con al menos una ejecución EXPRESS o LIQUIDAR_AHORA (POR PLACA). `desde` y
-        `hasta` filtran por la fecha de la última ejecución (America/Bogota). pageSize mayor que 100 responde 400
-        PAGINACION_INVALIDA. Sin datos del propietario.
+        `hasta` filtran por la fecha de la última ejecución (America/Bogota); sin ninguno de los dos no se filtra por fecha.
+        pageSize mayor que 100 responde 400 PAGINACION_INVALIDA; un filtro inválido, 400 FILTRO_INVALIDO. Sin datos del
+        propietario.
       parameters:
         - name: origen
           in: query
@@ -3307,6 +3308,11 @@ components:
       type: object
       required: [numero, itemId, liquidacion, disparo, iniciadoEn, terminadoEn, estado, marca, resultado, capa, errorCodigo, errorClase, mensajeAmigable, departamento, total, vigencias, recibos, ultimoPago, contacto, tieneRunt, iniciadoPor, senales]
       properties:
+        ejecucionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Id estable de la ejecución (fila del intento): sirve de enlace desde reportes y del drill-down. Null solo en ítems anteriores a 1.4.0 sin intento registrado."
         numero: { type: integer, description: "Número de intento del ítem." }
         itemId: { type: string, format: uuid }
         liquidacion:
@@ -3409,6 +3415,11 @@ components:
         departamento: { type: object, allOf: [{ $ref: "#/components/schemas/Departamento" }], nullable: true }
         liquidacionId: { type: string, format: uuid, nullable: true }
         itemId: { type: string, format: uuid, nullable: true }
+        ejecucionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: "Id estable de la última ejecución (intento abierto); el mismo `ejecucionId` de PaginaEjecucionesPlaca.items. Null solo en ítems anteriores a 1.4.0 sin intento registrado."
         senalesActivas: { type: boolean }
 
     PaginaPlacasFlota:

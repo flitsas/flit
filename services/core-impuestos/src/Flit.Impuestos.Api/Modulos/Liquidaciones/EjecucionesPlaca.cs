@@ -54,45 +54,22 @@ public static class EjecucionesPlaca
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(proteccion);
-        var items = await db.Set<LiquidacionItem>().AsNoTracking().Where(i => i.Placa == placa).ToListAsync(ct).ConfigureAwait(false);
-        if (items.Count == 0)
+        var (vistas, ventana) = await VistasAsync(db, [placa], ct).ConfigureAwait(false);
+        if (vistas.Count == 0)
             throw new ReglaException(PlacaNoEncontrada, LiteralPlacaNoEncontrada, StatusCodes.Status404NotFound);
-        var ids = items.Select(i => i.Id).ToList();
-        var porItem = items.ToDictionary(i => i.Id);
-        var lotes = await db.Set<Liquidacion>().AsNoTracking().Where(l => items.Select(i => i.LiquidacionId).Contains(l.Id))
-            .ToDictionaryAsync(l => l.Id, ct).ConfigureAwait(false);
-        var intentos = await db.Set<LiquidacionItemIntento>().AsNoTracking().Where(t => ids.Contains(t.ItemId)).ToListAsync(ct).ConfigureAwait(false);
-        // Ítems sin fila de intento (anteriores a M2 sin backfill): su intento en curso sale del propio ítem.
-        foreach (var sinFila in items.Where(i => !intentos.Any(t => t.ItemId == i.Id && t.Numero == i.NumeroIntento)))
-        {
-            var lote = lotes[sinFila.LiquidacionId];
-            intentos.Add(LiquidacionItemIntento.Abrir(sinFila, RelanzamientoItem.DisparoDe(lote), sinFila.CreadoEn ?? lote.CreadaEn, lote.CreadaPorNombre));
-        }
-
-        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => ids.Contains(p.ItemId)).ToListAsync(ct).ConfigureAwait(false);
-        var recibos = await db.Set<Recibo>().AsNoTracking().Where(r => ids.Contains(r.ItemId)).ToListAsync(ct).ConfigureAwait(false);
-        var ventana = await db.Set<ConfiguracionEmpresa>().AsNoTracking().Select(c => (int?)c.VentanaReciboPorVencerDias)
-            .FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? ConfiguracionEmpresa.VentanaPorDefecto;
-
-        var vistas = intentos.Select(t => Vista(t, porItem[t.ItemId], lotes[porItem[t.ItemId].LiquidacionId], periodos, recibos))
-            .OrderBy(v => v.IniciadoEn).ThenBy(v => v.Numero).ToList();
         var hoy = ServicioHistorialPlaca.FechaColombia(ahora);
         var senales = SenalesPlaca.Evaluar([.. vistas.Select(v => ParaSenales(v, proteccion))], hoy, ventana);
-
-        var ultimaExitosa = vistas.Select((v, i) => (v, i)).LastOrDefault(x => x.v.Estado == EstadoItem.Exitoso);
-        var senalesUltima = ultimaExitosa.v is null ? null : senales[ultimaExitosa.i];
-        var ultima = vistas.Count == 0 ? null : vistas[^1];
+        var resumenSenales = Resumir(vistas, senales);
+        var ultima = vistas[^1];
         var resumen = new
         {
-            departamento = Departamento(ultima?.Item),
-            ultimaEjecucion = ultima?.IniciadoEn,
-            vigenciasVencidas = senalesUltima?.PorVigencia.Values.Count(s => s.Any(x => x.Tipo == TipoSenalVigencia.Vencida)) ?? 0,
-            recibosPorVencer = senalesUltima is null ? [] : senalesUltima.PorVigencia
-                .SelectMany(kv => kv.Value.Where(x => x.Tipo == TipoSenalVigencia.ReciboPorVencer).Select(x => new { periodo = kv.Key, dias = x.Dias ?? 0 }))
-                .OrderBy(x => x.dias).ToList(),
-            deudaSinCuantificar = senalesUltima?.PorVigencia.Values.Any(s => s.Any(x => x.Tipo == TipoSenalVigencia.CoactivoOEmbargo)) ?? false,
-            cambioPropietario = senales.Count > 0 && senales[^1].CambioPropietario,
-            puedeVerificarPago = ultima is not null && ultima.Estado == EstadoItem.Exitoso
+            departamento = Departamento(ultima.Item),
+            ultimaEjecucion = ultima.IniciadoEn,
+            vigenciasVencidas = resumenSenales.VigenciasVencidas,
+            recibosPorVencer = resumenSenales.RecibosPorVencer.Select(x => new { periodo = x.Periodo, dias = x.Dias }).ToList(),
+            deudaSinCuantificar = resumenSenales.DeudaSinCuantificar,
+            cambioPropietario = resumenSenales.CambioPropietario,
+            puedeVerificarPago = ultima.Estado == EstadoItem.Exitoso
                 && string.Equals(ultima.ResultadoStatus, "con_deuda", StringComparison.Ordinal),
         };
 
@@ -108,14 +85,83 @@ public static class EjecucionesPlaca
         };
     }
 
+    /// <summary>
+    /// Placas de <paramref name="placas"/> con alguna señal activa en el resumen de su detalle (C1 <c>senalesActivas</c>, B11):
+    /// vigencias vencidas, recibos por vencer, deuda sin cuantificar o cambio de propietario.
+    /// </summary>
+    internal static async Task<HashSet<string>> PlacasConSenalesAsync(
+        ImpuestosDb db, IProteccionImpuestos proteccion, IReadOnlyCollection<string> placas, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var activas = new HashSet<string>(StringComparer.Ordinal);
+        if (placas.Count == 0)
+            return activas;
+        var (vistas, ventana) = await VistasAsync(db, placas, ct).ConfigureAwait(false);
+        var hoy = ServicioHistorialPlaca.FechaColombia(ahora);
+        foreach (var grupo in vistas.GroupBy(v => v.Item.Placa, StringComparer.Ordinal))
+        {
+            var deLaPlaca = grupo.ToList();
+            var senales = SenalesPlaca.Evaluar([.. deLaPlaca.Select(v => ParaSenales(v, proteccion))], hoy, ventana);
+            var r = Resumir(deLaPlaca, senales);
+            if (r.VigenciasVencidas > 0 || r.RecibosPorVencer.Count > 0 || r.DeudaSinCuantificar || r.CambioPropietario)
+                activas.Add(grupo.Key);
+        }
+
+        return activas;
+    }
+
+    private sealed record ResumenSenales(int VigenciasVencidas, List<(int Periodo, int Dias)> RecibosPorVencer, bool DeudaSinCuantificar, bool CambioPropietario);
+
+    /// <summary>Señales de la cabecera del detalle: las de la última ejecución exitosa y el cambio de propietario de la última.</summary>
+    private static ResumenSenales Resumir(List<VistaEjecucion> vistas, IReadOnlyList<SenalesEjecucion> senales)
+    {
+        var ultimaExitosa = vistas.Select((v, i) => (v, i)).LastOrDefault(x => x.v.Estado == EstadoItem.Exitoso);
+        var s = ultimaExitosa.v is null ? null : senales[ultimaExitosa.i];
+        return new ResumenSenales(
+            s?.PorVigencia.Values.Count(x => x.Any(y => y.Tipo == TipoSenalVigencia.Vencida)) ?? 0,
+            s is null ? [] : [.. s.PorVigencia
+                .SelectMany(kv => kv.Value.Where(x => x.Tipo == TipoSenalVigencia.ReciboPorVencer).Select(x => (kv.Key, x.Dias ?? 0)))
+                .OrderBy(x => x.Item2)],
+            s?.PorVigencia.Values.Any(x => x.Any(y => y.Tipo == TipoSenalVigencia.CoactivoOEmbargo)) ?? false,
+            senales.Count > 0 && senales[^1].CambioPropietario);
+    }
+
+    /// <summary>Todas las ejecuciones de las placas, en orden cronológico (inicio, número), y la ventana de la compañía.</summary>
+    private static async Task<(List<VistaEjecucion> Vistas, int Ventana)> VistasAsync(ImpuestosDb db, IReadOnlyCollection<string> placas, CancellationToken ct)
+    {
+        var items = await db.Set<LiquidacionItem>().AsNoTracking().Where(i => placas.Contains(i.Placa)).ToListAsync(ct).ConfigureAwait(false);
+        var ventana = await db.Set<ConfiguracionEmpresa>().AsNoTracking().Select(c => (int?)c.VentanaReciboPorVencerDias)
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? ConfiguracionEmpresa.VentanaPorDefecto;
+        if (items.Count == 0)
+            return ([], ventana);
+        var ids = items.Select(i => i.Id).ToList();
+        var porItem = items.ToDictionary(i => i.Id);
+        var loteIds = items.Select(i => i.LiquidacionId).Distinct().ToList();
+        var lotes = await db.Set<Liquidacion>().AsNoTracking().Where(l => loteIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, ct).ConfigureAwait(false);
+        var intentos = await db.Set<LiquidacionItemIntento>().AsNoTracking().Where(t => ids.Contains(t.ItemId)).ToListAsync(ct).ConfigureAwait(false);
+        var reales = intentos.Select(t => t.Id).ToHashSet();
+        // Ítems sin fila de intento (anteriores a M2 sin backfill): su intento en curso sale del propio ítem, sin id de ejecución.
+        foreach (var sinFila in items.Where(i => !intentos.Any(t => t.ItemId == i.Id && t.Numero == i.NumeroIntento)))
+        {
+            var lote = lotes[sinFila.LiquidacionId];
+            intentos.Add(LiquidacionItemIntento.Abrir(sinFila, RelanzamientoItem.DisparoDe(lote), sinFila.CreadoEn ?? lote.CreadaEn, lote.CreadaPorNombre));
+        }
+
+        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => ids.Contains(p.ItemId)).ToListAsync(ct).ConfigureAwait(false);
+        var recibos = await db.Set<Recibo>().AsNoTracking().Where(r => ids.Contains(r.ItemId)).ToListAsync(ct).ConfigureAwait(false);
+        var vistas = intentos.Select(t => Vista(t, porItem[t.ItemId], lotes[porItem[t.ItemId].LiquidacionId], periodos, recibos, reales.Contains(t.Id)))
+            .OrderBy(v => v.IniciadoEn).ThenBy(v => v.Numero).ToList();
+        return (vistas, ventana);
+    }
+
     /// <summary>Una ejecución con los datos vivos del ítem si está abierta, o con su foto si está cerrada.</summary>
     private sealed record VistaEjecucion(
         LiquidacionItemIntento Intento, LiquidacionItem Item, Liquidacion Lote, int Numero, DateTimeOffset IniciadoEn, DateTimeOffset? TerminadoEn,
         EstadoItem Estado, string? ResultadoStatus, CapaFallo? Capa, string? ErrorCodigo, ClaseError? ErrorClase, string? ErrorMensaje,
         decimal? Total, bool Parcial, byte[]? Propietario, string? OrigenDireccion, string? OrigenCorreo, string? OrigenTelefono, Guid? ConsultaRunt,
-        List<LiquidacionPeriodo> Periodos, List<Recibo> Recibos);
+        List<LiquidacionPeriodo> Periodos, List<Recibo> Recibos, bool Registrada);
 
-    private static VistaEjecucion Vista(LiquidacionItemIntento t, LiquidacionItem i, Liquidacion lote, List<LiquidacionPeriodo> periodos, List<Recibo> recibos)
+    private static VistaEjecucion Vista(
+        LiquidacionItemIntento t, LiquidacionItem i, Liquidacion lote, List<LiquidacionPeriodo> periodos, List<Recibo> recibos, bool registrada)
     {
         var vivo = t.Abierto || t.Numero == i.NumeroIntento;
         var terminado = t.TerminadoEn ?? (vivo && EstadosItem.EsFinal(i.Estado) ? i.ActualizadoEn : null);
@@ -135,7 +181,8 @@ public static class EjecucionesPlaca
             vivo ? i.OrigenTelefono : t.OrigenTelefono,
             vivo ? i.ConsultaRuntId : t.ConsultaRuntId,
             [.. periodos.Where(p => p.ItemId == i.Id && p.IntentoNumero == t.Numero).OrderBy(p => p.Periodo, StringComparer.Ordinal)],
-            [.. recibos.Where(r => r.ItemId == i.Id && r.IntentoNumero == t.Numero).OrderBy(r => r.Id)]);
+            [.. recibos.Where(r => r.ItemId == i.Id && r.IntentoNumero == t.Numero).OrderBy(r => r.Id)],
+            registrada);
     }
 
     private static EjecucionParaSenales ParaSenales(VistaEjecucion v, IProteccionImpuestos proteccion) => new(
@@ -148,6 +195,7 @@ public static class EjecucionesPlaca
 
     private static object Ejecucion(VistaEjecucion v, SenalesEjecucion s) => new
     {
+        ejecucionId = v.Registrada ? v.Intento.Id : (Guid?)null,
         numero = v.Numero,
         itemId = v.Item.Id,
         liquidacion = new { id = v.Lote.Id, tipo = CodigosDeEnum.Codigo(v.Lote.Tipo), nombreArchivo = v.Lote.NombreArchivo },
