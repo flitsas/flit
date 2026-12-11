@@ -38,7 +38,7 @@ public sealed class ContactosGrpcTests
         var soloDiagnostico = Guid.NewGuid();
         await ContactosDepartamentoTests.SembrarContactoAsync(api, soloDiagnostico, "General", [], aplicaTodos: true, correo: "g@empresa.test", telefono: "6011234567", ct: ct);
 
-        var r = await Servicio(api).ResolverContactoLiquidacion(new ResolverContactoLiquidacionRequest { DepartamentoCodigo = "25" }, new ContextoFalso(soloDiagnostico, ct));
+        var r = (await Servicio(api).ResolverContactoLiquidacion(new ResolverContactoLiquidacionRequest { DepartamentoCodigo = "25" }, new ContextoFalso(soloDiagnostico, ct))).Contacto;
 
         r.Encontrado.Should().BeTrue();
         r.Nombre.Should().Be("General");
@@ -57,7 +57,7 @@ public sealed class ContactosGrpcTests
         var companiaB = Guid.NewGuid();
         await ContactosDepartamentoTests.SembrarContactoAsync(api, companiaB, "General B", [], aplicaTodos: true, correo: "b@empresa.test", ct: ct);
 
-        var r = await Servicio(api).ResolverContactoLiquidacion(new ResolverContactoLiquidacionRequest { DepartamentoCodigo = "25" }, new ContextoFalso(Guid.NewGuid(), ct));
+        var r = (await Servicio(api).ResolverContactoLiquidacion(new ResolverContactoLiquidacionRequest { DepartamentoCodigo = "25" }, new ContextoFalso(Guid.NewGuid(), ct))).Contacto;
 
         r.Encontrado.Should().BeFalse();
         r.Nombre.Should().BeEmpty();
@@ -76,9 +76,9 @@ public sealed class ContactosGrpcTests
         var soloDiagnostico = Guid.NewGuid();
         var servicio = Servicio(api);
 
-        var guardado = await servicio.GuardarContactoLiquidacion(
+        var guardado = (await servicio.GuardarContactoLiquidacion(
             new GuardarContactoLiquidacionRequest { Nombre = "Costa", Departamentos = { "05" }, Correo = "costa@empresa.test", Actor = "Ana Diagnóstico" },
-            new ContextoFalso(soloDiagnostico, ct));
+            new ContextoFalso(soloDiagnostico, ct))).Contacto;
 
         Guid.Parse(guardado.Id).Should().NotBeEmpty();
         guardado.Nombre.Should().Be("Costa");
@@ -94,9 +94,9 @@ public sealed class ContactosGrpcTests
         cobertura.Departamentos.Where(d => d.Codigo != "05").Should().OnlyContain(d => d.Fuente == "SIN_CONFIGURACION" && d.ContactoId == string.Empty);
         (cobertura.Habilitados, cobertura.ConContacto, cobertura.UsanGeneral).Should().Be((cobertura.Departamentos.Count, 1, 0));
 
-        var editado = await servicio.GuardarContactoLiquidacion(
+        var editado = (await servicio.GuardarContactoLiquidacion(
             new GuardarContactoLiquidacionRequest { ContactoId = guardado.Id, Nombre = "Costa", AplicaTodos = true, Telefono = "6051234567" },
-            new ContextoFalso(soloDiagnostico, ct));
+            new ContextoFalso(soloDiagnostico, ct))).Contacto;
         (editado.Id, editado.AplicaTodos, editado.Correo, editado.Telefono).Should().Be((guardado.Id, true, string.Empty, "6051234567"));
         await servicio.EliminarContactoLiquidacion(new EliminarContactoLiquidacionRequest { ContactoId = guardado.Id }, new ContextoFalso(soloDiagnostico, ct));
         (await servicio.ListarContactosLiquidacion(new ListarContactosLiquidacionRequest(), new ContextoFalso(soloDiagnostico, ct))).Contactos.Should().BeEmpty();
@@ -142,8 +142,8 @@ public sealed class ContactosGrpcTests
         await EntornoEjecucion.SembrarCatalogosAsync(api, ct);
         var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
         var servicio = Servicio(api);
-        var deB = await servicio.GuardarContactoLiquidacion(
-            new GuardarContactoLiquidacionRequest { Nombre = "General B", AplicaTodos = true, Correo = "b@empresa.test" }, new ContextoFalso(b, ct));
+        var deB = (await servicio.GuardarContactoLiquidacion(
+            new GuardarContactoLiquidacionRequest { Nombre = "General B", AplicaTodos = true, Correo = "b@empresa.test" }, new ContextoFalso(b, ct))).Contacto;
 
         (await servicio.ListarContactosLiquidacion(new ListarContactosLiquidacionRequest(), new ContextoFalso(a, ct))).Contactos.Should().BeEmpty();
         (await servicio.CoberturaContactosLiquidacion(new CoberturaContactosLiquidacionRequest(), new ContextoFalso(a, ct)))

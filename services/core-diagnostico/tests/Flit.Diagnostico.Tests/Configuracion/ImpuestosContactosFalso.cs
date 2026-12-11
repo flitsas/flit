@@ -71,7 +71,7 @@ public sealed class ImpuestosContactosFalso : ImpuestosService.ImpuestosServiceC
             return r;
         });
 
-    public override AsyncUnaryCall<ContactoLiquidacionAdministrado> GuardarContactoLiquidacionAsync(GuardarContactoLiquidacionRequest request, CallOptions options) =>
+    public override AsyncUnaryCall<GuardarContactoLiquidacionResponse> GuardarContactoLiquidacionAsync(GuardarContactoLiquidacionRequest request, CallOptions options) =>
         Responder(nameof(GuardarContactoLiquidacionAsync), request, options, empresa =>
         {
             var lista = PorEmpresa.GetOrAdd(empresa ?? string.Empty, _ => []);
@@ -92,7 +92,7 @@ public sealed class ImpuestosContactosFalso : ImpuestosService.ImpuestosServiceC
                 ActualizadoPor = request.Actor,
             };
             lista.Add(guardado);
-            return guardado;
+            return new GuardarContactoLiquidacionResponse { Contacto = guardado };
         });
 
     public override AsyncUnaryCall<EliminarContactoLiquidacionResponse> EliminarContactoLiquidacionAsync(EliminarContactoLiquidacionRequest request, CallOptions options) =>
@@ -130,8 +130,8 @@ public sealed class ImpuestosContactosFalso : ImpuestosService.ImpuestosServiceC
             return r;
         });
 
-    public override AsyncUnaryCall<ContactoLiquidacion> ResolverContactoLiquidacionAsync(ResolverContactoLiquidacionRequest request, CallOptions options) =>
-        Responder(nameof(ResolverContactoLiquidacionAsync), request, options, _ => Resolucion);
+    public override AsyncUnaryCall<ResolverContactoLiquidacionResponse> ResolverContactoLiquidacionAsync(ResolverContactoLiquidacionRequest request, CallOptions options) =>
+        Responder(nameof(ResolverContactoLiquidacionAsync), request, options, _ => new ResolverContactoLiquidacionResponse { Contacto = Resolucion });
 
     private List<ContactoLiquidacionAdministrado> De(string? empresa) =>
         PorEmpresa.TryGetValue(empresa ?? string.Empty, out var lista) ? [.. lista] : [];

@@ -279,6 +279,8 @@ class ClienteDeServicio(unittest.TestCase):
                 "platform.usuarios.diagnostico", "platform.usuarios.diagnostico.conteos",
                 # ADR-0091: ConfiguracionIaService de core-api (proveedor, modelo y llave de IA cifrada para el dictamen).
                 "platform.ia.diagnostico",
+                # HU #14959 (D5/D8): ImpuestosService de core-impuestos (resolver y administrar los contactos de liquidación).
+                "platform.impuestos",
             ]),
         )
 

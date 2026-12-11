@@ -98,7 +98,7 @@ public sealed class ContactosEndpointsTests
         var empresa = Guid.NewGuid();
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
         using var creado = await CrearAsync(api, empresa, new { nombre = "Costa", aplicaTodos = false, departamentos = D05, direccion = "CL 1 2 3", municipioCodigo = "05001" }, ct);
-        var id = JsonDocument.Parse(await creado.Content.ReadAsStringAsync(ct)).RootElement.GetProperty("id").GetGuid();
+        var id = JsonElement.Parse(await creado.Content.ReadAsStringAsync(ct)).GetProperty("id").GetGuid();
         var cliente = api.Cliente(api.Token(empresa: empresa, permisos: Editor));
 
         using var sinDatos = await CrearAsync(api, empresa, new { nombre = "Vacío", aplicaTodos = false, departamentos = D25 }, ct);
