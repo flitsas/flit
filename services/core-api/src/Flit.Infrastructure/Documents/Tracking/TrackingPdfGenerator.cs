@@ -21,23 +21,27 @@ public interface ITrackingPdfGenerator
 /// pintan, el responsable solo aparece en la tarjeta si difiere del de la ficha y el correo y el rol no se muestran.
 /// Sin movimientos: una tarjeta «Sin movimientos»; no es un error. El texto libre pasa por <see cref="TrackingPdfSaneo"/>.
 /// </summary>
+/// <remarks>
+/// Feature B (Oleada 1): <see cref="TrackingDocumentoPdfGenerator"/> reutiliza las piezas <c>internal</c> de esta clase (ficha,
+/// dato en línea, píldora «Vigente», medidas). Cambiarlas cambia TAMBIÉN el PDF de Trámites/Identidad aprobado por el PO.
+/// </remarks>
 public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
 {
     // Tonos de los demás reportes en PDF (TabularReportPdfGenerator) y de la pantalla (tokens.css).
-    private const string Tinta = FlitDocumentTheme.DarkNavy;
-    private const string Muted = "#59677D";
-    private const string EtiquetaTenue = "#737D8F"; // #162744 al 60 % sobre blanco
+    internal const string Tinta = FlitDocumentTheme.DarkNavy;
+    internal const string Muted = "#59677D";
+    internal const string EtiquetaTenue = "#737D8F"; // #162744 al 60 % sobre blanco
     private const string VerdeTexto = "#4f7121";
     private const string FondoDocumento = "#e6f0ff";
-    private const string FondoFicha = "#f4f8ff";
+    internal const string FondoFicha = "#f4f8ff";
 
     public const string SinMovimientos = "Sin movimientos";
     public const string Vacio = "—";
 
-    private const float Texto = 9f;               // 12 px
-    private const float Separacion = 12f;         // 16 px entre tarjetas
-    private const float EtiquetaEnLinea = 84f;    // 112 px
-    private const float TopeEnsureSpace = 230f;   // una tarjeta enorme empieza donde está y se parte
+    internal const float Texto = 9f;               // 12 px
+    internal const float Separacion = 12f;         // 16 px entre tarjetas
+    internal const float EtiquetaEnLinea = 84f;    // 112 px
+    internal const float TopeEnsureSpace = 230f;   // una tarjeta enorme empieza donde está y se parte
 
     static TrackingPdfGenerator()
     {
@@ -102,7 +106,7 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
 
     // ── Ficha ──────────────────────────────────────────────────────────────
 
-    private static void PintarFicha(IContainer c, IReadOnlyList<(string Etiqueta, string Valor, uint Columnas)> ficha) =>
+    internal static void PintarFicha(IContainer c, IReadOnlyList<(string Etiqueta, string Valor, uint Columnas)> ficha) =>
         c.Layers(l =>
         {
             l.Layer().Svg(s => TrackingPdfSvg.Recuadro(s.Width, s.Height, FondoFicha, TrackingPdfSvg.Riel, TrackingPdfSvg.RadioTarjeta));
@@ -176,7 +180,7 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
         });
 
     /// <summary>Dato en línea como en pantalla: etiqueta a la izquierda (columna fija, 60 % de opacidad) y valor a la derecha.</summary>
-    private static void CampoEnLinea(IContainer c, string etiqueta, string valor) =>
+    internal static void CampoEnLinea(IContainer c, string etiqueta, string valor) =>
         c.Row(r =>
         {
             r.ConstantItem(EtiquetaEnLinea).Text(etiqueta).FontSize(Texto).FontFamily(FlitDocumentTheme.FontMedium).FontColor(Color.FromHex(EtiquetaTenue));
@@ -195,7 +199,7 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
             });
         });
 
-    private static void PintarVigente(IContainer c) =>
+    internal static void PintarVigente(IContainer c) =>
         c.Layers(l =>
         {
             l.Layer().Svg(s => TrackingPdfSvg.Pildora(s.Width, s.Height));
@@ -216,12 +220,12 @@ public sealed class TrackingPdfGenerator : ITrackingPdfGenerator
 
     // ── Estimación de alto (solo para EnsureSpace; prefiere pasarse poco) ──
 
-    private static float AnchoTexto =>
+    internal static float AnchoTexto =>
         (float)(FlitDocumentTheme.Page.Width - (2 * FlitDocumentTheme.MarginCm * FlitDocumentTheme.CmToPt)) - TrackingPdfSvg.AnchoRiel - 20f;
 
     private static float AnchoValorEnLinea => AnchoTexto - EtiquetaEnLinea;
 
-    private static int Lineas(string? texto, float tamano, float ancho)
+    internal static int Lineas(string? texto, float tamano, float ancho)
     {
         if (string.IsNullOrEmpty(texto))
             return 0;

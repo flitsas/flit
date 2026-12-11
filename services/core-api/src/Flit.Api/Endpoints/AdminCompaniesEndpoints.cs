@@ -259,6 +259,18 @@ public static class AdminCompaniesEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
 
+        // Feature B (Oleada 2) — PDF del historial: MISMO grupo, MISMO filtro de tenant propio y MISMA política que /audit-log.
+        group.MapGet("/{tenantId:guid}/audit-log/pdf", GetAuditLogPdfAsync)
+            .AddEndpointFilter<CompanyOwnTenantFilter>()
+            .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
+            .WithName("AdminCompanyGetAuditLogPdf")
+            .WithSummary("PDF del historial de auditoría del tenant (mismos filtros de servidor, todas las páginas)")
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .Produces(StatusCodes.Status422UnprocessableEntity)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status500InternalServerError);
+
         // GET /api/v1/admin/companies/{tenantId}/ot-consultation-restrictions — restricciones
         // de consulta (RNMC, comparendos) por OT de la compañía (HU #10759 AC1/AC5).
         group.MapGet("/{tenantId:guid}/ot-consultation-restrictions", GetOtConsultationRestrictionsAsync)
@@ -786,6 +798,35 @@ public static class AdminCompaniesEndpoints
             },
             cancellationToken).ConfigureAwait(false);
     }
+
+    private static Task<IResult> GetAuditLogPdfAsync(
+        Guid tenantId,
+        [FromServices] GetTenantAuditLogHandler handler,
+        [FromServices] Flit.Tramites.Domain.Repositories.IProcedureInstanceRepository nombres,
+        [FromServices] Flit.Infrastructure.Documents.Tracking.ITrackingDocumentoPdfGenerator generator,
+        [FromServices] ILoggerFactory loggerFactory,
+        CancellationToken cancellationToken,
+        [FromQuery] DateOnly? fechaDesde = null,
+        [FromQuery] DateOnly? fechaHasta = null,
+        [FromQuery] string? campo = null,
+        [FromQuery] string? valorAnterior = null,
+        [FromQuery] string? operador = null,
+        [FromQuery] string? campoClaves = null,
+        [FromQuery] string? valorAnteriorAlternativas = null) =>
+        TenantAuditLogResponses.PdfAsync(
+            handler,
+            new GetTenantAuditLogQuery
+            {
+                TenantId = tenantId,
+                FechaDesde = fechaDesde,
+                FechaHasta = fechaHasta,
+                Campo = campo,
+                ValorAnterior = valorAnterior,
+                Operador = operador,
+                CampoClaves = campoClaves,
+                ValorAnteriorAlternativas = valorAnteriorAlternativas,
+            },
+            nombres, generator, loggerFactory.CreateLogger("TrackingDocumentoPdf"), cancellationToken);
 
     private static async Task<IResult> GetOtConsultationRestrictionsAsync(
         Guid tenantId,

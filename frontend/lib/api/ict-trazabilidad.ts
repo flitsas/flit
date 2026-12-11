@@ -4,6 +4,7 @@
 //   GET /api/v1/ict/trazabilidad/tramites/{numero}/recorrido
 //   GET /api/v1/ict/trazabilidad/tramites/{numero}/consultas-fuente
 import { apiFetch } from "./client";
+import { obtenerArchivo } from "./download";
 import type { EstadoIct } from "@/lib/ict/trazabilidad";
 
 /** Una fila de la bandeja: un pre-trámite, nunca una petición HTTP. */
@@ -153,6 +154,11 @@ export function fetchRecorridoIct(numero: number, signal?: AbortSignal): Promise
     `/api/v1/ict/trazabilidad/tramites/${numero}/recorrido`,
     { signal },
   );
+}
+
+/** Feature B (oleada 4) — PDF del detalle del pretrámite ICT (recorrido y consultas, sin datos personales revelados). */
+export function descargarTramiteIctPdf(numero: number): Promise<{ blob: Blob; filename: string }> {
+  return obtenerArchivo(`/api/v1/ict/trazabilidad/tramites/${numero}/pdf`, { fallbackFilename: `tramite-ict-${numero}.pdf` });
 }
 
 export interface ConsultaFuenteIct {

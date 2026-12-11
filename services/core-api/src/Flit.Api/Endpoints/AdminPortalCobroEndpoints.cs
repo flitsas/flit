@@ -1,3 +1,4 @@
+using Flit.Infrastructure.Documents.Tracking;
 using System.Security.Claims;
 using Flit.Admin.Application.Plataforma.PersonaNatural;
 using Flit.Admin.Domain.OtProfile;
@@ -123,6 +124,33 @@ public static class AdminPortalCobroEndpoints
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status403Forbidden);
+
+        // Feature B (Oleada 2) — PDF del historial, SOLO en la ruta del OT (la única que usa la pantalla): MISMO grupo, MISMO
+        // alcance y MISMO handler (los mismos 50 cambios, del más antiguo al más reciente, y el PDF lo dice).
+        if (!plataforma)
+        {
+            group.MapGet("/caja-anulacion/historial/pdf", async (HttpContext http, [FromServices] HistorialVentanaAnulacionCajaHandler handler,
+                    [FromServices] IOtProfileRepository perfiles, [FromServices] ITrackingDocumentoPdfGenerator generator,
+                    [FromServices] ILoggerFactory loggerFactory, CancellationToken ct, [FromQuery] Guid? transitOfficeId = null) =>
+                {
+                    var (alcance, error) = await ResolverAlcanceAsync(http.User, transitOfficeId, plataforma, perfiles, ct).ConfigureAwait(false);
+                    if (error is not null)
+                        return error;
+                    if (alcance!.OrganismoId is not { } organismo)
+                        return Error(StatusCodes.Status400BadRequest, CobroPnErrores.OrganismoRequerido, "Indique el organismo (transitOfficeId).");
+                    return await TrackingDocumentoPdfEndpoints.LeerYArmarAsync(generator, async () =>
+                    {
+                        var items = await handler.HandleAsync(organismo, ct).ConfigureAwait(false);
+                        return (HistorialesPdfMapper.CajaAnulacion(items, HistorialVentanaAnulacionCajaHandler.Maximo), (IResult?)null);
+                    }, HistorialesPdfMapper.NombreArchivoCaja, TrackingDocumentoPdfEndpoints.Mensajes.CajaFallo,
+                        "historial del tiempo para anular", loggerFactory.CreateLogger("TrackingDocumentoPdf"), ct).ConfigureAwait(false);
+                })
+                .WithName(nombre + "GetCajaAnulacionHistorialPdf")
+                .WithSummary("PDF del historial del tiempo para anular un cobro de caja (los mismos 50 cambios de la pantalla)")
+                .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+                .Produces(StatusCodes.Status400BadRequest)
+                .Produces(StatusCodes.Status403Forbidden);
+        }
     }
 
     /// <summary>

@@ -22,20 +22,9 @@ export interface DownloadOptions {
   captureHeaders?: readonly string[];
 }
 
-/**
- * Descarga un archivo de la API. Lanza `ApiError` con el status del backend ante
- * 4xx/5xx (AC3) para que el caller muestre el error sin bloquear la pantalla.
- */
-export async function downloadFile(
-  path: string,
-  options: DownloadOptions & { captureHeaders: readonly string[] },
-): Promise<Record<string, string | null>>;
-export async function downloadFile(path: string, options: DownloadOptions): Promise<void>;
-export async function downloadFile(
-  path: string,
-  options: DownloadOptions,
-): Promise<void | Record<string, string | null>> {
-  const { method = "GET", query, body, signal, fallbackFilename, captureHeaders } = options;
+/** Pide el archivo y valida el status: lanza `ApiError` con el mensaje del ProblemDetails ante 4xx/5xx. */
+async function pedirArchivo(path: string, options: Omit<DownloadOptions, "fallbackFilename" | "captureHeaders">): Promise<Response> {
+  const { method = "GET", query, body, signal } = options;
   const base = sessionAwareBase(API_BASE_URL) || (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
   const url = new URL(path, base);
 
@@ -69,8 +58,46 @@ export async function downloadFile(
     }
     // El mensaje sale del ProblemDetails del backend (error/detail/title), nunca de la ruta
     // interna del endpoint (Bug #11626 — este sitio interpolaba literalmente `path`).
-    throw new ApiError(response.status, friendlyErrorMessage(detail as Record<string, unknown> | null), detail);
+    throw new ApiError(response.status, mensajeDeError(detail as Record<string, unknown> | null), detail);
   }
+
+  return response;
+}
+
+/**
+ * Texto del error para el usuario. Feature B: además del ProblemDetails (`detail`/`title`), algunas pantallas responden
+ * con su propio cuerpo — `{code, message}`, `{error, message}` o `{errors:[{field, message}]}` (422) — y ahí el texto
+ * legible va en `message`. Orden: detail → message → errors[0].message → error (si es frase, no un código como
+ * `OUT_OF_SCOPE`) → title.
+ */
+export function mensajeDeError(data: Record<string, unknown> | null | undefined): string {
+  const texto = (v: unknown): v is string => typeof v === "string" && v.trim() !== "";
+  // El 401 de sesión vencida trae `message` en inglés («Session expired. Please sign in again.»): el mismo texto en
+  // español que ya usan los reportes (antes de la Feature B salía el genérico; nunca el inglés).
+  if (data?.code === "SESSION_EXPIRED") return "Tu sesión expiró. Vuelve a iniciar sesión.";
+  const primerError = Array.isArray(data?.errors) ? (data.errors as Array<{ message?: unknown }>)[0]?.message : undefined;
+  // `error` (si es frase) va ANTES que `title`: un ProblemDetails puede traer `title` genérico en inglés («Bad Request»)
+  // y la frase para el usuario en `error`, como mostraba `friendlyErrorMessage` en todas las descargas de `downloadFile`.
+  const errorFrase = texto(data?.error) && /\s/.test(data.error.trim()) ? data.error : undefined;
+  for (const c of [data?.detail, data?.message, primerError, errorFrase, data?.title]) if (texto(c)) return c;
+  return friendlyErrorMessage(null);
+}
+
+/**
+ * Descarga un archivo de la API. Lanza `ApiError` con el status del backend ante
+ * 4xx/5xx (AC3) para que el caller muestre el error sin bloquear la pantalla.
+ */
+export async function downloadFile(
+  path: string,
+  options: DownloadOptions & { captureHeaders: readonly string[] },
+): Promise<Record<string, string | null>>;
+export async function downloadFile(path: string, options: DownloadOptions): Promise<void>;
+export async function downloadFile(
+  path: string,
+  options: DownloadOptions,
+): Promise<void | Record<string, string | null>> {
+  const { fallbackFilename, captureHeaders } = options;
+  const response = await pedirArchivo(path, options);
 
   const blob = await response.blob();
   const filename = parseFilename(response.headers.get("Content-Disposition")) ?? fallbackFilename;
@@ -83,6 +110,20 @@ export async function downloadFile(
     }
     return captured;
   }
+}
+
+/**
+ * Feature B (PDF de tracking) — pide un archivo y lo devuelve con su nombre (`Content-Disposition` o
+ * `fallbackFilename`) SIN dispararlo en el navegador: quien llama lo guarda con `guardarBlob` (revoke diferido) y
+ * puede mostrar el nombre. Mismo JWT, URL y errores que `downloadFile` (el `detail` del servidor tal cual).
+ */
+export async function obtenerArchivo(
+  path: string,
+  options: Pick<DownloadOptions, "query" | "signal" | "fallbackFilename">,
+): Promise<{ blob: Blob; filename: string }> {
+  const response = await pedirArchivo(path, options);
+  const blob = await response.blob();
+  return { blob, filename: parseFilename(response.headers.get("Content-Disposition")) ?? options.fallbackFilename };
 }
 
 /** Extrae el nombre de archivo de un header `Content-Disposition`, si existe. */

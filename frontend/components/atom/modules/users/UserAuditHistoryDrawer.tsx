@@ -4,7 +4,9 @@ import { Modal } from "@/components/atom/Modal";
 import { MODAL_CABECERA_CLS, MODAL_CERRAR_CLS, MODAL_DESCRIPCION_CLS, MODAL_TITULO_CLS } from "@flit/ui/Modal";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
-import { fetchAdminAuditLog } from "@/lib/api/audit";
+import { descargarAuditoriaUsuarioPdf, fetchAdminAuditLog } from "@/lib/api/audit";
+import { PieBotonPdf } from "@/components/atom/BotonDescargarPdf";
+import { guardarBlob } from "@/lib/guardar-blob";
 import type { AdminAuditLogEntry, AdminAuditModule } from "@/lib/api/types";
 import { ApiError } from "@/lib/api/types";
 
@@ -187,6 +189,19 @@ export function UserAuditHistoryDrawer({ userId, userLabel, onClose }: UserAudit
       onClose={onClose}
       size="lg"
       zClassName="z-50"
+      // Feature B — el PDF trae TODOS los eventos del usuario (la lista muestra 50); solo con la lista cargada.
+      footer={
+        <PieBotonPdf
+          listo={!loading && !error && entries !== null}
+          objeto="del historial del usuario"
+          ariaLabel={`Descargar PDF del historial de ${userLabel}`}
+          onDescargar={async () => {
+            const { blob, filename } = await descargarAuditoriaUsuarioPdf(userId);
+            guardarBlob(blob, filename);
+            return filename;
+          }}
+        />
+      }
       header={({ titleId }) => (
         <div className={`${MODAL_CABECERA_CLS} -mx-4 -mt-4 sm:-mx-6 sm:-mt-6`}>
           <div className="min-w-0 max-w-full">

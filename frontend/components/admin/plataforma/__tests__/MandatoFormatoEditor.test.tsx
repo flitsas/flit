@@ -8,6 +8,7 @@ import type { MandatoFormatDetail, MandatoFormatView } from "@/lib/api/admin-pla
 // HU #13175 — editor de un formato de contrato de mandato (nombre, tipo y plantilla).
 
 const getMandatoFormat = vi.fn();
+const descargarVersionesFormatoMandatoPdf = vi.fn();
 const getMandatoFormatVersion = vi.fn();
 const updateMandatoFormat = vi.fn();
 const previewMandatoFormatDraft = vi.fn();
@@ -18,6 +19,7 @@ vi.mock("@/lib/api/admin-plataforma-mandatos", async (importOriginal) => {
   return {
     ...actual,
     getMandatoFormat: (...a: unknown[]) => getMandatoFormat(...a),
+    descargarVersionesFormatoMandatoPdf: (...a: unknown[]) => descargarVersionesFormatoMandatoPdf(...a),
     getMandatoFormatVersion: (...a: unknown[]) => getMandatoFormatVersion(...a),
     updateMandatoFormat: (...a: unknown[]) => updateMandatoFormat(...a),
     previewMandatoFormatDraft: (...a: unknown[]) => previewMandatoFormatDraft(...a),
@@ -294,3 +296,22 @@ describe("MandatoFormatoEditor (HU #13175)", () => {
     expect(screen.queryByRole("button", { name: /vista previa/i })).not.toBeInTheDocument();
   });
 });
+
+describe("MandatoFormatoEditor — PDF del historial de versiones (Feature B)", () => {
+  it("con el historial abierto y versiones, ofrece el botón y pide el PDF de ese formato", async () => {
+    descargarVersionesFormatoMandatoPdf.mockResolvedValue({ blob: new Blob(["%PDF"]), filename: "versiones-formato-mandato-municipio.pdf" });
+    await abrir();
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull(); // cerrado: no se ofrece
+    await userEvent.click(screen.getByTestId("mandato-formato-historial-toggle"));
+    await userEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByText("Descarga iniciada: versiones-formato-mandato-municipio.pdf")).toBeInTheDocument();
+    expect(descargarVersionesFormatoMandatoPdf).toHaveBeenCalledWith("municipio");
+  });
+
+  it("sin versiones no se ofrece", async () => {
+    await abrir(detail({ versions: [] }));
+    await userEvent.click(screen.getByTestId("mandato-formato-historial-toggle"));
+    expect(screen.queryByRole("button", { name: /descargar pdf/i })).toBeNull();
+  });
+});
+

@@ -239,6 +239,7 @@ public static class InfrastructureExtensions
         services.AddScoped<IProcedureExcelExporter, Documents.ProcedureExcelExporter>();
         services.AddSingleton<IExecutiveSummaryPdfGenerator, Documents.ExecutiveSummaryPdfGenerator>();
         services.AddSingleton<Documents.Tracking.ITrackingPdfGenerator, Documents.Tracking.TrackingPdfGenerator>(); // Épica #14781
+        services.AddSingleton<Documents.Tracking.ITrackingDocumentoPdfGenerator, Documents.Tracking.TrackingDocumentoPdfGenerator>(); // Feature B
         services.AddScoped<Analytics.Scheduling.UsageReportDocumentBuilder>(); // Reportes2 HU-D
         services.AddScoped<Analytics.Scheduling.OtReportDocumentBuilder>(); // Reportes2 HU-D
         services.AddScoped<Analytics.Scheduling.OtOwnReportDocumentBuilder>(); // Reportes2 HU-D, alcance OT
