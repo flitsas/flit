@@ -302,6 +302,37 @@ message ConsultarImpuestoVehicularResponse {
   // fileId de result.clearance cuando el portal entregó el PDF. 1..64 [A-Za-z0-9_-]. Ausente si hay deuda o el portal
   // no entregó documento. No depende del código del departamento.
   optional string paz_y_salvo_archivo_id = 15;
+  // result.documents[]: otros PDF del portal (historial de pagos, estado de cuenta, notificaciones; hoy Bolívar). Vacío si no
+  // hay o el aviso es anterior al campo. Un documento de tipo desconocido no viaja. Ninguno es paz y salvo.
+  repeated DocumentoPortalImpuesto documentos = 16;
+  // result.consultationRecordFileId: constancia de consulta que emite el servicio cuando el portal no entrega paz y salvo
+  // (hoy Antioquia al día). No es un documento oficial ni acredita la obligación. 1..64 [A-Za-z0-9_-].
+  optional string constancia_consulta_archivo_id = 17;
+}
+
+// Un PDF del portal aparte de los recibos y del paz y salvo (documents[], contrato del webhook §4.6). Textos saneados como los
+// de ProcesoFiscalImpuesto (descripcion hasta 300, numero hasta 64); vacío = ausente.
+message DocumentoPortalImpuesto {
+  TipoDocumentoPortalImpuesto tipo = 1;
+  // Vigencia del documento, si el portal la da (notificaciones).
+  optional int32 anio = 2;
+  // Número o expediente (p. ej. GOB20260046233).
+  optional string numero = 3;
+  // AAAA-MM-DD, fecha de publicación si el portal la da.
+  optional string fecha = 4;
+  optional string descripcion = 5;
+  // fileId para DescargarLiquidacionImpuesto. Ausente si el servicio no pudo guardar el PDF. 1..64 [A-Za-z0-9_-].
+  optional string archivo_id = 6;
+}
+
+enum TipoDocumentoPortalImpuesto {
+  TIPO_DOCUMENTO_PORTAL_IMPUESTO_UNSPECIFIED = 0;
+  // payment_history
+  TIPO_DOCUMENTO_PORTAL_IMPUESTO_HISTORIAL_PAGOS = 1;
+  // account_statement: no es paz y salvo.
+  TIPO_DOCUMENTO_PORTAL_IMPUESTO_ESTADO_CUENTA = 2;
+  // notification
+  TIPO_DOCUMENTO_PORTAL_IMPUESTO_NOTIFICACION = 3;
 }
 
 // Una vigencia (año gravable) del impuesto.
@@ -353,7 +384,8 @@ enum TipoAdvertenciaImpuesto {
 }
 
 message DescargarLiquidacionImpuestoRequest {
-  // fileId de la fuente (VigenciaImpuesto.liquidacion_id, liquidacion_consolidada_id o paz_y_salvo_archivo_id). 1..64 [A-Za-z0-9_-].
+  // fileId de la fuente (VigenciaImpuesto.liquidacion_id, liquidacion_consolidada_id, paz_y_salvo_archivo_id,
+  // documentos[].archivo_id o constancia_consulta_archivo_id). 1..64 [A-Za-z0-9_-].
   string archivo_id = 1;
 }
 
