@@ -8,11 +8,13 @@ import {
   getRoles,
   getUsers,
   updateUser,
+  updateChildInvitationRoles,
   type TenantRole,
   type TenantUser,
 } from "@/lib/api/security";
 import { EditUserModal } from "@/components/atom/modules/users/EditUserModal";
 import { InviteUserModal } from "@/components/atom/modules/users/InviteUserModal";
+import { EditInvitationRoleModal } from "@/components/atom/modules/users/EditInvitationRoleModal";
 import { UsersTable, toUserRow } from "@/components/atom/modules/users/UsersTable";
 import { UserAuditHistoryDrawer } from "@/components/atom/modules/users/UserAuditHistoryDrawer";
 import type { RowAction } from "@/components/atom/RowActions";
@@ -42,6 +44,8 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<TenantUser | null>(null);
   const [auditTarget, setAuditTarget] = useState<TenantUser | null>(null);
+  // HU #14956 — «Corregir rol» de una invitación pendiente de una compañía hija.
+  const [roleFixTarget, setRoleFixTarget] = useState<TenantUser | null>(null);
   const [editRoles, setEditRoles] = useState<TenantRole[]>([]);
   const [editRolesLoading, setEditRolesLoading] = useState(false);
   const [inviteRoles, setInviteRoles] = useState<TenantRole[]>([]);
@@ -133,7 +137,7 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
   }, [editTarget]);
 
   useEffect(() => {
-    if (!inviteOpen || !managingChild) return;
+    if ((!inviteOpen && !roleFixTarget) || !managingChild) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setInviteRolesLoading(true);
     void getRoles()
@@ -150,13 +154,24 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
       })
       .catch(() => setInviteRoles([]))
       .finally(() => setInviteRolesLoading(false));
-  }, [inviteOpen, managingChild]);
+  }, [inviteOpen, roleFixTarget, managingChild]);
 
   function actionsFor(userId: string): RowAction[] {
     const u = users.find((x) => x.id === userId);
     // HU #11552 / ADR-0048: `status === "pending"` dejaba de excluir "cancelled" — con solo ese
     // guarda, una invitación cancelada ofrecía "Ver historial" y "Editar" sobre un id que es un
     // invitationId, no un userId.
+    // HU #14956: en una hija, la invitación pendiente solo ofrece «Corregir rol» (misma regla de roles que al invitar).
+    if (u && managingChild && u.status === "pending") {
+      return [
+        {
+          icon: iconoComo("lapiz"),
+          label: `Corregir rol de ${u.fullName}`,
+          tone: "primary",
+          onClick: () => setRoleFixTarget(u),
+        },
+      ];
+    }
     if (!u || isInvitationRow(u) || managingChild) return [];
     return [
       {
@@ -228,6 +243,25 @@ export function CompanyUsersPanel({ tenantId, networkHeadId }: CompanyUsersPanel
                   inviteChildCompanyUser(networkHeadId, tenantId, { email, fullName, roleIds })
               : undefined
           }
+        />
+      )}
+
+      {roleFixTarget && managingChild && networkHeadId && (
+        <EditInvitationRoleModal
+          invitation={{
+            id: roleFixTarget.id,
+            fullName: roleFixTarget.fullName,
+            email: roleFixTarget.email,
+            roleId: roleFixTarget.roleId,
+          }}
+          roles={inviteRoles}
+          rolesLoading={inviteRolesLoading}
+          onSave={(invitationId, roleIds) =>
+            updateChildInvitationRoles(networkHeadId, tenantId, invitationId, roleIds)
+          }
+          onClose={() => setRoleFixTarget(null)}
+          onSaved={() => void load()}
+          onStale={() => void load()}
         />
       )}
 
