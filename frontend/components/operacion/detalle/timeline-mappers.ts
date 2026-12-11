@@ -320,6 +320,14 @@ export function textoDocumentoCargadoAdmin(e: ProcedureInstanceEvent): string {
   return partes.join(' · ');
 }
 
+/** HU #14950 — detalle del evento: estado en ese momento y el texto guardado (o que se limpió). */
+export function textoObservacionFurActualizada(e: ProcedureInstanceEvent): string {
+  const partes: string[] = [];
+  if (e.estadoAlMomento) partes.push(`Estado del trámite: ${estadoLabel(e.estadoAlMomento)}`);
+  partes.push(`Observación: ${e.observacion?.trim() || 'Se dejó vacía'}`);
+  return partes.join(' · ');
+}
+
 function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackNode {
   if (e.tipo === 'reasignar_gestor_admin') {
     return {
@@ -388,6 +396,22 @@ function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackN
         rol: e.createdByName ? `Cargado por ${e.createdByName}` : 'Cargado por administrador',
         fecha: formatFechaHora(e.createdAt),
         extra: textoDocumentoCargadoAdmin(e),
+      },
+    };
+  }
+
+  if (e.tipo === 'observacion_fur_actualizada') {
+    // HU #14950 — evento de control (no cambia el estado): el trámite sigue en Entregado.
+    return {
+      label: 'Observación del FUR actualizada',
+      color: BLUE,
+      info: {
+        gestor: e.createdByName || '—',
+        correo: e.createdByEmail || '—',
+        empresa: e.createdByCompania || '—',
+        rol: e.createdByName ? `Actualizada por ${e.createdByName}` : 'Actualizada por un usuario',
+        fecha: formatFechaHora(e.createdAt),
+        extra: textoObservacionFurActualizada(e),
       },
     };
   }

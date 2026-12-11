@@ -550,6 +550,33 @@ internal static class ProcedureInstanceEndpoints
             };
         }).WithName("PatchProcedureInstanceFieldValues");
 
+        // HU #14949 (Feature #14942) — observación del FUR con el trámite en «entregado». Endpoint propio (no el PATCH
+        // de field-values, que rechaza fuera de borrador/subsanación): guarda fur_observations, regenera el FUR e
+        // invalida el consolidado; deja el evento observacion_fur_actualizada y NO escribe historial de estados.
+        group.MapPut("/instances/{id:guid}/fur-observaciones", async (
+            Guid id,
+            [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            GuardarFurObservacionesRequest request,
+            GuardarFurObservacionesHandler handler,
+            HttpContext http,
+            CancellationToken ct) =>
+        {
+            if (tenantId is null || tenantId == Guid.Empty)
+                return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
+
+            var (result, error) = await handler.HandleAsync(id, tenantId.Value, request, ResolveUserId(http.User), ct);
+            return error switch
+            {
+                "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Procedure instance not found."),
+                GuardarFurObservacionesHandler.EstadoInvalido => Results.Problem(statusCode: 409, title: GuardarFurObservacionesHandler.EstadoInvalido, detail: "La observación del FUR solo se puede registrar con el trámite en estado Entregado."),
+                GuardarFurObservacionesHandler.ObservacionDemasiadoLarga => Results.Problem(
+                    statusCode: 422,
+                    title: GuardarFurObservacionesHandler.ObservacionDemasiadoLarga,
+                    detail: $"La observación no puede superar {GuardarFurObservacionesHandler.MaxObservacion} caracteres."),
+                _ => Results.Ok(result)
+            };
+        }).WithName("PutProcedureInstanceFurObservaciones");
+
         // HU #10975 (Feature #10972) — persiste en field_values los campos que el OCR semántico ya
         // extrae del documento cargado (p. ej. el número de póliza y las fechas del SOAT), que hasta
         // ahora se pintaban en el panel de validación y se descartaban. El endpoint /ocr/{tipo} sigue

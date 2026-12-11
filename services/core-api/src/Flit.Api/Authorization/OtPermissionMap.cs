@@ -112,7 +112,7 @@ public static partial class OtPermissionMap
         // ot.documentos.manage (2)
         ["GET /api/v1/admin/ot/document-precedence"] = Documentos,
         ["PATCH /api/v1/admin/ot/document-precedence"] = Documentos,
-        // ot.usuarios.manage (8) — HU #14425 (Feature #14420) suma la invitación masiva (plantilla + carga).
+        // ot.usuarios.manage (9) — HU #14425 (Feature #14420) suma la invitación masiva (plantilla + carga).
         ["POST /api/v1/admin/ot/users/invite"] = Usuarios,
         ["GET /api/v1/admin/ot/users/invite/bulk/template"] = Usuarios,
         ["POST /api/v1/admin/ot/users/invite/bulk"] = Usuarios,
@@ -121,6 +121,7 @@ public static partial class OtPermissionMap
         ["POST /api/v1/admin/ot/invitations/{invitationId}/resend"] = Usuarios,
         ["DELETE /api/v1/admin/ot/invitations/{invitationId}"] = Usuarios,
         ["POST /api/v1/admin/ot/invitations/{invitationId}/reactivate"] = Usuarios,
+        ["PUT /api/v1/admin/ot/invitations/{invitationId}/roles"] = Usuarios, // HU #14955
         // ot.integracion.manage (4)
         ["POST /api/v1/admin/ot/webhooks"] = Integracion,
         ["GET /api/v1/admin/ot/webhooks"] = Integracion,

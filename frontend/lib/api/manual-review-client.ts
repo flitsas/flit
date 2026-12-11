@@ -8,6 +8,7 @@ import { createMockManualReviewClient } from './manual-review-mock';
 import type {
   ManualDetail,
   ManualGalleryKind,
+  ManualImageKind,
   ManualApproveResult,
   ManualListParams,
   ManualListResponse,
@@ -24,6 +25,33 @@ export interface ManualReviewClient {
 }
 
 const BASE = '/api/v1/tramites/biometric-validations';
+
+/** Imagen protegida: el JWT viaja en la cabecera (nunca en la URL) y la respuesta no se guarda en storage. */
+async function fetchImageBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const token = getToken();
+  const response = await fetch(resolveApiUrl(path), {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    signal,
+  });
+  if (!response.ok) {
+    let body: { error?: unknown; detail?: unknown; title?: unknown } | null = null;
+    try {
+      body = (await response.json()) as typeof body;
+    } catch {
+      body = null;
+    }
+    throw new ApiError(response.status, friendlyErrorMessage(body), body);
+  }
+  return response.blob();
+}
+
+/**
+ * HU #14952 — captura del certificado del proveedor (Kyverum o manual), solo Super Admin.
+ * `GET /biometric-validations/{id}/provider-images/{kind}`; 404 si el proveedor no la devolvió.
+ */
+export function getProviderImage(id: string, kind: ManualImageKind, signal?: AbortSignal): Promise<Blob> {
+  return fetchImageBlob(`${BASE}/${encodeURIComponent(id)}/provider-images/${kind}`, signal);
+}
 
 export const manualReviewHttpClient: ManualReviewClient = {
   async listManual(params, signal) {
@@ -43,23 +71,8 @@ export const manualReviewHttpClient: ManualReviewClient = {
   getManualDetail: (id, signal) =>
     apiFetch<ManualDetail>(`${BASE}/${encodeURIComponent(id)}/manual-detail`, { signal }),
 
-  async getManualImage(id, kind, signal) {
-    const token = getToken();
-    const response = await fetch(
-      resolveApiUrl(`${BASE}/${encodeURIComponent(id)}/manual-images/${kind}`),
-      { headers: token ? { Authorization: `Bearer ${token}` } : {}, signal },
-    );
-    if (!response.ok) {
-      let body: { error?: unknown; detail?: unknown; title?: unknown } | null = null;
-      try {
-        body = (await response.json()) as typeof body;
-      } catch {
-        body = null;
-      }
-      throw new ApiError(response.status, friendlyErrorMessage(body), body);
-    }
-    return response.blob();
-  },
+  getManualImage: (id, kind, signal) =>
+    fetchImageBlob(`${BASE}/${encodeURIComponent(id)}/manual-images/${kind}`, signal),
 
   approveManual: (id) =>
     apiFetch<ManualApproveResult>(`${BASE}/${encodeURIComponent(id)}/manual-approve`, { method: 'POST' }),

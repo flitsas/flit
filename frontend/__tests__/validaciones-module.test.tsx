@@ -99,6 +99,8 @@ vi.mock('@/hooks/useNetworkScope', () => ({
 vi.mock('@/lib/api/superadmin-client', () => ({
   superadminClient: { listCompanies: mocks.listCompanies },
 }));
+// HU #14952 — las capturas del certificado tienen su propio test (CapturasIdentidadSuperAdmin.test.tsx).
+vi.mock('@/components/atom/modules/CapturasIdentidadSuperAdmin', () => ({ CapturasIdentidadSuperAdmin: () => null }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token-de-prueba' }));
 vi.mock('@/lib/auth/jwt', () => ({
   decodeJwtPayload: () => ({}),

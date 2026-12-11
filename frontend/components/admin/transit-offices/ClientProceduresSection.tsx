@@ -66,6 +66,7 @@ import {
   resolverFuenteMaestroOt,
 } from "@/lib/tramites/consolidado-entrega-ot";
 import { Icono } from "@flit/ui/Icono";
+import { LtPdfDropzone } from "./LtPdfDropzone";
 import { ClientProceduresTable } from "./ClientProceduresTable";
 import { useColumnWidths } from "@/components/atom/ColumnResizeHandle";
 import {
@@ -442,6 +443,14 @@ function LtOcrPanel({
       </p>
     </div>
   );
+}
+
+/** HU #14948 — el backend rechaza lo que no es PDF con 400 `invalid_mime`; se muestra su mensaje. */
+function mensajeInvalidMime(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.status !== 400) return null;
+  const body = err.body as { error?: string; message?: string } | undefined;
+  if (body?.error !== "invalid_mime") return null;
+  return body.message?.trim() || "La Licencia de Tránsito debe ser un archivo PDF.";
 }
 
 const OT_COLUMN_KEYS: readonly string[] = OT_PROCEDURES_COLUMNS.map((c) => c.key);
@@ -1162,7 +1171,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           // peor que no mostrar nada.
           const analizado = ltOcr?.fase === "listo" ? ltOcr.data : null;
           await adjuntarOtLicenciaTransito(target.id, ltFile, scope, analizado);
-        } catch {
+        } catch (errAdjunto) {
           // La aprobación YA quedó firme; solo falló el adjunto. Se puede reintentar con la
           // acción dedicada de Licencia de Tránsito.
           setApproveTarget(null);
@@ -1170,7 +1179,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           setLtFile(null);
           setLtOcr(null);
           show(
-            "Trámite aprobado, pero no se pudo adjuntar la Licencia de Tránsito. Reintenta la carga.",
+            mensajeInvalidMime(errAdjunto)
+              ? `Trámite aprobado, pero no se adjuntó la Licencia de Tránsito. ${mensajeInvalidMime(errAdjunto)}`
+              : "Trámite aprobado, pero no se pudo adjuntar la Licencia de Tránsito. Reintenta la carga.",
             "error",
           );
           return;
@@ -1450,8 +1461,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setLtOcr(null);
       // El veredicto ya se mostró en la modal antes de confirmar; aquí solo se acusa recibo.
       show("Licencia de Tránsito adjuntada.", "success");
-    } catch {
-      show("No se pudo adjuntar la Licencia de Tránsito.", "error");
+    } catch (err) {
+      show(mensajeInvalidMime(err) ?? "No se pudo adjuntar la Licencia de Tránsito.", "error");
     } finally {
       setActing(false);
     }
@@ -1924,19 +1935,18 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>¿Aprobar este trámite?</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{approveTarget.referenceNumber}</p>
-            <label className="mt-4 block text-xs font-semibold text-foreground">
-              Licencia de Tránsito (LT) — opcional
-              <input
-                type="file"
-                accept="application/pdf,image/jpeg,image/png,image/webp"
-                aria-label="Licencia de Tránsito (LT)"
-                className={`mt-1 ${OT_INPUT_CLS}`}
-                onChange={(e) => void seleccionarLt(e.target.files?.[0] ?? null)}
+            <div className="mt-4 text-xs font-semibold text-foreground">
+              <p className="mb-1">Licencia de Tránsito (LT) — opcional</p>
+              <LtPdfDropzone
+                file={ltFile}
+                onFile={(f) => void seleccionarLt(f)}
+                disabled={acting}
+                ariaLabel="Licencia de Tránsito (LT)"
               />
               <span className="mt-1 block text-[11px] font-normal opacity-60">
                 Se adjunta al expediente del trámite y entra al consolidado al generarlo o regenerarlo.
               </span>
-            </label>
+            </div>
             <LtOcrPanel estado={ltOcr} tramite={approveTarget} />
             <div className="mt-5 flex gap-3">
               <button
@@ -2430,13 +2440,14 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Adjuntar Licencia de Tránsito (LT)</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{ltTarget.referenceNumber}</p>
-            <input
-              type="file"
-              accept="application/pdf,image/jpeg,image/png,image/webp"
-              aria-label="Archivo de la Licencia de Tránsito"
-              className={`mt-4 ${OT_INPUT_CLS}`}
-              onChange={(e) => void seleccionarLt(e.target.files?.[0] ?? null)}
-            />
+            <div className="mt-4">
+              <LtPdfDropzone
+                file={ltFile}
+                onFile={(f) => void seleccionarLt(f)}
+                disabled={acting}
+                ariaLabel="Archivo de la Licencia de Tránsito"
+              />
+            </div>
             <p className="mt-1 text-[11px] opacity-60">
               Reemplaza la LT previa si existe; regenera el consolidado para incluirla.
             </p>

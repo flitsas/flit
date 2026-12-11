@@ -139,6 +139,8 @@ export const TRAMITES_COLUMNS: readonly TramitesColumnDef[] = [
   // HU #14744 — preferencia de dígito de la placa; solo matrícula inicial y no visible por defecto.
   { key: 'digitoPlaca', label: 'Dígito de placa', minPx: 140, fixed: true, group: GRUPO_DESGLOSE, soloTodosYMatriculas: true },
   { key: 'estado', label: 'Estado', minPx: 150, group: GRUPO_DESGLOSE },
+  // Épica #14914 (HU #14946, lado gestor) — texto libre del último rechazo; opcional, nunca en el default.
+  { key: 'motivoRechazo', label: 'Motivo del rechazo', minPx: 240, group: GRUPO_DESGLOSE },
   // Fijas: "3/5" con el nombre del paso, y dos fechas de formato constante.
   { key: 'paso', label: 'Paso', minPx: 130, fixed: true, group: GRUPO_DESGLOSE },
   { key: 'fechaCreacion', label: COPY.A04, minPx: 130, fixed: true, group: GRUPO_DESGLOSE },
@@ -517,6 +519,11 @@ const CAMPO_VIN = { ...campoTexto('vin', COPY.A02Vin, (row) => row.vin, 20), sor
 const CAMPO_VEHICULO = campoTexto('vehiculo', 'Marca / modelo', (row) => vehiculo(row), 24);
 // ADR-0059 — el export dice lo mismo que el chip: «Rechazado preasignación» cuando aplica.
 const CAMPO_ESTADO = { ...campoTexto('estado', 'Estado', (row) => estadoLabelConOrigen(row.estado, row.rejectedFrom), 22), sort: 'estado' };
+/** Motivo del último rechazo solo si el trámite está rechazado; si no, vacío. */
+function motivoRechazoDeFila(row: InstanceSummary): string {
+  return row.estado === 'rechazado' ? (row.ultimoRechazoMotivo?.trim() ?? '') : '';
+}
+
 const CAMPO_PASO = campoTexto('paso', 'Paso', (row) => `${row.pasoActual}/${row.totalPasos}`, 8);
 const CAMPO_PASO_NOMBRE = campoTexto('pasoNombre', 'Nombre del paso', (row) => stepLabel(row), 26);
 
@@ -612,6 +619,16 @@ const EXPORT_FIELDS: Record<string, TramitesExportField[]> = {
       value: (row) => digitoPlacaLabelDeFila(row),
       raw: (row) => texto(digitoPlacaLabelDeFila(row)),
       width: 18,
+    },
+  ],
+  // Vacía si el trámite no está rechazado (igual que la exportación del OT).
+  motivoRechazo: [
+    {
+      id: 'motivoRechazo',
+      label: 'Motivo del rechazo',
+      value: (row) => motivoRechazoDeFila(row),
+      raw: (row) => texto(motivoRechazoDeFila(row)),
+      width: 40,
     },
   ],
   estado: [CAMPO_ESTADO],

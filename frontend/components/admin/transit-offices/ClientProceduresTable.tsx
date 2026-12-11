@@ -21,6 +21,7 @@ import { ActionsMenu, type ActionsMenuItem } from "@/components/atom/ActionsMenu
 import { CasillaFilaLote } from "@/components/operacion/BarraSeleccionLote";
 import type { OtClientProcedure } from "@/lib/api/types-ot";
 import { digitoPlacaOt } from "@/lib/admin/ot-procedures-export";
+import { MotivoRechazoCelda } from "@/components/shared/MotivoRechazoCelda";
 import { formatOtDate, formatOtProcedureStatus, plateUpdateWindow, procedureStatusChip } from "./ot-utils";
 import {
   ESTADO_ICONO,
@@ -379,6 +380,9 @@ function renderCelda(
       );
     case "digitoPlaca":
       return <span data-testid="ot-digito-placa">{digitoPlacaOt(row)}</span>;
+    case "motivoRechazo":
+      // HU #14946 — render compartido con la bandeja del gestor (2 líneas + «Ver completo»).
+      return <MotivoRechazoCelda rechazado={row.status === "rechazado"} motivo={row.motivoRechazo} testIdPrefix="ot" />;
     case "vin":
       return row.vin?.trim() || "—";
     case "placa":
@@ -501,7 +505,7 @@ export function ClientProceduresTable({
       ? visibleColumns
           .map((k) => OT_PROCEDURES_COLUMNS.find((c) => c.key === k))
           .filter((c): c is (typeof OT_PROCEDURES_COLUMNS)[number] => c !== undefined)
-      : OT_PROCEDURES_COLUMNS.filter((c) => !c.soloTodosYMatriculas);
+      : OT_PROCEDURES_COLUMNS.filter((c) => !c.soloTodosYMatriculas && !c.opcional);
 
   /**
    * Acciones disponibles para una fila, en el orden en que el operador las necesita: primero

@@ -4886,6 +4886,68 @@ paths:
               schema:
                 $ref: "#/components/schemas/ResendCooldownErrorResponse"
 
+  /api/v1/security/invitations/{invitationId}/roles:
+    parameters:
+      - name: invitationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Security]
+      operationId: securityUpdateInvitationRoles
+      summary: Corrige los roles de una invitación pendiente (HU #14955)
+      description: >
+        Reemplaza el conjunto COMPLETO de roles de una invitación pendiente. No cambia el token, `LastSentAt`
+        ni el estado; el usuario activará su cuenta con los roles corregidos. Mismas reglas de rol que al invitar
+        (SuperAdmin no asignable, tipo de entidad, roles de administrador solo para administradores, alcance OT)
+        y mismo permiso/alcance que reenviar o cancelar. Compañía (`AdminCompany`) o SuperAdmin.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInvitationRolesRequest"
+      responses:
+        "200":
+          description: Roles actualizados.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateInvitationRolesResponse"
+        "400":
+          description: Sin roles (`NO_ROLES_SELECTED`) o rol de caja (`CAJA_ROLE_EXCLUSIVE`, solo ruta de compañía).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado.
+        "403":
+          description: Sin permiso o fuera de alcance.
+        "404":
+          description: La invitación no existe o no pertenece al alcance del caller (`INVITATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: La invitación ya no está pendiente (`INVITATION_NOT_PENDING`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Algún rol no es asignable. `code` = `SUPERADMIN_ROLE_NOT_ASSIGNABLE`, `ADMIN_ROLE_NOT_ASSIGNABLE`,
+            `ROLE_TARGET_ENTITY_TYPE_MISMATCH`, `ROLE_NOT_FOUND`, `TARGET_NOT_TRANSIT_OFFICE`,
+            `TARGET_TENANT_OUT_OF_SCOPE`, `CANNOT_INVITE_TO_OWN_TENANT`, `INVITER_NOT_AUTHORIZED` o `ROLE_NOT_ALLOWED` (hijas).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/security/invitations/{invitationId}:
     parameters:
       - name: invitationId
@@ -4922,6 +4984,73 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: La invitación ya no está pendiente (fue aceptada o cancelada previamente).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/admin/ot/invitations/{invitationId}/roles:
+    parameters:
+      - name: invitationId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: transitOfficeId
+        in: query
+        required: false
+        description: Obligatorio para SuperAdmin.
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Admin OT]
+      operationId: adminOtUpdateInvitationRoles
+      summary: Corrige los roles de una invitación pendiente (HU #14955)
+      description: >
+        Reemplaza el conjunto COMPLETO de roles de una invitación pendiente. No cambia el token, `LastSentAt`
+        ni el estado; el usuario activará su cuenta con los roles corregidos. Mismas reglas de rol que al invitar
+        (SuperAdmin no asignable, tipo de entidad, roles de administrador solo para administradores, alcance OT)
+        y mismo permiso/alcance que reenviar o cancelar. Permiso `ot.usuarios.manage`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInvitationRolesRequest"
+      responses:
+        "200":
+          description: Roles actualizados.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateInvitationRolesResponse"
+        "400":
+          description: Sin roles (`NO_ROLES_SELECTED`) o rol de caja (`CAJA_ROLE_EXCLUSIVE`, solo ruta de compañía).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado.
+        "403":
+          description: Sin permiso o fuera de alcance.
+        "404":
+          description: La invitación no existe o no pertenece al alcance del caller (`INVITATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: La invitación ya no está pendiente (`INVITATION_NOT_PENDING`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Algún rol no es asignable. `code` = `SUPERADMIN_ROLE_NOT_ASSIGNABLE`, `ADMIN_ROLE_NOT_ASSIGNABLE`,
+            `ROLE_TARGET_ENTITY_TYPE_MISMATCH`, `ROLE_NOT_FOUND`, `TARGET_NOT_TRANSIT_OFFICE`,
+            `TARGET_TENANT_OUT_OF_SCOPE`, `CANNOT_INVITE_TO_OWN_TENANT`, `INVITER_NOT_AUTHORIZED` o `ROLE_NOT_ALLOWED` (hijas).
           content:
             application/json:
               schema:
@@ -8533,6 +8662,53 @@ paths:
         "404":
           description: Kind inválido, validación inexistente o sin esa imagen en el ciclo actual (code not_found).
 
+  /api/v1/tramites/biometric-validations/{id}/provider-images/{kind}:
+    get:
+      operationId: getIdentityValidationProviderImage
+      tags: [Tramites, Identidad]
+      summary: Imagen de una validación de identidad, Kyverum o manual (solo Super Admin) — HU #14951, Feature #14943
+      description: >
+        Contrato uniforme para prevalidación, validación de trámite y validación manual. Entrega los bytes de la imagen desde
+        el almacenamiento de adjuntos, con su Content-Type real y `Cache-Control: no-store` (más `Pragma: no-cache` y
+        `X-Content-Type-Options: nosniff`). Es el único acceso: no hay URL pública ni firmada ni ruta de storage. Solo Super
+        Admin (403 `super_admin_required` al resto, 401 anónimo). `kind` ∈ `rostro`, `anverso`, `reverso`, `firma`
+        (alias `face`, `front`, `back`, `signature`); 404 `not_found` si el kind es otro, la validación no existe o esa imagen
+        no está disponible (`BiometricValidationDto.imagenes` = `no_devuelta`). En una validación manual solo cuenta la
+        captura del ciclo actual. Cada entrega queda auditada (`manual_imagenes_consultadas`, `recurso=imagen:<kind>; origen=<proveedor>`,
+        sin rutas ni PII).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [rostro, anverso, reverso, firma, face, front, back, signature]
+      responses:
+        "200":
+          description: Contenido de la imagen.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        "401":
+          description: Sin sesión.
+        "403":
+          description: El usuario no es Super Admin (code super_admin_required).
+        "404":
+          description: Kind inválido, validación inexistente o imagen no disponible (code not_found).
+
   /api/v1/tramites/biometric-validations/{id}/manual-approve:
     post:
       operationId: approveManualIdentityValidation
@@ -9244,6 +9420,68 @@ paths:
           description: >
             `FORZAR_MATRICULA_NO_APLICA` — el trámite no es de matrícula inicial, el vehículo no figura
             matriculado o su estado no se pudo confirmar (extension `vehicleStatus`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/tramites/instances/{id}/fur-observaciones:
+    put:
+      operationId: guardarProcedureInstanceFurObservaciones
+      tags: [Tramites]
+      summary: Guardar la observación del FUR con el trámite Entregado (HU #14949)
+      description: >
+        Guarda la observación que se imprime en el recuadro de observaciones del FUR (field value `fur_observations`),
+        regenera el FUR, invalida los consolidados y registra el evento de control `observacion_fur_actualizada` (autor,
+        hora y texto) en el tracking. NO es un cambio de estado: no agrega línea al historial de estados. Solo con el
+        trámite en `entregado`; en cualquier otro estado responde 409 sin cambios. Acepta texto vacío (limpia la
+        observación). Máximo 2.000 caracteres (tras recortar espacios). Si el texto es idéntico al vigente responde
+        200 con `cambio=false` y no regenera ni registra evento. Si la regeneración del FUR falla, la observación queda
+        guardada y `furRegenerado=false` con el código en `errorRegeneracion`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuardarFurObservacionesRequest"
+      responses:
+        "200":
+          description: Observación guardada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuardarFurObservacionesResult"
+        "400":
+          description: Falta X-Tenant-Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Trámite no encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: El trámite no está en estado `entregado` (`estado_invalido`). No se modifica nada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: La observación supera 2.000 caracteres (`observacion_demasiado_larga`).
           content:
             application/json:
               schema:
@@ -17367,6 +17605,112 @@ paths:
         "409": { description: "cobro_no_anulable: el trámite ya llegó a FLIT 2.0 o pasó la ventana." }
         "503": { description: "portal_no_disponible." }
 
+  /api/v1/admin/companies/{headTenantId}/children/{childTenantId}/invitations/{invitationId}/roles:
+    parameters:
+      - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: childTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: invitationId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Admin · Usuarios de hijos]
+      operationId: adminCompanyChildUpdateInvitationRoles
+      summary: Corrige los roles de una invitación pendiente (HU #14955)
+      description: >
+        Reemplaza el conjunto COMPLETO de roles de una invitación pendiente. No cambia el token, `LastSentAt`
+        ni el estado; el usuario activará su cuenta con los roles corregidos. Mismas reglas de rol que al invitar
+        (SuperAdmin no asignable, tipo de entidad, roles de administrador solo para administradores, alcance OT)
+        y mismo permiso/alcance que reenviar o cancelar. Cabeza de grupo sobre una hija propia.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInvitationRolesRequest"
+      responses:
+        "200":
+          description: Roles actualizados.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateInvitationRolesResponse"
+        "400":
+          description: Sin roles (`NO_ROLES_SELECTED`) o rol de caja (`CAJA_ROLE_EXCLUSIVE`, solo ruta de compañía).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: No autenticado.
+        "403":
+          description: Sin permiso o fuera de alcance.
+        "404":
+          description: La invitación no existe o no pertenece al alcance del caller (`INVITATION_NOT_FOUND`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: La invitación ya no está pendiente (`INVITATION_NOT_PENDING`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: >
+            Algún rol no es asignable. `code` = `SUPERADMIN_ROLE_NOT_ASSIGNABLE`, `ADMIN_ROLE_NOT_ASSIGNABLE`,
+            `ROLE_TARGET_ENTITY_TYPE_MISMATCH`, `ROLE_NOT_FOUND`, `TARGET_NOT_TRANSIT_OFFICE`,
+            `TARGET_TENANT_OUT_OF_SCOPE`, `CANNOT_INVITE_TO_OWN_TENANT`, `INVITER_NOT_AUTHORIZED` o `ROLE_NOT_ALLOWED` (hijas).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/v1/admin/companies/{headTenantId}/children/status/bulk:
+    parameters:
+      - { name: headTenantId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [Admin · Red de compañías]
+      operationId: adminCompanyChildrenBulkSetStatus
+      summary: Activa o desactiva varias compañías hijas en lote (HU #14953)
+      description: >
+        Aplica el mismo efecto que `PUT .../children/{childTenantId}/status` a cada hija, en UNA transacción
+        (todo o nada). Se valida el parentesco de TODAS antes de escribir: si alguna no es hija de la cabeza no
+        cambia ninguna (403 `FORBIDDEN_GROUP_HEAD_SCOPE`). Tope de 100 ids por llamada; los repetidos se ignoran.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [childTenantIds, estadoActivo]
+              properties:
+                childTenantIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, format: uuid }
+                estadoActivo:
+                  type: boolean
+      responses:
+        "200":
+          description: Hijas actualizadas (proyección de listado de cada una).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { type: object }
+        "401":
+          description: No autenticado.
+        "403":
+          description: No es la cabeza del grupo o alguna compañía no es hija suya (nada cambia).
+        "404":
+          description: Alguna compañía no existe (nada cambia).
+        "422":
+          description: Lista vacía (`CHILD_IDS_EMPTY`) o más de 100 (`CHILD_IDS_TOO_MANY`).
+
 components:
   securitySchemes:
     bearerAuth:
@@ -20244,6 +20588,22 @@ components:
           type: string
           description: Solo si el bloqueo es forzable (preflight-preview) y el llamador es SuperAdmin; reutilizable con `forzarMatricula`.
 
+    UpdateInvitationRolesRequest:
+      type: object
+      required: [roleIds]
+      properties:
+        roleIds:
+          type: array
+          minItems: 1
+          description: Conjunto completo de roles de la invitación (reemplaza a los anteriores).
+          items: { type: string, format: uuid }
+    UpdateInvitationRolesResponse:
+      type: object
+      properties:
+        invitationId: { type: string, format: uuid }
+        roleIds:
+          type: array
+          items: { type: string, format: uuid }
     ErrorResponse:
       type: object
       properties:
@@ -23314,6 +23674,14 @@ components:
           description: >
             HU #12791 — adjunto `consolidado_maestro` enviado en esa radicación
             (`quipux_submissions.attachment_id`). Null si no se ha radicado.
+        motivoRechazo:
+          type: string
+          nullable: true
+          description: >
+            HU #14945 — motivo completo del rechazo (`procedure_instance_status_history.reason` de la última
+            fila a `rechazado`), en la lista y en el detalle. Solo con estado actual `rechazado` (incluye el
+            rechazo desde preasignación); null si el trámite no está rechazado o se rechazó sin motivo.
+            Aditivo; se proyecta en la misma consulta de la lista (sin N+1).
         clase:
           type: string
           nullable: true
@@ -23620,6 +23988,22 @@ components:
         metadataJson:
           type: string
           nullable: true
+    GuardarFurObservacionesRequest:
+      type: object
+      properties:
+        observacion:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: Texto de la observación del FUR. Nulo o vacío limpia la observación.
+    GuardarFurObservacionesResult:
+      type: object
+      required: [cambio, furRegenerado]
+      properties:
+        observacion: { type: string, nullable: true, description: Observación vigente tras guardar. }
+        cambio: { type: boolean, description: "false si el texto era idéntico al vigente (no se regeneró ni se registró evento)." }
+        furRegenerado: { type: boolean }
+        errorRegeneracion: { type: string, nullable: true, description: Código de error si el FUR no se pudo regenerar. }
     PrendaDto:
       type: object
       description: >
@@ -23725,6 +24109,8 @@ components:
             HU #14302 (Épica #14271) — `true` solo si la validación es MANUAL, está aprobada y su carta de identidad ya fue
             generada. Cuando es `true`, la carta se descarga por `GET /api/v1/tramites/instances/{id}/biometric/{validationId}/certificado`.
             No expone la ruta, la serie ni el hash.
+        imagenes:
+          $ref: "#/components/schemas/IdentityImagesStatus"
         kyverumVerificationId:
           type: string
           nullable: true
@@ -24370,6 +24756,20 @@ components:
           description: >
             HU #14302 — `true` solo si la validación es manual, está aprobada y su carta de identidad ya fue generada (misma regla
             que `BiometricValidationDto.cartaDisponible`). Se descarga por `GET /api/v1/tramites/biometric-validations/{id}/certificado`.
+    IdentityImagesStatus:
+      type: object
+      description: >
+        HU #14951 (Feature #14943) — estado de las 4 imágenes de una validación, uniforme para Kyverum y manual. Sin rutas ni URLs:
+        los bytes salen por `GET /api/v1/tramites/biometric-validations/{id}/provider-images/{kind}` (solo Super Admin). Solo es
+        significativo con la validación aprobada (Kyverum) o con captura recibida (manual); antes todas vienen `no_devuelta`.
+        Las validaciones Kyverum aprobadas antes de este cambio llenan rostro/anverso/reverso al abrir el detalle
+        (`GET /api/v1/tramites/biometric-validations/{id}`), no en el listado.
+      required: [rostro, anverso, reverso, firma]
+      properties:
+        rostro: { type: string, enum: [disponible, no_devuelta] }
+        anverso: { type: string, enum: [disponible, no_devuelta] }
+        reverso: { type: string, enum: [disponible, no_devuelta] }
+        firma: { type: string, enum: [disponible, no_devuelta] }
     ManualPhotoCheck:
       type: object
       required: [estado]

@@ -359,6 +359,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
     audience: "Gestor",
     sectionId: "gestor",
     keywords: [
+      "observaciones del fur",
+      "observación entregado",
       "seguimiento",
       "estados",
       "borrador",
@@ -407,6 +409,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "«Exportar» genera un Excel con TODAS las filas que cumplen los filtros actuales, no solo las de pantalla.",
           "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
           "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
+          "Desde «Columnas» también puedes activar «Motivo del rechazo». En los trámites rechazados muestra el motivo que escribió el organismo, en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro. En los demás estados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel.",
         ],
       },
       {
@@ -420,7 +423,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Preparado: datos completos, listo para radicar. Si el organismo recibe por Quipux, también es el estado mientras el trámite espera en cola a que Quipux confirme la radicación.",
           "Preasignación (solo matrícula inicial en ruta larga): radicado sin placa; el organismo debe asignarla. Aún no está en su cola de decisión.",
           "Asignado: el organismo ya asignó la placa. Te toca gestionar SOAT e impuestos y pulsar «Enviar al OT» (acción de la fila).",
-          "Entregado: en revisión del organismo de tránsito.",
+          "Entregado: en revisión del organismo de tránsito. En el detalle puedes escribir o corregir las «Observaciones del FUR» (hasta 2.000 caracteres): al pulsar «Guardar observación» el FUR se vuelve a generar con ese texto y la línea de tiempo registra «Observación del FUR actualizada» con quién la hizo y cuándo. En los demás estados la observación solo se lee.",
           "En subsanación: el organismo pide correcciones; corrige lo indicado desde el detalle y reenvía.",
           "Aprobado: decisión final favorable. Solo el Administrador de la compañía puede pedir revocatoria dentro de la ventana permitida.",
           "Rechazado: decisión desfavorable; revisa el motivo en el detalle. El distintivo «Rechazado preasignación» indica que el organismo rechazó antes de asignar la placa.",
@@ -984,6 +987,8 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
     audience: "Gestor",
     sectionId: "gestor",
     keywords: [
+      "corregir rol invitación",
+      "invitación pendiente rol",
       "usuarios",
       "invitar usuario",
       "invitacion",
@@ -1032,6 +1037,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "2. Invitar un usuario",
         paragraphs: [
           "En la pestaña Usuarios, «Invitar usuario»: nombre, correo, perfil y roles que aplican a tu compañía. La persona recibe un enlace de activación por correo; hasta que lo use, la fila queda en «Onboarding» y puedes reenviar o cancelar la invitación.",
+          "Si invitaste a alguien con el rol equivocado, en «Acciones» de su fila pendiente elige «Corregir rol», marca el rol correcto y guarda. La invitación sigue pendiente y el correo que ya le llegó sigue sirviendo: no hace falta reenviarlo.",
         ],
       },
       {
@@ -1092,7 +1098,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "1. Pulsa «Nuevo rol». El editor es una sola lista: «Datos del rol», «Módulos» y «Tipos de servicio».",
           "2. En «Datos del rol» escribe el nombre y, si quieres, una descripción.",
           "3. En «Módulos» y «Tipos de servicio» marca los permisos del rol. La lista solo muestra los que tú tienes y que están habilitados para tu compañía; los permisos de plataforma (como los banners) no se pueden dar. En «Trámites: Matrículas», «Traspasos» y «Otros trámites» cada tipo de servicio tiene «Ver» y «Crear»: «Crear» solo se habilita si «Ver» está marcado y, al quitar «Ver», también se quita «Crear».",
-          "4. Pulsa «Crear rol»: guarda todo. Si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Para cambiarlo o quitarlo después, abre «Acciones» en su fila y elige «Editar» o «Eliminar»; en un rol de FLIT, «Ver permisos».",
+          "4. Pulsa «Crear rol»: guarda todo. Si falta el nombre, ves el aviso debajo del campo y el cursor queda allí. Para cambiarlo o quitarlo después (nombre, descripción o permisos, que se guardan juntos), abre «Acciones» en su fila y elige «Editar» o «Eliminar»; en un rol de FLIT, «Ver permisos».",
         ],
         callouts: [
           {

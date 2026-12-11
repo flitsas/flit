@@ -24,6 +24,7 @@ import { TramiteDetalleComercial } from './detalle/TramiteDetalleComercial';
 import { TramiteDetalleIdentidad } from './detalle/TramiteDetalleIdentidad';
 import { RevocationRequestButton } from './RevocationRequestButton';
 import { DetalleResumen } from './detalle/DetalleResumen';
+import { FurObservacionesBloque, FUR_OBSERVATIONS_KEY } from './detalle/FurObservacionesBloque';
 import { TimelineTrackPanel } from './detalle/TimelineTrackPanel';
 import { guardarBlob } from '@/lib/guardar-blob';
 import {
@@ -782,7 +783,27 @@ export function TramiteDetalleModal({
                   integrado={!panelTracking}
                 />
               );
-              return panelTracking ? stepper : <DetalleResumen item={item} detalle={detail} pasos={stepper} />;
+              return panelTracking ? stepper : (
+                <DetalleResumen
+                  item={item}
+                  detalle={detail}
+                  pasos={stepper}
+                  observacionFur={
+                    instanceId && detail ? (
+                      <FurObservacionesBloque
+                        instanceId={instanceId}
+                        tenantId={tenantId}
+                        estado={estadoVigente}
+                        valor={
+                          detail.fieldValues?.find((f) => f.fieldKey === FUR_OBSERVATIONS_KEY)?.valueText
+                        }
+                        soloLectura={readOnly}
+                        onGuardado={() => setDetailReloadKey((k) => k + 1)}
+                      />
+                    ) : null
+                  }
+                />
+              );
             })()}
 
             <div className="mt-3 grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
@@ -824,7 +845,8 @@ export function TramiteDetalleModal({
                                     e.tipo === 'reasignar_gestor_admin' ||
                                     e.tipo === 'revocatoria_solicitada' ||
                                     e.tipo === 'revocatoria_aprobada' ||
-                                    e.tipo === 'revocatoria_rechazada',
+                                    e.tipo === 'revocatoria_rechazada' ||
+                                    e.tipo === 'observacion_fur_actualizada',
                                 ),
                               ),
                             )
