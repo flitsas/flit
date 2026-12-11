@@ -1,0 +1,97 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ConsultasImpuesto } from "@/components/tablero/vistasDetalle/ConsultasImpuesto";
+
+// Uso de ejemplo: en el detalle de la celda de impuesto (B10, D10.1): cada consulta de impuesto de la placa en su acordeón
+// con fecha, marca de resultado y total; «Verificar pago» (con permiso) publica una consulta nueva que ignora la regla del
+// mismo día; si una consulta con deuda es seguida por una en paz y salvo, entre las dos va «Pasó a paz y salvo».
+
+const CONSULTAS = /^GET \/api\/v1\/diagnostico\/diagnosticos\/D1\/vehiculos\/V1\/impuesto\/consultas/;
+const VERIFICAR = /^POST \/api\/v1\/diagnostico\/diagnosticos\/D1\/vehiculos\/V1\/impuesto\/verificar-pago/;
+
+const consulta = (id: string, fecha: string, estado: string, tieneDeuda: boolean | null, monto: number | null) => ({ id, fecha, estado, tiene_deuda: tieneDeuda, monto_total: monto });
+
+function api(reglas: Array<[RegExp, () => Response]>) {
+  const fetchMock = vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(String(u), "http://app");
+    const clave = `${init?.method ?? "GET"} ${url.pathname}`;
+    const regla = reglas.find(([r]) => r.test(clave));
+    if (!regla) throw new Error(`sin simular ${clave}`);
+    return regla[1]();
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("B10 — consultas de impuesto en acordeones y «Verificar pago»", () => {
+  it("3 consultas: 3 acordeones con fecha, marca y total", async () => {
+    api([
+      [
+        CONSULTAS,
+        () =>
+          Response.json({
+            items: [
+              consulta("C3", "2026-12-10T15:00:00Z", "COMPLETADO", true, 884000),
+              consulta("C2", "2026-12-05T15:00:00Z", "ERROR", null, null),
+              consulta("C1", "2026-12-01T15:00:00Z", "COMPLETADO", false, 0),
+            ],
+          }),
+      ],
+    ]);
+    render(<ConsultasImpuesto diagnosticoId="D1" vehiculoId="V1" puedeVerificar />);
+    const botones = await screen.findAllByRole("button", { name: /Consulta del/ });
+    expect(botones).toHaveLength(3);
+    expect(within(botones[0]).getByText("Con deuda")).toBeInTheDocument();
+    expect(within(botones[0]).getByText(/884\.000/)).toBeInTheDocument();
+    expect(within(botones[1]).getByText("Con error")).toBeInTheDocument();
+    expect(within(botones[2]).getByText("Paz y salvo")).toBeInTheDocument();
+    expect(within(botones[0]).getByText(/10\/12\/2026/)).toBeInTheDocument();
+  });
+
+  it("verificar y ver el cambio: consulta nueva «En curso» y luego el rótulo «Pasó a paz y salvo»", async () => {
+    let fase = 0;
+    api([
+      [
+        CONSULTAS,
+        () =>
+          Response.json({
+            items:
+              fase === 0
+                ? [consulta("C1", "2026-12-10T14:00:00Z", "COMPLETADO", true, 884000)]
+                : fase === 1
+                  ? [consulta("C2", "2026-12-10T16:00:00Z", "EN_CURSO", null, null), consulta("C1", "2026-12-10T14:00:00Z", "COMPLETADO", true, 884000)]
+                  : [consulta("C2", "2026-12-10T16:00:00Z", "COMPLETADO", false, 0), consulta("C1", "2026-12-10T14:00:00Z", "COMPLETADO", true, 884000)],
+          }),
+      ],
+      [
+        VERIFICAR,
+        () => {
+          fase = 1;
+          return Response.json({ id: "C2" }, { status: 202 });
+        },
+      ],
+    ]);
+    render(<ConsultasImpuesto diagnosticoId="D1" vehiculoId="V1" puedeVerificar intervaloSondeoMs={10} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Verificar pago" }));
+    await waitFor(() => expect(within(screen.getAllByRole("button", { name: /Consulta del/ })[0]).getByText("En curso")).toBeInTheDocument());
+    fase = 2;
+    expect(await screen.findByText("Pasó a paz y salvo")).toBeInTheDocument();
+  });
+
+  it("sin permiso de consultar no ve «Verificar pago»", async () => {
+    api([[CONSULTAS, () => Response.json({ items: [consulta("C1", "2026-12-10T14:00:00Z", "COMPLETADO", true, 884000)] })]]);
+    render(<ConsultasImpuesto diagnosticoId="D1" vehiculoId="V1" puedeVerificar={false} />);
+    await screen.findAllByRole("button", { name: /Consulta del/ });
+    expect(screen.queryByRole("button", { name: "Verificar pago" })).toBeNull();
+  });
+
+  it("error con Reintentar y vacío", async () => {
+    let n = 0;
+    api([[CONSULTAS, () => (n++ === 0 ? Response.json({}, { status: 500 }) : Response.json({ items: [] }))]]);
+    render(<ConsultasImpuesto diagnosticoId="D1" vehiculoId="V1" puedeVerificar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByText("Aún no hay consultas de impuesto de esta placa.")).toBeInTheDocument();
+  });
+});

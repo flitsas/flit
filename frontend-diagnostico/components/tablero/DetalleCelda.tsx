@@ -45,6 +45,7 @@ import {
   Vacio,
 } from "./vistasDetalle/comun";
 import { IconoAviso } from "@flit/ui/IconoAviso";
+import { ConsultasImpuesto } from "./vistasDetalle/ConsultasImpuesto";
 import { LiquidacionesImpuesto } from "./vistasDetalle/LiquidacionesImpuesto";
 
 /** Datos para descargar las liquidaciones del impuesto; sin ellos (backoffice, pruebas) no hay botones. */
@@ -52,6 +53,8 @@ export interface DescargasDetalle {
   diagnosticoId: string;
   /** Capacidad `descargarReportes` de la sesión de la compañía. */
   puedeDescargar: boolean;
+  /** B10: capacidad de consultar (`reprocesarConsultas`): «Verificar pago» del impuesto. Ausente = sin el botón. */
+  puedeVerificarPago?: boolean;
 }
 
 // Cuerpo del detalle de una celda (HU #13801; HU #14087): desde HU #14087 se pinta en su página, en pestaña nueva
@@ -564,6 +567,9 @@ function Respuesta({ detalle, descargas }: { detalle: Detalle; descargas?: Desca
           puedeDescargar={Boolean(descargas?.diagnosticoId) && (descargas?.puedeDescargar ?? false)}
         />
       )}
+      {detalle.fuente === "IMPUESTO_DEPARTAMENTAL" && descargas?.diagnosticoId ? (
+        <ConsultasImpuesto diagnosticoId={descargas.diagnosticoId} vehiculoId={detalle.vehiculo_id} puedeVerificar={descargas.puedeVerificarPago ?? false} />
+      ) : null}
     </Seccion>
   );
 }
