@@ -100,11 +100,12 @@ public sealed class InformeGerencialPdfGenerador
     private static void PintarPie(IContainer x, InformeGerencialContenido c) =>
         x.Row(r =>
         {
-            r.RelativeItem().Text($"{c.Empresa} · Generado el {c.Generado}").FontSize(7).FontColor(Muted);
+            // Un nombre de empresa largo no empuja la fecha ni la página: se corta en una línea.
+            r.RelativeItem().PaddingRight(12).Text(c.Empresa).FontSize(7).FontColor(Muted).ClampLines(1);
             r.AutoItem().Text(t =>
             {
                 t.DefaultTextStyle(s => s.FontSize(7).FontColor(Muted));
-                t.Span("Página ");
+                t.Span($"Generado el {c.Generado} · Página ");
                 t.CurrentPageNumber();
                 t.Span(" de ");
                 t.TotalPages();

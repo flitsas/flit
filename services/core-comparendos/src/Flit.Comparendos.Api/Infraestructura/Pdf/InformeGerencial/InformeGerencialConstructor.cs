@@ -89,12 +89,14 @@ public static class InformeGerencialConstructor
 
     internal static string Frase(InformeGerencialDatos d)
     {
-        var r = d.Operacion.Resumen;
+        // La cartera es «a hoy» (activo y sin pagar, como la bandeja con pagado=false) y no mira el periodo; la deuda es la de la
+        // tarjeta «Deuda sin pagar». No se mezcla con Operacion.Resumen, que con fechas cuenta lo impuesto en el periodo.
+        var c = d.Cartera;
         var partes = new List<string>
         {
-            r.Pendientes == 0
-                ? $"{d.Empresa} no tiene comparendos pendientes en este periodo."
-                : $"{d.Empresa} tiene {Plural(r.Pendientes, "comparendo pendiente", "comparendos pendientes")}{(r.ValorPendiente is { } v ? $" por {Pesos(v)}" : "")} en {Plural(r.Vehiculos, "vehículo", "vehículos")}.",
+            c.Pendientes == 0
+                ? $"A hoy, {d.Empresa} no tiene comparendos pendientes."
+                : $"A hoy, {d.Empresa} tiene {Plural(c.Pendientes, "comparendo pendiente", "comparendos pendientes")} en {Plural(c.Vehiculos, "vehículo", "vehículos")}, con una deuda sin pagar de {Pesos(d.Kpis.DeudaActivaTotal)}.",
         };
         if (d.Serie.Count > 0 && d.Serie[^1] is { Cantidad: > 0 } ultimo)
             partes.Add($"En {MesLargo(ultimo.Periodo)} {(ultimo.Cantidad == 1 ? "ocurrió 1 infracción" : $"ocurrieron {Miles(ultimo.Cantidad)} infracciones")}.");

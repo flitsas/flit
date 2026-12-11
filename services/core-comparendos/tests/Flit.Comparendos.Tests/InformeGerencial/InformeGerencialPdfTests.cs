@@ -79,6 +79,7 @@ public sealed class InformeGerencialPdfTests
         Ejemplo() with
         {
             Kpis = new Kpis(0, 0, 0, 0, null, 0, 0, 0, 0, new DateOnly(2026, 12, 22)),
+            Cartera = Ejemplo().Cartera with { Pendientes = 0, Vehiculos = 0 },
             Dinero = Ejemplo().Dinero with { Organismos = [] },
             Operacion = Ejemplo().Operacion with { Resumen = new ResumenOperacion(0, 0, 0, 0, 0), Calendario = [new("2026-12", 0, 0), new("2027-01", 0, 0)] },
             Dp = Ejemplo().Dp with { PorOrganismo = [], Enviados = 0, TasaExito = null },
@@ -125,7 +126,7 @@ public sealed class InformeGerencialPdfTests
     {
         var c = InformeGerencialConstructor.Construir(Ejemplo());
 
-        c.Frase.Should().Be("Renting Colombia SAS tiene 5.975 comparendos pendientes por $ 4 mil M en 4.542 vehículos. "
+        c.Frase.Should().Be("A hoy, Renting Colombia SAS tiene 5.975 comparendos pendientes en 4.542 vehículos, con una deuda sin pagar de $ 4 mil M. "
             + "En noviembre de 2026 ocurrieron 812 infracciones. De los derechos de petición respondidos, el 62 % salió favorable.");
         c.Indicadores.Should().HaveCount(8);
         c.Indicadores.Select(i => (i.Etiqueta, i.Valor)).Should().Equal(
@@ -173,9 +174,9 @@ public sealed class InformeGerencialPdfTests
     public void Plural_YUnSoloComparendo()
     {
         var d = Ejemplo();
-        d = d with { Operacion = d.Operacion with { Resumen = new ResumenOperacion(1, 604_000m, 1, 0, 1) }, Serie = [new MesInfraccion("2026-11", 1, 604_000m)], Kpis = d.Kpis with { TasaExitoDp = null } };
+        d = d with { Cartera = d.Cartera with { Pendientes = 1, Vehiculos = 1 }, Kpis = d.Kpis with { DeudaActivaTotal = 604_000m, TasaExitoDp = null }, Operacion = d.Operacion with { Resumen = new ResumenOperacion(1, 604_000m, 1, 0, 1) }, Serie = [new MesInfraccion("2026-11", 1, 604_000m)] };
 
-        InformeGerencialConstructor.Construir(d).Frase.Should().Be("Renting Colombia SAS tiene 1 comparendo pendiente por $ 604.000 en 1 vehículo. En noviembre de 2026 ocurrió 1 infracción.");
+        InformeGerencialConstructor.Construir(d).Frase.Should().Be("A hoy, Renting Colombia SAS tiene 1 comparendo pendiente en 1 vehículo, con una deuda sin pagar de $ 604.000. En noviembre de 2026 ocurrió 1 infracción.");
         InformeGerencialConstructor.Construir(d).Indicadores[4].Nota.Should().Be("1 resuelto en 30 días");
     }
 
@@ -201,7 +202,7 @@ public sealed class InformeGerencialPdfTests
                 .And.Contain("Cómo evoluciona").And.Contain("Dónde está la deuda").And.Contain("Calendario legal").And.Contain("Gestión jurídica")
                 .And.Contain("Tipologías alegadas").And.Contain("Placas con más deuda").And.Contain("Infracciones más costosas").And.Contain("GZL987");
             texto.Should().Contain($"Página 1 de {Paginas(pdf)}").And.Contain($"Página {Paginas(pdf)} de {Paginas(pdf)}");
-            texto.Should().Contain("Renting Colombia SAS · Generado el 01/12/2026 09:30");
+            texto.Should().Contain("Generado el 01/12/2026 09:30 · Página 1 de");
         }
     }
 
@@ -220,7 +221,7 @@ public sealed class InformeGerencialPdfTests
     public void Generar_SinDatos_CadaSeccionLoDiceConUnaFrase()
     {
         var c = InformeGerencialConstructor.Construir(Vacio());
-        c.Frase.Should().Be("Renting Colombia SAS no tiene comparendos pendientes en este periodo.");
+        c.Frase.Should().Be("A hoy, Renting Colombia SAS no tiene comparendos pendientes.");
         c.Serie.Should().BeEmpty();
         c.Calendario.Should().BeEmpty();
 
@@ -236,6 +237,39 @@ public sealed class InformeGerencialPdfTests
             })
                 Regex.Replace(texto, @"\s+", " ").Should().Contain(frase);
         }
+    }
+
+    /// <summary>Repaso de calidad: nombres muy largos, todas las tablas al tope de filas, textos largos y sin NIT.</summary>
+    internal static InformeGerencialDatos Estres()
+    {
+        const string largo = "SECRETARIA DE TRANSITO Y TRANSPORTE DEL MUNICIPIO DE SAN JOSE DE CUCUTA NORTE DE SANTANDER";
+        var d = Ejemplo();
+        return d with
+        {
+            Empresa = "Compañía Colombiana de Arrendamiento Operativo de Vehículos y Flotas Empresariales S.A.S.",
+            Nit = null,
+            Dinero = d.Dinero with { Organismos = Enumerable.Range(1, 10).Select(i => new DineroOrganismo(Guid.NewGuid(), $"{largo} {i}", 100 * i, 10_000_000m * i, 0)).ToList() },
+            Dp = d.Dp with { PorOrganismo = Enumerable.Range(1, 14).Select(i => new FilaDp($"o{i}", $"{largo} {i}", 20 - i, 5, 3, 2, 18.5m, 0.5m)).ToList() },
+            DpGerente = d.DpGerente with { Tipologias = Enumerable.Range(1, 14).Select(i => new TipologiaAlegada($"T{i:00}", "Indebida notificación del comparendo por correo certificado sin constancia de entrega", 10, 1_000_000m * i, 5, 5, 0.5m)).ToList() },
+            Vehiculos = new VehiculosGerente(Enumerable.Range(1, 20).Select(i => new PlacaValor($"ABC{i:000}", 40 - i, 3, 50_000_000m - (i * 1_000_000m))).ToList(), 20, 1),
+            OperacionGerente = d.OperacionGerente with { InfraccionesCostosas = Enumerable.Range(1, 12).Select(i => new InfraccionFrecuente($"C{i:00}", "Conducir un vehículo a velocidad superior a la máxima permitida en zonas escolares, residenciales u hospitalarias", 100 * i, 1_000_000_000m / i)).ToList() },
+            Hallazgos = d.Hallazgos.Select(h => h with { Detalle = h.Detalle + " " + h.Detalle + " " + h.Detalle }).ToList(),
+        };
+    }
+
+    [Fact]
+    public void Generar_Estres_NombresLargosYTablasAlTope_SinNit()
+    {
+        var c = InformeGerencialConstructor.Construir(Estres());
+        c.Alcance.Should().NotContain("NIT").And.EndWith("1 al 30 de noviembre de 2026");
+        c.Organismos.Should().HaveCount(InformeGerencialConstructor.TopeOrganismos);
+        new[] { c.Juridica, c.Tipologias, c.Placas, c.Infracciones }.Should().OnlyContain(t => t.Filas.Count == InformeGerencialConstructor.TopeFilas);
+
+        var pdf = Generar(Estres(), "informe-gerencial-estres.pdf");
+
+        pdf.Take(4).Should().Equal(PdfMagic);
+        if (Pdftotext(pdf) is { } texto)
+            texto.Should().Contain($"Página {Paginas(pdf)} de {Paginas(pdf)}").And.Contain("ABC010").And.NotContain("ABC011");
     }
 
     [Theory]
