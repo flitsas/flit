@@ -158,6 +158,23 @@ public sealed class ReportePortalTests
         Radicados(pagina!).Should().BeEquivalentTo(["R-3", "R-4"]);
     }
 
+    [Fact] // HU #14963 AC13: reportes del portal
+    public async Task ExceptoReservados_ElPortalReservadoPorOtroNoApareceEnElReporteDelOrganismo()
+    {
+        var (db, _) = Sembrar();
+        await using var ctx = Contexto(db);
+        var resolver = new Flit.Admin.Tests.OtClientProcedures.FixedRestrictionResolver(
+            Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([Portal]));
+        var handler = new ListarReportePortalHandler(new ReportePortalReadRepository(ctx, clientScope: resolver));
+
+        var libre = await Listar(db, Organismo(OtB));
+        var r = await handler.HandleAsync(Organismo(OtB), Todo, null, null, Ct);
+
+        Radicados(libre.Pagina!).Should().BeEquivalentTo(["R-3", "R-4"]);
+        r.Error.Should().BeNull();
+        r.Pagina!.Items.Should().BeEmpty("el cliente reservado no se ve y la lista no se interpreta como «sin restricción»");
+    }
+
     // ── E1 · AC3 otro organismo ─────────────────────────────────────────────────────────────────────────────────────────────
 
     [Fact]

@@ -28,7 +28,7 @@ public enum SetOtUserClientScopeStatus
 public static class OtActorClientScope
 {
     /// <returns><c>null</c> = sin restricción; una lista = solo esas compañías (vacía = ve nada, falla cerrado).</returns>
-    public static async Task<IReadOnlyList<Guid>?> GetRestrictionAsync(
+    public static async Task<OtClientRestriction?> GetRestrictionAsync(
         IOtUserClientScopeRepository repository,
         IOtUserClientScopeResolver? resolver,
         Guid otTenantId,
@@ -49,7 +49,7 @@ public static class OtActorClientScope
     }
 
     /// <summary>¿Lo que se quiere entregar excede el alcance del actor? (<c>todos</c> siempre lo excede).</summary>
-    public static bool Exceeds(IReadOnlyList<Guid>? actorRestriction, string? mode, IReadOnlyCollection<Guid> ids)
+    public static bool Exceeds(OtClientRestriction? actorRestriction, string? mode, IReadOnlyCollection<Guid> ids)
     {
         if (actorRestriction is null)
         {
@@ -61,8 +61,8 @@ public static class OtActorClientScope
             return true;
         }
 
-        var allowed = actorRestriction.ToHashSet();
-        return ids.Any(i => !allowed.Contains(i));
+        // A4 (HU #14965): 'excepto_reservados' aún no se puede entregar (IsValid lo rechaza); Allows ya es fail-closed.
+        return ids.Any(i => !actorRestriction.Allows(i));
     }
 }
 
@@ -162,7 +162,11 @@ public sealed class ValidateOtInvitationClientScopeHandler(
         var restriction = await OtActorClientScope
             .GetRestrictionAsync(repository, actorScopeResolver, otTenantId, actorUserId, cancellationToken)
             .ConfigureAwait(false);
-        return restriction is null ? (false, []) : (true, [.. restriction.Distinct()]);
+        // A4 (HU #14965): solo hay lista que heredar con Specific; con ExceptReserved queda lista vacía (el invitador
+        // rechaza la invitación, falla cerrado) hasta que A4 herede el modo.
+        return restriction is null
+            ? (false, [])
+            : (true, restriction.Kind == OtClientRestrictionKind.Specific ? [.. restriction.Ids.Distinct()] : []);
     }
 
     /// <returns><see cref="SetOtUserClientScopeStatus.Ok"/> y la lista a guardar (vacía = todos).</returns>
@@ -253,7 +257,6 @@ public sealed class ListOtClientCompaniesHandler(
             return new OtClientCompaniesResult(items, false);
         }
 
-        var allowed = restriction.ToHashSet();
-        return new OtClientCompaniesResult([.. items.Where(c => allowed.Contains(c.TenantId))], true);
+        return new OtClientCompaniesResult([.. items.Where(c => restriction.Allows(c.TenantId))], true);
     }
 }

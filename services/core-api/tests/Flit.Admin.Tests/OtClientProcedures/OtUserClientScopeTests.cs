@@ -44,22 +44,22 @@ public sealed class OtUserClientScopeTests
 
     private sealed class FakeScope(IReadOnlyList<Guid>? restriction) : IOtUserClientScopeResolver
     {
-        public Task<IReadOnlyList<Guid>?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(restriction));
 
-        public Task<IReadOnlyList<Guid>?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(restriction));
     }
 
     private sealed class MutableScope(IReadOnlyList<Guid>? initial) : IOtUserClientScopeResolver
     {
         public IReadOnlyList<Guid>? Restriction { get; set; } = initial;
 
-        public Task<IReadOnlyList<Guid>?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(Restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(Restriction));
 
-        public Task<IReadOnlyList<Guid>?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(Restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(Restriction));
     }
 
     // ── Default: todos no cambia nada ───────────────────────────────────────────────
@@ -163,7 +163,7 @@ public sealed class OtUserClientScopeTests
         var resolver = Resolver(ctx, null); // job en segundo plano: sin HttpContext
 
         (await resolver.GetRestrictionAsync(Office, Ct)).Should().BeNull("sin usuario HTTP no hay a quién restringir");
-        (await resolver.GetRestrictionForUserAsync(UserX, Office, Ct)).Should().BeEquivalentTo([ClientA]);
+        (await resolver.GetRestrictionForUserAsync(UserX, Office, Ct))!.Ids.Should().BeEquivalentTo([ClientA]);
         (await resolver.GetRestrictionForUserAsync(AdminUser, Office, Ct)).Should().BeNull("sin fila = todos");
     }
 
@@ -303,7 +303,7 @@ public sealed class OtUserClientScopeTests
         var db = SeedDb(scopeFor: UserX, scopeClients: [ClientA]);
         await using var ctx = NewContext(db);
 
-        (await Resolver(ctx, Principal(UserX, "ot_gestor")).GetRestrictionAsync(Office, Ct)).Should().BeEquivalentTo([ClientA]);
+        (await Resolver(ctx, Principal(UserX, "ot_gestor")).GetRestrictionAsync(Office, Ct))!.Ids.Should().BeEquivalentTo([ClientA]);
         (await Resolver(ctx, Principal(AdminUser, "ot_admin")).GetRestrictionAsync(Office, Ct)).Should().BeNull("sin fila = todos");
         (await Resolver(ctx, Principal(UserX, "ot_gestor")).GetRestrictionAsync(Guid.NewGuid(), Ct)).Should().BeNull("otro organismo");
     }
@@ -324,8 +324,9 @@ public sealed class OtUserClientScopeTests
 
         await using var ctx = NewContext(db);
         var restriction = await Resolver(ctx, Principal(UserX, "ot_gestor")).GetRestrictionAsync(Office, Ct);
-        restriction.Should().NotBeNull().And.BeEmpty();
-        (await Repo(ctx, new FakeScope(restriction)).ListAsync(OtTenant, new OtClientProcedureFilter(), cancellationToken: Ct))
+        restriction.Should().NotBeNull();
+        restriction!.Ids.Should().BeEmpty();
+        (await Repo(ctx, new FakeScope(restriction?.Ids)).ListAsync(OtTenant, new OtClientProcedureFilter(), cancellationToken: Ct))
             .Items.Should().BeEmpty();
     }
 
@@ -497,7 +498,7 @@ public sealed class OtUserClientScopeTests
 
         await using var ctx2 = NewContext(db);
         var restriction = await Resolver(ctx2, Principal(newUser, "ot_gestor")).GetRestrictionAsync(Office, Ct);
-        restriction.Should().BeEquivalentTo([ClientA]);
+        restriction!.Ids.Should().BeEquivalentTo([ClientA]);
     }
 
     [Fact]
@@ -664,7 +665,7 @@ public sealed class OtUserClientScopeTests
         }
 
         await using var ctx2 = NewContext(db);
-        (await Resolver(ctx2, Principal(newUser, "ot_gestor")).GetRestrictionAsync(Office, Ct))
+        (await Resolver(ctx2, Principal(newUser, "ot_gestor")).GetRestrictionAsync(Office, Ct))!.Ids
             .Should().BeEquivalentTo([ClientA], "nunca queda en 'todos' si quien lo invitó está restringido");
     }
 
@@ -697,6 +698,265 @@ public sealed class OtUserClientScopeTests
 
         result.ActorRestricted.Should().BeFalse();
         result.Items.Select(i => i.TenantId).Should().BeEquivalentTo([ClientA, ClientB]);
+    }
+
+    // ── HU #14963 (A2): «Todos excepto reservados» ─────────────────────────────────────
+
+    private static readonly Guid U1 = Guid.Parse("a0a0a0a0-0000-4000-8000-0000000000a9");
+    private static readonly Guid U2 = Guid.Parse("a0a0a0a0-0000-4000-8000-0000000000b9");
+    private static readonly Guid U3 = Guid.Parse("a0a0a0a0-0000-4000-8000-0000000000c9");
+
+    /// <summary>U1 en excepto_reservados; U2 (y opcionalmente U3) en especificos con ClientA. Todos activos.</summary>
+    private static async Task<string> SeedReservasAsync(bool u3Reserva = false, string u2Status = "active", bool u2Eliminado = false, string u1Mode = OtUserClientScopeModes.ExceptoReservados)
+    {
+        var db = SeedDb(usuarios: true);
+        await using var ctx = NewContext(db);
+        var now = DateTimeOffset.UtcNow;
+        foreach (var (u, status, del) in new[] { (U1, "active", false), (U2, u2Status, u2Eliminado), (U3, "active", false) })
+        {
+            ctx.Users.Add(new User
+            {
+                Id = u, Email = $"{u}@ot.test", DisplayName = "U", Status = status, HomeTenantId = OtTenant, CreatedAt = now,
+                DeletedAt = del ? now : null,
+            });
+        }
+
+        void Scope(Guid user, string mode, params Guid[] clients)
+        {
+            var id = Guid.NewGuid();
+            ctx.OtUserClientScopes.Add(new OtUserClientScopeEntity
+            {
+                Id = id, TenantId = OtTenant, UserId = user, TransitOfficeId = Office, Mode = mode, CreatedAt = now, UpdatedAt = now,
+                Clients = [.. clients.Select(c => new OtUserClientScopeClientEntity { ScopeId = id, ClientTenantId = c, CreatedAt = now })],
+            });
+        }
+
+        Scope(U1, u1Mode);
+        Scope(U2, OtUserClientScopeModes.Especificos, ClientA);
+        if (u3Reserva)
+        {
+            Scope(U3, OtUserClientScopeModes.Especificos, ClientA);
+        }
+
+        await ctx.SaveChangesAsync(Ct);
+        return db;
+    }
+
+    private static async Task<OtClientRestriction?> RestriccionDeU1Async(string db)
+    {
+        await using var ctx = NewContext(db);
+        return await Resolver(ctx, Principal(U1, "ot_gestor")).GetRestrictionAsync(Office, Ct);
+    }
+
+    [Fact] // AC1 + AC8
+    public async Task ExceptoReservados_Resolver_DevuelveExceptReservedConLosClientesDeOtros_NuncaNull()
+    {
+        var r = await RestriccionDeU1Async(await SeedReservasAsync());
+
+        r.Should().NotBeNull("excepto_reservados jamás es «sin restricción»");
+        r!.Kind.Should().Be(OtClientRestrictionKind.ExceptReserved);
+        r.Ids.Should().BeEquivalentTo([ClientA]);
+        r.Allows(ClientB).Should().BeTrue();
+        r.Allows(ClientA).Should().BeFalse();
+    }
+
+    [Fact] // AC1: bandeja, contadores y detalle de U1
+    public async Task ExceptoReservados_Bandeja_NoMuestraElClienteReservado()
+    {
+        var db = await SeedReservasAsync();
+        await using var ctx = NewContext(db);
+        var repo = Repo(ctx, Resolver(ctx, Principal(U1, "ot_gestor")));
+
+        var page = await repo.ListAsync(OtTenant, new OtClientProcedureFilter(), cancellationToken: Ct);
+        var counters = await repo.GetBandejaCountersAsync(OtTenant, null, cancellationToken: Ct);
+        var health = await repo.GetDeliveryHealthAsync(OtTenant, cancellationToken: Ct);
+
+        page.Items.Select(i => i.Id).Should().BeEquivalentTo([ProcB]);
+        counters!.PorDecidir.Should().Be(1);
+        health!.DeliveredTotal.Should().Be(1);
+        (await repo.GetByIdAsync(OtTenant, ProcA, Ct)).Should().BeNull();
+    }
+
+    [Fact] // AC2
+    public async Task ExceptoReservados_ClienteNuevoQueNadieReservo_EntraSolo()
+    {
+        var db = await SeedReservasAsync();
+        var nuevo = Guid.NewGuid();
+        await using (var seed = NewContext(db))
+        {
+            seed.Tenants.Add(new Tenant { Id = nuevo, Code = "cli-n", LegalName = "Nuevo", TaxId = "900000009", TenantType = "client", CreatedAt = DateTimeOffset.UtcNow });
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        (await RestriccionDeU1Async(db))!.Allows(nuevo).Should().BeTrue();
+    }
+
+    [Fact] // AC3
+    public async Task ExceptoReservados_VariosDesignados_SigueReservadoSiSeDesactivaUno()
+    {
+        var db = await SeedReservasAsync(u3Reserva: true);
+        await using (var seed = NewContext(db))
+        {
+            (await seed.Users.SingleAsync(u => u.Id == U2, Ct)).Status = "inactive";
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        (await RestriccionDeU1Async(db))!.Allows(ClientA).Should().BeFalse("U3 sigue reservándolo");
+    }
+
+    [Theory] // AC4
+    [InlineData("inactive", false)]
+    [InlineData("active", true)] // eliminado (deleted_at)
+    public async Task ExceptoReservados_Liberacion_AlDesactivarOEliminarAlUnicoDesignado(string status, bool eliminado)
+    {
+        var db = await SeedReservasAsync(u2Status: status, u2Eliminado: eliminado);
+
+        var r = await RestriccionDeU1Async(db);
+
+        r!.Ids.Should().BeEmpty();
+        r.Allows(ClientA).Should().BeTrue("en la siguiente petición U1 ya lo ve");
+    }
+
+    [Fact] // AC5: la suspensión por producto no se consulta: el usuario sigue «active» en identity.users
+    public async Task ExceptoReservados_UsuarioActivoSigueReservando_AunqueEsteSuspendidoPorProducto()
+    {
+        var db = await SeedReservasAsync();
+
+        (await RestriccionDeU1Async(db))!.Ids.Should().BeEquivalentTo([ClientA]);
+    }
+
+    [Fact] // AC6: una invitación pendiente no tiene fila en ot_user_client_scopes, así que no reserva
+    public async Task ExceptoReservados_InvitacionPendienteNoReserva()
+    {
+        var db = SeedDb(usuarios: true);
+        await using (var seed = NewContext(db))
+        {
+            var now = DateTimeOffset.UtcNow;
+            seed.Users.Add(new User { Id = U1, Email = "u1@ot.test", DisplayName = "U", Status = "active", HomeTenantId = OtTenant, CreatedAt = now });
+            seed.OtUserClientScopes.Add(new OtUserClientScopeEntity
+            {
+                Id = Guid.NewGuid(), TenantId = OtTenant, UserId = U1, TransitOfficeId = Office,
+                Mode = OtUserClientScopeModes.ExceptoReservados, CreatedAt = now, UpdatedAt = now,
+            });
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        (await RestriccionDeU1Async(db))!.Ids.Should().BeEmpty();
+    }
+
+    [Fact] // AC7
+    public async Task ExceptoReservados_TodoReservado_CeroTramitesYCifrasSinError_YNoEsSinRestriccion()
+    {
+        var db = await SeedReservasAsync();
+        await using (var seed = NewContext(db))
+        {
+            var now = DateTimeOffset.UtcNow;
+            var id = Guid.NewGuid();
+            seed.OtUserClientScopes.Add(new OtUserClientScopeEntity
+            {
+                Id = id, TenantId = OtTenant, UserId = U3, TransitOfficeId = Office, Mode = OtUserClientScopeModes.Especificos, CreatedAt = now, UpdatedAt = now,
+                Clients = [new OtUserClientScopeClientEntity { ScopeId = id, ClientTenantId = ClientB, CreatedAt = now }],
+            });
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        await using var ctx = NewContext(db);
+        var resolver = Resolver(ctx, Principal(U1, "ot_gestor"));
+        var repo = Repo(ctx, resolver);
+
+        (await resolver.GetRestrictionAsync(Office, Ct)).Should().NotBeNull();
+        (await repo.ListAsync(OtTenant, new OtClientProcedureFilter(), cancellationToken: Ct)).Items.Should().BeEmpty();
+        (await repo.GetBandejaCountersAsync(OtTenant, null, cancellationToken: Ct))!.PorDecidir.Should().Be(0);
+        (await new OtMetricsReadRepository(ctx, null, resolver)
+            .GetAlertSnapshotAsync(OtTenant, windowMinutes: 1440, cancellationToken: Ct))!.StuckCount.Should().Be(0);
+    }
+
+    [Fact] // AC8: modo desconocido => lista vacía (no ve nada), nunca null
+    public async Task ModoDesconocido_FallaCerrado_NoVeNada()
+    {
+        var db = await SeedReservasAsync(u1Mode: "modo_futuro");
+
+        var r = await RestriccionDeU1Async(db);
+
+        r.Should().NotBeNull();
+        r!.Kind.Should().Be(OtClientRestrictionKind.Specific);
+        r.Ids.Should().BeEmpty();
+    }
+
+    [Fact] // AC9
+    public async Task SinRestriccion_SuperAdminYJobs_ResuelvenNull()
+    {
+        var db = await SeedReservasAsync();
+        await using var ctx = NewContext(db);
+
+        (await Resolver(ctx, Principal(U1, "SuperAdmin")).GetRestrictionAsync(Office, Ct)).Should().BeNull();
+        (await Resolver(ctx, null).GetRestrictionAsync(Office, Ct)).Should().BeNull();
+    }
+
+    [Fact] // AC10: el resolver no acopla el convenio; el histórico sin convenio y sin reservar sigue visible
+    public async Task ExceptoReservados_HistoricoDeClienteSinConvenio_SigueVisibleEnBandeja()
+    {
+        var db = await SeedReservasAsync();
+        await using (var seed = NewContext(db))
+        {
+            (await seed.TenantTransitOfficeGrants.SingleAsync(g => g.TenantId == ClientB, Ct)).IsEnabled = false;
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        await using var ctx = NewContext(db);
+        var repo = Repo(ctx, Resolver(ctx, Principal(U1, "ot_gestor")));
+
+        (await repo.GetByIdAsync(OtTenant, ProcB, Ct)).Should().NotBeNull();
+        (await Resolver(ctx, Principal(U1, "ot_gestor")).GetRestrictionAsync(Office, Ct))!.Ids.Should().NotContain(ClientB);
+    }
+
+    [Fact] // AC13: métricas
+    public async Task ExceptoReservados_Metricas_NoContabilizanElClienteReservado()
+    {
+        var db = SeedDb(atrasados: true);
+        await using var ctx = NewContext(db);
+
+        var snap = await new OtMetricsReadRepository(ctx, null, new FixedRestrictionResolver(OtClientRestriction.ExceptReserved([ClientA])))
+            .GetAlertSnapshotAsync(OtTenant, windowMinutes: 1440, cancellationToken: Ct);
+
+        snap!.StuckCount.Should().Be(1);
+    }
+
+    [Fact] // AC13: revocatorias (A3 completa el consumidor; aquí se prueba que no queda fail-open)
+    public async Task ExceptoReservados_Revocatorias_NoListaLasDelClienteReservado()
+    {
+        var db = SeedDb();
+        await using (var seed = NewContext(db))
+        {
+            AddRevocation(seed, ProcA, ClientA);
+            AddRevocation(seed, ProcB, ClientB);
+            await seed.SaveChangesAsync(Ct);
+        }
+
+        await using var ctx = NewContext(db);
+        var handler = new ListOtRevocationRequestsHandler(
+            Repo(ctx, null), new ProcedureRevocationRequestRepository(ctx),
+            new FixedRestrictionResolver(OtClientRestriction.ExceptReserved([ClientA])));
+
+        var result = await handler.HandleAsync(
+            new ListOtRevocationRequestsQuery(OtTenant, null, null, null, null, null, null), Ct);
+
+        result.Items.Should().ContainSingle().Which.ProcedureInstanceId.Should().Be(ProcB);
+    }
+
+    [Fact] // AC11/AC13: revalidación por ítem en segundo plano (ConsolidadoLoteAccessChecker) lee el modo nuevo
+    public async Task ExceptoReservados_AccessCheckerDeLotes_RechazaElItemDelClienteReservado()
+    {
+        var db = await SeedReservasAsync();
+        await using var ctx = NewContext(db);
+        var checker = new Flit.Infrastructure.Security.ConsolidadoLoteAccessChecker(
+            ctx, new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()));
+
+        var delReservado = new Flit.Tramites.Application.UseCases.ConsolidadoLotes.LoteItemContexto(
+            Guid.NewGuid(), Guid.NewGuid(), Flit.Tramites.Domain.Entities.ConsolidadoLotes.ConsolidadoExportOrigin.OtBandeja,
+            OtTenant, ClientA, Office, U1, "ot_gestor", ProcA, "consolidado_maestro");
+
+        (await checker.TieneAccesoAsync(delReservado, Ct)).Should().BeFalse();
     }
 
     // ── Soporte ─────────────────────────────────────────────────────────────────────

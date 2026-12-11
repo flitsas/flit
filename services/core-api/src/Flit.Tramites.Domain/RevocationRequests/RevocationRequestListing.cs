@@ -37,6 +37,9 @@ public sealed class RevocationRequestListFilter
     /// </summary>
     public IReadOnlyList<Guid>? ClientTenantIds { get; init; }
 
+    /// <summary>Compañías cliente EXCLUIDAS (alcance «todos excepto reservados», ADR-0099). <c>null</c> = ninguna.</summary>
+    public IReadOnlyList<Guid>? ExcludedClientTenantIds { get; init; }
+
     /// <summary>Filas a saltar (paginación 0-based, mismo estilo que <c>ProcedureInstanceListRequest</c>).</summary>
     public int Skip { get; init; }
 

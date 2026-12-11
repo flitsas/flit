@@ -68,9 +68,9 @@ internal sealed class OtInvitationClientScopeActivationHook(FlitDbContext db) : 
                 {
                     var inviterScope = await OtUserClientScopeReader
                         .ReadAsync(db, data.InvitedBy, officeId.Value, cancellationToken).ConfigureAwait(false);
-                    if (inviterScope is { Count: > 0 })
+                    if (inviterScope is { Ids.Count: > 0 })
                     {
-                        clientIds = [.. inviterScope];
+                        clientIds = [.. inviterScope.Ids];
                         mode = OtUserClientScopeModes.Especificos;
                     }
                 }

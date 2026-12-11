@@ -79,7 +79,7 @@ public sealed class BulkInvitationClientScopeInheritanceTests
     public async Task Commit_InvitadorRestringido_CadaInvitadoHeredaSuAlcance()
     {
         _resolver.GetRestrictionForUserAsync(Inviter, Office, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)[ClientA]);
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([ClientA]));
 
         var result = await Sut().ProcessAsync(OtScope(), new MemoryStream([1]), dryRun: false, CancellationToken.None);
 
@@ -95,7 +95,7 @@ public sealed class BulkInvitationClientScopeInheritanceTests
     public async Task Commit_InvitadorSinRestriccion_NoGuardaAlcance_ComoSiempre()
     {
         _resolver.GetRestrictionForUserAsync(Inviter, Office, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)null);
+            .Returns((Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?)null);
 
         var result = await Sut().ProcessAsync(OtScope(), new MemoryStream([1]), dryRun: false, CancellationToken.None);
 
@@ -109,7 +109,7 @@ public sealed class BulkInvitationClientScopeInheritanceTests
     public async Task InvitadorConAlcanceVacio_RechazaLaCarga_YNoCreaNada(bool dryRun)
     {
         _resolver.GetRestrictionForUserAsync(Inviter, Office, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)[]);
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([]));
 
         var act = () => Sut().ProcessAsync(OtScope(), new MemoryStream([1]), dryRun, CancellationToken.None);
 

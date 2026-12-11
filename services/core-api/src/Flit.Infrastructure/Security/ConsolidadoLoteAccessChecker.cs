@@ -112,7 +112,7 @@ public sealed class ConsolidadoLoteAccessChecker(FlitDbContext db, IMemoryCache 
                 {
                     var restriccion = await OtUserClientScopeReader
                         .ReadAsync(db, contexto.SolicitanteId, organismoLote, ct).ConfigureAwait(false);
-                    if (restriccion is not null && !restriccion.Contains(contexto.CompaniaTramiteId))
+                    if (restriccion is not null && !restriccion.Allows(contexto.CompaniaTramiteId))
                         return false;
                 }
 
