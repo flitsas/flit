@@ -50,7 +50,13 @@ public sealed record UploadAttachmentInput(
     /// <summary>
     /// Proveedor externo opcional (p. ej. <c>kyverum</c>). Las cargas del gestor lo dejan null.
     /// </summary>
-    string? Provider = null);
+    string? Provider = null,
+    /// <summary>
+    /// HU #15007 (Épica #14676, ADR-0100) — veredicto OCR opcional, SOLO para el camino interno del lote. Con ambos
+    /// null no cambia nada. Los endpoints públicos no los mapean desde el cliente.
+    /// </summary>
+    string? OcrStatus = null,
+    string? OcrReason = null);
 
 /// <summary>Reglas de validación de adjuntos (compartidas con el contrato del front).</summary>
 public static class AttachmentRules
@@ -258,6 +264,10 @@ public sealed class UploadAttachmentHandler(
         if (validationError is not null)
             return (null, validationError);
 
+        // HU #15007 — un status OCR enviado y fuera del catálogo se rechaza (400 en el llamador interno).
+        if (input.OcrStatus is not null && !RegisterAttachmentHandler.IsKnownOcrStatus(input.OcrStatus))
+            return (null, "invalid_ocr_status");
+
         var instance = await repo.GetByIdWithAttachmentsAsync(id, tenantId, ct);
         if (instance is null)
             return (null, "not_found");
@@ -323,6 +333,10 @@ public sealed class UploadAttachmentHandler(
             UploadedAt = now,
             UploadedBy = uploadedBy,
         };
+        // HU #15007 — mismo saneamiento que el registro (Bug #14559); con ambos null no se toca nada.
+        if (input.OcrStatus is not null)
+            (attachment.OcrStatus, attachment.OcrReason) =
+                RegisterAttachmentHandler.NormalizeOcr(input.OcrStatus, input.OcrReason);
         instance.Attachments.Add(attachment);
         // PK store-generated (uuidv7) con Id ya seteado: marcar Added explícito para forzar
         // INSERT. Sin esto, EF infiere Modified por la PK no-default → UPDATE de 0 filas.
@@ -566,7 +580,7 @@ public sealed class RegisterAttachmentHandler(
     /// solo se conserva con <c>rejected</c>/<c>skipped</c> y si es un código conocido. Nunca falla (HU #11996: el OCR no
     /// impide cargar).
     /// </summary>
-    private static (string? Status, string? Reason) NormalizeOcr(string? status, string? reason)
+    internal static (string? Status, string? Reason) NormalizeOcr(string? status, string? reason)
     {
         var s = status?.Trim().ToLowerInvariant();
         if (s is null || !OcrStatuses.Contains(s))
@@ -576,6 +590,9 @@ public sealed class RegisterAttachmentHandler(
             return (s, null);
         return (s, r);
     }
+
+    /// <summary>HU #15007 — el status OCR pertenece al catálogo (verified/rejected/skipped).</summary>
+    internal static bool IsKnownOcrStatus(string status) => OcrStatuses.Contains(status.Trim().ToLowerInvariant());
 }
 
 /// <summary>
