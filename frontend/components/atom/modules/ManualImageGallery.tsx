@@ -116,10 +116,13 @@ export function ManualImageGallery({
   onViewerChange,
   validacionFotos,
   unavailableText = 'Sin captura',
+  soloDisponibles = false,
 }: {
   client: ImageSource;
   /** Texto de una tarjeta sin captura (HU #14952: «El certificado no trae esta captura.»). */
   unavailableText?: string;
+  /** Mejora (Épica #14914): pinta solo las capturas que llegaron, sin tarjetas vacías. */
+  soloDisponibles?: boolean;
   id: string;
   images: { kind: ManualImageKind; available: boolean }[];
   /** Resultado de la validación en el dispositivo (HU #14311). `null` o ausente: captura anterior, sin aviso. */
@@ -137,7 +140,10 @@ export function ManualImageGallery({
   return (
     <>
       <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Capturas del cliente">
-        {MANUAL_IMAGE_KINDS.map((kind) => {
+        {(soloDisponibles
+          ? MANUAL_IMAGE_KINDS.filter((k) => images.some((i) => i.kind === k && i.available))
+          : MANUAL_IMAGE_KINDS
+        ).map((kind) => {
           const estado = estados[kind];
           const { title, alt } = MANUAL_IMAGE_TEXT[kind];
           const noVerificada = kind !== 'firma' && validacionFotos?.[kind]?.estado === 'no_verificada';

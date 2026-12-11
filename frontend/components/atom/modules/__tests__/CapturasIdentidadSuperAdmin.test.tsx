@@ -47,18 +47,19 @@ describe('CapturasIdentidadSuperAdmin', () => {
     expect(mocks.getProviderImage).toHaveBeenCalledTimes(4);
   });
 
-  it('AC2: con todas no_devuelta muestra un aviso único y no pide imágenes', () => {
-    render(<CapturasIdentidadSuperAdmin validationId="v1" imagenes={NINGUNA} />);
-    expect(screen.getByText('El proveedor respondió y no devolvió las capturas.')).toBeInTheDocument();
-    expect(screen.queryByRole('img')).toBeNull();
+  it('AC2 (mejora Épica #14914): sin ninguna foto el recuadro no se muestra ni pide imágenes', () => {
+    const { container } = render(<CapturasIdentidadSuperAdmin validationId="v1" imagenes={NINGUNA} />);
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByText('Capturas del certificado')).toBeNull();
     expect(mocks.getProviderImage).not.toHaveBeenCalled();
   });
 
-  it('AC3: una no_devuelta muestra su aviso y las demás se ven normal', async () => {
+  it('AC3 (mejora Épica #14914): parcial — solo se ven las que llegaron, sin tarjeta para la faltante', async () => {
     render(<CapturasIdentidadSuperAdmin validationId="v1" imagenes={{ ...TODAS, reverso: 'no_devuelta' }} />);
     expect(await screen.findByAltText('fotografía de rostro')).toBeInTheDocument();
-    expect(screen.getAllByText('El certificado no trae esta captura.')).toHaveLength(1);
-    expect(screen.queryByAltText('documento reverso')).toBeNull();
+    expect(screen.queryByText('El certificado no trae esta captura.')).toBeNull();
+    expect(screen.queryByText('Documento (reverso)')).toBeNull();
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
     expect(mocks.getProviderImage).toHaveBeenCalledTimes(3);
   });
 
@@ -79,8 +80,9 @@ describe('CapturasIdentidadSuperAdmin', () => {
 
   it('sin imagenes consulta el detalle (dispara el backfill) y luego pinta', async () => {
     mocks.getPrevalidacionDetail.mockResolvedValue({ imagenes: { ...NINGUNA, firma: 'disponible' } });
-    render(<CapturasIdentidadSuperAdmin validationId="v1" tenantId="t1" />);
-    expect(screen.getByText('Cargando capturas…')).toBeInTheDocument();
+    const { container } = render(<CapturasIdentidadSuperAdmin validationId="v1" tenantId="t1" />);
+    // Mientras consulta todavía no hay fotos: no se pinta el recuadro.
+    expect(container).toBeEmptyDOMElement();
     expect(await screen.findByAltText('firma')).toBeInTheDocument();
     expect(mocks.getPrevalidacionDetail).toHaveBeenCalledWith('v1', 't1');
   });
