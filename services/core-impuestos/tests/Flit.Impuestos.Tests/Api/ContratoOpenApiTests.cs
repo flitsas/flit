@@ -8,7 +8,7 @@ using Xunit;
 namespace Flit.Impuestos.Tests.Api;
 
 /// <summary>
-/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.7.0 y documenta toda ruta que la API
+/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.8.0 y documenta toda ruta que la API
 /// mapea bajo <see cref="Program.Prefijo"/>. Una ruta mapeada que falta en el yaml hace fallar la prueba con su nombre.
 /// </summary>
 /// <example>
@@ -20,11 +20,11 @@ namespace Flit.Impuestos.Tests.Api;
 public sealed partial class ContratoOpenApiTests
 {
     [Fact]
-    public void El_contrato_es_la_1_7_0_con_las_rutas_de_flota()
+    public void El_contrato_es_la_1_8_0_con_las_rutas_de_flota()
     {
         var texto = File.ReadAllText(RutaContrato());
-        texto.Should().Contain("version: \"1.7.0\"");
-        texto.Should().Contain("Deltas 1.5.0").And.Contain("Deltas 1.6.0").And.Contain("Deltas 1.7.0");
+        texto.Should().Contain("version: \"1.8.0\"");
+        texto.Should().Contain("Deltas 1.5.0").And.Contain("Deltas 1.6.0").And.Contain("Deltas 1.7.0").And.Contain("Deltas 1.8.0");
         var rutas = RutasDelContrato();
         rutas.Should().Contain([
             "/api/v1/impuestos/liquidaciones/placas",
@@ -85,7 +85,7 @@ public sealed partial class ContratoOpenApiTests
         var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
         foreach (var campo in campos.Split(','))
             bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
-        texto.Should().Contain("version: \"1.7.0\"");
+        texto.Should().Contain("version: \"1.8.0\"");
         var deltas = texto[texto.IndexOf("Deltas 1.6.0", StringComparison.Ordinal)..texto.IndexOf("Delta 1.2.2", StringComparison.Ordinal)];
         deltas.Should().Contain("procesosFiscales").And.Contain("COACTIVO");
         texto.Should().Contain("procesoFiscal: Proceso fiscal o de cobro coactivo");
@@ -107,6 +107,30 @@ public sealed partial class ContratoOpenApiTests
         texto.Should().Contain("CELULAR_INVALIDO: El celular debe tener máximo 10 dígitos.")
             .And.Contain("TELEFONO_INVALIDO: El teléfono debe tener 7 dígitos.")
             .And.Contain("CONTACTO_SIN_DATOS: Escribe al menos una dirección, un correo, un teléfono o un celular.");
+    }
+
+    [Fact]
+    public void El_contrato_1_8_0_publica_los_tipos_de_recibo_de_los_documentos_del_portal_y_la_constancia()
+    {
+        // Contrato del webhook §4.4, §4.6 y §10 (HU #14959): TipoRecibo = el enum del servicio, con sus etiquetas; el detalle de la
+        // placa (ReciboEjecucion) conserva RECIBO y PAZ_Y_SALVO y suma los cuatro tipos nuevos.
+        var texto = File.ReadAllText(RutaContrato());
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, "    TipoRecibo:");
+        inicio.Should().BeGreaterThan(0);
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        var codigos = string.Join(", ", Enum.GetValues<Flit.Impuestos.Api.Persistence.TipoRecibo>().Select(Flit.Impuestos.Api.Persistence.CodigosDeEnum.Codigo));
+        bloque.Should().Contain($"enum: [{codigos}]")
+            .And.Contain("VIGENCIA: Recibo de vigencia").And.Contain("CONSOLIDADO: Recibo consolidado").And.Contain("PAZ_Y_SALVO: Paz y salvo")
+            .And.Contain("HISTORIAL_PAGOS: Historial de pagos").And.Contain("ESTADO_CUENTA: Estado de cuenta")
+            .And.Contain("NOTIFICACION: Notificación").And.Contain("CONSTANCIA_CONSULTA: Constancia de consulta");
+        codigos.Should().Be("VIGENCIA, CONSOLIDADO, PAZ_Y_SALVO, HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION, CONSTANCIA_CONSULTA");
+        var ejecucion = Array.IndexOf(lineas, "    ReciboEjecucion:");
+        string.Join('\n', lineas.Skip(ejecucion + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)))
+            .Should().Contain("tipo: { type: string, enum: [RECIBO, PAZ_Y_SALVO, HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION, CONSTANCIA_CONSULTA] }");
+        texto.Should().Contain("version: \"1.8.0\"");
+        var deltas = texto[texto.IndexOf("Deltas 1.8.0", StringComparison.Ordinal)..texto.IndexOf("Deltas 1.7.0", StringComparison.Ordinal)];
+        deltas.Should().Contain("documents").And.Contain("consultationRecordFileId").And.Contain("CONSTANCIA_CONSULTA");
     }
 
     [Theory]

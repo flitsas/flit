@@ -2235,8 +2235,8 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                     b.Property<string>("Tipo")
                         .IsRequired()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
                         .HasColumnName("tipo");
 
                     b.Property<uint>("Xmin")
@@ -2258,7 +2258,7 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_recibos_estado", "estado IN ('PENDIENTE', 'GUARDADO', 'SIN_ARCHIVO', 'PENDIENTE_REINTENTO_MANUAL')");
 
-                            t.HasCheckConstraint("ck_recibos_tipo", "tipo IN ('VIGENCIA', 'CONSOLIDADO', 'PAZ_Y_SALVO')");
+                            t.HasCheckConstraint("ck_recibos_tipo", "tipo IN ('VIGENCIA', 'CONSOLIDADO', 'PAZ_Y_SALVO', 'HISTORIAL_PAGOS', 'ESTADO_CUENTA', 'NOTIFICACION', 'CONSTANCIA_CONSULTA')");
                         });
                 });
 

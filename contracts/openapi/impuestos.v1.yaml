@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Impuestos
-  version: "1.7.0"
+  version: "1.8.0"
   description: >
     Endpoints REST del producto Impuestos (core-impuestos) bajo /api/v1/impuestos (HU #14694, ADR-0093; plan
     docs/impuestos/plan-implementacion.md §5.1; deltas de la 1.1.0 en §5.7 y de la 1.2.0 en §5.8). La app web llega por el gateway con el
@@ -61,6 +61,16 @@ info:
     `ahorroBeneficios` y `placasSinDatoServicio`. Catálogo de tarifas: tramos inclusivos, sin huecos ni solapes, el primero
     desde 0 (400 TRAMOS_INVALIDOS). Importación de pagos: una fila repetida (obligación, referencia, fecha, monto) se
     rechaza con PAGO_DUPLICADO.
+
+
+    Deltas 1.8.0 (documentos del portal y constancia de consulta, contrato del webhook §4.4, §4.6 y §10, HU #14959;
+    aditivos): TipoRecibo suma HISTORIAL_PAGOS, ESTADO_CUENTA y NOTIFICACION (de `result.documents[]`: payment_history,
+    account_statement y notification; la notificación lleva su `period` en `periodos`; un tipo desconocido se ignora) y
+    CONSTANCIA_CONSULTA (de `result.consultationRecordFileId`, emitida por FLIT; no es oficial). ReciboEjecucion.tipo suma
+    los mismos cuatro códigos; VIGENCIA y CONSOLIDADO siguen como RECIBO y el paz y salvo como PAZ_Y_SALVO. Son soporte de
+    la consulta: ninguno es paz y salvo (el estado de cuenta tampoco), ni cambia el estado de la obligación, las vigencias,
+    los indicadores, los reportes ni el libro mayor. Un `fileId` null no crea recibo; si dos entradas comparten `fileId`,
+    manda la primera. Un aviso sin estos campos produce los mismos recibos que antes.
 
 
     Deltas 1.7.0 (contacto de liquidación, HU #14959): ContactoLiquidacionEntrada y ContactoLiquidacion suman
@@ -2532,11 +2542,19 @@ components:
 
     TipoRecibo:
       type: string
-      enum: [VIGENCIA, CONSOLIDADO, PAZ_Y_SALVO]
+      enum: [VIGENCIA, CONSOLIDADO, PAZ_Y_SALVO, HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION, CONSTANCIA_CONSULTA]
+      description: >
+        1.8.0: HISTORIAL_PAGOS, ESTADO_CUENTA y NOTIFICACION son documentos del portal (`documents[]`) y CONSTANCIA_CONSULTA la
+        constancia de consulta de FLIT (`consultationRecordFileId`). Se listan y se descargan como soporte de la consulta;
+        ninguno es paz y salvo ni recibo de vigencia.
       x-flit-etiquetas:
         VIGENCIA: Recibo de vigencia
         CONSOLIDADO: Recibo consolidado
         PAZ_Y_SALVO: Paz y salvo
+        HISTORIAL_PAGOS: Historial de pagos
+        ESTADO_CUENTA: Estado de cuenta
+        NOTIFICACION: Notificación
+        CONSTANCIA_CONSULTA: Constancia de consulta
 
     MotivoFilaInvalida:
       type: string
@@ -3467,7 +3485,7 @@ components:
       required: [id, tipo, periodos, estado]
       properties:
         id: { type: string, format: uuid }
-        tipo: { type: string, enum: [RECIBO, PAZ_Y_SALVO] }
+        tipo: { type: string, enum: [RECIBO, PAZ_Y_SALVO, HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION, CONSTANCIA_CONSULTA] }
         periodos: { type: array, items: { type: integer } }
         estado: { type: string, description: "Estado de descarga del recibo." }
         descarga: { type: string, nullable: true, description: "Ruta relativa de descarga en la API, si está disponible." }

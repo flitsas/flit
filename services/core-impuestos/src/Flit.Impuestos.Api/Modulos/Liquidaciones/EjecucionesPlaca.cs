@@ -253,7 +253,7 @@ public static class EjecucionesPlaca
         recibos = v.Recibos.Select(r => new
         {
             id = r.Id,
-            tipo = r.Tipo == TipoRecibo.PazYSalvo ? "PAZ_Y_SALVO" : "RECIBO",
+            tipo = TipoEnEjecucion(r.Tipo),
             periodos = r.Periodos.Select(Anio),
             estado = CodigosDeEnum.Codigo(r.Estado),
             descarga = r.Estado == EstadoRecibo.Guardado
@@ -293,6 +293,16 @@ public static class EjecucionesPlaca
         "RUNT" => "RUNT",
         null or "" => "NINGUNO",
         _ => "CONFIGURACION",
+    };
+
+    /// <summary>
+    /// Tipo del recibo en <c>ReciboEjecucion</c>: vigencia y consolidado siguen como <c>RECIBO</c> y el paz y salvo como
+    /// <c>PAZ_Y_SALVO</c>; los documentos del portal y la constancia de consulta (1.8.0) salen con su propio código.
+    /// </summary>
+    internal static string TipoEnEjecucion(TipoRecibo tipo) => tipo switch
+    {
+        TipoRecibo.Vigencia or TipoRecibo.Consolidado => "RECIBO",
+        _ => CodigosDeEnum.Codigo(tipo),
     };
 
     private static int Anio(string periodo) =>
