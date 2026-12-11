@@ -132,19 +132,19 @@ describe("Inicio de Comparendos", () => {
   it("sin el módulo de reportes usa solo los contadores de la bandeja: sin pesos y sin pedir reportes", async () => {
     sesion = gestora(false);
     render(<Inicio />);
-    await waitFor(() => expect(screen.getByTestId("frente-proximosAVencer").getAttribute("href")).toBe("/bandeja?rapido=ProximosAVencer"));
+    await waitFor(() => expect(screen.getByTestId("frente-proximosAVencer").getAttribute("href")).toBe("/bandeja?rapido=ProximosAVencer&origen=inicio"));
     expect(await within(screen.getByTestId("frente-sinGestion")).findByText("12")).toBeTruthy();
     expect(within(screen.getByTestId("frente-caducidadInmediata")).getByText("2")).toBeTruthy();
     expect(apiFetch.mock.calls.some(([ruta]) => String(ruta).startsWith("/reportes"))).toBe(false);
     expect(screen.queryByTestId("kpis-dinero")).toBeNull();
     // R2: la operación también se ve sin el módulo (pide BandejaVer), y sin pesos.
     const vehiculos = await screen.findByTestId("vehiculos");
-    expect(within(vehiculos).getByRole("link", { name: /^AAA111: 5 comparendos ante 2 organismos\. Ver en la bandeja$/ }).getAttribute("href")).toBe("/bandeja?placas=AAA111&pagado=false");
+    expect(within(vehiculos).getByRole("link", { name: /^AAA111: 5 comparendos ante 2 organismos\. Ver en la bandeja$/ }).getAttribute("href")).toBe("/bandeja?placas=AAA111&pagado=false&origen=inicio");
     // El tramo sin fecha de imposición no tiene filtro en la bandeja: sin enlace.
     expect(within(screen.getByTestId("antiguedad")).queryByRole("link", { name: /^Sin fecha de imposición/ })).toBeNull();
     expect(within(screen.getByTestId("antiguedad")).getByText("Sin fecha de imposición")).toBeTruthy();
     expect(within(screen.getByTestId("antiguedad")).getByRole("link", { name: /^Menos de 30 días: 7 comparendos\. Ver en la bandeja$/ }).getAttribute("href")).toBe(
-      "/bandeja?pagado=false&imposicionDesde=2026-10-20",
+      "/bandeja?pagado=false&imposicionDesde=2026-10-20&origen=inicio",
     );
     expect(screen.getByRole("button", { name: /^Sin procesar: 20 comparendos\. Ver en la bandeja$/ })).toBeTruthy();
     expect(screen.getByTestId("dp-organismos").textContent).toMatch(/1 de 4 favorables/);
@@ -175,7 +175,7 @@ describe("Inicio de Comparendos", () => {
     expect(within(kpis).getByText("$ 130 M")).toBeTruthy();
     expect(within(kpis).getAllByText(/1 al 19 de noviembre de 2026/).length).toBeGreaterThan(0);
     expect(within(screen.getByTestId("frente-descuento")).getByText(/estimado/)).toBeTruthy();
-    expect(screen.getByTestId("frente-vencidos").getAttribute("href")).toBe("/bandeja?estadoLegal=Vencido");
+    expect(screen.getByTestId("frente-vencidos").getAttribute("href")).toBe("/bandeja?estadoLegal=Vencido&origen=inicio");
     expect(apiFetch.mock.calls.filter(([ruta]) => ruta === "/comparendos/contadores")).toHaveLength(0);
     expect(document.body.textContent).not.toMatch(/\bAPI\b/);
     // El title no tapa el nombre accesible: cada enlace dice qué frente es (MAIA).
@@ -194,14 +194,15 @@ describe("Inicio de Comparendos", () => {
     // Reportes 2.0 (decisión 1): se quedan el embudo y el calendario; lo analítico se va a Reportes › Gestión.
     expect(screen.getByRole("button", { name: /^Sin procesar: 20 comparendos\. Ver en la bandeja$/ })).toBeTruthy();
     expect(within(screen.getByTestId("calendario")).getAllByText(/caducan/)).toHaveLength(6);
-    for (const id of ["vehiculos", "evitables", "antiguedad", "dp-organismos"]) expect(screen.queryByTestId(id)).toBeNull();
+    for (const id of ["vehiculos", "antiguedad", "dp-organismos"]) expect(screen.queryByTestId(id)).toBeNull();
     expect(screen.queryByText("Infracciones más frecuentes")).toBeNull();
-    // Nadie se queda sin saber a dónde se fue: el aviso nombra lo que se movió y los dos enlaces llevan a Gestión.
-    const aviso = screen.getByTestId("ahora-en-reportes");
-    expect(within(aviso).getByText("Vehículos que más repiten")).toBeTruthy();
-    expect(within(aviso).getByText("Derechos de petición por organismo")).toBeTruthy();
+    // Epic #14971 (decisión de Samuel, 11-12): el panel «El resto, en Reportes» se reemplaza por las placas que más deben
+    // y lo que se pudo evitar; «Ver en Reportes» del embudo se queda igual.
+    expect(screen.queryByTestId("ahora-en-reportes")).toBeNull();
+    expect(screen.getByTestId("placas-valor")).toBeTruthy();
+    expect(screen.getByTestId("evitables")).toBeTruthy();
     expect(screen.getByTestId("ver-en-reportes").getAttribute("href")).toBe("/reportes/gestion");
-    expect(screen.getByRole("link", { name: "Ver en Reportes › Gestión" }).getAttribute("href")).toBe("/reportes/gestion");
+    expect(screen.getByTestId("ver-todo-en-reportes").getAttribute("href")).toBe("/reportes/vehiculos");
     // Orden: «Para hoy», dinero, embudo y luego calendario con el aviso.
     expect(orden(screen.getByTestId("gestion"), screen.getByTestId("calendario"))).toBeTruthy();
   });
@@ -308,5 +309,121 @@ describe("Inicio de Comparendos", () => {
       "/admin/resumen",
       "/admin/resumen?partes=impacto",
     ]);
+  });
+
+  describe("reportería para el gerente en el Inicio (Epic #14971, HU #14978)", () => {
+    const ahora = new Date();
+    const operacionGerente = () => {
+      const r = operacion(true);
+      return {
+        ...r,
+        datosAl: new Date(ahora.getTime() - 60_000).toISOString(),
+        operacion: {
+          ...r.operacion,
+          calendario: r.operacion.calendario.map((c, i) => ({ ...c, caducan: i === 1 ? 36 : 0, prescriben: i === 1 ? 6 : 0, valor: i === 1 ? 26_000_000 : 0 })),
+          placasPorValor: [
+            { placa: "GZL987", cantidad: 33, organismos: 2, valor: 31_500_000 },
+            { placa: "LLX518", cantidad: 23, organismos: 1, valor: 15_500_000 },
+          ],
+        },
+      };
+    };
+    const conGerente = (sinCoactivo = false) =>
+      apiFetch.mockImplementation(async (ruta: string) => {
+        if (ruta === "/reportes/dinero") return sinCoactivo ? dinero : { ...dinero, dinero: { ...dinero.dinero, frentes: { ...dinero.dinero.frentes, cobroCoactivo: m(137, 126_000_000) } } };
+        if (ruta === "/comparendos/operacion") return operacionGerente();
+        throw new Error(`ruta sin simular: ${ruta}`);
+      });
+
+    it("AC1: dice a qué hora están actualizados los datos", async () => {
+      sesion = gestora(true);
+      conGerente();
+      render(<Inicio />);
+      expect(await screen.findByText(/^Actualizado a las \d{1,2}:\d{2}/)).toBeTruthy();
+    });
+
+    it("AC1: sin datosAl la franja no aparece", async () => {
+      sesion = gestora(true);
+      render(<Inicio />);
+      await screen.findByTestId("gestion");
+      expect(screen.queryByTestId("franja-actualizacion")).toBeNull();
+    });
+
+    it("AC2: «En cobro coactivo» está en Para hoy con su valor y abre la bandeja con cobroCoactivo=true", async () => {
+      sesion = gestora(true);
+      conGerente();
+      render(<Inicio />);
+      await waitFor(() => expect(screen.getByTestId("frente-cobroCoactivo").getAttribute("href")).toBe("/bandeja?cobroCoactivo=true&origen=inicio"));
+      const t = screen.getByTestId("frente-cobroCoactivo");
+      expect(t.getAttribute("aria-label")).toMatch(/^En cobro coactivo: 137 comparendos por un valor de \$\s126\.000\.000\. Con riesgo de embargo$/);
+      // 8 tarjetas: 7 frentes y el descuento.
+      expect(screen.getByTestId("para-hoy").querySelectorAll("[data-testid^=frente-]")).toHaveLength(8);
+    });
+
+    it("AC2: sin el módulo de reportes no aparece el cobro coactivo (no hay de dónde contarlo)", async () => {
+      sesion = gestora(false);
+      render(<Inicio />);
+      await screen.findByTestId("frente-proximosAVencer");
+      expect(screen.queryByTestId("frente-cobroCoactivo")).toBeNull();
+    });
+
+    it("AC3: el calendario dice el valor del mes y cada parte abre la bandeja con su rango", async () => {
+      sesion = gestora(true);
+      conGerente();
+      render(<Inicio />);
+      const cal = await screen.findByTestId("calendario");
+      expect(within(cal).getByText(/^42 · \$\s26 M$/)).toBeTruthy();
+      expect(within(cal).getByRole("link", { name: "36 caducan en dic 26. Ver en la bandeja" }).getAttribute("href")).toBe(
+        "/bandeja?caducidadDesde=2026-12-01&caducidadHasta=2026-12-31&pagado=false&origen=inicio",
+      );
+      expect(within(cal).getByRole("link", { name: "6 prescriben en dic 26. Ver en la bandeja" }).getAttribute("href")).toBe(
+        "/bandeja?prescripcionDesde=2026-12-01&prescripcionHasta=2026-12-31&pagado=false&origen=inicio",
+      );
+      // Un mes en 0 no lleva enlace.
+      expect(within(cal).getAllByRole("link")).toHaveLength(2);
+    });
+
+    it("AC3: sin el módulo el calendario sigue solo con cantidades", async () => {
+      sesion = gestora(false);
+      render(<Inicio />);
+      const cal = await screen.findByTestId("calendario");
+      expect(within(cal).queryByText(/\$/)).toBeNull();
+    });
+
+    it("AC4: vuelven las placas por valor y lo evitable, cada cifra abre la bandeja con el mismo número", async () => {
+      sesion = gestora(true);
+      conGerente();
+      render(<Inicio />);
+      const placas = await screen.findByTestId("placas-valor");
+      expect(within(placas).getByRole("link", { name: /^GZL987: 33 comparendos por \$\s31\.500\.000\. Ver en la bandeja$/ }).getAttribute("href")).toBe(
+        "/bandeja?placas=GZL987&pagado=false&origen=inicio",
+      );
+      const evitables = screen.getByTestId("evitables");
+      expect(within(evitables).getByRole("link", { name: /^SOAT vencido \(D02\): 4 comparendos/ }).getAttribute("href")).toBe(
+        "/bandeja?codigoInfraccion=D02&pagado=false&origen=inicio",
+      );
+      expect(within(evitables).getByRole("link", { name: /^Técnico-mecánica \(C35\): 2 comparendos/ }).getAttribute("href")).toBe(
+        "/bandeja?codigoInfraccion=C35&pagado=false&origen=inicio",
+      );
+    });
+
+    it("AC5: no se quita ninguna cifra: Para hoy, Dinero y el embudo siguen, y «Ver en Reportes» lleva al mismo lugar", async () => {
+      sesion = gestora(true);
+      conGerente();
+      render(<Inicio />);
+      await screen.findByTestId("placas-valor");
+      for (const f of ["proximosAVencer", "caducidadInmediata", "sinContraventor", "rechazadosOt", "sinGestion", "vencidos", "descuento"]) expect(screen.getByTestId(`frente-${f}`)).toBeTruthy();
+      expect(screen.getByTestId("kpis-dinero").childElementCount).toBe(4);
+      expect(screen.getAllByRole("button", { name: /Ver en la bandeja$/ })).toHaveLength(4);
+      expect(screen.getByTestId("ver-en-reportes").getAttribute("href")).toBe("/reportes/gestion");
+    });
+
+    it("AC5: si la API aún no manda el cobro coactivo, no aparece una tarjeta vacía", async () => {
+      sesion = gestora(true);
+      conGerente(true);
+      render(<Inicio />);
+      await screen.findByTestId("frente-vencidos");
+      expect(screen.queryByTestId("frente-cobroCoactivo")).toBeNull();
+    });
   });
 });
