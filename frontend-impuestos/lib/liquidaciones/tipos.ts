@@ -140,6 +140,17 @@ export interface Pagina<T> {
   pageSize: number;
 }
 
+/**
+ * impuestos.v1 1.6.0: proceso fiscal abierto en la vigencia (`fiscalProcesses[]` del webhook, §4.2.1). Cada campo es texto del
+ * portal o null; se pinta siempre como texto.
+ */
+export interface ProcesoFiscal {
+  codigo: string | null;
+  descripcion: string | null;
+  estado: string | null;
+  resolucion: string | null;
+}
+
 export interface Periodo {
   periodo: string;
   avaluo: number | null;
@@ -155,6 +166,8 @@ export interface Periodo {
   noLiquidable: boolean;
   /** impuestos.v1 1.6.0: texto del portal por el que la vigencia no se liquida («proceso fiscal»); null si no lo informa. */
   motivoNoLiquidable?: string | null;
+  /** impuestos.v1 1.6.0: procesos fiscales de la vigencia; un backend anterior no lo manda y se trata como []. */
+  procesosFiscales?: ProcesoFiscal[];
   reciboId?: string | null;
 }
 

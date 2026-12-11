@@ -246,6 +246,72 @@ describe("proceso fiscal y total por confirmar en las vigencias de la ejecución
   });
 });
 
+// 1.6.0: cada vigencia trae procesosFiscales (contrato del webhook §4.2.1); manda sobre motivoNoLiquidable en la columna.
+const proceso = (n: number, parcial: Record<string, unknown> = {}) => ({ codigo: `PF-${n}`, descripcion: `Proceso ${n}`, estado: "Abierto", resolucion: `R-${n}`, ...parcial });
+
+describe("procesos fiscales en las vigencias de la ejecución", () => {
+  const celdaProceso = async (periodo: string) => {
+    const tabla = await screen.findByRole("table", { name: /Vigencias de la ejecución/ });
+    const cabeceras = within(tabla).getAllByRole("columnheader").map((h) => h.textContent);
+    const fila = within(tabla).getAllByRole("row").find((f) => f.firstElementChild?.textContent === periodo)!;
+    return { tabla, cabeceras, fila, celda: fila.children[cabeceras.indexOf("Proceso fiscal")] as HTMLElement, total: fila.children[cabeceras.indexOf("Total")] as HTMLElement };
+  };
+
+  it("con procesos y sin motivo: columna «Proceso fiscal» con descripción y detalle; liquidable sin total → «Por confirmar»", async () => {
+    montar([
+      ejecucion({
+        vigencias: [vigencia("2023", { totalAPagar: null, procesosFiscales: [proceso(1, { resolucion: null })] }), vigencia("2024", { procesosFiscales: [] })],
+      }),
+    ]);
+    const { cabeceras, celda, total } = await celdaProceso("2023");
+    expect(cabeceras).toContain("Proceso fiscal");
+    const [item] = within(celda).getAllByRole("listitem");
+    expect(within(item).getByText("Proceso 1")).toBeInTheDocument();
+    expect(within(item).getByText("Estado: Abierto · Código: PF-1")).toBeInTheDocument();
+    expect(total).toHaveTextContent("Por confirmar");
+    expect((await celdaProceso("2024")).celda).toHaveTextContent("Ninguno");
+  });
+
+  it("sin procesos pero con motivo: el motivo; null liquidable sin procesos ni motivo sigue «Sin dato»", async () => {
+    montar([
+      ejecucion({
+        vigencias: [vigencia("2023", { procesosFiscales: [], motivoNoLiquidable: "Proceso de cobro coactivo", noLiquidable: true }), vigencia("2024", { totalAPagar: null, procesosFiscales: [] })],
+      }),
+    ]);
+    expect((await celdaProceso("2023")).celda).toHaveTextContent("Proceso de cobro coactivo");
+    expect((await celdaProceso("2024")).total).toHaveTextContent("Sin dato");
+  });
+
+  it("más de 3 procesos: los 3 primeros y «Ver 2 más» (aria-expanded) despliega el resto", async () => {
+    montar([ejecucion({ vigencias: [vigencia("2020", { procesosFiscales: [1, 2, 3, 4, 5].map((n) => proceso(n)) })] })]);
+    const { celda } = await celdaProceso("2020");
+    expect(within(celda).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(celda).queryByText("Proceso 4")).toBeNull();
+    const boton = within(celda).getByRole("button", { name: "Ver 2 más" });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(boton);
+    expect(within(celda).getAllByRole("listitem")).toHaveLength(5);
+    expect(within(celda).getByText("Proceso 5")).toBeInTheDocument();
+    const menos = within(celda).getByRole("button", { name: "Ver menos" });
+    expect(menos).toHaveAttribute("aria-expanded", "true");
+    expect(boton.getAttribute("aria-controls")).toBeTruthy();
+    expect(document.getElementById(boton.getAttribute("aria-controls")!)).toBe(within(celda).getByRole("list"));
+  });
+
+  it("el texto del portal se pinta como texto, nunca como HTML", async () => {
+    montar([ejecucion({ vigencias: [vigencia("2023", { procesosFiscales: [proceso(1, { descripcion: "<b>Cobro</b>", estado: "<img src=x>" })] })] })]);
+    const { celda } = await celdaProceso("2023");
+    expect(celda.querySelector("b, img")).toBeNull();
+    expect(within(celda).getByText("<b>Cobro</b>")).toBeInTheDocument();
+    expect(within(celda).getByText("Estado: <img src=x> · Resolución: R-1 · Código: PF-1")).toBeInTheDocument();
+  });
+
+  it("un proceso sin descripción dice «Sin descripción»", async () => {
+    montar([ejecucion({ vigencias: [vigencia("2023", { procesosFiscales: [proceso(1, { descripcion: null })] })] })]);
+    expect(within((await celdaProceso("2023")).celda).getByText("Sin descripción")).toBeInTheDocument();
+  });
+});
+
 describe("B13 — señales en el detalle", () => {
   it("alertas por vigencia y resumen de la cabecera", async () => {
     montar([

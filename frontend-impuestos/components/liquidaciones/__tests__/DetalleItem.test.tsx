@@ -74,6 +74,33 @@ describe("DetalleItem — montos (F2b-CF7: null ≠ 0)", () => {
     expect(within(tabla).getAllByRole("row")[1].querySelector("[data-label='Total a pagar']")).toHaveTextContent("Sin dato");
   });
 
+  // 1.6.0: procesosFiscales por vigencia (contrato del webhook §4.2.1); el backend viejo no los manda.
+  it("con procesos fiscales: columna «Proceso fiscal» con la lista; null sin no liquidable → «Por confirmar»", async () => {
+    const pf = (n: number) => ({ codigo: `PF-${n}`, descripcion: `Proceso ${n}`, estado: n === 1 ? "Abierto" : null, resolucion: null });
+    montar(detalle({ periodos: [periodo({ periodo: "2020", totalAPagar: null, procesosFiscales: [1, 2, 3, 4].map(pf) }), periodo({ periodo: "2024" })] }));
+    const tabla = await screen.findByRole("table", { name: "Vigencias" });
+    expect(within(tabla).getByRole("columnheader", { name: "Proceso fiscal" })).toBeInTheDocument();
+    const [, f2020, f2024] = within(tabla).getAllByRole("row");
+    expect(f2020.querySelector("[data-label='Total a pagar']")).toHaveTextContent("Por confirmar");
+    const celda = f2020.querySelector("[data-label='Proceso fiscal']") as HTMLElement;
+    expect(within(celda).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(celda).getByText("Estado: Abierto · Código: PF-1")).toBeInTheDocument();
+    const boton = within(celda).getByRole("button", { name: "Ver 1 más" });
+    expect(boton).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(boton);
+    expect(within(celda).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(celda).getByRole("button", { name: "Ver menos" })).toHaveAttribute("aria-expanded", "true");
+    expect(f2024.querySelector("[data-label='Proceso fiscal']")).toHaveTextContent("Ninguno");
+  });
+
+  it("texto del portal en un proceso fiscal: se pinta como texto, nunca como HTML", async () => {
+    montar(detalle({ periodos: [periodo({ procesosFiscales: [{ codigo: null, descripcion: "<script>x</script>", estado: null, resolucion: null }] })] }));
+    const tabla = await screen.findByRole("table", { name: "Vigencias" });
+    const celda = tabla.querySelector("[data-label='Proceso fiscal']") as HTMLElement;
+    expect(celda.querySelector("script")).toBeNull();
+    expect(within(celda).getByText("<script>x</script>")).toBeInTheDocument();
+  });
+
   it("sin vigencias: «Sin vigencias pendientes»", async () => {
     montar(detalle({ periodos: [] }));
     expect(await screen.findByText("Sin vigencias pendientes")).toBeInTheDocument();

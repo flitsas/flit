@@ -9,6 +9,7 @@ import {
 } from "@flit/ui/table-styles";
 import { CABECERA_TABLA_CLS, CABECERA_TABLA_ESTILO, CELDA_TABLA_CLS, CONTENEDOR_TABLA_CLS, FILA_TABLA_CLS, FOCO_CLS } from "@/components/comun/estilos";
 import { Marca } from "@/components/liquidaciones/ChipEstado";
+import { ProcesosFiscales, hayProcesoFiscal, vacioTotal } from "@/components/liquidaciones/ProcesosFiscales";
 import { TEXTOS_VIGENCIA } from "@/lib/flota/textos";
 import { COLUMNAS_PERIODO } from "@/lib/liquidaciones/estados";
 import { SIN_DATO, esSinDato, formatoFechaDia, formatoMonto } from "@/lib/liquidaciones/formato";
@@ -28,14 +29,14 @@ const CELDA_CLS = `${CELDA_TABLA_CLS} ${TABLA_MOVIL_CELL_CLS}`;
 
 /**
  * Vigencias adeudadas (spec-visual §3.6). Columnas con las etiquetas del contrato (Periodo.x-flit-etiquetas); montos a la
- * derecha y cada `null` «Sin dato». Una vigencia no liquidable lleva el literal del contrato y, sin total, «Por confirmar»;
- * si alguna trae el motivo del portal (1.6.0) se añade la columna «Proceso fiscal» (el motivo o «Ninguno»). `otrosCargos` va como
+ * derecha y cada `null` «Sin dato». Una vigencia no liquidable o con procesos fiscales, sin total, dice «Por confirmar»; si
+ * alguna trae procesos fiscales o el motivo del portal (1.6.0) se añade la columna «Proceso fiscal». `otrosCargos` va como
  * sub-filas desplegables. Contenedor con scroll horizontal enfocable (región «Vigencias»); por debajo de 1024 px se apila.
  */
 export function TablaVigencias({ periodos }: { periodos: Periodo[] }) {
   if (periodos.length === 0) return <p className="text-sm text-muted-foreground">Sin vigencias pendientes</p>;
-  // 1.6.0: «Proceso fiscal» solo si alguna vigencia trae el motivo del portal.
-  const conMotivo = periodos.some((p) => Boolean(p.motivoNoLiquidable?.trim()));
+  // 1.6.0: «Proceso fiscal» solo si alguna vigencia trae procesos fiscales o el motivo del portal.
+  const conMotivo = hayProcesoFiscal(periodos);
   const columnas = [
     COLUMNAS_PERIODO.periodo,
     ...MONTOS.map((m) => COLUMNAS_PERIODO[m]),
@@ -67,7 +68,7 @@ export function TablaVigencias({ periodos }: { periodos: Periodo[] }) {
                 </th>
                 {MONTOS.map((m) => (
                   <td key={m} data-label={COLUMNAS_PERIODO[m]} className={`${CELDA_CLS} text-right ${m === "totalAPagar" ? "font-semibold" : ""}`}>
-                    <Monto valor={p[m]} vacio={m === "totalAPagar" && p.noLiquidable ? TEXTOS_VIGENCIA.porConfirmar : undefined} />
+                    <Monto valor={p[m]} vacio={m === "totalAPagar" ? vacioTotal(p) : undefined} />
                   </td>
                 ))}
                 <td data-label={COLUMNAS_PERIODO.vencimiento} className={`${CELDA_CLS} whitespace-nowrap tabular-nums`}>
@@ -78,7 +79,7 @@ export function TablaVigencias({ periodos }: { periodos: Periodo[] }) {
                 </td>
                 {conMotivo ? (
                   <td data-label={TEXTOS_VIGENCIA.procesoFiscal} className={CELDA_CLS}>
-                    {p.motivoNoLiquidable?.trim() || TEXTOS_VIGENCIA.ninguno}
+                    <ProcesosFiscales vigencia={p} />
                   </td>
                 ) : null}
               </tr>

@@ -4,7 +4,7 @@
 // toca solo el adaptador.
 // Un monto `null` es «Sin dato» y nunca suma como 0. Ninguna forma trae documento ni nombre del propietario, salvo el
 // cuerpo del RUNT completo (D14), que solo se pinta en el visor y nunca se exporta.
-import type { ClaseError, Departamento, EstadoItem, Periodo, Recibo, ResultadoStatus } from "@/lib/liquidaciones/tipos";
+import type { ClaseError, Departamento, EstadoItem, Periodo, ProcesoFiscal, Recibo, ResultadoStatus } from "@/lib/liquidaciones/tipos";
 
 export type { Pagina } from "@/lib/liquidaciones/tipos";
 
@@ -121,6 +121,8 @@ export interface Senal {
 
 export interface VigenciaEjecucion extends Periodo {
   senales?: Senal[];
+  /** 1.6.0: siempre arreglo tras el adaptador ([] si el backend no lo manda). */
+  procesosFiscales: ProcesoFiscal[];
 }
 
 export interface Ejecucion {

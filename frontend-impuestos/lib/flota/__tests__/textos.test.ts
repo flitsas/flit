@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   ERRORES_FLOTA,
+  INDICADORES,
+  PROCESOS_FISCALES_VISIBLES,
   TEXTOS_VIGENCIA,
   TEXTO_ULTIMA_FALLIDA,
   VER_PARTICULARES,
   capaYError,
   chipSituacion,
+  detalleProcesoFiscal,
   marcaEjecucion,
   nombreDepartamento,
   notaConDeuda,
@@ -13,6 +16,7 @@ import {
   textoOmision,
   textoResultado,
   textoServicioPublico,
+  verMasProcesos,
 } from "@/lib/flota/textos";
 import { formatoMonto } from "@/lib/liquidaciones/formato";
 import { CLASES_ERROR, esRelanzable, mensajeError } from "@/lib/liquidaciones/estados";
@@ -175,8 +179,33 @@ describe("indicadores de situación — notas", () => {
     expect(notaSinObligacion(1)).toBe("Además, 1 placa sin obligación en el departamento");
   });
 
-  it("vigencias: «Proceso fiscal», «Ninguno» y «Por confirmar»", () => {
-    expect(TEXTOS_VIGENCIA).toEqual({ procesoFiscal: "Proceso fiscal", ninguno: "Ninguno", porConfirmar: "Por confirmar" });
+  it("vigencias: «Proceso fiscal», «Ninguno», «Por confirmar», «Sin descripción» y «Ver menos»", () => {
+    expect(TEXTOS_VIGENCIA).toEqual({
+      procesoFiscal: "Proceso fiscal",
+      ninguno: "Ninguno",
+      porConfirmar: "Por confirmar",
+      sinDescripcion: "Sin descripción",
+      verMenos: "Ver menos",
+    });
+  });
+
+  // impuestos.v1 1.6.0: procesosFiscales por vigencia (contrato del webhook §4.2.1).
+  it("detalle de un proceso fiscal: solo lo que exista, en orden Estado · Resolución · Código", () => {
+    expect(detalleProcesoFiscal({ codigo: "PF-1", descripcion: "Cobro coactivo", estado: "Abierto", resolucion: "R-77" })).toBe("Estado: Abierto · Resolución: R-77 · Código: PF-1");
+    expect(detalleProcesoFiscal({ codigo: null, descripcion: "Cobro coactivo", estado: "Abierto", resolucion: null })).toBe("Estado: Abierto");
+    expect(detalleProcesoFiscal({ codigo: "PF-1", descripcion: null, estado: "  ", resolucion: null })).toBe("Código: PF-1");
+    expect(detalleProcesoFiscal({ codigo: null, descripcion: "Cobro coactivo", estado: null, resolucion: null })).toBeNull();
+  });
+
+  it("«Ver N más» y tope de 3 procesos visibles", () => {
+    expect(verMasProcesos(2)).toBe("Ver 2 más");
+    expect(verMasProcesos(14)).toBe("Ver 14 más");
+    expect(PROCESOS_FISCALES_VISIBLES).toBe(3);
+  });
+
+  it("nota de «En cobro coactivo»: proceso fiscal o de cobro coactivo abierto", () => {
+    expect(INDICADORES.coactivo).toBe("En cobro coactivo");
+    expect(INDICADORES.notaCoactivo).toBe("Con proceso fiscal o de cobro coactivo abierto");
   });
 });
 
