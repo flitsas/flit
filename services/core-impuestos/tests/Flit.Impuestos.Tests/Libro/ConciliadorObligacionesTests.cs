@@ -181,4 +181,47 @@ public sealed class ConciliadorObligacionesTests
         o.ValorPagado.Should().BeNull("sin dato, nunca 0");
         o.PagoFuente.Should().Be(FuentesPago.Inferido);
     }
+    [Fact]
+    public void C1_G1_impuesto_pleno_es_el_tax_de_la_ultima_observacion_con_dato()
+    {
+        var primera = new VigenciaObservada(2026, 40_000_000m, 3_200_000m, 0m, 0m, 320_000m, 2_880_000m, new DateOnly(2026, 12, 20), false);
+        var segunda = new VigenciaObservada(2026, 40_000_000m, 3_250_000m, 0m, 0m, null, 3_250_000m, new DateOnly(2026, 12, 20), false);
+        var sinTax = segunda with { Impuesto = null };
+
+        var o = Libro(Obs(Marzo, "con_deuda", [primera]), Obs(Junio, "con_deuda", [segunda]), Obs(Junio.AddDays(1), "con_deuda", [sinTax])).Single();
+
+        o.ImpuestoPleno.Should().Be(3_250_000m, "una observación sin tax no borra el último dato");
+        o.TotalInicial.Should().Be(2_880_000m);
+        o.ImpuestoInicial.Should().Be(3_200_000m);
+    }
+
+    [Fact]
+    public void C10_reabrir_conserva_el_pago_manual()
+    {
+        var libro = Libro(Obs(Marzo, "con_deuda", [V(2025, 800_000m)]), Obs(Junio, "paz_y_salvo", []));
+        var o = libro.Single();
+        o.ValorPagado = 790_000m;
+        o.PagoFuente = FuentesPago.Manual;
+        o.FechaPago = new DateOnly(2026, 6, 1);
+
+        ConciliadorObligaciones.Conciliar(libro, Obs(Junio.AddDays(5), "con_deuda", [V(2025, 805_000m)]));
+
+        o.Estado.Should().Be(EstadosObligacion.Abierta);
+        o.ValorPagado.Should().Be(790_000m);
+        o.PagoFuente.Should().Be(FuentesPago.Manual);
+        o.FechaPago.Should().Be(new DateOnly(2026, 6, 1));
+    }
+
+    [Fact]
+    public void C21_anio_de_prescripcion_se_calcula_en_America_Bogota()
+    {
+        // 2027-01-01 03:00 UTC = 2026-12-31 22:00 en Bogotá: la vigencia 2021 aún no pasa de 5 años.
+        var borde = new DateTimeOffset(2027, 1, 1, 3, 0, 0, TimeSpan.Zero);
+
+        var o = Libro(Obs(Marzo, "con_deuda", [V(2021, 500_000m), V(2026, 900_000m)]), Obs(borde, "con_deuda", [V(2026, 900_000m)]))
+            .Single(x => x.Vigencia == 2021);
+
+        o.Estado.Should().Be(EstadosObligacion.Pagada);
+        o.CierreRegla.Should().Be(ReglasCierre.DesapareceConDeuda);
+    }
 }

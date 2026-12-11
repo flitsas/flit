@@ -81,6 +81,7 @@ public static class ConciliadorObligaciones
                     PrimerIntentoId = obs.IntentoId,
                     PrimeraObservacion = t,
                     ImpuestoInicial = v.NoLiquidable ? null : v.Impuesto,
+                    ImpuestoPleno = v.NoLiquidable ? null : v.Impuesto,
                     DescuentoInicial = v.NoLiquidable ? null : v.Descuento,
                     TotalInicial = v.NoLiquidable ? null : v.Total,
                     Avaluo = v.Avaluo,
@@ -112,6 +113,7 @@ public static class ConciliadorObligaciones
                 o.InteresesUltimos = v.Intereses;
                 o.VencimientoRecibo = v.Vencimiento;
                 o.Avaluo = v.Avaluo ?? o.Avaluo;
+                o.ImpuestoPleno = v.Impuesto ?? o.ImpuestoPleno;
             }
 
             o.ActualizadoEn = t;
@@ -147,7 +149,7 @@ public static class ConciliadorObligaciones
                 o.CierreRegla = ReglasCierre.SinObligacion;
                 o.EstadoMotivo = obs.Motivo is { Length: > 32 } m ? m[..32] : obs.Motivo;
                 return;
-            case ObservacionLibro.Resultados.ConDeuda when o.Vigencia < obs.Instante.Year - AniosPrescripcion:
+            case ObservacionLibro.Resultados.ConDeuda when o.Vigencia < AnioBogota(obs.Instante) - AniosPrescripcion:
                 Indeterminada(o, ReglasCierre.PrescripcionProbable, obs);
                 return;
             case ObservacionLibro.Resultados.ConDeuda when o.DepartamentoCodigo is { } antes && obs.Departamento is { } ahora
@@ -193,6 +195,9 @@ public static class ConciliadorObligaciones
         o.PagoFuente = FuentesPago.Portal;
     }
 
+    /// <summary>Año calendario en America/Bogota (UTC−5, sin horario de verano): el borde del 31 de diciembre (C21).</summary>
+    public static int AnioBogota(DateTimeOffset instante) => instante.ToOffset(TimeSpan.FromHours(-5)).Year;
+
     private static void Reabrir(ObligacionFiscal o, DateTimeOffset t)
     {
         o.ReabiertaEn = t;
@@ -200,9 +205,12 @@ public static class ConciliadorObligaciones
         o.CierreIntentoId = null;
         o.CierreDetectadoEn = null;
         o.CierreRegla = null;
+        o.EstadoMotivo = null;
+        // Un pago registrado a mano o importado no se borra al reabrir (C10): reabrir solo afecta lo inferido o informado.
+        if (FuentesPago.EsRegistrada(o.PagoFuente))
+            return;
         o.ValorPagado = null;
         o.FechaPago = null;
         o.PagoFuente = null;
-        o.EstadoMotivo = null;
     }
 }

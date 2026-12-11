@@ -8,7 +8,7 @@ using Xunit;
 namespace Flit.Impuestos.Tests.Api;
 
 /// <summary>
-/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.4.0 y documenta toda ruta que la API
+/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.5.0 y documenta toda ruta que la API
 /// mapea bajo <see cref="Program.Prefijo"/>. Una ruta mapeada que falta en el yaml hace fallar la prueba con su nombre.
 /// </summary>
 /// <example>
@@ -20,10 +20,11 @@ namespace Flit.Impuestos.Tests.Api;
 public sealed partial class ContratoOpenApiTests
 {
     [Fact]
-    public void El_contrato_es_la_1_4_0_con_las_rutas_de_flota()
+    public void El_contrato_es_la_1_5_0_con_las_rutas_de_flota()
     {
         var texto = File.ReadAllText(RutaContrato());
-        texto.Should().Contain("version: \"1.4.0\"");
+        texto.Should().Contain("version: \"1.5.0\"");
+        texto.Should().Contain("Deltas 1.5.0");
         var rutas = RutasDelContrato();
         rutas.Should().Contain([
             "/api/v1/impuestos/liquidaciones/placas",
@@ -49,6 +50,43 @@ public sealed partial class ContratoOpenApiTests
         var propiedades = lineas.Skip(esquema + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)).ToList();
         propiedades.Should().Contain(l => l.Contains("anulado: { type: boolean }", StringComparison.Ordinal));
         propiedades.Should().Contain(l => l.Contains("required:", StringComparison.Ordinal) && l.Contains("anulado", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("KpisGerenciales", "fechaCorte,totalPlacas,presupuestoProrrateado,companiasSinPresupuesto,conteoPorEstado,deudaSinCuantificar,porDepartamento,riesgoInminente,cobertura,ejecucion,costoPromedio,costoPromedioPorEnergia,costoPromedioPorAntiguedad,liquidadoPleno,descuentoCapturado,descuentoDisponible,moraRealizada,moraEnCurso,liquidadoPlenoAcum,pagadoAcum,pagadoInformadoAcum,pagadoInferidoAcum,PAGADA_CON_DESCUENTO,PENDIENTE_EN_VENTANA,SIN_LIQUIDAR,DEUDA_SIN_CUANTIFICAR,holgura")]
+    [InlineData("DescuentosGerenciales", "fechaCorte,totalPlacas,descuentoInformado,dias")]
+    [InlineData("ComposicionFlota", "fechaCorte,totalPlacas,matrizServicioEnergia,avaluoPromedio,impuestoPromedio")]
+    [InlineData("GrupoComposicion", "placasGravadas,promedioPorVehiculo")]
+    [InlineData("ObligacionAuditoria", "impuestoPleno,avaluo,servicio,energia,antiguedad,diferencia,tipoDiferencia,AHORRO,MORA")]
+    [InlineData("PaginaAuditoriaGerencial", "fechaCorte,totalPlacas,page,pageSize,total")]
+    [InlineData("ProyeccionAnual", "fechaCorte,totalPlacas,cierreActual,nombre,variacionVsCierre,porEnergia,vehiculosAcantiladoEco,ahorroBeneficios")]
+    public void El_contrato_1_5_0_publica_los_campos_gerenciales(string esquema, string campos)
+    {
+        // HU #14959 (plan de revisión gerencial §4, C-API-1..9): campos exactos que consume el frontend.
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, $"    {esquema}:");
+        inicio.Should().BeGreaterThan(0, $"falta el esquema {esquema}");
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        foreach (var campo in campos.Split(','))
+            bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
+    }
+
+    [Fact]
+    public void El_contrato_1_5_0_documenta_rangos_de_antiguedad_y_parametros_de_la_proyeccion()
+    {
+        var texto = File.ReadAllText(RutaContrato());
+        texto.Should().Contain("enum: [\"0-2\", \"3\", \"4\", \"5+\"]");
+        var lineas = File.ReadAllLines(RutaContrato());
+        var ruta = Array.IndexOf(lineas, "  /api/v1/impuestos/gerencial/proyeccion:");
+        var bloque = string.Join('\n', lineas.Skip(ruta + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal)));
+        bloque.Should().Contain("name: ipc").And.Contain("name: vehiculosNuevos").And.Contain("name: porcentajeElectricos")
+            .And.Contain("FiltroGerencialServicio").And.Contain("FiltroGerencialAntiguedad");
+        var auditoria = Array.IndexOf(lineas, "  /api/v1/impuestos/gerencial/auditoria:");
+        string.Join('\n', lineas.Skip(auditoria + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal))).Should().Contain("BusquedaAuditoria");
+        var excel = Array.IndexOf(lineas, "  /api/v1/impuestos/gerencial/{vista}/excel:");
+        string.Join('\n', lineas.Skip(excel + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal))).Should().Contain("BusquedaAuditoria").And.Contain("name: placa");
+        lineas[Array.IndexOf(lineas, "    BusquedaAuditoria:") + 1].Should().Be("      name: q");
+        texto.Should().Contain("TRAMOS_INVALIDOS").And.Contain("PAGO_DUPLICADO");
     }
 
     [Theory]

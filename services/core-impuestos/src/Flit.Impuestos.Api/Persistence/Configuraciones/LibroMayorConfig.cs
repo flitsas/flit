@@ -33,6 +33,9 @@ public sealed class ObligacionFiscal : IEntidadDeEmpresa
 
     public decimal? ImpuestoInicial { get; set; }
 
+    /// <summary>Impuesto pleno (<c>tax</c>) de la última observación que lo trae (G-1): cascada y KPI del reporte gerencial.</summary>
+    public decimal? ImpuestoPleno { get; set; }
+
     public decimal? DescuentoInicial { get; set; }
 
     /// <summary><c>totalToPay</c> de la primera observación (ya incluye <c>otherCharges</c>).</summary>
@@ -147,7 +150,7 @@ internal sealed class ObligacionFiscalConfig : IEntityTypeConfiguration<Obligaci
         builder.Property(x => x.EstadoMotivo).HasMaxLength(32);
         builder.Property(x => x.CierreRegla).HasMaxLength(24);
         builder.Property(x => x.PagoFuente).HasMaxLength(12);
-        foreach (var monto in new[] { "ImpuestoInicial", "DescuentoInicial", "TotalInicial", "Avaluo", "TotalUltimo", "DescuentoUltimo", "SancionUltima", "InteresesUltimos", "ValorPagado" })
+        foreach (var monto in new[] { "ImpuestoInicial", "ImpuestoPleno", "DescuentoInicial", "TotalInicial", "Avaluo", "TotalUltimo", "DescuentoUltimo", "SancionUltima", "InteresesUltimos", "ValorPagado" })
             builder.Property(monto).HasPrecision(18, 2);
         builder.Property(x => x.ReabiertaVeces).HasDefaultValue(0).ValueGeneratedNever();
         builder.HasOne<PlacaCompania>().WithMany().HasForeignKey(x => x.PlacaCompaniaId)
