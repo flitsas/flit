@@ -46,6 +46,7 @@ import { ImpuestoSoporteAsignado } from './ImpuestoSoporteAsignado';
 import { ImpuestoDepartamentalCheck, useImpuestoPagadoPorFlito } from './ImpuestoDepartamentalCheck';
 import { esErrorFirmaPendiente, mensajeFirmaPendiente } from '@/lib/tramites/firma-pendiente';
 import { CarLoaderModal } from '@/components/atom/CarLoader';
+import { PopoverFlotante } from '@/components/shared/PopoverFlotante';
 import {
   TramitesFiltrosBar,
   TramitesFiltrosChips,
@@ -3144,16 +3145,12 @@ function TramiteRow({
     // HU #12163 — gestión avanzada del administrador, anexada al final del menú de la fila.
     ...adminActionItems,
   ];
-  // Bug #12376, defecto 1 — en Anulado el motivo del último rechazo ya NO es vigente: se anuló el
-  // trámite, no se resolvió el rechazo. El historial general (línea de tiempo) sí lo conserva; solo
-  // se oculta aquí, donde se pintaba como si siguiera activo.
-  const motivoRechazo =
-    item.estado === 'anulado' ? null : item.ultimoRechazoMotivo?.trim() || null;
   const subsanacionCount = item.subsanacionCount ?? 0;
   const enSubsanacion = !!item.subsanacionActiva;
-  const showRejectPopover =
-    !!motivoRechazo || enSubsanacion || subsanacionCount > 0;
-  const popoverRef = useRef<HTMLDivElement>(null);
+  // Mejora (Épica #14914): el motivo del rechazo ya vive en su columna «Motivo del rechazo»; el aviso queda solo
+  // para la subsanación (en curso o ya hecha).
+  const showRejectPopover = enSubsanacion || subsanacionCount > 0;
+  const popoverBtnRef = useRef<HTMLButtonElement>(null);
   const iconColor = enSubsanacion ? 'var(--badge-warning-fg)' : 'var(--destructive)';
 
   // ICT — abrir/continuar un trámite PAUSADO pide confirmación primero (modal FLIT, no confirm nativo):
@@ -3181,24 +3178,6 @@ function TramiteRow({
     }
     onOpen(item.id, item.tenantId);
   };
-
-  useEffect(() => {
-    if (!popoverOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClosePopover();
-    };
-    const onPointer = (e: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        onClosePopover();
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    document.addEventListener('mousedown', onPointer);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('mousedown', onPointer);
-    };
-  }, [popoverOpen, onClosePopover]);
 
   // Contenido de cada columna de DATOS (todo menos Selección/Acciones, que son estructurales),
   // indexado por la misma clave que usa el selector de columnas. Se define aparte del JSX para
@@ -3498,8 +3477,9 @@ function TramiteRow({
             )}
           </button>
           {showRejectPopover ? (
-          <div ref={popoverRef} className="relative shrink-0">
+          <div className="relative shrink-0">
             <button
+              ref={popoverBtnRef}
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
@@ -3507,39 +3487,24 @@ function TramiteRow({
               }}
               aria-expanded={popoverOpen}
               aria-haspopup="dialog"
-              aria-label={`Ver detalle de rechazo / subsanación de ${item.referenceNumber}`}
-              title="Ver motivo del OT y subsanación"
+              aria-label={`Ver subsanación de ${item.referenceNumber}`}
+              title="Ver subsanación"
               className="inline-flex min-h-[1.5rem] min-w-[1.5rem] items-center justify-center rounded-md p-0.5 transition hover:bg-[var(--badge-danger-bg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-destructive"
             >
               <Icono nombre="alerta" className="h-3.5 w-3.5" style={{ color: iconColor }} />
             </button>
             {popoverOpen ? (
-              <div
-                role="dialog"
-                aria-label={`Detalle de rechazo de ${item.referenceNumber}`}
-                className="absolute left-0 top-full z-20 mt-1 w-72 rounded-xl border bg-card p-3 shadow-[var(--kit-sombra)]"
+              <PopoverFlotante
+                anchorRef={popoverBtnRef}
+                onClose={(devolverFoco) => {
+                  onClosePopover();
+                  if (devolverFoco) popoverBtnRef.current?.focus();
+                }}
+                ariaLabel={`Subsanación de ${item.referenceNumber}`}
                 style={{ borderColor: 'var(--badge-danger-border)' }}
-                onClick={(e) => e.stopPropagation()}
               >
-                {motivoRechazo ? (
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-destructive">
-                      Motivo del OT
-                    </p>
-                    <p className="mt-1 text-sm text-foreground whitespace-pre-wrap">
-                      {motivoRechazo}
-                    </p>
-                  </div>
-                ) : null}
                 {enSubsanacion || subsanacionCount > 0 ? (
-                  <div
-                    className={`flex flex-wrap gap-1.5 ${motivoRechazo ? 'mt-2.5 border-t pt-2.5' : ''}`}
-                    style={
-                      motivoRechazo
-                        ? { borderColor: 'var(--border)' }
-                        : undefined
-                    }
-                  >
+                  <div className="flex flex-wrap gap-1.5">
                     {enSubsanacion ? (
                       <span
                         {...etiquetaKit('warning')}
@@ -3558,7 +3523,7 @@ function TramiteRow({
                     ) : null}
                   </div>
                 ) : null}
-              </div>
+              </PopoverFlotante>
             ) : null}
           </div>
         ) : null}

@@ -75,4 +75,16 @@ describe("MotivoRechazoCelda", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(ver).toHaveFocus();
   });
+
+  it("la ventanita se pinta en un portal a document.body (no dentro de la celda) y cierra con clic fuera", async () => {
+    simularMedidas(true);
+    const { container } = pintar(LARGO);
+    await userEvent.click(screen.getByRole("button", { name: "Ver completo" }));
+    const dialogo = screen.getByRole("dialog", { name: "Motivo del rechazo" });
+    expect(container.contains(dialogo)).toBe(false);
+    expect(dialogo.parentElement).toBe(document.body);
+    expect(dialogo.className).toContain("fixed");
+    await userEvent.click(document.body);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
 });
