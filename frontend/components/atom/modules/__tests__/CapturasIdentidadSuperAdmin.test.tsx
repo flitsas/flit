@@ -3,7 +3,7 @@
  * AC1 éxito · AC2 sin imágenes · AC3 parcial · AC4 error con reintento · AC5 oculto para otros roles.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const mocks = vi.hoisted(() => ({
@@ -68,6 +68,13 @@ describe('CapturasIdentidadSuperAdmin', () => {
     expect(await screen.findByText('No se pudo cargar la imagen.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /reintentar/i }));
     expect(await screen.findByAltText('fotografía de rostro')).toBeInTheDocument();
+  });
+
+  it('AC4: un archivo que el navegador no puede pintar también muestra el aviso con Reintentar', async () => {
+    render(<CapturasIdentidadSuperAdmin validationId="v1" imagenes={{ ...NINGUNA, firma: 'disponible' }} />);
+    fireEvent.error(await screen.findByAltText('firma'));
+    expect(await screen.findByText('No se pudo cargar la imagen.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /reintentar firma/i })).toBeInTheDocument();
   });
 
   it('sin imagenes consulta el detalle (dispara el backfill) y luego pinta', async () => {
