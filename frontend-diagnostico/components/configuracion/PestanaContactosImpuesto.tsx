@@ -8,6 +8,8 @@ import { VehicleLoader } from "@flit/ui/Loader";
 import { AYUDA_CLS, BOTON_REINTENTAR_CLS, CAMPO_CLS, ETIQUETA_CLS, MARCA_CLS, OPCION_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
 import {
   ERRORES_CONTACTOS,
+  campoConError,
+  departamentosEnConflicto,
   actualizarContactoImpuesto as actualizarContacto,
   coberturaContactosImpuesto,
   crearContactoImpuesto as crearContacto,
@@ -15,14 +17,18 @@ import {
   listarContactosImpuesto,
   type CoberturaContactosImpuesto as CoberturaContactos,
   type ContactoImpuesto as ContactoLiquidacion,
+  type CampoContacto,
   type ContactoImpuestoEntrada as ContactoEntrada,
 } from "@/lib/contactosImpuesto";
+import { ApiError } from "@/lib/api";
 import { mensajeErrorFijo } from "@/lib/errores";
 
 const ERROR_CLS = "text-xs font-medium text-[var(--badge-danger-fg)]";
 const formatoCifra = (n: number) => new Intl.NumberFormat("es-CO").format(n);
 
 export const REGLA_CONTACTO = "Estos datos se usan solo cuando el RUNT no los trae";
+
+type Aviso = { tono: "success" | "error"; texto: string };
 
 type Carga = { tipo: "cargando" } | { tipo: "error"; texto: string } | { tipo: "listo"; contactos: ContactoLiquidacion[]; cobertura: CoberturaContactos };
 
@@ -32,23 +38,37 @@ export function textoCobertura(c: CoberturaContactos): string {
   return c.usanGeneral > 0 ? `${base}; ${formatoCifra(c.usanGeneral)} usan el contacto general` : base;
 }
 
-/** 409 DEPARTAMENTO_YA_CONFIGURADO (D8: el BFF traduce ALREADY_EXISTS) y el resto con su texto fijo. */
-function textoError(e: unknown): string {
+/** «Antioquia», «Antioquia y Atlántico», «Antioquia, Atlántico y Bolívar». */
+const unir = (nombres: string[]) => (nombres.length > 1 ? `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}` : (nombres[0] ?? ""));
+
+/**
+ * 409 DEPARTAMENTO_YA_CONFIGURADO (ErrorContactosImpuesto.departamentos, Diagnóstico 1.10.0): nombra los departamentos en
+ * conflicto con la cobertura («Antioquia ya tiene…», «Antioquia y Atlántico ya tienen…»), como en Impuestos. Sin lista, y en
+ * el resto de códigos, el texto fijo del catálogo.
+ */
+function textoError(e: unknown, cobertura: CoberturaContactos | null): string {
+  const codigos = departamentosEnConflicto(e);
+  if (codigos.length > 0) {
+    const nombres = codigos.map((c) => cobertura?.departamentos.find((d) => d.codigo === c)?.nombre || c);
+    return `${unir(nombres)} ${nombres.length === 1 ? "ya tiene" : "ya tienen"} un contacto configurado`;
+  }
   return mensajeErrorFijo(e, "No se guardó el contacto. Revisa tu conexión e intenta de nuevo.", ERRORES_CONTACTOS);
 }
+
+const esNoEncontrado = (e: unknown) => e instanceof ApiError && e.status === 404;
 
 /**
  * D7 (D8=a): Configuración › Contactos de impuesto en Diagnóstico, con el mismo comportamiento que Configuración ›
  * Contactos de Impuestos (D6; copia local por la independencia entre productos). Una tarjeta por contacto con su nombre, sus datos y los departamentos a los
  * que aplica; «Agregar contacto» abre una tarjeta nueva. Un departamento ya usado por otro contacto aparece deshabilitado
  * con «Usado por: X», y solo un contacto puede ser «Todos los departamentos (por defecto)». La unicidad la vuelve a exigir
- * el servidor (409). Arriba, la regla D7=b y la cobertura. Sin impuestos.configuracion.editar: solo lectura.
+ * el servidor (409). Arriba, la regla D7=b y la cobertura. Sin diagnostico.configuracion.editar: solo lectura.
  */
 export function PestanaContactosImpuesto({ puedeEditar }: { puedeEditar: boolean }) {
   const [carga, setCarga] = useState<Carga>({ tipo: "cargando" });
   const [vuelta, setVuelta] = useState(0);
   const [editando, setEditando] = useState<string | "nuevo" | null>(null);
-  const [aviso, setAviso] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<Aviso | null>(null);
 
   useEffect(() => {
     const control = new AbortController();
@@ -61,7 +81,7 @@ export function PestanaContactosImpuesto({ puedeEditar }: { puedeEditar: boolean
         else setCarga({ tipo: "listo", contactos, cobertura });
       },
       (e: unknown) => {
-        if (!control.signal.aborted) setCarga({ tipo: "error", texto: mensajeErrorFijo(e, "Revisa tu conexión e intenta de nuevo.") });
+        if (!control.signal.aborted) setCarga({ tipo: "error", texto: mensajeErrorFijo(e, "Revisa tu conexión e intenta de nuevo.", ERRORES_CONTACTOS) });
       },
     );
     return () => control.abort();
@@ -103,7 +123,13 @@ export function PestanaContactosImpuesto({ puedeEditar }: { puedeEditar: boolean
       onCancelar={() => setEditando(null)}
       onGuardado={(nombre) => {
         setEditando(null);
-        setAviso(`Contacto «${nombre}» guardado.`);
+        setAviso({ tono: "success", texto: `Contacto «${nombre}» guardado.` });
+        recargar();
+      }}
+      onNoEncontrado={() => {
+        // 404 CONTACTO_NO_ENCONTRADO: otro usuario lo borró; se cierra el formulario y se recarga la lista.
+        setEditando(null);
+        setAviso({ tono: "error", texto: ERRORES_CONTACTOS.CONTACTO_NO_ENCONTRADO });
         recargar();
       }}
     />
@@ -117,8 +143,8 @@ export function PestanaContactosImpuesto({ puedeEditar }: { puedeEditar: boolean
       <p className="text-sm font-semibold text-flit-primary">{textoCobertura(cobertura)}</p>
       <div role="status" aria-live="polite" aria-atomic="true">
         {aviso ? (
-          <InlineAlert tone="success" vivo={false}>
-            {aviso}
+          <InlineAlert tone={aviso.tono} vivo={false}>
+            {aviso.texto}
           </InlineAlert>
         ) : null}
       </div>
@@ -146,10 +172,13 @@ export function PestanaContactosImpuesto({ puedeEditar }: { puedeEditar: boolean
                       onClick={() =>
                         void eliminarContactoImpuesto(c.id).then(
                           () => {
-                            setAviso(`Contacto «${c.nombre}» eliminado.`);
+                            setAviso({ tono: "success", texto: `Contacto «${c.nombre}» eliminado.` });
                             recargar();
                           },
-                          (e: unknown) => setAviso(textoError(e)),
+                          (e: unknown) => {
+                            setAviso({ tono: "error", texto: textoError(e, cobertura) });
+                            if (esNoEncontrado(e)) recargar();
+                          },
                         )
                       }
                     >
@@ -202,12 +231,14 @@ function FormularioContacto({
   general,
   onCancelar,
   onGuardado,
+  onNoEncontrado,
 }: {
   actual: ContactoLiquidacion | null;
   cobertura: CoberturaContactos;
   general: ContactoLiquidacion | null;
   onCancelar: () => void;
   onGuardado: (nombre: string) => void;
+  onNoEncontrado: () => void;
 }) {
   const id = useId();
   const [entrada, setEntrada] = useState<ContactoEntrada>({
@@ -219,6 +250,9 @@ function FormularioContacto({
     telefono: actual?.telefono ?? "",
   });
   const [error, setError] = useState<string | null>(null);
+  // 422 con `campo`: el campo queda marcado (aria-invalid) y descrito por el error hasta el siguiente intento.
+  const [campoInvalido, setCampoInvalido] = useState<CampoContacto | null>(null);
+  const idError = `${id}-error`;
   const [guardando, setGuardando] = useState(false);
   const titulo = actual ? `Editar ${actual.nombre}` : "Nuevo contacto";
   const otroGeneral = general && general.id !== actual?.id ? general : null;
@@ -235,6 +269,7 @@ function FormularioContacto({
       telefono: entrada.telefono?.trim() || null,
       departamentos: entrada.aplicaTodos ? [] : entrada.departamentos,
     };
+    setCampoInvalido(null);
     if (!limpio.nombre) return setError("Escribe el nombre del contacto.");
     if (!limpio.direccion && !limpio.correo && !limpio.telefono) return setError("Escribe al menos la dirección, el correo o el teléfono.");
     if (!limpio.aplicaTodos && limpio.departamentos.length === 0) return setError("Elige al menos un departamento o «Todos los departamentos».");
@@ -245,7 +280,9 @@ function FormularioContacto({
       else await crearContacto(limpio);
       onGuardado(limpio.nombre);
     } catch (e) {
-      setError(textoError(e));
+      if (esNoEncontrado(e)) return onNoEncontrado();
+      setCampoInvalido(campoConError(e));
+      setError(textoError(e, cobertura));
     } finally {
       setGuardando(false);
     }
@@ -262,7 +299,9 @@ function FormularioContacto({
         value={entrada[clave] ?? ""}
         onChange={(e) => cambiar({ [clave]: e.target.value })}
         disabled={guardando}
-        maxLength={clave === "nombre" ? 80 : 200}
+        maxLength={clave === "nombre" ? 80 : clave === "correo" ? 254 : clave === "telefono" ? 20 : 200}
+        aria-invalid={campoInvalido === clave ? true : undefined}
+        aria-describedby={campoInvalido === clave && error ? idError : undefined}
         className={CAMPO_CLS}
         autoComplete="off"
       />
@@ -290,11 +329,12 @@ function FormularioContacto({
         {otroGeneral ? <span className={AYUDA_CLS}>{`Usado por: ${otroGeneral.nombre}`}</span> : null}
       </label>
       {!entrada.aplicaTodos ? (
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex flex-col gap-2" aria-describedby={campoInvalido === "departamentos" && error ? idError : undefined}>
           <legend className={ETIQUETA_CLS}>Departamentos</legend>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {cobertura.departamentos.map((d) => {
-              const usadoPorOtro = d.contactoId && d.contactoId !== actual?.id ? d.contactoNombre : null;
+              // La cobertura pone el contacto general en los departamentos sin contacto propio: esos siguen libres.
+              const usadoPorOtro = d.contactoId && d.contactoId !== actual?.id && d.contactoId !== general?.id ? d.contactoNombre : null;
               const marcado = entrada.departamentos.includes(d.codigo);
               return (
                 <label key={d.codigo} className={OPCION_CLS}>
@@ -323,7 +363,7 @@ function FormularioContacto({
         </fieldset>
       ) : null}
       {error ? (
-        <p role="alert" className={ERROR_CLS}>
+        <p id={idError} role="alert" className={ERROR_CLS}>
           {error}
         </p>
       ) : null}

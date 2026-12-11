@@ -15,6 +15,7 @@ import {
   FUENTES_PERSONA,
   FRASE_DATO_PARCIAL,
   fraseImpuesto,
+  lineasOrigenContacto,
   textoAdvertenciaImpuesto,
   textoMotivoNa,
   textoTipoError,
@@ -25,6 +26,7 @@ import {
   formatearPesos,
   FRASE_SIN_RESOLUCIONES_INFORMADAS,
   type AuditoriaConsulta,
+  type ContactoImpuestoAplicado,
   type ResultadoSimitDetalle,
   type DetalleCelda as Detalle,
   type ResultadoImpuestoDetalle,
@@ -247,9 +249,33 @@ function Auditoria({ detalle, pdf }: { detalle: Detalle; pdf?: () => Promise<{ b
           </div>
         </dl>
       )}
+      {detalle.fuente === "IMPUESTO_DEPARTAMENTAL" && detalle.contacto_impuesto && <OrigenContactoImpuesto contacto={detalle.contacto_impuesto} />}
       {detalle.auditoria && <AuditoriaIntentos fuente={nombreFuente(detalle.fuente)} auditoria={detalle.auditoria} />}
       {detalle.personas && detalle.personas.length > 0 && <TablaPersonas personas={detalle.personas} />}
     </Seccion>
+  );
+}
+
+/**
+ * HU #14959 D5 (Diagnóstico 1.10.0): de dónde salió el contacto del propietario enviado al impuesto (RUNT, configuración de la
+ * compañía o ninguno). Solo el origen: el contrato no trae los datos y aquí no se piden.
+ */
+function OrigenContactoImpuesto({ contacto }: { contacto: ContactoImpuestoAplicado }) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <p id={id} className={ROTULO_CLS}>
+        Origen del contacto del propietario
+      </p>
+      <ul aria-labelledby={id} aria-describedby={`${id}-regla`} className="flex flex-col gap-0.5 text-sm font-medium text-flit-primary">
+        {lineasOrigenContacto(contacto).map((linea) => (
+          <li key={linea}>{linea}</li>
+        ))}
+      </ul>
+      <p id={`${id}-regla`} className={ROTULO_CLS}>
+        La configuración de la compañía solo completa lo que el RUNT no trae.
+      </p>
+    </div>
   );
 }
 

@@ -75,3 +75,134 @@ describe("D7 — contactos de impuesto desde Diagnóstico", () => {
     expect(screen.queryByRole("button", { name: "Editar" })).toBeNull();
   });
 });
+
+// Diagnóstico 1.10.0 (D7/D8): rutas, códigos y cuerpos de error del contrato de /configuracion/contactos-impuesto.
+type Simulada = (metodo: string, ruta: string, cuerpo: unknown) => Response | undefined;
+const BASE = "/api/v1/diagnostico/configuracion/contactos-impuesto";
+const SEDE: Contacto = { id: "c1", nombre: "Sede Norte", aplicaTodos: false, departamentos: ["05"], direccion: "Calle 1", correo: null, telefono: null };
+const GENERAL: Contacto = { id: "g1", nombre: "General", aplicaTodos: true, departamentos: [], direccion: null, correo: "general@empresa.test", telefono: null };
+
+function apiContrato(lista: Contacto[], simulada: Simulada = () => undefined) {
+  const llamadas: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (u: RequestInfo | URL, init?: RequestInit) => {
+      const ruta = new URL(String(u), "http://app").pathname;
+      const metodo = init?.method ?? "GET";
+      llamadas.push(`${metodo} ${ruta}`);
+      const propia = simulada(metodo, ruta, init?.body ? JSON.parse(String(init.body)) : undefined);
+      if (propia) return propia;
+      if (metodo === "GET" && ruta === `${BASE}/cobertura`) {
+        const general = lista.find((c) => c.aplicaTodos) ?? null;
+        const de = (cod: string) => lista.find((k) => k.departamentos.includes(cod)) ?? general;
+        return Response.json({
+          totalDepartamentos: 32,
+          conContacto: general ? 32 : lista.reduce((n, k) => n + k.departamentos.length, 0),
+          usanGeneral: general ? 32 - lista.reduce((n, k) => n + k.departamentos.length, 0) : 0,
+          departamentos: DEPTOS.map(([codigo, nombre]) => ({ codigo, nombre, contactoId: de(codigo)?.id ?? null, contactoNombre: de(codigo)?.nombre ?? null })),
+        });
+      }
+      if (metodo === "GET" && ruta === BASE) return Response.json(lista);
+      throw new Error(`sin simular ${metodo} ${ruta}`);
+    }),
+  );
+  return llamadas;
+}
+
+async function nuevoContacto(nombre: string, cambios: () => void = () => {}) {
+  fireEvent.click(await screen.findByRole("button", { name: "Agregar contacto" }));
+  const nuevo = screen.getByRole("group", { name: "Nuevo contacto" });
+  fireEvent.change(within(nuevo).getByLabelText("Nombre del contacto"), { target: { value: nombre } });
+  fireEvent.change(within(nuevo).getByLabelText("Correo"), { target: { value: "sede@empresa.test" } });
+  cambios();
+  return nuevo;
+}
+
+describe("D7 — contrato de contactos de impuesto (Diagnóstico 1.10.0)", () => {
+  it("409 DEPARTAMENTO_YA_CONFIGURADO nombra los departamentos en conflicto con la cobertura", async () => {
+    apiContrato([], (m, r) =>
+      m === "POST" && r === BASE
+        ? Response.json({ code: "DEPARTAMENTO_YA_CONFIGURADO", error: "Un departamento elegido ya tiene un contacto configurado.", departamentos: ["05", "08"] }, { status: 409 })
+        : undefined,
+    );
+    render(<PestanaContactosImpuesto puedeEditar />);
+    const nuevo = await nuevoContacto("Sede Centro", () => {
+      fireEvent.click(within(screen.getByRole("group", { name: "Nuevo contacto" })).getByRole("checkbox", { name: /Antioquia/ }));
+    });
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await within(nuevo).findByRole("alert")).toHaveTextContent("Antioquia y Atlántico ya tienen un contacto configurado");
+  });
+
+  it("409 CONTACTO_GENERAL_EXISTE muestra su literal", async () => {
+    apiContrato([], (m, r) =>
+      m === "POST" && r === BASE ? Response.json({ code: "CONTACTO_GENERAL_EXISTE", error: "Ya hay un contacto para todos los departamentos." }, { status: 409 }) : undefined,
+    );
+    render(<PestanaContactosImpuesto puedeEditar />);
+    const nuevo = await nuevoContacto("Otro general", () => {
+      fireEvent.click(within(screen.getByRole("group", { name: "Nuevo contacto" })).getByRole("checkbox", { name: /Todos los departamentos/ }));
+    });
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await within(nuevo).findByRole("alert")).toHaveTextContent("Ya hay un contacto para todos los departamentos.");
+  });
+
+  it("422 con campo marca el campo (aria-invalid y descripción del error)", async () => {
+    apiContrato([], (m, r) =>
+      m === "POST" && r === BASE ? Response.json({ code: "CORREO_INVALIDO", error: "El correo no es válido.", campo: "correo" }, { status: 422 }) : undefined,
+    );
+    render(<PestanaContactosImpuesto puedeEditar />);
+    const nuevo = await nuevoContacto("Sede Centro", () => {
+      fireEvent.click(within(screen.getByRole("group", { name: "Nuevo contacto" })).getByRole("checkbox", { name: /Bolívar/ }));
+    });
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    const alerta = await within(nuevo).findByRole("alert");
+    expect(alerta).toHaveTextContent("El correo no es válido.");
+    const correo = within(nuevo).getByLabelText("Correo");
+    expect(correo).toHaveAttribute("aria-invalid", "true");
+    expect(correo.getAttribute("aria-describedby")).toBe(alerta.id);
+    expect(within(nuevo).getByLabelText("Nombre del contacto")).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("503 IMPUESTOS_NO_DISPONIBLE al cargar: literal de configuración no disponible con Reintentar", async () => {
+    apiContrato([], (m, r) =>
+      m === "GET" && r === BASE ? Response.json({ code: "IMPUESTOS_NO_DISPONIBLE", error: "x" }, { status: 503 }) : undefined,
+    );
+    render(<PestanaContactosImpuesto puedeEditar />);
+    expect(await screen.findByText("La configuración de contactos no está disponible en este momento. Intenta más tarde.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+
+  it("404 CONTACTO_NO_ENCONTRADO al eliminar: literal y recarga la lista", async () => {
+    const llamadas = apiContrato([SEDE], (m, r) =>
+      m === "DELETE" && r === `${BASE}/c1` ? Response.json({ code: "CONTACTO_NO_ENCONTRADO", error: "El contacto no existe." }, { status: 404 }) : undefined,
+    );
+    render(<PestanaContactosImpuesto puedeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Eliminar" }));
+    expect(await screen.findByText("El contacto no existe.")).toBeInTheDocument();
+    await vi.waitFor(() => expect(llamadas.filter((l) => l === `GET ${BASE}`)).toHaveLength(2));
+  });
+
+  it("PUT /{id} responde 200 y DELETE /{id} 204: rutas y métodos del contrato", async () => {
+    const llamadas = apiContrato([SEDE], (m, r, cuerpo) => {
+      if (m === "PUT" && r === `${BASE}/c1`) return Response.json({ ...SEDE, ...(cuerpo as object) }, { status: 200 });
+      if (m === "DELETE" && r === `${BASE}/c1`) return new Response(null, { status: 204 });
+      return undefined;
+    });
+    render(<PestanaContactosImpuesto puedeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Guardar contacto" }));
+    expect(await screen.findByText("Contacto «Sede Norte» guardado.")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Eliminar" }));
+    expect(await screen.findByText("Contacto «Sede Norte» eliminado.")).toBeInTheDocument();
+    expect(llamadas).toEqual(expect.arrayContaining([`PUT ${BASE}/c1`, `DELETE ${BASE}/c1`]));
+  });
+
+  it("un departamento cubierto solo por el contacto general se puede marcar en un contacto nuevo", async () => {
+    apiContrato([GENERAL, SEDE]);
+    render(<PestanaContactosImpuesto puedeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Agregar contacto" }));
+    const nuevo = screen.getByRole("group", { name: "Nuevo contacto" });
+    expect(within(nuevo).getByRole("checkbox", { name: /Bolívar/ })).toBeEnabled();
+    expect(within(nuevo).getByRole("checkbox", { name: /Antioquia/ })).toBeDisabled();
+    expect(within(nuevo).getByText("Usado por: Sede Norte")).toBeInTheDocument();
+  });
+});
