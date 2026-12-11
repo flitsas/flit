@@ -35,10 +35,49 @@ export const CLIENT_SCOPE_EXCEEDS_ACTOR_MESSAGE =
 export const CLIENT_SCOPE_SELF_MESSAGE =
   "No puedes cambiar tu propio alcance de clientes. Pídeselo a otro administrador.";
 
-/** Etiqueta corta del listado: «Todos» o «N clientes». */
+/** Modos que la UI sabe enviar. Un valor distinto que llegue del servidor NO se asume «todos» (falla cerrado). */
+export function isKnownClientScopeMode(mode: unknown): mode is OtClientScopeMode {
+  return mode === "todos" || mode === "excepto_reservados" || mode === "especificos";
+}
+
+export const CLIENT_SCOPE_SAVED_MESSAGE = "Asignación de clientes guardada.";
+export const CLIENT_SCOPE_UNKNOWN_LABEL = "Alcance no reconocido";
+
+export const CLIENT_SCOPE_HELP: Record<OtClientScopeMode, string> = {
+  todos: "Verá todos los clientes del organismo, también los reservados y los que se agreguen después.",
+  excepto_reservados:
+    "Verá los clientes que nadie tiene reservados, incluidos los que se agreguen después.",
+  especificos: "Solo verá y gestionará los clientes elegidos: en bandeja, tablero, reportes y demás.",
+};
+
+/** Etiqueta corta del listado: «Todos los clientes», «Todos excepto reservados», «1 cliente» o «N clientes».
+ *  Sin alcance informado = todos; un modo desconocido NO se muestra como «Todos» (falla cerrado). */
 export function clientScopeLabel(scope?: OtClientScopeSummary | null): string {
-  if (!scope || scope.mode !== "especificos") return "Todos los clientes";
-  return scope.clientCount === 1 ? "1 cliente" : `${scope.clientCount} clientes`;
+  if (!scope) return "Todos los clientes";
+  if (scope.mode === "todos") return "Todos los clientes";
+  if (scope.mode === "excepto_reservados") return "Todos excepto reservados";
+  if (scope.mode === "especificos") {
+    return scope.clientCount === 1 ? "1 cliente" : `${scope.clientCount} clientes`;
+  }
+  return CLIENT_SCOPE_UNKNOWN_LABEL;
+}
+
+/** «Reservado por Ana» / «Reservado por Ana y 2 más» (+ nombres completos para el nombre accesible). */
+export function reservationText(
+  reservedBy: OtClientCompany["reservedBy"],
+  excludeUserId?: string,
+): { visible: string; full: string } | null {
+  const others = (reservedBy ?? []).filter((r) => !excludeUserId || r.userId !== excludeUserId);
+  if (others.length === 0) return null;
+  const names = others.map((r) => r.name?.trim() ?? "").filter(Boolean);
+  if (names.length === 0) {
+    return { visible: "Reservado por otro usuario", full: "Reservado por otro usuario" };
+  }
+  const visible =
+    others.length === 1
+      ? `Reservado por ${names[0]}`
+      : `Reservado por ${names[0] ?? "otro usuario"} y ${others.length - 1} más`;
+  return { visible, full: `Reservado por ${names.join(", ")}` };
 }
 
 function codeOf(body: unknown): string | undefined {
@@ -70,14 +109,17 @@ interface CompaniesState {
   loading: boolean;
   error: boolean;
   actorRestricted: boolean;
+  /** Tipo de restricción del actor (solo con `actorRestricted`): sin dato = «especificos», el caso más restrictivo. */
+  actorMode: OtClientScopeMode;
   reload: () => void;
 }
 
-function useOtClientCompanies(transitOfficeId: string): CompaniesState {
+function useOtClientCompanies(transitOfficeId: string, excludeUserId?: string): CompaniesState {
   const [options, setOptions] = useState<OpcionSeleccionable[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [actorRestricted, setActorRestricted] = useState(false);
+  const [actorMode, setActorMode] = useState<OtClientScopeMode>("especificos");
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
@@ -85,18 +127,27 @@ function useOtClientCompanies(transitOfficeId: string): CompaniesState {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial con AbortController
     setLoading(true);
     setError(false);
-    fetchOtClientCompanies({ transitOfficeId }, controller.signal)
+    fetchOtClientCompanies({ transitOfficeId }, controller.signal, excludeUserId)
       .then((res) => {
         if (controller.signal.aborted) return;
         setOptions(
-          (res.items ?? []).map((c: OtClientCompany) => ({
-            id: c.tenantId,
-            label: c.name,
-            detalle: c.nit ? `NIT ${c.nit}` : undefined,
-            codigo: c.nit ?? undefined,
-          })),
+          (res.items ?? []).map((c: OtClientCompany) => {
+            const detalle = c.nit ? `NIT ${c.nit}` : undefined;
+            const reserva = reservationText(c.reservedBy, excludeUserId);
+            const base = detalle ? `${c.name} (${detalle})` : c.name;
+            return {
+              id: c.tenantId,
+              label: c.name,
+              detalle,
+              codigo: c.nit ?? undefined,
+              // «Reservado por» solo informa: nunca deshabilita la opción. Va en texto, no solo en color.
+              nota: reserva?.visible,
+              ariaLabel: reserva ? `${base}, ${reserva.full.charAt(0).toLowerCase()}${reserva.full.slice(1)}` : undefined,
+            };
+          }),
         );
         setActorRestricted(res.actorRestricted === true);
+        setActorMode(res.actorScopeMode === "excepto_reservados" ? "excepto_reservados" : "especificos");
         setLoading(false);
       })
       .catch(() => {
@@ -105,10 +156,10 @@ function useOtClientCompanies(transitOfficeId: string): CompaniesState {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [transitOfficeId, tick]);
+  }, [transitOfficeId, excludeUserId, tick]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
-  return { options, loading, error, actorRestricted, reload };
+  return { options, loading, error, actorRestricted, actorMode, reload };
 }
 
 export interface ClientScopeValue {
@@ -121,13 +172,21 @@ export const CLIENT_SCOPE_DEFAULT: ClientScopeValue = { mode: "todos", selection
 export function toClientScopeInput(value: ClientScopeValue): OtClientScopeInput {
   return {
     mode: value.mode,
+    // Solo «especificos» lleva ids; «todos» y «excepto_reservados» no mandan clientes.
     clientTenantIds: value.mode === "especificos" ? value.selection.map((s) => s.id) : [],
   };
 }
 
 export function isClientScopeValid(value: ClientScopeValue): boolean {
-  return value.mode === "todos" || value.selection.length > 0;
+  if (!isKnownClientScopeMode(value.mode)) return false;
+  return value.mode !== "especificos" || value.selection.length > 0;
 }
+
+const SCOPE_RADIOS: { mode: OtClientScopeMode; label: string }[] = [
+  { mode: "todos", label: "Todos los clientes" },
+  { mode: "excepto_reservados", label: "Todos excepto reservados" },
+  { mode: "especificos", label: "Clientes específicos" },
+];
 
 /** Radios + selector. Controlado: el estado vive en quien lo usa. */
 export function ClientScopeFields({
@@ -137,6 +196,7 @@ export function ClientScopeFields({
   disabled = false,
   idPrefix,
   preferSpecificWhenRestricted = false,
+  excludeUserId,
 }: {
   transitOfficeId: string;
   value: ClientScopeValue;
@@ -145,19 +205,29 @@ export function ClientScopeFields({
   idPrefix: string;
   /** Invitar: si el actor es restringido, el valor por defecto pasa a «Clientes específicos». */
   preferSpecificWhenRestricted?: boolean;
+  /** Editar: el usuario editado no se nombra como reservante de sus propios clientes. */
+  excludeUserId?: string;
 }) {
-  const companies = useOtClientCompanies(transitOfficeId);
+  const companies = useOtClientCompanies(transitOfficeId, excludeUserId);
   const name = `${idPrefix}-mode-${useId()}`;
   const restricted = companies.actorRestricted;
+  const actorExceptReserved = restricted && companies.actorMode === "excepto_reservados";
+  // Actor con lista: no entrega «Todos» ni «Todos excepto reservados». Actor «excepto reservados»: no entrega «Todos».
+  const todosDisabled = restricted;
+  const exceptoDisabled = restricted && !actorExceptReserved;
   const noteId = `${idPrefix}-restricted-note`;
+  const helpId = `${idPrefix}-help`;
 
   const [touched, setTouched] = useState(false);
   const preselected = useRef(false);
 
   useEffect(() => {
     if (!preferSpecificWhenRestricted || !restricted) return;
-    if (value.mode === "todos") {
-      onChange({ mode: "especificos", selection: value.selection });
+    if (value.mode === "todos" || (exceptoDisabled && value.mode === "excepto_reservados")) {
+      onChange({
+        mode: actorExceptReserved ? "excepto_reservados" : "especificos",
+        selection: value.selection,
+      });
       return;
     }
     // Una sola compañía disponible: se preselecciona (una vez; la persona puede quitarla).
@@ -173,6 +243,8 @@ export function ClientScopeFields({
   }, [
     preferSpecificWhenRestricted,
     restricted,
+    actorExceptReserved,
+    exceptoDisabled,
     value.mode,
     value.selection,
     onChange,
@@ -182,37 +254,37 @@ export function ClientScopeFields({
   const showEmpty = value.mode === "especificos" && value.selection.length === 0;
 
   return (
-    <fieldset className="space-y-2" disabled={disabled}>
+    <fieldset
+      className="space-y-2"
+      disabled={disabled}
+      aria-describedby={isKnownClientScopeMode(value.mode) ? helpId : undefined}
+    >
       <legend className="mb-1 block text-xs font-semibold">Clientes que gestiona</legend>
-      <div className="flex flex-wrap gap-x-5 gap-y-1.5">
-        <label className="flex cursor-pointer items-center gap-2 text-xs">
-          <input
-            type="radio"
-            name={name}
-            checked={value.mode === "todos"}
-            disabled={restricted}
-            aria-describedby={restricted ? noteId : undefined}
-            onChange={() => {
-              setTouched(true);
-              onChange({ mode: "todos", selection: value.selection });
-            }}
-            className="h-3.5 w-3.5 accent-flit-brand"
-          />
-          Todos los clientes
-        </label>
-        <label className="flex cursor-pointer items-center gap-2 text-xs">
-          <input
-            type="radio"
-            name={name}
-            checked={value.mode === "especificos"}
-            onChange={() => {
-              setTouched(true);
-              onChange({ mode: "especificos", selection: value.selection });
-            }}
-            className="h-3.5 w-3.5 accent-flit-brand"
-          />
-          Clientes específicos
-        </label>
+      <div className="flex flex-col gap-y-1 sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-1.5">
+        {SCOPE_RADIOS.map((r) => {
+          const radioDisabled =
+            r.mode === "todos" ? todosDisabled : r.mode === "excepto_reservados" ? exceptoDisabled : false;
+          return (
+            <label
+              key={r.mode}
+              className={`flex min-h-11 items-center gap-2 text-xs sm:min-h-0 ${radioDisabled ? "cursor-not-allowed opacity-70" : "cursor-pointer"}`}
+            >
+              <input
+                type="radio"
+                name={name}
+                checked={value.mode === r.mode}
+                disabled={radioDisabled}
+                aria-describedby={radioDisabled ? noteId : undefined}
+                onChange={() => {
+                  setTouched(true);
+                  onChange({ mode: r.mode, selection: value.selection });
+                }}
+                className="h-3.5 w-3.5 accent-flit-brand"
+              />
+              {r.label}
+            </label>
+          );
+        })}
       </div>
       {restricted && (
         <p
@@ -262,11 +334,11 @@ export function ClientScopeFields({
           )}
         </div>
       )}
-      <p className="text-[10px] opacity-60">
-        {value.mode === "todos"
-          ? "Verá todas las compañías cliente del organismo, también las que se agreguen después."
-          : "Solo verá y gestionará los clientes elegidos, en bandeja, tablero y reportes."}
-      </p>
+      {isKnownClientScopeMode(value.mode) && (
+        <p id={helpId} aria-live="polite" className="text-[10px] opacity-60" data-testid="client-scope-help">
+          {CLIENT_SCOPE_HELP[value.mode]}
+        </p>
+      )}
     </fieldset>
   );
 }
@@ -277,11 +349,14 @@ export function useOtEditClientScope({
   transitOfficeId,
   isSelf,
   enabled,
+  onScopeSaved,
 }: {
   userId: string;
   transitOfficeId: string;
   isSelf: boolean;
   enabled: boolean;
+  /** Se llama cuando el alcance realmente se guardó (había cambios). */
+  onScopeSaved?: () => void;
 }): EditUserClientScopeSection {
   const [initial, setInitial] = useState<ClientScopeValue | null>(null);
   const [value, setValue] = useState<ClientScopeValue>(CLIENT_SCOPE_DEFAULT);
@@ -298,6 +373,11 @@ export function useOtEditClientScope({
     fetchOtUserClientScope(userId, { transitOfficeId }, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
+        // Un modo que esta versión no conoce NO se asume «Todos»: se trata como error de carga (no se edita ni se envía).
+        if (!isKnownClientScopeMode(res.mode)) {
+          setLoadError(true);
+          return;
+        }
         const loaded: ClientScopeValue = {
           mode: res.mode,
           selection: (res.clients ?? []).map((c) => ({ id: c.tenantId, label: c.name })),
@@ -314,7 +394,7 @@ export function useOtEditClientScope({
   const dirty = useMemo(() => {
     if (!initial) return false;
     if (initial.mode !== value.mode) return true;
-    if (value.mode === "todos") return false;
+    if (value.mode !== "especificos") return false;
     const a = new Set(initial.selection.map((s) => s.id));
     return a.size !== value.selection.length || value.selection.some((s) => !a.has(s.id));
   }, [initial, value]);
@@ -353,6 +433,7 @@ export function useOtEditClientScope({
       value={value}
       onChange={setValue}
       idPrefix={`eu-scope-${uid}`}
+      excludeUserId={userId}
     />
   );
 
@@ -364,6 +445,7 @@ export function useOtEditClientScope({
       try {
         await setOtUserClientScope(userId, toClientScopeInput(value), { transitOfficeId });
         setInitial(value);
+        onScopeSaved?.();
       } catch (err) {
         throw new Error(clientScopeErrorMessage(err));
       }
@@ -379,19 +461,30 @@ export function OtEditUserModal({
   transitOfficeId,
   canEditClientScope,
   isSelf,
+  onSaved,
   ...modalProps
-}: Omit<EditUserModalProps, "clientScopeSection"> & {
+}: Omit<EditUserModalProps, "clientScopeSection" | "onSaved"> & {
   transitOfficeId: string;
   canEditClientScope: boolean;
   isSelf: boolean;
+  /** `scopeSaved`: en esta edición el alcance de clientes sí cambió (para elegir un único toast). */
+  onSaved: (info: { scopeSaved: boolean }) => void;
 }) {
+  const scopeSaved = useRef(false);
   const section = useOtEditClientScope({
     userId: modalProps.user.id,
     transitOfficeId,
     isSelf,
     enabled: canEditClientScope,
+    onScopeSaved: () => {
+      scopeSaved.current = true;
+    },
   });
   return (
-    <EditUserModal {...modalProps} clientScopeSection={canEditClientScope ? section : undefined} />
+    <EditUserModal
+      {...modalProps}
+      onSaved={() => onSaved({ scopeSaved: scopeSaved.current })}
+      clientScopeSection={canEditClientScope ? section : undefined}
+    />
   );
 }

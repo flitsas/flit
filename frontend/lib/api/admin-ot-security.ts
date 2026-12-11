@@ -28,10 +28,12 @@ export interface OtUserItem {
   clientScope?: OtClientScopeSummary;
 }
 
-export type OtClientScopeMode = "todos" | "especificos";
+/** HU #14967 (Épica #14724): `excepto_reservados` = todo el organismo menos los clientes que otro usuario tiene en «especificos». */
+export type OtClientScopeMode = "todos" | "especificos" | "excepto_reservados";
 
 export interface OtClientScopeSummary {
-  mode: OtClientScopeMode;
+  /** Puede traer un valor que esta versión no conoce; ver `isKnownClientScopeMode`. */
+  mode: OtClientScopeMode | (string & {});
   clientCount: number;
 }
 
@@ -40,20 +42,33 @@ export interface OtClientScopeInput {
   clientTenantIds: string[];
 }
 
+/** Usuario que tiene el cliente en «Clientes específicos» (solo nombre visible, sin correo). */
+export interface OtClientReservation {
+  userId: string;
+  name: string;
+}
+
 export interface OtClientCompany {
   tenantId: string;
   name: string;
   nit?: string | null;
+  /** Quién lo tiene reservado (ausente o vacío = libre). No incluye invitaciones pendientes ni al `excludeUserId`. */
+  reservedBy?: OtClientReservation[];
 }
 
 /** `actorRestricted`: quien consulta gestiona «Clientes específicos» (sus `items` ya vienen acotados). Falta = false. */
 export interface OtClientCompaniesResponse {
   items: OtClientCompany[];
   actorRestricted?: boolean;
+  /**
+   * Tipo de restricción del actor cuando `actorRestricted` es true: «especificos» (tiene lista) o
+   * «excepto_reservados». Ausente con `actorRestricted` = «especificos» (el caso más restrictivo).
+   */
+  actorScopeMode?: OtClientScopeMode;
 }
 
 export interface OtClientScopeResponse {
-  mode: OtClientScopeMode;
+  mode: OtClientScopeMode | (string & {});
   clients: { tenantId: string; name: string }[];
 }
 
@@ -131,9 +146,11 @@ export function fetchOtUsers(
 export function fetchOtClientCompanies(
   scope?: OtApiScope,
   signal?: AbortSignal,
+  /** Al editar a este usuario, «Reservado por» no lo nombra a él mismo. */
+  excludeUserId?: string,
 ): Promise<OtClientCompaniesResponse> {
   return apiFetch<OtClientCompaniesResponse>(`${base}/client-companies`, {
-    query: scopeQuery(scope),
+    query: { ...scopeQuery(scope), excludeUserId: excludeUserId || undefined },
     signal,
   });
 }
@@ -151,7 +168,7 @@ export function fetchOtUserClientScope(
 }
 
 /** PUT /api/v1/admin/ot/users/{userId}/client-scope — 204. 400 CLIENT_SCOPE_EMPTY |
- *  CLIENT_SCOPE_INVALID_CLIENT; 403 CLIENT_SCOPE_SELF. */
+ *  CLIENT_SCOPE_INVALID_CLIENT; 403 CLIENT_SCOPE_SELF | CLIENT_SCOPE_EXCEEDS_ACTOR. `clientTenantIds` se ignora con todos/excepto_reservados. */
 export function setOtUserClientScope(
   userId: string,
   body: OtClientScopeInput,
