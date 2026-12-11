@@ -164,7 +164,7 @@ describe("D6 — contactos por departamento", () => {
   });
 
   it("unicidad en el servidor: 409 DEPARTAMENTO_YA_CONFIGURADO → «Antioquia ya tiene un contacto configurado»", async () => {
-    apiContactos([], () => Response.json({ code: "DEPARTAMENTO_YA_CONFIGURADO", departamentos: ["Antioquia"] }, { status: 409 }));
+    apiContactos([], () => Response.json({ code: "DEPARTAMENTO_YA_CONFIGURADO", error: "Uno o más departamentos ya tienen un contacto configurado.", departamentos: ["05"] }, { status: 409 }));
     render(<PestanaContactos empresa={null} puedeEditar />);
     await screen.findByText("0 de 32 departamentos con contacto");
     fireEvent.click(screen.getByRole("button", { name: "Agregar contacto" }));
@@ -174,6 +174,27 @@ describe("D6 — contactos por departamento", () => {
     fireEvent.click(within(nuevo).getByRole("checkbox", { name: /Antioquia/ }));
     fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
     expect(await screen.findByText("Antioquia ya tiene un contacto configurado")).toBeInTheDocument();
+  });
+
+  it("409 con dos departamentos en conflicto: «Antioquia y Atlántico ya tienen un contacto configurado»; sin lista, el literal del contrato", async () => {
+    let n = 0;
+    apiContactos([], () =>
+      n++ === 0
+        ? Response.json({ code: "DEPARTAMENTO_YA_CONFIGURADO", departamentos: ["05", "08"] }, { status: 409 })
+        : Response.json({ code: "DEPARTAMENTO_YA_CONFIGURADO" }, { status: 409 }),
+    );
+    render(<PestanaContactos empresa={null} puedeEditar />);
+    await screen.findByText("0 de 32 departamentos con contacto");
+    fireEvent.click(screen.getByRole("button", { name: "Agregar contacto" }));
+    const nuevo = screen.getByRole("group", { name: "Nuevo contacto" });
+    fireEvent.change(within(nuevo).getByLabelText("Nombre del contacto"), { target: { value: "Sede Centro" } });
+    fireEvent.change(within(nuevo).getByLabelText("Correo"), { target: { value: "contacto@empresa.test" } });
+    fireEvent.click(within(nuevo).getByRole("checkbox", { name: /Antioquia/ }));
+    fireEvent.click(within(nuevo).getByRole("checkbox", { name: /Atlántico/ }));
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await screen.findByText("Antioquia y Atlántico ya tienen un contacto configurado")).toBeInTheDocument();
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await screen.findByText("Uno o más departamentos ya tienen un contacto configurado.")).toBeInTheDocument();
   });
 
   it("sin permiso de editar: ve los contactos sin «Agregar contacto»", async () => {

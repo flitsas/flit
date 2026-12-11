@@ -42,6 +42,7 @@ import { BotonDescargarPdf, CELDA_BOTON_PDF_AL_LADO_CLS } from "@/components/com
 import { guardarBlob } from "@/lib/guardar-blob";
 import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { esErrorDeEmpresa, mensajeErrorFijo } from "@/lib/errores";
+import { textoOmision } from "@/lib/flota/textos";
 import { obtenerItem, obtenerLiquidacion, RUTAS_LIQUIDACIONES, useCargaConSondeo } from "@/lib/liquidaciones/api";
 import {
   ERRORES_LIQUIDACIONES,
@@ -143,6 +144,8 @@ function avisos(item: ItemDetalle, empresa: string | null): Array<{ tono: Inline
   if (item.estado === "DATOS_INCOMPLETOS") lista.push({ tono: "warning", texto: `Faltan datos del RUNT para liquidar: ${nombreCampoFaltante(item.campoFaltante)}.` });
   if (item.estado === "DEPARTAMENTO_NO_HABILITADO")
     lista.push({ tono: "info", texto: `El departamento ${item.departamento?.nombre ?? ""} no está habilitado en el contrato de tu compañía.`.replace("  ", " ") });
+  // Regla del mismo día (1.4.0): el literal del motivo de la omisión, nunca otro texto del servidor.
+  if (item.estado === "OMITIDA") lista.push({ tono: "info", texto: textoOmision(item) });
   if (item.estado === "NO_APLICA") lista.push({ tono: "info", titulo: AVISO_NO_APLICA.titulo, texto: AVISO_NO_APLICA.texto });
   if (item.estado === "SIN_RESULTADO_LOTE_CERRADO") lista.push({ tono: "info", texto: "El lote se cerró antes de recibir el resultado de esta placa." });
   if (item.parcial) lista.push({ tono: "pending", texto: "Resultado parcial: el proveedor no pudo liquidar todas las vigencias." });
@@ -361,7 +364,7 @@ function VistaItem({ liquidacionId, itemId, puedeRelanzar, puedeDescargar, esSup
           {a.texto}
         </InlineAlert>
       ))}
-      {item.capaFallo ? <p className={TEXTO_SECUNDARIO_CLS}>{`Capa: ${item.capaFallo === "RUNT" ? "RUNT" : "Impuesto"}`}</p> : null}
+      {item.capa ? <p className={TEXTO_SECUNDARIO_CLS}>{`Capa: ${item.capa === "RUNT" ? "RUNT" : "Impuesto"}`}</p> : null}
       <div className="flex flex-wrap items-center gap-3">
         {/* B6: todas las ejecuciones de la placa; C8: el RUNT completo, para quien ya ve al propietario (D14). */}
         <Link href={hrefConEmpresa(`/liquidaciones/placas/${encodeURIComponent(item.placa)}`, empresa)} className={ENLACE_ACCION_CLS}>

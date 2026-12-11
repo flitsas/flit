@@ -110,6 +110,36 @@ describe("C2 — TODAS y POR PLACA por placa", () => {
   });
 });
 
+describe("contrato 1.4.0 — filtros y paginación de /liquidaciones/placas", () => {
+  it("pageSize de la URL mayor que 100 se pide como 100 (el contrato responde 400 por encima)", async () => {
+    busqueda = new URLSearchParams("pageSize=500");
+    const fetchMock = montar([[PLACAS, () => Response.json(pagina([fila("ABC123")]))]]);
+    await screen.findByRole("table", { name: "Placas" });
+    expect(new URL(String(fetchMock.mock.calls[0][0]), "http://app").searchParams.get("pageSize")).toBe("100");
+  });
+
+  it("400 FILTRO_INVALIDO: «Un filtro no es válido.» con Reintentar", async () => {
+    montar([[PLACAS, () => Response.json({ code: "FILTRO_INVALIDO" }, { status: 400 })]]);
+    expect(await screen.findByText("Un filtro no es válido.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reintentar" })).toBeInTheDocument();
+  });
+
+  it("placa omitida por la regla del mismo día: la celda «Capa · Error» lleva el literal del motivo", async () => {
+    montar([
+      [
+        PLACAS,
+        () =>
+          Response.json(
+            pagina([fila("ABC123", { estado: "OMITIDA", resultadoStatus: null, total: null, mensajeAmigable: "Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento" })]),
+          ),
+      ],
+    ]);
+    const tabla = await screen.findByRole("table", { name: "Placas" });
+    const r = within(tabla).getAllByRole("row")[1];
+    expect(within(r).getByText("Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento")).toBeInTheDocument();
+  });
+});
+
 describe("C4 — capa y error en el grid", () => {
   it("falla de RUNT: «RUNT» y «Falta el documento del propietario en el RUNT»", async () => {
     montar([
@@ -158,18 +188,32 @@ describe("B7/B5 — Liquidar ahora y Reprocesar selección en las filas", () => 
     expect(cuerpo).toEqual({ placas: ["AAA111", "BBB222", "CCC333"] });
   });
 
-  it("tope por petición: el literal del servidor «Puedes reprocesar hasta 5.000 placas por vez»", async () => {
+  it("tope por petición: 400 REPROCESO_TOPE → «Puedes reprocesar hasta 5.000 placas por vez.»", async () => {
     montar(
       [
         [PLACAS, () => Response.json(pagina([fila("AAA111")]))],
-        [/^POST \/api\/v1\/impuestos\/liquidaciones\/reprocesos/, () => Response.json({ code: "TOPE_REPROCESO" }, { status: 400 })],
+        [/^POST \/api\/v1\/impuestos\/liquidaciones\/reprocesos/, () => Response.json({ code: "REPROCESO_TOPE" }, { status: 400 })],
       ],
       { puedeLiquidar: true },
     );
     await screen.findByRole("table", { name: "Placas" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Seleccionar AAA111" }));
     fireEvent.click(screen.getByRole("button", { name: "Reprocesar selección" }));
-    expect(await screen.findByText("Puedes reprocesar hasta 5.000 placas por vez")).toBeInTheDocument();
+    expect(await screen.findByText("Puedes reprocesar hasta 5.000 placas por vez.")).toBeInTheDocument();
+  });
+
+  it("rechazadas por placa con la etiqueta del motivo del contrato", async () => {
+    montar(
+      [
+        [PLACAS, () => Response.json(pagina([fila("AAA111"), fila("BBB222", { estado: "ENVIADO" })]))],
+        [/^POST \/api\/v1\/impuestos\/liquidaciones\/reprocesos/, () => Response.json({ aceptadas: 1, rechazadas: [{ placa: "BBB222", motivo: "EN_CURSO" }] })],
+      ],
+      { puedeLiquidar: true },
+    );
+    await screen.findByRole("table", { name: "Placas" });
+    for (const p of ["AAA111", "BBB222"]) fireEvent.click(screen.getByRole("checkbox", { name: `Seleccionar ${p}` }));
+    fireEvent.click(screen.getByRole("button", { name: "Reprocesar selección" }));
+    expect(await screen.findByText("1 placa enviada a reproceso · 1 rechazada — BBB222: La placa tiene una liquidación en curso.")).toBeInTheDocument();
   });
 
   it("sin permiso de liquidar no hay «Liquidar ahora», ni casillas ni «Reprocesar selección»", async () => {

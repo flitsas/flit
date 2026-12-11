@@ -459,3 +459,17 @@ describe("DetalleItem — PDF del historial de intentos (Feature B, oleada 4)", 
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo generar el PDF de los intentos de la placa: fallo al armar el archivo."); // el del servidor, no el genérico
   });
 });
+
+// Contrato 1.4.0: `capa` reemplaza a `capaFallo` (deprecado) y la omisión por la regla del mismo día trae su literal.
+describe("DetalleItem — contrato 1.4.0: capa y omisión", () => {
+  it("lee la capa de `capa`, no de `capaFallo`", async () => {
+    montar(detalle({ estado: "ERROR", errorCodigo: "captcha_blocked", errorClase: "REINTENTABLE", capa: "RUNT", capaFallo: "IMPUESTO" }));
+    expect(await screen.findByText("Capa: RUNT")).toBeInTheDocument();
+    expect(screen.queryByText("Capa: Impuesto")).toBeNull();
+  });
+
+  it("OMITIDA: aviso informativo con el literal «ya se consultó hoy y no tiene obligación»", async () => {
+    montar(detalle({ estado: "OMITIDA", resultadoStatus: null, totalAPagar: null, periodos: [], errorMensaje: "Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento" }));
+    expect(await screen.findByText("Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento")).toBeInTheDocument();
+  });
+});

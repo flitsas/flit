@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capaYError, marcaEjecucion, textoResultado } from "@/lib/flota/textos";
+import { ERRORES_FLOTA, capaYError, marcaEjecucion, textoOmision, textoResultado } from "@/lib/flota/textos";
 import { CLASES_ERROR, esRelanzable, mensajeError } from "@/lib/liquidaciones/estados";
 
 // Uso de ejemplo: capaYError({ estado: "DATOS_INCOMPLETOS", capa: "RUNT", campoFaltante: "documentNumber" })
@@ -75,5 +75,35 @@ describe("C4 — capa y error amigable", () => {
     expect(marcaEjecucion({ estado: "DATOS_INCOMPLETOS" })).toMatchObject({ texto: "Fallida", tono: "danger" });
     expect(marcaEjecucion({ estado: "ENVIADO" })).toMatchObject({ texto: "En curso", tono: "info", enProceso: true });
     expect(marcaEjecucion({ estado: "OMITIDA" })).toMatchObject({ texto: "Omitida", tono: "neutral" });
+  });
+});
+
+// Contrato impuestos 1.4.0 (x-flit-literales.pantalla): una ejecución OMITIDA por la regla del mismo día trae su literal en
+// mensajeAmigable (flota) o errorMensaje (ítem del lote). Solo se muestran los cuatro literales conocidos; nunca otro texto.
+describe("regla del mismo día — motivo de la omisión", () => {
+  const PAZ = "Omitida: esta placa ya quedó en paz y salvo hoy";
+  const SIN_OBLIGACION = "Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento";
+  const EN_CURSO = "Omitida: ya hay una liquidación en curso de esta placa hoy";
+  const LIQUIDADA = "Omitida: esta placa ya se liquidó hoy";
+
+  it.each([PAZ, SIN_OBLIGACION, EN_CURSO, LIQUIDADA])("«%s» por mensajeAmigable o por errorMensaje", (literal) => {
+    expect(textoOmision({ estado: "OMITIDA", mensajeAmigable: literal })).toBe(literal);
+    expect(textoOmision({ estado: "OMITIDA", errorMensaje: literal })).toBe(literal);
+    expect(capaYError({ estado: "OMITIDA", mensajeAmigable: literal })).toEqual({ capa: null, texto: literal });
+  });
+
+  it("un texto desconocido no se pinta: cae al literal de «ya se liquidó hoy»; otro estado no tiene motivo de omisión", () => {
+    expect(textoOmision({ estado: "OMITIDA", errorMensaje: "texto crudo del servidor" })).toBe(LIQUIDADA);
+    expect(textoOmision({ estado: "OMITIDA" })).toBe(LIQUIDADA);
+    expect(textoOmision({ estado: "EXITOSO", mensajeAmigable: PAZ })).toBeNull();
+  });
+});
+
+describe("literales de error de flota (x-flit-literales.errores 1.4.0)", () => {
+  it("REPROCESO_TOPE, PLACA_NO_ENCONTRADA y PAGINA_TOPE con el texto del contrato", () => {
+    expect(ERRORES_FLOTA.REPROCESO_TOPE).toBe("Puedes reprocesar hasta 5.000 placas por vez.");
+    expect(ERRORES_FLOTA.PLACA_NO_ENCONTRADA).toBe("No encontramos esta placa en tu compañía.");
+    expect(ERRORES_FLOTA.PAGINA_TOPE).toBe("pageSize admite hasta 100");
+    expect(ERRORES_FLOTA.PAGINACION_INVALIDA).toBeUndefined();
   });
 });

@@ -6,12 +6,41 @@ import { MENSAJE_ERROR_RESPALDO, MENSAJES_ERROR, MOTIVOS_SIN_OBLIGACION, RESULTA
 import { formatoCifra } from "@/lib/liquidaciones/formato";
 import type { Disparo, OrigenPlaca, Senal, TipoSenal } from "./tipos";
 
-/** Literales de error de las rutas de flota (plan B5, C1, B3). */
+/**
+ * Literales de error de las rutas de flota (x-flit-literales.errores 1.4.0: B5, C1, B3). FILTRO_INVALIDO y
+ * PAGINACION_INVALIDA de /liquidaciones/placas salen de ERRORES_LIQUIDACIONES con el literal del contrato.
+ */
 export const ERRORES_FLOTA: Readonly<Record<string, string>> = {
-  TOPE_REPROCESO: "Puedes reprocesar hasta 5.000 placas por vez",
-  PLACA_NO_ENCONTRADA: "No encontramos esta placa en tu compañía",
-  PAGINACION_INVALIDA: "pageSize admite hasta 100",
+  REPROCESO_TOPE: "Puedes reprocesar hasta 5.000 placas por vez.",
+  PLACA_NO_ENCONTRADA: "No encontramos esta placa en tu compañía.",
+  PAGINA_TOPE: "pageSize admite hasta 100",
 };
+
+/** Máximo de pageSize de /liquidaciones/placas y de las ejecuciones de una placa (contrato 1.4.0). */
+export const PAGE_SIZE_MAXIMO = 100;
+
+/**
+ * Regla del mismo día (D10.2, x-flit-literales.pantalla 1.4.0): literales de una ejecución OMITIDA. El servidor manda el
+ * literal en `mensajeAmigable` (flota) o `errorMensaje` (ítem del lote); solo se pinta si es uno de estos.
+ */
+export const LITERALES_OMISION = {
+  omitidaLiquidadaHoy: "Omitida: esta placa ya se liquidó hoy",
+  omitidaEnCursoHoy: "Omitida: ya hay una liquidación en curso de esta placa hoy",
+  omitidaPazYSalvoHoy: "Omitida: esta placa ya quedó en paz y salvo hoy",
+  omitidaSinObligacionHoy: "Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento",
+} as const;
+
+const OMISIONES: ReadonlySet<string> = new Set(Object.values(LITERALES_OMISION));
+
+/**
+ * Motivo de una omisión: el literal del servidor si es uno de los cuatro conocidos; si no viene o es otro texto, el de
+ * «ya se liquidó hoy» (el único motivo antes de 1.4.0). null si la ejecución no está OMITIDA.
+ */
+export function textoOmision(f: { estado: string | null; mensajeAmigable?: string | null; errorMensaje?: string | null }): string | null {
+  if (f.estado !== "OMITIDA") return null;
+  const conocido = [f.mensajeAmigable, f.errorMensaje].map((t) => t?.trim()).find((t): t is string => Boolean(t && OMISIONES.has(t)));
+  return conocido ?? LITERALES_OMISION.omitidaLiquidadaHoy;
+}
 
 export const CAPAS: Readonly<Record<string, string>> = { RUNT: "RUNT", IMPUESTO: "Impuestos" };
 
@@ -45,9 +74,11 @@ const FALLIDOS: ReadonlySet<string> = new Set(["ERROR", "DATOS_INCOMPLETOS", "DE
 
 /**
  * C4: capa («RUNT» o «Impuestos») y texto amigable de una falla. El `mensajeAmigable` del servidor manda; si no viene,
- * el texto del dato faltante del RUNT o el de `MENSAJES_ERROR` por código. Nunca el `errorMensaje` del portal.
+ * el texto del dato faltante del RUNT o el de `MENSAJES_ERROR` por código. Nunca el `errorMensaje` del portal. Una
+ * ejecución OMITIDA no tiene capa: lleva el literal de su motivo (textoOmision).
  */
 export function capaYError(f: FuenteError): { capa: string | null; texto: string | null } {
+  if (f.estado === "OMITIDA") return { capa: null, texto: textoOmision(f) };
   if (!f.estado || !FALLIDOS.has(f.estado)) return { capa: null, texto: null };
   const capa = f.capa ? (CAPAS[f.capa] ?? null) : null;
   const amigable = f.mensajeAmigable?.trim();

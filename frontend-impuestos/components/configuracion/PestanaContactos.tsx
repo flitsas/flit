@@ -23,11 +23,19 @@ export function textoCobertura(c: CoberturaContactos): string {
   return c.usanGeneral > 0 ? `${base}; ${formatoCifra(c.usanGeneral)} usan el contacto general` : base;
 }
 
-/** 409 DEPARTAMENTO_YA_CONFIGURADO con la lista de departamentos en conflicto (D2). */
-function textoError(e: unknown): string {
+/** «Antioquia», «Antioquia y Atlántico», «Antioquia, Atlántico y Bolívar». */
+const unir = (nombres: string[]) => (nombres.length > 1 ? `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}` : (nombres[0] ?? ""));
+
+/**
+ * 409 DEPARTAMENTO_YA_CONFIGURADO (D2): `ErrorRegla.departamentos` trae los códigos DANE en conflicto; se nombran con la
+ * cobertura («Antioquia ya tiene…», «Antioquia y Atlántico ya tienen…»). Sin lista, el literal del contrato.
+ */
+function textoError(e: unknown, cobertura: CoberturaContactos): string {
   if (e instanceof ApiError && e.code === "DEPARTAMENTO_YA_CONFIGURADO") {
-    const lista = Array.isArray(e.detalle?.departamentos) ? (e.detalle.departamentos as unknown[]).map(String).join(", ") : "";
-    return ERRORES_CONFIGURACION.DEPARTAMENTO_YA_CONFIGURADO.replace("{departamentos}", lista || "Un departamento");
+    const codigos = Array.isArray(e.detalle?.departamentos) ? (e.detalle.departamentos as unknown[]).map(String).filter(Boolean) : [];
+    if (codigos.length === 0) return ERRORES_CONFIGURACION.DEPARTAMENTO_YA_CONFIGURADO;
+    const nombres = codigos.map((c) => cobertura.departamentos.find((d) => d.codigo === c)?.nombre || c);
+    return `${unir(nombres)} ${nombres.length === 1 ? "ya tiene" : "ya tienen"} un contacto configurado`;
   }
   return mensajeErrorFijo(e, "No se guardó el contacto. Revisa tu conexión e intenta de nuevo.", ERRORES_CONFIGURACION);
 }
@@ -144,7 +152,7 @@ export function PestanaContactos({ empresa, puedeEditar }: { empresa: string | n
                             setAviso(`Contacto «${c.nombre}» eliminado.`);
                             recargar();
                           },
-                          (e: unknown) => setAviso(textoError(e)),
+                          (e: unknown) => setAviso(textoError(e, cobertura)),
                         )
                       }
                     >
@@ -242,7 +250,7 @@ function FormularioContacto({
       else await crearContacto(limpio, empresa);
       onGuardado(limpio.nombre);
     } catch (e) {
-      setError(textoError(e));
+      setError(textoError(e, cobertura));
     } finally {
       setGuardando(false);
     }

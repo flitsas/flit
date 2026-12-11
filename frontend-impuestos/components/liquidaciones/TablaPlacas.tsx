@@ -39,7 +39,7 @@ import { Monto } from "@/components/liquidaciones/TablaVigencias";
 import { hrefConEmpresa } from "@/lib/empresaSeleccionada";
 import { mensajeErrorFijo } from "@/lib/errores";
 import { TOPE_REPROCESO, liquidarAhora, listarPlacas, reprocesarPlacas } from "@/lib/flota/api";
-import { CAPAS, ERRORES_FLOTA, ORIGENES, marcaEjecucion, textoResultado } from "@/lib/flota/textos";
+import { CAPAS, ERRORES_FLOTA, ORIGENES, PAGE_SIZE_MAXIMO, marcaEjecucion, textoResultado } from "@/lib/flota/textos";
 import type { CapaFallo, FiltrosPlacas, Pagina, PlacaFlota } from "@/lib/flota/tipos";
 import { ERRORES_LIQUIDACIONES } from "@/lib/liquidaciones/estados";
 import { formatoCifra, formatoFecha, normalizarPlaca } from "@/lib/liquidaciones/formato";
@@ -66,7 +66,8 @@ function filtrosDeUrl(p: URLSearchParams, origen: FiltrosPlacas["origen"]): Filt
     hasta: p.get("hasta") ?? "",
     placa: normalizarPlaca(p.get("placa") ?? ""),
     page: entero(p.get("page"), 1),
-    pageSize: entero(p.get("pageSize"), TAMANO),
+    // El contrato admite pageSize hasta 100 (más responde 400): un valor mayor en la URL se pide como 100.
+    pageSize: Math.min(entero(p.get("pageSize"), TAMANO), PAGE_SIZE_MAXIMO),
   };
 }
 
@@ -142,7 +143,7 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
   async function reprocesar() {
     if (elegidas.length === 0) return;
     if (elegidas.length > TOPE_REPROCESO) {
-      setAviso({ tono: "error", texto: ERRORES_FLOTA.TOPE_REPROCESO });
+      setAviso({ tono: "error", texto: ERRORES_FLOTA.REPROCESO_TOPE });
       return;
     }
     setOcupado(true);
@@ -150,7 +151,8 @@ export function TablaPlacas({ origen, empresa, puedeLiquidar }: Props) {
     try {
       const r = await reprocesarPlacas(elegidas, { empresa });
       const partes = [`${formatoCifra(r.aceptadas)} ${r.aceptadas === 1 ? "placa enviada" : "placas enviadas"} a reproceso`];
-      if (r.rechazadas.length > 0) partes.push(`${formatoCifra(r.rechazadas.length)} rechazadas: ${r.rechazadas.map((x) => `${x.placa} (${x.motivo})`).join(", ")}`);
+      if (r.rechazadas.length > 0)
+        partes.push(`${formatoCifra(r.rechazadas.length)} ${r.rechazadas.length === 1 ? "rechazada" : "rechazadas"} — ${r.rechazadas.map((x) => `${x.placa}: ${x.motivo}`).join(" ")}`);
       setAviso({ tono: r.rechazadas.length ? "info" : "success", texto: partes.join(" · ") });
       setElegidas([]);
       setIntento((n) => n + 1);

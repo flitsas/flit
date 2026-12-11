@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { adaptarAlerta, adaptarAuditoria, adaptarCobertura, adaptarComposicion, adaptarDescuentos, adaptarEjecucion, adaptarKpis, adaptarPlaca } from "@/lib/flota/api";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { adaptarAlerta, adaptarAuditoria, adaptarCobertura, adaptarComposicion, adaptarDescuentos, adaptarEjecucion, adaptarKpis, adaptarPlaca, adaptarReproceso, listarEjecucionesHasta } from "@/lib/flota/api";
 
 // Uso de ejemplo: adaptarPlaca(filaDelContrato) → PlacaFlota interna. Contrato: contracts/openapi/impuestos.v1.yaml 1.4.0
 // (PlacaFlota, Ejecucion, CoberturaContactos, KpisGerenciales, DescuentosGerenciales, ComposicionFlota,
@@ -7,12 +7,19 @@ import { adaptarAlerta, adaptarAuditoria, adaptarCobertura, adaptarComposicion, 
 
 describe("adaptadores del contrato 1.4.0", () => {
   it("PlacaFlota: origenes EXPRESS+LOTE → «AMBOS»; resultado → resultadoStatus; senalesActivas booleano", () => {
-    const p = adaptarPlaca({ placa: "ABC123", origenes: ["LOTE", "EXPRESS"], resultado: "con_deuda", senalesActivas: true, departamento: { codigo: "05", nombre: "Antioquia" }, ejecuciones: 2, total: null });
-    expect(p).toMatchObject({ origen: "AMBOS", resultadoStatus: "con_deuda", senalesActivas: 1, total: null, departamento: { codigo: "05", nombre: "Antioquia" } });
+    const p = adaptarPlaca({ placa: "ABC123", origenes: ["LOTE", "EXPRESS"], resultado: "con_deuda", senalesActivas: true, departamento: { codigo: "05", nombre: "Antioquia" }, ejecuciones: 2, total: null, ejecucionId: "E7" });
+    expect(p).toMatchObject({ origen: "AMBOS", resultadoStatus: "con_deuda", senalesActivas: 1, total: null, departamento: { codigo: "05", nombre: "Antioquia" }, ejecucionId: "E7" });
+    expect(adaptarPlaca({ placa: "XYZ789", origenes: ["EXPRESS"] }).ejecucionId).toBeNull();
     expect(adaptarPlaca({ placa: "XYZ789", origenes: ["EXPRESS"] }).origen).toBe("EXPRESS");
   });
 
-  it("Ejecucion: id itemId:numero, contacto, cambio de propietario y vigencias con fechaLimite y total (null ≠ 0)", () => {
+  it("Ejecucion: id = ejecucionId estable; sin ejecucionId (ítems anteriores a 1.4.0) cae a itemId:numero", () => {
+    const base = { numero: 2, itemId: "I1", liquidacion: { id: "L1", tipo: "INDIVIDUAL" }, disparo: "CARGA", iniciadoEn: "2026-12-10T15:00:00Z", estado: "EXITOSO", vigencias: [], recibos: [] };
+    expect(adaptarEjecucion({ ...base, ejecucionId: "E7" }).id).toBe("E7");
+    expect(adaptarEjecucion({ ...base, ejecucionId: null }).id).toBe("I1:2");
+  });
+
+  it("Ejecucion: contacto, cambio de propietario y vigencias con fechaLimite y total (null ≠ 0)", () => {
     const e = adaptarEjecucion({
       numero: 2,
       itemId: "I1",
@@ -29,10 +36,29 @@ describe("adaptadores del contrato 1.4.0", () => {
       senales: { cambioPropietario: true },
       tieneRunt: true,
     });
-    expect(e).toMatchObject({ id: "I1:2", statusMotivo: "excluido", resultadoStatus: "sin_obligacion", origenDireccion: "CONFIGURACION", contactoNombre: "Sede Antioquia", cambioPropietario: true });
+    expect(e).toMatchObject({ statusMotivo: "excluido", resultadoStatus: "sin_obligacion", origenDireccion: "CONFIGURACION", contactoNombre: "Sede Antioquia", cambioPropietario: true });
     expect(e.vigencias[0]).toMatchObject({ periodo: "2026", totalAPagar: 884000, descuentos: null, vencimiento: "2026-12-20", otrosCargos: [{ descripcion: "Semaforización", monto: 1000 }] });
     expect(e.vigencias[0].senales?.[0]).toMatchObject({ tipo: "RECIBO_POR_VENCER", dias: 10 });
     expect(e.recibos[0]).toMatchObject({ tipo: "VIGENCIA", periodos: ["2026"] });
+  });
+
+  it("ResultadoReproceso: aceptadas y rechazadas con la etiqueta del contrato por motivo", () => {
+    const r = adaptarReproceso({
+      aceptadas: 2,
+      rechazadas: [
+        { placa: "AAA111", motivo: "EN_CURSO" },
+        { placa: "BBB222", motivo: "PLACA_NO_ENCONTRADA" },
+        { placa: "C", motivo: "PLACA_INVALIDA" },
+      ],
+    });
+    expect(r).toEqual({
+      aceptadas: 2,
+      rechazadas: [
+        { placa: "AAA111", motivo: "La placa tiene una liquidación en curso." },
+        { placa: "BBB222", motivo: "La placa no es de tu compañía." },
+        { placa: "C", motivo: "La placa no es válida." },
+      ],
+    });
   });
 
   it("CoberturaContactos: solo un contacto PROPIO ocupa el departamento", () => {
@@ -93,5 +119,38 @@ describe("adaptadores del contrato 1.4.0", () => {
   it("PaginaAlertas: texto, monto y placas; accionable si trae placas", () => {
     const a = adaptarAlerta({ tipo: "RECIBO_POR_VENCER", codigo: "05", texto: "12 placas con recibo por vencer · $14,2 M", conteo: 12, monto: 14200000, placas: ["AAA111"] }, 0);
     expect(a).toMatchObject({ titulo: "12 placas con recibo por vencer · $14,2 M", total: 14200000, accionable: true, placas: ["AAA111"] });
+  });
+});
+
+// Contrato 1.4.0: GET …/placas/{placa}/ejecuciones admite pageSize hasta 100. «Ver más» acumula de a 20; pasadas las 100
+// ejecuciones se piden varias páginas de 100 y se unen, en vez de un pageSize que el servidor rechaza con 400.
+describe("listarEjecucionesHasta — pageSize ≤ 100", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const ejec = (n: number) => ({ ejecucionId: `E${n}`, numero: 1, itemId: `I${n}`, liquidacion: { id: "L1", tipo: "INDIVIDUAL" }, disparo: "CARGA", iniciadoEn: "2026-12-10T15:00:00Z", estado: "EXITOSO", vigencias: [], recibos: [] });
+
+  it("hasta 100: una sola página con pageSize = cantidad", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ placa: "ABC123", resumen: { departamento: null }, items: [ejec(1)], total: 1, page: 1, pageSize: 40 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await listarEjecucionesHasta("ABC123", 40);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown[])[0]), "http://app");
+    expect([url.searchParams.get("page"), url.searchParams.get("pageSize")]).toEqual(["1", "40"]);
+    expect(r.items.map((e) => e.id)).toEqual(["E1"]);
+  });
+
+  it("120: páginas 1 y 2 de 100, unidas en orden", async () => {
+    const fetchMock = vi.fn(async (u: RequestInfo | URL) => {
+      const page = Number(new URL(String(u), "http://app").searchParams.get("page"));
+      return Response.json({ placa: "ABC123", resumen: { departamento: null }, items: page === 1 ? [ejec(1), ejec(2)] : [ejec(3)], total: 130, page, pageSize: 100 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const r = await listarEjecucionesHasta("ABC123", 120);
+    const pedidos = fetchMock.mock.calls.map(([u]) => new URL(String(u), "http://app").searchParams);
+    expect(pedidos.map((p) => [p.get("page"), p.get("pageSize")])).toEqual([
+      ["1", "100"],
+      ["2", "100"],
+    ]);
+    expect(r.items.map((e) => e.id)).toEqual(["E1", "E2", "E3"]);
+    expect(r.total).toBe(130);
   });
 });

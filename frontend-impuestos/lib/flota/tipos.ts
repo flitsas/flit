@@ -55,6 +55,8 @@ export interface PlacaFlota {
   departamento: Departamento | null;
   liquidacionId: string | null;
   itemId: string | null;
+  /** Id estable de la última ejecución (1.4.0); null solo en ítems anteriores a 1.4.0 sin intento registrado. */
+  ejecucionId?: string | null;
   /** Número de señales activas (B11); 0 o ausente = ninguna. */
   senalesActivas?: number;
   /** Solo en la vista global del Super Admin. */
@@ -98,6 +100,7 @@ export interface VigenciaEjecucion extends Periodo {
 }
 
 export interface Ejecucion {
+  /** `ejecucionId` del contrato (estable); `{itemId}:{numero}` solo si el ítem es anterior a 1.4.0. */
   id: string;
   numero: number;
   disparo: Disparo;

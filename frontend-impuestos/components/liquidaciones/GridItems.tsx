@@ -80,7 +80,15 @@ export function GridItems({ liquidacionId, items, empresa, puedeRelanzar, estado
                 </td>
                 <td data-label="Capa · Error" className={CELDA_CLS}>
                   <CapaError
-                    fuente={{ estado: it.estado, capa: it.capaFallo, errorCodigo: it.errorCodigo, campoFaltante: it.campoFaltante, departamento: it.departamento }}
+                    fuente={{
+                      estado: it.estado,
+                      capa: it.capa,
+                      errorCodigo: it.errorCodigo,
+                      campoFaltante: it.campoFaltante,
+                      mensajeAmigable: it.mensajeAmigable,
+                      errorMensaje: it.errorMensaje,
+                      departamento: it.departamento,
+                    }}
                   />
                 </td>
                 <td data-label="Total a pagar" className={`${CELDA_CLS} text-right`}>

@@ -58,7 +58,13 @@ export const ERRORES_CONFIGURACION: Readonly<Record<string, string>> = {
   // 1.4.0 (flota): B12, G4 y D2.
   VENTANA_INVALIDA: "La ventana debe estar entre 1 y 90 días",
   UMBRAL_INVALIDO: "Escribe un número entero de minutos mayor que cero.",
-  DEPARTAMENTO_YA_CONFIGURADO: "{departamentos} ya tiene un contacto configurado",
+  // D2 (x-flit-literales.errores 1.4.0). Con `departamentos` en el 409, la pestaña nombra los departamentos en conflicto.
+  DEPARTAMENTO_YA_CONFIGURADO: "Uno o más departamentos ya tienen un contacto configurado.",
+  CONTACTO_GENERAL_EXISTE: "Ya hay un contacto para todos los departamentos.",
+  CONTACTO_SIN_DATOS: "Escribe al menos una dirección, un correo o un teléfono.",
+  CONTACTO_SIN_DEPARTAMENTOS: "Elige al menos un departamento o marca «Todos los departamentos».",
+  CONTACTO_NO_ENCONTRADO: "El contacto no existe.",
+  TELEFONO_INVALIDO: "El teléfono no es válido.",
 };
 
 const RUTA = "/configuracion";
@@ -72,5 +78,5 @@ export const guardarConfiguracionOperativa = (entrada: ConfiguracionOperativaEnt
 export const guardarConfiguracionContractual = (tenantId: string, entrada: ConfiguracionContractualEntrada) =>
   apiFetch<ConfiguracionImpuestos>(RUTAS_BACKOFFICE.configuracionContractual(tenantId), { method: "PUT", body: entrada });
 
-// D6 (1.4.0): el contacto único de respaldo (/configuracion/contacto) se reemplazó por los contactos por departamento
-// de lib/flota/api.ts (/configuracion/contactos).
+// D6 (1.4.0): el contacto único de respaldo se retiró del contrato; los contactos por departamento viven en
+// lib/flota/api.ts (/configuracion/contactos).

@@ -33,6 +33,7 @@ import type {
   VigenciaEjecucion,
   VistaPreviaPagos,
 } from "./tipos";
+import { PAGE_SIZE_MAXIMO } from "./textos";
 
 const id = (v: string) => encodeURIComponent(v);
 
@@ -118,11 +119,11 @@ export function queryPlacas(f: Partial<FiltrosPlacas>): string {
     departamento: f.departamento,
     orden: f.orden,
     page: f.page,
-    pageSize: f.pageSize,
+    pageSize: f.pageSize ? Math.min(f.pageSize, PAGE_SIZE_MAXIMO) : f.pageSize,
   });
 }
 
-/** PlacaFlota 1.4.0 → interna: `origenes` [EXPRESS, LOTE] → «Lote y express»; `resultado` → resultadoStatus. */
+/** PlacaFlota 1.4.0 → interna: `origenes` [EXPRESS, LOTE] → «Lote y express»; `resultado` → resultadoStatus; `ejecucionId` estable. */
 export function adaptarPlaca(v: unknown): PlacaFlota {
   const r = obj(v);
   const origenes = lista(r.origenes).map(String);
@@ -134,6 +135,7 @@ export function adaptarPlaca(v: unknown): PlacaFlota {
     origen,
     resultadoStatus: (txt(r.resultadoStatus) ?? txt(r.resultado)) as PlacaFlota["resultadoStatus"],
     departamento: departamento(r.departamento),
+    ejecucionId: txt(r.ejecucionId),
     senalesActivas: typeof senales === "boolean" ? (senales ? 1 : 0) : (num(senales) ?? 0),
   };
 }
@@ -185,7 +187,10 @@ function adaptarRecibo(v: unknown): Recibo {
   };
 }
 
-/** Ejecucion 1.4.0 → interna. El contrato no trae un id propio: es `{itemId}:{numero}`. */
+/**
+ * Ejecucion 1.4.0 → interna. `id` es el `ejecucionId` estable del contrato (clave del acordeón y del drill-down de F10);
+ * solo los ítems anteriores a 1.4.0 sin intento registrado lo traen null y caen a `{itemId}:{numero}`.
+ */
 export function adaptarEjecucion(v: unknown): Ejecucion {
   const e = obj(v);
   const contacto = obj(e.contacto);
@@ -193,7 +198,7 @@ export function adaptarEjecucion(v: unknown): Ejecucion {
   const liq = obj(e.liquidacion);
   const itemId = String(e.itemId ?? "");
   return {
-    id: txt(e.id) ?? `${itemId}:${String(e.numero ?? "")}`,
+    id: txt(e.ejecucionId) ?? txt(e.id) ?? `${itemId}:${String(e.numero ?? "")}`,
     numero: num(e.numero) ?? 1,
     disparo: (txt(e.disparo) ?? "CARGA") as Ejecucion["disparo"],
     liquidacion: { id: String(liq.id ?? ""), tipo: liq.tipo === "MASIVA" ? "MASIVA" : "INDIVIDUAL", nombreArchivo: txt(liq.nombreArchivo) },
@@ -226,8 +231,9 @@ export function adaptarEjecucion(v: unknown): Ejecucion {
   };
 }
 
+/** GET …/placas/{placa}/ejecuciones (PaginaEjecucionesPlaca): una página, pageSize hasta 100. */
 export async function listarEjecuciones(placa: string, page: number, pageSize: number, o: Opciones = {}): Promise<PaginaEjecuciones> {
-  const p = await apiFetch<Crudo>(`${RUTAS_FLOTA.ejecuciones(placa)}${query({ page, pageSize })}`, o);
+  const p = await apiFetch<Crudo>(`${RUTAS_FLOTA.ejecuciones(placa)}${query({ page, pageSize: Math.min(pageSize, PAGE_SIZE_MAXIMO) })}`, o);
   return {
     placa: txt(p.placa) ?? placa,
     departamento: departamento(p.departamento ?? obj(p.resumen).departamento),
@@ -238,18 +244,38 @@ export async function listarEjecuciones(placa: string, page: number, pageSize: n
   };
 }
 
+/**
+ * Las primeras `cantidad` ejecuciones de la placa («Ver más» acumula de a 20). Hasta 100 es una sola página; por encima se
+ * piden páginas de 100 y se unen en orden, porque el contrato rechaza un pageSize mayor (400).
+ */
+export async function listarEjecucionesHasta(placa: string, cantidad: number, o: Opciones = {}): Promise<PaginaEjecuciones> {
+  if (cantidad <= PAGE_SIZE_MAXIMO) return listarEjecuciones(placa, 1, cantidad, o);
+  const paginas = await Promise.all(Array.from({ length: Math.ceil(cantidad / PAGE_SIZE_MAXIMO) }, (_, i) => listarEjecuciones(placa, i + 1, PAGE_SIZE_MAXIMO, o)));
+  const [primera] = paginas;
+  return { ...primera, items: paginas.flatMap((p) => p.items).slice(0, cantidad), page: 1, pageSize: cantidad };
+}
+
 /** «Liquidar ahora» / «Verificar pago» (B5, D10.1): 202 con la ejecución LIQUIDAR_AHORA, sin regla del mismo día. */
 export const liquidarAhora = (placa: string, o: Opciones = {}) => apiFetch<LiquidarAhoraRespuesta>(RUTAS_FLOTA.liquidar(placa), { ...o, method: "POST" });
 
-const MOTIVOS_RECHAZO: Readonly<Record<string, string>> = { EN_CURSO: "en curso", PLACA_NO_ENCONTRADA: "no encontrada", PLACA_INVALIDA: "placa no válida" };
+/** ResultadoReproceso.rechazadas[].motivo: x-flit-etiquetas del contrato 1.4.0. */
+export const MOTIVOS_RECHAZO: Readonly<Record<string, string>> = {
+  EN_CURSO: "La placa tiene una liquidación en curso.",
+  PLACA_NO_ENCONTRADA: "La placa no es de tu compañía.",
+  PLACA_INVALIDA: "La placa no es válida.",
+};
 
-export async function reprocesarPlacas(placas: string[], o: Opciones = {}): Promise<ReprocesoRespuesta> {
-  const r = await apiFetch<Crudo>(RUTAS_FLOTA.reprocesos, { ...o, method: "POST", body: { placas } });
+export function adaptarReproceso(v: unknown): ReprocesoRespuesta {
+  const r = obj(v);
   return {
     aceptadas: num(r.aceptadas) ?? 0,
-    rechazadas: lista(r.rechazadas).map((x) => ({ placa: String(obj(x).placa ?? ""), motivo: MOTIVOS_RECHAZO[String(obj(x).motivo)] ?? "no se pudo enviar" })),
+    rechazadas: lista(r.rechazadas).map((x) => ({ placa: String(obj(x).placa ?? ""), motivo: MOTIVOS_RECHAZO[String(obj(x).motivo)] ?? "No se pudo enviar." })),
   };
 }
+
+/** POST /liquidaciones/reprocesos `{placas}` (B5): 200 con aceptadas y rechazadas por placa; más de 5.000, 400 REPROCESO_TOPE. */
+export const reprocesarPlacas = async (placas: string[], o: Opciones = {}) =>
+  adaptarReproceso(await apiFetch<unknown>(RUTAS_FLOTA.reprocesos, { ...o, method: "POST", body: { placas } }));
 
 export const obtenerRunt = (l: string, i: string, o: Opciones = {}) => apiFetch<RespuestaRunt>(RUTAS_FLOTA.runt(l, i), o);
 

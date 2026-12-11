@@ -99,7 +99,10 @@ export interface Secretaria {
 export interface Item {
   id: string;
   liquidacionId: string;
-  capaFallo?: "RUNT" | "IMPUESTO" | null;
+  /** Capa de la falla (1.4.0). `capaFallo` es su alias deprecado y no se lee. */
+  capa?: "RUNT" | "IMPUESTO" | null;
+  /** Texto amigable del código (1.4.0); el detail técnico nunca viaja. */
+  mensajeAmigable?: string | null;
   origenDireccion?: string | null;
   origenCorreo?: string | null;
   origenTelefono?: string | null;

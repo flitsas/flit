@@ -30,7 +30,7 @@ import { ApiError } from "@/lib/api";
 import { useBanderas } from "@/lib/banderas";
 import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { mensajeErrorFijo } from "@/lib/errores";
-import { listarEjecuciones, liquidarAhora } from "@/lib/flota/api";
+import { listarEjecucionesHasta, liquidarAhora } from "@/lib/flota/api";
 import {
   DISPAROS,
   ORIGENES_CONTACTO,
@@ -38,6 +38,7 @@ import {
   chipSenal,
   marcaEjecucion,
   resumenSenales,
+  textoOmision,
   textoResultado,
 } from "@/lib/flota/textos";
 import type { Ejecucion, PaginaEjecuciones, Senal } from "@/lib/flota/tipos";
@@ -81,7 +82,7 @@ export function DetallePlaca({ placa, puedeLiquidar, puedeVerPropietario, puedeD
 
   const { carga, reintentar } = useCargaConSondeo<PaginaEjecuciones>(
     [placa, empresa ?? "", paginas, vuelta].join("|"),
-    (signal) => listarEjecuciones(placa, 1, TAMANO_PAGINA_EJECUCIONES * paginas, { empresa, signal }),
+    (signal) => listarEjecucionesHasta(placa, TAMANO_PAGINA_EJECUCIONES * paginas, { empresa, signal }),
     (p) => p.items.some((e) => itemEnCurso(e.estado)),
   );
 
@@ -132,8 +133,10 @@ export function DetallePlaca({ placa, puedeLiquidar, puedeVerPropietario, puedeD
   const ultimaExitosa = items.find((e) => e.estado === "EXITOSO");
   const resumen = ultimaExitosa ? resumenSenales(ultimaExitosa.vigencias.flatMap((v) => v.senales ?? [])) : null;
   const departamento = carga.dato.departamento?.nombre ?? ultima?.departamento?.nombre ?? null;
-  // F10: ?ejecucion= trae el id de la ejecución o el ítem que cerró la vigencia (ObligacionAuditoria.cierreItemId).
-  const abiertaPorDefecto = (enfocada ? items.find((e) => e.id === enfocada || e.itemId === enfocada)?.id : null) ?? ultima?.id ?? null;
+  // F10: ?ejecucion= trae el ejecucionId estable o el ítem que cerró la vigencia (ObligacionAuditoria.cierreItemId); el
+  // ejecucionId exacto manda sobre el ítem, que pueden compartir varias ejecuciones (reprocesos).
+  const enfoque = enfocada ? (items.find((e) => e.id === enfocada) ?? items.find((e) => e.itemId === enfocada)) : undefined;
+  const abiertaPorDefecto = enfoque?.id ?? ultima?.id ?? null;
 
   const accion = puedeLiquidar && ultima ? (
     <Button size="sm" onClick={() => void liquidar()} cargando={enviando}>
@@ -230,6 +233,7 @@ function AcordeonEjecucion({
     </span>
   );
   const tecnico = e.errorMensaje?.trim() || e.errorCodigo;
+  const omision = textoOmision(e);
   return (
     <TarjetaPlegable titulo={titulo} abiertaInicial={abierta} nivelTitulo={3}>
       <div className="flex flex-col gap-3">
@@ -238,6 +242,7 @@ function AcordeonEjecucion({
             {marca.aviso}
           </InlineAlert>
         ) : null}
+        {omision ? <p className="text-sm">{omision}</p> : null}
         {marca.texto === "Fallida" ? (
           <div className="text-sm">
             <CapaError fuente={e} />

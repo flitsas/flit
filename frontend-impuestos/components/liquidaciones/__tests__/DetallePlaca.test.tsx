@@ -134,6 +134,29 @@ describe("B6 — detalle de la placa con acordeones", () => {
   });
 });
 
+describe("contrato 1.4.0 — ejecucionId estable y omisión por la regla del mismo día", () => {
+  it("drill-down por ejecucionId: abre esa ejecución aunque comparta el ítem con la más reciente", async () => {
+    busqueda = new URLSearchParams("ejecucion=0193eeee-0000-7000-8000-000000000001");
+    // Forma del contrato: sin `id` interno, con `ejecucionId`.
+    const sinId = (p: Record<string, unknown>) => Object.fromEntries(Object.entries(ejecucion(p)).filter(([k]) => k !== "id"));
+    montar([
+      sinId({ ejecucionId: "0193eeee-0000-7000-8000-000000000002", numero: 2, disparo: "REPROCESO", iniciadoEn: "2026-12-09T15:00:00Z" }),
+      sinId({ ejecucionId: "0193eeee-0000-7000-8000-000000000001", numero: 1 }),
+    ]);
+    const botones = await screen.findAllByRole("button", { name: /Ejecución del/ });
+    expect(botones.map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+  });
+
+  it("ejecución omitida: marca «Omitida» y el literal «ya quedó en paz y salvo hoy»", async () => {
+    montar([
+      ejecucion({ id: "E2", numero: 2, disparo: "CARGA", estado: "OMITIDA", resultadoStatus: null, total: null, vigencias: [], recibos: [], mensajeAmigable: "Omitida: esta placa ya quedó en paz y salvo hoy" }),
+    ]);
+    const boton = await screen.findByRole("button", { name: /Ejecución del/ });
+    expect(within(boton).getByText("Omitida")).toBeInTheDocument();
+    expect(screen.getByText("Omitida: esta placa ya quedó en paz y salvo hoy")).toBeInTheDocument();
+  });
+});
+
 describe("C4 — capa y error en el acordeón", () => {
   it("el mensaje del portal solo se ve en «Ver detalle técnico»", async () => {
     montar([ejecucion({ estado: "ERROR", resultadoStatus: "error", capa: "IMPUESTO", errorCodigo: "captcha_blocked", errorMensaje: "403 captcha del portal", vigencias: [], recibos: [] })]);
