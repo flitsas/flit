@@ -203,4 +203,169 @@ public sealed class IdentitySignatureCaptureTests
         (await _sut.EnsureFromPdfAsync(Kyverum(), [0x25, 0x50], ct))
             .Should().Be(IdentitySignatureCaptureOutcome.Skipped);
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // HU #14951 (Feature #14943) — fotos del certificado (rostro, anverso, reverso): mismo proceso que la rúbrica.
+    // ---------------------------------------------------------------------------------------------
+
+    private static readonly byte[] Pdf = [0x25, 0x50, 0x44, 0x46];
+    private static byte[] Jpeg(byte marca) => [0xFF, 0xD8, 0xFF, 0xE0, marca, marca, 0, 0, 0, 0];
+
+    private void ConCapturas(byte[]? face, byte[]? front, byte[]? back)
+    {
+        _extractor.TryExtractCaptures(Arg.Any<byte[]>()).Returns(new IdentityCertificateCaptures(face, front, back));
+        _store.SaveCaptureAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
+            .Returns(call => new StoredIdentitySignature($"cap-{call.ArgAt<string>(1)}", "00"));
+    }
+
+    [Fact]
+    public async Task Capturas_AlCapturarLaFirma_GuardaRostroAnversoYReverso()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum();
+        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2 };
+        _extractor.TryExtract(Arg.Any<byte[]>()).Returns(new IdentitySignatureCrop(png));
+        _store.SaveAsync(v.TenantId, png, ct).Returns(new StoredIdentitySignature("path-1", "deadbeef"));
+        ConCapturas(Jpeg(1), Jpeg(2), Jpeg(3));
+
+        var outcome = await _sut.EnsureFromPdfAsync(v, Pdf, ct);
+
+        outcome.Should().Be(IdentitySignatureCaptureOutcome.Captured);
+        v.SignatureImagePath.Should().Be("path-1");
+        v.FacePhotoPath.Should().Be("cap-rostro");
+        v.IdFrontPhotoPath.Should().Be("cap-anverso");
+        v.IdBackPhotoPath.Should().Be("cap-reverso");
+        await _store.Received(1).SaveCaptureAsync(v.TenantId, "rostro", Arg.Is<byte[]>(b => b[4] == 1), ct);
+    }
+
+    [Fact]
+    public async Task Capturas_CertificadoSinReverso_GuardaLasDemas_YElReversoQuedaSinRuta()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum("s3://firma");
+        _store.OpenReadAsync("s3://firma", ct).Returns(new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 5]));
+        ConCapturas(Jpeg(1), Jpeg(2), null);
+
+        var outcome = await _sut.EnsureFromPdfAsync(v, Pdf, ct);
+
+        outcome.Should().Be(IdentitySignatureCaptureOutcome.Captured, "hay rutas nuevas que el llamador debe persistir");
+        v.FacePhotoPath.Should().Be("cap-rostro");
+        v.IdFrontPhotoPath.Should().Be("cap-anverso");
+        v.IdBackPhotoPath.Should().BeNull();
+        await _store.DidNotReceive().SaveCaptureAsync(Arg.Any<Guid>(), "reverso", Arg.Any<byte[]>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Capturas_Idempotente_NoPisaRutasExistentes_NiVuelveAExtraer()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum("s3://firma");
+        v.FacePhotoPath = "ya-rostro";
+        v.IdFrontPhotoPath = "ya-anverso";
+        v.IdBackPhotoPath = "ya-reverso";
+        _store.OpenReadAsync("s3://firma", ct).Returns(new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 5]));
+        ConCapturas(Jpeg(1), Jpeg(2), Jpeg(3));
+
+        var outcome = await _sut.EnsureFromPdfAsync(v, Pdf, ct);
+
+        outcome.Should().Be(IdentitySignatureCaptureOutcome.AlreadyPresent);
+        v.FacePhotoPath.Should().Be("ya-rostro");
+        _extractor.DidNotReceiveWithAnyArgs().TryExtractCaptures(default!);
+        await _store.DidNotReceiveWithAnyArgs().SaveCaptureAsync(default, default!, default!, ct);
+    }
+
+    [Fact]
+    public async Task Capturas_FalloDeStorage_NoLanza_YLaFirmaSeCaptura()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum();
+        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2 };
+        _extractor.TryExtract(Arg.Any<byte[]>()).Returns(new IdentitySignatureCrop(png));
+        _store.SaveAsync(v.TenantId, png, ct).Returns(new StoredIdentitySignature("path-1", "deadbeef"));
+        _extractor.TryExtractCaptures(Arg.Any<byte[]>()).Returns(new IdentityCertificateCaptures(Jpeg(1), Jpeg(2), Jpeg(3)));
+        _store.SaveCaptureAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<byte[]>(), Arg.Any<CancellationToken>())
+            .Returns<Task<StoredIdentitySignature>>(_ => throw new IOException("storage caído"));
+
+        var outcome = await _sut.EnsureFromPdfAsync(v, Pdf, ct);
+
+        outcome.Should().Be(IdentitySignatureCaptureOutcome.Captured);
+        v.SignatureImagePath.Should().Be("path-1");
+        v.FacePhotoPath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Capturas_FotoQueNoEsJpegNiPng_SeIgnora()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum("s3://firma");
+        _store.OpenReadAsync("s3://firma", ct).Returns(new MemoryStream([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 5]));
+        ConCapturas([1, 2, 3, 4, 5, 6, 7, 8, 9], null, null);
+
+        (await _sut.EnsureFromPdfAsync(v, Pdf, ct)).Should().Be(IdentitySignatureCaptureOutcome.AlreadyPresent);
+        v.FacePhotoPath.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Backfill_AprobadaSinFotos_DescargaElPdfUnaVez_YGuarda()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum("s3://firma");
+        _certs.DownloadCertificateAsync("kv-1", ct).Returns(new KyverumCertificate(Pdf, "application/pdf", "c.pdf"));
+        ConCapturas(Jpeg(1), Jpeg(2), Jpeg(3));
+
+        var outcome = await _sut.EnsureCapturesAsync(v, ct);
+
+        outcome.Should().Be(IdentitySignatureCaptureOutcome.Captured);
+        v.FacePhotoPath.Should().Be("cap-rostro");
+        v.IdFrontPhotoPath.Should().Be("cap-anverso");
+        v.IdBackPhotoPath.Should().Be("cap-reverso");
+        v.SignatureImagePath.Should().Be("s3://firma", "el backfill de fotos no toca la rúbrica");
+        await _certs.Received(1).DownloadCertificateAsync("kv-1", ct);
+        _extractor.DidNotReceiveWithAnyArgs().TryExtract(default!);
+    }
+
+    [Fact]
+    public async Task Backfill_YaTieneLasTresFotos_NoVuelveAKyverum()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum("s3://firma");
+        v.FacePhotoPath = "a";
+        v.IdFrontPhotoPath = "b";
+        v.IdBackPhotoPath = "c";
+
+        (await _sut.EnsureCapturesAsync(v, ct)).Should().Be(IdentitySignatureCaptureOutcome.AlreadyPresent);
+        await _certs.DidNotReceiveWithAnyArgs().DownloadCertificateAsync(default!, ct);
+    }
+
+    [Theory]
+    [InlineData(BiometricEstados.EnProceso)]
+    [InlineData(BiometricEstados.Rechazado)]
+    public async Task Backfill_NoAprobada_SeOmiteSinDescargar(string status)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum();
+        v.Status = status;
+
+        (await _sut.EnsureCapturesAsync(v, ct)).Should().Be(IdentitySignatureCaptureOutcome.Skipped);
+        await _certs.DidNotReceiveWithAnyArgs().DownloadCertificateAsync(default!, ct);
+    }
+
+    [Fact]
+    public async Task Backfill_ProveedorCaido_EsRetryable_SinLanzar()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _certs.DownloadCertificateAsync("kv-1", ct)
+            .Returns<Task<KyverumCertificate?>>(_ => throw new KyverumCertificateException("503", transient: true));
+
+        (await _sut.EnsureCapturesAsync(Kyverum(), ct)).Should().Be(IdentitySignatureCaptureOutcome.Retryable);
+    }
+
+    [Fact]
+    public async Task Backfill_PdfSinFotosClasificables_EsSkipped()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        _certs.DownloadCertificateAsync("kv-1", ct).Returns(new KyverumCertificate(Pdf, "application/pdf", "c.pdf"));
+
+        (await _sut.EnsureCapturesAsync(Kyverum(), ct)).Should().Be(IdentitySignatureCaptureOutcome.Skipped);
+    }
 }

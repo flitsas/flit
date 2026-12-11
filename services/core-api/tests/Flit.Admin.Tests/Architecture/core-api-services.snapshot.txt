@@ -913,6 +913,7 @@ Flit.Tramites.Application.UseCases.ProcedureInstances.GetPortalByTokenHandler =>
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetPreflightHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetPreflightHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetPrendaVigenteHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetPrendaVigenteHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetProcedureInstanceHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetProcedureInstanceHandler (Scoped)
+Flit.Tramites.Application.UseCases.ProcedureInstances.GetProviderImageHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetProviderImageHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetRnmcHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetRnmcHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetTramitesQueryFieldsHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetTramitesQueryFieldsHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetWizardStateHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetWizardStateHandler (Scoped)
