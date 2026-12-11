@@ -53,6 +53,9 @@ public interface IExternalClientRepository
     /// </summary>
     Task<bool> CompanyExistsAsync(Guid companyId, CancellationToken cancellationToken = default);
 
+    /// <summary>Épica #14780 — la compañía es de tipo FLIT (<c>tenant_type = FLIT</c>): requisito de la consulta de prueba.</summary>
+    Task<bool> CompanyIsFlitAsync(Guid companyId, CancellationToken cancellationToken = default);
+
     /// <summary>HU #14067 — integraciones (no dadas de baja, activas o no) de una compañía, las más recientes primero.</summary>
     Task<IReadOnlyList<ExternalClientView>> ListByCompanyAsync(Guid companyId, CancellationToken cancellationToken = default);
 
