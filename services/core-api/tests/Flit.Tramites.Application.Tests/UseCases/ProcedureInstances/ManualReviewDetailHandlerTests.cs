@@ -79,7 +79,89 @@ public sealed class ManualReviewDetailHandlerTests
         result!.ValidacionFotos.Should().Be(new ManualPhotoChecksDto(
             new ManualPhotoCheckDto("verificada", null),
             new ManualPhotoCheckDto("no_verificada", "lado_incorrecto"),
-            new ManualPhotoCheckDto("no_verificada", "sin_soporte")));
+            new ManualPhotoCheckDto("no_verificada", "sin_soporte"),
+            new ManualPhotoCheckDto("no_verificada", "sin_resultado")));
+    }
+
+    [Fact]
+    public async Task Epica14777_Detalle_expone_vida_y_vidaImagenes_solo_las_que_existen()
+    {
+        var checks = new ManualPhotoChecks(
+            ManualPhotoCheck.Verified, ManualPhotoCheck.Verified, ManualPhotoCheck.Verified,
+            ManualPhotoCheck.NotVerified("giro_no_detectado", ManualPhotoCheckReasons.Vida));
+        _repo.GetDetailAsync(Id, Arg.Any<CancellationToken>())
+            .Returns(Fila() with { PhotoChecks = checks, HasVidaDerecha = true, HasVidaIzquierda = false });
+
+        var (result, _) = await new GetManualDetailHandler(_repo, _audit, new FixedTime(Now)).HandleAsync(new GetManualDetailQuery(Id, User), Ct);
+
+        result!.ValidacionFotos!.Vida.Should().Be(new ManualPhotoCheckDto("no_verificada", "giro_no_detectado"));
+        result.VidaImagenes.Should().Equal("vida-derecha");
+    }
+
+    [Fact]
+    public async Task Epica14777_Detalle_con_las_dos_fotos_las_lista_en_orden_derecha_izquierda()
+    {
+        _repo.GetDetailAsync(Id, Arg.Any<CancellationToken>()).Returns(Fila() with { HasVidaDerecha = true, HasVidaIzquierda = true });
+
+        var (result, _) = await new GetManualDetailHandler(_repo, _audit, new FixedTime(Now)).HandleAsync(new GetManualDetailQuery(Id, User), Ct);
+
+        result!.VidaImagenes.Should().Equal("vida-derecha", "vida-izquierda");
+        result.Images.Select(i => i.Kind).Should().Equal("rostro", "anverso", "reverso", "firma");
+    }
+
+    [Fact]
+    public async Task Epica14777_Detalle_sin_prueba_de_vida_devuelve_vidaImagenes_vacia()
+    {
+        _repo.GetDetailAsync(Id, Arg.Any<CancellationToken>()).Returns(Fila());
+
+        var (result, _) = await new GetManualDetailHandler(_repo, _audit, new FixedTime(Now)).HandleAsync(new GetManualDetailQuery(Id, User), Ct);
+
+        result!.VidaImagenes.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("vida-derecha")]
+    [InlineData("vida-izquierda")]
+    public async Task Epica14777_Imagen_de_vida_se_entrega_con_su_content_type_y_audita_el_kind(string kind)
+    {
+        _repo.GetImageRefAsync(Id, kind, Arg.Any<CancellationToken>())
+            .Returns(new ManualIdentityImageRef(Id, Tenant, null, null, RutaOpaca));
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+        _storage.OpenReadAsync(RutaOpaca, Arg.Any<CancellationToken>()).Returns(new MemoryStream(jpeg));
+        IdentityValidationAuditEntry? entrada = null;
+        await _audit.LogAsync(Arg.Do<IdentityValidationAuditEntry>(e => entrada = e), Arg.Any<CancellationToken>());
+
+        var (result, error) = await new GetManualImageHandler(_repo, _storage, _audit)
+            .HandleAsync(new GetManualImageQuery(Id, kind.ToUpperInvariant(), User), Ct);
+
+        error.Should().BeNull();
+        result!.ContentType.Should().Be("image/jpeg");
+        entrada!.Detail.Should().Be($"usuario={User}; recurso=imagen:{kind}");
+    }
+
+    [Theory]
+    [InlineData("vida-derecha")]
+    [InlineData("vida-izquierda")]
+    public async Task Epica14777_Imagen_de_vida_inexistente_responde_not_found_y_no_audita(string kind)
+    {
+        _repo.GetImageRefAsync(Id, kind, Arg.Any<CancellationToken>())
+            .Returns(new ManualIdentityImageRef(Id, Tenant, null, null, null));
+
+        var (_, error) = await new GetManualImageHandler(_repo, _storage, _audit).HandleAsync(new GetManualImageQuery(Id, kind, User), Ct);
+
+        error.Should().Be("not_found");
+        await _audit.DidNotReceiveWithAnyArgs().LogAsync(default!, Ct);
+    }
+
+    [Theory]
+    [InlineData("vida")]
+    [InlineData("vida-centro")]
+    public async Task Epica14777_Imagen_de_vida_con_kind_desconocido_responde_not_found_sin_consultar_el_repositorio(string kind)
+    {
+        var (_, error) = await new GetManualImageHandler(_repo, _storage, _audit).HandleAsync(new GetManualImageQuery(Id, kind, User), Ct);
+
+        error.Should().Be("not_found");
+        _repo.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]

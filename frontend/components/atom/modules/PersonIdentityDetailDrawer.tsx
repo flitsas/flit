@@ -15,6 +15,7 @@ import { IdentityManualFlowActions } from '@/components/atom/modules/IdentityMan
 import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
 import { modoReenvio } from '@/lib/identity/reenvio-validacion';
 import { CertificadoIdentidadAccion } from '@/components/atom/modules/CertificadoIdentidadAccion';
+import { CapturasIdentidadSuperAdmin } from '@/components/atom/modules/CapturasIdentidadSuperAdmin';
 import { etiquetaMotivoRechazoManual } from '@/lib/identidad/motivos-rechazo-manual';
 import { ETIQUETA_SOLO_CONSULTA } from '@/lib/tramites/network-scope';
 import { InlineAlert } from '@/components/atom/InlineAlert';
@@ -589,6 +590,9 @@ function ValidationAccordionItem({
           {!soloConsulta && v.provider === 'manual' ? (
             <CertificadoIdentidadAccion validation={v} instanceId={v.procedureInstanceId} />
           ) : null}
+
+          {/* HU #14952 — capturas del certificado (rostro, anverso, reverso y firma): solo Super Admin y solo aprobada. */}
+          {v.status === 'aprobado' ? <CapturasIdentidadSuperAdmin validationId={v.id} tenantId={tenantId} /> : null}
 
           {associated.length > 0 && (
             <AssociatedProceduresList procedures={associated} collapsible linkable={!soloConsulta} tenantId={tenantId} />

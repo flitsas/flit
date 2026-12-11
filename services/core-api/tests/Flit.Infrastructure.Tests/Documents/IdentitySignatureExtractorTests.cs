@@ -587,4 +587,99 @@ public sealed class IdentitySignatureExtractorTests
         doc.Save(ms, closeStream: false);
         return ms.ToArray();
     }
+
+    // ---------------------------------------------------------------------------------------------
+    // HU #14951 (Feature #14943) — fotos del certificado: rostro, anverso, reverso. PDFs sintéticos (sin PII): cada foto
+    // lleva un ancho distinto para identificar cuál es cuál tras la clasificación por orden de aparición.
+    // ---------------------------------------------------------------------------------------------
+
+    private static (int Width, int Height) Dims(byte[] image)
+    {
+        using var decoded = Image.Load<Rgba32>(image);
+        return (decoded.Width, decoded.Height);
+    }
+
+    [Fact]
+    public void Capturas_TresFotos_SeClasificanRostroAnversoReverso_SinTocarLaRubrica()
+    {
+        var rubric = KyverumRubric(672, 270, out var mask);
+        var pdf = BuildPdf(
+            new PdfImageSpec("/ImLogo", 676, 200, LogoRgb(676, 200), "/DeviceRGB", "/FlateDecode"),
+            new PdfImageSpec("/ImFoto1", 1280, 960, PhotoJpeg(1280, 960), "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto2", 1272, 960, PhotoJpeg(1272, 960), "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto3", 1264, 960, PhotoJpeg(1264, 960), "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImSig", 672, 270, rubric, "/DeviceRGB", "/FlateDecode", mask),
+            new PdfImageSpec("/ImQr", 132, 132, QrGray(132), "/DeviceGray", "/FlateDecode"));
+
+        var captures = new IdentitySignatureExtractor().TryExtractCaptures(pdf);
+
+        captures.Should().NotBeNull();
+        IdentitySignatureImageFormat.IsJpeg(captures!.Face).Should().BeTrue("se entrega el JPEG original, sin reencodar");
+        Dims(captures.Face!).Width.Should().Be(1280);
+        Dims(captures.Front!).Width.Should().Be(1272);
+        Dims(captures.Back!).Width.Should().Be(1264);
+
+        // La firma (Bug #13304) sigue saliendo igual: la rúbrica 672x270 con /SMask.
+        var crop = new IdentitySignatureExtractor().TryExtract(pdf);
+        crop.Should().NotBeNull();
+        Dims(crop!.PngBytes).Should().Be((672, 270));
+    }
+
+    [Fact]
+    public void Capturas_CertificadoConUnaSolaFoto_DejaLasOtrasEnNull()
+    {
+        var pdf = BuildPdf(
+            new PdfImageSpec("/ImLogo", 676, 200, LogoRgb(676, 200), "/DeviceRGB", "/FlateDecode"),
+            new PdfImageSpec("/ImFoto1", 1280, 960, PhotoJpeg(1280, 960), "/DeviceRGB", "/DCTDecode"));
+
+        var captures = new IdentitySignatureExtractor().TryExtractCaptures(pdf);
+
+        captures.Should().NotBeNull();
+        captures!.Face.Should().NotBeNull();
+        captures.Front.Should().BeNull();
+        captures.Back.Should().BeNull();
+    }
+
+    [Fact]
+    public void Capturas_SinFotos_O_PdfInvalido_DevuelveNull()
+    {
+        var extractor = new IdentitySignatureExtractor();
+        var rubric = KyverumRubric(672, 270, out var mask);
+
+        extractor.TryExtractCaptures([]).Should().BeNull();
+        extractor.TryExtractCaptures("%PDF-1.4 roto"u8.ToArray()).Should().BeNull();
+        extractor.TryExtractCaptures(BuildPdf(
+            new PdfImageSpec("/ImLogo", 676, 200, LogoRgb(676, 200), "/DeviceRGB", "/FlateDecode"),
+            new PdfImageSpec("/ImSig", 672, 270, rubric, "/DeviceRGB", "/FlateDecode", mask),
+            new PdfImageSpec("/ImQr", 132, 132, QrGray(132), "/DeviceGray", "/FlateDecode"))).Should().BeNull();
+    }
+
+    [Fact]
+    public void Capturas_MasDeTresFotos_NoSeClasifica()
+    {
+        var photo = PhotoJpeg(1280, 960);
+        var pdf = BuildPdf(
+            new PdfImageSpec("/ImFoto1", 1280, 960, photo, "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto2", 1280, 960, photo, "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto3", 1280, 960, photo, "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto4", 1280, 960, photo, "/DeviceRGB", "/DCTDecode"));
+
+        new IdentitySignatureExtractor().TryExtractCaptures(pdf).Should().BeNull();
+    }
+
+    [Fact]
+    public void Capturas_FotosVerticales_TambienSeClasifican()
+    {
+        var pdf = BuildPdf(
+            new PdfImageSpec("/ImFoto1", 960, 1280, PhotoJpeg(960, 1280), "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto2", 952, 1280, PhotoJpeg(952, 1280), "/DeviceRGB", "/DCTDecode"),
+            new PdfImageSpec("/ImFoto3", 944, 1280, PhotoJpeg(944, 1280), "/DeviceRGB", "/DCTDecode"));
+
+        var captures = new IdentitySignatureExtractor().TryExtractCaptures(pdf);
+
+        captures.Should().NotBeNull();
+        Dims(captures!.Face!).Width.Should().Be(960);
+        Dims(captures.Front!).Width.Should().Be(952);
+        Dims(captures.Back!).Width.Should().Be(944);
+    }
 }

@@ -124,7 +124,7 @@ internal static class SecurityTenantRolesEndpoints
             try
             {
                 var detail = await handler.HandleAsync(
-                    new SetTenantRolePermissionsCommand(tenantId, id, request.PermissionIds ?? [], CallerPermissions(caller), EditorId(caller)),
+                    new SetTenantRolePermissionsCommand(tenantId, id, request.PermissionIds ?? [], CallerPermissions(caller), EditorId(caller), request.Name, request.Description),
                     ct);
                 return Results.Ok(detail);
             }
@@ -178,7 +178,7 @@ internal static class SecurityTenantRolesEndpoints
 
     private sealed record UpdateTenantRoleRequest(string? Name, string? Description);
 
-    private sealed record SetTenantPermissionsRequest(List<Guid>? PermissionIds);
+    private sealed record SetTenantPermissionsRequest(List<Guid>? PermissionIds, string? Name = null, string? Description = null);
 }
 
 /// <summary>
@@ -188,7 +188,7 @@ internal static class SecurityTenantRolesEndpoints
 public static class TenantRoleErrors
 {
     /// <summary>La respuesta HTTP de la excepción, o <c>null</c> si no es una de las conocidas.</summary>
-    public static IResult? TryMap(Exception ex) => ex switch
+    public static IResult? TryMap(Exception ex) => TryMapRename(ex) ?? ex switch
     {
         // AC4
         InvalidTargetEntityTypeException => Json(StatusCodes.Status400BadRequest, "INVALID_TARGET_ENTITY_TYPE",
@@ -213,6 +213,18 @@ public static class TenantRoleErrors
             "El rol está asignado a usuarios. Cámbialos de rol antes de eliminarlo."),
         RoleCodeDuplicateException => Json(StatusCodes.Status409Conflict, "ROLE_CODE_DUPLICATE",
             "Ya existe un rol con ese código en tu compañía o en el catálogo de FLIT."),
+        _ => null,
+    };
+
+    /// <summary>HU #14957: errores del nombre al guardar nombre y permisos en una sola operación.</summary>
+    public static IResult? TryMapRename(Exception ex) => ex switch
+    {
+        RoleNameEmptyException => Json(StatusCodes.Status422UnprocessableEntity, "ROLE_NAME_EMPTY",
+            "Escribe un nombre para el rol."),
+        RoleNameTooLongException => Json(StatusCodes.Status422UnprocessableEntity, "ROLE_NAME_TOO_LONG",
+            "El nombre del rol admite hasta 100 caracteres."),
+        RoleSystemRenameException => Json(StatusCodes.Status409Conflict, "ROLE_SYSTEM_RENAME_LOCKED",
+            "Los roles de sistema no se pueden renombrar."),
         _ => null,
     };
 

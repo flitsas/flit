@@ -185,8 +185,13 @@ export async function updateTenantRole(id: string, body: { name: string; descrip
 }
 
 /** PUT /api/v1/security/roles/{id}/permissions → reemplaza los permisos del rol. */
-export async function setTenantRolePermissions(id: string, permissionIds: string[]): Promise<TenantRoleDetail> {
-  return apiFetch<TenantRoleDetail>(`/api/v1/security/roles/${id}/permissions`, { method: "PUT", body: { permissionIds } });
+export async function setTenantRolePermissions(
+  id: string,
+  permissionIds: string[],
+  extra?: { name?: string; description?: string | null },
+): Promise<TenantRoleDetail> {
+  // HU #14958: en edición, nombre, descripción y permisos viajan en una sola llamada (una transacción).
+  return apiFetch<TenantRoleDetail>(`/api/v1/security/roles/${id}/permissions`, { method: "PUT", body: { permissionIds, ...extra } });
 }
 
 /** DELETE /api/v1/security/roles/{id} → 204; 409 ROLE_HAS_ACTIVE_USERS si tiene usuarios. */
@@ -332,5 +337,39 @@ export async function reactivateInvitation(invitationId: string): Promise<Reacti
   return apiFetch<ReactivateInvitationResult>(
     `/api/v1/security/invitations/${invitationId}/reactivate`,
     { method: "POST" },
+  );
+}
+
+/** HU #14956 — resultado de corregir los roles de una invitación pendiente (200). */
+export interface UpdateInvitationRolesResult {
+  invitationId: string;
+  roleIds: string[];
+}
+
+/** PUT /api/v1/security/invitations/{invitationId}/roles — reemplazo COMPLETO de los roles de una
+ *  invitación pendiente (HU #14955). La invitación sigue Pendiente y el enlace ya enviado no cambia.
+ *  Errores `{ error, code, message }`: 400 NO_ROLES_SELECTED, 404 INVITATION_NOT_FOUND,
+ *  409 INVITATION_NOT_PENDING, 422 con el código de la política de roles asignables. */
+export async function updateInvitationRoles(
+  invitationId: string,
+  roleIds: string[],
+): Promise<UpdateInvitationRolesResult> {
+  return apiFetch<UpdateInvitationRolesResult>(`/api/v1/security/invitations/${invitationId}/roles`, {
+    method: "PUT",
+    body: { roleIds },
+  });
+}
+
+/** PUT /api/v1/admin/companies/{head}/children/{child}/invitations/{invitationId}/roles — mismo
+ *  contrato, para la cabeza de grupo sobre una compañía hija (HU #14955). */
+export async function updateChildInvitationRoles(
+  headTenantId: string,
+  childTenantId: string,
+  invitationId: string,
+  roleIds: string[],
+): Promise<UpdateInvitationRolesResult> {
+  return apiFetch<UpdateInvitationRolesResult>(
+    `/api/v1/admin/companies/${headTenantId}/children/${childTenantId}/invitations/${invitationId}/roles`,
+    { method: "PUT", body: { roleIds } },
   );
 }

@@ -17,7 +17,7 @@ namespace Flit.Infrastructure.Migrations;
 /// El backfill no se revierte (una fila 'todos' equivale a la ausencia).</para>
 /// </summary>
 [DbContext(typeof(FlitDbContext))]
-[Migration("20261211120000_HU14962_OtAlcanceExceptoReservados")]
+[Migration("20261211130000_HU14962_OtAlcanceExceptoReservados")]
 public partial class HU14962_OtAlcanceExceptoReservados : Migration
 {
     /// <inheritdoc />

@@ -163,6 +163,7 @@ describe("PasoDatos ante errores del consentimiento", () => {
       getManualCapture: vi.fn(),
       postConsent: vi.fn().mockRejectedValue(err),
       submit: vi.fn(),
+      postHelp: vi.fn().mockResolvedValue({ solicitudId: "s", ticketId: null, reenvio: false }),
     };
     const onTerminal = vi.fn();
     const onDone = vi.fn();

@@ -41,7 +41,7 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
         // contra inyección de cabeceras); la DIRECCIÓN de envío NUNCA cambia: siempre es la de FLIT
         // configurada por ambiente (settings.DefaultSenderEmail), sin importar el tema.
         var senderName = ResolveSenderName(settings, message);
-        mime.From.Add(new MailboxAddress(senderName, settings.DefaultSenderEmail));
+        mime.From.Add(new MailboxAddress(senderName, ResolveSenderEmail(settings, message)));
         mime.To.Add(new MailboxAddress(message.ToName, message.ToEmail));
         foreach (var bcc in message.BccEmails)
         {
@@ -139,6 +139,20 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
     /// </summary>
     internal static string ResolveSenderName(EmailSettings settings, EmailMessage message) =>
         SenderDisplayNameSanitizer.Sanitize(message.SenderDisplayName) ?? settings.DefaultSenderName;
+
+    /// <summary>
+    /// Épica #14777 — dirección del <c>From</c>: la de <see cref="EmailMessage.SenderEmail"/> si viene y es una dirección válida (los
+    /// correos de identidad con remitente configurado); si no, la del canal (<see cref="EmailSettings.DefaultSenderEmail"/>), que es
+    /// el comportamiento de siempre. Función pura (sin red).
+    /// </summary>
+    internal static string ResolveSenderEmail(EmailSettings settings, EmailMessage message)
+    {
+        var requested = message.SenderEmail?.Trim();
+        return !string.IsNullOrEmpty(requested) && MailboxAddress.TryParse(requested, out var parsed) && parsed is MailboxAddress mailbox
+            && mailbox.Address.Contains('@', StringComparison.Ordinal)
+            ? mailbox.Address
+            : settings.DefaultSenderEmail;
+    }
 
     /// <summary>
     /// <see cref="SmtpErrorCode"/> distingue destinatario de contenido con precisión; para el

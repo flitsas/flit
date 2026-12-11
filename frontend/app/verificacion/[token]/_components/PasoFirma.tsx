@@ -1,6 +1,6 @@
 "use client";
 
-import { BRAND_BTN } from "@/lib/captura-manual/styles";
+import { BRAND_BTN, GHOST_BTN } from "@/lib/captura-manual/styles";
 import { useRef, useState } from "react";
 import { SignaturePad, type SignaturePadHandle } from "./SignaturePad";
 import { AUTORIZACION_FIRMA_INSTRUCTION, AUTORIZACION_FIRMA_TEXT, AUTORIZACION_FIRMA_TITLE } from "@/lib/captura-manual/consent";
@@ -101,7 +101,7 @@ export function PasoFirma({
         aria-label="Texto de autorización"
         tabIndex={0}
         data-testid="autorizacion-firma"
-        className="max-h-40 overflow-y-auto rounded-2xl border border-border bg-secondary p-3 text-xs leading-snug text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
+        className="kyv-caja max-h-40 overflow-y-auto p-3 text-xs leading-snug text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-flit-brand"
       >
         {AUTORIZACION_FIRMA_TEXT}
       </div>
@@ -109,7 +109,7 @@ export function PasoFirma({
       <SignaturePad ref={padRef} initialBlob={captures.firma} onChange={onSignature} disabled={sending} />
       {/* Alternativa de firma (quien no puede dibujar) pendiente de definición del PO: no se muestra enlace. */}
       <p className="text-sm text-muted-foreground">
-        La firma se traza en pantalla y no tiene alternativa de teclado. Si no puedes trazarla, pídele ayuda a FLIT 2.0.
+        La firma se traza en pantalla y no tiene alternativa de teclado. Si no puedes trazarla, usa el enlace «Solicita ayuda» al final de la tarjeta.
       </p>
       {error ? (
         <p role="alert" className="rounded-xl bg-[var(--badge-danger-bg)] p-3 text-sm text-[var(--badge-danger-fg)]">
@@ -121,7 +121,7 @@ export function PasoFirma({
           type="button"
           onClick={() => padRef.current?.clear()}
           disabled={sending}
-          className={`${btn} flex-[2] border-2 border-flit-brand text-base font-semibold text-flit-brand`}
+          className={`${btn} flex-[2] ${GHOST_BTN}`}
         >
           Borrar
         </button>

@@ -38,6 +38,7 @@ export function DetalleResumen({
   item,
   detalle = null,
   pasos,
+  observacionFur,
 }: {
   item: InstanceSummary;
   /** Detalle cargado; `null` mientras carga o con error (sin OT del punto). */
@@ -48,6 +49,8 @@ export function DetalleResumen({
     | null;
   /** Navegador de pasos de sección, debajo de la línea divisoria. */
   pasos?: ReactNode;
+  /** HU #14950 — bloque «Observaciones del FUR» (solo con el trámite en Entregado). */
+  observacionFur?: ReactNode;
 }) {
   const nombre = [item.vehiculoMarca, item.vehiculoLinea].filter(Boolean).join(' ') || '—';
   const fieldValues = detalle?.fieldValues ?? [];
@@ -104,6 +107,8 @@ export function DetalleResumen({
 
       {/* HU #14470 — pago en caja del punto (solo trámites del canal pn_punto que llegaron pagados). */}
       <PagoPortalBloque pago={detalle?.pagoPortal} />
+
+      {observacionFur}
 
       {pasos ? (
         <div className="mt-5 border-t border-[color:var(--di-divider)] pt-4">{pasos}</div>

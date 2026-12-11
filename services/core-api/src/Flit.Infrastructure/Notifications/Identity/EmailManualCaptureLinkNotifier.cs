@@ -18,7 +18,8 @@ public sealed partial class EmailManualCaptureLinkNotifier(
     IEmailThemeResolver themeResolver,
     EmailThemePublicBrandingOptions options,
     IOptions<NotificationEmailAssetsOptions> assetsOptions,
-    ILogger<EmailManualCaptureLinkNotifier> logger) : IManualCaptureLinkNotifier
+    ILogger<EmailManualCaptureLinkNotifier> logger,
+    IOptions<IdentitySenderOptions>? identitySender = null) : IManualCaptureLinkNotifier
 {
     public async Task<bool> NotifyAsync(ManualCaptureLink link, CancellationToken ct = default)
     {
@@ -49,7 +50,8 @@ public sealed partial class EmailManualCaptureLinkNotifier(
                 SenderDisplayName = theme.IsBrand ? theme.PlatformName : null,
             };
 
-            var result = await emailSender.SendAsync(message, ct).ConfigureAwait(false);
+            // Épica #14777 — remitente configurable de los correos de identidad (vacío = el del canal, sin cambio).
+            var result = await emailSender.SendAsync(IdentitySender.Apply(message, identitySender?.Value), ct).ConfigureAwait(false);
             if (!result.Success)
                 LogSendFailed(logger, link.ValidationId, result.Outcome);
             return result.Success;

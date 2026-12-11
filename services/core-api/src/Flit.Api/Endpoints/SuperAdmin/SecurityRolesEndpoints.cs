@@ -83,13 +83,18 @@ internal static class SecurityRolesEndpoints
                 var detail = await handler.HandleAsync(
                     new SetRolePermissionsCommand(
                         id, request.PermissionIds,
-                        Guid.TryParse(caller.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? caller.FindFirst("sub")?.Value, out var editorId) ? editorId : null),
+                        Guid.TryParse(caller.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? caller.FindFirst("sub")?.Value, out var editorId) ? editorId : null,
+                        request.Name),
                     ct);
                 return Results.Ok(detail);
             }
             catch (RoleNotFoundException)
             {
                 return Results.NotFound();
+            }
+            catch (Exception ex) when (TenantRoleErrors.TryMapRename(ex) is { } renameError) // HU #14957
+            {
+                return renameError;
             }
             catch (FamilyCreateRequiresReadException ex) // HU #13664 AC1
             {
@@ -185,5 +190,5 @@ internal static class SecurityRolesEndpoints
     /// <summary>HU #13653: <c>Code</c> es opcional; sin él, el servidor lo genera a partir de <c>Name</c>.</summary>
     private sealed record CreateRoleRequest(string TargetEntityType, string? Code, string Name, string? Description, string? ProductCode = null);
 
-    private sealed record SetPermissionsRequest(List<Guid> PermissionIds);
+    private sealed record SetPermissionsRequest(List<Guid> PermissionIds, string? Name = null);
 }

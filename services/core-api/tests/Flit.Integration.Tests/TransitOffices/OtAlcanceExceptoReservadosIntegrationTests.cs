@@ -17,7 +17,7 @@ namespace Flit.Integration.Tests.TransitOffices;
 /// <summary>HU #14962 (A1) contra PostgreSQL real: DDL 216 (modo nuevo, cabecera, backfill) y hook de activación.</summary>
 public sealed class OtAlcanceExceptoReservadosIntegrationTests(PostgresDatabaseFixture fixture) : PostgresTestBase(fixture)
 {
-    private const string Migration = "20261211120000_HU14962_OtAlcanceExceptoReservados";
+    private const string Migration = "20261211130000_HU14962_OtAlcanceExceptoReservados";
     private const string Ddl = "216-HU14962-ot-alcance-modo-excepto-reservados.sql";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -106,6 +106,39 @@ internal static class ManualIdentityReviewEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
 
+        // HU #14951 (Feature #14943) — imagen (rostro|anverso|reverso|firma, o face|front|back|signature) de CUALQUIER validación:
+        // certificado Kyverum (prevalidación/trámite) o captura manual. Contrato uniforme con manual-images; mismos encabezados.
+        group.MapGet("/biometric-validations/{id:guid}/provider-images/{kind}", async (
+            Guid id,
+            string kind,
+            HttpContext http,
+            GetProviderImageHandler handler,
+            CancellationToken ct) =>
+        {
+            if (!TryGetUserId(http, out var userId))
+                return Results.Unauthorized();
+
+            var (result, error) = await handler.HandleAsync(new GetProviderImageQuery(id, kind, userId), ct);
+            if (error is not null || result is null)
+            {
+                return Results.Json(
+                    new { code = GetProviderImageHandler.NoEncontrada, message = "Imagen no encontrada." },
+                    statusCode: StatusCodes.Status404NotFound);
+            }
+
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.Headers.Pragma = "no-cache";
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(result.Content, result.ContentType);
+        })
+            .AddEndpointFilter(new SuperAdminOnlyFilter())
+            .WithName("GetIdentityValidationProviderImage")
+            .WithSummary("Imagen de una validación de identidad, Kyverum o manual (solo Super Admin; auditado; Cache-Control: no-store)")
+            .Produces(StatusCodes.Status200OK, contentType: "image/jpeg")
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
+
         // HU #13298 (Feature #13282 C3) — aprueba (vigencia 30 días, origen manual) por el mismo camino que una aprobación de Kyverum.
         group.MapPost("/biometric-validations/{id:guid}/manual-approve", async (
             Guid id,

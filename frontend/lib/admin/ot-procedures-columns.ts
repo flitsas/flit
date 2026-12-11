@@ -19,6 +19,8 @@ export interface OtProceduresColumnDef {
    * va en el default.
    */
   soloTodosYMatriculas?: boolean;
+  /** HU #14946 — columna que NO va en el default: se marca a mano en «Columnas». */
+  opcional?: boolean;
 }
 
 export const OT_PROCEDURES_COLUMNS: readonly OtProceduresColumnDef[] = [
@@ -34,11 +36,13 @@ export const OT_PROCEDURES_COLUMNS: readonly OtProceduresColumnDef[] = [
   { key: "estado", label: COPY.B18, sortable: true },
   { key: "fechaRadicacion", label: COPY.A04, sortable: true },
   { key: "digitoPlaca", label: "Dígito de placa", soloTodosYMatriculas: true },
+  // HU #14946 — opcional (fuera del default) y disponible en todas las pestañas.
+  { key: "motivoRechazo", label: "Motivo del rechazo", opcional: true },
 ] as const;
 
 /** Todas las columnas visibles por defecto, salvo las de matrícula inicial (HU #14744: se marcan a mano). */
 export const DEFAULT_OT_PROCEDURES_VISIBLE_COLUMNS: readonly string[] = OT_PROCEDURES_COLUMNS.filter(
-  (c) => !c.soloTodosYMatriculas,
+  (c) => !c.soloTodosYMatriculas && !c.opcional,
 ).map((c) => c.key);
 
 /** HU #14744 — claves que solo existen en «Todos» y «Matrículas». */

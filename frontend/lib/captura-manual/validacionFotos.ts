@@ -1,11 +1,20 @@
 // Validación de las fotos de la captura manual EN EL DISPOSITIVO (Feature #14307, HUs #14308/#14309).
 // Ninguna imagen sale a la red por esta validación. La decisión vive aquí, pura y sin librerías; los motores
 // (rostro, código, textura) se inyectan: el real se carga bajo demanda en `motorLocal.ts`.
-// El resultado es INFORMATIVO: no es un control de seguridad ni detecta prueba de vida ni coincidencia de rostro.
+// El resultado es INFORMATIVO: no es un control de seguridad ni compara rostros; la prueba de vida (giros de cabeza) vive en pruebaVida.ts y también es informativa.
+
+import type { MotorVida } from "./pruebaVida";
 
 export type FotoKind = "rostro" | "anverso" | "reverso";
 
-export type MotivoFoto = "sin_rostro" | "varios_rostros" | "sin_documento" | "lado_incorrecto" | "sin_soporte" | "sin_resultado";
+export type MotivoFoto =
+  | "sin_rostro"
+  | "varios_rostros"
+  | "sin_documento"
+  | "lado_incorrecto"
+  | "sin_soporte"
+  | "sin_resultado"
+  | "giro_no_detectado";
 
 /** Forma exacta del contrato (campo `validacionFotos` del submit). */
 export interface ResultadoFoto {
@@ -13,7 +22,11 @@ export interface ResultadoFoto {
   motivo: MotivoFoto | null;
 }
 
-export type ValidacionFotos = Record<FotoKind, ResultadoFoto>;
+/**
+ * Campo `validacionFotos` del submit. `vida` es el resultado de la prueba de vida (Épica #14777) con el mismo formato
+ * `{estado, motivo}`: verificada, o no verificada por `sin_soporte` / `giro_no_detectado`.
+ */
+export type ValidacionFotos = Record<FotoKind, ResultadoFoto> & { vida?: ResultadoFoto };
 
 /** Intentos fallidos de un lado a partir de los cuales una foto que no pasa deja continuar. */
 export const MAX_INTENTOS = 3;
@@ -52,6 +65,8 @@ export interface MotorFotos {
   hayDocumento(foto: Blob): Promise<boolean>;
   /** Empieza a cargar solo lo que ese paso necesita (la persona aún está encuadrando). */
   precargar?(kind: FotoKind, sinReverso: boolean): void;
+  /** Detección de giros de cabeza de la prueba de vida. Sin ella la prueba se omite («sin_soporte»). */
+  vida?: MotorVida;
 }
 
 export class SinSoporteError extends Error {
@@ -187,7 +202,7 @@ export function noVerificada(motivo: MotivoFoto): ResultadoFoto {
 }
 
 /** Arma el JSON del envío; una foto sin resultado queda «no verificada / sin_resultado». */
-export function armarValidacion(parcial: Partial<Record<FotoKind, ResultadoFoto>>): ValidacionFotos {
-  const o = (k: FotoKind) => parcial[k] ?? noVerificada("sin_resultado");
-  return { rostro: o("rostro"), anverso: o("anverso"), reverso: o("reverso") };
+export function armarValidacion(parcial: Partial<Record<FotoKind | "vida", ResultadoFoto>>): ValidacionFotos {
+  const o = (k: FotoKind | "vida") => parcial[k] ?? noVerificada("sin_resultado");
+  return { rostro: o("rostro"), anverso: o("anverso"), reverso: o("reverso"), vida: o("vida") };
 }

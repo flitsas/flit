@@ -6,6 +6,7 @@ import { getManualCaptureClient } from "@/lib/captura-manual/client";
 import { initialStepsState, STEPS, stepsReducer } from "@/lib/captura-manual/steps";
 import {
   terminalKindOf,
+  type HelpPaso,
   type LinkTerminalKind,
   type ManualCaptureClient,
   type ManualCaptureView,
@@ -19,7 +20,7 @@ import { PasoFirma, type SubmitOutcome } from "./PasoFirma";
 import { EnvioExitoso } from "./EnvioExitoso";
 import { EnviandoInfo } from "./EnviandoInfo";
 import { CAPTURE_STEP_INDEX, STEP_INDEX_DATOS, type Captures, type Fotos } from "@/lib/captura-manual/captures";
-import { armarValidacion, documentoSinReverso, type MotorFotos } from "@/lib/captura-manual/validacionFotos";
+import { armarValidacion, documentoSinReverso, type MotorFotos, type ResultadoFoto } from "@/lib/captura-manual/validacionFotos";
 import { motorLocal } from "@/lib/captura-manual/motorLocal";
 
 type Load =
@@ -52,6 +53,8 @@ export function CapturaManualFlow({
   // Resultado de la validación de cada foto e intentos fallidos por lado: viven aquí (no en el visor) para que
   // «Atrás» no reinicie el contador.
   const [fotos, setFotos] = useState<Fotos>({});
+  // Resultado de la prueba de vida (Épica #14777); las dos fotos viajan dentro de `captures`.
+  const [vida, setVida] = useState<ResultadoFoto | undefined>(undefined);
   // El consentimiento ya se registró: volver a Datos no lo re-envía ni desmarca la casilla.
   const [consented, setConsented] = useState(false);
   // Aviso al volver a un paso por un error del envío (413/415 o consentimiento requerido).
@@ -95,9 +98,11 @@ export function CapturaManualFlow({
     setAttempt((n) => n + 1);
   };
 
+  const help = (paso: HelpPaso | null) => ({ token, client: api, paso });
+
   if (load.kind === "loading") {
     return (
-      <CaptureCard>
+      <CaptureCard help={help(null)}>
         <div role="status" aria-live="polite" className="py-10 text-center text-base text-muted-foreground">
           Cargando…
         </div>
@@ -106,7 +111,7 @@ export function CapturaManualFlow({
   }
   if (load.kind === "error") {
     return (
-      <CaptureCard>
+      <CaptureCard help={help(null)}>
         <div role="alert" className="flex flex-col items-center gap-3 py-6 text-center">
           <p className="text-base text-flit-primary">No pudimos cargar la página. Revisa tu conexión e inténtalo de nuevo.</p>
           <button
@@ -123,14 +128,19 @@ export function CapturaManualFlow({
   if (load.kind === "terminal") {
     return (
       <CaptureCard>
-        <LinkTerminal kind={load.terminal} />
+        <LinkTerminal kind={load.terminal} token={token} client={api} />
       </CaptureCard>
     );
   }
 
   const step = STEPS[steps.current];
   return (
-    <CaptureCard productName={load.view.productName}>
+    <CaptureCard
+      // Cabecera = la plataforma, como Kyverum («FLIT 2.0»). `view.productName` es el tipo de trámite
+      // («Matrícula inicial») y se queda en el subtítulo del paso Datos.
+      productName="FLIT 2.0"
+      help={steps.finished ? undefined : help(sending ? "enviando" : step.id)}
+    >
       <StepBar state={sending ? { current: STEPS.length - 1, completed: STEPS.map((_, i) => i), finished: false } : steps} />
       {sending ? <EnviandoInfo /> : null}
       {notice && !steps.finished && !sending ? (
@@ -158,7 +168,7 @@ export function CapturaManualFlow({
           token={token}
           client={api}
           captures={captures}
-          validacion={armarValidacion({ rostro: fotos.rostro?.resultado, anverso: fotos.anverso?.resultado, reverso: fotos.reverso?.resultado })}
+          validacion={armarValidacion({ rostro: fotos.rostro?.resultado, anverso: fotos.anverso?.resultado, reverso: fotos.reverso?.resultado, vida })}
           onSignature={(png) => setCaptures((c) => ({ ...c, firma: png ?? undefined }))}
           onOutcome={onOutcome}
           onSendingChange={setSending}
@@ -171,10 +181,22 @@ export function CapturaManualFlow({
           motor={motorFotos}
           sinReverso={documentoSinReverso(load.view.documentType)}
           foto={fotos[step.id]}
+          vidaHecha={vida !== undefined}
           onFallo={(fallos) => setFotos((f) => ({ ...f, [step.id]: { ...f[step.id], fallos } }))}
-          onCaptured={(blob, resultado) => {
+          onCaptured={(blob, resultado, resultadoVida) => {
             setNotice(null);
-            setCaptures((c) => ({ ...c, [step.id]: blob }));
+            setCaptures((c) => {
+              const next: Captures = { ...c, [step.id]: blob };
+              // Una prueba de vida nueva reemplaza las dos fotos de la anterior (también si ahora no hay ninguna).
+              if (resultadoVida) {
+                delete next.vidaDerecha;
+                delete next.vidaIzquierda;
+                if (resultadoVida.derecha) next.vidaDerecha = resultadoVida.derecha;
+                if (resultadoVida.izquierda) next.vidaIzquierda = resultadoVida.izquierda;
+              }
+              return next;
+            });
+            if (resultadoVida) setVida(resultadoVida.resultado);
             setFotos((f) => ({ ...f, [step.id]: { fallos: f[step.id]?.fallos ?? 0, resultado } }));
             dispatch({ type: "next" });
           }}

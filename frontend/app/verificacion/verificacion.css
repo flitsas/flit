@@ -1,0 +1,207 @@
+/*
+ * Página pública de verificación de identidad (captura manual). Excepción documentada a la línea base FLIT:
+ * replica el aspecto de Kyverum (Épica #13202) con los tokens de verify.kyverum.com/capture.css. TODO queda
+ * acotado a `.kyv`: no toca globals.css ni el resto de la app. Las reglas van sin `@layer`, así que ganan a
+ * las utilidades de Tailwind (que viven en una capa) sin necesidad de `!important`.
+ */
+.kyv {
+  --brand: #4f74c9;
+  --title: #526fb8;
+  --ink: #162744;
+  --muted: #59677d;
+  --surface: #eaf2ff;
+  --line: #dde5f0;
+  --brand2: #4fd4cc;
+  --ok: #1f7a62;
+  --err: #b42318;
+  --kyv-radius: 24px;
+  --shadow: 0 10px 30px rgba(22, 39, 68, 0.08);
+  --kyv-deep: #0b1838;
+
+  /* Los componentes usan utilidades semánticas de FLIT: se redefinen aquí, solo en este alcance, y así la
+     página se ve igual aunque el resto de la app esté en modo oscuro. */
+  --color-flit-primary: var(--ink);
+  --color-flit-brand: var(--brand);
+  --color-flit-brand-ink: color-mix(in srgb, var(--brand) 72%, var(--kyv-deep));
+  --color-muted-foreground: var(--muted);
+  --color-border: var(--line);
+  --color-card: #fff;
+  --color-secondary: var(--surface);
+  --color-foreground: var(--ink);
+  --di-surface: var(--surface);
+
+  color-scheme: light;
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Fondo del modal «Solicitar ayuda»: lleva `.kyv` para heredar los tokens (va en un portal), pero NO el fondo
+   opaco ni la altura de página; si no, tapa la pantalla en vez de oscurecerla. Va sin @layer, igual que `.kyv`,
+   porque una utilidad de Tailwind (capa utilities) perdería contra esta regla. */
+/* Con el modal abierto el body se bloquea y deja ver su propio fondo bajo el contenido: en esta ruta es el de Kyverum. */
+body:has(.kyv) {
+  background: #eaf2ff;
+}
+
+.kyv.kyv-overlay {
+  min-height: 0;
+  background: rgba(22, 39, 68, 0.5);
+}
+
+.kyv h1 {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+
+/* Tarjeta: radio 24px, borde --line y sombra de Kyverum. */
+.kyv .kyv-card {
+  border-radius: var(--kyv-radius);
+  border: 1px solid var(--line);
+  background: #fff;
+  box-shadow: var(--shadow);
+}
+
+/* Botón principal: píldora con degradado azul. */
+.kyv .kyv-btn {
+  min-height: 54px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, #4f74c9 86%, #0b1838),
+    color-mix(in srgb, #4f74c9 70%, #0b1838)
+  );
+  box-shadow: 0 10px 22px color-mix(in srgb, #4f74c9 28%, transparent);
+}
+.kyv .kyv-btn:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+/* Botón secundario («ghost»). */
+.kyv .kyv-ghost {
+  min-height: 54px;
+  border-radius: 999px;
+  border: 0;
+  font-size: 16px;
+  font-weight: 600;
+  background: #eef5ff;
+  color: color-mix(in srgb, #4f74c9 72%, #0b1838);
+}
+.kyv .kyv-ghost:disabled {
+  opacity: 0.45;
+}
+
+.kyv .kyv-ghost-sm {
+  min-height: 44px;
+}
+
+.kyv .kyv-field {
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font-size: 16px;
+}
+.kyv .kyv-field:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Barra de pasos con íconos (Épica #14777): ícono dentro de un anillo azul claro si es el activo, insignia ✓ si ya
+   se completó y atenuado si está pendiente. El tamaño del texto de la etiqueta respeta el piso de 12px. */
+.kyv .kyv-pasos {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kyv .kyv-paso {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.kyv .kyv-paso__icono {
+  position: relative;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 22px;
+  color: var(--brand);
+}
+.kyv .kyv-paso[data-estado="actual"] .kyv-paso__icono {
+  background: #eef5ff;
+  box-shadow: 0 0 0 3px #c9dbfb;
+}
+.kyv .kyv-paso[data-estado="pendiente"] .kyv-paso__icono {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.kyv .kyv-paso__insignia {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 10px;
+}
+.kyv .kyv-paso__etiqueta {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.kyv .kyv-paso[data-estado="actual"] .kyv-paso__etiqueta {
+  font-weight: 700;
+  color: var(--title);
+}
+
+/* Enlace de ayuda al pie de la tarjeta («¿Problemas? Solicita ayuda»). */
+.kyv .kyv-enlace {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: color-mix(in srgb, #4f74c9 72%, #0b1838);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Caja informativa sin borde (datos, «Para que salga bien»). */
+.kyv .kyv-caja {
+  border-radius: 16px;
+  background: #f4f7fb;
+}
+
+.kyv :focus-visible {
+  outline-color: var(--brand);
+}

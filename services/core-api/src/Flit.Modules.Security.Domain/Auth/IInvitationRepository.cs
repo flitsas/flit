@@ -76,6 +76,22 @@ public interface IInvitationRepository
         DateTimeOffset reactivatedAt,
         Guid reactivatedBy,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// HU #14955: busca una invitación por id para corregir sus roles (sin filtrar por estado; el handler decide 404 vs
+    /// 409). <paramref name="scopeTenantId"/> <c>null</c> = SuperAdmin.
+    /// </summary>
+    Task<InvitationForEdit?> FindForEditAsync(
+        Guid invitationId, Guid? scopeTenantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// HU #14955: reemplaza los roles de la invitación en UNA transacción (soft-delete de los anteriores, alta o
+    /// revivir los nuevos, <c>RoleId</c> primario = primero de la lista). Solo si el estado sigue siendo
+    /// <c>pending</c> dentro de la transacción: devuelve <c>false</c> si no (carrera con aceptar/cancelar). No toca
+    /// token, <c>LastSentAt</c> ni estado; solo <c>UpdatedAt/UpdatedBy</c>.
+    /// </summary>
+    Task<bool> ReplaceRolesAsync(
+        Guid invitationId, IReadOnlyList<Guid> roleIds, Guid updatedBy, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -139,4 +155,11 @@ public sealed record InvitationForReactivate(
     string FullName,
     string Status,
     DateTimeOffset? LastSentAt,
+    IReadOnlyList<Guid> RoleIds);
+
+/// <summary>HU #14955: invitación con sus roles vigentes, para editarlos.</summary>
+public sealed record InvitationForEdit(
+    Guid InvitationId,
+    Guid TenantId,
+    string Status,
     IReadOnlyList<Guid> RoleIds);

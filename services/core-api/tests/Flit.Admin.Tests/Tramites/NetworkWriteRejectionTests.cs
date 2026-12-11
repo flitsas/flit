@@ -108,6 +108,8 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
         ("POST", "/api/v1/tramites/instances/{id}/rnmc"),
         // HU #12572 (Feature #12565) — solicitud de revocatoria del gestor.
         ("POST", "/api/v1/tramites/instances/{id}/revocation-requests"),
+        // HU #14949 — observación del FUR con el trámite en Entregado.
+        ("PUT", "/api/v1/tramites/instances/{id}/fur-observaciones"),
         // Gestión avanzada (F15) — fuera del TenantEnforcementMiddleware; el guard resuelve el alcance por BD.
         ("POST", "/api/v1/admin/tramites/{id}/anular"),
         ("POST", "/api/v1/admin/tramites/{id}/estado"),

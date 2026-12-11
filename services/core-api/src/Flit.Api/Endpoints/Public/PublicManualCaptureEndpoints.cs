@@ -22,6 +22,13 @@ internal static class PublicManualCaptureEndpoints
 
     internal sealed record ManualConsentRequest(bool Accepted, string? TextVersion);
 
+    /// <summary>Épica #14777 — cuerpo de la solicitud de ayuda: la novedad en texto libre y el paso desde el que se pide.</summary>
+    internal sealed record ManualHelpRequest(string? Novedad, string? Paso);
+
+    internal sealed record ManualHelpFieldError(string Field, string Message);
+
+    internal sealed record ManualHelpValidationResponse(IReadOnlyList<ManualHelpFieldError> Errors);
+
     internal static IEndpointRouteBuilder MapPublicManualCaptureEndpoints(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/v1/public/manual-capture/{token}", async (
@@ -79,6 +86,9 @@ internal static class PublicManualCaptureEndpoints
             await using var anverso = files["anverso"]?.OpenReadStream();
             await using var reverso = files["reverso"]?.OpenReadStream();
             await using var firma = files["firma"]?.OpenReadStream();
+            // Épica #14777 — fotos opcionales de la prueba de vida.
+            await using var vidaDerecha = files["vida_derecha"]?.OpenReadStream();
+            await using var vidaIzquierda = files["vida_izquierda"]?.OpenReadStream();
 
             var ua = http.Request.Headers.UserAgent.ToString();
             var command = new EnviarCapturaManualCommand(
@@ -89,13 +99,15 @@ internal static class PublicManualCaptureEndpoints
                 Upload(files["firma"], firma),
                 string.IsNullOrWhiteSpace(ua) ? null : ua,
                 // HU #14310 — campo de formulario opcional; se sanea en el caso de uso (lista cerrada, nunca rechaza).
-                ReadValidacionFotos(http));
+                ReadValidacionFotos(http),
+                Upload(files["vida_derecha"], vidaDerecha),
+                Upload(files["vida_izquierda"], vidaIzquierda));
 
             var (result, error) = await handler.HandleAsync(command, ct);
             return error is null ? Results.Ok(result) : Error(error);
         })
         .WithName("SubmitPublicManualCapture")
-        .WithSummary("Envía rostro, anverso, reverso y firma de la captura manual")
+        .WithSummary("Envía rostro, anverso, reverso, firma y (opcional) las 2 fotos de la prueba de vida de la captura manual")
         .AllowAnonymous()
         .DisableAntiforgery()
         .WithMetadata(new RequestSizeLimitAttribute(ManualCaptureImages.MaxRequestBytes))
@@ -107,6 +119,46 @@ internal static class PublicManualCaptureEndpoints
         .Produces<ManualCaptureError>(StatusCodes.Status413PayloadTooLarge)
         .Produces<ManualCaptureError>(StatusCodes.Status415UnsupportedMediaType)
         .Produces<ManualCaptureError>(StatusCodes.Status422UnprocessableEntity);
+
+        // Épica #14777 — el cliente pide ayuda desde su enlace. Acepta enlaces vencidos, reemplazados por el flujo o en estado
+        // terminal (por eso NO usa el resolutor con vigencia). Solo persiste y encola: el correo a soporte y el ticket se
+        // despachan en segundo plano. La IP la resuelve el servidor.
+        app.MapPost("/api/v1/public/manual-capture/{token}/help", async (
+            string token,
+            ManualHelpRequest? body,
+            HttpContext http,
+            SolicitarAyudaCapturaManualHandler handler,
+            CancellationToken ct) =>
+        {
+            var (result, error, fieldErrors) = await handler.HandleAsync(
+                new SolicitarAyudaCapturaManualCommand(token, body?.Novedad, body?.Paso, ResolveClientIp(http)), ct);
+
+            if (error is null)
+                return Results.Json(result, statusCode: StatusCodes.Status202Accepted);
+
+            return error switch
+            {
+                ManualCaptureErrors.CuerpoInvalido => Results.Json(
+                    new ManualHelpValidationResponse(
+                        [.. (fieldErrors ?? []).Select(e => new ManualHelpFieldError(e.Field, e.Message))]),
+                    statusCode: StatusCodes.Status400BadRequest),
+                ManualCaptureErrors.DemasiadasSolicitudes => Json(
+                    error, "Ya enviaste varias solicitudes. Intenta de nuevo más tarde.", StatusCodes.Status429TooManyRequests),
+                _ => Error(error),
+            };
+        })
+        .WithName("RequestPublicManualCaptureHelp")
+        .WithSummary("Solicitud de ayuda del cliente en la captura manual (se despacha en segundo plano)")
+        .AllowAnonymous()
+        .DisableAntiforgery()
+        // Endpoint público: el cuerpo legítimo son ~1 KB de texto; 8 KB de tope (413 al excederlo) frena el abuso.
+        .WithMetadata(new RequestSizeLimitAttribute(8 * 1024))
+        .RequireRateLimiting(ManualCaptureRateLimit.PolicyName)
+        .Produces<SolicitarAyudaCapturaManualResult>(StatusCodes.Status202Accepted)
+        .Produces<ManualHelpValidationResponse>(StatusCodes.Status400BadRequest)
+        .Produces<ManualCaptureError>(StatusCodes.Status404NotFound)
+        .Produces<ManualCaptureError>(StatusCodes.Status413PayloadTooLarge)
+        .Produces<ManualCaptureError>(StatusCodes.Status429TooManyRequests);
 
         return app;
     }

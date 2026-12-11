@@ -1,6 +1,6 @@
 -- =============================================================================
 -- HU #14962 (A1) — Épica #14724 / Feature #14961 — modo de alcance 'excepto_reservados' para usuarios de un OT.
--- Migración: 20261211120000_HU14962_OtAlcanceExceptoReservados. ADR-0099 (Propuesto).
+-- Migración: 20261211130000_HU14962_OtAlcanceExceptoReservados. ADR-0099 (Propuesto).
 --
 --   1) admin.ot_user_client_scopes.mode pasa a varchar(24) y el CHECK acepta todos | especificos | excepto_reservados
 --      (ensanchar varchar es cambio de metadato: sin reescritura de tabla).

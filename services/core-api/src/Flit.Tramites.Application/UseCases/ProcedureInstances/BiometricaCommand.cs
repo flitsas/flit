@@ -81,7 +81,35 @@ public record BiometricValidationDto(
     /// (<c>CartaPath</c> presente). El detalle ofrece entonces descargarla por la misma ruta del certificado. Nunca expone la ruta,
     /// la serie ni el hash.
     /// </summary>
-    bool CartaDisponible = false);
+    bool CartaDisponible = false,
+    /// <summary>
+    /// HU #14951 (Feature #14943) — estado de las 4 imágenes de la validación (rostro, anverso, reverso, firma), uniforme para
+    /// Kyverum y manual: <c>disponible</c> | <c>no_devuelta</c>. Sin rutas ni URLs; los bytes salen solo por el endpoint del Super
+    /// Admin (<c>provider-images</c>). Solo es significativo con la validación aprobada (Kyverum) o con captura recibida
+    /// (manual); antes todas vienen <c>no_devuelta</c>.
+    /// </summary>
+    IdentityImagesStatusDto? Imagenes = null);
+
+/// <summary>HU #14951 — <c>BiometricValidationDto.imagenes</c>: un estado por imagen (<see cref="IdentityImageStates"/>).</summary>
+public sealed record IdentityImagesStatusDto(string Rostro, string Anverso, string Reverso, string Firma)
+{
+    internal static IdentityImagesStatusDto From(ProcedureInstanceBiometricValidation v)
+    {
+        // Manual: las rutas solo cuentan con captura del ciclo actual (mismo criterio que ManualDetail.images).
+        var current = !string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.Ordinal)
+            || v.Status is BiometricEstados.PendienteRevisionManual or BiometricEstados.Aprobado or BiometricEstados.Rechazado;
+        string State(string? path) =>
+            current && !string.IsNullOrWhiteSpace(path) ? IdentityImageStates.Disponible : IdentityImageStates.NoDevuelta;
+        return new(State(v.FacePhotoPath), State(v.IdFrontPhotoPath), State(v.IdBackPhotoPath), State(v.SignatureImagePath));
+    }
+}
+
+/// <summary>HU #14951 — valores de <see cref="IdentityImagesStatusDto"/>.</summary>
+public static class IdentityImageStates
+{
+    public const string Disponible = "disponible";
+    public const string NoDevuelta = "no_devuelta";
+}
 
 /// <summary>Resultado de iniciar: incluye el token CRUDO (solo aquí) para construir el magic-link.</summary>
 public sealed record IniciarBiometriaResult(
@@ -197,10 +225,22 @@ public sealed class IniciarBiometriaHandler(
 {
     private readonly ISignatureVaultPolicy _vaultPolicy = vaultPolicy ?? NullSignatureVaultPolicy.Instance;
 
+    public Task<(IniciarBiometriaResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleAsync(
+        Guid id,
+        Guid tenantId,
+        IniciarBiometriaInput input,
+        CancellationToken ct = default) =>
+        HandleAsync(id, tenantId, input, requestedBy: null, ct);
+
+    /// <summary>
+    /// Épica #14777 — igual que el anterior, pero deja en el tracking del trámite quién (usuario, rol y compañía) pidió la validación
+    /// (<c>identidad_solicitada</c>).
+    /// </summary>
     public async Task<(IniciarBiometriaResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleAsync(
         Guid id,
         Guid tenantId,
         IniciarBiometriaInput input,
+        IdentityRequestedBy? requestedBy,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(input.Nombre)
@@ -286,6 +326,8 @@ public sealed class IniciarBiometriaHandler(
         // PK store-generated con Id ya seteado: marcar Added explícito para forzar INSERT
         // (mismo bug/convención que UploadAttachmentHandler).
         repo.Add(validation);
+        // Épica #14777 — quién pidió la validación, en el mismo guardado.
+        await IdentidadSolicitadaEvento.RegistrarAsync(repo, tenantId, id, parte, requestedBy, now, ct);
         try
         {
             await repo.SaveChangesAsync(ct);
@@ -331,7 +373,8 @@ public sealed class IniciarBiometriaHandler(
                 && string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.Ordinal)
                     ? v.RejectionReasonCode
                     : null,
-            CartaDisponible: v.CorrespondeCartaIdentidad && v.TieneCartaIdentidad);
+            CartaDisponible: v.CorrespondeCartaIdentidad && v.TieneCartaIdentidad,
+            Imagenes: IdentityImagesStatusDto.From(v));
 
     /// <summary>
     /// Motivo de rechazo SANITIZADO para mostrar al gestor (HU #10234 AC4). Solo se expone en estado

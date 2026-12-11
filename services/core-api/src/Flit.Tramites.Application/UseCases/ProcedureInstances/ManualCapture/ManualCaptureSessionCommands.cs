@@ -37,6 +37,12 @@ public static class ManualCaptureErrors
 
     /// <summary>El archivo supera el tamaño máximo: 413.</summary>
     public const string ArchivoDemasiadoGrande = "archivo_demasiado_grande";
+
+    /// <summary>Épica #14777 — el cuerpo de la solicitud de ayuda no es válido (el detalle va por campo): 400.</summary>
+    public const string CuerpoInvalido = "cuerpo_invalido";
+
+    /// <summary>Épica #14777 — se superó el tope de solicitudes de ayuda por validación (5 por hora): 429.</summary>
+    public const string DemasiadasSolicitudes = "demasiadas_solicitudes";
 }
 
 /// <summary>

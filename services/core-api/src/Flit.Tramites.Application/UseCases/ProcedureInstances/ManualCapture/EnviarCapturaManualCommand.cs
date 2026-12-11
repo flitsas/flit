@@ -18,7 +18,10 @@ public sealed record EnviarCapturaManualCommand(
     ManualCaptureUpload? Reverso,
     ManualCaptureUpload? Firma,
     string? UserAgent,
-    string? ValidacionFotos = null);
+    string? ValidacionFotos = null,
+    // Épica #14777 — fotos OPCIONALES de la prueba de vida (campos multipart «vida_derecha» y «vida_izquierda»).
+    ManualCaptureUpload? VidaDerecha = null,
+    ManualCaptureUpload? VidaIzquierda = null);
 
 /// <summary>Resultado del envío: el estado en el que quedó la validación.</summary>
 public sealed record EnviarCapturaManualResult(string Status);
@@ -50,6 +53,8 @@ public sealed class EnviarCapturaManualHandler(
     internal const string TipoRostro = "manual_rostro";
     internal const string TipoAnverso = "manual_anverso";
     internal const string TipoReverso = "manual_reverso";
+    internal const string TipoVidaDerecha = "manual_vida_derecha";
+    internal const string TipoVidaIzquierda = "manual_vida_izquierda";
 
     /// <summary>Mismo tipo que la rúbrica Kyverum (ADR-0054): quien lea <c>SignatureImagePath</c> no distingue el origen.</summary>
     internal const string TipoFirma = "identity_signature";
@@ -87,12 +92,33 @@ public sealed class EnviarCapturaManualHandler(
             || command.Firma.Length > ManualCaptureImages.MaxSignatureBytes)
             return (null, ManualCaptureErrors.ArchivoDemasiadoGrande);
 
+        // Épica #14777 — fotos de vida opcionales: ausentes o de longitud 0 se ignoran; si vienen, mismo tope y tipo que el rostro.
+        var vidaDerechaIn = command.VidaDerecha is { Length: > 0 } ? command.VidaDerecha : null;
+        var vidaIzquierdaIn = command.VidaIzquierda is { Length: > 0 } ? command.VidaIzquierda : null;
+        if (vidaDerechaIn?.Length > ManualCaptureImages.MaxImageBytes || vidaIzquierdaIn?.Length > ManualCaptureImages.MaxImageBytes)
+            return (null, ManualCaptureErrors.ArchivoDemasiadoGrande);
+
         var rostro = await ReadBoundedAsync(command.Rostro, ManualCaptureImages.MaxImageBytes, ct).ConfigureAwait(false);
         var anverso = await ReadBoundedAsync(command.Anverso, ManualCaptureImages.MaxImageBytes, ct).ConfigureAwait(false);
         var reverso = await ReadBoundedAsync(command.Reverso, ManualCaptureImages.MaxImageBytes, ct).ConfigureAwait(false);
         var firma = await ReadBoundedAsync(command.Firma, ManualCaptureImages.MaxSignatureBytes, ct).ConfigureAwait(false);
         if (rostro is null || anverso is null || reverso is null || firma is null)
             return (null, ManualCaptureErrors.ArchivoDemasiadoGrande);
+
+        byte[]? vidaDerecha = null, vidaIzquierda = null;
+        if (vidaDerechaIn is not null)
+        {
+            vidaDerecha = await ReadBoundedAsync(vidaDerechaIn, ManualCaptureImages.MaxImageBytes, ct).ConfigureAwait(false);
+            if (vidaDerecha is null)
+                return (null, ManualCaptureErrors.ArchivoDemasiadoGrande);
+        }
+
+        if (vidaIzquierdaIn is not null)
+        {
+            vidaIzquierda = await ReadBoundedAsync(vidaIzquierdaIn, ManualCaptureImages.MaxImageBytes, ct).ConfigureAwait(false);
+            if (vidaIzquierda is null)
+                return (null, ManualCaptureErrors.ArchivoDemasiadoGrande);
+        }
 
         var fRostro = ManualCaptureImages.Detect(rostro);
         var fAnverso = ManualCaptureImages.Detect(anverso);
@@ -102,11 +128,18 @@ public sealed class EnviarCapturaManualHandler(
             || !ManualCaptureImages.IsAllowedPhoto(fReverso) || !ManualCaptureImages.IsAllowedSignature(fFirma))
             return (null, ManualCaptureErrors.TipoNoSoportado);
 
+        var fVidaDerecha = vidaDerecha is null ? ManualCaptureImageFormat.Unknown : ManualCaptureImages.Detect(vidaDerecha);
+        var fVidaIzquierda = vidaIzquierda is null ? ManualCaptureImageFormat.Unknown : ManualCaptureImages.Detect(vidaIzquierda);
+        if ((vidaDerecha is not null && !ManualCaptureImages.IsAllowedPhoto(fVidaDerecha))
+            || (vidaIzquierda is not null && !ManualCaptureImages.IsAllowedPhoto(fVidaIzquierda)))
+            return (null, ManualCaptureErrors.TipoNoSoportado);
+
         // Rutas del intento anterior (rechazado y reactivado): se conservan en storage y se dejan en la auditoría.
         var previas = DescribirPrevias(v);
 
         var guardados = new List<string>(4);
         StoredFile sRostro, sAnverso, sReverso, sFirma;
+        StoredFile? sVidaDerecha = null, sVidaIzquierda = null;
         try
         {
             var key = StorageKey(v);
@@ -120,9 +153,15 @@ public sealed class EnviarCapturaManualHandler(
                 .ConfigureAwait(false);
             // El hash de la firma lo calcula el storage sobre los bytes guardados, igual que la rúbrica Kyverum (ADR-0054).
             sFirma = await SaveAsync(key, TipoFirma, $"firma-{sello}.png", firma, guardados, ct).ConfigureAwait(false);
+            if (vidaDerecha is not null)
+                sVidaDerecha = await SaveAsync(key, TipoVidaDerecha, $"vida-derecha-{sello}.{ManualCaptureImages.Extension(fVidaDerecha)}",
+                    vidaDerecha, guardados, ct).ConfigureAwait(false);
+            if (vidaIzquierda is not null)
+                sVidaIzquierda = await SaveAsync(key, TipoVidaIzquierda, $"vida-izquierda-{sello}.{ManualCaptureImages.Extension(fVidaIzquierda)}",
+                    vidaIzquierda, guardados, ct).ConfigureAwait(false);
 
             v.RegistrarCapturaManual(sRostro.StoragePath, sAnverso.StoragePath, sReverso.StoragePath, sFirma.StoragePath, sFirma.Sha256, now,
-                ManualPhotoChecksParser.Parse(command.ValidacionFotos));
+                ManualPhotoChecksParser.Parse(command.ValidacionFotos), sVidaDerecha?.StoragePath, sVidaIzquierda?.StoragePath);
             if (!await repo.TryPersistManualCaptureAsync(v, ct).ConfigureAwait(false))
             {
                 // Otro envío del mismo token ya consumió el enlace: lo subido por este queda huérfano, se limpia.
@@ -147,7 +186,7 @@ public sealed class EnviarCapturaManualHandler(
             TenantId: v.TenantId, ProcedureInstanceId: v.ProcedureInstanceId, ValidationId: v.Id, PartyRole: v.PartyRole,
             Message: "Captura manual recibida (rostro, anverso, reverso y firma); pasa a revisión.",
             Detail: $"sha256_rostro={sRostro.Sha256}; sha256_anverso={sAnverso.Sha256}; sha256_reverso={sReverso.Sha256}; "
-                + $"sha256_firma={sFirma.Sha256}; previas=[{previas}]; user_agent={LimpiarUserAgent(command.UserAgent)}"), ct)
+                + $"sha256_firma={sFirma.Sha256}; vida={(sVidaDerecha is null ? 0 : 1) + (sVidaIzquierda is null ? 0 : 1)}; previas=[{previas}]; user_agent={LimpiarUserAgent(command.UserAgent)}"), ct)
             .ConfigureAwait(false);
 
         return (new EnviarCapturaManualResult(v.Status), null);
@@ -187,6 +226,8 @@ public sealed class EnviarCapturaManualHandler(
         if (!string.IsNullOrWhiteSpace(v.IdFrontPhotoPath)) partes.Add($"anverso:{v.IdFrontPhotoPath}");
         if (!string.IsNullOrWhiteSpace(v.IdBackPhotoPath)) partes.Add($"reverso:{v.IdBackPhotoPath}");
         if (!string.IsNullOrWhiteSpace(v.SignatureImagePath)) partes.Add($"firma:{v.SignatureImagePath}");
+        if (!string.IsNullOrWhiteSpace(v.LifeRightPhotoPath)) partes.Add($"vida_derecha:{v.LifeRightPhotoPath}");
+        if (!string.IsNullOrWhiteSpace(v.LifeLeftPhotoPath)) partes.Add($"vida_izquierda:{v.LifeLeftPhotoPath}");
         return string.Join(",", partes);
     }
 

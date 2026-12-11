@@ -49,6 +49,14 @@ public sealed record EmailMessage(
     /// transporte la lee hasta que #12430 la conecte.
     /// </summary>
     public string? SenderDisplayName { get; init; }
+
+    /// <summary>
+    /// Épica #14777 — dirección del remitente a aplicar por el transporte SMTP (<c>From</c>). <c>null</c> (lo normal) = la del canal
+    /// (<c>EmailSettings.DefaultSenderEmail</c>), sin cambio de comportamiento. Hoy solo la fijan los correos de identidad con
+    /// <c>Notifications:IdentitySender:Email</c>. Si no es una dirección válida el transporte la ignora y usa la del canal. La
+    /// autenticación SMTP sigue siendo con la cuenta del canal; el canal Renting ignora este campo (su remitente es el configurado).
+    /// </summary>
+    public string? SenderEmail { get; init; }
 }
 
 /// <summary>Archivo adjunto de un <see cref="EmailMessage"/> (Reportes 2.0, HU-D).</summary>

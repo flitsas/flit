@@ -2026,6 +2026,11 @@ internal sealed partial class ProcedureInstanceRepository(
                 .SetProperty(x => x.IdFrontCheckReason, validation.IdFrontCheckReason)
                 .SetProperty(x => x.IdBackCheckStatus, validation.IdBackCheckStatus)
                 .SetProperty(x => x.IdBackCheckReason, validation.IdBackCheckReason)
+                // Épica #14777 — prueba de vida (fotos opcionales + resultado); sobrescribe la captura anterior.
+                .SetProperty(x => x.LifeRightPhotoPath, validation.LifeRightPhotoPath)
+                .SetProperty(x => x.LifeLeftPhotoPath, validation.LifeLeftPhotoPath)
+                .SetProperty(x => x.LifeCheckStatus, validation.LifeCheckStatus)
+                .SetProperty(x => x.LifeCheckReason, validation.LifeCheckReason)
                 .SetProperty(x => x.ReviewedBy, validation.ReviewedBy)
                 .SetProperty(x => x.ReviewedAt, validation.ReviewedAt)
                 .SetProperty(x => x.UpdatedAt, updatedAt), ct);
@@ -2060,6 +2065,34 @@ internal sealed partial class ProcedureInstanceRepository(
 
     public async Task AddEventAsync(ProcedureInstanceEvent evt, CancellationToken ct) =>
         await db.ProcedureInstanceEvents.AddAsync(evt, ct);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Épica #14777 — SQL parametrizado sobre <c>tramites.identity_help_requests</c> (DDL 213; sin entidad EF). Solo las cabeceras con
+    /// ticket ya creado; un arreglo vacío no consulta.
+    /// </remarks>
+    public async Task<IReadOnlyDictionary<Guid, int>> GetIdentityHelpTicketIdsAsync(
+        IReadOnlyCollection<Guid> requestIds, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(requestIds);
+        if (requestIds.Count == 0)
+            return new Dictionary<Guid, int>();
+
+        var ids = requestIds.ToArray();
+        var rows = await db.Database
+            .SqlQuery<IdentityHelpTicketRow>(
+                $"SELECT id, ticket_id FROM tramites.identity_help_requests WHERE ticket_id IS NOT NULL AND id = ANY({ids})")
+            .ToListAsync(ct);
+        return rows.ToDictionary(r => r.Id, r => r.TicketId);
+    }
+
+    /// <summary>Fila de la consulta del ticket de una solicitud de ayuda (Épica #14777). Las columnas siguen la convención snake_case del contexto.</summary>
+    private sealed class IdentityHelpTicketRow
+    {
+        public Guid Id { get; set; }
+
+        public int TicketId { get; set; }
+    }
 
     /// <inheritdoc />
     public async Task<bool> ReleasePlateReservationAsync(Guid procedureInstanceId, DateTimeOffset now, CancellationToken ct)

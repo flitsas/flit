@@ -12,6 +12,9 @@ public sealed class SetRolePermissionsHandler(IRoleRepository repository, Sessio
         if (role is null)
             throw new RoleNotFoundException();
 
+        // HU #14957: el nombre se valida ANTES de tocar nada.
+        var newName = RoleNameRules.Resolve(role, command.Name);
+
         // HU #13664 AC1: «crear exige ver» por familia de trámite (detrás del flag de enforcement).
         var permissionIds = await FamilyPermissionGuard.ApplyAsync(
             repository, role.Permissions.Select(p => p.Slug), command.PermissionIds, ct);
@@ -46,7 +49,10 @@ public sealed class SetRolePermissionsHandler(IRoleRepository repository, Sessio
 
         // HU #14827: personas del rol cuyo conjunto efectivo cambia (se pierde o se gana un permiso) pierden la sesión.
         var before = sessionCutoff is null ? null : await sessionCutoff.CaptureRoleUsersAsync(command.RoleId, ct);
-        await repository.SetPermissionsAsync(command.RoleId, permissionIds, ct);
+        if (newName is null)
+            await repository.SetPermissionsAsync(command.RoleId, permissionIds, ct);
+        else
+            await repository.SaveDetailsAndPermissionsAsync(command.RoleId, newName, role.Description, permissionIds, ct);
         if (sessionCutoff is not null && before is not null)
             await sessionCutoff.CutIfChangedAsync(before, await sessionCutoff.CaptureRoleUsersAsync(command.RoleId, ct), command.EditorUserId, ct);
 

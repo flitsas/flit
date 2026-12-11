@@ -711,6 +711,9 @@ jobs:
             services/core-consultas/Directory.Build.props
             services/core-consultas/Directory.Packages.props
             services/core-consultas/src/Flit.Consultas.Grpc.Contracts
+            services/core-impuestos/Directory.Build.props
+            services/core-impuestos/Directory.Packages.props
+            services/core-impuestos/src/Flit.Impuestos.Grpc.Contracts
             contracts/proto
 
       - name: Extract metadata — core-diagnostico
