@@ -963,9 +963,10 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasComment("@pii:high Cuerpo completo del resultado, cifrado (impuestos.resultado.v1).");
 
                     b.Property<string>("ResultadoStatus")
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
-                        .HasColumnName("resultado_status");
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("resultado_status")
+                        .HasComment("result.status: con_deuda, paz_y_salvo, sin_obligacion (14) o error.");
 
                     b.Property<bool>("ResultadoTardio")
                         .HasColumnType("boolean")

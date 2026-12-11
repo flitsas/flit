@@ -193,7 +193,7 @@ public sealed partial class AplicadorResultado(
         item.Parcial = t.Parcial;
         if (!reemplaza)
             item.ResultadoTardio |= t.ResultadoTardio;
-        item.ResultadoStatus = Recortar(r.ResultadoStatus, 12);
+        item.ResultadoStatus = Recortar(r.ResultadoStatus, 16);
         item.TotalAPagar = exitoso ? r.TotalAPagar : null;
         item.Warnings = [.. r.Warnings];
         item.ResultadoCifrado = proteccion.ProtegerResultado(r.ConsultaJson);

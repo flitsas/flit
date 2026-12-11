@@ -194,6 +194,8 @@ x-flit-literales:
     sinResultados: No hay resultados para los filtros elegidos.
     omitidaLiquidadaHoy: "Omitida: esta placa ya se liquidó hoy"
     omitidaEnCursoHoy: "Omitida: ya hay una liquidación en curso de esta placa hoy"
+    omitidaPazYSalvoHoy: "Omitida: esta placa ya quedó en paz y salvo hoy"
+    omitidaSinObligacionHoy: "Omitida: esta placa ya se consultó hoy y no tiene obligación en el departamento"
     liquidacionIniciada: Liquidación iniciada
     reprocesoEnviado: "{n} placas enviadas a reproceso"
     accionLiquidarAhora: Liquidar ahora

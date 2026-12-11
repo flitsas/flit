@@ -42,11 +42,12 @@ public static class ServicioHistorialPlaca
         var normas = placas.Select(p => p.Placa).Distinct(StringComparer.Ordinal).ToList();
         var existentes = await AsegurarPlacasAsync(db, empresa, normas, ahora, ct).ConfigureAwait(false);
 
-        var exitosas = manual ? [] : await ExitosasHoyAsync(db, normas, ahora, ct).ConfigureAwait(false);
+        var ultimas = manual ? [] : await UltimasDelDiaAsync(db, normas, ahora, ct).ConfigureAwait(false);
         var items = new List<LiquidacionItem>(placas.Count);
         foreach (var (fila, placa) in placas)
         {
-            var omitir = !ReglaMismoDia.DebeLiquidar(manual, exitosas.Contains(placa));
+            var motivo = ReglaMismoDia.MotivoOmision(manual, ultimas.GetValueOrDefault(placa, UltimaDelDia.Ninguna));
+            var omitir = motivo is not null;
             items.Add(new LiquidacionItem
             {
                 TenantId = empresa,
@@ -55,7 +56,7 @@ public static class ServicioHistorialPlaca
                 Placa = placa,
                 PlacaCompaniaId = existentes[placa].Id,
                 Estado = omitir ? EstadoItem.Omitida : EstadoItem.Pendiente,
-                ErrorMensaje = omitir ? ReglaMismoDia.MensajeOmitida : null,
+                ErrorMensaje = motivo,
                 ActualizadoEn = ahora,
                 CreadoEn = ahora,
             });
@@ -113,21 +114,38 @@ public static class ServicioHistorialPlaca
         }
     }
 
-    private static async Task<HashSet<string>> ExitosasHoyAsync(ImpuestosDb db, IReadOnlyList<string> placas, DateTimeOffset ahora, CancellationToken ct)
+    /// <summary>
+    /// Por placa, cómo terminó la última liquidación de hoy (America/Bogota) en la compañía: el intento con <c>iniciado_en</c> más
+    /// reciente del día que no sea una omisión (índice <c>ix_intentos_tenant_iniciado</c>). El intento abierto se juzga con el estado
+    /// vivo del ítem; uno cerrado, con su foto.
+    /// </summary>
+    private static async Task<Dictionary<string, UltimaDelDia>> UltimasDelDiaAsync(
+        ImpuestosDb db, IReadOnlyList<string> placas, DateTimeOffset ahora, CancellationToken ct)
     {
         var (inicio, fin) = RangoDelDia(ahora);
-        var exitosas = new HashSet<string>(StringComparer.Ordinal);
+        var ultimas = new Dictionary<string, UltimaDelDia>(StringComparer.Ordinal);
         foreach (var trozo in placas.Chunk(1000))
         {
-            var halladas = await db.Set<LiquidacionItem>().AsNoTracking()
-                .Where(i => trozo.Contains(i.Placa) && i.Estado == EstadoItem.Exitoso && i.ActualizadoEn >= inicio && i.ActualizadoEn < fin)
-                .Select(i => i.Placa)
-                .Distinct()
+            var hoy = await (
+                    from t in db.Set<LiquidacionItemIntento>().AsNoTracking()
+                    join i in db.Set<LiquidacionItem>().AsNoTracking() on t.ItemId equals i.Id
+                    where t.IniciadoEn >= inicio && t.IniciadoEn < fin && trozo.Contains(i.Placa)
+                    select new
+                    {
+                        i.Placa,
+                        t.IniciadoEn,
+                        t.Numero,
+                        Estado = t.Abierto ? i.Estado : t.Estado,
+                        Resultado = t.Abierto ? i.ResultadoStatus : t.ResultadoStatus,
+                    })
                 .ToListAsync(ct).ConfigureAwait(false);
-            foreach (var placa in halladas)
-                exitosas.Add(placa);
+            foreach (var g in hoy.Where(x => x.Estado != EstadoItem.Omitida).GroupBy(x => x.Placa, StringComparer.Ordinal))
+            {
+                var ultima = g.OrderByDescending(x => x.IniciadoEn).ThenByDescending(x => x.Numero).First();
+                ultimas[g.Key] = ReglaMismoDia.Clasificar(ultima.Estado, ultima.Resultado);
+            }
         }
 
-        return exitosas;
+        return ultimas;
     }
 }

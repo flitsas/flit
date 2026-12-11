@@ -173,7 +173,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         builder.Property(x => x.IntentosReenvio).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.AttemptApiMax).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.ConsultaStatus).HasMaxLength(12);
-        builder.Property(x => x.ResultadoStatus).HasMaxLength(12);
+        builder.Property(x => x.ResultadoStatus).HasMaxLength(16).HasComment("result.status: con_deuda, paz_y_salvo, sin_obligacion (14) o error.");
         builder.Property(x => x.Parcial).HasDefaultValue(false).ValueGeneratedNever();
         builder.Property(x => x.TotalAPagar).HasPrecision(18, 2).HasComment("NULL no es 0 (F2-CF14).");
         builder.Property(x => x.ResultadoCifrado).HasComment("@pii:high Cuerpo completo del resultado, cifrado (impuestos.resultado.v1).");
