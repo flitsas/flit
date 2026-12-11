@@ -9,7 +9,8 @@ public interface IExternalClientTokenIssuer
     /// <summary><c>false</c> si no hay llave configurada fuera de Development: no se emite ningún pase.</summary>
     bool IsAvailable { get; }
 
-    ExternalAccessToken Issue(string clientId, IReadOnlyList<string> scopes);
+    /// <param name="companyId">Épica #14780: compañía a la que está ligado el cliente (claim <c>company_id</c>). <c>null</c> en los de tipo externa.</param>
+    ExternalAccessToken Issue(string clientId, IReadOnlyList<string> scopes, Guid? companyId = null);
 }
 
 /// <summary>Pase emitido y su vigencia en segundos.</summary>

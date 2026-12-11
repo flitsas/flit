@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Flit.Iruc.Api/Flit.Iruc.Api.csproj" />
+    <Project Path="src/Flit.Iruc.Grpc.Contracts/Flit.Iruc.Grpc.Contracts.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Flit.Iruc.Tests/Flit.Iruc.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -9,6 +9,7 @@ using Flit.Api.Platform;
 using Flit.Api.RateLimiting;
 using Flit.Api.Comparendos;
 using Flit.Api.Consultas;
+using Flit.Api.Endpoints;
 using Flit.Api.PersonaNatural;
 using Flit.Api.Telemetry;
 using Flit.Api.Identity;
@@ -65,6 +66,8 @@ Flit.Analytics.Application.Scheduling.AnalyticsSchedulingServiceCollectionExtens
 
 // Seguridad: autenticación JWT + policy SuperAdmin (HU #10189, RF01).
 builder.Services.AddApiSecurity(builder.Configuration, builder.Environment);
+// Épica #14780 — consultas de IRUC por API (cliente HTTP hacia core-iruc con token de servicio).
+builder.Services.AddExternalIrucClient(builder.Configuration);
 
 // Respuesta 401 con código SESSION_EXPIRED para tokens expirados (HU #10168, AC3) y cierre de sesión en toda la suite.
 // Epic #13217 (HU #13232): compartido con core-identity (Flit.Suite.AspNetCore).

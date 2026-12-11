@@ -62,6 +62,25 @@ export const PRODUCTS: ProductInfo[] = [
     status: "soon",
   },
   {
+    code: "iruc",
+    name: "IRUC",
+    icon: "file-text",
+    tagline: "Consulta la información que tu operación necesita, con tu cupo a la mano.",
+    description:
+      "Consulta los servicios de información habilitados para tu compañía desde el portal o por API, con un cupo por " +
+      "servicio que FLIT asigna y tú consultas en tiempo real: ves cuánto te queda, recibes avisos al 80 % y al 100 %, y queda registrado cada consulta.",
+    features: [
+      "Consultas de los servicios habilitados para tu compañía",
+      "Cupo por servicio con su precio y su vigencia",
+      "Avisos al 80 % y al 100 % del cupo",
+      "Historial de consultas con filtros",
+      "Integración por API para tus sistemas",
+      "Reportes de consumo y gasto",
+    ],
+    audiences: ["Empresas con operación de consulta", "Equipos de análisis y validación", "Áreas de riesgo y cumplimiento"],
+    status: "available",
+  },
+  {
     code: "diagnostico",
     name: "Diagnóstico",
     icon: "gauge",
