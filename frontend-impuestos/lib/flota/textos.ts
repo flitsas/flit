@@ -6,6 +6,13 @@ import { MENSAJE_ERROR_RESPALDO, MENSAJES_ERROR, MOTIVOS_SIN_OBLIGACION, RESULTA
 import { formatoCifra } from "@/lib/liquidaciones/formato";
 import type { Disparo, OrigenPlaca, Senal, TipoSenal } from "./tipos";
 
+/** Literales de error de las rutas de flota (plan B5, C1, B3). */
+export const ERRORES_FLOTA: Readonly<Record<string, string>> = {
+  TOPE_REPROCESO: "Puedes reprocesar hasta 5.000 placas por vez",
+  PLACA_NO_ENCONTRADA: "No encontramos esta placa en tu compañía",
+  PAGINACION_INVALIDA: "pageSize admite hasta 100",
+};
+
 export const CAPAS: Readonly<Record<string, string>> = { RUNT: "RUNT", IMPUESTO: "Impuestos" };
 
 /** C4: texto de una falla del RUNT por el dato que no trae. */
