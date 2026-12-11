@@ -23,14 +23,10 @@ public sealed class ConfiguracionEmpresa : IEntidadDeEmpresa
 
     public string[] CorreosAviso { get; set; } = [];
 
-    /// <summary>Dirección de respaldo. Solo se usa si el RUNT no trajo dirección.</summary>
-    public string? DireccionRespaldo { get; set; }
+    /// <summary>Días de aviso de «recibo por vencer» (HU #14959 B12, D5): 1 a 90, 15 por defecto.</summary>
+    public int VentanaReciboPorVencerDias { get; set; } = ConfiguracionEmpresa.VentanaPorDefecto;
 
-    /// <summary>Correo de respaldo. Solo se usa si el RUNT no trajo correo.</summary>
-    public string? CorreoRespaldo { get; set; }
-
-    /// <summary>Teléfono de respaldo. Solo se usa si el RUNT no trajo teléfono.</summary>
-    public string? TelefonoRespaldo { get; set; }
+    public const int VentanaPorDefecto = 15;
 
     public long Version { get; set; } = 1;
 
@@ -54,6 +50,7 @@ internal sealed class ConfiguracionEmpresaConfig : IEntityTypeConfiguration<Conf
         {
             t.HasComment("Configuración de Impuestos por compañía (contractual y operativa).");
             t.HasCheckConstraint("ck_configuracion_empresa_max_contractual", "max_registros_lote_contractual IS NULL OR max_registros_lote_contractual >= 1");
+            t.HasCheckConstraint("ck_configuracion_empresa_ventana_recibo", "ventana_recibo_por_vencer_dias BETWEEN 1 AND 90");
         });
         builder.HasKey(x => x.TenantId).HasName("pk_configuracion_empresa");
         builder.Property(x => x.TenantId).ValueGeneratedNever();
@@ -61,10 +58,9 @@ internal sealed class ConfiguracionEmpresaConfig : IEntityTypeConfiguration<Conf
         builder.Property(x => x.DepartamentosHabilitados).HasColumnType("varchar(2)[]").HasComment("NULL = todos los activos de /fuentes.");
         builder.Property(x => x.CorreosAviso).HasColumnType("varchar(254)[]").HasDefaultValueSql("'{}'").ValueGeneratedNever()
             .HasComment("@pii:low Correos de aviso de la compañía.");
-        builder.Property(x => x.DireccionRespaldo).HasMaxLength(200).HasComment("@pii:high Dirección de respaldo de la compañía.");
-        builder.Property(x => x.CorreoRespaldo).HasMaxLength(254).HasComment("@pii:high Correo de respaldo de la compañía.");
-        builder.Property(x => x.TelefonoRespaldo).HasMaxLength(20).HasComment("@pii:high Teléfono de respaldo de la compañía.");
         builder.Property(x => x.Version).HasDefaultValue(1L).ValueGeneratedNever();
+        builder.Property(x => x.VentanaReciboPorVencerDias).HasDefaultValue(ConfiguracionEmpresa.VentanaPorDefecto).ValueGeneratedNever()
+            .HasComment("Días de aviso de recibo por vencer (B12, D5): 1 a 90.");
         builder.Property(x => x.ActualizadoPor).HasComment(ComentariosPii.Actor);
         builder.Property(x => x.Xmin).IsRowVersion();
     }

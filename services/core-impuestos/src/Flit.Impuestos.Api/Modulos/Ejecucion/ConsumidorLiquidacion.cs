@@ -210,10 +210,9 @@ public sealed partial class ConsumidorLiquidacion(
         var conCallback = aprovisionamiento is not null && ConstructorSolicitud.ConCallback(
             aprovisionamiento.Estado, aprovisionamiento.ModoRespaldoFirma, credenciales?.WebhookSecret is not null, tokens.Configurado);
         var url = conCallback ? tokens.CallbackUrl(token.Token) : null;
-        var respaldoFila = await db.Set<ConfiguracionEmpresa>().AsNoTracking()
-            .Select(c => new { c.DireccionRespaldo, c.CorreoRespaldo, c.TelefonoRespaldo }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        var respaldo = respaldoFila is null ? null : new ContactoRespaldo(respaldoFila.DireccionRespaldo, respaldoFila.CorreoRespaldo, respaldoFila.TelefonoRespaldo);
-        var construccion = ConstructorSolicitud.Construir(item.Placa, datos, secretaria, copia, await FuentesAsync(tenant, ct).ConfigureAwait(false), url, respaldo);
+        // D3: el contacto del departamento del vehículo (o el general) completa lo que el RUNT no trae.
+        var contacto = await Contactos.ResolucionContacto.ResolverAsync(db, proteccion, secretaria?.DepartamentoCodigo, ct).ConfigureAwait(false);
+        var construccion = ConstructorSolicitud.Construir(item.Placa, datos, secretaria, copia, await FuentesAsync(tenant, ct).ConfigureAwait(false), url, contacto);
 
         if (construccion is not Construccion.Lista lista)
         {
@@ -453,13 +452,11 @@ public sealed partial class ConsumidorLiquidacion(
                 }
 
                 AplicarReintento(fila, resultado, ahora, Opciones);
-                fila.CapaFallo = evento switch
-                {
-                    EventoItem.RuntTransitorio or EventoItem.RuntPlacaNoEncontrada or EventoItem.RuntDatoFaltante => CapaFallo.Runt,
-                    EventoItem.Final => CapaFallo.Impuesto,
-                    _ => fila.CapaFallo,
-                };
                 ajustar?.Invoke(fila);
+                // C3: regla única del dominio; un RUNT transitorio que se reintenta deja la marca RUNT mientras espera.
+                fila.CapaFallo = evento is EventoItem.RuntTransitorio && fila.Estado == EstadoItem.ReintentoProgramado
+                    ? CapaFallo.Runt
+                    : CapasDeFallo.De(fila.Estado, fila.ErrorCodigo);
                 final = fila.Estado;
                 return Aplicacion.Aplicado;
             }, ct).ConfigureAwait(false);
@@ -513,7 +510,7 @@ public sealed partial class ConsumidorLiquidacion(
             return false;
         var anterior = item.NumeroIntento - 1;
         return await db.Set<LiquidacionItemIntento>().AsNoTracking()
-            .AnyAsync(i => i.ItemId == item.Id && i.Numero == anterior && i.Estado == EstadoItem.DatosIncompletos, ct).ConfigureAwait(false);
+            .AnyAsync(i => i.ItemId == item.Id && i.Numero == anterior && !i.Abierto && i.Estado == EstadoItem.DatosIncompletos, ct).ConfigureAwait(false);
     }
 
     private void GuardarDatos(LiquidacionItem fila, DatosItem datos, Guid? consultaRuntId)
@@ -529,6 +526,8 @@ public sealed partial class ConsumidorLiquidacion(
         fila.OrigenDireccion = datos.OrigenDireccion;
         fila.OrigenCorreo = datos.OrigenCorreo;
         fila.OrigenTelefono = datos.OrigenTelefono;
+        fila.ContactoId = datos.ContactoId;
+        fila.ContactoNombre = datos.ContactoNombre;
     }
 
     private static SituacionItem Situacion(LiquidacionItem i) => new(i.Estado, i.IntentosRunt, i.IntentosReenvio, i.ErrorClase);

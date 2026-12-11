@@ -44,7 +44,10 @@ internal static class CargaEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(AnalizadorCarga.MaximoBytes + MargenMultipart)).WithName("CrearLiquidacionMasiva");
         liquidaciones.MapPost("/masiva/trabajos", EncolarAsync).RequirePermiso(Permisos.LiquidacionesCrear)
             .WithMetadata(new RequestSizeLimitAttribute(AnalizadorCarga.MaximoBytes + MargenMultipart)).WithName("EncolarCargaMasiva");
-        liquidaciones.MapGet("/masiva/trabajos/{id:guid}", EstadoTrabajoAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("EstadoCargaMasiva");
+        liquidaciones.MapGet("/masiva/trabajos/{id:guid}", EstadoTrabajoAsync).RequirePermiso(Permisos.LiquidacionesVer).SinCacheEnRespuesta()
+            .WithName("EstadoCargaMasiva");
+        liquidaciones.MapPost("/masiva/trabajos/{id:guid}/reintentar", ReintentarTrabajoAsync).RequirePermiso(Permisos.LiquidacionesCrear)
+            .WithName("ReintentarCargaMasiva");
         return liquidaciones;
     }
 
@@ -87,7 +90,7 @@ internal static class CargaEndpoints
         var actorNombre = await nombres.NombreAsync(usuario, ct).ConfigureAwait(false);
         var trabajo = await masiva.EncolarAsync(empresa, archivo, usuario.Id, actorNombre, ct).ConfigureAwait(false);
         return Results.Accepted($"{Program.Prefijo}{LiquidacionesEndpoints.Ruta}/masiva/trabajos/{trabajo.Id}",
-            new { id = trabajo.Id, liquidacionId = trabajo.LiquidacionId, estado = trabajo.Estado, procesadas = trabajo.Procesadas, total = trabajo.Total });
+            EstadoTrabajo(trabajo));
     }
 
     private static async Task<IResult> EstadoTrabajoAsync(
@@ -98,10 +101,45 @@ internal static class CargaEndpoints
             http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
         await using var db = almacen.ContextoDe(empresa);
         var trabajo = await db.Set<CargaMasivaTrabajo>().AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false);
-        return trabajo is null
-            ? Results.NotFound()
-            : Results.Ok(new { id = trabajo.Id, liquidacionId = trabajo.LiquidacionId, estado = trabajo.Estado, procesadas = trabajo.Procesadas, total = trabajo.Total, mensaje = trabajo.Mensaje });
+        return trabajo is null ? Results.NotFound() : Results.Ok(EstadoTrabajo(trabajo));
     }
+
+    /// <summary>Vuelve a PENDIENTE un trabajo en ERROR cuyo archivo sigue en el almacén; retoma desde su última fila (A2, A5).</summary>
+    private static async Task<IResult> ReintentarTrabajoAsync(
+        Guid id, HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito,
+        AlmacenCredenciales almacen, CancellationToken ct)
+    {
+        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeEscrituraAsync(
+            http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, ct).ConfigureAwait(false);
+        await using var db = almacen.ContextoDe(empresa);
+        var trabajo = await db.Set<CargaMasivaTrabajo>().SingleOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false);
+        if (trabajo is null)
+            return Results.NotFound();
+        if (!Reintentable(trabajo))
+            throw new ReglaException(CodigosCarga.NoReintentable, CodigosCarga.Literal(CodigosCarga.NoReintentable), StatusCodes.Status409Conflict);
+        trabajo.Estado = CargaMasivaTrabajo.Pendiente;
+        trabajo.CodigoError = null;
+        trabajo.TerminadaEn = null;
+        trabajo.ReclamadaEn = null;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Accepted($"{Program.Prefijo}{LiquidacionesEndpoints.Ruta}/masiva/trabajos/{trabajo.Id}", EstadoTrabajo(trabajo));
+    }
+
+    private static bool Reintentable(CargaMasivaTrabajo t) =>
+        t.Estado == CargaMasivaTrabajo.Error && (t.ReferenciaArchivo is not null || t.Contenido is { Length: > 0 });
+
+    /// <summary>Forma <c>TrabajoCarga</c> del contrato 1.4.0: el mensaje sale del mapa de códigos, nunca de una excepción.</summary>
+    internal static object EstadoTrabajo(CargaMasivaTrabajo t) => new
+    {
+        id = t.Id,
+        liquidacionId = t.LiquidacionId,
+        estado = t.Estado,
+        procesadas = t.Procesadas,
+        total = t.Total,
+        codigoError = t.CodigoError,
+        mensajeAmigable = t.CodigoError is null ? null : CodigosCarga.Literal(t.CodigoError),
+        reintentable = Reintentable(t),
+    };
 
     /// <summary>La parte <c>archivo</c> del multipart en memoria; 413 si pasa del tope y 415 si no hay multipart o falta la parte.</summary>
     internal static async Task<ArchivoCarga> ArchivoAsync(HttpRequest request, CancellationToken ct)

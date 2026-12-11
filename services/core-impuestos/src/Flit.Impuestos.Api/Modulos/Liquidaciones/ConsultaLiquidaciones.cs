@@ -102,9 +102,12 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
             ?? throw ErroresLiquidaciones.NoEncontrada();
         var item = await db.Set<LiquidacionItem>().AsNoTracking().SingleOrDefaultAsync(i => i.Id == itemId && i.LiquidacionId == id, ct).ConfigureAwait(false)
             ?? throw ErroresLiquidaciones.ItemNoEncontrado();
-        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => p.ItemId == itemId).OrderBy(p => p.Periodo).ToListAsync(ct).ConfigureAwait(false);
-        var recibos = await db.Set<Recibo>().AsNoTracking().Where(r => r.ItemId == itemId).OrderBy(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
-        var intentos = await db.Set<LiquidacionItemIntento>().AsNoTracking().Where(i => i.ItemId == itemId).OrderByDescending(i => i.Numero)
+        // C.0: el detalle del ítem muestra el intento en curso; los cerrados salen en «intentos» y en el detalle de la placa.
+        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => p.ItemId == itemId && p.IntentoNumero == item.NumeroIntento)
+            .OrderBy(p => p.Periodo).ToListAsync(ct).ConfigureAwait(false);
+        var recibos = await db.Set<Recibo>().AsNoTracking().Where(r => r.ItemId == itemId && r.IntentoNumero == item.NumeroIntento)
+            .OrderBy(r => r.Id).ToListAsync(ct).ConfigureAwait(false);
+        var intentos = await db.Set<LiquidacionItemIntento>().AsNoTracking().Where(i => i.ItemId == itemId && !i.Abierto).OrderByDescending(i => i.Numero)
             .Select(i => new { i.Numero, i.Estado, i.ErrorCodigo, i.ErrorMensaje, i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor })
             .ToListAsync(ct).ConfigureAwait(false);
         var origenes = await LotesDeOrigenAsync(db, [item], ct).ConfigureAwait(false);

@@ -120,7 +120,7 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
     }
 
     [Fact]
-    public void El_contacto_de_respaldo_completa_huecos_y_no_es_dato_del_propietario()
+    public void La_configuracion_ya_no_tiene_contacto_de_respaldo_ni_datos_del_propietario()
     {
         string[] respaldo = ["DireccionRespaldo", "CorreoRespaldo", "TelefonoRespaldo"];
         Type[] tipos =
@@ -131,7 +131,7 @@ public sealed class CopiaConfiguracionTests(ApiConfiguracionFixture fixture) : I
         string[] prohibidos = ["contact", "owner", "propietario", "phone", "celular", "address"];
 
         typeof(ConfiguracionEmpresa).GetProperties(BindingFlags.Public | BindingFlags.Instance).Select(p => p.Name)
-            .Should().Contain(respaldo, "el respaldo de la compañía solo llena lo que el RUNT no trajo");
+            .Should().NotContain(respaldo, "M5 (HU #14959 D1): el respaldo pasó a contactos_liquidacion por departamento");
 
         var nombres = tipos.SelectMany(t => t.GetProperties(BindingFlags.Public | BindingFlags.Instance)).Select(p => p.Name)
             .Where(n => !respaldo.Contains(n, StringComparer.Ordinal)).ToList();
