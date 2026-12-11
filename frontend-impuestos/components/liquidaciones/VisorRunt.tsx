@@ -20,7 +20,8 @@ type Carga = { tipo: "cargando" } | { tipo: "error"; texto: string } | { tipo: "
 function seccionesDe(r: RespuestaRunt): Array<[string, unknown]> | null {
   if (r.disponible === false) return null;
   const fuente = r.secciones ?? r.cuerpo;
-  if (!fuente || typeof fuente !== "object" || fuente === "cuerpo_no_disponible") return null;
+  // El marcador «cuerpo_no_disponible» (C7) llega como texto: no es un objeto y cae aquí.
+  if (!fuente || typeof fuente !== "object") return null;
   const entradas = Array.isArray(fuente) ? fuente.map((v, i) => [`Sección ${i + 1}`, v] as [string, unknown]) : Object.entries(fuente as Record<string, unknown>);
   return entradas.length ? entradas : null;
 }
@@ -86,8 +87,8 @@ export function VisorRunt({
 
   useEffect(() => {
     if (!abierto) return;
+    // Quien lo usa lo monta al abrirlo: el estado inicial ya es «cargando».
     const control = new AbortController();
-    setCarga({ tipo: "cargando" });
     obtenerRunt(liquidacionId, itemId, { empresa, signal: control.signal }).then(
       (r) => {
         if (!control.signal.aborted) setCarga({ tipo: "listo", secciones: seccionesDe(r) });

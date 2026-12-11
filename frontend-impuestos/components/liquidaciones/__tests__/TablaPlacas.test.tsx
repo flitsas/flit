@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { GridLiquidaciones } from "@/components/liquidaciones/GridLiquidaciones";
 import { fetchPorRuta, resumen } from "./fixtures";
 

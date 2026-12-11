@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CargaMasiva } from "@/components/liquidaciones/CargaMasiva";
-import { errorRegla, fetchPorRuta, lote } from "./fixtures";
+import { errorRegla, fetchPorRuta } from "./fixtures";
 
 // Uso de ejemplo: <CargaMasiva bloqueo={null} /> en /liquidaciones/masiva. Paso 1 sube el archivo (.xlsx o .csv, 5 MB),
 // paso 2 muestra el análisis (válidas, duplicadas, inválidas y el tope) y paso 3 crea el lote. Con `superaTope` rechaza
