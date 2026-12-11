@@ -34,6 +34,10 @@ public static class OidcDefaults
         ["platform.consultas"] = ServiceAudiences.Consultas,
         // HU #13344: configuración de consultas por empresa (la escribe la administración de FLIT).
         ["platform.consultas.admin"] = ServiceAudiences.Consultas,
+        // Épica #14780: consulta de IRUC por API, solo la fachada de core-api (svc-api-externa) llama a core-iruc con ella.
+        ["platform.iruc.consulta.externa"] = ServiceAudiences.Iruc,
+        // Épica #14780: core-iruc gestiona los clientes de API de IRUC (svc-iruc) llamando a core-api con su token.
+        ["platform.iruc.integraciones"] = ServiceAudiences.Tramites,
         ["platform.notificaciones.send"] = ServiceAudiences.Notificaciones,
         // HU #13357: administración de mensajes muertos de Notificaciones (la usa la consola del SuperAdmin).
         ["platform.notificaciones.admin"] = ServiceAudiences.Notificaciones,
@@ -120,4 +124,7 @@ public static class ServiceAudiences
 
     /// <summary>core-impuestos (Impuestos vehiculares, HU #14694/#14959). Mismo código que <c>ServicioSettings.Codigo</c> del servicio.</summary>
     public const string Impuestos = "impuestos";
+
+    /// <summary>core-iruc (IRUC). Mismo código que <c>Platform:Auth:Audience</c> de ese servicio.</summary>
+    public const string Iruc = "iruc";
 }
