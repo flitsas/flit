@@ -38,7 +38,7 @@ public sealed class ContactosEndpointsTests
         await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
         (await CrearAsync(api, empresa, new { nombre = "General", aplicaTodos = true, departamentos = Ninguno, correo = "general@empresa.test" }, ct))
             .StatusCode.Should().Be(HttpStatusCode.Created);
-        (await CrearAsync(api, empresa, new { nombre = "Sede Antioquia", aplicaTodos = false, departamentos = D05, telefono = "6041234567" }, ct))
+        (await CrearAsync(api, empresa, new { nombre = "Sede Antioquia", aplicaTodos = false, departamentos = D05, telefono = "6041234" }, ct))
             .StatusCode.Should().Be(HttpStatusCode.Created);
 
         using var json = await LeerAsync(api, empresa, Ruta + "/cobertura", ct);

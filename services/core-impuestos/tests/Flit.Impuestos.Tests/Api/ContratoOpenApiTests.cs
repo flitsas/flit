@@ -8,7 +8,7 @@ using Xunit;
 namespace Flit.Impuestos.Tests.Api;
 
 /// <summary>
-/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.6.0 y documenta toda ruta que la API
+/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.7.0 y documenta toda ruta que la API
 /// mapea bajo <see cref="Program.Prefijo"/>. Una ruta mapeada que falta en el yaml hace fallar la prueba con su nombre.
 /// </summary>
 /// <example>
@@ -20,11 +20,11 @@ namespace Flit.Impuestos.Tests.Api;
 public sealed partial class ContratoOpenApiTests
 {
     [Fact]
-    public void El_contrato_es_la_1_6_0_con_las_rutas_de_flota()
+    public void El_contrato_es_la_1_7_0_con_las_rutas_de_flota()
     {
         var texto = File.ReadAllText(RutaContrato());
-        texto.Should().Contain("version: \"1.6.0\"");
-        texto.Should().Contain("Deltas 1.5.0").And.Contain("Deltas 1.6.0");
+        texto.Should().Contain("version: \"1.7.0\"");
+        texto.Should().Contain("Deltas 1.5.0").And.Contain("Deltas 1.6.0").And.Contain("Deltas 1.7.0");
         var rutas = RutasDelContrato();
         rutas.Should().Contain([
             "/api/v1/impuestos/liquidaciones/placas",
@@ -85,10 +85,28 @@ public sealed partial class ContratoOpenApiTests
         var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
         foreach (var campo in campos.Split(','))
             bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
-        texto.Should().Contain("version: \"1.6.0\"");
+        texto.Should().Contain("version: \"1.7.0\"");
         var deltas = texto[texto.IndexOf("Deltas 1.6.0", StringComparison.Ordinal)..texto.IndexOf("Delta 1.2.2", StringComparison.Ordinal)];
         deltas.Should().Contain("procesosFiscales").And.Contain("COACTIVO");
         texto.Should().Contain("procesoFiscal: Proceso fiscal o de cobro coactivo");
+    }
+
+    [Theory]
+    [InlineData("ContactoLiquidacionEntrada", "departamentoDireccion: { type: string, nullable: true, pattern: \"^[0-9]{2}$\" },celular: { type: string, nullable: true, pattern: \"^[0-9]{1,10}$\" },telefono: { type: string, nullable: true, pattern: \"^[0-9]{7}$\" }")]
+    [InlineData("ContactoLiquidacion", "departamentoDireccion: { type: string, nullable: true, pattern: \"^[0-9]{2}$\" },celular: { type: string, nullable: true, pattern: \"^[0-9]{1,10}$\" },telefono: { type: string, nullable: true, pattern: \"^[0-9]{7}$\" }")]
+    public void El_contrato_1_7_0_publica_el_departamento_y_el_celular_del_contacto(string esquema, string campos)
+    {
+        // HU #14959: el contacto suma departamento de la dirección (DANE) y celular; el fijo es de 7 dígitos. Literales de los errores.
+        var texto = File.ReadAllText(RutaContrato());
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, $"    {esquema}:");
+        inicio.Should().BeGreaterThan(0, $"falta el esquema {esquema}");
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        foreach (var campo in campos.Split(','))
+            bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
+        texto.Should().Contain("CELULAR_INVALIDO: El celular debe tener máximo 10 dígitos.")
+            .And.Contain("TELEFONO_INVALIDO: El teléfono debe tener 7 dígitos.")
+            .And.Contain("CONTACTO_SIN_DATOS: Escribe al menos una dirección, un correo, un teléfono o un celular.");
     }
 
     [Theory]
