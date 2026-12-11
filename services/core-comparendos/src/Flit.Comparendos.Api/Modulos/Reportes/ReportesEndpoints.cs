@@ -23,9 +23,10 @@ public static class ReportesEndpoints
         g.MapGet("/dp", Dp).RequirePermiso(Permisos.ReportesVer);
         api.MapGet("/admin/reportes/plataforma", Plataforma).RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
         OperacionEndpoints.Map(api);
+        InformeGerencialEndpoints.Map(g);
     }
 
-    private static async Task<Alcance> AlcanceAsync(UsuarioActual usuario, Capacidades capacidades, Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, Reloj reloj, CancellationToken ct)
+    internal static async Task<Alcance> AlcanceAsync(UsuarioActual usuario, Capacidades capacidades, Guid? empresa, Guid? nit, DateOnly? desde, DateOnly? hasta, Reloj reloj, CancellationToken ct)
     {
         var tenant = usuario.EmpresaLectura(empresa, obligatoria: false);
         if (tenant is { } t && !usuario.EsSuperAdmin)
