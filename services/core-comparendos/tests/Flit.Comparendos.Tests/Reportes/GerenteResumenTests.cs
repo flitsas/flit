@@ -181,7 +181,10 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
         {
             var p = cartera.GetProperty(parte);
             p.GetProperty("cantidad").GetInt32().Should().Be(await TotalBandejaAsync(cliente, Query(p.GetProperty("enlace")), ct), parte);
-            p.GetProperty("porcentaje").GetDecimal().Should().Be(Math.Round((decimal)p.GetProperty("cantidad").GetInt32() / pendientes, 4), $"{parte}: 0–1 sobre los pendientes");
+            if (parte == "coactivo")
+                p.GetProperty("porcentaje").ValueKind.Should().Be(JsonValueKind.Null, "cuenta también lo pagado: no es parte de los pendientes");
+            else
+                p.GetProperty("porcentaje").GetDecimal().Should().Be(Math.Round((decimal)p.GetProperty("cantidad").GetInt32() / pendientes, 4), $"{parte}: 0–1 sobre los pendientes");
         }
 
         (cartera.GetProperty("evitables").GetProperty("cantidad").GetInt32(), cartera.GetProperty("coactivo").GetProperty("cantidad").GetInt32()).Should().Be((4, 3));

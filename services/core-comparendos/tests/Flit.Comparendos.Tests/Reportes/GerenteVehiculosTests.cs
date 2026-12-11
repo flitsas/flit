@@ -80,6 +80,23 @@ public sealed class GerenteVehiculosTests(ApiConFuente api) : IClassFixture<ApiC
         var todas = (await Super(api).GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos", ct)).GetProperty("placas").EnumerateArray()
             .Where(p => p.GetProperty("placa").GetString() == "BBB222").ToList();
         todas.Should().HaveCountGreaterThanOrEqualTo(2).And.OnlyContain(p => p.GetProperty("cantidad").GetInt32() == 1);
+        todas.Select(p => p.GetProperty("empresaId").GetGuid()).Should().OnlyHaveUniqueItems("cada fila dice de qué empresa es")
+            .And.Contain(otra);
+        todas.Should().OnlyContain(p => p.GetProperty("empresa").ValueKind == JsonValueKind.String);
+        placas.Should().OnlyContain(p => p.GetProperty("empresaId").ValueKind == JsonValueKind.Null && p.GetProperty("empresa").ValueKind == JsonValueKind.Null,
+            "con una empresa no hace falta");
+
+        // Paginación con «todas»: recorrer todas las páginas no repite ni pierde filas (orden total con la empresa al final).
+        var primera = await Super(api).GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos", ct);
+        var totalTodas = primera.GetProperty("total").GetInt32();
+        var vistas = new List<(string?, Guid)>();
+        for (var pagina = 1; pagina <= (totalTodas + 19) / 20; pagina++)
+        {
+            vistas.AddRange((await Super(api).GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos?pagina={pagina}", ct)).GetProperty("placas").EnumerateArray()
+                .Select(p => (p.GetProperty("placa").GetString(), p.GetProperty("empresaId").GetGuid())));
+        }
+
+        vistas.Should().HaveCount(totalTodas).And.OnlyHaveUniqueItems();
 
         // Con periodo: lo impuesto en él (V-2, de enero), y la cantidad es la de la bandeja con ese periodo.
         var enero = (await cliente.GetFromJsonAsync<JsonElement>($"{Base}/reportes/vehiculos?desde=2026-01-01&hasta=2026-01-31", ct)).GetProperty("placas").EnumerateArray().ToList();
