@@ -610,9 +610,41 @@ public sealed class DetalleCeldaTests
         vigencias.Select(v => v.GetProperty("anio").GetInt32()).Should().Equal([2025, 2026], "por año ascendente");
         vigencias.Select(v => v.GetProperty("valor").GetInt64()).Should().Equal([180000L, 350000L]);
         vigencias.Select(v => v.GetProperty("pagada").GetBoolean()).Should().Equal([true, false]);
-        vigencias.Should().AllSatisfy(v => v.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["anio", "valor", "pagada", "tiene_liquidacion"]));
+        // HU #14959 — un payload guardado antes de procesos_fiscales y valor_por_confirmar se lee con [] y false.
+        vigencias.Should().AllSatisfy(v => v.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["anio", "valor", "pagada", "tiene_liquidacion", "procesos_fiscales", "valor_por_confirmar"]));
+        vigencias.Should().AllSatisfy(v =>
+        {
+            v.GetProperty("procesos_fiscales").ValueKind.Should().Be(JsonValueKind.Array);
+            v.GetProperty("procesos_fiscales").GetArrayLength().Should().Be(0);
+            v.GetProperty("valor_por_confirmar").GetBoolean().Should().BeFalse();
+        });
         Claves(detalle).Should().NotContain(c => Prohibida(c) || c.Contains("departamento", StringComparison.Ordinal));
         cuerpo.Should().NotContainAny([ImpuestoDePrueba.ProveedorFicticio, ImpuestoDePrueba.TransaccionFicticia, "INTEMPO", "departamento_codigo", "id_transaccion", "\"API\""]);
+    }
+
+    // HU #14959 — DetalleCeldaDto del impuesto: cada vigencia expone procesos_fiscales [{codigo, descripcion, estado, resolucion}]
+    // (siempre arreglo; texto recortado y un proceso todo vacío descartado) y valor_por_confirmar. Sin base de datos.
+    [Fact]
+    public void Impuesto_detalle_expone_procesos_fiscales_y_valor_por_confirmar()
+    {
+        const string Payload = """
+            {"tiene_deuda":true,"vigencias":[
+              {"anio":2025,"valor":0,"pagada":false,"valor_por_confirmar":true,"procesos_fiscales":[
+                {"codigo":"13","descripcion":" Ejecutoria de prueba ","resolucion":"RES-0001"},{"estado":"   "}]},
+              {"anio":2026,"valor":150000,"pagada":false,"procesos_fiscales":[],"valor_por_confirmar":false}],"departamento_codigo":"05"}
+            """;
+
+        var detalle = ResultadoImpuestoDetalle.Desde(JsonElement.Parse(Payload))!;
+        var json = JsonSerializer.SerializeToElement(detalle);
+
+        var vigencias = json.GetProperty("vigencias").EnumerateArray().ToList();
+        vigencias.Select(v => (v.GetProperty("anio").GetInt32(), v.GetProperty("valor_por_confirmar").GetBoolean())).Should().Equal((2025, true), (2026, false));
+        var proceso = vigencias[0].GetProperty("procesos_fiscales").EnumerateArray().Should().ContainSingle().Subject;
+        proceso.EnumerateObject().Select(p => p.Name).Should().Equal("codigo", "descripcion", "estado", "resolucion");
+        (proceso.GetProperty("codigo").GetString(), proceso.GetProperty("descripcion").GetString(), proceso.GetProperty("resolucion").GetString())
+            .Should().Be(("13", "Ejecutoria de prueba", "RES-0001"));
+        proceso.GetProperty("estado").ValueKind.Should().Be(JsonValueKind.Null);
+        vigencias[1].GetProperty("procesos_fiscales").GetArrayLength().Should().Be(0);
     }
 
     // HU #13864 AC3 (F09-C9) — celdas del impuesto en N/A: el detalle trae el motivo DEPARTAMENTO_NO_SOPORTADO o SERVICIO_PUBLICO,

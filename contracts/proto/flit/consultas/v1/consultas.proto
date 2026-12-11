@@ -316,6 +316,24 @@ message VigenciaImpuesto {
   optional string referencia_pago = 6;
   // AAAA-MM-DD (dueDate).
   optional string fecha_vencimiento = 7;
+  // Procesos fiscales o de cobro coactivo que el portal informa para la vigencia (fiscalProcesses, HU #14959). Vacío si no hay
+  // o el aviso es anterior al campo. La vigencia tiene proceso si la lista no está vacía; no se ramifica por el texto.
+  repeated ProcesoFiscalImpuesto procesos_fiscales = 8;
+  // El portal no dio el monto de la vigencia (totalToPay ausente o null): el saldo está «Por confirmar» y valor queda en 0 solo
+  // por compatibilidad. No se muestra como $ 0.
+  bool valor_por_confirmar = 9;
+}
+
+// Un proceso fiscal o de cobro coactivo de una vigencia, copiado del portal sin interpretarlo (HU #14959). El contrato de la
+// fuente garantiza que no trae nombre ni documento del deudor. Texto saneado: sin caracteres de control, espacios colapsados,
+// descripcion de hasta 300 caracteres y los demás de hasta 64; vacío = ausente. Un proceso sin ningún campo no viaja.
+message ProcesoFiscalImpuesto {
+  optional string codigo = 1;
+  optional string descripcion = 2;
+  // Estado del oficio según el portal (p. ej. EN PROCESO, CERRADO).
+  optional string estado = 3;
+  // Número de resolución del oficio (resolutionNumber).
+  optional string resolucion = 4;
 }
 
 // Un aviso de la fuente del impuesto. Nunca el valor enviado ni el del portal (datos personales) ni el texto del proveedor.

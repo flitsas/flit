@@ -162,6 +162,32 @@ public sealed class MapeosTests
         MapeoImpuesto.Error(StatusCode.DeadlineExceeded).Error!.TipoError.Should().Be("TIMEOUT");
     }
 
+    // HU #14959 — el mapeo copia los procesos fiscales de cada vigencia (texto recortado, vacío = null, todo vacío se descarta) y
+    // valor_por_confirmar; el payload snake_case los guarda en procesos_fiscales y valor_por_confirmar.
+    [Fact]
+    public void Impuesto_copia_procesos_fiscales_y_valor_por_confirmar_al_payload()
+    {
+        var respuesta = new ConsultarImpuestoVehicularResponse
+        {
+            Resultado = new ResultadoConsulta { Proveedor = "impuestos_prueba" },
+            TieneDeuda = true,
+        };
+        var conProceso = new VigenciaImpuesto { Anio = 2025, Valor = 0, ValorPorConfirmar = true };
+        conProceso.ProcesosFiscales.Add(new ProcesoFiscalImpuesto { Codigo = " 13 ", Descripcion = "Ejecutoria de prueba", Estado = "  ", Resolucion = "RES-0001" });
+        conProceso.ProcesosFiscales.Add(new ProcesoFiscalImpuesto { Estado = " " });
+        respuesta.Vigencias.Add(new VigenciaImpuesto { Anio = 2026, Valor = 100_000 });
+        respuesta.Vigencias.Add(conProceso);
+
+        var r = MapeoImpuesto.Mapear(respuesta, "05").Resultado!;
+
+        r.Vigencias.Select(v => (v.Anio, v.Valor, v.ValorPorConfirmar)).Should().Equal((2025, 0L, true), (2026, 100_000L, false));
+        r.Vigencias[0].ProcesosFiscales.Should().Equal(new ProcesoFiscalResultadoImpuesto("13", "Ejecutoria de prueba", null, "RES-0001"));
+        r.Vigencias[1].ProcesosFiscales.Should().NotBeNull().And.BeEmpty();
+        var payload = System.Text.Json.JsonSerializer.Serialize(r, Flit.Diagnostico.Api.Modulos.Consultas.EjecutorPorPersonas.Json);
+        payload.Should().Contain("\"procesos_fiscales\":[{\"codigo\":\"13\",\"descripcion\":\"Ejecutoria de prueba\",\"resolucion\":\"RES-0001\"}],\"valor_por_confirmar\":true")
+            .And.Contain("\"procesos_fiscales\":[],\"valor_por_confirmar\":false");
+    }
+
     /// <summary>Respuesta ENCONTRADO inventada (rango ficticio TST9## / 99999009##).</summary>
     internal static ConsultarVehiculoIntempoResponse RuntEncontrado()
     {

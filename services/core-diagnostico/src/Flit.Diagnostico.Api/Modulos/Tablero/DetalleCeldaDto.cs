@@ -476,7 +476,15 @@ public sealed record ResultadoImpuestoDetalle(
     }
 
     private static VigenciaImpuestoDetalle Vigencia(VigenciaImpuestoLeida v) =>
-        new(v.Anio, v.Valor, v.Pagada, Texto(v.ReferenciaPago), Texto(v.FechaVencimiento), !string.IsNullOrWhiteSpace(v.LiquidacionId));
+        new(v.Anio, v.Valor, v.Pagada, Texto(v.ReferenciaPago), Texto(v.FechaVencimiento), !string.IsNullOrWhiteSpace(v.LiquidacionId),
+            Procesos(v.ProcesosFiscales), v.ValorPorConfirmar);
+
+    /// <summary>HU #14959: procesos del payload con el texto recortado; ausentes (payload anterior) = []; uno sin ningún campo se descarta.</summary>
+    private static List<ProcesoFiscalImpuestoDetalle> Procesos(List<ProcesoFiscalLeido?>? procesos) =>
+        [.. (procesos ?? [])
+            .OfType<ProcesoFiscalLeido>()
+            .Select(p => new ProcesoFiscalImpuestoDetalle(Texto(p.Codigo), Texto(p.Descripcion), Texto(p.Estado), Texto(p.Resolucion)))
+            .Where(p => p is not { Codigo: null, Descripcion: null, Estado: null, Resolucion: null })];
 
     private static long? NoNegativo(long? valor) => valor is < 0 ? null : valor;
 
@@ -517,7 +525,15 @@ public sealed record ResultadoImpuestoDetalle(
         [property: JsonPropertyName("pagada")] bool Pagada,
         [property: JsonPropertyName("liquidacion_id")] string? LiquidacionId = null,
         [property: JsonPropertyName("referencia_pago")] string? ReferenciaPago = null,
-        [property: JsonPropertyName("fecha_vencimiento")] string? FechaVencimiento = null);
+        [property: JsonPropertyName("fecha_vencimiento")] string? FechaVencimiento = null,
+        [property: JsonPropertyName("procesos_fiscales")] List<ProcesoFiscalLeido?>? ProcesosFiscales = null,
+        [property: JsonPropertyName("valor_por_confirmar")] bool ValorPorConfirmar = false);
+
+    private sealed record ProcesoFiscalLeido(
+        [property: JsonPropertyName("codigo")] string? Codigo = null,
+        [property: JsonPropertyName("descripcion")] string? Descripcion = null,
+        [property: JsonPropertyName("estado")] string? Estado = null,
+        [property: JsonPropertyName("resolucion")] string? Resolucion = null);
 }
 
 /// <summary>Advertencia leída del payload o de la respuesta cifrada, sin texto de pantalla.</summary>
@@ -535,7 +551,11 @@ public sealed record UltimoPagoImpuestoDetalle(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Fecha);
 
-/// <summary>Una vigencia del impuesto: año, valor en pesos enteros, si está pagada y si hay liquidación descargable.</summary>
+/// <summary>
+/// Una vigencia del impuesto: año, valor en pesos enteros, si está pagada y si hay liquidación descargable. HU #14959:
+/// <c>procesos_fiscales</c> (siempre arreglo; la vigencia tiene proceso si no está vacío) y <c>valor_por_confirmar</c> (el portal no dio
+/// el monto: la pantalla y el PDF dicen «Por confirmar», nunca $ 0).
+/// </summary>
 public sealed record VigenciaImpuestoDetalle(
     [property: JsonPropertyName("anio")] int Anio,
     [property: JsonPropertyName("valor")] long Valor,
@@ -547,4 +567,19 @@ public sealed record VigenciaImpuestoDetalle(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? FechaVencimiento = null,
     [property: JsonPropertyName("tiene_liquidacion")]
-    bool TieneLiquidacion = false);
+    bool TieneLiquidacion = false,
+    IReadOnlyList<ProcesoFiscalImpuestoDetalle>? ProcesosFiscales = null,
+    [property: JsonPropertyName("valor_por_confirmar")]
+    bool ValorPorConfirmar = false)
+{
+    /// <summary>Procesos fiscales de la vigencia; nunca null.</summary>
+    [JsonPropertyName("procesos_fiscales")]
+    public IReadOnlyList<ProcesoFiscalImpuestoDetalle> ProcesosFiscales { get; init; } = ProcesosFiscales ?? [];
+}
+
+/// <summary>Un proceso fiscal o de cobro coactivo de una vigencia, tal como lo informa el portal (HU #14959). Los cuatro campos viajan, null si no vinieron.</summary>
+public sealed record ProcesoFiscalImpuestoDetalle(
+    [property: JsonPropertyName("codigo")] string? Codigo,
+    [property: JsonPropertyName("descripcion")] string? Descripcion,
+    [property: JsonPropertyName("estado")] string? Estado,
+    [property: JsonPropertyName("resolucion")] string? Resolucion);

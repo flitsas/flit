@@ -4,7 +4,11 @@ internal enum TipoAdvertenciaLeida { Validacion, Aviso }
 
 internal sealed record AdvertenciaLeida(TipoAdvertenciaLeida Tipo, string Campo, string Codigo, int? Anio);
 
-/// <summary>Una vigencia leída. <paramref name="Pagada"/> queda en falso: el detalle de la fuente es lo no pagado.</summary>
+/// <summary>
+/// Una vigencia leída. <paramref name="Pagada"/> queda en falso: el detalle de la fuente es lo no pagado.
+/// <paramref name="ValorPorConfirmar"/> es verdadero si la fuente no trajo <c>totalToPay</c> (ausente o null): <paramref name="Valor"/>
+/// queda en 0 solo por compatibilidad. <paramref name="ProcesosFiscales"/> nunca es null (vacío si no hay procesos).
+/// </summary>
 internal sealed record VigenciaLeida(
     int Anio,
     long Valor,
@@ -12,7 +16,12 @@ internal sealed record VigenciaLeida(
     string? LiquidacionId,
     long? Avaluo,
     string? ReferenciaPago,
-    string? FechaVencimiento);
+    string? FechaVencimiento,
+    IReadOnlyList<ProcesoFiscalLeido> ProcesosFiscales,
+    bool ValorPorConfirmar);
+
+/// <summary>Un proceso fiscal de la vigencia (<c>fiscalProcesses[]</c>), saneado. Al menos un campo no es null.</summary>
+internal sealed record ProcesoFiscalLeido(string? Codigo, string? Descripcion, string? Estado, string? Resolucion);
 
 /// <summary>
 /// Lo que el intérprete puede afirmar. No lleva textos del proveedor.
