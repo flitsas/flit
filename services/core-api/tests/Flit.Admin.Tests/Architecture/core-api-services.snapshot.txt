@@ -917,6 +917,7 @@ Flit.Tramites.Application.UseCases.ProcedureInstances.GetProviderImageHandler =>
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetRnmcHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetRnmcHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetTramitesQueryFieldsHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetTramitesQueryFieldsHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.GetWizardStateHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GetWizardStateHandler (Scoped)
+Flit.Tramites.Application.UseCases.ProcedureInstances.GuardarFurObservacionesHandler => Flit.Tramites.Application.UseCases.ProcedureInstances.GuardarFurObservacionesHandler (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.IConsolidadoMaestroPrecedenciaProvider => Flit.Infrastructure.OtClientProcedures.ConsolidadoMaestroPrecedenciaProvider (Scoped)
 Flit.Tramites.Application.UseCases.ProcedureInstances.IConsolidadoRegeneracionQueue => factory (Singleton)
 Flit.Tramites.Application.UseCases.ProcedureInstances.IDynamicProceduresPolicy => Flit.Infrastructure.OtRules.DynamicProceduresPolicy (Scoped)
