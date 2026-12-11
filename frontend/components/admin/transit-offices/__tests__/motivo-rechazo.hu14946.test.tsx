@@ -68,13 +68,14 @@ describe("HU #14946 — catálogo de columnas", () => {
 });
 
 describe("HU #14946 — celda de la bandeja", () => {
-  it("AC2 — rechazada con motivo: texto completo en varias líneas, sin truncar", () => {
+  it("AC2 — rechazada con motivo: texto completo en `title` y máximo 2 líneas", () => {
     pintar([fila("1", { status: "rechazado", motivoRechazo: MOTIVO })], ["radicado", "motivoRechazo"]);
     const celda = screen.getByTestId("ot-motivo-rechazo");
     expect(celda).toHaveTextContent(MOTIVO);
     expect(celda.className).toContain("whitespace-normal");
-    expect(celda.className).toContain("max-w-[360px]");
-    expect(celda.className).not.toContain("truncate");
+    expect(celda.parentElement?.className).toContain("max-w-[360px]");
+    expect(celda.className).toContain("line-clamp-2");
+    expect(celda).toHaveAttribute("title", MOTIVO);
   });
 
   it("AC3 — rechazada sin motivo: «Sin motivo registrado»", () => {
