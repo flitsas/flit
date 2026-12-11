@@ -187,7 +187,7 @@ describe("E9 — registrar e importar pagos", () => {
     fireEvent.change(within(dialogo).getByLabelText("Archivo de pagos"), { target: { files: [archivo] } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Revisar archivo" }));
     expect(await within(dialogo).findByText("8 filas válidas · 2 rechazadas")).toBeInTheDocument();
-    expect(within(dialogo).getAllByText("Placa inexistente")).toHaveLength(2);
+    expect(within(dialogo).getAllByText("La placa no es de tu compañía.")).toHaveLength(2);
     fireEvent.click(within(dialogo).getByRole("button", { name: "Confirmar 8 pagos válidos" }));
     await waitFor(() => expect(posts.map((p) => p.ruta)).toContain("/api/v1/impuestos/gerencial/pagos/importacion"));
     expect(await screen.findByText("8 pagos registrados.")).toBeInTheDocument();

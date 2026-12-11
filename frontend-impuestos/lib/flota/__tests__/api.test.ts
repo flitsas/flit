@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adaptarAlerta, adaptarAuditoria, adaptarCobertura, adaptarComposicion, adaptarDescuentos, adaptarEjecucion, adaptarKpis, adaptarPlaca, adaptarReproceso, listarEjecucionesHasta } from "@/lib/flota/api";
+import { MOTIVOS_FILA_PAGO, NOMBRES_KPI, adaptarAlerta, adaptarAuditoria, adaptarCobertura, adaptarComposicion, adaptarDescuentos, adaptarEjecucion, adaptarKpis, adaptarPlaca, adaptarReproceso, listarEjecucionesHasta } from "@/lib/flota/api";
 
 // Uso de ejemplo: adaptarPlaca(filaDelContrato) → PlacaFlota interna. Contrato: contracts/openapi/impuestos.v1.yaml 1.4.0
 // (PlacaFlota, Ejecucion, CoberturaContactos, KpisGerenciales, DescuentosGerenciales, ComposicionFlota,
@@ -152,5 +154,33 @@ describe("listarEjecucionesHasta — pageSize ≤ 100", () => {
     ]);
     expect(r.items.map((e) => e.id)).toEqual(["E1", "E2", "E3"]);
     expect(r.total).toBe(130);
+  });
+});
+
+/** x-flit-etiquetas del primer bloque tras `ancla` en el YAML del contrato (sin parser). */
+function etiquetasTras(ancla: string): Record<string, string> {
+  const yaml = readFileSync(path.resolve(__dirname, "../../../../contracts/openapi/impuestos.v1.yaml"), "utf8").replace(/\r\n/g, "\n");
+  const decl = yaml.indexOf(ancla);
+  expect(decl, ancla).toBeGreaterThanOrEqual(0);
+  const marca = yaml.indexOf("x-flit-etiquetas:\n", decl);
+  const sangria = marca - yaml.lastIndexOf("\n", marca) - 1;
+  const etiquetas: Record<string, string> = {};
+  for (const linea of yaml.slice(marca).split("\n").slice(1)) {
+    const m = /^( *)([A-Z_]+): (.*)$/.exec(linea);
+    if (!m || m[1].length <= sangria) break;
+    etiquetas[m[2]] = m[3].replace(/^"(.*)"$/, "$1");
+  }
+  return etiquetas;
+}
+
+describe("etiquetas de flota iguales a x-flit-etiquetas del contrato 1.4.0", () => {
+  it("KpiGerencial.codigo → NOMBRES_KPI", () => {
+    expect(NOMBRES_KPI).toEqual(etiquetasTras("\n    KpiGerencial:\n"));
+  });
+
+  it("motivo de fila rechazada de la importación de pagos → MOTIVOS_FILA_PAGO", () => {
+    const e = etiquetasTras("enum: [PLACA_INEXISTENTE, VIGENCIA_SIN_OBLIGACION");
+    expect(e.PLACA_INEXISTENTE).toBe("La placa no es de tu compañía.");
+    expect(MOTIVOS_FILA_PAGO).toEqual(e);
   });
 });

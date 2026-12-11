@@ -318,12 +318,20 @@ export const eliminarContacto = (c: string, empresa: string | null) => apiFetch<
 export const registrarPago = (obligacionId: string, entrada: PagoEntrada, empresa: string | null) =>
   apiFetch<unknown>(RUTAS_FLOTA.pagosObligacion(obligacionId), { method: "POST", body: entrada, empresa });
 
-const MOTIVOS_FILA_PAGO: Readonly<Record<string, string>> = {
-  PLACA_INEXISTENTE: "Placa inexistente",
-  VIGENCIA_SIN_OBLIGACION: "La placa no tiene esa vigencia",
-  FECHA_INVALIDA: "Fecha no válida",
-  MONTO_INVALIDO: "Monto no válido",
-  FILA_INCOMPLETA: "Fila incompleta",
+/** x-flit-literales.errores de POST /gerencial/obligaciones/{obligacionId}/pagos (404 y 422, contrato 1.4.0). */
+export const ERRORES_PAGOS: Readonly<Record<string, string>> = {
+  OBLIGACION_NO_ENCONTRADA: "La vigencia no existe en el libro.",
+  PAGO_MONTO_INVALIDO: "El monto del pago no es válido.",
+  PAGO_FECHA_INVALIDA: "La fecha del pago no es válida.",
+};
+
+/** x-flit-etiquetas del motivo de una fila rechazada en la importación de pagos (contrato 1.4.0). */
+export const MOTIVOS_FILA_PAGO: Readonly<Record<string, string>> = {
+  PLACA_INEXISTENTE: "La placa no es de tu compañía.",
+  VIGENCIA_SIN_OBLIGACION: "La placa no tiene esa vigencia en el libro.",
+  FECHA_INVALIDA: "La fecha no es válida.",
+  MONTO_INVALIDO: "El monto no es válido.",
+  FILA_INCOMPLETA: "Faltan datos en la fila.",
 };
 
 function adaptarAnalisisPagos(v: unknown): VistaPreviaPagos {
@@ -356,14 +364,15 @@ export const descargarPlantillaPagos = (empresa: string | null) => apiGetArchivo
 const qGerencial = (f: FiltrosGerencial, extra: Record<string, string | number | null | undefined> = {}) =>
   query({ anio: f.anio, departamento: f.departamento, energia: f.energia, ...extra });
 
+/** x-flit-etiquetas de KpiGerencial.codigo (contrato 1.4.0). */
 export const NOMBRES_KPI: Readonly<Record<string, string>> = {
   EJECUCION_PRESUPUESTAL: "Ejecución presupuestal",
-  DESVIACION: "Desviación frente al presupuesto",
+  DESVIACION: "Desviación liquidado vs pagado",
   DESCUENTO_INFORMADO: "Descuento informado por el portal",
   SOBRECOSTO_MORA: "Sobrecosto por mora",
-  COBERTURA_FLOTA: "Cobertura de la flota",
-  RIESGO_INMINENTE: "Riesgo inminente",
-  COSTO_PROMEDIO_VEHICULO: "Costo promedio por vehículo",
+  COBERTURA_FLOTA: "Cobertura de flota",
+  RIESGO_INMINENTE: "Recibos por vencer",
+  COSTO_PROMEDIO_VEHICULO: "Costo tributario promedio por vehículo",
 };
 
 export function adaptarKpis(v: unknown, anio: number): KpisGerencial {

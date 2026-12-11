@@ -241,8 +241,8 @@ function FormularioContacto({
       departamentos: entrada.aplicaTodos ? [] : entrada.departamentos,
     };
     if (!limpio.nombre) return setError("Escribe el nombre del contacto.");
-    if (!limpio.direccion && !limpio.correo && !limpio.telefono) return setError("Escribe al menos la dirección, el correo o el teléfono.");
-    if (!limpio.aplicaTodos && limpio.departamentos.length === 0) return setError("Elige al menos un departamento o «Todos los departamentos».");
+    if (!limpio.direccion && !limpio.correo && !limpio.telefono) return setError(ERRORES_CONFIGURACION.CONTACTO_SIN_DATOS);
+    if (!limpio.aplicaTodos && limpio.departamentos.length === 0) return setError(ERRORES_CONFIGURACION.CONTACTO_SIN_DEPARTAMENTOS);
     setError(null);
     setGuardando(true);
     try {
@@ -299,7 +299,8 @@ function FormularioContacto({
           <legend className={ETIQUETA_CLS}>Departamentos</legend>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {cobertura.departamentos.map((d) => {
-              const usadoPorOtro = d.contactoId && d.contactoId !== actual?.id ? d.contactoNombre : null;
+              // Solo un contacto propio de otro ocupa el departamento: el que cubre solo el General queda libre (D7).
+              const usadoPorOtro = d.contactoId && d.contactoId !== actual?.id && d.contactoId !== general?.id ? d.contactoNombre : null;
               const marcado = entrada.departamentos.includes(d.codigo);
               return (
                 <label key={d.codigo} className={OPCION_CLS}>

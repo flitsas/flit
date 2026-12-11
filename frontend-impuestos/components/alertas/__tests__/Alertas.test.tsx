@@ -83,3 +83,47 @@ describe("G6 — alertas accionables", () => {
     expect(screen.getByRole("link", { name: "2 alertas abiertas" })).toHaveAttribute("href", "/alertas");
   });
 });
+
+describe("G5/G6 — aviso «Recibos por vencer» en la campana (Notificacion 1.4.0: liquidacionId null + texto)", () => {
+  const AVISO_RECIBOS = { id: "n2", tipo: "RECIBOS_POR_VENCER", liquidacionId: null, texto: "12 placas con recibo por vencer · $14,2 M", creadaEn: "2026-12-10T10:00:00Z", leida: false };
+
+  function apiAvisos(items: unknown[]) {
+    const fetchMock = vi.fn<(u: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(async (u) => {
+      const url = new URL(String(u), "http://app");
+      if (url.pathname.endsWith("/alertas/contador")) return Response.json({ abiertas: 0 });
+      if (url.pathname.endsWith("/notificaciones")) return Response.json({ items });
+      return Response.json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  it("título «Recibos por vencer», el texto del aviso y «Ver alertas» hacia /alertas (sin «Ver lote»)", async () => {
+    apiAvisos([AVISO_RECIBOS]);
+    render(<CampanaAvisos verAlertas />);
+    fireEvent.click(await screen.findByRole("button", { name: /1 aviso sin leer/ }));
+    const panel = screen.getByRole("region", { name: "Avisos" });
+    expect(await screen.findByText("Recibos por vencer")).toBeInTheDocument();
+    expect(panel).toHaveTextContent("12 placas con recibo por vencer · $14,2 M");
+    expect(screen.queryByRole("link", { name: /^Ver lote/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^Ver alertas/ })).toHaveAttribute("href", "/alertas");
+  });
+
+  it("sin impuestos.alertas.ver: no hay enlace roto; «Marcar como leído» lo marca", async () => {
+    const fetchMock = apiAvisos([AVISO_RECIBOS]);
+    render(<CampanaAvisos />);
+    fireEvent.click(await screen.findByRole("button", { name: /1 aviso sin leer/ }));
+    expect(await screen.findByText("Recibos por vencer")).toBeInTheDocument();
+    expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.includes("null"))).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Marcar como leído/ }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => String(u).endsWith("/notificaciones/n2/leida") && i?.method === "POST")).toBe(true));
+  });
+
+  it("un aviso de lote con liquidacionId null no pinta «/liquidaciones/null»", async () => {
+    apiAvisos([{ id: "n3", tipo: "LOTE_TERMINADO", liquidacionId: null, texto: null, creadaEn: "2026-12-10T10:00:00Z", leida: false }]);
+    render(<CampanaAvisos />);
+    fireEvent.click(await screen.findByRole("button", { name: /1 aviso sin leer/ }));
+    expect(await screen.findByText("Lote terminado")).toBeInTheDocument();
+    expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.includes("null"))).toHaveLength(0);
+  });
+});

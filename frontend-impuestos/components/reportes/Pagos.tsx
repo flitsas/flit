@@ -6,17 +6,10 @@ import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
 import { AYUDA_CLS, CAMPO_CLS, CAMPO_FECHA_CLS, ERROR_CLS, ETIQUETA_CLS } from "@/components/comun/estilos";
 import { mensajeErrorFijo } from "@/lib/errores";
-import { analizarPagos, confirmarPagos, descargarPlantillaPagos, registrarPago } from "@/lib/flota/api";
+import { ERRORES_PAGOS, analizarPagos, confirmarPagos, descargarPlantillaPagos, registrarPago } from "@/lib/flota/api";
 import type { VistaPreviaPagos } from "@/lib/flota/tipos";
 import { guardarBlob } from "@/lib/guardar-blob";
 import { formatoCifra } from "@/lib/liquidaciones/formato";
-
-/** Literales de error de pagos (E8). */
-const ERRORES_PAGOS: Readonly<Record<string, string>> = {
-  OBLIGACION_NO_ENCONTRADA: "No encontramos esa vigencia para la placa en tu compañía.",
-  MONTO_INVALIDO: "El monto debe ser mayor o igual que cero.",
-  FECHA_INVALIDA: "La fecha de pago no es válida.",
-};
 
 /**
  * E9: «Registrar pago» de una obligación (D1: fuente MANUAL, rotulada «Registrado a mano»). Fecha y monto obligatorios;
@@ -51,7 +44,7 @@ export function DialogoRegistrarPago({
     ev.preventDefault();
     const n = Number(monto);
     if (!fecha) return setError("Escribe la fecha de pago.");
-    if (!monto.trim() || !Number.isFinite(n) || n < 0) return setError(ERRORES_PAGOS.MONTO_INVALIDO);
+    if (!monto.trim() || !Number.isFinite(n) || n < 0) return setError(ERRORES_PAGOS.PAGO_MONTO_INVALIDO);
     setError(null);
     setGuardando(true);
     try {
