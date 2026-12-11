@@ -497,6 +497,11 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnName("actualizado_en")
                         .HasComment("Último cambio de la celda (timestamptz).");
 
+                    b.Property<string>("ContactoImpuesto")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("contacto_impuesto")
+                        .HasComment("@pii:low Solo IMPUESTO_DEPARTAMENTAL (HU #14959 D5): estado de la configuración de contacto de la compañía y origen (RUNT, CONFIGURACION o NINGUNO) de dirección, correo y teléfono, con el nombre del contacto aplicado. Nunca los datos de contacto.");
+
                     b.Property<DateTimeOffset?>("DatoObtenidoEn")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("dato_obtenido_en")
