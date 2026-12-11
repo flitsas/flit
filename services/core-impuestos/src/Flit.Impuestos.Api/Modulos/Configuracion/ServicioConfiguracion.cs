@@ -135,7 +135,7 @@ public sealed class ServicioConfiguracion(AlmacenCredenciales almacen, Sincroniz
         return lista.Count > MaxCorreos ? throw ErroresConfiguracion.CorreoInvalidoEn(CampoCorreos) : [.. lista];
     }
 
-    private static bool EsCorreo(string correo) =>
+    internal static bool EsCorreo(string correo) =>
         correo.Length is > 0 and <= LargoMaximoCorreo
         && MailAddress.TryCreate(correo, out var direccion)
         && string.Equals(direccion.Address, correo, StringComparison.Ordinal)
