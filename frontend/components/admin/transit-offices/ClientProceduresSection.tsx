@@ -490,6 +490,13 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   const [fieldsKey, setFieldsKey] = useState(0);
   const [draftCondiciones, setDraftCondiciones] = useState<QueryCondition[]>([]);
   const [appliedCondiciones, setAppliedCondiciones] = useState<QueryCondition[]>([]);
+  /** HU #14969 — aviso de que se quitó un filtro de Empresa fuera del alcance (role="status"). */
+  const [avisoEmpresaQuitada, setAvisoEmpresaQuitada] = useState(false);
+  const [fieldsCargados, setFieldsCargados] = useState(false);
+  const appliedRef = useRef<QueryCondition[]>([]);
+  useEffect(() => {
+    appliedRef.current = appliedCondiciones;
+  }, [appliedCondiciones]);
 
   const [search, setSearch] = useState("");
   const [busquedaAplicada, setBusquedaAplicada] = useState("");
@@ -725,6 +732,33 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     return () => c.abort();
   }, [transitOfficeId, fieldsKey]);
 
+  // HU #14969 — el catálogo de campos llega ya acotado al alcance del usuario (A3). Si un filtro de
+  // Empresa aplicado (hoy solo llega por el enlace `?empresa=`) no está entre las opciones, se quita
+  // del aplicado y del borrador, la tabla se recarga y se avisa SIN nombrar al cliente. Fail-closed:
+  // si el catálogo no cargó (`fieldsCargados` false) no se valida nada y queda el «Reintentar» del
+  // panel; el servidor sigue acotando la bandeja al alcance de todos modos.
+  useEffect(() => {
+    if (!fieldsCargados) return;
+    const fuera = (c: QueryCondition) => {
+      if (c.fieldId !== "empresa") return false;
+      const permitidas = new Set(
+        queryFields.find((f) => f.id === "empresa")?.options.map((o) => o.value) ?? [],
+      );
+      return c.values.some((v) => !permitidas.has(v));
+    };
+    if (!appliedRef.current.some(fuera)) return;
+    setAppliedCondiciones((prev) => prev.filter((c) => !fuera(c)));
+    setDraftCondiciones((prev) => prev.filter((c) => !fuera(c)));
+    setPage(1);
+    setAvisoEmpresaQuitada(true);
+  }, [queryFields, fieldsCargados]);
+
+  useEffect(() => {
+    if (!avisoEmpresaQuitada) return;
+    const id = setTimeout(() => setAvisoEmpresaQuitada(false), 6000);
+    return () => clearTimeout(id);
+  }, [avisoEmpresaQuitada]);
+
   // Deep-link desde el drill-down de reportes OT (?placa=/?vin=/?status=): abrir la lista de un
   // bloque del panel debe aterrizar ya filtrado en el trámite, no en la bandeja completa. Se lee
   // window.location directo (en vez de useSearchParams) para no requerir un boundary de router en
@@ -735,7 +769,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     const placaParam = params.get("placa")?.trim();
     const vinParam = params.get("vin")?.trim();
     const statusParam = params.get("status")?.trim();
-    if (!placaParam && !vinParam && !statusParam) return;
+    const empresaParam = params.get("empresa")?.trim();
+    if (!placaParam && !vinParam && !statusParam && !empresaParam) return;
     /* eslint-disable react-hooks/set-state-in-effect -- siembra desde la URL al montar: no hay otro momento para leerla */
     // La placa y el VIN entran como CONDICIONES aplicadas, no como campos sueltos: desde la
     // HU #12218 ese es el único camino de filtrado, y así el enlace profundo deja además su chip
@@ -744,6 +779,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     if (placaParam)
       sembradas.push({ fieldId: "placa", operator: "es_alguno", values: [placaParam] });
     if (vinParam) sembradas.push({ fieldId: "vin", operator: "es_alguno", values: [vinParam] });
+    // HU #14969 — se valida contra el alcance cuando llega el catálogo de campos.
+    if (empresaParam)
+      sembradas.push({ fieldId: "empresa", operator: "es_alguno", values: [empresaParam] });
     if (sembradas.length > 0) {
       setDraftCondiciones(sembradas);
       setAppliedCondiciones(sembradas);
@@ -1663,6 +1701,26 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
 
   return (
     <div className="space-y-4">
+      {avisoEmpresaQuitada ? (
+        <div
+          role="status"
+          data-testid="ot-aviso-empresa-quitada"
+          className="flex items-start justify-between gap-3 rounded-xl px-4 py-3 text-xs"
+          style={{ background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)", border: "1px solid var(--badge-warning-border)" }}
+        >
+          <span className="min-w-0 break-words">
+            Se quitó el filtro de empresa: ese cliente ya no está en tu alcance.
+          </span>
+          <button
+            type="button"
+            onClick={() => setAvisoEmpresaQuitada(false)}
+            aria-label="Cerrar aviso"
+            className="shrink-0 rounded font-semibold underline focus-visible:outline-2"
+          >
+            Cerrar
+          </button>
+        </div>
+      ) : null}
       {isReadOnly && (
         <div className="flex items-center gap-2">
           <span {...etiquetaKit("danger")}>
