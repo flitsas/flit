@@ -26,6 +26,11 @@ export const PERMISOS = {
   contratoEditar: "impuestos.configuracion.contrato.editar",
   backofficeVer: "impuestos.backoffice.ver",
   credencialesCargar: "impuestos.credenciales.cargar",
+  // 1.4.0 (flota, plan 11b y C.x): módulo gerencial y alertas, solo admin_impuestos y el Super Admin.
+  gerencialVer: "impuestos.gerencial.ver",
+  presupuestoEditar: "impuestos.gerencial.presupuesto.editar",
+  pagosRegistrar: "impuestos.gerencial.pagos.registrar",
+  alertasVer: "impuestos.alertas.ver",
 } as const;
 
 export type Permiso = (typeof PERMISOS)[keyof typeof PERMISOS];

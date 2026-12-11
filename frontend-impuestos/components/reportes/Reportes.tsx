@@ -12,7 +12,7 @@ import { TARJETA_CLS } from "@/components/comun/estilos";
 import { useSesion } from "@/components/ImpuestosShell";
 import { ApiError } from "@/lib/api";
 import { useEmpresaBackoffice } from "@/lib/backoffice/api";
-import { useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
+import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { esRechazoDeEmpresa, mensajeErrorFijo } from "@/lib/errores";
 import { formatoEntero } from "@/lib/estadisticas/formato";
 import { hoyColombia, leerRango, mensajeRangoInvalido } from "@/lib/estadisticas/periodo";
@@ -27,14 +27,18 @@ import {
   type FiltrosReporte as Filtros,
   type PaginaReporte,
 } from "@/lib/reportes/api";
-import { REPORTES, reporteDe, type TipoReporte } from "@/lib/reportes/catalogo";
+import { GRUPOS_REPORTES, TEXTO_TOPE_PDF_FLOTA, reporteDe, reportesDelGrupo, type GrupoReportes, type TipoReporte } from "@/lib/reportes/catalogo";
 import { useDescarga } from "@/lib/reportes/useDescarga";
 import { PERMISOS, tienePermiso, type SesionImpuestos } from "@/lib/sesion";
 import { BotonesExportar } from "./BotonesExportar";
+import { DialogoImportarPagos, DialogoRegistrarPago } from "./Pagos";
 import { FiltrosReporte } from "./FiltrosReporte";
 import { TablaReporte } from "./TablaReporte";
 
 const PARAM_REPORTE = "reporte";
+const PARAM_GRUPO = "grupo";
+/** Pestaña de grupo: los dos grupos de reportes y, con impuestos.gerencial.ver, «Gerencial» (D13, en /reportes/gerencial). */
+type IdGrupo = GrupoReportes | "gerencial";
 const AVISO_PII =
   "Este reporte contiene datos personales (documentos y nombres) protegidos por la Ley 1581 de 2012. Úsalos solo para la finalidad autorizada. Cada descarga queda registrada con tu usuario.";
 const AVISO_REGISTRO = "Cada descarga queda registrada con tu usuario.";
@@ -76,7 +80,9 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
   const avisoId = useId();
   const filtrosRef = useRef<HTMLDivElement>(null);
 
-  const reporteUrl = params?.get(PARAM_REPORTE) ?? null;
+  // E13: ?grupo=flota sin ?reporte= abre el primer reporte de flota.
+  const grupoUrl = params?.get(PARAM_GRUPO) === "flota" ? "flota" : null;
+  const reporteUrl = params?.get(PARAM_REPORTE) ?? (grupoUrl ? reportesDelGrupo(grupoUrl)[0].tipo : null);
   const [tipoDeUrl, setTipoDeUrl] = useState(reporteUrl);
   const [tipo, setTipo] = useState<TipoReporte>(reporteDe(reporteUrl).tipo);
   // ?reporte= cambió desde fuera (atrás/adelante, enlace del dashboard): la pestaña lo sigue.
@@ -85,6 +91,11 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
     setTipo(reporteDe(reporteUrl).tipo);
   }
   const reporte = reporteDe(tipo);
+  const puedeGerencial = tienePermiso(sesion, PERMISOS.gerencialVer);
+  const puedePagos = tienePermiso(sesion, PERMISOS.pagosRegistrar) && tipo === "flota-pagos";
+  const [pago, setPago] = useState<{ placa: string; vigencia: number } | null>(null);
+  const [importando, setImportando] = useState(false);
+  const [avisoPagos, setAvisoPagos] = useState<string | null>(null);
 
   const [filtros, setFiltros] = useState<Filtros>(() => filtrosVacios(leerRango(params ?? new URLSearchParams(), hoy)));
   const [page, setPage] = useState(1);
@@ -133,10 +144,20 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
     if (siguiente === tipo) return;
     setTipo(siguiente);
     setPage(1);
+    setAvisoPagos(null);
     const q = new URLSearchParams(params?.toString() ?? "");
     q.set(PARAM_REPORTE, siguiente);
+    if (reporteDe(siguiente).grupo === "flota") q.set(PARAM_GRUPO, "flota");
+    else q.delete(PARAM_GRUPO);
     q.delete("page");
     router.replace(`${pathname}?${q.toString()}`, { scroll: false });
+  }
+  function elegirGrupo(siguiente: IdGrupo) {
+    if (siguiente === "gerencial") {
+      router.push(hrefConEmpresa("/reportes/gerencial", empresa));
+      return;
+    }
+    if (siguiente !== reporte.grupo) elegirReporte(reportesDelGrupo(siguiente)[0].tipo);
   }
 
   const datos = carga.tipo === "listo" ? carga.datos : null;
@@ -185,7 +206,25 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
         ]}
       />
     );
-  else if (datos) cuerpo = <TablaReporte reporte={reporte} pagina={datos} vistaGlobal={vistaGlobal} onPagina={setPage} />;
+  else if (datos)
+    cuerpo = (
+      <TablaReporte
+        reporte={reporte}
+        pagina={datos}
+        vistaGlobal={vistaGlobal}
+        onPagina={setPage}
+        accionFila={
+          puedePagos
+            ? (fila) =>
+                typeof fila.placa === "string" && typeof fila.vigencia === "number" ? (
+                  <Button variant="secondary" size="sm" aria-label={`Registrar pago ${fila.placa} ${fila.vigencia}`} onClick={() => setPago({ placa: fila.placa as string, vigencia: fila.vigencia as number })}>
+                    Registrar pago
+                  </Button>
+                ) : null
+            : undefined
+        }
+      />
+    );
 
   const panel = (
     <div className="flex flex-col gap-4">
@@ -209,8 +248,15 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
         <p aria-live="polite" className="m-0 text-sm font-semibold text-flit-primary">
           {total === null ? "—" : formatoEntero(total)} {total === 1 ? "registro" : "registros"}
         </p>
+        {puedePagos ? (
+          <Button variant="secondary" size="sm" onClick={() => setImportando(true)}>
+            Importar pagos
+          </Button>
+        ) : null}
         {puedeExportar ? (
           <BotonesExportar
+            topes={reporte.topes}
+            textoTope={reporte.grupo === "flota" ? { pdf: TEXTO_TOPE_PDF_FLOTA } : undefined}
             total={total}
             cargando={carga.tipo === "cargando"}
             avisoId={avisoId}
@@ -220,7 +266,40 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
           />
         ) : null}
       </div>
+      <div role="status" aria-live="polite" aria-atomic="true">
+        {avisoPagos ? (
+          <InlineAlert tone="success" vivo={false}>
+            {avisoPagos}
+          </InlineAlert>
+        ) : null}
+      </div>
       {cuerpo}
+      {pago ? (
+        <DialogoRegistrarPago
+          abierto
+          placa={pago.placa}
+          vigencia={pago.vigencia}
+          empresa={empresa}
+          onCerrar={() => setPago(null)}
+          onGuardado={() => {
+            setPago(null);
+            setAvisoPagos("Pago registrado.");
+            setIntento((n) => n + 1);
+          }}
+        />
+      ) : null}
+      {importando ? (
+        <DialogoImportarPagos
+          abierto
+          empresa={empresa}
+          onCerrar={() => setImportando(false)}
+          onImportado={(n) => {
+            setImportando(false);
+            setAvisoPagos(`${formatoEntero(n)} pagos registrados.`);
+            setIntento((x) => x + 1);
+          }}
+        />
+      ) : null}
     </div>
   );
 
@@ -229,11 +308,26 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
   return (
     <>
       <CabeceraModulo titulo="Reportes" icono="reportes" descripcion={descripcion} />
-      <Pestanas
-        ariaLabel="Reportes"
-        active={tipo}
-        onChange={elegirReporte}
-        tabs={REPORTES.map((r) => ({ id: r.tipo, label: r.nombre, content: r.tipo === tipo ? panel : null }))}
+      <Pestanas<IdGrupo>
+        ariaLabel="Grupos de reportes"
+        active={reporte.grupo}
+        onChange={elegirGrupo}
+        tabs={[
+          ...GRUPOS_REPORTES.map((g) => ({
+            id: g.id,
+            label: g.nombre,
+            content:
+              g.id === reporte.grupo ? (
+                <Pestanas
+                  ariaLabel={`Reportes de ${g.nombre.toLowerCase()}`}
+                  active={tipo}
+                  onChange={elegirReporte}
+                  tabs={reportesDelGrupo(g.id).map((r) => ({ id: r.tipo, label: r.nombre, content: r.tipo === tipo ? panel : null }))}
+                />
+              ) : null,
+          })),
+          ...(puedeGerencial ? [{ id: "gerencial" as const, label: "Gerencial", content: null }] : []),
+        ]}
       />
     </>
   );
