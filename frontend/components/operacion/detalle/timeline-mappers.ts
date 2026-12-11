@@ -10,6 +10,7 @@ import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization'
 import { estadoChipStyle, estadoLabel } from '@/lib/tramites/estados';
 import { documentLabel } from '@/lib/tramites/document-labels';
 import { formatFechaHora } from '@/lib/format/date';
+import { suiteRoleLabel } from '@flit/shell/account';
 import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
 import { etiquetaMotivoRechazoManual } from '@/lib/identidad/motivos-rechazo-manual';
 import type { TimelineTrackNode } from './TimelineTrackPanel';
@@ -319,6 +320,14 @@ export function textoDocumentoCargadoAdmin(e: ProcedureInstanceEvent): string {
   return partes.join(' · ');
 }
 
+/** HU #14950 — detalle del evento: estado en ese momento y el texto guardado (o que se limpió). */
+export function textoObservacionFurActualizada(e: ProcedureInstanceEvent): string {
+  const partes: string[] = [];
+  if (e.estadoAlMomento) partes.push(`Estado del trámite: ${estadoLabel(e.estadoAlMomento)}`);
+  partes.push(`Observación: ${e.observacion?.trim() || 'Se dejó vacía'}`);
+  return partes.join(' · ');
+}
+
 function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackNode {
   if (e.tipo === 'reasignar_gestor_admin') {
     return {
@@ -391,6 +400,22 @@ function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackN
     };
   }
 
+  if (e.tipo === 'observacion_fur_actualizada') {
+    // HU #14950 — evento de control (no cambia el estado): el trámite sigue en Entregado.
+    return {
+      label: 'Observación del FUR actualizada',
+      color: BLUE,
+      info: {
+        gestor: e.createdByName || '—',
+        correo: e.createdByEmail || '—',
+        empresa: e.createdByCompania || '—',
+        rol: e.createdByName ? `Actualizada por ${e.createdByName}` : 'Actualizada por un usuario',
+        fecha: formatFechaHora(e.createdAt),
+        extra: textoObservacionFurActualizada(e),
+      },
+    };
+  }
+
   if (e.tipo === 'identidad_manual_rechazada') {
     // Bug #14634 — deja ver el motivo de ESTE rechazo puntual aunque la validación ya se haya repetido o
     // aprobado después (a diferencia del nodo de `mapIdentidadToTimelineNodes`, que solo muestra el
@@ -407,6 +432,44 @@ function mapSingleEventToTimelineNode(e: ProcedureInstanceEvent): TimelineTrackN
         rol: e.createdByName ? `Revisado por ${e.createdByName}` : 'Revisado por un administrador',
         fecha: formatFechaHora(e.createdAt),
         extra: e.rejectionReasonLabel?.trim() || 'Sin motivo adicional registrado',
+      },
+    };
+  }
+
+  if (e.tipo === 'identidad_solicitada') {
+    // Épica #14777 — misma lectura que el tracking del dashboard.
+    const parteSol = e.partyRole ? PARTY_LABEL[e.partyRole] ?? e.partyRole : null;
+    // Cada dato en su campo: Gestor = quien la pidió, Rol = su rol legible (no el código del JWT).
+    const rolSol = e.requestedByRole?.trim() ? suiteRoleLabel([e.requestedByRole.trim()]) : null;
+    return {
+      label: `Validación de identidad solicitada${parteSol ? ` · ${parteSol}` : ''}`,
+      color: BLUE,
+      info: {
+        gestor: e.createdByName?.trim() || '—',
+        correo: '—',
+        empresa: e.requestedByCompany?.trim() || e.createdByCompania || '—',
+        rol: rolSol || '—',
+        fecha: formatFechaHora(e.createdAt),
+        extra: 'Envió la validación de identidad',
+      },
+    };
+  }
+
+  if (e.tipo === 'identidad_ayuda_solicitada') {
+    const parteAyuda = e.partyRole ? PARTY_LABEL[e.partyRole] ?? e.partyRole : null;
+    return {
+      label: `El cliente solicitó ayuda${parteAyuda ? ` · ${parteAyuda}` : ''}`,
+      color: WARN,
+      // Lo pide el cliente desde la página pública (sin usuario FLIT). Rol = la parte; el caso va con la novedad.
+      info: {
+        gestor: 'Cliente',
+        correo: '—',
+        empresa: '—',
+        rol: parteAyuda || '—',
+        fecha: formatFechaHora(e.createdAt),
+        extra: `${e.helpNovedad?.trim() || 'Sin detalle registrado'} · ${
+          e.helpTicketId?.trim() ? `Caso #${e.helpTicketId.trim()}` : 'Caso en radicación'
+        }`,
       },
     };
   }

@@ -196,6 +196,16 @@ public static class InfrastructureExtensions
         services.AddScoped<MandatarioIdentidadAvisos.IMandatarioIdentidadAvisoStore, MandatarioIdentidadAvisos.MandatarioIdentidadAvisoStore>();
         services.AddScoped<MandatarioIdentidadAvisos.MandatarioIdentidadAvisosRunner>();
         services.AddHostedService<MandatarioIdentidadAvisos.MandatarioIdentidadAvisosProcessor>();
+        // Épica #14777 — solicitud de ayuda del cliente en la captura manual de identidad: registro (petición pública) y despacho en
+        // segundo plano (correo a soporte + ticket en el proyecto de soporte; reutiliza el PAT y la organización de DR. FLIT).
+        services.Configure<IdentityHelp.IdentityHelpOptions>(configuration.GetSection(IdentityHelp.IdentityHelpOptions.SectionName));
+        // Épica #14777 — remitente configurable de los 3 correos FLIT de identidad (vacío = remitente del canal; sin valor por defecto, H-2).
+        services.Configure<Notifications.Identity.IdentitySenderOptions>(
+            configuration.GetSection(Notifications.Identity.IdentitySenderOptions.SectionName));
+        services.AddScoped<Flit.Tramites.Domain.Repositories.IIdentityHelpRequestStore, IdentityHelp.IdentityHelpRequestStore>();
+        services.AddScoped<IdentityHelp.IIdentityHelpDispatchStore, IdentityHelp.IdentityHelpDispatchStore>();
+        services.AddScoped<IdentityHelp.IdentityHelpDispatcher>();
+        services.AddHostedService<IdentityHelp.IdentityHelpDispatchProcessor>();
         // HU #12310 — lecturas del Historial (cross-tenant, pantalla de plataforma).
         services.AddScoped<Flit.Tramites.Application.UseCases.RuntConfirmation.IRuntConfirmationHistoryReader,
             RuntConfirmation.RuntConfirmationHistoryReader>();

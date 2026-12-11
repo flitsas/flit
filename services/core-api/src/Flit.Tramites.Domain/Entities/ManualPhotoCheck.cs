@@ -19,8 +19,14 @@ public static class ManualPhotoCheckReasons
     public const string SinSoporte = "sin_soporte";
     public const string SinResultado = "sin_resultado";
 
+    /// <summary>Épica #14777 — solo de la prueba de vida: no se detectó el giro de cabeza pedido.</summary>
+    public const string GiroNoDetectado = "giro_no_detectado";
+
     public static readonly IReadOnlyList<string> Todos =
         [SinRostro, VariosRostros, SinDocumento, LadoIncorrecto, SinSoporte, SinResultado];
+
+    /// <summary>Épica #14777 — lista cerrada de la prueba de vida (el CHECK de <c>life_check_reason</c> es esta misma).</summary>
+    public static readonly IReadOnlyList<string> Vida = [GiroNoDetectado, SinSoporte, SinResultado];
 
     public static bool IsValid(string? value) => value is not null && Todos.Contains(value);
 }
@@ -46,30 +52,44 @@ public sealed record ManualPhotoCheck
     /// <summary>Foto sin resultado utilizable (campo ausente, JSON inválido, valor desconocido).</summary>
     public static ManualPhotoCheck Unknown { get; } = NotVerified(ManualPhotoCheckReasons.SinResultado);
 
-    public static ManualPhotoCheck NotVerified(string reason)
+    public static ManualPhotoCheck NotVerified(string reason) => NotVerified(reason, ManualPhotoCheckReasons.Todos);
+
+    /// <summary>No verificada con un motivo de la lista cerrada <paramref name="allowed"/> (p. ej. la de la prueba de vida).</summary>
+    public static ManualPhotoCheck NotVerified(string reason, IReadOnlyList<string> allowed)
     {
-        if (!ManualPhotoCheckReasons.IsValid(reason))
+        if (reason is null || !allowed.Contains(reason))
             throw new ArgumentException("El motivo no está en la lista cerrada.", nameof(reason));
         return new ManualPhotoCheck(ManualPhotoCheckStates.NoVerificada, reason);
     }
 
     /// <summary>Reconstruye desde columnas; cualquier combinación fuera de la lista cerrada se lee como «sin resultado».</summary>
-    public static ManualPhotoCheck? FromColumns(string? state, string? reason)
+    public static ManualPhotoCheck? FromColumns(string? state, string? reason) =>
+        FromColumns(state, reason, ManualPhotoCheckReasons.Todos);
+
+    /// <summary>Igual que la sobrecarga sin lista, con una lista cerrada de motivos propia.</summary>
+    public static ManualPhotoCheck? FromColumns(string? state, string? reason, IReadOnlyList<string> allowed)
     {
         if (state is null)
             return null;
         if (state == ManualPhotoCheckStates.Verificada)
             return Verified;
-        return state == ManualPhotoCheckStates.NoVerificada && ManualPhotoCheckReasons.IsValid(reason)
-            ? NotVerified(reason!)
+        return state == ManualPhotoCheckStates.NoVerificada && reason is not null && allowed.Contains(reason)
+            ? NotVerified(reason, allowed)
             : Unknown;
     }
 }
 
-/// <summary>HU #14310 — resultado de las tres fotos de una captura.</summary>
-public sealed record ManualPhotoChecks(ManualPhotoCheck Face, ManualPhotoCheck IdFront, ManualPhotoCheck IdBack)
+/// <summary>
+/// HU #14310 — resultado de las tres fotos de una captura; Épica #14777 — más la prueba de vida (<see cref="Life"/>, por defecto
+/// «no verificada / sin resultado»).
+/// </summary>
+public sealed record ManualPhotoChecks(
+    ManualPhotoCheck Face, ManualPhotoCheck IdFront, ManualPhotoCheck IdBack, ManualPhotoCheck Life = null!)
 {
-    /// <summary>Envío sin el campo: las tres quedan «no verificada / sin resultado».</summary>
+    /// <summary>Resultado de la prueba de vida; sin dato es «no verificada / sin resultado» (así la igualdad es estable).</summary>
+    public ManualPhotoCheck Life { get; init; } = Life ?? ManualPhotoCheck.Unknown;
+
+    /// <summary>Envío sin el campo: todas quedan «no verificada / sin resultado».</summary>
     public static ManualPhotoChecks AllUnknown { get; } =
         new(ManualPhotoCheck.Unknown, ManualPhotoCheck.Unknown, ManualPhotoCheck.Unknown);
 }

@@ -15,6 +15,10 @@ vi.mock('@/lib/api/tramites-client', () => ({
   DEV_USER_ID: 'user-dev',
 }));
 
+// HU #14952 — las capturas del certificado tienen su propio test (CapturasIdentidadSuperAdmin.test.tsx).
+vi.mock('@/components/atom/modules/CapturasIdentidadSuperAdmin', () => ({
+  CapturasIdentidadSuperAdmin: ({ validationId }: { validationId: string }) => <p>capturas-de-{validationId}</p>,
+}));
 import { TramiteDetalleIdentidad } from '@/components/operacion/detalle/TramiteDetalleIdentidad';
 
 const ITEM_TRASPASO: InstanceSummary = {
@@ -231,5 +235,21 @@ describe('TramiteDetalleIdentidad', () => {
     expect(
       within(fila).queryByRole('button', { name: /Descargar certificado/i }),
     ).not.toBeInTheDocument();
+  });
+
+  // HU #14952 — solo una validación aprobada trae certificado con capturas: en las demás el bloque no se pinta.
+  it('capturas: se muestran en la parte aprobada y no en la que quedó en error de envío', async () => {
+    mocks.listBiometricExpediente.mockResolvedValue({
+      validations: [
+        validation({ id: 'val-vendedor', partyRole: 'vendedor', status: 'aprobado' }),
+        validation({ id: 'val-comprador', partyRole: 'comprador', status: 'error_envio', validatedAt: null }),
+      ],
+      firmaBaulPartes: [],
+    });
+
+    render(<TramiteDetalleIdentidad instanceId="inst-1" item={ITEM_TRASPASO} />);
+
+    expect(await screen.findByText('capturas-de-val-vendedor')).toBeInTheDocument();
+    expect(screen.queryByText('capturas-de-val-comprador')).not.toBeInTheDocument();
   });
 });

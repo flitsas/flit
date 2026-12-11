@@ -198,6 +198,13 @@ public sealed record OtClientProcedure
     public string? RevocationDecisionReason { get; init; }
 
     /// <summary>
+    /// HU #14945 — motivo del rechazo: <c>Reason</c> de la última fila del historial con
+    /// <c>to_status = 'rechazado'</c>. Solo con el estado actual <c>rechazado</c>; <c>null</c> si no
+    /// está rechazado o si el rechazo se registró sin motivo (no se inventa texto).
+    /// </summary>
+    public string? MotivoRechazo { get; init; }
+
+    /// <summary>
     /// HU #12791 (Épica #12760) — vigencia + sello del consolidado del wizard (adjunto <c>consolidado</c>).
     /// Lo proyectan la bandeja (listado) y el detalle en la MISMA consulta de la fila; <c>null</c> en las
     /// respuestas de las acciones (aprobar/rechazar/revocar), que no lo recalculan.
