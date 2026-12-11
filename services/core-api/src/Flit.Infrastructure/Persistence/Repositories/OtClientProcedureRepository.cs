@@ -54,7 +54,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     /// operaciones de la instancia son SECUENCIALES (nunca se invocan dos en paralelo con <c>Task.WhenAll</c>: tampoco
     /// lo permitiría el <c>DbContext</c>) y cada una lo vuelve a fijar en <c>ExecuteOtScopedAsync</c> antes de leer.</para>
     /// </summary>
-    private IReadOnlyList<Guid>? _clientRestriction;
+    private Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction? _clientRestriction;
 
     public OtClientProcedureRepository(
         FlitDbContext context,
@@ -398,14 +398,17 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     {
                         // Todos los 'entregado' dirigidos a este organismo, con o sin grant vigente:
                         // los "sin grant" son precisamente los que la bandeja no muestra (R09).
-                        var allowedForHealth = _clientRestriction?.ToList();
+                        // A3 (HU #14964): migrar el resto del repositorio con el mismo patrón; aquí Apply cubre Specific y ExceptReserved.
                         var delivered = _context.ProcedureInstances
                             .Include(x => x.ProcedureType)
                             .AsNoTracking()
                             .Where(p => p.DeletedAt == null
                                 && p.Status == TramiteEstado.Entregado
-                                && p.TransitOfficeId == transitOfficeId
-                                && (allowedForHealth == null || allowedForHealth.Contains(p.TenantId)));
+                                && p.TransitOfficeId == transitOfficeId);
+                        if (_clientRestriction is { } healthRestriction)
+                        {
+                            delivered = healthRestriction.Apply(delivered, p => p.TenantId);
+                        }
 
                         var deliveredTotal = await delivered
                             .CountAsync(cancellationToken).ConfigureAwait(false);
@@ -2145,8 +2148,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         // Alcance por usuario: un trámite de una compañía no asignada es inexistente para quien pregunta (404).
         if (_clientRestriction is { } restriction)
         {
-            var allowed = restriction.ToList();
-            query = query.Where(p => allowed.Contains(p.TenantId));
+            query = restriction.Apply(query, p => p.TenantId);
         }
 
         return query;
@@ -2184,7 +2186,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     {
         var granted = await ListGrantedClientTenantIdsCoreAsync(transitOfficeId, cancellationToken)
             .ConfigureAwait(false);
-        return _clientRestriction is { } restriction ? [.. granted.Intersect(restriction)] : granted;
+        return _clientRestriction is { } restriction ? [.. restriction.Apply(granted)] : granted;
     }
 
     private async Task<IReadOnlyList<Guid>> ListGrantedClientTenantIdsCoreAsync(
@@ -2279,7 +2281,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     private string PlateInUseMessage(string plate, PlateHolder holder)
     {
         var normalized = plate.Trim().ToUpperInvariant();
-        return _clientRestriction is { } restriction && !restriction.Contains(holder.TenantId)
+        return _clientRestriction is { } restriction && !restriction.Allows(holder.TenantId)
             ? $"La placa {normalized} ya está registrada en otro trámite abierto. No se puede asignar a otro trámite mientras ese siga abierto."
             : $"La placa {normalized} ya está registrada en el trámite {holder.ReferenceNumber} ({holder.Status}). No se puede asignar a otro trámite mientras ese siga abierto.";
     }

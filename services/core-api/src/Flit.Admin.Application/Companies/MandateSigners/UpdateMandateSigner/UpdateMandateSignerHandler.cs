@@ -76,7 +76,7 @@ public sealed class UpdateMandateSignerHandler
             MandateSignerClientScopeGuard.EnsureWithin(
                 allowedClients, MandateSignerClientScopeGuard.AddedAssociations(officeCompanies, signer.OfficeCompanies));
 
-            companyIds = [.. companyIds.Union(persistedOwners.Where(id => !allowedClients.Contains(id)))];
+            companyIds = [.. companyIds.Union(persistedOwners.Where(id => !allowedClients.Allows(id)))];
             officeCompanies = MandateSignerClientScopeGuard.KeepHiddenAssociations(
                 allowedClients, officeCompanies, signer.OfficeCompanies);
         }

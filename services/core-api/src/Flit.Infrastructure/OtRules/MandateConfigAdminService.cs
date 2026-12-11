@@ -991,7 +991,7 @@ internal sealed class MandateConfigAdminService : IMandateConfigAdminService
         var restriction = _clientScope is null
             ? null
             : await _clientScope.GetRestrictionAsync(officeId, ct).ConfigureAwait(false);
-        return restriction is null ? [.. visibles] : [.. visibles.Intersect(restriction)];
+        return restriction is null ? [.. visibles] : [.. restriction.Apply(visibles)];
     }
 
     private async Task<T> ExecuteCrossTenantReadAsync<T>(

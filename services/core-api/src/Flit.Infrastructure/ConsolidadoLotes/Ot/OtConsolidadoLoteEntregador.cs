@@ -72,7 +72,7 @@ public sealed class OtConsolidadoLoteEntregador(
             var restriccion = await clientScope
                 .GetRestrictionForUserAsync(contexto.SolicitanteId, organismo, ct)
                 .ConfigureAwait(false);
-            if (restriccion is not null && !restriccion.Contains(contexto.CompaniaTramiteId))
+            if (restriccion is not null && !restriccion.Allows(contexto.CompaniaTramiteId))
                 return LoteItemEntregaResult.Omitido(ConsolidadoLoteOmisiones.AccesoRevocado);
         }
 

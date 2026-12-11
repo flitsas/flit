@@ -56,14 +56,14 @@ public interface IMandatarioAssociableCompanies
         string? search, int page, int pageSize, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Igual que la anterior pero limitada a <paramref name="allowedTenantIds"/> cuando quien consulta tiene alcance de
+    /// Igual que la anterior pero limitada a <paramref name="restriction"/> cuando quien consulta tiene alcance de
     /// compañías <c>especificos</c> (<c>null</c> = sin restricción, equivale a la sobrecarga sin filtro).
     /// </summary>
     Task<AssociableCompaniesResult> ListForOtAsync(
         string? search,
         int page,
         int pageSize,
-        IReadOnlyCollection<Guid>? allowedTenantIds,
+        Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction? restriction,
         CancellationToken cancellationToken);
 
     /// <summary>

@@ -63,6 +63,9 @@ public sealed class ListOtRevocationRequestsHandler(
             return new RevocationRequestListResult([], 0, skip, take);
         }
 
+        var restriction = clientScope is null
+            ? null
+            : await clientScope.GetRestrictionAsync(transitOfficeId.Value, cancellationToken).ConfigureAwait(false);
         var filter = new RevocationRequestListFilter
         {
             Statuses = query.Statuses,
@@ -71,9 +74,9 @@ public sealed class ListOtRevocationRequestsHandler(
             // TransitOfficeId del filtro NO se usa aquí a propósito: el alcance del lado OT YA es el
             // organismo resuelto arriba (ver XML doc de RevocationRequestListFilter.TransitOfficeId).
             // Alcance por usuario: solo las revocatorias de las compañías cliente asignadas (null = todas).
-            ClientTenantIds = clientScope is null
-                ? null
-                : await clientScope.GetRestrictionAsync(transitOfficeId.Value, cancellationToken).ConfigureAwait(false),
+            // A3 (HU #14964) completa este consumidor; aquí solo se traduce el tipo sin perder el recorte (fail-closed).
+            ClientTenantIds = restriction is { Kind: OtClientRestrictionKind.Specific } ? restriction.Ids : null,
+            ExcludedClientTenantIds = restriction is { Kind: OtClientRestrictionKind.ExceptReserved } ? restriction.Ids : null,
             Skip = skip,
             Take = take,
         };

@@ -203,6 +203,8 @@ public sealed class OtAlcanceExceptoReservadosIntegrationTests(PostgresDatabaseF
         await using var read = NewContext();
         var resolver = new HttpOtUserClientScopeResolver(read, new Microsoft.AspNetCore.Http.HttpContextAccessor());
         var restriction = await resolver.GetRestrictionForUserAsync(user, HierarchyScenario.Ot1, Ct);
-        restriction.Should().NotBeNull("excepto_reservados jamás se lee como «sin restricción»").And.BeEmpty();
+        restriction.Should().NotBeNull("excepto_reservados jamás se lee como «sin restricción»");
+        restriction!.Kind.Should().Be(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestrictionKind.ExceptReserved);
+        restriction.Ids.Should().BeEmpty("nadie más reserva clientes");
     }
 }

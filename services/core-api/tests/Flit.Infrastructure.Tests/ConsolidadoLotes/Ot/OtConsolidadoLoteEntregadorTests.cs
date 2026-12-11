@@ -67,7 +67,7 @@ public sealed class OtConsolidadoLoteEntregadorTests
             .Returns((IReadOnlySet<Guid>)new HashSet<Guid>());
         _acceso.TieneAccesoAsync(Arg.Any<LoteItemContexto>(), Arg.Any<CancellationToken>()).Returns(true);
         _scope.GetRestrictionForUserAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)null);
+            .Returns((Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?)null);
         _proceso.MarcarIncluidoAsync(Arg.Any<LoteItemIncluido>(), Arg.Any<CancellationToken>()).Returns(true);
         _proceso.MarcarOmitidoAsync(Arg.Any<LoteItemOmitido>(), Arg.Any<CancellationToken>()).Returns(true);
         _proceso.ReprogramarAsync(Arg.Any<LoteItemReintento>(), Arg.Any<CancellationToken>()).Returns(true);
@@ -327,7 +327,7 @@ public sealed class OtConsolidadoLoteEntregadorTests
         Wire(t);
         var item = Item(lote, t);
         _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)[Guid.NewGuid()]); // ya solo otra compañía
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([Guid.NewGuid()])); // ya solo otra compañía
 
         var r = await _handler.HandleAsync(Cmd(lote, item), ct);
 
@@ -345,7 +345,41 @@ public sealed class OtConsolidadoLoteEntregadorTests
         Wire(t);
         var item = Item(lote, t);
         _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)[t.TenantId]);
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([t.TenantId]));
+
+        var r = await _handler.HandleAsync(Cmd(lote, item), ct);
+
+        r.Codigo.Should().NotBe(ConsolidadoLoteOmisiones.AccesoRevocado);
+        _entregador.Peticiones.Should().NotBeEmpty();
+    }
+
+    [Fact] // HU #14963 AC11: lote creado antes de que el cliente fuera reservado
+    public async Task Alcance_ClienteReservadoTrasCrearElLote_SeOmiteAccesoRevocado_SinEntregar()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var lote = LoteOt();
+        var t = Instancia(TramiteEstado.Entregado);
+        Wire(t);
+        var item = Item(lote, t);
+        _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([t.TenantId]));
+
+        var r = await _handler.HandleAsync(Cmd(lote, item), ct);
+
+        r.Codigo.Should().Be(ConsolidadoLoteOmisiones.AccesoRevocado);
+        _entregador.Peticiones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Alcance_ExceptoReservados_ClienteNoReservado_SeEntrega()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var lote = LoteOt();
+        var t = Instancia(TramiteEstado.Entregado);
+        Wire(t);
+        var item = Item(lote, t);
+        _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([Guid.NewGuid()]));
 
         var r = await _handler.HandleAsync(Cmd(lote, item), ct);
 
