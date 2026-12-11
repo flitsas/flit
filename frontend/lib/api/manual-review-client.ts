@@ -8,6 +8,7 @@ import { createMockManualReviewClient } from './manual-review-mock';
 import type {
   ManualDetail,
   ManualGalleryKind,
+  ManualImageKind,
   ManualApproveResult,
   ManualListParams,
   ManualListResponse,
