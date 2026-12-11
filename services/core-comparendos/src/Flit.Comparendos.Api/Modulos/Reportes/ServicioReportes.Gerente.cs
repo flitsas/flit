@@ -80,14 +80,14 @@ public sealed partial class ServicioReportes
 {
     /// <summary>Hasta 6 hallazgos ordenados: primero los de riesgo (coactivo, plazos), luego por valor involucrado.</summary>
     public Task<IReadOnlyList<Hallazgo>> HallazgosAsync(Alcance a, ConsultaBandeja bandeja, CancellationToken ct) =>
-        throw new NotImplementedException("S1: Epic #14971");
+        CalcularHallazgosAsync(a, bandeja, ct);
 
     public Task<CarteraGerente> CarteraAsync(Alcance a, ConsultaBandeja bandeja, CancellationToken ct) =>
-        throw new NotImplementedException("S1: Epic #14971");
+        CalcularCarteraAsync(a, bandeja, ct);
 
     /// <summary>Últimos 12 meses por <c>FechaImposicion</c>, agrupado en SQL.</summary>
     public Task<IReadOnlyList<MesInfraccion>> SerieInfraccionAsync(Alcance a, CancellationToken ct) =>
-        throw new NotImplementedException("S1: Epic #14971");
+        CalcularSerieInfraccionAsync(a, ct);
 
     public Task<OperacionGerente> OperacionGerenteAsync(Alcance a, CancellationToken ct) =>
         throw new NotImplementedException("S1: Epic #14971");
