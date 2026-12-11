@@ -4,6 +4,7 @@ using Flit.Impuestos.Api.Modulos.Backoffice;
 using Flit.Impuestos.Api.Modulos.Comun;
 using Flit.Impuestos.Api.Modulos.Configuracion;
 using Flit.Impuestos.Api.Modulos.Credenciales;
+using Flit.Impuestos.Api.Modulos.Resultados;
 using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Api.Plataforma;
 using Flit.Impuestos.Domain.Liquidaciones;
@@ -188,21 +189,29 @@ public static class EjecucionesPlaca
             registrada);
     }
 
-    private static EjecucionParaSenales ParaSenales(VistaEjecucion v, IProteccionImpuestos proteccion) => new(
-        v.Estado == EstadoItem.Exitoso,
-        v.ResultadoStatus,
-        v.Intento.ConsultadoEn?.Year,
-        [.. v.Periodos.Select(p => new VigenciaParaSenales(Anio(p.Periodo), p.TotalAPagar, p.Vencimiento))],
-        [.. Avisos(v.Intento.Warnings).Select(a => new AvisoParaSenales(a.Codigo, a.Periodo))],
-        Documento(v.Propietario, proteccion));
+    private static EjecucionParaSenales ParaSenales(VistaEjecucion v, IProteccionImpuestos proteccion)
+    {
+        var procesos = Procesos(v, proteccion);
+        return new(
+            v.Estado == EstadoItem.Exitoso,
+            v.ResultadoStatus,
+            v.Intento.ConsultadoEn?.Year,
+            [.. v.Periodos.Select(p => new VigenciaParaSenales(Anio(p.Periodo), p.TotalAPagar, p.Vencimiento, procesos.ContainsKey(Anio(p.Periodo))))],
+            [.. Avisos(v.Intento.Warnings).Select(a => new AvisoParaSenales(a.Codigo, a.Periodo))],
+            Documento(v.Propietario, proteccion));
+    }
+
+    /// <summary>Procesos fiscales por vigencia del resultado de la ejecución (contrato del webhook §4.2.1); sin vigencias, ninguno.</summary>
+    private static Dictionary<int, IReadOnlyList<ProcesoFiscal>> Procesos(VistaEjecucion v, IProteccionImpuestos proteccion) =>
+        v.Periodos.Count > 0 ? ProcesosFiscalesGuardados.Leer(v.ResultadoCifrado, proteccion) : [];
 
     private static object Ejecucion(VistaEjecucion v, SenalesEjecucion s, IProteccionImpuestos proteccion)
     {
         var motivos = v.Periodos.Any(p => p.NoLiquidable) ? MotivoNoLiquidable.Leer(v.ResultadoCifrado, proteccion) : new Dictionary<int, string>();
-        return EjecucionDto(v, s, motivos);
+        return EjecucionDto(v, s, motivos, Procesos(v, proteccion));
     }
 
-    private static object EjecucionDto(VistaEjecucion v, SenalesEjecucion s, Dictionary<int, string> motivos) => new
+    private static object EjecucionDto(VistaEjecucion v, SenalesEjecucion s, Dictionary<int, string> motivos, Dictionary<int, IReadOnlyList<ProcesoFiscal>> procesos) => new
     {
         ejecucionId = v.Registrada ? v.Intento.Id : (Guid?)null,
         numero = v.Numero,
@@ -238,6 +247,7 @@ public static class EjecucionesPlaca
             referencia = p.ReferenciaPago,
             noLiquidable = p.NoLiquidable,
             motivoNoLiquidable = p.NoLiquidable && motivos.TryGetValue(Anio(p.Periodo), out var motivo) ? motivo : null,
+            procesosFiscales = ProcesosFiscalesGuardados.De(procesos, p.Periodo),
             senales = s.De(Anio(p.Periodo)).Select(x => new { tipo = CodigosDeEnum.Codigo(x.Tipo), texto = x.Texto, dias = x.Dias }),
         }),
         recibos = v.Recibos.Select(r => new

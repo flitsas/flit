@@ -72,6 +72,26 @@ public sealed partial class ContratoOpenApiTests
     }
 
     [Theory]
+    [InlineData("VigenciaEjecucion", "procesosFiscales,#/components/schemas/ProcesoFiscal")]
+    [InlineData("Periodo", "procesosFiscales,#/components/schemas/ProcesoFiscal")]
+    [InlineData("ProcesoFiscal", "codigo,descripcion,estado,resolucion,maxLength: 300,maxLength: 64,nullable: true")]
+    public void El_contrato_1_6_0_publica_los_procesos_fiscales_por_vigencia(string esquema, string campos)
+    {
+        // Contrato del webhook §4.2.1 (HU #14959): procesos fiscales por vigencia y el literal de su señal, en los Deltas 1.6.0.
+        var texto = File.ReadAllText(RutaContrato());
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, $"    {esquema}:");
+        inicio.Should().BeGreaterThan(0, $"falta el esquema {esquema}");
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        foreach (var campo in campos.Split(','))
+            bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
+        texto.Should().Contain("version: \"1.6.0\"");
+        var deltas = texto[texto.IndexOf("Deltas 1.6.0", StringComparison.Ordinal)..texto.IndexOf("Delta 1.2.2", StringComparison.Ordinal)];
+        deltas.Should().Contain("procesosFiscales").And.Contain("COACTIVO");
+        texto.Should().Contain("procesoFiscal: Proceso fiscal o de cobro coactivo");
+    }
+
+    [Theory]
     [InlineData("KpisGerenciales", "fechaCorte,totalPlacas,presupuestoProrrateado,companiasSinPresupuesto,conteoPorEstado,deudaSinCuantificar,porDepartamento,riesgoInminente,cobertura,ejecucion,costoPromedio,costoPromedioPorEnergia,costoPromedioPorAntiguedad,liquidadoPleno,descuentoCapturado,descuentoDisponible,moraRealizada,moraEnCurso,liquidadoPlenoAcum,pagadoAcum,pagadoInformadoAcum,pagadoInferidoAcum,PAGADA_CON_DESCUENTO,PENDIENTE_EN_VENTANA,SIN_LIQUIDAR,DEUDA_SIN_CUANTIFICAR,holgura")]
     [InlineData("DescuentosGerenciales", "fechaCorte,totalPlacas,descuentoInformado,dias")]
     [InlineData("ComposicionFlota", "fechaCorte,totalPlacas,matrizServicioEnergia,avaluoPromedio,impuestoPromedio")]

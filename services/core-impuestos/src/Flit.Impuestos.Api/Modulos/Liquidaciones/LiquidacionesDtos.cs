@@ -90,7 +90,11 @@ public record ItemDto(
 public sealed record PeriodoDto(
     string Periodo, decimal? Avaluo, decimal? Impuesto, decimal? Sancion, decimal? Intereses, decimal? Descuentos, decimal? PagosPrevios,
     decimal? TotalAPagar, JsonElement OtrosCargos, DateOnly? Vencimiento, string? ReferenciaPago, bool NoLiquidable, string? MotivoNoLiquidable,
-    Guid? ReciboId);
+    Guid? ReciboId)
+{
+    /// <summary>1.6.0: <c>fiscalProcesses</c> de la vigencia en el resultado del intento en curso, saneados; siempre un arreglo.</summary>
+    public IReadOnlyList<Resultados.ProcesoFiscal> ProcesosFiscales { get; init; } = [];
+}
 
 /// <summary>Esquema <c>Recibo</c> tal como está declarado (la descarga es de M11). <see cref="Razon"/> va null: el modelo no la guarda.</summary>
 public sealed record ReciboDto(Guid Id, string Tipo, IReadOnlyList<string> Periodos, string Estado, string? Motivo, string? Razon);

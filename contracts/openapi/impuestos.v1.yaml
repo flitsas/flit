@@ -72,7 +72,15 @@ info:
     departamento. VigenciaEjecucion (ejecuciones por placa) y Periodo (detalle del ítem) suman `motivoNoLiquidable`
     (mensaje del portal de la vigencia no liquidable, saneado: sin caracteres de control, espacios colapsados y hasta 300
     caracteres; si trae 6 o más dígitos seguidos o un correo, el literal genérico «El portal no permite liquidar esta
-    vigencia en línea (posible cobro coactivo, bloqueo o acuerdo de pago).»).
+    vigencia en línea (posible cobro coactivo, bloqueo o acuerdo de pago).»). VigenciaEjecucion y Periodo suman
+    `procesosFiscales` (siempre un arreglo de ProcesoFiscal `{codigo, descripcion, estado, resolucion}`, cada uno texto o
+    null: los `fiscalProcesses` que el portal informa para la vigencia, liquidada o no, sin caracteres de control,
+    espacios colapsados, `descripcion` hasta 300 caracteres y lo demás hasta 64; `[]` si no hay o el aviso es anterior al
+    campo; máximo 20 por vigencia). Una vigencia con procesos activa la señal COACTIVO_O_EMBARGO con el texto «Proceso
+    fiscal o de cobro coactivo» (`x-flit-literales.pantalla.procesoFiscal`) si no la activa ya un warning de la vigencia.
+    La situación COACTIVO de la placa (listado, filtro y resumen) es alguna obligación del libro abierta (ABIERTA o
+    NO_LIQUIDABLE) cuya última observación trae procesos fiscales; una NO_LIQUIDABLE sin procesos ya no es COACTIVO
+    (queda CON_DEUDA si su última exitosa es con_deuda y, sin total, suma en `conDeuda.sinValor`).
 
 
     Delta 1.2.2 (solo literales): `x-flit-literales.errores` declara los códigos transversales que ya emitía el
@@ -246,6 +254,7 @@ x-flit-literales:
     sinPresupuesto: "Sin presupuesto para {anio}"
     atributosNoDisponibles: No disponible en este ambiente
     coactivoOtroPropietario: Cobro coactivo a nombre de un propietario anterior
+    procesoFiscal: Proceso fiscal o de cobro coactivo
     todasLasCompanias: Todas las compañías
 
 tags:
@@ -2724,7 +2733,7 @@ components:
 
     Periodo:
       type: object
-      required: [periodo, avaluo, impuesto, sancion, intereses, descuentos, pagosPrevios, totalAPagar, otrosCargos, vencimiento, referenciaPago, noLiquidable]
+      required: [periodo, avaluo, impuesto, sancion, intereses, descuentos, pagosPrevios, totalAPagar, otrosCargos, vencimiento, referenciaPago, noLiquidable, procesosFiscales]
       description: Una vigencia adeudada. Todo monto puede ser null («Sin dato»).
       properties:
         periodo: { type: string, example: "2025" }
@@ -2753,6 +2762,11 @@ components:
           description: >
             1.6.0: como `VigenciaEjecucion.motivoNoLiquidable`, del resultado del intento en curso. Null si la vigencia es
             liquidable o el portal no lo informó.
+        procesosFiscales:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/ProcesoFiscal" }
+          description: "1.6.0: como `VigenciaEjecucion.procesosFiscales`, del resultado del intento en curso. Siempre un arreglo."
         reciboId: { type: string, format: uuid, nullable: true }
       x-flit-etiquetas:
         periodo: Vigencia
@@ -3383,7 +3397,7 @@ components:
 
     VigenciaEjecucion:
       type: object
-      required: [periodo, avaluo, impuesto, sancion, intereses, descuentos, otrosCargos, total, fechaLimite, referencia, noLiquidable, senales]
+      required: [periodo, avaluo, impuesto, sancion, intereses, descuentos, otrosCargos, total, fechaLimite, referencia, noLiquidable, procesosFiscales, senales]
       description: Montos null = «Sin dato» del portal (nunca 0).
       properties:
         periodo: { type: integer }
@@ -3409,7 +3423,33 @@ components:
             seguidos (posible documento) o un correo, el literal genérico «El portal no permite liquidar esta vigencia en
             línea (posible cobro coactivo, bloqueo o acuerdo de pago).». Null si la vigencia es liquidable o el portal no lo
             informó.
+        procesosFiscales:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/ProcesoFiscal" }
+          description: >
+            1.6.0: procesos fiscales o de cobro coactivo que el portal informa para la vigencia (`fiscalProcesses`), liquidada o
+            no; Valle y Risaralda mandan la historia completa, también los cerrados. Siempre un arreglo: `[]` si no hay o el
+            aviso es anterior al campo. Una vigencia tiene proceso si el arreglo no está vacío; con procesos y `total` null el
+            saldo está por confirmar, nunca 0.
         senales: { type: array, items: { $ref: "#/components/schemas/SenalVigencia" } }
+
+    ProcesoFiscal:
+      type: object
+      required: [codigo, descripcion, estado, resolucion]
+      description: >
+        1.6.0: un proceso fiscal o de cobro coactivo de una vigencia, copiado del portal sin interpretarlo; cada texto sin
+        caracteres de control y con espacios colapsados. Nunca trae el nombre ni el documento del deudor.
+      properties:
+        codigo: { type: string, nullable: true, maxLength: 64, description: "code del portal (p. ej. \"13\" en Antioquia)." }
+        descripcion: { type: string, nullable: true, maxLength: 300, description: "description: tipo de proceso u oficio." }
+        estado: { type: string, nullable: true, maxLength: 64, description: "status (p. ej. EN PROCESO, CERRADO)." }
+        resolucion: { type: string, nullable: true, maxLength: 64, description: "resolutionNumber." }
+      x-flit-etiquetas:
+        codigo: Código
+        descripcion: Proceso
+        estado: Estado
+        resolucion: Resolución
 
     ReciboEjecucion:
       type: object
@@ -3543,8 +3583,8 @@ components:
           enum: [NO_APLICA, COACTIVO, CON_DEUDA, AL_DIA, SIN_OBLIGACION, SIN_COBERTURA, EN_CURSO, SIN_INFORMACION]
           description: >
             1.6.0, nunca null. Con la última ejecución EXITOSA de la placa y el estado de la última: NO_APLICA (la última es
-            NO_APLICA, servicio público); COACTIVO (alguna obligación del libro en NO_LIQUIDABLE: deuda sin cuantificar,
-            posible cobro coactivo; manda sobre CON_DEUDA, AL_DIA y SIN_OBLIGACION); CON_DEUDA, AL_DIA (paz_y_salvo) o
+            NO_APLICA, servicio público); COACTIVO (alguna obligación del libro abierta, ABIERTA o NO_LIQUIDABLE, cuya última
+            observación trae procesos fiscales; manda sobre CON_DEUDA, AL_DIA y SIN_OBLIGACION); CON_DEUDA, AL_DIA (paz_y_salvo) o
             SIN_OBLIGACION según el resultado de la última exitosa; sin exitosa: SIN_COBERTURA (la última es
             DEPARTAMENTO_NO_HABILITADO), EN_CURSO (la última no ha terminado) o SIN_INFORMACION (cualquier otro caso).
         situacionTotal: { type: number, nullable: true, description: "1.6.0: total a pagar de la última exitosa; null sin exitosa o sin valor del portal." }

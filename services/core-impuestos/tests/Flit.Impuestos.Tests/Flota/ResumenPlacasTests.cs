@@ -78,7 +78,7 @@ public sealed class ResumenPlacasTests
     [Fact]
     public async Task Resumen_no_suma_placas_ni_obligaciones_de_otra_compania()
     {
-        // Revisión M-6: otra compañía con las mismas placas, deuda y obligaciones NO_LIQUIDABLE no cambia las cifras propias.
+        // Revisión M-6: otra compañía con las mismas placas, deuda y obligaciones coactivas no cambia las cifras propias.
         var ct = TestContext.Current.CancellationToken;
         await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -98,6 +98,26 @@ public sealed class ResumenPlacasTests
         var departamentos = r.GetProperty("departamentos").EnumerateArray().ToList();
         departamentos.Select(d => d.GetProperty("placas").GetInt32()).Should().Equal(7, 1);
         deLaAjena.RootElement.GetProperty("coactivo").GetProperty("placas").GetInt32().Should().Be(3, "la ajena sí ve las suyas");
+    }
+
+    [Fact]
+    public async Task Resumen_cuenta_coactivo_por_procesos_fiscales_y_la_no_liquidable_sin_procesos_como_con_deuda_sin_valor()
+    {
+        // Contrato del webhook §4.2.1: las mismas definiciones del listado. PNL001 y PNL002 (NO_LIQUIDABLE sin procesos) suman en
+        // conDeuda (PNL001 también en sinValor), no en coactivo; PFA001 (ABIERTA con procesos) y PFN001 (NO_LIQUIDABLE con procesos) son coactivo y, con deuda, conDeuda.
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var flota = await L.EscenarioProcesosFiscalesAsync(api, ct);
+
+        using var json = await ResumenAsync(api, flota.Empresa, ct);
+
+        var r = json.RootElement;
+        r.GetProperty("coactivo").GetProperty("placas").GetInt32().Should().Be(2, "PFA001 y PFN001");
+        r.GetProperty("conDeuda").GetProperty("placas").GetInt32().Should().Be(5, "LOT001, PNL001, PNL002, PFA001 y PFN001");
+        r.GetProperty("conDeuda").GetProperty("total").GetDecimal().Should().Be(884_350m, "884.000 de LOT001 + 50 de PNL002 + 300 de PFA001");
+        r.GetProperty("conDeuda").GetProperty("sinValor").GetInt32().Should().Be(2, "PNL001 y PFN001");
+        r.GetProperty("alDia").GetProperty("placas").GetInt32().Should().Be(1, "PFC001: su obligación con procesos ya está cerrada");
     }
 
     [Theory]
