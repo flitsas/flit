@@ -74,7 +74,7 @@ public sealed class ListOtRevocationRequestsHandler(
             // TransitOfficeId del filtro NO se usa aquí a propósito: el alcance del lado OT YA es el
             // organismo resuelto arriba (ver XML doc de RevocationRequestListFilter.TransitOfficeId).
             // Alcance por usuario: solo las revocatorias de las compañías cliente asignadas (null = todas).
-            // A3 (HU #14964) completa este consumidor; aquí solo se traduce el tipo sin perder el recorte (fail-closed).
+            // Specific -> lista permitida; ExceptReserved -> lista excluida (nunca «sin restricción»).
             ClientTenantIds = restriction is { Kind: OtClientRestrictionKind.Specific } ? restriction.Ids : null,
             ExcludedClientTenantIds = restriction is { Kind: OtClientRestrictionKind.ExceptReserved } ? restriction.Ids : null,
             Skip = skip,
