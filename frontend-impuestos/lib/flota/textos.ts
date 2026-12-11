@@ -120,7 +120,7 @@ export function chipSenal(s: Senal): { texto: string; tono: StatusBadgeTone } | 
     case "INDETERMINADA":
       return { texto: "Indeterminada: prescripción probable", tono: "neutral" };
     case "COACTIVO_O_EMBARGO":
-      return { texto: s.origen === "receipt_other_holder" ? TEXTO_COACTIVO_OTRO_TITULAR : TEXTO_COACTIVO, tono: "danger" };
+      return { texto: s.texto?.trim() || (s.origen === "receipt_other_holder" ? TEXTO_COACTIVO_OTRO_TITULAR : TEXTO_COACTIVO), tono: "danger" };
     case "SIN_FECHA_LIMITE":
       return { texto: TEXTO_SIN_FECHA_LIMITE, tono: "neutral" };
     default:

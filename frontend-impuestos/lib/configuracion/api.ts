@@ -27,14 +27,16 @@ export interface ConfiguracionOperativaEntrada {
   correosAviso: string[];
   ventanaReciboPorVencerDias?: number;
   umbralReprocesoDetenidoMinutos?: number;
-  reliquidacionActiva?: boolean;
-  reliquidacionFrecuenciaDias?: number | null;
+  /** G4: ventana de las alertas de fallas recientes, en horas (24 por defecto). */
+  ventanaAlertasHoras?: number;
+  /** G7 (D17): desactivada por defecto; quien la activa elige la frecuencia. */
+  reliquidacionProgramada?: { activa: boolean; frecuenciaDias: number | null } | null;
 }
 
 export const VENTANA_POR_DEFECTO = 15;
 export const UMBRAL_POR_DEFECTO = 15;
 /** Opciones de «Frecuencia» de la reliquidación programada (G8). */
-export const FRECUENCIAS_RELIQUIDACION = [7, 15, 30] as const;
+export const FRECUENCIAS_RELIQUIDACION = [1, 7, 15, 30] as const;
 
 export interface ConfiguracionContractualEntrada {
   maxRegistrosLote: number | null;

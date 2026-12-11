@@ -33,8 +33,8 @@ export function PestanaAlertas({ configuracion, puedeEditar, empresa, onGuardado
   const op = configuracion.operativa;
   const inicial = {
     umbral: String(op.umbralReprocesoDetenidoMinutos ?? UMBRAL_POR_DEFECTO),
-    activa: op.reliquidacionActiva === true,
-    frecuencia: String(op.reliquidacionFrecuenciaDias ?? FRECUENCIAS_RELIQUIDACION[0]),
+    activa: op.reliquidacionProgramada?.activa === true,
+    frecuencia: String(op.reliquidacionProgramada?.frecuenciaDias ?? 7),
   };
   const [umbral, setUmbral] = useState(inicial.umbral);
   const [activa, setActiva] = useState(inicial.activa);
@@ -59,7 +59,7 @@ export function PestanaAlertas({ configuracion, puedeEditar, empresa, onGuardado
     setGuardando(true);
     try {
       const nueva = await guardarConfiguracionOperativa(
-        { ...op, umbralReprocesoDetenidoMinutos: n, reliquidacionActiva: activa, reliquidacionFrecuenciaDias: activa ? Number(frecuencia) : null },
+        { ...op, umbralReprocesoDetenidoMinutos: n, reliquidacionProgramada: { activa, frecuenciaDias: activa ? Number(frecuencia) : null } },
         empresa,
       );
       setGuardado(true);
@@ -125,7 +125,7 @@ export function PestanaAlertas({ configuracion, puedeEditar, empresa, onGuardado
               <select id={`${id}-frecuencia`} value={frecuencia} onChange={(e) => setFrecuencia(e.target.value)} disabled={bloqueado} className={CAMPO_CLS}>
                 {FRECUENCIAS_RELIQUIDACION.map((d) => (
                   <option key={d} value={String(d)}>
-                    {`Cada ${d} días`}
+                    {d === 1 ? "Cada día" : `Cada ${d} días`}
                   </option>
                 ))}
               </select>

@@ -192,7 +192,7 @@ export function VistaResumen({ filtros, empresa, puedeEditarPresupuesto }: Vista
         {k.kpis.map((kpi) => (
           <section key={kpi.clave} className={TARJETA_CLS} aria-label={kpi.nombre}>
             <h3 className="text-sm font-semibold text-flit-primary">{kpi.nombre}</h3>
-            <p className="text-xl font-bold">{monto(kpi.valor)}</p>
+            <p className="text-xl font-bold">{kpi.unidad === "PORCENTAJE" ? (kpi.valor === null ? MONTO_SIN_DATO : `${formatoEntero(kpi.valor)} %`) : monto(kpi.valor)}</p>
             <p className={TEXTO_SECUNDARIO_CLS}>{`${formatoEntero(kpi.porcentajeInformado ?? 0)} % informado o registrado · ${formatoEntero(kpi.porcentajeInferido ?? 0)} % inferido`}</p>
             {kpi.vigenciasSinDato > 0 ? <p className={TEXTO_SECUNDARIO_CLS}>{`${formatoEntero(kpi.vigenciasSinDato)} vigencias sin dato`}</p> : null}
           </section>
@@ -337,7 +337,7 @@ export function VistaAuditoria({ filtros, empresa, puedeExportar }: VistaProps &
   function exportar(formato: FormatoExportacion) {
     setErrorExportar(null);
     setEnVuelo((e) => ({ ...e, [formato]: true }));
-    descargarArchivo(urlExportarAuditoria(formato, filtros, placa ?? "", empresa), `auditoria-gerencial.${formato === "excel" ? "xlsx" : "pdf"}`)
+    descargarArchivo(urlExportarAuditoria(formato, filtros, empresa), `auditoria-gerencial.${formato === "excel" ? "xlsx" : "pdf"}`)
       .catch((e: unknown) => setErrorExportar(mensajeExportacion(e, formato)))
       .finally(() => setEnVuelo((e) => ({ ...e, [formato]: false })));
   }

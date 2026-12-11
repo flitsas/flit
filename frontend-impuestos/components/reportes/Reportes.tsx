@@ -93,7 +93,7 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
   const reporte = reporteDe(tipo);
   const puedeGerencial = tienePermiso(sesion, PERMISOS.gerencialVer);
   const puedePagos = tienePermiso(sesion, PERMISOS.pagosRegistrar) && tipo === "flota-pagos";
-  const [pago, setPago] = useState<{ placa: string; vigencia: number } | null>(null);
+  const [pago, setPago] = useState<{ obligacionId: string; placa: string; vigencia: number } | null>(null);
   const [importando, setImportando] = useState(false);
   const [avisoPagos, setAvisoPagos] = useState<string | null>(null);
 
@@ -216,8 +216,14 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
         accionFila={
           puedePagos
             ? (fila) =>
-                typeof fila.placa === "string" && typeof fila.vigencia === "number" ? (
-                  <Button variant="secondary" size="sm" aria-label={`Registrar pago ${fila.placa} ${fila.vigencia}`} onClick={() => setPago({ placa: fila.placa as string, vigencia: fila.vigencia as number })}>
+                // La fila de «Estados de pago» identifica la obligación con `obligacionId` (o `id`).
+                typeof fila.placa === "string" && typeof fila.vigencia === "number" && typeof (fila.obligacionId ?? fila.id) === "string" ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-label={`Registrar pago ${fila.placa} ${fila.vigencia}`}
+                    onClick={() => setPago({ obligacionId: String(fila.obligacionId ?? fila.id), placa: fila.placa as string, vigencia: fila.vigencia as number })}
+                  >
                     Registrar pago
                   </Button>
                 ) : null
@@ -277,6 +283,7 @@ function VistaReportes({ sesion }: { sesion: SesionImpuestos }) {
       {pago ? (
         <DialogoRegistrarPago
           abierto
+          obligacionId={pago.obligacionId}
           placa={pago.placa}
           vigencia={pago.vigencia}
           empresa={empresa}

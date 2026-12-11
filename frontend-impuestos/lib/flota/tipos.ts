@@ -1,8 +1,7 @@
-// Contrato de flota (HU #14960). Módulo ÚNICO de tipos de las rutas nuevas de core-impuestos 1.4.0: carga asíncrona,
-// placas por última ejecución, ejecuciones con señales, liquidar ahora, RUNT completo, contactos por departamento,
-// reportes de flota, pagos, gerencial, alertas y configuración de alertas. Mientras el OpenAPI 1.4.0 no esté publicado,
-// la forma sale de docs/impuestos/plan-correccion-flota-2026-12-10.md (C.0, 1b, 2b-2h, 3a-3f, 4, 9-11, D, E y anexo I).
-// Si el contrato real difiere, se ajusta aquí y en lib/flota/api.ts; las pantallas no repiten estas formas.
+// Contrato de flota (HU #14960). Tipos INTERNOS de las pantallas para las rutas nuevas de core-impuestos 1.4.0 (carga
+// asíncrona, placas, ejecuciones con señales, liquidar ahora, RUNT completo, contactos, pagos, gerencial y alertas).
+// lib/flota/api.ts lee contracts/openapi/impuestos.v1.yaml 1.4.0 y lo adapta a estas formas: si el contrato cambia, se
+// toca solo el adaptador.
 // Un monto `null` es «Sin dato» y nunca suma como 0. Ninguna forma trae documento ni nombre del propietario, salvo el
 // cuerpo del RUNT completo (D14), que solo se pinta en el visor y nunca se exporta.
 import type { ClaseError, Departamento, EstadoItem, Periodo, Recibo, ResultadoStatus } from "@/lib/liquidaciones/tipos";
@@ -22,6 +21,9 @@ export interface TrabajoCarga {
   /** A4: texto en español del mapa de códigos. `mensaje` es el nombre anterior del campo (rama b9d1115c9). */
   mensajeAmigable?: string | null;
   mensaje?: string | null;
+  codigoError?: string | null;
+  /** 1.4.0: el trabajo en ERROR se puede reanudar con POST …/reintentar. */
+  reintentable?: boolean;
 }
 
 // ── Placas y ejecuciones (B3, B5, B11, C1, C3) ───────────────────────────────────────────────────────────────────────
@@ -87,6 +89,8 @@ export interface Senal {
   dias?: number | null;
   /** COACTIVO_O_EMBARGO: `period_not_liquidable` o `receipt_other_holder` (B11). */
   origen?: "period_not_liquidable" | "receipt_other_holder" | string | null;
+  /** Texto del servidor (SenalVigencia.texto, 1.4.0); manda sobre el local en COACTIVO_O_EMBARGO. */
+  texto?: string | null;
 }
 
 export interface VigenciaEjecucion extends Periodo {
@@ -152,6 +156,9 @@ export interface ReprocesoRespuesta {
 export interface RespuestaRunt {
   consultaId?: string;
   disponible?: boolean;
+  /** 1.4.0: cuerpo_no_disponible | sin_consulta. */
+  motivo?: string | null;
+  consultadoEn?: string | null;
   secciones?: Record<string, unknown> | null;
   cuerpo?: unknown;
 }
@@ -182,18 +189,18 @@ export interface CoberturaContactos {
 
 export type FuentePago = "INFERIDO" | "PORTAL" | "MANUAL" | "IMPORTACION";
 
+/** PagoEntrada 1.4.0 (POST /gerencial/obligaciones/{obligacionId}/pagos). */
 export interface PagoEntrada {
-  placa: string;
-  vigencia: number;
-  fechaPago: string;
+  fecha: string;
   monto: number;
   referencia?: string | null;
 }
 
+/** AnalisisImportacionPagos 1.4.0; el motivo ya viene en texto. Confirmar vuelve a enviar el mismo archivo. */
 export interface VistaPreviaPagos {
-  importacionId: string;
-  validas: Array<{ fila: number; placa: string; vigencia: number; fechaPago: string; monto: number }>;
+  validas: Array<{ fila: number; placa: string; vigencia: number; fecha: string; monto: number }>;
   rechazadas: Array<{ fila: number; placa: string; motivo: string }>;
+  registradas: number;
 }
 
 // ── Gerencial (F2-F11, G3) ───────────────────────────────────────────────────────────────────────────────────────────
@@ -207,6 +214,8 @@ export interface FiltrosGerencial {
 export interface Kpi {
   clave: string;
   nombre: string;
+  /** PESOS o PORCENTAJE (KpiGerencial.unidad). */
+  unidad: "PESOS" | "PORCENTAJE";
   valor: number | null;
   porcentajeInformado: number | null;
   porcentajeInferido: number | null;

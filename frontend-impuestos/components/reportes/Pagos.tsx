@@ -24,6 +24,7 @@ const ERRORES_PAGOS: Readonly<Record<string, string>> = {
  */
 export function DialogoRegistrarPago({
   abierto,
+  obligacionId,
   placa,
   vigencia,
   empresa,
@@ -31,6 +32,8 @@ export function DialogoRegistrarPago({
   onGuardado,
 }: {
   abierto: boolean;
+  /** Obligación (placa y vigencia) de la fila: POST /gerencial/obligaciones/{obligacionId}/pagos (1.4.0). */
+  obligacionId: string;
   placa: string;
   vigencia: number;
   empresa: string | null;
@@ -52,7 +55,7 @@ export function DialogoRegistrarPago({
     setError(null);
     setGuardando(true);
     try {
-      await registrarPago({ placa, vigencia, fechaPago: fecha, monto: n, referencia: referencia.trim() || null }, empresa);
+      await registrarPago(obligacionId, { fecha, monto: n, referencia: referencia.trim() || null }, empresa);
       onGuardado();
     } catch (e) {
       setError(mensajeErrorFijo(e, "No se guardó el pago. Intenta de nuevo.", ERRORES_PAGOS));
@@ -125,11 +128,12 @@ export function DialogoImportarPagos({ abierto, empresa, onCerrar, onImportado }
   }
 
   async function confirmar() {
-    if (!vista) return;
+    if (!vista || !archivo) return;
     setOcupado(true);
     try {
-      const r = await confirmarPagos(vista.importacionId, empresa);
-      onImportado(r?.registrados ?? vista.validas.length);
+      // 1.4.0: se confirma enviando el mismo archivo; el servidor registra solo las filas válidas.
+      const r = await confirmarPagos(archivo, empresa);
+      onImportado(r.registradas || vista.validas.length);
     } catch (e) {
       setError(mensajeErrorFijo(e, "No se registraron los pagos. Intenta de nuevo."));
     } finally {

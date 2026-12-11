@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
 import { RUTAS, apiFetch } from "@/lib/api";
-import { listarAlertas } from "@/lib/flota/api";
+import { contarAlertas } from "@/lib/flota/api";
 import { rotular } from "@/lib/rotulos";
 
 /** Aviso del producto (plan §5.1, GET /notificaciones). */
@@ -73,9 +73,9 @@ export function CampanaAvisos({ verAlertas = false }: { verAlertas?: boolean } =
   useEffect(() => {
     if (!verAlertas) return;
     const controller = new AbortController();
-    listarAlertas(1, 1, { signal: controller.signal }).then(
-      (p) => {
-        if (!controller.signal.aborted) setAlertas(p?.total ?? 0);
+    contarAlertas({ signal: controller.signal }).then(
+      (n) => {
+        if (!controller.signal.aborted) setAlertas(n);
       },
       () => {
         if (!controller.signal.aborted) setAlertas(0);

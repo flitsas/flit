@@ -16,13 +16,26 @@ export const AVISO_LEY_1581_RUNT =
 
 type Carga = { tipo: "cargando" } | { tipo: "error"; texto: string } | { tipo: "listo"; secciones: Array<[string, unknown]> | null };
 
+/** Títulos de RuntCompleto.secciones (1.4.0). Una clave desconocida se muestra tal cual. */
+const TITULOS_SECCION: Readonly<Record<string, string>> = {
+  informacionGeneral: "Información general",
+  datosTecnicos: "Datos técnicos",
+  soat: "SOAT",
+  rtm: "RTM",
+  propietarios: "Propietarios",
+  gravamenes: "Gravámenes",
+  limitaciones: "Limitaciones",
+};
+
 /** Secciones del cuerpo: `secciones` (C7) o, en la forma anterior, las claves del `cuerpo`. null = sin cuerpo (C7). */
 function seccionesDe(r: RespuestaRunt): Array<[string, unknown]> | null {
   if (r.disponible === false) return null;
   const fuente = r.secciones ?? r.cuerpo;
   // El marcador «cuerpo_no_disponible» (C7) llega como texto: no es un objeto y cae aquí.
   if (!fuente || typeof fuente !== "object") return null;
-  const entradas = Array.isArray(fuente) ? fuente.map((v, i) => [`Sección ${i + 1}`, v] as [string, unknown]) : Object.entries(fuente as Record<string, unknown>);
+  const entradas = Array.isArray(fuente)
+    ? fuente.map((v, i) => [`Sección ${i + 1}`, v] as [string, unknown])
+    : Object.entries(fuente as Record<string, unknown>).map(([k, v]) => [TITULOS_SECCION[k] ?? k, v] as [string, unknown]);
   return entradas.length ? entradas : null;
 }
 

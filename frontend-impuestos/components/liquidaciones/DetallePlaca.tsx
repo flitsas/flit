@@ -132,7 +132,8 @@ export function DetallePlaca({ placa, puedeLiquidar, puedeVerPropietario, puedeD
   const ultimaExitosa = items.find((e) => e.estado === "EXITOSO");
   const resumen = ultimaExitosa ? resumenSenales(ultimaExitosa.vigencias.flatMap((v) => v.senales ?? [])) : null;
   const departamento = carga.dato.departamento?.nombre ?? ultima?.departamento?.nombre ?? null;
-  const abiertaPorDefecto = enfocada && items.some((e) => e.id === enfocada) ? enfocada : (ultima?.id ?? null);
+  // F10: ?ejecucion= trae el id de la ejecución o el ítem que cerró la vigencia (ObligacionAuditoria.cierreItemId).
+  const abiertaPorDefecto = (enfocada ? items.find((e) => e.id === enfocada || e.itemId === enfocada)?.id : null) ?? ultima?.id ?? null;
 
   const accion = puedeLiquidar && ultima ? (
     <Button size="sm" onClick={() => void liquidar()} cargando={enviando}>

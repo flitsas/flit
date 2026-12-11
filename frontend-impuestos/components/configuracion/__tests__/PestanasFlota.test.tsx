@@ -18,8 +18,8 @@ const BASE: ConfiguracionImpuestos = {
     correosAviso: [],
     ventanaReciboPorVencerDias: 15,
     umbralReprocesoDetenidoMinutos: 15,
-    reliquidacionActiva: false,
-    reliquidacionFrecuenciaDias: null,
+    ventanaAlertasHoras: 24,
+    reliquidacionProgramada: { activa: false, frecuenciaDias: null },
   },
   departamentosDisponibles: [],
 };
@@ -47,7 +47,7 @@ describe("B14 — días de aviso de recibo por vencer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Guardar configuración" }));
     expect(await screen.findByText(/Configuración guardada/)).toBeInTheDocument();
     expect(screen.getByLabelText("Días de aviso de recibo por vencer")).toHaveValue(30);
-    expect(cuerpos[0]).toMatchObject({ ventanaReciboPorVencerDias: 30, umbralReprocesoDetenidoMinutos: 15, reliquidacionActiva: false });
+    expect(cuerpos[0]).toMatchObject({ ventanaReciboPorVencerDias: 30, umbralReprocesoDetenidoMinutos: 15, ventanaAlertasHoras: 24, reliquidacionProgramada: { activa: false, frecuenciaDias: null } });
   });
 
   it("0 no se guarda: «La ventana debe estar entre 1 y 90 días»", async () => {
@@ -71,7 +71,7 @@ describe("G8 — alertas y reliquidación programada", () => {
     fireEvent.click(screen.getByRole("button", { name: "Guardar configuración" }));
     expect(await screen.findByText(/Configuración guardada/)).toBeInTheDocument();
     expect(screen.getByText("Consume cupo del proveedor")).toBeInTheDocument();
-    expect(cuerpos[0]).toMatchObject({ reliquidacionActiva: true, reliquidacionFrecuenciaDias: 7, ventanaReciboPorVencerDias: 15 });
+    expect(cuerpos[0]).toMatchObject({ reliquidacionProgramada: { activa: true, frecuenciaDias: 7 }, ventanaReciboPorVencerDias: 15, ventanaAlertasHoras: 24 });
   });
 
   it("umbral 0: mensaje de valor inválido y no guarda", async () => {

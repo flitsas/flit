@@ -50,20 +50,21 @@ function api() {
     const metodo = init?.method ?? "GET";
     if (metodo === "POST") {
       posts.push({ ruta: url.pathname, cuerpo: init?.body instanceof FormData ? "archivo" : JSON.parse(String(init?.body ?? "null")) });
-      if (url.pathname === "/api/v1/impuestos/pagos") {
+      if (url.pathname === "/api/v1/impuestos/gerencial/obligaciones/o1/pagos") {
         filasPagos = filasPagos.map((f) => (f.placa === "ABC123" ? { ...f, estado: "PAGADA", fuentePago: "MANUAL" } : f));
         return Response.json({}, { status: 201 });
       }
-      if (url.pathname === "/api/v1/impuestos/pagos/importaciones")
-        return Response.json({
-          importacionId: "imp-1",
-          validas: Array.from({ length: 8 }, (_, i) => ({ fila: i + 2, placa: `AAA00${i}`, vigencia: 2026, fechaPago: "2026-04-15", monto: 900000 })),
-          rechazadas: [
-            { fila: 10, placa: "ZZZ999", motivo: "Placa inexistente" },
-            { fila: 11, placa: "ZZZ998", motivo: "Placa inexistente" },
-          ],
-        });
-      if (url.pathname === "/api/v1/impuestos/pagos/importaciones/imp-1/confirmar") return Response.json({ registrados: 8 });
+      // 1.4.0: AnalisisImportacionPagos en analizar y en la confirmación (que reenvía el archivo).
+      const analisis = (registradas: number) => ({
+        validas: Array.from({ length: 8 }, (_, i) => ({ fila: i + 2, placa: `AAA00${i}`, vigencia: 2026, fecha: "2026-04-15", monto: 900000, referencia: null })),
+        rechazadas: [
+          { fila: 10, placa: "ZZZ999", motivo: "PLACA_INEXISTENTE" },
+          { fila: 11, placa: "ZZZ998", motivo: "PLACA_INEXISTENTE" },
+        ],
+        registradas,
+      });
+      if (url.pathname === "/api/v1/impuestos/gerencial/pagos/importacion/analizar") return Response.json(analisis(0));
+      if (url.pathname === "/api/v1/impuestos/gerencial/pagos/importacion") return Response.json(analisis(8));
     }
     if (/\/reportes\/[a-z-]+\/(excel|pdf)$/.test(url.pathname))
       return new Response(new Blob(["x"]), { status: 200, headers: { "Content-Disposition": 'attachment; filename="exp-123.zip"' } });
@@ -172,7 +173,7 @@ describe("E9 — registrar e importar pagos", () => {
     fireEvent.change(within(dialogo).getByLabelText("Monto pagado"), { target: { value: "900000" } });
     fireEvent.click(within(dialogo).getByRole("button", { name: "Guardar pago" }));
     expect(await screen.findByText("Pagada · Registrado a mano")).toBeInTheDocument();
-    expect(posts[0]).toEqual({ ruta: "/api/v1/impuestos/pagos", cuerpo: { placa: "ABC123", vigencia: 2026, fechaPago: "2026-04-15", monto: 900000, referencia: null } });
+    expect(posts[0]).toEqual({ ruta: "/api/v1/impuestos/gerencial/obligaciones/o1/pagos", cuerpo: { fecha: "2026-04-15", monto: 900000, referencia: null } });
   });
 
   it("importar pagos: vista previa con válidas y rechazadas, y se confirman solo las válidas", async () => {
@@ -188,7 +189,8 @@ describe("E9 — registrar e importar pagos", () => {
     expect(await within(dialogo).findByText("8 filas válidas · 2 rechazadas")).toBeInTheDocument();
     expect(within(dialogo).getAllByText("Placa inexistente")).toHaveLength(2);
     fireEvent.click(within(dialogo).getByRole("button", { name: "Confirmar 8 pagos válidos" }));
-    await waitFor(() => expect(posts.map((p) => p.ruta)).toContain("/api/v1/impuestos/pagos/importaciones/imp-1/confirmar"));
+    await waitFor(() => expect(posts.map((p) => p.ruta)).toContain("/api/v1/impuestos/gerencial/pagos/importacion"));
+    expect(await screen.findByText("8 pagos registrados.")).toBeInTheDocument();
   });
 
   it("sin permiso de registrar pagos no ve «Registrar pago» ni «Importar pagos»", async () => {

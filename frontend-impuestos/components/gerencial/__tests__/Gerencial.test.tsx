@@ -206,7 +206,7 @@ describe("F7 — Resumen y presupuesto", () => {
     fireEvent.click(screen.getByRole("button", { name: "Editar presupuesto" }));
     fireEvent.change(screen.getByLabelText("Presupuesto 2026"), { target: { value: "120000000" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar presupuesto" }));
-    await waitFor(() => expect(puts).toEqual([{ ruta: "/gerencial/presupuesto/2026", cuerpo: { monto: 120000000 } }]));
+    await waitFor(() => expect(puts).toEqual([{ ruta: "/gerencial/presupuestos/2026", cuerpo: { monto: 120000000 } }]));
     const cascada = await screen.findByRole("list", { name: "Cascada presupuestal 2026" });
     await waitFor(() => expect(within(cascada).getAllByRole("listitem")[0]).toHaveTextContent("120.000.000"));
   });

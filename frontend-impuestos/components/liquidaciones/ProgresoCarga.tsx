@@ -8,7 +8,7 @@ import { VehicleLoader } from "@flit/ui/Loader";
 import { BOTON_REINTENTAR_CLS, TARJETA_CLS } from "@/components/comun/estilos";
 import { hrefConEmpresa } from "@/lib/empresaSeleccionada";
 import { mensajeErrorFijo } from "@/lib/errores";
-import { obtenerTrabajoCarga } from "@/lib/flota/api";
+import { obtenerTrabajoCarga, reintentarTrabajoCarga } from "@/lib/flota/api";
 import type { TrabajoCarga } from "@/lib/flota/tipos";
 import { formatoCifra } from "@/lib/liquidaciones/formato";
 
@@ -61,7 +61,20 @@ export function ProgresoCarga({ trabajoId, empresa, onLista }: { trabajoId: stri
     };
   }, [trabajoId, empresa, vuelta]);
 
-  const reintentarCarga = () => router.push(hrefConEmpresa("/liquidaciones/masiva", empresa));
+  // A4: un trabajo `reintentable` se reanuda en el servidor (POST …/reintentar); si no, se vuelve a la carga masiva.
+  const reintentarCarga = () => {
+    if (estado.tipo === "listo" && estado.trabajo.reintentable) {
+      reintentarTrabajoCarga(trabajoId, { empresa }).then(
+        (trabajo) => {
+          setEstado({ tipo: "listo", trabajo });
+          setVuelta((n) => n + 1);
+        },
+        () => router.push(hrefConEmpresa("/liquidaciones/masiva", empresa)),
+      );
+      return;
+    }
+    router.push(hrefConEmpresa("/liquidaciones/masiva", empresa));
+  };
 
   if (estado.tipo === "cargando") return <VehicleLoader label="Consultando la carga…" />;
   if (estado.tipo === "error") {

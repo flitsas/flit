@@ -35,6 +35,7 @@ function api(alertas: unknown[] = [ALERTA]) {
         cuerpoReproceso = JSON.parse(String(init?.body));
         return Response.json({ aceptadas: 12, rechazadas: [] });
       }
+      if (url.pathname.endsWith("/alertas/contador")) return Response.json({ abiertas: alertas.length });
       if (url.pathname.endsWith("/alertas")) return Response.json({ items: alertas, total: alertas.length, page: 1, pageSize: 20 });
       if (url.pathname.endsWith("/notificaciones")) return Response.json({ items: [{ id: "n1", leida: false, titulo: "Lote terminado", liquidacionId: "L", creadaEn: "2026-12-10T10:00:00Z" }] });
       return Response.json({});
