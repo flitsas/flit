@@ -6,7 +6,7 @@ import { Modal } from '@/components/atom/Modal';
 import { SeccionCargando, SeccionError } from '@/components/operacion/detalle/primitivos';
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { estadoLabel, estadoLabelConOrigen } from '@/lib/tramites/estados';
-import { textoDocumentoCargadoAdmin } from '@/components/operacion/detalle/timeline-mappers';
+import { textoDocumentoCargadoAdmin, textoObservacionFurActualizada } from '@/components/operacion/detalle/timeline-mappers';
 import { EtiquetaEstado } from './EtiquetaEstado';
 import { tramiteLabel, vehiculo } from '@/lib/tramites/tramites-row-labels';
 import type {
@@ -356,6 +356,18 @@ function eventoALinea(e: ProcedureInstanceEvent, index: number): ItemLinea {
       titulo: 'Documento actualizado por el administrador',
       quien: e.createdByName ? `Cargado por ${e.createdByName}` : 'Cargado por administrador',
       motivo: textoDocumentoCargadoAdmin(e),
+    };
+  }
+
+  if (e.tipo === 'observacion_fur_actualizada') {
+    // HU #14950 — evento de control, no estado: el trámite sigue en Entregado.
+    return {
+      key,
+      kind: 'evento',
+      fecha: e.createdAt,
+      titulo: 'Observación del FUR actualizada',
+      quien: e.createdByName ? `Actualizada por ${e.createdByName}` : 'Actualizada por un usuario',
+      motivo: textoObservacionFurActualizada(e),
     };
   }
 
