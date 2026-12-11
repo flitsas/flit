@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Api.Plataforma;
+using Flit.Impuestos.Domain.Libro;
 using Flit.Impuestos.Domain.Liquidaciones;
 using Flit.Impuestos.Tests.Api;
 using Flit.Impuestos.Tests.Resultados;
@@ -138,6 +139,122 @@ public sealed class ListadoPlacasTests
             .Should().Equal("PRO001");
         await using var db = ajena.Contexto();
         (await db.Set<PlacaCompania>().CountAsync(ct)).Should().Be(2, "la ajena sí tiene sus placas");
+    }
+
+    // ------------------------------------------------------------------ situación (Kyverum A y B)
+
+    [Fact]
+    public async Task Situacion_por_placa_con_la_ultima_exitosa_y_ultima_fallida()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var flota = await EscenarioSituacionesAsync(api, ct);
+
+        using var json = await PlacasAsync(api, flota.Empresa, ct, "?pageSize=100");
+
+        var filas = json.RootElement.GetProperty("items").EnumerateArray().ToDictionary(f => f.GetProperty("placa").GetString()!);
+        filas.Keys.Should().BeEquivalentTo(["LOT001", "DEU001", "DEU002", "PAZ001", "SIN001", "COB001", "CUR001", "ERR001", "COA001"],
+            "sin filtro se excluyen las NO_APLICA (servicio público)");
+        json.RootElement.GetProperty("total").GetInt32().Should().Be(9);
+        Situacion(filas["DEU001"]).Should().Be("CON_DEUDA");
+        filas["DEU001"].GetProperty("situacionTotal").GetDecimal().Should().Be(500m, "el total es el de la última exitosa");
+        filas["DEU001"].GetProperty("ultimaFallida").GetBoolean().Should().BeTrue("la más reciente es posterior y falló");
+        filas["DEU001"].GetProperty("estado").GetString().Should().Be("ERROR", "estado sigue siendo el de la última ejecución");
+        filas["DEU001"].GetProperty("total").ValueKind.Should().Be(JsonValueKind.Null, "total sigue siendo el de la última ejecución");
+        Situacion(filas["DEU002"]).Should().Be("CON_DEUDA");
+        filas["DEU002"].GetProperty("situacionTotal").ValueKind.Should().Be(JsonValueKind.Null, "con deuda sin valor del portal");
+        filas["DEU002"].GetProperty("ultimaFallida").GetBoolean().Should().BeFalse();
+        Situacion(filas["PAZ001"]).Should().Be("AL_DIA");
+        Situacion(filas["SIN001"]).Should().Be("SIN_OBLIGACION");
+        Situacion(filas["COB001"]).Should().Be("SIN_COBERTURA");
+        filas["COB001"].GetProperty("ultimaFallida").GetBoolean().Should().BeFalse("no hay exitosa");
+        filas["COB001"].GetProperty("situacionTotal").ValueKind.Should().Be(JsonValueKind.Null);
+        Situacion(filas["CUR001"]).Should().Be("EN_CURSO");
+        Situacion(filas["ERR001"]).Should().Be("SIN_INFORMACION");
+        Situacion(filas["COA001"]).Should().Be("COACTIVO", "una obligación NO_LIQUIDABLE manda sobre CON_DEUDA");
+        filas["COA001"].GetProperty("situacionTotal").GetDecimal().Should().Be(100m);
+        Situacion(filas["LOT001"]).Should().Be("CON_DEUDA");
+    }
+
+    [Theory]
+    [InlineData("NO_APLICA", "PUB001")]
+    [InlineData("CON_DEUDA", "COA001,DEU001,DEU002,LOT001")]
+    [InlineData("COACTIVO", "COA001")]
+    [InlineData("AL_DIA", "PAZ001")]
+    [InlineData("SIN_OBLIGACION", "SIN001")]
+    [InlineData("SIN_INFORMACION", "COB001,CUR001,ERR001")]
+    public async Task Filtro_situacion_deja_solo_las_placas_de_esa_situacion(string situacion, string esperadas)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var flota = await EscenarioSituacionesAsync(api, ct);
+
+        using var json = await PlacasAsync(api, flota.Empresa, ct, $"?situacion={situacion}&orden=placa&pageSize=100");
+
+        json.RootElement.GetProperty("items").EnumerateArray().Select(f => f.GetProperty("placa").GetString())
+            .Should().Equal(esperadas.Split(','));
+        json.RootElement.GetProperty("total").GetInt32().Should().Be(esperadas.Split(',').Length);
+    }
+
+    [Fact]
+    public async Task Filtro_situacion_se_combina_con_los_demas_y_un_valor_invalido_responde_400()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var flota = await EscenarioSituacionesAsync(api, ct);
+
+        using var json = await PlacasAsync(api, flota.Empresa, ct, "?situacion=CON_DEUDA&origen=express&placa=DEU&orden=placa");
+        using var r = await api.Cliente(api.Token(empresa: flota.Empresa, permisos: Lector))
+            .GetAsync("/api/v1/impuestos/liquidaciones/placas?situacion=EN_CURSO", ct);
+
+        json.RootElement.GetProperty("items").EnumerateArray().Select(f => f.GetProperty("placa").GetString()).Should().Equal("DEU001", "DEU002");
+        r.StatusCode.Should().Be(HttpStatusCode.BadRequest, "EN_CURSO es una situación de la fila, no un valor del filtro");
+        (await r.Content.ReadAsStringAsync(ct)).Should().Contain("FILTRO_INVALIDO");
+    }
+
+    private static string? Situacion(JsonElement fila) => fila.GetProperty("situacion").GetString();
+
+    /// <summary>
+    /// Flota con una placa por situación: LOT001 (lote, con deuda, sin departamento), DEU001 (exitosa con deuda y luego ERROR),
+    /// DEU002 (con deuda sin valor), PAZ001, SIN001, COB001 (departamento 25 no habilitado), CUR001 (ENVIADO), ERR001, COA001
+    /// (con deuda y una obligación NO_LIQUIDABLE) y PUB001 (NO_APLICA).
+    /// </summary>
+    internal static async Task<EntornoFlota> EscenarioSituacionesAsync(ApiDePrueba api, CancellationToken ct)
+    {
+        var flota = await EntornoFlota.CrearAsync(api, ct, "LOT001");
+        await E.SembrarAsync(api, flota.Empresa, "DEU001", ct,
+            new E.Ejecucion(Hoy.AddDays(-3), Total: 500m),
+            new E.Ejecucion(Hoy.AddDays(-1), Estado: EstadoItem.Error, Resultado: null, Total: null));
+        await E.SembrarAsync(api, flota.Empresa, "DEU002", ct, new E.Ejecucion(Hoy.AddDays(-2), Total: null));
+        await E.SembrarAsync(api, flota.Empresa, "PAZ001", ct, new E.Ejecucion(Hoy.AddDays(-2), Resultado: "paz_y_salvo", Total: 0m));
+        await E.SembrarAsync(api, flota.Empresa, "SIN001", ct, new E.Ejecucion(Hoy.AddDays(-2), Resultado: "sin_obligacion", Total: null));
+        await E.SembrarAsync(api, flota.Empresa, "COB001", ct,
+            new E.Ejecucion(Hoy.AddDays(-2), Estado: EstadoItem.DepartamentoNoHabilitado, Resultado: null, Total: null, Departamento: "25"));
+        await E.SembrarAsync(api, flota.Empresa, "CUR001", ct, new E.Ejecucion(Hoy.AddDays(-2), Estado: EstadoItem.Enviado, Resultado: null, Total: null));
+        await E.SembrarAsync(api, flota.Empresa, "ERR001", ct, new E.Ejecucion(Hoy.AddDays(-2), Estado: EstadoItem.Error, Resultado: null, Total: null));
+        await E.SembrarAsync(api, flota.Empresa, "COA001", ct, new E.Ejecucion(Hoy.AddDays(-2), Total: 100m));
+        await E.SembrarAsync(api, flota.Empresa, "PUB001", ct, new E.Ejecucion(Hoy.AddDays(-2), Estado: EstadoItem.NoAplica, Resultado: null, Total: null));
+        await using var db = flota.Contexto();
+        var coa = await db.Set<PlacaCompania>().SingleAsync(p => p.Placa == "COA001", ct);
+        var ahora = DateTimeOffset.UtcNow;
+        db.Add(new ObligacionFiscal
+        {
+            TenantId = flota.Empresa,
+            PlacaCompaniaId = coa.Id,
+            Vigencia = 2024,
+            DepartamentoCodigo = "05",
+            Estado = EstadosObligacion.NoLiquidable,
+            PrimerIntentoId = Guid.NewGuid(),
+            PrimeraObservacion = ahora,
+            UltimoIntentoDeudaId = Guid.NewGuid(),
+            UltimaObservacionDeuda = ahora,
+            ActualizadoEn = ahora,
+        });
+        await db.SaveChangesAsync(ct);
+        return flota;
     }
 
     internal static async Task<JsonDocument> PlacasAsync(ApiDePrueba api, Guid empresa, CancellationToken ct, string consulta = "")

@@ -78,7 +78,7 @@ public static class EjecucionesPlaca
         {
             placa,
             resumen,
-            items = ordenadas.Skip((pagina - 1) * tamano).Take(tamano).Select(x => Ejecucion(x.v, x.s)).ToList(),
+            items = ordenadas.Skip((pagina - 1) * tamano).Take(tamano).Select(x => Ejecucion(x.v, x.s, proteccion)).ToList(),
             total = vistas.Count,
             page = pagina,
             pageSize = tamano,
@@ -158,7 +158,7 @@ public static class EjecucionesPlaca
         LiquidacionItemIntento Intento, LiquidacionItem Item, Liquidacion Lote, int Numero, DateTimeOffset IniciadoEn, DateTimeOffset? TerminadoEn,
         EstadoItem Estado, string? ResultadoStatus, CapaFallo? Capa, string? ErrorCodigo, ClaseError? ErrorClase, string? ErrorMensaje,
         decimal? Total, bool Parcial, byte[]? Propietario, string? OrigenDireccion, string? OrigenCorreo, string? OrigenTelefono, string? ContactoNombre,
-        Guid? ConsultaRunt,
+        Guid? ConsultaRunt, byte[]? ResultadoCifrado,
         List<LiquidacionPeriodo> Periodos, List<Recibo> Recibos, bool Registrada);
 
     private static VistaEjecucion Vista(
@@ -182,6 +182,7 @@ public static class EjecucionesPlaca
             vivo ? i.OrigenTelefono : t.OrigenTelefono,
             vivo ? i.ContactoNombre : t.ContactoNombre,
             vivo ? i.ConsultaRuntId : t.ConsultaRuntId,
+            vivo ? i.ResultadoCifrado ?? t.ResultadoCifrado : t.ResultadoCifrado,
             [.. periodos.Where(p => p.ItemId == i.Id && p.IntentoNumero == t.Numero).OrderBy(p => p.Periodo, StringComparer.Ordinal)],
             [.. recibos.Where(r => r.ItemId == i.Id && r.IntentoNumero == t.Numero).OrderBy(r => r.Id)],
             registrada);
@@ -195,7 +196,13 @@ public static class EjecucionesPlaca
         [.. Avisos(v.Intento.Warnings).Select(a => new AvisoParaSenales(a.Codigo, a.Periodo))],
         Documento(v.Propietario, proteccion));
 
-    private static object Ejecucion(VistaEjecucion v, SenalesEjecucion s) => new
+    private static object Ejecucion(VistaEjecucion v, SenalesEjecucion s, IProteccionImpuestos proteccion)
+    {
+        var motivos = v.Periodos.Any(p => p.NoLiquidable) ? MotivosNoLiquidable(v.ResultadoCifrado, proteccion) : new Dictionary<int, string>();
+        return EjecucionDto(v, s, motivos);
+    }
+
+    private static object EjecucionDto(VistaEjecucion v, SenalesEjecucion s, Dictionary<int, string> motivos) => new
     {
         ejecucionId = v.Registrada ? v.Intento.Id : (Guid?)null,
         numero = v.Numero,
@@ -230,6 +237,7 @@ public static class EjecucionesPlaca
             fechaLimite = p.Vencimiento,
             referencia = p.ReferenciaPago,
             noLiquidable = p.NoLiquidable,
+            motivoNoLiquidable = p.NoLiquidable && motivos.TryGetValue(Anio(p.Periodo), out var motivo) ? motivo : null,
             senales = s.De(Anio(p.Periodo)).Select(x => new { tipo = CodigosDeEnum.Codigo(x.Tipo), texto = x.Texto, dias = x.Dias }),
         }),
         recibos = v.Recibos.Select(r => new
@@ -306,6 +314,49 @@ public static class EjecucionesPlaca
 
         return avisos;
     }
+
+    /// <summary>
+    /// Motivo del portal por vigencia no liquidable (ajustes Kyverum D): el <c>message</c> de cada warning
+    /// <c>period_not_liquidable</c> de <c>result.warnings</c> del resultado guardado (cifrado), por su <c>period</c>. La columna
+    /// <c>warnings</c> del intento no guarda el <c>message</c>; sin resultado o ilegible, ninguno (no se inventa texto).
+    /// </summary>
+    private static Dictionary<int, string> MotivosNoLiquidable(byte[]? cifrado, IProteccionImpuestos proteccion)
+    {
+        var motivos = new Dictionary<int, string>();
+        if (cifrado is null)
+            return motivos;
+        try
+        {
+            using var doc = JsonDocument.Parse(proteccion.DesprotegerResultado(cifrado));
+            if (doc.RootElement.ValueKind != JsonValueKind.Object
+                || !doc.RootElement.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object
+                || !result.TryGetProperty("warnings", out var warnings) || warnings.ValueKind != JsonValueKind.Array)
+                return motivos;
+            foreach (var w in warnings.EnumerateArray().Where(w => w.ValueKind == JsonValueKind.Object))
+            {
+                var codigo = Texto(w, "code") ?? Texto(w, "type");
+                if (!string.Equals(codigo, SenalesPlaca.AvisoNoLiquidable, StringComparison.Ordinal) || Texto(w, "message") is not { Length: > 0 } mensaje)
+                    continue;
+                int? periodo = w.TryGetProperty("period", out var p) ? p.ValueKind switch
+                {
+                    JsonValueKind.Number when p.TryGetInt32(out var n) => n,
+                    JsonValueKind.String => Anio(p.GetString() ?? string.Empty),
+                    _ => null,
+                } : null;
+                if (periodo is > 0)
+                    motivos.TryAdd(periodo.Value, mensaje);
+            }
+        }
+        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or JsonException)
+        {
+            motivos.Clear();
+        }
+
+        return motivos;
+    }
+
+    private static string? Texto(JsonElement padre, string nombre) =>
+        padre.TryGetProperty(nombre, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     /// <summary><c>otros_cargos</c> (<c>[{descripcion, monto}]</c>) como <c>[{concepto, valor}]</c>; un monto sin dato es null.</summary>
     private static List<object> OtrosCargos(string json)

@@ -8,7 +8,7 @@ using Xunit;
 namespace Flit.Impuestos.Tests.Api;
 
 /// <summary>
-/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.5.0 y documenta toda ruta que la API
+/// HU #14959 (S2) — el contrato <c>contracts/openapi/impuestos.v1.yaml</c> es la 1.6.0 y documenta toda ruta que la API
 /// mapea bajo <see cref="Program.Prefijo"/>. Una ruta mapeada que falta en el yaml hace fallar la prueba con su nombre.
 /// </summary>
 /// <example>
@@ -20,14 +20,15 @@ namespace Flit.Impuestos.Tests.Api;
 public sealed partial class ContratoOpenApiTests
 {
     [Fact]
-    public void El_contrato_es_la_1_5_0_con_las_rutas_de_flota()
+    public void El_contrato_es_la_1_6_0_con_las_rutas_de_flota()
     {
         var texto = File.ReadAllText(RutaContrato());
-        texto.Should().Contain("version: \"1.5.0\"");
-        texto.Should().Contain("Deltas 1.5.0");
+        texto.Should().Contain("version: \"1.6.0\"");
+        texto.Should().Contain("Deltas 1.5.0").And.Contain("Deltas 1.6.0");
         var rutas = RutasDelContrato();
         rutas.Should().Contain([
             "/api/v1/impuestos/liquidaciones/placas",
+            "/api/v1/impuestos/liquidaciones/placas/resumen",
             "/api/v1/impuestos/liquidaciones/placas/{}/ejecuciones",
             "/api/v1/impuestos/liquidaciones/placas/{}/liquidar",
             "/api/v1/impuestos/liquidaciones/reprocesos",
@@ -50,6 +51,23 @@ public sealed partial class ContratoOpenApiTests
         var propiedades = lineas.Skip(esquema + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)).ToList();
         propiedades.Should().Contain(l => l.Contains("anulado: { type: boolean }", StringComparison.Ordinal));
         propiedades.Should().Contain(l => l.Contains("required:", StringComparison.Ordinal) && l.Contains("anulado", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("PlacaFlota", "situacion,situacionTotal,ultimaFallida,NO_APLICA,COACTIVO,CON_DEUDA,AL_DIA,SIN_OBLIGACION,SIN_COBERTURA,EN_CURSO,SIN_INFORMACION")]
+    [InlineData("ResumenPlacasFlota", "conDeuda,coactivo,alDia,sinObligacion,sinInformacion,noAplica,departamentos,sinValor")]
+    [InlineData("VigenciaEjecucion", "motivoNoLiquidable")]
+    public void El_contrato_1_6_0_publica_la_situacion_el_resumen_y_el_motivo_no_liquidable(string esquema, string campos)
+    {
+        // Ajustes Kyverum (HU #14959): campos exactos que consume el frontend de flota.
+        var lineas = File.ReadAllLines(RutaContrato());
+        var inicio = Array.IndexOf(lineas, $"    {esquema}:");
+        inicio.Should().BeGreaterThan(0, $"falta el esquema {esquema}");
+        var bloque = string.Join('\n', lineas.Skip(inicio + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)));
+        foreach (var campo in campos.Split(','))
+            bloque.Should().Contain(campo, $"{esquema} debe publicar {campo}");
+        var ruta = Array.IndexOf(lineas, "  /api/v1/impuestos/liquidaciones/placas:");
+        string.Join('\n', lineas.Skip(ruta + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal))).Should().Contain("name: situacion");
     }
 
     [Theory]
