@@ -77,6 +77,14 @@ internal static partial class ReportesEndpoints
         var (definicion, filtro) = Leer(tipo, http.Request.Query, d, paginado: true);
         var alcance = await d.Filtro.ResolverAsync(http.Request.Query[EmpresaExplicita.Parametro], Recurso, ct).ConfigureAwait(false);
         await using var fuente = FuenteLiquidaciones.Abrir(alcance, d.Almacen, d.Lectura);
+        if (ReportesFlota.Es(definicion.Tipo))
+        {
+            var (totalFlota, filasFlota) = await ReportesFlota.LeerAsync(
+                fuente.Db, alcance, definicion, filtro, ConFechas(http.Request.Query), RangoDias.Hoy(d.Reloj), paginar: true, ct).ConfigureAwait(false);
+            d.Registro.Registrar(definicion, "json", alcance, filasFlota.Count);
+            return Results.Ok(new PaginaReporteDto(definicion.Codigo, CatalogoReportes.Columnas(definicion, alcance.Global), filasFlota, totalFlota, filtro.Page, filtro.PageSize));
+        }
+
         var total = await ConsultaReportes.ContarAsync(fuente, definicion, filtro, ct).ConfigureAwait(false);
         var filas = await d.Consulta.LeerAsync(fuente, alcance, definicion, filtro, paginar: true, ct).ConfigureAwait(false);
         d.Registro.Registrar(definicion, "json", alcance, filas.Count);
@@ -141,11 +149,15 @@ internal static partial class ReportesEndpoints
         Guid? usuario = Unico(query, "usuario") is { } u ? (Guid.TryParse(u, out var id) && id != Guid.Empty ? id : throw ErroresLiquidaciones.Filtro("usuario")) : null;
         string? placa = Unico(query, "placa") is { } p ? (Placa.TryNormalizar(p, out var normalizada) ? normalizada : throw ErroresLiquidaciones.Filtro("placa")) : null;
         var page = paginado ? Entero(query, "page", 1, int.MaxValue, 1) : 1;
-        var pageSize = paginado ? Entero(query, "pageSize", PageSizePorDefecto, PageSizeMaximo, 1) : PageSizeMaximo;
+        var maximo = ReportesFlota.Es(definicion.Tipo) ? ReportesFlota.PageSizeMaximo : PageSizeMaximo;
+        var pageSize = paginado ? Entero(query, "pageSize", Math.Min(PageSizePorDefecto, maximo), maximo, 1) : maximo;
         return (definicion, new FiltroReporte(rango, tipoLiquidacion, estado, departamento, usuario, placa, page, pageSize));
     }
 
     /// <summary>El valor si viene una sola vez y no está vacío; null si no viene; 400 <c>FILTRO_INVALIDO</c> si se repite.</summary>
+    /// <summary>Los reportes de flota filtran por fecha solo si se pide <c>desde</c> o <c>hasta</c>.</summary>
+    private static bool ConFechas(IQueryCollection query) => query.ContainsKey("desde") || query.ContainsKey("hasta");
+
     private static string? Unico(IQueryCollection query, string campo)
     {
         var valores = query[campo];
