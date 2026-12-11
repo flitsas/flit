@@ -920,7 +920,9 @@ export function TramiteDetalleModal({
                           (detail?.events ?? []).filter(
                             (e) =>
                               e.tipo === 'reenvio_validacion_admin' ||
-                              e.tipo === 'identidad_manual_rechazada',
+                              e.tipo === 'identidad_manual_rechazada' ||
+                              e.tipo === 'identidad_solicitada' ||
+                              e.tipo === 'identidad_ayuda_solicitada',
                           ),
                         ),
                       ]}

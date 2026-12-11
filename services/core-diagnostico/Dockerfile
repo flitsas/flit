@@ -17,6 +17,9 @@ COPY core-identity/src/Flit.Platform.Grpc.Contracts/ /services/core-identity/src
 COPY core-identity/src/Flit.Identidad.Grpc.Contracts/ /services/core-identity/src/Flit.Identidad.Grpc.Contracts/
 COPY core-consultas/Directory.Build.props core-consultas/Directory.Packages.props /services/core-consultas/
 COPY core-consultas/src/Flit.Consultas.Grpc.Contracts/ /services/core-consultas/src/Flit.Consultas.Grpc.Contracts/
+# HU #14959: contactos de liquidación vía Flit.Impuestos.Grpc.Contracts (ImpuestosService).
+COPY core-impuestos/Directory.Build.props core-impuestos/Directory.Packages.props /services/core-impuestos/
+COPY core-impuestos/src/Flit.Impuestos.Grpc.Contracts/ /services/core-impuestos/src/Flit.Impuestos.Grpc.Contracts/
 COPY --from=contracts . /contracts/proto/
 COPY core-diagnostico/src/ ./src/
 RUN dotnet publish src/Flit.Diagnostico.Api/Flit.Diagnostico.Api.csproj \

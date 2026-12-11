@@ -49,6 +49,6 @@ public sealed class ManualCaptureImagesTests
     {
         ManualCaptureImages.MaxImageBytes.Should().Be(5 * 1024 * 1024);
         ManualCaptureImages.MaxSignatureBytes.Should().Be(2 * 1024 * 1024);
-        ManualCaptureImages.MaxRequestBytes.Should().BeGreaterThan(3 * ManualCaptureImages.MaxImageBytes + ManualCaptureImages.MaxSignatureBytes);
+        ManualCaptureImages.MaxRequestBytes.Should().BeGreaterThan(5 * ManualCaptureImages.MaxImageBytes + ManualCaptureImages.MaxSignatureBytes);
     }
 }

@@ -7,7 +7,7 @@ import { ApiError } from './types';
 import { createMockManualReviewClient } from './manual-review-mock';
 import type {
   ManualDetail,
-  ManualImageKind,
+  ManualGalleryKind,
   ManualApproveResult,
   ManualListParams,
   ManualListResponse,
@@ -18,7 +18,7 @@ export interface ManualReviewClient {
   listManual(params: ManualListParams, signal?: AbortSignal): Promise<ManualListResponse>;
   getManualDetail(id: string, signal?: AbortSignal): Promise<ManualDetail>;
   /** Imagen protegida como Blob: el JWT viaja en la cabecera, nunca en la URL. */
-  getManualImage(id: string, kind: ManualImageKind, signal?: AbortSignal): Promise<Blob>;
+  getManualImage(id: string, kind: ManualGalleryKind, signal?: AbortSignal): Promise<Blob>;
   approveManual(id: string): Promise<ManualApproveResult>;
   rejectManual(id: string, reasonCode: string): Promise<ManualRejectResult>;
 }
