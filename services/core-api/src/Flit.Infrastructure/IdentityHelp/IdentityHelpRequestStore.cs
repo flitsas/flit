@@ -11,7 +11,7 @@ namespace Flit.Infrastructure.IdentityHelp;
 
 /// <summary>
 /// Épica #14777 — persistencia de la solicitud de ayuda de la captura manual con SQL parametrizado sobre
-/// <c>tramites.identity_help_requests</c> / <c>identity_help_request_entries</c> (DDL 209; sin entidad EF: no toca el snapshot).
+/// <c>tramites.identity_help_requests</c> / <c>identity_help_request_entries</c> (DDL 213; sin entidad EF: no toca el snapshot).
 /// Registrar es UNA sentencia: cabecera (si no existe) + detalle, atómicas. Nada de concatenar valores en el SQL.
 /// </summary>
 internal sealed class IdentityHelpRequestStore(FlitDbContext db) : IIdentityHelpRequestStore

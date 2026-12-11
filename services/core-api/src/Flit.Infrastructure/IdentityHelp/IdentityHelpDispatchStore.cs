@@ -41,7 +41,7 @@ internal sealed record HelpDispatchContext(
     string CompanyName);
 
 /// <summary>
-/// Épica #14777 — acceso del despacho a <c>tramites.identity_help_requests</c> / <c>identity_help_request_entries</c> (DDL 209), con SQL
+/// Épica #14777 — acceso del despacho a <c>tramites.identity_help_requests</c> / <c>identity_help_request_entries</c> (DDL 213), con SQL
 /// parametrizado y sin entidad EF. El despacho es entre tenants: la app conecta como owner de las tablas (RLS decorativa), igual que
 /// los demás procesos en segundo plano.
 /// </summary>

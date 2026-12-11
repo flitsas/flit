@@ -2068,7 +2068,7 @@ internal sealed partial class ProcedureInstanceRepository(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Épica #14777 — SQL parametrizado sobre <c>tramites.identity_help_requests</c> (DDL 209; sin entidad EF). Solo las cabeceras con
+    /// Épica #14777 — SQL parametrizado sobre <c>tramites.identity_help_requests</c> (DDL 213; sin entidad EF). Solo las cabeceras con
     /// ticket ya creado; un arreglo vacío no consulta.
     /// </remarks>
     public async Task<IReadOnlyDictionary<Guid, int>> GetIdentityHelpTicketIdsAsync(
