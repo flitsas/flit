@@ -730,6 +730,11 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnName("mensaje_error")
                         .HasComment("@pii:low Mensaje de error de la fuente; sin documentos en claro.");
 
+                    b.Property<long?>("MontoTotal")
+                        .HasColumnType("bigint")
+                        .HasColumnName("monto_total")
+                        .HasComment("Impuesto (HU #14959): monto_total en pesos del intento exitoso; null si no se informó o en otras fuentes.");
+
                     b.Property<Guid?>("PersonaId")
                         .HasColumnType("uuid")
                         .HasColumnName("persona_id")
@@ -745,6 +750,11 @@ namespace Flit.Diagnostico.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id")
                         .HasComment("Empresa dueña de la celda.");
+
+                    b.Property<bool?>("TieneDeuda")
+                        .HasColumnType("boolean")
+                        .HasColumnName("tiene_deuda")
+                        .HasComment("Impuesto (HU #14959): tiene_deuda del resultado del intento exitoso; null en otras fuentes, en error o sin dato.");
 
                     b.Property<string>("TipoError")
                         .HasMaxLength(32)

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.8.1"
+  version: "1.9.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -74,6 +74,14 @@ info:
     (Diagnostico:Redaccion:Habilitado), estado_redaccion es PENDIENTE y redaccion_disponible_desde no es nula, el mismo
     predicado de la toma de la cola. Al agotar los reintentos la cola deja la fecha nula y el campo pasa a false.
     No se exponen intentos, lease ni fecha de toma.
+
+    Versión 1.9.0 (HU #14959, B8 y B9 del plan de corrección de flota): cambio aditivo. Rutas nuevas GET
+    /diagnosticos/{id}/vehiculos/{vid}/impuesto/consultas (permiso diagnostico.diagnosticos.ver; esquema
+    ListaConsultasImpuesto) y POST /diagnosticos/{id}/vehiculos/{vid}/impuesto/verificar-pago (permiso
+    diagnostico.consultas.reprocesar; 202 VerificacionPagoImpuesto, 409 CONSULTA_EN_CURSO). motivo_na suma
+    YA_LIQUIDADA_HOY (rótulo «Ya consultado hoy: paz y salvo»): la carga automática no consulta el impuesto si la última
+    consulta de hoy (America/Bogota) de la placa en la compañía quedó en paz y salvo, sin obligación o en curso; con deuda
+    o en error se consulta de nuevo. Ningún campo existente cambia de forma.
 
     Versión 1.8.1 (ajuste del impuesto, revisión 2026-12-09): cambio aditivo. Las advertencias de DetalleCelda declaran codigo
     (string, nullable, opcional): el warnings[].code del aviso, que el servidor ya enviaba; ausente en una validación. tipo_error
@@ -1998,6 +2006,111 @@ paths:
                 $ref: "#/components/schemas/ErrorRegla"
         "409":
           description: "`code` = CELDA_MODIFICADA: una celda cambió mientras se pedía el reintento; volver a leer la grilla."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/diagnosticos/{id}/vehiculos/{vid}/impuesto/consultas:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Id del lote.
+        schema:
+          type: string
+          format: uuid
+      - name: vid
+        in: path
+        required: true
+        description: Id del vehículo del lote.
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Tablero]
+      operationId: listarConsultasImpuesto
+      summary: Consultas de impuesto del vehículo
+      description: >
+        HU #14959 (B9, D10 y D10.1). Permiso diagnostico.diagnosticos.ver. Cada consulta de la celda IMPUESTO_DEPARTAMENTAL del
+        vehículo, de la más reciente a la más antigua: cada intento terminado (COMPLETADO con tiene_deuda y monto_total del
+        resultado de ese intento, o ERROR) y, si la celda está en vuelo, la consulta EN_CURSO o PENDIENTE (id = su trabajo, fecha
+        = cuándo salió). Una consulta nueva de «Verificar pago» aparece primero. Diagnóstico solo muestra el resultado; no
+        registra pagos en el libro mayor de Impuestos. Sin caché.
+      responses:
+        "200":
+          description: Consultas de impuesto del vehículo (lista vacía si la celda aún no se consultó).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListaConsultasImpuesto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.diagnosticos.ver; sin compañía (`code` = SIN_EMPRESA); compañía sin Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: "`code` = NO_ENCONTRADO: el lote no existe, es de otra compañía o (con PROPIOS) de otro usuario, el vehículo no es del lote o no tiene consulta de impuesto."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+
+  /api/v1/diagnostico/diagnosticos/{id}/vehiculos/{vid}/impuesto/verificar-pago:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Id del lote.
+        schema:
+          type: string
+          format: uuid
+      - name: vid
+        in: path
+        required: true
+        description: Id del vehículo del lote.
+        schema:
+          type: string
+          format: uuid
+    post:
+      tags: [Tablero]
+      operationId: verificarPagoImpuesto
+      summary: Verifica el pago del impuesto con una consulta nueva
+      description: >
+        HU #14959 (B9, D10.1). Permiso diagnostico.consultas.reprocesar. Sin cuerpo: lo que venga se ignora. Publica una
+        consulta nueva del impuesto de la placa por el camino del reproceso: no reutiliza el dato de hoy ni aplica la regla del
+        mismo día, así que consulta aunque la de hoy haya quedado en paz y salvo. La consulta queda como un intento nuevo de
+        la celda (disparador=REPROCESO con el usuario del token) y aparece primero en GET …/impuesto/consultas. Si el lote
+        estaba COMPLETADO o INCOMPLETO vuelve a EN_PROCESO, como en el reproceso. Diagnóstico no registra pagos en el libro
+        mayor de Impuestos.
+      responses:
+        "202":
+          description: Consulta nueva en curso (o PENDIENTE si espera cupo del departamento o la RUNT del vehículo).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerificacionPagoImpuesto"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Sin diagnostico.consultas.reprocesar; sin compañía (`code` = SIN_EMPRESA) o sin usuario (`code` = SIN_USUARIO); compañía sin Diagnóstico activo (`code` = PRODUCTO_NO_HABILITADO).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "404":
+          description: "`code` = NO_ENCONTRADO: el lote no existe, es de otra compañía o (con PROPIOS) de otro usuario, el vehículo no es del lote o no tiene consulta de impuesto."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorRegla"
+        "409":
+          description: >
+            Nada cambia: `code` = CONSULTA_EN_CURSO (la consulta anterior del impuesto sigue en curso; esperar su resultado) o
+            CELDA_MODIFICADA (la consulta cambió mientras se pedía; volver a leer el detalle).
           content:
             application/json:
               schema:
@@ -6397,7 +6510,7 @@ components:
         motivo_na:
           type: string
           nullable: true
-          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO o SIN_DOCUMENTO_LOCATARIO."
+          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO o YA_LIQUIDADA_HOY."
         motivo_na_etiqueta:
           type: string
           nullable: true
@@ -6497,6 +6610,54 @@ components:
           type: integer
           minimum: 0
           description: Celdas que se reencolaron con un trabajo_id nuevo (0 si no había ninguna pegada).
+
+    ConsultaImpuesto:
+      type: object
+      description: Una consulta de impuesto del vehículo (HU #14959, B9).
+      required: [id, fecha, estado, tiene_deuda, monto_total]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id del intento; en la consulta en vuelo, el de su trabajo.
+        fecha:
+          type: string
+          format: date-time
+          description: Inicio de la consulta.
+        estado:
+          type: string
+          enum: [EN_CURSO, PENDIENTE, COMPLETADO, ERROR]
+        tiene_deuda:
+          type: boolean
+          nullable: true
+          description: true con deuda; false en paz y salvo o sin obligación; null sin resultado (en curso, pendiente o error).
+        monto_total:
+          type: integer
+          format: int64
+          nullable: true
+          description: Total en pesos que informó la consulta; null si no lo informó o no hay resultado.
+
+    ListaConsultasImpuesto:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: De la más reciente a la más antigua.
+          items:
+            $ref: "#/components/schemas/ConsultaImpuesto"
+
+    VerificacionPagoImpuesto:
+      type: object
+      required: [id, estado]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id de la consulta nueva (el mismo de GET …/impuesto/consultas).
+        estado:
+          type: string
+          description: Estado de la celda tras publicar (EN_CURSO; PENDIENTE si espera cupo o la RUNT).
 
     HistorialLote:
       type: object
@@ -7057,7 +7218,7 @@ components:
         motivo_na:
           type: string
           nullable: true
-          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO o SIN_DOCUMENTO_LOCATARIO."
+          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO o YA_LIQUIDADA_HOY."
         tipo_error:
           type: string
           nullable: true

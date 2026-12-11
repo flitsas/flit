@@ -207,6 +207,7 @@ public static class Modulos
         Derivacion.DerivacionEndpoints.Map(api);
         Dictamen.DictamenEndpoints.Map(api);
         Consultas.EndpointsReproceso.Map(api);
+        Consultas.EndpointsImpuesto.Map(api);
         Reportes.ReportesEndpoints.Map(api);
         Reportes.EvidenciasEndpoints.Map(api);
         Preferencias.PreferenciasEndpoints.Map(api);

@@ -93,6 +93,7 @@ public static class Program
         Modulos.Derivacion.DerivacionEndpoints.AddDerivacion(builder.Services, builder.Configuration);
         // HU #13746: reproceso de una celda en ERROR (POST /consultas/{cid}/reprocesar).
         Modulos.Consultas.EndpointsReproceso.AddReproceso(builder.Services);
+        Modulos.Consultas.EndpointsImpuesto.AddConsultasImpuesto(builder.Services);
         // HU #13800: llenado manual de una celda en ERROR desde el backoffice (PUT /backoffice/consultas/{cid}/manual).
         Modulos.Backoffice.LlenadoManualEndpoints.AddLlenadoManual(builder.Services);
         // HU #14579 (ADR-0088): reportes con PII de la compañía y, aparte, los del backoffice (consumo y restricción de {tipo}); las

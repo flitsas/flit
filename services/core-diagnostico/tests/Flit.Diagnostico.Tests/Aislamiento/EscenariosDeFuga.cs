@@ -3,6 +3,7 @@ using Flit.Diagnostico.Api.Modulos.Carga;
 using Flit.Diagnostico.Api.Modulos.Catalogos;
 using Flit.Diagnostico.Api.Modulos.Comun;
 using Flit.Diagnostico.Api.Modulos.Configuracion;
+using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Diagnosticos;
 using Flit.Diagnostico.Api.Modulos.Dictamen;
 using Flit.Diagnostico.Api.Modulos.Tablero;
@@ -230,6 +231,12 @@ public static class EscenariosDeFuga
     /// Excel de un vehículo no lleva placa, así que lo que no cruza es el id de la empresa (como la plantilla).
     /// </summary>
     public const string RutaDeuda = Program.Prefijo + DiagnosticosEndpoints.Ruta + "/{id:guid}/vehiculos/{vid:guid}/deuda";
+
+    /// <summary>
+    /// Consultas de impuesto del vehículo (HU #14959, B9): cada empresa siembra la celda del impuesto con un intento; la lista devuelve
+    /// el id del intento y con el token de A la del vehículo de B responde 404 sin él.
+    /// </summary>
+    public const string RutaConsultasImpuesto = Program.Prefijo + DiagnosticosEndpoints.Ruta + "/{id:guid}/vehiculos/{vid:guid}/impuesto/consultas";
 
     public const string RutaDeudaPdf = RutaDeuda + "/pdf";
 
@@ -475,6 +482,30 @@ public static class EscenariosDeFuga
             var (lote, vehiculo) = await TerminadoAsync(empresa, ct);
             return new Sembrado($"{Tablero.Tablero.RutaDetalle(lote, vehiculo, "RUNT")}/auditoria/pdf", [PlacaDe(empresa)]);
         }, Reportes.PdfDePrueba.TextoAsync),
+        new EscenarioDeFuga(RutaConsultasImpuesto, async (empresa, ct) =>
+        {
+            var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, nombre: "Lote de impuesto", vehiculos:
+                [new(PlacaDe(empresa), [new(Fuente.Runt, EstadoCelda.Completado, 1), new(Fuente.ImpuestoDepartamental, EstadoCelda.Completado, 1)])]);
+            var celda = lote.Celdas.Single(c => c.Fuente == Fuente.ImpuestoDepartamental);
+            var intento = new IntentoConsulta
+            {
+                DiagnosticoId = celda.DiagnosticoId,
+                VehiculoId = celda.VehiculoId,
+                ConsultaId = celda.Id,
+                Fuente = celda.Fuente,
+                Disparador = DisparadorIntento.Auto,
+                Inicio = DateTimeOffset.UtcNow,
+                Fin = DateTimeOffset.UtcNow,
+                Estado = ResultadoIntento.Success,
+            };
+            await using (var db = empresa.Db())
+            {
+                db.Add(intento);
+                await db.SaveChangesAsync(ct);
+            }
+
+            return new Sembrado($"{Program.Prefijo}{DiagnosticosEndpoints.Ruta}/{lote.Id}/vehiculos/{celda.VehiculoId}/impuesto/consultas", [intento.Id.ToString()]);
+        }),
         new EscenarioDeFuga(RutaDeuda, async (empresa, ct) =>
         {
             var (lote, vehiculo) = await TerminadoAsync(empresa, ct);
