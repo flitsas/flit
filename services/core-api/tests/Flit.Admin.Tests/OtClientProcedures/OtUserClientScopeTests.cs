@@ -501,16 +501,20 @@ public sealed class OtUserClientScopeTests
     }
 
     [Fact]
-    public async Task Activacion_SinAlcanceEnLaInvitacion_NoCreaNada()
+    public async Task Activacion_SinAlcanceEnLaInvitacion_EscribeTodosExplicito()
     {
         var db = SeedDb();
         await using var ctx = NewContext(db);
         var data = new ActivationData(Guid.NewGuid(), "n@n.test", "N", "hash", OtTenant, [Guid.NewGuid()], AdminUser, DateTimeOffset.UtcNow);
+        var newUser = Guid.NewGuid();
 
-        await new OtInvitationClientScopeActivationHook(ctx).OnUserCreatedAsync(data, Guid.NewGuid(), Ct);
+        await new OtInvitationClientScopeActivationHook(ctx).OnUserCreatedAsync(data, newUser, Ct);
         await ctx.SaveChangesAsync(Ct);
 
-        (await ctx.OtUserClientScopes.CountAsync(Ct)).Should().Be(0);
+        // HU #14962 (A1): el alcance es explícito; sin alcance en la invitación queda 'todos' y sin compañías.
+        var scope = await ctx.OtUserClientScopes.Include(s => s.Clients).SingleAsync(s => s.UserId == newUser, Ct);
+        scope.Mode.Should().Be(OtUserClientScopeModes.Todos);
+        scope.Clients.Should().BeEmpty();
     }
 
     // ── Un actor restringido no puede ampliar (política 1) ─────────────────────────────────────────

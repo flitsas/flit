@@ -15,6 +15,12 @@ public static class OtClientScopeModes
     public const string Todos = "todos";
     public const string Especificos = "especificos";
 
+    /// <summary>
+    /// Todo el OT menos los clientes reservados por otros (DDL 216, ADR-0099). Existe solo en base de datos: NO es válido
+    /// para escritura por API hasta A4 (<see cref="IsValid"/> lo rechaza a propósito: fail-closed).
+    /// </summary>
+    public const string ExceptoReservados = "excepto_reservados";
+
     public static bool IsValid(string? mode) => mode is Todos or Especificos;
 }
 
