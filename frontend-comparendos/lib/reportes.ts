@@ -339,6 +339,9 @@ export interface PlacaValor {
   cantidad: number;
   organismos: number;
   valor: number | null;
+  /** Con «todas las empresas» (SuperAdmin) la fila es de una empresa; null con una sola. */
+  empresaId?: string | null;
+  empresa?: string | null;
 }
 
 /** Último día de un mes «2027-02» → «2027-02-28». */

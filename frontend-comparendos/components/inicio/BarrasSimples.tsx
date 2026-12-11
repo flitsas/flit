@@ -18,6 +18,8 @@ export interface FilaBarra {
   titulo?: string;
   /** Color de esta barra (si no, el de la lista). */
   color?: string;
+  /** Sin barra: la cifra no es parte del total que mide la lista (p. ej. el coactivo de la cartera). */
+  sinBarra?: boolean;
 }
 
 /**
@@ -51,9 +53,11 @@ export function BarrasSimples({
               <span className="shrink-0 text-sm font-semibold tabular-nums text-[color:var(--di-text-primary)]">{f.cifra}</span>
             </span>
             {f.detalle && <span className="text-xs text-[color:var(--di-text-tertiary)]">{f.detalle}</span>}
-            <span aria-hidden="true" className="mt-1 block h-2 overflow-hidden rounded-full bg-[var(--kit-hover)]">
-              <span className="block h-full rounded-full" style={{ width: `${Math.min(100, Math.max(2, (f.valor / maximo) * 100))}%`, background: f.color ?? color }} />
-            </span>
+            {!f.sinBarra && (
+              <span aria-hidden="true" className="mt-1 block h-2 overflow-hidden rounded-full bg-[var(--kit-hover)]">
+                <span className="block h-full rounded-full" style={{ width: `${Math.min(100, Math.max(2, (f.valor / maximo) * 100))}%`, background: f.color ?? color }} />
+              </span>
+            )}
           </>
         );
         return (

@@ -17,17 +17,25 @@ const n = (x: number) => x.toLocaleString("es-CO");
  */
 export function CarteraGerente({ carga, alcance }: { carga: Carga<Cartera>; alcance: AlcanceEnlace }) {
   const c = carga.estado === "ready" ? carga.datos : null;
-  const fila = (clave: string, etiqueta: string, p: ParteCartera, color: string) => ({
-    clave,
-    etiqueta,
-    // La barra es el porcentaje (0–1) sobre los pendientes.
-    valor: Math.round((p.porcentaje ?? 0) * 1000),
-    cifra: `${porcentajeCorto(p.porcentaje)} · ${n(p.cantidad)}`,
-    detalle: pesosCorto(p.valor),
-    href: p.enlace && p.cantidad > 0 ? hrefEnlace(p.enlace, alcance) : undefined,
-    ariaLabel: `${etiqueta}: ${porcentajeCorto(p.porcentaje)} de los pendientes, ${n(p.cantidad)} ${p.cantidad === 1 ? "comparendo" : "comparendos"} por ${formatoPesos(p.valor)}. Ver en la bandeja`,
-    color,
-  });
+  const fila = (clave: string, etiqueta: string, p: ParteCartera, color: string) => {
+    // Sin porcentaje (el coactivo cuenta también lo pagado: no es una parte de los pendientes): solo cantidad y valor.
+    const conParte = p.porcentaje !== null;
+    const cantidad = `${n(p.cantidad)} ${p.cantidad === 1 ? "comparendo" : "comparendos"}`;
+    return {
+      clave,
+      etiqueta,
+      // La barra es el porcentaje (0–1) sobre los pendientes.
+      valor: Math.round((p.porcentaje ?? 0) * 1000),
+      sinBarra: !conParte,
+      cifra: conParte ? `${porcentajeCorto(p.porcentaje)} · ${n(p.cantidad)}` : n(p.cantidad),
+      detalle: pesosCorto(p.valor),
+      href: p.enlace && p.cantidad > 0 ? hrefEnlace(p.enlace, alcance) : undefined,
+      ariaLabel: conParte
+        ? `${etiqueta}: ${porcentajeCorto(p.porcentaje)} de los pendientes, ${cantidad} por ${formatoPesos(p.valor)}. Ver en la bandeja`
+        : `${etiqueta}: ${cantidad} por ${formatoPesos(p.valor)}. Ver en la bandeja`,
+      color,
+    };
+  };
   return (
     <PanelInicio
       titulo="De qué está hecha la cartera"

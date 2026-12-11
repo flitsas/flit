@@ -123,7 +123,7 @@ function Contenido() {
   const hallazgoTendencia = hallazgos.estado === "ready" ? hallazgos.datos?.hallazgos.find((h) => h.tipo === "tendencia") : undefined;
   const lectura = hallazgoTendencia
     ? `${cifraHallazgo(hallazgoTendencia)} ${hallazgoTendencia.titulo}. ${hallazgoTendencia.detalle}`
-    : lecturaTendencia(meses, (p) => etiquetaMes(p));
+    : lecturaTendencia(meses, (p) => etiquetaMes(p), undefined, periodo.hasta);
   // El mes en curso se sigue viendo, pero rotulado: todavía no cierra.
   const rotuloMes = (p: string) => (esMesEnCurso(p) ? `${etiquetaMes(p)} (en curso)` : etiquetaMes(p));
   // Cada mes abre la bandeja con lo que ocurrió en él, pagado o no (activos=todos): la serie cuenta también lo resuelto.
