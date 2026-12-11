@@ -29,7 +29,7 @@ namespace Flit.Admin.Tests.OtClientProcedures;
 /// <para>Uso de ejemplo del resolver: <c>new FakeScope([ClientA])</c> restringe al usuario a la compañía A;
 /// <c>new FakeScope(null)</c> es «todos».</para>
 /// </summary>
-public sealed class OtUserClientScopeTests
+public sealed partial class OtUserClientScopeTests
 {
     private static readonly Guid OtTenant = Guid.Parse("a0a0a0a0-0000-4000-8000-000000000001");
     private static readonly Guid ClientA = Guid.Parse("a0a0a0a0-0000-4000-8000-0000000000a1");
@@ -374,7 +374,7 @@ public sealed class OtUserClientScopeTests
     }
 
     [Fact]
-    public async Task Set_GuardaEspecificos_LeeElDetalle_AuditaYTodosBorraLaFila()
+    public async Task Set_GuardaEspecificos_LeeElDetalle_AuditaYTodosEscribeFilaExplicita()
     {
         var db = SeedDb(usuarios: true);
 
@@ -409,7 +409,8 @@ public sealed class OtUserClientScopeTests
         }
 
         await using var verify = NewContext(db);
-        (await verify.OtUserClientScopes.CountAsync(Ct)).Should().Be(0, "todos = ausencia de fila");
+        // HU #14965: 'todos' ya no borra la fila; queda explícito y sin lista.
+        (await verify.OtUserClientScopes.Select(x => x.Mode).ToListAsync(Ct)).Should().Equal(OtUserClientScopeModes.Todos);
         (await verify.OtUserClientScopeClients.CountAsync(Ct)).Should().Be(0);
         (await verify.UserPermissionAudits.OrderBy(a => a.CreatedAt).Select(a => a.ReasonCode).ToListAsync(Ct))
             .Should().Equal("todos>especificos:1", "especificos>todos:0");
