@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Icono } from "@flit/ui/Icono";
 import { StatusBadge, type StatusTone } from '@/components/atom/StatusBadge';
 import { IdentityValidationTrackingPanel } from '@/components/atom/IdentityValidationTrackingPanel';
+import { CapturasIdentidadSuperAdmin } from '@/components/atom/modules/CapturasIdentidadSuperAdmin';
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { useConsultaMode } from '@/components/operacion/ConsultaModeContext';
 import {
@@ -200,6 +201,9 @@ function FilaValidacion({
           ) : null}
         </span>
       </div>
+      {fila.validationId ? (
+        <CapturasIdentidadSuperAdmin validationId={fila.validationId} tenantId={tenantId} />
+      ) : null}
       {fila.validationId ? (
         <IdentityValidationTrackingPanel validationId={fila.validationId} tenantId={tenantId} compacto />
       ) : null}
