@@ -224,6 +224,28 @@ describe("B7 — Liquidar ahora y Verificar pago", () => {
   });
 });
 
+// 1.6.0: cada vigencia de la ejecución puede traer motivoNoLiquidable (texto del portal).
+describe("proceso fiscal y total por confirmar en las vigencias de la ejecución", () => {
+  it("no liquidable sin total: «Por confirmar»; columna «Proceso fiscal» con el motivo o «Ninguno»", async () => {
+    montar([ejecucion({ vigencias: [vigencia("2023", { noLiquidable: true, totalAPagar: null, motivoNoLiquidable: "Proceso de cobro coactivo" }), vigencia("2024")] })]);
+    const tabla = await screen.findByRole("table", { name: /Vigencias de la ejecución/ });
+    const cabeceras = within(tabla).getAllByRole("columnheader").map((h) => h.textContent);
+    expect(cabeceras).toContain("Proceso fiscal");
+    const col = (n: string) => cabeceras.indexOf(n);
+    const [, f2023, f2024] = within(tabla).getAllByRole("row");
+    const celdas = (f: HTMLElement) => Array.from(f.children).map((c) => c.textContent);
+    expect(celdas(f2023)[col("Total")]).toBe("Por confirmar");
+    expect(celdas(f2023)[col("Proceso fiscal")]).toBe("Proceso de cobro coactivo");
+    expect(celdas(f2024)[col("Proceso fiscal")]).toBe("Ninguno");
+  });
+
+  it("sin motivo en ninguna vigencia: sin columna «Proceso fiscal»", async () => {
+    montar([ejecucion()]);
+    const tabla = await screen.findByRole("table", { name: /Vigencias de la ejecución/ });
+    expect(within(tabla).queryByRole("columnheader", { name: "Proceso fiscal" })).toBeNull();
+  });
+});
+
 describe("B13 — señales en el detalle", () => {
   it("alertas por vigencia y resumen de la cabecera", async () => {
     montar([

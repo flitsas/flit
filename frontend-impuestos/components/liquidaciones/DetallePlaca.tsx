@@ -38,6 +38,7 @@ import {
   chipSenal,
   marcaEjecucion,
   resumenSenales,
+  TEXTOS_VIGENCIA,
   textoOmision,
   textoResultado,
 } from "@/lib/flota/textos";
@@ -322,12 +323,15 @@ function Senales({ senales }: { senales: readonly Senal[] }): ReactNode {
 }
 
 function TablaVigenciasEjecucion({ ejecucion: e }: { ejecucion: Ejecucion }) {
+  // 1.6.0: «Proceso fiscal» solo si alguna vigencia trae el motivo del portal; una no liquidable sin total, «Por confirmar».
+  const conMotivo = e.vigencias.some((v) => Boolean(v.motivoNoLiquidable?.trim()));
+  const columnas = conMotivo ? [...COLUMNAS_VIGENCIA, TEXTOS_VIGENCIA.procesoFiscal] : COLUMNAS_VIGENCIA;
   return (
     <div className={CONTENEDOR_TABLA_CLS}>
       <table aria-label={`Vigencias de la ejecución del ${formatoFecha(e.iniciadoEn)}`} className="w-full min-w-[960px] border-collapse text-sm">
         <thead>
           <tr>
-            {COLUMNAS_VIGENCIA.map((t, i) => (
+            {columnas.map((t, i) => (
               <th key={t} scope="col" className={`${CABECERA_TABLA_CLS} ${i > 0 && i < 7 ? "text-right" : ""}`} style={CABECERA_TABLA_ESTILO}>
                 {t}
               </th>
@@ -356,12 +360,13 @@ function TablaVigenciasEjecucion({ ejecucion: e }: { ejecucion: Ejecucion }) {
                 <Monto valor={v.descuentos} />
               </td>
               <td className={`${CELDA} text-right font-semibold`}>
-                <Monto valor={v.totalAPagar} />
+                <Monto valor={v.totalAPagar} vacio={v.noLiquidable ? TEXTOS_VIGENCIA.porConfirmar : undefined} />
               </td>
               <td className={CELDA}>{v.vencimiento ? <time dateTime={v.vencimiento}>{formatoFechaDia(v.vencimiento)}</time> : <Monto valor={null} />}</td>
               <td className={CELDA}>
                 <Senales senales={v.senales ?? []} />
               </td>
+              {conMotivo ? <td className={CELDA}>{v.motivoNoLiquidable?.trim() || TEXTOS_VIGENCIA.ninguno}</td> : null}
             </tr>
           ))}
         </tbody>
