@@ -24,7 +24,8 @@ public sealed record InfraccionFrecuente(string Codigo, string Descripcion, int 
 
 public sealed record EvitablesOperacion(Cifra Soat, Cifra TecnicoMecanica);
 
-public sealed record MesCalendario(string Periodo, int Caducan, int Prescriben);
+/// <summary><c>Valor</c> (Epic #14971): lo que suman los que caducan y los que prescriben ese mes; null sin el módulo de reportes.</summary>
+public sealed record MesCalendario(string Periodo, int Caducan, int Prescriben, decimal? Valor = null);
 
 public sealed record TramoAntiguedad(string Tramo, int Cantidad, decimal? Valor, DateOnly? Desde, DateOnly? Hasta);
 
@@ -40,7 +41,12 @@ public sealed record Operacion(
     EvitablesOperacion Evitables,
     IReadOnlyList<MesCalendario> Calendario,
     IReadOnlyList<TramoAntiguedad> Antiguedad,
-    IReadOnlyList<DpOrganismo> DpPorOrganismo);
+    IReadOnlyList<DpOrganismo> DpPorOrganismo,
+    IReadOnlyList<PlacaValor>? PlacasPorValor = null)
+{
+    /// <summary>Epic #14971: las 5 placas con más valor pendiente («Placas que más deben»). Vacía sin el módulo de reportes.</summary>
+    public IReadOnlyList<PlacaValor> PlacasPorValor { get; init; } = PlacasPorValor ?? [];
+}
 
 /// <summary>
 /// La lente de operación del Inicio de la gestora (rediseño de Comparendos, R2): vehículos que más repiten, infracciones,
@@ -152,6 +158,11 @@ public sealed partial class ServicioReportes
         decimal? concentracion = conPlaca == 0 ? null : Math.Round((decimal)ordenadas.Take(decil).Sum(p => p.N) / conPlaca, 4);
         var vehiculos = new VehiculosOperacion(ordenadas.Count(p => p.N >= 3), concentracion,
             ordenadas.Take(10).Select(p => new VehiculoRepetido(p.Placa, p.N, p.Organismos, V(p.V))).ToList());
+        // Epic #14971: las mismas filas ordenadas por valor. Sin el módulo, vacía: ni pesos ni el orden por pesos.
+        var porValor = conValores
+            ? placas.OrderByDescending(p => p.V).ThenByDescending(p => p.N).ThenBy(p => p.Placa, StringComparer.Ordinal).Take(5)
+                .Select(p => new PlacaValor(p.Placa, p.N, p.Organismos, p.V)).ToList()
+            : [];
 
         // 3. Infracciones más frecuentes (con su descripción del catálogo).
         var codigos = await pendientes.Where(c => c.CodigoInfraccion != null).GroupBy(c => c.CodigoInfraccion!)
@@ -166,15 +177,16 @@ public sealed partial class ServicioReportes
         var primerMes = new DateOnly(hoy.Year, hoy.Month, 1);
         var finVentana = primerMes.AddMonths(6);
         var caducan = await pendientes.Where(c => c.FechaCaducidad >= hoy && c.FechaCaducidad < finVentana)
-            .GroupBy(c => new { c.FechaCaducidad!.Value.Year, c.FechaCaducidad!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count() })
+            .GroupBy(c => new { c.FechaCaducidad!.Value.Year, c.FechaCaducidad!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count(), V = g.Sum(c => c.ValorTotal ?? 0) })
             .ToListAsync(ct).ConfigureAwait(false);
         var prescriben = await pendientes.Where(c => c.FechaPrescripcion >= hoy && c.FechaPrescripcion < finVentana)
-            .GroupBy(c => new { c.FechaPrescripcion!.Value.Year, c.FechaPrescripcion!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count() })
+            .GroupBy(c => new { c.FechaPrescripcion!.Value.Year, c.FechaPrescripcion!.Value.Month }).Select(g => new { g.Key.Year, g.Key.Month, N = g.Count(), V = g.Sum(c => c.ValorTotal ?? 0) })
             .ToListAsync(ct).ConfigureAwait(false);
         var calendario = Enumerable.Range(0, 6).Select(i => primerMes.AddMonths(i)).Select(m => new MesCalendario(
             m.ToString("yyyy-MM", CultureInfo.InvariantCulture),
             caducan.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.N),
-            prescriben.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.N))).ToList();
+            prescriben.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.N),
+            V(caducan.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.V) + prescriben.Where(x => x.Year == m.Year && x.Month == m.Month).Sum(x => x.V)))).ToList();
 
         // 5. Movimientos: lo que entró y lo que dejó de estar pendiente (pagado o inactivado). Sin periodo, los últimos 30
         // días (el Inicio); con periodo, los días del periodo (Gestión).
@@ -233,6 +245,7 @@ public sealed partial class ServicioReportes
             new EvitablesOperacion(new Cifra(t?.NSoat ?? 0, V(t?.VSoat ?? 0)), new Cifra(t?.NRtm ?? 0, V(t?.VRtm ?? 0))),
             calendario,
             antiguedad,
-            dpPorOrganismo);
+            dpPorOrganismo,
+            porValor);
     }
 }
