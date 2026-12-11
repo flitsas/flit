@@ -8380,6 +8380,53 @@ paths:
         "404":
           description: Kind inválido, validación inexistente o sin esa imagen en el ciclo actual (code not_found).
 
+  /api/v1/tramites/biometric-validations/{id}/provider-images/{kind}:
+    get:
+      operationId: getIdentityValidationProviderImage
+      tags: [Tramites, Identidad]
+      summary: Imagen de una validación de identidad, Kyverum o manual (solo Super Admin) — HU #14951, Feature #14943
+      description: >
+        Contrato uniforme para prevalidación, validación de trámite y validación manual. Entrega los bytes de la imagen desde
+        el almacenamiento de adjuntos, con su Content-Type real y `Cache-Control: no-store` (más `Pragma: no-cache` y
+        `X-Content-Type-Options: nosniff`). Es el único acceso: no hay URL pública ni firmada ni ruta de storage. Solo Super
+        Admin (403 `super_admin_required` al resto, 401 anónimo). `kind` ∈ `rostro`, `anverso`, `reverso`, `firma`
+        (alias `face`, `front`, `back`, `signature`); 404 `not_found` si el kind es otro, la validación no existe o esa imagen
+        no está disponible (`BiometricValidationDto.imagenes` = `no_devuelta`). En una validación manual solo cuenta la
+        captura del ciclo actual. Cada entrega queda auditada (`manual_imagenes_consultadas`, `recurso=imagen:<kind>; origen=<proveedor>`,
+        sin rutas ni PII).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [rostro, anverso, reverso, firma, face, front, back, signature]
+      responses:
+        "200":
+          description: Contenido de la imagen.
+          headers:
+            Cache-Control:
+              schema: { type: string, example: no-store }
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        "401":
+          description: Sin sesión.
+        "403":
+          description: El usuario no es Super Admin (code super_admin_required).
+        "404":
+          description: Kind inválido, validación inexistente o imagen no disponible (code not_found).
+
   /api/v1/tramites/biometric-validations/{id}/manual-approve:
     post:
       operationId: approveManualIdentityValidation
@@ -23571,6 +23618,8 @@ components:
             HU #14302 (Épica #14271) — `true` solo si la validación es MANUAL, está aprobada y su carta de identidad ya fue
             generada. Cuando es `true`, la carta se descarga por `GET /api/v1/tramites/instances/{id}/biometric/{validationId}/certificado`.
             No expone la ruta, la serie ni el hash.
+        imagenes:
+          $ref: "#/components/schemas/IdentityImagesStatus"
         kyverumVerificationId:
           type: string
           nullable: true
@@ -24191,6 +24240,20 @@ components:
           description: >
             HU #14302 — `true` solo si la validación es manual, está aprobada y su carta de identidad ya fue generada (misma regla
             que `BiometricValidationDto.cartaDisponible`). Se descarga por `GET /api/v1/tramites/biometric-validations/{id}/certificado`.
+    IdentityImagesStatus:
+      type: object
+      description: >
+        HU #14951 (Feature #14943) — estado de las 4 imágenes de una validación, uniforme para Kyverum y manual. Sin rutas ni URLs:
+        los bytes salen por `GET /api/v1/tramites/biometric-validations/{id}/provider-images/{kind}` (solo Super Admin). Solo es
+        significativo con la validación aprobada (Kyverum) o con captura recibida (manual); antes todas vienen `no_devuelta`.
+        Las validaciones Kyverum aprobadas antes de este cambio llenan rostro/anverso/reverso al abrir el detalle
+        (`GET /api/v1/tramites/biometric-validations/{id}`), no en el listado.
+      required: [rostro, anverso, reverso, firma]
+      properties:
+        rostro: { type: string, enum: [disponible, no_devuelta] }
+        anverso: { type: string, enum: [disponible, no_devuelta] }
+        reverso: { type: string, enum: [disponible, no_devuelta] }
+        firma: { type: string, enum: [disponible, no_devuelta] }
     ManualPhotoCheck:
       type: object
       required: [estado]

@@ -185,6 +185,7 @@ public static class DependencyInjection
         // HU #13297 — detalle e imágenes (auditados) de una validación manual, solo Super Admin.
         services.AddScoped<GetManualDetailHandler>();
         services.AddScoped<GetManualImageHandler>();
+        services.AddScoped<GetProviderImageHandler>(); // HU #14951
         // HU #11270 — vista agrupada por persona (ADR-0040); endpoint propio.
         services.AddScoped<ListTenantBiometricPersonsHandler>();
         // HU #12708 — Validación de Identidad de la red (cabeza de grupo, solo lectura).
