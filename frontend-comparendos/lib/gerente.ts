@@ -1,7 +1,7 @@
 // Reportería para el gerente (Epic #14971): tipos del contrato (records de ServicioReportes.Gerente.cs, en camelCase) y
 // utilidades puras de las pantallas. Escalas (aclaración del contrato, 11-12): Hallazgo.cifra con unidad «porcentaje» va en
 // 0–100 y con signo en la tendencia; ParteCartera.porcentaje y todas las tasas van en 0–1.
-import { hrefBandeja, type PlacaValor } from "@/lib/reportes";
+import { finDeMes, hrefBandeja, type PlacaValor } from "@/lib/reportes";
 
 export type { PlacaValor };
 
@@ -207,4 +207,11 @@ export function lecturaTendencia(meses: MesInfraccion[], nombre: (periodo: strin
   const cambio = Math.round(((ultimo.cantidad - promedio) / promedio) * 100);
   const como = cambio === 0 ? "igual que" : `${cambio > 0 ? `${cambio} % más` : `${-cambio} % menos`} que`;
   return `${base}, ${como} el promedio de los tres meses anteriores (${n(promedio)}).`;
+}
+
+/** Un mes de la serie por fecha de infracción en la bandeja: lo impuesto ese mes, pagado o no (la serie cuenta todo). */
+export function hrefMesInfraccion(periodo: string, alcance: AlcanceEnlace = {}): string {
+  const q: Record<string, string> = { imposicionDesde: `${periodo}-01`, imposicionHasta: finDeMes(periodo), activos: "todos" };
+  if (alcance.nit) q.nits = alcance.nit;
+  return hrefBandeja(q, { empresa: alcance.empresa, origen: "reportes" });
 }

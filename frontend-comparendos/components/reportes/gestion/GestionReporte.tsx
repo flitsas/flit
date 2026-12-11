@@ -12,6 +12,8 @@ import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { hrefBandeja, pesosCorto } from "@/lib/reportes";
 import { useCarga } from "@/lib/useCarga";
+import { GestionGerente } from "@/components/reportes/gerente/GestionGerente";
+import type { OperacionGerente } from "@/lib/gerente";
 import { BotonExcel } from "./excel";
 import { hojasGestion } from "./excelGestion";
 import { BarraFiltros, useFiltrosUrl } from "./filtrosUrl";
@@ -30,6 +32,10 @@ export function GestionReporte() {
   const clave = errorUrl ? null : `gestion:${JSON.stringify(filtros)}`;
   const datos = useCarga(clave, (signal) =>
     apiFetch<RespuestaGestion>("/reportes/gestion", { signal, query: { empresa: filtros.empresa, nit: filtros.nit, desde: filtros.desde, hasta: filtros.hasta } }),
+  );
+  // Epic #14971: lo nuevo del gerente, con el mismo alcance. Si falla, lo de siempre sigue igual.
+  const gerente = useCarga(clave && `gerente-operacion:${clave}`, (signal) =>
+    apiFetch<OperacionGerente>("/reportes/gerente/operacion", { signal, query: { empresa: filtros.empresa, nit: filtros.nit, desde: filtros.desde, hasta: filtros.hasta } }),
   );
   const g = datos.estado === "ready" ? datos.datos?.gestion : undefined;
   const a = datos.estado === "ready" ? datos.datos?.alcance : undefined;
@@ -118,7 +124,16 @@ export function GestionReporte() {
             <TarjetaMetrica etiqueta="Dejaron de estar pendientes" cifra={n(r.resueltos30)} pie={`Pagados o cerrados ${ventana}`} />
           </div>
 
-          <OperacionInicio o={g.operacion} empresa={filtros.empresa} corte={corte} sinTasa />
+          <OperacionInicio
+            o={g.operacion}
+            empresa={filtros.empresa}
+            corte={corte}
+            sinTasa
+            origen="reportes"
+            concentracionValor={gerente.estado === "ready" ? (gerente.datos?.concentracionValor ?? null) : null}
+          />
+
+          <GestionGerente carga={gerente} corte={limpio(corte)} empresa={filtros.empresa} />
 
           <PanelInicio
             titulo="Organismos con más comparendos"
@@ -134,7 +149,7 @@ export function GestionReporte() {
                 etiqueta: o.nombre,
                 valor: o.cantidad,
                 cifra: `${n(o.cantidad)} · ${pesosCorto(o.valor)}`,
-                href: o.organismoId && o.cantidad > 0 ? hrefBandeja({ organismos: o.organismoId, pagado: "false", ...limpio(corte) }, { empresa: filtros.empresa }) : undefined,
+                href: o.organismoId && o.cantidad > 0 ? hrefBandeja({ organismos: o.organismoId, pagado: "false", ...limpio(corte) }, { empresa: filtros.empresa, origen: "reportes" }) : undefined,
                 ariaLabel: o.organismoId ? `${o.nombre}: ${n(o.cantidad)} comparendos pendientes por ${formatoPesos(o.valor)}. Ver en la bandeja` : undefined,
               }))}
             />

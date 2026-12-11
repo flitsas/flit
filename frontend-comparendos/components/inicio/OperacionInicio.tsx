@@ -6,6 +6,7 @@ import { ChipFiltro, EMBUDO_CLS } from "@flit/ui/ChipsFiltro";
 import { METRICAS_GRID_CLS, TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { BarrasSimples } from "@/components/inicio/BarrasSimples";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
+import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
 import { formatoPesos } from "@/lib/format/date";
 import { etiquetaMes, formatoTasa, hrefBandeja, hrefTramo, PASOS_GESTION, pesosCorto, queryCalendario, type Cifra, type Operacion } from "@/lib/reportes";
 
@@ -84,6 +85,8 @@ export interface OperacionInicioProps {
   origen?: "inicio" | "reportes";
   /** «Ver todo en Reportes» de los bloques que vuelven al Inicio (la pestaña Vehículos). */
   hrefVehiculos?: string;
+  /** Epic #14971 (Gestión): la parte de la deuda que suma el 10 % de los vehículos, 0–1. Va junto a la de cantidad. */
+  concentracionValor?: number | null;
 }
 
 /**
@@ -91,7 +94,7 @@ export interface OperacionInicioProps {
  * gestión, vehículos que más repiten, lo que se pudo evitar, calendario legal, antigüedad y DP por organismo. Sin el módulo
  * no hay pesos. Cada cifra que tiene filtro en la bandeja lleva a ella.
  */
-export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, corte = {}, sinTasa = false, origen, hrefVehiculos }: OperacionInicioProps) {
+export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, corte = {}, sinTasa = false, origen, hrefVehiculos, concentracionValor = null }: OperacionInicioProps) {
   const router = useRouter();
   const v = o.vehiculos;
   const pendientes = o.resumen.pendientes;
@@ -148,6 +151,14 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
             ),
           };
         })}
+      />
+      <VerComoTabla
+        titulo="Calendario legal"
+        columnas={[{ titulo: "Mes" }, { titulo: "Caducan", numero: true }, { titulo: "Prescriben", numero: true }, ...(o.conValores ? [{ titulo: "Valor", numero: true }] : [])]}
+        filas={o.calendario.map((m) => ({
+          clave: m.periodo,
+          celdas: [etiquetaMes(m.periodo), n(m.caducan), n(m.prescriben), ...(o.conValores ? [formatoPesos(m.valor ?? null)] : [])],
+        }))}
       />
     </PanelInicio>
   );
@@ -243,6 +254,9 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
               ? "Ningún vehículo con comparendos pendientes."
               : `${n(v.conTresOMas)} ${v.conTresOMas === 1 ? "vehículo tiene" : "vehículos tienen"} tres o más pendientes${
                   v.concentracionDiezPorCiento === null ? "" : `; el 10 % de los vehículos suma el ${formatoTasa(v.concentracionDiezPorCiento)} de los comparendos`
+                }${
+                  // Epic #14971: la cifra por valor va al lado; la de cantidad no se toca.
+                  concentracionValor === null ? "" : ` y el ${formatoTasa(concentracionValor)} de la deuda`
                 }.`
           }
           icono="carro"

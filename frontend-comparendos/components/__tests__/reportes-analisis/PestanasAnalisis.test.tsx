@@ -120,7 +120,7 @@ describe("Reportes 2.0 · pestañas de análisis", () => {
     // «Descargar Excel» a la derecha de la fila de filtros, habilitado con los datos cargados.
     expect((screen.getByTestId("descargar-excel") as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByTestId("descargar-excel").parentElement!.className).toMatch(/ml-auto/);
-    expect(within(screen.getByTestId("vehiculos")).getByRole("link", { name: /^AAA111/ }).getAttribute("href")).toBe("/bandeja?placas=AAA111&pagado=false");
+    expect(within(screen.getByTestId("vehiculos")).getByRole("link", { name: /^AAA111/ }).getAttribute("href")).toBe("/bandeja?placas=AAA111&pagado=false&origen=reportes");
 
     // El Excel lleva las cifras de la pantalla y su corte, con el nombre de la empresa de la gestora.
     const { nombre, xml } = await descargarExcel();
@@ -141,12 +141,12 @@ describe("Reportes 2.0 · pestañas de análisis", () => {
     expect(apiFetch.mock.calls.find(([r]) => r === "/reportes/gestion")![1].query).toMatchObject({ desde: "2026-06-01", hasta: "2026-11-24", nit: "n1" });
     expect(screen.getByTestId("gestion-corte").textContent).toMatch(/^Comparendos impuestos del .+ al .+$/);
     const corte = "imposicionDesde=2026-06-01&imposicionHasta=2026-11-24&nits=n1";
-    expect(within(screen.getByTestId("vehiculos")).getByRole("link", { name: /^AAA111/ }).getAttribute("href")).toBe(`/bandeja?placas=AAA111&pagado=false&${corte}`);
-    expect(within(screen.getByTestId("top-organismos")).getByRole("link").getAttribute("href")).toBe(`/bandeja?organismos=o1&pagado=false&${corte}`);
+    expect(within(screen.getByTestId("vehiculos")).getByRole("link", { name: /^AAA111/ }).getAttribute("href")).toBe(`/bandeja?placas=AAA111&pagado=false&${corte}&origen=reportes`);
+    expect(within(screen.getByTestId("top-organismos")).getByRole("link").getAttribute("href")).toBe(`/bandeja?organismos=o1&pagado=false&${corte}&origen=reportes`);
     // El tramo de antigüedad se corta además por el periodo: la intersección de los dos rangos.
-    expect(within(screen.getByTestId("antiguedad")).getByRole("link").getAttribute("href")).toBe("/bandeja?pagado=false&imposicionDesde=2026-06-01&imposicionHasta=2026-10-24&nits=n1");
+    expect(within(screen.getByTestId("antiguedad")).getByRole("link").getAttribute("href")).toBe("/bandeja?pagado=false&imposicionDesde=2026-06-01&imposicionHasta=2026-10-24&nits=n1&origen=reportes");
     // DP por organismo se cortó por radicación, no por imposición: su enlace lleva solo el NIT (REX).
-    expect(within(screen.getByTestId("dp-organismos")).getByRole("link").getAttribute("href")).toBe("/bandeja?organismos=o1&conDp=true&activos=todos&nits=n1");
+    expect(within(screen.getByTestId("dp-organismos")).getByRole("link").getAttribute("href")).toBe("/bandeja?organismos=o1&conDp=true&activos=todos&nits=n1&origen=reportes");
     // En Gestión no hay una segunda «tasa» (la canónica es la de DP y del Resumen).
     expect(screen.getByTestId("gestion").textContent).not.toMatch(/%/);
     fireEvent.click(screen.getByRole("button", { name: "Ver todo lo pendiente" }));

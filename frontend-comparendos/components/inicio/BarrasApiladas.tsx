@@ -25,6 +25,8 @@ export interface BarrasApiladasProps {
    * la gráfica entre 110 px y este tope, y el corte con «…» se ajusta a ese ancho; el tooltip da el nombre completo.
    */
   anchoRotulo?: number;
+  /** Epic #14971: clic en una barra (índice de la fila). Es un atajo con el mouse: la tabla accesible lleva los enlaces. */
+  onClickBarra?: (indice: number) => void;
 }
 
 /**
@@ -42,6 +44,7 @@ export function BarrasApiladas({
   altoFila = 40,
   alto,
   anchoRotulo = 280,
+  onClickBarra,
 }: BarrasApiladasProps) {
   const horizontal = orientacion === "horizontal";
   const caja = useRef<HTMLDivElement>(null);
@@ -88,6 +91,8 @@ export function BarrasApiladas({
                 fill={s.color}
                 maxBarSize={horizontal ? 16 : 28}
                 radius={agrupadas || i === series.length - 1 ? (horizontal ? [0, 3, 3, 0] : [3, 3, 0, 0]) : 0}
+                cursor={onClickBarra ? "pointer" : undefined}
+                onClick={onClickBarra ? (_: unknown, indice: number) => onClickBarra(indice) : undefined}
               />
             ))}
           </BarChart>

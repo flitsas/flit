@@ -137,6 +137,11 @@ describe("Resumen del gerente (Epic #14971, HU #14979)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Por fecha de infracción" }));
     expect(await screen.findByTestId("lectura-tendencia")).toBeTruthy();
     expect(screen.getByTestId("lectura-tendencia").textContent).toBe("nov 26: 812 infracciones, 24 % más que el promedio de los tres meses anteriores (655).");
+    // HU #14980: cada mes abre la bandeja con lo impuesto en él, pagado o no (la serie cuenta todo).
+    const tabla = screen.getByRole("table", { name: "Infracciones por mes en que ocurrieron" });
+    expect(within(tabla).getByRole("link", { name: "nov 26: 812 infracciones. Ver en la bandeja" }).getAttribute("href")).toBe(
+      "/bandeja?imposicionDesde=2026-11-01&imposicionHasta=2026-11-30&activos=todos&origen=reportes",
+    );
     // Volver a una serie de siempre la deja como estaba.
     fireEvent.click(screen.getByRole("button", { name: "Comparendos ingresados" }));
     expect(screen.queryByTestId("serie-infraccion")).toBeNull();
