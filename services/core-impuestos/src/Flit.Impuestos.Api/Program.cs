@@ -109,6 +109,7 @@ public static class Program
         builder.Services.AddHostedService<Modulos.Contactos.ArranqueMigradorContactos>();
         builder.Services.AddScoped<Modulos.Libro.BackfillLibroMayor>();
         builder.Services.AddScoped<Modulos.Alertas.AvisosRecibosPorVencer>();
+        builder.Services.AddScoped<Modulos.Alertas.ReliquidacionProgramada>();
         if (builder.Configuration.GetValue(Modulos.Alertas.TrabajadorAvisosFlota.ActivoKey, true))
         {
             builder.Services.AddHostedService<Modulos.Alertas.TrabajadorAvisosFlota>();

@@ -95,7 +95,7 @@ public sealed partial class AvisosRecibosPorVencer(ImpuestosDb db, Plataforma.Em
     private static partial void Emitido(ILogger logger, Guid empresa, int placas, int correos);
 }
 
-/// <summary>Cada hora recorre las compañías con configuración y emite <see cref="AvisosRecibosPorVencer"/>.</summary>
+/// <summary>Cada hora recorre las compañías con configuración y emite <see cref="AvisosRecibosPorVencer"/> y corre <see cref="ReliquidacionProgramada"/> (G7).</summary>
 internal sealed partial class TrabajadorAvisosFlota(IServiceScopeFactory scopes, TimeProvider reloj, ILogger<TrabajadorAvisosFlota> log) : BackgroundService
 {
     public const string ActivoKey = "Impuestos:Alertas:TrabajadorActivo";
@@ -133,6 +133,7 @@ internal sealed partial class TrabajadorAvisosFlota(IServiceScopeFactory scopes,
             await using var scope = scopes.CreateAsyncScope();
             var ahora = reloj.GetUtcNow();
             await scope.ServiceProvider.GetRequiredService<AvisosRecibosPorVencer>().EmitirAsync(empresa, ahora, ct).ConfigureAwait(false);
+            await scope.ServiceProvider.GetRequiredService<ReliquidacionProgramada>().EjecutarAsync(empresa, ahora, ct).ConfigureAwait(false);
         }
     }
 
