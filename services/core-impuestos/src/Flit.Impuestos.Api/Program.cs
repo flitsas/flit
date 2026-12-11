@@ -108,6 +108,11 @@ public static class Program
         builder.Services.AddScoped<Modulos.Contactos.MigradorContactosRespaldo>();
         builder.Services.AddHostedService<Modulos.Contactos.ArranqueMigradorContactos>();
         builder.Services.AddScoped<Modulos.Libro.BackfillLibroMayor>();
+        builder.Services.AddScoped<Modulos.Alertas.AvisosRecibosPorVencer>();
+        if (builder.Configuration.GetValue(Modulos.Alertas.TrabajadorAvisosFlota.ActivoKey, true))
+        {
+            builder.Services.AddHostedService<Modulos.Alertas.TrabajadorAvisosFlota>();
+        }
         if (builder.Configuration.GetValue(Modulos.Libro.BackfillLibroMayor.AlArrancarKey, true))
         {
             builder.Services.AddHostedService<Modulos.Libro.ArranqueBackfillLibro>();

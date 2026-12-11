@@ -115,10 +115,10 @@ public static class ServicioAlertas
     /// <summary>Monto en pesos corto (es-CO): <c>$14,2 M</c> desde un millón; si no, <c>$850.000</c>.</summary>
     public static string MontoCorto(decimal monto)
     {
-        var co = CultureInfo.GetCultureInfo("es-CO");
+        // El servicio corre con globalización invariante: separadores de es-CO a mano (coma decimal, punto de miles).
         return monto >= 1_000_000m
-            ? "$" + Math.Round(monto / 1_000_000m, 1).ToString("0.#", co) + " M"
-            : "$" + Math.Round(monto, 0).ToString("#,0", co);
+            ? "$" + Math.Round(monto / 1_000_000m, 1).ToString("0.#", CultureInfo.InvariantCulture).Replace('.', ',') + " M"
+            : "$" + Math.Round(monto, 0).ToString("#,0", CultureInfo.InvariantCulture).Replace(',', '.');
     }
 
     private sealed record Grupo(string? Codigo, int Conteo, IReadOnlyList<string> Placas, int Parametro, decimal? Monto, string? Departamento, int? Dias);

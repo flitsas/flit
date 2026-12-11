@@ -2387,9 +2387,10 @@ components:
 
     TipoNotificacion:
       type: string
-      enum: [LOTE_TERMINADO]
+      enum: [LOTE_TERMINADO, RECIBOS_POR_VENCER]
       x-flit-etiquetas:
         LOTE_TERMINADO: Lote terminado
+        RECIBOS_POR_VENCER: Recibos por vencer
 
     TipoReporte:
       type: string
@@ -3072,9 +3073,10 @@ components:
       properties:
         id: { type: string, format: uuid }
         tipo: { $ref: "#/components/schemas/TipoNotificacion" }
-        liquidacionId: { type: string, format: uuid }
+        liquidacionId: { type: string, format: uuid, nullable: true, description: "null en RECIBOS_POR_VENCER (G5): el aviso no es de un lote." }
         creadaEn: { type: string, format: date-time }
         leida: { type: boolean, description: "Leída por el usuario del token." }
+        texto: { type: string, nullable: true, description: "G5: «12 placas con recibo por vencer · $14,2 M». Sin placas ni PII." }
 
     AprovisionamientoResumen:
       type: object
