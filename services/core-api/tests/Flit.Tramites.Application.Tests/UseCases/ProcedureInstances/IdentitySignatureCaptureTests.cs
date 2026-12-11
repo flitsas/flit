@@ -325,6 +325,44 @@ public sealed class IdentitySignatureCaptureTests
     }
 
     [Fact]
+    public async Task Backfill_TresFotosSinFirma_DescargaYGuardaLaFirma()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum();
+        v.FacePhotoPath = "a";
+        v.IdFrontPhotoPath = "b";
+        v.IdBackPhotoPath = "c";
+        var png = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 7, 7 };
+        _certs.DownloadCertificateAsync("kv-1", ct).Returns(new KyverumCertificate(Pdf, "application/pdf", "c.pdf"));
+        _extractor.TryExtract(Arg.Any<byte[]>()).Returns(new IdentitySignatureCrop(png));
+        _store.SaveAsync(v.TenantId, png, ct).Returns(new StoredIdentitySignature("path-firma", "beef"));
+
+        var outcome = await _sut.EnsureCapturesAsync(v, ct);
+
+        outcome.Should().Be(IdentitySignatureCaptureOutcome.Captured);
+        v.SignatureImagePath.Should().Be("path-firma");
+        v.FacePhotoPath.Should().Be("a");
+        await _certs.Received(1).DownloadCertificateAsync("kv-1", ct);
+    }
+
+    [Fact]
+    public async Task Backfill_SinFirma_CertificadoSinRubricaUsable_NoDejaFirmaNiLanza()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var v = Kyverum();
+        v.FacePhotoPath = "a";
+        v.IdFrontPhotoPath = "b";
+        v.IdBackPhotoPath = "c";
+        _certs.DownloadCertificateAsync("kv-1", ct).Returns(new KyverumCertificate(Pdf, "application/pdf", "c.pdf"));
+        _extractor.TryExtract(Arg.Any<byte[]>()).Returns((IdentitySignatureCrop?)null);
+
+        var outcome = await _sut.EnsureCapturesAsync(v, ct);
+
+        outcome.Should().Be(IdentitySignatureCaptureOutcome.Skipped);
+        v.SignatureImagePath.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Backfill_YaTieneLasTresFotos_NoVuelveAKyverum()
     {
         var ct = TestContext.Current.CancellationToken;

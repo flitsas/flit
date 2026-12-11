@@ -93,7 +93,8 @@ public sealed class IdentitySignatureCapture(
 
     /// <summary>
     /// HU #14951 — backfill de las fotos del certificado (rostro, anverso, reverso) al abrir el detalle: solo Kyverum con
-    /// verificación, y solo si falta alguna. Descarga el PDF una vez, guarda lo que falte y NO toca la rúbrica. No lanza por
+    /// verificación, y solo si falta alguna foto o la rúbrica. Descarga el PDF una vez y guarda lo que falte; la rúbrica solo
+    /// se completa si no existe (nunca se pisa una existente). No lanza por
     /// proveedor ni layout; el llamador persiste (<c>SaveChanges</c>) cuando el resultado es <c>Captured</c>.
     /// </summary>
     public async Task<IdentitySignatureCaptureOutcome> EnsureCapturesAsync(
@@ -105,7 +106,8 @@ public sealed class IdentitySignatureCapture(
             || string.IsNullOrWhiteSpace(validation.KyverumVerificationId)
             || validation.Status != BiometricEstados.Aprobado)
             return IdentitySignatureCaptureOutcome.Skipped;
-        if (HasAllCaptures(validation))
+        var missingSignature = string.IsNullOrWhiteSpace(validation.SignatureImagePath);
+        if (HasAllCaptures(validation) && !missingSignature)
             return IdentitySignatureCaptureOutcome.AlreadyPresent;
 
         try
@@ -115,6 +117,10 @@ public sealed class IdentitySignatureCapture(
                 .ConfigureAwait(false);
             if (cert is null || cert.Content.Length == 0)
                 return IdentitySignatureCaptureOutcome.Retryable;
+
+            // Sin rúbrica: mismo camino que la aprobación (fotos faltantes + firma). Nunca pisa una firma existente.
+            if (missingSignature)
+                return await PersistAsync(validation, cert.Content, cancellationToken).ConfigureAwait(false);
 
             if (!await PersistCapturesAsync(validation, cert.Content, cancellationToken).ConfigureAwait(false))
                 return IdentitySignatureCaptureOutcome.Skipped;
