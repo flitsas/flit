@@ -33,7 +33,7 @@ public static class ConfiguracionPorDefecto
         return new ConfiguracionEmpresa
         {
             TenantId = empresa,
-            MaxRegistrosLoteContractual = MaxRegistrosLoteContractual,
+            MaxRegistrosLoteContractual = null,
             DepartamentosHabilitados = null,
             MaxRegistrosLoteOperativo = null,
             CorreosAviso = [],

@@ -479,6 +479,9 @@ describe("GrillaSemaforos — HU #13866: columna del impuesto departamental", ()
   it.each([
     ["SERVICIO_PUBLICO", "Servicio público"],
     ["DEPARTAMENTO_NO_SOPORTADO", "Departamento sin cobertura"],
+    // Contrato 1.9.0: la carga automática no consulta el impuesto ya liquidado o en curso hoy (D10.2, D10.3).
+    ["YA_LIQUIDADA_HOY", "Ya consultado hoy: paz y salvo"],
+    ["EN_CURSO_HOY", "Consulta de impuesto en curso hoy"],
   ] as const)("N/A %s pinta el chip «Novedad» con el motivo «%s» y sin Reprocesar aunque sea admin", (motivo, textoMotivo) => {
     const { container } = pintar(conImpuesto("NA", { motivo_na: motivo }), true);
     const td = celdaDe(container, "celda-7-impuesto_departamental");

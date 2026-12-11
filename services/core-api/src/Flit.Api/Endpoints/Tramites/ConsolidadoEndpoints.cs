@@ -61,8 +61,9 @@ internal static class ConsolidadoEndpoints
         // el query `force` no aplica aquí (siempre false). El binario se baja por preview-url con `document.attachmentId`.
         // Sin GeneracionDocumentalGestorGuard a propósito: el gestor no dispara generación documental por esta vía.
         // Épica #12760 (security M1): un GET no puede forzar escrituras ⇒ `force=true` responde 400
-        // (queda para el POST de generación). HU #12787: el maestro es del OT ⇒ solo el SuperAdmin lo pide
-        // por aquí; el gestor recibe 403. NO reutilizar este handler desde rutas /network (ver
+        // (queda para el POST de generación). Bug #14912 (antes HU #12787: 403 maestro_solo_ot): el maestro lo
+        // piden también Admin Company/Radicador, siempre en soloLectura (sin maestro ⇒ 404); el SuperAdmin conserva
+        // la entrega con regeneración. NO reutilizar este handler desde rutas /network (ver
         // ConsolidadoEntregaArchitectureTests): regenera, y la red es de lectura.
         group.MapGet("/instances/{id:guid}/consolidado/entrega", async (
             Guid id,
@@ -82,18 +83,14 @@ internal static class ConsolidadoEndpoints
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "tipo debe ser 'consolidado' o 'consolidado_maestro'.");
             if (force == true)
                 return ForceNoPermitidoEnGet();
-            if (tipoEntrega == ConsolidadoEntregaTipo.Maestro && !RequestTenantResolver.IsSuperAdmin(http.User))
-            {
-                return Results.Problem(
-                    statusCode: 403,
-                    title: "Forbidden",
-                    detail: "El consolidado maestro es del organismo de tránsito: se consulta por la consola OT.",
-                    extensions: new Dictionary<string, object?> { ["error"] = MaestroSoloOt });
-            }
+            // Bug #14912 — el maestro lo descargan también Admin Company/Radicador, pero NUNCA lo generan:
+            // para quien no es SuperAdmin se fuerza soloLectura (sin regeneración JIT ni escrituras).
+            var lecturaForzada = tipoEntrega == ConsolidadoEntregaTipo.Maestro
+                && !RequestTenantResolver.IsSuperAdmin(http.User);
 
             var (result, error) = await handler.HandleAsync(
                 new EntregarConsolidadoRequest(
-                    id, tenantId.Value, tipoEntrega, ResolveUserId(http.User), Force: false, soloLectura ?? false),
+                    id, tenantId.Value, tipoEntrega, ResolveUserId(http.User), Force: false, lecturaForzada || (soloLectura ?? false), NoRegenerar: lecturaForzada),
                 ct);
             return error switch
             {
@@ -110,7 +107,7 @@ internal static class ConsolidadoEndpoints
     /// <summary>Código de error de <c>force=true</c> en las rutas GET de entrega (security M1, Épica #12760).</summary>
     internal const string ForceNoPermitidoEnGetError = "force_no_permitido_en_get";
 
-    /// <summary>Código de error del gestor pidiendo el maestro por la ruta de trámites (HU #12787).</summary>
+    /// <summary>Código histórico (HU #12787) del 403 al pedir el maestro; desde el Bug #14912 ya no se emite por esta ruta.</summary>
     internal const string MaestroSoloOt = "maestro_solo_ot";
 
     /// <summary>

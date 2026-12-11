@@ -73,6 +73,7 @@ export function analizarCarga(archivo: File, o: Opciones = {}): Promise<Analisis
   return apiFetch(RUTAS_LIQUIDACIONES.analizar, { ...o, method: "POST", body: conArchivo(archivo) });
 }
 
+/** @deprecated A5 (plan 1b): la UI encola con encolarCargaMasiva (POST /masiva/trabajos); el POST síncrono queda para clientes de API. */
 export function crearMasiva(archivo: File, o: Opciones = {}): Promise<Liquidacion> {
   return apiFetch(RUTAS_LIQUIDACIONES.masiva, { ...o, method: "POST", body: conArchivo(archivo) });
 }

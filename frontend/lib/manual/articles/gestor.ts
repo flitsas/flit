@@ -441,10 +441,10 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "3. El detalle del trámite",
         paragraphs: [
           "Al abrir una fila entras al detalle: el asistente (si sigue en borrador), la línea de tiempo de estados con fecha y hora, los documentos del expediente (también desde «Ver documentos» en la fila, sin entrar al asistente) y las observaciones del organismo cuando las hay.",
-          "Los documentos que genera FLIT (FUR, mandato, solicitud, certificados y consolidados) se ven y se descargan con el nombre «tipo_radicado_placa.pdf», por ejemplo «fur_FT1-0000101_AAA111.pdf». Si el trámite todavía no tiene placa, el nombre termina en «SIN-PLACA» y, cuando la recibe, la siguiente descarga ya la trae. Los documentos que subes tú conservan el nombre original del archivo.",
+          "Los documentos que genera FLIT (FUR, mandato, solicitud, certificados y consolidados) se ven y se descargan con el nombre «tipo_radicado_placa.pdf», por ejemplo «fur_FT1-0000101_AAA111.pdf». Si el trámite todavía no tiene placa, el nombre termina en «SIN-PLACA» y, cuando la recibe, la siguiente descarga ya la trae. Los documentos que subes tú conservan el nombre original del archivo. En «Ver documentos», «Descargar todo · Expediente consolidado (PDF)» baja el consolidado del trámite con ese nombre; si el trámite solo tiene el consolidado maestro del organismo, baja ese, solo para consulta.",
           "Dentro del trámite abierto, en cualquier estado, cada cambio queda registrado: fecha y hora de Colombia, quién lo hizo (su nombre y su compañía, o Sistema), el dato, el valor anterior y el nuevo. Una bandera de transformación (color, carrocería, combustible o blindaje) se lee Sí o No. En borrador o en subsanación está en el acordeón «Expediente — Trazabilidad cronológica» del resumen, del más reciente al más antiguo. En los demás estados, la sección Expediente usa esa misma lista. «Línea de Tiempo del Trámite» conserva sus tarjetas: el título es el dato, y dentro van gestor, correo, empresa, rol, fecha y hora, y el detalle con el valor anterior y el nuevo. La tarjeta de más abajo es la vigente. Si no hay cambios dice «Todavía no hay modificaciones»; si está cargando o falla, lo dice y puedes pulsar «Reintentar». «Ver más» trae el resto. El recuadro «Estado del trámite», si lo abres sin entrar al detalle, solo muestra el estado y los actos administrativos.",
           "Si el equipo FLIT actualizó un documento del trámite, la línea de tiempo muestra «Documento actualizado por el administrador» con el estado en que estaba el trámite, la observación y un bloque con el documento, el archivo nuevo y el archivo anterior, cada uno con «Ver». El archivo reemplazado no se pierde: aparece como «Versión anterior» en «Ver documentos».",
-          "Los documentos se abren en una pestaña nueva del navegador, a pantalla completa. Si el documento trae un aviso (por ejemplo «Documento final» del consolidado), aparece unos segundos en la pantalla donde estabas. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar». Si tu navegador bloquea las ventanas emergentes, el documento se muestra en la misma pantalla.",
+          "Los documentos se abren en una pestaña nueva del navegador, a pantalla completa. El consolidado y el consolidado maestro se ven allí con su nombre «tipo_radicado_placa.pdf», y si los guardas desde el visor del navegador quedan con ese mismo nombre. Si el documento trae un aviso (por ejemplo «Documento final» del consolidado), aparece unos segundos en la pantalla donde estabas. Si no se puede abrir o ver, el aviso sale en la pantalla con «Descargar». Si tu navegador bloquea las ventanas emergentes, el documento se muestra en la misma pantalla.",
           "Todas las fechas de la plataforma se muestran en hora de Colombia con el formato DD/MM/YYYY HH:mm; las vigencias (SOAT, RTM, identidad) van sin hora.",
           "El panel del vehículo muestra también el Canal por el que entró el trámite y, si llegó del punto de atención de un organismo, el «OT del punto». En un trámite en borrador los verás en la barra superior del asistente. Son datos de solo lectura: los pone el sistema al crear el trámite.",
           "Si el trámite llegó del punto de atención ya pagado, el mismo panel muestra «Pagado en caja» con el valor, el medio (efectivo, datáfono, transferencia u otro) y la fecha, o «Sin cobro» si el total era $0. Ese trámite no se vuelve a cobrar.",
@@ -667,9 +667,15 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "vencer validacion",
       "repetir validacion",
       "quitar vigencia",
+      "historial y tracking",
+      "tracking de identidad",
+      "identidad rechazada",
+      "motivo de rechazo",
+      "intentos con este enlace",
+      "quien reenvio",
     ],
     summary:
-      "Qué muestra el módulo Identidad, cómo buscar una persona, leer estados y vigencias, desatascar una validación y quién puede vencer una identidad aprobada.",
+      "Qué muestra el módulo Identidad, cómo buscar una persona, leer estados y vigencias, leer el historial de cada validación, desatascar una validación y quién puede vencer una identidad aprobada.",
     blocks: [
       {
         id: "que-es",
@@ -714,8 +720,32 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         ],
       },
       {
+        id: "historial",
+        title: "4. Leer el historial de la validación",
+        paragraphs: [
+          "Al abrir una fila, el panel «Historial y tracking de identidad» cuenta lo que pasó con la validación, del evento más reciente al más antiguo.",
+        ],
+        bullets: [
+          "«Identidad aprobada» (en verde) o «Identidad rechazada» (en rojo) es el resultado real. Un rechazo nunca se presenta como una validación completada.",
+          "«Intento rechazado» (en naranja) es un intento fallido que todavía no es definitivo: la persona puede volver a intentarlo con el mismo enlace.",
+          "Si hay rechazo, verás el motivo destacado y debajo una acción sugerida, por ejemplo «Pide alejar la cámara y encuadrar el rostro completo». Si no hay una acción específica, el panel sugiere enviar un enlace nuevo.",
+          "Junto a la hora de cada resultado se indica cuánto tiempo pasó desde el envío o reenvío anterior, por ejemplo «20 minutos después del envío anterior».",
+          "«Pidió una nueva validación» indica que la persona misma solicitó empezar de nuevo; aparece separado de los reenvíos que hace un usuario.",
+          "«Intentos con este enlace: 2 de 3» cuenta los intentos que hizo la persona con el enlace vigente. No se confunde con los envíos: la lista muestra «2 de 3 envíos», que son las veces que se mandó el enlace.",
+          "Cuando se agotan los intentos de una ronda, el historial lo muestra como «Identidad rechazada», con su motivo y la acción sugerida.",
+          "El historial muestra los últimos 5 hitos; con «Ver los N anteriores» despliegas el resto. «Descargar PDF», junto al título, guarda el historial completo.",
+          "«Actualizar estado» vuelve a consultar la validación y refresca el historial. Si no se pudo cargar, pulsa «Reintentar».",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "El equipo FLIT (Super Admin) ve además quién reenvió cada enlace («Reenviado por …»). Los reenvíos hechos antes de esta mejora no guardaron el autor, así que aparecen sin nombre.",
+          },
+        ],
+      },
+      {
         id: "red",
-        title: "4. Si tu compañía es cabeza de red",
+        title: "5. Si tu compañía es cabeza de red",
         paragraphs: [
           "Con el selector de alcance en «Toda la red» o sobre un cliente puntual, ves también las validaciones de tus hijas: esas filas quedan en solo lectura (puedes abrir el detalle, pero no reenviar, editar ni reintentar desde ahí). Crear una prevalidación nueva solo aplica sobre tu propia compañía.",
         ],

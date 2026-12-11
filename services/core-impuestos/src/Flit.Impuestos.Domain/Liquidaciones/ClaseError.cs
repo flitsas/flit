@@ -14,6 +14,12 @@ public enum ClaseError
 
     /// <summary>Problema temporal: se puede relanzar como consulta nueva.</summary>
     Reintentable,
+
+    /// <summary>El portal no liquida en línea o el proveedor no cubre el departamento: se gestiona directo con el departamento (C5).</summary>
+    GestionDirecta,
+
+    /// <summary>Lo resuelve operación (credenciales de la fuente o cambio del portal); no se ofrece reprocesar (C5).</summary>
+    Operacion,
 }
 
 /// <summary>
@@ -29,7 +35,10 @@ public enum ClaseError
 /// </example>
 public static class ClasificacionErrores
 {
-    /// <summary>Tabla §9: código del API → clase.</summary>
+    /// <summary>
+    /// Tabla de CONTRATO §6 (alineada con la tabla 3f del plan de corrección de flota, HU #14959 C5): código del API → clase.
+    /// <c>job_not_retryable</c> no está en el contrato: cae a <see cref="ClaseError.Depende"/> (ver <see cref="FueraDeContrato"/>).
+    /// </summary>
     public static IReadOnlyDictionary<string, ClaseError> Tabla { get; } = new Dictionary<string, ClaseError>(StringComparer.Ordinal)
     {
         ["invalid_params"] = ClaseError.CorregirDatos,
@@ -37,14 +46,17 @@ public static class ClasificacionErrores
         ["vehicle_data_required"] = ClaseError.CorregirDatos,
         ["portal_rejected"] = ClaseError.Depende,
         ["captcha_blocked"] = ClaseError.Reintentable,
-        ["auth_failed"] = ClaseError.Reintentable,
+        ["solver_unavailable"] = ClaseError.Reintentable,
+        ["auth_failed"] = ClaseError.Operacion,
         ["rate_limited"] = ClaseError.Reintentable,
         ["timeout"] = ClaseError.Reintentable,
         ["http_status"] = ClaseError.Reintentable,
         ["proxy_failed"] = ClaseError.Reintentable,
         ["source_inactive"] = ClaseError.Reintentable,
         ["adapter_unavailable"] = ClaseError.Reintentable,
-        ["parse_error"] = ClaseError.Reintentable,
+        ["parse_error"] = ClaseError.Operacion,
+        ["debt_not_liquidable"] = ClaseError.GestionDirecta,
+        ["department_unsupported"] = ClaseError.GestionDirecta,
         ["unexpected"] = ClaseError.Reintentable,
         ["worker_lost"] = ClaseError.Reintentable,
     };
@@ -63,6 +75,20 @@ public static class ClasificacionErrores
     /// <summary>Clase del código; un código que la tabla no conoce (o vacío) es <see cref="ClaseError.Depende"/>.</summary>
     public static ClaseError De(string? codigo) =>
         codigo is not null && Tabla.TryGetValue(codigo, out var clase) ? clase : ClaseError.Depende;
+
+    /// <summary>Códigos de error que pone FLIT (no el scraper): RUNT, credencial rechazada y servicio público.</summary>
+    private static readonly HashSet<string> Propios = new(StringComparer.Ordinal) { "CREDENCIAL_RECHAZADA", "servicio_publico" };
+
+    /// <summary>
+    /// El código no está en el contrato del scraper ni es propio de FLIT (p. ej. <c>job_not_retryable</c>): su clase es
+    /// <see cref="ClaseError.Depende"/> y quien lo aplica registra el evento <c>codigo_scraper_fuera_de_contrato</c>.
+    /// </summary>
+    public static bool FueraDeContrato(string? codigo) =>
+        !string.IsNullOrEmpty(codigo)
+        && !Tabla.ContainsKey(codigo)
+        && !Parciales.Contains(codigo)
+        && !Propios.Contains(codigo)
+        && !codigo.StartsWith(CapasDeFallo.PrefijoRunt, StringComparison.Ordinal);
 
     /// <summary>El código acompaña un resultado parcial (los montos están, faltó un PDF).</summary>
     public static bool EsParcial(string? codigo) => codigo is not null && Parciales.Contains(codigo);

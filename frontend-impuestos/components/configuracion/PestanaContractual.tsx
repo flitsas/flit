@@ -10,7 +10,6 @@ import { CAMPO_CLS, CAMPO_INVALIDO_CLS, ERROR_CLS, ETIQUETA_CLS, MARCA_CLS, OPCI
 import { mensajeErrorFijo } from "@/lib/errores";
 import {
   ERRORES_CONFIGURACION,
-  MAXIMO_ABSOLUTO_LOTE,
   guardarConfiguracionContractual,
   type ConfiguracionImpuestos,
 } from "@/lib/configuracion/api";
@@ -24,7 +23,7 @@ export interface PestanaContractualProps {
   onGuardado: (configuracion: ConfiguracionImpuestos) => void;
 }
 
-const cifra = (n: number) => new Intl.NumberFormat("es-CO").format(n);
+const cifra = (n: number | null) => (n === null ? "Sin límite" : new Intl.NumberFormat("es-CO").format(n));
 
 /**
  * Pestaña «Contractual» (spec-visual §3.9; D-CONFIG): lo contratado por la compañía. Para el Administrador Impuestos es
@@ -66,7 +65,7 @@ function ContratoSoloLectura({ configuracion }: { configuracion: ConfiguracionIm
 
 function EditorContrato({ configuracion, tenantId, onGuardado }: { configuracion: ConfiguracionImpuestos; tenantId: string; onGuardado: PestanaContractualProps["onGuardado"] }) {
   const id = useId();
-  const [maximo, setMaximo] = useState(String(configuracion.contractual.maxRegistrosLote));
+  const [maximo, setMaximo] = useState(configuracion.contractual.maxRegistrosLote === null ? "" : String(configuracion.contractual.maxRegistrosLote));
   const [todos, setTodos] = useState(configuracion.contractual.departamentosHabilitados === null);
   const [elegidos, setElegidos] = useState<string[]>(configuracion.contractual.departamentosHabilitados ?? []);
   const [errorMaximo, setErrorMaximo] = useState<string | null>(null);
@@ -83,17 +82,18 @@ function EditorContrato({ configuracion, tenantId, onGuardado }: { configuracion
     if (guardando) return;
     setGuardado(false);
     setErrorGuardar(null);
+    const vacio = maximo.trim() === "";
     const n = Number(maximo.trim());
-    if (!maximo.trim() || !Number.isInteger(n) || n < 1 || n > MAXIMO_ABSOLUTO_LOTE) {
+    if (!vacio && (!Number.isInteger(n) || n < 1)) {
       setErrorMaximo(ERRORES_CONFIGURACION.TOPE_INVALIDO);
       return;
     }
     setErrorMaximo(null);
     setGuardando(true);
     try {
-      // El orden de las casillas es el del proveedor, no el de los clics.
+      // El orden de las casillas es el del proveedor, no el de los clics. Vacío = sin límite.
       const departamentos = todos ? null : configuracion.departamentosDisponibles.map((d) => d.codigo).filter((c) => elegidos.includes(c));
-      const nueva = await guardarConfiguracionContractual(tenantId, { maxRegistrosLote: n, departamentosHabilitados: departamentos });
+      const nueva = await guardarConfiguracionContractual(tenantId, { maxRegistrosLote: vacio ? null : n, departamentosHabilitados: departamentos });
       setGuardado(true);
       onGuardado(nueva);
     } catch (e) {
@@ -114,7 +114,6 @@ function EditorContrato({ configuracion, tenantId, onGuardado }: { configuracion
           type="number"
           inputMode="numeric"
           min={1}
-          max={MAXIMO_ABSOLUTO_LOTE}
           step={1}
           value={maximo}
           onChange={(e) => setMaximo(e.target.value)}

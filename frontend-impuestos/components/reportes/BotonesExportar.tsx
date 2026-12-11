@@ -23,7 +23,13 @@ export function BotonesExportar({
   enVuelo,
   error,
   onExportar,
+  topes = TOPE_EXPORTACION,
+  textoTope,
 }: {
+  /** Topes del reporte (E14: flota sin tope de Excel y PDF hasta 1.000). null = sin tope en la UI. */
+  topes?: Readonly<Record<FormatoExportacion, number | null>>;
+  /** Literal propio por formato cuando se pasa el tope (E14: «El PDF admite hasta 1.000 filas. Usa Excel.»). */
+  textoTope?: Partial<Record<FormatoExportacion, string>>;
   total: number | null;
   cargando: boolean;
   avisoId: string;
@@ -36,7 +42,8 @@ export function BotonesExportar({
   function motivo(formato: FormatoExportacion): string | null {
     if (cargando || total === null) return "Espera a que cargue el reporte";
     if (total === 0) return "No hay registros para exportar";
-    if (total > TOPE_EXPORTACION[formato]) return `Acota el filtro: máximo ${formatoEntero(TOPE_EXPORTACION[formato])} registros en ${NOMBRE_FORMATO[formato]}`;
+    const tope = topes[formato];
+    if (tope !== null && total > tope) return textoTope?.[formato] ?? `Acota el filtro: máximo ${formatoEntero(tope)} registros en ${NOMBRE_FORMATO[formato]}`;
     return null;
   }
 

@@ -148,20 +148,124 @@ public sealed class EntregarConsolidadoEndpointTests : IClassFixture<AdminTramit
     }
 
     /// <summary>
-    /// HU #12787 (F1) — el maestro es del OT: un gestor/administrador de compañía que lo pide por la ruta
-    /// de trámites recibe 403 <c>maestro_solo_ot</c> y no se lee (ni se regenera) nada.
+    /// Bug #14912 (antes HU #12787 F1: 403) — Admin Company/Radicador SÍ obtienen el maestro, pero en solo
+    /// lectura: el adjunto tal cual (aunque la bandera esté abajo) y sin ninguna escritura/regeneración.
     /// </summary>
     [Fact]
-    public async Task F1_GestorPidiendoMaestro_403_MaestroSoloOt()
+    public async Task Bug14912_NoSuperAdmin_ObtieneMaestroEnSoloLectura_SinRegenerar()
     {
         var ct = TestContext.Current.CancellationToken;
+        var instance = new ProcedureInstance
+        {
+            Id = Guid.NewGuid(),
+            TenantId = TenantA,
+            ProcedureTypeId = Guid.NewGuid(),
+            ReferenceNumber = "TRM-2026-014912",
+            Status = TramiteEstado.Borrador,
+            CreatedAt = DateTimeOffset.UtcNow,
+            ConsolidadoMaestroVigente = false, // sin soloLectura forzada esto dispararía regeneración
+        };
+        var adjunto = new ProcedureInstanceAttachment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = TenantA,
+            ProcedureInstanceId = instance.Id,
+            Tipo = "consolidado_maestro",
+            Filename = "hash.pdf",
+            Mimetype = "application/pdf",
+            Sha256 = "sha-maestro",
+            StoragePath = "x/maestro.pdf",
+            Source = "system",
+            UploadedAt = DateTimeOffset.UtcNow,
+        };
+        instance.Attachments.Add(adjunto);
+        _factory.Repo.GetByIdWithAttachmentsAsync(instance.Id, TenantA, Arg.Any<CancellationToken>()).Returns(instance);
 
         var response = await ClientFor(TenantA).GetAsync(
-            $"/api/v1/tramites/instances/{Guid.NewGuid()}/consolidado/entrega?tipo=consolidado_maestro", ct);
+            $"/api/v1/tramites/instances/{instance.Id}/consolidado/entrega?tipo=consolidado_maestro", ct);
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await response.Content.ReadAsStringAsync(ct)).Should().Contain("maestro_solo_ot");
-        await _factory.Repo.DidNotReceiveWithAnyArgs().GetByIdWithAttachmentsAsync(default, default, default);
+        var body = await response.Content.ReadAsStringAsync(ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var json = JsonDocument.Parse(body);
+        json.RootElement.GetProperty("document").GetProperty("attachmentId").GetGuid().Should().Be(adjunto.Id);
+        json.RootElement.GetProperty("regenerado").GetBoolean().Should().BeFalse();
+        json.RootElement.GetProperty("modo").GetString().Should().Be("solo_lectura");
+        await _factory.Repo.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// Bug #14912 — estado final + maestro obsoleto (PDF anterior al último cambio) + no SuperAdmin ⇒ se sirve tal
+    /// cual, sin regeneración JIT ni escrituras.
+    /// </summary>
+    [Fact]
+    public async Task Bug14912_NoSuperAdmin_EstadoFinalMaestroObsoleto_SirveTalCual_SinGenerarNiGuardar()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tPdf = DateTimeOffset.UtcNow.AddHours(-3);
+        var instance = new ProcedureInstance
+        {
+            Id = Guid.NewGuid(),
+            TenantId = TenantA,
+            ProcedureTypeId = Guid.NewGuid(),
+            ReferenceNumber = "TRM-2026-014914",
+            Status = TramiteEstado.Aprobado,
+            CreatedAt = DateTimeOffset.UtcNow.AddDays(-1),
+            ConsolidadoMaestroVigente = true,
+            ConsolidadoMaestroGeneradoEn = tPdf,
+        };
+        var adjunto = new ProcedureInstanceAttachment
+        {
+            Id = Guid.NewGuid(),
+            TenantId = TenantA,
+            ProcedureInstanceId = instance.Id,
+            Tipo = "consolidado_maestro",
+            Filename = "viejo.pdf",
+            Mimetype = "application/pdf",
+            Sha256 = "sha-viejo",
+            StoragePath = "x/viejo.pdf",
+            Source = "system",
+            UploadedAt = tPdf,
+        };
+        instance.Attachments.Add(adjunto);
+        _factory.Repo.GetByIdWithAttachmentsAsync(instance.Id, TenantA, Arg.Any<CancellationToken>()).Returns(instance);
+        _factory.Repo
+            .GetUltimoCambioEstadoCreatedAtAsync(instance.Id, TenantA, Arg.Any<CancellationToken>())
+            .Returns(DateTimeOffset.UtcNow); // cambio posterior al PDF ⇒ obsoleto
+
+        var response = await ClientFor(TenantA).GetAsync(
+            $"/api/v1/tramites/instances/{instance.Id}/consolidado/entrega?tipo=consolidado_maestro", ct);
+
+        var body = await response.Content.ReadAsStringAsync(ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        using var json = JsonDocument.Parse(body);
+        json.RootElement.GetProperty("document").GetProperty("attachmentId").GetGuid().Should().Be(adjunto.Id);
+        json.RootElement.GetProperty("regenerado").GetBoolean().Should().BeFalse();
+        json.RootElement.GetProperty("modo").GetString().Should().Be("solo_lectura");
+        instance.Attachments.Should().ContainSingle().Which.Id.Should().Be(adjunto.Id);
+        await _factory.Repo.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>Bug #14912 — sin maestro generado, quien no es SuperAdmin recibe 404 y no se dispara generación.</summary>
+    [Fact]
+    public async Task Bug14912_NoSuperAdmin_SinMaestro_404_SinGenerar()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var instance = new ProcedureInstance
+        {
+            Id = Guid.NewGuid(),
+            TenantId = TenantA,
+            ProcedureTypeId = Guid.NewGuid(),
+            ReferenceNumber = "TRM-2026-014913",
+            Status = TramiteEstado.Borrador,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+        _factory.Repo.GetByIdWithAttachmentsAsync(instance.Id, TenantA, Arg.Any<CancellationToken>()).Returns(instance);
+
+        var response = await ClientFor(TenantA).GetAsync(
+            $"/api/v1/tramites/instances/{instance.Id}/consolidado/entrega?tipo=consolidado_maestro", ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await _factory.Repo.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
     private HttpClient ClientFor(Guid tenantId)

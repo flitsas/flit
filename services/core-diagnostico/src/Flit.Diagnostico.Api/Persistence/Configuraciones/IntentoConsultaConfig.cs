@@ -55,6 +55,10 @@ internal sealed class IntentoConsultaConfig : IEntityTypeConfiguration<IntentoCo
             .HasComment("El dato salió de la reutilización del mismo día (D-10), sin consumo.");
         builder.Property(x => x.UsuarioId).HasComment("@pii:low Usuario del reproceso o del manual (claim sub); null si fue el procesador.");
         builder.Property(x => x.PersonaId).HasComment("Persona del vehículo consultada (HU #13790); null si la fuente es por vehículo.");
+        builder.Property(x => x.TieneDeuda)
+            .HasComment("Impuesto (HU #14959): tiene_deuda del resultado del intento exitoso; null en otras fuentes, en error o sin dato.");
+        builder.Property(x => x.MontoTotal)
+            .HasComment("Impuesto (HU #14959): monto_total en pesos del intento exitoso; null si no se informó o en otras fuentes.");
 
         builder.HasOne<CeldaConsulta>().WithMany()
             .HasForeignKey(x => new { x.TenantId, x.ConsultaId })

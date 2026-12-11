@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   downloadAttachment: vi.fn(),
   openLoadingDocumentTab: vi.fn(() => ({}) as Window),
   openObjectUrlInWindow: vi.fn(),
+  nombresAbiertos: [] as string[],
   showDocumentTabError: vi.fn(),
 }));
 
@@ -32,6 +33,12 @@ vi.mock('@/lib/api/tramites-client', () => ({
 vi.mock('@/lib/documents/open-document-tab', () => ({
   openLoadingDocumentTab: mocks.openLoadingDocumentTab,
   openObjectUrlInWindow: mocks.openObjectUrlInWindow,
+  // Bug #14912 — el consolidado se abre con su nombre; aquí se comporta como la apertura de siempre
+  // (blob → URL local → pestaña) para conservar el contrato de apertura que verifican estas pruebas.
+  openNamedPdfInWindow: (blob: Blob, nombre: string, win: Window | null) => {
+    mocks.nombresAbiertos.push(nombre);
+    mocks.openObjectUrlInWindow(URL.createObjectURL(blob), win);
+  },
   showDocumentTabError: mocks.showDocumentTabError,
 }));
 
@@ -95,6 +102,18 @@ describe('HU #12788 AC1 — bandera vigente: abrir el visor va sin force y muest
     // Contrato: ningún force viaja en la apertura y el POST de generación no se usa.
     expect(mocks.entregarConsolidado.mock.calls[0][1]).not.toHaveProperty('force');
     expect(mocks.generarConsolidado).not.toHaveBeenCalled();
+  });
+
+  it('Bug #14912 — la pestaña del consolidado lleva el nombre que entrega el servidor', async () => {
+    mocks.nombresAbiertos.length = 0;
+    mocks.entregarConsolidado.mockResolvedValue(resultado('att-cons-v1'));
+    const user = userEvent.setup();
+    render(<ExpedienteVisor instanceId={INSTANCE} attachments={[CONSOLIDADO_PREVIO]} />);
+
+    await user.click(screen.getByRole('button', VER));
+
+    await waitFor(() => expect(mocks.openObjectUrlInWindow).toHaveBeenCalledTimes(1));
+    expect(mocks.nombresAbiertos).toEqual(['att-cons-v1.pdf']);
   });
 
   it('abre el adjunto cacheado que devuelve el backend (mismo attachmentId previo)', async () => {

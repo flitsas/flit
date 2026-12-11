@@ -66,6 +66,9 @@ const MOTIVOS_NA: Record<MotivoNa, string> = {
   DEPARTAMENTO_NO_SOPORTADO: "Departamento sin cobertura",
   // Contrato 1.6.0 §1.1 (decisión del orquestador): el código se conserva; el locatario sale solo del RUNT.
   SIN_DOCUMENTO_LOCATARIO: "El RUNT no reporta locatario",
+  // Contrato 1.9.0 (HU #14959): la carga automática no consulta el impuesto ya consultado o en curso hoy.
+  YA_LIQUIDADA_HOY: "Ya consultado hoy: paz y salvo",
+  EN_CURSO_HOY: "Consulta de impuesto en curso hoy",
 };
 
 /** Nota corta bajo el chip de una celda en ERROR, por tipo_error; el resto dice «No se pudo consultar». */

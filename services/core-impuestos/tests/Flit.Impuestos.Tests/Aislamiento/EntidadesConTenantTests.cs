@@ -42,6 +42,9 @@ public sealed class EntidadesConTenantTests
         (typeof(AvisoRecibido), "avisos_recibidos"),
         (typeof(Organismo), "organismos"),
         (typeof(FuenteApi), "fuentes_api"),
+        (typeof(CatalogoTarifas), "catalogos_tarifas"),
+        (typeof(TarifaVigencia), "tarifas_vigencia"),
+        (typeof(BeneficioVigencia), "beneficios_vigencia"),
     ];
 
     [Fact]
@@ -57,7 +60,7 @@ public sealed class EntidadesConTenantTests
             tipo!.GetSchema().Should().Be(ImpuestosDb.Schema);
         }
 
-        DeEmpresa.Concat(Globales).Should().HaveCount(13);
+        DeEmpresa.Concat(Globales).Should().HaveCount(16);
     }
 
     [Fact]

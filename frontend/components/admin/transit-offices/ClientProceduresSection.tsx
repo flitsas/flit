@@ -59,7 +59,7 @@ import {
 import { AvisoMaestroRadicado } from "@/components/shared/AvisoMaestroRadicado";
 import { esDocumentoDefinitivo } from "@/lib/tramites/consolidado-entrega";
 import {
-  NOMBRE_GENERICO_CONSOLIDADO,
+  nombreConsolidadoRespaldo,
   conservarCamposConsolidadoOt,
   esEntregaRadicadaFija,
   mensajeEntregaOtFallida,
@@ -1514,7 +1514,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       if (!isReadOnly) {
         const res = await generarOtConsolidadoMaestro(row.id, scope, force);
         attId = res.document.attachmentId;
-        filename = res.document.filename;
+        filename =
+          res.document.filename ||
+          nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
         if (res.regenerado) show("Consolidado generado.", "success");
         fallo = detectarFalloRegeneracion(res);
       } else {
@@ -1525,7 +1527,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         radicadoEn = fuente.radicadoEn;
         if (fuente.via === "adjunto_radicado") {
           attId = fuente.attachmentId;
-          filename = NOMBRE_GENERICO_CONSOLIDADO;
+          filename = nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
         } else {
           // HU #12787 (AC1/AC3) — en modo QX read-only el maestro se pide a la ruta de entrega OT (no
           // al adjunto de `GET …/documents`, que puede estar desactualizado). La entrega reconstruye
@@ -1538,7 +1540,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
             return;
           }
           attId = res.document.attachmentId;
-          filename = res.document.filename;
+          filename =
+            res.document.filename ||
+            nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
           definitivo = esDocumentoDefinitivo(res);
           // `modo: "radicado_fijo"`: el backend sirvió el maestro radicado tal cual ⇒ versión radicada.
           if (esEntregaRadicadaFija(res)) radicadoEn = radicadoEn ?? (row.quipuxRadicadoEn?.trim() || null);
@@ -1546,7 +1550,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           fallo = radicadoEn || esEntregaRadicadaFija(res) ? null : detectarFalloRegeneracion(res);
         }
       }
-      const { url } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
+      const { url, filename: nombreServidor } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
+      // Bug #14912 — el nombre del servidor (preview-url) completa el caso sin nombre de la entrega.
+      if (nombreServidor) filename = nombreServidor;
       // El file-manager sirve el objeto como binary/octet-stream: re-empaquetamos como Blob con el
       // mimetype real para forzar el render inline (S3 permite CORS GET).
       const blob = await fetch(url).then((r) => {
@@ -2517,6 +2523,10 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         loading={preview.loading}
         error={preview.error}
         onDownload={preview.download ? () => void handlePreviewDownload() : undefined}
+        // Bug #14912 — el visor abre otra pestaña (el navegador guardaría el PDF con un GUID): el
+        // aviso de esta pantalla ofrece «Descargar» con el nombre del servidor.
+        descargaEnAviso
+        nombreArchivo={preview.download?.filename ?? null}
         notice={
           preview.radicadoEn || preview.definitivo || preview.fallo ? (
             <div className="space-y-2">

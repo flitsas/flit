@@ -1910,6 +1910,15 @@ export interface IdentityAuditEvent {
   rejectionReasonLabel?: string | null;
   /** Quién activó (manual_activado) o aprobó/rechazó (manual_aprobado/manual_rechazado); solo para el Super Admin FLIT. */
   revisor?: { name: string | null; email: string | null; role: string | null } | null;
+  /**
+   * Épica #14913 — qué significa este evento para el gestor. Opcional: una respuesta vieja no lo trae y la
+   * lectura lo deriva de stage/outcome/providerStatus (`resultadoDeEvento`).
+   */
+  resultado?: 'aprobado' | 'rechazado' | 'intento_rechazado' | 'nueva_validacion' | null;
+  /** Quién reenvió el enlace; solo llega al Super Admin FLIT. Sin él no se muestra autor. */
+  autor?: string | null;
+  /** Qué hacer ante el rechazo, redactado por el backend (ahora también para Kyverum). */
+  accionSugerida?: string | null;
 }
 
 /** Respuesta de GET .../biometric/{validationId}/audit (espejo de IdentityAuditResponse). */
