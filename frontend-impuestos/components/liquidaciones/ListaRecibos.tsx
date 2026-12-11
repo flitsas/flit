@@ -6,7 +6,7 @@ import { BOTON_SECUNDARIO_CLS, ERROR_CLS, TEXTO_SECUNDARIO_CLS } from "@/compone
 import { ChipEstado } from "@/components/liquidaciones/ChipEstado";
 import { mensajeErrorFijo } from "@/lib/errores";
 import { descargarRecibo } from "@/lib/liquidaciones/api";
-import { ERRORES_LIQUIDACIONES, PANTALLA, chipRecibo, motivoRecibo, nombreRecibo } from "@/lib/liquidaciones/estados";
+import { ACLARACIONES_DOCUMENTO, ERRORES_LIQUIDACIONES, PANTALLA, chipRecibo, esDocumentoPortal, motivoRecibo, nombreRecibo } from "@/lib/liquidaciones/estados";
 import type { Recibo } from "@/lib/liquidaciones/tipos";
 
 interface Props {
@@ -18,7 +18,11 @@ interface Props {
   puedeDescargar: boolean;
   estado?: string | null;
   resultadoStatus?: string | null;
+  /** Nivel del título «Documentos del portal»: uno más que el título que contiene la lista (h2 → 3, h4 → 5). */
+  nivelTituloDocumentos?: 3 | 4 | 5 | 6;
 }
+
+const TITULO_DOCUMENTOS = "Documentos del portal";
 
 const MENSAJE_SIN_RECIBOS = "Esta liquidación no tiene recibos.";
 const MENSAJE_AL_DIA_SIN_DOCUMENTO = "Al día. El portal no entregó documento de paz y salvo.";
@@ -28,26 +32,50 @@ const MENSAJE_AL_DIA_SIN_DOCUMENTO = "Al día. El portal no entregó documento d
  * permiso, «Descargar recibo» por el proxy BFF (el PDF nunca viene del proveedor al navegador). Cada botón tiene su
  * estado propio: «Descargando…» con aria-busy y el error debajo con role="alert" y aria-describedby.
  */
-export function ListaRecibos({ liquidacionId, itemId, recibos, empresa, puedeDescargar, estado, resultadoStatus }: Props) {
-  if (recibos.length === 0) {
-    const alDia = estado === "EXITOSO" && resultadoStatus === "paz_y_salvo";
-    return <p className="text-sm text-muted-foreground">{alDia ? MENSAJE_AL_DIA_SIN_DOCUMENTO : MENSAJE_SIN_RECIBOS}</p>;
-  }
+export function ListaRecibos({ recibos, estado, resultadoStatus, nivelTituloDocumentos = 3, ...fila }: Props) {
+  const idTitulo = useId();
+  // 1.8.0: historial de pagos, estado de cuenta, notificación y constancia de consulta van aparte; no son recibos de pago
+  // ni paz y salvo, así que no cuentan para «tiene recibos» ni para «al día».
+  const pagos = recibos.filter((r) => !esDocumentoPortal(r.tipo));
+  const documentos = recibos.filter((r) => esDocumentoPortal(r.tipo));
+  const Titulo = `h${nivelTituloDocumentos}` as const;
+  const alDia = estado === "EXITOSO" && resultadoStatus === "paz_y_salvo";
   return (
-    <ul className="flex flex-col divide-y divide-[var(--table-row-border)]">
-      {recibos.map((r) => (
-        <FilaRecibo key={r.id} recibo={r} liquidacionId={liquidacionId} itemId={itemId} empresa={empresa} puedeDescargar={puedeDescargar} />
-      ))}
-    </ul>
+    <>
+      {pagos.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{alDia ? MENSAJE_AL_DIA_SIN_DOCUMENTO : MENSAJE_SIN_RECIBOS}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-[var(--table-row-border)]">
+          {pagos.map((r) => (
+            <FilaRecibo key={r.id} recibo={r} {...fila} />
+          ))}
+        </ul>
+      )}
+      {documentos.length > 0 ? (
+        <section aria-labelledby={idTitulo} className="flex flex-col gap-1 border-t border-[var(--table-row-border)] pt-3">
+          <Titulo id={idTitulo} className="text-sm font-semibold text-flit-primary">
+            {TITULO_DOCUMENTOS}
+          </Titulo>
+          <ul className="flex flex-col divide-y divide-[var(--table-row-border)]">
+            {documentos.map((r) => (
+              <FilaRecibo key={r.id} recibo={r} {...fila} />
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
   );
 }
 
-function FilaRecibo({ recibo, liquidacionId, itemId, empresa, puedeDescargar }: Omit<Props, "recibos"> & { recibo: Recibo }) {
+type PropsFila = Pick<Props, "liquidacionId" | "itemId" | "empresa" | "puedeDescargar"> & { recibo: Recibo };
+
+function FilaRecibo({ recibo, liquidacionId, itemId, empresa, puedeDescargar }: PropsFila) {
   const idError = useId();
   const [descargando, setDescargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nombre = nombreRecibo(recibo);
   const motivo = recibo.estado === "GUARDADO" ? null : motivoRecibo(recibo.motivo, recibo.razon);
+  const aclaracion = Object.prototype.hasOwnProperty.call(ACLARACIONES_DOCUMENTO, recibo.tipo) ? ACLARACIONES_DOCUMENTO[recibo.tipo] : null;
 
   async function bajar() {
     if (descargando) return;
@@ -66,6 +94,7 @@ function FilaRecibo({ recibo, liquidacionId, itemId, empresa, puedeDescargar }: 
     <li className="flex flex-wrap items-center justify-between gap-3 py-3">
       <div className="flex min-w-0 flex-col gap-1">
         <span className="text-sm font-semibold text-flit-primary">{nombre}</span>
+        {aclaracion ? <span className={TEXTO_SECUNDARIO_CLS}>{aclaracion}</span> : null}
         <span className="flex flex-wrap items-center gap-2">
           <ChipEstado chip={chipRecibo(recibo.estado)} />
           {motivo ? <span className={TEXTO_SECUNDARIO_CLS}>{motivo}</span> : null}

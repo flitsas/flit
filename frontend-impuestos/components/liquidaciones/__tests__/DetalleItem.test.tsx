@@ -265,6 +265,51 @@ describe("DetalleItem — recibos por el proxy BFF", () => {
   });
 });
 
+// Uso de ejemplo: un ítem con HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION y CONSTANCIA_CONSULTA muestra, aparte de los
+// recibos de pago, el bloque «Documentos del portal» con sus aclaraciones (HU14960, impuestos.v1 1.8.0).
+describe("HU14960 — documentos del portal y constancia de consulta", () => {
+  const PORTAL = [
+    { id: "R-1", tipo: "VIGENCIA", periodos: ["2025"], estado: "GUARDADO", motivo: null, razon: null },
+    { id: "D-1", tipo: "HISTORIAL_PAGOS", periodos: [], estado: "GUARDADO", motivo: null, razon: null },
+    { id: "D-2", tipo: "ESTADO_CUENTA", periodos: [], estado: "GUARDADO", motivo: null, razon: null },
+    { id: "D-3", tipo: "NOTIFICACION", periodos: ["2024"], estado: "GUARDADO", motivo: null, razon: null },
+    { id: "D-4", tipo: "CONSTANCIA_CONSULTA", periodos: [], estado: "GUARDADO", motivo: null, razon: null },
+  ];
+
+  it("los 4 tipos nuevos van en «Documentos del portal», aparte de los recibos, con etiquetas y aclaraciones", async () => {
+    montar(detalle({ recibos: PORTAL }));
+    const bloque = await screen.findByRole("region", { name: "Documentos del portal" });
+    expect(within(bloque).getByText("Historial de pagos")).toBeInTheDocument();
+    expect(within(bloque).getByText("Estado de cuenta")).toBeInTheDocument();
+    expect(within(bloque).getByText("No es paz y salvo")).toBeInTheDocument();
+    expect(within(bloque).getByText("Notificación 2024")).toBeInTheDocument();
+    expect(within(bloque).getByText("Constancia de consulta (no es un documento oficial)")).toBeInTheDocument();
+    expect(within(bloque).queryByText("Recibo de vigencia 2025")).toBeNull();
+    expect(within(bloque).getAllByRole("button", { name: /^Descargar recibo: / })).toHaveLength(4);
+    // El recibo de pago sigue en su lista, fuera del bloque.
+    expect(screen.getByRole("button", { name: "Descargar recibo: Recibo de vigencia 2025" })).toBeInTheDocument();
+  });
+
+  it("estado de cuenta y constancia nunca se rotulan «Paz y salvo»", async () => {
+    montar(detalle({ recibos: PORTAL }));
+    await screen.findByRole("region", { name: "Documentos del portal" });
+    expect(screen.queryByText("Paz y salvo")).toBeNull();
+    expect(screen.queryByText("Al día. El portal no entregó documento de paz y salvo.")).toBeNull();
+  });
+
+  it("solo documentos del portal: los recibos dicen lo mismo que sin recibos (la constancia no acredita la vigencia)", async () => {
+    montar(detalle({ estado: "EXITOSO", resultadoStatus: "con_deuda", recibos: PORTAL.slice(1) }));
+    await screen.findByRole("region", { name: "Documentos del portal" });
+    expect(screen.getByText("Esta liquidación no tiene recibos.")).toBeInTheDocument();
+  });
+
+  it("un ítem sin los tipos nuevos se ve como antes: sin el bloque", async () => {
+    montar(detalle({ recibos: [{ id: "R-1", tipo: "VIGENCIA", periodos: ["2025"], estado: "GUARDADO", motivo: null, razon: null }] }));
+    expect(await screen.findByRole("button", { name: "Descargar recibo: Recibo de vigencia 2025" })).toBeInTheDocument();
+    expect(screen.queryByText("Documentos del portal")).toBeNull();
+  });
+});
+
 describe("DetalleItem — cargando y error", () => {
   it("cargando: «Cargando la placa…»", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));

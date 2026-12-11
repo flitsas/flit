@@ -272,6 +272,7 @@ function AcordeonEjecucion({
               puedeDescargar={puedeDescargar}
               estado={e.estado}
               resultadoStatus={e.resultadoStatus}
+              nivelTituloDocumentos={5}
             />
           </div>
         ) : null}

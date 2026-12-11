@@ -219,12 +219,15 @@ function adaptarVigencia(v: unknown): VigenciaEjecucion {
   };
 }
 
+/** TipoRecibo 1.8.0; un tipo que no está aquí sigue cayendo en VIGENCIA, como antes. */
+const TIPOS_RECIBO_CONOCIDOS: ReadonlySet<string> = new Set(["VIGENCIA", "CONSOLIDADO", "PAZ_Y_SALVO", "HISTORIAL_PAGOS", "ESTADO_CUENTA", "NOTIFICACION", "CONSTANCIA_CONSULTA"]);
+
 function adaptarRecibo(v: unknown): Recibo {
   const r = obj(v);
   const tipo = txt(r.tipo);
   return {
     id: String(r.id ?? ""),
-    tipo: tipo === "PAZ_Y_SALVO" ? "PAZ_Y_SALVO" : tipo === "CONSOLIDADO" ? "CONSOLIDADO" : "VIGENCIA",
+    tipo: tipo && TIPOS_RECIBO_CONOCIDOS.has(tipo) ? (tipo as Recibo["tipo"]) : "VIGENCIA",
     periodos: lista(r.periodos).map(String),
     estado: (txt(r.estado) ?? "GUARDADO") as Recibo["estado"],
     motivo: (txt(r.motivo) as Recibo["motivo"]) ?? null,
