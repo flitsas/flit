@@ -214,6 +214,7 @@ public static class AdminCompanyChildrenInvitationsEndpoints
         ClaimsPrincipal user,
         [FromServices] ICompanyHierarchyRepository hierarchy,
         [FromServices] IGroupHeadInvitationRolePolicy rolePolicy,
+        [FromServices] FlitDbContext db,
         [FromServices] UpdateInvitationRolesHandler handler,
         CancellationToken cancellationToken)
     {
@@ -232,6 +233,15 @@ public static class AdminCompanyChildrenInvitationsEndpoints
         }
 
         var roleIds = (request?.RoleIds ?? []).Distinct().ToList();
+
+        // HU #14955 (ADR-0082): corregir roles no puede dar el rol de caja.
+        if (await CajaRoleExclusivity.ContainsCajaRoleAsync(db, roleIds, cancellationToken).ConfigureAwait(false))
+        {
+            return Results.Json(
+                new { error = CajaRoleExclusivity.Code, message = CajaRoleExclusivity.Message },
+                statusCode: StatusCodes.Status400BadRequest);
+        }
+
         foreach (var roleId in roleIds)
         {
             // Misma política que al invitar a un hijo (IGroupHeadInvitationRolePolicy).
