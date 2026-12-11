@@ -22,7 +22,7 @@ public static class FlotaEndpoints
         EjecucionesPlaca.Map(liquidaciones);
         liquidaciones.MapPost("/reprocesos", ReprocesarAsync).RequirePermiso(Permisos.LiquidacionesCrear).CuerpoAcotado().WithName("ReprocesarPlacas");
         liquidaciones.MapPost("/placas/{placa}/liquidar", LiquidarAhoraAsync).RequirePermiso(Permisos.LiquidacionesCrear).WithName("LiquidarPlacaAhora");
-        liquidaciones.MapGet("/{id:guid}/items/{itemId:guid}/runt", RuntAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("RespuestaRuntItem");
+        RuntCompleto.Map(liquidaciones);
         api.MapGet("/alertas", AlertasAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("AlertasImpuestos");
         api.MapGet("/gerencial/resumen", ResumenAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("GerencialResumen");
         api.MapGet("/gerencial/vigencias", VigenciasAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("GerencialVigencias");
@@ -119,32 +119,6 @@ public static class FlotaEndpoints
             })
             .ToListAsync(ct).ConfigureAwait(false);
         return items.OrderByDescending(x => x.Inicio ?? x.Item.CreadoEn ?? x.Item.ActualizadoEn).Select(x => x.Item).FirstOrDefault();
-    }
-
-    private static async Task<IResult> RuntAsync(
-        Guid id, Guid itemId, HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito,
-        AlmacenCredenciales almacen, IProteccionImpuestos proteccion, AuditoriaLecturaBackoffice auditoria, CancellationToken ct)
-    {
-        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeLecturaAsync(http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, auditoria, ct).ConfigureAwait(false);
-        await using var db = almacen.ContextoDe(empresa);
-        var item = await db.Set<LiquidacionItem>().AsNoTracking().SingleOrDefaultAsync(i => i.Id == itemId && i.LiquidacionId == id, ct).ConfigureAwait(false)
-            ?? throw ErroresLiquidaciones.ItemNoEncontrado();
-        if (item.ConsultaRuntId is not Guid consultaId)
-            return Results.NotFound();
-        var fila = await db.Set<ConsultaRuntGuardada>().AsNoTracking().SingleOrDefaultAsync(c => c.Id == consultaId, ct).ConfigureAwait(false);
-        if (fila is null)
-            return Results.NotFound();
-        DatosRuntGuardados? datos = null;
-        try
-        {
-            datos = System.Text.Json.JsonSerializer.Deserialize<DatosRuntGuardados>(proteccion.DesprotegerPii(fila.DatosCifrado));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            datos = null;
-        }
-
-        return Results.Ok(new { consultaId, cuerpo = datos?.Cuerpo });
     }
 
     private static async Task<IResult> AlertasAsync(
