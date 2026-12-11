@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
 import { RUTAS, apiFetch } from "@/lib/api";
+import { contarAlertas } from "@/lib/flota/api";
 import { rotular } from "@/lib/rotulos";
 
 /** Aviso del producto (plan §5.1, GET /notificaciones). */
@@ -45,12 +46,14 @@ const fecha = (iso: string) => {
  * cargando, error con Reintentar, vacío y la lista con «Ver lote», que lleva al detalle y marca el aviso como leído.
  * Escape o un clic fuera cierran el panel; Escape devuelve el foco al botón.
  */
-export function CampanaAvisos() {
+export function CampanaAvisos({ verAlertas = false }: { verAlertas?: boolean } = {}) {
   const pathname = usePathname() ?? "/";
   const id = useId();
   const [estado, setEstado] = useState<Estado>({ tipo: "cargando" });
   const [intento, setIntento] = useState(0);
   const [abierto, setAbierto] = useState(false);
+  // G6: alertas abiertas (impuestos.alertas.ver), sumadas al contador de la campana.
+  const [alertas, setAlertas] = useState(0);
   const botonRef = useRef<HTMLButtonElement>(null);
   const contenedorRef = useRef<HTMLDivElement>(null);
 
@@ -66,6 +69,20 @@ export function CampanaAvisos() {
     );
     return () => controller.abort();
   }, [pathname, intento]);
+
+  useEffect(() => {
+    if (!verAlertas) return;
+    const controller = new AbortController();
+    contarAlertas({ signal: controller.signal }).then(
+      (n) => {
+        if (!controller.signal.aborted) setAlertas(n);
+      },
+      () => {
+        if (!controller.signal.aborted) setAlertas(0);
+      },
+    );
+    return () => controller.abort();
+  }, [verAlertas, pathname]);
 
   useEffect(() => {
     if (!abierto) return;
@@ -91,6 +108,8 @@ export function CampanaAvisos() {
 
   const items = estado.tipo === "listo" ? estado.items : [];
   const noLeidas = items.filter((i) => !i.leida).length;
+  const textoAlertas = alertas > 0 ? `${alertas} ${alertas === 1 ? "alerta abierta" : "alertas abiertas"}` : null;
+  const contador = noLeidas + alertas;
 
   let cuerpo: React.ReactNode;
   if (estado.tipo === "error") {
@@ -157,7 +176,7 @@ export function CampanaAvisos() {
       <button
         ref={botonRef}
         type="button"
-        aria-label={noLeidas > 0 ? `Avisos, ${avisosSinLeer(noLeidas)}` : "Avisos"}
+        aria-label={["Avisos", noLeidas > 0 ? avisosSinLeer(noLeidas) : null, textoAlertas].filter(Boolean).join(", ")}
         aria-expanded={abierto}
         aria-controls={abierto ? `${id}-panel` : undefined}
         onClick={() => setAbierto((a) => !a)}
@@ -170,12 +189,12 @@ export function CampanaAvisos() {
         className={`relative inline-flex size-10 items-center justify-center rounded-full text-[color:var(--di-text-primary)] hover:bg-[color:var(--di-accent-soft)] ${FOCO}`}
       >
         <Icono nombre="campana" size={20} />
-        {noLeidas > 0 && (
+        {contador > 0 && (
           <span
             aria-hidden="true"
             className="absolute -right-0.5 -top-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-[color:var(--kit-rojo)] px-1 text-[11px] font-semibold tabular-nums text-white"
           >
-            {noLeidas > 99 ? "99+" : noLeidas}
+            {contador > 99 ? "99+" : contador}
           </span>
         )}
       </button>
@@ -191,6 +210,11 @@ export function CampanaAvisos() {
         >
           <div className="border-b border-[color:var(--di-divider)] px-4 py-3">
             <h2 className="text-sm font-semibold text-[color:var(--di-heading)]">Avisos</h2>
+            {textoAlertas ? (
+              <Link href="/alertas" onClick={() => setAbierto(false)} className={`text-xs font-semibold text-[var(--flit-brand-ink)] underline underline-offset-2 ${FOCO}`}>
+                {textoAlertas}
+              </Link>
+            ) : null}
           </div>
           {cuerpo}
         </div>

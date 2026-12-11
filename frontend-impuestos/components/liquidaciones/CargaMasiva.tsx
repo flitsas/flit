@@ -15,7 +15,8 @@ import { ResumenAnalisis } from "@/components/liquidaciones/ResumenAnalisis";
 import { ApiError } from "@/lib/api";
 import { hrefConEmpresa, useEmpresaSeleccionada } from "@/lib/empresaSeleccionada";
 import { ERRORES_EMPRESA, mensajeErrorFijo } from "@/lib/errores";
-import { analizarCarga, crearMasiva, descargarPlantilla } from "@/lib/liquidaciones/api";
+import { encolarCargaMasiva } from "@/lib/flota/api";
+import { analizarCarga, descargarPlantilla } from "@/lib/liquidaciones/api";
 import { ERRORES_LIQUIDACIONES, PANTALLA } from "@/lib/liquidaciones/estados";
 import type { AnalisisCarga } from "@/lib/liquidaciones/tipos";
 
@@ -79,8 +80,10 @@ export function CargaMasiva({ bloqueo: bloqueoSesion, esSuperAdmin = false }: { 
     setOcupado("creando");
     setFallo(null);
     try {
-      const lote = await crearMasiva(archivo, { empresa });
-      router.push(hrefConEmpresa(`/liquidaciones/${encodeURIComponent(lote.id)}`, empresa));
+      // A5: la carga se encola (202) y la UI no espera el procesamiento: el detalle del lote sondea el trabajo.
+      const trabajo = await encolarCargaMasiva(archivo, { empresa });
+      const destino = hrefConEmpresa(`/liquidaciones/${encodeURIComponent(trabajo.liquidacionId)}`, empresa);
+      router.push(`${destino}${destino.includes("?") ? "&" : "?"}trabajo=${encodeURIComponent(trabajo.id)}`);
     } catch (e) {
       setOcupado(null);
       setFallo(traducir(e, "crear"));

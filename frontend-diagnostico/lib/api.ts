@@ -12,6 +12,8 @@ export class ApiError extends Error {
     readonly campo?: string,
     /** Segundos de la cabecera Retry-After (503 CATALOGO_NO_DISPONIBLE). */
     readonly retryAfter?: number,
+    /** Cuerpo JSON del error, para las claves propias de una ruta (p. ej. `departamentos` del 409 de contactos de impuesto). */
+    readonly detalle?: Readonly<Record<string, unknown>>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -52,7 +54,7 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     if (isReauthenticating()) return waitForReload<T>();
   }
 
-  throw new ApiError(response.status, friendlyMessage(response.status, data), data?.code, data?.campo, retryAfter(response));
+  throw new ApiError(response.status, friendlyMessage(response.status, data), data?.code, data?.campo, retryAfter(response), data ?? undefined);
 }
 
 function friendlyMessage(status: number, data: { code?: string; error?: string; detail?: string; title?: string } | null): string {

@@ -81,6 +81,8 @@ export function PaginaDetalleConsulta({
   const puedeVer = backoffice || (sesion?.capacidades.verDiagnosticos ?? false);
   // Liquidaciones del impuesto: la ruta de descarga es de la compañía; el backoffice no la tiene (sin botones).
   const puedeDescargar = !backoffice && (sesion?.capacidades.descargarReportes ?? false);
+  // B10 (D10.1): «Verificar pago» del impuesto con el permiso de consultar (reprocesar consultas); nunca desde el backoffice.
+  const puedeVerificarPago = !backoffice && (sesion?.capacidades.reprocesarConsultas ?? false);
   const valida = esFuente(fuente);
   const [carga, setCarga] = useState<Carga>({ tipo: "cargando" });
   const [intento, setIntento] = useState(0);
@@ -158,7 +160,7 @@ export function PaginaDetalleConsulta({
     contenido = (
       <VistaDetalleCelda
         detalle={carga.detalle}
-        descargas={{ diagnosticoId: loteId, puedeDescargar }}
+        descargas={{ diagnosticoId: loteId, puedeDescargar, puedeVerificarPago }}
         // REX: el PDF exige DiagnosticosVer + ReportesDescargar; sin la capacidad de descargar no se ofrece (no un 403 seguro).
         pdfAuditoria={
           backoffice || !puedeDescargar
