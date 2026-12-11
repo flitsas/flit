@@ -202,7 +202,12 @@ export interface ContactoLiquidacion {
   direccion: string | null;
   municipioCodigo?: string | null;
   correo: string | null;
+  /** Exactamente 7 dígitos (impuestos.v1 1.7.0). */
   telefono: string | null;
+  /** Código DANE de dos dígitos del departamento de la dirección (1.7.0). */
+  departamentoDireccion?: string | null;
+  /** Solo dígitos, máximo 10 (1.7.0). */
+  celular?: string | null;
 }
 
 export type ContactoEntrada = Omit<ContactoLiquidacion, "id">;
