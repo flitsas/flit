@@ -375,6 +375,15 @@ public static class InfrastructureExtensions
             CargaDocumentos.CargaDocumentosEstadoReader>();
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosFaltantesReader,
             CargaDocumentos.CargaDocumentosFaltantesReader>();
+        // Épica #14676 (HU #14997) — lote de carga masiva: persistencia, lectura de trámites y temporales cifrados.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosLoteRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosTramiteReader,
+            CargaDocumentos.CargaDocumentosTramiteReader>();
+        services.AddScoped<Flit.Tramites.Application.Storage.ICargaDocumentosTemporales,
+            CargaDocumentos.CargaDocumentosTemporales>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosReferenciaReader,
+            CargaDocumentos.CargaDocumentosReferenciaReader>();
 
         // Épica #13216 — HU13373: persistencia de la creación del lote (lote + ítems + auditoría en una transacción)
         // y de su purga (borrado criptográfico), reutilizada por #13379.
