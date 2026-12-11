@@ -21,6 +21,7 @@ public static class FlotaEndpoints
         liquidaciones.MapGet("/placas", PlacasAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("ListarPlacasFlota");
         EjecucionesPlaca.Map(liquidaciones);
         liquidaciones.MapPost("/reprocesos", ReprocesarAsync).RequirePermiso(Permisos.LiquidacionesCrear).CuerpoAcotado().WithName("ReprocesarPlacas");
+        liquidaciones.MapPost("/placas/{placa}/liquidar", LiquidarAhoraAsync).RequirePermiso(Permisos.LiquidacionesCrear).WithName("LiquidarPlacaAhora");
         liquidaciones.MapGet("/{id:guid}/items/{itemId:guid}/runt", RuntAsync).RequirePermiso(Permisos.LiquidacionesVer).WithName("RespuestaRuntItem");
         api.MapGet("/alertas", AlertasAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("AlertasImpuestos");
         api.MapGet("/gerencial/resumen", ResumenAsync).RequirePermiso(Permisos.ConfiguracionVer).WithName("GerencialResumen");
@@ -70,29 +71,96 @@ public static class FlotaEndpoints
         });
     }
 
-    private static async Task<IResult> ReprocesarAsync(
-        ReprocesoMasivoDto entrada, HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito,
-        RelanzamientoItem relanzamiento, INombreActor nombres, CancellationToken ct)
+    /// <summary>Tope de placas por petición de reproceso (B5).</summary>
+    public const int TopeReproceso = 5000;
+
+    /// <summary>
+    /// «Liquidar ahora» / «Verificar pago» (B5, D12, D10.1): una individual con disparo <c>LIQUIDAR_AHORA</c>, sin regla del mismo
+    /// día; la ejecución anterior queda intacta. 404 PLACA_NO_ENCONTRADA si la placa no es de la flota de la compañía.
+    /// </summary>
+    private static async Task<IResult> LiquidarAhoraAsync(
+        string placa, HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito,
+        AlmacenCredenciales almacen, CrearLiquidacionIndividual crear, INombreActor nombres, CancellationToken ct)
     {
         var (empresa, referencia) = await LiquidacionesEndpoints.EmpresaDeEscrituraAsync(
             http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, ct).ConfigureAwait(false);
-        var actor = await nombres.NombreAsync(usuario, ct).ConfigureAwait(false);
-        var aceptados = new List<Guid>();
-        var rechazados = new List<object>();
-        foreach (var item in entrada.Items ?? [])
+        var normalizada = CrearLiquidacionIndividual.NormalizarPlaca(placa);
+        await using (var db = almacen.ContextoDe(empresa))
         {
-            try
-            {
-                await relanzamiento.RelanzarAsync(empresa, item.LiquidacionId, item.ItemId, actor, referencia, ct).ConfigureAwait(false);
-                aceptados.Add(item.ItemId);
-            }
-            catch (ReglaException ex)
-            {
-                rechazados.Add(new { item.ItemId, ex.Codigo });
-            }
+            if (!await db.Set<PlacaCompania>().AnyAsync(p => p.Placa == normalizada, ct).ConfigureAwait(false))
+                throw new ReglaException(EjecucionesPlaca.PlacaNoEncontrada, EjecucionesPlaca.LiteralPlacaNoEncontrada, StatusCodes.Status404NotFound);
         }
 
-        return Results.Ok(new { aceptados, rechazados });
+        var actor = await nombres.NombreAsync(usuario, ct).ConfigureAwait(false);
+        var creada = await crear.CrearAsync(empresa, normalizada, usuario.Id, referencia, ct, actor, Disparo.LiquidarAhora).ConfigureAwait(false);
+        return Results.Accepted(value: new { liquidacionId = creada.Id, itemId = creada.ItemId, placa = normalizada });
+    }
+
+    /// <summary>
+    /// Reproceso unificado (B5, D12): por placa, si su última ejecución está en curso se rechaza (EN_CURSO); si es relanzable abre un
+    /// intento nuevo del mismo ítem (REPROCESO); si no (EXITOSO, OMITIDA, NO_APLICA…) crea una ejecución LIQUIDAR_AHORA. Placa
+    /// inválida o que no es de la compañía: rechazada con su motivo. Más de <see cref="TopeReproceso"/> placas: 400 REPROCESO_TOPE.
+    /// </summary>
+    private static async Task<IResult> ReprocesarAsync(
+        ReprocesoMasivoDto entrada, HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito,
+        AlmacenCredenciales almacen, RelanzamientoItem relanzamiento, CrearLiquidacionIndividual crear, INombreActor nombres, CancellationToken ct)
+    {
+        var (empresa, referencia) = await LiquidacionesEndpoints.EmpresaDeEscrituraAsync(
+            http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, ct).ConfigureAwait(false);
+        var placas = entrada?.Placas ?? [];
+        if (placas.Count > TopeReproceso)
+            throw new ReglaException("REPROCESO_TOPE", "Puedes reprocesar hasta 5.000 placas por vez.", StatusCodes.Status400BadRequest);
+        var actor = await nombres.NombreAsync(usuario, ct).ConfigureAwait(false);
+        var aceptadas = 0;
+        var rechazadas = new List<object>();
+        foreach (var entradaPlaca in placas.Distinct(StringComparer.Ordinal))
+        {
+            if (!Placa.TryNormalizar(entradaPlaca, out var placa) || placa.Length < CrearLiquidacionIndividual.LargoMinimoPlaca)
+            {
+                rechazadas.Add(new { placa = entradaPlaca, motivo = "PLACA_INVALIDA" });
+                continue;
+            }
+
+            var ultima = await UltimaEjecucionAsync(almacen, empresa, placa, ct).ConfigureAwait(false);
+            if (ultima is null)
+            {
+                rechazadas.Add(new { placa, motivo = EjecucionesPlaca.PlacaNoEncontrada });
+                continue;
+            }
+
+            if (ReglaMismoDia.EnCurso(ultima.Estado))
+            {
+                rechazadas.Add(new { placa, motivo = "EN_CURSO" });
+                continue;
+            }
+
+            try
+            {
+                await relanzamiento.RelanzarAsync(empresa, ultima.LiquidacionId, ultima.Id, actor, referencia, ct).ConfigureAwait(false);
+            }
+            catch (ReglaException ex) when (string.Equals(ex.Codigo, TransicionesItem.CodigoNoRelanzable, StringComparison.Ordinal))
+            {
+                await crear.CrearAsync(empresa, placa, usuario.Id, referencia, ct, actor, Disparo.LiquidarAhora).ConfigureAwait(false);
+            }
+
+            aceptadas++;
+        }
+
+        return Results.Ok(new { aceptadas, rechazadas });
+    }
+
+    /// <summary>El ítem de la ejecución más reciente de la placa (por el inicio de su intento abierto).</summary>
+    private static async Task<LiquidacionItem?> UltimaEjecucionAsync(AlmacenCredenciales almacen, Guid empresa, string placa, CancellationToken ct)
+    {
+        await using var db = almacen.ContextoDe(empresa);
+        var items = await db.Set<LiquidacionItem>().AsNoTracking().Where(i => i.Placa == placa)
+            .Select(i => new
+            {
+                Item = i,
+                Inicio = db.Set<LiquidacionItemIntento>().Where(t => t.ItemId == i.Id && t.Abierto).Select(t => (DateTimeOffset?)t.IniciadoEn).FirstOrDefault(),
+            })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return items.OrderByDescending(x => x.Inicio ?? x.Item.CreadoEn ?? x.Item.ActualizadoEn).Select(x => x.Item).FirstOrDefault();
     }
 
     private static async Task<IResult> RuntAsync(
@@ -214,9 +282,8 @@ public static class FlotaEndpoints
     }
 }
 
-public sealed record ReprocesoMasivoDto(IReadOnlyList<ReprocesoItemDto>? Items);
-
-public sealed record ReprocesoItemDto(Guid LiquidacionId, Guid ItemId);
+/// <summary>Cuerpo de <c>POST /liquidaciones/reprocesos</c> (impuestos.v1.yaml 1.4.0): las placas a reprocesar.</summary>
+public sealed record ReprocesoMasivoDto(IReadOnlyList<string>? Placas);
 
 public sealed record AlertaFallo(Guid Id, Guid LiquidacionId, string Placa, string ErrorCodigo, string? ErrorMensaje, DateTimeOffset ActualizadoEn);
 
