@@ -150,11 +150,11 @@ describe('PrevalidacionResendResultPanel — sin enlace de captura (Bug #14674 A
 
   it('los intentos de envío usan los mismos números de la columna «intentos» (usados de máximo)', () => {
     render(<PrevalidacionResendResultPanel email="a@b.co" usados={2} max={3} onClose={() => {}} />);
-    expect(screen.getByText('Intentos de envío usados: 2 de 3.')).toBeInTheDocument();
+    expect(screen.getByText('Envíos usados: 2 de 3.')).toBeInTheDocument();
   });
 
   it('respeta un máximo distinto de 3 (configurable por compañía)', () => {
     render(<PrevalidacionResendResultPanel email="a@b.co" usados={4} max={5} onClose={() => {}} />);
-    expect(screen.getByText('Intentos de envío usados: 4 de 5.')).toBeInTheDocument();
+    expect(screen.getByText('Envíos usados: 4 de 5.')).toBeInTheDocument();
   });
 });

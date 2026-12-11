@@ -63,13 +63,13 @@ describe('motivoReenvioBloqueado con las rondas del servidor', () => {
   it('el tope sale de las rondas del servidor, no del conteo de la sesión', () => {
     // Recién recargada la pantalla: la sesión cree que hay 0 reenvíos, pero el servidor ya cuenta 3 de 3.
     expect(motivoReenvioBloqueado({ count: 0, cooldownUntil: null }, now, { usadas: 3, max: 3 })).toBe(
-      'Ya usó los 3 intentos de envío.',
+      'Ya usó los 3 envíos.',
     );
     expect(motivoReenvioBloqueado(undefined, now, { usadas: 2, max: 3 })).toBeNull();
   });
 
   it('respeta el máximo configurado de la compañía', () => {
-    expect(motivoReenvioBloqueado(undefined, now, { usadas: 5, max: 5 })).toBe('Ya usó los 5 intentos de envío.');
+    expect(motivoReenvioBloqueado(undefined, now, { usadas: 5, max: 5 })).toBe('Ya usó los 5 envíos.');
     expect(motivoReenvioBloqueado(undefined, now, { usadas: 3, max: 5 })).toBeNull();
   });
 

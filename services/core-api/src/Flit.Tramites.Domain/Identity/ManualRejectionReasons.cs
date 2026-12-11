@@ -2,8 +2,11 @@ using System.Diagnostics.CodeAnalysis;
 
 namespace Flit.Tramites.Domain.Identity;
 
-/// <summary>Motivo homologado de rechazo de una revisión manual: código estable y etiqueta en español para personas.</summary>
-public sealed record ManualRejectionReason(string Code, string Label);
+/// <summary>
+/// Motivo homologado de rechazo de una revisión manual: código estable, etiqueta en español para personas y la acción sugerida
+/// para quien hace seguimiento (HU #14938: qué pedirle a la persona antes de enviar un enlace nuevo).
+/// </summary>
+public sealed record ManualRejectionReason(string Code, string Label, string Action);
 
 /// <summary>
 /// HU #13299 (Feature #13282 C, Épica #13202) — LISTA CERRADA de motivos de rechazo de una validación manual (contrato
@@ -22,17 +25,29 @@ public static class ManualRejectionReasons
 
     public static readonly IReadOnlyList<ManualRejectionReason> Todos =
     [
-        new(ImagenBorrosa, "Imagen borrosa"),
-        new(RostroNoCoincide, "El rostro no coincide con el documento"),
-        new(DocumentoIlegibleOIncompleto, "Documento ilegible o incompleto"),
-        new(DocumentoNoCorresponde, "El documento no corresponde"),
-        new(FirmaIlegibleONoCorresponde, "Firma ilegible o no corresponde"),
-        new(CapturaFueraDeEncuadre, "Captura fuera de encuadre"),
+        new(ImagenBorrosa, "Imagen borrosa", "Pide tomar la foto con buena luz y la cámara quieta."),
+        new(RostroNoCoincide, "El rostro no coincide con el documento",
+            "Confirma que quien hace la validación sea el titular del documento y reenvía el enlace."),
+        new(DocumentoIlegibleOIncompleto, "Documento ilegible o incompleto",
+            "Pide fotografiar el documento completo, sin reflejos ni bordes cortados."),
+        new(DocumentoNoCorresponde, "El documento no corresponde",
+            "Verifica que la persona use su propio documento, el mismo del trámite."),
+        new(FirmaIlegibleONoCorresponde, "Firma ilegible o no corresponde",
+            "Pide firmar de nuevo con trazo claro, igual a la firma del documento."),
+        new(CapturaFueraDeEncuadre, "Captura fuera de encuadre",
+            "Pide alejar la cámara y encuadrar el rostro completo."),
     ];
 
     /// <summary>¿El código está en la lista cerrada? Comparación exacta (ordinal): no se normaliza mayúsculas ni espacios.</summary>
     public static bool IsValid([NotNullWhen(true)] string? code) =>
         code is not null && Todos.Any(r => string.Equals(r.Code, code, StringComparison.Ordinal));
+
+    /// <summary>Acción genérica cuando el motivo no es de la lista (rechazo de Kyverum o sin código).</summary>
+    public const string AccionGenerica = "Revisa el motivo con la persona y envía un enlace nuevo.";
+
+    /// <summary>Acción sugerida del código, o <c>null</c> si no está en la lista.</summary>
+    public static string? ActionFor(string? code) =>
+        code is null ? null : Todos.FirstOrDefault(r => string.Equals(r.Code, code, StringComparison.Ordinal))?.Action;
 
     /// <summary>Etiqueta en español del código, o <c>null</c> si no está en la lista.</summary>
     public static string? LabelFor(string? code) =>

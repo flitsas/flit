@@ -108,15 +108,57 @@ describe('hitosDeIdentidad', () => {
     evento('webhook_applied', '2026-08-27T11:51:01Z', { outcome: 'aprobado' }),
   ];
 
-  it('cada hito nombra a la persona, no a una etapa del sistema', () => {
+  it('las rondas de reemisión aparecen en el historial con su mensaje', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', { outcome: 'rechazado', message: 'Ronda 1 cerrada en rechazo: el enlace usó 3 de 3 intentos.' }),
+      evento('ronda_reemitida', '2026-08-27T11:51:06Z', { outcome: 'ok', message: 'Ronda 2 abierta: enlace nuevo con 0 de 3 intentos.' }),
+    ]);
+    const titulos = hitos.map((h) => h.titulo);
+    expect(titulos).toContain('Ronda cerrada en rechazo');
+    expect(titulos).toContain('Se abrió una ronda nueva con enlace nuevo');
+    expect(hitos.find((h) => h.titulo === 'Ronda cerrada en rechazo')?.detalle).toContain('3 de 3 intentos');
+  });
+
+  it('HU #14937 — la ronda cerrada en rechazo con resultado de la API se narra como «Identidad rechazada» con acción y tiempo', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('send', '2026-08-27T11:42:00Z'),
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', {
+        outcome: 'rechazado',
+        resultado: 'rechazado',
+        accionSugerida: 'Revisa el motivo con la persona y envía un enlace nuevo.',
+      }),
+    ]);
+    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
+    expect(rechazo).toBeDefined();
+    expect(rechazo?.accion).toBe('Acción: Revisa el motivo con la persona y envía un enlace nuevo.');
+    expect(rechazo?.despuesDe).toContain('después del envío anterior');
+    expect(hitos.map((h) => h.titulo)).not.toContain('Ronda cerrada en rechazo');
+  });
+
+  it('HU #14937 — la ronda cerrada en rechazo sin resultado (ya narrada por otro evento) queda informativa', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', { outcome: 'rechazado', resultado: null }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Ronda cerrada en rechazo']);
+  });
+
+  it('la consulta de Kyverum solo aparece cuando cierra la validación', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('reconcile', '2026-08-27T11:50:00Z', { outcome: 'pendiente' }),
+      evento('reconcile', '2026-08-27T11:51:00Z', { outcome: 'aprobado' }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Identidad aprobada']);
+  });
+
+  it('«llegó una respuesta» (webhook_received) ya no es un hito ni dice «completó»', () => {
     const hitos = hitosDeIdentidad(validacion(), eventos);
-    expect(hitos.map((h) => h.titulo)).toContain('Laura completó la validación');
+    expect(hitos.map((h) => h.titulo)).toEqual(['Identidad aprobada', 'Se envió el enlace']);
+    expect(hitos.some((h) => /complet/i.test(h.titulo))).toBe(false);
   });
 
   it('mide la respuesta contra el envío, no contra hoy', () => {
     const hitos = hitosDeIdentidad(validacion(), eventos);
-    const respuesta = hitos.find((h) => h.titulo.includes('completó'));
-    expect(respuesta?.detalle).toBe('9 minutos después de recibir el enlace');
+    expect(hitos[0].despuesDe).toBe('9 minutos después del envío anterior');
   });
 
   it('el más reciente va primero', () => {
@@ -127,7 +169,7 @@ describe('hitosDeIdentidad', () => {
   it('descarta las etapas de integración', () => {
     // `send_response` es una etapa de integración: no cuenta nada que el gestor pueda hacer.
     const hitos = hitosDeIdentidad(validacion(), eventos);
-    expect(hitos).toHaveLength(3);
+    expect(hitos).toHaveLength(2);
   });
 
   it('un rechazo lleva su motivo en el hito', () => {
@@ -258,12 +300,12 @@ describe('avisos repetidos del proveedor', () => {
   it('varios avisos seguidos de la misma etapa se cuentan como un solo hito', () => {
     const hitos = hitosDeIdentidad(validacion(), [
       evento('send', '2026-08-27T11:42:00Z'),
-      evento('webhook_received', '2026-08-27T11:51:00Z', { outcome: 'received' }),
-      evento('webhook_received', '2026-08-27T11:51:00Z', { outcome: 'received' }),
-      evento('webhook_received', '2026-08-27T11:51:30Z', { outcome: 'received' }),
+      evento('webhook_received', '2026-08-27T11:51:00Z', { outcome: 'pendiente' }),
+      evento('webhook_received', '2026-08-27T11:51:00Z', { outcome: 'pendiente' }),
+      evento('webhook_received', '2026-08-27T11:51:30Z', { outcome: 'pendiente' }),
     ]);
 
-    expect(hitos.filter((h) => h.titulo === 'Laura completó la validación')).toHaveLength(1);
+    expect(hitos.filter((h) => h.titulo === 'Intento rechazado')).toHaveLength(1);
     // El envío no se pierde por el camino.
     expect(hitos.map((h) => h.titulo)).toContain('Se envió el enlace');
   });
@@ -273,16 +315,128 @@ describe('avisos repetidos del proveedor', () => {
     // dos cuentan. Colapsarlos borraría un reintento real de la persona.
     const hitos = hitosDeIdentidad(validacion(), [
       evento('send', '2026-08-27T11:42:00Z'),
-      evento('webhook_received', '2026-08-27T11:51:00Z', { outcome: 'received' }),
+      evento('webhook_received', '2026-08-27T11:51:00Z', { outcome: 'pendiente' }),
       evento('resend', '2026-08-27T12:10:00Z'),
-      evento('webhook_received', '2026-08-27T12:20:00Z', { outcome: 'received' }),
+      evento('webhook_received', '2026-08-27T12:20:00Z', { outcome: 'pendiente' }),
     ]);
 
-    expect(hitos.filter((h) => h.titulo === 'Laura completó la validación')).toHaveLength(2);
+    expect(hitos.filter((h) => h.titulo === 'Intento rechazado')).toHaveLength(2);
     expect(hitos.map((h) => h.titulo)).toContain('Se reenvió el enlace');
   });
 });
 
+
+describe('Épica #14913 — lectura de rechazos, tiempo y autor', () => {
+  it('un rechazo final no dice «completó»: dice «Identidad rechazada» con tono destructivo', () => {
+    const hitos = hitosDeIdentidad(validacion({ status: 'rechazado' }), [
+      evento('send', '2026-08-27T10:12:00Z'),
+      evento('webhook_received', '2026-08-27T10:32:00Z', { outcome: 'received' }),
+      evento('webhook_applied', '2026-08-27T10:32:01Z', { outcome: 'rechazado' }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Identidad rechazada', 'Se envió el enlace']);
+    expect(hitos[0].tono).toBe('alerta');
+  });
+
+  it('el aprobado tiene tono de éxito y no lleva nota de acción', () => {
+    const [h] = hitosDeIdentidad(validacion(), [evento('webhook_applied', '2026-08-27T10:32:00Z', { outcome: 'aprobado' })]);
+    expect(h).toMatchObject({ titulo: 'Identidad aprobada', tono: 'ok' });
+    expect(h.accion).toBeUndefined();
+  });
+
+  it('motivo destacado y acción sugerida del backend', () => {
+    const [h] = hitosDeIdentidad(validacion(), [
+      evento('webhook_applied', '2026-08-27T10:32:00Z', {
+        outcome: 'rechazado',
+        rejectionReasonLabel: 'La selfie corta la frente.',
+        accionSugerida: 'pide que aleje la cámara.',
+      }),
+    ]);
+    expect(h.detalle).toBe('La selfie corta la frente.');
+    expect(h.destacado).toBe(true);
+    expect(h.accion).toBe('Acción: pide que aleje la cámara.');
+  });
+
+  it('sin accionSugerida: «Se puede enviar un enlace nuevo.»', () => {
+    const [h] = hitosDeIdentidad(validacion(), [evento('webhook_applied', '2026-08-27T10:32:00Z', { outcome: 'rechazado' })]);
+    expect(h.accion).toBe('Se puede enviar un enlace nuevo.');
+  });
+
+  it('el tiempo se mide contra el envío inmediatamente anterior', () => {
+    const hitos = hitosDeIdentidad(validacion({ status: 'rechazado' }), [
+      evento('send', '2026-08-27T10:12:00Z'),
+      evento('webhook_applied', '2026-08-27T10:32:00Z', { outcome: 'rechazado' }),
+      evento('resend', '2026-08-27T10:42:00Z'),
+    ]);
+    expect(hitos.find((h) => h.titulo === 'Identidad rechazada')?.despuesDe).toBe('20 minutos después del envío anterior');
+  });
+
+  it('sin envío anterior no hay tiempo relativo', () => {
+    const [h] = hitosDeIdentidad(validacion(), [evento('webhook_applied', '2026-08-27T10:32:00Z', { outcome: 'aprobado' })]);
+    expect(h.despuesDe).toBeNull();
+  });
+
+  it('el intento intermedio se distingue del rechazo final', () => {
+    const hitos = hitosDeIdentidad(validacion({ status: 'rechazado' }), [
+      evento('send', '2026-08-27T10:12:00Z'),
+      evento('webhook_received', '2026-08-27T10:20:00Z', { outcome: 'pendiente', rejectionReasonLabel: 'Foto borrosa' }),
+      evento('webhook_applied', '2026-08-27T10:32:00Z', { outcome: 'rechazado' }),
+    ]);
+    const intento = hitos.find((h) => h.titulo === 'Intento rechazado');
+    expect(intento).toMatchObject({ tono: 'pendiente', detalle: 'Foto borrosa', despuesDe: '8 minutos después del envío anterior' });
+    expect(hitos.map((h) => h.titulo)).toContain('Identidad rechazada');
+  });
+
+  it('el resultado del backend manda sobre la derivación', () => {
+    const [h] = hitosDeIdentidad(validacion(), [
+      evento('webhook_received', '2026-08-27T10:20:00Z', { outcome: 'received', resultado: 'intento_rechazado' }),
+    ]);
+    expect(h.titulo).toBe('Intento rechazado');
+  });
+
+  it('HU #14939 — un resultado null explícito del backend no se vuelve a derivar (ni rechazo falso ni intento de más)', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('send', '2026-08-27T10:00:00Z'),
+      // Pendiente con el último intento: el backend lo anula porque el rechazo lo narra el applied siguiente.
+      evento('webhook_received', '2026-08-27T10:10:00Z', { outcome: 'pendiente', resultado: null }),
+      evento('webhook_applied', '2026-08-27T10:11:00Z', { outcome: 'rechazado', resultado: 'rechazado' }),
+      // Aviso repetido de la misma ronda: el backend lo anula; antes el front lo narraba otra vez.
+      evento('webhook_applied', '2026-08-27T10:12:00Z', { outcome: 'otro', resultado: null }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Identidad rechazada', 'Se envió el enlace']);
+  });
+
+  it('sin el campo resultado (API anterior) se sigue derivando de la etapa', () => {
+    const [h] = hitosDeIdentidad(validacion(), [
+      evento('webhook_received', '2026-08-27T10:20:00Z', { outcome: 'pendiente' }),
+    ]);
+    expect(h.titulo).toBe('Intento rechazado');
+  });
+
+  it('reenvío con autor: «Reenviado por»; sin autor no se inventa', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('resend', '2026-08-27T10:42:00Z', { autor: 'Ana Gómez' }),
+      evento('resend', '2026-08-27T10:50:00Z'),
+    ]);
+    expect(hitos[1]).toMatchObject({ titulo: 'Se reenvió el enlace', reenviadoPor: 'Reenviado por Ana Gómez' });
+    expect(hitos[0].reenviadoPor).toBeUndefined();
+  });
+
+  it('nueva validación (validation.reopened) atribuida a la persona, y el reenvío siguiente en orden', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('webhook_applied', '2026-08-27T10:32:00Z', { outcome: 'ok', providerStatus: 'validation.reopened' }),
+      evento('resend', '2026-08-27T10:40:00Z'),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Se reenvió el enlace', 'Pidió una nueva validación']);
+    expect(hitos[1]).toMatchObject({ tono: 'pendiente', detalle: 'Lo pidió Laura' });
+  });
+
+  it('el estado de la cabecera usa la acción sugerida del último rechazo', () => {
+    const estado = estadoDeIdentidad(validacion({ status: 'rechazado' }), new Date(), [
+      evento('webhook_applied', '2026-08-27T10:32:00Z', { outcome: 'rechazado', accionSugerida: 'pide otra foto.' }),
+    ]);
+    expect(estado.accion).toBe('pide otra foto.');
+  });
+});
 
 describe('flujo manual', () => {
   it('manual_activo espera las fotos y la firma, sin hablar de reenvío de terceros', () => {
@@ -314,7 +468,7 @@ describe('flujo manual', () => {
     ]);
     expect(hitos[0].tono).toBe('ok');
     expect(hitos[2].detalle).toBe('A l.restrepo@correo.com');
-    expect(hitos[1].detalle).toBe('9 minutos después de recibir el enlace');
+    expect(hitos[1].despuesDe).toBe('9 minutos después del envío anterior');
   });
 
   it('un rechazo manual lleva el motivo y el enlace regenerado se lee como reenvío', () => {
@@ -334,11 +488,29 @@ describe('flujo manual', () => {
     expect(hitos[2].tono).toBe('alerta');
   });
 
-  it('con revisor: «Revisado por nombre (correo, rol)» aparte del motivo', () => {
-    const v = validacion({ provider: 'manual', status: 'rechazado', rejectionReason: 'Firma ilegible' });
+  it('Bug #14634 — un rechazo manual YA reintentado conserva su motivo en el hito histórico', () => {
+    // La validación VIGENTE ya se volvió a capturar y se aprobó: rejectionReason quedó en null (lo
+    // borra RegistrarCapturaManual). El motivo de ESE rechazo puntual debe salir del propio evento
+    // (rejectionReasonLabel), fijo en la bitácora, no de v.rejectionReason.
+    const v = validacion({ provider: 'manual', status: 'aprobado', rejectionReason: null });
     const hitos = hitosDeIdentidad(v, [
       evento('manual_rechazado', '2026-08-27T12:00:00Z', {
         outcome: 'rechazado',
+        rejectionReasonLabel: 'Documento ilegible o incompleto',
+      }),
+      evento('manual_aprobado', '2026-08-27T12:10:00Z', { outcome: 'aprobado' }),
+    ]);
+
+    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
+    expect(rechazo?.detalle).toBe('Documento ilegible o incompleto');
+  });
+
+  it('con revisor: «Revisado por nombre (correo, rol)» aparte del motivo', () => {
+    const v = validacion({ provider: 'manual', status: 'rechazado' });
+    const hitos = hitosDeIdentidad(v, [
+      evento('manual_rechazado', '2026-08-27T12:00:00Z', {
+        outcome: 'rechazado',
+        rejectionReasonLabel: 'Firma ilegible',
         revisor: { name: 'Ana Pérez', email: 'ana@flit.co', role: 'Super Admin' },
       }),
       evento('manual_aprobado', '2026-08-27T12:10:00Z', {
@@ -375,22 +547,5 @@ describe('flujo manual', () => {
       }),
     ]);
     for (const h of hitos) expect(h.revisadoPor).toBeUndefined();
-  });
-
-  it('Bug #14634 — un rechazo manual YA reintentado conserva su motivo en el hito histórico', () => {
-    // La validación VIGENTE ya se volvió a capturar y se aprobó: rejectionReason quedó en null (lo
-    // borra RegistrarCapturaManual). El motivo de ESE rechazo puntual debe salir del propio evento
-    // (rejectionReasonLabel), fijo en la bitácora, no de v.rejectionReason.
-    const v = validacion({ provider: 'manual', status: 'aprobado', rejectionReason: null });
-    const hitos = hitosDeIdentidad(v, [
-      evento('manual_rechazado', '2026-08-27T12:00:00Z', {
-        outcome: 'rechazado',
-        rejectionReasonLabel: 'Documento ilegible o incompleto',
-      }),
-      evento('manual_aprobado', '2026-08-27T12:10:00Z', { outcome: 'aprobado' }),
-    ]);
-
-    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
-    expect(rechazo?.detalle).toBe('Documento ilegible o incompleto');
   });
 });

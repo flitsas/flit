@@ -115,6 +115,7 @@ import {
 } from '@/components/operacion/dialogo-propio';
 import { MODAL_CABECERA_CLS, MODAL_TITULO_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
 import { IconoAviso } from "@flit/ui/IconoAviso";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 const ICONO_VENCIDO = iconoComo("vencido");
 const ICONO_RUTA = iconoComo("ruta");
@@ -283,7 +284,7 @@ interface PrefillNueva {
 interface ResendResultState {
   email: string;
   queued?: boolean;
-  /** Intentos de envío usados tras el reenvío y su máximo (rondas del servidor, como la columna «intentos»). */
+  /** Envíos usados tras el reenvío y su máximo (rondas del servidor, como la columna «envíos»). */
   usados: number;
   max: number;
   /** Por qué se reenvió sin crear nada (documento ya existente); ausente en el reenvío manual. */
@@ -505,6 +506,7 @@ function ValidacionesLista({
     row: TenantBiometricValidation;
     mode: 'resend' | 'retry';
   } | null>(null);
+  useBloqueoScroll(Boolean(confirmAction));
   const [resendSubmitting, setResendSubmitting] = useState(false);
   const [resendConfirmError, setResendConfirmError] = useState<string | null>(null);
   const [resendResult, setResendResult] = useState<ResendResultState | null>(null);
@@ -1148,7 +1150,7 @@ function ValidacionesLista({
 
   const companySelector =
     isFlitAdmin && companies !== null && companies.length > 0 ? (
-      <div className="w-64 shrink-0">
+      <div className="w-64 max-w-full shrink-0">
         <SearchableSelect
           id="identidad-compania"
           label="Compañía"
@@ -1163,7 +1165,7 @@ function ValidacionesLista({
     ) : null;
 
   return (
-    <div className="app-bg min-h-screen px-6 pt-6 pb-10 flex flex-col gap-4 text-foreground">
+    <div className="app-bg px-4 lg:px-6 pt-6 pb-10 flex flex-col gap-4 text-foreground">
       {/* Anuncios para lector de pantalla del resultado de crear/editar/reenviar (WCAG 2.1 AA) */}
       <div className="sr-only" role="status" aria-live="polite">
         {liveMessage}
@@ -1626,6 +1628,7 @@ function CompanyPickerDialog({
   onPick: (tenantId: string) => void;
 }) {
   const [elegida, setElegida] = useState('');
+  useBloqueoScroll(true);
   return (
     <div
       className={`fixed inset-0 z-50 flex items-center justify-center px-4 ${MODAL_VELO_CLS}`}
@@ -1784,6 +1787,7 @@ function StuckIncidenciasDialog({
   onClose: () => void;
 }) {
   const total = stuck?.total ?? 0;
+  useBloqueoScroll(true);
   return (
     <div
       className={`fixed inset-0 z-50 grid place-items-center p-6 ${MODAL_VELO_CLS}`}
@@ -1794,7 +1798,7 @@ function StuckIncidenciasDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="incidencias-title"
-        className={`${DIALOGO_PANEL} flex max-h-[88vh] w-full max-w-5xl flex-col`}
+        className={`${DIALOGO_PANEL} flex max-h-[88dvh] w-full max-w-5xl flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* La X sigue primera en el orden de foco; se pinta sobre la franja, arriba a la derecha. */}
@@ -1813,7 +1817,7 @@ function StuckIncidenciasDialog({
             Gestión de incidencias en validaciones
           </h2>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-[13px] leading-snug opacity-70">
@@ -1934,7 +1938,7 @@ function StuckEventsBanner({
             el encadenamiento de firma/FUR. Reencólalas para que el sistema las procese de nuevo.
           </p>
           ) : null}
-          <ul className="mt-2 max-h-[40vh] space-y-3 overflow-y-auto pr-1" aria-label="Eventos atascados agrupados por persona">
+          <ul className="mt-2 max-h-[40dvh] space-y-3 overflow-y-auto overscroll-contain pr-1" aria-label="Eventos atascados agrupados por persona">
             {groups.map((group) => {
               const open = openKeys.has(group.key);
               const panelId = `stuck-group-${group.key}`;
@@ -2500,7 +2504,7 @@ function ValidacionRow({
   const estado: BiometricEstado = r.expired && r.status !== 'aprobado' ? 'expirado' : r.status;
   const meta = ESTADO_META[estado] ?? ESTADO_META.enviado;
   // HU #11505 (AC1/AC2/AC4) — intentos consumidos, con el mismo criterio de lectura que el drawer
-  // (PersonIdentityDetailDrawer: `${v.intentos} / ${v.maxIntentos}`). Ambos campos son opcionales: si
+  // (envíos del enlace, no los intentos de la persona). Ambos campos son opcionales: si
   // falta cualquiera de los dos, se omite el contador entero (nunca se pinta NaN/undefined/"0 / 0").
   const intentosInfo =
     typeof r.intentos === 'number' &&
@@ -2512,23 +2516,16 @@ function ValidacionRow({
   // Un rechazo con intentos AGOTADOS (intentos >= maxIntentos) es legítimo; uno con intentos DISPONIBLES
   // es el rechazo prematuro del Bug #11503 (congelaba en `rechazado` al primer intento fallido). La
   // distinción tiene que leerse por TEXTO (WCAG 2.1 AA), no solo por color: cambia label + tone.
-  const intentosAgotados = intentosInfo != null && intentosInfo.intentos >= intentosInfo.maxIntentos;
-  const esRechazoPrematuro = estado === 'rechazado' && intentosInfo != null && !intentosAgotados;
   let badgeLabel: string = meta.label;
   // Etiqueta de la CELDA: corta para los estados largos (el texto completo queda en title/aria-label y en
   // el detalle «Ver proceso»). El chip va siempre en una sola línea: un texto partido lo empujaba hacia abajo.
   let badgeCelda: string = meta.shortLabel ?? meta.label;
   let badgeTone: StatusTone = meta.tone;
+  // Un rechazo que llega a la lista es final: se rotula solo «Rechazado». Las columnas muestran rondas, no intentos del enlace.
   if (estado === 'rechazado' && intentosInfo != null) {
-    if (intentosAgotados) {
-      badgeLabel = 'Rechazado (intentos agotados)';
-      badgeCelda = badgeLabel;
-      badgeTone = 'danger';
-    } else {
-      badgeLabel = 'Rechazado (intentos disponibles)';
-      badgeCelda = badgeLabel;
-      badgeTone = 'warning';
-    }
+    badgeLabel = meta.label;
+    badgeCelda = meta.shortLabel ?? meta.label;
+    badgeTone = 'danger';
   }
   // Validación PROPIA del mandatario: se lista aparte y solo se consulta (se gestiona desde su ficha).
   const esMandatario = r.esMandatario === true;
@@ -2548,8 +2545,7 @@ function ValidacionRow({
     (soloConsulta ? `${ETIQUETA_SOLO_CONSULTA}. ` : '') +
     `Validación de ${r.name}${parte}, trámite ${refLabel} (${modalidad}), ` +
     `proveedor ${provider}, correo ${emailLabel}, estado ${badgeLabel}` +
-    (intentosInfo ? `, intentos ${intentosInfo.intentos} de ${intentosInfo.maxIntentos}` : '') +
-    (esRechazoPrematuro ? ', rechazo con intentos disponibles' : '') +
+    (intentosInfo ? `, ${intentosInfo.intentos} de ${intentosInfo.maxIntentos} envíos` : '') +
     (r.score != null ? `, score ${r.score}` : '') +
     (r.status === 'rechazado' && r.rejectionReason ? `, motivo: ${r.rejectionReason}` : '') +
     `, registrada ${formatFecha(r.createdAt)}` +
@@ -2716,7 +2712,7 @@ function ValidacionRow({
             `intentos` o `maxIntentos`, no se pinta nada (nunca NaN/undefined/"0 / 0"). */}
         {intentosInfo && (
           <span className="mt-0.5 block text-[10px] opacity-70">
-            {intentosInfo.intentos} / {intentosInfo.maxIntentos} intentos
+            {intentosInfo.intentos} de {intentosInfo.maxIntentos} envíos
           </span>
         )}
         {r.status === 'rechazado' && r.rejectionReason && (
