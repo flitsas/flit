@@ -21,10 +21,11 @@ export function GraficoDonut({
 }: PropsComunes & { segmentos: Array<{ nombre: string; color: string; valor: number | null }>; rotuloTotal?: string; encabezadoCategoria?: string }) {
   const total = segmentos.reduce((t, s) => t + (s.valor ?? 0), 0);
   const pct = (v: number | null) => (total > 0 && v !== null ? (v / total) * 100 : null);
-  let desplazamiento = 0;
-  const arcos = segmentos.map((s) => {
-    const largo = total > 0 ? ((s.valor ?? 0) / total) * CIRCUNFERENCIA : 0;
-    const arco =
+  const largos = segmentos.map((s) => (total > 0 ? ((s.valor ?? 0) / total) * CIRCUNFERENCIA : 0));
+  const inicios = largos.map((_, i) => largos.slice(0, i).reduce((t, l) => t + l, 0));
+  const arcos = segmentos.map((s, i) => {
+    const largo = largos[i];
+    return (
       largo > 0 ? (
         <circle
           key={s.nombre}
@@ -36,14 +37,13 @@ export function GraficoDonut({
           style={{ stroke: s.color }}
           strokeWidth={26}
           strokeDasharray={`${largo} ${CIRCUNFERENCIA - largo}`}
-          strokeDashoffset={-desplazamiento}
+          strokeDashoffset={-inicios[i]}
           transform="rotate(-90 100 100)"
         >
           <title>{`${s.nombre}: ${formatoCantidad(s.valor)}`}</title>
         </circle>
-      ) : null;
-    desplazamiento += largo;
-    return arco;
+      ) : null
+    );
   });
   return (
     <MarcoGrafico
