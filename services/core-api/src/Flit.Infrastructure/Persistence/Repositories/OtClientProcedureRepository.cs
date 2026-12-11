@@ -398,7 +398,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     {
                         // Todos los 'entregado' dirigidos a este organismo, con o sin grant vigente:
                         // los "sin grant" son precisamente los que la bandeja no muestra (R09).
-                        // A3 (HU #14964): migrar el resto del repositorio con el mismo patrón; aquí Apply cubre Specific y ExceptReserved.
+                        // HU #14964: el recorte (Specific o ExceptReserved) se aplica sobre este universo; sin cruzar el convenio.
                         var delivered = _context.ProcedureInstances
                             .Include(x => x.ProcedureType)
                             .AsNoTracking()

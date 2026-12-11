@@ -102,6 +102,75 @@ public sealed class DbQuipuxSubmissionConsoleRepositoryTests
         page.Items[0].ClientTenantName.Should().Be("Renting del Café S.A.S.");
     }
 
+    private sealed class FixedScope(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction? restriction)
+        : Flit.Admin.Domain.Companies.TransitOffices.IOtUserClientScopeResolver
+    {
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionAsync(
+            Guid transitOfficeId, CancellationToken cancellationToken = default) => Task.FromResult(restriction);
+
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionForUserAsync(
+            Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) => Task.FromResult(restriction);
+    }
+
+    /// <summary>HU #14964 (A3) AC4/AC7: «excepto reservados» omite al cliente reservado; lista vacía no excluye nada; todo reservado = vacío.</summary>
+    [Fact]
+    public async Task List_ExceptReserved_OmiteAlClienteReservado_YTodoReservadoDevuelveVacio()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = NewContext(nameof(List_ExceptReserved_OmiteAlClienteReservado_YTodoReservadoDevuelveVacio));
+        await SeedCatalogAsync(db);
+        var reserved = Guid.NewGuid();
+        db.Tenants.Add(new Tenant { Id = reserved, LegalName = "Cliente Reservado S.A.S." });
+        await db.SaveChangesAsync(ct);
+        await SeedSubmissionAsync(db, QuipuxSubmissionEstado.Pendiente, TransitOfficeId, reference: "TRM-LIBRE");
+        var reservedProcedure = Guid.NewGuid();
+        db.ProcedureInstances.Add(new ProcedureInstance
+        {
+            Id = reservedProcedure, TenantId = reserved, ProcedureTypeId = ProcedureTypeId,
+            ReferenceNumber = "TRM-RESERVADO", TransitOfficeId = TransitOfficeId, CreatedAt = Base,
+        });
+        db.QuipuxSubmissions.Add(new QuipuxSubmission
+        {
+            Id = Guid.NewGuid(), TenantId = reserved, ProcedureInstanceId = reservedProcedure, DocumentName = "FLIT_R",
+            AttachmentId = Guid.NewGuid(), QuipuxProcedureType = 16, QuipuxRequirementType = 51, DivipoCode = "05001",
+            Status = QuipuxSubmissionEstado.Pendiente, CreatedAt = Base,
+        });
+        await db.SaveChangesAsync(ct);
+
+        var conReservado = new DbQuipuxSubmissionConsoleRepository(db, new FixedScope(
+            Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([reserved])));
+        var sinReservados = new DbQuipuxSubmissionConsoleRepository(db, new FixedScope(
+            Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([])));
+        var todoReservado = new DbQuipuxSubmissionConsoleRepository(db, new FixedScope(
+            Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([reserved, TenantId])));
+
+        var a = await conReservado.ListByTransitOfficeAsync(TransitOfficeId, 1, 20, ct);
+        var b = await sinReservados.ListByTransitOfficeAsync(TransitOfficeId, 1, 20, ct);
+        var c = await todoReservado.ListByTransitOfficeAsync(TransitOfficeId, 1, 20, ct);
+
+        a.Items.Select(i => i.ReferenceNumber).Should().BeEquivalentTo(["TRM-LIBRE"]);
+        b.TotalCount.Should().Be(2);
+        c.TotalCount.Should().Be(0);
+        c.Items.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task List_Especificos_SoloListaLosClientesAsignados()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = NewContext(nameof(List_Especificos_SoloListaLosClientesAsignados));
+        await SeedCatalogAsync(db);
+        await SeedSubmissionAsync(db, QuipuxSubmissionEstado.Pendiente, TransitOfficeId, reference: "TRM-A");
+
+        var asignado = new DbQuipuxSubmissionConsoleRepository(db, new FixedScope(
+            Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([TenantId])));
+        var ajeno = new DbQuipuxSubmissionConsoleRepository(db, new FixedScope(
+            Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([Guid.NewGuid()])));
+
+        (await asignado.ListByTransitOfficeAsync(TransitOfficeId, 1, 20, ct)).TotalCount.Should().Be(1);
+        (await ajeno.ListByTransitOfficeAsync(TransitOfficeId, 1, 20, ct)).TotalCount.Should().Be(0);
+    }
+
     [Fact]
     public async Task List_Paginates()
     {
