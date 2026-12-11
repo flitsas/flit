@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AYUDA_CLS, BOTON_SECUNDARIO_CLS, ENLACE_ACCION_CLS } from "@/components/configuracion/estilos";
 import { RegionDesplazable } from "@/components/comun/RegionDesplazable";
 import { PaginadorLocal, usePaginacionLocal } from "@/components/comun/PaginacionLocal";
@@ -10,7 +10,15 @@ import {
   type VigenciaLiquidacion,
 } from "@/lib/reportes/api";
 import {
+  ACLARACION_ESTADO_CUENTA,
   AYUDA_VALOR_POR_CONFIRMAR,
+  documentosPortalDe,
+  etiquetaDocumentoPortal,
+  FRASE_PDF_NO_DISPONIBLE,
+  TEXTO_CONSTANCIA_CONSULTA,
+  tieneConstanciaConsulta,
+  TITULO_DOCUMENTOS_PORTAL,
+  type DocumentoPortalLeido,
   fechaCorta,
   formatearPesos,
   FRASE_AL_DIA_SIN_DOCUMENTO,
@@ -30,8 +38,13 @@ const TITULO_CLS = "text-sm font-semibold text-flit-primary";
 /** Procesos visibles antes de «Ver N más». */
 const PROCESOS_VISIBLES = 3;
 
-function textoDescarga(vigencia: VigenciaLiquidacion, descargando: boolean): string {
+function textoDescarga(vigencia: VigenciaLiquidacion, descargando: boolean, documento?: DocumentoPortalLeido): string {
   if (vigencia === "paz-y-salvo") return descargando ? "Descargando paz y salvo…" : "Descargar paz y salvo";
+  if (vigencia === "constancia") return descargando ? "Descargando constancia de consulta…" : "Descargar constancia de consulta";
+  if (documento) {
+    const nombre = etiquetaDocumentoPortal(documento).toLowerCase();
+    return descargando ? `Descargando ${nombre}…` : `Descargar ${nombre}`;
+  }
   return descargando ? `Descargando liquidación ${vigencia}…` : `Descargar liquidación ${vigencia}`;
 }
 
@@ -49,7 +62,19 @@ export interface LiquidacionesImpuestoProps {
  * Botón de descarga de una liquidación con su propio estado (cargando y error). Bajo demanda: pide vehículo + año (o
  * «consolidada»), nunca el id del archivo. El error queda bajo el botón y se enlaza con `aria-describedby` solo cuando existe.
  */
-function BotonLiquidacion({ diagnosticoId, vehiculoId, identificador, vigencia }: { diagnosticoId: string; vehiculoId: string; identificador: string; vigencia: VigenciaLiquidacion }) {
+function BotonLiquidacion({
+  diagnosticoId,
+  vehiculoId,
+  identificador,
+  vigencia,
+  documento,
+}: {
+  diagnosticoId: string;
+  vehiculoId: string;
+  identificador: string;
+  vigencia: VigenciaLiquidacion;
+  documento?: DocumentoPortalLeido;
+}) {
   const idError = useId();
   const [descargando, setDescargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +90,7 @@ function BotonLiquidacion({ diagnosticoId, vehiculoId, identificador, vigencia }
     if (descargando) return;
     setDescargando(true);
     setError(null);
-    descargarLiquidacionImpuesto(diagnosticoId, vehiculoId, vigencia, identificador)
+    descargarLiquidacionImpuesto(diagnosticoId, vehiculoId, vigencia, identificador, documento)
       .catch((e: unknown) => {
         if (montado.current) setError(mensajeDescargaLiquidacion(e));
       })
@@ -85,7 +110,7 @@ function BotonLiquidacion({ diagnosticoId, vehiculoId, identificador, vigencia }
         className={BOTON_SECUNDARIO_CLS}
       >
         <ICONO_NUBE_BAJAR className="h-4 w-4" aria-hidden="true" />
-        {textoDescarga(vigencia, descargando)}
+        {textoDescarga(vigencia, descargando, documento)}
       </button>
       {error && (
         <p id={idError} role="alert" className="max-w-[16rem] text-xs font-semibold" style={{ color: "var(--badge-danger-fg)" }}>
@@ -138,6 +163,45 @@ function ProcesosFiscales({ anio, procesos }: { anio: number; procesos: ProcesoF
   );
 }
 
+/** «Número: X · Fecha: dd/mm/aaaa» con solo lo que exista; vacío si ninguno. */
+function metaDocumento(documento: DocumentoPortalLeido): string {
+  const partes: string[] = [];
+  if (documento.numero?.trim()) partes.push(`Número: ${documento.numero.trim()}`);
+  if (documento.fecha) partes.push(`Fecha: ${fechaCorta(documento.fecha)}`);
+  return partes.join(" · ");
+}
+
+/**
+ * «Documentos del portal» (contrato 1.13.0, hoy Bolívar): una fila por documento con su etiqueta, número y fecha si vienen, y
+ * «Descargar <documento>» con el permiso (pide `documento-<n>`, nunca el id). Sin archivo: «PDF no disponible». El estado de
+ * cuenta aclara que no es paz y salvo. Texto del portal: siempre como texto.
+ */
+function DocumentosPortal({ documentos, boton }: { documentos: DocumentoPortalLeido[]; boton: (vigencia: VigenciaLiquidacion, documento?: DocumentoPortalLeido) => ReactNode }) {
+  const idTitulo = useId();
+  return (
+    <section aria-labelledby={idTitulo} className="flex flex-col gap-2">
+      <h4 id={idTitulo} className={TITULO_CLS}>
+        {TITULO_DOCUMENTOS_PORTAL}
+      </h4>
+      <ul className="flex flex-col gap-2">
+        {documentos.map((d) => {
+          const meta = metaDocumento(d);
+          return (
+            <li key={d.posicion} className="flex flex-wrap items-start justify-between gap-2 text-sm">
+              <span className="flex flex-col gap-0.5">
+                <span className="font-medium">{etiquetaDocumentoPortal(d)}</span>
+                {meta && <span className={TEXTO_SECUNDARIO_CLS}>{meta}</span>}
+                {d.tipo === "ESTADO_CUENTA" && <span className={AYUDA_CLS}>{ACLARACION_ESTADO_CUENTA}</span>}
+              </span>
+              {d.tiene_archivo ? boton(`documento-${d.posicion}`, d) : <span className={AYUDA_CLS}>{FRASE_PDF_NO_DISPONIBLE}</span>}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * «Liquidaciones del impuesto» (ola impuesto-fuente-real, diseno.md §5.2): tabla «Vigencias pendientes» (año, valor,
  * vencimiento y referencia de pago) y, con el permiso de descarga, «Descargar liquidación <año>» por vigencia con archivo y
@@ -152,9 +216,11 @@ export function LiquidacionesImpuesto({ diagnosticoId, vehiculoId, identificador
   const paginacion = usePaginacionLocal(pendientes, "diagnostico.detalle.vigencias");
   const conBotones = puedeDescargar && pendientes.some((v) => v.tiene_liquidacion);
   const columnas = ["Año", "Valor", "Vencimiento", "Referencia de pago", ...(conBotones ? ["Liquidación"] : [])];
-  const boton = (vigencia: VigenciaLiquidacion) => (
-    <BotonLiquidacion diagnosticoId={diagnosticoId} vehiculoId={vehiculoId} identificador={identificador} vigencia={vigencia} />
+  const boton = (vigencia: VigenciaLiquidacion, documento?: DocumentoPortalLeido) => (
+    <BotonLiquidacion diagnosticoId={diagnosticoId} vehiculoId={vehiculoId} identificador={identificador} vigencia={vigencia} documento={documento} />
   );
+  const documentos = documentosPortalDe(resultado);
+  const conConstancia = tieneConstanciaConsulta(resultado);
 
   return (
     <section aria-labelledby={idTitulo} className="flex flex-col gap-3">
@@ -215,6 +281,13 @@ export function LiquidacionesImpuesto({ diagnosticoId, vehiculoId, identificador
       )}
       {puedeDescargar && tienePazYSalvo && boton("paz-y-salvo")}
       {puedeDescargar && resultado.tiene_liquidacion_consolidada === true && boton("consolidada")}
+      {conConstancia && (
+        <div className="flex flex-col items-start gap-1">
+          <p className="text-sm font-medium">{TEXTO_CONSTANCIA_CONSULTA}</p>
+          {puedeDescargar && boton("constancia")}
+        </div>
+      )}
+      {documentos.length > 0 && <DocumentosPortal documentos={documentos} boton={(v, d) => (puedeDescargar ? boton(v, d) : null)} />}
     </section>
   );
 }
