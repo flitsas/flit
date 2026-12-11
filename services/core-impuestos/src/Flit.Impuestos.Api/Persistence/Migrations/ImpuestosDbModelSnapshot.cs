@@ -1753,6 +1753,11 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("impuesto_inicial");
 
+                    b.Property<decimal?>("ImpuestoPleno")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("impuesto_pleno");
+
                     b.Property<decimal?>("InteresesUltimos")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
