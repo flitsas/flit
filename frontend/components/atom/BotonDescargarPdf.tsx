@@ -57,7 +57,10 @@ export function BotonDescargarPdf({
   objeto = 'del tracking',
   aviso = 'debajo',
   nota,
+  discreto = false,
 }: {
+  /** Acción secundaria compacta (contorno, sin relleno oscuro) para cabeceras de bloque. Por defecto, el botón oscuro de siempre. */
+  discreto?: boolean;
   /** Pide el PDF y dispara la descarga; puede devolver el nombre del archivo para el aviso de éxito. */
   onDescargar: () => Promise<string | void>;
   etiqueta?: string;
@@ -129,12 +132,16 @@ export function BotonDescargarPdf({
       }
     >
       <Button
-        variant="navy"
+        variant={discreto ? 'ghost' : 'navy'}
         size="sm"
         onClick={() => void descargar()}
         cargando={generando}
         aria-label={ariaLabel}
-        className="shrink-0 rounded-full"
+        className={
+          discreto
+            ? 'shrink-0 rounded-full border border-[color:var(--border)] px-3.5 no-underline'
+            : 'shrink-0 rounded-full'
+        }
       >
         {/* Con `cargando` el kit pone su girador delante del texto: sin la nube, para no mostrar dos íconos. */}
         {generando ? null : <Icono nombre="nube-bajar" className="h-3.5 w-3.5 shrink-0" />}

@@ -43,15 +43,16 @@ export function IdentidadHitosTimeline({ hitos }: { hitos: readonly HitoIdentida
   return (
     <div>
       {colapsable ? (
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-flit-primary/70 dark:text-white/60" aria-live="polite">
+        <div className="mb-1 flex flex-wrap items-center gap-x-1.5 text-xs text-flit-primary/70 dark:text-white/60">
+          <span aria-live="polite">
             {abierto ? `${hitos.length} hitos, del más reciente al más antiguo` : `Últimos ${HITOS_VISIBLES} de ${hitos.length} hitos`}
-          </p>
+          </span>
+          <span aria-hidden="true">·</span>
           <button
             type="button"
             onClick={() => setAbierto((a) => !a)}
             aria-expanded={abierto}
-            className="rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-flit-brand-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="-my-1.5 inline-flex min-h-11 items-center rounded px-1 text-xs font-semibold text-flit-brand-ink underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             {abierto ? 'Ver solo los recientes' : `Ver los ${hitos.length - HITOS_VISIBLES} anteriores`}
           </button>
@@ -88,7 +89,12 @@ export function IdentidadTrackingTimeline({
   tenantId,
   refreshKey = 0,
   network = false,
+  titulo,
+  subtitulo,
 }: {
+  /** Título y subtítulo del bloque; el botón de PDF va en la misma cabecera, a la derecha. */
+  titulo?: string;
+  subtitulo?: string;
   validation: BiometricValidation;
   tenantId?: string | null;
   refreshKey?: number;
@@ -133,11 +139,45 @@ export function IdentidadTrackingTimeline({
 
   const hitos = useMemo(() => hitosDeIdentidad(validation, eventos ?? []), [validation, eventos]);
 
+  const puedeDescargar = !network && !error && !!eventos && eventos.length > 0;
+  // Cabecera única: título y subtítulo a la izquierda; «Descargar PDF» como acción secundaria a la derecha
+  // (en celular baja debajo del título). Sin título, solo el botón alineado a la derecha.
+  const boton = puedeDescargar ? (
+    <BotonDescargarPdf
+      discreto
+      ariaLabel="Descargar PDF de la trazabilidad de la validación"
+      onDescargar={async () => {
+        const { blob, filename } = await tramitesClient.downloadIdentityAuditPdf(validation.id, tenantId ?? undefined);
+        guardarBlob(blob, filename);
+        return filename;
+      }}
+    />
+  ) : null;
+  const cabecera =
+    titulo || boton ? (
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        {titulo ? (
+          <div className="min-w-0 flex-1 basis-48">
+            <p className="text-[13px] font-semibold text-foreground">{titulo}</p>
+            {subtitulo ? (
+              <p className="mt-0.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                {subtitulo}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+        {boton}
+      </div>
+    ) : null;
+
   if (cargando) {
     return (
-      <p className="text-xs opacity-60" role="status" aria-live="polite">
-        Cargando el historial…
-      </p>
+      <div className="space-y-2">
+        {cabecera}
+        <p className="text-xs opacity-60" role="status" aria-live="polite">
+          Cargando el historial…
+        </p>
+      </div>
     );
   }
 
@@ -172,18 +212,7 @@ export function IdentidadTrackingTimeline({
       ) : null}
       {/* Épica #14781 — un PDF por validación, mismo origen y permiso que la bitácora (ruta normal). La ruta de
           red no tiene PDF; sin eventos o con la carga fallida no se ofrece. */}
-      {!network && !error && eventos && eventos.length > 0 ? (
-        <div className="flex justify-end">
-          <BotonDescargarPdf
-            ariaLabel="Descargar PDF de la trazabilidad de la validación"
-            onDescargar={async () => {
-              const { blob, filename } = await tramitesClient.downloadIdentityAuditPdf(validation.id, tenantId ?? undefined);
-              guardarBlob(blob, filename);
-              return filename;
-            }}
-          />
-        </div>
-      ) : null}
+      {cabecera}
       {!error && hitos.length === 0 ? (
         <p className="text-xs opacity-60">Todavía no hay movimientos que mostrar.</p>
       ) : hitos.length > 0 ? (
