@@ -72,4 +72,29 @@ describe("bandeja con su estado en la URL", () => {
     await navegar("", vista);
     expect(screen.getByRole("button", { name: "Sin gestión" })).toHaveAttribute("aria-pressed", "false");
   });
+
+  it("HU #14977: abre con los filtros de una cifra de Reportes, los manda a la API y avisa de dónde viene hasta que se cambian", async () => {
+    qs = "codigoInfraccion=D02,C35&pagado=false&sinDpFavorable=true&mismoConductorQue=3f2c1a9e-0b7d-4c55-9e21-7a0d5b6c8e11&origen=reportes";
+    await act(async () => {
+      montar();
+    });
+    expect(await screen.findByText("Viene filtrada desde Reportes")).toBeInTheDocument();
+    const [, opciones] = apiFetch.mock.calls.find(([r]) => r === "/comparendos")!;
+    expect(opciones.query).toMatchObject({
+      codigoInfraccion: "D02,C35",
+      pagado: "false",
+      sinDpFavorable: true,
+      mismoConductorQue: "3f2c1a9e-0b7d-4c55-9e21-7a0d5b6c8e11",
+    });
+    // El origen no es un filtro: no viaja a la API.
+    expect(opciones.query).not.toHaveProperty("origen");
+    expect(screen.getByText("Mismo conductor")).toBeInTheDocument();
+    // Al quitar un filtro el número ya no es el de la cifra: el aviso se va y la URL deja de decir el origen.
+    await act(async () => screen.getByRole("button", { name: "Quitar filtro Infracción D02, C35" }).click());
+    expect(screen.queryByText("Viene filtrada desde Reportes")).toBeNull();
+    expect(replace.mock.calls.at(-1)?.[0]).not.toContain("origen=");
+    const ultima = apiFetch.mock.calls.filter(([r]) => r === "/comparendos").at(-1)!;
+    expect(ultima[1].query.codigoInfraccion).toBeUndefined();
+    expect(ultima[1].query.sinDpFavorable).toBe(true);
+  });
 });

@@ -261,10 +261,15 @@ export const FRENTES: DefFrente[] = [
 ];
 
 /** Enlace a la bandeja con el filtro del frente (y la empresa del SuperAdmin o el NIT, si los hay). */
-export function hrefBandeja(query: Record<string, string>, extra: { empresa?: string | null; nit?: string | null } = {}): string {
+export function hrefBandeja(
+  query: Record<string, string>,
+  extra: { empresa?: string | null; nit?: string | null; origen?: "reportes" | "inicio" } = {},
+): string {
   const q = new URLSearchParams(query);
   if (extra.empresa) q.set("empresa", extra.empresa);
   if (extra.nit) q.set("nit", extra.nit);
+  // Epic #14971: la bandeja avisa que viene filtrada desde allí (no viaja a la API).
+  if (extra.origen) q.set("origen", extra.origen);
   return `/bandeja?${q.toString()}`;
 }
 
