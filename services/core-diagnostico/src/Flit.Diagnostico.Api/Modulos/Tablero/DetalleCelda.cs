@@ -58,7 +58,7 @@ internal sealed partial class DetalleCelda(
         var cabecera = await AccesoLote.LeerVisibleAsync(db, usuario, id, seguir: false, ct).ConfigureAwait(false);
         var celda = await db.Set<CeldaConsulta>().AsNoTracking()
             .Where(c => c.DiagnosticoId == id && c.VehiculoId == vehiculoId && c.Fuente == codigo)
-            .Select(c => new { c.Id, c.Estado, c.MotivoNa, c.TipoError, c.DatoObtenidoEn, Reutilizada = c.ReutilizadaDeId != null, c.Payload, c.RespuestaFuenteCifrada })
+            .Select(c => new { c.Id, c.Estado, c.MotivoNa, c.TipoError, c.DatoObtenidoEn, Reutilizada = c.ReutilizadaDeId != null, c.Payload, c.RespuestaFuenteCifrada, c.ContactoImpuesto })
             .SingleOrDefaultAsync(ct).ConfigureAwait(false)
             ?? throw ReglaException.NoEncontrado("La celda");
         // HU #14087: la página del detalle en pestaña nueva se titula con la placa (o el VIN) y el nombre del lote.
@@ -139,7 +139,8 @@ internal sealed partial class DetalleCelda(
             celda.Id, vehiculoId, CodigosDeEnum.Codigo(codigo), CodigosDeEnum.Codigo(celda.Estado),
             celda.MotivoNa is { } motivo ? CodigosDeEnum.Codigo(motivo) : null, celda.TipoError, celda.DatoObtenidoEn, celda.Reutilizada,
             resultado, personas, respuestaFuente, identificador, cabecera.Nombre, respuestaProveedor, datoParcial,
-            AuditoriaConsultaCliente.Desde(intentos), advertencias, secretaria, departamento);
+            AuditoriaConsultaCliente.Desde(intentos), advertencias, secretaria, departamento,
+            codigo == Fuente.ImpuestoDepartamental ? ContactoAplicadoImpuesto.Leer(celda.ContactoImpuesto) : null);
     }
 
     /// <summary>Nombre del departamento del organismo, o null si el RUNT no dejó organismo o el catálogo no lo reconoce.</summary>

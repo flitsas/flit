@@ -365,6 +365,50 @@ export interface DetalleCelda {
   departamento?: string | null;
   /** Solo IMPUESTO_DEPARTAMENTAL: secretaría (organismo de tránsito que dejó el RUNT). */
   secretaria?: string | null;
+  /**
+   * HU #14959 D5 (1.10.0). Solo IMPUESTO_DEPARTAMENTAL, ausente en las demás fuentes o si la celda no armó una consulta: de
+   * dónde salió el contacto del propietario enviado al impuesto. Nunca trae los datos de contacto.
+   */
+  contacto_impuesto?: ContactoImpuestoAplicado;
+}
+
+/** Origen de un dato de contacto del propietario en la consulta de impuesto (ContactoImpuestoAplicado, 1.10.0). */
+export type OrigenDatoContacto = "RUNT" | "CONFIGURACION" | "NINGUNO";
+
+/** ContactoImpuestoAplicado (Diagnóstico 1.10.0, D5, D7=b): el contacto de la compañía solo completa lo que el RUNT no trae. */
+export interface ContactoImpuestoAplicado {
+  estado: "APLICADO" | "SIN_CONFIGURACION" | "NO_DISPONIBLE";
+  /** Nombre del contacto de la configuración (p. ej. General); null si estado no es APLICADO. */
+  contacto: string | null;
+  direccion: OrigenDatoContacto;
+  correo: OrigenDatoContacto;
+  telefono: OrigenDatoContacto;
+}
+
+const ESTADO_ORIGEN_CONTACTO: Partial<Record<ContactoImpuestoAplicado["estado"], string>> = {
+  NO_DISPONIBLE: "Contacto: RUNT (configuración no disponible)",
+  SIN_CONFIGURACION: "Contacto: RUNT (sin contacto configurado)",
+};
+
+/**
+ * Líneas de «Origen del contacto del propietario» (Gherkin D5): «Correo: configuración de la compañía (General)», «Correo:
+ * RUNT», «Contacto: RUNT (configuración no disponible)». Solo el origen, nunca el dato. Un origen fuera del enum se lee como
+ * «ninguno».
+ *
+ * @example
+ * lineasOrigenContacto({ estado: "APLICADO", contacto: "General", direccion: "RUNT", correo: "CONFIGURACION", telefono: "NINGUNO" })
+ * // → ["Dirección: RUNT", "Correo: configuración de la compañía (General)", "Teléfono: ninguno"]
+ */
+export function lineasOrigenContacto(c: ContactoImpuestoAplicado): string[] {
+  const configuracion = c.contacto ? `configuración de la compañía (${c.contacto})` : "configuración de la compañía";
+  const origen = (o: OrigenDatoContacto) => (o === "RUNT" ? "RUNT" : o === "CONFIGURACION" ? configuracion : "ninguno");
+  const estado = Object.hasOwn(ESTADO_ORIGEN_CONTACTO, c.estado) ? ESTADO_ORIGEN_CONTACTO[c.estado] : undefined;
+  return [
+    ...(estado ? [estado] : []),
+    `Dirección: ${origen(c.direccion)}`,
+    `Correo: ${origen(c.correo)}`,
+    `Teléfono: ${origen(c.telefono)}`,
+  ];
 }
 
 /** Carga el detalle de una celda; la pantalla de backoffice (F06-H5) pasa la suya con `?empresa=`. */
@@ -454,6 +498,8 @@ const MOTIVOS_NA: Record<MotivoNa, string> = {
   SERVICIO_PUBLICO: "Vehículo de servicio público: no paga impuesto vehicular",
   DEPARTAMENTO_NO_SOPORTADO: "La liquidación del impuesto aún no está disponible para el departamento donde está matriculado el vehículo.",
   SIN_DOCUMENTO_LOCATARIO: "El RUNT no reporta locatario: no hay a quién consultar.",
+  YA_LIQUIDADA_HOY: "Ya consultado hoy: paz y salvo",
+  EN_CURSO_HOY: "Consulta de impuesto en curso hoy",
 };
 
 /** Texto del motivo de una N/A. */

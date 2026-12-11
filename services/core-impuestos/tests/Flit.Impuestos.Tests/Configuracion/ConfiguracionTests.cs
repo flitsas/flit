@@ -4,6 +4,7 @@ using System.Text.Json;
 using Flit.Impuestos.Api;
 using Flit.Impuestos.Api.Modulos.Credenciales;
 using Flit.Impuestos.Api.Persistence;
+using Flit.Impuestos.Api.Persistence.Siembra;
 using Flit.Impuestos.Api.Plataforma;
 using Flit.Impuestos.Domain.Aprovisionamiento;
 using Flit.Impuestos.Tests.Api;
@@ -54,7 +55,7 @@ public sealed class ConfiguracionTests(ApiConfiguracionFixture fixture) : IClass
         r.StatusCode.Should().Be(HttpStatusCode.OK);
         using var json = JsonDocument.Parse(await r.Content.ReadAsStringAsync(ct));
         var raiz = json.RootElement;
-        raiz.GetProperty("contractual").GetProperty("maxRegistrosLote").GetInt32().Should().Be(500, "F5a-CF4: tope sembrado por defecto");
+        raiz.GetProperty("contractual").GetProperty("maxRegistrosLote").ValueKind.Should().Be(JsonValueKind.Null, "sin fila, el tope contractual es ilimitado");
         raiz.GetProperty("contractual").GetProperty("departamentosHabilitados").ValueKind.Should().Be(JsonValueKind.Null, "null = todos los activos");
         raiz.GetProperty("operativa").GetProperty("maxRegistrosLote").ValueKind.Should().Be(JsonValueKind.Null, "null = el contractual");
         raiz.GetProperty("operativa").GetProperty("correosAviso").GetArrayLength().Should().Be(0);
@@ -71,6 +72,13 @@ public sealed class ConfiguracionTests(ApiConfiguracionFixture fixture) : IClass
         var empresa = Guid.NewGuid();
         var admin = Guid.NewGuid();
         var cliente = Api.Cliente(TokenAdmin(Api, empresa, admin));
+        await using (var previa = Api.Contexto(empresa))
+        {
+            var fila = ConfiguracionPorDefecto.Nueva(empresa, DateTimeOffset.UtcNow);
+            fila.MaxRegistrosLoteContractual = 500;
+            previa.Add(fila);
+            await previa.SaveChangesAsync(ct);
+        }
 
         using var rechazo = await cliente.PutAsJsonAsync(Ruta, new { maxRegistrosLote = 600, correosAviso = Array.Empty<string>() }, ct);
 
@@ -84,7 +92,7 @@ public sealed class ConfiguracionTests(ApiConfiguracionFixture fixture) : IClass
         }
 
         await using (var db = Api.Contexto(empresa))
-            (await db.Set<ConfiguracionEmpresa>().CountAsync(ct)).Should().Be(0, "un rechazo no guarda nada");
+            (await db.Set<ConfiguracionEmpresa>().CountAsync(ct)).Should().Be(1, "el rechazo no cambia el tope contractual ya sembrado");
 
         using var acepta = await cliente.PutAsJsonAsync(Ruta, new { maxRegistrosLote = 300, correosAviso = CorreosConEspacios }, ct);
 
@@ -114,15 +122,15 @@ public sealed class ConfiguracionTests(ApiConfiguracionFixture fixture) : IClass
 
     [Theory]
     [InlineData(0)]
-    [InlineData(5001)]
-    public async Task El_operativo_fuera_de_1_a_5000_es_TOPE_INVALIDO(int maximo)
+    [InlineData(-1)]
+    public async Task El_operativo_menor_que_1_es_TOPE_INVALIDO(int maximo)
     {
         var ct = TestContext.Current.CancellationToken;
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
 
         using var r = await Api.Cliente(TokenAdmin(Api, Guid.NewGuid())).PutAsJsonAsync(Ruta, new { maxRegistrosLote = maximo, correosAviso = Array.Empty<string>() }, ct);
 
-        await DebeSerRegla(r, HttpStatusCode.UnprocessableEntity, "TOPE_INVALIDO", "El máximo por lote debe ser un número entre 1 y 5000.", "maxRegistrosLote", ct);
+        await DebeSerRegla(r, HttpStatusCode.UnprocessableEntity, "TOPE_INVALIDO", "El máximo por lote debe ser un entero mayor o igual que 1.", "maxRegistrosLote", ct);
     }
 
     [Theory]
@@ -276,8 +284,8 @@ public sealed class ConfiguracionTests(ApiConfiguracionFixture fixture) : IClass
 
     [Theory]
     [InlineData(0)]
-    [InlineData(5001)]
-    public async Task El_contractual_fuera_de_1_a_5000_es_TOPE_INVALIDO(int maximo)
+    [InlineData(-1)]
+    public async Task El_contractual_menor_que_1_es_TOPE_INVALIDO(int maximo)
     {
         var ct = TestContext.Current.CancellationToken;
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
@@ -287,7 +295,7 @@ public sealed class ConfiguracionTests(ApiConfiguracionFixture fixture) : IClass
         using var r = await Api.Cliente(CargaManualCredencialesTests.TokenSuperAdmin(Api))
             .PutAsJsonAsync(RutaContractual(empresa), new { maxRegistrosLote = maximo, departamentosHabilitados = (string[]?)null }, ct);
 
-        await DebeSerRegla(r, HttpStatusCode.UnprocessableEntity, "TOPE_INVALIDO", "El máximo por lote debe ser un número entre 1 y 5000.", "maxRegistrosLote", ct);
+        await DebeSerRegla(r, HttpStatusCode.UnprocessableEntity, "TOPE_INVALIDO", "El máximo por lote debe ser un entero mayor o igual que 1.", "maxRegistrosLote", ct);
     }
 
     [Fact]

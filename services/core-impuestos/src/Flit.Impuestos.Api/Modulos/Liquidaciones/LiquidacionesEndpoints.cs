@@ -163,7 +163,7 @@ internal static class LiquidacionesEndpoints
         return new ReferenciaDto(identificada.Id, identificada.Nombre);
     }
 
-    private static RangoDias Rango(IQueryCollection query, TimeProvider reloj)
+    internal static RangoDias Rango(IQueryCollection query, TimeProvider reloj)
     {
         try
         {
@@ -176,7 +176,7 @@ internal static class LiquidacionesEndpoints
     }
 
     /// <summary>Un valor de enum por su código del contrato (<c>EN_PROCESO</c>); 400 <c>FILTRO_INVALIDO</c> si no lo es o se repite.</summary>
-    private static T? Enumerado<T>(IQueryCollection query, string campo)
+    internal static T? Enumerado<T>(IQueryCollection query, string campo)
         where T : struct, Enum
     {
         var valores = query[campo];
@@ -194,7 +194,7 @@ internal static class LiquidacionesEndpoints
     }
 
     /// <summary>La placa (o parte) normalizada como al crear; 400 <c>FILTRO_INVALIDO</c> si no lo es.</summary>
-    private static string? PlacaFiltro(IQueryCollection query)
+    internal static string? PlacaFiltro(IQueryCollection query)
     {
         var valores = query["placa"];
         if (valores.Count == 0 || string.IsNullOrWhiteSpace(valores[0]))
@@ -202,7 +202,7 @@ internal static class LiquidacionesEndpoints
         return valores.Count == 1 && Placa.TryNormalizar(valores[0], out var placa) ? placa : throw ErroresLiquidaciones.Filtro("placa");
     }
 
-    private static int Entero(IQueryCollection query, string campo, int porDefecto, int minimo, int maximo)
+    internal static int Entero(IQueryCollection query, string campo, int porDefecto, int minimo, int maximo)
     {
         var valores = query[campo];
         if (valores.Count == 0 || string.IsNullOrEmpty(valores[0]))

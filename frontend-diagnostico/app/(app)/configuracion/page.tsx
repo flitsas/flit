@@ -6,6 +6,7 @@ import { InlineAlert } from "@flit/ui/InlineAlert";
 import { VehicleLoader } from "@flit/ui/Loader";
 import { useSesion } from "@/components/DiagnosticoShell";
 import { ConfiguracionTabs, type Pestana } from "@/components/configuracion/ConfiguracionTabs";
+import { PestanaContactosImpuesto } from "@/components/configuracion/PestanaContactosImpuesto";
 import { PestanaContrato } from "@/components/configuracion/PestanaContrato";
 import { PestanaOperacion } from "@/components/configuracion/PestanaOperacion";
 import { BOTON_REINTENTAR_CLS, TARJETA_CLS } from "@/components/configuracion/estilos";
@@ -93,6 +94,14 @@ export default function ConfiguracionPagina() {
             onRecargar={reintentar}
           />
         ),
+      });
+    // D7 (D8=a): contactos de liquidación del impuesto; se ven con verConfiguracion y se editan con editarConfiguracion.
+    if (verConfiguracion)
+      pestanas.push({
+        id: "contactos-impuesto",
+        etiqueta: "Contactos de impuesto",
+        icono: "correo",
+        contenido: <PestanaContactosImpuesto puedeEditar={capacidades?.editarConfiguracion ?? false} />,
       });
     contenido = <ConfiguracionTabs etiqueta="Configuración de Diagnóstico" pestanas={pestanas} />;
   }
