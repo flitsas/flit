@@ -503,3 +503,16 @@ describe("contrato 1.6.0 — situación, resumen y proceso fiscal", () => {
     expect(e.vigencias[2].procesosFiscales).toEqual([]);
   });
 });
+
+// Uso de ejemplo: adaptarEjecucion({ ..., recibos: [{ tipo: "ESTADO_CUENTA" }] }).recibos[0].tipo → "ESTADO_CUENTA".
+describe("HU14960 — TipoRecibo 1.8.0 en la ejecución", () => {
+  it("los 4 tipos nuevos se conservan; uno desconocido sigue cayendo en VIGENCIA", () => {
+    const tipos = ["HISTORIAL_PAGOS", "ESTADO_CUENTA", "NOTIFICACION", "CONSTANCIA_CONSULTA", "PAZ_Y_SALVO", "CONSOLIDADO", "VIGENCIA", "RECIBO"];
+    const e = adaptarEjecucion({
+      numero: 1, itemId: "I1", liquidacion: { id: "L1", tipo: "INDIVIDUAL" }, disparo: "CARGA", iniciadoEn: "2026-12-10T15:00:00Z", estado: "EXITOSO", vigencias: [],
+      recibos: tipos.map((tipo, i) => ({ id: `R${i}`, tipo, periodos: tipo === "NOTIFICACION" ? [2024] : [], estado: "GUARDADO" })),
+    });
+    expect(e.recibos.map((r) => r.tipo)).toEqual(["HISTORIAL_PAGOS", "ESTADO_CUENTA", "NOTIFICACION", "CONSTANCIA_CONSULTA", "PAZ_Y_SALVO", "CONSOLIDADO", "VIGENCIA", "VIGENCIA"]);
+    expect(e.recibos[2].periodos).toEqual(["2024"]);
+  });
+});

@@ -157,6 +157,32 @@ describe("contrato 1.4.0 — ejecucionId estable y omisión por la regla del mis
   });
 });
 
+// Uso de ejemplo: una ejecución con NOTIFICACION y ESTADO_CUENTA muestra «Documentos del portal» bajo «Recibos» (HU14960).
+describe("HU14960 — documentos del portal en la ejecución", () => {
+  it("bloque «Documentos del portal» con título de nivel 5 bajo el h4 «Recibos»; el recibo de vigencia sigue aparte", async () => {
+    montar([
+      ejecucion({
+        recibos: [
+          { id: "R1", tipo: "VIGENCIA", periodos: ["2026"], estado: "GUARDADO", motivo: null },
+          { id: "D1", tipo: "NOTIFICACION", periodos: ["2024"], estado: "GUARDADO", motivo: null },
+          { id: "D2", tipo: "ESTADO_CUENTA", periodos: [], estado: "GUARDADO", motivo: null },
+        ],
+      }),
+    ]);
+    const bloque = await screen.findByRole("region", { name: "Documentos del portal" });
+    expect(within(bloque).getByRole("heading", { level: 5, name: "Documentos del portal" })).toBeInTheDocument();
+    expect(within(bloque).getByText("Notificación 2024")).toBeInTheDocument();
+    expect(within(bloque).getByText("No es paz y salvo")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Descargar recibo: Recibo de vigencia 2026" })).toBeInTheDocument();
+  });
+
+  it("sin documentos del portal no aparece el bloque", async () => {
+    montar([ejecucion()]);
+    await screen.findByRole("button", { name: "Descargar recibo: Recibo de vigencia 2026" });
+    expect(screen.queryByText("Documentos del portal")).toBeNull();
+  });
+});
+
 describe("C4 — capa y error en el acordeón", () => {
   it("el mensaje del portal solo se ve en «Ver detalle técnico»", async () => {
     montar([ejecucion({ estado: "ERROR", resultadoStatus: "error", capa: "IMPUESTO", errorCodigo: "captcha_blocked", errorMensaje: "403 captcha del portal", vigencias: [], recibos: [] })]);

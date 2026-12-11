@@ -27,7 +27,18 @@ export type ResultadoStatus = "con_deuda" | "paz_y_salvo" | "sin_obligacion" | "
 export type ClaseError = "CORREGIR_DATOS" | "DEPENDE" | "REINTENTABLE" | "GESTION_DIRECTA" | "OPERACION" | null;
 export type EstadoRecibo = "PENDIENTE" | "GUARDADO" | "SIN_ARCHIVO" | "PENDIENTE_REINTENTO_MANUAL";
 export type MotivoRecibo = "SIN_FILE_ID" | "FILE_MISSING" | "NOT_FOUND" | "STORAGE_UNAVAILABLE" | null;
-export type TipoRecibo = "VIGENCIA" | "CONSOLIDADO" | "PAZ_Y_SALVO";
+/**
+ * impuestos.v1 1.8.0: además de los recibos de pago y el paz y salvo, los documentos del portal (historial de pagos, estado de
+ * cuenta, notificación por vigencia) y la constancia de consulta de FLIT. Esos cuatro se listan aparte (`esDocumentoPortal`).
+ */
+export type TipoRecibo =
+  | "VIGENCIA"
+  | "CONSOLIDADO"
+  | "PAZ_Y_SALVO"
+  | "HISTORIAL_PAGOS"
+  | "ESTADO_CUENTA"
+  | "NOTIFICACION"
+  | "CONSTANCIA_CONSULTA";
 export type MotivoFilaInvalida = "PLACA_VACIA" | "PLACA_INVALIDA";
 
 export interface Referencia {
