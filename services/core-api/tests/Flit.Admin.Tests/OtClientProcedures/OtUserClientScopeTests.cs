@@ -112,6 +112,10 @@ public sealed partial class OtUserClientScopeTests
         empresas.Select(o => o.Value).Should().BeEquivalentTo([ClientA.ToString()]);
     }
 
+    /// <summary>HU #14966 (A5): un trámite existente de un cliente fuera de alcance lanza 403 (antes: null/404).</summary>
+    private static async Task FueraDeAlcanceAsync(Func<Task> accion) =>
+        await accion.Should().ThrowAsync<Flit.Admin.Domain.OtClientProcedures.OtProcedureOutOfClientScopeException>();
+
     [Fact]
     public async Task Especificos_ElDetalleDeUnaCompaniaNoAsignadaEsInexistente()
     {
@@ -119,7 +123,7 @@ public sealed partial class OtUserClientScopeTests
         await using var ctx = NewContext(db);
         var repo = Repo(ctx, new FakeScope([ClientA]));
 
-        (await repo.GetByIdAsync(OtTenant, ProcB, Ct)).Should().BeNull("404: no se filtra ni la existencia");
+        await FueraDeAlcanceAsync(() => repo.GetByIdAsync(OtTenant, ProcB, Ct)); // A5: 403 OT_PROCEDURE_OUT_OF_SCOPE (antes 404)
         (await repo.GetByIdAsync(OtTenant, ProcA, Ct)).Should().NotBeNull();
     }
 
@@ -131,8 +135,8 @@ public sealed partial class OtUserClientScopeTests
         {
             var repo = Repo(ctx, new FakeScope([ClientA]));
 
-            (await repo.ApproveAsync(OtTenant, ProcB, AdminUser, OtTransitionSource.OtAdmin, cancellationToken: Ct)).Should().BeNull();
-            (await repo.RejectAsync(OtTenant, ProcB, "motivo", AdminUser, OtTransitionSource.OtAdmin, cancellationToken: Ct)).Should().BeNull();
+            await FueraDeAlcanceAsync(() => repo.ApproveAsync(OtTenant, ProcB, AdminUser, OtTransitionSource.OtAdmin, cancellationToken: Ct));
+            await FueraDeAlcanceAsync(() => repo.RejectAsync(OtTenant, ProcB, "motivo", AdminUser, OtTransitionSource.OtAdmin, cancellationToken: Ct));
         }
 
         await using var verify = NewContext(db);
@@ -152,7 +156,7 @@ public sealed partial class OtUserClientScopeTests
 
         // Mismo usuario, la siguiente petición: ya sin la compañía B.
         await using var after = NewContext(db);
-        (await Repo(after, new FakeScope([ClientA])).GetByIdAsync(OtTenant, ProcB, Ct)).Should().BeNull();
+        await FueraDeAlcanceAsync(() => Repo(after, new FakeScope([ClientA])).GetByIdAsync(OtTenant, ProcB, Ct));
     }
 
     [Fact]
@@ -177,7 +181,7 @@ public sealed partial class OtUserClientScopeTests
 
         (await repo.GetByIdAsync(OtTenant, ProcB, Ct)).Should().NotBeNull();
         scope.Restriction = [ClientA];
-        (await repo.GetByIdAsync(OtTenant, ProcB, Ct)).Should().BeNull("la restricción no queda pegada de la operación anterior");
+        await FueraDeAlcanceAsync(() => repo.GetByIdAsync(OtTenant, ProcB, Ct)); // la restricción no queda pegada de la operación anterior
         scope.Restriction = null;
         (await repo.GetByIdAsync(OtTenant, ProcB, Ct)).Should().NotBeNull();
     }
@@ -775,7 +779,7 @@ public sealed partial class OtUserClientScopeTests
         page.Items.Select(i => i.Id).Should().BeEquivalentTo([ProcB]);
         counters!.PorDecidir.Should().Be(1);
         health!.DeliveredTotal.Should().Be(1);
-        (await repo.GetByIdAsync(OtTenant, ProcA, Ct)).Should().BeNull();
+        await FueraDeAlcanceAsync(() => repo.GetByIdAsync(OtTenant, ProcA, Ct));
     }
 
     [Fact] // AC2

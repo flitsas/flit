@@ -47,6 +47,10 @@ public sealed class OtAlcanceExceptoReservadosA3Tests
 
     // ── AC1 — bandeja, contadores y salud ───────────────────────────────────────────────────────
 
+    /// <summary>HU #14966 (A5): un trámite existente de un cliente fuera de alcance lanza 403 (antes: null/404).</summary>
+    private static async Task FueraDeAlcanceAsync(Func<Task> accion) =>
+        await accion.Should().ThrowAsync<Flit.Admin.Domain.OtClientProcedures.OtProcedureOutOfClientScopeException>();
+
     [Fact]
     public async Task AC1_Bandeja_ContadoresYSalud_ExcluyenAlClienteReservado()
     {
@@ -61,7 +65,7 @@ public sealed class OtAlcanceExceptoReservadosA3Tests
         page.Items.Select(i => i.Id).Should().BeEquivalentTo([ProcB, ProcC]);
         counters!.PorDecidir.Should().Be(2);
         health!.DeliveredTotal.Should().Be(2);
-        (await repo.GetByIdAsync(OtTenant, ProcA, Ct)).Should().BeNull();
+        await FueraDeAlcanceAsync(() => repo.GetByIdAsync(OtTenant, ProcA, Ct));
     }
 
     [Fact]
@@ -157,7 +161,7 @@ public sealed class OtAlcanceExceptoReservadosA3Tests
             (await repo.ListAccessibleRefsAsync(OtTenant, new OtClientProcedureFilter(), null, cancellationToken: Ct))
                 .Select(r => r.Id).Should().BeEquivalentTo([ProcB, ProcC]);
             (await repo.CountAccessibleRefsAsync(OtTenant, new OtClientProcedureFilter(), null, cancellationToken: Ct)).Should().Be(2);
-            (await repo.ApproveAsync(OtTenant, ProcA, Actor, OtTransitionSource.OtAdmin, cancellationToken: Ct)).Should().BeNull();
+            await FueraDeAlcanceAsync(() => repo.ApproveAsync(OtTenant, ProcA, Actor, OtTransitionSource.OtAdmin, cancellationToken: Ct));
         }
 
         await using var verify = NewContext(db);

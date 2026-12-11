@@ -88,6 +88,8 @@ public static partial class AdminOtEndpoints
         var group = app
             .MapGroup("/api/v1/admin/ot")
             .RequireAuthorization(AdminAuthorization.OtModulePolicy)
+            // HU #14966 (A5): trámite de un cliente fuera del alcance del usuario OT -> 403 OT_PROCEDURE_OUT_OF_SCOPE.
+            .AddEndpointFilter<OtProcedureOutOfScopeFilter>()
             .WithTags("Admin · OT");
 
         group.MapGet("/profile", GetProfileAsync)
@@ -1636,6 +1638,12 @@ public static partial class AdminOtEndpoints
             var organismoId = result.Procedure.TransitOfficeId ?? scopedOfficeId;
             var organismo = organismoId is { } oid ? transitOfficeCatalog.GetById(oid)?.Name : null;
             content = Flit.Infrastructure.Documents.Tracking.OtTrackingPdfMapper.Map(result.Procedure, organismo);
+        }
+        catch (OtProcedureOutOfClientScopeException)
+        {
+            // HU #14966 (A5): el tracking conserva su contrato propio (Épica #14781): fuera de alcance = 404 con su texto,
+            // no el 403 genérico ni el 500 de generación.
+            return Flit.Api.Endpoints.Tramites.TrackingPdfResults.FueraDeAlcance();
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
