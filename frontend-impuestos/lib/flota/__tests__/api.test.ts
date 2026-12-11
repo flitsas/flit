@@ -1,7 +1,25 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MOTIVOS_FILA_PAGO, NOMBRES_KPI, adaptarAlerta, adaptarAuditoria, adaptarCobertura, adaptarComposicion, adaptarDescuentos, adaptarEjecucion, adaptarKpis, adaptarPlaca, adaptarReproceso, listarEjecucionesHasta } from "@/lib/flota/api";
+import {
+  MOTIVOS_FILA_PAGO,
+  NOMBRES_KPI,
+  adaptarAlerta,
+  adaptarAuditoria,
+  adaptarCobertura,
+  adaptarComposicion,
+  adaptarDescuentos,
+  adaptarEjecucion,
+  adaptarKpis,
+  adaptarPlaca,
+  adaptarProyeccion,
+  adaptarReproceso,
+  listarEjecucionesHasta,
+  obtenerAuditoria,
+  obtenerProyeccion,
+  urlExportarAuditoria,
+} from "@/lib/flota/api";
+import { formatoMillones, formatoPorcentaje } from "@/lib/flota/formatoGerencial";
 
 // Uso de ejemplo: adaptarPlaca(filaDelContrato) → PlacaFlota interna. Contrato: contracts/openapi/impuestos.v1.yaml 1.4.0
 // (PlacaFlota, Ejecucion, CoberturaContactos, KpisGerenciales, DescuentosGerenciales, ComposicionFlota,
@@ -104,7 +122,7 @@ describe("adaptadores del contrato 1.4.0", () => {
       ],
     });
     expect(d.porDepartamento[0]).toMatchObject({ nombre: "Bogotá D.C.", descuentoInformado: null, sinDatoDescuento: true });
-    expect(d.recibosPorVencer).toEqual([{ departamento: "Antioquia", placas: 2, fechaLimite: "2026-12-16", totalADesembolsar: 1000 }]);
+    expect(d.recibosPorVencer).toEqual([{ departamento: "Antioquia", placas: 2, fechaLimite: "2026-12-16", dias: null, totalADesembolsar: 1000, descuentoInformado: null }]);
   });
 
   it("ComposicionFlota: atributosDisponibles false → energía y antigüedad no disponibles", () => {
@@ -182,5 +200,200 @@ describe("etiquetas de flota iguales a x-flit-etiquetas del contrato 1.4.0", () 
     const e = etiquetasTras("enum: [PLACA_INEXISTENTE, VIGENCIA_SIN_OBLIGACION");
     expect(e.PLACA_INEXISTENTE).toBe("La placa no es de tu compañía.");
     expect(MOTIVOS_FILA_PAGO).toEqual(e);
+  });
+});
+
+// Contrato 1.5.0 (HU #14960, reporte gerencial con la estructura del diseño): fechaCorte y totalPlacas en todas las
+// respuestas; cascada con pleno, capturado y disponible; conteo por estado; serie acumulada; columnas nuevas de la
+// auditoría con búsqueda `q`; simulador de la proyección con parámetros. Un campo que no llegó es null («Sin dato»), nunca 0.
+describe("adaptadores del contrato 1.5.0 (gerencial)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("formato: millones con 1 decimal y porcentaje con 1 decimal; null es «Sin dato»", () => {
+    expect(formatoMillones(93_840_000)).toBe("$93,8 M");
+    expect(formatoMillones(null)).toBe("Sin dato");
+    expect(formatoPorcentaje(93.84)).toBe("93,8 %");
+    expect(formatoPorcentaje(null)).toBe("Sin dato");
+  });
+
+  it("KpisGerenciales 1.5.0: corte, cascada completa, estados, departamentos, serie acumulada, riesgo, cobertura y ejecución", () => {
+    const k = adaptarKpis(
+      {
+        anio: 2026,
+        fechaCorte: "2026-12-10",
+        totalPlacas: 120,
+        sinPresupuesto: false,
+        cascada: {
+          presupuesto: 100,
+          liquidadoPleno: 90,
+          liquidado: 80,
+          descuentoCapturado: 4,
+          descuentoDisponible: 3,
+          pagado: 60,
+          pendiente: 20,
+          moraRealizada: 2,
+          moraEnCurso: 1,
+          presupuestoProrrateado: true,
+          companiasSinPresupuesto: 2,
+        },
+        conteoPorEstado: [
+          { estado: "PAGADA_CON_DESCUENTO", placas: 50 },
+          { estado: "PENDIENTE", placas: 10 },
+        ],
+        deudaSinCuantificar: { vigencias: 4, placas: 3 },
+        porDepartamento: [{ departamento: { codigo: "05", nombre: "Antioquia" }, placas: 40, liquidadoPleno: 30, liquidado: 28, pagado: 20, descuentoCapturado: 2, pendiente: 8 }],
+        serieMensual: [{ mes: "2026-01", liquidadoPlenoAcum: 10, pagadoAcum: 4, pagadoInformadoAcum: 3, pagadoInferidoAcum: 1 }],
+        riesgoInminente: { placas: 12, total: 14, descuento: 1 },
+        cobertura: { cubiertas: 60, activas: 120, porcentaje: 50 },
+        ejecucion: { presupuesto: 100, comprometido: 80, porcentaje: 80, holgura: 20 },
+        costoPromedio: 2.5,
+        costoPromedioPorEnergia: [{ grupo: "ELECTRICO", placas: 5, promedio: 1.5 }],
+        costoPromedioPorAntiguedad: [{ grupo: "0-2", placas: 7, promedio: 3 }],
+        kpis: [],
+      },
+      2026,
+    );
+    expect(k).toMatchObject({ fechaCorte: "2026-12-10", totalPlacas: 120, presupuesto: 100 });
+    expect(k.cascada).toMatchObject({ liquidadoPleno: 90, liquidado: 80, descuentoCapturado: 4, descuentoDisponible: 3, moraRealizada: 2, moraEnCurso: 1, presupuestoProrrateado: true, companiasSinPresupuesto: 2 });
+    expect(k.conteoPorEstado).toEqual([
+      { estado: "PAGADA_CON_DESCUENTO", placas: 50 },
+      { estado: "PENDIENTE", placas: 10 },
+    ]);
+    expect(k.deudaSinCuantificar).toEqual({ vigencias: 4, placas: 3 });
+    expect(k.porDepartamento[0]).toEqual({ codigo: "05", nombre: "Antioquia", placas: 40, liquidadoPleno: 30, liquidado: 28, pagado: 20, descuentoCapturado: 2, pendiente: 8 });
+    expect(k.serieMensual[0]).toEqual({ mes: "2026-01", liquidadoPlenoAcum: 10, pagadoAcum: 4, pagadoInformadoAcum: 3, pagadoInferidoAcum: 1 });
+    expect(k.riesgoInminente).toEqual({ placas: 12, total: 14, descuento: 1 });
+    expect(k.cobertura).toEqual({ cubiertas: 60, activas: 120, porcentaje: 50 });
+    expect(k.ejecucion).toEqual({ presupuesto: 100, comprometido: 80, porcentaje: 80, holgura: 20 });
+    expect(k.costoPromedio).toBe(2.5);
+    expect(k.costoPromedioPorEnergia).toEqual([{ grupo: "ELECTRICO", placas: 5, promedio: 1.5 }]);
+    expect(k.costoPromedioPorAntiguedad).toEqual([{ grupo: "0-2", placas: 7, promedio: 3 }]);
+  });
+
+  it("KpisGerenciales 1.4.0 (campos 1.5.0 sin llegar): null, nunca 0", () => {
+    const k = adaptarKpis({ anio: 2026, sinPresupuesto: true, cascada: { liquidado: 80, descuentoInformado: 5, pagado: 60, pendiente: 20 }, kpis: [] }, 2026);
+    expect(k.fechaCorte).toBeNull();
+    expect(k.totalPlacas).toBeNull();
+    expect(k.cascada).toMatchObject({ liquidadoPleno: null, descuentoCapturado: null, descuentoDisponible: null, moraRealizada: null, moraEnCurso: null, presupuestoProrrateado: false, companiasSinPresupuesto: null });
+    expect(k.riesgoInminente).toBeNull();
+    expect(k.cobertura).toBeNull();
+    expect(k.ejecucion).toBeNull();
+    expect(k.deudaSinCuantificar).toBeNull();
+    expect(k.conteoPorEstado).toEqual([]);
+  });
+
+  it("DescuentosGerenciales 1.5.0: días y descuento informado por recibo, agrupados y ordenados por urgencia; ventana real", () => {
+    const d = adaptarDescuentos({
+      fechaCorte: "2026-12-10",
+      totalPlacas: 30,
+      ventanaDias: 20,
+      porDepartamento: [],
+      recibosPorVencer: [
+        { placa: "AAA111", departamento: { codigo: "05", nombre: "Antioquia" }, fechaLimite: "2026-12-28", dias: 18, total: 1000, descuentoInformado: 100 },
+        { placa: "BBB222", departamento: { codigo: "68", nombre: "Santander" }, fechaLimite: "2026-12-14", dias: 4, total: 500, descuentoInformado: null },
+        { placa: "CCC333", departamento: { codigo: "05", nombre: "Antioquia" }, fechaLimite: "2026-12-28", dias: 18, total: 2000, descuentoInformado: 50 },
+      ],
+    });
+    expect(d).toMatchObject({ fechaCorte: "2026-12-10", totalPlacas: 30, ventanaDias: 20 });
+    expect(d.recibosPorVencer).toEqual([
+      { departamento: "Santander", placas: 1, fechaLimite: "2026-12-14", dias: 4, totalADesembolsar: 500, descuentoInformado: null },
+      { departamento: "Antioquia", placas: 2, fechaLimite: "2026-12-28", dias: 18, totalADesembolsar: 3000, descuentoInformado: 150 },
+    ]);
+  });
+
+  it("ComposicionFlota 1.5.0: vehículos gravados, promedio por vehículo y matriz servicio × energía", () => {
+    const c = adaptarComposicion({
+      atributosDisponibles: true,
+      fechaCorte: "2026-12-10",
+      totalPlacas: 10,
+      porDepartamento: [],
+      porServicio: [{ clave: "PARTICULAR", etiqueta: "Particular", placas: 8, total: 4000, placasGravadas: 7, promedioPorVehiculo: 571 }],
+      porEnergia: [{ clave: "ELECTRICO", etiqueta: "Eléctrico", placas: 2, total: null }],
+      porAntiguedad: [],
+      matrizServicioEnergia: [{ servicio: "PARTICULAR", energia: "ELECTRICO", placas: 2, avaluoPromedio: 90, impuestoPromedio: 1, total: 2 }],
+    });
+    expect(c).toMatchObject({ fechaCorte: "2026-12-10", totalPlacas: 10 });
+    expect(c.porServicio[0]).toMatchObject({ clave: "PARTICULAR", placasGravadas: 7, promedioPorVehiculo: 571 });
+    expect(c.porEnergia?.[0]).toMatchObject({ total: null, placasGravadas: null, promedioPorVehiculo: null });
+    expect(c.matrizServicioEnergia).toEqual([{ servicio: "PARTICULAR", energia: "ELECTRICO", placas: 2, avaluoPromedio: 90, impuestoPromedio: 1, total: 2 }]);
+  });
+
+  it("ObligacionAuditoria 1.5.0: pleno, avalúo, servicio, energía, antigüedad y diferencia con su tipo", () => {
+    const f = adaptarAuditoria({
+      id: "o1",
+      placa: "ABC123",
+      vigencia: 2026,
+      departamento: { codigo: "05", nombre: "Antioquia" },
+      estado: "PAGADA",
+      fuentePago: "PORTAL",
+      totalInicial: 900,
+      totalUltimo: 0,
+      valorPagado: 880,
+      impuestoPleno: 1000,
+      avaluo: 50_000_000,
+      servicio: "PARTICULAR",
+      energia: "HIBRIDO",
+      antiguedad: "3",
+      diferencia: 120,
+      tipoDiferencia: "AHORRO",
+      reglaCierre: "PAZ_Y_SALVO",
+      aperturaEn: "2026-03-01T15:00:00Z",
+      cierreEn: null,
+      aperturaItemId: "I8",
+      cierreItemId: null,
+    });
+    expect(f).toMatchObject({ impuestoPleno: 1000, totalInicial: 900, valorPagado: 880, avaluo: 50_000_000, servicio: "PARTICULAR", energia: "HIBRIDO", antiguedad: "3", diferencia: 120, tipoDiferencia: "AHORRO" });
+    const vieja = adaptarAuditoria({ id: "o2", placa: "XYZ789", vigencia: 2026, estado: "ABIERTA", aperturaEn: "2026-03-01T15:00:00Z", aperturaItemId: "I1" });
+    expect(vieja).toMatchObject({ impuestoPleno: null, avaluo: null, diferencia: null, tipoDiferencia: null });
+  });
+
+  it("obtenerAuditoria: listado sin placa con búsqueda q, filtros nuevos y paginación; la exportación lleva los mismos filtros", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (u: RequestInfo | URL) => {
+        urls.push(new URL(String(u), "http://app"));
+        return Response.json({ items: [], total: 0, page: 2, pageSize: 20 });
+      }),
+    );
+    const filtros = { anio: 2026, departamento: "05", servicio: "PARTICULAR", antiguedad: "0-2", estado: "ABIERTA", energia: null };
+    await obtenerAuditoria(filtros, "abc", 2, 20);
+    const p = urls[0].searchParams;
+    expect(p.get("q")).toBe("abc");
+    expect(p.has("placa")).toBe(false);
+    expect([p.get("departamento"), p.get("servicio"), p.get("antiguedad"), p.get("estado"), p.get("page"), p.get("pageSize")]).toEqual(["05", "PARTICULAR", "0-2", "ABIERTA", "2", "20"]);
+    const exportar = new URL(urlExportarAuditoria("excel", filtros, "abc", null), "http://app").searchParams;
+    expect([exportar.get("q"), exportar.get("servicio"), exportar.get("antiguedad"), exportar.get("estado")]).toEqual(["abc", "PARTICULAR", "0-2", "ABIERTA"]);
+  });
+
+  it("obtenerProyeccion: parámetros del simulador y filtros; adapta cierre, variación, energía y acantilado eco", async () => {
+    const urls: URL[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (u: RequestInfo | URL) => {
+        urls.push(new URL(String(u), "http://app"));
+        return Response.json({
+          anio: 2027,
+          cierreActual: 100,
+          escenarios: [
+            { escenario: "BASE", nombre: "IPC 4,5 %", total: 110, variacionVsCierre: 10 },
+            { escenario: "SIMULADO", nombre: "IPC 4,5 % simulado", ipc: 4.5, total: 111, variacionVsCierre: 11 },
+          ],
+          placasSinDatoServicio: 2,
+          porEnergia: [{ energia: "ELECTRICO", actual: 5, proyectado: 7 }],
+          vehiculosAcantiladoEco: [{ placa: "ECO123", energia: "HIBRIDO" }],
+          ahorroBeneficios: 3,
+        });
+      }),
+    );
+    const p = await obtenerProyeccion(2027, { anio: 2026, departamento: "11", servicio: "PARTICULAR", estado: "ABIERTA" }, { ipc: 4.5, vehiculosNuevos: 25, porcentajeElectricos: 40 });
+    const q = urls[0].searchParams;
+    expect([q.get("anio"), q.get("ipc"), q.get("vehiculosNuevos"), q.get("porcentajeElectricos"), q.get("departamento"), q.get("servicio")]).toEqual(["2027", "4.5", "25", "40", "11", "PARTICULAR"]);
+    expect(p).toMatchObject({ cierreActual: 100, ahorroBeneficios: 3, porEnergia: [{ energia: "ELECTRICO", actual: 5, proyectado: 7 }], vehiculosAcantiladoEco: [{ placa: "ECO123" }] });
+    expect(q.has("estado")).toBe(false);
+    expect(p.escenarios[0]).toMatchObject({ clave: "base", nombre: "IPC 4,5 %", total: 110, variacionVsCierre: 10 });
+    expect(p.escenarios[1]).toMatchObject({ clave: "simulado", ipc: 4.5, total: 111 });
+    expect(p.placasSinDatoServicio).toBe(2);
+    expect(adaptarProyeccion({ anio: 2027, escenarios: [] }, 2027)).toMatchObject({ cierreActual: null, ahorroBeneficios: null, porEnergia: [], vehiculosAcantiladoEco: [] });
   });
 });
