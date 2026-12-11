@@ -438,6 +438,10 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     internal DbSet<Entities.Admin.DrFlitSettingsRow> DrFlitSettings =>
         Set<Entities.Admin.DrFlitSettingsRow>();
 
+    // Épica #14676 (HU #15009) — interruptor de OCR y límite de zip de la carga masiva; fila única global (sin tenant_id / RLS).
+    internal DbSet<Entities.Admin.CargaDocumentosOcrSettingsRow> CargaDocumentosOcrSettings =>
+        Set<Entities.Admin.CargaDocumentosOcrSettingsRow>();
+
     // Feature #13508 (Épica #13272) — configuración multi-proveedor IA por herramienta (global SuperAdmin).
     internal DbSet<Entities.Admin.AiToolProviderSettingsRow> AiToolProviderSettings =>
         Set<Entities.Admin.AiToolProviderSettingsRow>();

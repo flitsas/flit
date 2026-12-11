@@ -14998,6 +14998,70 @@ paths:
         "404": { description: "Tipo de consulta desconocido." }
         "503": { $ref: "#/components/responses/RuntContingencyUnavailable" }
 
+  # ── Admin · Plataforma · Carga masiva de documentos: OCR y límite de zip (Épica #14676, Feature #15008, HU #15009) ──
+  /api/v1/admin/platform/carga-documentos-ocr:
+    get:
+      operationId: adminCargaDocumentosOcrGet
+      tags: ["Admin · Plataforma · Carga masiva de documentos"]
+      security:
+        - bearerAuth: []
+      summary: "Valor vigente del OCR de la carga masiva y del tamaño máximo del zip"
+      description: >
+        Global (todas las compañías). Sin valor guardado: `habilitado = true` y `maxZipMb = 200`. `motivo`,
+        `actualizadoPorNombre` y `actualizadoEn` son del último cambio (`null` si nunca hubo uno). Requiere el
+        permiso `carga_documentos_ocr.manage`, sembrado solo para el Super Admin FLIT. Apagado, la carga masiva
+        guarda los archivos sin OCR; el OCR dentro del trámite no cambia.
+      responses:
+        "200":
+          description: "Valor vigente."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CargaDocumentosOcrSettings"
+        "401": { description: "No autenticado." }
+        "403": { description: "Sin el permiso `carga_documentos_ocr.manage`." }
+    put:
+      operationId: adminCargaDocumentosOcrSave
+      tags: ["Admin · Plataforma · Carga masiva de documentos"]
+      security:
+        - bearerAuth: []
+      summary: "Enciende o apaga el OCR de la carga masiva y/o fija el tamaño máximo del zip"
+      description: >
+        Al menos uno de `habilitado` o `maxZipMb` (el que falta no cambia). `motivo` es obligatorio en cada cambio.
+        `maxZipMb` va de 20 a 1024 (1 GB). Queda en la auditoría de Plataforma (usuario, fecha, motivo, valor
+        anterior y nuevo), nunca en el historial de una empresa. Lo aplican los lotes nuevos de la carga masiva.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveCargaDocumentosOcrRequest"
+      responses:
+        "200":
+          description: "El valor actualizado."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CargaDocumentosOcrSettings"
+        "400":
+          description: >
+            Validación: `errors.motivo` («Escribe el motivo del cambio.»), `errors.maxZipMb` (fuera de 20 a 1024) o
+            `errors.habilitado` (no se indicó nada que cambiar).
+          content:
+            application/problem+json:
+              schema:
+                type: object
+                properties:
+                  title: { type: string }
+                  status: { type: integer }
+                  errors:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items: { type: string }
+        "401": { description: "No autenticado." }
+        "403": { description: "Sin el permiso `carga_documentos_ocr.manage` (Gestor, administrador de compañía u OT)." }
+
   # ── Admin · Plataforma · Notificaciones (Feature #11349; ampliado por #12428/#12430/#12431) ──
   /api/v1/admin/plataforma/notificaciones/buzon-pruebas:
     get:
@@ -25701,6 +25765,26 @@ components:
           nullable: true
           description: "Proveedor a forzar; `null` apaga la contingencia de ese tipo."
         reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: "Motivo del cambio, obligatorio; se recorta antes de validar."
+    CargaDocumentosOcrSettings:
+      type: object
+      required: [habilitado, maxZipMb, motivo, actualizadoPorNombre, actualizadoEn]
+      properties:
+        habilitado: { type: boolean, description: "true = la carga masiva lee cada archivo con OCR (valor inicial)." }
+        maxZipMb: { type: integer, minimum: 20, maximum: 1024, description: "Tamaño máximo del zip en MB (200 por defecto)." }
+        motivo: { type: string, nullable: true, description: "Motivo del último cambio." }
+        actualizadoPorNombre: { type: string, nullable: true }
+        actualizadoEn: { type: string, format: date-time, nullable: true }
+    SaveCargaDocumentosOcrRequest:
+      type: object
+      required: [motivo]
+      properties:
+        habilitado: { type: boolean, nullable: true, description: "`null` u omitido: no cambia." }
+        maxZipMb: { type: integer, nullable: true, minimum: 20, maximum: 1024, description: "`null` u omitido: no cambia." }
+        motivo:
           type: string
           minLength: 1
           maxLength: 500
