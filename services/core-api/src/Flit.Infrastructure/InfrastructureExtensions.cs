@@ -375,6 +375,8 @@ public static class InfrastructureExtensions
             CargaDocumentos.CargaDocumentosEstadoReader>();
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosFaltantesReader,
             CargaDocumentos.CargaDocumentosFaltantesReader>();
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosReferenciaReader,
+            CargaDocumentos.CargaDocumentosReferenciaReader>();
 
         // Épica #13216 — HU13373: persistencia de la creación del lote (lote + ítems + auditoría en una transacción)
         // y de su purga (borrado criptográfico), reutilizada por #13379.

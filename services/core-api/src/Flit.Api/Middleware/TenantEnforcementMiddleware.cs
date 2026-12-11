@@ -270,6 +270,10 @@ public sealed class TenantEnforcementMiddleware(RequestDelegate next)
         // entrada el tenant saldría del header crudo y un operador podría ver/aplicar/reintentar lotes de OTRA compañía.
         // Prefix: cubre vista-previa, lotes, items y reintentar.
         new("/api/v1/tramites/envio-ot-masivo", RouteMatch.Prefix),
+        // Épica #14676 (HU #14993, ADR-0100 §7) — carga masiva de documentos entre trámites. BLOQUEANTE de seguridad: el
+        // principal (tenant, perfil Gestor/Super Admin) sale de aquí, nunca del header crudo ni del cuerpo; sin esta entrada
+        // un Gestor consultaría los faltantes de trámites de OTRA compañía. Prefix: cubre lotes y plantilla de las HUs hermanas.
+        new("/api/v1/tramites/carga-documentos", RouteMatch.Prefix),
     ];
 
     /// <summary>Endpoints runtime tenant-scoped (excluye parametrización y portal público).</summary>

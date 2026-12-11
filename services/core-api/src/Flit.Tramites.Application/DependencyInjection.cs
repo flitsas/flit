@@ -451,6 +451,8 @@ public static class DependencyInjection
         services.AddScoped<UseCases.CargaDocumentos.ResolverTramitesCargablesHandler>();
         // Épica #14676 (HU #14992) — consulta de faltantes documentales por lote.
         services.AddScoped<UseCases.CargaDocumentos.GetFaltantesDocumentalesHandler>();
+        // Épica #14676 (HU #14993) — endpoint masivo de faltantes: ids o ID/placa, tope y mensajes por lote.
+        services.AddScoped<UseCases.CargaDocumentos.ConsultarFaltantesLoteHandler>();
 
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();

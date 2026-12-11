@@ -6642,6 +6642,53 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/LoteProblem" }
 
+  /api/v1/tramites/carga-documentos/faltantes:
+    post:
+      operationId: postCargaDocumentosFaltantes
+      tags: [Tramites, CargaDocumentos]
+      summary: Faltantes documentales de un lote de trámites (solo lectura, hasta 100)
+      description: >
+        Épica #14676 / ADR-0100 (HU #14993). Devuelve, para cada trámite elegible, los documentos que le faltan
+        (checklist, prenda y gravámenes, transformaciones, Cámara de Comercio y escritura) y los que ya tiene. Es de SOLO
+        LECTURA y no depende de la UI: basta el token y el cuerpo. Los trámites se identifican por `instanceIds`
+        (selección del listado) y/o por `tramites[{id, placa}]` (ID legible o placa; para canales sin pantalla), hasta 100
+        en total. Cada trámite se procesa una sola vez aunque venga repetido. El alcance lo decide el servidor (compañía
+        del JWT; el Super Admin, la de `X-Tenant-Id`), nunca el cuerpo: un trámite inexistente, de otra compañía, fuera
+        de alcance o una placa ambigua aparecen en `noDisponibles` con `codigo` `no_encontrado` y el mismo texto, sin
+        pistas. Un trámite que sí se ve pero ya no admite cambios sale con `codigo` `no_editable` (u otro código de
+        bloqueo). Errores: ProblemDetails con el código estable en `error`.
+      x-required-permission: tramites.create
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: >
+            Solo Super Admin: compañía cuyos trámites consulta (obligatoria para él, 400 `compania_requerida`). Para el
+            resto lo impone el JWT: el middleware reemplaza el valor del cliente por el tenant del token.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CargaDocumentosSeleccion" }
+      responses:
+        "200":
+          description: Un elemento por trámite elegible y la lista de no disponibles con su motivo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FaltantesDocumentalesResponse" }
+        "400":
+          description: "`seleccion_vacia` (ni ids ni referencias), `excede_tope_tramites` (más de 100 trámites; no se calcula nada) o `compania_requerida` (Super Admin sin `X-Tenant-Id`)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "401":
+          description: Sin token válido.
+        "403":
+          description: Sin el permiso tramites.create (el Super Admin pasa por bypass).
+
   /api/v1/tramites/envio-ot-masivo/vista-previa:
     post:
       operationId: EnvioOtMasivoVistaPrevia
@@ -23004,6 +23051,84 @@ components:
           properties:
             page: { type: integer, nullable: true, minimum: 1 }
             pageSize: { type: integer, nullable: true, minimum: 1 }
+
+    CargaDocumentosSeleccion:
+      type: object
+      description: Trámites a consultar, por id de instancia y/o por ID legible o placa. Al menos uno; hasta 100 en total.
+      properties:
+        instanceIds:
+          type: array
+          nullable: true
+          items: { type: string, format: uuid }
+        tramites:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              id: { type: string, nullable: true, example: FLT-000123 }
+              placa: { type: string, nullable: true, example: ABC123 }
+    CargaDocumentosProblem:
+      type: object
+      description: ProblemDetails con el código estable en `error` (raíz del cuerpo).
+      required: [error]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: "Texto para el usuario, sin datos personales." }
+        error: { type: string, enum: [seleccion_vacia, excede_tope_tramites, compania_requerida] }
+    FaltanteDocumental:
+      type: object
+      required: [docTipo, label, obligatorio, origen, cargableEnLote, sugerenciaNombreArchivo, tieneOcr]
+      properties:
+        docTipo: { type: string }
+        label: { type: string }
+        obligatorio: { type: boolean }
+        origen: { type: string, enum: [checklist, prenda, gravamen, transformacion, camara_comercio, escritura] }
+        cargableEnLote: { type: boolean }
+        motivoNoCargable: { type: string, nullable: true }
+        sugerenciaNombreArchivo: { type: string }
+        tieneOcr: { type: boolean }
+    FaltantesDocumentalesResponse:
+      type: object
+      required: [items, noDisponibles]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [instanceId, procedureId, id, placa, estado, faltantes, yaCargados]
+            properties:
+              instanceId: { type: string, format: uuid }
+              procedureId: { type: string }
+              id: { type: string }
+              placa: { type: string, nullable: true }
+              vin: { type: string, nullable: true }
+              estado: { type: string }
+              faltantes:
+                type: array
+                items: { $ref: "#/components/schemas/FaltanteDocumental" }
+              yaCargados:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    docTipo: { type: string }
+                    adjuntoId: { type: string, format: uuid }
+                    filename: { type: string }
+                    source: { type: string }
+                    esFlito: { type: boolean }
+        noDisponibles:
+          type: array
+          items:
+            type: object
+            required: [codigo, motivo]
+            properties:
+              instanceId: { type: string, format: uuid, nullable: true }
+              referencia: { type: string, nullable: true, description: "Lo que el solicitante escribió (ID o placa) cuando pidió por referencia." }
+              codigo: { type: string, description: "`no_encontrado` (inexistente, ajeno, fuera de alcance o placa ambigua: indistinguibles), `no_editable` u otro código de bloqueo." }
+              motivo: { type: string }
 
     LoteProblem:
       type: object
