@@ -55,7 +55,7 @@ public sealed class ServicioPagos(AlmacenCredenciales almacen, TimeProvider relo
             throw new ReglaException(FechaInvalida, "La fecha del pago no es válida.", StatusCodes.Status422UnprocessableEntity);
         await using var db = almacen.ContextoDe(empresa);
         var o = await db.Set<ObligacionFiscal>().SingleOrDefaultAsync(x => x.Id == obligacionId, ct).ConfigureAwait(false)
-            ?? throw new ReglaException(ObligacionNoEncontrada, "La obligación no existe.", StatusCodes.Status404NotFound);
+            ?? throw new ReglaException(ObligacionNoEncontrada, "La vigencia no existe en el libro.", StatusCodes.Status404NotFound);
         var pago = Aplicar(db, o, fecha, monto, Recortar(entrada.Referencia), origen, actor);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Dto(pago);
