@@ -453,13 +453,11 @@ public sealed partial class ConsumidorLiquidacion(
                 }
 
                 AplicarReintento(fila, resultado, ahora, Opciones);
-                fila.CapaFallo = evento switch
-                {
-                    EventoItem.RuntTransitorio or EventoItem.RuntPlacaNoEncontrada or EventoItem.RuntDatoFaltante => CapaFallo.Runt,
-                    EventoItem.Final => CapaFallo.Impuesto,
-                    _ => fila.CapaFallo,
-                };
                 ajustar?.Invoke(fila);
+                // C3: regla única del dominio; un RUNT transitorio que se reintenta deja la marca RUNT mientras espera.
+                fila.CapaFallo = evento is EventoItem.RuntTransitorio && fila.Estado == EstadoItem.ReintentoProgramado
+                    ? CapaFallo.Runt
+                    : CapasDeFallo.De(fila.Estado, fila.ErrorCodigo);
                 final = fila.Estado;
                 return Aplicacion.Aplicado;
             }, ct).ConfigureAwait(false);

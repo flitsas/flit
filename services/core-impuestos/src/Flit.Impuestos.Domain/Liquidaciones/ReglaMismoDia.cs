@@ -56,10 +56,3 @@ public static class ReglaMismoDia
         _ => null,
     };
 }
-
-/// <summary>Capa del fallo de una ejecución: el RUNT o el scraper de impuesto.</summary>
-public enum CapaFallo
-{
-    Runt,
-    Impuesto,
-}

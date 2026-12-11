@@ -2612,6 +2612,12 @@ components:
             original. null si el ítem no es un relanzamiento. Se deriva del ítem original; no es una columna propia.
         secretaria: { $ref: "#/components/schemas/Secretaria" }
         capa: { $ref: "#/components/schemas/CapaFallo" }
+        capaFallo:
+          type: string
+          nullable: true
+          enum: [RUNT, IMPUESTO]
+          deprecated: true
+          description: "Alias de `capa` (mismo valor) para clientes de 1.3.x; se retira cuando el front lea solo `capa`."
         mensajeAmigable: { type: string, nullable: true, description: "Texto amigable del código (1.4.0); el detail técnico nunca viaja." }
 
     PaginaItems:

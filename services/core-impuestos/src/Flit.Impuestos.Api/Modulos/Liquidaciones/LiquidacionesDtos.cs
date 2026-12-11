@@ -73,6 +73,9 @@ public record ItemDto(
 {
     public string? CapaFallo { get; init; }
 
+    /// <summary>Capa del fallo con el nombre del contrato 1.4.0 (<c>capa</c>, C3); <see cref="CapaFallo"/> queda como alias.</summary>
+    public string? Capa => CapaFallo;
+
     public string? OrigenDireccion { get; init; }
 
     public string? OrigenCorreo { get; init; }
