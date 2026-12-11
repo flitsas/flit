@@ -129,8 +129,8 @@ public sealed class PersonaNaturalCotizacionGrpcTests(PersonaNaturalCotizacionGr
             await e.TarifaAsync("DERECHOS_TRANSITO", tipo, null, 100, ct);
             await e.TarifaAsync("SERVICIO_FLIT", tipo, null, 10, ct);
         }
-        await e.TarifaAsync("CAMBIO_COLOR", null, null, 1_000, ct);
-        await e.TarifaAsync("ENVIO_DOCUMENTO", null, null, 20, ct);
+        await e.TarifaAsync("CAMBIO_COLOR", null, e.Organismo, 1_000, ct);
+        await e.TarifaAsync("ENVIO_DOCUMENTO", null, e.Organismo, 20, ct);
         var cliente = await ClienteAsync(host, PlatformTenants.PersonaNatural, ct);
         var adicionales = new[] { "CAMBIO_COLOR", "ENVIO_DOCUMENTO", "CONVERSION_COMBUSTIBLE" };
 
@@ -371,7 +371,7 @@ public sealed class PersonaNaturalCotizacionGrpcTests(PersonaNaturalCotizacionGr
         await using var e = await Escenario.CrearAsync(host, ct);
         await e.TarifaAsync("DERECHOS_TRANSITO", e.TipoElegible, null, 185_000, ct);
         await e.TarifaAsync("SERVICIO_FLIT", e.TipoElegible, null, 181_000, ct);
-        await e.TarifaAsync("CAMBIO_COLOR", null, null, 1_000, ct);
+        await e.TarifaAsync("CAMBIO_COLOR", null, e.Organismo, 1_000, ct);
         var cliente = await ClienteAsync(host, PlatformTenants.PersonaNatural, ct);
         var pedido = Pedir(e.CodigoElegible, e.Organismo, "CAMBIO_COLOR");
         var antes = await cliente.CotizarAsync(pedido, cancellationToken: ct);
@@ -395,8 +395,8 @@ public sealed class PersonaNaturalCotizacionGrpcTests(PersonaNaturalCotizacionGr
         await using var e = await Escenario.CrearAsync(host, ct);
         await e.TarifaAsync("DERECHOS_TRANSITO", e.TipoElegible, null, 185_000, ct);
         await e.TarifaAsync("SERVICIO_FLIT", e.TipoElegible, null, 181_000, ct);
-        await e.TarifaAsync("CAMBIO_COLOR", null, null, 1_000, ct);
-        await e.TarifaAsync("ENVIO_DOCUMENTO", null, null, 20, ct);
+        await e.TarifaAsync("CAMBIO_COLOR", null, e.Organismo, 1_000, ct);
+        await e.TarifaAsync("ENVIO_DOCUMENTO", null, e.Organismo, 20, ct);
         var cliente = await ClienteAsync(host, PlatformTenants.PersonaNatural, ct);
         var sinMedio = await cliente.CotizarAsync(Pedir(e.CodigoElegible, e.Organismo, "CAMBIO_COLOR", "ENVIO_DOCUMENTO"), cancellationToken: ct);
 
@@ -660,8 +660,6 @@ public sealed class PersonaNaturalCotizacionGrpcTests(PersonaNaturalCotizacionGr
                 await _db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM admin.persona_natural_charge_switches WHERE procedure_type_id = ANY({ids}) OR transit_office_id = ANY({orgs})");
                 await _db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM admin.persona_natural_payment_methods WHERE transit_office_id = ANY({orgs})");
                 await _db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM admin.persona_natural_tariffs WHERE procedure_type_id = ANY({ids}) OR transit_office_id = ANY({orgs})");
-                // Las tarifas sin tipo (adicionales generales) de la prueba: las del escenario son de valor único por concepto y ámbito.
-                await _db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM admin.persona_natural_tariffs WHERE procedure_type_id IS NULL AND transit_office_id IS NULL AND valid_from = {Hoy}::date");
                 await _db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM admin.tenant_transit_office_grants WHERE transit_office_id = ANY({orgs})");
                 await _db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM tramites.procedure_types WHERE id = ANY({ids})");
                 await _db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM admin.transit_office_profiles WHERE tenant_id = {TenantOt}");

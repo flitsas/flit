@@ -56,7 +56,19 @@ public sealed class IniciarKyverumVerifyHandler(
         Guid tenantId,
         IniciarBiometriaInput input,
         CancellationToken ct = default) =>
-        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: false, ct);
+        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: false, requestedBy: null, ct);
+
+    /// <summary>
+    /// Épica #14777 — igual que <see cref="HandleAsync(Guid, Guid, IniciarBiometriaInput, CancellationToken)"/>, pero deja en el tracking del
+    /// trámite quién (usuario, rol y compañía) pidió la validación (<c>identidad_solicitada</c>).
+    /// </summary>
+    public Task<(IniciarKyverumVerifyResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleAsync(
+        Guid id,
+        Guid tenantId,
+        IniciarBiometriaInput input,
+        IdentityRequestedBy? requestedBy,
+        CancellationToken ct = default) =>
+        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: false, requestedBy, ct);
 
     /// <summary>
     /// Bug #13194 (punto 4) — variante del disparo automático (<see cref="EnsureIdentityAndNotifyHandler"/>):
@@ -69,13 +81,14 @@ public sealed class IniciarKyverumVerifyHandler(
         Guid tenantId,
         IniciarBiometriaInput input,
         CancellationToken ct = default) =>
-        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: true, ct);
+        HandleCoreAsync(id, tenantId, input, permitirRadicadoPendiente: true, requestedBy: null, ct);
 
     private async Task<(IniciarKyverumVerifyResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleCoreAsync(
         Guid id,
         Guid tenantId,
         IniciarBiometriaInput input,
         bool permitirRadicadoPendiente,
+        IdentityRequestedBy? requestedBy,
         CancellationToken ct)
     {
         var parte = NormalizeParte(input.Parte);
@@ -168,7 +181,7 @@ public sealed class IniciarKyverumVerifyHandler(
         if (bloqueo is not null)
             return (null, "biometria_activa", IdentityInFlightRelease.Conflicto(bloqueo));
 
-        return await EnviarYCrearValidacionAsync(instance, tenantId, parte!, nombre, tipoDoc, documento, email, ct);
+        return await EnviarYCrearValidacionAsync(instance, tenantId, parte!, nombre, tipoDoc, documento, email, requestedBy, ct);
     }
 
     /// <summary>
@@ -189,6 +202,7 @@ public sealed class IniciarKyverumVerifyHandler(
         string tipoDoc,
         string documento,
         string email,
+        IdentityRequestedBy? requestedBy,
         CancellationToken ct)
     {
         var id = instance.Id;
@@ -251,6 +265,8 @@ public sealed class IniciarKyverumVerifyHandler(
             };
             instance.BiometricValidations.Add(queued);
             repo.Add(queued);
+            // Épica #14777 — quién pidió la validación (también cuando queda encolada para reintento).
+            await IdentidadSolicitadaEvento.RegistrarAsync(repo, tenantId, id, parte, requestedBy, queuedAt, ct);
             try
             {
                 await repo.SaveChangesAsync(ct);
@@ -301,6 +317,8 @@ public sealed class IniciarKyverumVerifyHandler(
 
         instance.BiometricValidations.Add(validation);
         repo.Add(validation);
+        // Épica #14777 — quién pidió la validación, en el mismo guardado.
+        await IdentidadSolicitadaEvento.RegistrarAsync(repo, tenantId, id, parte, requestedBy, now, ct);
 
         await events.PublishAsync(new IdentityValidationRequested
         {

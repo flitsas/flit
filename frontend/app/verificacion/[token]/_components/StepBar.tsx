@@ -1,14 +1,22 @@
-import { Icono } from "@flit/ui/Icono";
-import { STEPS, progressText, statusOf, type StepsState } from "@/lib/captura-manual/steps";
+import { Icono, type NombreIcono } from "@flit/ui/Icono";
+import { STEPS, progressText, statusOf, type StepId, type StepsState } from "@/lib/captura-manual/steps";
 
 /**
- * Barra de 5 pasos de la captura manual (HU #13291), con el aspecto del flujo real de Kyverum:
- * círculos conectados por una línea. Completado = círculo azul con ✓ blanco (y línea azul hacia el
- * siguiente), activo = círculo blanco con borde y anillo azules y número azul, pendiente = gris claro.
- * El progreso se anuncia con aria-live: «Paso N de 5».
+ * Barra de 5 pasos de la captura manual con el aspecto de Kyverum y la marca FLIT (Épica #14777): un ícono del set
+ * FLIT por paso. Activo = ícono dentro de un anillo azul claro y etiqueta en negrita de marca; completado = insignia
+ * circular azul con ✓ sobre el ícono; pendiente = ícono atenuado. El progreso se anuncia con aria-live y cada paso
+ * trae su etiqueta para lector de pantalla: «Paso N de 5: …, completado / actual / pendiente».
  */
-/** Estado de la captura → `data-estado` de `.kit-paso` (Manual UI Kit 2026, avance horizontal). */
-const ESTADO_KIT = { done: "hecho", active: "actual", pending: "pendiente" } as const;
+const ICONO_PASO: Record<StepId, NombreIcono> = {
+  datos: "persona",
+  rostro: "biometria",
+  anverso: "credencial",
+  reverso: "documento",
+  firma: "firma",
+};
+
+const ESTADO = { done: "hecho", active: "actual", pending: "pendiente" } as const;
+const ESTADO_TEXTO = { done: "completado", active: "actual", pending: "pendiente" } as const;
 
 export function StepBar({ state }: { state: StepsState }) {
   return (
@@ -16,39 +24,26 @@ export function StepBar({ state }: { state: StepsState }) {
       <p className="sr-only" role="status" aria-live="polite">
         {progressText(state)}
       </p>
-      <ol className="kit-pasos w-full items-start px-0">
+      <ol className="kyv-pasos">
         {STEPS.map((step, i) => {
           const status = statusOf(state, i);
           return (
             <li
               key={step.id}
-              className="kit-paso flex min-w-0 flex-col items-center gap-1.5"
-              data-estado={ESTADO_KIT[status]}
+              className="kyv-paso"
+              data-estado={ESTADO[status]}
               aria-current={status === "active" ? "step" : undefined}
             >
-              {i < STEPS.length - 1 ? (
-                <span
-                  aria-hidden="true"
-                  data-testid="step-line"
-                  className="hidden"
-                />
-              ) : null}
-              <span
-                className="kit-paso__num relative z-10"
-              >
+              <span className="sr-only">{`Paso ${i + 1} de ${STEPS.length}: ${step.label}, ${ESTADO_TEXTO[status]}`}</span>
+              <span className="kyv-paso__icono" aria-hidden="true">
+                <Icono nombre={ICONO_PASO[step.id]} />
                 {status === "done" ? (
-                  <>
-                    <Icono nombre="check" className="size-4" />
-                    <span className="sr-only">completado, </span>
-                  </>
-                ) : (
-                  <span aria-hidden="true">{i + 1}</span>
-                )}
+                  <span className="kyv-paso__insignia" data-testid="insignia-completado">
+                    <Icono nombre="check" />
+                  </span>
+                ) : null}
               </span>
-              <span
-                className="kit-paso__etiqueta max-w-full truncate text-xs"
-              >
-                <span className="sr-only">{status === "pending" ? `${i + 1}, ` : ""}</span>
+              <span className="kyv-paso__etiqueta" aria-hidden="true">
                 {step.label}
               </span>
             </li>

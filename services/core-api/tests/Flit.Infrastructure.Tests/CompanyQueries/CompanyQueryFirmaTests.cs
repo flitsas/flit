@@ -14,11 +14,19 @@ using Xunit;
 
 namespace Flit.Infrastructure.Tests.CompanyQueries;
 
+/// <summary>Serializa la clase: la prueba de volumen compara tiempos y no debe competir por CPU con otras clases.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class CompanyQueryFirmaSerial
+{
+    public const string Name = "HU14699-firma-volumen";
+}
+
 /// <summary>
 /// Épica #14666 / HU #14699 (A2) — «Firmado por todas las partes» y «Falta firmar» en las consultas del gestor.
 /// La regla es la de <see cref="ITramiteFirmaEvaluator"/> (en memoria, ADR-0092); aquí se prueba que el
 /// repositorio la aplique igual en listado, contador y columna, sin tocar las consultas anteriores.
 /// </summary>
+[Collection(CompanyQueryFirmaSerial.Name)]
 public sealed class CompanyQueryFirmaTests
 {
     private static readonly Guid Empresa = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
@@ -421,6 +429,10 @@ public sealed class CompanyQueryFirmaTests
         {
             var b = new CompanyQueryReportDocumentBuilder(
                 new DelegatingRepo(contador, saved), new FixedSuperAdminSaved(saved));
+            // Sin basura pendiente: una recolección dentro del cronómetro mide al GC, no al exportador.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
             var sw = System.Diagnostics.Stopwatch.StartNew();
             var r = await b.BuildAsync(Empresa, saved.Id, TestContext.Current.CancellationToken);
             sw.Stop();

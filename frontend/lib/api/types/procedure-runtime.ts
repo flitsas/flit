@@ -690,7 +690,9 @@ export interface ProcedureInstanceEvent {
     | 'revocatoria_rechazada'
     | 'documento_cargado_admin'
     | 'identidad_manual_rechazada'
-    | 'observacion_fur_actualizada';
+    | 'observacion_fur_actualizada'
+    | 'identidad_solicitada'
+    | 'identidad_ayuda_solicitada';
   createdAt: string;
   createdByName: string | null;
   // reasignar_gestor_admin
@@ -736,6 +738,18 @@ export interface ProcedureInstanceEvent {
   // delata el mecanismo, así que se ve en el tracking para cualquiera con acceso al módulo. Reutiliza
   // `partyRole` de arriba.
   rejectionReasonLabel?: string | null;
+  // identidad_solicitada (Épica #14777) — quién pidió la validación de identidad de la parte y desde dónde.
+  // Reutiliza `createdByName` y `partyRole`.
+  requestedByRole?: string | null;
+  requestedByCompany?: string | null;
+  // identidad_ayuda_solicitada (Épica #14777) — el cliente pidió ayuda desde la página pública (sin sesión:
+  // `createdByName` es null). Reutiliza `partyRole`.
+  /** Novedad escrita por el cliente. */
+  helpNovedad?: string | null;
+  /** Paso del flujo desde el que pidió ayuda. */
+  helpPaso?: string | null;
+  /** Caso de soporte; null mientras se radica. */
+  helpTicketId?: string | null;
 }
 
 /** Item del body de PATCH /instances/{id}/field-values. */
