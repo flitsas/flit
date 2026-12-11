@@ -567,6 +567,34 @@ internal sealed partial class ProveedorImpuesto(
             confirmada.Vigencias.Add(item);
         }
 
+        foreach (var documento in veredicto.Documentos)
+        {
+            // HU #14959: un campo null no viaja (optional sin presencia), tampoco el archivo.
+            var item = new DocumentoPortalImpuesto
+            {
+                Tipo = documento.Tipo switch
+                {
+                    TipoDocumentoPortalLeido.HistorialPagos => TipoDocumentoPortalImpuesto.HistorialPagos,
+                    TipoDocumentoPortalLeido.EstadoCuenta => TipoDocumentoPortalImpuesto.EstadoCuenta,
+                    _ => TipoDocumentoPortalImpuesto.Notificacion,
+                },
+            };
+            if (documento.Anio is { } anioDocumento)
+                item.Anio = anioDocumento;
+            if (documento.Numero is { } numero)
+                item.Numero = numero;
+            if (documento.Fecha is { } fechaDocumento)
+                item.Fecha = fechaDocumento;
+            if (documento.Descripcion is { } descripcion)
+                item.Descripcion = descripcion;
+            if (documento.ArchivoId is { } archivo)
+                item.ArchivoId = archivo;
+            confirmada.Documentos.Add(item);
+        }
+
+        if (veredicto.ConstanciaConsultaArchivoId is { } constancia)
+            confirmada.ConstanciaConsultaArchivoId = constancia;
+
         CopiarAdvertencias(confirmada, veredicto);
         return confirmada;
     }

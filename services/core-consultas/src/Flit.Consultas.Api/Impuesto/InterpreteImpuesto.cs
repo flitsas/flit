@@ -22,6 +22,12 @@ namespace Flit.Consultas.Api.Impuesto;
 /// 300 caracteres y los demás de hasta 64, vacío = null; un proceso todo null se descarta y se guardan como mucho 20 por vigencia.
 /// Una vigencia sin <c>totalToPay</c> (ausente o null) queda <c>ValorPorConfirmar</c> con valor 0.
 /// </para>
+/// <para>
+/// HU #14959 (§4.4 y §4.6): con veredicto confirmado (con o sin deuda, también parcial) se copian <c>result.documents[]</c> (tipos
+/// <c>payment_history</c>, <c>account_statement</c> y <c>notification</c>; otro tipo se descarta; textos saneados como los procesos
+/// fiscales; <c>date</c> AAAA-MM-DD o null; <c>fileId</c> con la forma segura o null; como mucho 20) y
+/// <c>result.consultationRecordFileId</c> (constancia de consulta, no es paz y salvo). Su ausencia es [] y null.
+/// </para>
 /// </summary>
 internal static class InterpreteImpuesto
 {
@@ -47,6 +53,9 @@ internal static class InterpreteImpuesto
     internal const int MaxDescripcionProceso = 300;
 
     internal const int MaxTextoProceso = 64;
+
+    /// <summary>Tope de documentos del portal por consulta (HU #14959, contrato del webhook §4.6).</summary>
+    internal const int MaxDocumentos = 20;
 
     public static VeredictoImpuesto Interpretar(string json)
     {
@@ -174,8 +183,53 @@ internal static class InterpreteImpuesto
             advertencias)
         {
             PazYSalvoArchivoId = deuda ? null : IdPazYSalvo(result),
+            Documentos = Documentos(result),
+            ConstanciaConsultaArchivoId = IdSeguro(Texto(result, "consultationRecordFileId")),
         };
     }
+
+    /// <summary>
+    /// <c>result.documents[]</c> saneado. Ausente, null o no arreglo (avisos viejos) es vacío; un elemento que no es objeto o de tipo
+    /// desconocido se descarta; como mucho <see cref="MaxDocumentos"/>, en el orden del portal.
+    /// </summary>
+    private static List<DocumentoPortalLeido> Documentos(JsonElement result)
+    {
+        var lista = new List<DocumentoPortalLeido>();
+        if (result.ValueKind != JsonValueKind.Object || !result.TryGetProperty("documents", out var arreglo)
+            || arreglo.ValueKind != JsonValueKind.Array)
+            return lista;
+        foreach (var item in arreglo.EnumerateArray())
+        {
+            if (lista.Count == MaxDocumentos)
+                break;
+            if (item.ValueKind != JsonValueKind.Object)
+                continue;
+            TipoDocumentoPortalLeido? tipo = Texto(item, "type") switch
+            {
+                "payment_history" => TipoDocumentoPortalLeido.HistorialPagos,
+                "account_statement" => TipoDocumentoPortalLeido.EstadoCuenta,
+                "notification" => TipoDocumentoPortalLeido.Notificacion,
+                _ => null,
+            };
+            if (tipo is null)
+                continue;
+            lista.Add(new DocumentoPortalLeido(
+                tipo.Value,
+                Anio(item, "period"),
+                TextoProceso(item, "number", MaxTextoProceso),
+                FechaIso(Texto(item, "date")),
+                TextoProceso(item, "description", MaxDescripcionProceso),
+                IdSeguro(Texto(item, "fileId"))));
+        }
+
+        return lista;
+    }
+
+    /// <summary>Fecha <c>AAAA-MM-DD</c> que existe en el calendario; cualquier otra forma es null.</summary>
+    private static string? FechaIso(string texto) =>
+        DateOnly.TryParseExact(texto.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var fecha)
+            ? fecha.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : null;
 
     /// <summary><c>result.clearance.fileId</c> si pasa la forma de archivo. <c>clearance.number</c> no se copia.</summary>
     private static string? IdPazYSalvo(JsonElement result)

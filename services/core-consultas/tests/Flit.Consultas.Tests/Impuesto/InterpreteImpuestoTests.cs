@@ -338,4 +338,75 @@ public sealed class InterpreteImpuestoTests
             x.ValorPorConfirmar.Should().BeFalse("el fixture trae totalToPay");
         });
     }
+
+    // HU #14959 (contrato del webhook §4.6) — documents[] de Bolívar: se copian saneados (descripción ≤ 300, número ≤ 64, sin
+    // caracteres de control), un tipo desconocido no viaja, un fileId null o con forma insegura viaja sin archivo y una fecha
+    // ilegible queda null. Disponible con o sin deuda.
+    [Fact]
+    public void Documents_de_bolivar_se_leen_saneados_descartan_el_tipo_raro_y_sin_fileId_viajan_sin_archivo()
+    {
+        var json = """
+            {"status":"succeeded","result":{"status":"con_deuda","totals":{"totalToPay":1000},
+             "pendingPeriods":[{"period":2026,"totalToPay":1000}],
+             "documents":[
+               {"type":"payment_history","period":null,"number":null,"date":null,"description":"Historial de pagos","fileId":"archivo-historial-1"},
+               {"type":"receipt_other","period":2026,"number":"X","date":"2026-01-01","description":"Otro","fileId":"archivo-raro"},
+               {"type":"account_statement","period":null,"number":null,"date":"no es fecha","description":" Estado\u0007 de   cuenta ","fileId":null},
+               "no es un objeto",
+               {"type":"notification","period":2026,"number":"GOB-SINTETICO-1","date":"2026-01-26","description":"NOTIFICACION FACTURA 2026","fileId":"../otro"}]}}
+            """;
+
+        var v = InterpreteImpuesto.Interpretar(json);
+
+        (v.Confirmado, v.TieneDeuda).Should().Be((true, true));
+        v.Documentos.Should().Equal(
+            new DocumentoPortalLeido(TipoDocumentoPortalLeido.HistorialPagos, null, null, null, "Historial de pagos", "archivo-historial-1"),
+            new DocumentoPortalLeido(TipoDocumentoPortalLeido.EstadoCuenta, null, null, null, "Estado de cuenta", null),
+            new DocumentoPortalLeido(TipoDocumentoPortalLeido.Notificacion, 2026, "GOB-SINTETICO-1", "2026-01-26", "NOTIFICACION FACTURA 2026", null));
+        v.ConstanciaConsultaArchivoId.Should().BeNull();
+
+        var largo = InterpreteImpuesto.Interpretar(
+            """{"status":"succeeded","result":{"status":"paz_y_salvo","pendingPeriods":[],"documents":[{"type":"payment_history","number":"NUMERO","description":"LARGO","fileId":"a"}]}}"""
+                .Replace("LARGO", new string('D', 400), StringComparison.Ordinal)
+                .Replace("NUMERO", new string('N', 70), StringComparison.Ordinal));
+        var doc = largo.Documentos.Should().ContainSingle("al día también viaja el historial").Subject;
+        (doc.Descripcion, doc.Numero).Should().Be((new string('D', 300), new string('N', 64)));
+    }
+
+    // HU #14959 (§4.4) — consultationRecordFileId de Antioquia al día: se copia como constancia, no como paz y salvo; un id con forma
+    // insegura no se copia.
+    [Fact]
+    public void ConsultationRecordFileId_de_antioquia_es_constancia_y_no_paz_y_salvo()
+    {
+        const string json = """
+            {"status":"succeeded","result":{"status":"paz_y_salvo","totals":{"totalToPay":0},"pendingPeriods":[],
+             "clearance":{"number":null,"fileId":null},"consultationRecordFileId":"constancia-sintetica-1","documents":[],
+             "warnings":[{"code":"clearance_unavailable"}]}}
+            """;
+        var v = InterpreteImpuesto.Interpretar(json);
+        (v.Confirmado, v.TieneDeuda, v.PazYSalvoArchivoId, v.ConstanciaConsultaArchivoId).Should().Be((true, false, (string?)null, "constancia-sintetica-1"));
+        v.Documentos.Should().BeEmpty();
+
+        InterpreteImpuesto.Interpretar(json.Replace("constancia-sintetica-1", "../x", StringComparison.Ordinal))
+            .ConstanciaConsultaArchivoId.Should().BeNull();
+    }
+
+    // HU #14959 — tope de 20 documentos; un aviso viejo (sin documents ni consultationRecordFileId) da [] y null con el resto idéntico;
+    // un error no los trae.
+    [Fact]
+    public void Documents_se_cortan_en_20_y_un_aviso_viejo_da_vacio_con_lo_demas_identico()
+    {
+        var docs = string.Join(",", Enumerable.Range(1, 25).Select(i => $$$"""{"type":"notification","period":2026,"number":"N{{{i}}}","fileId":"f{{{i}}}"}"""));
+        var v = InterpreteImpuesto.Interpretar(
+            $$$"""{"status":"succeeded","result":{"status":"paz_y_salvo","pendingPeriods":[],"documents":[{{{docs}}}]}}""");
+        v.Documentos.Select(d => d.Numero).Should().Equal(Enumerable.Range(1, 20).Select(i => "N" + i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+        var texto = FixturesImpuesto.Texto("resultado-con-deuda.json");
+        var viejo = InterpreteImpuesto.Interpretar(texto);
+        viejo.Documentos.Should().BeEmpty();
+        viejo.ConstanciaConsultaArchivoId.Should().BeNull();
+
+        InterpreteImpuesto.Interpretar("{\"status\":\"failed\",\"error_code\":\"portal_rejected\",\"result\":{\"status\":\"error\",\"documents\":[{\"type\":\"payment_history\",\"fileId\":\"a\"}]}}")
+            .Documentos.Should().BeEmpty("solo el veredicto confirmado los trae");
+    }
 }
