@@ -312,23 +312,22 @@ public sealed class InvitationRepository(IIdentityDb db) : IInvitationRepository
             .Where(r => r.InvitationId == invitationId)
             .ToListAsync(cancellationToken);
 
-        foreach (var row in existing)
+        // El índice uq_invitation_roles_single permite UNA sola fila activa por invitación: primero se
+        // borran (y guardan) las que ya no se quieren; si no, EF puede mandar el INSERT/revive antes del UPDATE.
+        foreach (var row in existing.Where(r => r.DeletedAt is null && !wanted.Contains(r.RoleId)))
         {
-            if (wanted.Contains(row.RoleId))
-            {
-                if (row.DeletedAt is not null)
-                {
-                    row.DeletedAt = null;
-                    row.DeletedBy = null;
-                    row.UpdatedAt = now;
-                    row.UpdatedBy = updatedBy;
-                }
-            }
-            else if (row.DeletedAt is null)
-            {
-                row.DeletedAt = now;
-                row.DeletedBy = updatedBy;
-            }
+            row.DeletedAt = now;
+            row.DeletedBy = updatedBy;
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        foreach (var row in existing.Where(r => r.DeletedAt is not null && wanted.Contains(r.RoleId)))
+        {
+            row.DeletedAt = null;
+            row.DeletedBy = null;
+            row.UpdatedAt = now;
+            row.UpdatedBy = updatedBy;
         }
 
         foreach (var roleId in wanted.Where(w => existing.TrueForAll(e => e.RoleId != w)))
