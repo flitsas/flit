@@ -375,9 +375,35 @@ public sealed record ResultadoImpuestoDetalle(
     [property: JsonPropertyName("tiene_liquidacion_consolidada")]
     bool TieneLiquidacionConsolidada = false,
     [property: JsonPropertyName("tiene_paz_y_salvo")]
-    bool TienePazYSalvo = false) : ResultadoDetalleDto
+    bool TienePazYSalvo = false,
+    IReadOnlyList<DocumentoPortalImpuestoDetalle>? DocumentosPortal = null,
+    [property: JsonPropertyName("tiene_constancia_consulta")]
+    bool TieneConstanciaConsulta = false) : ResultadoDetalleDto
 {
     private static readonly JsonSerializerOptions Json = new();
+
+    /// <summary>
+    /// HU #14959 (1.13.0): documentos del portal en el orden del payload; la posición 1-based es la n de la descarga
+    /// <c>documento-{n}</c>. Siempre arreglo; sin ids de archivo.
+    /// </summary>
+    [JsonPropertyName("documentos_portal")]
+    public IReadOnlyList<DocumentoPortalImpuestoDetalle> DocumentosPortal { get; init; } = DocumentosPortal ?? [];
+
+    /// <summary>
+    /// Documentos válidos de <c>documentos_portal</c> del payload, en su orden: objetos con un tipo del catálogo. El detalle y la
+    /// descarga por <c>documento-{n}</c> enumeran esta misma lista, así la posición coincide.
+    /// </summary>
+    internal static IEnumerable<JsonElement> DocumentosDelPayload(JsonElement payload)
+    {
+        if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("documentos_portal", out var lista)
+            || lista.ValueKind != JsonValueKind.Array)
+            yield break;
+        foreach (var d in lista.EnumerateArray())
+        {
+            if (d.ValueKind == JsonValueKind.Object && LeerTexto(d, "tipo") is "HISTORIAL_PAGOS" or "ESTADO_CUENTA" or "NOTIFICACION")
+                yield return d;
+        }
+    }
 
     /// <summary>
     /// Proyección cerrada del payload. Si falta <c>tiene_deuda</c> y el monto es positivo, se toma como deuda (celdas anteriores
@@ -415,7 +441,9 @@ public sealed record ResultadoImpuestoDetalle(
                 Texto(Fecha(e)),
                 datoParcial,
                 consolidada is not null,
-                pazYSalvo is not null);
+                pazYSalvo is not null,
+                [.. DocumentosDelPayload(e).Select(Documento)],
+                Texto(LeerTexto(e, "constancia_consulta_archivo_id")) is not null);
         }
         catch (JsonException)
         {
@@ -476,7 +504,29 @@ public sealed record ResultadoImpuestoDetalle(
     }
 
     private static VigenciaImpuestoDetalle Vigencia(VigenciaImpuestoLeida v) =>
-        new(v.Anio, v.Valor, v.Pagada, Texto(v.ReferenciaPago), Texto(v.FechaVencimiento), !string.IsNullOrWhiteSpace(v.LiquidacionId));
+        new(v.Anio, v.Valor, v.Pagada, Texto(v.ReferenciaPago), Texto(v.FechaVencimiento), !string.IsNullOrWhiteSpace(v.LiquidacionId),
+            Procesos(v.ProcesosFiscales), v.ValorPorConfirmar);
+
+    /// <summary>HU #14959: procesos del payload con el texto recortado; ausentes (payload anterior) = []; uno sin ningún campo se descarta.</summary>
+    private static List<ProcesoFiscalImpuestoDetalle> Procesos(List<ProcesoFiscalLeido?>? procesos) =>
+        [.. (procesos ?? [])
+            .OfType<ProcesoFiscalLeido>()
+            .Select(p => new ProcesoFiscalImpuestoDetalle(Texto(p.Codigo), Texto(p.Descripcion), Texto(p.Estado), Texto(p.Resolucion)))
+            .Where(p => p is not { Codigo: null, Descripcion: null, Estado: null, Resolucion: null })];
+
+    /// <summary>Un documento del payload sin su id: textos recortados (vacío = null), año en 1900..2100 o null.</summary>
+    private static DocumentoPortalImpuestoDetalle Documento(JsonElement d)
+    {
+        int? anio = d.TryGetProperty("anio", out var a) && a.ValueKind == JsonValueKind.Number && a.TryGetInt32(out var n)
+                    && n is >= 1900 and <= 2100 ? n : null;
+        return new DocumentoPortalImpuestoDetalle(
+            LeerTexto(d, "tipo")!,
+            anio,
+            Texto(LeerTexto(d, "numero")),
+            Texto(LeerTexto(d, "fecha")),
+            Texto(LeerTexto(d, "descripcion")),
+            Texto(LeerTexto(d, "archivo_id")) is not null);
+    }
 
     private static long? NoNegativo(long? valor) => valor is < 0 ? null : valor;
 
@@ -517,7 +567,15 @@ public sealed record ResultadoImpuestoDetalle(
         [property: JsonPropertyName("pagada")] bool Pagada,
         [property: JsonPropertyName("liquidacion_id")] string? LiquidacionId = null,
         [property: JsonPropertyName("referencia_pago")] string? ReferenciaPago = null,
-        [property: JsonPropertyName("fecha_vencimiento")] string? FechaVencimiento = null);
+        [property: JsonPropertyName("fecha_vencimiento")] string? FechaVencimiento = null,
+        [property: JsonPropertyName("procesos_fiscales")] List<ProcesoFiscalLeido?>? ProcesosFiscales = null,
+        [property: JsonPropertyName("valor_por_confirmar")] bool ValorPorConfirmar = false);
+
+    private sealed record ProcesoFiscalLeido(
+        [property: JsonPropertyName("codigo")] string? Codigo = null,
+        [property: JsonPropertyName("descripcion")] string? Descripcion = null,
+        [property: JsonPropertyName("estado")] string? Estado = null,
+        [property: JsonPropertyName("resolucion")] string? Resolucion = null);
 }
 
 /// <summary>Advertencia leída del payload o de la respuesta cifrada, sin texto de pantalla.</summary>
@@ -535,7 +593,11 @@ public sealed record UltimoPagoImpuestoDetalle(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? Fecha);
 
-/// <summary>Una vigencia del impuesto: año, valor en pesos enteros, si está pagada y si hay liquidación descargable.</summary>
+/// <summary>
+/// Una vigencia del impuesto: año, valor en pesos enteros, si está pagada y si hay liquidación descargable. HU #14959:
+/// <c>procesos_fiscales</c> (siempre arreglo; la vigencia tiene proceso si no está vacío) y <c>valor_por_confirmar</c> (el portal no dio
+/// el monto: la pantalla y el PDF dicen «Por confirmar», nunca $ 0).
+/// </summary>
 public sealed record VigenciaImpuestoDetalle(
     [property: JsonPropertyName("anio")] int Anio,
     [property: JsonPropertyName("valor")] long Valor,
@@ -547,4 +609,32 @@ public sealed record VigenciaImpuestoDetalle(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     string? FechaVencimiento = null,
     [property: JsonPropertyName("tiene_liquidacion")]
-    bool TieneLiquidacion = false);
+    bool TieneLiquidacion = false,
+    IReadOnlyList<ProcesoFiscalImpuestoDetalle>? ProcesosFiscales = null,
+    [property: JsonPropertyName("valor_por_confirmar")]
+    bool ValorPorConfirmar = false)
+{
+    /// <summary>Procesos fiscales de la vigencia; nunca null.</summary>
+    [JsonPropertyName("procesos_fiscales")]
+    public IReadOnlyList<ProcesoFiscalImpuestoDetalle> ProcesosFiscales { get; init; } = ProcesosFiscales ?? [];
+}
+
+/// <summary>
+/// Un PDF del portal de la consulta del impuesto (HU #14959, 1.13.0): historial de pagos, estado de cuenta (no es paz y salvo) o
+/// notificación. Los seis campos viajan, null si no vinieron. <c>tiene_archivo</c> dice si se puede descargar con
+/// <c>documento-{n}</c>; el id del archivo no viaja.
+/// </summary>
+public sealed record DocumentoPortalImpuestoDetalle(
+    [property: JsonPropertyName("tipo")] string Tipo,
+    [property: JsonPropertyName("anio")] int? Anio,
+    [property: JsonPropertyName("numero")] string? Numero,
+    [property: JsonPropertyName("fecha")] string? Fecha,
+    [property: JsonPropertyName("descripcion")] string? Descripcion,
+    [property: JsonPropertyName("tiene_archivo")] bool TieneArchivo);
+
+/// <summary>Un proceso fiscal o de cobro coactivo de una vigencia, tal como lo informa el portal (HU #14959). Los cuatro campos viajan, null si no vinieron.</summary>
+public sealed record ProcesoFiscalImpuestoDetalle(
+    [property: JsonPropertyName("codigo")] string? Codigo,
+    [property: JsonPropertyName("descripcion")] string? Descripcion,
+    [property: JsonPropertyName("estado")] string? Estado,
+    [property: JsonPropertyName("resolucion")] string? Resolucion);

@@ -43,6 +43,7 @@ public sealed class ServicioPagos(AlmacenCredenciales almacen, TimeProvider relo
     public const string FechaInvalida = "PAGO_FECHA_INVALIDA";
     public const string NoAnulable = "PAGO_NO_ANULABLE";
     public const int MaximoFilas = 20_000;
+    public const string PagoDuplicado = "PAGO_DUPLICADO";
 
     public static readonly string[] Columnas = ["placa", "vigencia", "fecha", "monto", "referencia"];
     private static readonly string[] FormatosFecha = ["yyyy-MM-dd", "dd/MM/yyyy", "d/M/yyyy"];
@@ -128,6 +129,7 @@ public sealed class ServicioPagos(AlmacenCredenciales almacen, TimeProvider relo
         await using var db = almacen.ContextoDe(empresa);
         var placas = await db.Set<PlacaCompania>().AsNoTracking().Select(p => new { p.Id, p.Placa }).ToDictionaryAsync(p => p.Placa, p => p.Id, ct).ConfigureAwait(false);
         var obligaciones = await db.Set<ObligacionFiscal>().ToListAsync(ct).ConfigureAwait(false);
+        var vistos = await PagosVigentesAsync(db, ct).ConfigureAwait(false);
         var validas = new List<FilaPagoValidaDto>();
         var rechazadas = new List<FilaPagoRechazadaDto>();
         var hoy = Hoy();
@@ -148,7 +150,7 @@ public sealed class ServicioPagos(AlmacenCredenciales almacen, TimeProvider relo
             }
 
             if (!int.TryParse(Celda(1), NumberStyles.None, CultureInfo.InvariantCulture, out var vigencia)
-                || obligaciones.FirstOrDefault(o => o.PlacaCompaniaId == placaId && o.Vigencia == vigencia) is not { })
+                || obligaciones.FirstOrDefault(o => o.PlacaCompaniaId == placaId && o.Vigencia == vigencia) is not { } obligacion)
             {
                 rechazadas.Add(new(fila.Numero, placa, "VIGENCIA_SIN_OBLIGACION"));
                 continue;
@@ -166,7 +168,15 @@ public sealed class ServicioPagos(AlmacenCredenciales almacen, TimeProvider relo
                 continue;
             }
 
-            validas.Add(new(fila.Numero, placa, vigencia, fecha, monto, Recortar(Celda(4))));
+            var referencia = Recortar(Celda(4));
+            if (!vistos.Add(new ClavePago(obligacion.Id, referencia, fecha, monto)))
+            {
+                // C9: el mismo pago (obligación, referencia, fecha, monto) ya está registrado o viene repetido en el archivo.
+                rechazadas.Add(new(fila.Numero, placa, PagoDuplicado));
+                continue;
+            }
+
+            validas.Add(new(fila.Numero, placa, vigencia, fecha, monto, referencia));
         }
 
         var registradas = 0;
@@ -206,6 +216,18 @@ public sealed class ServicioPagos(AlmacenCredenciales almacen, TimeProvider relo
         o.ActualizadoEn = ahora;
         return pago;
     }
+
+    /// <summary>Pagos registrados (manual o importación) que no están anulados, por (obligación, referencia, fecha, monto).</summary>
+    private static async Task<HashSet<ClavePago>> PagosVigentesAsync(ImpuestosDb db, CancellationToken ct)
+    {
+        var pagos = await db.Set<PagoObligacion>().AsNoTracking()
+            .Select(p => new { p.Id, p.ObligacionId, p.Referencia, p.FechaPago, p.Monto, p.Origen, p.AnulaId }).ToListAsync(ct).ConfigureAwait(false);
+        var anulados = pagos.Where(p => p.AnulaId is not null).Select(p => p.AnulaId!.Value).ToHashSet();
+        return [.. pagos.Where(p => FuentesPago.EsRegistrada(p.Origen) && !anulados.Contains(p.Id))
+            .Select(p => new ClavePago(p.ObligacionId, p.Referencia, p.FechaPago, p.Monto))];
+    }
+
+    private readonly record struct ClavePago(Guid Obligacion, string? Referencia, DateOnly Fecha, decimal Monto);
 
     private DateOnly Hoy() => DateOnly.FromDateTime(reloj.GetUtcNow().ToOffset(TimeSpan.FromHours(-5)).DateTime);
 

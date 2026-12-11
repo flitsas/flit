@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Flit.Diagnostico.Api.Modulos.Tablero;
 
 namespace Flit.Diagnostico.Api.Modulos.Saneamiento;
 
@@ -92,11 +93,20 @@ internal sealed record AcuerdoDeudaDto(
     [property: JsonPropertyName("estado")] string? Estado,
     [property: JsonPropertyName("saldo_pendiente")] string? SaldoPendiente);
 
-/// <summary>Una vigencia del impuesto: año, valor en pesos y si figura pagada.</summary>
+/// <summary>
+/// Una vigencia del impuesto: año, valor en pesos y si figura pagada. HU #14959: sus procesos fiscales (siempre arreglo) y si el
+/// valor está por confirmar (el portal no dio el monto; <c>valor</c> queda en 0 solo por compatibilidad).
+/// </summary>
 internal sealed record VigenciaDeudaDto(
     [property: JsonPropertyName("anio")] int Anio,
     [property: JsonPropertyName("valor")] long Valor,
-    [property: JsonPropertyName("pagada")] bool Pagada);
+    [property: JsonPropertyName("pagada")] bool Pagada,
+    IReadOnlyList<ProcesoFiscalImpuestoDetalle>? ProcesosFiscales = null,
+    [property: JsonPropertyName("valor_por_confirmar")] bool ValorPorConfirmar = false)
+{
+    [JsonPropertyName("procesos_fiscales")]
+    public IReadOnlyList<ProcesoFiscalImpuestoDetalle> ProcesosFiscales { get; init; } = ProcesosFiscales ?? [];
+}
 
 /// <summary>
 /// El saneamiento vigente del vehículo en el panel: solo su estado en el JSON; los renglones (sin el contenido de las evidencias)

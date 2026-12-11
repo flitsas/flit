@@ -53,8 +53,10 @@ internal sealed class ImpuestosGrpcService(AlmacenCredenciales almacen, IProtecc
                     Direccion = c.Direccion ?? string.Empty,
                     MunicipioCodigo = c.MunicipioCodigo ?? string.Empty,
                     DepartamentoCodigo = c.DepartamentoDireccion ?? string.Empty,
+                    DepartamentoNombre = DepartamentosDane.NombreMayusculas(c.DepartamentoDireccion) ?? string.Empty,
                     Correo = c.Correo ?? string.Empty,
                     Telefono = c.Telefono ?? string.Empty,
+                    Celular = c.Celular ?? string.Empty,
                 },
         };
     }
@@ -80,7 +82,7 @@ internal sealed class ImpuestosGrpcService(AlmacenCredenciales almacen, IProtecc
             id = Guid.TryParse(request.ContactoId, out var valor) ? valor : throw ARpc(ServicioContactos.NoEncontrado());
         var entrada = new ContactoEntrada(
             request.Nombre, request.AplicaTodos, [.. request.Departamentos], Vacio(request.Direccion), Vacio(request.MunicipioCodigo),
-            Vacio(request.Correo), Vacio(request.Telefono));
+            Vacio(request.Correo), Vacio(request.Telefono), Vacio(request.DepartamentoDireccion), Vacio(request.Celular));
         try
         {
             return new GuardarContactoLiquidacionResponse
@@ -170,6 +172,8 @@ internal sealed class ImpuestosGrpcService(AlmacenCredenciales almacen, IProtecc
             MunicipioCodigo = c.MunicipioCodigo ?? string.Empty,
             Correo = c.Correo ?? string.Empty,
             Telefono = c.Telefono ?? string.Empty,
+            DepartamentoDireccion = c.DepartamentoDireccion ?? string.Empty,
+            Celular = c.Celular ?? string.Empty,
             ActualizadoEn = c.ActualizadoEn.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture),
             ActualizadoPor = c.ActualizadoPor ?? string.Empty,
         };

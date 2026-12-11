@@ -85,7 +85,12 @@ public sealed class GerencialTests
 
         Kpi(json, "DESVIACION").GetProperty("mezcla").GetProperty("porcentajeInferido").GetDecimal().Should().Be(100m);
         json.RootElement.GetProperty("serieMensual").EnumerateArray().Single(m => m.GetProperty("mes").GetString() == "2026-04")
-            .GetProperty("pagadoInferido").GetDecimal().Should().Be(60_000_000m);
+            .GetProperty("pagadoInferidoAcum").GetDecimal().Should().Be(60_000_000m);
+        cascada.GetProperty("liquidadoPleno").GetDecimal().Should().Be(1_600_000m);
+        cascada.GetProperty("descuentoCapturado").GetDecimal().Should().Be(5_000_000m);
+        json.RootElement.GetProperty("totalPlacas").GetInt32().Should().Be(2);
+        json.RootElement.GetProperty("fechaCorte").ValueKind.Should().Be(JsonValueKind.String);
+        json.RootElement.GetProperty("ejecucion").GetProperty("holgura").GetDecimal().Should().Be(20_000_000m);
     }
 
     [Fact]
@@ -139,6 +144,15 @@ public sealed class GerencialTests
         items[0].GetProperty("fuentePago").GetString().Should().Be("PORTAL");
         items[0].GetProperty("aperturaItemId").GetGuid().Should().Be(a.Items[0].Id);
         items[0].GetProperty("empresa").GetProperty("id").GetGuid().Should().Be(a.Empresa);
+        items[0].GetProperty("impuestoPleno").GetDecimal().Should().Be(800_000m);
+        items[0].GetProperty("diferencia").GetDecimal().Should().Be(0m);
+        items[0].GetProperty("tipoDiferencia").ValueKind.Should().Be(JsonValueKind.Null);
+
+        using var todo = await GetAsync(api, Admin(api, a.Empresa), $"/auditoria?anio={Anio}&pageSize=1&page=2", ct);
+        todo.RootElement.GetProperty("total").GetInt32().Should().Be(2, "sin placa ni q es el listado completo");
+        todo.RootElement.GetProperty("items").GetArrayLength().Should().Be(1);
+        using var q = await GetAsync(api, Admin(api, a.Empresa), $"/auditoria?anio={Anio}&q=xyz", ct);
+        q.RootElement.GetProperty("items").EnumerateArray().Single().GetProperty("placa").GetString().Should().Be("XYZ999");
 
         using var excel = await Admin(api, a.Empresa).GetAsync($"{Base}/auditoria/excel?anio={Anio}", ct);
         excel.StatusCode.Should().Be(HttpStatusCode.OK);

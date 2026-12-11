@@ -123,6 +123,17 @@ public sealed class ContratoImpuestoTests
         Campo(vigencia, "avaluo", 5, FieldType.Int64, opcional: true);
         Campo(vigencia, "referencia_pago", 6, FieldType.String, opcional: true);
         Campo(vigencia, "fecha_vencimiento", 7, FieldType.String, opcional: true);
+        Campo(vigencia, "procesos_fiscales", 8, FieldType.Message, repetido: true, tipoMensaje: $"{Paquete}.ProcesoFiscalImpuesto");
+        Campo(vigencia, "valor_por_confirmar", 9, FieldType.Bool);
+        vigencia.Fields.InFieldNumberOrder().Should().HaveCount(9);
+        vigencia.FindFieldByName("valor")!.HasPresence.Should().BeFalse("valor sigue int64 y en 0 sin monto, por compatibilidad");
+
+        var proceso = Mensaje("ProcesoFiscalImpuesto");
+        Campo(proceso, "codigo", 1, FieldType.String, opcional: true);
+        Campo(proceso, "descripcion", 2, FieldType.String, opcional: true);
+        Campo(proceso, "estado", 3, FieldType.String, opcional: true);
+        Campo(proceso, "resolucion", 4, FieldType.String, opcional: true);
+        proceso.Fields.InFieldNumberOrder().Should().HaveCount(4);
 
         var advertencia = Mensaje("AdvertenciaImpuesto");
         Campo(advertencia, "tipo", 1, FieldType.Enum);
