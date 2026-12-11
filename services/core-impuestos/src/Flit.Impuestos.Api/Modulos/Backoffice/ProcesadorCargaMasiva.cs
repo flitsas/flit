@@ -5,6 +5,7 @@ using Flit.Impuestos.Api.Modulos.Liquidaciones;
 using Flit.Impuestos.Api.Modulos.Resultados;
 using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Api.Plataforma;
+using Flit.Impuestos.Domain.Liquidaciones;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Impuestos.Api.Modulos.Backoffice;
@@ -179,8 +180,12 @@ public sealed partial class ProcesadorCargaMasiva(
             var nuevas = tanda.Where(p => !yaGuardadas.Contains(p.Fila)).Select(p => ((int?)p.Fila, p.Placa)).ToList();
             var ahora = reloj.GetUtcNow();
             if (nuevas.Count > 0)
-                await ServicioHistorialPlaca.MaterializarAsync(db, trabajo.TenantId, trabajo.LiquidacionId, nuevas, manual: false, ahora, ct)
-                    .ConfigureAwait(false);
+            {
+                var iniciadoPor = await db.Set<Liquidacion>().AsNoTracking().Where(l => l.Id == trabajo.LiquidacionId)
+                    .Select(l => l.CreadaPorNombre).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                await ServicioHistorialPlaca.MaterializarAsync(
+                    db, trabajo.TenantId, trabajo.LiquidacionId, nuevas, manual: false, ahora, ct, Disparo.Carga, iniciadoPor).ConfigureAwait(false);
+            }
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             var procesadas = await db.Set<LiquidacionItem>().CountAsync(i => i.LiquidacionId == trabajo.LiquidacionId, ct).ConfigureAwait(false);
             var ultima = tanda.Max(p => p.Fila);

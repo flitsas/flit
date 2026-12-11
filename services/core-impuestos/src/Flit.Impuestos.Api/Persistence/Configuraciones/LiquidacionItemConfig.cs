@@ -109,6 +109,9 @@ public sealed class LiquidacionItem : IEntidadDeEmpresa
 
     public DateTimeOffset ActualizadoEn { get; set; }
 
+    /// <summary>Alta del ítem (HU #14959, C.0); null en filas anteriores a M2 que el backfill no pudo fechar.</summary>
+    public DateTimeOffset? CreadoEn { get; set; }
+
     /// <summary>Token de concurrencia (columna de sistema <c>xmin</c>).</summary>
     public uint Version { get; set; }
 }

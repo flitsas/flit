@@ -62,7 +62,7 @@ public sealed class RelanzarConcurrenteTests
         (await conflicto.Content.ReadAsStringAsync(ct)).Should().Contain("NO_RELANZABLE");
         await using var lectura = api.Contexto(empresa);
         (await lectura.Set<LiquidacionItem>().AsNoTracking().SingleAsync(i => i.Id == item, ct)).NumeroIntento.Should().Be(2);
-        (await lectura.Set<LiquidacionItemIntento>().CountAsync(i => i.ItemId == item, ct)).Should().Be(1);
+        (await lectura.Set<LiquidacionItemIntento>().CountAsync(i => i.ItemId == item && !i.Abierto, ct)).Should().Be(1);
         (await EntornoEjecucion.SolicitudesAsync(api, ct)).Should().ContainSingle();
         (await M.LotesAsync(api, empresa, ct)).Should().Be(1);
     }

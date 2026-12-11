@@ -822,6 +822,10 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(12)")
                         .HasColumnName("consulta_status");
 
+                    b.Property<DateTimeOffset?>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
                     b.Property<string>("DepartamentoCodigo")
                         .HasMaxLength(2)
                         .HasColumnType("character varying(2)")
@@ -1053,10 +1057,50 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<bool>("Abierto")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("abierto")
+                        .HasComment("True solo para el intento en curso. Un intento cerrado es inmutable (trigger trg_intentos_cerrados_inmutables).");
+
+                    b.Property<int?>("AttemptApi")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_api");
+
                     b.Property<string>("CampoFaltante")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("campo_faltante");
+
+                    b.Property<string>("CapaFallo")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("capa_fallo");
+
+                    b.Property<string>("ConsultaApiId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("consulta_api_id");
+
+                    b.Property<Guid?>("ConsultaRuntId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("consulta_runt_id");
+
+                    b.Property<DateTimeOffset?>("ConsultadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consultado_en");
+
+                    b.Property<Guid?>("ContactoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contacto_id");
+
+                    b.Property<string>("Disparo")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("CARGA")
+                        .HasColumnName("disparo");
 
                     b.Property<string>("ErrorClase")
                         .HasMaxLength(16)
@@ -1079,6 +1123,18 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("estado");
 
+                    b.Property<DateTimeOffset>("IniciadoEn")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("iniciado_en")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("IniciadoPor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("iniciado_por")
+                        .HasComment("@pii:medium Nombre del usuario interno (en claro por decisión del usuario)");
+
                     b.Property<Guid>("ItemId")
                         .HasColumnType("uuid")
                         .HasColumnName("item_id");
@@ -1086,6 +1142,36 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                     b.Property<int>("Numero")
                         .HasColumnType("integer")
                         .HasColumnName("numero");
+
+                    b.Property<string>("OrigenCorreo")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origen_correo");
+
+                    b.Property<string>("OrigenDireccion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origen_direccion");
+
+                    b.Property<string>("OrigenTelefono")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origen_telefono");
+
+                    b.Property<bool>("Parcial")
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("parcial");
+
+                    b.Property<string>("PazYSalvoArchivoId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("paz_y_salvo_archivo_id");
+
+                    b.Property<byte[]>("PropietarioCifrado")
+                        .HasColumnType("bytea")
+                        .HasColumnName("propietario_cifrado")
+                        .HasComment("@pii:high Documento del propietario con que se liquidó, cifrado (impuestos.pii.v1).");
 
                     b.Property<DateTimeOffset>("RegistradoEn")
                         .HasColumnType("timestamp with time zone")
@@ -1097,9 +1183,28 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("relanzado_por")
                         .HasComment("@pii:medium Nombre del usuario interno (en claro por decisión del usuario)");
 
+                    b.Property<byte[]>("ResultadoCifrado")
+                        .HasColumnType("bytea")
+                        .HasColumnName("resultado_cifrado")
+                        .HasComment("@pii:high Cuerpo completo del resultado del intento, cifrado (impuestos.resultado.v1).");
+
+                    b.Property<string>("ResultadoStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("resultado_status");
+
+                    b.Property<string>("StatusMotivo")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status_motivo");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("TerminadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("terminado_en");
 
                     b.Property<decimal?>("TotalAPagar")
                         .HasPrecision(18, 2)
@@ -1107,16 +1212,51 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnName("total_a_pagar")
                         .HasComment("NULL no es 0 (F2-CF14).");
 
+                    b.Property<DateOnly?>("UltimoPagoFecha")
+                        .HasColumnType("date")
+                        .HasColumnName("ultimo_pago_fecha");
+
+                    b.Property<decimal?>("UltimoPagoMonto")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("ultimo_pago_monto");
+
+                    b.Property<int?>("UltimoPagoVigencia")
+                        .HasColumnType("integer")
+                        .HasColumnName("ultimo_pago_vigencia");
+
+                    b.Property<string>("Warnings")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("warnings")
+                        .HasDefaultValueSql("'[]'")
+                        .HasComment("[{code, field, period}] de result.warnings, sin el message del portal.");
+
                     b.HasKey("Id")
                         .HasName("pk_liquidacion_item_intentos");
+
+                    b.HasIndex("ConsultaRuntId")
+                        .HasDatabaseName("ix_intentos_consulta_runt")
+                        .HasFilter("consulta_runt_id IS NOT NULL");
+
+                    b.HasIndex("ItemId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_intentos_item_abierto")
+                        .HasFilter("abierto");
 
                     b.HasIndex("ItemId", "Numero")
                         .IsUnique()
                         .HasDatabaseName("ux_liquidacion_item_intentos_item_numero");
 
+                    b.HasIndex("TenantId", "IniciadoEn")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_intentos_tenant_iniciado");
+
                     b.ToTable("liquidacion_item_intentos", "impuestos", t =>
                         {
-                            t.HasComment("Intentos cerrados de cada ítem al relanzarlo (R3). Sin PII del propietario ni resultado cifrado.");
+                            t.HasComment("Ejecuciones de cada ítem (C.0): una fila por intento desde que se abre; cerrada, inmutable. PII cifrada.");
+
+                            t.HasCheckConstraint("ck_liquidacion_item_intentos_disparo", "disparo IN ('CARGA', 'EXPRESS', 'REPROCESO', 'LIQUIDAR_AHORA')");
 
                             t.HasCheckConstraint("ck_liquidacion_item_intentos_error_clase", "error_clase IS NULL OR error_clase IN ('CORREGIR_DATOS', 'DEPENDE', 'REINTENTABLE')");
 
@@ -1151,6 +1291,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("impuesto");
+
+                    b.Property<int>("IntentoNumero")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("intento_numero")
+                        .HasComment("Intento del ítem (C.0). Las vigencias de un intento cerrado no se modifican ni se borran (trigger).");
 
                     b.Property<decimal?>("Intereses")
                         .HasPrecision(18, 2)
@@ -1368,6 +1514,11 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("file_id_api");
 
+                    b.Property<int>("IntentoNumero")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("intento_numero");
+
                     b.Property<int>("Intentos")
                         .HasColumnType("integer")
                         .HasDefaultValue(0)
@@ -1420,9 +1571,9 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_recibos");
 
-                    b.HasIndex("ItemId", "FileIdApi")
+                    b.HasIndex("ItemId", "IntentoNumero", "FileIdApi")
                         .IsUnique()
-                        .HasDatabaseName("ux_recibos_item_file");
+                        .HasDatabaseName("ux_recibos_item_intento_file");
 
                     b.ToTable("recibos", "impuestos", t =>
                         {
@@ -1587,6 +1738,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.LiquidacionItemIntento", b =>
                 {
+                    b.HasOne("Flit.Impuestos.Api.Persistence.ConsultaRuntGuardada", null)
+                        .WithMany()
+                        .HasForeignKey("ConsultaRuntId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_liquidacion_item_intentos_consultas_runt");
+
                     b.HasOne("Flit.Impuestos.Api.Persistence.LiquidacionItem", null)
                         .WithMany()
                         .HasForeignKey("ItemId")

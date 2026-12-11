@@ -513,7 +513,7 @@ public sealed partial class ConsumidorLiquidacion(
             return false;
         var anterior = item.NumeroIntento - 1;
         return await db.Set<LiquidacionItemIntento>().AsNoTracking()
-            .AnyAsync(i => i.ItemId == item.Id && i.Numero == anterior && i.Estado == EstadoItem.DatosIncompletos, ct).ConfigureAwait(false);
+            .AnyAsync(i => i.ItemId == item.Id && i.Numero == anterior && !i.Abierto && i.Estado == EstadoItem.DatosIncompletos, ct).ConfigureAwait(false);
     }
 
     private void GuardarDatos(LiquidacionItem fila, DatosItem datos, Guid? consultaRuntId)

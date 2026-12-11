@@ -81,7 +81,8 @@ public sealed partial class CrearLiquidacionMasiva(
                 RegistrarNombreCreador(lote, actorNombre);
                 db.Add(lote);
                 var items = await ServicioHistorialPlaca.MaterializarAsync(
-                    db, empresa, lote.Id, carga.Placas.Select(p => ((int?)p.Fila, p.Placa)).ToList(), manual: false, ahora, ct).ConfigureAwait(false);
+                    db, empresa, lote.Id, carga.Placas.Select(p => ((int?)p.Fila, p.Placa)).ToList(), manual: false, ahora, ct,
+                    Disparo.Carga, lote.CreadaPorNombre).ConfigureAwait(false);
                 ServicioHistorialPlaca.AplicarContadoresDeAlta(lote, items, ahora);
                 if (lote.CPendientes > 0)
                     await despachador.LiberarAsync(empresa, ct).ConfigureAwait(false);

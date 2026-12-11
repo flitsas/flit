@@ -215,7 +215,9 @@ public static class FlotaEndpoints
             .OrderBy(i => i.ActualizadoEn)
             .Select(i => new { i.Id, i.Placa, i.ResultadoStatus, i.ActualizadoEn, i.DepartamentoCodigo }).ToListAsync(ct).ConfigureAwait(false);
         var ids = items.Select(i => i.Id).ToList();
-        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking().Where(p => ids.Contains(p.ItemId)).ToListAsync(ct).ConfigureAwait(false);
+        var periodos = await db.Set<LiquidacionPeriodo>().AsNoTracking()
+            .Where(p => ids.Contains(p.ItemId) && db.Set<LiquidacionItem>().Any(i => i.Id == p.ItemId && i.NumeroIntento == p.IntentoNumero))
+            .ToListAsync(ct).ConfigureAwait(false);
         var porItem = periodos.GroupBy(p => p.ItemId).ToDictionary(g => g.Key, g => g.ToList());
         var abiertas = new Dictionary<(string Placa, string Periodo), VigenciaLibro>();
         foreach (var item in items)

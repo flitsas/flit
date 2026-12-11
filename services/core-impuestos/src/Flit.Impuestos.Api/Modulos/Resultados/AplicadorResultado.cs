@@ -200,16 +200,19 @@ public sealed partial class AplicadorResultado(
         item.DepartamentoCodigo ??= Recortar(r.DepartamentoCodigo, 2);
         item.DepartamentoNombre ??= Recortar(r.DepartamentoNombre, 80);
 
-        var anteriores = await db.Set<LiquidacionPeriodo>().Where(p => p.ItemId == item.Id).ToListAsync(ct).ConfigureAwait(false);
-        db.RemoveRange(anteriores);
+        // C.0 y B.2.9: solo un éxito (succeeded o partial) reemplaza vigencias, y solo las del intento en curso; un failed no las toca.
         if (exitoso)
         {
+            var anteriores = await db.Set<LiquidacionPeriodo>().Where(p => p.ItemId == item.Id && p.IntentoNumero == item.NumeroIntento)
+                .ToListAsync(ct).ConfigureAwait(false);
+            db.RemoveRange(anteriores);
             foreach (var p in r.Periodos)
             {
                 db.Add(new LiquidacionPeriodo
                 {
                     ItemId = item.Id,
                     TenantId = item.TenantId,
+                    IntentoNumero = item.NumeroIntento,
                     Periodo = Recortar(p.Periodo, 9) ?? string.Empty,
                     Avaluo = p.Avaluo,
                     Impuesto = p.Impuesto,
@@ -230,7 +233,47 @@ public sealed partial class AplicadorResultado(
                 outbox.Enqueue(TipoRecibos, 1, empresa, new { itemId = item.Id });
         }
 
+        RegistrarEnIntento(await IntentoAbiertoAsync(item, ct).ConfigureAwait(false), item, r, ahora);
         return Aplicacion.Aplicado;
+    }
+
+    /// <summary>El intento abierto del ítem; si el ítem es anterior a M2 y no lo tiene, lo abre con la foto actual.</summary>
+    private async Task<LiquidacionItemIntento> IntentoAbiertoAsync(LiquidacionItem item, CancellationToken ct)
+    {
+        var abierto = await db.Set<LiquidacionItemIntento>().SingleOrDefaultAsync(t => t.ItemId == item.Id && t.Abierto, ct).ConfigureAwait(false);
+        if (abierto is not null)
+            return abierto;
+        var tipo = await db.Set<Liquidacion>().AsNoTracking().Where(l => l.Id == item.LiquidacionId).Select(l => l.Tipo)
+            .SingleAsync(ct).ConfigureAwait(false);
+        abierto = LiquidacionItemIntento.Abrir(item, tipo == TipoLiquidacion.Individual ? Disparo.Express : Disparo.Carga,
+            item.CreadoEn ?? item.ActualizadoEn, null);
+        db.Add(abierto);
+        return abierto;
+    }
+
+    /// <summary>El resultado aplicado queda también en el registro de la ejecución (C.0), sin el <c>message</c> de los avisos.</summary>
+    private static void RegistrarEnIntento(LiquidacionItemIntento intento, LiquidacionItem item, ResultadoLeido r, DateTimeOffset ahora)
+    {
+        intento.Estado = item.Estado;
+        intento.ErrorCodigo = item.ErrorCodigo;
+        intento.ErrorClase = item.ErrorClase;
+        intento.ErrorMensaje = item.ErrorMensaje;
+        intento.CapaFallo = item.CapaFallo;
+        intento.ResultadoStatus = Recortar(r.ResultadoStatus, 16);
+        intento.StatusMotivo = Recortar(r.StatusMotivo, 32);
+        intento.Parcial = item.Parcial;
+        intento.Warnings = r.WarningsJson;
+        intento.ConsultaApiId = r.ConsultaId;
+        intento.AttemptApi = r.Attempt;
+        intento.TotalAPagar = item.TotalAPagar;
+        intento.ResultadoCifrado = item.ResultadoCifrado;
+        intento.ConsultadoEn = r.ConsultadoEn;
+        intento.UltimoPagoVigencia = r.UltimoPago?.Vigencia;
+        intento.UltimoPagoFecha = r.UltimoPago?.Fecha;
+        intento.UltimoPagoMonto = r.UltimoPago?.Monto;
+        intento.PazYSalvoArchivoId = Recortar(r.PazYSalvoArchivoId, 64);
+        intento.TerminadoEn = ahora;
+        intento.CopiarDatosDelItem(item);
     }
 
     private static string? Recortar(string? valor, int largo) => valor is null || valor.Length <= largo ? valor : valor[..largo];

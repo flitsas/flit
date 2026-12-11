@@ -49,6 +49,24 @@ public sealed record ResultadoLeido(
     /// <summary>La consulta terminó (<c>succeeded</c>, <c>partial</c> o <c>failed</c>); <c>queued</c> o <c>running</c> no.</summary>
     public bool EsFinal => Status is Exitosa or Parcial or Fallida;
 
+    /// <summary>
+    /// <c>result.warnings</c> y <c>file_errors</c> como <c>[{code, field, period}]</c> (jsonb), sin el <c>message</c> del portal
+    /// (HU #14959, C.0).
+    /// </summary>
+    public string WarningsJson { get; init; } = "[]";
+
+    /// <summary><c>statusReason.code</c> (solo con <c>sin_obligacion</c>).</summary>
+    public string? StatusMotivo { get; init; }
+
+    /// <summary><c>result.consultedAt</c>: la fecha del snapshot.</summary>
+    public DateTimeOffset? ConsultadoEn { get; init; }
+
+    /// <summary><c>lastPayment</c> del portal: vigencia, fecha y monto (cualquiera puede faltar).</summary>
+    public (int? Vigencia, DateOnly? Fecha, decimal? Monto)? UltimoPago { get; init; }
+
+    /// <summary><c>clearance.fileId</c>.</summary>
+    public string? PazYSalvoArchivoId { get; init; }
+
     public override string ToString() =>
         $"ResultadoLeido {{ ConsultaId = {ConsultaId}, Status = {Status}, Attempt = {Attempt}, ErrorCodigo = {ErrorCodigo}, Periodos = {Periodos.Count}, [cuerpo REDACTADO] }}";
 }
@@ -189,6 +207,9 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
             hayArchivo |= Objeto(ra, "clearance") is { } paz && Texto(paz, "fileId") is not null;
         }
 
+        var pago = resultado is { } rl ? Objeto(rl, "lastPayment") : null;
+        var motivo = resultado is { } rm ? Objeto(rm, "statusReason") : null;
+        var clearance = resultado is { } rc ? Objeto(rc, "clearance") : null;
         return new ResultadoLeido(
             id,
             status,
@@ -202,7 +223,44 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
             periodos,
             warnings,
             hayArchivo,
-            consulta.GetRawText());
+            consulta.GetRawText())
+        {
+            WarningsJson = WarningsSinMensaje(resultado, consulta),
+            StatusMotivo = motivo is { } m ? Texto(m, "code") : null,
+            ConsultadoEn = resultado is { } rcons && Texto(rcons, "consultedAt") is { } c
+                && DateTimeOffset.TryParse(c, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var cuando)
+                ? cuando : null,
+            UltimoPago = pago is { } up ? (Entero(up, "period"), Fecha(up, "date"), Monto(up, "amount")) : null,
+            PazYSalvoArchivoId = clearance is { } cl ? Texto(cl, "fileId") : null,
+        };
+    }
+
+    /// <summary><c>[{code, field, period}]</c> de <c>result.warnings</c> y de <c>file_errors</c>; el <c>message</c> del portal no se guarda.</summary>
+    private static string WarningsSinMensaje(JsonElement? resultado, JsonElement consulta)
+    {
+        var avisos = new System.Text.Json.Nodes.JsonArray();
+        void Sumar(JsonElement padre, string nombre)
+        {
+            if (!padre.TryGetProperty(nombre, out var lista) || lista.ValueKind != JsonValueKind.Array)
+                return;
+            foreach (var w in lista.EnumerateArray())
+            {
+                var (codigo, campo, periodo) = w.ValueKind switch
+                {
+                    JsonValueKind.String => (w.GetString(), null, null),
+                    JsonValueKind.Object => (Texto(w, "code") ?? Texto(w, "type") ?? Texto(w, "error_code"), Texto(w, "field"), Entero(w, "period")),
+                    _ => ((string?)null, (string?)null, (int?)null),
+                };
+                if (string.IsNullOrWhiteSpace(codigo))
+                    continue;
+                avisos.Add(new System.Text.Json.Nodes.JsonObject { ["code"] = codigo, ["field"] = campo, ["period"] = periodo });
+            }
+        }
+
+        if (resultado is { } r)
+            Sumar(r, "warnings");
+        Sumar(consulta, "file_errors");
+        return avisos.ToJsonString();
     }
 
     /// <summary>Códigos de una lista de <c>warnings</c> o <c>file_errors</c>: texto, o el <c>code</c> (o <c>type</c>/<c>error_code</c>) de un objeto.</summary>

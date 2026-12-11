@@ -23,10 +23,12 @@ public static class ServicioHistorialPlaca
 
     /// <summary>
     /// Asegura la placa de la compañía y arma los ítems. <paramref name="manual"/> true (express o reproceso de alta) siempre liquida.
+    /// Cada ítem nace con su intento 1 abierto (HU #14959, C.0) con <paramref name="disparo"/> y quien lo disparó: es el único punto
+    /// que crea ítems (carga por tandas, masiva síncrona e individual).
     /// </summary>
     public static async Task<IReadOnlyList<LiquidacionItem>> MaterializarAsync(
         ImpuestosDb db, Guid empresa, Guid liquidacionId, IReadOnlyList<(int? Fila, string Placa)> placas, bool manual,
-        DateTimeOffset ahora, CancellationToken ct)
+        DateTimeOffset ahora, CancellationToken ct, Disparo disparo = Disparo.Carga, string? iniciadoPor = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(placas);
@@ -48,11 +50,16 @@ public static class ServicioHistorialPlaca
                 Estado = omitir ? EstadoItem.Omitida : EstadoItem.Pendiente,
                 ErrorMensaje = omitir ? ReglaMismoDia.MensajeOmitida : null,
                 ActualizadoEn = ahora,
+                CreadoEn = ahora,
             });
         }
 
         foreach (var trozo in items.Chunk(1000))
+        {
             db.AddRange(trozo);
+            db.AddRange(trozo.Select(i => LiquidacionItemIntento.Abrir(i, disparo, ahora, iniciadoPor)));
+        }
+
         return items;
     }
 
