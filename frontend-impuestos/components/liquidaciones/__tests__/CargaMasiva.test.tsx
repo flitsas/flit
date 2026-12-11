@@ -76,21 +76,26 @@ describe("CargaMasiva — análisis y creación", () => {
     expect(iniciar).toBeDisabled();
     expect(iniciar.getAttribute("aria-describedby")).toContain(aviso.closest("[id]")?.id);
     fireEvent.click(iniciar);
-    expect(fetchMock.mock.calls.some(([u]) => /\/masiva(\?|$)/.test(String(u)))).toBe(false);
+    expect(fetchMock.mock.calls.some(([u]) => /\/masiva(\/trabajos)?(\?|$)/.test(String(u)))).toBe(false);
   });
 
-  it("crea el lote con el mismo archivo y navega a su detalle conservando la compañía", async () => {
+  it("A5: encola la carga (202, sin esperar el procesamiento) y navega al detalle del lote con el trabajo", async () => {
     busqueda = new URLSearchParams("empresa=e-9");
     const fetchMock = fetchPorRuta([
       [/analizar/, () => Response.json(ANALISIS)],
-      [/^POST \/api\/v1\/impuestos\/liquidaciones\/masiva\?empresa=e-9$/, () => Response.json(lote({ id: "L-9" }), { status: 201 })],
+      [
+        /^POST \/api\/v1\/impuestos\/liquidaciones\/masiva\/trabajos\?empresa=e-9$/,
+        () => Response.json({ id: "T-1", liquidacionId: "L-9", estado: "PENDIENTE", procesadas: 0, total: 35000 }, { status: 202 }),
+      ],
     ]);
     vi.stubGlobal("fetch", fetchMock);
 
     await subirYAnalizar();
     fireEvent.click(await screen.findByRole("button", { name: "Iniciar liquidación de 8 placas" }));
 
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/liquidaciones/L-9?empresa=e-9"));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/liquidaciones/L-9?empresa=e-9&trabajo=T-1"));
+    // El POST síncrono /liquidaciones/masiva ya no se llama.
+    expect(fetchMock.mock.calls.some(([u, init]) => (init as RequestInit | undefined)?.method === "POST" && /\/masiva(\?|$)/.test(String(u)))).toBe(false);
   });
 
   it("422 LIMITE_SUPERADO al crear: el literal del contrato con el tope del cuerpo", async () => {
