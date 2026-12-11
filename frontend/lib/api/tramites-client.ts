@@ -77,6 +77,7 @@ import type {
   ProcedureAttachment,
   ProcedureConfiguration,
   ProcedureInstanceDetail,
+  FurObservacionesResult,
   ReconcileIdentityResult,
   ActivarIdentidadManualResult,
   RegenerarEnlaceManualResult,
@@ -1278,6 +1279,14 @@ export const tramitesClient = {
   getInstance: (id: string, tenantId?: string) =>
     request<ProcedureInstanceDetail>(`/api/v1/tramites/instances/${id}`, {
       headers: tenantHeader(tenantId),
+    }),
+
+  // HU #14950 — observación del FUR con el trámite en `entregado` (409 estado_invalido, 422 observacion_demasiado_larga).
+  putFurObservaciones: (id: string, observacion: string | null, tenantId?: string) =>
+    request<FurObservacionesResult>(`/api/v1/tramites/instances/${id}/fur-observaciones`, {
+      method: 'PUT',
+      headers: tenantHeader(tenantId),
+      body: JSON.stringify({ observacion }),
     }),
 
   // AC3 — guardar borrador (409 not_draft si ya enviada).

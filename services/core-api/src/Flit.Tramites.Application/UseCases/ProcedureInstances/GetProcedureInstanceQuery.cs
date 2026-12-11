@@ -259,6 +259,9 @@ public sealed class GetProcedureInstanceHandler(
         // Bug #14634 — rechazo de una revisión de identidad (RechazarValidacionManualHandler.EventoTipo): deja
         // rastro del motivo de ESE intento aunque la validación ya se haya repetido o aprobado después.
         "identidad_manual_rechazada",
+        // HU #14949 — observación del FUR guardada con el trámite Entregado (GuardarFurObservacionesHandler.EventoTipo).
+        // Es un evento de control del tracking, NO una línea del historial de estados.
+        "observacion_fur_actualizada",
     };
 
     public async Task<(ProcedureInstanceDetailDto? Result, string? Error)> HandleAsync(
@@ -566,6 +569,20 @@ public sealed class GetProcedureInstanceHandler(
                     CreatedByCompania: createdByCompania,
                     DocumentoTipo: Str(payload, "tipo"),
                     DocumentoFilename: Str(payload, "filename"),
+                    EstadoAlMomento: Str(payload, "estado"),
+                    Observacion: Str(payload, "observacion"));
+            }
+
+            // observacion_fur_actualizada (HU #14949) — payload: { observacion, observacion_anterior, estado,
+            // actualizada_at }. El ejecutor (CreatedBy) es quien guardó la observación.
+            if (e.Tipo == GuardarFurObservacionesHandler.EventoTipo)
+            {
+                static string? Str(JsonElement o, string name) =>
+                    o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                return new ProcedureInstanceEventDto(
+                    e.Tipo, e.CreatedAt, createdByName,
+                    CreatedByEmail: e.CreatedBy is { } autor && emails.TryGetValue(autor, out var aem) ? aem : null,
+                    CreatedByCompania: createdByCompania,
                     EstadoAlMomento: Str(payload, "estado"),
                     Observacion: Str(payload, "observacion"));
             }
