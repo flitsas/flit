@@ -70,6 +70,7 @@ public static class Program
         builder.Services.AddCatalogosImpuestos(builder.Configuration);
         builder.Services.AddConfiguracionImpuestos();
         builder.Services.AddScoped<Modulos.Contactos.ServicioContactos>();
+        builder.Services.AddScoped<Modulos.Libro.ServicioPagos>();
         builder.Services.AddSuscripcionImpuestos(builder.Configuration);
         // M07: aprovisionamiento (D-CRED-DIAG, D-ALTA-REINTENTOS, D-DESACT): consumidor de impuestos.plataforma, rondas y rpc de
         // Identidad con el token de svc-impuestos.

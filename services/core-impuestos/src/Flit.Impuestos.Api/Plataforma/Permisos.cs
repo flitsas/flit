@@ -22,6 +22,15 @@ public static class Permisos
     public const string BackofficeVer = "impuestos.backoffice.ver";
     public const string CredencialesCargar = "impuestos.credenciales.cargar";
 
+    /// <summary>Reportes gerenciales (HU #14959 F1, 11b): solo <c>admin_impuestos</c> y el Super Admin.</summary>
+    public const string GerencialVer = "impuestos.gerencial.ver";
+
+    /// <summary>Editar el presupuesto anual de la compañía (D2).</summary>
+    public const string GerencialPresupuestoEditar = "impuestos.gerencial.presupuesto.editar";
+
+    /// <summary>Registrar, importar y anular pagos de obligaciones (D1, E8).</summary>
+    public const string GerencialPagosRegistrar = "impuestos.gerencial.pagos.registrar";
+
     /// <summary>
     /// Módulos del manifiesto (<c>security.modules</c>) con sus permisos y el nombre que ve el administrador de roles. El código de
     /// módulo es global en la plataforma, por eso lleva el prefijo <c>impuestos_</c>.
@@ -37,6 +46,11 @@ public static class Permisos
         ("impuestos_reportes", "Impuestos · Reportes",
         [
             (ReportesVer, "Ver los reportes de impuestos"), (ReportesExportar, "Exportar los reportes a Excel y PDF"),
+        ]),
+        ("impuestos_gerencial", "Impuestos · Gerencial",
+        [
+            (GerencialVer, "Ver los reportes gerenciales"), (GerencialPresupuestoEditar, "Editar el presupuesto anual de la compañía"),
+            (GerencialPagosRegistrar, "Registrar e importar pagos de impuestos"),
         ]),
         ("impuestos_usuarios", "Impuestos · Usuarios",
         [
@@ -59,7 +73,7 @@ public static class Permisos
     public static IReadOnlyList<(string Codigo, string Nombre, string[] Permisos)> RolesPorDefecto { get; } =
     [
         ("gestor_impuestos", "Gestor de Impuestos", Gestor),
-        ("admin_impuestos", "Administrador de Impuestos", [.. Gestor, LiquidacionesCerrar, UsuariosGestionar, ConfiguracionVer, ConfiguracionEditar]),
+        ("admin_impuestos", "Administrador de Impuestos", [.. Gestor, LiquidacionesCerrar, UsuariosGestionar, ConfiguracionVer, ConfiguracionEditar, GerencialVer, GerencialPresupuestoEditar, GerencialPagosRegistrar]),
     ];
 
     /// <summary>Permisos que solo tiene el Super Admin (columna «Solo SA»); fuera de él exigen además <c>tenant_type=FLIT</c>.</summary>

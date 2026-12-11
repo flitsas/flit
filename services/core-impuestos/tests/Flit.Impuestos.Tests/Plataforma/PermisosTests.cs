@@ -26,6 +26,7 @@ public sealed partial class PermisosTests
             "impuestos.liquidaciones.cerrar",
         ],
         ["impuestos_reportes"] = ["impuestos.reportes.ver", "impuestos.reportes.exportar"],
+        ["impuestos_gerencial"] = ["impuestos.gerencial.ver", "impuestos.gerencial.presupuesto.editar", "impuestos.gerencial.pagos.registrar"],
         ["impuestos_usuarios"] = ["impuestos.usuarios.gestionar"],
         ["impuestos_configuracion"] = ["impuestos.configuracion.ver", "impuestos.configuracion.editar", "impuestos.configuracion.contrato.editar"],
         ["impuestos_backoffice"] = ["impuestos.backoffice.ver", "impuestos.credenciales.cargar"],
@@ -40,6 +41,7 @@ public sealed partial class PermisosTests
     private static readonly string[] Admin =
     [
         .. Gestor, "impuestos.liquidaciones.cerrar", "impuestos.usuarios.gestionar", "impuestos.configuracion.ver", "impuestos.configuracion.editar",
+        "impuestos.gerencial.ver", "impuestos.gerencial.presupuesto.editar", "impuestos.gerencial.pagos.registrar",
     ];
 
     private static readonly string[] SoloSuperAdmin =
@@ -57,7 +59,7 @@ public sealed partial class PermisosTests
             m.Nombre.Should().StartWith("Impuestos · ");
             m.Permisos.Should().AllSatisfy(p => p.Nombre.Should().NotBeNullOrWhiteSpace());
         });
-        Permisos.Todos.Should().HaveCount(13).And.OnlyHaveUniqueItems();
+        Permisos.Todos.Should().HaveCount(16).And.OnlyHaveUniqueItems();
     }
 
     [Fact]
