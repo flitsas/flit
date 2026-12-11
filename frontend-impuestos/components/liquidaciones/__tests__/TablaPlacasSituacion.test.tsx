@@ -87,7 +87,7 @@ describe("indicadores que filtran la grilla", () => {
     const lista = await screen.findByRole("tablist", { name: "Situación de las placas" });
     const deuda = await within(lista).findByRole("tab", { name: "Con impuesto pendiente 174" });
     expect(deuda).toHaveAccessibleDescription(`${formatoMonto(346149333)} por pagar; 121 sin valor confirmado`);
-    expect(within(lista).getByRole("tab", { name: "En cobro coactivo 8" })).toHaveAccessibleDescription("Deuda que el portal no deja liquidar");
+    expect(within(lista).getByRole("tab", { name: "En cobro coactivo 8" })).toHaveAccessibleDescription("Con proceso fiscal o de cobro coactivo abierto");
     expect(within(lista).getByRole("tab", { name: "Al día 2.291" })).toHaveAccessibleDescription("Además, 3 placas sin obligación en el departamento");
     expect(within(lista).getByRole("tab", { name: "Sin información 373" })).toHaveAccessibleDescription("Sin consulta exitosa todavía");
     expect(within(lista).getAllByRole("tab")).toHaveLength(4);

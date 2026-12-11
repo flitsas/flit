@@ -4,7 +4,7 @@
 // dobles de prueba), para no romper si el backend se adelanta a un renombre. Un monto null sigue siendo «Sin dato».
 import { API_PREFIX, apiFetch, apiGetArchivo } from "@/lib/api";
 import { conEmpresa } from "@/lib/empresaSeleccionada";
-import type { Departamento, Recibo } from "@/lib/liquidaciones/tipos";
+import type { Departamento, ProcesoFiscal, Recibo } from "@/lib/liquidaciones/tipos";
 import type {
   Alerta,
   CoberturaContactos,
@@ -192,6 +192,12 @@ function adaptarSenal(v: unknown): Senal {
   };
 }
 
+/** ProcesoFiscal 1.6.0: cada campo texto o null (un vacío o un no-texto es null). */
+function adaptarProcesoFiscal(v: unknown): ProcesoFiscal {
+  const p = obj(v);
+  return { codigo: txt(p.codigo), descripcion: txt(p.descripcion), estado: txt(p.estado), resolucion: txt(p.resolucion) };
+}
+
 function adaptarVigencia(v: unknown): VigenciaEjecucion {
   const g = obj(v);
   return {
@@ -209,6 +215,7 @@ function adaptarVigencia(v: unknown): VigenciaEjecucion {
     noLiquidable: g.noLiquidable === true,
     motivoNoLiquidable: txt(g.motivoNoLiquidable)?.trim() || null,
     senales: lista(g.senales).map(adaptarSenal),
+    procesosFiscales: lista(g.procesosFiscales).map(adaptarProcesoFiscal),
   };
 }
 

@@ -24,6 +24,7 @@ import {
 import { CapaError } from "@/components/liquidaciones/CapaError";
 import { Marca } from "@/components/liquidaciones/ChipEstado";
 import { ListaRecibos } from "@/components/liquidaciones/ListaRecibos";
+import { ProcesosFiscales, hayProcesoFiscal, vacioTotal } from "@/components/liquidaciones/ProcesosFiscales";
 import { Monto } from "@/components/liquidaciones/TablaVigencias";
 import { VisorRunt } from "@/components/liquidaciones/VisorRunt";
 import { ApiError } from "@/lib/api";
@@ -323,8 +324,8 @@ function Senales({ senales }: { senales: readonly Senal[] }): ReactNode {
 }
 
 function TablaVigenciasEjecucion({ ejecucion: e }: { ejecucion: Ejecucion }) {
-  // 1.6.0: «Proceso fiscal» solo si alguna vigencia trae el motivo del portal; una no liquidable sin total, «Por confirmar».
-  const conMotivo = e.vigencias.some((v) => Boolean(v.motivoNoLiquidable?.trim()));
+  // 1.6.0: «Proceso fiscal» si alguna vigencia trae procesos fiscales o el motivo del portal; sin total, «Por confirmar» si no se liquida o tiene procesos.
+  const conMotivo = hayProcesoFiscal(e.vigencias);
   const columnas = conMotivo ? [...COLUMNAS_VIGENCIA, TEXTOS_VIGENCIA.procesoFiscal] : COLUMNAS_VIGENCIA;
   return (
     <div className={CONTENEDOR_TABLA_CLS}>
@@ -360,13 +361,17 @@ function TablaVigenciasEjecucion({ ejecucion: e }: { ejecucion: Ejecucion }) {
                 <Monto valor={v.descuentos} />
               </td>
               <td className={`${CELDA} text-right font-semibold`}>
-                <Monto valor={v.totalAPagar} vacio={v.noLiquidable ? TEXTOS_VIGENCIA.porConfirmar : undefined} />
+                <Monto valor={v.totalAPagar} vacio={vacioTotal(v)} />
               </td>
               <td className={CELDA}>{v.vencimiento ? <time dateTime={v.vencimiento}>{formatoFechaDia(v.vencimiento)}</time> : <Monto valor={null} />}</td>
               <td className={CELDA}>
                 <Senales senales={v.senales ?? []} />
               </td>
-              {conMotivo ? <td className={CELDA}>{v.motivoNoLiquidable?.trim() || TEXTOS_VIGENCIA.ninguno}</td> : null}
+              {conMotivo ? (
+                <td className={CELDA}>
+                  <ProcesosFiscales vigencia={v} />
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>

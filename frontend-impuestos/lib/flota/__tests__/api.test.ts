@@ -478,4 +478,28 @@ describe("contrato 1.6.0 — situación, resumen y proceso fiscal", () => {
     expect(e.vigencias[0]).toMatchObject({ noLiquidable: true, totalAPagar: null, motivoNoLiquidable: "Proceso de cobro coactivo" });
     expect(e.vigencias[1].motivoNoLiquidable).toBeNull();
   });
+
+  it("vigencia de la ejecución: procesosFiscales (1.6.0) con cada campo string|null; ausente → []", () => {
+    const base = { numero: 1, itemId: "I1", liquidacion: { id: "L1", tipo: "INDIVIDUAL" }, disparo: "CARGA", iniciadoEn: "2026-12-10T15:00:00Z", estado: "EXITOSO", recibos: [] };
+    const e = adaptarEjecucion({
+      ...base,
+      vigencias: [
+        {
+          periodo: 2023,
+          procesosFiscales: [
+            { codigo: "PF-1", descripcion: "Cobro coactivo", estado: "Abierto", resolucion: "R-77" },
+            { codigo: 12, descripcion: "", estado: null },
+          ],
+        },
+        { periodo: 2024 },
+        { periodo: 2025, procesosFiscales: null },
+      ],
+    });
+    expect(e.vigencias[0].procesosFiscales).toEqual([
+      { codigo: "PF-1", descripcion: "Cobro coactivo", estado: "Abierto", resolucion: "R-77" },
+      { codigo: null, descripcion: null, estado: null, resolucion: null },
+    ]);
+    expect(e.vigencias[1].procesosFiscales).toEqual([]);
+    expect(e.vigencias[2].procesosFiscales).toEqual([]);
+  });
 });

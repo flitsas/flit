@@ -4,6 +4,7 @@
 import type { StatusBadgeTone } from "@flit/ui/StatusBadge";
 import { MENSAJE_ERROR_RESPALDO, MENSAJES_ERROR, MOTIVOS_SIN_OBLIGACION, RESULTADOS, itemEnCurso } from "@/lib/liquidaciones/estados";
 import { formatoCifra, formatoMonto } from "@/lib/liquidaciones/formato";
+import type { ProcesoFiscal } from "@/lib/liquidaciones/tipos";
 import type { Disparo, OrigenPlaca, ResumenPlacas, Senal, TipoSenal } from "./tipos";
 
 /**
@@ -214,7 +215,7 @@ export const SITUACIONES_SIN_LIQUIDAR: ReadonlySet<string> = new Set(["SIN_COBER
 export const INDICADORES = {
   conDeuda: "Con impuesto pendiente",
   coactivo: "En cobro coactivo",
-  notaCoactivo: "Deuda que el portal no deja liquidar",
+  notaCoactivo: "Con proceso fiscal o de cobro coactivo abierto",
   alDia: "Al día",
   sinInformacion: "Sin información",
   notaSinInformacion: "Sin consulta exitosa todavía",
@@ -242,8 +243,35 @@ export function notaSinObligacion(n: number): string {
   return `Además, ${formatoCifra(n)} ${n === 1 ? "placa" : "placas"} sin obligación en el departamento`;
 }
 
-/** Vigencias: columna del motivo del portal y total de una vigencia no liquidable sin valor. */
-export const TEXTOS_VIGENCIA = { procesoFiscal: "Proceso fiscal", ninguno: "Ninguno", porConfirmar: "Por confirmar" } as const;
+/** Vigencias: columna de procesos fiscales (o el motivo del portal) y total sin valor de una vigencia no liquidable o con procesos. */
+export const TEXTOS_VIGENCIA = {
+  procesoFiscal: "Proceso fiscal",
+  ninguno: "Ninguno",
+  porConfirmar: "Por confirmar",
+  sinDescripcion: "Sin descripción",
+  verMenos: "Ver menos",
+} as const;
+
+/** Procesos fiscales visibles por vigencia antes de «Ver N más» (Valle manda la historia completa). */
+export const PROCESOS_FISCALES_VISIBLES = 3;
+
+/** «Ver N más»: despliega los procesos fiscales ocultos de la vigencia. */
+export function verMasProcesos(n: number): string {
+  return `Ver ${formatoCifra(n)} más`;
+}
+
+/** Línea secundaria de un proceso fiscal: «Estado: X · Resolución: Y · Código: Z» con lo que exista; null si no hay nada. */
+export function detalleProcesoFiscal(p: ProcesoFiscal): string | null {
+  const partes = [
+    ["Estado", p.estado],
+    ["Resolución", p.resolucion],
+    ["Código", p.codigo],
+  ]
+    .map(([etiqueta, valor]) => [etiqueta, valor?.trim()] as const)
+    .filter(([, valor]) => Boolean(valor))
+    .map(([etiqueta, valor]) => `${etiqueta}: ${valor}`);
+  return partes.length > 0 ? partes.join(" · ") : null;
+}
 
 const CONECTORES: ReadonlySet<string> = new Set(["de", "del", "la", "las", "los", "y"]);
 
