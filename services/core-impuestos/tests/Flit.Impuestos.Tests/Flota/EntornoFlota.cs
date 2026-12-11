@@ -1,6 +1,7 @@
 using Flit.Impuestos.Api.Persistence;
 using Flit.Impuestos.Domain.Liquidaciones;
 using Flit.Impuestos.Tests.Api;
+using Flit.Impuestos.Tests.Ejecucion;
 using Flit.Impuestos.Tests.Liquidaciones;
 using Microsoft.EntityFrameworkCore;
 
@@ -21,6 +22,8 @@ namespace Flit.Impuestos.Tests.Flota;
 /// </example>
 internal sealed class EntornoFlota
 {
+    private static readonly SemaphoreSlim Siembra = new(1, 1);
+
     private EntornoFlota(ApiDePrueba api, Guid empresa, Guid lote, IReadOnlyList<LiquidacionItem> items, IReadOnlyList<LiquidacionItemIntento> intentos)
     {
         Api = api;
@@ -46,6 +49,17 @@ internal sealed class EntornoFlota
         ArgumentNullException.ThrowIfNull(api);
         var empresa = Guid.NewGuid();
         var ahora = DateTimeOffset.UtcNow;
+        await Siembra.WaitAsync(ct);
+        try
+        {
+            // Aprovisionamiento listo, credenciales y catálogos (una vez por base): la siembra de catálogos no admite carreras.
+            await EntornoEjecucion.SembrarEmpresaAsync(api, empresa, ct);
+        }
+        finally
+        {
+            Siembra.Release();
+        }
+
         await EntornoMasiva.SembrarConfiguracionAsync(api, empresa, ct, contractual: 5000);
         await using var db = api.Contexto(empresa);
         var lote = NuevoLote(empresa, TipoLiquidacion.Masiva, ahora);

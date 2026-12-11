@@ -193,8 +193,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("CodigoError")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("codigo_error");
+
                     b.Property<byte[]>("Contenido")
-                        .IsRequired()
                         .HasColumnType("bytea")
                         .HasColumnName("contenido");
 
@@ -211,6 +215,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("estado");
+
+                    b.Property<int>("Intentos")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("intentos");
 
                     b.Property<Guid>("LiquidacionId")
                         .HasColumnType("uuid")
@@ -231,13 +241,32 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("procesadas");
 
+                    b.Property<DateTimeOffset?>("ReclamadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reclamada_en");
+
+                    b.Property<string>("ReferenciaArchivo")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("referencia_archivo");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<DateTimeOffset?>("TerminadaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("terminada_en");
+
                     b.Property<int>("Total")
                         .HasColumnType("integer")
                         .HasColumnName("total");
+
+                    b.Property<int>("UltimaFila")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("ultima_fila");
 
                     b.HasKey("Id")
                         .HasName("pk_cargas_masivas");
@@ -996,6 +1025,10 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                     b.HasIndex("LiquidacionId", "Estado")
                         .HasDatabaseName("ix_items_liq");
+
+                    b.HasIndex("LiquidacionId", "Fila")
+                        .IsUnique()
+                        .HasDatabaseName("ux_items_liquidacion_fila");
 
                     b.HasIndex("TenantId", "LiquidacionId")
                         .HasDatabaseName("ix_liquidacion_items_pendientes")

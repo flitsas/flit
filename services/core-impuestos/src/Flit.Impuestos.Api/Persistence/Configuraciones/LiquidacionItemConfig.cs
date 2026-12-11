@@ -131,6 +131,7 @@ internal sealed class LiquidacionItemConfig : IEntityTypeConfiguration<Liquidaci
         });
         builder.HasKey(x => x.Id).HasName("pk_liquidacion_items");
         builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.HasIndex(x => new { x.LiquidacionId, x.Fila }).IsUnique().HasDatabaseName("ux_items_liquidacion_fila");
         builder.HasOne<Liquidacion>().WithMany().HasForeignKey(x => x.LiquidacionId)
             .HasConstraintName("fk_liquidacion_items_liquidaciones").OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LiquidacionItem>().WithMany().HasForeignKey(x => x.RelanzadoDesde)
