@@ -405,13 +405,14 @@ export const listarPagosObligacion = async (obligacionId: string, empresa: strin
 /** POST /gerencial/pagos/{pagoId}/anular, sin cuerpo (E8). 409 PAGO_NO_ANULABLE si es del portal o ya está anulado. */
 export const anularPago = (pagoId: string, empresa: string | null) => apiFetch<unknown>(RUTAS_FLOTA.anularPago(pagoId), { method: "POST", empresa });
 
-/** x-flit-etiquetas del motivo de una fila rechazada en la importación de pagos (contrato 1.4.0). */
+/** x-flit-etiquetas del motivo de una fila rechazada en la importación de pagos (contrato impuestos.v1, enum `motivo` de la fila). */
 export const MOTIVOS_FILA_PAGO: Readonly<Record<string, string>> = {
   PLACA_INEXISTENTE: "La placa no es de tu compañía.",
   VIGENCIA_SIN_OBLIGACION: "La placa no tiene esa vigencia en el libro.",
   FECHA_INVALIDA: "La fecha no es válida.",
   MONTO_INVALIDO: "El monto no es válido.",
   FILA_INCOMPLETA: "Faltan datos en la fila.",
+  PAGO_DUPLICADO: "El pago ya está registrado (misma vigencia, referencia, fecha y monto).",
 };
 
 function adaptarAnalisisPagos(v: unknown): VistaPreviaPagos {
