@@ -90,7 +90,7 @@ export function MotivoRechazoCelda({
         ref={textoRef}
         data-testid={`${testIdPrefix}-motivo-rechazo`}
         title={texto}
-        className="line-clamp-2 block whitespace-normal break-words"
+        className="line-clamp-2 whitespace-normal break-words"
       >
         {texto}
       </span>
