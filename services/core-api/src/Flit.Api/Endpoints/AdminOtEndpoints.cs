@@ -50,6 +50,8 @@ using Flit.Modules.Security.Application.Auth.CancelInvitation;
 using Flit.Modules.Security.Application.Auth.CreateInvitation;
 using Flit.Modules.Security.Application.Auth.ReactivateInvitation;
 using Flit.Modules.Security.Application.Auth.ResendInvitation;
+using Flit.Modules.Security.Application.Auth.UpdateInvitationRoles;
+using Flit.Modules.Security.Application.Auth.BulkInvitation;
 using Flit.Modules.Security.Application.PermissionOverrides;
 using Flit.Modules.Security.Application.UserManagement.DeleteUser;
 using Flit.Modules.Security.Application.UserManagement.SuspendUser;
@@ -647,6 +649,19 @@ public static partial class AdminOtEndpoints
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status429TooManyRequests);
+
+        // HU #14955 — corregir los roles de una invitación pendiente del tenant OT (reemplazo completo; no cambia
+        // token ni estado). Mismo permiso (ot.usuarios.manage) y alcance que reenviar/cancelar.
+        group.MapPut("/invitations/{invitationId:guid}/roles", UpdateInvitationRolesAsync)
+            .WithName("AdminOtUpdateInvitationRoles")
+            .WithSummary("Corrige los roles de una invitación pendiente del tenant OT")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict)
+            .Produces(StatusCodes.Status422UnprocessableEntity);
 
         // HU #10627 — cancelar invitación pendiente del tenant OT resuelto (propio para
         // ot_admin, o el indicado por ?transitOfficeId= para SuperAdmin).
@@ -3474,6 +3489,48 @@ public static partial class AdminOtEndpoints
                 },
                 statusCode: StatusCodes.Status429TooManyRequests);
         }
+    }
+
+    private static async Task<IResult> UpdateInvitationRolesAsync(
+        Guid invitationId,
+        UpdateInvitationRolesRequest request,
+        HttpContext httpContext,
+        FlitDbContext db,
+        UpdateInvitationRolesHandler handler,
+        [FromQuery] Guid? transitOfficeId,
+        CancellationToken cancellationToken)
+    {
+        var (tenantId, scopeError) = await ResolveOtUserScopeAsync(
+            httpContext.User, transitOfficeId, db, cancellationToken).ConfigureAwait(false);
+        if (scopeError is not null)
+        {
+            return scopeError;
+        }
+
+        var updatedBy = ResolveUserId(httpContext.User);
+        if (updatedBy is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!RequestTenantResolver.TryResolveTenantId(httpContext.User, out var callerTenantId))
+        {
+            return Results.Unauthorized();
+        }
+
+        return await InvitationRolesEditSupport.ExecuteAsync(
+            handler,
+            new UpdateInvitationRolesCommand(
+                invitationId,
+                tenantId,
+                (request?.RoleIds ?? []).Distinct().ToList(),
+                updatedBy.Value,
+                new InvitationRoleEditor(
+                    updatedBy.Value,
+                    callerTenantId,
+                    [.. RequestTenantResolver.RoleValues(httpContext.User)],
+                    InvitationChannel.Ot)),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<IResult> CancelInvitationAsync(
