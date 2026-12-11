@@ -13636,7 +13636,7 @@ paths:
                     description: Indica si existe un adjunto de tipo "consolidado_maestro".
                 required: [data, consolidado, consolidado_maestro]
         "401": { description: "No autenticado." }
-        "403": { description: "Sin acceso a este trámite." }
+        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
         "404": { description: "Trámite no encontrado." }
 
   /api/v1/admin/ot/client-procedures/{id}/documents/{attachmentId}/preview-url:
@@ -13690,7 +13690,7 @@ paths:
                       consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                 required: [url, expiresAt]
         "401": { description: "No autenticado." }
-        "403": { description: "Sin acceso a este trámite." }
+        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
         "404": { description: "Adjunto no encontrado." }
         "503": { description: "No se pudo obtener la URL de previsualización del backend de almacenamiento." }
 
@@ -13747,7 +13747,7 @@ paths:
               schema: { $ref: "#/components/schemas/ConsolidadoEntregaResponse" }
         "400": { description: "tipo inválido o force=true (error force_no_permitido_en_get)." }
         "401": { description: "No autenticado." }
-        "403": { description: "Sin acceso a este trámite." }
+        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
         "404": { description: "Trámite no encontrado, o estado final / soloLectura sin consolidado generado." }
         "409": { description: "Migrado V1 sin consolidado, FUR faltante, sin adjuntos, adjunto no disponible o formato no soportado." }
         "503": { description: "No se pudo guardar el consolidado reconstruido en el almacenamiento." }
@@ -13792,7 +13792,14 @@ paths:
                   sha256: { type: string }
                 required: [id, tipo, filename, sha256]
         "401": { description: "No autenticado." }
-        "403": { description: "Sin acceso a este trámite o entidad en modo sólo lectura (QUIPUX_READONLY)." }
+        "403":
+          description: "Trámite de un cliente fuera de tu alcance (`OT_PROCEDURE_OUT_OF_SCOPE`, HU #14966) o entidad en modo sólo lectura (`QUIPUX_READONLY`)."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/OtProcedureOutOfScopeError"
+                  - type: object
         "404": { description: "Trámite no encontrado, o radicado ante Quipux sin consolidado maestro disponible (consolidado_no_generado)." }
         "409": { description: "sin_adjuntos — No hay adjuntos disponibles para consolidar; o adjunto_no_disponible / mimetype_no_soportado." }
 
@@ -17586,6 +17593,17 @@ components:
       bearerFormat: JWT
 
   responses:
+    OtProcedureOutOfScope:
+      description: >-
+        HU #14966 (Épica #14724, ADR-0099): el trámite existe en el organismo del usuario OT pero es de un cliente fuera de su
+        alcance (lista `especificos` sin ese cliente, o `excepto_reservados` con ese cliente reservado). Aplica a TODO endpoint de
+        trámite del OT bajo `/api/v1/admin/ot/**` y `/api/v1/admin/plate-ranges/procedures/**` (detalle, aprobar, rechazar,
+        placa, revocatorias, adjuntos, consolidados, mandato, tracking). El cuerpo no lleva datos del trámite ni del cliente. Un
+        trámite inexistente, borrado o de otro organismo sigue siendo 404 (no se filtra existencia entre organismos).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OtProcedureOutOfScopeError"
     ComparendosAdminError:
       description: >-
         Error de negocio de Comparendos con la misma forma que su REST (`{ code, error }`): por ejemplo `YA_MONITOREADO`,
@@ -17789,6 +17807,17 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
+    OtProcedureOutOfScopeError:
+      type: object
+      description: Cuerpo del 403 «sin alcance» (HU #14966). Sin datos del trámite ni del cliente.
+      properties:
+        error:
+          type: string
+          enum: [OT_PROCEDURE_OUT_OF_SCOPE]
+        message:
+          type: string
+          example: "No tienes alcance sobre este trámite: el cliente no está en tu asignación."
+      required: [error, message]
     SessionPolicy:
       type: object
       required: [idleTimeoutMinutes, warnAfterMinutes]

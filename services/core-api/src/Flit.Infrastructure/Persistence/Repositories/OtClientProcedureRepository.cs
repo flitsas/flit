@@ -1575,6 +1575,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
 
                 if (mapped is null)
                 {
+                    await ThrowIfExistsOutOfClientScopeAsync(transitOfficeId, procedureInstanceId, cancellationToken)
+                        .ConfigureAwait(false);
                     return null;
                 }
 
@@ -2161,7 +2163,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     /// <c>?status=borrador</c> devuelve vacío por construcción y el detalle de un no entregado da 404,
     /// sin lógica adicional en ninguno de los consumidores.</para>
     /// </summary>
-    private IQueryable<ProcedureInstance> BuildAccessibleQuery(Guid transitOfficeId)
+    private IQueryable<ProcedureInstance> BuildAccessibleQuery(Guid transitOfficeId, bool applyClientScope = true)
     {
         var query = _context.ProcedureInstances
             .AsNoTracking()
@@ -2170,12 +2172,41 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                 && TramiteEstado.RecibidosPorOrganismo.Contains(p.Status));
 
         // Alcance por usuario: un trámite de una compañía no asignada es inexistente para quien pregunta (404).
-        if (_clientRestriction is { } restriction)
+        if (applyClientScope && _clientRestriction is { } restriction)
         {
             query = restriction.Apply(query, p => p.TenantId);
         }
 
         return query;
+    }
+
+    /// <summary>
+    /// HU #14966 (A5, ADR-0099) — solo en el camino de error (la consulta con alcance no halló el trámite) y solo si hay
+    /// restricción: una segunda consulta SIN el recorte de clientes (mismo organismo, mismos estados recibidos, mismo id).
+    /// Si el trámite existe y su cliente no está permitido, lanza <see cref="OtProcedureOutOfClientScopeException"/> (403).
+    /// Si no existe, está borrado, no recibido o es de otro organismo, no lanza nada (el llamador responde 404).
+    /// Debe invocarse dentro de la lectura cross-tenant (RLS apagada), igual que la consulta principal.
+    /// </summary>
+    private async Task ThrowIfExistsOutOfClientScopeAsync(
+        Guid transitOfficeId,
+        Guid procedureInstanceId,
+        CancellationToken cancellationToken)
+    {
+        if (_clientRestriction is not { } restriction)
+        {
+            return;
+        }
+
+        var clientTenantId = await BuildAccessibleQuery(transitOfficeId, applyClientScope: false)
+            .Where(p => p.Id == procedureInstanceId)
+            .Select(p => (Guid?)p.TenantId)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (clientTenantId is { } tenant && !restriction.Allows(tenant))
+        {
+            throw new OtProcedureOutOfClientScopeException();
+        }
     }
 
     private async Task<IReadOnlyList<Guid>> ListClientTenantIdsFromReceivedProceduresAsync(

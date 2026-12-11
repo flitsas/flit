@@ -78,7 +78,9 @@ public sealed class OtAlcanceExceptoReservadosConsumidoresIntegrationTests(Postg
         health!.DeliveredTotal.Should().Be(HierarchyScenario.Clients.Count - 1);
         fields!.Single(f => f.Id == OtBandejaQueryFieldCatalog.Empresa).Options!
             .Select(o => o.Value).Should().NotContain(HierarchyScenario.C1.ToString());
-        (await repo.GetByIdAsync(HierarchyScenario.O, HierarchyScenario.DeliveredProcedureOf(HierarchyScenario.C1), Ct)).Should().BeNull();
+        // HU #14966 (A5): el detalle de un cliente reservado por otro ya no es 404 sino 403 OT_PROCEDURE_OUT_OF_SCOPE.
+        var detalle = () => repo.GetByIdAsync(HierarchyScenario.O, HierarchyScenario.DeliveredProcedureOf(HierarchyScenario.C1), Ct);
+        await detalle.Should().ThrowAsync<Flit.Admin.Domain.OtClientProcedures.OtProcedureOutOfClientScopeException>();
     }
 
     [PostgresFact]
