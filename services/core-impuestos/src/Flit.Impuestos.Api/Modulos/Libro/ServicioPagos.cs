@@ -13,9 +13,10 @@ namespace Flit.Impuestos.Api.Modulos.Libro;
 /// <summary>Cuerpo de <c>POST /gerencial/obligaciones/{id}/pagos</c> (<c>PagoEntrada</c>).</summary>
 public sealed record PagoEntradaDto(DateOnly? Fecha, decimal? Monto, string? Referencia);
 
-/// <summary><c>PagoObligacion</c> del contrato.</summary>
+/// <summary><c>PagoObligacion</c> del contrato; <c>Anulado</c> dice si una fila ANULACION posterior apunta a este pago (D21).</summary>
 public sealed record PagoObligacionDto(
-    Guid Id, Guid ObligacionId, DateOnly Fecha, decimal Monto, string? Referencia, string Origen, Guid? AnulaId, string? RegistradoPor, DateTimeOffset RegistradoEn);
+    Guid Id, Guid ObligacionId, DateOnly Fecha, decimal Monto, string? Referencia, string Origen, Guid? AnulaId, bool Anulado, string? RegistradoPor,
+    DateTimeOffset RegistradoEn);
 
 public sealed record FilaPagoValidaDto(int Fila, string Placa, int Vigencia, DateOnly Fecha, decimal Monto, string? Referencia);
 
@@ -59,6 +60,22 @@ public sealed class ServicioPagos(AlmacenCredenciales almacen, TimeProvider relo
         var pago = Aplicar(db, o, fecha, monto, Recortar(entrada.Referencia), origen, actor);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Dto(pago);
+    }
+
+    /// <summary>
+    /// Historial de pagos de una obligación (D21): todas sus filas, incluidas las ANULACION, de la más reciente a la más antigua, con
+    /// <c>Anulado</c> en los pagos que alguna anulación revirtió. Una obligación de otra compañía no existe para el contexto de
+    /// <paramref name="empresa"/>: 404 <c>OBLIGACION_NO_ENCONTRADA</c>.
+    /// </summary>
+    public async Task<IReadOnlyList<PagoObligacionDto>> ListarAsync(Guid empresa, Guid obligacionId, CancellationToken ct)
+    {
+        await using var db = almacen.ContextoDe(empresa);
+        if (!await db.Set<ObligacionFiscal>().AsNoTracking().AnyAsync(x => x.Id == obligacionId, ct).ConfigureAwait(false))
+            throw new ReglaException(ObligacionNoEncontrada, "La vigencia no existe en el libro.", StatusCodes.Status404NotFound);
+        var pagos = await db.Set<PagoObligacion>().AsNoTracking().Where(p => p.ObligacionId == obligacionId)
+            .OrderByDescending(p => p.RegistradoEn).ThenByDescending(p => p.Id).ToListAsync(ct).ConfigureAwait(false);
+        var anulados = pagos.Where(p => p.AnulaId is not null).Select(p => p.AnulaId!.Value).ToHashSet();
+        return [.. pagos.Select(p => Dto(p, anulados.Contains(p.Id)))];
     }
 
     public async Task<PagoObligacionDto> AnularAsync(Guid empresa, Guid pagoId, string? actor, CancellationToken ct)
@@ -215,6 +232,6 @@ public sealed class ServicioPagos(AlmacenCredenciales almacen, TimeProvider relo
 
     private static string? Recortar(string? texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim().Length <= 80 ? texto.Trim() : texto.Trim()[..80];
 
-    internal static PagoObligacionDto Dto(PagoObligacion p) =>
-        new(p.Id, p.ObligacionId, p.FechaPago, p.Monto, p.Referencia, p.Origen, p.AnulaId, p.RegistradoPor, p.RegistradoEn);
+    internal static PagoObligacionDto Dto(PagoObligacion p, bool anulado = false) =>
+        new(p.Id, p.ObligacionId, p.FechaPago, p.Monto, p.Referencia, p.Origen, p.AnulaId, anulado, p.RegistradoPor, p.RegistradoEn);
 }

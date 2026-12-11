@@ -36,6 +36,21 @@ public sealed partial class ContratoOpenApiTests
         ]);
     }
 
+    [Fact]
+    public void El_contrato_publica_el_historial_de_pagos_de_una_obligacion_con_la_marca_de_anulado()
+    {
+        // HU #14959 (D21): GET /gerencial/obligaciones/{id}/pagos devuelve PagoObligacion[] y cada pago dice si está anulado.
+        var lineas = File.ReadAllLines(RutaContrato());
+        var ruta = Array.IndexOf(lineas, "  /api/v1/impuestos/gerencial/obligaciones/{obligacionId}/pagos:");
+        ruta.Should().BeGreaterThan(0);
+        var bloque = lineas.Skip(ruta + 1).TakeWhile(l => !l.StartsWith("  /", StringComparison.Ordinal)).ToList();
+        bloque.Should().Contain("    get:").And.Contain(l => l.Contains("operationId: listarPagosObligacion", StringComparison.Ordinal));
+        var esquema = Array.IndexOf(lineas, "    PagoObligacion:");
+        var propiedades = lineas.Skip(esquema + 1).TakeWhile(l => l.Length == 0 || l.StartsWith("      ", StringComparison.Ordinal)).ToList();
+        propiedades.Should().Contain(l => l.Contains("anulado: { type: boolean }", StringComparison.Ordinal));
+        propiedades.Should().Contain(l => l.Contains("required:", StringComparison.Ordinal) && l.Contains("anulado", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("/api/v1/impuestos/gerencial/vigencias:")]
     [InlineData("/api/v1/impuestos/gerencial/resumen:")]
