@@ -11207,6 +11207,26 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_resent_at");
 
+                    b.Property<string>("LifeCheckReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("life_check_reason");
+
+                    b.Property<string>("LifeCheckStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("life_check_status");
+
+                    b.Property<string>("LifeLeftPhotoPath")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("life_left_photo_path");
+
+                    b.Property<string>("LifeRightPhotoPath")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("life_right_photo_path");
+
                     b.Property<Guid?>("MandateSignerId")
                         .HasColumnType("uuid")
                         .HasColumnName("mandate_signer_id");

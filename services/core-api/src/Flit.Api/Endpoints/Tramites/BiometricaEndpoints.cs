@@ -28,6 +28,7 @@ internal static class BiometricaEndpoints
             BiometricsProviderOptions providerOptions,
             IniciarBiometriaHandler mockHandler,
             IniciarKyverumVerifyHandler kyverumHandler,
+            HttpContext http,
             CancellationToken ct) =>
         {
             if (tenantId is null || tenantId == Guid.Empty)
@@ -35,9 +36,16 @@ internal static class BiometricaEndpoints
             if (body is null)
                 return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta el cuerpo de la solicitud.");
 
+            // Épica #14777 — usuario (y rol del JWT) que pide la validación: queda en el tracking del trámite.
+            var raw = http.User.FindFirst("sub")?.Value
+                ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            var requestedBy = Guid.TryParse(raw, out var requesterId) && requesterId != Guid.Empty
+                ? new IdentityRequestedBy(requesterId, http.User.FindFirst("role")?.Value)
+                : null;
+
             if (providerOptions.IsKyverum)
             {
-                var (kResult, kError, kConflict) = await kyverumHandler.HandleAsync(id, tenantId.Value, body, ct);
+                var (kResult, kError, kConflict) = await kyverumHandler.HandleAsync(id, tenantId.Value, body, requestedBy, ct);
                 return kError switch
                 {
                     "datos_incompletos" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "Completa nombre, tipo de documento, documento y email."),
@@ -58,7 +66,7 @@ internal static class BiometricaEndpoints
                 };
             }
 
-            var (result, error, conflict) = await mockHandler.HandleAsync(id, tenantId.Value, body, ct);
+            var (result, error, conflict) = await mockHandler.HandleAsync(id, tenantId.Value, body, requestedBy, ct);
             return error switch
             {
                 "datos_incompletos" => Results.Problem(statusCode: 400, title: "Bad Request", detail: "Completa nombre, tipo de documento, documento y email."),

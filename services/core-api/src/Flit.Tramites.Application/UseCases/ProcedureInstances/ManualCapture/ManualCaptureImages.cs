@@ -22,8 +22,11 @@ public static class ManualCaptureImages
     public const long MaxImageBytes = 5L * 1024 * 1024;
     public const long MaxSignatureBytes = 2L * 1024 * 1024;
 
-    /// <summary>Suma de los 4 máximos más holgura para los encabezados multipart.</summary>
-    public const long MaxRequestBytes = 3 * MaxImageBytes + MaxSignatureBytes + 1024 * 1024;
+    /// <summary>
+    /// Suma de los máximos (rostro, anverso, reverso y las 2 fotos opcionales de la prueba de vida, Épica #14777, más la firma)
+    /// con holgura para los encabezados multipart.
+    /// </summary>
+    public const long MaxRequestBytes = 5 * MaxImageBytes + MaxSignatureBytes + 1024 * 1024;
 
     /// <summary>Reconoce JPEG (FF D8 FF), PNG (89 50 4E 47 0D 0A 1A 0A) y WebP (RIFF....WEBP) por sus primeros bytes.</summary>
     public static ManualCaptureImageFormat Detect(ReadOnlySpan<byte> bytes)

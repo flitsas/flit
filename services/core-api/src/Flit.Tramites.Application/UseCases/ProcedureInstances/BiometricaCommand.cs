@@ -197,10 +197,22 @@ public sealed class IniciarBiometriaHandler(
 {
     private readonly ISignatureVaultPolicy _vaultPolicy = vaultPolicy ?? NullSignatureVaultPolicy.Instance;
 
+    public Task<(IniciarBiometriaResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleAsync(
+        Guid id,
+        Guid tenantId,
+        IniciarBiometriaInput input,
+        CancellationToken ct = default) =>
+        HandleAsync(id, tenantId, input, requestedBy: null, ct);
+
+    /// <summary>
+    /// Épica #14777 — igual que el anterior, pero deja en el tracking del trámite quién (usuario, rol y compañía) pidió la validación
+    /// (<c>identidad_solicitada</c>).
+    /// </summary>
     public async Task<(IniciarBiometriaResult? Result, string? Error, IdentitySendDecision? Conflict)> HandleAsync(
         Guid id,
         Guid tenantId,
         IniciarBiometriaInput input,
+        IdentityRequestedBy? requestedBy,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(input.Nombre)
@@ -286,6 +298,8 @@ public sealed class IniciarBiometriaHandler(
         // PK store-generated con Id ya seteado: marcar Added explícito para forzar INSERT
         // (mismo bug/convención que UploadAttachmentHandler).
         repo.Add(validation);
+        // Épica #14777 — quién pidió la validación, en el mismo guardado.
+        await IdentidadSolicitadaEvento.RegistrarAsync(repo, tenantId, id, parte, requestedBy, now, ct);
         try
         {
             await repo.SaveChangesAsync(ct);
