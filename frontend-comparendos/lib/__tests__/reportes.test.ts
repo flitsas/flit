@@ -74,6 +74,7 @@ describe("lente de dinero (rediseño S2)", () => {
       proximosAVencer: "/bandeja?rapido=ProximosAVencer",
       caducidadInmediata: "/bandeja?juridico=CaducidadInmediata",
       sinContraventor: "/bandeja?rapido=SinContraventor",
+      cobroCoactivo: "/bandeja?cobroCoactivo=true",
       rechazadosOt: "/bandeja?rapido=RechazadosOt",
       sinGestion: "/bandeja?sinGestion=true",
       vencidos: "/bandeja?estadoLegal=Vencido",
@@ -84,5 +85,27 @@ describe("lente de dinero (rediseño S2)", () => {
   it("escribe el periodo visible de lo pagado", () => {
     expect(textoPeriodo("2026-11-01", "2026-11-19")).toBe("1 al 19 de noviembre de 2026");
     expect(textoPeriodo("2026-10-15", "2026-11-19")).toBe("15 de octubre de 2026 al 19 de noviembre de 2026");
+  });
+});
+
+describe("Inicio del gerente (Epic #14971, HU #14978)", () => {
+  // Uso de ejemplo: queryCalendario("2026-12", "2026-12-11", "caducidad") → lo que caduca del 11 al 31 de diciembre.
+  it("el calendario abre la bandeja desde hoy en el mes en curso y con el mes completo en los demás", async () => {
+    const { queryCalendario, finDeMes } = await import("@/lib/reportes");
+    expect(queryCalendario("2026-12", "2026-12-11", "caducidad")).toEqual({ caducidadDesde: "2026-12-11", caducidadHasta: "2026-12-31", pagado: "false" });
+    expect(queryCalendario("2027-02", "2026-12-11", "prescripcion")).toEqual({ prescripcionDesde: "2027-02-01", prescripcionHasta: "2027-02-28", pagado: "false" });
+    expect(finDeMes("2028-02")).toBe("2028-02-29");
+  });
+
+  it("dice la hora de la última actualización en hora de Colombia, el día si no es de hoy y avisa si es vieja", async () => {
+    const { textoActualizacion } = await import("@/lib/reportes");
+    const ahora = new Date("2026-12-11T20:00:00Z"); // 3:00 p. m. en Colombia
+    expect(textoActualizacion("2026-12-11T14:42:00Z", ahora)).toEqual({ texto: "Actualizado a las 9:42 a. m.", nota: null, viejo: false });
+    expect(textoActualizacion("2026-12-09T14:42:00Z", ahora)).toEqual({ texto: "Actualizado el 9 de diciembre", nota: null, viejo: false });
+    expect(textoActualizacion("2026-11-28T14:42:00Z", ahora)).toEqual({ texto: "Datos al 28 de noviembre", nota: "Hace 13 días que no se actualizan.", viejo: true });
+    // A las 11 p. m. del 10 en Colombia ya es 11 en UTC: sigue siendo «el 10», no «hoy».
+    expect(textoActualizacion("2026-12-11T04:00:00Z", ahora)?.texto).toBe("Actualizado el 10 de diciembre");
+    expect(textoActualizacion(null, ahora)).toBeNull();
+    expect(textoActualizacion("no es fecha", ahora)).toBeNull();
   });
 });

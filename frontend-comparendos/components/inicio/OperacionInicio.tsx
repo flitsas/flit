@@ -7,17 +7,21 @@ import { METRICAS_GRID_CLS, TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { BarrasSimples } from "@/components/inicio/BarrasSimples";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { formatoPesos } from "@/lib/format/date";
-import { etiquetaMes, formatoTasa, hrefBandeja, hrefTramo, PASOS_GESTION, pesosCorto, type Cifra, type Operacion } from "@/lib/reportes";
+import { etiquetaMes, formatoTasa, hrefBandeja, hrefTramo, PASOS_GESTION, pesosCorto, queryCalendario, type Cifra, type Operacion } from "@/lib/reportes";
 
 const n = (x: number) => x.toLocaleString("es-CO");
 const comparendos = (x: number) => `${n(x)} ${x === 1 ? "comparendo" : "comparendos"}`;
 /** «· $ 3,8 M» solo si el usuario ve pesos. */
 const conPesos = (v: number | null) => (v === null ? "" : ` · ${pesosCorto(v)}`);
 
-function Evitable({ etiqueta, cifra, pie }: { etiqueta: string; cifra: Cifra; pie: string }) {
+function Evitable({ etiqueta, cifra, pie, href }: { etiqueta: string; cifra: Cifra; pie: string; href?: string }) {
+  const enlaza = !!href && cifra.cantidad > 0;
   return (
     <TarjetaMetrica
       etiqueta={etiqueta}
+      href={enlaza ? href : undefined}
+      enlace={Link}
+      aria-label={enlaza ? `${etiqueta}: ${comparendos(cifra.cantidad)}${cifra.valor === null ? "" : ` por un valor de ${formatoPesos(cifra.valor)}`}. Ver en la bandeja` : undefined}
       cifra={n(cifra.cantidad)}
       colorCifra={cifra.cantidad === 0 ? "var(--di-text-tertiary)" : "var(--badge-warning-fg)"}
       title={cifra.valor === null ? undefined : `Valor de esos comparendos: ${formatoPesos(cifra.valor)}`}
@@ -40,18 +44,23 @@ const conCorte = (query: Record<string, string>, corte: CorteBandeja): Record<st
 };
 
 /** Un tramo de antigüedad cortado además por el periodo de Gestión (la intersección de los dos rangos de imposición). */
-function hrefTramoConCorte(t: { desde: string | null; hasta: string | null }, empresa: string | null, corte: CorteBandeja): string | null {
+function hrefTramoConCorte(
+  t: { desde: string | null; hasta: string | null },
+  empresa: string | null,
+  corte: CorteBandeja,
+  origen?: "inicio" | "reportes",
+): string | null {
   if (!t.desde && !t.hasta) return null;
   const mayor = (a: string | null | undefined, b: string | null | undefined) => (!a ? (b ?? null) : !b ? a : a > b ? a : b);
   const menor = (a: string | null | undefined, b: string | null | undefined) => (!a ? (b ?? null) : !b ? a : a < b ? a : b);
   const desde = mayor(t.desde, corte.imposicionDesde);
   const hasta = menor(t.hasta, corte.imposicionHasta);
-  if (!corte.imposicionDesde && !corte.imposicionHasta && !corte.nits) return hrefTramo(t, empresa);
+  if (!corte.imposicionDesde && !corte.imposicionHasta && !corte.nits) return hrefTramo(t, empresa, origen);
   const q: Record<string, string> = { pagado: "false" };
   if (desde) q.imposicionDesde = desde;
   if (hasta) q.imposicionHasta = hasta;
   if (corte.nits) q.nits = corte.nits;
-  return hrefBandeja(q, { empresa });
+  return hrefBandeja(q, { empresa, origen });
 }
 
 export interface OperacionInicioProps {
@@ -71,6 +80,10 @@ export interface OperacionInicioProps {
    * es la canónica de la pestaña DP y del Resumen, y dos porcentajes con el mismo nombre confunden (REX).
    */
   sinTasa?: boolean;
+  /** Epic #14971: de dónde salen los enlaces a la bandeja, para que ella lo diga («inicio» o «reportes»). */
+  origen?: "inicio" | "reportes";
+  /** «Ver todo en Reportes» de los bloques que vuelven al Inicio (la pestaña Vehículos). */
+  hrefVehiculos?: string;
 }
 
 /**
@@ -78,12 +91,12 @@ export interface OperacionInicioProps {
  * gestión, vehículos que más repiten, lo que se pudo evitar, calendario legal, antigüedad y DP por organismo. Sin el módulo
  * no hay pesos. Cada cifra que tiene filtro en la bandeja lleva a ella.
  */
-export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, corte = {}, sinTasa = false }: OperacionInicioProps) {
+export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, corte = {}, sinTasa = false, origen, hrefVehiculos }: OperacionInicioProps) {
   const router = useRouter();
   const v = o.vehiculos;
   const pendientes = o.resumen.pendientes;
   const evitables = o.evitables.soat.cantidad + o.evitables.tecnicoMecanica.cantidad;
-  const bandeja = (query: Record<string, string>) => hrefBandeja(conCorte(query, corte), { empresa });
+  const bandeja = (query: Record<string, string>) => hrefBandeja(conCorte(query, corte), { empresa, origen });
   const verEnReportes = hrefReportes ? (
     <Link
       href={hrefReportes}
@@ -102,13 +115,39 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
     >
       <BarrasSimples
         color="var(--kit-amarillo)"
-        filas={o.calendario.map((m) => ({
-          clave: m.periodo,
-          etiqueta: <span className="capitalize">{etiquetaMes(m.periodo)}</span>,
-          valor: m.caducan + m.prescriben,
-          cifra: n(m.caducan + m.prescriben),
-          detalle: `${n(m.caducan)} caducan · ${n(m.prescriben)} prescriben`,
-        }))}
+        vacio="Ningún comparendo caduca ni prescribe en los próximos seis meses."
+        filas={o.calendario.map((m) => {
+          const total = m.caducan + m.prescriben;
+          // Epic #14971: cada parte abre la bandeja con su rango (un enlace no puede pedir «caduca o prescribe»). El corte
+          // de Gestión (imposición y NIT) va también en el enlace, igual que lo aplica la API a los pendientes.
+          const parte = (cantidad: number, tipo: "caducidad" | "prescripcion", texto: string) =>
+            cantidad > 0 ? (
+              <Link
+                href={bandeja(queryCalendario(m.periodo, o.hoy, tipo))}
+                aria-label={`${n(cantidad)} ${texto} en ${etiquetaMes(m.periodo)}. Ver en la bandeja`}
+                className="inline-flex items-center font-semibold text-[color:var(--kit-azul-texto)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-azul-texto)] max-sm:min-h-11"
+              >
+                {n(cantidad)} {texto}
+              </Link>
+            ) : (
+              <span>
+                {n(cantidad)} {texto}
+              </span>
+            );
+          return {
+            clave: m.periodo,
+            etiqueta: <span className="capitalize">{etiquetaMes(m.periodo)}</span>,
+            valor: total,
+            cifra: `${n(total)}${conPesos(m.valor ?? null)}`,
+            detalle: (
+              <span className="inline-flex flex-wrap items-center gap-x-1">
+                {parte(m.caducan, "caducidad", "caducan")}
+                <span aria-hidden="true">·</span>
+                {parte(m.prescriben, "prescripcion", "prescriben")}
+              </span>
+            ),
+          };
+        })}
       />
     </PanelInicio>
   );
@@ -139,28 +178,60 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
       {recorte ? (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
           {calendarioLegal}
-          <PanelInicio
-            titulo="El resto, en Reportes"
-            subtitulo="Lo que antes estaba aquí abajo tiene ahora su propia pestaña, con periodo y NIT."
-            icono="reportes"
-            data-testid="ahora-en-reportes"
-          >
-            <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-sm text-[color:var(--di-text-secondary)]">
-              <li>Vehículos que más repiten</li>
-              <li>Infracciones más frecuentes y lo que se pudo evitar</li>
-              <li>Antigüedad de lo pendiente</li>
-              <li>Derechos de petición por organismo</li>
-            </ul>
-            {hrefReportes && (
-              <Link
-                href={hrefReportes}
-                data-testid="ver-en-reportes-gestion"
-                className="mt-4 inline-flex min-h-11 items-center self-start rounded-[9px] border border-[color:var(--di-border)] px-4 text-sm font-semibold text-[color:var(--kit-azul-texto)] no-underline hover:bg-[var(--kit-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-azul-texto)]"
-              >
-                Ver en Reportes › Gestión
-              </Link>
-            )}
-          </PanelInicio>
+          {/* Epic #14971: vuelven las placas y lo evitable (los datos ya llegan aquí); el resto sigue en Reportes. */}
+          <div className="flex min-w-0 flex-col gap-6">
+            <PanelInicio
+              titulo="Placas que más deben"
+              subtitulo={
+                (o.placasPorValor ?? []).length === 0
+                  ? "Ningún vehículo con comparendos pendientes."
+                  : `${n(v.conTresOMas)} ${v.conTresOMas === 1 ? "vehículo tiene" : "vehículos tienen"} tres o más pendientes.`
+              }
+              icono="carro"
+              data-testid="placas-valor"
+            >
+              <BarrasSimples
+                vacio="Sin placas con deuda pendiente."
+                filas={(o.placasPorValor ?? []).slice(0, 5).map((x) => ({
+                  clave: x.placa,
+                  etiqueta: <span className="font-semibold tracking-wide">{x.placa}</span>,
+                  // Ordenadas por valor: la barra mide pesos (o la cantidad si no los ve).
+                  valor: x.valor ?? x.cantidad,
+                  cifra: x.valor === null ? comparendos(x.cantidad) : pesosCorto(x.valor),
+                  detalle: `${comparendos(x.cantidad)} · ${x.organismos === 0 ? "organismo sin identificar" : `${n(x.organismos)} ${x.organismos === 1 ? "organismo" : "organismos"}`}`,
+                  href: bandeja({ placas: x.placa, pagado: "false" }),
+                  ariaLabel: `${x.placa}: ${comparendos(x.cantidad)}${x.valor === null ? "" : ` por ${formatoPesos(x.valor)}`}. Ver en la bandeja`,
+                }))}
+              />
+            </PanelInicio>
+            <PanelInicio
+              titulo="Lo que se pudo evitar"
+              subtitulo={pendientes === 0 ? "Sin comparendos pendientes." : `${comparendos(evitables)} por SOAT o técnico-mecánica vencidos.`}
+              icono="escudo"
+              accion={
+                hrefVehiculos ? (
+                  <Link
+                    href={hrefVehiculos}
+                    data-testid="ver-todo-en-reportes"
+                    className="inline-flex min-h-11 items-center text-sm font-semibold text-[color:var(--kit-azul-texto)] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kit-azul-texto)]"
+                  >
+                    Ver todo en Reportes
+                  </Link>
+                ) : undefined
+              }
+              data-testid="evitables"
+            >
+              <div className={METRICAS_GRID_CLS}>
+                <Evitable etiqueta="SOAT vencido (D02)" cifra={o.evitables.soat} pie="Seguro obligatorio" href={bandeja({ codigoInfraccion: "D02", pagado: "false" })} />
+                <Evitable
+                  etiqueta="Técnico-mecánica (C35)"
+                  cifra={o.evitables.tecnicoMecanica}
+                  pie="Revisión vencida"
+                  href={bandeja({ codigoInfraccion: "C35", pagado: "false" })}
+                />
+              </div>
+            </PanelInicio>
+          </div>
         </div>
       ) : (
         <>
@@ -201,8 +272,13 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
         >
           <div className="flex flex-col gap-5">
             <div className={METRICAS_GRID_CLS}>
-              <Evitable etiqueta="SOAT vencido (D02)" cifra={o.evitables.soat} pie="Seguro obligatorio" />
-              <Evitable etiqueta="Técnico-mecánica (C35)" cifra={o.evitables.tecnicoMecanica} pie="Revisión vencida" />
+              <Evitable etiqueta="SOAT vencido (D02)" cifra={o.evitables.soat} pie="Seguro obligatorio" href={bandeja({ codigoInfraccion: "D02", pagado: "false" })} />
+              <Evitable
+                etiqueta="Técnico-mecánica (C35)"
+                cifra={o.evitables.tecnicoMecanica}
+                pie="Revisión vencida"
+                href={bandeja({ codigoInfraccion: "C35", pagado: "false" })}
+              />
             </div>
             <div>
               <h3 className="mb-2 text-sm font-semibold text-[color:var(--di-text-primary)]">Infracciones más frecuentes</h3>
@@ -234,7 +310,7 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
             color="var(--kit-gris)"
             filas={o.antiguedad.map((t) => {
               // «Sin fecha de imposición» no tiene filtro en la bandeja: ni enlace ni «Ver en la bandeja».
-              const href = t.cantidad > 0 ? (hrefTramoConCorte(t, empresa, corte) ?? undefined) : undefined;
+              const href = t.cantidad > 0 ? (hrefTramoConCorte(t, empresa, corte, origen) ?? undefined) : undefined;
               return {
                 clave: t.tramo,
                 etiqueta: t.tramo,
@@ -269,7 +345,7 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
             // Solo el NIT: la cifra se cortó por fecha de radicación, no de imposición (REX); la bandeja no filtra por radicación.
             // activos=todos: la cifra cuenta también los DP de comparendos inactivos (p. ej. los que desaparecieron de la fuente)
             // y la bandeja, por defecto, solo muestra activos (bug #14725).
-            href: d.organismoId ? hrefBandeja(conCorte({ organismos: d.organismoId, conDp: "true", activos: "todos" }, { nits: corte.nits }), { empresa }) : undefined,
+            href: d.organismoId ? hrefBandeja(conCorte({ organismos: d.organismoId, conDp: "true", activos: "todos" }, { nits: corte.nits }), { empresa, origen }) : undefined,
             // La bandeja muestra activos e inactivos con DP; el corte por fecha de radicación no se puede reproducir allí.
             ariaLabel: `${d.nombre}: ${n(d.favorables)} de ${n(d.enviados)} derechos de petición favorables. Ver sus comparendos con DP en la bandeja`,
           }))}

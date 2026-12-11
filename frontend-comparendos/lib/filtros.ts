@@ -42,6 +42,21 @@ export interface FiltrosBandeja {
   juridico: FiltroJuridico | null;
   /** Los filtros de lista pedidos con «no es». */
   negar: CampoNegable[];
+  // Epic #14971: filtros que llegan desde las cifras de Reportes y del Inicio. No están en el menú: se ven como etiquetas.
+  /** Detectados por cámara (`true`) o no (`false`); el valor vacío en la fuente cuenta como cámara. */
+  fotomulta: TriEstado;
+  /** Códigos de infracción exactos (D02, C35…). */
+  codigoInfraccion: string[];
+  caducidadDesde: string;
+  caducidadHasta: string;
+  prescripcionDesde: string;
+  prescripcionHasta: string;
+  /** Código de la tipología del derecho de petición. */
+  tipologia: string;
+  /** Id de un comparendo: trae los del mismo conductor sin que su documento viaje en la URL. */
+  mismoConductorQue: string;
+  /** Excluye los que tienen DP respondido favorable (la deuda activa de Reportes). */
+  sinDpFavorable: boolean;
 }
 
 export const FILTROS_VACIOS: FiltrosBandeja = {
@@ -71,7 +86,33 @@ export const FILTROS_VACIOS: FiltrosBandeja = {
   rapido: null,
   juridico: null,
   negar: [],
+  fotomulta: "",
+  codigoInfraccion: [],
+  caducidadDesde: "",
+  caducidadHasta: "",
+  prescripcionDesde: "",
+  prescripcionHasta: "",
+  tipologia: "",
+  mismoConductorQue: "",
+  sinDpFavorable: false,
 };
+
+const CAMPOS_REPORTES = [
+  "fotomulta",
+  "codigoInfraccion",
+  "caducidadDesde",
+  "caducidadHasta",
+  "prescripcionDesde",
+  "prescripcionHasta",
+  "tipologia",
+  "mismoConductorQue",
+  "sinDpFavorable",
+] as const;
+
+/** Los filtros que solo llegan desde Reportes o el Inicio; el «Limpiar» del menú no los toca porque no están en él. */
+export function filtrosDeReportes(f: FiltrosBandeja): Pick<FiltrosBandeja, (typeof CAMPOS_REPORTES)[number]> {
+  return Object.fromEntries(CAMPOS_REPORTES.map((c) => [c, f[c]])) as Pick<FiltrosBandeja, (typeof CAMPOS_REPORTES)[number]>;
+}
 
 const NEGABLES: CampoNegable[] = ["nits", "placas", "numeros", "organismos", "estadoProceso", "ultimoAviso", "cambioContraventor", "fuente"];
 
@@ -107,6 +148,15 @@ export function aQuery(f: FiltrosBandeja, extra: Query = {}): Query {
     juridico: f.juridico ?? undefined,
     // «no es» solo de las listas que tienen valores: sin valores no hay nada que negar.
     negar: lista(NEGABLES.filter((c) => f.negar.includes(c) && f[c].length > 0)),
+    fotomulta: f.fotomulta || undefined,
+    codigoInfraccion: lista(f.codigoInfraccion),
+    caducidadDesde: texto(f.caducidadDesde),
+    caducidadHasta: texto(f.caducidadHasta),
+    prescripcionDesde: texto(f.prescripcionDesde),
+    prescripcionHasta: texto(f.prescripcionHasta),
+    tipologia: texto(f.tipologia),
+    mismoConductorQue: texto(f.mismoConductorQue),
+    sinDpFavorable: f.sinDpFavorable ? true : undefined,
     ...extra,
   };
 }
@@ -135,7 +185,8 @@ export function leerLista(texto: string): string[] {
 /** Lo que se ve en cada etiqueta de la tira y en el resumen de cada campo del menú. */
 export type ClaveEtiqueta =
   | "rapido" | "juridico" | "sinGestion" | "estadoLegal" | "activos" | CampoNegable
-  | "imposicion" | "notificacion" | "registro" | "conContraventor" | "pagado" | "conDp" | "resultadoDp" | "cobroCoactivo";
+  | "imposicion" | "notificacion" | "registro" | "conContraventor" | "pagado" | "conDp" | "resultadoDp" | "cobroCoactivo"
+  | "fotomulta" | "codigoInfraccion" | "caducidad" | "prescripcion" | "tipologia" | "mismoConductorQue" | "sinDpFavorable";
 
 export interface EtiquetaFiltro {
   clave: ClaveEtiqueta;
@@ -166,6 +217,13 @@ export const NOMBRE_CAMPO: Record<ClaveEtiqueta, string> = {
   conDp: "Derecho de petición",
   resultadoDp: "Resultado del DP",
   cobroCoactivo: "Cobro coactivo",
+  fotomulta: "Detección",
+  codigoInfraccion: "Código de infracción",
+  caducidad: "Fecha de caducidad",
+  prescripcion: "Fecha de prescripción",
+  tipologia: "Tipología del DP",
+  mismoConductorQue: "Conductor",
+  sinDpFavorable: "Sin DP favorable",
 };
 
 export const TEXTO_RAPIDO: Record<FiltroRapido, string> = {
@@ -191,6 +249,15 @@ export const OPCIONES_LISTA: Record<"estadoProceso" | "ultimoAviso" | "cambioCon
   cambioContraventor: CAMBIO_CONTRAVENTOR,
   fuente: Object.fromEntries(Object.entries(FUENTE).filter(([k]) => k !== "MigracionV1")),
 };
+
+/** «enero de 2027» si el rango es un mes calendario completo (los enlaces del calendario legal); si no, null. */
+function mesCompleto(desde: string, hasta: string): string | null {
+  if (!desde || !hasta || desde.slice(0, 7) !== hasta.slice(0, 7) || !desde.endsWith("-01")) return null;
+  const [a, m] = desde.split("-").map(Number);
+  const ultimo = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  if (Number(hasta.slice(8)) !== ultimo) return null;
+  return new Intl.DateTimeFormat("es-CO", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${desde}T00:00:00Z`));
+}
 
 function rangoTexto(desde: string, hasta: string): string {
   if (desde && hasta) return `${formatoFecha(desde)} a ${formatoFecha(hasta)}`;
@@ -235,6 +302,24 @@ export function etiquetasAplicadas(f: FiltrosBandeja, nombres: Record<string, st
   if (f.conDp) r.push({ clave: "conDp", texto: TEXTO_TRI.conDp[f.conDp === "true" ? "si" : "no"] });
   if (f.resultadoDp) r.push({ clave: "resultadoDp", texto: `Resultado del DP: ${TEXTO_RESULTADO_DP[f.resultadoDp]}` });
   if (f.pagado) r.push({ clave: "pagado", texto: TEXTO_TRI.pagado[f.pagado === "true" ? "si" : "no"] });
+  // Epic #14971: lo que llega desde Reportes. Textos cortos: la etiqueta no parte línea y debe caber en 360 px.
+  if (f.fotomulta) r.push({ clave: "fotomulta", texto: f.fotomulta === "true" ? "Detectados por cámara" : "No detectados por cámara" });
+  if (f.codigoInfraccion.length) {
+    const cuales = f.codigoInfraccion.length > 3 ? `${f.codigoInfraccion.length} códigos` : f.codigoInfraccion.join(", ");
+    r.push({ clave: "codigoInfraccion", texto: `Infracción ${cuales}` });
+  }
+  if (f.caducidadDesde || f.caducidadHasta) {
+    const mes = mesCompleto(f.caducidadDesde, f.caducidadHasta);
+    r.push({ clave: "caducidad", texto: mes ? `Caduca en ${mes}` : `Caduca: ${rangoTexto(f.caducidadDesde, f.caducidadHasta)}` });
+  }
+  if (f.prescripcionDesde || f.prescripcionHasta) {
+    const mes = mesCompleto(f.prescripcionDesde, f.prescripcionHasta);
+    r.push({ clave: "prescripcion", texto: mes ? `Prescribe en ${mes}` : `Prescribe: ${rangoTexto(f.prescripcionDesde, f.prescripcionHasta)}` });
+  }
+  if (f.tipologia) r.push({ clave: "tipologia", texto: `Tipología ${f.tipologia}` });
+  // El documento no se muestra: la etiqueta solo dice que es el mismo conductor.
+  if (f.mismoConductorQue) r.push({ clave: "mismoConductorQue", texto: "Mismo conductor" });
+  if (f.sinDpFavorable) r.push({ clave: "sinDpFavorable", texto: "Sin DP favorable" });
   return r;
 }
 
@@ -258,6 +343,18 @@ export function quitarEtiqueta(f: FiltrosBandeja, clave: ClaveEtiqueta): Filtros
       return { ...f, notificacionDesde: "", notificacionHasta: "" };
     case "registro":
       return { ...f, registroDesde: "", registroHasta: "" };
+    case "caducidad":
+      return { ...f, caducidadDesde: "", caducidadHasta: "" };
+    case "prescripcion":
+      return { ...f, prescripcionDesde: "", prescripcionHasta: "" };
+    case "fotomulta":
+    case "tipologia":
+    case "mismoConductorQue":
+      return { ...f, [clave]: "" };
+    case "codigoInfraccion":
+      return { ...f, codigoInfraccion: [] };
+    case "sinDpFavorable":
+      return { ...f, sinDpFavorable: false };
     case "conContraventor":
     case "pagado":
     case "conDp":
@@ -284,7 +381,14 @@ export interface VistaBandeja {
   tamano: number;
   /** Empresa elegida por el SuperAdmin. */
   empresa: string | null;
+  /**
+   * Epic #14971: de dónde viene el enlace («reportes» o «inicio»). La bandeja dice que viene filtrada desde allí mientras
+   * nadie cambie los filtros; al cambiarlos, el número ya no es el de la cifra y el aviso se va.
+   */
+  origen?: OrigenBandeja | null;
 }
+
+export type OrigenBandeja = "reportes" | "inicio";
 
 export const VISTA_POR_DEFECTO: VistaBandeja = { orden: "", descendente: false, pagina: 1, tamano: 50, empresa: null };
 
@@ -294,6 +398,8 @@ const RAPIDOS: FiltroRapido[] = ["ProximosAVencer", "SinContraventor", "Rechazad
 const JURIDICOS: FiltroJuridico[] = ["CaducidadInmediata", "NoImpugnables", "C038"];
 const RESULTADOS_DP = ["Favorable", "Desfavorable", "SinRespuesta"] as const;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const CODIGO = /^[A-Za-z0-9]{1,10}$/;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Filtros y vista de la bandeja como parámetros de la URL: solo lo que difiere de fábrica, con las mismas claves que la
@@ -309,6 +415,7 @@ export function filtrosAParams(f: FiltrosBandeja, vista: VistaBandeja = VISTA_PO
   if (vista.orden && vista.descendente) p.set("descendente", "true");
   if (vista.pagina > 1) p.set("pagina", String(vista.pagina));
   if (vista.tamano !== VISTA_POR_DEFECTO.tamano) p.set("tamano", String(vista.tamano));
+  if (vista.origen) p.set("origen", vista.origen);
   return p;
 }
 
@@ -362,6 +469,15 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
     rapido: uno("rapido", RAPIDOS),
     juridico: uno("juridico", JURIDICOS),
     negar: lista("negar").filter((c): c is CampoNegable => (NEGABLES as string[]).includes(c)),
+    fotomulta: tri("fotomulta"),
+    codigoInfraccion: [...new Set(lista("codigoInfraccion").filter((v) => CODIGO.test(v)).map((v) => v.toUpperCase()))],
+    caducidadDesde: fecha("caducidadDesde"),
+    caducidadHasta: fecha("caducidadHasta"),
+    prescripcionDesde: fecha("prescripcionDesde"),
+    prescripcionHasta: fecha("prescripcionHasta"),
+    tipologia: CODIGO.test(p.get("tipologia") ?? "") ? (p.get("tipologia") as string).toUpperCase() : "",
+    mismoConductorQue: GUID.test(p.get("mismoConductorQue") ?? "") ? (p.get("mismoConductorQue") as string).toLowerCase() : "",
+    sinDpFavorable: p.get("sinDpFavorable") === "true",
   };
   const pagina = Number(p.get("pagina"));
   const tamano = Number(p.get("tamano"));
@@ -373,5 +489,8 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
     tamano: TAMANOS_VALIDOS.includes(tamano) ? tamano : VISTA_POR_DEFECTO.tamano,
     empresa: p.get("empresa") || null,
   };
+  // Solo cuando llega: una bandeja abierta a mano no lleva la clave (y sigue siendo igual a la de fábrica).
+  const origen = uno("origen", ["reportes", "inicio"] as const);
+  if (origen) vista.origen = origen;
   return { filtros, vista };
 }
