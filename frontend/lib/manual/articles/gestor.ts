@@ -149,7 +149,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "El sistema crea una instancia en estado Borrador y te lleva al asistente; el tipo de trámite se elige dentro del paso 1.",
           "En matrícula, el campo «Número VIN» acepta un VIN de 17 caracteres o un número de serie de 6 a 16 letras y números. Si escribes una serie, debajo verás «Se consultará como número de serie.». Con menos de 6 caracteres aparece «Ingresa un VIN de 17 caracteres o un número de serie de 6 a 16.».",
           "Si el RUNT o FLIT reportan que el vehículo ya está matriculado, sale el aviso «Vehículo ya matriculado» con el organismo de tránsito y la fecha de registro. Puedes pulsar «Cancelar» (el trámite sigue bloqueado) o «Ir a traspaso», que abre un traspaso nuevo desde cero. La opción de forzar la matrícula es solo del Admin FLIT.",
-          "En matrícula, después de consultar el VIN, la tarjeta «Organismo de Tránsito y Radicación» indica dónde se radica. Si el vehículo no tiene placa, escoge la secretaría y el dígito de preasignación. Si ya tiene placa y el RUNT reporta su organismo, ambos se muestran sin poder cambiarlos. Si tiene placa pero el RUNT no reporta el organismo, verás «El RUNT no reporta el organismo de tránsito del vehículo» y debes escoger la secretaría para poder continuar.",
+          "En matrícula, después de consultar el VIN, la tarjeta «Organismo de Tránsito y Radicación» indica dónde se radica. Si el vehículo no tiene placa, escoge la secretaría y el dígito de preasignación. En motos y clases equivalentes (motocicleta, cuatrimoto, cuadriciclo, ciclomotor, motocarro, mototriciclo y tricimoto) la preferencia dice «Inicia en N»; en las demás clases, y mientras no hayas escogido la clase, dice «Termina en N». Si ya tiene placa y el RUNT reporta su organismo, ambos se muestran sin poder cambiarlos. Si tiene placa pero el RUNT no reporta el organismo, verás «El RUNT no reporta el organismo de tránsito del vehículo» y debes escoger la secretaría para poder continuar.",
           "Completa cada paso que el servidor expone: actores, datos del vehículo, consultas externas (RUNT, SIMIT, RUES…), adjuntos, validación de identidad si aplica.",
           "Revisa los bloqueos en la barra del asistente. Solo cuando estén resueltos podrás firmar o radicar.",
         ],
@@ -611,7 +611,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "1. La ruta la decide el RUNT",
         paragraphs: [
           "Al consultar el vehículo en el paso 1, FLIT lee el historial del RUNT. Si el vehículo ya tiene placa preasignada (registrado), el trámite va por Ruta Corta: la placa y el organismo vienen del RUNT y se muestran en solo lectura; no eliges secretaría ni dígito.",
-          "Si el vehículo no tiene placa, va por Ruta Larga: eliges la secretaría y debes indicar un dígito de preferencia de placa (0-9) o «sin preferencia». El dígito llega al organismo como guía; no garantiza la placa.",
+          "Si el vehículo no tiene placa, va por Ruta Larga: eliges la secretaría y debes indicar un dígito de preferencia de placa (0-9) o «sin preferencia». En motos y clases equivalentes (motocicleta, cuatrimoto, cuadriciclo, ciclomotor, motocarro, mototriciclo y tricimoto) la preferencia dice «Inicia en N»; en las demás clases, y mientras no hayas escogido la clase, dice «Termina en N». El mismo texto se repite en el paso final antes de radicar. El dígito llega al organismo como guía; no garantiza la placa.",
         ],
         callouts: [
           {
