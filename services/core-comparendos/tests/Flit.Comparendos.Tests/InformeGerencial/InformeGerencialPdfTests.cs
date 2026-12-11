@@ -285,6 +285,15 @@ public sealed class InformeGerencialPdfTests
         c.Calendario.Should().OnlyContain(m => m.Valor == null);
     }
 
+    [Fact]
+    public void Juridica_UnoATiempo_ConcuerdaElVerbo()
+    {
+        var d = Ejemplo();
+        d = d with { DpGerente = d.DpGerente with { Respondidos = 1, ATiempo = 1 } };
+
+        InformeGerencialConstructor.Construir(d).LecturaJuridica.Should().Contain("1 de 1 respondido llegó en término.");
+    }
+
     [Theory]
     [InlineData("Renting Colombia S.A.S.", "informe-gerencial-renting-colombia-s-a-s-2026-11-01-2026-11-30.pdf")]
     [InlineData("Logística Ñandú & Cía", "informe-gerencial-logistica-nandu-cia-2026-11-01-2026-11-30.pdf")]
