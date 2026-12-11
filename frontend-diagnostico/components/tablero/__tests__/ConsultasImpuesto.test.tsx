@@ -94,4 +94,28 @@ describe("B10 — consultas de impuesto en acordeones y «Verificar pago»", () 
     fireEvent.click(await screen.findByRole("button", { name: "Reintentar" }));
     expect(await screen.findByText("Aún no hay consultas de impuesto de esta placa.")).toBeInTheDocument();
   });
+
+  it("la consulta en vuelo cambia de id (trabajo → intento) al terminar: su acordeón no se reabre ni salta", async () => {
+    let fase = 0;
+    api([
+      [
+        CONSULTAS,
+        () =>
+          Response.json({
+            items:
+              fase === 0
+                ? [consulta("T-trabajo", "2026-12-10T16:00:00Z", "EN_CURSO", null, null), consulta("A1", "2026-12-10T14:00:00Z", "COMPLETADO", true, 884000)]
+                : [consulta("A2-intento", "2026-12-10T16:00:01Z", "COMPLETADO", false, 0), consulta("A1", "2026-12-10T14:00:00Z", "COMPLETADO", true, 884000)],
+          }),
+      ],
+    ]);
+    render(<ConsultasImpuesto diagnosticoId="D1" vehiculoId="V1" puedeVerificar={false} intervaloSondeoMs={10} />);
+    const [enVuelo] = await screen.findAllByRole("button", { name: /Consulta del/ });
+    expect(enVuelo).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(enVuelo); // el usuario la pliega
+    expect(enVuelo).toHaveAttribute("aria-expanded", "false");
+    fase = 1;
+    await waitFor(() => expect(within(screen.getAllByRole("button", { name: /Consulta del/ })[0]).getByText("Paz y salvo")).toBeInTheDocument());
+    expect(screen.getAllByRole("button", { name: /Consulta del/ })[0]).toHaveAttribute("aria-expanded", "false");
+  });
 });

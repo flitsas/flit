@@ -128,8 +128,10 @@ export function ConsultasImpuesto({
           const marca = marcaConsulta(c);
           const anterior = lista[i + 1];
           const pasoAPazYSalvo = anterior && marcaConsulta(anterior).texto === "Con deuda" && marca.texto === "Paz y salvo";
+          // Clave por posición desde la más antigua: el id de la consulta en vuelo es el de su trabajo y al terminar pasa al
+          // del intento (contrato 1.9.0), y la fecha puede moverse; con el id de clave el acordeón se remontaría y saltaría.
           return (
-            <Fragment key={c.id}>
+            <Fragment key={`consulta-${lista.length - 1 - i}`}>
               {pasoAPazYSalvo ? (
                 <p role="note" className="rounded-[9px] border border-[var(--badge-success-border)] bg-[var(--badge-success-bg)] px-3 py-2 text-xs font-semibold text-[var(--badge-success-fg)]">
                   {TEXTO_PASO_PAZ_Y_SALVO}
