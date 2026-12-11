@@ -109,3 +109,36 @@ describe("Inicio del gerente (Epic #14971, HU #14978)", () => {
     expect(textoActualizacion("no es fecha", ahora)).toBeNull();
   });
 });
+
+describe("utilidades del gerente (Epic #14971, HU #14979)", () => {
+  // Uso de ejemplo: cifraHallazgo({ cifra: 24, unidad: "porcentaje", tipo: "tendencia" }) → «+24 %».
+  it("la cifra de un hallazgo respeta la escala del contrato (0–100) y el signo solo en la tendencia", async () => {
+    const { cifraHallazgo, porcentajeCorto } = await import("@/lib/gerente");
+    expect(cifraHallazgo({ cifra: 137, unidad: "cantidad", tipo: "cobroCoactivo" })).toBe("137");
+    expect(cifraHallazgo({ cifra: 5975, unidad: "cantidad", tipo: "evitables" })).toBe("5.975");
+    expect(cifraHallazgo({ cifra: 23, unidad: "porcentaje", tipo: "autoridadPrincipal" })).toBe("23 %");
+    expect(cifraHallazgo({ cifra: 24, unidad: "porcentaje", tipo: "tendencia" })).toBe("+24 %");
+    expect(cifraHallazgo({ cifra: -12.5, unidad: "porcentaje", tipo: "tendencia" })).toBe("−12,5 %");
+    // La cartera viene en 0–1.
+    expect(porcentajeCorto(0.71)).toBe("71 %");
+    expect(porcentajeCorto(0.023)).toBe("2,3 %");
+    expect(porcentajeCorto(null)).toBe("—");
+  });
+
+  it("el enlace de una cifra suma empresa, NIT y origen sin pisar lo que trae", async () => {
+    const { hrefEnlace } = await import("@/lib/gerente");
+    expect(hrefEnlace({ destino: "bandeja", ruta: "/bandeja", query: { cobroCoactivo: "true" } }, { empresa: "e1", nit: "n1" })).toBe(
+      "/bandeja?cobroCoactivo=true&nits=n1&empresa=e1&origen=reportes",
+    );
+    expect(hrefEnlace({ destino: "reportes", ruta: "/reportes/vehiculos", query: {} }, { empresa: "e1" })).toBe("/reportes/vehiculos?empresa=e1");
+    expect(hrefEnlace({ destino: "reportes", ruta: "/reportes/gestion", query: {} })).toBe("/reportes/gestion");
+  });
+
+  it("la lectura de la serie compara el último mes con el promedio de los tres anteriores", async () => {
+    const { lecturaTendencia } = await import("@/lib/gerente");
+    const m = (periodo: string, cantidad: number) => ({ periodo, cantidad, valor: 0 });
+    expect(lecturaTendencia([m("a", 100), m("b", 100), m("c", 100), m("d", 80)], (p) => p)).toBe("d: 80 infracciones, 20 % menos que el promedio de los tres meses anteriores (100).");
+    expect(lecturaTendencia([m("a", 0), m("b", 0), m("c", 0), m("d", 1)], (p) => p)).toBe("d: 1 infracción; en los tres meses anteriores no hubo.");
+    expect(lecturaTendencia([m("a", 1)], (p) => p)).toBeNull();
+  });
+});
