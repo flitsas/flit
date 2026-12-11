@@ -147,7 +147,7 @@ public sealed class GerenteVehiculosTests(ApiConFuente api) : IClassFixture<ApiC
 
         var texto = await cliente.GetStringAsync($"{Base}/reportes/conductores?{Anio}", ct);
         texto.Should().NotContainAny(["79123456", "52987654", "PÉREZ", "ROJAS", "maria", "gomez"], "ni el documento ni el nombre completo salen en el ranking");
-        var r = JsonDocument.Parse(texto).RootElement;
+        var r = JsonElement.Parse(texto);
         r.GetProperty("sinConductor").GetInt32().Should().Be(22);
         var conductores = r.GetProperty("conductores").EnumerateArray().ToList();
         conductores.Select(c => (c.GetProperty("tipoDocumento").GetString(), c.GetProperty("documentoEnmascarado").GetString(), c.GetProperty("nombreCorto").GetString(),
