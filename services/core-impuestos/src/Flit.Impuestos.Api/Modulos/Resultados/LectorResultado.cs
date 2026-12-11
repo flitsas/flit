@@ -236,6 +236,10 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
         {
             hayArchivo |= Texto(ra, "consolidatedFileId") is not null;
             hayArchivo |= Objeto(ra, "clearance") is { } paz && Texto(paz, "fileId") is not null;
+            // Contrato del webhook §4.4 y §4.6: la constancia de consulta y los documentos del portal solo piden la descarga de
+            // recibos; no tocan el estado, las vigencias ni el paz y salvo (PazYSalvoArchivoId sigue siendo clearance.fileId).
+            hayArchivo |= Texto(ra, "consultationRecordFileId") is not null;
+            hayArchivo |= Recibos.DescargaRecibos.Documentos(ra).Any(d => d.FileId is not null);
         }
 
         var pago = resultado is { } rl ? Objeto(rl, "lastPayment") : null;
