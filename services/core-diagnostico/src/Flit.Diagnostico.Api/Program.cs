@@ -91,6 +91,8 @@ public static class Program
         Modulos.Saneamiento.SaneamientoEndpoints.AddSaneamiento(builder.Services);
         // Punto 4 (ADR-0084): «Crear trámite» individual, apagado por defecto (Diagnostico:Derivacion:Habilitada).
         Modulos.Derivacion.DerivacionEndpoints.AddDerivacion(builder.Services, builder.Configuration);
+        // HU #14959 (D5, D8): contactos de liquidación del impuesto en core-impuestos (Diagnostico:Impuestos:Address, scope platform.impuestos).
+        Modulos.Configuracion.ContactosImpuestoPlataforma.AddContactosImpuesto(builder.Services, builder.Configuration);
         // HU #13746: reproceso de una celda en ERROR (POST /consultas/{cid}/reprocesar).
         Modulos.Consultas.EndpointsReproceso.AddReproceso(builder.Services);
         Modulos.Consultas.EndpointsImpuesto.AddConsultasImpuesto(builder.Services);

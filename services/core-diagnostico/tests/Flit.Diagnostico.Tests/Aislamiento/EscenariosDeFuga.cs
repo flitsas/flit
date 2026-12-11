@@ -238,6 +238,15 @@ public static class EscenariosDeFuga
     /// </summary>
     public const string RutaConsultasImpuesto = Program.Prefijo + DiagnosticosEndpoints.Ruta + "/{id:guid}/vehiculos/{vid:guid}/impuesto/consultas";
 
+    /// <summary>
+    /// Contactos de liquidación del impuesto (HU #14959, D8): viven en core-impuestos y el BFF los lee por gRPC con la compañía del
+    /// token. Cada empresa siembra su contacto en el doble <see cref="Configuracion.ImpuestosContactosFalso"/> (que responde por la
+    /// empresa de la metadata); con el token de A no aparece el de B.
+    /// </summary>
+    public const string RutaContactosImpuesto = Program.Prefijo + "/configuracion/contactos-impuesto";
+
+    public const string RutaCoberturaContactosImpuesto = RutaContactosImpuesto + "/cobertura";
+
     public const string RutaDeudaPdf = RutaDeuda + "/pdf";
 
     public const string RutaDeudaExcel = RutaDeuda + "/excel";
@@ -482,6 +491,8 @@ public static class EscenariosDeFuga
             var (lote, vehiculo) = await TerminadoAsync(empresa, ct);
             return new Sembrado($"{Tablero.Tablero.RutaDetalle(lote, vehiculo, "RUNT")}/auditoria/pdf", [PlacaDe(empresa)]);
         }, Reportes.PdfDePrueba.TextoAsync),
+        new EscenarioDeFuga(RutaContactosImpuesto, (empresa, _) => Task.FromResult(SembrarContactoImpuesto(empresa, RutaContactosImpuesto))),
+        new EscenarioDeFuga(RutaCoberturaContactosImpuesto, (empresa, _) => Task.FromResult(SembrarContactoImpuesto(empresa, RutaCoberturaContactosImpuesto))),
         new EscenarioDeFuga(RutaConsultasImpuesto, async (empresa, ct) =>
         {
             var lote = await Tablero.Tablero.SembrarAsync(empresa, ct, nombre: "Lote de impuesto", vehiculos:
@@ -596,6 +607,16 @@ public static class EscenariosDeFuga
     }
 
     public static EscenarioDeFuga Buscar(string ruta) => Todos.Single(e => e.Ruta == ruta);
+
+    /// <summary>Un contacto propio de Antioquia con el id de la empresa en el nombre, en el doble de core-impuestos.</summary>
+    private static Sembrado SembrarContactoImpuesto(EmpresaDePrueba empresa, string url)
+    {
+        var impuestos = (Configuracion.ImpuestosContactosFalso)empresa.Api.App.Services
+            .GetRequiredService<Flit.Impuestos.Grpc.V1.ImpuestosService.ImpuestosServiceClient>();
+        var contacto = Configuracion.ImpuestosContactosFalso.Contacto($"Sede {empresa.Id:N}", departamentos: ["05"], correo: $"fuga.{empresa.Id:N}@empresa.test");
+        impuestos.PorEmpresa[empresa.Id.ToString()] = [contacto];
+        return new Sembrado(url, [contacto.Id, contacto.Nombre]);
+    }
 
     /// <summary>Mapea las sondas del arnés en la API de prueba (no existen en el servicio real).</summary>
     public static void MapearSondas(WebApplication app)
