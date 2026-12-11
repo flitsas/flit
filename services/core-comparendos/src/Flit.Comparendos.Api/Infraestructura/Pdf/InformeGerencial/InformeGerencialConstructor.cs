@@ -14,7 +14,8 @@ public sealed record ColumnaMes(string Mes, int Medida, bool Destacada);
 /// <summary>Una barra horizontal: <c>Proporcion</c> en 0–1 sobre la mayor.</summary>
 public sealed record Barra(string Etiqueta, decimal Proporcion, string Texto);
 
-public sealed record MesLegal(string Mes, int Caducan, int Prescriben, decimal Proporcion);
+/// <summary>Un mes del calendario legal. <c>Valor</c>: lo que caduca más lo que prescribe ese mes (null sin el módulo de reportes).</summary>
+public sealed record MesLegal(string Mes, int Caducan, int Prescriben, decimal Proporcion, decimal? Valor = null);
 
 public sealed record TablaInforme(IReadOnlyList<string> Encabezados, IReadOnlyList<float> Anchos, IReadOnlyList<IReadOnlyList<string>> Filas, int PrimeraNumerica = 1);
 
@@ -151,21 +152,22 @@ public static class InformeGerencialConstructor
             $"{Pesos(o.Valor)} · {Plural(o.Cantidad, "comparendo", "comparendos")}")).ToList();
     }
 
-    // TODO(S3 · integración con S1): cuando MesCalendario traiga Valor (contrato, Operacion.Calendario), sumarlo a la lectura y a cada mes.
     private static List<MesLegal> Calendario(IReadOnlyList<MesCalendario> meses)
     {
         if (meses.All(m => m.Caducan + m.Prescriben == 0))
             return [];
         var max = (decimal)meses.Max(m => m.Caducan + m.Prescriben);
-        return meses.Select(m => new MesLegal(MesCorto(m.Periodo), m.Caducan, m.Prescriben, (m.Caducan + m.Prescriben) / max)).ToList();
+        return meses.Select(m => new MesLegal(MesCorto(m.Periodo), m.Caducan, m.Prescriben, (m.Caducan + m.Prescriben) / max, m.Valor)).ToList();
     }
 
     private static string LecturaCalendario(IReadOnlyList<MesCalendario> meses)
     {
         var total = meses.Sum(m => m.Caducan + m.Prescriben);
-        return total == 0
-            ? SinCalendario
-            : $"{Plural(total, "comparendo caduca o prescribe", "comparendos caducan o prescriben")} en los próximos seis meses: ahí se puede pedir que no se cobren.";
+        if (total == 0)
+            return SinCalendario;
+        // El valor solo se dice si viene (con el módulo de reportes siempre viene; sin él, todos null).
+        var valor = meses.Any(m => m.Valor is not null) ? $" por {Pesos(meses.Sum(m => m.Valor ?? 0))}" : "";
+        return $"{Plural(total, "comparendo caduca o prescribe", "comparendos caducan o prescriben")} en los próximos seis meses{valor}: ahí se puede pedir que no se cobren.";
     }
 
     // ── Gestión jurídica y tablas ──────────────────────────────────────────

@@ -197,7 +197,7 @@ public sealed class InformeGerencialPdfGenerador
             {
                 l.Spacing(6);
                 foreach (var b in c.Organismos)
-                    l.Item().ShowEntire().Element(x => BarraHorizontal(x, b.Etiqueta, b.Texto, [(b.Proporcion, Relleno)]));
+                    l.Item().ShowEntire().Element(x => BarraHorizontal(x, b.Etiqueta, b.Texto, [(b.Proporcion, Relleno)], 200, 140));
             });
 
         Titulo(col, "Calendario legal", c.LecturaCalendario);
@@ -218,8 +218,8 @@ public sealed class InformeGerencialPdfGenerador
                 var pc = total == 0 ? 0 : m.Proporcion * m.Caducan / total;
                 var pp = total == 0 ? 0 : m.Proporcion * m.Prescriben / total;
                 l.Item().ShowEntire().Element(x => BarraHorizontal(x, m.Mes,
-                    total == 0 ? "Ninguno" : $"{InformeFormato.Miles(m.Caducan)} caducan · {InformeFormato.Miles(m.Prescriben)} prescriben",
-                    [(pc, Caducan), (pp, Prescriben)]));
+                    total == 0 ? "Ninguno" : $"{InformeFormato.Miles(m.Caducan)} caducan · {InformeFormato.Miles(m.Prescriben)} prescriben{(m.Valor is { } v ? $" · {InformeFormato.Pesos(v)}" : "")}",
+                    [(pc, Caducan), (pp, Prescriben)], 60, 190));
             }
         });
     }
@@ -247,10 +247,10 @@ public sealed class InformeGerencialPdfGenerador
     }
 
     /// <summary>Etiqueta a la izquierda, barra (uno o más tramos sobre una pista) y cifra a la derecha.</summary>
-    private static void BarraHorizontal(IContainer x, string etiqueta, string texto, IReadOnlyList<(decimal Proporcion, string Color)> tramos) =>
+    private static void BarraHorizontal(IContainer x, string etiqueta, string texto, IReadOnlyList<(decimal Proporcion, string Color)> tramos, float anchoEtiqueta, float anchoTexto) =>
         x.Row(r =>
         {
-            r.ConstantItem(200).Text(etiqueta).FontSize(8.5f).ClampLines(1);
+            r.ConstantItem(anchoEtiqueta).Text(etiqueta).FontSize(8.5f).ClampLines(1);
             r.RelativeItem().PaddingHorizontal(6).PaddingTop(3).Height(8).Row(b =>
             {
                 var usado = 0m;
@@ -262,7 +262,7 @@ public sealed class InformeGerencialPdfGenerador
                 if (usado < 1)
                     b.RelativeItem((float)(1 - usado)).Background(Pista);
             });
-            r.ConstantItem(140).AlignRight().Text(texto).FontSize(8.5f).FontFamily(Medio);
+            r.ConstantItem(anchoTexto).AlignRight().Text(texto).FontSize(8.5f).FontFamily(Medio);
         });
 
     private static void Leyenda(IContainer x, string color, string texto) =>

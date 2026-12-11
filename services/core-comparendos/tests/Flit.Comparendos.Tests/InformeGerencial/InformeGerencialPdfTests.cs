@@ -36,11 +36,11 @@ public sealed class InformeGerencialPdfTests
                     new DineroOrganismo(null, "Sin organismo identificado", 588, 396_000_000m, 300_000_000m),
                     new DineroOrganismo(Guid.NewGuid(), "SECRETARIA DE MOVILIDAD DE ITAGUI", 210, 155_000_000m, 150_000_000m),
                 ],
-                new DineroPagado(0, 0, 0, 0, 0), new DineroFrentes(new Monto(162, 110_700_000m), new Monto(5_344, 3_700_000_000m), new Monto(0, 0), new Monto(5_329, 3_700_000_000m), new Monto(3_381, 2_400_000_000m), new Monto(595, 371_800_000m)),
+                new DineroPagado(0, 0, 0, 0, 0), new DineroFrentes(new Monto(162, 110_700_000m), new Monto(5_344, 3_700_000_000m), new Monto(0, 0), new Monto(5_329, 3_700_000_000m), new Monto(3_381, 2_400_000_000m), new Monto(595, 371_800_000m), new Monto(137, 126_000_000m)),
                 0, []),
             new Operacion(new DateOnly(2026, 12, 1), true, new ResumenOperacion(5_975, 4_012_000_000m, 4_542, 812, 1_328), new GestionOperacion([], 0.5m),
                 new VehiculosOperacion(258, 0.31m, []), [], new EvitablesOperacion(new Cifra(434, 542_800_000m), new Cifra(392, 245_900_000m)),
-                [new("2026-12", 36, 6), new("2027-01", 77, 15), new("2027-02", 73, 5), new("2027-03", 101, 4), new("2027-04", 130, 7), new("2027-05", 230, 11)], [], []),
+                [new("2026-12", 36, 6, 26_000_000m), new("2027-01", 77, 15, 58_000_000m), new("2027-02", 73, 5, 47_000_000m), new("2027-03", 101, 4, 66_000_000m), new("2027-04", 130, 7, 86_000_000m), new("2027-05", 230, 11, 151_000_000m)], [], []),
             new ReporteDp(0.6207m, 9_800_000m, 18, 11, 4, 29,
                 [
                     new FilaDp("bog", "SECRETARIA DISTRITAL DE MOVILIDAD DE BOGOTA", 14, 7, 4, 3, 19m, 0.6364m),
@@ -161,7 +161,8 @@ public sealed class InformeGerencialPdfTests
         c.Organismos[0].Proporcion.Should().Be(1);
         c.Organismos[0].Texto.Should().Be("$ 920 M · 1.310 comparendos");
         c.Calendario.Should().HaveCount(6);
-        c.LecturaCalendario.Should().StartWith("695 comparendos caducan o prescriben en los próximos seis meses");
+        c.LecturaCalendario.Should().Be("695 comparendos caducan o prescriben en los próximos seis meses por $ 434 M: ahí se puede pedir que no se cobren.");
+        c.Calendario[1].Should().Be(new MesLegal("Ene 27", 77, 15, 92m / 241m, 58_000_000m));
         c.Juridica.Filas[0].Should().Equal("Secretaria Distrital de Movilidad de Bogota", "14", "7", "64 %", "5 de 11", "19");
         c.LecturaJuridica.Should().Be("29 derechos de petición enviados, con una tasa de éxito de 62 %. 12 de 29 respondidos llegaron en término. "
             + "En promedio se radican 11 meses después de la infracción.");
@@ -270,6 +271,18 @@ public sealed class InformeGerencialPdfTests
         pdf.Take(4).Should().Equal(PdfMagic);
         if (Pdftotext(pdf) is { } texto)
             texto.Should().Contain($"Página {Paginas(pdf)} de {Paginas(pdf)}").And.Contain("ABC010").And.NotContain("ABC011");
+    }
+
+    [Fact]
+    public void Calendario_SinModuloDeReportes_NoDiceValor()
+    {
+        var d = Ejemplo();
+        d = d with { Operacion = d.Operacion with { Calendario = [new("2026-12", 36, 6), new("2027-01", 77, 15)] } };
+
+        var c = InformeGerencialConstructor.Construir(d);
+
+        c.LecturaCalendario.Should().Be("134 comparendos caducan o prescriben en los próximos seis meses: ahí se puede pedir que no se cobren.");
+        c.Calendario.Should().OnlyContain(m => m.Valor == null);
     }
 
     [Theory]
