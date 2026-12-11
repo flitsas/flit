@@ -226,3 +226,39 @@ describe("reportes/api — liquidaciones del impuesto (por vehículo y vigencia,
     expect(mensajeDescargaLiquidacion(new Error("boom"))).toBe(generico);
   });
 });
+
+// Uso de ejemplo: descargarLiquidacionImpuesto(id, vid, "documento-2", "TST001", { tipo: "ESTADO_CUENTA", anio: null }) pide
+// …/impuesto/liquidaciones/documento-2 y guarda «estado-cuenta-TST001.pdf»; "constancia" guarda «constancia-TST001.pdf».
+describe("reportes/api — documentos del portal y constancia de consulta (contrato 1.13.0)", () => {
+  const RUTA = (v: string) => `GET /diagnosticos/${ID}/vehiculos/vehiculo-1/impuesto/liquidaciones/${v}`;
+
+  it("URL: constancia y documento-<n> por el mismo segmento de vigencia", () => {
+    expect(urlLiquidacionImpuesto(ID, "vehiculo-1", "constancia")).toBe(`/api/v1/diagnostico/diagnosticos/${ID}/vehiculos/vehiculo-1/impuesto/liquidaciones/constancia`);
+    expect(urlLiquidacionImpuesto(ID, "vehiculo-1", "documento-3")).toBe(`/api/v1/diagnostico/diagnosticos/${ID}/vehiculos/vehiculo-1/impuesto/liquidaciones/documento-3`);
+  });
+
+  it("nombres: constancia, historial, estado de cuenta y notificación (año, o la posición si no hay año)", () => {
+    expect(nombreLiquidacionImpuesto("tst 001", "constancia")).toBe("constancia-TST001.pdf");
+    expect(nombreLiquidacionImpuesto("TST001", "documento-1", { tipo: "HISTORIAL_PAGOS", anio: null })).toBe("historial-pagos-TST001.pdf");
+    expect(nombreLiquidacionImpuesto("TST001", "documento-2", { tipo: "ESTADO_CUENTA", anio: 2025 })).toBe("estado-cuenta-TST001.pdf");
+    expect(nombreLiquidacionImpuesto("TST001", "documento-3", { tipo: "NOTIFICACION", anio: 2024 })).toBe("notificacion-TST001-2024.pdf");
+    expect(nombreLiquidacionImpuesto("TST001", "documento-4", { tipo: "NOTIFICACION", anio: null })).toBe("notificacion-TST001-4.pdf");
+  });
+
+  it("200: baja el documento con su nombre y sin id de archivo en la petición", async () => {
+    const api = simularApi({ [RUTA("documento-2")]: () => pdf(null) });
+    await expect(descargarLiquidacionImpuesto(ID, "vehiculo-1", "documento-2", "TST001", { tipo: "ESTADO_CUENTA", anio: null })).resolves.toBe(
+      "estado-cuenta-TST001.pdf",
+    );
+    expect(descargados).toEqual(["estado-cuenta-TST001.pdf"]);
+    const [[entrada]] = api.mock.calls as unknown as [[string]];
+    expect(entrada).not.toMatch(/file|archivo/i);
+  });
+
+  it("409 LIQUIDACION_NO_DISPONIBLE de la constancia: el mismo texto que el paz y salvo no disponible", async () => {
+    simularApi({ [RUTA("constancia")]: () => Response.json({ code: "LIQUIDACION_NO_DISPONIBLE", error: "x" }, { status: 409 }) });
+    const error = await descargarLiquidacionImpuesto(ID, "vehiculo-1", "constancia", "TST001").catch((e: unknown) => e);
+    expect(descargados).toEqual([]);
+    expect(mensajeDescargaLiquidacion(error)).toBe(mensajeDescargaLiquidacion(new ApiError(409, "x", "LIQUIDACION_NO_DISPONIBLE")));
+  });
+});

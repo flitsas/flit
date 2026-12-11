@@ -241,10 +241,80 @@ export interface ResultadoImpuestoDetalle {
   tiene_liquidacion_consolidada?: boolean;
   /** Hay PDF de paz y salvo. El id no llega al navegador. */
   tiene_paz_y_salvo?: boolean;
+  /** Otros PDF del portal (contrato 1.13.0; hoy Bolívar). Respuestas viejas no lo traen: leer con `documentosPortalDe`. */
+  documentos_portal?: DocumentoPortalImpuesto[];
+  /** Hay constancia de consulta de FLIT (hoy Antioquia al día). No es paz y salvo. Leer con `tieneConstanciaConsulta`. */
+  tiene_constancia_consulta?: boolean;
   /** La fuente no leyó todas las vigencias (omitido si false). */
   dato_parcial?: boolean;
   periodo_certificacion?: string | null;
   fecha_consulta?: string | null;
+}
+
+export type TipoDocumentoPortal = "HISTORIAL_PAGOS" | "ESTADO_CUENTA" | "NOTIFICACION";
+
+/** PDF del portal aparte de liquidaciones y paz y salvo (contrato 1.13.0). Ninguno es paz y salvo. El id no llega al navegador. */
+export interface DocumentoPortalImpuesto {
+  tipo: TipoDocumentoPortal;
+  /** Vigencia, si el portal la da (notificaciones). */
+  anio: number | null;
+  numero: string | null;
+  /** «AAAA-MM-DD». */
+  fecha: string | null;
+  descripcion: string | null;
+  tiene_archivo: boolean;
+}
+
+/** Documento leído con su posición 1-based en el orden recibido: se descarga como `documento-<posicion>`. */
+export interface DocumentoPortalLeido extends DocumentoPortalImpuesto {
+  posicion: number;
+}
+
+/** El BFF admite `documento-1` a `documento-20`; uno más allá no se puede pedir. */
+export const MAX_DOCUMENTOS_PORTAL = 20;
+export const TITULO_DOCUMENTOS_PORTAL = "Documentos del portal";
+export const ACLARACION_ESTADO_CUENTA = "No es paz y salvo";
+export const FRASE_PDF_NO_DISPONIBLE = "PDF no disponible";
+export const TEXTO_CONSTANCIA_CONSULTA = "Constancia de consulta (no es un documento oficial)";
+
+const TIPOS_DOCUMENTO_PORTAL: ReadonlySet<string> = new Set<TipoDocumentoPortal>(["HISTORIAL_PAGOS", "ESTADO_CUENTA", "NOTIFICACION"]);
+
+/**
+ * Documentos del portal leídos a la defensiva: ausente o no arreglo ⇒ []; un tipo desconocido se descarta sin correr la
+ * posición de los demás; un campo de otro tipo ⇒ null; más allá de la posición 20 quedan sin archivo.
+ */
+export function documentosPortalDe(resultado: ResultadoImpuestoDetalle): DocumentoPortalLeido[] {
+  const documentos: unknown = resultado.documentos_portal;
+  if (!Array.isArray(documentos)) return [];
+  const leidos: DocumentoPortalLeido[] = [];
+  documentos.forEach((d: unknown, i) => {
+    if (typeof d !== "object" || d === null) return;
+    const doc = d as Record<string, unknown>;
+    if (typeof doc.tipo !== "string" || !TIPOS_DOCUMENTO_PORTAL.has(doc.tipo)) return;
+    const posicion = i + 1;
+    leidos.push({
+      posicion,
+      tipo: doc.tipo as TipoDocumentoPortal,
+      anio: typeof doc.anio === "number" ? doc.anio : null,
+      numero: textoONulo(doc.numero),
+      fecha: textoONulo(doc.fecha),
+      descripcion: textoONulo(doc.descripcion),
+      tiene_archivo: doc.tiene_archivo === true && posicion <= MAX_DOCUMENTOS_PORTAL,
+    });
+  });
+  return leidos;
+}
+
+/** Hay constancia de consulta (ausente ⇒ false). */
+export function tieneConstanciaConsulta(resultado: ResultadoImpuestoDetalle): boolean {
+  return resultado.tiene_constancia_consulta === true;
+}
+
+/** «Historial de pagos», «Estado de cuenta» o «Notificación <año>» (sin año, «Notificación»). */
+export function etiquetaDocumentoPortal(documento: Pick<DocumentoPortalImpuesto, "tipo" | "anio">): string {
+  if (documento.tipo === "HISTORIAL_PAGOS") return "Historial de pagos";
+  if (documento.tipo === "ESTADO_CUENTA") return "Estado de cuenta";
+  return documento.anio === null ? "Notificación" : `Notificación ${documento.anio}`;
 }
 
 export const FRASE_DEUDA_SIN_VALOR = "Deuda sin valor informado";
