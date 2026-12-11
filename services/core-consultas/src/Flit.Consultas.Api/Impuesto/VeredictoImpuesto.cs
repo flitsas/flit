@@ -23,6 +23,16 @@ internal sealed record VigenciaLeida(
 /// <summary>Un proceso fiscal de la vigencia (<c>fiscalProcesses[]</c>), saneado. Al menos un campo no es null.</summary>
 internal sealed record ProcesoFiscalLeido(string? Codigo, string? Descripcion, string? Estado, string? Resolucion);
 
+/// <summary>Tipo de un documento del portal (<c>documents[].type</c>, contrato del webhook §4.6). Un tipo desconocido no se lee.</summary>
+internal enum TipoDocumentoPortalLeido { HistorialPagos, EstadoCuenta, Notificacion }
+
+/// <summary>
+/// Un PDF del portal aparte de los recibos y del paz y salvo (<c>documents[]</c>, HU #14959), saneado como los procesos fiscales.
+/// <paramref name="ArchivoId"/> es null si la fuente no lo guardó o no pasa la forma segura; <paramref name="Fecha"/> es AAAA-MM-DD o null.
+/// </summary>
+internal sealed record DocumentoPortalLeido(
+    TipoDocumentoPortalLeido Tipo, int? Anio, string? Numero, string? Fecha, string? Descripcion, string? ArchivoId);
+
 /// <summary>
 /// Lo que el intérprete puede afirmar. No lleva textos del proveedor.
 /// <see cref="MontoTotal"/> es null cuando la fuente no informó un valor, también si escribió «0» habiendo deuda.
@@ -55,6 +65,12 @@ internal sealed record VeredictoImpuesto(
     string? CodigoErrorFuente = null,
     string? PazYSalvoArchivoId = null)
 {
+    /// <summary><c>result.documents[]</c> (HU #14959). Nunca null; vacío si no hay, en avisos viejos o sin veredicto confirmado.</summary>
+    public IReadOnlyList<DocumentoPortalLeido> Documentos { get; init; } = [];
+
+    /// <summary><c>result.consultationRecordFileId</c> (HU #14959): constancia de consulta, no es paz y salvo. Null si no vino.</summary>
+    public string? ConstanciaConsultaArchivoId { get; init; }
+
     public override string ToString() =>
         $"VeredictoImpuesto {{ Confirmado = {Confirmado}, Codigo = {Codigo}, TieneDeuda = {TieneDeuda}, MontoTotal = {MontoTotal}, DatoParcial = {DatoParcial}, Vigencias = {Vigencias.Count}, Advertencias = {Advertencias.Count} }}";
 }

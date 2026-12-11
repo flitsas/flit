@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.12.0"
+  version: "1.13.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -81,6 +81,15 @@ info:
     la vigencia tiene proceso si no está vacío) y valor_por_confirmar (boolean): el portal no dio el monto de la vigencia, valor
     sigue en 0 solo por compatibilidad y la pantalla y el PDF dicen «Por confirmar», nunca $ 0. Las celdas guardadas antes se
     leen con [] y false. Ningún campo existente cambia de forma.
+
+    Versión 1.13.0 (HU #14959, documentos del portal y constancia de consulta del impuesto; webhook §4.4 y §4.6): cambio
+    aditivo. ResultadoImpuestoDetalle trae documentos_portal (siempre arreglo, [] si no hay, en el orden del resultado; cada uno
+    DocumentoPortalImpuesto {tipo HISTORIAL_PAGOS, ESTADO_CUENTA o NOTIFICACION, anio, numero, fecha, descripcion, tiene_archivo})
+    y tiene_constancia_consulta (boolean): la constancia de consulta la emite el servicio cuando el portal no entrega paz y salvo
+    (hoy Antioquia al día); no es un documento oficial. El estado de cuenta no es paz y salvo. El id del archivo no viaja al
+    navegador. La descarga GET .../impuesto/liquidaciones/{vigencia} suma las vigencias constancia y documento-{n} (n de 1 a 20,
+    la posición 1-based en documentos_portal): el BFF resuelve el fileId del payload de la celda; sin documento, sin archivo o
+    sin constancia, 409 LIQUIDACION_NO_DISPONIBLE. Las celdas guardadas antes se leen con [] y false.
 
     Versión 1.12.0 (HU #14959, contactos de liquidación del impuesto): ContactoImpuesto y ContactoImpuestoEntrada suman
     departamentoDireccion (código DANE de dos dígitos del departamento de la dirección, o null) y celular (solo dígitos, hasta
@@ -1748,17 +1757,21 @@ paths:
       - name: vigencia
         in: path
         required: true
-        description: Año AAAA, `consolidada` o `paz-y-salvo`.
+        description: >
+          Año AAAA, `consolidada`, `paz-y-salvo`, `constancia` (constancia de consulta, 1.13.0) o `documento-{n}` (n de 1 a 20:
+          posición 1-based en documentos_portal del detalle, 1.13.0).
         schema:
           type: string
-          pattern: '^(\d{4}|consolidada|paz-y-salvo)$'
+          pattern: '^(\d{4}|consolidada|paz-y-salvo|constancia|documento-([1-9]|1\d|20))$'
     get:
       tags: [Reportes]
       operationId: descargarLiquidacionImpuesto
       summary: PDF de liquidación de impuesto por vigencia
       description: >
         Permiso diagnostico.reportes.descargar y visibilidad AccesoLote. El fileId sale del payload de la celda
-        IMPUESTO_DEPARTAMENTAL en COMPLETADO; el cliente no lo envía. Nombre impuesto-{8 del id}-{placa}-{vigencia}.pdf.
+        IMPUESTO_DEPARTAMENTAL en COMPLETADO; el cliente no lo envía. Nombre impuesto-{8 del id}-{placa}-{vigencia}.pdf;
+        desde 1.13.0 constancia-{placa}.pdf, historial-pagos-{placa}.pdf, estado-cuenta-{placa}.pdf y
+        notificacion-{placa}-{anio o n}.pdf.
       responses:
         "200":
           description: application/pdf con Cache-Control no-store.
@@ -1778,7 +1791,8 @@ paths:
                 $ref: "#/components/schemas/ErrorRegla"
         "409":
           description: >
-            `LIQUIDACION_NO_DISPONIBLE` (celda no COMPLETADA o vigencia sin archivo) o `CREDENCIAL_NO_CONFIGURADA`.
+            `LIQUIDACION_NO_DISPONIBLE` (celda no COMPLETADA, vigencia sin archivo, documento-{n} sin documento o sin archivo, o
+            constancia ausente) o `CREDENCIAL_NO_CONFIGURADA`.
           content:
             application/json:
               schema:
@@ -7775,7 +7789,7 @@ components:
         Impuesto vehicular departamental. `tiene_deuda` confirma la deuda. `monto_total` es null y se omite cuando el
         servicio no informó valor: la pantalla, el PDF y el Excel dicen «Deuda sin valor informado», nunca `$ 0`.
         Sin deuda no trae fechas ni valores que no vinieron. Sin proveedor, transacción, origen ni departamento (R-20).
-      required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada, tiene_paz_y_salvo]
+      required: [tiene_deuda, vigencias, tiene_liquidacion_consolidada, tiene_paz_y_salvo, documentos_portal, tiene_constancia_consulta]
       properties:
         tiene_deuda: { type: boolean, description: "true si la fuente confirmó deuda, también sin monto." }
         monto_total:
@@ -7807,14 +7821,40 @@ components:
           description: Por año ascendente; vacía si no registra vigencias.
           items:
             $ref: "#/components/schemas/VigenciaImpuestoDetalle"
+        documentos_portal:
+          type: array
+          maxItems: 20
+          description: >
+            1.13.0. Otros PDF del portal (historial de pagos, estado de cuenta, notificaciones; hoy Bolívar), en el orden del
+            resultado. Vacío si no hay. La posición 1-based es la n de la descarga documento-{n}. Ninguno es paz y salvo.
+          items:
+            $ref: "#/components/schemas/DocumentoPortalImpuesto"
+        tiene_constancia_consulta: { type: boolean, description: "1.13.0. Hay constancia de consulta (no oficial, no es paz y salvo); se descarga con la vigencia constancia." }
       example:
         tiene_deuda: true
         monto_total: 350000
         tiene_liquidacion_consolidada: false
         tiene_paz_y_salvo: false
+        tiene_constancia_consulta: false
+        documentos_portal:
+          - { tipo: HISTORIAL_PAGOS, anio: null, numero: null, fecha: null, descripcion: "Historial de pagos", tiene_archivo: true }
         vigencias:
           - { anio: 2025, valor: 180000, pagada: true, tiene_liquidacion: false }
           - { anio: 2026, valor: 350000, pagada: false, tiene_liquidacion: true }
+
+    DocumentoPortalImpuesto:
+      type: object
+      description: >
+        1.13.0. Un PDF del portal aparte de los recibos y del paz y salvo. Texto saneado como ProcesoFiscalImpuesto. Cada campo es
+        null si el portal no lo trae. tiene_archivo dice si se puede descargar con documento-{n}; el id del archivo no viaja.
+      required: [tipo, anio, numero, fecha, descripcion, tiene_archivo]
+      properties:
+        tipo: { type: string, enum: [HISTORIAL_PAGOS, ESTADO_CUENTA, NOTIFICACION], description: "ESTADO_CUENTA no es paz y salvo." }
+        anio: { type: integer, nullable: true, description: "Vigencia del documento, si el portal la da (notificaciones)." }
+        numero: { type: string, nullable: true, maxLength: 64 }
+        fecha: { type: string, nullable: true, description: "AAAA-MM-DD, fecha de publicación." }
+        descripcion: { type: string, nullable: true, maxLength: 300 }
+        tiene_archivo: { type: boolean }
 
     UltimoPagoImpuestoDetalle:
       type: object
