@@ -1747,6 +1747,29 @@ paths:
   /api/v1/impuestos/gerencial/obligaciones/{obligacionId}/pagos:
     parameters:
       - $ref: "#/components/parameters/ObligacionId"
+    get:
+      tags: [Gerencial]
+      operationId: listarPagosObligacion
+      summary: Historial de pagos de una obligación
+      description: >
+        Permiso impuestos.gerencial.ver (D21). Devuelve todas las filas de pago de la obligación, incluidas las de
+        ANULACION, de la registrada más reciente a la más antigua. anulado es true en el pago que una fila ANULACION
+        revirtió (esa fila lo referencia en anulaId). Una obligación de otra compañía responde 404
+        OBLIGACION_NO_ENCONTRADA. La lectura del Super Admin con ?empresa queda auditada.
+      parameters:
+        - $ref: "#/components/parameters/Empresa"
+      responses:
+        "200":
+          description: Pagos de la obligación (lista vacía si no tiene).
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/PagoObligacion" }
+        "400": { $ref: "#/components/responses/Empresa400" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
     post:
       tags: [Gerencial]
       operationId: registrarPagoObligacion
@@ -3719,7 +3742,7 @@ components:
 
     PagoObligacion:
       type: object
-      required: [id, obligacionId, fecha, monto, origen, anulaId, registradoEn]
+      required: [id, obligacionId, fecha, monto, origen, anulaId, anulado, registradoEn]
       properties:
         id: { type: string, format: uuid }
         obligacionId: { type: string, format: uuid }
@@ -3727,7 +3750,13 @@ components:
         monto: { type: number }
         referencia: { type: string, nullable: true }
         origen: { type: string, enum: [PORTAL, MANUAL, IMPORTACION, ANULACION] }
-        anulaId: { type: string, format: uuid, nullable: true }
+        anulaId:
+          type: string
+          format: uuid
+          nullable: true
+          description: En una fila ANULACION, el pago que revierte; null en las demás.
+        # D21: true si una fila ANULACION revirtió este pago; siempre false en las filas ANULACION y en el 201 del registro.
+        anulado: { type: boolean }
         registradoPor: { type: string, nullable: true }
         registradoEn: { type: string, format: date-time }
 

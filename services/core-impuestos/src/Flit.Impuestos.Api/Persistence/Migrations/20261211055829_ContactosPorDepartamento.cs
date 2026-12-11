@@ -130,9 +130,6 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            // Los contactos cifrados no vuelven a texto plano: el Down deja el respaldo vacío.
-            migrationBuilder.Sql("DROP TABLE IF EXISTS impuestos.contactos_respaldo_pendientes;");
-
             migrationBuilder.DropTable(
                 name: "contactos_liquidacion_departamentos",
                 schema: "impuestos");
@@ -182,6 +179,16 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                 maxLength: 20,
                 nullable: true,
                 comment: "@pii:high Teléfono de respaldo de la compañía.");
+
+            // Vuelve el respaldo que MigradorContactosRespaldo aún no había cifrado. Lo ya cifrado como contacto «General» no vuelve
+            // a texto plano: esas compañías quedan sin respaldo.
+            migrationBuilder.Sql("""
+                UPDATE impuestos.configuracion_empresa c
+                   SET direccion_respaldo = p.direccion, correo_respaldo = p.correo, telefono_respaldo = p.telefono
+                  FROM impuestos.contactos_respaldo_pendientes p
+                 WHERE p.tenant_id = c.tenant_id;
+                DROP TABLE IF EXISTS impuestos.contactos_respaldo_pendientes;
+                """);
         }
     }
 }

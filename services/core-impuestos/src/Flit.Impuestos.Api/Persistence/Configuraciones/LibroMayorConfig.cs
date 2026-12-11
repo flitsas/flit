@@ -184,6 +184,12 @@ internal sealed class PagoObligacionConfig : IEntityTypeConfiguration<PagoObliga
         builder.HasOne<ObligacionFiscal>().WithMany().HasForeignKey(x => x.ObligacionId)
             .HasConstraintName("fk_pagos_obligacion_obligacion").OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => x.ObligacionId).HasDatabaseName("ix_pagos_obligacion_obligacion");
+        builder.HasIndex(x => new { x.TenantId, x.ObligacionId }).HasDatabaseName("ix_pagos_obligacion_tenant_obligacion");
+        // Una anulación apunta a un pago existente y un pago se anula una sola vez. La tabla es append-only (trigger
+        // trg_pagos_obligacion_append_only, migración AjustesValidacionEsquema): anular es agregar otra fila.
+        builder.HasOne<PagoObligacion>().WithMany().HasForeignKey(x => x.AnulaId)
+            .HasConstraintName("fk_pagos_obligacion_anula").OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => x.AnulaId).IsUnique().HasFilter("anula_id IS NOT NULL").HasDatabaseName("uq_pagos_obligacion_anula");
     }
 }
 

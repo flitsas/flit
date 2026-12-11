@@ -13,7 +13,8 @@ namespace Flit.Impuestos.Api.Modulos.Libro;
 
 /// <summary>
 /// Rutas de pagos del libro mayor (HU #14959 E8; impuestos.v1.yaml 1.4.0): registrar, anular, plantilla e importación. Permiso
-/// <c>impuestos.gerencial.pagos.registrar</c>; el Super Admin escribe sobre la compañía de <c>?empresa</c>.
+/// <c>impuestos.gerencial.pagos.registrar</c>; el Super Admin escribe sobre la compañía de <c>?empresa</c>. El historial de pagos de
+/// una obligación (D21) solo pide <c>impuestos.gerencial.ver</c>; la lectura del Super Admin queda auditada (recurso <c>gerencial</c>).
 /// </summary>
 /// <example>
 /// <code>
@@ -28,6 +29,7 @@ internal static class PagosEndpoints
     {
         var g = api.MapGroup("/gerencial");
         g.MapPost("/obligaciones/{obligacionId:guid}/pagos", RegistrarAsync).RequirePermiso(Permisos.GerencialPagosRegistrar).CuerpoAcotado().WithName("RegistrarPagoObligacion");
+        g.MapGet("/obligaciones/{obligacionId:guid}/pagos", ListarAsync).RequirePermiso(Permisos.GerencialVer).SinCacheEnRespuesta().WithName("ListarPagosObligacion");
         g.MapPost("/pagos/{pagoId:guid}/anular", AnularAsync).RequirePermiso(Permisos.GerencialPagosRegistrar).WithName("AnularPagoObligacion");
         g.MapGet("/pagos/plantilla", () => Results.File(Plantilla(), ContentTypeXlsx, "plantilla-pagos-impuestos.xlsx"))
             .RequirePermiso(Permisos.GerencialPagosRegistrar).WithName("DescargarPlantillaPagos");
@@ -45,6 +47,16 @@ internal static class PagosEndpoints
         var actor = await nombres.NombreAsync(usuario, ct).ConfigureAwait(false);
         var pago = await pagos.RegistrarAsync(empresa, obligacionId, entrada ?? new PagoEntradaDto(null, null, null), FuentesPago.Manual, actor, ct).ConfigureAwait(false);
         return Results.Created($"{Program.Prefijo}/gerencial/obligaciones/{obligacionId}/pagos/{pago.Id}", pago);
+    }
+
+    private static async Task<IResult> ListarAsync(
+        Guid obligacionId, HttpContext http, UsuarioActual usuario, ServicioConfiguracion configuracion, AmbitoDeLaEmpresa ambito,
+        AuditoriaLecturaBackoffice auditoria, ServicioPagos pagos, CancellationToken ct)
+    {
+        var (empresa, _) = await LiquidacionesEndpoints.EmpresaDeEscrituraAsync(http.Request.Query[EmpresaExplicita.Parametro], usuario, configuracion, ambito, ct).ConfigureAwait(false);
+        if (usuario.EsSuperAdmin)
+            await auditoria.RegistrarAsync(empresa, GerencialEndpoints.Recurso, ct).ConfigureAwait(false);
+        return Results.Ok(await pagos.ListarAsync(empresa, obligacionId, ct).ConfigureAwait(false));
     }
 
     private static async Task<IResult> AnularAsync(
