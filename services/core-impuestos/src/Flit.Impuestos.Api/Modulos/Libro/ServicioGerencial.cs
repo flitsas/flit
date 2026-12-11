@@ -29,7 +29,7 @@ internal sealed record FilaGerencial(
 }
 
 /// <summary>Una placa del alcance con sus atributos de flota.</summary>
-internal sealed record PlacaGerencial(Guid Id, Guid TenantId, string? Departamento, string? Servicio, string? Energia, int? ModeloAnio, decimal? Avaluo);
+internal sealed record PlacaGerencial(Guid Id, Guid TenantId, string? Departamento, string? Servicio, string? Energia, int? ModeloAnio, decimal? Avaluo, string Placa = "");
 
 /// <summary>
 /// Lecturas de las vistas gerenciales (HU #14959 F1, F3, F4, F5; plan D.3–D.6): SQL sobre <c>obligaciones_fiscales</c> y
@@ -82,7 +82,7 @@ internal static class ServicioGerencial
     public static async Task<List<PlacaGerencial>> PlacasAsync(ImpuestosDb db, AlcanceLectura alcance, FiltrosGerenciales f, CancellationToken ct)
     {
         var sql = $"""
-            SELECT p.id, p.tenant_id, p.departamento_matricula, p.servicio, p.energia, p.modelo_anio, p.avaluo_ultimo
+            SELECT p.id, p.tenant_id, p.departamento_matricula, p.servicio, p.energia, p.modelo_anio, p.avaluo_ultimo, p.placa
               FROM impuestos.placas_compania p
              WHERE p.tenant_id = ANY(@empresas) AND p.activa
                AND (@departamento IS NULL OR p.departamento_matricula = @departamento)
@@ -90,7 +90,7 @@ internal static class ServicioGerencial
                {FiltroPlaca}
             """;
         return await LeerAsync(db, sql, alcance, f, null, null, l => new PlacaGerencial(
-            l.GetGuid(0), l.GetGuid(1), Texto(l, 2), Texto(l, 3), Texto(l, 4), l.IsDBNull(5) ? null : l.GetInt32(5), Dec(l, 6)), ct).ConfigureAwait(false);
+            l.GetGuid(0), l.GetGuid(1), Texto(l, 2), Texto(l, 3), Texto(l, 4), l.IsDBNull(5) ? null : l.GetInt32(5), Dec(l, 6), l.GetString(7)), ct).ConfigureAwait(false);
     }
 
     /// <summary>Σ de los presupuestos del año en el alcance; null si ninguna compañía lo definió.</summary>

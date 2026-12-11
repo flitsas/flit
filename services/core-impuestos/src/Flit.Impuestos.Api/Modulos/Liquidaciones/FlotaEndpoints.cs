@@ -23,6 +23,7 @@ public static class FlotaEndpoints
         Libro.PagosEndpoints.Map(api);
         Alertas.AlertasEndpoints.Map(api);
         Libro.GerencialEndpoints.Map(api);
+        Proyeccion.ProyeccionEndpoints.Map(api);
         return liquidaciones;
     }
 

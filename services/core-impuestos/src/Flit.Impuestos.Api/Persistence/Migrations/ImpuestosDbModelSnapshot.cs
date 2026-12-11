@@ -187,6 +187,56 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.BeneficioVigencia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("codigo");
+
+                    b.Property<string>("Descripcion")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("descripcion");
+
+                    b.Property<string>("Fuente")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("fuente");
+
+                    b.Property<decimal>("Porcentaje")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("porcentaje");
+
+                    b.HasKey("Id")
+                        .HasName("pk_beneficios_vigencia");
+
+                    b.HasIndex("Anio", "Codigo")
+                        .IsUnique()
+                        .HasDatabaseName("ux_beneficios_vigencia_codigo");
+
+                    b.ToTable("beneficios_vigencia", "impuestos", t =>
+                        {
+                            t.HasComment("Beneficios tributarios de cada vigencia para el simulador (G1).");
+
+                            t.HasCheckConstraint("ck_beneficios_fuente", "length(btrim(fuente)) > 0");
+
+                            t.HasCheckConstraint("ck_beneficios_porcentaje", "porcentaje BETWEEN 0 AND 100");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.CargaMasivaTrabajo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -282,6 +332,66 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                             t.HasComment("Archivos de carga masiva procesados por trozos en segundo plano.");
 
                             t.HasCheckConstraint("ck_cargas_masivas_estado", "estado IN ('PENDIENTE', 'PROCESANDO', 'LISTA', 'ERROR')");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.CatalogoTarifas", b =>
+                {
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<DateTimeOffset>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<string>("ActualizadoPor")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("actualizado_por")
+                        .HasComment("@pii:medium Nombre del usuario interno (en claro por decisión del usuario)");
+
+                    b.Property<decimal>("Depreciacion")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)")
+                        .HasColumnName("depreciacion");
+
+                    b.Property<decimal>("IpcBase")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)")
+                        .HasColumnName("ipc_base");
+
+                    b.Property<decimal>("IpcConservador")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)")
+                        .HasColumnName("ipc_conservador");
+
+                    b.Property<decimal>("IpcOptimista")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)")
+                        .HasColumnName("ipc_optimista");
+
+                    b.Property<bool>("Validado")
+                        .HasColumnType("boolean")
+                        .HasColumnName("validado");
+
+                    b.Property<DateTimeOffset?>("ValidadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("validado_en");
+
+                    b.Property<string>("ValidadoPor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("validado_por")
+                        .HasComment("@pii:medium Nombre del usuario interno (en claro por decisión del usuario)");
+
+                    b.HasKey("Anio")
+                        .HasName("pk_catalogos_tarifas");
+
+                    b.ToTable("catalogos_tarifas", "impuestos", t =>
+                        {
+                            t.HasComment("Catálogo de tarifas del simulador por vigencia (G1). Global, solo Super Admin. Sin tramos de descuento.");
                         });
                 });
 
@@ -2117,6 +2227,56 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.TarifaVigencia", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Anio")
+                        .HasColumnType("integer")
+                        .HasColumnName("anio");
+
+                    b.Property<decimal>("AvaluoDesde")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("avaluo_desde");
+
+                    b.Property<decimal?>("AvaluoHasta")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("avaluo_hasta");
+
+                    b.Property<string>("Fuente")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("fuente");
+
+                    b.Property<decimal>("TarifaMilaje")
+                        .HasPrecision(9, 4)
+                        .HasColumnType("numeric(9,4)")
+                        .HasColumnName("tarifa_milaje");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tarifas_vigencia");
+
+                    b.HasIndex("Anio", "AvaluoDesde")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tarifas_vigencia_desde");
+
+                    b.ToTable("tarifas_vigencia", "impuestos", t =>
+                        {
+                            t.HasComment("Tarifas por rango de avalúo de cada vigencia (G1). Sin tramos de descuento.");
+
+                            t.HasCheckConstraint("ck_tarifas_fuente", "length(btrim(fuente)) > 0");
+
+                            t.HasCheckConstraint("ck_tarifas_milaje", "tarifa_milaje >= 0");
+
+                            t.HasCheckConstraint("ck_tarifas_rango", "avaluo_desde >= 0 AND (avaluo_hasta IS NULL OR avaluo_hasta > avaluo_desde)");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Platform.Sdk.Messaging.InboxMessage", b =>
                 {
                     b.Property<Guid>("EventId")
@@ -2218,6 +2378,16 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         {
                             t.HasComment("Llaves de ASP.NET Data Protection del servicio, cifradas con su certificado. Sin tenant.");
                         });
+                });
+
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.BeneficioVigencia", b =>
+                {
+                    b.HasOne("Flit.Impuestos.Api.Persistence.CatalogoTarifas", null)
+                        .WithMany()
+                        .HasForeignKey("Anio")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_beneficios_vigencia_catalogo");
                 });
 
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.CargaMasivaTrabajo", b =>
@@ -2341,6 +2511,16 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_recibos_liquidacion_items");
+                });
+
+            modelBuilder.Entity("Flit.Impuestos.Api.Persistence.TarifaVigencia", b =>
+                {
+                    b.HasOne("Flit.Impuestos.Api.Persistence.CatalogoTarifas", null)
+                        .WithMany()
+                        .HasForeignKey("Anio")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_tarifas_vigencia_catalogo");
                 });
 #pragma warning restore 612, 618
         }
