@@ -92,7 +92,9 @@ public sealed class OtUsuarioAlcanceClientesIntegrationTests(PostgresDatabaseFix
             .Select(i => i.ClientTenantId).Should().BeEquivalentTo([HierarchyScenario.C1]);
         (await repo.GetBandejaCountersAsync(HierarchyScenario.O, null, cancellationToken: Ct))!.PorDecidir.Should().Be(1);
         (await repo.GetByIdAsync(HierarchyScenario.O, c1Proc, Ct)).Should().NotBeNull();
-        (await repo.GetByIdAsync(HierarchyScenario.O, c2Proc, Ct)).Should().BeNull("compañía no asignada = 404");
+        // HU #14966: la compañía no asignada ya no es 404 sino 403 OT_PROCEDURE_OUT_OF_SCOPE.
+        await FluentActions.Awaiting(() => repo.GetByIdAsync(HierarchyScenario.O, c2Proc, Ct))
+            .Should().ThrowAsync<Flit.Admin.Domain.OtClientProcedures.OtProcedureOutOfClientScopeException>();
         (await repo.ListAccessibleRefsAsync(HierarchyScenario.O, null, [c1Proc, c2Proc], cancellationToken: Ct))
             .Select(r => r.Id).Should().BeEquivalentTo([c1Proc]);
     }
