@@ -527,7 +527,18 @@ public sealed class OpenApiDiagnosticoContratoTests
             .And.Contain("enum: [EN_CURSO, PENDIENTE, COMPLETADO, ERROR]");
         Bloque("ListaConsultasImpuesto:", sangria: 4).Should().Contain("required: [items]");
         Bloque("VerificacionPagoImpuesto:", sangria: 4).Should().Contain("required: [id, estado]");
-        Yaml.Value.Should().Contain("SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO o YA_LIQUIDADA_HOY");
+        Yaml.Value.Should().Contain("SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO, YA_LIQUIDADA_HOY o EN_CURSO_HOY");
+    }
+
+    // HU #14959 (D10.3) — 1.9.0: motivo_na suma EN_CURSO_HOY («Consulta de impuesto en curso hoy») en la nota de versión y en las dos
+    // descripciones de motivo_na; ninguna conserva la lista vieja sin el motivo nuevo.
+    [Fact]
+    public void Version_1_9_0_motivo_na_suma_en_curso_hoy()
+    {
+        Bloque("info:", sangria: 0).Should().Contain("EN_CURSO_HOY").And.Contain("Consulta de impuesto en curso hoy");
+        var lista = "SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO, YA_LIQUIDADA_HOY o EN_CURSO_HOY";
+        System.Text.RegularExpressions.Regex.Count(Yaml.Value, System.Text.RegularExpressions.Regex.Escape(lista)).Should().Be(2);
+        Yaml.Value.Should().NotContain("SIN_DOCUMENTO_LOCATARIO o YA_LIQUIDADA_HOY");
     }
 
     private static string Bloque(string cabecera, int sangria, string? desde = null)

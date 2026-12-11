@@ -1,6 +1,7 @@
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 using Flit.Diagnostico.Api.Persistence;
+using Flit.Diagnostico.Api.Persistence.Configuraciones;
 using Flit.Diagnostico.Api.Plataforma;
 using Flit.Diagnostico.Domain.Consultas;
 using Flit.Diagnostico.Tests.Aislamiento;
@@ -15,8 +16,9 @@ namespace Flit.Diagnostico.Tests.Consultas;
 
 /// <summary>
 /// HU #14959, B8 (plan de corrección de flota 2c, D10 y D10.1) — regla del mismo día del impuesto en Diagnóstico. El envío automático
-/// de la celda de impuesto se omite (N/A <c>YA_LIQUIDADA_HOY</c>, «Ya consultado hoy: paz y salvo») solo si la ÚLTIMA consulta de
-/// impuesto de hoy (día en America/Bogota) de esa placa y de la MISMA compañía quedó en paz y salvo, sin obligación o en curso. Si
+/// de la celda de impuesto se omite solo si la ÚLTIMA consulta de impuesto de hoy (día en America/Bogota) de esa placa y de la MISMA
+/// compañía quedó en paz y salvo o sin obligación (N/A <c>YA_LIQUIDADA_HOY</c>, «Ya consultado hoy: paz y salvo») o sigue en curso
+/// (N/A <c>EN_CURSO_HOY</c>, «Consulta de impuesto en curso hoy», D10.3). Si
 /// quedó con deuda o en error, se consulta el portal de nuevo. Lo de otra compañía nunca cuenta. PostgreSQL real; placa ficticia
 /// TST901 (la de <see cref="SolicitudImpuestoTests.SembrarAsync"/>); la consulta anterior va en otro lote de la misma placa.
 /// </summary>
@@ -76,9 +78,10 @@ public sealed class ReglaMismoDiaDiagnosticoTests
         RotulosDiagnostico.MotivosNa["YA_LIQUIDADA_HOY"].Should().Be("Ya consultado hoy: paz y salvo");
     }
 
-    // Escenario técnico «en curso»: la última de hoy de la placa sigue en vuelo; el envío automático se omite.
+    // Escenario técnico «en curso» (D10.3): la última de hoy de la placa sigue en vuelo; el envío automático se omite y la celda queda
+    // N/A EN_CURSO_HOY («Consulta de impuesto en curso hoy»), no YA_LIQUIDADA_HOY: todavía no se sabe si está en paz y salvo.
     [Fact]
-    public async Task La_ultima_del_dia_en_curso_omite_el_envio()
+    public async Task La_ultima_del_dia_en_curso_omite_el_envio_y_queda_en_curso_hoy()
     {
         var ct = TestContext.Current.CancellationToken;
         var reloj = new RelojManual();
@@ -91,7 +94,31 @@ public sealed class ReglaMismoDiaDiagnosticoTests
         var (publicadas, celda) = await PublicarAsync(api, sembrado.Empresa, sembrado.ImpuestoId, ct);
 
         publicadas.Should().Be(0);
-        (celda.Estado, celda.MotivoNa).Should().Be((EstadoCelda.Na, (MotivoNa?)MotivoNa.YaLiquidadaHoy));
+        (celda.Estado, celda.TrabajoId).Should().Be((EstadoCelda.Na, (Guid?)null));
+        celda.MotivoNa.Should().NotBeNull();
+        CodigosDeEnum.Codigo(celda.MotivoNa!.Value).Should().Be("EN_CURSO_HOY");
+        RotulosDiagnostico.MotivosNa.GetValueOrDefault("EN_CURSO_HOY").Should().Be("Consulta de impuesto en curso hoy");
+        (await OutboxDePrueba.TrabajosAsync(api, ct)).Should().NotContain(t => t.ConsultaId == sembrado.ImpuestoId);
+    }
+
+    // D10.3 — en paz y salvo de la mañana seguida de una en curso: manda la última, que está en curso (EN_CURSO_HOY).
+    [Fact]
+    public async Task Paz_y_salvo_seguida_de_una_en_curso_queda_en_curso_hoy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var reloj = new RelojManual();
+        await using var api = await MotorNa.ArrancarAsync(b => b.Services.AddSingleton<TimeProvider>(reloj));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var sembrado = await SolicitudImpuestoTests.SembrarAsync(api, ct);
+        var ahora = MediodiaDeManana(reloj);
+        await PreviaAsync(sembrado.Empresa, EstadoCelda.Completado, PazYSalvo, ahora.AddMinutes(-60), ct, "Lote en paz y salvo");
+        await PreviaAsync(sembrado.Empresa, EstadoCelda.EnCurso, null, ahora.AddMinutes(-3), ct, "Lote en curso");
+
+        var (publicadas, celda) = await PublicarAsync(api, sembrado.Empresa, sembrado.ImpuestoId, ct);
+
+        publicadas.Should().Be(0);
+        celda.Estado.Should().Be(EstadoCelda.Na);
+        CodigosDeEnum.Codigo(celda.MotivoNa!.Value).Should().Be("EN_CURSO_HOY");
     }
 
     // Escenario técnico «sin obligación»: la última de hoy no tiene deuda ni vigencias; el envío automático se omite.

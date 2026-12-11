@@ -80,8 +80,9 @@ info:
     ListaConsultasImpuesto) y POST /diagnosticos/{id}/vehiculos/{vid}/impuesto/verificar-pago (permiso
     diagnostico.consultas.reprocesar; 202 VerificacionPagoImpuesto, 409 CONSULTA_EN_CURSO). motivo_na suma
     YA_LIQUIDADA_HOY (rótulo «Ya consultado hoy: paz y salvo»): la carga automática no consulta el impuesto si la última
-    consulta de hoy (America/Bogota) de la placa en la compañía quedó en paz y salvo, sin obligación o en curso; con deuda
-    o en error se consulta de nuevo. Ningún campo existente cambia de forma.
+    consulta de hoy (America/Bogota) de la placa en la compañía quedó en paz y salvo o sin obligación. motivo_na suma
+    también EN_CURSO_HOY (rótulo «Consulta de impuesto en curso hoy»): la carga automática tampoco la consulta si esa
+    última consulta de hoy sigue en curso. Con deuda o en error se consulta de nuevo. Ningún campo existente cambia de forma.
 
     Versión 1.8.1 (ajuste del impuesto, revisión 2026-12-09): cambio aditivo. Las advertencias de DetalleCelda declaran codigo
     (string, nullable, opcional): el warnings[].code del aviso, que el servidor ya enviaba; ausente en una validación. tipo_error
@@ -6510,7 +6511,7 @@ components:
         motivo_na:
           type: string
           nullable: true
-          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO o YA_LIQUIDADA_HOY."
+          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO, YA_LIQUIDADA_HOY o EN_CURSO_HOY."
         motivo_na_etiqueta:
           type: string
           nullable: true
@@ -7218,7 +7219,7 @@ components:
         motivo_na:
           type: string
           nullable: true
-          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO o YA_LIQUIDADA_HOY."
+          description: "Solo con estado NA: SERVICIO_PUBLICO, DEPARTAMENTO_NO_SOPORTADO, SIN_DOCUMENTO_LOCATARIO, YA_LIQUIDADA_HOY o EN_CURSO_HOY."
         tipo_error:
           type: string
           nullable: true

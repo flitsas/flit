@@ -9,7 +9,8 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas;
 /// <summary>
 /// Regla del mismo día del impuesto departamental (HU #14959, B8; plan de corrección de flota 2c, D10 y D10.1). El envío automático
 /// de una celda de impuesto se omite solo si la ÚLTIMA consulta de impuesto de hoy de esa placa, de la MISMA compañía, quedó en paz y
-/// salvo, sin obligación (<c>tiene_deuda=false</c>) o sigue en curso. Si quedó con deuda o en error, se vuelve a consultar el portal.
+/// salvo o sin obligación (<c>tiene_deuda=false</c>; N/A <see cref="MotivoNa.YaLiquidadaHoy"/>) o sigue en curso (N/A
+/// <see cref="MotivoNa.EnCursoHoy"/>, D10.3). Si quedó con deuda o en error, se vuelve a consultar el portal.
 /// <para>
 /// «Hoy» es el día calendario en <c>America/Bogota</c> (<see cref="RangoDelDia"/>): se usa la zona del sistema y, si el host no la
 /// tiene (Windows sin ICU con <c>InvariantGlobalization</c>), su desfase fijo UTC−5, que es el mismo porque Colombia no tiene horario
@@ -21,8 +22,8 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas;
 /// </summary>
 /// <example>
 /// <code>
-/// if (await ReglaMismoDiaImpuesto.OmitirAsync(db, celda, reloj.GetUtcNow(), ct))
-///     await publicador.CerrarAsync(celda, ResultadoCelda.Na(MotivoNa.YaLiquidadaHoy), [], null, ct);
+/// if (await ReglaMismoDiaImpuesto.MotivoOmisionAsync(db, celda, reloj.GetUtcNow(), ct) is { } motivo)
+///     await publicador.CerrarAsync(celda, ResultadoCelda.Na(motivo), [], null, ct);
 /// </code>
 /// </example>
 internal static class ReglaMismoDiaImpuesto
@@ -40,8 +41,11 @@ internal static class ReglaMismoDiaImpuesto
         return (inicio.ToUniversalTime(), inicio.AddDays(1).ToUniversalTime());
     }
 
-    /// <summary>Verdadero si el envío automático de <paramref name="celda"/> se omite hoy (ver la clase).</summary>
-    public static async Task<bool> OmitirAsync(DiagnosticoDb db, CeldaConsulta celda, DateTimeOffset ahora, CancellationToken ct)
+    /// <summary>
+    /// Motivo N/A con el que se omite hoy el envío automático de <paramref name="celda"/> (<see cref="MotivoNa.EnCursoHoy"/> o
+    /// <see cref="MotivoNa.YaLiquidadaHoy"/>); null si se envía (ver la clase).
+    /// </summary>
+    public static async Task<MotivoNa?> MotivoOmisionAsync(DiagnosticoDb db, CeldaConsulta celda, DateTimeOffset ahora, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(celda);
@@ -50,7 +54,7 @@ internal static class ReglaMismoDiaImpuesto
             .Where(v => v.TenantId == empresa && v.Id == celda.VehiculoId)
             .Select(v => v.Placa).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (string.IsNullOrEmpty(placa))
-            return false;
+            return null;
 
         var (inicio, fin) = RangoDelDia(ahora);
         var ultima = await (
@@ -65,8 +69,11 @@ internal static class ReglaMismoDiaImpuesto
                 select new { c.Estado, c.Payload })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
-        return ultima is not null
-            && (ultima.Estado == EstadoCelda.EnCurso || (ultima.Estado == EstadoCelda.Completado && TieneDeuda(ultima.Payload) == false));
+        if (ultima is null)
+            return null;
+        if (ultima.Estado == EstadoCelda.EnCurso)
+            return MotivoNa.EnCursoHoy;
+        return ultima.Estado == EstadoCelda.Completado && TieneDeuda(ultima.Payload) == false ? MotivoNa.YaLiquidadaHoy : null;
     }
 
     /// <summary>

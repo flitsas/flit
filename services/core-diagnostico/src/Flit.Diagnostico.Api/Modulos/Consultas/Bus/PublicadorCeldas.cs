@@ -18,8 +18,8 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 /// <item>Reutilización del mismo día (HU #13739, D-10; Q3 del diseño): si la misma compañía ya tiene hoy el dato de esa placa y
 /// fuente, se copia y la celda se cierra en la misma transacción, sin mensaje ni consumo. El reproceso (HU #13746, R-1) nunca
 /// reutiliza. El impuesto automático de lote tampoco: sigue la regla del mismo día por resultado (<see cref="ReglaMismoDiaImpuesto"/>,
-/// HU #14959): si la última consulta de hoy de la placa quedó en paz y salvo, sin obligación o en curso, la celda se cierra N/A
-/// <c>YA_LIQUIDADA_HOY</c>; si quedó con deuda o en error, se publica.</item>
+/// HU #14959): si la última consulta de hoy de la placa quedó en paz y salvo o sin obligación, la celda se cierra N/A
+/// <c>YA_LIQUIDADA_HOY</c>; si sigue en curso, N/A <c>EN_CURSO_HOY</c> (D10.3); si quedó con deuda o en error, se publica.</item>
 /// <item>Las consultas las arma el <see cref="IConstructorSolicitud"/> de su fuente. Si no hay ninguna (sin vehículo, sin placa,
 /// sin personas, departamento no soportado) la celda se cierra con <see cref="IEjecutorCelda.SinConsultaAsync"/>.</item>
 /// <item>Si hay consultas: <c>trabajo_id</c> nuevo (UUIDv7, <see cref="CeldaConsulta.TrabajoId"/>), la celda queda EN_CURSO con
@@ -118,10 +118,10 @@ internal sealed partial class PublicadorCeldas(
         }
 
         var esExpress = await EsExpressAsync(celda.DiagnosticoId, ct).ConfigureAwait(false);
-        if (reglaDelDia && await ReglaMismoDiaImpuesto.OmitirAsync(db, celda, ahora, ct).ConfigureAwait(false))
+        if (reglaDelDia && await ReglaMismoDiaImpuesto.MotivoOmisionAsync(db, celda, ahora, ct).ConfigureAwait(false) is { } omision)
         {
-            YaConsultadaHoy(log, celda.Id);
-            await CerrarAsync(celda, ResultadoCelda.Na(MotivoNa.YaLiquidadaHoy), [], versionTablero, ct, recalcular).ConfigureAwait(false);
+            YaConsultadaHoy(log, celda.Id, omision);
+            await CerrarAsync(celda, ResultadoCelda.Na(omision), [], versionTablero, ct, recalcular).ConfigureAwait(false);
             return 0;
         }
 
@@ -247,8 +247,8 @@ internal sealed partial class PublicadorCeldas(
     private static partial void EnEspera(ILogger logger, Guid celdaId, string? departamento);
 
     [LoggerMessage(EventId = 137392, Level = LogLevel.Information,
-        Message = "La celda {CeldaId} de impuesto no se envía: la última consulta de hoy de la placa quedó en paz y salvo, sin obligación o en curso")]
-    private static partial void YaConsultadaHoy(ILogger logger, Guid celdaId);
+        Message = "La celda {CeldaId} de impuesto no se envía: la última consulta de hoy de la placa quedó en paz y salvo, sin obligación o en curso ({Motivo})")]
+    private static partial void YaConsultadaHoy(ILogger logger, Guid celdaId, MotivoNa motivo);
 
     [LoggerMessage(EventId = 137390, Level = LogLevel.Information, Message = "La celda {CeldaId} de {Fuente} reutilizó sin consumo el dato del mismo día de la celda {Original}")]
     private static partial void Reutilizada(ILogger logger, Guid celdaId, Fuente fuente, Guid original);
