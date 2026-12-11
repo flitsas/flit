@@ -12,6 +12,9 @@ import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { hrefBandeja, pesosCorto } from "@/lib/reportes";
 import { useCarga } from "@/lib/useCarga";
+import { GestionGerente, TarjetaSinNotificacion } from "@/components/reportes/gerente/GestionGerente";
+import { hojasGestionGerente, parte } from "@/components/reportes/gerente/excelGerente";
+import type { OperacionGerente } from "@/lib/gerente";
 import { BotonExcel } from "./excel";
 import { hojasGestion } from "./excelGestion";
 import { BarraFiltros, useFiltrosUrl } from "./filtrosUrl";
@@ -31,7 +34,13 @@ export function GestionReporte() {
   const datos = useCarga(clave, (signal) =>
     apiFetch<RespuestaGestion>("/reportes/gestion", { signal, query: { empresa: filtros.empresa, nit: filtros.nit, desde: filtros.desde, hasta: filtros.hasta } }),
   );
+  // Epic #14971: lo nuevo del gerente, con el mismo alcance. Si falla, lo de siempre sigue igual.
+  const gerente = useCarga(clave && `gerente-operacion:${clave}`, (signal) =>
+    apiFetch<OperacionGerente>("/reportes/gerente/operacion", { signal, query: { empresa: filtros.empresa, nit: filtros.nit, desde: filtros.desde, hasta: filtros.hasta } }),
+  );
   const g = datos.estado === "ready" ? datos.datos?.gestion : undefined;
+  // HU #14990: las hojas nuevas salen de lo ya cargado; si no cargó, la hoja no sale y «Notas» lo dice.
+  const excelGerente = hojasGestionGerente(parte(gerente), conPeriodo);
   const a = datos.estado === "ready" ? datos.datos?.alcance : undefined;
   const corte: CorteBandeja = {
     imposicionDesde: a?.desde ?? undefined,
@@ -70,10 +79,12 @@ export function GestionReporte() {
                   : "Todo lo pendiente (activo y sin pagar) a hoy, sin importar cuándo se impuso.",
                 `«Entraron» y «Dejaron de estar pendientes» cuentan ${ventana}.`,
                 "Derechos de petición por organismo: agrupados por el organismo del comparendo.",
+                ...excelGerente.notas,
               ],
             }}
-            hojas={datos.datos && datos.estado === "ready" ? () => hojasGestion(datos.datos!, ventana) : null}
-            deshabilitado={datos.estado !== "ready" || !!errorUrl}
+            hojas={datos.datos && datos.estado === "ready" ? () => [...hojasGestion(datos.datos!, ventana), ...excelGerente.hojas] : null}
+            // Espera también lo nuevo del gerente: sin ello el archivo no sería el de la pantalla.
+            deshabilitado={datos.estado !== "ready" || gerente.estado === "loading" || !!errorUrl}
           />
         }
       />
@@ -116,9 +127,19 @@ export function GestionReporte() {
             <TarjetaMetrica etiqueta="Vehículos" cifra={n(r.vehiculos)} pie="Con al menos un pendiente" />
             <TarjetaMetrica etiqueta="Entraron" cifra={n(r.nuevos30)} pie={`Comparendos nuevos ${ventana}`} />
             <TarjetaMetrica etiqueta="Dejaron de estar pendientes" cifra={n(r.resueltos30)} pie={`Pagados o cerrados ${ventana}`} />
+            <TarjetaSinNotificacion carga={gerente} corte={limpio(corte)} empresa={filtros.empresa} />
           </div>
 
-          <OperacionInicio o={g.operacion} empresa={filtros.empresa} corte={corte} sinTasa />
+          <OperacionInicio
+            o={g.operacion}
+            empresa={filtros.empresa}
+            corte={corte}
+            sinTasa
+            origen="reportes"
+            concentracionValor={gerente.estado === "ready" ? (gerente.datos?.concentracionValor ?? null) : null}
+          />
+
+          <GestionGerente carga={gerente} corte={limpio(corte)} empresa={filtros.empresa} />
 
           <PanelInicio
             titulo="Organismos con más comparendos"
@@ -134,7 +155,7 @@ export function GestionReporte() {
                 etiqueta: o.nombre,
                 valor: o.cantidad,
                 cifra: `${n(o.cantidad)} · ${pesosCorto(o.valor)}`,
-                href: o.organismoId && o.cantidad > 0 ? hrefBandeja({ organismos: o.organismoId, pagado: "false", ...limpio(corte) }, { empresa: filtros.empresa }) : undefined,
+                href: o.organismoId && o.cantidad > 0 ? hrefBandeja({ organismos: o.organismoId, pagado: "false", ...limpio(corte) }, { empresa: filtros.empresa, origen: "reportes" }) : undefined,
                 ariaLabel: o.organismoId ? `${o.nombre}: ${n(o.cantidad)} comparendos pendientes por ${formatoPesos(o.valor)}. Ver en la bandeja` : undefined,
               }))}
             />

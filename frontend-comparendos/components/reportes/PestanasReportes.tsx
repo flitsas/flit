@@ -23,6 +23,8 @@ const TODAS: (PestanaReporte & { visible: (s: SesionComparendos | null) => boole
   { id: "resumen", label: "Resumen", segmento: null, visible: (s) => tienePermiso(s, P.reportesVer) },
   { id: "gestion", label: "Gestión", segmento: "gestion", visible: (s) => tienePermiso(s, P.reportesVer) },
   { id: "dp", label: "Derechos de petición", segmento: "dp", visible: (s) => tienePermiso(s, P.reportesVer) },
+  // Epic #14971: la placa y el conductor que más le cuestan a la empresa; mismo permiso que el resto de Reportes.
+  { id: "vehiculos", label: "Vehículos", segmento: "vehiculos", visible: (s) => tienePermiso(s, P.reportesVer) },
   { id: "productividad", label: "Productividad", segmento: "productividad", visible: (s) => tienePermiso(s, P.productividadVer) },
   { id: "consultas", label: "Consultas", segmento: "consultas", visible: (s) => tienePermiso(s, P.reportesConsultas) },
   { id: "plataforma", label: "Plataforma", segmento: "plataforma", visible: (s) => !!s?.usuario.esSuperAdmin },

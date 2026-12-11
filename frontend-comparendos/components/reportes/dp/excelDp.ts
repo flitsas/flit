@@ -14,7 +14,7 @@ const COLUMNAS_FILA = (primera: string): XlsxColumn[] => [
 const fila = (f: FilaDp, nombre: string) => [nombre, f.enviados, f.favorables, f.desfavorables, f.sinRespuesta, porcentaje(f.tasaExito), f.diasPromedio];
 
 /** Hojas de Derechos de petición: las mismas cifras de la pantalla (la tasa y el ahorro son los del Resumen). */
-export function hojasDp(d: ReporteDp): XlsxSheet[] {
+export function hojasDp(d: ReporteDp, termino?: Map<string, { respondidos: number; aTiempo: number }>): XlsxSheet[] {
   const hojas: XlsxSheet[] = [
     {
       name: "Indicadores",
@@ -34,7 +34,15 @@ export function hojasDp(d: ReporteDp): XlsxSheet[] {
       columns: [{ header: "Día", width: 14 }, { header: "Enviados (acumulado)", width: 20 }, { header: "Respondidos (acumulado)", width: 22 }],
       rows: d.acumulado.map((p) => [dia(p.dia), p.enviados, p.respondidos]),
     },
-    { name: "Por organismo", columns: COLUMNAS_FILA("Organismo"), rows: d.porOrganismo.map((f) => fila(f, f.nombre)) },
+    {
+      name: "Por organismo",
+      // Epic #14971: respondidos en término y respondidos, unidos por la clave de la fila (si cargaron).
+      columns: [...COLUMNAS_FILA("Organismo"), ...(termino ? [{ header: "Respondidos en término", width: 22 }, { header: "Respondidos", width: 14 }] : [])],
+      rows: d.porOrganismo.map((f) => {
+        const t = termino?.get(f.clave);
+        return [...fila(f, f.nombre), ...(termino ? [t ? t.aTiempo : null, t ? t.respondidos : null] : [])];
+      }),
+    },
     {
       name: "Por infracción",
       columns: COLUMNAS_FILA("Infracción"),
