@@ -18,6 +18,9 @@ import {
 } from '@/lib/auth/jwt';
 import { useSeleccionLote, type ModeloSeleccionLote } from '@/hooks/useSeleccionLote';
 import { BarraSeleccionLote, CasillaFilaLote } from './BarraSeleccionLote';
+import { BotonCargarDocumentos } from './BotonCargarDocumentos';
+import { canCargarDocumentosMasivo } from '@/lib/tramites/carga-documentos/permisos';
+import type { TramiteMarcado } from '@/lib/tramites/carga-documentos/tipos';
 import { BotonDescargaMasivaZip } from './DescargaMasivaConfirmModal';
 import { useMostrarLoteDescarga } from '@/components/shared/LoteDescargaTracker';
 import type { LoteConsolidados, TipoDocumentoLote } from '@/lib/api/types-consolidado-lotes';
@@ -466,9 +469,12 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   // hueco vacío se veía como “espacio muerto” al inicio de Radicado.
   // HU #13380 — con el permiso de descarga masiva la pista existe siempre: cada fila lleva casilla.
   const [puedeLote, setPuedeLote] = useState(false);
+  // Épica #14676 (HU 5.1) — con el permiso de adjuntar documentos también hay casillas y barra, para
+  // «Cargar documentos». Es aditivo: solo suma una condición; la descarga y la pausa siguen con las suyas.
+  const [puedeCargarDocs, setPuedeCargarDocs] = useState(false);
   const includeSelectColumn = useMemo(
-    () => puedeLote || items.some((it) => it.origin === 'ict' && it.estado === 'borrador'),
-    [items, puedeLote],
+    () => puedeLote || puedeCargarDocs || items.some((it) => it.origin === 'ict' && it.estado === 'borrador'),
+    [items, puedeLote, puedeCargarDocs],
   );
   /**
    * Columnas realmente pintadas = preferencia del usuario menos las que no aplican al tipo de
@@ -528,6 +534,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsAdmin(isSuperAdmin(payload));
     setPuedeLote(canDescargarConsolidadosMasivo(payload));
+    setPuedeCargarDocs(canCargarDocumentosMasivo(payload));
   }, []);
   /**
    * HU #12362 — tenant del usuario, con el que `isNetworkReadOnly` decide si una fila es de un
@@ -1285,6 +1292,26 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const accionPausa = accionPausaLote(particionPausa.pausables);
   const muestraPausa = seleccionTieneBorradorIct(particionPausa);
 
+  // Épica #14676 (HU 5.1) — trámites marcados uno a uno para «Cargar documentos». Como la pausa, solo
+  // aplica con ids conocidos en el cliente (no con «todos los del filtro»); el resumen guardado al marcar
+  // cubre las filas de otras páginas. Un id sin resumen no se puede verificar: estado vacío = no elegible.
+  const marcadosParaCarga = useMemo<TramiteMarcado[]>(() => {
+    if (lote.modo !== 'ids') return [];
+    const porId = new Map(items.map((it) => [it.id, it] as const));
+    return lote.modelo.ids.map((id) => {
+      const fila = porId.get(id) ?? resumenesMarcados.get(id);
+      return {
+        id,
+        referenceNumber: fila?.referenceNumber ?? id,
+        placa: fila?.placa ?? null,
+        estado: fila?.estado ?? '',
+        tenantId: fila?.tenantId ?? null,
+        companiaNombre: fila?.companiaNombre ?? null,
+        tipoNombre: fila?.tipoNombre ?? null,
+      };
+    });
+  }, [items, lote.modo, lote.modelo.ids, resumenesMarcados]);
+
   // HU #14668 (AC2) — estado del modal de pausa masiva.
   const [bulkPauseModalState, setBulkPauseModalState] = useState<{ paused: boolean } | null>(null);
 
@@ -1733,7 +1760,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
             masiva y «Pausar»/«Reanudar» si la selección lleva borradores ICT propios. Con el permiso
             la barra está siempre (AC7 de #13380); sin él solo aparece al marcar un borrador ICT, y no
             ofrece «Seleccionar todos» ni nada de la descarga. */}
-        {puedeLote || lote.contador > 0 ? (
+        {puedeLote || puedeCargarDocs || lote.contador > 0 ? (
           <BarraSeleccionLote
             estadoTabla={estadoTablaLote}
             estadoCabecera={lote.estadoCabecera}
@@ -1764,6 +1791,15 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                 noDisponible={descargaRedNoDisponible}
               />
             )}
+            {/* Épica #14676 (HU 5.1) — «Cargar documentos»: nueva y aparte del Excel y de la descarga. */}
+            {puedeCargarDocs && lote.modo === 'ids' ? (
+              <BotonCargarDocumentos marcados={marcadosParaCarga} esSuperAdmin={isAdmin} />
+            ) : null}
+            {puedeCargarDocs && lote.modo === 'filtro' ? (
+              <span className="text-muted-foreground">
+                «Cargar documentos» aplica a trámites marcados uno a uno
+              </span>
+            ) : null}
             {/* ICT (paridad v1 pause-unpause-massive) + HU #12362 (AC6): las acciones solo existen si
                 hay borradores ICT PROPIOS; los demás se cuentan aparte, con su motivo, para que la
                 exclusión no sea muda. */}
@@ -1827,7 +1863,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
           onTogglePriority={handleTogglePriority}
           onTogglePause={handleTogglePause}
           seleccionLote={seleccionFilas}
-          puedeLote={puedeLote}
+          puedeLote={puedeLote || puedeCargarDocs}
           onProcesar={openProcesar}
           onOpen={abrirAsistente}
           onVerDocumentos={setDocsTramite}
