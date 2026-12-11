@@ -59,7 +59,7 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
         await Poner([40, 41, 42, 43, 44], u => u.SetProperty(c => c.OrganismoTransitoId, (Guid?)null));
         // Pagado pero todavía marcado en cobro coactivo: cuenta en la tarjeta de siempre (cobroCoactivo=true, sin pagado).
         await Poner([45], u => u.SetProperty(c => c.Pagado, true).SetProperty(c => c.EnCobroCoactivo, true));
-        // El catálogo trae los nombres en MAYÚSCULAS (como el real): el del organismo de estos comparendos se deja así.
+        // Un nombre conocido en el catálogo para verificar que el hallazgo lo usa tal cual.
         var organismoId = await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == ids["T0"]).Select(c => c.OrganismoTransitoId!.Value).SingleAsync(ct));
         await api.EnDbAsync(db => db.OrganismosTransito.Where(o => o.Id == organismoId)
             .ExecuteUpdateAsync(u => u.SetProperty(o => o.Nombre, "SECRETARÍA DISTRITAL DE MOVILIDAD DE BOGOTÁ"), ct));
@@ -116,8 +116,8 @@ public sealed class GerenteResumenTests(ApiConFuente api) : IClassFixture<ApiCon
 
         var autoridad = porTipo["autoridadPrincipal"];
         autoridad.GetProperty("unidad").GetString().Should().Be("porcentaje");
-        autoridad.GetProperty("titulo").GetString().Should().Be("de la deuda está ante Secretaría Distrital de Movilidad de Bogotá",
-            "el catálogo lo trae en MAYÚSCULAS y el texto va en nombre propio (S3)");
+        autoridad.GetProperty("titulo").GetString().Should().Be("de la deuda está ante SECRETARÍA DISTRITAL DE MOVILIDAD DE BOGOTÁ",
+            "el nombre del catálogo tal cual, como en el resto de la app");
         var organismo = autoridad.GetProperty("enlace").GetProperty("query").GetProperty("organismos").GetString();
         Guid.TryParse(organismo, out _).Should().BeTrue("el enlace sigue con el id, no con el nombre");
         autoridad.GetProperty("cifra").GetDecimal().Should().BeInRange(80, 99, "0–100, sin los cinco sin organismo");
