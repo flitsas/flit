@@ -236,6 +236,12 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<Flit.Admin.Application.Plataforma.DrFlit.IDrFlitPlatformSettingsAdminService,
             Flit.Infrastructure.DrFlit.DrFlitPlatformSettingsAdminService>();
 
+        // Épica #14676 (HU #15009) — interruptor de OCR y límite de zip de la carga masiva (admin.carga_documentos_ocr_settings).
+        services.AddScoped<Flit.Admin.Application.Plataforma.CargaDocumentosOcr.ICargaDocumentosOcrSettingsStore,
+            Flit.Infrastructure.CargaDocumentos.CargaDocumentosOcrSettingsStore>();
+        services.AddSingleton<Flit.Tramites.Application.Storage.ICargaDocumentosOcrSwitch,
+            Flit.Infrastructure.CargaDocumentos.CargaDocumentosOcrSwitch>();
+
         // HU #11367 (Feature #11349) — canales de notificación con su remitente; desde el corte (HU #13359) los da
         // core-notificaciones (ICanalesDeNotificaciones, que registra Flit.Api).
         services.AddScoped<Flit.Admin.Application.Plataforma.Notificaciones.INotificationChannelsAdminService,
