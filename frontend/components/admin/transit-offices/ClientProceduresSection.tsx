@@ -42,6 +42,7 @@ import {
   type MandatarioCandidato,
 } from "@/lib/plataforma/mandatario-candidatos";
 import { ApiError } from "@/lib/api/types";
+import { OT_SIN_ALCANCE_TEXTO, esFueraDeAlcanceOt } from "./ot-fuera-de-alcance";
 import { getToken } from "@/lib/api/client";
 import { COPY } from "@/lib/copy/copy-catalog";
 import { downloadFile } from "@/lib/api/download";
@@ -448,6 +449,15 @@ const OT_COLUMN_KEYS: readonly string[] = OT_PROCEDURES_COLUMNS.map((c) => c.key
 
 export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?: string }) {
   const { show } = useToast();
+  /**
+   * HU #14968 — un 403 OT_PROCEDURE_OUT_OF_SCOPE en una acción se avisa con toast y el mismo texto
+   * de la pantalla «Sin alcance»; sin modal nuevo ni pérdida de contexto. Devuelve true si lo atendió.
+   */
+  const avisarSinAlcance = (err: unknown): boolean => {
+    if (!esFueraDeAlcanceOt(err)) return false;
+    show(OT_SIN_ALCANCE_TEXTO, "error");
+    return true;
+  };
   const [status, setStatus] = useState<UiStatus>("loading");
   const [rows, setRows] = useState<OtClientProcedure[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -707,6 +717,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         if (c.signal.aborted) return;
         setQueryFields(fields);
         setFieldsError(false);
+        setFieldsCargados(true);
       })
       .catch(() => {
         if (!c.signal.aborted) setFieldsError(true);
@@ -1190,6 +1201,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       // el usuario ya había aprobado sin saber qué decía el análisis.
       show(traiaLt ? "Trámite aprobado con Licencia de Tránsito adjunta." : "Trámite aprobado.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       const errorCode =
         err instanceof ApiError && err.status === 409
           ? (err.body as { error?: string } | undefined)?.error
@@ -1263,6 +1275,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setPlateInput("");
       show("Placa asignada al trámite.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       // El backend explica la causa en el `detail` del ProblemDetails (placa ya asignada, fuera de
       // los rangos, trámite en otro estado…). Antes se descartaba y el operador solo veía un toast
       // genérico sin saber por qué no avanzaba el formulario.
@@ -1294,7 +1307,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setRevokeTarget(null);
       setRevokePlateReason("");
       show("Placa liberada: el trámite vuelve a Preasignación.", "success");
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo liberar la placa.", "error");
     } finally {
       setActing(false);
@@ -1402,6 +1416,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setDecideRevocationTarget(null);
       setDecideRevocationReason("");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show(readDecideRevocationError(err), "error");
     } finally {
       setActing(false);
@@ -1433,6 +1448,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setUpdatePlateInput("");
       show("Placa corregida.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show(readAssignPlateError(err, "No se pudo corregir la placa."), "error");
     } finally {
       setActing(false);
@@ -1450,7 +1466,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setLtOcr(null);
       // El veredicto ya se mostró en la modal antes de confirmar; aquí solo se acusa recibo.
       show("Licencia de Tránsito adjuntada.", "success");
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo adjuntar la Licencia de Tránsito.", "error");
     } finally {
       setActing(false);
@@ -1577,7 +1594,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           fallbackFilename: dl.filename,
         },
       );
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo descargar el consolidado.", "error");
     }
   };
@@ -1629,7 +1647,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setRejectReason("");
       setRejectReasonIds([]);
       show("Trámite rechazado.", "success");
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo rechazar el trámite.", "error");
     } finally {
       setActing(false);
@@ -1852,7 +1871,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           // Epic #12686 — «Por preasignar» en una familia sin ruta de placa: vacío explicado, no un error.
           atajoOt === "por_preasignar" && !familiaUsaEstado(familia, "preasignacion")
             ? "Esta familia de trámites no pasa por preasignación de placa."
-            : "No hay trámites pendientes de tus clientes."
+            : hasActiveFilters
+              ? "No hay trámites pendientes de tus clientes."
+              : "No hay trámites en tu alcance."
         }
         errorMessage="Error al cargar trámites de clientes."
         onRetry={() => void load()}
