@@ -67,9 +67,12 @@ info:
     `situacion` (NO_APLICA, COACTIVO, CON_DEUDA, AL_DIA, SIN_OBLIGACION, SIN_COBERTURA, EN_CURSO o SIN_INFORMACION,
     calculada con la última ejecución EXITOSA de la placa y el estado de la última), `situacionTotal` (total de esa
     exitosa) y `ultimaFallida`. GET .../liquidaciones/placas suma el filtro `situacion` y, sin él, EXCLUYE las placas
-    NO_APLICA (servicio público, que no paga el impuesto); con `situacion=NO_APLICA` se listan solo esas. Nuevo
-    GET .../liquidaciones/placas/resumen con los indicadores por situación y las placas por departamento.
-    VigenciaEjecucion suma `motivoNoLiquidable` (mensaje del portal de la vigencia no liquidable).
+    NO_APLICA (servicio público, que no paga el impuesto), salvo con `estado=NO_APLICA`; con `situacion=NO_APLICA` se
+    listan solo esas. Nuevo GET .../liquidaciones/placas/resumen con los indicadores por situación y las placas por
+    departamento. VigenciaEjecucion (ejecuciones por placa) y Periodo (detalle del ítem) suman `motivoNoLiquidable`
+    (mensaje del portal de la vigencia no liquidable, saneado: sin caracteres de control, espacios colapsados y hasta 300
+    caracteres; si trae 6 o más dígitos seguidos o un correo, el literal genérico «El portal no permite liquidar esta
+    vigencia en línea (posible cobro coactivo, bloqueo o acuerdo de pago).»).
 
 
     Delta 1.2.2 (solo literales): `x-flit-literales.errores` declara los códigos transversales que ya emitía el
@@ -1294,7 +1297,7 @@ paths:
           description: >
             Situación de la placa (1.6.0). CON_DEUDA incluye las COACTIVO cuya última exitosa quedó con deuda («con impuesto
             pendiente»); SIN_INFORMACION agrupa SIN_INFORMACION, SIN_COBERTURA y EN_CURSO. Sin este parámetro se excluyen las
-            NO_APLICA; con NO_APLICA se listan solo esas. Otro valor responde 400 FILTRO_INVALIDO (campo situacion).
+            NO_APLICA, salvo con estado=NO_APLICA; con NO_APLICA se listan solo esas. Otro valor responde 400 FILTRO_INVALIDO (campo situacion).
           schema: { type: string, enum: [CON_DEUDA, COACTIVO, AL_DIA, SIN_OBLIGACION, SIN_INFORMACION, NO_APLICA] }
         - $ref: "#/components/parameters/ReporteEstado"
         - name: capa
@@ -2743,6 +2746,13 @@ components:
         vencimiento: { type: string, format: date, nullable: true }
         referenciaPago: { type: string, nullable: true }
         noLiquidable: { type: boolean, description: "true con el warning period_not_liquidable (sin montos ni recibo)." }
+        motivoNoLiquidable:
+          type: string
+          nullable: true
+          maxLength: 300
+          description: >
+            1.6.0: como `VigenciaEjecucion.motivoNoLiquidable`, del resultado del intento en curso. Null si la vigencia es
+            liquidable o el portal no lo informó.
         reciboId: { type: string, format: uuid, nullable: true }
       x-flit-etiquetas:
         periodo: Vigencia
@@ -3392,9 +3402,13 @@ components:
         motivoNoLiquidable:
           type: string
           nullable: true
+          maxLength: 300
           description: >
-            1.6.0: el `message` del warning period_not_liquidable del portal para esta vigencia (p. ej. un proceso fiscal), tal
-            cual lo guardó el resultado. Null si la vigencia es liquidable o el portal no lo informó.
+            1.6.0: el `message` del warning period_not_liquidable del portal para esta vigencia (p. ej. un proceso fiscal),
+            saneado: sin caracteres de control, espacios colapsados y recortado a 300 caracteres; si trae 6 o más dígitos
+            seguidos (posible documento) o un correo, el literal genérico «El portal no permite liquidar esta vigencia en
+            línea (posible cobro coactivo, bloqueo o acuerdo de pago).». Null si la vigencia es liquidable o el portal no lo
+            informó.
         senales: { type: array, items: { $ref: "#/components/schemas/SenalVigencia" } }
 
     ReciboEjecucion:

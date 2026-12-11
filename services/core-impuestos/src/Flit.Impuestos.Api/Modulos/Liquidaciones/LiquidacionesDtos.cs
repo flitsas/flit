@@ -83,10 +83,14 @@ public record ItemDto(
     public string? OrigenTelefono { get; init; }
 }
 
-/// <summary>Esquema <c>Periodo</c>: una vigencia; todo monto puede ser null («Sin dato»). <see cref="ReciboId"/> es el recibo de su <c>fileId</c>.</summary>
+/// <summary>
+/// Esquema <c>Periodo</c>: una vigencia; todo monto puede ser null («Sin dato»). <see cref="MotivoNoLiquidable"/> es el mensaje
+/// saneado del portal si no es liquidable (1.6.0). <see cref="ReciboId"/> es el recibo de su <c>fileId</c>.
+/// </summary>
 public sealed record PeriodoDto(
     string Periodo, decimal? Avaluo, decimal? Impuesto, decimal? Sancion, decimal? Intereses, decimal? Descuentos, decimal? PagosPrevios,
-    decimal? TotalAPagar, JsonElement OtrosCargos, DateOnly? Vencimiento, string? ReferenciaPago, bool NoLiquidable, Guid? ReciboId);
+    decimal? TotalAPagar, JsonElement OtrosCargos, DateOnly? Vencimiento, string? ReferenciaPago, bool NoLiquidable, string? MotivoNoLiquidable,
+    Guid? ReciboId);
 
 /// <summary>Esquema <c>Recibo</c> tal como está declarado (la descarga es de M11). <see cref="Razon"/> va null: el modelo no la guarda.</summary>
 public sealed record ReciboDto(Guid Id, string Tipo, IReadOnlyList<string> Periodos, string Estado, string? Motivo, string? Razon);

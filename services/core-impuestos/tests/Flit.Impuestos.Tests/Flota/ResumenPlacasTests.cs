@@ -75,6 +75,31 @@ public sealed class ResumenPlacasTests
         c.GetProperty("departamentos").EnumerateArray().Select(d => d.GetProperty("codigo").GetString()).Should().Equal("05", "25");
     }
 
+    [Fact]
+    public async Task Resumen_no_suma_placas_ni_obligaciones_de_otra_compania()
+    {
+        // Revisión M-6: otra compañía con las mismas placas, deuda y obligaciones NO_LIQUIDABLE no cambia las cifras propias.
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var flota = await L.EscenarioSituacionesAsync(api, ct);
+        var ajena = await L.AjenaConCoactivoAsync(api, ct);
+
+        using var json = await ResumenAsync(api, flota.Empresa, ct);
+        using var deLaAjena = await ResumenAsync(api, ajena.Empresa, ct);
+
+        var r = json.RootElement;
+        r.GetProperty("conDeuda").GetProperty("placas").GetInt32().Should().Be(4);
+        r.GetProperty("conDeuda").GetProperty("total").GetDecimal().Should().Be(884_600m);
+        r.GetProperty("coactivo").GetProperty("placas").GetInt32().Should().Be(1, "solo COA001 de la propia");
+        r.GetProperty("alDia").GetProperty("placas").GetInt32().Should().Be(1);
+        r.GetProperty("sinInformacion").GetProperty("placas").GetInt32().Should().Be(3);
+        r.GetProperty("noAplica").GetProperty("placas").GetInt32().Should().Be(1);
+        var departamentos = r.GetProperty("departamentos").EnumerateArray().ToList();
+        departamentos.Select(d => d.GetProperty("placas").GetInt32()).Should().Equal(7, 1);
+        deLaAjena.RootElement.GetProperty("coactivo").GetProperty("placas").GetInt32().Should().Be(3, "la ajena sí ve las suyas");
+    }
+
     [Theory]
     [InlineData("?departamento=5")]
     [InlineData("?origen=lote")]
