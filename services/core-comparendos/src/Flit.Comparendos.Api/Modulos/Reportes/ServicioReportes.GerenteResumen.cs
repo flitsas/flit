@@ -162,8 +162,9 @@ public sealed partial class ServicioReportes
         var deuda = grupos.Sum(g => g.V);
         if (deuda > 0 && grupos.Where(g => g.Organismo != null).OrderByDescending(g => g.V).ThenByDescending(g => g.N).FirstOrDefault() is { } mayor)
         {
-            var nombre = await db.OrganismosTransito.AsNoTracking().Where(o => o.Id == mayor.Organismo).Select(o => o.Nombre).FirstOrDefaultAsync(ct).ConfigureAwait(false)
-                ?? "un solo organismo";
+            // El catálogo trae los nombres en MAYÚSCULAS: el texto redactado va en nombre propio, como el resto del informe (S3).
+            var nombre = Plantillas.Formato.NombrePropio(await db.OrganismosTransito.AsNoTracking().Where(o => o.Id == mayor.Organismo).Select(o => o.Nombre)
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false)) ?? "un solo organismo";
             resto.Add(new Hallazgo("autoridadPrincipal", "info", Porcentaje(mayor.V, deuda), "porcentaje", $"de la deuda está ante {nombre}",
                 $"{Pesos(mayor.V)} en {Cantidad(mayor.N)} {(mayor.N == 1 ? "comparendo" : "comparendos")}.", mayor.V,
                 ABandeja(("organismos", mayor.Organismo!.Value.ToString()), ("pagado", "false"), ("sinDpFavorable", "true"))));
