@@ -490,6 +490,8 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_configuracion_empresa_reliquidacion", "reliquidacion_frecuencia_dias IS NULL OR reliquidacion_frecuencia_dias IN (1, 7, 15, 30)");
 
+                            t.HasCheckConstraint("ck_configuracion_empresa_reliquidacion_activa", "NOT reliquidacion_activa OR reliquidacion_frecuencia_dias IS NOT NULL");
+
                             t.HasCheckConstraint("ck_configuracion_empresa_umbral_reproceso", "alertas_umbral_reproceso_minutos BETWEEN 1 AND 1440");
 
                             t.HasCheckConstraint("ck_configuracion_empresa_ventana_alertas", "alertas_ventana_horas BETWEEN 1 AND 720");
@@ -615,10 +617,16 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_contactos_liquidacion");
 
+                    b.HasAlternateKey("Id", "TenantId")
+                        .HasName("uq_contactos_liquidacion_id_tenant");
+
                     b.HasIndex("TenantId")
                         .IsUnique()
                         .HasDatabaseName("ux_contacto_todos")
                         .HasFilter("aplica_todos");
+
+                    b.HasIndex(new[] { "TenantId" }, "ix_contactos_liquidacion_tenant")
+                        .HasDatabaseName("ix_contactos_liquidacion_tenant");
 
                     b.ToTable("contactos_liquidacion", "impuestos", t =>
                         {
@@ -645,6 +653,9 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
                     b.HasKey("ContactoId", "DepartamentoCodigo")
                         .HasName("pk_contactos_liquidacion_departamentos");
+
+                    b.HasIndex("ContactoId", "TenantId")
+                        .HasDatabaseName("ix_contactos_liquidacion_departamentos_contacto_tenant");
 
                     b.HasIndex("TenantId", "DepartamentoCodigo")
                         .IsUnique()
@@ -1971,8 +1982,16 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_pagos_obligacion");
 
+                    b.HasIndex("AnulaId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_pagos_obligacion_anula")
+                        .HasFilter("anula_id IS NOT NULL");
+
                     b.HasIndex("ObligacionId")
                         .HasDatabaseName("ix_pagos_obligacion_obligacion");
+
+                    b.HasIndex("TenantId", "ObligacionId")
+                        .HasDatabaseName("ix_pagos_obligacion_tenant_obligacion");
 
                     b.ToTable("pagos_obligacion", "impuestos", t =>
                         {
@@ -2404,7 +2423,8 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
                 {
                     b.HasOne("Flit.Impuestos.Api.Persistence.ContactoLiquidacion", null)
                         .WithMany()
-                        .HasForeignKey("ContactoId")
+                        .HasForeignKey("ContactoId", "TenantId")
+                        .HasPrincipalKey("Id", "TenantId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_contactos_liquidacion_departamentos_contacto");
@@ -2495,6 +2515,12 @@ namespace Flit.Impuestos.Api.Persistence.Migrations
 
             modelBuilder.Entity("Flit.Impuestos.Api.Persistence.PagoObligacion", b =>
                 {
+                    b.HasOne("Flit.Impuestos.Api.Persistence.PagoObligacion", null)
+                        .WithMany()
+                        .HasForeignKey("AnulaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_pagos_obligacion_anula");
+
                     b.HasOne("Flit.Impuestos.Api.Persistence.ObligacionFiscal", null)
                         .WithMany()
                         .HasForeignKey("ObligacionId")

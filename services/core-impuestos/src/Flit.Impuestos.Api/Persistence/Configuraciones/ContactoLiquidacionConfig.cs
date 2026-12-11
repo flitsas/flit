@@ -72,6 +72,9 @@ internal sealed class ContactoLiquidacionConfig : IEntityTypeConfiguration<Conta
         builder.Property(x => x.DepartamentoDireccion).HasMaxLength(2);
         builder.Property(x => x.ActualizadoPor).HasMaxLength(200).HasComment(ComentariosPii.NombreUsuarioInterno);
         builder.HasIndex(x => x.TenantId).IsUnique().HasFilter("aplica_todos").HasDatabaseName("ux_contacto_todos");
+        builder.HasIndex(x => x.TenantId, "ix_contactos_liquidacion_tenant").HasDatabaseName("ix_contactos_liquidacion_tenant");
+        // Destino de la FK compuesta de los departamentos: un departamento solo apunta a un contacto de su misma compañía.
+        builder.HasAlternateKey(x => new { x.Id, x.TenantId }).HasName("uq_contactos_liquidacion_id_tenant");
     }
 }
 
@@ -82,8 +85,10 @@ internal sealed class ContactoLiquidacionDepartamentoConfig : IEntityTypeConfigu
         builder.ToTable("contactos_liquidacion_departamentos", t => t.HasComment("Departamentos de cada contacto de liquidación (D1)."));
         builder.HasKey(x => new { x.ContactoId, x.DepartamentoCodigo }).HasName("pk_contactos_liquidacion_departamentos");
         builder.Property(x => x.DepartamentoCodigo).HasMaxLength(2);
-        builder.HasOne<ContactoLiquidacion>().WithMany().HasForeignKey(x => x.ContactoId)
+        builder.HasOne<ContactoLiquidacion>().WithMany().HasForeignKey(x => new { x.ContactoId, x.TenantId })
+            .HasPrincipalKey(c => new { c.Id, c.TenantId })
             .HasConstraintName("fk_contactos_liquidacion_departamentos_contacto").OnDelete(DeleteBehavior.Cascade);
+        builder.HasIndex(x => new { x.ContactoId, x.TenantId }).HasDatabaseName("ix_contactos_liquidacion_departamentos_contacto_tenant");
         builder.HasIndex(x => new { x.TenantId, x.DepartamentoCodigo }).IsUnique().HasDatabaseName("ux_contacto_departamento");
     }
 }

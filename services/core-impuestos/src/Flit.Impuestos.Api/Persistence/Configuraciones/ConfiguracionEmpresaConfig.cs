@@ -75,6 +75,7 @@ internal sealed class ConfiguracionEmpresaConfig : IEntityTypeConfiguration<Conf
             t.HasCheckConstraint("ck_configuracion_empresa_umbral_reproceso", "alertas_umbral_reproceso_minutos BETWEEN 1 AND 1440");
             t.HasCheckConstraint("ck_configuracion_empresa_ventana_alertas", "alertas_ventana_horas BETWEEN 1 AND 720");
             t.HasCheckConstraint("ck_configuracion_empresa_reliquidacion", "reliquidacion_frecuencia_dias IS NULL OR reliquidacion_frecuencia_dias IN (1, 7, 15, 30)");
+            t.HasCheckConstraint("ck_configuracion_empresa_reliquidacion_activa", "NOT reliquidacion_activa OR reliquidacion_frecuencia_dias IS NOT NULL");
         });
         builder.HasKey(x => x.TenantId).HasName("pk_configuracion_empresa");
         builder.Property(x => x.TenantId).ValueGeneratedNever();
