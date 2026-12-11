@@ -10,6 +10,8 @@ import { useSesion } from "@/components/ComparendosShell";
 import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
 import { Encabezado } from "@/components/Pantalla";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
+import { BotonExcel } from "@/components/reportes/gestion/excel";
+import { hojasVehiculos, parte } from "@/components/reportes/gerente/excelGerente";
 import { BarraFiltros, periodoEfectivo, useFiltrosUrl } from "@/components/reportes/gestion/filtrosUrl";
 import type { RespuestaGestion } from "@/components/reportes/gestion/tipos";
 import { BOTON_PRIMARIO_CLS, controlCls, INPUT_CLS } from "@/components/ui/estilos";
@@ -194,6 +196,15 @@ export function VehiculosReporte() {
   const v = placas.estado === "ready" ? placas.datos : null;
   const cd = conductores.estado === "ready" ? conductores.datos : null;
   const ev = gestion.estado === "ready" ? gestion.datos?.gestion.operacion.evitables : undefined;
+  // HU #14990: el Excel de la pestaña con lo ya cargado. Una placa sin comparendos (404) no tiene ficha que exportar.
+  const excelVehiculos = hojasVehiculos(
+    {
+      placas: parte(placas),
+      conductores: parte(conductores, !sinEmpresa),
+      ficha: parte(ficha, !!placa && !sinEmpresa && !noEncontrada),
+    },
+    conPeriodo,
+  );
 
   return (
     <section className="flex flex-col gap-6">
@@ -201,7 +212,29 @@ export function VehiculosReporte() {
         titulo="Vehículos"
         descripcion="La placa y el conductor que más le cuestan a la empresa: las placas por lo que deben, la ficha de cada una y los conductores que repiten."
       />
-      <BarraFiltros filtros={filtros} escribir={escribir} errorUrl={errorUrl} vacioSinFechas />
+      <BarraFiltros
+        filtros={filtros}
+        escribir={escribir}
+        errorUrl={errorUrl}
+        vacioSinFechas
+        accion={
+          <BotonExcel
+            corte={{
+              pestana: "vehiculos",
+              titulo: "Reportes › Vehículos",
+              empresa: filtros.empresa,
+              nit: filtros.nit,
+              desde: filtros.desde,
+              hasta: filtros.hasta,
+              corte: conPeriodo ? `Placas impuestas en el periodo; conductores del ${textoPeriodo(periodo.desde, periodo.hasta)}` : `Placas: lo pendiente a hoy; conductores del ${textoPeriodo(periodo.desde, periodo.hasta)}`,
+              aclaraciones: [...excelVehiculos.notas, ...(sinEmpresa ? [`La ficha y los conductores no se incluyeron: ${SIN_EMPRESA.toLowerCase()}.`] : [])],
+            }}
+            hojas={placas.estado === "ready" ? () => excelVehiculos.hojas : null}
+            // Espera lo que se está viendo: el archivo es el de la pantalla.
+            deshabilitado={placas.estado !== "ready" || conductores.estado === "loading" || (!!placa && !sinEmpresa && ficha.estado === "loading") || !!errorUrl}
+          />
+        }
+      />
       <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="vehiculos-alcance">
         <span className="rounded-full border border-[color:var(--di-border)] px-3 py-1 font-semibold text-[color:var(--kit-azul-texto)]">
           Placas: {conPeriodo ? "lo pendiente impuesto en el periodo" : "lo pendiente a hoy"}
@@ -311,7 +344,7 @@ export function VehiculosReporte() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
         <PanelInicio
           titulo="Placas que más deben"
           subtitulo={v ? `Ordenadas por valor pendiente; ${n(v.total)} ${v.total === 1 ? "placa" : "placas"} con pendientes. «Ver ficha» con la placa.` : "Ordenadas por valor pendiente."}

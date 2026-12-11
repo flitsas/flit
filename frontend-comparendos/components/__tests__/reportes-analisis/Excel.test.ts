@@ -45,7 +45,8 @@ describe("Descargar Excel de Reportes 2.0", () => {
     // Etiquetas de negocio, no la clave de la API.
     expect(hoja(hojas, "Gestión").rows).toEqual([["Sin procesar", 20], ["Respuesta favorable", 1]]);
     expect(hoja(hojas, "Lo que se pudo evitar").rows[0]).toEqual(["SOAT vencido (D02)", 4, 5_000_000]);
-    expect(hoja(hojas, "Calendario legal").rows).toEqual([["nov 26", 1, 2]]);
+    // HU #14990: con pesos, el calendario suma la columna «Valor» (vacía si la API no la manda).
+    expect(hoja(hojas, "Calendario legal").rows).toEqual([["nov 26", 1, 2, null]]);
     expect(texto(hojas)).not.toMatch(/SinProcesar|RespuestaFavorable|estadoProceso|Simit|fuente/);
   });
 

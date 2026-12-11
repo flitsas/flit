@@ -230,9 +230,22 @@ export function lecturaTendencia(
   const n = (x: number) => Math.round(x).toLocaleString("es-CO");
   const base = `${nombre(ultimo.periodo)}: ${n(ultimo.cantidad)} ${ultimo.cantidad === 1 ? "infracción" : "infracciones"}`;
   if (promedio === 0) return `${base}; en los tres meses anteriores no hubo.`;
-  const cambio = Math.round(((ultimo.cantidad - promedio) / promedio) * 100);
-  const como = cambio === 0 ? "igual que" : `${cambio > 0 ? `${cambio} % más` : `${-cambio} % menos`} que`;
+  const exacto = ((ultimo.cantidad - promedio) / promedio) * 100;
+  const como = exacto === 0 ? "igual que" : `${textoCambio(Math.abs(exacto))} ${exacto > 0 ? "más" : "menos"} que`;
   return `${base}, ${como} el promedio de los tres meses anteriores (${n(promedio)}).`;
+}
+
+/**
+ * «24 %», o con un decimal cuando redondear mentiría: 99,5 no es «100 % menos» ni 0,4 es «igual» (revisión visual). El
+ * decimal se trunca hacia abajo para no llegar a 100 (99,96 → «99,9 %»); bajo 0,1, «menos de 0,1 %».
+ */
+export function textoCambio(abs: number): string {
+  const entero = Math.round(abs);
+  if ((entero === 100 || entero === 0) && abs !== entero) {
+    const uno = Math.floor(abs * 10) / 10;
+    return uno === 0 ? "menos de 0,1 %" : `${String(uno).replace(".", ",")} %`;
+  }
+  return `${entero} %`;
 }
 
 /** Un mes de la serie por fecha de infracción en la bandeja: lo impuesto ese mes, pagado o no (la serie cuenta todo). */

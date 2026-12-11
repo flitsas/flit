@@ -27,6 +27,8 @@ export interface BarrasApiladasProps {
   anchoRotulo?: number;
   /** Epic #14971: clic en una barra (índice de la fila). Es un atajo con el mouse: la tabla accesible lleva los enlaces. */
   onClickBarra?: (indice: number) => void;
+  /** Rótulo completo para el tooltip (p. ej. «dic 26 (en curso)») cuando el eje lleva el corto. */
+  rotuloTooltip?: (etiqueta: string) => string;
 }
 
 /**
@@ -45,6 +47,7 @@ export function BarrasApiladas({
   alto,
   anchoRotulo = 280,
   onClickBarra,
+  rotuloTooltip,
 }: BarrasApiladasProps) {
   const horizontal = orientacion === "horizontal";
   const caja = useRef<HTMLDivElement>(null);
@@ -74,14 +77,21 @@ export function BarrasApiladas({
             {horizontal ? (
               <XAxis type="number" tick={EJE_TICK} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={formatoEje} />
             ) : (
-              <XAxis dataKey="etiqueta" tick={EJE_TICK} axisLine={false} tickLine={false} minTickGap={4} />
+              // Revisión visual: si caben (≥ 44 px por columna), se ven todas las etiquetas; recharts escondía meses a 1440.
+              <XAxis dataKey="etiqueta" tick={EJE_TICK} axisLine={false} tickLine={false} minTickGap={4} interval={ancho > 0 && (ancho - 84) / Math.max(1, filas.length) >= 44 ? 0 : "preserveEnd"} />
             )}
             {horizontal ? (
               <YAxis type="category" dataKey="etiqueta" tick={EJE_TICK} axisLine={false} tickLine={false} width={rotulo} tickFormatter={recortar} />
             ) : (
               <YAxis tick={EJE_TICK} axisLine={false} tickLine={false} allowDecimals={false} tickFormatter={formatoEje} width={84} />
             )}
-            <Tooltip cursor={TOOLTIP_CURSOR} contentStyle={TOOLTIP_CONTENIDO} labelStyle={TOOLTIP_ETIQUETA} formatter={(v: number, nombre: string) => [formato(v), nombre]} />
+            <Tooltip
+              cursor={TOOLTIP_CURSOR}
+              contentStyle={TOOLTIP_CONTENIDO}
+              labelStyle={TOOLTIP_ETIQUETA}
+              formatter={(v: number, nombre: string) => [formato(v), nombre]}
+              labelFormatter={rotuloTooltip ? (l: unknown) => rotuloTooltip(String(l)) : undefined}
+            />
             {series.map((s, i) => (
               <Bar
                 key={s.clave}

@@ -100,7 +100,7 @@ export function GestionGerente({ carga, corte, empresa }: { carga: Carga<Operaci
   const sn = g.sinNotificacion;
   return (
     <>
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">
         <PanelInicio
           titulo="Infracciones más costosas"
           subtitulo="Las diez que más deuda suman. Cada una abre la bandeja con sus comparendos sin pagar."

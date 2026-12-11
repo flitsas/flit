@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import VehiculosPage from "@/app/(app)/reportes/vehiculos/page";
 import { normalizarPlaca, textoConductor } from "@/components/reportes/vehiculos/VehiculosReporte";
 import { ApiError } from "@/lib/api";
@@ -214,6 +214,40 @@ describe("Reportes › Vehículos (Epic #14971, HU #14982)", () => {
     );
     expect(within(ranking).getByText("Renting")).toBeTruthy();
     expect(within(ranking).getByText("Bancolombia")).toBeTruthy();
+  });
+
+  it("HU #14990: «Descargar Excel» trae placas, conductores enmascarados y la ficha abierta, con su base en «Notas»", async () => {
+    busqueda = "placa=GZL987";
+    render(<VehiculosPage />);
+    await screen.findByText("11001000000053578888");
+    await within(screen.getByTestId("conductores")).findByRole("link", { name: /^CC ···4521/ });
+    let blob: Blob | null = null;
+    let nombre = "";
+    const crear = vi.spyOn(URL, "createObjectURL").mockImplementation((b) => {
+      blob = b as Blob;
+      return "blob:prueba";
+    });
+    const revocar = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      nombre = this.download;
+    });
+    const boton = screen.getByTestId("descargar-excel");
+    expect((boton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(boton);
+    await waitFor(() => expect(nombre).not.toBe(""));
+    const bytes = await new Promise<ArrayBuffer>((ok) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result as ArrayBuffer);
+      r.readAsArrayBuffer(blob!);
+    });
+    crear.mockRestore();
+    revocar.mockRestore();
+    clic.mockRestore();
+    const xml = new TextDecoder().decode(bytes);
+    expect(nombre).toBe("reporte-vehiculos-gestora-uno-sin-periodo_hoy.xlsx");
+    for (const t of ["Placas", "Conductores", "Ficha GZL987", "CC ···4521", "Juan P. R.", "11001000000053578888", "con el documento enmascarado"]) expect(xml).toContain(t);
+    // El documento completo nunca está (no llega), y la referencia interna del conductor tampoco viaja al archivo.
+    expect(xml).not.toContain("3f2c1a9e");
   });
 
   it("textos del conductor y de la placa", () => {
