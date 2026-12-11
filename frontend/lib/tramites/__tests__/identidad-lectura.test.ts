@@ -393,6 +393,25 @@ describe('Épica #14913 — lectura de rechazos, tiempo y autor', () => {
     expect(h.titulo).toBe('Intento rechazado');
   });
 
+  it('HU #14939 — un resultado null explícito del backend no se vuelve a derivar (ni rechazo falso ni intento de más)', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('send', '2026-08-27T10:00:00Z'),
+      // Pendiente con el último intento: el backend lo anula porque el rechazo lo narra el applied siguiente.
+      evento('webhook_received', '2026-08-27T10:10:00Z', { outcome: 'pendiente', resultado: null }),
+      evento('webhook_applied', '2026-08-27T10:11:00Z', { outcome: 'rechazado', resultado: 'rechazado' }),
+      // Aviso repetido de la misma ronda: el backend lo anula; antes el front lo narraba otra vez.
+      evento('webhook_applied', '2026-08-27T10:12:00Z', { outcome: 'otro', resultado: null }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Identidad rechazada', 'Se envió el enlace']);
+  });
+
+  it('sin el campo resultado (API anterior) se sigue derivando de la etapa', () => {
+    const [h] = hitosDeIdentidad(validacion(), [
+      evento('webhook_received', '2026-08-27T10:20:00Z', { outcome: 'pendiente' }),
+    ]);
+    expect(h.titulo).toBe('Intento rechazado');
+  });
+
   it('reenvío con autor: «Reenviado por»; sin autor no se inventa', () => {
     const hitos = hitosDeIdentidad(validacion(), [
       evento('resend', '2026-08-27T10:42:00Z', { autor: 'Ana Gómez' }),

@@ -59,15 +59,19 @@ export interface HitoIdentidad {
 export type ResultadoIdentidad = NonNullable<IdentityAuditEvent['resultado']>;
 
 /** Envíos del enlace: el tiempo de cada respuesta se mide contra el inmediatamente anterior. */
+/** Etapas que solo existen para narrar un resultado: con `resultado: null` explícito no hay nada que contar. */
+const ETAPAS_RESULTADO = new Set(['webhook_applied', 'reconcile', 'manual_aprobado', 'manual_rechazado']);
+
 const ETAPAS_ENVIO = new Set(['send', 'resend', 'manual_activado', 'manual_enlace_regenerado', 'ronda_reemitida']);
 
 /**
- * Qué significa un evento. Usa `resultado` del backend; si falta (respuesta vieja) lo deriva de
- * stage/outcome/providerStatus. `null` = no cuenta nada para el gestor (p. ej. `webhook_received` que
- * no es un intento rechazado: el aviso de que llegó una respuesta no es un resultado).
+ * Qué significa un evento. Usa `resultado` del backend; solo si el campo NO viene (respuesta de una API
+ * anterior a la HU #14937) lo deriva de stage/outcome/providerStatus. Un `null` explícito es una decisión
+ * del backend (repetido de la ronda, pendiente que no es intento rechazado, outcome sin resultado) y no se
+ * vuelve a derivar. `null` = no cuenta nada para el gestor.
  */
 export function resultadoDeEvento(e: IdentityAuditEvent): ResultadoIdentidad | null {
-  if (e.resultado) return e.resultado;
+  if (e.resultado !== undefined) return e.resultado;
   if (e.stage === 'manual_aprobado') return 'aprobado';
   if (e.stage === 'manual_rechazado') return 'rechazado';
   if (e.providerStatus === 'validation.reopened') return 'nueva_validacion';
@@ -266,7 +270,9 @@ export function hitosDeIdentidad(
         (ETAPAS_VISIBLES.has(e.stage) ||
           (e.stage === 'reconcile' && (e.outcome === 'aprobado' || e.outcome === 'rechazado'))) &&
         // «Llegó una respuesta» no es un hito: solo cuenta si es un intento rechazado.
-        (e.stage !== 'webhook_received' || resultadoDeEvento(e) !== null),
+        (e.stage !== 'webhook_received' || resultadoDeEvento(e) !== null) &&
+        // Un resultado que el backend anuló a propósito (repetido de la ronda) no se narra otra vez.
+        !(ETAPAS_RESULTADO.has(e.stage) && e.resultado === null),
     ),
   );
 
