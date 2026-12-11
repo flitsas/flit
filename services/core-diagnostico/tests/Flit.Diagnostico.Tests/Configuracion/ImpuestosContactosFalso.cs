@@ -88,6 +88,8 @@ public sealed class ImpuestosContactosFalso : ImpuestosService.ImpuestosServiceC
                 MunicipioCodigo = request.MunicipioCodigo,
                 Correo = request.Correo,
                 Telefono = request.Telefono,
+                DepartamentoDireccion = request.DepartamentoDireccion,
+                Celular = request.Celular,
                 ActualizadoEn = "2026-12-11T10:00:00Z",
                 ActualizadoPor = request.Actor,
             };
