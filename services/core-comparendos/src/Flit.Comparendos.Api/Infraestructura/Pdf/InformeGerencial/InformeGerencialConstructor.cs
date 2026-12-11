@@ -196,7 +196,7 @@ public static class InformeGerencialConstructor
             return SinJuridica;
         var partes = new List<string> { $"{Plural(dp.Enviados, "derecho de petición enviado", "derechos de petición enviados")}, con una tasa de éxito de {Tasa(dp.TasaExito)}." };
         if (g.Respondidos > 0)
-            partes.Add($"{Miles(g.ATiempo)} de {Plural(g.Respondidos, "respondido", "respondidos")} llegaron en término.");
+            partes.Add($"{Miles(g.ATiempo)} de {Plural(g.Respondidos, "respondido", "respondidos")} {(g.ATiempo == 1 ? "llegó" : "llegaron")} en término.");
         if (g.Edad.PromedioDias is { } dias)
             partes.Add($"En promedio se radican {EdadTexto(dias)} después de la infracción.");
         return string.Join(" ", partes);

@@ -92,7 +92,7 @@ public sealed class InformeGerencialPdfTests
 
     private static int Paginas(byte[] pdf) => Regex.Count(System.Text.Encoding.Latin1.GetString(pdf), @"/Type\s*/Page(?![A-Za-z])");
 
-    private static string? Pdftotext(byte[] pdf)
+    internal static string? Pdftotext(byte[] pdf)
     {
         var exe = PdftotextRutas.FirstOrDefault(File.Exists);
         if (exe is null)
@@ -283,6 +283,15 @@ public sealed class InformeGerencialPdfTests
 
         c.LecturaCalendario.Should().Be("134 comparendos caducan o prescriben en los próximos seis meses: ahí se puede pedir que no se cobren.");
         c.Calendario.Should().OnlyContain(m => m.Valor == null);
+    }
+
+    [Fact]
+    public void Juridica_UnoATiempo_ConcuerdaElVerbo()
+    {
+        var d = Ejemplo();
+        d = d with { DpGerente = d.DpGerente with { Respondidos = 1, ATiempo = 1 } };
+
+        InformeGerencialConstructor.Construir(d).LecturaJuridica.Should().Contain("1 de 1 respondido llegó en término.");
     }
 
     [Theory]
