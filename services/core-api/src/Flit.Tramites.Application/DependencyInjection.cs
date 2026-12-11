@@ -66,6 +66,7 @@ public static class DependencyInjection
         services.AddScoped<NetworkAttachmentsHandler>();
         services.AddScoped<GetTramitesQueryFieldsHandler>();
         services.AddScoped<PatchFieldValuesHandler>();
+        services.AddScoped<GuardarFurObservacionesHandler>(); // HU #14949 — observación del FUR en Entregado
         // HU #10975 (Feature #10972) — persiste en field_values lo que el OCR semántico ya extrae.
         services.AddScoped<PersistOcrFieldsHandler>();
         // HU #10990 (Feature #10972) — resuelve el RUES por actor al generar el expediente.
