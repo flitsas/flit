@@ -55,6 +55,9 @@ public static class InformeGerencialConstructor
     public const string SinPlacas = "Ningún vehículo tiene comparendos pendientes.";
     public const string SinInfracciones = "No hay infracciones pendientes en este periodo.";
 
+    /// <summary>Contrato (S1, #14981): las tipologías son el cohorte de DP radicados en el periodo; sus respuestas son de ese cohorte.</summary>
+    public const string LecturaTipologias = "Derechos de petición radicados en el periodo, por tipología alegada. Los favorables son de esos mismos derechos de petición, aunque la respuesta haya llegado después.";
+
     public const int TopeOrganismos = 6;
     public const int TopeFilas = 10;
 
