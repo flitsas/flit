@@ -728,7 +728,9 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Si hay rechazo, verás el motivo destacado y debajo una acción sugerida, por ejemplo «Pide alejar la cámara y encuadrar el rostro completo». Si no hay una acción específica, el panel sugiere enviar un enlace nuevo.",
           "Junto a la hora de cada resultado se indica cuánto tiempo pasó desde el envío o reenvío anterior, por ejemplo «20 minutos después del envío anterior».",
           "«Pidió una nueva validación» indica que la persona misma solicitó empezar de nuevo; aparece separado de los reenvíos que hace un usuario.",
-          "«Intentos con este enlace: 2 de 3» cuenta los intentos que hizo la persona con el enlace vigente.",
+          "«Intentos con este enlace: 2 de 3» cuenta los intentos que hizo la persona con el enlace vigente. No se confunde con los envíos: la lista muestra «2 de 3 envíos», que son las veces que se mandó el enlace.",
+          "Cuando se agotan los intentos de una ronda, el historial lo muestra como «Identidad rechazada», con su motivo y la acción sugerida.",
+          "El historial muestra los últimos 5 hitos; con «Ver los N anteriores» despliegas el resto. «Descargar PDF», junto al título, guarda el historial completo.",
           "«Actualizar estado» vuelve a consultar la validación y refresca el historial. Si no se pudo cargar, pulsa «Reintentar».",
         ],
         callouts: [
