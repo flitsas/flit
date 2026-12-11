@@ -19,7 +19,8 @@ public sealed record DineroPagado(int Cantidad, decimal Total, decimal Cc, decim
 
 public sealed record DineroDescuento(MontoConAhorro D50, MontoConAhorro D25);
 
-public sealed record DineroFrentes(Monto ProximosAVencer, Monto SinContraventor, Monto RechazadosOt, Monto SinGestion, Monto Vencidos, Monto CaducidadInmediata);
+/// <summary><c>CobroCoactivo</c> (Epic #14971): la tarjeta «En cobro coactivo» del Inicio, con el filtro <c>cobroCoactivo=true</c> de la bandeja.</summary>
+public sealed record DineroFrentes(Monto ProximosAVencer, Monto SinContraventor, Monto RechazadosOt, Monto SinGestion, Monto Vencidos, Monto CaducidadInmediata, Monto CobroCoactivo);
 
 public sealed record DineroMes(string Periodo, decimal ValorIngresado, decimal Pagado);
 
@@ -145,7 +146,8 @@ public sealed partial class ServicioReportes
         await FrenteAsync(bandeja, a, new FiltrosBandeja { Rapido = "RechazadosOt" }, h, ct).ConfigureAwait(false),
         await FrenteAsync(bandeja, a, new FiltrosBandeja { SinGestion = true }, h, ct).ConfigureAwait(false),
         await FrenteAsync(bandeja, a, new FiltrosBandeja { EstadoLegal = ["Vencido"] }, h, ct).ConfigureAwait(false),
-        await FrenteAsync(bandeja, a, new FiltrosBandeja { Juridico = "CaducidadInmediata" }, h, ct).ConfigureAwait(false));
+        await FrenteAsync(bandeja, a, new FiltrosBandeja { Juridico = "CaducidadInmediata" }, h, ct).ConfigureAwait(false),
+        await FrenteAsync(bandeja, a, new FiltrosBandeja { CobroCoactivo = true }, h, ct).ConfigureAwait(false));
 
     public async Task<Dinero> DineroAsync(Alcance a, ConsultaBandeja bandeja, CancellationToken ct)
     {
