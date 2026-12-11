@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+
+import { PopoverFlotante } from "@/components/shared/PopoverFlotante";
 
 /**
  * Celda «Motivo del rechazo» de las bandejas de trámites (OT y gestor). UN solo render para ambas
@@ -55,18 +57,16 @@ export function MotivoRechazoCelda({
     disparadorRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    if (!abierto) return;
-    cerrarRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        cerrar();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [abierto, cerrar]);
+  const cerrarSinFoco = useCallback(() => setAbierto(false), []);
+  const alCerrar = useCallback(
+    (devolverFoco: boolean) => (devolverFoco ? cerrar() : cerrarSinFoco()),
+    [cerrar, cerrarSinFoco],
+  );
+
+  // Foco en «Cerrar» al abrir (el portal monta el botón en el mismo commit).
+  useLayoutEffect(() => {
+    if (abierto) cerrarRef.current?.focus();
+  }, [abierto]);
 
   if (!rechazado) return <>—</>;
   if (!texto) {
@@ -112,13 +112,12 @@ export function MotivoRechazoCelda({
         </button>
       ) : null}
       {abierto ? (
-        <div
+        <PopoverFlotante
+          anchorRef={disparadorRef}
+          onClose={alCerrar}
           id={dialogId}
-          role="dialog"
-          aria-label="Motivo del rechazo"
-          className="absolute left-0 top-full z-20 mt-1 w-72 rounded-xl border bg-card p-3 shadow-[var(--kit-sombra)]"
+          ariaLabel="Motivo del rechazo"
           style={{ borderColor: "var(--badge-danger-border)" }}
-          onClick={(e) => e.stopPropagation()}
         >
           <p className="text-xs font-semibold uppercase tracking-wide text-destructive">
             Motivo del rechazo
@@ -141,7 +140,7 @@ export function MotivoRechazoCelda({
               Cerrar
             </button>
           </div>
-        </div>
+        </PopoverFlotante>
       ) : null}
     </span>
   );
