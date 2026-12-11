@@ -160,6 +160,7 @@ internal static class ApiEndpoints
         app.MapTramitesVehicleBodyworksEndpoints();
         app.MapTramitesVehicleServiceTypesEndpoints();
         app.MapTramitesStatusHistoryEndpoints();
+        app.MapTramitesTrackingPdfEndpoints(); // Épica #14781
         app.MapTramitesNotificationDispatchesEndpoints();
         app.MapLegalRepresentativeConsumptionEndpoints();
 

@@ -13,12 +13,14 @@ import { formatFechaHora } from "@/lib/format/date";
 
 const fetchOtClientProcedure = vi.fn();
 const fetchOtDocuments = vi.fn();
+const descargarOtTrackingPdf = vi.fn();
 
 vi.mock("@/lib/api/admin-ot", () => ({
   fetchOtClientProcedure: (...args: unknown[]) => fetchOtClientProcedure(...args),
   fetchOtDocuments: (...args: unknown[]) => fetchOtDocuments(...args),
   fetchOtAttachmentPreviewUrl: vi.fn(),
   generarOtConsolidadoMaestro: vi.fn(),
+  descargarOtTrackingPdf: (...args: unknown[]) => descargarOtTrackingPdf(...args),
 }));
 
 const PROCEDURE: OtClientProcedure = {
@@ -424,5 +426,38 @@ describe("ClientProcedureDetailModal (HU #11930 · rediseño HU #12060)", () => 
     expect(src).not.toMatch(/status-history/);
     expect(JSON.stringify(fetchOtClientProcedure.mock.calls)).not.toMatch(/status-history/i);
     expect(JSON.stringify(fetchOtDocuments.mock.calls)).not.toMatch(/status-history/i);
+  });
+});
+
+// Épica #14781 — «Descargar PDF» en la línea de tiempo del detalle del OT.
+describe("ClientProcedureDetailModal — PDF del tracking (Épica #14781)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchOtClientProcedure.mockResolvedValue(PROCEDURE);
+    fetchOtDocuments.mockResolvedValue({ data: [] });
+    descargarOtTrackingPdf.mockResolvedValue(undefined);
+  });
+
+  it("el clic pide el PDF del trámite con el organismo del SuperAdmin (scope)", async () => {
+    render(
+      <ToastProvider>
+        <ClientProcedureDetailModal open procedure={PROCEDURE} onClose={vi.fn()} initialPanel="timeline" scope={{ transitOfficeId: "org-7" }} />
+      </ToastProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(descargarOtTrackingPdf).toHaveBeenCalledWith("proc-1", { transitOfficeId: "org-7" });
+    expect(await screen.findByText(/Descarga iniciada/)).toBeInTheDocument();
+  });
+
+  it("si el servidor rechaza, muestra su texto en alerta", async () => {
+    descargarOtTrackingPdf.mockRejectedValue(new Error("No puedes descargar el tracking de este trámite: está fuera de tu alcance."));
+    render(
+      <ToastProvider>
+        <ClientProcedureDetailModal open procedure={PROCEDURE} onClose={vi.fn()} initialPanel="timeline" />
+      </ToastProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: /descargar pdf/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("fuera de tu alcance");
+    expect(descargarOtTrackingPdf).toHaveBeenCalledWith("proc-1", undefined);
   });
 });

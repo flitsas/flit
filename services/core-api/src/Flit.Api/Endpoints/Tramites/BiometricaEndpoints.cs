@@ -701,6 +701,49 @@ internal static class BiometricaEndpoints
         .RequireIdentityModuleOrTramites()
         .Produces<IdentityAuditResponse>(StatusCodes.Status200OK);
 
+        // Épica #14781 — PDF de la trazabilidad de identidad: mismo origen, mismo saneo por rol y mismo permiso
+        // que la bitácora de arriba (quien ya la ve, la descarga). Sin permiso nuevo.
+        group.MapGet("/biometric-validations/{validationId:guid}/audit/pdf", async (
+            Guid validationId,
+            [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
+            HttpContext http,
+            Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking.GetIdentityTrackingPdfContentHandler handler,
+            GetIdentityAuditByValidationHandler audit,
+            IReviewerDirectory reviewers,
+            Flit.Infrastructure.Documents.Tracking.ITrackingPdfGenerator generator,
+            ILoggerFactory loggerFactory,
+            CancellationToken ct) =>
+        {
+            if (tenantId is null || tenantId == Guid.Empty)
+                return Results.Problem(statusCode: 400, title: "Bad Request", detail: "Falta header X-Tenant-Id");
+
+            var esSuperAdmin = CompanyTenantAccess.IsSuperAdmin(http.User);
+            (Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking.TrackingPdfContent? content, string? error) lectura;
+            try
+            {
+                lectura = await handler.HandleAsync(
+                    tenantId.Value,
+                    validationId,
+                    async (r, token) => esSuperAdmin
+                        ? await IdentityAuditRevisor.AplicarAsync(r, reviewers, token)
+                        : r with { Events = IdentityAuditParaCliente.Aplicar(r.Events) },
+                    audit,
+                    ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                return TrackingPdfResults.FalloGeneracion();
+            }
+
+            return lectura.error is not null
+                ? TrackingPdfResults.FueraDeAlcance()
+                : TrackingPdfResults.Archivo(
+                    generator, lectura.content!, "trazabilidad-identidad", loggerFactory.CreateLogger("TrackingPdf"));
+        })
+        .WithName("GetIdentityAuditPdfByValidation")
+        .RequireIdentityModuleOrTramites()
+        .Produces(StatusCodes.Status200OK, contentType: "application/pdf");
+
         // POST asegurar identidad de una parte (HU #10350): reutiliza una validación vigente de la
         // persona (clonándola) o responde que requiere validación, para que el front la dispare sin clic.
         group.MapPost("/instances/{id:guid}/identity/ensure", async (

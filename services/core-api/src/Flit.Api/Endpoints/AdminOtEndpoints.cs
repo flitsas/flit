@@ -242,6 +242,16 @@ public static partial class AdminOtEndpoints
             .Produces(StatusCodes.Status403Forbidden)
             .Produces(StatusCodes.Status404NotFound);
 
+        // Épica #14781 — PDF del tracking del trámite para el OT: mismo alcance que el detalle de arriba
+        // (grant vigente + organismo supervisado), mismas filas que pinta ClientProcedureDetailModal.
+        group.MapGet("/client-procedures/{id:guid}/tracking/pdf", GetClientProcedureTrackingPdfAsync)
+            .WithName("AdminOtGetClientProcedureTrackingPdf")
+            .WithSummary("PDF del tracking de un trámite de cliente si el OT tiene grant vigente")
+            .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
+
         group.MapPost("/client-procedures/{id:guid}/approve", ApproveClientProcedureAsync)
             .WithName("AdminOtApproveClientProcedure")
             .WithSummary("Aprueba un trámite pending_ot de un cliente OT")
@@ -1581,6 +1591,59 @@ public static partial class AdminOtEndpoints
             GetOtClientProcedureStatus.NotFound => Results.NotFound(new { error = "Trámite no encontrado" }),
             _ => Results.Ok(result.Procedure),
         };
+    }
+
+    private static async Task<IResult> GetClientProcedureTrackingPdfAsync(
+        Guid id,
+        HttpContext httpContext,
+        GetOtClientProcedureHandler handler,
+        ITransitOfficeCatalog transitOfficeCatalog,
+        Flit.Infrastructure.Documents.Tracking.ITrackingPdfGenerator generator,
+        ILoggerFactory loggerFactory,
+        [FromQuery] Guid? transitOfficeId,
+        CancellationToken cancellationToken)
+    {
+        if (!RequestTenantResolver.TryResolveTenantId(httpContext.User, out var tenantId))
+        {
+            return Results.Json(
+                new { error = "Token inválido: falta claim tenant_id" },
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        if (!TryResolveScopedTransitOfficeId(
+                httpContext.User,
+                transitOfficeId,
+                transitOfficeCatalog,
+                out var scopedOfficeId,
+                out var officeError))
+        {
+            return officeError!;
+        }
+
+        Flit.Tramites.Application.UseCases.ProcedureInstances.Tracking.TrackingPdfContent content;
+        try
+        {
+            var result = await handler.HandleAsync(new GetOtClientProcedureQuery
+            {
+                OtTenantId = tenantId,
+                ProcedureInstanceId = id,
+                TransitOfficeId = scopedOfficeId,
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (result.Status == GetOtClientProcedureStatus.NotFound || result.Procedure is null)
+                return Flit.Api.Endpoints.Tramites.TrackingPdfResults.FueraDeAlcance();
+
+            var organismoId = result.Procedure.TransitOfficeId ?? scopedOfficeId;
+            var organismo = organismoId is { } oid ? transitOfficeCatalog.GetById(oid)?.Name : null;
+            content = Flit.Infrastructure.Documents.Tracking.OtTrackingPdfMapper.Map(result.Procedure, organismo);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Flit.Api.Endpoints.Tramites.TrackingPdfResults.FalloGeneracion();
+        }
+
+        return Flit.Api.Endpoints.Tramites.TrackingPdfResults.Archivo(
+            generator, content, "tracking", loggerFactory.CreateLogger("TrackingPdf"));
     }
 
     private static async Task<IResult> ApproveClientProcedureAsync(

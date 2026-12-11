@@ -407,6 +407,20 @@ export function descargarOtConsolidado(
 }
 
 /**
+ * Épica #14781 — descarga el PDF del tracking de un trámite de cliente OT (mismas filas que la línea
+ * de tiempo del detalle). El SuperAdmin pasa `scope.transitOfficeId` para el organismo que administra.
+ */
+export function descargarOtTrackingPdf(
+  id: string,
+  scope?: OtApiScope,
+): Promise<void> {
+  return downloadFile(`${base}/client-procedures/${id}/tracking/pdf`, {
+    query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+    fallbackFilename: `tracking-${id}.pdf`,
+  });
+}
+
+/**
  * Adjunta la Licencia de Tránsito (LT) al trámite de un cliente OT (multipart —
  * `apiFetch` es JSON-only, así que se usa fetch directo con FormData).
  */
