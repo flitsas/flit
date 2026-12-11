@@ -9249,6 +9249,68 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/tramites/instances/{id}/fur-observaciones:
+    put:
+      operationId: guardarProcedureInstanceFurObservaciones
+      tags: [Tramites]
+      summary: Guardar la observación del FUR con el trámite Entregado (HU #14949)
+      description: >
+        Guarda la observación que se imprime en el recuadro de observaciones del FUR (field value `fur_observations`),
+        regenera el FUR, invalida los consolidados y registra el evento de control `observacion_fur_actualizada` (autor,
+        hora y texto) en el tracking. NO es un cambio de estado: no agrega línea al historial de estados. Solo con el
+        trámite en `entregado`; en cualquier otro estado responde 409 sin cambios. Acepta texto vacío (limpia la
+        observación). Máximo 2.000 caracteres (tras recortar espacios). Si el texto es idéntico al vigente responde
+        200 con `cambio=false` y no regenera ni registra evento. Si la regeneración del FUR falla, la observación queda
+        guardada y `furRegenerado=false` con el código en `errorRegeneracion`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuardarFurObservacionesRequest"
+      responses:
+        "200":
+          description: Observación guardada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuardarFurObservacionesResult"
+        "400":
+          description: Falta X-Tenant-Id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Trámite no encontrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: El trámite no está en estado `entregado` (`estado_invalido`). No se modifica nada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: La observación supera 2.000 caracteres (`observacion_demasiado_larga`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /api/v1/tramites/instances/{id}/prenda:
     put:
       operationId: registrarProcedureInstancePrenda
@@ -23620,6 +23682,22 @@ components:
         metadataJson:
           type: string
           nullable: true
+    GuardarFurObservacionesRequest:
+      type: object
+      properties:
+        observacion:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: Texto de la observación del FUR. Nulo o vacío limpia la observación.
+    GuardarFurObservacionesResult:
+      type: object
+      required: [cambio, furRegenerado]
+      properties:
+        observacion: { type: string, nullable: true, description: Observación vigente tras guardar. }
+        cambio: { type: boolean, description: "false si el texto era idéntico al vigente (no se regeneró ni se registró evento)." }
+        furRegenerado: { type: boolean }
+        errorRegeneracion: { type: string, nullable: true, description: Código de error si el FUR no se pudo regenerar. }
     PrendaDto:
       type: object
       description: >
