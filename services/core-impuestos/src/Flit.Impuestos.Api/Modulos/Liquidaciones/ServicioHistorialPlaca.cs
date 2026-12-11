@@ -31,22 +31,7 @@ public static class ServicioHistorialPlaca
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(placas);
         var normas = placas.Select(p => p.Placa).Distinct(StringComparer.Ordinal).ToList();
-        var existentes = new Dictionary<string, PlacaCompania>(StringComparer.Ordinal);
-        foreach (var trozo in normas.Chunk(1000))
-        {
-            var filas = await db.Set<PlacaCompania>().Where(p => trozo.Contains(p.Placa)).ToListAsync(ct).ConfigureAwait(false);
-            foreach (var fila in filas)
-                existentes[fila.Placa] = fila;
-        }
-
-        foreach (var placa in normas)
-        {
-            if (existentes.ContainsKey(placa))
-                continue;
-            var nueva = new PlacaCompania { TenantId = empresa, Placa = placa, CreadaEn = ahora };
-            db.Add(nueva);
-            existentes[placa] = nueva;
-        }
+        var existentes = await AsegurarPlacasAsync(db, empresa, normas, ahora, ct).ConfigureAwait(false);
 
         var exitosas = manual ? [] : await ExitosasHoyAsync(db, normas, ahora, ct).ConfigureAwait(false);
         var items = new List<LiquidacionItem>(placas.Count);
@@ -69,6 +54,35 @@ public static class ServicioHistorialPlaca
         foreach (var trozo in items.Chunk(1000))
             db.AddRange(trozo);
         return items;
+    }
+
+    /// <summary>
+    /// Alta idempotente de la flota (S1): <c>INSERT … ON CONFLICT (tenant_id, placa) DO NOTHING</c> por tandas de 1000 y luego
+    /// la lectura de todas. Dos cargas a la vez con la misma placa nueva no chocan con 23505: la segunda espera a la primera y
+    /// enlaza su ítem a la fila que ya quedó.
+    /// </summary>
+    public static async Task<Dictionary<string, PlacaCompania>> AsegurarPlacasAsync(
+        ImpuestosDb db, Guid empresa, IReadOnlyList<string> placas, DateTimeOffset ahora, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(placas);
+        var existentes = new Dictionary<string, PlacaCompania>(StringComparer.Ordinal);
+        foreach (var trozo in placas.Chunk(1000))
+        {
+            var ids = trozo.Select(_ => Guid.CreateVersion7()).ToArray();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO impuestos.placas_compania (id, tenant_id, placa, creada_en)
+                SELECT n.id, {empresa}, n.placa, {ahora}
+                FROM unnest({ids}::uuid[], {trozo}::text[]) AS n(id, placa)
+                ON CONFLICT (tenant_id, placa) DO NOTHING
+                """, ct).ConfigureAwait(false);
+            var filas = await db.Set<PlacaCompania>().Where(p => trozo.Contains(p.Placa)).ToListAsync(ct).ConfigureAwait(false);
+            foreach (var fila in filas)
+                existentes[fila.Placa] = fila;
+        }
+
+        return existentes;
     }
 
     public static void AplicarContadoresDeAlta(Liquidacion lote, IReadOnlyList<LiquidacionItem> items, DateTimeOffset ahora)
