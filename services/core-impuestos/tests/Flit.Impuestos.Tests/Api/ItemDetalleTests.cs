@@ -90,6 +90,7 @@ public sealed class ItemDetalleTests
         periodo.GetProperty("vencimiento").GetString().Should().Be("2026-11-30");
         periodo.GetProperty("referenciaPago").ValueKind.Should().Be(JsonValueKind.Null);
         periodo.GetProperty("noLiquidable").GetBoolean().Should().BeFalse();
+        periodo.GetProperty("motivoNoLiquidable").ValueKind.Should().Be(JsonValueKind.Null, "la vigencia es liquidable");
         periodo.GetProperty("reciboId").GetGuid().Should().Be(recibo);
 
         var r = d.GetProperty("recibos").EnumerateArray().Should().ContainSingle().Subject;
@@ -98,6 +99,28 @@ public sealed class ItemDetalleTests
         r.GetProperty("periodos").EnumerateArray().Select(p => p.GetString()).Should().Equal("2025");
         r.GetProperty("estado").GetString().Should().Be("GUARDADO");
         r.GetProperty("motivo").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Theory]
+    [InlineData("La vigencia  2025\tse encuentra en proceso fiscal", "La vigencia 2025 se encuentra en proceso fiscal")]
+    [InlineData("Cobro coactivo al propietario 1020304050",
+        "El portal no permite liquidar esta vigencia en línea (posible cobro coactivo, bloqueo o acuerdo de pago).")]
+    public async Task Vigencia_no_liquidable_trae_el_motivo_del_portal_saneado(string mensaje, string esperado)
+    {
+        // HU #14959 (revisión I-1 e I-3): el detalle del ítem emite motivoNoLiquidable como las ejecuciones por placa.
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await M.ConApiAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, lote, item) = await SembrarAsync(api, ct);
+        var aviso = JsonSerializer.Serialize(new[] { new { code = "period_not_liquidable", field = (string?)null, period = 2025, message = mensaje } });
+        (await R.AplicarAsync(api, empresa, item, R.Consulta("c-1", warnings: aviso), ct))
+            .Should().Be(Flit.Impuestos.Api.Modulos.Resultados.Aplicacion.Aplicado);
+
+        var d = await DetalleAsync(api, empresa, lote, item, ct);
+
+        var periodo = d.GetProperty("periodos").EnumerateArray().Should().ContainSingle().Subject;
+        periodo.GetProperty("noLiquidable").GetBoolean().Should().BeTrue();
+        periodo.GetProperty("motivoNoLiquidable").GetString().Should().Be(esperado);
     }
 
     [Fact]

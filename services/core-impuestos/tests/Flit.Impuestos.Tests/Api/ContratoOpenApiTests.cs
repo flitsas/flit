@@ -56,7 +56,8 @@ public sealed partial class ContratoOpenApiTests
     [Theory]
     [InlineData("PlacaFlota", "situacion,situacionTotal,ultimaFallida,NO_APLICA,COACTIVO,CON_DEUDA,AL_DIA,SIN_OBLIGACION,SIN_COBERTURA,EN_CURSO,SIN_INFORMACION")]
     [InlineData("ResumenPlacasFlota", "conDeuda,coactivo,alDia,sinObligacion,sinInformacion,noAplica,departamentos,sinValor")]
-    [InlineData("VigenciaEjecucion", "motivoNoLiquidable")]
+    [InlineData("VigenciaEjecucion", "motivoNoLiquidable,maxLength: 300")]
+    [InlineData("Periodo", "motivoNoLiquidable,maxLength: 300")]
     public void El_contrato_1_6_0_publica_la_situacion_el_resumen_y_el_motivo_no_liquidable(string esquema, string campos)
     {
         // Ajustes Kyverum (HU #14959): campos exactos que consume el frontend de flota.

@@ -114,7 +114,7 @@ internal static class ListadoPlacas
            AND (@hasta IS NULL OR (iniciado_en AT TIME ZONE 'America/Bogota')::date <= @hasta)
            AND (@prefijo IS NULL OR placa LIKE @prefijo || '%')
            AND (@departamento IS NULL OR departamento_codigo = @departamento)
-           AND ((@situacion IS NULL AND situacion <> 'NO_APLICA')
+           AND ((@situacion IS NULL AND (situacion <> 'NO_APLICA' OR @estado = 'NO_APLICA'))
              OR (@situacion = 'CON_DEUDA' AND (situacion = 'CON_DEUDA' OR (situacion = 'COACTIVO' AND exitosa_resultado = 'con_deuda')))
              OR (@situacion = 'SIN_INFORMACION' AND situacion IN ('SIN_INFORMACION', 'SIN_COBERTURA', 'EN_CURSO'))
              OR (@situacion IN ('COACTIVO', 'AL_DIA', 'SIN_OBLIGACION', 'NO_APLICA') AND situacion = @situacion))
@@ -122,28 +122,36 @@ internal static class ListadoPlacas
          LIMIT @limite OFFSET @salto
         """;
 
-    /// <summary>Cifras del resumen (C) con el filtro de departamento; la lista de departamentos sale aparte, sin ese filtro.</summary>
-    private const string Resumen = Clasificadas + """
-        SELECT count(*) FILTER (WHERE con_deuda)::int,
-               COALESCE(sum(exitosa_total) FILTER (WHERE con_deuda), 0),
-               count(*) FILTER (WHERE con_deuda AND exitosa_total IS NULL)::int,
-               count(*) FILTER (WHERE situacion = 'COACTIVO')::int,
-               count(*) FILTER (WHERE situacion = 'AL_DIA')::int,
-               count(*) FILTER (WHERE situacion = 'SIN_OBLIGACION')::int,
-               count(*) FILTER (WHERE situacion IN ('SIN_INFORMACION', 'SIN_COBERTURA', 'EN_CURSO'))::int,
-               count(*) FILTER (WHERE situacion = 'NO_APLICA')::int
-          FROM (SELECT clasificadas.*,
-                       situacion = 'CON_DEUDA' OR (situacion = 'COACTIVO' AND exitosa_resultado = 'con_deuda') AS con_deuda
-                  FROM clasificadas
-                 WHERE @departamento IS NULL OR departamento_codigo = @departamento) f
-        """;
-
-    private const string Departamentos = Clasificadas + """
-        SELECT departamento_codigo, max(departamento_nombre), count(*)::int AS placas
-          FROM clasificadas
-         WHERE departamento_codigo IS NOT NULL AND situacion <> 'NO_APLICA'
-         GROUP BY departamento_codigo
-         ORDER BY placas DESC, departamento_codigo ASC
+    /// <summary>
+    /// Cifras del resumen (C) con el filtro de departamento y la lista de departamentos (sin ese filtro) en una sola sentencia:
+    /// <c>clasificadas</c> se materializa una vez y la leen las dos ramas. Una fila por departamento con las cifras repetidas, o una
+    /// sola fila con el departamento null si no hay ninguno.
+    /// </summary>
+    private static readonly string Resumen = Clasificadas.Replace("clasificadas AS (", "clasificadas AS MATERIALIZED (", StringComparison.Ordinal) + """
+        , cifras AS (
+          SELECT count(*) FILTER (WHERE con_deuda)::int AS placas_con_deuda,
+                 COALESCE(sum(exitosa_total) FILTER (WHERE con_deuda), 0) AS total_con_deuda,
+                 count(*) FILTER (WHERE con_deuda AND exitosa_total IS NULL)::int AS sin_valor,
+                 count(*) FILTER (WHERE situacion = 'COACTIVO')::int AS coactivo,
+                 count(*) FILTER (WHERE situacion = 'AL_DIA')::int AS al_dia,
+                 count(*) FILTER (WHERE situacion = 'SIN_OBLIGACION')::int AS sin_obligacion,
+                 count(*) FILTER (WHERE situacion IN ('SIN_INFORMACION', 'SIN_COBERTURA', 'EN_CURSO'))::int AS sin_informacion,
+                 count(*) FILTER (WHERE situacion = 'NO_APLICA')::int AS no_aplica
+            FROM (SELECT clasificadas.*,
+                         situacion = 'CON_DEUDA' OR (situacion = 'COACTIVO' AND exitosa_resultado = 'con_deuda') AS con_deuda
+                    FROM clasificadas
+                   WHERE @departamento IS NULL OR departamento_codigo = @departamento) f
+        ), departamentos AS (
+          SELECT departamento_codigo, max(departamento_nombre) AS departamento_nombre, count(*)::int AS placas
+            FROM clasificadas
+           WHERE departamento_codigo IS NOT NULL AND situacion <> 'NO_APLICA'
+           GROUP BY departamento_codigo
+        )
+        SELECT c.placas_con_deuda, c.total_con_deuda, c.sin_valor, c.coactivo, c.al_dia, c.sin_obligacion, c.sin_informacion, c.no_aplica,
+               d.departamento_codigo, d.departamento_nombre, d.placas
+          FROM cifras c
+          LEFT JOIN departamentos d ON true
+         ORDER BY d.placas DESC, d.departamento_codigo ASC
         """;
 
     public static void Map(RouteGroupBuilder liquidaciones)
@@ -259,27 +267,26 @@ internal static class ListadoPlacas
         await db.Database.OpenConnectionAsync(ct).ConfigureAwait(false);
         try
         {
-            CifrasResumen cifras;
+            CifrasResumen? cifras = null;
+            var departamentos = new List<object>();
             await using (var cmd = Comando(db, Resumen, empresa, origen == "express"))
             {
                 Parametro(cmd, "departamento", NpgsqlDbType.Text, departamento);
                 await using var lector = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-                await lector.ReadAsync(ct).ConfigureAwait(false);
-                cifras = new CifrasResumen(
-                    lector.GetInt32(0), lector.GetDecimal(1), lector.GetInt32(2), lector.GetInt32(3), lector.GetInt32(4), lector.GetInt32(5),
-                    lector.GetInt32(6), lector.GetInt32(7));
-            }
-
-            var departamentos = new List<object>();
-            await using (var cmd = Comando(db, Departamentos, empresa, origen == "express"))
-            {
-                await using var lector = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 while (await lector.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    var codigo = lector.GetString(0);
-                    departamentos.Add(new { codigo, nombre = lector.IsDBNull(1) ? codigo : lector.GetString(1), placas = lector.GetInt32(2) });
+                    cifras ??= new CifrasResumen(
+                        lector.GetInt32(0), lector.GetDecimal(1), lector.GetInt32(2), lector.GetInt32(3), lector.GetInt32(4), lector.GetInt32(5),
+                        lector.GetInt32(6), lector.GetInt32(7));
+                    if (lector.IsDBNull(8))
+                        continue;
+                    var codigo = lector.GetString(8);
+                    departamentos.Add(new { codigo, nombre = lector.IsDBNull(9) ? codigo : lector.GetString(9), placas = lector.GetInt32(10) });
                 }
             }
+
+            // Las cifras son un agregado sin GROUP BY: siempre hay al menos una fila.
+            cifras ??= new CifrasResumen(0, 0m, 0, 0, 0, 0, 0, 0);
 
             return Results.Ok(new
             {

@@ -198,7 +198,7 @@ public static class EjecucionesPlaca
 
     private static object Ejecucion(VistaEjecucion v, SenalesEjecucion s, IProteccionImpuestos proteccion)
     {
-        var motivos = v.Periodos.Any(p => p.NoLiquidable) ? MotivosNoLiquidable(v.ResultadoCifrado, proteccion) : new Dictionary<int, string>();
+        var motivos = v.Periodos.Any(p => p.NoLiquidable) ? MotivoNoLiquidable.Leer(v.ResultadoCifrado, proteccion) : new Dictionary<int, string>();
         return EjecucionDto(v, s, motivos);
     }
 
@@ -314,49 +314,6 @@ public static class EjecucionesPlaca
 
         return avisos;
     }
-
-    /// <summary>
-    /// Motivo del portal por vigencia no liquidable (ajustes Kyverum D): el <c>message</c> de cada warning
-    /// <c>period_not_liquidable</c> de <c>result.warnings</c> del resultado guardado (cifrado), por su <c>period</c>. La columna
-    /// <c>warnings</c> del intento no guarda el <c>message</c>; sin resultado o ilegible, ninguno (no se inventa texto).
-    /// </summary>
-    private static Dictionary<int, string> MotivosNoLiquidable(byte[]? cifrado, IProteccionImpuestos proteccion)
-    {
-        var motivos = new Dictionary<int, string>();
-        if (cifrado is null)
-            return motivos;
-        try
-        {
-            using var doc = JsonDocument.Parse(proteccion.DesprotegerResultado(cifrado));
-            if (doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object
-                || !result.TryGetProperty("warnings", out var warnings) || warnings.ValueKind != JsonValueKind.Array)
-                return motivos;
-            foreach (var w in warnings.EnumerateArray().Where(w => w.ValueKind == JsonValueKind.Object))
-            {
-                var codigo = Texto(w, "code") ?? Texto(w, "type");
-                if (!string.Equals(codigo, SenalesPlaca.AvisoNoLiquidable, StringComparison.Ordinal) || Texto(w, "message") is not { Length: > 0 } mensaje)
-                    continue;
-                int? periodo = w.TryGetProperty("period", out var p) ? p.ValueKind switch
-                {
-                    JsonValueKind.Number when p.TryGetInt32(out var n) => n,
-                    JsonValueKind.String => Anio(p.GetString() ?? string.Empty),
-                    _ => null,
-                } : null;
-                if (periodo is > 0)
-                    motivos.TryAdd(periodo.Value, mensaje);
-            }
-        }
-        catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or JsonException)
-        {
-            motivos.Clear();
-        }
-
-        return motivos;
-    }
-
-    private static string? Texto(JsonElement padre, string nombre) =>
-        padre.TryGetProperty(nombre, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     /// <summary><c>otros_cargos</c> (<c>[{descripcion, monto}]</c>) como <c>[{concepto, valor}]</c>; un monto sin dato es null.</summary>
     private static List<object> OtrosCargos(string json)

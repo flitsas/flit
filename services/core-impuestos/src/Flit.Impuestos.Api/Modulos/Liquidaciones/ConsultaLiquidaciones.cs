@@ -111,6 +111,7 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
             .Select(i => new { i.Numero, i.Estado, i.ErrorCodigo, i.ErrorMensaje, i.TotalAPagar, i.RegistradoEn, i.RelanzadoPor })
             .ToListAsync(ct).ConfigureAwait(false);
         var origenes = await LotesDeOrigenAsync(db, [item], ct).ConfigureAwait(false);
+        var motivos = periodos.Any(p => p.NoLiquidable) ? MotivoNoLiquidable.Leer(item.ResultadoCifrado, proteccion) : new Dictionary<int, string>();
         var reciboPorArchivo = recibos.GroupBy(r => r.FileIdApi, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
 
         var b = Item(item, origenes);
@@ -120,6 +121,7 @@ public sealed class ConsultaLiquidaciones(AlmacenCredenciales almacen, IProtecci
             item.ConsultaStatus, Resultado(item.ResultadoCifrado),
             [.. periodos.Select(p => new PeriodoDto(p.Periodo, p.Avaluo, p.Impuesto, p.Sancion, p.Intereses, p.Descuentos, p.PagosPrevios, p.TotalAPagar,
                 OtrosCargos(p.OtrosCargos), p.Vencimiento, p.ReferenciaPago, p.NoLiquidable,
+                p.NoLiquidable ? MotivoNoLiquidable.De(motivos, p.Periodo) : null,
                 p.FileIdApi is { } f && reciboPorArchivo.TryGetValue(f, out var r) ? r : null))],
             [.. recibos.Select(r => new ReciboDto(r.Id, CodigosDeEnum.Codigo(r.Tipo), r.Periodos, CodigosDeEnum.Codigo(r.Estado), r.Motivo, null))],
             item.NumeroIntento,
