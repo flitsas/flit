@@ -42,7 +42,7 @@ public sealed class ConfiguracionContactosBffTests
         var empresa = Guid.NewGuid();
         var general = ImpuestosContactosFalso.Contacto("General", aplicaTodos: true, correo: "general@empresa.test");
         var sede = ImpuestosContactosFalso.Contacto("Sede Antioquia", departamentos: ["05"]);
-        sede.Telefono = "6041234567";
+        sede.Telefono = "4123456";
         falso.PorEmpresa[empresa.ToString()] = [general, sede];
         using var cliente = api.Cliente(api.Token(empresa: empresa, permisos: Ver));
 
@@ -52,13 +52,13 @@ public sealed class ConfiguracionContactosBffTests
         using var json = JsonDocument.Parse(cuerpo);
         json.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
         var primero = json.RootElement[0];
-        primero.EnumerateObject().Select(p => p.Name).Should().Equal("id", "nombre", "aplicaTodos", "departamentos", "direccion", "correo", "telefono");
+        primero.EnumerateObject().Select(p => p.Name).Should().Equal("id", "nombre", "aplicaTodos", "departamentos", "direccion", "correo", "telefono", "departamentoDireccion", "celular");
         (primero.GetProperty("id").GetString(), primero.GetProperty("nombre").GetString(), primero.GetProperty("aplicaTodos").GetBoolean())
             .Should().Be((general.Id, "General", true));
         primero.GetProperty("correo").GetString().Should().Be("general@empresa.test");
         primero.GetProperty("direccion").ValueKind.Should().Be(JsonValueKind.Null, "un dato vacío en el rpc es null para el FE");
         json.RootElement[1].GetProperty("departamentos").EnumerateArray().Select(d => d.GetString()).Should().Equal("05");
-        json.RootElement[1].GetProperty("telefono").GetString().Should().Be("6041234567");
+        json.RootElement[1].GetProperty("telefono").GetString().Should().Be("4123456");
 
         var cobertura = await cliente.GetAsync(Ruta + "/cobertura", ct);
         var textoCobertura = await cobertura.Content.ReadAsStringAsync(ct);
@@ -166,6 +166,67 @@ public sealed class ConfiguracionContactosBffTests
         var ausente = await cliente.DeleteAsync($"{Ruta}/{Guid.NewGuid()}", ct);
         ausente.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await ausente.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString().Should().Be("CONTACTO_NO_ENCONTRADO");
+    }
+
+    // Departamento de la dirección y celular (1.12.0) — ida y vuelta: el FE los manda, el BFF los pasa al rpc y los devuelve; vacíos en
+    // el rpc son null para el FE.
+    [Fact]
+    public async Task D8_departamento_de_la_direccion_y_celular_van_y_vuelven()
+    {
+        var falso = new ImpuestosContactosFalso();
+        await using var api = await ApiDePrueba.SinBaseAsync(configurar: falso.Registrar);
+        var ct = TestContext.Current.CancellationToken;
+        var empresa = Guid.NewGuid();
+        using var cliente = api.Cliente(api.Token(empresa: empresa, permisos: Editar));
+
+        var creado = await cliente.PostAsJsonAsync(Ruta,
+            new { nombre = "Costa", aplicaTodos = false, departamentos = D05, direccion = "CL 1 2 3", departamentoDireccion = "05", telefono = "4123456", celular = "3001234567" }, ct);
+        var texto = await creado.Content.ReadAsStringAsync(ct);
+        creado.StatusCode.Should().Be(HttpStatusCode.Created, texto);
+        var guardar = (GuardarContactoLiquidacionRequest)falso.Llamadas.Single().Pedido;
+        (guardar.DepartamentoDireccion, guardar.Celular, guardar.Telefono).Should().Be(("05", "3001234567", "4123456"));
+        var respuesta = JsonElement.Parse(texto);
+        (respuesta.GetProperty("departamentoDireccion").GetString(), respuesta.GetProperty("celular").GetString()).Should().Be(("05", "3001234567"));
+
+        var id = respuesta.GetProperty("id").GetString()!;
+        var editado = await cliente.PutAsJsonAsync($"{Ruta}/{id}",
+            new { nombre = "Costa", aplicaTodos = true, departamentos = Array.Empty<string>(), correo = "costa@empresa.test", departamentoDireccion = (string?)null, celular = (string?)null }, ct);
+        var textoEditado = await editado.Content.ReadAsStringAsync(ct);
+        editado.StatusCode.Should().Be(HttpStatusCode.OK, textoEditado);
+        var ultimo = (GuardarContactoLiquidacionRequest)falso.Llamadas.Last().Pedido;
+        (ultimo.DepartamentoDireccion, ultimo.Celular).Should().Be((string.Empty, string.Empty), "null del FE es vacío en el rpc");
+        var json = JsonElement.Parse(textoEditado);
+        json.GetProperty("departamentoDireccion").ValueKind.Should().Be(JsonValueKind.Null);
+        json.GetProperty("celular").ValueKind.Should().Be(JsonValueKind.Null);
+
+        using var lectura = JsonDocument.Parse(await api.Cliente(api.Token(empresa: empresa, permisos: Ver)).GetStringAsync(Ruta, ct));
+        lectura.RootElement[0].GetProperty("departamentoDireccion").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    // 1.12.0 — CELULAR_INVALIDO (campo celular), TELEFONO_INVALIDO (campo telefono) y VALOR_INVALIDO de departamentoDireccion pasan
+    // como 422 con su campo y el literal del BFF; CONTACTO_SIN_DATOS ya nombra el celular.
+    [Theory]
+    [InlineData("CELULAR_INVALIDO", "celular", "El celular debe tener máximo 10 dígitos.")]
+    [InlineData("TELEFONO_INVALIDO", "telefono", "El teléfono debe tener 7 dígitos.")]
+    [InlineData("VALOR_INVALIDO", "departamentoDireccion", "Un dato del contacto no es válido.")]
+    [InlineData("CONTACTO_SIN_DATOS", "", "Escribe al menos una dirección, un correo, un teléfono o un celular.")]
+    public async Task D8_reglas_del_celular_telefono_y_departamento_responden_422_con_campo_y_literal(string codigo, string campo, string literal)
+    {
+        var metadata = campo.Length > 0 ? new[] { ("campo", campo) } : [];
+        var falso = new ImpuestosContactosFalso { Falla = ImpuestosContactosFalso.Rechazo(StatusCode.InvalidArgument, codigo, metadata) };
+        await using var api = await ApiDePrueba.SinBaseAsync(configurar: falso.Registrar);
+        var ct = TestContext.Current.CancellationToken;
+
+        var r = await api.Cliente(api.Token(empresa: Guid.NewGuid(), permisos: Editar)).PostAsJsonAsync(Ruta,
+            new { nombre = "X", aplicaTodos = true, departamentos = Array.Empty<string>(), celular = "30012345678", departamentoDireccion = "99" }, ct);
+
+        var texto = await r.Content.ReadAsStringAsync(ct);
+        r.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, texto);
+        using var json = JsonDocument.Parse(texto);
+        json.RootElement.GetProperty("code").GetString().Should().Be(codigo);
+        json.RootElement.GetProperty("error").GetString().Should().Be(literal);
+        if (campo.Length > 0)
+            json.RootElement.GetProperty("campo").GetString().Should().Be(campo);
     }
 
     // D8 «permisos» — sin diagnostico.configuracion.editar crear, editar y borrar son 403 y no se llama al rpc; sin ver, tampoco se lee.

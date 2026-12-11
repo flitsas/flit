@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Suite — API de Diagnóstico Vehicular
-  version: "1.11.0"
+  version: "1.12.0"
   description: >
     Endpoints REST del producto Diagnóstico (core-diagnostico) bajo /api/v1/diagnostico, plan
     docs/diagnosticos/plan-implementacion-diagnostico-vehicular-v2.md §6.1. La app web llega por el
@@ -81,6 +81,14 @@ info:
     la vigencia tiene proceso si no está vacío) y valor_por_confirmar (boolean): el portal no dio el monto de la vigencia, valor
     sigue en 0 solo por compatibilidad y la pantalla y el PDF dicen «Por confirmar», nunca $ 0. Las celdas guardadas antes se
     leen con [] y false. Ningún campo existente cambia de forma.
+
+    Versión 1.12.0 (HU #14959, contactos de liquidación del impuesto): ContactoImpuesto y ContactoImpuestoEntrada suman
+    departamentoDireccion (código DANE de dos dígitos del departamento de la dirección, o null) y celular (solo dígitos, hasta
+    10, o null); «al menos un dato» cuenta también el celular. El teléfono pasa a exactamente 7 dígitos: core-impuestos rechaza
+    otro largo con TELEFONO_INVALIDO. Códigos: CELULAR_INVALIDO (422, campo celular) es nuevo; un departamentoDireccion fuera del
+    catálogo es VALOR_INVALIDO (422, campo departamentoDireccion). ContactoImpuestoAplicado suma departamento (opcional; RUNT,
+    CONFIGURACION o NINGUNO): sin teléfono del RUNT el contacto completa con su celular y, si no lo tiene, con su teléfono; sin
+    departamento del RUNT, con el departamento de su dirección. Lo guardado antes no trae departamento.
 
     Versión 1.10.0 (HU #14959, D8 y D5 del plan de corrección de flota, D8=a y D7=b): cambio aditivo. Rutas nuevas
     GET y POST /configuracion/contactos-impuesto, PUT y DELETE /configuracion/contactos-impuesto/{id} y GET
@@ -364,7 +372,8 @@ paths:
       summary: Crea un contacto de liquidación del impuesto
       description: >
         Permiso diagnostico.configuracion.editar; sin él responde 403 sin llamar a core-impuestos. GuardarContactoLiquidacion por
-        gRPC con las reglas de core-impuestos: nombre de 1 a 80; al menos una dirección, un correo o un teléfono; departamentos
+        gRPC con las reglas de core-impuestos: nombre de 1 a 80; al menos una dirección, un correo, un teléfono o un celular;
+        teléfono de 7 dígitos y celular de hasta 10; departamentos
         habilitados o aplicaTodos; un departamento en un solo contacto y un solo contacto general por compañía. El contacto solo
         completa los datos que el RUNT no trae (D7=b).
       requestBody:
@@ -400,8 +409,9 @@ paths:
                 $ref: "#/components/schemas/ErrorContactosImpuesto"
         "422":
           description: >
-            CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, DEPARTAMENTO_NO_DISPONIBLE, CORREO_INVALIDO, TELEFONO_INVALIDO o
-            VALOR_INVALIDO, con `campo` si la regla es de un campo.
+            CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS, DEPARTAMENTO_NO_DISPONIBLE, CORREO_INVALIDO, TELEFONO_INVALIDO,
+            CELULAR_INVALIDO (campo celular) o VALOR_INVALIDO (p. ej. campo departamentoDireccion), con `campo` si la regla es de
+            un campo.
           content:
             application/json:
               schema:
@@ -8726,7 +8736,7 @@ components:
       description: >
         Contacto de liquidación del impuesto (HU #14959 D8). Claves en camelCase (módulo contactosImpuesto del FE). Datos en
         claro; null si el contacto no tiene ese dato.
-      required: [id, nombre, aplicaTodos, departamentos, direccion, correo, telefono]
+      required: [id, nombre, aplicaTodos, departamentos, direccion, correo, telefono, departamentoDireccion, celular]
       properties:
         id: { type: string, format: uuid }
         nombre: { type: string, maxLength: 80, example: General }
@@ -8739,7 +8749,9 @@ components:
           items: { type: string, example: "05" }
         direccion: { type: string, nullable: true }
         correo: { type: string, nullable: true }
-        telefono: { type: string, nullable: true }
+        telefono: { type: string, nullable: true, pattern: "^[0-9]{7}$" }
+        departamentoDireccion: { type: string, nullable: true, pattern: "^[0-9]{2}$" }
+        celular: { type: string, nullable: true, pattern: "^[0-9]{1,10}$" }
 
     ContactoImpuestoEntrada:
       type: object
@@ -8753,7 +8765,9 @@ components:
           items: { type: string }
         direccion: { type: string, nullable: true, maxLength: 200 }
         correo: { type: string, nullable: true, maxLength: 254 }
-        telefono: { type: string, nullable: true, maxLength: 20 }
+        telefono: { type: string, nullable: true, pattern: "^[0-9]{7}$" }
+        departamentoDireccion: { type: string, nullable: true, pattern: "^[0-9]{2}$" }
+        celular: { type: string, nullable: true, pattern: "^[0-9]{1,10}$" }
 
     CoberturaContactosImpuesto:
       type: object
@@ -8807,6 +8821,7 @@ components:
         direccion: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO] }
         correo: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO] }
         telefono: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO] }
+        departamento: { type: string, enum: [RUNT, CONFIGURACION, NINGUNO], description: "1.12.0. Ausente en lo guardado antes." }
 
     ErrorRegla:
       type: object

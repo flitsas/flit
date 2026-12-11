@@ -7,15 +7,21 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Flit.Diagnostico.Api.Modulos.Configuracion;
 
-/// <summary>Un contacto de liquidación del impuesto con sus datos (descifrados en core-impuestos). Solo vive en memoria; no se imprime.</summary>
+/// <summary>
+/// Un contacto de liquidación del impuesto con sus datos (descifrados en core-impuestos). Solo vive en memoria; no se imprime.
+/// <see cref="DepartamentoDireccion"/>: código DANE de dos dígitos del departamento de la dirección; <see cref="Celular"/>: hasta 10 dígitos.
+/// </summary>
 public sealed record ContactoLiquidacionImpuesto(
-    Guid Id, string Nombre, bool AplicaTodos, IReadOnlyList<string> Departamentos, string? Direccion, string? Correo, string? Telefono)
+    Guid Id, string Nombre, bool AplicaTodos, IReadOnlyList<string> Departamentos, string? Direccion, string? Correo, string? Telefono,
+    string? DepartamentoDireccion = null, string? Celular = null)
 {
     public override string ToString() => $"ContactoLiquidacionImpuesto {{ Id = {Id}, [REDACTADO: PII] }}";
 }
 
 /// <summary>Lo que se guarda de un contacto (D8): la entrada del FE de Diagnóstico.</summary>
-public sealed record GuardadoContactoImpuesto(string Nombre, bool AplicaTodos, IReadOnlyList<string> Departamentos, string? Direccion, string? Correo, string? Telefono)
+public sealed record GuardadoContactoImpuesto(
+    string Nombre, bool AplicaTodos, IReadOnlyList<string> Departamentos, string? Direccion, string? Correo, string? Telefono,
+    string? DepartamentoDireccion = null, string? Celular = null)
 {
     public override string ToString() => $"GuardadoContactoImpuesto {{ Nombre = {Nombre}, [REDACTADO: PII] }}";
 }
@@ -39,8 +45,12 @@ public enum EstadoResolucionContacto
     NoDisponible,
 }
 
-/// <summary>El contacto resuelto para un departamento (D5); los datos solo con <see cref="EstadoResolucionContacto.Encontrado"/>.</summary>
-public sealed record ResolucionContactoImpuesto(EstadoResolucionContacto Estado, string? Nombre, string? Direccion, string? Correo, string? Telefono)
+/// <summary>
+/// El contacto resuelto para un departamento (D5); los datos solo con <see cref="EstadoResolucionContacto.Encontrado"/>.
+/// <see cref="DepartamentoNombre"/>: nombre en MAYÚSCULAS del departamento de la dirección del contacto (null si no lo tiene).
+/// </summary>
+public sealed record ResolucionContactoImpuesto(
+    EstadoResolucionContacto Estado, string? Nombre, string? Direccion, string? Correo, string? Telefono, string? Celular = null, string? DepartamentoNombre = null)
 {
     public static ResolucionContactoImpuesto SinConfiguracion { get; } = new(EstadoResolucionContacto.SinConfiguracion, null, null, null, null);
 
@@ -123,11 +133,12 @@ internal sealed partial class ClienteContactosImpuestoGrpc(
     {
         ["DEPARTAMENTO_YA_CONFIGURADO"] = "Un departamento elegido ya tiene un contacto configurado.",
         ["CONTACTO_GENERAL_EXISTE"] = "Ya hay un contacto para todos los departamentos.",
-        ["CONTACTO_SIN_DATOS"] = "Escribe al menos una dirección, un correo o un teléfono.",
+        ["CONTACTO_SIN_DATOS"] = "Escribe al menos una dirección, un correo, un teléfono o un celular.",
         ["CONTACTO_SIN_DEPARTAMENTOS"] = "Elige al menos un departamento o marca «Todos los departamentos».",
         ["DEPARTAMENTO_NO_DISPONIBLE"] = "Un departamento elegido no tiene impuesto disponible.",
         ["CORREO_INVALIDO"] = "El correo no es válido.",
-        ["TELEFONO_INVALIDO"] = "El teléfono no es válido.",
+        ["TELEFONO_INVALIDO"] = "El teléfono debe tener 7 dígitos.",
+        ["CELULAR_INVALIDO"] = "El celular debe tener máximo 10 dígitos.",
         ["VALOR_INVALIDO"] = "Un dato del contacto no es válido.",
         ["CONTACTO_NO_ENCONTRADO"] = "El contacto no existe.",
     };
@@ -156,6 +167,8 @@ internal sealed partial class ClienteContactosImpuestoGrpc(
             Direccion = entrada.Direccion ?? string.Empty,
             Correo = entrada.Correo ?? string.Empty,
             Telefono = entrada.Telefono ?? string.Empty,
+            DepartamentoDireccion = entrada.DepartamentoDireccion ?? string.Empty,
+            Celular = entrada.Celular ?? string.Empty,
             Actor = actor ?? string.Empty,
         };
         pedido.Departamentos.AddRange(entrada.Departamentos);
@@ -172,7 +185,8 @@ internal sealed partial class ClienteContactosImpuestoGrpc(
             var r = (await cliente.ResolverContactoLiquidacionAsync(
                 new ResolverContactoLiquidacionRequest { DepartamentoCodigo = departamento }, Opciones(empresa, plazoResolucion, ct)).ResponseAsync.ConfigureAwait(false)).Contacto;
             return r is { Encontrado: true }
-                ? new ResolucionContactoImpuesto(EstadoResolucionContacto.Encontrado, Texto(r.Nombre), Texto(r.Direccion), Texto(r.Correo), Texto(r.Telefono))
+                ? new ResolucionContactoImpuesto(EstadoResolucionContacto.Encontrado, Texto(r.Nombre), Texto(r.Direccion), Texto(r.Correo), Texto(r.Telefono),
+                    Texto(r.Celular), Texto(r.DepartamentoNombre))
                 : ResolucionContactoImpuesto.SinConfiguracion;
         }
         catch (RpcException ex) when (!ct.IsCancellationRequested)
@@ -226,7 +240,8 @@ internal sealed partial class ClienteContactosImpuestoGrpc(
     }
 
     private static ContactoLiquidacionImpuesto Contacto(ContactoLiquidacionAdministrado c) => new(
-        Guid.TryParse(c.Id, out var id) ? id : Guid.Empty, c.Nombre, c.AplicaTodos, [.. c.Departamentos], Texto(c.Direccion), Texto(c.Correo), Texto(c.Telefono));
+        Guid.TryParse(c.Id, out var id) ? id : Guid.Empty, c.Nombre, c.AplicaTodos, [.. c.Departamentos], Texto(c.Direccion), Texto(c.Correo), Texto(c.Telefono),
+        Texto(c.DepartamentoDireccion), Texto(c.Celular));
 
     private static string? Texto(string valor) => string.IsNullOrWhiteSpace(valor) ? null : valor;
 
