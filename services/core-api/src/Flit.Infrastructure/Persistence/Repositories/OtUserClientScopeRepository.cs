@@ -164,15 +164,47 @@ internal sealed class OtUserClientScopeRepository(
         return result;
     }
 
-    public Task SetAsync(
+    /// <summary>Índice único (usuario, organismo) del alcance; su violación (23505) es la carrera de dos primeras escrituras.</summary>
+    internal const string UniqueUserOfficeIndex = "uq_ot_user_client_scopes_user_office";
+
+    public async Task SetAsync(
         Guid otTenantId,
         Guid transitOfficeId,
         Guid userId,
         string mode,
         IReadOnlyCollection<Guid> clientTenantIds,
         Guid actorUserId,
-        CancellationToken cancellationToken = default) =>
-        TenantRlsScope.ExecuteAsync(
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await SetOnceAsync(otTenantId, transitOfficeId, userId, mode, clientTenantIds, actorUserId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (IsUserOfficeUniqueViolation(ex))
+        {
+            // Dos primeras escrituras concurrentes del mismo (usuario, organismo): la otra ganó el INSERT. La transacción
+            // ya se revirtió; se descarta lo rastreado y se reintenta UNA vez, ahora como UPDATE de la fila existente.
+            db.ChangeTracker.Clear();
+            await SetOnceAsync(otTenantId, transitOfficeId, userId, mode, clientTenantIds, actorUserId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    internal static bool IsUserOfficeUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } pg
+        && string.Equals(pg.ConstraintName, UniqueUserOfficeIndex, StringComparison.Ordinal);
+
+    private async Task SetOnceAsync(
+        Guid otTenantId,
+        Guid transitOfficeId,
+        Guid userId,
+        string mode,
+        IReadOnlyCollection<Guid> clientTenantIds,
+        Guid actorUserId,
+        CancellationToken cancellationToken)
+    {
+        await TenantRlsScope.ExecuteAsync(
             db.Database,
             otTenantId,
             async () =>
@@ -245,7 +277,8 @@ internal sealed class OtUserClientScopeRepository(
                 await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 return true;
             },
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+    }
 
     public async Task SetInvitationExceptReservedAsync(
         Guid invitationId, Guid actorUserId, CancellationToken cancellationToken = default)
