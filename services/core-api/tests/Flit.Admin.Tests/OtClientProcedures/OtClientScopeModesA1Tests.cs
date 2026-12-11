@@ -8,10 +8,10 @@ namespace Flit.Admin.Tests.OtClientProcedures;
 public sealed class OtClientScopeModesA1Tests
 {
     [Fact]
-    public void ExceptoReservados_NoEsValidoParaEscrituraPorApi_Todavia()
+    public void ExceptoReservados_EsValidoParaEscrituraPorApi_DesdeA4()
     {
         OtClientScopeModes.ExceptoReservados.Should().Be("excepto_reservados");
-        OtClientScopeModes.IsValid(OtClientScopeModes.ExceptoReservados).Should().BeFalse();
+        OtClientScopeModes.IsValid(OtClientScopeModes.ExceptoReservados).Should().BeTrue();
         OtClientScopeModes.IsValid(OtClientScopeModes.Todos).Should().BeTrue();
         OtClientScopeModes.IsValid(OtClientScopeModes.Especificos).Should().BeTrue();
     }
