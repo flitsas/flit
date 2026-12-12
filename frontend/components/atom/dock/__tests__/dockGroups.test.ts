@@ -166,6 +166,7 @@ describe("catálogo de Trámites", () => {
       "Tipos de trámites",
       "Confirmación RUNT",
       "Contingencia RUNT",
+      "Carga masiva (OCR)",
       "Mandatos",
       "FUR",
       "Notificaciones",

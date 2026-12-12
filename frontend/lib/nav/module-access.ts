@@ -161,6 +161,11 @@ export const MODULE_ACCESS = {
     permissionsAny: ["runt_contingency.manage"],
     api: { kind: "permission", slug: "runt_contingency.manage", source: "services/core-api/src/Flit.Api/Endpoints/AdminRuntContingencyEndpoints.cs" },
   },
+  // Épica #14676 (HU #15010) — OCR y límite de zip de la carga masiva; permiso sembrado solo para el Super Admin FLIT.
+  "admin-carga-documentos-ocr": {
+    permissionsAny: ["carga_documentos_ocr.manage"],
+    api: { kind: "permission", slug: "carga_documentos_ocr.manage", source: "services/core-api/src/Flit.Api/Endpoints/AdminCargaDocumentosOcrEndpoints.cs" },
+  },
   // Gestor: «Administración» de su compañía (`/admin/companies`); API con la política AdminCompany.
   "mi-empresa": { rolesAny: [ADMIN_COMPANY_ROLE], api: { kind: "policy", policy: "AdminCompany", source: SECURITY_MODULES_SOURCE } },
   "admin-network": { rolesAny: [ADMIN_COMPANY_ROLE], api: { kind: "policy", policy: "AdminCompany", source: SECURITY_MODULES_SOURCE } },
@@ -328,6 +333,15 @@ export const ROUTE_ACCESS: readonly RouteAccessRule[] = [
     requirement: {
       permissionsAny: MODULE_ACCESS["admin-contingencia-runt"].permissionsAny,
       api: MODULE_ACCESS["admin-contingencia-runt"].api,
+    },
+  },
+  // Épica #14676 — Carga masiva (OCR): por permiso, no por rol.
+  {
+    id: "admin-carga-documentos-ocr",
+    pattern: /^\/admin\/plataforma\/carga-documentos-ocr/,
+    requirement: {
+      permissionsAny: MODULE_ACCESS["admin-carga-documentos-ocr"].permissionsAny,
+      api: MODULE_ACCESS["admin-carga-documentos-ocr"].api,
     },
   },
   // Todo lo demás de /admin (incluye Banners, HU #13439): solo SuperAdmin.
