@@ -1,6 +1,7 @@
 import { fuenteHttpCargaDocumentos } from './fuente-http';
 import type { LoteCreado, ResultadoSubidaZip } from './zip';
 import type { LoteCarga } from './lote';
+import type { DecisionRevision, ItemRevision, RevisionLote } from './revision';
 import {
   CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO,
   type ConfigCargaDocumentos,
@@ -53,6 +54,12 @@ export interface FuenteCargaDocumentos {
   obtenerLoteActivo(signal?: AbortSignal, tenantId?: string): Promise<LoteCarga | null>;
   /** HU 5.4: `POST …/cancelar` (204; también si ya estaba cancelado). 409 `lote_no_cancelable`. */
   cancelarLote(loteId: string, tenantId?: string): Promise<void>;
+  /** HU 5.5: `GET …/lotes/{id}/revision`. 404 `lote_no_encontrado`, 409 `lote_no_listo` / `lote_expirado`. */
+  obtenerRevision(loteId: string, signal?: AbortSignal, tenantId?: string): Promise<RevisionLote>;
+  /** HU 5.5: `PATCH …/revision`; todo o nada (400 no guarda nada). Devuelve los ítems reevaluados. */
+  guardarDecisiones(loteId: string, decisiones: readonly DecisionRevision[], tenantId?: string): Promise<ItemRevision[]>;
+  /** HU 5.5 (ruta de la HU 3.4): `POST …/confirmar`. 404/405 mientras la ruta no exista. El resultado es de la HU 5.7. */
+  confirmarLote(loteId: string, tenantId?: string): Promise<void>;
 }
 
 /**
@@ -116,6 +123,13 @@ export const fuenteSimulada: FuenteCargaDocumentos = {
     return null;
   },
   async cancelarLote() {},
+  async obtenerRevision(loteId) {
+    return { id: loteId, estado: 'listo_revision', ocrHabilitado: true, tramites: [], items: {}, orden: [] };
+  },
+  async guardarDecisiones() {
+    return [];
+  },
+  async confirmarLote() {},
 };
 
 /** Fuente vigente de la ventana: la HTTP real (HU 5.2). La simulada queda solo para pruebas. */

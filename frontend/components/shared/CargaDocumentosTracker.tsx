@@ -5,6 +5,7 @@ import { Modal } from '@/components/atom/Modal';
 import { useCargaDocumentosLoteActual, type UseCargaDocumentosLoteActual } from '@/hooks/useCargaDocumentosLoteActual';
 import { useCargaDocumentosMinimizado } from '@/hooks/useCargaDocumentosMinimizado';
 import { useHayAvisoDescarga } from './LoteDescargaTracker';
+import { RevisionCargaModal } from './RevisionCargaModal';
 import { CargaDocumentosAlertCard, IconoCarga, textoEstadoCarga, toneCarga } from './CargaDocumentosAlertCard';
 import {
   estaProcesando,
@@ -21,7 +22,7 @@ import {
  *
  * `useMostrarCargaDocumentos()` es el punto de enganche: el listado lo llama con el lote recién enviado o con
  * el que se retoma tras un 409 `lote_activo`. `useRevisionCarga()` deja listo el punto de la HU 5.5: «Revisar»
- * solo fija `loteEnRevision`; la ventana «Revisa antes de cargar» se monta allí. Fuera del provider ambos son
+ * solo fija `loteEnRevision`; la ventana «Revisa antes de cargar» (HU 5.5, `RevisionCargaModal`) se monta en `CargaDocumentosTracker`. Fuera del provider ambos son
  * no-op.
  *
  * Uso de ejemplo:
@@ -153,6 +154,26 @@ export function CargaDocumentosTracker() {
           <IconoCarga tone={tone} className="h-4 w-4 shrink-0" />
           {pct !== null ? <span aria-hidden="true">{pct}%</span> : null}
         </button>
+      ) : null}
+      {s.loteEnRevision ? (
+        <RevisionCargaModal
+          key={s.loteEnRevision}
+          loteId={s.loteEnRevision}
+          tenantId={s.tenantId}
+          onVolver={s.cerrarRevision}
+          onConfirmado={() => {
+            // El resultado de la carga es de la HU 5.7: por ahora la tarjeta pasa a «Adjuntando documentos…».
+            s.cerrarRevision();
+            s.mostrarLote(lote.id, s.tenantId);
+          }}
+          onCancelar={async () => {
+            const ok = await s.descartar();
+            if (ok) s.cerrarRevision();
+            return ok;
+          }}
+          cancelando={s.cancelando}
+          errorCancelar={s.errorAccion}
+        />
       ) : null}
       {confirmando ? (
         <Modal

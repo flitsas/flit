@@ -9,6 +9,7 @@ import {
 } from './tipos';
 import { ErrorCargaDocumentos, type LoteCreado, type ResultadoSubidaZip } from './zip';
 import { normalizarLote } from './lote';
+import { normalizarActualizados, normalizarRevision } from './revision';
 
 /**
  * Épica #14676 · HU 5.2 — fuente HTTP real de la ventana de carga de documentos. Usa el mismo cliente
@@ -209,6 +210,38 @@ const cancelarLote: FuenteCargaDocumentos['cancelarLote'] = async (loteId, tenan
   }
 };
 
+const obtenerRevision: FuenteCargaDocumentos['obtenerRevision'] = async (loteId, signal, tenantId) => {
+  try {
+    const raw = await request<unknown>(rutaLote(loteId, '/revision'), { headers: tenantHeader(tenantId), signal });
+    const rev = normalizarRevision(raw);
+    if (!rev) throw new ErrorCargaDocumentos(500, null, 'Respuesta sin revisión');
+    return rev;
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
+const guardarDecisiones: FuenteCargaDocumentos['guardarDecisiones'] = async (loteId, decisiones, tenantId) => {
+  try {
+    const raw = await request<unknown>(rutaLote(loteId, '/revision'), {
+      method: 'PATCH',
+      headers: tenantHeader(tenantId),
+      body: JSON.stringify({ decisiones }),
+    });
+    return normalizarActualizados(raw);
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
+const confirmarLote: FuenteCargaDocumentos['confirmarLote'] = async (loteId, tenantId) => {
+  try {
+    await request<void>(rutaLote(loteId, '/confirmar'), { method: 'POST', headers: tenantHeader(tenantId) });
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
 /** Subida con progreso: `fetch` no lo expone, así que va por XMLHttpRequest (mismo JWT y misma URL). */
 const subirZip: FuenteCargaDocumentos['subirZip'] = (loteId, file, onProgreso, signal) =>
   new Promise<ResultadoSubidaZip>((resolve, reject) => {
@@ -254,4 +287,7 @@ export const fuenteHttpCargaDocumentos: FuenteCargaDocumentos = {
   obtenerLote,
   obtenerLoteActivo,
   cancelarLote,
+  obtenerRevision,
+  guardarDecisiones,
+  confirmarLote,
 };

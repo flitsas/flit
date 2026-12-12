@@ -34,9 +34,12 @@ export interface UseCargaDocumentosLoteActual {
   trabajando: boolean;
   /** Lote cuya revisión se pidió abrir (la ventana es de la HU 5.5). */
   loteEnRevision: string | null;
+  /** Compañía de la carga (Super Admin); `undefined` rige la de la sesión. */
+  tenantId: string | undefined;
   mostrarLote: (loteId: string, tenantId?: string) => void;
   /** Descarta: cancela en el servidor (si aún se puede) y quita la tarjeta. */
-  descartar: () => Promise<void>;
+  /** `true` si la tarjeta quedó sin lote (se descartó o ya no existía). */
+  descartar: () => Promise<boolean>;
   /** Fallo del lote: lo intenta de nuevo; sin conexión: consulta ya. */
   reintentar: () => Promise<void>;
   /** Lote `subiendo` con archivos: lo manda a analizar. */
@@ -52,8 +55,9 @@ const SIN_HABILITAR: UseCargaDocumentosLoteActual = {
   errorAccion: null,
   trabajando: false,
   loteEnRevision: null,
+  tenantId: undefined,
   mostrarLote: () => undefined,
-  descartar: async () => undefined,
+  descartar: async () => false,
   reintentar: async () => undefined,
   analizarSubido: async () => undefined,
   abrirRevision: () => undefined,
@@ -77,6 +81,7 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
   const [trabajando, setTrabajando] = useState(false);
   const [loteEnRevision, setLoteEnRevision] = useState<string | null>(null);
   const tenantRef = useRef<string | undefined>(undefined);
+  const [tenantActual, setTenantId] = useState<string | undefined>(undefined);
   const loteRef = useRef<LoteCarga | null>(null);
   useEffect(() => {
     loteRef.current = lote;
@@ -162,6 +167,7 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
   const mostrarLote = useCallback(
     (loteId: string, tenantId?: string) => {
       tenantRef.current = tenantId;
+      setTenantId(tenantId);
       setErrorAccion(null);
       setErrorConsulta(false);
       setLote((actual) => (actual?.id === loteId ? actual : loteDeEspera(loteId)));
@@ -170,26 +176,34 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
     [consultarYa],
   );
 
-  const descartar = useCallback(async () => {
+  const descartar = useCallback(async (): Promise<boolean> => {
     const actual = loteRef.current;
-    if (!actual) return;
+    if (!actual) return true;
     const enCurso = ['subiendo', 'en_cola', 'analizando', 'listo_revision', 'fallido'].includes(actual.estado);
     setErrorAccion(null);
     if (!enCurso) {
       setLote(null); // terminado o caducado: solo se quita la tarjeta
-      return;
+      return true;
     }
     setCancelando(true);
     try {
       await obtenerFuenteCargaDocumentos().cancelarLote(actual.id, tenantRef.current);
       setLote(null);
+      return true;
     } catch (e) {
       const err = e instanceof ErrorCargaDocumentos ? e : null;
-      if (err?.status === 404) setLote(null);
-      else if (err?.codigo === 'lote_no_cancelable') {
-        if (actual.estado === 'fallido') setLote(null);
-        else setErrorAccion(TEXTO_NO_CANCELABLE);
+      if (err?.status === 404) {
+        setLote(null);
+        return true;
+      }
+      if (err?.codigo === 'lote_no_cancelable') {
+        if (actual.estado === 'fallido') {
+          setLote(null);
+          return true;
+        }
+        setErrorAccion(TEXTO_NO_CANCELABLE);
       } else setErrorAccion(TEXTO_CANCELAR_FALLA);
+      return false;
     } finally {
       setCancelando(false);
     }
@@ -239,6 +253,7 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
     errorAccion,
     trabajando,
     loteEnRevision,
+    tenantId: tenantActual,
     mostrarLote,
     descartar,
     reintentar,

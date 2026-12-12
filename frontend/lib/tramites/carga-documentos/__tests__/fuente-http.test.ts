@@ -181,3 +181,38 @@ describe('fuenteHttpCargaDocumentos · lote en segundo plano (HU 5.4)', () => {
     await expect(fuenteHttpCargaDocumentos.obtenerLote('L1')).rejects.toMatchObject({ status: 0 });
   });
 });
+
+describe('fuenteHttpCargaDocumentos · revisión (HU 5.5)', () => {
+  it('GET /revision normaliza; PATCH manda {decisiones} y devuelve los ítems reevaluados; POST /confirmar', async () => {
+    fetchMock.mockResolvedValueOnce(okJson({ id: 'L1', estado: 'listo_revision', ocrHabilitado: true, tramites: [], sinAsignar: [{ archivoId: 'a1', nombre: 'x.pdf' }] }));
+    const rev = await fuenteHttpCargaDocumentos.obtenerRevision('L1', undefined, 't9');
+    expect(rev.orden).toEqual(['a1']);
+    expect(llamada().url).toContain('/lotes/L1/revision');
+    expect(llamada().headers.get('X-Tenant-Id')).toBe('t9');
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(okJson({ actualizados: [{ archivoId: 'a1', nombre: 'x.pdf', marcado: true }], resumen: {} }));
+    const ya = await fuenteHttpCargaDocumentos.guardarDecisiones('L1', [{ archivoId: 'a1', incluir: true }]);
+    expect(ya[0]!.marcado).toBe(true);
+    const { init } = llamada();
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(init.body as string)).toEqual({ decisiones: [{ archivoId: 'a1', incluir: true }] });
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await fuenteHttpCargaDocumentos.confirmarLote('L1');
+    expect(llamada().url).toContain('/lotes/L1/confirmar');
+    expect(llamada().init.method).toBe('POST');
+  });
+
+  it('un 400 sale como ErrorCargaDocumentos con el código y el texto del servidor', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'decision_tipo_invalido', detail: 'Ese tipo no aplica.' }), { status: 400, headers: { 'content-type': 'application/json' } }),
+    );
+    await expect(fuenteHttpCargaDocumentos.guardarDecisiones('L1', [{ archivoId: 'a1', docTipo: 'zz' }])).rejects.toMatchObject({
+      status: 400,
+      codigo: 'decision_tipo_invalido',
+      message: 'Ese tipo no aplica.',
+    });
+  });
+});

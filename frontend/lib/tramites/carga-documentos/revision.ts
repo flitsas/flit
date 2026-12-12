@@ -1,0 +1,432 @@
+/**
+ * Épica #14676 · HU 5.5 — la revisión del lote («Revisa antes de cargar») tal como la ve la ventana: tipos del
+ * contrato (`GET/PATCH /lotes/{id}/revision`), normalización defensiva, decisiones optimistas, contadores, chips y
+ * textos. Sin React: lo usan el hook `useRevisionLote` y los componentes.
+ */
+
+export type OrigenTipo = 'nombre' | 'ocr' | 'manual' | 'ninguno';
+export type OcrStatus = 'verified' | 'rejected' | 'skipped';
+
+export interface FaltanteRevision {
+  docTipo: string;
+  label: string;
+  obligatorio: boolean;
+  cargableEnLote: boolean;
+  motivoNoCargable: string | null;
+  tieneOcr: boolean;
+}
+
+export interface OpcionTipo {
+  docTipo: string;
+  label: string;
+  obligatorio: boolean;
+  esBolsa: boolean;
+}
+
+export interface AvisoTramite {
+  codigo: string;
+  mensaje: string;
+}
+
+export interface ConflictoCarga {
+  adjuntoId: string;
+  nombreArchivo: string;
+  esFlito: boolean;
+  reemplazable: boolean;
+}
+
+export interface ItemRevision {
+  archivoId: string;
+  nombre: string;
+  tamanoBytes: number;
+  mimetype: string | null;
+  carpeta: string | null;
+  instanceId: string | null;
+  docTipo: string | null;
+  origenTipo: OrigenTipo;
+  marcado: boolean;
+  marcable: boolean;
+  reemplazar: boolean;
+  motivoCodigo: string | null;
+  motivo: string | null;
+  esError: boolean;
+  conflicto: ConflictoCarga | null;
+  ocr: { estado: string | null; ok: boolean | null; mensaje: string | null } | null;
+  ocrStatus: OcrStatus | null;
+  ocrReason: string | null;
+  puedeElegirTipo: boolean;
+  puedeElegirTramite: boolean;
+}
+
+export interface TramiteRevision {
+  instanceId: string;
+  id: string;
+  placa: string | null;
+  procedureId: string;
+  vin: string | null;
+  editable: boolean;
+  faltantes: FaltanteRevision[];
+  opcionesTipo: OpcionTipo[];
+  avisos: AvisoTramite[];
+  /** Ids de archivo del grupo, en el orden en que llegaron. */
+  archivoIds: string[];
+}
+
+export interface ResumenRevision {
+  archivosTotal: number;
+  marcados: number;
+  desmarcados: number;
+  sinAsignar: number;
+  conError: number;
+  yaCargados: number;
+  reemplazos: number;
+  tramitesConMarcados: number;
+}
+
+export interface RevisionLote {
+  id: string;
+  estado: string;
+  ocrHabilitado: boolean;
+  tramites: TramiteRevision[];
+  /** Todos los archivos por id (los de los trámites y los sin asignar). */
+  items: Record<string, ItemRevision>;
+  /** Orden global de los archivos (el de llegada). */
+  orden: string[];
+}
+
+/** Una decisión del PATCH. Solo viajan los campos que cambian. */
+export interface DecisionRevision {
+  archivoId: string;
+  incluir?: boolean;
+  docTipo?: string;
+  instanceId?: string;
+  reemplazar?: boolean;
+}
+
+export type CambioRevision = Omit<DecisionRevision, 'archivoId'>;
+
+/** Tope del contrato por PATCH. */
+export const MAX_DECISIONES_PATCH = 2000;
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
+const bool = (v: unknown): boolean => v === true;
+const nonNegInt = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+const ORIGENES: ReadonlySet<string> = new Set(['nombre', 'ocr', 'manual', 'ninguno']);
+const OCR_STATUS: ReadonlySet<string> = new Set(['verified', 'rejected', 'skipped']);
+
+export function normalizarItem(raw: unknown): ItemRevision | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const archivoId = str(r.archivoId);
+  if (!archivoId) return null;
+  const c = r.conflicto && typeof r.conflicto === 'object' ? (r.conflicto as Record<string, unknown>) : null;
+  const o = r.ocr && typeof r.ocr === 'object' ? (r.ocr as Record<string, unknown>) : null;
+  const origen = typeof r.origenTipo === 'string' && ORIGENES.has(r.origenTipo) ? (r.origenTipo as OrigenTipo) : 'ninguno';
+  return {
+    archivoId,
+    nombre: str(r.nombre) ?? archivoId,
+    tamanoBytes: nonNegInt(r.tamanoBytes),
+    mimetype: str(r.mimetype),
+    carpeta: str(r.carpeta),
+    instanceId: str(r.instanceId),
+    docTipo: str(r.docTipo),
+    origenTipo: origen,
+    marcado: bool(r.marcado),
+    marcable: r.marcable !== false,
+    reemplazar: bool(r.reemplazar),
+    motivoCodigo: str(r.motivoCodigo),
+    motivo: str(r.motivo),
+    esError: bool(r.esError),
+    conflicto: c
+      ? {
+          adjuntoId: str(c.adjuntoId) ?? '',
+          nombreArchivo: str(c.nombreArchivo) ?? '',
+          esFlito: bool(c.esFlito),
+          reemplazable: bool(c.reemplazable),
+        }
+      : null,
+    ocr: o ? { estado: str(o.estado), ok: typeof o.ok === 'boolean' ? o.ok : null, mensaje: str(o.mensaje) } : null,
+    ocrStatus: typeof r.ocrStatus === 'string' && OCR_STATUS.has(r.ocrStatus) ? (r.ocrStatus as OcrStatus) : null,
+    ocrReason: str(r.ocrReason),
+    puedeElegirTipo: bool(r.puedeElegirTipo),
+    puedeElegirTramite: bool(r.puedeElegirTramite),
+  };
+}
+
+export function normalizarRevision(raw: unknown): RevisionLote | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const id = str(r.id);
+  if (!id) return null;
+  const items: Record<string, ItemRevision> = {};
+  const orden: string[] = [];
+  const agregar = (x: unknown): string | null => {
+    const it = normalizarItem(x);
+    if (!it) return null;
+    if (!items[it.archivoId]) orden.push(it.archivoId);
+    items[it.archivoId] = it;
+    return it.archivoId;
+  };
+  const tramites: TramiteRevision[] = (Array.isArray(r.tramites) ? r.tramites : [])
+    .map((t): TramiteRevision | null => {
+      if (!t || typeof t !== 'object') return null;
+      const o = t as Record<string, unknown>;
+      const instanceId = str(o.instanceId);
+      if (!instanceId) return null;
+      const lista = <T>(v: unknown, f: (x: Record<string, unknown>) => T): T[] =>
+        (Array.isArray(v) ? v : []).filter((x) => x && typeof x === 'object').map((x) => f(x as Record<string, unknown>));
+      return {
+        instanceId,
+        id: str(o.id) ?? instanceId,
+        placa: str(o.placa),
+        procedureId: str(o.procedureId) ?? '',
+        vin: str(o.vin),
+        editable: o.editable !== false,
+        faltantes: lista(o.faltantes, (f) => ({
+          docTipo: str(f.docTipo) ?? '',
+          label: str(f.label) ?? str(f.docTipo) ?? '',
+          obligatorio: bool(f.obligatorio),
+          cargableEnLote: f.cargableEnLote !== false,
+          motivoNoCargable: str(f.motivoNoCargable),
+          tieneOcr: bool(f.tieneOcr),
+        })),
+        opcionesTipo: lista(o.opcionesTipo, (f) => ({
+          docTipo: str(f.docTipo) ?? '',
+          label: str(f.label) ?? str(f.docTipo) ?? '',
+          obligatorio: bool(f.obligatorio),
+          esBolsa: bool(f.esBolsa),
+        })),
+        avisos: lista(o.avisos, (a) => ({ codigo: str(a.codigo) ?? '', mensaje: str(a.mensaje) ?? '' })).filter((a) => a.mensaje),
+        archivoIds: (Array.isArray(o.archivos) ? o.archivos : []).map(agregar).filter((x): x is string => !!x),
+      };
+    })
+    .filter((t): t is TramiteRevision => !!t);
+  (Array.isArray(r.sinAsignar) ? r.sinAsignar : []).forEach(agregar);
+  return {
+    id,
+    estado: str(r.estado) ?? 'listo_revision',
+    ocrHabilitado: r.ocrHabilitado !== false,
+    tramites,
+    items,
+    orden,
+  };
+}
+
+/** Respuesta del PATCH: los ítems reevaluados (el resumen se recalcula en el cliente). */
+export function normalizarActualizados(raw: unknown): ItemRevision[] {
+  const lista = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).actualizados : null;
+  return (Array.isArray(lista) ? lista : []).map(normalizarItem).filter((x): x is ItemRevision => !!x);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Decisiones optimistas
+
+/**
+ * Aplica en local lo que el usuario acaba de decidir, sin esperar al servidor. Es una aproximación: la respuesta del
+ * PATCH trae el ítem reevaluado y la reemplaza (o, si el servidor rechaza, se vuelve a lo último confirmado).
+ */
+export function aplicarDecision(item: ItemRevision, cambio: CambioRevision): ItemRevision {
+  let n: ItemRevision = item;
+  if (cambio.instanceId !== undefined && cambio.instanceId !== item.instanceId) {
+    // Pasa a otro trámite: se evalúa de nuevo en el servidor; mientras, no se ofrece para cargar.
+    n = { ...n, instanceId: cambio.instanceId, docTipo: null, origenTipo: 'ninguno', marcado: false, reemplazar: false };
+  }
+  if (cambio.docTipo !== undefined) {
+    const desbloquea = n.motivoCodigo === 'sin_tipo';
+    n = {
+      ...n,
+      docTipo: cambio.docTipo,
+      origenTipo: 'manual',
+      ...(desbloquea ? { marcable: true, motivoCodigo: null, motivo: null } : {}),
+    };
+  }
+  if (cambio.incluir !== undefined) n = { ...n, marcado: cambio.incluir };
+  if (cambio.reemplazar !== undefined) n = { ...n, reemplazar: cambio.reemplazar };
+  return n;
+}
+
+/** La decisión de marcar o desmarcar: en un «ya cargado» reemplazable, marcar es reemplazar. */
+export function cambioDeMarcado(item: ItemRevision, incluir: boolean): CambioRevision {
+  return item.conflicto?.reemplazable ? { incluir, reemplazar: incluir } : { incluir };
+}
+
+/** Une dos decisiones del mismo archivo: la última gana campo a campo. */
+export const unirCambios = (a: CambioRevision | undefined, b: CambioRevision): CambioRevision => ({ ...a, ...b });
+
+// ---------------------------------------------------------------------------------------------------------------
+// Contadores
+
+const CODIGOS_SIN_ASIGNAR: ReadonlySet<string> = new Set(['sin_tipo', 'sin_tramite', 'carpeta_no_seleccionada']);
+
+export const estaSinAsignar = (i: ItemRevision): boolean =>
+  !i.instanceId || (!!i.motivoCodigo && CODIGOS_SIN_ASIGNAR.has(i.motivoCodigo));
+
+/** Contadores de la cabecera, calculados sobre el estado local para que sigan a las decisiones sin esperar al PATCH. */
+export function resumir(items: Record<string, ItemRevision>): ResumenRevision {
+  const r: ResumenRevision = {
+    archivosTotal: 0,
+    marcados: 0,
+    desmarcados: 0,
+    sinAsignar: 0,
+    conError: 0,
+    yaCargados: 0,
+    reemplazos: 0,
+    tramitesConMarcados: 0,
+  };
+  const tramites = new Set<string>();
+  for (const k in items) {
+    const i = items[k]!;
+    r.archivosTotal++;
+    if (i.marcado) {
+      r.marcados++;
+      if (i.instanceId) tramites.add(i.instanceId);
+      if (i.reemplazar) r.reemplazos++;
+    } else r.desmarcados++;
+    if (estaSinAsignar(i)) r.sinAsignar++;
+    if (i.esError) r.conError++;
+    if (i.conflicto) r.yaCargados++;
+  }
+  r.tramitesConMarcados = tramites.size;
+  return r;
+}
+
+/** Faltantes del trámite que ningún archivo marcado de su grupo cubre. */
+export function faltantesQueQuedan(t: TramiteRevision, items: readonly ItemRevision[]): FaltanteRevision[] {
+  const cubiertos = new Set(items.filter((i) => i.marcado && i.docTipo).map((i) => i.docTipo as string));
+  return t.faltantes.filter((f) => !cubiertos.has(f.docTipo));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Chips y textos
+
+export type TonoChip = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+export interface ChipRevision {
+  label: string;
+  tone: TonoChip;
+}
+
+const SIN_LECTURA_FALLO = new Set(['error', 'fallido', 'failed', 'no_disponible', 'unavailable']);
+
+/** Estado del archivo en una palabra. Siempre trae texto: el color nunca es lo único que lo dice. */
+export function chipDe(i: ItemRevision, ocrHabilitado: boolean, opciones?: readonly OpcionTipo[], faltantes?: readonly FaltanteRevision[]): ChipRevision {
+  switch (i.motivoCodigo) {
+    case 'archivo_corrupto':
+    case 'archivo_no_encontrado':
+      return { label: 'No se pudo leer', tone: 'danger' };
+    case 'error_tecnico':
+      return { label: 'Con error', tone: 'danger' };
+    case 'sin_tramite':
+    case 'carpeta_no_seleccionada':
+    case 'tramite_no_disponible':
+      return { label: 'Trámite no seleccionado', tone: 'danger' };
+    case 'sin_tipo':
+      return { label: 'Sin asignar', tone: 'warning' };
+    case 'ya_cargado':
+      return { label: 'Ya cargado', tone: 'warning' };
+    case 'ya_cargado_flito':
+      return { label: 'No reemplazable', tone: 'neutral' };
+    case 'ocr_no_coincide':
+    case 'ocr_tipo_invalido':
+      return { label: 'No coincide', tone: 'danger' };
+    case 'ocr_varios_documentos':
+      return { label: 'Revisar tipo', tone: 'warning' };
+    case 'prenda_sin_decision':
+      return { label: 'Prenda pendiente', tone: 'warning' };
+    case 'estado_no_editable':
+      return { label: 'No editable', tone: 'neutral' };
+    case 'tipo_no_cargable':
+    case 'tramite_no_necesita':
+      return { label: 'No se carga', tone: 'neutral' };
+    default:
+      break;
+  }
+  if (i.esError) return { label: 'Con error', tone: 'danger' };
+  if (i.ocrStatus === 'rejected') return { label: 'No coincide', tone: 'danger' };
+  if (i.ocrStatus === 'verified') return { label: 'OCR válido', tone: 'success' };
+  if (opciones?.find((o) => o.docTipo === i.docTipo)?.esBolsa) return { label: 'Se agrega', tone: 'info' };
+  if (!ocrHabilitado) return { label: 'OCR apagado', tone: 'neutral' };
+  const fallo = i.ocr && (i.ocr.ok === false || (i.ocr.estado && SIN_LECTURA_FALLO.has(i.ocr.estado.toLowerCase())));
+  if (fallo) return { label: 'OCR no disponible', tone: 'warning' };
+  const tieneOcr = faltantes?.find((f) => f.docTipo === i.docTipo)?.tieneOcr;
+  if (i.ocrStatus === 'skipped' && tieneOcr !== false) return { label: 'OCR no disponible', tone: 'warning' };
+  return { label: 'Sin OCR', tone: 'neutral' };
+}
+
+/** La línea gris del archivo: lo que dice el servidor (`motivo`) y, si no hay, el texto del diseño para su estado. */
+export function textoMotivo(i: ItemRevision, chip: ChipRevision): string {
+  const base = i.motivo ?? i.ocrReason ?? i.ocr?.mensaje ?? null;
+  const forzado = i.marcado && (i.motivoCodigo === 'ocr_no_coincide' || i.motivoCodigo === 'ocr_tipo_invalido');
+  if (base) return forzado ? `${base} Se cargará aunque no coincide.` : base;
+  switch (chip.label) {
+    case 'OCR válido':
+      return 'OCR: coincide con el trámite.';
+    case 'OCR no disponible':
+      return 'OCR no disponible: se carga sin validar.';
+    case 'OCR apagado':
+      return 'OCR apagado · tipo por nombre.';
+    case 'Sin OCR':
+      return 'Este tipo no tiene lectura OCR: se carga por el nombre del archivo.';
+    case 'Se agrega':
+      return 'Se suma a los que ya hay; no reemplaza ninguno.';
+    default:
+      return '';
+  }
+}
+
+export function formatearTamano(bytes: number): string {
+  if (bytes <= 0) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('es-CO')} KB`;
+  return `${(bytes / (1024 * 1024)).toLocaleString('es-CO', { maximumFractionDigits: 1 })} MB`;
+}
+
+export const etiquetaTramite = (t: Pick<TramiteRevision, 'id' | 'placa'>): string => (t.placa ? `${t.id} · ${t.placa}` : t.id);
+
+// Textos de la ventana (propuestos; ver la entrega de la HU 5.5).
+export const TITULO_REVISION = 'Revisa antes de cargar';
+export const AYUDA_REVISION = 'Marca lo que se carga. Lo dudoso viene desmarcado. Nada se adjunta hasta que confirmes.';
+export const TEXTO_OCR_APAGADO =
+  'La lectura OCR está apagada en la configuración: los tipos salen del nombre del archivo o del selector.';
+export const TEXTO_SIN_MARCADOS = 'No hay documentos marcados para cargar. Marca los que quieras cargar.';
+export const TEXTO_SIN_ARCHIVOS = 'Esta carga no tiene documentos para revisar.';
+export const TEXTO_CARPETA_SIN_TRAMITE = 'Carpeta sin trámite';
+export const TEXTO_CARPETA_SIN_TRAMITE_AYUDA = 'Archivos sin asignar: elige a qué trámite van y de qué tipo son. Solo se ofrecen los trámites seleccionados.';
+export const TEXTO_ABRIENDO = 'Abriendo la revisión…';
+export const TEXTO_ERROR_ABRIR = 'No se pudo abrir la revisión. Inténtalo de nuevo.';
+export const TEXTO_ERROR_CONFIRMAR = 'No se pudo cargar los documentos. No se adjuntó nada. Inténtalo de nuevo.';
+export const TEXTO_CONFIRMAR_NO_DISPONIBLE = 'La carga de documentos todavía no está disponible. Tu revisión queda guardada; inténtalo más tarde.';
+export const TEXTO_ERROR_GUARDAR = 'No se pudo guardar el cambio. Volvimos a lo último guardado. Inténtalo de nuevo.';
+export const TEXTO_GUARDANDO = 'Guardando…';
+export const TEXTO_GUARDADO = 'Cambios guardados.';
+export const TEXTO_CANCELAR_TITULO = 'Cancelar la carga';
+export const TEXTO_CANCELAR_CUERPO = 'Se pierde el análisis y no se adjunta nada. Los archivos no se guardan.';
+
+export const textoMarcados = (c: number, t: number, n: number) =>
+  `${c.toLocaleString('es-CO')} de ${t.toLocaleString('es-CO')} ${t === 1 ? 'documento marcado' : 'documentos marcados'} · ${n.toLocaleString('es-CO')} ${n === 1 ? 'trámite' : 'trámites'}`;
+export const textoBotonCargar = (c: number, reemplazos: number) =>
+  `${c === 1 ? 'Cargar 1 documento' : `Cargar ${c.toLocaleString('es-CO')} documentos`}${reemplazos > 0 ? ` (${reemplazos} ${reemplazos === 1 ? 'reemplazo' : 'reemplazos'})` : ''}`;
+export const textoReemplazos = (r: number) =>
+  `Se ${r === 1 ? 'reemplazará 1 documento que ya estaba cargado' : `reemplazarán ${r} documentos que ya estaban cargados`}.`;
+
+/** Mensaje de un error de la revisión: el del servidor cuando es claro; si no, el de la tabla por código. */
+const POR_CODIGO: Record<string, string> = {
+  lote_no_encontrado: 'Esta carga ya no existe. Cierra y vuelve a cargar los documentos.',
+  lote_no_listo: 'La revisión todavía no está lista. Espera a que termine el análisis.',
+  lote_expirado: 'La revisión caducó por llevar 7 días sin actividad. Vuelve a cargar los documentos.',
+  decisiones_vacias: 'No había nada que guardar.',
+  decision_archivo_invalido: 'Ese archivo ya no forma parte de la carga.',
+  decision_tipo_invalido: 'Ese tipo de documento no se puede asignar a este trámite.',
+  decision_tramite_invalido: 'Ese trámite no está entre los seleccionados.',
+  decision_no_marcable: 'Este documento no se puede marcar.',
+  decision_no_reemplazable: 'Este documento ya cargado no se puede reemplazar.',
+};
+
+export function mensajeErrorRevision(e: { status?: number; codigo?: string | null; message?: string } | null | undefined, porDefecto: string): string {
+  if (!e) return porDefecto;
+  // El texto del servidor (`detail`) manda en los rechazos de la petición; sin él, el de la tabla por código.
+  if (e.status && e.status >= 400 && e.status < 500 && e.status !== 404 && e.status !== 405 && e.message && !/^Error \d+/.test(e.message)) {
+    return e.message;
+  }
+  if (e.codigo && POR_CODIGO[e.codigo]) return POR_CODIGO[e.codigo]!;
+  return porDefecto;
+}
