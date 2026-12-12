@@ -34,6 +34,7 @@ public static class CargaDocumentosErrores
     public const string RutaInsegura = "ruta_insegura";
     public const string ZipAnidado = "zip_anidado";
     public const string ArchivoRequerido = "archivo_requerido";
+    public const string LoteSinArchivos = "lote_sin_archivos";
 
     public const string MensajeSeleccionVacia = "Selecciona al menos un trámite.";
     public const string MensajeNoEncontrado = "No encontramos este trámite entre los seleccionados.";
@@ -42,6 +43,7 @@ public static class CargaDocumentosErrores
     public const string MensajeLoteActivo = "Ya tienes una carga en proceso. Termínala o cancélala para iniciar otra.";
     public const string MensajeIdempotencia = "Esta clave ya se usó con otro contenido.";
     public const string MensajeNoAdmiteArchivos = "Esta carga ya está en proceso y no admite más archivos.";
+    public const string MensajeLoteSinArchivos = "Agrega al menos un documento.";
     public const string MensajeVacio = "El archivo está vacío.";
     public const string MensajeFormato = "Formato no admitido. Usa PDF, JPG, PNG o WEBP.";
     public const string MensajeFormatoZip = "En esta carga sube el comprimido (.zip) con la plantilla.";

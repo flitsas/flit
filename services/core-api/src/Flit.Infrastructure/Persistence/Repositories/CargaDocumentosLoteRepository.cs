@@ -1,3 +1,4 @@
+using Flit.Infrastructure.CargaDocumentos;
 using Flit.Tramites.Domain.Entities.CargaDocumentos;
 using Flit.Tramites.Domain.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace Flit.Infrastructure.Persistence.Repositories;
 /// solo parametrizado (interpolación de EF). La unicidad (un lote activo por principal, idempotencia) la impone la base y aquí
 /// solo se traduce el 23505.
 /// </summary>
-internal sealed class CargaDocumentosLoteRepository(FlitDbContext db) : ICargaDocumentosLoteRepository
+internal sealed class CargaDocumentosLoteRepository(FlitDbContext db) : ICargaDocumentosLoteRepository, ICargaDocumentosProcesoRepository
 {
     internal const string IndiceLoteActivo = "uq_cd_batches_active_per_principal";
     private const string UniqueViolation = "23505";
@@ -223,4 +224,295 @@ internal sealed class CargaDocumentosLoteRepository(FlitDbContext db) : ICargaDo
         });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
+
+    // ── Worker de análisis (HU #15001, ICargaDocumentosProcesoRepository) ───────────────────────────────────────────
+
+    public async Task<IniciarLoteCargaEstado> IniciarAsync(
+        Guid loteId, Guid tenantId, Guid principalKey, DateTimeOffset ahora, CancellationToken ct = default)
+    {
+        var lote = await db.CargaDocumentosBatches.AsNoTracking()
+            .Where(b => b.Id == loteId && b.TenantId == tenantId && b.PrincipalKey == principalKey)
+            .Select(b => new { b.Status, b.FilesCount })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (lote is null)
+            return IniciarLoteCargaEstado.LoteNoEncontrado;
+
+        if (lote.Status == CargaDocumentosLoteEstado.Subiendo)
+        {
+            if (lote.FilesCount <= 0)
+                return IniciarLoteCargaEstado.SinArchivos;
+
+            var instante = ahora.ToUniversalTime();
+            var cambiados = await db.CargaDocumentosBatches
+                .Where(b => b.Id == loteId && b.TenantId == tenantId && b.PrincipalKey == principalKey
+                    && b.Status == CargaDocumentosLoteEstado.Subiendo)
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(b => b.Status, CargaDocumentosLoteEstado.EnCola)
+                        .SetProperty(b => b.LastActivityAt, instante)
+                        .SetProperty(b => b.UpdatedAt, instante),
+                    ct).ConfigureAwait(false);
+            if (cambiados > 0)
+                return IniciarLoteCargaEstado.Iniciado;
+
+            // Doble clic o reintento: otra petición lo pasó a la cola entre la lectura y el cambio.
+            var actual = await db.CargaDocumentosBatches.AsNoTracking()
+                .Where(b => b.Id == loteId && b.TenantId == tenantId).Select(b => b.Status).FirstAsync(ct).ConfigureAwait(false);
+            return EsEstadoIniciado(actual) ? IniciarLoteCargaEstado.Iniciado : IniciarLoteCargaEstado.NoAdmite;
+        }
+
+        return EsEstadoIniciado(lote.Status) ? IniciarLoteCargaEstado.Iniciado : IniciarLoteCargaEstado.NoAdmite;
+    }
+
+    private static bool EsEstadoIniciado(string estado) =>
+        estado is CargaDocumentosLoteEstado.EnCola or CargaDocumentosLoteEstado.Analizando
+            or CargaDocumentosLoteEstado.ListoRevision or CargaDocumentosLoteEstado.Confirmando;
+
+    public async Task<ArchivoLoteReclamado?> ReclamarSiguienteArchivoAsync(
+        string reclamante, int leaseSegundos, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reclamante);
+        ArgumentOutOfRangeException.ThrowIfLessThan(leaseSegundos, 1);
+        var enCola = CargaDocumentosLoteEstado.EnCola;
+        var analizandoLote = CargaDocumentosLoteEstado.Analizando;
+        var pendiente = CargaDocumentosAnalisisEstado.Pendiente;
+        var analizando = CargaDocumentosAnalisisEstado.Analizando;
+
+        // Reclama entre compañías (es el trabajo del worker); cada archivo se une a SU lote por batch_id Y tenant_id.
+        // En «pendiente», lease_until es el «no antes de» de un reintento; en «analizando», el vencimiento del reclamo.
+        var archivos = await db.CargaDocumentosFiles
+            .FromSqlInterpolated($"""
+                WITH lote AS (
+                    SELECT b.id
+                      FROM tramites.carga_documentos_batches b
+                     WHERE b.status IN ({enCola}, {analizandoLote}) AND b.purged_at IS NULL
+                       AND EXISTS (
+                           SELECT 1 FROM tramites.carga_documentos_files r
+                            WHERE r.batch_id = b.id AND r.tenant_id = b.tenant_id
+                              AND ((r.analysis_status = {pendiente} AND (r.lease_until IS NULL OR r.lease_until <= now()))
+                                OR (r.analysis_status = {analizando} AND r.lease_until < now())))
+                     ORDER BY b.last_claimed_at NULLS FIRST, b.created_at, b.id
+                     LIMIT 1
+                       FOR UPDATE OF b SKIP LOCKED),
+                archivo AS (
+                    SELECT f.id
+                      FROM tramites.carga_documentos_files f
+                      JOIN lote ON f.batch_id = lote.id
+                     WHERE (f.analysis_status = {pendiente} AND (f.lease_until IS NULL OR f.lease_until <= now()))
+                        OR (f.analysis_status = {analizando} AND f.lease_until < now())
+                     ORDER BY f.created_at, f.id
+                     LIMIT 1
+                       FOR UPDATE OF f SKIP LOCKED),
+                reclamado AS (
+                    UPDATE tramites.carga_documentos_files f
+                       SET attempts = CASE WHEN f.analysis_status = {analizando} THEN f.attempts + 1 ELSE f.attempts END,
+                           analysis_status = {analizando},
+                           lease_until = now() + make_interval(secs => {leaseSegundos}),
+                           updated_at = now()
+                      FROM archivo
+                     WHERE f.id = archivo.id
+                    RETURNING f.*),
+                sellado AS (
+                    UPDATE tramites.carga_documentos_batches b
+                       SET last_claimed_at = now(),
+                           status = CASE WHEN b.status = {enCola} THEN {analizandoLote} ELSE b.status END,
+                           started_at = COALESCE(b.started_at, now()),
+                           updated_at = now()
+                      FROM reclamado
+                     WHERE b.id = reclamado.batch_id AND b.tenant_id = reclamado.tenant_id
+                    RETURNING b.id)
+                SELECT reclamado.* FROM reclamado
+                """)
+            .AsNoTracking()
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (archivos.Count == 0)
+            return null;
+
+        var archivo = archivos[0];
+        var lote = await db.CargaDocumentosBatches.AsNoTracking()
+            .FirstAsync(b => b.Id == archivo.BatchId && b.TenantId == archivo.TenantId, ct).ConfigureAwait(false);
+        return new ArchivoLoteReclamado(lote, archivo);
+    }
+
+    public Task<bool> GuardarAnalisisAsync(
+        Guid tenantId, Guid loteId, Guid archivoId, ResultadoAnalisisArchivo resultado, DateTimeOffset ahora, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(resultado);
+        var instante = ahora.ToUniversalTime();
+        return CerrarArchivoAsync(
+            tenantId, loteId, archivoId, esError: false,
+            s => s.SetProperty(f => f.AnalysisStatus, CargaDocumentosAnalisisEstado.Analizado)
+                .SetProperty(f => f.TargetInstanceId, resultado.TargetInstanceId)
+                .SetProperty(f => f.ProposedDocTipo, resultado.DocTipo)
+                .SetProperty(f => f.DocTipoSource, resultado.DocTipoSource)
+                .SetProperty(f => f.ErrorCode, resultado.MotivoCodigo)
+                .SetProperty(f => f.OcrState, resultado.OcrState)
+                .SetProperty(f => f.OcrOk, resultado.OcrOk)
+                .SetProperty(f => f.OcrData, resultado.OcrDataJson)
+                .SetProperty(f => f.OcrMessage, resultado.OcrMessage)
+                .SetProperty(f => f.LeaseUntil, (DateTimeOffset?)null)
+                .SetProperty(f => f.UpdatedAt, instante),
+            instante, ct);
+    }
+
+    public Task<bool> MarcarErrorAsync(
+        Guid tenantId, Guid loteId, Guid archivoId, string codigo, short intentos, DateTimeOffset ahora, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(codigo);
+        var instante = ahora.ToUniversalTime();
+        return CerrarArchivoAsync(
+            tenantId, loteId, archivoId, esError: true,
+            s => s.SetProperty(f => f.AnalysisStatus, CargaDocumentosAnalisisEstado.Error)
+                .SetProperty(f => f.ErrorCode, codigo)
+                .SetProperty(f => f.Attempts, intentos)
+                .SetProperty(f => f.LeaseUntil, (DateTimeOffset?)null)
+                .SetProperty(f => f.UpdatedAt, instante),
+            instante, ct);
+    }
+
+    /// <summary>
+    /// Cierra el archivo y suma el contador del lote en UNA transacción, solo si el archivo sigue <c>analizando</c> en un lote
+    /// activo de ESA compañía. Una segunda ejecución del mismo archivo no cambia nada ni duplica el contador.
+    /// </summary>
+    private async Task<bool> CerrarArchivoAsync(
+        Guid tenantId, Guid loteId, Guid archivoId, bool esError,
+        Action<Microsoft.EntityFrameworkCore.Query.UpdateSettersBuilder<CargaDocumentosFile>> cambios,
+        DateTimeOffset instante, CancellationToken ct)
+    {
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using (tx.ConfigureAwait(false))
+            {
+                var cerrados = await db.CargaDocumentosFiles
+                    .Where(f => f.Id == archivoId && f.TenantId == tenantId && f.BatchId == loteId
+                        && f.AnalysisStatus == CargaDocumentosAnalisisEstado.Analizando
+                        && db.CargaDocumentosBatches.Any(b => b.Id == loteId && b.TenantId == tenantId
+                            && (b.Status == CargaDocumentosLoteEstado.EnCola || b.Status == CargaDocumentosLoteEstado.Analizando)))
+                    .ExecuteUpdateAsync(cambios, ct).ConfigureAwait(false);
+                if (cerrados == 0)
+                {
+                    await tx.RollbackAsync(ct).ConfigureAwait(false);
+                    return false;
+                }
+
+                var lotes = db.CargaDocumentosBatches.Where(b => b.Id == loteId && b.TenantId == tenantId);
+                if (esError)
+                    await lotes.ExecuteUpdateAsync(
+                        s => s.SetProperty(b => b.ErrorCount, b => b.ErrorCount + 1).SetProperty(b => b.UpdatedAt, instante), ct)
+                        .ConfigureAwait(false);
+                else
+                    await lotes.ExecuteUpdateAsync(
+                        s => s.SetProperty(b => b.AnalyzedCount, b => b.AnalyzedCount + 1).SetProperty(b => b.UpdatedAt, instante), ct)
+                        .ConfigureAwait(false);
+
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return true;
+            }
+        }).ConfigureAwait(false);
+    }
+
+    public async Task<bool> ReprogramarAsync(
+        Guid tenantId, Guid loteId, Guid archivoId, short intentos, DateTimeOffset reintentoEn, CancellationToken ct = default)
+    {
+        var instante = DateTimeOffset.UtcNow;
+        var proximo = reintentoEn.ToUniversalTime();
+        var n = await db.CargaDocumentosFiles
+            .Where(f => f.Id == archivoId && f.TenantId == tenantId && f.BatchId == loteId
+                && f.AnalysisStatus == CargaDocumentosAnalisisEstado.Analizando
+                && db.CargaDocumentosBatches.Any(b => b.Id == loteId && b.TenantId == tenantId
+                    && (b.Status == CargaDocumentosLoteEstado.EnCola || b.Status == CargaDocumentosLoteEstado.Analizando)))
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(f => f.AnalysisStatus, CargaDocumentosAnalisisEstado.Pendiente)
+                    .SetProperty(f => f.Attempts, intentos)
+                    .SetProperty(f => f.LeaseUntil, (DateTimeOffset?)proximo)
+                    .SetProperty(f => f.UpdatedAt, instante),
+                ct).ConfigureAwait(false);
+        return n > 0;
+    }
+
+    public async Task<IReadOnlyList<LoteAnalisisCerrado>> CerrarLotesAnalizadosAsync(
+        int max, int retencionHoras, DateTimeOffset ahora, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(max, 1);
+        var enCola = CargaDocumentosLoteEstado.EnCola;
+        var analizandoLote = CargaDocumentosLoteEstado.Analizando;
+        var listo = CargaDocumentosLoteEstado.ListoRevision;
+        var pendiente = CargaDocumentosAnalisisEstado.Pendiente;
+        var analizando = CargaDocumentosAnalisisEstado.Analizando;
+        var instante = ahora.ToUniversalTime();
+
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync<IReadOnlyList<LoteAnalisisCerrado>>(async () =>
+        {
+            db.ChangeTracker.Clear();
+            var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using (tx.ConfigureAwait(false))
+            {
+                var lotes = await db.CargaDocumentosBatches
+                    .FromSqlInterpolated($"""
+                        UPDATE tramites.carga_documentos_batches b
+                           SET status = {listo},
+                               ready_at = {instante},
+                               -- Sin expires_at: un lote en revisión vence por inactividad (HU #14999); la retención corre al terminar.
+                               last_activity_at = {instante},
+                               updated_at = {instante}
+                         WHERE b.id IN (
+                               SELECT x.id FROM tramites.carga_documentos_batches x
+                                WHERE x.status IN ({enCola}, {analizandoLote}) AND x.purged_at IS NULL AND x.files_count > 0
+                                  AND NOT EXISTS (
+                                      SELECT 1 FROM tramites.carga_documentos_files f
+                                       WHERE f.batch_id = x.id AND f.tenant_id = x.tenant_id
+                                         AND f.analysis_status IN ({pendiente}, {analizando}))
+                                ORDER BY x.created_at
+                                LIMIT {max}
+                                  FOR UPDATE SKIP LOCKED)
+                        RETURNING b.*
+                        """)
+                    .AsNoTracking()
+                    .ToListAsync(ct).ConfigureAwait(false);
+
+                foreach (var l in lotes)
+                {
+                    db.CargaDocumentosAudits.Add(new CargaDocumentosAudit
+                    {
+                        Id = Guid.CreateVersion7(),
+                        TenantId = l.TenantId,
+                        BatchId = l.Id,
+                        Event = CargaDocumentosAuditEvento.AnalisisListo,
+                        ActorUserId = null,
+                        // Solo contadores: ni nombres de archivo ni contenido OCR.
+                        Detail = $"{{\"archivos\":{l.FilesCount},\"analizados\":{l.AnalyzedCount},\"conError\":{l.ErrorCount}}}",
+                        CreatedAt = instante,
+                    });
+                }
+
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                db.ChangeTracker.Clear();
+                return lotes
+                    .Select(l => new LoteAnalisisCerrado(l.Id, l.TenantId, l.RequestedByUserId, l.FilesCount, l.AnalyzedCount, l.ErrorCount))
+                    .ToList();
+            }
+        }).ConfigureAwait(false);
+    }
+
+    public Task<IReadOnlyList<ProcedureInstanceRef>> ObtenerReferenciasDelLoteAsync(
+        Guid loteId, Guid tenantId, CancellationToken ct = default) =>
+        // El OT ve trámites de varias compañías cliente: se lee sin RLS pero SOLO el conjunto congelado de ESTE lote y compañía.
+        CargaDocumentosLecturaCruzada.EjecutarAsync<IReadOnlyList<ProcedureInstanceRef>>(
+            db,
+            cruzaTenants: true,
+            async () =>
+            {
+                var filas = await (
+                        from bt in db.CargaDocumentosBatchTramites.AsNoTracking()
+                        join p in db.ProcedureInstances.AsNoTracking() on bt.ProcedureInstanceId equals p.Id
+                        where bt.BatchId == loteId && bt.TenantId == tenantId && p.DeletedAt == null
+                        select new { p.Id, p.TenantId, p.ReferenceNumber, p.Plate })
+                    .ToListAsync(ct).ConfigureAwait(false);
+                return filas.Select(f => new ProcedureInstanceRef(f.Id, f.TenantId, f.ReferenceNumber, f.Plate)).ToList();
+            },
+            ct);
 }

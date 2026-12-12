@@ -48,6 +48,12 @@ public sealed record FaltantesDocumentalesResponse(
     IReadOnlyList<TramiteFaltantesDto> Items,
     IReadOnlyList<TramiteNoDisponible> NoDisponibles);
 
+/// <summary>Faltantes de trámites ya resueltos como elegibles (worker del lote, HU #15001), con las prendas vigentes de cada uno.</summary>
+public sealed record FaltantesLoteCalculo(
+    IReadOnlyList<TramiteFaltantesDto> Items,
+    IReadOnlyList<TramiteNoDisponible> NoEncontrados,
+    IReadOnlyDictionary<Guid, int> PrendasVigentes);
+
 /// <summary>La consulta pidió más trámites que el tope del lote (<see cref="GetFaltantesDocumentalesHandler.MaxTramites"/>). Nada se calculó.</summary>
 public sealed class ExcedeTopeTramitesException(int pedidos, int maximo)
     : InvalidOperationException($"La consulta trae {pedidos} trámites y el máximo es {maximo}.")

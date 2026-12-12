@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Flit.Tramites.Application.BulkTramites.Processing;
 using Flit.Tramites.Application.BulkTramites.SubmitBatch;
 using Flit.Tramites.Application.UseCases.Catalogs;
@@ -456,6 +457,14 @@ public static class DependencyInjection
         services.AddScoped<UseCases.CargaDocumentos.CrearLoteCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.SubirArchivoCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.GetLoteCargaDocumentosHandler>();
+        // Épica #14676 (HU #15001) — worker de análisis del lote: clasificación y conflictos. El OCR es un punto de extensión
+        // (HU 3.2 registra su implementación antes de esta: TryAdd no la pisa).
+        services.AddSingleton(sp => new UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoCache(sp.GetService<TimeProvider>()));
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoLoteCargador>();
+        services.TryAddScoped<UseCases.CargaDocumentos.Proceso.ICargaDocumentosOcrPaso,
+            UseCases.CargaDocumentos.Proceso.SinOcrCargaDocumentosPaso>();
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.AnalizarArchivoCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.IniciarLoteCargaDocumentosHandler>();
         // Épica #14676 (HU #14993) — endpoint masivo de faltantes: ids o ID/placa, tope y mensajes por lote.
         services.AddScoped<UseCases.CargaDocumentos.ConsultarFaltantesLoteHandler>();
 

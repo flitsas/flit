@@ -378,6 +378,10 @@ public static class InfrastructureExtensions
         // Épica #14676 (HU #14997) — lote de carga masiva: persistencia, lectura de trámites y temporales cifrados.
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosLoteRepository,
             Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // HU #15001 — puerto del worker de análisis (mismo repositorio) y su BackgroundService.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosProcesoRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        services.AddHostedService<CargaDocumentosProcessor>();
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosTramiteReader,
             CargaDocumentos.CargaDocumentosTramiteReader>();
         services.AddScoped<Flit.Tramites.Application.Storage.ICargaDocumentosTemporales,
