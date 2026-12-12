@@ -1050,11 +1050,19 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
    * todavía no se puede nombrar ni validar contra el alcance: su chip mostraría el identificador
    * crudo del cliente. Se oculta hasta que el catálogo llegue (entonces se nombra o se quita con
    * aviso). Si el catálogo falla se muestra igual: el filtro sigue aplicado y no se esconde.
+   * Con el catálogo ya cargado, un filtro de Empresa fuera de las opciones también se oculta: el
+   * efecto que lo quita corre un render después y, sin esto, el identificador se ve un instante.
    */
-  const chipsCondiciones =
-    fieldsCargados || fieldsError
-      ? appliedCondiciones
-      : appliedCondiciones.filter((c) => c.fieldId !== "empresa");
+  const empresasPermitidas = new Set(
+    queryFields.find((f) => f.id === "empresa")?.options.map((o) => o.value) ?? [],
+  );
+  const chipsCondiciones = fieldsError
+    ? appliedCondiciones
+    : appliedCondiciones.filter(
+        (c) =>
+          c.fieldId !== "empresa" ||
+          (fieldsCargados && c.values.every((v) => empresasPermitidas.has(v))),
+      );
 
   const alcanceSinTramites =
     counters !== null &&
