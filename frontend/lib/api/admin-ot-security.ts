@@ -39,7 +39,8 @@ export interface OtClientScopeSummary {
 
 export interface OtClientScopeInput {
   mode: OtClientScopeMode;
-  clientTenantIds: string[];
+  /** Solo con «especificos». Con «todos» y «excepto_reservados» se omite (HU #14967 AC2). */
+  clientTenantIds?: string[];
 }
 
 /** Usuario que tiene el cliente en «Clientes específicos» (solo nombre visible, sin correo). */

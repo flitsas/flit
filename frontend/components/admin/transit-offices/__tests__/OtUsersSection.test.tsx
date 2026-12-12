@@ -193,7 +193,7 @@ describe("OtUsersSection — refactor adminOT", () => {
           email: "nuevo@transito.gov.co",
           fullName: "Nuevo Colaborador",
           roleIds: ["role-gestor"],
-          clientScope: { mode: "todos", clientTenantIds: [] },
+          clientScope: { mode: "todos" },
         },
         { transitOfficeId: "ot-1" },
       ),
