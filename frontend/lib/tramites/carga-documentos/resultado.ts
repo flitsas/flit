@@ -62,8 +62,10 @@ export interface ResultadoLote {
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v ? v : null);
-const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+const num = (v: unknown): number =>
+  typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+const obj = (v: unknown): Record<string, unknown> =>
+  v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 const lista = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 function normalizarArchivo(raw: unknown): ArchivoResultado {
@@ -121,9 +123,18 @@ export function normalizarResultado(raw: unknown): ResultadoLote | null {
   const porTramite = lista(r.porTramite).map(normalizarTramite);
   const porArchivo = lista(r.porArchivo).map(normalizarArchivo);
   const s = obj(r.resumen);
-  const cargados = s.cargados === undefined ? porArchivo.filter((a) => a.estado === 'cargado').length : num(s.cargados);
-  const noCargados = s.noCargados === undefined ? porArchivo.filter((a) => a.estado === 'no_cargado').length : num(s.noCargados);
-  const completos = s.tramitesCompletos === undefined ? porTramite.filter((t) => t.situacion === 'completo').length : num(s.tramitesCompletos);
+  const cargados =
+    s.cargados === undefined
+      ? porArchivo.filter((a) => a.estado === 'cargado').length
+      : num(s.cargados);
+  const noCargados =
+    s.noCargados === undefined
+      ? porArchivo.filter((a) => a.estado === 'no_cargado').length
+      : num(s.noCargados);
+  const completos =
+    s.tramitesCompletos === undefined
+      ? porTramite.filter((t) => t.situacion === 'completo').length
+      : num(s.tramitesCompletos);
   const tramites = s.tramites === undefined ? porTramite.length : num(s.tramites);
   return {
     loteId,
@@ -155,6 +166,19 @@ export const archivosNoCargados = (r: ResultadoLote): ArchivoResultado[] => r.po
 export const cuantosReintentables = (r: ResultadoLote): number =>
   r.estado === 'completado_parcial' ? r.porArchivo.filter(esReintentable).length : 0;
 
+/**
+ * Única regla para separar lo que de verdad «Falta» (obligatorios) de lo opcional (p. ej. el certificado de aduana,
+ * que solo aplica a importados). La usan la ventana de carga, la revisión y el resultado.
+ */
+export function separarObligatorios<T extends { obligatorio: boolean }>(
+  items: readonly T[],
+): { obligatorios: T[]; opcionales: T[] } {
+  return {
+    obligatorios: items.filter((i) => i.obligatorio),
+    opcionales: items.filter((i) => !i.obligatorio),
+  };
+}
+
 /** Línea de «Faltan» de un trámite: los obligatorios (con su texto si se completan en el trámite) y los opcionales aparte. */
 export interface FaltanteLinea {
   clave: string;
@@ -178,20 +202,26 @@ export function textoMotivo(a: Pick<ArchivoResultado, 'motivo' | 'motivoCodigo'>
 // --- Textos (recorrido UX §3.5) ---------------------------------------------------------------------------------
 export const TITULO_RESULTADO = 'Carga terminada';
 export const TITULO_CARGANDO = 'Cargando documentos';
-export const AYUDA_RESULTADO = 'Cada documento quedó en su trámite, con su bitácora y el veredicto OCR guardado en el documento.';
+export const AYUDA_RESULTADO =
+  'Cada documento quedó en su trámite, con su bitácora y el veredicto OCR guardado en el documento.';
 export const TEXTO_CARGANDO_RESULTADO = 'Cargando documentos…';
 export const TEXTO_SIGUE_EN_SEGUNDO_PLANO = 'Sigue en segundo plano. Puedes cerrar esta ventana.';
 export const TEXTO_ABRIENDO_RESULTADO = 'Abriendo el resultado…';
 export const TEXTO_SE_COMPLETA_EN_TRAMITE = 'Se completa en el trámite.';
+export const TEXTO_SIN_OBLIGATORIOS_PENDIENTES = 'Sin documentos obligatorios pendientes.';
 export const TEXTO_MOTIVO_GENERICO = 'No se pudo cargar. Inténtalo de nuevo desde el trámite.';
 export const TEXTO_ERROR_RESULTADO = 'No se pudo abrir el resultado. Inténtalo de nuevo.';
-export const TEXTO_FALLO_TOTAL = 'No se pudo completar la carga. Lo que ya entró aparece en cada trámite.';
+export const TEXTO_FALLO_TOTAL =
+  'No se pudo completar la carga. Lo que ya entró aparece en cada trámite.';
 export const TEXTO_RESULTADO_EXPIRADO = 'El resultado ya no está disponible.';
-export const TEXTO_RESULTADO_NO_DISPONIBLE = 'El resultado todavía no está disponible. Inténtalo en unos segundos.';
+export const TEXTO_RESULTADO_NO_DISPONIBLE =
+  'El resultado todavía no está disponible. Inténtalo en unos segundos.';
 export const TEXTO_RESULTADO_CANCELADO = 'Esta carga se descartó: no hay resultado que mostrar.';
 export const TEXTO_SIN_DOCUMENTOS = 'No hay documentos en esta carga.';
-export const TEXTO_REINTENTO_RESULTADO_FALLA = 'No se pudo reintentar. Inténtalo de nuevo en unos minutos.';
-export const TEXTO_REINTENTO_NO_DISPONIBLE = 'El reintento todavía no está disponible. Lo que ya entró queda guardado.';
+export const TEXTO_REINTENTO_RESULTADO_FALLA =
+  'No se pudo reintentar. Inténtalo de nuevo en unos minutos.';
+export const TEXTO_REINTENTO_NO_DISPONIBLE =
+  'El reintento todavía no está disponible. Lo que ya entró queda guardado.';
 export const TEXTO_REINTENTO_NO_APLICA = 'Ya no hay pendientes que reintentar.';
 export const TITULO_NO_CARGARON = 'No se cargaron';
 export const TITULO_FALTANTES = 'Lo que le sigue faltando a cada trámite';
@@ -203,10 +233,12 @@ export const textoReemplazados = (n: number) =>
   n === 1 ? '1 reemplazó un documento anterior' : `${n.toLocaleString('es-CO')} reemplazaron uno anterior`;
 export const textoTramitesCompletos = (completos: number, faltantes: number) =>
   `${completos.toLocaleString('es-CO')} ${completos === 1 ? 'completo' : 'completos'} · ${faltantes.toLocaleString('es-CO')} con faltantes`;
-export const textoTodoCargado = (n: number) => (n === 1 ? 'Se cargó el documento.' : `Se cargaron los ${n.toLocaleString('es-CO')} documentos.`);
+export const textoTodoCargado = (n: number) =>
+  n === 1 ? 'Se cargó el documento.' : `Se cargaron los ${n.toLocaleString('es-CO')} documentos.`;
 export const textoAvanceConfirmacion = (x: number, y: number) =>
   `${x.toLocaleString('es-CO')} de ${y.toLocaleString('es-CO')} ${y === 1 ? 'documento' : 'documentos'}`;
-export const textoReintentar = (n: number) => (n === 1 ? 'Reintentar 1 pendiente' : `Reintentar ${n.toLocaleString('es-CO')} pendientes`);
+export const textoReintentar = (n: number) =>
+  n === 1 ? 'Reintentar 1 pendiente' : `Reintentar ${n.toLocaleString('es-CO')} pendientes`;
 export const textoCerrarCarga = (cargados: number, tramites: number, noCargados: number) =>
   noCargados > 0
     ? `Se cargaron ${cargados.toLocaleString('es-CO')} ${cargados === 1 ? 'documento' : 'documentos'}; ${noCargados.toLocaleString('es-CO')} no entraron.`

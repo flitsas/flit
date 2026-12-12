@@ -3,6 +3,7 @@
 import { useId, type ComponentType, type Ref } from 'react';
 import { ChevronsRight } from 'lucide-react';
 import { Cargador } from '@flit/ui/Loader';
+import { Icono as IconoKit } from '@flit/ui/Icono';
 import { BarraProgreso } from '@flit/ui/BarraProgreso';
 import { iconoComo, type IconoComoProps } from '@flit/ui/iconoComo';
 import type { StatusTone } from '@/components/atom/StatusBadge';
@@ -19,6 +20,7 @@ import {
   TEXTO_FALLO_GENERAL,
   TEXTO_LISTA,
   TEXTO_PUEDES_CERRAR,
+  textoResumenLote,
   TEXTO_SIN_CONEXION,
   TEXTO_SUBIENDO_SIN_ANALIZAR,
   TEXTO_TERMINADA,
@@ -215,6 +217,18 @@ export function CargaDocumentosAlertCard({
           {estaProcesando(lote.estado) ? `Analizando ${textoAvance(hechos, total)}` : textoEstadoCarga(lote)}
         </p>
 
+        {lote.estado === "listo_revision" && lote.avance.archivosTotal > 0 ? (
+          <p
+            className="mt-0.5 text-xs text-flit-primary/80 dark:text-white/80"
+            data-testid="carga-docs-resumen"
+          >
+            {textoResumenLote(
+              lote.avance.archivosTotal,
+              lote.avance.tramitesTotal || lote.totalTramites,
+            )}
+          </p>
+        ) : null}
+
         {procesando ? (
           <BarraProgreso
             className="mt-1.5 !h-1.5"
@@ -250,7 +264,8 @@ export function CargaDocumentosAlertCard({
               Revisar
             </button>
           ) : null}
-          {(lote.estado === 'completado' || lote.estado === 'completado_parcial') && onVerResultado ? (
+          {(lote.estado === 'completado' || lote.estado === 'completado_parcial') &&
+          onVerResultado ? (
             <button
               type="button"
               onClick={onVerResultado}
@@ -300,7 +315,10 @@ export function CargaDocumentosAlertCard({
               className={`${BOTON_BASE} hover:bg-[var(--badge-danger-bg)]`}
               style={{ color: 'var(--badge-danger-fg)' }}
             >
-              {lote.estado === 'completado' || lote.estado === 'completado_parcial' || lote.estado === 'expirado'
+              <IconoKit nombre="cerrar" className="h-3.5 w-3.5" />
+              {lote.estado === 'completado' ||
+              lote.estado === 'completado_parcial' ||
+              lote.estado === 'expirado'
                 ? 'Cerrar'
                 : cancelando
                   ? 'Descartando…'

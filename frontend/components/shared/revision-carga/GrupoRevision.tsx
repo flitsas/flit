@@ -2,10 +2,12 @@
 
 import { memo, useId } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Icono } from '@flit/ui/Icono';
 import { TABLA_HEADER_BG, TABLA_HEADER_FG } from '@flit/ui/table-styles';
 import {
   etiquetaTramite,
-  faltantesQueQuedan,
+  nombreTipoTramite,
+  obligatoriosQueQuedan,
   TEXTO_CARPETA_SIN_TRAMITE,
   TEXTO_CARPETA_SIN_TRAMITE_AYUDA,
   type ItemRevision,
@@ -13,8 +15,6 @@ import {
 } from '@/lib/tramites/carga-documentos/revision';
 import { AvisoDeTramite } from './ConflictosCarga';
 import { FilaArchivoRevision } from './FilaArchivoRevision';
-
-const humanizar = (s: string) => (s ? s.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 
 export interface GrupoRevisionProps {
   /** null = «Carpeta sin trámite». */
@@ -38,21 +38,21 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
   const panelId = `${uid}-p`;
   const clave = tramite?.instanceId ?? CLAVE_SIN_TRAMITE;
   const marcados = archivos.filter((a) => a.marcado).length;
-  const quedan = tramite ? faltantesQueQuedan(tramite, archivos) : [];
+  const quedan = tramite ? obligatoriosQueQuedan(tramite, archivos) : [];
   const vacio = archivos.length === 0;
 
   const titulo = tramite ? etiquetaTramite(tramite) : TEXTO_CARPETA_SIN_TRAMITE;
-  const tipo = tramite ? humanizar(tramite.procedureId) : '';
+  const tipo = tramite ? nombreTipoTramite(tramite.procedureId) : '';
   const meta = tramite
     ? vacio
       ? 'Sin documentos en esta carga'
       : `${marcados} de ${archivos.length} ${archivos.length === 1 ? 'marcado' : 'marcados'}`
     : `${archivos.length} ${archivos.length === 1 ? 'archivo' : 'archivos'} sin asignar`;
-  const faltan = !tramite
-    ? ''
-    : quedan.length === 0
-      ? 'No le falta ningún documento'
-      : `Faltan ${quedan.length}: ${quedan
+  const completo = !!tramite && quedan.length === 0;
+  const faltan =
+    !tramite || completo
+      ? ''
+      : `Falta: ${quedan
           .slice(0, 3)
           .map((f) => f.label)
           .join(', ')}${quedan.length > 3 ? ` y ${quedan.length - 3} más` : ''}`;
@@ -69,6 +69,15 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
         <span className="block text-xs opacity-90">
           {meta}
           {faltan ? ` · ${faltan}` : ''}
+          {completo ? (
+            <>
+              {' · '}
+              <span className="inline-flex items-center gap-1 font-semibold">
+                <Icono nombre="check" className="h-3.5 w-3.5" />
+                Completo
+              </span>
+            </>
+          ) : null}
         </span>
       </span>
     </>

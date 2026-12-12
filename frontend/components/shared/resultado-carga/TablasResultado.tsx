@@ -3,7 +3,6 @@
 import { memo, useId } from 'react';
 import { StatusBadge } from '@/components/atom/StatusBadge';
 import {
-  TABLA_CELDA_SECUNDARIA_CLS,
   TABLA_HEADER_BG,
   TABLA_HEADER_CELL_CLS,
   TABLA_HEADER_FG,
@@ -19,6 +18,7 @@ import {
 import {
   hrefTramite,
   lineasFaltantes,
+  TEXTO_SIN_OBLIGATORIOS_PENDIENTES,
   TITULO_FALTANTES,
   TITULO_NO_CARGARON,
   textoMotivo,
@@ -32,6 +32,8 @@ import {
  * (Trámite · Cargados · Faltan). Cada tabla lleva `<caption>` y encabezados `scope="col"`; en 375 px cada fila pasa a tarjeta.
  */
 
+/** Nota bajo un valor: 12 px con tinta terciaria (AA). `TABLA_CELDA_SECUNDARIA_CLS` (10 px a 55 %) no cumple y es global. */
+const NOTA_LEGIBLE_CLS = "text-xs text-[color:var(--di-text-tertiary)]";
 const TH = `${TABLA_HEADER_CELL_CLS}`;
 const TD = `px-3.5 py-2.5 align-top text-sm ${TABLA_MOVIL_CELL_CLS}`;
 const TD_TITULO = `${TD} ${TABLA_MOVIL_CELL_TITULO_CLS}`;
@@ -63,15 +65,23 @@ const FilaNoCargado = memo(function FilaNoCargado({ a, sinEnlaces }: { a: Archiv
       </td>
       <td className={TD} data-label="Archivo">
         <span className="[overflow-wrap:anywhere]">{a.nombre}</span>
-        {a.docTipoEtiqueta ? <span className={`block ${TABLA_CELDA_SECUNDARIA_CLS}`}>{a.docTipoEtiqueta}</span> : null}
+        {a.docTipoEtiqueta ? (
+          <span className={`block ${NOTA_LEGIBLE_CLS}`}>{a.docTipoEtiqueta}</span>
+        ) : null}
       </td>
       <td className={TD} data-label="Motivo">
         <span className="[overflow-wrap:anywhere]">{textoMotivo(a)}</span>
       </td>
       <td className={TD} data-label="Acciones">
         {a.instanceId && !sinEnlaces ? (
-          <a href={hrefTramite(a.instanceId)} target="_blank" rel="noopener noreferrer" className={ENLACE}>
-            Abrir trámite<span className="sr-only"> {etiquetaTramite(a)} (se abre en otra pestaña)</span>
+          <a
+            href={hrefTramite(a.instanceId)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={ENLACE}
+          >
+            Abrir trámite
+            <span className="sr-only"> {etiquetaTramite(a)} (se abre en otra pestaña)</span>
           </a>
         ) : (
           <span aria-hidden="true">—</span>
@@ -121,7 +131,9 @@ const FilaFaltantes = memo(function FilaFaltantes({ t, sinEnlaces }: { t: Tramit
       </td>
       <td className={`${TD} tabular-nums`} data-label="Cargados">
         {t.cargados.toLocaleString('es-CO')}
-        {t.noCargados > 0 ? <span className={`block ${TABLA_CELDA_SECUNDARIA_CLS}`}>{t.noCargados} no cargados</span> : null}
+        {t.noCargados > 0 ? (
+          <span className={`block ${NOTA_LEGIBLE_CLS}`}>{t.noCargados} no cargados</span>
+        ) : null}
       </td>
       <td className={TD} data-label="Faltan">
         {completo ? (
@@ -129,7 +141,7 @@ const FilaFaltantes = memo(function FilaFaltantes({ t, sinEnlaces }: { t: Tramit
         ) : t.situacion === 'no_editable' ? (
           <span>{t.situacionTexto || 'El trámite ya no admite cambios.'}</span>
         ) : obligatorios.length === 0 ? (
-          <span>{t.situacionTexto || 'Sin documentos obligatorios pendientes.'}</span>
+          <span>{t.situacionTexto || TEXTO_SIN_OBLIGATORIOS_PENDIENTES}</span>
         ) : (
           <ul className="m-0 list-none space-y-0.5 p-0">
             {obligatorios.map((l) => (
@@ -138,7 +150,9 @@ const FilaFaltantes = memo(function FilaFaltantes({ t, sinEnlaces }: { t: Tramit
           </ul>
         )}
         {opcionales.length > 0 && !completo ? (
-          <span className={`mt-1 block ${TABLA_CELDA_SECUNDARIA_CLS}`}>Opcionales: {opcionales.map((l) => l.texto).join(', ')}</span>
+          <span className={`mt-1 block ${NOTA_LEGIBLE_CLS}`}>
+            Opcionales: {opcionales.map((l) => l.texto).join(', ')}
+          </span>
         ) : null}
       </td>
     </tr>

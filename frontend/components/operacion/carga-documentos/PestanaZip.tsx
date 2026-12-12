@@ -27,7 +27,7 @@ export interface PestanaZipProps {
 }
 
 const BOTON_BASE =
-  'inline-flex items-center gap-1.5 rounded-lg px-4 py-2 max-lg:min-h-11! text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 min-h-11';
+  'inline-flex w-full items-center justify-center gap-1.5 sm:w-auto rounded-lg px-4 py-2 max-lg:min-h-11! text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 min-h-11';
 const BOTON_SEC = `${BOTON_BASE} border border-[var(--border-strong)] text-foreground hover:bg-secondary`;
 const BOTON_PRI = `${BOTON_BASE} bg-flit-brand text-white hover:opacity-90`;
 
@@ -55,24 +55,41 @@ export function PestanaZip({
 
   return (
     <div className="flex flex-col gap-4 text-sm text-foreground">
-      <ol className="list-decimal space-y-1 pl-5">
-        <li>Descarga la plantilla: una carpeta por trámite seleccionado ({tramites.length}).</li>
-        <li>Pon cada archivo en su carpeta, con el nombre sugerido en faltantes.txt.</li>
-        <li>Sube el zip completo.</li>
+      <ol className="m-0 flex list-none flex-col gap-2 p-0">
+        {[
+          `Descarga la plantilla: una carpeta por trámite seleccionado (${tramites.length}).`,
+          'Pon cada archivo en su carpeta, con el nombre sugerido en faltantes.txt.',
+          'Sube el zip completo.',
+        ].map((texto, i) => (
+          <li key={texto} className="flex items-start gap-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-bold text-foreground"
+            >
+              {i + 1}
+            </span>
+            <span className="pt-0.5">{texto}</span>
+          </li>
+        ))}
       </ol>
 
       <pre
         tabIndex={0}
         role="group"
         aria-label="Estructura de la plantilla"
-        className="overflow-x-auto rounded-lg border bg-secondary/40 p-3 font-mono text-xs leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+        className="max-h-48 overflow-x-auto overflow-y-auto rounded-lg border bg-secondary/40 p-3 font-mono text-xs leading-5 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
         style={{ borderColor: 'var(--di-border)' }}
       >
         {arbolPlantilla(tramites)}
       </pre>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={onDescargar} disabled={generando || subiendo} className={BOTON_SEC}>
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <button
+          type="button"
+          onClick={onDescargar}
+          disabled={generando || subiendo}
+          className={BOTON_SEC}
+        >
           {generando ? (
             <>
               <span className="flit-cargador inline-flex" role="status" aria-label="Preparando la plantilla…">
@@ -140,14 +157,16 @@ export function PestanaZip({
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-3" role="status">
             <Icono nombre="check" className="h-4 w-4 text-[color:var(--di-success,currentColor)]" />
-            <span className="font-semibold">Zip cargado: {resumenZip(zip.zip.nombre, zip.zip.tamanoBytes)}</span>
+            <span className="font-semibold">
+              Zip cargado: {resumenZip(zip.zip.nombre, zip.zip.tamanoBytes)}
+            </span>
             <button
               type="button"
               onClick={onQuitar}
               disabled={quitando}
               aria-busy={quitando}
               aria-label={`Quitar el zip ${zip.zip.nombre}`}
-              className="inline-flex min-h-11! items-center gap-1 rounded-lg px-2 text-xs font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60"
+              className="inline-flex min-h-11! items-center gap-1 rounded-lg px-3 text-xs font-semibold hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60"
             >
               <Icono nombre="cerrar" className="h-3.5 w-3.5" />
               {quitando ? 'Quitando…' : 'Quitar zip'}
@@ -177,8 +196,8 @@ export function PestanaZip({
       ) : null}
 
       <p id={idAyuda} className="text-xs text-muted-foreground">
-        Solo cuenta el ID de la carpeta (por ejemplo FT1-0000101); la placa es de ayuda. Si cambias el ID, el documento
-        se asigna en la revisión. Zip de hasta {limiteMb} MB.
+        Solo cuenta el ID de la carpeta (por ejemplo FT1-0000101); la placa es de ayuda. Si cambias
+        el ID, el documento se asigna en la revisión. Zip de hasta {limiteMb} MB.
       </p>
     </div>
   );

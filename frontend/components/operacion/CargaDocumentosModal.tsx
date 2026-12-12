@@ -7,22 +7,23 @@ import { Modal } from '@/components/atom/Modal';
 import { InlineAlert } from '@/components/atom/InlineAlert';
 import { SectionTabs, type SectionTab } from '@/components/atom/SectionTabs';
 import {
-  TABLA_CONTENEDOR_CELL_CLS,
-  TABLA_CONTENEDOR_CELL_TITULO_CLS,
-  TABLA_CONTENEDOR_ROW_CLS,
-  TABLA_CONTENEDOR_TABLE_CLS,
-  TABLA_CONTENEDOR_TBODY_CLS,
-  TABLA_CONTENEDOR_THEAD_CLS,
-  TABLA_CONTENEDOR_WRAP_CLS,
   TABLA_HEADER_BG,
   TABLA_HEADER_CELL_CLS,
   TABLA_HEADER_FG,
+  TABLA_MOVIL_ROW_CLS,
+  TABLA_MOVIL_TABLE_CLS,
+  TABLA_MOVIL_TBODY_CLS,
+  TABLA_MOVIL_THEAD_CLS,
   TABLA_ROW_HOVER_CLS,
-  TABLA_TARJETA_SUPERFICIE_CLS,
+  TABLA_TARJETA_CLS,
 } from '@/components/atom/table-styles';
 import { Placa } from '@flit/ui/Placa';
 import { obtenerFuenteCargaDocumentos } from '@/lib/tramites/carga-documentos/fuente';
-import { textoExcedidos, textoNoElegibles, tituloVentana } from '@/lib/tramites/carga-documentos/seleccion';
+import {
+  textoExcedidos,
+  textoNoElegibles,
+  tituloVentana,
+} from '@/lib/tramites/carga-documentos/seleccion';
 import {
   clasificarArchivos,
   totalArchivos,
@@ -34,16 +35,20 @@ import {
   type ItemFaltantes,
   type TramiteMarcado,
 } from '@/lib/tramites/carga-documentos/tipos';
-import { estadoLabel } from '@/lib/tramites/estados';
 import { hrefTramite } from '@/lib/tramites/href-tramite';
-import { FaltantesTramite } from './carga-documentos/FaltantesTramite';
+import { ChipEstadoTramite } from './carga-documentos/ChipEstadoTramite';
+import { esTramiteCompleto, FaltantesTramite } from './carga-documentos/FaltantesTramite';
 import { AvisoLoteActivo } from './carga-documentos/AvisoLoteActivo';
 import { PestanaZip } from './carga-documentos/PestanaZip';
 import { VistaAnalizando } from './carga-documentos/VistaAnalizando';
 import { useCargaZip } from './carga-documentos/useCargaZip';
 import { ZonaSueltaTramite } from './carga-documentos/ZonaSueltaTramite';
 import { ErrorCargaDocumentos, type ZipListo } from '@/lib/tramites/carga-documentos/zip';
-import { enviarLotePorTramite, ErrorEnvioLote, iniciarConTexto } from '@/lib/tramites/carga-documentos/enviar';
+import {
+  enviarLotePorTramite,
+  ErrorEnvioLote,
+  iniciarConTexto,
+} from '@/lib/tramites/carga-documentos/enviar';
 import { TEXTO_CANCELAR_FALLA, TEXTO_NO_CANCELABLE } from '@/lib/tramites/carga-documentos/lote';
 
 /**
@@ -98,9 +103,7 @@ const nuevaClave = () =>
     : `lote-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 type EstadoFaltantes =
-  | { estado: 'cargando' }
-  | { estado: 'error' }
-  | { estado: 'lleno'; items: ItemFaltantes[] };
+  { estado: 'cargando' } | { estado: 'error' } | { estado: 'lleno'; items: ItemFaltantes[] };
 
 type IdPestana = 'por-tramite' | 'zip';
 
@@ -153,7 +156,24 @@ function useConfig(activo: boolean): ConfigCargaDocumentos {
 }
 
 const BORDE_FILA = { borderColor: 'var(--di-border)' } as const;
-const COLUMNAS = ['ID', 'Placa', 'Tipo', 'Estado', 'Faltan', 'Documentos'] as const;
+const COLUMNAS = [
+  { id: 'tramite', texto: 'Trámite', ancho: 'lg:w-[34%]' },
+  { id: 'falta', texto: 'Qué falta', ancho: 'lg:w-[36%]' },
+  { id: 'documentos', texto: 'Documentos', ancho: 'lg:w-[30%]' },
+] as const;
+/** Desde cuántos trámites se muestra el resumen sobre la tabla (en cargas pequeñas estorba). */
+const MIN_TRAMITES_RESUMEN = 6;
+/** Celda en lista (tabla real) y en tarjeta (celular): sin etiquetas «etiqueta ··· valor», las 3 celdas se apilan. */
+const CELDA =
+  'border-y px-3.5 py-2.5 align-top max-lg:block max-lg:rounded-none! max-lg:border-0! max-lg:bg-transparent! max-lg:px-0 max-lg:py-1.5 max-lg:text-left';
+const BOTON_PAGINA =
+  'self-start rounded-lg border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!';
+/** Subrayado de las pestañas alineado sin tocar `SectionTabs`: la línea gris es una sola y la activa se pinta por dentro. */
+const PESTANAS_ALINEADAS =
+  '[&_.kit-pestanas]:border-b [&_.kit-pestanas]:border-[var(--kit-gris)] [&_.kit-pestana]:border-b-0! [&_.kit-pestana--activa]:shadow-[inset_0_-3px_0_var(--kit-azul-texto)]';
+
+export const textoResumenTramites = (n: number, conArchivos: number, completos: number) =>
+  `${n} trámites · ${conArchivos} con documentos añadidos · ${completos} completos`;
 
 function PestanaPorTramite({
   tramites,
@@ -187,11 +207,7 @@ function PestanaPorTramite({
         <InlineAlert tone="error" title="No se pudieron consultar los documentos pendientes">
           Revisa tu conexión e inténtalo de nuevo.
         </InlineAlert>
-        <button
-          type="button"
-          onClick={onReintentar}
-          className="rounded-lg border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
-        >
+        <button type="button" onClick={onReintentar} className={BOTON_PAGINA}>
           Reintentar
         </button>
       </div>
@@ -203,75 +219,110 @@ function PestanaPorTramite({
   }
   const filas = tramites.slice(0, visibles);
   const restantes = tramites.length - filas.length;
+  const completos = tramites.filter((t) => {
+    const it = porId.get(t.id);
+    return !!it && esTramiteCompleto(it.faltantes);
+  }).length;
+  const conArchivos = tramites.filter((t) => (archivos[t.id]?.length ?? 0) > 0).length;
+  const hayFlito = faltantes.items.some((i) => i.yaCargados.some((d) => d.esFlito));
   return (
     <div className="flex flex-col gap-3">
-      <div className={`${TABLA_TARJETA_SUPERFICIE_CLS} ${TABLA_CONTENEDOR_WRAP_CLS} overflow-x-auto`}>
-        <table className={`w-full border-separate border-spacing-y-0 text-left text-xs ${TABLA_CONTENEDOR_TABLE_CLS}`}>
-          <caption className="sr-only">Trámites de la carga, lo que les falta y la zona para soltar sus documentos</caption>
-          <thead className={TABLA_CONTENEDOR_THEAD_CLS}>
+      {tramites.length >= MIN_TRAMITES_RESUMEN ? (
+        <p className="m-0 text-xs text-muted-foreground" data-testid="resumen-tramites">
+          {textoResumenTramites(tramites.length, conArchivos, completos)}
+        </p>
+      ) : null}
+      <div className={TABLA_TARJETA_CLS}>
+        <table
+          className={`w-full border-separate border-spacing-y-0 text-left text-xs lg:table-fixed ${TABLA_MOVIL_TABLE_CLS}`}
+        >
+          <caption className="sr-only">
+            Trámites de la carga, lo que les falta y la zona para soltar sus documentos
+          </caption>
+          <thead className={TABLA_MOVIL_THEAD_CLS}>
             <tr>
               {COLUMNAS.map((col) => (
                 <th
-                  key={col}
+                  key={col.id}
                   scope="col"
-                  className={TABLA_HEADER_CELL_CLS}
+                  className={`${TABLA_HEADER_CELL_CLS} ${col.ancho}`}
                   style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}
                 >
-                  {col}
+                  {col.texto}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className={TABLA_CONTENEDOR_TBODY_CLS}>
+          <tbody className={TABLA_MOVIL_TBODY_CLS}>
             {filas.map((t) => {
               const item = porId.get(t.id);
               const href = sinEnlaces ? null : hrefTramite(t.id, t.tenantId, esSuperAdmin);
-              const sinPendientes =
-                !!item && !item.faltantes.some((f) => f.cargableEnLote);
+              const completo = !!item && esTramiteCompleto(item.faltantes);
+              // La fila del listado puede no traer la placa (sale de los datos del vehículo); /faltantes sí la trae.
+              const placa = t.placa ?? item?.placa ?? null;
+              const tipo = t.tipoNombre ? (
+                <span className="text-xs text-[color:var(--di-text-secondary)] max-lg:order-5">
+                  {t.tipoNombre}
+                </span>
+              ) : null;
               return (
-                <tr key={t.id} className={`align-top ${TABLA_ROW_HOVER_CLS} ${TABLA_CONTENEDOR_ROW_CLS}`}>
+                <tr
+                  key={t.id}
+                  data-completo={completo ? 'true' : undefined}
+                  className={`${TABLA_ROW_HOVER_CLS} ${TABLA_MOVIL_ROW_CLS} max-lg:hover:bg-[var(--table-row-hover)]`}
+                >
+                  <td className={CELDA} style={BORDE_FILA}>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-sm font-bold text-foreground max-lg:order-1">
+                        {href ? (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Abrir el trámite ${t.referenceNumber} en una pestaña nueva`}
+                            className="inline-flex items-center gap-1 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                          >
+                            {t.referenceNumber}
+                            <Icono nombre="ojo" className="h-3.5 w-3.5" />
+                          </a>
+                        ) : (
+                          t.referenceNumber
+                        )}
+                      </span>
+                      {placa ? (
+                        <span className="max-lg:order-4">
+                          <Placa placa={placa} />
+                        </span>
+                      ) : null}
+                      {tipo}
+                      <ChipEstadoTramite
+                        estado={t.estado}
+                        className="max-lg:order-2 max-lg:ml-auto"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="hidden h-0 basis-full max-lg:order-3 max-lg:block"
+                      />
+                    </div>
+                  </td>
                   <td
-                    data-label="ID"
-                    className={`border-y px-3.5 py-3 font-bold text-foreground ${TABLA_CONTENEDOR_CELL_CLS} ${TABLA_CONTENEDOR_CELL_TITULO_CLS}`}
+                    className={`${CELDA} ${completo ? 'text-[color:var(--di-text-secondary)]' : ''}`}
                     style={BORDE_FILA}
                   >
-                    {href ? (
-                      <a
-                        href={href}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Abrir el trámite ${t.referenceNumber} en una pestaña nueva`}
-                        className="inline-flex items-center gap-1 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
-                      >
-                        {t.referenceNumber}
-                        <Icono nombre="ojo" className="h-3.5 w-3.5" />
-                      </a>
-                    ) : (
-                      <span>{t.referenceNumber}</span>
-                    )}
-                  </td>
-                  <td data-label="Placa" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
-                    {t.placa ? <Placa placa={t.placa} /> : <span className="text-muted-foreground">—</span>}
-                  </td>
-                  <td data-label="Tipo" className={`border-y px-3.5 py-3 text-foreground ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
-                    {t.tipoNombre ?? '—'}
-                  </td>
-                  <td data-label="Estado" className={`border-y px-3.5 py-3 text-foreground ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
-                    {estadoLabel(t.estado)}
-                  </td>
-                  <td data-label="Faltan" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
                     {item ? (
                       <FaltantesTramite faltantes={item.faltantes} yaCargados={item.yaCargados} hrefTramite={href} />
                     ) : (
-                      <span className="text-muted-foreground">No se pudo calcular lo que falta.</span>
+                      <span className="text-xs text-muted-foreground">
+                        No se pudo calcular lo que falta. Puedes cargar igual.
+                      </span>
                     )}
                   </td>
-                  <td data-label="Documentos" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
+                  <td className={CELDA} style={BORDE_FILA}>
                     <ZonaSueltaTramite
                       tramiteId={t.referenceNumber}
                       archivos={archivos[t.id] ?? []}
                       errores={errores[t.id] ?? []}
-                      soloReemplazo={sinPendientes}
+                      soloReemplazo={completo}
                       onAgregar={(nuevos) => onAgregar(t.id, nuevos)}
                       onQuitar={(i) => onQuitar(t.id, i)}
                     />
@@ -286,10 +337,16 @@ function PestanaPorTramite({
         <button
           type="button"
           onClick={() => setVisibles((v) => v + FILAS_POR_TANDA)}
-          className="self-start rounded-lg border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
+          className={BOTON_PAGINA}
         >
           Mostrar más trámites ({restantes} restantes)
         </button>
+      ) : null}
+      {hayFlito ? (
+        <p className="m-0 flex items-center gap-1 text-xs text-muted-foreground">
+          <Icono nombre="candado" className="h-3 w-3 shrink-0" etiqueta="Candado" /> = cargado por
+          FLITO; no se reemplaza.
+        </p>
       ) : null}
     </div>
   );
@@ -393,7 +450,10 @@ export function CargaDocumentosModal({
       if (err?.status === 404) {
         setEnvio({ estado: 'reposo' });
         cargaZip.reiniciar();
-      } else setErrorActivo(err?.codigo === 'lote_no_cancelable' ? TEXTO_NO_CANCELABLE : TEXTO_CANCELAR_FALLA);
+      } else
+        setErrorActivo(
+          err?.codigo === 'lote_no_cancelable' ? TEXTO_NO_CANCELABLE : TEXTO_CANCELAR_FALLA,
+        );
     } finally {
       setCancelandoActivo(false);
     }
@@ -551,36 +611,43 @@ export function CargaDocumentosModal({
       {envio.estado === 'enviando' ? (
         <VistaAnalizando hechos={envio.hechos} total={envio.total} />
       ) : (
-      <div className="flex flex-col gap-4 pb-2">
-        {loteActivoId ? (
-          <AvisoLoteActivo
-            ocupado={cancelandoActivo}
-            error={errorActivo}
-            onRetomar={retomar}
-            onCancelarYEmpezar={() => void cancelarYEmpezar()}
-          />
-        ) : envio.estado === 'error' ? (
-          <InlineAlert tone="error">{envio.mensaje}</InlineAlert>
-        ) : null}
-        {noElegibles > 0 ? (
-          <InlineAlert tone="warning" compact>
-            {textoNoElegibles(noElegibles)}
-          </InlineAlert>
-        ) : null}
-        {excedidos > 0 ? (
-          <InlineAlert tone="warning" compact>
-            <span>{textoExcedidos()} </span>
-            <button
-              type="button"
-              onClick={() => setPestana('zip')}
-              className="font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
-            >
-              Ir al zip
-            </button>
-          </InlineAlert>
-        ) : null}
-        <SectionTabs tabs={tabs} active={pestana} onChange={setPestana} ariaLabel="Forma de cargar los documentos" />
-      </div>
+        <div className="flex flex-col gap-4 pb-2">
+          {loteActivoId ? (
+            <AvisoLoteActivo
+              ocupado={cancelandoActivo}
+              error={errorActivo}
+              onRetomar={retomar}
+              onCancelarYEmpezar={() => void cancelarYEmpezar()}
+            />
+          ) : envio.estado === 'error' ? (
+            <InlineAlert tone="error">{envio.mensaje}</InlineAlert>
+          ) : null}
+          {noElegibles > 0 ? (
+            <InlineAlert tone="warning" compact>
+              {textoNoElegibles(noElegibles)}
+            </InlineAlert>
+          ) : null}
+          {excedidos > 0 ? (
+            <InlineAlert tone="warning" compact>
+              <span>{textoExcedidos()} </span>
+              <button
+                type="button"
+                onClick={() => setPestana('zip')}
+                className="font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+              >
+                Ir al zip
+              </button>
+            </InlineAlert>
+          ) : null}
+          <div className={PESTANAS_ALINEADAS}>
+            <SectionTabs
+              tabs={tabs}
+              active={pestana}
+              onChange={setPestana}
+              ariaLabel="Forma de cargar los documentos"
+            />
+          </div>
+        </div>
       )}
     </Modal>
   );

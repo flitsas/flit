@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RevisionCargaModal } from '../RevisionCargaModal';
-import { fuenteSimulada, usarFuenteCargaDocumentos, type FuenteCargaDocumentos } from '@/lib/tramites/carga-documentos/fuente';
+import {
+  fuenteSimulada,
+  usarFuenteCargaDocumentos,
+  type FuenteCargaDocumentos,
+} from '@/lib/tramites/carga-documentos/fuente';
 import { normalizarRevision, type ItemRevision } from '@/lib/tramites/carga-documentos/revision';
 import { ErrorCargaDocumentos } from '@/lib/tramites/carga-documentos/zip';
 
@@ -98,16 +102,22 @@ describe('RevisionCargaModal (HU 5.5)', () => {
     const obtener = vi.fn().mockRejectedValueOnce(new ErrorCargaDocumentos(500, null, 'boom')).mockResolvedValue(normalizarRevision(crudo()));
     usar({ obtenerRevision: obtener });
     render(<RevisionCargaModal {...props()} />);
-    expect(await screen.findByText('No se pudo abrir la revisión. Inténtalo de nuevo.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('No se pudo abrir la revisión. Inténtalo de nuevo.'),
+    ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('soat.pdf')).toBeInTheDocument();
     expect(obtener).toHaveBeenCalledTimes(2);
   });
 
   it('estado vacío: sin archivos', async () => {
-    usar({ obtenerRevision: async () => normalizarRevision(crudo({ tramites: [], sinAsignar: [] }))! });
+    usar({
+      obtenerRevision: async () => normalizarRevision(crudo({ tramites: [], sinAsignar: [] }))!,
+    });
     render(<RevisionCargaModal {...props()} />);
-    expect(await screen.findByText('Esta carga no tiene documentos para revisar.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Esta carga no tiene documentos para revisar.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Cargar 0 documentos/ })).toBeDisabled();
   });
 
@@ -117,9 +127,13 @@ describe('RevisionCargaModal (HU 5.5)', () => {
     await screen.findByText('soat.pdf');
     expect(screen.getAllByTestId('grupo-revision')).toHaveLength(2);
     expect(screen.getByTestId('grupo-sin-tramite')).toHaveTextContent('Carpeta sin trámite');
-    expect(screen.getByTestId('revision-contador')).toHaveTextContent('1 de 4 documentos marcados · 1 trámite');
+    expect(screen.getByTestId('revision-contador')).toHaveTextContent(
+      '1 de 4 documentos marcados · 1 trámite',
+    );
     expect(screen.getByRole('button', { name: 'Cargar 1 documento' })).toBeEnabled();
-    expect(within(screen.getByTestId('revision-resumen')).getByText('Archivos')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('revision-resumen')).getByText('Archivos'),
+    ).toBeInTheDocument();
     // lo dudoso viene desmarcado y con su texto
     expect(screen.getByRole('checkbox', { name: 'Cargar cedula.pdf' })).not.toBeChecked();
     expect(screen.getByText(/la placa del documento es XYZ789, no ABC121/)).toBeInTheDocument();
@@ -132,12 +146,31 @@ describe('RevisionCargaModal (HU 5.5)', () => {
   it('OCR apagado: aviso con el texto del AC', async () => {
     usar({ obtenerRevision: async () => normalizarRevision(crudo({ ocrHabilitado: false }))! });
     render(<RevisionCargaModal {...props()} />);
-    expect(await screen.findByText(/La lectura OCR está apagada en la configuración/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/La lectura OCR está apagada en la configuración/),
+    ).toBeInTheDocument();
   });
 
   it('agrupa varios cambios seguidos en UN solo PATCH y refleja lo que responde el servidor', async () => {
     const guardar = vi.fn(async (_id: string, d: readonly { archivoId: string }[]) =>
-      d.map((x) => normalizarRevision({ id: 'L1', tramites: [{ instanceId: 't1', archivos: [it_({ archivoId: x.archivoId, nombre: x.archivoId === 'a3' ? 'cedula.pdf' : 'soat.pdf', marcado: true })] }] })!.items[x.archivoId]!),
+      d.map(
+        (x) =>
+          normalizarRevision({
+            id: 'L1',
+            tramites: [
+              {
+                instanceId: 't1',
+                archivos: [
+                  it_({
+                    archivoId: x.archivoId,
+                    nombre: x.archivoId === 'a3' ? 'cedula.pdf' : 'soat.pdf',
+                    marcado: true,
+                  }),
+                ],
+              },
+            ],
+          })!.items[x.archivoId]!,
+      ),
     );
     usar({ guardarDecisiones: guardar });
     render(<RevisionCargaModal {...props()} />);
@@ -158,7 +191,9 @@ describe('RevisionCargaModal (HU 5.5)', () => {
       { archivoId: 'a3', incluir: true },
       { archivoId: 'a1', incluir: false },
     ]);
-    await waitFor(() => expect(screen.getByTestId('revision-guardado')).toHaveTextContent('Cambios guardados.'));
+    await waitFor(() =>
+      expect(screen.getByTestId('revision-guardado')).toHaveTextContent('Cambios guardados.'),
+    );
   });
 
   it('elegir tipo en un archivo sin asignar lo marca solo y manda {docTipo, incluir}', async () => {
@@ -191,14 +226,20 @@ describe('RevisionCargaModal (HU 5.5)', () => {
   });
 
   it('ante un 400 revierte, muestra el texto del servidor y no deja el botón en mal estado', async () => {
-    const guardar = vi.fn().mockRejectedValue(new ErrorCargaDocumentos(400, 'decision_no_marcable', 'Este documento no se puede marcar.'));
+    const guardar = vi
+      .fn()
+      .mockRejectedValue(
+        new ErrorCargaDocumentos(400, 'decision_no_marcable', 'Este documento no se puede marcar.'),
+      );
     usar({ guardarDecisiones: guardar });
     render(<RevisionCargaModal {...props()} />);
     await screen.findByText('soat.pdf');
     const user = userEvent.setup();
     await user.click(screen.getByRole('checkbox', { name: 'Cargar cedula.pdf' }));
     expect(screen.getByRole('checkbox', { name: 'Cargar cedula.pdf' })).toBeChecked();
-    expect(await screen.findByText('Este documento no se puede marcar.', {}, { timeout: 2000 })).toBeInTheDocument();
+    expect(
+      await screen.findByText('Este documento no se puede marcar.', {}, { timeout: 2000 }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Cargar cedula.pdf' })).not.toBeChecked();
     expect(screen.getByTestId('revision-contador')).toHaveTextContent('1 de 4');
   });
@@ -209,7 +250,9 @@ describe('RevisionCargaModal (HU 5.5)', () => {
     render(<RevisionCargaModal {...props()} />);
     await screen.findByText('soat.pdf');
     expect(screen.getByRole('button', { name: 'Cargar 0 documentos' })).toBeDisabled();
-    expect(screen.getByText('No hay documentos marcados para cargar. Marca los que quieras cargar.')).toBeInTheDocument();
+    expect(
+      screen.getByText('No hay documentos marcados para cargar. Marca los que quieras cargar.'),
+    ).toBeInTheDocument();
   });
 
   it('confirmar: guarda lo pendiente, llama a /confirmar y avisa; con 404 muestra un error claro', async () => {
@@ -222,7 +265,9 @@ describe('RevisionCargaModal (HU 5.5)', () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole('checkbox', { name: 'Cargar cedula.pdf' }));
     await user.click(screen.getByRole('button', { name: /Cargar 2 documentos/ }));
-    expect(await screen.findByText(/La carga de documentos todavía no está disponible/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/La carga de documentos todavía no está disponible/),
+    ).toBeInTheDocument();
     expect(guardar).toHaveBeenCalledTimes(1); // lo pendiente se guardó antes de confirmar
     expect(p.onConfirmado).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: /Cargar 2 documentos/ }));
@@ -247,11 +292,110 @@ describe('RevisionCargaModal (HU 5.5)', () => {
     const muchos = Array.from({ length: 30 }, (_, i) =>
       tramite(i + 1, [it_({ archivoId: `x${i}`, nombre: `doc${i}.pdf`, instanceId: `t${i + 1}` })]),
     );
-    usar({ obtenerRevision: async () => normalizarRevision(crudo({ tramites: muchos, sinAsignar: [] }))! });
+    usar({
+      obtenerRevision: async () => normalizarRevision(crudo({ tramites: muchos, sinAsignar: [] }))!,
+    });
     render(<RevisionCargaModal {...props()} />);
     await screen.findByText('doc0.pdf');
     expect(screen.getAllByTestId('fila-archivo-revision')).toHaveLength(3);
     await userEvent.click(screen.getByRole('button', { name: 'Abrir todos' }));
     expect(screen.getAllByTestId('fila-archivo-revision')).toHaveLength(30);
+  });
+});
+
+describe("RevisionCargaModal · «Faltan» cuenta solo los obligatorios", () => {
+  const faltante = (docTipo: string, label: string, obligatorio: boolean) => ({
+    docTipo,
+    label,
+    obligatorio,
+    origen: "checklist",
+    cargableEnLote: true,
+    motivoNoCargable: null,
+    sugerenciaNombreArchivo: `${docTipo}.pdf`,
+    tieneOcr: true,
+  });
+  const conFaltantes = (faltantes: unknown[], archivos: unknown[]) => ({
+    ...crudo(),
+    tramites: [{ ...tramite(1, archivos), faltantes }],
+    sinAsignar: [],
+  });
+  const cabecera = () =>
+    within(screen.getByTestId("grupo-revision")).getByRole("heading", { level: 3 });
+
+  it("un obligatorio y un opcional por cubrir: «Falta:» y solo nombra el obligatorio", async () => {
+    usar({
+      obtenerRevision: async () =>
+        normalizarRevision(
+          conFaltantes(
+            [
+              faltante("factura", "Factura de Venta", true),
+              faltante("aduana", "Certificado de Aduana", false),
+            ],
+            [it_({ docTipo: "soat" })],
+          ),
+        )!,
+    });
+    render(<RevisionCargaModal {...props()} />);
+    await screen.findByText("soat.pdf");
+    expect(cabecera()).toHaveTextContent("Falta: Factura de Venta");
+    expect(cabecera()).not.toHaveTextContent(/Aduana/);
+  });
+
+  it("cubierto el obligatorio y solo queda un opcional: «Completo» con check", async () => {
+    usar({
+      obtenerRevision: async () =>
+        normalizarRevision(
+          conFaltantes(
+            [
+              faltante("factura", "Factura de Venta", true),
+              faltante("aduana", "Certificado de Aduana", false),
+            ],
+            [it_({ docTipo: "factura", nombre: "factura.pdf" })],
+          ),
+        )!,
+    });
+    render(<RevisionCargaModal {...props()} />);
+    await screen.findByText("factura.pdf");
+    expect(cabecera()).toHaveTextContent("Completo");
+    expect(cabecera()).not.toHaveTextContent(/Falta/);
+  });
+  it("la cabecera del grupo usa el nombre del tipo del listado, nunca «MATRICULA NUEVA»", async () => {
+    usar({
+      obtenerRevision: async () =>
+        normalizarRevision({
+          ...crudo(),
+          tramites: [{ ...tramite(1, [it_({ docTipo: "soat" })]), procedureId: "MATRICULA_NUEVA" }],
+          sinAsignar: [],
+        })!,
+    });
+    render(<RevisionCargaModal {...props()} />);
+    await screen.findByText("soat.pdf");
+    expect(cabecera()).toHaveTextContent("FT1-001 · ABC121 · Matrícula inicial");
+    expect(cabecera()).not.toHaveTextContent(/MATRICULA/);
+  });
+
+  it("un archivo con «OCR válido» y mensaje «ok» no muestra ninguna línea de motivo", async () => {
+    usar({
+      obtenerRevision: async () =>
+        normalizarRevision({
+          ...crudo(),
+          tramites: [
+            tramite(1, [
+              it_({
+                docTipo: "soat",
+                ocrStatus: "verified",
+                ocr: { estado: "ok", ok: true, mensaje: "ok" },
+              }),
+            ]),
+          ],
+          sinAsignar: [],
+        })!,
+    });
+    render(<RevisionCargaModal {...props()} />);
+    await screen.findByText("soat.pdf");
+    const fila = screen.getByTestId("fila-archivo-revision");
+    expect(within(fila).getByText("OCR válido")).toBeInTheDocument();
+    expect(within(fila).queryByText("ok")).toBeNull();
+    expect(within(fila).queryByText(/OCR: coincide/)).toBeNull();
   });
 });

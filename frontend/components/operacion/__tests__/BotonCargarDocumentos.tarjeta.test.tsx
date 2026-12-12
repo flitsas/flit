@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BotonCargarDocumentos } from '../BotonCargarDocumentos';
-import { CargaDocumentosTracker, CargaDocumentosTrackerProvider } from '@/components/shared/CargaDocumentosTracker';
+import {
+  CargaDocumentosTracker,
+  CargaDocumentosTrackerProvider,
+} from '@/components/shared/CargaDocumentosTracker';
 import { fuenteSimulada, usarFuenteCargaDocumentos } from '@/lib/tramites/carga-documentos/fuente';
 import type { TramiteMarcado } from '@/lib/tramites/carga-documentos/tipos';
 
@@ -33,11 +36,15 @@ describe('BotonCargarDocumentos → tarjeta flotante (HU 5.4)', () => {
       </CargaDocumentosTrackerProvider>,
     );
     await user.click(screen.getByRole('button', { name: 'Cargar documentos' }));
-    await screen.findAllByText('Suelta aquí los documentos de este trámite');
-    await user.upload(screen.getByTestId('input-archivos-TR-1'), [new File(['x'], 'a.pdf', { type: 'application/pdf' })]);
+    await screen.findAllByText('Suelta o');
+    await user.upload(screen.getByTestId('input-archivos-TR-1'), [
+      new File(['x'], 'a.pdf', { type: 'application/pdf' }),
+    ]);
     await user.click(screen.getByRole('button', { name: /Analizar documentos/ }));
     const card = await screen.findByTestId('carga-docs-card');
-    expect(within(card).getByRole('heading', { name: 'Carga de documentos · 2 trámites' })).toBeInTheDocument();
+    expect(
+      within(card).getByRole('heading', { name: 'Carga de documentos · 2 trámites' }),
+    ).toBeInTheDocument();
     expect(await within(card).findByText('Analizando 4 de 10 documentos')).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: /Cargar documentos/ })).toBeNull();
   });

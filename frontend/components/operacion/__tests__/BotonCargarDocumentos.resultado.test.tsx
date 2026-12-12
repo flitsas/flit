@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BotonCargarDocumentos } from '../BotonCargarDocumentos';
-import { CargaDocumentosTracker, CargaDocumentosTrackerProvider } from '@/components/shared/CargaDocumentosTracker';
+import {
+  CargaDocumentosTracker,
+  CargaDocumentosTrackerProvider,
+} from '@/components/shared/CargaDocumentosTracker';
 import { fuenteSimulada, usarFuenteCargaDocumentos } from '@/lib/tramites/carga-documentos/fuente';
 import { normalizarResultado } from '@/lib/tramites/carga-documentos/resultado';
 import type { TramiteMarcado } from '@/lib/tramites/carga-documentos/tipos';
@@ -37,9 +40,13 @@ describe('BotonCargarDocumentos ← resultado de la carga (HU 5.7)', () => {
         <CargaDocumentosTracker />
       </CargaDocumentosTrackerProvider>,
     );
-    expect(screen.queryByText('Suelta aquí los documentos de este trámite')).toBeNull();
-    await user.click(within(await screen.findByTestId('carga-docs-card')).getByRole('button', { name: 'Ver resultado' }));
+    expect(screen.queryByText('Suelta o')).toBeNull();
+    await user.click(
+      within(await screen.findByTestId('carga-docs-card')).getByRole('button', {
+        name: 'Ver resultado',
+      }),
+    );
     await user.click(await screen.findByRole('button', { name: 'Nueva carga' }));
-    expect((await screen.findAllByText('Suelta aquí los documentos de este trámite')).length).toBe(2);
+    expect((await screen.findAllByText('Suelta o')).length).toBe(2);
   });
 });

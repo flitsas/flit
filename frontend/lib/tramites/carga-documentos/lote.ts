@@ -65,7 +65,8 @@ export function normalizarLote(raw: unknown): LoteCarga | null {
   const analizados = num(a.archivosAnalizados);
   const conError = num(a.archivosConError);
   const total = num(a.archivosTotal);
-  const procesados = a.archivosProcesados === undefined ? analizados + conError : num(a.archivosProcesados);
+  const procesados =
+    a.archivosProcesados === undefined ? analizados + conError : num(a.archivosProcesados);
   return {
     id: r.id,
     estado: typeof r.estado === 'string' && ESTADOS.has(r.estado) ? (r.estado as EstadoLoteCarga) : 'analizando',
@@ -122,20 +123,28 @@ export const tituloTarjeta = (tramites: number) =>
 export const TEXTO_ANALIZANDO = 'Analizando documentos…';
 export const textoAvance = (p: number, t: number) =>
   `${p.toLocaleString('es-CO')} de ${t.toLocaleString('es-CO')} ${t === 1 ? 'documento' : 'documentos'}`;
-export const TEXTO_PUEDES_CERRAR = 'Puedes cerrar la ventana y seguir trabajando. Te avisamos aquí cuando la revisión esté lista.';
+export const TEXTO_PUEDES_CERRAR = 'Sigue trabajando; te avisamos aquí cuando esté lista.';
+/** «12 documentos · 3 trámites»: lo que se va a revisar, visible sin abrir la revisión. */
+export const textoResumenLote = (documentos: number, tramites: number) =>
+  `${documentos.toLocaleString('es-CO')} ${documentos === 1 ? 'documento' : 'documentos'} · ${tramites.toLocaleString('es-CO')} ${tramites === 1 ? 'trámite' : 'trámites'}`;
 export const TEXTO_LISTA = 'Lista para revisar';
 export const TEXTO_SUBIENDO_SIN_ANALIZAR = 'Tienes documentos subidos sin analizar.';
 export const TEXTO_ADJUNTANDO = 'Adjuntando documentos…';
 export const TEXTO_TERMINADA = 'Carga terminada';
 export const TEXTO_TERMINADA_PARCIAL = 'Carga terminada con pendientes';
-export const TEXTO_FALLO_GENERAL = 'No pudimos terminar el análisis. Inténtalo de nuevo; si sigue igual, avisa a soporte.';
-export const TEXTO_SIN_CONEXION = 'Perdimos la conexión con el análisis. Sigue en marcha; volvemos a consultar en unos segundos.';
-export const TEXTO_CADUCADA = 'La revisión caducó por llevar 7 días sin actividad. Vuelve a cargar los documentos.';
-export const TEXTO_REINTENTO_FALLA = 'No se pudo reintentar. Descarta la carga y vuelve a cargar los documentos.';
+export const TEXTO_FALLO_GENERAL =
+  'No pudimos terminar el análisis. Inténtalo de nuevo; si sigue igual, avisa a soporte.';
+export const TEXTO_SIN_CONEXION =
+  'Perdimos la conexión con el análisis. Sigue en marcha; volvemos a consultar en unos segundos.';
+export const TEXTO_CADUCADA =
+  'La revisión caducó por llevar 7 días sin actividad. Vuelve a cargar los documentos.';
+export const TEXTO_REINTENTO_FALLA =
+  'No se pudo reintentar. Descarta la carga y vuelve a cargar los documentos.';
 export const TEXTO_CANCELAR_FALLA = 'No se pudo descartar la carga. Inténtalo de nuevo.';
 export const TEXTO_NO_CANCELABLE = 'La carga ya se está adjuntando y no se puede descartar.';
 export const TEXTO_CONFIRMAR_TITULO = 'Descartar la carga';
-export const TEXTO_CONFIRMAR_CUERPO = 'Se pierde el análisis y no se adjunta nada. Los archivos no se guardan.';
+export const TEXTO_CONFIRMAR_CUERPO =
+  'Se pierde el análisis y no se adjunta nada. Los archivos no se guardan.';
 export const TEXTO_LOTE_ACTIVO_EN_CURSO =
   'Ya tienes una carga de documentos en curso. Espera a que termine o revísala desde la tarjeta.';
 
@@ -143,4 +152,5 @@ export const TEXTO_LOTE_ACTIVO_EN_CURSO =
 export const anuncioAnalizando = (pct: number) => `Analizando documentos: ${pct} %.`;
 export const ANUNCIO_LISTA = 'La revisión está lista.';
 export const ANUNCIO_FALLO = 'No pudimos terminar el análisis.';
-export const ANUNCIO_INICIO = 'Estamos analizando tus documentos. Te avisamos aquí cuando la revisión esté lista.';
+export const ANUNCIO_INICIO =
+  'Estamos analizando tus documentos. Te avisamos aquí cuando la revisión esté lista.';

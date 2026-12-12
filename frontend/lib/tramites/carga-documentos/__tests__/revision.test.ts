@@ -4,6 +4,8 @@ import {
   cambioDeMarcado,
   chipDe,
   mensajeErrorRevision,
+  esMensajeOcrTrivial,
+  nombreTipoTramite,
   normalizarRevision,
   resumir,
   textoBotonCargar,
@@ -42,7 +44,17 @@ describe('normalizarRevision (HU 5.5)', () => {
       estado: 'listo_revision',
       ocrHabilitado: false,
       tramites: [
-        { instanceId: 't1', id: 'FT1-1', placa: 'ABC123', procedureId: 'traspaso', editable: true, faltantes: [], opcionesTipo: [], avisos: [{ codigo: 'prenda_sin_decision', mensaje: 'Falta la prenda' }], archivos: [item({ archivoId: 'a1' }), item({ archivoId: 'a2' })] },
+        {
+          instanceId: 't1',
+          id: 'FT1-1',
+          placa: 'ABC123',
+          procedureId: 'traspaso',
+          editable: true,
+          faltantes: [],
+          opcionesTipo: [],
+          avisos: [{ codigo: 'prenda_sin_decision', mensaje: 'Falta la prenda' }],
+          archivos: [item({ archivoId: 'a1' }), item({ archivoId: 'a2' })],
+        },
         { instanceId: 't2', id: 'FT1-2', procedureId: 'traspaso', archivos: [] },
       ],
       sinAsignar: [item({ archivoId: 'a3', instanceId: null })],
@@ -60,14 +72,43 @@ describe('normalizarRevision (HU 5.5)', () => {
 describe('chip y motivo por caso', () => {
   const casos: [Partial<ItemRevision>, string, string][] = [
     [{ ocrStatus: 'verified' }, 'OCR válido', 'success'],
-    [{ ocrStatus: 'rejected', motivoCodigo: 'ocr_no_coincide', marcado: false, motivo: 'la placa del documento es XYZ789, no ABC123' }, 'No coincide', 'danger'],
-    [{ ocrStatus: null, ocr: { estado: 'error', ok: false, mensaje: null } }, 'OCR no disponible', 'warning'],
-    [{ motivoCodigo: 'sin_tipo', docTipo: null, marcado: false, marcable: false }, 'Sin asignar', 'warning'],
+    [
+      {
+        ocrStatus: 'rejected',
+        motivoCodigo: 'ocr_no_coincide',
+        marcado: false,
+        motivo: 'la placa del documento es XYZ789, no ABC123',
+      },
+      'No coincide',
+      'danger',
+    ],
+    [
+      { ocrStatus: null, ocr: { estado: 'error', ok: false, mensaje: null } },
+      'OCR no disponible',
+      'warning',
+    ],
+    [
+      { motivoCodigo: 'sin_tipo', docTipo: null, marcado: false, marcable: false },
+      'Sin asignar',
+      'warning',
+    ],
     [{ motivoCodigo: 'ya_cargado', marcado: false }, 'Ya cargado', 'warning'],
-    [{ motivoCodigo: 'ya_cargado_flito', marcado: false, marcable: false }, 'No reemplazable', 'neutral'],
+    [
+      { motivoCodigo: 'ya_cargado_flito', marcado: false, marcable: false },
+      'No reemplazable',
+      'neutral',
+    ],
     [{ motivoCodigo: 'ocr_varios_documentos', marcado: false }, 'Revisar tipo', 'warning'],
-    [{ motivoCodigo: 'archivo_corrupto', esError: true, marcado: false, marcable: false }, 'No se pudo leer', 'danger'],
-    [{ motivoCodigo: 'carpeta_no_seleccionada', instanceId: null }, 'Trámite no seleccionado', 'danger'],
+    [
+      { motivoCodigo: 'archivo_corrupto', esError: true, marcado: false, marcable: false },
+      'No se pudo leer',
+      'danger',
+    ],
+    [
+      { motivoCodigo: 'carpeta_no_seleccionada', instanceId: null },
+      'Trámite no seleccionado',
+      'danger',
+    ],
   ];
   it.each(casos)('%j → %s', (over, label, tone) => {
     const c = chipDe(item(over), true);
@@ -75,30 +116,111 @@ describe('chip y motivo por caso', () => {
   });
   it('OCR apagado y tipo sin OCR', () => {
     expect(chipDe(item({ ocrStatus: 'skipped' }), false).label).toBe('OCR apagado');
-    expect(chipDe(item({ ocrStatus: 'skipped' }), true, [], [{ docTipo: 'soat', label: 'SOAT', obligatorio: true, cargableEnLote: true, motivoNoCargable: null, tieneOcr: false }]).label).toBe('Sin OCR');
+    expect(
+      chipDe(
+        item({ ocrStatus: 'skipped' }),
+        true,
+        [],
+        [
+          {
+            docTipo: 'soat',
+            label: 'SOAT',
+            obligatorio: true,
+            cargableEnLote: true,
+            motivoNoCargable: null,
+            tieneOcr: false,
+          },
+        ],
+      ).label,
+    ).toBe('Sin OCR');
   });
   it('bolsa: «Se agrega»', () => {
-    const c = chipDe(item({ docTipo: 'otro', ocrStatus: null }), true, [{ docTipo: 'otro', label: 'Otro documento', obligatorio: false, esBolsa: true }]);
+    const c = chipDe(item({ docTipo: 'otro', ocrStatus: null }), true, [
+      { docTipo: 'otro', label: 'Otro documento', obligatorio: false, esBolsa: true },
+    ]);
     expect(c.label).toBe('Se agrega');
   });
   it('el motivo del servidor manda; «No coincide» marcado avisa que se cargará igual', () => {
-    const i = item({ motivoCodigo: 'ocr_no_coincide', motivo: 'la placa del documento es XYZ789, no ABC123', marcado: true });
+    const i = item({
+      motivoCodigo: 'ocr_no_coincide',
+      motivo: 'la placa del documento es XYZ789, no ABC123',
+      marcado: true,
+    });
     expect(textoMotivo(i, chipDe(i, true))).toContain('Se cargará aunque no coincide.');
     const v = item();
-    expect(textoMotivo(v, chipDe(v, true))).toBe('OCR: coincide con el trámite.');
+    // Con «OCR válido» no se escribe ninguna línea de motivo: el chip ya lo dice.
+    expect(textoMotivo(v, chipDe(v, true))).toBe('');
+  });
+  it('el «ok» del OCR no se muestra aunque el servidor lo mande, con OCR válido', () => {
+    const v = item({
+      ocrStatus: 'verified',
+      ocr: { ok: true, estado: 'ok', mensaje: 'ok' } as ItemRevision['ocr'],
+    });
+    expect(textoMotivo(v, chipDe(v, true))).toBe('');
+  });
+  it('el mensaje crudo del OCR solo sale si es dudoso y no es trivial', () => {
+    const dudoso = item({
+      ocrStatus: 'skipped',
+      ocr: {
+        ok: false,
+        estado: 'error',
+        mensaje: 'El documento está borroso',
+      } as ItemRevision['ocr'],
+    });
+    expect(textoMotivo(dudoso, chipDe(dudoso, true))).toBe('El documento está borroso');
+    const trivial = item({
+      ocrStatus: 'skipped',
+      ocr: { ok: false, estado: 'error', mensaje: 'OK' } as ItemRevision['ocr'],
+    });
+    expect(textoMotivo(trivial, chipDe(trivial, true))).toBe(
+      'OCR no disponible: se carga sin validar.',
+    );
+    const valido = item({
+      ocrStatus: 'verified',
+      ocr: { ok: true, estado: 'ok', mensaje: 'Coincide con la placa' } as ItemRevision['ocr'],
+    });
+    expect(textoMotivo(valido, chipDe(valido, true))).toBe('');
+  });
+  it('mensajes triviales del OCR', () => {
+    for (const m of ['', '  ', 'ok', 'OK.', 'Válido', 'valid', 'success', 'abc', null, undefined])
+      expect(esMensajeOcrTrivial(m)).toBe(true);
+    expect(esMensajeOcrTrivial('La placa no coincide')).toBe(false);
+  });
+  it('el nombre del tipo de trámite sale del catálogo, nunca el código crudo', () => {
+    expect(nombreTipoTramite('MATRICULA_NUEVA')).toBe('Matrícula inicial');
+    expect(nombreTipoTramite('TRASPASO_STANDARD')).toBe('Traspaso');
+    expect(nombreTipoTramite('canonical-blindaje')).toBe('Blindaje');
+    expect(nombreTipoTramite('TIPO_RARO_NUEVO')).toBe('Tipo raro nuevo');
+    expect(nombreTipoTramite('traspaso')).toBe('Traspaso');
+    expect(nombreTipoTramite('')).toBe('');
+    expect(nombreTipoTramite('3f2b8c1e-aaaa-bbbb-cccc-1234567890ab')).toBe('');
   });
 });
 
 describe('decisiones y contadores', () => {
   it('marcar un «ya cargado» reemplazable manda reemplazar; si no, solo incluir', () => {
-    const c = item({ conflicto: { adjuntoId: 'x', nombreArchivo: 'v.pdf', esFlito: false, reemplazable: true } });
+    const c = item({
+      conflicto: { adjuntoId: 'x', nombreArchivo: 'v.pdf', esFlito: false, reemplazable: true },
+    });
     expect(cambioDeMarcado(c, true)).toEqual({ incluir: true, reemplazar: true });
     expect(cambioDeMarcado(item(), true)).toEqual({ incluir: true });
   });
   it('elegir tipo en un «sin tipo» lo desbloquea y asignar trámite lo desmarca', () => {
-    const sin = item({ docTipo: null, marcado: false, marcable: false, motivoCodigo: 'sin_tipo', motivo: 'x' });
+    const sin = item({
+      docTipo: null,
+      marcado: false,
+      marcable: false,
+      motivoCodigo: 'sin_tipo',
+      motivo: 'x',
+    });
     const r = aplicarDecision(sin, { docTipo: 'soat', incluir: true });
-    expect(r).toMatchObject({ docTipo: 'soat', marcado: true, marcable: true, motivoCodigo: null, origenTipo: 'manual' });
+    expect(r).toMatchObject({
+      docTipo: 'soat',
+      marcado: true,
+      marcable: true,
+      motivoCodigo: null,
+      origenTipo: 'manual',
+    });
     const t = aplicarDecision(item(), { instanceId: 't2' });
     expect(t).toMatchObject({ instanceId: 't2', marcado: false, docTipo: null });
   });
@@ -109,6 +231,15 @@ describe('decisiones y contadores', () => {
       a3: item({ archivoId: 'a3', marcado: false, instanceId: null, docTipo: null }),
       a4: item({ archivoId: 'a4', marcado: false, esError: true }),
     });
+    expect(r).toMatchObject({
+      archivosTotal: 4,
+      marcados: 2,
+      desmarcados: 2,
+      sinAsignar: 1,
+      conError: 1,
+      reemplazos: 1,
+      tramitesConMarcados: 2,
+    });
     expect(r).toMatchObject({ archivosTotal: 4, marcados: 2, desmarcados: 2, sinAsignar: 1, conError: 1, reemplazos: 1, tramitesConMarcados: 2 });
   });
   it('textos del botón', () => {
@@ -116,8 +247,17 @@ describe('decisiones y contadores', () => {
     expect(textoBotonCargar(5, 2)).toBe('Cargar 5 documentos (2 reemplazos)');
   });
   it('error: el texto del servidor manda; sin él, el del código', () => {
-    expect(mensajeErrorRevision({ status: 400, codigo: 'decision_tipo_invalido', message: 'El tipo no aplica.' }, 'x')).toBe('El tipo no aplica.');
-    expect(mensajeErrorRevision({ status: 409, codigo: 'lote_expirado', message: 'Error 409' }, 'x')).toContain('caducó');
-    expect(mensajeErrorRevision({ status: 0, codigo: null, message: 'Sin conexión' }, 'por defecto')).toBe('por defecto');
+    expect(
+      mensajeErrorRevision(
+        { status: 400, codigo: 'decision_tipo_invalido', message: 'El tipo no aplica.' },
+        'x',
+      ),
+    ).toBe('El tipo no aplica.');
+    expect(
+      mensajeErrorRevision({ status: 409, codigo: 'lote_expirado', message: 'Error 409' }, 'x'),
+    ).toContain('caducó');
+    expect(
+      mensajeErrorRevision({ status: 0, codigo: null, message: 'Sin conexión' }, 'por defecto'),
+    ).toBe('por defecto');
   });
 });

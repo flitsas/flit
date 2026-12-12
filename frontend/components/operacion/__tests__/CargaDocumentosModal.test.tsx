@@ -33,9 +33,14 @@ const montar = (extra: Partial<React.ComponentProps<typeof CargaDocumentosModal>
 describe('CargaDocumentosModal (HU 5.1)', () => {
   it('ventana normal con título, ayuda y las dos pestañas', async () => {
     montar();
-    expect(screen.getByRole('dialog', { name: 'Cargar documentos · 2 trámites' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: 'Cargar documentos · 2 trámites' }),
+    ).toBeInTheDocument();
     expect(screen.getByText(/PDF, JPG, PNG o WEBP · hasta 20 MB por archivo/)).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Por trámite' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Por trámite' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(screen.getByRole('tab', { name: 'Zip con plantilla' })).toBeInTheDocument();
     await screen.findByText('TR-0001');
   });
@@ -43,7 +48,9 @@ describe('CargaDocumentosModal (HU 5.1)', () => {
   it('estado cargando: muestra el cargador del carrito', () => {
     usarFuenteCargaDocumentos({ ...fuenteSimulada, obtenerFaltantes: () => new Promise(() => {}) });
     montar();
-    expect(screen.getByRole('status', { name: 'Buscando lo que falta en tus trámites…' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('status', { name: 'Buscando lo que falta en tus trámites…' }),
+    ).toBeInTheDocument();
   });
 
   it('estado lleno: ID, placa, tipo, estado y faltantes', async () => {
@@ -53,10 +60,11 @@ describe('CargaDocumentosModal (HU 5.1)', () => {
     };
     usarFuenteCargaDocumentos(fuente);
     montar();
-    expect(await screen.findByText(/SOAT, Cédula/)).toBeInTheDocument();
+    expect(await screen.findByText(/Falta · SOAT/)).toBeInTheDocument();
+    expect(screen.getByText('Cédula')).toBeInTheDocument();
     expect(screen.getByText('ABC123')).toBeInTheDocument();
     expect(screen.getByText('En subsanación')).toBeInTheDocument();
-    expect(screen.getByText('Este trámite no tiene documentos pendientes.')).toBeInTheDocument();
+    expect(screen.getByText('Completo · sin pendientes')).toBeInTheDocument();
   });
 
   it('estado error: mensaje, y «Reintentar» vuelve a consultar', async () => {
@@ -67,7 +75,9 @@ describe('CargaDocumentosModal (HU 5.1)', () => {
       .mockResolvedValueOnce({ items: [item('i-1', ['SOAT'])], noDisponibles: [] });
     usarFuenteCargaDocumentos({ ...fuenteSimulada, obtenerFaltantes });
     montar();
-    expect(await screen.findByText('No se pudieron consultar los documentos pendientes')).toBeInTheDocument();
+    expect(
+      await screen.findByText('No se pudieron consultar los documentos pendientes'),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText(/SOAT/)).toBeInTheDocument();
     expect(obtenerFaltantes).toHaveBeenCalledTimes(2);
@@ -81,10 +91,17 @@ describe('CargaDocumentosModal (HU 5.1)', () => {
   it('avisos de recorte: no elegibles y más de 100 (con salida al zip)', async () => {
     const user = userEvent.setup();
     montar({ noElegibles: 2, excedidos: 1 });
-    expect(screen.getByText('2 trámites no admiten carga (solo borrador y subsanación) y quedaron fuera.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '2 trámites no admiten carga (solo borrador y subsanación) y quedaron fuera.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Máximo 100 trámites por carga/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ir al zip' }));
-    expect(screen.getByRole('tab', { name: 'Zip con plantilla' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Zip con plantilla' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await waitFor(() => expect(screen.getByText(/Sube el zip completo/)).toBeVisible());
   });
 

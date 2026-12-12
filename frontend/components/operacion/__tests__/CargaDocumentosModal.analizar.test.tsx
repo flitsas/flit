@@ -15,10 +15,13 @@ const tramites: TramiteMarcado[] = [
 const pdf = (n: string) => new File(['x'], n, { type: 'application/pdf' });
 const MB = 1024 * 1024;
 
-const usar = (extra: Partial<FuenteCargaDocumentos>) => usarFuenteCargaDocumentos({ ...fuenteSimulada, ...extra });
+const usar = (extra: Partial<FuenteCargaDocumentos>) =>
+  usarFuenteCargaDocumentos({ ...fuenteSimulada, ...extra });
 const montar = (extra: Partial<React.ComponentProps<typeof CargaDocumentosModal>> = {}) => {
   const props = { onClose: vi.fn(), onLoteIniciado: vi.fn(), onRetomarLote: vi.fn(), ...extra };
-  render(<CargaDocumentosModal open tramites={tramites} noElegibles={0} excedidos={0} {...props} />);
+  render(
+    <CargaDocumentosModal open tramites={tramites} noElegibles={0} excedidos={0} {...props} />,
+  );
   return props;
 };
 
@@ -26,8 +29,11 @@ beforeEach(() => usarFuenteCargaDocumentos(fuenteSimulada));
 afterEach(() => usarFuenteCargaDocumentos(fuenteSimulada));
 
 async function soltar(user: ReturnType<typeof userEvent.setup>) {
-  await screen.findAllByText('Suelta aquí los documentos de este trámite');
-  await user.upload(screen.getByTestId('input-archivos-TR-0001'), [pdf('soat.pdf'), pdf('cedula.pdf')]);
+  await screen.findAllByText('Suelta o');
+  await user.upload(screen.getByTestId('input-archivos-TR-0001'), [
+    pdf('soat.pdf'),
+    pdf('cedula.pdf'),
+  ]);
   await user.upload(screen.getByTestId('input-archivos-TR-0002'), [pdf('fur.pdf')]);
 }
 
@@ -47,7 +53,9 @@ describe('CargaDocumentosModal · Analizar documentos (HU 5.4)', () => {
     expect(p.onClose).toHaveBeenCalled();
     expect(orden[0]).toBe('crea');
     expect(orden.at(-1)).toBe('inicia');
-    expect(orden).toEqual(expect.arrayContaining(['sube:i-1:soat.pdf', 'sube:i-1:cedula.pdf', 'sube:i-2:fur.pdf']));
+    expect(orden).toEqual(
+      expect.arrayContaining(['sube:i-1:soat.pdf', 'sube:i-1:cedula.pdf', 'sube:i-2:fur.pdf']),
+    );
   });
 
   it('mientras envía: «Analizando documentos…» con cargador grande, barra y «N de M documentos»; la ventana no se cierra', async () => {
@@ -59,11 +67,13 @@ describe('CargaDocumentosModal · Analizar documentos (HU 5.4)', () => {
     await user.click(screen.getByRole('button', { name: /Analizar documentos/ }));
     const vista = await screen.findByTestId('vista-analizando');
     expect(within(vista).getByText('Analizando documentos…')).toBeInTheDocument();
-    expect(within(vista).getByRole('progressbar', { name: 'Avance del envío de documentos' })).toBeInTheDocument();
+    expect(
+      within(vista).getByRole('progressbar', { name: 'Avance del envío de documentos' }),
+    ).toBeInTheDocument();
     expect(within(vista).getByText(/0 de 3 documentos/)).toBeInTheDocument();
     expect(within(vista).getByText(/seguir trabajando/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Analizar documentos/ })).toBeNull();
-    await user.keyboard('{Escape}');
+    await user.keyboard("{Escape}");
     expect(p.onClose).not.toHaveBeenCalled();
     liberar();
   });
@@ -107,7 +117,9 @@ describe('CargaDocumentosModal · Analizar documentos (HU 5.4)', () => {
     await soltar(user);
     await user.click(screen.getByRole('button', { name: /Analizar documentos/ }));
     const aviso = await screen.findByTestId('aviso-lote-activo');
-    expect(aviso).toHaveTextContent('Ya tienes una carga de documentos en curso. Espera a que termine o revísala desde la tarjeta.');
+    expect(aviso).toHaveTextContent(
+      'Ya tienes una carga de documentos en curso. Espera a que termine o revísala desde la tarjeta.',
+    );
     await user.click(within(aviso).getByRole('button', { name: 'Retomar' }));
     expect(p.onRetomarLote).toHaveBeenCalledWith('L-previo', undefined);
     expect(p.onClose).toHaveBeenCalled();
@@ -141,7 +153,9 @@ describe('CargaDocumentosModal · Analizar documentos (HU 5.4)', () => {
     await soltar(user);
     await user.click(screen.getByRole('button', { name: /Analizar documentos/ }));
     await user.click(await screen.findByRole('button', { name: 'Cancelar y empezar de nuevo' }));
-    expect(await screen.findByText('La carga ya se está adjuntando y no se puede descartar.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('La carga ya se está adjuntando y no se puede descartar.'),
+    ).toBeInTheDocument();
   });
 
   it('zip: 409 lote_activo al subir ofrece Retomar / Cancelar y empezar de nuevo', async () => {
@@ -179,7 +193,9 @@ describe('CargaDocumentosModal · Analizar documentos (HU 5.4)', () => {
     await user.upload(screen.getByLabelText('Elegir el zip de la plantilla'), new File([new Uint8Array(MB)], 'c.zip', { type: 'application/zip' }));
     await screen.findByText(/Zip cargado/);
     await user.click(screen.getByRole('button', { name: 'Quitar el zip c.zip' }));
-    expect(await screen.findByText('La carga ya se está adjuntando y no se puede descartar.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('La carga ya se está adjuntando y no se puede descartar.'),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Zip cargado/)).toBeInTheDocument();
   });
 
