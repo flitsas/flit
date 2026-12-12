@@ -165,6 +165,20 @@ export const OT_ARTICLES: ManualArticle[] = [
           "Si abres el detalle de un trámite de un cliente fuera de tu alcance (por ejemplo desde un enlace antiguo) ves «Sin alcance»: «No tienes alcance sobre este trámite: el cliente no está en tu asignación.», con el botón «Volver a la bandeja». Si intentas una acción sobre un trámite así, ves ese mismo aviso y no se ejecuta. Pídele a un Administrador OT que te asigne el cliente.",
           "En todas las pestañas puedes activar la columna «Motivo del rechazo» desde «Columnas». En los trámites rechazados muestra el motivo que escribiste al rechazar en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro; en los que no están rechazados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel. Aunque la ocultes, el motivo se sigue leyendo en el detalle del trámite rechazado, con quién rechazó y cuándo.",
         ],
+        media: [
+          {
+            kind: "image",
+            src: "/manual/screenshots/ot-bandeja-sin-empresas.png",
+            alt: "Bandeja de trámites de una persona sin clientes en su alcance: el filtro Empresa cliente dice «Sin empresas en tu alcance» y la tabla dice «No hay trámites en tu alcance.»",
+            caption: "Sin clientes en tu alcance: el filtro Empresa no ofrece opciones y la bandeja lo dice.",
+          },
+          {
+            kind: "image",
+            src: "/manual/screenshots/ot-tramite-sin-alcance.png",
+            alt: "Pantalla «Sin alcance» sobre la bandeja, con el mensaje y el botón «Volver a la bandeja»",
+            caption: "Al abrir un trámite de un cliente que no está en tu alcance.",
+          },
+        ],
       },
       {
         id: "placa",
@@ -388,6 +402,14 @@ export const OT_ARTICLES: ManualArticle[] = [
           "En la tabla, debajo del rol de cada persona, ves «Todos los clientes», «Todos excepto reservados» o cuántos clientes tiene asignados («1 cliente», «3 clientes»).",
           "Una compañía nueva que empiece a trabajar con tu organismo la ven quienes están en «Todos los clientes» o «Todos excepto reservados»; a quienes tienen clientes específicos debes asignársela.",
           "Invitar a una persona no reserva clientes: una invitación pendiente no aparece en «Reservado por».",
+        ],
+        media: [
+          {
+            kind: "image",
+            src: "/manual/screenshots/ot-usuarios-alcance.png",
+            alt: "Editar usuario con la sección «Clientes que gestiona»: las opciones Todos los clientes, Todos excepto reservados y Clientes específicos, y un cliente marcado «Reservado por Administrador OT Sabaneta»",
+            caption: "«Clientes que gestiona» en Editar usuario: las tres opciones y quién reservó cada cliente.",
+          },
         ],
         callouts: [
           {
