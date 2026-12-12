@@ -37,6 +37,16 @@ public static class CargaDocumentosErrores
     public const string LoteSinArchivos = "lote_sin_archivos";
     public const string LoteNoCancelable = "lote_no_cancelable";
 
+    // HU #15003 · revisión del lote.
+    public const string LoteNoListo = "lote_no_listo";
+    public const string LoteExpirado = "lote_expirado";
+    public const string DecisionesVacias = "decisiones_vacias";
+    public const string DecisionArchivoInvalido = "decision_archivo_invalido";
+    public const string DecisionTipoInvalido = "decision_tipo_invalido";
+    public const string DecisionTramiteInvalido = "decision_tramite_invalido";
+    public const string DecisionNoMarcable = "decision_no_marcable";
+    public const string DecisionNoReemplazable = "decision_no_reemplazable";
+
     public const string MensajeSeleccionVacia = "Selecciona al menos un trámite.";
     public const string MensajeNoEncontrado = "No encontramos este trámite entre los seleccionados.";
     public const string MensajeCompaniaRequerida = "Elige primero la compañía con la que vas a trabajar.";
@@ -53,6 +63,14 @@ public static class CargaDocumentosErrores
     public const string MensajeRutaInsegura = "La ruta del archivo dentro del comprimido no es válida.";
     public const string MensajeConfirmacionAutomatica = "La confirmación automática todavía no está habilitada.";
     public const string MensajeNoCancelable = "Esta carga ya no se puede cancelar.";
+    public const string MensajeLoteNoListo = "La revisión todavía no está lista.";
+    public const string MensajeLoteExpirado = "Esta carga venció. Vuelve a subir los documentos.";
+    public const string MensajeDecisionesVacias = "No hay decisiones que guardar.";
+    public const string MensajeDecisionArchivo = "Este documento no es de la carga.";
+    public const string MensajeDecisionTipo = "Este tipo de documento no se puede elegir para este trámite.";
+    public const string MensajeDecisionTramite = "Este trámite no está entre los seleccionados.";
+    public const string MensajeDecisionNoMarcable = "Este documento no se puede marcar para cargar.";
+    public const string MensajeDecisionNoReemplazable = "Este documento no se puede reemplazar.";
     public const string MensajeCanal = "El canal de origen no está registrado.";
 
     public static string MensajeTopeTramites(int pedidos, int tope) =>

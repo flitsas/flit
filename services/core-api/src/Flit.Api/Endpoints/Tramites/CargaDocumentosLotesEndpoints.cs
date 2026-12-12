@@ -71,6 +71,8 @@ internal static partial class CargaDocumentosLotesEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .DisableAntiforgery();
 
+        MapRevision(grupo);
+
         return app;
     }
 
@@ -284,11 +286,22 @@ internal static partial class CargaDocumentosLotesEndpoints
             or CargaDocumentosErrores.ArchivoVacio
             or CargaDocumentosErrores.FormatoNoAdmitido
             or CargaDocumentosErrores.ZipInvalido
-            or CargaDocumentosErrores.ArchivoRequerido => StatusCodes.Status400BadRequest,
+            or CargaDocumentosErrores.ArchivoRequerido
+            // HU #15003: opciones de revisión inválidas (tipo o trámite fuera de lo permitido, no marcable, no reemplazable).
+            or CargaDocumentosErrores.DecisionesVacias
+            or CargaDocumentosErrores.DecisionArchivoInvalido
+            or CargaDocumentosErrores.DecisionTipoInvalido
+            or CargaDocumentosErrores.DecisionTramiteInvalido
+            or CargaDocumentosErrores.DecisionNoMarcable
+            or CargaDocumentosErrores.DecisionNoReemplazable => StatusCodes.Status400BadRequest,
         CargaDocumentosErrores.LoteNoEncontrado => StatusCodes.Status404NotFound,
         CargaDocumentosErrores.LoteActivo
             or CargaDocumentosErrores.IdempotenciaConflicto
-            or CargaDocumentosErrores.LoteNoAdmiteArchivos => StatusCodes.Status409Conflict,
+            or CargaDocumentosErrores.LoteNoAdmiteArchivos
+            or CargaDocumentosErrores.LoteSinArchivos
+            or CargaDocumentosErrores.LoteNoCancelable
+            or CargaDocumentosErrores.LoteNoListo
+            or CargaDocumentosErrores.LoteExpirado => StatusCodes.Status409Conflict,
         CargaDocumentosErrores.ArchivoMuyGrande => StatusCodes.Status413PayloadTooLarge,
         _ => StatusCodes.Status422UnprocessableEntity,
     };

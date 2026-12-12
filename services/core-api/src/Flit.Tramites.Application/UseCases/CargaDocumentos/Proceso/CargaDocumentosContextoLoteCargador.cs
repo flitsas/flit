@@ -2,6 +2,12 @@ using Flit.Tramites.Domain.Repositories;
 
 namespace Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
 
+/// <summary>Puerto de la foto del lote (HU #15003): lo consume la revisión y se sustituye en las pruebas.</summary>
+public interface ICargaDocumentosContextoProveedor
+{
+    Task<CargaDocumentosContextoLote> CargarAsync(Guid loteId, Guid tenantId, CancellationToken ct = default);
+}
+
 /// <summary>
 /// Épica #14676 (HU #15001) — arma la foto de un lote: UNA lectura de estados y UNA de faltantes para TODO el conjunto congelado
 /// (reusa <see cref="GetFaltantesDocumentalesHandler"/> sin modificar su cálculo). Opera sobre el conjunto del lote (ya validado
@@ -10,7 +16,7 @@ namespace Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
 public sealed class CargaDocumentosContextoLoteCargador(
     ICargaDocumentosProcesoRepository proceso,
     ICargaDocumentosEstadoReader estados,
-    GetFaltantesDocumentalesHandler faltantes)
+    GetFaltantesDocumentalesHandler faltantes) : ICargaDocumentosContextoProveedor
 {
     public async Task<CargaDocumentosContextoLote> CargarAsync(Guid loteId, Guid tenantId, CancellationToken ct = default)
     {
