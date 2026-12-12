@@ -1038,6 +1038,22 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     periodo !== "Sin periodo" ||
     statusFilter !== ESTADO_POR_DEFECTO;
 
+  /**
+   * HU #14969 AC4 — «No hay trámites en tu alcance.» solo cuando el alcance de verdad está vacío.
+   * La bandeja abre en «Entregado» (estado por defecto, que no cuenta como filtro): sin entregados
+   * pero con trámites en otros estados, decir «en tu alcance» sería falso. Se mira la tira de
+   * contadores (mismos filtros que la tabla, por estado); mientras no llegue no se afirma nada.
+   * `solicitudesRevocatoria` es un subconjunto de `aprobados` y no se suma.
+   */
+  const alcanceSinTramites =
+    counters !== null &&
+    (counters.preasignacion ?? 0) +
+      (counters.asignados ?? 0) +
+      (counters.porDecidir ?? 0) +
+      (counters.aprobados ?? 0) +
+      (counters.rechazados ?? 0) +
+      (counters.revocados ?? 0) ===
+      0;
 
   /** Quitar un chip aplica el cambio de inmediato: el chip describe lo que ya está filtrando. */
   const quitarCondicion = useCallback((fieldId: string) => {
@@ -1952,7 +1968,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           // Epic #12686 — «Por preasignar» en una familia sin ruta de placa: vacío explicado, no un error.
           atajoOt === "por_preasignar" && !familiaUsaEstado(familia, "preasignacion")
             ? "Esta familia de trámites no pasa por preasignación de placa."
-            : hasActiveFilters
+            : hasActiveFilters || !alcanceSinTramites
               ? "No hay trámites pendientes de tus clientes."
               : "No hay trámites en tu alcance."
         }
