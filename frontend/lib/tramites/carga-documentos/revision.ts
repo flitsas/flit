@@ -241,8 +241,9 @@ export function aplicarDecision(item: ItemRevision, cambio: CambioRevision): Ite
       ...(desbloquea ? { marcable: true, motivoCodigo: null, motivo: null } : {}),
     };
   }
-  if (cambio.incluir !== undefined) n = { ...n, marcado: cambio.incluir };
-  if (cambio.reemplazar !== undefined) n = { ...n, reemplazar: cambio.reemplazar };
+  if (cambio.incluir !== undefined) n = { ...n, marcado: cambio.incluir, ...(cambio.incluir ? {} : { reemplazar: false }) };
+  // Reemplazar implica marcar (así lo hace el servidor).
+  if (cambio.reemplazar !== undefined) n = { ...n, reemplazar: cambio.reemplazar, ...(cambio.reemplazar ? { marcado: true } : {}) };
   return n;
 }
 
@@ -250,6 +251,13 @@ export function aplicarDecision(item: ItemRevision, cambio: CambioRevision): Ite
 export function cambioDeMarcado(item: ItemRevision, incluir: boolean): CambioRevision {
   return item.conflicto?.reemplazable ? { incluir, reemplazar: incluir } : { incluir };
 }
+
+/** Los «ya cargado» que se pueden reemplazar: ni FLITO ni «gana quien carga primero». Las bolsas nunca traen conflicto. */
+export const esConflictoReemplazable = (i: ItemRevision): boolean =>
+  i.motivoCodigo === 'ya_cargado' && !!i.conflicto && i.conflicto.reemplazable && !i.conflicto.esFlito;
+
+export const conflictosReemplazables = (items: Record<string, ItemRevision>): ItemRevision[] =>
+  Object.values(items).filter(esConflictoReemplazable);
 
 /** Une dos decisiones del mismo archivo: la última gana campo a campo. */
 export const unirCambios = (a: CambioRevision | undefined, b: CambioRevision): CambioRevision => ({ ...a, ...b });
@@ -407,6 +415,25 @@ export const textoBotonCargar = (c: number, reemplazos: number) =>
   `${c === 1 ? 'Cargar 1 documento' : `Cargar ${c.toLocaleString('es-CO')} documentos`}${reemplazos > 0 ? ` (${reemplazos} ${reemplazos === 1 ? 'reemplazo' : 'reemplazos'})` : ''}`;
 export const textoReemplazos = (r: number) =>
   `Se ${r === 1 ? 'reemplazará 1 documento que ya estaba cargado' : `reemplazarán ${r} documentos que ya estaban cargados`}.`;
+
+// Textos de la HU 5.6 (propuestos; ver la entrega).
+export const TEXTO_BOTON_REEMPLAZAR = 'Reemplazar';
+export const TEXTO_BOTON_CONSERVAR = 'Conservar el actual';
+export const TEXTO_BOTON_REEMPLAZAR_TODOS = 'Reemplazar en todos';
+export const TEXTO_CANCELAR_REEMPLAZO = 'Cancelar';
+export const TEXTO_TODOS_REEMPLAZADOS = 'Ya están marcados para reemplazar.';
+export const TEXTO_CONFLICTO_FLITO = 'Lo cargó FLITO y no se reemplaza.';
+export const TEXTO_CONFLICTO_PRIMERO = 'Ya lo cargó otra persona o proceso primero y no se puede reemplazar.';
+export const TEXTO_PRENDA_SIGNIFICA = 'No se adjunta; se completa en el trámite.';
+export const textoConsecuenciaConflicto = (reemplazando: boolean, actual: string) =>
+  reemplazando ? `Se reemplazará ${actual} al cargar.` : 'Ya hay uno cargado. Se conserva y este no se carga.';
+export const textoAvisoReemplazoMasivo = (documentos: number, tramites: number) =>
+  documentos === tramites
+    ? `${documentos.toLocaleString('es-CO')} trámites ya tienen ese documento cargado.`
+    : `${documentos.toLocaleString('es-CO')} documentos ya estaban cargados en ${tramites.toLocaleString('es-CO')} ${tramites === 1 ? 'trámite' : 'trámites'}.`;
+export const textoConfirmarReemplazoTitulo = (n: number) => (n === 1 ? 'Reemplazar 1 documento' : `Reemplazar ${n.toLocaleString('es-CO')} documentos`);
+export const textoConfirmarReemplazoCuerpo = (n: number) =>
+  `${n === 1 ? 'Se sustituirá 1 documento ya cargado' : `Se sustituirán ${n.toLocaleString('es-CO')} documentos ya cargados`} por los nuevos al cargar. No se toca lo cargado por FLITO.`;
 
 /** Mensaje de un error de la revisión: el del servidor cuando es claro; si no, el de la tabla por código. */
 const POR_CODIGO: Record<string, string> = {

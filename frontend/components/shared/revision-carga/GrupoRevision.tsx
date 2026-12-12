@@ -2,7 +2,6 @@
 
 import { memo, useId } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { InlineAlert } from '@flit/ui/InlineAlert';
 import { TABLA_HEADER_BG, TABLA_HEADER_FG } from '@flit/ui/table-styles';
 import {
   etiquetaTramite,
@@ -12,6 +11,7 @@ import {
   type ItemRevision,
   type TramiteRevision,
 } from '@/lib/tramites/carga-documentos/revision';
+import { AvisoDeTramite } from './ConflictosCarga';
 import { FilaArchivoRevision } from './FilaArchivoRevision';
 
 const humanizar = (s: string) => (s ? s.replace(/[_-]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
@@ -103,9 +103,7 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
           ) : null}
           {tramite?.avisos.map((a) => (
             <div key={a.codigo + a.mensaje} className="px-2 pt-2">
-              <InlineAlert tone="warning" compact vivo={false}>
-                {a.mensaje}
-              </InlineAlert>
+              <AvisoDeTramite aviso={a} />
             </div>
           ))}
           <ul className="m-0 list-none p-0" aria-labelledby={tituloId}>
@@ -128,9 +126,7 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
       {vacio && tramite?.avisos.length ? (
         <div className="px-2 py-2">
           {tramite.avisos.map((a) => (
-            <InlineAlert key={a.codigo + a.mensaje} tone="warning" compact vivo={false}>
-              {a.mensaje}
-            </InlineAlert>
+            <AvisoDeTramite key={a.codigo + a.mensaje} aviso={a} />
           ))}
         </div>
       ) : null}

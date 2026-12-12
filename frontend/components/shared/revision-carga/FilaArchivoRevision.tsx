@@ -76,7 +76,7 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
             {motivo}
           </p>
         ) : null}
-        <AccionConflictoFila item={item} tramite={tramite} />
+        <AccionConflictoFila item={item} tramite={tramite} deshabilitado={deshabilitado} onMarcar={onMarcar} />
       </div>
       {item.puedeElegirTramite || elegirTipo ? (
         <div className="col-start-2 flex flex-col gap-2 pb-1 sm:col-start-3">
