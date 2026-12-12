@@ -23,6 +23,10 @@ export interface AvanceLoteCarga {
   tramitesTotal: number;
   /** Analizados + con error: el numerador del avance («40 de 100»). */
   archivosProcesados: number;
+  /** HU 5.7: avance de la confirmación (solo los trae el servidor tras confirmar). */
+  archivosAdjuntados?: number;
+  archivosNoCargados?: number;
+  archivosPorConfirmar?: number;
 }
 
 export interface LoteCarga {
@@ -73,6 +77,13 @@ export function normalizarLote(raw: unknown): LoteCarga | null {
       archivosConError: conError,
       tramitesTotal: num(a.tramitesTotal),
       archivosProcesados: Math.min(procesados, total || procesados),
+      ...(a.archivosAdjuntados !== undefined || a.archivosPorConfirmar !== undefined
+        ? {
+            archivosAdjuntados: num(a.archivosAdjuntados),
+            archivosNoCargados: num(a.archivosNoCargados),
+            archivosPorConfirmar: num(a.archivosPorConfirmar),
+          }
+        : {}),
     },
     venceSinActividadEn: typeof r.venceSinActividadEn === 'string' ? r.venceSinActividadEn : null,
   };

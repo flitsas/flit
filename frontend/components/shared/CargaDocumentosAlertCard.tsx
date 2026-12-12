@@ -122,6 +122,8 @@ export interface CargaDocumentosAlertCardProps {
   cancelando?: boolean;
   trabajando?: boolean;
   onRevisar?: () => void;
+  /** HU 5.7: abre «Carga terminada» (solo con el lote `completado` o `completado_parcial`). */
+  onVerResultado?: () => void;
   onDescartar?: () => void;
   onReintentar?: () => void;
   onAnalizar?: () => void;
@@ -138,6 +140,7 @@ export function CargaDocumentosAlertCard({
   cancelando = false,
   trabajando = false,
   onRevisar,
+  onVerResultado,
   onDescartar,
   onReintentar,
   onAnalizar,
@@ -245,6 +248,15 @@ export function CargaDocumentosAlertCard({
               className={`${BOTON_BASE} bg-flit-brand text-white hover:opacity-90`}
             >
               Revisar
+            </button>
+          ) : null}
+          {(lote.estado === 'completado' || lote.estado === 'completado_parcial') && onVerResultado ? (
+            <button
+              type="button"
+              onClick={onVerResultado}
+              className={`${BOTON_BASE} bg-flit-brand text-white hover:opacity-90`}
+            >
+              Ver resultado
             </button>
           ) : null}
           {lote.estado === 'subiendo' && onAnalizar ? (

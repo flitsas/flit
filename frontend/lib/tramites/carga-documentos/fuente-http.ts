@@ -9,6 +9,7 @@ import {
 } from './tipos';
 import { ErrorCargaDocumentos, type LoteCreado, type ResultadoSubidaZip } from './zip';
 import { normalizarLote } from './lote';
+import { normalizarResultado } from './resultado';
 import { normalizarActualizados, normalizarRevision } from './revision';
 
 /**
@@ -242,6 +243,25 @@ const confirmarLote: FuenteCargaDocumentos['confirmarLote'] = async (loteId, ten
   }
 };
 
+const obtenerResultado: FuenteCargaDocumentos['obtenerResultado'] = async (loteId, signal, tenantId) => {
+  try {
+    const raw = await request<unknown>(rutaLote(loteId, '/resultado'), { headers: tenantHeader(tenantId), signal });
+    const res = normalizarResultado(raw);
+    if (!res) throw new ErrorCargaDocumentos(500, null, 'Respuesta sin resultado');
+    return res;
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
+const reintentarLote: FuenteCargaDocumentos['reintentarLote'] = async (loteId, tenantId) => {
+  try {
+    await request<void>(rutaLote(loteId, '/reintentar'), { method: 'POST', headers: tenantHeader(tenantId) });
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
 /** Subida con progreso: `fetch` no lo expone, así que va por XMLHttpRequest (mismo JWT y misma URL). */
 const subirZip: FuenteCargaDocumentos['subirZip'] = (loteId, file, onProgreso, signal) =>
   new Promise<ResultadoSubidaZip>((resolve, reject) => {
@@ -290,4 +310,6 @@ export const fuenteHttpCargaDocumentos: FuenteCargaDocumentos = {
   obtenerRevision,
   guardarDecisiones,
   confirmarLote,
+  obtenerResultado,
+  reintentarLote,
 };

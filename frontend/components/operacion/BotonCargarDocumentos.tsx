@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from 'react';
 import { Icono } from '@flit/ui/Icono';
 import { CargaDocumentosModal } from './CargaDocumentosModal';
-import { useMostrarCargaDocumentos } from '@/components/shared/CargaDocumentosTracker';
+import { useMostrarCargaDocumentos, useSenalesCargaDocumentos } from '@/components/shared/CargaDocumentosTracker';
 import {
   TEXTO_ELIGE_COMPANIA,
   TEXTO_SIN_ELEGIBLES,
@@ -37,6 +37,14 @@ export function BotonCargarDocumentos({ marcados, esSuperAdmin }: BotonCargarDoc
   const sinElegibles = seleccion.entran.length === 0;
   const variasCompanias = esSuperAdmin && seleccion.tenants.length > 1;
   const motivo = sinElegibles ? TEXTO_SIN_ELEGIBLES : variasCompanias ? TEXTO_ELIGE_COMPANIA : null;
+  // HU 5.7: «Nueva carga» del resultado vuelve a abrir esta ventana con los mismos trámites marcados.
+  const { nuevaCarga } = useSenalesCargaDocumentos();
+  // Patrón «ajustar estado al cambiar una prop»: arranca con el valor vigente, así montarse no abre nada.
+  const [nuevaCargaVista, setNuevaCargaVista] = useState(nuevaCarga);
+  if (nuevaCargaVista !== nuevaCarga) {
+    setNuevaCargaVista(nuevaCarga);
+    if (motivo === null) setAbierto(true);
+  }
   const compania =
     esSuperAdmin && seleccion.tenants.length === 1 ? (seleccion.entran[0]?.companiaNombre ?? null) : null;
 

@@ -1,11 +1,12 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Modal } from '@/components/atom/Modal';
 import { useCargaDocumentosLoteActual, type UseCargaDocumentosLoteActual } from '@/hooks/useCargaDocumentosLoteActual';
 import { useCargaDocumentosMinimizado } from '@/hooks/useCargaDocumentosMinimizado';
 import { useHayAvisoDescarga } from './LoteDescargaTracker';
 import { RevisionCargaModal } from './RevisionCargaModal';
+import { ResultadoCargaModal } from './ResultadoCargaModal';
 import { CargaDocumentosAlertCard, IconoCarga, textoEstadoCarga, toneCarga } from './CargaDocumentosAlertCard';
 import {
   estaProcesando,
@@ -45,6 +46,28 @@ export interface RevisionCargaDocumentos {
 const SIN_ACCIONES: AccionesCargaDocumentos = { mostrarLote: () => undefined };
 const SIN_REVISION: RevisionCargaDocumentos = { loteEnRevision: null, cerrarRevision: () => undefined };
 
+/**
+ * HU 5.7 — avisos del resultado al listado: «Nueva carga» (reabre la ventana de carga con los mismos marcados) y
+ * «Volver al listado» (limpia la selección y refresca). Son contadores: quien escucha reacciona cuando cambian.
+ */
+export interface SenalesCargaDocumentos {
+  nuevaCarga: number;
+  volverAlListado: number;
+}
+interface EmisorSenales {
+  pedirNuevaCarga: () => void;
+  pedirVolverAlListado: () => void;
+}
+const SIN_SENALES: SenalesCargaDocumentos = { nuevaCarga: 0, volverAlListado: 0 };
+const SIN_EMISOR: EmisorSenales = { pedirNuevaCarga: () => undefined, pedirVolverAlListado: () => undefined };
+const SenalesCtx = createContext<SenalesCargaDocumentos>(SIN_SENALES);
+const EmisorCtx = createContext<EmisorSenales>(SIN_EMISOR);
+
+/** Para el listado y el botón «Cargar documentos»: cambian cuando la persona elige una acción del resultado. */
+export function useSenalesCargaDocumentos(): SenalesCargaDocumentos {
+  return useContext(SenalesCtx);
+}
+
 const AccionesCtx = createContext<AccionesCargaDocumentos>(SIN_ACCIONES);
 const RevisionCtx = createContext<RevisionCargaDocumentos>(SIN_REVISION);
 const EstadoCtx = createContext<UseCargaDocumentosLoteActual | null>(null);
@@ -68,10 +91,22 @@ export function CargaDocumentosTrackerProvider({ habilitado, children }: { habil
     () => (habilitado ? { loteEnRevision, cerrarRevision } : SIN_REVISION),
     [habilitado, loteEnRevision, cerrarRevision],
   );
+  const [senales, setSenales] = useState<SenalesCargaDocumentos>(SIN_SENALES);
+  const emisor = useMemo<EmisorSenales>(
+    () => ({
+      pedirNuevaCarga: () => setSenales((p) => ({ ...p, nuevaCarga: p.nuevaCarga + 1 })),
+      pedirVolverAlListado: () => setSenales((p) => ({ ...p, volverAlListado: p.volverAlListado + 1 })),
+    }),
+    [],
+  );
   return (
     <AccionesCtx.Provider value={acciones}>
       <RevisionCtx.Provider value={revision}>
-        <EstadoCtx.Provider value={habilitado ? seguimiento : null}>{children}</EstadoCtx.Provider>
+        <SenalesCtx.Provider value={senales}>
+          <EmisorCtx.Provider value={emisor}>
+            <EstadoCtx.Provider value={habilitado ? seguimiento : null}>{children}</EstadoCtx.Provider>
+          </EmisorCtx.Provider>
+        </SenalesCtx.Provider>
       </RevisionCtx.Provider>
     </AccionesCtx.Provider>
   );
@@ -87,6 +122,9 @@ export function CargaDocumentosTracker() {
   const hayDescarga = useHayAvisoDescarga();
   const [minimizado, setMinimizado] = useCargaDocumentosMinimizado(s?.lote?.id ?? null);
   const [confirmando, setConfirmando] = useState(false);
+  // Lote cuyo resultado se pidió ver; solo aplica mientras ese lote siga en la tarjeta.
+  const [verResultadoDe, setVerResultadoDe] = useState<string | null>(null);
+  const { pedirNuevaCarga, pedirVolverAlListado } = useContext(EmisorCtx);
   const pestanaRef = useRef<HTMLButtonElement>(null);
   const botonMinimizarRef = useRef<HTMLButtonElement>(null);
   const focoPendiente = useRef<'pestana' | 'tarjeta' | null>(null);
@@ -97,6 +135,8 @@ export function CargaDocumentosTracker() {
     focoPendiente.current = null;
     (destino === 'pestana' ? pestanaRef : botonMinimizarRef).current?.focus();
   }, [minimizado]);
+
+  const cerrarResultado = useCallback(() => setVerResultadoDe(null), []);
 
   if (!s?.lote) return null;
   const lote = s.lote;
@@ -125,6 +165,7 @@ export function CargaDocumentosTracker() {
         cancelando={s.cancelando}
         trabajando={s.trabajando}
         onRevisar={s.abrirRevision}
+        onVerResultado={() => setVerResultadoDe(lote.id)}
         onDescartar={descartar}
         onReintentar={() => void s.reintentar()}
         onAnalizar={() => void s.analizarSubido()}
@@ -162,9 +203,10 @@ export function CargaDocumentosTracker() {
           tenantId={s.tenantId}
           onVolver={s.cerrarRevision}
           onConfirmado={() => {
-            // El resultado de la carga es de la HU 5.7: por ahora la tarjeta pasa a «Adjuntando documentos…».
+            // HU 5.7: la misma ventana pasa al avance y, al terminar, al resultado («Carga terminada»).
             s.cerrarRevision();
             s.mostrarLote(lote.id, s.tenantId);
+            setVerResultadoDe(lote.id);
           }}
           onCancelar={async () => {
             const ok = await s.descartar();
@@ -173,6 +215,24 @@ export function CargaDocumentosTracker() {
           }}
           cancelando={s.cancelando}
           errorCancelar={s.errorAccion}
+        />
+      ) : null}
+      {verResultadoDe === lote.id && !s.loteEnRevision ? (
+        <ResultadoCargaModal
+          lote={lote}
+          tenantId={s.tenantId}
+          onCerrar={cerrarResultado}
+          onNuevaCarga={() => {
+            setVerResultadoDe(null);
+            void s.descartar();
+            pedirNuevaCarga();
+          }}
+          onVolverAlListado={() => {
+            setVerResultadoDe(null);
+            void s.descartar();
+            pedirVolverAlListado();
+          }}
+          onReintentado={() => s.mostrarLote(lote.id, s.tenantId)}
         />
       ) : null}
       {confirmando ? (

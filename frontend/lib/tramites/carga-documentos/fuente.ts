@@ -1,6 +1,7 @@
 import { fuenteHttpCargaDocumentos } from './fuente-http';
 import type { LoteCreado, ResultadoSubidaZip } from './zip';
 import type { LoteCarga } from './lote';
+import type { ResultadoLote } from './resultado';
 import type { DecisionRevision, ItemRevision, RevisionLote } from './revision';
 import {
   CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO,
@@ -60,6 +61,16 @@ export interface FuenteCargaDocumentos {
   guardarDecisiones(loteId: string, decisiones: readonly DecisionRevision[], tenantId?: string): Promise<ItemRevision[]>;
   /** HU 5.5 (ruta de la HU 3.4): `POST …/confirmar`. 404/405 mientras la ruta no exista. El resultado es de la HU 5.7. */
   confirmarLote(loteId: string, tenantId?: string): Promise<void>;
+  /**
+   * HU 5.7: `GET …/lotes/{id}/resultado` (HU #15006). 404 `lote_no_encontrado`; 409 `resultado_no_disponible`
+   * (aún confirma, cancelado o fallido) y `lote_expirado`.
+   */
+  obtenerResultado(loteId: string, signal?: AbortSignal, tenantId?: string): Promise<ResultadoLote>;
+  /**
+   * HU 5.7: `POST …/lotes/{id}/reintentar` (202). Solo `completado_parcial` con motivos `error_almacenamiento` /
+   * `error_tecnico`; 409 `lote_no_reintentable` / `lote_expirado`. 404/405 mientras la ruta no exista.
+   */
+  reintentarLote(loteId: string, tenantId?: string): Promise<void>;
 }
 
 /**
@@ -130,6 +141,18 @@ export const fuenteSimulada: FuenteCargaDocumentos = {
     return [];
   },
   async confirmarLote() {},
+  async obtenerResultado(loteId) {
+    return {
+      loteId,
+      estado: 'completado',
+      terminadoEn: null,
+      expiraEn: null,
+      resumen: { cargados: 0, noCargados: 0, reemplazados: 0, tramites: 0, tramitesCompletos: 0, tramitesConFaltantes: 0 },
+      porTramite: [],
+      porArchivo: [],
+    };
+  },
+  async reintentarLote() {},
 };
 
 /** Fuente vigente de la ventana: la HTTP real (HU 5.2). La simulada queda solo para pruebas. */

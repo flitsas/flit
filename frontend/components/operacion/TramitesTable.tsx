@@ -19,6 +19,7 @@ import {
 import { useSeleccionLote, type ModeloSeleccionLote } from '@/hooks/useSeleccionLote';
 import { BarraSeleccionLote, CasillaFilaLote } from './BarraSeleccionLote';
 import { BotonCargarDocumentos } from './BotonCargarDocumentos';
+import { useSenalesCargaDocumentos } from '@/components/shared/CargaDocumentosTracker';
 import { canCargarDocumentosMasivo } from '@/lib/tramites/carga-documentos/permisos';
 import type { TramiteMarcado } from '@/lib/tramites/carga-documentos/tipos';
 import { BotonDescargaMasivaZip } from './DescargaMasivaConfirmModal';
@@ -1257,6 +1258,16 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
    * `resumenesMarcados`). Lo usan las casillas de las filas en vez de `lote.alternar`.
    */
   const { alternar: alternarLote, limpiar: limpiarLote } = lote;
+
+  // Épica #14676 (HU 5.7) — «Volver al listado» del resultado de la carga de documentos: limpia la selección y refresca.
+  const { volverAlListado } = useSenalesCargaDocumentos();
+  const volverAlListadoVisto = useRef(volverAlListado);
+  useEffect(() => {
+    if (volverAlListado === volverAlListadoVisto.current) return;
+    volverAlListadoVisto.current = volverAlListado;
+    limpiarLote();
+    void load();
+  }, [volverAlListado, limpiarLote, load]);
   const alternarFilaSeleccion = useCallback(
     (id: string): boolean => {
       const fila = items.find((it) => it.id === id);
