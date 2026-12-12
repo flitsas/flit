@@ -478,6 +478,10 @@ public static class DependencyInjection
             sp => sp.GetRequiredService<UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoLoteCargador>());
         services.AddScoped<UseCases.CargaDocumentos.Revision.ConsultarRevisionLoteCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.Revision.GuardarDecisionesRevisionCargaDocumentosHandler>();
+        // HU #15004 — confirmación: foto del lote de vigencia corta, el adjuntado del worker y el endpoint de confirmar.
+        services.AddSingleton(sp => new UseCases.CargaDocumentos.Confirmacion.CargaDocumentosContextoFresco(sp.GetService<TimeProvider>()));
+        services.AddScoped<UseCases.CargaDocumentos.Confirmacion.AdjuntarArchivoCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.Confirmacion.ConfirmarLoteCargaDocumentosHandler>();
 
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();

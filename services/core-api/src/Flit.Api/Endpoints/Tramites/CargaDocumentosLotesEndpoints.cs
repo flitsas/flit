@@ -293,7 +293,9 @@ internal static partial class CargaDocumentosLotesEndpoints
             or CargaDocumentosErrores.DecisionTipoInvalido
             or CargaDocumentosErrores.DecisionTramiteInvalido
             or CargaDocumentosErrores.DecisionNoMarcable
-            or CargaDocumentosErrores.DecisionNoReemplazable => StatusCodes.Status400BadRequest,
+            or CargaDocumentosErrores.DecisionNoReemplazable
+            // HU #15004: confirmar sin nada marcado. (El modo automático responde 422 al crear y 400 al confirmar: ver ConfirmarAsync.)
+            or CargaDocumentosErrores.SinDocumentosMarcados => StatusCodes.Status400BadRequest,
         CargaDocumentosErrores.LoteNoEncontrado => StatusCodes.Status404NotFound,
         CargaDocumentosErrores.LoteActivo
             or CargaDocumentosErrores.IdempotenciaConflicto

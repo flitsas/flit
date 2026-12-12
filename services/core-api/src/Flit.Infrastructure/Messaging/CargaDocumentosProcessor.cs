@@ -1,3 +1,4 @@
+using Flit.Tramites.Application.UseCases.CargaDocumentos.Confirmacion;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
 using Flit.Tramites.Domain.Entities.CargaDocumentos;
 using Flit.Tramites.Domain.Repositories;
@@ -32,8 +33,13 @@ internal sealed record CargaDocumentosProcessorOptions(TimeSpan Sondeo, TimeSpan
 ///   retoma. Los archivos ya terminados (<c>analizado</c>/<c>error</c>) no se reclaman, así que no se reprocesan ni se duplican.</item>
 ///   <item><b>Aislamiento</b>: sin JWT; cada paso lleva el <c>tenant_id</c> y el <c>batch_id</c> del archivo reclamado.</item>
 /// </list>
-/// La fase de CONFIRMACIÓN (adjuntar) es de la HU 3.4 y no vive aquí. Logs sin PII: ids de lote y archivo, códigos y conteos; nunca
-/// nombres de archivo, placas ni contenido OCR.
+/// <para>HU #15004 — la fase de CONFIRMACIÓN (adjuntar) vive en el mismo procesador y con el mismo patrón (SKIP LOCKED, lease, slots,
+/// <c>max_item_attempts</c>, timeout menor que el lease): reclama archivos marcados de lotes <c>confirmando</c> y los adjunta por el
+/// camino del trámite (<see cref="AdjuntarArchivoCargaDocumentosHandler"/>). Cada reclamo cuenta un intento; un fallo técnico se
+/// reintenta con espera y, agotados los intentos, el archivo queda <c>fallido</c> con <c>error_almacenamiento</c> sin frenar el lote.
+/// Cuando no quedan archivos pendientes el lote pasa a <c>completado</c>/<c>completado_parcial</c> con <c>expires_at</c> (la purga
+/// borra entonces los temporales). La confirmación comparte slots con el análisis y va primero: es lo que la persona está esperando.</para>
+/// Logs sin PII: ids de lote y archivo, códigos y conteos; nunca nombres de archivo, placas ni contenido OCR.
 /// </summary>
 internal sealed partial class CargaDocumentosProcessor : BackgroundService
 {
@@ -145,8 +151,25 @@ internal sealed partial class CargaDocumentosProcessor : BackgroundService
         // Cierra los lotes sin archivos por analizar (los que terminaron en el ciclo anterior) → listo_revision.
         await CerrarLotesAsync(repo, scope, ajustes, stoppingToken).ConfigureAwait(false);
 
+        // HU #15004 — y los lotes confirmados sin archivos por adjuntar → completado / completado_parcial.
+        // Opcional: un contenedor sin el carril de adjuntado (p. ej. pruebas del análisis) sigue analizando como antes.
+        var confirmacion = scope.ServiceProvider.GetService<ICargaDocumentosConfirmacionRepository>();
+        if (confirmacion is not null)
+            await CerrarConfirmacionesAsync(confirmacion, scope, ajustes, stoppingToken).ConfigureAwait(false);
+
         while (_enCurso.Count(t => !t.IsCompleted) < ajustes.ItemSlots)
         {
+            var porAdjuntar = confirmacion is null
+                ? null
+                : await confirmacion
+                    .ReclamarSiguienteConfirmacionAsync(_instancia, ajustes.ItemLeaseSeconds, stoppingToken).ConfigureAwait(false);
+            if (porAdjuntar is not null)
+            {
+                LogConfirmacionReclamada(_logger, porAdjuntar.Lote.Id, porAdjuntar.Archivo.Id, porAdjuntar.Archivo.Attempts);
+                _enCurso.Add(Task.Run(() => AdjuntarAsync(porAdjuntar, ajustes, stoppingToken), CancellationToken.None));
+                continue;
+            }
+
             var reclamado = await repo
                 .ReclamarSiguienteArchivoAsync(_instancia, ajustes.ItemLeaseSeconds, stoppingToken)
                 .ConfigureAwait(false);
@@ -175,6 +198,26 @@ internal sealed partial class CargaDocumentosProcessor : BackgroundService
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogCierreFallido(_logger, ex.GetType().Name);
+        }
+    }
+
+    private async Task CerrarConfirmacionesAsync(
+        ICargaDocumentosConfirmacionRepository repo, AsyncServiceScope scope, CargaDocumentosSettings ajustes, CancellationToken ct)
+    {
+        try
+        {
+            var cerrados = await repo.CerrarLotesConfirmadosAsync(MaxCierresPorCiclo, ajustes.RetentionHours, _time.GetUtcNow(), ct)
+                .ConfigureAwait(false);
+            var fresco = scope.ServiceProvider.GetService<CargaDocumentosContextoFresco>();
+            foreach (var l in cerrados)
+            {
+                fresco?.Cache.Olvidar(l.LoteId);
+                LogLoteConfirmado(_logger, l.LoteId, l.EstadoFinal, l.Adjuntados, l.Fallidos, l.Omitidos);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogCierreConfirmacionFallido(_logger, ex.GetType().Name);
         }
     }
 
@@ -243,6 +286,75 @@ internal sealed partial class CargaDocumentosProcessor : BackgroundService
     }
 
     /// <summary>
+    /// Adjunta un archivo reclamado de un lote <c>confirmando</c> (HU #15004). Nunca lanza: el carril sigue con el siguiente y el lote
+    /// nunca se frena por uno. Un fallo técnico cuenta contra los intentos del archivo (cada reclamo ya sumó uno).
+    /// </summary>
+    private async Task AdjuntarAsync(ArchivoLoteReclamado reclamado, CargaDocumentosSettings ajustes, CancellationToken stoppingToken)
+    {
+        var (lote, archivo) = (reclamado.Lote, reclamado.Archivo);
+        try
+        {
+            if (archivo.Attempts > ajustes.MaxItemAttempts)
+            {
+                // Re-reclamado tras agotar los intentos sin cierre: no se vuelve a ejecutar.
+                await CerrarAdjuntoPorFalloAsync(lote, archivo, ajustes, agotado: true, stoppingToken).ConfigureAwait(false);
+                return;
+            }
+
+            using var porTiempo = new CancellationTokenSource(TimeSpan.FromSeconds(ajustes.ItemTimeoutSeconds), _time);
+            using var enlazado = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, porTiempo.Token);
+            try
+            {
+                await using var scope = _scopeFactory.CreateAsyncScope();
+                var handler = scope.ServiceProvider.GetRequiredService<AdjuntarArchivoCargaDocumentosHandler>();
+                var desenlace = await handler.HandleAsync(reclamado, enlazado.Token).ConfigureAwait(false);
+                if (desenlace == AdjuntoArchivoDesenlace.NoAplicado)
+                    LogCierreNoAplicado(_logger, lote.Id, archivo.Id);
+            }
+            catch (OperationCanceledException) when (porTiempo.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+            {
+                LogTimeout(_logger, lote.Id, archivo.Id, ajustes.ItemTimeoutSeconds);
+                await CerrarAdjuntoPorFalloAsync(lote, archivo, ajustes, agotado: false, stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogArchivoFallido(_logger, lote.Id, archivo.Id, ex.GetType().Name);
+                await CerrarAdjuntoPorFalloAsync(lote, archivo, ajustes, agotado: false, stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            LogInterrumpido(_logger, lote.Id, archivo.Id);
+        }
+#pragma warning disable CA1031 // Un archivo fallido no tumba el carril: queda pendiente y lo retoma el reclamo por lease.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            LogArchivoFallido(_logger, lote.Id, archivo.Id, ex.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Fallo técnico al adjuntar: reintento con espera o, agotados los <c>max_item_attempts</c>, el archivo queda <c>fallido</c> con
+    /// <c>error_almacenamiento</c> (sigue en el temporal hasta que el lote expire) y el lote sigue.
+    /// </summary>
+    private async Task CerrarAdjuntoPorFalloAsync(
+        CargaDocumentosBatch lote, CargaDocumentosFile archivo, CargaDocumentosSettings ajustes, bool agotado, CancellationToken ct)
+    {
+        await using var scope = _scopeFactory.CreateAsyncScope();
+        var repo = scope.ServiceProvider.GetRequiredService<ICargaDocumentosConfirmacionRepository>();
+        var ahora = _time.GetUtcNow();
+        var aplicado = agotado || archivo.Attempts >= ajustes.MaxItemAttempts
+            ? await repo.GuardarConfirmacionAsync(
+                    lote.TenantId, lote.Id, archivo.Id,
+                    new ResultadoConfirmacionArchivo(CargaDocumentosConfirmEstado.Fallido, CargaDocumentosMotivos.ErrorAlmacenamiento),
+                    ahora, ct).ConfigureAwait(false)
+            : await repo.ReprogramarConfirmacionAsync(lote.TenantId, lote.Id, archivo.Id, ahora.Add(_opciones.RetrasoReintento), ct)
+                .ConfigureAwait(false);
+        LogFalloCerrado(_logger, lote.Id, archivo.Id, archivo.Attempts, ajustes.MaxItemAttempts, aplicado);
+    }
+
+    /// <summary>
     /// Fallo técnico sin desenlace del handler: reintento con espera o, al llegar a <c>max_item_attempts</c>, el archivo queda
     /// «con error» (<c>error_tecnico</c>) y el lote sigue.
     /// </summary>
@@ -292,6 +404,16 @@ internal sealed partial class CargaDocumentosProcessor : BackgroundService
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Lote {BatchId}: análisis terminado ({Archivos} archivos, {Analizados} analizados, {ConError} con error); listo para revisión.")]
     private static partial void LogLoteListo(ILogger logger, Guid batchId, int archivos, int analizados, int conError);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Lote {BatchId}: archivo {FileId} reclamado para adjuntar (intento {Intentos}).")]
+    private static partial void LogConfirmacionReclamada(ILogger logger, Guid batchId, Guid fileId, short intentos);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Lote {BatchId}: confirmación terminada ({Estado}; {Adjuntados} adjuntados, {Fallidos} fallidos, {Omitidos} omitidos).")]
+    private static partial void LogLoteConfirmado(ILogger logger, Guid batchId, string estado, int adjuntados, int fallidos, int omitidos);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Carga de documentos: el cierre de confirmaciones lanzó {ExceptionType}; se reintentará en el ciclo siguiente.")]
+    private static partial void LogCierreConfirmacionFallido(ILogger logger, string exceptionType);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Carga de documentos: el cierre de lotes lanzó {ExceptionType}; se reintentará en el ciclo siguiente.")]
     private static partial void LogCierreFallido(ILogger logger, string exceptionType);

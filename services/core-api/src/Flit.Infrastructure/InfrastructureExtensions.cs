@@ -385,6 +385,11 @@ public static class InfrastructureExtensions
         // HU #15003 — lectura y decisiones de la revisión del lote (mismo repositorio).
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosRevisionRepository,
             Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // HU #15004 — confirmación del lote: cola de adjuntado del worker y revalidación del acceso del dueño.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosConfirmacionRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        services.AddScoped<Flit.Tramites.Application.UseCases.CargaDocumentos.Confirmacion.ICargaDocumentosAccesoDueno,
+            CargaDocumentos.CargaDocumentosAccesoDueno>();
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosTramiteReader,
             CargaDocumentos.CargaDocumentosTramiteReader>();
         services.AddScoped<Flit.Tramites.Application.Storage.ICargaDocumentosTemporales,

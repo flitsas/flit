@@ -47,6 +47,9 @@ public static class CargaDocumentosErrores
     public const string DecisionNoMarcable = "decision_no_marcable";
     public const string DecisionNoReemplazable = "decision_no_reemplazable";
 
+    // HU #15004 · confirmación del lote.
+    public const string SinDocumentosMarcados = "sin_documentos_marcados";
+
     public const string MensajeSeleccionVacia = "Selecciona al menos un trámite.";
     public const string MensajeNoEncontrado = "No encontramos este trámite entre los seleccionados.";
     public const string MensajeCompaniaRequerida = "Elige primero la compañía con la que vas a trabajar.";
@@ -71,6 +74,7 @@ public static class CargaDocumentosErrores
     public const string MensajeDecisionTramite = "Este trámite no está entre los seleccionados.";
     public const string MensajeDecisionNoMarcable = "Este documento no se puede marcar para cargar.";
     public const string MensajeDecisionNoReemplazable = "Este documento no se puede reemplazar.";
+    public const string MensajeSinDocumentosMarcados = "No hay documentos marcados para cargar. Marca al menos uno.";
     public const string MensajeCanal = "El canal de origen no está registrado.";
 
     public static string MensajeTopeTramites(int pedidos, int tope) =>
