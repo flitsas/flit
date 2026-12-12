@@ -367,23 +367,162 @@ public sealed class CargaDocumentosConfirmacionTests
         e.Tramite.Attachments.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task El_reemplazo_explicito_es_de_la_HU_3_5_hoy_no_reemplaza_y_dice_ya_cargado()
+    /// <summary>Un «ya cargado» del trámite de <paramref name="tipo"/>, en la foto y en lo vigente (y, si se pide, en el trámite real).</summary>
+    private static ProcedureInstanceAttachment YaCargadoPor(Escenario e, string tipo, string nombre, Guid? usuario, string? provider = null, string source = "user")
     {
-        var e = Armar(yaCargados: [new DocumentoYaCargadoDto("soat", Guid.NewGuid(), "viejo.pdf", "user", false)]);
         var previo = new ProcedureInstanceAttachment
         {
-            Id = Guid.NewGuid(), TenantId = Compania, ProcedureInstanceId = T1, Tipo = "soat", Filename = "viejo.pdf", Mimetype = "application/pdf",
-            SizeBytes = 5, Sha256 = "x", StoragePath = "x", Source = "user", UploadedAt = DateTimeOffset.UtcNow,
+            Id = Guid.NewGuid(), TenantId = Compania, ProcedureInstanceId = T1, Tipo = tipo, Filename = nombre, Mimetype = "application/pdf",
+            SizeBytes = 5, Sha256 = "x", StoragePath = $"viejo/{nombre}", Source = source, Provider = provider, UploadedAt = DateTimeOffset.UtcNow,
+            UploadedBy = usuario,
         };
         e.Tramite.Attachments.Add(previo);
-        e.Confirmacion.Vigentes.Add(new AdjuntoVigenteTramite(previo.Id, "soat", "viejo.pdf", 5, "user", null, DateTimeOffset.UtcNow, null));
+        e.Confirmacion.Vigentes.Add(new AdjuntoVigenteTramite(previo.Id, tipo, nombre, 5, source, provider, previo.UploadedAt, usuario));
+        return previo;
+    }
+
+    [Fact]
+    public async Task AC_reemplazo_explicito_reemplaza_por_el_camino_del_tramite_con_bitacora()
+    {
+        var e = Armar(yaCargados: [new DocumentoYaCargadoDto("soat", Guid.NewGuid(), "viejo.pdf", "user", false)]);
+        var previo = YaCargadoPor(e, "soat", "viejo.pdf", Otro);
+        var f = Archivo(e, motivo: CargaDocumentosMotivos.YaCargado, incluir: true);
+        f.DecisionReplace = true;
+
+        (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Adjuntado);
+
+        var nuevo = e.Tramite.Attachments.Should().ContainSingle().Subject;
+        nuevo.Should().NotBeSameAs(previo);
+        nuevo.Filename.Should().Be("soat.pdf");
+        nuevo.UploadedBy.Should().Be(Dueno);
+        e.RepoTramite.Received(1).RemoveAttachment(previo);
+        // Bitácora del reemplazo y un solo guardado del trámite (mismo camino que la carga individual).
+        await e.RepoTramite.Received(1).AddEventAsync(Arg.Any<ProcedureInstanceEvent>(), Arg.Any<CancellationToken>());
+        await e.RepoTramite.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        e.Cierre(f).Should().BeEquivalentTo(new ResultadoConfirmacionArchivo(CargaDocumentosConfirmEstado.Adjuntado, null, nuevo.Id));
+    }
+
+    [Fact]
+    public async Task AC_sin_marca_de_reemplazo_no_reemplaza_y_dice_ya_cargado()
+    {
+        var e = Armar(yaCargados: [new DocumentoYaCargadoDto("soat", Guid.NewGuid(), "viejo.pdf", "user", false)]);
+        var previo = YaCargadoPor(e, "soat", "viejo.pdf", Otro);
+        // Incluido a mano pero sin marcar «reemplazar»: no basta.
         var f = Archivo(e, motivo: CargaDocumentosMotivos.YaCargado, incluir: true);
 
         (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Fallido);
 
         e.Cierre(f).Motivo.Should().Be(CargaDocumentosMotivos.YaCargado);
         e.Tramite.Attachments.Should().ContainSingle().Which.Should().BeSameAs(previo);
+        e.RepoTramite.DidNotReceive().RemoveAttachment(Arg.Any<ProcedureInstanceAttachment>());
+        await e.Almacen.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default!, default!, Ct);
+    }
+
+    [Fact]
+    public async Task AC_gana_quien_carga_primero_FLITO_no_se_reemplaza_aunque_este_marcado_para_reemplazar()
+    {
+        var e = Armar();
+        // La foto no lo sabía: FLITO cargó el soat mientras se revisaba y la persona había marcado reemplazar.
+        var flito = YaCargadoPor(e, "soat", "flito.pdf", null, provider: "flito");
+        var f = Archivo(e, motivo: CargaDocumentosMotivos.YaCargado, incluir: true);
+        f.DecisionReplace = true;
+
+        (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Fallido);
+
+        e.Cierre(f).Motivo.Should().Be(CargaDocumentosMotivos.YaCargadoFlito);
+        e.Tramite.Attachments.Should().ContainSingle().Which.Should().BeSameAs(flito);
+        e.RepoTramite.DidNotReceive().RemoveAttachment(Arg.Any<ProcedureInstanceAttachment>());
+    }
+
+    [Fact]
+    public async Task AC_carrera_con_otra_persona_sin_marca_de_reemplazo_no_pisa_lo_que_cargo()
+    {
+        // Al revisar no había conflicto (marcado por defecto); otra persona cargó el soat antes de confirmar.
+        var e = Armar();
+        var deOtro = YaCargadoPor(e, "soat", "otro.pdf", Otro);
+        var f = Archivo(e);
+
+        (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Fallido);
+
+        e.Cierre(f).Motivo.Should().Be(CargaDocumentosMotivos.YaCargado);
+        e.Tramite.Attachments.Should().ContainSingle().Which.Should().BeSameAs(deOtro);
+    }
+
+    [Fact]
+    public async Task AC_carrera_con_otra_persona_y_marca_explicita_reemplaza_lo_vigente_al_confirmar()
+    {
+        // La persona marcó reemplazar sobre un «ya cargado»; antes de confirmar otra persona lo volvió a cargar: se reemplaza lo vigente.
+        var e = Armar(yaCargados: [new DocumentoYaCargadoDto("soat", Guid.NewGuid(), "viejo.pdf", "user", false)]);
+        var deOtro = YaCargadoPor(e, "soat", "mas-nuevo.pdf", Otro);
+        var f = Archivo(e, motivo: CargaDocumentosMotivos.YaCargado, incluir: true);
+        f.DecisionReplace = true;
+
+        (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Adjuntado);
+
+        e.Tramite.Attachments.Should().ContainSingle().Which.Filename.Should().Be("soat.pdf");
+        e.RepoTramite.Received(1).RemoveAttachment(deOtro);
+    }
+
+    [Fact]
+    public async Task Marca_de_reemplazo_cuando_el_ya_cargado_desaparecio_simplemente_agrega()
+    {
+        var e = Armar();
+        var f = Archivo(e, motivo: CargaDocumentosMotivos.YaCargado, incluir: true);
+        f.DecisionReplace = true;
+
+        (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Adjuntado);
+
+        e.Tramite.Attachments.Should().ContainSingle();
+        e.RepoTramite.DidNotReceive().RemoveAttachment(Arg.Any<ProcedureInstanceAttachment>());
+    }
+
+    [Fact]
+    public async Task AC_bolsas_y_tipos_multiples_se_agregan_aunque_vengan_marcadas_para_reemplazar()
+    {
+        // «anexos_generales» pasa por el validador del catálogo (BD) y se cubre en la prueba de integración.
+        const string bolsa = "otro";
+        var e = Armar();
+        var existente = YaCargadoPor(e, bolsa, "viejo.pdf", Otro);
+        var f = Archivo(e, tipo: bolsa, nombre: "nuevo.pdf", incluir: true);
+        f.DecisionReplace = true;
+
+        (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Adjuntado);
+
+        e.Tramite.Attachments.Should().HaveCount(2).And.Contain(existente);
+        e.RepoTramite.DidNotReceive().RemoveAttachment(Arg.Any<ProcedureInstanceAttachment>());
+    }
+
+    [Theory]
+    [InlineData(false, false, null)]
+    [InlineData(true, false, CargaDocumentosMotivos.YaCargado)]
+    [InlineData(true, true, null)]
+    public void ResolverYaCargado_decide_con_lo_vigente_y_la_marca(bool hayVigente, bool marcado, string? esperado)
+    {
+        var vigentes = hayVigente
+            ? new List<AdjuntoVigenteTramite> { new(Guid.NewGuid(), "soat", "a.pdf", 1, "user", null, DateTimeOffset.UtcNow, Otro) }
+            : [];
+
+        AdjuntarArchivoCargaDocumentosHandler.ResolverYaCargado("soat", vigentes, marcado).Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData("otro")]
+    [InlineData("anexos_generales")]
+    public void ResolverYaCargado_las_bolsas_nunca_hacen_conflicto(string bolsa)
+    {
+        List<AdjuntoVigenteTramite> vigentes = [new(Guid.NewGuid(), bolsa, "a.pdf", 1, "user", "flito", DateTimeOffset.UtcNow, Otro)];
+
+        AdjuntarArchivoCargaDocumentosHandler.ResolverYaCargado(bolsa, vigentes, reemplazoMarcado: false).Should().BeNull();
+        AdjuntarArchivoCargaDocumentosHandler.ResolverYaCargado(bolsa, vigentes, reemplazoMarcado: true).Should().BeNull();
+    }
+
+    [Fact]
+    public void ResolverYaCargado_FLITO_gana_siempre_incluso_con_marca()
+    {
+        List<AdjuntoVigenteTramite> vigentes = [new(Guid.NewGuid(), "soat", "a.pdf", 1, "user", "flito", DateTimeOffset.UtcNow, null)];
+
+        AdjuntarArchivoCargaDocumentosHandler.ResolverYaCargado("soat", vigentes, reemplazoMarcado: true)
+            .Should().Be(CargaDocumentosMotivos.YaCargadoFlito);
     }
 
     [Fact]
