@@ -21,7 +21,7 @@ export interface FaltantesTramiteProps {
   faltantes: ItemFaltantes['faltantes'];
   yaCargados: ItemFaltantes['yaCargados'];
   /** Enlace al trámite para completar lo que se resuelve allá (decisión de prenda). */
-  hrefTramite: string;
+  hrefTramite: string | null;
 }
 
 export function FaltantesTramite({ faltantes, yaCargados, hrefTramite }: FaltantesTramiteProps) {
@@ -73,14 +73,16 @@ export function FaltantesTramite({ faltantes, yaCargados, hrefTramite }: Faltant
       {prendaSinDecision ? (
         <InlineAlert tone="warning" compact>
           <span>{TEXTO_PRENDA_SIN_DECISION}. </span>
-          <a
-            href={hrefTramite}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
-          >
-            Abrir trámite
-          </a>
+          {hrefTramite ? (
+            <a
+              href={hrefTramite}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+            >
+              Abrir trámite
+            </a>
+          ) : null}
         </InlineAlert>
       ) : null}
 

@@ -25,9 +25,13 @@ export interface BotonCargarDocumentosProps {
   marcados: readonly TramiteMarcado[];
   /** Super Admin: la compañía se muestra en la ventana y no se mezclan compañías. */
   esSuperAdmin: boolean;
+  /** Sin enlaces a `/tramites/{id}` en la ventana (el OT no tiene acceso a ese listado). */
+  sinEnlaces?: boolean;
+  /** Texto del botón deshabilitado cuando nada es elegible (por defecto el del listado de Trámites). */
+  textoSinElegibles?: string;
 }
 
-export function BotonCargarDocumentos({ marcados, esSuperAdmin }: BotonCargarDocumentosProps) {
+export function BotonCargarDocumentos({ marcados, esSuperAdmin, sinEnlaces = false, textoSinElegibles }: BotonCargarDocumentosProps) {
   const [abierto, setAbierto] = useState(false);
   const idAyuda = useId();
   // HU 5.4: el lote enviado (o retomado) pasa a la tarjeta flotante del Shell.
@@ -36,7 +40,7 @@ export function BotonCargarDocumentos({ marcados, esSuperAdmin }: BotonCargarDoc
 
   const sinElegibles = seleccion.entran.length === 0;
   const variasCompanias = esSuperAdmin && seleccion.tenants.length > 1;
-  const motivo = sinElegibles ? TEXTO_SIN_ELEGIBLES : variasCompanias ? TEXTO_ELIGE_COMPANIA : null;
+  const motivo = sinElegibles ? (textoSinElegibles ?? TEXTO_SIN_ELEGIBLES) : variasCompanias ? TEXTO_ELIGE_COMPANIA : null;
   // HU 5.7: «Nueva carga» del resultado vuelve a abrir esta ventana con los mismos trámites marcados.
   const { nuevaCarga } = useSenalesCargaDocumentos();
   // Patrón «ajustar estado al cambiar una prop»: arranca con el valor vigente, así montarse no abre nada.
@@ -76,6 +80,7 @@ export function BotonCargarDocumentos({ marcados, esSuperAdmin }: BotonCargarDoc
           companiaNombre={compania}
           onLoteIniciado={mostrarLote}
           onRetomarLote={mostrarLote}
+          sinEnlaces={sinEnlaces}
         />
       ) : null}
     </>

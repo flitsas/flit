@@ -24410,6 +24410,12 @@ components:
             fila a `rechazado`), en la lista y en el detalle. Solo con estado actual `rechazado` (incluye el
             rechazo desde preasignación); null si el trámite no está rechazado o se rechazó sin motivo.
             Aditivo; se proyecta en la misma consulta de la lista (sin N+1).
+        subsanacionActiva:
+          type: boolean
+          description: >
+            Épica #14676 — el trámite admite carga de documentos (misma regla que la carga masiva de documentos):
+            borrador, `rechazado` con subsanación activa o el legado `subsanacion`. Un rechazo definitivo y
+            cualquier otro estado (entregado, aprobado…) dan `false`. Lista y detalle. Aditivo.
         clase:
           type: string
           nullable: true

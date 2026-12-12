@@ -82,6 +82,8 @@ export interface CargaDocumentosModalProps {
   onLoteIniciado?: (loteId: string, tenantId?: string) => void;
   /** HU 5.4: 409 `lote_activo` → «Retomar»: abre la tarjeta del lote que ya existe. */
   onRetomarLote?: (loteId: string, tenantId?: string) => void;
+  /** Sin enlaces a `/tramites/{id}` (el OT no tiene acceso a ese listado y lo redirigiría). */
+  sinEnlaces?: boolean;
 }
 
 /** HU 5.4: estado del envío tras «Analizar documentos». */
@@ -160,6 +162,7 @@ function PestanaPorTramite({
   archivos,
   errores,
   esSuperAdmin,
+  sinEnlaces,
   onAgregar,
   onQuitar,
 }: {
@@ -169,6 +172,7 @@ function PestanaPorTramite({
   archivos: ArchivosPorTramite;
   errores: Readonly<Record<string, readonly string[]>>;
   esSuperAdmin: boolean;
+  sinEnlaces: boolean;
   onAgregar: (instanceId: string, nuevos: File[]) => void;
   onQuitar: (instanceId: string, indice: number) => void;
 }) {
@@ -221,7 +225,7 @@ function PestanaPorTramite({
           <tbody className={TABLA_CONTENEDOR_TBODY_CLS}>
             {filas.map((t) => {
               const item = porId.get(t.id);
-              const href = hrefTramite(t.id, t.tenantId, esSuperAdmin);
+              const href = sinEnlaces ? null : hrefTramite(t.id, t.tenantId, esSuperAdmin);
               const sinPendientes =
                 !!item && !item.faltantes.some((f) => f.cargableEnLote);
               return (
@@ -231,16 +235,20 @@ function PestanaPorTramite({
                     className={`border-y px-3.5 py-3 font-bold text-foreground ${TABLA_CONTENEDOR_CELL_CLS} ${TABLA_CONTENEDOR_CELL_TITULO_CLS}`}
                     style={BORDE_FILA}
                   >
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label={`Abrir el trámite ${t.referenceNumber} en una pestaña nueva`}
-                      className="inline-flex items-center gap-1 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
-                    >
-                      {t.referenceNumber}
-                      <Icono nombre="ojo" className="h-3.5 w-3.5" />
-                    </a>
+                    {href ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Abrir el trámite ${t.referenceNumber} en una pestaña nueva`}
+                        className="inline-flex items-center gap-1 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
+                      >
+                        {t.referenceNumber}
+                        <Icono nombre="ojo" className="h-3.5 w-3.5" />
+                      </a>
+                    ) : (
+                      <span>{t.referenceNumber}</span>
+                    )}
                   </td>
                   <td data-label="Placa" className={`border-y px-3.5 py-3 ${TABLA_CONTENEDOR_CELL_CLS}`} style={BORDE_FILA}>
                     {t.placa ? <Placa placa={t.placa} /> : <span className="text-muted-foreground">—</span>}
@@ -298,6 +306,7 @@ export function CargaDocumentosModal({
   onAnalizarZip,
   onLoteIniciado,
   onRetomarLote,
+  sinEnlaces,
 }: CargaDocumentosModalProps) {
   const [pestana, setPestana] = useState<IdPestana>('por-tramite');
   const [archivos, setArchivos] = useState<ArchivosPorTramite>({});
@@ -436,6 +445,7 @@ export function CargaDocumentosModal({
           archivos={archivos}
           errores={errores}
           esSuperAdmin={!!companiaNombre}
+          sinEnlaces={!!sinEnlaces}
           onAgregar={agregar}
           onQuitar={quitar}
         />

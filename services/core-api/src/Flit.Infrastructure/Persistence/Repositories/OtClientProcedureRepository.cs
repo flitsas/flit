@@ -115,6 +115,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                             .Take(filter.PageSize)
                             .Select(p => new
                             {
+                                RawSubsanacionActiva = p.SubsanacionActiva,
                                 Row = new OtClientProcedure
                             {
                                 Id = p.Id,
@@ -255,6 +256,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                             .Select(r => r.Row with
                             {
                                 GrupoPlaca = PlateClassGroupResolution.Lookup(grupos, r.Row.Clase),
+                                SubsanacionActiva = AdmiteCargaDocumentos(r.Row.Status, r.RawSubsanacionActiva),
                                 MotivoRechazo = string.IsNullOrWhiteSpace(r.Row.MotivoRechazo) ? null : r.Row.MotivoRechazo,
                                 ConsolidadoWizard = r.Consolidado.Wizard(),
                                 ConsolidadoMaestro = r.Consolidado.Maestro(),
@@ -1566,7 +1568,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                                 && (q.Status == QuipuxSubmissionEstado.Registrado || q.Status == QuipuxSubmissionEstado.Aprobado))
                             .OrderByDescending(q => q.RegisteredAt)
                             .Select(q => (Guid?)q.AttachmentId)
-                            .FirstOrDefault()))
+                            .FirstOrDefault(),
+                        p.SubsanacionActiva))
                     .FirstOrDefaultAsync(cancellationToken)
                     .ConfigureAwait(false);
 
@@ -1675,6 +1678,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                     CreatedAt = mapped.CreatedAt,
                     SubmittedAt = mapped.SubmittedAt,
                     Prioritario = mapped.Prioritario,
+                    SubsanacionActiva = AdmiteCargaDocumentos(mapped.Status, mapped.RawSubsanacionActiva),
                     Actors = actors,
                     StatusHistory = statusHistory,
                     Modificaciones = modificaciones,
@@ -2057,7 +2061,8 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         string? GestorNombre,
         ConsolidadoColumnas Consolidado,
         DateTimeOffset? QuipuxRadicadoEn,
-        Guid? QuipuxMaestroAttachmentId);
+        Guid? QuipuxMaestroAttachmentId,
+        bool RawSubsanacionActiva);
 
     /// <summary>
     /// HU #12791 (Épica #12760) — insumos de la vigencia de los dos consolidados, proyectados en la
@@ -2848,6 +2853,10 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         return enriched[0];
     }
 
+    /// <summary>Épica #14676 — misma regla que la carga masiva de documentos (no se duplica).</summary>
+    private static bool AdmiteCargaDocumentos(string? status, bool subsanacionActiva) =>
+        Flit.Tramites.Application.UseCases.CargaDocumentos.CargaDocumentosElegibilidad.Evaluar(status, subsanacionActiva).Elegible;
+
     private static OtClientProcedure Map(ProcedureInstance entity) => new()
     {
         Id = entity.Id,
@@ -2862,6 +2871,7 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
         CreatedAt = entity.CreatedAt,
         SubmittedAt = entity.SubmittedAt,
         Prioritario = entity.Prioritario,
+        SubsanacionActiva = AdmiteCargaDocumentos(entity.Status, entity.SubsanacionActiva),
         Placa = entity.Plate,
         Vin = entity.Vin,
         VendedorNombre = entity.VendedorNombre,

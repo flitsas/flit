@@ -49,6 +49,10 @@ import { canDescargarConsolidadosMasivo, decodeJwtPayload, isSuperAdmin } from "
 import { claveEstable, useSeleccionLote } from "@/hooks/useSeleccionLote";
 import { BarraSeleccionLote } from "@/components/operacion/BarraSeleccionLote";
 import { BotonDescargaMaestrosOt } from "./BotonDescargaMaestrosOt";
+import { BotonCargarDocumentos } from "@/components/operacion/BotonCargarDocumentos";
+import { useSenalesCargaDocumentos } from "@/components/shared/CargaDocumentosTracker";
+import { canCargarDocumentosMasivo } from "@/lib/tramites/carga-documentos/permisos";
+import type { TramiteMarcado } from "@/lib/tramites/carga-documentos/tipos";
 import { DocumentPreviewModal } from "@/components/shared/DocumentPreviewModal";
 import { AvisoDocumentoFinal } from "@/components/shared/AvisoDocumentoFinal";
 import { AvisoFalloRegeneracion } from "@/components/shared/AvisoFalloRegeneracion";
@@ -453,6 +457,9 @@ function mensajeInvalidMime(err: unknown): string | null {
   return body.message?.trim() || "La Licencia de Tránsito debe ser un archivo PDF.";
 }
 
+/** Texto del botón deshabilitado en la bandeja OT (abre en «Entregado», que no admite carga). */
+const TEXTO_OT_SIN_ELEGIBLES = "Para cargar documentos, filtra los trámites en subsanación (Rechazado).";
+
 const OT_COLUMN_KEYS: readonly string[] = OT_PROCEDURES_COLUMNS.map((c) => c.key);
 
 export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?: string }) {
@@ -681,6 +688,14 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   // emitido antes del grant no lo trae y NO se «arregla» aquí (FB-i): hay que renovar la sesión.
   const [puedeLote] = useState(() => canDescargarConsolidadosMasivo(decodeJwtPayload(getToken())));
 
+  // Épica #14676 (HU 15011) — «Cargar documentos» en la bandeja del OT: mismo permiso (`tramites.create`) que el
+  // listado de Trámites, del que el OT queda fuera. El Super Admin solo supervisa: no decide ni carga aquí.
+  const [puedeCargarDocs] = useState(() => {
+    const payload = decodeJwtPayload(getToken());
+    return canCargarDocumentosMasivo(payload) && !isSuperAdmin(payload);
+  });
+  const puedeSeleccionar = puedeLote || puedeCargarDocs;
+
   const isReadOnly = Boolean(
     profile?.operationMode === "quipux" && profile?.quipuxReadOnly,
   );
@@ -816,6 +831,47 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   );
   const lote = useSeleccionLote({ filtro: filtroLote, total: totalCount, claveFiltro: claveLote });
 
+  // Épica #14676 — la fila marcada se recuerda al marcarla: una selección que cruza páginas no puede
+  // perder el estado de las filas que ya no están a la vista (la carga solo admite estados editables).
+  const [resumenesMarcados, setResumenesMarcados] = useState<Map<string, OtClientProcedure>>(() => new Map());
+  const { alternar: alternarLote, limpiar: limpiarLote } = lote;
+  const alternarFilaSeleccion = useCallback(
+    (id: string): boolean => {
+      const fila = rows.find((r) => r.id === id);
+      if (fila) setResumenesMarcados((prev) => new Map(prev).set(id, fila));
+      return alternarLote(id);
+    },
+    [rows, alternarLote],
+  );
+  /**
+   * Trámites marcados uno a uno para «Cargar documentos». La fila de la bandeja no trae la marca de
+   * subsanación activa: un `rechazado` puede ser definitivo o estar en subsanación (editable). Se envía
+   * como candidato y el servidor decide: los que no admitan carga vuelven como «no encontrados».
+   */
+  const marcadosParaCarga = useMemo<TramiteMarcado[]>(() => {
+    if (lote.modo !== "ids") return [];
+    const porId = new Map(rows.map((r) => [r.id, r] as const));
+    return lote.modelo.ids.map((id) => {
+      const fila = porId.get(id) ?? resumenesMarcados.get(id);
+      // `subsanacionActiva` ausente = backend anterior: el rechazado sigue siendo candidato.
+      const estado =
+        fila?.status === "rechazado" && fila.subsanacionActiva !== false ? "subsanacion" : (fila?.status ?? "");
+      return {
+        id,
+        referenceNumber: fila?.referenceNumber ?? id,
+        placa: null,
+        estado,
+        tenantId: fila?.clientTenantId ?? null,
+        companiaNombre: fila?.clientTenantName ?? null,
+        tipoNombre: fila?.procedureTypeName ?? null,
+      };
+    });
+  }, [rows, lote.modo, lote.modelo.ids, resumenesMarcados]);
+
+  // «Volver al listado» del resultado de la carga: limpia la selección y refresca la bandeja.
+  const { volverAlListado } = useSenalesCargaDocumentos();
+  const volverAlListadoVisto = useRef(volverAlListado);
+
   /**
    * ADR-0059 — cada tarjeta de la cabecera es un estado real, así que toda decisión del OT (asignar,
    * liberar, aprobar, rechazar, revocar) mueve el trámite de una tarjeta a otra. La fila se parchea
@@ -935,6 +991,13 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     void load(c.signal, page);
     return () => c.abort();
   }, [load, page]);
+
+  useEffect(() => {
+    if (volverAlListado === volverAlListadoVisto.current) return;
+    volverAlListadoVisto.current = volverAlListado;
+    limpiarLote();
+    void load();
+  }, [volverAlListado, limpiarLote, load]);
 
   /**
    * Pasa el borrador a aplicado: condiciones, búsqueda y periodo a la vez. El periodo se traduce
@@ -1843,7 +1906,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
 
       {/* HU #13393 — fuera del UiStateBoundary: en cargando/vacío/error sigue visible y deshabilitada
           (AC7). «Descargar ZIP» y su confirmación (HU #13394) entran por `children`. */}
-      {puedeLote ? (
+      {puedeSeleccionar ? (
         <BarraSeleccionLote
           estadoTabla={status === "ready" ? "lleno" : status === "empty" ? "vacio" : status === "error" ? "error" : "cargando"}
           estadoCabecera={lote.estadoCabecera}
@@ -1852,8 +1915,24 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           onAlternarTodos={lote.alternarTodos}
           onLimpiar={lote.limpiar}
           mensajeTope={lote.mensajeTope}
+          permiteSeleccionarTodos={puedeLote}
+          etiquetaRegion={puedeLote ? undefined : "Acciones sobre los trámites seleccionados"}
         >
-          <BotonDescargaMaestrosOt seleccion={lote.modelo} contador={lote.contador} scope={scope} onCreado={lote.limpiar} />
+          {puedeLote ? (
+            <BotonDescargaMaestrosOt seleccion={lote.modelo} contador={lote.contador} scope={scope} onCreado={lote.limpiar} />
+          ) : null}
+          {/* Épica #14676 — «Cargar documentos»: nueva y aparte de la descarga; solo trámites marcados uno a uno. */}
+          {puedeCargarDocs && lote.modo === "ids" ? (
+            <BotonCargarDocumentos
+              marcados={marcadosParaCarga}
+              esSuperAdmin={false}
+              sinEnlaces
+              textoSinElegibles={TEXTO_OT_SIN_ELEGIBLES}
+            />
+          ) : null}
+          {puedeCargarDocs && lote.modo === "filtro" ? (
+            <span className="text-muted-foreground">«Cargar documentos» aplica a trámites marcados uno a uno</span>
+          ) : null}
         </BarraSeleccionLote>
       ) : null}
 
@@ -1917,9 +1996,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
             setDetailInitialPanel(options?.panel === "timeline" ? "timeline" : null);
             setDetailProcedure(row);
           }}
-          seleccionable={puedeLote}
+          seleccionable={puedeSeleccionar}
           seleccion={lote}
-          onToggle={lote.alternar}
+          onToggle={alternarFilaSeleccion}
         />
       </UiStateBoundary>
 

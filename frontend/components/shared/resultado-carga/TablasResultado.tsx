@@ -55,7 +55,7 @@ function Cabecera({ columnas }: { columnas: string[] }) {
   );
 }
 
-const FilaNoCargado = memo(function FilaNoCargado({ a }: { a: ArchivoResultado }) {
+const FilaNoCargado = memo(function FilaNoCargado({ a, sinEnlaces }: { a: ArchivoResultado; sinEnlaces: boolean }) {
   return (
     <tr className={`${TABLA_ROW_HOVER_CLS} ${TABLA_MOVIL_ROW_CLS}`} data-testid="fila-no-cargado">
       <td className={TD_TITULO} data-label="Trámite">
@@ -69,7 +69,7 @@ const FilaNoCargado = memo(function FilaNoCargado({ a }: { a: ArchivoResultado }
         <span className="[overflow-wrap:anywhere]">{textoMotivo(a)}</span>
       </td>
       <td className={TD} data-label="Acciones">
-        {a.instanceId ? (
+        {a.instanceId && !sinEnlaces ? (
           <a href={hrefTramite(a.instanceId)} target="_blank" rel="noopener noreferrer" className={ENLACE}>
             Abrir trámite<span className="sr-only"> {etiquetaTramite(a)} (se abre en otra pestaña)</span>
           </a>
@@ -81,7 +81,7 @@ const FilaNoCargado = memo(function FilaNoCargado({ a }: { a: ArchivoResultado }
   );
 });
 
-export function TablaNoCargados({ archivos }: { archivos: readonly ArchivoResultado[] }) {
+export function TablaNoCargados({ archivos, sinEnlaces = false }: { archivos: readonly ArchivoResultado[]; sinEnlaces?: boolean }) {
   const id = useId();
   return (
     <section aria-labelledby={id} data-testid="tabla-no-cargados" className="space-y-2">
@@ -93,7 +93,7 @@ export function TablaNoCargados({ archivos }: { archivos: readonly ArchivoResult
           <Cabecera columnas={['Trámite', 'Archivo', 'Motivo', 'Acciones']} />
           <tbody className={TABLA_MOVIL_TBODY_CLS}>
             {archivos.map((a) => (
-              <FilaNoCargado key={a.archivoId || a.nombre} a={a} />
+              <FilaNoCargado key={a.archivoId || a.nombre} a={a} sinEnlaces={sinEnlaces} />
             ))}
           </tbody>
         </table>
@@ -102,7 +102,7 @@ export function TablaNoCargados({ archivos }: { archivos: readonly ArchivoResult
   );
 }
 
-const FilaFaltantes = memo(function FilaFaltantes({ t }: { t: TramiteResultado }) {
+const FilaFaltantes = memo(function FilaFaltantes({ t, sinEnlaces }: { t: TramiteResultado; sinEnlaces: boolean }) {
   const lineas = lineasFaltantes(t);
   const obligatorios = lineas.filter((l) => !l.opcional);
   const opcionales = lineas.filter((l) => l.opcional);
@@ -110,10 +110,14 @@ const FilaFaltantes = memo(function FilaFaltantes({ t }: { t: TramiteResultado }
   return (
     <tr className={`${TABLA_ROW_HOVER_CLS} ${TABLA_MOVIL_ROW_CLS}`} data-testid="fila-faltantes">
       <td className={TD_TITULO} data-label="Trámite">
-        <a href={hrefTramite(t.instanceId)} target="_blank" rel="noopener noreferrer" className={ENLACE}>
-          {etiquetaTramite(t)}
-          <span className="sr-only"> (se abre en otra pestaña)</span>
-        </a>
+        {sinEnlaces ? (
+          <span className="font-semibold">{etiquetaTramite(t)}</span>
+        ) : (
+          <a href={hrefTramite(t.instanceId)} target="_blank" rel="noopener noreferrer" className={ENLACE}>
+            {etiquetaTramite(t)}
+            <span className="sr-only"> (se abre en otra pestaña)</span>
+          </a>
+        )}
       </td>
       <td className={`${TD} tabular-nums`} data-label="Cargados">
         {t.cargados.toLocaleString('es-CO')}
@@ -141,7 +145,7 @@ const FilaFaltantes = memo(function FilaFaltantes({ t }: { t: TramiteResultado }
   );
 });
 
-export function TablaFaltantes({ tramites }: { tramites: readonly TramiteResultado[] }) {
+export function TablaFaltantes({ tramites, sinEnlaces = false }: { tramites: readonly TramiteResultado[]; sinEnlaces?: boolean }) {
   const id = useId();
   return (
     <section aria-labelledby={id} data-testid="tabla-faltantes" className="space-y-2">
@@ -153,7 +157,7 @@ export function TablaFaltantes({ tramites }: { tramites: readonly TramiteResulta
           <Cabecera columnas={['Trámite', 'Cargados', 'Faltan']} />
           <tbody className={TABLA_MOVIL_TBODY_CLS}>
             {tramites.map((t) => (
-              <FilaFaltantes key={t.instanceId} t={t} />
+              <FilaFaltantes key={t.instanceId} t={t} sinEnlaces={sinEnlaces} />
             ))}
           </tbody>
         </table>

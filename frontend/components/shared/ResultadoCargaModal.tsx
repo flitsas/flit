@@ -32,6 +32,7 @@ import {
   TITULO_RESULTADO,
   type ResultadoLote,
 } from '@/lib/tramites/carga-documentos/resultado';
+import { usePermissions } from '@/hooks/usePermissions';
 import { TablaFaltantes, TablaNoCargados } from './resultado-carga/TablasResultado';
 
 /**
@@ -60,6 +61,8 @@ export interface ResultadoCargaModalProps {
 
 export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, onVolverAlListado, onReintentado }: ResultadoCargaModalProps) {
   const r = useResultadoLote({ loteId: lote.id, tenantId, estadoLote: lote.estado });
+  // El OT no tiene acceso a `/tramites/{id}` (lo redirige a su bandeja): no se le ofrecen enlaces allí.
+  const { isOtAdmin: sinEnlaces } = usePermissions();
   const cuerpoRef = useRef<HTMLDivElement>(null);
   const { estado, datos } = r;
 
@@ -199,11 +202,11 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
                     </Button>
                   </div>
                 ) : null}
-                <TablaNoCargados archivos={noCargados} />
+                <TablaNoCargados archivos={noCargados} sinEnlaces={sinEnlaces} />
               </>
             ) : null}
 
-            {datos.porTramite.length > 0 ? <TablaFaltantes tramites={datos.porTramite} /> : null}
+            {datos.porTramite.length > 0 ? <TablaFaltantes tramites={datos.porTramite} sinEnlaces={sinEnlaces} /> : null}
           </>
         ) : null}
       </div>
