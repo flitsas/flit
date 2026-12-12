@@ -198,6 +198,43 @@ public sealed class CargaDocumentosRevisionIntegrationTests(PostgresDatabaseFixt
     }
 
     [PostgresFact]
+    public async Task Un_archivo_con_veredicto_rechazado_sale_desmarcado_y_la_respuesta_no_trae_campos_extraidos()
+    {
+        var m = await SembrarAsync();
+        var f1 = Archivo("soat.pdf", m.A1.Id);
+        var id = await LoteEnColaAsync([m.A1], f1);
+        await ListoRevisionAsync(id, DateTimeOffset.UtcNow);
+        const string dato = "CAMPO-EXTRAIDO-SECRETO-777";
+        var ocrData = "{\"propietario_nombre\":\"" + dato + "\",\"placa\":\"ZZZ999\",\"_veredicto\":{\"status\":\"rejected\","
+            + "\"reason\":\"vin_mismatch\",\"codigo\":\"vin_no_coincide\",\"mensaje\":\"El VIN del documento es X, no Y.\",\"desmarcar\":true}}";
+        await using (var ctx = NewContext())
+            await ctx.CargaDocumentosFiles.Where(f => f.BatchId == id).ExecuteUpdateAsync(
+                s => s.SetProperty(f => f.ProposedDocTipo, "soat").SetProperty(f => f.DocTipoSource, "nombre")
+                    .SetProperty(f => f.OcrState, "ok").SetProperty(f => f.OcrOk, false).SetProperty(f => f.OcrData, ocrData), Ct);
+        var principal = CargaDocumentosPrincipal.DeUsuario(UserA, CargaDocumentosPerfil.Gestor, CompanyA);
+        var contexto = new ContextoFalso(id,
+            new TramiteContextoLote(new ProcedureInstanceRef(m.A1.Id, CompanyA, m.A1.ReferenceNumber, m.A1.Plate), true, [Faltante("soat")], [], 0));
+
+        await using var rctx = NewContext();
+        var repo = new CargaDocumentosLoteRepository(rctx);
+        var r = await new ConsultarRevisionLoteCargaDocumentosHandler(repo, repo, contexto).HandleAsync(principal, id, Ct);
+
+        r.Ok.Should().BeTrue(r.Error?.Mensaje);
+        var item = r.Valor!.Tramites.Single().Archivos.Single();
+        item.Marcado.Should().BeFalse();
+        item.Marcable.Should().BeTrue();
+        item.MotivoCodigo.Should().Be("ocr_no_coincide");
+        item.OcrStatus.Should().Be("rejected");
+        item.OcrReason.Should().Be("vin_mismatch");
+        item.Ocr.Mensaje.Should().Be("El VIN del documento es X, no Y.");
+        var json = System.Text.Json.JsonSerializer.Serialize(r.Valor);
+        json.Should().NotContain(dato).And.NotContain("ZZZ999").And.NotContain("propietario");
+
+        var leidos = await repo.ObtenerArchivosAsync(id, CompanyA, Ct);
+        leidos.Single().OcrData.Should().NotContain(dato, "solo se lee ocr_data -> '_veredicto'");
+    }
+
+    [PostgresFact]
     public async Task Revision_de_punta_a_punta_decide_cambia_de_tramite_y_un_lote_cancelado_ya_no_se_sirve()
     {
         var m = await SembrarAsync();

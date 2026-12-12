@@ -168,6 +168,7 @@ public sealed class GuardarDecisionesRevisionCargaDocumentosHandler(
         OcrState = f.OcrState,
         OcrOk = f.OcrOk,
         OcrMessage = f.OcrMessage,
+        OcrData = f.OcrData, // solo el veredicto (lo deja el repositorio): la reevaluación lo conserva
         ErrorCode = f.ErrorCode,
         ConfirmStatus = f.ConfirmStatus,
         CreatedAt = f.CreatedAt,

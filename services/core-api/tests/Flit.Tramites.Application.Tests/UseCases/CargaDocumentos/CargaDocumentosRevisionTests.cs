@@ -486,6 +486,115 @@ public sealed class CargaDocumentosRevisionTests
         e.Revision.Guardados.Should().BeEmpty();
     }
 
+    // ── Veredicto OCR en la revisión (HU #15002 + #15003) ────────────────────────────────────────────────────────────
+
+    private static CargaDocumentosFile ConVeredicto(CargaDocumentosFile f, string status, string? reason, string codigo, string? mensaje, bool desmarcar)
+    {
+        f.OcrState = CargaDocumentosOcrEstado.Ok;
+        f.OcrOk = status == VeredictoOcrEstado.Verified;
+        f.OcrData = new System.Text.Json.Nodes.JsonObject
+        {
+            [VeredictoOcrArchivo.Propiedad] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["status"] = status, ["reason"] = reason, ["codigo"] = codigo, ["mensaje"] = mensaje, ["desmarcar"] = desmarcar,
+            },
+        }.ToJsonString();
+        return f;
+    }
+
+    [Theory]
+    [InlineData(VeredictoOcrCodigo.PlacaNoCoincide, "no_confirmado", "ocr_no_coincide")]
+    [InlineData(VeredictoOcrCodigo.VinNoCoincide, "vin_mismatch", "ocr_no_coincide")]
+    [InlineData(VeredictoOcrCodigo.TipoInvalido, "tipo_invalido", "ocr_tipo_invalido")]
+    public async Task Un_veredicto_rechazado_desmarca_con_motivo_y_sigue_marcable(string codigo, string reason, string motivoEsperado)
+    {
+        var e = Armar();
+        var f = ConVeredicto(Archivo(e, "soat.pdf", T1, "soat"), VeredictoOcrEstado.Rejected, reason, codigo, "El VIN del documento es X, no Y.", true);
+
+        var item = Item((await e.Consulta().HandleAsync(Principal(), e.Lote.Id, Ct)).Valor!, f.Id);
+
+        item.Marcado.Should().BeFalse();
+        item.Marcable.Should().BeTrue("la persona puede decidir incluirlo igual");
+        item.MotivoCodigo.Should().Be(motivoEsperado);
+        item.Motivo.Should().Be("El VIN del documento es X, no Y.");
+        item.OcrStatus.Should().Be("rejected");
+        item.OcrReason.Should().Be(reason);
+        item.Ocr.Mensaje.Should().Be("El VIN del documento es X, no Y.");
+    }
+
+    [Fact]
+    public async Task Varios_documentos_queda_desmarcado_pero_verificado()
+    {
+        var e = Armar();
+        var f = ConVeredicto(Archivo(e, "soat.pdf", T1, "soat"), VeredictoOcrEstado.Verified, null, VeredictoOcrCodigo.VariosDocumentos, "Parece traer varios documentos.", true);
+
+        var item = Item((await e.Consulta().HandleAsync(Principal(), e.Lote.Id, Ct)).Valor!, f.Id);
+
+        item.Marcado.Should().BeFalse();
+        item.MotivoCodigo.Should().Be(CargaDocumentosMotivos.OcrVariosDocumentos);
+        item.OcrStatus.Should().Be("verified");
+    }
+
+    [Fact]
+    public async Task Un_motivo_previo_mas_fuerte_gana_sobre_el_del_ocr()
+    {
+        var e = Armar();
+        var f = ConVeredicto(
+            Archivo(e, "impuesto.pdf", T1, "liquidacion_impuesto", CargaDocumentosMotivos.YaCargadoFlito),
+            VeredictoOcrEstado.Rejected, "no_confirmado", VeredictoOcrCodigo.PlacaNoCoincide, "x", true);
+
+        var item = Item((await e.Consulta().HandleAsync(Principal(), e.Lote.Id, Ct)).Valor!, f.Id);
+
+        item.MotivoCodigo.Should().Be(CargaDocumentosMotivos.YaCargadoFlito);
+        item.Marcable.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_veredicto_valido_o_sin_ocr_viene_marcado()
+    {
+        var e = Armar();
+        var bueno = ConVeredicto(Archivo(e, "soat.pdf", T1, "soat"), VeredictoOcrEstado.Verified, null, VeredictoOcrCodigo.Ok, null, false);
+        var sinOcr = Archivo(e, "rtm.pdf", T1, "rtm");
+
+        var rev = (await e.Consulta().HandleAsync(Principal(), e.Lote.Id, Ct)).Valor!;
+
+        Item(rev, bueno.Id).Should().Match<ItemRevisionDto>(i => i.Marcado && i.MotivoCodigo == null && i.OcrStatus == "verified");
+        Item(rev, sinOcr.Id).Should().Match<ItemRevisionDto>(i => i.Marcado && i.OcrStatus == "skipped");
+    }
+
+    [Fact]
+    public async Task Marcar_un_archivo_rechazado_por_el_ocr_lo_incluye_y_el_veredicto_se_conserva()
+    {
+        var e = Armar();
+        var f = ConVeredicto(Archivo(e, "soat.pdf", T1, "soat"), VeredictoOcrEstado.Rejected, "no_confirmado", VeredictoOcrCodigo.PlacaNoCoincide, "m", true);
+
+        var r = await e.Guarda().HandleAsync(Principal(), e.Lote.Id, [new(f.Id, true, null, null, null)], Ct);
+
+        r.Ok.Should().BeTrue();
+        var item = r.Valor!.Actualizados.Single();
+        item.Marcado.Should().BeTrue();
+        item.MotivoCodigo.Should().Be(CargaDocumentosMotivos.OcrNoCoincide, "el motivo sigue visible aunque la persona lo incluyó");
+        item.OcrStatus.Should().Be("rejected");
+    }
+
+    [Fact]
+    public async Task Cambiar_de_tramite_no_recalcula_el_ocr_y_deja_de_desmarcar()
+    {
+        var e = Armar();
+        var f = ConVeredicto(Archivo(e, "soat.pdf", T1, "soat"), VeredictoOcrEstado.Rejected, "no_confirmado", VeredictoOcrCodigo.PlacaNoCoincide, "m", true);
+
+        var r = await e.Guarda().HandleAsync(Principal(), e.Lote.Id, [new(f.Id, null, null, T2, null)], Ct);
+
+        r.Ok.Should().BeTrue();
+        var item = r.Valor!.Actualizados.Single();
+        item.InstanceId.Should().Be(T2);
+        item.MotivoCodigo.Should().BeNull();
+        item.Marcado.Should().BeTrue("el rechazo era contra el trámite anterior");
+        item.OcrStatus.Should().Be("skipped");
+        item.OcrReason.Should().BeNull();
+        item.Ocr.Mensaje.Should().Be(CargaDocumentosRevisionRegla.MensajeNoVerificado);
+    }
+
     private sealed class FakeTime(DateTimeOffset ahora) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => ahora;

@@ -206,6 +206,27 @@ public sealed class CargaDocumentosRevisionEndpointTests : IClassFixture<CargaDo
     }
 
     [Fact]
+    public async Task Revision_conVeredictoRechazado_200_DesmarcadoConMotivoYSinCamposExtraidos()
+    {
+        _factory.PonerLote(
+            CargaDocumentosLoteEstado.ListoRevision,
+            ocrData: "{\"_veredicto\":{\"status\":\"rejected\",\"reason\":\"vin_mismatch\",\"codigo\":\"vin_no_coincide\",\"mensaje\":\"El VIN del documento es X, no Y.\",\"desmarcar\":true}}");
+
+        var r = await Enviar("GET", $"{Base}/{LoteId}/revision");
+
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(Ct));
+        using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(Ct));
+        var archivo = doc.RootElement.GetProperty("tramites")[0].GetProperty("archivos")[0];
+        archivo.GetProperty("marcado").GetBoolean().Should().BeFalse();
+        archivo.GetProperty("marcable").GetBoolean().Should().BeTrue();
+        archivo.GetProperty("motivoCodigo").GetString().Should().Be("ocr_no_coincide");
+        archivo.GetProperty("ocrStatus").GetString().Should().Be("rejected");
+        archivo.GetProperty("ocrReason").GetString().Should().Be("vin_mismatch");
+        archivo.GetProperty("ocr").GetProperty("mensaje").GetString().Should().Be("El VIN del documento es X, no Y.");
+        archivo.EnumerateObject().Select(p => p.Name).Should().NotContain(["storagePath", "ocrData"]);
+    }
+
+    [Fact]
     public async Task Decisiones_validas_200_YRefrescanLaActividad()
     {
         _factory.PonerLote(CargaDocumentosLoteEstado.ListoRevision);
@@ -352,7 +373,7 @@ public sealed class CargaDocumentosRevisionEndpointTests : IClassFixture<CargaDo
         }
 
         /// <summary>El lote del dueño (LoteId) en el estado pedido, con un trámite y un archivo analizado.</summary>
-        public void PonerLote(string estado, DateTimeOffset? purgado = null)
+        public void PonerLote(string estado, DateTimeOffset? purgado = null, string? ocrData = null)
         {
             var lote = new CargaDocumentosBatch
             {
@@ -370,6 +391,7 @@ public sealed class CargaDocumentosRevisionEndpointTests : IClassFixture<CargaDo
                 {
                     Id = ArchivoId, TenantId = TenantA, BatchId = LoteId, OriginalName = "soat.pdf", Mimetype = "application/pdf", SizeBytes = 10,
                     TargetInstanceId = Tramite, ProposedDocTipo = "soat", DocTipoSource = "nombre", AnalysisStatus = CargaDocumentosAnalisisEstado.Analizado,
+                    OcrState = ocrData is null ? CargaDocumentosOcrEstado.SinPrompt : CargaDocumentosOcrEstado.Ok, OcrData = ocrData,
                 },
             ]));
             var faltante = new FaltanteDocumentalDto("soat", "SOAT", true, FaltanteOrigen.Checklist, true, null, "soat.pdf", true);

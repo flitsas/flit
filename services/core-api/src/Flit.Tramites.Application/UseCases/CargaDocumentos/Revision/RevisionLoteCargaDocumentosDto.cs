@@ -18,8 +18,8 @@ public sealed record OcrRevisionDto(string Estado, bool? Ok, string? Mensaje);
 /// <param name="EsError"><c>true</c> = el análisis falló (archivo dañado, ausente o fallo técnico); no se puede cambiar.</param>
 /// <param name="PuedeElegirTipo">Se ofrece el selector «Elegir tipo» (opciones en el trámite: <c>opcionesTipo</c>).</param>
 /// <param name="PuedeElegirTramite">Se ofrece «Asignar a trámite» (opciones: <c>tramites</c> de la revisión).</param>
-/// <param name="OcrStatus">Reservado (HU 3.2): veredicto OCR del vocabulario cerrado; <c>null</c> mientras no exista.</param>
-/// <param name="OcrReason">Reservado (HU 3.2): código cerrado del motivo; <c>null</c> mientras no exista.</param>
+/// <param name="OcrStatus">Veredicto OCR (<c>verified</c>/<c>rejected</c>/<c>skipped</c>); <c>skipped</c> también si se cambió el trámite o el tipo (no se reverificó).</param>
+/// <param name="OcrReason">Motivo cerrado del catálogo del adjunto (<c>vin_mismatch</c>, <c>tipo_invalido</c>…) o <c>null</c>.</param>
 public sealed record ItemRevisionDto(
     Guid ArchivoId,
     string Nombre,

@@ -26387,7 +26387,7 @@ components:
         motivoCodigo:
           type: string
           nullable: true
-          description: "`sin_tipo`, `sin_tramite`, `carpeta_no_seleccionada`, `tramite_no_necesita`, `ya_cargado`, `ya_cargado_flito`, `prenda_sin_decision`, `estado_no_editable`, `tipo_no_cargable`, `tramite_no_disponible`, `archivo_corrupto`, `archivo_no_encontrado`, `error_tecnico`, `analisis_pendiente`. `null` = sin reparos."
+          description: "`sin_tipo`, `sin_tramite`, `carpeta_no_seleccionada`, `tramite_no_necesita`, `ya_cargado`, `ya_cargado_flito`, `prenda_sin_decision`, `estado_no_editable`, `tipo_no_cargable`, `tramite_no_disponible`, `ocr_no_coincide`, `ocr_tipo_invalido`, `ocr_varios_documentos`, `archivo_corrupto`, `archivo_no_encontrado`, `error_tecnico`, `analisis_pendiente`. Los `ocr_*` desmarcan el archivo por defecto pero siguen siendo marcables; un motivo previo (FLITO, estado no editable, prenda, ya cargado) prevalece. `null` = sin reparos."
         motivo: { type: string, nullable: true, description: Texto de negocio del motivo. }
         esError: { type: boolean, description: "El análisis falló (dañado, ausente o fallo técnico): no se puede marcar ni cambiar." }
         conflicto:
@@ -26405,9 +26405,9 @@ components:
           properties:
             estado: { type: string, enum: [ok, no_disponible, omitido_interruptor, sin_prompt] }
             ok: { type: boolean, nullable: true }
-            mensaje: { type: string, nullable: true }
-        ocrStatus: { type: string, nullable: true, description: "Reservado (HU 3.2): veredicto OCR del vocabulario cerrado. `null` mientras no exista." }
-        ocrReason: { type: string, nullable: true, description: "Reservado (HU 3.2): código cerrado del motivo del veredicto." }
+            mensaje: { type: string, nullable: true, description: "Mensaje claro del veredicto (puede nombrar la placa o el VIN del documento; solo lo ve el dueño del lote). Tras cambiar trámite o tipo dice que el OCR no se verificó contra el nuevo destino." }
+        ocrStatus: { type: string, nullable: true, enum: [verified, rejected, skipped], description: "Veredicto OCR del lote. `skipped` también cuando se cambió el trámite o el tipo (no se reverifica). `null` si el análisis no terminó o falló." }
+        ocrReason: { type: string, nullable: true, description: "Motivo cerrado del catálogo del adjunto (vin_mismatch, tipo_invalido, no_confirmado, ilegible, excede_tamano, analisis_fallido) o null." }
         puedeElegirTipo: { type: boolean, description: "Ofrecer el selector de tipo (opciones en `opcionesTipo` del trámite)." }
         puedeElegirTramite: { type: boolean, description: "Ofrecer «Asignar a trámite» (opciones en `tramites` de la revisión)." }
     ResumenRevisionCargaDocumentos:

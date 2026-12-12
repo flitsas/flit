@@ -37,6 +37,17 @@ public static class CargaDocumentosMotivos
     /// <summary>El trámite del conjunto del lote ya no existe.</summary>
     public const string TramiteNoDisponible = "tramite_no_disponible";
 
+    // ── Desmarcado por defecto por el veredicto OCR (HU #15003 + #15002): el archivo sigue siendo marcable ───────────
+
+    /// <summary>La placa o el VIN del documento no coinciden con los del trámite.</summary>
+    public const string OcrNoCoincide = "ocr_no_coincide";
+
+    /// <summary>El OCR dice que el documento no es del tipo esperado.</summary>
+    public const string OcrTipoInvalido = "ocr_tipo_invalido";
+
+    /// <summary>El PDF parece traer varios documentos.</summary>
+    public const string OcrVariosDocumentos = "ocr_varios_documentos";
+
     // ── Errores del archivo (analysis_status = 'error') ──────────────────────────────────────────────────────────────
 
     /// <summary>El archivo no se pudo descifrar o su contenido no es el formato que declaró: dañado.</summary>

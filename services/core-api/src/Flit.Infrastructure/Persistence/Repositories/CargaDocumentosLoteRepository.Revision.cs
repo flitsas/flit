@@ -1,3 +1,4 @@
+using Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
 using Flit.Tramites.Domain.Entities.CargaDocumentos;
 using Flit.Tramites.Domain.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -13,8 +14,9 @@ internal sealed partial class CargaDocumentosLoteRepository : ICargaDocumentosRe
 {
     public async Task<IReadOnlyList<CargaDocumentosFile>> ObtenerArchivosAsync(
         Guid loteId, Guid tenantId, CancellationToken ct = default) =>
-        // Sin storage_path ni ocr_data: la revisión no necesita la ubicación temporal ni el JSON crudo (datos personales).
-        await db.CargaDocumentosFiles.AsNoTracking()
+        // Sin storage_path ni ocr_data completo: la revisión no necesita la ubicación temporal ni los campos extraídos (datos
+        // personales). Del JSON solo se lee ocr_data -> '_veredicto' (consulta aparte; ver LeerVeredictosAsync).
+        await ConVeredictoAsync(loteId, tenantId, await db.CargaDocumentosFiles.AsNoTracking()
             .Where(f => f.BatchId == loteId && f.TenantId == tenantId)
             .OrderBy(f => f.OriginalName).ThenBy(f => f.Id)
             .Select(f => new CargaDocumentosFile
@@ -41,7 +43,28 @@ internal sealed partial class CargaDocumentosLoteRepository : ICargaDocumentosRe
                 ConfirmStatus = f.ConfirmStatus,
                 CreatedAt = f.CreatedAt,
             })
-            .ToListAsync(ct).ConfigureAwait(false);
+            .ToListAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+
+    /// <summary>Fila de la consulta del veredicto: solo el sub-objeto <c>_veredicto</c> de <c>ocr_data</c>, como texto JSON.</summary>
+    private sealed record VeredictoFila(Guid Id, string? Veredicto);
+
+    private async Task<IReadOnlyList<CargaDocumentosFile>> ConVeredictoAsync(
+        Guid loteId, Guid tenantId, List<CargaDocumentosFile> archivos, CancellationToken ct)
+    {
+        if (archivos.Count == 0)
+            return archivos;
+        // Proyección en SQL: nunca viajan a memoria los campos extraídos del documento, solo ocr_data -> '_veredicto'.
+        var filas = await db.Database.SqlQuery<VeredictoFila>(
+            $"""
+            SELECT id AS "Id", (ocr_data -> '_veredicto')::text AS "Veredicto"
+            FROM tramites.carga_documentos_files
+            WHERE batch_id = {loteId} AND tenant_id = {tenantId} AND ocr_state = 'ok' AND jsonb_exists(ocr_data, '_veredicto')
+            """).ToListAsync(ct).ConfigureAwait(false);
+        var porId = filas.Where(r => r.Veredicto is not null).ToDictionary(r => r.Id, r => r.Veredicto!);
+        foreach (var f in archivos)
+            f.OcrData = porId.TryGetValue(f.Id, out var v) ? $"{{\"{VeredictoOcrArchivo.Propiedad}\":{v}}}" : null;
+        return archivos;
+    }
 
     public async Task<GuardarDecisionesEstado> GuardarDecisionesAsync(
         Guid loteId,
