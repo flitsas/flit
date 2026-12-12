@@ -118,7 +118,7 @@ describe("OtUsersSection — Admin OT y el rol Gestor OT (#13655)", () => {
           email: "nuevo@transito.gov.co",
           fullName: "Nuevo Gestor",
           roleIds: ["r-gestor"],
-          clientScope: { mode: "todos", clientTenantIds: [] },
+          clientScope: { mode: "todos" },
         },
         expect.anything(),
       ),

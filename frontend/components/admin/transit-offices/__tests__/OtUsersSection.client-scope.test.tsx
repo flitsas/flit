@@ -501,7 +501,7 @@ describe("OtUsersSection — Todos excepto reservados (HU #14967)", () => {
     await user.click(enviar);
     await waitFor(() =>
       expect(inviteOtUser).toHaveBeenCalledWith(
-        expect.objectContaining({ clientScope: { mode: "excepto_reservados", clientTenantIds: [] } }),
+        expect.objectContaining({ clientScope: { mode: "excepto_reservados" } }),
         { transitOfficeId: "ot-1" },
       ),
     );
@@ -514,10 +514,12 @@ describe("OtUsersSection — Todos excepto reservados (HU #14967)", () => {
     await waitFor(() =>
       expect(setOtUserClientScope).toHaveBeenCalledWith(
         "u-1",
-        { mode: "excepto_reservados", clientTenantIds: [] },
+        { mode: "excepto_reservados" },
         { transitOfficeId: "ot-1" },
       ),
     );
+    // Validación en vivo (2026-12-11): se enviaba `clientTenantIds: []`; el AC2 pide omitir el campo.
+    expect(vi.mocked(setOtUserClientScope).mock.calls.at(-1)?.[1]).not.toHaveProperty("clientTenantIds");
     expect(await screen.findByText("Asignación de clientes guardada.")).toBeInTheDocument();
     expect(screen.queryByText("Usuario actualizado correctamente.")).not.toBeInTheDocument();
   });

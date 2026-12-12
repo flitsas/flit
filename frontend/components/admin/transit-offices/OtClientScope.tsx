@@ -170,11 +170,11 @@ export interface ClientScopeValue {
 export const CLIENT_SCOPE_DEFAULT: ClientScopeValue = { mode: "todos", selection: [] };
 
 export function toClientScopeInput(value: ClientScopeValue): OtClientScopeInput {
-  return {
-    mode: value.mode,
-    // Solo «especificos» lleva ids; «todos» y «excepto_reservados» no mandan clientes.
-    clientTenantIds: value.mode === "especificos" ? value.selection.map((s) => s.id) : [],
-  };
+  // HU #14967 AC2 — solo «especificos» lleva ids; «todos» y «excepto_reservados» omiten el campo
+  // (no un arreglo vacío): el contrato pide no enviar clientes con esos modos.
+  return value.mode === "especificos"
+    ? { mode: value.mode, clientTenantIds: value.selection.map((s) => s.id) }
+    : { mode: value.mode };
 }
 
 export function isClientScopeValid(value: ClientScopeValue): boolean {
