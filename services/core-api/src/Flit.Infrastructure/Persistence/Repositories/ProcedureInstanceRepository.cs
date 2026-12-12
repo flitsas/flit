@@ -2774,6 +2774,56 @@ internal sealed partial class ProcedureInstanceRepository(
         return await CountByStatusAsync(query, filter, ct);
     }
 
+    // Pestañas del listado — conteo por familia (un GROUP BY sobre el mismo ApplyListFilters del conteo por estado).
+    public async Task<IReadOnlyDictionary<string, int>> CountByFamilyFilteredAsync(
+        Guid? tenantId,
+        ProcedureInstanceListFilter filter,
+        CancellationToken ct)
+    {
+        var query = db.ProcedureInstances.AsNoTracking().Where(x => x.DeletedAt == null);
+        if (tenantId is { } tid)
+            query = query.Where(x => x.TenantId == tid);
+
+        return await CountByFamilyAsync(query, filter, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<string, int>> CountByFamilyFilteredAsync(
+        TenantScope scope,
+        ProcedureInstanceListFilter filter,
+        CancellationToken ct)
+    {
+        var query = db.ProcedureInstances.AsNoTracking()
+            .Where(x => x.DeletedAt == null)
+            .WhereTenantInScope(scope, x => x.TenantId);
+
+        return await CountByFamilyAsync(query, filter, ct);
+    }
+
+    private async Task<IReadOnlyDictionary<string, int>> CountByFamilyAsync(
+        IQueryable<ProcedureInstance> query,
+        ProcedureInstanceListFilter filter,
+        CancellationToken ct)
+    {
+        query = ApplyListFilters(query, filter);
+
+        // La familia vive en el tipo (ADR-0050). Un trámite sin tipo no entra a ninguna pestaña (igual que
+        // AllowedFamilies en ApplyListFilters), por eso el Where evita una clave vacía.
+        var conteos = await query
+            .Where(x => x.ProcedureType != null)
+            .GroupBy(x => x.ProcedureType!.Family.ToUpper())
+            .Select(g => new { Familia = g.Key, Total = g.Count() })
+            .ToListAsync(ct);
+
+        var resultado = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in conteos)
+        {
+            var clave = (c.Familia ?? string.Empty).Trim().ToUpperInvariant();
+            resultado[clave] = resultado.GetValueOrDefault(clave) + c.Total;
+        }
+
+        return resultado;
+    }
+
     // HU #12361 — hijos alcanzados por las estadísticas de la red (DISTINCT tenant_id bajo el filtro).
     public async Task<IReadOnlyList<Guid>> ListTenantIdsWithMatchesAsync(
         TenantScope scope,

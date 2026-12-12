@@ -30,6 +30,8 @@ export interface ActionsMenuItem {
    * (p. ej. "Procesar" pendiente tras asignar placa).
    */
   attention?: boolean;
+  /** `data-testid` del ítem (pruebas unitarias y E2E). */
+  testId?: string;
 }
 
 export interface ActionsMenuProps {
@@ -46,6 +48,11 @@ export interface ActionsMenuProps {
   attention?: boolean;
   /** Tooltip / título extra cuando `attention` es true. */
   attentionHint?: string;
+  /**
+   * `relleno`: el disparador va relleno de azul de acción (el único botón relleno de una barra de herramientas,
+   * p. ej. «Acciones» del listado de trámites). Por defecto, la píldora con borde de las filas de tabla.
+   */
+  variante?: "default" | "relleno";
 }
 
 type MenuCoords = { top: number; left: number; minWidth: number; maxHeight: number };
@@ -81,6 +88,7 @@ export function ActionsMenu({
   className = "",
   attention = false,
   attentionHint,
+  variante = "default",
 }: ActionsMenuProps) {
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<MenuCoords | null>(null);
@@ -216,6 +224,7 @@ export function ActionsMenu({
               }}
               type="button"
               role="menuitem"
+              data-testid={item.testId}
               disabled={item.disabled}
               aria-disabled={item.disabled || undefined}
               aria-label={item.ariaLabel}
@@ -275,10 +284,14 @@ export function ActionsMenu({
         // opciones" —algo accesorio— cuando aquí vive la acción principal de la fila: aprobar,
         // rechazar, asignar placa. El chevron dice lo que de verdad pasa: se despliega una lista.
         // UI Kit 2026 (`.acciones-btn`): píldora de 32 px con borde de línea, texto de acción y chevron de 16 px.
-        className={`relative flex min-h-8 w-full items-center justify-between gap-1 rounded-full border py-0 pl-4 pr-2 text-sm font-semibold transition hover:bg-[var(--kit-hover)] ${
-          attention
-            ? "border-[var(--badge-warning-border)] bg-[var(--badge-warning-bg)] text-[var(--badge-warning-fg)] hover:brightness-95 dark:bg-[var(--badge-warning-bg)] dark:text-[var(--badge-warning-fg)] dark:hover:brightness-110"
-            : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-action)]"
+        className={`relative flex min-h-8 w-full items-center justify-between gap-1 rounded-full border py-0 pl-4 pr-2 text-sm font-semibold transition ${
+          variante === "relleno"
+            ? "h-9 border-transparent bg-[color:var(--kit-azul-relleno)] text-white hover:brightness-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kit-azul-relleno)] focus-visible:ring-offset-2 max-lg:min-h-11! max-lg:min-w-11!"
+            : `hover:bg-[var(--kit-hover)] ${
+                attention
+                  ? "border-[var(--badge-warning-border)] bg-[var(--badge-warning-bg)] text-[var(--badge-warning-fg)] hover:brightness-95 dark:bg-[var(--badge-warning-bg)] dark:text-[var(--badge-warning-fg)] dark:hover:brightness-110"
+                  : "border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] text-[color:var(--di-action)]"
+              }`
         }`}
       >
         {triggerLabel}

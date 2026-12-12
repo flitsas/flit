@@ -18,6 +18,8 @@ test.describe('AC10 Regresión', () => {
   test('AC10 la carga masiva por Excel del listado sigue abriendo, ofrece su plantilla y su selector de archivo', async ({ paginaComo }, info) => {
     const page = await paginaComo('gestorA');
     await page.goto('/tramites', { waitUntil: 'networkidle' });
+    // La carga masiva vive en el menú «Acciones ▾» de la barra del listado.
+    await page.getByRole('button', { name: 'Acciones masivas de trámites' }).click();
     await page.getByTestId('tramites-carga-masiva').click();
     const modal = page.getByRole('dialog');
     await expect(modal.getByRole('button', { name: /Descargar plantilla/ })).toBeVisible();

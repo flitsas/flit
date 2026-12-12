@@ -68,6 +68,8 @@ public static class DependencyInjection
         services.AddScoped<BusquedaRapidaResolver>();
         services.AddScoped<ListProcedureInstancesFilteredHandler>();
         services.AddScoped<CountProcedureInstancesByStatusHandler>();
+        services.AddScoped<CountProcedureInstancesByFamilyHandler>();
+        services.AddScoped<NetworkCountProcedureInstancesByFamilyHandler>();
         // HU #12358 (Feature #12257) - lectura consolidada de la red por TenantScope (rutas /network/**).
         services.AddScoped<NetworkListProcedureInstancesHandler>();
         services.AddScoped<NetworkCountProcedureInstancesByStatusHandler>();

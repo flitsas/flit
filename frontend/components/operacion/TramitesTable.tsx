@@ -118,7 +118,8 @@ import { useEsMovil } from '@/hooks/useEsMovil';
 import { useDocumentosRed } from '@/hooks/useDocumentosRed';
 import { NetworkScopeSelector } from './NetworkScopeSelector';
 import { useNavigableModules } from '@/hooks/useNavigableModules';
-import { controlCls } from './tramites-control-styles';
+import { controlClaroCls } from './tramites-control-styles';
+import type { TotalesFamilia } from './FamiliaTabs';
 import { StatusBadge } from '@/components/atom/StatusBadge';
 import {
   TABLA_HEADER_BG,
@@ -173,6 +174,7 @@ import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 /** Íconos del kit que se pasan como componente; fuera del render para que sean estables. */
 const ICONO_ARCHIVO = iconoComo("archivo");
+const ICONO_ARCHIVO_SUBIR = iconoComo("archivo-subir");
 const ICONO_AVANCE = iconoComo("avance");
 const ICONO_ABAJO = iconoComo("abajo");
 const ICONO_ARRIBA = iconoComo("arriba");
@@ -385,6 +387,8 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const [items, setItems] = useState<InstanceSummary[]>([]);
   /** Conteo por estado del UNIVERSO filtrado — lo sirve el backend, no se deriva de `items`. */
   const [estadoCounts, setEstadoCounts] = useState<Record<string, number>>({});
+  // Totales de las pestañas de familia. `null` = sin dato (cargando, fallo o backend sin la ruta): pestañas sin números.
+  const [familiaTotales, setFamiliaTotales] = useState<TotalesFamilia | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** Bloqueo de creación por modalidad (config compañía → Trámites). */
@@ -942,6 +946,55 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     [networkActive, childTenantId],
   );
 
+  // Totales por familia (pestañas). Va SIN el filtro de familia —cada pestaña cuenta la suya— y nunca falla: un 404 o un
+  // error devuelven `null` y las pestañas se pintan sin números, sin mensaje en pantalla.
+  const contarFamilias = useCallback(
+    async (query: ListInstancesParams): Promise<TotalesFamilia | null> => {
+      try {
+        const { modalidad: _modalidad, ...sinFamilia } = query;
+        return (
+          (await (networkActive
+            ? tramitesClient.searchNetworkFamiliaCounts({ ...sinFamilia, childTenantId })
+            : tramitesClient.searchFamiliaCounts(sinFamilia))) ?? null
+        );
+      } catch {
+        return null;
+      }
+    },
+    [networkActive, childTenantId],
+  );
+
+  // «Acciones ▾»: las masivas que crean o modifican, con los mismos permisos y `data-testid` que tenían como botones sueltos.
+  const accionesItems: ActionsMenuItem[] = [
+    // HU #14910 — «Cambio masivo a entregado»: solo con el permiso del slug masivo.
+    ...(puedeCambioMasivo
+      ? [
+          {
+            key: 'cambio-masivo-entregado',
+            label: 'Cambio masivo a entregado',
+            ariaLabel: 'Cambio masivo de trámites asignados a entregado',
+            icon: ICONO_ARCHIVO_SUBIR,
+            onSelect: () => router.push(ENVIO_OT_MASIVO_RUTA),
+            testId: 'tramites-cambio-masivo-entregado',
+          },
+        ]
+      : []),
+    ...(onBulkUpload && puedeCrearAlguna
+      ? [
+          {
+            key: 'carga-masiva',
+            label: 'Carga masiva',
+            ariaLabel: 'Cargar trámites de forma masiva desde un archivo Excel',
+            icon: ICONO_ARCHIVO_SUBIR,
+            onSelect: () => onBulkUpload(),
+            disabled: blockNew.matricula && blockNew.traspaso,
+            disabledReason: 'La compañía tiene bloqueada la creación de trámites.',
+            testId: 'tramites-carga-masiva',
+          },
+        ]
+      : []),
+  ];
+
   // Cada carga se numera y solo la más reciente pinta: si los filtros cambian mientras una consulta sigue en
   // vuelo (p. ej. el estado sembrado desde la URL, HU #14481), la respuesta vieja no puede pisar a la nueva.
   const cargaVigenteRef = useRef(0);
@@ -961,11 +1014,16 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
       // Las dos llamadas van en paralelo: la tabla y la tira de KPIs son independientes y
       // encadenarlas solo sumaría latencia. Los conteos no pueden salir de `data` — esa es la
       // PÁGINA, y la tira habla del universo entero.
-      const [page1, counts] = await Promise.all([buscarPagina(query), contarEstados(query)]);
+      const [page1, counts, familias] = await Promise.all([
+        buscarPagina(query),
+        contarEstados(query),
+        contarFamilias(query),
+      ]);
       if (carga !== cargaVigenteRef.current) return;
       setItems(page1.items);
       setTotal(page1.total);
       setEstadoCounts(counts);
+      setFamiliaTotales(familias);
       setHayCambios(false);
       // HU #12726 (C.4) — si el detalle está abierto, sincronizar la fila con el listado recién pedido.
       setDetalleTramite((prev) => {
@@ -985,15 +1043,19 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     } finally {
       if (carga === cargaVigenteRef.current) setLoading(false);
     }
-  }, [alcanceListo, buildListQuery, buscarPagina, contarEstados, page, pageSize]);
+  }, [alcanceListo, buildListQuery, buscarPagina, contarEstados, contarFamilias, page, pageSize]);
 
   // Epic #12686 (HU #12808) — la tira se mantiene al día sola; la tabla, no. Si la tarjeta elegida
   // cambió de cifra, se avisa en vez de mover las filas bajo el cursor.
   useSondeoDeConteos({
     activo: alcanceListo,
-    pedir: () => contarEstados(buildListQuery()),
-    alRecibir: (conteos) => {
+    pedir: () => {
+      const query = buildListQuery();
+      return Promise.all([contarEstados(query), contarFamilias(query)]);
+    },
+    alRecibir: ([conteos, familias]) => {
       setEstadoCounts(conteos);
+      setFamiliaTotales(familias);
       if (estado && (conteos[estado] ?? 0) !== total) setHayCambios(true);
     },
   });
@@ -1552,11 +1614,27 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
           modalidad={modalidad}
           familias={familyAccess.readable}
           onModalidadChange={handleModalidadChange}
+          totales={familiaTotales}
           onRefresh={handleRefresh}
           loading={loading}
           hasActiveFilters={hasActiveFilters}
           soloPrioritarios={soloPrioritarios}
           onPrioritariosChange={handlePrioritariosChange}
+          accionesItems={accionesItems}
+          exportAction={
+            <button
+              type="button"
+              onClick={() => void handleExportExcel()}
+              disabled={exporting || loading}
+              aria-label="Exportar el listado de trámites a Excel"
+              title={COPY.A13}
+              className={controlClaroCls(false)}
+              data-testid="tramites-export-xlsx"
+            >
+              <Icono nombre="nube-bajar" className={`h-3.5 w-3.5 ${exporting ? 'animate-pulse' : ''}`} />
+              {exporting ? 'Exportando…' : COPY.A13}
+            </button>
+          }
           actions={
             <>
               {/* HU #12363 — solo existe para una cabeza de grupo (AC1). Va delante de la búsqueda:
@@ -1575,6 +1653,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                 />
               ) : null}
             <TramitesFiltrosBar
+              claro
               rangoSobre={rangoSobre}
               onRangoSobreChange={setRangoSobre}
               periodo={periodo}
@@ -1631,57 +1710,8 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
                   onReset={resetColumns}
                   label="Columnas"
                   disabled={savingColumns}
-                  buttonClassName={controlCls(columnasPersonalizadas)}
+                  buttonClassName={controlClaroCls(columnasPersonalizadas)}
                 />
-              }
-              exportAction={
-                <button
-                  type="button"
-                  onClick={() => void handleExportExcel()}
-                  disabled={exporting || loading}
-                  aria-label="Exportar el listado de trámites a Excel"
-                  title={COPY.A13}
-                  className={controlCls(false)}
-                  data-testid="tramites-export-xlsx"
-                >
-                  <Icono nombre="nube-bajar" className={`h-3.5 w-3.5 ${exporting ? 'animate-pulse' : ''}`} />
-                  {exporting ? 'Exportando…' : COPY.A13}
-                </button>
-              }
-              bulkUploadAction={
-                <>
-                  {/* HU #14910 — «Cambio masivo a entregado»: solo con el permiso del slug masivo. */}
-                  {puedeCambioMasivo ? (
-                    <button
-                      type="button"
-                      onClick={() => router.push(ENVIO_OT_MASIVO_RUTA)}
-                      aria-label="Cambio masivo de trámites asignados a entregado"
-                      className={controlCls(false)}
-                      data-testid="tramites-cambio-masivo-entregado"
-                    >
-                      <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
-                      Cambio masivo a entregado
-                    </button>
-                  ) : null}
-                {onBulkUpload && puedeCrearAlguna ? (
-                  <button
-                    type="button"
-                    onClick={() => onBulkUpload()}
-                    disabled={blockNew.matricula && blockNew.traspaso}
-                    aria-label="Cargar trámites de forma masiva desde un archivo Excel"
-                    title={
-                      blockNew.matricula && blockNew.traspaso
-                        ? 'La compañía tiene bloqueada la creación de trámites.'
-                        : 'Carga masiva desde Excel'
-                    }
-                    className={controlCls(false)}
-                    data-testid="tramites-carga-masiva"
-                  >
-                    <Icono nombre="archivo-subir" className="h-3.5 w-3.5" />
-                    Carga masiva
-                  </button>
-                ) : null}
-                </>
               }
               // HU #12578 (Feature #12565, AC2) — el botón "Revocatorias" que abría la vista dedicada
               // se retira del toolbar: el filtro "Revocado" del EstadoFunnel ya cubre ese caso de uso
@@ -1765,6 +1795,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
           condiciones={appliedCondiciones}
           fields={queryFields}
           onQuitarCondicion={handleQuitarCondicion}
+          onLimpiarTodo={clearFilters}
         />
 
         {/* HU #13380 — UNA barra para la selección única: «Descargar ZIP» con el permiso de descarga
