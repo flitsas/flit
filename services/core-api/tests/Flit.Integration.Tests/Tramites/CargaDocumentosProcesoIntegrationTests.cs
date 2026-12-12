@@ -329,6 +329,8 @@ public sealed class CargaDocumentosProcesoIntegrationTests(PostgresDatabaseFixtu
         public byte[] GenerarDekEnvuelta() => [1];
         public Task<StoredFile> GuardarAsync(byte[] dek, Guid loteId, Guid archivoId, Stream s, CancellationToken ct = default) => throw new NotSupportedException();
 
+        public void Descartar(IEnumerable<string> storagePaths) { }
+
         public async Task<bool> LeerAsync(byte[]? dek, Guid loteId, Guid archivoId, string storagePath, Stream destino, CancellationToken ct = default)
         {
             lock (Leidos)

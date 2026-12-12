@@ -67,6 +67,8 @@ internal sealed class TemporalesLectura : ICargaDocumentosTemporales
     public Task<StoredFile> GuardarAsync(byte[] dekEnvuelta, Guid loteId, Guid archivoId, Stream contenidoEnClaro, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
+    public void Descartar(IEnumerable<string> storagePaths) { }
+
     public async Task<bool> LeerAsync(byte[]? dekEnvuelta, Guid loteId, Guid archivoId, string storagePath, Stream destinoEnClaro, CancellationToken ct = default)
     {
         Lecturas.Add((loteId, archivoId, dekEnvuelta));

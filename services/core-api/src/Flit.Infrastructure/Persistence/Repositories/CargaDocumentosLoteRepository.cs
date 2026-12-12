@@ -2,6 +2,8 @@ using Flit.Infrastructure.CargaDocumentos;
 using Flit.Tramites.Domain.Entities.CargaDocumentos;
 using Flit.Tramites.Domain.Repositories;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
 namespace Flit.Infrastructure.Persistence.Repositories;
@@ -12,8 +14,10 @@ namespace Flit.Infrastructure.Persistence.Repositories;
 /// solo parametrizado (interpolación de EF). La unicidad (un lote activo por principal, idempotencia) la impone la base y aquí
 /// solo se traduce el 23505.
 /// </summary>
-internal sealed class CargaDocumentosLoteRepository(FlitDbContext db) : ICargaDocumentosLoteRepository, ICargaDocumentosProcesoRepository
+internal sealed partial class CargaDocumentosLoteRepository(FlitDbContext db, ILogger<CargaDocumentosLoteRepository>? logger = null) : ICargaDocumentosLoteRepository, ICargaDocumentosProcesoRepository
 {
+    private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
     internal const string IndiceLoteActivo = "uq_cd_batches_active_per_principal";
     private const string UniqueViolation = "23505";
 
@@ -224,6 +228,184 @@ internal sealed class CargaDocumentosLoteRepository(FlitDbContext db) : ICargaDo
         });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
+
+    // ── HU #14999 · expiración y purga de temporales ─────────────────────────────────────────────────────────────────
+
+    private static readonly string[] EstadosNoTerminales =
+    [
+        CargaDocumentosLoteEstado.Subiendo, CargaDocumentosLoteEstado.EnCola,
+        CargaDocumentosLoteEstado.Analizando, CargaDocumentosLoteEstado.ListoRevision,
+    ];
+
+    private static readonly string[] EstadosTerminales =
+    [
+        CargaDocumentosLoteEstado.Completado, CargaDocumentosLoteEstado.CompletadoParcial, CargaDocumentosLoteEstado.Fallido,
+        CargaDocumentosLoteEstado.Cancelado, CargaDocumentosLoteEstado.Expirado,
+    ];
+
+    public async Task<IReadOnlyList<LotePurgableCarga>> ObtenerPurgablesAsync(
+        PoliticaPurgaCarga politica, int max, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(politica);
+        ArgumentOutOfRangeException.ThrowIfLessThan(max, 1);
+        var ahora = politica.Ahora.ToUniversalTime();
+        var limInactividad = politica.LimiteInactividad.ToUniversalTime();
+        var limRetencion = politica.LimiteRetencion.ToUniversalTime();
+        var noTerminales = EstadosNoTerminales;
+        var terminales = EstadosTerminales;
+
+        // Entre compañías por diseño (el worker no tiene JWT); cada lote se purga luego con SU tenant_id explícito.
+        return await db.CargaDocumentosBatches.AsNoTracking()
+            .Where(b => b.PurgedAt == null
+                && b.Status != CargaDocumentosLoteEstado.Confirmando
+                && ((b.ExpiresAt != null && b.ExpiresAt <= ahora)
+                    || (noTerminales.Contains(b.Status) && b.LastActivityAt <= limInactividad)
+                    || (terminales.Contains(b.Status) && b.ExpiresAt == null
+                        && (b.FinishedAt ?? b.UpdatedAt ?? b.LastActivityAt) <= limRetencion)))
+            .OrderBy(b => b.CreatedAt)
+            .Take(max)
+            .Select(b => new LotePurgableCarga(b.Id, b.TenantId))
+            .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<PurgaLoteCargaResultado> PurgarAsync(
+        Guid loteId, Guid tenantId, PoliticaPurgaCarga politica, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(politica);
+        var ahora = politica.Ahora.ToUniversalTime();
+        var limInactividad = politica.LimiteInactividad.ToUniversalTime();
+        var limRetencion = politica.LimiteRetencion.ToUniversalTime();
+        var noTerminales = EstadosNoTerminales;
+        var terminales = EstadosTerminales;
+        var confirmando = CargaDocumentosLoteEstado.Confirmando;
+
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using (tx.ConfigureAwait(false))
+            {
+                // Lock + reevaluación de la vigencia: si volvió a tener actividad o ya se purgó, no se toca.
+                var lote = await db.CargaDocumentosBatches
+                    .FromSqlInterpolated($"""
+                        SELECT * FROM tramites.carga_documentos_batches
+                         WHERE id = {loteId} AND tenant_id = {tenantId} AND purged_at IS NULL AND status <> {confirmando}
+                           AND ((expires_at IS NOT NULL AND expires_at <= {ahora})
+                             OR (status = ANY ({noTerminales}) AND last_activity_at <= {limInactividad})
+                             OR (status = ANY ({terminales}) AND expires_at IS NULL
+                                 AND COALESCE(finished_at, updated_at, last_activity_at) <= {limRetencion}))
+                           FOR UPDATE
+                        """)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                if (lote is null)
+                    return PurgaLoteCargaResultado.NoPurgado;
+
+                var motivo = lote.ExpiresAt is { } vence && vence <= ahora || EstadosTerminales.Contains(lote.Status)
+                    ? MotivoPurgaCarga.Retencion
+                    : MotivoPurgaCarga.Inactividad;
+                var resultado = await PurgarCoreAsync(
+                    lote, CargaDocumentosLoteEstado.Expirado, CargaDocumentosAuditEvento.LotePurgado, motivo, null, ahora, ct)
+                    .ConfigureAwait(false);
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                db.ChangeTracker.Clear();
+                LogPurgado(_logger, loteId, motivo);
+                return resultado;
+            }
+        }).ConfigureAwait(false);
+    }
+
+    public async Task<CancelarLoteCargaResultado> CancelarAsync(
+        Guid loteId, Guid tenantId, Guid principalKey, Guid? actorUserId, DateTimeOffset ahora, CancellationToken ct = default)
+    {
+        var instante = ahora.ToUniversalTime();
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await using (tx.ConfigureAwait(false))
+            {
+                var lote = await db.CargaDocumentosBatches
+                    .FromSqlInterpolated($"""
+                        SELECT * FROM tramites.carga_documentos_batches
+                         WHERE id = {loteId} AND tenant_id = {tenantId} AND principal_key = {principalKey}
+                           FOR UPDATE
+                        """)
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                if (lote is null)
+                    return new CancelarLoteCargaResultado(CancelarLoteCargaEstado.NoEncontrado);
+                if (lote.Status == CargaDocumentosLoteEstado.Cancelado)
+                    return new CancelarLoteCargaResultado(CancelarLoteCargaEstado.YaCancelado);
+                if (!EstadosNoTerminales.Contains(lote.Status))
+                    return new CancelarLoteCargaResultado(CancelarLoteCargaEstado.NoCancelable);
+
+                var purga = await PurgarCoreAsync(
+                    lote, CargaDocumentosLoteEstado.Cancelado, CargaDocumentosAuditEvento.LoteCancelado, MotivoPurgaCarga.Cancelacion,
+                    actorUserId, instante, ct).ConfigureAwait(false);
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                db.ChangeTracker.Clear();
+                LogPurgado(_logger, loteId, MotivoPurgaCarga.Cancelacion);
+                return new CancelarLoteCargaResultado(CancelarLoteCargaEstado.Cancelado, purga);
+            }
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Borrado criptográfico dentro de la transacción y bajo el lock del lote (el llamador ya lo tiene): destruye la DEK, anula
+    /// ubicación y OCR de los archivos (se conservan nombre, tipo, trámite y resultado), cierra el lote y deja la auditoría.
+    /// Los archivos que nunca se confirmaron pasan a «descartado» para que el resultado no los muestre como pendientes.
+    /// </summary>
+    private async Task<PurgaLoteCargaResultado> PurgarCoreAsync(
+        CargaDocumentosBatch lote, string estadoSiNoTerminal, string evento, string motivo, Guid? actorUserId,
+        DateTimeOffset ahora, CancellationToken ct)
+    {
+        var rutas = await db.CargaDocumentosFiles.AsNoTracking()
+            .Where(f => f.BatchId == lote.Id && f.TenantId == lote.TenantId && f.StoragePath != null)
+            .Select(f => f.StoragePath!)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var pendiente = CargaDocumentosConfirmEstado.Pendiente;
+        var descartado = CargaDocumentosConfirmEstado.Descartado;
+        var archivos = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE tramites.carga_documentos_files
+               SET storage_path = NULL, ocr_data = NULL, ocr_message = NULL,
+                   confirm_status = CASE WHEN confirm_status = {pendiente} THEN {descartado} ELSE confirm_status END,
+                   updated_at = {ahora}
+             WHERE batch_id = {lote.Id} AND tenant_id = {lote.TenantId}
+            """, ct).ConfigureAwait(false);
+
+        var terminales = EstadosTerminales;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE tramites.carga_documentos_batches
+               SET dek_wrapped = NULL, purged_at = {ahora},
+                   status = CASE WHEN status = ANY ({terminales}) THEN status ELSE {estadoSiNoTerminal} END,
+                   finished_at = COALESCE(finished_at, {ahora}), expires_at = COALESCE(expires_at, {ahora}),
+                   updated_at = {ahora}
+             WHERE id = {lote.Id} AND tenant_id = {lote.TenantId}
+            """, ct).ConfigureAwait(false);
+
+        db.CargaDocumentosAudits.Add(new CargaDocumentosAudit
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = lote.TenantId,
+            BatchId = lote.Id,
+            Event = evento,
+            ActorUserId = actorUserId,
+            // Solo constantes y contadores: ni nombres de archivo ni contenido.
+            Detail = $"{{\"motivo\":\"{motivo}\",\"archivos\":{archivos},\"objetos\":{rutas.Count}}}",
+            CreatedAt = ahora,
+        });
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        var final = EstadosTerminales.Contains(lote.Status) ? lote.Status : estadoSiNoTerminal;
+        return new PurgaLoteCargaResultado(true, final, rutas);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Lote de carga {LoteId} purgado (borrado criptográfico, motivo {Motivo}).")]
+    private static partial void LogPurgado(ILogger logger, Guid loteId, string motivo);
 
     // ── Worker de análisis (HU #15001, ICargaDocumentosProcesoRepository) ───────────────────────────────────────────
 

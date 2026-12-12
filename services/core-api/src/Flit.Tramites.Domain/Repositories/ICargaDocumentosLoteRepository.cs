@@ -69,6 +69,49 @@ public enum AgregarArchivosEstado
 public sealed record AgregarArchivosResultado(AgregarArchivosEstado Estado, int TotalArchivos = 0);
 
 /// <summary>
+/// Épica #14676 (HU #14999, ADR-0100 §11) — plazos de la purga ya calculados por quien llama a partir de
+/// <see cref="CargaDocumentosSettings"/>: <see cref="LimiteInactividad"/> = ahora − <c>inactivity_expiry_days</c> y
+/// <see cref="LimiteRetencion"/> = ahora − <c>retention_hours</c>. Se vuelven a evaluar dentro de la transacción de cada lote.
+/// </summary>
+public sealed record PoliticaPurgaCarga(DateTimeOffset Ahora, DateTimeOffset LimiteInactividad, DateTimeOffset LimiteRetencion);
+
+/// <summary>Lote vencido que la purga debe procesar (siempre con su compañía: el worker no tiene JWT).</summary>
+public sealed record LotePurgableCarga(Guid LoteId, Guid TenantId);
+
+/// <summary>Por qué se purga un lote; queda en el detalle de <c>lote_purgado</c> / <c>lote_cancelado</c> (sin datos personales).</summary>
+public static class MotivoPurgaCarga
+{
+    public const string Cancelacion = "cancelacion";
+    public const string Inactividad = "inactividad";
+    public const string Retencion = "retencion";
+}
+
+/// <param name="Purgado"><c>false</c> si ya no era purgable (otro ciclo o la persona lo purgó antes): idempotente, no toca nada.</param>
+/// <param name="EstadoFinal">Estado del lote tras la purga.</param>
+/// <param name="RutasAlmacen">Ubicaciones temporales que tenían los archivos, para el borrado best-effort del almacenamiento.</param>
+public sealed record PurgaLoteCargaResultado(bool Purgado, string? EstadoFinal, IReadOnlyList<string> RutasAlmacen)
+{
+    public static PurgaLoteCargaResultado NoPurgado { get; } = new(false, null, []);
+}
+
+public enum CancelarLoteCargaEstado
+{
+    /// <summary>Cancelado ahora (temporales borrados, lote «cancelado»).</summary>
+    Cancelado,
+
+    /// <summary>Ya estaba cancelado: repetir no falla ni borra nada más.</summary>
+    YaCancelado,
+
+    /// <summary>No existe, o es de otra persona o compañía (indistinguibles).</summary>
+    NoEncontrado,
+
+    /// <summary>El lote ya está confirmándose o terminó: no se cancela.</summary>
+    NoCancelable,
+}
+
+public sealed record CancelarLoteCargaResultado(CancelarLoteCargaEstado Estado, PurgaLoteCargaResultado? Purga = null);
+
+/// <summary>
 /// Épica #14676 (HU #14997, ADR-0100) — persistencia del lote de carga masiva de documentos: creación (con su conjunto de
 /// trámites, idempotencia y «un lote activo por principal») y recepción de archivos. Todas las consultas del dueño filtran
 /// por <c>tenant_id</c> Y por <c>principal_key</c>: un lote ajeno es indistinguible de uno inexistente. El análisis, la
@@ -115,4 +158,28 @@ public interface ICargaDocumentosLoteRepository
     /// <summary>Auditoría append-only; <paramref name="detalleJson"/> sin datos personales.</summary>
     Task RegistrarAuditoriaAsync(
         Guid tenantId, Guid loteId, string evento, Guid? actorUserId, string? detalleJson, CancellationToken ct = default);
+
+    /// <summary>
+    /// HU #14999 — lotes vencidos aún sin purgar, de cualquier compañía (el worker no tiene JWT). Vence: (a) <c>expires_at</c> ≤ ahora;
+    /// (b) un lote no terminal (<c>subiendo</c>, <c>en_cola</c>, <c>analizando</c>, <c>listo_revision</c>) sin actividad desde
+    /// <see cref="PoliticaPurgaCarga.LimiteInactividad"/>; (c) un lote terminal sin <c>expires_at</c> cuyo fin pasó el
+    /// <see cref="PoliticaPurgaCarga.LimiteRetencion"/>. Nunca devuelve un lote <c>confirmando</c>: su clave sigue en uso.
+    /// </summary>
+    Task<IReadOnlyList<LotePurgableCarga>> ObtenerPurgablesAsync(PoliticaPurgaCarga politica, int max, CancellationToken ct = default);
+
+    /// <summary>
+    /// HU #14999 — purga UN lote en una transacción con lock: borrado criptográfico (<c>dek_wrapped</c> a <c>NULL</c>, porque el
+    /// borrado del almacenamiento es no-op), <c>storage_path</c>, <c>ocr_data</c> y <c>ocr_message</c> a <c>NULL</c>, <c>purged_at</c>,
+    /// estado «expirado» si no era terminal, y <c>lote_purgado</c> en la auditoría. Reevalúa la vigencia bajo el lock: si el lote ya se
+    /// purgó, se confirmó/está confirmándose o volvió a tener actividad, devuelve <see cref="PurgaLoteCargaResultado.NoPurgado"/>.
+    /// Se conservan nombre, tipo, trámite y resultado de cada archivo.
+    /// </summary>
+    Task<PurgaLoteCargaResultado> PurgarAsync(Guid loteId, Guid tenantId, PoliticaPurgaCarga politica, CancellationToken ct = default);
+
+    /// <summary>
+    /// HU #14999 — cancela un lote propio no confirmado y lo purga en la MISMA transacción (estado «cancelado», <c>lote_cancelado</c>).
+    /// Un lote ajeno es indistinguible de uno inexistente. Cancelar dos veces no falla.
+    /// </summary>
+    Task<CancelarLoteCargaResultado> CancelarAsync(
+        Guid loteId, Guid tenantId, Guid principalKey, Guid? actorUserId, DateTimeOffset ahora, CancellationToken ct = default);
 }

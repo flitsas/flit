@@ -139,6 +139,12 @@ public sealed class CargaDocumentosLotesEndpointTests : IClassFixture<CargaDocum
             builder.UseSetting("Security:ModulePermissionEnforcement:Enabled", "true");
             builder.ConfigureTestServices(services =>
             {
+                // Sin los procesos en segundo plano de la carga (purga a los 30 s, worker de análisis): consultarían el doble de
+                // Repo y romperían las aserciones «sin llamadas» cuando la prueba tarda más que su retraso inicial.
+                var procesos = services.Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                    && d.ImplementationType?.Name is "CargaDocumentosPurgaProcessor" or "CargaDocumentosProcessor").ToList();
+                foreach (var d in procesos)
+                    services.Remove(d);
                 services.AddScoped(_ => Repo);
                 services.AddScoped(_ =>
                 {

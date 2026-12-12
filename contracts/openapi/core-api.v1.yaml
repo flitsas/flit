@@ -6689,6 +6689,60 @@ paths:
         "403":
           description: Sin el permiso tramites.create (el Super Admin pasa por bypass).
 
+  /api/v1/tramites/carga-documentos/plantilla:
+    post:
+      operationId: postCargaDocumentosPlantilla
+      tags: [Tramites, CargaDocumentos]
+      summary: Plantilla zip con una carpeta ID_placa/ y su faltantes.txt por trámite (solo lectura, hasta 100)
+      description: >
+        Épica #14676 / ADR-0100 (HU #14998). Devuelve `plantilla-carga.zip` con una carpeta `ID_placa/` por trámite elegible
+        (vacía, lista para soltar los archivos) y su `faltantes.txt` legible (UTF-8) con una línea por documento cargable:
+        «nombre sugerido - etiqueta (obligatorio|opcional)». El nombre sugerido incluye el rol del actor en Cámara de Comercio y
+        escritura (p. ej. `camara_comercio_vendedor.pdf`). Un documento que se debe resolver antes en el trámite (p. ej. la
+        prenda sin decisión vigente) NO se lista como archivo: `faltantes.txt` explica que se completa primero en el trámite.
+        Los faltantes son LOS MISMOS de `/faltantes` (misma consulta, mismo principal, mismo alcance, mismos topes y errores):
+        el cuerpo es idéntico, hasta 100 trámites en total, y un trámite inexistente, de otra compañía, fuera de alcance, ajeno o
+        que ya no admite cambios no genera carpeta ni pista. Los nombres de carpeta solo usan letras, dígitos y guion (el ID
+        se normaliza a mayúsculas; sin placa, `ID_SINPLACA`). Es coherente con la recepción: al subir el zip lleno
+        (`POST /lotes/{id}/archivos`) cada archivo se asigna por el ID de su carpeta y `faltantes.txt` se ignora. Una sola
+        lectura para todo el lote (sin N+1).
+      x-required-permission: tramites.create
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: >
+            Solo Super Admin: compañía cuyos trámites consulta (obligatoria para él, 400 `compania_requerida`). Para el
+            resto lo impone el JWT.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CargaDocumentosSeleccion" }
+      responses:
+        "200":
+          description: El zip de la plantilla (`Content-Disposition: attachment; filename="plantilla-carga.zip"`).
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400":
+          description: "`seleccion_vacia`, `excede_tope_tramites` (más de 100 trámites) o `compania_requerida` (Super Admin sin `X-Tenant-Id`)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "401":
+          description: Sin token válido.
+        "403":
+          description: Sin el permiso tramites.create (el Super Admin pasa por bypass).
+        "422":
+          description: "`sin_tramites_elegibles`: ninguno de los trámites pedidos admite carga (mismo texto para ajeno, inexistente o no editable)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+
   # ── Trámites · Carga masiva de documentos entre trámites: recepción del lote (Épica #14676, Feature #14995, HU #14997, ADR-0100) ──
   /api/v1/tramites/carga-documentos/lotes:
     post:

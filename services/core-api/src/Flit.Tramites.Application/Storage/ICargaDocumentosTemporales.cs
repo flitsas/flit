@@ -24,4 +24,12 @@ public interface ICargaDocumentosTemporales
     /// </summary>
     Task<bool> LeerAsync(
         byte[]? dekEnvuelta, Guid loteId, Guid archivoId, string storagePath, Stream destinoEnClaro, CancellationToken ct = default);
+
+    /// <summary>
+    /// Borrado BEST-EFFORT de objetos ya subidos que quedaron sin fila en la base (un zip que abortó a mitad, una fila que no se pudo
+    /// registrar) o de los de un lote purgado. Hoy el file-manager no expone borrado, así que la garantía real es la clave: todos
+    /// los objetos del lote están cifrados con su DEK y destruirla (purga o cancelación) los deja ilegibles, también a los huérfanos.
+    /// Nunca lanza: un fallo aquí no debe tumbar la subida ni la purga.
+    /// </summary>
+    void Descartar(IEnumerable<string> storagePaths);
 }

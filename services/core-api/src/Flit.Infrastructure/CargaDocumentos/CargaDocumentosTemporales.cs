@@ -57,6 +57,23 @@ internal sealed class CargaDocumentosTemporales(
         return true;
     }
 
+    public void Descartar(IEnumerable<string> storagePaths)
+    {
+        ArgumentNullException.ThrowIfNull(storagePaths);
+        foreach (var ruta in storagePaths.Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.Ordinal))
+        {
+            try
+            {
+                almacen.Delete(ruta);
+            }
+#pragma warning disable CA1031 // Best-effort: la garantía es destruir la DEK, no este borrado.
+            catch (Exception)
+#pragma warning restore CA1031
+            {
+            }
+        }
+    }
+
     /// <summary>Entero positivo estable (1..int.MaxValue) derivado del id del archivo.</summary>
     internal static int ParteDe(Guid archivoId)
     {
