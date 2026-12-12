@@ -1,3 +1,4 @@
+using Flit.Admin.Domain.OtClientProcedures;
 using Flit.Api.Authorization;
 using Flit.Tramites.Application.UseCases.CargaDocumentos;
 using Microsoft.AspNetCore.Builder;
@@ -79,9 +80,10 @@ internal static class CargaDocumentosEndpoints
         HttpContext http,
         [FromBody] CargaDocumentosSeleccionBody? body,
         ConsultarFaltantesLoteHandler handler,
+        IOtClientProcedureRepository bandeja,
         CancellationToken ct)
     {
-        if (ConsolidadoLoteEndpoints.UsuarioDelToken(http.User) is not { } usuarioId)
+        if (ConsolidadoLoteEndpoints.UsuarioDelToken(http.User) is null)
             return Results.Unauthorized();
 
         // El tenant y el perfil salen del middleware, nunca del cuerpo.
@@ -92,8 +94,9 @@ internal static class CargaDocumentosEndpoints
                 "Elige la compañía cuyos trámites quieres consultar.");
         }
 
-        var principal = CargaDocumentosPrincipal.DeUsuario(
-            usuarioId, isSuperAdmin ? CargaDocumentosPerfil.SuperAdmin : CargaDocumentosPerfil.Gestor, tenantId);
+        // Mismo principal que el lote (Super Admin / OT con su alcance / Gestor): una sola construcción.
+        if (await CargaDocumentosLotesEndpoints.PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
+            return Results.Unauthorized();
 
         try
         {
@@ -123,9 +126,10 @@ internal static class CargaDocumentosEndpoints
         HttpContext http,
         [FromBody] CargaDocumentosSeleccionBody? body,
         GenerarPlantillaCargaHandler handler,
+        IOtClientProcedureRepository bandeja,
         CancellationToken ct)
     {
-        if (ConsolidadoLoteEndpoints.UsuarioDelToken(http.User) is not { } usuarioId)
+        if (ConsolidadoLoteEndpoints.UsuarioDelToken(http.User) is null)
             return Results.Unauthorized();
 
         var (tenantId, isSuperAdmin) = RequestTenantResolver.FromItems(http);
@@ -135,8 +139,9 @@ internal static class CargaDocumentosEndpoints
                 "Elige la compañía cuyos trámites quieres consultar.");
         }
 
-        var principal = CargaDocumentosPrincipal.DeUsuario(
-            usuarioId, isSuperAdmin ? CargaDocumentosPerfil.SuperAdmin : CargaDocumentosPerfil.Gestor, tenantId);
+        // Mismo principal que el lote (Super Admin / OT con su alcance / Gestor): una sola construcción.
+        if (await CargaDocumentosLotesEndpoints.PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
+            return Results.Unauthorized();
 
         PlantillaCargaDatos datos;
         try

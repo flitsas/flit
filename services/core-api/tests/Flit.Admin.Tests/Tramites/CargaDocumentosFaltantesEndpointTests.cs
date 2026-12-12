@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using Flit.Admin.Domain.OtClientProcedures;
 using Flit.Api.Identity;
 using Flit.Modules.Platform.Domain.Access;
 using Flit.Queries.Domain.Tenancy;
@@ -38,6 +39,7 @@ public sealed class CargaDocumentosFaltantesEndpointTests : IClassFixture<CargaD
 
     private static readonly Guid TenantA = Guid.Parse("c0000000-0000-4000-8000-000000014993");
     private static readonly Guid TenantB = Guid.Parse("c0000000-0000-4000-8000-0000000149b2");
+    private static readonly Guid TenantOt = Guid.Parse("c0000000-0000-4000-8000-0000000149c3");
     private static readonly Guid UsuarioId = Guid.Parse("14993000-0000-4000-8000-000000000001");
 
     private readonly Factory _factory;
@@ -194,6 +196,40 @@ public sealed class CargaDocumentosFaltantesEndpointTests : IClassFixture<CargaD
             Arg.Is<CargaDocumentosPrincipal>(p => p.Perfil == CargaDocumentosPerfil.SuperAdmin && p.TenantId == TenantB),
             Arg.Any<IReadOnlyCollection<Guid>>(),
             Arg.Any<CancellationToken>());
+    }
+
+    // ── OT: el principal se arma igual que en el lote (defecto de la suite E2E de #15019) ──────
+
+    [Fact]
+    public async Task Ot_ArmaElPrincipalConPerfilOt_ParaQueLaVisibilidadAplique_ElAlcanceDeClientes()
+    {
+        var ts = _factory.Sembrar(TenantOt, 1);
+
+        var response = await Cliente(Token(TenantOt, "OtSabanetaClonado", [Permiso])).PostAsync(Ruta, Cuerpo(ts[0].Id), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        (await Raiz(response)).GetProperty("items").GetArrayLength().Should().Be(1);
+        await _factory.Visibilidad.Received().ResolverVisiblesAsync(
+            Arg.Is<CargaDocumentosPrincipal>(p => p.Perfil == CargaDocumentosPerfil.Ot && p.TenantId == TenantOt && p.UsuarioId == UsuarioId),
+            Arg.Any<IReadOnlyCollection<Guid>>(),
+            Arg.Any<CancellationToken>());
+        await _factory.Visibilidad.DidNotReceive().ResolverVisiblesAsync(
+            Arg.Is<CargaDocumentosPrincipal>(p => p.Perfil == CargaDocumentosPerfil.Gestor), Arg.Any<IReadOnlyCollection<Guid>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Ot_UnTramiteFueraDeSuAlcance_SaleComoInexistente_SinPistas()
+    {
+        // La visibilidad del OT (cliente Z fuera del alcance) no lo devuelve: idéntico a un id que no existe.
+        var ajeno = _factory.Sembrar(TenantB, 1).Single();
+
+        var response = await Cliente(Token(TenantOt, "OtSabanetaClonado", [Permiso])).PostAsync(Ruta, Cuerpo(ajeno.Id, Guid.NewGuid()), Ct);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(Ct));
+        var raiz = await Raiz(response);
+        raiz.GetProperty("items").GetArrayLength().Should().Be(0);
+        raiz.GetProperty("noDisponibles").EnumerateArray()
+            .Should().HaveCount(2).And.OnlyContain(n => n.GetProperty("codigo").GetString() == "no_encontrado");
     }
 
     // ── Contrato OpenAPI ──────────────────────────────────────────────────────────────────
@@ -374,6 +410,10 @@ public sealed class CargaDocumentosFaltantesEndpointTests : IClassFixture<CargaD
             builder.UseSetting("Security:ModulePermissionEnforcement:Enabled", "true");
             builder.ConfigureTestServices(services =>
             {
+                var procesos = services.Where(d => d.ServiceType == typeof(Microsoft.Extensions.Hosting.IHostedService)
+                    && d.ImplementationType?.Name is "CargaDocumentosPurgaProcessor" or "CargaDocumentosProcessor").ToList();
+                foreach (var d in procesos)
+                    services.Remove(d);
                 services.AddScoped(_ => Visibilidad);
                 services.AddScoped(_ => Estados);
                 services.AddScoped(_ => Faltantes);
@@ -381,6 +421,15 @@ public sealed class CargaDocumentosFaltantesEndpointTests : IClassFixture<CargaD
                 services.AddScoped(_ => Matriz);
                 services.AddScoped(_ => Catalogo);
                 services.AddScoped<ITenantScopeResolver>(_ => new SingleScope());
+                // Solo TenantOt es organismo de tránsito (perfil OT); el resto se trata como Gestor, como en el lote.
+                services.RemoveAll<IOtClientProcedureRepository>();
+                services.AddScoped(_ =>
+                {
+                    var bandeja = Substitute.For<IOtClientProcedureRepository>();
+                    bandeja.ResolveTransitOfficeIdAsync(Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+                        .Returns(ci => Task.FromResult<Guid?>(ci.ArgAt<Guid>(0) == TenantOt ? Guid.NewGuid() : null));
+                    return bandeja;
+                });
                 // Hermético: las verificaciones opt-in de sesión (corte e inactividad) leen la base de identidad; sin
                 // registrarlas el token solo se valida por firma, que es lo que estas pruebas necesitan.
                 services.RemoveAll<ISessionCutoffReader>();
