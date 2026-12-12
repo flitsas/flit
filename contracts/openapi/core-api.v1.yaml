@@ -6724,7 +6724,7 @@ paths:
             schema: { $ref: "#/components/schemas/CargaDocumentosSeleccion" }
       responses:
         "200":
-          description: El zip de la plantilla (`Content-Disposition: attachment; filename="plantilla-carga.zip"`).
+          description: 'El zip de la plantilla (`Content-Disposition: attachment; filename="plantilla-carga.zip"`).'
           content:
             application/zip:
               schema: { type: string, format: binary }
