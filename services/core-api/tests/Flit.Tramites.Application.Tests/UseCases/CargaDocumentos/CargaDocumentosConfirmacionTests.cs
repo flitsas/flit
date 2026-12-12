@@ -568,6 +568,36 @@ public sealed class CargaDocumentosConfirmacionTests
     }
 
     [Fact]
+    public async Task Un_reintento_manual_con_intentos_en_cero_reconoce_el_adjunto_del_fallo_anterior_y_no_duplica()
+    {
+        var e = Armar();
+        var previoId = Guid.NewGuid();
+        e.Confirmacion.Vigentes.Add(new AdjuntoVigenteTramite(
+            previoId, "soat", "soat.pdf", 1000, "user", null, e.Lote.ConfirmedAt!.Value.AddSeconds(5), Dueno));
+        // Reintento manual (AC «Fallo parcial»): vuelve a pendiente con intentos 0 y conserva el motivo técnico del fallo.
+        var f = Archivo(e, intentos: 1);
+        f.ConfirmReasonCode = CargaDocumentosMotivos.ErrorAlmacenamiento;
+
+        (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Adjuntado);
+
+        e.Cierre(f).AdjuntoId.Should().Be(previoId);
+        e.Tramite.Attachments.Should().BeEmpty("no se vuelve a subir");
+        await e.Almacen.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default!, default!, Ct);
+    }
+
+    [Fact]
+    public async Task Un_reintento_manual_sin_adjunto_previo_adjunta_normalmente()
+    {
+        var e = Armar();
+        var f = Archivo(e, intentos: 1);
+        f.ConfirmReasonCode = CargaDocumentosMotivos.ErrorAlmacenamiento;
+
+        (await e.Adjuntar(f)).Should().Be(AdjuntoArchivoDesenlace.Adjuntado);
+
+        e.Tramite.Attachments.Should().ContainSingle(a => a.Tipo == "soat");
+    }
+
+    [Fact]
     public async Task Dos_archivos_iguales_en_la_primera_ejecucion_no_se_toman_por_reintento()
     {
         var e = Armar();

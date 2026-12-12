@@ -76,7 +76,9 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
 
         // 3) Lo vigente en este momento: un intento anterior de ESTE archivo, o lo que otra persona cargó mientras se revisaba.
         var vigentes = await repositorio.ObtenerAdjuntosVigentesAsync(tramite.Ref.Id, tramite.Ref.TenantId, ct).ConfigureAwait(false);
-        if (archivo.Attempts > 1 && PropioDeUnIntentoAnterior(vigentes, lote, archivo, tipo) is { } previo)
+        // «Ya hubo un intento»: más de una ejecución, o un reintento manual (el archivo vuelve a pendiente con el motivo técnico del fallo).
+        if ((archivo.Attempts > 1 || CargaDocumentosMotivos.EsReintentable(archivo.ConfirmReasonCode))
+            && PropioDeUnIntentoAnterior(vigentes, lote, archivo, tipo) is { } previo)
             return await CerrarAsync(lote, archivo, new ResultadoConfirmacionArchivo(CargaDocumentosConfirmEstado.Adjuntado, null, previo.Id), ahora, ct)
                 .ConfigureAwait(false);
 

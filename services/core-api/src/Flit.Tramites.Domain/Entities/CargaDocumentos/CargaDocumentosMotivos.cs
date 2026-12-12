@@ -67,6 +67,12 @@ public static class CargaDocumentosMotivos
     /// <summary>El almacenamiento (o la base) falló al adjuntar tras los intentos permitidos; el archivo temporal sigue ahí.</summary>
     public const string ErrorAlmacenamiento = "error_almacenamiento";
 
+    /// <summary>
+    /// Motivos de un archivo <c>fallido</c> que el reintento manual puede volver a intentar: fallos técnicos que pueden no repetirse.
+    /// El resto (ya cargado, prenda, estado no editable, archivo corrupto o ausente…) no cambia por repetir el intento.
+    /// </summary>
+    public static bool EsReintentable(string? codigo) => codigo is ErrorAlmacenamiento or ErrorTecnico;
+
     /// <summary>Motivos que son error del archivo (el resto son clasificaciones de un archivo bien analizado).</summary>
     public static bool EsError(string? codigo) =>
         codigo is ArchivoCorrupto or ArchivoNoEncontrado or ErrorTecnico;

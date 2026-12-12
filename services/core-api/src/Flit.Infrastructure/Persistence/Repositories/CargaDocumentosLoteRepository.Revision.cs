@@ -41,6 +41,8 @@ internal sealed partial class CargaDocumentosLoteRepository : ICargaDocumentosRe
                 DecisionInstanceId = f.DecisionInstanceId,
                 DecisionReplace = f.DecisionReplace,
                 ConfirmStatus = f.ConfirmStatus,
+                ConfirmReasonCode = f.ConfirmReasonCode,
+                AttachmentId = f.AttachmentId,
                 CreatedAt = f.CreatedAt,
             })
             .ToListAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);

@@ -2,6 +2,7 @@ using Flit.Admin.Domain.OtClientProcedures;
 using Flit.Tramites.Application.UseCases.CargaDocumentos;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Confirmacion;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
+using Flit.Tramites.Application.UseCases.CargaDocumentos.Resultado;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Revision;
 using Microsoft.AspNetCore.Mvc;
 
@@ -43,6 +44,20 @@ internal static partial class CargaDocumentosLotesEndpoints
             .WithSummary("Confirma la revisión: el worker adjunta lo marcado por el camino del trámite (idempotente)")
             .Produces<LoteCargaDocumentosDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        grupo.MapPost("{id:guid}/reintentar", ReintentarAsync)
+            .WithName("ReintentarLoteCargaDocumentos")
+            .WithSummary("Reintenta los archivos que fallaron por una causa técnica en un lote completado_parcial (idempotente)")
+            .Produces<LoteCargaDocumentosDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        grupo.MapGet("{id:guid}/resultado", ResultadoAsync)
+            .WithName("GetResultadoLoteCargaDocumentos")
+            .WithSummary("Resultado del lote terminado: por trámite, por archivo y lo que sigue faltando")
+            .Produces<ResultadoLoteCargaDocumentosDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
@@ -120,6 +135,35 @@ internal static partial class CargaDocumentosLotesEndpoints
             : ProblemaDe(r.Error, []);
     }
 
+    private static async Task<IResult> ReintentarAsync(
+        Guid id,
+        [FromBody] ReintentarLoteBody? body,
+        HttpContext http,
+        ReintentarLoteCargaDocumentosHandler handler,
+        IOtClientProcedureRepository bandeja,
+        CancellationToken ct)
+    {
+        if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
+            return Results.Unauthorized();
+
+        var r = await handler.HandleAsync(principal, id, body?.ArchivoIds, ct).ConfigureAwait(false);
+        return r.Ok ? Results.Json(r.Valor, statusCode: StatusCodes.Status202Accepted) : ProblemaDe(r.Error!, []);
+    }
+
+    private static async Task<IResult> ResultadoAsync(
+        Guid id,
+        HttpContext http,
+        ConsultarResultadoLoteCargaDocumentosHandler handler,
+        IOtClientProcedureRepository bandeja,
+        CancellationToken ct)
+    {
+        if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
+            return Results.Unauthorized();
+
+        var r = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
+        return r.Ok ? Results.Ok(r.Valor) : ProblemaDe(r.Error!, []);
+    }
+
     private static async Task<IResult> CancelarAsync(
         Guid id,
         HttpContext http,
@@ -133,6 +177,12 @@ internal static partial class CargaDocumentosLotesEndpoints
         var r = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
         return r.Ok ? Results.NoContent() : ProblemaDe(r.Error!, []);
     }
+}
+
+/// <summary>Cuerpo OPCIONAL de <c>POST /lotes/{id}/reintentar</c>: sin él (o sin <c>archivoIds</c>) se reintentan todos los reintentables.</summary>
+internal sealed record ReintentarLoteBody
+{
+    public IReadOnlyList<Guid>? ArchivoIds { get; init; }
 }
 
 /// <summary>Cuerpo de <c>PATCH /lotes/{id}/revision</c>.</summary>
