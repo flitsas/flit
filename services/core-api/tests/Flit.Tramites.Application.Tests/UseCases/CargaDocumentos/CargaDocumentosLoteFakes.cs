@@ -93,6 +93,59 @@ internal sealed class RepositorioLoteFalso : ICargaDocumentosLoteRepository
         Auditoria.Add((loteId, evento));
         return Task.CompletedTask;
     }
+
+    // ── HU #14999: purga y cancelación en memoria (misma semántica que el repositorio real) ──
+    public List<Guid> PurgasLanzadas { get; } = [];
+    public HashSet<Guid> PurgaFalla { get; } = [];
+    public List<string> RutasPorLote { get; } = [];
+
+    private static readonly string[] NoTerminales = ["subiendo", "en_cola", "analizando", "listo_revision"];
+    private static readonly string[] Terminales = ["completado", "completado_parcial", "fallido", "cancelado", "expirado"];
+
+    private static bool Vencido(CargaDocumentosBatch l, PoliticaPurgaCarga p) =>
+        l.PurgedAt is null && l.Status != "confirmando"
+        && ((l.ExpiresAt is { } e && e <= p.Ahora)
+            || (NoTerminales.Contains(l.Status) && l.LastActivityAt <= p.LimiteInactividad)
+            || (Terminales.Contains(l.Status) && l.ExpiresAt is null && (l.FinishedAt ?? l.UpdatedAt ?? l.LastActivityAt) <= p.LimiteRetencion));
+
+    public Task<IReadOnlyList<LotePurgableCarga>> ObtenerPurgablesAsync(PoliticaPurgaCarga politica, int max, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<LotePurgableCarga>>(
+            Lotes.Where(l => Vencido(l, politica)).Take(max).Select(l => new LotePurgableCarga(l.Id, l.TenantId)).ToList());
+
+    public Task<PurgaLoteCargaResultado> PurgarAsync(Guid loteId, Guid tenantId, PoliticaPurgaCarga politica, CancellationToken ct = default)
+    {
+        PurgasLanzadas.Add(loteId);
+        if (PurgaFalla.Contains(loteId))
+            throw new InvalidOperationException("fallo simulado");
+        var lote = Lotes.FirstOrDefault(l => l.Id == loteId && l.TenantId == tenantId);
+        if (lote is null || !Vencido(lote, politica))
+            return Task.FromResult(PurgaLoteCargaResultado.NoPurgado);
+        return Task.FromResult(Purgar(lote, "expirado", "lote_purgado", politica.Ahora));
+    }
+
+    public Task<CancelarLoteCargaResultado> CancelarAsync(
+        Guid loteId, Guid tenantId, Guid principalKey, Guid? actorUserId, DateTimeOffset ahora, CancellationToken ct = default)
+    {
+        var lote = Lotes.FirstOrDefault(l => l.Id == loteId && l.TenantId == tenantId && l.PrincipalKey == principalKey);
+        if (lote is null)
+            return Task.FromResult(new CancelarLoteCargaResultado(CancelarLoteCargaEstado.NoEncontrado));
+        if (lote.Status == "cancelado")
+            return Task.FromResult(new CancelarLoteCargaResultado(CancelarLoteCargaEstado.YaCancelado));
+        if (!NoTerminales.Contains(lote.Status))
+            return Task.FromResult(new CancelarLoteCargaResultado(CancelarLoteCargaEstado.NoCancelable));
+        return Task.FromResult(new CancelarLoteCargaResultado(CancelarLoteCargaEstado.Cancelado, Purgar(lote, "cancelado", "lote_cancelado", ahora)));
+    }
+
+    private PurgaLoteCargaResultado Purgar(CargaDocumentosBatch lote, string estadoSiNoTerminal, string evento, DateTimeOffset ahora)
+    {
+        var rutas = Archivos.Where(a => a.LoteId == lote.Id).Select(a => a.Archivo.StoragePath).ToList();
+        lote.DekWrapped = null;
+        lote.PurgedAt = ahora;
+        if (!Terminales.Contains(lote.Status))
+            lote.Status = estadoSiNoTerminal;
+        Auditoria.Add((lote.Id, evento));
+        return new PurgaLoteCargaResultado(true, lote.Status, rutas);
+    }
 }
 
 /// <summary>Temporales falsos: guarda los bytes en memoria (nada va a un bucket) y registra qué se cifró.</summary>
@@ -112,6 +165,10 @@ internal sealed class TemporalesFalsos : ICargaDocumentosTemporales
 
     public Task<bool> LeerAsync(byte[]? dekEnvuelta, Guid loteId, Guid archivoId, string storagePath, Stream destinoEnClaro, CancellationToken ct = default) =>
         Task.FromResult(false);
+
+    public List<string> Descartados { get; } = [];
+
+    public void Descartar(IEnumerable<string> storagePaths) => Descartados.AddRange(storagePaths);
 }
 
 internal sealed class OcrSwitchFalso(bool ocr = true, int maxZipMb = 200) : ICargaDocumentosOcrSwitch

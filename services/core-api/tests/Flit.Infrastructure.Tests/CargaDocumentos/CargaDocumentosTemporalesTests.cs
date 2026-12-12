@@ -107,4 +107,20 @@ public sealed class CargaDocumentosTemporalesTests
         CargaDocumentosTemporales.ParteDe(id).Should().BePositive().And.Be(CargaDocumentosTemporales.ParteDe(id));
         CargaDocumentosTemporales.ParteDe(Guid.Empty).Should().Be(1);
     }
+
+    [Fact]
+    public async Task Descartar_pide_el_borrado_de_cada_objeto_una_vez_y_nunca_lanza()
+    {
+        var (sut, almacen) = Crear();
+        var dek = sut.GenerarDekEnvuelta();
+        var lote = Guid.NewGuid();
+        var a = await sut.GuardarAsync(dek, lote, Guid.CreateVersion7(), new MemoryStream("%PDF-a"u8.ToArray()), Ct);
+        var b = await sut.GuardarAsync(dek, lote, Guid.CreateVersion7(), new MemoryStream("%PDF-b"u8.ToArray()), Ct);
+
+        sut.Descartar([a.StoragePath, a.StoragePath, "  ", b.StoragePath]);
+
+        almacen.Objetos.Should().BeEmpty("el almacenamiento en memoria sí borra; el real es no-op y queda la DEK");
+        var act = () => sut.Descartar(["no-existe"]);
+        act.Should().NotThrow();
+    }
 }

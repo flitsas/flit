@@ -81,15 +81,30 @@ public sealed class SubirArchivoCargaDocumentosHandler(
 
         var tramites = await repositorio.ObtenerTramitesAsync(lote.Id, tenantId, ct).ConfigureAwait(false);
 
-        return esZip
-            ? await RecibirZipAsync(cmd, lote, dek, tramites, settings, config, tenantId, principalKey, ahora, ct).ConfigureAwait(false)
-            : await RecibirArchivoAsync(cmd, lote, dek, formato!, tramites, settings, tenantId, principalKey, ahora, ct).ConfigureAwait(false);
+        // HU #14999 — barrido de huérfanos: todo objeto cifrado que se subió pero no llegó a tener fila en la base (zip que abortó a
+        // mitad por tope, zip dañado, cancelación, caída del almacenamiento o de la base) se descarta best-effort. El almacenamiento
+        // aún no borra, así que la garantía real sigue siendo la DEK del lote: cancelar o purgar el lote deja ilegibles también a estos.
+        var guardadas = new List<string>();
+        var persistido = false;
+        try
+        {
+            var resultado = esZip
+                ? await RecibirZipAsync(cmd, lote, dek, tramites, settings, config, tenantId, principalKey, ahora, guardadas, ct).ConfigureAwait(false)
+                : await RecibirArchivoAsync(cmd, lote, dek, formato!, tramites, settings, tenantId, principalKey, ahora, guardadas, ct).ConfigureAwait(false);
+            persistido = resultado.Ok;
+            return resultado;
+        }
+        finally
+        {
+            if (!persistido && guardadas.Count > 0)
+                temporales.Descartar(guardadas);
+        }
     }
 
     private async Task<SubirArchivoCargaDocumentosResultado> RecibirArchivoAsync(
         SubirArchivoCargaDocumentosCommand cmd, CargaDocumentosBatch lote, byte[] dek, string mimetype,
         IReadOnlyList<CargaDocumentosBatchTramite> tramites, CargaDocumentosSettings settings,
-        Guid tenantId, Guid principalKey, DateTimeOffset ahora, CancellationToken ct)
+        Guid tenantId, Guid principalKey, DateTimeOffset ahora, List<string> guardadas, CancellationToken ct)
     {
         // El destino debe ser una fila del conjunto del lote; cualquier otro valor recibe el mismo texto.
         Guid? destino = null;
@@ -114,6 +129,7 @@ public sealed class SubirArchivoCargaDocumentosHandler(
         var sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(cmd.Contenido, ct).ConfigureAwait(false));
         cmd.Contenido.Position = 0;
         var guardado = await temporales.GuardarAsync(dek, lote.Id, archivoId, cmd.Contenido, ct).ConfigureAwait(false);
+        guardadas.Add(guardado.StoragePath);
 
         var fila = new NuevoArchivoLote(archivoId, destino, nombre, null, mimetype, cmd.Longitud, sha, guardado.StoragePath);
         var agregado = await repositorio.AgregarArchivosAsync(
@@ -125,7 +141,7 @@ public sealed class SubirArchivoCargaDocumentosHandler(
     private async Task<SubirArchivoCargaDocumentosResultado> RecibirZipAsync(
         SubirArchivoCargaDocumentosCommand cmd, CargaDocumentosBatch lote, byte[] dek,
         IReadOnlyList<CargaDocumentosBatchTramite> tramites, CargaDocumentosSettings settings, CargaDocumentosOcrConfig config,
-        Guid tenantId, Guid principalKey, DateTimeOffset ahora, CancellationToken ct)
+        Guid tenantId, Guid principalKey, DateTimeOffset ahora, List<string> guardadas, CancellationToken ct)
     {
         if (cmd.Longitud > config.MaxZipBytes)
             return SubirArchivoCargaDocumentosResultado.Falla(
@@ -192,6 +208,7 @@ public sealed class SubirArchivoCargaDocumentosHandler(
                 contenido.Position = 0;
                 var archivoId = Guid.CreateVersion7();
                 var guardado = await temporales.GuardarAsync(dek, lote.Id, archivoId, contenido, ct).ConfigureAwait(false);
+                guardadas.Add(guardado.StoragePath);
 
                 Guid? destino = porCodigo.TryGetValue(PlantillaCargaNombres.SegmentoId(ZipPlantillaLector.IdDeCarpeta(candidata.Carpeta)), out var instanceId) ? instanceId : null;
                 filas.Add(new NuevoArchivoLote(archivoId, destino, candidata.Nombre, candidata.Carpeta, mimetype, contenido.Length, sha, guardado.StoragePath));

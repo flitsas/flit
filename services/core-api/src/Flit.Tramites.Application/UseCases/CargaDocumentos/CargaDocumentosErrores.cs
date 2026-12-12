@@ -34,6 +34,7 @@ public static class CargaDocumentosErrores
     public const string RutaInsegura = "ruta_insegura";
     public const string ZipAnidado = "zip_anidado";
     public const string ArchivoRequerido = "archivo_requerido";
+    public const string LoteNoCancelable = "lote_no_cancelable";
 
     public const string MensajeSeleccionVacia = "Selecciona al menos un trámite.";
     public const string MensajeNoEncontrado = "No encontramos este trámite entre los seleccionados.";
@@ -49,6 +50,7 @@ public static class CargaDocumentosErrores
     public const string MensajeZipAnidado = "Los zip dentro de zip no se procesan.";
     public const string MensajeRutaInsegura = "La ruta del archivo dentro del comprimido no es válida.";
     public const string MensajeConfirmacionAutomatica = "La confirmación automática todavía no está habilitada.";
+    public const string MensajeNoCancelable = "Esta carga ya no se puede cancelar.";
     public const string MensajeCanal = "El canal de origen no está registrado.";
 
     public static string MensajeTopeTramites(int pedidos, int tope) =>

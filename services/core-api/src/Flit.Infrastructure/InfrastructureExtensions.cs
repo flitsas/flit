@@ -582,6 +582,9 @@ public static class InfrastructureExtensions
         // HU13379: carril de purga a las 24 h (cada 10 min). Corre aunque el motor esté apagado (is_active = false): la
         // retención de 24 h es una garantía de privacidad (CF-12, Ley 1581), no un trabajo del motor.
         services.AddHostedService<ConsolidadoLotePurgaProcessor>();
+        // Épica #14676 (HU #14999): expiración y purga de los temporales de la carga masiva de documentos entre trámites (cada 10 min).
+        // Corre aunque el interruptor de OCR esté apagado: la retención es una garantía de privacidad, no un trabajo del motor.
+        services.AddHostedService<CargaDocumentosPurgaProcessor>();
 
         // Plano C (ICT §A.3/§A.9): reflejo de estado hacia core-ict. Añade el sink ICT al notifier
         // COMPUESTO (junto a los webhooks OT) cuando hay Ict:StateCallback:Address; sin endpoint es no-op.
