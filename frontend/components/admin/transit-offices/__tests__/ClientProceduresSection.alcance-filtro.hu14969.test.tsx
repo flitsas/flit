@@ -201,4 +201,38 @@ describe("ClientProceduresSection — alcance de clientes (HU #14969)", () => {
     expect(screen.queryByText(AVISO)).not.toBeInTheDocument();
     expect(searchOtClientProcedures).toHaveBeenCalled();
   });
+
+  it("AC5 — el vacío con filtros ofrece «Limpiar filtros» y al pulsarlo quita los filtros", async () => {
+    const user = userEvent.setup();
+    restaurar = conQueryString("?placa=ABC123");
+    renderSection();
+
+    await screen.findByText("No hay trámites pendientes de tus clientes.");
+    await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+
+    await waitFor(() => expect(condicionesDeLaUltimaBusqueda() ?? []).toEqual([]));
+  });
+
+  it("AC4 — el vacío sin filtros no ofrece «Limpiar filtros»", async () => {
+    restaurar = conQueryString("");
+    renderSection();
+    await screen.findByText("No hay trámites en tu alcance.");
+    expect(screen.queryByRole("button", { name: "Limpiar filtros" })).not.toBeInTheDocument();
+  });
+
+  it("AC2 — mientras el catálogo carga, el chip de Empresa no muestra el identificador crudo", async () => {
+    // Hallazgo de la validación en vivo (2026-12-11): durante ~3 s se veía «empresa es 019f975a-…».
+    restaurar = conQueryString("?empresa=019f975a-0c16-7f7f-9597-df7aace10bae");
+    let liberar: (v: QueryField[]) => void = () => {};
+    vi.mocked(fetchOtBandejaFilterFields).mockReturnValue(new Promise((r) => (liberar = r)));
+    renderSection();
+
+    await waitFor(() => expect(searchOtClientProcedures).toHaveBeenCalled());
+    expect(screen.queryByText(/019f975a/)).not.toBeInTheDocument();
+
+    // Al llegar el catálogo con el cliente en alcance, el chip aparece con su nombre.
+    liberar([campoEmpresa([{ value: "019f975a-0c16-7f7f-9597-df7aace10bae", label: "Empresa Demo S.A.S" }])]);
+    expect(await screen.findByText(/Empresa Demo S\.A\.S/)).toBeInTheDocument();
+    expect(screen.queryByText(/019f975a/)).not.toBeInTheDocument();
+  });
 });

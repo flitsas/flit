@@ -1045,6 +1045,17 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
    * contadores (mismos filtros que la tabla, por estado); mientras no llegue no se afirma nada.
    * `solicitudesRevocatoria` es un subconjunto de `aprobados` y no se suma.
    */
+  /**
+   * HU #14969 — mientras el catálogo de campos carga, un filtro de Empresa llegado por `?empresa=`
+   * todavía no se puede nombrar ni validar contra el alcance: su chip mostraría el identificador
+   * crudo del cliente. Se oculta hasta que el catálogo llegue (entonces se nombra o se quita con
+   * aviso). Si el catálogo falla se muestra igual: el filtro sigue aplicado y no se esconde.
+   */
+  const chipsCondiciones =
+    fieldsCargados || fieldsError
+      ? appliedCondiciones
+      : appliedCondiciones.filter((c) => c.fieldId !== "empresa");
+
   const alcanceSinTramites =
     counters !== null &&
     (counters.preasignacion ?? 0) +
@@ -1899,7 +1910,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         <TramitesFiltrosChips
           periodo={periodo}
           onQuitarPeriodo={quitarPeriodo}
-          condiciones={appliedCondiciones}
+          condiciones={chipsCondiciones}
           fields={queryFields}
           onQuitarCondicion={quitarCondicion}
         />
@@ -1971,6 +1982,18 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
             : hasActiveFilters || !alcanceSinTramites
               ? "No hay trámites pendientes de tus clientes."
               : "No hay trámites en tu alcance."
+        }
+        emptyCta={
+          // HU #14969 AC5 — vacío con filtros: salida directa sin abrir el panel de filtros.
+          hasActiveFilters ? (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className={buttonClass({ variant: "secondary", className: "min-h-11" })}
+            >
+              Limpiar filtros
+            </button>
+          ) : undefined
         }
         errorMessage="Error al cargar trámites de clientes."
         onRetry={() => void load()}
