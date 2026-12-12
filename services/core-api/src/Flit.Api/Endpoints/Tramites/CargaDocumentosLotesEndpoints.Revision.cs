@@ -46,6 +46,13 @@ internal static partial class CargaDocumentosLotesEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        grupo.MapPost("{id:guid}/reintentar", ReintentarAsync)
+            .WithName("ReintentarLoteCargaDocumentos")
+            .WithSummary("Reintenta los archivos que fallaron por una causa técnica en un lote completado_parcial (idempotente)")
+            .Produces<LoteCargaDocumentosDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         grupo.MapPost("{id:guid}/cancelar", CancelarAsync)
             .WithName("CancelarLoteCargaDocumentos")
             .WithSummary("Cancela un lote propio no confirmado y programa la limpieza de sus temporales")
@@ -120,6 +127,21 @@ internal static partial class CargaDocumentosLotesEndpoints
             : ProblemaDe(r.Error, []);
     }
 
+    private static async Task<IResult> ReintentarAsync(
+        Guid id,
+        [FromBody] ReintentarLoteBody? body,
+        HttpContext http,
+        ReintentarLoteCargaDocumentosHandler handler,
+        IOtClientProcedureRepository bandeja,
+        CancellationToken ct)
+    {
+        if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
+            return Results.Unauthorized();
+
+        var r = await handler.HandleAsync(principal, id, body?.ArchivoIds, ct).ConfigureAwait(false);
+        return r.Ok ? Results.Json(r.Valor, statusCode: StatusCodes.Status202Accepted) : ProblemaDe(r.Error!, []);
+    }
+
     private static async Task<IResult> CancelarAsync(
         Guid id,
         HttpContext http,
@@ -133,6 +155,12 @@ internal static partial class CargaDocumentosLotesEndpoints
         var r = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
         return r.Ok ? Results.NoContent() : ProblemaDe(r.Error!, []);
     }
+}
+
+/// <summary>Cuerpo OPCIONAL de <c>POST /lotes/{id}/reintentar</c>: sin él (o sin <c>archivoIds</c>) se reintentan todos los reintentables.</summary>
+internal sealed record ReintentarLoteBody
+{
+    public IReadOnlyList<Guid>? ArchivoIds { get; init; }
 }
 
 /// <summary>Cuerpo de <c>PATCH /lotes/{id}/revision</c>.</summary>

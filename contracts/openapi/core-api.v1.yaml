@@ -7134,6 +7134,64 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
 
+  /api/v1/tramites/carga-documentos/lotes/{id}/reintentar:
+    post:
+      operationId: ReintentarLoteCargaDocumentos
+      tags: [Tramites, CargaDocumentos]
+      summary: Reintenta los archivos que fallaron por una causa técnica de un lote completado_parcial
+      description: >
+        HU #15004 (AC «Fallo parcial»). Cuerpo opcional `{ "archivoIds": [uuid] }`: sin él (o con la lista vacía) se reintentan todos
+        los reintentables; con él, solo esos. Reintentable = archivo `fallido` con motivo `error_almacenamiento` o `error_tecnico`;
+        los fallos de negocio (`ya_cargado`, `ya_cargado_flito`, `prenda_sin_decision`, `estado_no_editable`, archivo corrupto o
+        ausente…) no cambian por repetir y NO se reintentan. Solo desde `completado_parcial`: el lote vuelve a `confirmando`, los
+        archivos elegidos vuelven a la cola con sus intentos en cero, `finishedAt` y `expiresAt` quedan vacíos hasta el nuevo cierre y se
+        refresca la actividad. El MISMO worker los adjunta por el camino del trámite, revalidando acceso, estado editable, prenda y
+        FLITO con el estado de ese momento, y reconoce el adjunto que dejó un intento anterior (no duplica). Al terminar, el lote
+        cierra `completado` o `completado_parcial` como en la confirmación normal. Responde 202 con el lote; se sigue con
+        `GET /lotes/{id}` (`avance`). Idempotente: con el lote ya `confirmando` (doble clic) responde 202 con el mismo lote, sin
+        cambios. Códigos en `error`: 404 `lote_no_encontrado` (también el lote ajeno); 409 `lote_no_reintentable` (no está
+        `completado_parcial` o no hay nada reintentable), `lote_expirado` (vencido o purgado: ya no existen sus temporales) y
+        `lote_activo` (el dueño ya empezó otra carga; `loteActivoId` la identifica).
+      x-required-permission: tramites.create
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: "Solo Super Admin: la compañía con la que trabaja. Para el resto lo impone el JWT."
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                archivoIds:
+                  type: array
+                  nullable: true
+                  items: { type: string, format: uuid }
+      responses:
+        "202":
+          description: El lote queda `confirmando` con los archivos de vuelta en la cola (o ya lo estaba).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoteCargaDocumentos" }
+        "401": { description: Sin token válido. }
+        "403": { description: Sin el permiso `tramites.create`. }
+        "404":
+          description: "`lote_no_encontrado` (también el lote de otra persona o compañía)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "409":
+          description: "`lote_no_reintentable`, `lote_expirado` o `lote_activo`."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+
   /api/v1/tramites/envio-ot-masivo/vista-previa:
     post:
       operationId: EnvioOtMasivoVistaPrevia

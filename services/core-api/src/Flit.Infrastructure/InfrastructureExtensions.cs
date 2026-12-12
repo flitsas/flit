@@ -388,6 +388,9 @@ public static class InfrastructureExtensions
         // HU #15004 — confirmación del lote: cola de adjuntado del worker y revalidación del acceso del dueño.
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosConfirmacionRepository,
             Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // HU #15004 (AC «Fallo parcial») — reintento manual de los archivos con fallo técnico.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosReintentoRepository,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
         services.AddScoped<Flit.Tramites.Application.UseCases.CargaDocumentos.Confirmacion.ICargaDocumentosAccesoDueno,
             CargaDocumentos.CargaDocumentosAccesoDueno>();
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosTramiteReader,

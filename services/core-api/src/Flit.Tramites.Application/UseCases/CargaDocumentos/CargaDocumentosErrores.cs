@@ -49,6 +49,8 @@ public static class CargaDocumentosErrores
 
     // HU #15004 · confirmación del lote.
     public const string SinDocumentosMarcados = "sin_documentos_marcados";
+    public const string LoteNoReintentable = "lote_no_reintentable";
+    public const string MensajeLoteNoReintentable = "Esta carga no tiene documentos para reintentar.";
 
     public const string MensajeSeleccionVacia = "Selecciona al menos un trámite.";
     public const string MensajeNoEncontrado = "No encontramos este trámite entre los seleccionados.";

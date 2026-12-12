@@ -482,6 +482,7 @@ public static class DependencyInjection
         services.AddSingleton(sp => new UseCases.CargaDocumentos.Confirmacion.CargaDocumentosContextoFresco(sp.GetService<TimeProvider>()));
         services.AddScoped<UseCases.CargaDocumentos.Confirmacion.AdjuntarArchivoCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.Confirmacion.ConfirmarLoteCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.Confirmacion.ReintentarLoteCargaDocumentosHandler>();
 
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();

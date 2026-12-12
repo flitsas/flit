@@ -163,6 +163,108 @@ public sealed class CargaDocumentosConfirmacionEndpointTests : IClassFixture<Car
         await _factory.Confirmacion.DidNotReceiveWithAnyArgs().ConfirmarAsync(default, default, default, default, default, default, Ct);
     }
 
+    // ── POST /lotes/{id}/reintentar (AC «Fallo parcial») ────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Reintentar_sinToken_401_YSinElPermiso_403_SinTocarRepositorios()
+    {
+        var sinToken = await _factory.CreateClient().SendAsync(Pedido("POST", $"{Base}/{LoteId}/reintentar", null), Ct);
+        var sinPermiso = await _factory.CreateClient().SendAsync(Pedido("POST", $"{Base}/{LoteId}/reintentar", Token(["tramites.read"])), Ct);
+
+        sinToken.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        sinPermiso.StatusCode.Should().Be(HttpStatusCode.Forbidden, await sinPermiso.Content.ReadAsStringAsync(Ct));
+        _factory.SinLlamadas();
+    }
+
+    [Fact]
+    public async Task Reintentar_unLoteAjeno_404_ConElCodigoEstable()
+    {
+        _factory.Reintento.ReintentarAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<IReadOnlyCollection<Guid>?>(),
+            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReintentarLoteResultado(ReintentarLoteEstado.NoEncontrado)));
+
+        var r = await Enviar("POST", $"{Base}/{Guid.NewGuid()}/reintentar");
+
+        r.StatusCode.Should().Be(HttpStatusCode.NotFound, await r.Content.ReadAsStringAsync(Ct));
+        (await Codigo(r)).Should().Be("lote_no_encontrado");
+    }
+
+    [Fact]
+    public async Task Reintentar_conElDueno_202_ConElLote_FiltraPorCompaniaYUsuarioDelToken_YSinCuerpoReintentaTodo()
+    {
+        _factory.PonerLote(CargaDocumentosLoteEstado.Confirmando, confirmado: true);
+        _factory.Reintento.ReintentarAsync(LoteId, TenantA, UsuarioId, UsuarioId, Arg.Any<IReadOnlyCollection<Guid>?>(),
+            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReintentarLoteResultado(ReintentarLoteEstado.Reintentado, 2)));
+        _factory.Confirmacion.ObtenerAvanceConfirmacionAsync(LoteId, TenantA, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new AvanceConfirmacionLote(8, 0, 2)));
+
+        var r = await Enviar("POST", $"{Base}/{LoteId}/reintentar");
+
+        r.StatusCode.Should().Be(HttpStatusCode.Accepted, await r.Content.ReadAsStringAsync(Ct));
+        await _factory.Reintento.Received(1).ReintentarAsync(
+            LoteId, TenantA, UsuarioId, UsuarioId, Arg.Is<IReadOnlyCollection<Guid>?>(x => x == null), Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+        using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(Ct));
+        doc.RootElement.GetProperty("id").GetGuid().Should().Be(LoteId);
+        doc.RootElement.GetProperty("estado").GetString().Should().Be("confirmando");
+        doc.RootElement.GetProperty("avance").GetProperty("archivosPorConfirmar").GetInt32().Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Reintentar_conArchivoIds_LosPasaAlRepositorio()
+    {
+        _factory.PonerLote(CargaDocumentosLoteEstado.Confirmando, confirmado: true);
+        _factory.Reintento.ReintentarAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<IReadOnlyCollection<Guid>?>(),
+            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReintentarLoteResultado(ReintentarLoteEstado.Reintentado, 1)));
+        var req = Pedido("POST", $"{Base}/{LoteId}/reintentar", Token([Permiso]));
+        req.Content = new StringContent($"{{\"archivoIds\":[\"{ArchivoId}\"]}}", Encoding.UTF8, "application/json");
+
+        var r = await _factory.CreateClient().SendAsync(req, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.Accepted, await r.Content.ReadAsStringAsync(Ct));
+        await _factory.Reintento.Received(1).ReintentarAsync(
+            LoteId, TenantA, UsuarioId, UsuarioId, Arg.Is<IReadOnlyCollection<Guid>?>(x => x!.Single() == ArchivoId),
+            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Reintentar_dobleClic_202_ConElMismoLote()
+    {
+        _factory.PonerLote(CargaDocumentosLoteEstado.Confirmando, confirmado: true);
+        _factory.Reintento.ReintentarAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<IReadOnlyCollection<Guid>?>(),
+            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReintentarLoteResultado(ReintentarLoteEstado.YaReintentando)));
+
+        var r1 = await Enviar("POST", $"{Base}/{LoteId}/reintentar");
+        var r2 = await Enviar("POST", $"{Base}/{LoteId}/reintentar");
+
+        r1.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        r2.StatusCode.Should().Be(HttpStatusCode.Accepted);
+    }
+
+    [Theory]
+    [InlineData(ReintentarLoteEstado.NoReintentable, "lote_no_reintentable")]
+    [InlineData(ReintentarLoteEstado.Expirado, "lote_expirado")]
+    [InlineData(ReintentarLoteEstado.LoteActivo, "lote_activo")]
+    public async Task Reintentar_409_ConCodigoEstable(ReintentarLoteEstado estado, string codigo)
+    {
+        var otro = Guid.NewGuid();
+        _factory.Reintento.ReintentarAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<Guid?>(), Arg.Any<IReadOnlyCollection<Guid>?>(),
+            Arg.Any<DateTimeOffset>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(new ReintentarLoteResultado(estado, 0, estado == ReintentarLoteEstado.LoteActivo ? otro : null)));
+
+        var r = await Enviar("POST", $"{Base}/{LoteId}/reintentar");
+
+        r.StatusCode.Should().Be(HttpStatusCode.Conflict, await r.Content.ReadAsStringAsync(Ct));
+        (await Codigo(r)).Should().Be(codigo);
+        if (estado == ReintentarLoteEstado.LoteActivo)
+        {
+            using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync(Ct));
+            doc.RootElement.GetProperty("loteActivoId").GetGuid().Should().Be(otro);
+        }
+    }
+
     [Fact]
     public async Task GetLote_conConfirmacion_ExponeElAvanceAditivo()
     {
@@ -255,11 +357,14 @@ public sealed class CargaDocumentosConfirmacionEndpointTests : IClassFixture<Car
         public ICargaDocumentosRevisionRepository Revision { get; } = Substitute.For<ICargaDocumentosRevisionRepository>();
         public ICargaDocumentosConfirmacionRepository Confirmacion { get; } = Substitute.For<ICargaDocumentosConfirmacionRepository>();
         public ICargaDocumentosContextoProveedor Contexto { get; } = Substitute.For<ICargaDocumentosContextoProveedor>();
+        public ICargaDocumentosReintentoRepository Reintento { get; } = Substitute.For<ICargaDocumentosReintentoRepository>();
 
         public Factory() => Reiniciar();
 
         public void Reiniciar()
         {
+            Reintento.ClearReceivedCalls();
+            Reintento.ClearSubstitute(ClearOptions.ReturnValues);
             Lotes.ClearReceivedCalls();
             Revision.ClearReceivedCalls();
             Confirmacion.ClearReceivedCalls();
@@ -282,6 +387,7 @@ public sealed class CargaDocumentosConfirmacionEndpointTests : IClassFixture<Car
             Revision.ReceivedCalls().Should().BeEmpty();
             Confirmacion.ReceivedCalls().Should().BeEmpty();
             Contexto.ReceivedCalls().Should().BeEmpty();
+            Reintento.ReceivedCalls().Should().BeEmpty();
         }
 
         /// <summary>El lote del dueño (LoteId) en el estado pedido, con un trámite y un archivo analizado (marcado salvo <paramref name="incluir"/>).</summary>
@@ -326,6 +432,7 @@ public sealed class CargaDocumentosConfirmacionEndpointTests : IClassFixture<Car
                 services.AddScoped(_ => Lotes);
                 services.AddScoped(_ => Revision);
                 services.AddScoped(_ => Confirmacion);
+                services.AddScoped(_ => Reintento);
                 services.AddScoped(_ => Contexto);
                 services.AddScoped(_ => Substitute.For<ICargaDocumentosProcesoRepository>());
                 services.AddScoped(_ => Substitute.For<ICargaDocumentosTemporales>());

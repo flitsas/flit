@@ -466,6 +466,161 @@ public sealed class CargaDocumentosConfirmacionIntegrationTests(PostgresDatabase
         porId[rtm.Id].ConfirmStatus.Should().Be("adjuntado");
     }
 
+    // ── AC «Fallo parcial»: reintento manual de los fallos técnicos ───────────────────────────────────────────────
+
+    private async Task<ReintentarLoteResultado> ReintentarAsync(
+        Guid id, Guid? dueno = null, IReadOnlyCollection<Guid>? archivoIds = null, DateTimeOffset? ahora = null)
+    {
+        await using var ctx = NewContext();
+        return await new CargaDocumentosLoteRepository(ctx)
+            .ReintentarAsync(id, Compania, dueno ?? Dueno, Dueno, archivoIds, ahora ?? DateTimeOffset.UtcNow, Ct);
+    }
+
+    /// <summary>
+    /// 4 archivos (2 por trámite); el almacenamiento falla para T2 mientras <paramref name="falla"/> sea true. Deja el lote
+    /// <c>completado_parcial</c>: 2 adjuntados (T1) y 2 fallidos <c>error_almacenamiento</c> (T2).
+    /// </summary>
+    private async Task<(Guid Lote, Mundo M, CargaDocumentosProcessor P, ServiceProvider Sp, IAttachmentStorage Almacen, Func<bool, bool> Falla,
+        NuevoArchivoLote[] Archivos)> LoteConFalloDeAlmacenamientoAsync()
+    {
+        var m = await SembrarAsync();
+        var archivos = new[]
+        {
+            Archivo("soat.pdf", m.T1.Id), Archivo("rtm.pdf", m.T1.Id), Archivo("soat.pdf", m.T2.Id), Archivo("rtm.pdf", m.T2.Id),
+        };
+        var id = await LoteListoAsync(m, (archivos[0], "soat"), (archivos[1], "rtm"), (archivos[2], "soat"), (archivos[3], "rtm"));
+        await ConfirmarAsync(id, 4);
+        var (processor, sp, almacen) = Procesador(id, m);
+        var falla = true;
+        almacen.SaveAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
+            .Returns(ci => falla && ci.ArgAt<Guid>(0) == m.T2.Id
+                ? throw new IOException("almacenamiento caído")
+                : new StoredFile($"{ci.ArgAt<Guid>(0):D}/{Guid.NewGuid():N}", "deadbeef", Pdf.Length));
+        await CorrerHastaTerminarAsync(processor, id);
+        return (id, m, processor, sp, almacen, nuevo => falla = nuevo, archivos);
+    }
+
+    [PostgresFact]
+    public async Task AC_fallo_parcial_2_de_4_fallan_por_almacenamiento_se_reintentan_quedan_adjuntados_sin_duplicar_y_el_lote_cierra_completado()
+    {
+        var (id, _, processor, sp, _, falla, archivos) = await LoteConFalloDeAlmacenamientoAsync();
+        await using var _s = sp;
+        await using (var antes = NewContext())
+        {
+            var porId = await antes.CargaDocumentosFiles.AsNoTracking().Where(f => f.BatchId == id).ToDictionaryAsync(f => f.Id, Ct);
+            porId.Values.Count(f => f.ConfirmStatus == "adjuntado").Should().Be(2, "los 2 restantes quedan cargados");
+            porId.Values.Where(f => f.ConfirmStatus == "fallido").Should().HaveCount(2).And.OnlyContain(f => f.ConfirmReasonCode == "error_almacenamiento");
+            var loteParcial = await antes.CargaDocumentosBatches.AsNoTracking().SingleAsync(b => b.Id == id, Ct);
+            (loteParcial.Status, loteParcial.ConfirmedCount).Should().Be(("completado_parcial", 2));
+        }
+
+        falla(false);   // el almacenamiento vuelve
+        var reintento = await ReintentarAsync(id);
+
+        reintento.Should().Be(new ReintentarLoteResultado(ReintentarLoteEstado.Reintentado, 2));
+        await using (var durante = NewContext())
+        {
+            var lote = await durante.CargaDocumentosBatches.AsNoTracking().SingleAsync(b => b.Id == id, Ct);
+            lote.Status.Should().Be("confirmando");
+            lote.FinishedAt.Should().BeNull();
+            lote.ExpiresAt.Should().BeNull();
+            lote.ConfirmedAt.Should().NotBeNull("se conserva: el adjuntado la usa para reconocer lo que dejó un intento anterior");
+            var pendientes = await durante.CargaDocumentosFiles.AsNoTracking().Where(f => f.BatchId == id && f.ConfirmStatus == "pendiente").ToListAsync(Ct);
+            pendientes.Should().HaveCount(2).And.OnlyContain(f => f.Attempts == 0 && f.LeaseUntil == null);
+        }
+
+        // Doble clic: el lote ya está confirmando, no cambia nada.
+        (await ReintentarAsync(id)).Estado.Should().Be(ReintentarLoteEstado.YaReintentando);
+
+        await CorrerHastaTerminarAsync(processor, id);
+
+        await using var lectura = NewContext();
+        var cerrado = await lectura.CargaDocumentosBatches.AsNoTracking().SingleAsync(b => b.Id == id, Ct);
+        (cerrado.Status, cerrado.ConfirmedCount).Should().Be(("completado", 4));
+        cerrado.FinishedAt.Should().NotBeNull();
+        cerrado.ExpiresAt.Should().NotBeNull().And.Subject.Should().BeAfter(cerrado.FinishedAt!.Value);
+        var adjuntos = await lectura.Set<ProcedureInstanceAttachment>().AsNoTracking().ToListAsync(Ct);
+        adjuntos.Should().HaveCount(4, "sin duplicados");
+        adjuntos.GroupBy(a => (a.ProcedureInstanceId, a.Tipo)).Should().OnlyContain(g => g.Count() == 1);
+        var files = await lectura.CargaDocumentosFiles.AsNoTracking().Where(f => f.BatchId == id).ToListAsync(Ct);
+        files.Should().OnlyContain(f => f.ConfirmStatus == "adjuntado" && f.AttachmentId != null && f.ConfirmReasonCode == null);
+        files.Select(f => f.AttachmentId!.Value).Should().BeEquivalentTo(adjuntos.Select(a => a.Id));
+        // Auditoría: solo contadores, sin nombres de archivo.
+        var audits = await lectura.CargaDocumentosAudits.AsNoTracking().Where(a => a.BatchId == id).OrderBy(a => a.CreatedAt).ToListAsync(Ct);
+        audits.Count(a => a.Event == "lote_finalizado").Should().Be(2, "cada cierre del lote deja su evento");
+        audits.Where(a => a.Event == "lote_confirmado" && a.Detail!.Contains("reintento")).Should().ContainSingle()
+            .Which.Detail.Should().NotContain(".pdf").And.MatchRegex("\"reintentados\":\\s*2");
+        archivos.Length.Should().Be(4);
+    }
+
+    [PostgresFact]
+    public async Task El_reintento_solo_del_dueno_con_archivoIds_y_sin_nada_reintentable_o_lote_ajeno()
+    {
+        var (id, _, _, sp, _, _, _) = await LoteConFalloDeAlmacenamientoAsync();
+        await using var _s = sp;
+        List<Guid> fallidos;
+        await using (var ctx = NewContext())
+            fallidos = await ctx.CargaDocumentosFiles.AsNoTracking().Where(f => f.BatchId == id && f.ConfirmStatus == "fallido").Select(f => f.Id).ToListAsync(Ct);
+
+        (await ReintentarAsync(id, dueno: Guid.NewGuid())).Estado.Should().Be(ReintentarLoteEstado.NoEncontrado, "lote ajeno");
+        // Un archivo que no es de los fallidos reintentables no cuenta: nada que reintentar.
+        (await ReintentarAsync(id, archivoIds: [Guid.NewGuid()])).Estado.Should().Be(ReintentarLoteEstado.NoReintentable);
+
+        (await ReintentarAsync(id, archivoIds: [fallidos[0]])).Should().Be(new ReintentarLoteResultado(ReintentarLoteEstado.Reintentado, 1));
+
+        await using var lectura = NewContext();
+        var porId = await lectura.CargaDocumentosFiles.AsNoTracking().Where(f => fallidos.Contains(f.Id)).ToDictionaryAsync(f => f.Id, Ct);
+        porId[fallidos[0]].ConfirmStatus.Should().Be("pendiente");
+        porId[fallidos[1]].ConfirmStatus.Should().Be("fallido", "el otro no se pidió");
+    }
+
+    [PostgresFact]
+    public async Task Los_fallos_de_negocio_no_se_reintentan_ni_un_lote_que_no_esta_completado_parcial()
+    {
+        // T2 ya no es editable: fallido «estado_no_editable» (de negocio); y un listo_revision no admite reintento.
+        var m = await SembrarAsync(estadoT2: "preparado");
+        var bueno = Archivo("soat.pdf", m.T1.Id);
+        var malo = Archivo("soat.pdf", m.T2.Id);
+        var id = await LoteListoAsync(m, (bueno, "soat"), (malo, "soat"));
+        (await ReintentarAsync(id)).Estado.Should().Be(ReintentarLoteEstado.NoReintentable, "listo_revision");
+        await ConfirmarAsync(id, 2);
+        var (processor, sp, _) = Procesador(id, m);
+        await using var _s = sp;
+        await CorrerHastaTerminarAsync(processor, id);
+
+        (await ReintentarAsync(id)).Estado.Should().Be(ReintentarLoteEstado.NoReintentable, "solo hay un fallo de negocio");
+
+        await using var lectura = NewContext();
+        (await lectura.CargaDocumentosBatches.AsNoTracking().SingleAsync(b => b.Id == id, Ct)).Status.Should().Be("completado_parcial", "no se tocó");
+    }
+
+    [PostgresFact]
+    public async Task Un_lote_vencido_o_purgado_no_se_reintenta_y_si_el_dueno_empezo_otra_carga_es_lote_activo()
+    {
+        var (id, m, _, sp, _, _, _) = await LoteConFalloDeAlmacenamientoAsync();
+        await using var _s = sp;
+
+        // Otra carga del mismo dueño: ocupa el cupo y el reintento no puede volver a «confirmando».
+        var otro = Guid.CreateVersion7();
+        await using (var ctx = NewContext())
+            await new CargaDocumentosLoteRepository(ctx).CrearAsync(
+                new NuevoLoteCarga(otro, Compania, Dueno, "Gestor", "tramites", "usuario", Dueno, "manual", null, null, "zip", true, [1, 2, 3],
+                    [new NuevoTramiteLote(m.T1.Id, m.T1.ReferenceNumber, m.T1.Plate, "traspaso", m.T1.Vin, null)], DateTimeOffset.UtcNow), Ct);
+        (await ReintentarAsync(id)).Should().Be(new ReintentarLoteResultado(ReintentarLoteEstado.LoteActivo, 0, otro));
+        await using (var ctx = NewContext())
+            await ctx.CargaDocumentosBatches.Where(b => b.Id == otro).ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "cancelado")
+                .SetProperty(b => b.DekWrapped, (byte[]?)null), Ct);
+
+        // Vencido por tiempo (la purga aún no lo recogió).
+        (await ReintentarAsync(id, ahora: DateTimeOffset.UtcNow.AddYears(1))).Estado.Should().Be(ReintentarLoteEstado.Expirado);
+
+        // Purgado: sin temporales ni clave.
+        await using (var ctx = NewContext())
+            await ctx.CargaDocumentosBatches.Where(b => b.Id == id).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.PurgedAt, (DateTimeOffset?)DateTimeOffset.UtcNow).SetProperty(b => b.DekWrapped, (byte[]?)null), Ct);
+        (await ReintentarAsync(id)).Estado.Should().Be(ReintentarLoteEstado.Expirado);
+    }
+
     [PostgresFact]
     public async Task Bolsas_otro_y_anexos_generales_se_agregan_sin_reemplazar_aunque_haya_marca()
     {

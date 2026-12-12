@@ -292,8 +292,9 @@ public sealed class CargaDocumentosRevisionEndpointTests : IClassFixture<CargaDo
         var fin = yaml.IndexOf("/api/v1/tramites/envio-ot-masivo/vista-previa:", StringComparison.Ordinal);
         inicio.Should().BeGreaterThan(0);
         var bloque = yaml[inicio..fin];
-        bloque.Should().Contain("/carga-documentos/lotes/{id}/revision:").And.Contain("/carga-documentos/lotes/{id}/cancelar:");
-        bloque.Split("x-required-permission: tramites.create").Length.Should().Be(6, "iniciar, revisión (GET y PATCH), confirmar (HU #15004) y cancelar");
+        bloque.Should().Contain("/carga-documentos/lotes/{id}/revision:").And.Contain("/carga-documentos/lotes/{id}/cancelar:")
+            .And.Contain("/carga-documentos/lotes/{id}/reintentar:").And.Contain("lote_no_reintentable");
+        bloque.Split("x-required-permission: tramites.create").Length.Should().Be(7, "iniciar, revisión (GET y PATCH), confirmar (HU #15004), cancelar y reintentar (HU #15004, fallo parcial)");
         foreach (var codigo in new[]
         {
             "lote_no_encontrado", "lote_sin_archivos", "lote_no_admite_archivos", "lote_no_listo", "lote_expirado", "lote_no_cancelable",
