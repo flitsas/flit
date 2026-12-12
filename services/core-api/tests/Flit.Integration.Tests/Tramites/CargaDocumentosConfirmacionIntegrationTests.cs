@@ -122,7 +122,11 @@ public sealed class CargaDocumentosConfirmacionIntegrationTests(PostgresDatabase
     }
 
     private (CargaDocumentosProcessor Processor, ServiceProvider Sp, IAttachmentStorage Almacen) Procesador(
-        Guid loteId, Mundo m, bool editableT2 = true, params Guid[] sinAcceso)
+        Guid loteId, Mundo m, bool editableT2 = true, params Guid[] sinAcceso) =>
+        Procesador(loteId, m, [], editableT2, sinAcceso);
+
+    private (CargaDocumentosProcessor Processor, ServiceProvider Sp, IAttachmentStorage Almacen) Procesador(
+        Guid loteId, Mundo m, IReadOnlyList<DocumentoYaCargadoDto> yaCargadosT1, bool editableT2 = true, params Guid[] sinAcceso)
     {
         var almacen = Substitute.For<IAttachmentStorage>();
         almacen.SaveAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
@@ -134,7 +138,7 @@ public sealed class CargaDocumentosConfirmacionIntegrationTests(PostgresDatabase
         };
         var foto = new CargaDocumentosContextoLote(loteId, new Dictionary<Guid, TramiteContextoLote>
         {
-            [m.T1.Id] = new(new ProcedureInstanceRef(m.T1.Id, Compania, m.T1.ReferenceNumber, m.T1.Plate), true, faltantes, [], 0),
+            [m.T1.Id] = new(new ProcedureInstanceRef(m.T1.Id, Compania, m.T1.ReferenceNumber, m.T1.Plate), true, faltantes, [.. yaCargadosT1], 0),
             [m.T2.Id] = new(new ProcedureInstanceRef(m.T2.Id, Compania, m.T2.ReferenceNumber, m.T2.Plate), editableT2, faltantes, [], 0),
         });
 
@@ -149,6 +153,8 @@ public sealed class CargaDocumentosConfirmacionIntegrationTests(PostgresDatabase
         services.AddSingleton<ICargaDocumentosAccesoDueno>(new Acceso(sinAcceso));
         services.AddSingleton<ICargaDocumentosContextoProveedor>(new Foto(foto));
         services.AddSingleton(new CargaDocumentosContextoFresco());
+        services.AddScoped<Flit.Tramites.Domain.Tramites.Catalog.IDocumentTypeCatalog>(sp => new DocumentTypeCatalog(sp.GetRequiredService<FlitDbContext>()));
+        services.AddScoped<AttachmentValidator>();
         services.AddScoped<UploadAttachmentHandler>();
         services.AddScoped<AdjuntarArchivoCargaDocumentosHandler>();
         var sp = services.BuildServiceProvider();
@@ -348,5 +354,139 @@ public sealed class CargaDocumentosConfirmacionIntegrationTests(PostgresDatabase
         await CorrerHastaTerminarAsync(processor, id);
         (await repo.ObtenerPurgablesAsync(Futuro, 10, Ct)).Should().Contain(p => p.LoteId == id);
         (await repo.ObtenerPurgablesAsync(Dentro, 10, Ct)).Should().NotContain(p => p.LoteId == id, "aún dentro de la retención");
+    }
+
+    // ── HU #15005: reemplazo explícito, «gana quien carga primero», carrera y bolsas ───────────────────────────────
+
+    private async Task<Guid> SembrarAdjuntoAsync(Guid tramite, string tipo, string nombre, string? provider = null, Guid? por = null)
+    {
+        await using var ctx = NewContext();
+        var a = new ProcedureInstanceAttachment
+        {
+            Id = Guid.NewGuid(), TenantId = Compania, ProcedureInstanceId = tramite, Tipo = tipo, Filename = nombre, Mimetype = "application/pdf",
+            SizeBytes = 5, Sha256 = "x", StoragePath = "previo/" + nombre, Source = "user", Provider = provider, UploadedAt = DateTimeOffset.UtcNow.AddHours(-1),
+            UploadedBy = por,
+        };
+        ctx.Set<ProcedureInstanceAttachment>().Add(a);
+        await ctx.SaveChangesAsync(Ct);
+        return a.Id;
+    }
+
+    private async Task MarcarAsync(Guid archivo, bool? incluir, bool reemplazar)
+    {
+        await using var ctx = NewContext();
+        await ctx.CargaDocumentosFiles.Where(f => f.Id == archivo)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.DecisionInclude, incluir).SetProperty(f => f.DecisionReplace, reemplazar), Ct);
+    }
+
+    private static DocumentoYaCargadoDto YaCargado(string tipo, Guid id, string nombre, bool flito = false) =>
+        new(tipo, id, nombre, "user", flito);
+
+    [PostgresFact]
+    public async Task El_reemplazo_explicito_retira_el_anterior_con_bitacora_y_el_resto_de_la_misma_ola_se_comporta_segun_su_marca()
+    {
+        var m = await SembrarAsync();
+        var previoSoat = await SembrarAdjuntoAsync(m.T1.Id, "soat", "soat-viejo.pdf");
+        var previoRtm = await SembrarAdjuntoAsync(m.T1.Id, "rtm", "rtm-viejo.pdf");
+        var previoOtro = await SembrarAdjuntoAsync(m.T1.Id, "otro", "otro-viejo.pdf");
+        var soat = Archivo("soat.pdf", m.T1.Id);   // marcado para reemplazar
+        var rtm = Archivo("rtm.pdf", m.T1.Id);     // ya cargado SIN marca
+        var otro = Archivo("otro.pdf", m.T1.Id);   // bolsa
+        var id = await LoteListoAsync(m, (soat, "soat"), (rtm, "rtm"), (otro, "otro"));
+        await MarcarAsync(soat.Id, true, true);
+        await MarcarAsync(rtm.Id, true, false);
+        await ConfirmarAsync(id, 3);
+        var (processor, sp, _) = Procesador(id, m,
+            [YaCargado("soat", previoSoat, "soat-viejo.pdf"), YaCargado("rtm", previoRtm, "rtm-viejo.pdf")]);
+        await using var _s = sp;
+
+        await CorrerHastaTerminarAsync(processor, id);
+
+        await using var lectura = NewContext();
+        var adjuntos = await lectura.Set<ProcedureInstanceAttachment>().AsNoTracking().Where(a => a.ProcedureInstanceId == m.T1.Id).ToListAsync(Ct);
+        adjuntos.Where(a => a.Tipo == "soat").Should().ContainSingle(a => a.Filename == "soat.pdf" && a.UploadedBy == Dueno, "el anterior se retiró");
+        adjuntos.Should().NotContain(a => a.Id == previoSoat);
+        adjuntos.Should().Contain(a => a.Id == previoRtm, "sin marca no se reemplaza");
+        adjuntos.Where(a => a.Tipo == "otro").Should().HaveCount(2).And.Contain(a => a.Id == previoOtro, "las bolsas acumulan");
+        var porId = await lectura.CargaDocumentosFiles.AsNoTracking().Where(f => f.BatchId == id).ToDictionaryAsync(f => f.Id, Ct);
+        porId[soat.Id].ConfirmStatus.Should().Be("adjuntado");
+        (porId[rtm.Id].ConfirmStatus, porId[rtm.Id].ConfirmReasonCode).Should().Be(("fallido", "ya_cargado"));
+        porId[otro.Id].ConfirmStatus.Should().Be("adjuntado");
+        // Bitácora del reemplazo del soat (la misma del trámite): un evento de documento que nombra el reemplazo.
+        var eventos = await lectura.Set<ProcedureInstanceEvent>().AsNoTracking().Where(e => e.ProcedureInstanceId == m.T1.Id).ToListAsync(Ct);
+        eventos.Should().NotBeEmpty();
+        (await lectura.CargaDocumentosBatches.AsNoTracking().SingleAsync(b => b.Id == id, Ct)).Status.Should().Be("completado_parcial");
+    }
+
+    [PostgresFact]
+    public async Task Gana_quien_carga_primero_FLITO_no_se_reemplaza_aunque_este_marcado_y_conserva_su_adjunto()
+    {
+        var m = await SembrarAsync();
+        var flito = await SembrarAdjuntoAsync(m.T1.Id, "soat", "flito.pdf", provider: "flito");
+        var soat = Archivo("soat.pdf", m.T1.Id);
+        var id = await LoteListoAsync(m, (soat, "soat"));
+        await MarcarAsync(soat.Id, true, true);
+        await ConfirmarAsync(id, 1);
+        var (processor, sp, almacen) = Procesador(id, m, [YaCargado("soat", flito, "flito.pdf", flito: true)]);
+        await using var _s = sp;
+
+        await CorrerHastaTerminarAsync(processor, id);
+
+        await using var lectura = NewContext();
+        (await lectura.Set<ProcedureInstanceAttachment>().AsNoTracking().SingleAsync(a => a.ProcedureInstanceId == m.T1.Id, Ct)).Id.Should().Be(flito);
+        var f = await lectura.CargaDocumentosFiles.AsNoTracking().SingleAsync(x => x.Id == soat.Id, Ct);
+        (f.ConfirmStatus, f.ConfirmReasonCode, f.AttachmentId).Should().Be(("fallido", "ya_cargado_flito", null));
+        await almacen.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default!, default!, Ct);
+    }
+
+    [PostgresFact]
+    public async Task Carrera_otra_persona_cargo_mientras_se_revisaba_no_se_pisa_sin_marca_y_con_marca_se_reemplaza_lo_vigente()
+    {
+        var m = await SembrarAsync();
+        // La foto del lote no sabía de estos adjuntos: los cargaron otra persona después de la revisión.
+        var deOtroSoat = await SembrarAdjuntoAsync(m.T1.Id, "soat", "otro-soat.pdf", por: Guid.NewGuid());
+        var deOtroRtm = await SembrarAdjuntoAsync(m.T1.Id, "rtm", "otro-rtm.pdf", por: Guid.NewGuid());
+        var soat = Archivo("soat.pdf", m.T1.Id);  // sin marca (marcado por defecto al revisar)
+        var rtm = Archivo("rtm.pdf", m.T1.Id);    // marca de reemplazo sobre un «ya cargado» que sigue vigente (otro lo recargó)
+        var id = await LoteListoAsync(m, (soat, "soat"), (rtm, "rtm"));
+        await MarcarAsync(rtm.Id, true, true);
+        await ConfirmarAsync(id, 2);
+        var (processor, sp, _) = Procesador(id, m, [YaCargado("rtm", deOtroRtm, "otro-rtm.pdf")]);
+        await using var _s = sp;
+
+        await CorrerHastaTerminarAsync(processor, id);
+
+        await using var lectura = NewContext();
+        var adjuntos = await lectura.Set<ProcedureInstanceAttachment>().AsNoTracking().Where(a => a.ProcedureInstanceId == m.T1.Id).ToListAsync(Ct);
+        adjuntos.Should().Contain(a => a.Id == deOtroSoat, "sin marca explícita no se pisa lo del otro");
+        adjuntos.Should().NotContain(a => a.Id == deOtroRtm);
+        adjuntos.Should().ContainSingle(a => a.Tipo == "rtm" && a.UploadedBy == Dueno);
+        var porId = await lectura.CargaDocumentosFiles.AsNoTracking().Where(f => f.BatchId == id).ToDictionaryAsync(f => f.Id, Ct);
+        (porId[soat.Id].ConfirmStatus, porId[soat.Id].ConfirmReasonCode).Should().Be(("fallido", "ya_cargado"));
+        porId[rtm.Id].ConfirmStatus.Should().Be("adjuntado");
+    }
+
+    [PostgresFact]
+    public async Task Bolsas_otro_y_anexos_generales_se_agregan_sin_reemplazar_aunque_haya_marca()
+    {
+        var m = await SembrarAsync();
+        var otroPrevio = await SembrarAdjuntoAsync(m.T1.Id, "otro", "otro-viejo.pdf", provider: "flito");
+        var anexoPrevio = await SembrarAdjuntoAsync(m.T1.Id, "anexos_generales", "anexo-viejo.pdf");
+        var otro = Archivo("otro-nuevo.pdf", m.T1.Id);
+        var anexo = Archivo("anexo-nuevo.pdf", m.T1.Id);
+        var id = await LoteListoAsync(m, (otro, "otro"), (anexo, "anexos_generales"));
+        await MarcarAsync(anexo.Id, true, true);
+        await ConfirmarAsync(id, 2);
+        var (processor, sp, _) = Procesador(id, m);
+        await using var _s = sp;
+
+        await CorrerHastaTerminarAsync(processor, id);
+
+        await using var lectura = NewContext();
+        var adjuntos = await lectura.Set<ProcedureInstanceAttachment>().AsNoTracking().Where(a => a.ProcedureInstanceId == m.T1.Id).ToListAsync(Ct);
+        adjuntos.Should().HaveCount(4).And.Contain(a => a.Id == otroPrevio).And.Contain(a => a.Id == anexoPrevio);
+        (await lectura.CargaDocumentosFiles.AsNoTracking().Where(f => f.BatchId == id).Select(f => f.ConfirmStatus).ToListAsync(Ct))
+            .Should().OnlyContain(e => e == "adjuntado");
+        (await lectura.CargaDocumentosBatches.AsNoTracking().SingleAsync(b => b.Id == id, Ct)).Status.Should().Be("completado");
     }
 }

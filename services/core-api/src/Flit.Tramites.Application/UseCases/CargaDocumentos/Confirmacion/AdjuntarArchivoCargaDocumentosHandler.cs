@@ -38,8 +38,8 @@ public enum AdjuntoArchivoDesenlace
 /// <para>Reintentos sin duplicar: una ejecución repetida (el intento anterior creó el adjunto pero no alcanzó a cerrar el archivo)
 /// reconoce su propio adjunto y solo cierra el archivo. Los fallos técnicos (almacenamiento, base, concurrencia del trámite) se
 /// PROPAGAN: el procesador decide el reintento con el contador de intentos.</para>
-/// <para>Punto de extensión (HU 3.5): <see cref="ResolverYaCargado"/> es el único lugar donde «ya cargado» se decide; hoy NUNCA
-/// reemplaza.</para>
+/// <para>Punto de extensión (HU 3.5): <see cref="ResolverYaCargado"/> es el único lugar donde «ya cargado» se decide (reemplazo
+/// explícito, «gana quien carga primero», carrera con otra persona y bolsas; HU #15005).</para>
 /// </summary>
 public sealed class AdjuntarArchivoCargaDocumentosHandler(
     ICargaDocumentosConfirmacionRepository repositorio,
@@ -80,7 +80,10 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
             return await CerrarAsync(lote, archivo, new ResultadoConfirmacionArchivo(CargaDocumentosConfirmEstado.Adjuntado, null, previo.Id), ahora, ct)
                 .ConfigureAwait(false);
 
-        var yaCargado = ResolverYaCargado(tipo, vigentes);
+        // Reemplazo: solo con la marca explícita que la persona dejó sobre un «ya cargado» en la revisión (decision_replace) y que
+        // sigue siendo un «ya cargado» marcado con el estado de AHORA. Un archivo marcado «incluir» sin esa marca nunca reemplaza.
+        var reemplazoMarcado = archivo.DecisionReplace && e.Reemplazar;
+        var yaCargado = ResolverYaCargado(tipo, vigentes, reemplazoMarcado);
         if (yaCargado is not null)
             return await CerrarAsync(lote, archivo, Fallido(yaCargado), ahora, ct).ConfigureAwait(false);
 
@@ -121,12 +124,19 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
     }
 
     /// <summary>
-    /// ÚNICO punto donde se decide qué pasa con un tipo que el trámite YA tiene (HU 3.5 lo amplía: reemplazo explícito,
-    /// «gana quien carga primero», bolsas y carrera con otra persona). Hoy es conservador: NUNCA reemplaza.
-    /// Las bolsas (<see cref="AttachmentRules.TiposMultiples"/>) siempre se agregan: <see cref="UploadAttachmentHandler"/> no retira nada.
+    /// ÚNICO punto donde se decide qué pasa con un tipo que el trámite YA tiene (HU #15005, opción C), con lo vigente LEÍDO AHORA:
+    /// <list type="bullet">
+    ///   <item>Bolsas (<see cref="AttachmentRules.TiposMultiples"/>): siempre se agregan, sin conflicto ni reemplazo.</item>
+    ///   <item>Lo vigente lo cargó FLITO («gana quien carga primero», HU #13265): nunca se reemplaza, aunque esté marcado.</item>
+    ///   <item>Hay algo vigente y NO hay marca explícita de reemplazo (incluye lo que otra persona cargó mientras se revisaba):
+    ///   no se pisa; queda <c>ya_cargado</c>.</item>
+    ///   <item>Hay algo vigente y hay marca explícita: se adjunta; <see cref="UploadAttachmentHandler"/> retira el anterior con su
+    ///   bitácora de reemplazo. Si ya no hay nada vigente, simplemente se agrega.</item>
+    /// </list>
     /// </summary>
+    /// <param name="reemplazoMarcado">La persona marcó reemplazar este «ya cargado» en la revisión y sigue siéndolo hoy.</param>
     /// <returns>El motivo por el que NO se adjunta, o <c>null</c> si se puede adjuntar.</returns>
-    internal static string? ResolverYaCargado(string tipo, IReadOnlyList<AdjuntoVigenteTramite> vigentes)
+    internal static string? ResolverYaCargado(string tipo, IReadOnlyList<AdjuntoVigenteTramite> vigentes, bool reemplazoMarcado)
     {
         if (!AttachmentRules.ReemplazaAlSubir(tipo))
             return null;
@@ -135,8 +145,7 @@ public sealed class AdjuntarArchivoCargaDocumentosHandler(
         if (existentes.Any(a => ExternalAttachmentRules.IsFromProvider(a.Provider)))
             return CargaDocumentosMotivos.YaCargadoFlito;
 
-        // Con o sin marca de reemplazo, hoy no se retira lo que el trámite ya tiene. Si desapareció desde la revisión, se agrega.
-        return existentes.Count > 0 ? CargaDocumentosMotivos.YaCargado : null;
+        return existentes.Count > 0 && !reemplazoMarcado ? CargaDocumentosMotivos.YaCargado : null;
     }
 
     /// <summary>
