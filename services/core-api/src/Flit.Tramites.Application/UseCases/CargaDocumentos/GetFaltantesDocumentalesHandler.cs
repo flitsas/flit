@@ -60,9 +60,27 @@ public sealed class GetFaltantesDocumentalesHandler(
         if (resueltos.Elegibles.Count == 0)
             return new FaltantesDocumentalesResponse([], resueltos.NoDisponibles);
 
-        var datos = await lector
-            .LeerAsync(resueltos.Elegibles, cruzaTenants: principal.Perfil == CargaDocumentosPerfil.Ot, ct)
-            .ConfigureAwait(false);
+        var calculo = await CalcularParaElegiblesAsync(
+            resueltos.Elegibles, cruzaTenants: principal.Perfil == CargaDocumentosPerfil.Ot, ct).ConfigureAwait(false);
+        return new FaltantesDocumentalesResponse(calculo.Items, [.. resueltos.NoDisponibles, .. calculo.NoEncontrados]);
+    }
+
+    /// <summary>
+    /// HU #15001 — el mismo cálculo para trámites que YA fueron resueltos como elegibles (visibles y editables): lo usa el worker
+    /// del lote, que no tiene principal ni JWT y trabaja sobre el conjunto congelado al crear el lote. Una sola lectura en bloque
+    /// para todos los trámites (sin N+1). Devuelve además cuántas decisiones de prenda VIGENTES tiene cada trámite, que el
+    /// clasificador necesita para distinguir «prenda sin decisión» de «el trámite no lo necesita».
+    /// </summary>
+    public async Task<FaltantesLoteCalculo> CalcularParaElegiblesAsync(
+        IReadOnlyList<ProcedureInstanceRef> elegibles,
+        bool cruzaTenants,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(elegibles);
+        if (elegibles.Count == 0)
+            return new FaltantesLoteCalculo([], [], new Dictionary<Guid, int>());
+
+        var datos = await lector.LeerAsync(elegibles, cruzaTenants, ct).ConfigureAwait(false);
         var datosPorId = datos.GroupBy(d => d.Instancia.Id).ToDictionary(g => g.Key, g => g.First());
 
         // Memorias por llamada: la matriz es la misma para todos los trámites del mismo tipo y organismo.
@@ -71,22 +89,24 @@ public sealed class GetFaltantesDocumentalesHandler(
             matrixProvider is null ? null : new MatrizMemorizada(matrixProvider), catalogo);
         var camaraMemo = new Dictionary<string, IReadOnlyList<CamaraComercioRequirement>>(StringComparer.Ordinal);
 
-        var items = new List<TramiteFaltantesDto>(resueltos.Elegibles.Count);
-        var noDisponibles = resueltos.NoDisponibles.ToList();
-        foreach (var elegible in resueltos.Elegibles)
+        var items = new List<TramiteFaltantesDto>(elegibles.Count);
+        var noEncontrados = new List<TramiteNoDisponible>();
+        var prendas = new Dictionary<Guid, int>();
+        foreach (var elegible in elegibles)
         {
             // Visible y elegible pero sin lectura (borrado entre una consulta y otra): falla cerrado como «no encontrado».
             if (!datosPorId.TryGetValue(elegible.Id, out var dato))
             {
-                noDisponibles.Add(new TramiteNoDisponible(
+                noEncontrados.Add(new TramiteNoDisponible(
                     elegible.Id, CargaDocumentosNoDisponible.NoEncontrado, CargaDocumentosNoDisponible.MotivoNoEncontrado));
                 continue;
             }
 
+            prendas[elegible.Id] = dato.PrendasVigentes.Count;
             items.Add(await CalcularAsync(dato, completitud, catalogo, camaraMemo, ct).ConfigureAwait(false));
         }
 
-        return new FaltantesDocumentalesResponse(items, noDisponibles);
+        return new FaltantesLoteCalculo(items, noEncontrados, prendas);
     }
 
     private async Task<TramiteFaltantesDto> CalcularAsync(

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Flit.Tramites.Application.BulkTramites.Processing;
 using Flit.Tramites.Application.BulkTramites.SubmitBatch;
 using Flit.Tramites.Application.UseCases.Catalogs;
@@ -456,6 +457,15 @@ public static class DependencyInjection
         services.AddScoped<UseCases.CargaDocumentos.CrearLoteCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.SubirArchivoCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.GetLoteCargaDocumentosHandler>();
+        // Épica #14676 (HU #15001) — worker de análisis del lote: clasificación y conflictos. El OCR es un punto de extensión
+        // (HU 3.2 registra su implementación antes de esta: TryAdd no la pisa).
+        services.AddSingleton(sp => new UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoCache(sp.GetService<TimeProvider>()));
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoLoteCargador>();
+        // HU #15002 — el paso real: OCR del trámite reutilizado, cruce placa+VIN y tolerancia a fallos del proveedor.
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.ICargaDocumentosOcrPaso,
+            UseCases.CargaDocumentos.Proceso.OcrCargaDocumentosPaso>();
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.AnalizarArchivoCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.IniciarLoteCargaDocumentosHandler>();
         // Épica #14676 (HU #14993) — endpoint masivo de faltantes: ids o ID/placa, tope y mensajes por lote.
         services.AddScoped<UseCases.CargaDocumentos.ConsultarFaltantesLoteHandler>();
         // Épica #14676 (HU #14998) — plantilla zip con carpetas ID_placa/ y faltantes.txt (reutiliza la consulta de faltantes).
@@ -463,6 +473,11 @@ public static class DependencyInjection
         // Épica #14676 (HU #14999) — cancelar un lote no confirmado y purgar los vencidos (borrado criptográfico de temporales).
         services.AddScoped<UseCases.CargaDocumentos.CancelarLoteCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.PurgarCargaDocumentosVencidosHandler>();
+        // Épica #14676 (HU #15003) — consulta y decisiones de la revisión del lote (la foto del lote es la misma del worker).
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.ICargaDocumentosContextoProveedor>(
+            sp => sp.GetRequiredService<UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoLoteCargador>());
+        services.AddScoped<UseCases.CargaDocumentos.Revision.ConsultarRevisionLoteCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.Revision.GuardarDecisionesRevisionCargaDocumentosHandler>();
 
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();
