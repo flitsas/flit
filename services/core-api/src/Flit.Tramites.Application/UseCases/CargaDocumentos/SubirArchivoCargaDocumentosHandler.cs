@@ -134,7 +134,7 @@ public sealed class SubirArchivoCargaDocumentosHandler(
         // ID de negocio → trámite del LOTE. Nunca se consulta procedure_instances desde el nombre de una carpeta.
         var porCodigo = new Dictionary<string, Guid>(StringComparer.Ordinal);
         foreach (var t in tramites)
-            porCodigo.TryAdd(CargaDocumentosResolverTramites.NormalizarId(t.TramiteCode), t.ProcedureInstanceId);
+            porCodigo.TryAdd(PlantillaCargaNombres.SegmentoId(t.TramiteCode), t.ProcedureInstanceId); // misma regla con que la plantilla (HU #14998) nombra la carpeta
 
         var maxArchivos = Math.Max(0, settings.MaxFilesPerBatch - lote.FilesCount);
         var recibidos = new List<ArchivoRecibidoDto>();
@@ -193,7 +193,7 @@ public sealed class SubirArchivoCargaDocumentosHandler(
                 var archivoId = Guid.CreateVersion7();
                 var guardado = await temporales.GuardarAsync(dek, lote.Id, archivoId, contenido, ct).ConfigureAwait(false);
 
-                Guid? destino = porCodigo.TryGetValue(ZipPlantillaLector.IdDeCarpeta(candidata.Carpeta), out var instanceId) ? instanceId : null;
+                Guid? destino = porCodigo.TryGetValue(PlantillaCargaNombres.SegmentoId(ZipPlantillaLector.IdDeCarpeta(candidata.Carpeta)), out var instanceId) ? instanceId : null;
                 filas.Add(new NuevoArchivoLote(archivoId, destino, candidata.Nombre, candidata.Carpeta, mimetype, contenido.Length, sha, guardado.StoragePath));
                 recibidos.Add(new ArchivoRecibidoDto(archivoId, candidata.Nombre, contenido.Length, destino, candidata.Carpeta));
             }

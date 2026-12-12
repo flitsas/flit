@@ -34,6 +34,9 @@ internal static class CargaDocumentosEndpoints
     /// <summary>Permiso existente que habilita adjuntar documentos a un trámite (no se crea uno nuevo, ADR-0100).</summary>
     public const string Permiso = "tramites.create";
 
+    /// <summary>HU #14998 (ADR-0100 §5.2): plantilla zip con una carpeta <c>ID_placa/</c> y su <c>faltantes.txt</c> por trámite.</summary>
+    public const string RutaPlantilla = "/api/v1/tramites/carga-documentos/plantilla";
+
     public const string SeleccionVacia = "seleccion_vacia";
     public const string ExcedeTope = "excede_tope_tramites";
     public const string CompaniaRequerida = "compania_requerida";
@@ -51,6 +54,17 @@ internal static class CargaDocumentosEndpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        app.MapPost(RutaPlantilla, PlantillaAsync)
+            .RequireAuthorization()
+            .RequireModulePermission(Permiso)
+            .WithName("PostCargaDocumentosPlantilla")
+            .WithSummary("Plantilla zip (carpeta ID_placa/ y faltantes.txt por trámite) para armar la carga masiva (solo lectura, hasta 100)")
+            .Produces(StatusCodes.Status200OK, contentType: "application/zip")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         return app;
     }
@@ -99,5 +113,58 @@ internal static class CargaDocumentosEndpoints
             return ConsolidadoLoteEndpoints.Problema(StatusCodes.Status400BadRequest, ExcedeTope,
                 $"Puedes cargar hasta {ex.Maximo} trámites a la vez. Quita {ex.Pedidos - ex.Maximo} de la selección.");
         }
+    }
+
+    /// <summary>
+    /// HU #14998 — mismo principal, alcance, topes y errores que <c>/faltantes</c> (la consulta es la misma). Sin ningún trámite
+    /// elegible responde 422 <c>sin_tramites_elegibles</c> con un texto único: no distingue «ajeno» de «inexistente».
+    /// </summary>
+    private static async Task<IResult> PlantillaAsync(
+        HttpContext http,
+        [FromBody] CargaDocumentosSeleccionBody? body,
+        GenerarPlantillaCargaHandler handler,
+        CancellationToken ct)
+    {
+        if (ConsolidadoLoteEndpoints.UsuarioDelToken(http.User) is not { } usuarioId)
+            return Results.Unauthorized();
+
+        var (tenantId, isSuperAdmin) = RequestTenantResolver.FromItems(http);
+        if (isSuperAdmin && (tenantId is null || tenantId == Guid.Empty))
+        {
+            return ConsolidadoLoteEndpoints.Problema(StatusCodes.Status400BadRequest, CompaniaRequerida,
+                "Elige la compañía cuyos trámites quieres consultar.");
+        }
+
+        var principal = CargaDocumentosPrincipal.DeUsuario(
+            usuarioId, isSuperAdmin ? CargaDocumentosPerfil.SuperAdmin : CargaDocumentosPerfil.Gestor, tenantId);
+
+        PlantillaCargaDatos datos;
+        try
+        {
+            datos = await handler.HandleAsync(
+                principal,
+                body?.InstanceIds,
+                body?.Tramites?.Select(t => new CargaDocumentosReferencia(t.Id, t.Placa)).ToList(),
+                ct).ConfigureAwait(false);
+        }
+        catch (SeleccionVaciaException ex)
+        {
+            return ConsolidadoLoteEndpoints.Problema(StatusCodes.Status400BadRequest, SeleccionVacia, ex.Message);
+        }
+        catch (ExcedeTopeTramitesException ex)
+        {
+            return ConsolidadoLoteEndpoints.Problema(StatusCodes.Status400BadRequest, ExcedeTope,
+                $"Puedes cargar hasta {ex.Maximo} trámites a la vez. Quita {ex.Pedidos - ex.Maximo} de la selección.");
+        }
+        catch (PlantillaSinTramitesException)
+        {
+            return ConsolidadoLoteEndpoints.Problema(StatusCodes.Status422UnprocessableEntity, CargaDocumentosErrores.SinTramitesElegibles,
+                "Ninguno de los trámites pedidos admite carga de documentos.");
+        }
+
+        return Results.Stream(
+            stream => GenerarPlantillaCargaHandler.EscribirZipAsync(stream, datos, ct),
+            "application/zip",
+            GenerarPlantillaCargaHandler.NombreArchivoZip);
     }
 }
