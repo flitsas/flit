@@ -458,15 +458,6 @@ const OT_COLUMN_KEYS: readonly string[] = OT_PROCEDURES_COLUMNS.map((c) => c.key
 
 export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?: string }) {
   const { show } = useToast();
-  /**
-   * HU #14968 — un 403 OT_PROCEDURE_OUT_OF_SCOPE en una acción se avisa con toast y el mismo texto
-   * de la pantalla «Sin alcance»; sin modal nuevo ni pérdida de contexto. Devuelve true si lo atendió.
-   */
-  const avisarSinAlcance = (err: unknown): boolean => {
-    if (!esFueraDeAlcanceOt(err)) return false;
-    show(OT_SIN_ALCANCE_TEXTO, "error");
-    return true;
-  };
   const [status, setStatus] = useState<UiStatus>("loading");
   const [rows, setRows] = useState<OtClientProcedure[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -655,6 +646,26 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   const [detailInitialPanel, setDetailInitialPanel] = useState<"timeline" | null>(null);
   // Panel lateral derecho — detalle del trámite
   const [detailProcedure, setDetailProcedure] = useState<OtClientProcedure | null>(null);
+  /**
+   * HU #14968 — un 403 OT_PROCEDURE_OUT_OF_SCOPE en una acción se avisa con toast y el mismo texto
+   * de la pantalla «Sin alcance». Se cierran el modal de la acción y el detalle: la acción ya no es
+   * posible, y el toast (z-100) quedaría tapado por el fondo del modal (z-1200) y no se leería.
+   * La bandeja queda como estaba (contexto conservado). Devuelve true si lo atendió.
+   */
+  const avisarSinAlcance = (err: unknown): boolean => {
+    if (!esFueraDeAlcanceOt(err)) return false;
+    setApproveTarget(null);
+    setMandatarioTarget(null);
+    setAssignTarget(null);
+    setRevokeTarget(null);
+    setDecideRevocationTarget(null);
+    setUpdatePlateTarget(null);
+    setRejectTarget(null);
+    setLtTarget(null);
+    setDetailProcedure(null);
+    show(OT_SIN_ALCANCE_TEXTO, "error");
+    return true;
+  };
   // Previsualización inline del consolidado (sin forzar descarga).
   const [preview, setPreview] = useState<{
     open: boolean;
@@ -1026,6 +1037,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     busquedaAplicada.trim() !== "" ||
     periodo !== "Sin periodo" ||
     statusFilter !== ESTADO_POR_DEFECTO;
+
 
   /** Quitar un chip aplica el cambio de inmediato: el chip describe lo que ya está filtrando. */
   const quitarCondicion = useCallback((fieldId: string) => {
