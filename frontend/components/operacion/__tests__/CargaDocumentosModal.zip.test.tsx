@@ -106,7 +106,7 @@ describe('CargaDocumentosModal · pestaña Zip (HU 5.3)', () => {
     await user.upload(inputZip(), zip());
     expect(await screen.findByText(/Zip cargado: mi-carga\.zip · 2 MB/)).toBeInTheDocument();
     expect(crearLoteZip).toHaveBeenCalledWith(['i-1', 'i-2'], expect.any(String), 'A');
-    expect(subirZip).toHaveBeenCalledWith('L1', expect.any(File), expect.any(Function), expect.anything());
+    expect(subirZip).toHaveBeenCalledWith('L1', expect.any(File), expect.any(Function), expect.anything(), 'A');
     const analizar = screen.getByRole('button', { name: /Analizar documentos/ });
     expect(analizar).toBeEnabled();
     await user.click(analizar);

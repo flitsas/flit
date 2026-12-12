@@ -216,3 +216,46 @@ describe('fuenteHttpCargaDocumentos · revisión (HU 5.5)', () => {
     });
   });
 });
+
+describe('fuenteHttpCargaDocumentos · subirZip (X-Tenant-Id en el XHR)', () => {
+  class XhrFalso {
+    static ultimo: XhrFalso;
+    cabeceras: Record<string, string> = {};
+    upload: { onprogress: unknown } = { onprogress: null };
+    status = 200;
+    responseText = JSON.stringify({ archivos: [], rechazados: [], totalArchivos: 0 });
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    url = '';
+    constructor() {
+      XhrFalso.ultimo = this;
+    }
+    open(_m: string, url: string) {
+      this.url = url;
+    }
+    setRequestHeader(k: string, v: string) {
+      this.cabeceras[k] = v;
+    }
+    send() {
+      this.onload?.();
+    }
+    abort() {}
+  }
+
+  const subir = (tenantId?: string) =>
+    fuenteHttpCargaDocumentos.subirZip('L1', new File(['x'], 'a.zip'), () => {}, undefined, tenantId);
+
+  beforeEach(() => vi.stubGlobal('XMLHttpRequest', XhrFalso));
+
+  it('con compañía elegida (Super Admin) la cabecera X-Tenant-Id va en el XHR', async () => {
+    await subir('tenant-9');
+    expect(XhrFalso.ultimo.url).toContain('/carga-documentos/lotes/L1/archivos');
+    expect(XhrFalso.ultimo.cabeceras['X-Tenant-Id']).toBe('tenant-9');
+  });
+
+  it('sin compañía (Gestor) no se manda X-Tenant-Id', async () => {
+    await subir(undefined);
+    expect(XhrFalso.ultimo.cabeceras['X-Tenant-Id']).toBeUndefined();
+  });
+});

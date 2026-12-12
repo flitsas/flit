@@ -36,6 +36,7 @@ export interface FuenteCargaDocumentos {
     file: File,
     onProgreso: (fraccion: number) => void,
     signal?: AbortSignal,
+    tenantId?: string,
   ): Promise<ResultadoSubidaZip>;
   /** HU 5.4: crea el lote «Por trámite» (`origen: porTramite`), idempotente por `claveIdempotencia`. */
   crearLotePorTramite(instanceIds: readonly string[], claveIdempotencia: string, tenantId?: string): Promise<LoteCreado>;

@@ -103,6 +103,7 @@ export function useCargaZip(ids: readonly string[], tenantId: string | undefined
             if (!ctl.signal.aborted) setZip({ estado: 'subiendo', nombre: file.name, progreso: p });
           },
           ctl.signal,
+          tenantId,
         );
         if (ctl.signal.aborted) return;
         setZip({ estado: 'listo', zip: zipListoDesdeRespuesta(lote.current.id, file, r) });

@@ -1,5 +1,4 @@
 import { apiUrl, request, tenantHeader, TramitesApiError } from '@/lib/api/tramites-client';
-import { getToken } from '@/lib/api/client';
 import type { FuenteCargaDocumentos } from './fuente';
 import {
   CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO,
@@ -263,12 +262,15 @@ const reintentarLote: FuenteCargaDocumentos['reintentarLote'] = async (loteId, t
 };
 
 /** Subida con progreso: `fetch` no lo expone, así que va por XMLHttpRequest (mismo JWT y misma URL). */
-const subirZip: FuenteCargaDocumentos['subirZip'] = (loteId, file, onProgreso, signal) =>
+const subirZip: FuenteCargaDocumentos['subirZip'] = (loteId, file, onProgreso, signal, tenantId) =>
   new Promise<ResultadoSubidaZip>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', apiUrl(`${RUTA_LOTES}/${encodeURIComponent(loteId)}/archivos`));
-    const token = getToken();
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    // Mismas cabeceras que el resto de la fuente (Bearer + X-Tenant-Id): el lote se creó con ellas y sin
+    // X-Tenant-Id el Super Admin recibe 404 lote_no_encontrado.
+    for (const [nombre, valor] of Object.entries(tenantHeader(tenantId) as Record<string, string>)) {
+      xhr.setRequestHeader(nombre, valor);
+    }
     xhr.upload.onprogress = (ev) => {
       if (ev.lengthComputable && ev.total > 0) onProgreso(ev.loaded / ev.total);
     };
