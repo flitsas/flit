@@ -186,7 +186,7 @@ function PestanaPorTramite({
         <button
           type="button"
           onClick={onReintentar}
-          className="rounded-lg border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+          className="rounded-lg border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
         >
           Reintentar
         </button>
@@ -236,7 +236,7 @@ function PestanaPorTramite({
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`Abrir el trámite ${t.referenceNumber} en una pestaña nueva`}
-                      className="inline-flex items-center gap-1 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                      className="inline-flex items-center gap-1 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
                     >
                       {t.referenceNumber}
                       <Icono nombre="ojo" className="h-3.5 w-3.5" />
@@ -278,7 +278,7 @@ function PestanaPorTramite({
         <button
           type="button"
           onClick={() => setVisibles((v) => v + FILAS_POR_TANDA)}
-          className="self-start rounded-lg border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+          className="self-start rounded-lg border border-[var(--border-strong)] px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
         >
           Mostrar más trámites ({restantes} restantes)
         </button>
@@ -491,14 +491,14 @@ export function CargaDocumentosModal({
                 <button
                   type="button"
                   onClick={() => setConfirmandoSalida(false)}
-                  className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                  className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
                 >
                   Seguir aquí
                 </button>
                 <button
                   type="button"
                   onClick={salir}
-                  className="rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                  className="rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
                 >
                   Salir
                 </button>
@@ -519,7 +519,7 @@ export function CargaDocumentosModal({
                 <button
                   type="button"
                   onClick={pedirCierre}
-                  className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                  className="rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
                 >
                   Volver
                 </button>
@@ -527,7 +527,7 @@ export function CargaDocumentosModal({
                   type="button"
                   disabled={!hayCarga}
                   onClick={() => void analizar()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-11"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-11!"
                 >
                   <Icono nombre="nube-subir" className="h-4 w-4" />
                   Analizar documentos

@@ -112,7 +112,7 @@ export function anuncioCarga(l: LoteCarga): string {
 }
 
 const BOTON_BASE =
-  'inline-flex min-h-11 items-center justify-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60';
+  'inline-flex min-h-11! items-center justify-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60';
 
 export interface CargaDocumentosAlertCardProps {
   lote: LoteCarga;

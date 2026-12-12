@@ -90,7 +90,7 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
             aria-expanded={abierto}
             aria-controls={panelId}
             onClick={() => onAlternar(clave)}
-            className="flex min-h-11 w-full items-center gap-2 px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flit-brand"
+            className="flex min-h-11! w-full items-center gap-2 px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flit-brand"
           >
             {cabecera}
           </button>

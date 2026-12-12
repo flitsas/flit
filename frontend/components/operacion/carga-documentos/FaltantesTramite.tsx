@@ -53,7 +53,7 @@ export function FaltantesTramite({ faltantes, yaCargados, hrefTramite }: Faltant
                 type="button"
                 aria-expanded={abierta}
                 onClick={() => setAbierta((v) => !v)}
-                className="font-semibold text-flit-brand-ink underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                className="font-semibold text-flit-brand-ink underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
               >
                 {abierta ? 'ver menos' : `y ${resto} más`}
               </button>

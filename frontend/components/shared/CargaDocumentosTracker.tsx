@@ -250,7 +250,7 @@ export function CargaDocumentosTracker() {
                 type="button"
                 data-autofocus
                 onClick={() => setConfirmando(false)}
-                className="min-h-11 rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+                className="min-h-11! rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
               >
                 Cancelar
               </button>
@@ -260,7 +260,7 @@ export function CargaDocumentosTracker() {
                 onClick={() => {
                   void s.descartar().finally(() => setConfirmando(false));
                 }}
-                className="min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60"
+                className="min-h-11! rounded-lg px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60"
                 style={{ background: 'var(--badge-danger-fg)' }}
               >
                 {s.cancelando ? 'Descartando…' : 'Descartar'}

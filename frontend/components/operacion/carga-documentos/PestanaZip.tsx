@@ -27,7 +27,7 @@ export interface PestanaZipProps {
 }
 
 const BOTON_BASE =
-  'inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 min-h-11';
+  'inline-flex items-center gap-1.5 rounded-lg px-4 py-2 max-lg:min-h-11! text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 min-h-11';
 const BOTON_SEC = `${BOTON_BASE} border border-[var(--border-strong)] text-foreground hover:bg-secondary`;
 const BOTON_PRI = `${BOTON_BASE} bg-flit-brand text-white hover:opacity-90`;
 
@@ -147,7 +147,7 @@ export function PestanaZip({
               disabled={quitando}
               aria-busy={quitando}
               aria-label={`Quitar el zip ${zip.zip.nombre}`}
-              className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60"
+              className="inline-flex min-h-11! items-center gap-1 rounded-lg px-2 text-xs font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60"
             >
               <Icono nombre="cerrar" className="h-3.5 w-3.5" />
               {quitando ? 'Quitando…' : 'Quitar zip'}

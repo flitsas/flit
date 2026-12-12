@@ -21,7 +21,7 @@ export interface ZonaSueltaTramiteProps {
 }
 
 const BOTON_SEC =
-  'inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11';
+  'inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!';
 
 export function ZonaSueltaTramite({
   tramiteId,
@@ -72,7 +72,7 @@ export function ZonaSueltaTramite({
                   type="button"
                   aria-label={`Quitar ${f.name}`}
                   onClick={() => onQuitar(i)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-foreground hover:bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-foreground hover:bg-card focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11!"
                 >
                   <Icono nombre="cerrar" className="h-3.5 w-3.5" />
                   Quitar

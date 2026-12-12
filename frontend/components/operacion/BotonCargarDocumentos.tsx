@@ -56,7 +56,7 @@ export function BotonCargarDocumentos({ marcados, esSuperAdmin }: BotonCargarDoc
         aria-describedby={motivo ? idAyuda : undefined}
         title={motivo ?? undefined}
         onClick={() => setAbierto(true)}
-        className="inline-flex items-center gap-1 rounded-lg bg-flit-brand px-2.5 py-1 font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-11"
+        className="inline-flex items-center gap-1 rounded-lg bg-flit-brand px-2.5 py-1 font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-11!"
       >
         <Icono nombre="nube-subir" className="h-3.5 w-3.5" />
         {etiquetaBoton(seleccion.entran.length, marcados.length)}

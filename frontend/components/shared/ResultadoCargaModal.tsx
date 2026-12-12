@@ -108,21 +108,21 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
       footer={
         conResultado ? (
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" disabled={r.reintentando} onClick={onNuevaCarga}>
+            <Button className="min-h-11!" variant="secondary" disabled={r.reintentando} onClick={onNuevaCarga}>
               Nueva carga
             </Button>
-            <Button disabled={r.reintentando} onClick={() => onVolverAlListado(datos)}>
+            <Button className="min-h-11!" disabled={r.reintentando} onClick={() => onVolverAlListado(datos)}>
               Volver al listado
             </Button>
           </div>
         ) : (
           <div className="flex flex-wrap justify-end gap-2">
             {vencido || fallo ? (
-              <Button disabled={r.reintentando} onClick={() => onVolverAlListado(null)}>
+              <Button className="min-h-11!" disabled={r.reintentando} onClick={() => onVolverAlListado(null)}>
                 Volver al listado
               </Button>
             ) : (
-              <Button variant="secondary" onClick={onCerrar}>
+              <Button className="min-h-11!" variant="secondary" onClick={onCerrar}>
                 Cerrar
               </Button>
             )}
@@ -170,7 +170,7 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
           <InlineAlert
             tone={estado === 'error' ? 'error' : 'info'}
             action={
-              <Button size="sm" onClick={r.recargar}>
+              <Button className="max-lg:min-h-11!" size="sm" onClick={r.recargar}>
                 Reintentar
               </Button>
             }
@@ -194,7 +194,7 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
                 {r.errorReintento ? <InlineAlert tone="error">{r.errorReintento}</InlineAlert> : null}
                 {reintentables > 0 ? (
                   <div className="flex justify-end">
-                    <Button variant="secondary" size="sm" disabled={r.reintentando} onClick={() => void reintentar()}>
+                    <Button className="max-lg:min-h-11!" variant="secondary" size="sm" disabled={r.reintentando} onClick={() => void reintentar()}>
                       {r.reintentando ? 'Reintentando…' : textoReintentar(reintentables)}
                     </Button>
                   </div>

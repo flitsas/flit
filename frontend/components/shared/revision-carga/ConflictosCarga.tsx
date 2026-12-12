@@ -60,7 +60,7 @@ export function AvisoReemplazoMasivo({ items, deshabilitado, decidirVarios }: Av
         vivo={false}
         action={
           pendientes.length > 0 ? (
-            <Button size="sm" variant="secondary" disabled={deshabilitado} onClick={() => setConfirmando(true)} data-testid="reemplazar-en-todos">
+            <Button className="max-lg:min-h-11!" size="sm" variant="secondary" disabled={deshabilitado} onClick={() => setConfirmando(true)} data-testid="reemplazar-en-todos">
               {TEXTO_BOTON_REEMPLAZAR_TODOS}
             </Button>
           ) : undefined
@@ -80,10 +80,10 @@ export function AvisoReemplazoMasivo({ items, deshabilitado, decidirVarios }: Av
           onClose={() => setConfirmando(false)}
           footer={
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" data-autofocus onClick={() => setConfirmando(false)}>
+              <Button className="min-h-11!" variant="ghost" data-autofocus onClick={() => setConfirmando(false)}>
                 {TEXTO_CANCELAR_REEMPLAZO}
               </Button>
-              <Button variant="alerta" onClick={aplicar}>
+              <Button className="min-h-11!" variant="alerta" onClick={aplicar}>
                 {pendientes.length === 1 ? 'Reemplazar 1 documento' : `Reemplazar ${pendientes.length.toLocaleString('es-CO')} documentos`}
               </Button>
             </div>
@@ -143,7 +143,7 @@ export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMa
         <Button
           size="sm"
           variant={reemplazando ? 'secondary' : 'primary'}
-          className="mt-1.5 min-h-11"
+          className="mt-1.5 min-h-11!"
           disabled={deshabilitado}
           aria-describedby={consecuenciaId}
           onClick={() => onMarcar(item.archivoId, !reemplazando)}

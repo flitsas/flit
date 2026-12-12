@@ -17,7 +17,7 @@ export interface AvisoLoteActivoProps {
 }
 
 const BOTON =
-  'inline-flex min-h-11 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60';
+  'inline-flex min-h-11! items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60';
 
 export function AvisoLoteActivo({ ocupado, error, onRetomar, onCancelarYEmpezar }: AvisoLoteActivoProps) {
   return (

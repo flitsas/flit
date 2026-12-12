@@ -158,10 +158,10 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
                   </p>
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
-                  <Button variant="ghost" disabled={ocupado} onClick={() => setConfirmandoCancelar(true)}>
+                  <Button className="min-h-11!" variant="ghost" disabled={ocupado} onClick={() => setConfirmandoCancelar(true)}>
                     Cancelar carga
                   </Button>
-                  <Button
+                  <Button className="min-h-11!"
                     disabled={sinMarcar || ocupado}
                     title={sinMarcar ? 'Marca al menos un documento.' : undefined}
                     onClick={() => void confirmar()}
@@ -180,7 +180,7 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
           <InlineAlert
             tone="error"
             action={
-              <Button size="sm" onClick={r.recargar}>
+              <Button className="max-lg:min-h-11!" size="sm" onClick={r.recargar}>
                 Reintentar
               </Button>
             }
@@ -221,10 +221,10 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
                 ) : null}
                 {hayVarios ? (
                   <div className="flex justify-end gap-2">
-                    <Button variant="ghost" size="sm" onClick={abrirTodo}>
+                    <Button className="max-lg:min-h-11!" variant="ghost" size="sm" onClick={abrirTodo}>
                       Abrir todos
                     </Button>
-                    <Button variant="ghost" size="sm" onClick={plegarTodo}>
+                    <Button className="max-lg:min-h-11!" variant="ghost" size="sm" onClick={plegarTodo}>
                       Plegar todos
                     </Button>
                   </div>
@@ -277,10 +277,10 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
           onClose={() => setConfirmandoCancelar(false)}
           footer={
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" data-autofocus disabled={cancelando} onClick={() => setConfirmandoCancelar(false)}>
+              <Button className="min-h-11!" variant="ghost" data-autofocus disabled={cancelando} onClick={() => setConfirmandoCancelar(false)}>
                 Seguir revisando
               </Button>
-              <Button variant="alerta" disabled={cancelando} onClick={() => void cancelarCarga()}>
+              <Button className="min-h-11!" variant="alerta" disabled={cancelando} onClick={() => void cancelarCarga()}>
                 {cancelando ? 'Cancelando…' : 'Cancelar carga'}
               </Button>
             </div>
