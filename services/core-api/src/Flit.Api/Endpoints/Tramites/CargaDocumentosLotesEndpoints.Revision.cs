@@ -1,5 +1,6 @@
 using Flit.Admin.Domain.OtClientProcedures;
 using Flit.Tramites.Application.UseCases.CargaDocumentos;
+using Flit.Tramites.Application.UseCases.CargaDocumentos.Confirmacion;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Revision;
 using Microsoft.AspNetCore.Mvc;
@@ -33,6 +34,14 @@ internal static partial class CargaDocumentosLotesEndpoints
             .WithName("GuardarDecisionesRevisionLoteCargaDocumentos")
             .WithSummary("Guarda decisiones de la revisión: marcar, tipo y trámite (todo o nada)")
             .Produces<DecisionesGuardadasDto>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        grupo.MapPost("{id:guid}/confirmar", ConfirmarAsync)
+            .WithName("ConfirmarLoteCargaDocumentos")
+            .WithSummary("Confirma la revisión: el worker adjunta lo marcado por el camino del trámite (idempotente)")
+            .Produces<LoteCargaDocumentosDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -89,6 +98,26 @@ internal static partial class CargaDocumentosLotesEndpoints
             .ToList();
         var r = await handler.HandleAsync(principal, id, decisiones, ct).ConfigureAwait(false);
         return r.Ok ? Results.Ok(r.Valor) : ProblemaDe(r.Error!, []);
+    }
+
+    private static async Task<IResult> ConfirmarAsync(
+        Guid id,
+        HttpContext http,
+        ConfirmarLoteCargaDocumentosHandler handler,
+        IOtClientProcedureRepository bandeja,
+        CancellationToken ct)
+    {
+        if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
+            return Results.Unauthorized();
+
+        var r = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
+        if (r.Ok)
+            return Results.Json(r.Valor, statusCode: StatusCodes.Status202Accepted);
+
+        // AC de la HU 3.4: el modo «automática por regla» (previsto, no activado) se rechaza con 400 al confirmar.
+        return r.Error!.Codigo == CargaDocumentosErrores.ConfirmacionAutomaticaNoHabilitada
+            ? Problema(StatusCodes.Status400BadRequest, r.Error.Codigo, r.Error.Mensaje)
+            : ProblemaDe(r.Error, []);
     }
 
     private static async Task<IResult> CancelarAsync(

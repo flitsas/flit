@@ -10,7 +10,8 @@ namespace Flit.Tramites.Application.UseCases.CargaDocumentos;
 /// </summary>
 public sealed class GetLoteCargaDocumentosHandler(
     ICargaDocumentosLoteRepository repositorio,
-    ICargaDocumentosOcrSwitch ocrSwitch)
+    ICargaDocumentosOcrSwitch ocrSwitch,
+    ICargaDocumentosConfirmacionRepository? confirmacion = null)
 {
     public async Task<LoteCargaDocumentosDto?> PorIdAsync(CargaDocumentosPrincipal principal, Guid loteId, CancellationToken ct = default)
     {
@@ -40,6 +41,10 @@ public sealed class GetLoteCargaDocumentosHandler(
     {
         var settings = await repositorio.ObtenerSettingsAsync(ct).ConfigureAwait(false);
         var config = await ocrSwitch.GetAsync(ct).ConfigureAwait(false);
-        return LoteCargaDocumentosDto.Desde(lote, settings, config.MaxZipMb);
+        // El avance de la confirmación se cuenta solo cuando el lote ya confirmó (una consulta agregada; el polling del resto no la paga).
+        var avance = confirmacion is not null && lote.ConfirmedAt is not null
+            ? await confirmacion.ObtenerAvanceConfirmacionAsync(lote.Id, lote.TenantId, ct).ConfigureAwait(false)
+            : null;
+        return LoteCargaDocumentosDto.Desde(lote, settings, config.MaxZipMb, avance);
     }
 }

@@ -59,6 +59,14 @@ public static class CargaDocumentosMotivos
     /// <summary>Fallo técnico (almacenamiento, base, tiempo agotado) tras los intentos permitidos.</summary>
     public const string ErrorTecnico = "error_tecnico";
 
+    // ── Confirmación (HU #15004): motivo con el que un archivo queda sin cargar en confirm_reason_code ──────────────
+
+    /// <summary>La persona lo desmarcó en la revisión: no se adjunta y así figura en el resultado.</summary>
+    public const string DesmarcadoPorUsuario = "desmarcado_por_usuario";
+
+    /// <summary>El almacenamiento (o la base) falló al adjuntar tras los intentos permitidos; el archivo temporal sigue ahí.</summary>
+    public const string ErrorAlmacenamiento = "error_almacenamiento";
+
     /// <summary>Motivos que son error del archivo (el resto son clasificaciones de un archivo bien analizado).</summary>
     public static bool EsError(string? codigo) =>
         codigo is ArchivoCorrupto or ArchivoNoEncontrado or ErrorTecnico;

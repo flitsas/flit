@@ -7049,6 +7049,57 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
 
+  /api/v1/tramites/carga-documentos/lotes/{id}/confirmar:
+    post:
+      operationId: ConfirmarLoteCargaDocumentos
+      tags: [Tramites, CargaDocumentos]
+      summary: Confirma la revisión; el worker adjunta lo marcado por el camino del trámite
+      description: >
+        HU #15004. Sin cuerpo: se confirma lo que quedó marcado en la revisión (`PATCH /revision`). El lote pasa de `listo_revision` a
+        `confirmando` y responde 202 con el lote; el adjuntado lo hace el worker, archivo por archivo, con el MISMO camino que la carga
+        individual del trámite (validaciones, versionado, bitácora de documento, veredicto OCR y consolidado), y con la identidad del
+        dueño del lote. Se sigue con `GET /lotes/{id}`: `estado` (`confirmando` → `completado` o `completado_parcial`) y
+        `avance.archivosAdjuntados` / `archivosNoCargados` / `archivosPorConfirmar`. Un archivo que falla no frena al resto.
+        Idempotente: confirmar un lote ya `confirmando`, `completado` o `completado_parcial` responde 202 con el mismo lote y no duplica
+        adjuntos. Antes de adjuntar cada archivo se revalida con el estado de ese momento (acceso del dueño, estado editable,
+        prenda sin decisión, FLITO, lo cargado mientras se revisaba); lo que ya no se puede cargar queda sin cargar con su motivo y NUNCA
+        se reemplaza un documento existente (el reemplazo explícito es de la HU 3.5). Códigos en `error`: 400 `sin_documentos_marcados`
+        y `confirmacion_automatica_no_habilitada` (el modo `automatica_por_regla` está previsto, no activado); 404 `lote_no_encontrado`
+        (también el lote de otra persona o compañía); 409 `lote_no_listo` y `lote_expirado`. Refresca la actividad del lote.
+      x-required-permission: tramites.create
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: "Solo Super Admin: la compañía con la que trabaja. Para el resto lo impone el JWT."
+          schema: { type: string, format: uuid }
+      responses:
+        "202":
+          description: El lote queda `confirmando` (o ya lo estaba / ya terminó).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoteCargaDocumentos" }
+        "400":
+          description: "`sin_documentos_marcados` o `confirmacion_automatica_no_habilitada`."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "401": { description: Sin token válido. }
+        "403": { description: Sin el permiso `tramites.create`. }
+        "404":
+          description: "`lote_no_encontrado` (también el lote de otra persona o compañía)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "409":
+          description: "`lote_no_listo` (sigue analizando, se canceló o falló) o `lote_expirado`."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+
   /api/v1/tramites/carga-documentos/lotes/{id}/cancelar:
     post:
       operationId: CancelarLoteCargaDocumentos
@@ -26308,6 +26359,9 @@ components:
             archivosConError: { type: integer }
             tramitesTotal: { type: integer }
             archivosProcesados: { type: integer, description: "Analizados + con error: el numerador del avance (40 de 100)." }
+            archivosAdjuntados: { type: integer, description: "HU #15004. Ya quedaron en su trámite. Con el lote confirmando o terminado (0 antes)." }
+            archivosNoCargados: { type: integer, description: "HU #15004. Cerrados sin cargar (desmarcados, con motivo o fallidos). Con el lote confirmando o terminado." }
+            archivosPorConfirmar: { type: integer, description: "HU #15004. Todavía por adjuntar. 0 cuando el lote terminó." }
         limites:
           type: object
           properties:
