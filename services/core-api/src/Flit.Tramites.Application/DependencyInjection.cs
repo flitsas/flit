@@ -473,6 +473,11 @@ public static class DependencyInjection
         // Épica #14676 (HU #14999) — cancelar un lote no confirmado y purgar los vencidos (borrado criptográfico de temporales).
         services.AddScoped<UseCases.CargaDocumentos.CancelarLoteCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.PurgarCargaDocumentosVencidosHandler>();
+        // Épica #14676 (HU #15003) — consulta y decisiones de la revisión del lote (la foto del lote es la misma del worker).
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.ICargaDocumentosContextoProveedor>(
+            sp => sp.GetRequiredService<UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoLoteCargador>());
+        services.AddScoped<UseCases.CargaDocumentos.Revision.ConsultarRevisionLoteCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.Revision.GuardarDecisionesRevisionCargaDocumentosHandler>();
 
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();
