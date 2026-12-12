@@ -458,6 +458,11 @@ public static class DependencyInjection
         services.AddScoped<UseCases.CargaDocumentos.GetLoteCargaDocumentosHandler>();
         // Épica #14676 (HU #14993) — endpoint masivo de faltantes: ids o ID/placa, tope y mensajes por lote.
         services.AddScoped<UseCases.CargaDocumentos.ConsultarFaltantesLoteHandler>();
+        // Épica #14676 (HU #14998) — plantilla zip con carpetas ID_placa/ y faltantes.txt (reutiliza la consulta de faltantes).
+        services.AddScoped<UseCases.CargaDocumentos.GenerarPlantillaCargaHandler>();
+        // Épica #14676 (HU #14999) — cancelar un lote no confirmado y purgar los vencidos (borrado criptográfico de temporales).
+        services.AddScoped<UseCases.CargaDocumentos.CancelarLoteCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.PurgarCargaDocumentosVencidosHandler>();
 
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();
