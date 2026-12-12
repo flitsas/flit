@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { guardarBlob } from '@/lib/guardar-blob';
+import { TEXTO_CANCELAR_FALLA, TEXTO_NO_CANCELABLE } from '@/lib/tramites/carga-documentos/lote';
 import { obtenerFuenteCargaDocumentos } from '@/lib/tramites/carga-documentos/fuente';
 import {
   mensajeErrorPlantilla,
+  ErrorCargaDocumentos,
   mensajeErrorSubidaZip,
   validarZip,
   zipListoDesdeRespuesta,
@@ -21,7 +23,7 @@ export type EstadoPlantilla = { estado: 'reposo' } | { estado: 'generando' } | {
 export type EstadoZip =
   | { estado: 'vacio' }
   | { estado: 'subiendo'; nombre: string; progreso: number }
-  | { estado: 'error'; mensaje: string }
+  | { estado: 'error'; mensaje: string; /** 409 `lote_activo`: el lote que ya tiene la persona. */ loteActivoId?: string }
   | { estado: 'listo'; zip: ZipListo };
 
 const nuevaClave = () =>
@@ -32,6 +34,8 @@ const nuevaClave = () =>
 export function useCargaZip(ids: readonly string[], tenantId: string | undefined, limiteInicialMb: number) {
   const [plantilla, setPlantilla] = useState<EstadoPlantilla>({ estado: 'reposo' });
   const [zip, setZip] = useState<EstadoZip>({ estado: 'vacio' });
+  const [quitando, setQuitando] = useState(false);
+  const [errorQuitar, setErrorQuitar] = useState<string | null>(null);
   // Límite real: el del lote cuando llega; mientras, el de la config / contrato (200 MB por defecto).
   const [limiteDelLote, setLimiteDelLote] = useState<number | null>(null);
   const limiteMb = limiteDelLote ?? limiteInicialMb;
@@ -103,7 +107,13 @@ export function useCargaZip(ids: readonly string[], tenantId: string | undefined
         if (ctl.signal.aborted) return;
         setZip({ estado: 'listo', zip: zipListoDesdeRespuesta(lote.current.id, file, r) });
       } catch (e) {
-        if (!ctl.signal.aborted) setZip({ estado: 'error', mensaje: mensajeErrorSubidaZip(e, limiteVigente) });
+        if (!ctl.signal.aborted) {
+          setZip({
+            estado: 'error',
+            mensaje: mensajeErrorSubidaZip(e, limiteVigente),
+            loteActivoId: e instanceof ErrorCargaDocumentos && e.codigo === 'lote_activo' ? e.loteActivoId : undefined,
+          });
+        }
       } finally {
         abortos.current.delete(ctl);
       }
@@ -111,7 +121,46 @@ export function useCargaZip(ids: readonly string[], tenantId: string | undefined
     [ids, tenantId, limiteMb],
   );
 
-  const quitar = useCallback(() => setZip({ estado: 'vacio' }), []);
+  /** El lote del zip ya no sirve: se olvida su id y la clave de idempotencia (la misma clave devolvería el cancelado). */
+  const olvidarLote = useCallback(() => {
+    lote.current = { clave: nuevaClave() };
+  }, []);
 
-  return { plantilla, descargarPlantilla, zip, subir, quitar, limiteMb };
+  /**
+   * «Quitar zip»: si ya existe un lote, lo cancela con `POST …/cancelar` (HU 5.4) y recién entonces vacía la pestaña.
+   * Si no se puede cancelar, el zip se queda y se dice por qué.
+   */
+  const quitar = useCallback(async () => {
+    const id = lote.current.id;
+    setErrorQuitar(null);
+    if (id) {
+      setQuitando(true);
+      try {
+        await obtenerFuenteCargaDocumentos().cancelarLote(id, tenantId);
+      } catch (e) {
+        const err = e instanceof ErrorCargaDocumentos ? e : null;
+        if (err?.status !== 404) {
+          setErrorQuitar(err?.codigo === 'lote_no_cancelable' ? TEXTO_NO_CANCELABLE : TEXTO_CANCELAR_FALLA);
+          return;
+        }
+      } finally {
+        setQuitando(false);
+      }
+      olvidarLote();
+    }
+    setZip({ estado: 'vacio' });
+  }, [tenantId, olvidarLote]);
+
+  /** Al salir de la ventana con el zip subido y sin analizar: se cancela el lote (mejor esfuerzo). */
+  const descartarLote = useCallback(() => {
+    const id = lote.current.id;
+    if (!id) return;
+    olvidarLote();
+    void obtenerFuenteCargaDocumentos().cancelarLote(id, tenantId).catch(() => undefined);
+  }, [tenantId, olvidarLote]);
+
+  /** Tras cancelar el lote activo ajeno (409): limpia el error para que se pueda subir de nuevo. */
+  const reiniciar = useCallback(() => setZip({ estado: 'vacio' }), []);
+
+  return { plantilla, descargarPlantilla, zip, subir, quitar, quitando, errorQuitar, descartarLote, reiniciar, limiteMb };
 }

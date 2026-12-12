@@ -23,6 +23,8 @@ import { fetchOtProfile } from "@/lib/api/admin-ot";
 import { SEGMENTO_ORGANISMO_PROPIO, extractTransitOfficeIdFromPath, resolveOtTransitOfficeId } from "@/components/admin/transit-offices/ot-nav";
 import { DrFlitAssistant, DR_FLIT_UI_ENABLED } from "@/components/dr-flit";
 import { LoteDescargaTracker, LoteDescargaTrackerProvider } from "@/components/shared/LoteDescargaTracker";
+import { CargaDocumentosTracker, CargaDocumentosTrackerProvider } from "@/components/shared/CargaDocumentosTracker";
+import { canCargarDocumentosMasivo } from "@/lib/tramites/carga-documentos/permisos";
 import { tramitesNav } from "./dock/tramitesNav";
 import { ACCIONES_BUSCADOR, PLACA_BUSCADOR } from "@/components/inicio/destinos";
 
@@ -83,6 +85,8 @@ function useCurrentUser() {
       tenantId: (payload.tenant_id as string) ?? null,
       // HU #13382 — el seguimiento del lote de descarga masiva solo se monta con el permiso (sin polling inútil).
       puedeDescargaMasiva: canDescargarConsolidadosMasivo(payload),
+      // Épica #14676 (HU 5.4) — la tarjeta de la carga de documentos solo se monta con el permiso (sin consultas inútiles).
+      puedeCargarDocumentos: canCargarDocumentosMasivo(payload),
     };
   });
   return user;
@@ -202,57 +206,61 @@ export function Shell({
     // cualquier página (p. ej. el listado al crear el lote o ante 409 `lote_activo`) pueda pedir que se
     // muestre un lote con `useMostrarLoteDescarga`.
     <LoteDescargaTrackerProvider habilitado={Boolean(currentUser?.puedeDescargaMasiva)}>
-      <SuiteShell
-        productCode="tramites"
-        productName="Trámites"
-        nav={nav}
-        user={user}
-        loadApps={loadApps}
-        // Las páginas de Inicio (`/inicio/…`, p. ej. los listados por NIT de Comparendos) marcan el botón Inicio como
-        // activo: el shell compara con `homeHref`, y `/inicio` redirige al dashboard.
-        homeHref={pathname.startsWith("/inicio/") ? "/inicio" : "/"}
-        search={searchActual}
-        onLogout={onLogout}
-        // HU #14480 — buscador Ctrl K: atajos del listado y placa, solo si el rol ve Trámites en el dock.
-        searchActions={ACCIONES_BUSCADOR}
-        plateSearch={PLACA_BUSCADOR}
-        layout="app"
-        overlay={
-          <>
-            {/* DR. FLIT — HU #14770/#14772: API de plataforma o env de emergencia. */}
-            {showDrFlitUi ? (
-              <DrFlitAssistant
-                displayName={currentUser?.displayName ?? currentUser?.email ?? null}
-                routeScope={`${pathname}|${activeModule}`}
-                historialPlacaEnabled={hasModule("historial-placa")}
-                canSearchValidaciones={hasModule("validaciones")}
-                // Épica #12718 — al caso de soporte solo va un nombre real: `displayName` es null si el token no lo trae
-                // (no cae al correo); sin nombre, la persona lo escribe.
-                supportContact={{ name: currentUser?.displayName ?? null, email: currentUser?.email || null }}
-              />
-            ) : null}
-            {/* HU #13382 — aviso del lote arriba a la derecha del contenido: fuera de la barra de marca (#12237),
-                del dock y del botón de Dr. FLIT. */}
-            <LoteDescargaTracker />
-          </>
-        }
-        footer={
-          <footer
-            className="shrink-0 px-4 md:px-6 py-2 border-t text-[10px] text-center"
-            style={{
-              borderColor: dark ? "rgba(255,255,255,0.08)" : "var(--color-flit-gray)",
-              color: dark ? "rgba(255,255,255,0.55)" : "rgba(22,39,68,0.6)",
-            }}
-          >
-            <a href={FLIT_PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
-              Políticas de Privacidad y Términos de Uso
-            </a>{" "}
-            · © 2026 FLIT · Todos los derechos reservados · Protegido por cifrado TLS · Auditoría continua · ISO 27001
-          </footer>
-        }
-      >
-        {children}
-      </SuiteShell>
+      {/* Épica #14676 (HU 5.4) — seguimiento global del lote de carga de documentos (tarjeta hermana de la descarga). */}
+      <CargaDocumentosTrackerProvider habilitado={Boolean(currentUser?.puedeCargarDocumentos)}>
+        <SuiteShell
+          productCode="tramites"
+          productName="Trámites"
+          nav={nav}
+          user={user}
+          loadApps={loadApps}
+          // Las páginas de Inicio (`/inicio/…`, p. ej. los listados por NIT de Comparendos) marcan el botón Inicio como
+          // activo: el shell compara con `homeHref`, y `/inicio` redirige al dashboard.
+          homeHref={pathname.startsWith("/inicio/") ? "/inicio" : "/"}
+          search={searchActual}
+          onLogout={onLogout}
+          // HU #14480 — buscador Ctrl K: atajos del listado y placa, solo si el rol ve Trámites en el dock.
+          searchActions={ACCIONES_BUSCADOR}
+          plateSearch={PLACA_BUSCADOR}
+          layout="app"
+          overlay={
+            <>
+              {/* DR. FLIT — HU #14770/#14772: API de plataforma o env de emergencia. */}
+              {showDrFlitUi ? (
+                <DrFlitAssistant
+                  displayName={currentUser?.displayName ?? currentUser?.email ?? null}
+                  routeScope={`${pathname}|${activeModule}`}
+                  historialPlacaEnabled={hasModule("historial-placa")}
+                  canSearchValidaciones={hasModule("validaciones")}
+                  // Épica #12718 — al caso de soporte solo va un nombre real: `displayName` es null si el token no lo trae
+                  // (no cae al correo); sin nombre, la persona lo escribe.
+                  supportContact={{ name: currentUser?.displayName ?? null, email: currentUser?.email || null }}
+                />
+              ) : null}
+              {/* HU #13382 — aviso del lote arriba a la derecha del contenido: fuera de la barra de marca (#12237),
+                  del dock y del botón de Dr. FLIT. */}
+              <LoteDescargaTracker />
+              <CargaDocumentosTracker />
+            </>
+          }
+          footer={
+            <footer
+              className="shrink-0 px-4 md:px-6 py-2 border-t text-[10px] text-center"
+              style={{
+                borderColor: dark ? "rgba(255,255,255,0.08)" : "var(--color-flit-gray)",
+                color: dark ? "rgba(255,255,255,0.55)" : "rgba(22,39,68,0.6)",
+              }}
+            >
+              <a href={FLIT_PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
+                Políticas de Privacidad y Términos de Uso
+              </a>{" "}
+              · © 2026 FLIT · Todos los derechos reservados · Protegido por cifrado TLS · Auditoría continua · ISO 27001
+            </footer>
+          }
+        >
+          {children}
+        </SuiteShell>
+      </CargaDocumentosTrackerProvider>
     </LoteDescargaTrackerProvider>
   );
 }

@@ -131,3 +131,53 @@ describe('fuenteHttpCargaDocumentos · zip con plantilla (HU 5.3)', () => {
     });
   });
 });
+
+describe('fuenteHttpCargaDocumentos · lote en segundo plano (HU 5.4)', () => {
+  it('crea el lote «Por trámite» con origen porTramite e Idempotency-Key', async () => {
+    fetchMock.mockResolvedValueOnce(okJson({ lote: { id: 'L1' } }));
+    const r = await fuenteHttpCargaDocumentos.crearLotePorTramite(['a'], 'clave-1', 'T9');
+    expect(r.id).toBe('L1');
+    const { init, headers } = llamada();
+    expect(JSON.parse(init.body as string)).toEqual({ instanceIds: ['a'], origen: 'porTramite' });
+    expect(headers.get('Idempotency-Key')).toBe('clave-1');
+    expect(headers.get('X-Tenant-Id')).toBe('T9');
+  });
+
+  it('sube un archivo con instanceId ANTES de file', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 202 }));
+    await fuenteHttpCargaDocumentos.subirArchivoTramite('L1', 'i-1', new File(['x'], 'a.pdf'));
+    const { url, init } = llamada();
+    expect(url).toContain('/lotes/L1/archivos');
+    expect([...(init.body as FormData).keys()]).toEqual(['instanceId', 'file']);
+  });
+
+  it('inicia con 202 sin cuerpo y cancela con 204', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 202 }));
+    await fuenteHttpCargaDocumentos.iniciarLote('L1');
+    expect(fetchMock.mock.calls[0][0]).toContain('/lotes/L1/iniciar');
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await fuenteHttpCargaDocumentos.cancelarLote('L1');
+    expect(fetchMock.mock.calls[1][0]).toContain('/lotes/L1/cancelar');
+  });
+
+  it('409 lote_no_cancelable sale como error tipado con su código', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'lote_no_cancelable', detail: 'ya se confirma' }), { status: 409, headers: { 'content-type': 'application/problem+json' } }),
+    );
+    await expect(fuenteHttpCargaDocumentos.cancelarLote('L1')).rejects.toMatchObject({ status: 409, codigo: 'lote_no_cancelable' });
+  });
+
+  it('lote activo: 204 es null; 200 trae el avance normalizado', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await fuenteHttpCargaDocumentos.obtenerLoteActivo()).toBeNull();
+    fetchMock.mockResolvedValueOnce(okJson({ id: 'L2', estado: 'listo_revision', avance: { archivosTotal: 10, archivosProcesados: 10 } }));
+    const l = await fuenteHttpCargaDocumentos.obtenerLoteActivo();
+    expect(l).toMatchObject({ id: 'L2', estado: 'listo_revision' });
+    expect(fetchMock.mock.calls[1][0]).toContain('/lotes/activo');
+  });
+
+  it('sin red: error con status 0', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(fuenteHttpCargaDocumentos.obtenerLote('L1')).rejects.toMatchObject({ status: 0 });
+  });
+});

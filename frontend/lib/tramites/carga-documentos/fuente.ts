@@ -1,5 +1,6 @@
 import { fuenteHttpCargaDocumentos } from './fuente-http';
 import type { LoteCreado, ResultadoSubidaZip } from './zip';
+import type { LoteCarga } from './lote';
 import {
   CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO,
   type ConfigCargaDocumentos,
@@ -34,6 +35,24 @@ export interface FuenteCargaDocumentos {
     onProgreso: (fraccion: number) => void,
     signal?: AbortSignal,
   ): Promise<ResultadoSubidaZip>;
+  /** HU 5.4: crea el lote «Por trámite» (`origen: porTramite`), idempotente por `claveIdempotencia`. */
+  crearLotePorTramite(instanceIds: readonly string[], claveIdempotencia: string, tenantId?: string): Promise<LoteCreado>;
+  /** HU 5.4: sube UN archivo del lote asignado a la fila `instanceId` (modo por trámite). */
+  subirArchivoTramite(
+    loteId: string,
+    instanceId: string,
+    file: File,
+    signal?: AbortSignal,
+    tenantId?: string,
+  ): Promise<void>;
+  /** HU 5.4: `POST …/iniciar` (202, idempotente): pasa el lote a la cola de análisis. */
+  iniciarLote(loteId: string, tenantId?: string): Promise<void>;
+  /** HU 5.4: `GET …/lotes/{id}`; un 404 sale como `ErrorCargaDocumentos` con `lote_no_encontrado`. */
+  obtenerLote(loteId: string, signal?: AbortSignal, tenantId?: string): Promise<LoteCarga>;
+  /** HU 5.4: `GET …/lotes/activo`; `null` si no hay (204). */
+  obtenerLoteActivo(signal?: AbortSignal, tenantId?: string): Promise<LoteCarga | null>;
+  /** HU 5.4: `POST …/cancelar` (204; también si ya estaba cancelado). 409 `lote_no_cancelable`. */
+  cancelarLote(loteId: string, tenantId?: string): Promise<void>;
 }
 
 /**
@@ -78,6 +97,25 @@ export const fuenteSimulada: FuenteCargaDocumentos = {
     onProgreso(1);
     return { archivos: [{ instanceId: 'simulado' }], rechazados: [], totalArchivos: 1 };
   },
+  async crearLotePorTramite() {
+    return { id: 'lote-simulado', maxZipMb: CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO.maxZipMb };
+  },
+  async subirArchivoTramite() {},
+  async iniciarLote() {},
+  async obtenerLote(loteId) {
+    return {
+      id: loteId,
+      estado: 'listo_revision',
+      origen: 'porTramite',
+      totalTramites: 1,
+      avance: { archivosTotal: 1, archivosAnalizados: 1, archivosConError: 0, tramitesTotal: 1, archivosProcesados: 1 },
+      venceSinActividadEn: null,
+    };
+  },
+  async obtenerLoteActivo() {
+    return null;
+  },
+  async cancelarLote() {},
 };
 
 /** Fuente vigente de la ventana: la HTTP real (HU 5.2). La simulada queda solo para pruebas. */

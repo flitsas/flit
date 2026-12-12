@@ -21,6 +21,9 @@ export interface PestanaZipProps {
   onDescargar: () => void;
   onSubir: (file: File) => void;
   onQuitar: () => void;
+  /** HU 5.4: cancelando el lote en el servidor. */
+  quitando?: boolean;
+  errorQuitar?: string | null;
 }
 
 const BOTON_BASE =
@@ -28,7 +31,17 @@ const BOTON_BASE =
 const BOTON_SEC = `${BOTON_BASE} border border-[var(--border-strong)] text-foreground hover:bg-secondary`;
 const BOTON_PRI = `${BOTON_BASE} bg-flit-brand text-white hover:opacity-90`;
 
-export function PestanaZip({ tramites, plantilla, zip, limiteMb, onDescargar, onSubir, onQuitar }: PestanaZipProps) {
+export function PestanaZip({
+  tramites,
+  plantilla,
+  zip,
+  limiteMb,
+  onDescargar,
+  onSubir,
+  onQuitar,
+  quitando = false,
+  errorQuitar = null,
+}: PestanaZipProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const idAyuda = useId();
   const generando = plantilla.estado === 'generando';
@@ -131,13 +144,20 @@ export function PestanaZip({ tramites, plantilla, zip, limiteMb, onDescargar, on
             <button
               type="button"
               onClick={onQuitar}
+              disabled={quitando}
+              aria-busy={quitando}
               aria-label={`Quitar el zip ${zip.zip.nombre}`}
-              className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand"
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-wait disabled:opacity-60"
             >
               <Icono nombre="cerrar" className="h-3.5 w-3.5" />
-              Quitar zip
+              {quitando ? 'Quitando…' : 'Quitar zip'}
             </button>
           </div>
+          {errorQuitar ? (
+            <InlineAlert tone="error" compact>
+              {errorQuitar}
+            </InlineAlert>
+          ) : null}
           {zip.zip.rechazados > 0 ? (
             <InlineAlert tone="warning" compact>
               {zip.zip.rechazados === 1
@@ -148,7 +168,7 @@ export function PestanaZip({ tramites, plantilla, zip, limiteMb, onDescargar, on
         </div>
       ) : null}
 
-      {zip.estado === 'error' ? (
+      {zip.estado === 'error' && !zip.loteActivoId ? (
         <div>
           <InlineAlert tone="error" compact>
             {zip.mensaje}

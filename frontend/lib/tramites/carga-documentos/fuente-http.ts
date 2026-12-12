@@ -7,7 +7,8 @@ import {
   type NoDisponible,
   type RespuestaFaltantes,
 } from './tipos';
-import { ErrorCargaDocumentos, type ResultadoSubidaZip } from './zip';
+import { ErrorCargaDocumentos, type LoteCreado, type ResultadoSubidaZip } from './zip';
+import { normalizarLote } from './lote';
 
 /**
  * Épica #14676 · HU 5.2 — fuente HTTP real de la ventana de carga de documentos. Usa el mismo cliente
@@ -104,27 +105,107 @@ const descargarPlantilla: FuenteCargaDocumentos['descargarPlantilla'] = async (i
   };
 };
 
-const crearLoteZip: FuenteCargaDocumentos['crearLoteZip'] = async (instanceIds, claveIdempotencia, tenantId) => {
+/** Convierte lo que lance `request`/`fetch` en el error tipado de la carga (red caída = status 0). */
+function aErrorDeLlamada(e: unknown): unknown {
+  if (e instanceof TramitesApiError) {
+    const p = e.problem;
+    return new ErrorCargaDocumentos(
+      e.status,
+      typeof p?.error === 'string' ? p.error : null,
+      e.message,
+      typeof p?.loteActivoId === 'string' ? p.loteActivoId : undefined,
+    );
+  }
+  if (e instanceof DOMException && e.name === 'AbortError') return e;
+  if (e instanceof ErrorCargaDocumentos) return e;
+  return new ErrorCargaDocumentos(0, null, 'Sin conexión');
+}
+
+async function crearLote(
+  origen: 'zip' | 'porTramite',
+  instanceIds: readonly string[],
+  claveIdempotencia: string,
+  tenantId?: string,
+): Promise<LoteCreado> {
   try {
     const r = await request<{ lote?: { id?: string; limites?: { maxZipMb?: number } } }>(RUTA_LOTES, {
       method: 'POST',
       headers: { ...tenantHeader(tenantId), 'Idempotency-Key': claveIdempotencia.slice(0, 100) },
-      body: JSON.stringify({ instanceIds: instanceIds.slice(0, MAX_POR_LLAMADA), origen: 'zip' }),
+      body: JSON.stringify({ instanceIds: instanceIds.slice(0, MAX_POR_LLAMADA), origen }),
     });
     const id = r?.lote?.id;
     if (!id) throw new ErrorCargaDocumentos(500, null, 'Respuesta sin lote');
     return { id, maxZipMb: r?.lote?.limites?.maxZipMb ?? null };
   } catch (e) {
-    if (e instanceof TramitesApiError) {
-      const p = e.problem;
-      throw new ErrorCargaDocumentos(
-        e.status,
-        typeof p?.error === 'string' ? p.error : null,
-        e.message,
-        typeof p?.loteActivoId === 'string' ? p.loteActivoId : undefined,
-      );
-    }
-    throw e;
+    throw aErrorDeLlamada(e);
+  }
+}
+
+const crearLoteZip: FuenteCargaDocumentos['crearLoteZip'] = (ids, clave, tenantId) =>
+  crearLote('zip', ids, clave, tenantId);
+
+const crearLotePorTramite: FuenteCargaDocumentos['crearLotePorTramite'] = (ids, clave, tenantId) =>
+  crearLote('porTramite', ids, clave, tenantId);
+
+const rutaLote = (id: string, sufijo = '') => `${RUTA_LOTES}/${encodeURIComponent(id)}${sufijo}`;
+
+/** Un archivo por llamada: `instanceId` va ANTES de `file` (el servidor lo lee en streaming). */
+const subirArchivoTramite: FuenteCargaDocumentos['subirArchivoTramite'] = async (
+  loteId,
+  instanceId,
+  file,
+  signal,
+  tenantId,
+) => {
+  const form = new FormData();
+  form.append('instanceId', instanceId);
+  form.append('file', file);
+  try {
+    const res = await fetch(apiUrl(rutaLote(loteId, '/archivos')), {
+      method: 'POST',
+      headers: tenantHeader(tenantId),
+      body: form,
+      signal,
+    });
+    if (!res.ok) throw aErrorCarga(res.status, await res.text().catch(() => ''));
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
+const iniciarLote: FuenteCargaDocumentos['iniciarLote'] = async (loteId, tenantId) => {
+  try {
+    await request<void>(rutaLote(loteId, '/iniciar'), { method: 'POST', headers: tenantHeader(tenantId) });
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
+const obtenerLote: FuenteCargaDocumentos['obtenerLote'] = async (loteId, signal, tenantId) => {
+  try {
+    const raw = await request<unknown>(rutaLote(loteId), { headers: tenantHeader(tenantId), signal });
+    const lote = normalizarLote(raw);
+    if (!lote) throw new ErrorCargaDocumentos(500, null, 'Respuesta sin lote');
+    return lote;
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
+const obtenerLoteActivo: FuenteCargaDocumentos['obtenerLoteActivo'] = async (signal, tenantId) => {
+  try {
+    const raw = await request<unknown>(`${RUTA_LOTES}/activo`, { headers: tenantHeader(tenantId), signal });
+    return normalizarLote(raw);
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
+const cancelarLote: FuenteCargaDocumentos['cancelarLote'] = async (loteId, tenantId) => {
+  try {
+    await request<void>(rutaLote(loteId, '/cancelar'), { method: 'POST', headers: tenantHeader(tenantId) });
+  } catch (e) {
+    throw aErrorDeLlamada(e);
   }
 };
 
@@ -167,4 +248,10 @@ export const fuenteHttpCargaDocumentos: FuenteCargaDocumentos = {
   descargarPlantilla,
   crearLoteZip,
   subirZip,
+  crearLotePorTramite,
+  subirArchivoTramite,
+  iniciarLote,
+  obtenerLote,
+  obtenerLoteActivo,
+  cancelarLote,
 };

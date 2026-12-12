@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Icono } from '@flit/ui/Icono';
 import { VehicleLoader } from '@flit/ui/Loader';
 import { Modal } from '@/components/atom/Modal';
@@ -37,10 +37,14 @@ import {
 import { estadoLabel } from '@/lib/tramites/estados';
 import { hrefTramite } from '@/lib/tramites/href-tramite';
 import { FaltantesTramite } from './carga-documentos/FaltantesTramite';
+import { AvisoLoteActivo } from './carga-documentos/AvisoLoteActivo';
 import { PestanaZip } from './carga-documentos/PestanaZip';
+import { VistaAnalizando } from './carga-documentos/VistaAnalizando';
 import { useCargaZip } from './carga-documentos/useCargaZip';
 import { ZonaSueltaTramite } from './carga-documentos/ZonaSueltaTramite';
-import type { ZipListo } from '@/lib/tramites/carga-documentos/zip';
+import { ErrorCargaDocumentos, type ZipListo } from '@/lib/tramites/carga-documentos/zip';
+import { enviarLotePorTramite, ErrorEnvioLote, iniciarConTexto } from '@/lib/tramites/carga-documentos/enviar';
+import { TEXTO_CANCELAR_FALLA, TEXTO_NO_CANCELABLE } from '@/lib/tramites/carga-documentos/lote';
 
 /**
  * Épica #14676 · HU 5.1 y 5.2 — ventana de la carga masiva de documentos entre trámites.
@@ -67,11 +71,29 @@ export interface CargaDocumentosModalProps {
   excedidos: number;
   /** Super Admin: compañía de la carga (se muestra fija). */
   companiaNombre?: string | null;
-  /** HU 5.4: recibe los archivos de cada trámite (clave = id de instancia) al pulsar «Analizar documentos». */
+  /** Aviso: el análisis «Por trámite» ya quedó en cola; recibe los archivos enviados (clave = id de instancia). */
   onAnalizar?: (porTramite: ArchivosPorTramite) => void;
-  /** HU 5.4: con la pestaña del zip activa, recibe el zip ya subido (lote creado) al pulsar «Analizar documentos». */
+  /** Aviso: el análisis del zip ya quedó en cola; recibe el zip ya subido. */
   onAnalizarZip?: (zip: ZipListo) => void;
+  /**
+   * HU 5.4: el lote quedó en cola (se creó, se subieron los archivos y se llamó a `iniciar`). Quien monta la
+   * ventana la cierra y muestra la tarjeta flotante de ese lote.
+   */
+  onLoteIniciado?: (loteId: string, tenantId?: string) => void;
+  /** HU 5.4: 409 `lote_activo` → «Retomar»: abre la tarjeta del lote que ya existe. */
+  onRetomarLote?: (loteId: string, tenantId?: string) => void;
 }
+
+/** HU 5.4: estado del envío tras «Analizar documentos». */
+type EstadoEnvio =
+  | { estado: 'reposo' }
+  | { estado: 'enviando'; hechos: number; total: number }
+  | { estado: 'error'; mensaje: string; loteActivoId?: string };
+
+const nuevaClave = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `lote-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 type EstadoFaltantes =
   | { estado: 'cargando' }
@@ -274,6 +296,8 @@ export function CargaDocumentosModal({
   companiaNombre,
   onAnalizar,
   onAnalizarZip,
+  onLoteIniciado,
+  onRetomarLote,
 }: CargaDocumentosModalProps) {
   const [pestana, setPestana] = useState<IdPestana>('por-tramite');
   const [archivos, setArchivos] = useState<ArchivosPorTramite>({});
@@ -290,6 +314,93 @@ export function CargaDocumentosModal({
   const enZip = pestana === 'zip';
   const zipListo = cargaZip.zip.estado === 'listo' ? cargaZip.zip.zip : null;
   const hayCarga = enZip ? zipListo !== null : total > 0;
+  const [envio, setEnvio] = useState<EstadoEnvio>({ estado: 'reposo' });
+  const [cancelandoActivo, setCancelandoActivo] = useState(false);
+  const [errorActivo, setErrorActivo] = useState<string | null>(null);
+  const abortoEnvio = useRef<AbortController | null>(null);
+  const enviando = envio.estado === 'enviando';
+  const loteActivoId =
+    envio.estado === 'error'
+      ? envio.loteActivoId
+      : cargaZip.zip.estado === 'error'
+        ? cargaZip.zip.loteActivoId
+        : undefined;
+
+  // Si la ventana se desmonta a mitad del envío (p. ej. se navega), se corta y el lote a medias se cancela.
+  useEffect(() => () => abortoEnvio.current?.abort(), []);
+
+  /** HU 5.4 — «Analizar documentos»: crea/sube/inicia y deja el lote en la tarjeta flotante. */
+  const analizar = async () => {
+    if (enviando) return;
+    const ctl = new AbortController();
+    abortoEnvio.current = ctl;
+    setErrorActivo(null);
+    setEnvio({ estado: 'enviando', hechos: 0, total: enZip ? 0 : total });
+    try {
+      const fuente = obtenerFuenteCargaDocumentos();
+      let loteId: string;
+      if (enZip && zipListo) {
+        await iniciarConTexto(fuente, zipListo.loteId, tenantId);
+        loteId = zipListo.loteId;
+        onAnalizarZip?.(zipListo);
+      } else {
+        loteId = await enviarLotePorTramite({
+          fuente,
+          instanceIds: ids,
+          archivos,
+          tenantId,
+          claveIdempotencia: nuevaClave(),
+          signal: ctl.signal,
+          onProgreso: (hechos, totalArchivos) => {
+            if (!ctl.signal.aborted) setEnvio({ estado: 'enviando', hechos, total: totalArchivos });
+          },
+        });
+        onAnalizar?.(archivos);
+      }
+      if (ctl.signal.aborted) return;
+      onLoteIniciado?.(loteId, tenantId);
+      onClose();
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      setEnvio(
+        e instanceof ErrorEnvioLote
+          ? { estado: 'error', mensaje: e.message, loteActivoId: e.loteActivoId }
+          : { estado: 'error', mensaje: 'No se pudo subir los documentos. Inténtalo de nuevo.' },
+      );
+    }
+  };
+
+  /** HU 5.4 — 409 `lote_activo` → «Cancelar y empezar de nuevo». */
+  const cancelarYEmpezar = async () => {
+    if (!loteActivoId) return;
+    setCancelandoActivo(true);
+    setErrorActivo(null);
+    try {
+      await obtenerFuenteCargaDocumentos().cancelarLote(loteActivoId, tenantId);
+      setEnvio({ estado: 'reposo' });
+      cargaZip.reiniciar();
+    } catch (e) {
+      const err = e instanceof ErrorCargaDocumentos ? e : null;
+      if (err?.status === 404) {
+        setEnvio({ estado: 'reposo' });
+        cargaZip.reiniciar();
+      } else setErrorActivo(err?.codigo === 'lote_no_cancelable' ? TEXTO_NO_CANCELABLE : TEXTO_CANCELAR_FALLA);
+    } finally {
+      setCancelandoActivo(false);
+    }
+  };
+
+  const retomar = () => {
+    if (!loteActivoId) return;
+    onRetomarLote?.(loteActivoId, tenantId);
+    onClose();
+  };
+
+  /** «Salir» con confirmación: lo subido se descarta; si el zip ya creó un lote, se cancela. */
+  const salir = () => {
+    cargaZip.descartarLote();
+    onClose();
+  };
 
   const agregar = (instanceId: string, nuevos: File[]) => {
     const { aceptados, errores: rechazos } = clasificarArchivos(nuevos, archivos[instanceId] ?? [], config.maxAdjuntoMb);
@@ -341,7 +452,9 @@ export function CargaDocumentosModal({
           limiteMb={cargaZip.limiteMb}
           onDescargar={cargaZip.descargarPlantilla}
           onSubir={cargaZip.subir}
-          onQuitar={cargaZip.quitar}
+          onQuitar={() => void cargaZip.quitar()}
+          quitando={cargaZip.quitando}
+          errorQuitar={cargaZip.errorQuitar}
         />
       ),
     },
@@ -351,6 +464,7 @@ export function CargaDocumentosModal({
     <Modal
       open={open}
       onClose={pedirCierre}
+      busy={enviando}
       title={tituloVentana(n)}
       icono="nube-subir"
       size="xl"
@@ -364,7 +478,11 @@ export function CargaDocumentosModal({
       }
       footer={
         <div className="flex flex-col gap-2">
-          {confirmandoSalida ? (
+          {enviando ? (
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              Enviando tus documentos a analizar…
+            </p>
+          ) : confirmandoSalida ? (
             <div role="alertdialog" aria-label="Confirmar salida" className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm font-semibold text-foreground">
                 Si sales, se descartan los archivos que subiste. ¿Salir?
@@ -379,7 +497,7 @@ export function CargaDocumentosModal({
                 </button>
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={salir}
                   className="rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand max-lg:min-h-11"
                 >
                   Salir
@@ -408,7 +526,7 @@ export function CargaDocumentosModal({
                 <button
                   type="button"
                   disabled={!hayCarga}
-                  onClick={() => (enZip && zipListo ? onAnalizarZip?.(zipListo) : onAnalizar?.(archivos))}
+                  onClick={() => void analizar()}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-11"
                 >
                   <Icono nombre="nube-subir" className="h-4 w-4" />
@@ -420,7 +538,20 @@ export function CargaDocumentosModal({
         </div>
       }
     >
+      {envio.estado === 'enviando' ? (
+        <VistaAnalizando hechos={envio.hechos} total={envio.total} />
+      ) : (
       <div className="flex flex-col gap-4 pb-2">
+        {loteActivoId ? (
+          <AvisoLoteActivo
+            ocupado={cancelandoActivo}
+            error={errorActivo}
+            onRetomar={retomar}
+            onCancelarYEmpezar={() => void cancelarYEmpezar()}
+          />
+        ) : envio.estado === 'error' ? (
+          <InlineAlert tone="error">{envio.mensaje}</InlineAlert>
+        ) : null}
         {noElegibles > 0 ? (
           <InlineAlert tone="warning" compact>
             {textoNoElegibles(noElegibles)}
@@ -440,6 +571,7 @@ export function CargaDocumentosModal({
         ) : null}
         <SectionTabs tabs={tabs} active={pestana} onChange={setPestana} ariaLabel="Forma de cargar los documentos" />
       </div>
+      )}
     </Modal>
   );
 }

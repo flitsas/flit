@@ -3,6 +3,7 @@
 import { useId, useMemo, useState } from 'react';
 import { Icono } from '@flit/ui/Icono';
 import { CargaDocumentosModal } from './CargaDocumentosModal';
+import { useMostrarCargaDocumentos } from '@/components/shared/CargaDocumentosTracker';
 import {
   TEXTO_ELIGE_COMPANIA,
   TEXTO_SIN_ELEGIBLES,
@@ -17,7 +18,8 @@ import type { TramiteMarcado } from '@/lib/tramites/carga-documentos/tipos';
  * Recibe los trámites marcados (en modo «uno a uno») y decide: habilitado con al menos un elegible
  * (borrador o subsanación); deshabilitado con su motivo si no hay ninguno, o si un Super Admin marcó
  * trámites de varias compañías (la carga es de una compañía a la vez). Abre la ventana con los primeros
- * 100 elegibles y avisa de lo que quedó fuera.
+ * 100 elegibles y avisa de lo que quedó fuera. HU 5.4: «Analizar documentos» crea el lote, sube y lo inicia desde
+ * la ventana; el botón entrega el lote a la tarjeta flotante (`useMostrarCargaDocumentos`).
  */
 export interface BotonCargarDocumentosProps {
   marcados: readonly TramiteMarcado[];
@@ -28,6 +30,8 @@ export interface BotonCargarDocumentosProps {
 export function BotonCargarDocumentos({ marcados, esSuperAdmin }: BotonCargarDocumentosProps) {
   const [abierto, setAbierto] = useState(false);
   const idAyuda = useId();
+  // HU 5.4: el lote enviado (o retomado) pasa a la tarjeta flotante del Shell.
+  const { mostrarLote } = useMostrarCargaDocumentos();
   const seleccion = useMemo(() => resolverSeleccionParaCarga(marcados), [marcados]);
 
   const sinElegibles = seleccion.entran.length === 0;
@@ -62,6 +66,8 @@ export function BotonCargarDocumentos({ marcados, esSuperAdmin }: BotonCargarDoc
           noElegibles={seleccion.noElegibles}
           excedidos={seleccion.excedidos}
           companiaNombre={compania}
+          onLoteIniciado={mostrarLote}
+          onRetomarLote={mostrarLote}
         />
       ) : null}
     </>
