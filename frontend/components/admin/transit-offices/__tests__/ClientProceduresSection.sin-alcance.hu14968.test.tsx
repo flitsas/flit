@@ -194,6 +194,23 @@ describe("HU #14968 — acción sobre un trámite fuera de alcance", () => {
     expect(screen.getAllByText("RAD-2026-777").length).toBeGreaterThan(0);
   });
 
+  it("AC3 — el 403 cierra el modal de la acción: el toast no queda tapado por su fondo", async () => {
+    // Hallazgo de la validación en vivo (2026-12-11): el toast (z-100) quedaba detrás del fondo
+    // del modal «Asignar placa» (z-1200) y no se leía, con el formulario abierto sin salida útil.
+    const user = userEvent.setup();
+    plateMocks.assignPlateToProcedure.mockRejectedValue(fueraDeAlcance());
+    render(
+      <ToastProvider>
+        <ClientProceduresSection />
+      </ToastProvider>,
+    );
+    await asignar(user);
+
+    expect(await screen.findByText(TEXTO)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText("Placa")).not.toBeInTheDocument());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("AC6 — un 403 con otro código en una acción usa el mensaje de permisos existente", async () => {
     const user = userEvent.setup();
     plateMocks.assignPlateToProcedure.mockRejectedValue(
