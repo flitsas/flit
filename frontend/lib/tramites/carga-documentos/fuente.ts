@@ -1,4 +1,5 @@
 import { fuenteHttpCargaDocumentos } from './fuente-http';
+import type { LoteCreado, ResultadoSubidaZip } from './zip';
 import {
   CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO,
   type ConfigCargaDocumentos,
@@ -18,6 +19,21 @@ export interface FuenteCargaDocumentos {
     signal?: AbortSignal,
     tenantId?: string,
   ): Promise<RespuestaFaltantes>;
+  /** HU 5.3: `POST …/plantilla` → `plantilla-carga.zip`. */
+  descargarPlantilla(
+    instanceIds: readonly string[],
+    signal?: AbortSignal,
+    tenantId?: string,
+  ): Promise<{ blob: Blob; filename: string }>;
+  /** HU 5.3: crea el lote con `origen: zip` (idempotente por `claveIdempotencia`). */
+  crearLoteZip(instanceIds: readonly string[], claveIdempotencia: string, tenantId?: string): Promise<LoteCreado>;
+  /** HU 5.3: sube el zip al lote; `onProgreso` recibe 0..1. */
+  subirZip(
+    loteId: string,
+    file: File,
+    onProgreso: (fraccion: number) => void,
+    signal?: AbortSignal,
+  ): Promise<ResultadoSubidaZip>;
 }
 
 /**
@@ -51,6 +67,16 @@ export const fuenteSimulada: FuenteCargaDocumentos = {
       yaCargados: [],
     }));
     return { items, noDisponibles: [] };
+  },
+  async descargarPlantilla() {
+    return { blob: new Blob(['zip'], { type: 'application/zip' }), filename: 'plantilla-carga.zip' };
+  },
+  async crearLoteZip() {
+    return { id: 'lote-simulado', maxZipMb: CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO.maxZipMb };
+  },
+  async subirZip(_loteId, _file, onProgreso) {
+    onProgreso(1);
+    return { archivos: [{ instanceId: 'simulado' }], rechazados: [], totalArchivos: 1 };
   },
 };
 

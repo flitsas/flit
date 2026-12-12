@@ -37,7 +37,10 @@ import {
 import { estadoLabel } from '@/lib/tramites/estados';
 import { hrefTramite } from '@/lib/tramites/href-tramite';
 import { FaltantesTramite } from './carga-documentos/FaltantesTramite';
+import { PestanaZip } from './carga-documentos/PestanaZip';
+import { useCargaZip } from './carga-documentos/useCargaZip';
 import { ZonaSueltaTramite } from './carga-documentos/ZonaSueltaTramite';
+import type { ZipListo } from '@/lib/tramites/carga-documentos/zip';
 
 /**
  * Épica #14676 · HU 5.1 y 5.2 — ventana de la carga masiva de documentos entre trámites.
@@ -66,6 +69,8 @@ export interface CargaDocumentosModalProps {
   companiaNombre?: string | null;
   /** HU 5.4: recibe los archivos de cada trámite (clave = id de instancia) al pulsar «Analizar documentos». */
   onAnalizar?: (porTramite: ArchivosPorTramite) => void;
+  /** HU 5.4: con la pestaña del zip activa, recibe el zip ya subido (lote creado) al pulsar «Analizar documentos». */
+  onAnalizarZip?: (zip: ZipListo) => void;
 }
 
 type EstadoFaltantes =
@@ -260,22 +265,6 @@ function PestanaPorTramite({
   );
 }
 
-function PestanaZip({ total }: { total: number }) {
-  return (
-    <div className="flex flex-col gap-3 text-sm text-foreground">
-      <ol className="list-decimal space-y-1 pl-5">
-        <li>Descarga la plantilla: una carpeta por trámite seleccionado ({total}).</li>
-        <li>Pon cada archivo en su carpeta, con el nombre sugerido en faltantes.txt.</li>
-        <li>Sube el zip completo.</li>
-      </ol>
-      <p className="text-xs text-muted-foreground">
-        Solo cuenta el ID de la carpeta (por ejemplo FT1-0000101); la placa es de ayuda. Si cambias el ID, el
-        documento se asigna en la revisión.
-      </p>
-    </div>
-  );
-}
-
 export function CargaDocumentosModal({
   open,
   onClose,
@@ -284,6 +273,7 @@ export function CargaDocumentosModal({
   excedidos,
   companiaNombre,
   onAnalizar,
+  onAnalizarZip,
 }: CargaDocumentosModalProps) {
   const [pestana, setPestana] = useState<IdPestana>('por-tramite');
   const [archivos, setArchivos] = useState<ArchivosPorTramite>({});
@@ -294,8 +284,12 @@ export function CargaDocumentosModal({
   const tenantId = companiaNombre ? (tramites[0]?.tenantId ?? undefined) : undefined;
   const { estado, reintentar } = useFaltantes(ids, open, tenantId);
   const config = useConfig(open);
+  const cargaZip = useCargaZip(ids, tenantId, config.maxZipMb);
   const n = tramites.length;
   const total = totalArchivos(archivos);
+  const enZip = pestana === 'zip';
+  const zipListo = cargaZip.zip.estado === 'listo' ? cargaZip.zip.zip : null;
+  const hayCarga = enZip ? zipListo !== null : total > 0;
 
   const agregar = (instanceId: string, nuevos: File[]) => {
     const { aceptados, errores: rechazos } = clasificarArchivos(nuevos, archivos[instanceId] ?? [], config.maxAdjuntoMb);
@@ -315,7 +309,7 @@ export function CargaDocumentosModal({
   };
 
   const pedirCierre = () => {
-    if (total > 0) setConfirmandoSalida(true);
+    if (total > 0 || zipListo || cargaZip.zip.estado === 'subiendo') setConfirmandoSalida(true);
     else onClose();
   };
 
@@ -336,7 +330,21 @@ export function CargaDocumentosModal({
         />
       ),
     },
-    { id: 'zip', label: 'Zip con plantilla', content: <PestanaZip total={n} /> },
+    {
+      id: 'zip',
+      label: 'Zip con plantilla',
+      content: (
+        <PestanaZip
+          tramites={tramites}
+          plantilla={cargaZip.plantilla}
+          zip={cargaZip.zip}
+          limiteMb={cargaZip.limiteMb}
+          onDescargar={cargaZip.descargarPlantilla}
+          onSubir={cargaZip.subir}
+          onQuitar={cargaZip.quitar}
+        />
+      ),
+    },
   ];
 
   return (
@@ -381,9 +389,13 @@ export function CargaDocumentosModal({
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-muted-foreground" aria-live="polite">
-                {total > 0
-                  ? `${total} archivo${total === 1 ? '' : 's'} listo${total === 1 ? '' : 's'} para analizar.`
-                  : 'Suelta al menos un archivo para continuar.'}
+                {enZip
+                  ? zipListo
+                    ? 'Zip listo para analizar.'
+                    : 'Sube el zip para continuar.'
+                  : total > 0
+                    ? `${total} archivo${total === 1 ? '' : 's'} listo${total === 1 ? '' : 's'} para analizar.`
+                    : 'Suelta al menos un archivo para continuar.'}
               </p>
               <div className="flex gap-2">
                 <button
@@ -395,8 +407,8 @@ export function CargaDocumentosModal({
                 </button>
                 <button
                   type="button"
-                  disabled={total === 0}
-                  onClick={() => onAnalizar?.(archivos)}
+                  disabled={!hayCarga}
+                  onClick={() => (enZip && zipListo ? onAnalizarZip?.(zipListo) : onAnalizar?.(archivos))}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-flit-brand px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-11"
                 >
                   <Icono nombre="nube-subir" className="h-4 w-4" />

@@ -1,4 +1,5 @@
-import { request, tenantHeader } from '@/lib/api/tramites-client';
+import { apiUrl, request, tenantHeader, TramitesApiError } from '@/lib/api/tramites-client';
+import { getToken } from '@/lib/api/client';
 import type { FuenteCargaDocumentos } from './fuente';
 import {
   CONFIG_CARGA_DOCUMENTOS_POR_DEFECTO,
@@ -6,6 +7,7 @@ import {
   type NoDisponible,
   type RespuestaFaltantes,
 } from './tipos';
+import { ErrorCargaDocumentos, type ResultadoSubidaZip } from './zip';
 
 /**
  * Épica #14676 · HU 5.2 — fuente HTTP real de la ventana de carga de documentos. Usa el mismo cliente
@@ -16,6 +18,8 @@ import {
  * Contrato: `POST /api/v1/tramites/carga-documentos/faltantes` (HU #14993).
  */
 const RUTA_FALTANTES = '/api/v1/tramites/carga-documentos/faltantes';
+const RUTA_PLANTILLA = '/api/v1/tramites/carga-documentos/plantilla';
+const RUTA_LOTES = '/api/v1/tramites/carga-documentos/lotes';
 
 /** Tope del contrato por llamada; la ventana ya recorta a 100. */
 const MAX_POR_LLAMADA = 100;
@@ -36,7 +40,7 @@ function normalizarItem(raw: Partial<ItemFaltantes>): ItemFaltantes {
   };
 }
 
-export const fuenteHttpCargaDocumentos: FuenteCargaDocumentos = {
+const metodosFaltantes: Pick<FuenteCargaDocumentos, 'obtenerConfig' | 'obtenerFaltantes'> = {
   /**
    * El backend aún no expone `GET /config`: los topes vigentes (`maxAdjuntoMb`, `maxZipMb`, `maxArchivos`)
    * llegan con el lote (HU #14997). Hasta entonces rigen los valores por defecto del contrato.
@@ -47,18 +51,120 @@ export const fuenteHttpCargaDocumentos: FuenteCargaDocumentos = {
 
   async obtenerFaltantes(instanceIds, signal, tenantId): Promise<RespuestaFaltantes> {
     if (instanceIds.length === 0) return { items: [], noDisponibles: [] };
-    const raw = await request<{ items?: Partial<ItemFaltantes>[]; noDisponibles?: NoDisponible[] }>(
-      RUTA_FALTANTES,
-      {
-        method: 'POST',
-        headers: tenantHeader(tenantId),
-        body: JSON.stringify({ instanceIds: instanceIds.slice(0, MAX_POR_LLAMADA) }),
-        signal,
-      },
-    );
+    const raw = await request<{ items?: Partial<ItemFaltantes>[]; noDisponibles?: NoDisponible[] }>(RUTA_FALTANTES, {
+      method: 'POST',
+      headers: tenantHeader(tenantId),
+      body: JSON.stringify({ instanceIds: instanceIds.slice(0, MAX_POR_LLAMADA) }),
+      signal,
+    });
     return {
       items: (raw?.items ?? []).map(normalizarItem),
       noDisponibles: raw?.noDisponibles ?? [],
     };
   },
+};
+
+/** Convierte el ProblemDetails (`error` en la raíz) en el error tipado de la carga. */
+function aErrorCarga(status: number, cuerpo: string): ErrorCargaDocumentos {
+  let problem: Record<string, unknown> | null = null;
+  try {
+    const p = JSON.parse(cuerpo) as unknown;
+    if (p && typeof p === 'object') problem = p as Record<string, unknown>;
+  } catch {
+    /* cuerpo sin JSON (HTML de gateway) */
+  }
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+  return new ErrorCargaDocumentos(
+    status,
+    str(problem?.error) ?? null,
+    str(problem?.detail) ?? str(problem?.title) ?? `Error ${status}`,
+    str(problem?.loteActivoId),
+  );
+}
+
+function nombreDeContentDisposition(h: string | null): string | null {
+  if (!h) return null;
+  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(h);
+  if (utf8?.[1]) return decodeURIComponent(utf8[1]);
+  return /filename="?([^";]+)"?/i.exec(h)?.[1] ?? null;
+}
+
+const descargarPlantilla: FuenteCargaDocumentos['descargarPlantilla'] = async (instanceIds, signal, tenantId) => {
+  const res = await fetch(apiUrl(RUTA_PLANTILLA), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...tenantHeader(tenantId) },
+    body: JSON.stringify({ instanceIds: instanceIds.slice(0, MAX_POR_LLAMADA) }),
+    signal,
+  });
+  if (!res.ok) throw aErrorCarga(res.status, await res.text().catch(() => ''));
+  const blob = await res.blob();
+  return {
+    blob,
+    filename: nombreDeContentDisposition(res.headers.get('content-disposition')) ?? 'plantilla-carga.zip',
+  };
+};
+
+const crearLoteZip: FuenteCargaDocumentos['crearLoteZip'] = async (instanceIds, claveIdempotencia, tenantId) => {
+  try {
+    const r = await request<{ lote?: { id?: string; limites?: { maxZipMb?: number } } }>(RUTA_LOTES, {
+      method: 'POST',
+      headers: { ...tenantHeader(tenantId), 'Idempotency-Key': claveIdempotencia.slice(0, 100) },
+      body: JSON.stringify({ instanceIds: instanceIds.slice(0, MAX_POR_LLAMADA), origen: 'zip' }),
+    });
+    const id = r?.lote?.id;
+    if (!id) throw new ErrorCargaDocumentos(500, null, 'Respuesta sin lote');
+    return { id, maxZipMb: r?.lote?.limites?.maxZipMb ?? null };
+  } catch (e) {
+    if (e instanceof TramitesApiError) {
+      const p = e.problem;
+      throw new ErrorCargaDocumentos(
+        e.status,
+        typeof p?.error === 'string' ? p.error : null,
+        e.message,
+        typeof p?.loteActivoId === 'string' ? p.loteActivoId : undefined,
+      );
+    }
+    throw e;
+  }
+};
+
+/** Subida con progreso: `fetch` no lo expone, así que va por XMLHttpRequest (mismo JWT y misma URL). */
+const subirZip: FuenteCargaDocumentos['subirZip'] = (loteId, file, onProgreso, signal) =>
+  new Promise<ResultadoSubidaZip>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', apiUrl(`${RUTA_LOTES}/${encodeURIComponent(loteId)}/archivos`));
+    const token = getToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) onProgreso(ev.loaded / ev.total);
+    };
+    xhr.onerror = () => reject(new ErrorCargaDocumentos(0, null, 'Sin conexión'));
+    xhr.onabort = () => reject(new DOMException('Cancelado', 'AbortError'));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const r = JSON.parse(xhr.responseText) as Partial<ResultadoSubidaZip>;
+          resolve({
+            archivos: r.archivos ?? [],
+            rechazados: r.rechazados ?? [],
+            totalArchivos: r.totalArchivos ?? (r.archivos ?? []).length,
+          });
+        } catch {
+          reject(new ErrorCargaDocumentos(xhr.status, null, 'Respuesta ilegible'));
+        }
+      } else {
+        reject(aErrorCarga(xhr.status, xhr.responseText));
+      }
+    };
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    const form = new FormData();
+    form.append('file', file);
+    xhr.send(form);
+  });
+
+export const fuenteHttpCargaDocumentos: FuenteCargaDocumentos = {
+  ...metodosFaltantes,
+  descargarPlantilla,
+  crearLoteZip,
+  subirZip,
 };

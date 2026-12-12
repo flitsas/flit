@@ -75,3 +75,59 @@ describe('fuenteHttpCargaDocumentos (HU 5.2)', () => {
     expect(await fuenteHttpCargaDocumentos.obtenerConfig()).toMatchObject({ maxAdjuntoMb: 20, maxTramites: 100 });
   });
 });
+
+describe('fuenteHttpCargaDocumentos · zip con plantilla (HU 5.3)', () => {
+  it('descargarPlantilla: POST a /plantilla con X-Tenant-Id y devuelve blob + nombre del Content-Disposition', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(new Blob(['zip']), {
+        status: 200,
+        headers: { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="plantilla-carga.zip"' },
+      }),
+    );
+    const r = await fuenteHttpCargaDocumentos.descargarPlantilla(['a', 'b'], undefined, 'tenant-9');
+    const { url, init, headers } = llamada();
+    expect(url).toContain('/api/v1/tramites/carga-documentos/plantilla');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ instanceIds: ['a', 'b'] });
+    expect(headers.get('X-Tenant-Id')).toBe('tenant-9');
+    expect(r.filename).toBe('plantilla-carga.zip');
+    expect(r.blob.size).toBeGreaterThan(0);
+  });
+
+  it('descargarPlantilla: el 422 conserva el código estable', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'sin_tramites_elegibles', detail: 'x' }), { status: 422 }),
+    );
+    await expect(fuenteHttpCargaDocumentos.descargarPlantilla(['a'])).rejects.toMatchObject({
+      status: 422,
+      codigo: 'sin_tramites_elegibles',
+    });
+  });
+
+  it('crearLoteZip: origen zip, Idempotency-Key y límite del lote', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ lote: { id: 'L1', limites: { maxZipMb: 150 } }, noDisponibles: [] }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const r = await fuenteHttpCargaDocumentos.crearLoteZip(['a'], 'clave-1', 't-1');
+    const { url, init, headers } = llamada();
+    expect(url).toMatch(/\/carga-documentos\/lotes$/);
+    expect(JSON.parse(init.body as string)).toEqual({ instanceIds: ['a'], origen: 'zip' });
+    expect(headers.get('Idempotency-Key')).toBe('clave-1');
+    expect(headers.get('X-Tenant-Id')).toBe('t-1');
+    expect(r).toEqual({ id: 'L1', maxZipMb: 150 });
+  });
+
+  it('crearLoteZip: 409 lote_activo trae loteActivoId', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'lote_activo', loteActivoId: 'L0', detail: 'ya hay' }), { status: 409 }),
+    );
+    await expect(fuenteHttpCargaDocumentos.crearLoteZip(['a'], 'k')).rejects.toMatchObject({
+      status: 409,
+      codigo: 'lote_activo',
+      loteActivoId: 'L0',
+    });
+  });
+});
