@@ -236,6 +236,16 @@ public static partial class AdminOtEndpoints
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status403Forbidden);
 
+        // Pestañas por familia de la bandeja (mejora sin HU, Épica #14676): mismo cuerpo que /counters, pero el
+        // estado SÍ acota y la familia se ignora; una sola consulta agrupada con el predicado de la tabla.
+        group.MapPost("/client-procedures/familia-counts", SearchClientProceduresFamiliaCountsAsync)
+            .WithName("AdminOtClientProceduresFamiliaCounts")
+            .WithSummary("Conteo por familia de la bandeja OT bajo los filtros de la tabla (pestañas)")
+            .Produces<Flit.Api.UseCases.OtBandeja.OtBandejaFamiliaCountsResult>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status403Forbidden);
+
         group.MapGet("/client-procedures/{id:guid}", GetClientProcedureAsync)
             .WithName("AdminOtGetClientProcedure")
             .WithSummary("Obtiene un trámite de cliente si el OT tiene grant vigente")
@@ -1559,6 +1569,53 @@ public static partial class AdminOtEndpoints
             OtTenantId = tenantId,
             TransitOfficeId = scopedOfficeId,
             Filtro = body.ToFiltroDeConteo(),
+        }, cancellationToken).ConfigureAwait(false);
+
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> SearchClientProceduresFamiliaCountsAsync(
+        HttpContext httpContext,
+        Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsHandler handler,
+        ITransitOfficeCatalog transitOfficeCatalog,
+        [FromBody] OtBandejaSearchRequest body,
+        [FromQuery] Guid? transitOfficeId,
+        CancellationToken cancellationToken)
+    {
+        if (!RequestTenantResolver.TryResolveTenantId(httpContext.User, out var tenantId))
+        {
+            return Results.Json(
+                new { error = "Token inválido: falta claim tenant_id" },
+                statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        if (!TryResolveScopedTransitOfficeId(
+                httpContext.User,
+                transitOfficeId,
+                transitOfficeCatalog,
+                out var scopedOfficeId,
+                out var officeError))
+        {
+            return officeError!;
+        }
+
+        if (OtBandejaQueryConditions.Validate(body.Condiciones) is { } problema)
+        {
+            return Results.BadRequest(new { error = problema });
+        }
+
+        // La familia del cuerpo se ignora (es lo que reparten las pestañas), pero un valor fuera de catálogo
+        // se rechaza igual que en /search y /counters: mismo contrato de cuerpo.
+        if (body.ValidarFamilia() is { } familiaInvalida)
+        {
+            return Results.BadRequest(new { error = familiaInvalida });
+        }
+
+        var result = await handler.HandleAsync(new Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsQuery
+        {
+            OtTenantId = tenantId,
+            TransitOfficeId = scopedOfficeId,
+            Filtro = body.ToFiltroDeFamilias(),
         }, cancellationToken).ConfigureAwait(false);
 
         return Results.Ok(result);
@@ -3857,6 +3914,28 @@ internal sealed record OtBandejaSearchRequest
     {
         ProcedureTypeId = ProcedureTypeId,
         Familia = Familia,
+        Vin = Vin,
+        Placa = Placa,
+        Vendedor = Vendedor,
+        Comprador = Comprador,
+        Gestor = Gestor,
+        Busqueda = Busqueda,
+        Condiciones = Condiciones,
+        CreatedFrom = CreatedFrom,
+        CreatedTo = CreatedTo,
+        UpdatedFrom = UpdatedFrom,
+        UpdatedTo = UpdatedTo,
+    };
+
+    /// <summary>
+    /// Filtros para el conteo por familia (pestañas): los de la tabla con el ESTADO y la revocatoria incluidos, sin
+    /// familia, orden ni página.
+    /// </summary>
+    public OtClientProcedureFilter ToFiltroDeFamilias() => new()
+    {
+        Status = Status,
+        HasActiveRevocationRequest = HasActiveRevocationRequest,
+        ProcedureTypeId = ProcedureTypeId,
         Vin = Vin,
         Placa = Placa,
         Vendedor = Vendedor,

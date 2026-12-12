@@ -472,6 +472,7 @@ Flit.Api.Identity.SessionHeartbeatService => Flit.Api.Identity.SessionHeartbeatS
 Flit.Api.Identity.SessionIdlePolicyService => factory (Scoped)
 Flit.Api.Platform.LimitadorAltaCredencialImpuesto => instance:Flit.Api.Platform.LimitadorAltaCredencialImpuesto (Singleton)
 Flit.Api.RateLimiting.BulkInvitationDryRunLimiter => Flit.Api.RateLimiting.BulkInvitationDryRunLimiter (Singleton)
+Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsHandler => Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsHandler (Scoped)
 Flit.Api.UseCases.RevocationRequests.DecideRevocationRequestHandler => Flit.Api.UseCases.RevocationRequests.DecideRevocationRequestHandler (Scoped)
 Flit.Api.UseCases.RevocationRequests.GetActiveRevocationRequestHandler => Flit.Api.UseCases.RevocationRequests.GetActiveRevocationRequestHandler (Scoped)
 Flit.Api.UseCases.RevocationRequests.ListOtRevocationRequestsHandler => Flit.Api.UseCases.RevocationRequests.ListOtRevocationRequestsHandler (Scoped)

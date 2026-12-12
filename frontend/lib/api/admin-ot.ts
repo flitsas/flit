@@ -5,6 +5,7 @@ import { downloadFile } from "./download";
 import { ApiError } from "./types";
 import { NOMBRE_GENERICO_CONSOLIDADO } from "@/lib/tramites/consolidado-entrega-ot";
 import type { QueryField } from "./queries";
+import type { FamiliaCountsResponse } from "./types/procedure-runtime";
 import { aErrorDeLote } from "./consolidado-lotes-client";
 import type { CrearLoteConsolidadosRequest, LoteConsolidados } from "./types-consolidado-lotes";
 import type {
@@ -229,6 +230,30 @@ export function searchOtBandejaCounters(
     query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
     signal,
   });
+}
+
+/**
+ * Totales por familia de las pestañas (POST /client-procedures/familia-counts). Mismo cuerpo que el
+ * conteo por estado, sin el filtro de familia: cada pestaña cuenta la suya. Si el servicio no existe o
+ * falla devuelve `null` y las pestañas se pintan sin números.
+ */
+export async function searchOtBandejaFamiliaCounts(
+  params: OtClientProceduresParams = {},
+  signal?: AbortSignal,
+  scope?: OtApiScope,
+): Promise<FamiliaCountsResponse | null> {
+  try {
+    const { familia: _familia, ...sinFamilia } = params;
+    void _familia;
+    return await apiFetch<FamiliaCountsResponse>(`${base}/client-procedures/familia-counts`, {
+      method: "POST",
+      body: sinFamilia,
+      query: scope?.transitOfficeId ? { transitOfficeId: scope.transitOfficeId } : undefined,
+      signal,
+    });
+  } catch {
+    return null;
+  }
 }
 
 /** Detalle de un trámite de cliente (GET /client-procedures/{id}). */

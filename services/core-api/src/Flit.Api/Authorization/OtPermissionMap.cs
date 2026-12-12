@@ -30,6 +30,7 @@ public static partial class OtPermissionMap
         ["GET /api/v1/admin/ot/client-procedures/health"] = Tramites,
         ["GET /api/v1/admin/ot/client-procedures/counters"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/counters"] = Tramites,
+        ["POST /api/v1/admin/ot/client-procedures/familia-counts"] = Tramites,
         ["GET /api/v1/admin/ot/client-procedures/{id}"] = Tramites,
         // Épica #14781: PDF del tracking del trámite. Lee lo mismo que el detalle, así que exige el mismo slug.
         ["GET /api/v1/admin/ot/client-procedures/{id}/tracking/pdf"] = Tramites,

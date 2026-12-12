@@ -84,11 +84,12 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
         // + 1 de Reportes: trámites por cliente corporativo del Inicio del organismo (rediseño 2026-11-17).
         // + 1 de Trámites: PDF del tracking del trámite (Épica #14781).
         // + 1 de Usuarios: corregir el rol de una invitación pendiente (HU #14955), ot.usuarios.manage.
-        OtPermissionMap.BySignature.Should().HaveCount(95);
+        // + 1 de Trámites: conteo por familia de la bandeja (pestañas, Épica #14676).
+        OtPermissionMap.BySignature.Should().HaveCount(96);
         OtPermissionMap.BySignature.GroupBy(kv => kv.Value).ToDictionary(g => g.Key, g => g.Count()).Should().BeEquivalentTo(
             new Dictionary<string, int>
             {
-                [OtPermissionMap.Tramites] = 30, [OtPermissionMap.Reportes] = 24, [OtPermissionMap.Mandatos] = 11,
+                [OtPermissionMap.Tramites] = 31, [OtPermissionMap.Reportes] = 24, [OtPermissionMap.Mandatos] = 11,
                 [OtPermissionMap.Mandatarios] = 11, [OtPermissionMap.Usuarios] = 9, [OtPermissionMap.Improntas] = 4,
                 [OtPermissionMap.Integracion] = 4, [OtPermissionMap.Documentos] = 2,
             });
@@ -119,7 +120,8 @@ public sealed class OtPermissionEnforcementTests : IClassFixture<OtPermissionEnf
             .Select(r => r.Firma).Distinct().ToList();
         // 123 + las 2 de la invitación masiva OT (HU #14425) + las 3 del alcance de clientes por usuario
         // (client-companies y GET/PUT client-scope) + clientes-por-familia del Inicio OT + el PDF del tracking (Épica #14781) + corregir el rol de una invitación (HU #14955).
-        conPolicyOt.Should().HaveCount(131);
+        // + el conteo por familia de la bandeja (Épica #14676; lleva slug, no suma a las 36 sin slug).
+        conPolicyOt.Should().HaveCount(132);
         // Las 33 del Anexo A + las 3 del alcance de clientes: son solo del Admin OT y del Super Admin aunque el Gestor
         // tenga «Usuarios» delegado, así que no llevan slug (un slug las abriría a quien lo tenga). clientes-por-familia
         // sí lleva slug (Reportes), así que no suma aquí.

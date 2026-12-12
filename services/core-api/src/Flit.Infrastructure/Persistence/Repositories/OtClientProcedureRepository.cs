@@ -581,6 +581,51 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
             },
             cancellationToken);
 
+    public Task<IReadOnlyDictionary<string, int>?> GetBandejaFamilyCountsAsync(
+        Guid otTenantId,
+        OtClientProcedureFilter? filter,
+        Guid? transitOfficeIdOverride = null,
+        CancellationToken cancellationToken = default) =>
+        ExecuteOtScopedAsync(
+            otTenantId,
+            transitOfficeIdOverride,
+            async transitOfficeId =>
+            {
+                return await ExecuteCrossTenantReadAsync(
+                    async () =>
+                    {
+                        // Mismo universo y mismo ApplyListFilters que la tabla y que los contadores por estado;
+                        // aquí el estado SÍ acota (cada pestaña dice cuántas filas trae la tabla con ese estado)
+                        // y la familia se descarta: es justo lo que las pestañas reparten.
+                        var accesibles = BuildAccessibleQuery(transitOfficeId);
+                        if (filter is not null)
+                        {
+                            var sinFamilia = await ResolverFirmaAsync(
+                                transitOfficeId, SinFamilia(filter), cancellationToken).ConfigureAwait(false);
+                            accesibles = ApplyListFilters(accesibles, sinFamilia);
+                        }
+
+                        // La familia vive en el TIPO (ADR-0050). Sin tipo no entra a ninguna pestaña.
+                        var conteos = await accesibles
+                            .Where(p => p.ProcedureType != null)
+                            .GroupBy(p => p.ProcedureType!.Family.ToUpper())
+                            .Select(g => new { Familia = g.Key, Total = g.Count() })
+                            .ToListAsync(cancellationToken)
+                            .ConfigureAwait(false);
+
+                        var resultado = new Dictionary<string, int>(StringComparer.Ordinal);
+                        foreach (var c in conteos)
+                        {
+                            var clave = (c.Familia ?? string.Empty).Trim().ToUpperInvariant();
+                            resultado[clave] = resultado.GetValueOrDefault(clave) + c.Total;
+                        }
+
+                        return (IReadOnlyDictionary<string, int>?)resultado;
+                    },
+                    cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken);
+
     public Task<OtClientProcedure?> ApproveAsync(
         Guid otTenantId,
         Guid procedureInstanceId,
@@ -2429,6 +2474,25 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
     {
         ProcedureTypeId = f.ProcedureTypeId,
         Familia = f.Familia,
+        Vin = f.Vin,
+        Placa = f.Placa,
+        Vendedor = f.Vendedor,
+        Comprador = f.Comprador,
+        Gestor = f.Gestor,
+        Busqueda = f.Busqueda,
+        Condiciones = f.Condiciones,
+        CreatedFrom = f.CreatedFrom,
+        CreatedTo = f.CreatedTo,
+        UpdatedFrom = f.UpdatedFrom,
+        UpdatedTo = f.UpdatedTo,
+    }.ConIdsPorFirma(f.IdsPorFirmaResueltos());
+
+    /// <summary>Copia del filtro sin la familia (las pestañas la reparten) y sin orden ni página; conserva estado y revocatoria.</summary>
+    private static OtClientProcedureFilter SinFamilia(OtClientProcedureFilter f) => new OtClientProcedureFilter
+    {
+        Status = f.Status,
+        HasActiveRevocationRequest = f.HasActiveRevocationRequest,
+        ProcedureTypeId = f.ProcedureTypeId,
         Vin = f.Vin,
         Placa = f.Placa,
         Vendedor = f.Vendedor,

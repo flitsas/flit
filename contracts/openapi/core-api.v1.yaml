@@ -7582,6 +7582,80 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/tramites/instances/familia-counts:
+    post:
+      operationId: tramitesInstanceFamiliaCounts
+      tags: [Tramites]
+      summary: Conteo por familia del universo que cumple las condiciones (pestañas del listado)
+      description: >
+        Total por familia para las pestañas Todos · Matrículas · Traspaso · Otros trámites. Mismo cuerpo y
+        mismo predicado que `POST /api/v1/tramites/instances/estado-counts` (búsqueda, periodo, filtros,
+        estado y alcance del usuario), pero IGNORA la familia (`modalidad`) del cuerpo porque cuenta todas,
+        con una sola consulta agrupada. Una familia sin permiso Ver no aparece; una permitida sin trámites
+        va con 0. `total` es la suma de `porFamilia`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TramitesSearchRequest"
+      responses:
+        "200":
+          description: Conteo por familia.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FamiliaCountsResponse"
+        "400":
+          description: Campo u operador fuera del catálogo de condiciones.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Sin token válido.
+        "422":
+          description: Búsqueda rápida demasiado amplia.
+
+  /api/v1/tramites/network/instances/familia-counts:
+    post:
+      operationId: tramitesNetworkInstanceFamiliaCounts
+      tags: [Tramites, Red]
+      summary: Conteo por familia del universo consolidado de la red (pestañas del listado)
+      description: >
+        Variante de red de `POST /api/v1/tramites/instances/familia-counts`: mismo cuerpo que
+        `/network/instances/estado-counts` (incluye `childTenantId`), mismo alcance y misma auditoría de acceso
+        consolidado. Ignora la familia del cuerpo y respeta Ver por familia.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NetworkTramitesSearchRequest"
+      responses:
+        "200":
+          description: Conteo por familia.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FamiliaCountsResponse"
+        "400":
+          description: Campo u operador fuera del catálogo de condiciones.
+        "401":
+          description: Sin token válido.
+        "403":
+          description: "`network_scope_required`, `network_role_required` (cabeza sin rol AdminCompany) o `network_child_out_of_scope`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Búsqueda rápida demasiado amplia.
+
   /api/v1/tramites/network/instances/estado-counts:
     post:
       operationId: tramitesNetworkInstanceEstadoCounts
@@ -14575,6 +14649,50 @@ paths:
           description: Sin token válido.
         "403":
           description: Sin OtModulePolicy.
+
+  /api/v1/admin/ot/client-procedures/familia-counts:
+    post:
+      operationId: AdminOtClientProceduresFamiliaCounts
+      tags: [Admin · OT]
+      summary: Conteo por familia de la bandeja del OT (pestañas Todos · Matrículas · Traspaso · Otros)
+      description: >
+        Mejora sin HU (Épica #14676). Total por familia bajo los filtros de la tabla, con el MISMO cuerpo que
+        `POST /api/v1/admin/ot/client-procedures/search` (`OtBandejaSearchRequest`) y el mismo universo y alcance
+        del OT (sus clientes, restricción por usuario y modo todos/específicos). El estado y los criterios SÍ
+        acotan; la familia del cuerpo se IGNORA porque las pestañas la reparten, y la página y el orden no
+        aplican. Una sola consulta agrupada que comparte el predicado de la tabla y de los contadores, así que
+        las cifras cuadran. La bandeja del OT no aplica permiso por familia: siempre devuelve las tres
+        (0 donde no hay trámites). Requiere el permiso `ot.tramites.manage`. El tenant OT sale del JWT; el
+        SuperAdmin acota con `?transitOfficeId`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: transitOfficeId
+          required: false
+          description: Solo SuperAdmin (organismo cuya bandeja consulta); se ignora para el resto.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OtBandejaSearchRequest" }
+      responses:
+        "200":
+          description: Conteo por familia.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FamiliaCountsResponse"
+        "400":
+          description: Campo u operador fuera del catálogo de condiciones, familia no válida, o `transitOfficeId` fuera del catálogo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401":
+          description: Sin token válido.
+        "403":
+          description: Sin OtModulePolicy o sin el permiso `ot.tramites.manage`.
 
   /api/v1/admin/ot/consolidados/lotes:
     post:
@@ -23725,7 +23843,7 @@ components:
         sortDir: { type: string, nullable: true, enum: [asc, desc] }
 
     OtBandejaSearchRequest:
-      description: Cuerpo de `POST /api/v1/admin/ot/client-procedures/search` y `/counters`. `OtBandejaSearchFilter` más la página.
+      description: Cuerpo de `POST /api/v1/admin/ot/client-procedures/search`, `/counters` y `/familia-counts`. `OtBandejaSearchFilter` más la página.
       allOf:
         - $ref: "#/components/schemas/OtBandejaSearchFilter"
         - type: object
@@ -23862,6 +23980,21 @@ components:
         documentosRed:
           type: boolean
           description: "`true` en MARCA_BLANCA o CONCESION con `network_documents_concesion` encendido; `false` si no."
+
+    FamiliaCountsResponse:
+      type: object
+      description: >
+        Conteo por familia para las pestañas del listado de Trámites. Claves de `porFamilia` = códigos de
+        `ProcedureFamily` (`MATRICULAS`, `TRASPASO`, `OTROS`); solo las familias con permiso Ver (0 si no hay trámites).
+      required: [total, porFamilia]
+      properties:
+        total:
+          type: integer
+          description: Suma de `porFamilia`.
+        porFamilia:
+          type: object
+          additionalProperties: { type: integer }
+          example: { MATRICULAS: 12, TRASPASO: 40, OTROS: 3 }
 
     NetworkTramitesSearchRequest:
       description: >

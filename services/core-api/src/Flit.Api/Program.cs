@@ -91,6 +91,9 @@ builder.Services.AddScoped<Flit.Api.UseCases.RevocationRequests.GetActiveRevocat
 // composición API-layer que la decisión de arriba (compone Admin + Tramites).
 builder.Services.AddScoped<Flit.Api.UseCases.RevocationRequests.ListOtRevocationRequestsHandler>();
 
+// Pestañas por familia de la bandeja OT (mejora sin HU, Épica #14676): total por familia bajo los filtros de la tabla.
+builder.Services.AddScoped<Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsHandler>();
+
 // HU #12711 — ¿el tenant del caller es un organismo de tránsito? (filtro de Validación de Identidad).
 builder.Services.AddScoped<ITransitOfficeTenantProbe, TransitOfficeTenantProbe>();
 // Épica #14492 (HU #14830, ADR-0097 B1/C): latido de actividad y estado de sesión. HU #14834: la política sale de la configuración global (security.session_policy_settings).
