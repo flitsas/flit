@@ -47,6 +47,10 @@ public static class IdentityValidationReconciler
         if (v.CongeladaPorTramite)
             return false;
 
+        // Bug #15020 — una fila del flujo manual no se reconcilia contra Kyverum (la decide una persona).
+        if (string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.Ordinal))
+            return false;
+
         // Kyverum informa los intentos usados y el tope de la persona: al agotarlos la validación cierra rechazada.
         var intentosAgotados = status.Intentos is { } usados && status.MaxIntentos is { } tope && usados >= tope;
 

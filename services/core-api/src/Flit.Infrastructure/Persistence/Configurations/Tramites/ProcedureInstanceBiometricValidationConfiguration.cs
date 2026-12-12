@@ -105,6 +105,8 @@ internal sealed class ProcedureInstanceBiometricValidationConfiguration
         // HU #10233 — Kyverum Verify.
         builder.Property(x => x.Provider).HasColumnName("provider").HasMaxLength(20).IsRequired().HasDefaultValue("mock");
         builder.Property(x => x.KyverumVerificationId).HasColumnName("kyverum_verification_id").HasMaxLength(200);
+        // Bug #15020 — id de la verificación Kyverum cancelada por el flujo manual (DDL 218). Sin índice único: solo trazabilidad/recuperación.
+        builder.Property(x => x.KyverumVerificationIdPrevious).HasColumnName("kyverum_verification_id_previous").HasMaxLength(200);
         builder.Property(x => x.CaptureUrl).HasColumnName("capture_url").HasMaxLength(2000);
         builder.Property(x => x.WebhookSecretEncrypted).HasColumnName("webhook_secret_encrypted").HasMaxLength(2000);
         builder.Property(x => x.ProviderStatus).HasColumnName("provider_status").HasMaxLength(40);

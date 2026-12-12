@@ -835,6 +835,67 @@ internal static class BiometricaEndpoints
         .Produces(StatusCodes.Status404NotFound)
         .Produces(StatusCodes.Status409Conflict);
 
+        // POST «Actualizar desde Kyverum» (Bug #15020, FLIT - SOPORTE). SOLO Super Admin (misma policy que activate-manual).
+        // Consulta a Kyverum (GET autoritativo) la verificación que canceló la activación del flujo manual y, si ya está aprobada,
+        // devuelve la fila a Kyverum y aplica la aprobación (evento → firma, certificado y encadenamiento del FUR). También repara la
+        // fila «mezclada» que dejó el aviso tardío (proveedor manual, aprobada sin revisión).
+        // Cross-tenant: el tenant sale de la fila. 200 { resultado: aprobada | sin_cambios, kyverumStatus, status, provider };
+        // 404; 409 con title = código (sin_verificacion_kyverum | captura_manual_en_revision | aprobada_manual | tramite_inactivo |
+        // no_aplica); 502 kyverum_no_disponible.
+        group.MapPost("/biometric-validations/{id:guid}/sync-kyverum", async (
+            Guid id,
+            HttpContext http,
+            RecuperarAprobacionKyverumHandler handler,
+            CancellationToken ct) =>
+        {
+            var raw = http.User.FindFirst("sub")?.Value
+                ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+            if (!Guid.TryParse(raw, out var userId) || userId == Guid.Empty)
+                return Results.Problem(statusCode: 401, title: "Unauthorized",
+                    detail: "No se pudo identificar al usuario que actualiza desde Kyverum.");
+
+            var (result, error) = await handler.HandleAsync(new RecuperarAprobacionKyverumCommand(id, userId), ct);
+            return error switch
+            {
+                null => Results.Ok(new
+                {
+                    resultado = result!.Resultado,
+                    kyverumStatus = result.KyverumStatus,
+                    status = result.Status,
+                    provider = result.Provider,
+                }),
+                RecuperarAprobacionKyverumHandler.NoEncontrada => Results.Problem(
+                    statusCode: 404, title: "Not Found", detail: "Validación de identidad no encontrada."),
+                RecuperarAprobacionKyverumHandler.SinVerificacionKyverum => Results.Problem(
+                    statusCode: 409, title: error,
+                    detail: "Esta validación no tiene una verificación de Kyverum que consultar."),
+                RecuperarAprobacionKyverumHandler.CapturaManualEnRevision => Results.Problem(
+                    statusCode: 409, title: error,
+                    detail: "La persona ya envió la captura manual: se resuelve en Validaciones manuales."),
+                RecuperarAprobacionKyverumHandler.AprobadaManual => Results.Problem(
+                    statusCode: 409, title: error,
+                    detail: "La validación ya fue aprobada por revisión manual: no se cambia."),
+                RecuperarAprobacionKyverumHandler.TramiteInactivo => Results.Problem(
+                    statusCode: 409, title: error,
+                    detail: "El trámite está anulado o revocado: la validación de identidad se conserva sin cambios."),
+                RecuperarAprobacionKyverumHandler.KyverumNoDisponible => Results.Problem(
+                    statusCode: 502, title: error,
+                    detail: "Kyverum no respondió. Inténtalo de nuevo en unos minutos."),
+                _ => Results.Problem(
+                    statusCode: 409, title: RecuperarAprobacionKyverumHandler.NoAplica,
+                    detail: "Esta validación no admite actualizarse desde Kyverum."),
+            };
+        })
+        .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
+        .WithName("SincronizarKyverumValidacion")
+        .WithSummary("Recupera la aprobación de Kyverum de una validación que pasó al flujo manual (solo Super Admin)")
+        .Produces(StatusCodes.Status200OK)
+        .Produces(StatusCodes.Status401Unauthorized)
+        .Produces(StatusCodes.Status403Forbidden)
+        .Produces(StatusCodes.Status404NotFound)
+        .Produces(StatusCodes.Status409Conflict)
+        .Produces(StatusCodes.Status502BadGateway);
+
         // POST regenerar el enlace de captura manual (HU #13287, Feature #13280, Épica #13202). SOLO Super Admin (misma policy
         // que activate-manual). Emite un token nuevo de 30 días (solo su hash en BD) que REEMPLAZA al anterior: el viejo deja de
         // encontrarse por hash (el público recibe 404, igual que ante un enlace inválido). Cross-tenant: el tenant sale de la

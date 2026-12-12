@@ -307,6 +307,8 @@ public static class DependencyInjection
         // HU #13284/#13287 (Épica #13202) — activar el flujo manual de identidad y regenerar su enlace (Super Admin). El
         // notificador del enlace (IManualCaptureLinkNotifier, correo al titular) se registra en Infraestructura.
         services.AddScoped<ActivarIdentidadManualHandler>();
+        // Bug #15020 — recuperar la aprobación de la verificación Kyverum cancelada por el flujo manual.
+        services.AddScoped<RecuperarAprobacionKyverumHandler>();
         services.AddScoped<VencerIdentidadHandler>();
         services.AddScoped<RegenerarEnlaceManualHandler>();
         services.AddScoped<CopiarEnlaceManualHandler>();
