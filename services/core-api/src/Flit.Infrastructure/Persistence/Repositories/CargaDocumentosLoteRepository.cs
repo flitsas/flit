@@ -14,7 +14,8 @@ namespace Flit.Infrastructure.Persistence.Repositories;
 /// solo parametrizado (interpolación de EF). La unicidad (un lote activo por principal, idempotencia) la impone la base y aquí
 /// solo se traduce el 23505.
 /// </summary>
-internal sealed partial class CargaDocumentosLoteRepository(FlitDbContext db, ILogger<CargaDocumentosLoteRepository>? logger = null) : ICargaDocumentosLoteRepository, ICargaDocumentosProcesoRepository
+internal sealed partial class CargaDocumentosLoteRepository(
+    FlitDbContext db, ILogger<CargaDocumentosLoteRepository>? logger = null, Flit.Platform.Sdk.Messaging.IPlatformOutbox? bus = null) : ICargaDocumentosLoteRepository, ICargaDocumentosProcesoRepository
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 

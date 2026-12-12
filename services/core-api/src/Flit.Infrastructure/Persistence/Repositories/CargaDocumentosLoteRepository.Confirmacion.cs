@@ -1,5 +1,6 @@
 using Flit.Tramites.Domain.Entities.CargaDocumentos;
 using Flit.Tramites.Domain.Repositories;
+using Flit.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Infrastructure.Persistence.Repositories;
@@ -306,7 +307,16 @@ internal sealed partial class CargaDocumentosLoteRepository : ICargaDocumentosCo
                         CreatedAt = instante,
                     });
                     cerrados.Add(new LoteConfirmacionCerrado(l.Id, l.TenantId, l.RequestedByUserId, l.Status, adjuntados, fallidos, omitidos));
+
+                    // HU #15006: «lote terminado» en la outbox del bus, en ESTA transacción (un cierre que revierte no notifica). El UPDATE
+                    // de arriba solo alcanza lotes en «confirmando», así que cada lote se cierra, y se notifica, una sola vez.
+                    bus?.Enqueue(TramitesEventos.CargaDocumentosLoteTerminado, 1, l.TenantId, TramitesEventos.Datos(
+                        new LoteConfirmacionCerrado(l.Id, l.TenantId, l.RequestedByUserId, l.Status, adjuntados, fallidos, omitidos), l.PrincipalKey, l.Channel));
                 }
+
+                if (bus is not null && ids.Count > 0)
+                    await db.CargaDocumentosBatches.Where(b => ids.Contains(b.Id))
+                        .ExecuteUpdateAsync(s => s.SetProperty(b => b.ResultNotifiedAt, instante), ct).ConfigureAwait(false);
 
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);

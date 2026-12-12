@@ -40,6 +40,9 @@ public static class CargaDocumentosErrores
     // HU #15003 · revisión del lote.
     public const string LoteNoListo = "lote_no_listo";
     public const string LoteExpirado = "lote_expirado";
+
+    /// <summary>HU #15006: el resultado solo existe con el lote terminado (<c>completado</c> / <c>completado_parcial</c>).</summary>
+    public const string ResultadoNoDisponible = "resultado_no_disponible";
     public const string DecisionesVacias = "decisiones_vacias";
     public const string DecisionArchivoInvalido = "decision_archivo_invalido";
     public const string DecisionTipoInvalido = "decision_tipo_invalido";
@@ -69,6 +72,7 @@ public static class CargaDocumentosErrores
     public const string MensajeConfirmacionAutomatica = "La confirmación automática todavía no está habilitada.";
     public const string MensajeNoCancelable = "Esta carga ya no se puede cancelar.";
     public const string MensajeLoteNoListo = "La revisión todavía no está lista.";
+    public const string MensajeResultadoNoDisponible = "El resultado todavía no está disponible.";
     public const string MensajeLoteExpirado = "Esta carga venció. Vuelve a subir los documentos.";
     public const string MensajeDecisionesVacias = "No hay decisiones que guardar.";
     public const string MensajeDecisionArchivo = "Este documento no es de la carga.";

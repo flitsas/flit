@@ -483,6 +483,8 @@ public static class DependencyInjection
         services.AddScoped<UseCases.CargaDocumentos.Confirmacion.AdjuntarArchivoCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.Confirmacion.ConfirmarLoteCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.Confirmacion.ReintentarLoteCargaDocumentosHandler>();
+        // HU #15006 — resultado del lote terminado: por trámite, por archivo y lo que sigue faltando.
+        services.AddScoped<UseCases.CargaDocumentos.Resultado.ConsultarResultadoLoteCargaDocumentosHandler>();
 
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();
