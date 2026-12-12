@@ -235,4 +235,24 @@ describe("ClientProceduresSection — alcance de clientes (HU #14969)", () => {
     expect(await screen.findByText(/Empresa Demo S\.A\.S/)).toBeInTheDocument();
     expect(screen.queryByText(/019f975a/)).not.toBeInTheDocument();
   });
+
+  it("AC2 — al llegar el catálogo sin ese cliente, el identificador no se ve ni un instante antes de quitarse", async () => {
+    // Re-validación en vivo (2026-12-11): un render entre la llegada del catálogo y el efecto que quita
+    // el filtro pintaba «Empresa cliente es 019f975a-…» (~50 ms). Se registra cada mutación del DOM.
+    restaurar = conQueryString("?empresa=019f975a-0c16-7f7f-9597-df7aace10bae");
+    let liberar: (v: QueryField[]) => void = () => {};
+    vi.mocked(fetchOtBandejaFilterFields).mockReturnValue(new Promise((r) => (liberar = r)));
+    let visto = false;
+    const observador = new MutationObserver(() => {
+      if (document.body.textContent?.includes("019f975a")) visto = true;
+    });
+    observador.observe(document.body, { childList: true, subtree: true, characterData: true });
+    renderSection();
+    await waitFor(() => expect(searchOtClientProcedures).toHaveBeenCalled());
+
+    liberar([campoEmpresa([{ value: "otro-cliente", label: "Otra Empresa" }])]);
+    expect(await screen.findByText(AVISO)).toBeInTheDocument();
+    observador.disconnect();
+    expect(visto).toBe(false);
+  });
 });
