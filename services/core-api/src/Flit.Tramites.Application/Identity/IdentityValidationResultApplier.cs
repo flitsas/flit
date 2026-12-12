@@ -50,14 +50,33 @@ public sealed class IdentityValidationResultApplier(
     /// <summary>Frases ya encoladas en este scope (aún no visibles en la consulta de bitácora).</summary>
     private readonly HashSet<(Guid InstanceId, string Frase)> _frasesEmitidas = new();
 
+    /// <summary>Aplica el resultado de un proveedor externo (Kyverum o mock). Una fila del flujo manual lo rechaza (Bug #15020).</summary>
+    public Task<bool> ApplyAsync(
+        ProcedureInstanceBiometricValidation v,
+        IdentityValidationTerminalResult result,
+        DateTimeOffset now,
+        CancellationToken ct = default) =>
+        ApplyAsync(v, result, now, desdeRevisionManual: false, ct);
+
+    /// <summary>Aplica el resultado terminal. <paramref name="desdeRevisionManual"/> solo para la aprobación por revisión humana.</summary>
+    /// <param name="desdeRevisionManual">
+    /// Bug #15020 — SOLO la aprobación por revisión humana del flujo manual (<c>AprobarValidacionManualHandler</c>) lo pasa en
+    /// <c>true</c>. Sin él, una fila con proveedor <c>manual</c> NUNCA recibe un resultado de Kyverum: un aviso tardío de una
+    /// verificación cancelada la aprobaba sin firma ni carta (la recuperación legítima devuelve antes la fila a Kyverum).
+    /// </param>
     public async Task<bool> ApplyAsync(
         ProcedureInstanceBiometricValidation v,
         IdentityValidationTerminalResult result,
         DateTimeOffset now,
+        bool desdeRevisionManual,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(v);
         ArgumentNullException.ThrowIfNull(result);
+
+        // Bug #15020 — barrera: el flujo manual lo decide una persona, no el proveedor.
+        if (!desdeRevisionManual && string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.Ordinal))
+            return false;
 
         // Bug #13055 — trámite anulado o revocado: la validación queda como estaba (tampoco se enriquece
         // el hash de HU #11015) y no se emite evento. Cubre webhook, consulta, worker y botón manual.

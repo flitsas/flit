@@ -91,6 +91,14 @@ public sealed class ProcedureInstanceBiometricValidation
     /// <summary>Id de la verificación en Kyverum (correlación con el webhook). Null cuando provider='mock'.</summary>
     public string? KyverumVerificationId { get; set; }
 
+    /// <summary>
+    /// Bug #15020 — id de la verificación Kyverum que CANCELÓ la activación del flujo manual
+    /// (<see cref="ActivarFlujoManual"/>). Se conserva para poder consultar a Kyverum y recuperar su aprobación si la persona
+    /// terminó la captura remota después de la activación. Null si la fila nunca tuvo una verificación Kyverum al activarse
+    /// (en filas anteriores al cambio el id vive en la auditoría <c>kyverum_cancelado_por_manual</c>). Nunca se expone en logs.
+    /// </summary>
+    public string? KyverumVerificationIdPrevious { get; set; }
+
     /// <summary>URL de captura que abre el participante para completar la validación en Kyverum.</summary>
     public string? CaptureUrl { get; set; }
 
@@ -347,8 +355,8 @@ public sealed class ProcedureInstanceBiometricValidation
     /// <para>
     /// Cancela la verificación Kyverum para FLIT: limpia <see cref="KyverumVerificationId"/>, <see cref="CaptureUrl"/>
     /// y <see cref="WebhookSecretEncrypted"/> (sin secreto ni id, un webhook posterior no se puede verificar ni
-    /// correlacionar) y reinicia los contadores propios de Kyverum. El id externo NO se conserva aquí: el caso de uso lo
-    /// deja en la bitácora de auditoría. Todo lo demás (fotos, aprobación previa vencida, consentimiento y revisión de un
+    /// correlacionar) y reinicia los contadores propios de Kyverum. El id externo se conserva en <see cref="KyverumVerificationIdPrevious"/> (Bug #15020) y
+    /// el caso de uso lo deja además en la bitácora de auditoría. Todo lo demás (fotos, aprobación previa vencida, consentimiento y revisión de un
     /// ciclo manual anterior) se conserva como historia: las pisan la nueva captura y la nueva revisión.
     /// </para>
     /// </summary>
@@ -371,7 +379,10 @@ public sealed class ProcedureInstanceBiometricValidation
         ManualActivatedAt = now;
         UpdatedAt = now;
 
-        // Cancelación de Kyverum para FLIT.
+        // Cancelación de Kyverum para FLIT. Bug #15020: el id cancelado se conserva en la columna «previous» (si había uno)
+        // para poder recuperar la aprobación de Kyverum si llega después de esta activación.
+        if (!string.IsNullOrWhiteSpace(KyverumVerificationId))
+            KyverumVerificationIdPrevious = KyverumVerificationId;
         KyverumVerificationId = null;
         CaptureUrl = null;
         WebhookSecretEncrypted = null;
@@ -510,6 +521,56 @@ public sealed class ProcedureInstanceBiometricValidation
         RejectionReasonCode = null;
         ReviewedBy = null;
         ReviewedAt = null;
+        UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Bug #15020 — ¿la fila admite recuperar la aprobación de la verificación Kyverum que canceló la activación del flujo
+    /// manual? Solo el flujo manual SIN decisión humana: esperando la captura (<c>manual_activo</c>) o la fila «mezclada» que
+    /// dejó el incidente (proveedor <c>manual</c>, estado <c>aprobado</c> pero sin revisión ni origen manual: la aprobó el
+    /// aviso tardío de Kyverum sobre la fila manual). No evalúa el trámite dueño (<see cref="CongeladaPorTramite"/>).
+    /// </summary>
+    public RecuperacionKyverumElegibilidad EvaluarRecuperacionKyverum()
+    {
+        if (!string.Equals(Provider, BiometricProviders.Manual, StringComparison.Ordinal))
+            return RecuperacionKyverumElegibilidad.NoAplica;
+
+        return Status switch
+        {
+            BiometricEstados.ManualActivo => RecuperacionKyverumElegibilidad.Elegible,
+            BiometricEstados.PendienteRevisionManual => RecuperacionKyverumElegibilidad.CapturaEnRevision,
+            BiometricEstados.Aprobado =>
+                string.Equals(ApprovalOrigin, BiometricApprovalOrigins.Manual, StringComparison.Ordinal) || ReviewedBy is not null
+                    ? RecuperacionKyverumElegibilidad.AprobadaManual
+                    : RecuperacionKyverumElegibilidad.ElegibleMezclada,
+            _ => RecuperacionKyverumElegibilidad.NoAplica,
+        };
+    }
+
+    /// <summary>
+    /// Bug #15020 — devuelve la fila a Kyverum: <see cref="Provider"/> = <c>kyverum</c>, <see cref="KyverumVerificationId"/> = el id
+    /// recuperado y el enlace de captura manual deja de servir (token cifrado nulo y hash nuevo aleatorio). NO cambia el estado:
+    /// la aprobación la aplica después <c>IdentityValidationResultApplier</c> (estado, vigencia y evento). En la fila «mezclada»
+    /// ya aprobada además fija el origen <c>automatica</c>. La historia de la activación manual (quién y cuándo) se conserva.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">La fila no admite la recuperación (<see cref="EvaluarRecuperacionKyverum"/>).</exception>
+    public void RestaurarVerificacionKyverum(string verificationId, DateTimeOffset now, string tokenHash)
+    {
+        if (string.IsNullOrWhiteSpace(verificationId))
+            throw new ArgumentException("El id de la verificación de Kyverum es obligatorio.", nameof(verificationId));
+        if (string.IsNullOrWhiteSpace(tokenHash) || tokenHash.Length != 64)
+            throw new ArgumentException("El token debe guardarse como hash SHA-256 (64 hex).", nameof(tokenHash));
+        var elegibilidad = EvaluarRecuperacionKyverum();
+        if (elegibilidad is not (RecuperacionKyverumElegibilidad.Elegible or RecuperacionKyverumElegibilidad.ElegibleMezclada))
+            throw new InvalidOperationException("La validación no admite recuperar la aprobación de Kyverum.");
+
+        Provider = BiometricProviders.Kyverum;
+        KyverumVerificationId = verificationId.Trim();
+        KyverumVerificationIdPrevious ??= KyverumVerificationId;
+        TokenHash = tokenHash;
+        ManualCaptureTokenEncrypted = null;
+        if (elegibilidad == RecuperacionKyverumElegibilidad.ElegibleMezclada)
+            ApprovalOrigin = BiometricApprovalOrigins.Automatica;
         UpdatedAt = now;
     }
 
@@ -656,6 +717,25 @@ public static class BiometricProviders
 
     /// <summary>Todos los valores aceptados por <c>ck_biometric_validations_provider</c>.</summary>
     public static readonly IReadOnlyList<string> Todos = [Mock, Kyverum, MigracionV1, Manual];
+}
+
+/// <summary>Bug #15020 — resultado de <see cref="ProcedureInstanceBiometricValidation.EvaluarRecuperacionKyverum"/>.</summary>
+public enum RecuperacionKyverumElegibilidad
+{
+    /// <summary>Flujo manual esperando la captura (<c>manual_activo</c>): se puede consultar a Kyverum.</summary>
+    Elegible,
+
+    /// <summary>Fila «mezclada» del incidente: proveedor manual, aprobada por un aviso de Kyverum sin revisión humana.</summary>
+    ElegibleMezclada,
+
+    /// <summary>La persona ya envió la captura manual: la resuelve la revisión humana.</summary>
+    CapturaEnRevision,
+
+    /// <summary>Aprobada por revisión manual: no se toca.</summary>
+    AprobadaManual,
+
+    /// <summary>No es el flujo manual, o está en un estado que no admite recuperación (p. ej. rechazada con motivo manual).</summary>
+    NoAplica,
 }
 
 /// <summary>Origen de la aprobación de una identidad (columna <c>approval_origin</c>, HU #13283).</summary>

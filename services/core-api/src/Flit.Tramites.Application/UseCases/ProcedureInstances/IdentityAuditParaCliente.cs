@@ -37,7 +37,10 @@ public static class IdentityAuditParaCliente
         return salida;
     }
 
-    public static bool EsManual(string stage) => stage.Contains("manual", StringComparison.OrdinalIgnoreCase);
+    // Bug #15020 — «kyverum_recuperado» delata el proveedor y el flujo manual: para el cliente se ve como un resultado aprobado normal.
+    public static bool EsManual(string stage) =>
+        stage.Contains("manual", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(stage, IdentityValidationAuditStages.KyverumRecuperado, StringComparison.Ordinal);
 
     private static IdentityAuditEventDto? Equivalente(IdentityAuditEventDto e)
     {
@@ -48,6 +51,7 @@ public static class IdentityAuditParaCliente
             IdentityValidationAuditStages.ManualCapturaRecibida => (IdentityValidationAuditStages.WebhookReceived, IdentityValidationAuditOutcomes.Received),
             IdentityValidationAuditStages.ManualAprobado => (IdentityValidationAuditStages.WebhookApplied, IdentityValidationAuditOutcomes.Approved),
             IdentityValidationAuditStages.ManualRechazado => (IdentityValidationAuditStages.WebhookApplied, IdentityValidationAuditOutcomes.Rejected),
+            IdentityValidationAuditStages.KyverumRecuperado => (IdentityValidationAuditStages.WebhookApplied, IdentityValidationAuditOutcomes.Approved),
             _ => (null, null),
         };
         if (stage is null || outcome is null) return null;

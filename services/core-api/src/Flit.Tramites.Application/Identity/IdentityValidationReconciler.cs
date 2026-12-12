@@ -47,6 +47,10 @@ public static class IdentityValidationReconciler
         if (v.CongeladaPorTramite)
             return false;
 
+        // Bug #15020 — una fila del flujo manual no se reconcilia contra Kyverum (la decide una persona).
+        if (string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.Ordinal))
+            return false;
+
         switch ((status.Status ?? string.Empty).Trim().ToLowerInvariant())
         {
             case "aprobado":

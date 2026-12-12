@@ -7946,6 +7946,45 @@ paths:
             identidad_aprobada_vigente (la identidad ya vale) o tramite_inactivo (trámite anulado o
             revocado: la validación se conserva).
 
+  /api/v1/tramites/biometric-validations/{id}/sync-kyverum:
+    post:
+      operationId: sincronizarKyverumValidacion
+      tags: [Tramites, Identidad]
+      summary: Actualizar desde Kyverum (solo Super Admin) — Bug #15020
+      description: >
+        Recupera la aprobación de la verificación Kyverum que canceló la activación del flujo manual. Consulta a Kyverum
+        (`GET` autenticado; nunca confía en cuerpos de webhook) el estado de la verificación conservada en
+        `kyverumVerificationIdPrevious` (o, en filas anteriores, el de la auditoría `kyverum_cancelado_por_manual`). Si está
+        aprobada, la fila vuelve a proveedor `kyverum` con origen `automatica` y se aplica la aprobación por el camino de
+        siempre (evento en la outbox → firma, certificado y encadenamiento del FUR); también repara la fila «mezclada» (proveedor
+        manual, aprobada sin revisión) reencolando su evento. Solo procede con `manual_activo` o esa fila mezclada; nunca con la
+        captura en revisión ni con una aprobación manual. Solo Super Admin; el tenant sale de la fila (NO se usa X-Tenant-Id).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Consulta resuelta. `resultado` = `aprobada` (se recuperó) o `sin_cambios` (Kyverum aún no aprueba).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SincronizarKyverumResult"
+        "401":
+          description: Sin sesión.
+        "403":
+          description: El usuario no es Super Admin.
+        "404":
+          description: Validación de identidad no encontrada.
+        "409":
+          description: >
+            `title` = sin_verificacion_kyverum | captura_manual_en_revision | aprobada_manual | tramite_inactivo | no_aplica.
+        "502":
+          description: "`title` = kyverum_no_disponible (Kyverum no respondió)."
+
   /api/v1/tramites/biometric-validations/{id}/regenerate-manual-link:
     post:
       operationId: regenerarEnlaceManual
@@ -20006,6 +20045,37 @@ components:
             (`GET /api/v1/tramites/biometric-validations/by-person/detail`, compañía y red); el resto de
             endpoints no la incluye. null si el proveedor no es Kyverum, si aún no se envió o si la
             validación se canceló.
+        kyverumVerificationIdPrevious:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: >
+            Bug #15020 — id de la verificación Kyverum que canceló la activación del flujo manual (columna
+            `kyverum_verification_id_previous` o, en filas anteriores, la auditoría `kyverum_cancelado_por_manual`). Solo el detalle
+            por persona. null si no hubo cancelación.
+        kyverumRecuperable:
+          type: boolean
+          default: false
+          description: >
+            Bug #15020 — true si `POST .../sync-kyverum` podría proceder (flujo manual sin decisión humana, trámite no anulado ni
+            revocado y verificación previa conocida). Solo el detalle por persona.
+    SincronizarKyverumResult:
+      type: object
+      required: [resultado, kyverumStatus, status, provider]
+      description: Bug #15020 — respuesta de `POST /api/v1/tramites/biometric-validations/{id}/sync-kyverum`.
+      properties:
+        resultado:
+          type: string
+          enum: [aprobada, sin_cambios]
+        kyverumStatus:
+          type: string
+          description: Estado de la verificación según Kyverum (`aprobado`, `en_proceso`, `rechazado_intento`…).
+        status:
+          type: string
+          description: Estado FLIT de la validación tras la operación.
+        provider:
+          type: string
+          description: Proveedor de la validación tras la operación (`kyverum` si se recuperó; `manual` si no cambió).
     BiometricValidationsResponse:
       type: object
       required: [validations, provider]

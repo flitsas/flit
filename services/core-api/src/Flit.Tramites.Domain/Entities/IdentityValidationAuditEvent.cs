@@ -170,6 +170,13 @@ public static class IdentityValidationAuditStages
     /// texto libre: el usuario, el código del motivo y el vencimiento del enlace nuevo.
     /// </summary>
     public const string ManualRechazado = "manual_rechazado";
+
+    /// <summary>
+    /// Bug #15020 — se recuperó la aprobación de la verificación Kyverum que había cancelado la activación del flujo manual
+    /// (aviso tardío de Kyverum, o el Super Admin pulsó «Actualizar desde Kyverum»). Sin PII ni payload: quién (usuario o
+    /// automático), estado previo y el id de la verificación como trazabilidad.
+    /// </summary>
+    public const string KyverumRecuperado = "kyverum_recuperado";
 }
 
 /// <summary>Desenlaces comunes (<see cref="IdentityValidationAuditEvent.Outcome"/>).</summary>

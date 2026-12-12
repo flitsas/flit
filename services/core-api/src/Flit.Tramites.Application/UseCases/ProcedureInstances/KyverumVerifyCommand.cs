@@ -364,7 +364,8 @@ public sealed class KyverumWebhookHandler(
     IKyverumVerifyClient kyverum,
     IdentityValidationResultApplier applier,
     IIdentityValidationAuditLog audit,
-    ILogger<KyverumWebhookHandler> logger)
+    ILogger<KyverumWebhookHandler> logger,
+    RecuperarAprobacionKyverumHandler? recuperacion = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -418,15 +419,11 @@ public sealed class KyverumWebhookHandler(
         // HU #13286 (Épica #13202) — la validación ya es del flujo manual (A2 limpió id, url y secreto de Kyverum):
         // un webhook tardío NO la decide. 200 para que Kyverum no reintente; no se verifica firma, no se
         // consulta al proveedor, no se aplica nada y no se persiste. La bitácora no lleva payload ni secretos.
+        // Bug #15020 — si el flujo manual aún espera la captura (manual_activo), el aviso puede ser la aprobación de la verificación
+        // que se canceló: se consulta a Kyverum (GET autoritativo, nunca el cuerpo) y, si está aprobada, se recupera. En cualquier
+        // otro estado manual el aviso se ignora.
         if (string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.OrdinalIgnoreCase))
-        {
-            await audit.LogAsync(new IdentityValidationAuditEntry(
-                IdentityValidationAuditStages.WebhookIgnoradoManual, IdentityValidationAuditOutcomes.Ok,
-                TenantId: v.TenantId, ProcedureInstanceId: v.ProcedureInstanceId, ValidationId: v.Id,
-                PartyRole: v.PartyRole, SignaturePresent: signaturePresent, HttpStatus: 200,
-                Message: "Webhook de Kyverum ignorado: la validación está en el flujo manual."), ct);
-            return ("ok", null);
-        }
+            return await ManejarFilaManualAsync(v, signaturePresent, httpStatus: 200, ct);
 
         // Descifrado del secreto (vía rápida HMAC). CryptographicException (keyring/ApplicationName) ⇒ NO 500.
         string? secret = null;
@@ -516,10 +513,42 @@ public sealed class KyverumWebhookHandler(
             return ("ok", null);
         }
 
+        // Bug #15020 — aviso sobre una fila del flujo manual: NUNCA se aplica el cuerpo (aprobaba la fila manual sin firma, sin
+        // certificado y sin carta). Con manual_activo se recupera consultando a Kyverum; en otro estado se ignora.
+        if (string.Equals(v.Provider, BiometricProviders.Manual, StringComparison.OrdinalIgnoreCase))
+            return await ManejarFilaManualAsync(v, signaturePresent: true, httpStatus: null, ct);
+
         if (v.Status is BiometricEstados.Aprobado or BiometricEstados.Rechazado)
             return ("ok", null);
 
         return await ApplyFromBodyAsync(v, rawBody, ct);
+    }
+
+    /// <summary>
+    /// Bug #15020 — aviso de Kyverum sobre una validación que ya es del flujo manual. Con <c>manual_activo</c> intenta recuperar la
+    /// aprobación (<see cref="RecuperarAprobacionKyverumHandler"/>: consulta a Kyverum, no usa el cuerpo); si Kyverum no responde
+    /// devuelve <c>reintentar</c> (el bus reintenta y Kyverum reenvía el webhook). En cualquier otro caso (captura en revisión,
+    /// aprobada/rechazada por revisión manual, sin la recuperación registrada) el aviso se ignora, como desde la HU #13286.
+    /// </summary>
+    private async Task<(string? Result, string? Error)> ManejarFilaManualAsync(
+        ProcedureInstanceBiometricValidation v, bool signaturePresent, int? httpStatus, CancellationToken ct)
+    {
+        if (recuperacion is not null && v.Status == BiometricEstados.ManualActivo)
+        {
+            var (_, error) = await recuperacion.HandleAsync(new RecuperarAprobacionKyverumCommand(v.Id), ct);
+            if (error is null)
+                return ("ok", null);
+            if (error == RecuperarAprobacionKyverumHandler.KyverumNoDisponible)
+                return (null, "reintentar");
+            // Cualquier otro código (sin id que consultar, trámite inactivo, la fila cambió) → se ignora el aviso.
+        }
+
+        await audit.LogAsync(new IdentityValidationAuditEntry(
+            IdentityValidationAuditStages.WebhookIgnoradoManual, IdentityValidationAuditOutcomes.Ok,
+            TenantId: v.TenantId, ProcedureInstanceId: v.ProcedureInstanceId, ValidationId: v.Id,
+            PartyRole: v.PartyRole, SignaturePresent: signaturePresent, HttpStatus: httpStatus,
+            Message: "Webhook de Kyverum ignorado: la validación está en el flujo manual."), ct);
+        return ("ok", null);
     }
 
     /// <summary>

@@ -1825,6 +1825,13 @@ export interface BiometricValidation {
    * `null`/ausente si la validación no llegó a Verify (manual, simulada) o la respuesta es anterior al campo.
    */
   kyverumVerificationId?: string | null;
+  /**
+   * Bug #15020 — id de la verificación de Kyverum que se canceló al activar el flujo manual (el backend ya no
+   * borra el id). `null`/ausente si no hubo cancelación o la respuesta es anterior al campo.
+   */
+  kyverumVerificationIdPrevious?: string | null;
+  /** Bug #15020 — true si el Super Admin puede pulsar «Actualizar desde Kyverum» (hay verificación previa por consultar). */
+  kyverumRecuperable?: boolean;
 }
 
 /**
@@ -1840,6 +1847,14 @@ export interface ReconcileIdentityResult {
  * HU #13288 (Épica #13202) — respuesta de POST /api/v1/tramites/biometric-validations/{id}/activate-manual
  * (espejo de `ActivarIdentidadManualResult`). El token del enlace NO viaja: se entrega por correo.
  */
+/** Bug #15020 — respuesta de `POST .../biometric-validations/{id}/sync-kyverum`. */
+export interface SincronizarKyverumResult {
+  resultado: 'aprobada' | 'sin_cambios';
+  kyverumStatus: string;
+  status: string;
+  provider: string;
+}
+
 export interface ActivarIdentidadManualResult {
   validationId: string;
   tenantId: string;

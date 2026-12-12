@@ -43,7 +43,8 @@ public static class IdentityAuditRevisor
     {
         if (stage is not (IdentityValidationAuditStages.ManualActivado
             or IdentityValidationAuditStages.ManualAprobado
-            or IdentityValidationAuditStages.ManualRechazado))
+            or IdentityValidationAuditStages.ManualRechazado
+            or IdentityValidationAuditStages.KyverumRecuperado))
             return null;
         var m = detail is null ? null : UsuarioEnDetalle.Match(detail);
         return m is { Success: true } && Guid.TryParse(m.Groups[1].Value, out var id) ? id : null;
