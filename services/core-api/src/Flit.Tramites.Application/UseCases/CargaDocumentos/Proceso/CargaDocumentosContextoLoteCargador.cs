@@ -39,7 +39,7 @@ public sealed class CargaDocumentosContextoLoteCargador(
         {
             if (porId.TryGetValue(r.Id, out var item))
                 tramites[r.Id] = new TramiteContextoLote(
-                    r, true, item.Faltantes, item.YaCargados, calculo.PrendasVigentes.GetValueOrDefault(r.Id));
+                    r, true, item.Faltantes, item.YaCargados, calculo.PrendasVigentes.GetValueOrDefault(r.Id), item.Vin);
             else
                 tramites[r.Id] = new TramiteContextoLote(r, false, [], [], 0);
         }

@@ -33,7 +33,12 @@ public sealed class AnalizarArchivoCargaDocumentosHandler(
     CargaDocumentosContextoLoteCargador cargador,
     TimeProvider? reloj = null)
 {
-    public async Task<AnalisisArchivoDesenlace> HandleAsync(ArchivoLoteReclamado reclamado, CancellationToken ct = default)
+    public Task<AnalisisArchivoDesenlace> HandleAsync(ArchivoLoteReclamado reclamado, CancellationToken ct = default) =>
+        HandleAsync(reclamado, null, ct);
+
+    /// <param name="presupuestoOcr">Tiempo máximo del OCR de este archivo (menor que el timeout del ítem). <c>null</c> = el del paso.</param>
+    public async Task<AnalisisArchivoDesenlace> HandleAsync(
+        ArchivoLoteReclamado reclamado, TimeSpan? presupuestoOcr, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(reclamado);
         var (lote, archivo) = (reclamado.Lote, reclamado.Archivo);
@@ -56,7 +61,7 @@ public sealed class AnalizarArchivoCargaDocumentosHandler(
 
         // 3) Tipo por nombre; el OCR (HU 3.2) puede proponerlo cuando el nombre no lo dice.
         var tipoPorNombre = CargaDocumentosNombreTipo.Proponer(archivo.OriginalName, CargaDocumentosClasificador.TiposConocidos(tramite));
-        var paso = await ocr.EjecutarAsync(new OcrPasoEntrada(lote, archivo, leido.Contenido, tramite, tipoPorNombre), ct).ConfigureAwait(false);
+        var paso = await ocr.EjecutarAsync(new OcrPasoEntrada(lote, archivo, leido.Contenido, tramite, tipoPorNombre, presupuestoOcr), ct).ConfigureAwait(false);
 
         // 4) Trámite destino, tipo y conflictos.
         var clasificacion = CargaDocumentosClasificador.Clasificar(

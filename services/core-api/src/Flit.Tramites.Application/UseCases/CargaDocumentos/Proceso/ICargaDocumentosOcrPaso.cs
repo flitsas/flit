@@ -6,12 +6,15 @@ namespace Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
 /// <summary>Lo que el paso de OCR recibe de un archivo ya descifrado.</summary>
 /// <param name="Contenido">Bytes en claro del archivo (≤ 20 MB). No se guardan ni se registran.</param>
 /// <param name="TipoPorNombre">Tipo que propuso el nombre; <c>null</c> = el OCR puede proponerlo (HU 3.2).</param>
+/// <param name="Presupuesto">Tiempo máximo del OCR de este archivo, menor que el timeout del ítem del worker: si el proveedor no
+/// responde dentro de él, el archivo sigue como «OCR no disponible» en vez de agotar el ítem. <c>null</c> = el del paso.</param>
 public sealed record OcrPasoEntrada(
     CargaDocumentosBatch Lote,
     CargaDocumentosFile Archivo,
     ReadOnlyMemory<byte> Contenido,
     TramiteContextoLote? Tramite,
-    string? TipoPorNombre);
+    string? TipoPorNombre,
+    TimeSpan? Presupuesto = null);
 
 /// <summary>Resultado del paso de OCR de un archivo.</summary>
 /// <param name="OcrState">Uno de <see cref="CargaDocumentosOcrEstado"/>.</param>

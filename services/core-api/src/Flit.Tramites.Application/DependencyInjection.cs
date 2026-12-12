@@ -461,8 +461,9 @@ public static class DependencyInjection
         // (HU 3.2 registra su implementación antes de esta: TryAdd no la pisa).
         services.AddSingleton(sp => new UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoCache(sp.GetService<TimeProvider>()));
         services.AddScoped<UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoLoteCargador>();
-        services.TryAddScoped<UseCases.CargaDocumentos.Proceso.ICargaDocumentosOcrPaso,
-            UseCases.CargaDocumentos.Proceso.SinOcrCargaDocumentosPaso>();
+        // HU #15002 — el paso real: OCR del trámite reutilizado, cruce placa+VIN y tolerancia a fallos del proveedor.
+        services.AddScoped<UseCases.CargaDocumentos.Proceso.ICargaDocumentosOcrPaso,
+            UseCases.CargaDocumentos.Proceso.OcrCargaDocumentosPaso>();
         services.AddScoped<UseCases.CargaDocumentos.Proceso.AnalizarArchivoCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.Proceso.IniciarLoteCargaDocumentosHandler>();
         // Épica #14676 (HU #14993) — endpoint masivo de faltantes: ids o ID/placa, tope y mensajes por lote.

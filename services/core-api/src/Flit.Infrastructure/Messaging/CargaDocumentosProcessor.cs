@@ -212,7 +212,10 @@ internal sealed partial class CargaDocumentosProcessor : BackgroundService
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
                 var handler = scope.ServiceProvider.GetRequiredService<AnalizarArchivoCargaDocumentosHandler>();
-                var desenlace = await handler.HandleAsync(reclamado, enlazado.Token).ConfigureAwait(false);
+                // El OCR de un archivo tiene un presupuesto menor que el timeout del ítem (70 %): un proveedor lento degrada a
+                // «OCR no disponible» y el archivo sigue, en lugar de agotar el ítem y terminar en error técnico (HU #15002).
+                var presupuestoOcr = TimeSpan.FromSeconds(ajustes.ItemTimeoutSeconds * 0.7);
+                var desenlace = await handler.HandleAsync(reclamado, presupuestoOcr, enlazado.Token).ConfigureAwait(false);
                 if (desenlace == AnalisisArchivoDesenlace.NoAplicado)
                     LogCierreNoAplicado(_logger, lote.Id, archivo.Id);
             }
