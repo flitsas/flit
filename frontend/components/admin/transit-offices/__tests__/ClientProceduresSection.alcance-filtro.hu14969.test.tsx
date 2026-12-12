@@ -157,6 +157,34 @@ describe("ClientProceduresSection — alcance de clientes (HU #14969)", () => {
     expect(await screen.findByText("No hay trámites en tu alcance.")).toBeInTheDocument();
   });
 
+  it("AC4 — sin entregados pero con trámites en otros estados NO dice «en tu alcance»", async () => {
+    // Hallazgo de la validación en vivo (2026-12-11): la bandeja abre en «Entregado» (por defecto,
+    // no cuenta como filtro); con 0 entregados y 1 en Preasignación decía «No hay trámites en tu
+    // alcance.», que es falso.
+    vi.mocked(searchOtBandejaCounters).mockResolvedValue({
+      transitOfficeResolved: true,
+      preasignacion: 1,
+      asignados: 0,
+      porDecidir: 0,
+      aprobados: 0,
+      rechazados: 0,
+      revocados: 1,
+      solicitudesRevocatoria: 0,
+    });
+    restaurar = conQueryString("");
+    renderSection();
+    expect(await screen.findByText("No hay trámites pendientes de tus clientes.")).toBeInTheDocument();
+    expect(screen.queryByText("No hay trámites en tu alcance.")).not.toBeInTheDocument();
+  });
+
+  it("AC4 — si la tira de contadores no carga no se afirma que el alcance esté vacío", async () => {
+    vi.mocked(searchOtBandejaCounters).mockRejectedValue(new Error("boom"));
+    restaurar = conQueryString("");
+    renderSection();
+    expect(await screen.findByText("No hay trámites pendientes de tus clientes.")).toBeInTheDocument();
+    expect(screen.queryByText("No hay trámites en tu alcance.")).not.toBeInTheDocument();
+  });
+
   it("AC5 — con filtros activos el vacío existente se mantiene, sin «en tu alcance»", async () => {
     restaurar = conQueryString("?placa=ABC123");
     renderSection();
