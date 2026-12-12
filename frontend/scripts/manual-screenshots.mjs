@@ -8,6 +8,16 @@
  * Uso:  pnpm manual:screenshots [-- --only id1,id2] [-- --base http://localhost:3000]
  * Requiere la app corriendo en local (frontend + core-api con ASPNETCORE_ENVIRONMENT=Development).
  *
+ * Pasos opcionales por entrada (`steps`, Épica #14724): para capturar un modal o un panel que solo
+ * se abre con clics. Cada paso es uno de:
+ *   { "click": "<selector>" }                     clic en el primer elemento que coincide
+ *   { "waitFor": "<selector>" }                   espera a que aparezca
+ *   { "respond": { "urlPattern", "method", "status", "json" } }
+ *                                                 a partir de ese paso, las peticiones que casan con
+ *                                                 la expresión regular responden con ese cuerpo (para
+ *                                                 mostrar un estado de error que no se puede provocar
+ *                                                 sin tocar datos, como un 403 de alcance).
+ *
  * Contrato (AC3): el fallo de una captura no tumba las demás — se acumula, se reporta con el dato
  * que faltó y el proceso termina con exit 1 si hubo al menos un fallo.
  */
@@ -26,6 +36,7 @@ const PROFILES = {
   gestor: { email: "radicador@empresa.local", password: "RadicadorPass1!" },
   admin_company: { email: "admin@empresa.local", password: "AdminPass1!" },
   ot_admin: { email: "otsabaneta@flit.local", password: "OtSabaneta1!" },
+  ot_gestor: { email: "gestorot@flit.local", password: "GestorOt1!" },
   superadmin: { email: "demo@flit.local", password: "DemoPass1!" },
 };
 
@@ -83,6 +94,26 @@ async function loginContext(browser, base, viewport, profile) {
   return context;
 }
 
+async function runStep(page, step) {
+  if (step.click) {
+    await page.locator(step.click).first().click({ timeout: 45000 });
+    await page.waitForTimeout(step.settleMs ?? 600);
+  } else if (step.waitFor) {
+    await page.locator(step.waitFor).first().waitFor({ timeout: 45000 });
+    await page.waitForTimeout(step.settleMs ?? 400);
+  } else if (step.respond) {
+    const { urlPattern, method = "GET", status, json } = step.respond;
+    const pattern = new RegExp(urlPattern);
+    await page.route(pattern, (route) =>
+      route.request().method() === method
+        ? route.fulfill({ status, contentType: "application/json", body: JSON.stringify(json) })
+        : route.continue(),
+    );
+  } else {
+    throw new Error(`paso desconocido: ${JSON.stringify(step)}`);
+  }
+}
+
 async function capture(context, base, entry) {
   const page = await context.newPage();
   try {
@@ -90,6 +121,7 @@ async function capture(context, base, entry) {
     if (entry.waitFor) await page.locator(entry.waitFor).first().waitFor({ timeout: 45000 });
     // Espera de asentamiento: animaciones, fuentes y datos del módulo (ajustable por entrada).
     await page.waitForTimeout(entry.settleMs ?? 700);
+    for (const step of entry.steps ?? []) await runStep(page, step);
     await page.screenshot({ path: join(OUT_DIR, `${entry.id}.png`), fullPage: false });
   } finally {
     await page.close();
