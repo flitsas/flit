@@ -156,6 +156,7 @@ export const OT_ARTICLES: ManualArticle[] = [
           "«Búsqueda rápida»: los atajos «Por aprobar» (entregados a la espera de tu decisión), «Por preasignar» (radicados sin placa) y «Revocatorias» (aprobados con una solicitud de revocatoria activa) resaltan y filtran de una vez la tarjeta correspondiente, sin tener que ubicarla en la cabecera.",
           "«Periodo» por fecha de radicación y «+ Filtro» con la gramática de Consultas (campo, operador, valores; en Placa, VIN e ID/Radicado puedes poner varios valores separados por coma, uno por línea o pegar una columna de Excel; lo mismo en el filtro de cada columna).",
           "«Exportar» genera un Excel con todas las filas que cumplen los filtros, no solo la página.",
+          "«Cargar documentos»: al marcar trámites en subsanación (filtra «Rechazado») aparece este botón en la barra de selección para subirles de una vez los documentos que les faltan. Consulta el artículo «Cargar documentos de los trámites de tus clientes».",
           "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
           "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
           "En todas las pestañas puedes activar la columna «Motivo del rechazo» desde «Columnas». En los trámites rechazados muestra el motivo que escribiste al rechazar en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro; en los que no están rechazados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel. Aunque la ocultes, el motivo se sigue leyendo en el detalle del trámite rechazado, con quién rechazó y cuándo.",
@@ -1030,4 +1031,100 @@ export const OT_ARTICLES: ManualArticle[] = [
       },
     ],
   },
+  {
+    slug: "2-ot/16-cargar-documentos-tramites-clientes",
+    title: "Cargar documentos de los trámites de tus clientes",
+    audience: "Organismo de Tránsito",
+    sectionId: "ot",
+    keywords: [
+      "cargar documentos",
+      "carga masiva de documentos",
+      "documentos de varios tramites",
+      "varios tramites",
+      "subsanacion",
+      "rechazado",
+      "zip",
+      "zip con plantilla",
+      "analizar documentos",
+      "revisa antes de cargar",
+      "carga terminada",
+      "ocr",
+      "ya cargado",
+      "reemplazar documento",
+      "clientes del organismo",
+    ],
+    summary:
+      "Cómo cargar de una vez los documentos que les faltan a los trámites de tus clientes que están en subsanación (Rechazado): marcar, subir archivos o un zip, revisar y confirmar.",
+    blocks: [
+      {
+        id: "que-es",
+        title: "1. Para qué sirve",
+        paragraphs: [
+          "Cuando varios trámites de tus clientes volvieron a la compañía para corregirse (subsanación) y les faltan documentos, puedes subir esos documentos desde tu bandeja sin abrir cada trámite. FLIT lee los archivos, los asigna a su trámite y te los muestra para que confirmes antes de adjuntarlos.",
+          "Es distinto de la decisión sobre un trámite (aprobar o rechazar) y no cambia la carga de documentos que se hace dentro de cada trámite.",
+        ],
+      },
+      {
+        id: "seleccionar",
+        title: "2. Elige los trámites en tu bandeja",
+        paragraphs: [
+          "En «Trámites», filtra por «Rechazado» (los trámites en subsanación), activa la selección y marca los que quieras. En la barra de selección aparece el botón «Cargar documentos».",
+        ],
+        bullets: [
+          "Solo ves y cargas trámites de los clientes que tu organismo atiende: lo que no está dentro de tu alcance no aparece ni en el listado ni en la ventana.",
+          "Si lo que marcaste no está en subsanación, el botón sale deshabilitado con el aviso «Para cargar documentos, filtra los trámites en subsanación (Rechazado).».",
+          "El máximo es de 100 trámites por carga. Si marcaste más, entran los primeros 100 y la ventana te avisa; carga el resto en otra tanda.",
+        ],
+        media: [
+          {
+            kind: "image",
+            src: "/manual/screenshots/carga-documentos-ot-bandeja.png",
+            alt: "Bandeja del organismo filtrada por Rechazado con dos trámites marcados y el botón Cargar documentos en la barra de selección",
+            caption: "En la bandeja, filtra «Rechazado», marca los trámites y pulsa «Cargar documentos».",
+          },
+        ],
+      },
+      {
+        id: "pasos",
+        title: "3. Paso a paso",
+        paragraphs: [],
+        bullets: [
+          "Paso 1. Pulsa «Cargar documentos». La ventana se titula «Cargar documentos · N trámites» y admite PDF, JPG, PNG o WEBP de hasta 20 MB por archivo.",
+          "Paso 2. En la pestaña «Por trámite» ves, por cada trámite, lo que le falta; suelta los archivos en su fila o pulsa «Elegir archivos». O usa la pestaña «Zip con plantilla»: «Descargar plantilla», pon cada archivo en la carpeta de su trámite («ID_placa»), comprime todo y pulsa «Subir zip».",
+          "Paso 3. Pulsa «Analizar documentos». La ventana se cierra y una tarjeta flotante («Carga de documentos») te muestra el avance; puedes seguir trabajando en cualquier pantalla.",
+          "Paso 4. Cuando la tarjeta diga «Lista para revisar», pulsa «Revisar». En «Revisa antes de cargar» marca lo que se adjunta: lo dudoso viene desmarcado (lo que la lectura OCR no confirma, un tipo no válido, un archivo con varios documentos, lo «Sin asignar» y la «Carpeta sin trámite»). Nada se adjunta hasta que pulses «Cargar N documentos».",
+          "Paso 5. En «Carga terminada» ves cuántos documentos se cargaron, cuántos no y para cuántos trámites, el motivo de lo que no entró y lo que le sigue faltando a cada trámite (o «Completo»).",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Si falla el análisis, la tarjeta ofrece «Reintentar»; si ya no quieres la carga, «Descartar» (pide confirmación y no se adjunta nada).",
+          },
+        ],
+      },
+      {
+        id: "conflictos",
+        title: "4. Lo que ya estaba cargado",
+        paragraphs: [
+          "Si un trámite ya tiene el documento, el archivo nuevo aparece desmarcado con «Ya cargado · márcalo para reemplazar». Con «Reemplazar» el nuevo sustituye al actual; con «Conservar el actual» el actual se queda; «Reemplazar en todos» aplica la decisión a todos los del mismo documento y antes pide confirmación.",
+        ],
+        bullets: [
+          "Lo que cargó FLITO no se reemplaza.",
+          "Las bolsas de documentos («Otro» y «Anexos generales») nunca dan conflicto: el archivo se suma a los existentes.",
+          "Si el documento de prenda no tiene su decisión tomada en el trámite, no se adjunta y su casilla queda deshabilitada.",
+        ],
+      },
+      {
+        id: "casos",
+        title: "5. Casos frecuentes",
+        paragraphs: [],
+        bullets: [
+          "No ves un trámite que esperabas: no está en tu alcance de clientes o no está en subsanación. Los que no están en tu alcance no aparecen.",
+          "«Reintentar N pendientes» en el resultado: solo aplica a fallos técnicos; los demás motivos se corrigen en el trámite.",
+          "Para el detalle completo de cada ventana y sus mensajes, consulta el artículo del Gestor «Cargar documentos de varios trámites a la vez»: la mecánica es la misma.",
+        ],
+      },
+    ],
+  },
 ];
+

@@ -255,6 +255,7 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       "banners",
       "carrusel",
       "contingencia runt",
+      "carga masiva ocr",
       "cambio de proveedor",
       "proveedor caido",
       "kyverum",
@@ -347,6 +348,13 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
             variant: "warning",
             text: "Si el servicio de consultas no responde, verás el mensaje «El servicio de consultas no responde. Intenta de nuevo en unos minutos.» y nada cambia. Usa «Reintentar».",
           },
+        ],
+      },
+      {
+        id: "carga-masiva-ocr",
+        title: "6. Carga masiva de documentos (OCR)",
+        paragraphs: [
+          "Junto a Contingencia RUNT está «Carga masiva (OCR)»: el interruptor de la lectura OCR de la carga de documentos de varios trámites y el tamaño máximo del zip. Consulta el artículo «Configurar la carga masiva de documentos (OCR)» para el detalle.",
         ],
       },
     ],
@@ -1249,4 +1257,77 @@ export const SUPERADMIN_ARTICLES: ManualArticle[] = [
       },
     ],
   },
+  {
+    slug: "4-superadmin/14-configurar-carga-documentos-ocr",
+    title: "Configurar la carga masiva de documentos (OCR)",
+    audience: "Super Admin",
+    sectionId: "superadmin",
+    keywords: [
+      "carga masiva ocr",
+      "carga de documentos con ocr",
+      "lectura ocr",
+      "interruptor ocr",
+      "apagar ocr",
+      "tamano maximo del zip",
+      "zip",
+      "ocr no disponible",
+      "ocr apagado",
+      "plataforma",
+      "carga masiva de documentos",
+    ],
+    summary:
+      "Cómo encender o apagar la lectura OCR de la carga masiva de documentos entre trámites y cambiar el tamaño máximo del zip, con motivo obligatorio.",
+    blocks: [
+      {
+        id: "que-es",
+        title: "1. Qué controla esta pantalla",
+        paragraphs: [
+          "En Plataforma, junto a Contingencia RUNT, está «Carga masiva (OCR)». Controla cómo funciona «Cargar documentos» (la carga de documentos de varios trámites a la vez) para todas las compañías. No cambia la lectura OCR que se hace dentro de un trámite.",
+          "Solo la ven los usuarios con el permiso correspondiente (el Super Admin FLIT). Si no lo tienes, la dirección responde como página no encontrada.",
+        ],
+        bullets: [
+          "«Lectura OCR en la carga masiva»: encendida, cada archivo se valida y se extraen sus datos; apagada, los archivos se cargan sin OCR y el tipo sale del nombre del archivo o del selector.",
+          "«Tamaño máximo del zip»: se aplica a los lotes nuevos. Va entre 20 MB y 1 GB (1024 MB); por defecto 200 MB.",
+          "Debajo ves el último cambio: quién, cuándo y el motivo. Si nunca se ha cambiado, dice «Sin cambios registrados: se usan los valores por defecto.».",
+        ],
+        media: [
+          {
+            kind: "image",
+            src: "/manual/screenshots/admin-carga-ocr.png",
+            alt: "Pantalla Carga masiva (OCR) con el interruptor de lectura OCR, el tamaño máximo del zip y el último cambio registrado",
+            caption: "Plataforma → Carga masiva (OCR).",
+          },
+        ],
+      },
+      {
+        id: "cambiar",
+        title: "2. Cómo cambiar un valor",
+        paragraphs: [],
+        bullets: [
+          "Paso 1. Entra a Plataforma → «Carga masiva (OCR)».",
+          "Paso 2. Para el OCR, mueve el interruptor. Para el zip, pulsa «Cambiar» y escribe el nuevo tamaño en MB (número entero entre 20 y 1024).",
+          "Paso 3. Escribe el «Motivo (obligatorio)». No incluyas datos personales.",
+          "Paso 4. Confirma. El interruptor solo cambia cuando el sistema confirma el guardado; si falla, queda como estaba y se avisa «No se pudo guardar».",
+        ],
+        callouts: [
+          {
+            variant: "info",
+            text: "Si la pantalla no carga, aparece «No se pudo cargar la configuración» con el botón «Reintentar».",
+          },
+        ],
+      },
+      {
+        id: "efectos",
+        title: "3. Qué ven los usuarios",
+        paragraphs: [],
+        bullets: [
+          "Con el OCR apagado, la ventana «Revisa antes de cargar» avisa que la lectura está apagada y los archivos llevan la marca «OCR apagado»: el tipo sale del nombre del archivo o del selector.",
+          "Si el OCR está encendido pero falla en un archivo, el archivo muestra «OCR no disponible»: se carga sin validar y el usuario lo revisa.",
+          "Un zip que supere el tamaño máximo se rechaza con un mensaje que pide dividirlo en dos cargas.",
+          "Los lotes que ya estaban en curso no cambian: el nuevo tamaño aplica a los lotes nuevos.",
+        ],
+      },
+    ],
+  },
 ];
+

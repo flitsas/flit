@@ -99,7 +99,8 @@ async function capture(context, base, entry) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const manifest = JSON.parse(readFileSync(MANIFEST_PATH, "utf8"));
-  const entries = manifest.entries.filter((e) => !args.only || args.only.has(e.id));
+  // Entradas con `origen`: las produce otra suite (modales que una ruta no alcanza); aquí no se tocan.
+  const entries = manifest.entries.filter((e) => !e.origen && (!args.only || args.only.has(e.id)));
   if (entries.length === 0) {
     console.error("manual:screenshots — el filtro --only no coincide con ninguna entrada.");
     process.exit(1);
