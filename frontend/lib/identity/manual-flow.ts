@@ -128,3 +128,39 @@ export function tieneDetalleManual(v: Pick<BiometricValidation, 'provider' | 'st
 export function enlaceDetalleManual(id: string): string {
   return `/?m=validaciones&tab=manuales&manual=${encodeURIComponent(id)}`;
 }
+
+/** Bug #15020 — mensaje del resultado de «Actualizar desde Kyverum» cuando Kyverum respondió (200). */
+export function mensajeResultadoSyncKyverum(res: { resultado: string; kyverumStatus: string }): string {
+  return res.resultado === 'aprobada'
+    ? 'Kyverum confirmó la aprobación. La firma y el certificado se cargan en unos segundos.'
+    : `Kyverum aún no aprueba esta validación (estado: ${res.kyverumStatus}). No se cambió nada.`;
+}
+
+/** Bug #15020 — mensaje claro para el error de «Actualizar desde Kyverum» (status HTTP + `title` del ProblemDetails). */
+export function mensajeErrorSyncKyverum(err: unknown): string {
+  const { status, problem } = (err ?? {}) as { status?: unknown; problem?: unknown };
+  const title =
+    problem && typeof problem === 'object' && typeof (problem as { title?: unknown }).title === 'string'
+      ? (problem as { title: string }).title
+      : '';
+  if (status === 409) {
+    switch (title) {
+      case 'sin_verificacion_kyverum':
+        return 'Esta validación no tiene una verificación de Kyverum para consultar.';
+      case 'captura_manual_en_revision':
+        return 'La persona ya envió la captura manual: se resuelve en Validaciones manuales.';
+      case 'aprobada_manual':
+        return 'Esta validación ya fue aprobada por revisión manual.';
+      case 'tramite_inactivo':
+        return 'El trámite está anulado o revocado.';
+      case 'no_aplica':
+        return 'Esta validación no admite actualización desde Kyverum.';
+      default:
+        return 'La validación cambió de estado. Actualiza el detalle e inténtalo de nuevo.';
+    }
+  }
+  if (status === 502) return 'Kyverum no respondió. Intenta de nuevo en unos minutos.';
+  if (status === 403) return 'No tienes permiso para esta acción. Solo el Super Admin puede hacerla.';
+  if (status === 404) return 'No se encontró la validación. Actualiza el detalle.';
+  return 'No se pudo actualizar desde Kyverum. Inténtalo de nuevo.';
+}

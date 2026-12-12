@@ -11198,6 +11198,11 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("kyverum_verification_id");
 
+                    b.Property<string>("KyverumVerificationIdPrevious")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("kyverum_verification_id_previous");
+
                     b.Property<string>("LastAttemptAt")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")

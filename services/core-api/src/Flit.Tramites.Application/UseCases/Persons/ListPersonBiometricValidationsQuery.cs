@@ -29,10 +29,16 @@ public sealed record PersonBiometricValidationsResponse(
 /// </summary>
 public sealed record PersonBiometricValidationDto : BiometricValidationDto
 {
-    public PersonBiometricValidationDto(BiometricValidationDto validation, string? kyverumVerificationId)
+    public PersonBiometricValidationDto(
+        BiometricValidationDto validation,
+        string? kyverumVerificationId,
+        string? kyverumVerificationIdPrevious = null,
+        bool kyverumRecuperable = false)
         : base(validation)
     {
         KyverumVerificationId = kyverumVerificationId;
+        KyverumVerificationIdPrevious = kyverumVerificationIdPrevious;
+        KyverumRecuperable = kyverumRecuperable;
     }
 
     /// <summary>
@@ -40,6 +46,20 @@ public sealed record PersonBiometricValidationDto : BiometricValidationDto
     /// Kyverum, si aún no se envió o si la validación se canceló (la entidad lo limpia).
     /// </summary>
     public string? KyverumVerificationId { get; init; }
+
+    /// <summary>
+    /// Bug #15020 — id de la verificación Kyverum que canceló la activación del flujo manual (columna
+    /// <c>kyverum_verification_id_previous</c> o, en filas anteriores a ella, el de la auditoría <c>kyverum_cancelado_por_manual</c>).
+    /// <c>null</c> si no hubo cancelación.
+    /// </summary>
+    public string? KyverumVerificationIdPrevious { get; init; }
+
+    /// <summary>
+    /// Bug #15020 — <c>true</c> si «Actualizar desde Kyverum» (<c>POST …/sync-kyverum</c>) podría proceder: la fila es del flujo manual sin
+    /// decisión humana (<c>manual_activo</c> o aprobada sin revisión), el trámite no está anulado/revocado y hay una verificación
+    /// previa que consultar.
+    /// </summary>
+    public bool KyverumRecuperable { get; init; }
 }
 
 public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepository repo)
@@ -76,7 +96,8 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
         var linked = mandatario
             ? new Dictionary<string, IReadOnlyList<LinkedProcedureDto>>()
             : await LoadLinkedAsync(tenantId, rows, ct);
-        var dtos = rows.Select(v => Enrich(v, now, linked)).ToList();
+        var previos = await ResolverPreviosAsync(rows, ct);
+        var dtos = rows.Select(v => Enrich(v, now, linked, previos.GetValueOrDefault(v.Id))).ToList();
         var name = rows.Count > 0 ? rows[0].Name : null;
 
         return (new PersonBiometricValidationsResponse(
@@ -88,6 +109,19 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
             pageSize,
             total,
             AllTerminal: !anyNonTerminal), null);
+    }
+
+    /// <summary>
+    /// Bug #15020 — id de la verificación cancelada por validación. Solo las filas del flujo manual consultan la auditoría (las
+    /// anteriores a la columna nueva): son pocas y evita una consulta por cada fila del historial.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, string?>> ResolverPreviosAsync(
+        IReadOnlyList<ProcedureInstanceBiometricValidation> rows, CancellationToken ct)
+    {
+        var map = new Dictionary<Guid, string?>();
+        foreach (var v in rows.Where(r => string.Equals(r.Provider, BiometricProviders.Manual, StringComparison.Ordinal)))
+            map[v.Id] = await KyverumIdPrevioResolver.ResolveAsync(repo, v, ct);
+        return map;
     }
 
     private async Task<IReadOnlyDictionary<string, IReadOnlyList<LinkedProcedureDto>>> LoadLinkedAsync(
@@ -114,7 +148,8 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
     private static PersonBiometricValidationDto Enrich(
         ProcedureInstanceBiometricValidation v,
         DateTimeOffset now,
-        IReadOnlyDictionary<string, IReadOnlyList<LinkedProcedureDto>> linkedByIdentity)
+        IReadOnlyDictionary<string, IReadOnlyList<LinkedProcedureDto>> linkedByIdentity,
+        string? kyverumIdPrevio)
     {
         var baseDto = IniciarBiometriaHandler.ToDto(v, now);
         var identityKey = BiometricRules.IdentidadKey(v.TenantId, v.DocumentType, v.DocumentNumber);
@@ -131,6 +166,10 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
                 Modalidad = (v.ProcedureInstance != null && v.ProcedureInstance.ProcedureType != null ? v.ProcedureInstance.ProcedureType.Family : ""),
                 LinkedProcedures = linkedOthers,
             },
-            v.KyverumVerificationId);
+            v.KyverumVerificationId,
+            kyverumIdPrevio,
+            kyverumRecuperable: !string.IsNullOrWhiteSpace(kyverumIdPrevio)
+                && !v.CongeladaPorTramite
+                && KyverumIdPrevioResolver.EstadoPermite(v));
     }
 }
