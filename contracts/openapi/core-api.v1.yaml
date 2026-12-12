@@ -7100,6 +7100,53 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
 
+  /api/v1/tramites/carga-documentos/lotes/{id}/resultado:
+    get:
+      operationId: GetResultadoLoteCargaDocumentos
+      tags: [Tramites, CargaDocumentos]
+      summary: Resultado del lote terminado - por trámite, por archivo y lo que sigue faltando
+      description: >
+        HU #15006. Solo con el lote en `completado` o `completado_parcial`. Trae `resumen` (cargados, no cargados, reemplazados -adjuntados con marca de
+        reemplazo, HU 3.5- y trámites), `porTramite` (archivos cargados con su tipo, no cargados con `motivoCodigo` + `motivo` en texto claro y los
+        `faltantes` que el trámite SIGUE necesitando, recalculados después de adjuntar con la misma consulta de faltantes) y `porArchivo`
+        (nombre, trámite, tipo, estado y motivo). `situacion`: `completo` (sin faltantes obligatorios; los opcionales se listan con
+        `obligatorio=false`), `faltan_documentos` o `no_editable` (el trámite ya no admite cambios: no se afirma «Completo»). Un faltante con
+        `pendienteEnTramite=true` no se carga en lote y dice «Se completa en el trámite.». Solo del dueño del lote; un trámite que el dueño ya
+        no ve se omite por completo. El resultado se puede consultar de nuevo mientras el lote no expire; no descifra nada.
+        Códigos en `error`: 404 `lote_no_encontrado` (también el lote ajeno); 409 `resultado_no_disponible` (aún sin confirmar, confirmando,
+        cancelado o fallido) y `lote_expirado` (vencido o purgado). Motivos (`motivoCodigo`): `desmarcado_por_usuario`, `ya_cargado`,
+        `ya_cargado_flito`, `sin_tipo`, `sin_tramite`, `carpeta_no_seleccionada`, `tramite_no_necesita`, `estado_no_editable`,
+        `prenda_sin_decision`, `tipo_no_cargable`, `tramite_no_disponible`, `ocr_no_coincide`, `ocr_tipo_invalido`, `ocr_varios_documentos`,
+        `error_almacenamiento`, `archivo_corrupto`, `archivo_no_encontrado`, `error_tecnico`.
+      x-required-permission: tramites.create
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: "Solo Super Admin: la compañía con la que trabaja. Para el resto lo impone el JWT."
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Resultado del lote.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResultadoLoteCargaDocumentos" }
+        "401": { description: Sin token válido. }
+        "403": { description: Sin el permiso `tramites.create`. }
+        "404":
+          description: "`lote_no_encontrado` (también el lote de otra persona o compañía)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "409":
+          description: "`resultado_no_disponible` o `lote_expirado`."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+
   /api/v1/tramites/carga-documentos/lotes/{id}/cancelar:
     post:
       operationId: CancelarLoteCargaDocumentos
@@ -26513,6 +26560,71 @@ components:
         archivos:
           type: array
           items: { $ref: "#/components/schemas/ItemRevisionCargaDocumentos" }
+    ResultadoLoteCargaDocumentos:
+      type: object
+      required: [loteId, estado, resumen, porTramite, porArchivo]
+      properties:
+        loteId: { type: string, format: uuid }
+        estado: { type: string, enum: [completado, completado_parcial] }
+        terminadoEn: { type: string, format: date-time, nullable: true }
+        expiraEn: { type: string, format: date-time, nullable: true, description: "Hasta aquí se puede consultar el resultado." }
+        resumen:
+          type: object
+          required: [cargados, noCargados, reemplazados, tramites, tramitesCompletos, tramitesConFaltantes]
+          properties:
+            cargados: { type: integer }
+            noCargados: { type: integer }
+            reemplazados: { type: integer, description: "Archivos adjuntados con la marca de reemplazo (HU 3.5); también cuentan en `cargados`." }
+            tramites: { type: integer }
+            tramitesCompletos: { type: integer }
+            tramitesConFaltantes: { type: integer }
+        porTramite:
+          type: array
+          items: { $ref: "#/components/schemas/TramiteResultadoCargaDocumentos" }
+        porArchivo:
+          type: array
+          items: { $ref: "#/components/schemas/ArchivoResultadoCargaDocumentos" }
+    TramiteResultadoCargaDocumentos:
+      type: object
+      required: [instanceId, tramiteId, procedureId, cargados, noCargados, archivosCargados, archivosNoCargados, situacion, faltantes]
+      properties:
+        instanceId: { type: string, format: uuid }
+        tramiteId: { type: string, description: ID de negocio del trámite. }
+        placa: { type: string, nullable: true }
+        procedureId: { type: string }
+        cargados: { type: integer }
+        noCargados: { type: integer }
+        archivosCargados: { type: array, items: { $ref: "#/components/schemas/ArchivoResultadoCargaDocumentos" } }
+        archivosNoCargados: { type: array, items: { $ref: "#/components/schemas/ArchivoResultadoCargaDocumentos" } }
+        situacion: { type: string, enum: [completo, faltan_documentos, no_editable] }
+        situacionTexto: { type: string, nullable: true, description: "«Completo» o el aviso de no editable; null con faltantes." }
+        faltantes:
+          type: array
+          description: Lo que el trámite sigue necesitando después de adjuntar.
+          items:
+            type: object
+            required: [docTipo, etiqueta, obligatorio, pendienteEnTramite]
+            properties:
+              docTipo: { type: string }
+              etiqueta: { type: string }
+              obligatorio: { type: boolean }
+              pendienteEnTramite: { type: boolean, description: "No se carga en lote: se completa en el trámite." }
+              texto: { type: string, nullable: true }
+    ArchivoResultadoCargaDocumentos:
+      type: object
+      required: [archivoId, nombre, estado]
+      properties:
+        archivoId: { type: string, format: uuid }
+        nombre: { type: string, description: Nombre original; solo lo ve el dueño del lote. }
+        instanceId: { type: string, format: uuid, nullable: true }
+        tramiteId: { type: string, nullable: true }
+        placa: { type: string, nullable: true }
+        docTipo: { type: string, nullable: true }
+        docTipoEtiqueta: { type: string, nullable: true }
+        estado: { type: string, enum: [cargado, no_cargado] }
+        reemplazado: { type: boolean, description: "El archivo cargado reemplazó uno existente." }
+        motivoCodigo: { type: string, nullable: true, description: "Solo con `no_cargado`; catálogo cerrado (ver la operación)." }
+        motivo: { type: string, nullable: true, description: Texto claro del motivo. }
     RevisionLoteCargaDocumentos:
       type: object
       required: [id, estado, ocrHabilitado, resumen, tramites, sinAsignar]

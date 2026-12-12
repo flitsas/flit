@@ -303,6 +303,7 @@ internal static partial class CargaDocumentosLotesEndpoints
             or CargaDocumentosErrores.LoteSinArchivos
             or CargaDocumentosErrores.LoteNoCancelable
             or CargaDocumentosErrores.LoteNoListo
+            or CargaDocumentosErrores.ResultadoNoDisponible
             or CargaDocumentosErrores.LoteExpirado => StatusCodes.Status409Conflict,
         CargaDocumentosErrores.ArchivoMuyGrande => StatusCodes.Status413PayloadTooLarge,
         _ => StatusCodes.Status422UnprocessableEntity,

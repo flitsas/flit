@@ -2,6 +2,7 @@ using Flit.Admin.Domain.OtClientProcedures;
 using Flit.Tramites.Application.UseCases.CargaDocumentos;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Confirmacion;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
+using Flit.Tramites.Application.UseCases.CargaDocumentos.Resultado;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Revision;
 using Microsoft.AspNetCore.Mvc;
 
@@ -43,6 +44,13 @@ internal static partial class CargaDocumentosLotesEndpoints
             .WithSummary("Confirma la revisión: el worker adjunta lo marcado por el camino del trámite (idempotente)")
             .Produces<LoteCargaDocumentosDto>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        grupo.MapGet("{id:guid}/resultado", ResultadoAsync)
+            .WithName("GetResultadoLoteCargaDocumentos")
+            .WithSummary("Resultado del lote terminado: por trámite, por archivo y lo que sigue faltando")
+            .Produces<ResultadoLoteCargaDocumentosDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
@@ -118,6 +126,20 @@ internal static partial class CargaDocumentosLotesEndpoints
         return r.Error!.Codigo == CargaDocumentosErrores.ConfirmacionAutomaticaNoHabilitada
             ? Problema(StatusCodes.Status400BadRequest, r.Error.Codigo, r.Error.Mensaje)
             : ProblemaDe(r.Error, []);
+    }
+
+    private static async Task<IResult> ResultadoAsync(
+        Guid id,
+        HttpContext http,
+        ConsultarResultadoLoteCargaDocumentosHandler handler,
+        IOtClientProcedureRepository bandeja,
+        CancellationToken ct)
+    {
+        if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
+            return Results.Unauthorized();
+
+        var r = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
+        return r.Ok ? Results.Ok(r.Valor) : ProblemaDe(r.Error!, []);
     }
 
     private static async Task<IResult> CancelarAsync(

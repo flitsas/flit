@@ -815,6 +815,7 @@ Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso.ICargaDocumentosOcrPa
 Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso.IniciarLoteCargaDocumentosHandler => Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso.IniciarLoteCargaDocumentosHandler (Scoped)
 Flit.Tramites.Application.UseCases.CargaDocumentos.PurgarCargaDocumentosVencidosHandler => Flit.Tramites.Application.UseCases.CargaDocumentos.PurgarCargaDocumentosVencidosHandler (Scoped)
 Flit.Tramites.Application.UseCases.CargaDocumentos.ResolverTramitesCargablesHandler => Flit.Tramites.Application.UseCases.CargaDocumentos.ResolverTramitesCargablesHandler (Scoped)
+Flit.Tramites.Application.UseCases.CargaDocumentos.Resultado.ConsultarResultadoLoteCargaDocumentosHandler => Flit.Tramites.Application.UseCases.CargaDocumentos.Resultado.ConsultarResultadoLoteCargaDocumentosHandler (Scoped)
 Flit.Tramites.Application.UseCases.CargaDocumentos.Revision.ConsultarRevisionLoteCargaDocumentosHandler => Flit.Tramites.Application.UseCases.CargaDocumentos.Revision.ConsultarRevisionLoteCargaDocumentosHandler (Scoped)
 Flit.Tramites.Application.UseCases.CargaDocumentos.Revision.GuardarDecisionesRevisionCargaDocumentosHandler => Flit.Tramites.Application.UseCases.CargaDocumentos.Revision.GuardarDecisionesRevisionCargaDocumentosHandler (Scoped)
 Flit.Tramites.Application.UseCases.CargaDocumentos.SubirArchivoCargaDocumentosHandler => Flit.Tramites.Application.UseCases.CargaDocumentos.SubirArchivoCargaDocumentosHandler (Scoped)
