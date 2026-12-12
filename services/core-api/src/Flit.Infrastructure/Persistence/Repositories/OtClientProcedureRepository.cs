@@ -500,8 +500,9 @@ internal sealed class OtClientProcedureRepository : IOtClientProcedureRepository
                         return (IReadOnlyList<QueryFieldDto>?)OtBandejaQueryFieldCatalog.Fields
                             // Un campo de opciones cuyo catálogo salió vacío NO se ofrece: un filtro
                             // que solo puede devolver cero se lee como que el dato no existe.
-                            .Where(f => f.Id != OtBandejaQueryFieldCatalog.Empresa
-                                    || empresaOptions.Count > 0)
+                            // Excepción, HU #14969 AC6: Empresa se ofrece siempre. Vacía significa
+                            // «ningún cliente en tu alcance» y la UI lo dice con «Sin empresas en tu
+                            // alcance»; ocultarla dejaba al usuario sin saber por qué no hay empresas.
                             .Where(f => f.Id != OtBandejaQueryFieldCatalog.TipoTramite
                                     || tipoOptions.Count > 0)
                             .Select(f => f.Id switch

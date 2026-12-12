@@ -223,7 +223,8 @@ public sealed class OtAlcanceExceptoReservadosA3Tests
         (await repo.GetBandejaCountersAsync(OtTenant, null, cancellationToken: Ct))!.PorDecidir.Should().Be(0);
         (await repo.GetDeliveryHealthAsync(OtTenant, cancellationToken: Ct))!.DeliveredTotal.Should().Be(0);
         var fields = await repo.GetBandejaFilterFieldsAsync(OtTenant, cancellationToken: Ct);
-        fields!.Should().NotContain(f => f.Id == OtBandejaQueryFieldCatalog.Empresa);
+        // HU #14969 AC6: Empresa se ofrece vacía (la UI dice «Sin empresas en tu alcance»), no se oculta.
+        fields!.Single(f => f.Id == OtBandejaQueryFieldCatalog.Empresa).Options.Should().BeEmpty();
     }
 
     // ── AC8 — Inicio OT (métricas) ────────────────────────────────────────────────────────────
