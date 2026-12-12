@@ -144,14 +144,6 @@
       "captura": "AC1 por trámite · 06-resultado"
     },
     {
-      "id": "carga-documentos-ot-bandeja",
-      "articleSlug": "2-ot/16-cargar-documentos-tramites-clientes",
-      "profile": "ot_admin",
-      "route": "/",
-      "origen": "e2e-carga-documentos",
-      "captura": "AC3 OT UI · 01-bandeja-ot-seleccion"
-    },
-    {
       "id": "admin-carga-ocr",
       "articleSlug": "4-superadmin/14-configurar-carga-documentos-ocr",
       "profile": "superadmin",

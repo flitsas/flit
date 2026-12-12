@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generatedFrom": "frontend/lib/manual (pnpm manual:export)",
-  "articleCount": 72,
+  "articleCount": 71,
   "articles": [
     {
       "slug": "0-introduccion/1-bienvenida",
@@ -672,7 +672,7 @@
             {
               "variant": "info",
               "title": "Carga masiva",
-              "text": "Junto a «Exportar» hay un botón «Carga masiva» para crear varios trámites de una sola vez desde un Excel. Consulta el artículo «Carga masiva de trámites» para el paso a paso completo."
+              "text": "En el botón «Acciones ▾» de la barra del listado (a la derecha, junto a «Exportar») está «Carga masiva», para crear varios trámites de una sola vez desde un Excel. Consulta el artículo «Carga masiva de trámites» para el paso a paso completo."
             },
             {
               "variant": "info",
@@ -867,15 +867,16 @@
           "title": "1. Buscar en el listado",
           "paragraphs": [
             "En Trámites, la barra «Radicado, placa o VIN · varios con coma» busca en el servidor sobre todo el universo de tu compañía, no solo sobre la página visible. El radicado casa exacto (con o sin prefijo: FT1-0000012 o solo 12); placa, VIN, nombre o documento de las partes, organismo y compañía casan por texto parcial. Para buscar varios a la vez, sepáralos con coma (por ejemplo «AAA111, BBB222» o «FT1-0000012, FT1-0000013»): la lista trae los trámites que coincidan con cualquiera de ellos. Sin coma, la búsqueda funciona como siempre.",
-            "«Periodo» acota por fecha de radicación (Hoy, Últimos 7/30/90 días, Mes actual, Mes anterior o Rango propio). «+ Filtro» abre las Consultas: eliges un campo del catálogo, un operador («es», «no es», «contiene», «está vacío», «tiene dato») y los valores. En Placa, VIN e ID/Radicado puedes poner varios valores separados por coma (por ejemplo «AAA111, BBB222») o uno por línea, o pegar una columna de Excel. Lo mismo vale para el filtro de cada columna (el embudo de la cabecera): varios valores separados por coma."
+            "La barra del listado se lee de izquierda a derecha. Arriba están las pestañas por familia (Todos, Matrículas, Traspaso, Otros trámites), cada una con su total, por ejemplo «Matrículas (256)»; ese total respeta la búsqueda y los filtros que tengas puestos. Debajo, a la izquierda, van el buscador y los botones claros «Periodo», «Filtros» (con el número de filtros aplicados) y «Columnas», más «Prioritarios». A la derecha están «Actualizar» (solo el icono), «Exportar» y el botón «Acciones ▾», que reúne «Cambio masivo a entregado» (si tienes ese permiso) y «Carga masiva». Los filtros aplicados se ven como chips debajo de la barra, y «Limpiar todo» los quita de una vez. «Periodo» acota por fecha de radicación (Hoy, Últimos 7/30/90 días, Mes actual, Mes anterior o Rango propio). «Filtros» abre las Consultas: eliges un campo del catálogo, un operador («es», «no es», «contiene», «está vacío», «tiene dato») y los valores. En Placa, VIN e ID/Radicado puedes poner varios valores separados por coma (por ejemplo «AAA111, BBB222») o uno por línea, o pegar una columna de Excel. Lo mismo vale para el filtro de cada columna (el embudo de la cabecera): varios valores separados por coma."
           ],
           "bullets": [
             "Las tarjetas por estado sobre la tabla filtran con un clic y cuentan el universo completo, no la página. Solo aparecen los estados de la pestaña activa: en Traspaso y Otros trámites no hay Preasignación ni Asignado.",
             "«Búsqueda rápida», debajo de las tarjetas, trae consultas frecuentes con un clic: en subsanación, rechazados desde preasignación, más de 5 o 10 días en gestión, sin firmas, mis trámites (los que tienes a tu cargo hoy), faltantes por aprobar, sin documento y pausados. No cambia lo que tengas en «+ Filtro».",
             "Los números de las tarjetas se actualizan solos cada minuto; la tabla no se mueve. Si cambió la tarjeta que estás viendo, aparece «Hay cambios — Actualizar».",
             "Columna «Marcas»: si el organismo recibe el trámite por Quipux, verás una etiqueta pequeña que dice en qué va: «QX · En cola» (se radica solo, espera la confirmación de Quipux), «QX · Radicado» (ya está en Quipux, esperando la decisión del organismo) o «QX · Falló», en rojo (Quipux no respondió y el trámite sigue en Preparado). Cuando el trámite ya está Aprobado o Rechazado no lleva etiqueta: su estado lo dice. Pasa el ratón sobre la etiqueta para ver qué significa; si tienes acceso a Log QX, un clic te lleva a la trazabilidad del envío.",
-            "La estrella marca un trámite como prioritario; el filtro «solo prioritarios» los aísla y, sin orden explícito, van primero.",
+            "La estrella marca un trámite como prioritario; el botón «Prioritarios» los aísla y, sin orden explícito, van primero.",
             "«Exportar» genera un Excel con TODAS las filas que cumplen los filtros actuales, no solo las de pantalla.",
+            "«Actualizar» (el botón con solo el icono, a la derecha) vuelve a traer los trámites sin que pierdas los filtros.",
             "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
             "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
             "Desde «Columnas» también puedes activar «Motivo del rechazo». En los trámites rechazados muestra el motivo que escribió el organismo, en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro. En los demás estados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel."
@@ -1526,7 +1527,7 @@
           "id": "donde",
           "title": "1. Dónde está",
           "paragraphs": [
-            "En Trámites, junto al botón «Exportar», está «Carga masiva». Se abre un modal con dos pestañas: «Cargar archivo» y «Resultados» (para ver en qué quedó un lote que subiste antes)."
+            "En Trámites, a la derecha de la barra, abre el botón «Acciones ▾» y elige «Carga masiva». Se abre un modal con dos pestañas: «Cargar archivo» y «Resultados» (para ver en qué quedó un lote que subiste antes)."
           ],
           "bullets": [],
           "callouts": [
@@ -1673,7 +1674,7 @@
       "href": "/manual/1-gestor/15-cargar-documentos-varios-tramites",
       "audience": "Gestor",
       "sectionId": "gestor",
-      "summary": "Cómo cargar los documentos que les faltan a hasta 100 trámites en una sola operación: marcar, subir archivos o un zip, revisar lo que FLIT entendió y confirmar.",
+      "summary": "Cómo cargar los documentos que les faltan a hasta 100 trámites en una sola operación: marcar, ver qué le falta a cada uno, subir archivos o un zip, revisar lo que FLIT entendió y confirmar.",
       "primarySource": false,
       "blocks": [
         {
@@ -1688,7 +1689,7 @@
             {
               "variant": "info",
               "title": "Quién puede usarlo",
-              "text": "Gestores y Super Admin en el listado de Trámites. Los organismos de tránsito tienen el mismo botón en su bandeja; mira el artículo «Cargar documentos de los trámites de tus clientes» en la sección del Organismo."
+              "text": "Gestores, Administradores de compañía y Super Admin, en el listado de Trámites. Por ahora esta carga no está disponible en la bandeja del organismo de tránsito."
             }
           ]
         },
@@ -1713,7 +1714,11 @@
             "La ventana se titula «Cargar documentos · N trámites» y tiene dos pestañas. Arriba te recuerda los formatos admitidos: PDF, JPG, PNG o WEBP, hasta 20 MB por archivo."
           ],
           "bullets": [
-            "Pestaña «Por trámite»: una fila por trámite con su ID, placa, tipo, estado y lo que le falta («Faltan: …») o lo que ya tiene. Suelta los archivos en la zona de la fila o pulsa «Elegir archivos». Puedes quitar un archivo antes de enviarlo. Si un archivo no sirve (formato no admitido, vacío, de más de 20 MB o repetido) se avisa en esa fila y no se agrega.",
+            "Pestaña «Por trámite»: una tabla con una fila por trámite y tres columnas: «Trámite», «Qué falta» y «Documentos». Puedes quitar un archivo antes de enviarlo. Si un archivo no sirve (formato no admitido, vacío, de más de 20 MB o repetido) se avisa en esa fila y no se agrega.",
+            "Columna «Trámite»: el ID (con un ojo para abrirlo), la placa en amarillo, el tipo de trámite y el chip de su estado.",
+            "Columna «Qué falta»: los documentos obligatorios que le faltan salen como «Falta · Factura de Venta»; los opcionales, como «Opcional · Certificado de Aduana». Debajo, «✓ Ya tiene: …» lista lo que ya está cargado; si lo cargó FLITO, lleva un candado porque no se reemplaza. Si no le falta nada dice «✓ Completo · sin pendientes»; si solo le quedan opcionales, «✓ Completo · solo quedan opcionales».",
+            "Columna «Documentos»: una zona «Suelta o elige archivos». Suelta ahí los archivos o pulsa «elige archivos». Si el trámite ya está completo, en su lugar ves el botón «Reemplazar un documento», que abre la zona por si quieres cambiar alguno.",
+            "Desde 6 trámites, arriba de la tabla aparece un resumen para que veas de un vistazo cuántos están completos y cuántos les falta algo.",
             "Pestaña «Zip con plantilla»: pulsa «Descargar plantilla». Trae una carpeta por trámite, con el nombre «ID_placa» (si el trámite aún no tiene placa, «ID_SINPLACA»), y un archivo faltantes.txt con el nombre sugerido para cada documento. Pon cada archivo en la carpeta de su trámite, comprime todo en un zip y súbelo con «Subir zip». Lo que cuenta es el ID de la carpeta; la placa es solo una ayuda, y si cambias el ID el documento se asigna en la revisión. El zip puede pesar hasta lo que indica la ventana (por defecto 200 MB). Sirve cuando son muchos documentos.",
             "Un zip que no se puede abrir, que está vacío, que trae demasiados archivos o que pesa demasiado se rechaza con un mensaje que te dice qué hacer (por ejemplo, dividirlo en dos cargas). Un zip sin carpetas con un ID de trámite también se rechaza: usa las carpetas de la plantilla.",
             "Pulsa «Analizar documentos» cuando termines. Se habilita cuando hay al menos un archivo o un zip listo.",
@@ -1725,7 +1730,7 @@
           "id": "seguimiento",
           "title": "4. La tarjeta de seguimiento",
           "paragraphs": [
-            "Al pulsar «Analizar documentos» la ventana se cierra y FLIT empieza a leer tus archivos en segundo plano. No tienes que esperar: puedes seguir trabajando en cualquier pantalla. Una tarjeta flotante titulada «Carga de documentos» te muestra el avance («Analizando documentos…») y te avisa cuando está «Lista para revisar»."
+            "Al pulsar «Analizar documentos» la ventana se cierra y FLIT empieza a leer tus archivos en segundo plano. No tienes que esperar: puedes seguir trabajando en cualquier pantalla. Una tarjeta flotante titulada «Carga de documentos» te muestra el avance («Analizando documentos…») y te avisa cuando está «Lista para revisar», con el resumen «N documentos · N trámites»."
           ],
           "bullets": [
             "«Revisar»: abre la revisión cuando el análisis terminó.",
@@ -1746,7 +1751,7 @@
           "id": "revision",
           "title": "5. «Revisa antes de cargar»",
           "paragraphs": [
-            "Es la ventana donde confirmas qué se adjunta. Nada se adjunta hasta que pulses «Cargar N documentos». Cada trámite aparece en su grupo, con sus archivos y lo que le seguiría faltando. Cada archivo muestra una marca de estado (por ejemplo «OCR válido», «Revisar tipo», «Sin asignar» o «No coincide») y su casilla.",
+            "Es la ventana donde confirmas qué se adjunta. Nada se adjunta hasta que pulses «Cargar N documentos». Cada trámite aparece en su grupo, con sus archivos. La cabecera del grupo dice «Falta: …» (solo con lo obligatorio que seguiría faltando) o «Completo». Cada archivo muestra una marca de estado (por ejemplo «OCR válido», «Revisar tipo», «Sin asignar» o «No coincide») y su casilla. Cuando el archivo dice «OCR válido» ya no se repite el mensaje técnico de la lectura: si todo está bien, no hay nada más que leer.",
             "Lo dudoso viene desmarcado: tú decides si lo cargas. Se desmarca por defecto lo que la lectura (OCR) no confirma, un tipo de documento no válido para ese trámite, un archivo que trae varios documentos, lo «Sin asignar» y los archivos de la «Carpeta sin trámite»."
           ],
           "bullets": [
@@ -1917,9 +1922,8 @@
           "bullets": [
             "Búsqueda libre «Radicado, placa o VIN · varios con coma»: el radicado casa exacto; placa, VIN, nombre y documento de las partes y razón social de la compañía, por texto parcial. Para buscar varios radicados, placas o VIN a la vez, sepáralos con coma (por ejemplo «AAA111, BBB222»): la bandeja trae los que coincidan con cualquiera.",
             "«Búsqueda rápida»: los atajos «Por aprobar» (entregados a la espera de tu decisión), «Por preasignar» (radicados sin placa) y «Revocatorias» (aprobados con una solicitud de revocatoria activa) resaltan y filtran de una vez la tarjeta correspondiente, sin tener que ubicarla en la cabecera.",
-            "«Periodo» por fecha de radicación y «+ Filtro» con la gramática de Consultas (campo, operador, valores; en Placa, VIN e ID/Radicado puedes poner varios valores separados por coma, uno por línea o pegar una columna de Excel; lo mismo en el filtro de cada columna).",
+            "La barra de la bandeja es la misma barra clara del listado, sin «Prioritarios» ni «Acciones»: las pestañas Todos, Matrículas, Traspaso y Otros trámites traen su total (por ejemplo «Matrículas (256)») y ese total respeta la búsqueda y los filtros puestos; a la izquierda están el buscador y los botones «Periodo», «Filtros» (con el número de filtros aplicados) y «Columnas»; a la derecha, «Actualizar» (solo el icono) y «Exportar». Los filtros aplicados se ven como chips, con «Limpiar todo». «Periodo» filtra por fecha de radicación y «Filtros» usa la gramática de Consultas (campo, operador, valores; en Placa, VIN e ID/Radicado puedes poner varios valores separados por coma, uno por línea o pegar una columna de Excel; lo mismo en el filtro de cada columna).",
             "«Exportar» genera un Excel con todas las filas que cumplen los filtros, no solo la página.",
-            "«Cargar documentos»: al marcar trámites en subsanación (filtra «Rechazado») aparece este botón en la barra de selección para subirles de una vez los documentos que les faltan. Consulta el artículo «Cargar documentos de los trámites de tus clientes».",
             "Pulsa «Columnas» para elegir qué ver. Arrastra cada columna por su asa (⋮⋮) para cambiar el orden; con el teclado, ponte en el asa y usa las flechas ↑ y ↓. Para cambiar el ancho, arrastra el borde derecho de la cabecera; doble clic en ese borde la deja como estaba, y con el teclado usa ← y →. «Por defecto», arriba en el panel, vuelve a las columnas, al orden y a los anchos de siempre. Todo se guarda solo, por usuario y por tabla: al volver sigues viendo la tabla como la dejaste.",
             "En las pestañas «Todos» y «Matrículas» puedes activar la columna «Dígito de placa» desde «Columnas». Muestra el dígito que pidió el cliente al radicar sin placa: «Termina en 3» en carros, «Inicia en 7» en motos y motocarros, «Sin preferencia» si no pidió ninguno y «—» si el vehículo ya traía placa. En «Todos», las filas que no son matrícula quedan con la celda vacía. No viene activada por defecto y no aparece en las pestañas Traspaso ni Otros trámites.",
             "En todas las pestañas puedes activar la columna «Motivo del rechazo» desde «Columnas». En los trámites rechazados muestra el motivo que escribiste al rechazar en máximo 2 líneas; si es largo, «Ver completo» abre una ventanita con el texto íntegro; en los que no están rechazados verás «—», y si un rechazo antiguo no guardó motivo, «Sin motivo registrado». No viene activada por defecto y, si está visible, también sale en el Excel. Aunque la ocultes, el motivo se sigue leyendo en el detalle del trámite rechazado, con quién rechazó y cuándo."
@@ -2714,84 +2718,6 @@
             "Si eres de caja y te equivocaste en un cobro, avisa al administrador de tu organismo: solo él puede anularlo."
           ],
           "bullets": [],
-          "callouts": []
-        }
-      ],
-      "sources": []
-    },
-    {
-      "slug": "2-ot/16-cargar-documentos-tramites-clientes",
-      "title": "Cargar documentos de los trámites de tus clientes",
-      "href": "/manual/2-ot/16-cargar-documentos-tramites-clientes",
-      "audience": "Organismo de Tránsito",
-      "sectionId": "ot",
-      "summary": "Cómo cargar de una vez los documentos que les faltan a los trámites de tus clientes que están en subsanación (Rechazado): marcar, subir archivos o un zip, revisar y confirmar.",
-      "primarySource": false,
-      "blocks": [
-        {
-          "id": "que-es",
-          "title": "1. Para qué sirve",
-          "paragraphs": [
-            "Cuando varios trámites de tus clientes volvieron a la compañía para corregirse (subsanación) y les faltan documentos, puedes subir esos documentos desde tu bandeja sin abrir cada trámite. FLIT lee los archivos, los asigna a su trámite y te los muestra para que confirmes antes de adjuntarlos.",
-            "Es distinto de la decisión sobre un trámite (aprobar o rechazar) y no cambia la carga de documentos que se hace dentro de cada trámite."
-          ],
-          "bullets": [],
-          "callouts": []
-        },
-        {
-          "id": "seleccionar",
-          "title": "2. Elige los trámites en tu bandeja",
-          "paragraphs": [
-            "En «Trámites», filtra por «Rechazado» (los trámites en subsanación), activa la selección y marca los que quieras. En la barra de selección aparece el botón «Cargar documentos»."
-          ],
-          "bullets": [
-            "Solo ves y cargas trámites de los clientes que tu organismo atiende: lo que no está dentro de tu alcance no aparece ni en el listado ni en la ventana.",
-            "Si lo que marcaste no está en subsanación, el botón sale deshabilitado con el aviso «Para cargar documentos, filtra los trámites en subsanación (Rechazado).».",
-            "El máximo es de 100 trámites por carga. Si marcaste más, entran los primeros 100 y la ventana te avisa; carga el resto en otra tanda."
-          ],
-          "callouts": []
-        },
-        {
-          "id": "pasos",
-          "title": "3. Paso a paso",
-          "paragraphs": [],
-          "bullets": [
-            "Paso 1. Pulsa «Cargar documentos». La ventana se titula «Cargar documentos · N trámites» y admite PDF, JPG, PNG o WEBP de hasta 20 MB por archivo.",
-            "Paso 2. En la pestaña «Por trámite» ves, por cada trámite, lo que le falta; suelta los archivos en su fila o pulsa «Elegir archivos». O usa la pestaña «Zip con plantilla»: «Descargar plantilla», pon cada archivo en la carpeta de su trámite («ID_placa»), comprime todo y pulsa «Subir zip».",
-            "Paso 3. Pulsa «Analizar documentos». La ventana se cierra y una tarjeta flotante («Carga de documentos») te muestra el avance; puedes seguir trabajando en cualquier pantalla.",
-            "Paso 4. Cuando la tarjeta diga «Lista para revisar», pulsa «Revisar». En «Revisa antes de cargar» marca lo que se adjunta: lo dudoso viene desmarcado (lo que la lectura OCR no confirma, un tipo no válido, un archivo con varios documentos, lo «Sin asignar» y la «Carpeta sin trámite»). Nada se adjunta hasta que pulses «Cargar N documentos».",
-            "Paso 5. En «Carga terminada» ves cuántos documentos se cargaron, cuántos no y para cuántos trámites, el motivo de lo que no entró y lo que le sigue faltando a cada trámite (o «Completo»)."
-          ],
-          "callouts": [
-            {
-              "variant": "info",
-              "title": null,
-              "text": "Si falla el análisis, la tarjeta ofrece «Reintentar»; si ya no quieres la carga, «Descartar» (pide confirmación y no se adjunta nada)."
-            }
-          ]
-        },
-        {
-          "id": "conflictos",
-          "title": "4. Lo que ya estaba cargado",
-          "paragraphs": [
-            "Si un trámite ya tiene el documento, el archivo nuevo aparece desmarcado con «Ya cargado · márcalo para reemplazar». Con «Reemplazar» el nuevo sustituye al actual; con «Conservar el actual» el actual se queda; «Reemplazar en todos» aplica la decisión a todos los del mismo documento y antes pide confirmación."
-          ],
-          "bullets": [
-            "Lo que cargó FLITO no se reemplaza.",
-            "Las bolsas de documentos («Otro» y «Anexos generales») nunca dan conflicto: el archivo se suma a los existentes.",
-            "Si el documento de prenda no tiene su decisión tomada en el trámite, no se adjunta y su casilla queda deshabilitada."
-          ],
-          "callouts": []
-        },
-        {
-          "id": "casos",
-          "title": "5. Casos frecuentes",
-          "paragraphs": [],
-          "bullets": [
-            "No ves un trámite que esperabas: no está en tu alcance de clientes o no está en subsanación. Los que no están en tu alcance no aparecen.",
-            "«Reintentar N pendientes» en el resultado: solo aplica a fallos técnicos; los demás motivos se corrigen en el trámite.",
-            "Para el detalle completo de cada ventana y sus mensajes, consulta el artículo del Gestor «Cargar documentos de varios trámites a la vez»: la mecánica es la misma."
-          ],
           "callouts": []
         }
       ],
