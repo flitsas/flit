@@ -298,7 +298,12 @@ public sealed partial class AsociadorRespuesta(
         "gmail.com", "googlemail.com", "hotmail.com", "hotmail.es", "outlook.com", "outlook.es", "live.com", "live.com.co", "msn.com",
         "yahoo.com", "yahoo.es", "yahoo.com.co", "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "protonmail.com", "proton.me",
         "gmx.com", "zoho.com", "mail.com", "yandex.com", "flitsas.com", "flitsas.io",
+        // Proveedores de internet de Colombia: dan buzones a cualquiera.
+        "une.net.co", "etb.net.co", "telmex.net.co", "claro.net.co", "emcali.net.co", "epm.net.co", "tigo.com.co", "movistar.com.co",
     };
+
+    /// <summary>Dominios de entidades públicas colombianas: se pueden aprender sin confirmación explícita.</summary>
+    public static bool EsDominioPublico(string dominio) => dominio.EndsWith(".gov.co", StringComparison.Ordinal);
 
     /// <summary>Dominios del organismo de un DP: los de sus buzones de destino más los registrados para el organismo.</summary>
     public async Task<HashSet<string>> DominiosDelDpAsync(DerechoPeticion dp, CancellationToken ct)
@@ -327,13 +332,16 @@ public sealed partial class AsociadorRespuesta(
 
     /// <summary>
     /// Segunda vuelta B1: al asignar a mano, el dominio del remitente queda APRENDIDO para el organismo del DP (si no es
-    /// gratuito ni propio y no estaba). Devuelve el dominio aprendido o null. No guarda.
+    /// gratuito ni propio y no estaba). JULES: solo *.gov.co se aprende sin más; cualquier otro dominio exige que el
+    /// superadmin lo confirme (<paramref name="confirmado"/>). Devuelve el dominio aprendido o null. No guarda.
     /// </summary>
-    public async Task<string?> AprenderDominioAsync(CorreoEntrante correo, DerechoPeticion dp, Guid? usuario, CancellationToken ct)
+    public async Task<string?> AprenderDominioAsync(CorreoEntrante correo, DerechoPeticion dp, Guid? usuario, bool confirmado, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(correo);
         ArgumentNullException.ThrowIfNull(dp);
         if (Dominio(correo.Remitente) is not { } dominio || DominiosGenericos.Contains(dominio) || dominio.Length > 253)
+            return null;
+        if (!EsDominioPublico(dominio) && !confirmado)
             return null;
         if ((await DominiosDelDpAsync(dp, ct).ConfigureAwait(false)).Contains(dominio))
             return null;

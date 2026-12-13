@@ -149,7 +149,7 @@ public static class BuzonEndpoints
         await asociador.AplicarAsociacionAsync(correo, dp, MetodoAsociacionCorreo.Manual, 1m, Actor.De(usuario), ct).ConfigureAwait(false);
         auditoria.Registrar(dp.TenantId, "correo_entrante", correo.Id, "asignar", new CambioCampo("derechoPeticionId", null, dp.Id));
         // B1: el dominio del remitente queda aprendido para el organismo (la próxima vez se asocia solo). Catálogo global: sin empresa.
-        if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, ct).ConfigureAwait(false) is { } aprendido)
+        if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } aprendido)
             auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_dominio",
                 new CambioCampo("dominio", null, aprendido), new CambioCampo("correoEntranteId", null, correo.Id));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);

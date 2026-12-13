@@ -541,7 +541,13 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
 
         var primero = await CorreoAsync($"notificacion@{dom}", "Radicación exitosa", Cuerpo(), clasificacion: ClasificacionCorreo.AcuseRadicacion);
         (await AsociarAsync(primero)).Motivo.Should().Contain("remitente no es un buzón del organismo");
-        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{primero}/asignar", new PedidoAsignarCorreo(g.DpId), Ct)).EnsureSuccessStatusCode();
+        // Un dominio que no es *.gov.co solo se aprende si el superadmin lo confirma (JULES).
+        var sinConfirmar = await CorreoAsync($"notificacion@{dom}", "Radicación exitosa", Cuerpo(), clasificacion: ClasificacionCorreo.AcuseRadicacion);
+        await AsociarAsync(sinConfirmar);
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{sinConfirmar}/asignar", new PedidoAsignarCorreo(g.DpId), Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == dom, Ct))).Should().BeFalse();
+
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{primero}/asignar", new PedidoAsignarCorreo(g.DpId, AprenderDominio: true), Ct)).EnsureSuccessStatusCode();
         var aprendido = await api.EnDbAsync(db => db.OrganismosTransitoDominio.AsNoTracking().SingleAsync(o => o.Dominio == dom, Ct));
         aprendido.Origen.Should().Be("APRENDIDO");
         aprendido.CorreoEntranteId.Should().Be(primero);
@@ -565,8 +571,15 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var a = await DpAsync(await EmpresaAsync());
         var id = await CorreoAsync("alguien@gmail.com", $"RE: {a.Radicado}", null);
         (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
-        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{id}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
-        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == "gmail.com", Ct))).Should().BeFalse();
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{id}/asignar", new PedidoAsignarCorreo(a.DpId, AprenderDominio: true), Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == "gmail.com", Ct))).Should().BeFalse("ni confirmándolo se aprende correo gratuito");
+
+        // Un *.gov.co se aprende sin confirmación.
+        var gov = $"sec{Aleatorio(6)}.gov.co";
+        var id2 = await CorreoAsync($"pqrs@{gov}", "Respuesta", "Sin datos.");
+        await AsociarAsync(id2);
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{id2}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == gov, Ct))).Should().BeTrue();
     }
 
     [Fact]
@@ -660,7 +673,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         AsociadorCandidatos(await LeerCorreoAsync(correoGirardota)).Should().Equal(girardota.DpId);
 
         // Segunda vuelta B1: el superadmin lo asigna UNA vez → 1cero1.com queda aprendido para Girardota y el siguiente acuse se asocia solo.
-        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{correoGirardota}/asignar", new PedidoAsignarCorreo(girardota.DpId), Ct)).EnsureSuccessStatusCode();
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{correoGirardota}/asignar", new PedidoAsignarCorreo(girardota.DpId, AprenderDominio: true), Ct)).EnsureSuccessStatusCode();
         var otroGirardota = await AsociarAsync(await CorreoAsync("girardotanotificacion@1cero1.com", $"Radicación exitosa - 2026{Aleatorio(8)}BC5",
             $"MUNICIPIO DE GIRARDOTA\nSe le informa que su queja de interés general ha iniciado correctamente.\nNúmero de Documento:\n{docGirardota}", Recibido.AddDays(-5), ClasificacionCorreo.AcuseRadicacion));
         otroGirardota.Estado.Should().Be(EstadoCorreoEntrante.Asociado, otroGirardota.Motivo);

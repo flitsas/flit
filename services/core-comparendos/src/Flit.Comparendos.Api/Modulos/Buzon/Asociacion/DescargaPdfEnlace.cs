@@ -194,7 +194,7 @@ public sealed partial class DescargaPdfEnlace(HttpClient http, IResolutorDns dns
             {
                 return (null, "el servidor no respondió a tiempo");
             }
-            catch (HttpRequestException)
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
             {
                 return (null, "no se pudo conectar");
             }
