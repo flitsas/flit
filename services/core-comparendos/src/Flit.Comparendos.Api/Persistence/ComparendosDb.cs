@@ -124,6 +124,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.Confianza).HasPrecision(4, 3);
             e.Property(x => x.DatosExtraidos).HasColumnType("jsonb");
             e.Property(x => x.UltimoError).HasMaxLength(500);
+            e.Property(x => x.AutenticacionRemitente).HasMaxLength(1000);
             e.Property(x => x.Estado).HasDefaultValue(EstadoCorreoEntrante.Pendiente);
             e.HasIndex(x => x.MessageId).IsUnique();
             e.HasIndex(x => new { x.Estado, x.RecibidoEn });

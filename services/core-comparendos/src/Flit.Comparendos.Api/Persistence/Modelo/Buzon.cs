@@ -38,6 +38,12 @@ public sealed class CorreoEntrante : Auditada
     public string DatosExtraidos { get; set; } = "{}";
     public int Intentos { get; set; }
     public string? UltimoError { get; set; }
+
+    /// <summary>
+    /// Resultado de autenticación del remitente según el servidor de correo (cabecera Authentication-Results, recortada):
+    /// la asociación automática y el aprendizaje de dominios exigen dmarc=pass. Vacío = no se supo (p. ej. simulado).
+    /// </summary>
+    public string? AutenticacionRemitente { get; set; }
 }
 
 /// <summary>Épica #14915: adjunto de un correo entrante (solo PDF verificado por contenido).</summary>

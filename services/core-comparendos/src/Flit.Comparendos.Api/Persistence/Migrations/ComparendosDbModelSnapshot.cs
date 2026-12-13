@@ -2175,6 +2175,11 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("asunto");
 
+                    b.Property<string>("AutenticacionRemitente")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("autenticacion_remitente");
+
                     b.Property<string>("Clasificacion")
                         .IsRequired()
                         .HasMaxLength(40)
