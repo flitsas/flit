@@ -8,7 +8,7 @@ import { useToast } from "@/components/Toast";
 import { CuerpoCorreo } from "@/components/detalle/CorreosOrganismo";
 import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
-import { BUSQUEDA_MAX, BUSQUEDA_MIN, busquedaCandidatosValida, clasificacionCorreo, unirCandidatos, type CandidatoDp, type CorreoSinAsociar } from "@/lib/buzon";
+import { aprendizajeDominio, BUSQUEDA_MAX, BUSQUEDA_MIN, busquedaCandidatosValida, dominioRemitente, clasificacionCorreo, unirCandidatos, type CandidatoDp, type CorreoSinAsociar } from "@/lib/buzon";
 import { formatoFechaHora } from "@/lib/format/date";
 import { useCarga } from "@/lib/useCarga";
 
@@ -53,6 +53,9 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
     apiFetch<CandidatoDp[]>("/buzon/candidatos", { signal, query: { buscar: retardado.trim() } }),
   );
   const encontrados = valida ? unirCandidatos([], busqueda.datos ?? []).filter((c) => !correo.candidatos.some((k) => k.derechoPeticionId === c.derechoPeticionId)) : [];
+  const dominio = dominioRemitente(correo.remitente);
+  const aprendizaje = aprendizajeDominio(dominio);
+  const [confiar, setConfiar] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const corta = buscar.trim().length > 0 && buscar.trim().length < BUSQUEDA_MIN;
@@ -63,7 +66,7 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
     setOcupado(true);
     setError(null);
     try {
-      await apiFetch(`/buzon/correos/${correo.id}/asignar`, { method: "POST", body: { derechoPeticionId: elegido } });
+      await apiFetch(`/buzon/correos/${correo.id}/asignar`, { method: "POST", body: { derechoPeticionId: elegido, aprenderDominio: aprendizaje === "opcional" && confiar } });
       toast.show("Correo asignado al derecho de petición.", "success");
       onHecho();
       onCerrar();
@@ -134,6 +137,22 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
               Ningún derecho de petición enviado coincide con «{retardado.trim()}».
             </p>
           )
+        )}
+        {aprendizaje === "opcional" && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={confiar} onChange={(e) => setConfiar(e.target.checked)} />
+            <span className="flex min-w-0 flex-col">
+              <span>
+                Confiar en este dominio para el organismo: <span className="break-all font-semibold">{dominio}</span>
+              </span>
+              <span className="text-xs text-muted-foreground">Los próximos correos de este dominio se asociarán solos a este organismo.</span>
+            </span>
+          </label>
+        )}
+        {aprendizaje === "siempre" && (
+          <p className="text-xs text-muted-foreground">
+            <span className="break-all font-semibold">{dominio}</span> es un dominio oficial: los próximos correos de este dominio se asociarán solos a este organismo.
+          </p>
         )}
         <p className="text-xs text-muted-foreground">Al asignarlo, la empresa del correo es la del derecho de petición elegido y queda registrado quién lo asignó.</p>
         {error && (
