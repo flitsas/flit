@@ -7,7 +7,14 @@ namespace Flit.Comparendos.Api.Modulos.Buzon;
 
 /// <summary>Un mensaje tal como lo entrega el buzón, antes de guardarlo.</summary>
 public sealed record MensajeBuzon(
-    string MessageId, string Remitente, string Asunto, DateTimeOffset RecibidoEn, string? Cuerpo, IReadOnlyList<AdjuntoBuzon> Adjuntos);
+    string MessageId, string Remitente, string Asunto, DateTimeOffset RecibidoEn, string? Cuerpo, IReadOnlyList<AdjuntoBuzon> Adjuntos)
+{
+    /// <summary>
+    /// F0e (aviso a la coordinadora): cabecera Authentication-Results que puso el servidor receptor (la primera, la de más
+    /// arriba). Null si no se supo. Va a <c>correo_entrante.autenticacion_remitente</c>; nunca a logs.
+    /// </summary>
+    public string? AutenticacionRemitente { get; init; }
+}
 
 /// <summary>Adjunto todavía en el buzón; se descarga con <see cref="IBuzonCorreo.DescargarAdjuntoAsync"/>.</summary>
 public sealed record AdjuntoBuzon(string IdEnBuzon, string Nombre, string ContentType, long TamanoBytes);

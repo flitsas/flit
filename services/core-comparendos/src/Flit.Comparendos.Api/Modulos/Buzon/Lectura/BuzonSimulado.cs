@@ -77,7 +77,11 @@ internal static partial class LectorEml
         var fecha = Fecha(Cabecera(cabeceras, "date"));
         var lista = adjuntos.Select((a, k) => new AdjuntoBuzon($"{indice}|{k}", a.Nombre, a.Tipo, a.Bytes.LongLength)).ToList();
         var mensaje = new MensajeBuzon(messageId, direccion, Decodificar(Cabecera(cabeceras, "subject") ?? string.Empty).Trim(), fecha,
-            textos.Count == 0 ? null : string.Join("\n", textos), lista);
+            textos.Count == 0 ? null : string.Join("\n", textos), lista)
+        {
+            // Solo la primera (la de más arriba): Partir conserva la primera aparición de cada cabecera.
+            AutenticacionRemitente = Cabecera(cabeceras, "authentication-results") is { Length: > 0 } a ? (a.Length > 1000 ? a[..1000] : a) : null,
+        };
         return (mensaje, adjuntos.Select(a => a.Bytes).ToList());
     }
 
