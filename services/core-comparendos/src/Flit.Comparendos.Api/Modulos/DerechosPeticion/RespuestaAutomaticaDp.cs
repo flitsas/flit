@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Modulos.Comparendos;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Textos;
 
 namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 
@@ -23,6 +24,35 @@ public static class RespuestaAutomaticaDp
     {
         ArgumentNullException.ThrowIfNull(c);
         return c.Pagado || tienePago || c.EstadoCambioContraventor == EstadoCambioContraventor.AceptadoOt;
+    }
+
+    /// <summary>
+    /// La fuente dice que hay un pago en marcha (contrato §4, s2 → s1): referencia de pago, liquidación impresa, curso o un
+    /// estado de pago o de cartera afirmativo. Vacío o negativo («sin pago», «no pagado», «pendiente») no cuenta.
+    /// </summary>
+    public static bool HayPagoEnCurso(Comparendo c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        if (!string.IsNullOrWhiteSpace(c.ReferenciaPago) || c.LiquidacionImpresa == true || c.PoseeCurso == true)
+            return true;
+        return Afirmativo(c.EstadoPago) || Afirmativo(c.EstadoCartera);
+    }
+
+    /// <summary>«Pagado», «en proceso» o «acuerdo de pago»; las negaciones se revisan antes («NO PAGADO» contiene «PAGAD»).</summary>
+    private static bool Afirmativo(string? texto)
+    {
+        var t = TextoNormalizado.De(texto);
+        if (t.Length == 0 || t.Contains("SIN ", StringComparison.Ordinal) || t.StartsWith("NO ", StringComparison.Ordinal)
+            || t.Contains(" NO ", StringComparison.Ordinal) || t.Contains("PENDIENTE", StringComparison.Ordinal))
+            return false;
+        return t.Contains("PAGAD", StringComparison.Ordinal) || t.Contains("PROCESO", StringComparison.Ordinal) || t.Contains("ACUERDO", StringComparison.Ordinal);
+    }
+
+    /// <summary>En cobro coactivo según cualquiera de las señales de la fuente.</summary>
+    public static bool EnCobroCoactivo(Comparendo c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        return c.EnCobroCoactivo || !string.IsNullOrWhiteSpace(c.NumeroCoactivo) || c.FechaCoactivo is not null;
     }
 
     /// <summary>Desaparece de todas las fuentes con el DP enviado: queda favorable por confirmar (no suma ahorro todavía).</summary>
