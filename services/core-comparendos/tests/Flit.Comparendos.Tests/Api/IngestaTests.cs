@@ -294,7 +294,7 @@ public sealed class IngestaTests(ApiConFuente api) : IClassFixture<ApiConFuente>
         c.MotivoInactivacion.Should().Be(MotivoInactivacion.DesaparecidoFuente);
         c.EstadoGestion.Should().Be(EstadoGestion.RespuestaOt);
         var dp = await api.EnDbAsync(db => db.DerechosPeticion.SingleAsync(d => d.ComparendoId == c.Id));
-        dp.RespuestaSentido.Should().Be(SentidoRespuestaOt.Favorable);
+        dp.RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar, "Frente 2: no es éxito hasta confirmarse");
         dp.RespuestaOrigen.Should().Be(OrigenRespuestaOt.AutomaticaDesaparicion);
     }
 
