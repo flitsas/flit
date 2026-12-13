@@ -153,14 +153,31 @@ public sealed class LecturaRespuestaTests
         reg.Llamadas.Should().BeEmpty();
     }
 
+    // Fixture 07 de s3: la PRIMERA cabecera (la de nuestro servidor) dice fail; la «pass» falsificada viene después y s3 no la guarda.
+    private const string Fixture07 = "spf=fail (sender IP is 198.51.100.7) smtp.mailfrom=medellin.gov.co; dkim=none (message not signed) header.d=none;dmarc=fail action=quarantine header.from=medellin.gov.co;compauth=fail reason=000";
+
     [Theory]
-    [InlineData("dmarc=pass action=none header.from=x.gov.co", AsociadorRespuesta.Dmarc.Pasa)]
-    [InlineData("spf=pass; DMARC=BestGuessPass", AsociadorRespuesta.Dmarc.Pasa)]
-    [InlineData("dmarc=fail action=quarantine", AsociadorRespuesta.Dmarc.Falla)]
-    [InlineData("dmarc=none", AsociadorRespuesta.Dmarc.Desconocido)]
-    [InlineData("spf=pass", AsociadorRespuesta.Dmarc.Desconocido)]
-    [InlineData(null, AsociadorRespuesta.Dmarc.Desconocido)]
-    public void ResultadoDmarc(string? cabecera, AsociadorRespuesta.Dmarc esperado) => AsociadorRespuesta.ResultadoDmarc(cabecera).Should().Be(esperado);
+    [InlineData("dmarc=pass action=none header.from=x.gov.co", "a@x.gov.co", AsociadorRespuesta.Dmarc.Pasa)]
+    [InlineData("spf=pass; DMARC=BestGuessPass header.from=Medellin.gov.co", "a@correo.medellin.gov.co", AsociadorRespuesta.Dmarc.Pasa)]
+    [InlineData("dmarc=pass header.from=atacante.test", "a@medellin.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("dmarc=pass header.from=gov.co.atacante.test", "a@medellin.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("dmarc=pass", "a@medellin.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData(Fixture07, "comunicaciones.oficiales@medellin.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("dmarc=fail action=quarantine", "a@b.gov.co", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("dmarc=none", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
+    [InlineData("spf=pass", "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
+    [InlineData(null, "a@b.gov.co", AsociadorRespuesta.Dmarc.Desconocido)]
+    public void ResultadoDmarc(string? cabecera, string remitente, AsociadorRespuesta.Dmarc esperado) =>
+        AsociadorRespuesta.ResultadoDmarc(cabecera, remitente).Should().Be(esperado);
+
+    [Theory]
+    [InlineData("a@sec.gov.co", "dmarc=pass header.from=sec.gov.co", "automatico")]
+    [InlineData("a@1cero1.com", "dmarc=pass header.from=1cero1.com", "opcional")]
+    [InlineData("a@gmail.com", "dmarc=pass header.from=gmail.com", "no")]
+    [InlineData("a@sec.gov.co", null, "no")]
+    [InlineData("comunicaciones.oficiales@medellin.gov.co", Fixture07, "no")]
+    public void AprendizajeDominio(string remitente, string? cabecera, string esperado) =>
+        AsociadorRespuesta.AprendizajeDominio(remitente, cabecera).Should().Be(esperado);
 
     [Theory]
     [InlineData("notificacion.gedo@medellin.gov.co", "medellin.gov.co")]

@@ -103,7 +103,7 @@ public static class BuzonEndpoints
         return correos.Select(x => new CorreoSinAsociarDto(
             x.Id, x.Remitente, x.Asunto, x.RecibidoEn, x.Clasificacion, AsociadorRespuesta.MotivoGuardado(x.DatosExtraidos),
             porCorreo[x.Id].Where(porId.ContainsKey).Select(i => porId[i]).ToList(), adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo,
-            AsociadorRespuesta.ResultadoDmarc(x.AutenticacionRemitente) == AsociadorRespuesta.Dmarc.Pasa,
+            AsociadorRespuesta.ResultadoDmarc(x.AutenticacionRemitente, x.Remitente) == AsociadorRespuesta.Dmarc.Pasa,
             AsociadorRespuesta.Dominio(x.Remitente),
             AsociadorRespuesta.AprendizajeDominio(x.Remitente, x.AutenticacionRemitente))).ToList();
     }
