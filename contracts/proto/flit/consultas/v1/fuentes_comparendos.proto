@@ -108,6 +108,22 @@ message ComparendoDeFuente {
   optional string id_resolucion = 22;
   optional string tipo_resolucion = 23;
   optional string fecha_resolucion = 24;
+  // Frente 2 (HU #15033, aditivo): lo que la fuente ya manda sobre cartera, cobro y pago. Hoy solo Verifik SIMIT lo trae
+  // (SmartCloud no tiene estos campos). Ausentes si la fuente no los dice. fecha_coactivo AAAA-MM-DD.
+  optional string numero_coactivo = 25;
+  optional string fecha_coactivo = 26;
+  // Estado de cartera de la fuente («Cobro coactivo», «Pendiente de pago», ...) y su código tal como lo da la fuente.
+  // Va aparte de estado_fuente: cuando la fuente trae los dos, estado_fuente es el del comparendo y la cartera se perdía.
+  optional string estado_cartera = 27;
+  optional string estado_cartera_codigo = 28;
+  optional string estado_pago = 29;
+  optional string referencia_pago = 30;
+  // La liquidación de pago ya se imprimió en el SIMIT (señal de pago en curso).
+  optional bool liquidacion_impresa = 31;
+  // Tiene curso pedagógico registrado para este comparendo.
+  optional bool posee_curso = 32;
+  // Intereses en pesos como texto decimal ("577387.15").
+  optional string valor_intereses = 33;
 }
 
 message ResultadoParcialFuente {
