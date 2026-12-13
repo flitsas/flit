@@ -75,14 +75,24 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
         select d;
 
     /// <summary>Deuda activa: activo, sin pagar y sin un DP favorable (lo que el organismo ya revocó no es deuda).</summary>
+    /// <summary>
+    /// Frente 2 (contrato §2.5): lo «favorable por confirmar» SÍ es deuda aunque el comparendo esté inactivo (dejó de aparecer,
+    /// pero nadie confirmó que se revocó). Sin pagar y sin DP favorable confirmado.
+    /// </summary>
+    private IQueryable<Comparendo> Deuda(Alcance a)
+    {
+        var conFavorable = ConDpFavorable(a);
+        return Comparendos(a).Where(c => !c.Pagado && !conFavorable.Contains(c.Id)
+            && (c.Activo || db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)));
+    }
+
     private IQueryable<Guid> ConDpFavorable(Alcance a) =>
         Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable).Select(d => d.ComparendoId);
 
     public async Task<Kpis> KpisAsync(Alcance a, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(a);
-        var conFavorable = ConDpFavorable(a);
-        var deuda = Comparendos(a).Where(c => c.Activo && !c.Pagado && !conFavorable.Contains(c.Id));
+        var deuda = Deuda(a);
         var deudaTotal = await deuda.SumAsync(c => c.ValorTotal ?? 0, ct).ConfigureAwait(false);
         var deudaCuenta = await deuda.CountAsync(ct).ConfigureAwait(false);
 
@@ -182,7 +192,8 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
             Nit = g.Key,
             Total = g.Count(),
             Activos = g.Count(c => c.Activo),
-            Valor = g.Where(c => c.Activo && !c.Pagado && !conFavorable.Contains(c.Id)).Sum(c => c.ValorTotal ?? 0),
+            Valor = g.Where(c => !c.Pagado && !conFavorable.Contains(c.Id)
+                && (c.Activo || db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar))).Sum(c => c.ValorTotal ?? 0),
             ConDp = g.Count(c => c.TieneDp),
             Pagados = g.Count(c => c.Pagado),
         }).ToListAsync(ct).ConfigureAwait(false);

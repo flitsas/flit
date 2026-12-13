@@ -137,7 +137,7 @@ public sealed class PagosTests(ApiConFuente api) : IClassFixture<ApiConFuente>
     }
 
     /// <summary>Libro mínimo con textos en línea y números, con celdas sin referencia omitida.</summary>
-    private static byte[] Libro(params object[][] filas)
+    internal static byte[] Libro(params object[][] filas)
     {
         using var ms = new MemoryStream();
         using (var doc = SpreadsheetDocument.Create(ms, DocumentFormat.OpenXml.SpreadsheetDocumentType.Workbook))

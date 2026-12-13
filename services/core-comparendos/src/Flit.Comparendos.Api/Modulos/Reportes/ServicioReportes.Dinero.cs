@@ -69,8 +69,10 @@ public sealed partial class ServicioReportes
         // derecho_peticion.comparendo_id en vez de un NOT IN que vuelve a recorrer los comparendos de la empresa (DRE:
         // 11 ms contra 21 ms con 61.620 comparendos).
         await Comparendos(a)
-            .Where(c => c.Activo && !c.Pagado
-                && !db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable))
+            // Frente 2 (§2.5): lo «por confirmar» sigue siendo deuda aunque esté inactivo.
+            .Where(c => !c.Pagado
+                && !db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable)
+                && (c.Activo || db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)))
             .GroupBy(c => c.OrganismoTransitoId)
             .Select(g => new GrupoDeuda(
                 g.Key,

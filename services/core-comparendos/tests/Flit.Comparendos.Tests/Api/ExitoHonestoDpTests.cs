@@ -232,6 +232,34 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     }
 
     [Fact]
+    public async Task AC6_CargaMasiva_RevierteElFavorableAutomatico()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0010");
+        await DesaparecerAsync(e);
+
+        var xlsx = PagosTests.Libro(["Tipo pago", "Placa", "Número comparendo", "Valor", "Fecha pago"], ["BC", "ABC124", "FH-0010", "604100", "2026-10-08"]);
+        var form = new MultipartFormDataContent { { new ByteArrayContent(xlsx), "archivo", "pagos.xlsx" } };
+        var r = await api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.PagosCargarMasivo])).PostAsync($"{Base}/pagos/cargas", form, ct);
+        r.StatusCode.Should().Be(HttpStatusCode.OK, await r.Content.ReadAsStringAsync(ct));
+
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
+        (await EventosAsync(e)).Should().Contain(TipoEventoTimeline.DpRevertidoPago);
+    }
+
+    [Fact]
+    public async Task AC4_ConfirmacionManual_DpEnviadoOSinPorConfirmar_409()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0011");
+        var cliente = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.DpResponder]));
+        (await cliente.PostAsJsonAsync($"{Base}/comparendos/{e.ComparendoId}/dp/confirmar", new { motivo = "sin respuesta aún" }, ct)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await DpAsync(e)).Estado.Should().Be(EstadoDp.Enviado);
+    }
+
+    [Fact]
     public async Task HU15031_RespuestaDelOrganismo_ReemplazaALaAutomatica_YLuegoEsInmodificable()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -328,7 +356,8 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
             var k = await scope.ServiceProvider.GetRequiredService<ServicioReportes>().KpisAsync(new Alcance(e.Empresa, null, new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31)), ct);
             (k.DpFavorables, k.DpDesfavorables, k.TasaExitoDp, k.AhorroAcumulado).Should().Be((1, 1, 0.5m, 100m), "solo lo confirmado");
             (k.DpPorConfirmar, k.AhorroPorConfirmar).Should().Be((1, 200m));
-            k.ComparendosConDeuda.Should().Be(1, "el desfavorable activo es deuda; el por confirmar está inactivo y el favorable no es deuda");
+            // §2.5: el por confirmar (inactivo) SÍ es deuda; el desfavorable activo también; el favorable confirmado no.
+            (k.ComparendosConDeuda, k.DeudaActivaTotal).Should().Be((2, 200m));
         }
 
         var cliente = api.Cliente(new UsuarioDePrueba(e.Empresa, [Permisos.BandejaVer]));
