@@ -39,9 +39,11 @@ public sealed record EntradaLecturaRespuesta(Guid CorreoId, string Remitente, st
 
 /// <summary>
 /// Resultado de leer: <see cref="Lectura"/> cuando la salida cumplió el esquema. Si no, <see cref="Motivo"/> dice por qué;
-/// <see cref="Tecnico"/> = falla del proveedor (red, 5xx, 429, tiempo): se puede reintentar.
+/// <see cref="Tecnico"/> = falla del proveedor (red, 5xx, 429, tiempo): se puede reintentar; <see cref="FueraDeEsquema"/> =
+/// hubo salida pero no cumple el esquema cerrado (posible manipulación): el correo no se asocia solo. Un PDF ilegible no es
+/// ninguna de las dos: el asociador sigue con las pistas del texto.
 /// </summary>
-public sealed record ResultadoLecturaRespuesta(LecturaRespuestaDp? Lectura, string? Motivo, bool Tecnico, string Modelo)
+public sealed record ResultadoLecturaRespuesta(LecturaRespuestaDp? Lectura, string? Motivo, bool Tecnico, string Modelo, bool FueraDeEsquema = false)
 {
     public bool Exitosa => Lectura is not null;
 }
@@ -264,9 +266,15 @@ public sealed class LectorRespuestaDp(IProveedorOcr proveedor, string modelo) : 
         }
 
         if (!r.Exitoso)
+        {
+            // El proveedor devolvió texto que ni siquiera es JSON: es salida fuera del esquema, no un PDF ilegible.
+            if (r.TipoFallo is TipoFalloOcr.Ilegible && !string.IsNullOrWhiteSpace(r.Crudo))
+                return new(null, "La lectura no es un objeto JSON.", false, r.Modelo, FueraDeEsquema: true);
             return new(null, r.TipoFallo is TipoFalloOcr.Ilegible ? "No se pudo leer el adjunto." : "La lectura del adjunto falló.", ResultadoOcr.EsTecnico(r.TipoFallo), r.Modelo);
+        }
+
         var lectura = EsquemaLecturaRespuesta.Validar(r.Crudo, out var motivo);
-        return new(lectura, motivo, false, r.Modelo);
+        return new(lectura, motivo, false, r.Modelo, FueraDeEsquema: lectura is null);
     }
 
     public static bool EsPdf(byte[]? b) => b is { Length: > 5 } && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F' && b[4] == '-';
@@ -296,9 +304,11 @@ public sealed class LectorRespuestaSimulado : ILectorRespuestaDp
         var p = PistasDeTexto.Extraer(texto);
         var tipo = PistasDeTexto.TipoProbable(texto);
         var lectura = new LecturaRespuestaDp(
-            p.RadicadosOrganismo.FirstOrDefault(), p.RadicadosDp.FirstOrDefault(), null, p.Placas.FirstOrDefault(), null, tipo, null, null);
+            Primero(p.RadicadosOrganismo), Primero(p.RadicadosDp), null, Primero(p.Placas), null, tipo, null, null);
         return Task.FromResult(new ResultadoLecturaRespuesta(lectura, null, false, "simulado:lectura_respuesta_dp"));
     }
+
+    private static string? Primero(IReadOnlyList<string> l) => l.Count > 0 ? l[0] : null;
 }
 
 /// <summary>
@@ -337,7 +347,7 @@ public static partial class PistasDeTexto
         var t = (texto ?? string.Empty).ToUpperInvariant();
         var dps = RadicadoDp().Matches(t).Select(m => m.Value).Distinct().ToList();
         var org = RadicadoOrganismo().Matches(t).Select(m => m.Groups["v"].Value.Trim('.', '-', '/'))
-            .Where(v => v.Count(char.IsAsciiDigit) >= 5 && !EsquemaLecturaRespuesta.RadicadoDpValido().IsMatch(v)).Distinct().ToList();
+            .Where(v => v.Count(char.IsAsciiDigit) >= 5 && !EsquemaLecturaRespuesta.RadicadoDpValido().IsMatch(v) && !Fecha().IsMatch(v)).Distinct().ToList();
         var placas = PlacaEnTexto().Matches(t).Select(m => Placa.Normalizar(m.Value)).OfType<string>().Distinct().ToList();
         var numeros = NumeroLargo().Matches(t).Select(m => m.Value).Distinct().Take(50).ToList();
         return new Pistas(dps, org, placas, numeros);
@@ -365,6 +375,9 @@ public static partial class PistasDeTexto
 
     [GeneratedRegex(@"\b[A-Z]{3}[\s\-]?\d{2}[0-9A-Z]\b", RegexOptions.CultureInvariant)]
     private static partial Regex PlacaEnTexto();
+
+    [GeneratedRegex(@"^\d{4}[\-/\.]\d{1,2}[\-/\.]\d{1,2}", RegexOptions.CultureInvariant)]
+    private static partial Regex Fecha();
 
     [GeneratedRegex(@"\b\d{6,20}\b", RegexOptions.CultureInvariant)]
     private static partial Regex NumeroLargo();

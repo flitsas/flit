@@ -38,7 +38,7 @@ public sealed class OpcionesAsociacion
 /// lectura ni del correo); con 0 o más de un candidato, dos empresas o pistas que se contradicen, queda sin asociar con el
 /// motivo y los candidatos; una lectura fuera del esquema deja el correo sin asociar.
 /// </summary>
-public sealed class AsociadorRespuesta(
+public sealed partial class AsociadorRespuesta(
     ComparendosDb db,
     ILectorRespuestaDp lector,
     RegistroArchivos archivos,
@@ -99,8 +99,10 @@ public sealed class AsociadorRespuesta(
                 var r = await lector.LeerAsync(new EntradaLecturaRespuesta(correo.Id, correo.Remitente, correo.Asunto, correo.Cuerpo, l.Contenido, a.Sha256), ct).ConfigureAwait(false);
                 if (r.Tecnico)
                     return await FallaTecnicaAsync(correo, r.Motivo ?? "La lectura del adjunto falló.", ct).ConfigureAwait(false);
-                if (!r.Exitosa)
+                if (r.FueraDeEsquema)
                     return await SinAsociarAsync(correo, pistas, null, $"La lectura del adjunto no es confiable: {r.Motivo}", [], ct).ConfigureAwait(false);
+                if (!r.Exitosa)
+                    continue; // PDF ilegible: siguen valiendo las pistas del asunto y el cuerpo.
                 lecturas.Add(r);
                 pistas.AddRange(PistasDeLectura(r.Lectura!));
             }
@@ -146,7 +148,7 @@ public sealed class AsociadorRespuesta(
             if (acuse && dp.RadicadoOrganismo is null && RadicadoOrganismoDelAcuse(pistas) is { } radOrg)
                 dp.RadicadoOrganismo = radOrg;
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            logger.LogInformation("Correo {CorreoId} asociado al DP {DpId} por {Metodo} (confianza {Confianza}).", correo.Id, dp.Id, metodo, confianza);
+            LogAsociado(logger, correo.Id, dp.Id, metodo, confianza);
             return Resultado(correo, null);
         }
 
@@ -283,9 +285,16 @@ public sealed class AsociadorRespuesta(
         return string.Join('.', partes[^Math.Min(largo, partes.Length)..]);
     }
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Correo {CorreoId} asociado al DP {DpId} por {Metodo} (confianza {Confianza}).")]
+    private static partial void LogAsociado(ILogger logger, Guid correoId, Guid dpId, MetodoAsociacionCorreo metodo, decimal confianza);
+
+    // Sin el cuerpo ni las pistas: solo el motivo (texto fijo nuestro) y cuántos candidatos hubo.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Correo {CorreoId} sin asociar: {Motivo} ({Candidatos} candidatos).")]
+    private static partial void LogSinAsociar(ILogger logger, Guid correoId, string motivo, int candidatos);
+
     // ---------------- resultados ----------------
 
-    private async Task<ResultadoAsociacion> SinAsociarAsync(CorreoEntrante correo, List<Pista> pistas, LecturaRespuestaDp? lectura, string motivo, IReadOnlyCollection<Guid> candidatos, CancellationToken ct)
+    private async Task<ResultadoAsociacion> SinAsociarAsync(CorreoEntrante correo, List<Pista> pistas, LecturaRespuestaDp? lectura, string motivo, HashSet<Guid> candidatos, CancellationToken ct)
     {
         correo.Estado = EstadoCorreoEntrante.SinAsociar;
         correo.TenantId = null;
@@ -294,7 +303,7 @@ public sealed class AsociadorRespuesta(
             correo.Clasificacion = Clasificacion(lectura.Tipo);
         correo.DatosExtraidos = Datos(pistas, lectura, null, motivo, candidatos);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        logger.LogInformation("Correo {CorreoId} sin asociar: {Motivo} ({Candidatos} candidatos).", correo.Id, motivo, candidatos.Count);
+        LogSinAsociar(logger, correo.Id, motivo, candidatos.Count);
         return Resultado(correo, motivo);
     }
 
