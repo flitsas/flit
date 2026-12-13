@@ -18,6 +18,7 @@ namespace Flit.Comparendos.Api.Modulos.Buzon;
 public static class BuzonEndpoints
 {
     private const int MaxSinAsociar = 200;
+    private const int MaxCandidatos = 20;
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -27,6 +28,7 @@ public static class BuzonEndpoints
         api.MapPost("/comparendos/{id:guid}/dp/respuesta-desde-correo", RespuestaDesdeCorreo).RequirePermiso(Permisos.DpResponder);
         var sa = api.MapGroup("/buzon").RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
         sa.MapGet("/sin-asociar", SinAsociar);
+        sa.MapGet("/candidatos", BuscarCandidatos);
         sa.MapPost("/correos/{correoId:guid}/asignar", Asignar);
         sa.MapPost("/correos/{correoId:guid}/descartar", Descartar);
     }
@@ -42,7 +44,7 @@ public static class BuzonEndpoints
         var ultima = await db.BuzonEstado.AsNoTracking().Where(b => b.Id == 1).Select(b => b.UltimaLecturaEn).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         return new CorreosOrganismoDto(ultima, buzon.Conectado, correos.Select(x => new CorreoOrganismoDto(
             x.Id, x.Remitente, x.Asunto, x.RecibidoEn, x.Clasificacion, x.MetodoAsociacion, x.Confianza, x.SentidoSugerido,
-            adjuntos.GetValueOrDefault(x.Id, []))).ToList());
+            adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo)).ToList());
     }
 
     /// <summary>La gestora quita un correo mal asociado: vuelve a la bandeja del superadmin, sin empresa.</summary>
@@ -92,17 +94,45 @@ public static class BuzonEndpoints
         var adjuntos = await AdjuntosAsync(db, correos.Select(x => x.Id).ToList(), ct).ConfigureAwait(false);
         var porCorreo = correos.ToDictionary(x => x.Id, x => AsociadorRespuesta.Candidatos(x.DatosExtraidos));
         var ids = porCorreo.Values.SelectMany(v => v).Distinct().ToList();
-        var candidatos = await (from d in db.DerechosPeticion.AsNoTracking()
-                                join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
-                                join e in db.ConfiguracionesEmpresa.AsNoTracking() on d.TenantId equals e.TenantId into es
-                                from e in es.DefaultIfEmpty()
-                                where ids.Contains(d.Id)
-                                select new CandidatoDpDto(d.Id, c.Id, e != null && e.EmpresaNombre != null ? e.EmpresaNombre : d.TenantId.ToString(), d.Radicado, c.Placa, c.Numero))
-            .ToListAsync(ct).ConfigureAwait(false);
+        var candidatos = await Candidatos(db, db.DerechosPeticion.AsNoTracking().Where(d => ids.Contains(d.Id))).ToListAsync(ct).ConfigureAwait(false);
         var porId = candidatos.ToDictionary(x => x.DerechoPeticionId);
         return correos.Select(x => new CorreoSinAsociarDto(
             x.Id, x.Remitente, x.Asunto, x.RecibidoEn, x.Clasificacion, AsociadorRespuesta.MotivoGuardado(x.DatosExtraidos),
-            porCorreo[x.Id].Where(porId.ContainsKey).Select(i => porId[i]).ToList(), adjuntos.GetValueOrDefault(x.Id, []))).ToList();
+            porCorreo[x.Id].Where(porId.ContainsKey).Select(i => porId[i]).ToList(), adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo)).ToList();
+    }
+
+    private static IQueryable<CandidatoDpDto> Candidatos(ComparendosDb db, IQueryable<DerechoPeticion> dps) =>
+        from d in dps
+        join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+        join e in db.ConfiguracionesEmpresa.AsNoTracking() on d.TenantId equals e.TenantId into es
+        from e in es.DefaultIfEmpty()
+        select new CandidatoDpDto(d.Id, c.Id, e != null && e.EmpresaNombre != null ? e.EmpresaNombre : d.TenantId.ToString(), d.Radicado, c.Placa, c.Numero);
+
+    /// <summary>
+    /// Para asignar a mano un correo sin candidatos (ningún correo se pierde): DP ya enviados de CUALQUIER empresa por placa,
+    /// número de comparendo (normalizado) o radicado (del DP o del organismo). Solo superadmin; cada búsqueda queda auditada.
+    /// </summary>
+    private static async Task<IReadOnlyList<CandidatoDpDto>> BuscarCandidatos(string? buscar, ComparendosDb db, Auditoria auditoria, CancellationToken ct)
+    {
+        var texto = (buscar ?? string.Empty).Trim().ToUpperInvariant();
+        if (texto.Length < 3 || texto.Length > 60)
+            throw new ReglaException("BUSQUEDA_INVALIDA", "Escribe entre 3 y 60 caracteres: placa, número de comparendo o radicado.");
+        var alfanum = new string(texto.Where(char.IsAsciiLetterOrDigit).ToArray());
+        var placa = Domain.Identificadores.Placa.Normalizar(texto) ?? (alfanum.Length >= 3 ? alfanum : texto);
+        var numero = Domain.Identificadores.NumeroComparendo.Normalizar(texto) is { Length: >= 3 } n ? n : null;
+        var dps = from d in db.DerechosPeticion.AsNoTracking()
+                  join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
+                  where d.FechaRadicacion != null
+                        && ((c.Placa != null && c.Placa.Contains(placa))
+                            || (numero != null && c.NumeroNormalizado.Contains(numero))
+                            || d.Radicado.Contains(texto)
+                            || (d.RadicadoOrganismo != null && d.RadicadoOrganismo.Contains(texto)))
+                  orderby d.FechaRadicacion descending, d.Id
+                  select d;
+        var resultado = await Candidatos(db, dps.Take(MaxCandidatos)).ToListAsync(ct).ConfigureAwait(false);
+        auditoria.Registrar(null, "buzon", "candidatos", "buscar", new CambioCampo("buscar", null, texto), new CambioCampo("resultados", null, resultado.Count));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return resultado;
     }
 
     /// <summary>El superadmin asigna a mano: la empresa sale del DP elegido; queda en la auditoría y en la línea de tiempo.</summary>

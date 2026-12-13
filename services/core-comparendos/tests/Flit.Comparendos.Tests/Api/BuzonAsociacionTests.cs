@@ -304,7 +304,9 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var archivoId = await api.EnDbAsync(db => db.CorreoEntranteAdjuntos.Where(x => x.CorreoId == correoId).Select(x => x.ArchivoId).SingleAsync(Ct));
 
         var deA = await a.Gestora.GetFromJsonAsync<CorreosOrganismoDto>($"/api/v1/comparendos/comparendos/{a.ComparendoId}/correos-organismo", Json, Ct);
-        deA!.Correos.Should().ContainSingle(c => c.Id == correoId).Which.SentidoSugerido.Should().Be(SentidoRespuestaOt.Favorable);
+        var visto = deA!.Correos.Should().ContainSingle(c => c.Id == correoId).Which;
+        visto.SentidoSugerido.Should().Be(SentidoRespuestaOt.Favorable);
+        visto.Cuerpo.Should().Be("Ver adjunto.");
         (await a.Gestora.GetAsync($"/api/v1/comparendos/archivos/{archivoId}", Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         (await b.Gestora.GetAsync($"/api/v1/comparendos/comparendos/{a.ComparendoId}/correos-organismo", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -428,6 +430,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var item = lista!.Single(x => x.Id == correoId);
         item.Adjuntos.Should().ContainSingle();
         item.Motivo.Should().NotBeNullOrWhiteSpace();
+        item.Cuerpo.Should().Be("Adjunto.");
 
         var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [], SuperAdmin: true));
         (await super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{correoId}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
@@ -495,6 +498,29 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         (await Super.PostAsync($"/api/v1/comparendos/buzon/correos/{correoId}/descartar", null, Ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await LeerCorreoAsync(correoId)).Estado.Should().Be(EstadoCorreoEntrante.Descartado);
         (await Super.GetFromJsonAsync<List<CorreoSinAsociarDto>>("/api/v1/comparendos/buzon/sin-asociar", Json, Ct))!.Should().NotContain(x => x.Id == correoId);
+    }
+
+    [Fact]
+    public async Task BuscarCandidatos_SoloSuperadmin_EnTodasLasEmpresas_YAuditado()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var placa = PlacaAleatoria();
+        var a = await DpAsync(await EmpresaAsync(), placa: placa);
+        var b = await DpAsync(await EmpresaAsync(), placa: placa);
+        var radOrg = $"BU{Aleatorio(10)}";
+        await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == b.DpId).ExecuteUpdateAsync(u => u.SetProperty(d => d.RadicadoOrganismo, radOrg), Ct));
+
+        async Task<List<CandidatoDpDto>> Buscar(string q) =>
+            (await Super.GetFromJsonAsync<List<CandidatoDpDto>>($"/api/v1/comparendos/buzon/candidatos?buscar={Uri.EscapeDataString(q)}", Json, Ct))!;
+
+        (await Buscar($"{placa[..3]}-{placa[3..]}")).Select(x => x.DerechoPeticionId).Should().Contain([a.DpId, b.DpId], "la placa se busca en todas las empresas");
+        (await Buscar(a.Numero)).Should().ContainSingle(x => x.DerechoPeticionId == a.DpId).Which.ComparendoId.Should().Be(a.ComparendoId);
+        (await Buscar(radOrg.ToLowerInvariant())).Select(x => x.DerechoPeticionId).Should().Equal(b.DpId);
+        (await Buscar(a.Radicado)).Select(x => x.DerechoPeticionId).Should().Contain(a.DpId);
+        (await Super.GetAsync("/api/v1/comparendos/buzon/candidatos?buscar=AB", Ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await a.Gestora.GetAsync($"/api/v1/comparendos/buzon/candidatos?buscar={placa}", Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(x => x.Entidad == "buzon" && x.Accion == "buscar").Select(x => x.Cambios).ToListAsync(Ct)))
+            .Should().Contain(c => c.Contains(radOrg, StringComparison.Ordinal), "cada búsqueda queda auditada");
     }
 
     // ---------------- muestras reales anonimizadas ----------------
