@@ -141,6 +141,10 @@ public static class Semillas
             // Epic #14606: una vez por día hábil, a media mañana (después de las consultas de la mañana). Cada empresa lo enciende aparte.
             (TipoTrabajo.EnvioAutomaticoDp, "0 11 * * *", true),
             (TipoTrabajo.ConsultasProgramadas, "*/15 * * * *", false),
+            // Frente 2: confirma los favorables por confirmar después del ciclo de ingesta de la madrugada.
+            (TipoTrabajo.ConfirmacionDp, "30 7 * * *", false),
+            // Épica #14915: lectura del buzón de respuestas de los organismos.
+            (TipoTrabajo.LecturaBuzonDp, "*/10 * * * *", false),
         ];
         var existentes = await db.TrabajosProgramados.Select(t => t.Tipo).ToListAsync(ct).ConfigureAwait(false);
         foreach (var (tipo, cron, soloHabiles) in trabajos.Where(t => !existentes.Contains(t.Tipo)))

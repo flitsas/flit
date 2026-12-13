@@ -112,6 +112,22 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 nullable: true);
 
             migrationBuilder.CreateTable(
+                name: "buzon_estado",
+                schema: "comparendos",
+                columns: table => new
+                {
+                    id = table.Column<short>(type: "smallint", nullable: false),
+                    cursor = table.Column<string>(type: "character varying(4000)", maxLength: 4000, nullable: true),
+                    ultima_lectura_en = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
+                    ultimo_error = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("pk_buzon_estado", x => x.id);
+                    table.CheckConstraint("ck_buzon_estado_una_fila", "id = 1");
+                });
+
+            migrationBuilder.CreateTable(
                 name: "correo_entrante",
                 schema: "comparendos",
                 columns: table => new
@@ -235,7 +251,6 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 schema: "comparendos",
                 table: "correo_entrante_adjunto",
                 column: "sha256");
-
             // Frente 2 · ajuste de los favorables automáticos existentes (irreversible: sacar dump antes de desplegar).
             // 1) Si el comparendo está activo o pagado, el «éxito» era falso: el DP vuelve a esperar respuesta.
             migrationBuilder.Sql("""
@@ -276,6 +291,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropTable(
+                name: "buzon_estado",
+                schema: "comparendos");
+
             migrationBuilder.DropTable(
                 name: "correo_entrante_adjunto",
                 schema: "comparendos");
