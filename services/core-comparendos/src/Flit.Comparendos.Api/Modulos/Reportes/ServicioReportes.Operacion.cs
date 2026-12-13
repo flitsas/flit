@@ -220,7 +220,8 @@ public sealed partial class ServicioReportes
                          select new { c.OrganismoTransitoId, d.Estado, d.RespuestaSentido, d.FechaRadicacion, d.RespuestaFecha }).ToListAsync(ct).ConfigureAwait(false);
         var porOrganismo = dps.GroupBy(d => d.OrganismoTransitoId).Select(g =>
         {
-            var respondidos = g.Where(d => d.Estado == EstadoDp.Respondido && d.FechaRadicacion is not null && d.RespuestaFecha is not null).ToList();
+            var respondidos = g.Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar
+                && d.FechaRadicacion is not null && d.RespuestaFecha is not null).ToList();
             return new
             {
                 Organismo = g.Key,

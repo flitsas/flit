@@ -269,11 +269,15 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             var noEncontrado = procesos.Contains("NoEncontrado");
             var inactivado = procesos.Contains("Inactivado");
             var favorable = procesos.Contains("RespuestaFavorable");
+            var porConfirmar = procesos.Contains("RespuestaPorConfirmar");
             var desfavorable = procesos.Contains("RespuestaDesfavorable");
             var dp = procesos.Contains("DerechoPeticion");
             var sinProcesar = procesos.Contains("SinProcesar");
             q = Donde(q, "estadoProceso", c =>
-                (noEncontrado && !c.Activo && c.MotivoInactivacion == MotivoInactivacion.DesaparecidoFuente)
+                (porConfirmar && c.MotivoInactivacion != MotivoInactivacion.InactivadoOperador
+                    && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar))
+                || (noEncontrado && !c.Activo && c.MotivoInactivacion == MotivoInactivacion.DesaparecidoFuente
+                    && !db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar))
                 || (inactivado && !c.Activo && c.MotivoInactivacion == MotivoInactivacion.InactivadoOperador)
                 || (c.Activo && favorable && c.EstadoGestion == EstadoGestion.RespuestaOt
                     && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Favorable))
@@ -310,6 +314,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             {
                 "Favorable" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Favorable)),
                 "Desfavorable" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.Desfavorable)),
+                "PorConfirmar" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)),
                 "SinRespuesta" => q.Where(c => db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == null)),
                 _ => q,
             };
@@ -467,6 +472,9 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
     public static string EstadoProceso(Comparendo c, SentidoRespuestaOt? sentido)
     {
         ArgumentNullException.ThrowIfNull(c);
+        // Frente 2: el «favorable por confirmar» casi siempre está inactivo (dejó de aparecer); se dice antes que «no encontrado».
+        if (sentido == SentidoRespuestaOt.FavorablePorConfirmar && c.MotivoInactivacion != MotivoInactivacion.InactivadoOperador)
+            return "RespuestaPorConfirmar";
         if (!c.Activo)
             return c.MotivoInactivacion == MotivoInactivacion.InactivadoOperador ? "Inactivado" : "NoEncontrado";
         return c.EstadoGestion switch

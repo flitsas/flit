@@ -57,7 +57,9 @@ public sealed partial class ServicioReportes
 
         // En término: respondidos en el periodo (el corte de favorables y desfavorables de /reportes/dp) con la respuesta en
         // o antes de la fecha límite del organismo. Sin fecha límite no cuenta como a tiempo.
-        var respondidos = await Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta)
+        // Frente 2: el «por confirmar» no es una respuesta del organismo (no entra en tiempos ni en «a tiempo»).
+        var respondidos = await Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar
+                && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta)
             .GroupBy(d => d.OrganismoTransitoId)
             .Select(g => new { Organismo = g.Key, N = g.Count(), ATiempo = g.Count(d => d.FechaLimiteRespuestaOt != null && d.RespuestaFecha <= d.FechaLimiteRespuestaOt) })
             .ToListAsync(ct).ConfigureAwait(false);

@@ -34,7 +34,7 @@ public static class PagosEndpoints
         api.MapGet("/pagos/cargas/{id:guid}/errores", ErroresExcel).RequirePermiso(Permisos.PagosCargarMasivo);
     }
 
-    private static Pago Aplicar(Comparendo c, TipoPago tipo, decimal valor, DateOnly fecha, Guid? comprobante, OrigenPago origen, Guid? carga, Guid usuario, Timeline timeline, Actor actor, DateTimeOffset ahora)
+    private static Pago Aplicar(Comparendo c, DerechoPeticion? dp, TipoPago tipo, decimal valor, DateOnly fecha, Guid? comprobante, OrigenPago origen, Guid? carga, Guid usuario, Timeline timeline, Actor actor, DateTimeOffset ahora)
     {
         var pago = new Pago
         {
@@ -46,6 +46,9 @@ public static class PagosEndpoints
         timeline.Agregar(c, TipoEventoTimeline.PagoRegistrado,
             $"Pago registrado ({Nombre(tipo)}) por {Plantillas.Formato.Pesos(valor)} el {Plantillas.Formato.Fecha(fecha)}{(origen == OrigenPago.MasivoExcel ? " desde la carga masiva" : string.Empty)}.",
             actor, new { tipo = tipo.ToString(), valor, fecha }, "pago", pago.Id);
+        // Frente 2 (HU #15030): lo pagado no es ahorro; un favorable automático vuelve a esperar la respuesta del organismo.
+        if (dp is not null)
+            DerechosPeticion.RespuestaAutomaticaDp.Revertir(c, dp, TipoEventoTimeline.DpRevertidoPago, actor, timeline);
         return pago;
     }
 
@@ -74,7 +77,8 @@ public static class PagosEndpoints
         var comprobante = form.Files.GetFile("comprobante") is { } f
             ? await archivos.SubirAsync(c.TenantId, "comprobante_pago", f, RegistroArchivos.Documentos, ct, usuario.Id).ConfigureAwait(false)
             : (Guid?)null;
-        var pago = Aplicar(c, tipo, valor.Value, fecha, comprobante, OrigenPago.Manual, null, usuario.Id, timeline, Actor.De(usuario), reloj.Ahora);
+        var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == id, ct).ConfigureAwait(false);
+        var pago = Aplicar(c, dp, tipo, valor.Value, fecha, comprobante, OrigenPago.Manual, null, usuario.Id, timeline, Actor.De(usuario), reloj.Ahora);
         db.Pagos.Add(pago);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.Ok(new { pago.Id, diferencia = c.ValorTotal is { } v && v != valor ? valor - v : null });
@@ -132,6 +136,7 @@ public static class PagosEndpoints
         var comparendos = await db.Comparendos.Where(c => c.TenantId == tenant && numeros.Contains(c.NumeroNormalizado)).ToDictionaryAsync(c => c.NumeroNormalizado, ct).ConfigureAwait(false);
         var ids = comparendos.Values.Select(c => c.Id).ToList();
         var yaPagados = await db.Pagos.Where(p => ids.Contains(p.ComparendoId)).Select(p => p.ComparendoId).ToHashSetAsync(ct).ConfigureAwait(false);
+        var dps = await db.DerechosPeticion.Where(d => ids.Contains(d.ComparendoId)).ToDictionaryAsync(d => d.ComparendoId, ct).ConfigureAwait(false);
         var vistos = new Dictionary<string, int>();
         var actor = Actor.De(usuario);
 
@@ -164,7 +169,7 @@ public static class PagosEndpoints
             };
             if (fila.Valida)
             {
-                var pago = Aplicar(c!, tipo, f.Valor!.Value, f.Fecha!.Value, null, OrigenPago.MasivoExcel, carga.Id, usuario.Id, timeline, actor, reloj.Ahora);
+                var pago = Aplicar(c!, dps.GetValueOrDefault(c!.Id), tipo, f.Valor!.Value, f.Fecha!.Value, null, OrigenPago.MasivoExcel, carga.Id, usuario.Id, timeline, actor, reloj.Ahora);
                 db.Pagos.Add(pago);
                 yaPagados.Add(c!.Id);
                 fila.PagoId = pago.Id;

@@ -41,6 +41,8 @@ public static class DetalleEndpoints
         var pago = await db.Pagos.AsNoTracking().FirstOrDefaultAsync(p => p.ComparendoId == id, ct).ConfigureAwait(false);
         var fuentes = await db.ComparendoFuentes.AsNoTracking().Where(f => f.ComparendoId == id).OrderBy(f => f.PrimeraVezEn)
             .Select(f => new { canal = f.Canal.ToString(), f.MunicipioCodigo, f.Presente, f.PrimeraVezEn, f.UltimaVezVistaEn, f.AusenteDesde }).ToListAsync(ct).ConfigureAwait(false);
+        // Frente 2: «verificación de pago … información al»: la última consulta completa de alguna de sus claves (o cuando se vio por última vez).
+        var verificacionPagoAl = dp is null ? null : await VerificacionPagoAlAsync(db, c, ct).ConfigureAwait(false);
         var historial = await ConsultasSeguimiento.ConductoresAsync(db, id, recientesPrimero: true, ct).ConfigureAwait(false);
         var documentos = await (from d in db.DocumentosSoporte.AsNoTracking()
                                 join a in db.Archivos.AsNoTracking() on d.ArchivoId equals a.Id
@@ -127,9 +129,12 @@ public static class DetalleEndpoints
                 dp.CorreosDestino,
                 dp.DocumentoArchivoId,
                 dp.ComunicacionId,
+                puedeRegistrarRespuesta = DerechosPeticion.ServicioDp.PuedeRegistrarRespuesta(dp),
+                verificacionPagoAl,
                 respuesta = dp.RespuestaSentido is null ? null : new
                 {
                     sentido = dp.RespuestaSentido.ToString(), origen = dp.RespuestaOrigen?.ToString(), dp.RespuestaRadicadoOt, dp.RespuestaFecha, dp.RespuestaArchivoId, dp.RespuestaRegistradaEn,
+                    dp.ConfirmadaEn, dp.ConfirmacionMotivo, confirmadaPorSistema = dp.ConfirmadaEn is not null && dp.ConfirmadaPor is null,
                 },
             },
             pago = pago is null ? null : new { tipo = pago.TipoPago.ToString(), pago.ValorPagado, pago.FechaPago, pago.ComprobanteArchivoId, origen = pago.Origen.ToString(), pago.RegistradoEn, pago.RegistradoPorNombre },
@@ -187,5 +192,24 @@ public static class DetalleEndpoints
         timeline.Agregar(c, TipoEventoTimeline.InactivadoOperador, $"Inactivado por un usuario: {motivo}", Actor.De(usuario));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.NoContent();
+    }
+
+    /// <summary>Frente 2: cuándo fue la última consulta exitosa de alguna de las claves que traían el comparendo.</summary>
+    private static async Task<DateTimeOffset?> VerificacionPagoAlAsync(ComparendosDb db, Persistence.Modelo.Comparendo c, CancellationToken ct)
+    {
+        var claves = await db.ComparendoFuentes.AsNoTracking().Where(f => f.ComparendoId == c.Id)
+            .Select(f => new { f.Canal, f.IdentificacionMonitoreadaId, f.PlacaMonitoreadaId, f.MunicipioCodigo, f.UltimaVezVistaEn }).ToListAsync(ct).ConfigureAwait(false);
+        DateTimeOffset? ultima = claves.Count == 0 ? null : claves.Max(f => f.UltimaVezVistaEn);
+        foreach (var f in claves)
+        {
+            var fin = await db.LogMigracion.AsNoTracking()
+                .Where(l => l.TenantId == c.TenantId && l.Canal == f.Canal && l.IdentificacionMonitoreadaId == f.IdentificacionMonitoreadaId
+                    && l.PlacaMonitoreadaId == f.PlacaMonitoreadaId && l.MunicipioCodigo == f.MunicipioCodigo && l.Resultado == ResultadoCiclo.Exitoso)
+                .MaxAsync(l => (DateTimeOffset?)l.InicioEn, ct).ConfigureAwait(false);
+            if (fin is { } v && (ultima is null || v > ultima))
+                ultima = v;
+        }
+
+        return ultima;
     }
 }
