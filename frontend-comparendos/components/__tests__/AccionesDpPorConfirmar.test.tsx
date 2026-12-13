@@ -6,7 +6,7 @@ import { ToastProvider } from "@/components/Toast";
 import type { ContextoDetalle } from "@/components/detalle/extensiones";
 
 // Frente 2 (HU #15034): la respuesta del organismo se puede registrar sobre la automática, nunca sobre la de una persona.
-vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), apiFetch: vi.fn() }));
+vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/lib/api")>()), apiFetch: vi.fn(() => Promise.resolve(undefined)) }));
 
 const sesion = {
   usuario: { id: "u1", esSuperAdmin: false },

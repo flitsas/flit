@@ -494,3 +494,12 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
   if (origen) vista.origen = origen;
   return { filtros, vista };
 }
+
+/**
+ * Frente 2: elegir «Resultado del DP». Un DP por confirmar es de un comparendo que dejó de aparecer en la fuente, o sea
+ * inactivo: con «solo activos» (lo de siempre) no saldría ninguno, así que se piden activos e inactivos. Si la gestora
+ * ya eligió «solo inactivos» o «todos», se respeta.
+ */
+export function elegirResultadoDp(f: FiltrosBandeja, v: FiltrosBandeja["resultadoDp"]): FiltrosBandeja {
+  return { ...f, resultadoDp: v, ...(v === "PorConfirmar" && f.activos === "activos" ? { activos: "todos" as const } : {}) };
+}

@@ -28,7 +28,7 @@ export const ESTADO_PROCESO: Record<string, Etiqueta> = {
   RespuestaFavorable: { texto: "Respuesta OT: favorable", tono: "success" },
   RespuestaDesfavorable: { texto: "Respuesta OT: desfavorable", tono: "danger" },
   // Frente 2: el comparendo dejó de aparecer con el DP enviado; no es éxito hasta confirmarse.
-  RespuestaPorConfirmar: { texto: "Favorable por confirmar", tono: "warning" },
+  RespuestaPorConfirmar: { texto: "Respuesta OT: favorable por confirmar", tono: "warning" },
   NoEncontrado: { texto: "No encontrado en fuente", tono: "neutral" },
   Inactivado: { texto: "Inactivado", tono: "neutral" },
 };
@@ -175,9 +175,9 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   DpFavorableAutomatico: "DP favorable",
   DpFavorablePorConfirmar: "DP favorable por confirmar",
   DpConfirmado: "DP favorable confirmado",
-  DpRevertidoReaparicion: "DP vuelve a esperar respuesta",
-  DpRevertidoPago: "DP vuelve a esperar respuesta",
-  CorreoOrganismoAsociado: "Correo del organismo",
+  DpRevertidoReaparicion: "DP vuelve a esperar respuesta: el comparendo reapareció",
+  DpRevertidoPago: "DP vuelve a esperar respuesta: se registró un pago",
+  CorreoOrganismoAsociado: "Respuesta del organismo recibida por correo",
   PagoRegistrado: "Pago",
   CobroCoactivoDetectado: "Cobro coactivo",
   NotaManual: "Observación",

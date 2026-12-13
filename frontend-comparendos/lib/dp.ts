@@ -46,14 +46,18 @@ export interface FormRespuestaDp {
   archivo: File | null;
 }
 
-/** `radicacion` y `hoy` en aaaa-mm-dd. */
-export function erroresRespuestaDp(f: FormRespuestaDp, radicacion: string | null, hoy: string): string[] {
+/**
+ * `radicacion` y `hoy` en aaaa-mm-dd. `pdfDelCorreo`: la respuesta viene de un correo del organismo y su PDF ya está
+ * guardado (Épica #14915), así que no se pide archivo.
+ */
+export function erroresRespuestaDp(f: FormRespuestaDp, radicacion: string | null, hoy: string, pdfDelCorreo = false): string[] {
   const errores: string[] = [];
   const radicado = f.radicadoOt.trim();
   if (!radicado || radicado.length > 60) errores.push("Escribe el radicado de la respuesta del organismo (hasta 60 caracteres).");
   if (!f.sentido) errores.push("Elige el sentido de la respuesta.");
   if (!f.fecha) errores.push("Escribe la fecha de la respuesta.");
   else if (f.fecha > hoy || (radicacion && f.fecha < radicacion.slice(0, 10))) errores.push("La fecha debe estar entre la radicación y hoy.");
+  if (pdfDelCorreo) return errores;
   if (!f.archivo) errores.push("Adjunta el PDF de la respuesta del organismo.");
   else if (f.archivo.type !== "application/pdf") errores.push("La respuesta debe ser un PDF.");
   return errores;

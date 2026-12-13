@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { puedeRegistrarRespuestaDp, vistaRespuestaDp, type DetalleParaDp } from "@/lib/dp";
 import { estadoProceso, resultadoDp } from "@/lib/etiquetas";
-import { etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams } from "@/lib/filtros";
+import { elegirResultadoDp, etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams } from "@/lib/filtros";
 import { ahorroPorConfirmarCorto, textoPorConfirmar } from "@/lib/reportes";
 
 // Frente 2 (HU #15034 y #15035): el favorable automático queda «por confirmar» hasta que se confirme.
@@ -77,7 +77,7 @@ describe("puedeRegistrarRespuestaDp", () => {
 describe("etiquetas, filtro y cifras del por confirmar", () => {
   it("amarillo en el sentido y en el estado de la bandeja; el verde queda para lo confirmado", () => {
     expect(resultadoDp("FavorablePorConfirmar")).toEqual({ texto: "Favorable por confirmar", tono: "warning" });
-    expect(estadoProceso("RespuestaPorConfirmar")).toEqual({ texto: "Favorable por confirmar", tono: "warning" });
+    expect(estadoProceso("RespuestaPorConfirmar")).toEqual({ texto: "Respuesta OT: favorable por confirmar", tono: "warning" });
     expect(resultadoDp("Favorable").tono).toBe("success");
   });
 
@@ -86,6 +86,12 @@ describe("etiquetas, filtro y cifras del por confirmar", () => {
     expect(p.get("resultadoDp")).toBe("PorConfirmar");
     expect(filtrosDeParams(p).filtros.resultadoDp).toBe("PorConfirmar");
     expect(etiquetasAplicadas({ ...FILTROS_VACIOS, resultadoDp: "PorConfirmar" }).map((e) => e.texto)).toContain("Resultado del DP: Favorable por confirmar");
+  });
+
+  it("elegir «Por confirmar» pide también los inactivos (desaparecieron de la fuente); lo demás no cambia «activos»", () => {
+    expect(elegirResultadoDp(FILTROS_VACIOS, "PorConfirmar")).toMatchObject({ resultadoDp: "PorConfirmar", activos: "todos" });
+    expect(elegirResultadoDp({ ...FILTROS_VACIOS, activos: "inactivos" }, "PorConfirmar").activos).toBe("inactivos");
+    expect(elegirResultadoDp(FILTROS_VACIOS, "Favorable").activos).toBe("activos");
   });
 
   it("«+N por confirmar» solo cuando hay", () => {

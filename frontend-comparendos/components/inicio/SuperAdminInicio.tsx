@@ -19,7 +19,7 @@ const n = (x: number) => x.toLocaleString("es-CO");
  * propia llamada (/admin/resumen?partes=impacto) para no encarecer la salud de hoy. Mientras carga reserva el alto de
  * la fila de cifras, para no empujar «Empresas que necesitan algo» al llegar.
  */
-function ImpactoFlit() {
+export function ImpactoFlit() {
   const impacto = useCarga("inicio-superadmin-impacto", (signal) => apiFetch<ImpactoPlataforma>("/admin/resumen", { signal, query: { partes: "impacto" } }));
   const i = impacto.datos;
   return (

@@ -12,6 +12,7 @@ import {
   NOMBRE_CAMPO,
   OPCIONES_LISTA,
   quitarEtiqueta,
+  elegirResultadoDp,
   RESULTADOS_DP,
   TEXTO_RESULTADO_DP,
   TEXTO_TRI,
@@ -335,7 +336,7 @@ function Editor({
           nombre={NOMBRE_CAMPO.resultadoDp}
           opciones={[{ valor: "", texto: "Sin filtrar" }, ...RESULTADOS_DP.map((v) => ({ valor: v, texto: TEXTO_RESULTADO_DP[v] }))]}
           valor={borrador.resultadoDp}
-          onCambio={(v) => onCambio({ ...borrador, resultadoDp: v })}
+          onCambio={(v) => onCambio(elegirResultadoDp(borrador, v))}
         />
       );
     case "activos":
