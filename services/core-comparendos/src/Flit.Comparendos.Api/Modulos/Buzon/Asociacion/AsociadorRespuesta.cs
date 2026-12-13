@@ -45,7 +45,8 @@ public sealed partial class AsociadorRespuesta(
     Timeline timeline,
     Reloj reloj,
     Microsoft.Extensions.Options.IOptions<OpcionesAsociacion> opciones,
-    ILogger<AsociadorRespuesta> logger) : IAsociadorRespuesta
+    ILogger<AsociadorRespuesta> logger,
+    DescargaPdfEnlace? descargaEnlace = null) : IAsociadorRespuesta
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan Colombia = TimeSpan.FromHours(-5);
@@ -86,6 +87,7 @@ public sealed partial class AsociadorRespuesta(
 
         // 1. Pistas del texto (deterministas) y del adjunto (lectura con esquema cerrado).
         var pistas = PistasDelTexto(correo);
+        await PdfPorEnlaceAsync(correo, pistas, ct).ConfigureAwait(false);
         var lecturas = new List<ResultadoLecturaRespuesta>();
         if (lector.Disponible)
         {
@@ -144,7 +146,7 @@ public sealed partial class AsociadorRespuesta(
             var dp = await db.DerechosPeticion.FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
             if (metodo == MetodoAsociacionCorreo.RemitenteYFecha)
                 return await SinAsociarAsync(correo, validadas, lectura, "Solo coincide el remitente: el correo no cita ningún dato del derecho de petición.", [elegido], ct).ConfigureAwait(false);
-            if (remitente.Valor.Length == 0 || !dp.CorreosDestino.Any(c => Dominio(c) == remitente.Valor))
+            if (!await RemitenteVerificadoAsync(correo.Remitente, dp, ct).ConfigureAwait(false))
                 return await SinAsociarAsync(correo, validadas, lectura, "El remitente no es un buzón del organismo al que se envió el derecho de petición.", [elegido], ct).ConfigureAwait(false);
 
             var corroboran = candidatosPorPista.Count(kv => kv.Key.Metodo != metodo && kv.Value.Contains(elegido));
@@ -280,16 +282,103 @@ public sealed partial class AsociadorRespuesta(
             return [];
         var dia = DateOnly.FromDateTime(recibido.ToOffset(Colombia).DateTime);
         var desde = dia.AddDays(-opciones.Value.VentanaDias);
+        var organismos = await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.Dominio == dominio).Select(o => o.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
         var filas = await db.DerechosPeticion.AsNoTracking()
             .Where(d => d.Estado == EstadoDp.Enviado && d.FechaRadicacion != null && d.FechaRadicacion <= dia && d.FechaRadicacion >= desde)
-            .Select(d => new { d.Id, d.CorreosDestino }).Take(5000).ToListAsync(ct).ConfigureAwait(false);
-        return filas.Where(f => f.CorreosDestino.Any(c => Dominio(c) == dominio)).Select(f => f.Id).ToHashSet();
+            .Select(d => new { d.Id, d.CorreosDestino, d.OrganismoTransitoId }).Take(5000).ToListAsync(ct).ConfigureAwait(false);
+        return filas.Where(f => organismos.Contains(f.OrganismoTransitoId) || f.CorreosDestino.Any(c => Dominio(c) == dominio)).Select(f => f.Id).ToHashSet();
     }
 
-    private static readonly HashSet<string> DominiosGenericos = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// Correo gratuito y dominios propios: nunca cuentan como «dominio del organismo» (cualquiera tiene una cuenta ahí), ni se
+    /// aprenden. Con uno de estos, el remitente solo vale si es EXACTAMENTE un buzón al que se envió el DP.
+    /// </summary>
+    public static readonly HashSet<string> DominiosGenericos = new(StringComparer.OrdinalIgnoreCase)
     {
-        "gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "yahoo.es", "live.com", "icloud.com", "flitsas.com",
+        "gmail.com", "googlemail.com", "hotmail.com", "hotmail.es", "outlook.com", "outlook.es", "live.com", "live.com.co", "msn.com",
+        "yahoo.com", "yahoo.es", "yahoo.com.co", "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "protonmail.com", "proton.me",
+        "gmx.com", "zoho.com", "mail.com", "yandex.com", "flitsas.com", "flitsas.io",
     };
+
+    /// <summary>Dominios del organismo de un DP: los de sus buzones de destino más los registrados para el organismo.</summary>
+    public async Task<HashSet<string>> DominiosDelDpAsync(DerechoPeticion dp, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(dp);
+        var dominios = dp.CorreosDestino.Select(Dominio).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        dominios.UnionWith(await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.OrganismoTransitoId == dp.OrganismoTransitoId)
+            .Select(o => o.Dominio).ToListAsync(ct).ConfigureAwait(false));
+        dominios.ExceptWith(DominiosGenericos);
+        return dominios;
+    }
+
+    /// <summary>
+    /// El remitente es del organismo del DP: su dominio está entre los del organismo; con correo gratuito, solo si es
+    /// exactamente uno de los buzones de destino.
+    /// </summary>
+    public async Task<bool> RemitenteVerificadoAsync(string? remitente, DerechoPeticion dp, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(dp);
+        if (Dominio(remitente) is not { } dominio)
+            return false;
+        if (DominiosGenericos.Contains(dominio))
+            return dp.CorreosDestino.Any(c => string.Equals(c.Trim(), remitente!.Trim().Trim('<', '>'), StringComparison.OrdinalIgnoreCase));
+        return (await DominiosDelDpAsync(dp, ct).ConfigureAwait(false)).Contains(dominio);
+    }
+
+    /// <summary>
+    /// Segunda vuelta B1: al asignar a mano, el dominio del remitente queda APRENDIDO para el organismo del DP (si no es
+    /// gratuito ni propio y no estaba). Devuelve el dominio aprendido o null. No guarda.
+    /// </summary>
+    public async Task<string?> AprenderDominioAsync(CorreoEntrante correo, DerechoPeticion dp, Guid? usuario, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(correo);
+        ArgumentNullException.ThrowIfNull(dp);
+        if (Dominio(correo.Remitente) is not { } dominio || DominiosGenericos.Contains(dominio) || dominio.Length > 253)
+            return null;
+        if ((await DominiosDelDpAsync(dp, ct).ConfigureAwait(false)).Contains(dominio))
+            return null;
+        db.OrganismosTransitoDominio.Add(new OrganismoTransitoDominio
+        {
+            Id = Guid.CreateVersion7(), OrganismoTransitoId = dp.OrganismoTransitoId, Dominio = dominio, Origen = "APRENDIDO", CorreoEntranteId = correo.Id,
+            CreadoEn = reloj.Ahora, CreadoPor = usuario,
+        });
+        return dominio;
+    }
+
+    /// <summary>
+    /// Segunda vuelta B2: si el correo no trae PDF y el cuerpo trae un enlace de descarga a un dominio del organismo de
+    /// algún DP candidato (por remitente o por las pistas del texto), lo baja con <see cref="DescargaPdfEnlace"/> y lo deja
+    /// como adjunto (sin empresa, dominio «buzon») para la lectura normal.
+    /// </summary>
+    private async Task PdfPorEnlaceAsync(CorreoEntrante correo, List<Pista> pistas, CancellationToken ct)
+    {
+        if (descargaEnlace is null || string.IsNullOrWhiteSpace(correo.Cuerpo) || DescargaPdfEnlace.Enlaces(correo.Cuerpo).Count == 0)
+            return;
+        if (await db.CorreoEntranteAdjuntos.AnyAsync(a => a.CorreoId == correo.Id && a.ContentType == "application/pdf", ct).ConfigureAwait(false))
+            return;
+        var candidatos = new HashSet<Guid>();
+        if (Dominio(correo.Remitente) is { } dom && !DominiosGenericos.Contains(dom))
+            candidatos.UnionWith(await CandidatosPorRemitenteAsync(dom, correo.RecibidoEn, ct).ConfigureAwait(false));
+        foreach (var p in pistas)
+            candidatos.UnionWith(await CandidatosAsync(p, correo.RecibidoEn, ct).ConfigureAwait(false));
+        if (candidatos.Count == 0 || candidatos.Count > 50)
+            return;
+        var dominios = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var dp in await db.DerechosPeticion.AsNoTracking().Where(d => candidatos.Contains(d.Id)).ToListAsync(ct).ConfigureAwait(false))
+            dominios.UnionWith(await DominiosDelDpAsync(dp, ct).ConfigureAwait(false));
+        if (dominios.Count == 0)
+            return;
+        var (pdf, _) = await descargaEnlace.BajarAsync(correo.Cuerpo, dominios, ct).ConfigureAwait(false);
+        if (pdf is null)
+            return;
+        var archivoId = await archivos.GuardarAsync(null, "buzon", pdf.Nombre, "application/pdf", pdf.Contenido, ct).ConfigureAwait(false);
+        db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto
+        {
+            Id = Guid.CreateVersion7(), CorreoId = correo.Id, ArchivoId = archivoId, Nombre = pdf.Nombre, ContentType = "application/pdf",
+            TamanoBytes = pdf.Contenido.LongLength, Sha256 = Lectura.FiltroAdjuntos.Sha256(pdf.Contenido),
+        });
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
 
     /// <summary>Dominio de la organización: «notificacion.gedo@medellin.gov.co» → «medellin.gov.co»; «x@mail.itagui.gov.co» → «itagui.gov.co».</summary>
     public static string? Dominio(string? correo)

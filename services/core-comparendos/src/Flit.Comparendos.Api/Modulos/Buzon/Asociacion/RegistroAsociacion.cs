@@ -16,6 +16,12 @@ public static class RegistroAsociacion
         ArgumentNullException.ThrowIfNull(configuration);
         services.Configure<OpcionesAsociacion>(configuration.GetSection(OpcionesAsociacion.Seccion));
         services.AddScoped<AsociadorRespuesta>();
+
+        // Segunda vuelta B2: PDF por enlace, con su propio cliente HTTP endurecido (sin proxy, sin redirecciones, IP validada al conectar).
+        services.AddSingleton<IResolutorDns, ResolutorDnsSistema>();
+        services.AddHttpClient(DescargaPdfEnlace.ClienteHttp, h => h.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(sp => DescargaPdfEnlace.Manejador(sp.GetRequiredService<IResolutorDns>()));
+        services.AddScoped(sp => new DescargaPdfEnlace(sp.GetRequiredService<IHttpClientFactory>().CreateClient(DescargaPdfEnlace.ClienteHttp), sp.GetRequiredService<IResolutorDns>()));
         services.AddScoped<IAsociadorRespuesta>(sp => sp.GetRequiredService<AsociadorRespuesta>());
 
         // Lectura del adjunto: el mismo proveedor que el OCR (si hay llave), pero con un registro de consumo SIN textos
