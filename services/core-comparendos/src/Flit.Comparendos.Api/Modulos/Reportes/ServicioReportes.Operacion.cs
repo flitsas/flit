@@ -79,10 +79,14 @@ public sealed partial class ServicioReportes
         return a.Desde != DateOnly.MinValue || a.Hasta != DateOnly.MaxValue;
     }
 
-    /// <summary>Lo pendiente (activo y sin pagar) del alcance; con periodo, solo lo impuesto en él (lo que no trae fecha de imposición queda fuera).</summary>
+    /// <summary>
+    /// Lo pendiente (activo y sin pagar, como la bandeja con <c>pagado=false</c>) del alcance; con periodo, solo lo impuesto
+    /// en él (lo que no trae fecha de imposición queda fuera). Frente 2 (§2.5): también lo «favorable por confirmar» aunque
+    /// esté inactivo, igual que la deuda de los KPIs.
+    /// </summary>
     private IQueryable<Comparendo> Pendientes(Alcance a)
     {
-        var q = Comparendos(a).Where(c => c.Activo && !c.Pagado);
+        var q = Comparendos(a).Where(c => !c.Pagado && (c.Activo || db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)));
         return ConPeriodo(a) ? q.Where(c => c.FechaImposicion >= a.Desde && c.FechaImposicion <= a.Hasta) : q;
     }
 

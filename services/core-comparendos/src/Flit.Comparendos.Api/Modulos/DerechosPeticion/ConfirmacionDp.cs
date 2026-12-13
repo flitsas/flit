@@ -51,6 +51,16 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
         var pagados = await db.Pagos.Where(p => ids.Contains(p.ComparendoId)).Select(p => p.ComparendoId).ToHashSetAsync(ct).ConfigureAwait(false);
         var fotos = (await db.ComparendoFuentes.AsNoTracking().Where(f => ids.Contains(f.ComparendoId)).ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(f => f.ComparendoId);
+        // Una sola consulta (sin N+1): la última consulta completa de cada clave de estas empresas, posterior a la más antigua
+        // desaparición. Luego, en memoria, se compara cada clave con el momento en que su DP quedó por confirmar.
+        var tenants = dps.Select(d => d.TenantId).Distinct().ToList();
+        var desde = dps.Min(d => d.RespuestaRegistradaEn!.Value);
+        var ultimas = (await db.LogMigracion.AsNoTracking()
+                .Where(l => tenants.Contains(l.TenantId) && l.Resultado == ResultadoCiclo.Exitoso && l.InicioEn > desde)
+                .GroupBy(l => new { l.TenantId, l.Canal, l.IdentificacionMonitoreadaId, l.PlacaMonitoreadaId, l.MunicipioCodigo })
+                .Select(g => new { g.Key.TenantId, g.Key.Canal, g.Key.IdentificacionMonitoreadaId, g.Key.PlacaMonitoreadaId, g.Key.MunicipioCodigo, Ultima = g.Max(l => l.InicioEn) })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToDictionary(x => (x.TenantId, x.Canal, x.IdentificacionMonitoreadaId, x.PlacaMonitoreadaId, x.MunicipioCodigo), x => x.Ultima);
 
         int confirmados = 0, revertidos = 0, enEspera = 0;
         foreach (var dp in dps)
@@ -63,10 +73,12 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
                 continue;
             }
 
+            // Una consulta completa (todas sus variantes respondieron bien, la que marca ausentes) de alguna de las claves que lo
+            // traían, iniciada después de que desapareció: siguió sin aparecer en ella.
             var suyas = fotos[c.Id].ToList();
             if (suyas.Any(f => f.Presente) || c.EstadoCambioContraventor == EstadoCambioContraventor.AceptadoOt
                 || RespuestaAutomaticaDp.EnCobroCoactivo(c) || RespuestaAutomaticaDp.HayPagoEnCurso(c)
-                || !await HuboCicloPosteriorAsync(c.TenantId, suyas, dp.RespuestaRegistradaEn!.Value, ct).ConfigureAwait(false))
+                || !suyas.Any(f => ultimas.TryGetValue((c.TenantId, f.Canal, f.IdentificacionMonitoreadaId, f.PlacaMonitoreadaId, f.MunicipioCodigo), out var u) && u > dp.RespuestaRegistradaEn!.Value))
             {
                 enEspera++;
                 continue;
@@ -79,23 +91,6 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return new Resultado(confirmados, revertidos, enEspera);
-    }
-
-    /// <summary>
-    /// Una consulta completa (todas sus variantes respondieron bien, la que marca ausentes) de alguna de las claves que lo
-    /// traían, iniciada después de que desapareció: siguió sin aparecer en ella.
-    /// </summary>
-    private async Task<bool> HuboCicloPosteriorAsync(Guid tenant, List<ComparendoFuente> fotos, DateTimeOffset desaparecio, CancellationToken ct)
-    {
-        foreach (var f in fotos)
-        {
-            if (await db.LogMigracion.AnyAsync(l => l.TenantId == tenant && l.Canal == f.Canal && l.IdentificacionMonitoreadaId == f.IdentificacionMonitoreadaId
-                    && l.PlacaMonitoreadaId == f.PlacaMonitoreadaId && l.MunicipioCodigo == f.MunicipioCodigo
-                    && l.Resultado == ResultadoCiclo.Exitoso && l.InicioEn > desaparecio, ct).ConfigureAwait(false))
-                return true;
-        }
-
-        return false;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Confirmación de DP: {Confirmados} confirmados, {Revertidos} revertidos por pago, {EnEspera} siguen por confirmar.")]
