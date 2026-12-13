@@ -32,6 +32,7 @@ public sealed class BuzonDePrueba : IBuzonCorreo
         Cursores.Clear();
         SiguienteCursor = "c1";
         Falla = null;
+        Transitoria = null;
     }
 
     public Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct)
@@ -41,7 +42,10 @@ public sealed class BuzonDePrueba : IBuzonCorreo
     }
 
     public Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct) =>
-        Bytes.TryGetValue(idAdjunto, out var b) ? Task.FromResult(b) : Task.FromException<byte[]>(new HttpRequestException("no baja"));
+        Bytes.TryGetValue(idAdjunto, out var b) ? Task.FromResult(b) : Task.FromException<byte[]>(Transitoria ?? new HttpRequestException("ya no existe", null, System.Net.HttpStatusCode.NotFound));
+
+    /// <summary>Si se fija, la descarga de un adjunto inexistente falla con esto (p. ej. 429) en vez de 404.</summary>
+    public Exception? Transitoria { get; set; }
 }
 
 /// <summary>Asociador de prueba: anota a quién le piden asociar y deja el correo SinAsociar (como haría s5 sin pistas).</summary>
@@ -228,6 +232,21 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         adjuntos.Should().Equal("bien.pdf");
         estado.Cursor.Should().Be("c1");
         estado.UltimoError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Si_un_adjunto_falla_por_saturacion_no_se_guarda_nada_ni_avanza_el_cursor()
+    {
+        Saltar();
+        api.Buzon.Transitoria = new HttpRequestException("saturado", null, System.Net.HttpStatusCode.TooManyRequests);
+        api.Buzon.Mensajes.Add(Organismo("<h@org>", "Respuesta", "Damos respuesta a su petición", [new AdjuntoBuzon("lento", "respuesta.pdf", "application/pdf", 100)]));
+
+        await CorrerAsync();
+
+        (await api.EnDbAsync(db => db.CorreosEntrantes.CountAsync(Ct))).Should().Be(0, "se repite entera en la próxima corrida para no perder el PDF");
+        var estado = await api.EnDbAsync(db => db.BuzonEstado.AsNoTracking().SingleAsync(Ct));
+        estado.Cursor.Should().BeNull();
+        estado.UltimoError.Should().Be("No hubo conexión con el buzón; se reintentará desde el mismo punto.");
     }
 
     [Fact]

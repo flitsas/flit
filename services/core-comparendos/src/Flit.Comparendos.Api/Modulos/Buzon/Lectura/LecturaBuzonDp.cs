@@ -62,9 +62,10 @@ public sealed partial class LecturaBuzonDp(
             return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 db.ChangeTracker.Clear();
-                await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                // La fila se crea fuera de la transacción: si la primera lectura falla, igual queda dónde anotar el error.
                 await db.Database.ExecuteSqlRawAsync(
                     "INSERT INTO comparendos.buzon_estado (id) VALUES (1) ON CONFLICT (id) DO NOTHING", ct).ConfigureAwait(false);
+                await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
                 var tomada = await db.Database.SqlQueryRaw<short>(
                     "SELECT id AS \"Value\" FROM comparendos.buzon_estado WHERE id = 1 FOR UPDATE SKIP LOCKED").ToListAsync(ct).ConfigureAwait(false);
                 if (tomada.Count == 0)
@@ -161,9 +162,11 @@ public sealed partial class LecturaBuzonDp(
             {
                 bytes = await buzon.DescargarAdjuntoAsync(mensaje.MessageId, adjunto.IdEnBuzon, ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (Exception ex) when (EsDescartePermanente(ex))
             {
-                // Un adjunto que no baja (muy grande, borrado, error del buzón) se descarta: no puede frenar la lectura entera.
+                // Lo que no cambia al reintentar (muy grande, ya no existe, id inválido) se descarta para no frenar la lectura.
+                // Lo transitorio (saturación, caída, token, tiempo) sube: la lectura entera se repite desde el mismo cursor y
+                // el adjunto no se pierde.
                 LogAdjuntoDescartado(logger, ex.GetType().Name);
                 descartados++;
                 continue;
@@ -263,6 +266,14 @@ public sealed partial class LecturaBuzonDp(
             return borrados;
         }).ConfigureAwait(false);
     }
+
+    internal static bool EsDescartePermanente(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.Gone } => true,
+        HttpRequestException => false,
+        ArgumentException or InvalidOperationException => true,
+        _ => false,
+    };
 
     /// <summary>Texto para <c>buzon_estado.ultimo_error</c>: lo puede ver el superadmin, así que sin nombres de tecnología.</summary>
     internal static string MotivoFalla(Exception ex) => ex switch
