@@ -62,6 +62,8 @@ public sealed class ReconciliadorDatosFuenteTests
     [Theory]
     [InlineData("Pendiente de pago", "Cobro coactivo", null, true)]
     [InlineData("Vigente", null, "070", true)]
+    [InlineData("Vigente", "Acuerdo de pago", "070", false)]
+    [InlineData("Vigente", null, "000", false)]
     [InlineData("COBRO COACTIVO", null, null, true)]
     [InlineData("Pendiente de pago", "Pendiente de pago", null, false)]
     [InlineData(null, null, "  ", false)]
@@ -85,6 +87,46 @@ public sealed class ReconciliadorDatosFuenteTests
         Reconciliador.AplicarCampos(c, new ItemFuente { Numero = Numero, NombreInfractor = traeLaFuente });
 
         c.NombreInfractor.Should().Be(esperado);
+    }
+
+    /// <summary>La forma de ItemFuente antes del Frente 2 (sin resolución ni datos nuevos): la foto debe serializar igual.</summary>
+    private sealed record ItemAnterior(string Numero, string? Placa, Flit.Comparendos.Domain.Modelo.TipoDocumento? TipoDocumentoInfractor, string? NumeroDocumentoInfractor,
+        string? NombreInfractor, string? CodigoInfraccion, string? DescripcionInfraccion, string? DireccionInfraccion, DateOnly? FechaImposicion,
+        TimeOnly? HoraImposicion, DateOnly? FechaNotificacion, bool? EsFotomulta, string? Secretaria, string? TipoVehiculo, string? ServicioVehiculo,
+        decimal? ValorCapital, decimal? ValorAdicional, decimal? ValorTotal, string? EstadoFuente, string? FotoEvidenciaUrl)
+    {
+        public int CamposConValor { get; init; }
+    }
+
+    [Fact]
+    public void AC5_SinLosCamposNuevos_ElJsonDeLaFotoEsElMismoDeAntes_YPorTantoElHash()
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var item = new ItemFuente
+        {
+            Numero = Numero, Placa = "ABC123", CodigoInfraccion = "C29", FechaImposicion = new DateOnly(2026, 9, 25), HoraImposicion = new TimeOnly(14, 35),
+            EsFotomulta = true, ValorTotal = 604100m, EstadoFuente = "Pendiente",
+        };
+        var anterior = new ItemAnterior(Numero, "ABC123", null, null, null, "C29", null, null, new DateOnly(2026, 9, 25), new TimeOnly(14, 35), null, true,
+            null, null, null, null, null, 604100m, "Pendiente", null) { CamposConValor = item.CamposConValor };
+
+        JsonSerializer.Serialize(item, web).Should().Be(JsonSerializer.Serialize(anterior, web));
+    }
+
+    [Fact]
+    public void AC1_DelContratoAlItem_CadaCampoNuevoVaASuLugar()
+    {
+        var i = FuenteCoreConsultas.Item(new Flit.Consultas.Grpc.V1.ComparendoDeFuente
+        {
+            Numero = Numero, NumeroCoactivo = "070", FechaCoactivo = "2017-03-15", EstadoCartera = "Cobro coactivo", EstadoCarteraCodigo = "12",
+            EstadoPago = "En proceso", ReferenciaPago = "987", LiquidacionImpresa = false, PoseeCurso = true, ValorIntereses = "577387.15",
+        });
+
+        (i.NumeroCoactivo, i.FechaCoactivo, i.EstadoCartera, i.EstadoCarteraCodigo, i.EstadoPago).Should().Be(("070", new DateOnly(2017, 3, 15), "Cobro coactivo", "12", "En proceso"));
+        (i.ReferenciaPago, i.LiquidacionImpresa, i.PoseeCurso, i.ValorIntereses).Should().Be(("987", false, true, 577387.15m));
+        var vacio = FuenteCoreConsultas.Item(new Flit.Consultas.Grpc.V1.ComparendoDeFuente { Numero = Numero });
+        (vacio.NumeroCoactivo, vacio.FechaCoactivo, vacio.EstadoCartera, vacio.LiquidacionImpresa, vacio.PoseeCurso, vacio.ValorIntereses)
+            .Should().Be(((string?)null, (DateOnly?)null, (string?)null, (bool?)null, (bool?)null, (decimal?)null), "ausente en el contrato = null, no false ni 0");
     }
 
     [Fact]

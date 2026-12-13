@@ -249,7 +249,7 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
         if (Texto(m.EstadoPago) is { } estadoPago) c.EstadoPago = estadoPago;
         if (Texto(m.ReferenciaPago) is { } referencia) c.ReferenciaPago = referencia;
         if (Fuente.SiNo(m.Impreso) is { } impreso) c.LiquidacionImpresa = impreso;
-        if (Fuente.PesosDeTexto(m.ValorIntereses) is { } intereses) c.ValorIntereses = intereses;
+        if (m.ValorIntereses is { } intereses) c.ValorIntereses = Fuente.Pesos(intereses);
         // El curso: lo que diga la multa y, si no lo dice, un curso de la respuesta con su número (numeroMulta).
         if (Fuente.SiNo(m.PoseeCurso) is { } curso)
             c.PoseeCurso = curso;

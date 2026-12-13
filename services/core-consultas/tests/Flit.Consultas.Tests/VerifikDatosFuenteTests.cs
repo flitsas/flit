@@ -55,11 +55,11 @@ public sealed class VerifikDatosFuenteTests
         var c = Unico("""
             {"data":{"cursos":[{"numeroMulta":" 11001000000041234567 ","estado":"Realizado"}],
               "multas":[{"numeroComparendo":"11001000000041234567","estadoPago":"En proceso","referenciaPago":987654321,"impreso":"S",
-                "valorIntereses":1500.5,"fechaNotificacion":"02/10/2026 00:00:00"}]}}
+                "valorIntereses":123.456,"fechaNotificacion":"02/10/2026 00:00:00"}]}}
             """);
 
         (c.EstadoPago, c.ReferenciaPago, c.LiquidacionImpresa, c.ValorIntereses, c.FechaNotificacion)
-            .Should().Be(("En proceso", "987654321", true, "1500.50", "2026-10-02"));
+            .Should().Be(("En proceso", "987654321", true, "123.46", "2026-10-02"));
         (c.HasPoseeCurso, c.PoseeCurso).Should().Be((true, true), "hay un curso con el número de la multa");
     }
 

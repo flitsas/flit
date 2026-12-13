@@ -103,7 +103,7 @@ public sealed class VerifikSimitResultMapperTests
         var multa = payload.Data!.Multas!.Single();
 
         (multa.NroCoactivo, multa.IdEstadoCartera, multa.EstadoPago, multa.ReferenciaPago, multa.Impreso, multa.PoseeCurso, multa.ValorIntereses)
-            .Should().Be(("70", "12", null, "987", "false", "true", "577387.1454518614"));
+            .Should().Be(("70", "12", null, "987", "false", "true", 577387.1454518614m));
         var sin = MultaPendiente();
         var a = VerifikSimitResultMapper.Map(Response(multas: [sin]));
         var b = VerifikSimitResultMapper.Map(payload);

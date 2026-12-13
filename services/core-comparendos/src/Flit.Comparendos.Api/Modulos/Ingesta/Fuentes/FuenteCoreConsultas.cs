@@ -96,7 +96,7 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
     private static decimal? Pesos(bool tiene, string valor) =>
         tiene && decimal.TryParse(valor, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
 
-    private static ItemFuente Item(ComparendoDeFuente c) => new()
+    internal static ItemFuente Item(ComparendoDeFuente c) => new()
     {
         Numero = c.Numero,
         Placa = c.HasPlaca ? c.Placa : null,

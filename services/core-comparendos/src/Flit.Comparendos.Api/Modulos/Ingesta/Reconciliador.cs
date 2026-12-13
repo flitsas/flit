@@ -369,13 +369,18 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
     public static bool EsCobroCoactivo(string? estado) => TextoNormalizado.De(estado).Contains("COACTIV", StringComparison.Ordinal);
 
     /// <summary>
-    /// Frente 2 (HU #15036): en cobro coactivo si lo dice el estado de la fuente, el estado de cartera o si la fuente
-    /// trae número de coactivo. Antes solo se miraba el estado, y con estadoComparendo presente la cartera se perdía.
+    /// Frente 2 (HU #15036): en cobro coactivo si lo dice el estado de la fuente o el estado de cartera. El número de
+    /// coactivo solo decide cuando no hay estado de cartera: una multa que salió del coactivo (acuerdo, pendiente) lo
+    /// conserva, y como lo ausente no borra, la marca quedaría encendida para siempre. «0» es relleno, no un número.
     /// </summary>
     public static bool EsCobroCoactivo(Comparendo c)
     {
         ArgumentNullException.ThrowIfNull(c);
-        return EsCobroCoactivo(c.EstadoFuente) || EsCobroCoactivo(c.EstadoCartera) || !string.IsNullOrWhiteSpace(c.NumeroCoactivo);
+        if (EsCobroCoactivo(c.EstadoFuente))
+            return true;
+        return string.IsNullOrWhiteSpace(c.EstadoCartera)
+            ? c.NumeroCoactivo is { } n && n.Trim().TrimStart('0').Length > 0
+            : EsCobroCoactivo(c.EstadoCartera);
     }
 
     /// <summary>Nombre que la fuente entrega enmascarado con asteriscos (Verifik: «NO*** FI***»). No es un nombre real.</summary>

@@ -149,10 +149,45 @@ public sealed class VerifikSimitMulta
     [JsonConverter(typeof(VerifikTextoTolerante))]
     public string? FechaNotificacion { get; set; }
 
-    /// <summary>Intereses en pesos («577387.1454518614» en la respuesta viva): texto para no depender del NumberHandling de quien deserializa.</summary>
+    /// <summary>Intereses en pesos («577387.1454518614» en la respuesta viva, texto o número; punto decimal invariante).</summary>
     [JsonPropertyName("valorIntereses")]
-    [JsonConverter(typeof(VerifikTextoTolerante))]
-    public string? ValorIntereses { get; set; }
+    [JsonConverter(typeof(VerifikDecimalTolerante))]
+    public decimal? ValorIntereses { get; set; }
+}
+
+/// <summary>
+/// Decimal tolerante para Verifik: número JSON o texto con punto decimal invariante («577387.14»). Cualquier otra cosa
+/// es null (se salta sin error): un valor raro no debe tumbar la consulta, ni la de Trámites.
+/// </summary>
+public sealed class VerifikDecimalTolerante : JsonConverter<decimal?>
+{
+    public override bool HandleNull => true;
+
+    public override decimal? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.Number:
+                return reader.TryGetDecimal(out var n) ? n : null;
+            case JsonTokenType.String:
+                return decimal.TryParse(reader.GetString(), System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : null;
+            case JsonTokenType.Null:
+                return null;
+            default:
+                reader.Skip();
+                return null;
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, decimal? value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        if (value is { } v)
+            writer.WriteNumberValue(v);
+        else
+            writer.WriteNullValue();
+    }
 }
 
 /// <summary>
