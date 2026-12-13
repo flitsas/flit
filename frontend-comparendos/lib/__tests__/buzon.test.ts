@@ -80,3 +80,4 @@ describe("búsqueda de candidatos", () => {
     expect(unirCandidatos([c("a")], [c("a"), c("b")]).map((x) => x.derechoPeticionId)).toEqual(["a", "b"]);
   });
 });
+

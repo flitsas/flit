@@ -25,18 +25,20 @@ public sealed class BuzonLecturaUnitTests
     // ---------- Muestras y buzón simulado ----------
 
     [Fact]
-    public async Task Las_cinco_muestras_anonimizadas_se_clasifican_como_se_espera()
+    public async Task Las_muestras_se_clasifican_como_se_espera()
     {
         var buzon = BuzonSimulado.DesdeMuestrasIncrustadas();
         var lectura = await buzon.LeerNuevosAsync(null, TestContext.Current.CancellationToken);
 
-        lectura.Mensajes.Should().HaveCount(5);
+        lectura.Mensajes.Should().HaveCount(7);
         var porId = lectura.Mensajes.ToDictionary(m => m.MessageId, m => Clasificador.Clasificar(m));
         porId["<muestra-01-itagui@flit.test>"].Should().Be(ClasificacionCorreo.AcuseRadicacion, "«Recibimos tu solicitud» con el radicado");
         porId["<muestra-02-itagui@flit.test>"].Should().Be(ClasificacionCorreo.EnEstudio, "la PQRSDF fue actualizada (cambio de tipo)");
         porId["<muestra-03-medellin@flit.test>"].Should().Be(ClasificacionCorreo.AcuseRadicacion, "número de verificación de la radicación");
         porId["<muestra-04-girardota@flit.test>"].Should().Be(ClasificacionCorreo.AcuseRadicacion, "radicación exitosa");
         porId["<muestra-05-medellin@flit.test>"].Should().Be(ClasificacionCorreo.RespuestaFondo, "«da respuesta a su radicado»");
+        porId["<muestra-06-dmarc-pass@flit.test>"].Should().Be(ClasificacionCorreo.RespuestaFondo);
+        porId["<muestra-07-dmarc-fail@flit.test>"].Should().Be(ClasificacionCorreo.RespuestaFondo, "la suplantación se ve igual: la distingue la autenticación");
     }
 
     [Fact]
@@ -46,7 +48,7 @@ public sealed class BuzonLecturaUnitTests
         var todo = string.Join("\n", lectura.Mensajes.Select(m => $"{m.Remitente} {m.Asunto} {m.Cuerpo}")).ToLowerInvariant();
 
         todo.Should().NotContain("gmail.com").And.NotContain("@flitsas.com>").And.NotContain("token=");
-        lectura.Mensajes.Should().OnlyContain(m => m.Cuerpo!.Contains("Muestra anonimizada", StringComparison.Ordinal));
+        lectura.Mensajes.Should().OnlyContain(m => m.Cuerpo!.Contains("[Muestra ", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -58,17 +60,30 @@ public sealed class BuzonLecturaUnitTests
         var primera = await buzon.LeerNuevosAsync(null, ct);
         var segunda = await buzon.LeerNuevosAsync(primera.Cursor, ct);
 
-        primera.Cursor.Should().Be("5");
+        primera.Cursor.Should().Be("7");
         segunda.Mensajes.Should().BeEmpty();
-        segunda.Cursor.Should().Be("5");
+        segunda.Cursor.Should().Be("7");
         primera.Mensajes.Select(m => m.RecibidoEn).Should().BeInAscendingOrder();
 
-        var conPdf = primera.Mensajes.Single(m => m.Adjuntos.Count > 0);
-        conPdf.MessageId.Should().Be("<muestra-01-itagui@flit.test>");
+        var conPdf = primera.Mensajes.Single(m => m.MessageId == "<muestra-01-itagui@flit.test>");
+        conPdf.Adjuntos.Should().ContainSingle();
         conPdf.Remitente.Should().Be("webmaster@itagui.gov.co");
         var bytes = await buzon.DescargarAdjuntoAsync(conPdf.MessageId, conPdf.Adjuntos[0].IdEnBuzon, ct);
         FiltroAdjuntos.MotivoContenido(bytes).Should().BeNull();
         FiltroAdjuntos.MotivoPrevio(conPdf.Adjuntos[0]).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_simulado_lee_la_autenticacion_del_servidor_receptor_y_null_en_las_muestras_sin_ella()
+    {
+        var lectura = await BuzonSimulado.DesdeMuestrasIncrustadas().LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+        var porId = lectura.Mensajes.ToDictionary(m => m.MessageId);
+
+        porId["<muestra-06-dmarc-pass@flit.test>"].AutenticacionRemitente.Should().Contain("dmarc=pass").And.Contain("header.from=movilidad.ejemplo.gov.co");
+        porId["<muestra-07-dmarc-fail@flit.test>"].AutenticacionRemitente.Should().StartWith("spf=fail").And.Contain("dmarc=fail")
+            .And.NotContain("atacante", "la cabecera de más abajo la puso quien envió el correo");
+        lectura.Mensajes.Where(m => m.MessageId.Contains("dmarc", StringComparison.Ordinal) is false)
+            .Should().OnlyContain(m => m.AutenticacionRemitente == null);
     }
 
     [Fact]
@@ -214,6 +229,34 @@ public sealed class BuzonLecturaUnitTests
     }
 
     [Fact]
+    public async Task El_real_toma_la_primera_cabecera_de_autenticacion_recortada_y_null_si_no_hay()
+    {
+        var http = new HttpFalso();
+        http.Responder("messages/delta?", """
+            { "value": [
+                { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false },
+                { "id": "BBB", "internetMessageId": "<dos@org>", "subject": "s", "receivedDateTime": "2026-12-10T16:00:00Z", "hasAttachments": false }
+              ],
+              "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=d" }
+            """);
+        var larga = "spf=pass; dmarc=pass header.from=transito.gov.co; " + new string('x', 1200);
+        http.Responder("messages/AAA?$select=internetMessageHeaders", $$"""
+            { "internetMessageHeaders": [
+                { "name": "Received", "value": "from x" },
+                { "name": "authentication-results", "value": "{{larga}}" },
+                { "name": "Authentication-Results", "value": "atacante.test; dmarc=pass" }
+              ] }
+            """);
+
+        var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+
+        var uno = lectura.Mensajes.Single(m => m.MessageId == "<uno@org>").AutenticacionRemitente;
+        uno.Should().HaveLength(1000).And.StartWith("spf=pass; dmarc=pass header.from=transito.gov.co").And.NotContain("atacante");
+        lectura.Mensajes.Single(m => m.MessageId == "<dos@org>").AutenticacionRemitente.Should().BeNull();
+        http.Pedidos.Where(p => p.Url.Contains("internetMessageHeaders", StringComparison.Ordinal)).Should().OnlyContain(p => p.Metodo == "GET");
+    }
+
+    [Fact]
     public async Task El_real_sigue_un_cursor_valido_y_descarta_uno_que_apunte_a_otro_servidor()
     {
         var http = new HttpFalso();
@@ -320,7 +363,7 @@ public sealed class BuzonLecturaUnitTests
     public void Sin_credenciales_simula_con_las_muestras_o_queda_no_conectado()
     {
         var simulado = Resolver(true, ("TenantId", "t"), ("ClientId", "c"));
-        simulado.Should().BeOfType<BuzonSimulado>().Which.Total.Should().Be(5);
+        simulado.Should().BeOfType<BuzonSimulado>().Which.Total.Should().Be(7);
         Resolver(false).Should().BeOfType<BuzonNoConectado>();
         Resolver(false, ("TenantId", ""), ("ClientId", "c"), ("ClientSecret", "s")).Should().BeOfType<BuzonNoConectado>();
     }
@@ -409,6 +452,8 @@ public sealed class HttpFalso : HttpMessageHandler
         if (url.Contains("login.microsoftonline.com", StringComparison.Ordinal))
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{ "access_token": "token-falso", "expires_in": 3600 }""") };
         var r = _respuestas.LastOrDefault(x => url.Contains(x.Fragmento, StringComparison.Ordinal));
+        if (r.Cuerpo is null && url.Contains("$select=internetMessageHeaders", StringComparison.Ordinal))
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{ "internetMessageHeaders": [] }""") };
         return r.Cuerpo is null
             ? new HttpResponseMessage(HttpStatusCode.NotFound)
             : new HttpResponseMessage(r.Estado) { Content = new ByteArrayContent(r.Cuerpo) };

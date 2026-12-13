@@ -132,6 +132,8 @@ public sealed partial class LecturaBuzonDp(
                 RecibidoEn = mensaje.RecibidoEn,
                 Cuerpo = mensaje.Cuerpo is null ? null : Recortar(mensaje.Cuerpo, MaximoCuerpo),
                 Clasificacion = clasificacion,
+                // F0e: lo que dijo el servidor receptor sobre el remitente (s5 exige dmarc=pass). Nunca va a logs.
+                AutenticacionRemitente = mensaje.AutenticacionRemitente is { } a ? Recortar(a, 1000) : null,
                 Estado = EstadoCorreoEntrante.Pendiente,
                 TenantId = null,
                 CreadoEn = reloj.Ahora,

@@ -135,7 +135,30 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         var adjuntos = m.TryGetProperty("hasAttachments", out var ha) && ha.ValueKind == JsonValueKind.True && id.Length > 0
             ? await AdjuntosAsync(id, ct).ConfigureAwait(false)
             : [];
-        return new MensajeBuzon(messageId, remitente, Texto(m, "subject") ?? string.Empty, recibido, cuerpo, adjuntos);
+        var autenticacion = id.Length > 0 ? await AutenticacionAsync(id, ct).ConfigureAwait(false) : null;
+        return new MensajeBuzon(messageId, remitente, Texto(m, "subject") ?? string.Empty, recibido, cuerpo, adjuntos)
+        {
+            AutenticacionRemitente = autenticacion,
+        };
+    }
+
+    /// <summary>
+    /// La cabecera Authentication-Results que puso el servidor receptor: la primera de la lista (las de más abajo las pudo
+    /// escribir cualquiera que envió el correo). Se pide aparte porque el delta no garantiza devolver las cabeceras.
+    /// </summary>
+    private async Task<string?> AutenticacionAsync(string idMensaje, CancellationToken ct)
+    {
+        var url = $"{Raiz}users/{Usuario}/messages/{Uri.EscapeDataString(idMensaje)}?$select=internetMessageHeaders";
+        using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
+        if (!json.RootElement.TryGetProperty("internetMessageHeaders", out var cabeceras) || cabeceras.ValueKind != JsonValueKind.Array)
+            return null;
+        foreach (var c in cabeceras.EnumerateArray())
+        {
+            if (string.Equals(Texto(c, "name"), "Authentication-Results", StringComparison.OrdinalIgnoreCase))
+                return Texto(c, "value") is { Length: > 0 } v ? (v.Length > 1000 ? v[..1000] : v) : null;
+        }
+
+        return null;
     }
 
     /// <summary>Solo archivos (no elementos anidados como otro correo) y no incrustados en el cuerpo; sin descargar el contenido.</summary>

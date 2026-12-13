@@ -14,16 +14,18 @@ vi.mock("@/components/ComparendosShell", () => ({
 
 const candidato = (n: number) => ({ derechoPeticionId: `dp${n}`, comparendoId: `c${n}`, empresa: `Empresa ${n}`, radicadoDp: `DA-${n}`, placa: `ABC12${n}`, numeroComparendo: `0500100000000${n}` });
 const lista: CorreoSinAsociar[] = [
-  { id: "m1", remitente: "Alcaldía", asunto: "Respuesta", recibidoEn: "2026-12-08T15:15:00Z", clasificacion: "RespuestaFondo", motivo: null, candidatos: [candidato(1), candidato(2)], adjuntos: [{ archivoId: "a1", nombre: "resp.pdf" }], cuerpo: "Señores FLIT:\nAdjuntamos la respuesta." },
-  { id: "m2", remitente: "Secretaría", asunto: "", recibidoEn: "2026-12-07T21:02:00Z", clasificacion: "Otro", motivo: "Sin pistas", candidatos: [], adjuntos: [], cuerpo: null },
+  { id: "m1", remitente: "Alcaldía", asunto: "Respuesta", recibidoEn: "2026-12-08T15:15:00Z", clasificacion: "RespuestaFondo", motivo: null, candidatos: [candidato(1), candidato(2)], adjuntos: [{ archivoId: "a1", nombre: "resp.pdf" }], cuerpo: "Señores FLIT:\nAdjuntamos la respuesta.", remitenteVerificado: true, dominioRemitente: null, aprendizajeDominio: "no" },
+  { id: "m2", remitente: "Secretaría", asunto: "", recibidoEn: "2026-12-07T21:02:00Z", clasificacion: "Otro", motivo: "Sin pistas", candidatos: [], adjuntos: [], cuerpo: null, remitenteVerificado: true, dominioRemitente: null, aprendizajeDominio: "no" },
 ];
 
 let respuestaBusqueda: () => unknown;
+let listaActual: CorreoSinAsociar[] = lista;
 beforeEach(() => {
   esSuperAdmin.valor = true;
   respuestaBusqueda = () => [candidato(7), candidato(1)];
+  listaActual = lista;
   apiFetch.mockImplementation(async (ruta: string, op?: { method?: string }) => {
-    if (ruta === "/buzon/sin-asociar") return lista;
+    if (ruta === "/buzon/sin-asociar") return listaActual;
     if (ruta === "/buzon/candidatos") return respuestaBusqueda();
     if (op?.method === "POST") return undefined;
     throw new Error(`ruta inesperada ${ruta}`);
@@ -52,7 +54,7 @@ describe("Correos del organismo sin asociar", () => {
     expect(asignar).toBeDisabled();
     fireEvent.click(within(dialogo).getByRole("radio", { name: /DA-2/ }));
     fireEvent.click(asignar);
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m1/asignar", { method: "POST", body: { derechoPeticionId: "dp2" } }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m1/asignar", { method: "POST", body: { derechoPeticionId: "dp2", aprenderDominio: false } }));
   });
 
   it("el modal muestra el texto del correo", async () => {
@@ -83,7 +85,7 @@ describe("Correos del organismo sin asociar", () => {
       expect(busquedas[0][1]).toMatchObject({ query: { buscar: "ABC-12" } });
       fireEvent.click(within(dialogo).getByRole("radio", { name: /DA-7/ }));
       fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
-      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m2/asignar", { method: "POST", body: { derechoPeticionId: "dp7" } }));
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m2/asignar", { method: "POST", body: { derechoPeticionId: "dp7", aprenderDominio: false } }));
     } finally {
       vi.useRealTimers();
     }
@@ -154,6 +156,53 @@ describe("Correos del organismo sin asociar", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  const con = (mas: Partial<CorreoSinAsociar>): CorreoSinAsociar[] => [{ ...lista[0], id: "m9", candidatos: [candidato(1)], ...mas }];
+  async function abrirAsignar(mas: Partial<CorreoSinAsociar>) {
+    listaActual = con(mas);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Asignar" }));
+    return screen.findByRole("dialog");
+  }
+  const opcional = { remitenteVerificado: true, dominioRemitente: "movilidad-ejemplo.com.co", aprendizajeDominio: "opcional" as const };
+
+  it("«opcional»: casilla apagada con el dominio y la ayuda; apagada viaja en false", async () => {
+    const dialogo = await abrirAsignar(opcional);
+    expect(within(dialogo).getByRole("checkbox", { name: /Confiar en este dominio/ })).not.toBeChecked();
+    expect(within(dialogo).getByText("movilidad-ejemplo.com.co")).toBeInTheDocument();
+    expect(within(dialogo).getByText("Los próximos correos de este dominio se asociarán solos a este organismo.")).toBeInTheDocument();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m9/asignar", { method: "POST", body: { derechoPeticionId: "dp1", aprenderDominio: false } }));
+  });
+
+  it("«opcional» marcada viaja en true", async () => {
+    const dialogo = await abrirAsignar(opcional);
+    fireEvent.click(within(dialogo).getByRole("checkbox", { name: /Confiar en este dominio/ }));
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m9/asignar", { method: "POST", body: { derechoPeticionId: "dp1", aprenderDominio: true } }));
+  });
+
+  it("«automatico»: sin casilla, aviso de dominio oficial y viaja en false", async () => {
+    const dialogo = await abrirAsignar({ remitenteVerificado: true, dominioRemitente: "medellin.gov.co", aprendizajeDominio: "automatico" });
+    expect(within(dialogo).queryByRole("checkbox")).toBeNull();
+    expect(within(dialogo).getByText("medellin.gov.co")).toBeInTheDocument();
+    expect(within(dialogo).getByText(/es un dominio oficial/)).toBeInTheDocument();
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m9/asignar", { method: "POST", body: { derechoPeticionId: "dp1", aprenderDominio: false } }));
+  });
+
+  it("«no» sin verificar: solo la línea de remitente sin verificar, aunque sea .gov.co", async () => {
+    const dialogo = await abrirAsignar({ remitenteVerificado: false, dominioRemitente: "medellin.gov.co", aprendizajeDominio: "no" });
+    expect(within(dialogo).queryByRole("checkbox")).toBeNull();
+    expect(within(dialogo).queryByText(/es un dominio oficial/)).toBeNull();
+    expect(within(dialogo).getByText("No se pudo verificar el remitente: este correo se asigna, pero su dominio no se aprende.")).toBeInTheDocument();
+  });
+
+  it("«no» y verificado (por ejemplo un proveedor genérico): ni casilla ni aviso", async () => {
+    const dialogo = await abrirAsignar({ remitenteVerificado: true, dominioRemitente: "gmail.com", aprendizajeDominio: "no" });
+    expect(within(dialogo).queryByRole("checkbox")).toBeNull();
+    expect(within(dialogo).queryByText(/próximos correos|No se pudo verificar/)).toBeNull();
   });
 
   it("descartar pide confirmación y lo manda a /buzon/correos/{id}/descartar", async () => {

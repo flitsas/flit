@@ -51,6 +51,12 @@ export interface CorreoSinAsociar {
   candidatos: CandidatoDp[];
   adjuntos: AdjuntoCorreo[];
   cuerpo: string | null;
+  /** El remitente pasó la verificación del correo. Sin verificar, su dominio nunca se aprende. */
+  remitenteVerificado: boolean;
+  /** Dominio registrable del remitente («sede.x.gov.co» → «x.gov.co»); null si no se pudo leer. */
+  dominioRemitente: string | null;
+  /** Lo decide la API: «automatico» (oficial y verificado, se aprende solo), «opcional» (la casilla manda) o «no». */
+  aprendizajeDominio: "automatico" | "opcional" | "no";
 }
 
 export const CLASIFICACION_CORREO: Record<string, Etiqueta> = {

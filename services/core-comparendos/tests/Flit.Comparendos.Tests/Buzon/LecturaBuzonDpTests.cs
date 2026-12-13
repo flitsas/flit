@@ -140,6 +140,7 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         correo.MessageId.Should().Be("<a@org>");
         correo.TenantId.Should().BeNull("la empresa la fija la asociación con el DP encontrado");
         correo.Clasificacion.Should().Be(ClasificacionCorreo.AcuseRadicacion);
+        correo.AutenticacionRemitente.Should().BeNull("el buzón no la dio: queda vacía y no rompe nada");
         correo.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
         correo.Intentos.Should().Be(0, "la asociación terminó y fijó el estado: el trabajo no suma intentos");
         api.Asociaciones.Pedidas.Should().Equal(correo.Id);
@@ -247,6 +248,18 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         var estado = await api.EnDbAsync(db => db.BuzonEstado.AsNoTracking().SingleAsync(Ct));
         estado.Cursor.Should().BeNull();
         estado.UltimoError.Should().Be("No hubo conexión con el buzón; se reintentará desde el mismo punto.");
+    }
+
+    [Fact]
+    public async Task Guarda_la_autenticacion_del_remitente_recortada()
+    {
+        Saltar();
+        api.Buzon.Mensajes.Add(Organismo("<auth@org>") with { AutenticacionRemitente = "dmarc=pass header.from=transito.gov.co;" + new string('x', 1500) });
+
+        await CorrerAsync();
+
+        var guardada = await api.EnDbAsync(db => db.CorreosEntrantes.Select(c => c.AutenticacionRemitente).SingleAsync(Ct));
+        guardada.Should().HaveLength(1000).And.StartWith("dmarc=pass header.from=transito.gov.co;");
     }
 
     [Fact]
