@@ -165,6 +165,13 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         return correo.Id;
     }
 
+    /// <summary>Lo que s3 copia de Authentication-Results.</summary>
+    private static string DmarcPasa(string dominio) => $"spf=pass smtp.mailfrom={dominio}; dkim=pass header.d={dominio}; dmarc=pass action=none header.from={dominio}";
+    private const string DmarcFalla = "spf=fail smtp.mailfrom=movilidad.test; dkim=none; dmarc=fail action=quarantine header.from=movilidad.test";
+
+    private Task<int> FijarAutenticacionAsync(Guid correoId, string? valor) =>
+        api.EnDbAsync(db => db.CorreosEntrantes.Where(c => c.Id == correoId).ExecuteUpdateAsync(u => u.SetProperty(c => c.AutenticacionRemitente, valor), Ct));
+
     private async Task<ResultadoAsociacion> AsociarAsync(Guid correoId)
     {
         await using var scope = api.App.Services.CreateAsyncScope();
@@ -540,10 +547,14 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         string Cuerpo() => $"Se le informa que su queja ha iniciado correctamente.\nNÚMERO RADICADO:\n2026{Aleatorio(8)}BC5\nNúmero de Documento:\n{g.Documento}";
 
         var primero = await CorreoAsync($"notificacion@{dom}", "Radicación exitosa", Cuerpo(), clasificacion: ClasificacionCorreo.AcuseRadicacion);
+        await FijarAutenticacionAsync(primero, DmarcPasa(dom));
         (await AsociarAsync(primero)).Motivo.Should().Contain("remitente no es un buzón del organismo");
         // Un dominio que no es *.gov.co solo se aprende si el superadmin lo confirma (JULES).
         var sinConfirmar = await CorreoAsync($"notificacion@{dom}", "Radicación exitosa", Cuerpo(), clasificacion: ClasificacionCorreo.AcuseRadicacion);
+        await FijarAutenticacionAsync(sinConfirmar, DmarcPasa(dom));
         await AsociarAsync(sinConfirmar);
+        var dto = (await Super.GetFromJsonAsync<List<CorreoSinAsociarDto>>("/api/v1/comparendos/buzon/sin-asociar", Json, Ct))!.Single(x => x.Id == primero);
+        (dto.RemitenteVerificado, dto.DominioRemitente, dto.AprendizajeDominio).Should().Be((true, dom, "opcional"));
         (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{sinConfirmar}/asignar", new PedidoAsignarCorreo(g.DpId), Ct)).EnsureSuccessStatusCode();
         (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == dom, Ct))).Should().BeFalse();
 
@@ -557,11 +568,18 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         segundo.Estado.Should().Be(EstadoCorreoEntrante.Asociado, segundo.Motivo);
         segundo.DerechoPeticionId.Should().Be(g.DpId);
 
-        // Desasociar el correo que enseñó el dominio no lo borra; queda anotado en la auditoría.
+        // Desasociar el correo que enseñó el dominio lo olvida (la asignación estuvo mal), con auditoría; un MANUAL no se toca.
+        var manual = $"man{Aleatorio(6)}.gov.co";
+        await api.EnDbAsync(async db =>
+        {
+            db.OrganismosTransitoDominio.Add(new OrganismoTransitoDominio { Id = Guid.CreateVersion7(), OrganismoTransitoId = aprendido.OrganismoTransitoId, Dominio = manual, Origen = "MANUAL", CorreoEntranteId = primero, CreadoEn = Recibido });
+            await db.SaveChangesAsync(Ct);
+        });
         (await g.Gestora.PostAsync($"/api/v1/comparendos/comparendos/{g.ComparendoId}/correos-organismo/{primero}/desasociar", null, Ct)).EnsureSuccessStatusCode();
-        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == dom, Ct))).Should().BeTrue();
-        (await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(x => x.EntidadId == primero.ToString() && x.Accion == "desasociar").Select(x => x.Cambios).SingleAsync(Ct)))
-            .Should().Contain("dominioAprendidoConservado").And.Contain(dom);
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == dom, Ct))).Should().BeFalse();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == manual, Ct))).Should().BeTrue("los MANUAL no se tocan");
+        (await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(x => x.Entidad == "organismo_transito_dominio" && x.Accion == "olvidar_dominio").Select(x => x.Cambios).ToListAsync(Ct)))
+            .Should().Contain(c => c.Contains(dom, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -570,15 +588,24 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var a = await DpAsync(await EmpresaAsync());
         var id = await CorreoAsync("alguien@gmail.com", $"RE: {a.Radicado}", null);
+        await FijarAutenticacionAsync(id, DmarcPasa("gmail.com"));
         (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        (await Super.GetFromJsonAsync<List<CorreoSinAsociarDto>>("/api/v1/comparendos/buzon/sin-asociar", Json, Ct))!.Single(x => x.Id == id).AprendizajeDominio.Should().Be("no");
         (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{id}/asignar", new PedidoAsignarCorreo(a.DpId, AprenderDominio: true), Ct)).EnsureSuccessStatusCode();
         (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == "gmail.com", Ct))).Should().BeFalse("ni confirmándolo se aprende correo gratuito");
 
-        // Un *.gov.co se aprende sin confirmación.
+        // Un *.gov.co se aprende sin confirmación solo con dmarc=pass; sin dato de autenticación, no (F0e).
         var gov = $"sec{Aleatorio(6)}.gov.co";
-        var id2 = await CorreoAsync($"pqrs@{gov}", "Respuesta", "Sin datos.");
-        await AsociarAsync(id2);
-        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{id2}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
+        var sinDato = await CorreoAsync($"pqrs@{gov}", "Respuesta", "Sin datos.");
+        await AsociarAsync(sinDato);
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{sinDato}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == gov, Ct))).Should().BeFalse();
+        var conPass = await CorreoAsync($"pqrs@{gov}", "Respuesta", "Sin datos.");
+        await FijarAutenticacionAsync(conPass, DmarcPasa(gov));
+        await AsociarAsync(conPass);
+        var lista = (await Super.GetFromJsonAsync<List<CorreoSinAsociarDto>>("/api/v1/comparendos/buzon/sin-asociar", Json, Ct))!;
+        lista.Single(x => x.Id == conPass).AprendizajeDominio.Should().Be("automatico");
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{conPass}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
         (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == gov, Ct))).Should().BeTrue();
     }
 
@@ -603,6 +630,34 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         r.SentidoSugerido.Should().Be(SentidoRespuestaOt.Favorable);
         (await TenantsDeArchivosAsync(id)).Should().Equal(a.Empresa);
         api.Web.Pedidos.Should().NotContain(malo).And.NotContain(interno);
+    }
+
+    [Fact]
+    public async Task Dmarc_Falla_NoSeAsocia_NiAprende_Pasa_SiSinDatoComoAntes()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await DpAsync(await EmpresaAsync());
+
+        var falla = await CorreoAsync(OkRemitente, $"RE: {a.Radicado}", null);
+        await FijarAutenticacionAsync(falla, DmarcFalla);
+        var rf = await AsociarAsync(falla);
+        rf.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        rf.Motivo.Should().Be("No se pudo verificar el remitente.");
+        AsociadorCandidatos(await LeerCorreoAsync(falla)).Should().Equal(a.DpId);
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{falla}/asignar", new PedidoAsignarCorreo(a.DpId, AprenderDominio: true), Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.CorreoEntranteId == falla, Ct))).Should().BeFalse("con dmarc=fail nunca se aprende");
+
+        var pasa = await CorreoAsync(OkRemitente, $"RE: {a.Radicado}", null);
+        await FijarAutenticacionAsync(pasa, DmarcPasa("movilidad.test").Replace("dmarc=pass", "dmarc=bestguesspass", StringComparison.Ordinal));
+        (await AsociarAsync(pasa)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+
+        var sinDato = await CorreoAsync(OkRemitente, $"RE: {a.Radicado}", null);
+        (await AsociarAsync(sinDato)).Estado.Should().Be(EstadoCorreoEntrante.Asociado, "sin dato se comporta como antes");
+
+        // Un «pass» de OTRO dominio (el atacante autentica el suyo y pone el From del organismo) cuenta como fallo.
+        var desalineado = await CorreoAsync(OkRemitente, $"RE: {a.Radicado}", null);
+        await FijarAutenticacionAsync(desalineado, DmarcPasa("atacante.test"));
+        (await AsociarAsync(desalineado)).Motivo.Should().Be("No se pudo verificar el remitente.");
     }
 
     // ---------------- muestras reales anonimizadas ----------------
@@ -673,6 +728,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         AsociadorCandidatos(await LeerCorreoAsync(correoGirardota)).Should().Equal(girardota.DpId);
 
         // Segunda vuelta B1: el superadmin lo asigna UNA vez → 1cero1.com queda aprendido para Girardota y el siguiente acuse se asocia solo.
+        await FijarAutenticacionAsync(correoGirardota, DmarcPasa("1cero1.com"));
         (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{correoGirardota}/asignar", new PedidoAsignarCorreo(girardota.DpId, AprenderDominio: true), Ct)).EnsureSuccessStatusCode();
         var otroGirardota = await AsociarAsync(await CorreoAsync("girardotanotificacion@1cero1.com", $"Radicación exitosa - 2026{Aleatorio(8)}BC5",
             $"MUNICIPIO DE GIRARDOTA\nSe le informa que su queja de interés general ha iniciado correctamente.\nNúmero de Documento:\n{docGirardota}", Recibido.AddDays(-5), ClasificacionCorreo.AcuseRadicacion));

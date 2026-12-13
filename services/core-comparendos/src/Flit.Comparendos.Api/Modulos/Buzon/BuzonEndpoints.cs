@@ -58,10 +58,11 @@ public static class BuzonEndpoints
             throw ReglaException.Conflicto("CORREO_CON_RESPUESTA", "La respuesta del DP se registró con el archivo de este correo; no se puede desasociar.");
         var dpId = correo.DerechoPeticionId;
         await asociador.QuitarAsociacionAsync(correo, "Desasociado por la gestora.", ct).ConfigureAwait(false);
-        // B1: el dominio que haya aprendido este correo NO se borra; queda anotado en la auditoría.
-        var aprendidos = await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.CorreoEntranteId == correo.Id).Select(o => o.Dominio).ToListAsync(ct).ConfigureAwait(false);
-        auditoria.Registrar(c.TenantId, "correo_entrante", correo.Id, "desasociar",
-            [new CambioCampo("derechoPeticionId", dpId, null), .. aprendidos.Select(d => new CambioCampo("dominioAprendidoConservado", d, d))]);
+        auditoria.Registrar(c.TenantId, "correo_entrante", correo.Id, "desasociar", new CambioCampo("derechoPeticionId", dpId, null));
+        // JULES (aprobado por la coordinadora): desasociar = la asignación estuvo mal → se olvidan los dominios APRENDIDOS con este correo.
+        foreach (var o in await asociador.OlvidarDominiosAprendidosAsync(correo.Id, ct).ConfigureAwait(false))
+            auditoria.Registrar(null, "organismo_transito_dominio", o.OrganismoTransitoId, "olvidar_dominio",
+                new CambioCampo("dominio", o.Dominio, null), new CambioCampo("correoEntranteId", correo.Id, null));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.NoContent();
     }
@@ -101,7 +102,10 @@ public static class BuzonEndpoints
         var porId = candidatos.ToDictionary(x => x.DerechoPeticionId);
         return correos.Select(x => new CorreoSinAsociarDto(
             x.Id, x.Remitente, x.Asunto, x.RecibidoEn, x.Clasificacion, AsociadorRespuesta.MotivoGuardado(x.DatosExtraidos),
-            porCorreo[x.Id].Where(porId.ContainsKey).Select(i => porId[i]).ToList(), adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo)).ToList();
+            porCorreo[x.Id].Where(porId.ContainsKey).Select(i => porId[i]).ToList(), adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo,
+            AsociadorRespuesta.ResultadoDmarc(x.AutenticacionRemitente, x.Remitente) == AsociadorRespuesta.Dmarc.Pasa,
+            AsociadorRespuesta.Dominio(x.Remitente),
+            AsociadorRespuesta.AprendizajeDominio(x.Remitente, x.AutenticacionRemitente))).ToList();
     }
 
     private static IQueryable<CandidatoDpDto> Candidatos(ComparendosDb db, IQueryable<DerechoPeticion> dps) =>

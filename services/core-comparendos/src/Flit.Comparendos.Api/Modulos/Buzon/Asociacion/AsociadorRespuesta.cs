@@ -144,6 +144,9 @@ public sealed partial class AsociadorRespuesta(
             // JULES: la asociación automática exige (a) un dato del DP en el correo, no solo el remitente, y (b) que el
             // remitente sea del dominio de un buzón al que se envió ESE DP. Si no, decide el superadmin con el candidato.
             var dp = await db.DerechosPeticion.FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
+            // F0e (JULES): si el servidor dice que el remitente NO pasó DMARC, nada que dependa del remitente se hace solo.
+            if (ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) == Dmarc.Falla)
+                return await SinAsociarAsync(correo, validadas, lectura, MotivoRemitenteNoVerificado, [elegido], ct).ConfigureAwait(false);
             if (metodo == MetodoAsociacionCorreo.RemitenteYFecha)
                 return await SinAsociarAsync(correo, validadas, lectura, "Solo coincide el remitente: el correo no cita ningún dato del derecho de petición.", [elegido], ct).ConfigureAwait(false);
             if (!await RemitenteVerificadoAsync(correo.Remitente, dp, ct).ConfigureAwait(false))
@@ -188,6 +191,17 @@ public sealed partial class AsociadorRespuesta(
         timeline.Agregar(c, TipoEventoTimeline.CorreoOrganismoAsociado,
             $"Llegó un correo del organismo ({TextoClasificacion(correo.Clasificacion)}) y quedó asociado al DP {dp.Radicado} {(metodo == MetodoAsociacionCorreo.Manual ? "a mano" : $"por {Texto(metodo)}")}.",
             actor, new { correoId = correo.Id, metodo = metodo.ToString(), confianza }, "correo_entrante", correo.Id);
+    }
+
+    /// <summary>
+    /// Borra los dominios APRENDIDOS con este correo (desasociar = la asignación estuvo mal). Los MANUAL no se tocan.
+    /// Devuelve los dominios borrados para auditarlos. No guarda.
+    /// </summary>
+    public async Task<IReadOnlyList<OrganismoTransitoDominio>> OlvidarDominiosAprendidosAsync(Guid correoId, CancellationToken ct)
+    {
+        var filas = await db.OrganismosTransitoDominio.Where(o => o.CorreoEntranteId == correoId && o.Origen == "APRENDIDO").ToListAsync(ct).ConfigureAwait(false);
+        db.OrganismosTransitoDominio.RemoveRange(filas);
+        return filas;
     }
 
     /// <summary>
@@ -302,6 +316,78 @@ public sealed partial class AsociadorRespuesta(
         "une.net.co", "etb.net.co", "telmex.net.co", "claro.net.co", "emcali.net.co", "epm.net.co", "tigo.com.co", "movistar.com.co",
     };
 
+    /// <summary>Resultado DMARC del remitente según el servidor de correo (columna <c>autenticacion_remitente</c>).</summary>
+    public enum Dmarc
+    {
+        /// <summary>Sin dato (simulado, el servidor no lo mandó, dmarc=none/temperror…): se asocia como antes, sin aprender solo.</summary>
+        Desconocido,
+        Pasa,
+        Falla,
+    }
+
+    /// <summary>
+    /// Sobre la PRIMERA cabecera Authentication-Results (la que puso nuestro servidor; s3 guarda solo esa):
+    /// «dmarc=pass»/«dmarc=bestguesspass» con <c>header.from</c> igual al dominio del remitente (o padre de él) → pasa;
+    /// un pass de otro dominio o «dmarc=fail» → falla; sin dmarc (o none/temperror…) → desconocido.
+    /// </summary>
+    public static Dmarc ResultadoDmarc(string? autenticacion, string? remitente)
+    {
+        var m = DmarcRegex().Match(autenticacion ?? string.Empty);
+        if (!m.Success)
+            return Dmarc.Desconocido;
+        switch (m.Groups[1].Value.ToLowerInvariant())
+        {
+            case "fail":
+                return Dmarc.Falla;
+            case "pass" or "bestguesspass":
+                var from = HeaderFromRegex().Match(autenticacion!);
+                var host = Host(remitente);
+                if (!from.Success || host is null)
+                    return Dmarc.Falla;
+                var d = from.Groups[1].Value.TrimEnd('.').ToLowerInvariant();
+                return host == d || host.EndsWith("." + d, StringComparison.Ordinal) ? Dmarc.Pasa : Dmarc.Falla;
+            default:
+                return Dmarc.Desconocido;
+        }
+    }
+
+    /// <summary>Host completo del remitente («x@correo.medellin.gov.co» → «correo.medellin.gov.co»).</summary>
+    private static string? Host(string? correo)
+    {
+        var s = (correo ?? string.Empty).Trim().Trim('<', '>');
+        var arroba = s.LastIndexOf('@');
+        return arroba < 0 || arroba == s.Length - 1 ? null : s[(arroba + 1)..].Trim().TrimEnd('>', '.').ToLowerInvariant();
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\bdmarc\s*=\s*([a-z]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex DmarcRegex();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\bheader\.from\s*=\s*([a-z0-9\.\-]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex HeaderFromRegex();
+
+    public const string MotivoRemitenteNoVerificado = "No se pudo verificar el remitente.";
+
+    /// <summary>Valores de <see cref="CorreoSinAsociarDto.AprendizajeDominio"/>.</summary>
+    public static class Aprendizaje
+    {
+        /// <summary>.gov.co con dmarc=pass: se aprende al asignar, sin preguntar.</summary>
+        public const string Automatico = "automatico";
+
+        /// <summary>Verificado y no genérico: se ofrece la casilla «Confiar en este dominio para el organismo».</summary>
+        public const string Opcional = "opcional";
+
+        /// <summary>Genérico, sin dominio o sin dmarc=pass: nunca se aprende.</summary>
+        public const string No = "no";
+    }
+
+    /// <summary>La regla ÚNICA de aprendizaje de dominios (la usa el DTO y <see cref="AprenderDominioAsync"/>).</summary>
+    public static string AprendizajeDominio(string? remitente, string? autenticacion)
+    {
+        if (Dominio(remitente) is not { } dominio || DominiosGenericos.Contains(dominio) || dominio.Length > 253 || ResultadoDmarc(autenticacion, remitente) != Dmarc.Pasa)
+            return Aprendizaje.No;
+        return EsDominioPublico(dominio) ? Aprendizaje.Automatico : Aprendizaje.Opcional;
+    }
+
     /// <summary>Dominios de entidades públicas colombianas: se pueden aprender sin confirmación explícita.</summary>
     public static bool EsDominioPublico(string dominio) => dominio.EndsWith(".gov.co", StringComparison.Ordinal);
 
@@ -339,9 +425,9 @@ public sealed partial class AsociadorRespuesta(
     {
         ArgumentNullException.ThrowIfNull(correo);
         ArgumentNullException.ThrowIfNull(dp);
-        if (Dominio(correo.Remitente) is not { } dominio || DominiosGenericos.Contains(dominio) || dominio.Length > 253)
-            return null;
-        if (!EsDominioPublico(dominio) && !confirmado)
+        // F0e: aprender exige dmarc=pass; .gov.co se aprende solo, otro dominio solo confirmado; genérico nunca.
+        var regla = AprendizajeDominio(correo.Remitente, correo.AutenticacionRemitente);
+        if (regla == Aprendizaje.No || (regla == Aprendizaje.Opcional && !confirmado) || Dominio(correo.Remitente) is not { } dominio)
             return null;
         if ((await DominiosDelDpAsync(dp, ct).ConfigureAwait(false)).Contains(dominio))
             return null;
@@ -365,7 +451,7 @@ public sealed partial class AsociadorRespuesta(
         if (await db.CorreoEntranteAdjuntos.AnyAsync(a => a.CorreoId == correo.Id && a.ContentType == "application/pdf", ct).ConfigureAwait(false))
             return;
         var candidatos = new HashSet<Guid>();
-        if (Dominio(correo.Remitente) is { } dom && !DominiosGenericos.Contains(dom))
+        if (Dominio(correo.Remitente) is { } dom && !DominiosGenericos.Contains(dom) && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla)
             candidatos.UnionWith(await CandidatosPorRemitenteAsync(dom, correo.RecibidoEn, ct).ConfigureAwait(false));
         foreach (var p in pistas)
             candidatos.UnionWith(await CandidatosAsync(p, correo.RecibidoEn, ct).ConfigureAwait(false));
