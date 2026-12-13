@@ -78,6 +78,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<ConsultaProgramada> ConsultasProgramadas => Set<ConsultaProgramada>();
     public DbSet<CorreoEntrante> CorreosEntrantes => Set<CorreoEntrante>();
     public DbSet<CorreoEntranteAdjunto> CorreoEntranteAdjuntos => Set<CorreoEntranteAdjunto>();
+    public DbSet<BuzonEstado> BuzonEstado => Set<BuzonEstado>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -141,6 +142,14 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasIndex(x => new { x.CorreoId, x.ArchivoId }).IsUnique();
             e.HasIndex(x => x.Sha256);
             e.HasOne<CorreoEntrante>().WithMany().HasForeignKey(x => x.CorreoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<BuzonEstado>(e =>
+        {
+            e.ToTable("buzon_estado", t => t.HasCheckConstraint("ck_buzon_estado_una_fila", "id = 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Cursor).HasMaxLength(4000);
+            e.Property(x => x.UltimoError).HasMaxLength(500);
         });
     }
 

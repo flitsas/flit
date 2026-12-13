@@ -51,3 +51,12 @@ public sealed class CorreoEntranteAdjunto
     public long TamanoBytes { get; set; }
     public string Sha256 { get; set; } = string.Empty;
 }
+
+/// <summary>Épica #14915: estado de la lectura del buzón (una sola fila, Id = 1): cursor incremental y última lectura.</summary>
+public sealed class BuzonEstado
+{
+    public short Id { get; set; } = 1;
+    public string? Cursor { get; set; }
+    public DateTimeOffset? UltimaLecturaEn { get; set; }
+    public string? UltimoError { get; set; }
+}

@@ -484,6 +484,35 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.ToTable("aviso_conductor", "comparendos");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.BuzonEstado", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Cursor")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("cursor");
+
+                    b.Property<DateTimeOffset?>("UltimaLecturaEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ultima_lectura_en");
+
+                    b.Property<string>("UltimoError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("ultimo_error");
+
+                    b.HasKey("Id")
+                        .HasName("pk_buzon_estado");
+
+                    b.ToTable("buzon_estado", "comparendos", t =>
+                        {
+                            t.HasCheckConstraint("ck_buzon_estado_una_fila", "id = 1");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.CalendarioDia", b =>
                 {
                     b.Property<DateOnly>("Fecha")
