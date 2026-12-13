@@ -63,15 +63,18 @@ public sealed record CandidatoDpDto(Guid DerechoPeticionId, Guid ComparendoId, s
 /// <summary>GET /buzon/sin-asociar — solo superadmin.</summary>
 public sealed record CorreoSinAsociarDto(
     Guid Id, string Remitente, string Asunto, DateTimeOffset RecibidoEn, ClasificacionCorreo Clasificacion, string? Motivo,
-    IReadOnlyList<CandidatoDpDto> Candidatos, IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo);
+    IReadOnlyList<CandidatoDpDto> Candidatos, IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo,
+    bool RemitenteVerificado, string? DominioRemitente, string AprendizajeDominio);
 
 // Segunda vuelta (coordinadora, 2026-12-13): el cuerpo (texto ya recortado por s3) va al final de los dos DTO de correo;
 // nunca a logs. GET /buzon/candidatos?buscar= (solo superadmin) devuelve hasta 20 CandidatoDpDto de cualquier empresa.
 
 /// <summary>POST /buzon/correos/{id}/asignar — superadmin asigna a mano.</summary>
 /// <remarks>
-/// Segunda vuelta B1 (JULES): un dominio *.gov.co del remitente se aprende solo; cualquier otro (p. ej. el proveedor de
-/// notificaciones de un municipio) solo si el superadmin lo confirma con <paramref name="AprenderDominio"/>.
+/// Segunda vuelta B1 (JULES) + F0e: solo con remitente verificado (dmarc=pass). Un *.gov.co se aprende solo; cualquier otro
+/// no genérico (p. ej. el proveedor de notificaciones de un municipio) solo si el superadmin lo confirma con
+/// <paramref name="AprenderDominio"/>. La regla vive en el backend: ver <see cref="CorreoSinAsociarDto.AprendizajeDominio"/>
+/// («automatico» | «opcional» | «no»).
 /// </remarks>
 public sealed record PedidoAsignarCorreo(Guid DerechoPeticionId, bool AprenderDominio = false);
 

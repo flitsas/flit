@@ -154,6 +154,15 @@ public sealed class LecturaRespuestaTests
     }
 
     [Theory]
+    [InlineData("dmarc=pass action=none header.from=x.gov.co", AsociadorRespuesta.Dmarc.Pasa)]
+    [InlineData("spf=pass; DMARC=BestGuessPass", AsociadorRespuesta.Dmarc.Pasa)]
+    [InlineData("dmarc=fail action=quarantine", AsociadorRespuesta.Dmarc.Falla)]
+    [InlineData("dmarc=none", AsociadorRespuesta.Dmarc.Desconocido)]
+    [InlineData("spf=pass", AsociadorRespuesta.Dmarc.Desconocido)]
+    [InlineData(null, AsociadorRespuesta.Dmarc.Desconocido)]
+    public void ResultadoDmarc(string? cabecera, AsociadorRespuesta.Dmarc esperado) => AsociadorRespuesta.ResultadoDmarc(cabecera).Should().Be(esperado);
+
+    [Theory]
     [InlineData("notificacion.gedo@medellin.gov.co", "medellin.gov.co")]
     [InlineData("Alcaldía <atencion@mail.itagui.gov.co>", "itagui.gov.co")]
     [InlineData("radicacion@movilidad.test", "movilidad.test")]
