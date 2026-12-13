@@ -28,7 +28,9 @@ public sealed record DineroMes(string Periodo, decimal ValorIngresado, decimal P
 /// <c>?partes=inicio</c>: lo que pinta el Inicio de la gestora con el módulo de reportes (los frentes de «Para hoy», la
 /// ventana de descuento y las cuatro tarjetas de la franja de dinero). Sin organismos, cobro coactivo ni serie mensual.
 /// </summary>
-public sealed record DineroInicio(DateOnly Hoy, Monto Exigible, Monto NoExigible, DineroDescuento Descuento, DineroPagado Pagado, DineroFrentes Frentes, decimal AhorroLogrado);
+/// <remarks>Frente 2: <c>AhorroLogrado</c> es solo lo confirmado; <c>AhorroPorConfirmar</c>/<c>DpPorConfirmar</c> van aparte.</remarks>
+public sealed record DineroInicio(DateOnly Hoy, Monto Exigible, Monto NoExigible, DineroDescuento Descuento, DineroPagado Pagado, DineroFrentes Frentes, decimal AhorroLogrado,
+    decimal AhorroPorConfirmar = 0, int DpPorConfirmar = 0);
 
 /// <summary>Solo el reparto de la deuda por estado legal (<c>?partes=estados</c>): lo que necesita el indicador de Reportes.</summary>
 public sealed record DineroEstados(DateOnly Hoy, IReadOnlyList<DineroEstado> Estados, Monto Exigible, Monto NoExigible);
@@ -44,7 +46,9 @@ public sealed record Dinero(
     DineroPagado Pagado,
     DineroFrentes Frentes,
     decimal AhorroLogrado,
-    IReadOnlyList<DineroMes> Mensual);
+    IReadOnlyList<DineroMes> Mensual,
+    decimal AhorroPorConfirmar = 0,
+    int DpPorConfirmar = 0);
 
 /// <summary>
 /// La lente de dinero del Inicio y de Reportes (rediseño de Comparendos, S2). Solo lectura. La deuda es la misma que la del
@@ -122,11 +126,13 @@ public sealed partial class ServicioReportes
         var (_, exigible, noExigible) = Repartir(grupos);
         var v50 = grupos.Sum(g => g.V50);
         var v25 = grupos.Sum(g => g.V25);
+        var porConfirmar = await PorConfirmarAsync(a, ct).ConfigureAwait(false);
         return new DineroInicio(h.Dia, exigible, noExigible,
             new DineroDescuento(new MontoConAhorro(grupos.Sum(g => g.N50), v50, v50 * 0.5m), new MontoConAhorro(grupos.Sum(g => g.N25), v25, v25 * 0.25m)),
             await PagadoAsync(a, ct).ConfigureAwait(false),
             await FrentesAsync(a, bandeja, h, ct).ConfigureAwait(false),
-            await AhorroAsync(a, ct).ConfigureAwait(false));
+            await AhorroAsync(a, ct).ConfigureAwait(false),
+            porConfirmar.Ahorro, porConfirmar.Dp);
     }
 
     private async Task<DineroPagado> PagadoAsync(Alcance a, CancellationToken ct)
@@ -170,6 +176,7 @@ public sealed partial class ServicioReportes
 
         // Como los frentes: la cifra es la de /bandeja?cobroCoactivo=true y el monto es el valor de esos comparendos.
         var coactivo = await FrenteAsync(bandeja, a, new FiltrosBandeja { CobroCoactivo = true }, h, ct).ConfigureAwait(false);
+        var porConfirmar = await PorConfirmarAsync(a, ct).ConfigureAwait(false);
 
         return new Dinero(hoy, estados, exigible, noExigible, coactivo,
             new DineroDescuento(new MontoConAhorro(grupos.Sum(g => g.N50), v50, v50 * 0.5m), new MontoConAhorro(grupos.Sum(g => g.N25), v25, v25 * 0.25m)),
@@ -177,7 +184,8 @@ public sealed partial class ServicioReportes
             await PagadoAsync(a, ct).ConfigureAwait(false),
             await FrentesAsync(a, bandeja, h, ct).ConfigureAwait(false),
             await AhorroAsync(a, ct).ConfigureAwait(false),
-            await MensualDineroAsync(a, hoy, ct).ConfigureAwait(false));
+            await MensualDineroAsync(a, hoy, ct).ConfigureAwait(false),
+            porConfirmar.Ahorro, porConfirmar.Dp);
     }
 
     /// <summary>

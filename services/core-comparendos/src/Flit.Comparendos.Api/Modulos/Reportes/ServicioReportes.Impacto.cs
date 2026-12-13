@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Flit.Comparendos.Api.Modulos.Reportes;
 
 /// <summary>Tasa: favorables sobre lo respondido en el año (la misma «tasa de éxito» del dashboard).</summary>
-public sealed record ImpactoDp(int Enviados, int Favorables, decimal? Tasa);
+public sealed record ImpactoDp(int Enviados, int Favorables, decimal? Tasa, int PorConfirmar = 0);
 
 public sealed record ImpactoCambios(int Solicitados, int Aceptados);
 
@@ -19,7 +19,9 @@ public sealed record ImpactoPlataforma(
     int ComparendosGestionados,
     int AvisosEnviados,
     ImpactoCambios CambiosContraventor,
-    IReadOnlyList<EmpresaConImpacto> TopEmpresas);
+    IReadOnlyList<EmpresaConImpacto> TopEmpresas,
+    decimal AhorroPorConfirmar = 0,
+    int DpPorConfirmar = 0);
 
 /// <summary>
 /// «Impacto de FLIT» en el Inicio del SuperAdmin (rediseño R4, <c>/admin/resumen?partes=impacto</c>): lo que la plataforma
@@ -54,7 +56,10 @@ public sealed partial class ServicioReportes
             {
                 Favorables = g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Favorable),
                 Desfavorables = g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.Desfavorable),
+                PorConfirmar = g.Count(d => d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar),
             }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // Frente 2: lo por confirmar va aparte (el ahorro y la tasa son solo confirmados).
+        var ahorroPorConfirmar = await AhorroAsync(a, ct, SentidoRespuestaOt.FavorablePorConfirmar).ConfigureAwait(false);
         var (fav, desf) = (respondidos?.Favorables ?? 0, respondidos?.Desfavorables ?? 0);
         var porEmpresa = favorables.GroupBy(x => x.TenantId).Select(g => new { Tenant = g.Key, Ahorro = g.Sum(x => x.Valor ?? 0), Favorables = g.Count() }).ToList();
 
@@ -86,10 +91,11 @@ public sealed partial class ServicioReportes
             desde,
             hoy,
             porEmpresa.Sum(x => x.Ahorro),
-            new ImpactoDp(totalEnviados, fav, fav + desf == 0 ? null : Math.Round((decimal)fav / (fav + desf), 4)),
+            new ImpactoDp(totalEnviados, fav, fav + desf == 0 ? null : Math.Round((decimal)fav / (fav + desf), 4), respondidos?.PorConfirmar ?? 0),
             gestionados,
             avisos,
             new ImpactoCambios(cambios?.Solicitados ?? 0, cambios?.Aceptados ?? 0),
-            top.Select(x => new EmpresaConImpacto(x.Tenant, nombres.GetValueOrDefault(x.Tenant) ?? x.Tenant.ToString(), x.Ahorro, x.Favorables)).ToList());
+            top.Select(x => new EmpresaConImpacto(x.Tenant, nombres.GetValueOrDefault(x.Tenant) ?? x.Tenant.ToString(), x.Ahorro, x.Favorables)).ToList(),
+            ahorroPorConfirmar, respondidos?.PorConfirmar ?? 0);
     }
 }
