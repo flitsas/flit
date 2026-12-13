@@ -40,7 +40,8 @@ public sealed class BuzonDePrueba : IBuzonCorreo
         return Falla is not null ? Task.FromException<LecturaBuzon>(Falla) : Task.FromResult(new LecturaBuzon(Mensajes.ToList(), SiguienteCursor));
     }
 
-    public Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct) => Task.FromResult(Bytes[idAdjunto]);
+    public Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct) =>
+        Bytes.TryGetValue(idAdjunto, out var b) ? Task.FromResult(b) : Task.FromException<byte[]>(new HttpRequestException("no baja"));
 }
 
 /// <summary>Asociador de prueba: anota a quién le piden asociar y deja el correo SinAsociar (como haría s5 sin pistas).</summary>
@@ -48,6 +49,9 @@ public sealed class AsociacionesDePrueba
 {
     public List<Guid> Pedidas { get; } = [];
     public bool Fallar { get; set; }
+
+    /// <summary>Devuelve sin tocar el correo (como el marcador de F0): el trabajo debe contar el intento para no reintentar sin fin.</summary>
+    public bool SinEfecto { get; set; }
 }
 
 public sealed class AsociadorDePrueba(ComparendosDb db, AsociacionesDePrueba registro) : IAsociadorRespuesta
@@ -57,6 +61,8 @@ public sealed class AsociadorDePrueba(ComparendosDb db, AsociacionesDePrueba reg
         registro.Pedidas.Add(correoId);
         if (registro.Fallar)
             throw new InvalidOperationException("falla de prueba");
+        if (registro.SinEfecto)
+            return new ResultadoAsociacion(EstadoCorreoEntrante.SinAsociar, null, null, null, null, "sin efecto");
         await db.CorreosEntrantes.Where(c => c.Id == correoId)
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.Estado, EstadoCorreoEntrante.SinAsociar), ct);
         return new ResultadoAsociacion(EstadoCorreoEntrante.SinAsociar, null, null, null, null, "sin pistas");
@@ -91,6 +97,7 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         api.Buzon.Limpiar();
         api.Asociaciones.Pedidas.Clear();
         api.Asociaciones.Fallar = false;
+        api.Asociaciones.SinEfecto = false;
         await api.EnDbAsync(async db =>
         {
             var archivos = await db.CorreoEntranteAdjuntos.Select(a => a.ArchivoId).ToListAsync(Ct);
@@ -130,7 +137,7 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         correo.TenantId.Should().BeNull("la empresa la fija la asociación con el DP encontrado");
         correo.Clasificacion.Should().Be(ClasificacionCorreo.AcuseRadicacion);
         correo.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
-        correo.Intentos.Should().Be(1);
+        correo.Intentos.Should().Be(0, "la asociación terminó y fijó el estado: el trabajo no suma intentos");
         api.Asociaciones.Pedidas.Should().Equal(correo.Id);
         (await api.EnDbAsync(db => db.BuzonEstado.Select(e => e.UltimoError).SingleAsync(Ct))).Should().BeNull("la segunda lectura descarta el repetido sin chocar con el índice único");
     }
@@ -204,6 +211,26 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
     }
 
     [Fact]
+    public async Task Un_adjunto_que_no_se_puede_descargar_se_descarta_sin_frenar_la_lectura()
+    {
+        Saltar();
+        api.Buzon.Bytes["ok"] = Pdf("bien");
+        api.Buzon.Mensajes.Add(Organismo("<g@org>", "Respuesta", "Damos respuesta a su petición", [
+            new AdjuntoBuzon("roto", "roto.pdf", "application/pdf", 100),
+            new AdjuntoBuzon("ok", "bien.pdf", "application/pdf", 100),
+        ]));
+
+        await CorrerAsync();
+
+        var (adjuntos, estado) = await api.EnDbAsync(async db => (
+            await db.CorreoEntranteAdjuntos.Select(a => a.Nombre).ToListAsync(Ct),
+            await db.BuzonEstado.AsNoTracking().SingleAsync(Ct)));
+        adjuntos.Should().Equal("bien.pdf");
+        estado.Cursor.Should().Be("c1");
+        estado.UltimoError.Should().BeNull();
+    }
+
+    [Fact]
     public async Task El_cuerpo_se_guarda_recortado()
     {
         Saltar();
@@ -261,7 +288,8 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
 
         var estado = await api.EnDbAsync(db => db.BuzonEstado.AsNoTracking().SingleAsync(Ct));
         estado.Cursor.Should().Be("c1");
-        estado.UltimoError.Should().Be("La lectura del buzón falló (HttpRequestException).");
+        estado.UltimoError.Should().Be("No hubo conexión con el buzón; se reintentará desde el mismo punto.");
+        estado.UltimoError.Should().NotContainAny("Http", "Exception", "1000000001");
     }
 
     [Fact]
@@ -278,7 +306,21 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         var correo = await api.EnDbAsync(db => db.CorreosEntrantes.AsNoTracking().SingleAsync(Ct));
         correo.Estado.Should().Be(EstadoCorreoEntrante.Pendiente);
         correo.Intentos.Should().Be(LecturaBuzonDp.MaximoIntentos);
-        correo.UltimoError.Should().Be("La asociación falló (InvalidOperationException).");
+        correo.UltimoError.Should().Be("La asociación automática falló; se reintentará.");
+    }
+
+    [Fact]
+    public async Task Una_asociacion_que_no_cambia_el_correo_tambien_se_corta_a_los_tres_intentos()
+    {
+        Saltar();
+        api.Asociaciones.SinEfecto = true;
+        api.Buzon.Mensajes.Add(Organismo("<f@org>"));
+
+        for (var i = 0; i < 5; i++)
+            await CorrerAsync();
+
+        api.Asociaciones.Pedidas.Should().HaveCount(LecturaBuzonDp.MaximoIntentos);
+        (await api.EnDbAsync(db => db.CorreosEntrantes.Select(c => c.Intentos).SingleAsync(Ct))).Should().Be(LecturaBuzonDp.MaximoIntentos);
     }
 
     [Fact]
@@ -290,6 +332,7 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         var viejo = Guid.CreateVersion7();
         var reciente = Guid.CreateVersion7();
         var asociadoViejo = Guid.CreateVersion7();
+        var descartadoConEmpresa = Guid.CreateVersion7();
         var archivoViejo = Guid.CreateVersion7();
         await api.EnDbAsync(async db =>
         {
@@ -297,6 +340,7 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
             db.CorreosEntrantes.Add(new CorreoEntrante { Id = viejo, MessageId = "<viejo>", Estado = EstadoCorreoEntrante.SinAsociar, CreadoEn = api.Reloj.Ahora.AddDays(-91) });
             db.CorreosEntrantes.Add(new CorreoEntrante { Id = reciente, MessageId = "<reciente>", Estado = EstadoCorreoEntrante.SinAsociar, CreadoEn = api.Reloj.Ahora.AddDays(-89) });
             db.CorreosEntrantes.Add(new CorreoEntrante { Id = asociadoViejo, MessageId = "<asociado>", Estado = EstadoCorreoEntrante.Asociado, TenantId = Guid.NewGuid(), CreadoEn = api.Reloj.Ahora.AddDays(-200) });
+            db.CorreosEntrantes.Add(new CorreoEntrante { Id = descartadoConEmpresa, MessageId = "<descartado>", Estado = EstadoCorreoEntrante.Descartado, TenantId = Guid.NewGuid(), CreadoEn = api.Reloj.Ahora.AddDays(-100) });
             db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto { Id = Guid.CreateVersion7(), CorreoId = viejo, ArchivoId = archivoViejo, Nombre = "a.pdf", ContentType = "application/pdf", Sha256 = new string('a', 64) });
             await db.SaveChangesAsync(Ct);
         });

@@ -186,15 +186,45 @@ internal static partial class LectorEml
     }
 
     /// <summary>Palabras codificadas RFC 2047 (=?utf-8?Q?...?= y =?utf-8?B?...?=).</summary>
-    private static string Decodificar(string valor) =>
-        PalabraCodificada().Replace(valor, m =>
+    /// <summary>
+    /// Palabras codificadas RFC 2047 (=?utf-8?Q?...?= y =?utf-8?B?...?=). Las seguidas (solo separadas por espacios) se unen
+    /// sin ese espacio y se decodifican juntas, para no partir una letra de varios bytes entre dos palabras.
+    /// </summary>
+    internal static string Decodificar(string valor)
+    {
+        var salida = new StringBuilder();
+        var bytes = new List<byte>();
+        Encoding? codificacion = null;
+        var posicion = 0;
+        foreach (Match m in PalabraCodificada().Matches(valor))
         {
-            var codificacion = Codificacion(m.Groups[1].Value);
-            var bytes = m.Groups[2].Value.Equals("B", StringComparison.OrdinalIgnoreCase)
+            var entre = valor[posicion..m.Index];
+            var esta = Codificacion(m.Groups[1].Value);
+            if (codificacion is null || !string.IsNullOrWhiteSpace(entre) || !ReferenceEquals(esta, codificacion))
+            {
+                Volcar();
+                salida.Append(entre);
+            }
+
+            codificacion = esta;
+            bytes.AddRange(m.Groups[2].Value.Equals("B", StringComparison.OrdinalIgnoreCase)
                 ? Convert.FromBase64String(m.Groups[3].Value)
-                : QuotedPrintable(m.Groups[3].Value, enCabecera: true);
-            return codificacion.GetString(bytes);
-        }).Replace("?= =?", string.Empty, StringComparison.Ordinal);
+                : QuotedPrintable(m.Groups[3].Value, enCabecera: true));
+            posicion = m.Index + m.Length;
+        }
+
+        Volcar();
+        salida.Append(valor[posicion..]);
+        return salida.ToString();
+
+        void Volcar()
+        {
+            if (codificacion is not null && bytes.Count > 0)
+                salida.Append(codificacion.GetString([.. bytes]));
+            bytes.Clear();
+            codificacion = null;
+        }
+    }
 
     private static Encoding Codificacion(string charset) =>
         charset.Trim().ToLowerInvariant() switch

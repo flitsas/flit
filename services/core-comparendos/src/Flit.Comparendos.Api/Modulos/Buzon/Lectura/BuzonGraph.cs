@@ -14,7 +14,7 @@ namespace Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 /// seguirlo se comprueba que apunte al mismo servidor y al mismo buzón.
 /// Permiso que hay que conceder a la aplicación: Mail.Read (de aplicación), idealmente limitado a este buzón.
 /// </summary>
-public sealed class BuzonGraph(HttpClient http, TokenGraph token, OpcionesBuzon opciones, TimeProvider time) : IBuzonCorreo
+public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, OpcionesBuzon opciones, TimeProvider time) : IBuzonCorreo
 {
     public const string HttpClientName = "comparendos-buzon";
     internal const string Raiz = "https://graph.microsoft.com/v1.0/";
@@ -26,7 +26,21 @@ public sealed class BuzonGraph(HttpClient http, TokenGraph token, OpcionesBuzon 
 
     public async Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct)
     {
-        var url = CursorValido(cursor) ? cursor! : PrimeraLectura();
+        if (!CursorValido(cursor, opciones.Buzon))
+            return await LeerDesdeAsync(PrimeraLectura(), ct).ConfigureAwait(false);
+        try
+        {
+            return await LeerDesdeAsync(cursor!, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Gone)
+        {
+            // El cursor caducó: se vuelve a leer la ventana inicial; los ya guardados los descarta el Message-ID.
+            return await LeerDesdeAsync(PrimeraLectura(), ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<LecturaBuzon> LeerDesdeAsync(string url, CancellationToken ct)
+    {
         var mensajes = new List<MensajeBuzon>();
         var siguiente = url;
         for (var pagina = 0; pagina < Math.Max(1, opciones.PaginasPorLectura); pagina++)
@@ -43,13 +57,13 @@ public sealed class BuzonGraph(HttpClient http, TokenGraph token, OpcionesBuzon 
                 }
             }
 
-            if (raiz.TryGetProperty("@odata.nextLink", out var next) && next.GetString() is { Length: > 0 } n && CursorValido(n))
+            if (raiz.TryGetProperty("@odata.nextLink", out var next) && next.GetString() is { Length: > 0 } n && CursorValido(n, opciones.Buzon))
             {
                 siguiente = n;
                 continue;
             }
 
-            if (raiz.TryGetProperty("@odata.deltaLink", out var delta) && delta.GetString() is { Length: > 0 } d && CursorValido(d))
+            if (raiz.TryGetProperty("@odata.deltaLink", out var delta) && delta.GetString() is { Length: > 0 } d && CursorValido(d, opciones.Buzon))
                 return new LecturaBuzon(mensajes, d);
             throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido.");
         }
@@ -89,17 +103,26 @@ public sealed class BuzonGraph(HttpClient http, TokenGraph token, OpcionesBuzon 
     }
 
     /// <summary>
-    /// El cursor viene de la base: solo se sigue si es https al servidor de la API (puerto por defecto) y a mensajes de un
-    /// usuario. La API suele devolver el enlace con el id del usuario en vez de su correo, así que el buzón no se compara
-    /// aquí: lo limita el permiso de la aplicación.
+    /// El cursor viene de la base: solo se sigue si es https al servidor de la API (puerto por defecto, sin usuario) y a la
+    /// lista de mensajes (o su delta) de un buzón. Si el segmento del usuario es una dirección, debe ser el buzón
+    /// configurado; la API suele devolverlo con el id del usuario, que no se puede comparar aquí: ahí lo limita el permiso
+    /// de la aplicación, que en el directorio debe quedar restringido a este buzón (requisito de despliegue).
     /// </summary>
-    internal static bool CursorValido(string? cursor) =>
-        !string.IsNullOrWhiteSpace(cursor) &&
-        Uri.TryCreate(cursor, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort &&
-        string.IsNullOrEmpty(uri.UserInfo) &&
-        uri.Host.Equals("graph.microsoft.com", StringComparison.OrdinalIgnoreCase) &&
-        uri.AbsolutePath.StartsWith("/v1.0/users/", StringComparison.OrdinalIgnoreCase) &&
-        uri.AbsolutePath.Contains("/messages", StringComparison.OrdinalIgnoreCase);
+    internal static bool CursorValido(string? cursor, string buzon)
+    {
+        if (string.IsNullOrWhiteSpace(cursor) || !Uri.TryCreate(cursor, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo) ||
+            !uri.Host.Equals("graph.microsoft.com", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var ruta = RutaMensajes().Match(uri.AbsolutePath);
+        if (!ruta.Success)
+            return false;
+        var usuario = Uri.UnescapeDataString(ruta.Groups[1].Value);
+        return !usuario.Contains('@', StringComparison.Ordinal) || usuario.Equals(buzon, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^/v1\.0/users/([^/]+)/(?:mailFolders(?:/[^/]+|\('[^/']+'\))/)?messages(?:/delta)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex RutaMensajes();
 
     private async Task<MensajeBuzon> MensajeAsync(JsonElement m, CancellationToken ct)
     {

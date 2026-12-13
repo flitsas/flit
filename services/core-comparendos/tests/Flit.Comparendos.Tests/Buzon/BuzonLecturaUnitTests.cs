@@ -6,6 +6,8 @@ using Flit.Comparendos.Api.Modulos.Buzon;
 using Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Flit.Comparendos.Tests.Buzon;
@@ -88,10 +90,19 @@ public sealed class BuzonLecturaUnitTests
     [InlineData("asesor@flitsas.com", "Radicado de su petición", ClasificacionCorreo.Ruido)]
     [InlineData("cliente@empresa.test", "Trámite FT1-0000927 traspaso", ClasificacionCorreo.Ruido)]
     [InlineData("boletin@tienda.test", "Ofertas de la semana", ClasificacionCorreo.Ruido)]
+    [InlineData("postmaster@correo.test", "Undeliverable: Trámite FT1-0000927", ClasificacionCorreo.Ruido)]
+    [InlineData("organismo@transito.gov.co", "Leído: Trámite FT2-0000745", ClasificacionCorreo.Ruido)]
     [InlineData("pqr@movilidad.test", "Comparendo 123: su caso", ClasificacionCorreo.Otro)]
     [InlineData("contacto@municipio.gov.co", "Saludo", ClasificacionCorreo.Otro)]
     public void Clasifica_avisos_del_servidor_ruido_y_otros(string remitente, string asunto, ClasificacionCorreo esperado) =>
         Clasificador.Clasificar(Mensaje(remitente, asunto)).Should().Be(esperado);
+
+    [Fact]
+    public void El_ruido_de_V1_gana_al_aviso_del_servidor_aunque_el_tramite_venga_en_el_cuerpo()
+    {
+        var rebote = Mensaje("MAILER-DAEMON@correo.test", "Undeliverable: Notificación", "No se pudo entregar su mensaje sobre el trámite FT1-0000927.");
+        Clasificador.Clasificar(rebote).Should().Be(ClasificacionCorreo.Ruido);
+    }
 
     [Fact]
     public void Una_respuesta_de_fondo_gana_a_las_palabras_de_radicacion()
@@ -133,6 +144,9 @@ public sealed class BuzonLecturaUnitTests
         FiltroAdjuntos.MotivoContenido("<html>%PDF-</html>"u8.ToArray().Concat(new byte[2000]).ToArray()).Should().BeNull("la firma está dentro de los primeros 1024 bytes");
         FiltroAdjuntos.MotivoContenido(new byte[1100].Concat("%PDF-1.4"u8.ToArray()).ToArray()).Should().Be("firma-no-pdf");
         FiltroAdjuntos.MotivoContenido(Encoding.ASCII.GetBytes("%PDF-1.7\ntrailer << /Encrypt 5 0 R >>")).Should().Be("cifrado");
+        FiltroAdjuntos.MotivoContenido(Encoding.ASCII.GetBytes("%PDF-1.7\n<< /Type /EmbeddedFile >>")).Should().Be("contenido-activo");
+        FiltroAdjuntos.MotivoContenido(Encoding.ASCII.GetBytes("%PDF-1.7\n<< /S /JavaScript /JS (app.alert(1)) >>")).Should().Be("contenido-activo");
+        FiltroAdjuntos.MotivoContenido(Encoding.ASCII.GetBytes("%PDF-1.7\n<< /S /Launch /F (x.exe) >>")).Should().Be("contenido-activo");
         var grande = new byte[FiltroAdjuntos.MaximoBytes + 1];
         "%PDF-"u8.CopyTo(grande);
         FiltroAdjuntos.MotivoContenido(grande).Should().Be("muy-grande");
@@ -144,6 +158,7 @@ public sealed class BuzonLecturaUnitTests
         FiltroAdjuntos.NombreSeguro("../../etc/passwd.pdf").Should().Be("passwd.pdf");
         FiltroAdjuntos.NombreSeguro("a\u0000b?.pdf").Should().Be("a_b_.pdf");
         FiltroAdjuntos.NombreSeguro("").Should().Be("adjunto.pdf");
+        FiltroAdjuntos.NombreSeguro("factura\u202Efdp.exe").Should().Be("factura_fdp.exe", "U+202E invierte el texto en pantalla");
         FiltroAdjuntos.NombreSeguro(new string('x', 400) + ".pdf").Should().HaveLength(255).And.EndWith(".pdf");
     }
 
@@ -214,8 +229,25 @@ public sealed class BuzonLecturaUnitTests
         gets[0].Should().EndWith("$deltatoken=d1");
         gets[1].Should().StartWith(Base, "un cursor de otro servidor se ignora y se lee desde el principio");
         gets[2].Should().StartWith(Base);
-        BuzonGraph.CursorValido("http://graph.microsoft.com/v1.0/users/g/messages").Should().BeFalse();
-        BuzonGraph.CursorValido("https://user:clave@graph.microsoft.com/v1.0/users/g/messages").Should().BeFalse();
+        const string configurado = "tramitesvehiculos@flitsas.com";
+        BuzonGraph.CursorValido("http://graph.microsoft.com/v1.0/users/g/messages", configurado).Should().BeFalse();
+        BuzonGraph.CursorValido("https://user:clave@graph.microsoft.com/v1.0/users/g/messages", configurado).Should().BeFalse();
+        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/g/drive/items/messages", configurado).Should().BeFalse();
+        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/gerente%40flitsas.com/messages/delta?$deltatoken=x", configurado).Should().BeFalse("otro buzón");
+        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/mailFolders/inbox/messages/delta?$deltatoken=x", configurado).Should().BeTrue();
+        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/0000-guid/mailFolders('inbox')/messages/delta?$skiptoken=x", configurado).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_el_cursor_caduco_vuelve_a_leer_la_ventana_inicial()
+    {
+        var http = new HttpFalso();
+        http.Responder("$deltatoken=viejo", "{}", HttpStatusCode.Gone);
+        http.Responder("receivedDateTime+ge+", """{ "value": [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=nuevo" }""");
+
+        var lectura = await Graph(http).LeerNuevosAsync("https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=viejo", TestContext.Current.CancellationToken);
+
+        lectura.Cursor.Should().EndWith("$deltatoken=nuevo");
     }
 
     [Fact]
@@ -260,6 +292,95 @@ public sealed class BuzonLecturaUnitTests
         partes.Should().HaveCount(3);
         var firmado = Encoding.ASCII.GetBytes(partes[0] + "." + partes[1]);
         rsa.VerifyData(firmado, Base64UrlDecode(partes[2]), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1).Should().BeTrue();
+    }
+
+    // ---------- Registro según la configuración ----------
+
+    private static IBuzonCorreo Resolver(bool simulacion, params (string Clave, string Valor)[] config)
+    {
+        var configuracion = new ConfigurationBuilder()
+            .AddInMemoryCollection(config.Select(c => new KeyValuePair<string, string?>($"{RegistroBuzon.Seccion}:{c.Clave}", c.Valor)))
+            .Build();
+        var services = new ServiceCollection();
+        services.AddSingleton(TimeProvider.System);
+        services.AddBuzon(configuracion, simulacion);
+        using var proveedor = services.BuildServiceProvider();
+        using var scope = proveedor.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<IBuzonCorreo>();
+    }
+
+    [Fact]
+    public void Con_credenciales_usa_el_buzon_real_aunque_haya_simulacion()
+    {
+        Resolver(true, ("TenantId", "t"), ("ClientId", "c"), ("ClientSecret", "s")).Should().BeOfType<BuzonGraph>();
+        Resolver(false, ("TenantId", "t"), ("ClientId", "c"), ("CertificadoBase64", "AAAA")).Should().BeOfType<BuzonGraph>();
+    }
+
+    [Fact]
+    public void Sin_credenciales_simula_con_las_muestras_o_queda_no_conectado()
+    {
+        var simulado = Resolver(true, ("TenantId", "t"), ("ClientId", "c"));
+        simulado.Should().BeOfType<BuzonSimulado>().Which.Total.Should().Be(5);
+        Resolver(false).Should().BeOfType<BuzonNoConectado>();
+        Resolver(false, ("TenantId", ""), ("ClientId", "c"), ("ClientSecret", "s")).Should().BeOfType<BuzonNoConectado>();
+    }
+
+    // ---------- Lector .eml del simulado ----------
+
+    [Theory]
+    [InlineData("=?UTF-8?Q?Actualizaci=C3=B3n_de_la_PQRSDF?=", "Actualización de la PQRSDF")]
+    [InlineData("=?utf-8?Q?Radicaci?= =?utf-8?Q?=C3=B3n?= exitosa", "Radicación exitosa")]
+    [InlineData("=?utf-8?Q?Radicaci=C3?=\r\n =?utf-8?Q?=B3n?=", "Radicación")]
+    [InlineData("=?utf-8?B?UmFkaWNhY2nDs24=?=", "Radicación")]
+    [InlineData("=?iso-8859-1?Q?Petici=F3n?=", "Petición")]
+    [InlineData("Fwd: =?utf-8?Q?a?= y =?utf-8?Q?b?=", "Fwd: a y b")]
+    [InlineData("sin codificar", "sin codificar")]
+    public void Decodifica_cabeceras_RFC_2047(string cabecera, string esperado) =>
+        LectorEml.Decodificar(cabecera).Should().Be(esperado);
+
+    // ---------- Lector real: páginas y casos raros ----------
+
+    [Fact]
+    public async Task El_real_al_agotar_las_paginas_deja_el_siguiente_enlace_como_cursor_y_sigue_desde_ahi()
+    {
+        var http = new HttpFalso();
+        http.Responder("messages/delta?", """
+            { "value": [ { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ],
+              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$skiptoken=p2" }
+            """);
+        http.Responder("$skiptoken=p2", """
+            { "value": [ { "id": "BBB", "subject": "sin id de internet", "hasAttachments": false } ],
+              "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=d1" }
+            """);
+        var buzon = Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", PaginasPorLectura = 1 });
+        var ct = TestContext.Current.CancellationToken;
+
+        var primera = await buzon.LeerNuevosAsync(null, ct);
+        var segunda = await buzon.LeerNuevosAsync(primera.Cursor, ct);
+
+        primera.Mensajes.Select(m => m.MessageId).Should().Equal("<uno@org>");
+        primera.Cursor.Should().EndWith("$skiptoken=p2");
+        segunda.Mensajes.Should().ContainSingle().Which.MessageId.Should().Be("<graph-BBB>", "sin Message-ID se usa el id del buzón para no duplicar");
+        segunda.Cursor.Should().EndWith("$deltatoken=d1");
+    }
+
+    [Fact]
+    public async Task El_real_falla_si_una_pagina_no_trae_punto_de_avance_valido()
+    {
+        var http = new HttpFalso();
+        http.Responder("messages/delta", """{ "value": [], "@odata.deltaLink": "https://atacante.test/v1.0/users/g/messages/delta" }""");
+        var leer = () => Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+        await leer.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("sin-separador")]
+    [InlineData("|solo-adjunto")]
+    [InlineData("solo-mensaje|")]
+    public async Task El_real_rechaza_un_id_de_adjunto_mal_formado(string id)
+    {
+        var descargar = () => Graph(new HttpFalso()).DescargarAdjuntoAsync("<x>", id, TestContext.Current.CancellationToken);
+        await descargar.Should().ThrowAsync<ArgumentException>();
     }
 
     private static byte[] Base64UrlDecode(string s)

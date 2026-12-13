@@ -6,8 +6,8 @@ namespace Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 
 /// <summary>
 /// Épica #14915: clasifica por reglas (asunto, remitente y comienzo del cuerpo, sin tildes y en minúscula). Calibrado con
-/// las 5 muestras reales de Itagüí, Medellín y Girardota. Orden: aviso del servidor de correo → ruido (V1 o sin ninguna
-/// señal de DP) → respuesta de fondo → en estudio → acuse de radicación → otro.
+/// las 5 muestras reales de Itagüí, Medellín y Girardota. Orden: ruido de V1 (remitente o FT en asunto/cuerpo) → aviso
+/// del servidor de correo → ruido sin ninguna señal de DP → respuesta de fondo → en estudio → acuse de radicación → otro.
 /// El ruido no se guarda ni pasa por la IA, así que ante la duda (hay señal de DP) el correo queda como «otro».
 /// </summary>
 public sealed partial class ClasificadorReglas : IClasificadorCorreo
@@ -70,11 +70,13 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
         var cuerpo = Normalizar(mensaje.Cuerpo is { Length: > MaximoCuerpo } c ? c[..MaximoCuerpo] : mensaje.Cuerpo);
         var texto = asunto + "\n" + cuerpo;
 
+        // Primero el tráfico de V1 (también sus rebotes y acuses de lectura): no se guarda ni pasa a la IA.
+        var crudo = (mensaje.Asunto ?? string.Empty) + "\n" + (mensaje.Cuerpo is { Length: > MaximoCuerpo } b ? b[..MaximoCuerpo] : mensaje.Cuerpo);
+        if (EsRemitenteRuido(remitente) || _asuntosRuido.Any(r => r.IsMatch(crudo)))
+            return ClasificacionCorreo.Ruido;
         if (RemitentesServidor.Any(r => remitente.Contains(r, StringComparison.Ordinal)) ||
             AsuntosServidor.Any(a => asunto.StartsWith(a, StringComparison.Ordinal)))
             return ClasificacionCorreo.AcuseEntrega;
-        if (EsRemitenteRuido(remitente) || _asuntosRuido.Any(r => r.IsMatch(mensaje.Asunto ?? string.Empty)))
-            return ClasificacionCorreo.Ruido;
         if (!remitente.EndsWith(".gov.co", StringComparison.Ordinal) && !SenalesDp.Any(s => texto.Contains(s, StringComparison.Ordinal)))
             return ClasificacionCorreo.Ruido;
         if (Fondo.Any(s => texto.Contains(s, StringComparison.Ordinal)))

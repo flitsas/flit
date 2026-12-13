@@ -71,7 +71,7 @@ public sealed class OpcionesBuzon
     /// <summary>Dominios o direcciones cuyo tráfico es ajeno a los DP (V1 de trámites): no se guarda.</summary>
     public List<string> RemitentesRuido { get; set; } = ["flitsas.com"];
 
-    /// <summary>Expresiones (sobre el asunto) del tráfico de trámites de V1: no se guarda.</summary>
+    /// <summary>Expresiones (sobre el asunto y el comienzo del cuerpo) del tráfico de trámites de V1: no se guarda.</summary>
     public List<string> AsuntosRuido { get; set; } = [@"\bFT\d-\d{5,}\b"];
 
     public bool TieneCredenciales =>

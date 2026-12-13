@@ -4,9 +4,9 @@ using System.Text;
 namespace Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 
 /// <summary>
-/// Épica #14915 (JULES, bloquea el PR): del buzón solo entra PDF verificado por contenido, de hasta 20 MB, sin cifrar. Se
-/// descartan comprimidos, correos anidados y cualquier otro tipo. Primero se filtra por lo que dice el buzón (sin
-/// descargar) y luego por los bytes descargados.
+/// Épica #14915 (JULES, bloquea el PR): del buzón solo entra PDF verificado por contenido, de hasta 20 MB, sin cifrar y sin
+/// archivos incrustados ni código. Se descartan comprimidos, correos anidados y cualquier otro tipo. Primero se filtra por
+/// lo que dice el buzón (sin descargar) y luego por los bytes descargados.
 /// </summary>
 public static class FiltroAdjuntos
 {
@@ -14,6 +14,9 @@ public static class FiltroAdjuntos
 
     private static readonly byte[] Cabecera = "%PDF-"u8.ToArray();
     private static readonly byte[] Cifrado = "/Encrypt"u8.ToArray();
+
+    /// <summary>Archivos incrustados, JavaScript o acciones de lanzar: un PDF así puede esconder otro archivo o código.</summary>
+    private static readonly byte[][] Activo = ["/EmbeddedFile"u8.ToArray(), "/JavaScript"u8.ToArray(), "/JS"u8.ToArray(), "/Launch"u8.ToArray()];
 
     private static readonly string[] ExtensionesProhibidas =
         [".zip", ".rar", ".7z", ".gz", ".tgz", ".tar", ".bz2", ".xz", ".eml", ".msg", ".exe", ".js", ".html", ".htm"];
@@ -48,17 +51,24 @@ public static class FiltroAdjuntos
             return "firma-no-pdf";
         if (contenido.IndexOf(Cifrado) >= 0)
             return "cifrado";
+        foreach (var marca in Activo)
+        {
+            if (contenido.IndexOf(marca) >= 0)
+                return "contenido-activo";
+        }
+
         return null;
     }
 
     public static string Sha256(ReadOnlySpan<byte> contenido) => Convert.ToHexStringLower(SHA256.HashData(contenido));
 
-    /// <summary>Nombre seguro para guardar: sin rutas, sin caracteres de control y de hasta 255.</summary>
+    /// <summary>Nombre seguro para guardar: sin rutas, sin caracteres de control ni de formato (p. ej. U+202E, que invierte
+    /// el texto en pantalla) y de hasta 255.</summary>
     public static string NombreSeguro(string? nombre)
     {
         var limpio = new StringBuilder();
         foreach (var c in Path.GetFileName(nombre ?? string.Empty))
-            limpio.Append(char.IsControl(c) || c is '/' or '\\' or ':' or '"' or '<' or '>' or '|' or '?' or '*' ? '_' : c);
+            limpio.Append(char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format || c is '/' or '\\' or ':' or '"' or '<' or '>' or '|' or '?' or '*' ? '_' : c);
         var resultado = limpio.ToString().Trim();
         if (resultado.Length == 0)
             resultado = "adjunto.pdf";

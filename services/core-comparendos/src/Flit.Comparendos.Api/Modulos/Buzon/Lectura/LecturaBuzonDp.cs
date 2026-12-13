@@ -83,12 +83,13 @@ public sealed partial class LecturaBuzonDp(
                 return (resultado.Guardados, resultado.Ruido, resultado.Repetidos, resultado.AdjuntosDescartados);
             }).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // Solo el tipo de error: los mensajes de la API o de la base pueden traer datos del correo.
+            // En el log solo el tipo (los mensajes de la API o de la base pueden traer datos del correo); en la base, un texto
+            // neutro que puede ver el superadmin, sin nombres de tecnología.
             LogFallo(logger, ex.GetType().Name);
             db.ChangeTracker.Clear();
-            var error = $"La lectura del buzón falló ({ex.GetType().Name}).";
+            var error = MotivoFalla(ex);
             await db.BuzonEstado.Where(e => e.Id == 1)
                 .ExecuteUpdateAsync(u => u.SetProperty(e => e.UltimoError, error), ct).ConfigureAwait(false);
             return null;
@@ -155,7 +156,19 @@ public sealed partial class LecturaBuzonDp(
                 continue;
             }
 
-            var bytes = await buzon.DescargarAdjuntoAsync(mensaje.MessageId, adjunto.IdEnBuzon, ct).ConfigureAwait(false);
+            byte[] bytes;
+            try
+            {
+                bytes = await buzon.DescargarAdjuntoAsync(mensaje.MessageId, adjunto.IdEnBuzon, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // Un adjunto que no baja (muy grande, borrado, error del buzón) se descarta: no puede frenar la lectura entera.
+                LogAdjuntoDescartado(logger, ex.GetType().Name);
+                descartados++;
+                continue;
+            }
+
             if (FiltroAdjuntos.MotivoContenido(bytes) is not null)
             {
                 descartados++;
@@ -190,47 +203,75 @@ public sealed partial class LecturaBuzonDp(
     {
         var pendientes = await db.CorreosEntrantes.AsNoTracking()
             .Where(c => c.Estado == EstadoCorreoEntrante.Pendiente && c.Intentos < MaximoIntentos)
-            .OrderBy(c => c.RecibidoEn).Select(c => c.Id).Take(100).ToListAsync(ct).ConfigureAwait(false);
-        foreach (var id in pendientes)
+            .OrderBy(c => c.RecibidoEn).Select(c => new { c.Id, c.Intentos }).Take(100).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var p in pendientes)
         {
             db.ChangeTracker.Clear();
             string? error = null;
             try
             {
-                await asociador.AsociarAsync(id, ct).ConfigureAwait(false);
+                await asociador.AsociarAsync(p.Id, ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
-                error = $"La asociación falló ({ex.GetType().Name}).";
-                LogAsociacionFallida(logger, id, ex.GetType().Name);
+                error = "La asociación automática falló; se reintentará.";
+                LogAsociacionFallida(logger, p.Id, ex.GetType().Name);
             }
 
+            // La asociación (s5) lleva sus propios intentos ante fallas técnicas. Aquí solo se suma uno si lanzó una excepción
+            // o si dejó el correo pendiente sin contarlo (p. ej. el marcador de F0): así nunca se reintenta sin fin.
             db.ChangeTracker.Clear();
-            await db.CorreosEntrantes.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
-                .SetProperty(c => c.Intentos, c => c.Intentos + 1)
-                .SetProperty(c => c.UltimoError, c => error ?? c.UltimoError), ct).ConfigureAwait(false);
+            await db.CorreosEntrantes
+                .Where(c => c.Id == p.Id && (error != null || (c.Estado == EstadoCorreoEntrante.Pendiente && c.Intentos == p.Intentos)))
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(c => c.Intentos, c => c.Intentos + 1)
+                    .SetProperty(c => c.UltimoError, c => error ?? c.UltimoError), ct).ConfigureAwait(false);
         }
     }
 
     /// <summary>
-    /// Borra los correos que no quedaron asociados con más de 90 días (desde que se guardaron) y los archivos sin empresa de
-    /// sus adjuntos. Los asociados no se tocan. Los bytes en el almacén no tienen borrado desde este servicio.
+    /// Borra los correos que no quedaron asociados (sin asociar, descartados o pendientes) con más de 90 días desde que se
+    /// guardaron, y las filas de archivo SIN empresa de sus adjuntos (las que ya tienen empresa pudieron usarse como respuesta
+    /// de un DP). Lo asociado no se toca: la condición se repite en el borrado por si se asoció mientras tanto. Los bytes en el
+    /// almacén no tienen borrado desde este servicio.
     /// </summary>
     internal async Task<int> PurgarAsync(CancellationToken ct)
     {
         var limite = reloj.Ahora - Retencion;
-        var correos = await db.CorreosEntrantes.AsNoTracking()
-            .Where(c => c.Estado != EstadoCorreoEntrante.Asociado && c.TenantId == null && c.CreadoEn < limite)
-            .Select(c => c.Id).Take(500).ToListAsync(ct).ConfigureAwait(false);
-        if (correos.Count == 0)
-            return 0;
-        var archivosIds = await db.CorreoEntranteAdjuntos.AsNoTracking().Where(a => correos.Contains(a.CorreoId)).Select(a => a.ArchivoId)
-            .ToListAsync(ct).ConfigureAwait(false);
-        await db.CorreosEntrantes.Where(c => correos.Contains(c.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        if (archivosIds.Count > 0)
-            await db.Archivos.Where(a => archivosIds.Contains(a.Id) && a.TenantId == null).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        return correos.Count;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var correos = await db.CorreosEntrantes.AsNoTracking()
+                .Where(c => c.Estado != EstadoCorreoEntrante.Asociado && c.CreadoEn < limite)
+                .Select(c => c.Id).Take(500).ToListAsync(ct).ConfigureAwait(false);
+            if (correos.Count == 0)
+                return 0;
+            var archivosIds = await db.CorreoEntranteAdjuntos.AsNoTracking().Where(a => correos.Contains(a.CorreoId)).Select(a => a.ArchivoId)
+                .ToListAsync(ct).ConfigureAwait(false);
+            var borrados = await db.CorreosEntrantes
+                .Where(c => correos.Contains(c.Id) && c.Estado != EstadoCorreoEntrante.Asociado && c.CreadoEn < limite)
+                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            if (archivosIds.Count > 0)
+            {
+                // Solo archivos que ya no usa ningún correo (el de un correo que se asoció en el intermedio sigue referenciado).
+                await db.Archivos
+                    .Where(a => archivosIds.Contains(a.Id) && a.TenantId == null && !db.CorreoEntranteAdjuntos.Any(x => x.ArchivoId == a.Id))
+                    .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            }
+
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return borrados;
+        }).ConfigureAwait(false);
     }
+
+    /// <summary>Texto para <c>buzon_estado.ultimo_error</c>: lo puede ver el superadmin, así que sin nombres de tecnología.</summary>
+    internal static string MotivoFalla(Exception ex) => ex switch
+    {
+        HttpRequestException or TimeoutException or TaskCanceledException => "No hubo conexión con el buzón; se reintentará desde el mismo punto.",
+        DbUpdateException or System.Data.Common.DbException => "No se pudo guardar lo leído; se reintentará desde el mismo punto.",
+        System.Text.Json.JsonException or InvalidOperationException => "El buzón respondió algo que no se pudo leer; se reintentará desde el mismo punto.",
+        _ => "La lectura del buzón falló; se reintentará desde el mismo punto.",
+    };
 
     private static string Recortar(string texto, int maximo) => texto.Length > maximo ? texto[..maximo] : texto;
 
@@ -248,6 +289,9 @@ public sealed partial class LecturaBuzonDp(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: falló la lectura ({Tipo}); se reintenta desde el mismo punto.")]
     private static partial void LogFallo(ILogger logger, string tipo);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: se descartó un adjunto que no se pudo descargar ({Tipo}).")]
+    private static partial void LogAdjuntoDescartado(ILogger logger, string tipo);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: falló la asociación del correo {CorreoId} ({Tipo}).")]
     private static partial void LogAsociacionFallida(ILogger logger, Guid correoId, string tipo);
