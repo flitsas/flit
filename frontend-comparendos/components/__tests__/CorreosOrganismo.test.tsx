@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { AccionesDp } from "@/components/detalle/AccionesDp";
 import { ToastProvider } from "@/components/Toast";
 import type { ContextoDetalle } from "@/components/detalle/extensiones";
+import { BOTON_PRIMARIO_CLS } from "@/components/ui/estilos";
 import type { CorreosOrganismo } from "@/lib/buzon";
 
 // Épica #14915 (HU #15043): la respuesta del organismo por correo en el panel del DP. Nada sale a la red.
@@ -84,6 +85,18 @@ describe("Respuesta del organismo por correo", () => {
       }),
     );
     expect(c.recargar).toHaveBeenCalled();
+  });
+
+  it("con un correo confirmable, «Registrar respuesta del organismo» deja de ser la acción principal; sin correo, lo es", async () => {
+    montar(ctx());
+    await screen.findByRole("button", { name: /Confirmar y registrar respuesta/ });
+    await waitFor(() => expect(screen.getByRole("button", { name: /Registrar respuesta del organismo/ }).className).not.toBe(BOTON_PRIMARIO_CLS));
+    expect(screen.getByRole("button", { name: /Confirmar y registrar respuesta/ }).className).toBe(BOTON_PRIMARIO_CLS);
+    cleanup();
+    correos = { ultimaLecturaBuzon: null, buzonConectado: true, correos: [] };
+    montar(ctx());
+    await screen.findByText(/Todavía no ha llegado ningún correo/);
+    expect(screen.getByRole("button", { name: /Registrar respuesta del organismo/ }).className).toBe(BOTON_PRIMARIO_CLS);
   });
 
   it("«No es de este comparendo» pide confirmación y desasocia", async () => {
