@@ -74,7 +74,6 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
         join c in Comparendos(a) on d.ComparendoId equals c.Id
         select d;
 
-    /// <summary>Deuda activa: activo, sin pagar y sin un DP favorable (lo que el organismo ya revocó no es deuda).</summary>
     /// <summary>
     /// Frente 2 (contrato §2.5): lo «favorable por confirmar» SÍ es deuda aunque el comparendo esté inactivo (dejó de aparecer,
     /// pero nadie confirmó que se revocó). Sin pagar y sin DP favorable confirmado.
