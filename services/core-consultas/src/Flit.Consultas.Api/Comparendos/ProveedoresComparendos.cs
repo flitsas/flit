@@ -173,12 +173,13 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
 
             var payload = JsonSerializer.Deserialize<VerifikSimitResponse>(cuerpo, Json);
             // La API viva entrega el envoltorio plano { data }; la documentación, value.value.data. Se aceptan ambos.
-            var multas = (payload?.Data ?? payload?.Value?.Value?.Data)?.Multas;
+            var datos = payload?.Data ?? payload?.Value?.Value?.Data;
+            var multas = datos?.Multas;
             if (multas is null)
                 return Fuente.Error(Clave, TipoErrorFuente.RespuestaInvalida, "La respuesta de Verifik no trae la lista de multas.", codigo, reloj.ElapsedMilliseconds, cuerpo);
 
             var parcial = new ResultadoParcialFuente { Resultado = multas.Count == 0 ? ResultadoFuente.ExitosaVacia : ResultadoFuente.ExitosaConDatos };
-            parcial.Comparendos.AddRange(multas.Where(m => !string.IsNullOrWhiteSpace(m.NumeroComparendo)).Select(Mapear));
+            parcial.Comparendos.AddRange(multas.Where(m => !string.IsNullOrWhiteSpace(m.NumeroComparendo)).Select(m => Mapear(m, datos?.Cursos)));
             if (parcial.Comparendos.Count == 0 && multas.Count > 0)
                 return Fuente.Error(Clave, TipoErrorFuente.RespuestaInvalida, "Verifik devolvió multas sin número de comparendo.", codigo, reloj.ElapsedMilliseconds, cuerpo);
             return new ConsultarComparendosResponse
@@ -205,13 +206,15 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
         }
     }
 
+    private static string? Texto(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
     private ConsultarComparendosResponse Vacia(int codigo, long ms, string cuerpo) => new()
     {
         Proveedor = Clave, HttpStatus = codigo, DuracionMs = (int)ms, RespuestaCruda = cuerpo, ContentType = "application/json",
         Parciales = { new ResultadoParcialFuente { Resultado = ResultadoFuente.ExitosaVacia } },
     };
 
-    private static ComparendoDeFuente Mapear(VerifikSimitMulta m)
+    internal static ComparendoDeFuente Mapear(VerifikSimitMulta m, IReadOnlyList<VerifikSimitCurso>? cursos = null)
     {
         var c = new ComparendoDeFuente { Numero = m.NumeroComparendo!.Trim() };
         if (m.Placa is { Length: > 0 } placa) c.Placa = placa.Trim();
@@ -235,6 +238,23 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
         if (!string.IsNullOrWhiteSpace(m.IdResolucion)) c.IdResolucion = m.IdResolucion.Trim();
         if (!string.IsNullOrWhiteSpace(m.IdTipoResolucion)) c.TipoResolucion = m.IdTipoResolucion.Trim();
         if (Fuente.Fecha(m.FechaResolucion) is { } fr) c.FechaResolucion = fr;
+
+        // Frente 2 (HU #15033): lo que Verifik ya manda y se perdía. La cartera va aparte de estado_fuente: con
+        // estadoComparendo presente, el «??» de arriba descartaba un «Cobro coactivo» de la cartera.
+        if (Fuente.Fecha(m.FechaNotificacion) is { } fn) c.FechaNotificacion = fn;
+        if (Texto(m.EstadoCartera) is { } cartera) c.EstadoCartera = cartera;
+        if (Texto(m.IdEstadoCartera) is { } codigoCartera) c.EstadoCarteraCodigo = codigoCartera;
+        if (Texto(m.NroCoactivo) is { } coactivo) c.NumeroCoactivo = coactivo;
+        if (Fuente.Fecha(m.FechaCoactivo) is { } fc) c.FechaCoactivo = fc;
+        if (Texto(m.EstadoPago) is { } estadoPago) c.EstadoPago = estadoPago;
+        if (Texto(m.ReferenciaPago) is { } referencia) c.ReferenciaPago = referencia;
+        if (Fuente.SiNo(m.Impreso) is { } impreso) c.LiquidacionImpresa = impreso;
+        if (Fuente.PesosDeTexto(m.ValorIntereses) is { } intereses) c.ValorIntereses = intereses;
+        // El curso: lo que diga la multa y, si no lo dice, un curso de la respuesta con su número (numeroMulta).
+        if (Fuente.SiNo(m.PoseeCurso) is { } curso)
+            c.PoseeCurso = curso;
+        else if (cursos?.Any(x => !string.IsNullOrWhiteSpace(x.NumeroMulta) && string.Equals(x.NumeroMulta.Trim(), c.Numero, StringComparison.OrdinalIgnoreCase)) == true)
+            c.PoseeCurso = true;
         return c;
     }
 }

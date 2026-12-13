@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Flit.Tramites.Application.UseCases.Consultations;
@@ -109,6 +112,87 @@ public sealed class VerifikSimitMulta
     // estadoComparendo=null pero estadoCartera="Pendiente de pago": es el indicador real de deuda.
     [JsonPropertyName("estadoCartera")]
     public string? EstadoCartera { get; set; }
+
+    // Frente 2 (HU #15033): datos que la fuente ya manda y se perdían. Solo los lee core-consultas (producto
+    // Comparendos); el chequeo de multas de Trámites los ignora. Todos texto tolerante: Verifik alterna texto, número
+    // y booleano, y un tipo inesperado nunca debe tumbar la consulta (null en lugar de JsonException).
+    [JsonPropertyName("nroCoactivo")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? NroCoactivo { get; set; }
+
+    [JsonPropertyName("fechaCoactivo")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? FechaCoactivo { get; set; }
+
+    [JsonPropertyName("idEstadoCartera")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? IdEstadoCartera { get; set; }
+
+    [JsonPropertyName("estadoPago")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? EstadoPago { get; set; }
+
+    [JsonPropertyName("referenciaPago")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? ReferenciaPago { get; set; }
+
+    /// <summary>Liquidación impresa: booleano en la respuesta viva («impreso»: false); se acepta también S/N.</summary>
+    [JsonPropertyName("impreso")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? Impreso { get; set; }
+
+    [JsonPropertyName("poseeCurso")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? PoseeCurso { get; set; }
+
+    [JsonPropertyName("fechaNotificacion")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? FechaNotificacion { get; set; }
+
+    /// <summary>Intereses en pesos («577387.1454518614» en la respuesta viva): texto para no depender del NumberHandling de quien deserializa.</summary>
+    [JsonPropertyName("valorIntereses")]
+    [JsonConverter(typeof(VerifikTextoTolerante))]
+    public string? ValorIntereses { get; set; }
+}
+
+/// <summary>
+/// Texto tolerante para campos de Verifik que cambian de tipo: texto tal cual, número y booleano como su texto
+/// («123», «true»/«false»), null o cualquier objeto/arreglo como null (se salta sin error).
+/// </summary>
+public sealed class VerifikTextoTolerante : JsonConverter<string?>
+{
+    public override bool HandleNull => true;
+
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.String:
+                return reader.GetString();
+            case JsonTokenType.Number:
+                return reader.HasValueSequence
+                    ? Encoding.UTF8.GetString(reader.ValueSequence.ToArray())
+                    : Encoding.UTF8.GetString(reader.ValueSpan);
+            case JsonTokenType.True:
+                return "true";
+            case JsonTokenType.False:
+                return "false";
+            case JsonTokenType.Null:
+                return null;
+            default:
+                reader.Skip();
+                return null;
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        if (value is null)
+            writer.WriteNullValue();
+        else
+            writer.WriteStringValue(value);
+    }
 }
 
 public sealed class VerifikSimitInfractor

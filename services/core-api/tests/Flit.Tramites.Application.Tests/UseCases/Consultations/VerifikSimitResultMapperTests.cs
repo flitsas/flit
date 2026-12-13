@@ -88,6 +88,28 @@ public sealed class VerifikSimitResultMapperTests
         (multa.NumeroResolucion, multa.IdResolucion, multa.IdTipoResolucion).Should().Be(("9485", "72318935", "1"));
     }
 
+    // Frente 2 (HU #15033): coactivo, cartera, pago y curso son solo para Comparendos. Con cualquier tipo (texto, número,
+    // booleano, objeto) se leen sin romper la respuesta, y el chequeo de multas de Trámites no cambia.
+    [Fact]
+    public void DatosDeCarteraYPago_ConCualquierTipo_SeLeenSinRomper_YNoCambianElChequeo()
+    {
+        const string Json = """
+            {"data":{"multas":[{"numeroComparendo":"1","estadoComparendo":"Pendiente","valorPagar":10,"nroCoactivo":70,"fechaCoactivo":"15/03/2017 00:00:00",
+              "idEstadoCartera":12,"estadoPago":{"raro":true},"referenciaPago":987,"impreso":false,"poseeCurso":true,"fechaNotificacion":null,
+              "valorIntereses":"577387.1454518614"}]}}
+            """;
+
+        var payload = System.Text.Json.JsonSerializer.Deserialize<VerifikSimitResponse>(Json, Web)!;
+        var multa = payload.Data!.Multas!.Single();
+
+        (multa.NroCoactivo, multa.IdEstadoCartera, multa.EstadoPago, multa.ReferenciaPago, multa.Impreso, multa.PoseeCurso, multa.ValorIntereses)
+            .Should().Be(("70", "12", null, "987", "false", "true", "577387.1454518614"));
+        var sin = MultaPendiente();
+        var a = VerifikSimitResultMapper.Map(Response(multas: [sin]));
+        var b = VerifikSimitResultMapper.Map(payload);
+        (b.Overall, Check(b, "multas").Status).Should().Be((a.Overall, Check(a, "multas").Status));
+    }
+
     [Fact]
     public void SinMultas_ProduceOkGreen()
     {

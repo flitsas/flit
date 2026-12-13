@@ -122,5 +122,14 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
         IdResolucion = c.HasIdResolucion ? c.IdResolucion : null,
         TipoResolucion = c.HasTipoResolucion ? c.TipoResolucion : null,
         FechaResolucion = Fecha(c.HasFechaResolucion, c.FechaResolucion),
+        NumeroCoactivo = c.HasNumeroCoactivo ? c.NumeroCoactivo : null,
+        FechaCoactivo = Fecha(c.HasFechaCoactivo, c.FechaCoactivo),
+        EstadoCartera = c.HasEstadoCartera ? c.EstadoCartera : null,
+        EstadoCarteraCodigo = c.HasEstadoCarteraCodigo ? c.EstadoCarteraCodigo : null,
+        EstadoPago = c.HasEstadoPago ? c.EstadoPago : null,
+        ReferenciaPago = c.HasReferenciaPago ? c.ReferenciaPago : null,
+        LiquidacionImpresa = c.HasLiquidacionImpresa ? c.LiquidacionImpresa : null,
+        ValorIntereses = Pesos(c.HasValorIntereses, c.ValorIntereses),
+        PoseeCurso = c.HasPoseeCurso ? c.PoseeCurso : null,
     };
 }
