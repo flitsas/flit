@@ -48,7 +48,7 @@ public static class PagosEndpoints
             actor, new { tipo = tipo.ToString(), valor, fecha }, "pago", pago.Id);
         // Frente 2 (HU #15030): lo pagado no es ahorro; un favorable automático vuelve a esperar la respuesta del organismo.
         if (dp is not null)
-            DerechosPeticion.ReglasDpAutomatico.Revertir(c, dp, TipoEventoTimeline.DpRevertidoPago, actor, timeline);
+            DerechosPeticion.RespuestaAutomaticaDp.Revertir(c, dp, TipoEventoTimeline.DpRevertidoPago, actor, timeline);
         return pago;
     }
 

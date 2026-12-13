@@ -9,7 +9,7 @@ namespace Flit.Comparendos.Api.Modulos.DerechosPeticion;
 /// DP «favorable por confirmar»; la confirmación lo vuelve favorable; reaparecer o registrar un pago lo devuelve a
 /// «esperando respuesta», esté por confirmar o confirmado. Lo que registró una persona nunca se toca aquí.
 /// </summary>
-public static class ReglasDpAutomatico
+public static class RespuestaAutomaticaDp
 {
     /// <summary>La respuesta vigente la dedujo el sistema (por confirmar o confirmada), no la registró una persona.</summary>
     public static bool EsAutomatica(DerechoPeticion dp)

@@ -403,7 +403,7 @@ public sealed class ServicioDp(
     public static bool PuedeRegistrarRespuesta(DerechoPeticion dp)
     {
         ArgumentNullException.ThrowIfNull(dp);
-        return dp.Estado == EstadoDp.Enviado || ReglasDpAutomatico.EsAutomatica(dp);
+        return dp.Estado == EstadoDp.Enviado || RespuestaAutomaticaDp.EsAutomatica(dp);
     }
 
     private void ValidarRespuesta(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido)
@@ -412,7 +412,7 @@ public sealed class ServicioDp(
         ArgumentNullException.ThrowIfNull(dp);
         if (sentido is not (SentidoRespuestaOt.Favorable or SentidoRespuestaOt.Desfavorable))
             throw new ReglaException("SENTIDO_INVALIDO", "El sentido es Favorable o Desfavorable.");
-        if (!ReglasDpAutomatico.EsAutomatica(dp) && (dp.RespuestaSentido is not null || dp.Estado == EstadoDp.Respondido))
+        if (!RespuestaAutomaticaDp.EsAutomatica(dp) && (dp.RespuestaSentido is not null || dp.Estado == EstadoDp.Respondido))
             throw ReglaException.Conflicto("RESPUESTA_REGISTRADA", "La respuesta del organismo ya está registrada y no se puede modificar.");
         if (!PuedeRegistrarRespuesta(dp))
             throw ReglaException.Conflicto("DP_NO_ENVIADO", "El derecho de petición todavía no fue enviado al organismo.");
@@ -424,7 +424,7 @@ public sealed class ServicioDp(
 
     private void AplicarRespuesta(Comparendo c, DerechoPeticion dp, string radicadoOt, DateOnly fecha, SentidoRespuestaOt sentido, Guid archivoId, Actor actor)
     {
-        var reemplaza = ReglasDpAutomatico.EsAutomatica(dp);
+        var reemplaza = RespuestaAutomaticaDp.EsAutomatica(dp);
         dp.RespuestaArchivoId = archivoId;
         (dp.Estado, dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaRadicadoOt, dp.RespuestaFecha) = (EstadoDp.Respondido, sentido, OrigenRespuestaOt.Operador, radicadoOt.Trim(), fecha);
         (dp.RespuestaRegistradaPor, dp.RespuestaRegistradaEn) = (actor.UsuarioId, reloj.Ahora);

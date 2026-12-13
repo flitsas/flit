@@ -186,7 +186,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
 
         // Frente 2 (HU #15030): si vuelve a aparecer, la respuesta automática (por confirmar o confirmada) era falsa.
         if (reaparece && await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false) is { } dp)
-            DerechosPeticion.ReglasDpAutomatico.Revertir(c, dp, TipoEventoTimeline.DpRevertidoReaparicion, Actor.Sistema, timeline);
+            DerechosPeticion.RespuestaAutomaticaDp.Revertir(c, dp, TipoEventoTimeline.DpRevertidoReaparicion, Actor.Sistema, timeline);
 
         if (!c.Activo && reaparece)
         {
@@ -304,9 +304,9 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 // Frente 2 (HU #15030): queda «favorable por confirmar», salvo que esté pagado o trasladado (entonces sigue Enviado).
                 var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false);
                 if (dp is { Estado: EstadoDp.Enviado }
-                    && !DerechosPeticion.ReglasDpAutomatico.ImpideFavorable(c, await db.Pagos.AnyAsync(p => p.ComparendoId == c.Id, ct).ConfigureAwait(false)))
+                    && !DerechosPeticion.RespuestaAutomaticaDp.ImpideFavorable(c, await db.Pagos.AnyAsync(p => p.ComparendoId == c.Id, ct).ConfigureAwait(false)))
                 {
-                    DerechosPeticion.ReglasDpAutomatico.MarcarPorConfirmar(c, dp, hoy, ahora, timeline);
+                    DerechosPeticion.RespuestaAutomaticaDp.MarcarPorConfirmar(c, dp, hoy, ahora, timeline);
                     contadores.DpFavorableAutomatico++;
                 }
             }
