@@ -11,7 +11,7 @@ import { Datos } from "@/components/ui/Acordeon";
 import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiFetch } from "@/lib/api";
-import { armarRespuestaDp, erroresRespuestaDp, ordenarTipologias, type FormRespuestaDp, type TipologiaComparendo, type VistaPreviaDp } from "@/lib/dp";
+import { armarRespuestaDp, erroresRespuestaDp, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, SENTIDO_POR_CONFIRMAR, type FormRespuestaDp, type TipologiaComparendo, type VistaPreviaDp } from "@/lib/dp";
 import { estadoLegal } from "@/lib/etiquetas";
 import { diaColombia } from "@/lib/format/date";
 import { P } from "@/lib/nav";
@@ -194,7 +194,11 @@ function ResponderDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => 
       zClassName={Z}
       size="lg"
       title="Respuesta del organismo"
-      description={`Derecho de petición ${dp.radicado}. Una vez registrada no se puede modificar.`}
+      description={
+        dp.respuesta?.origen === ORIGEN_AUTOMATICO
+          ? `Derecho de petición ${dp.radicado}. Reemplaza a la respuesta automática; una vez registrada no se puede modificar.`
+          : `Derecho de petición ${dp.radicado}. Una vez registrada no se puede modificar.`
+      }
       footer={
         <div className="flex justify-end gap-2">
           <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
@@ -246,6 +250,64 @@ function ResponderDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => 
 }
 
 /**
+ * Frente 2: la gestora confirma a mano un «favorable por confirmar» (POST /dp/confirmar). Pide el motivo porque queda
+ * en la línea de tiempo y en el detalle; después cuenta como ahorro.
+ */
+function ConfirmarDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => void }) {
+  const toast = useToast();
+  const [motivo, setMotivo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const valido = motivo.trim().length > 0 && motivo.trim().length <= 200;
+
+  const confirmar = async () => {
+    setOcupado(true);
+    setError(null);
+    try {
+      await apiFetch(`/comparendos/${ctx.detalle.id}/dp/confirmar`, { method: "POST", body: { motivo: motivo.trim() } });
+      toast.show("Favorable confirmado: ya cuenta como ahorro.", "success");
+      ctx.recargar();
+      onCerrar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo confirmar.");
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <Modal icono="log-mensajes"
+      open
+      onClose={onCerrar}
+      busy={ocupado}
+      zClassName={Z}
+      title="¿Confirmar el favorable?"
+      description="El comparendo dejó de aparecer en la fuente. Confírmalo solo si sabes que no se pagó ni se trasladó: desde ese momento cuenta como ahorro."
+      footer={
+        <div className="flex justify-end gap-2">
+          <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
+            Cancelar
+          </button>
+          <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado || !valido} onClick={confirmar}>
+            {ocupado ? "Confirmando…" : "Confirmar favorable"}
+          </button>
+        </div>
+      }
+    >
+      <label className={ETIQUETA_CLS}>
+        Motivo
+        <input className={INPUT_CLS} value={motivo} maxLength={200} placeholder="Por ejemplo: el organismo lo archivó por teléfono" onChange={(e) => setMotivo(e.target.value)} />
+      </label>
+      {error && (
+        <InlineAlert tone="error" compact className="mt-3">
+          {error}
+        </InlineAlert>
+      )}
+    </Modal>
+  );
+}
+
+/**
  * Acciones del derecho de petición dentro del acordeón Resolución OT / DP (HU #13491, §7.3): generar y enviar si no hay
  * DP, reintentar si el correo falló y registrar la respuesta del organismo cuando ya se envió.
  */
@@ -253,6 +315,7 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   const toast = useToast();
   const d = ctx.detalle;
   const [responder, setResponder] = useState(false);
+  const [confirmarFavorable, setConfirmarFavorable] = useState(false);
   const [reintentando, setReintentando] = useState(false);
   if (!capacidades(ctx.sesion).derechosPeticion) return null;
 
@@ -281,8 +344,10 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   };
 
   const puedeReintentar = d.dp.estado === "EnvioFallido" && tienePermiso(ctx.sesion, P.dpEnviar);
-  const puedeResponder = d.dp.estado === "Enviado" && !d.dp.respuesta && tienePermiso(ctx.sesion, P.dpResponder);
-  if (!puedeReintentar && !puedeResponder) return null;
+  // Frente 2: también sobre una respuesta automática (por confirmar o confirmada); la de una persona no se reemplaza.
+  const puedeResponder = puedeRegistrarRespuestaDp(d) && tienePermiso(ctx.sesion, P.dpResponder);
+  const puedeConfirmar = d.dp.respuesta?.sentido === SENTIDO_POR_CONFIRMAR && tienePermiso(ctx.sesion, P.dpResponder);
+  if (!puedeReintentar && !puedeResponder && !puedeConfirmar) return null;
 
   return (
     <div className="flex flex-wrap gap-2 border-t border-border pt-3">
@@ -293,12 +358,19 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
         </button>
       )}
       {puedeResponder && (
-        <button type="button" className={controlCls(false)} onClick={() => setResponder(true)}>
+        <button type="button" className={d.dp.respuesta?.origen === ORIGEN_AUTOMATICO ? BOTON_PRIMARIO_CLS : controlCls(false)} onClick={() => setResponder(true)}>
           <Icono nombre="log-mensajes" className="h-3.5 w-3.5" />
           Registrar respuesta del organismo
         </button>
       )}
+      {puedeConfirmar && (
+        <button type="button" className={controlCls(false)} onClick={() => setConfirmarFavorable(true)}>
+          <Icono nombre="check" className="h-3.5 w-3.5" />
+          Confirmar favorable
+        </button>
+      )}
       {responder && <ResponderDp ctx={ctx} onCerrar={() => setResponder(false)} />}
+      {confirmarFavorable && <ConfirmarDp ctx={ctx} onCerrar={() => setConfirmarFavorable(false)} />}
     </div>
   );
 }
