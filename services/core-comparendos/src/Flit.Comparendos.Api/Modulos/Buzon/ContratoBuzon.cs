@@ -1,0 +1,75 @@
+using Flit.Comparendos.Domain.Modelo;
+
+namespace Flit.Comparendos.Api.Modulos.Buzon;
+
+// Épica #14915 · F0: contratos congelados que comparten s3-buzon-correo, s5-asociacion-adjunto y s4-pantallas-dp.
+// Cambiar una firma de este archivo exige avisar a la coordinadora (ver .trees/f2-CONTRATO.md).
+
+/// <summary>Un mensaje tal como lo entrega el buzón, antes de guardarlo.</summary>
+public sealed record MensajeBuzon(
+    string MessageId, string Remitente, string Asunto, DateTimeOffset RecibidoEn, string? Cuerpo, IReadOnlyList<AdjuntoBuzon> Adjuntos);
+
+/// <summary>Adjunto todavía en el buzón; se descarga con <see cref="IBuzonCorreo.DescargarAdjuntoAsync"/>.</summary>
+public sealed record AdjuntoBuzon(string IdEnBuzon, string Nombre, string ContentType, long TamanoBytes);
+
+/// <summary>Una lectura incremental: los mensajes nuevos y el cursor para la siguiente.</summary>
+public sealed record LecturaBuzon(IReadOnlyList<MensajeBuzon> Mensajes, string? Cursor);
+
+/// <summary>
+/// Acceso de SOLO LECTURA al buzón de respuestas. Nunca borra, mueve ni marca correos (el buzón lo comparte V1).
+/// Implementaciones: no conectado (sin credenciales), simulado (muestras .eml) y el real.
+/// </summary>
+public interface IBuzonCorreo
+{
+    bool Conectado { get; }
+    Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct);
+    Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct);
+}
+
+/// <summary>Qué es un correo: acuse de entrega, acuse de radicación, en estudio, respuesta de fondo, otro o ruido.</summary>
+public interface IClasificadorCorreo
+{
+    Task<ClasificacionCorreo> ClasificarAsync(MensajeBuzon mensaje, CancellationToken ct);
+}
+
+/// <summary>Resultado de intentar asociar un correo guardado a un DP.</summary>
+public sealed record ResultadoAsociacion(
+    EstadoCorreoEntrante Estado, Guid? DerechoPeticionId, MetodoAsociacionCorreo? Metodo, decimal? Confianza, SentidoRespuestaOt? SentidoSugerido, string? Motivo);
+
+/// <summary>
+/// Asocia un <c>correo_entrante</c> ya guardado a su DP. La IA solo propone: toda pista se valida contra la base y la
+/// empresa sale del DP encontrado. Si hay duda (sin pistas o más de un candidato), el correo queda SinAsociar.
+/// </summary>
+public interface IAsociadorRespuesta
+{
+    Task<ResultadoAsociacion> AsociarAsync(Guid correoId, CancellationToken ct);
+}
+
+// ---------- Rutas que consume s4-pantallas-dp (las implementa s5; la de respuesta usa ServicioDp de s1) ----------
+
+public sealed record AdjuntoCorreoDto(Guid ArchivoId, string Nombre);
+
+/// <summary>GET /comparendos/{id}/correos-organismo — correos ya asociados al DP de ese comparendo (gestora de la empresa).</summary>
+public sealed record CorreoOrganismoDto(
+    Guid Id, string Remitente, string Asunto, DateTimeOffset RecibidoEn, ClasificacionCorreo Clasificacion,
+    MetodoAsociacionCorreo? MetodoAsociacion, decimal? Confianza, SentidoRespuestaOt? SentidoSugerido,
+    IReadOnlyList<AdjuntoCorreoDto> Adjuntos);
+
+/// <summary>Respuesta de GET /comparendos/{id}/correos-organismo.</summary>
+public sealed record CorreosOrganismoDto(DateTimeOffset? UltimaLecturaBuzon, bool BuzonConectado, IReadOnlyList<CorreoOrganismoDto> Correos);
+
+public sealed record CandidatoDpDto(Guid DerechoPeticionId, Guid ComparendoId, string Empresa, string RadicadoDp, string? Placa, string NumeroComparendo);
+
+/// <summary>GET /buzon/sin-asociar — solo superadmin.</summary>
+public sealed record CorreoSinAsociarDto(
+    Guid Id, string Remitente, string Asunto, DateTimeOffset RecibidoEn, ClasificacionCorreo Clasificacion, string? Motivo,
+    IReadOnlyList<CandidatoDpDto> Candidatos, IReadOnlyList<AdjuntoCorreoDto> Adjuntos);
+
+/// <summary>POST /buzon/correos/{id}/asignar — superadmin asigna a mano.</summary>
+public sealed record PedidoAsignarCorreo(Guid DerechoPeticionId);
+
+/// <summary>
+/// POST /comparendos/{id}/dp/respuesta-desde-correo — la gestora confirma la respuesta con el PDF del correo ya guardado
+/// (sin volver a subirlo). Mismas validaciones que /dp/respuesta.
+/// </summary>
+public sealed record PedidoRespuestaDesdeCorreo(Guid CorreoId, Guid ArchivoId, string RadicadoOt, DateOnly Fecha, SentidoRespuestaOt Sentido);

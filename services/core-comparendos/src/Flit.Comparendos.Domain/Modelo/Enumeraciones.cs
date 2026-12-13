@@ -114,6 +114,9 @@ public enum SentidoRespuestaOt
 {
     Favorable,
     Desfavorable,
+
+    /// <summary>Frente 2: el comparendo dejó de aparecer con el DP enviado. No cuenta como éxito ni como ahorro hasta confirmarse.</summary>
+    FavorablePorConfirmar,
 }
 
 public enum OrigenRespuestaOt
@@ -329,6 +332,12 @@ public enum TipoTrabajo
     /// <summary>Envío automático de derechos de petición (Epic #14606, HU #14609): una corrida por día hábil, con tope por empresa.</summary>
     EnvioAutomaticoDp,
     ConsultasProgramadas,
+
+    /// <summary>Frente 2: confirma los DP «favorable por confirmar» que siguen ausentes, sin pago y sin traslado.</summary>
+    ConfirmacionDp,
+
+    /// <summary>Épica #14915: lee el buzón donde los organismos responden los DP.</summary>
+    LecturaBuzonDp,
 }
 
 public enum Disparo
@@ -412,6 +421,56 @@ public enum TipoEventoTimeline
 
     /// <summary>GDC-EVID: se asoció el documento pero no se envió el correo al conductor; el motivo queda en la nota.</summary>
     EvidenciaOmitida,
+
+    /// <summary>Frente 2: el comparendo dejó de aparecer con el DP enviado; queda favorable por confirmar.</summary>
+    DpFavorablePorConfirmar,
+
+    /// <summary>Frente 2: el favorable por confirmar se confirmó (sistema o persona).</summary>
+    DpConfirmado,
+
+    /// <summary>Frente 2: el comparendo volvió a aparecer; el DP vuelve a esperar respuesta.</summary>
+    DpRevertidoReaparicion,
+
+    /// <summary>Frente 2: se registró un pago; el DP vuelve a esperar respuesta y no cuenta como ahorro.</summary>
+    DpRevertidoPago,
+
+    /// <summary>Épica #14915: un correo del organismo quedó asociado al DP del comparendo.</summary>
+    CorreoOrganismoAsociado,
+}
+
+/// <summary>Épica #14915: qué es un correo que llegó al buzón de respuestas.</summary>
+public enum ClasificacionCorreo
+{
+    SinClasificar,
+    AcuseEntrega,
+    AcuseRadicacion,
+    EnEstudio,
+    RespuestaFondo,
+    Otro,
+
+    /// <summary>Tráfico ajeno a los DP (por ejemplo, V1 de trámites): no se guarda el adjunto ni pasa por la IA.</summary>
+    Ruido,
+}
+
+/// <summary>Épica #14915: en qué va la asociación de un correo entrante.</summary>
+public enum EstadoCorreoEntrante
+{
+    Pendiente,
+    Asociado,
+    SinAsociar,
+    Descartado,
+}
+
+/// <summary>Épica #14915: con qué pista se asoció el correo a su DP.</summary>
+public enum MetodoAsociacionCorreo
+{
+    RadicadoOrganismo,
+    RadicadoDp,
+    NumeroComparendo,
+    Placa,
+    DocumentoPeticionario,
+    RemitenteYFecha,
+    Manual,
 }
 
 public enum ActorTipo
