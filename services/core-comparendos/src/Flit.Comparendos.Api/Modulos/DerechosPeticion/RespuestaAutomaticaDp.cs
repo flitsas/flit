@@ -52,7 +52,7 @@ public static class RespuestaAutomaticaDp
     public static bool EnCobroCoactivo(Comparendo c)
     {
         ArgumentNullException.ThrowIfNull(c);
-        return c.EnCobroCoactivo || !string.IsNullOrWhiteSpace(c.NumeroCoactivo) || c.FechaCoactivo is not null;
+        return c.EnCobroCoactivo || Ingesta.Reconciliador.EsCobroCoactivo(c);
     }
 
     /// <summary>Desaparece de todas las fuentes con el DP enviado: queda favorable por confirmar (no suma ahorro todavía).</summary>
@@ -105,9 +105,12 @@ public static class RespuestaAutomaticaDp
         (dp.RespuestaSentido, dp.RespuestaOrigen, dp.RespuestaFecha, dp.RespuestaRegistradaEn, dp.RespuestaRegistradaPor) = (null, null, null, null, null);
         (dp.ConfirmadaEn, dp.ConfirmadaPor, dp.ConfirmacionMotivo) = (null, null, null);
         c.EstadoGestion = EstadoGestion.DpEnviado;
-        var porque = evento == TipoEventoTimeline.DpRevertidoPago
-            ? "se registró un pago: lo pagado no cuenta como ahorro"
-            : "el comparendo volvió a aparecer en la fuente";
+        var porque = evento switch
+        {
+            TipoEventoTimeline.DpRevertidoPago => "se registró un pago: lo pagado no cuenta como ahorro",
+            TipoEventoTimeline.DpRevertidoTraslado => "el organismo aceptó el cambio de contraventor: no cuenta como ahorro",
+            _ => "el comparendo volvió a aparecer en la fuente",
+        };
         timeline.Agregar(c, evento,
             $"El DP {dp.Radicado} estaba {estaba}, pero {porque}. Vuelve a esperar la respuesta del organismo.",
             actor, relacionadoTipo: "derecho_peticion", relacionadoId: dp.Id);

@@ -33,6 +33,7 @@ public static class EtiquetasSeguimiento
         ["DpConfirmado"] = "DP favorable confirmado",
         ["DpRevertidoReaparicion"] = "DP vuelve a esperar respuesta: el comparendo reapareció",
         ["DpRevertidoPago"] = "DP vuelve a esperar respuesta: se registró un pago",
+        ["DpRevertidoTraslado"] = "DP vuelve a esperar respuesta: se aceptó el cambio de contraventor",
         ["CorreoOrganismoAsociado"] = "Respuesta del organismo recibida por correo",
         ["ComunicacionEstado"] = "Estado del correo",
         ["PortalAbierto"] = "Portal abierto",

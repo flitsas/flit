@@ -251,7 +251,7 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 schema: "comparendos",
                 table: "correo_entrante_adjunto",
                 column: "sha256");
-            // Frente 2 · ajuste de los favorables automáticos existentes (irreversible: sacar dump antes de desplegar).
+            // Frente 2 · ajuste de los favorables automáticos existentes. Sacar dump antes de desplegar: el Down solo deshace el sentido.
             // 1) Si el comparendo está activo o pagado, el «éxito» era falso: el DP vuelve a esperar respuesta.
             migrationBuilder.Sql("""
                 WITH rev AS (
@@ -261,8 +261,8 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     FROM comparendos.comparendo c
                    WHERE c.id = dp.comparendo_id
                      AND dp.respuesta_origen = 'AutomaticaDesaparicion'
-                     AND (c.activo OR c.pagado)
-                  RETURNING dp.id, dp.tenant_id, dp.comparendo_id, dp.radicado, c.pagado
+                     AND (c.activo OR c.pagado OR c.estado_cambio_contraventor = 'AceptadoOt')
+                  RETURNING dp.id, dp.tenant_id, dp.comparendo_id, dp.radicado, c.pagado, (c.estado_cambio_contraventor = 'AceptadoOt' AND NOT c.pagado) AS trasladado
                 ), gestion AS (
                   UPDATE comparendos.comparendo c SET estado_gestion = 'DpEnviado'
                     FROM rev WHERE c.id = rev.comparendo_id AND c.estado_gestion = 'RespuestaOt'
@@ -271,10 +271,10 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                 INSERT INTO comparendos.timeline_evento
                   (id, tenant_id, comparendo_id, tipo, ocurrido_en, actor_tipo, actor_usuario_id, actor_nombre, descripcion, relacionado_tipo, relacionado_id)
                 SELECT gen_random_uuid(), rev.tenant_id, rev.comparendo_id,
-                       CASE WHEN rev.pagado THEN 'DpRevertidoPago' ELSE 'DpRevertidoReaparicion' END,
+                       CASE WHEN rev.pagado THEN 'DpRevertidoPago' WHEN rev.trasladado THEN 'DpRevertidoTraslado' ELSE 'DpRevertidoReaparicion' END,
                        now(), 'Sistema', NULL, 'Sistema',
                        'El DP ' || rev.radicado || ' se había marcado favorable porque el comparendo dejó de aparecer, pero '
-                         || CASE WHEN rev.pagado THEN 'está pagado' ELSE 'volvió a aparecer' END
+                         || CASE WHEN rev.pagado THEN 'está pagado' WHEN rev.trasladado THEN 'se aceptó el cambio de contraventor' ELSE 'volvió a aparecer' END
                          || ': vuelve a esperar la respuesta del organismo.',
                        'derecho_peticion', rev.id
                   FROM rev;
@@ -291,6 +291,13 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            // Volver al código anterior: el enum viejo no conoce FavorablePorConfirmar ni los eventos nuevos.
+            migrationBuilder.Sql("""
+                UPDATE comparendos.derecho_peticion SET respuesta_sentido = 'Favorable' WHERE respuesta_sentido = 'FavorablePorConfirmar';
+                DELETE FROM comparendos.timeline_evento
+                 WHERE tipo IN ('DpFavorablePorConfirmar','DpConfirmado','DpRevertidoReaparicion','DpRevertidoPago','DpRevertidoTraslado','CorreoOrganismoAsociado');
+                """);
+
             migrationBuilder.DropTable(
                 name: "buzon_estado",
                 schema: "comparendos");

@@ -172,8 +172,7 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
     [Theory]
     [InlineData("referencia")]
     [InlineData("coactivo")]
-    [InlineData("traslado")]
-    public async Task AC3_Confirmacion_NoConfirmaConPagoEnCursoCoactivoOTraslado(string senal)
+    public async Task AC3_Confirmacion_NoConfirmaConPagoEnCursoOCoactivo(string senal)
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var e = await PrepararAsync($"FH-1{senal.Length:D3}");
@@ -182,13 +181,44 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         {
             "referencia" => db.Comparendos.Where(c => c.Id == e.ComparendoId).ExecuteUpdateAsync(u => u.SetProperty(c => c.ReferenciaPago, "REF-1")),
             "coactivo" => db.Comparendos.Where(c => c.Id == e.ComparendoId).ExecuteUpdateAsync(u => u.SetProperty(c => c.NumeroCoactivo, "070")),
-            _ => db.Comparendos.Where(c => c.Id == e.ComparendoId).ExecuteUpdateAsync(u => u.SetProperty(c => c.EstadoCambioContraventor, EstadoCambioContraventor.AceptadoOt)),
+            _ => db.Comparendos.Where(c => c.Id == e.ComparendoId).ExecuteUpdateAsync(u => u.SetProperty(c => c.NumeroCoactivo, "070")),
         });
         api.Reloj.Hoy(Dia0.AddDays(4));
         await CicloAsync(e);
 
         (await ConfirmarAsync(e)).Confirmados.Should().Be(0);
         (await DpAsync(e)).RespuestaSentido.Should().Be(SentidoRespuestaOt.FavorablePorConfirmar);
+    }
+
+    [Fact]
+    public async Task AC3_Confirmacion_TrasladoAceptadoDespues_RevierteElDp()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-1T01");
+        await DesaparecerAsync(e);
+        await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == e.ComparendoId)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.EstadoCambioContraventor, EstadoCambioContraventor.AceptadoOt)));
+        api.Reloj.Hoy(Dia0.AddDays(4));
+        await CicloAsync(e);
+
+        (await ConfirmarAsync(e)).Revertidos.Should().Be(1, "un comparendo trasladado no es ahorro ni puede quedar por confirmar para siempre");
+        var dp = await DpAsync(e);
+        dp.Estado.Should().Be(EstadoDp.Enviado);
+        dp.RespuestaSentido.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AC3_Confirmacion_NumeroDeCoactivoConCarteraQueYaNoEsCoactiva_SiConfirma()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await PrepararAsync("FH-1C01");
+        await DesaparecerAsync(e);
+        await api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == e.ComparendoId).ExecuteUpdateAsync(u => u
+            .SetProperty(c => c.NumeroCoactivo, "070").SetProperty(c => c.EstadoCartera, "Pendiente")));
+        api.Reloj.Hoy(Dia0.AddDays(4));
+        await CicloAsync(e);
+
+        (await ConfirmarAsync(e)).Confirmados.Should().Be(1, "misma regla de coactivo que la ingesta: el número solo decide sin estado de cartera");
     }
 
     [Fact]

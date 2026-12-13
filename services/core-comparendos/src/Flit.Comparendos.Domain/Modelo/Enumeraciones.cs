@@ -434,6 +434,9 @@ public enum TipoEventoTimeline
     /// <summary>Frente 2: se registró un pago; el DP vuelve a esperar respuesta y no cuenta como ahorro.</summary>
     DpRevertidoPago,
 
+    /// <summary>Frente 2: el organismo aceptó el cambio de contraventor; el DP vuelve a esperar respuesta y no cuenta como ahorro.</summary>
+    DpRevertidoTraslado,
+
     /// <summary>Épica #14915: un correo del organismo quedó asociado al DP del comparendo.</summary>
     CorreoOrganismoAsociado,
 }

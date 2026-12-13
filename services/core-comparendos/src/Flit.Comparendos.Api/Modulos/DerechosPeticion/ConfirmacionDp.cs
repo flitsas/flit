@@ -73,6 +73,13 @@ public sealed partial class ConfirmacionDp(ComparendosDb db, Timeline timeline, 
                 continue;
             }
 
+            if (c.EstadoCambioContraventor == EstadoCambioContraventor.AceptadoOt)
+            {
+                RespuestaAutomaticaDp.Revertir(c, dp, TipoEventoTimeline.DpRevertidoTraslado, Actor.Sistema, timeline);
+                revertidos++;
+                continue;
+            }
+
             // Una consulta completa (todas sus variantes respondieron bien, la que marca ausentes) de alguna de las claves que lo
             // traían, iniciada después de que desapareció: siguió sin aparecer en ella.
             var suyas = fotos[c.Id].ToList();
