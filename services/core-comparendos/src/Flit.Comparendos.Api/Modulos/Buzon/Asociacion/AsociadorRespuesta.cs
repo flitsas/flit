@@ -100,7 +100,7 @@ public sealed partial class AsociadorRespuesta(
                 if (r.Tecnico)
                     return await FallaTecnicaAsync(correo, r.Motivo ?? "La lectura del adjunto falló.", ct).ConfigureAwait(false);
                 if (r.FueraDeEsquema)
-                    return await SinAsociarAsync(correo, pistas, null, $"La lectura del adjunto no es confiable: {r.Motivo}", [], ct).ConfigureAwait(false);
+                    return await SinAsociarAsync(correo, [], null, $"La lectura del adjunto no es confiable: {r.Motivo}", [], ct).ConfigureAwait(false);
                 if (!r.Exitosa)
                     continue; // PDF ilegible: siguen valiendo las pistas del asunto y el cuerpo.
                 lecturas.Add(r);
@@ -119,6 +119,9 @@ public sealed partial class AsociadorRespuesta(
         if (remitente.Valor.Length > 0)
             candidatosPorPista[remitente] = await CandidatosPorRemitenteAsync(remitente.Valor, correo.RecibidoEn, ct).ConfigureAwait(false);
 
+        // En DatosExtraidos solo quedan las pistas que coincidieron en la base (JULES: ni cédulas ni números sueltos del cuerpo).
+        var validadas = candidatosPorPista.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key).ToList();
+
         foreach (var metodo in Cascada)
         {
             var delMetodo = candidatosPorPista.Where(kv => kv.Key.Metodo == metodo && kv.Value.Count > 0).ToList();
@@ -126,33 +129,42 @@ public sealed partial class AsociadorRespuesta(
                 continue;
             var union = delMetodo.SelectMany(kv => kv.Value).ToHashSet();
             if (union.Count > 1)
-                return await SinAsociarAsync(correo, pistas, lectura, $"Hay más de un derecho de petición posible por {Texto(metodo)}.", union, ct).ConfigureAwait(false);
+                return await SinAsociarAsync(correo, validadas, lectura, $"Hay más de un derecho de petición posible por {Texto(metodo)}.", union, ct).ConfigureAwait(false);
             var elegido = union.Single();
             // Contradicciones: una pista con candidatos que no incluyen al elegido (el remitente no cuenta: es la más débil).
             var contradicen = candidatosPorPista.Where(kv => kv.Key.Metodo != MetodoAsociacionCorreo.RemitenteYFecha && kv.Value.Count > 0 && !kv.Value.Contains(elegido)).ToList();
             if (contradicen.Count > 0)
             {
                 var todos = contradicen.SelectMany(kv => kv.Value).Append(elegido).ToHashSet();
-                return await SinAsociarAsync(correo, pistas, lectura, "Las pistas del correo apuntan a derechos de petición distintos.", todos, ct).ConfigureAwait(false);
+                return await SinAsociarAsync(correo, validadas, lectura, "Las pistas del correo apuntan a derechos de petición distintos.", todos, ct).ConfigureAwait(false);
             }
+
+            // JULES: la asociación automática exige (a) un dato del DP en el correo, no solo el remitente, y (b) que el
+            // remitente sea del dominio de un buzón al que se envió ESE DP. Si no, decide el superadmin con el candidato.
+            var dp = await db.DerechosPeticion.FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
+            if (metodo == MetodoAsociacionCorreo.RemitenteYFecha)
+                return await SinAsociarAsync(correo, validadas, lectura, "Solo coincide el remitente: el correo no cita ningún dato del derecho de petición.", [elegido], ct).ConfigureAwait(false);
+            if (remitente.Valor.Length == 0 || !dp.CorreosDestino.Any(c => Dominio(c) == remitente.Valor))
+                return await SinAsociarAsync(correo, validadas, lectura, "El remitente no es un buzón del organismo al que se envió el derecho de petición.", [elegido], ct).ConfigureAwait(false);
 
             var corroboran = candidatosPorPista.Count(kv => kv.Key.Metodo != metodo && kv.Value.Contains(elegido));
             var confianza = Math.Min(0.99m, ConfianzaBase(metodo) + (0.05m * corroboran));
-            var dp = await db.DerechosPeticion.FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
             var acuse = correo.Clasificacion == ClasificacionCorreo.AcuseRadicacion || lectura?.Tipo == TipoRespuestaLeida.AcuseRadicacion;
             if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro && lectura is not null)
                 correo.Clasificacion = Clasificacion(lectura.Tipo);
             correo.SentidoSugerido = lectura?.SentidoSugerido;
-            correo.DatosExtraidos = Datos(pistas, lectura, null, null, []);
-            await AplicarAsociacionAsync(correo, dp, metodo, confianza, Actor.Sistema, ct).ConfigureAwait(false);
-            if (acuse && dp.RadicadoOrganismo is null && RadicadoOrganismoDelAcuse(pistas) is { } radOrg)
+            // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
+            var radOrg = acuse && dp.RadicadoOrganismo is null ? RadicadoOrganismoDelAcuse(pistas) : null;
+            if (radOrg is not null)
                 dp.RadicadoOrganismo = radOrg;
+            correo.DatosExtraidos = Datos(validadas, lectura, null, null, [], radOrg);
+            await AplicarAsociacionAsync(correo, dp, metodo, confianza, Actor.Sistema, ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
             LogAsociado(logger, correo.Id, dp.Id, metodo, confianza);
             return Resultado(correo, null);
         }
 
-        return await SinAsociarAsync(correo, pistas, lectura, "Ninguna pista del correo coincide con un derecho de petición enviado.", [], ct).ConfigureAwait(false);
+        return await SinAsociarAsync(correo, validadas, lectura, "Ninguna pista del correo coincide con un derecho de petición enviado.", [], ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -176,10 +188,20 @@ public sealed partial class AsociadorRespuesta(
             actor, new { correoId = correo.Id, metodo = metodo.ToString(), confianza }, "correo_entrante", correo.Id);
     }
 
-    /// <summary>Quita la asociación: el correo vuelve a sin asociar, sin empresa, y sus archivos también. No guarda.</summary>
+    /// <summary>
+    /// Quita la asociación: el correo vuelve a sin asociar, sin empresa, y sus archivos también. Si este correo guardó el
+    /// radicado del organismo en el DP (acuse), se revierte. No guarda.
+    /// </summary>
     public async Task QuitarAsociacionAsync(CorreoEntrante correo, string motivo, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(correo);
+        if (RadicadoGuardado(correo.DatosExtraidos) is { } guardado && correo.DerechoPeticionId is { } dpId)
+        {
+            var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.Id == dpId, ct).ConfigureAwait(false);
+            if (dp?.RadicadoOrganismo == guardado)
+                dp.RadicadoOrganismo = null;
+        }
+
         (correo.Estado, correo.TenantId, correo.DerechoPeticionId, correo.ComparendoId) = (EstadoCorreoEntrante.SinAsociar, null, null, null);
         (correo.MetodoAsociacion, correo.Confianza, correo.AsociadoEn, correo.AsociadoPor, correo.SentidoSugerido) = (null, null, null, null, null);
         correo.DatosExtraidos = ConMotivo(correo.DatosExtraidos, motivo);
@@ -312,7 +334,7 @@ public sealed partial class AsociadorRespuesta(
         correo.Intentos++;
         correo.UltimoError = mensaje.Length > 500 ? mensaje[..500] : mensaje;
         if (correo.Intentos >= opciones.Value.MaxIntentos)
-            return await SinAsociarAsync(correo, PistasDelTexto(correo), null, $"No se pudo leer el adjunto tras {correo.Intentos} intentos.", [], ct).ConfigureAwait(false);
+            return await SinAsociarAsync(correo, [], null, $"No se pudo leer el adjunto tras {correo.Intentos} intentos.", [], ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         // Sigue Pendiente: el trabajo de lectura del buzón lo vuelve a intentar.
         return Resultado(correo, mensaje);
@@ -325,7 +347,7 @@ public sealed partial class AsociadorRespuesta(
     /// Lo extraído, en JSON. El documento del peticionario se guarda enmascarado (solo los 4 últimos dígitos): los datos
     /// extraídos no deben replicar cédulas completas.
     /// </summary>
-    public static string Datos(IEnumerable<Pista> pistas, LecturaRespuestaDp? lectura, string? modelo, string? motivo, IReadOnlyCollection<Guid> candidatos) =>
+    public static string Datos(IEnumerable<Pista> pistas, LecturaRespuestaDp? lectura, string? modelo, string? motivo, IReadOnlyCollection<Guid> candidatos, string? radicadoOrganismoGuardado = null) =>
         JsonSerializer.Serialize(new
         {
             version = PromptLecturaRespuesta.Version,
@@ -339,7 +361,21 @@ public sealed partial class AsociadorRespuesta(
             modelo,
             motivo,
             candidatos,
+            radicadoOrganismoGuardado,
         }, Json);
+
+    private static string? RadicadoGuardado(string? datos)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(datos) ? "{}" : datos);
+            return doc.RootElement.TryGetProperty("radicadoOrganismoGuardado", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     public static IReadOnlyList<Guid> Candidatos(string? datos)
     {
@@ -385,6 +421,7 @@ public sealed partial class AsociadorRespuesta(
 
         mapa["motivo"] = motivo;
         mapa["candidatos"] = Array.Empty<Guid>();
+        mapa["radicadoOrganismoGuardado"] = null;
         return JsonSerializer.Serialize(mapa, Json);
     }
 

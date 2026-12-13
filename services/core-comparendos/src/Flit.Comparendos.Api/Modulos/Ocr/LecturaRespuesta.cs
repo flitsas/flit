@@ -153,7 +153,7 @@ public static partial class EsquemaLecturaRespuesta
             foreach (var p in raiz.EnumerateObject())
             {
                 if (!Claves.Contains(p.Name, StringComparer.Ordinal) || !vistos.Add(p.Name))
-                    return Invalida($"La lectura trae una clave fuera del esquema ({Recortar(p.Name)}).", out motivo);
+                    return Invalida("La lectura trae una clave fuera del esquema.", out motivo);
                 if (p.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
                     return Invalida($"La lectura trae un valor de tipo no permitido en «{p.Name}».", out motivo);
             }
@@ -222,8 +222,6 @@ public static partial class EsquemaLecturaRespuesta
         motivo = m;
         return null;
     }
-
-    private static string Recortar(string s) => s.Length > 40 ? s[..40] : s;
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9\-/\.]{4,39}$", RegexOptions.CultureInvariant)]
     private static partial Regex RadicadoOrganismoValido();
