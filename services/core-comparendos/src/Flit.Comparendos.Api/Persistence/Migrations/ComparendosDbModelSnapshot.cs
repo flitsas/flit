@@ -3501,6 +3501,62 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                     b.ToTable("organismo_transito_alias", "comparendos");
                 });
 
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransitoDominio", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActualizadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("actualizado_en");
+
+                    b.Property<Guid?>("ActualizadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actualizado_por");
+
+                    b.Property<Guid?>("CorreoEntranteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("correo_entrante_id");
+
+                    b.Property<DateTimeOffset>("CreadoEn")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("creado_en");
+
+                    b.Property<Guid?>("CreadoPor")
+                        .HasColumnType("uuid")
+                        .HasColumnName("creado_por");
+
+                    b.Property<string>("Dominio")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("dominio");
+
+                    b.Property<Guid>("OrganismoTransitoId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organismo_transito_id");
+
+                    b.Property<string>("Origen")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("origen");
+
+                    b.HasKey("Id")
+                        .HasName("pk_organismo_transito_dominio");
+
+                    b.HasIndex("Dominio")
+                        .HasDatabaseName("ix_organismo_transito_dominio_dominio");
+
+                    b.HasIndex("OrganismoTransitoId", "Dominio")
+                        .IsUnique()
+                        .HasDatabaseName("ix_organismo_transito_dominio_organismo_transito_id_dominio");
+
+                    b.ToTable("organismo_transito_dominio", "comparendos");
+                });
+
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransitoDp", b =>
                 {
                     b.Property<Guid>("OrganismoTransitoId")
@@ -5224,6 +5280,16 @@ namespace Flit.Comparendos.Api.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_organismo_transito_alias_organismo_transito_organismo_trans");
+                });
+
+            modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransitoDominio", b =>
+                {
+                    b.HasOne("Flit.Comparendos.Api.Persistence.Modelo.OrganismoTransito", null)
+                        .WithMany()
+                        .HasForeignKey("OrganismoTransitoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_organismo_transito_dominio_organismo_transito_organismo_tra");
                 });
 
             modelBuilder.Entity("Flit.Comparendos.Api.Persistence.Modelo.PermisoOtEmpresa", b =>
