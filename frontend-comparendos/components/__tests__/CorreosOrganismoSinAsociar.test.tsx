@@ -19,11 +19,13 @@ const lista: CorreoSinAsociar[] = [
 ];
 
 let respuestaBusqueda: () => unknown;
+let listaActual: CorreoSinAsociar[] = lista;
 beforeEach(() => {
   esSuperAdmin.valor = true;
   respuestaBusqueda = () => [candidato(7), candidato(1)];
+  listaActual = lista;
   apiFetch.mockImplementation(async (ruta: string, op?: { method?: string }) => {
-    if (ruta === "/buzon/sin-asociar") return lista;
+    if (ruta === "/buzon/sin-asociar") return listaActual;
     if (ruta === "/buzon/candidatos") return respuestaBusqueda();
     if (op?.method === "POST") return undefined;
     throw new Error(`ruta inesperada ${ruta}`);
@@ -52,7 +54,7 @@ describe("Correos del organismo sin asociar", () => {
     expect(asignar).toBeDisabled();
     fireEvent.click(within(dialogo).getByRole("radio", { name: /DA-2/ }));
     fireEvent.click(asignar);
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m1/asignar", { method: "POST", body: { derechoPeticionId: "dp2" } }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m1/asignar", { method: "POST", body: { derechoPeticionId: "dp2", aprenderDominio: false } }));
   });
 
   it("el modal muestra el texto del correo", async () => {
@@ -83,7 +85,7 @@ describe("Correos del organismo sin asociar", () => {
       expect(busquedas[0][1]).toMatchObject({ query: { buscar: "ABC-12" } });
       fireEvent.click(within(dialogo).getByRole("radio", { name: /DA-7/ }));
       fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
-      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m2/asignar", { method: "POST", body: { derechoPeticionId: "dp7" } }));
+      await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m2/asignar", { method: "POST", body: { derechoPeticionId: "dp7", aprenderDominio: false } }));
     } finally {
       vi.useRealTimers();
     }
@@ -154,6 +156,47 @@ describe("Correos del organismo sin asociar", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  const conRemitente = (remitente: string) => [{ ...lista[0], id: "m9", remitente, candidatos: [candidato(1)] }];
+  async function asignarConCasilla(remitente: string, marcar: boolean) {
+    listaActual = conRemitente(remitente);
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Asignar" }));
+    const dialogo = await screen.findByRole("dialog");
+    if (marcar) fireEvent.click(within(dialogo).getByRole("checkbox", { name: /Confiar en este dominio/ }));
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Asignar" }));
+    return dialogo;
+  }
+
+  it("«Confiar en este dominio» muestra el dominio del remitente, viene apagada y viaja en false", async () => {
+    const dialogo = await asignarConCasilla("Movilidad <respuestas@sede.movilidad-ejemplo.com.co>", false);
+    expect(within(dialogo).getByRole("checkbox", { name: /Confiar en este dominio/ })).not.toBeChecked();
+    expect(within(dialogo).getByText("movilidad-ejemplo.com.co")).toBeInTheDocument();
+    expect(within(dialogo).getByText("Los próximos correos de este dominio se asociarán solos a este organismo.")).toBeInTheDocument();
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m9/asignar", { method: "POST", body: { derechoPeticionId: "dp1", aprenderDominio: false } }));
+  });
+
+  it("marcada, viaja en true", async () => {
+    await asignarConCasilla("respuestas@movilidad-ejemplo.com.co", true);
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m9/asignar", { method: "POST", body: { derechoPeticionId: "dp1", aprenderDominio: true } }));
+  });
+
+  it("dominio oficial (.gov.co): sin casilla, avisa que se aprende siempre; proveedor genérico: no ofrece nada", async () => {
+    listaActual = conRemitente("notificaciones@sede.medellin.gov.co");
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Asignar" }));
+    let dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).queryByRole("checkbox")).toBeNull();
+    expect(within(dialogo).getByText("medellin.gov.co")).toBeInTheDocument();
+    expect(within(dialogo).getByText(/es un dominio oficial/)).toBeInTheDocument();
+    cleanup();
+    listaActual = conRemitente("alguien@gmail.com");
+    montar();
+    fireEvent.click(await screen.findByRole("button", { name: "Asignar" }));
+    dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).queryByRole("checkbox")).toBeNull();
+    expect(within(dialogo).queryByText(/próximos correos/)).toBeNull();
   });
 
   it("descartar pide confirmación y lo manda a /buzon/correos/{id}/descartar", async () => {
