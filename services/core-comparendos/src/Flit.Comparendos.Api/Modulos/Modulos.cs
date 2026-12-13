@@ -73,6 +73,9 @@ public static class Modulos
             services.AddScoped<Contraventor.IApiContratos, Contraventor.ApiContratosNoConectada>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, Contraventor.ReintentoContraventor>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, DerechosPeticion.EnvioAutomaticoDp>();
+        // Frente 2 (HU #15030): confirma los «favorable por confirmar».
+        services.AddScoped<DerechosPeticion.ConfirmacionDp>();
+        services.AddScoped<Trabajos.IEjecutorTrabajo>(sp => sp.GetRequiredService<DerechosPeticion.ConfirmacionDp>());
         services.AddScoped<Bandeja.ExportacionBandeja>();
 
         // Reportes (HU #13498).

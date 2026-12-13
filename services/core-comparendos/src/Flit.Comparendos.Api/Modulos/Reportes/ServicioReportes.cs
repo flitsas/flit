@@ -29,9 +29,13 @@ public sealed record Kpis(
     decimal AhorroAcumulado,
     int RadarCantidad,
     decimal RadarValor,
-    DateOnly RadarHasta);
+    DateOnly RadarHasta,
+    int DpPorConfirmar = 0,
+    decimal AhorroPorConfirmar = 0);
 
-public sealed record PuntoMensual(string Periodo, int Ingresados, decimal ValorIngresado, int DpEnviados, int DpFavorables, decimal Ahorro, int PagosCc, int PagosPc, int PagosBc);
+/// <remarks>Frente 2: <c>DpFavorables</c>/<c>Ahorro</c> son solo confirmados; lo por confirmar va aparte.</remarks>
+public sealed record PuntoMensual(string Periodo, int Ingresados, decimal ValorIngresado, int DpEnviados, int DpFavorables, decimal Ahorro, int PagosCc, int PagosPc, int PagosBc,
+    int DpPorConfirmar = 0, decimal AhorroPorConfirmar = 0);
 
 public sealed record ParGestion(Guid Usuario, Guid Comparendo);
 
@@ -70,36 +74,59 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
         join c in Comparendos(a) on d.ComparendoId equals c.Id
         select d;
 
-    /// <summary>Deuda activa: activo, sin pagar y sin un DP favorable (lo que el organismo ya revocó no es deuda).</summary>
+    /// <summary>
+    /// Frente 2 (contrato §2.5): lo «favorable por confirmar» SÍ es deuda aunque el comparendo esté inactivo (dejó de aparecer,
+    /// pero nadie confirmó que se revocó). Sin pagar y sin DP favorable confirmado.
+    /// </summary>
+    private IQueryable<Comparendo> Deuda(Alcance a)
+    {
+        var conFavorable = ConDpFavorable(a);
+        return Comparendos(a).Where(c => !c.Pagado && !conFavorable.Contains(c.Id)
+            && (c.Activo || db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)));
+    }
+
     private IQueryable<Guid> ConDpFavorable(Alcance a) =>
         Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable).Select(d => d.ComparendoId);
 
     public async Task<Kpis> KpisAsync(Alcance a, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(a);
-        var conFavorable = ConDpFavorable(a);
-        var deuda = Comparendos(a).Where(c => c.Activo && !c.Pagado && !conFavorable.Contains(c.Id));
+        var deuda = Deuda(a);
         var deudaTotal = await deuda.SumAsync(c => c.ValorTotal ?? 0, ct).ConfigureAwait(false);
         var deudaCuenta = await deuda.CountAsync(ct).ConfigureAwait(false);
 
         var respondidas = Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta);
         var fav = await respondidas.CountAsync(d => d.RespuestaSentido == SentidoRespuestaOt.Favorable, ct).ConfigureAwait(false);
         var desf = await respondidas.CountAsync(d => d.RespuestaSentido == SentidoRespuestaOt.Desfavorable, ct).ConfigureAwait(false);
+        var porConfirmar = await respondidas.CountAsync(d => d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar, ct).ConfigureAwait(false);
         var sinRespuesta = await Dps(a).CountAsync(d => d.Estado == EstadoDp.Enviado, ct).ConfigureAwait(false);
 
         var ahorro = await AhorroAsync(a, ct).ConfigureAwait(false);
+        var ahorroPorConfirmar = await AhorroAsync(a, ct, SentidoRespuestaOt.FavorablePorConfirmar).ConfigureAwait(false);
         var (cantidad, valor, hasta) = await RadarAsync(a, ct).ConfigureAwait(false);
+        // Frente 2: la tasa solo con confirmados (el «+N por confirmar» lo pinta la pantalla con DpPorConfirmar).
         return new Kpis(deudaTotal, deudaCuenta, fav, desf, fav + desf == 0 ? null : Math.Round((decimal)fav / (fav + desf), 4), sinRespuesta,
-            ahorro, cantidad, valor, hasta);
+            ahorro, cantidad, valor, hasta, porConfirmar, ahorroPorConfirmar);
     }
 
-    /// <summary>Ahorro del periodo: cada comparendo una vez (el último DP favorable respondido en el periodo, por su valor al radicar).</summary>
-    private async Task<decimal> AhorroAsync(Alcance a, CancellationToken ct)
+    /// <summary>
+    /// Ahorro del periodo: cada comparendo una vez (el último DP favorable respondido en el periodo, por su valor al radicar,
+    /// que incluye intereses). Frente 2: por defecto solo lo confirmado; con <paramref name="sentido"/> = por confirmar, lo otro.
+    /// </summary>
+    internal async Task<decimal> AhorroAsync(Alcance a, CancellationToken ct, SentidoRespuestaOt sentido = SentidoRespuestaOt.Favorable)
     {
-        var ahorros = await Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta)
+        var ahorros = await Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == sentido && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta)
             .GroupBy(d => d.ComparendoId).Select(g => g.OrderByDescending(d => d.RespuestaFecha).Select(d => d.ValorAlRadicar).First())
             .ToListAsync(ct).ConfigureAwait(false);
         return ahorros.Sum(v => v ?? 0);
+    }
+
+    /// <summary>Frente 2: DP favorables por confirmar respondidos en el periodo y su ahorro (aparte de lo confirmado).</summary>
+    internal async Task<(int Dp, decimal Ahorro)> PorConfirmarAsync(Alcance a, CancellationToken ct)
+    {
+        var n = await Dps(a).CountAsync(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar
+            && d.RespuestaFecha >= a.Desde && d.RespuestaFecha <= a.Hasta, ct).ConfigureAwait(false);
+        return (n, n == 0 ? 0 : await AhorroAsync(a, ct, SentidoRespuestaOt.FavorablePorConfirmar).ConfigureAwait(false));
     }
 
     /// <summary>Radar de vencimientos (S-56): en tiempo, sin DP ni pago, con límite de gestión en los próximos 7 días hábiles.</summary>
@@ -126,8 +153,11 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
         var ingresos = await Comparendos(a).Where(c => c.CreadoEn >= inicio).Select(c => new { c.CreadoEn, c.ValorTotal }).ToListAsync(ct).ConfigureAwait(false);
         var enviados = await Dps(a).Where(d => d.FechaRadicacion >= desde && (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido))
             .Select(d => d.FechaRadicacion!.Value).ToListAsync(ct).ConfigureAwait(false);
-        var favorables = await Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido == SentidoRespuestaOt.Favorable && d.RespuestaFecha >= desde)
-            .Select(d => new { Fecha = d.RespuestaFecha!.Value, d.ValorAlRadicar }).ToListAsync(ct).ConfigureAwait(false);
+        var respondidos = await Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaFecha >= desde
+                && (d.RespuestaSentido == SentidoRespuestaOt.Favorable || d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar))
+            .Select(d => new { Fecha = d.RespuestaFecha!.Value, d.ValorAlRadicar, d.RespuestaSentido }).ToListAsync(ct).ConfigureAwait(false);
+        var favorables = respondidos.Where(d => d.RespuestaSentido == SentidoRespuestaOt.Favorable).ToList();
+        var porConfirmar = respondidos.Where(d => d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar).ToList();
         var pagos = await (from p in db.Pagos.AsNoTracking()
                            join c in Comparendos(a) on p.ComparendoId equals c.Id
                            where p.FechaPago >= desde
@@ -141,8 +171,10 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
             var ing = ingresos.Where(i => Mes(DateOnly.FromDateTime(ColombiaTime.From(i.CreadoEn).DateTime)) == clave).ToList();
             var fav = favorables.Where(f => Mes(f.Fecha) == clave).ToList();
             var pag = pagos.Where(p => Mes(p.FechaPago) == clave).ToList();
+            var pc = porConfirmar.Where(f => Mes(f.Fecha) == clave).ToList();
             serie.Add(new PuntoMensual(clave, ing.Count, ing.Sum(i => i.ValorTotal ?? 0), enviados.Count(e => Mes(e) == clave), fav.Count, fav.Sum(f => f.ValorAlRadicar ?? 0),
-                pag.Count(p => p.TipoPago == TipoPago.CC), pag.Count(p => p.TipoPago == TipoPago.PC), pag.Count(p => p.TipoPago == TipoPago.BC)));
+                pag.Count(p => p.TipoPago == TipoPago.CC), pag.Count(p => p.TipoPago == TipoPago.PC), pag.Count(p => p.TipoPago == TipoPago.BC),
+                pc.Count, pc.Sum(f => f.ValorAlRadicar ?? 0)));
         }
 
         return serie;
@@ -159,7 +191,8 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
             Nit = g.Key,
             Total = g.Count(),
             Activos = g.Count(c => c.Activo),
-            Valor = g.Where(c => c.Activo && !c.Pagado && !conFavorable.Contains(c.Id)).Sum(c => c.ValorTotal ?? 0),
+            Valor = g.Where(c => !c.Pagado && !conFavorable.Contains(c.Id)
+                && (c.Activo || db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar))).Sum(c => c.ValorTotal ?? 0),
             ConDp = g.Count(c => c.TieneDp),
             Pagados = g.Count(c => c.Pagado),
         }).ToListAsync(ct).ConfigureAwait(false);

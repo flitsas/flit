@@ -30,6 +30,7 @@ import {
   tonoSemaforo,
   ventanaDescuento,
 } from "@/lib/etiquetas";
+import { vistaRespuestaDp } from "@/lib/dp";
 import { formatoFecha, formatoFechaHora, formatoPesos } from "@/lib/format/date";
 import { tienePermiso } from "@/lib/sesion";
 import type { CambioCampo, DetalleComparendo as Detalle } from "@/lib/tipos";
@@ -332,13 +333,14 @@ function ResolucionDp({ d, extra }: { d: Detalle; extra?: ReactNode }) {
         {extra}
       </div>
     );
+  const v = vistaRespuestaDp(d, formatoFecha);
   return (
     <div className="flex flex-col gap-3">
       <Datos
         filas={[
           ["Radicado", <span key="r" className="font-mono">{dp.radicado}</span>],
           ["Tipología", dp.tipologia ? `${dp.tipologia.codigo} — ${dp.tipologia.nombre}` : null],
-          ["Estado", <Estado key="e" e={estadoDp(dp.estado)} />],
+          ["Estado", <Estado key="e" e={v?.estado ?? estadoDp(dp.estado)} />],
           ["Fecha de radicación", formatoFecha(dp.fechaRadicacion)],
           ["Enviado a", dp.correosDestino.join(", ")],
           ["Plazo de respuesta del OT (informativo)", formatoFecha(dp.fechaLimiteRespuestaOt)],
@@ -351,12 +353,24 @@ function ResolucionDp({ d, extra }: { d: Detalle; extra?: ReactNode }) {
           <Datos
             filas={[
               ["Sentido", <Estado key="s" e={resultadoDp(dp.respuesta.sentido)} />],
-              ["Origen", dp.respuesta.origen === "AutomaticaDesaparicion" ? "Automática: el comparendo desapareció de la fuente" : "Registrada por un usuario"],
-              ["Radicado del OT", dp.respuesta.respuestaRadicadoOt],
-              ["Fecha", formatoFecha(dp.respuesta.respuestaFecha)],
-              ["Documento", dp.respuesta.respuestaArchivoId ? <Archivo key="a" id={dp.respuesta.respuestaArchivoId} nombre="Respuesta del OT" /> : null],
+              ["Origen", v?.origen ?? null],
+              // Las automáticas no traen radicado, fecha de respuesta ni PDF: en su lugar va lo que sabemos del pago.
+              ...(v?.automatica
+                ? ([
+                    ["Verificación de pago", v.verificacionPago],
+                    ...(v.seConfirma ? ([["Se confirma", v.seConfirma]] as Fila[]) : []),
+                  ] as Fila[])
+                : ([
+                    ["Radicado del OT", dp.respuesta.respuestaRadicadoOt],
+                    ["Fecha", formatoFecha(dp.respuesta.respuestaFecha)],
+                    ["Documento", dp.respuesta.respuestaArchivoId ? <Archivo key="a" id={dp.respuesta.respuestaArchivoId} nombre="Respuesta del OT" /> : null],
+                  ] as Fila[])),
             ]}
           />
+          {v?.porConfirmar && <p className={`${TEXTO_SUAVE_CLS} mt-2`}>Mientras esté por confirmar, su valor no cuenta como ahorro ni en la tasa de éxito.</p>}
+          {v?.automatica && !v.porConfirmar && (
+            <p className={`${TEXTO_SUAVE_CLS} mt-2`}>Si llega la respuesta del organismo, regístrala: reemplaza a la confirmación del sistema.</p>
+          )}
         </div>
       )}
       {extra}
@@ -561,8 +575,15 @@ function TarjetasContexto({ d, soloLectura, onIr, onPestana }: { d: Detalle; sol
           <>
             <span className="break-all font-mono font-semibold">{d.dp.radicado}</span>
             <span className="flex flex-wrap gap-1">
-              <Estado e={estadoDp(d.dp.estado)} />
-              {d.dp.respuesta && <Estado e={resultadoDp(d.dp.respuesta.sentido)} />}
+              {/* Por confirmar: un solo distintivo amarillo en vez de «Respondido · Favorable». */}
+              {vistaRespuestaDp(d, formatoFecha)?.porConfirmar ? (
+                <Estado e={resultadoDp(d.dp.respuesta?.sentido)} />
+              ) : (
+                <>
+                  <Estado e={estadoDp(d.dp.estado)} />
+                  {d.dp.respuesta && <Estado e={resultadoDp(d.dp.respuesta.sentido)} />}
+                </>
+              )}
             </span>
           </>
         ) : (

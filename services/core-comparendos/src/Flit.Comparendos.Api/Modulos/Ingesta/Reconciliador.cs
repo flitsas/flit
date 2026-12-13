@@ -38,7 +38,7 @@ public sealed class Contadores
 /// sus campos y cada cambio queda registrado [Excel C2]; solo se marcan ausentes los comparendos si la consulta fue
 /// exitosa [Excel C3]; un comparendo se inactiva cuando no está en ninguna de sus fuentes y se reactiva si vuelve,
 /// salvo que lo haya inactivado un operador [Excel C4 propuesta]; si tenía un DP enviado, el DP queda favorable
-/// [Excel C14].
+/// por confirmar y vuelve a esperar respuesta si reaparece (Frente 2, antes [Excel C14]).
 /// </summary>
 public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj)
 {
@@ -186,6 +186,10 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
             contadores.DuplicadasOtraFuente++;
         }
 
+        // Frente 2 (HU #15030): si vuelve a aparecer, la respuesta automática (por confirmar o confirmada) era falsa.
+        if (reaparece && await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false) is { } dp)
+            DerechosPeticion.RespuestaAutomaticaDp.Revertir(c, dp, TipoEventoTimeline.DpRevertidoReaparicion, Actor.Sistema, timeline);
+
         if (!c.Activo && reaparece)
         {
             if (c.MotivoInactivacion == MotivoInactivacion.DesaparecidoFuente)
@@ -299,18 +303,12 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                     contadores.Inactivadas++;
                 }
 
+                // Frente 2 (HU #15030): queda «favorable por confirmar», salvo que esté pagado o trasladado (entonces sigue Enviado).
                 var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false);
-                if (dp is { Estado: EstadoDp.Enviado })
+                if (dp is { Estado: EstadoDp.Enviado }
+                    && !DerechosPeticion.RespuestaAutomaticaDp.ImpideFavorable(c, await db.Pagos.AnyAsync(p => p.ComparendoId == c.Id, ct).ConfigureAwait(false)))
                 {
-                    dp.Estado = EstadoDp.Respondido;
-                    dp.RespuestaSentido = SentidoRespuestaOt.Favorable;
-                    dp.RespuestaOrigen = OrigenRespuestaOt.AutomaticaDesaparicion;
-                    dp.RespuestaFecha = hoy;
-                    dp.RespuestaRegistradaEn = ahora;
-                    c.EstadoGestion = EstadoGestion.RespuestaOt;
-                    timeline.Agregar(c, TipoEventoTimeline.DpFavorableAutomatico,
-                        $"El comparendo desapareció de la fuente con el DP {dp.Radicado} enviado: se marcó FAVORABLE automáticamente.", Actor.Sistema,
-                        relacionadoTipo: "derecho_peticion", relacionadoId: dp.Id);
+                    DerechosPeticion.RespuestaAutomaticaDp.MarcarPorConfirmar(c, dp, hoy, ahora, timeline);
                     contadores.DpFavorableAutomatico++;
                 }
             }
