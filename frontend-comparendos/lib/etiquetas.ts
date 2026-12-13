@@ -27,6 +27,8 @@ export const ESTADO_PROCESO: Record<string, Etiqueta> = {
   DerechoPeticion: { texto: "Derecho de petición", tono: "info" },
   RespuestaFavorable: { texto: "Respuesta OT: favorable", tono: "success" },
   RespuestaDesfavorable: { texto: "Respuesta OT: desfavorable", tono: "danger" },
+  // Frente 2: el comparendo dejó de aparecer con el DP enviado; no es éxito hasta confirmarse.
+  RespuestaPorConfirmar: { texto: "Respuesta OT: favorable por confirmar", tono: "warning" },
   NoEncontrado: { texto: "No encontrado en fuente", tono: "neutral" },
   Inactivado: { texto: "Inactivado", tono: "neutral" },
 };
@@ -86,6 +88,8 @@ export const CONSULTA_CONTRAVENTOR: Record<string, Etiqueta> = {
 
 export const RESULTADO_DP: Record<string, Etiqueta> = {
   Favorable: { texto: "Favorable", tono: "success" },
+  // Frente 2: amarillo; el verde queda para lo confirmado y lo que registra la gestora.
+  FavorablePorConfirmar: { texto: "Favorable por confirmar", tono: "warning" },
   Desfavorable: { texto: "Desfavorable", tono: "danger" },
 };
 
@@ -129,6 +133,8 @@ export const TRABAJO: Record<string, string> = {
   ConsultasProgramadas: "Envío de consultas programadas",
   SincronizacionOrganismos: "Réplica de organismos de tránsito",
   EnvioAutomaticoDp: "Envío automático de derechos de petición",
+  ConfirmacionDp: "Confirmación de derechos de petición favorables",
+  LecturaBuzonDp: "Lectura de respuestas del organismo por correo",
 };
 
 export const TIPO_ALERTA: Record<string, string> = {
@@ -167,6 +173,11 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   DpBloqueadoSinRl: "DP bloqueado",
   DpRespuestaRegistrada: "Respuesta del OT",
   DpFavorableAutomatico: "DP favorable",
+  DpFavorablePorConfirmar: "DP favorable por confirmar",
+  DpConfirmado: "DP favorable confirmado",
+  DpRevertidoReaparicion: "DP vuelve a esperar respuesta: el comparendo reapareció",
+  DpRevertidoPago: "DP vuelve a esperar respuesta: se registró un pago",
+  CorreoOrganismoAsociado: "Respuesta del organismo recibida por correo",
   PagoRegistrado: "Pago",
   CobroCoactivoDetectado: "Cobro coactivo",
   NotaManual: "Observación",

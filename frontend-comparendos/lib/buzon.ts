@@ -1,0 +1,101 @@
+// Épica #14915: la respuesta del organismo que llega por correo. Tipos de las rutas congeladas en
+// services/core-comparendos/.../Modulos/Buzon/ContratoBuzon.cs y textos para la gestora. El cliente nunca ve cómo se
+// lee el buzón ni con qué se lee el PDF: solo «Sugerencia automática».
+import type { Etiqueta } from "@/lib/etiquetas";
+
+export interface AdjuntoCorreo {
+  archivoId: string;
+  nombre: string;
+}
+
+/** `CorreoOrganismoDto`: un correo ya asociado al DP del comparendo. */
+export interface CorreoOrganismo {
+  id: string;
+  remitente: string;
+  asunto: string;
+  recibidoEn: string;
+  clasificacion: string;
+  metodoAsociacion: string | null;
+  /** 0 a 1. */
+  confianza: number | null;
+  sentidoSugerido: string | null;
+  adjuntos: AdjuntoCorreo[];
+}
+
+/** `GET /comparendos/{id}/correos-organismo`. */
+export interface CorreosOrganismo {
+  ultimaLecturaBuzon: string | null;
+  buzonConectado: boolean;
+  correos: CorreoOrganismo[];
+}
+
+export interface CandidatoDp {
+  derechoPeticionId: string;
+  comparendoId: string;
+  empresa: string;
+  radicadoDp: string;
+  placa: string | null;
+  numeroComparendo: string;
+}
+
+/** `GET /buzon/sin-asociar` (solo superadmin). */
+export interface CorreoSinAsociar {
+  id: string;
+  remitente: string;
+  asunto: string;
+  recibidoEn: string;
+  clasificacion: string;
+  motivo: string | null;
+  candidatos: CandidatoDp[];
+  adjuntos: AdjuntoCorreo[];
+}
+
+export const CLASIFICACION_CORREO: Record<string, Etiqueta> = {
+  SinClasificar: { texto: "Sin clasificar", tono: "neutral" },
+  AcuseEntrega: { texto: "Acuse de entrega", tono: "neutral" },
+  AcuseRadicacion: { texto: "Acuse de radicación", tono: "info" },
+  EnEstudio: { texto: "En estudio", tono: "warning" },
+  RespuestaFondo: { texto: "Respuesta de fondo", tono: "info" },
+  Otro: { texto: "Otro", tono: "neutral" },
+  Ruido: { texto: "No es de un DP", tono: "neutral" },
+};
+
+/** Con qué pista se asoció el correo, en palabras de la gestora. */
+export const METODO_ASOCIACION: Record<string, string> = {
+  RadicadoOrganismo: "Radicado del organismo",
+  RadicadoDp: "Radicado de nuestro derecho de petición",
+  NumeroComparendo: "Número de comparendo",
+  Placa: "Placa",
+  DocumentoPeticionario: "Documento del peticionario",
+  RemitenteYFecha: "Remitente del organismo y fecha",
+  Manual: "Asignado a mano",
+};
+
+export function clasificacionCorreo(v: string | null | undefined): Etiqueta {
+  return (v && CLASIFICACION_CORREO[v]) || { texto: v || "—", tono: "neutral" };
+}
+
+/** «Radicado del organismo · confianza alta». La confianza va en palabras, nunca como porcentaje técnico. */
+export function textoAsociacion(metodo: string | null, confianza: number | null): string | null {
+  if (!metodo) return null;
+  const pista = METODO_ASOCIACION[metodo] ?? metodo;
+  if (confianza === null || metodo === "Manual") return pista;
+  const nivel = confianza >= 0.85 ? "alta" : confianza >= 0.6 ? "media" : "baja";
+  return `${pista} · coincidencia ${nivel}`;
+}
+
+/** Solo se confirma con un clic lo que trae un PDF y un sentido sugerido que el formulario acepta. */
+export function puedeConfirmarDesdeCorreo(c: CorreoOrganismo): boolean {
+  return c.adjuntos.length > 0 && (c.sentidoSugerido === "Favorable" || c.sentidoSugerido === "Desfavorable");
+}
+
+/** El correo más útil primero: respuesta de fondo, luego en estudio, luego el resto; dentro de cada uno, el más reciente. */
+export function ordenarCorreos(correos: CorreoOrganismo[]): CorreoOrganismo[] {
+  const peso = (c: CorreoOrganismo) => (c.clasificacion === "RespuestaFondo" ? 0 : c.clasificacion === "EnEstudio" ? 1 : 2);
+  return [...correos].sort((a, b) => peso(a) - peso(b) || b.recibidoEn.localeCompare(a.recibidoEn));
+}
+
+/** Cuerpo de `POST /comparendos/{id}/dp/respuesta-desde-correo` (`PedidoRespuestaDesdeCorreo`). */
+export function pedidoRespuestaDesdeCorreo(correoId: string, archivoId: string, radicadoOt: string, fecha: string, sentido: "Favorable" | "Desfavorable") {
+  return { correoId, archivoId, radicadoOt: radicadoOt.trim(), fecha, sentido };
+}
