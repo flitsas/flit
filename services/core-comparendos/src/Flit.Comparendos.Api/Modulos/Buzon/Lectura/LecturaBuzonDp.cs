@@ -1,0 +1,254 @@
+using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.Trabajos;
+using Flit.Comparendos.Api.Persistence;
+using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Modelo;
+using Microsoft.EntityFrameworkCore;
+
+namespace Flit.Comparendos.Api.Modulos.Buzon.Lectura;
+
+/// <summary>
+/// Épica #14915: el trabajo <see cref="TipoTrabajo.LecturaBuzonDp"/>. En cada corrida:
+/// <list type="number">
+/// <item>Purga lo que no se asoció (sin asociar, descartado o pendiente) con más de 90 días, con sus adjuntos sin empresa.</item>
+/// <item>Toma la fila única <c>buzon_estado</c> con <c>FOR UPDATE SKIP LOCKED</c>: si otra réplica está leyendo, termina.</item>
+/// <item>Lee desde el cursor, descarta lo ya guardado (Message-ID) y el ruido, guarda cada correo como Pendiente sin empresa
+/// con sus PDF verificados (archivo sin empresa + <c>correo_entrante_adjunto</c>) y avanza el cursor y la hora de lectura, todo
+/// en la misma transacción: si algo falla no se avanza y la próxima corrida lo repite.</item>
+/// <item>Pide la asociación de lo nuevo y de lo pendiente con menos de 3 intentos (<see cref="IAsociadorRespuesta"/>, s5).</item>
+/// </list>
+/// El cuerpo y el asunto nunca se escriben en logs.
+/// </summary>
+public sealed partial class LecturaBuzonDp(
+    ComparendosDb db,
+    IBuzonCorreo buzon,
+    IClasificadorCorreo clasificador,
+    IAsociadorRespuesta asociador,
+    RegistroArchivos archivos,
+    Reloj reloj,
+    ILogger<LecturaBuzonDp> logger) : IEjecutorTrabajo
+{
+    public const string Dominio = "buzon";
+    public const int MaximoCuerpo = 20_000;
+    public const int MaximoIntentos = 3;
+    public static readonly TimeSpan Retencion = TimeSpan.FromDays(90);
+
+    public bool Atiende(TipoTrabajo tipo) => tipo == TipoTrabajo.LecturaBuzonDp;
+
+    public async Task EjecutarAsync(SolicitudTrabajo solicitud, CancellationToken ct)
+    {
+        var purgados = await PurgarAsync(ct).ConfigureAwait(false);
+        if (purgados > 0)
+            LogPurga(logger, purgados);
+        if (!buzon.Conectado)
+        {
+            LogNoConectado(logger);
+            return;
+        }
+
+        var lectura = await LeerAsync(ct).ConfigureAwait(false);
+        if (lectura is null)
+            return;
+        LogLectura(logger, lectura.Value.Guardados, lectura.Value.Ruido, lectura.Value.Repetidos, lectura.Value.AdjuntosDescartados);
+        await AsociarPendientesAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Una lectura bajo candado. Null si otra réplica la tenía o si falló (queda el error en buzon_estado).</summary>
+    internal async Task<(int Guardados, int Ruido, int Repetidos, int AdjuntosDescartados)?> LeerAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                await db.Database.ExecuteSqlRawAsync(
+                    "INSERT INTO comparendos.buzon_estado (id) VALUES (1) ON CONFLICT (id) DO NOTHING", ct).ConfigureAwait(false);
+                var tomada = await db.Database.SqlQueryRaw<short>(
+                    "SELECT id AS \"Value\" FROM comparendos.buzon_estado WHERE id = 1 FOR UPDATE SKIP LOCKED").ToListAsync(ct).ConfigureAwait(false);
+                if (tomada.Count == 0)
+                {
+                    LogOcupado(logger);
+                    return ((int, int, int, int)?)null;
+                }
+
+                var estado = await EstadoBuzon.FilaAsync(db, ct).ConfigureAwait(false);
+                var resultado = await GuardarNuevosAsync(estado.Cursor, ct).ConfigureAwait(false);
+                estado.Cursor = resultado.Cursor;
+                estado.UltimaLecturaEn = reloj.Ahora;
+                estado.UltimoError = null;
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                await tx.CommitAsync(ct).ConfigureAwait(false);
+                return (resultado.Guardados, resultado.Ruido, resultado.Repetidos, resultado.AdjuntosDescartados);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Solo el tipo de error: los mensajes de la API o de la base pueden traer datos del correo.
+            LogFallo(logger, ex.GetType().Name);
+            db.ChangeTracker.Clear();
+            var error = $"La lectura del buzón falló ({ex.GetType().Name}).";
+            await db.BuzonEstado.Where(e => e.Id == 1)
+                .ExecuteUpdateAsync(u => u.SetProperty(e => e.UltimoError, error), ct).ConfigureAwait(false);
+            return null;
+        }
+    }
+
+    private async Task<(string? Cursor, int Guardados, int Ruido, int Repetidos, int AdjuntosDescartados)> GuardarNuevosAsync(string? cursor, CancellationToken ct)
+    {
+        var lectura = await buzon.LeerNuevosAsync(cursor, ct).ConfigureAwait(false);
+        var mensajes = lectura.Mensajes
+            .Where(m => !string.IsNullOrWhiteSpace(m.MessageId))
+            .GroupBy(m => Recortar(m.MessageId.Trim(), 998), StringComparer.Ordinal)
+            .Select(g => g.First())
+            .ToList();
+        var ids = mensajes.Select(m => Recortar(m.MessageId.Trim(), 998)).ToList();
+        var existentes = (await db.CorreosEntrantes.AsNoTracking().Where(c => ids.Contains(c.MessageId)).Select(c => c.MessageId)
+            .ToListAsync(ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
+
+        int guardados = 0, ruido = 0, descartados = 0;
+        foreach (var mensaje in mensajes)
+        {
+            var messageId = Recortar(mensaje.MessageId.Trim(), 998);
+            if (existentes.Contains(messageId))
+                continue;
+            var clasificacion = await clasificador.ClasificarAsync(mensaje, ct).ConfigureAwait(false);
+            if (clasificacion == ClasificacionCorreo.Ruido)
+            {
+                // Tráfico ajeno a los DP (V1 de trámites): ni el correo ni sus adjuntos se guardan.
+                ruido++;
+                continue;
+            }
+
+            var correo = new CorreoEntrante
+            {
+                Id = Guid.CreateVersion7(),
+                MessageId = messageId,
+                Remitente = Recortar(mensaje.Remitente ?? string.Empty, 254),
+                Asunto = Recortar(mensaje.Asunto ?? string.Empty, 300),
+                RecibidoEn = mensaje.RecibidoEn,
+                Cuerpo = mensaje.Cuerpo is null ? null : Recortar(mensaje.Cuerpo, MaximoCuerpo),
+                Clasificacion = clasificacion,
+                Estado = EstadoCorreoEntrante.Pendiente,
+                TenantId = null,
+                CreadoEn = reloj.Ahora,
+            };
+            db.CorreosEntrantes.Add(correo);
+            descartados += await GuardarAdjuntosAsync(correo, mensaje, ct).ConfigureAwait(false);
+            guardados++;
+        }
+
+        return (lectura.Cursor, guardados, ruido, mensajes.Count - guardados - ruido, descartados);
+    }
+
+    /// <summary>Solo PDF verificado (ver <see cref="FiltroAdjuntos"/>), sin repetir contenido dentro del mismo correo. Devuelve cuántos descartó.</summary>
+    private async Task<int> GuardarAdjuntosAsync(CorreoEntrante correo, MensajeBuzon mensaje, CancellationToken ct)
+    {
+        var descartados = 0;
+        var vistos = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var adjunto in mensaje.Adjuntos ?? [])
+        {
+            if (FiltroAdjuntos.MotivoPrevio(adjunto) is not null)
+            {
+                descartados++;
+                continue;
+            }
+
+            var bytes = await buzon.DescargarAdjuntoAsync(mensaje.MessageId, adjunto.IdEnBuzon, ct).ConfigureAwait(false);
+            if (FiltroAdjuntos.MotivoContenido(bytes) is not null)
+            {
+                descartados++;
+                continue;
+            }
+
+            var sha = FiltroAdjuntos.Sha256(bytes);
+            if (!vistos.Add(sha))
+                continue;
+            var nombre = FiltroAdjuntos.NombreSeguro(adjunto.Nombre);
+            var archivoId = await archivos.GuardarAsync(null, Dominio, nombre, "application/pdf", bytes, ct).ConfigureAwait(false);
+            db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto
+            {
+                Id = Guid.CreateVersion7(),
+                CorreoId = correo.Id,
+                ArchivoId = archivoId,
+                Nombre = nombre,
+                ContentType = "application/pdf",
+                TamanoBytes = bytes.LongLength,
+                Sha256 = sha,
+            });
+        }
+
+        return descartados;
+    }
+
+    /// <summary>
+    /// Pide la asociación (s5) de cada correo pendiente con menos de <see cref="MaximoIntentos"/> intentos. Cada intento suma
+    /// uno; si la asociación falla queda el tipo de error. La asociación fija el estado y la empresa del correo.
+    /// </summary>
+    internal async Task AsociarPendientesAsync(CancellationToken ct)
+    {
+        var pendientes = await db.CorreosEntrantes.AsNoTracking()
+            .Where(c => c.Estado == EstadoCorreoEntrante.Pendiente && c.Intentos < MaximoIntentos)
+            .OrderBy(c => c.RecibidoEn).Select(c => c.Id).Take(100).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var id in pendientes)
+        {
+            db.ChangeTracker.Clear();
+            string? error = null;
+            try
+            {
+                await asociador.AsociarAsync(id, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                error = $"La asociación falló ({ex.GetType().Name}).";
+                LogAsociacionFallida(logger, id, ex.GetType().Name);
+            }
+
+            db.ChangeTracker.Clear();
+            await db.CorreosEntrantes.Where(c => c.Id == id).ExecuteUpdateAsync(u => u
+                .SetProperty(c => c.Intentos, c => c.Intentos + 1)
+                .SetProperty(c => c.UltimoError, c => error ?? c.UltimoError), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Borra los correos que no quedaron asociados con más de 90 días (desde que se guardaron) y los archivos sin empresa de
+    /// sus adjuntos. Los asociados no se tocan. Los bytes en el almacén no tienen borrado desde este servicio.
+    /// </summary>
+    internal async Task<int> PurgarAsync(CancellationToken ct)
+    {
+        var limite = reloj.Ahora - Retencion;
+        var correos = await db.CorreosEntrantes.AsNoTracking()
+            .Where(c => c.Estado != EstadoCorreoEntrante.Asociado && c.TenantId == null && c.CreadoEn < limite)
+            .Select(c => c.Id).Take(500).ToListAsync(ct).ConfigureAwait(false);
+        if (correos.Count == 0)
+            return 0;
+        var archivosIds = await db.CorreoEntranteAdjuntos.AsNoTracking().Where(a => correos.Contains(a.CorreoId)).Select(a => a.ArchivoId)
+            .ToListAsync(ct).ConfigureAwait(false);
+        await db.CorreosEntrantes.Where(c => correos.Contains(c.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        if (archivosIds.Count > 0)
+            await db.Archivos.Where(a => archivosIds.Contains(a.Id) && a.TenantId == null).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        return correos.Count;
+    }
+
+    private static string Recortar(string texto, int maximo) => texto.Length > maximo ? texto[..maximo] : texto;
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Buzón de respuestas: {Guardados} correos nuevos, {Ruido} ajenos a los DP, {Repetidos} repetidos, {Descartados} adjuntos descartados.")]
+    private static partial void LogLectura(ILogger logger, int guardados, int ruido, int repetidos, int descartados);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Buzón de respuestas: no está conectado; no se leyó nada.")]
+    private static partial void LogNoConectado(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Buzón de respuestas: otra réplica lo está leyendo.")]
+    private static partial void LogOcupado(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Buzón de respuestas: se purgaron {Cantidad} correos sin asociar con más de 90 días.")]
+    private static partial void LogPurga(ILogger logger, int cantidad);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: falló la lectura ({Tipo}); se reintenta desde el mismo punto.")]
+    private static partial void LogFallo(ILogger logger, string tipo);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: falló la asociación del correo {CorreoId} ({Tipo}).")]
+    private static partial void LogAsociacionFallida(ILogger logger, Guid correoId, string tipo);
+}
