@@ -53,7 +53,7 @@ public sealed record AdjuntoCorreoDto(Guid ArchivoId, string Nombre);
 public sealed record CorreoOrganismoDto(
     Guid Id, string Remitente, string Asunto, DateTimeOffset RecibidoEn, ClasificacionCorreo Clasificacion,
     MetodoAsociacionCorreo? MetodoAsociacion, decimal? Confianza, SentidoRespuestaOt? SentidoSugerido,
-    IReadOnlyList<AdjuntoCorreoDto> Adjuntos);
+    IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo);
 
 /// <summary>Respuesta de GET /comparendos/{id}/correos-organismo.</summary>
 public sealed record CorreosOrganismoDto(DateTimeOffset? UltimaLecturaBuzon, bool BuzonConectado, IReadOnlyList<CorreoOrganismoDto> Correos);
@@ -63,7 +63,10 @@ public sealed record CandidatoDpDto(Guid DerechoPeticionId, Guid ComparendoId, s
 /// <summary>GET /buzon/sin-asociar — solo superadmin.</summary>
 public sealed record CorreoSinAsociarDto(
     Guid Id, string Remitente, string Asunto, DateTimeOffset RecibidoEn, ClasificacionCorreo Clasificacion, string? Motivo,
-    IReadOnlyList<CandidatoDpDto> Candidatos, IReadOnlyList<AdjuntoCorreoDto> Adjuntos);
+    IReadOnlyList<CandidatoDpDto> Candidatos, IReadOnlyList<AdjuntoCorreoDto> Adjuntos, string? Cuerpo);
+
+// Segunda vuelta (coordinadora, 2026-12-13): el cuerpo (texto ya recortado por s3) va al final de los dos DTO de correo;
+// nunca a logs. GET /buzon/candidatos?buscar= (solo superadmin) devuelve hasta 20 CandidatoDpDto de cualquier empresa.
 
 /// <summary>POST /buzon/correos/{id}/asignar — superadmin asigna a mano.</summary>
 public sealed record PedidoAsignarCorreo(Guid DerechoPeticionId);
