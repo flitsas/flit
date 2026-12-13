@@ -51,6 +51,12 @@ export interface CorreoSinAsociar {
   candidatos: CandidatoDp[];
   adjuntos: AdjuntoCorreo[];
   cuerpo: string | null;
+  /** El remitente pasó la verificación del correo. Sin verificar, su dominio nunca se aprende. */
+  remitenteVerificado: boolean;
+  /** Dominio registrable del remitente («sede.x.gov.co» → «x.gov.co»); null si no se pudo leer. */
+  dominioRemitente: string | null;
+  /** Lo decide la API: «automatico» (oficial y verificado, se aprende solo), «opcional» (la casilla manda) o «no». */
+  aprendizajeDominio: "automatico" | "opcional" | "no";
 }
 
 export const CLASIFICACION_CORREO: Record<string, Etiqueta> = {
@@ -115,43 +121,4 @@ export function busquedaCandidatosValida(texto: string): boolean {
 export function unirCandidatos(delCorreo: CandidatoDp[], encontrados: CandidatoDp[]): CandidatoDp[] {
   const vistos = new Set(delCorreo.map((c) => c.derechoPeticionId));
   return [...delCorreo, ...encontrados.filter((c) => !vistos.has(c.derechoPeticionId))];
-}
-
-// ---------- Aprender el dominio del organismo al asignar (s5, PedidoAsignarCorreo.aprenderDominio) ----------
-// Copia de AsociadorRespuesta.Dominio / DominiosGenericos / EsDominioPublico (core-comparendos): si cambian allá, cambiar aquí.
-
-/** Proveedores de correo y de internet que dan buzones a cualquiera: nunca se aprenden. */
-const DOMINIOS_GENERICOS = new Set([
-  "gmail.com", "googlemail.com", "hotmail.com", "hotmail.es", "outlook.com", "outlook.es", "live.com", "live.com.co", "msn.com",
-  "yahoo.com", "yahoo.es", "yahoo.com.co", "ymail.com", "icloud.com", "me.com", "mac.com", "aol.com", "protonmail.com", "proton.me",
-  "gmx.com", "zoho.com", "mail.com", "yandex.com", "flitsas.com", "flitsas.io",
-  "une.net.co", "etb.net.co", "telmex.net.co", "claro.net.co", "emcali.net.co", "epm.net.co", "tigo.com.co", "movistar.com.co",
-]);
-const SEGUNDO_NIVEL_CO = new Set(["gov", "com", "edu", "org", "net", "mil"]);
-
-/** El dominio registrable del remitente («sede.medellin.gov.co» → «medellin.gov.co»), como lo calcula la API. */
-export function dominioRemitente(remitente: string | null | undefined): string | null {
-  if (!remitente?.trim()) return null;
-  const s = remitente.trim().replace(/^<+|>+$/g, "");
-  const arroba = s.lastIndexOf("@");
-  if (arroba < 0 || arroba === s.length - 1) return null;
-  const partes = s
-    .slice(arroba + 1)
-    .trim()
-    .replace(/[>.]+$/, "")
-    .toLowerCase()
-    .split(".")
-    .filter(Boolean);
-  if (partes.length < 2) return null;
-  const largo = partes.length >= 3 && partes[partes.length - 1] === "co" && SEGUNDO_NIVEL_CO.has(partes[partes.length - 2]) ? 3 : 2;
-  return partes.slice(-Math.min(largo, partes.length)).join(".");
-}
-
-/**
- * Qué hace la casilla «Confiar en este dominio»: `no-aplica` sin dominio o con un proveedor genérico (la API nunca lo
- * aprende); `siempre` con un .gov.co (la API lo aprende aunque no se marque); `opcional` en los demás.
- */
-export function aprendizajeDominio(dominio: string | null): "no-aplica" | "siempre" | "opcional" {
-  if (!dominio || dominio.length > 253 || DOMINIOS_GENERICOS.has(dominio)) return "no-aplica";
-  return dominio.endsWith(".gov.co") ? "siempre" : "opcional";
 }

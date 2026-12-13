@@ -8,7 +8,7 @@ import { useToast } from "@/components/Toast";
 import { CuerpoCorreo } from "@/components/detalle/CorreosOrganismo";
 import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, controlCls, ETIQUETA_CLS, INPUT_CLS } from "@/components/ui/estilos";
 import { apiDownload, apiFetch } from "@/lib/api";
-import { aprendizajeDominio, BUSQUEDA_MAX, BUSQUEDA_MIN, busquedaCandidatosValida, dominioRemitente, clasificacionCorreo, unirCandidatos, type CandidatoDp, type CorreoSinAsociar } from "@/lib/buzon";
+import { BUSQUEDA_MAX, BUSQUEDA_MIN, busquedaCandidatosValida, clasificacionCorreo, unirCandidatos, type CandidatoDp, type CorreoSinAsociar } from "@/lib/buzon";
 import { formatoFechaHora } from "@/lib/format/date";
 import { useCarga } from "@/lib/useCarga";
 
@@ -53,8 +53,9 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
     apiFetch<CandidatoDp[]>("/buzon/candidatos", { signal, query: { buscar: retardado.trim() } }),
   );
   const encontrados = valida ? unirCandidatos([], busqueda.datos ?? []).filter((c) => !correo.candidatos.some((k) => k.derechoPeticionId === c.derechoPeticionId)) : [];
-  const dominio = dominioRemitente(correo.remitente);
-  const aprendizaje = aprendizajeDominio(dominio);
+  // Si se aprende el dominio lo decide la API (remitente verificado, oficial, genérico): la pantalla solo lo muestra.
+  const dominio = correo.dominioRemitente;
+  const aprendizaje = dominio ? correo.aprendizajeDominio : "no";
   const [confiar, setConfiar] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -149,10 +150,13 @@ function Asignar({ correo, onCerrar, onHecho }: { correo: CorreoSinAsociar; onCe
             </span>
           </label>
         )}
-        {aprendizaje === "siempre" && (
+        {aprendizaje === "automatico" && (
           <p className="text-xs text-muted-foreground">
             <span className="break-all font-semibold">{dominio}</span> es un dominio oficial: los próximos correos de este dominio se asociarán solos a este organismo.
           </p>
+        )}
+        {aprendizaje === "no" && correo.remitenteVerificado === false && (
+          <p className="text-xs text-muted-foreground">No se pudo verificar el remitente: este correo se asigna, pero su dominio no se aprende.</p>
         )}
         <p className="text-xs text-muted-foreground">Al asignarlo, la empresa del correo es la del derecho de petición elegido y queda registrado quién lo asignó.</p>
         {error && (
