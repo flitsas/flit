@@ -37,6 +37,7 @@ const conCorreo: CorreosOrganismo = {
       confianza: 0.92,
       sentidoSugerido: "Desfavorable",
       adjuntos: [{ archivoId: "a1", nombre: "respuesta-organismo.pdf" }],
+      cuerpo: "Cordial saludo.\n\nAdjuntamos la respuesta <b>de fondo</b>.",
     },
   ],
 };
@@ -97,6 +98,15 @@ describe("Respuesta del organismo por correo", () => {
     montar(ctx());
     await screen.findByText(/Todavía no ha llegado ningún correo/);
     expect(screen.getByRole("button", { name: /Registrar respuesta del organismo/ }).className).toBe(BOTON_PRIMARIO_CLS);
+  });
+
+  it("«Ver correo» muestra el texto del correo en texto plano, con sus saltos de línea y sin interpretar HTML", async () => {
+    montar(ctx());
+    fireEvent.click(await screen.findByRole("button", { name: /Ver correo/ }));
+    const cuerpo = within(await screen.findByRole("dialog")).getByTestId("cuerpo-correo");
+    expect(cuerpo.textContent).toBe("Cordial saludo.\n\nAdjuntamos la respuesta <b>de fondo</b>.");
+    expect(cuerpo.querySelector("b")).toBeNull();
+    expect(cuerpo.className).toContain("whitespace-pre-wrap");
   });
 
   it("«No es de este comparendo» pide confirmación y desasocia", async () => {

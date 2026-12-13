@@ -45,7 +45,31 @@ function filas(c: CorreoOrganismo) {
   ];
 }
 
-/** «Ver correo»: los datos del correo y sus adjuntos. El cuerpo no se muestra (no se guarda para la gestora). */
+/**
+ * El texto del correo tal cual llegó, en texto plano: React lo escapa (nunca se interpreta como HTML) y se respetan los
+ * saltos de línea. Si es largo, se desplaza dentro de su caja.
+ */
+export function CuerpoCorreo({ cuerpo }: { cuerpo: string | null }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-[11px] font-semibold text-muted-foreground">Texto del correo</span>
+      {cuerpo?.trim() ? (
+        <div
+          className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-3 text-sm"
+          data-testid="cuerpo-correo"
+          tabIndex={0}
+          aria-label="Texto del correo"
+        >
+          {cuerpo}
+        </div>
+      ) : (
+        <span className="text-sm text-muted-foreground">El correo no trae texto.</span>
+      )}
+    </div>
+  );
+}
+
+/** «Ver correo»: los datos del correo, sus adjuntos y su texto. */
 function VerCorreo({ correo, onCerrar }: { correo: CorreoOrganismo; onCerrar: () => void }) {
   return (
     <Modal icono="log-mensajes"
@@ -63,7 +87,10 @@ function VerCorreo({ correo, onCerrar }: { correo: CorreoOrganismo; onCerrar: ()
         </div>
       }
     >
-      <ListaDefinicion columnas={2} vacio="—" items={filas(correo)} />
+      <div className="flex flex-col gap-4">
+        <ListaDefinicion columnas={2} vacio="—" items={filas(correo)} />
+        <CuerpoCorreo cuerpo={correo.cuerpo} />
+      </div>
     </Modal>
   );
 }
