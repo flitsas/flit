@@ -367,6 +367,31 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         favorables.ToString().Should().NotContain(e.ComparendoId.ToString());
     }
 
+    [Fact]
+    public async Task HU15032_Cuadre_FichaDePlacaYDeudaDeKpis_CuentanElPorConfirmarInactivo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var e = await PrepararAsync("FH-0012", valor: 300m);
+        await DesaparecerAsync(e);
+        (await ComparendoAsync(e)).Activo.Should().BeFalse();
+
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var reportes = scope.ServiceProvider.GetRequiredService<ServicioReportes>();
+        var alcance = new Alcance(e.Empresa, null, DateOnly.MinValue, DateOnly.MaxValue);
+        var k = await reportes.KpisAsync(alcance, ct);
+        var ficha = await reportes.FichaPlacaAsync(alcance, "ABC124", 1, ct);
+        (k.ComparendosConDeuda, k.DeudaActivaTotal).Should().Be((1, 300m));
+        ficha!.Pendientes.Should().Be(new Monto(k.ComparendosConDeuda, k.DeudaActivaTotal), "la ficha de placa cuadra con la deuda de los KPIs");
+        var dinero = await reportes.DineroAsync(alcance, scope.ServiceProvider.GetRequiredService<ConsultaBandeja>(), ct);
+        (dinero.Exigible.Cantidad + dinero.NoExigible.Cantidad).Should().Be(k.ComparendosConDeuda);
+
+        // Al confirmarse deja de ser deuda en las tres.
+        await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == e.DpId).ExecuteUpdateAsync(u => u.SetProperty(d => d.RespuestaSentido, SentidoRespuestaOt.Favorable)));
+        (await reportes.KpisAsync(alcance, ct)).ComparendosConDeuda.Should().Be(0);
+        (await reportes.FichaPlacaAsync(alcance, "ABC124", 1, ct))!.Pendientes.Cantidad.Should().Be(0);
+    }
+
     [Theory]
     [InlineData(null, null, false)]
     [InlineData("NO PAGADO", null, false)]
