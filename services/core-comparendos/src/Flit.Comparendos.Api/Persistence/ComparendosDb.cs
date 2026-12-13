@@ -79,6 +79,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<CorreoEntrante> CorreosEntrantes => Set<CorreoEntrante>();
     public DbSet<CorreoEntranteAdjunto> CorreoEntranteAdjuntos => Set<CorreoEntranteAdjunto>();
     public DbSet<BuzonEstado> BuzonEstado => Set<BuzonEstado>();
+    public DbSet<OrganismoTransitoDominio> OrganismosTransitoDominio => Set<OrganismoTransitoDominio>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -150,6 +151,16 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.Cursor).HasMaxLength(4000);
             e.Property(x => x.UltimoError).HasMaxLength(500);
+        });
+        m.Entity<OrganismoTransitoDominio>(e =>
+        {
+            e.ToTable("organismo_transito_dominio");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Dominio).HasMaxLength(253);
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.HasIndex(x => new { x.OrganismoTransitoId, x.Dominio }).IsUnique();
+            e.HasIndex(x => x.Dominio);
+            e.HasOne<OrganismoTransito>().WithMany().HasForeignKey(x => x.OrganismoTransitoId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 

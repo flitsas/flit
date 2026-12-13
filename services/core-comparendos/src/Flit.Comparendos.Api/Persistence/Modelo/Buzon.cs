@@ -60,3 +60,23 @@ public sealed class BuzonEstado
     public DateTimeOffset? UltimaLecturaEn { get; set; }
     public string? UltimoError { get; set; }
 }
+
+/// <summary>
+/// Épica #14915: dominio desde el que responde un organismo (además de los de sus correos de radicación), por ejemplo
+/// el de su proveedor de PQRS. Se aprende cuando el superadmin asigna a mano un correo de ese dominio, o se registra a
+/// mano. Tabla propia: la réplica diaria del catálogo de organismos no la pisa.
+/// </summary>
+public sealed class OrganismoTransitoDominio : Auditada
+{
+    public Guid Id { get; set; }
+    public Guid OrganismoTransitoId { get; set; }
+
+    /// <summary>Dominio en minúsculas, sin «@» (p. ej. «1cero1.com»).</summary>
+    public string Dominio { get; set; } = string.Empty;
+
+    /// <summary>«APRENDIDO» (asignación manual) o «MANUAL».</summary>
+    public string Origen { get; set; } = "APRENDIDO";
+
+    /// <summary>Correo con el que se aprendió, para auditar.</summary>
+    public Guid? CorreoEntranteId { get; set; }
+}
