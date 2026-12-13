@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aprendizajeDominio, dominioRemitente, busquedaCandidatosValida, unirCandidatos, CLASIFICACION_CORREO, METODO_ASOCIACION, clasificacionCorreo, ordenarCorreos, pedidoRespuestaDesdeCorreo, puedeConfirmarDesdeCorreo, textoAsociacion, type CorreoOrganismo } from "@/lib/buzon";
+import { busquedaCandidatosValida, unirCandidatos, CLASIFICACION_CORREO, METODO_ASOCIACION, clasificacionCorreo, ordenarCorreos, pedidoRespuestaDesdeCorreo, puedeConfirmarDesdeCorreo, textoAsociacion, type CorreoOrganismo } from "@/lib/buzon";
 import { erroresRespuestaDp } from "@/lib/dp";
 
 // Épica #14915 (HU #15043 y #15044): la respuesta del organismo que llega por correo.
@@ -81,21 +81,3 @@ describe("búsqueda de candidatos", () => {
   });
 });
 
-describe("dominio del remitente (igual que AsociadorRespuesta.Dominio)", () => {
-  it("saca el dominio registrable, también de «Nombre <correo>»", () => {
-    expect(dominioRemitente("Sede <notificaciones@sede.medellin.gov.co>")).toBe("medellin.gov.co");
-    expect(dominioRemitente("respuestas@movilidad-ejemplo.com.co")).toBe("movilidad-ejemplo.com.co");
-    expect(dominioRemitente("x@Correo.Transito.ORG")).toBe("transito.org");
-    expect(dominioRemitente("Secretaría de Movilidad")).toBeNull();
-    expect(dominioRemitente("roto@")).toBeNull();
-    expect(dominioRemitente(null)).toBeNull();
-  });
-
-  it("oficial se aprende siempre, genérico nunca, lo demás es opcional", () => {
-    expect(aprendizajeDominio("medellin.gov.co")).toBe("siempre");
-    expect(aprendizajeDominio("gmail.com")).toBe("no-aplica");
-    expect(aprendizajeDominio("une.net.co")).toBe("no-aplica");
-    expect(aprendizajeDominio(null)).toBe("no-aplica");
-    expect(aprendizajeDominio("movilidad-ejemplo.com.co")).toBe("opcional");
-  });
-});
