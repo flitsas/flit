@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLASIFICACION_CORREO, METODO_ASOCIACION, clasificacionCorreo, ordenarCorreos, pedidoRespuestaDesdeCorreo, puedeConfirmarDesdeCorreo, textoAsociacion, type CorreoOrganismo } from "@/lib/buzon";
+import { busquedaCandidatosValida, unirCandidatos, CLASIFICACION_CORREO, METODO_ASOCIACION, clasificacionCorreo, ordenarCorreos, pedidoRespuestaDesdeCorreo, puedeConfirmarDesdeCorreo, textoAsociacion, type CorreoOrganismo } from "@/lib/buzon";
 import { erroresRespuestaDp } from "@/lib/dp";
 
 // Épica #14915 (HU #15043 y #15044): la respuesta del organismo que llega por correo.
@@ -13,6 +13,7 @@ const correo = (mas: Partial<CorreoOrganismo> = {}): CorreoOrganismo => ({
   confianza: 0.92,
   sentidoSugerido: "Favorable",
   adjuntos: [{ archivoId: "a1", nombre: "respuesta-organismo.pdf" }],
+  cuerpo: null,
   ...mas,
 });
 
@@ -63,5 +64,19 @@ describe("confirmar desde el correo", () => {
     const f = { radicadoOt: "RAD-77", fecha: "2026-12-08", sentido: "Favorable" as const, archivo: null };
     expect(erroresRespuestaDp(f, "2026-11-04", "2026-12-13", true)).toEqual([]);
     expect(erroresRespuestaDp(f, "2026-11-04", "2026-12-13")).toContain("Adjunta el PDF de la respuesta del organismo.");
+  });
+});
+
+describe("búsqueda de candidatos", () => {
+  it("solo se busca con 3 a 60 caracteres, sin contar los espacios de los bordes", () => {
+    expect(busquedaCandidatosValida("  AB ")).toBe(false);
+    expect(busquedaCandidatosValida("ABC")).toBe(true);
+    expect(busquedaCandidatosValida("x".repeat(60))).toBe(true);
+    expect(busquedaCandidatosValida("x".repeat(61))).toBe(false);
+  });
+
+  it("une candidatos sin repetir el mismo derecho de petición", () => {
+    const c = (id: string) => ({ derechoPeticionId: id, comparendoId: "c", empresa: "E", radicadoDp: id, placa: null, numeroComparendo: "1" });
+    expect(unirCandidatos([c("a")], [c("a"), c("b")]).map((x) => x.derechoPeticionId)).toEqual(["a", "b"]);
   });
 });

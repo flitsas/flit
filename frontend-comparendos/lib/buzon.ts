@@ -20,6 +20,8 @@ export interface CorreoOrganismo {
   confianza: number | null;
   sentidoSugerido: string | null;
   adjuntos: AdjuntoCorreo[];
+  /** Texto plano del correo; se muestra tal cual (nunca como HTML). */
+  cuerpo: string | null;
 }
 
 /** `GET /comparendos/{id}/correos-organismo`. */
@@ -48,6 +50,7 @@ export interface CorreoSinAsociar {
   motivo: string | null;
   candidatos: CandidatoDp[];
   adjuntos: AdjuntoCorreo[];
+  cuerpo: string | null;
 }
 
 export const CLASIFICACION_CORREO: Record<string, Etiqueta> = {
@@ -98,4 +101,18 @@ export function ordenarCorreos(correos: CorreoOrganismo[]): CorreoOrganismo[] {
 /** Cuerpo de `POST /comparendos/{id}/dp/respuesta-desde-correo` (`PedidoRespuestaDesdeCorreo`). */
 export function pedidoRespuestaDesdeCorreo(correoId: string, archivoId: string, radicadoOt: string, fecha: string, sentido: "Favorable" | "Desfavorable") {
   return { correoId, archivoId, radicadoOt: radicadoOt.trim(), fecha, sentido };
+}
+
+/** `GET /buzon/candidatos?buscar=`: la API exige entre 3 y 60 caracteres (sin contar espacios de los bordes). */
+export const BUSQUEDA_MIN = 3;
+export const BUSQUEDA_MAX = 60;
+export function busquedaCandidatosValida(texto: string): boolean {
+  const t = texto.trim();
+  return t.length >= BUSQUEDA_MIN && t.length <= BUSQUEDA_MAX;
+}
+
+/** Los candidatos del correo primero y luego los encontrados, sin repetir el mismo derecho de petición. */
+export function unirCandidatos(delCorreo: CandidatoDp[], encontrados: CandidatoDp[]): CandidatoDp[] {
+  const vistos = new Set(delCorreo.map((c) => c.derechoPeticionId));
+  return [...delCorreo, ...encontrados.filter((c) => !vistos.has(c.derechoPeticionId))];
 }
