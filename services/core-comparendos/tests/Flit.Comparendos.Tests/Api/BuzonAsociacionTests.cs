@@ -242,6 +242,27 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
     }
 
     [Fact]
+    public async Task DpPorConfirmar_RecibeSuCorreo_PorPlaca()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var e = await EmpresaAsync();
+        var dp = await DpAsync(e);
+        await ReafirmarAsync(dp);
+        // El comparendo desapareció de la fuente: el DP quedó con la respuesta automática, esperando la real del organismo.
+        await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == dp.DpId).ExecuteUpdateAsync(u => u
+            .SetProperty(d => d.Estado, EstadoDp.Respondido)
+            .SetProperty(d => d.RespuestaSentido, SentidoRespuestaOt.FavorablePorConfirmar)
+            .SetProperty(d => d.RespuestaOrigen, OrigenRespuestaOt.AutomaticaDesaparicion), Ct));
+        var m = Guid.NewGuid().ToString("N");
+        api.Lectura.PorMarcador[$"pc{m}"] = Lectura(placa: dp.Placa);
+
+        var r = await AsociarAsync(await CorreoAsync("respuestas@movilidad.test", "Respuesta", "Ver adjunto.", marcadoresPdf: $"pc{m}"));
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Asociado, r.Motivo);
+        r.DerechoPeticionId.Should().Be(dp.DpId, "el correo del organismo es justo lo que confirma o reemplaza la respuesta automática");
+    }
+
+    [Fact]
     public async Task RemitenteAjenoAlOrganismo_ConElRadicadoDelDp_NoSeAsociaSolo()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);

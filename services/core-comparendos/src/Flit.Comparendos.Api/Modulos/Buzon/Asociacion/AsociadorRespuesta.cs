@@ -276,7 +276,10 @@ public sealed partial class AsociadorRespuesta(
         var dia = DateOnly.FromDateTime(recibido.ToOffset(Colombia).DateTime);
         var desde = dia.AddDays(-opciones.Value.VentanaDias);
         var enviados = db.DerechosPeticion.AsNoTracking().Where(d => d.FechaRadicacion != null && d.FechaRadicacion <= dia);
-        var esperando = enviados.Where(d => d.FechaRadicacion >= desde && d.Estado == EstadoDp.Enviado);
+        // «Esperando» = sin respuesta real del organismo: enviado, o con la respuesta automática por desaparición (por
+        // confirmar o confirmada), que el correo del organismo viene justo a confirmar o reemplazar.
+        var esperando = enviados.Where(d => d.FechaRadicacion >= desde
+            && (d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion));
         IQueryable<Guid> q = p.Metodo switch
         {
             MetodoAsociacionCorreo.RadicadoOrganismo => enviados.Where(d => d.RadicadoOrganismo == p.Valor).Select(d => d.Id),
@@ -289,7 +292,7 @@ public sealed partial class AsociadorRespuesta(
         return (await q.Take(200).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
     }
 
-    /// <summary>DP esperando respuesta, dentro de la ventana, enviados a un buzón del mismo dominio que el remitente.</summary>
+    /// <summary>DP sin respuesta real del organismo (enviado o con respuesta automática), dentro de la ventana, enviados a un buzón del mismo dominio que el remitente.</summary>
     private async Task<HashSet<Guid>> CandidatosPorRemitenteAsync(string dominio, DateTimeOffset recibido, CancellationToken ct)
     {
         if (DominiosGenericos.Contains(dominio))
@@ -298,7 +301,8 @@ public sealed partial class AsociadorRespuesta(
         var desde = dia.AddDays(-opciones.Value.VentanaDias);
         var organismos = await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.Dominio == dominio).Select(o => o.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
         var filas = await db.DerechosPeticion.AsNoTracking()
-            .Where(d => d.Estado == EstadoDp.Enviado && d.FechaRadicacion != null && d.FechaRadicacion <= dia && d.FechaRadicacion >= desde)
+            .Where(d => (d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion)
+                && d.FechaRadicacion != null && d.FechaRadicacion <= dia && d.FechaRadicacion >= desde)
             .Select(d => new { d.Id, d.CorreosDestino, d.OrganismoTransitoId }).Take(5000).ToListAsync(ct).ConfigureAwait(false);
         return filas.Where(f => organismos.Contains(f.OrganismoTransitoId) || f.CorreosDestino.Any(c => Dominio(c) == dominio)).Select(f => f.Id).ToHashSet();
     }
