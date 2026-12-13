@@ -69,7 +69,11 @@ public sealed record CorreoSinAsociarDto(
 // nunca a logs. GET /buzon/candidatos?buscar= (solo superadmin) devuelve hasta 20 CandidatoDpDto de cualquier empresa.
 
 /// <summary>POST /buzon/correos/{id}/asignar — superadmin asigna a mano.</summary>
-public sealed record PedidoAsignarCorreo(Guid DerechoPeticionId);
+/// <remarks>
+/// Segunda vuelta B1 (JULES): un dominio *.gov.co del remitente se aprende solo; cualquier otro (p. ej. el proveedor de
+/// notificaciones de un municipio) solo si el superadmin lo confirma con <paramref name="AprenderDominio"/>.
+/// </remarks>
+public sealed record PedidoAsignarCorreo(Guid DerechoPeticionId, bool AprenderDominio = false);
 
 /// <summary>
 /// POST /comparendos/{id}/dp/respuesta-desde-correo — la gestora confirma la respuesta con el PDF del correo ya guardado

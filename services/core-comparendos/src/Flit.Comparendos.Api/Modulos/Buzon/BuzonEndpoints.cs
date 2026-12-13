@@ -58,7 +58,10 @@ public static class BuzonEndpoints
             throw ReglaException.Conflicto("CORREO_CON_RESPUESTA", "La respuesta del DP se registró con el archivo de este correo; no se puede desasociar.");
         var dpId = correo.DerechoPeticionId;
         await asociador.QuitarAsociacionAsync(correo, "Desasociado por la gestora.", ct).ConfigureAwait(false);
-        auditoria.Registrar(c.TenantId, "correo_entrante", correo.Id, "desasociar", new CambioCampo("derechoPeticionId", dpId, null));
+        // B1: el dominio que haya aprendido este correo NO se borra; queda anotado en la auditoría.
+        var aprendidos = await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.CorreoEntranteId == correo.Id).Select(o => o.Dominio).ToListAsync(ct).ConfigureAwait(false);
+        auditoria.Registrar(c.TenantId, "correo_entrante", correo.Id, "desasociar",
+            [new CambioCampo("derechoPeticionId", dpId, null), .. aprendidos.Select(d => new CambioCampo("dominioAprendidoConservado", d, d))]);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.NoContent();
     }
@@ -145,6 +148,10 @@ public static class BuzonEndpoints
             ?? throw ReglaException.NoEncontrado("El derecho de petición enviado");
         await asociador.AplicarAsociacionAsync(correo, dp, MetodoAsociacionCorreo.Manual, 1m, Actor.De(usuario), ct).ConfigureAwait(false);
         auditoria.Registrar(dp.TenantId, "correo_entrante", correo.Id, "asignar", new CambioCampo("derechoPeticionId", null, dp.Id));
+        // B1: el dominio del remitente queda aprendido para el organismo (la próxima vez se asocia solo). Catálogo global: sin empresa.
+        if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } aprendido)
+            auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_dominio",
+                new CambioCampo("dominio", null, aprendido), new CambioCampo("correoEntranteId", null, correo.Id));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.NoContent();
     }
