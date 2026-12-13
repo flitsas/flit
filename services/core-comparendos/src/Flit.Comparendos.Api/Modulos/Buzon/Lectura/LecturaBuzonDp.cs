@@ -129,7 +129,8 @@ public sealed partial class LecturaBuzonDp(
                 MessageId = messageId,
                 Remitente = Recortar(mensaje.Remitente ?? string.Empty, 254),
                 Asunto = Recortar(mensaje.Asunto ?? string.Empty, 300),
-                RecibidoEn = mensaje.RecibidoEn,
+                // La fecha del correo trae la zona del remitente (p. ej. -05:00); Postgres timestamptz solo acepta UTC.
+                RecibidoEn = mensaje.RecibidoEn.ToUniversalTime(),
                 Cuerpo = mensaje.Cuerpo is null ? null : Recortar(mensaje.Cuerpo, MaximoCuerpo),
                 Clasificacion = clasificacion,
                 // F0e: lo que dijo el servidor receptor sobre el remitente (s5 exige dmarc=pass). Nunca va a logs.

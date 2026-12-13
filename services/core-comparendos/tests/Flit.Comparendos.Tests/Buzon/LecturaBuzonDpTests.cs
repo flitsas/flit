@@ -126,6 +126,21 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         new(id, "pqr@transito.gov.co", asunto, new DateTimeOffset(2026, 12, 10, 15, 0, 0, TimeSpan.Zero), cuerpo, adjuntos);
 
     [Fact]
+    public async Task Correo_con_hora_de_Colombia_se_guarda_en_utc_y_la_lectura_no_falla()
+    {
+        Saltar();
+        var bogota = new DateTimeOffset(2026, 12, 10, 10, 15, 0, TimeSpan.FromHours(-5));
+        api.Buzon.Mensajes.Add(new MensajeBuzon("<co@org>", "pqr@transito.gov.co", "Radicación exitosa - 2025-1", bogota, "Su petición fue radicada", []));
+
+        await CorrerAsync();
+
+        var correo = await api.EnDbAsync(db => db.CorreosEntrantes.AsNoTracking().SingleAsync(Ct));
+        correo.RecibidoEn.Should().Be(bogota, "es el mismo instante");
+        correo.RecibidoEn.Offset.Should().Be(TimeSpan.Zero);
+        (await api.EnDbAsync(db => db.BuzonEstado.Select(e => e.UltimoError).SingleAsync(Ct))).Should().BeNull("las fechas de los correos reales traen la zona del remitente");
+    }
+
+    [Fact]
     public async Task Guarda_cada_correo_una_sola_vez_y_pide_asociarlo_una_vez()
     {
         Saltar();
