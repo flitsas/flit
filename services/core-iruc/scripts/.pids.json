@@ -1,0 +1,10 @@
+{
+  "core-api": 22168,
+  "gateway": 14668,
+  "core-consultas": 18260,
+  "core-identity": 19108,
+  "core-iruc": 9676,
+  "mock-proveedor": 13956,
+  "hub": 7676,
+  "frontend-iruc": 23920
+}

@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package flit.consultas.v1;
+
+option csharp_namespace = "Flit.Consultas.Grpc.V1";
+
+// Contador atómico de cupos de consulta (Épica #14780 IRUC, HU #14848). ADITIVO y apagado por defecto: el servicio solo
+// lo expone si `Consultas:Cupos:Habilitado=true`; no cambia nada de ConsultasService ni del consumo existente de FLIT 2.
+// Un cupo se identifica por (empresa, servicio). El cupo total lo fija quien lo vende (core-iruc); este contador solo
+// garantiza que lo consumido nunca sobrepase el total aunque haya reservas simultáneas.
+//
+// Autenticación: token de servicio con `aud=consultas` y scope `platform.consultas.admin`; solo svc-iruc.
+service CuposConsultaService {
+  // Fija el cupo total (idempotente: el mismo valor dos veces deja lo mismo). No toca lo ya consumido.
+  rpc FijarTotal(FijarTotalRequest) returns (FijarTotalResponse);
+
+  // Reserva una consulta si queda cupo. Atómico: dos reservas simultáneas con un solo cupo restante, una sola gana.
+  rpc Reservar(ReservarRequest) returns (ReservarResponse);
+
+  // Devuelve una reserva (la consulta falló). Nunca deja el consumido por debajo de cero.
+  rpc Devolver(DevolverRequest) returns (DevolverResponse);
+
+  rpc Obtener(ObtenerRequest) returns (ObtenerResponse);
+}
+
+message ReservarRequest {
+  string tenant_id = 1;
+  string servicio = 2;
+}
+
+message DevolverRequest {
+  string tenant_id = 1;
+  string servicio = 2;
+}
+
+message ObtenerRequest {
+  string tenant_id = 1;
+  string servicio = 2;
+}
+
+message FijarTotalResponse {
+  EstadoCupo estado = 1;
+}
+
+message DevolverResponse {
+  EstadoCupo estado = 1;
+}
+
+message ObtenerResponse {
+  EstadoCupo estado = 1;
+}
+
+message FijarTotalRequest {
+  string tenant_id = 1;
+  string servicio = 2;
+  int64 total = 3;
+}
+
+message EstadoCupo {
+  // false si nunca se fijó un total para (empresa, servicio).
+  bool existe = 1;
+  int64 total = 2;
+  int64 consumido = 3;
+}
+
+message ReservarResponse {
+  // false = sin cupo (agotado o inexistente): no se descontó nada.
+  bool reservado = 1;
+  EstadoCupo estado = 2;
+}

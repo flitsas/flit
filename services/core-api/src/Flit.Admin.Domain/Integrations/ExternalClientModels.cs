@@ -46,7 +46,8 @@ public sealed record ExternalClientCredentials(
     IReadOnlyList<string> Scopes,
     int FailedAttempts,
     DateTimeOffset? LockedUntil,
-    string Tipo = ExternalIntegrationTypes.Externa);
+    string Tipo = ExternalIntegrationTypes.Externa,
+    Guid? CompanyId = null);
 
 /// <summary>HU #13088 — cambios de administración; <c>null</c> = sin cambio.</summary>
 public sealed record ExternalClientChanges(

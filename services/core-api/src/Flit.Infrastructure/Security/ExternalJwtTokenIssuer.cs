@@ -103,10 +103,11 @@ public sealed class ExternalJwtTokenIssuer(
 {
     public const string ClientIdClaim = "client_id";
     public const string ScopeClaim = "scope";
+    public const string CompanyIdClaim = "company_id";
 
     public bool IsAvailable => keyMaterial.IsAvailable;
 
-    public ExternalAccessToken Issue(string clientId, IReadOnlyList<string> scopes)
+    public ExternalAccessToken Issue(string clientId, IReadOnlyList<string> scopes, Guid? companyId = null)
     {
         ArgumentNullException.ThrowIfNull(clientId);
         ArgumentNullException.ThrowIfNull(scopes);
@@ -124,6 +125,11 @@ public sealed class ExternalJwtTokenIssuer(
             new(ClientIdClaim, clientId),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
         };
+        // Épica #14780: el pase de una integración ligada a compañía dice a cuál. Sin este claim no hay alcance de compañía.
+        if (companyId is { } compania)
+        {
+            claims.Add(new Claim(CompanyIdClaim, compania.ToString("D")));
+        }
         claims.AddRange(scopes.Select(scope => new Claim(ScopeClaim, scope)));
 
         var token = new JwtSecurityToken(

@@ -46,6 +46,11 @@ export interface ActionsMenuProps {
   attention?: boolean;
   /** Tooltip / título extra cuando `attention` es true. */
   attentionHint?: string;
+  /**
+   * `acciones`: el aspecto del menú de Trámites (ítems de 40 px separados por una línea, texto azul al pasar el puntero).
+   * Por defecto, el compacto de siempre; no cambia a los demás productos.
+   */
+  estilo?: "compacto" | "acciones";
 }
 
 type MenuCoords = { top: number; left: number; minWidth: number };
@@ -57,7 +62,9 @@ export function ActionsMenu({
   className = "",
   attention = false,
   attentionHint,
+  estilo = "compacto",
 }: ActionsMenuProps) {
+  const acciones = estilo === "acciones";
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<MenuCoords | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -181,7 +188,7 @@ export function ActionsMenu({
         aria-label={ariaLabel}
         onKeyDown={onMenuKeyDown}
         style={{ top: coords.top, left: coords.left, minWidth: coords.minWidth }}
-        className="fixed z-[200] rounded-xl border bg-card p-1 shadow-[var(--shadow-modal)]"
+        className={acciones ? "fixed z-[200] max-h-[70vh] overflow-y-auto overscroll-contain rounded-[9px] border bg-card px-4 py-1 shadow-[var(--shadow-modal)]" : "fixed z-[200] rounded-xl border bg-card p-1 shadow-[var(--shadow-modal)]"}
       >
         {items.map((item, i) => {
           const Icon = item.icon;
@@ -204,7 +211,7 @@ export function ActionsMenu({
                 close();
                 item.onSelect();
               }}
-              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-flit-brand/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${
+              className={`${acciones ? "flex min-h-10 w-full items-center gap-2 border-t border-[color:var(--di-border)] px-0 py-2 text-left text-sm font-medium transition first:border-t-0 hover:text-[color:var(--kit-azul-texto)] disabled:cursor-not-allowed disabled:opacity-40" : "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-flit-brand/10 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"} ${
                 item.attention
                   ? "bg-[var(--badge-warning-bg)] text-[var(--badge-warning-fg)] hover:brightness-95"
                   : item.tone === "danger"

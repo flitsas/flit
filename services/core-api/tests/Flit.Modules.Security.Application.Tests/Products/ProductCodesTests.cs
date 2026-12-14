@@ -12,9 +12,9 @@ namespace Flit.Modules.Security.Application.Tests.Products;
 public sealed class ProductCodesTests
 {
     [Fact]
-    public void All_son_los_cuatro_codigos_del_contrato_v1_mas_caja()
+    public void All_son_los_cuatro_codigos_del_contrato_v1_mas_caja_e_iruc()
     {
-        ProductCodes.All.Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "caja");
+        ProductCodes.All.Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "caja", "iruc");
     }
 
     [Fact]

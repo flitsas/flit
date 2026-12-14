@@ -36,6 +36,9 @@ env:
   # HU #13734 (F00.1-H8): Diagnóstico, API y app web (perfil «diagnostico» del compose).
   CORE_DIAGNOSTICO_IMAGE: ghcr.io/flitsas/flitdev/core-diagnostico
   FRONTEND_DIAGNOSTICO_IMAGE: ghcr.io/flitsas/flitdev/frontend-diagnostico
+  # Épica #14780: IRUC, API y app web (perfil «iruc» del compose).
+  CORE_IRUC_IMAGE: ghcr.io/flitsas/flitdev/core-iruc
+  FRONTEND_IRUC_IMAGE: ghcr.io/flitsas/flitdev/frontend-iruc
 
 jobs:
   # ── Resolver ambiente segun la rama ─────────────────────────────────────────
@@ -62,6 +65,8 @@ jobs:
       core_comparendos_port: ${{ steps.env.outputs.core_comparendos_port }}
       diagnostico_port: ${{ steps.env.outputs.diagnostico_port }}
       core_diagnostico_port: ${{ steps.env.outputs.core_diagnostico_port }}
+      iruc_port: ${{ steps.env.outputs.iruc_port }}
+      core_iruc_port: ${{ steps.env.outputs.core_iruc_port }}
       suite_env: ${{ steps.env.outputs.suite_env }}
       tramites_domain: ${{ steps.env.outputs.tramites_domain }}
       personanatural_origin: ${{ steps.env.outputs.personanatural_origin }}
@@ -92,6 +97,7 @@ jobs:
               front_port=6001; gateway_port=6002; core_port=6003; python_port=6012; migracion_port=6030; hub_port=6022; identity_port=6025
               comparendos_port=6023; core_comparendos_port=6028
               diagnostico_port=6024; core_diagnostico_port=6032
+              iruc_port=6035; core_iruc_port=6037
               # FLIT Suite (contrato §1): prefijo de ambiente de los hosts; vacío en PDN.
               suite_env=
               tramites_domain=tramites.flitsas.com
@@ -106,6 +112,7 @@ jobs:
               front_port=5001; gateway_port=5002; core_port=5003; python_port=5012; migracion_port=5030; hub_port=5022; identity_port=5025
               comparendos_port=5023; core_comparendos_port=5028
               diagnostico_port=5024; core_diagnostico_port=5032
+              iruc_port=5035; core_iruc_port=5037
               suite_env=qa
               tramites_domain=qa.tramites.flitsas.online
               personanatural_origin=https://qa.personas.flitsas.online
@@ -120,6 +127,7 @@ jobs:
               front_port=4001; gateway_port=4002; core_port=4003; python_port=4012; migracion_port=4030; hub_port=4022; identity_port=4025
               comparendos_port=4023; core_comparendos_port=4028
               diagnostico_port=4024; core_diagnostico_port=4032
+              iruc_port=4035; core_iruc_port=4037
               suite_env=dev
               tramites_domain=dev.tramites.flitsas.online
               personanatural_origin=https://dev.personas.flitsas.online
@@ -158,6 +166,8 @@ jobs:
             echo "core_comparendos_port=$core_comparendos_port"
             echo "diagnostico_port=$diagnostico_port"
             echo "core_diagnostico_port=$core_diagnostico_port"
+            echo "iruc_port=$iruc_port"
+            echo "core_iruc_port=$core_iruc_port"
             echo "suite_env=$suite_env"
             echo "tramites_domain=$tramites_domain"
             # Solo DEV y QA lo definen; en PDN queda vacío (sin dominio del portal todavía).
@@ -1226,6 +1236,171 @@ jobs:
           cache-from: type=gha,scope=frontend-personanatural
           cache-to: type=gha,mode=max,scope=frontend-personanatural
 
+  # Épica #14780: core-iruc (perfil «iruc»; ver docs/suite/servicio-nuevo.md).
+  build-core-iruc:
+    name: Build & push core-iruc (.NET) image
+    needs: setup
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.reuse.outputs.digest || steps.build.outputs.digest }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pre-pull BuildKit (reintentos ante timeouts de Docker Hub)
+        if: vars.RUNNER == ''
+        run: |
+          for i in 1 2 3 4 5; do
+            docker pull moby/buildkit:buildx-stable-1 && exit 0
+            echo "Intento $i fallo; reintentando en 15s..."
+            sleep 15
+          done
+          echo "No se pudo descargar moby/buildkit tras 5 intentos"; exit 1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ vars.RUNNER == '' && 'docker-container' || 'docker' }}
+          driver-opts: ${{ vars.RUNNER == '' && 'image=moby/buildkit:buildx-stable-1' || '' }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Reuse previous image when unchanged
+        id: reuse
+        uses: ./.github/actions/reuse-image
+        with:
+          image: ${{ env.CORE_IRUC_IMAGE }}
+          tag: ${{ needs.setup.outputs.image_tag }}
+          paths: |
+            services/core-iruc
+            services/core-api/Directory.Build.props
+            services/core-api/Directory.Packages.props
+            services/core-api/src/Flit.Platform.Sdk
+            services/core-api/src/Flit.Modules.Security.Domain
+            services/core-identity/Directory.Build.props
+            services/core-identity/Directory.Packages.props
+            services/core-identity/src/Flit.Platform.Grpc.Contracts
+            services/core-identity/src/Flit.Identidad.Grpc.Contracts
+            services/core-consultas/Directory.Build.props
+            services/core-consultas/Directory.Packages.props
+            services/core-consultas/src/Flit.Consultas.Grpc.Contracts
+            contracts/proto
+
+      - name: Extract metadata — core-iruc
+        id: meta
+        if: steps.reuse.outputs.reused != 'true'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.CORE_IRUC_IMAGE }}
+          tags: |
+            type=sha,prefix=sha-,format=long
+            type=raw,value=${{ needs.setup.outputs.image_tag }}
+            type=raw,value=latest,enable=${{ github.ref_name == 'release' }}
+
+      - name: Build and push core-iruc
+        id: build
+        if: steps.reuse.outputs.reused != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services
+          build-contexts: |
+            contracts=./contracts/proto
+          file: ./services/core-iruc/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: ${{ vars.RUNNER == '' && 'type=gha,scope=core-iruc' || '' }}
+          cache-to: ${{ vars.RUNNER == '' && 'type=gha,mode=max,scope=core-iruc' || '' }}
+
+  # Épica #14780: app web de IRUC (config en runtime, sin build-args).
+  build-frontend-iruc:
+    name: Build & push frontend-iruc image
+    needs: setup
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.reuse.outputs.digest || steps.build.outputs.digest }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pre-pull BuildKit (reintentos ante timeouts de Docker Hub)
+        if: vars.RUNNER == ''
+        run: |
+          for i in 1 2 3 4 5; do
+            docker pull moby/buildkit:buildx-stable-1 && exit 0
+            echo "Intento $i fallo; reintentando en 15s..."
+            sleep 15
+          done
+          echo "No se pudo descargar moby/buildkit tras 5 intentos"; exit 1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ vars.RUNNER == '' && 'docker-container' || 'docker' }}
+          driver-opts: ${{ vars.RUNNER == '' && 'image=moby/buildkit:buildx-stable-1' || '' }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Reuse previous image when unchanged
+        id: reuse
+        uses: ./.github/actions/reuse-image
+        with:
+          image: ${{ env.FRONTEND_IRUC_IMAGE }}
+          tag: ${{ needs.setup.outputs.image_tag }}
+          paths: |
+            frontend-iruc
+            packages/ui
+            packages/brand
+            packages/auth
+            packages/shell
+            package.json
+            pnpm-lock.yaml
+            pnpm-workspace.yaml
+            .npmrc
+            .nvmrc
+
+      - name: Extract metadata — frontend-iruc
+        id: meta
+        if: steps.reuse.outputs.reused != 'true'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.FRONTEND_IRUC_IMAGE }}
+          tags: |
+            type=sha,prefix=sha-,format=long
+            type=raw,value=${{ needs.setup.outputs.image_tag }}
+            type=raw,value=latest,enable=${{ github.ref_name == 'release' }}
+
+      - name: Build and push frontend-iruc
+        id: build
+        if: steps.reuse.outputs.reused != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./frontend-iruc/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: ${{ vars.RUNNER == '' && 'type=gha,scope=frontend-iruc' || '' }}
+          cache-to: ${{ vars.RUNNER == '' && 'type=gha,mode=max,scope=frontend-iruc' || '' }}
+
   build-python-ml:
     name: Build & push python-ml image
     needs: setup
@@ -1398,7 +1573,7 @@ jobs:
   # Una variable nueva en el compose NO llega sola: hay que agregarla alla, en cada ambiente.
   deploy-gitops:
     name: Deploy ${{ needs.setup.outputs.env_name }} (GitOps → Argo CD)
-    needs: [setup, build-core-api, build-core-identity, build-core-consultas, build-core-notificaciones, build-core-comparendos, build-core-ict, build-frontend, build-frontend-hub, build-frontend-comparendos, build-frontend-personanatural, build-core-personanatural, build-core-diagnostico, build-frontend-diagnostico, build-python-ml]
+    needs: [setup, build-core-api, build-core-identity, build-core-consultas, build-core-notificaciones, build-core-comparendos, build-core-ict, build-frontend, build-frontend-hub, build-frontend-comparendos, build-frontend-personanatural, build-core-personanatural, build-core-diagnostico, build-frontend-diagnostico, build-core-iruc, build-frontend-iruc, build-python-ml]
     if: ${{ !cancelled() && needs.setup.result == 'success' && (github.ref_name == 'develop' || github.ref_name == 'staging' || github.ref_name == 'release') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -1436,6 +1611,10 @@ jobs:
       D_CORE_DIAGNOSTICO: ${{ needs.build-core-diagnostico.outputs.digest }}
       R_FRONTEND_DIAGNOSTICO: ${{ needs.build-frontend-diagnostico.result }}
       D_FRONTEND_DIAGNOSTICO: ${{ needs.build-frontend-diagnostico.outputs.digest }}
+      R_CORE_IRUC: ${{ needs.build-core-iruc.result }}
+      D_CORE_IRUC: ${{ needs.build-core-iruc.outputs.digest }}
+      R_FRONTEND_IRUC: ${{ needs.build-frontend-iruc.result }}
+      D_FRONTEND_IRUC: ${{ needs.build-frontend-iruc.outputs.digest }}
       R_PYTHON_ML: ${{ needs.build-python-ml.result }}
       D_PYTHON_ML: ${{ needs.build-python-ml.outputs.digest }}
     steps:
@@ -1487,6 +1666,8 @@ jobs:
               "frontend-personanatural:${{ env.FRONTEND_PERSONANATURAL_IMAGE }}:FRONTEND_PERSONANATURAL" \
               "core-diagnostico:${{ env.CORE_DIAGNOSTICO_IMAGE }}:CORE_DIAGNOSTICO" \
               "frontend-diagnostico:${{ env.FRONTEND_DIAGNOSTICO_IMAGE }}:FRONTEND_DIAGNOSTICO" \
+              "core-iruc:${{ env.CORE_IRUC_IMAGE }}:CORE_IRUC" \
+              "frontend-iruc:${{ env.FRONTEND_IRUC_IMAGE }}:FRONTEND_IRUC" \
               "python-ml:${{ env.PYTHON_ML_IMAGE }}:PYTHON_ML"; do
             svc=${entry%%:*}; rest=${entry#*:}; img=${rest%:*}; var=${rest##*:}
             r="R_$var"; d="D_$var"
@@ -1497,7 +1678,7 @@ jobs:
             fi
             if ! yq -e "(.images[] | select(.name == \"$img\"))" "$K" > /dev/null 2>&1; then
               case "$svc" in
-                core-personanatural|frontend-personanatural|core-diagnostico|frontend-diagnostico)
+                core-personanatural|frontend-personanatural|core-diagnostico|frontend-diagnostico|core-iruc|frontend-iruc)
                   echo "::notice::$svc: no listado en $K; omitido (producto no encendido en ${AMBIENTE})"
                   continue
                   ;;

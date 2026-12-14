@@ -8,7 +8,8 @@ export const txCookie = (productCode: string): string => `flit_oidc_tx_${product
 
 /** Margen por trozo: los navegadores aceptan ~4096 bytes por cookie, incluidos nombre y atributos. */
 const CHUNK = 3800;
-const MAX_CHUNKS = 5;
+// 10 trozos (~38 KB cifrados): el token del Super Admin trae todos los permisos y con 5 se borraba la sesión al renovar.
+const MAX_CHUNKS = 10;
 
 export interface CookieOptions {
   secure: boolean;

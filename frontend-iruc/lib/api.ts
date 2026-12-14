@@ -1,0 +1,54 @@
+// Cliente HTTP de IRUC. El navegador siempre habla con este mismo host: /api/v1/* pasa por el proxy de @flit/auth
+// (app/api/v1/[...path]), que pone el Bearer de la sesión de IRUC y lo reenvía al gateway. Las rutas de negocio las
+// nombra cada módulo en lib/<módulo>/api.ts. Patrón de frontend-impuestos (lib/api.ts), sin su lógica de empresa.
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+    /** Errores por campo (ValidationProblem): `{ campo: ["mensaje"] }`. */
+    readonly errores?: Readonly<Record<string, string[]>>,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal;
+  /** Base de la ruta. Por defecto el API de IRUC; el listado de compañías vive en /api/v1/admin. */
+  base?: string;
+}
+
+export const API_PREFIX = "/api/v1/iruc";
+
+export async function apiFetch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = "GET", body, signal, base = API_PREFIX } = options;
+  const response = await fetch(`${base}${path}`, {
+    method,
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+    cache: "no-store",
+  });
+  if (response.status === 204) return undefined as T;
+
+  const data = (await safeJson(response)) as
+    | ({ code?: string; title?: string; message?: string; detail?: string; errors?: Record<string, string[]> } & Record<string, unknown>)
+    | null;
+  if (response.ok) return data as T;
+
+  const mensaje = data?.title ?? data?.message ?? data?.detail ?? `Error ${response.status}`;
+  throw new ApiError(response.status, mensaje, data?.code, data?.errors);
+}
+
+async function safeJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
