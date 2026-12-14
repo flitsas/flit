@@ -7049,6 +7049,71 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
 
+  /api/v1/tramites/carga-documentos/lotes/{id}/archivos/{archivoId}/contenido:
+    get:
+      operationId: GetContenidoArchivoLoteCargaDocumentos
+      tags: [Tramites, CargaDocumentos]
+      summary: Abre en línea un archivo del lote mientras se revisa
+      description: >
+        Épica #14676. Devuelve el contenido DESCIFRADO de un archivo temporal del lote para verlo en la revisión (el cliente lo pide
+        con `Authorization: Bearer`, lo recibe como blob y lo muestra; un `<a href>` o `<iframe src>` directo no envía el token).
+        Solo el dueño del lote en su compañía (misma regla que revisión, confirmar y cancelar; el Super Admin la cumple dentro de
+        la compañía que acota con `X-Tenant-Id`). Solo con el lote `analizando` o `listo_revision` y el temporal vivo; con el lote
+        confirmando, terminado, cancelado, expirado o el temporal purgado responde 410. El `Content-Type` es el tipo REAL que el
+        lote registró y que coincide con los primeros bytes del archivo (solo `application/pdf`, `image/jpeg`, `image/png` y
+        `image/webp`; otro tipo responde 415). Se envía por streaming (no se carga entero en memoria) y NO admite `Range` (cada rango descifraría y auditaría de nuevo). Máximo 2 aperturas simultáneas por persona y 4 por proceso. Encabezados:
+        `Content-Disposition: inline` con `filename` saneado y `filename*` UTF-8 (RFC 6266), `X-Content-Type-Options: nosniff`,
+        `Cache-Control: no-store, private` y `Content-Security-Policy: sandbox` (el PDF o la imagen no ejecutan nada en el origen
+        de la API). Cada apertura queda en la auditoría del lote (`archivo_abierto`: usuario, compañía, lote, archivo y fecha; sin
+        nombre, placa, VIN ni contenido). Códigos en `error`: 404 `lote_no_encontrado` (lote o archivo inexistente, ajeno o de otra
+        compañía, indistinguibles); 410 `archivo_no_disponible`; 415 `archivo_tipo_no_visible`; 429 `demasiadas_aperturas`.
+      x-required-permission: tramites.create
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: archivoId, required: true, schema: { type: string, format: uuid } }
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: "Solo Super Admin: la compañía con la que trabaja. Para el resto lo impone el JWT."
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: El contenido del archivo, en línea.
+          headers:
+            Content-Disposition: { description: "`inline; filename=...; filename*=UTF-8''...` (nombre saneado).", schema: { type: string } }
+            X-Content-Type-Options: { description: "`nosniff`.", schema: { type: string } }
+            Cache-Control: { description: "`no-store, private`.", schema: { type: string } }
+            Content-Security-Policy: { description: "`sandbox`.", schema: { type: string } }
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "401": { description: Sin token válido. }
+        "403": { description: Sin el permiso `tramites.create`. }
+        "404":
+          description: "`lote_no_encontrado` (también el lote o el archivo de otra persona o compañía)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "410":
+          description: "`archivo_no_disponible`: el lote ya no tiene temporales (confirmando, cargado, cancelado, expirado o purgado) o el archivo no se puede leer."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "415":
+          description: "`archivo_tipo_no_visible`: el tipo del archivo no se puede mostrar (solo PDF, JPG, PNG y WEBP)."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+        "429":
+          description: "`demasiadas_aperturas`: la persona ya tiene 2 archivos abriéndose a la vez (o el servicio tiene 4). Reintentar en unos segundos."
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
+
   /api/v1/tramites/carga-documentos/lotes/{id}/confirmar:
     post:
       operationId: ConfirmarLoteCargaDocumentos

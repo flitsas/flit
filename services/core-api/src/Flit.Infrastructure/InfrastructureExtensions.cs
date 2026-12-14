@@ -385,6 +385,16 @@ public static class InfrastructureExtensions
         // HU #15003 — lectura y decisiones de la revisión del lote (mismo repositorio).
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosRevisionRepository,
             Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // Ruta «ver archivo» de la revisión (mismo repositorio).
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosArchivoLector,
+            Persistence.Repositories.CargaDocumentosLoteRepository>();
+        // Ruta «ver archivo»: tope de aperturas simultáneas (por proceso y por persona) y barrido de temporales en claro al arrancar.
+        services.AddSingleton<Flit.Tramites.Application.UseCases.CargaDocumentos.Revision.IAperturasArchivoGate>(_ =>
+            new Flit.Tramites.Application.UseCases.CargaDocumentos.Revision.AperturasArchivoGate(
+                configuration.GetValue("CargaDocumentos:Aperturas:MaxGlobal", 4),
+                configuration.GetValue("CargaDocumentos:Aperturas:MaxPorUsuario", 2)));
+        services.AddHostedService<CargaDocumentosVerTemporalesLimpieza>();
+
         // HU #15004 — confirmación del lote: cola de adjuntado del worker y revalidación del acceso del dueño.
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosConfirmacionRepository,
             Persistence.Repositories.CargaDocumentosLoteRepository>();

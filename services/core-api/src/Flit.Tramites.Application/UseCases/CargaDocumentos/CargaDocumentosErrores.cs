@@ -43,6 +43,14 @@ public static class CargaDocumentosErrores
 
     /// <summary>HU #15006: el resultado solo existe con el lote terminado (<c>completado</c> / <c>completado_parcial</c>).</summary>
     public const string ResultadoNoDisponible = "resultado_no_disponible";
+    /// <summary>Ruta «ver archivo»: el temporal ya no existe (lote cargado, cancelado, vencido, purgado o contenido dañado). HTTP 410.</summary>
+    public const string ArchivoNoDisponible = "archivo_no_disponible";
+
+    /// <summary>Ruta «ver archivo»: el tipo del archivo no se puede mostrar en línea (solo PDF, JPG, PNG y WEBP). HTTP 415.</summary>
+    public const string ArchivoTipoNoVisible = "archivo_tipo_no_visible";
+    /// <summary>Ruta «ver archivo»: demasiadas aperturas simultáneas (por persona o del servicio). HTTP 429.</summary>
+    public const string DemasiadasAperturas = "demasiadas_aperturas";
+
     public const string DecisionesVacias = "decisiones_vacias";
     public const string DecisionArchivoInvalido = "decision_archivo_invalido";
     public const string DecisionTipoInvalido = "decision_tipo_invalido";
@@ -74,6 +82,9 @@ public static class CargaDocumentosErrores
     public const string MensajeLoteNoListo = "La revisión todavía no está lista.";
     public const string MensajeResultadoNoDisponible = "El resultado todavía no está disponible.";
     public const string MensajeLoteExpirado = "Esta carga venció. Vuelve a subir los documentos.";
+    public const string MensajeArchivoNoDisponible = "Este documento ya no está disponible para verlo. Vuelve a subirlo si lo necesitas.";
+    public const string MensajeArchivoTipoNoVisible = "Este tipo de documento no se puede mostrar. Usa PDF, JPG, PNG o WEBP.";
+    public const string MensajeDemasiadasAperturas = "Estás abriendo muchos archivos a la vez. Espera un momento.";
     public const string MensajeDecisionesVacias = "No hay decisiones que guardar.";
     public const string MensajeDecisionArchivo = "Este documento no es de la carga.";
     public const string MensajeDecisionTipo = "Este tipo de documento no se puede elegir para este trámite.";

@@ -5,6 +5,7 @@ using Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Resultado;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Revision;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Net.Http.Headers;
 
 namespace Flit.Api.Endpoints.Tramites;
 
@@ -30,6 +31,15 @@ internal static partial class CargaDocumentosLotesEndpoints
             .Produces<RevisionLoteCargaDocumentosDto>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        grupo.MapGet("{id:guid}/archivos/{archivoId:guid}/contenido", AbrirArchivoAsync)
+            .WithName("GetContenidoArchivoLoteCargaDocumentos")
+            .WithSummary("Abre en línea un archivo del lote mientras se revisa (PDF o imagen, descifrado, sin caché)")
+            .Produces(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status410Gone)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
         grupo.MapPatch("{id:guid}/revision", GuardarDecisionesAsync)
             .WithName("GuardarDecisionesRevisionLoteCargaDocumentos")
@@ -95,6 +105,41 @@ internal static partial class CargaDocumentosLotesEndpoints
 
         var r = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
         return r.Ok ? Results.Ok(r.Valor) : ProblemaDe(r.Error!, []);
+    }
+
+    /// <summary>
+    /// Abre un archivo del lote (Épica #14676). El contenido sale descifrado y por streaming (temporal en disco, no memoria) con
+    /// encabezados que impiden que un PDF o imagen ejecute nada en el origen de la API: <c>nosniff</c>, <c>no-store</c> y
+    /// <c>Content-Security-Policy: sandbox</c>. El nombre viaja saneado y con <c>filename*</c> UTF-8 (RFC 6266). Máximo 2 aperturas
+    /// simultáneas por persona y 4 por proceso (429 <c>demasiadas_aperturas</c>); no admite rangos.
+    /// </summary>
+    private static async Task<IResult> AbrirArchivoAsync(
+        Guid id,
+        Guid archivoId,
+        HttpContext http,
+        AbrirArchivoCargaDocumentosHandler handler,
+        IOtClientProcedureRepository bandeja,
+        CancellationToken ct)
+    {
+        if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
+            return Results.Unauthorized();
+
+        var r = await handler.HandleAsync(principal, id, archivoId, ct).ConfigureAwait(false);
+        if (!r.Ok)
+            return ProblemaDe(r.Error!, []);
+
+        var archivo = r.Valor!;
+        // Se libera (temporal y cupo) cuando termina la respuesta, pase lo que pase con los encabezados.
+        http.Response.RegisterForDisposeAsync(archivo);
+        var disposicion = new ContentDispositionHeaderValue("inline");
+        disposicion.SetHttpFileName(archivo.NombreArchivo);
+        var cabeceras = http.Response.Headers;
+        cabeceras.ContentDisposition = disposicion.ToString();
+        cabeceras["X-Content-Type-Options"] = "nosniff";
+        cabeceras.CacheControl = "no-store, private";
+        cabeceras["Content-Security-Policy"] = "sandbox";
+        // Sin rangos: cada rango descifraría y auditaría de nuevo; el visor recibe el archivo completo como blob.
+        return Results.Stream(archivo.Contenido, archivo.ContentType, enableRangeProcessing: false);
     }
 
     private static async Task<IResult> GuardarDecisionesAsync(

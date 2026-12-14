@@ -480,6 +480,7 @@ public static class DependencyInjection
             sp => sp.GetRequiredService<UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoLoteCargador>());
         services.AddScoped<UseCases.CargaDocumentos.Revision.ConsultarRevisionLoteCargaDocumentosHandler>();
         services.AddScoped<UseCases.CargaDocumentos.Revision.GuardarDecisionesRevisionCargaDocumentosHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.Revision.AbrirArchivoCargaDocumentosHandler>();
         // HU #15004 — confirmación: foto del lote de vigencia corta, el adjuntado del worker y el endpoint de confirmar.
         services.AddSingleton(sp => new UseCases.CargaDocumentos.Confirmacion.CargaDocumentosContextoFresco(sp.GetService<TimeProvider>()));
         services.AddScoped<UseCases.CargaDocumentos.Confirmacion.AdjuntarArchivoCargaDocumentosHandler>();

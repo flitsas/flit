@@ -138,3 +138,22 @@ internal sealed partial class CargaDocumentosLoteRepository : ICargaDocumentosRe
         }).ConfigureAwait(false);
     }
 }
+
+/// <summary>Ruta «ver archivo» de la revisión (Épica #14676): un archivo del lote con su ubicación temporal, sin el JSON del OCR.</summary>
+internal sealed partial class CargaDocumentosLoteRepository : ICargaDocumentosArchivoLector
+{
+    public Task<CargaDocumentosFile?> ObtenerParaAbrirAsync(Guid loteId, Guid tenantId, Guid archivoId, CancellationToken ct = default) =>
+        db.CargaDocumentosFiles.AsNoTracking()
+            .Where(f => f.Id == archivoId && f.BatchId == loteId && f.TenantId == tenantId && !f.IsZip)
+            .Select(f => new CargaDocumentosFile
+            {
+                Id = f.Id,
+                TenantId = f.TenantId,
+                BatchId = f.BatchId,
+                OriginalName = f.OriginalName,
+                Mimetype = f.Mimetype,
+                SizeBytes = f.SizeBytes,
+                StoragePath = f.StoragePath,
+            })
+            .FirstOrDefaultAsync(ct);
+}

@@ -307,6 +307,9 @@ internal static partial class CargaDocumentosLotesEndpoints
             or CargaDocumentosErrores.ResultadoNoDisponible
             or CargaDocumentosErrores.LoteExpirado => StatusCodes.Status409Conflict,
         CargaDocumentosErrores.ArchivoMuyGrande => StatusCodes.Status413PayloadTooLarge,
+        CargaDocumentosErrores.ArchivoNoDisponible => StatusCodes.Status410Gone,
+        CargaDocumentosErrores.DemasiadasAperturas => StatusCodes.Status429TooManyRequests,
+        CargaDocumentosErrores.ArchivoTipoNoVisible => StatusCodes.Status415UnsupportedMediaType,
         _ => StatusCodes.Status422UnprocessableEntity,
     };
 

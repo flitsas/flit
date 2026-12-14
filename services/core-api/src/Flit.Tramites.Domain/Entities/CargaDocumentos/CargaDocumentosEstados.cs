@@ -77,4 +77,7 @@ public static class CargaDocumentosAuditEvento
     public const string LotePurgado = "lote_purgado";
     public const string InterruptorOcrApagado = "interruptor_ocr_apagado";
     public const string IdempotenciaRepetida = "idempotencia_repetida";
+
+    /// <summary>Una persona abrió (vio) un archivo temporal del lote en la revisión (Habeas Data). Detalle: solo el id del archivo.</summary>
+    public const string ArchivoAbierto = "archivo_abierto";
 }

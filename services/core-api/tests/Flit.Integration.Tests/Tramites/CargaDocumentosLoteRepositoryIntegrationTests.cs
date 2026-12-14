@@ -234,4 +234,42 @@ public sealed class CargaDocumentosLoteRepositoryIntegrationTests(PostgresDataba
         (await lector.LeerDatosAsync(
             [new ProcedureInstanceRef(m.TramiteA1.Id, CompanyB, m.TramiteA1.ReferenceNumber, m.TramiteA1.Plate)], false, Ct)).Should().BeEmpty();
     }
+
+    [PostgresFact]
+    public async Task Abrir_archivo_lee_solo_en_su_lote_y_compania_y_la_traza_archivo_abierto_la_admite_el_DDL()
+    {
+        var m = await SembrarAsync();
+        await using var ctx = NewContext();
+        var repo = new CargaDocumentosLoteRepository(ctx);
+        var lote = NuevoLote(CompanyA, UserA, [m.TramiteA1]);
+        (await repo.CrearAsync(lote, Ct)).Estado.Should().Be(CrearLoteCargaEstado.Creado);
+        var archivo = Archivo(m.TramiteA1.Id);
+        (await repo.AgregarArchivosAsync(lote.Id, CompanyA, UserA, [archivo], 600, long.MaxValue, DateTimeOffset.UtcNow, Ct))
+            .Estado.Should().Be(AgregarArchivosEstado.Agregado);
+
+        await using var lectura = NewContext();
+        var lector = new CargaDocumentosLoteRepository(lectura);
+        var leido = await lector.ObtenerParaAbrirAsync(lote.Id, CompanyA, archivo.Id, Ct);
+        leido.Should().NotBeNull();
+        leido!.StoragePath.Should().Be(archivo.StoragePath);
+        leido.Mimetype.Should().Be("application/pdf");
+        leido.OcrData.Should().BeNull("la ruta de abrir nunca trae el JSON del OCR");
+
+        // Otra compañía, otro lote o un archivo que no existe: nada (indistinguibles).
+        (await lector.ObtenerParaAbrirAsync(lote.Id, CompanyB, archivo.Id, Ct)).Should().BeNull();
+        (await lector.ObtenerParaAbrirAsync(Guid.NewGuid(), CompanyA, archivo.Id, Ct)).Should().BeNull();
+        (await lector.ObtenerParaAbrirAsync(lote.Id, CompanyA, Guid.NewGuid(), Ct)).Should().BeNull();
+
+        // DDL 219: el CHECK de eventos admite 'archivo_abierto' y la traza guarda quién, compañía, lote, archivo y cuándo.
+        await using var auditoria = NewContext();
+        await new CargaDocumentosLoteRepository(auditoria).RegistrarAuditoriaAsync(
+            CompanyA, lote.Id, CargaDocumentosAuditEvento.ArchivoAbierto, UserA, $"{{\"archivoId\":\"{archivo.Id:D}\"}}", Ct);
+
+        await using var verificacion = NewContext();
+        var fila = await verificacion.CargaDocumentosAudits.AsNoTracking()
+            .SingleAsync(a => a.BatchId == lote.Id && a.Event == CargaDocumentosAuditEvento.ArchivoAbierto, Ct);
+        (fila.TenantId, fila.ActorUserId).Should().Be((CompanyA, UserA));
+        fila.Detail.Should().Contain(archivo.Id.ToString("D"));
+        fila.CreatedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
+    }
 }

@@ -293,12 +293,13 @@ public sealed class CargaDocumentosRevisionEndpointTests : IClassFixture<CargaDo
         inicio.Should().BeGreaterThan(0);
         var bloque = yaml[inicio..fin];
         bloque.Should().Contain("/carga-documentos/lotes/{id}/revision:").And.Contain("/carga-documentos/lotes/{id}/cancelar:")
-            .And.Contain("/carga-documentos/lotes/{id}/reintentar:").And.Contain("lote_no_reintentable");
-        bloque.Split("x-required-permission: tramites.create").Length.Should().Be(8, "iniciar, revisión (GET y PATCH), confirmar y reintentar (HU #15004), resultado (HU #15006) y cancelar: cada ruta del lote exige tramites.create");
+            .And.Contain("/carga-documentos/lotes/{id}/archivos/{archivoId}/contenido:").And.Contain("/carga-documentos/lotes/{id}/reintentar:").And.Contain("lote_no_reintentable");
+        bloque.Split("x-required-permission: tramites.create").Length.Should().Be(9, "iniciar, revisión (GET y PATCH), abrir archivo, confirmar y reintentar (HU #15004), resultado (HU #15006) y cancelar: cada ruta del lote exige tramites.create");
         foreach (var codigo in new[]
         {
             "lote_no_encontrado", "lote_sin_archivos", "lote_no_admite_archivos", "lote_no_listo", "lote_expirado", "lote_no_cancelable",
             "decisiones_vacias", "decision_archivo_invalido", "decision_tipo_invalido", "decision_tramite_invalido", "decision_no_marcable", "decision_no_reemplazable",
+            "archivo_no_disponible", "archivo_tipo_no_visible",
         })
             bloque.Should().Contain(codigo);
         yaml.Should().Contain("RevisionLoteCargaDocumentos:").And.Contain("DecisionesRevisionCargaDocumentosRequest:")
