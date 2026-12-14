@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 
 import Page from "@/app/(app)/reportes/consultas/page";
 import type { GuardarProgramacion } from "@/lib/api/consultas-personalizadas";
+import { clasificarResultado } from "@/components/consultas-personalizadas/ProgramarEnvio";
 import { DE_FABRICA_REPORTE, DE_FABRICA, PROGRAMADA, instalarServidor, type OpcionesMock, type Peticion } from "./mockServidor";
 
 const CAPACIDADES = { derechosPeticion: true, consultaContraventor: true, cambioContraventor: true, ocr: true, reportes: true };
@@ -415,5 +416,101 @@ describe("Frente 7 · «Reporte de comparendos» del sistema se programa con una
     fireEvent.click(boton);
     expect(await screen.findByText("No se pudo guardar ahora.")).toBeInTheDocument();
     expect(screen.queryByTestId(T)).not.toBeInTheDocument();
+  });
+});
+
+describe("Frente 7 · SuperAdmin: ve la vista previa y el texto sugerido, no guarda ni envía", () => {
+  async function comoSuperAdmin() {
+    sesion.actual = { usuario: { id: "s", email: "s@ejemplo.test", esSuperAdmin: true }, permisos: [], empresa: null };
+    window.history.replaceState(null, "", "/reportes/consultas?empresa=e1");
+    const servidor = instalarServidor({ programaciones: [PROGRAMADA] });
+    render(<Page />);
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    return { ...servidor, panel: await screen.findByTestId(T) };
+  }
+
+  it("muestra el editor de prueba con la vista previa de la empresa, y sin «Nuevo envío», «Guardar días» ni «Enviar ahora»", async () => {
+    const { panel, peticiones } = await comoSuperAdmin();
+    expect(await within(panel).findByTestId(`${T}-prueba`)).toHaveTextContent("Nada de esto se guarda ni se envía");
+    expect(await screen.findByTestId(`${T}-vista-asunto`, undefined, { timeout: 3000 })).toHaveTextContent("Reporte de comparendos");
+    expect(screen.getByTestId(`${T}-vista-filas`)).toHaveTextContent("2 filas de hoy");
+    const vista = de(peticiones, "POST", "/programaciones/vista-previa");
+    expect(vista.length).toBeGreaterThan(0);
+    expect(vista[0].query.get("empresa")).toBe("e1");
+    expect(within(panel).queryByTestId(`${T}-nuevo`)).not.toBeInTheDocument();
+    expect(within(panel).queryByTestId(`${T}-guardar`)).not.toBeInTheDocument();
+    expect(within(panel).queryByTestId(`${T}-enviar-ahora`)).not.toBeInTheDocument();
+    expect(within(panel).getByTestId(`${T}-solo-lectura`)).toHaveTextContent("La empresa programa el envío desde su cuenta.");
+  });
+
+  it("cuándo y a quién (periodicidad, días, hora, Para, CC) quedan sin tocar; el texto sugerido sí funciona, con ?empresa=", async () => {
+    const { peticiones } = await comoSuperAdmin();
+    await screen.findByTestId(`${T}-formulario`);
+    expect(screen.getByTestId(`${T}-periodicidad`)).toBeDisabled();
+    expect(screen.getByTestId(`${T}-hora`)).toBeDisabled();
+    expect(screen.getByTestId(`${T}-dia-1`)).toBeDisabled();
+    expect(screen.getByTestId(`${T}-destinatarios-input`)).toBeDisabled();
+    expect(screen.getByTestId(`${T}-cc-input`)).toBeDisabled();
+    fireEvent.change(screen.getByTestId(`${T}-asunto`), { target: { value: "Probando" } });
+    fireEvent.click(screen.getByTestId(`${T}-texto-sugerido`));
+    fireEvent.click(await screen.findByTestId(`${T}-reemplazar-texto`));
+    await waitFor(() => expect(screen.getByTestId(`${T}-cuerpo`)).toHaveValue("Hola,\n\n{{tabla}}\n\nEl de mayor valor es CCC330."));
+    expect(de(peticiones, "GET", "/programaciones/texto-sugerido")[0].query.get("empresa")).toBe("e1");
+    // Nada se guarda ni se envía.
+    expect(peticiones.some((p) => p.metodo === "POST" && p.ruta === "/programaciones")).toBe(false);
+    expect(peticiones.some((p) => p.ruta.endsWith("/enviar-ahora"))).toBe(false);
+  });
+});
+
+describe("Frente 7 · «Enviar ahora»: lo que contesta el servidor se muestra tal cual", () => {
+  it("clasifica el resultado: Enviado = éxito, Sin novedades = neutro, lo demás = aviso sin «Listo:»", () => {
+    expect(clasificarResultado("Enviado a 3 destinatarios")).toEqual({ texto: "Listo: Enviado a 3 destinatarios", tono: "success" });
+    expect(clasificarResultado("Sin novedades desde el último envío: no se envió el correo.")).toMatchObject({ tono: "info" });
+    expect(clasificarResultado("No se envió por un problema temporal. Intenta de nuevo en unos minutos.")).toEqual({
+      texto: "No se envió por un problema temporal. Intenta de nuevo en unos minutos.",
+      tono: "warning",
+    });
+  });
+
+  it("un resultado de «no se envió» sale como aviso con su texto, sin «Listo:»", async () => {
+    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA], resultadoEnvio: "No se envió por un problema temporal. Intenta de nuevo en unos minutos." });
+    await within(panel).findByTestId(`${T}-envio-prog-1`);
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
+    const aviso = await screen.findByTestId(`${T}-aviso`);
+    expect(aviso).toHaveAttribute("data-tono", "aviso");
+    expect(aviso).toHaveTextContent("No se envió por un problema temporal. Intenta de nuevo en unos minutos.");
+    expect(aviso).not.toHaveTextContent("Listo");
+  });
+
+  const LIMITE = "Ya enviaste este reporte hace poco. Espera 2 minutos antes de volver a enviarlo.";
+
+  it("el límite entre envíos (negativa 4xx) en la tarjeta: el mensaje del servidor tal cual, como aviso y no como falla", async () => {
+    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA], errorEnviar: { status: 429, code: "ENVIO_MUY_SEGUIDO", error: LIMITE } });
+    await within(panel).findByTestId(`${T}-envio-prog-1`);
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
+    const caja = await screen.findByTestId(`${T}-error-tarjeta-prog-1`);
+    expect(caja).toHaveAttribute("data-tono", "aviso");
+    expect(caja).toHaveTextContent(LIMITE);
+  });
+
+  it("el límite desde el formulario: aviso en el pie con el mensaje tal cual, y el envío queda guardado una sola vez", async () => {
+    const { peticiones } = await abrirNuevo({ errorEnviar: { status: 429, code: "ENVIO_MUY_SEGUIDO", error: LIMITE } });
+    escribir("destinatarios", "a@ejemplo.test");
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si`));
+    const pie = await screen.findByTestId(`${T}-error`);
+    expect(pie).toHaveAttribute("data-tono", "aviso");
+    expect(pie).toHaveTextContent(LIMITE);
+    expect(guardados(peticiones)).toHaveLength(1);
+  });
+
+  it("una falla de verdad (500) sigue siendo error, no aviso", async () => {
+    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA], errorEnviar: { status: 500, code: "ERROR", error: "El correo no salió." } });
+    await within(panel).findByTestId(`${T}-envio-prog-1`);
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
+    expect(await screen.findByTestId(`${T}-error-tarjeta-prog-1`)).toHaveAttribute("data-tono", "error");
   });
 });
