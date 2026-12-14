@@ -400,7 +400,17 @@ export const PASOS_GESTION: Record<string, string> = {
   DerechoPeticion: "Con derecho de petición",
   RespuestaDesfavorable: "Respuesta desfavorable",
   RespuestaFavorable: "Respuesta favorable",
+  // Frente 2: el comparendo dejó de aparecer en la fuente con el DP enviado.
+  RespuestaPorConfirmar: "Favorable por confirmar",
 };
+
+/**
+ * La bandeja de un paso del embudo de gestión. Los «favorable por confirmar» son de comparendos que dejaron de aparecer
+ * en la fuente, o sea inactivos: con «solo activos» (lo de siempre) la bandeja se abriría vacía.
+ */
+export function queryPasoGestion(estadoProceso: string): Record<string, string> {
+  return estadoProceso === "RespuestaPorConfirmar" ? { estadoProceso, activos: "todos" } : { estadoProceso };
+}
 
 /**
  * Enlace a la bandeja con los comparendos pendientes (activos y sin pagar) de un tramo de antigüedad. El tramo «Sin fecha

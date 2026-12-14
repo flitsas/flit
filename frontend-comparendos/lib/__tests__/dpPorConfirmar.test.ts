@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { puedeRegistrarRespuestaDp, vistaRespuestaDp, type DetalleParaDp } from "@/lib/dp";
 import { estadoProceso, resultadoDp } from "@/lib/etiquetas";
 import { elegirResultadoDp, etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams } from "@/lib/filtros";
-import { ahorroPorConfirmarCorto, textoPorConfirmar } from "@/lib/reportes";
+import { ahorroPorConfirmarCorto, PASOS_GESTION, queryPasoGestion, textoPorConfirmar } from "@/lib/reportes";
 
 // Frente 2 (HU #15034 y #15035): el favorable automático queda «por confirmar» hasta que se confirme.
 const fmt = (v: string | null | undefined) => (v ? `«${v}»` : "—");
@@ -92,6 +92,12 @@ describe("etiquetas, filtro y cifras del por confirmar", () => {
     expect(elegirResultadoDp(FILTROS_VACIOS, "PorConfirmar")).toMatchObject({ resultadoDp: "PorConfirmar", activos: "todos" });
     expect(elegirResultadoDp({ ...FILTROS_VACIOS, activos: "inactivos" }, "PorConfirmar").activos).toBe("inactivos");
     expect(elegirResultadoDp(FILTROS_VACIOS, "Favorable").activos).toBe("activos");
+  });
+
+  it("embudo de gestión: paso «Favorable por confirmar» que abre la bandeja con activos e inactivos", () => {
+    expect(PASOS_GESTION.RespuestaPorConfirmar).toBe("Favorable por confirmar");
+    expect(queryPasoGestion("RespuestaPorConfirmar")).toEqual({ estadoProceso: "RespuestaPorConfirmar", activos: "todos" });
+    expect(queryPasoGestion("RespuestaFavorable")).toEqual({ estadoProceso: "RespuestaFavorable" });
   });
 
   it("«+N por confirmar» solo cuando hay", () => {
