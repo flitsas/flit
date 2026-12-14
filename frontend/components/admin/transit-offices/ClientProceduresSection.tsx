@@ -761,6 +761,29 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     // Solo al montar: es una precarga desde la URL de entrada, no una sincronización continua.
   }, []);
 
+  // Épica #14775 (HU 2.3) — Deep-link desde el correo de notificación (?procedureId=):
+  // abre automáticamente el modal de detalle del trámite anclado al radicado.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const procedureIdParam = new URLSearchParams(window.location.search)
+      .get("procedureId")
+      ?.trim();
+    if (!procedureIdParam) return;
+    let cancelled = false;
+    void fetchOtClientProcedure(procedureIdParam, undefined, scope)
+      .then((found) => {
+        if (!cancelled && found) {
+          setDetailProcedure(found);
+        }
+      })
+      .catch(() => {
+        // Si el trámite no pertenece al organismo o no existe, la bandeja permanece utilizable.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scope]);
+
   /**
    * Los criterios que resuelve el SERVIDOR, tal y como están aplicados ahora mismo.
    *
