@@ -430,3 +430,40 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     await waitFor(() => expect(apiFetch.mock.calls.some(([r]) => String(r).endsWith("/cambios"))).toBe(true));
   });
 });
+
+describe("Frente 7: etapa en SIMIT y resoluciones en el detalle", () => {
+  const conEtapa = {
+    ...detalle,
+    etapaSimit: "Multa",
+    listaSimit: "Multas",
+    numeroResolucion: "R-2026-77",
+    resoluciones: [
+      { numero: "R-2026-77", fecha: "2026-11-24", estado: "Notificada", origen: "simit" },
+      { numero: "R-2026-90", fecha: null, estado: null, origen: "resoluciones" },
+    ],
+  };
+
+  it("la cabecera dice la etapa y el número de resolución; la sección lista las resoluciones sin nombrar proveedores", async () => {
+    apiFetch.mockImplementation((ruta: string) => (ruta === "/comparendos/c1" ? Promise.resolve(conEtapa) : ruta.endsWith("/timeline") || ruta.endsWith("/cambios") ? Promise.resolve([]) : Promise.reject(new Error(ruta))));
+    montar();
+    const etapa = await screen.findByTestId("detalle-etapa-simit");
+    expect(etapa).toHaveTextContent("Multa");
+    expect(etapa).toHaveTextContent("Resolución R-2026-77");
+    const seccion = screen.getByTestId("detalle-resoluciones");
+    expect(seccion).toHaveTextContent("R-2026-90");
+    expect(seccion).toHaveTextContent("Consulta de SIMIT");
+    expect(seccion).toHaveTextContent("Consulta de resoluciones");
+    expect(document.body.textContent).not.toMatch(/Verifik|SmartCloud|\bAPI\b/);
+    // Va después de la línea de tiempo y antes del contraventor, y la barra la ofrece.
+    expect(screen.getByTestId("detalle-timeline").compareDocumentPosition(seccion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(seccion.compareDocumentPosition(screen.getByTestId("detalle-contraventor")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByTestId("detalle-barra")).getAllByText(/Resoluciones|Resol\./).length).toBeGreaterThan(0);
+  });
+
+  it("sin etapa ni resoluciones (municipal, OCR) no aparece nada de eso", async () => {
+    montar();
+    await screen.findByTestId("detalle-cabecera");
+    expect(screen.queryByTestId("detalle-etapa-simit")).toBeNull();
+    expect(screen.queryByTestId("detalle-resoluciones")).toBeNull();
+  });
+});
