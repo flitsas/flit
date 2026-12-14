@@ -109,6 +109,36 @@ describe("Respuesta del organismo por correo", () => {
     expect(cuerpo.className).toContain("whitespace-pre-wrap");
   });
 
+  const unCorreo = (mas: Partial<CorreosOrganismo["correos"][number]>): CorreosOrganismo => ({ ...conCorreo, correos: [{ ...conCorreo.correos[0], ...mas }] });
+
+  it("respuesta de fondo con PDF pero sin sentido sugerido: ofrece confirmar y el formulario abre con el PDF y el sentido sin marcar", async () => {
+    correos = unCorreo({ sentidoSugerido: null });
+    montar(ctx());
+    expect(await screen.findByText(/Al confirmar se abre el formulario de respuesta con el PDF del correo y, si lo hay, el sentido sugerido/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Confirmar y registrar respuesta/ }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).getByText("respuesta-organismo.pdf")).toBeInTheDocument();
+    expect(within(dialogo).getByRole("radio", { name: "Favorable" })).not.toBeChecked();
+    expect(within(dialogo).getByRole("radio", { name: "Desfavorable" })).not.toBeChecked();
+    expect(within(dialogo).queryByText(/viene marcado con la sugerencia/)).toBeNull();
+  });
+
+  it("acuse de radicación con PDF: sin botón de confirmar ni la nota", async () => {
+    correos = unCorreo({ clasificacion: "AcuseRadicacion", sentidoSugerido: "Favorable" });
+    montar(ctx());
+    await screen.findByTestId("correos-organismo");
+    expect(screen.queryByRole("button", { name: /Confirmar y registrar respuesta/ })).toBeNull();
+    expect(screen.queryByText(/Al confirmar se abre el formulario/)).toBeNull();
+  });
+
+  it("en estudio con PDF: sin botón de confirmar ni la nota", async () => {
+    correos = unCorreo({ clasificacion: "EnEstudio", sentidoSugerido: null });
+    montar(ctx());
+    await screen.findByText(/la solicitud está en estudio/);
+    expect(screen.queryByRole("button", { name: /Confirmar y registrar respuesta/ })).toBeNull();
+    expect(screen.queryByText(/Al confirmar se abre el formulario/)).toBeNull();
+  });
+
   it("«No es de este comparendo» pide confirmación y desasocia", async () => {
     montar(ctx());
     fireEvent.click(await screen.findByRole("button", { name: "No es de este comparendo" }));
