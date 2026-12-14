@@ -385,6 +385,51 @@ public sealed class BuzonLecturaUnitTests
     }
 
     [Fact]
+    public async Task Una_rafaga_dentro_del_solape_no_deja_la_marca_quieta()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        // Tres páginas con fecha anterior a la marca (dentro del solape) y una cuarta más nueva: con tope 1 igual se llega.
+        const string ruta = "https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/mailFolders/F-INBOX/messages";
+        string Pagina(string id, string fecha, string? siguiente)
+        {
+            var valor = new { id, internetMessageId = $"<{id}@x>", subject = "s", receivedDateTime = fecha, hasAttachments = false };
+            return siguiente is null
+                ? System.Text.Json.JsonSerializer.Serialize(new { value = new[] { valor } })
+                : System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["value"] = new[] { valor }, ["@odata.nextLink"] = $"{ruta}?$skiptoken={siguiente}" });
+        }
+        http.Responder("mailFolders/F-INBOX/messages?$select", Pagina("p1", "2026-12-10T11:10:00Z", "s2"));
+        http.Responder("$skiptoken=s2", Pagina("p2", "2026-12-10T11:20:00Z", "s3"));
+        http.Responder("$skiptoken=s3", Pagina("p3", "2026-12-10T11:30:00Z", "s4"));
+        http.Responder("$skiptoken=s4", Pagina("p4", "2026-12-10T12:30:00Z", "s5"));
+        http.Responder("$skiptoken=s5", Pagina("p5", "2026-12-10T12:40:00Z", null));
+        var buzon = Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", PaginasPorLectura = 1, Buzon = "tramitesvehiculos@flitsas.com", SolapeMinutos = 60 });
+
+        var lectura = await buzon.LeerNuevosAsync(Cursor("2026-12-10T12:00:00Z"), TestContext.Current.CancellationToken);
+
+        lectura.Mensajes.Select(m => m.MessageId).Should().Equal("<p1@x>", "<p2@x>", "<p3@x>", "<p4@x>");
+        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-10T12:30:00Z", System.Globalization.CultureInfo.InvariantCulture), "la marca avanza");
+        http.Pedidos.Should().NotContain(p => p.Url.Contains("$skiptoken=s5", StringComparison.Ordinal), "el tope cuenta desde que se pasa la marca");
+    }
+
+    [Fact]
+    public async Task El_listado_de_carpetas_sigue_sus_paginas()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders?$select=", """
+            { "value": [ { "id": "F-INBOX", "displayName": "Bandeja de entrada", "childFolderCount": 0, "totalItemCount": 6 } ],
+              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/mailFolders?$skiptoken=c2" }
+            """);
+        http.Responder("mailFolders?$skiptoken=c2", """{ "value": [ { "id": "F-251", "displayName": "Carpeta 251", "childFolderCount": 0, "totalItemCount": 1 } ] }""");
+        http.Responder("mailFolders/F-251/messages?", """{ "value": [ { "id": "Z", "internetMessageId": "<z@x>", "subject": "s", "receivedDateTime": "2026-12-10T12:30:00Z", "hasAttachments": false } ] }""");
+
+        var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+
+        lectura.Mensajes.Should().ContainSingle().Which.Carpeta.Should().Be("Carpeta 251");
+    }
+
+    [Fact]
     public async Task Un_cursor_viejo_o_sin_desde_vuelve_a_la_ventana_inicial_y_una_pagina_a_otra_ruta_no_se_sigue()
     {
         var http = new HttpFalso();

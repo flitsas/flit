@@ -18,8 +18,10 @@ namespace Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 /// <c>/mailFolders/{id}/messages</c> por <c>receivedDateTime</c> ascendente SOLO en las que se leen (el correo no deseado,
 /// miles al mes, no gasta el tope); cada carpeta tiene su propio tope de páginas por lectura, así todas avanzan. NO el delta
 /// (habría que llevar un cursor por carpeta y atender la caducidad de cada uno). Un correo movido conserva su fecha de
-/// recibido: se ve una vez, donde esté; lo repetido lo descarta el Message-ID. Cada lectura repite
-/// <see cref="OpcionesBuzon.SolapeMinutos"/> antes de la marca.
+/// recibido: se ve una vez, donde esté, si se mueve entre carpetas que se leen; lo repetido lo descarta el Message-ID. Cada
+/// lectura repite <see cref="OpcionesBuzon.SolapeMinutos"/> antes de la marca. Límite conocido (GIA): un correo que se
+/// RESTAURA desde una carpeta excluida (p. ej. «No es correo no deseado») con fecha de recibido anterior a la marca menos el
+/// solape no se ve; el perfil del no deseado del ensayo sirve para decidir si esa carpeta se lee.
 /// </para>
 /// El cursor (JSON en <c>buzon_estado.cursor</c>, sin migración) es <c>{"desde"}</c>: la fecha hasta la que TODAS las carpetas
 /// que se leen están al día. No guarda enlaces: los de página solo se siguen dentro de una lectura y a la misma ruta. Un
@@ -76,7 +78,7 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         DateTimeOffset? minimoIncompleto = null;
         foreach (var carpeta in carpetas.Where(c => !c.Excluida))
         {
-            var (leidos, maxCarpeta, completa) = await LeerCarpetaAsync(carpeta, desde, ct).ConfigureAwait(false);
+            var (leidos, maxCarpeta, completa) = await LeerCarpetaAsync(carpeta, desde, marca, ct).ConfigureAwait(false);
             mensajes.AddRange(leidos);
             if (maxCarpeta is { } mc && (maximo is null || mc > maximo))
                 maximo = mc;
@@ -92,6 +94,8 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         // La marca solo avanza hasta donde TODAS las carpetas que se leen quedaron al día; lo repetido lo descarta el Message-ID.
         var nueva = minimoIncompleto is { } m ? Mayor(m, marca) : Mayor(maximo, marca);
         var excluidos = carpetas.Where(c => c.Excluida).GroupBy(c => c.Nombre, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Sum(c => c.Total), StringComparer.Ordinal);
+        if (carpetas.Count >= MaxCarpetas)
+            excluidos[CarpetasSinListar] = 0; // GIA: el corte por límite no es silencioso (el ensayo lo muestra)
         return new LecturaBuzon(mensajes, Serializar(new CursorFechas(nueva))) { Excluidos = excluidos, Pendiente = minimoIncompleto is not null };
     }
 
@@ -103,13 +107,18 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         return $"{Raiz}users/{Usuario}/mailFolders/{Uri.EscapeDataString(idCarpeta)}/messages?$select={campos}&$filter=receivedDateTime+ge+{d}&$orderby=receivedDateTime+asc&$top={top.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    /// <summary>Una carpeta, desde la fecha, hasta <see cref="OpcionesBuzon.PaginasPorLectura"/> páginas (cada carpeta tiene su tope: todas avanzan).</summary>
-    private async Task<(List<MensajeBuzon> Mensajes, DateTimeOffset? Maximo, bool Completa)> LeerCarpetaAsync(Carpeta carpeta, DateTimeOffset desde, CancellationToken ct)
+    /// <summary>
+    /// Una carpeta, desde la fecha, hasta <see cref="OpcionesBuzon.PaginasPorLectura"/> páginas (cada carpeta tiene su tope:
+    /// todas avanzan). GIA: las páginas que todavía no pasan de la marca (el solape) no gastan el tope, así una ráfaga de más
+    /// de un tope dentro del solape no deja la marca quieta para siempre (con un techo de <see cref="MaxPaginasSolape"/>).
+    /// </summary>
+    private async Task<(List<MensajeBuzon> Mensajes, DateTimeOffset? Maximo, bool Completa)> LeerCarpetaAsync(Carpeta carpeta, DateTimeOffset desde, DateTimeOffset marca, CancellationToken ct)
     {
         var mensajes = new List<MensajeBuzon>();
         DateTimeOffset? maximo = null;
         var url = Consulta(carpeta.Id, desde, Campos, 50);
-        for (var pagina = 0; pagina < Math.Max(1, opciones.PaginasPorLectura); pagina++)
+        var paginas = 0;
+        for (var total = 0; total < MaxPaginasSolape && paginas < Math.Max(1, opciones.PaginasPorLectura); total++)
         {
             using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
             if (json.RootElement.TryGetProperty("value", out var valores))
@@ -122,6 +131,8 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
                 }
             }
 
+            if (maximo is { } mx && mx > marca)
+                paginas++;
             if (!json.RootElement.TryGetProperty("@odata.nextLink", out var next) || next.GetString() is not { Length: > 0 } n)
                 return (mensajes, maximo, true);
             url = SiguienteValido(n, url) ? n : throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido.");
@@ -174,10 +185,20 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     {
         if (nivel > ProfundidadSubcarpetas || lista.Count >= MaxCarpetas)
             return;
-        using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
-        if (!json.RootElement.TryGetProperty("value", out var hijas))
-            return;
-        foreach (var h in hijas.EnumerateArray())
+        // GIA: el listado también viene por páginas; se siguen (a la misma ruta) hasta el límite de carpetas.
+        var hijas = new List<JsonElement>();
+        var siguiente = url;
+        while (siguiente is not null && lista.Count + hijas.Count < MaxCarpetas)
+        {
+            using var json = await GetJsonAsync(siguiente, ct).ConfigureAwait(false);
+            if (json.RootElement.TryGetProperty("value", out var valores))
+                hijas.AddRange(valores.EnumerateArray().Select(v => v.Clone()));
+            siguiente = json.RootElement.TryGetProperty("@odata.nextLink", out var n) && n.GetString() is { Length: > 0 } enlace
+                ? (SiguienteValido(enlace, url) ? enlace : throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido."))
+                : null;
+        }
+
+        foreach (var h in hijas)
         {
             if (Texto(h, "id") is not { Length: > 0 } id || lista.Count >= MaxCarpetas)
                 continue;
@@ -192,6 +213,10 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
 
     public const int ProfundidadSubcarpetas = 5;
     public const int MaxCarpetas = 500;
+    public const int MaxPaginasSolape = 200;
+
+    /// <summary>Entrada de <see cref="LecturaBuzon.Excluidos"/> cuando el buzón tiene más carpetas de las que se listan.</summary>
+    public const string CarpetasSinListar = "(límite de carpetas alcanzado: hay carpetas que no se leen)";
 
     /// <summary>Perfil de una carpeta en la ventana (ensayo, ronda 4): solo remitente y fecha, sin cuerpos, adjuntos ni asuntos.</summary>
     public async Task<(int Total, IReadOnlyList<string> Remitentes, bool Truncado)> RemitentesDeCarpetaAsync(string nombreConocido, DateTimeOffset desde, int maxPaginas, CancellationToken ct)
