@@ -40,7 +40,9 @@ public static class RemitenteDp
     internal static string? UnaDireccion(string? valor)
     {
         var v = valor?.Trim();
-        if (string.IsNullOrEmpty(v) || v.Contains(',', StringComparison.Ordinal) || v.Contains(';', StringComparison.Ordinal) || v.Any(char.IsControl))
+        // Más estricta que la de Notificaciones (MimeKit): solo ASCII visible y sin comillas, para no mandar nunca algo que allá
+        // se rechace (el DP quedaría fallido en vez de usar el de por defecto).
+        if (string.IsNullOrEmpty(v) || v.Any(ch => ch is < '!' or > '~' or ',' or ';' or '"' or '<' or '>' or '(' or ')' or '\\'))
             return null;
         return MailAddress.TryCreate(v, out var direccion) && string.Equals(direccion.Address, v, StringComparison.OrdinalIgnoreCase) ? direccion.Address : null;
     }

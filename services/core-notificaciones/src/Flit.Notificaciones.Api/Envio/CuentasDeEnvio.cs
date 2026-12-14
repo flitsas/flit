@@ -21,7 +21,8 @@ internal enum ResolucionCuenta
 
 /// <summary>
 /// Épica #14915 — cuentas de envío permitidas, leídas de <c>Notificaciones:Remitentes:&lt;clave&gt;</c>
-/// (<c>Email</c>, <c>Clave</c>, <c>Host</c>, <c>Puerto</c>, <c>StartTls</c>, <c>Nombre</c>, <c>Origenes:n</c>). En el
+/// (<c>Email</c>, <c>Clave</c>, <c>Host</c>, <c>Puerto</c>, <c>Nombre</c>, <c>Origenes:n</c>). Siempre con STARTTLS obligatorio
+/// (nunca «Auto»: la credencial no viaja en claro aunque el servidor no anuncie STARTTLS). En el
 /// ambiente salen de variables de entorno o del secreto sellado (<c>Notificaciones__Remitentes__tramitesvehiculos__Clave</c>).
 /// Una clave que no está aquí no existe: nunca se envía «como cualquiera». La credencial no se expone ni se registra.
 /// </summary>
@@ -43,7 +44,7 @@ internal sealed partial class CuentasDeEnvio
             {
                 Host = s["Host"]?.Trim() ?? string.Empty,
                 Port = int.TryParse(s["Puerto"], out var puerto) && puerto > 0 ? puerto : 587,
-                UseStartTls = !bool.TryParse(s["StartTls"], out var tls) || tls,
+                UseStartTls = true,
                 DefaultSenderEmail = s["Email"]?.Trim() ?? string.Empty,
                 DefaultSenderPassword = s["Clave"] ?? string.Empty,
                 DefaultSenderName = string.IsNullOrWhiteSpace(s["Nombre"]) ? new EmailSettings().DefaultSenderName : s["Nombre"]!.Trim(),
@@ -80,6 +81,15 @@ internal sealed partial class CuentasDeEnvio
 internal interface ITransporteDeCuenta
 {
     Task<EmailSendResult> SendAsync(CuentaDeEnvio cuenta, EmailMessage message, CancellationToken ct);
+}
+
+/// <summary>
+/// Canal FLIT en consola (local, sin servidor SMTP): lo pedido por una cuenta tampoco sale; se escribe en el log como todo lo
+/// demás, aunque la cuenta tenga un host real configurado (JULES: en local nada sale).
+/// </summary>
+internal sealed class TransporteConsolaDeCuenta(IEmailSender consola) : ITransporteDeCuenta
+{
+    public Task<EmailSendResult> SendAsync(CuentaDeEnvio cuenta, EmailMessage message, CancellationToken ct) => consola.SendAsync(message, ct);
 }
 
 /// <summary>El mismo transporte SMTP de FLIT (<see cref="SmtpEmailSender"/>), con el host y la cuenta de la cuenta de envío.</summary>

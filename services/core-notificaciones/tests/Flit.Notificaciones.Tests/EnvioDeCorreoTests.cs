@@ -319,6 +319,21 @@ public sealed class EnvioDeCorreoTests : IAsyncLifetime
 
         var llamada = async () => await Cliente(Token(cliente: "svc-comparendos")).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = correo }, Empresa(_empresa), cancellationToken: TestContext.Current.CancellationToken);
 
+        var error = (await llamada.Should().ThrowAsync<RpcException>()).Which;
+        error.StatusCode.Should().Be(StatusCode.InvalidArgument);
+        error.Trailers.GetValue("x-flit-rechazo").Should().Be("remitente", "comparendos lo distingue de un token sin permiso");
+        _renting.Pedidos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task E14915_ConElCanalDeLaEmpresa_ElResponderASeRechaza()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var correo = Correo(Canal.EmpresaApi);
+        correo.ResponderA = "respuestas@prueba.test";
+
+        var llamada = async () => await Cliente(Token(cliente: "svc-comparendos")).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = correo }, Empresa(_empresa), cancellationToken: TestContext.Current.CancellationToken);
+
         (await llamada.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
         _renting.Pedidos.Should().BeEmpty();
     }

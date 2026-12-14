@@ -46,8 +46,11 @@ internal sealed class NotificacionesGrpcService(
         if (correo.HasResponderA)
         {
             if (canal != CanalCorreo.FlitSmtp)
-                throw Invalido("«responder_a» solo aplica al canal FLIT.");
-            mensaje = mensaje with { ReplyToEmail = ResponderAValido(correo.ResponderA) ?? throw Invalido("«responder_a» debe ser una sola dirección de correo válida.") };
+                throw DeRemitente(StatusCode.InvalidArgument, "«responder_a» solo aplica al canal FLIT.");
+            mensaje = mensaje with
+            {
+                ReplyToEmail = ResponderAValido(correo.ResponderA) ?? throw DeRemitente(StatusCode.InvalidArgument, "«responder_a» debe ser una sola dirección de correo válida."),
+            };
         }
 
         var pedido = new PedidoDeEnvio(mensaje, canal, origen, BuzonControlado: EsBuzonDePruebas(request, caller.ClientId), Cuenta: cuenta);
@@ -124,13 +127,13 @@ internal sealed class NotificacionesGrpcService(
         if (!correo.HasRemitenteClave)
             return null;
         if (canal != CanalCorreo.FlitSmtp)
-            throw Invalido("«remitente_clave» solo aplica al canal FLIT.");
+            throw DeRemitente(StatusCode.InvalidArgument, "«remitente_clave» solo aplica al canal FLIT.");
         var (resultado, cuenta) = cuentas.Resolver(correo.RemitenteClave, origen);
         return resultado switch
         {
             ResolucionCuenta.Valida => cuenta,
-            ResolucionCuenta.NoPermitida => throw new RpcException(new Status(StatusCode.PermissionDenied, "Este servicio no puede enviar con esa cuenta de envío.")),
-            _ => throw Invalido("La cuenta de envío pedida no existe en este ambiente."),
+            ResolucionCuenta.NoPermitida => throw DeRemitente(StatusCode.PermissionDenied, "Este servicio no puede enviar con esa cuenta de envío."),
+            _ => throw DeRemitente(StatusCode.InvalidArgument, "La cuenta de envío pedida no existe en este ambiente."),
         };
     }
 
@@ -155,6 +158,17 @@ internal sealed class NotificacionesGrpcService(
     private static string Origen(string clientId) => clientId.StartsWith("svc-", StringComparison.Ordinal) ? clientId["svc-".Length..] : clientId;
 
     private static RpcException Invalido(string detalle) => new(new Status(StatusCode.InvalidArgument, detalle));
+
+    /// <summary>
+    /// Metadata de respuesta que marca un rechazo por la cuenta de envío o el «responder a» (Épica #14915): así quien llama
+    /// lo distingue de un token sin permiso o de una llamada mal formada, que no son errores de configuración del remitente.
+    /// </summary>
+    public const string MotivoRechazoClave = "x-flit-rechazo";
+
+    public const string MotivoRechazoRemitente = "remitente";
+
+    private static RpcException DeRemitente(StatusCode codigo, string detalle) =>
+        new(new Status(codigo, detalle), new Metadata { { MotivoRechazoClave, MotivoRechazoRemitente } });
 }
 
 /// <summary>Traducción entre el contrato gRPC y los tipos del envío (la usan gRPC y el consumidor de trabajos).</summary>

@@ -64,3 +64,31 @@ public sealed class CuentasDeEnvioTests
     public void ReplyTo_SoloUnaDireccionValida(string? valor, string? esperado) =>
         SmtpEmailSender.ResolveReplyTo(new EmailMessage(null, "t", "x@prueba.test", "X", "s", "h") { ReplyToEmail = valor }).Should().Be(esperado);
 }
+
+/// <summary>JULES (Épica #14915): con el canal FLIT en consola, lo pedido por una cuenta se escribe en el log y no sale.</summary>
+public sealed class TransporteConsolaDeCuentaTests
+{
+    [Fact]
+    public async Task EnConsola_LaCuentaNoAbreSmtp_SoloEscribeEnElLog()
+    {
+        var consola = new ConsolaFalsa();
+        var cuenta = new CuentaDeEnvio("tramitesvehiculos", new EmailSettings { Host = "smtp.real.test", DefaultSenderEmail = "x@prueba.test" }, new HashSet<string>());
+        var mensaje = new EmailMessage(null, "t", "organismo@prueba.test", "OT", "s", "h");
+
+        var r = await new TransporteConsolaDeCuenta(consola).SendAsync(cuenta, mensaje, TestContext.Current.CancellationToken);
+
+        r.Success.Should().BeTrue();
+        consola.Mensajes.Should().ContainSingle().Which.Should().BeSameAs(mensaje);
+    }
+
+    private sealed class ConsolaFalsa : IEmailSender
+    {
+        public List<EmailMessage> Mensajes { get; } = [];
+
+        public Task<EmailSendResult> SendAsync(EmailMessage message, CancellationToken cancellationToken)
+        {
+            Mensajes.Add(message);
+            return Task.FromResult(EmailSendResult.Sent);
+        }
+    }
+}
