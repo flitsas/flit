@@ -89,6 +89,10 @@ export interface OpcionesMock {
   totalPeriodoAnterior?: number | null;
   /** Envíos ya programados al arrancar. */
   programaciones?: ConsultaProgramada[];
+  /** Frente 7: responder este error a POST /programaciones/{id}/enviar-ahora. */
+  errorEnviar?: { status: number; code: string; error: string };
+  /** Frente 7: responder este error a GET /programaciones/texto-sugerido. */
+  errorTextoSugerido?: { status: number; code: string; error: string };
   /** Responder este error a POST /programaciones. */
   errorProgramar?: { status: number; code: string; error: string };
 }
@@ -97,7 +101,7 @@ export const PROGRAMADA: ConsultaProgramada = {
   id: "prog-1",
   consultaId: "mia-1",
   periodicidad: "semanal",
-  diaSemana: 1, // ISO: 1 = lunes … 7 = domingo
+  diaSemana: 1, // ISO: 1 = lunes … 7 = domingo (el de antes del Frente 7: sin `diasSemana`, vale [diaSemana])
   diaMes: null,
   hora: "07:00:00",
   destinatarios: ["flota@empresa.com", "gerencia@empresa.com", "jefe@empresa.com"],
@@ -156,10 +160,24 @@ export function instalarServidor(opciones: OpcionesMock = {}) {
         id: e.id ?? `prog-${programaciones.length + 1}`,
         consultaId: e.consultaId, periodicidad: e.periodicidad, diaSemana: e.diaSemana ?? null, diaMes: e.diaMes ?? null,
         hora: `${e.hora}:00`, destinatarios: e.destinatarios, activa: e.activa,
+        cc: e.cc ?? [], diasSemana: e.diasSemana ?? [], asunto: e.asunto ?? null, cuerpo: e.cuerpo ?? null, adjuntarExcel: e.adjuntarExcel ?? true,
         ultimaEjecucion: previa?.ultimaEjecucion ?? null, proximaEjecucion: e.activa ? "2026-12-01T12:00:00Z" : null, ultimoResultado: previa?.ultimoResultado ?? null,
       };
       programaciones = [...programaciones.filter((x) => x.id !== guardada.id), guardada];
       return json(200, guardada);
+    }
+    // Frente 7 (contrato §3): vista previa, texto sugerido y «Enviar ahora».
+    if (ruta === "/programaciones/vista-previa" && metodo === "POST") {
+      const e = cuerpo as GuardarProgramacion;
+      return json(200, { asunto: e.asunto ?? "Reporte de comparendos — Mi empresa", html: `<p>${(e.cuerpo ?? "Hola").replace("{{tabla}}", "<table><tr><td>AAA101</td></tr></table>")}</p>`, filas: 2 });
+    }
+    if (ruta === "/programaciones/texto-sugerido" && metodo === "GET") {
+      if (opciones.errorTextoSugerido) return json(opciones.errorTextoSugerido.status, { code: opciones.errorTextoSugerido.code, error: opciones.errorTextoSugerido.error });
+      return json(200, { asunto: "Reporte de comparendos — Mi empresa", cuerpo: "Hola,\n\n{{tabla}}\n\nEl de mayor valor es CCC330." });
+    }
+    if (ruta.endsWith("/enviar-ahora") && metodo === "POST") {
+      if (opciones.errorEnviar) return json(opciones.errorEnviar.status, { code: opciones.errorEnviar.code, error: opciones.errorEnviar.error });
+      return json(200, { resultado: "Enviado a 3 destinatarios" });
     }
     if (ruta.startsWith("/programaciones/") && metodo === "DELETE") {
       programaciones = programaciones.filter((x) => x.id !== decodeURIComponent(ruta.slice("/programaciones/".length)));
