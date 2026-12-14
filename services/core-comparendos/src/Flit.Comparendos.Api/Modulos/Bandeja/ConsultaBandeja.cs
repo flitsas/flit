@@ -34,6 +34,12 @@ public sealed record FiltrosBandeja
     public DateOnly? RegistroDesde { get; init; }
     public DateOnly? RegistroHasta { get; init; }
     public string[]? EstadoLegal { get; init; }
+
+    /// <summary>Frente 7: etapa en SIMIT (<c>Comparendo</c>, <c>Multa</c>, <c>CobroCoactivo</c>), repetible o separada por comas.</summary>
+    public string[]? EtapaSimit { get; init; }
+
+    /// <summary>Frente 7: ventana de descuento (<c>Descuento50</c>, <c>Descuento25</c>, <c>SinDescuento</c>, <c>SinFechaBase</c>), separada por comas.</summary>
+    public string[]? VentanaDescuento { get; init; }
     public string[]? EstadoProceso { get; init; }
     public string[]? UltimoAviso { get; init; }
     public string[]? CambioContraventor { get; init; }
@@ -110,6 +116,8 @@ public sealed record FiltrosBandeja
             RegistroDesde = D("registroDesde"),
             RegistroHasta = D("registroHasta"),
             EstadoLegal = L("estadoLegal"),
+            EtapaSimit = L("etapaSimit"),
+            VentanaDescuento = L("ventanaDescuento"),
             EstadoProceso = L("estadoProceso"),
             UltimoAviso = L("ultimoAviso"),
             CambioContraventor = L("cambioContraventor"),
@@ -177,7 +185,12 @@ public sealed record FilaBandeja(
     bool EnCobroCoactivo,
     bool EsFotomulta,
     DateTimeOffset UltimoEventoEn,
-    DateTimeOffset CreadoEn);
+    DateTimeOffset CreadoEn,
+    string? EtapaSimit,
+    string? ListaSimit,
+    string? NumeroResolucion,
+    DateOnly? FechaCaducidad,
+    DateOnly? FechaPrescripcion);
 
 /// <summary>La bandeja unificada (HU #13496): misma consulta para todos los roles; los permisos deciden las acciones.</summary>
 public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendario, Reloj reloj)
@@ -262,6 +275,28 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 || (vencido && c.FechaLimiteGestion != null && hoy > c.FechaLimiteGestion && hoy <= c.FechaCaducidad)
                 || (caducado && hoy > c.FechaCaducidad && hoy <= c.FechaPrescripcion)
                 || (prescrito && hoy > c.FechaPrescripcion));
+        }
+
+        if (f.EtapaSimit is { Length: > 0 } etapasPedidas)
+        {
+            // Un valor que no es una etapa no pasa nada: si ninguno lo es, no hay filas (no se ignora el filtro).
+            var etapas = etapasPedidas.Select(e => Enum.TryParse<EtapaSimit>(e, true, out var v) && Enum.IsDefined(v) ? v : (EtapaSimit?)null).OfType<EtapaSimit>().ToArray();
+            q = q.Where(c => c.EtapaSimit != null && etapas.Contains(c.EtapaSimit.Value));
+        }
+
+        if (f.VentanaDescuento is { Length: > 0 } ventanasPedidas)
+        {
+            // Misma regla que Plazos.Ventana / MotorDePlazos.Evaluar, traducida a SQL: sin fin de descuento al 50 % no hay fecha base.
+            var ventanas = ventanasPedidas.Select(e => Enum.TryParse<VentanaDescuento>(e, true, out var v) && Enum.IsDefined(v) ? v : (VentanaDescuento?)null).OfType<VentanaDescuento>().ToHashSet();
+            var d50 = ventanas.Contains(Domain.Modelo.VentanaDescuento.Descuento50);
+            var d25 = ventanas.Contains(Domain.Modelo.VentanaDescuento.Descuento25);
+            var sinDescuento = ventanas.Contains(Domain.Modelo.VentanaDescuento.SinDescuento);
+            var sinBase = ventanas.Contains(Domain.Modelo.VentanaDescuento.SinFechaBase);
+            q = q.Where(c =>
+                (sinBase && c.FechaFinDescuento50 == null)
+                || (d50 && c.FechaFinDescuento50 != null && hoy <= c.FechaFinDescuento50)
+                || (d25 && c.FechaFinDescuento50 != null && hoy > c.FechaFinDescuento50 && c.FechaFinDescuento25 != null && hoy <= c.FechaFinDescuento25)
+                || (sinDescuento && c.FechaFinDescuento50 != null && hoy > c.FechaFinDescuento50 && (c.FechaFinDescuento25 == null || hoy > c.FechaFinDescuento25)));
         }
 
         if (f.EstadoProceso is { Length: > 0 } procesos)
@@ -440,6 +475,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             Organismo = db.OrganismosTransito.Where(o => o.Id == c.OrganismoTransitoId).Select(o => o.Nombre).FirstOrDefault(),
             Titular = c.NombreInfractor ?? db.IdentificacionesMonitoreadas.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NombreTitular).FirstOrDefault(),
             Contraventor = c.Contraventor == null ? null : c.Contraventor.Nombres,
+            NumeroResolucion = db.Resoluciones.Where(r => r.ComparendoId == c.Id).OrderByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
             Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido }).FirstOrDefault(),
         }).ToListAsync(ct).ConfigureAwait(false);
 
@@ -456,7 +492,8 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 EstadoProceso(c, x.Dp?.RespuestaSentido), c.EstadoGestion.ToString(), x.Contraventor, c.EstadoConsultaContraventor.ToString(),
                 c.EstadoNotificacionConductor.ToString(), UltimoHito(c), c.EstadoCambioContraventor.ToString(),
                 x.Dp?.Radicado, x.Dp?.Estado.ToString(), x.Dp?.RespuestaSentido?.ToString(),
-                c.Pagado, c.Activo, c.MotivoInactivacion?.ToString(), c.EnCobroCoactivo, c.EsFotomulta != false, c.UltimoEventoEn, c.CreadoEn);
+                c.Pagado, c.Activo, c.MotivoInactivacion?.ToString(), c.EnCobroCoactivo, c.EsFotomulta != false, c.UltimoEventoEn, c.CreadoEn,
+                c.EtapaSimit?.ToString(), c.ListaSimit?.ToString(), x.NumeroResolucion, c.FechaCaducidad, c.FechaPrescripcion);
         }).ToList();
     }
 

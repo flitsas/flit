@@ -51,10 +51,12 @@ public static class EtiquetasSeguimiento
         // Sin etiqueta en el front todavía: texto en español claro (el título nunca es el nombre técnico del tipo).
         ["DpAutomaticoOmitido"] = "DP automático omitido",
         ["DpEnviandoSinReaccion"] = "DP sin confirmación de envío",
+        // Frente 7: la pantalla (S4) lo etiqueta con EVENTO_TIMELINE; mientras tanto el PDF no dice «Movimiento».
+        ["ResolucionSancionatoria"] = "Resolución sancionatoria",
     };
 
     /// <summary>Los tipos de evento que la pantalla ya etiqueta (los 30 de <c>EVENTO_TIMELINE</c>).</summary>
-    public static readonly IReadOnlySet<string> EnLaPantalla = Evento.Keys.Where(k => k is not ("DpAutomaticoOmitido" or "DpEnviandoSinReaccion")).ToHashSet(StringComparer.Ordinal);
+    public static readonly IReadOnlySet<string> EnLaPantalla = Evento.Keys.Where(k => k is not ("DpAutomaticoOmitido" or "DpEnviandoSinReaccion" or "ResolucionSancionatoria")).ToHashSet(StringComparer.Ordinal);
 
     public static string TituloDeEvento(string tipo) => Evento.TryGetValue(tipo, out var t) ? t : "Movimiento";
 

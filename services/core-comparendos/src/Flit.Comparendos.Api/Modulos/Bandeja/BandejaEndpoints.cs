@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Infraestructura.Excel;
 using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Modelo;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.Bandeja;
@@ -9,7 +10,8 @@ namespace Flit.Comparendos.Api.Modulos.Bandeja;
 public static class BandejaEndpoints
 {
     /// <summary>Los conteos de los filtros rápidos y, desde la HU #13869, el de cada estado legal (tarjetas de la bandeja).</summary>
-    public sealed record Contadores(int Total, int ProximosAVencer, int SinContraventor, int RechazadosOt, IReadOnlyDictionary<string, int> EstadosLegales);
+    public sealed record Contadores(int Total, int ProximosAVencer, int SinContraventor, int RechazadosOt, IReadOnlyDictionary<string, int> EstadosLegales,
+        IReadOnlyDictionary<string, int> VentanasDescuento);
 
     private static readonly string[] EstadosLegales = ["SinNotificar", "EnTiempo", "Vencido", "Caducado", "Prescrito"];
 
@@ -46,12 +48,24 @@ public static class BandejaEndpoints
         var estados = new Dictionary<string, int>();
         foreach (var estado in EstadosLegales)
             estados[estado] = await consulta.Filtrar(tenant, vigentes with { EstadoLegal = [estado] }, h).CountAsync(ct).ConfigureAwait(false);
+        // Frente 7: una sola consulta agrupada, sobre los filtros vigentes sin el de ventana (cada tarjeta dice cuántos quedarían al elegirla).
+        var hoy = h.Dia;
+        var grupos = await consulta.Filtrar(tenant, vigentes with { VentanaDescuento = null }, h)
+            .GroupBy(c => c.FechaFinDescuento50 == null ? 3 : hoy <= c.FechaFinDescuento50 ? 0 : c.FechaFinDescuento25 != null && hoy <= c.FechaFinDescuento25 ? 1 : 2)
+            .Select(g => new { Ventana = g.Key, N = g.Count() }).ToListAsync(ct).ConfigureAwait(false);
+        var ventanas = new Dictionary<string, int>
+        {
+            [nameof(VentanaDescuento.Descuento50)] = grupos.Where(g => g.Ventana == 0).Sum(g => g.N),
+            [nameof(VentanaDescuento.Descuento25)] = grupos.Where(g => g.Ventana == 1).Sum(g => g.N),
+            [nameof(VentanaDescuento.SinDescuento)] = grupos.Where(g => g.Ventana == 2).Sum(g => g.N),
+            [nameof(VentanaDescuento.SinFechaBase)] = grupos.Where(g => g.Ventana == 3).Sum(g => g.N),
+        };
         return Results.Ok(new Contadores(
             await q.CountAsync(ct).ConfigureAwait(false),
             await consulta.AplicarRapido(q, "ProximosAVencer", h).CountAsync(ct).ConfigureAwait(false),
             await consulta.AplicarRapido(q, "SinContraventor", h).CountAsync(ct).ConfigureAwait(false),
             await consulta.AplicarRapido(q, "RechazadosOt", h).CountAsync(ct).ConfigureAwait(false),
-            estados));
+            estados, ventanas));
     }
 
     /// <summary>
