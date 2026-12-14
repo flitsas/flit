@@ -143,7 +143,7 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         apurado.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
         var rechazo = await apurado.Content.ReadFromJsonAsync<JsonElement>(Ct);
         rechazo.GetProperty("code").GetString().Should().Be("ENVIO_RECIENTE");
-        rechazo.GetProperty("error").GetString().Should().Be("Este reporte se acaba de enviar. Espera 2 minutos para volver a enviarlo.");
+        rechazo.GetProperty("error").GetString().Should().Be("Espera 2 minutos entre envíos de este reporte.");
         (await CorreosAsync()).Should().Be(2);
 
         // Un comparendo del MISMO día pero anterior al corte ya iba en ese envío: no se repite (el corte es un instante, no un día).
@@ -184,6 +184,16 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         api.Reloj.En(t0.AddMinutes(20));
         (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Sin novedades desde el último envío: no se envió el correo.");
         (await CorteAsync()).Should().Be(adelante);
+
+        // El SuperAdmin (que solo mira, con ?empresa=) ve lo que saldría en el próximo envío: la vista previa toma el corte de la
+        // programación aunque no sea suya. Sin el corte vería las filas de los últimos 7 días; con él, ninguna.
+        var super = api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.ReportesConsultas, Permisos.ReportesProgramar], SuperAdmin: true));
+        var vista = await (await super.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa?empresa={empresa}", new { id, consultaId = consulta, adjuntarExcel = false }, Ct))
+            .Content.ReadFromJsonAsync<JsonElement>(Ct);
+        vista.GetProperty("filas").GetInt32().Should().Be(0);
+        var sinId = await (await super.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa?empresa={empresa}", new { consultaId = consulta, adjuntarExcel = false }, Ct))
+            .Content.ReadFromJsonAsync<JsonElement>(Ct);
+        sinId.GetProperty("filas").GetInt32().Should().BeGreaterThan(0, "sin programación no hay corte: vale el rango de la consulta");
     }
 
     [Fact]
