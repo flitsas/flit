@@ -125,6 +125,7 @@ public sealed class ConsultasPersonalizadasTests(ApiConFuente api) : IClassFixtu
             c.EstadoNotificacionConductor = EstadoNotificacionConductor.Aviso2;
             c.EstadoCambioContraventor = EstadoCambioContraventor.AceptadoOt;
             c.EstadoConsultaContraventor = EstadoConsultaContraventor.Encontrado;
+            c.EtapaSimit = EtapaSimit.Multa;
         });
         var b = Nuevo(e2, "11001000000000000002", c =>
         {
@@ -137,7 +138,8 @@ public sealed class ConsultasPersonalizadasTests(ApiConFuente api) : IClassFixtu
         await GuardarAsync(nitA, nitB, a, b,
             Dp(a, tipologias[0], "GDC-261005-0001", d => (d.Estado, d.RespuestaSentido, d.RespuestaFecha, d.EnvioAutomatico) = (EstadoDp.Respondido, SentidoRespuestaOt.Favorable, new DateOnly(2026, 10, 7), true)),
             Dp(b, tipologias[1], "GDC-261005-0002", d => d.RespuestaSentido = SentidoRespuestaOt.Desfavorable),
-            Pago(a, TipoPago.CC), Pago(b, TipoPago.BC));
+            Pago(a, TipoPago.CC), Pago(b, TipoPago.BC),
+            new Resolucion { Id = Guid.NewGuid(), TenantId = e1, Numero = "R-1001", ComparendoId = a.Id, NumeroComparendo = a.Numero });
 
         var valorDeA = new Dictionary<string, string>
         {
@@ -149,6 +151,7 @@ public sealed class ConsultasPersonalizadasTests(ApiConFuente api) : IClassFixtu
             [F.DpEstado] = "Respondido", [F.DpSentido] = "Favorable", [F.DpTipologia] = tipologias[0].ToString(), [F.DpAutomatico] = "true",
             [F.DpRadicado] = "GDC261005-0001", [F.NotificacionConductor] = "Aviso2", [F.CambioContraventor] = "AceptadoOt",
             [F.ConsultaContraventor] = "Encontrado", [F.NotificadoFisicamente] = "true", [F.PagoTipo] = "CC",
+            [F.EtapaSimit] = "Multa", [F.NumeroResolucion] = "R-1001",
         };
         F.TodasInstance.Fields.Select(f => f.Id).Should().BeEquivalentTo(valorDeA.Keys, "un campo nuevo del catálogo necesita su caso aquí");
 

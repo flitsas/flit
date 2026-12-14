@@ -47,7 +47,10 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
     // ── Ejecución ─────────────────────────────────────────────────────────────────────────────
 
     /// <param name="todasLasFilas">Sin paginar (la programación por correo): todas las que pasan, que el COUNT ya acotó al tope.</param>
-    public async Task<ComparendoQueryResult> EjecutarAsync(AlcanceConsulta alcance, QueryRequest request, CancellationToken ct, bool todasLasFilas = false)
+    /// <param name="ultimoCorte">Solo para el campo «último cambio» (el reporte por correo): el rango arranca en ese instante y
+    /// salen únicamente los comparendos nuevos o con cambio de estado DESPUÉS de él. Sin corte, vale el rango de la consulta.</param>
+    public async Task<ComparendoQueryResult> EjecutarAsync(AlcanceConsulta alcance, QueryRequest request, CancellationToken ct, bool todasLasFilas = false,
+        DateTimeOffset? ultimoCorte = null)
     {
         ArgumentNullException.ThrowIfNull(alcance);
         ArgumentNullException.ThrowIfNull(request);
@@ -55,6 +58,9 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         var (definicion, originales) = Canonizar(QueryNormalizer.Normalize(catalogo, request.Definition));
         var h = await bandeja.HoyAsync(ct).ConfigureAwait(false);
         var (desde, hasta) = QueryRangePreset.Resolve(definicion.Fechas, h.Dia);
+        var desdeCorte = definicion.Fechas.Campo == C.FechaUltimoCambio ? ultimoCorte : null;
+        if (desdeCorte is { } corte)
+            (desde, hasta) = (DateOnly.FromDateTime(ColombiaTime.From(corte).DateTime), h.Dia);
         // Aquí y no en el endpoint: la programación por correo corre definiciones guardadas sin pasar por él.
         if (desde < FechaMinima || hasta > FechaMaxima)
             throw new ReglaException("CONSULTA_INVALIDA", "Las fechas del rango deben estar entre el año 2000 y el 2100.");
@@ -71,7 +77,8 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         var condiciones = definicion.Condiciones.Select(c => (Condition: c, Predicate: motor.BuildPredicate(c))).ToList();
         bool Pasa(Fila f) => condiciones.All(c => c.Predicate(f));
         var (from, to) = Rango(desde, hasta);
-        var matched = filas.Where(f => motor.InRange(f, definicion.Fechas.Campo, from, to) && Pasa(f)).ToList();
+        var matched = filas.Where(f => motor.InRange(f, definicion.Fechas.Campo, from, to) && Pasa(f)
+            && (desdeCorte is not { } corte2 || DateOf(f, C.FechaUltimoCambio) > corte2)).ToList();
 
         var page = Math.Max(1, request.Page);
         var pageSize = todasLasFilas ? Math.Max(1, matched.Count) : Math.Clamp(request.PageSize, 1, QueryLimits.MaxPageSize);
@@ -190,6 +197,13 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
             q = q.Where(c => db.DerechosPeticion.Any(x => x.ComparendoId == c.Id && x.RespuestaFecha >= desde && x.RespuestaFecha <= hasta));
         else if (campo == C.FechaPago)
             q = q.Where(c => db.Pagos.Any(x => x.ComparendoId == c.Id && x.FechaPago >= desde && x.FechaPago <= hasta));
+        else if (campo == C.FechaUltimoCambio)
+        {
+            // Un SUPERCONJUNTO de lo que decide DateOf (el mayor de sus tres instantes): entra si alguno cae en el rango.
+            var (de, a) = (Alcance.Utc(desde), Alcance.Utc(hasta.AddDays(1)));
+            q = q.Where(c => (c.CreadoEn >= de && c.CreadoEn < a) || (c.EtapaSimitCambiadaEn >= de && c.EtapaSimitCambiadaEn < a)
+                || db.Pagos.Any(x => x.ComparendoId == c.Id && x.RegistradoEn >= de && x.RegistradoEn < a));
+        }
         else if (campo == C.FechaLimiteGestion)
             q = q.Where(c => c.FechaLimiteGestion >= desde && c.FechaLimiteGestion <= hasta);
         else if (campo == C.FechaCaducidad)
@@ -303,6 +317,12 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         var nitIds = cargas.Select(x => x.C.IdentificacionMonitoreadaId).OfType<Guid>().Distinct().ToList();
         var nits = await db.IdentificacionesMonitoreadas.AsNoTracking().Where(n => nitIds.Contains(n.Id))
             .ToDictionaryAsync(n => n.Id, ct).ConfigureAwait(false);
+        var comparendoIds = cargas.Select(x => x.C.Id).ToList();
+        // La resolución más reciente de cada comparendo (la tabla trae las de SIMIT y las de la consulta de resoluciones).
+        var resoluciones = (await db.Resoluciones.AsNoTracking().Where(r => r.ComparendoId != null && comparendoIds.Contains(r.ComparendoId.Value))
+                .Select(r => new { Id = r.ComparendoId!.Value, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false))
+            .GroupBy(r => r.Id)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero, StringComparer.Ordinal).First().Numero);
         var tipologiaIds = cargas.Where(x => x.Dp is not null).Select(x => x.Dp!.TipologiaId).Distinct().ToList();
         var tipologias = await db.Tipologias.AsNoTracking().Where(t => tipologiaIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Nombre, ct).ConfigureAwait(false);
@@ -314,7 +334,7 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
             var nit = x.C.IdentificacionMonitoreadaId is { } nid ? nits.GetValueOrDefault(nid) : null;
             return new Fila(x.C, x.Dp, x.Pago, organismo, nit,
                 x.Dp is null ? null : tipologias.GetValueOrDefault(x.Dp.TipologiaId),
-                s.Estado.ToString(), Plazos.Ventana(s, x.C).ToString());
+                s.Estado.ToString(), Plazos.Ventana(s, x.C).ToString(), resoluciones.GetValueOrDefault(x.C.Id));
         }).ToList();
     }
 
@@ -428,6 +448,8 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         C.ConsultaContraventor => f => [f.C.EstadoConsultaContraventor.ToString()],
         C.NotificadoFisicamente => f => [Si(f.C.NotificadoFisicamente)],
         C.PagoTipo => f => Uno(f.Pago?.TipoPago.ToString()),
+        C.EtapaSimit => f => Uno(f.C.EtapaSimit?.ToString()),
+        C.NumeroResolucion => f => Uno(f.NumeroResolucion),
         _ => _ => [],
     };
 
@@ -441,8 +463,17 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         C.FechaLimiteGestion => Instante(f.C.FechaLimiteGestion),
         C.FechaCaducidad => Instante(f.C.FechaCaducidad),
         C.FechaPrescripcion => Instante(f.C.FechaPrescripcion),
+        C.FechaUltimoCambio => UltimoCambio(f),
         _ => Instante(f.C.FechaImposicion),
     };
+
+    /// <summary>El más reciente de: cuándo entró, cuándo cambió de etapa y cuándo se registró el pago.</summary>
+    private static DateTimeOffset? UltimoCambio(Fila f)
+    {
+        // Del pago cuenta cuándo se REGISTRÓ, no su fecha (un día sin hora): un pago de hoy cargado después del corte tiene que salir.
+        var instantes = new[] { f.C.CreadoEn, f.C.EtapaSimitCambiadaEn, f.Pago?.RegistradoEn };
+        return instantes.Where(i => i is not null).Max();
+    }
 
     private static DateTimeOffset? Instante(DateOnly? d) => d is { } dia ? Alcance.Utc(dia) : null;
 
@@ -495,7 +526,9 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
             f.Dp?.RespuestaSentido?.ToString(), f.Dp?.RespuestaFecha,
             c.EstadoNotificacionConductor.ToString(), c.NotificadoFisicamente, c.EstadoCambioContraventor.ToString(),
             c.EstadoConsultaContraventor.ToString(),
-            f.Pago?.TipoPago.ToString(), f.Pago?.ValorPagado, f.Pago?.FechaPago);
+            f.Pago?.TipoPago.ToString(), f.Pago?.ValorPagado, f.Pago?.FechaPago,
+            c.EtapaSimit?.ToString(), f.NumeroResolucion,
+            c.EtapaSimitCambiadaEn is { } cambio ? DateOnly.FromDateTime(ColombiaTime.From(cambio).DateTime) : null);
     }
 
     // ── Catálogo con las opciones de la empresa ───────────────────────────────────────────────
@@ -571,5 +604,6 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         IdentificacionMonitoreada? Nit,
         string? Tipologia,
         string EstadoLegal,
-        string Ventana);
+        string Ventana,
+        string? NumeroResolucion = null);
 }
