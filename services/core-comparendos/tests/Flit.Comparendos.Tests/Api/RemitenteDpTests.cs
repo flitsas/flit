@@ -96,6 +96,19 @@ public sealed class RemitenteDpTests(ApiConRemitenteDp api) : IClassFixture<ApiC
 
     // ── Regla pura (sin base de datos) ──
 
+    [Theory]
+    [InlineData("respuestas@empresa.com", null, "respuestas@empresa.com")]
+    [InlineData(null, null, "tramitesvehiculos@flitsas.com")]
+    [InlineData("no es correo", null, "tramitesvehiculos@flitsas.com")]
+    [InlineData(null, "otro@flitsas.com", "otro@flitsas.com")]
+    [InlineData(null, "", null)]
+    public void CorreoDeRespuesta_DelDp_EmpresaLuegoBuzonDeRespuestas(string? empresa, string? configurado, string? esperado)
+    {
+        var config = configurado is null ? Config() : Config((RemitenteDp.ResponderAConfiguracion, configurado));
+        RemitenteDp.CorreoDeRespuesta(empresa, config).Should().Be(esperado,
+            "el texto del DP debe decirle al organismo que responda al buzón que se lee, no al representante legal");
+    }
+
     [Fact]
     public void SinRemitenteClaveConfigurada_ElDpSalePorLaCuentaDeSiempre_PeroConResponderA()
     {

@@ -29,8 +29,18 @@ public static class RemitenteDp
             return (null, null);
 
         var clave = configuration[ClaveConfiguracion]?.Trim();
+        return (string.IsNullOrEmpty(clave) ? null : clave, CorreoDeRespuesta(correoRespuestaEmpresa, configuration));
+    }
+
+    /// <summary>
+    /// Épica #14915: el correo de respuesta que se escribe en el DP. El de la empresa si es válido; si no, el de
+    /// <c>Comparendos:Dp:ResponderA</c> (por defecto tramitesvehiculos@flitsas.com). Null solo si ese valor se dejó vacío.
+    /// </summary>
+    public static string? CorreoDeRespuesta(string? correoRespuestaEmpresa, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
         var porDefecto = configuration[ResponderAConfiguracion] is { } configurado ? configurado.Trim() : ResponderAPorDefecto;
-        return (string.IsNullOrEmpty(clave) ? null : clave, UnaDireccion(correoRespuestaEmpresa) ?? UnaDireccion(porDefecto));
+        return UnaDireccion(correoRespuestaEmpresa) ?? UnaDireccion(porDefecto);
     }
 
     /// <summary>
