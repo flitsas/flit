@@ -208,7 +208,9 @@ export function CorreosOrganismo({
           {c.clasificacion === "EnEstudio" && <p className="text-xs text-muted-foreground">El organismo dice que la solicitud está en estudio: todavía no hay respuesta de fondo.</p>}
         </div>
       ))}
-      {correos.length > 0 && <p className="text-xs text-muted-foreground">Al confirmar se abre el formulario de respuesta con el PDF del correo y el sentido sugerido. Revísalo antes de guardar.</p>}
+      {hayConfirmable && (
+        <p className="text-xs text-muted-foreground">Al confirmar se abre el formulario de respuesta con el PDF del correo y, si lo hay, el sentido sugerido. Revísalo antes de guardar.</p>
+      )}
       {viendo && <VerCorreo correo={viendo} onCerrar={() => setViendo(null)} />}
       {quitando && <Desasociar comparendoId={comparendoId} correo={quitando} onCerrar={() => setQuitando(null)} onHecho={carga.recargar} />}
     </section>

@@ -93,9 +93,17 @@ export function textoAsociacion(metodo: string | null, confianza: number | null)
   return `${pista} · coincidencia ${nivel}`;
 }
 
-/** Solo se confirma con un clic lo que trae un PDF y un sentido sugerido que el formulario acepta. */
+const SENTIDOS_DEL_FORMULARIO = new Set(["Favorable", "Desfavorable"]);
+
+/**
+ * ¿Se ofrece «Confirmar y registrar respuesta»? Hace falta un PDF y que sea la respuesta del organismo: una respuesta de
+ * fondo (con o sin sentido sugerido: si la lectura no lo dedujo, la gestora lo elige) u «Otro» con un sentido sugerido.
+ * Los acuses (de entrega y de radicación) y «En estudio» no son la respuesta: nunca.
+ */
 export function puedeConfirmarDesdeCorreo(c: CorreoOrganismo): boolean {
-  return c.adjuntos.length > 0 && (c.sentidoSugerido === "Favorable" || c.sentidoSugerido === "Desfavorable");
+  if (c.adjuntos.length === 0) return false;
+  if (c.clasificacion === "RespuestaFondo") return true;
+  return c.clasificacion === "Otro" && SENTIDOS_DEL_FORMULARIO.has(c.sentidoSugerido ?? "");
 }
 
 /** El correo más útil primero: respuesta de fondo, luego en estudio, luego el resto; dentro de cada uno, el más reciente. */

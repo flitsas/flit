@@ -39,11 +39,18 @@ describe("textos del correo del organismo", () => {
 });
 
 describe("confirmar desde el correo", () => {
-  it("solo con PDF y un sentido que el formulario acepta", () => {
+  it("respuesta de fondo con PDF siempre; «Otro» con sentido; acuses y en estudio nunca", () => {
+    // Respuesta de fondo con PDF: siempre, haya o no sentido sugerido (si la lectura no lo dedujo, la gestora lo elige).
     expect(puedeConfirmarDesdeCorreo(correo())).toBe(true);
+    expect(puedeConfirmarDesdeCorreo(correo({ sentidoSugerido: null }))).toBe(true);
     expect(puedeConfirmarDesdeCorreo(correo({ adjuntos: [] }))).toBe(false);
-    expect(puedeConfirmarDesdeCorreo(correo({ sentidoSugerido: null }))).toBe(false);
-    expect(puedeConfirmarDesdeCorreo(correo({ sentidoSugerido: "FavorablePorConfirmar" }))).toBe(false);
+    // «Otro» solo con un sentido que el formulario acepta.
+    expect(puedeConfirmarDesdeCorreo(correo({ clasificacion: "Otro", sentidoSugerido: "Desfavorable" }))).toBe(true);
+    expect(puedeConfirmarDesdeCorreo(correo({ clasificacion: "Otro", sentidoSugerido: null }))).toBe(false);
+    expect(puedeConfirmarDesdeCorreo(correo({ clasificacion: "Otro", sentidoSugerido: "FavorablePorConfirmar" }))).toBe(false);
+    // Acuses y «En estudio» no son la respuesta, aunque traigan PDF y sugerencia.
+    for (const clasificacion of ["AcuseEntrega", "AcuseRadicacion", "EnEstudio", "SinClasificar"])
+      expect(puedeConfirmarDesdeCorreo(correo({ clasificacion, sentidoSugerido: "Favorable" }))).toBe(false);
   });
 
   it("primero la respuesta de fondo, luego en estudio, luego lo demás; dentro, la más reciente", () => {
