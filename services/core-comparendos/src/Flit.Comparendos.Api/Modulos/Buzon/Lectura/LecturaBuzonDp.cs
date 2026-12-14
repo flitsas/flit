@@ -79,7 +79,7 @@ public sealed partial class LecturaBuzonDp(
                 estado.Cursor = resultado.Cursor;
                 estado.UltimaLecturaEn = reloj.Ahora;
                 // Ronda 5: si alguna carpeta falló a mitad, lo leído se guarda, la marca no pasa de esa carpeta y queda dicho.
-                estado.UltimoError = resultado.CarpetasSaltadas > 0 ? "Una carpeta del buzón falla de forma repetida; las demás siguen. Revise el buzón."
+                estado.UltimoError = resultado.CarpetasSaltadas > 0 ? "Una carpeta del buzón falla de forma repetida; las demás siguen, pero correos de esa carpeta pueden no haberse leído. Revise el buzón."
                     : resultado.Fallas.Count > 0 ? "Algunas carpetas del buzón no se pudieron leer completas; se reintentará." : null;
                 foreach (var falla in resultado.Fallas)
                     LogCarpetaFallida(logger, falla);

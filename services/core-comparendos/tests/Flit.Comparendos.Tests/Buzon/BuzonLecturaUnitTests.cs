@@ -623,9 +623,43 @@ public sealed class BuzonLecturaUnitTests
 
         var l3 = await buzon.LeerNuevosAsync(l2.Cursor, ct);
         l3.CarpetasSaltadas.Should().Be(1);
-        l3.Fallas.Should().ContainSingle().Which.Should().StartWith("una carpeta falla desde hace 3 lecturas seguidas y ya no frena el avance (El buzón respondió 403");
+        l3.Fallas.Should().ContainSingle().Which.Should().StartWith("una carpeta falla desde hace 3 lecturas seguidas y ya no frena el avance; correos de esa carpeta pueden quedar sin leer (El buzón respondió 403");
         BuzonGraph.LeerCursor(l3.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-12T09:00:00Z", System.Globalization.CultureInfo.InvariantCulture), "las demás siguen");
         BuzonGraph.LeerCursor(l3.Cursor)!.Fallas.Should().ContainKey("F-INBOX");
+    }
+
+    [Theory]
+    [InlineData("tramitesvehiculos@rentingcolombia.com", "Respuesta a su petición")]
+    [InlineData("avisos@otra.com", "Segundo aviso fotomulta N° 0500100000001234")]
+    [InlineData("v1@flitsas.com", "Trámite FT1-0000123")]
+    [InlineData("pqrs@medellin.gov.co", "Respuesta a su derecho de petición")]
+    [InlineData("postmaster@flitsas.com", "Undeliverable: Derecho de petición")]
+    [InlineData("MicrosoftExchange329e@flitsas.com", "Undeliverable: Trámite FT1-0000123")]
+    public void Si_el_filtro_previo_dice_ruido_la_clasificacion_tambien(string remitente, string asunto)
+    {
+        // GIA: el filtro sin cuerpo nunca puede declarar ruido algo que la clasificación completa guardaría.
+        var opciones = new OpcionesBuzon();
+        var porEncabezado = new ClasificadorReglas(opciones).EsRuidoPorEncabezado(remitente, asunto);
+        foreach (var cuerpo in new[] { "", "Se da respuesta de fondo al derecho de petición DA-261009090000-006." })
+        {
+            if (porEncabezado)
+                new ClasificadorReglas(opciones).Clasificar(new MensajeBuzon("<x@y>", remitente, asunto, DateTimeOffset.UtcNow, cuerpo, [])).Should().Be(ClasificacionCorreo.Ruido);
+        }
+    }
+
+    [Fact]
+    public async Task Un_cursor_sin_fallas_se_acepta_y_una_carpeta_que_se_recupera_sale_del_conteo()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-ARCH/messages?", """{ "value": [ { "id": "B", "internetMessageId": "<b@x>", "subject": "s", "receivedDateTime": "2026-12-12T09:00:00Z", "hasAttachments": false } ] }""");
+        var ct = TestContext.Current.CancellationToken;
+        var cursorConFallas = System.Text.Json.JsonSerializer.Serialize(new { desde = "2026-12-09T00:00:00Z", fallas = new Dictionary<string, int> { ["F-INBOX"] = 2 } });
+
+        var lectura = await Graph(http).LeerNuevosAsync(cursorConFallas, ct);
+
+        BuzonGraph.LeerCursor(lectura.Cursor)!.Fallas.Should().BeNull("la bandeja se leyó bien: sale del conteo");
+        BuzonGraph.LeerCursor("""{"desde":"2026-12-09T00:00:00Z"}""")!.Fallas.Should().BeNull("el cursor de la ronda anterior sigue sirviendo");
     }
 
     [Fact]

@@ -98,7 +98,7 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
                 {
                     // REX: una carpeta que falla siempre no traba a las demás: deja de frenar la marca, con aviso.
                     saltadas++;
-                    fallas.Add($"una carpeta falla desde hace {veces.ToString(CultureInfo.InvariantCulture)} lecturas seguidas y ya no frena el avance ({falla})");
+                    fallas.Add($"una carpeta falla desde hace {veces.ToString(CultureInfo.InvariantCulture)} lecturas seguidas y ya no frena el avance; correos de esa carpeta pueden quedar sin leer ({falla})");
                     mensajes.AddRange(leidos);
                     continue;
                 }
