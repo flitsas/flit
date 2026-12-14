@@ -69,6 +69,7 @@ internal sealed partial class CargaDocumentosLoteRepository(
             IdempotencyKey = nuevo.IdempotencyKey,
             RequestHash = nuevo.RequestHash,
             Origin = nuevo.Origen,
+            Kind = nuevo.Tipo,
             Status = CargaDocumentosLoteEstado.Subiendo,
             OcrApplied = nuevo.OcrAplicado,
             TotalTramites = nuevo.Tramites.Count,
@@ -103,7 +104,7 @@ internal sealed partial class CargaDocumentosLoteRepository(
             Event = CargaDocumentosAuditEvento.LoteCreado,
             ActorUserId = nuevo.UsuarioId,
             // Sin datos personales: solo el modo, el canal y los contadores.
-            Detail = $"{{\"canal\":\"{nuevo.Canal}\",\"origen\":\"{nuevo.Origen}\",\"totalTramites\":{nuevo.Tramites.Count},\"ocrAplicado\":{(nuevo.OcrAplicado ? "true" : "false")}}}",
+            Detail = $"{{\"canal\":\"{nuevo.Canal}\",\"origen\":\"{nuevo.Origen}\",\"tipo\":\"{nuevo.Tipo}\",\"totalTramites\":{nuevo.Tramites.Count},\"ocrAplicado\":{(nuevo.OcrAplicado ? "true" : "false")}}}",
             CreatedAt = nuevo.Ahora,
         });
 
@@ -527,6 +528,7 @@ internal sealed partial class CargaDocumentosLoteRepository(
                 .SetProperty(f => f.TargetInstanceId, resultado.TargetInstanceId)
                 .SetProperty(f => f.ProposedDocTipo, resultado.DocTipo)
                 .SetProperty(f => f.DocTipoSource, resultado.DocTipoSource)
+                .SetProperty(f => f.AssignSource, resultado.AssignSource)
                 .SetProperty(f => f.ErrorCode, resultado.MotivoCodigo)
                 .SetProperty(f => f.OcrState, resultado.OcrState)
                 .SetProperty(f => f.OcrOk, resultado.OcrOk)

@@ -48,6 +48,23 @@ public static class CargaDocumentosMotivos
     /// <summary>El PDF parece traer varios documentos.</summary>
     public const string OcrVariosDocumentos = "ocr_varios_documentos";
 
+    // ── Lote «licencias_ot» (ADR-0100 adenda): motivos propios de la Licencia de Tránsito ───────────────────────────
+
+    /// <summary>El OCR leyó la placa o el VIN de OTRO vehículo: desmarcado, la persona decide.</summary>
+    public const string OtroVehiculo = "otro_vehiculo";
+
+    /// <summary>El OCR dice que el documento no parece una Licencia de Tránsito: desmarcado.</summary>
+    public const string NoEsLicencia = "no_es_licencia";
+
+    /// <summary>Dos o más archivos del lote para el mismo trámite: ninguno marcado hasta que la persona elige uno.</summary>
+    public const string Repetida = "repetida";
+
+    /// <summary>Al confirmar, el trámite ya no está Entregado ni Aprobado.</summary>
+    public const string EstadoInvalido = "estado_invalido";
+
+    /// <summary>Al confirmar, el organismo opera con Quipux (solo lectura).</summary>
+    public const string QuipuxSoloLectura = "quipux_solo_lectura";
+
     // ── Errores del archivo (analysis_status = 'error') ──────────────────────────────────────────────────────────────
 
     /// <summary>El archivo no se pudo descifrar o su contenido no es el formato que declaró: dañado.</summary>

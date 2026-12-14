@@ -85,7 +85,8 @@ internal static class RevisionLoteAcceso
             return Falla(CargaDocumentosErrores.LoteNoEncontrado, CargaDocumentosErrores.MensajeLoteNoEncontrado);
 
         var lote = await lotes.ObtenerDelPrincipalAsync(loteId, tenantId, principalKey, ct).ConfigureAwait(false);
-        if (lote is null)
+        // Un lote de licencias del OT (HU #15066) se revisa por su propia ruta: aquí es «no encontrado».
+        if (lote is null || lote.Kind != CargaDocumentosTipoLote.Documentos)
             return Falla(CargaDocumentosErrores.LoteNoEncontrado, CargaDocumentosErrores.MensajeLoteNoEncontrado);
 
         if (lote.Status == CargaDocumentosLoteEstado.Expirado || lote.Status == CargaDocumentosLoteEstado.ListoRevision && lote.PurgedAt is not null)

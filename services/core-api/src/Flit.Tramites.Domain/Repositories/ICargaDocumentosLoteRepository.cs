@@ -27,7 +27,8 @@ public sealed record NuevoLoteCarga(
     bool OcrAplicado,
     byte[] DekEnvuelta,
     IReadOnlyList<NuevoTramiteLote> Tramites,
-    DateTimeOffset Ahora);
+    DateTimeOffset Ahora,
+    string Tipo = CargaDocumentosTipoLote.Documentos);
 
 public enum CrearLoteCargaEstado
 {

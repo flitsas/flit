@@ -146,6 +146,21 @@ internal static partial class CargaDocumentosLotesEndpoints
         if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
             return Results.Unauthorized();
 
+        return await SubirConPrincipalAsync(id, http, principal, handler, ocrSwitch, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Recepción de UN archivo del lote con el principal ya resuelto. La comparten la ruta de la compañía y la del OT
+    /// (<c>/api/v1/admin/ot/licencias/lotes/{id}/archivos</c>, HU #15066): mismo streaming a temporal en disco, mismos topes.
+    /// </summary>
+    internal static async Task<IResult> SubirConPrincipalAsync(
+        Guid id,
+        HttpContext http,
+        CargaDocumentosPrincipal principal,
+        SubirArchivoCargaDocumentosHandler handler,
+        ICargaDocumentosOcrSwitch ocrSwitch,
+        CancellationToken ct)
+    {
         // El tope se fija ANTES de leer el cuerpo: el zip puede pesar hasta el límite vigente (200 MB por defecto), no los 28 MB de Kestrel.
         var config = await ocrSwitch.GetAsync(ct).ConfigureAwait(false);
         var tope = config.MaxZipBytes;
@@ -297,6 +312,8 @@ internal static partial class CargaDocumentosLotesEndpoints
             // HU #15004: confirmar sin nada marcado. (El modo automático responde 422 al crear y 400 al confirmar: ver ConfirmarAsync.)
             or CargaDocumentosErrores.SinDocumentosMarcados => StatusCodes.Status400BadRequest,
         CargaDocumentosErrores.LoteNoEncontrado => StatusCodes.Status404NotFound,
+        // HU #15066: el OT con Quipux no adjunta licencias (mismo 403 del endpoint individual).
+        Flit.Tramites.Application.UseCases.CargaDocumentos.LicenciasOt.LicenciasOtErrores.QuipuxReadonly => StatusCodes.Status403Forbidden,
         CargaDocumentosErrores.LoteActivo
             or CargaDocumentosErrores.IdempotenciaConflicto
             or CargaDocumentosErrores.LoteNoAdmiteArchivos
@@ -313,10 +330,10 @@ internal static partial class CargaDocumentosLotesEndpoints
         _ => StatusCodes.Status422UnprocessableEntity,
     };
 
-    private static IResult ProblemaDe(CargaDocumentosError error, IReadOnlyList<NoDisponibleLote> noDisponibles) =>
+    internal static IResult ProblemaDe(CargaDocumentosError error, IReadOnlyList<NoDisponibleLote> noDisponibles) =>
         Problema(EstadoHttp(error.Codigo), error.Codigo, error.Mensaje, error.LoteActivoId, noDisponibles);
 
-    private static IResult Problema(
+    internal static IResult Problema(
         int status, string error, string detalle, Guid? loteActivoId = null, IReadOnlyList<NoDisponibleLote>? noDisponibles = null)
     {
         var extensiones = new Dictionary<string, object?> { ["error"] = error };

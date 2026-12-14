@@ -43,6 +43,7 @@ internal sealed class RepositorioLoteFalso : ICargaDocumentosLoteRepository
             IdempotencyKey = nuevo.IdempotencyKey,
             RequestHash = nuevo.RequestHash,
             Origin = nuevo.Origen,
+            Kind = nuevo.Tipo,
             OcrApplied = nuevo.OcrAplicado,
             TotalTramites = nuevo.Tramites.Count,
             DekWrapped = nuevo.DekEnvuelta,

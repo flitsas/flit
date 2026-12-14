@@ -31,7 +31,8 @@ public sealed class AnalizarArchivoCargaDocumentosHandler(
     ICargaDocumentosOcrPaso ocr,
     CargaDocumentosContextoCache cache,
     CargaDocumentosContextoLoteCargador cargador,
-    TimeProvider? reloj = null)
+    TimeProvider? reloj = null,
+    LicenciasOt.AnalizarLicenciaOtPaso? licencias = null)
 {
     public Task<AnalisisArchivoDesenlace> HandleAsync(ArchivoLoteReclamado reclamado, CancellationToken ct = default) =>
         HandleAsync(reclamado, null, ct);
@@ -51,6 +52,15 @@ public sealed class AnalizarArchivoCargaDocumentosHandler(
             var aplicado = await repositorio
                 .MarcarErrorAsync(lote.TenantId, lote.Id, archivo.Id, codigoError, archivo.Attempts, ahora, ct).ConfigureAwait(false);
             return aplicado ? AnalisisArchivoDesenlace.ConError : AnalisisArchivoDesenlace.NoAplicado;
+        }
+
+        // HU #15066 — el lote de licencias del OT se analiza con su propio paso (asignación por nombre/OCR y cotejo de la LT); el
+        // reclamo, el lease, los intentos y el cierre del archivo son los mismos.
+        if (lote.Kind == CargaDocumentosTipoLote.LicenciasOt && licencias is not null)
+        {
+            var resultadoLt = await licencias.AnalizarAsync(lote, archivo, leido.Contenido, presupuestoOcr, ct).ConfigureAwait(false);
+            var guardadoLt = await repositorio.GuardarAnalisisAsync(lote.TenantId, lote.Id, archivo.Id, resultadoLt, ahora, ct).ConfigureAwait(false);
+            return guardadoLt ? AnalisisArchivoDesenlace.Analizado : AnalisisArchivoDesenlace.NoAplicado;
         }
 
         // 2) La foto del lote (una carga por lote) y el trámite de este archivo.

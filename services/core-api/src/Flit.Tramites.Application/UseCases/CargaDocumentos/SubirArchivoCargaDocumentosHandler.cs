@@ -72,6 +72,12 @@ public sealed class SubirArchivoCargaDocumentosHandler(
 
         var formato = await DetectarFormatoAsync(cmd.Contenido, ct).ConfigureAwait(false);
         var esZip = formato == CargaDocumentosFormato.Zip;
+
+        // HU #15066 — el lote de licencias del OT solo recibe PDF (firma %PDF-), nunca zip ni imágenes: la LT del OT es PDF.
+        if (lote.Kind == CargaDocumentosTipoLote.LicenciasOt && formato != CargaDocumentosFormato.Pdf)
+            return SubirArchivoCargaDocumentosResultado.Falla(
+                CargaDocumentosErrores.FormatoNoAdmitido, LicenciasOt.LicenciasOtReglas.MensajeSoloPdf);
+
         if (formato is null || esZip != (lote.Origin == CargaDocumentosOrigen.Zip))
         {
             return SubirArchivoCargaDocumentosResultado.Falla(

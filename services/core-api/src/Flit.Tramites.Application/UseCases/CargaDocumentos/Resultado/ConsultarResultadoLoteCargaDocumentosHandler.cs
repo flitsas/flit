@@ -34,7 +34,7 @@ public sealed class ConsultarResultadoLoteCargaDocumentosHandler(
             return Falla(CargaDocumentosErrores.LoteNoEncontrado, CargaDocumentosErrores.MensajeLoteNoEncontrado);
 
         var lote = await lotes.ObtenerDelPrincipalAsync(loteId, tenantId, principalKey, ct).ConfigureAwait(false);
-        if (lote is null)
+        if (lote is null || lote.Kind != CargaDocumentosTipoLote.Documentos)
             return Falla(CargaDocumentosErrores.LoteNoEncontrado, CargaDocumentosErrores.MensajeLoteNoEncontrado);
 
         var ahora = (reloj ?? TimeProvider.System).GetUtcNow();

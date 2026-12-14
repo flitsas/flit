@@ -32,6 +32,7 @@ internal sealed partial class CargaDocumentosLoteRepository : ICargaDocumentosRe
                 AnalysisStatus = f.AnalysisStatus,
                 ProposedDocTipo = f.ProposedDocTipo,
                 DocTipoSource = f.DocTipoSource,
+                AssignSource = f.AssignSource,
                 OcrState = f.OcrState,
                 OcrOk = f.OcrOk,
                 OcrMessage = f.OcrMessage,

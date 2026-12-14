@@ -488,6 +488,17 @@ public static class DependencyInjection
         services.AddScoped<UseCases.CargaDocumentos.Confirmacion.ReintentarLoteCargaDocumentosHandler>();
         // HU #15006 — resultado del lote terminado: por trámite, por archivo y lo que sigue faltando.
         services.AddScoped<UseCases.CargaDocumentos.Resultado.ConsultarResultadoLoteCargaDocumentosHandler>();
+        // HU #15066 — lote de LICENCIAS DE TRÁNSITO del OT (kind = licencias_ot): crear, analizar (asignación por nombre/OCR y cotejo),
+        // revisar, confirmar (reusa AdjuntarLicenciaTransitoHandler) y resultado.
+        services.AddScoped<UseCases.CargaDocumentos.LicenciasOt.CrearLoteLicenciasOtHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.LicenciasOt.AnalizarLicenciaOtPaso>();
+        services.AddScoped<UseCases.CargaDocumentos.LicenciasOt.LicenciasOtContextoCargador>();
+        services.AddSingleton(sp => new UseCases.CargaDocumentos.LicenciasOt.LicenciasOtContextoFresco(sp.GetService<TimeProvider>()));
+        services.AddScoped<UseCases.CargaDocumentos.LicenciasOt.ConsultarRevisionLicenciasOtHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.LicenciasOt.GuardarDecisionesLicenciasOtHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.LicenciasOt.ConfirmarLoteLicenciasOtHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.LicenciasOt.AdjuntarLicenciaOtArchivoHandler>();
+        services.AddScoped<UseCases.CargaDocumentos.LicenciasOt.ConsultarResultadoLicenciasOtHandler>();
 
         // Épica #13216 — HU13373: crear el lote (selección congelada + auditoría lote_creado en una transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CrearLoteConsolidadosHandler>();

@@ -124,6 +124,18 @@ internal static partial class CargaDocumentosLotesEndpoints
         if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
             return Results.Unauthorized();
 
+        return await AbrirArchivoConPrincipalAsync(id, archivoId, http, principal, handler, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>«Ver» un archivo del lote con el principal ya resuelto (la comparten la ruta de la compañía y la del OT, HU #15066).</summary>
+    internal static async Task<IResult> AbrirArchivoConPrincipalAsync(
+        Guid id,
+        Guid archivoId,
+        HttpContext http,
+        CargaDocumentosPrincipal principal,
+        AbrirArchivoCargaDocumentosHandler handler,
+        CancellationToken ct)
+    {
         var r = await handler.HandleAsync(principal, id, archivoId, ct).ConfigureAwait(false);
         if (!r.Ok)
             return ProblemaDe(r.Error!, []);

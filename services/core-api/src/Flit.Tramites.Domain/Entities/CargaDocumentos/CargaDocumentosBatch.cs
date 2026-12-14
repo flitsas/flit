@@ -33,6 +33,12 @@ public sealed class CargaDocumentosBatch
 
     public DateTimeOffset? ResultNotifiedAt { get; set; }
 
+    /// <summary>
+    /// Uno de <see cref="CargaDocumentosTipoLote"/> (DDL 220, ADR-0100 adenda LT del OT): <c>documentos</c> (lote de la compañía,
+    /// por defecto) o <c>licencias_ot</c> (Licencias de Tránsito que el OT adjunta a trámites Entregados/Aprobados).
+    /// </summary>
+    public string Kind { get; set; } = CargaDocumentosTipoLote.Documentos;
+
     /// <summary>Uno de <see cref="CargaDocumentosOrigen"/>.</summary>
     public string Origin { get; set; } = CargaDocumentosOrigen.PorTramite;
 

@@ -216,5 +216,10 @@ public sealed class CargaDocumentosLotesSchemaMigrationTests(PostgresDatabaseFix
         (await ScalarAsync<long>(cn,
             "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'tramites' AND table_name LIKE 'carga\\_documentos\\_%'"))
             .Should().Be(5);
+
+        // La base es compartida con el resto de la suite: se reaplican también los DDL posteriores (219 y 220, HU #15066) para que
+        // las tablas recreadas queden con la forma que mapea el código (columna kind, assign_source y el evento archivo_abierto).
+        await ExecAsync(cn, new Epica14676_CargaDocumentosAuditArchivoAbierto().UpOperations.OfType<SqlOperation>().Single().Sql);
+        await ExecAsync(cn, new Epica14676_CargaLicenciasOt().UpOperations.OfType<SqlOperation>().Single().Sql);
     }
 }

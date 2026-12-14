@@ -20,7 +20,8 @@ public sealed record ResultadoAnalisisArchivo(
     string OcrState,
     bool? OcrOk = null,
     string? OcrDataJson = null,
-    string? OcrMessage = null);
+    string? OcrMessage = null,
+    string? AssignSource = null);
 
 /// <summary>Lote cuyo análisis terminó y pasó a <c>listo_revision</c>.</summary>
 public sealed record LoteAnalisisCerrado(

@@ -26,7 +26,8 @@ public sealed record LoteCargaDocumentosDto(
     string Confirmacion,
     DateTimeOffset CreadoEn,
     DateTimeOffset? ExpiraEn,
-    DateTimeOffset? VenceSinActividadEn = null)
+    DateTimeOffset? VenceSinActividadEn = null,
+    string Tipo = CargaDocumentosTipoLote.Documentos)
 {
     public static LoteCargaDocumentosDto Desde(
         CargaDocumentosBatch lote, CargaDocumentosSettings settings, int maxZipMb, Flit.Tramites.Domain.Repositories.AvanceConfirmacionLote? confirmacion = null) =>
@@ -52,5 +53,6 @@ public sealed record LoteCargaDocumentosDto(
             lote.PurgedAt is null && lote.Status != CargaDocumentosLoteEstado.Confirmando
                 && CargaDocumentosLoteEstado.Activos.Contains(lote.Status)
                 ? lote.LastActivityAt.AddDays(settings.InactivityExpiryDays)
-                : null);
+                : null,
+            lote.Kind);
 }

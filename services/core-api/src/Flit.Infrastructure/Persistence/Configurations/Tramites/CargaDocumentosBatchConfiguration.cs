@@ -28,6 +28,7 @@ internal sealed class CargaDocumentosBatchConfiguration : IEntityTypeConfigurati
         builder.Property(x => x.IdempotencyKey).HasColumnName("idempotency_key").HasColumnType("text");
         builder.Property(x => x.RequestHash).HasColumnName("request_hash").HasColumnType("text");
         builder.Property(x => x.ResultNotifiedAt).HasColumnName("result_notified_at");
+        builder.Property(x => x.Kind).HasColumnName("kind").HasColumnType("text").IsRequired().HasDefaultValue(CargaDocumentosTipoLote.Documentos);
         builder.Property(x => x.Origin).HasColumnName("origin").HasColumnType("text").IsRequired();
         builder.Property(x => x.Status).HasColumnName("status").HasColumnType("text").IsRequired();
         builder.Property(x => x.OcrApplied).HasColumnName("ocr_applied");

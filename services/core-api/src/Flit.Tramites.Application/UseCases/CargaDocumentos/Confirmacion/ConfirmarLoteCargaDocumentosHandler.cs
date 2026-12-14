@@ -35,7 +35,7 @@ public sealed class ConfirmarLoteCargaDocumentosHandler(
             return NoEncontrado();
 
         var lote = await lotes.ObtenerDelPrincipalAsync(loteId, tenantId, principalKey, ct).ConfigureAwait(false);
-        if (lote is null)
+        if (lote is null || lote.Kind != CargaDocumentosTipoLote.Documentos)
             return NoEncontrado();
 
         // Idempotencia: confirmar de nuevo un lote ya confirmado devuelve el mismo estado sin tocar nada.

@@ -30,6 +30,7 @@ internal sealed class CargaDocumentosFileConfiguration : IEntityTypeConfiguratio
         builder.Property(x => x.LeaseUntil).HasColumnName("lease_until");
         builder.Property(x => x.ProposedDocTipo).HasColumnName("proposed_doc_tipo").HasColumnType("text");
         builder.Property(x => x.DocTipoSource).HasColumnName("doc_tipo_source").HasColumnType("text");
+        builder.Property(x => x.AssignSource).HasColumnName("assign_source").HasColumnType("text");
         builder.Property(x => x.OcrState).HasColumnName("ocr_state").HasColumnType("text").IsRequired();
         builder.Property(x => x.OcrOk).HasColumnName("ocr_ok");
         builder.Property(x => x.OcrData).HasColumnName("ocr_data").HasColumnType("jsonb");

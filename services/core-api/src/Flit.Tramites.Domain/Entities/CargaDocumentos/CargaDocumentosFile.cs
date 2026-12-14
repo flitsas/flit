@@ -41,6 +41,12 @@ public sealed class CargaDocumentosFile
 
     public string? ProposedDocTipo { get; set; }
 
+    /// <summary>
+    /// Solo lotes <c>licencias_ot</c> (DDL 220): cómo se asignó el archivo a su trámite (<see cref="CargaDocumentosAsignacion"/>);
+    /// <c>null</c> = sin asignar o lote de documentos.
+    /// </summary>
+    public string? AssignSource { get; set; }
+
     /// <summary><c>nombre</c>, <c>ocr</c> o <c>manual</c>.</summary>
     public string? DocTipoSource { get; set; }
 

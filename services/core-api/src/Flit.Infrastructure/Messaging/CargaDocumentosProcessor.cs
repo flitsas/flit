@@ -209,9 +209,11 @@ internal sealed partial class CargaDocumentosProcessor : BackgroundService
             var cerrados = await repo.CerrarLotesConfirmadosAsync(MaxCierresPorCiclo, ajustes.RetentionHours, _time.GetUtcNow(), ct)
                 .ConfigureAwait(false);
             var fresco = scope.ServiceProvider.GetService<CargaDocumentosContextoFresco>();
+            var frescoLicencias = scope.ServiceProvider.GetService<Flit.Tramites.Application.UseCases.CargaDocumentos.LicenciasOt.LicenciasOtContextoFresco>();
             foreach (var l in cerrados)
             {
                 fresco?.Cache.Olvidar(l.LoteId);
+                frescoLicencias?.Olvidar(l.LoteId);
                 LogLoteConfirmado(_logger, l.LoteId, l.EstadoFinal, l.Adjuntados, l.Fallidos, l.Omitidos);
             }
         }
@@ -306,8 +308,13 @@ internal sealed partial class CargaDocumentosProcessor : BackgroundService
             try
             {
                 await using var scope = _scopeFactory.CreateAsyncScope();
-                var handler = scope.ServiceProvider.GetRequiredService<AdjuntarArchivoCargaDocumentosHandler>();
-                var desenlace = await handler.HandleAsync(reclamado, enlazado.Token).ConfigureAwait(false);
+                // HU #15066 — el lote de licencias del OT adjunta con la LT individual (AdjuntarLicenciaTransitoHandler); el resto del
+                // carril (reclamo, lease, intentos, cierre del lote) es el mismo.
+                var desenlace = lote.Kind == CargaDocumentosTipoLote.LicenciasOt
+                    ? await scope.ServiceProvider.GetRequiredService<Flit.Tramites.Application.UseCases.CargaDocumentos.LicenciasOt.AdjuntarLicenciaOtArchivoHandler>()
+                        .HandleAsync(reclamado, enlazado.Token).ConfigureAwait(false)
+                    : await scope.ServiceProvider.GetRequiredService<AdjuntarArchivoCargaDocumentosHandler>()
+                        .HandleAsync(reclamado, enlazado.Token).ConfigureAwait(false);
                 if (desenlace == AdjuntoArchivoDesenlace.NoAplicado)
                     LogCierreNoAplicado(_logger, lote.Id, archivo.Id);
             }

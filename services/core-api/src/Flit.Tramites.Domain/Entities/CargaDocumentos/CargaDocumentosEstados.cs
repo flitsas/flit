@@ -81,3 +81,33 @@ public static class CargaDocumentosAuditEvento
     /// <summary>Una persona abrió (vio) un archivo temporal del lote en la revisión (Habeas Data). Detalle: solo el id del archivo.</summary>
     public const string ArchivoAbierto = "archivo_abierto";
 }
+
+/// <summary>Tipo de lote (<c>carga_documentos_batches.kind</c>, DDL 220).</summary>
+public static class CargaDocumentosTipoLote
+{
+    /// <summary>Carga masiva de documentos de la compañía (ADR-0100). Valor por defecto: los lotes existentes no cambian.</summary>
+    public const string Documentos = "documentos";
+
+    /// <summary>Licencias de Tránsito (<c>licencia_transito</c>) que el OT adjunta a trámites Entregados o Aprobados.</summary>
+    public const string LicenciasOt = "licencias_ot";
+
+    public static bool EsValido(string? valor) => valor is Documentos or LicenciasOt;
+}
+
+/// <summary>Cómo se asignó un archivo de un lote <c>licencias_ot</c> a su trámite (<c>carga_documentos_files.assign_source</c>).</summary>
+public static class CargaDocumentosAsignacion
+{
+    public const string NombreId = "nombre_id";
+    public const string NombrePlaca = "nombre_placa";
+    public const string NombreVin = "nombre_vin";
+    public const string OcrPlaca = "ocr_placa";
+    public const string OcrVin = "ocr_vin";
+
+    /// <summary>La persona eligió el trámite en la revisión (no se guarda en la columna: se deduce de <c>decision_instance_id</c>).</summary>
+    public const string Manual = "manual";
+
+    /// <summary>Fila subida directamente a un trámite (instanceId en la subida).</summary>
+    public const string Fila = "fila";
+
+    public const string Ninguno = "ninguno";
+}

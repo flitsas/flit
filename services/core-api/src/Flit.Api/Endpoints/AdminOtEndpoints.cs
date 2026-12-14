@@ -370,6 +370,9 @@ public static partial class AdminOtEndpoints
         // Épica #13216 (HU #13391) — lote de descarga masiva de consolidados MAESTROS desde la bandeja. Primer
         // RequirePermission del archivo: AND con OtModulePolicy (ver <remarks> de la clase). Consulta, descarga y
         // cancelación siguen en /api/v1/consolidados/lotes/* (sin rutas OT nuevas).
+        // Épica #14676 (HU #15066) — lote de licencias de tránsito del OT.
+        MapLicenciasLotesOt(group);
+
         group.MapPost(RutaLotesOt, CrearLoteConsolidadosOtAsync)
             .RequirePermission(Flit.Tramites.Application.UseCases.ConsolidadoLotes.ConsolidadoLotePermisos.Descargar)
             .WithName("CrearLoteConsolidadosMaestrosOt")

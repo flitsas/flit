@@ -409,6 +409,11 @@ public static class InfrastructureExtensions
             CargaDocumentos.CargaDocumentosTemporales>();
         services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaDocumentosReferenciaReader,
             CargaDocumentos.CargaDocumentosReferenciaReader>();
+        // HU #15066 — lote de licencias del OT: lectura cruzada de estado y licencia vigente, y el puerto hacia Quipux y la LT individual.
+        services.AddScoped<Flit.Tramites.Domain.Repositories.ICargaLicenciasOtLector,
+            CargaDocumentos.CargaLicenciasOtLector>();
+        services.AddScoped<Flit.Tramites.Application.UseCases.CargaDocumentos.LicenciasOt.ICargaLicenciasOtPuerto,
+            CargaDocumentos.CargaLicenciasOtPuerto>();
 
         // Épica #13216 — HU13373: persistencia de la creación del lote (lote + ítems + auditoría en una transacción)
         // y de su purga (borrado criptográfico), reutilizada por #13379.

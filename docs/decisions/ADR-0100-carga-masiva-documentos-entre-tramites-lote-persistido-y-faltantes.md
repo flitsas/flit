@@ -165,6 +165,21 @@ Requisito nuevo: el servicio debe poder ser consumido más adelante por ICT/inte
 
 Tradeoff: se agregan seis columnas y una interfaz sin uso hoy a cambio de no migrar una tabla viva cuando llegue el primer canal; no se agrega ningún endpoint ni lógica de canal adicional.
 
+## Adenda — lote de licencias de tránsito del OT (HU #15066, Épica #14676)
+
+El estado del ADR sigue **Propuesto**. Esta adenda registra cómo se procesa el lote de **licencias de tránsito del OT** sin duplicar el motor.
+
+**Decisión: un discriminador `kind` sobre el mismo lote, no tablas ni worker nuevos.**
+
+- **DDL 220** (`220-Epica14676-carga-licencias-ot.sql`, migración `20261214110000_Epica14676_CargaLicenciasOt`, atributos inline, `Down` seguro): `carga_documentos_batches.kind text NOT NULL DEFAULT 'documentos'` con CHECK (`documentos` | `licencias_ot`) y `carga_documentos_files.assign_source text NULL` (con qué se asignó el archivo: `nombre_id`, `nombre_placa`, `nombre_vin`, `ocr_placa`, `ocr_vin`, `fila`). Aditiva e idempotente; no cambia el índice `uq_cd_batches_active_per_principal`, así que una persona sigue con **una** carga en curso de cualquier tipo. Los lotes existentes quedan `documentos`.
+- Se reutilizan sin cambios la subida cifrada con DEK por lote, el worker (`CargaDocumentosProcessor`: reclamo, lease, intentos), los estados, la purga por retención/inactividad, la auditoría, «Ver» (apertura descifrada sin caché) y los handlers de iniciar, cancelar, reintentar y consulta del lote. Se ramifican por `kind`: la creación, la restricción de la subida (solo PDF `%PDF-`), el análisis, la revisión/decisiones, la confirmación/adjuntado y el resultado. Los handlers de documentos responden `lote_no_encontrado` para un lote de licencias y viceversa.
+- **Rutas** propias bajo `/api/v1/admin/ot/licencias/lotes` (no bajo `carga-documentos`): la autorización de adjuntar una LT es `OtModulePolicy` (sin `tramites.create`), el tenant sale del claim y el Super Admin opera un organismo con `?transitOfficeId`, como los consolidados OT. Un OT con Quipux recibe 403 `QUIPUX_READONLY` al crear y al confirmar, y se revalida por archivo en el worker.
+- **Asignación** solo contra los trámites del lote: ID, placa o VIN como token completo del nombre del archivo (ID, luego placa, luego VIN; ambigüedad ⇒ ninguna); si no, la placa y luego el VIN que lea el OCR; si nada coincide, queda sin asignar y se elige en la revisión entre los trámites del lote.
+- **OCR** por archivo con el mismo servicio y prompt de la LT individual (`tarjeta_propiedad`, sin modificarlo), respetando el interruptor global. Es declarativo: caído o apagado no detiene el lote ni desmarca. Otro vehículo ⇒ `otro_vehiculo`; no parece LT ⇒ `no_es_licencia` (ambos desmarcados). Se guarda solo placa y VIN leídos y si parece LT, dentro de `ocr_data._veredicto.lt` (lo anula la purga).
+- **Reglas de la revisión** (orden): error de análisis, `sin_tramite`, `estado_invalido`, `repetida`, `no_es_licencia`, `otro_vehiculo`, `ya_cargado`. Dos archivos para el mismo trámite ⇒ ambos `repetida` y desmarcados; marcar uno desmarca a los demás del mismo trámite (regla del servidor) y dos marcados en una misma petición es 400 `decision_no_marcable`. Una LT vigente de cualquier origen (OT, compañía, FLITO) es reemplazable; marcar un «ya tiene una» implica reemplazarla.
+- **Confirmar** adjunta cada LT marcada reusando `AdjuntarLicenciaTransitoHandler` dentro del scope RLS del tenant cliente del trámite, pasando el OCR ya calculado como `ocrPrecomputado` (con OCR sin lectura va un objeto vacío, nunca `null`, para no volver a llamar al proveedor). **Nunca cambia el estado de ningún trámite.** Antes de adjuntar revalida con el estado de ese momento (Quipux, acceso, Entregado/Aprobado, LT nueva que nadie decidió reemplazar) y reporta por archivo el motivo (`quipux_solo_lectura`, `estado_invalido`, `tramite_no_disponible`, `ya_cargado`).
+- Tope de 100 trámites por lote (el menor entre el tope configurado y 100).
+
 ## ADRs relacionados
 
 - ADR-0070 (motor de lotes de consolidados) — patrón de reclamo por ítem, DEK por lote y purga que se replica sin modificar.
