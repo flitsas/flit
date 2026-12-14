@@ -32,6 +32,7 @@ internal static class EntornoLibro
             PrimeraObservacion = ahora.AddDays(-60),
             TotalInicial = 884_000m,
             ImpuestoInicial = 800_000m,
+            ImpuestoPleno = 800_000m,
             DescuentoInicial = 10_000m,
             UltimoIntentoDeudaId = flota.Intentos[placa].Id,
             UltimaObservacionDeuda = ahora.AddDays(-30),

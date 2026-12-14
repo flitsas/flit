@@ -114,7 +114,8 @@ internal static class TablaFlit
     /// (opcional, uno por columna, enteros ≥ 1): ancho relativo de cada columna; sin él, todas iguales (<see cref="Distribuir"/> los
     /// calcula para que ninguna palabra se parta). <paramref name="tamanoEncabezado"/>, <paramref name="tamanoCuerpo"/> y
     /// <paramref name="relleno"/> (opcionales): tamaño del texto del encabezado y de las filas, y relleno horizontal de las celdas; sin
-    /// ellos, <see cref="TamanoTexto"/> y <see cref="RellenoCelda"/>.
+    /// ellos, <see cref="TamanoTexto"/> y <see cref="RellenoCelda"/>. Una fila de un solo texto en una grilla de varias columnas abarca
+    /// todo el ancho (HU #14959: la línea de un proceso fiscal bajo su vigencia).
     /// </summary>
     public static void Grilla(
         IContainer contenedor, IReadOnlyList<string> columnas, IReadOnlyList<string[]> filas, string? sinFilas = null, IReadOnlyList<int>? anchos = null,
@@ -129,7 +130,9 @@ internal static class TablaFlit
         var total = pesos.Sum();
         List<IReadOnlyList<(string, int)>> datos = filas.Count == 0 && sinFilas is not null
             ? [[(sinFilas, total)]]
-            : filas.Select(f => (IReadOnlyList<(string, int)>)[.. f.Select((t, i) => (t, i < pesos.Count ? pesos[i] : 1))]).ToList();
+            : filas.Select(f => f.Length == 1 && pesos.Count > 1
+                ? (IReadOnlyList<(string, int)>)[(f[0], total)]
+                : (IReadOnlyList<(string, int)>)[.. f.Select((t, i) => (t, i < pesos.Count ? pesos[i] : 1))]).ToList();
         contenedor.Table(tabla =>
         {
             tabla.ColumnsDefinition(c => c.RelativeColumn());
@@ -580,8 +583,18 @@ internal static class TablaFlit
 
     private static char Base(char caracter) => caracter switch
     {
-        'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' or 'ü' => 'u', 'ñ' => 'n',
-        'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' or 'Ü' => 'U', 'Ñ' => 'N',
+        'á' => 'a',
+        'é' => 'e',
+        'í' => 'i',
+        'ó' => 'o',
+        'ú' or 'ü' => 'u',
+        'ñ' => 'n',
+        'Á' => 'A',
+        'É' => 'E',
+        'Í' => 'I',
+        'Ó' => 'O',
+        'Ú' or 'Ü' => 'U',
+        'Ñ' => 'N',
         _ => caracter,
     };
 }

@@ -5,7 +5,7 @@ using Flit.Impuestos.Api.Plataforma;
 namespace Flit.Impuestos.Api.Modulos.Contactos;
 
 /// <summary>
-/// <c>/configuracion/contactos</c> (HU #14959 D2; impuestos.v1.yaml 1.4.0): listar y cobertura con
+/// <c>/configuracion/contactos</c> (HU #14959 D2; impuestos.v1.yaml 1.4.0; la 1.7.0 suma `departamentoDireccion` y `celular` al cuerpo y a la respuesta): listar y cobertura con
 /// <c>impuestos.configuracion.ver</c>; crear, actualizar y borrar con <c>impuestos.configuracion.editar</c>. El Super Admin elige la
 /// compañía con <c>?empresa</c> (lectura auditada), con la regla de <see cref="EmpresaExplicita"/>.
 /// </summary>

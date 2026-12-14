@@ -9,6 +9,7 @@ import { AYUDA_CLS, BOTON_REINTENTAR_CLS, CAMPO_CLS, ERROR_CLS, ETIQUETA_CLS, MA
 import { ApiError } from "@/lib/api";
 import { ERRORES_CONFIGURACION } from "@/lib/configuracion/api";
 import { mensajeErrorFijo } from "@/lib/errores";
+import { DEPARTAMENTOS_DANE, nombreDepartamentoDane } from "@/lib/flota/departamentosDane";
 import { actualizarContacto, crearContacto, eliminarContacto, listarContactos, obtenerCobertura } from "@/lib/flota/api";
 import type { CoberturaContactos, ContactoEntrada, ContactoLiquidacion } from "@/lib/flota/tipos";
 import { formatoCifra } from "@/lib/liquidaciones/formato";
@@ -126,7 +127,7 @@ export function PestanaContactos({ empresa, puedeEditar }: { empresa: string | n
         ) : null}
       </div>
       {contactos.length === 0 && editando !== "nuevo" ? (
-        <EstadoVacio nivelTitulo={3} titulo="Aún no hay contactos" mensaje="Agrega uno para completar la dirección, el correo o el teléfono que el RUNT no trae." />
+        <EstadoVacio nivelTitulo={3} titulo="Aún no hay contactos" mensaje="Agrega uno para completar la dirección, el departamento, el correo, el teléfono o el celular que el RUNT no trae." />
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">
         {contactos.map((c) =>
@@ -189,10 +190,14 @@ function TarjetaContacto({ contacto: c, cobertura, acciones }: { contacto: Conta
       <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-1 text-sm">
         <dt className="text-muted-foreground">Dirección</dt>
         <dd>{c.direccion || "Sin dato"}</dd>
+        <dt className="text-muted-foreground">Departamento</dt>
+        <dd>{nombreDepartamentoDane(c.departamentoDireccion) || c.departamentoDireccion || "Sin dato"}</dd>
         <dt className="text-muted-foreground">Correo</dt>
         <dd className="break-all">{c.correo || "Sin dato"}</dd>
         <dt className="text-muted-foreground">Teléfono</dt>
         <dd>{c.telefono || "Sin dato"}</dd>
+        <dt className="text-muted-foreground">Celular</dt>
+        <dd>{c.celular || "Sin dato"}</dd>
       </dl>
       {acciones ? <div className="flex gap-2">{acciones}</div> : null}
     </section>
@@ -220,10 +225,15 @@ function FormularioContacto({
     aplicaTodos: actual?.aplicaTodos ?? false,
     departamentos: actual?.departamentos ?? [],
     direccion: actual?.direccion ?? "",
+    departamentoDireccion: actual?.departamentoDireccion ?? "",
     correo: actual?.correo ?? "",
     telefono: actual?.telefono ?? "",
+    celular: actual?.celular ?? "",
   });
   const [error, setError] = useState<string | null>(null);
+  // Regla del cliente (teléfono, celular): el campo queda marcado (aria-invalid) y descrito por el error hasta el siguiente intento.
+  const [campoInvalido, setCampoInvalido] = useState<"telefono" | "celular" | null>(null);
+  const idError = `${id}-error`;
   const [guardando, setGuardando] = useState(false);
   const titulo = actual ? `Editar ${actual.nombre}` : "Nuevo contacto";
   const otroGeneral = general && general.id !== actual?.id ? general : null;
@@ -236,12 +246,22 @@ function FormularioContacto({
       ...entrada,
       nombre: entrada.nombre.trim(),
       direccion: entrada.direccion?.trim() || null,
+      departamentoDireccion: entrada.departamentoDireccion || null,
       correo: entrada.correo?.trim() || null,
       telefono: entrada.telefono?.trim() || null,
+      celular: entrada.celular?.trim() || null,
       departamentos: entrada.aplicaTodos ? [] : entrada.departamentos,
     };
+    setCampoInvalido(null);
+    const invalido = (campo: "telefono" | "celular", texto: string) => {
+      setCampoInvalido(campo);
+      setError(texto);
+    };
     if (!limpio.nombre) return setError("Escribe el nombre del contacto.");
-    if (!limpio.direccion && !limpio.correo && !limpio.telefono) return setError(ERRORES_CONFIGURACION.CONTACTO_SIN_DATOS);
+    if (!limpio.direccion && !limpio.correo && !limpio.telefono && !limpio.celular) return setError(ERRORES_CONFIGURACION.CONTACTO_SIN_DATOS);
+    // impuestos.v1 1.7.0: teléfono ^[0-9]{7}$ y celular ^[0-9]{1,10}$ (el servidor lo vuelve a exigir con 422).
+    if (limpio.telefono && !/^[0-9]{7}$/.test(limpio.telefono)) return invalido("telefono", ERRORES_CONFIGURACION.TELEFONO_INVALIDO);
+    if (limpio.celular && !/^[0-9]{1,10}$/.test(limpio.celular)) return invalido("celular", ERRORES_CONFIGURACION.CELULAR_INVALIDO);
     if (!limpio.aplicaTodos && limpio.departamentos.length === 0) return setError(ERRORES_CONFIGURACION.CONTACTO_SIN_DEPARTAMENTOS);
     setError(null);
     setGuardando(true);
@@ -256,23 +276,39 @@ function FormularioContacto({
     }
   }
 
-  const campo = (clave: "nombre" | "direccion" | "correo" | "telefono", etiqueta: string, tipo = "text") => (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={`${id}-${clave}`} className={ETIQUETA_CLS}>
-        {etiqueta}
-      </label>
-      <input
-        id={`${id}-${clave}`}
-        type={tipo}
-        value={entrada[clave] ?? ""}
-        onChange={(e) => cambiar({ [clave]: e.target.value })}
-        disabled={guardando}
-        maxLength={clave === "nombre" ? 80 : 200}
-        className={CAMPO_CLS}
-        autoComplete="off"
-      />
-    </div>
-  );
+  /** Teléfono (7) y celular (10): solo dígitos, se filtra al escribir y se corta en el máximo. */
+  const LIMITES = { telefono: { max: 7, ayuda: "7 dígitos" }, celular: { max: 10, ayuda: "Máximo 10 dígitos" } } as const;
+
+  const campo = (clave: "nombre" | "direccion" | "correo" | "telefono" | "celular", etiqueta: string, tipo = "text") => {
+    const numerico = clave === "telefono" || clave === "celular" ? LIMITES[clave] : null;
+    const idAyuda = numerico ? `${id}-${clave}-ayuda` : undefined;
+    const describe = [idAyuda, campoInvalido === clave && error ? idError : undefined].filter(Boolean).join(" ") || undefined;
+    return (
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${id}-${clave}`} className={ETIQUETA_CLS}>
+          {etiqueta}
+        </label>
+        <input
+          id={`${id}-${clave}`}
+          type={tipo}
+          inputMode={numerico ? "numeric" : undefined}
+          value={entrada[clave] ?? ""}
+          onChange={(e) => cambiar({ [clave]: numerico ? e.target.value.replace(/\D/g, "").slice(0, numerico.max) : e.target.value })}
+          disabled={guardando}
+          maxLength={numerico ? numerico.max : clave === "nombre" ? 80 : 200}
+          aria-invalid={campoInvalido === clave ? true : undefined}
+          aria-describedby={describe}
+          className={CAMPO_CLS}
+          autoComplete="off"
+        />
+        {numerico ? (
+          <span id={idAyuda} className={AYUDA_CLS}>
+            {numerico.ayuda}
+          </span>
+        ) : null}
+      </div>
+    );
+  };
 
   return (
     <form role="group" aria-label={titulo} noValidate onSubmit={(ev) => void guardar(ev)} className={`${TARJETA_CLS} flex flex-col gap-3 lg:col-span-2`}>
@@ -280,8 +316,28 @@ function FormularioContacto({
       <div className="grid gap-3 md:grid-cols-2">
         {campo("nombre", "Nombre del contacto")}
         {campo("direccion", "Dirección")}
+        <div className="flex flex-col gap-1">
+          <label htmlFor={`${id}-departamentoDireccion`} className={ETIQUETA_CLS}>
+            Departamento de la dirección
+          </label>
+          <select
+            id={`${id}-departamentoDireccion`}
+            value={entrada.departamentoDireccion ?? ""}
+            onChange={(e) => cambiar({ departamentoDireccion: e.target.value })}
+            disabled={guardando}
+            className={CAMPO_CLS}
+          >
+            <option value="">Selecciona el departamento</option>
+            {DEPARTAMENTOS_DANE.map((d) => (
+              <option key={d.codigo} value={d.codigo}>
+                {d.nombre}
+              </option>
+            ))}
+          </select>
+        </div>
         {campo("correo", "Correo", "email")}
         {campo("telefono", "Teléfono", "tel")}
+        {campo("celular", "Celular", "tel")}
       </div>
       <label className={`${OPCION_CLS} w-fit`}>
         <input
@@ -329,7 +385,7 @@ function FormularioContacto({
         </fieldset>
       ) : null}
       {error ? (
-        <p role="alert" className={ERROR_CLS}>
+        <p id={idError} role="alert" className={ERROR_CLS}>
           {error}
         </p>
       ) : null}
