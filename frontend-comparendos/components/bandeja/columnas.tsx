@@ -6,10 +6,10 @@ import {
   consultaContraventor,
   estadoDp,
   estadoProceso,
+  etapaSimit,
   fuente,
+  plazoLegal,
   resultadoDp,
-  textoSemaforo,
-  tonoSemaforo,
   ultimoHito,
   ventanaDescuento,
 } from "@/lib/etiquetas";
@@ -18,7 +18,8 @@ import type { FilaBandeja } from "@/lib/tipos";
 
 /**
  * Columnas de la bandeja (§7.1). Las claves son las mismas del Excel (ExportacionBandeja.cs): lo visible es lo que se
- * exporta. Ventana de descuento, Fin del descuento, Activo y Cobro coactivo vienen ocultas (HU #13871).
+ * exporta. Activo y Cobro coactivo vienen ocultas (HU #13871). Frente 7: «Estado legal» se retiró (mezclaba el plazo para
+ * defenderse con el descuento); en su lugar, «Ventana de descuento», «Fin del descuento», «Plazo legal» y «Etapa en SIMIT».
  */
 export const COLUMNAS_BANDEJA: DataTableColumn<FilaBandeja>[] = [
   {
@@ -53,13 +54,18 @@ export const COLUMNAS_BANDEJA: DataTableColumn<FilaBandeja>[] = [
   { key: "notificacion", header: "Notificación", render: (f) => formatoFecha(f.fechaNotificacion) },
   { key: "valor", header: "Valor", align: "right", render: (f) => formatoPesos(f.valorTotal) },
   { key: "fuente", header: "Fuente", render: (f) => <Chip e={fuente(f.fuente)} /> },
-  {
-    key: "semaforo",
-    header: "Estado legal",
-    render: (f) => <StatusBadge label={textoSemaforo(f.estadoLegal, f.diasHabilesRestantes)} tone={tonoSemaforo(f.estadoLegal, f.proximoAVencer)} />,
-  },
   { key: "ventana", header: "Ventana de descuento", render: (f) => <Chip e={ventanaDescuento(f.ventanaDescuento)} /> },
   { key: "finDescuento", header: "Fin del descuento", render: (f) => formatoFecha(f.finDescuentoVigente) },
+  {
+    key: "plazoLegal",
+    header: "Plazo legal",
+    // Solo «Caducado el …» o «Prescrito el …»; vacía en lo demás. No dice qué hacer (eso es asesoría; espera al abogado).
+    render: (f) => {
+      const e = plazoLegal(f.estadoLegal, f.fechaCaducidad, f.fechaPrescripcion, formatoFecha);
+      return e ? <StatusBadge label={e.texto} tone={e.tono} /> : null;
+    },
+  },
+  { key: "etapaSimit", header: "Etapa en SIMIT", render: (f) => (f.etapaSimit ? <Chip e={etapaSimit(f.etapaSimit)} /> : "—") },
   { key: "proceso", header: "Proceso", render: (f) => <Chip e={estadoProceso(f.estadoProceso)} /> },
   {
     key: "contraventor",

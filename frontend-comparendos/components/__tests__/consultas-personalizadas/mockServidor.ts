@@ -72,6 +72,16 @@ export const DE_FABRICA: SavedQuery = {
   createdAt: AHORA,
   updatedAt: null,
 };
+/** Frente 7: la consulta del sistema «Reporte de comparendos»; no se programa directo, se guarda una copia por debajo. */
+export const DE_FABRICA_REPORTE: SavedQuery = {
+  id: "c0000000-0000-4000-8000-000000000009",
+  nombre: "Reporte de comparendos",
+  descripcion: "Nuevos o con cambio de estado desde el último envío",
+  deFabrica: true,
+  definition: { fechas: { campo: "imposicion", preset: "anio_actual" }, condiciones: [], columnas: ["numero", "placa", "etapaSimit"] },
+  createdAt: AHORA,
+  updatedAt: null,
+};
 export const PROPIA: SavedQuery = {
   id: "mia-1",
   nombre: "Mis placas de flota",
@@ -89,6 +99,18 @@ export interface OpcionesMock {
   totalPeriodoAnterior?: number | null;
   /** Envíos ya programados al arrancar. */
   programaciones?: ConsultaProgramada[];
+  /** Frente 7: agrega la consulta del sistema «Reporte de comparendos» a las guardadas. */
+  conReporteDeFabrica?: boolean;
+  /** Frente 7: ya existe una copia propia del reporte (con este nombre) al arrancar. */
+  conCopiaDelReporte?: boolean;
+  /** Frente 7: lo que contesta «Enviar ahora». */
+  resultadoEnvio?: string;
+  /** Frente 7: responder este error a POST /saved. */
+  errorGuardar?: { status: number; code: string; error: string };
+  /** Frente 7: responder este error a POST /programaciones/{id}/enviar-ahora. */
+  errorEnviar?: { status: number; code: string; error: string };
+  /** Frente 7: responder este error a GET /programaciones/texto-sugerido. */
+  errorTextoSugerido?: { status: number; code: string; error: string };
   /** Responder este error a POST /programaciones. */
   errorProgramar?: { status: number; code: string; error: string };
 }
@@ -97,7 +119,7 @@ export const PROGRAMADA: ConsultaProgramada = {
   id: "prog-1",
   consultaId: "mia-1",
   periodicidad: "semanal",
-  diaSemana: 1, // ISO: 1 = lunes … 7 = domingo
+  diaSemana: 1, // ISO: 1 = lunes … 7 = domingo (el de antes del Frente 7: sin `diasSemana`, vale [diaSemana])
   diaMes: null,
   hora: "07:00:00",
   destinatarios: ["flota@empresa.com", "gerencia@empresa.com", "jefe@empresa.com"],
@@ -120,7 +142,7 @@ const json = (status: number, cuerpo: unknown) =>
 /** Instala el mock en `fetch` y devuelve el registro de peticiones (para afirmar lo que salió hacia el servidor). */
 export function instalarServidor(opciones: OpcionesMock = {}) {
   const peticiones: Peticion[] = [];
-  let guardadas: SavedQuery[] = [DE_FABRICA_PLAZO, DE_FABRICA, PROPIA];
+  let guardadas: SavedQuery[] = [DE_FABRICA_PLAZO, DE_FABRICA, PROPIA, ...(opciones.conReporteDeFabrica ? [DE_FABRICA_REPORTE] : []), ...(opciones.conCopiaDelReporte ? [{ ...DE_FABRICA_REPORTE, id: "copia-previa", deFabrica: false }] : [])];
   let programaciones: ConsultaProgramada[] = [...(opciones.programaciones ?? [])];
 
   const fetchMock = vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
@@ -134,10 +156,13 @@ export function instalarServidor(opciones: OpcionesMock = {}) {
     if (ruta === "/fields") return json(200, CAMPOS);
     if (ruta === "/saved" && metodo === "GET") return json(200, guardadas);
     if (ruta === "/saved" && metodo === "POST") {
+      if (opciones.errorGuardar) return json(opciones.errorGuardar.status, { code: opciones.errorGuardar.code, error: opciones.errorGuardar.error });
       const entradaGuardar = cuerpo as { id?: string; nombre: string; definition: QueryDefinition };
+      // Guardar con el id de una de fábrica crea una copia propia con id nuevo (la de fábrica sigue ahí).
+      const deFabricaId = guardadas.some((q) => q.deFabrica && q.id === entradaGuardar.id);
       if (guardadas.some((q) => !q.deFabrica && q.id !== entradaGuardar.id && q.nombre === entradaGuardar.nombre))
         return json(409, { code: "NOMBRE_REPETIDO", error: `Ya tienes una consulta llamada «${entradaGuardar.nombre}».` });
-      const nueva: SavedQuery = { id: entradaGuardar.id ?? `nueva-${guardadas.length}`, nombre: entradaGuardar.nombre, descripcion: null, deFabrica: false, definition: entradaGuardar.definition, createdAt: AHORA, updatedAt: null };
+      const nueva: SavedQuery = { id: entradaGuardar.id && !deFabricaId ? entradaGuardar.id : `copia-${guardadas.length}`, nombre: entradaGuardar.nombre, descripcion: null, deFabrica: false, definition: entradaGuardar.definition, createdAt: AHORA, updatedAt: null };
       guardadas = [...guardadas.filter((q) => q.id !== nueva.id), nueva];
       return json(200, nueva);
     }
@@ -156,10 +181,24 @@ export function instalarServidor(opciones: OpcionesMock = {}) {
         id: e.id ?? `prog-${programaciones.length + 1}`,
         consultaId: e.consultaId, periodicidad: e.periodicidad, diaSemana: e.diaSemana ?? null, diaMes: e.diaMes ?? null,
         hora: `${e.hora}:00`, destinatarios: e.destinatarios, activa: e.activa,
+        cc: e.cc ?? [], diasSemana: e.diasSemana ?? [], asunto: e.asunto ?? null, cuerpo: e.cuerpo ?? null, adjuntarExcel: e.adjuntarExcel ?? true,
         ultimaEjecucion: previa?.ultimaEjecucion ?? null, proximaEjecucion: e.activa ? "2026-12-01T12:00:00Z" : null, ultimoResultado: previa?.ultimoResultado ?? null,
       };
       programaciones = [...programaciones.filter((x) => x.id !== guardada.id), guardada];
       return json(200, guardada);
+    }
+    // Frente 7 (contrato §3): vista previa, texto sugerido y «Enviar ahora».
+    if (ruta === "/programaciones/vista-previa" && metodo === "POST") {
+      const e = cuerpo as GuardarProgramacion;
+      return json(200, { asunto: e.asunto ?? "Reporte de comparendos — Mi empresa", html: `<p>${(e.cuerpo ?? "Hola").replace("{{tabla}}", "<table><tr><td>AAA101</td></tr></table>")}</p>`, filas: 2 });
+    }
+    if (ruta === "/programaciones/texto-sugerido" && metodo === "GET") {
+      if (opciones.errorTextoSugerido) return json(opciones.errorTextoSugerido.status, { code: opciones.errorTextoSugerido.code, error: opciones.errorTextoSugerido.error });
+      return json(200, { asunto: "Reporte de comparendos — Mi empresa", cuerpo: "Hola,\n\n{{tabla}}\n\nEl de mayor valor es CCC330." });
+    }
+    if (ruta.endsWith("/enviar-ahora") && metodo === "POST") {
+      if (opciones.errorEnviar) return json(opciones.errorEnviar.status, { code: opciones.errorEnviar.code, error: opciones.errorEnviar.error });
+      return json(200, { resultado: opciones.resultadoEnvio ?? "Enviado a 3 destinatarios" });
     }
     if (ruta.startsWith("/programaciones/") && metodo === "DELETE") {
       programaciones = programaciones.filter((x) => x.id !== decodeURIComponent(ruta.slice("/programaciones/".length)));

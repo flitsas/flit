@@ -77,7 +77,6 @@ describe("lente de dinero (rediseño S2)", () => {
       cobroCoactivo: "/bandeja?cobroCoactivo=true",
       rechazadosOt: "/bandeja?rapido=RechazadosOt",
       sinGestion: "/bandeja?sinGestion=true",
-      vencidos: "/bandeja?estadoLegal=Vencido",
     });
     expect(hrefBandeja({ rapido: "Radar" }, { empresa: "e1", nit: "n1" })).toBe("/bandeja?rapido=Radar&empresa=e1&nit=n1");
   });

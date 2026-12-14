@@ -11,6 +11,7 @@ import {
   leerLista,
   NOMBRE_CAMPO,
   OPCIONES_LISTA,
+  OPCIONES_ETAPA_SIMIT,
   quitarEtiqueta,
   elegirResultadoDp,
   RESULTADOS_DP,
@@ -27,7 +28,7 @@ import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, FECHA_CLS, INPUT_CLS, TEXTAREA_C
 
 /** El menú agrupado por tema que aprobó Samuel (tanda 4 de la Epic #13779). */
 const GRUPOS: { titulo: string; campos: ClaveEtiqueta[] }[] = [
-  { titulo: "Comparendo", campos: ["numeros", "organismos", "estadoProceso", "fuente", "cobroCoactivo", "activos"] },
+  { titulo: "Comparendo", campos: ["numeros", "organismos", "estadoProceso", "etapaSimit", "fuente", "cobroCoactivo", "activos"] },
   { titulo: "Vehículo y propietario", campos: ["placas", "nits"] },
   { titulo: "Fechas", campos: ["imposicion", "notificacion", "registro"] },
   { titulo: "Conductor y avisos", campos: ["conContraventor", "cambioContraventor", "ultimoAviso"] },
@@ -289,6 +290,14 @@ function Editor({
             onCambio={(v) => onCambio({ ...borrador, [clave]: v })}
           />
         </>
+      );
+    case "etapaSimit":
+      return (
+        <Casillas
+          opciones={OPCIONES_ETAPA_SIMIT}
+          valores={borrador.etapaSimit}
+          onCambio={(v) => onCambio({ ...borrador, etapaSimit: v })}
+        />
       );
     case "nits":
       return <EditorNits borrador={borrador} onCambio={onCambio} empresa={empresa} onNombres={onNombres} />;
