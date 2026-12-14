@@ -493,6 +493,11 @@ export function CargaDocumentosModal({
     else onClose();
   };
 
+  // La fila del listado puede no traer la placa (sale de los datos del vehículo); /faltantes sí la trae. La vista previa del
+  // zip la usa para nombrar la carpeta igual que la plantilla que descarga el servidor.
+  const placasFaltantes = new Map(estado.estado === 'lleno' ? estado.items.map((i) => [i.instanceId, i.placa] as const) : []);
+  const tramitesZip = tramites.map((t) => (t.placa ? t : { ...t, placa: placasFaltantes.get(t.id) ?? null }));
+
   const tabs: SectionTab<IdPestana>[] = [
     {
       id: 'por-tramite',
@@ -516,7 +521,7 @@ export function CargaDocumentosModal({
       label: 'Zip con plantilla',
       content: (
         <PestanaZip
-          tramites={tramites}
+          tramites={tramitesZip}
           plantilla={cargaZip.plantilla}
           zip={cargaZip.zip}
           limiteMb={cargaZip.limiteMb}

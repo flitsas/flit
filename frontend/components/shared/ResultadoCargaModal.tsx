@@ -111,9 +111,15 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
       footer={
         conResultado ? (
           <div className="flex flex-wrap justify-end gap-2">
-            <Button className="min-h-11!" variant="secondary" disabled={r.reintentando} onClick={onNuevaCarga}>
+            {/* Mismo estilo que «Volver» de la ventana de carga: la acción secundaria del flujo va en blanco con borde. */}
+            <button
+              type="button"
+              disabled={r.reintentando}
+              onClick={onNuevaCarga}
+              className="min-h-11! rounded-lg border border-[var(--border-strong)] px-4 py-2 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-50"
+            >
               Nueva carga
-            </Button>
+            </button>
             <Button className="min-h-11!" disabled={r.reintentando} onClick={() => onVolverAlListado(datos)}>
               Volver al listado
             </Button>
@@ -133,7 +139,7 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
         )
       }
     >
-      <div ref={cuerpoRef} className="space-y-3" data-testid="resultado-carga">
+      <div ref={cuerpoRef} className="flex flex-col gap-3" data-testid="resultado-carga">
         {/* Región viva siempre montada: avance cada 10 % y las cifras al terminar. */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" data-testid="resultado-anuncio">
           {conResultado ? anuncioResultado(datos.resumen) : adjuntando ? anuncioAvance : ''}

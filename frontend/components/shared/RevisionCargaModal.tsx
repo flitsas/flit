@@ -133,7 +133,7 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
         busy={ocupado}
         closeOnBackdrop={false}
         onClose={onVolver}
-        bodyClassName="space-y-3"
+        bodyClassName="flex flex-col gap-3"
         footer={
           estado === 'listo' ? (
             <div className="space-y-2">

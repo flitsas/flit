@@ -35,7 +35,9 @@ import {
 /** Nota bajo un valor: 12 px con tinta terciaria (AA). `TABLA_CELDA_SECUNDARIA_CLS` (10 px a 55 %) no cumple y es global. */
 const NOTA_LEGIBLE_CLS = "text-xs text-[color:var(--di-text-tertiary)]";
 const TH = `${TABLA_HEADER_CELL_CLS}`;
-const TD = `px-3.5 py-2.5 align-top text-sm ${TABLA_MOVIL_CELL_CLS}`;
+// Todas las celdas centradas en vertical: el enlace del trámite mide 44 px (área táctil) y con `align-top` quedaba más
+// abajo que las cifras y los faltantes de su misma fila.
+const TD = `px-3.5 py-2.5 align-middle text-sm ${TABLA_MOVIL_CELL_CLS}`;
 const TD_TITULO = `${TD} ${TABLA_MOVIL_CELL_TITULO_CLS}`;
 const ENLACE =
   'inline-flex min-h-11 items-center font-semibold text-flit-brand underline underline-offset-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand';
@@ -94,7 +96,7 @@ const FilaNoCargado = memo(function FilaNoCargado({ a, sinEnlaces }: { a: Archiv
 export function TablaNoCargados({ archivos, sinEnlaces = false }: { archivos: readonly ArchivoResultado[]; sinEnlaces?: boolean }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} data-testid="tabla-no-cargados" className="space-y-2">
+    <section aria-labelledby={id} data-testid="tabla-no-cargados" className="flex flex-col gap-2">
       <h3 id={id} className="m-0 text-base font-bold text-[color:var(--di-heading)]">
         {TITULO_NO_CARGARON}
       </h3>
@@ -162,7 +164,7 @@ const FilaFaltantes = memo(function FilaFaltantes({ t, sinEnlaces }: { t: Tramit
 export function TablaFaltantes({ tramites, sinEnlaces = false }: { tramites: readonly TramiteResultado[]; sinEnlaces?: boolean }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} data-testid="tabla-faltantes" className="space-y-2">
+    <section aria-labelledby={id} data-testid="tabla-faltantes" className="flex flex-col gap-2">
       <h3 id={id} className="m-0 text-base font-bold text-[color:var(--di-heading)]">
         {TITULO_FALTANTES}
       </h3>
