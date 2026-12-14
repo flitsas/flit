@@ -25,7 +25,7 @@ public static class ComandoEnsayoBuzon
         ArgumentNullException.ThrowIfNull(salida);
         if (!Interpretar(args, out var opciones, out var carpeta, out var produccion, out var error))
         {
-            await salida.WriteLineAsync($"{error}\nUso: ensayo-buzon [--dias 1-60] [--max 1-2000] [--salida carpeta] [--sin-enlaces] [--produccion] [--perfil-no-deseado]").ConfigureAwait(false);
+            await salida.WriteLineAsync($"{error}\nUso: ensayo-buzon [--dias 1-60] [--max 1-2000] [--salida carpeta] [--con-enlaces] [--produccion] [--perfil-no-deseado]").ConfigureAwait(false);
             return 2;
         }
 
@@ -92,8 +92,8 @@ public static class ComandoEnsayoBuzon
         if (buzonOpciones.Restringido)
             await salida.WriteLineAsync($"Modo restringido: solo se procesan {buzonOpciones.SoloRemitentes.Count(r => !string.IsNullOrWhiteSpace(r))} remitente(s) de la lista; el resto sale como ruido.").ConfigureAwait(false);
         await salida.WriteLineAsync(opciones.SinEnlaces
-            ? "Sin enlaces: no se piden los enlaces de descarga del cuerpo."
-            : "Ojo: se piden los enlaces de descarga del cuerpo (un rastreador lo cuenta como clic); use --sin-enlaces para evitarlo.").ConfigureAwait(false);
+            ? "Sin enlaces (predeterminado): no se piden los enlaces de descarga del cuerpo; --con-enlaces los activa."
+            : "Con enlaces: se piden los enlaces de descarga del cuerpo (el rastreador de quien envió lo cuenta como clic).").ConfigureAwait(false);
         var conLlave = !string.IsNullOrWhiteSpace(app.Configuration[$"{OpcionesAnthropic.Seccion}:ApiKey"]);
         await salida.WriteLineAsync(conLlave
             ? "Los PDF se leen con el lector configurado (consume la llave de lectura)."
@@ -103,13 +103,18 @@ public static class ComandoEnsayoBuzon
             var reporte = await ensayo.EjecutarAsync(opciones, origen, string.IsNullOrWhiteSpace(buzonOpciones.Buzon) ? "(muestras)" : buzonOpciones.Buzon, ct).ConfigureAwait(false);
             var (json, md) = await EnsayoBuzon.EscribirAsync(reporte, carpeta, ct).ConfigureAwait(false);
             await salida.WriteLineAsync($"{reporte.Leidos} correos evaluados: {string.Join(", ", reporte.PorDecision.Select(kv => $"{kv.Key} = {kv.Value}"))}").ConfigureAwait(false);
+            foreach (var falla in reporte.Fallas)
+                await salida.WriteLineAsync($"Aviso: una carpeta no se leyó completa: {falla}").ConfigureAwait(false);
+            if (reporte.PerfilNoDeseado?.Nota is { } nota && nota.Contains("se cortó", StringComparison.Ordinal))
+                await salida.WriteLineAsync($"Aviso: {nota}").ConfigureAwait(false);
             await salida.WriteLineAsync($"Reporte: {json}\nResumen: {md}").ConfigureAwait(false);
             return 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Solo el tipo y un texto neutro: los mensajes del buzón o de la base pueden traer datos del correo.
-            await salida.WriteLineAsync($"El ensayo falló ({ex.GetType().Name}): {LecturaBuzonDp.MotivoFalla(ex)}").ConfigureAwait(false);
+            // Ronda 5: con el diagnóstico del lector (ruta saneada, código HTTP, tipo JSON), sin datos del correo.
+            await salida.WriteLineAsync($"El ensayo falló ({LecturaBuzonDp.DetalleSeguro(ex)}): {LecturaBuzonDp.MotivoFalla(ex)}").ConfigureAwait(false);
             return 1;
         }
     }
@@ -119,7 +124,7 @@ public static class ComandoEnsayoBuzon
         ArgumentNullException.ThrowIfNull(args);
         var dias = 7;
         var max = 300;
-        var sinEnlaces = false;
+        var sinEnlaces = true;
         var perfil = false;
         produccion = false;
         carpeta = Path.Combine(Directory.GetCurrentDirectory(), "ensayo-buzon");
@@ -139,7 +144,10 @@ public static class ComandoEnsayoBuzon
                     i++;
                     break;
                 case "--sin-enlaces":
-                    sinEnlaces = true;
+                    sinEnlaces = true; // ya es lo predeterminado (ronda 5); se acepta por compatibilidad
+                    break;
+                case "--con-enlaces":
+                    sinEnlaces = false;
                     break;
                 case "--perfil-no-deseado":
                     perfil = true;

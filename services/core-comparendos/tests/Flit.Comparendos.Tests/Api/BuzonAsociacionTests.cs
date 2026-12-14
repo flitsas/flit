@@ -830,7 +830,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
             var sp = scope.ServiceProvider;
             var ensayo = new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon, sp.GetRequiredService<IClasificadorCorreo>(),
                 sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>(), sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>());
-            reporte = await ensayo.EjecutarAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(), "prueba", "pruebas@flitsas.com", Ct);
+            reporte = await ensayo.EjecutarAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(SinEnlaces: false), "prueba", "pruebas@flitsas.com", Ct);
         }
 
         (await ConteosAsync()).Should().Be(antes, "el ensayo no escribe nada");
@@ -917,6 +917,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
     [Theory]
     [InlineData(new string[0], 7, 300, true)]
     [InlineData(new[] { "--sin-enlaces", "--produccion" }, 7, 300, true)]
+    [InlineData(new[] { "--con-enlaces", "--perfil-no-deseado" }, 7, 300, true)]
     [InlineData(new[] { "--dias", "3", "--max", "50" }, 3, 50, true)]
     [InlineData(new[] { "--dias", "0" }, 0, 0, false)]
     [InlineData(new[] { "--dias", "61" }, 0, 0, false)]
@@ -927,7 +928,8 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var ok = Flit.Comparendos.Api.Modulos.Buzon.Ensayo.ComandoEnsayoBuzon.Interpretar(args, out var opciones, out _, out var produccion, out var error);
         ok.Should().Be(valido, error);
         if (valido)
-            (opciones.Dias, opciones.MaxCorreos, opciones.SinEnlaces, produccion).Should().Be((dias, max, args.Contains("--sin-enlaces"), args.Contains("--produccion")));
+            (opciones.Dias, opciones.MaxCorreos, opciones.SinEnlaces, opciones.PerfilNoDeseado, produccion)
+                .Should().Be((dias, max, !args.Contains("--con-enlaces"), args.Contains("--perfil-no-deseado"), args.Contains("--produccion")), "ronda 5: sin enlaces es lo predeterminado");
     }
 
     // ---------------- QA/DEV: buzón real con SoloRemitentes (decisión 2026-12-14) ----------------

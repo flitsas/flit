@@ -30,6 +30,12 @@ public sealed record LecturaBuzon(IReadOnlyList<MensajeBuzon> Mensajes, string? 
 
     /// <summary>Quedaron páginas por leer: la próxima lectura sigue con <see cref="Cursor"/>.</summary>
     public bool Pendiente { get; init; }
+
+    /// <summary>
+    /// Ronda 5 (s7, aditivo): carpetas que fallaron a mitad (quedan incompletas: la marca no pasa de ellas). Cada texto es un
+    /// diagnóstico SIN datos del correo (ruta con ids recortados, código HTTP y tipo de error). Vacío si todo se leyó.
+    /// </summary>
+    public IReadOnlyList<string> Fallas { get; init; } = [];
 }
 
 /// <summary>

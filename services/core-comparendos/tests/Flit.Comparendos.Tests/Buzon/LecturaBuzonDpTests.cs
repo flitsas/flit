@@ -24,8 +24,12 @@ public sealed class BuzonDePrueba : IBuzonCorreo
     public string SiguienteCursor { get; set; } = "c1";
     public Exception? Falla { get; set; }
 
+    /// <summary>Ronda 5: carpetas que el lector informa como incompletas.</summary>
+    public List<string> Fallas { get; } = [];
+
     public void Limpiar()
     {
+        Fallas.Clear();
         Conectado = true;
         Mensajes.Clear();
         Bytes.Clear();
@@ -38,7 +42,7 @@ public sealed class BuzonDePrueba : IBuzonCorreo
     public Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct)
     {
         Cursores.Add(cursor);
-        return Falla is not null ? Task.FromException<LecturaBuzon>(Falla) : Task.FromResult(new LecturaBuzon(Mensajes.ToList(), SiguienteCursor));
+        return Falla is not null ? Task.FromException<LecturaBuzon>(Falla) : Task.FromResult(new LecturaBuzon(Mensajes.ToList(), SiguienteCursor) { Fallas = Fallas.ToList() });
     }
 
     public Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct) =>
@@ -321,6 +325,20 @@ public sealed class LecturaBuzonDpTests(ApiConBuzon api) : IClassFixture<ApiConB
         api.Buzon.Cursores.Should().BeEmpty();
         (await api.EnDbAsync(db => db.CorreosEntrantes.CountAsync(Ct))).Should().Be(0);
         await tx.RollbackAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Si_una_carpeta_falla_a_mitad_se_guarda_lo_leido_y_queda_el_aviso()
+    {
+        Saltar();
+        api.Buzon.Fallas.Add("El buzón respondió 503 en users/{buzón}/mailFolders/{id}/messages (página siguiente).");
+        api.Buzon.SiguienteCursor = "c-parcial";
+
+        await CorrerAsync();
+
+        var estado = await api.EnDbAsync(db => db.BuzonEstado.AsNoTracking().SingleAsync(Ct));
+        estado.Cursor.Should().Be("c-parcial", "el lector ya dejó la marca donde todas las carpetas estaban al día");
+        estado.UltimoError.Should().Be("Algunas carpetas del buzón no se pudieron leer completas; se reintentará.");
     }
 
     [Fact]
