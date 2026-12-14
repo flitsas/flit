@@ -467,3 +467,34 @@ describe("Frente 7: etapa en SIMIT y resoluciones en el detalle", () => {
     expect(screen.queryByTestId("detalle-resoluciones")).toBeNull();
   });
 });
+
+describe("Frente 7: la cabecera del detalle ya no tiene semáforo", () => {
+  const con = (situacion: object, plazos: object = {}) => {
+    apiFetch.mockImplementation((ruta: string) =>
+      ruta === "/comparendos/c1" ? Promise.resolve({ ...detalle, situacion: { ...detalle.situacion, ...situacion }, plazos: { ...detalle.plazos, ...plazos } }) : ruta.endsWith("/timeline") || ruta.endsWith("/cambios") ? Promise.resolve([]) : Promise.reject(new Error(ruta)),
+    );
+  };
+
+  it("en tiempo, próximo a vencer o vencido no dice «días hábiles», «Vence hoy» ni «Vencido»; sí el descuento y su fecha fin", async () => {
+    for (const [estado, dias] of [["EnTiempo", 9], ["EnTiempo", 0], ["Vencido", null]] as const) {
+      con({ estadoLegal: estado, diasHabilesRestantes: dias, proximoAVencer: dias === 0 });
+      const { unmount } = montar();
+      const cabecera = await screen.findByTestId("detalle-cabecera");
+      expect(cabecera).not.toHaveTextContent(/Vence hoy|Vencido|\d+ días? hábiles? restantes?/);
+      expect(cabecera).not.toHaveTextContent(/^.*En tiempo/);
+      expect(cabecera).toHaveTextContent("Descuento 50%");
+      expect(cabecera).toHaveTextContent("hasta 12 de dic de 2026");
+      unmount();
+    }
+  });
+
+  it("caducado o prescrito muestra «Caducado el …» / «Prescrito el …» con su fecha", async () => {
+    con({ estadoLegal: "Caducado", ventanaDescuento: "SinDescuento", finDescuentoVigente: null }, { caducidad: "2026-11-03" });
+    const { unmount } = montar();
+    expect(await screen.findByTestId("detalle-cabecera")).toHaveTextContent("Caducado el 03 de nov de 2026");
+    unmount();
+    con({ estadoLegal: "Prescrito", ventanaDescuento: "SinDescuento", finDescuentoVigente: null }, { prescripcion: "2029-11-03" });
+    montar();
+    expect(await screen.findByTestId("detalle-cabecera")).toHaveTextContent("Prescrito el 03 de nov de 2029");
+  });
+});

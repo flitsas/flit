@@ -27,8 +27,7 @@ import {
   nombreActor,
   textoParaGestora,
   resultadoDp,
-  textoSemaforo,
-  tonoSemaforo,
+  plazoLegal,
   ventanaDescuento,
 } from "@/lib/etiquetas";
 import { vistaRespuestaDp } from "@/lib/dp";
@@ -493,6 +492,7 @@ function Resoluciones({ resoluciones }: { resoluciones: ResolucionDetalle[] }) {
 
 function Cabecera({ d, acciones }: { d: Detalle; acciones: ReactNode }) {
   const s = d.situacion;
+  const plazo = plazoLegal(s.estadoLegal, d.plazos.caducidad, d.plazos.prescripcion, formatoFecha);
   const conDescuento = s.ventanaDescuento === "Descuento50" || s.ventanaDescuento === "Descuento25";
   const infraccion = [d.infraccion.codigo, d.infraccion.descripcion].filter(Boolean).join(" — ");
   return (
@@ -503,7 +503,8 @@ function Cabecera({ d, acciones }: { d: Detalle; acciones: ReactNode }) {
           <h1 className="m-0 break-all text-xl font-bold leading-tight sm:text-2xl">{d.numero}</h1>
           {infraccion && <p className={TEXTO_SUAVE_CLS}>{infraccion}</p>}
           <div className="flex flex-wrap items-center gap-2">
-            <Estado e={{ texto: textoSemaforo(s.estadoLegal, s.diasHabilesRestantes), tono: tonoSemaforo(s.estadoLegal, s.proximoAVencer) }} />
+            {/* Frente 7: sin semáforo («N días hábiles», «Vence hoy», «Vencido»): como en la bandeja, solo el plazo legal con fecha. */}
+            {plazo && <Estado e={plazo} />}
             {d.pagado && <Estado e={{ texto: "Pagado", tono: "success" }} />}
             {!d.activo && <Estado e={{ texto: d.motivoInactivacion === "InactivadoOperador" ? "Inactivo (por un usuario)" : "Inactivo (no está en la fuente)", tono: "neutral" }} />}
             {d.etapaSimit && <Estado e={etapaSimit(d.etapaSimit)} />}
