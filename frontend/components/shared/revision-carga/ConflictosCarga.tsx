@@ -117,40 +117,29 @@ export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMa
 
   if (!reemplazable) {
     return (
-      <div data-testid="conflicto-fila" className="mt-1.5 text-xs text-[color:var(--di-text-secondary,var(--di-text-tertiary))] [overflow-wrap:anywhere]">
-        <p className="m-0">
-          <span className="font-semibold">Ya cargado:</span> {actual}
-        </p>
-        <p className="m-0">{c.esFlito ? TEXTO_CONFLICTO_FLITO : TEXTO_CONFLICTO_PRIMERO}</p>
-      </div>
+      <p data-testid="conflicto-fila" className="m-0 mt-1.5 text-xs text-[color:var(--di-text-secondary,var(--di-text-tertiary))] [overflow-wrap:anywhere]">
+        Ya tiene “{actual}”. {c.esFlito ? TEXTO_CONFLICTO_FLITO : TEXTO_CONFLICTO_PRIMERO}
+      </p>
     );
   }
 
   const reemplazando = item.marcado && item.reemplazar;
   const consecuenciaId = `${uid}-cons`;
   return (
-    <div data-testid="conflicto-fila" className="mt-1.5 text-xs text-[color:var(--di-text-secondary,var(--di-text-tertiary))] [overflow-wrap:anywhere]">
-      <p className="m-0">
-        <span className="font-semibold">Ya cargado:</span> {actual}
-      </p>
-      <p className="m-0">
-        <span className="font-semibold">Nuevo:</span> {item.nombre}
-      </p>
-      <p id={consecuenciaId} role="status" aria-live="polite" aria-atomic="true" className="m-0 mt-0.5 font-medium text-[color:var(--di-text-primary)]">
+    <div data-testid="conflicto-fila" className="mt-1.5 flex flex-col gap-1.5 text-xs text-[color:var(--di-text-secondary,var(--di-text-tertiary))] [overflow-wrap:anywhere]">
+      <p id={consecuenciaId} role="status" aria-live="polite" aria-atomic="true" className="m-0 font-medium text-[color:var(--di-text-primary)]">
         {textoConsecuenciaConflicto(reemplazando, actual)}
       </p>
       {onMarcar ? (
-        <Button
-          size="sm"
-          variant={reemplazando ? 'secondary' : 'primary'}
-          className="mt-1.5 min-h-11!"
+        <button
+          type="button"
           disabled={deshabilitado}
           aria-describedby={consecuenciaId}
           onClick={() => onMarcar(item.archivoId, !reemplazando)}
+          className="w-fit rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!"
         >
           {reemplazando ? TEXTO_BOTON_CONSERVAR : TEXTO_BOTON_REEMPLAZAR}
-          <span className="sr-only"> {reemplazando ? `${actual}` : `${actual} con ${item.nombre}`}</span>
-        </Button>
+        </button>
       ) : null}
     </div>
   );

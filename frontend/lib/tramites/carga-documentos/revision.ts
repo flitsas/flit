@@ -5,6 +5,7 @@
  */
 
 import { PROCEDURE_TYPES } from '@/lib/constants/procedure-types';
+import { documentLabel } from '@/lib/tramites/document-labels';
 import { separarObligatorios } from './resultado';
 
 export type OrigenTipo = 'nombre' | 'ocr' | 'manual' | 'ninguno';
@@ -413,13 +414,20 @@ export function esMensajeOcrTrivial(m: string | null | undefined): boolean {
  * el chip «OCR válido» no se escribe nada (el chip ya lo dice). Los demás textos por defecto se conservan.
  */
 export function textoMotivo(i: ItemRevision, chip: ChipRevision): string {
+  // «Ya cargado»: lo dice el bloque de conflicto de la fila (una sola vez); aquí no se repite.
+  if (i.conflicto && (i.motivoCodigo === 'ya_cargado' || i.motivoCodigo === 'ya_cargado_flito')) return '';
   const dudoso = i.ocr?.ok === false || chip.tone === 'warning' || chip.tone === 'danger';
   const mensajeOcr =
     dudoso && !esMensajeOcrTrivial(i.ocr?.mensaje) ? (i.ocr?.mensaje ?? null) : null;
-  const base = i.motivo ?? i.ocrReason ?? mensajeOcr;
   const forzado =
     i.marcado && (i.motivoCodigo === 'ocr_no_coincide' || i.motivoCodigo === 'ocr_tipo_invalido');
-  if (base) return forzado ? `${base} Se cargará aunque no coincide.` : base;
+  // Varios documentos en un PDF: el texto lo pone la ventana (qué pasa + qué hacer), no el servidor.
+  if (i.motivoCodigo === 'ocr_varios_documentos') return TEXTO_MOTIVO_VARIOS;
+  const base = i.motivo ?? i.ocrReason ?? mensajeOcr;
+  if (base) {
+    if (forzado) return `${base} Se cargará aunque no coincide.`;
+    return conAccion(i, base);
+  }
   switch (chip.label) {
     case 'OCR no disponible':
       return 'OCR no disponible: se carga sin validar.';
@@ -433,6 +441,63 @@ export function textoMotivo(i: ItemRevision, chip: ChipRevision): string {
       return '';
   }
 }
+
+/** Añade al motivo del servidor lo que la persona puede hacer, sin repetirlo si ya lo trae. */
+function conAccion(i: ItemRevision, base: string): string {
+  const t = base.trim();
+  switch (i.motivoCodigo) {
+    case 'ocr_no_coincide':
+    case 'ocr_tipo_invalido':
+      return /márcalo/i.test(t) ? t : `${t.replace(/\s*Revísalo\.?$/i, '').trim()} Márcalo solo si está bien.`.replace(/\s+/g, ' ');
+    case 'sin_tipo':
+      return i.puedeElegirTipo && !/elige|elígelo/i.test(t) ? `${t} Elige el tipo en la lista y márcalo.` : t;
+    case 'sin_tramite':
+    case 'carpeta_no_seleccionada':
+      return i.puedeElegirTramite && !/asígnalo|elige/i.test(t) ? `${t} Asígnalo a un trámite de la lista.` : t;
+    default:
+      return t;
+  }
+}
+
+export const TEXTO_MOTIVO_VARIOS = 'Parece traer varios documentos en un PDF. Revisa el tipo y márcalo si está bien.';
+
+/**
+ * Nombre legible del tipo de documento de un archivo. Orden: opciones y faltantes del trámite del archivo, luego los
+ * de los demás trámites de la carga (un tipo ya cargado en este trámite no es «faltante» y ahí no trae etiqueta), luego
+ * el catálogo de nombres y, al final, el código humanizado. Nunca el código crudo.
+ */
+export function etiquetaTipoDocumento(
+  docTipo: string,
+  tramite: TramiteRevision | null | undefined,
+  tramites: readonly TramiteRevision[] = [],
+): string {
+  const buscar = (t: TramiteRevision | null | undefined): string | null => {
+    if (!t) return null;
+    const l = t.opcionesTipo.find((o) => o.docTipo === docTipo)?.label ?? t.faltantes.find((f) => f.docTipo === docTipo)?.label;
+    return l && l !== docTipo ? l : null;
+  };
+  const propio = buscar(tramite);
+  if (propio) return propio;
+  for (const t of tramites) {
+    const l = buscar(t);
+    if (l) return l;
+  }
+  return documentLabel(docTipo);
+}
+
+/**
+ * Los archivos que «Marcar todos» puede marcar: con trámite y tipo, marcables, sin error y sin conflicto «ya cargado»
+ * (reemplazar siempre es una acción explícita; lo de FLITO nunca se reemplaza).
+ */
+export const esMarcableEnBloque = (i: ItemRevision): boolean =>
+  i.marcable && !!i.instanceId && !!i.docTipo && !i.esError && !i.conflicto && i.motivoCodigo !== 'ya_cargado' && i.motivoCodigo !== 'ya_cargado_flito';
+
+/** Texto de estado de la cabecera de un trámite: lo que falta, o si ya estaba completo antes de esta carga. */
+export function estadoCompletoTramite(t: TramiteRevision, archivos: readonly ItemRevision[]): 'ya_completo' | 'completo' | 'faltan' {
+  if (separarObligatorios(t.faltantes).obligatorios.length === 0) return 'ya_completo';
+  return obligatoriosQueQuedan(t, archivos).length === 0 ? 'completo' : 'faltan';
+}
+export const TEXTO_YA_COMPLETO = 'Ya está completo: estos serían adicionales';
 
 /**
  * Nombre legible del tipo de trámite (el del listado, «Matrícula inicial»). Resuelve por `code` del catálogo
@@ -464,8 +529,7 @@ export const TITULO_REVISION = 'Revisa antes de cargar';
 export const AYUDA_REVISION = 'Marca lo que se carga. Lo dudoso viene desmarcado. Nada se adjunta hasta que confirmes.';
 export const TEXTO_OCR_APAGADO =
   'La lectura OCR está apagada en la configuración: los tipos salen del nombre del archivo o del selector.';
-export const TEXTO_SIN_MARCADOS =
-  'No hay documentos marcados para cargar. Marca los que quieras cargar.';
+export const TEXTO_MARCA_AL_MENOS_UNO = 'Marca al menos un documento';
 export const TEXTO_SIN_ARCHIVOS = 'Esta carga no tiene documentos para revisar.';
 export const TEXTO_CARPETA_SIN_TRAMITE = 'Carpeta sin trámite';
 export const TEXTO_CARPETA_SIN_TRAMITE_AYUDA =
@@ -487,12 +551,12 @@ export const TEXTO_CANCELAR_CUERPO =
 export const textoMarcados = (c: number, t: number, n: number) =>
   `${c.toLocaleString('es-CO')} de ${t.toLocaleString('es-CO')} ${t === 1 ? 'documento marcado' : 'documentos marcados'} · ${n.toLocaleString('es-CO')} ${n === 1 ? 'trámite' : 'trámites'}`;
 export const textoBotonCargar = (c: number, reemplazos: number) =>
-  `${c === 1 ? 'Cargar 1 documento' : `Cargar ${c.toLocaleString('es-CO')} documentos`}${reemplazos > 0 ? ` (${reemplazos} ${reemplazos === 1 ? 'reemplazo' : 'reemplazos'})` : ''}`;
+  c === 0 ? TEXTO_MARCA_AL_MENOS_UNO : `${c === 1 ? 'Cargar 1 documento' : `Cargar ${c.toLocaleString('es-CO')} documentos`}${reemplazos > 0 ? ` (${reemplazos} ${reemplazos === 1 ? 'reemplazo' : 'reemplazos'})` : ''}`;
 export const textoReemplazos = (r: number) =>
   `Se ${r === 1 ? 'reemplazará 1 documento que ya estaba cargado' : `reemplazarán ${r} documentos que ya estaban cargados`}.`;
 
 // Textos de la HU 5.6 (propuestos; ver la entrega).
-export const TEXTO_BOTON_REEMPLAZAR = 'Reemplazar';
+export const TEXTO_BOTON_REEMPLAZAR = 'Reemplazar por este';
 export const TEXTO_BOTON_CONSERVAR = 'Conservar el actual';
 export const TEXTO_BOTON_REEMPLAZAR_TODOS = 'Reemplazar en todos';
 export const TEXTO_CANCELAR_REEMPLAZO = 'Cancelar';
@@ -501,10 +565,10 @@ export const TEXTO_CONFLICTO_FLITO = 'Lo cargó FLITO y no se reemplaza.';
 export const TEXTO_CONFLICTO_PRIMERO =
   'Ya lo cargó otra persona o proceso primero y no se puede reemplazar.';
 export const TEXTO_PRENDA_SIGNIFICA = 'No se adjunta; se completa en el trámite.';
+export const textoYaTiene = (actual: string) => `Ya tiene “${actual}”. Se conserva, salvo que lo reemplaces.`;
+export const textoSeReemplazara = (actual: string) => `Se reemplazará “${actual}” por este archivo.`;
 export const textoConsecuenciaConflicto = (reemplazando: boolean, actual: string) =>
-  reemplazando
-    ? `Se reemplazará ${actual} al cargar.`
-    : 'Ya hay uno cargado. Se conserva y este no se carga.';
+  reemplazando ? textoSeReemplazara(actual) : textoYaTiene(actual);
 export const textoAvisoReemplazoMasivo = (documentos: number, tramites: number) =>
   documentos === tramites
     ? `${documentos.toLocaleString('es-CO')} trámites ya tienen ese documento cargado.`

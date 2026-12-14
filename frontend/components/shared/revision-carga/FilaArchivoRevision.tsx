@@ -3,6 +3,7 @@
 import { memo, useId } from 'react';
 import {
   chipDe,
+  etiquetaTipoDocumento,
   etiquetaTramite,
   formatearTamano,
   textoMotivo,
@@ -39,7 +40,7 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
   const faltantes: readonly FaltanteRevision[] = tramite?.faltantes ?? [];
   const chip = chipDe(item, ocrHabilitado, opciones, faltantes);
   const motivo = textoMotivo(item, chip);
-  const tipo = item.docTipo ? (opciones.find((o) => o.docTipo === item.docTipo)?.label ?? item.docTipo) : null;
+  const tipo = item.docTipo ? etiquetaTipoDocumento(item.docTipo, tramite, tramites) : null;
   const tamano = formatearTamano(item.tamanoBytes);
   const elegirTipo = item.puedeElegirTipo && opciones.length > 0;
   const tipoFuera = !!item.docTipo && !opciones.some((o) => o.docTipo === item.docTipo);
@@ -48,7 +49,7 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
     <li
       data-testid="fila-archivo-revision"
       data-archivo={item.archivoId}
-      className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-1 gap-y-1 border-t border-[color:var(--di-border)] px-2 py-2 sm:grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,15rem)] sm:gap-x-3"
+      className="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-1 gap-y-1 border-t border-[color:var(--di-border)] px-2 py-2 sm:grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,22rem)] sm:gap-x-3"
     >
       <label className="flex h-11 w-11 cursor-pointer items-center justify-center">
         <input
@@ -64,13 +65,15 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
       <div className="min-w-0 py-1.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 text-sm font-semibold text-[color:var(--di-text-primary)] [overflow-wrap:anywhere]">{item.nombre}</span>
+          {tamano ? <span className="text-xs text-[color:var(--di-text-tertiary)]">{tamano}</span> : null}
           <ChipRevisionCarga chip={chip} />
         </div>
-        <p className="mt-0.5 text-xs text-[color:var(--di-text-tertiary)] [overflow-wrap:anywhere]">
-          {tipo ? <>Tipo: {tipo}</> : <>Sin tipo asignado</>}
-          {tamano ? <> · {tamano}</> : null}
-          {item.carpeta && !tramite ? <> · Carpeta {item.carpeta}</> : null}
-        </p>
+        {!elegirTipo || (item.carpeta && !tramite) ? (
+          <p className="m-0 mt-0.5 text-xs text-[color:var(--di-text-tertiary)] [overflow-wrap:anywhere]">
+            {!elegirTipo ? (tipo ? <>Tipo: {tipo}</> : <>Sin tipo asignado</>) : null}
+            {item.carpeta && !tramite ? <>{!elegirTipo ? ' · ' : ''}Carpeta {item.carpeta}</> : null}
+          </p>
+        ) : null}
         {motivo ? (
           <p id={motivoId} className="mt-0.5 text-xs text-[color:var(--di-text-secondary,var(--di-text-tertiary))] [overflow-wrap:anywhere]">
             {motivo}
@@ -109,7 +112,7 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
               <option value="" disabled>
                 Elegir tipo…
               </option>
-              {tipoFuera ? <option value={item.docTipo!}>{item.docTipo}</option> : null}
+              {tipoFuera ? <option value={item.docTipo!}>{tipo}</option> : null}
               {opciones.map((o) => (
                 <option key={o.docTipo} value={o.docTipo}>
                   {o.label}

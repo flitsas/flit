@@ -17,7 +17,6 @@ import {
   TEXTO_GUARDANDO,
   TEXTO_OCR_APAGADO,
   TEXTO_SIN_ARCHIVOS,
-  TEXTO_SIN_MARCADOS,
   textoBotonCargar,
   textoMarcados,
   textoReemplazos,
@@ -163,7 +162,6 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
                   </Button>
                   <Button className="min-h-11!"
                     disabled={sinMarcar || ocupado}
-                    title={sinMarcar ? 'Marca al menos un documento.' : undefined}
                     onClick={() => void confirmar()}
                   >
                     {r.confirmando ? 'Cargando…' : textoBotonCargar(resumen.marcados, resumen.reemplazos)}
@@ -214,11 +212,6 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
               <p className="py-6 text-center text-sm text-[color:var(--di-text-tertiary)]">{TEXTO_SIN_ARCHIVOS}</p>
             ) : (
               <>
-                {sinMarcar ? (
-                  <p role="status" className="m-0 text-sm text-[color:var(--di-text-tertiary)]">
-                    {TEXTO_SIN_MARCADOS}
-                  </p>
-                ) : null}
                 {hayVarios ? (
                   <div className="flex justify-end gap-2">
                     <Button className="max-lg:min-h-11!" variant="ghost" size="sm" onClick={abrirTodo}>
@@ -296,13 +289,9 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
 function Resumen({ resumen }: { resumen: ReturnType<typeof useRevisionLote>['resumen'] }) {
   const celdas: [string, number, boolean][] = [
     ['Archivos', resumen.archivosTotal, true],
-    ['Marcados', resumen.marcados, true],
-    ['Desmarcados', resumen.desmarcados, true],
-    ['Sin asignar', resumen.sinAsignar, resumen.sinAsignar > 0],
-    ['Con error', resumen.conError, resumen.conError > 0],
+    ['Para cargar', resumen.marcados, true],
+    ['Por revisar', resumen.desmarcados, true],
     ['Ya cargados', resumen.yaCargados, resumen.yaCargados > 0],
-    ['Reemplazos', resumen.reemplazos, resumen.reemplazos > 0],
-    ['Trámites con marcados', resumen.tramitesConMarcados, true],
   ];
   return (
     <dl data-testid="revision-resumen" className="m-0 flex flex-wrap gap-2">

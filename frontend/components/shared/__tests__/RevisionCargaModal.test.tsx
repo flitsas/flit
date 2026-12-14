@@ -118,7 +118,7 @@ describe('RevisionCargaModal (HU 5.5)', () => {
     expect(
       await screen.findByText('Esta carga no tiene documentos para revisar.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Cargar 0 documentos/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Marca al menos un documento' })).toBeDisabled();
   });
 
   it('estado lleno: agrupa por trámite, carpeta sin trámite, resumen y contador del botón', async () => {
@@ -249,10 +249,8 @@ describe('RevisionCargaModal (HU 5.5)', () => {
     usar({ obtenerRevision: async () => normalizarRevision(crudoSin)! });
     render(<RevisionCargaModal {...props()} />);
     await screen.findByText('soat.pdf');
-    expect(screen.getByRole('button', { name: 'Cargar 0 documentos' })).toBeDisabled();
-    expect(
-      screen.getByText('No hay documentos marcados para cargar. Marca los que quieras cargar.'),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Marca al menos un documento' })).toBeDisabled();
+    expect(screen.queryByText(/No hay documentos marcados para cargar/)).toBeNull();
   });
 
   it('confirmar: guarda lo pendiente, llama a /confirmar y avisa; con 404 muestra un error claro', async () => {
@@ -397,5 +395,140 @@ describe("RevisionCargaModal · «Faltan» cuenta solo los obligatorios", () => 
     expect(within(fila).getByText("OCR válido")).toBeInTheDocument();
     expect(within(fila).queryByText("ok")).toBeNull();
     expect(within(fila).queryByText(/OCR: coincide/)).toBeNull();
+  });
+});
+
+describe('RevisionCargaModal · ajustes de usabilidad', () => {
+  const conflicto = { adjuntoId: 'adj', nombreArchivo: 'aduana-vieja.pdf', esFlito: false, reemplazable: true };
+  const tramiteCon = (n: number, archivos: unknown[], faltantes: unknown[] = []) => ({
+    ...tramite(n, archivos),
+    faltantes,
+  });
+  const falt = (docTipo: string, label: string, obligatorio = true) => ({
+    docTipo, label, obligatorio, origen: 'checklist', cargableEnLote: true, motivoNoCargable: null, sugerenciaNombreArchivo: null, tieneOcr: false,
+  });
+  const montar = async (crudoX: unknown, f: Partial<FuenteCargaDocumentos> = {}) => {
+    usar({ obtenerRevision: async () => normalizarRevision(crudoX)!, ...f });
+    render(<RevisionCargaModal {...props()} />);
+    await screen.findAllByTestId('fila-archivo-revision');
+  };
+
+  it('1 · un tipo «ya cargado» que no está entre las opciones muestra el nombre y no el código', async () => {
+    // «aduana» ya está cargado en t1 (no es faltante ahí); otro trámite de la carga sí trae su etiqueta.
+    const yaCargado = it_({
+      archivoId: 'c1', nombre: 'aduana.pdf', docTipo: 'aduana', marcado: false, motivoCodigo: 'ya_cargado',
+      motivo: 'Ya tiene este documento. Márcalo para reemplazarlo.', conflicto,
+    });
+    const t2 = { ...tramite(2, []), opcionesTipo: [...OPCIONES, { docTipo: 'aduana', label: 'Certificado de Aduana / Declaración de Importación', obligatorio: false, esBolsa: false }] };
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [yaCargado]), t2], sinAsignar: [] });
+    const fila = screen.getByTestId('fila-archivo-revision');
+    const select = within(fila).getByRole('combobox', { name: 'Elegir tipo para aduana.pdf' });
+    expect(within(select).getByRole('option', { name: 'Certificado de Aduana / Declaración de Importación' })).toBeInTheDocument();
+    expect(within(select).queryByRole('option', { name: 'aduana' })).toBeNull();
+    expect(within(fila).queryByText(/Tipo: aduana/)).toBeNull();
+  });
+
+  it('1 · sin etiqueta en ningún trámite usa un texto humano, nunca el código', async () => {
+    const it1 = it_({ archivoId: 'c1', nombre: 'x.pdf', docTipo: 'tipo_raro_nuevo', marcado: false });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [it1])], sinAsignar: [] });
+    const select = within(screen.getByTestId('fila-archivo-revision')).getByRole('combobox', { name: 'Elegir tipo para x.pdf' });
+    expect(within(select).getByRole('option', { name: 'Tipo Raro Nuevo' })).toBeInTheDocument();
+  });
+
+  it('2 · «Ya cargado»: una sola línea, botón «Reemplazar por este» y deshacer', async () => {
+    const it1 = it_({ archivoId: 'c1', nombre: 'nuevo.pdf', docTipo: 'soat', marcado: false, motivoCodigo: 'ya_cargado', motivo: 'Ya tiene este documento. Márcalo para reemplazarlo.', conflicto });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [it1])], sinAsignar: [] }, { guardarDecisiones: vi.fn().mockResolvedValue([]) });
+    const fila = screen.getByTestId('fila-archivo-revision');
+    expect(within(fila).getByText('Ya tiene “aduana-vieja.pdf”. Se conserva, salvo que lo reemplaces.')).toBeInTheDocument();
+    expect(within(fila).queryByText(/Ya cargado:|Nuevo:|Márcalo para reemplazarlo|este no se carga/)).toBeNull();
+    await userEvent.click(within(fila).getByRole('button', { name: 'Reemplazar por este' }));
+    expect(within(fila).getByText('Se reemplazará “aduana-vieja.pdf” por este archivo.')).toBeInTheDocument();
+    await userEvent.click(within(fila).getByRole('button', { name: 'Conservar el actual' }));
+    expect(within(fila).getByText(/Se conserva, salvo que lo reemplaces/)).toBeInTheDocument();
+  });
+
+  it('2 · FLITO: texto que impide reemplazar y sin botón', async () => {
+    const it1 = it_({ archivoId: 'c1', nombre: 'nuevo.pdf', marcado: false, marcable: false, motivoCodigo: 'ya_cargado_flito', motivo: 'Ya lo cargó otra persona o proceso primero y no se puede reemplazar.', conflicto: { ...conflicto, esFlito: true, reemplazable: false } });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [it1])], sinAsignar: [] });
+    const fila = screen.getByTestId('fila-archivo-revision');
+    expect(within(fila).getByText(/Lo cargó FLITO y no se reemplaza/)).toBeInTheDocument();
+    expect(within(fila).queryByRole('button')).toBeNull();
+  });
+
+  it('3 · no repite el tipo bajo el nombre y deja el tamaño junto al nombre', async () => {
+    await montar(crudo());
+    const fila = screen.getAllByTestId('fila-archivo-revision')[0]!;
+    expect(within(fila).queryByText(/Tipo:/)).toBeNull();
+    expect(within(fila).getByText('2 KB')).toBeInTheDocument();
+  });
+
+  it('4 · «varios documentos» dice qué pasa y qué hacer', async () => {
+    const it1 = it_({ archivoId: 'c1', nombre: 'v.pdf', marcado: false, motivoCodigo: 'ocr_varios_documentos', motivo: 'Este archivo parece traer varios documentos: revisa el tipo.' });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [it1])], sinAsignar: [] });
+    expect(screen.getByText('Parece traer varios documentos en un PDF. Revisa el tipo y márcalo si está bien.')).toBeInTheDocument();
+  });
+
+  it('5 · tres cifras (y «Ya cargados» solo si hay)', async () => {
+    await montar(crudo());
+    const r = screen.getByTestId('revision-resumen');
+    expect(within(r).getByText('Archivos')).toBeInTheDocument();
+    expect(within(r).getByText('Para cargar')).toBeInTheDocument();
+    expect(within(r).getByText('Por revisar')).toBeInTheDocument();
+    for (const t of ['Marcados', 'Desmarcados', 'Ya cargados', 'Trámites con marcados', 'Sin asignar']) expect(within(r).queryByText(t)).toBeNull();
+  });
+
+  it('5 · «Ya cargados» aparece cuando hay conflictos', async () => {
+    const it1 = it_({ archivoId: 'c1', nombre: 'n.pdf', marcado: false, motivoCodigo: 'ya_cargado', conflicto });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [it1])], sinAsignar: [] });
+    expect(within(screen.getByTestId('revision-resumen')).getByText('Ya cargados')).toBeInTheDocument();
+  });
+
+  it('6 · con 0 marcados no hay párrafo repetido y el botón dice «Marca al menos un documento»', async () => {
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [it_({ archivoId: 'a1', marcado: false })], [falt('soat', 'SOAT')])], sinAsignar: [] });
+    expect(screen.queryByText(/No hay documentos marcados para cargar/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Marca al menos un documento' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Cargar 0 documentos/ })).toBeNull();
+  });
+
+  it('7 · cabecera: ya estaba completo, completo con lo marcado y falta', async () => {
+    const completoAntes = tramiteCon(1, [it_({ archivoId: 'a1', marcado: false }), it_({ archivoId: 'a2', nombre: 'b.pdf', marcado: false })]);
+    const completaConMarcado = tramiteCon(2, [it_({ archivoId: 'a3', nombre: 'c.pdf', instanceId: 't2', marcado: true })], [falt('soat', 'SOAT')]);
+    const falta = tramiteCon(3, [it_({ archivoId: 'a4', nombre: 'd.pdf', instanceId: 't3', marcado: false })], [falt('soat', 'SOAT')]);
+    await montar({ id: 'L1', tramites: [completoAntes, completaConMarcado, falta], sinAsignar: [] });
+    const [g1, g2, g3] = screen.getAllByTestId('grupo-revision');
+    expect(g1).toHaveTextContent('0 de 2 marcados · Ya está completo: estos serían adicionales');
+    expect(g1).not.toHaveTextContent('✓');
+    expect(g2).toHaveTextContent('1 de 1 marcado · Completo');
+    expect(g2).not.toHaveTextContent('Ya está completo');
+    expect(g3).toHaveTextContent('Falta: SOAT');
+  });
+
+  it('8 · «Marcar todos» marca solo lo marcable, fuera del botón del grupo y con el trámite en el aria-label', async () => {
+    const guardar = vi.fn().mockResolvedValue([]);
+    const normal1 = it_({ archivoId: 'n1', nombre: 'n1.pdf', marcado: false });
+    const normal2 = it_({ archivoId: 'n2', nombre: 'n2.pdf', docTipo: 'cedula', marcado: false });
+    const ya = it_({ archivoId: 'y1', nombre: 'y1.pdf', marcado: false, motivoCodigo: 'ya_cargado', conflicto });
+    const flito = it_({ archivoId: 'f1', nombre: 'f1.pdf', marcado: false, marcable: false, motivoCodigo: 'ya_cargado_flito', conflicto: { ...conflicto, esFlito: true, reemplazable: false } });
+    const sinTipo = it_({ archivoId: 's1', nombre: 's1.pdf', docTipo: null, marcado: false, marcable: false, motivoCodigo: 'sin_tipo' });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [normal1, normal2, ya, flito, sinTipo], [falt('soat', 'SOAT')])], sinAsignar: [] }, { guardarDecisiones: guardar });
+    const grupo = screen.getByTestId('grupo-revision');
+    const boton = within(grupo).getByRole('button', { name: 'Marcar todos los documentos de FT1-001 · ABC121' });
+    expect(boton.closest('[aria-expanded]')).toBeNull();
+    expect(within(grupo).getByRole('button', { expanded: true }).contains(boton)).toBe(false);
+    await userEvent.click(boton);
+    expect(screen.getByRole('checkbox', { name: 'Cargar n1.pdf' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Cargar n2.pdf' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Cargar y1.pdf' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Cargar f1.pdf' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Cargar s1.pdf' })).not.toBeChecked();
+    await userEvent.click(within(grupo).getByRole('button', { name: 'Desmarcar todos los documentos de FT1-001 · ABC121' }));
+    expect(screen.getByRole('checkbox', { name: 'Cargar n1.pdf' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Cargar n2.pdf' })).not.toBeChecked();
+  });
+
+  it('8 · sin archivos marcables no se ofrece «Marcar todos»', async () => {
+    const ya = it_({ archivoId: 'y1', nombre: 'y1.pdf', marcado: false, motivoCodigo: 'ya_cargado', conflicto });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [ya])], sinAsignar: [] });
+    expect(screen.queryByTestId('marcar-todos-grupo')).toBeNull();
   });
 });

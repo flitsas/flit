@@ -4,7 +4,10 @@ import {
   cambioDeMarcado,
   chipDe,
   mensajeErrorRevision,
+  esMarcableEnBloque,
   esMensajeOcrTrivial,
+  etiquetaTipoDocumento,
+  estadoCompletoTramite,
   nombreTipoTramite,
   normalizarRevision,
   resumir,
@@ -259,5 +262,57 @@ describe('decisiones y contadores', () => {
     expect(
       mensajeErrorRevision({ status: 0, codigo: null, message: 'Sin conexión' }, 'por defecto'),
     ).toBe('por defecto');
+  });
+});
+
+describe('ajustes de usabilidad', () => {
+  const tr = (o: Record<string, unknown> = {}) =>
+    normalizarRevision({
+      id: 'L',
+      tramites: [{ instanceId: 't1', id: 'FT1', opcionesTipo: [], faltantes: [], archivos: [], ...o }],
+    })!.tramites[0]!;
+
+  it('etiquetaTipoDocumento: opciones, faltantes, otro trámite, catálogo y humanizado; nunca el código crudo', () => {
+    const con = tr({ opcionesTipo: [{ docTipo: 'soat', label: 'SOAT' }] });
+    expect(etiquetaTipoDocumento('soat', con)).toBe('SOAT');
+    const otro = tr({ instanceId: 't2', faltantes: [{ docTipo: 'aduana', label: 'Certificado de Aduana / Declaración de Importación', obligatorio: false }] });
+    expect(etiquetaTipoDocumento('aduana', tr(), [otro])).toBe('Certificado de Aduana / Declaración de Importación');
+    expect(etiquetaTipoDocumento('aduana', tr())).toBe('Declaración de importación');
+    expect(etiquetaTipoDocumento('tipo_raro', tr())).toBe('Tipo Raro');
+    // una opción cuya etiqueta es el propio código no cuenta como etiqueta
+    expect(etiquetaTipoDocumento('tipo_raro', tr({ opcionesTipo: [{ docTipo: 'tipo_raro' }] }))).toBe('Tipo Raro');
+  });
+
+  it('textoMotivo: varios documentos accionable; ya cargado no se repite; no coincide añade qué hacer', () => {
+    const chip = { label: 'x', tone: 'warning' as const };
+    expect(textoMotivo(item({ motivoCodigo: 'ocr_varios_documentos', motivo: 'otro' }), chip)).toBe(
+      'Parece traer varios documentos en un PDF. Revisa el tipo y márcalo si está bien.',
+    );
+    const conflicto = { adjuntoId: 'a', nombreArchivo: 'v.pdf', esFlito: false, reemplazable: true };
+    expect(textoMotivo(item({ motivoCodigo: 'ya_cargado', motivo: 'Ya tiene este documento. Márcalo para reemplazarlo.', conflicto, marcado: false }), chip)).toBe('');
+    expect(textoMotivo(item({ motivoCodigo: 'ocr_no_coincide', marcado: false, motivo: 'La placa o el VIN del documento no coincide con el trámite. Revísalo.' }), chip)).toBe(
+      'La placa o el VIN del documento no coincide con el trámite. Márcalo solo si está bien.',
+    );
+    expect(textoMotivo(item({ motivoCodigo: 'sin_tipo', marcado: false, docTipo: null, motivo: 'No pudimos saber el tipo de este documento.' }), chip)).toBe(
+      'No pudimos saber el tipo de este documento. Elige el tipo en la lista y márcalo.',
+    );
+  });
+
+  it('textoBotonCargar con 0 marcados', () => {
+    expect(textoBotonCargar(0, 0)).toBe('Marca al menos un documento');
+    expect(textoBotonCargar(2, 1)).toBe('Cargar 2 documentos (1 reemplazo)');
+  });
+
+  it('estadoCompletoTramite y esMarcableEnBloque', () => {
+    const f = { docTipo: 'soat', label: 'SOAT', obligatorio: true };
+    expect(estadoCompletoTramite(tr(), [])).toBe('ya_completo');
+    const t = tr({ faltantes: [f] });
+    expect(estadoCompletoTramite(t, [item({ marcado: false })])).toBe('faltan');
+    expect(estadoCompletoTramite(t, [item({ marcado: true })])).toBe('completo');
+    expect(esMarcableEnBloque(item({ marcado: false }))).toBe(true);
+    expect(esMarcableEnBloque(item({ marcable: false }))).toBe(false);
+    expect(esMarcableEnBloque(item({ docTipo: null }))).toBe(false);
+    expect(esMarcableEnBloque(item({ instanceId: null }))).toBe(false);
+    expect(esMarcableEnBloque(item({ motivoCodigo: 'ya_cargado', conflicto: { adjuntoId: 'a', nombreArchivo: 'v', esFlito: false, reemplazable: true } }))).toBe(false);
   });
 });

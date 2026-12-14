@@ -1414,7 +1414,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         id: "revision",
         title: "5. «Revisa antes de cargar»",
         paragraphs: [
-          "Es la ventana donde confirmas qué se adjunta. Nada se adjunta hasta que pulses «Cargar N documentos». Cada trámite aparece en su grupo, con sus archivos. La cabecera del grupo dice «Falta: …» (solo con lo obligatorio que seguiría faltando) o «Completo». Cada archivo muestra una marca de estado (por ejemplo «OCR válido», «Revisar tipo», «Sin asignar» o «No coincide») y su casilla. Cuando el archivo dice «OCR válido» ya no se repite el mensaje técnico de la lectura: si todo está bien, no hay nada más que leer.",
+          "Es la ventana donde confirmas qué se adjunta. Nada se adjunta hasta que pulses «Cargar N documentos» (mientras no marques ninguno, el botón dice «Marca al menos un documento»). Cada trámite aparece en su grupo, con sus archivos. La cabecera del grupo dice «Falta: …» (solo con lo obligatorio que seguiría faltando), «Completo» (con lo que marcaste el trámite queda completo) o «Ya está completo: estos serían adicionales» (el trámite ya no necesitaba nada). Arriba verás tres cifras: «Archivos», «Para cargar» y «Por revisar» (y «Ya cargados» si hay). En cada trámite, «Marcar todos» (o «Desmarcar todos») marca de una vez los archivos que se pueden marcar; no toca los «Ya cargado» ni los sin tipo o sin trámite. Cada archivo muestra una marca de estado (por ejemplo «OCR válido», «Revisar tipo», «Sin asignar» o «No coincide») y su casilla. Cuando el archivo dice «OCR válido» ya no se repite el mensaje técnico de la lectura: si todo está bien, no hay nada más que leer.",
           "Lo dudoso viene desmarcado: tú decides si lo cargas. Se desmarca por defecto lo que la lectura (OCR) no confirma, un tipo de documento no válido para ese trámite, un archivo que trae varios documentos, lo «Sin asignar» y los archivos de la «Carpeta sin trámite».",
         ],
         bullets: [
@@ -1436,10 +1436,10 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         id: "conflictos",
         title: "6. Lo que ya estaba cargado",
         paragraphs: [
-          "Si un trámite ya tiene el documento, el archivo nuevo no lo pisa por su cuenta: aparece desmarcado con «Ya cargado · márcalo para reemplazar».",
+          "Si un trámite ya tiene el documento, el archivo nuevo no lo pisa por su cuenta: aparece desmarcado con la marca «Ya cargado» y una sola línea: «Ya tiene “…”. Se conserva, salvo que lo reemplaces.».",
         ],
         bullets: [
-          "«Reemplazar»: el nuevo sustituye al actual al cargar (se avisa «Se reemplazará … al cargar.»).",
+          "«Reemplazar por este»: el nuevo sustituye al actual al cargar (se avisa «Se reemplazará “…” por este archivo.»).",
           "«Conservar el actual»: el actual se queda y el nuevo no se carga.",
           "«Reemplazar en todos»: aplica el reemplazo a todos los conflictos del mismo documento. Antes pide confirmación, porque sustituye varios documentos ya cargados.",
           "Lo que cargó FLITO no se reemplaza: se lee «Lo cargó FLITO y no se reemplaza.».",

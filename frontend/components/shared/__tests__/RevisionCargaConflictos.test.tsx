@@ -87,8 +87,11 @@ describe('RevisionCargaModal · conflictos y prenda (HU 5.6)', () => {
     expect(screen.getByRole('checkbox', { name: 'Cargar a1.pdf' })).not.toBeChecked();
     const fila = screen.getAllByTestId('fila-archivo-revision')[0]!;
     expect(within(fila).getAllByText(/viejo-a1\.pdf/).length).toBeGreaterThan(0);
-    expect(within(fila).getByText(/Se conserva y este no se carga/)).toBeInTheDocument();
-    expect(within(fila).getByRole('button', { name: /^Reemplazar/ })).toBeInTheDocument();
+    expect(within(fila).getByText('Ya tiene “viejo-a1.pdf”. Se conserva, salvo que lo reemplaces.')).toBeInTheDocument();
+    // Una sola explicación: ni el texto del servidor ni «Ya cargado: / Nuevo:».
+    expect(within(fila).queryByText(/Márcalo para reemplazarlo/)).toBeNull();
+    expect(within(fila).queryByText(/Nuevo:/)).toBeNull();
+    expect(within(fila).getByRole('button', { name: 'Reemplazar por este' })).toBeInTheDocument();
   });
 
   it('Reemplazar uno: marca, manda {incluir, reemplazar} y el botón pasa a «Conservar el actual»', async () => {
@@ -96,9 +99,9 @@ describe('RevisionCargaModal · conflictos y prenda (HU 5.6)', () => {
     render(<RevisionCargaModal {...props()} />);
     await screen.findByRole('checkbox', { name: 'Cargar a1.pdf' });
     const fila = screen.getAllByTestId('fila-archivo-revision')[0]!;
-    await userEvent.click(within(fila).getByRole('button', { name: /^Reemplazar/ }));
+    await userEvent.click(within(fila).getByRole('button', { name: 'Reemplazar por este' }));
     expect(screen.getByRole('checkbox', { name: 'Cargar a1.pdf' })).toBeChecked();
-    expect(within(fila).getByText(/Se reemplazará viejo-a1\.pdf al cargar/)).toBeInTheDocument();
+    expect(within(fila).getByText('Se reemplazará “viejo-a1.pdf” por este archivo.')).toBeInTheDocument();
     expect(within(fila).getByRole('button', { name: /^Conservar el actual/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Cargar 2 documentos \(1 reemplazo\)/ })).toBeInTheDocument();
     await waitFor(() => expect(eco).toHaveBeenCalled());
@@ -110,7 +113,7 @@ describe('RevisionCargaModal · conflictos y prenda (HU 5.6)', () => {
     render(<RevisionCargaModal {...props()} />);
     await screen.findByRole('checkbox', { name: 'Cargar a4.pdf' });
     const fila = screen.getAllByTestId('fila-archivo-revision').find((f) => f.dataset.archivo === 'a4')!;
-    expect(within(fila).getByText('Lo cargó FLITO y no se reemplaza.')).toBeInTheDocument();
+    expect(within(fila).getByText(/Lo cargó FLITO y no se reemplaza\./)).toBeInTheDocument();
     expect(within(fila).queryByRole('button')).toBeNull();
     expect(within(fila).getByRole('checkbox')).toBeDisabled();
   });

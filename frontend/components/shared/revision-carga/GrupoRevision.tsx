@@ -5,11 +5,14 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Icono } from '@flit/ui/Icono';
 import { TABLA_HEADER_BG, TABLA_HEADER_FG } from '@flit/ui/table-styles';
 import {
+  esMarcableEnBloque,
+  estadoCompletoTramite,
   etiquetaTramite,
   nombreTipoTramite,
   obligatoriosQueQuedan,
   TEXTO_CARPETA_SIN_TRAMITE,
   TEXTO_CARPETA_SIN_TRAMITE_AYUDA,
+  TEXTO_YA_COMPLETO,
   type ItemRevision,
   type TramiteRevision,
 } from '@/lib/tramites/carga-documentos/revision';
@@ -48,14 +51,19 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
       ? 'Sin documentos en esta carga'
       : `${marcados} de ${archivos.length} ${archivos.length === 1 ? 'marcado' : 'marcados'}`
     : `${archivos.length} ${archivos.length === 1 ? 'archivo' : 'archivos'} sin asignar`;
-  const completo = !!tramite && quedan.length === 0;
+  const estadoCompleto = tramite ? estadoCompletoTramite(tramite, archivos) : null;
+  const yaCompleto = estadoCompleto === 'ya_completo';
+  const completo = estadoCompleto === 'completo';
   const faltan =
-    !tramite || completo
+    !tramite || estadoCompleto !== 'faltan'
       ? ''
       : `Falta: ${quedan
           .slice(0, 3)
           .map((f) => f.label)
           .join(', ')}${quedan.length > 3 ? ` y ${quedan.length - 3} más` : ''}`;
+  const marcables = archivos.filter(esMarcableEnBloque);
+  const todosMarcados = marcables.length > 0 && marcables.every((a) => a.marcado);
+  const marcarTodos = () => marcables.filter((a) => a.marcado === todosMarcados).forEach((a) => onMarcar(a.archivoId, !todosMarcados));
   const Chevron = abierto ? ChevronDown : ChevronRight;
 
   const cabecera = (
@@ -69,6 +77,7 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
         <span className="block text-xs opacity-90">
           {meta}
           {faltan ? ` · ${faltan}` : ''}
+          {yaCompleto ? ` · ${TEXTO_YA_COMPLETO}` : null}
           {completo ? (
             <>
               {' · '}
@@ -90,21 +99,35 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
       data-grupo={clave}
       className="overflow-clip rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)]"
     >
-      <h3 id={tituloId} className="m-0" style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}>
-        {vacio ? (
-          <div className="flex min-h-11 items-center gap-2 px-3 py-2">{cabecera}</div>
-        ) : (
+      <div className="flex items-center" style={{ background: TABLA_HEADER_BG, color: TABLA_HEADER_FG }}>
+        <h3 id={tituloId} className="m-0 min-w-0 flex-1">
+          {vacio ? (
+            <div className="flex min-h-11 items-center gap-2 px-3 py-2">{cabecera}</div>
+          ) : (
+            <button
+              type="button"
+              aria-expanded={abierto}
+              aria-controls={panelId}
+              onClick={() => onAlternar(clave)}
+              className="flex min-h-11! w-full items-center gap-2 px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flit-brand"
+            >
+              {cabecera}
+            </button>
+          )}
+        </h3>
+        {tramite && marcables.length > 0 ? (
           <button
             type="button"
-            aria-expanded={abierto}
-            aria-controls={panelId}
-            onClick={() => onAlternar(clave)}
-            className="flex min-h-11! w-full items-center gap-2 px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flit-brand"
+            disabled={deshabilitado}
+            onClick={marcarTodos}
+            data-testid="marcar-todos-grupo"
+            aria-label={`${todosMarcados ? 'Desmarcar todos' : 'Marcar todos'} los documentos de ${titulo}`}
+            className="mr-2 shrink-0 rounded-lg border border-current px-3 py-1 text-xs font-semibold transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!"
           >
-            {cabecera}
+            {todosMarcados ? 'Desmarcar todos' : 'Marcar todos'}
           </button>
-        )}
-      </h3>
+        ) : null}
+      </div>
       {abierto && !vacio ? (
         <div id={panelId}>
           {!tramite ? (
