@@ -19,6 +19,8 @@ import {
   type RevisionLote,
 } from '@/lib/tramites/carga-documentos/revision';
 import { ErrorCargaDocumentos } from '@/lib/tramites/carga-documentos/zip';
+import { TIPO_LOTE_LICENCIAS, type TipoLote } from '@/lib/tramites/carga-documentos/lote';
+import { archivosADesmarcar, textoSeDesmarco } from '@/lib/tramites/carga-documentos/licencias';
 
 /**
  * Épica #14676 · HU 5.5 — estado de la ventana «Revisa antes de cargar».
@@ -45,6 +47,8 @@ export interface UseRevisionLote {
   errorGuardado: string | null;
   confirmando: boolean;
   errorConfirmar: string | null;
+  /** Licencias: lo que se anuncia al lector de pantalla cuando marcar una licencia desmarca otra del mismo trámite. */
+  anuncio: string;
   recargar: () => void;
   marcar: (archivoId: string, incluir: boolean) => void;
   elegirTipo: (archivoId: string, docTipo: string) => void;
@@ -61,10 +65,14 @@ export function useRevisionLote({
   loteId,
   tenantId,
   habilitado = true,
+  tipo,
 }: {
   loteId: string;
+  /** Compañía de la carga (Super Admin); en licencias, el organismo de tránsito. */
   tenantId?: string;
   habilitado?: boolean;
+  /** `licencias_ot`: revisión de licencias del OT (otra fuente y «una licencia por trámite»). */
+  tipo?: TipoLote;
 }): UseRevisionLote {
   const [estado, setEstado] = useState<UseRevisionLote['estado']>('cargando');
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
@@ -75,6 +83,7 @@ export function useRevisionLote({
   const [confirmando, setConfirmando] = useState(false);
   const [errorConfirmar, setErrorConfirmar] = useState<string | null>(null);
   const [intento, setIntento] = useState(0);
+  const [anuncio, setAnuncio] = useState('');
 
   // Última versión confirmada por el servidor de cada archivo (a lo que se vuelve si un PATCH falla).
   const confirmado = useRef<Record<string, ItemRevision>>({});
@@ -102,7 +111,7 @@ export function useRevisionLote({
   useEffect(() => {
     if (!habilitado) return;
     const ctl = new AbortController();
-    obtenerFuenteCargaDocumentos()
+    obtenerFuenteCargaDocumentos(tipo)
       .obtenerRevision(loteId, ctl.signal, tenantId)
       .then((rev) => {
         if (ctl.signal.aborted) return;
@@ -120,7 +129,7 @@ export function useRevisionLote({
         setEstado('error');
       });
     return () => ctl.abort();
-  }, [loteId, tenantId, habilitado, intento]);
+  }, [loteId, tenantId, habilitado, intento, tipo]);
 
   const enviarLote = useCallback(
     async (lote: Map<string, CambioRevision>): Promise<boolean> => {
@@ -131,7 +140,7 @@ export function useRevisionLote({
         for (let i = 0; i < ids.length; i += MAX_DECISIONES_PATCH) {
           const trozo = ids.slice(i, i + MAX_DECISIONES_PATCH);
           const decisiones = trozo.map((archivoId) => ({ archivoId, ...lote.get(archivoId)! }));
-          const nuevos = await obtenerFuenteCargaDocumentos().guardarDecisiones(loteId, decisiones, tenantId);
+          const nuevos = await obtenerFuenteCargaDocumentos(tipo).guardarDecisiones(loteId, decisiones, tenantId);
           if (!vivo.current) continue;
           for (const it of nuevos) confirmado.current[it.archivoId] = it;
           setItems((prev) => {
@@ -166,7 +175,7 @@ export function useRevisionLote({
         enVuelo.current -= 1;
       }
     },
-    [loteId, tenantId],
+    [loteId, tenantId, tipo],
   );
 
   const vaciar = useCallback(async (): Promise<boolean> => {
@@ -225,9 +234,16 @@ export function useRevisionLote({
   const marcar = useCallback(
     (archivoId: string, incluir: boolean) => {
       const it = itemsRef.current[archivoId];
-      if (it) decidir(archivoId, cambioDeMarcado(it, incluir));
+      if (!it) return;
+      if (tipo === TIPO_LOTE_LICENCIAS) {
+        // Una licencia por trámite: marcar una desmarca la otra en el mismo PATCH (el servidor rechaza dos marcadas).
+        const otros = archivosADesmarcar(itemsRef.current, archivoId, incluir);
+        otros.forEach((o) => decidir(o.archivoId, { incluir: false }));
+        setAnuncio(otros.map((o) => textoSeDesmarco(o.nombre)).join(' '));
+      }
+      decidir(archivoId, cambioDeMarcado(it, incluir));
     },
-    [decidir],
+    [decidir, tipo],
   );
   const elegirTipo = useCallback(
     (archivoId: string, docTipo: string) => decidir(archivoId, { docTipo, incluir: true }),
@@ -243,7 +259,7 @@ export function useRevisionLote({
     setErrorConfirmar(null);
     try {
       if (!(await vaciar())) return false;
-      await obtenerFuenteCargaDocumentos().confirmarLote(loteId, tenantId);
+      await obtenerFuenteCargaDocumentos(tipo).confirmarLote(loteId, tenantId);
       return true;
     } catch (e) {
       const err = e instanceof ErrorCargaDocumentos ? e : null;
@@ -256,7 +272,7 @@ export function useRevisionLote({
     } finally {
       if (vivo.current) setConfirmando(false);
     }
-  }, [vaciar, loteId, tenantId]);
+  }, [vaciar, loteId, tenantId, tipo]);
 
   const resumen = useMemo(() => resumir(items), [items]);
   const recargar = useCallback(() => {
@@ -275,6 +291,7 @@ export function useRevisionLote({
     errorGuardado,
     confirmando,
     errorConfirmar,
+    anuncio,
     recargar,
     marcar,
     elegirTipo,

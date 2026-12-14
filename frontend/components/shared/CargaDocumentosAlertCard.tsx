@@ -26,7 +26,7 @@ import {
   TEXTO_TERMINADA,
   TEXTO_TERMINADA_PARCIAL,
   textoAvance,
-  TITULO_TARJETA_CARGA,
+  tituloBaseTarjeta,
   tituloTarjeta,
   type LoteCarga,
 } from '@/lib/tramites/carga-documentos/lote';
@@ -159,13 +159,13 @@ export function CargaDocumentosAlertCard({
   const { archivosProcesados: hechos, archivosTotal: total } = lote.avance;
   const oculto = minimizado ? { inert: true, 'aria-hidden': true as const } : {};
   const puedeDescartar = lote.estado !== 'confirmando';
-  const titulo = tituloTarjeta(lote.totalTramites);
+  const titulo = tituloTarjeta(lote.totalTramites, lote.tipo);
 
   return (
     <section
       id={cardId}
-      aria-label={TITULO_TARJETA_CARGA}
-      title={TITULO_TARJETA_CARGA}
+      aria-label={tituloBaseTarjeta(lote.tipo)}
+      title={tituloBaseTarjeta(lote.tipo)}
       data-testid="carga-docs-card"
       data-tone={tone}
       data-minimizado={minimizado ? 'true' : 'false'}

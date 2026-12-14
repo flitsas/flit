@@ -10,6 +10,7 @@ import { useRevisionLote } from '@/hooks/useRevisionLote';
 import {
   AYUDA_REVISION,
   estaSinAsignar,
+  etiquetaTramite,
   TEXTO_ABRIENDO,
   TEXTO_CANCELAR_CUERPO,
   TEXTO_CANCELAR_TITULO,
@@ -23,8 +24,20 @@ import {
   TITULO_REVISION,
   type ItemRevision,
   type RevisionLote,
+  type TramiteRevision,
 } from '@/lib/tramites/carga-documentos/revision';
 import { liberarUrlsVer } from '@/lib/tramites/carga-documentos/urls-ver';
+import { TIPO_LOTE_LICENCIAS, type TipoLote } from '@/lib/tramites/carga-documentos/lote';
+import {
+  AYUDA_REVISION_LICENCIAS,
+  TEXTO_CARGANDO_LICENCIAS,
+  TEXTO_OCR_APAGADO_REVISION,
+  textoBotonCargarLicencias,
+  textoEsperanTramite,
+  textoMarcadasLicencias,
+  textoReemplazosLicencias,
+  textoSinLicenciaEnCarga,
+} from '@/lib/tramites/carga-documentos/licencias';
 import { CLAVE_SIN_TRAMITE, GrupoRevision } from './revision-carga/GrupoRevision';
 import { AvisoReemplazoMasivo } from './revision-carga/ConflictosCarga';
 
@@ -54,10 +67,14 @@ export interface RevisionCargaModalProps {
   onCancelar: () => Promise<boolean>;
   cancelando: boolean;
   errorCancelar: string | null;
+  /** `licencias_ot`: la revisión de licencias del OT (HU #15067): sin tipos, con cotejo y «una licencia por trámite». */
+  tipo?: TipoLote;
 }
 
-export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, onCancelar, cancelando, errorCancelar }: RevisionCargaModalProps) {
-  const r = useRevisionLote({ loteId, tenantId });
+export function RevisionCargaModal({ loteId, tenantId, tipo, onVolver, onConfirmado, onCancelar, cancelando, errorCancelar }: RevisionCargaModalProps) {
+  const lic = tipo === TIPO_LOTE_LICENCIAS;
+  const variante = lic ? 'licencias' : undefined;
+  const r = useRevisionLote({ loteId, tenantId, tipo });
   const { estado, datos, items, resumen, marcar, elegirTipo, elegirTramite, decidir } = r;
   const [confirmandoCancelar, setConfirmandoCancelar] = useState(false);
   const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(new Set());
@@ -121,6 +138,25 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
     if (await onCancelar()) setConfirmandoCancelar(false);
   };
 
+  const grupoSinAsignar =
+    sinAsignar.length > 0 && datos ? (
+      <GrupoRevision
+        loteId={loteId}
+        tenantId={tenantId}
+        tramite={null}
+        archivos={sinAsignar}
+        tramites={hayTramitesParaAsignar ? datos.tramites : []}
+        ocrHabilitado={datos.ocrHabilitado}
+        abierto={abiertos.has(CLAVE_SIN_TRAMITE)}
+        deshabilitado={ocupado}
+        onAlternar={alternar}
+        onMarcar={marcar}
+        onTipo={elegirTipo}
+        onTramite={elegirTramite}
+        variante={variante}
+      />
+    ) : null;
+
   const estadoGuardado =
     r.guardado === 'guardando' ? TEXTO_GUARDANDO : r.guardado === 'guardado' ? TEXTO_GUARDADO : '';
 
@@ -131,7 +167,7 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
         size="xl"
         icono="archivo"
         title={TITULO_REVISION}
-        description={AYUDA_REVISION}
+        description={lic ? AYUDA_REVISION_LICENCIAS : AYUDA_REVISION}
         busy={ocupado}
         closeOnBackdrop={false}
         onClose={onVolver}
@@ -141,13 +177,15 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
             <div className="space-y-2">
               {resumen.reemplazos > 0 ? (
                 <InlineAlert tone="warning" compact vivo={false}>
-                  {textoReemplazos(resumen.reemplazos)}
+                  {lic ? textoReemplazosLicencias(resumen.reemplazos) : textoReemplazos(resumen.reemplazos)}
                 </InlineAlert>
               ) : null}
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <div className="min-w-0 text-sm text-[color:var(--di-text-primary)]">
                   <p className="m-0 font-semibold" data-testid="revision-contador">
-                    {textoMarcados(resumen.marcados, resumen.archivosTotal, resumen.tramitesConMarcados)}
+                    {lic
+                      ? textoMarcadasLicencias(resumen.marcados, resumen.archivosTotal, resumen.tramitesConMarcados)
+                      : textoMarcados(resumen.marcados, resumen.archivosTotal, resumen.tramitesConMarcados)}
                   </p>
                   <p
                     role="status"
@@ -167,7 +205,13 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
                     disabled={sinMarcar || ocupado}
                     onClick={() => void confirmar()}
                   >
-                    {r.confirmando ? 'Cargando…' : textoBotonCargar(resumen.marcados, resumen.reemplazos)}
+                    {r.confirmando
+                      ? lic
+                        ? TEXTO_CARGANDO_LICENCIAS
+                        : 'Cargando…'
+                      : lic
+                        ? textoBotonCargarLicencias(resumen.marcados, resumen.reemplazos)
+                        : textoBotonCargar(resumen.marcados, resumen.reemplazos)}
                   </Button>
                 </div>
               </div>
@@ -194,7 +238,7 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
           <>
             {!datos.ocrHabilitado ? (
               <InlineAlert tone="info" vivo={false}>
-                {TEXTO_OCR_APAGADO}
+                {lic ? TEXTO_OCR_APAGADO_REVISION : TEXTO_OCR_APAGADO}
               </InlineAlert>
             ) : null}
             {r.errorGuardado ? <InlineAlert tone="error">{r.errorGuardado}</InlineAlert> : null}
@@ -202,14 +246,21 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
             {errorCancelar ? <InlineAlert tone="error">{errorCancelar}</InlineAlert> : null}
             {nSinAsignar > 0 ? (
               <InlineAlert tone="info" vivo={false}>
-                {nSinAsignar === 1
-                  ? '1 documento espera que elijas su tipo o su trámite.'
-                  : `${nSinAsignar} documentos esperan que elijas su tipo o su trámite.`}
+                {lic
+                  ? textoEsperanTramite(nSinAsignar)
+                  : nSinAsignar === 1
+                    ? '1 documento espera que elijas su tipo o su trámite.'
+                    : `${nSinAsignar} documentos esperan que elijas su tipo o su trámite.`}
               </InlineAlert>
             ) : null}
-            <AvisoReemplazoMasivo items={items} deshabilitado={ocupado} decidirVarios={decidirVarios} />
+            {lic ? null : <AvisoReemplazoMasivo items={items} deshabilitado={ocupado} decidirVarios={decidirVarios} />}
 
-            <Resumen resumen={resumen} />
+            <Resumen resumen={resumen} licencias={lic} />
+            {lic ? (
+              <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" data-testid="revision-anuncio">
+                {r.anuncio}
+              </p>
+            ) : null}
 
             {!hayArchivos ? (
               <p className="py-6 text-center text-sm text-[color:var(--di-text-tertiary)]">{TEXTO_SIN_ARCHIVOS}</p>
@@ -226,23 +277,8 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
                   </div>
                 ) : null}
                 <div className="space-y-3">
-                  {sinAsignar.length > 0 ? (
-                    <GrupoRevision
-                      loteId={loteId}
-                      tenantId={tenantId}
-                      tramite={null}
-                      archivos={sinAsignar}
-                      tramites={hayTramitesParaAsignar ? datos.tramites : []}
-                      ocrHabilitado={datos.ocrHabilitado}
-                      abierto={abiertos.has(CLAVE_SIN_TRAMITE)}
-                      deshabilitado={ocupado}
-                      onAlternar={alternar}
-                      onMarcar={marcar}
-                      onTipo={elegirTipo}
-                      onTramite={elegirTramite}
-                    />
-                  ) : null}
-                  {grupos.map((g) => (
+                  {sinAsignar.length > 0 && !lic ? grupoSinAsignar : null}
+                  {(lic ? grupos.filter((g) => g.archivos.length > 0) : grupos).map((g) => (
                     <GrupoRevision
                       key={g.tramite.instanceId}
                       loteId={loteId}
@@ -257,8 +293,11 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
                       onMarcar={marcar}
                       onTipo={elegirTipo}
                       onTramite={elegirTramite}
+                      variante={variante}
                     />
                   ))}
+                  {sinAsignar.length > 0 && lic ? grupoSinAsignar : null}
+                  {lic ? <SinLicenciaEnCarga tramites={grupos.filter((g) => g.archivos.length === 0).map((g) => g.tramite)} /> : null}
                 </div>
               </>
             )}
@@ -293,12 +332,31 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
   );
 }
 
-function Resumen({ resumen }: { resumen: ReturnType<typeof useRevisionLote>['resumen'] }) {
+/** Licencias: los trámites de la carga a los que ningún archivo llegó. Solo informa (ID · placa), sin acciones. */
+function SinLicenciaEnCarga({ tramites }: { tramites: readonly TramiteRevision[] }) {
+  if (tramites.length === 0) return null;
+  return (
+    <details data-testid="sin-licencia-en-carga" className="rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)]">
+      <summary className="flex min-h-11 cursor-pointer items-center px-3 py-2 text-sm font-semibold text-[color:var(--di-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand">
+        {textoSinLicenciaEnCarga(tramites.length)}
+      </summary>
+      <ul className="m-0 list-none border-t border-[color:var(--di-border)] p-0">
+        {tramites.map((t) => (
+          <li key={t.instanceId} className="px-3 py-2 text-sm text-[color:var(--di-text-secondary,var(--di-text-primary))]">
+            {etiquetaTramite(t)}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function Resumen({ resumen, licencias = false }: { resumen: ReturnType<typeof useRevisionLote>['resumen']; licencias?: boolean }) {
   const celdas: [string, number, boolean, boolean][] = [
     ['Archivos', resumen.archivosTotal, true, false],
     ['Para cargar', resumen.marcados, true, false],
     ['Por revisar', resumen.desmarcados, true, false],
-    ['Ya cargados', resumen.yaCargados, resumen.yaCargados > 0, false],
+    [licencias ? 'Ya tienen una' : 'Ya cargados', resumen.yaCargados, resumen.yaCargados > 0, false],
     ['Sin asignar', resumen.sinAsignar, resumen.sinAsignar > 0, true],
     ['Con error', resumen.conError, resumen.conError > 0, true],
     ['Reemplazos', resumen.reemplazos, resumen.reemplazos > 0, true],

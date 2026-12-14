@@ -7,6 +7,12 @@
 import { PROCEDURE_TYPES } from '@/lib/constants/procedure-types';
 import { documentLabel, TIPOS_CATALOGO_DOCUMENTOS } from '@/lib/tramites/document-labels';
 import { separarObligatorios } from './resultado';
+import {
+  chipLicencia,
+  textoMotivoLicencia,
+  type DatosLicenciaItem,
+  type LicenciaVigenteTramite,
+} from './licencias-fila';
 
 export type OrigenTipo = 'nombre' | 'ocr' | 'manual' | 'ninguno';
 export type OcrStatus = 'verified' | 'rejected' | 'skipped';
@@ -60,6 +66,8 @@ export interface ItemRevision {
   ocrReason: string | null;
   puedeElegirTipo: boolean;
   puedeElegirTramite: boolean;
+  /** Solo en la revisión de LICENCIAS DE TRÁNSITO del OT (HU #15067): asignación, cotejo y origen de la vigente. */
+  licencia?: DatosLicenciaItem;
 }
 
 export interface TramiteRevision {
@@ -74,6 +82,8 @@ export interface TramiteRevision {
   avisos: AvisoTramite[];
   /** Ids de archivo del grupo, en el orden en que llegaron. */
   archivoIds: string[];
+  /** Solo en licencias del OT: la licencia que el trámite ya tiene (la que se reemplazaría). */
+  licenciaVigente?: LicenciaVigenteTramite | null;
 }
 
 export interface ResumenRevision {
@@ -352,6 +362,7 @@ const SIN_LECTURA_FALLO = new Set(['error', 'fallido', 'failed', 'no_disponible'
 
 /** Estado del archivo en una palabra. Siempre trae texto: el color nunca es lo único que lo dice. */
 export function chipDe(i: ItemRevision, ocrHabilitado: boolean, opciones?: readonly OpcionTipo[], faltantes?: readonly FaltanteRevision[]): ChipRevision {
+  if (i.licencia) return chipLicencia(i, ocrHabilitado);
   switch (i.motivoCodigo) {
     case 'archivo_corrupto':
     case 'archivo_no_encontrado':
@@ -414,6 +425,7 @@ export function esMensajeOcrTrivial(m: string | null | undefined): boolean {
  * el chip «OCR válido» no se escribe nada (el chip ya lo dice). Los demás textos por defecto se conservan.
  */
 export function textoMotivo(i: ItemRevision, chip: ChipRevision): string {
+  if (i.licencia) return textoMotivoLicencia(i, chip);
   // «Ya cargado»: lo dice el bloque de conflicto de la fila (una sola vez); aquí no se repite.
   if (i.conflicto && (i.motivoCodigo === 'ya_cargado' || i.motivoCodigo === 'ya_cargado_flito')) return '';
   const dudoso = i.ocr?.ok === false || chip.tone === 'warning' || chip.tone === 'danger';

@@ -1,4 +1,6 @@
 import { fuenteHttpCargaDocumentos } from './fuente-http';
+import { fuenteHttpLicenciasOt, type FuenteLicenciasOt } from './fuente-licencias';
+import { TIPO_LOTE_LICENCIAS, type TipoLote } from './lote';
 import type { LoteCreado, ResultadoSubidaZip } from './zip';
 import type { LoteCarga } from './lote';
 import type { ResultadoLote } from './resultado';
@@ -166,12 +168,28 @@ export const fuenteSimulada: FuenteCargaDocumentos = {
 
 /** Fuente vigente de la ventana: la HTTP real (HU 5.2). La simulada queda solo para pruebas. */
 let fuenteVigente: FuenteCargaDocumentos = fuenteHttpCargaDocumentos;
+/** Fuente del lote de licencias del OT (HU #15067). */
+let fuenteLicencias: FuenteLicenciasOt = fuenteHttpLicenciasOt;
 
-export function obtenerFuenteCargaDocumentos(): FuenteCargaDocumentos {
-  return fuenteVigente;
+/**
+ * La fuente que corresponde al lote: sin tipo (o `documentos`) la de la compañía; `licencias_ot` la del OT. Con ella van la
+ * revisión, el resultado y el seguimiento: cada tipo de lote tiene sus propias rutas y el servidor niega el cruce (404).
+ */
+export function obtenerFuenteCargaDocumentos(tipo?: TipoLote | null): FuenteCargaDocumentos {
+  return tipo === TIPO_LOTE_LICENCIAS ? fuenteLicencias : fuenteVigente;
+}
+
+/** La fuente de licencias con sus métodos propios (crear lote y subir archivo sueltos). */
+export function obtenerFuenteLicenciasOt(): FuenteLicenciasOt {
+  return fuenteLicencias;
 }
 
 /** Solo para pruebas y para el cableado futuro: reemplaza la fuente vigente. */
 export function usarFuenteCargaDocumentos(f: FuenteCargaDocumentos): void {
   fuenteVigente = f;
+}
+
+/** Solo para pruebas: reemplaza la fuente de licencias del OT. */
+export function usarFuenteLicenciasOt(f: FuenteLicenciasOt): void {
+  fuenteLicencias = f;
 }

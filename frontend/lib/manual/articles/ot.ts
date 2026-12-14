@@ -127,6 +127,9 @@ export const OT_ARTICLES: ManualArticle[] = [
       "liberar placa",
       "corregir placa",
       "licencia de transito",
+      "cargar licencias",
+      "licencias en bloque",
+      "adjuntar licencias",
       "motivo del rechazo",
       "pdf licencia",
       "arrastrar pdf",
@@ -142,7 +145,7 @@ export const OT_ARTICLES: ManualArticle[] = [
       "modificaciones",
       "borrador",
     ],
-    summary: "Revisar, filtrar y decidir trámites radicados por compañías cliente; asignar, corregir y liberar placas.",
+    summary: "Revisar, filtrar y decidir trámites radicados por compañías cliente; asignar, corregir y liberar placas; cargar licencias de tránsito en bloque.",
     blocks: [
       {
         id: "acceso",
@@ -201,6 +204,27 @@ export const OT_ARTICLES: ManualArticle[] = [
             id: "flujo-decision-ot",
             alt: "Diagrama del flujo de decisión del organismo: revisar el expediente, asignar placa si aplica, y aprobar o rechazar con causal, con retorno a subsanación si se rechaza",
             caption: "La decisión de punta a punta: revisar, placa si aplica, aprobar o rechazar con causal.",
+          },
+        ],
+      },
+      {
+        id: "cargar-licencias",
+        title: "4. Cargar licencias de tránsito en bloque",
+        paragraphs: [
+          "Para adjuntar la Licencia de Tránsito (LT) a muchos trámites ya Entregados o Aprobados sin abrirlos uno por uno. Solo adjunta: el trámite sigue en su estado y no se aprueba ni se cambia nada.",
+        ],
+        bullets: [
+          "1. Marca los trámites con las casillas (o «Seleccionar todos (del filtro)»). Junto a «Descargar ZIP» aparece «Cargar licencias». Si ninguno marcado está Entregado o Aprobado, el botón queda apagado y dice «Solo se cargan licencias en trámites Entregados o Aprobados.»; si tu organismo radica con Quipux, dice «Tu organismo radica con Quipux: aquí no se cargan licencias.». Entran hasta 100 trámites por carga.",
+          "2. En «Cargar licencias · N trámites» suelta los PDF (máx. 20 MB cada uno) en la zona general o pulsa «elige archivos». No hay que decir a qué trámite va cada uno: se asigna por el ID, la placa o el VIN del nombre del archivo, o por lo que se lee en el documento. Pulsa «Analizar licencias».",
+          "3. Sigue trabajando: la tarjeta «Carga de licencias» dice «Analizando documentos…» y, al terminar, «Lista para revisar» con «Revisar» y «Descartar». Solo puedes tener una carga en curso a la vez; si intentas otra, «Retomar» abre la que ya existe.",
+          "4. En «Revisa antes de cargar» cada licencia muestra su trámite, cómo se asignó («Por el ID en el nombre», «Por la placa leída en el documento»…) y el cotejo de placa y VIN: si no coinciden, lo ves en rojo con lo que dice el trámite y lo que dice la licencia. Lo dudoso llega desmarcado con su razón: «Sin asignar» (elige el trámite en «Asignar a trámite…» y márcala), «Otro vehículo», «No parece licencia», «Revisar» (placa o VIN con un carácter distinto) o «Repetida» (dos archivos para el mismo trámite: marca el que sirve y el otro se desmarca solo). Si el trámite ya tiene una licencia aparece «Ya tiene una» y «Reemplazar por este». Abre cualquier archivo con «Ver». Si el OCR no responde, la licencia se carga sin validar y no se bloquea nada.",
+          "5. Pulsa «Cargar N licencias». El resultado dice «N licencias adjuntadas. Los trámites siguen en su estado.» y lista cada trámite como Adjuntada, Reemplazada o «No se cargó» con el motivo. «Cerrar» recarga la bandeja; «Nueva carga» vuelve a abrir la ventana con los mismos trámites.",
+        ],
+        callouts: [
+          {
+            variant: "warning",
+            title: "Antes de confirmar",
+            text: "Nada se adjunta hasta que pulses «Cargar N licencias». Lo desmarcado no se carga, y reemplazar una licencia que el trámite ya tiene solo ocurre si tú lo decides en esa fila.",
           },
         ],
       },

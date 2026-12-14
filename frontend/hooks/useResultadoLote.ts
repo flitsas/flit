@@ -11,7 +11,7 @@ import {
   TEXTO_RESULTADO_NO_DISPONIBLE,
   type ResultadoLote,
 } from '@/lib/tramites/carga-documentos/resultado';
-import type { EstadoLoteCarga } from '@/lib/tramites/carga-documentos/lote';
+import type { EstadoLoteCarga, TipoLote } from '@/lib/tramites/carga-documentos/lote';
 import { ErrorCargaDocumentos } from '@/lib/tramites/carga-documentos/zip';
 
 /**
@@ -42,10 +42,13 @@ export function useResultadoLote({
   loteId,
   tenantId,
   estadoLote,
+  tipo,
 }: {
   loteId: string;
   tenantId?: string;
   estadoLote: EstadoLoteCarga;
+  /** `licencias_ot`: el resultado y el reintento van por las rutas del lote de licencias del OT. */
+  tipo?: TipoLote;
 }): UseResultadoLote {
   const terminado = TERMINADO.has(estadoLote);
   const [intento, setIntento] = useState(0);
@@ -71,7 +74,7 @@ export function useResultadoLote({
   useEffect(() => {
     if (!terminado) return;
     const ctl = new AbortController();
-    obtenerFuenteCargaDocumentos()
+    obtenerFuenteCargaDocumentos(tipo)
       .obtenerResultado(loteId, ctl.signal, tenantId)
       .then((r) => {
         if (!ctl.signal.aborted) setRespuesta({ clave, estado: 'listo', datos: r, error: null });
@@ -88,7 +91,7 @@ export function useResultadoLote({
         }
       });
     return () => ctl.abort();
-  }, [loteId, tenantId, terminado, clave]);
+  }, [loteId, tenantId, terminado, clave, tipo]);
 
   const vigente = terminado && respuesta?.clave === clave ? respuesta : null;
   const estado: EstadoResultado = !terminado ? 'esperando' : (vigente?.estado ?? 'cargando');
@@ -101,7 +104,7 @@ export function useResultadoLote({
     setReintentando(true);
     setErrorReintento(null);
     try {
-      await obtenerFuenteCargaDocumentos().reintentarLote(loteId, tenantId);
+      await obtenerFuenteCargaDocumentos(tipo).reintentarLote(loteId, tenantId);
       setIntento((n) => n + 1); // el resultado anterior ya no vale: al terminar de nuevo se vuelve a pedir
       return true;
     } catch (e) {
@@ -119,7 +122,7 @@ export function useResultadoLote({
     } finally {
       if (vivo.current) setReintentando(false);
     }
-  }, [loteId, tenantId]);
+  }, [loteId, tenantId, tipo]);
 
   return { estado, datos, error, recargar, reintentando, errorReintento, reintentarPendientes };
 }

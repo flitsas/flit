@@ -13,7 +13,8 @@ import {
   porcentajeAvance,
   TEXTO_CONFIRMAR_CUERPO,
   TEXTO_CONFIRMAR_TITULO,
-  TITULO_TARJETA_CARGA,
+  tituloBaseTarjeta,
+  type TipoLote,
 } from '@/lib/tramites/carga-documentos/lote';
 
 /**
@@ -34,7 +35,7 @@ import {
  */
 
 export interface AccionesCargaDocumentos {
-  mostrarLote: (loteId: string, tenantId?: string) => void;
+  mostrarLote: (loteId: string, tenantId?: string, tipo?: TipoLote) => void;
 }
 
 export interface RevisionCargaDocumentos {
@@ -80,8 +81,17 @@ export function useRevisionCarga(): RevisionCargaDocumentos {
   return useContext(RevisionCtx);
 }
 
-export function CargaDocumentosTrackerProvider({ habilitado, children }: { habilitado: boolean; children: ReactNode }) {
-  const seguimiento = useCargaDocumentosLoteActual({ habilitado });
+export function CargaDocumentosTrackerProvider({
+  habilitado,
+  recuperarLicencias = false,
+  children,
+}: {
+  habilitado: boolean;
+  /** OT: al recargar recupera también el lote de licencias en curso. */
+  recuperarLicencias?: boolean;
+  children: ReactNode;
+}) {
+  const seguimiento = useCargaDocumentosLoteActual({ habilitado, recuperarLicencias });
   const { mostrarLote, loteEnRevision, cerrarRevision } = seguimiento;
   const acciones = useMemo<AccionesCargaDocumentos>(
     () => (habilitado ? { mostrarLote } : SIN_ACCIONES),
@@ -180,9 +190,9 @@ export function CargaDocumentosTracker() {
           data-testid="carga-docs-pestana"
           data-tone={tone}
           onClick={() => cambiar(false)}
-          aria-label={`Mostrar la carga de documentos — ${textoEstadoCarga(lote)}${pct !== null ? `, ${pct} %` : ''}`}
+          aria-label={`Mostrar la ${lote.tipo === 'licencias_ot' ? 'carga de licencias' : 'carga de documentos'} — ${textoEstadoCarga(lote)}${pct !== null ? `, ${pct} %` : ''}`}
           aria-expanded={false}
-          title={TITULO_TARJETA_CARGA}
+          title={tituloBaseTarjeta(lote.tipo)}
           className={`pointer-events-auto absolute right-0 flex h-14 w-10 flex-col items-center justify-center gap-0.5 rounded-l-xl border border-r-0 bg-card text-xs font-semibold tabular-nums shadow-[var(--shadow-card)] transition hover:brightness-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right motion-safe:duration-200 ${
             hayDescarga ? 'top-[9.5rem]' : 'top-4'
           }`}
@@ -201,11 +211,12 @@ export function CargaDocumentosTracker() {
           key={s.loteEnRevision}
           loteId={s.loteEnRevision}
           tenantId={s.tenantId}
+          tipo={lote.tipo}
           onVolver={s.cerrarRevision}
           onConfirmado={() => {
             // HU 5.7: la misma ventana pasa al avance y, al terminar, al resultado («Carga terminada»).
             s.cerrarRevision();
-            s.mostrarLote(lote.id, s.tenantId);
+            s.mostrarLote(lote.id, s.tenantId, lote.tipo);
             setVerResultadoDe(lote.id);
           }}
           onCancelar={async () => {
@@ -232,7 +243,7 @@ export function CargaDocumentosTracker() {
             void s.descartar();
             pedirVolverAlListado();
           }}
-          onReintentado={() => s.mostrarLote(lote.id, s.tenantId)}
+          onReintentado={() => s.mostrarLote(lote.id, s.tenantId, lote.tipo)}
         />
       ) : null}
       {confirmando ? (

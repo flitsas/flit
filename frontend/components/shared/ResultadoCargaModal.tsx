@@ -7,7 +7,9 @@ import { InlineAlert } from '@flit/ui/InlineAlert';
 import { Cargador, VehicleLoader } from '@flit/ui/Loader';
 import { BarraProgreso } from '@flit/ui/BarraProgreso';
 import { useResultadoLote } from '@/hooks/useResultadoLote';
-import type { LoteCarga } from '@/lib/tramites/carga-documentos/lote';
+import { TIPO_LOTE_LICENCIAS, type LoteCarga } from '@/lib/tramites/carga-documentos/lote';
+import { textoLicenciasAdjuntadas } from '@/lib/tramites/carga-documentos/licencias';
+import { ResultadoLicencias } from './resultado-carga/ResultadoLicencias';
 import {
   anuncioResultado,
   AYUDA_RESULTADO,
@@ -60,7 +62,8 @@ export interface ResultadoCargaModalProps {
 }
 
 export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, onVolverAlListado, onReintentado }: ResultadoCargaModalProps) {
-  const r = useResultadoLote({ loteId: lote.id, tenantId, estadoLote: lote.estado });
+  const lic = lote.tipo === TIPO_LOTE_LICENCIAS;
+  const r = useResultadoLote({ loteId: lote.id, tenantId, estadoLote: lote.estado, tipo: lote.tipo });
   // El OT no tiene acceso a `/tramites/{id}` (lo redirige a su bandeja): no se le ofrecen enlaces allí.
   const { isOtAdmin: sinEnlaces } = usePermissions();
   const cuerpoRef = useRef<HTMLDivElement>(null);
@@ -103,7 +106,7 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
       size="xl"
       icono="archivo"
       title={titulo}
-      description={conResultado ? AYUDA_RESULTADO : undefined}
+      description={conResultado && !lic ? AYUDA_RESULTADO : undefined}
       busy={r.reintentando}
       closeOnBackdrop={false}
       onClose={onCerrar}
@@ -121,7 +124,7 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
               Nueva carga
             </button>
             <Button className="min-h-11!" disabled={r.reintentando} onClick={() => onVolverAlListado(datos)}>
-              Volver al listado
+              {lic ? 'Cerrar' : 'Volver al listado'}
             </Button>
           </div>
         ) : (
@@ -142,7 +145,7 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
       <div ref={cuerpoRef} className="flex flex-col gap-3" data-testid="resultado-carga">
         {/* Región viva siempre montada: avance cada 10 % y las cifras al terminar. */}
         <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" data-testid="resultado-anuncio">
-          {conResultado ? anuncioResultado(datos.resumen) : adjuntando ? anuncioAvance : ''}
+          {conResultado ? (lic ? textoLicenciasAdjuntadas(datos.resumen.cargados) : anuncioResultado(datos.resumen)) : adjuntando ? anuncioAvance : ''}
         </p>
 
         {adjuntando ? (
@@ -188,7 +191,21 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
           </InlineAlert>
         ) : null}
 
-        {conResultado ? (
+        {conResultado && lic ? (
+          <>
+            {noCargados.length > 0 && r.errorReintento ? <InlineAlert tone="error">{r.errorReintento}</InlineAlert> : null}
+            {reintentables > 0 ? (
+              <div className="flex justify-end">
+                <Button className="max-lg:min-h-11!" variant="secondary" size="sm" disabled={r.reintentando} onClick={() => void reintentar()}>
+                  {r.reintentando ? 'Reintentando…' : textoReintentar(reintentables)}
+                </Button>
+              </div>
+            ) : null}
+            <ResultadoLicencias datos={datos} />
+          </>
+        ) : null}
+
+        {conResultado && !lic ? (
           <>
             <Cifras resumen={datos.resumen} />
 

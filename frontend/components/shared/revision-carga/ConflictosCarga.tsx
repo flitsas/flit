@@ -23,6 +23,7 @@ import {
   type ItemRevision,
   type TramiteRevision,
 } from '@/lib/tramites/carga-documentos/revision';
+import { textoSeReemplazaraLicencia, TEXTO_YA_TIENE_UNA_LICENCIA } from '@/lib/tramites/carga-documentos/licencias';
 
 /**
  * Épica #14676 · HU 5.6 — conflictos «ya cargado» (opción C: sale desmarcado y el usuario decide) y avisos de prenda.
@@ -107,10 +108,12 @@ export interface AccionConflictoFilaProps {
   porDescarte?: boolean;
   /** Nombre legible del tipo asignado (para la pregunta de «por descarte»). */
   tipoLegible?: string | null;
+  /** Licencias del OT: el botón «Reemplazar por este» va discreto (enlace) y el texto habla de «licencia». */
+  discreto?: boolean;
 }
 
 /** Interacción propia de la fila con conflicto: qué hay cargado, qué pasará y la acción para decidir. */
-export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMarcar, porDescarte = false, tipoLegible = null }: AccionConflictoFilaProps) {
+export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMarcar, porDescarte = false, tipoLegible = null, discreto = false }: AccionConflictoFilaProps) {
   const uid = useId();
   const c = item.conflicto;
   if (!c) return null;
@@ -133,9 +136,13 @@ export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMa
   return (
     <div data-testid="conflicto-fila" className="mt-1.5 flex flex-col gap-1.5 text-xs text-[color:var(--di-text-secondary,var(--di-text-tertiary))] [overflow-wrap:anywhere]">
       <p id={consecuenciaId} role="status" aria-live="polite" aria-atomic="true" className="m-0 font-medium text-[color:var(--di-text-primary)]">
-        {porDescarte && !reemplazando && tipoLegible
-          ? textoConflictoPorDescarte(tipoLegible, actual)
-          : textoConsecuenciaConflicto(reemplazando, actual)}
+        {item.licencia
+          ? reemplazando
+            ? textoSeReemplazaraLicencia(actual)
+            : TEXTO_YA_TIENE_UNA_LICENCIA
+          : porDescarte && !reemplazando && tipoLegible
+            ? textoConflictoPorDescarte(tipoLegible, actual)
+            : textoConsecuenciaConflicto(reemplazando, actual)}
       </p>
       {onMarcar ? (
         <button
@@ -143,9 +150,9 @@ export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMa
           disabled={deshabilitado}
           aria-describedby={consecuenciaId}
           onClick={() => onMarcar(item.archivoId, !reemplazando)}
-          data-discreto={porDescarte ? 'true' : undefined}
+          data-discreto={porDescarte || discreto ? 'true' : undefined}
           className={
-            porDescarte
+            porDescarte || discreto
               ? 'w-fit rounded-[7px] px-1 py-1 text-xs font-semibold text-[color:var(--di-action)] underline underline-offset-2 outline-none transition hover:no-underline focus-visible:shadow-[var(--kit-sombra)] disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!'
               : 'w-fit rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!'
           }

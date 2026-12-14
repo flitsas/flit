@@ -67,7 +67,7 @@ const metodosFaltantes: Pick<FuenteCargaDocumentos, 'obtenerConfig' | 'obtenerFa
 };
 
 /** Convierte el ProblemDetails (`error` en la raíz) en el error tipado de la carga. */
-function aErrorCarga(status: number, cuerpo: string): ErrorCargaDocumentos {
+export function aErrorCarga(status: number, cuerpo: string): ErrorCargaDocumentos {
   let problem: Record<string, unknown> | null = null;
   try {
     const p = JSON.parse(cuerpo) as unknown;
@@ -107,7 +107,7 @@ const descargarPlantilla: FuenteCargaDocumentos['descargarPlantilla'] = async (i
 };
 
 /** Convierte lo que lance `request`/`fetch` en el error tipado de la carga (red caída = status 0). */
-function aErrorDeLlamada(e: unknown): unknown {
+export function aErrorDeLlamada(e: unknown): unknown {
   if (e instanceof TramitesApiError) {
     const p = e.problem;
     return new ErrorCargaDocumentos(

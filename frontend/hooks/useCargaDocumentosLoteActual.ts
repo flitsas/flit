@@ -11,6 +11,8 @@ import {
   TEXTO_NO_CANCELABLE,
   TEXTO_REINTENTO_FALLA,
   type LoteCarga,
+  TIPO_LOTE_LICENCIAS,
+  type TipoLote,
 } from '@/lib/tramites/carga-documentos/lote';
 import { ErrorCargaDocumentos } from '@/lib/tramites/carga-documentos/zip';
 
@@ -36,7 +38,8 @@ export interface UseCargaDocumentosLoteActual {
   loteEnRevision: string | null;
   /** Compañía de la carga (Super Admin); `undefined` rige la de la sesión. */
   tenantId: string | undefined;
-  mostrarLote: (loteId: string, tenantId?: string) => void;
+  /** `tipo`: `licencias_ot` para el lote de licencias del OT (otra fuente; `tenantId` es entonces el organismo). */
+  mostrarLote: (loteId: string, tenantId?: string, tipo?: TipoLote) => void;
   /** Descarta: cancela en el servidor (si aún se puede) y quita la tarjeta. */
   /** `true` si la tarjeta quedó sin lote (se descartó o ya no existía). */
   descartar: () => Promise<boolean>;
@@ -64,8 +67,9 @@ const SIN_HABILITAR: UseCargaDocumentosLoteActual = {
   cerrarRevision: () => undefined,
 };
 
-const loteDeEspera = (id: string): LoteCarga => ({
+const loteDeEspera = (id: string, tipo?: TipoLote): LoteCarga => ({
   id,
+  ...(tipo ? { tipo } : {}),
   estado: 'en_cola',
   origen: 'porTramite',
   totalTramites: 0,
@@ -73,7 +77,14 @@ const loteDeEspera = (id: string): LoteCarga => ({
   venceSinActividadEn: null,
 });
 
-export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boolean }): UseCargaDocumentosLoteActual {
+export function useCargaDocumentosLoteActual({
+  habilitado,
+  recuperarLicencias = false,
+}: {
+  habilitado: boolean;
+  /** OT: al montar también busca el lote activo de licencias (HU #15067). */
+  recuperarLicencias?: boolean;
+}): UseCargaDocumentosLoteActual {
   const [lote, setLote] = useState<LoteCarga | null>(null);
   const [errorConsulta, setErrorConsulta] = useState(false);
   const [cancelando, setCancelando] = useState(false);
@@ -81,6 +92,8 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
   const [trabajando, setTrabajando] = useState(false);
   const [loteEnRevision, setLoteEnRevision] = useState<string | null>(null);
   const tenantRef = useRef<string | undefined>(undefined);
+  // Tipo del lote que se sigue: decide la fuente (compañía u OT). Se corrige con lo que diga el servidor.
+  const tipoRef = useRef<TipoLote | undefined>(undefined);
   const [tenantActual, setTenantId] = useState<string | undefined>(undefined);
   const loteRef = useRef<LoteCarga | null>(null);
   useEffect(() => {
@@ -91,24 +104,35 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
   const estado = lote?.estado ?? null;
 
   const aplicar = useCallback((l: LoteCarga | null) => {
+    // El servidor dice de qué tipo es el lote: con eso se elige la fuente de las siguientes consultas.
+    if (l?.tipo) tipoRef.current = l.tipo;
     // Un lote cancelado ya no se pinta.
     setLote(l && l.estado !== 'cancelado' ? l : null);
   }, []);
 
-  // Recuperación al montar: el lote activo del usuario.
+  // Recuperación al montar: el lote activo del usuario (el de la compañía o, en el OT, el de licencias).
   useEffect(() => {
     if (!habilitado) return;
     const ctl = new AbortController();
-    obtenerFuenteCargaDocumentos()
-      .obtenerLoteActivo(ctl.signal)
-      .then((l) => {
-        if (!ctl.signal.aborted && l && !loteRef.current) aplicar(l);
-      })
-      .catch(() => {
-        /* sin lote que recuperar o sin conexión: no se pinta nada */
-      });
+    const buscar = async (): Promise<LoteCarga | null> => {
+      try {
+        const l = await obtenerFuenteCargaDocumentos().obtenerLoteActivo(ctl.signal);
+        if (l) return l;
+      } catch {
+        /* sin lote que recuperar o sin conexión: se intenta el de licencias si aplica */
+      }
+      if (!recuperarLicencias || ctl.signal.aborted) return null;
+      try {
+        return await obtenerFuenteCargaDocumentos(TIPO_LOTE_LICENCIAS).obtenerLoteActivo(ctl.signal);
+      } catch {
+        return null;
+      }
+    };
+    void buscar().then((l) => {
+      if (!ctl.signal.aborted && l && !loteRef.current) aplicar(l);
+    });
     return () => ctl.abort();
-  }, [habilitado, aplicar]);
+  }, [habilitado, aplicar, recuperarLicencias]);
 
   // Sondeo con retroceso: solo mientras el lote procesa (o se adjunta) y con la pestaña visible.
   useEffect(() => {
@@ -123,7 +147,7 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
       if (!vivo) return;
       if (typeof document !== 'undefined' && document.hidden) return; // pausa; `visibilitychange` la reanuda
       try {
-        const l = await obtenerFuenteCargaDocumentos().obtenerLote(id, ctl.signal, tenantRef.current);
+        const l = await obtenerFuenteCargaDocumentos(tipoRef.current).obtenerLote(id, ctl.signal, tenantRef.current);
         if (!vivo) return;
         setErrorConsulta(false);
         const cambio = l.estado !== loteRef.current?.estado || l.avance.archivosProcesados !== ultimo;
@@ -159,18 +183,19 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
   }, [habilitado, id, estado, aplicar]);
 
   const consultarYa = useCallback(async (loteId: string) => {
-    const l = await obtenerFuenteCargaDocumentos().obtenerLote(loteId, undefined, tenantRef.current);
+    const l = await obtenerFuenteCargaDocumentos(tipoRef.current).obtenerLote(loteId, undefined, tenantRef.current);
     setErrorConsulta(false);
     aplicar(l);
   }, [aplicar]);
 
   const mostrarLote = useCallback(
-    (loteId: string, tenantId?: string) => {
+    (loteId: string, tenantId?: string, tipo?: TipoLote) => {
       tenantRef.current = tenantId;
+      tipoRef.current = tipo;
       setTenantId(tenantId);
       setErrorAccion(null);
       setErrorConsulta(false);
-      setLote((actual) => (actual?.id === loteId ? actual : loteDeEspera(loteId)));
+      setLote((actual) => (actual?.id === loteId ? actual : loteDeEspera(loteId, tipo)));
       void consultarYa(loteId).catch(() => setErrorConsulta(true));
     },
     [consultarYa],
@@ -187,7 +212,7 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
     }
     setCancelando(true);
     try {
-      await obtenerFuenteCargaDocumentos().cancelarLote(actual.id, tenantRef.current);
+      await obtenerFuenteCargaDocumentos(tipoRef.current).cancelarLote(actual.id, tenantRef.current);
       setLote(null);
       return true;
     } catch (e) {
@@ -215,7 +240,7 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
     setErrorAccion(null);
     setTrabajando(true);
     try {
-      if (actual.estado === 'fallido') await iniciarConTexto(obtenerFuenteCargaDocumentos(), actual.id, tenantRef.current);
+      if (actual.estado === 'fallido') await iniciarConTexto(obtenerFuenteCargaDocumentos(tipoRef.current), actual.id, tenantRef.current);
       await consultarYa(actual.id);
     } catch {
       if (actual.estado === 'fallido') setErrorAccion(TEXTO_REINTENTO_FALLA);
@@ -231,7 +256,7 @@ export function useCargaDocumentosLoteActual({ habilitado }: { habilitado: boole
     setErrorAccion(null);
     setTrabajando(true);
     try {
-      await iniciarConTexto(obtenerFuenteCargaDocumentos(), actual.id, tenantRef.current);
+      await iniciarConTexto(obtenerFuenteCargaDocumentos(tipoRef.current), actual.id, tenantRef.current);
       await consultarYa(actual.id);
     } catch (e) {
       setErrorAccion(e instanceof ErrorEnvioLote ? e.message : TEXTO_REINTENTO_FALLA);

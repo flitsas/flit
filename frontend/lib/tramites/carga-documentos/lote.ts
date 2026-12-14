@@ -29,8 +29,14 @@ export interface AvanceLoteCarga {
   archivosPorConfirmar?: number;
 }
 
+/** Tipo de lote: documentos entre trámites (compañía) o licencias de tránsito del OT (HU #15067). */
+export type TipoLote = 'documentos' | 'licencias_ot';
+export const TIPO_LOTE_LICENCIAS: TipoLote = 'licencias_ot';
+
 export interface LoteCarga {
   id: string;
+  /** Ausente = `documentos` (servidores anteriores a la HU #15066). */
+  tipo?: TipoLote;
   estado: EstadoLoteCarga;
   origen: 'porTramite' | 'zip' | string;
   totalTramites: number;
@@ -69,6 +75,7 @@ export function normalizarLote(raw: unknown): LoteCarga | null {
     a.archivosProcesados === undefined ? analizados + conError : num(a.archivosProcesados);
   return {
     id: r.id,
+    ...(r.tipo === TIPO_LOTE_LICENCIAS ? { tipo: TIPO_LOTE_LICENCIAS } : {}),
     estado: typeof r.estado === 'string' && ESTADOS.has(r.estado) ? (r.estado as EstadoLoteCarga) : 'analizando',
     origen: typeof r.origen === 'string' ? r.origen : 'porTramite',
     totalTramites: num(r.totalTramites) || num(a.tramitesTotal),
@@ -117,8 +124,11 @@ export function siguienteEspera(actual: number, hubo: 'cambio' | 'sin-cambio' | 
 }
 
 export const TITULO_TARJETA_CARGA = 'Carga de documentos';
-export const tituloTarjeta = (tramites: number) =>
-  tramites > 0 ? `${TITULO_TARJETA_CARGA} · ${tramites} ${tramites === 1 ? 'trámite' : 'trámites'}` : TITULO_TARJETA_CARGA;
+export const TITULO_TARJETA_LICENCIAS = 'Carga de licencias';
+/** Título de la tarjeta flotante: el del lote de licencias del OT lleva «Carga de licencias». */
+export const tituloBaseTarjeta = (tipo?: TipoLote) => (tipo === TIPO_LOTE_LICENCIAS ? TITULO_TARJETA_LICENCIAS : TITULO_TARJETA_CARGA);
+export const tituloTarjeta = (tramites: number, tipo?: TipoLote) =>
+  tramites > 0 ? `${tituloBaseTarjeta(tipo)} · ${tramites} ${tramites === 1 ? 'trámite' : 'trámites'}` : tituloBaseTarjeta(tipo);
 
 export const TEXTO_ANALIZANDO = 'Analizando documentos…';
 export const textoAvance = (p: number, t: number) =>

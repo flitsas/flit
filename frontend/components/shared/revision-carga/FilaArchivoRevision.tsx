@@ -23,6 +23,10 @@ import {
   type TramiteRevision,
 } from '@/lib/tramites/carga-documentos/revision';
 import { obtenerFuenteCargaDocumentos } from '@/lib/tramites/carga-documentos/fuente';
+import { TIPO_LOTE_LICENCIAS } from '@/lib/tramites/carga-documentos/lote';
+import { cotejoDeItem, textoAsignadoPor } from '@/lib/tramites/carga-documentos/licencias-fila';
+import { TEXTO_ASIGNAR_A_TRAMITE, TEXTO_YA_TIENE_UNA_OPCION } from '@/lib/tramites/carga-documentos/licencias';
+import { CotejoCoincide, CotejoDifiere, CotejoSalvoUnCaracter } from '@/components/shared/CotejoLicencia';
 import { registrarUrlVer } from '@/lib/tramites/carga-documentos/urls-ver';
 import { ChipRevisionCarga } from './ChipRevisionCarga';
 import { AccionConflictoFila } from './ConflictosCarga';
@@ -74,7 +78,7 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
       pestana = null;
     }
     try {
-      const blob = await obtenerFuenteCargaDocumentos().obtenerContenidoArchivo(loteId, item.archivoId, undefined, tenantId);
+      const blob = await obtenerFuenteCargaDocumentos(item.licencia ? TIPO_LOTE_LICENCIAS : undefined).obtenerContenidoArchivo(loteId, item.archivoId, undefined, tenantId);
       const url = URL.createObjectURL(blob);
       if (pestana) pestana.location.href = url;
       else window.open(url, '_blank', 'noopener,noreferrer');
@@ -87,16 +91,20 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
     }
   };
   const motivoId = `${uid}-motivo`;
+  // Licencias del OT (HU #15067): sin tipo ni «¿Tipo correcto?»; con «Se asignó por…» y cotejo placa/VIN.
+  const esLicencia = !!item.licencia;
+  const asignadoPor = esLicencia && item.instanceId ? textoAsignadoPor(item.licencia?.asignadoPor) : '';
+  const cotejo = esLicencia ? cotejoDeItem(item) : null;
   const opciones: readonly OpcionTipo[] = tramite?.opcionesTipo ?? [];
   const faltantes: readonly FaltanteRevision[] = tramite?.faltantes ?? [];
   const chip = chipDe(item, ocrHabilitado, opciones, faltantes);
   const motivo = textoMotivo(item, chip);
   const tipo = item.docTipo ? etiquetaTipoDocumento(item.docTipo, tramite, tramites) : null;
-  const nombreRaro = nombreNoCoincideConTipo(item, tramite, tramites);
+  const nombreRaro = !esLicencia && nombreNoCoincideConTipo(item, tramite, tramites);
   const tamano = formatearTamano(item.tamanoBytes);
   const elegirTipo = item.puedeElegirTipo && opciones.length > 0;
   const esBolsa = !!opciones.find((o) => o.docTipo === item.docTipo)?.esBolsa;
-  const porDescarte = item.motivoCodigo === 'ya_cargado' && !!item.conflicto && !esBolsa && tipoAsignadoPorDescarte(item, tramite, tramites);
+  const porDescarte = !esLicencia && item.motivoCodigo === 'ya_cargado' && !!item.conflicto && !esBolsa && tipoAsignadoPorDescarte(item, tramite, tramites);
   const tipoFuera = !!item.docTipo && !opciones.some((o) => o.docTipo === item.docTipo);
 
   return (
@@ -142,7 +150,19 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
           <ChipRevisionCarga chip={chip} />
           {porDescarte ? <ChipRevisionCarga chip={{ label: '¿Tipo correcto?', tone: 'warning' }} /> : null}
         </div>
-        {!elegirTipo || (item.carpeta && !tramite) ? (
+        {asignadoPor ? (
+          <p data-testid="asignado-por" className="m-0 mt-0.5 text-xs text-[color:var(--di-text-tertiary)]">
+            {asignadoPor}
+          </p>
+        ) : null}
+        {cotejo ? (
+          <div data-testid="cotejo-fila">
+            <CotejoDifiere cotejo={cotejo} textoRevisa={null} />
+            <CotejoSalvoUnCaracter cotejo={cotejo} />
+            <CotejoCoincide cotejo={cotejo} />
+          </div>
+        ) : null}
+        {!esLicencia && (!elegirTipo || (item.carpeta && !tramite)) ? (
           <p className="m-0 mt-0.5 text-xs text-[color:var(--di-text-tertiary)] [overflow-wrap:anywhere]">
             {!elegirTipo ? (tipo ? <>Tipo: {tipo}</> : <>Sin tipo asignado</>) : null}
             {item.carpeta && !tramite ? <>{!elegirTipo ? ' · ' : ''}Carpeta {item.carpeta}</> : null}
@@ -176,6 +196,7 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
           deshabilitado={deshabilitado}
           onMarcar={onMarcar}
           porDescarte={porDescarte}
+          discreto={esLicencia}
           tipoLegible={tipo ? nombreCortoTipo(tipo) : null}
         />
       </div>
@@ -190,11 +211,12 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
               className={SELECT_CLS}
             >
               <option value="" disabled>
-                Asignar a trámite…
+                {TEXTO_ASIGNAR_A_TRAMITE}
               </option>
               {tramites.map((t) => (
                 <option key={t.instanceId} value={t.instanceId}>
                   {etiquetaTramite(t)}
+                  {esLicencia && t.licenciaVigente ? TEXTO_YA_TIENE_UNA_OPCION : ''}
                 </option>
               ))}
             </select>

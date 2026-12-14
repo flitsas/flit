@@ -40,6 +40,8 @@ export interface TramiteResultado {
   situacion: SituacionTramite;
   situacionTexto: string;
   faltantes: FaltanteResultado[];
+  /** Solo en el lote de licencias del OT (HU #15067): qué pasó con la licencia del trámite. */
+  resultadoLicencia?: 'adjuntada' | 'reemplazada' | 'no_cargada';
 }
 
 export interface ResumenResultado {

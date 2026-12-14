@@ -18,6 +18,7 @@ import {
   type ItemRevision,
   type TramiteRevision,
 } from '@/lib/tramites/carga-documentos/revision';
+import { TEXTO_SIN_ASIGNAR, TEXTO_SIN_ASIGNAR_AYUDA } from '@/lib/tramites/carga-documentos/licencias';
 import { AvisoDeTramite } from './ConflictosCarga';
 import { FilaArchivoRevision } from './FilaArchivoRevision';
 
@@ -36,27 +37,32 @@ export interface GrupoRevisionProps {
   onMarcar: (archivoId: string, incluir: boolean) => void;
   onTipo: (archivoId: string, docTipo: string) => void;
   onTramite: (archivoId: string, instanceId: string) => void;
+  /** `licencias`: lote de licencias del OT (sin tipos ni «Falta»; el grupo sin trámite se llama «Sin asignar»). */
+  variante?: 'licencias';
 }
 
 export const CLAVE_SIN_TRAMITE = '__sin_tramite__';
 
-function Grupo({ loteId, tenantId, tramite, archivos, tramites, ocrHabilitado, abierto, deshabilitado, onAlternar, onMarcar, onTipo, onTramite }: GrupoRevisionProps) {
+function Grupo({ loteId, tenantId, tramite, archivos, tramites, ocrHabilitado, abierto, deshabilitado, onAlternar, onMarcar, onTipo, onTramite, variante }: GrupoRevisionProps) {
+  const lic = variante === 'licencias';
   const uid = useId();
   const tituloId = `${uid}-t`;
   const panelId = `${uid}-p`;
   const clave = tramite?.instanceId ?? CLAVE_SIN_TRAMITE;
   const marcados = archivos.filter((a) => a.marcado).length;
-  const quedan = tramite ? obligatoriosQueQuedan(tramite, archivos) : [];
+  const quedan = tramite && !lic ? obligatoriosQueQuedan(tramite, archivos) : [];
   const vacio = archivos.length === 0;
 
-  const titulo = tramite ? etiquetaTramite(tramite) : TEXTO_CARPETA_SIN_TRAMITE;
-  const tipo = tramite ? nombreTipoTramite(tramite.procedureId) : '';
+  const titulo = tramite ? etiquetaTramite(tramite) : lic ? TEXTO_SIN_ASIGNAR : TEXTO_CARPETA_SIN_TRAMITE;
+  const tipo = tramite && !lic ? nombreTipoTramite(tramite.procedureId) : '';
   const meta = tramite
     ? vacio
       ? 'Sin documentos en esta carga'
       : `${marcados} de ${archivos.length} ${archivos.length === 1 ? 'marcado' : 'marcados'}`
-    : `${archivos.length} ${archivos.length === 1 ? 'archivo' : 'archivos'} sin asignar`;
-  const estadoCompleto = tramite ? estadoCompletoTramite(tramite, archivos) : null;
+    : lic
+      ? `${archivos.length} ${archivos.length === 1 ? 'licencia' : 'licencias'} sin asignar`
+      : `${archivos.length} ${archivos.length === 1 ? 'archivo' : 'archivos'} sin asignar`;
+  const estadoCompleto = tramite && !lic ? estadoCompletoTramite(tramite, archivos) : null;
   const yaCompleto = estadoCompleto === 'ya_completo';
   const completo = estadoCompleto === 'completo';
   const faltan =
@@ -149,7 +155,7 @@ function Grupo({ loteId, tenantId, tramite, archivos, tramites, ocrHabilitado, a
       {abierto && !vacio ? (
         <div id={panelId}>
           {!tramite ? (
-            <p className="px-3 py-2 text-xs text-[color:var(--di-text-tertiary)]">{TEXTO_CARPETA_SIN_TRAMITE_AYUDA}</p>
+            <p className="px-3 py-2 text-xs text-[color:var(--di-text-tertiary)]">{lic ? TEXTO_SIN_ASIGNAR_AYUDA : TEXTO_CARPETA_SIN_TRAMITE_AYUDA}</p>
           ) : null}
           {tramite?.avisos.map((a) => (
             <div key={a.codigo + a.mensaje} className="px-2 pt-2">
@@ -203,5 +209,6 @@ export const GrupoRevision = memo(
     a.onMarcar === b.onMarcar &&
     a.onTipo === b.onTipo &&
     a.onTramite === b.onTramite &&
+    a.variante === b.variante &&
     igualesArreglos(a.archivos, b.archivos),
 );

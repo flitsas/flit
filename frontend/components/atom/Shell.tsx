@@ -86,7 +86,8 @@ function useCurrentUser() {
       // HU #13382 — el seguimiento del lote de descarga masiva solo se monta con el permiso (sin polling inútil).
       puedeDescargaMasiva: canDescargarConsolidadosMasivo(payload),
       // Épica #14676 (HU 5.4) — la tarjeta de la carga de documentos solo se monta con el permiso (sin consultas inútiles).
-      puedeCargarDocumentos: canCargarDocumentosMasivo(payload),
+      // HU #15067 — el OT sigue la carga de licencias (tarjeta, revisión, resultado) aunque no tenga `tramites.create`.
+      puedeCargarDocumentos: canCargarDocumentosMasivo(payload) || isOtUser(payload),
     };
   });
   return user;
@@ -207,7 +208,7 @@ export function Shell({
     // muestre un lote con `useMostrarLoteDescarga`.
     <LoteDescargaTrackerProvider habilitado={Boolean(currentUser?.puedeDescargaMasiva)}>
       {/* Épica #14676 (HU 5.4) — seguimiento global del lote de carga de documentos (tarjeta hermana de la descarga). */}
-      <CargaDocumentosTrackerProvider habilitado={Boolean(currentUser?.puedeCargarDocumentos)}>
+      <CargaDocumentosTrackerProvider habilitado={Boolean(currentUser?.puedeCargarDocumentos)} recuperarLicencias={Boolean(currentUser?.isOtUser)}>
         <SuiteShell
           productCode="tramites"
           productName="Trámites"
