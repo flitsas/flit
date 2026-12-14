@@ -121,7 +121,7 @@ internal sealed class DbMandateSignerReader : IMandateSignerReader
                 var restriccion = _clientScope is null
                     ? null
                     : await _clientScope.GetRestrictionAsync(transitOfficeId, cancellationToken).ConfigureAwait(false);
-                var asociablesVisibles = restriccion?.ToHashSet();
+                var asociablesVisibles = restriccion;
 
                 IReadOnlyList<MandateSignerItem> recortados =
                 [
@@ -138,7 +138,7 @@ internal sealed class DbMandateSignerReader : IMandateSignerReader
         MandateSignerItem s,
         Guid transitOfficeId,
         HashSet<Guid> visibles,
-        HashSet<Guid>? asociablesVisibles = null) =>
+        Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction? asociablesVisibles = null) =>
         new()
         {
             Id = s.Id,
@@ -172,7 +172,7 @@ internal sealed class DbMandateSignerReader : IMandateSignerReader
                     .Select(o => asociablesVisibles is null
                         ? o
                         : new MandateSignerOfficeCompanies(
-                            o.TransitOfficeId, [.. o.AssociatedCompanyTenantIds.Where(asociablesVisibles.Contains)])),
+                            o.TransitOfficeId, [.. o.AssociatedCompanyTenantIds.Where(asociablesVisibles.Allows)])),
             ],
         };
 
@@ -433,8 +433,8 @@ internal sealed class DbMandateSignerReader : IMandateSignerReader
                         : await _clientScope.GetRestrictionAsync(transitOfficeId, cancellationToken).ConfigureAwait(false);
                     if (restriction is not null)
                     {
-                        visible.IntersectWith(restriction);
-                        directGrants = [.. directGrants.Where(g => restriction.Contains(g.TenantId))];
+                        visible.RemoveWhere(id => !restriction.Allows(id));
+                        directGrants = [.. directGrants.Where(g => restriction.Allows(g.TenantId))];
                     }
 
                     // Un grant directo inhabilitado solo se lista (como no habilitado) si la compañía NO

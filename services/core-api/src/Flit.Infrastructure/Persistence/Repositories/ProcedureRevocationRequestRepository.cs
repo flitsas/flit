@@ -144,6 +144,12 @@ internal sealed class ProcedureRevocationRequestRepository(FlitDbContext db) : I
             query = query.Where(x => allowed.Contains(x.p.TenantId));
         }
 
+        if (filter.ExcludedClientTenantIds is { } excludedClients)
+        {
+            var excluded = excludedClients.ToList();
+            query = query.Where(x => !excluded.Contains(x.p.TenantId));
+        }
+
         // Filtro opcional por organismo (solo tiene sentido del lado gestor — ver XML doc del filtro).
         if (filter.TransitOfficeId is { } filterOffice)
         {

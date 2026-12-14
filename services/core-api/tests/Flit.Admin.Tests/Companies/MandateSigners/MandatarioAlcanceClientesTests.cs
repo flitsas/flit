@@ -40,11 +40,11 @@ public sealed class MandatarioAlcanceClientesTests
 
     private sealed class FakeScope(IReadOnlyList<Guid>? restriction) : IOtUserClientScopeResolver
     {
-        public Task<IReadOnlyList<Guid>?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(restriction));
 
-        public Task<IReadOnlyList<Guid>?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(restriction));
     }
 
     // ── Alta ────────────────────────────────────────────────────────────────────────────────────────
@@ -217,9 +217,9 @@ public sealed class MandatarioAlcanceClientesTests
         await using var ctx = await SeedAsync();
         var associable = Associable(ctx);
 
-        var restringido = await associable.ListForOtAsync(null, 1, 100, [Hija1, Hija3], Ct);
+        var restringido = await associable.ListForOtAsync(null, 1, 100, Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([Hija1, Hija3]), Ct);
         var sinRestriccion = await associable.ListForOtAsync(null, 1, 100, null, Ct);
-        var vacio = await associable.ListForOtAsync(null, 1, 100, [], Ct);
+        var vacio = await associable.ListForOtAsync(null, 1, 100, Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([]), Ct);
 
         restringido.Page!.Items.Select(i => i.Id).Should().BeEquivalentTo([Hija1, Hija3]);
         sinRestriccion.Page!.Items.Select(i => i.Id).Should().Contain([Gestora, Hija1, Hija2, Hija3, Ajena]);

@@ -16,6 +16,8 @@ export interface OpcionSeleccionable {
   detalle?: string;
   /** NIT u otro código: la búsqueda lo compara solo con dígitos (ignora puntos, espacios y guion). */
   codigo?: string;
+  /** Segunda línea informativa de la opción en la lista (p. ej. «Reservado por Ana Gómez»); máx. 2 líneas, completa en `title`. No va en los chips. */
+  nota?: string;
   /** Nombre accesible de la casilla. Por defecto «nombre (detalle)». */
   ariaLabel?: string;
 }
@@ -309,6 +311,7 @@ export function MultiSelectBuscable({
           filtradas.map((o) => (
             <label
               key={o.id}
+              title={o.nota ? etiquetaAccesible(o) : undefined}
               className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 text-xs hover:bg-[color-mix(in_srgb,var(--color-flit-brand)_6%,transparent)] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-flit-brand"
             >
               <input
@@ -319,9 +322,14 @@ export function MultiSelectBuscable({
                 aria-label={etiquetaAccesible(o)}
                 className="h-4 w-4 accent-flit-brand"
               />
-              <span>
+              <span className="min-w-0">
                 {o.label}
                 {o.detalle ? <span className="opacity-70"> · {o.detalle}</span> : null}
+                {o.nota ? (
+                  <span className="mt-0.5 line-clamp-2 block break-words text-[11px] font-medium text-muted-foreground">
+                    {o.nota}
+                  </span>
+                ) : null}
               </span>
             </label>
           ))

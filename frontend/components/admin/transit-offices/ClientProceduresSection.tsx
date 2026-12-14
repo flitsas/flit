@@ -42,6 +42,7 @@ import {
   type MandatarioCandidato,
 } from "@/lib/plataforma/mandatario-candidatos";
 import { ApiError } from "@/lib/api/types";
+import { OT_SIN_ALCANCE_TEXTO, esFueraDeAlcanceOt } from "./ot-fuera-de-alcance";
 import { getToken } from "@/lib/api/client";
 import { COPY } from "@/lib/copy/copy-catalog";
 import { downloadFile } from "@/lib/api/download";
@@ -59,13 +60,14 @@ import {
 import { AvisoMaestroRadicado } from "@/components/shared/AvisoMaestroRadicado";
 import { esDocumentoDefinitivo } from "@/lib/tramites/consolidado-entrega";
 import {
-  NOMBRE_GENERICO_CONSOLIDADO,
+  nombreConsolidadoRespaldo,
   conservarCamposConsolidadoOt,
   esEntregaRadicadaFija,
   mensajeEntregaOtFallida,
   resolverFuenteMaestroOt,
 } from "@/lib/tramites/consolidado-entrega-ot";
 import { Icono } from "@flit/ui/Icono";
+import { LtPdfDropzone } from "./LtPdfDropzone";
 import { ClientProceduresTable } from "./ClientProceduresTable";
 import { useColumnWidths } from "@/components/atom/ColumnResizeHandle";
 import {
@@ -122,6 +124,7 @@ import { estadoPlacaOt, grupoPlacaPideDigito, resolverGrupoPlaca } from "@/lib/t
 import { PlacaOtField } from "./PlacaOtField";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 
 // Bug #13055 — tamaño inicial; el usuario lo cambia con «Filas por página».
 
@@ -429,9 +432,9 @@ function LtOcrPanel({
       {campos.length > 0 && (
         <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">
           {campos.map((c) => (
-            <div key={c.clave} className="flex items-baseline gap-1 text-[11px]">
+            <div key={c.clave} className="flex min-w-0 items-baseline gap-1 text-[11px]">
               <dt className="shrink-0 opacity-60">{c.label}:</dt>
-              <dd className="font-medium">{c.valor}</dd>
+              <dd className="min-w-0 break-words font-medium">{c.valor}</dd>
             </div>
           ))}
         </dl>
@@ -441,6 +444,14 @@ function LtOcrPanel({
       </p>
     </div>
   );
+}
+
+/** HU #14948 — el backend rechaza lo que no es PDF con 400 `invalid_mime`; se muestra su mensaje. */
+function mensajeInvalidMime(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.status !== 400) return null;
+  const body = err.body as { error?: string; message?: string } | undefined;
+  if (body?.error !== "invalid_mime") return null;
+  return body.message?.trim() || "La Licencia de Tránsito debe ser un archivo PDF.";
 }
 
 const OT_COLUMN_KEYS: readonly string[] = OT_PROCEDURES_COLUMNS.map((c) => c.key);
@@ -479,6 +490,13 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   const [fieldsKey, setFieldsKey] = useState(0);
   const [draftCondiciones, setDraftCondiciones] = useState<QueryCondition[]>([]);
   const [appliedCondiciones, setAppliedCondiciones] = useState<QueryCondition[]>([]);
+  /** HU #14969 — aviso de que se quitó un filtro de Empresa fuera del alcance (role="status"). */
+  const [avisoEmpresaQuitada, setAvisoEmpresaQuitada] = useState(false);
+  const [fieldsCargados, setFieldsCargados] = useState(false);
+  const appliedRef = useRef<QueryCondition[]>([]);
+  useEffect(() => {
+    appliedRef.current = appliedCondiciones;
+  }, [appliedCondiciones]);
 
   const [search, setSearch] = useState("");
   const [busquedaAplicada, setBusquedaAplicada] = useState("");
@@ -605,6 +623,18 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     }
   }, []);
   const [ltTarget, setLtTarget] = useState<OtClientProcedure | null>(null);
+  useBloqueoScroll(
+    Boolean(
+      approveTarget ||
+        mandatarioTarget ||
+        assignTarget ||
+        revokeTarget ||
+        decideRevocationTarget ||
+        updatePlateTarget ||
+        rejectTarget ||
+        ltTarget,
+    ),
+  );
   const [consolidadoActingId, setConsolidadoActingId] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [profile, setProfile] = useState<OtProfile | null>(null);
@@ -616,6 +646,26 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   const [detailInitialPanel, setDetailInitialPanel] = useState<"timeline" | null>(null);
   // Panel lateral derecho — detalle del trámite
   const [detailProcedure, setDetailProcedure] = useState<OtClientProcedure | null>(null);
+  /**
+   * HU #14968 — un 403 OT_PROCEDURE_OUT_OF_SCOPE en una acción se avisa con toast y el mismo texto
+   * de la pantalla «Sin alcance». Se cierran el modal de la acción y el detalle: la acción ya no es
+   * posible, y el toast (z-100) quedaría tapado por el fondo del modal (z-1200) y no se leería.
+   * La bandeja queda como estaba (contexto conservado). Devuelve true si lo atendió.
+   */
+  const avisarSinAlcance = (err: unknown): boolean => {
+    if (!esFueraDeAlcanceOt(err)) return false;
+    setApproveTarget(null);
+    setMandatarioTarget(null);
+    setAssignTarget(null);
+    setRevokeTarget(null);
+    setDecideRevocationTarget(null);
+    setUpdatePlateTarget(null);
+    setRejectTarget(null);
+    setLtTarget(null);
+    setDetailProcedure(null);
+    show(OT_SIN_ALCANCE_TEXTO, "error");
+    return true;
+  };
   // Previsualización inline del consolidado (sin forzar descarga).
   const [preview, setPreview] = useState<{
     open: boolean;
@@ -694,12 +744,40 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         if (c.signal.aborted) return;
         setQueryFields(fields);
         setFieldsError(false);
+        setFieldsCargados(true);
       })
       .catch(() => {
         if (!c.signal.aborted) setFieldsError(true);
       });
     return () => c.abort();
   }, [transitOfficeId, fieldsKey]);
+
+  // HU #14969 — el catálogo de campos llega ya acotado al alcance del usuario (A3). Si un filtro de
+  // Empresa aplicado (hoy solo llega por el enlace `?empresa=`) no está entre las opciones, se quita
+  // del aplicado y del borrador, la tabla se recarga y se avisa SIN nombrar al cliente. Fail-closed:
+  // si el catálogo no cargó (`fieldsCargados` false) no se valida nada y queda el «Reintentar» del
+  // panel; el servidor sigue acotando la bandeja al alcance de todos modos.
+  useEffect(() => {
+    if (!fieldsCargados) return;
+    const fuera = (c: QueryCondition) => {
+      if (c.fieldId !== "empresa") return false;
+      const permitidas = new Set(
+        queryFields.find((f) => f.id === "empresa")?.options.map((o) => o.value) ?? [],
+      );
+      return c.values.some((v) => !permitidas.has(v));
+    };
+    if (!appliedRef.current.some(fuera)) return;
+    setAppliedCondiciones((prev) => prev.filter((c) => !fuera(c)));
+    setDraftCondiciones((prev) => prev.filter((c) => !fuera(c)));
+    setPage(1);
+    setAvisoEmpresaQuitada(true);
+  }, [queryFields, fieldsCargados]);
+
+  useEffect(() => {
+    if (!avisoEmpresaQuitada) return;
+    const id = setTimeout(() => setAvisoEmpresaQuitada(false), 6000);
+    return () => clearTimeout(id);
+  }, [avisoEmpresaQuitada]);
 
   // Deep-link desde el drill-down de reportes OT (?placa=/?vin=/?status=): abrir la lista de un
   // bloque del panel debe aterrizar ya filtrado en el trámite, no en la bandeja completa. Se lee
@@ -711,7 +789,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     const placaParam = params.get("placa")?.trim();
     const vinParam = params.get("vin")?.trim();
     const statusParam = params.get("status")?.trim();
-    if (!placaParam && !vinParam && !statusParam) return;
+    const empresaParam = params.get("empresa")?.trim();
+    if (!placaParam && !vinParam && !statusParam && !empresaParam) return;
     /* eslint-disable react-hooks/set-state-in-effect -- siembra desde la URL al montar: no hay otro momento para leerla */
     // La placa y el VIN entran como CONDICIONES aplicadas, no como campos sueltos: desde la
     // HU #12218 ese es el único camino de filtrado, y así el enlace profundo deja además su chip
@@ -720,6 +799,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     if (placaParam)
       sembradas.push({ fieldId: "placa", operator: "es_alguno", values: [placaParam] });
     if (vinParam) sembradas.push({ fieldId: "vin", operator: "es_alguno", values: [vinParam] });
+    // HU #14969 — se valida contra el alcance cuando llega el catálogo de campos.
+    if (empresaParam)
+      sembradas.push({ fieldId: "empresa", operator: "es_alguno", values: [empresaParam] });
     if (sembradas.length > 0) {
       setDraftCondiciones(sembradas);
       setAppliedCondiciones(sembradas);
@@ -956,6 +1038,42 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     periodo !== "Sin periodo" ||
     statusFilter !== ESTADO_POR_DEFECTO;
 
+  /**
+   * HU #14969 AC4 — «No hay trámites en tu alcance.» solo cuando el alcance de verdad está vacío.
+   * La bandeja abre en «Entregado» (estado por defecto, que no cuenta como filtro): sin entregados
+   * pero con trámites en otros estados, decir «en tu alcance» sería falso. Se mira la tira de
+   * contadores (mismos filtros que la tabla, por estado); mientras no llegue no se afirma nada.
+   * `solicitudesRevocatoria` es un subconjunto de `aprobados` y no se suma.
+   */
+  /**
+   * HU #14969 — mientras el catálogo de campos carga, un filtro de Empresa llegado por `?empresa=`
+   * todavía no se puede nombrar ni validar contra el alcance: su chip mostraría el identificador
+   * crudo del cliente. Se oculta hasta que el catálogo llegue (entonces se nombra o se quita con
+   * aviso). Si el catálogo falla se muestra igual: el filtro sigue aplicado y no se esconde.
+   * Con el catálogo ya cargado, un filtro de Empresa fuera de las opciones también se oculta: el
+   * efecto que lo quita corre un render después y, sin esto, el identificador se ve un instante.
+   */
+  const empresasPermitidas = new Set(
+    queryFields.find((f) => f.id === "empresa")?.options.map((o) => o.value) ?? [],
+  );
+  const chipsCondiciones = fieldsError
+    ? appliedCondiciones
+    : appliedCondiciones.filter(
+        (c) =>
+          c.fieldId !== "empresa" ||
+          (fieldsCargados && c.values.every((v) => empresasPermitidas.has(v))),
+      );
+
+  const alcanceSinTramites =
+    counters !== null &&
+    (counters.preasignacion ?? 0) +
+      (counters.asignados ?? 0) +
+      (counters.porDecidir ?? 0) +
+      (counters.aprobados ?? 0) +
+      (counters.rechazados ?? 0) +
+      (counters.revocados ?? 0) ===
+      0;
+
   /** Quitar un chip aplica el cambio de inmediato: el chip describe lo que ya está filtrando. */
   const quitarCondicion = useCallback((fieldId: string) => {
     setDraftCondiciones((prev) => prev.filter((c) => c.fieldId !== fieldId));
@@ -1149,7 +1267,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           // peor que no mostrar nada.
           const analizado = ltOcr?.fase === "listo" ? ltOcr.data : null;
           await adjuntarOtLicenciaTransito(target.id, ltFile, scope, analizado);
-        } catch {
+        } catch (errAdjunto) {
           // La aprobación YA quedó firme; solo falló el adjunto. Se puede reintentar con la
           // acción dedicada de Licencia de Tránsito.
           setApproveTarget(null);
@@ -1157,7 +1275,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           setLtFile(null);
           setLtOcr(null);
           show(
-            "Trámite aprobado, pero no se pudo adjuntar la Licencia de Tránsito. Reintenta la carga.",
+            mensajeInvalidMime(errAdjunto)
+              ? `Trámite aprobado, pero no se adjuntó la Licencia de Tránsito. ${mensajeInvalidMime(errAdjunto)}`
+              : "Trámite aprobado, pero no se pudo adjuntar la Licencia de Tránsito. Reintenta la carga.",
             "error",
           );
           return;
@@ -1177,6 +1297,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       // el usuario ya había aprobado sin saber qué decía el análisis.
       show(traiaLt ? "Trámite aprobado con Licencia de Tránsito adjunta." : "Trámite aprobado.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       const errorCode =
         err instanceof ApiError && err.status === 409
           ? (err.body as { error?: string } | undefined)?.error
@@ -1250,6 +1371,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setPlateInput("");
       show("Placa asignada al trámite.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       // El backend explica la causa en el `detail` del ProblemDetails (placa ya asignada, fuera de
       // los rangos, trámite en otro estado…). Antes se descartaba y el operador solo veía un toast
       // genérico sin saber por qué no avanzaba el formulario.
@@ -1281,7 +1403,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setRevokeTarget(null);
       setRevokePlateReason("");
       show("Placa liberada: el trámite vuelve a Preasignación.", "success");
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo liberar la placa.", "error");
     } finally {
       setActing(false);
@@ -1389,6 +1512,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setDecideRevocationTarget(null);
       setDecideRevocationReason("");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show(readDecideRevocationError(err), "error");
     } finally {
       setActing(false);
@@ -1420,6 +1544,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setUpdatePlateInput("");
       show("Placa corregida.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show(readAssignPlateError(err, "No se pudo corregir la placa."), "error");
     } finally {
       setActing(false);
@@ -1437,8 +1562,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setLtOcr(null);
       // El veredicto ya se mostró en la modal antes de confirmar; aquí solo se acusa recibo.
       show("Licencia de Tránsito adjuntada.", "success");
-    } catch {
-      show("No se pudo adjuntar la Licencia de Tránsito.", "error");
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
+      show(mensajeInvalidMime(err) ?? "No se pudo adjuntar la Licencia de Tránsito.", "error");
     } finally {
       setActing(false);
     }
@@ -1490,7 +1616,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       if (!isReadOnly) {
         const res = await generarOtConsolidadoMaestro(row.id, scope, force);
         attId = res.document.attachmentId;
-        filename = res.document.filename;
+        filename =
+          res.document.filename ||
+          nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
         if (res.regenerado) show("Consolidado generado.", "success");
         fallo = detectarFalloRegeneracion(res);
       } else {
@@ -1501,7 +1629,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         radicadoEn = fuente.radicadoEn;
         if (fuente.via === "adjunto_radicado") {
           attId = fuente.attachmentId;
-          filename = NOMBRE_GENERICO_CONSOLIDADO;
+          filename = nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
         } else {
           // HU #12787 (AC1/AC3) — en modo QX read-only el maestro se pide a la ruta de entrega OT (no
           // al adjunto de `GET …/documents`, que puede estar desactualizado). La entrega reconstruye
@@ -1514,7 +1642,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
             return;
           }
           attId = res.document.attachmentId;
-          filename = res.document.filename;
+          filename =
+            res.document.filename ||
+            nombreConsolidadoRespaldo("consolidado_maestro", row.referenceNumber, row.placa);
           definitivo = esDocumentoDefinitivo(res);
           // `modo: "radicado_fijo"`: el backend sirvió el maestro radicado tal cual ⇒ versión radicada.
           if (esEntregaRadicadaFija(res)) radicadoEn = radicadoEn ?? (row.quipuxRadicadoEn?.trim() || null);
@@ -1522,7 +1652,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           fallo = radicadoEn || esEntregaRadicadaFija(res) ? null : detectarFalloRegeneracion(res);
         }
       }
-      const { url } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
+      const { url, filename: nombreServidor } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
+      // Bug #14912 — el nombre del servidor (preview-url) completa el caso sin nombre de la entrega.
+      if (nombreServidor) filename = nombreServidor;
       // El file-manager sirve el objeto como binary/octet-stream: re-empaquetamos como Blob con el
       // mimetype real para forzar el render inline (S3 permite CORS GET).
       const blob = await fetch(url).then((r) => {
@@ -1564,7 +1696,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           fallbackFilename: dl.filename,
         },
       );
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo descargar el consolidado.", "error");
     }
   };
@@ -1616,7 +1749,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setRejectReason("");
       setRejectReasonIds([]);
       show("Trámite rechazado.", "success");
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo rechazar el trámite.", "error");
     } finally {
       setActing(false);
@@ -1631,6 +1765,26 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
 
   return (
     <div className="space-y-4">
+      {avisoEmpresaQuitada ? (
+        <div
+          role="status"
+          data-testid="ot-aviso-empresa-quitada"
+          className="flex items-start justify-between gap-3 rounded-xl px-4 py-3 text-xs"
+          style={{ background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)", border: "1px solid var(--badge-warning-border)" }}
+        >
+          <span className="min-w-0 break-words">
+            Se quitó el filtro de empresa: ese cliente ya no está en tu alcance.
+          </span>
+          <button
+            type="button"
+            onClick={() => setAvisoEmpresaQuitada(false)}
+            aria-label="Cerrar aviso"
+            className="shrink-0 rounded font-semibold underline focus-visible:outline-2"
+          >
+            Cerrar
+          </button>
+        </div>
+      ) : null}
       {isReadOnly && (
         <div className="flex items-center gap-2">
           <span {...etiquetaKit("danger")}>
@@ -1770,7 +1924,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         <TramitesFiltrosChips
           periodo={periodo}
           onQuitarPeriodo={quitarPeriodo}
-          condiciones={appliedCondiciones}
+          condiciones={chipsCondiciones}
           fields={queryFields}
           onQuitarCondicion={quitarCondicion}
         />
@@ -1839,7 +1993,21 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           // Epic #12686 — «Por preasignar» en una familia sin ruta de placa: vacío explicado, no un error.
           atajoOt === "por_preasignar" && !familiaUsaEstado(familia, "preasignacion")
             ? "Esta familia de trámites no pasa por preasignación de placa."
-            : "No hay trámites pendientes de tus clientes."
+            : hasActiveFilters || !alcanceSinTramites
+              ? "No hay trámites pendientes de tus clientes."
+              : "No hay trámites en tu alcance."
+        }
+        emptyCta={
+          // HU #14969 AC5 — vacío con filtros: salida directa sin abrir el panel de filtros.
+          hasActiveFilters ? (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className={buttonClass({ variant: "secondary", className: "min-h-11" })}
+            >
+              Limpiar filtros
+            </button>
+          ) : undefined
         }
         errorMessage="Error al cargar trámites de clientes."
         onRetry={() => void load()}
@@ -1906,24 +2074,23 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Confirmar aprobación"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="check" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>¿Aprobar este trámite?</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{approveTarget.referenceNumber}</p>
-            <label className="mt-4 block text-xs font-semibold text-foreground">
-              Licencia de Tránsito (LT) — opcional
-              <input
-                type="file"
-                accept="application/pdf,image/jpeg,image/png,image/webp"
-                aria-label="Licencia de Tránsito (LT)"
-                className={`mt-1 ${OT_INPUT_CLS}`}
-                onChange={(e) => void seleccionarLt(e.target.files?.[0] ?? null)}
+            <div className="mt-4 text-xs font-semibold text-foreground">
+              <p className="mb-1">Licencia de Tránsito (LT) — opcional</p>
+              <LtPdfDropzone
+                file={ltFile}
+                onFile={(f) => void seleccionarLt(f)}
+                disabled={acting}
+                ariaLabel="Licencia de Tránsito (LT)"
               />
               <span className="mt-1 block text-[11px] font-normal opacity-60">
                 Se adjunta al expediente del trámite y entra al consolidado al generarlo o regenerarlo.
               </span>
-            </label>
+            </div>
             <LtOcrPanel estado={ltOcr} tramite={approveTarget} />
             <div className="mt-5 flex gap-3">
               <button
@@ -1965,7 +2132,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Elegir mandatario del mandato"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="firma" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Elige el mandatario que firma</h2>
             </FranjaDialogo>
@@ -2042,7 +2209,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Asignar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="placa" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Asignar placa al trámite</h2>
             </FranjaDialogo>
@@ -2103,7 +2270,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Liberar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="devolucion" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Liberar placa</h2>
             </FranjaDialogo>
@@ -2136,7 +2303,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Decidir revocatoria"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="mazo" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Decidir revocatoria</h2>
             </FranjaDialogo>
@@ -2290,7 +2457,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Actualizar placa"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="lapiz" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Corregir placa</h2>
             </FranjaDialogo>
@@ -2334,7 +2501,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Rechazar trámite"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="alerta" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Motivo del rechazo</h2>
             </FranjaDialogo>
@@ -2412,18 +2579,19 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           aria-modal="true"
           aria-label="Adjuntar Licencia de Tránsito"
         >
-          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto p-6 ${DIALOGO_PANEL_CLS}`}>
+          <div className={`w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain p-6 ${DIALOGO_PANEL_CLS}`}>
             <FranjaDialogo icono="archivo-subir" className="-mx-6 -mt-6 mb-4">
               <h2 className={`text-lg font-semibold ${DIALOGO_TITULO_CLS}`}>Adjuntar Licencia de Tránsito (LT)</h2>
             </FranjaDialogo>
             <p className="mt-2 text-sm opacity-80">{ltTarget.referenceNumber}</p>
-            <input
-              type="file"
-              accept="application/pdf,image/jpeg,image/png,image/webp"
-              aria-label="Archivo de la Licencia de Tránsito"
-              className={`mt-4 ${OT_INPUT_CLS}`}
-              onChange={(e) => void seleccionarLt(e.target.files?.[0] ?? null)}
-            />
+            <div className="mt-4">
+              <LtPdfDropzone
+                file={ltFile}
+                onFile={(f) => void seleccionarLt(f)}
+                disabled={acting}
+                ariaLabel="Archivo de la Licencia de Tránsito"
+              />
+            </div>
             <p className="mt-1 text-[11px] opacity-60">
               Reemplaza la LT previa si existe; regenera el consolidado para incluirla.
             </p>
@@ -2493,6 +2661,10 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         loading={preview.loading}
         error={preview.error}
         onDownload={preview.download ? () => void handlePreviewDownload() : undefined}
+        // Bug #14912 — el visor abre otra pestaña (el navegador guardaría el PDF con un GUID): el
+        // aviso de esta pantalla ofrece «Descargar» con el nombre del servidor.
+        descargaEnAviso
+        nombreArchivo={preview.download?.filename ?? null}
         notice={
           preview.radicadoEn || preview.definitivo || preview.fallo ? (
             <div className="space-y-2">
