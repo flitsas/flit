@@ -19,7 +19,8 @@ public sealed record CancelarLoteCargaDocumentosResultado(bool Ok, CargaDocument
 public sealed class CancelarLoteCargaDocumentosHandler(
     ICargaDocumentosLoteRepository repositorio,
     ICargaDocumentosTemporales temporales,
-    TimeProvider? reloj = null)
+    TimeProvider? reloj = null,
+    LicenciasOt.LicenciasOtContextoFresco? licencias = null)
 {
     public async Task<CancelarLoteCargaDocumentosResultado> HandleAsync(
         CargaDocumentosPrincipal principal, Guid loteId, CancellationToken ct = default)
@@ -34,6 +35,7 @@ public sealed class CancelarLoteCargaDocumentosHandler(
         switch (r.Estado)
         {
             case CancelarLoteCargaEstado.Cancelado:
+                licencias?.Olvidar(loteId); // HU #15066: la foto fresca de un lote cancelado no se retiene
                 if (r.Purga is { } purga)
                     temporales.Descartar(purga.RutasAlmacen);
                 return CancelarLoteCargaDocumentosResultado.Exito;

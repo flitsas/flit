@@ -24,7 +24,8 @@ public sealed partial class PurgarCargaDocumentosVencidosHandler(
     ICargaDocumentosLoteRepository repositorio,
     ICargaDocumentosTemporales temporales,
     ILogger<PurgarCargaDocumentosVencidosHandler>? logger = null,
-    TimeProvider? reloj = null)
+    TimeProvider? reloj = null,
+    LicenciasOt.LicenciasOtContextoFresco? licencias = null)
 {
     /// <summary>Lotes que se purgan como mucho por ciclo; el carril repite el ciclo mientras salga lleno.</summary>
     public const int MaxPorCiclo = 100;
@@ -47,6 +48,7 @@ public sealed partial class PurgarCargaDocumentosVencidosHandler(
             {
                 // NoPurgado = otro ciclo, la cancelación o una actividad reciente se adelantaron: no es un error.
                 var r = await repositorio.PurgarAsync(lote.LoteId, lote.TenantId, politica, ct).ConfigureAwait(false);
+                licencias?.Olvidar(lote.LoteId); // HU #15066: lote vencido o purgado, la foto fresca no sobrevive
                 if (!r.Purgado)
                     continue;
                 purgados++;

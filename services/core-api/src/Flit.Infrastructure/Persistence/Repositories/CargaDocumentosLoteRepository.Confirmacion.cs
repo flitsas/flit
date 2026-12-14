@@ -207,6 +207,22 @@ internal sealed partial class CargaDocumentosLoteRepository : ICargaDocumentosCo
                     return false;
                 }
 
+                // HU #15066 (Habeas Data) — en el lote de licencias del OT el JSON del OCR (propietario, documento…) solo se guardó para
+                // pasarlo ya calculado a la LT individual. En cuanto el archivo queda en estado TERMINAL (adjuntado, omitido o fallido
+                // no reintentable) se descarta, conservando solo el veredicto; no espera a la purga. Un fallo reintentable lo conserva
+                // porque el reintento lo necesita.
+                var terminal = estado != CargaDocumentosConfirmEstado.Fallido || !CargaDocumentosMotivos.EsReintentable(motivo);
+                if (terminal)
+                    await db.Database.ExecuteSqlInterpolatedAsync(
+                        $"""
+                        UPDATE tramites.carga_documentos_files f
+                           SET ocr_data = CASE WHEN f.ocr_data ? '_veredicto'
+                                               THEN jsonb_build_object('_veredicto', f.ocr_data -> '_veredicto') ELSE NULL END
+                         WHERE f.id = {archivoId} AND f.tenant_id = {tenantId} AND f.batch_id = {loteId} AND f.ocr_data IS NOT NULL
+                           AND EXISTS (SELECT 1 FROM tramites.carga_documentos_batches b
+                                        WHERE b.id = f.batch_id AND b.tenant_id = f.tenant_id AND b.kind = {CargaDocumentosTipoLote.LicenciasOt})
+                        """, ct).ConfigureAwait(false);
+
                 if (estado == CargaDocumentosConfirmEstado.Adjuntado)
                     await db.CargaDocumentosBatches.Where(b => b.Id == loteId && b.TenantId == tenantId)
                         .ExecuteUpdateAsync(

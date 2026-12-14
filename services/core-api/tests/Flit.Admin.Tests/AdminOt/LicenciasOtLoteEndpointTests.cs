@@ -169,6 +169,62 @@ public sealed class LicenciasOtLoteEndpointTests : IClassFixture<LicenciasOtLote
         r.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
 
+    public static TheoryData<string, string> RutasConLote => new()
+    {
+        { "GET", Ruta + "/" + LoteAjeno },
+        { "POST", Ruta + "/" + LoteAjeno + "/archivos" },
+        { "POST", Ruta + "/" + LoteAjeno + "/iniciar" },
+        { "GET", Ruta + "/" + LoteAjeno + "/revision" },
+        { "PATCH", Ruta + "/" + LoteAjeno + "/revision" },
+        { "GET", Ruta + "/" + LoteAjeno + "/archivos/" + LoteAjeno + "/contenido" },
+        { "POST", Ruta + "/" + LoteAjeno + "/confirmar" },
+        { "POST", Ruta + "/" + LoteAjeno + "/reintentar" },
+        { "GET", Ruta + "/" + LoteAjeno + "/resultado" },
+        { "POST", Ruta + "/" + LoteAjeno + "/cancelar" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RutasConLote))]
+    public async Task OtLoteDeDocumentos_EnCualquierRutaDeLicencias_404_Indistinguible(string metodo, string ruta)
+    {
+        _factory.Lotes.ObtenerDelPrincipalAsync(LoteAjeno, TenantOt, UsuarioId, Arg.Any<CancellationToken>()).Returns(new CargaDocumentosBatch
+        {
+            Id = LoteAjeno, TenantId = TenantOt, PrincipalKey = UsuarioId, Kind = CargaDocumentosTipoLote.Documentos,
+            Status = CargaDocumentosLoteEstado.ListoRevision,
+        });
+        var req = Pedido(metodo, ruta, OtAdmin());
+        if (metodo == "POST" && ruta.EndsWith("/archivos", StringComparison.Ordinal))
+        {
+            var multi = new MultipartFormDataContent { { new ByteArrayContent("%PDF-1.4"u8.ToArray()), "file", "a.pdf" } };
+            req.Content = multi;
+        }
+
+        var r = await _factory.CreateClient().SendAsync(req, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.NotFound, await r.Content.ReadAsStringAsync(Ct));
+        (await Raiz(r)).GetProperty("error").GetString().Should().Be("lote_no_encontrado");
+        await _factory.Lotes.DidNotReceiveWithAnyArgs().AgregarArchivosAsync(default, default, default, default!, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task OtSubirMasDe20Mb_413_SinLeerElCuerpo()
+    {
+        _factory.Lotes.ObtenerDelPrincipalAsync(LoteAjeno, TenantOt, UsuarioId, Arg.Any<CancellationToken>()).Returns(new CargaDocumentosBatch
+        {
+            Id = LoteAjeno, TenantId = TenantOt, PrincipalKey = UsuarioId, Kind = CargaDocumentosTipoLote.LicenciasOt,
+            Status = CargaDocumentosLoteEstado.Subiendo, DekWrapped = [1],
+        });
+        var grande = new byte[22 * 1024 * 1024];
+        "%PDF-1.4"u8.CopyTo(grande);
+        var req = Pedido("POST", Ruta + "/" + LoteAjeno + "/archivos", OtAdmin());
+        req.Content = new MultipartFormDataContent { { new ByteArrayContent(grande), "file", "grande.pdf" } };
+
+        var r = await _factory.CreateClient().SendAsync(req, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.RequestEntityTooLarge, await r.Content.ReadAsStringAsync(Ct));
+        await _factory.Lotes.DidNotReceiveWithAnyArgs().AgregarArchivosAsync(default, default, default, default!, default, default, default, default);
+    }
+
     private static async Task<JsonElement> Raiz(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct)).RootElement.Clone();
 

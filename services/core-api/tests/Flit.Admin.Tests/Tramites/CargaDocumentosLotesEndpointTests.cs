@@ -99,6 +99,47 @@ public sealed class CargaDocumentosLotesEndpointTests : IClassFixture<CargaDocum
         r.StatusCode.Should().Be(HttpStatusCode.NotFound, await r.Content.ReadAsStringAsync(Ct));
     }
 
+    public static TheoryData<string, string> RutasConLoteAjeno
+    {
+        get
+        {
+            const string id = "00000000-0000-4000-8000-0000000015a1";
+            return new()
+            {
+                { "GET", Base + "/" + id },
+                { "POST", Base + "/" + id + "/archivos" },
+                { "POST", Base + "/" + id + "/iniciar" },
+                { "GET", Base + "/" + id + "/revision" },
+                { "PATCH", Base + "/" + id + "/revision" },
+                { "GET", Base + "/" + id + "/archivos/" + id + "/contenido" },
+                { "POST", Base + "/" + id + "/confirmar" },
+                { "POST", Base + "/" + id + "/reintentar" },
+                { "GET", Base + "/" + id + "/resultado" },
+                { "POST", Base + "/" + id + "/cancelar" },
+            };
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(RutasConLoteAjeno))]
+    public async Task UnLoteDeLicenciasDelOt_EnCualquierRutaDeLaCompania_404_Indistinguible(string metodo, string ruta)
+    {
+        var id = Guid.Parse("00000000-0000-4000-8000-0000000015a1");
+        _factory.Repo.ObtenerDelPrincipalAsync(id, TenantA, UsuarioId, Arg.Any<CancellationToken>()).Returns(new CargaDocumentosBatch
+        {
+            Id = id, TenantId = TenantA, PrincipalKey = UsuarioId, Kind = CargaDocumentosTipoLote.LicenciasOt,
+            Status = CargaDocumentosLoteEstado.ListoRevision, DekWrapped = [1],
+        });
+        var req = Pedido(metodo, ruta, Token([Permiso]));
+        if (metodo == "PATCH")
+            req.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+
+        var r = await _factory.CreateClient().SendAsync(req, Ct);
+
+        r.StatusCode.Should().Be(HttpStatusCode.NotFound, await r.Content.ReadAsStringAsync(Ct));
+        await _factory.Repo.DidNotReceiveWithAnyArgs().AgregarArchivosAsync(default, default, default, default!, default, default, default, default);
+    }
+
     private static string Token(IEnumerable<string> permisos)
     {
         var claims = new List<Claim>

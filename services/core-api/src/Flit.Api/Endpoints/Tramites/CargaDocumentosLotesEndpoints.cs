@@ -4,6 +4,7 @@ using Flit.Api.Authorization;
 using Flit.Queries.Domain.Tenancy;
 using Flit.Tramites.Application.Storage;
 using Flit.Tramites.Application.UseCases.CargaDocumentos;
+using Flit.Tramites.Domain.Entities.CargaDocumentos;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
@@ -116,7 +117,7 @@ internal static partial class CargaDocumentosLotesEndpoints
             return Results.Unauthorized();
 
         var lote = await handler.ActivoAsync(principal, ct).ConfigureAwait(false);
-        return lote is null ? Results.NoContent() : Results.Ok(lote);
+        return lote is null || lote.Tipo != CargaDocumentosTipoLote.Documentos ? Results.NoContent() : Results.Ok(lote);
     }
 
     private static async Task<IResult> PorIdAsync(
@@ -130,15 +131,29 @@ internal static partial class CargaDocumentosLotesEndpoints
             return Results.Unauthorized();
 
         var lote = await handler.PorIdAsync(principal, id, ct).ConfigureAwait(false);
-        return lote is null
+        return lote is null || lote.Tipo != CargaDocumentosTipoLote.Documentos
             ? Problema(StatusCodes.Status404NotFound, CargaDocumentosErrores.LoteNoEncontrado, CargaDocumentosErrores.MensajeLoteNoEncontrado)
             : Results.Ok(lote);
+    }
+
+    /// <summary>
+    /// HU #15066 — defensa de tipo: un lote de otro tipo es INDISTINGUIBLE de uno inexistente (404 <c>lote_no_encontrado</c>) en las
+    /// rutas de la compañía (<c>documentos</c>) y en las del OT (<c>licencias_ot</c>). <c>null</c> = el lote es del tipo esperado o no existe (el handler responde su propio 404 y el resto de estados).
+    /// </summary>
+    internal static async Task<IResult?> GuardarTipoAsync(
+        GetLoteCargaDocumentosHandler lectura, CargaDocumentosPrincipal principal, Guid id, string tipoEsperado, CancellationToken ct)
+    {
+        var tipo = await lectura.TipoAsync(principal, id, ct).ConfigureAwait(false);
+        return tipo is not null && tipo != tipoEsperado
+            ? Problema(StatusCodes.Status404NotFound, CargaDocumentosErrores.LoteNoEncontrado, CargaDocumentosErrores.MensajeLoteNoEncontrado)
+            : null;
     }
 
     private static async Task<IResult> SubirAsync(
         Guid id,
         HttpContext http,
         SubirArchivoCargaDocumentosHandler handler,
+        GetLoteCargaDocumentosHandler lectura,
         ICargaDocumentosOcrSwitch ocrSwitch,
         IOtClientProcedureRepository bandeja,
         CancellationToken ct)
@@ -146,7 +161,7 @@ internal static partial class CargaDocumentosLotesEndpoints
         if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
             return Results.Unauthorized();
 
-        return await SubirConPrincipalAsync(id, http, principal, handler, ocrSwitch, ct).ConfigureAwait(false);
+        return await SubirConPrincipalAsync(id, http, principal, handler, lectura, ocrSwitch, CargaDocumentosTipoLote.Documentos, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -158,17 +173,28 @@ internal static partial class CargaDocumentosLotesEndpoints
         HttpContext http,
         CargaDocumentosPrincipal principal,
         SubirArchivoCargaDocumentosHandler handler,
+        GetLoteCargaDocumentosHandler lectura,
         ICargaDocumentosOcrSwitch ocrSwitch,
+        string tipoEsperado,
         CancellationToken ct)
     {
-        // El tope se fija ANTES de leer el cuerpo: el zip puede pesar hasta el límite vigente (200 MB por defecto), no los 28 MB de Kestrel.
+        // Antes de leer nada: lote de otro tipo ⇒ 404 indistinguible.
+        if (await GuardarTipoAsync(lectura, principal, id, tipoEsperado, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
+
+        // El tope se fija ANTES de leer el cuerpo. Documentos: el zip puede pesar hasta el límite vigente (200 MB por defecto), no los
+        // 28 MB de Kestrel. Licencias del OT (HU #15066): un solo PDF, tope de la LT individual (20 MB) y 413 sin tocar el disco.
         var config = await ocrSwitch.GetAsync(ct).ConfigureAwait(false);
-        var tope = config.MaxZipBytes;
+        var licencias = tipoEsperado == CargaDocumentosTipoLote.LicenciasOt;
+        var tope = licencias ? Flit.Tramites.Application.UseCases.ProcedureInstances.AttachmentRules.MaxSizeBytes : config.MaxZipBytes;
+        var mensajeGrande = licencias
+            ? "El archivo supera los 20 MB permitidos para una licencia."
+            : CargaDocumentosErrores.MensajeZipGrande(config.MaxZipMb);
         var topeCuerpo = tope + SobrecargaMultipart;
         if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limite)
             limite.MaxRequestBodySize = topeCuerpo;
         if (http.Request.ContentLength > topeCuerpo)
-            return Problema(StatusCodes.Status413PayloadTooLarge, CargaDocumentosErrores.ArchivoMuyGrande, CargaDocumentosErrores.MensajeZipGrande(config.MaxZipMb));
+            return Problema(StatusCodes.Status413PayloadTooLarge, CargaDocumentosErrores.ArchivoMuyGrande, mensajeGrande);
 
         if (!MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var media)
             || !"multipart/form-data".Equals(media.MediaType.Value, StringComparison.OrdinalIgnoreCase)
@@ -217,7 +243,7 @@ internal static partial class CargaDocumentosLotesEndpoints
         }
 
         if (demasiadoGrande)
-            return Problema(StatusCodes.Status413PayloadTooLarge, CargaDocumentosErrores.ArchivoMuyGrande, CargaDocumentosErrores.MensajeZipGrande(config.MaxZipMb));
+            return Problema(StatusCodes.Status413PayloadTooLarge, CargaDocumentosErrores.ArchivoMuyGrande, mensajeGrande);
         if (!recibido)
             return Problema(StatusCodes.Status400BadRequest, CargaDocumentosErrores.ArchivoRequerido, "Falta el archivo.");
 

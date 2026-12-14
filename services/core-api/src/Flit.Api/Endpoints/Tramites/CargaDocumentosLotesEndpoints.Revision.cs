@@ -4,6 +4,7 @@ using Flit.Tramites.Application.UseCases.CargaDocumentos.Confirmacion;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Resultado;
 using Flit.Tramites.Application.UseCases.CargaDocumentos.Revision;
+using Flit.Tramites.Domain.Entities.CargaDocumentos;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Net.Http.Headers;
 
@@ -83,11 +84,14 @@ internal static partial class CargaDocumentosLotesEndpoints
         Guid id,
         HttpContext http,
         IniciarLoteCargaDocumentosHandler handler,
+        GetLoteCargaDocumentosHandler lectura,
         IOtClientProcedureRepository bandeja,
         CancellationToken ct)
     {
         if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
             return Results.Unauthorized();
+        if (await GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.Documentos, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
 
         var error = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
         return error is null ? Results.Accepted() : ProblemaDe(error, []);
@@ -118,11 +122,14 @@ internal static partial class CargaDocumentosLotesEndpoints
         Guid archivoId,
         HttpContext http,
         AbrirArchivoCargaDocumentosHandler handler,
+        GetLoteCargaDocumentosHandler lectura,
         IOtClientProcedureRepository bandeja,
         CancellationToken ct)
     {
         if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
             return Results.Unauthorized();
+        if (await GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.Documentos, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
 
         return await AbrirArchivoConPrincipalAsync(id, archivoId, http, principal, handler, ct).ConfigureAwait(false);
     }
@@ -159,11 +166,14 @@ internal static partial class CargaDocumentosLotesEndpoints
         [FromBody] DecisionesRevisionBody? body,
         HttpContext http,
         GuardarDecisionesRevisionCargaDocumentosHandler handler,
+        GetLoteCargaDocumentosHandler lectura,
         IOtClientProcedureRepository bandeja,
         CancellationToken ct)
     {
         if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
             return Results.Unauthorized();
+        if (await GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.Documentos, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
 
         var decisiones = body?.Decisiones?
             .Select(d => d is null ? null! : new DecisionRevisionEntrada(d.ArchivoId, d.Incluir, d.DocTipo, d.InstanceId, d.Reemplazar))
@@ -197,11 +207,14 @@ internal static partial class CargaDocumentosLotesEndpoints
         [FromBody] ReintentarLoteBody? body,
         HttpContext http,
         ReintentarLoteCargaDocumentosHandler handler,
+        GetLoteCargaDocumentosHandler lectura,
         IOtClientProcedureRepository bandeja,
         CancellationToken ct)
     {
         if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
             return Results.Unauthorized();
+        if (await GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.Documentos, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
 
         var r = await handler.HandleAsync(principal, id, body?.ArchivoIds, ct).ConfigureAwait(false);
         return r.Ok ? Results.Json(r.Valor, statusCode: StatusCodes.Status202Accepted) : ProblemaDe(r.Error!, []);
@@ -225,11 +238,14 @@ internal static partial class CargaDocumentosLotesEndpoints
         Guid id,
         HttpContext http,
         CancelarLoteCargaDocumentosHandler handler,
+        GetLoteCargaDocumentosHandler lectura,
         IOtClientProcedureRepository bandeja,
         CancellationToken ct)
     {
         if (await PrincipalAsync(http, bandeja, ct).ConfigureAwait(false) is not { } principal)
             return Results.Unauthorized();
+        if (await GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.Documentos, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
 
         var r = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
         return r.Ok ? Results.NoContent() : ProblemaDe(r.Error!, []);

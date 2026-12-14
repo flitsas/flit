@@ -17,8 +17,10 @@ namespace Flit.Tramites.Application.UseCases.CargaDocumentos.LicenciasOt;
 ///   <c>no_disponible</c> con «OCR no disponible» y el archivo sigue (sin asignar si el nombre no lo ubicó).</item>
 ///   <item><b>Asignación por OCR</b> si el nombre no ubicó el archivo: placa leída, luego VIN leído, contra los trámites del lote.</item>
 ///   <item><b>Veredicto</b>: «no parece licencia» (<c>no_es_licencia</c>) y «otro vehículo» (<c>otro_vehiculo</c>) dejan el archivo
-///   desmarcado; el resto, marcado por defecto. El veredicto guarda solo placa y VIN leídos y si parece LT dentro de <c>ocr_data</c>
-///   (que la purga anula); nunca va a registros ni a la auditoría.</item>
+///   desmarcado; el resto, marcado por defecto. En <c>ocr_data</c> se guarda el JSON COMPLETO del OCR
+///   (puede traer propietario y documento: PII alta) más el veredicto <c>_veredicto</c> (con <c>lt</c>: placa y VIN leídos y si parece LT),
+///   porque el adjuntado necesita el OCR ya calculado. Al quedar el archivo en estado terminal en la confirmación, el repositorio deja
+///   solo <c>_veredicto</c>; la purga anula el resto. Nunca va a registros ni a la auditoría.</item>
 /// </list>
 /// No adjunta nada ni cambia ningún trámite.
 /// </summary>

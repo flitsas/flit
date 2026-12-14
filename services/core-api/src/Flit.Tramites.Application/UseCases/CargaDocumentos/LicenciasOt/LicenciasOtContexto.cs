@@ -74,6 +74,10 @@ public sealed class LicenciasOtContextoFresco(TimeProvider? reloj = null, TimeSp
         ArgumentNullException.ThrowIfNull(cargar);
         var ahora = Ahora;
         var limite = vigencia ?? VigenciaPredeterminada;
+        // TTL: se barren las fotos vencidas de cualquier lote para que el singleton no retenga lotes que nadie vuelve a consultar.
+        foreach (var kv in _porLote)
+            if (ahora - kv.Value.Desde >= limite)
+                _porLote.TryRemove(kv);
         var entrada = _porLote.AddOrUpdate(
             loteId,
             _ => (ahora, new Lazy<Task<LicenciasOtFoto>>(cargar)),

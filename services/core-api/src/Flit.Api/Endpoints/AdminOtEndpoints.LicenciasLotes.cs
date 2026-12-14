@@ -130,22 +130,24 @@ public static partial class AdminOtEndpoints
 
     private static async Task<IResult> SubirLicenciasAsync(
         Guid id, HttpContext http, [FromQuery] Guid? transitOfficeId, SubirArchivoCargaDocumentosHandler handler,
-        ICargaDocumentosOcrSwitch ocrSwitch, IOtClientProcedureRepository bandeja, ITransitOfficeCatalog catalogo,
+        GetLoteCargaDocumentosHandler lectura, ICargaDocumentosOcrSwitch ocrSwitch, IOtClientProcedureRepository bandeja, ITransitOfficeCatalog catalogo,
         FlitDbContext db, CancellationToken ct)
     {
         var (principal, error) = await PrincipalLicenciasAsync(http, transitOfficeId, bandeja, catalogo, db, ct).ConfigureAwait(false);
         if (principal is null)
             return error!;
-        return await CargaDocumentosLotesEndpoints.SubirConPrincipalAsync(id, http, principal, handler, ocrSwitch, ct).ConfigureAwait(false);
+        return await CargaDocumentosLotesEndpoints.SubirConPrincipalAsync(id, http, principal, handler, lectura, ocrSwitch, CargaDocumentosTipoLote.LicenciasOt, ct).ConfigureAwait(false);
     }
 
     private static async Task<IResult> IniciarLicenciasAsync(
         Guid id, HttpContext http, [FromQuery] Guid? transitOfficeId, IniciarLoteCargaDocumentosHandler handler,
-        IOtClientProcedureRepository bandeja, ITransitOfficeCatalog catalogo, FlitDbContext db, CancellationToken ct)
+        GetLoteCargaDocumentosHandler lectura, IOtClientProcedureRepository bandeja, ITransitOfficeCatalog catalogo, FlitDbContext db, CancellationToken ct)
     {
         var (principal, error) = await PrincipalLicenciasAsync(http, transitOfficeId, bandeja, catalogo, db, ct).ConfigureAwait(false);
         if (principal is null)
             return error!;
+        if (await CargaDocumentosLotesEndpoints.GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.LicenciasOt, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
         var e = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
         return e is null ? Results.Accepted() : CargaDocumentosLotesEndpoints.ProblemaDe(e, []);
     }
@@ -178,11 +180,13 @@ public static partial class AdminOtEndpoints
 
     private static async Task<IResult> AbrirLicenciasAsync(
         Guid id, Guid archivoId, HttpContext http, [FromQuery] Guid? transitOfficeId, AbrirArchivoCargaDocumentosHandler handler,
-        IOtClientProcedureRepository bandeja, ITransitOfficeCatalog catalogo, FlitDbContext db, CancellationToken ct)
+        GetLoteCargaDocumentosHandler lectura, IOtClientProcedureRepository bandeja, ITransitOfficeCatalog catalogo, FlitDbContext db, CancellationToken ct)
     {
         var (principal, error) = await PrincipalLicenciasAsync(http, transitOfficeId, bandeja, catalogo, db, ct).ConfigureAwait(false);
         if (principal is null)
             return error!;
+        if (await CargaDocumentosLotesEndpoints.GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.LicenciasOt, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
         return await CargaDocumentosLotesEndpoints.AbrirArchivoConPrincipalAsync(id, archivoId, http, principal, handler, ct).ConfigureAwait(false);
     }
 
@@ -205,9 +209,8 @@ public static partial class AdminOtEndpoints
         var (principal, error) = await PrincipalLicenciasAsync(http, transitOfficeId, bandeja, catalogo, db, ct).ConfigureAwait(false);
         if (principal is null)
             return error!;
-        var lote = await lectura.PorIdAsync(principal, id, ct).ConfigureAwait(false);
-        if (lote is null || lote.Tipo != CargaDocumentosTipoLote.LicenciasOt)
-            return CargaDocumentosLotesEndpoints.Problema(StatusCodes.Status404NotFound, CargaDocumentosErrores.LoteNoEncontrado, CargaDocumentosErrores.MensajeLoteNoEncontrado);
+        if (await CargaDocumentosLotesEndpoints.GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.LicenciasOt, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
         var r = await handler.HandleAsync(principal, id, body?.ArchivoIds, ct).ConfigureAwait(false);
         return r.Ok ? Results.Json(r.Valor, statusCode: StatusCodes.Status202Accepted) : CargaDocumentosLotesEndpoints.ProblemaDe(r.Error!, []);
     }
@@ -231,9 +234,8 @@ public static partial class AdminOtEndpoints
         var (principal, error) = await PrincipalLicenciasAsync(http, transitOfficeId, bandeja, catalogo, db, ct).ConfigureAwait(false);
         if (principal is null)
             return error!;
-        var lote = await lectura.PorIdAsync(principal, id, ct).ConfigureAwait(false);
-        if (lote is null || lote.Tipo != CargaDocumentosTipoLote.LicenciasOt)
-            return CargaDocumentosLotesEndpoints.Problema(StatusCodes.Status404NotFound, CargaDocumentosErrores.LoteNoEncontrado, CargaDocumentosErrores.MensajeLoteNoEncontrado);
+        if (await CargaDocumentosLotesEndpoints.GuardarTipoAsync(lectura, principal, id, CargaDocumentosTipoLote.LicenciasOt, ct).ConfigureAwait(false) is { } ajeno)
+            return ajeno;
         var r = await handler.HandleAsync(principal, id, ct).ConfigureAwait(false);
         return r.Ok ? Results.NoContent() : CargaDocumentosLotesEndpoints.ProblemaDe(r.Error!, []);
     }

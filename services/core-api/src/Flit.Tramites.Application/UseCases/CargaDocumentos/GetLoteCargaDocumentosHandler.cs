@@ -24,6 +24,20 @@ public sealed class GetLoteCargaDocumentosHandler(
         return lote is null ? null : await ADtoAsync(lote, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// HU #15066 — tipo (<c>documentos</c> | <c>licencias_ot</c>) del lote PROPIO, sin armar el DTO (una sola lectura). <c>null</c> si no
+    /// existe o es de otra persona o compañía. Lo usan las rutas para responder 404 indistinguible ante un lote de otro tipo.
+    /// </summary>
+    public async Task<string?> TipoAsync(CargaDocumentosPrincipal principal, Guid loteId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        if (principal.TenantId is not { } tenantId || tenantId == Guid.Empty
+            || !Guid.TryParse(principal.Clave, out var principalKey) || principalKey == Guid.Empty)
+            return null;
+
+        return (await repositorio.ObtenerDelPrincipalAsync(loteId, tenantId, principalKey, ct).ConfigureAwait(false))?.Kind;
+    }
+
     /// <summary>Lote activo del principal en la compañía con la que trabaja, o <c>null</c> (HTTP 204).</summary>
     public async Task<LoteCargaDocumentosDto?> ActivoAsync(CargaDocumentosPrincipal principal, CancellationToken ct = default)
     {

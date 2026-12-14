@@ -143,4 +143,66 @@ public sealed class CargaLicenciasOtIntegrationTests(PostgresDatabaseFixture fix
         await ctx.Database.ExecuteSqlRawAsync(sqlUp, Ct); // idempotente
         (await ColumnasAsync()).Should().Be(2);
     }
+
+    private async Task<(Guid Lote, Guid Archivo)> LoteConfirmandoConOcrAsync(ProcedureInstance t, string tipo)
+    {
+        var id = Guid.CreateVersion7();
+        await using (var ctx = NewContext())
+            await new CargaDocumentosLoteRepository(ctx).CrearAsync(Nuevo(id, t, tipo), Ct);
+        var archivo = new NuevoArchivoLote(
+            Guid.CreateVersion7(), t.Id, "LT.pdf", null, "application/pdf", Pdf.Length, new string('a', 64), "tmp/" + Guid.NewGuid().ToString("N"));
+        await using (var ctx = NewContext())
+            await new CargaDocumentosLoteRepository(ctx).AgregarArchivosAsync(id, Company, User, [archivo], 600, long.MaxValue, DateTimeOffset.UtcNow, Ct);
+        await using var sql = NewContext();
+        var ocrJson = "{\"propietario\":\"Ana Perez\",\"documento\":\"123\",\"_veredicto\":{\"lt\":{\"parece\":true}}}";
+        await sql.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE tramites.carga_documentos_files SET ocr_data = {ocrJson}::jsonb, confirm_status='pendiente' WHERE id = {archivo.Id}", Ct);
+        await sql.Database.ExecuteSqlRawAsync("UPDATE tramites.carga_documentos_batches SET status='confirmando' WHERE id = {0}", [id], Ct);
+        return (id, archivo.Id);
+    }
+
+    private async Task<string?> OcrDataAsync(Guid archivo)
+    {
+        await using var ctx = NewContext();
+        return await ctx.Database.SqlQueryRaw<string>(
+            "SELECT ocr_data::text AS \"Value\" FROM tramites.carga_documentos_files WHERE id = {0}", archivo).SingleOrDefaultAsync(Ct);
+    }
+
+    [PostgresFact]
+    public async Task Al_quedar_terminal_el_archivo_de_licencias_conserva_solo_el_veredicto_y_un_fallo_reintentable_conserva_el_ocr()
+    {
+        var t = await SembrarAsync();
+        var (lote, archivo) = await LoteConfirmandoConOcrAsync(t, CargaDocumentosTipoLote.LicenciasOt);
+
+        await using (var ctx = NewContext())
+            (await new CargaDocumentosLoteRepository(ctx).GuardarConfirmacionAsync(
+                Company, lote, archivo, new ResultadoConfirmacionArchivo(CargaDocumentosConfirmEstado.Fallido, CargaDocumentosMotivos.ErrorTecnico),
+                DateTimeOffset.UtcNow, Ct)).Should().BeTrue();
+        (await OcrDataAsync(archivo)).Should().Contain("propietario", "un fallo reintentable necesita el OCR para el reintento");
+
+        await using (var ctx = NewContext())
+            await ctx.Database.ExecuteSqlRawAsync("UPDATE tramites.carga_documentos_files SET confirm_status='pendiente' WHERE id = {0}", [archivo], Ct);
+        await using (var ctx = NewContext())
+            (await new CargaDocumentosLoteRepository(ctx).GuardarConfirmacionAsync(
+                Company, lote, archivo, new ResultadoConfirmacionArchivo(CargaDocumentosConfirmEstado.Adjuntado, null, null),
+                DateTimeOffset.UtcNow, Ct)).Should().BeTrue();
+
+        var ocr = await OcrDataAsync(archivo);
+        ocr.Should().NotContain("propietario").And.NotContain("documento");
+        ocr.Should().Contain("_veredicto").And.Contain("parece");
+    }
+
+    [PostgresFact]
+    public async Task El_lote_de_documentos_no_se_toca_al_cerrar_un_archivo()
+    {
+        var t = await SembrarAsync();
+        var (lote, archivo) = await LoteConfirmandoConOcrAsync(t, CargaDocumentosTipoLote.Documentos);
+
+        await using (var ctx = NewContext())
+            (await new CargaDocumentosLoteRepository(ctx).GuardarConfirmacionAsync(
+                Company, lote, archivo, new ResultadoConfirmacionArchivo(CargaDocumentosConfirmEstado.Omitido, CargaDocumentosMotivos.DesmarcadoPorUsuario),
+                DateTimeOffset.UtcNow, Ct)).Should().BeTrue();
+
+        (await OcrDataAsync(archivo)).Should().Contain("propietario");
+    }
 }

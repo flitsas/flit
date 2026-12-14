@@ -56,8 +56,11 @@ public sealed class AnalizarArchivoCargaDocumentosHandler(
 
         // HU #15066 — el lote de licencias del OT se analiza con su propio paso (asignación por nombre/OCR y cotejo de la LT); el
         // reclamo, el lease, los intentos y el cierre del archivo son los mismos.
-        if (lote.Kind == CargaDocumentosTipoLote.LicenciasOt && licencias is not null)
+        // Fallar cerrado: un lote de licencias NUNCA cae al análisis de documentos (clasificaría y asignaría tipos de otro dominio).
+        if (lote.Kind == CargaDocumentosTipoLote.LicenciasOt)
         {
+            if (licencias is null)
+                throw new InvalidOperationException("El paso de análisis de licencias del OT no está registrado (error_tecnico).");
             var resultadoLt = await licencias.AnalizarAsync(lote, archivo, leido.Contenido, presupuestoOcr, ct).ConfigureAwait(false);
             var guardadoLt = await repositorio.GuardarAnalisisAsync(lote.TenantId, lote.Id, archivo.Id, resultadoLt, ahora, ct).ConfigureAwait(false);
             return guardadoLt ? AnalisisArchivoDesenlace.Analizado : AnalisisArchivoDesenlace.NoAplicado;

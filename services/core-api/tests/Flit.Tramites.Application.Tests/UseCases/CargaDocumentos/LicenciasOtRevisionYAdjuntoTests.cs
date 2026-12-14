@@ -246,3 +246,95 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         d.Should().Be(AdjuntoArchivoDesenlace.Adjuntado);
     }
 }
+
+/// <summary>HU #15066 (hallazgos de seguridad) — fallar cerrado, foto fresca y limpieza del OCR al terminar.</summary>
+public sealed class LicenciasOtEndurecimientoTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Un_lote_de_licencias_sin_el_paso_de_licencias_falla_cerrado_y_no_cae_al_analisis_de_documentos()
+    {
+        var lote = new CargaDocumentosBatch
+        {
+            Id = Guid.NewGuid(), TenantId = Guid.NewGuid(), Kind = CargaDocumentosTipoLote.LicenciasOt, DekWrapped = [1],
+            Status = CargaDocumentosLoteEstado.Analizando,
+        };
+        var archivo = new CargaDocumentosFile { Id = Guid.NewGuid(), BatchId = lote.Id, TenantId = lote.TenantId, OriginalName = "x.pdf", StoragePath = "tmp/x", Mimetype = CargaDocumentosFormato.Pdf };
+        var temporales = Substitute.For<ICargaDocumentosTemporales>();
+        temporales.LeerAsync(default, default, default, default!, default!, default).ReturnsForAnyArgs(async ci =>
+        {
+            await ci.ArgAt<Stream>(4).WriteAsync("%PDF-1.4 x"u8.ToArray());
+            return true;
+        });
+        var repo = Substitute.For<ICargaDocumentosProcesoRepository>();
+        var ocr = Substitute.For<Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso.ICargaDocumentosOcrPaso>();
+        var h = new Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso.AnalizarArchivoCargaDocumentosHandler(
+            repo, temporales, ocr, new Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoCache(),
+            new Flit.Tramites.Application.UseCases.CargaDocumentos.Proceso.CargaDocumentosContextoLoteCargador(null!, null!, null!),
+            null, null);
+
+        var accion = async () => await h.HandleAsync(new ArchivoLoteReclamado(lote, archivo), Ct);
+
+        await accion.Should().ThrowAsync<InvalidOperationException>();
+        await ocr.DidNotReceiveWithAnyArgs().EjecutarAsync(default!, default);
+        await repo.DidNotReceiveWithAnyArgs().GuardarAnalisisAsync(default, default, default, default!, default, default);
+    }
+
+    [Fact]
+    public async Task La_foto_fresca_se_olvida_al_cancelar_y_las_vencidas_se_barren()
+    {
+        var reloj = new RelojManual();
+        var fresco = new LicenciasOtContextoFresco(reloj, TimeSpan.FromSeconds(10));
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var cargas = 0;
+        Task<LicenciasOtFoto> Cargar()
+        {
+            cargas++;
+            return Task.FromResult(new LicenciasOtFoto(new Dictionary<Guid, TramiteLicenciaDatos>(), [], []));
+        }
+
+        await fresco.ObtenerAsync(a, Cargar);
+        await fresco.ObtenerAsync(a, Cargar);
+        cargas.Should().Be(1);
+
+        fresco.Olvidar(a);
+        await fresco.ObtenerAsync(a, Cargar);
+        cargas.Should().Be(2, "olvidar fuerza una lectura nueva");
+
+        reloj.Advance(TimeSpan.FromSeconds(11));
+        await fresco.ObtenerAsync(b, Cargar);
+        await fresco.ObtenerAsync(a, Cargar);
+        cargas.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Cancelar_un_lote_olvida_su_foto_fresca()
+    {
+        var repo = Substitute.For<ICargaDocumentosLoteRepository>();
+        var fresco = new LicenciasOtContextoFresco();
+        var loteId = Guid.NewGuid();
+        var cargas = 0;
+        Task<LicenciasOtFoto> Cargar() { cargas++; return Task.FromResult(new LicenciasOtFoto(new Dictionary<Guid, TramiteLicenciaDatos>(), [], [])); }
+        await fresco.ObtenerAsync(loteId, Cargar);
+        repo.CancelarAsync(default, default, default, default, default, default)
+            .ReturnsForAnyArgs(new CancelarLoteCargaResultado(CancelarLoteCargaEstado.Cancelado, null));
+        var h = new CancelarLoteCargaDocumentosHandler(repo, Substitute.For<ICargaDocumentosTemporales>(), null, fresco);
+        var principal = CargaDocumentosPrincipal.DeUsuario(Guid.NewGuid(), CargaDocumentosPerfil.Ot, Guid.NewGuid(), Guid.NewGuid());
+
+        await h.HandleAsync(principal, loteId, Ct);
+        await fresco.ObtenerAsync(loteId, Cargar);
+
+        cargas.Should().Be(2);
+    }
+}
+
+internal sealed class RelojManual : TimeProvider
+{
+    private DateTimeOffset _ahora = new(2026, 12, 14, 12, 0, 0, TimeSpan.Zero);
+
+    public override DateTimeOffset GetUtcNow() => _ahora;
+
+    public void Advance(TimeSpan t) => _ahora += t;
+}
