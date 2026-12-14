@@ -164,3 +164,23 @@ export const ANUNCIO_LISTA = 'La revisión está lista.';
 export const ANUNCIO_FALLO = 'No pudimos terminar el análisis.';
 export const ANUNCIO_INICIO =
   'Estamos analizando tus documentos. Te avisamos aquí cuando la revisión esté lista.';
+
+// --- Mismos textos con la palabra del tipo de lote: en licencias del OT todo dice «licencias» ---------------------
+const esLic = (tipo?: TipoLote) => tipo === TIPO_LOTE_LICENCIAS;
+export const palabraDocumentos = (tipo?: TipoLote) => (esLic(tipo) ? 'licencias' : 'documentos');
+export const textoAnalizandoDe = (tipo?: TipoLote) => (esLic(tipo) ? 'Analizando licencias…' : TEXTO_ANALIZANDO);
+export const textoAvanceDe = (p: number, t: number, tipo?: TipoLote) =>
+  esLic(tipo)
+    ? `${p.toLocaleString('es-CO')} de ${t.toLocaleString('es-CO')} ${t === 1 ? 'licencia' : 'licencias'}`
+    : textoAvance(p, t);
+export const textoResumenLoteDe = (n: number, tramites: number, tipo?: TipoLote) =>
+  esLic(tipo)
+    ? `${n.toLocaleString('es-CO')} ${n === 1 ? 'licencia' : 'licencias'} · ${tramites.toLocaleString('es-CO')} ${tramites === 1 ? 'trámite' : 'trámites'}`
+    : textoResumenLote(n, tramites);
+export const textoAdjuntandoDe = (tipo?: TipoLote) => (esLic(tipo) ? 'Adjuntando licencias…' : TEXTO_ADJUNTANDO);
+export const textoSubiendoSinAnalizarDe = (tipo?: TipoLote) =>
+  esLic(tipo) ? 'Tienes licencias subidas sin analizar.' : TEXTO_SUBIENDO_SIN_ANALIZAR;
+export const anuncioAnalizandoDe = (pct: number, tipo?: TipoLote) =>
+  esLic(tipo) ? `Analizando licencias: ${pct} %.` : anuncioAnalizando(pct);
+export const anuncioInicioDe = (tipo?: TipoLote) =>
+  esLic(tipo) ? 'Estamos analizando tus licencias. Te avisamos aquí cuando la revisión esté lista.' : ANUNCIO_INICIO;

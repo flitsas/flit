@@ -110,6 +110,8 @@ export function chipLicencia(i: ItemRevision, ocrHabilitado: boolean): ChipRevis
       return { label: 'No admite licencia', tone: 'danger' };
     case 'repetida':
       return { label: 'Repetida', tone: 'warning' };
+    case 'repetida_resuelta':
+      return { label: 'Repetida', tone: 'neutral' };
     case 'no_es_licencia':
       return { label: 'No parece licencia', tone: 'danger' };
     case 'otro_vehiculo':
@@ -122,8 +124,14 @@ export function chipLicencia(i: ItemRevision, ocrHabilitado: boolean): ChipRevis
   if (i.esError) return { label: 'Con error', tone: 'danger' };
   if (!ocrHabilitado) return { label: 'OCR apagado', tone: 'neutral' };
   if (ocrCaido(i)) return { label: 'OCR no disponible', tone: 'warning' };
-  return { label: 'Coincide', tone: 'success' };
+  // «Coincide» solo si el OCR leyó la placa o el VIN y alguno es igual al del trámite; si no leyó nada, sin chip.
+  const c = i.licencia?.cotejo;
+  if (c && (c.placa.coincide === true || c.vin.coincide === true)) return { label: 'Coincide', tone: 'success' };
+  return CHIP_SIN_COTEJO;
 }
+
+/** Sin nada que decir del cotejo: la fila no pinta chip. */
+export const CHIP_SIN_COTEJO: ChipRevision = { label: '', tone: 'neutral' };
 
 /** La línea que dice qué hacer. Manda el texto del servidor; sin él, el de la tabla del diseño. */
 export function textoMotivoLicencia(i: ItemRevision, chip: ChipRevision): string {

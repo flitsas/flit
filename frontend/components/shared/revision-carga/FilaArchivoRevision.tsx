@@ -147,7 +147,7 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
               {viendo ? TEXTO_VER_ABRIENDO : TEXTO_VER}
             </button>
           ) : null}
-          <ChipRevisionCarga chip={chip} />
+          {chip.label ? <ChipRevisionCarga chip={chip} /> : null}
           {porDescarte ? <ChipRevisionCarga chip={{ label: '¿Tipo correcto?', tone: 'warning' }} /> : null}
         </div>
         {asignadoPor ? (

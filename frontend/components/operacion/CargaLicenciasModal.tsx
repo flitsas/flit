@@ -332,7 +332,7 @@ export function CargaLicenciasModal({ open, onClose, tramites, noElegibles, exce
         {anuncio}
       </p>
       {enviando ? (
-        <VistaAnalizando hechos={envio.hechos} total={envio.total} />
+        <VistaAnalizando hechos={envio.hechos} total={envio.total} tipo={TIPO_LOTE_LICENCIAS} />
       ) : (
         <div className="flex flex-col gap-4 pb-2">
           {loteActivoId ? (

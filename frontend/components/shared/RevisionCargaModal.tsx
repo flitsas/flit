@@ -32,6 +32,7 @@ import {
   AYUDA_REVISION_LICENCIAS,
   TEXTO_CARGANDO_LICENCIAS,
   TEXTO_OCR_APAGADO_REVISION,
+  recordarMarcadasLicencias,
   textoBotonCargarLicencias,
   textoEsperanTramite,
   textoMarcadasLicencias,
@@ -132,7 +133,11 @@ export function RevisionCargaModal({ loteId, tenantId, tipo, onVolver, onConfirm
   const nSinAsignar = useMemo(() => Object.values(items).filter(estaSinAsignar).length, [items]);
 
   const confirmar = async () => {
-    if (await r.confirmar()) onConfirmado();
+    const n = resumen.marcados;
+    if (await r.confirmar()) {
+      if (lic) recordarMarcadasLicencias(loteId, n);
+      onConfirmado();
+    }
   };
   const cancelarCarga = async () => {
     if (await onCancelar()) setConfirmandoCancelar(false);

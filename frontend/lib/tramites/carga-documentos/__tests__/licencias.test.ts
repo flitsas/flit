@@ -262,3 +262,14 @@ describe('lote de licencias en lote.ts', () => {
     expect(tituloTarjeta(3)).toBe('Carga de documentos · 3 trámites');
   });
 });
+
+describe('ajustes de la prueba en Chrome', () => {
+  it('motivos del resultado en palabras de resultado, sin «marca…»', async () => {
+    const { motivoResultadoLicencia, textoAvanceLicencias, reconciliarRepetidas } = await import('../licencias');
+    expect(motivoResultadoLicencia({ motivo: 'Subiste dos archivos para este trámite. Marca el que sirve.', motivoCodigo: 'repetida' })).toBe('había dos licencias para este trámite.');
+    expect(motivoResultadoLicencia({ motivo: null, motivoCodigo: 'otro_codigo' })).toBeNull();
+    expect(textoAvanceLicencias(0, 5)).toBe('0 de 5 licencias');
+    expect(textoAvanceLicencias(0, 1)).toBe('0 de 1 licencia');
+    expect(typeof reconciliarRepetidas).toBe('function');
+  });
+});

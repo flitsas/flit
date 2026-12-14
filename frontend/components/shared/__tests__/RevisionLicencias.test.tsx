@@ -5,7 +5,7 @@ import { RevisionCargaModal } from '../RevisionCargaModal';
 import { ResultadoCargaModal } from '../ResultadoCargaModal';
 import { fuenteSimulada, usarFuenteLicenciasOt } from '@/lib/tramites/carga-documentos/fuente';
 import type { FuenteLicenciasOt } from '@/lib/tramites/carga-documentos/fuente-licencias';
-import { normalizarResultadoLicencias, normalizarRevisionLicencias } from '@/lib/tramites/carga-documentos/licencias';
+import { recordarMarcadasLicencias, normalizarResultadoLicencias, normalizarRevisionLicencias } from '@/lib/tramites/carga-documentos/licencias';
 import type { LoteCarga } from '@/lib/tramites/carga-documentos/lote';
 
 const cotejo = (placa: [string | null, string | null, boolean | null] = ['ABC123', 'ABC123', true], vin: [string | null, string | null, boolean | null] = [null, null, null], parece: boolean | null = true) => ({
@@ -33,7 +33,8 @@ const dto = (o: Record<string, unknown> = {}) => ({
   ...o,
 });
 
-const crudo = () => ({
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const crudo = (): any => ({
   id: 'L1',
   estado: 'listo_revision',
   tipo: 'licencias_ot',
@@ -182,6 +183,58 @@ describe('Revisión de licencias del OT (HU #15067)', () => {
     expect(guardar.mock.calls[0]![1]).toEqual([expect.objectContaining({ archivoId: 'd1', instanceId: 't1' })]);
   });
 
+  it('tras asignar un trámite la pantalla queda como la devuelve el servidor (fila, chip, grupo, contadores y botón)', async () => {
+    const antes = crudo();
+    const despues = crudo();
+    // El servidor asigna «suelto.pdf» a t1: queda repetida y desmarcada, y la que estaba marcada también pasa a repetida.
+    const suelto = despues.sinAsignar.shift()!;
+    despues.tramites[0]!.archivos = [
+      dto({ marcado: false, motivoCodigo: 'repetida', motivo: 'Subiste dos archivos para este trámite. Marca el que sirve.' }),
+      dto({ archivoId: 'a2', nombre: 'otra.pdf', asignadoPor: 'ocr_placa', marcado: false, motivoCodigo: 'otro_vehiculo', motivo: 'm', cotejo: cotejo(['ABC123', 'XYZ789', false]) }),
+      { ...suelto, instanceId: 't1', asignadoPor: 'manual', marcado: false, motivoCodigo: 'repetida', motivo: 'Subiste dos archivos para este trámite. Marca el que sirve.', puedeElegirTramite: false },
+    ];
+    const guardarDecisiones = vi.fn().mockResolvedValue([]);
+    const obtenerRevision = vi.fn(async () => normalizarRevisionLicencias(guardarDecisiones.mock.calls.length > 0 ? despues : antes)!);
+    usar({ obtenerRevision, guardarDecisiones });
+    render(<RevisionCargaModal {...props()} />);
+    const grupo = await screen.findByTestId('grupo-sin-tramite');
+    await userEvent.selectOptions(await within(grupo).findByRole('combobox', { name: 'Asignar suelto.pdf a un trámite' }), 't1');
+    await waitFor(() => expect(guardarDecisiones).toHaveBeenCalled());
+    await waitFor(() => expect(within(screen.getByText('suelto.pdf').closest('li')!).getByText('Repetida')).toBeInTheDocument());
+    expect(screen.queryByTestId('grupo-sin-tramite')).toBeNull();
+    const fila = screen.getByText('suelto.pdf').closest('li')!;
+    expect(within(fila).getByText('Repetida')).toBeInTheDocument();
+    expect(within(fila).queryByText('Sin asignar')).toBeNull();
+    expect(within(fila).getByTestId('asignado-por')).toHaveTextContent('Elegido por ti');
+    expect(within(screen.getByText('abc123.pdf').closest('li')!).getByRole('checkbox')).not.toBeChecked();
+    expect(screen.queryByText(/espera.* que elijas/)).toBeNull();
+    expect(screen.getByRole('button', { name: /Cargar 0 licencias|Marca al menos una licencia/ })).toBeDisabled();
+  });
+
+  it('el OCR no leyó nada (coincide null): sin chip «Coincide», solo la línea de cómo se asignó', async () => {
+    const c = crudo();
+    c.tramites[0]!.archivos = [dto({ cotejo: cotejo(['ABC123', null, null], [null, null, null], true) })];
+    usar({ obtenerRevision: async () => normalizarRevisionLicencias(c)! });
+    render(<RevisionCargaModal {...props()} />);
+    const fila = (await screen.findByText('abc123.pdf')).closest('li')!;
+    expect(within(fila).queryByText('Coincide')).toBeNull();
+    expect(within(fila).getByTestId('asignado-por')).toHaveTextContent('Por la placa en el nombre');
+  });
+
+  it('repetida resuelta: la marcada sin aviso, la otra «Se carga la otra.» y el grupo sin «por revisar»', async () => {
+    usar({ guardarDecisiones: vi.fn().mockResolvedValue([]), obtenerRevision: async () => normalizarRevisionLicencias(crudo())! });
+    render(<RevisionCargaModal {...props()} />);
+    const a = (await screen.findByText('ghi789-a.pdf')).closest('li')!;
+    const b = screen.getByText('ghi789-b.pdf').closest('li')!;
+    const grupo = a.closest('section')!;
+    expect(within(grupo).getByTestId('por-revisar-grupo')).toBeInTheDocument();
+    await userEvent.click(within(a).getByRole('checkbox'));
+    expect(within(a).queryByText(/Subiste dos archivos/)).toBeNull();
+    expect(within(b).queryByText(/Subiste dos archivos/)).toBeNull();
+    expect(within(b).getByText('Se carga la otra.')).toBeInTheDocument();
+    expect(within(grupo).queryByTestId('por-revisar-grupo')).toBeNull();
+  });
+
   it('los trámites sin archivo van plegados en «Sin licencia en esta carga (N)»', async () => {
     usar();
     render(<RevisionCargaModal {...props()} />);
@@ -250,7 +303,7 @@ describe('Resultado de licencias del OT (HU #15067)', () => {
     expect(filas[0]).toHaveTextContent('FT-1 · AAA111');
     expect(filas[0]).toHaveTextContent('Adjuntada');
     expect(filas[1]).toHaveTextContent('Reemplazada');
-    expect(filas[2]).toHaveTextContent('No se cargó: Falló la subida. Inténtalo de nuevo.');
+    expect(filas[2]).toHaveTextContent('No se cargó: falló la subida. Inténtalo de nuevo.');
     expect(screen.getByRole('button', { name: 'Reintentar 1 pendiente' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Cerrar' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Nueva carga' })).toBeInTheDocument();
@@ -258,10 +311,24 @@ describe('Resultado de licencias del OT (HU #15067)', () => {
   });
 
   it('sin ninguna adjuntada lo dice sin rodeos', async () => {
-    const r = normalizarResultadoLicencias({ loteId: 'L1', estado: 'completado_parcial', resumen: { cargados: 0, noCargados: 1, tramites: 1 }, porTramite: [{ instanceId: 't3', tramiteId: 'FT-3', placa: null, resultado: 'no_cargada', archivos: [{ archivoId: 'c', nombre: 'c.pdf', estado: 'no_cargado', motivoCodigo: 'estado_invalido', motivo: 'El trámite ya no está Entregado ni Aprobado: no admite licencia.' }] }], porArchivo: [] })!;
+    const r = normalizarResultadoLicencias({ loteId: 'L1', estado: 'completado_parcial', resumen: { cargados: 0, noCargados: 1, tramites: 1 }, porTramite: [{ instanceId: 't3', tramiteId: 'FT-3', placa: null, resultado: 'no_cargada', archivos: [{ archivoId: 'c', nombre: 'c.pdf', estado: 'no_cargado', motivoCodigo: 'estado_invalido', motivo: 'x' }] }], porArchivo: [] })!;
     usarFuenteLicenciasOt({ ...(fuenteSimulada as FuenteLicenciasOt), obtenerResultado: async () => r });
     render(<ResultadoCargaModal lote={lote('completado_parcial')} onCerrar={vi.fn()} onNuevaCarga={vi.fn()} onVolverAlListado={vi.fn()} onReintentado={vi.fn()} />);
     expect(await screen.findByText('No se adjuntó ninguna licencia.')).toBeInTheDocument();
-    expect(screen.getByText(/No se cargó: El trámite ya no está Entregado/)).toBeInTheDocument();
+    expect(screen.getByText('No se cargó: el trámite ya no está Entregado ni Aprobado.')).toBeInTheDocument();
+  });
+});
+
+describe('Progreso al confirmar licencias (HU #15067)', () => {
+  it('habla de licencias y cuenta solo las marcadas', async () => {
+    recordarMarcadasLicencias('L1', 5);
+    usarFuenteLicenciasOt({ ...(fuenteSimulada as FuenteLicenciasOt) });
+    const l: LoteCarga = { ...lote('confirmando'), avance: { archivosTotal: 7, archivosAnalizados: 7, archivosConError: 0, tramitesTotal: 3, archivosProcesados: 7, archivosAdjuntados: 0, archivosNoCargados: 0, archivosPorConfirmar: 7 } };
+    render(<ResultadoCargaModal lote={l} onCerrar={vi.fn()} onNuevaCarga={vi.fn()} onVolverAlListado={vi.fn()} onReintentado={vi.fn()} />);
+    expect(screen.getByRole('dialog', { name: 'Cargando licencias' })).toBeInTheDocument();
+    expect(screen.getByText('Cargando licencias…')).toBeInTheDocument();
+    expect(screen.getAllByText('0 de 5 licencias').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/documentos/i)).toBeNull();
+    window.sessionStorage.clear();
   });
 });

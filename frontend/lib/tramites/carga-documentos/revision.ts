@@ -507,7 +507,7 @@ export const esMarcableEnBloque = (i: ItemRevision): boolean =>
 
 /** Archivo dudoso que se puede marcar pero no en bloque: tiene motivo de revisión, trámite y tipo, y no es un «ya cargado». */
 export const esDudosoPorRevisar = (i: ItemRevision): boolean =>
-  !i.marcado && i.marcable && !!i.instanceId && !!i.docTipo && !i.esError && !i.conflicto && !!i.motivoCodigo;
+  !i.marcado && i.marcable && !!i.instanceId && !!i.docTipo && !i.esError && !i.conflicto && !!i.motivoCodigo && i.motivoCodigo !== 'repetida_resuelta';
 
 export const textoPorRevisarUnoAUno = (n: number): string => `${n.toLocaleString('es-CO')} por revisar uno a uno`;
 

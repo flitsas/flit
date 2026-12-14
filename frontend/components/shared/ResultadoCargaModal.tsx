@@ -8,7 +8,14 @@ import { Cargador, VehicleLoader } from '@flit/ui/Loader';
 import { BarraProgreso } from '@flit/ui/BarraProgreso';
 import { useResultadoLote } from '@/hooks/useResultadoLote';
 import { TIPO_LOTE_LICENCIAS, type LoteCarga } from '@/lib/tramites/carga-documentos/lote';
-import { textoLicenciasAdjuntadas } from '@/lib/tramites/carga-documentos/licencias';
+import {
+  ETIQUETA_AVANCE_LICENCIAS,
+  marcadasLicencias,
+  TEXTO_CARGANDO_LICENCIAS,
+  TITULO_CARGANDO_LICENCIAS,
+  textoAvanceLicencias,
+  textoLicenciasAdjuntadas,
+} from '@/lib/tramites/carga-documentos/licencias';
 import { ResultadoLicencias } from './resultado-carga/ResultadoLicencias';
 import {
   anuncioResultado,
@@ -82,13 +89,18 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
   const vencido = lote.estado === 'expirado' || lote.estado === 'cancelado';
 
   const avance = lote.avance;
-  const hechos = (avance.archivosAdjuntados ?? 0) + (avance.archivosNoCargados ?? 0);
-  const total = hechos + (avance.archivosPorConfirmar ?? 0);
+  const hechosServidor = (avance.archivosAdjuntados ?? 0) + (avance.archivosNoCargados ?? 0);
+  // Licencias: el avance cuenta solo las que se marcaron (los PDF desmarcados no se cargan).
+  const marcadas = lic ? marcadasLicencias(lote.id) : null;
+  const total = marcadas ?? hechosServidor + (avance.archivosPorConfirmar ?? 0);
+  const hechos = marcadas ? Math.min(hechosServidor, marcadas) : hechosServidor;
   const hayAvance = avance.archivosPorConfirmar !== undefined && total > 0;
   const pct = hayAvance ? Math.floor((hechos / total) * 100) : 0;
-  const anuncioAvance = hayAvance ? `Cargando documentos: ${Math.floor(pct / 10) * 10} %.` : TEXTO_CARGANDO_RESULTADO;
+  const textoCargando = lic ? TEXTO_CARGANDO_LICENCIAS : TEXTO_CARGANDO_RESULTADO;
+  const avanceTexto = (x: number, y: number) => (lic ? textoAvanceLicencias(x, y) : textoAvanceConfirmacion(x, y));
+  const anuncioAvance = hayAvance ? `${lic ? 'Cargando licencias' : 'Cargando documentos'}: ${Math.floor(pct / 10) * 10} %.` : textoCargando;
 
-  const titulo = cerrado || fallo || vencido ? TITULO_RESULTADO : TITULO_CARGANDO;
+  const titulo = cerrado || fallo || vencido ? TITULO_RESULTADO : lic ? TITULO_CARGANDO_LICENCIAS : TITULO_CARGANDO;
   const noCargados = datos ? archivosNoCargados(datos) : [];
   const reintentables = datos ? cuantosReintentables(datos) : 0;
   const todoCargado = !!datos && datos.resumen.noCargados === 0 && datos.resumen.cargados > 0;
@@ -153,16 +165,16 @@ export function ResultadoCargaModal({ lote, tenantId, onCerrar, onNuevaCarga, on
             <span className="flit-cargador inline-flex" aria-hidden="true">
               <Cargador />
             </span>
-            <p className="m-0 text-sm font-semibold text-[color:var(--di-heading)]">{TEXTO_CARGANDO_RESULTADO}</p>
+            <p className="m-0 text-sm font-semibold text-[color:var(--di-heading)]">{textoCargando}</p>
             {hayAvance ? (
               <>
-                <p className="m-0 text-sm tabular-nums text-[color:var(--di-text-tertiary)]">{textoAvanceConfirmacion(hechos, total)}</p>
+                <p className="m-0 text-sm tabular-nums text-[color:var(--di-text-tertiary)]">{avanceTexto(hechos, total)}</p>
                 <BarraProgreso
                   className="max-w-sm"
-                  etiqueta="Avance de la carga de documentos"
+                  etiqueta={lic ? ETIQUETA_AVANCE_LICENCIAS : 'Avance de la carga de documentos'}
                   valor={hechos}
                   maximo={total}
-                  textoValor={textoAvanceConfirmacion(hechos, total)}
+                  textoValor={avanceTexto(hechos, total)}
                 />
               </>
             ) : null}

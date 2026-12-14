@@ -8,24 +8,25 @@ import { BarraProgreso } from '@flit/ui/BarraProgreso';
 import { iconoComo, type IconoComoProps } from '@flit/ui/iconoComo';
 import type { StatusTone } from '@/components/atom/StatusBadge';
 import {
-  anuncioAnalizando,
+  anuncioAnalizandoDe,
+  anuncioInicioDe,
+  palabraDocumentos,
+  textoAdjuntandoDe,
+  textoAnalizandoDe,
+  textoAvanceDe,
+  textoResumenLoteDe,
+  textoSubiendoSinAnalizarDe,
   ANUNCIO_FALLO,
-  ANUNCIO_INICIO,
   ANUNCIO_LISTA,
   estaProcesando,
   porcentajeAvance,
-  TEXTO_ADJUNTANDO,
-  TEXTO_ANALIZANDO,
   TEXTO_CADUCADA,
   TEXTO_FALLO_GENERAL,
   TEXTO_LISTA,
   TEXTO_PUEDES_CERRAR,
-  textoResumenLote,
   TEXTO_SIN_CONEXION,
-  TEXTO_SUBIENDO_SIN_ANALIZAR,
   TEXTO_TERMINADA,
   TEXTO_TERMINADA_PARCIAL,
-  textoAvance,
   tituloBaseTarjeta,
   tituloTarjeta,
   type LoteCarga,
@@ -83,9 +84,9 @@ export function textoEstadoCarga(l: LoteCarga): string {
     case 'listo_revision':
       return TEXTO_LISTA;
     case 'subiendo':
-      return TEXTO_SUBIENDO_SIN_ANALIZAR;
+      return textoSubiendoSinAnalizarDe(l.tipo);
     case 'confirmando':
-      return TEXTO_ADJUNTANDO;
+      return textoAdjuntandoDe(l.tipo);
     case 'completado':
       return TEXTO_TERMINADA;
     case 'completado_parcial':
@@ -96,7 +97,7 @@ export function textoEstadoCarga(l: LoteCarga): string {
     case 'cancelado':
       return TEXTO_CADUCADA;
     default:
-      return TEXTO_ANALIZANDO;
+      return textoAnalizandoDe(l.tipo);
   }
 }
 
@@ -107,10 +108,10 @@ export function anuncioCarga(l: LoteCarga): string {
   if (l.estado === 'expirado') return TEXTO_CADUCADA;
   if (l.estado === 'completado') return TEXTO_TERMINADA;
   if (l.estado === 'completado_parcial') return TEXTO_TERMINADA_PARCIAL;
-  if (l.estado === 'confirmando') return TEXTO_ADJUNTANDO;
-  if (l.estado === 'subiendo') return TEXTO_SUBIENDO_SIN_ANALIZAR;
+  if (l.estado === 'confirmando') return textoAdjuntandoDe(l.tipo);
+  if (l.estado === 'subiendo') return textoSubiendoSinAnalizarDe(l.tipo);
   const tramo = Math.floor((porcentajeAvance(l) ?? 0) / 10) * 10;
-  return tramo <= 0 ? ANUNCIO_INICIO : anuncioAnalizando(tramo);
+  return tramo <= 0 ? anuncioInicioDe(l.tipo) : anuncioAnalizandoDe(tramo, l.tipo);
 }
 
 const BOTON_BASE =
@@ -202,7 +203,7 @@ export function CargaDocumentosAlertCard({
             ref={botonMinimizarRef}
             type="button"
             onClick={onMinimizar}
-            aria-label="Minimizar la carga de documentos"
+            aria-label={`Minimizar la carga de ${palabraDocumentos(lote.tipo)}`}
             aria-expanded={!minimizado}
             aria-controls={cardId}
             className="-my-1 -mr-1 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-flit-primary/70 transition hover:bg-flit-brand/10 hover:text-flit-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand dark:text-white/70"
@@ -214,7 +215,7 @@ export function CargaDocumentosAlertCard({
 
       <div {...oculto}>
         <p className="mt-1 font-semibold text-flit-primary dark:text-white">
-          {estaProcesando(lote.estado) ? `Analizando ${textoAvance(hechos, total)}` : textoEstadoCarga(lote)}
+          {estaProcesando(lote.estado) ? `Analizando ${textoAvanceDe(hechos, total, lote.tipo)}` : textoEstadoCarga(lote)}
         </p>
 
         {lote.estado === "listo_revision" && lote.avance.archivosTotal > 0 ? (
@@ -222,9 +223,10 @@ export function CargaDocumentosAlertCard({
             className="mt-0.5 text-xs text-flit-primary/80 dark:text-white/80"
             data-testid="carga-docs-resumen"
           >
-            {textoResumenLote(
+            {textoResumenLoteDe(
               lote.avance.archivosTotal,
               lote.avance.tramitesTotal || lote.totalTramites,
+              lote.tipo,
             )}
           </p>
         ) : null}
@@ -232,10 +234,10 @@ export function CargaDocumentosAlertCard({
         {procesando ? (
           <BarraProgreso
             className="mt-1.5 !h-1.5"
-            etiqueta="Avance del análisis de documentos"
+            etiqueta={`Avance del análisis de ${palabraDocumentos(lote.tipo)}`}
             valor={hechos}
             maximo={total}
-            textoValor={textoAvance(hechos, total)}
+            textoValor={textoAvanceDe(hechos, total, lote.tipo)}
           />
         ) : null}
         {estaProcesando(lote.estado) ? (
@@ -282,7 +284,7 @@ export function CargaDocumentosAlertCard({
               aria-busy={trabajando}
               className={`${BOTON_BASE} bg-flit-brand text-white hover:opacity-90`}
             >
-              Analizar documentos
+              {`Analizar ${palabraDocumentos(lote.tipo)}`}
             </button>
           ) : null}
           {lote.estado === 'fallido' && onReintentar ? (

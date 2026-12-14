@@ -359,3 +359,72 @@ export function archivosADesmarcar(items: Readonly<Record<string, ItemRevision>>
 }
 
 export type { LicenciaVigenteTramite };
+
+/** Código local: la «repetida» cuya pareja ya está marcada (no pide nada más). */
+export const MOTIVO_REPETIDA_RESUELTA = 'repetida_resuelta';
+export const TEXTO_SE_CARGA_LA_OTRA = 'Se carga la otra.';
+
+/**
+ * «Repetida» ya resuelta: cuando una de las dos está marcada, la marcada no lleva el aviso y la otra solo dice que se
+ * carga la otra. Si ninguna está marcada, ambas siguen pidiendo que se elija. Devuelve el mismo objeto si nada cambia.
+ */
+export function reconciliarRepetidas(items: Record<string, ItemRevision>): Record<string, ItemRevision> {
+  const lista = Object.values(items);
+  let sig: Record<string, ItemRevision> | null = null;
+  for (const it of lista) {
+    if (it.motivoCodigo !== 'repetida' || !it.instanceId) continue;
+    const hayMarcada = lista.some((o) => o.archivoId !== it.archivoId && o.instanceId === it.instanceId && o.marcado);
+    const cambio: ItemRevision | null = it.marcado
+      ? { ...it, motivoCodigo: null, motivo: null }
+      : hayMarcada
+        ? { ...it, motivoCodigo: MOTIVO_REPETIDA_RESUELTA, motivo: TEXTO_SE_CARGA_LA_OTRA }
+        : null;
+    if (cambio) (sig ??= { ...items })[it.archivoId] = cambio;
+  }
+  return sig ?? items;
+}
+
+// --- Resultado y progreso en palabras de licencias (en el resultado ya no hay nada que marcar) --------------------
+const MOTIVO_RESULTADO_LICENCIA: Readonly<Record<string, string>> = {
+  repetida: 'había dos licencias para este trámite.',
+  sin_tramite: 'no supimos de qué trámite era.',
+  desmarcado_por_usuario: 'la desmarcaste.',
+  estado_invalido: 'el trámite ya no está Entregado ni Aprobado.',
+  quipux_solo_lectura: 'tu organismo radica con Quipux.',
+  tramite_no_disponible: 'el trámite ya no está disponible.',
+  no_es_licencia: 'no parecía una licencia de tránsito.',
+  otro_vehiculo: 'parecía de otro vehículo.',
+  ya_cargado: 'el trámite ya tenía una licencia y no la reemplazaste.',
+  analisis_pendiente: 'no alcanzó a analizarse.',
+  error_almacenamiento: 'falló la subida. Inténtalo de nuevo.',
+  archivo_corrupto: 'el archivo está protegido o dañado.',
+  archivo_no_encontrado: 'no encontramos el archivo.',
+};
+
+/** Motivo de «No se cargó» en el resultado: texto propio por código (el del servidor era de la revisión). */
+export function motivoResultadoLicencia(a: { motivo: string | null; motivoCodigo: string | null }): string | null {
+  return (a.motivoCodigo && MOTIVO_RESULTADO_LICENCIA[a.motivoCodigo]) || null;
+}
+
+export const TITULO_CARGANDO_LICENCIAS = 'Cargando licencias';
+export const ETIQUETA_AVANCE_LICENCIAS = 'Avance de la carga de licencias';
+export const textoAvanceLicencias = (x: number, y: number) =>
+  `${x.toLocaleString('es-CO')} de ${y.toLocaleString('es-CO')} ${y === 1 ? 'licencia' : 'licencias'}`;
+
+const clavePendientes = (loteId: string) => `flit.licencias.marcadas.${loteId}`;
+/** Cuántas licencias se confirmaron: el avance cuenta solo las marcadas, no todos los PDF subidos. */
+export function recordarMarcadasLicencias(loteId: string, n: number): void {
+  try {
+    window.sessionStorage.setItem(clavePendientes(loteId), String(n));
+  } catch {
+    /* sin almacenamiento: el avance usa el total del servidor */
+  }
+}
+export function marcadasLicencias(loteId: string): number | null {
+  try {
+    const n = Number(window.sessionStorage.getItem(clavePendientes(loteId)));
+    return Number.isInteger(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}

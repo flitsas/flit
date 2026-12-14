@@ -23,9 +23,10 @@ import {
   TEXTO_TRAMITES_DE_LA_CARGA,
   textoDeEllasReemplazaron,
   textoLicenciasAdjuntadas,
+  motivoResultadoLicencia,
   textoNoSeCargo,
 } from '@/lib/tramites/carga-documentos/licencias';
-import { textoMotivo, type ResultadoLote, type TramiteResultado } from '@/lib/tramites/carga-documentos/resultado';
+import type { ResultadoLote, TramiteResultado } from '@/lib/tramites/carga-documentos/resultado';
 
 /**
  * Épica #14676 · HU #15067 — el resultado del lote de LICENCIAS del OT: una línea que dice cuántas se adjuntaron y que
@@ -42,7 +43,7 @@ const etiquetaTramite = (t: Pick<TramiteResultado, 'tramiteId' | 'placa'>) =>
 /** Motivo breve del primer archivo que no entró del trámite. */
 function motivoNoCargo(t: TramiteResultado): string {
   const a = t.archivosNoCargados[0];
-  return textoNoSeCargo(a ? textoMotivo(a) : 'Inténtalo de nuevo.');
+  return textoNoSeCargo((a && motivoResultadoLicencia(a)) || 'inténtalo de nuevo.');
 }
 
 export function ResultadoLicencias({ datos }: { datos: ResultadoLote }) {

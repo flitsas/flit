@@ -20,7 +20,7 @@ import {
 } from '@/lib/tramites/carga-documentos/revision';
 import { ErrorCargaDocumentos } from '@/lib/tramites/carga-documentos/zip';
 import { TIPO_LOTE_LICENCIAS, type TipoLote } from '@/lib/tramites/carga-documentos/lote';
-import { archivosADesmarcar, textoSeDesmarco } from '@/lib/tramites/carga-documentos/licencias';
+import { archivosADesmarcar, reconciliarRepetidas, textoSeDesmarco } from '@/lib/tramites/carga-documentos/licencias';
 
 /**
  * Épica #14676 · HU 5.5 — estado de la ventana «Revisa antes de cargar».
@@ -77,7 +77,7 @@ export function useRevisionLote({
   const [estado, setEstado] = useState<UseRevisionLote['estado']>('cargando');
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [datos, setDatos] = useState<RevisionLote | null>(null);
-  const [items, setItems] = useState<Record<string, ItemRevision>>({});
+  const [crudos, setItems] = useState<Record<string, ItemRevision>>({});
   const [guardado, setGuardado] = useState<EstadoGuardado>('inactivo');
   const [errorGuardado, setErrorGuardado] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
@@ -91,15 +91,18 @@ export function useRevisionLote({
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cola = useRef<Promise<boolean>>(Promise.resolve(true));
   const enVuelo = useRef(0);
-  const itemsRef = useRef(items);
+  const itemsRef = useRef(crudos);
   const vivo = useRef(true);
   const fallos = useRef(0);
   // Decisiones que ya esperan turno en la cola (no se vuelven a enviar si llega otro vaciado).
   const encoladas = useRef<WeakSet<CambioRevision>>(new WeakSet());
 
   useEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
+    itemsRef.current = crudos;
+  }, [crudos]);
+
+  // Licencias: la «repetida» se lee con su pareja (si ya hay una marcada, la otra no pide nada más).
+  const items = useMemo(() => (tipo === TIPO_LOTE_LICENCIAS ? reconciliarRepetidas(crudos) : crudos), [crudos, tipo]);
 
   useEffect(() => {
     vivo.current = true;
@@ -151,6 +154,24 @@ export function useRevisionLote({
             }
             return sig;
           });
+        }
+        // Licencias: un cambio mueve otros archivos (la pareja repetida, el grupo, los avisos). Se relee la revisión
+        // para que la pantalla quede EXACTAMENTE como la tiene el servidor (si el usuario no tocó nada más entre tanto).
+        if (tipo === TIPO_LOTE_LICENCIAS && vivo.current) {
+          const sinNovedad = [...pendientes.current.entries()].every(([id, c]) => lote.get(id) === c);
+          if (sinNovedad) {
+            try {
+              const rev = await obtenerFuenteCargaDocumentos(tipo).obtenerRevision(loteId, undefined, tenantId);
+              const sigueSinNovedad = [...pendientes.current.entries()].every(([id, c]) => lote.get(id) === c);
+              if (vivo.current && sigueSinNovedad) {
+                confirmado.current = { ...rev.items };
+                setDatos(rev);
+                setItems(rev.items);
+              }
+            } catch {
+              // Si no se puede releer, queda lo que devolvió el PATCH; el próximo cambio vuelve a intentarlo.
+            }
+          }
         }
         return true;
       } catch (e) {

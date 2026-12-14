@@ -84,4 +84,16 @@ describe('Tarjeta de la carga de licencias del OT (HU #15067)', () => {
     await waitFor(() => expect(screen.queryByTestId('carga-docs-card')).toBeNull());
     expect(obtenerLoteActivo).not.toHaveBeenCalled();
   });
+
+  it('durante el análisis todo dice «licencias»: estado, avance, barra, anuncio y minimizar', async () => {
+    const analizando = { ...lote('analizando'), avance: { archivosTotal: 7, archivosAnalizados: 3, archivosConError: 0, tramitesTotal: 3, archivosProcesados: 3 } };
+    usarFuenteLicenciasOt({ ...(fuenteSimulada as FuenteLicenciasOt), obtenerLote: async () => analizando });
+    montar();
+    await userEvent.click(screen.getByRole('button', { name: 'iniciar' }));
+    const card = await screen.findByTestId('carga-docs-card');
+    expect(within(card).getByText('Analizando 3 de 7 licencias')).toBeInTheDocument();
+    expect(within(card).getByRole('progressbar', { name: 'Avance del análisis de licencias' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Minimizar la carga de licencias' })).toBeInTheDocument();
+    expect(within(card).queryByText(/documento/i)).toBeNull();
+  });
 });
