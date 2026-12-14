@@ -8,7 +8,11 @@ export interface Kpis {
   /** 0 a 1; null cuando no hubo respuestas en el periodo. */
   tasaExitoDp: number | null;
   dpSinRespuesta: number;
+  /** Solo los DP favorables confirmados (Frente 2). */
   ahorroAcumulado: number;
+  /** Frente 2: favorables automáticos sin confirmar; no cuentan en la tasa ni en el ahorro de arriba. */
+  ahorroPorConfirmar?: number;
+  dpPorConfirmar?: number;
   radarCantidad: number;
   radarValor: number;
   radarHasta: string;
@@ -21,6 +25,9 @@ export interface PuntoMensual {
   dpEnviados: number;
   dpFavorables: number;
   ahorro: number;
+  /** Frente 2: favorables automáticos sin confirmar del mes (no entran en `ahorro`). */
+  dpPorConfirmar?: number;
+  ahorroPorConfirmar?: number;
   pagosCc: number;
   pagosPc: number;
   pagosBc: number;
@@ -227,6 +234,9 @@ export interface Dinero {
   pagado: { cantidad: number; total: number; cc: number; pc: number; bc: number };
   frentes: Frentes;
   ahorroLogrado: number;
+  /** Frente 2: favorables automáticos sin confirmar; no cuentan en la tasa ni en el ahorro de arriba. */
+  ahorroPorConfirmar?: number;
+  dpPorConfirmar?: number;
   mensual: { periodo: string; valorIngresado: number; pagado: number }[];
 }
 
@@ -293,7 +303,7 @@ export function textoPeriodo(desde: string, hasta: string): string {
 /** `GET /reportes/dinero?partes=inicio`: lo que pinta el Inicio (frentes, descuento y las 4 tarjetas de la franja). */
 export interface RespuestaDineroInicio {
   alcance: RespuestaDinero["alcance"];
-  dinero: Pick<Dinero, "hoy" | "exigible" | "noExigible" | "descuento" | "pagado" | "frentes" | "ahorroLogrado">;
+  dinero: Pick<Dinero, "hoy" | "exigible" | "noExigible" | "descuento" | "pagado" | "frentes" | "ahorroLogrado" | "ahorroPorConfirmar" | "dpPorConfirmar">;
 }
 
 /** `GET /reportes/dinero?partes=estados`: solo el reparto por estado (el indicador «Deuda sin pagar» de Reportes). */
@@ -390,7 +400,17 @@ export const PASOS_GESTION: Record<string, string> = {
   DerechoPeticion: "Con derecho de petición",
   RespuestaDesfavorable: "Respuesta desfavorable",
   RespuestaFavorable: "Respuesta favorable",
+  // Frente 2: el comparendo dejó de aparecer en la fuente con el DP enviado.
+  RespuestaPorConfirmar: "Favorable por confirmar",
 };
+
+/**
+ * La bandeja de un paso del embudo de gestión. Los «favorable por confirmar» son de comparendos que dejaron de aparecer
+ * en la fuente, o sea inactivos: con «solo activos» (lo de siempre) la bandeja se abriría vacía.
+ */
+export function queryPasoGestion(estadoProceso: string): Record<string, string> {
+  return estadoProceso === "RespuestaPorConfirmar" ? { estadoProceso, activos: "todos" } : { estadoProceso };
+}
 
 /**
  * Enlace a la bandeja con los comparendos pendientes (activos y sin pagar) de un tramo de antigüedad. El tramo «Sin fecha
@@ -422,10 +442,23 @@ export interface ImpactoPlataforma {
   desde: string;
   hasta: string;
   ahorroLogrado: number;
+  /** Frente 2: favorables automáticos sin confirmar; no cuentan en la tasa ni en el ahorro de arriba. */
+  ahorroPorConfirmar?: number;
+  dpPorConfirmar?: number;
   /** tasa: favorables sobre lo respondido en el año (la «tasa de éxito» del dashboard); null sin respuestas. */
-  dp: { enviados: number; favorables: number; tasa: number | null };
+  dp: { enviados: number; favorables: number; tasa: number | null; porConfirmar?: number };
   comparendosGestionados: number;
   avisosEnviados: number;
   cambiosContraventor: { solicitados: number; aceptados: number };
   topEmpresas: { empresaId: string; nombre: string; ahorro: number; dpFavorables: number }[];
+}
+
+/** Frente 2: «+3 por confirmar» (vacío si no hay ninguno). */
+export function textoPorConfirmar(cantidad: number | null | undefined): string {
+  return cantidad && cantidad > 0 ? `+${cantidad.toLocaleString("es-CO")} por confirmar` : "";
+}
+
+/** Frente 2: el ahorro que falta confirmar, para el pie de una tarjeta («+ $633 mil por confirmar»); vacío si es 0. */
+export function ahorroPorConfirmarCorto(valor: number | null | undefined): string {
+  return valor && valor > 0 ? `+ ${pesosCorto(valor)} por confirmar` : "";
 }

@@ -9,8 +9,9 @@ vi.mock("@/lib/api", async (original) => ({ ...(await original<typeof import("@/
 let sesion: unknown = null;
 vi.mock("@/components/ComparendosShell", () => ({ useSesion: () => ({ sesion, cargando: false, error: null }) }));
 const replace = vi.fn();
+const push = vi.fn();
 let busqueda = "";
-vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(busqueda), useRouter: () => ({ replace, push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(busqueda), useRouter: () => ({ replace, push }) }));
 // recharts necesita medir el contenedor: en jsdom basta con no pintar el SVG (la lectura accesible va en listas ocultas).
 vi.mock("recharts", async (original) => {
   const r = await original<typeof import("recharts")>();
@@ -71,6 +72,7 @@ const operacion = (conValores: boolean) => {
           { estadoProceso: "DerechoPeticion", cantidad: 15 },
           { estadoProceso: "RespuestaDesfavorable", cantidad: 3 },
           { estadoProceso: "RespuestaFavorable", cantidad: 1 },
+          { estadoProceso: "RespuestaPorConfirmar", cantidad: 1 },
         ],
         tasaExito: 0.25,
       },
@@ -147,6 +149,12 @@ describe("Inicio de Comparendos", () => {
       "/bandeja?pagado=false&imposicionDesde=2026-10-20&origen=inicio",
     );
     expect(screen.getByRole("button", { name: /^Sin procesar: 20 comparendos\. Ver en la bandeja$/ })).toBeTruthy();
+    // Frente 2: el quinto paso; abre la bandeja con activos e inactivos (los por confirmar desaparecieron de la fuente).
+    push.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: /^Favorable por confirmar: 1 comparendo\. Ver en la bandeja$/ }));
+    expect(push).toHaveBeenCalledWith("/bandeja?estadoProceso=RespuestaPorConfirmar&activos=todos&origen=inicio");
+    fireEvent.click(screen.getByRole("button", { name: /^Sin procesar: 20 comparendos\. Ver en la bandeja$/ }));
+    expect(push).toHaveBeenLastCalledWith("/bandeja?estadoProceso=SinProcesar&origen=inicio");
     expect(screen.getByTestId("dp-organismos").textContent).toMatch(/1 de 4 favorables/);
     expect(screen.queryByText(/\$/)).toBeNull();
     // Un frente en cero no lleva a una bandeja vacía, y sin enlace no lleva aria-label (el contenido se lee solo).
@@ -424,7 +432,7 @@ describe("Inicio de Comparendos", () => {
       await screen.findByTestId("placas-valor");
       for (const f of ["proximosAVencer", "caducidadInmediata", "sinContraventor", "rechazadosOt", "sinGestion", "vencidos", "descuento"]) expect(screen.getByTestId(`frente-${f}`)).toBeTruthy();
       expect(screen.getByTestId("kpis-dinero").childElementCount).toBe(4);
-      expect(screen.getAllByRole("button", { name: /Ver en la bandeja$/ })).toHaveLength(4);
+      expect(screen.getAllByRole("button", { name: /Ver en la bandeja$/ })).toHaveLength(5); // los 5 pasos del embudo (Frente 2: «Favorable por confirmar»)
       expect(screen.getByTestId("ver-en-reportes").getAttribute("href")).toBe("/reportes/gestion");
     });
 

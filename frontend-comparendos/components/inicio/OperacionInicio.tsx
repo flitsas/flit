@@ -8,7 +8,7 @@ import { BarrasSimples } from "@/components/inicio/BarrasSimples";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
 import { formatoPesos } from "@/lib/format/date";
-import { etiquetaMes, formatoTasa, hrefBandeja, hrefTramo, PASOS_GESTION, pesosCorto, queryCalendario, type Cifra, type Operacion } from "@/lib/reportes";
+import { etiquetaMes, formatoTasa, hrefBandeja, hrefTramo, PASOS_GESTION, pesosCorto, queryCalendario, queryPasoGestion, type Cifra, type Operacion } from "@/lib/reportes";
 
 const n = (x: number) => x.toLocaleString("es-CO");
 const comparendos = (x: number) => `${n(x)} ${x === 1 ? "comparendo" : "comparendos"}`;
@@ -180,7 +180,7 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
               activo={false}
               disabled={p.cantidad === 0}
               aria-label={`${PASOS_GESTION[p.estadoProceso] ?? p.estadoProceso}: ${comparendos(p.cantidad)}. Ver en la bandeja`}
-              onClick={() => router.push(bandeja({ estadoProceso: p.estadoProceso }))}
+              onClick={() => router.push(bandeja(queryPasoGestion(p.estadoProceso)))}
             />
           ))}
         </div>

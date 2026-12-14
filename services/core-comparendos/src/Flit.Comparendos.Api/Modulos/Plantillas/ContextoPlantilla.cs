@@ -71,7 +71,7 @@ public sealed record ExtrasContexto(
 /// Valores de las variables (§6.15) para un comparendo concreto. El peticionario es el titular del comparendo (su
 /// nombre y documento, o el titular del NIT monitoreado) y nunca FLIT [Excel P6].
 /// </summary>
-public sealed class ContextoPlantilla(ComparendosDb db, CalendarioService calendario, Reloj reloj)
+public sealed class ContextoPlantilla(ComparendosDb db, CalendarioService calendario, Reloj reloj, IConfiguration configuration)
 {
     public async Task<Dictionary<string, string?>> DeAsync(Comparendo c, ExtrasContexto? extras, CancellationToken ct)
     {
@@ -129,7 +129,9 @@ public sealed class ContextoPlantilla(ComparendosDb db, CalendarioService calend
             ["rl.firma_imagen"] = extras.FirmaPng is { Length: > 0 } firma ? $"<img src=\"data:image/png;base64,{Convert.ToBase64String(firma)}\" width=\"180\" />" : string.Empty,
             ["empresa.razon_social"] = config?.EmpresaNombre,
             ["empresa.nit"] = config?.EmpresaNit is { } empresaNit ? $"{empresaNit}-{Nit.DigitoVerificacion(empresaNit)}" : null,
-            ["empresa.correo_respuesta"] = config?.CorreoRespuesta ?? rl?.Correo,
+            // Épica #14915: donde el organismo debe responder. El de la empresa; si no tiene uno válido, el buzón de respuestas
+            // (tramitesvehiculos@, el mismo del «responder a»); el del representante solo si ese buzón se apagó en la configuración.
+            ["empresa.correo_respuesta"] = Flit.Comparendos.Api.Modulos.Correo.RemitenteDp.CorreoDeRespuesta(config?.CorreoRespuesta, configuration) ?? rl?.Correo,
             ["dp.radicado"] = extras.Radicado,
             ["dp.fecha"] = Formato.Fecha(extras.FechaDp ?? hoy),
             ["dp.tipologia_nombre"] = extras.Tipologia?.Nombre,

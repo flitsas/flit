@@ -73,6 +73,9 @@ public static class Modulos
             services.AddScoped<Contraventor.IApiContratos, Contraventor.ApiContratosNoConectada>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, Contraventor.ReintentoContraventor>();
         services.AddScoped<Trabajos.IEjecutorTrabajo, DerechosPeticion.EnvioAutomaticoDp>();
+        // Frente 2 (HU #15030): confirma los «favorable por confirmar».
+        services.AddScoped<DerechosPeticion.ConfirmacionDp>();
+        services.AddScoped<Trabajos.IEjecutorTrabajo>(sp => sp.GetRequiredService<DerechosPeticion.ConfirmacionDp>());
         services.AddScoped<Bandeja.ExportacionBandeja>();
 
         // Reportes (HU #13498).
@@ -171,6 +174,10 @@ public static class Modulos
         services.AddScoped<Catalogos.SincronizacionOrganismos>();
         services.AddScoped<Trabajos.IEjecutorTrabajo>(sp => sp.GetRequiredService<Catalogos.SincronizacionOrganismos>());
 
+        // Épica #14915: buzón de respuestas de los organismos (s3) y su asociación (s5).
+        Buzon.RegistroBuzon.AddBuzon(services, configuration, simulacion);
+        Buzon.Asociacion.RegistroAsociacion.AddAsociacionRespuestas(services, configuration, simulacion);
+
         services.AddSingleton<Trabajos.ColaTrabajos>();
         if (configuration.GetValue("Comparendos:Trabajos:Habilitados", true))
         {
@@ -216,6 +223,7 @@ public static class Modulos
         Ocr.PromptsOcrEndpoints.Map(api);
         Reportes.ReportesEndpoints.Map(api);
         Calendario.CalendarioEndpoints.Map(api);
+        Buzon.BuzonEndpoints.Map(api);
         return app;
     }
 }
