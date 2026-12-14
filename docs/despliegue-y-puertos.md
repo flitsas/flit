@@ -155,6 +155,8 @@ no se reutilizan.
 | Portal Persona Natural (`frontend-personanatural`, la app web; propuesto) | `4031` | `5031` | `6031` |
 | Diagnóstico (`frontend-diagnostico`) | `4024` | `5024` | `6024` |
 | API de Diagnóstico (`core-diagnostico`, sin publicar) | `4032` | `5032` | `6032` |
+| IRUC (`frontend-iruc`) | `4035` | `5035` | `6035` |
+| API de IRUC (`core-iruc`, sin publicar) | `4037` | `5037` | `6037` |
 | `core-identity` | `4025` | `5025` | `6025` |
 
 - Bloque `x022`–`x025` (2026-10-06): un puerto por producto, el de su app web, que es a donde apunta nginx. Si un
@@ -163,7 +165,7 @@ no se reutilizan.
 - `frontend-hub` y `core-identity` ya tienen variables y `setup` en el CD (`HUB_PORT`,
   `CORE_IDENTITY_PORT`); Comparendos ya los tiene (`COMPARENDOS_PORT`, `CORE_COMPARENDOS_PORT`;
   perfil `comparendos`, ver `docs/suite/handoff-vps-comparendos.md`); Diagnóstico también (`DIAGNOSTICO_PORT`,
-  `CORE_DIAGNOSTICO_PORT`; perfil `diagnostico`, HU #13734, ver `docs/suite/handoff-vps-diagnostico.md`). El producto `demo` se retiró (DDL 125).
+  `CORE_DIAGNOSTICO_PORT`; perfil `diagnostico`, HU #13734, ver `docs/suite/handoff-vps-diagnostico.md`); IRUC también (`IRUC_PORT`, `CORE_IRUC_PORT`; perfil `iruc`, Épica #14780, ver `docs/suite/handoff-vps-iruc.md`). El producto `demo` se retiró (DDL 125).
 - Cómo se enciende la suite en la VPS: `docs/suite/handoff-vps-suite.md`.
 
 #### Puertos gRPC internos (contrato v1.3 §11, Epic #13316)
@@ -179,6 +181,7 @@ su propia red). Un servicio gRPC escucha HTTP/2 sin TLS (h2c) en un puerto apart
 | `core-comparendos` (`flit.comparendos.v1`) | `8086` (propuesto) | `CORE_COMPARENDOS_GRPC_PORT` | Perfil `comparendos`; encendido en [handoff-vps-comparendos.md](suite/handoff-vps-comparendos.md) |
 | `core-diagnostico` (`flit.diagnostico.v1`) | `8088` | `CORE_DIAGNOSTICO_GRPC_PORT` | Decidido (RD-4, 2026-10-21). Modificado el 2026-11-04 por decisión del usuario: Persona Natural conserva 4029/8087 al llegar de develop y Diagnóstico pasa a 4032/8088. Valor anterior de RD-4: API 4029/5029/6029, gRPC 8087. Perfil `diagnostico`; REST interno `CORE_DIAGNOSTICO_PORT` 4032; encendido en [handoff-vps-diagnostico.md](suite/handoff-vps-diagnostico.md) |
 | `core-personanatural` (`flit.personanatural.v1`) | `8087` (propuesto) | `CORE_PERSONANATURAL_GRPC_PORT` | Perfil `personanatural`; por confirmar con el líder; REST interno `CORE_PERSONANATURAL_PORT` 4029 ([handoff-vps-personanatural.md](suite/handoff-vps-personanatural.md)) |
+| `core-iruc` (`flit.iruc.v1`) | `8090` | `CORE_IRUC_GRPC_PORT` | Perfil `iruc`; REST interno `CORE_IRUC_PORT` 4037/5037/6037 |
 
 ---
 

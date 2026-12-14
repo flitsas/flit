@@ -1,0 +1,8 @@
+syntax = "proto3";
+
+package flit.iruc.v1;
+
+option csharp_namespace = "Flit.Iruc.Grpc.V1";
+
+// Contrato gRPC de core-iruc (ADR-0070). Hoy core-iruc solo consume gRPC (core-consultas y core-identity), así que el
+// contrato no expone RPC. El archivo existe para que el CI del servicio compile el proyecto Flit.Iruc.Grpc.Contracts.

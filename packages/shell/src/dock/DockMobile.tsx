@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Icono } from "@flit/ui/Icono";
-import type { DockEntry, DockGroup } from "../nav";
-import { DockEntryLink } from "./Dock";
+import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
+import { formatoInsignia, type DockEntry, type DockGroup } from "../nav";
+import { DockEntryLink, Insignia } from "./Dock";
 import { DockGlyph } from "./DockGlyph";
 import { useDockHomeMark } from "./DockHomeMark";
 
@@ -24,9 +25,14 @@ function flatten(entries: DockEntry[]): DockEntry[] {
 
 export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
   const [open, setOpen] = useState(false);
+  // Se oculta mientras la página baja (no tapa el contenido al leer) y vuelve al detenerse o al subir.
+  const [oculto, setOculto] = useState(false);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const position = scrollRef ? "absolute" : "fixed";
   const home = useDockHomeMark(homeIconSrc);
+  // Insignia del lanzador (spec-ui §1.4): la suma de todos los grupos; la hoja repite la de cada entrada.
+  const pendientes = groups.reduce((total, g) => total + (g.badge ?? 0), 0);
+  const insignia = formatoInsignia(pendientes);
 
   const close = () => {
     setOpen(false);
@@ -45,6 +51,30 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
     return () => document.removeEventListener("keydown", onKey);
   }, [open]);
 
+  useEffect(() => {
+    if (open) return;
+    const el: HTMLElement | Window = scrollRef?.current ?? window;
+    const leer = () => (el instanceof Window ? el.scrollY : (el as HTMLElement).scrollTop);
+    let previo = leer();
+    let pausa: ReturnType<typeof setTimeout> | undefined;
+    const onScroll = () => {
+      const y = leer();
+      if (y > previo + 4 && y > 80) setOculto(true);
+      else if (y < previo - 4) setOculto(false);
+      previo = y;
+      clearTimeout(pausa);
+      pausa = setTimeout(() => setOculto(false), 900);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      clearTimeout(pausa);
+    };
+  }, [scrollRef, open]);
+
+  // iOS: la página de atrás no se mueve al arrastrar dentro de la hoja.
+  useBloqueoScroll(open);
+
   if (groups.length === 0) return null;
 
   return (
@@ -53,18 +83,24 @@ export function DockMobile({ groups, homeIconSrc, scrollRef }: Props) {
         ref={launcherRef}
         type="button"
         onClick={() => setOpen(true)}
-        className={`dock-fab dock-fab--lanzador pointer-events-auto ${position} bottom-5 left-1/2 z-40 -translate-x-1/2 ${home.shape === "pill" ? "dock-fab--pastilla" : ""}`}
-        aria-label="Abrir menú de navegación"
+        onFocus={() => setOculto(false)}
+        className={`dock-fab dock-fab--lanzador pointer-events-auto ${position} bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 z-40 -translate-x-1/2 transition-[opacity,transform] duration-200 ${oculto ? "pointer-events-none translate-y-3 opacity-0" : ""} ${home.shape === "pill" ? "dock-fab--pastilla" : ""}`}
+        aria-label={insignia ? `Abrir menú de navegación, ${pendientes} pendientes` : "Abrir menú de navegación"}
         aria-expanded={open}
         aria-controls="dock-mobile-sheet"
       >
         {home.content}
+        {insignia && <Insignia texto={insignia} flotante />}
       </button>
 
       {open && (
         <div
-          className={`${position} inset-0 z-50 flex items-end justify-center p-2`}
-          style={{ background: "var(--overlay, rgba(22, 39, 68, 0.45))", backdropFilter: "blur(4px)" }}
+          className={`${position} inset-0 z-50 flex items-end justify-center p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]`}
+          style={{
+            background: "var(--overlay, rgba(22, 39, 68, 0.45))",
+            backdropFilter: "blur(4px)",
+            WebkitBackdropFilter: "blur(4px)",
+          }}
           onPointerDown={(e) => {
             if (e.target === e.currentTarget) close();
           }}

@@ -43,7 +43,7 @@ public sealed class PlatformProductsTests(PostgresDatabaseFixture fixture) : Pos
         var products = await new ProductCatalogRepository(ctx).ListAsync();
 
         // `caja` (DDL 199) existe porque el rol ot_caja es de ese producto; no es una app de la suite (ListMyApps la excluye, ADR-0082).
-        products.Select(p => p.Code).Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "caja");
+        products.Select(p => p.Code).Should().Equal("plataforma", "tramites", "comparendos", "diagnostico", "caja", "iruc");
         products.Should().OnlyContain(p => p.IsActive);
         products.Single(p => p.Code == "tramites").Name.Should().Be("Trámites");
     }

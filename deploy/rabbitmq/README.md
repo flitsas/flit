@@ -25,7 +25,7 @@ contenedor por ambiente (hasta k3s), virtual host `flit`, un usuario por servici
    ```
 
    Servicios y su exchange: `tramites` (core-api, `flit.tramites`), `plataforma` (core-identity, `flit.plataforma`),
-   `consultas` (core-consultas), `notificaciones` (core-notificaciones), `diagnostico` (core-diagnostico, HU #13734).
+   `consultas` (core-consultas), `notificaciones` (core-notificaciones), `diagnostico` (core-diagnostico, HU #13734), `iruc` (core-iruc, Épica #14780; destino `notificaciones` para los avisos de cupo).
    El script rechaza los nombres reservados `flit` (su patrón propio abarcaría todos los `flit.*`) y `guest` (usuario
    por defecto del broker), como servicio y como destino de trabajos.
 

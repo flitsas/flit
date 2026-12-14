@@ -28,6 +28,7 @@ export const MAPA_ICONO: Record<string, NombreIcono | `@${string}`> = {
  "improntas": "impronta",
  "inicio": "carpeta",
  "integraciones": "integraciones",
+ "iruc": "documento",
  "mandatos": "mandato",
  "matricula": "@tramite-matricula",
  "notificaciones": "campana",

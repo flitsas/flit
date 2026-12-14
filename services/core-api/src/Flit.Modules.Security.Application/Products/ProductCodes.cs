@@ -29,7 +29,12 @@ public static class ProductCodes
     /// </summary>
     public const string Caja = "caja";
 
+    /// <summary>
+    /// IRUC (Épica #14780): su servicio es <c>core-iruc</c> y su API va por <c>/api/v1/iruc/*</c>.
+    /// </summary>
+    public const string Iruc = "iruc";
+
     /// <summary>Todos los códigos: los de v1 en el orden del contrato §1 y, al final, los agregados después.</summary>
     public static IReadOnlyList<string> All { get; } =
-        [Plataforma, Tramites, Comparendos, Diagnostico, Caja];
+        [Plataforma, Tramites, Comparendos, Diagnostico, Caja, Iruc];
 }

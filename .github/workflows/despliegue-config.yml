@@ -19,6 +19,9 @@ on:
       - 'services/core-diagnostico/Dockerfile'
       - 'services/core-diagnostico/src/Flit.Diagnostico.Api/ServicioSettings.cs'
       - 'frontend-diagnostico/Dockerfile'
+      - 'services/core-iruc/Dockerfile'
+      - 'services/core-iruc/src/Flit.Iruc.Api/ServicioSettings.cs'
+      - 'frontend-iruc/Dockerfile'
   pull_request:
     branches: [develop]
     paths:
@@ -33,6 +36,9 @@ on:
       - 'services/core-diagnostico/Dockerfile'
       - 'services/core-diagnostico/src/Flit.Diagnostico.Api/ServicioSettings.cs'
       - 'frontend-diagnostico/Dockerfile'
+      - 'services/core-iruc/Dockerfile'
+      - 'services/core-iruc/src/Flit.Iruc.Api/ServicioSettings.cs'
+      - 'frontend-iruc/Dockerfile'
 
 jobs:
   validar:
@@ -66,4 +72,10 @@ jobs:
           servicios=$(docker compose -f docker-compose.prod.yml --profile diagnostico config --services)
           for svc in core-diagnostico frontend-diagnostico; do
             echo "$servicios" | grep -qx "$svc" || { echo "::error::el perfil diagnostico no resuelve $svc"; exit 1; }
+          done
+          # Épica #14780: el perfil iruc resuelve con sus dos servicios.
+          docker compose -f docker-compose.prod.yml --profile iruc config --quiet
+          servicios=$(docker compose -f docker-compose.prod.yml --profile iruc config --services)
+          for svc in core-iruc frontend-iruc; do
+            echo "$servicios" | grep -qx "$svc" || { echo "::error::el perfil iruc no resuelve $svc"; exit 1; }
           done

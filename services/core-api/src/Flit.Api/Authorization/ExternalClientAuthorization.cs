@@ -20,7 +20,13 @@ public static class ExternalClientAuthorization
     /// <summary>Envío de adjuntos (<see cref="ExternalScopes.AttachmentsWrite"/>, HU #13263).</summary>
     public const string AttachmentsWritePolicy = "ExternalTramitesAttachmentsWrite";
 
+    /// <summary>Consulta de servicios de IRUC por API (<see cref="ExternalScopes.IrucConsultas"/>, Épica #14780).</summary>
+    public const string IrucConsultasPolicy = "ExternalIrucConsultas";
+
     public const string ScopeClaim = "scope";
+
+    /// <summary>Compañía a la que está ligado el cliente (Épica #14780). Solo lo traen los pases de integraciones por compañía.</summary>
+    public const string CompanyIdClaim = "company_id";
 
     /// <summary>Emisor por defecto del pase externo (<c>ExternalJwt:Issuer</c>).</summary>
     public const string DefaultIssuer = TokenValidationExtensions.DefaultExternalIssuer;

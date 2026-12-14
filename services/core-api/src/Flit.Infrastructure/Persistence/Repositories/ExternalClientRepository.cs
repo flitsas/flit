@@ -89,7 +89,8 @@ internal sealed class ExternalClientRepository(FlitDbContext context) : IExterna
                 ReadScopes(entity.Scopes),
                 entity.FailedAttempts,
                 entity.LockedUntil,
-                entity.Tipo);
+                entity.Tipo,
+                entity.CompanyId);
     }
 
     public async Task<IReadOnlyList<ExternalClientView>> ListAsync(CancellationToken cancellationToken = default)
@@ -210,6 +211,10 @@ internal sealed class ExternalClientRepository(FlitDbContext context) : IExterna
     // HU #14067 — integraciones ligadas a una compañía.
     public Task<bool> CompanyExistsAsync(Guid companyId, CancellationToken cancellationToken = default) =>
         context.Tenants.AsNoTracking().AnyAsync(t => t.Id == companyId, cancellationToken);
+
+    // Épica #14780 — consulta de prueba de FLIT: solo compañías de tipo FLIT.
+    public Task<bool> CompanyIsFlitAsync(Guid companyId, CancellationToken cancellationToken = default) =>
+        context.Tenants.AsNoTracking().AnyAsync(t => t.Id == companyId && t.TenantType == "FLIT", cancellationToken);
 
     public async Task<IReadOnlyList<ExternalClientView>> ListByCompanyAsync(
         Guid companyId, CancellationToken cancellationToken = default)
