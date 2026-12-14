@@ -86,7 +86,7 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
 
         // Primero el tráfico de V1 (también sus rebotes y acuses de lectura): no se guarda ni pasa a la IA.
         var crudo = (mensaje.Asunto ?? string.Empty) + "\n" + (mensaje.Cuerpo is { Length: > MaximoCuerpo } b ? b[..MaximoCuerpo] : mensaje.Cuerpo);
-        if (EsRemitenteRuido(remitente) || _asuntosRuido.Any(r => r.IsMatch(crudo)))
+        if (EsRemitenteRuido(remitente) || _asuntosRuido.Any(r => CoincideSinColgarse(r, crudo)))
             return ClasificacionCorreo.Ruido;
         if (RemitentesServidor.Any(r => remitente.Contains(r, StringComparison.Ordinal)) ||
             AsuntosServidor.Any(a => asunto.StartsWith(a, StringComparison.Ordinal)))
@@ -100,6 +100,19 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
         if (Radicacion.Any(s => texto.Contains(s, StringComparison.Ordinal)))
             return ClasificacionCorreo.AcuseRadicacion;
         return ClasificacionCorreo.Otro;
+    }
+
+    /// <summary>JULES: una expresión configurada que se pase del tiempo no tumba la lectura; ese correo no cuenta como ruido por ella.</summary>
+    private static bool CoincideSinColgarse(Regex r, string texto)
+    {
+        try
+        {
+            return r.IsMatch(texto);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
     }
 
     private bool EsRemitenteRuido(string remitente)

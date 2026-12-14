@@ -73,6 +73,13 @@ variables de entorno; **en el repositorio quedan vacías** y nadie las copia en 
 Con `tramitesvehiculos@` y **ni** `Produccion=true` **ni** `SoloRemitentes`, el buzón queda «no conectado» con un aviso en el
 log. En PDN `flitsas.com` sigue siendo ruido: una respuesta de prueba nunca entra.
 
+**Qué se lee:** todas las carpetas del buzón (reglas o personas mueven correo fuera de la bandeja de entrada) menos
+Enviados, Borradores, Elementos eliminados, Correo no deseado y Bandeja de salida, y sus subcarpetas; se identifican por su
+nombre conocido en la API, no por el texto. Se consulta la lista de mensajes de todo el buzón por fecha de recibido, con una
+marca de tiempo como cursor (`buzon_estado.cursor`, JSON) y un solape de `Comparendos__Buzon__SolapeMinutos` (60); lo
+repetido lo descarta el Message-ID. Ruido por defecto (no se guarda ni se lee): `flitsas.com`, los trámites de V1 y los
+avisos de fotomulta a conductores de `tramitesvehiculos@rentingcolombia.com` (y sus plantillas de asunto).
+
 Sin credenciales o sin dirección: en local (simulación) se leen las muestras anonimizadas de `Modulos/Buzon/Muestras`; en
 DEV/QA/PDN el buzón queda «no conectado» y la pantalla lo dice.
 

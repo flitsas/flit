@@ -117,11 +117,6 @@ public sealed partial class EnsayoBuzon(
     {
         var lectura = await buzon.LeerNuevosAsync(null, ct).ConfigureAwait(false);
         var mensajes = lectura.MensajesUnicos();
-        // Ronda 3: dónde cae el correo (antes de filtrar por la lista de QA: solo nombres de carpeta y cantidades).
-        var porCarpeta = mensajes.GroupBy(m => m.Carpeta ?? "(sin dato)", StringComparer.Ordinal)
-            .Select(g => new CarpetaEnsayo(g.Key, g.Count(), false))
-            .Concat(lectura.Excluidos.Select(kv => new CarpetaEnsayo(kv.Key, kv.Value, true)))
-            .OrderByDescending(c => c.Correos).ThenBy(c => c.Nombre, StringComparer.Ordinal).ToList();
         // JULES: en modo restringido (QA/DEV) lo que no es de un probador ni aparece en el reporte: solo se cuenta.
         var omitidos = 0;
         if (opcionesBuzon is { Restringido: true } restringido)
@@ -129,6 +124,13 @@ public sealed partial class EnsayoBuzon(
             omitidos = mensajes.Count(m => !restringido.EsRemitentePermitido(m.Remitente));
             mensajes = mensajes.Where(m => restringido.EsRemitentePermitido(m.Remitente)).ToList();
         }
+
+        // Ronda 3: dónde cae el correo. JULES: después del filtro de QA (los nombres de carpeta son texto libre del buzón);
+        // en modo restringido las excluidas tampoco se listan.
+        var porCarpeta = mensajes.GroupBy(m => m.Carpeta ?? "(sin dato)", StringComparer.Ordinal)
+            .Select(g => new CarpetaEnsayo(g.Key, g.Count(), false))
+            .Concat(opcionesBuzon is { Restringido: true } ? Enumerable.Empty<CarpetaEnsayo>() : lectura.Excluidos.Select(kv => new CarpetaEnsayo(kv.Key, kv.Value, true)))
+            .OrderByDescending(c => c.Correos).ThenBy(c => c.Nombre, StringComparer.Ordinal).ToList();
 
         var truncado = lectura.Pendiente || mensajes.Count > opciones.MaxCorreos;
         mensajes = mensajes.OrderByDescending(m => m.RecibidoEn).Take(Math.Max(1, opciones.MaxCorreos)).ToList();
