@@ -258,10 +258,12 @@ public sealed partial class EnsayoBuzon(
 
         var decision = e.Decision switch
         {
-            DecisionAsociacion.Asociar => $"Asociaría al DP {candidatos.FirstOrDefault(c => c.DerechoPeticionId == e.DerechoPeticionId)?.RadicadoDp ?? e.DerechoPeticionId.ToString()} por {AsociadorRespuesta.Texto(e.Metodo!.Value)}",
+            DecisionAsociacion.Asociar => $"Asociaría al DP {candidatos.FirstOrDefault(c => c.DerechoPeticionId == e.DerechoPeticionId)?.RadicadoDp ?? e.DerechoPeticionId.ToString()} por {AsociadorRespuesta.Texto(e.Metodo!.Value)}"
+                + (e.NotaAcuse is { } nota ? $" · {nota}" : string.Empty)
+                + (e.RebotePasaAEnvioFallido && e.MotivoRebote is { } mr ? $" ({Privado(mr, 120)})" : string.Empty),
             DecisionAsociacion.SinAsociar => "Sin asociar (bandeja del superadmin)",
             DecisionAsociacion.FallaTecnica => "Falla técnica (se reintentaría)",
-            _ => "Descartaría",
+            _ => "Descartaría (no va a la bandeja del superadmin)",
         };
         return new CorreoEnsayo(
             m.RecibidoEn, Remitente(m.Remitente), Privado(m.Asunto, 120) ?? string.Empty, Privado(m.Cuerpo, MaxExtracto), Privado(m.Carpeta, 60), clasificacion.ToString(), false, yaGuardado,
