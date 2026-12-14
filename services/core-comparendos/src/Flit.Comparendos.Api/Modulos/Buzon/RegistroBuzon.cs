@@ -36,9 +36,13 @@ public static class RegistroBuzon
         }
         else if (opciones.TieneCredenciales)
         {
-            services.AddScoped<IBuzonCorreo>(sp => new BuzonGraph(
-                sp.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
-                sp.GetRequiredService<TokenGraph>(), opciones, sp.GetRequiredService<TimeProvider>()));
+            services.AddScoped<IBuzonCorreo>(sp =>
+            {
+                if (opciones.Produccion && opciones.Restringido)
+                    RegistroBuzonLog.ProduccionRestringidaUnaVez(sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(RegistroBuzon)));
+                return new BuzonGraph(sp.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
+                    sp.GetRequiredService<TokenGraph>(), opciones, sp.GetRequiredService<TimeProvider>());
+            });
         }
         else if (simulacion)
         {
@@ -125,6 +129,18 @@ public sealed class OpcionesBuzon
 internal static partial class RegistroBuzonLog
 {
     private static int _avisado;
+
+    private static int _avisadoRestringida;
+
+    /// <summary>JULES: Produccion=true con SoloRemitentes pierde las respuestas reales sin decir nada.</summary>
+    public static void ProduccionRestringidaUnaVez(ILogger logger)
+    {
+        if (Interlocked.Exchange(ref _avisadoRestringida, 1) == 0)
+            ProduccionRestringida(logger);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: Comparendos:Buzon:Produccion=true y Comparendos:Buzon:SoloRemitentes están puestos a la vez; solo se procesan los remitentes de la lista y las respuestas reales de los organismos se ignoran. En PDN la lista debe ir vacía.")]
+    public static partial void ProduccionRestringida(ILogger logger);
 
     public static void ProduccionBloqueadoUnaVez(ILogger logger)
     {

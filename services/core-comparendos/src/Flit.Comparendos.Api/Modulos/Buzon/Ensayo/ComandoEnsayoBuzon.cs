@@ -86,7 +86,7 @@ public static class ComandoEnsayoBuzon
         await using var scope = app.Services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var ensayo = new EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon, sp.GetRequiredService<IClasificadorCorreo>(),
-            sp.GetRequiredService<AsociadorRespuesta>(), sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>());
+            sp.GetRequiredService<AsociadorRespuesta>(), sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>(), buzonOpciones);
         await salida.WriteLineAsync($"Ensayo del buzón ({origen}), últimos {opciones.Dias} días. No se guarda nada.").ConfigureAwait(false);
         if (buzonOpciones.Restringido)
             await salida.WriteLineAsync($"Modo restringido: solo se procesan {buzonOpciones.SoloRemitentes.Count(r => !string.IsNullOrWhiteSpace(r))} remitente(s) de la lista; el resto sale como ruido.").ConfigureAwait(false);

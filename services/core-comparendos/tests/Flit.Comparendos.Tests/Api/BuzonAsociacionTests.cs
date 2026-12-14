@@ -920,9 +920,10 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
 
             // El ensayo respeta la misma lista: lo real sale como ruido y no se lee.
             var reporte = await new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon,
-                new Flit.Comparendos.Api.Modulos.Buzon.Lectura.ClasificadorReglas(opciones), asociador, sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>())
+                new Flit.Comparendos.Api.Modulos.Buzon.Lectura.ClasificadorReglas(opciones), asociador, sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>(), opciones)
                 .EjecutarAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(), "prueba", OpcionesBuzon.BuzonProduccion, Ct);
-            reporte.Correos.Single(c => c.Remitente == $"pqrs@{dom}").Ruido.Should().BeTrue();
+            reporte.Correos.Should().NotContain(c => c.Remitente == $"pqrs@{dom}", "JULES: lo real ni se lista en el reporte de QA");
+            reporte.OmitidosPorRestriccion.Should().Be(1);
             reporte.Correos.Single(c => c.Asunto.Contains(a.Radicado[^4..], StringComparison.Ordinal) && !c.Ruido).Decision.Should().StartWith($"Asociaría al DP {a.Radicado}");
 
             // La lectura real: solo se guarda lo del probador.
