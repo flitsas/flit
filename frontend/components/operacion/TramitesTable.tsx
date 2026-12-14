@@ -666,6 +666,55 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     /* eslint-enable react-hooks/set-state-in-effect */
   }, []);
 
+  // Épica #14775 (HU 2.4) — Deep-link desde el correo de notificación (?instanceId=&t=):
+  // abre el detalle del trámite directamente cuando el SuperAdmin llega desde el correo del muro.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const instanceIdParam = params.get('instanceId')?.trim();
+    const tenantParam = params.get('t')?.trim() || undefined;
+    if (!instanceIdParam) return;
+    let cancelled = false;
+    void tramitesClient
+      .getInstance(instanceIdParam, tenantParam)
+      .then((detail) => {
+        if (cancelled || !detail) return;
+        const fieldVal = (key: string): string | null =>
+          detail.fieldValues?.find((f) => f.fieldKey === key)?.valueText ?? null;
+        const summary: InstanceSummary = {
+          id: detail.id,
+          tenantId: detail.tenantId ?? tenantParam ?? '',
+          companiaNombre: null,
+          referenceNumber: detail.referenceNumber,
+          estado: detail.status,
+          rejectedFrom: detail.rejectedFrom ?? null,
+          modalidad: 'OTROS',
+          placa: fieldVal('plate'),
+          vin: fieldVal('vin'),
+          vehiculoMarca: fieldVal('vehicle_brand'),
+          vehiculoLinea: fieldVal('vehicle_line'),
+          compradorNombre: null,
+          compradorDocumento: null,
+          organismoTransito: detail.channelTransitOfficeName ?? null,
+          pasoActual: 0,
+          totalPasos: 0,
+          createdAt: detail.createdAt,
+          draftFinalizedAt: detail.draftFinalizedAt ?? null,
+          identityValidationStatus: null,
+          signaturePending: false,
+          canSubmit: false,
+          prioritario: Boolean(detail.prioritario),
+        };
+        setDetalleTramite(summary);
+      })
+      .catch(() => {
+        // Si no existe o el usuario no tiene acceso, el listado permanece operativo.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // HU #12107 — catálogo de campos filtrables. Degrada con elegancia: si no carga, la tabla se
   // pinta igual con su listado y la barra ofrece reintentar (AC7). Nunca bloquea el render.
   useEffect(() => {
