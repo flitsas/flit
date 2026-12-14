@@ -859,7 +859,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
             texto.Should().Contain(a.Documento[^4..]);
         }
 
-        md.Should().Contain("Asociaría").And.Contain("| Elementos enviados | 2 | no (excluida) |");
+        md.Should().Contain("Asociaría").And.Contain("| Elementos enviados | 2 | no (excluida; total de la carpeta, no solo la ventana) |");
 
         // El reporte en disco: JSON y Markdown, sin BOM.
         var carpeta = Path.Combine(Path.GetTempPath(), $"ensayo-{Guid.NewGuid():N}");
@@ -873,6 +873,45 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         {
             Directory.Delete(carpeta, true);
         }
+    }
+
+    [Fact]
+    public async Task Ensayo_PerfilDelNoDeseado_SoloDominiosYConteos_SinRecorrerloEnLaLectura()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        await EmpresaAsync(); // el organismo de prueba tiene radicacion@movilidad.test: «movilidad.test» es un dominio conocido
+        var http = new Flit.Comparendos.Tests.Buzon.HttpFalso();
+        http.Responder("mailFolders/junkemail?", """{ "id": "F-JUNK", "displayName": "Correo no deseado" }""");
+        http.Responder("mailFolders?$select=", """{ "value": [ { "id": "F-JUNK", "displayName": "Correo no deseado", "childFolderCount": 0, "totalItemCount": 4 } ] }""");
+        http.Responder("mailFolders/junkemail/messages?", """
+            { "value": [
+                { "from": { "emailAddress": { "address": "pqrs@movilidad.test" } } },
+                { "from": { "emailAddress": { "address": "juan.perez@spam.com" } } },
+                { "from": { "emailAddress": { "address": "otra@spam.com" } } },
+                { "from": { "emailAddress": { "address": "x@otro.gov.co" } } }
+              ] }
+            """);
+        var graph = new Flit.Comparendos.Api.Modulos.Buzon.Lectura.BuzonGraph(new HttpClient(http), new Flit.Comparendos.Api.Modulos.Buzon.Lectura.TokenGraph(TimeProvider.System),
+            new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", Buzon = "pruebas@flitsas.com" }, TimeProvider.System);
+
+        Flit.Comparendos.Api.Modulos.Buzon.Ensayo.ReporteEnsayo reporte;
+        await using (var scope = api.App.Services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            reporte = await new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), graph, sp.GetRequiredService<IClasificadorCorreo>(),
+                    sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>(), sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>())
+                .EjecutarAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(PerfilNoDeseado: true), "prueba", "pruebas@flitsas.com", Ct);
+        }
+
+        var p = reporte.PerfilNoDeseado!;
+        (p.Total, p.GovCo, p.DeOrganismosConocidos, p.DominiosDistintos).Should().Be((4, 1, 1, 3));
+        p.TopDominios[0].Should().Be(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.DominioConteo("spam.com", 2));
+        reporte.Leidos.Should().Be(0, "el no deseado no se lee: solo se perfila");
+        reporte.PorCarpeta.Should().ContainSingle().Which.Should().Be(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.CarpetaEnsayo("Correo no deseado", 4, true));
+        var md = Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon.Resumen(reporte);
+        var json = JsonSerializer.Serialize(reporte);
+        foreach (var t in new[] { md, json })
+            t.Should().Contain("spam.com").And.NotContain("juan.perez").And.NotContain("pqrs@movilidad", "solo dominios y conteos");
     }
 
     [Theory]
