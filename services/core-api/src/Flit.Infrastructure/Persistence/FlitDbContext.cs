@@ -19,7 +19,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Flit.Infrastructure.Persistence;
 
 public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
-    : DbContext(options), IDataProtectionKeyContext, IIdentityDb
+    : DbContext(options), IDataProtectionKeyContext, IIdentityDb, IOtClientScopeDb
 {
     // Epic #13217 (HU #13231): en core-api, los repositorios de identidad usan este mismo contexto vía IIdentityDb.
     DbSet<Entities.Admin.NotificationDeliveryLogEntity> IIdentityDb.NotificationDeliveryLogs => NotificationDeliveryLogs;

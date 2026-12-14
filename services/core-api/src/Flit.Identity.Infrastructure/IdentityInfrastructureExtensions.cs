@@ -85,6 +85,8 @@ public static class IdentityInfrastructureExtensions
         // Invitaciones (HU #10175) y activación de cuenta (HU #10177).
         services.AddScoped<IInvitationRepository, InvitationRepository>();
         services.AddScoped<IUserActivationRepository, UserActivationRepository>();
+        // Bug #15054: el alcance de compañías del invitado OT se escribe al activar, sea cual sea el host que atiende la activación.
+        services.AddScoped<IUserActivationHook, OtInvitationClientScopeActivationHook>();
         var invitationOptions = configuration
             .GetSection(InvitationOptions.SectionName)
             .Get<InvitationOptions>() ?? new InvitationOptions();
