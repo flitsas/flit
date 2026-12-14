@@ -194,6 +194,8 @@ export const EVENTO_TIMELINE: Record<string, string> = {
   CorreoOrganismoAsociado: "Respuesta del organismo recibida por correo",
   PagoRegistrado: "Pago",
   CobroCoactivoDetectado: "Cobro coactivo",
+  // Frente 7: al pasar a multa, con la fecha de la resolución que dio la fuente.
+  ResolucionSancionatoria: "Resolución sancionatoria",
   NotaManual: "Observación",
 };
 

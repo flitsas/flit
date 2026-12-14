@@ -470,7 +470,7 @@ function Inactivar({ d, onHecho }: { d: Detalle; onHecho: () => void }) {
 
 /** Cabecera: lo que se decide de un vistazo (número, infracción, estado legal, valor y descuento) y las acciones. */
 /** Frente 7: de qué consulta salió cada resolución (sin nombrar proveedores). */
-const ORIGEN_RESOLUCION: Record<string, string> = { simit: "Consulta de SIMIT", resoluciones: "Consulta de resoluciones" };
+const ORIGEN_RESOLUCION: Record<string, string> = { simit: "Con el comparendo", resoluciones: "Consulta de resoluciones" };
 
 /** Frente 7: las resoluciones de SIMIT unidas a este comparendo. Solo se muestra si hay alguna. */
 function Resoluciones({ resoluciones }: { resoluciones: ResolucionDetalle[] }) {

@@ -451,7 +451,7 @@ describe("Frente 7: etapa en SIMIT y resoluciones en el detalle", () => {
     expect(etapa).toHaveTextContent("Resolución R-2026-77");
     const seccion = screen.getByTestId("detalle-resoluciones");
     expect(seccion).toHaveTextContent("R-2026-90");
-    expect(seccion).toHaveTextContent("Consulta de SIMIT");
+    expect(seccion).toHaveTextContent("Con el comparendo");
     expect(seccion).toHaveTextContent("Consulta de resoluciones");
     expect(document.body.textContent).not.toMatch(/Verifik|SmartCloud|\bAPI\b/);
     // Va después de la línea de tiempo y antes del contraventor, y la barra la ofrece.
