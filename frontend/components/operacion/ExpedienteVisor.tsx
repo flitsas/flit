@@ -5,7 +5,6 @@ import { Icono } from "@flit/ui/Icono";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import {
   openLoadingDocumentTab,
-  openNamedPdfInWindow,
   openObjectUrlInWindow,
   showDocumentTabError,
 } from '@/lib/documents/open-document-tab';
@@ -170,6 +169,13 @@ export async function openAttachmentInNewTab(
         attachment.id,
       );
       if (!preview?.url) throw new Error('preview_url_empty');
+      // Bug #14912 — consolidado/maestro: el core-api entrega el PDF en una URL propia con su nombre
+      // (`visorUrl`, vida corta). La pestaña va directo ahí: sin bajar el blob, y «Descargar» del visor
+      // del navegador vuelve a esa misma URL y guarda con el nombre real.
+      if (preview.visorUrl) {
+        openObjectUrlInWindow(preview.visorUrl, win);
+        return;
+      }
       const raw = await fetch(preview.url).then((r) => {
         if (!r.ok) throw new Error(`storage_${r.status}`);
         return r.blob();
@@ -187,13 +193,6 @@ export async function openAttachmentInNewTab(
         : new Blob([downloaded.blob], { type: mime });
     }
 
-    // Bug #14912 — el consolidado y el maestro se muestran con su nombre ({tipo}_{radicado}_{placa}.pdf)
-    // y con «Descargar» en la pestaña: el visor del navegador lo guardaría con un GUID.
-    const tipo = attachment.tipo?.toLowerCase();
-    if ((tipo === 'consolidado' || tipo === 'consolidado_maestro') && attachment.filename && blob.type === 'application/pdf') {
-      void openNamedPdfInWindow(blob, attachment.filename, win);
-      return;
-    }
     const objectUrl = URL.createObjectURL(blob);
     openObjectUrlInWindow(objectUrl, win);
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 120_000);
