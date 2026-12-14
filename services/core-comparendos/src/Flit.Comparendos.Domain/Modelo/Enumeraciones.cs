@@ -24,6 +24,25 @@ public enum CanalIngesta
     MunicipalPlaca,
 }
 
+/// <summary>Frente 7: lista del paquete SIMIT de donde salió el comparendo (solo fuentes que distinguen listas).</summary>
+public enum ListaSimit
+{
+    Comparendos,
+    Multas,
+    Resoluciones,
+}
+
+/// <summary>
+/// Frente 7: etapa del comparendo en SIMIT. «Multa» solo con prueba de resolución (número de resolución o lista
+/// «multas»); «CobroCoactivo» cuando la fuente lo dice. Nunca se deduce por fechas.
+/// </summary>
+public enum EtapaSimit
+{
+    Comparendo,
+    Multa,
+    CobroCoactivo,
+}
+
 /// <summary>Filtro «Fuente» de la bandeja.</summary>
 public enum Fuente
 {

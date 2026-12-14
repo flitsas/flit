@@ -182,6 +182,8 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.HasKey(x => x.Id);
             e.Property(x => x.Periodicidad).HasMaxLength(10);
             e.Property(x => x.UltimoResultado).HasMaxLength(300);
+            e.Property(x => x.Asunto).HasMaxLength(200);
+            e.Property(x => x.Cuerpo).HasMaxLength(20000);
             e.HasOne<ConsultaGuardada>().WithMany().HasForeignKey(x => x.ConsultaId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.Activa, x.ProximaEjecucion });
             e.HasIndex(x => x.TenantId);
@@ -494,6 +496,9 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.NumeroComparendo).HasMaxLength(60);
             e.Property(x => x.EstadoFuente).HasMaxLength(120);
             e.Property(x => x.Secretaria).HasMaxLength(250);
+            e.Property(x => x.NombreInfractor).HasMaxLength(250);
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.HasIndex(x => new { x.TenantId, x.NumeroComparendo });
             e.HasIndex(x => new { x.TenantId, x.Numero }).IsUnique().HasDatabaseName("ux_resolucion_tenant_numero");
             e.HasIndex(x => new { x.TenantId, x.NitConsultado });
             e.HasIndex(x => x.ComparendoId);

@@ -18,6 +18,9 @@ service FuentesComparendosService {
   rpc ConsultarComparendos(ConsultarComparendosRequest) returns (ConsultarComparendosResponse);
 
   // Proveedores conocidos, los canales que atienden y si están conectados en este ambiente.
+  // Frente 7 (épica #15065): resoluciones SIMIT de una identificación (la consulta aparte que hacía V1). Mismos
+  // errores que ConsultarComparendos.
+  rpc ConsultarResoluciones(ConsultarResolucionesRequest) returns (ConsultarResolucionesResponse);
   rpc ListarProveedoresComparendos(ListarProveedoresComparendosRequest) returns (ListarProveedoresComparendosResponse);
 
   // Conductor que tenía el vehículo en una fecha según la API de contratos de la gestora (HU #13712; hoy solo Renting).
@@ -124,6 +127,9 @@ message ComparendoDeFuente {
   optional bool posee_curso = 32;
   // Intereses en pesos como texto decimal ("577387.15").
   optional string valor_intereses = 33;
+  // Frente 7 (épica #15065, aditivo): lista del paquete SIMIT de donde salió el ítem: "comparendos", "multas" o
+  // "resoluciones". Ausente si la fuente no distingue listas (SmartCloud, municipal).
+  optional string lista_origen = 34;
 }
 
 message ResultadoParcialFuente {
@@ -228,4 +234,32 @@ message ConsultarContratoConductorResponse {
   int32 duracion_ms = 7;
   // El correo es el buzón de pruebas y no hay teléfono: el ambiente no tiene permitido el contacto real.
   bool contacto_desviado = 8;
+}
+
+// ── Frente 7: resoluciones SIMIT por identificación ──────────────────────────────────────────────
+message ConsultarResolucionesRequest {
+  // Proveedor que atiende la consulta (hoy solo "verifik").
+  string proveedor = 1;
+  // Tipo (CC, CE, NIT, TI, PA, CD, RC, CV) y número tal como se consulta.
+  string tipo_documento = 2;
+  string numero_documento = 3;
+}
+
+message ResolucionDeFuente {
+  string numero_resolucion = 1;
+  optional string fecha_resolucion = 2;   // AAAA-MM-DD
+  optional string numero_comparendo = 3;
+  optional string fecha_comparendo = 4;   // AAAA-MM-DD
+  optional string estado = 5;             // estado de la resolución tal como lo da la fuente
+  optional string secretaria = 6;
+  optional bool fotodeteccion = 7;
+  optional string valor_total = 8;        // pesos como texto decimal
+  optional string nombre_infractor = 9;
+}
+
+message ConsultarResolucionesResponse {
+  string proveedor = 1;
+  repeated ResolucionDeFuente resoluciones = 2;
+  // Mensaje de negocio cuando la fuente respondió con error parcial; vacío si todo salió bien.
+  optional string error = 3;
 }
