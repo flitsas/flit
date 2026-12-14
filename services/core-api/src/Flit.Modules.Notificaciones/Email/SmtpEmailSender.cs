@@ -36,25 +36,7 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
             return EmailSendResult.Failed(EmailSendOutcome.ConfigurationIncomplete);
         }
 
-        var mime = new MimeMessage();
-        // HU #12430 AC1/AC3/AC6 — el nombre visible puede venir de la marca del tenant (saneado
-        // contra inyección de cabeceras); la DIRECCIÓN de envío NUNCA cambia: siempre es la de FLIT
-        // configurada por ambiente (settings.DefaultSenderEmail), sin importar el tema.
-        var senderName = ResolveSenderName(settings, message);
-        mime.From.Add(new MailboxAddress(senderName, settings.DefaultSenderEmail));
-        mime.To.Add(new MailboxAddress(message.ToName, message.ToEmail));
-        if (ResolveReplyTo(message) is { } replyTo)
-            mime.ReplyTo.Add(new MailboxAddress(string.Empty, replyTo));
-        foreach (var bcc in message.BccEmails)
-        {
-            if (!string.IsNullOrWhiteSpace(bcc))
-                mime.Bcc.Add(MailboxAddress.Parse(bcc.Trim()));
-        }
-        mime.Subject = message.Subject;
-        var bodyBuilder = new BodyBuilder { HtmlBody = message.HtmlBody };
-        foreach (var attachment in message.Attachments)
-            bodyBuilder.Attachments.Add(attachment.FileName, attachment.Content);
-        mime.Body = bodyBuilder.ToMessageBody();
+        var mime = BuildMimeMessage(settings, message);
 
         using var client = new SmtpClient();
         var socketOptions = settings.UseStartTls
@@ -209,6 +191,44 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
 
     [System.Text.RegularExpressions.GeneratedRegex(@"\b[245]\.\d{1,3}\.\d{1,3}\b")]
     private static partial System.Text.RegularExpressions.Regex CodigoExtendido();
+
+    internal static MimeMessage BuildMimeMessage(EmailSettings settings, EmailMessage message)
+    {
+        var mime = new MimeMessage();
+        // HU #12430 AC1/AC3/AC6 — el nombre visible puede venir de la marca del tenant (saneado
+        // contra inyección de cabeceras); la DIRECCIÓN de envío NUNCA cambia: siempre es la de FLIT
+        // configurada por ambiente (settings.DefaultSenderEmail), sin importar el tema.
+        var senderName = ResolveSenderName(settings, message);
+        mime.From.Add(new MailboxAddress(senderName, settings.DefaultSenderEmail));
+        mime.To.Add(new MailboxAddress(message.ToName, message.ToEmail));
+
+        // Épica #14775 (HU 2.2, ADR-0091) — destinatarios adicionales en el encabezado Para (To).
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { message.ToEmail.Trim() };
+        foreach (var extra in message.AdditionalToEmails)
+        {
+            if (string.IsNullOrWhiteSpace(extra))
+                continue;
+            var trimmed = extra.Trim();
+            if (seen.Add(trimmed) && MailboxAddress.TryParse(trimmed, out var parsed))
+                mime.To.Add(parsed);
+        }
+
+        if (ResolveReplyTo(message) is { } replyTo)
+            mime.ReplyTo.Add(new MailboxAddress(string.Empty, replyTo));
+
+        foreach (var bcc in message.BccEmails)
+        {
+            if (!string.IsNullOrWhiteSpace(bcc))
+                mime.Bcc.Add(MailboxAddress.Parse(bcc.Trim()));
+        }
+
+        mime.Subject = message.Subject;
+        var bodyBuilder = new BodyBuilder { HtmlBody = message.HtmlBody };
+        foreach (var attachment in message.Attachments)
+            bodyBuilder.Attachments.Add(attachment.FileName, attachment.Content);
+        mime.Body = bodyBuilder.ToMessageBody();
+        return mime;
+    }
 
     private static EmailSendOutcome MapByStatusCode(SmtpStatusCode statusCode) => statusCode switch
     {
