@@ -179,8 +179,15 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const errores = [...erroresRespuestaDp(f, dp.fechaRadicacion, hoy, !!correo), ...(correo && !archivoId ? ["Elige el PDF del correo."] : [])];
+  // Los errores se muestran después de salir de un campo o de intentar guardar, no apenas se abre el formulario.
+  const [mostrarErrores, setMostrarErrores] = useState(false);
+  const tocar = () => setMostrarErrores(true);
 
   const guardar = async () => {
+    if (errores.length > 0) {
+      setMostrarErrores(true);
+      return;
+    }
     setOcupado(true);
     setError(null);
     try {
@@ -218,7 +225,7 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
           <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
             Cancelar
           </button>
-          <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado || errores.length > 0} onClick={guardar}>
+          <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado} onClick={guardar}>
             {ocupado ? "Guardando…" : "Registrar respuesta"}
           </button>
         </div>
@@ -227,11 +234,11 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className={ETIQUETA_CLS}>
           Radicado de la respuesta
-          <input className={INPUT_CLS} value={f.radicadoOt} maxLength={60} onChange={(e) => setF({ ...f, radicadoOt: e.target.value })} />
+          <input className={INPUT_CLS} value={f.radicadoOt} maxLength={60} onBlur={tocar} onChange={(e) => setF({ ...f, radicadoOt: e.target.value })} />
         </label>
         <label className={ETIQUETA_CLS}>
           Fecha de la respuesta
-          <input className={FECHA_CLS} type="date" max={hoy} min={dp.fechaRadicacion?.slice(0, 10)} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
+          <input className={FECHA_CLS} type="date" max={hoy} min={dp.fechaRadicacion?.slice(0, 10)} value={f.fecha} onBlur={tocar} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
         </label>
         <fieldset className="flex flex-col gap-1 md:col-span-2">
           <legend className="text-[11px] font-semibold text-muted-foreground">Sentido</legend>
@@ -277,7 +284,7 @@ function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?:
           </p>
         )}
       </div>
-      {errores.length > 0 && (
+      {mostrarErrores && errores.length > 0 && (
         <InlineAlert tone="warning" compact className="mt-3">
           {errores.join(" ")}
         </InlineAlert>

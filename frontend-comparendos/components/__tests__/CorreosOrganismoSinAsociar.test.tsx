@@ -57,6 +57,14 @@ describe("Correos del organismo sin asociar", () => {
     await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/buzon/correos/m1/asignar", { method: "POST", body: { derechoPeticionId: "dp2", aprenderDominio: false } }));
   });
 
+  it("un adjunto de nombre largo se corta con «…» y se lee completo al pasar el mouse", async () => {
+    montar();
+    const boton = await screen.findByRole("button", { name: "resp.pdf" });
+    expect(boton.getAttribute("title")).toBe("resp.pdf");
+    expect(boton.className).toContain("truncate");
+    expect(boton.className).not.toContain("break-all");
+  });
+
   it("el modal muestra el texto del correo", async () => {
     montar();
     fireEvent.click(await screen.findByRole("button", { name: "Elegir" }));
