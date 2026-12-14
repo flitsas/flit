@@ -34,7 +34,9 @@ public static class FlitTelemetryExtensions
         builder.Services.AddOpenTelemetry()
             .ConfigureResource(r => r.AddService(serviceName))
             .WithTracing(t => t
-                .AddAspNetCoreInstrumentation(o => o.Filter = ctx => !ctx.Request.Path.StartsWithSegments("/health"))
+                .AddAspNetCoreInstrumentation(o => o.Filter = ctx =>
+                    !ctx.Request.Path.StartsWithSegments("/health")
+                    && !ctx.Request.Path.StartsWithSegments("/api/v1/visor-documento")) // Bug #14912 (H-1): el ticket va en la ruta
                 .AddHttpClientInstrumentation()
                 .AddOtlpExporter())
             // HU #13339: solo las métricas del bus (mensajes muertos para alertar); no se suman las de ASP.NET.

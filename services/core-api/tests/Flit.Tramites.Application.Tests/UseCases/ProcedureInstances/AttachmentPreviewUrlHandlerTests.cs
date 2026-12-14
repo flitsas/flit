@@ -186,7 +186,7 @@ public sealed class AttachmentPreviewUrlHandlerTests
         public string? Create(VisorDocumentoTicket ticket, string filename)
         {
             Ticket = ticket;
-            return $"https://api.test/api/v1/visor-documento/tk/{Uri.EscapeDataString(filename)}";
+            return $"/api/v1/visor-documento/tk/{Uri.EscapeDataString(filename)}";
         }
     }
 
@@ -211,7 +211,7 @@ public sealed class AttachmentPreviewUrlHandlerTests
         var (result, error) = await handler.HandleAsync(instanceId, tenantId, attachmentId, ct);
 
         error.Should().BeNull();
-        result!.VisorUrl.Should().StartWith("https://api.test/api/v1/visor-documento/tk/").And.EndWith(".pdf").And.Contain("ABC123");
+        result!.VisorUrl.Should().StartWith("/api/v1/visor-documento/tk/").And.EndWith(".pdf").And.Contain("ABC123");
         links.Ticket.Should().Be(new VisorDocumentoTicket(tenantId, instanceId, attachmentId));
     }
 

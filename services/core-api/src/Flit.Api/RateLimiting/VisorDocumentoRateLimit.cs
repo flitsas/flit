@@ -5,7 +5,7 @@ namespace Flit.Api.RateLimiting;
 
 /// <summary>
 /// Bug #14912 — policy <c>visor-documento</c> de <c>GET /api/v1/visor-documento/{ticket}/{nombre}</c> (anónimo): ventana fija por
-/// IP del cliente (misma clave que <c>public-branding</c>), <c>VisorDocumento:RequestsPerIpPerMinute</c> (120 por defecto: el
+/// IP del cliente (<see cref="VisorDocumentoClientIp"/>: cuenta desde la derecha, no confía en el primer hop falsificable), <c>VisorDocumento:RequestsPerIpPerMinute</c> (120 por defecto: el
 /// visor del navegador pide el PDF varias veces —ver, descargar, imprimir, rangos— por cada apertura). 429 sin cuerpo.
 /// </summary>
 public static class VisorDocumentoRateLimit
@@ -28,7 +28,7 @@ public static class VisorDocumentoRateLimit
                     .GetValue("VisorDocumento:RequestsPerIpPerMinute", DefaultRequestsPerIpPerMinute);
 
                 return RateLimitPartition.GetFixedWindowLimiter(
-                    PublicBrandingRateLimit.ResolvePartitionKey(httpContext),
+                    VisorDocumentoClientIp.Resolve(httpContext),
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = Math.Max(1, permitLimit),
