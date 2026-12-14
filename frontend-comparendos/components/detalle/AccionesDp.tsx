@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { InlineAlert, Modal } from "@flit/ui";
 import type { ContextoDetalle } from "@/components/detalle/extensiones";
+import { CorreosOrganismo } from "@/components/detalle/CorreosOrganismo";
 import { PanelAlegar } from "@/components/detalle/PanelAlegar";
 import { VistaPreviaDpModal } from "@/components/detalle/VistaPreviaDpModal";
 import { useToast } from "@/components/Toast";
@@ -11,7 +12,8 @@ import { Datos } from "@/components/ui/Acordeon";
 import { BOTON_PRIMARIO_CLS, ETIQUETA_CLS, FECHA_CLS, INPUT_CLS, controlCls } from "@/components/ui/estilos";
 import { SelectorArchivo } from "@/components/ui/SelectorArchivo";
 import { apiFetch } from "@/lib/api";
-import { armarRespuestaDp, erroresRespuestaDp, ordenarTipologias, type FormRespuestaDp, type TipologiaComparendo, type VistaPreviaDp } from "@/lib/dp";
+import { pedidoRespuestaDesdeCorreo, type CorreoOrganismo } from "@/lib/buzon";
+import { armarRespuestaDp, erroresRespuestaDp, ORIGEN_AUTOMATICO, ordenarTipologias, puedeRegistrarRespuestaDp, SENTIDO_POR_CONFIRMAR, type FormRespuestaDp, type TipologiaComparendo, type VistaPreviaDp } from "@/lib/dp";
 import { estadoLegal } from "@/lib/etiquetas";
 import { diaColombia } from "@/lib/format/date";
 import { P } from "@/lib/nav";
@@ -161,21 +163,40 @@ function GenerarDp({ ctx }: { ctx: ContextoDetalle }) {
   );
 }
 
-/** Registrar lo que respondió el organismo (HU #13490): radicado, fecha, sentido y PDF. No se puede modificar después. */
-function ResponderDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => void }) {
+/**
+ * Registrar lo que respondió el organismo (HU #13490): radicado, fecha, sentido y PDF. No se puede modificar después.
+ * Épica #14915: con `correo`, el PDF es el del correo del organismo (ya guardado) y el sentido llega marcado con la
+ * sugerencia; la gestora revisa y guarda (POST /dp/respuesta-desde-correo).
+ */
+function ResponderDp({ ctx, correo, onCerrar }: { ctx: ContextoDetalle; correo?: CorreoOrganismo; onCerrar: () => void }) {
   const toast = useToast();
   const dp = ctx.detalle.dp!;
   const hoy = diaColombia();
-  const [f, setF] = useState<FormRespuestaDp>({ radicadoOt: "", fecha: hoy, sentido: "", archivo: null });
+  const sugerido = correo?.sentidoSugerido === "Favorable" || correo?.sentidoSugerido === "Desfavorable" ? correo.sentidoSugerido : "";
+  const fechaCorreo = correo ? diaColombia(correo.recibidoEn) : hoy;
+  const [f, setF] = useState<FormRespuestaDp>({ radicadoOt: "", fecha: fechaCorreo, sentido: sugerido, archivo: null });
+  const [archivoId, setArchivoId] = useState(correo?.adjuntos[0]?.archivoId ?? "");
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const errores = erroresRespuestaDp(f, dp.fechaRadicacion, hoy);
+  const errores = [...erroresRespuestaDp(f, dp.fechaRadicacion, hoy, !!correo), ...(correo && !archivoId ? ["Elige el PDF del correo."] : [])];
+  // Los errores se muestran después de salir de un campo o de intentar guardar, no apenas se abre el formulario.
+  const [mostrarErrores, setMostrarErrores] = useState(false);
+  const tocar = () => setMostrarErrores(true);
 
   const guardar = async () => {
+    if (errores.length > 0) {
+      setMostrarErrores(true);
+      return;
+    }
     setOcupado(true);
     setError(null);
     try {
-      await apiFetch(`/comparendos/${ctx.detalle.id}/dp/respuesta`, { method: "POST", body: armarRespuestaDp(f) });
+      if (correo && f.sentido)
+        await apiFetch(`/comparendos/${ctx.detalle.id}/dp/respuesta-desde-correo`, {
+          method: "POST",
+          body: pedidoRespuestaDesdeCorreo(correo.id, archivoId, f.radicadoOt, f.fecha, f.sentido),
+        });
+      else await apiFetch(`/comparendos/${ctx.detalle.id}/dp/respuesta`, { method: "POST", body: armarRespuestaDp(f) });
       toast.show("Respuesta del organismo registrada.", "success");
       ctx.recargar();
       onCerrar();
@@ -194,13 +215,17 @@ function ResponderDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => 
       zClassName={Z}
       size="lg"
       title="Respuesta del organismo"
-      description={`Derecho de petición ${dp.radicado}. Una vez registrada no se puede modificar.`}
+      description={
+        dp.respuesta?.origen === ORIGEN_AUTOMATICO
+          ? `Derecho de petición ${dp.radicado}. Reemplaza a la respuesta automática; una vez registrada no se puede modificar.`
+          : `Derecho de petición ${dp.radicado}. Una vez registrada no se puede modificar.`
+      }
       footer={
         <div className="flex justify-end gap-2">
           <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
             Cancelar
           </button>
-          <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado || errores.length > 0} onClick={guardar}>
+          <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado} onClick={guardar}>
             {ocupado ? "Guardando…" : "Registrar respuesta"}
           </button>
         </div>
@@ -209,11 +234,11 @@ function ResponderDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className={ETIQUETA_CLS}>
           Radicado de la respuesta
-          <input className={INPUT_CLS} value={f.radicadoOt} maxLength={60} onChange={(e) => setF({ ...f, radicadoOt: e.target.value })} />
+          <input className={INPUT_CLS} value={f.radicadoOt} maxLength={60} onBlur={tocar} onChange={(e) => setF({ ...f, radicadoOt: e.target.value })} />
         </label>
         <label className={ETIQUETA_CLS}>
           Fecha de la respuesta
-          <input className={FECHA_CLS} type="date" max={hoy} min={dp.fechaRadicacion?.slice(0, 10)} value={f.fecha} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
+          <input className={FECHA_CLS} type="date" max={hoy} min={dp.fechaRadicacion?.slice(0, 10)} value={f.fecha} onBlur={tocar} onChange={(e) => setF({ ...f, fecha: e.target.value })} />
         </label>
         <fieldset className="flex flex-col gap-1 md:col-span-2">
           <legend className="text-[11px] font-semibold text-muted-foreground">Sentido</legend>
@@ -226,16 +251,102 @@ function ResponderDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => 
             ))}
           </div>
         </fieldset>
-        <div className={`${ETIQUETA_CLS} md:col-span-2`}>
-          PDF de la respuesta
-          <SelectorArchivo archivo={f.archivo} accept="application/pdf" texto="Elegir PDF" onCambio={(archivo) => setF({ ...f, archivo })} />
-        </div>
+        {correo ? (
+          correo.adjuntos.length > 1 ? (
+            <label className={`${ETIQUETA_CLS} md:col-span-2`}>
+              PDF del correo
+              <select className={INPUT_CLS} value={archivoId} onChange={(e) => setArchivoId(e.target.value)}>
+                {correo.adjuntos.map((a) => (
+                  <option key={a.archivoId} value={a.archivoId}>
+                    {a.nombre}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <div className={`${ETIQUETA_CLS} md:col-span-2`}>
+              PDF del correo
+              <span className="flex items-center gap-1.5 text-sm font-normal text-foreground">
+                <Icono nombre="documento" className="h-3.5 w-3.5" />
+                {correo.adjuntos[0]?.nombre ?? "—"}
+              </span>
+            </div>
+          )
+        ) : (
+          <div className={`${ETIQUETA_CLS} md:col-span-2`}>
+            PDF de la respuesta
+            <SelectorArchivo archivo={f.archivo} accept="application/pdf" texto="Elegir PDF" onCambio={(archivo) => setF({ ...f, archivo })} />
+          </div>
+        )}
+        {correo && sugerido && (
+          <p className="text-xs text-muted-foreground md:col-span-2">
+            El sentido viene marcado con la sugerencia automática. Revísalo con el PDF antes de guardar.
+          </p>
+        )}
       </div>
-      {errores.length > 0 && (
+      {mostrarErrores && errores.length > 0 && (
         <InlineAlert tone="warning" compact className="mt-3">
           {errores.join(" ")}
         </InlineAlert>
       )}
+      {error && (
+        <InlineAlert tone="error" compact className="mt-3">
+          {error}
+        </InlineAlert>
+      )}
+    </Modal>
+  );
+}
+
+/**
+ * Frente 2: la gestora confirma a mano un «favorable por confirmar» (POST /dp/confirmar). Pide el motivo porque queda
+ * en la línea de tiempo y en el detalle; después cuenta como ahorro.
+ */
+function ConfirmarDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => void }) {
+  const toast = useToast();
+  const [motivo, setMotivo] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const valido = motivo.trim().length > 0 && motivo.trim().length <= 200;
+
+  const confirmar = async () => {
+    setOcupado(true);
+    setError(null);
+    try {
+      await apiFetch(`/comparendos/${ctx.detalle.id}/dp/confirmar`, { method: "POST", body: { motivo: motivo.trim() } });
+      toast.show("Favorable confirmado: ya cuenta como ahorro.", "success");
+      ctx.recargar();
+      onCerrar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo confirmar.");
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  return (
+    <Modal icono="log-mensajes"
+      open
+      onClose={onCerrar}
+      busy={ocupado}
+      zClassName={Z}
+      title="¿Confirmar el favorable?"
+      description="El comparendo dejó de aparecer en la fuente. Confírmalo solo si sabes que no se pagó ni se trasladó: desde ese momento cuenta como ahorro."
+      footer={
+        <div className="flex justify-end gap-2">
+          <button type="button" className={controlCls(false)} onClick={onCerrar} disabled={ocupado}>
+            Cancelar
+          </button>
+          <button type="button" className={BOTON_PRIMARIO_CLS} disabled={ocupado || !valido} onClick={confirmar}>
+            {ocupado ? "Confirmando…" : "Confirmar favorable"}
+          </button>
+        </div>
+      }
+    >
+      <label className={ETIQUETA_CLS}>
+        Motivo
+        <input className={INPUT_CLS} value={motivo} maxLength={200} placeholder="Por ejemplo: el organismo lo archivó por teléfono" onChange={(e) => setMotivo(e.target.value)} />
+      </label>
       {error && (
         <InlineAlert tone="error" compact className="mt-3">
           {error}
@@ -252,7 +363,10 @@ function ResponderDp({ ctx, onCerrar }: { ctx: ContextoDetalle; onCerrar: () => 
 export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   const toast = useToast();
   const d = ctx.detalle;
-  const [responder, setResponder] = useState(false);
+  // true = formulario en blanco; un correo = formulario con el PDF y el sentido del correo (Épica #14915).
+  const [responder, setResponder] = useState<boolean | CorreoOrganismo>(false);
+  const [confirmarFavorable, setConfirmarFavorable] = useState(false);
+  const [correoConfirmable, setCorreoConfirmable] = useState(false);
   const [reintentando, setReintentando] = useState(false);
   if (!capacidades(ctx.sesion).derechosPeticion) return null;
 
@@ -281,24 +395,47 @@ export function AccionesDp({ ctx }: { ctx: ContextoDetalle }) {
   };
 
   const puedeReintentar = d.dp.estado === "EnvioFallido" && tienePermiso(ctx.sesion, P.dpEnviar);
-  const puedeResponder = d.dp.estado === "Enviado" && !d.dp.respuesta && tienePermiso(ctx.sesion, P.dpResponder);
-  if (!puedeReintentar && !puedeResponder) return null;
+  // Frente 2: también sobre una respuesta automática (por confirmar o confirmada); la de una persona no se reemplaza.
+  const puedeResponder = puedeRegistrarRespuestaDp(d) && tienePermiso(ctx.sesion, P.dpResponder);
+  const puedeConfirmar = d.dp.respuesta?.sentido === SENTIDO_POR_CONFIRMAR && tienePermiso(ctx.sesion, P.dpResponder);
+  const conCorreos = d.dp.estado === "Enviado" || d.dp.estado === "Respondido";
+  if (!puedeReintentar && !puedeResponder && !puedeConfirmar && !conCorreos) return null;
 
   return (
-    <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-      {puedeReintentar && (
-        <button type="button" className={controlCls(false)} disabled={reintentando} onClick={reintentar}>
-          <Icono nombre="reintento" className="h-3.5 w-3.5" />
-          {reintentando ? "Reintentando…" : "Reintentar envío"}
-        </button>
+    <div className="flex flex-col gap-3">
+      {conCorreos && (
+        <CorreosOrganismo
+          comparendoId={d.id}
+          puedeRegistrar={puedeResponder}
+          puedeDesasociar={tienePermiso(ctx.sesion, P.dpResponder)}
+          onConfirmar={(correo) => setResponder(correo)}
+          onHayConfirmable={setCorreoConfirmable}
+        />
       )}
-      {puedeResponder && (
-        <button type="button" className={controlCls(false)} onClick={() => setResponder(true)}>
-          <Icono nombre="log-mensajes" className="h-3.5 w-3.5" />
-          Registrar respuesta del organismo
-        </button>
+      {(puedeReintentar || puedeResponder || puedeConfirmar) && (
+        <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+          {puedeReintentar && (
+            <button type="button" className={controlCls(false)} disabled={reintentando} onClick={reintentar}>
+              <Icono nombre="reintento" className="h-3.5 w-3.5" />
+              {reintentando ? "Reintentando…" : "Reintentar envío"}
+            </button>
+          )}
+          {puedeResponder && (
+            <button type="button" className={d.dp.respuesta?.origen === ORIGEN_AUTOMATICO && !correoConfirmable ? BOTON_PRIMARIO_CLS : controlCls(false)} onClick={() => setResponder(true)}>
+              <Icono nombre="log-mensajes" className="h-3.5 w-3.5" />
+              Registrar respuesta del organismo
+            </button>
+          )}
+          {puedeConfirmar && (
+            <button type="button" className={controlCls(false)} onClick={() => setConfirmarFavorable(true)}>
+              <Icono nombre="check" className="h-3.5 w-3.5" />
+              Confirmar favorable
+            </button>
+          )}
+          {confirmarFavorable && <ConfirmarDp ctx={ctx} onCerrar={() => setConfirmarFavorable(false)} />}
+        </div>
       )}
-      {responder && <ResponderDp ctx={ctx} onCerrar={() => setResponder(false)} />}
+      {responder && <ResponderDp ctx={ctx} correo={responder === true ? undefined : responder} onCerrar={() => setResponder(false)} />}
     </div>
   );
 }

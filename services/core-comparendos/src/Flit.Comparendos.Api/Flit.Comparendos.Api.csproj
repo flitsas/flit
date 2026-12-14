@@ -46,6 +46,8 @@
     <EmbeddedResource Include="Infraestructura\Pdf\Membretes\*.jpg" />
     <!-- Correos 2.0: bandas del membrete FLIT, copiadas de core-api (Documents/Branding/Assets), como en core-diagnostico. -->
     <EmbeddedResource Include="Infraestructura\Pdf\Membretes\*.svg" />
+    <!-- Épica #14915: muestras anonimizadas de respuestas de organismos para el buzón simulado. -->
+    <EmbeddedResource Include="Modulos\Buzon\Muestras\*.eml" />
   </ItemGroup>
 
   <ItemGroup>

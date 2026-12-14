@@ -17,7 +17,9 @@ public sealed record CorreoParaEnviar(
     string Html,
     IReadOnlyList<AdjuntoCorreo> Adjuntos,
     IReadOnlyList<string> CopiaOculta,
-    string? RemitenteNombre);
+    string? RemitenteNombre,
+    string? RemitenteClave = null,
+    string? ResponderA = null);
 
 /// <summary>Resultado del transporte, con los mismos nombres que <c>ResultadoEnvio</c> de Notificaciones.</summary>
 public sealed record ResultadoEnvioCorreo(string Resultado, string? Mensaje, bool Desviado, string? EntregaId)
@@ -54,6 +56,11 @@ internal sealed class EnvioPorNotificaciones(NotificacionesService.Notificacione
         };
         if (correo.RemitenteNombre is { Length: > 0 } remitente)
             mensaje.RemitenteNombre = remitente;
+        // Épica #14915: cuenta de envío por su clave y «responder a» (solo el DP por el canal FLIT, ver RemitenteDp).
+        if (correo.RemitenteClave is { Length: > 0 } clave)
+            mensaje.RemitenteClave = clave;
+        if (correo.ResponderA is { Length: > 0 } responderA)
+            mensaje.ResponderA = responderA;
         mensaje.CopiaOculta.AddRange(correo.CopiaOculta);
         mensaje.Adjuntos.AddRange(correo.Adjuntos.Select(a => new Adjunto { Nombre = a.Nombre, ContentType = a.ContentType, Contenido = ByteString.CopyFrom(a.Contenido) }));
 
@@ -67,7 +74,18 @@ internal sealed class EnvioPorNotificaciones(NotificacionesService.Notificacione
         {
             return new ResultadoEnvioCorreo("PROVEEDOR_NO_DISPONIBLE", $"Notificaciones no respondió: {ex.Status.Detail}", false, null);
         }
+        catch (RpcException ex) when (ex.StatusCode is StatusCode.InvalidArgument or StatusCode.PermissionDenied && EsRechazoDeRemitente(ex))
+        {
+            // Épica #14915: la cuenta de envío no existe en el ambiente o este servicio no puede usarla (Notificaciones lo marca
+            // en la metadata). Reintentar no lo arregla: queda fallido con el motivo, para corregir la configuración. Otros
+            // InvalidArgument/PermissionDenied (token, empresa) siguen como antes.
+            return new ResultadoEnvioCorreo("CONFIGURACION_INCOMPLETA", ex.Status.Detail, false, null);
+        }
     }
+
+    /// <summary>La marca que pone Notificaciones al rechazar la cuenta de envío o el «responder a» (<c>x-flit-rechazo: remitente</c>).</summary>
+    internal static bool EsRechazoDeRemitente(RpcException ex) =>
+        ex.Trailers.GetValue("x-flit-rechazo") == "remitente";
 
     private static string ResultadoTexto(ResultadoEnvio r) => r switch
     {

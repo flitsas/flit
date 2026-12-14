@@ -223,7 +223,16 @@ export interface DetalleComparendo {
       respuestaFecha: string | null;
       respuestaArchivoId: string | null;
       respuestaRegistradaEn: string | null;
+      /** Frente 2: cuándo y por qué se confirmó un favorable automático (null mientras esté por confirmar). */
+      confirmadaEn?: string | null;
+      confirmacionMotivo?: string | null;
+      /** Frente 2: true si lo confirmó el sistema; false si lo confirmó una persona. */
+      confirmadaPorSistema?: boolean;
     } | null;
+    /** Frente 2: la gestora puede registrar la respuesta del organismo (no hay respuesta o la actual es automática). */
+    puedeRegistrarRespuesta?: boolean;
+    /** Frente 2: fecha de la última consulta exitosa a la fuente de este comparendo; null si no se sabe. */
+    verificacionPagoAl?: string | null;
   } | null;
   pago: { tipo: string; valorPagado: number; fechaPago: string; comprobanteArchivoId: string | null; origen: string; registradoEn: string; registradoPorNombre: string | null } | null;
   fuentes: { canal: string; municipioCodigo: string | null; presente: boolean; primeraVezEn: string; ultimaVezVistaEn: string; ausenteDesde: string | null }[];

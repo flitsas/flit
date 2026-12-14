@@ -10,7 +10,9 @@ namespace Flit.Notificaciones.Api.Envio;
 /// <param name="Origen">Servicio que lo pide (producto del token o productor del trabajo).</param>
 /// <param name="TrabajoId">Trabajo del bus que lo originó; null si llegó por gRPC.</param>
 /// <param name="BuzonControlado">Solo el buzón de pruebas: su destinatario no se desvía (HU #11372).</param>
-internal sealed record PedidoDeEnvio(EmailMessage Mensaje, CanalCorreo Canal, string Origen, Guid? TrabajoId = null, bool BuzonControlado = false);
+/// <param name="Cuenta">Épica #14915: cuenta de envío permitida ya resuelta (solo canal FLIT); null = la del canal.</param>
+internal sealed record PedidoDeEnvio(
+    EmailMessage Mensaje, CanalCorreo Canal, string Origen, Guid? TrabajoId = null, bool BuzonControlado = false, CuentaDeEnvio? Cuenta = null);
 
 /// <summary>
 /// HU #13353 — envía por el canal pedido (<see cref="CorreoPorCanal"/>, la misma regla que core-api) y deja el intento en
@@ -18,7 +20,8 @@ internal sealed record PedidoDeEnvio(EmailMessage Mensaje, CanalCorreo Canal, st
 /// pedido no se pierde: el resultado vuelve a quien lo pidió y el trabajo del bus se reintenta). Nunca lanza por el
 /// transporte.
 /// </summary>
-internal sealed partial class EnvioDeCorreo(CorreoPorCanal porCanal, NotificacionesDb db, TimeProvider time, ILogger<EnvioDeCorreo> logger)
+internal sealed partial class EnvioDeCorreo(
+    CorreoPorCanal porCanal, ITransporteDeCuenta porCuenta, NotificacionesDb db, TimeProvider time, ILogger<EnvioDeCorreo> logger)
 {
     public async Task<(EmailSendResult Resultado, Guid EntregaId)> EnviarAsync(PedidoDeEnvio pedido, CancellationToken ct)
     {
@@ -27,8 +30,10 @@ internal sealed partial class EnvioDeCorreo(CorreoPorCanal porCanal, Notificacio
         EmailSendResult resultado;
         try
         {
-            resultado = await porCanal.SendAsync(
-                pedido.Canal, pedido.Mensaje, pedido.BuzonControlado ? ControlledMailboxRecipient.Instance : null, ct).ConfigureAwait(false);
+            resultado = pedido.Cuenta is { } cuenta && pedido.Canal == CanalCorreo.FlitSmtp
+                ? await porCuenta.SendAsync(cuenta, pedido.Mensaje, ct).ConfigureAwait(false) with { Channel = CanalCorreoCodigos.FlitSmtp }
+                : await porCanal.SendAsync(
+                    pedido.Canal, pedido.Mensaje, pedido.BuzonControlado ? ControlledMailboxRecipient.Instance : null, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

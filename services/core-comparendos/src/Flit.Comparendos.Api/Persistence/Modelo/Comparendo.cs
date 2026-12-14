@@ -37,6 +37,17 @@ public sealed class Comparendo : Auditada
     public decimal? ValorTotal { get; set; }
     public string? EstadoFuente { get; set; }
     public bool EnCobroCoactivo { get; set; }
+
+    // Frente 2: datos que la fuente ya manda y antes se perdían. Vacíos = la fuente no lo dijo.
+    public string? NumeroCoactivo { get; set; }
+    public DateOnly? FechaCoactivo { get; set; }
+    public string? EstadoCartera { get; set; }
+    public string? EstadoCarteraCodigo { get; set; }
+    public string? EstadoPago { get; set; }
+    public string? ReferenciaPago { get; set; }
+    public bool? LiquidacionImpresa { get; set; }
+    public decimal? ValorIntereses { get; set; }
+    public bool? PoseeCurso { get; set; }
     public string? FotoEvidenciaUrl { get; set; }
     public Guid? ArchivoEvidenciaId { get; set; }
     public DateOnly? FechaLimiteGestion { get; set; }

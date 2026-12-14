@@ -38,7 +38,9 @@ public sealed record ReporteDp(
     IReadOnlyList<PuntoDpDiario> Acumulado,
     IReadOnlyList<DpVencido> Vencidos,
     int TotalVencidos,
-    IReadOnlyList<ConsolidadoDp>? Consolidado)
+    IReadOnlyList<ConsolidadoDp>? Consolidado,
+    int DpPorConfirmar = 0,
+    decimal AhorroPorConfirmar = 0)
 {
     /// <summary>
     /// Con «todas las empresas» (SuperAdmin), las empresas cuyos datos van en la respuesta: las del consolidado y las de los
@@ -184,7 +186,8 @@ public sealed partial class ServicioReportes
 
         var leidas = consolidado ? filas.Select(f => f.TenantId).Concat(vencidosFilas.Select(v => v.d.TenantId)).ToHashSet() : [];
         return new ReporteDp(kpis.TasaExitoDp, kpis.AhorroAcumulado, kpis.DpFavorables, kpis.DpDesfavorables, kpis.DpSinRespuesta,
-            porOrganismo.Sum(f => f.Enviados), porOrganismo, porInfraccion, cruce, positivos, totalPositivos, acumulado, vencidos, totalVencidos, porEmpresa)
+            porOrganismo.Sum(f => f.Enviados), porOrganismo, porInfraccion, cruce, positivos, totalPositivos, acumulado, vencidos, totalVencidos, porEmpresa,
+            kpis.DpPorConfirmar, kpis.AhorroPorConfirmar)
         {
             EmpresasLeidas = leidas,
         };

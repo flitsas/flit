@@ -8,7 +8,7 @@ import { METRICAS_GRID_CLS, TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { apiFetch } from "@/lib/api";
 import { formatoPesos } from "@/lib/format/date";
-import { formatoTasa, pesosCorto, type ImpactoPlataforma, type ResumenPlataforma } from "@/lib/reportes";
+import { ahorroPorConfirmarCorto, formatoTasa, pesosCorto, textoPorConfirmar, type ImpactoPlataforma, type ResumenPlataforma } from "@/lib/reportes";
 import { BarrasSimples } from "@/components/inicio/BarrasSimples";
 import { useCarga } from "@/lib/useCarga";
 
@@ -19,7 +19,7 @@ const n = (x: number) => x.toLocaleString("es-CO");
  * propia llamada (/admin/resumen?partes=impacto) para no encarecer la salud de hoy. Mientras carga reserva el alto de
  * la fila de cifras, para no empujar «Empresas que necesitan algo» al llegar.
  */
-function ImpactoFlit() {
+export function ImpactoFlit() {
   const impacto = useCarga("inicio-superadmin-impacto", (signal) => apiFetch<ImpactoPlataforma>("/admin/resumen", { signal, query: { partes: "impacto" } }));
   const i = impacto.datos;
   return (
@@ -44,16 +44,16 @@ function ImpactoFlit() {
         <div className="flex flex-col gap-6">
           <div className={METRICAS_GRID_CLS}>
             <TarjetaMetrica
-              etiqueta="Ahorro logrado"
+              etiqueta="Ahorro confirmado"
               cifra={pesosCorto(i.ahorroLogrado)}
               colorCifra="var(--flit-success-ink)"
-              title={formatoPesos(i.ahorroLogrado)}
-              pie="Valor de los comparendos con DP favorable"
+              title={[formatoPesos(i.ahorroLogrado), i.ahorroPorConfirmar ? `${formatoPesos(i.ahorroPorConfirmar)} por confirmar` : ""].filter(Boolean).join(" · ")}
+              pie={ahorroPorConfirmarCorto(i.ahorroPorConfirmar) || "Valor de los comparendos con DP favorable confirmado"}
             />
             <TarjetaMetrica
               etiqueta="Derechos de petición"
               cifra={n(i.dp.enviados)}
-              pie={`${n(i.dp.favorables)} ${i.dp.favorables === 1 ? "favorable" : "favorables"}${i.dp.tasa === null ? "" : ` (${formatoTasa(i.dp.tasa)} de los respondidos)`}`}
+              pie={[`${n(i.dp.favorables)} ${i.dp.favorables === 1 ? "favorable" : "favorables"}${i.dp.tasa === null ? "" : ` (${formatoTasa(i.dp.tasa)} de los respondidos)`}`, textoPorConfirmar(i.dpPorConfirmar ?? i.dp.porConfirmar)].filter(Boolean).join(" · ")}
             />
             <TarjetaMetrica etiqueta="Comparendos gestionados" cifra={n(i.comparendosGestionados)} pie="Con DP, pago, contraventor o aviso" />
             <TarjetaMetrica etiqueta="Avisos a conductores" cifra={n(i.avisosEnviados)} pie="Manuales y automáticos" />
