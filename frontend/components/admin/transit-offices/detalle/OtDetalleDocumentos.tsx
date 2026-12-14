@@ -1,5 +1,6 @@
 "use client";
 
+import { resolverVisorUrl } from "@/lib/documents/visor-url";
 import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
@@ -141,6 +142,8 @@ export function OtDetalleDocumentos({
 
   const [previewItem, setPreviewItem] = useState<OtProcedureAttachment | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  /** Bug #14912 — URL propia del API para el PDF del consolidado (preview-url `visorUrl`). */
+  const [previewVisorUrl, setPreviewVisorUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   /** HU #12787 (AC3) — el consolidado abierto es el definitivo del trámite (estado final). */
@@ -214,6 +217,7 @@ export function OtDetalleDocumentos({
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
+    setPreviewVisorUrl(null);
     setPreviewError(null);
     setPreviewLoading(true);
     try {
@@ -223,6 +227,13 @@ export function OtDetalleDocumentos({
       const nombreServidor = result.filename;
       if (nombreServidor && (item.tipo === "consolidado" || item.tipo === "consolidado_maestro")) {
         setPreviewItem((prev) => (prev && prev.id === item.id ? { ...prev, filename: nombreServidor } : prev));
+      }
+      const visorResuelta = resolverVisorUrl(result.visorUrl);
+      if (visorResuelta) {
+        // El API entrega el PDF con su nombre: el visor abre esa URL directo, sin bajar el blob.
+        setPreviewVisorUrl(visorResuelta);
+        setPreviewUrl(visorResuelta);
+        return;
       }
       // El file-manager sirve el objeto como binary/octet-stream sin Content-Disposition, por lo que
       // un <iframe> con la URL directa fuerza descarga. Re-empaquetamos los bytes como Blob con el
@@ -246,6 +257,7 @@ export function OtDetalleDocumentos({
       return null;
     });
     setPreviewItem(null);
+    setPreviewVisorUrl(null);
     setPreviewError(null);
     setPreviewDefinitivo(false);
     setPreviewRadicadoEn(null);
@@ -410,11 +422,7 @@ export function OtDetalleDocumentos({
         // Bug #14912 — el consolidado se abre en otra pestaña (el navegador lo guardaría con un
         // GUID): el aviso de esta pantalla ofrece «Descargar» con el nombre del servidor.
         descargaEnAviso={previewItem?.tipo === "consolidado_maestro" || previewItem?.tipo === "consolidado"}
-        nombreArchivo={
-          previewItem?.tipo === "consolidado_maestro" || previewItem?.tipo === "consolidado"
-            ? previewItem.filename
-            : null
-        }
+        visorUrl={previewVisorUrl}
         notice={
           previewRadicadoEn || previewDefinitivo || falloEnVisor ? (
             <div className="space-y-2">

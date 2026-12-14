@@ -12845,9 +12845,55 @@ paths:
                     description: >
                       Nombre de entrega ({tipo}_{radicado}_{placa}.pdf) solo para consolidado y
                       consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
+                  visorUrl:
+                    type: string
+                    nullable: true
+                    example: /api/v1/visor-documento/CfDJ8…/consolidado_TRM-2026-000001_ABC123.pdf
+                    description: >
+                      Bug #14912 — RUTA relativa a la raíz del API (sin esquema ni host), de vida corta (5 min, reutilizable en
+                      ese lapso), que sirve el PDF real con su nombre: `/api/v1/visor-documento/{ticket}/{nombre}`. El cliente la
+                      resuelve con la base del API de su dominio. SOLO para consolidado y consolidado_maestro en PDF; null en
+                      cualquier otro adjunto. El resto de la respuesta no cambia.
                 required: [url, expiresAt]
         "404": { description: "Trámite o adjunto no encontrado." }
         "503": { description: "No se pudo obtener la URL de previsualización del backend de almacenamiento." }
+
+  /api/v1/visor-documento/{ticket}/{nombre}:
+    parameters:
+      - name: ticket
+        in: path
+        required: true
+        schema: { type: string }
+        description: Ticket cifrado y con vencimiento (5 min) que entrega `visorUrl`. Apunta a UN adjunto de UNA empresa.
+      - name: nombre
+        in: path
+        required: true
+        schema: { type: string }
+        description: Nombre del archivo, solo para que se vea en la barra del navegador; el servidor lo ignora y calcula el real.
+    get:
+      tags: [Trámites · Documentos]
+      summary: PDF del consolidado por ticket de vida corta (anónimo)
+      operationId: getVisorDocumento
+      description: |
+        Bug #14912 — entrega el PDF del consolidado / consolidado maestro para el visor PDF del navegador, cuyo «Descargar» e
+        «Imprimir» vuelven a pedir la URL sin header Bearer. La credencial es el ticket (se puede usar varias veces dentro de
+        sus 5 minutos). El tenant sale del ticket. Con límite de tasa por IP (429).
+        Respuesta: `Content-Type: application/pdf`, `Content-Disposition: inline; filename="<ascii>"; filename*=UTF-8''<utf8>`
+        (nombre `{tipo}_{radicado}_{placa}.pdf`), `Cache-Control: no-store, private`, `X-Content-Type-Options: nosniff`,
+        `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`.
+      security: []
+      responses:
+        "200":
+          description: El PDF.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404":
+          description: Ticket inválido, alterado o vencido, o documento inexistente. `text/plain` sin detalles.
+          content:
+            text/plain:
+              schema: { type: string, example: "El documento ya no está disponible. Vuelve a abrirlo desde FLIT." }
+        "429": { description: "Demasiadas solicitudes desde esta IP." }
 
   /api/v1/tramites/instances/{id}/attachments/{attachmentId}:
     parameters:
@@ -13727,6 +13773,15 @@ paths:
                     description: >
                       Nombre de entrega ({tipo}_{radicado}_{placa}.pdf) solo para consolidado y
                       consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
+                  visorUrl:
+                    type: string
+                    nullable: true
+                    example: /api/v1/visor-documento/CfDJ8…/consolidado_TRM-2026-000001_ABC123.pdf
+                    description: >
+                      Bug #14912 — RUTA relativa a la raíz del API (sin esquema ni host), de vida corta (5 min, reutilizable en
+                      ese lapso), que sirve el PDF real con su nombre: `/api/v1/visor-documento/{ticket}/{nombre}`. El cliente la
+                      resuelve con la base del API de su dominio. SOLO para consolidado y consolidado_maestro en PDF; null en
+                      cualquier otro adjunto. El resto de la respuesta no cambia.
                 required: [url, expiresAt]
         "401": { description: "No autenticado." }
         "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }

@@ -17,7 +17,6 @@ const mocks = vi.hoisted(() => ({
   downloadAttachment: vi.fn(),
   openLoadingDocumentTab: vi.fn(() => ({}) as Window),
   openObjectUrlInWindow: vi.fn(),
-  nombresAbiertos: [] as string[],
   showDocumentTabError: vi.fn(),
 }));
 
@@ -33,15 +32,10 @@ vi.mock('@/lib/api/tramites-client', () => ({
 vi.mock('@/lib/documents/open-document-tab', () => ({
   openLoadingDocumentTab: mocks.openLoadingDocumentTab,
   openObjectUrlInWindow: mocks.openObjectUrlInWindow,
-  // Bug #14912 — el consolidado se abre con su nombre; aquí se comporta como la apertura de siempre
-  // (blob → URL local → pestaña) para conservar el contrato de apertura que verifican estas pruebas.
-  openNamedPdfInWindow: (blob: Blob, nombre: string, win: Window | null) => {
-    mocks.nombresAbiertos.push(nombre);
-    mocks.openObjectUrlInWindow(URL.createObjectURL(blob), win);
-  },
   showDocumentTabError: mocks.showDocumentTabError,
 }));
 
+import { resolveApiUrl } from '@/lib/api/client';
 import ExpedienteVisor from '@/components/operacion/ExpedienteVisor';
 
 const INSTANCE = 'inst-12788';
@@ -104,8 +98,14 @@ describe('HU #12788 AC1 — bandera vigente: abrir el visor va sin force y muest
     expect(mocks.generarConsolidado).not.toHaveBeenCalled();
   });
 
-  it('Bug #14912 — la pestaña del consolidado lleva el nombre que entrega el servidor', async () => {
-    mocks.nombresAbiertos.length = 0;
+  it('Bug #14912 — con visorUrl la pestaña va directo a la URL del API, sin bajar el blob', async () => {
+    const VISOR = '/api/v1/visor-documento/tk/consolidado_FT1-1_ABC123.pdf';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    mocks.fetchAttachmentPreviewUrl.mockResolvedValue({
+      url: 'https://storage.test/firmada',
+      expiresAt: '2026-12-14T00:00:00Z',
+      visorUrl: VISOR,
+    });
     mocks.entregarConsolidado.mockResolvedValue(resultado('att-cons-v1'));
     const user = userEvent.setup();
     render(<ExpedienteVisor instanceId={INSTANCE} attachments={[CONSOLIDADO_PREVIO]} />);
@@ -113,7 +113,21 @@ describe('HU #12788 AC1 — bandera vigente: abrir el visor va sin force y muest
     await user.click(screen.getByRole('button', VER));
 
     await waitFor(() => expect(mocks.openObjectUrlInWindow).toHaveBeenCalledTimes(1));
-    expect(mocks.nombresAbiertos).toEqual(['att-cons-v1.pdf']);
+    expect(mocks.openObjectUrlInWindow.mock.calls[0][0]).toBe(resolveApiUrl(VISOR));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(mocks.downloadAttachment).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('Bug #14912 — sin visorUrl se conserva el blob local', async () => {
+    mocks.entregarConsolidado.mockResolvedValue(resultado('att-cons-v1'));
+    const user = userEvent.setup();
+    render(<ExpedienteVisor instanceId={INSTANCE} attachments={[CONSOLIDADO_PREVIO]} />);
+
+    await user.click(screen.getByRole('button', VER));
+
+    await waitFor(() => expect(mocks.openObjectUrlInWindow).toHaveBeenCalledTimes(1));
+    expect(String(mocks.openObjectUrlInWindow.mock.calls[0][0])).toMatch(/^blob:/);
   });
 
   it('abre el adjunto cacheado que devuelve el backend (mismo attachmentId previo)', async () => {
