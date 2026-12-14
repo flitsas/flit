@@ -1,5 +1,6 @@
 'use client';
 
+import { resolverVisorUrl } from '@/lib/documents/visor-url';
 import { useCallback, useEffect, useState } from 'react';
 import { Icono } from "@flit/ui/Icono";
 import { Modal } from '@/components/atom/Modal';
@@ -115,7 +116,7 @@ export function useAttachmentPreview(
   const revoke = useCallback(() => {
     setVisorUrl(null);
     setUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
+      if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
       return null;
     });
   }, []);
@@ -164,10 +165,11 @@ export function useAttachmentPreview(
         if (nombreServidor && esTipoConsolidado(attachment.tipo)) {
           setDoc((prev) => (prev && prev.id === attachment.id ? { ...prev, filename: nombreServidor } : prev));
         }
-        if (res.visorUrl) {
+        const visorResuelta = resolverVisorUrl(res.visorUrl);
+        if (visorResuelta) {
           // El API entrega el PDF con su nombre: el visor abre esa URL directo, sin bajar el blob.
-          setVisorUrl(res.visorUrl);
-          setUrl(res.visorUrl);
+          setVisorUrl(visorResuelta);
+          setUrl(visorResuelta);
           return;
         }
         // El file-manager sirve el objeto como binary/octet-stream y SIN Content-Disposition, así que

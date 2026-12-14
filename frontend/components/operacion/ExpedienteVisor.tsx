@@ -8,6 +8,7 @@ import {
   openObjectUrlInWindow,
   showDocumentTabError,
 } from '@/lib/documents/open-document-tab';
+import { resolverVisorUrl } from '@/lib/documents/visor-url';
 import { documentLabel, catalogDocumentTitle } from '@/lib/tramites/document-labels';
 import { DocumentCatalogCaption } from '@/components/shared/DocumentCatalogCaption';
 import { StatusBadge } from '@/components/atom/StatusBadge';
@@ -172,8 +173,9 @@ export async function openAttachmentInNewTab(
       // Bug #14912 — consolidado/maestro: el core-api entrega el PDF en una URL propia con su nombre
       // (`visorUrl`, vida corta). La pestaña va directo ahí: sin bajar el blob, y «Descargar» del visor
       // del navegador vuelve a esa misma URL y guarda con el nombre real.
-      if (preview.visorUrl) {
-        openObjectUrlInWindow(preview.visorUrl, win);
+      const visorUrl = resolverVisorUrl(preview.visorUrl);
+      if (visorUrl) {
+        openObjectUrlInWindow(visorUrl, win);
         return;
       }
       const raw = await fetch(preview.url).then((r) => {
