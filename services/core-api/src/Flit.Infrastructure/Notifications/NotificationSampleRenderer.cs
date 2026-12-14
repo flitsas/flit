@@ -69,6 +69,15 @@ public static class NotificationSampleRenderer
             Flit.Infrastructure.MandatarioIdentidadAvisos.MandatarioIdentidadAvisoEmailComposer.TemplateId =>
                 Flit.Infrastructure.MandatarioIdentidadAvisos.MandatarioIdentidadAvisoEmailComposer.Compose(
                     "Persona de ejemplo", new DateOnly(2026, 12, 15), 3, baseUrl, effectiveTheme),
+            // Épica #14775 (HU 2.2) — correo institucional OT ↔ Super Admin: sale como plataforma y nunca lleva tema de marca.
+            Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailComposer.TemplateId =>
+                Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailComposer.Compose(
+                    new Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailContext(
+                        Guid.Empty, Guid.Empty, "RAD-EJEMPLO-0001", "AAA000", null, null, "Organismo de ejemplo",
+                        Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageAuthorSide.SuperAdmin, "Persona de ejemplo",
+                        Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageAuthorSide.Ot,
+                        "Mensaje de ejemplo del muro del trámite.", DateTimeOffset.UnixEpoch),
+                    "http://localhost:3000"), // vista previa: enlace al frontend local (no es la base de imágenes)
             _ => throw new InvalidOperationException(
                 $"El catálogo resolvió el id '{templateId}' pero no hay muestra registrada para él."),
         };
