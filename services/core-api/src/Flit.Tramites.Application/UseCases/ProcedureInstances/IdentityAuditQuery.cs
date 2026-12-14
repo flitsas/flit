@@ -54,6 +54,7 @@ public static class IdentityAuditRevisor
         if (stage is not (IdentityValidationAuditStages.ManualActivado
             or IdentityValidationAuditStages.ManualAprobado
             or IdentityValidationAuditStages.ManualRechazado
+            or IdentityValidationAuditStages.KyverumRecuperado
             or IdentityValidationAuditStages.Send
             or IdentityValidationAuditStages.Resend))
             return null;
@@ -188,6 +189,7 @@ internal static class IdentityAuditEventMapper
         switch (e.Stage)
         {
             case IdentityValidationAuditStages.ManualAprobado:
+            case IdentityValidationAuditStages.KyverumRecuperado: // Bug #15020 — la aprobación recuperada de Kyverum
                 return IdentityAuditResultado.Aprobado;
             case IdentityValidationAuditStages.ManualRechazado:
             case IdentityValidationAuditStages.RoundRejected:

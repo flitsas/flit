@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icono } from "@flit/ui/Icono";
+import { Cargador } from "@flit/ui/Loader";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { getToken } from '@/lib/api/client';
@@ -14,6 +15,8 @@ import {
   puedeActivarFlujoManual,
   hayKyverumEnCurso,
   mensajeErrorFlujoManual,
+  mensajeErrorSyncKyverum,
+  mensajeResultadoSyncKyverum,
   tieneDetalleManual,
   type AccionManual,
 } from '@/lib/identity/manual-flow';
@@ -76,6 +79,9 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
   const [error, setError] = useState<string | null>(null);
   const [correoFallo, setCorreoFallo] = useState(false);
   const regionRef = useRef<HTMLDivElement>(null);
+  // Bug #15020 — «Actualizar desde Kyverum»: cargando / resultado / error.
+  const [syncing, setSyncing] = useState(false);
+  const [syncAviso, setSyncAviso] = useState<{ tipo: 'ok' | 'info' | 'error'; texto: string } | null>(null);
 
   const esperaCaptura = esperaCapturaManual(v);
   const rechazada = esRechazadoManual(v);
@@ -111,6 +117,23 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
     }
   }
 
+  async function syncKyverum() {
+    if (syncing) return;
+    setSyncing(true);
+    setSyncAviso(null);
+    try {
+      const res = await tramitesClient.syncKyverumValidation(v.id);
+      setSyncAviso({ tipo: res.resultado === 'aprobada' ? 'ok' : 'info', texto: mensajeResultadoSyncKyverum(res) });
+      if (res.resultado === 'aprobada') onChanged();
+    } catch (err) {
+      setSyncAviso({ tipo: 'error', texto: mensajeErrorSyncKyverum(err) });
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  const puedeSync = esSuperAdmin && v.kyverumRecuperable === true;
+
   // El flujo manual es solo del Super Admin; «Reenviar» lo ve quien gestiona el módulo.
   const items: ActionsMenuItem[] = [];
   if (esSuperAdmin && puedeActivar) {
@@ -120,7 +143,7 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
     items.push({ key: 'regenerar', label: 'Regenerar enlace', icon: iconoComo("reintento"), onSelect: () => openDialog('regenerar') });
   }
   const verEnManuales = esSuperAdmin && onVerEnManuales && tieneDetalleManual(v) ? onVerEnManuales : undefined;
-  if (items.length === 0 && !correoFallo && !verEnManuales && !reenviar) return null;
+  if (items.length === 0 && !correoFallo && !verEnManuales && !reenviar && !puedeSync && !syncAviso) return null;
 
   return (
     <div ref={regionRef} tabIndex={-1} className="space-y-2 outline-none" data-testid="identity-manual-flow">
@@ -177,6 +200,19 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
           </>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {puedeSync && (
+            <button
+              type="button"
+              className={GHOST_BTN}
+              onClick={() => void syncKyverum()}
+              disabled={syncing}
+              aria-busy={syncing}
+              data-testid="identity-sync-kyverum"
+            >
+              <Icono nombre="reintento" className="h-3.5 w-3.5" />
+              Actualizar desde Kyverum
+            </button>
+          )}
           {verEnManuales && (
             <button type="button" className={GHOST_BTN} onClick={() => verEnManuales(v.id)}>
               <Icono nombre="externo" className="h-3.5 w-3.5" />
@@ -192,6 +228,28 @@ export function IdentityManualFlowActions({ validation: v, onChanged, onVerEnMan
           ) : null}
         </div>
       </div>
+
+      {syncing && (
+        <div role="status" aria-busy="true" className="flex items-center gap-2 text-xs text-foreground" data-testid="identity-sync-cargando">
+          <Cargador className="!h-10 !w-10" />
+          <span>Consultando a Kyverum…</span>
+        </div>
+      )}
+      {syncAviso && !syncing && (
+        <div
+          role={syncAviso.tipo === 'error' ? 'alert' : 'status'}
+          className={`${AVISO_CLS} p-2.5`}
+          data-testid="identity-sync-aviso"
+          style={{
+            borderColor: `var(--badge-${syncAviso.tipo === 'error' ? 'danger' : syncAviso.tipo === 'ok' ? 'success' : 'info'}-border)`,
+            background: `var(--badge-${syncAviso.tipo === 'error' ? 'danger' : syncAviso.tipo === 'ok' ? 'success' : 'info'}-bg)`,
+            color: `var(--badge-${syncAviso.tipo === 'error' ? 'danger' : syncAviso.tipo === 'ok' ? 'success' : 'info'}-fg)`,
+          }}
+        >
+          <IconoAviso tipo={syncAviso.tipo === 'error' ? 'error' : syncAviso.tipo === 'ok' ? 'ok' : 'info'} className="mt-0.5 h-4 w-4 shrink-0" />
+          <p>{syncAviso.texto}</p>
+        </div>
+      )}
 
       {correoFallo && (
         <div
