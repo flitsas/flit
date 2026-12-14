@@ -160,7 +160,11 @@ public static class Programaciones
     public static ConsultaProgramadaDto Dto(ConsultaProgramada p, string consultaNombre) => new(
         p.Id, p.ConsultaId, consultaNombre, p.Periodicidad, p.DiaSemana, p.DiaMes, p.Hora.ToString("HH:mm", CultureInfo.InvariantCulture),
         p.Destinatarios, p.Activa, p.UltimaEjecucion, p.ProximaEjecucion, p.UltimoResultado,
-        p.Cc, p.DiasSemana, p.Asunto, p.Cuerpo, p.AdjuntarExcel);
+        p.Cc, DiasDe(p), p.Asunto, p.Cuerpo, p.AdjuntarExcel);
+
+    /// <summary>Una fila anterior al Frente 7 solo tiene <c>dia_semana</c>: se lee como [diaSemana].</summary>
+    public static IReadOnlyList<int> DiasDe(ConsultaProgramada p) =>
+        p.DiasSemana.Count > 0 ? p.DiasSemana : p.DiaSemana is { } d && p.Periodicidad == Semanal ? [d] : [];
 }
 
 /// <summary>Las programaciones de una empresa: solo sobre consultas guardadas de la empresa, nunca sobre una de fábrica.</summary>

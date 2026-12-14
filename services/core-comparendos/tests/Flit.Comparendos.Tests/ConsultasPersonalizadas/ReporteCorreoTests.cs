@@ -122,6 +122,16 @@ public sealed class ReporteCorreoTests
     }
 
     [Fact]
+    public void ProgramacionVieja_SoloConDiaSemana_SeLeeComoLista_YSeProgramaIgual()
+    {
+        var vieja = new ConsultaProgramada { Periodicidad = Programaciones.Semanal, DiaSemana = 5, Hora = new TimeOnly(8, 0), Destinatarios = ["a@b.test"] };
+
+        Programaciones.Dto(vieja, "Mi consulta").DiasSemana.Should().Equal(5);
+        var ahora = new DateTimeOffset(2026, 10, 9, 10, 0, 0, TimeSpan.FromHours(-5)).ToUniversalTime();
+        Programaciones.Proxima(vieja, ahora).Should().Be(new DateTimeOffset(2026, 10, 16, 8, 0, 0, TimeSpan.FromHours(-5)).ToUniversalTime());
+    }
+
+    [Fact]
     public void ProximaConDias_ElDiaMasCercanoDeTodos()
     {
         // Viernes 9-oct-2026, 10:00 de Colombia: lunes (1) y jueves (4) → el lunes 12; con viernes (5) a las 18:00, hoy mismo.

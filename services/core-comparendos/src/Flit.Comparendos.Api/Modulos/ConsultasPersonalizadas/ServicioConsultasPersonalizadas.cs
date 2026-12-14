@@ -202,7 +202,7 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
             // Un SUPERCONJUNTO de lo que decide DateOf (el mayor de sus tres instantes): entra si alguno cae en el rango.
             var (de, a) = (Alcance.Utc(desde), Alcance.Utc(hasta.AddDays(1)));
             q = q.Where(c => (c.CreadoEn >= de && c.CreadoEn < a) || (c.EtapaSimitCambiadaEn >= de && c.EtapaSimitCambiadaEn < a)
-                || db.Pagos.Any(x => x.ComparendoId == c.Id && x.FechaPago >= desde && x.FechaPago <= hasta));
+                || db.Pagos.Any(x => x.ComparendoId == c.Id && x.RegistradoEn >= de && x.RegistradoEn < a));
         }
         else if (campo == C.FechaLimiteGestion)
             q = q.Where(c => c.FechaLimiteGestion >= desde && c.FechaLimiteGestion <= hasta);
@@ -467,10 +467,11 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         _ => Instante(f.C.FechaImposicion),
     };
 
-    /// <summary>El más reciente de: cuándo entró, cuándo cambió de etapa y cuándo se pagó.</summary>
+    /// <summary>El más reciente de: cuándo entró, cuándo cambió de etapa y cuándo se registró el pago.</summary>
     private static DateTimeOffset? UltimoCambio(Fila f)
     {
-        var instantes = new[] { f.C.CreadoEn, f.C.EtapaSimitCambiadaEn, Instante(f.Pago?.FechaPago) };
+        // Del pago cuenta cuándo se REGISTRÓ, no su fecha (un día sin hora): un pago de hoy cargado después del corte tiene que salir.
+        var instantes = new[] { f.C.CreadoEn, f.C.EtapaSimitCambiadaEn, f.Pago?.RegistradoEn };
         return instantes.Where(i => i is not null).Max();
     }
 

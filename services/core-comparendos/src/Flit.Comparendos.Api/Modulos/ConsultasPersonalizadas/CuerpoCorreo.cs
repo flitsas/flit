@@ -47,7 +47,7 @@ public static partial class CuerpoCorreo
         texto.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal)
             .Replace("\"", "&quot;", StringComparison.Ordinal).Replace("'", "&#39;", StringComparison.Ordinal);
 
-    [GeneratedRegex(@"[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]")]
+    [GeneratedRegex(@"[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u0085\u2028\u2029]")]
     private static partial Regex Control();
 
     [GeneratedRegex(@"<p>\s*\{\{\s*tabla\s*\}\}\s*</p>", RegexOptions.IgnoreCase)]
@@ -178,7 +178,7 @@ public static partial class CuerpoCorreo
         if (!m.Success)
             return null;
         var valor = WebUtility.HtmlDecode(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value).Trim();
-        if (valor.Any(char.IsControl) || valor.Any(char.IsWhiteSpace))
+        if (valor.Any(char.IsControl) || valor.Any(char.IsWhiteSpace) || valor.Contains("{{", StringComparison.Ordinal))
             return null;
         return valor.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || valor.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
             || valor.StartsWith("mailto:", StringComparison.OrdinalIgnoreCase)
@@ -204,7 +204,17 @@ public static partial class CuerpoCorreo
             ["fecha"] = Codificar(fecha),
         };
         // Una sola pasada: lo que se inserta no se vuelve a interpretar (el nombre de una empresa con «{{tabla}}» no hace nada).
-        return Variable().Replace(html, m => m.Groups[1].Value.Equals("tabla", StringComparison.OrdinalIgnoreCase) ? tablaHtml : valores[m.Groups[1].Value]);
+        // La tabla va UNA vez (la primera marca): repetir la marca no multiplica un correo que ya es el más grande.
+        var tablaPuesta = false;
+        return Variable().Replace(html, m =>
+        {
+            if (!m.Groups[1].Value.Equals("tabla", StringComparison.OrdinalIgnoreCase))
+                return valores[m.Groups[1].Value];
+            if (tablaPuesta)
+                return string.Empty;
+            tablaPuesta = true;
+            return tablaHtml;
+        });
     }
 
     /// <summary>El asunto con sus variables, en texto plano y de una sola línea.</summary>

@@ -151,6 +151,17 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         var tercero = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
         tercero.GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
         (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada, Ct))).Should().Be(4);
+
+        // Un pago de HOY registrado después del corte también es un cambio (su fecha es un día sin hora: cuenta cuándo se registró).
+        await api.EnDbAsync(async db =>
+        {
+            var viejo = await db.Comparendos.SingleAsync(c => c.TenantId == empresa && c.Numero == "77001000000000000103", Ct);
+            db.Pagos.Add(new Pago { Id = Guid.NewGuid(), TenantId = empresa, ComparendoId = viejo.Id, TipoPago = TipoPago.BC, ValorPagado = 604_100m, FechaPago = Hoy,
+                RegistradoPor = Guid.NewGuid(), RegistradoEn = api.Reloj.Ahora.AddMinutes(10) });
+            await db.SaveChangesAsync(Ct);
+        });
+        var cuarto = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        cuarto.GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
     }
 
     [Fact]

@@ -74,6 +74,14 @@ public sealed class CuerpoCorreoTests
     }
 
     [Fact]
+    public void Armar_MarcaRepetida_PoneLaTablaUnaSolaVez_YNoDejaMarcasEnEnlaces()
+    {
+        CuerpoCorreo.Armar("{{tabla}}\n\n{{tabla}}\n\n{{tabla}}", "<table>T</table>", "E", "0", "hoy").Should().Be("<table>T</table>");
+        CuerpoCorreo.Sanear("<a href=\"https://x.test/{{tabla}}\">ver</a>").Should().Be("ver");
+        CuerpoCorreo.LimpiarAsunto("uno\u2028dos\u0085tres").Should().Be("uno dos tres");
+    }
+
+    [Fact]
     public void Armar_SinMarca_LaTablaVaAlFinal()
     {
         CuerpoCorreo.Armar("Hola", "<table>T</table>", "E", "0", "hoy").Should().Be("<p>Hola</p><table>T</table>");
