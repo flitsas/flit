@@ -135,6 +135,7 @@ internal static class ApiEndpoints
         app.MapPublicManualCaptureEndpoints(); // HU #13289/#13290 (Épica #13202) — captura manual por token
         app.MapPublicKyverumWebhookEndpoints();
         app.MapPublicPortalEndpoints();
+        app.MapVisorDocumentoEndpoints(); // Bug #14912 — PDF del consolidado por ticket de vida corta (anónimo)
         // HU #12240 (Feature #12236) — banners promocionales: listado publico + imagen por streaming.
         app.MapPublicBannersEndpoints();
         // HU #12418 — /api/v1/me/branding (la marca pública va en MapIdentityEndpoints).
