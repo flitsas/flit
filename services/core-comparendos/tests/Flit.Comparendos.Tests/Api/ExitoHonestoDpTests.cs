@@ -395,6 +395,15 @@ public sealed class ExitoHonestoDpTests(ApiConFuente api) : IClassFixture<ApiCon
         var favorables = await cliente.GetFromJsonAsync<JsonElement>($"{Base}/comparendos?resultadoDp=Favorable&activos=todos", ct);
         porConfirmar.ToString().Should().Contain(e.ComparendoId.ToString());
         favorables.ToString().Should().NotContain(e.ComparendoId.ToString());
+
+        // Embudo de gestión del Inicio: el por confirmar (inactivo) tiene su paso, con la misma cifra que la bandeja al abrirlo.
+        await using (var scope = api.App.Services.CreateAsyncScope())
+        {
+            var op = await scope.ServiceProvider.GetRequiredService<ServicioReportes>().OperacionAsync(
+                new Alcance(e.Empresa, null, DateOnly.MinValue, DateOnly.MaxValue), false, scope.ServiceProvider.GetRequiredService<ConsultaBandeja>(), ct);
+            op.Gestion.Pasos.Single(p => p.EstadoProceso == "RespuestaPorConfirmar").Cantidad
+                .Should().Be(porConfirmar.GetProperty("total").GetInt32());
+        }
     }
 
     [Fact]
