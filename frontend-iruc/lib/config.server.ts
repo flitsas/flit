@@ -13,6 +13,14 @@ export interface IrucConfig {
   tramitesUrl: string;
 }
 
+/** URLs públicas de la guía de integración. Runtime primero; NEXT_PUBLIC_ queda para el arranque local. */
+export function irucUrlsPublicas(env: NodeJS.ProcessEnv = process.env): { api: string; identidad: string } {
+  return {
+    api: trimSlash(env.IRUC_API_EXTERNA_URL || env.NEXT_PUBLIC_IRUC_API_EXTERNA_URL || ""),
+    identidad: trimSlash(env.IRUC_IDENTIDAD_URL || env.NEXT_PUBLIC_IRUC_IDENTIDAD_URL || env.FLIT_HUB_URL || ""),
+  };
+}
+
 export function irucConfig(env: NodeJS.ProcessEnv = process.env): IrucConfig {
   return {
     apiOrigin: trimSlash(env.CORE_API_ORIGIN || "http://localhost:4002"),
