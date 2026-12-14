@@ -279,7 +279,14 @@ function Lista() {
               ) : (
                 <span className="flex flex-col gap-0.5">
                   {c.adjuntos.map((a) => (
-                    <button key={a.archivoId} type="button" className={`${ENLACE_CLS} break-all text-left`} onClick={() => descargar(a.archivoId, a.nombre)}>
+                    // Un nombre largo se corta con «…» en vez de partirse a mitad de palabra; completo al pasar el mouse.
+                    <button
+                      key={a.archivoId}
+                      type="button"
+                      className={`${ENLACE_CLS} block max-w-[14rem] truncate text-left`}
+                      title={a.nombre}
+                      onClick={() => descargar(a.archivoId, a.nombre)}
+                    >
                       {a.nombre}
                     </button>
                   ))}

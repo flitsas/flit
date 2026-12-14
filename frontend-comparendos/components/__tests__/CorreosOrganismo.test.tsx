@@ -139,6 +139,25 @@ describe("Respuesta del organismo por correo", () => {
     expect(screen.queryByText(/Al confirmar se abre el formulario/)).toBeNull();
   });
 
+  it("el formulario no muestra errores al abrirse; los muestra al salir del radicado o al intentar guardar, sin enviar", async () => {
+    correos = unCorreo({ sentidoSugerido: null });
+    montar(ctx());
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmar y registrar respuesta/ }));
+    const dialogo = await screen.findByRole("dialog");
+    expect(within(dialogo).queryByText(/Escribe el radicado/)).toBeNull();
+    const llamadas = apiFetch.mock.calls.length;
+    fireEvent.click(within(dialogo).getByRole("button", { name: "Registrar respuesta" }));
+    expect(await within(dialogo).findByText(/Escribe el radicado de la respuesta del organismo.*Elige el sentido de la respuesta/)).toBeInTheDocument();
+    expect(apiFetch.mock.calls.length).toBe(llamadas);
+    cleanup();
+    montar(ctx());
+    fireEvent.click(await screen.findByRole("button", { name: /Confirmar y registrar respuesta/ }));
+    const otro = await screen.findByRole("dialog");
+    expect(within(otro).queryByText(/Escribe el radicado/)).toBeNull();
+    fireEvent.blur(within(otro).getByLabelText("Radicado de la respuesta"));
+    expect(within(otro).getByText(/Escribe el radicado/)).toBeInTheDocument();
+  });
+
   it("«No es de este comparendo» pide confirmación y desasocia", async () => {
     montar(ctx());
     fireEvent.click(await screen.findByRole("button", { name: "No es de este comparendo" }));
