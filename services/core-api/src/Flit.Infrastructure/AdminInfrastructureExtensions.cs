@@ -521,6 +521,16 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<CreateTenantRuntPersonOverrideHandler>();
         services.AddScoped<UpdateTenantRuntPersonOverrideHandler>();
 
+        // Épica #14775 (HU 1.2, ADR-0091) — configuración general del muro de mensajes por trámite.
+        services.AddScoped<Flit.Admin.Domain.ProcedureMessages.IProcedureMessageSettingsRepository,
+            ProcedureMessageSettingsRepository>();
+        services.AddScoped<Flit.Admin.Application.ProcedureMessages.GetProcedureMessageSettingsHandler>();
+        services.AddScoped<Flit.Admin.Application.ProcedureMessages.UpdateProcedureMessageSettingsHandler>();
+
+        // Épica #14775 (HU 2.1, ADR-0091) — muro de mensajes por trámite (OT y SuperAdmin).
+        services.AddScoped<Flit.Tramites.Domain.ProcedureMessages.IProcedureMessageRepository,
+            ProcedureMessageRepository>();
+
         return services;
     }
 }
