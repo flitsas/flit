@@ -74,6 +74,7 @@ describe("lente de dinero (rediseño S2)", () => {
       proximosAVencer: "/bandeja?rapido=ProximosAVencer",
       caducidadInmediata: "/bandeja?juridico=CaducidadInmediata",
       sinContraventor: "/bandeja?rapido=SinContraventor",
+      cobroCoactivo: "/bandeja?cobroCoactivo=true",
       rechazadosOt: "/bandeja?rapido=RechazadosOt",
       sinGestion: "/bandeja?sinGestion=true",
       vencidos: "/bandeja?estadoLegal=Vencido",
@@ -84,5 +85,103 @@ describe("lente de dinero (rediseño S2)", () => {
   it("escribe el periodo visible de lo pagado", () => {
     expect(textoPeriodo("2026-11-01", "2026-11-19")).toBe("1 al 19 de noviembre de 2026");
     expect(textoPeriodo("2026-10-15", "2026-11-19")).toBe("15 de octubre de 2026 al 19 de noviembre de 2026");
+  });
+});
+
+describe("Inicio del gerente (Epic #14971, HU #14978)", () => {
+  // Uso de ejemplo: queryCalendario("2026-12", "2026-12-11", "caducidad") → lo que caduca del 11 al 31 de diciembre.
+  it("el calendario abre la bandeja desde hoy en el mes en curso y con el mes completo en los demás", async () => {
+    const { queryCalendario, finDeMes } = await import("@/lib/reportes");
+    expect(queryCalendario("2026-12", "2026-12-11", "caducidad")).toEqual({ caducidadDesde: "2026-12-11", caducidadHasta: "2026-12-31", pagado: "false" });
+    expect(queryCalendario("2027-02", "2026-12-11", "prescripcion")).toEqual({ prescripcionDesde: "2027-02-01", prescripcionHasta: "2027-02-28", pagado: "false" });
+    expect(finDeMes("2028-02")).toBe("2028-02-29");
+  });
+
+  it("dice la hora de la última actualización en hora de Colombia, el día si no es de hoy y avisa si es vieja", async () => {
+    const { textoActualizacion } = await import("@/lib/reportes");
+    const ahora = new Date("2026-12-11T20:00:00Z"); // 3:00 p. m. en Colombia
+    expect(textoActualizacion("2026-12-11T14:42:00Z", ahora)).toEqual({ texto: "Actualizado a las 9:42 a. m.", nota: null, viejo: false });
+    expect(textoActualizacion("2026-12-09T14:42:00Z", ahora)).toEqual({ texto: "Actualizado el 9 de diciembre", nota: null, viejo: false });
+    expect(textoActualizacion("2026-11-28T14:42:00Z", ahora)).toEqual({ texto: "Datos al 28 de noviembre", nota: "hace 13 días que no se actualizan", viejo: true });
+    // A las 11 p. m. del 10 en Colombia ya es 11 en UTC: sigue siendo «el 10», no «hoy».
+    expect(textoActualizacion("2026-12-11T04:00:00Z", ahora)?.texto).toBe("Actualizado el 10 de diciembre");
+    expect(textoActualizacion(null, ahora)).toBeNull();
+    expect(textoActualizacion("no es fecha", ahora)).toBeNull();
+  });
+});
+
+describe("utilidades del gerente (Epic #14971, HU #14979)", () => {
+  // Uso de ejemplo: cifraHallazgo({ cifra: 24, unidad: "porcentaje", tipo: "tendencia" }) → «+24 %».
+  it("la cifra de un hallazgo respeta la escala del contrato (0–100) y el signo solo en la tendencia", async () => {
+    const { cifraHallazgo, porcentajeCorto } = await import("@/lib/gerente");
+    expect(cifraHallazgo({ cifra: 137, unidad: "cantidad", tipo: "cobroCoactivo" })).toBe("137");
+    expect(cifraHallazgo({ cifra: 5975, unidad: "cantidad", tipo: "evitables" })).toBe("5.975");
+    expect(cifraHallazgo({ cifra: 23, unidad: "porcentaje", tipo: "autoridadPrincipal" })).toBe("23 %");
+    expect(cifraHallazgo({ cifra: 24, unidad: "porcentaje", tipo: "tendencia" })).toBe("+24 %");
+    expect(cifraHallazgo({ cifra: -12.5, unidad: "porcentaje", tipo: "tendencia" })).toBe("−12,5 %");
+    // La cartera viene en 0–1.
+    expect(porcentajeCorto(0.71)).toBe("71 %");
+    expect(porcentajeCorto(0.023)).toBe("2,3 %");
+    expect(porcentajeCorto(null)).toBe("—");
+  });
+
+  it("el enlace de una cifra suma empresa, NIT y origen sin pisar lo que trae", async () => {
+    const { hrefEnlace } = await import("@/lib/gerente");
+    expect(hrefEnlace({ destino: "bandeja", ruta: "/bandeja", query: { cobroCoactivo: "true" } }, { empresa: "e1", nit: "n1" })).toBe(
+      "/bandeja?cobroCoactivo=true&nits=n1&empresa=e1&origen=reportes",
+    );
+    expect(hrefEnlace({ destino: "reportes", ruta: "/reportes/vehiculos", query: {} }, { empresa: "e1" })).toBe("/reportes/vehiculos?empresa=e1");
+    expect(hrefEnlace({ destino: "reportes", ruta: "/reportes/gestion", query: {} })).toBe("/reportes/gestion");
+  });
+
+  it("revisión visual: la tendencia nunca dice «100 % menos» ni «igual» si no es exacto", async () => {
+    const { lecturaTendencia, textoCambio } = await import("@/lib/gerente");
+    expect(textoCambio(24.2)).toBe("24 %");
+    expect(textoCambio(99.5)).toBe("99,5 %");
+    expect(textoCambio(99.96)).toBe("99,9 %");
+    expect(textoCambio(100)).toBe("100 %");
+    expect(textoCambio(0.4)).toBe("0,4 %");
+    expect(textoCambio(0.04)).toBe("menos de 0,1 %");
+    const m = (periodo: string, cantidad: number) => ({ periodo, cantidad, valor: 0 });
+    // El caso de la revisión: 3 contra un promedio de 600 es 99,5 % menos, no 100 %.
+    expect(lecturaTendencia([m("2026-08", 600), m("2026-09", 600), m("2026-10", 600), m("2026-11", 3)], (p) => p, "2026-12-11")).toBe(
+      "2026-11: 3 infracciones, 99,5 % menos que el promedio de los tres meses anteriores (600).",
+    );
+    expect(lecturaTendencia([m("2026-08", 10), m("2026-09", 10), m("2026-10", 10), m("2026-11", 0)], (p) => p, "2026-12-11")).toMatch(/100 % menos/);
+  });
+
+  it("el mes cerrado sale del corte min(hasta, hoy), igual que MesCerrado del backend", async () => {
+    const { mesCerrado } = await import("@/lib/gerente");
+    expect(mesCerrado("2026-12-11")).toBe("2026-11");
+    expect(mesCerrado("2026-12-11", "2026-11-30")).toBe("2026-11");
+    expect(mesCerrado("2026-12-11", "2026-11-15")).toBe("2026-10");
+    // hasta después de hoy no cuenta: no se pasa de hoy.
+    expect(mesCerrado("2026-12-11", "2026-12-31")).toBe("2026-11");
+    expect(mesCerrado("2027-01-31")).toBe("2027-01");
+    expect(mesCerrado("2027-01-01", "2026-12-31")).toBe("2026-12");
+  });
+
+  it("la lectura de la serie compara el último mes con el promedio de los tres anteriores", async () => {
+    const { lecturaTendencia } = await import("@/lib/gerente");
+    const m = (periodo: string, cantidad: number) => ({ periodo, cantidad, valor: 0 });
+    const hoy = "2026-12-11";
+    expect(lecturaTendencia([m("2026-08", 100), m("2026-09", 100), m("2026-10", 100), m("2026-11", 80)], (p) => p, hoy)).toBe(
+      "2026-11: 80 infracciones, 20 % menos que el promedio de los tres meses anteriores (100).",
+    );
+    expect(lecturaTendencia([m("2026-08", 0), m("2026-09", 0), m("2026-10", 0), m("2026-11", 1)], (p) => p, hoy)).toBe("2026-11: 1 infracción; en los tres meses anteriores no hubo.");
+    expect(lecturaTendencia([m("2026-11", 1)], (p) => p, hoy)).toBeNull();
+    // REX: el mes de hoy no ha cerrado: se compara noviembre (cerrado) y no diciembre con 11 días.
+    const serie = [m("2026-08", 600), m("2026-09", 655), m("2026-10", 710), m("2026-11", 812), m("2026-12", 50)];
+    expect(lecturaTendencia(serie, (p) => p, "2026-12-11")).toBe("2026-11: 812 infracciones, 24 % más que el promedio de los tres meses anteriores (655).");
+    // Si el último mes ya cerró (la serie termina antes de hoy), es el que se compara.
+    expect(lecturaTendencia(serie, (p) => p, "2027-01-05")).toBe("2026-12: 50 infracciones, 93 % menos que el promedio de los tres meses anteriores (726).");
+    // Con el mes en curso fuera, deben quedar cuatro meses cerrados.
+    expect(lecturaTendencia(serie.slice(1), (p) => p, "2026-12-11")).toBeNull();
+    // REX (2.ª vuelta): el corte es min(hasta, hoy), como MesCerrado del backend. Con hasta = 15-nov, noviembre no ha
+    // cerrado: se compara octubre (710) con julio, agosto y septiembre.
+    const conJulio = [m("2026-07", 590), ...serie.slice(0, 4)];
+    expect(lecturaTendencia(conJulio, (p) => p, "2026-12-11", "2026-11-15")).toBe("2026-10: 710 infracciones, 15 % más que el promedio de los tres meses anteriores (615).");
+    // Con hasta = 30-nov, noviembre ya cerró.
+    expect(lecturaTendencia(conJulio, (p) => p, "2026-12-11", "2026-11-30")).toMatch(/^2026-11: 812 infracciones/);
   });
 });

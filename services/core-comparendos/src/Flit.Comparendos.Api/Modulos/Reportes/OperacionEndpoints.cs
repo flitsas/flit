@@ -25,7 +25,13 @@ public static class OperacionEndpoints
         var conValores = usuario.EsSuperAdmin
             || (usuario.Tiene(Permisos.ReportesVer)
                 && await db.ConfiguracionesEmpresa.AsNoTracking().AnyAsync(c => c.TenantId == tenant && c.HasReportesModule, ct).ConfigureAwait(false));
-        return Results.Ok(new { empresa = tenant, operacion = await reportes.OperacionAsync(ServicioReportes.SinPeriodo(tenant), conValores, bandeja, ct).ConfigureAwait(false) });
+        return Results.Ok(new
+        {
+            empresa = tenant,
+            // Epic #14971: «Actualizado a las…» con la última consulta exitosa a las fuentes de la empresa.
+            datosAl = await reportes.DatosAlAsync(tenant, ct).ConfigureAwait(false),
+            operacion = await reportes.OperacionAsync(ServicioReportes.SinPeriodo(tenant), conValores, bandeja, ct).ConfigureAwait(false),
+        });
     }
 
     /// <remarks><c>?partes=impacto</c> (R4): «Impacto de FLIT» del año en curso; sin <c>partes</c>, la salud y las empresas que necesitan algo.</remarks>

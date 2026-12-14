@@ -55,7 +55,7 @@ export function DineroGraficas({ d, empresa }: { d: Dinero; empresa: string | nu
             title={`Valor de los comparendos en cobro coactivo: ${formatoPesos(d.cobroCoactivo.valor)}`}
             aria-label={`En cobro coactivo: ${d.cobroCoactivo.cantidad.toLocaleString("es-CO")} comparendos por un valor de ${formatoPesos(d.cobroCoactivo.valor)}. Ver en la bandeja`}
             pie={`Valor de ${d.cobroCoactivo.cantidad.toLocaleString("es-CO")} comparendos · ver en la bandeja`}
-            href={hrefBandeja({ cobroCoactivo: "true" }, { empresa })}
+            href={hrefBandeja({ cobroCoactivo: "true" }, { empresa, origen: "reportes" })}
             enlace={Link}
           />
         </div>
