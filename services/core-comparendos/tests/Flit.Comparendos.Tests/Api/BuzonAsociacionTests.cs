@@ -1055,6 +1055,119 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         }
     }
 
+    // ---------------- Ronda 7: acuses de entrega y rebotes ----------------
+
+    private static string Rebote(string destino, string radicado) =>
+        $"This is the mail system at host mx.flitsas.com.\n\nI'm sorry to have to inform you that your message could not be delivered.\n\n<{destino}>: host mx.organismo said: 550 5.1.1 <{destino}>: Recipient address rejected: User unknown\n\n--- Original message ---\nFrom: tramitesvehiculos@flitsas.com\nTo: {destino}\nSubject: Derecho de petición {radicado}";
+
+    private Task<EstadoDp> EstadoDpAsync(Guid dpId) => api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == dpId).Select(d => d.Estado).SingleAsync(Ct));
+
+    [Fact]
+    public async Task Rebote_DelDp_PasaAEnvioFallido_ConEvento_YNuncaLlamaAlLector()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"reb{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        var lecturas = api.Lectura.Prompts.Count;
+
+        var id = await CorreoAsync("MAILER-DAEMON@mx.flitsas.com", "Undelivered Mail Returned to Sender", Rebote($"pqrs@{dom}", a.Radicado),
+            clasificacion: ClasificacionCorreo.AcuseEntrega, marcadoresPdf: $"reb{Guid.NewGuid():N}");
+        var r = await AsociarAsync(id);
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Asociado, r.Motivo);
+        r.DerechoPeticionId.Should().Be(a.DpId);
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.EnvioFallido);
+        var evento = await api.EnDbAsync(db => db.Timeline.AsNoTracking().Where(t => t.ComparendoId == a.ComparendoId && t.Tipo == TipoEventoTimeline.DpEnvioFallido).SingleAsync(Ct));
+        evento.Descripcion.Should().Be($"El correo del DP {a.Radicado} no le llegó al organismo (pqrs@{dom}): 550 5.1.1 {{correo}}: Recipient address rejected: User unknown. Revisa el correo de radicación y reenvíalo.");
+        api.Lectura.Prompts.Count.Should().Be(lecturas, "un acuse nunca va al lector, aunque traiga PDF");
+    }
+
+    [Fact]
+    public async Task Rebote_DeUnDpYaRespondido_SoloSeAsocia()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"reb{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == a.DpId).ExecuteUpdateAsync(u => u
+            .SetProperty(d => d.Estado, EstadoDp.Respondido).SetProperty(d => d.RespuestaOrigen, OrigenRespuestaOt.AutomaticaDesaparicion), Ct));
+
+        var r = await AsociarAsync(await CorreoAsync("MAILER-DAEMON@mx.flitsas.com", "failure notice", Rebote($"pqrs@{dom}", a.Radicado), clasificacion: ClasificacionCorreo.AcuseEntrega));
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Respondido);
+    }
+
+    [Fact]
+    public async Task ConfirmacionDeLectura_SeAsocia_YNoCambiaElEstado()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"reb{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+
+        var r = await AsociarAsync(await CorreoAsync($"pqrs@{dom}", $"Leído: Derecho de petición {a.Radicado}",
+            $"Su mensaje\n\nPara: pqrs@{dom}\nAsunto: Derecho de petición {a.Radicado}\n\nse leyó el lunes.", clasificacion: ClasificacionCorreo.AcuseEntrega));
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado);
+    }
+
+    [Fact]
+    public async Task ReboteAjeno_SeDescarta_YNoVaALaBandejaDelSuperadmin()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var id = await CorreoAsync("MAILER-DAEMON@mx.flitsas.com", "failure notice", Rebote("alguien@otro.com", "sin radicado"), clasificacion: ClasificacionCorreo.AcuseEntrega);
+
+        var r = await AsociarAsync(id);
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Descartado);
+        r.Motivo.Should().Be("Acuse o rebote ajeno a los derechos de petición.");
+        (await Super.GetFromJsonAsync<List<CorreoSinAsociarDto>>("/api/v1/comparendos/buzon/sin-asociar", Json, Ct))!.Should().NotContain(x => x.Id == id);
+    }
+
+    [Fact]
+    public async Task ReboteFalso_ConElRadicadoPeroOtroDestinatario_NoTocaElDp()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"reb{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+
+        // JULES: sin el buzón al que se envió el DP, un rebote con el radicado no fuerza el reenvío.
+        var r = await AsociarAsync(await CorreoAsync("MAILER-DAEMON@atacante.test", "Undelivered Mail Returned to Sender", Rebote("buzon@atacante.test", a.Radicado),
+            clasificacion: ClasificacionCorreo.AcuseEntrega));
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Descartado);
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado);
+    }
+
+    [Fact]
+    public async Task ReboteDeUnoDeDosBuzones_NoCambiaElEstado_PorqueLlegoAlOtro()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"reb{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        await api.EnDbAsync(db => db.DerechosPeticion.Where(d => d.Id == a.DpId)
+            .ExecuteUpdateAsync(u => u.SetProperty(d => d.CorreosDestino, new List<string> { $"pqrs@{dom}", $"radicacion@{dom}" }), Ct));
+
+        var r = await AsociarAsync(await CorreoAsync("MAILER-DAEMON@mx.flitsas.com", "Undelivered Mail Returned to Sender", Rebote($"pqrs@{dom}", a.Radicado),
+            clasificacion: ClasificacionCorreo.AcuseEntrega));
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado, "como en el envío: fallido solo si fallaron todos los buzones");
+    }
+
+    [Fact]
+    public void AcusesEntrega_DistingueRebotesDeConfirmaciones_YSacaElDestinatarioDelInforme()
+    {
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.EsRebote("Undeliverable: Derecho de petición", "").Should().BeTrue();
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.EsRebote("Delivery Status Notification (Failure)", "").Should().BeTrue();
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.EsRebote("Entregado: Derecho de petición", "").Should().BeFalse();
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.EsRebote("Read: Derecho de petición", "could not be delivered").Should().BeFalse("el asunto de confirmación manda");
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.EsRebote("Delivery Status Notification (Delay)", "").Should().BeFalse("un retraso no es un rebote");
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.DestinatariosFallidos("Reporting-MTA: dns; mx\nFinal-Recipient: rfc822; PQRS@Org.gov.co\nAction: failed\n\nFrom: a@b.co\nTo: otro@org.gov.co")
+            .Should().BeEquivalentTo(["pqrs@org.gov.co"], "el mensaje original citado trae todos los destinatarios: no cuentan");
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.MotivoCorto("Diagnostic-Code: smtp; 550 5.1.1 <x@y.co>: User unknown").Should().Be("550 5.1.1 {correo}: User unknown");
+    }
+
     // ---------------- muestras reales anonimizadas ----------------
 
     /// <summary>

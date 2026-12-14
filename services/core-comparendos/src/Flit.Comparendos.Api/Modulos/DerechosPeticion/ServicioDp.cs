@@ -262,6 +262,27 @@ public sealed class ServicioDp(
         return dp;
     }
 
+    /// <summary>
+    /// Ronda 7 de s7 (autorizado por la coordinadora): el buzón recibió un REBOTE del correo de este DP (el organismo no lo
+    /// recibió). Solo si el DP está Enviado y sin respuesta (ni automática ni de una persona): pasa a envío fallido con el
+    /// evento <see cref="TipoEventoTimeline.DpEnvioFallido"/>, para que la gestora lo reintente como cualquier envío fallido.
+    /// Devuelve false (y no toca nada) en cualquier otro caso. No guarda.
+    /// </summary>
+    public async Task<bool> MarcarReboteAsync(DerechoPeticion dp, string destinatario, string motivo, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(dp);
+        if (dp.Estado != EstadoDp.Enviado || dp.RespuestaOrigen is not null)
+            return false;
+        var c = await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false);
+        dp.Estado = EstadoDp.EnvioFallido;
+        if (c.EstadoGestion == EstadoGestion.DpEnviado)
+            c.EstadoGestion = EstadoGestion.SinGestion;
+        timeline.Agregar(c, TipoEventoTimeline.DpEnvioFallido,
+            $"El correo del DP {dp.Radicado} no le llegó al organismo ({destinatario}): {motivo}. Revisa el correo de radicación y reenvíalo.",
+            Actor.Sistema, new { dp.Radicado, destinatario, origen = "rebote" }, "derecho_peticion", dp.Id);
+        return true;
+    }
+
     /// <summary>Reintenta un DP con envío fallido: mismo radicado y PDF; vuelve a validar los bloqueos salvo «ya tiene DP» (S-30).</summary>
     public async Task ReintentarAsync(Comparendo c, DerechoPeticion dp, Actor actor, CancellationToken ct)
     {

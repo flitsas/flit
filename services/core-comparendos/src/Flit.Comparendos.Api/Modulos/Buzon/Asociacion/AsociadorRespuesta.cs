@@ -70,7 +70,22 @@ public sealed record EvaluacionCorreo(
     int PdfsLeidos,
     PdfDescargado? PdfEnlace,
     string? MotivoEnlace,
-    string? HostDescargaNoConfiable);
+    string? HostDescargaNoConfiable)
+{
+    /// <summary>Ronda 7: el acuse es un rebote (no entrega) del correo de un DP.</summary>
+    public bool Rebote { get; init; }
+
+    /// <summary>Ronda 7: al aplicar, el DP pasa a envío fallido (rebote de TODOS sus buzones, DP Enviado y sin respuesta).</summary>
+    public bool RebotePasaAEnvioFallido { get; init; }
+
+    /// <summary>Ronda 7: buzón del organismo que no recibió el DP (de sus CorreosDestino) y motivo corto del servidor.</summary>
+    public string? DestinatarioFallido { get; init; }
+
+    public string? MotivoRebote { get; init; }
+
+    /// <summary>Ronda 7: qué pasa con el DP por el acuse (para el ensayo y el registro), sin datos personales.</summary>
+    public string? NotaAcuse { get; init; }
+}
 
 /// <summary>
 /// HU #15039: asocia un correo del buzón a su DP. Cascada de pistas: radicado del organismo → radicado del DP → número de
@@ -88,7 +103,8 @@ public sealed partial class AsociadorRespuesta(
     Microsoft.Extensions.Options.IOptions<OpcionesAsociacion> opciones,
     ILogger<AsociadorRespuesta> logger,
     DescargaPdfEnlace? descargaEnlace = null,
-    OpcionesBuzon? opcionesBuzon = null) : IAsociadorRespuesta
+    OpcionesBuzon? opcionesBuzon = null,
+    DerechosPeticion.ServicioDp? servicioDp = null) : IAsociadorRespuesta
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan Colombia = TimeSpan.FromHours(-5);
@@ -160,8 +176,12 @@ public sealed partial class AsociadorRespuesta(
         var radOrg = dp.RadicadoOrganismo is null ? e.RadicadoOrganismoAcuse : null;
         if (radOrg is not null)
             dp.RadicadoOrganismo = radOrg;
-        correo.DatosExtraidos = Datos(e.PistasValidadas, e.Lectura, null, null, [], radOrg);
+        correo.DatosExtraidos = Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radOrg);
         await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
+        // Ronda 7: el rebote de todos los buzones de un DP enviado y sin respuesta lo deja en envío fallido (ServicioDp
+        // vuelve a comprobar el estado con la fila con seguimiento).
+        if (e.RebotePasaAEnvioFallido && servicioDp is not null)
+            await servicioDp.MarcarReboteAsync(dp, e.DestinatarioFallido ?? "buzón del organismo", e.MotivoRebote ?? "rebote", ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         LogAsociado(logger, correo.Id, dp.Id, e.Metodo.Value, e.Confianza.Value);
         return Resultado(correo, null);
@@ -179,6 +199,8 @@ public sealed partial class AsociadorRespuesta(
         ArgumentNullException.ThrowIfNull(pdfs);
         if (correo.Clasificacion == ClasificacionCorreo.Ruido)
             return Evaluacion(DecisionAsociacion.Descartar, "Correo ajeno a los derechos de petición.");
+        if (correo.Clasificacion == ClasificacionCorreo.AcuseEntrega)
+            return await EvaluarAcuseAsync(correo, ct).ConfigureAwait(false); // ronda 7: nunca va al lector
 
         // 1. Pistas del texto (deterministas) y del adjunto (lectura con esquema cerrado).
         var pistas = PistasDelTexto(correo);
@@ -272,6 +294,64 @@ public sealed partial class AsociadorRespuesta(
         }
 
         return Fin(DecisionAsociacion.SinAsociar, "Ninguna pista del correo coincide con un derecho de petición enviado.", []);
+    }
+
+    public const string MotivoAcuseAjeno = "Acuse o rebote ajeno a los derechos de petición";
+
+    /// <summary>
+    /// Ronda 7: un acuse de entrega (rebote, confirmación de entrega o de lectura) se asocia SIN IA y solo si cita el radicado
+    /// de un DP (asunto o texto, incluido el mensaje original) Y uno de los buzones a los que se envió ese DP aparece en el
+    /// texto. JULES: así un rebote falso no puede forzar el reenvío de un DP sin conocer su radicado y su destinatario. Si no
+    /// corresponde a ningún DP, se descarta (no va a la bandeja del superadmin).
+    /// </summary>
+    private async Task<EvaluacionCorreo> EvaluarAcuseAsync(CorreoEntrante correo, CancellationToken ct)
+    {
+        var texto = $"{correo.Asunto}\n{correo.Cuerpo}";
+        var radicados = PistasDeTexto.Extraer(texto).RadicadosDp;
+        var correos = AcusesEntrega.Correos(texto);
+        var rebote = AcusesEntrega.EsRebote(correo.Asunto, correo.Cuerpo);
+        var fallidos = rebote ? AcusesEntrega.DestinatariosFallidos(correo.Cuerpo) : [];
+        var coinciden = new List<(DerechoPeticion Dp, List<string> Destinos)>();
+        if (radicados.Count > 0)
+        {
+            foreach (var dp in await db.DerechosPeticion.AsNoTracking().Where(d => radicados.Contains(d.Radicado)).Take(10).ToListAsync(ct).ConfigureAwait(false))
+            {
+                var destinos = dp.CorreosDestino.Select(c => c.Trim().ToLowerInvariant()).Where(correos.Contains).ToList();
+                if (destinos.Count > 0)
+                    coinciden.Add((dp, destinos));
+            }
+        }
+
+        if (coinciden.Count == 0)
+            return Evaluacion(DecisionAsociacion.Descartar, $"{MotivoAcuseAjeno}.");
+        if (coinciden.Count > 1)
+            return Evaluacion(DecisionAsociacion.SinAsociar, "El acuse cita más de un derecho de petición.") with { Candidatos = coinciden.Select(x => x.Dp.Id).ToList() };
+
+        var (elegido, citados) = coinciden[0];
+        var pista = new Pista(MetodoAsociacionCorreo.RadicadoDp, elegido.Radicado, "texto");
+        var destinosDp = elegido.CorreosDestino.Select(c => c.Trim().ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        var rebotados = fallidos.Where(destinosDp.Contains).ToList();
+        var esReboteDelDp = rebote && rebotados.Count > 0;
+        // Envío fallido solo si rebotaron TODOS los buzones del DP (como el envío: fallido solo si fallaron todos), el DP está
+        // Enviado y sin respuesta, y el servidor no dijo que el remitente falló DMARC.
+        var todos = esReboteDelDp && destinosDp.All(rebotados.Contains);
+        var pasa = todos && elegido.Estado == EstadoDp.Enviado && elegido.RespuestaOrigen is null
+                   && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla;
+        var motivo = esReboteDelDp ? AcusesEntrega.MotivoCorto(correo.Cuerpo) : null;
+        var nota = !esReboteDelDp ? "Confirmación de entrega o de lectura: el DP no cambia."
+            : pasa ? "Rebote: el DP pasa a envío fallido para reenviarlo."
+            : !todos ? $"Rebote de {rebotados.Count} de {destinosDp.Count} buzones del organismo: el DP llegó a los demás y no cambia."
+            : elegido.Estado != EstadoDp.Enviado || elegido.RespuestaOrigen is not null ? "Rebote de un DP que ya tiene respuesta o no está enviado: solo se asocia."
+            : "Rebote con remitente no verificado: solo se asocia.";
+        return new EvaluacionCorreo(DecisionAsociacion.Asociar, elegido.Id, MetodoAsociacionCorreo.RadicadoDp, ConfianzaBase(MetodoAsociacionCorreo.RadicadoDp),
+            null, [pista], 0, [elegido.Id], null, null, 0, null, null, null)
+        {
+            Rebote = esReboteDelDp,
+            RebotePasaAEnvioFallido = pasa,
+            DestinatarioFallido = esReboteDelDp ? string.Join(", ", rebotados) : citados[0],
+            MotivoRebote = motivo,
+            NotaAcuse = nota,
+        };
     }
 
     private static EvaluacionCorreo Evaluacion(DecisionAsociacion decision, string motivo) =>
