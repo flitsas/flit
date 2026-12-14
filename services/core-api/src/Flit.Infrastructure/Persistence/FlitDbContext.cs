@@ -435,6 +435,22 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     internal DbSet<Entities.Admin.DrFlitSettingsRow> DrFlitSettings =>
         Set<Entities.Admin.DrFlitSettingsRow>();
 
+    // Épica #14775 (ADR-0091) — configuración general y muro de mensajes por trámite (OT – Super Admin).
+    internal DbSet<Entities.Admin.ProcedureMessageSettingsRow> ProcedureMessageSettings =>
+        Set<Entities.Admin.ProcedureMessageSettingsRow>();
+
+    internal DbSet<Entities.Admin.TransitOfficeMessageRecipientRow> TransitOfficeMessageRecipients =>
+        Set<Entities.Admin.TransitOfficeMessageRecipientRow>();
+
+    internal DbSet<Entities.Tramites.ProcedureInstanceMessageRow> ProcedureInstanceMessages =>
+        Set<Entities.Tramites.ProcedureInstanceMessageRow>();
+
+    internal DbSet<Entities.Tramites.ProcedureInstanceMessageRevisionRow> ProcedureInstanceMessageRevisions =>
+        Set<Entities.Tramites.ProcedureInstanceMessageRevisionRow>();
+
+    internal DbSet<Entities.Tramites.ProcedureMessageEmailDispatchRow> ProcedureMessageEmailDispatches =>
+        Set<Entities.Tramites.ProcedureMessageEmailDispatchRow>();
+
     // Feature #13508 (Épica #13272) — configuración multi-proveedor IA por herramienta (global SuperAdmin).
     internal DbSet<Entities.Admin.AiToolProviderSettingsRow> AiToolProviderSettings =>
         Set<Entities.Admin.AiToolProviderSettingsRow>();
