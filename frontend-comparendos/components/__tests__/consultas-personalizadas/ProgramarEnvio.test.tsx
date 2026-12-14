@@ -182,7 +182,8 @@ describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
     expect(within(tarjeta).queryByTestId("cmp-query-programar-editar-prog-1")).not.toBeInTheDocument();
     expect(within(tarjeta).queryByTestId("cmp-query-programar-borrar-prog-1")).not.toBeInTheDocument();
 
-    const deProgramacion = peticiones.filter((p) => p.ruta.startsWith("/programaciones"));
+    // Solo lectura: lo único que sale es leer los envíos y, a lo sumo, la vista previa (que no guarda nada).
+    const deProgramacion = peticiones.filter((p) => p.ruta.startsWith("/programaciones") && !p.ruta.endsWith("/vista-previa"));
     expect(deProgramacion.map((p) => p.metodo)).toEqual(["GET"]);
     expect(deProgramacion[0].query.get("empresa")).toBe("e1");
   });

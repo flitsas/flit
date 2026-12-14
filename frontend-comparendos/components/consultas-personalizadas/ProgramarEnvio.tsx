@@ -20,6 +20,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { InlineAlert, Modal } from "@flit/ui";
+import { ApiError } from "@/lib/api";
 import { Icono } from "@flit/ui/Icono";
 import { BOTON_PELIGRO_CLS, BOTON_PRIMARIO_CLS, ETIQUETA_CLS, INPUT_CLS, TEXTAREA_CLS } from "@/components/ui/estilos";
 import {
@@ -66,6 +67,22 @@ export const VARIABLES_CUERPO: { marca: string; id: string; descripcion: string 
 ];
 
 /** Cuando no hay nada nuevo desde el último envío, el servidor no manda el correo: no es una falla. */
+/** Cómo se cuenta lo que contesta «Enviar ahora»: salió el correo (éxito), no había nada nuevo (neutro) o no salió (aviso). */
+export type TonoAviso = "success" | "info" | "warning";
+export function clasificarResultado(resultado: string): { texto: string; tono: TonoAviso } {
+  const r = resultado.trim();
+  if (/^Enviado/i.test(r)) return { texto: `Listo: ${r}`, tono: "success" };
+  if (/^Sin novedades/i.test(r)) return { texto: r, tono: "info" };
+  // Cualquier otro resultado es una frase de negocio de que no salió (p. ej. un problema temporal): se lee tal cual.
+  return { texto: r, tono: "warning" };
+}
+
+/**
+ * Una negativa de negocio del servidor a «Enviar ahora» (p. ej. el límite de 2 minutos entre envíos): trae su mensaje
+ * en lenguaje de la empresa y se muestra tal cual, como aviso, no como falla. Los 401/403/404 sí son fallas.
+ */
+export const esNegativaDeNegocio = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 403, 404].includes(e.status);
+
 export const esSinNovedades = (resultado: string | null | undefined): boolean => !!resultado && /^Sin novedades/i.test(resultado.trim());
 
 /** Las horas que ofrece el selector, como en Trámites: en punto, de 00:00 a 23:00 («HH:mm», que es lo que guarda §4). */
@@ -206,11 +223,18 @@ export function ProgramarEnvio({
   const [pendiente, setPendiente] = useState(false);
   const [errorGuardar, setErrorGuardar] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  const [tonoAviso, setTonoAviso] = useState<TonoAviso>("success");
+  const avisar = (texto: string | null, tono: TonoAviso = "success") => {
+    setAviso(texto);
+    setTonoAviso(tono);
+  };
+  // El mensaje del pie del formulario es una falla, o un aviso de negocio (p. ej. «espera 2 minutos»).
+  const [pieEsAviso, setPieEsAviso] = useState(false);
   const [porBorrar, setPorBorrar] = useState<string | null>(null);
   // «Enviar ahora» manda un correo de verdad: se pide confirmación, en la tarjeta o en el pie del formulario.
   const [porEnviar, setPorEnviar] = useState<string | null>(null);
   const [confirmandoEnvio, setConfirmandoEnvio] = useState(false);
-  const [errorTarjeta, setErrorTarjeta] = useState<{ id: string; mensaje: string } | null>(null);
+  const [errorTarjeta, setErrorTarjeta] = useState<{ id: string; mensaje: string; aviso?: boolean } | null>(null);
   // La tarjeta con una pausa o un borrado en vuelo: sus controles se apagan y el modal no se cierra.
   const [operando, setOperando] = useState<string | null>(null);
   const nuevoRef = useRef<HTMLButtonElement>(null);
@@ -291,9 +315,10 @@ export function ProgramarEnvio({
       setPendiente(false);
       enfocarNuevo.current = true;
       const n = b.destinatarios.length;
-      setAviso(`Listo: ${describirFrecuencia(guardada).toLowerCase()}, a ${n === 1 ? "1 destinatario" : `${n} destinatarios`}.`);
+      avisar(`Listo: ${describirFrecuencia(guardada).toLowerCase()}, a ${n === 1 ? "1 destinatario" : `${n} destinatarios`}.`);
     } catch (e: unknown) {
       // El formulario se conserva: el error se lee junto a «Guardar» y se puede corregir sin volver a escribir.
+      setPieEsAviso(false);
       setErrorGuardar(mensajeDeError(e, "No se pudo guardar el envío."));
     } finally {
       setGuardando(false);
@@ -316,9 +341,11 @@ export function ProgramarEnvio({
       setBorrador(null);
       setPendiente(false);
       enfocarNuevo.current = true;
-      setAviso(esSinNovedades(resultado) ? resultado : `Listo: ${resultado}`);
+      const c = clasificarResultado(resultado);
+      avisar(c.texto, c.tono);
       setRecarga((n) => n + 1);
     } catch (e: unknown) {
+      setPieEsAviso(esNegativaDeNegocio(e));
       setErrorGuardar(mensajeDeError(e, "No se pudo enviar el correo."));
     } finally {
       setGuardando(false);
@@ -334,10 +361,11 @@ export function ProgramarEnvio({
       const { resultado } = await enviarAhoraProgramacion(p.id, empresa);
       if (vigente.current !== p.consultaId) return;
       setPorEnviar(null);
-      setAviso(esSinNovedades(resultado) ? resultado : `Listo: ${resultado}`);
+      const c = clasificarResultado(resultado);
+      avisar(c.texto, c.tono);
       setRecarga((n) => n + 1);
     } catch (e: unknown) {
-      if (vigente.current === p.consultaId) setErrorTarjeta({ id: p.id, mensaje: mensajeDeError(e, "No se pudo enviar el correo.") });
+      if (vigente.current === p.consultaId) setErrorTarjeta({ id: p.id, mensaje: mensajeDeError(e, "No se pudo enviar el correo."), aviso: esNegativaDeNegocio(e) });
     } finally {
       setOperando(null);
     }
@@ -370,7 +398,7 @@ export function ProgramarEnvio({
       reenfocar.current = null;
       setTodas((prev) => (prev ?? []).filter((x) => x.id !== p.id));
       setPorBorrar(null);
-      setAviso("Envío borrado.");
+      avisar("Envío borrado.");
       enfocarNuevo.current = true;
     } catch (e: unknown) {
       if (vigente.current === p.consultaId) setErrorTarjeta({ id: p.id, mensaje: mensajeDeError(e, "No se pudo borrar el envío.") });
@@ -409,8 +437,8 @@ export function ProgramarEnvio({
         borrador ? (
           <div className="flex flex-col gap-2">
             {errorGuardar && (
-              <div data-testid={`${PREFIJO}-error`}>
-                <InlineAlert tone="error" compact>
+              <div data-testid={`${PREFIJO}-error`} data-tono={pieEsAviso ? "aviso" : "error"}>
+                <InlineAlert tone={pieEsAviso ? "warning" : "error"} compact>
                   {errorGuardar}
                 </InlineAlert>
               </div>
@@ -473,13 +501,13 @@ export function ProgramarEnvio({
       <div className="flex flex-col gap-4" data-testid={PREFIJO}>
         {soloLectura && (
           <p className="rounded-[9px] bg-[var(--badge-info-bg)] px-3 py-2 text-xs text-[color:var(--badge-info-fg)]" data-testid={`${PREFIJO}-solo-lectura`}>
-            La empresa programa el envío desde su cuenta. Aquí se consultan, para soporte.
+            La empresa programa el envío desde su cuenta. Aquí se consultan los envíos, para soporte.
           </p>
         )}
         {aviso && (
           // «Sin novedades» no es éxito ni error: el correo no salió porque no había nada nuevo (aviso neutro).
-          <div data-testid={`${PREFIJO}-aviso`} data-tono={esSinNovedades(aviso) ? "neutro" : "exito"}>
-            <InlineAlert tone={esSinNovedades(aviso) ? "info" : "success"} compact>
+          <div data-testid={`${PREFIJO}-aviso`} data-tono={tonoAviso === "info" ? "neutro" : tonoAviso === "warning" ? "aviso" : "exito"}>
+            <InlineAlert tone={tonoAviso} compact>
               {aviso}
             </InlineAlert>
           </div>
@@ -518,6 +546,7 @@ export function ProgramarEnvio({
                   bloqueada={borrador !== null}
                   soloLectura={soloLectura}
                   error={errorTarjeta?.id === p.id ? errorTarjeta.mensaje : null}
+                  errorEsAviso={errorTarjeta?.id === p.id && !!errorTarjeta.aviso}
                   onEditar={() => {
                     setAviso(null);
                     setErrorGuardar(null);
@@ -539,6 +568,7 @@ export function ProgramarEnvio({
         </section>
 
         {/* Debajo, «Nuevo envío» o la edición en línea. */}
+        {soloLectura && todas !== null && <VistaSoloLectura key={consultaId} base={deEsta[0] ?? null} consultaId={consultaId} empresa={empresa} />}
         {!soloLectura &&
           (borrador ? (
             <Formulario borrador={borrador} onCambio={setBorrador} onPendiente={setPendiente} consultaId={consultaId} empresa={empresa} />
@@ -566,25 +596,34 @@ export function ProgramarEnvio({
   );
 }
 
+/** SuperAdmin: el editor en solo lectura, con su propio borrador local. Sirve para ver la vista previa y probar el texto sugerido. */
+function VistaSoloLectura({ base, consultaId, empresa }: { base: ConsultaProgramada | null; consultaId: string | null; empresa: string | null }) {
+  const [borrador, setBorrador] = useState<Borrador>(() => (base ? desde(base) : { ...BORRADOR_NUEVO }));
+  return <Formulario borrador={borrador} onCambio={setBorrador} onPendiente={() => {}} consultaId={consultaId} empresa={empresa} soloLectura />;
+}
+
 function Formulario({
   borrador,
   onCambio,
   onPendiente,
   consultaId,
   empresa,
+  soloLectura = false,
 }: {
   borrador: Borrador;
   onCambio: (b: Borrador) => void;
   onPendiente: (pendiente: boolean) => void;
   consultaId: string | null;
   empresa: string | null;
+  /** SuperAdmin: ve el editor para probar la vista previa y el texto sugerido; no puede guardar ni enviar. */
+  soloLectura?: boolean;
 }) {
   const set = (parcial: Partial<Borrador>) => onCambio({ ...borrador, ...parcial });
   // Al abrir, el botón que tenía el foco («Nuevo envío» o «Editar») desaparece: el foco va al primer control.
   const raiz = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
-    raiz.current?.querySelector<HTMLElement>("select, input, textarea, button")?.focus();
-  }, []);
+    if (!soloLectura) raiz.current?.querySelector<HTMLElement>("select, input, textarea, button")?.focus();
+  }, [soloLectura]);
   // Para y CC pueden tener, cada uno, un correo inválido sin agregar: Guardar espera a que no quede ninguno.
   const [pendientes, setPendientes] = useState({ para: false, cc: false });
   const avisarPendiente = (campo: "para" | "cc") => (v: boolean) => setPendientes((p) => (p[campo] === v ? p : { ...p, [campo]: v }));
@@ -638,10 +677,17 @@ function Formulario({
       className="flex min-w-0 flex-col gap-4 rounded-[9px] border border-[color:var(--di-border)] p-4"
       data-testid={`${PREFIJO}-formulario`}
     >
-      <legend className="px-1 text-sm font-semibold text-[color:var(--di-heading)]">{borrador.id ? "Editar envío" : "Nuevo envío"}</legend>
+      <legend className="px-1 text-sm font-semibold text-[color:var(--di-heading)]">{soloLectura ? "Vista previa del correo" : borrador.id ? "Editar envío" : "Nuevo envío"}</legend>
+      {soloLectura && (
+        <p className="m-0 text-xs text-muted-foreground" data-testid={`${PREFIJO}-prueba`}>
+          Prueba el asunto, el cuerpo y el texto sugerido con las filas de la empresa. Nada de esto se guarda ni se envía.
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-4">
+          {/* Lo que programa el envío (cuándo y a quién) no se toca en solo lectura. */}
+          <fieldset disabled={soloLectura} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className={ETIQUETA_CLS}>
               Periodicidad
@@ -724,6 +770,7 @@ function Formulario({
             onCambio={(cc) => set({ cc })}
             onPendiente={avisarPendiente("cc")}
           />
+          </fieldset>
 
           <label className={ETIQUETA_CLS}>
             Asunto
@@ -826,6 +873,7 @@ function Formulario({
             )}
           </div>
 
+          <fieldset disabled={soloLectura} className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
           <label className="flex min-h-9 items-center gap-2 text-sm text-flit-primary">
             <input
               type="checkbox"
@@ -847,6 +895,7 @@ function Formulario({
             />
             Activo
           </label>
+          </fieldset>
         </div>
 
         <VistaPrevia entrada={consultaId ? aEntrada(consultaId, borrador) : null} empresa={empresa} />
@@ -1068,6 +1117,7 @@ function Tarjeta({
   bloqueada,
   soloLectura,
   error,
+  errorEsAviso,
   confirmandoEnvio,
   onEditar,
   onPausar,
@@ -1086,6 +1136,8 @@ function Tarjeta({
   /** SuperAdmin: el estado va como texto y no hay acciones. */
   soloLectura: boolean;
   error: string | null;
+  /** El mensaje es una negativa de negocio del servidor (aviso), no una falla. */
+  errorEsAviso: boolean;
   /** «Enviar ahora» pidió confirmación: manda un correo de verdad. */
   confirmandoEnvio: boolean;
   onEditar: () => void;
@@ -1151,9 +1203,11 @@ function Tarjeta({
       </dl>
 
       {error && (
-        <InlineAlert tone="error" compact>
-          {error}
-        </InlineAlert>
+        <div data-testid={`${PREFIJO}-error-tarjeta-${p.id}`} data-tono={errorEsAviso ? "aviso" : "error"}>
+          <InlineAlert tone={errorEsAviso ? "warning" : "error"} compact>
+            {error}
+          </InlineAlert>
+        </div>
       )}
 
       {soloLectura ? null : confirmandoEnvio ? (

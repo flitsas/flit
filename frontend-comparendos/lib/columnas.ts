@@ -5,7 +5,34 @@
 
 export const COLUMNA_FIJA = "numero";
 
-export const claveColumnas = (usuarioId: string) => `gdc.bandeja.columnasOcultas.${usuarioId}`;
+/** Versión 2 (Frente 7): «Ventana de descuento» y «Fin del descuento» pasan a verse por defecto. */
+export const claveColumnas = (usuarioId: string) => `gdc.bandeja.columnasOcultas.v2.${usuarioId}`;
+/** La clave anterior: solo se lee, una vez, para migrar lo guardado. */
+export const claveColumnasV1 = (usuarioId: string) => `gdc.bandeja.columnasOcultas.${usuarioId}`;
+
+/** Las columnas que dejaron de venir ocultas en la versión 2: quien las ocultó con la versión 1 no lo decidió él. */
+const VISIBLES_DESDE_V2 = ["ventana", "finDescuento"];
+
+/**
+ * Migración de una sola vez: de lo guardado con la clave v1 quita «ventana» y «finDescuento» de las ocultas, para que
+ * quien nunca las vio (venían ocultas de fábrica) las vea. Lo demás que ocultó se respeta. Devuelve null si no hay nada
+ * que migrar (sin texto o dañado).
+ */
+export function migrarOcultasV1(texto: string | null | undefined): string | null {
+  if (!texto) return null;
+  try {
+    const v: unknown = JSON.parse(texto);
+    const sinVisibles = (lista: unknown[]) => lista.filter((x) => !(typeof x === "string" && VISIBLES_DESDE_V2.includes(x)));
+    if (Array.isArray(v)) return JSON.stringify({ ocultas: sinVisibles(v), conocidas: [] });
+    if (v && typeof v === "object" && Array.isArray((v as { ocultas?: unknown }).ocultas)) {
+      const obj = v as { ocultas: unknown[]; conocidas?: unknown };
+      return JSON.stringify({ ocultas: sinVisibles(obj.ocultas), conocidas: Array.isArray(obj.conocidas) ? obj.conocidas : [] });
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 /** HU #13871: las columnas que antes solo estaban en el Excel; existen en la tabla, pero vienen ocultas. */
 export const OCULTAS_POR_DEFECTO = ["activo", "cobroCoactivo"];
@@ -39,7 +66,13 @@ export const ocultasDesde = (visibles: readonly string[], todas: readonly string
 export function guardadas(usuarioId: string, validas: readonly string[]): string[] {
   if (typeof window === "undefined") return leerOcultas(null, validas, OCULTAS_POR_DEFECTO);
   try {
-    return leerOcultas(window.localStorage.getItem(claveColumnas(usuarioId)), validas, OCULTAS_POR_DEFECTO);
+    const actual = window.localStorage.getItem(claveColumnas(usuarioId));
+    if (actual !== null) return leerOcultas(actual, validas, OCULTAS_POR_DEFECTO);
+    // Primera lectura con la versión 2: se migra lo guardado con la 1 y se guarda ya migrado (no se vuelve a migrar).
+    const migrado = migrarOcultasV1(window.localStorage.getItem(claveColumnasV1(usuarioId)));
+    if (migrado === null) return leerOcultas(null, validas, OCULTAS_POR_DEFECTO);
+    window.localStorage.setItem(claveColumnas(usuarioId), migrado);
+    return leerOcultas(migrado, validas, OCULTAS_POR_DEFECTO);
   } catch {
     return leerOcultas(null, validas, OCULTAS_POR_DEFECTO);
   }

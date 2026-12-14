@@ -292,7 +292,11 @@ export function etiquetasAplicadas(f: FiltrosBandeja, nombres: Record<string, st
   if (f.rapido) r.push({ clave: "rapido", texto: TEXTO_RAPIDO[f.rapido] });
   if (f.juridico) r.push({ clave: "juridico", texto: TEXTO_JURIDICO[f.juridico] });
   if (f.sinGestion) r.push({ clave: "sinGestion", texto: "Sin gestión" });
-  if (f.estadoLegal.length) r.push({ clave: "estadoLegal", texto: `Plazo legal: ${f.estadoLegal.map(de(ESTADO_LEGAL)).join(", ")}` });
+  if (f.estadoLegal.length) {
+    // Caducado y Prescrito son el «Plazo legal» de la bandeja; «Sin notificación» (enlace del reporte) es el estado legal.
+    const soloPlazo = f.estadoLegal.every((v) => v === "Caducado" || v === "Prescrito");
+    r.push({ clave: "estadoLegal", texto: `${soloPlazo ? "Plazo legal" : "Estado legal"}: ${f.estadoLegal.map(de(ESTADO_LEGAL)).join(", ")}` });
+  }
   if (f.ventanaDescuento.length) r.push({ clave: "ventanaDescuento", texto: `Ventana de descuento: ${f.ventanaDescuento.map(de(VENTANA_DESCUENTO)).join(", ")}` });
   if (f.etapaSimit.length) r.push({ clave: "etapaSimit", texto: `Etapa en SIMIT: ${f.etapaSimit.map(de(ETAPA_SIMIT)).join(", ")}` });
   if (f.activos === "activos") r.push({ clave: "activos", texto: "Activos", porDefecto: true });
@@ -416,6 +420,12 @@ const TAMANOS_VALIDOS = [10, 20, 30, 50];
 const RAPIDOS: FiltroRapido[] = ["ProximosAVencer", "SinContraventor", "RechazadosOt", "Radar"];
 const JURIDICOS: FiltroJuridico[] = ["CaducidadInmediata", "NoImpugnables", "C038"];
 export const RESULTADOS_DP = ["Favorable", "PorConfirmar", "Desfavorable", "SinRespuesta"] as const;
+/**
+ * Frente 7: la bandeja ya no rotula «Vencido» ni «En tiempo» (confundían el plazo para defenderse con el descuento). Un enlace
+ * viejo con `estadoLegal=Vencido` o `EnTiempo` se ignora. «Sin notificación» se conserva: el reporte del gerente enlaza con
+ * él y, sin filtro, abriría toda la bandeja.
+ */
+const ESTADOS_LEGALES_VIGENTES = ["SinNotificar", "Caducado", "Prescrito"];
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const CODIGO = /^[A-Za-z0-9]{1,10}$/;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -473,7 +483,7 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
     notificacionHasta: fecha("notificacionHasta"),
     registroDesde: fecha("registroDesde"),
     registroHasta: fecha("registroHasta"),
-    estadoLegal: deCatalogo("estadoLegal", ESTADO_LEGAL),
+    estadoLegal: lista("estadoLegal").filter((v) => ESTADOS_LEGALES_VIGENTES.includes(v)),
     ventanaDescuento: deCatalogo("ventanaDescuento", VENTANA_DESCUENTO),
     etapaSimit: deCatalogo("etapaSimit", ETAPA_SIMIT),
     estadoProceso: deCatalogo("estadoProceso", ESTADO_PROCESO),
