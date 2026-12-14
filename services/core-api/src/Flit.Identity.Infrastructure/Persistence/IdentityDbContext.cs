@@ -14,7 +14,7 @@ namespace Flit.Infrastructure.Persistence;
 /// configuraciones (una prueba de paridad compara los dos modelos columna por columna).
 /// </summary>
 public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> options)
-    : DbContext(options), IIdentityDb, IDataProtectionKeyContext
+    : DbContext(options), IIdentityDb, IOtClientScopeDb, IDataProtectionKeyContext
 {
     public DbSet<Tenant> Tenants => Set<Tenant>();
 
@@ -57,6 +57,16 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     public DbSet<ActiveNetworkDomainView> ActiveNetworkDomains => Set<ActiveNetworkDomainView>();
 
     public DbSet<TransitOfficeProfile> TransitOfficeProfiles => Set<TransitOfficeProfile>();
+
+    // Bug #15054: alcance de compañías cliente del usuario OT. core-identity atiende POST /auth/activate y su hook de activación
+    // (OtInvitationClientScopeActivationHook) debe escribirlo en el mismo SaveChanges que el alta del usuario.
+    public DbSet<OtUserClientScopeEntity> OtUserClientScopes => Set<OtUserClientScopeEntity>();
+
+    public DbSet<OtUserClientScopeClientEntity> OtUserClientScopeClients => Set<OtUserClientScopeClientEntity>();
+
+    public DbSet<OtInvitationClientScopeClientEntity> OtInvitationClientScopeClients => Set<OtInvitationClientScopeClientEntity>();
+
+    public DbSet<OtInvitationClientScopeEntity> OtInvitationClientScopes => Set<OtInvitationClientScopeEntity>();
 
     // HU #14694 (ADR-0093, DDL 205): estado de aprovisionamiento que reportan los productos (rpc ReportarEstadoAprovisionamiento).
     public DbSet<TenantProductProvisioningEntity> TenantProductProvisionings => Set<TenantProductProvisioningEntity>();
