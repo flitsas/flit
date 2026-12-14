@@ -8,8 +8,11 @@ namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 /// Respuesta del handler de preview-url: URL firmada + tiempo de expiración. Bug #14912 — <paramref name="Filename"/>
 /// es el nombre de entrega (<c>{tipo}_{radicado}_{placa}.pdf</c>) SOLO para el consolidado y el maestro: el
 /// file-manager firma la URL sin nombre, así que el cliente lo usa al guardar el archivo. Null en el resto.
+/// <paramref name="VisorUrl"/> (Bug #14912): URL propia de vida corta que sirve el PDF con su nombre real (solo
+/// consolidado y maestro en PDF; null en el resto o si no se pudo resolver la base pública).
 /// </summary>
-public sealed record AttachmentPreviewUrlResult(string Url, DateTimeOffset ExpiresAt, string? Filename = null);
+public sealed record AttachmentPreviewUrlResult(
+    string Url, DateTimeOffset ExpiresAt, string? Filename = null, string? VisorUrl = null);
 
 /// <summary>
 /// Resuelve una presigned GET URL con <c>Content-Disposition: inline</c> para visualizar un adjunto
@@ -21,7 +24,8 @@ public sealed record AttachmentPreviewUrlResult(string Url, DateTimeOffset Expir
 /// </summary>
 public sealed class GetAttachmentPreviewUrlHandler(
     IProcedureInstanceRepository repo,
-    IAttachmentStorage storage)
+    IAttachmentStorage storage,
+    IVisorDocumentoLinkFactory? visorLinks = null)
 {
     public async Task<(AttachmentPreviewUrlResult? Result, string? Error)> HandleAsync(
         Guid instanceId,
@@ -43,6 +47,10 @@ public sealed class GetAttachmentPreviewUrlHandler(
 
         var esConsolidado = attachment.Tipo is "consolidado" or "consolidado_maestro";
         var filename = esConsolidado ? NombreDocumentoEntrega.ParaAdjunto(attachment, instance) : null;
-        return (new AttachmentPreviewUrlResult(result.Value.Url, result.Value.ExpiresAt, filename), null);
+        var visorUrl = esConsolidado && filename is not null
+            && VisorDocumentoRules.Aplica(attachment.Tipo, attachment.Mimetype, attachment.Filename)
+            ? visorLinks?.Create(new VisorDocumentoTicket(tenantId, instanceId, attachmentId), filename)
+            : null;
+        return (new AttachmentPreviewUrlResult(result.Value.Url, result.Value.ExpiresAt, filename, visorUrl), null);
     }
 }
