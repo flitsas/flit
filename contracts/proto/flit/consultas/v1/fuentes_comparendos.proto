@@ -17,10 +17,11 @@ service FuentesComparendosService {
   // proveedor no está conectado en el ambiente o no atiende el canal; INVALID_ARGUMENT si falta la clave.
   rpc ConsultarComparendos(ConsultarComparendosRequest) returns (ConsultarComparendosResponse);
 
-  // Proveedores conocidos, los canales que atienden y si están conectados en este ambiente.
   // Frente 7 (épica #15065): resoluciones SIMIT de una identificación (la consulta aparte que hacía V1). Mismos
   // errores que ConsultarComparendos.
   rpc ConsultarResoluciones(ConsultarResolucionesRequest) returns (ConsultarResolucionesResponse);
+
+  // Proveedores conocidos, los canales que atienden y si están conectados en este ambiente.
   rpc ListarProveedoresComparendos(ListarProveedoresComparendosRequest) returns (ListarProveedoresComparendosResponse);
 
   // Conductor que tenía el vehículo en una fecha según la API de contratos de la gestora (HU #13712; hoy solo Renting).
