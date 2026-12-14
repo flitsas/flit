@@ -27,12 +27,14 @@ import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
 import { P } from "@/lib/nav";
 import {
+  ahorroPorConfirmarCorto,
   etiquetaMes,
   formatoTasa,
   nombreMes,
   numeroCorto,
   pesosCorto,
   SERIES,
+  textoPorConfirmar,
   valorSerie,
   type Dashboard as DatosDashboard,
   type RespuestaDinero,
@@ -227,9 +229,14 @@ function Contenido() {
             <Kpi
               titulo="Tasa de éxito de DP"
               valor={formatoTasa(d.kpis.tasaExitoDp)}
-              detalle={`${d.kpis.dpFavorables} favorables · ${d.kpis.dpDesfavorables} desfavorables · ${d.kpis.dpSinRespuesta} esperando respuesta`}
+              detalle={[`${d.kpis.dpFavorables} favorables · ${d.kpis.dpDesfavorables} desfavorables · ${d.kpis.dpSinRespuesta} esperando respuesta`, textoPorConfirmar(d.kpis.dpPorConfirmar)].filter(Boolean).join(" · ")}
             />
-            <Kpi titulo="Ahorro acumulado" valor={pesosCorto(d.kpis.ahorroAcumulado)} title={formatoPesos(d.kpis.ahorroAcumulado)} detalle="Valor al radicar de los DP favorables del periodo" />
+            <Kpi
+              titulo="Ahorro confirmado"
+              valor={pesosCorto(d.kpis.ahorroAcumulado)}
+              title={[formatoPesos(d.kpis.ahorroAcumulado), d.kpis.ahorroPorConfirmar ? `${formatoPesos(d.kpis.ahorroPorConfirmar)} por confirmar` : ""].filter(Boolean).join(" · ")}
+              detalle={[ahorroPorConfirmarCorto(d.kpis.ahorroPorConfirmar), "Valor al radicar de los DP favorables confirmados del periodo (incluye intereses)"].filter(Boolean).join(" · ")}
+            />
             <Kpi
               titulo="Radar de vencimientos"
               valor={d.kpis.radarCantidad.toLocaleString("es-CO")}

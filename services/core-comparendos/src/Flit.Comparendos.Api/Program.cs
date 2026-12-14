@@ -28,6 +28,13 @@ public static class Program
 
     public static async Task Main(string[] args)
     {
+        // HU #15048: ensayo de la lectura del buzón (local, sin servidor, sin migrar y sin escribir nada).
+        if (args.Length > 0 && args[0] == Modulos.Buzon.Ensayo.ComandoEnsayoBuzon.Nombre)
+        {
+            Environment.ExitCode = await Modulos.Buzon.Ensayo.ComandoEnsayoBuzon.EjecutarAsync(args[1..], Console.Out, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+
         var app = Build(args);
         await MigrateAsync(app).ConfigureAwait(false);
         await app.RunAsync().ConfigureAwait(false);

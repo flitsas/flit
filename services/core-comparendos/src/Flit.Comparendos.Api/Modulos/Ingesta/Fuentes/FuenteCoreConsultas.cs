@@ -96,7 +96,7 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
     private static decimal? Pesos(bool tiene, string valor) =>
         tiene && decimal.TryParse(valor, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
 
-    private static ItemFuente Item(ComparendoDeFuente c) => new()
+    internal static ItemFuente Item(ComparendoDeFuente c) => new()
     {
         Numero = c.Numero,
         Placa = c.HasPlaca ? c.Placa : null,
@@ -118,5 +118,18 @@ public sealed class FuenteCoreConsultas(FuentesComparendosService.FuentesCompare
         ValorTotal = Pesos(c.HasValorTotal, c.ValorTotal),
         EstadoFuente = c.HasEstadoFuente ? c.EstadoFuente : null,
         FotoEvidenciaUrl = c.HasFotoEvidenciaUrl ? c.FotoEvidenciaUrl : null,
+        NumeroResolucion = c.HasNumeroResolucion ? c.NumeroResolucion : null,
+        IdResolucion = c.HasIdResolucion ? c.IdResolucion : null,
+        TipoResolucion = c.HasTipoResolucion ? c.TipoResolucion : null,
+        FechaResolucion = Fecha(c.HasFechaResolucion, c.FechaResolucion),
+        NumeroCoactivo = c.HasNumeroCoactivo ? c.NumeroCoactivo : null,
+        FechaCoactivo = Fecha(c.HasFechaCoactivo, c.FechaCoactivo),
+        EstadoCartera = c.HasEstadoCartera ? c.EstadoCartera : null,
+        EstadoCarteraCodigo = c.HasEstadoCarteraCodigo ? c.EstadoCarteraCodigo : null,
+        EstadoPago = c.HasEstadoPago ? c.EstadoPago : null,
+        ReferenciaPago = c.HasReferenciaPago ? c.ReferenciaPago : null,
+        LiquidacionImpresa = c.HasLiquidacionImpresa ? c.LiquidacionImpresa : null,
+        ValorIntereses = Pesos(c.HasValorIntereses, c.ValorIntereses),
+        PoseeCurso = c.HasPoseeCurso ? c.PoseeCurso : null,
     };
 }

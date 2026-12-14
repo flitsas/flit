@@ -75,6 +75,10 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<Exportacion> Exportaciones => Set<Exportacion>();
     public DbSet<ConsultaGuardada> ConsultasGuardadas => Set<ConsultaGuardada>();
     public DbSet<ConsultaProgramada> ConsultasProgramadas => Set<ConsultaProgramada>();
+    public DbSet<CorreoEntrante> CorreosEntrantes => Set<CorreoEntrante>();
+    public DbSet<CorreoEntranteAdjunto> CorreoEntranteAdjuntos => Set<CorreoEntranteAdjunto>();
+    public DbSet<BuzonEstado> BuzonEstado => Set<BuzonEstado>();
+    public DbSet<OrganismoTransitoDominio> OrganismosTransitoDominio => Set<OrganismoTransitoDominio>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
@@ -102,6 +106,62 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
         Gestion(modelBuilder);
         Ocr(modelBuilder);
         Reportes(modelBuilder);
+        Buzon(modelBuilder);
+    }
+
+    /// <summary>Épica #14915: correos de los organismos que llegan al buzón de respuestas.</summary>
+    private static void Buzon(ModelBuilder m)
+    {
+        m.Entity<CorreoEntrante>(e =>
+        {
+            e.ToTable("correo_entrante", t =>
+                t.HasCheckConstraint("ck_correo_entrante_asociado_con_empresa", "estado <> 'Asociado' OR tenant_id IS NOT NULL"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.MessageId).HasMaxLength(998);
+            e.Property(x => x.Remitente).HasMaxLength(254);
+            e.Property(x => x.Asunto).HasMaxLength(300);
+            e.Property(x => x.Confianza).HasPrecision(4, 3);
+            e.Property(x => x.DatosExtraidos).HasColumnType("jsonb");
+            e.Property(x => x.UltimoError).HasMaxLength(500);
+            e.Property(x => x.AutenticacionRemitente).HasMaxLength(1000);
+            e.Property(x => x.Estado).HasDefaultValue(EstadoCorreoEntrante.Pendiente);
+            e.HasIndex(x => x.MessageId).IsUnique();
+            e.HasIndex(x => new { x.Estado, x.RecibidoEn });
+            e.HasIndex(x => new { x.TenantId, x.RecibidoEn });
+            e.HasIndex(x => x.DerechoPeticionId);
+            e.HasIndex(x => x.ComparendoId);
+            e.HasOne<DerechoPeticion>().WithMany().HasForeignKey(x => x.DerechoPeticionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Comparendo>().WithMany().HasForeignKey(x => x.ComparendoId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<CorreoEntranteAdjunto>(e =>
+        {
+            e.ToTable("correo_entrante_adjunto");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Nombre).HasMaxLength(255);
+            e.Property(x => x.ContentType).HasMaxLength(100);
+            e.Property(x => x.Sha256).HasMaxLength(64).IsFixedLength();
+            e.HasIndex(x => new { x.CorreoId, x.ArchivoId }).IsUnique();
+            e.HasIndex(x => x.Sha256);
+            e.HasOne<CorreoEntrante>().WithMany().HasForeignKey(x => x.CorreoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<BuzonEstado>(e =>
+        {
+            e.ToTable("buzon_estado", t => t.HasCheckConstraint("ck_buzon_estado_una_fila", "id = 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Cursor).HasMaxLength(4000);
+            e.Property(x => x.UltimoError).HasMaxLength(500);
+        });
+        m.Entity<OrganismoTransitoDominio>(e =>
+        {
+            e.ToTable("organismo_transito_dominio");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Dominio).HasMaxLength(253);
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.HasIndex(x => new { x.OrganismoTransitoId, x.Dominio }).IsUnique();
+            e.HasIndex(x => x.Dominio);
+            e.HasOne<OrganismoTransito>().WithMany().HasForeignKey(x => x.OrganismoTransitoId).OnDelete(DeleteBehavior.Cascade);
+        });
     }
 
     /// <summary>Reportes 2.0: consultas personalizadas guardadas y su envío programado.</summary>
@@ -386,6 +446,11 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.TipoVehiculo).HasMaxLength(60);
             e.Property(x => x.ServicioVehiculo).HasMaxLength(60);
             e.Property(x => x.EstadoFuente).HasMaxLength(120);
+            e.Property(x => x.NumeroCoactivo).HasMaxLength(60);
+            e.Property(x => x.EstadoCartera).HasMaxLength(120);
+            e.Property(x => x.EstadoCarteraCodigo).HasMaxLength(10);
+            e.Property(x => x.EstadoPago).HasMaxLength(60);
+            e.Property(x => x.ReferenciaPago).HasMaxLength(60);
             e.Property(x => x.LegacyV1Id).HasMaxLength(60);
             e.HasIndex(x => new { x.TenantId, x.NumeroNormalizado }).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.Activo, x.FechaLimiteGestion });
@@ -560,7 +625,10 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.PeticionarioSnapshot).HasColumnType("jsonb");
             e.Property(x => x.EstadoLegalAlRadicar).HasMaxLength(20);
             e.Property(x => x.RespuestaRadicadoOt).HasMaxLength(60);
+            e.Property(x => x.ConfirmacionMotivo).HasMaxLength(200);
+            e.Property(x => x.RadicadoOrganismo).HasMaxLength(60);
             e.Property(x => x.LegacyV1Id).HasMaxLength(60);
+            e.HasIndex(x => x.RadicadoOrganismo).HasFilter("radicado_organismo IS NOT NULL");
             e.HasIndex(x => x.ComparendoId).IsUnique();
             e.HasIndex(x => x.Radicado).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.Estado });

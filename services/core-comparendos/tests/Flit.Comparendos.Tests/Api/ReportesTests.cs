@@ -241,8 +241,8 @@ public sealed class ReportesTests(ApiConFuente api) : IClassFixture<ApiConFuente
 
         // ?partes=inicio: solo lo que pinta el Inicio, con los mismos valores que la respuesta completa.
         var inicio = (await cliente.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/reportes/dinero?partes=inicio", ct)).GetProperty("dinero");
-        inicio.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo(["hoy", "exigible", "noExigible", "descuento", "pagado", "frentes", "ahorroLogrado"]);
-        foreach (var campo in new[] { "exigible", "noExigible", "descuento", "pagado", "frentes", "ahorroLogrado" })
+        inicio.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo(["hoy", "exigible", "noExigible", "descuento", "pagado", "frentes", "ahorroLogrado", "ahorroPorConfirmar", "dpPorConfirmar"]);
+        foreach (var campo in new[] { "exigible", "noExigible", "descuento", "pagado", "frentes", "ahorroLogrado", "ahorroPorConfirmar", "dpPorConfirmar" })
             inicio.GetProperty(campo).GetRawText().Should().Be(todo.GetProperty(campo).GetRawText(), campo);
     }
 

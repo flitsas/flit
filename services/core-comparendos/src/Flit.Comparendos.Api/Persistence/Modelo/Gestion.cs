@@ -195,6 +195,18 @@ public sealed class DerechoPeticion : Auditada
     public Guid? RespuestaArchivoId { get; set; }
     public Guid? RespuestaRegistradaPor { get; set; }
     public DateTimeOffset? RespuestaRegistradaEn { get; set; }
+
+    /// <summary>Frente 2: cuándo un «favorable por confirmar» pasó a favorable.</summary>
+    public DateTimeOffset? ConfirmadaEn { get; set; }
+
+    /// <summary>Frente 2: quién lo confirmó; vacío = el sistema.</summary>
+    public Guid? ConfirmadaPor { get; set; }
+
+    /// <summary>Frente 2: por qué se confirmó (texto corto, visible en el detalle).</summary>
+    public string? ConfirmacionMotivo { get; set; }
+
+    /// <summary>Épica #14915: radicado que asignó el organismo al recibir el DP (sale del acuse de radicación); lo citan sus respuestas.</summary>
+    public string? RadicadoOrganismo { get; set; }
     public Guid EnviadoPor { get; set; }
 
     /// <summary>Epic #14606: lo envió el trabajo automático, no una persona (<see cref="EnviadoPor"/> queda vacío); los reportes de productividad no lo cuentan como de nadie.</summary>
