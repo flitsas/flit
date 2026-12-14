@@ -2,6 +2,9 @@ using System.Net;
 using Flit.Api.Identity;
 using Flit.Identity.Api;
 using Flit.Infrastructure;
+using Flit.Infrastructure.Persistence;
+using Flit.Infrastructure.Persistence.Repositories;
+using Flit.Modules.Security.Domain.Auth;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
@@ -92,6 +95,22 @@ public sealed class IdentityHostTests : IClassFixture<IdentityHostTests.Host>
         configuration["Jwt:Issuer"].Should().NotBeNullOrEmpty();
         configuration["Suite:Hosts:Root"].Should().Be("flitsas.online");
         configuration["Suite:Oidc:SigningKeyId"].Should().Be("flit-oidc-signing-v1");
+    }
+
+    [Fact]
+    public void LaActivacionDeCuenta_LlevaElHookDelAlcanceDeCompaniasOt_Bug15054()
+    {
+        // POST /api/v1/auth/activate lo atiende SOLO core-identity: si el hook que escribe admin.ot_user_client_scopes no está
+        // en este contenedor, el invitado OT queda sin fila de alcance = «Todos» aunque se le hubiera restringido.
+        using var scope = _identity.Services.CreateScope();
+
+        scope.ServiceProvider.GetServices<IUserActivationHook>()
+            .Should().ContainSingle(h => h is OtInvitationClientScopeActivationHook);
+        scope.ServiceProvider.GetRequiredService<IOtClientScopeDb>()
+            .Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IdentityDbContext>(),
+                "el hook y el alta del usuario deben ir en el mismo SaveChanges");
+        scope.ServiceProvider.GetRequiredService<IIdentityDb>()
+            .Should().BeSameAs(scope.ServiceProvider.GetRequiredService<IdentityDbContext>());
     }
 
     [Fact]
