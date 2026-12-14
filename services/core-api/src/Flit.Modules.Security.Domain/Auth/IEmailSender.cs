@@ -31,6 +31,12 @@ public sealed record EmailMessage(
     public IReadOnlyList<string> BccEmails { get; init; } = [];
 
     /// <summary>
+    /// Épica #14775 (HU 2.2, ADR-0091) — destinatarios adicionales en el encabezado <c>Para</c> (<c>To</c>)
+    /// junto a <see cref="ToEmail"/>. Aditivo: vacío por defecto para no alterar ningún envío existente.
+    /// </summary>
+    public IReadOnlyList<string> AdditionalToEmails { get; init; } = [];
+
+    /// <summary>
     /// HU #12428 AC5 — <c>"flit"</c> | <c>"brand"</c>, el tema QUE YA SE APLICÓ al componer
     /// <see cref="HtmlBody"/> (nunca se resuelve aquí). <c>null</c> cuando el composer que armó este
     /// mensaje todavía no participa de la resolución de tema (AC8 pendiente en ese punto). Lo

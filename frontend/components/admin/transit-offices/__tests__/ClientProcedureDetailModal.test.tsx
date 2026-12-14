@@ -23,6 +23,26 @@ vi.mock("@/lib/api/admin-ot", () => ({
   descargarOtTrackingPdf: (...args: unknown[]) => descargarOtTrackingPdf(...args),
 }));
 
+vi.mock("@/lib/api/procedure-messages", () => ({
+  procedureMessagesApi: {
+    listMessages: vi.fn().mockResolvedValue({
+      procedureInstanceId: "proc-1",
+      referenceNumber: "RAD-0001",
+      transitOfficeId: "office-1",
+      transitOfficeName: "OT Demo",
+      maxCharacters: 1000,
+      canPublish: true,
+      cannotPublishReason: null,
+      counterpartHasRecipients: true,
+      counterpartRecipientsCount: 1,
+      messages: [],
+    }),
+    publishMessage: vi.fn(),
+    editMessage: vi.fn(),
+  },
+  ProcedureMessagesApiError: class extends Error {},
+}));
+
 const PROCEDURE: OtClientProcedure = {
   id: "proc-1",
   clientTenantId: "tenant-1",

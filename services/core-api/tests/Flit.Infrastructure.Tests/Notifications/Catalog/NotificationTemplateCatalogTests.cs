@@ -18,7 +18,7 @@ public class NotificationTemplateCatalogTests
     [Fact]
     public void All_DebeTenerExactamenteCatorceEntradas()
     {
-        NotificationTemplateCatalog.All.Should().HaveCount(16);
+        NotificationTemplateCatalog.All.Should().HaveCount(17);
     }
 
     [Fact]
@@ -42,6 +42,7 @@ public class NotificationTemplateCatalogTests
             "identidad.captura-manual-rechazo",
             "identidad.alerta-rondas-agotadas",
             "identidad.aviso-vencimiento-mandatario",
+            "tramites.muro-mensaje",
         ]);
     }
 
@@ -168,11 +169,19 @@ public class NotificationTemplateCatalogTests
     }
 
     [Fact]
+    public void MuroMensajesTramite_DeclaraProcedureMessagePublished()
+    {
+        NotificationTemplateCatalog.TryResolve("tramites.muro-mensaje", out var descriptor).Should().BeTrue();
+        descriptor.Module.Should().Be(NotificationModule.Tramites);
+        descriptor.Triggers.Should().BeEquivalentTo([NotificationTrigger.ProcedureMessagePublished]);
+    }
+
+    [Fact]
     public void All_SonQuinceDisparadoresEnTotalParaCatorcePlantillas()
     {
-        // Invitación declara 2; el resto 1 cada una → 15.
+        // Invitación declara 2; el resto 1 cada una → 18.
         var totalTriggers = NotificationTemplateCatalog.All.Sum(t => t.Triggers.Count);
-        totalTriggers.Should().Be(17);
+        totalTriggers.Should().Be(18);
     }
 
     [Fact]

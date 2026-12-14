@@ -17679,6 +17679,190 @@ paths:
         "422":
           description: Lista vacía (`CHILD_IDS_EMPTY`) o más de 100 (`CHILD_IDS_TOO_MANY`).
 
+  # ── Épica #14775 (ADR-0091) — Muro de mensajes por trámite (OT ↔ SuperAdmin) ──
+  /api/v1/superadmin/procedure-message-settings:
+    get:
+      operationId: SuperAdminGetProcedureMessageSettings
+      summary: Consulta la configuración general del muro de mensajes por trámite (solo SuperAdmin)
+      tags: ["SuperAdmin · Configuración de mensajes"]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Configuración general y correos por organismo de tránsito.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageSettingsSnapshot" }
+        "401": { description: No autenticado. }
+        "403": { description: Requiere rol SuperAdmin. }
+    put:
+      operationId: SuperAdminUpdateProcedureMessageSettings
+      summary: Actualiza correos del SuperAdmin, límite de caracteres y correos por organismo
+      tags: ["SuperAdmin · Configuración de mensajes"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProcedureMessageSettingsRequest" }
+      responses:
+        "200":
+          description: Configuración actualizada.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageSettingsSnapshot" }
+        "401": { description: No autenticado. }
+        "403": { description: Requiere rol SuperAdmin. }
+        "409": { description: Conflicto de concurrencia (rowVersion desactualizado). }
+        "422": { description: Formato de correo inválido o límite fuera de rango (1..5000). }
+
+  /api/v1/admin/ot/client-procedures/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: transitOfficeId
+        in: query
+        required: false
+        schema: { type: string, format: uuid }
+    get:
+      operationId: AdminOtListProcedureMessages
+      summary: Lista el muro cronológico de mensajes de un trámite recibido por el OT
+      tags: ["Admin · OT · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Hilo cronológico del muro y metadatos.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageThreadResult" }
+        "403": { description: Sin permiso OT o cliente fuera de alcance (OT_PROCEDURE_OUT_OF_SCOPE). }
+        "404": { description: Trámite no encontrado en el organismo. }
+    post:
+      operationId: AdminOtPublishProcedureMessage
+      summary: Publica un mensaje en el muro del trámite y registra el despacho de correo
+      tags: ["Admin · OT · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "201":
+          description: Mensaje publicado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "403": { description: Sin permiso OT o cliente fuera de alcance. }
+        "404": { description: Trámite no encontrado. }
+        "409": { description: Organismo no asignado (`organismo_no_asignado`). }
+        "422": { description: Mensaje vacío o excede el límite de caracteres configurado. }
+
+  /api/v1/admin/ot/client-procedures/{id}/messages/{messageId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: transitOfficeId
+        in: query
+        required: false
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: AdminOtEditProcedureMessage
+      summary: Edita un mensaje propio conservando revisión anterior inmutable (sin correo)
+      tags: ["Admin · OT · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "200":
+          description: Mensaje actualizado con historial de revisiones.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "403": { description: No es el autor original (`no_es_autor_del_mensaje`). }
+        "404": { description: Trámite o mensaje no encontrado. }
+        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres." }
+
+  /api/v1/superadmin/tramites/instances/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: SuperAdminListProcedureMessages
+      summary: Lista el muro espejo de mensajes de un trámite en Operación (solo SuperAdmin)
+      tags: ["SuperAdmin · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Hilo cronológico del muro y metadatos.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageThreadResult" }
+        "403": { description: Requiere rol SuperAdmin. }
+        "404": { description: Trámite no encontrado. }
+    post:
+      operationId: SuperAdminPublishProcedureMessage
+      summary: Publica un mensaje como SuperAdmin y programa correo al organismo de tránsito
+      tags: ["SuperAdmin · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "201":
+          description: Mensaje publicado.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "403": { description: Requiere rol SuperAdmin. }
+        "404": { description: Trámite no encontrado. }
+        "409": { description: Trámite sin organismo de tránsito asignado (`organismo_no_asignado`). }
+        "422": { description: Mensaje vacío o excede el límite de caracteres configurado. }
+
+  /api/v1/superadmin/tramites/instances/{id}/messages/{messageId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: messageId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: SuperAdminEditProcedureMessage
+      summary: Edita un mensaje propio del SuperAdmin conservando revisiones inmutables
+      tags: ["SuperAdmin · Mensajes por trámite"]
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProcedureMessageBodyRequest" }
+      responses:
+        "200":
+          description: Mensaje actualizado con revisiones.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
+        "403": { description: Requiere rol SuperAdmin y ser autor original del mensaje. }
+        "404": { description: Trámite o mensaje no encontrado. }
+        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres." }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -25978,3 +26162,105 @@ components:
         preguntas: { type: integer }
         banners: { type: integer }
       required: [version, publicadoEn, preguntas, banners]
+
+    # ── Épica #14775 (ADR-0091) — Muro de mensajes por trámite ──
+    TransitOfficeMessageRecipientItem:
+      type: object
+      properties:
+        transitOfficeId: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        cityName: { type: string, nullable: true }
+        departmentName: { type: string, nullable: true }
+        emails:
+          type: array
+          x-pii: medium
+          items: { type: string, format: email }
+        updatedAt: { type: string, format: date-time, nullable: true }
+      required: [transitOfficeId, code, name, emails]
+    ProcedureMessageSettingsSnapshot:
+      type: object
+      properties:
+        superAdminEmails:
+          type: array
+          x-pii: medium
+          items: { type: string, format: email }
+        maxCharacters: { type: integer, minimum: 1, maximum: 5000 }
+        rowVersion: { type: integer, format: int64 }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        updatedBy: { type: string, format: uuid, nullable: true }
+        transitOffices:
+          type: array
+          items: { $ref: "#/components/schemas/TransitOfficeMessageRecipientItem" }
+      required: [superAdminEmails, maxCharacters, rowVersion, transitOffices]
+    UpdateProcedureMessageSettingsRequest:
+      type: object
+      properties:
+        superAdminEmails:
+          type: array
+          x-pii: medium
+          items: { type: string }
+        maxCharacters: { type: integer, minimum: 1, maximum: 5000 }
+        rowVersion: { type: integer, format: int64, nullable: true }
+        transitOffices:
+          type: array
+          items:
+            type: object
+            properties:
+              transitOfficeId: { type: string, format: uuid }
+              emails:
+                type: array
+                x-pii: medium
+                items: { type: string }
+            required: [transitOfficeId, emails]
+      required: [superAdminEmails, maxCharacters]
+    ProcedureMessageBodyRequest:
+      type: object
+      properties:
+        body:
+          type: string
+          x-pii: low
+      required: [body]
+    ProcedureMessageRevisionItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        revisionNumber: { type: integer, minimum: 1 }
+        previousBody: { type: string, x-pii: low }
+        previousRecordedAt: { type: string, format: date-time }
+        editedAt: { type: string, format: date-time }
+        editedBy: { type: string, format: uuid }
+      required: [id, revisionNumber, previousBody, previousRecordedAt, editedAt, editedBy]
+    ProcedureMessageItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        procedureInstanceId: { type: string, format: uuid }
+        authorSide: { type: string, enum: [SUPER_ADMIN, OT] }
+        authorUserId: { type: string, format: uuid }
+        authorDisplayName: { type: string, x-pii: low }
+        body: { type: string, x-pii: low }
+        isEdited: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: string, format: date-time, nullable: true }
+        isOwnMessage: { type: boolean }
+        revisions:
+          type: array
+          items: { $ref: "#/components/schemas/ProcedureMessageRevisionItem" }
+      required: [id, procedureInstanceId, authorSide, authorUserId, authorDisplayName, body, isEdited, createdAt, isOwnMessage, revisions]
+    ProcedureMessageThreadResult:
+      type: object
+      properties:
+        procedureInstanceId: { type: string, format: uuid }
+        referenceNumber: { type: string }
+        transitOfficeId: { type: string, format: uuid, nullable: true }
+        transitOfficeName: { type: string, nullable: true }
+        maxCharacters: { type: integer, minimum: 1, maximum: 5000 }
+        canPublish: { type: boolean }
+        cannotPublishReason: { type: string, nullable: true }
+        counterpartHasRecipients: { type: boolean }
+        counterpartRecipientsCount: { type: integer }
+        messages:
+          type: array
+          items: { $ref: "#/components/schemas/ProcedureMessageItem" }
+      required: [procedureInstanceId, referenceNumber, maxCharacters, canPublish, counterpartHasRecipients, counterpartRecipientsCount, messages]

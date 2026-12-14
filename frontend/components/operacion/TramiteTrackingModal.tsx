@@ -17,6 +17,8 @@ import type {
 
 import { formatFechaHora } from '@/lib/format/date';
 import { suiteRoleLabel } from '@flit/shell/account';
+import { usePermissions } from '@/hooks/usePermissions';
+import { TramiteMuroMensajesCard } from '@/components/tramites/mensajes/TramiteMuroMensajesCard';
 /**
 
  * Panel del trámite: se abre desde el indicador de estado del listado (HU #12185).
@@ -53,6 +55,7 @@ export function TramiteTrackingModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const { isSuperAdmin: esSuperAdmin } = usePermissions();
 
   const instanceId = item?.id ?? null;
 
@@ -135,6 +138,16 @@ export function TramiteTrackingModal({
           ) : null}
           {!loading && !error ? <Historial movimientos={movimientos} /> : null}
         </section>
+
+        {/* Épica #14775 (HU 2.4) — Muro espejo de mensajes exclusivo para SuperAdmin.
+            Gestores (AdminCompany / Radicador / cabezas de red) no lo ven ni disparan peticiones. */}
+        {esSuperAdmin && instanceId ? (
+          <TramiteMuroMensajesCard
+            procedureInstanceId={instanceId}
+            surface="superadmin"
+            isSuperAdmin
+          />
+        ) : null}
       </div>
     </Modal>
   );
