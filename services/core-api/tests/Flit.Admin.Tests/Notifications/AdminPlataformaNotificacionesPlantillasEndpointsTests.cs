@@ -81,8 +81,11 @@ public sealed class AdminPlataformaNotificacionesPlantillasEndpointsTests
         var body = await response.Content.ReadFromJsonAsync<ListDto>(TestContext.Current.CancellationToken);
         body.Should().NotBeNull();
         // HU #14790 — se suma «identidad.aviso-vencimiento-mandatario».
-        body!.Items.Should().HaveCount(16);
+        // Épica #14775 (HU 2.2) — se suma «tramites.muro-mensaje» (nuevo mensaje en el muro OT ↔ SuperAdmin).
+        body!.Items.Should().HaveCount(17);
         body.Items.Select(i => i.Id).Should().OnlyHaveUniqueItems();
+        body.Items.Should().Contain(i =>
+            i.Id == "tramites.muro-mensaje" && i.Module == "Tramites" && i.Triggers.Contains("ProcedureMessagePublished"));
         body.Items.Should().Contain(i =>
             i.Id == "security.invitation"
             && i.Module == "Security"

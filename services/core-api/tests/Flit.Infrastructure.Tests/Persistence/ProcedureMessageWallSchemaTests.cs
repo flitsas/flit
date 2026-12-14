@@ -12,15 +12,15 @@ using Xunit;
 namespace Flit.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// Épica #14775 (HU 1.1, ADR-0091) — validación estática de los DDLs 217/218 y mapeos EF Core
+/// Épica #14775 (HU 1.1, ADR-0091) — validación estática de los DDLs 217/219 y mapeos EF Core
 /// contra el checklist <c>db-schema-validator</c>.
 /// </summary>
 public sealed class ProcedureMessageWallSchemaTests
 {
     private const string Ddl217 =
         "Flit.Infrastructure.Persistence.Sql.Ddl.217-Epica14775-configuracion-mensajes-tramite.sql";
-    private const string Ddl218 =
-        "Flit.Infrastructure.Persistence.Sql.Ddl.218-Epica14775-muro-mensajes-tramite.sql";
+    private const string Ddl219 =
+        "Flit.Infrastructure.Persistence.Sql.Ddl.219-Epica14775-muro-mensajes-tramite.sql";
 
     private static string Load(string resource)
     {
@@ -55,9 +55,9 @@ public sealed class ProcedureMessageWallSchemaTests
     }
 
     [Fact]
-    public void Ddl218_CreaTablasDelMuroConRlsTriggersUnicidadYPii()
+    public void Ddl219_CreaTablasDelMuroConRlsTriggersUnicidadYPii()
     {
-        var sql = Load(Ddl218);
+        var sql = Load(Ddl219);
         sql.Should().Contain("CREATE TABLE IF NOT EXISTS tramites.procedure_instance_messages");
         sql.Should().Contain("CREATE TABLE IF NOT EXISTS tramites.procedure_instance_message_revisions");
         sql.Should().Contain("CREATE TABLE IF NOT EXISTS tramites.procedure_message_email_dispatches");

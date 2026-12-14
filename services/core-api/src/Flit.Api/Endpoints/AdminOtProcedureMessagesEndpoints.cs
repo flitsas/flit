@@ -123,9 +123,7 @@ public static class AdminOtProcedureMessagesEndpoints
         }
 
         var isSuperAdmin = user.IsInRole(AdminAuthorization.SuperAdminRole);
-        Guid? otTenantId = Guid.TryParse(user.FindFirstValue("tenant_id"), out var parsedTenantId)
-            ? parsedTenantId
-            : null;
+        Guid? otTenantId = RequestTenantResolver.ResolveTenantIdOrNull(user);
         Guid? scopedOfficeId = null;
 
         if (!isSuperAdmin && !otTenantId.HasValue)

@@ -33,6 +33,10 @@ public static partial class OtPermissionMap
         ["GET /api/v1/admin/ot/client-procedures/{id}"] = Tramites,
         // Épica #14781: PDF del tracking del trámite. Lee lo mismo que el detalle, así que exige el mismo slug.
         ["GET /api/v1/admin/ot/client-procedures/{id}/tracking/pdf"] = Tramites,
+        // Épica #14775: muro de mensajes del trámite. Vive en el detalle, así que exige el mismo slug.
+        ["GET /api/v1/admin/ot/client-procedures/{id}/messages"] = Tramites,
+        ["POST /api/v1/admin/ot/client-procedures/{id}/messages"] = Tramites,
+        ["PATCH /api/v1/admin/ot/client-procedures/{id}/messages/{messageId}"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/approve"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/reject"] = Tramites,
         ["POST /api/v1/admin/ot/client-procedures/{id}/revocation-requests/approve"] = Tramites,
