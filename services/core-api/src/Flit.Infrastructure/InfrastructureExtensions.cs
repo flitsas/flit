@@ -468,6 +468,8 @@ public static class InfrastructureExtensions
         services.AddFlitDataProtection<FlitDbContext>();
         services.AddSingleton<IWebhookSecretProtector, DataProtectionWebhookSecretProtector>();
         services.AddSingleton<IConsolidadoLoteCipher, ConsolidadoLoteCipher>(); // Épica #13216 — HU13372
+        services.AddSingleton<Flit.Tramites.Application.UseCases.ProcedureInstances.IVisorDocumentoTicketProtector,
+            Flit.Infrastructure.Security.DataProtectionVisorDocumentoTicketProtector>(); // Bug #14912
         // Bitácora ÚNICA del ciclo de identidad (envío/webhook/descifrado/errores). Escribe en su propio
         // scope, así queda registrada aunque el webhook termine en 500/401.
         services.AddScoped<IIdentityValidationAuditLog, IdentityValidationAuditLog>();

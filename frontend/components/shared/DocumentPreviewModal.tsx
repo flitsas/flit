@@ -12,7 +12,6 @@ import { Icono } from "@flit/ui/Icono";
 import { Modal } from "@/components/atom/Modal";
 import {
   openLoadingDocumentTab,
-  openNamedPdfInWindow,
   openObjectUrlInWindow,
 } from "@/lib/documents/open-document-tab";
 
@@ -45,11 +44,12 @@ export interface DocumentPreviewModalProps {
    */
   descargaEnAviso?: boolean;
   /**
-   * Bug #14912 — nombre real del archivo (`{tipo}_{radicado}_{placa}.pdf`). Si viene y es un PDF, la
-   * pestaña nueva lo muestra como título y ofrece «Descargar» con ese nombre (el visor del navegador lo
-   * guardaría con un GUID). Omitido = comportamiento previo.
+   * Bug #14912 — URL propia de vida corta que el core-api entrega para el consolidado/maestro en PDF
+   * (`visorUrl` de preview-url): responde el PDF inline con su nombre real, así que el «Descargar» del
+   * visor del navegador lo guarda bien. Si viene, la pestaña nueva navega directo a ella (sin bajar el
+   * blob) y quien llama debe pasar la misma URL en `url` para el modo modal. Omitido = blob de siempre.
    */
-  nombreArchivo?: string | null;
+  visorUrl?: string | null;
 }
 
 function isPreviewable(mime: string | null): boolean {
@@ -143,15 +143,15 @@ export function DocumentPreviewModal(props: DocumentPreviewModalProps) {
     let cancelado = false;
     void (async () => {
       try {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(String(res.status));
-        const blob = await res.blob();
-        if (cancelado) return;
-        const tipado = new Blob([blob], { type: mimetype ?? blob.type });
-        const nombre = props.nombreArchivo?.trim();
-        if (nombre && tipado.type === "application/pdf") {
-          void openNamedPdfInWindow(tipado, nombre, win);
+        if (props.visorUrl) {
+          // Bug #14912 — el API sirve el PDF con su nombre: la pestaña va directo, sin bajar el blob.
+          openObjectUrlInWindow(props.visorUrl, win);
         } else {
+          const res = await fetch(url);
+          if (!res.ok) throw new Error(String(res.status));
+          const blob = await res.blob();
+          if (cancelado) return;
+          const tipado = new Blob([blob], { type: mimetype ?? blob.type });
           const copia = URL.createObjectURL(tipado);
           openObjectUrlInWindow(copia, win);
           window.setTimeout(() => URL.revokeObjectURL(copia), VIDA_COPIA_PESTANA_MS);

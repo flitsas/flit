@@ -1,5 +1,6 @@
 'use client';
 
+import { resolverVisorUrl } from '@/lib/documents/visor-url';
 import { useCallback, useEffect, useState } from 'react';
 import { Icono } from "@flit/ui/Icono";
 import { Modal } from '@/components/atom/Modal';
@@ -93,6 +94,8 @@ export function useAttachmentPreview(
   const respaldoPlaca = options.nombreRespaldo?.placa ?? null;
   const [doc, setDoc] = useState<PreviewTarget | null>(null);
   const [url, setUrl] = useState<string | null>(null);
+  /** Bug #14912 — URL propia del API para el PDF del consolidado (preview-url `visorUrl`). */
+  const [visorUrl, setVisorUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /**
@@ -111,8 +114,9 @@ export function useAttachmentPreview(
 
   /** Libera el objectURL anterior: son blobs en memoria del navegador. */
   const revoke = useCallback(() => {
+    setVisorUrl(null);
     setUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
+      if (prev?.startsWith('blob:')) URL.revokeObjectURL(prev);
       return null;
     });
   }, []);
@@ -160,6 +164,13 @@ export function useAttachmentPreview(
         const nombreServidor = res.filename;
         if (nombreServidor && esTipoConsolidado(attachment.tipo)) {
           setDoc((prev) => (prev && prev.id === attachment.id ? { ...prev, filename: nombreServidor } : prev));
+        }
+        const visorResuelta = resolverVisorUrl(res.visorUrl);
+        if (visorResuelta) {
+          // El API entrega el PDF con su nombre: el visor abre esa URL directo, sin bajar el blob.
+          setVisorUrl(visorResuelta);
+          setUrl(visorResuelta);
+          return;
         }
         // El file-manager sirve el objeto como binary/octet-stream y SIN Content-Disposition, así que
         // un <iframe> apuntando a la URL prefirmada dispara la descarga en vez de mostrar el PDF. Se
@@ -334,6 +345,7 @@ export function useAttachmentPreview(
   return {
     doc,
     url,
+    visorUrl,
     loading,
     error,
     open,
@@ -415,7 +427,7 @@ export function AttachmentPreview({
       // cierra, y la descarga del aviso necesita su id y su nombre del servidor.
       onDownload={preview.doc?.id ? downloadDe(preview) : undefined}
       descargaEnAviso={esTipoConsolidado(preview.doc?.tipo)}
-      nombreArchivo={esTipoConsolidado(preview.doc?.tipo) ? preview.doc?.filename : null}
+      visorUrl={preview.visorUrl}
       notice={
         preview.definitivo || preview.fallo ? (
           <div className="space-y-2">
