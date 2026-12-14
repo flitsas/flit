@@ -29,8 +29,20 @@ public sealed class EmailThemeCatalogCoverageTests
     public static IEnumerable<object[]> AllTemplateIds() =>
         NotificationTemplateCatalog.All.Select(d => new object[] { d.Id });
 
+    /// <summary>
+    /// Plantillas institucionales: salen como plataforma a destinatarios internos (OT y Super Admin), no a
+    /// clientes de una compañía, así que nunca reciben el tema de marca blanca en producción.
+    /// </summary>
+    private static readonly HashSet<string> InstitucionalesSinMarca =
+    [
+        Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailComposer.TemplateId, // Épica #14775 (HU 2.2)
+    ];
+
+    public static IEnumerable<object[]> BrandableTemplateIds() =>
+        NotificationTemplateCatalog.All.Where(d => !InstitucionalesSinMarca.Contains(d.Id)).Select(d => new object[] { d.Id });
+
     [Theory]
-    [MemberData(nameof(AllTemplateIds))]
+    [MemberData(nameof(BrandableTemplateIds))]
     public void AC8_TodaPlantillaDelCatalogo_ConTemaBrand_ContieneNombrePlataformaLogoAbsolutoYColorPrimario(string templateId)
     {
         var (_, html) = NotificationSampleRenderer.Render(

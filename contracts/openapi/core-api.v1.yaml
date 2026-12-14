@@ -17736,7 +17736,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
         "403": { description: No es el autor original (`no_es_autor_del_mensaje`). }
         "404": { description: Trámite o mensaje no encontrado. }
-        "422": { description: Texto vacío, sin cambios o excede el límite de caracteres. }
+        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres." }
 
   /api/v1/superadmin/tramites/instances/{id}/messages:
     parameters:
@@ -17806,7 +17806,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
         "403": { description: Requiere rol SuperAdmin y ser autor original del mensaje. }
         "404": { description: Trámite o mensaje no encontrado. }
-        "422": { description: Texto vacío, sin cambios o excede el límite de caracteres. }
+        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres." }
 
 components:
   securitySchemes:

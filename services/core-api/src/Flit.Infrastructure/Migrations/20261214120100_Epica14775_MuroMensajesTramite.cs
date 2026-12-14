@@ -11,7 +11,7 @@ namespace Flit.Infrastructure.Migrations;
 /// Épica #14775 (ADR-0091) — tablas del muro de mensajes por trámite:
 /// <c>tramites.procedure_instance_messages</c>, <c>tramites.procedure_instance_message_revisions</c>
 /// y <c>tramites.procedure_message_email_dispatches</c>.
-/// DDL: <c>218-Epica14775-muro-mensajes-tramite.sql</c>.
+/// DDL: <c>219-Epica14775-muro-mensajes-tramite.sql</c>.
 /// </summary>
 [DbContext(typeof(FlitDbContext))]
 [Migration("20261214120100_Epica14775_MuroMensajesTramite")]
@@ -19,7 +19,7 @@ public partial class Epica14775_MuroMensajesTramite : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder) =>
-        migrationBuilder.Sql(EmbeddedDdl.LoadUp("218-Epica14775-muro-mensajes-tramite.sql"));
+        migrationBuilder.Sql(EmbeddedDdl.LoadUp("219-Epica14775-muro-mensajes-tramite.sql"));
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder) =>
