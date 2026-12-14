@@ -82,6 +82,7 @@ public static class InfrastructureExtensions
             NpgsqlConventions.Apply(opts, connectionString));
         // Epic #13217 (HU #13231): los repositorios de identidad dependen de IIdentityDb; en core-api es el mismo contexto.
         services.AddScoped<IIdentityDb>(sp => sp.GetRequiredService<FlitDbContext>());
+        services.AddScoped<IOtClientScopeDb>(sp => sp.GetRequiredService<FlitDbContext>());
 
         // ── Runtime de trámites (rework #10128) ──────────────────────────────
         services.AddScoped<IProcedureTypeRepository, ProcedureTypeRepository>();

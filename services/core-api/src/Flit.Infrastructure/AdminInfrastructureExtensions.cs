@@ -394,7 +394,8 @@ public static class AdminInfrastructureExtensions
         services.AddHttpContextAccessor();
         services.AddScoped<IOtUserClientScopeResolver, HttpOtUserClientScopeResolver>();
         services.AddScoped<IOtUserClientScopeRepository, OtUserClientScopeRepository>();
-        services.AddScoped<Flit.Modules.Security.Domain.Auth.IUserActivationHook, OtInvitationClientScopeActivationHook>();
+        // El hook de activación (OtInvitationClientScopeActivationHook) se registra en AddIdentityInfrastructure: lo ejecuta
+        // UserActivationRepository en core-api y en core-identity (Bug #15054).
 
         // HU #10217 — trámites de clientes OT (cross-tenant vía grants).
         services.AddScoped<IOtClientProcedureRepository, OtClientProcedureRepository>();

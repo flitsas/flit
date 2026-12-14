@@ -17,7 +17,7 @@ internal static class OtClientReservations
 {
     /// <summary>Compañías reservadas por OTROS usuarios (excluye al <paramref name="excludeUserId"/>).</summary>
     public static async Task<IReadOnlyList<Guid>> ListReservedAsync(
-        FlitDbContext db, Guid transitOfficeId, Guid? excludeUserId, CancellationToken cancellationToken)
+        IOtClientScopeDb db, Guid transitOfficeId, Guid? excludeUserId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
 
@@ -30,7 +30,7 @@ internal static class OtClientReservations
     /// <c>Name</c> es solo el nombre visible del usuario.
     /// </summary>
     public static async Task<IReadOnlyList<(Guid UserId, string Name, Guid ClientTenantId)>> ListReservationPairsAsync(
-        FlitDbContext db, Guid transitOfficeId, Guid? excludeUserId, CancellationToken cancellationToken)
+        IOtClientScopeDb db, Guid transitOfficeId, Guid? excludeUserId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
 
@@ -41,7 +41,7 @@ internal static class OtClientReservations
         return [.. rows.Select(r => (r.UserId, r.DisplayName ?? string.Empty, r.ClientTenantId))];
     }
 
-    private static IQueryable<ReservationRow> Query(FlitDbContext db, Guid transitOfficeId, Guid? excludeUserId)
+    private static IQueryable<ReservationRow> Query(IOtClientScopeDb db, Guid transitOfficeId, Guid? excludeUserId)
     {
         // La exclusión va ANTES de la proyección: filtrar sobre un tipo construido en la proyección no se traduce a SQL.
         var self = excludeUserId ?? Guid.Empty;
