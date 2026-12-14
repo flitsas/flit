@@ -63,6 +63,7 @@ public sealed record ReporteEnsayo(
     bool BaseEnSoloLectura,
     int Leidos,
     bool Truncado,
+    int OmitidosPorRestriccion,
     IReadOnlyDictionary<string, int> PorDecision,
     IReadOnlyList<CorreoEnsayo> Correos);
 
@@ -79,7 +80,8 @@ public sealed partial class EnsayoBuzon(
     IClasificadorCorreo clasificador,
     AsociadorRespuesta asociador,
     ILectorRespuestaDp lector,
-    Reloj reloj)
+    Reloj reloj,
+    OpcionesBuzon? opcionesBuzon = null)
 {
     public const int MaxExtracto = 240;
 
@@ -110,6 +112,14 @@ public sealed partial class EnsayoBuzon(
     {
         var lectura = await buzon.LeerNuevosAsync(null, ct).ConfigureAwait(false);
         var mensajes = lectura.MensajesUnicos();
+        // JULES: en modo restringido (QA/DEV) lo que no es de un probador ni aparece en el reporte: solo se cuenta.
+        var omitidos = 0;
+        if (opcionesBuzon is { Restringido: true } restringido)
+        {
+            omitidos = mensajes.Count(m => !restringido.EsRemitentePermitido(m.Remitente));
+            mensajes = mensajes.Where(m => restringido.EsRemitentePermitido(m.Remitente)).ToList();
+        }
+
         var truncado = mensajes.Count > opciones.MaxCorreos;
         mensajes = mensajes.OrderByDescending(m => m.RecibidoEn).Take(Math.Max(1, opciones.MaxCorreos)).ToList();
         var ids = mensajes.Select(m => Recortar(m.MessageId.Trim(), 998)).ToList();
@@ -124,7 +134,7 @@ public sealed partial class EnsayoBuzon(
         }
 
         var porDecision = correos.GroupBy(c => c.Decision).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        return new ReporteEnsayo(reloj.Ahora, origen, direccionBuzon, opciones.Dias, lector.Disponible, soloLectura, correos.Count, truncado, porDecision, correos);
+        return new ReporteEnsayo(reloj.Ahora, origen, direccionBuzon, opciones.Dias, lector.Disponible, soloLectura, correos.Count, truncado, omitidos, porDecision, correos);
     }
 
     private async Task<CorreoEnsayo> EvaluarMensajeAsync(MensajeBuzon m, string? yaGuardado, OpcionesEnsayo opciones, CancellationToken ct)
@@ -316,6 +326,8 @@ public sealed partial class EnsayoBuzon(
         sb.AppendLine(c, $"- Correos evaluados: **{r.Leidos}**{(r.Truncado ? " (hay más: subir `--max`)" : string.Empty)}");
         sb.AppendLine(c, $"- Lectura de PDF: {(r.LectorDisponible ? "sí" : "no (sin llave: solo asunto y cuerpo)")} · base en solo lectura: {(r.BaseEnSoloLectura ? "sí" : "no")}");
         sb.AppendLine("- Nada se guardó: ni correos, ni archivos, ni el punto de lectura del buzón.");
+        if (r.OmitidosPorRestriccion > 0)
+            sb.AppendLine(c, $"- Modo restringido: {r.OmitidosPorRestriccion} correos de otros remitentes se ignoraron y no se listan.");
         sb.AppendLine();
         sb.AppendLine("| Decisión | Correos |");
         sb.AppendLine("|---|---|");

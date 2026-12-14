@@ -58,7 +58,7 @@ public static class ComandoEnsayoBuzon
         if (buzonOpciones.TieneCredenciales && buzonOpciones.EsBuzonProduccionSinPermiso && !produccion)
         {
             // JULES: el buzón de PDN solo se lee si quien lanza el ensayo lo pide a propósito.
-            await salida.WriteLineAsync($"La dirección configurada es el buzón de producción ({OpcionesBuzon.BuzonProduccion}). Para ensayar contra él agregue --produccion.").ConfigureAwait(false);
+            await salida.WriteLineAsync($"La dirección configurada es el buzón de producción ({OpcionesBuzon.BuzonProduccion}). Para ensayar contra él agregue --produccion (todo) o configure Comparendos__Buzon__SoloRemitentes__0 (solo esos remitentes).").ConfigureAwait(false);
             return 2;
         }
 
@@ -86,8 +86,10 @@ public static class ComandoEnsayoBuzon
         await using var scope = app.Services.CreateAsyncScope();
         var sp = scope.ServiceProvider;
         var ensayo = new EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon, sp.GetRequiredService<IClasificadorCorreo>(),
-            sp.GetRequiredService<AsociadorRespuesta>(), sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>());
+            sp.GetRequiredService<AsociadorRespuesta>(), sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>(), buzonOpciones);
         await salida.WriteLineAsync($"Ensayo del buzón ({origen}), últimos {opciones.Dias} días. No se guarda nada.").ConfigureAwait(false);
+        if (buzonOpciones.Restringido)
+            await salida.WriteLineAsync($"Modo restringido: solo se procesan {buzonOpciones.SoloRemitentes.Count(r => !string.IsNullOrWhiteSpace(r))} remitente(s) de la lista; el resto sale como ruido.").ConfigureAwait(false);
         await salida.WriteLineAsync(opciones.SinEnlaces
             ? "Sin enlaces: no se piden los enlaces de descarga del cuerpo."
             : "Ojo: se piden los enlaces de descarga del cuerpo (un rastreador lo cuenta como clic); use --sin-enlaces para evitarlo.").ConfigureAwait(false);

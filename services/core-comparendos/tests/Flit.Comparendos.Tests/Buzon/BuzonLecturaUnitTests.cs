@@ -133,6 +133,30 @@ public sealed class BuzonLecturaUnitTests
     }
 
     [Fact]
+    public void QA_y_DEV_leen_el_buzon_real_solo_con_SoloRemitentes()
+    {
+        var conLista = Credenciales("tramitesvehiculos@flitsas.com");
+        conLista["Comparendos:Buzon:SoloRemitentes:0"] = "samuel.cardenas@flitsas.com";
+        BuzonRegistrado(conLista).Should().BeOfType<BuzonGraph>();
+        var listaVacia = Credenciales("tramitesvehiculos@flitsas.com");
+        listaVacia["Comparendos:Buzon:SoloRemitentes:0"] = " ";
+        BuzonRegistrado(listaVacia).Should().BeOfType<BuzonNoConectado>("una lista en blanco no cuenta");
+    }
+
+    [Fact]
+    public void Con_SoloRemitentes_solo_el_probador_no_es_ruido_y_sin_lista_flitsas_sigue_siendo_ruido()
+    {
+        var qa = new ClasificadorReglas(new OpcionesBuzon { SoloRemitentes = ["samuel.cardenas@flitsas.com"] });
+        MensajeBuzon M(string de, string asunto, string cuerpo) => new($"<{Guid.NewGuid():N}@x>", de, asunto, DateTimeOffset.UtcNow, cuerpo, []);
+        qa.Clasificar(M("pqrs@medellin.gov.co", "Respuesta a su derecho de petición", "Se da respuesta de fondo")).Should().Be(ClasificacionCorreo.Ruido);
+        qa.Clasificar(M("Samuel.Cardenas@flitsas.com", "RE: DP", "Se da respuesta de fondo")).Should().Be(ClasificacionCorreo.RespuestaFondo);
+        qa.Clasificar(M("samuel.cardenas@flitsas.com", "Trámite FT1-0000123", "hola")).Should().Be(ClasificacionCorreo.Otro, "el probador no pasa por los filtros de ruido");
+        qa.Clasificar(M("otro@flitsas.com", "RE: DP", "Se da respuesta de fondo")).Should().Be(ClasificacionCorreo.Ruido);
+        var pdn = new ClasificadorReglas(new OpcionesBuzon());
+        pdn.Clasificar(M("samuel.cardenas@flitsas.com", "RE: DP", "Se da respuesta de fondo")).Should().Be(ClasificacionCorreo.Ruido, "en PDN una respuesta de prueba nunca entra");
+    }
+
+    [Fact]
     public void Sin_configuracion_queda_no_conectado_o_simulado_en_local()
     {
         BuzonRegistrado(new()).Should().BeOfType<BuzonNoConectado>();

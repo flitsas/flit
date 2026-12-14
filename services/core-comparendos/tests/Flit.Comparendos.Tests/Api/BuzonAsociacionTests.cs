@@ -888,6 +888,63 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
             (opciones.Dias, opciones.MaxCorreos, opciones.SinEnlaces, produccion).Should().Be((dias, max, args.Contains("--sin-enlaces"), args.Contains("--produccion")));
     }
 
+    // ---------------- QA/DEV: buzón real con SoloRemitentes (decisión 2026-12-14) ----------------
+
+    [Fact]
+    public async Task SoloRemitentes_SoloEntraElProbador_NoSeGuardaLoReal_YSeAsociaASuDp()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"real{Aleatorio(6)}.gov.co";
+        var probador = $"probador{Aleatorio(5)}@flitsas.com";
+        var e = await EmpresaAsync();
+        var a = await DpAsync(e, destino: probador);
+        var b = await DpAsync(e, destino: $"pqrs@{dom}");
+        await ReafirmarAsync(a, b);
+        var marcadorReal = $"real{Guid.NewGuid():N}";
+        api.Lectura.PorMarcador[marcadorReal] = Lectura(radDp: b.Radicado, tipo: "fondo", sentido: "favorable");
+        var opciones = new OpcionesBuzon { Buzon = OpcionesBuzon.BuzonProduccion, SoloRemitentes = [probador.ToUpperInvariant()] };
+        var real = new MensajeBuzon($"<{Guid.NewGuid():N}@real>", $"pqrs@{dom}", $"Respuesta a su petición {b.Radicado}", Recibido,
+            "Respuesta de fondo a su derecho de petición.", [new AdjuntoBuzon("adj-real", "respuesta.pdf", "application/pdf", 40)]);
+        var delProbador = new MensajeBuzon($"<{Guid.NewGuid():N}@flit>", probador, $"RE: {a.Radicado}", Recibido, "Respuesta de prueba: se resuelve de fondo.", []);
+        var citaOtro = new MensajeBuzon($"<{Guid.NewGuid():N}@flit>", probador, $"RE: {b.Radicado}", Recibido, "Prueba con el DP de otro organismo.", []);
+        var buzon = new BuzonDePrueba([real, delProbador, citaOtro], new() { ["adj-real"] = Pdf(marcadorReal) });
+        var lecturasAntes = api.Lectura.Prompts.Count;
+
+        await using (var scope = api.App.Services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            var asociador = new Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta(sp.GetRequiredService<ComparendosDb>(), sp.GetRequiredService<ILectorRespuestaDp>(),
+                sp.GetRequiredService<RegistroArchivos>(), sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Comparendos.Timeline>(), sp.GetRequiredService<Reloj>(),
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.OpcionesAsociacion>>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>>(), null, opciones);
+
+            // El ensayo respeta la misma lista: lo real sale como ruido y no se lee.
+            var reporte = await new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon,
+                new Flit.Comparendos.Api.Modulos.Buzon.Lectura.ClasificadorReglas(opciones), asociador, sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>(), opciones)
+                .EjecutarAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(), "prueba", OpcionesBuzon.BuzonProduccion, Ct);
+            reporte.Correos.Should().NotContain(c => c.Remitente == $"pqrs@{dom}", "JULES: lo real ni se lista en el reporte de QA");
+            reporte.OmitidosPorRestriccion.Should().Be(1);
+            reporte.Correos.Single(c => c.Asunto.Contains(a.Radicado[^4..], StringComparison.Ordinal) && !c.Ruido).Decision.Should().StartWith($"Asociaría al DP {a.Radicado}");
+
+            // La lectura real: solo se guarda lo del probador.
+            var lectura = new Flit.Comparendos.Api.Modulos.Buzon.Lectura.LecturaBuzonDp(sp.GetRequiredService<ComparendosDb>(), buzon,
+                new Flit.Comparendos.Api.Modulos.Buzon.Lectura.ClasificadorReglas(opciones), asociador, sp.GetRequiredService<RegistroArchivos>(), sp.GetRequiredService<Reloj>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Flit.Comparendos.Api.Modulos.Buzon.Lectura.LecturaBuzonDp>>());
+            (await lectura.LeerAsync(Ct))!.Value.Ruido.Should().Be(1);
+            (await api.EnDbAsync(db => db.CorreosEntrantes.AnyAsync(c => c.MessageId == real.MessageId, Ct))).Should().BeFalse("la respuesta real del organismo no se guarda en QA");
+            api.Lectura.Prompts.Count.Should().Be(lecturasAntes, "ni va a la lectura");
+
+            var idProbador = await api.EnDbAsync(db => db.CorreosEntrantes.Where(c => c.MessageId == delProbador.MessageId).Select(c => c.Id).SingleAsync(Ct));
+            var r = await asociador.AsociarAsync(idProbador, Ct);
+            r.Estado.Should().Be(EstadoCorreoEntrante.Asociado, r.Motivo);
+            r.DerechoPeticionId.Should().Be(a.DpId);
+
+            // El probador solo vale para los DP enviados EXACTAMENTE a su dirección.
+            var idOtro = await api.EnDbAsync(db => db.CorreosEntrantes.Where(c => c.MessageId == citaOtro.MessageId).Select(c => c.Id).SingleAsync(Ct));
+            (await asociador.AsociarAsync(idOtro, Ct)).Motivo.Should().Contain("remitente no es un buzón del organismo");
+        }
+    }
+
     // ---------------- muestras reales anonimizadas ----------------
 
     /// <summary>

@@ -9,8 +9,9 @@ namespace Flit.Comparendos.Api.Modulos.Buzon;
 /// se lee el buzón real; sin ellas, en simulación se leen las muestras anonimizadas y fuera de simulación el buzón queda
 /// «no conectado».
 /// HU #15050: el buzón de producción (<see cref="OpcionesBuzon.BuzonProduccion"/>) solo se lee con
-/// <c>Comparendos:Buzon:Produccion=true</c> (solo PDN). En DEV/QA se configura un buzón de pruebas; si alguien pone ahí el de
-/// producción sin la marca, el buzón queda «no conectado» con un aviso en el log. Ver README del servicio.
+/// <c>Comparendos:Buzon:Produccion=true</c> (PDN, sin restricción) o con <c>Comparendos:Buzon:SoloRemitentes</c> no vacía
+/// (QA/DEV: solo los correos de esas direcciones; el resto es ruido). Sin ninguna de las dos queda «no conectado» con un
+/// aviso en el log. Ver README del servicio.
 /// </summary>
 public static class RegistroBuzon
 {
@@ -35,9 +36,13 @@ public static class RegistroBuzon
         }
         else if (opciones.TieneCredenciales)
         {
-            services.AddScoped<IBuzonCorreo>(sp => new BuzonGraph(
-                sp.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
-                sp.GetRequiredService<TokenGraph>(), opciones, sp.GetRequiredService<TimeProvider>()));
+            services.AddScoped<IBuzonCorreo>(sp =>
+            {
+                if (opciones.Produccion && opciones.Restringido)
+                    RegistroBuzonLog.ProduccionRestringidaUnaVez(sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(RegistroBuzon)));
+                return new BuzonGraph(sp.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
+                    sp.GetRequiredService<TokenGraph>(), opciones, sp.GetRequiredService<TimeProvider>());
+            });
         }
         else if (simulacion)
         {
@@ -78,8 +83,25 @@ public sealed class OpcionesBuzon
     /// <summary>El buzón real de respuestas de los organismos (PDN). Nunca se lee desde DEV/QA.</summary>
     public const string BuzonProduccion = "tramitesvehiculos@flitsas.com";
 
-    /// <summary>Marca explícita de producción: solo con ella se puede leer <see cref="BuzonProduccion"/>. Solo en PDN.</summary>
+    /// <summary>Marca explícita de producción: lee <see cref="BuzonProduccion"/> sin restricción. Solo en PDN.</summary>
     public bool Produccion { get; set; }
+
+    /// <summary>
+    /// QA/DEV (decisión 2026-12-14): direcciones EXACTAS de los probadores. Si trae alguna, solo se procesan los correos de
+    /// esas direcciones y todo lo demás es ruido (no se guarda, no se baja, no va a la lectura ni enseña nada); esos remitentes
+    /// no caen en el filtro de <see cref="RemitentesRuido"/>. Vacía (PDN): sin restricción.
+    /// </summary>
+    public List<string> SoloRemitentes { get; set; } = [];
+
+    /// <summary>Hay lista de probadores (modo restringido).</summary>
+    public bool Restringido => SoloRemitentes.Any(r => !string.IsNullOrWhiteSpace(r));
+
+    /// <summary>La dirección es una de <see cref="SoloRemitentes"/> (exacta, sin importar mayúsculas).</summary>
+    public bool EsRemitentePermitido(string? remitente)
+    {
+        var r = (remitente ?? string.Empty).Trim().Trim('<', '>');
+        return SoloRemitentes.Any(p => !string.IsNullOrWhiteSpace(p) && string.Equals(p.Trim(), r, StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>En la primera lectura (sin cursor) solo se traen los correos de estos últimos días.</summary>
     public int DiasIniciales { get; set; } = 7;
@@ -97,7 +119,7 @@ public sealed class OpcionesBuzon
     public List<string> AsuntosRuido { get; set; } = [@"\bFT\d-\d{5,}\b"];
 
     public bool EsBuzonProduccionSinPermiso =>
-        !Produccion && string.Equals(Buzon.Trim(), BuzonProduccion, StringComparison.OrdinalIgnoreCase);
+        !Produccion && !Restringido && string.Equals(Buzon.Trim(), BuzonProduccion, StringComparison.OrdinalIgnoreCase);
 
     public bool TieneCredenciales =>
         !string.IsNullOrWhiteSpace(Buzon) && !string.IsNullOrWhiteSpace(TenantId) && !string.IsNullOrWhiteSpace(ClientId) &&
@@ -108,13 +130,25 @@ internal static partial class RegistroBuzonLog
 {
     private static int _avisado;
 
+    private static int _avisadoRestringida;
+
+    /// <summary>JULES: Produccion=true con SoloRemitentes pierde las respuestas reales sin decir nada.</summary>
+    public static void ProduccionRestringidaUnaVez(ILogger logger)
+    {
+        if (Interlocked.Exchange(ref _avisadoRestringida, 1) == 0)
+            ProduccionRestringida(logger);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: Comparendos:Buzon:Produccion=true y Comparendos:Buzon:SoloRemitentes están puestos a la vez; solo se procesan los remitentes de la lista y las respuestas reales de los organismos se ignoran. En PDN la lista debe ir vacía.")]
+    public static partial void ProduccionRestringida(ILogger logger);
+
     public static void ProduccionBloqueadoUnaVez(ILogger logger)
     {
         if (Interlocked.Exchange(ref _avisado, 1) == 0)
             ProduccionBloqueado(logger);
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: la dirección configurada es la de producción y este ambiente no tiene Comparendos:Buzon:Produccion=true; no se lee. En DEV/QA use un buzón de pruebas.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: la dirección configurada es la de producción y este ambiente no tiene Comparendos:Buzon:Produccion=true ni Comparendos:Buzon:SoloRemitentes; no se lee. En DEV/QA configure SoloRemitentes con los probadores.")]
     public static partial void ProduccionBloqueado(ILogger logger);
 }
 

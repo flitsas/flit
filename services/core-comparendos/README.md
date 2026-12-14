@@ -59,8 +59,9 @@ variables de entorno; **en el repositorio quedan vacías** y nadie las copia en 
 
 | Variable | Valor | Notas |
 |---|---|---|
-| `Comparendos__Buzon__Buzon` | dirección del buzón | Vacío = no se conecta. PDN: `tramitesvehiculos@flitsas.com`. **DEV/QA: un buzón de pruebas, nunca el de PDN.** |
-| `Comparendos__Buzon__Produccion` | `true` solo en PDN | Sin esta marca, el buzón de PDN queda «no conectado» aunque haya credenciales (aviso en el log). |
+| `Comparendos__Buzon__Buzon` | dirección del buzón | Vacío = no se conecta. En todos los ambientes: `tramitesvehiculos@flitsas.com`. |
+| `Comparendos__Buzon__Produccion` | `true` solo en PDN | Lee el buzón sin restricción. |
+| `Comparendos__Buzon__SoloRemitentes__0..n` | direcciones exactas de los probadores | **QA/DEV:** `samuel.cardenas@flitsas.com`. Solo se procesan sus correos; lo demás es ruido (no se guarda, no se baja, no se lee ni enseña nada). Valen como del organismo solo si son exactamente un buzón de destino del DP (en QA, el correo de radicación del organismo de prueba). PDN: vacío. |
 | `Comparendos__Buzon__TenantId` | id del directorio | |
 | `Comparendos__Buzon__ClientId` | id de la aplicación | La misma app que ya usa monitoringhub, o una propia. |
 | `Comparendos__Buzon__ClientSecret` | secreto de la app | **O** certificado: |
@@ -68,6 +69,9 @@ variables de entorno; **en el repositorio quedan vacías** y nadie las copia en 
 | `Comparendos__Buzon__DiasIniciales` | `7` | Ventana de la primera lectura (sin cursor). |
 | `Comparendos__Buzon__Asociacion__Rastreadores__0` | (opcional) | Rastreadores de clics extra, aceptados solo como salto intermedio de un enlace de PDF. Se suman a `awstrack.me`, que va por defecto. |
 | `Comparendos__Ocr__ApiKey` | llave del lector | Sin llave: se asocia solo con asunto y cuerpo (en local, lectura simulada). |
+
+Con `tramitesvehiculos@` y **ni** `Produccion=true` **ni** `SoloRemitentes`, el buzón queda «no conectado» con un aviso en el
+log. En PDN `flitsas.com` sigue siendo ruido: una respuesta de prueba nunca entra.
 
 Sin credenciales o sin dirección: en local (simulación) se leen las muestras anonimizadas de `Modulos/Buzon/Muestras`; en
 DEV/QA/PDN el buzón queda «no conectado» y la pantalla lo dice.
@@ -94,7 +98,8 @@ El reporte sigue siendo información de organismos y ciudadanos: no se sube a ti
 
 Efectos hacia afuera (los únicos): las lecturas GET al buzón, los GET a los enlaces de descarga del cuerpo (un rastreador
 lo cuenta como clic; `--sin-enlaces` los evita) y la lectura de los PDF con la llave configurada. Contra el buzón de
-producción (`tramitesvehiculos@flitsas.com`) el comando se niega salvo que se agregue `--produccion`.
+producción (`tramitesvehiculos@flitsas.com`) el comando se niega salvo que se agregue `--produccion` (todo el buzón) o
+haya `Comparendos__Buzon__SoloRemitentes__0` (solo esos remitentes, el mismo filtro de QA/DEV).
 
 ### PDF por enlace y servidor de descarga aprendido
 
