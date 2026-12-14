@@ -5,6 +5,7 @@ using System.Text.Json;
 using Flit.Infrastructure.Notifications.Renting;
 using Flit.Modules.Security.Domain.Auth;
 using Flit.Notificaciones.Api;
+using Flit.Notificaciones.Api.Envio;
 using Flit.Notificaciones.Api.Persistence;
 using Flit.Notificaciones.Grpc.V1;
 using Flit.Platform.Sdk.Authentication;
@@ -38,6 +39,7 @@ public sealed class EnvioDeCorreoTests : IAsyncLifetime
     private readonly RsaSecurityKey _key = new(RSA.Create(2048)) { KeyId = "prueba" };
     private readonly Guid _empresa = Guid.NewGuid();
     private readonly RentingFalso _renting = new();
+    private readonly CuentaFalsa _cuenta = new();
     private string _database = string.Empty;
     private string? _skip;
     private WebApplication? _app;
@@ -73,11 +75,17 @@ public sealed class EnvioDeCorreoTests : IAsyncLifetime
                 ["Platform:Auth:Issuers:0"] = Issuer,
                 ["Platform:Messaging:ConnectionString"] = "amqp://flit:x@127.0.0.1:1/",
                 ["Smtp:UseConsoleWhenNoHost"] = "true",
+                // Épica #14915: una cuenta de envío permitida solo a comparendos (credencial de mentira; el transporte es falso).
+                ["Notificaciones:Remitentes:tramitesvehiculos:Email"] = "tramitesvehiculos@prueba.test",
+                ["Notificaciones:Remitentes:tramitesvehiculos:Clave"] = "no-es-una-clave",
+                ["Notificaciones:Remitentes:tramitesvehiculos:Host"] = "smtp.prueba.test",
+                ["Notificaciones:Remitentes:tramitesvehiculos:Origenes:0"] = "comparendos",
                 [ServicioSettings.GrpcPortKey] = GrpcPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
             });
             b.Services.AddHttpClient(PlatformAuthenticationExtensions.JwksHttpClientName).ConfigurePrimaryHttpMessageHandler(() => new Jwks(_key));
             if (conRenting)
                 b.Services.AddSingleton<IRentingEmailApiSender>(_renting);
+            b.Services.AddSingleton<ITransporteDeCuenta>(_cuenta);
         });
         await Program.MigrateAsync(_app);
         await _app.StartAsync();
@@ -221,6 +229,115 @@ public sealed class EnvioDeCorreoTests : IAsyncLifetime
         (await llamada.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.PermissionDenied);
     }
 
+    [Fact]
+    public async Task E14915_SinRemitenteClave_SalePorElCanalComoSiempre_SinReplyTo()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+
+        var r = await Cliente(Token(cliente: "svc-comparendos")).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = Correo(Canal.FlitSmtp) }, Empresa(_empresa), cancellationToken: ct);
+
+        r.Resultado.Should().Be(ResultadoEnvio.Enviado);
+        _cuenta.Pedidos.Should().BeEmpty("sin clave sale por la cuenta del canal (aquí, la consola)");
+    }
+
+    [Fact]
+    public async Task E14915_ConClavePermitida_SalePorEsaCuenta_ConReplyTo()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var correo = Correo(Canal.FlitSmtp);
+        correo.RemitenteClave = "tramitesvehiculos";
+        correo.ResponderA = "respuestas@prueba.test";
+
+        var r = await Cliente(Token(cliente: "svc-comparendos")).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = correo }, Empresa(_empresa), cancellationToken: ct);
+
+        r.Resultado.Should().Be(ResultadoEnvio.Enviado);
+        var (cuenta, mensaje) = _cuenta.Pedidos.Should().ContainSingle().Subject;
+        cuenta.Clave.Should().Be("tramitesvehiculos");
+        cuenta.Smtp.DefaultSenderEmail.Should().Be("tramitesvehiculos@prueba.test");
+        mensaje.ReplyToEmail.Should().Be("respuestas@prueba.test");
+        mensaje.ToEmail.Should().Be("cliente@prueba.test", "el destinatario no cambia");
+        (await Entregas().SingleAsync(e => e.Id == Guid.Parse(r.EntregaId), ct)).Canal.Should().Be("flit_smtp");
+    }
+
+    [Fact]
+    public async Task E14915_SoloReplyTo_SalePorElCanalConLaCabecera()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var correo = Correo(Canal.FlitSmtp);
+        correo.ResponderA = "respuestas@prueba.test";
+
+        var r = await Cliente(Token(cliente: "svc-comparendos")).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = correo }, Empresa(_empresa), cancellationToken: TestContext.Current.CancellationToken);
+
+        r.Resultado.Should().Be(ResultadoEnvio.Enviado);
+        _cuenta.Pedidos.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("svc-comparendos", "no-existe", StatusCode.InvalidArgument)]
+    [InlineData("svc-comparendos", "tramitesvehiculos@flitsas.com", StatusCode.InvalidArgument)]
+    [InlineData("svc-tramites", "tramitesvehiculos", StatusCode.PermissionDenied)]
+    public async Task E14915_ClaveDesconocidaONoPermitida_SeRechazaSinEnviar(string cliente, string clave, StatusCode esperado)
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var correo = Correo(Canal.FlitSmtp);
+        correo.RemitenteClave = clave;
+
+        var llamada = async () => await Cliente(Token(cliente: cliente)).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = correo }, Empresa(_empresa), cancellationToken: ct);
+
+        (await llamada.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(esperado);
+        _cuenta.Pedidos.Should().BeEmpty();
+        (await Entregas().CountAsync(ct)).Should().Be(0, "no se envió con ninguna otra cuenta");
+    }
+
+    [Theory]
+    [InlineData("no es un correo")]
+    [InlineData("a@prueba.test, b@prueba.test")]
+    [InlineData("a@prueba.test\r\nBcc: x@prueba.test")]
+    [InlineData("Nombre <a@prueba.test>")]
+    public async Task E14915_ResponderAInvalido_SeRechazaSinEnviar(string responderA)
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var ct = TestContext.Current.CancellationToken;
+        var correo = Correo(Canal.FlitSmtp);
+        correo.ResponderA = responderA;
+
+        var llamada = async () => await Cliente(Token(cliente: "svc-comparendos")).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = correo }, Empresa(_empresa), cancellationToken: ct);
+
+        (await llamada.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
+        (await Entregas().CountAsync(ct)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task E14915_ConElCanalDeLaEmpresa_LaClaveSeRechaza()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var correo = Correo(Canal.EmpresaApi);
+        correo.RemitenteClave = "tramitesvehiculos";
+
+        var llamada = async () => await Cliente(Token(cliente: "svc-comparendos")).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = correo }, Empresa(_empresa), cancellationToken: TestContext.Current.CancellationToken);
+
+        var error = (await llamada.Should().ThrowAsync<RpcException>()).Which;
+        error.StatusCode.Should().Be(StatusCode.InvalidArgument);
+        error.Trailers.GetValue("x-flit-rechazo").Should().Be("remitente", "comparendos lo distingue de un token sin permiso");
+        _renting.Pedidos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task E14915_ConElCanalDeLaEmpresa_ElResponderASeRechaza()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        var correo = Correo(Canal.EmpresaApi);
+        correo.ResponderA = "respuestas@prueba.test";
+
+        var llamada = async () => await Cliente(Token(cliente: "svc-comparendos")).EnviarCorreoAsync(new EnviarCorreoRequest { Correo = correo }, Empresa(_empresa), cancellationToken: TestContext.Current.CancellationToken);
+
+        (await llamada.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.InvalidArgument);
+        _renting.Pedidos.Should().BeEmpty();
+    }
+
     // ── Apoyo ────────────────────────────────────────────────────────────────────────────────────────────────────
 
     private IQueryable<Api.Persistence.Entrega> Entregas()
@@ -281,6 +398,18 @@ public sealed class EnvioDeCorreoTests : IAsyncLifetime
         {
             Pedidos.Add(request);
             Exentos.Add(true);
+            return Task.FromResult(EmailSendResult.Sent);
+        }
+    }
+
+    /// <summary>Transporte de cuentas de envío falso: guarda con qué cuenta y qué mensaje se pidió y responde enviado.</summary>
+    private sealed class CuentaFalsa : ITransporteDeCuenta
+    {
+        public List<(CuentaDeEnvio Cuenta, EmailMessage Mensaje)> Pedidos { get; } = [];
+
+        public Task<EmailSendResult> SendAsync(CuentaDeEnvio cuenta, EmailMessage message, CancellationToken ct)
+        {
+            Pedidos.Add((cuenta, message));
             return Task.FromResult(EmailSendResult.Sent);
         }
     }

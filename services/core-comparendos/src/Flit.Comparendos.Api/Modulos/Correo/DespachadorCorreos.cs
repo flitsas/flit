@@ -111,7 +111,7 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
 
         var almacen = scope.ServiceProvider.GetRequiredService<IAlmacenArchivos>();
         var envio = scope.ServiceProvider.GetRequiredService<IEnvioCorreo>();
-        var correo = await ArmarAsync(db, almacen, c, ct).ConfigureAwait(false);
+        var correo = await ArmarAsync(db, almacen, scope.ServiceProvider.GetRequiredService<IConfiguration>(), c, ct).ConfigureAwait(false);
         var reloj = Stopwatch.StartNew();
         ResultadoEnvioCorreo r;
         try
@@ -187,7 +187,7 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
         return await EstadoAsync(db, id, ct).ConfigureAwait(false);
     }
 
-    private static async Task<CorreoParaEnviar> ArmarAsync(ComparendosDb db, IAlmacenArchivos almacen, ComunicacionSaliente c, CancellationToken ct)
+    private static async Task<CorreoParaEnviar> ArmarAsync(ComparendosDb db, IAlmacenArchivos almacen, IConfiguration configuration, ComunicacionSaliente c, CancellationToken ct)
     {
         var html = await Leer(db, almacen, c.CuerpoHtmlArchivoId, ct).ConfigureAwait(false);
         var adjuntos = new List<AdjuntoCorreo>();
@@ -201,16 +201,25 @@ public partial class DespachadorCorreos(IServiceScopeFactory scopes, TimeProvide
         using var destinatarios = JsonDocument.Parse(c.Destinatarios);
         var para = destinatarios.RootElement.GetProperty("para")[0];
         var bcc = destinatarios.RootElement.TryGetProperty("bcc", out var b) ? b.EnumerateArray().Select(x => x.GetString()!).ToList() : [];
+        // Épica #14915: el DP sale desde la cuenta de envío de los DP y con «responder a» (se decide al enviar: vale también
+        // para los reintentos y para los DP que ya estaban pendientes, sin guardar nada nuevo).
+        var canal = c.CanalCorreo ?? CanalCorreo.FlitSmtp;
+        var correoRespuesta = c.Tipo == TipoComunicacion.DpOt && c.TenantId is { } tenant
+            ? await db.ConfiguracionesEmpresa.AsNoTracking().Where(e => e.TenantId == tenant).Select(e => e.CorreoRespuesta).FirstOrDefaultAsync(ct).ConfigureAwait(false)
+            : null;
+        var (remitenteClave, responderA) = RemitenteDp.Para(c.Tipo, canal, correoRespuesta, configuration);
         return new CorreoParaEnviar(
             c.PlantillaClave.Length > 0 ? c.PlantillaClave : $"comparendos.{c.Tipo}",
-            c.CanalCorreo ?? CanalCorreo.FlitSmtp,
+            canal,
             para.GetProperty("email").GetString()!,
             para.TryGetProperty("nombre", out var n) ? n.GetString() : null,
             c.Asunto,
             Encoding.UTF8.GetString(html),
             adjuntos,
             bcc,
-            c.RemitenteNombre);
+            c.RemitenteNombre,
+            remitenteClave,
+            responderA);
     }
 
     private static async Task<byte[]> Leer(ComparendosDb db, IAlmacenArchivos almacen, Guid archivoId, CancellationToken ct)
