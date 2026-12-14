@@ -466,6 +466,11 @@ public static class DependencyInjection
         // Épica #13216 — HU13385: cancelación del lote por su dueño (lote_cancelado en la misma transacción).
         services.AddScoped<UseCases.ConsolidadoLotes.CancelarLoteConsolidadosHandler>();
 
+        // Épica #14775 (HU 2.1, ADR-0091) — muro de mensajes por trámite (OT y SuperAdmin).
+        services.AddScoped<UseCases.ProcedureMessages.ListProcedureMessagesHandler>();
+        services.AddScoped<UseCases.ProcedureMessages.PublishProcedureMessageHandler>();
+        services.AddScoped<UseCases.ProcedureMessages.EditProcedureMessageHandler>();
+
         return services;
     }
 }
