@@ -5,8 +5,12 @@ namespace Flit.Comparendos.Api.Modulos.Buzon;
 
 /// <summary>
 /// Épica #14915: servicios del buzón. Dueña: s3-buzon-correo (lector, clasificador, trabajo de lectura).
-/// Con credenciales (Comparendos:Buzon:TenantId/ClientId y ClientSecret o certificado) se lee el buzón real; sin ellas, en
-/// simulación se leen las muestras anonimizadas y fuera de simulación el buzón queda «no conectado».
+/// Con credenciales (Comparendos:Buzon:TenantId/ClientId y ClientSecret o certificado) y la dirección (Comparendos:Buzon:Buzon)
+/// se lee el buzón real; sin ellas, en simulación se leen las muestras anonimizadas y fuera de simulación el buzón queda
+/// «no conectado».
+/// HU #15050: el buzón de producción (<see cref="OpcionesBuzon.BuzonProduccion"/>) solo se lee con
+/// <c>Comparendos:Buzon:Produccion=true</c> (solo PDN). En DEV/QA se configura un buzón de pruebas; si alguien pone ahí el de
+/// producción sin la marca, el buzón queda «no conectado» con un aviso en el log. Ver README del servicio.
 /// </summary>
 public static class RegistroBuzon
 {
@@ -20,7 +24,16 @@ public static class RegistroBuzon
         services.AddSingleton<TokenGraph>();
         services.AddHttpClient(BuzonGraph.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(60));
 
-        if (opciones.TieneCredenciales)
+        if (opciones.TieneCredenciales && opciones.EsBuzonProduccionSinPermiso)
+        {
+            // HU #15050: credenciales válidas, pero el buzón de producción en un ambiente sin la marca: no se lee.
+            services.AddScoped<IBuzonCorreo>(sp =>
+            {
+                RegistroBuzonLog.ProduccionBloqueadoUnaVez(sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(RegistroBuzon)));
+                return new BuzonNoConectado();
+            });
+        }
+        else if (opciones.TieneCredenciales)
         {
             services.AddScoped<IBuzonCorreo>(sp => new BuzonGraph(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
@@ -56,8 +69,17 @@ public sealed class OpcionesBuzon
     public string? CertificadoBase64 { get; set; }
     public string? CertificadoClave { get; set; }
 
-    /// <summary>Buzón compartido con V1: solo se lee.</summary>
-    public string Buzon { get; set; } = "tramitesvehiculos@flitsas.com";
+    /// <summary>
+    /// Dirección del buzón que se lee (solo lectura). Vacío por defecto: sin dirección no se conecta. PDN:
+    /// <see cref="BuzonProduccion"/> (compartido con V1) con <see cref="Produccion"/>=true; DEV/QA: un buzón de pruebas.
+    /// </summary>
+    public string Buzon { get; set; } = string.Empty;
+
+    /// <summary>El buzón real de respuestas de los organismos (PDN). Nunca se lee desde DEV/QA.</summary>
+    public const string BuzonProduccion = "tramitesvehiculos@flitsas.com";
+
+    /// <summary>Marca explícita de producción: solo con ella se puede leer <see cref="BuzonProduccion"/>. Solo en PDN.</summary>
+    public bool Produccion { get; set; }
 
     /// <summary>En la primera lectura (sin cursor) solo se traen los correos de estos últimos días.</summary>
     public int DiasIniciales { get; set; } = 7;
@@ -74,9 +96,26 @@ public sealed class OpcionesBuzon
     /// <summary>Expresiones (sobre el asunto y el comienzo del cuerpo) del tráfico de trámites de V1: no se guarda.</summary>
     public List<string> AsuntosRuido { get; set; } = [@"\bFT\d-\d{5,}\b"];
 
+    public bool EsBuzonProduccionSinPermiso =>
+        !Produccion && string.Equals(Buzon.Trim(), BuzonProduccion, StringComparison.OrdinalIgnoreCase);
+
     public bool TieneCredenciales =>
-        !string.IsNullOrWhiteSpace(TenantId) && !string.IsNullOrWhiteSpace(ClientId) &&
+        !string.IsNullOrWhiteSpace(Buzon) && !string.IsNullOrWhiteSpace(TenantId) && !string.IsNullOrWhiteSpace(ClientId) &&
         (!string.IsNullOrWhiteSpace(ClientSecret) || !string.IsNullOrWhiteSpace(CertificadoBase64));
+}
+
+internal static partial class RegistroBuzonLog
+{
+    private static int _avisado;
+
+    public static void ProduccionBloqueadoUnaVez(ILogger logger)
+    {
+        if (Interlocked.Exchange(ref _avisado, 1) == 0)
+            ProduccionBloqueado(logger);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: la dirección configurada es la de producción y este ambiente no tiene Comparendos:Buzon:Produccion=true; no se lee. En DEV/QA use un buzón de pruebas.")]
+    public static partial void ProduccionBloqueado(ILogger logger);
 }
 
 /// <summary>Sin credenciales: no lee nada y lo dice.</summary>

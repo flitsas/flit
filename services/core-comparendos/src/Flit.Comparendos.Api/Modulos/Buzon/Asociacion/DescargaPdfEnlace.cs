@@ -20,6 +20,28 @@ public sealed class ResolutorDnsSistema : IResolutorDns
 public sealed record PdfDescargado(string Url, string Nombre, byte[] Contenido);
 
 /// <summary>
+/// HU #15049: a qué hosts se puede llegar al bajar un enlace.
+/// <list type="bullet">
+/// <item><see cref="Dominios"/>: dominios del organismo (y sus subdominios): destino válido.</item>
+/// <item><see cref="HostsDescarga"/>: servidores de descarga APRENDIDOS para el organismo (host exacto, origen «DESCARGA»): destino válido.</item>
+/// <item><see cref="Rastreadores"/>: rastreadores de clics (y subdominios): SOLO salto intermedio; su respuesta solo vale si es una redirección.</item>
+/// </list>
+/// </summary>
+public sealed record HostsPermitidos(IReadOnlyCollection<string> Dominios, IReadOnlyCollection<string> HostsDescarga, IReadOnlyCollection<string> Rastreadores)
+{
+    public static HostsPermitidos SoloDominios(IReadOnlyCollection<string> dominios) => new(dominios, [], []);
+}
+
+/// <summary>
+/// Resultado de bajar los enlaces de un cuerpo. <see cref="HostNoConfiable"/>: el host al que redirigía un rastreador o el
+/// propio organismo y que NO se siguió por no ser confiable (lo que el superadmin enseña al asignar a mano). Sin la URL.
+/// </summary>
+public sealed record ResultadoEnlace(PdfDescargado? Pdf, string? Motivo, string? HostNoConfiable)
+{
+    public void Deconstruct(out PdfDescargado? pdf, out string? motivo) => (pdf, motivo) = (Pdf, Motivo);
+}
+
+/// <summary>
 /// Segunda vuelta B2 (Medellín): algunos organismos mandan la respuesta como ENLACE de descarga en el cuerpo, no como
 /// adjunto. Baja ese PDF con defensas contra SSRF (JULES):
 /// <list type="bullet">
@@ -28,7 +50,9 @@ public sealed record PdfDescargado(string Url, string Nombre, byte[] Contenido);
 /// dominios del organismo; nunca una IP literal ni localhost;</item>
 /// <item>el DNS se resuelve y TODAS las IP deben ser públicas; al conectar se vuelve a resolver y validar (evita el
 /// cambio de DNS entre la validación y la conexión) y se conecta a la IP validada;</item>
-/// <item>sin proxy y sin seguir redirecciones solo: una redirección se sigue solo si va al MISMO host y por https (máx. 2);</item>
+/// <item>sin proxy y sin seguir redirecciones solas: cada salto se valida antes de pedirlo (máx. 3). HU #15049: se sigue
+/// una redirección solo si el destino es un dominio del organismo, un servidor de descarga APRENDIDO para él (host exacto)
+/// o un rastreador de clics conocido; un rastreador solo vale como salto intermedio (si responde con contenido, no se lee);</item>
 /// <item>tope de 20 MB (se corta la lectura al pasarlo), tiempo corto, y el contenido debe ser un PDF por bytes (%PDF-),
 /// sin cifrar (mismo filtro que los adjuntos).</item>
 /// </list>
@@ -38,7 +62,7 @@ public sealed partial class DescargaPdfEnlace(HttpClient http, IResolutorDns dns
 {
     public const string ClienteHttp = "buzon-pdf-enlace";
     public const int MaxEnlaces = 3;
-    public const int MaxRedirecciones = 2;
+    public const int MaxRedirecciones = 3;
     public static readonly TimeSpan Tiempo = TimeSpan.FromSeconds(20);
 
     /// <summary>Enlaces https candidatos del cuerpo (los primeros <see cref="MaxEnlaces"/> distintos).</summary>
@@ -51,8 +75,48 @@ public sealed partial class DescargaPdfEnlace(HttpClient http, IResolutorDns dns
     /// <summary>Por qué una URL no se puede bajar (null = la forma es aceptable; falta validar el DNS).</summary>
     public static string? MotivoUrl(Uri url, IReadOnlyCollection<string> dominiosPermitidos)
     {
-        ArgumentNullException.ThrowIfNull(url);
         ArgumentNullException.ThrowIfNull(dominiosPermitidos);
+        if (MotivoForma(url) is { } m)
+            return m;
+        return Clasificar(url, HostsPermitidos.SoloDominios(dominiosPermitidos)) == TipoHost.Ajeno ? "el host no es del organismo" : null;
+    }
+
+    /// <summary>Qué papel puede tener un host en la descarga.</summary>
+    public enum TipoHost
+    {
+        Ajeno,
+        Destino,
+        Rastreador,
+    }
+
+    /// <summary>Destino = dominio del organismo (o subdominio) o servidor de descarga aprendido (host exacto); rastreador = salto intermedio.</summary>
+    public static TipoHost Clasificar(Uri url, HostsPermitidos permitidos)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        ArgumentNullException.ThrowIfNull(permitidos);
+        var host = Host(url);
+        if (permitidos.Dominios.Any(d => EsDeDominio(host, d)) || permitidos.HostsDescarga.Any(h => string.Equals(host, h.TrimEnd('.'), StringComparison.OrdinalIgnoreCase)))
+            return TipoHost.Destino;
+        return permitidos.Rastreadores.Any(r => EsDeDominio(host, r)) ? TipoHost.Rastreador : TipoHost.Ajeno;
+    }
+
+    /// <summary>Host normalizado (punycode, minúsculas, sin punto final).</summary>
+    public static string Host(Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        return url.IdnHost.TrimEnd('.').ToLowerInvariant();
+    }
+
+    private static bool EsDeDominio(string host, string dominio)
+    {
+        var d = dominio.TrimEnd('.').ToLowerInvariant();
+        return d.Length > 0 && (host == d || host.EndsWith("." + d, StringComparison.Ordinal));
+    }
+
+    /// <summary>Forma de la URL, sin mirar el host: https, sin credenciales, puerto 443, nombre DNS y no local.</summary>
+    public static string? MotivoForma(Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
         if (url.Scheme != Uri.UriSchemeHttps)
             return "solo https";
         if (!string.IsNullOrEmpty(url.UserInfo))
@@ -64,8 +128,6 @@ public sealed partial class DescargaPdfEnlace(HttpClient http, IResolutorDns dns
         var host = url.IdnHost.TrimEnd('.').ToLowerInvariant();
         if (host is "localhost" || host.EndsWith(".localhost", StringComparison.Ordinal) || host.EndsWith(".local", StringComparison.Ordinal) || host.EndsWith(".internal", StringComparison.Ordinal))
             return "host local";
-        if (!dominiosPermitidos.Any(d => host == d || host.EndsWith("." + d, StringComparison.Ordinal)))
-            return "el host no es del organismo";
         return null;
     }
 
@@ -125,29 +187,43 @@ public sealed partial class DescargaPdfEnlace(HttpClient http, IResolutorDns dns
     /// <summary>
     /// Baja el primer enlace válido del cuerpo que sea un PDF. Devuelve null si ninguno lo es (y por qué, sin la URL).
     /// </summary>
-    public async Task<(PdfDescargado? Pdf, string? Motivo)> BajarAsync(string? cuerpo, IReadOnlyCollection<string> dominiosPermitidos, CancellationToken ct)
+    public Task<ResultadoEnlace> BajarAsync(string? cuerpo, IReadOnlyCollection<string> dominiosPermitidos, CancellationToken ct) =>
+        BajarAsync(cuerpo, HostsPermitidos.SoloDominios(dominiosPermitidos), ct);
+
+    /// <summary>
+    /// HU #15049: como <see cref="BajarAsync(string?, IReadOnlyCollection{string}, CancellationToken)"/>, con servidores de
+    /// descarga aprendidos y rastreadores como salto intermedio. Si un enlace termina en un host no confiable, lo devuelve en
+    /// <see cref="ResultadoEnlace.HostNoConfiable"/> (sin pedirlo).
+    /// </summary>
+    public async Task<ResultadoEnlace> BajarAsync(string? cuerpo, HostsPermitidos permitidos, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(permitidos);
         string? motivo = "el cuerpo no trae enlaces https";
+        string? hostNoConfiable = null;
         foreach (var url in Enlaces(cuerpo))
         {
-            var (pdf, m) = await BajarUnoAsync(url, dominiosPermitidos, ct).ConfigureAwait(false);
-            if (pdf is not null)
-                return (pdf, null);
-            motivo = m;
+            var r = await BajarUnoAsync(url, permitidos, ct).ConfigureAwait(false);
+            if (r.Pdf is not null)
+                return r;
+            motivo = r.Motivo;
+            hostNoConfiable ??= r.HostNoConfiable;
         }
 
-        return (null, motivo);
+        return new(null, motivo, hostNoConfiable);
     }
 
-    private async Task<(PdfDescargado? Pdf, string? Motivo)> BajarUnoAsync(Uri url, IReadOnlyCollection<string> dominiosPermitidos, CancellationToken ct)
+    private async Task<ResultadoEnlace> BajarUnoAsync(Uri url, HostsPermitidos permitidos, CancellationToken ct)
     {
         var actual = url;
+        if (MotivoForma(actual) is { } forma)
+            return new(null, forma, null);
+        if (Clasificar(actual, permitidos) == TipoHost.Ajeno)
+            return new(null, "el host no es del organismo", null);
         for (var salto = 0; salto <= MaxRedirecciones; salto++)
         {
-            if (MotivoUrl(actual, dominiosPermitidos) is { } m)
-                return (null, m);
+            var tipo = Clasificar(actual, permitidos);
             if (await IpsPublicasAsync(actual.IdnHost, ct).ConfigureAwait(false) is null)
-                return (null, "el host no resuelve a una IP pública");
+                return new(null, "el host no resuelve a una IP pública", null);
 
             using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limite.CancelAfter(Tiempo);
@@ -159,18 +235,23 @@ public sealed partial class DescargaPdfEnlace(HttpClient http, IResolutorDns dns
                 if ((int)resp.StatusCode is >= 300 and < 400)
                 {
                     if (resp.Headers.Location is not { } loc)
-                        return (null, "redirección sin destino");
+                        return new(null, "redirección sin destino", null);
                     var siguiente = loc.IsAbsoluteUri ? loc : new Uri(actual, loc);
-                    if (!string.Equals(siguiente.IdnHost, actual.IdnHost, StringComparison.OrdinalIgnoreCase) || siguiente.Scheme != Uri.UriSchemeHttps)
-                        return (null, "redirección a otro host");
+                    if (MotivoForma(siguiente) is { } motivoSalto)
+                        return new(null, $"redirección no permitida: {motivoSalto}", null);
+                    if (Clasificar(siguiente, permitidos) == TipoHost.Ajeno)
+                        // No se pide: se anota el host para que el superadmin, al asignar a mano, lo enseñe como servidor de descarga.
+                        return new(null, "redirección a otro host", Host(siguiente));
                     actual = siguiente;
                     continue;
                 }
 
+                if (tipo != TipoHost.Destino)
+                    return new(null, "un rastreador de clics no puede ser el destino", null);
                 if (!resp.IsSuccessStatusCode)
-                    return (null, $"el servidor respondió {(int)resp.StatusCode}");
+                    return new(null, $"el servidor respondió {(int)resp.StatusCode}", null);
                 if (resp.Content.Headers.ContentLength is > FiltroAdjuntos.MaximoBytes)
-                    return (null, "el PDF pasa de 20 MB");
+                    return new(null, "el PDF pasa de 20 MB", null);
                 await using var flujo = await resp.Content.ReadAsStreamAsync(limite.Token).ConfigureAwait(false);
                 using var memoria = new MemoryStream();
                 var buffer = new byte[81920];
@@ -178,29 +259,29 @@ public sealed partial class DescargaPdfEnlace(HttpClient http, IResolutorDns dns
                 while ((leidos = await flujo.ReadAsync(buffer, limite.Token).ConfigureAwait(false)) > 0)
                 {
                     if (memoria.Length + leidos > FiltroAdjuntos.MaximoBytes)
-                        return (null, "el PDF pasa de 20 MB");
+                        return new(null, "el PDF pasa de 20 MB", null);
                     memoria.Write(buffer, 0, leidos);
                 }
 
                 var bytes = memoria.ToArray();
                 if (FiltroAdjuntos.MotivoContenido(bytes) is { } motivoContenido)
-                    return (null, motivoContenido);
+                    return new(null, motivoContenido, null);
                 var nombre = FiltroAdjuntos.NombreSeguro(Path.GetFileName(actual.AbsolutePath) is { Length: > 0 } n ? n : "respuesta.pdf");
                 if (!nombre.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
                     nombre += ".pdf";
-                return (new PdfDescargado($"{actual.Scheme}://{actual.IdnHost}{actual.AbsolutePath}", nombre, bytes), null);
+                return new(new PdfDescargado($"{actual.Scheme}://{actual.IdnHost}{actual.AbsolutePath}", nombre, bytes), null, null);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return (null, "el servidor no respondió a tiempo");
+                return new(null, "el servidor no respondió a tiempo", null);
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException)
             {
-                return (null, "no se pudo conectar");
+                return new(null, "no se pudo conectar", null);
             }
         }
 
-        return (null, "demasiadas redirecciones");
+        return new(null, "demasiadas redirecciones", null);
     }
 
     /// <summary>

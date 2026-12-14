@@ -61,7 +61,8 @@ public static class BuzonEndpoints
         auditoria.Registrar(c.TenantId, "correo_entrante", correo.Id, "desasociar", new CambioCampo("derechoPeticionId", dpId, null));
         // JULES (aprobado por la coordinadora): desasociar = la asignación estuvo mal → se olvidan los dominios APRENDIDOS con este correo.
         foreach (var o in await asociador.OlvidarDominiosAprendidosAsync(correo.Id, ct).ConfigureAwait(false))
-            auditoria.Registrar(null, "organismo_transito_dominio", o.OrganismoTransitoId, "olvidar_dominio",
+            auditoria.Registrar(null, "organismo_transito_dominio", o.OrganismoTransitoId,
+                o.Origen == AsociadorRespuesta.OrigenDescarga ? "olvidar_servidor_descarga" : "olvidar_dominio",
                 new CambioCampo("dominio", o.Dominio, null), new CambioCampo("correoEntranteId", correo.Id, null));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.NoContent();
@@ -156,6 +157,11 @@ public static class BuzonEndpoints
         if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } aprendido)
             auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_dominio",
                 new CambioCampo("dominio", null, aprendido), new CambioCampo("correoEntranteId", null, correo.Id));
+        // HU #15049: si el enlace del PDF terminaba en un servidor no confiable, queda como servidor de DESCARGA del organismo
+        // (host exacto) y el PDF se baja ya con la empresa del DP.
+        if (await asociador.AprenderServidorDescargaAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } servidor)
+            auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_servidor_descarga",
+                new CambioCampo("dominio", null, servidor), new CambioCampo("correoEntranteId", null, correo.Id));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.NoContent();
     }
