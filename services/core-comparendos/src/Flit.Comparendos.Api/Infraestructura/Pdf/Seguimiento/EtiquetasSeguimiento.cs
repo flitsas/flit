@@ -47,6 +47,7 @@ public static class EtiquetasSeguimiento
         ["DpFavorableAutomatico"] = "DP favorable",
         ["PagoRegistrado"] = "Pago",
         ["CobroCoactivoDetectado"] = "Cobro coactivo",
+        ["ResolucionSancionatoria"] = "Resolución sancionatoria",
         ["NotaManual"] = "Observación",
         // Sin etiqueta en el front todavía: texto en español claro (el título nunca es el nombre técnico del tipo).
         ["DpAutomaticoOmitido"] = "DP automático omitido",
