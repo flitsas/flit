@@ -1079,7 +1079,9 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         r.DerechoPeticionId.Should().Be(a.DpId);
         (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.EnvioFallido);
         var evento = await api.EnDbAsync(db => db.Timeline.AsNoTracking().Where(t => t.ComparendoId == a.ComparendoId && t.Tipo == TipoEventoTimeline.DpEnvioFallido).SingleAsync(Ct));
-        evento.Descripcion.Should().Be($"El correo del DP {a.Radicado} no le llegó al organismo (pqrs@{dom}): 550 5.1.1 {{correo}}: Recipient address rejected: User unknown. Revisa el correo de radicación y reenvíalo.");
+        evento.Descripcion.Should().Be($"El correo del DP {a.Radicado} no le llegó al organismo (pqrs@{dom}): 550 5.1.1, el buzón del organismo no existe. Revisa el correo de radicación y reenvíalo.",
+            "REX: al cliente solo el código y un texto neutro");
+        (await LeerCorreoAsync(id)).DatosExtraidos.Should().Contain("Recipient address rejected", "el detalle técnico queda en los datos extraídos");
         api.Lectura.Prompts.Count.Should().Be(lecturas, "un acuse nunca va al lector, aunque traiga PDF");
 
         // La gestora lo reintenta como cualquier envío fallido y vuelve a quedar enviado.
@@ -1110,8 +1112,10 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var dom = $"reb{Aleatorio(6)}.gov.co";
         var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
 
-        var r = await AsociarAsync(await CorreoAsync($"pqrs@{dom}", $"Leído: Derecho de petición {a.Radicado}",
-            $"Su mensaje\n\nPara: pqrs@{dom}\nAsunto: Derecho de petición {a.Radicado}\n\nse leyó el lunes.", clasificacion: ClasificacionCorreo.AcuseEntrega));
+        var lectura = await CorreoAsync($"pqrs@{dom}", $"Leído: Derecho de petición {a.Radicado}",
+            $"Su mensaje\n\nPara: pqrs@{dom}\nAsunto: Derecho de petición {a.Radicado}\n\nse leyó el lunes.", clasificacion: ClasificacionCorreo.AcuseEntrega);
+        await FijarAutenticacionAsync(lectura, DmarcPasa(dom)); // REX: el remitente del acuse debe estar verificado
+        var r = await AsociarAsync(lectura);
 
         r.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
         (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado);
@@ -1153,10 +1157,13 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
 
         // JULES: alguien con el radicado y el buzón del organismo que se hace pasar por rebote desde una cuenta común.
-        var r = await AsociarAsync(await CorreoAsync("avisos@cualquiera.test", "Undeliverable: Derecho de petición", Rebote($"pqrs@{dom}", a.Radicado),
-            clasificacion: ClasificacionCorreo.AcuseEntrega));
+        var id = await CorreoAsync("avisos@cualquiera.test", "Undeliverable: Derecho de petición", Rebote($"pqrs@{dom}", a.Radicado),
+            clasificacion: ClasificacionCorreo.AcuseEntrega);
+        var r = await AsociarAsync(id);
 
-        r.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        // REX: ni de servidor ni verificado → para el superadmin, con el candidato, y sus archivos sin empresa.
+        r.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        AsociadorCandidatos(await LeerCorreoAsync(id)).Should().Equal(a.DpId);
         (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado);
     }
 
@@ -1174,6 +1181,78 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
 
         r.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
         (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado, "como en el envío: fallido solo si fallaron todos los buzones");
+    }
+
+    /// <summary>Forma real de un informe de no entrega de Exchange Online (dominio y servidor anonimizados).</summary>
+    private static string NdrExchange(string destino, string radicado) =>
+        $"Your message to {destino} couldn't be delivered.\n{destino} wasn't found at organismo.gov.co.\n\nAction Required\nRecipient\nUnknown To address\n\nDiagnostic information for administrators:\n\nGenerating server: BN8PR12MB1234.namprd12.prod.outlook.com\n\n{destino}\nRemote Server returned '550 5.1.10 RESOLVER.ADR.RecipientNotFound; Recipient not found by SMTP address lookup'\n\nReporting-MTA: dns; BN8PR12MB1234.namprd12.prod.outlook.com\n\nFinal-Recipient: rfc822; {destino}\nAction: failed\nStatus: 5.1.10\nDiagnostic-Code: smtp; 550 5.1.10 RESOLVER.ADR.RecipientNotFound; Recipient not found by SMTP address lookup\n\nOriginal message headers:\nFrom: tramitesvehiculos@flitsas.com\nTo: {destino}\nSubject: Derecho de petición {radicado}";
+
+    [Fact]
+    public async Task NoEntregaDeExchangeDeNuestroServidor_NoEsRuido_YDejaElDpEnEnvioFallido_SinNombresDeTecnologia()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"reb{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}", documento: "900123456");
+        const string exchange = "MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@flitsas.com";
+        var asunto = $"Undeliverable: Derecho de petición {a.Radicado}";
+        var cuerpo = NdrExchange($"pqrs@{dom}", a.Radicado);
+        var clasificador = new Flit.Comparendos.Api.Modulos.Buzon.Lectura.ClasificadorReglas(new OpcionesBuzon());
+        MensajeBuzon M(string de, string asu, string cue) => new($"<{Guid.NewGuid():N}@x>", de, asu, Recibido, cue, []);
+
+        clasificador.Clasificar(M(exchange, asunto, cuerpo)).Should().Be(ClasificacionCorreo.AcuseEntrega, "REX: el NDR propio de un DP no es ruido");
+        clasificador.Clasificar(M("postmaster@flitsas.com", asunto, cuerpo)).Should().Be(ClasificacionCorreo.AcuseEntrega);
+        clasificador.Clasificar(M(exchange, "Undeliverable: Trámite FT1-0000123", NdrExchange("ciudadano@correo.com", "FT1-0000123"))).Should().Be(ClasificacionCorreo.Ruido, "sin radicado de DP es tráfico de V1");
+        clasificador.Clasificar(M("tramitesvehiculos@flitsas.com", asunto, cuerpo)).Should().Be(ClasificacionCorreo.Ruido, "no es un remitente de servidor");
+
+        var id = await CorreoAsync(exchange, asunto, cuerpo, clasificacion: ClasificacionCorreo.AcuseEntrega);
+        (await AsociarAsync(id)).Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.EnvioFallido);
+        var evento = await api.EnDbAsync(db => db.Timeline.AsNoTracking().Where(t => t.ComparendoId == a.ComparendoId && t.Tipo == TipoEventoTimeline.DpEnvioFallido).SingleAsync(Ct));
+        evento.Descripcion.Should().Contain("550 5.1.10, el buzón del organismo no existe").And.NotContainAny("outlook", "RESOLVER", "Exchange", "microsoft");
+    }
+
+    [Fact]
+    public async Task ReboteTardio_DeUnEnvioAnteriorAlUltimo_NoTocaElDp()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"reb{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        // El DP se reenvió DESPUÉS de que llegara el rebote (el rebote es del envío anterior).
+        await api.EnDbAsync(async db =>
+        {
+            var ids = await db.DerechosPeticion.Where(d => d.Id == a.DpId).Select(d => d.ComunicacionIds).SingleAsync(Ct);
+            await db.Comunicaciones.Where(c => ids.Contains(c.Id)).ExecuteUpdateAsync(u => u.SetProperty(c => c.EnviadoEn, Recibido.AddHours(1)), Ct);
+        });
+
+        var r = await AsociarAsync(await CorreoAsync("MAILER-DAEMON@mx.flitsas.com", "Undelivered Mail Returned to Sender", Rebote($"pqrs@{dom}", a.Radicado),
+            clasificacion: ClasificacionCorreo.AcuseEntrega));
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado);
+    }
+
+    [Fact]
+    public async Task FiltroPrevio_OmiteElDetalleDeLoYaGuardado_YDelRuidoPorEncabezado()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var guardado = await CorreoAsync("pqrs@algo.gov.co", "Respuesta", "texto");
+        var messageId = (await LeerCorreoAsync(guardado)).MessageId;
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var filtro = new Flit.Comparendos.Api.Modulos.Buzon.Lectura.FiltroPrevioBuzon(new OpcionesBuzon(), scope.ServiceProvider.GetRequiredService<ComparendosDb>());
+
+        var omitir = await filtro.OmitirDetalleAsync([(messageId, "pqrs@algo.gov.co", "Respuesta"), ("<nuevo@x>", "pqrs@algo.gov.co", "Respuesta"),
+            ("<renting@x>", "tramitesvehiculos@rentingcolombia.com", "Segundo aviso fotomulta N° 1"), ("<ndr@x>", "postmaster@flitsas.com", "Undeliverable: DP")], Ct);
+
+        omitir.Should().BeEquivalentTo(new[] { messageId, "<renting@x>" }, "lo nuevo y un posible rebote propio sí se piden completos");
+    }
+
+    [Fact]
+    public void MotivoCliente_SoloCodigoYTextoNeutro()
+    {
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.MotivoCliente("Diagnostic-Code: smtp; 552 5.2.2 Mailbox full at mx.google.com").Should().Be("552 5.2.2, el buzón del organismo está lleno");
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.MotivoCliente("550 5.7.1 Message rejected by protection.outlook.com policy").Should().Be("550 5.7.1, el servidor del organismo rechazó el correo");
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.MotivoCliente("421 4.4.2 timeout").Should().Be("421 4.4.2, el servidor del organismo no lo aceptó por ahora");
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.MotivoCliente("sin códigos").Should().Be("el buzón del organismo no existe o rechazó el correo");
     }
 
     [Fact]

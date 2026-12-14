@@ -86,6 +86,10 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
 
         // Primero el tráfico de V1 (también sus rebotes y acuses de lectura): no se guarda ni pasa a la IA.
         var crudo = (mensaje.Asunto ?? string.Empty) + "\n" + (mensaje.Cuerpo is { Length: > MaximoCuerpo } b ? b[..MaximoCuerpo] : mensaje.Cuerpo);
+        // REX (ronda 8): un informe de NO ENTREGA de nuestro propio servidor (postmaster@, MicrosoftExchange…@flitsas.com)
+        // sobre un correo que cita el radicado de un DP no es tráfico de V1: sigue el camino de los acuses.
+        if (EsNoEntregaPropiaDeUnDp(remitente, mensaje.Asunto, crudo))
+            return ClasificacionCorreo.AcuseEntrega;
         if (EsRemitenteRuido(remitente) || _asuntosRuido.Any(r => CoincideSinColgarse(r, crudo)))
             return ClasificacionCorreo.Ruido;
         if (RemitentesServidor.Any(r => remitente.Contains(r, StringComparison.Ordinal)) ||
@@ -113,6 +117,32 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
         {
             return false;
         }
+    }
+
+    private static readonly string[] DominiosPropios = ["flitsas.com", "flitsas.io"];
+
+    /// <summary>Remitente de servidor de un dominio propio + informe de no entrega + el texto cita el radicado de un DP.</summary>
+    public static bool EsNoEntregaPropiaDeUnDp(string remitente, string? asunto, string crudo)
+    {
+        var r = (remitente ?? string.Empty).Trim().ToLowerInvariant();
+        var dominio = r.Contains('@', StringComparison.Ordinal) ? r[(r.LastIndexOf('@') + 1)..] : string.Empty;
+        if (!DominiosPropios.Any(d => dominio == d || dominio.EndsWith("." + d, StringComparison.Ordinal)) || !Asociacion.AcusesEntrega.RemitenteDeServidor(r))
+            return false;
+        return Asociacion.AcusesEntrega.EsRebote(asunto, crudo) && Ocr.PistasDeTexto.Extraer(crudo).RadicadosDp.Count > 0;
+    }
+
+    /// <summary>
+    /// Ronda 8 (rendimiento): ruido seguro solo con remitente y asunto (sin cuerpo), para no pedir cabeceras ni adjuntos de
+    /// lo que se va a descartar. Conservador: ante la duda (p. ej. un servidor propio que podría traer un rebote de un DP) false.
+    /// </summary>
+    public bool EsRuidoPorEncabezado(string? remitente, string? asunto)
+    {
+        var r = (remitente ?? string.Empty).Trim().ToLowerInvariant();
+        if (_opciones.Restringido)
+            return !_opciones.EsRemitentePermitido(remitente);
+        if (Asociacion.AcusesEntrega.RemitenteDeServidor(r))
+            return false;
+        return EsRemitenteRuido(r) || _asuntosRuido.Any(x => CoincideSinColgarse(x, asunto ?? string.Empty));
     }
 
     private bool EsRemitenteRuido(string remitente)

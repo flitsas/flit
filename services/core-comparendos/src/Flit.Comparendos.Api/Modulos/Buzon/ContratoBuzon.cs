@@ -36,6 +36,9 @@ public sealed record LecturaBuzon(IReadOnlyList<MensajeBuzon> Mensajes, string? 
     /// diagnóstico SIN datos del correo (ruta con ids recortados, código HTTP y tipo de error). Vacío si todo se leyó.
     /// </summary>
     public IReadOnlyList<string> Fallas { get; init; } = [];
+
+    /// <summary>Ronda 8 (REX): carpetas que fallan de forma repetida y ya no frenan el avance de la lectura.</summary>
+    public int CarpetasSaltadas { get; init; }
 }
 
 /// <summary>

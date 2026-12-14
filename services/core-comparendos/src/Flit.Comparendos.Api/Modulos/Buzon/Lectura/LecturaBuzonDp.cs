@@ -79,7 +79,8 @@ public sealed partial class LecturaBuzonDp(
                 estado.Cursor = resultado.Cursor;
                 estado.UltimaLecturaEn = reloj.Ahora;
                 // Ronda 5: si alguna carpeta falló a mitad, lo leído se guarda, la marca no pasa de esa carpeta y queda dicho.
-                estado.UltimoError = resultado.Fallas.Count > 0 ? "Algunas carpetas del buzón no se pudieron leer completas; se reintentará." : null;
+                estado.UltimoError = resultado.CarpetasSaltadas > 0 ? "Una carpeta del buzón falla de forma repetida; las demás siguen, pero correos de esa carpeta pueden no haberse leído. Revise el buzón."
+                    : resultado.Fallas.Count > 0 ? "Algunas carpetas del buzón no se pudieron leer completas; se reintentará." : null;
                 foreach (var falla in resultado.Fallas)
                     LogCarpetaFallida(logger, falla);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -100,7 +101,7 @@ public sealed partial class LecturaBuzonDp(
         }
     }
 
-    private async Task<(string? Cursor, int Guardados, int Ruido, int Repetidos, int AdjuntosDescartados, IReadOnlyList<string> Fallas)> GuardarNuevosAsync(string? cursor, CancellationToken ct)
+    private async Task<(string? Cursor, int Guardados, int Ruido, int Repetidos, int AdjuntosDescartados, IReadOnlyList<string> Fallas, int CarpetasSaltadas)> GuardarNuevosAsync(string? cursor, CancellationToken ct)
     {
         var lectura = await buzon.LeerNuevosAsync(cursor, ct).ConfigureAwait(false);
         var mensajes = lectura.Mensajes
@@ -147,7 +148,7 @@ public sealed partial class LecturaBuzonDp(
             guardados++;
         }
 
-        return (lectura.Cursor, guardados, ruido, mensajes.Count - guardados - ruido, descartados, lectura.Fallas);
+        return (lectura.Cursor, guardados, ruido, mensajes.Count - guardados - ruido, descartados, lectura.Fallas, lectura.CarpetasSaltadas);
     }
 
     /// <summary>Solo PDF verificado (ver <see cref="FiltroAdjuntos"/>), sin repetir contenido dentro del mismo correo. Devuelve cuántos descartó.</summary>

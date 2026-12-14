@@ -83,6 +83,9 @@ public sealed record EvaluacionCorreo(
 
     public string? MotivoRebote { get; init; }
 
+    /// <summary>REX (ronda 8): detalle técnico del servidor (solo en los datos extraídos, nunca al cliente).</summary>
+    public string? MotivoTecnico { get; init; }
+
     /// <summary>Ronda 7: qué pasa con el DP por el acuse (para el ensayo y el registro), sin datos personales.</summary>
     public string? NotaAcuse { get; init; }
 }
@@ -176,12 +179,12 @@ public sealed partial class AsociadorRespuesta(
         var radOrg = dp.RadicadoOrganismo is null ? e.RadicadoOrganismoAcuse : null;
         if (radOrg is not null)
             dp.RadicadoOrganismo = radOrg;
-        correo.DatosExtraidos = Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radOrg);
+        correo.DatosExtraidos = Datos(e.PistasValidadas, e.Lectura, null, e.NotaAcuse, [], radOrg, detalleTecnico: e.MotivoTecnico);
         await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
         // Ronda 7: el rebote de todos los buzones de un DP enviado y sin respuesta lo deja en envío fallido (ServicioDp
         // vuelve a comprobar el estado con la fila con seguimiento).
         if (e.RebotePasaAEnvioFallido && servicioDp is not null)
-            await servicioDp.MarcarReboteAsync(dp, e.DestinatarioFallido ?? "buzón del organismo", e.MotivoRebote ?? "rebote", ct).ConfigureAwait(false);
+            await servicioDp.MarcarReboteAsync(dp, e.DestinatarioFallido ?? "buzón del organismo", e.MotivoRebote ?? "el buzón del organismo no existe o rechazó el correo", correo.RecibidoEn, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         LogAsociado(logger, correo.Id, dp.Id, e.Metodo.Value, e.Confianza.Value);
         return Resultado(correo, null);
@@ -341,6 +344,10 @@ public sealed partial class AsociadorRespuesta(
             return Evaluacion(DecisionAsociacion.SinAsociar, "El acuse cita más de un derecho de petición.") with { Candidatos = coinciden.Select(x => x.Dp.Id).ToList() };
 
         var (elegido, citados) = coinciden[0];
+        // REX (ronda 8): un acuse que no viene de un servidor de correo ni de un remitente verificado (DMARC) no pasa solo a la
+        // empresa: queda para el superadmin con el candidato (y sus PDF siguen sin empresa).
+        if (!AcusesEntrega.RemitenteDeServidor(correo.Remitente) && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Pasa)
+            return Evaluacion(DecisionAsociacion.SinAsociar, "Acuse de un remitente no verificado: lo revisa el superadmin.") with { Candidatos = [elegido.Id] };
         var pista = new Pista(MetodoAsociacionCorreo.RadicadoDp, elegido.Radicado, "texto");
         var destinosDp = elegido.CorreosDestino.Select(c => c.Trim().ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
         var rebotados = fallidos.Where(destinosDp.Contains).ToList();
@@ -350,13 +357,17 @@ public sealed partial class AsociadorRespuesta(
         var todos = esReboteDelDp && destinosDp.All(rebotados.Contains);
         // JULES: además, quien envía el rebote debe ser una cuenta de servidor (mailer-daemon, postmaster…).
         var deServidor = AcusesEntrega.RemitenteDeServidor(correo.Remitente);
-        var pasa = todos && deServidor && elegido.Estado == EstadoDp.Enviado && elegido.RespuestaOrigen is null
+        // REX (ronda 8): un rebote que llega ANTES del último envío (o reenvío) del DP es de un envío anterior: no lo toca.
+        var ultimoEnvio = await UltimoEnvioAsync(elegido, ct).ConfigureAwait(false);
+        var tardio = ultimoEnvio is { } ue && correo.RecibidoEn <= ue;
+        var pasa = todos && deServidor && !tardio && elegido.Estado == EstadoDp.Enviado && elegido.RespuestaOrigen is null
                    && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla;
-        var motivo = esReboteDelDp ? AcusesEntrega.MotivoCorto(correo.Cuerpo) : null;
+        var motivo = esReboteDelDp ? AcusesEntrega.MotivoCliente(correo.Cuerpo) : null;
         var nota = !esReboteDelDp ? "Confirmación de entrega o de lectura: el DP no cambia."
             : pasa ? "Rebote: el DP pasa a envío fallido para reenviarlo."
             : !todos ? $"Rebote de {rebotados.Count} de {destinosDp.Count} buzones del organismo: el DP llegó a los demás y no cambia."
             : elegido.Estado != EstadoDp.Enviado || elegido.RespuestaOrigen is not null ? "Rebote de un DP que ya tiene respuesta o no está enviado: solo se asocia."
+            : tardio ? "Rebote de un envío anterior al último: el DP no cambia."
             : !deServidor ? "Rebote que no viene de un servidor de correo: solo se asocia."
             : "Rebote con remitente no verificado: solo se asocia.";
         return new EvaluacionCorreo(DecisionAsociacion.Asociar, elegido.Id, MetodoAsociacionCorreo.RadicadoDp, ConfianzaBase(MetodoAsociacionCorreo.RadicadoDp),
@@ -366,8 +377,19 @@ public sealed partial class AsociadorRespuesta(
             RebotePasaAEnvioFallido = pasa,
             DestinatarioFallido = esReboteDelDp ? string.Join(", ", rebotados) : citados[0],
             MotivoRebote = motivo,
+            MotivoTecnico = esReboteDelDp ? AcusesEntrega.MotivoCorto(correo.Cuerpo) : null,
             NotaAcuse = nota,
         };
+    }
+
+    /// <summary>Cuándo salió el último correo (envío o reenvío) del DP al organismo; null si no se sabe.</summary>
+    private async Task<DateTimeOffset?> UltimoEnvioAsync(DerechoPeticion dp, CancellationToken ct)
+    {
+        if (dp.ComunicacionIds.Count == 0)
+            return null;
+        var ids = dp.ComunicacionIds;
+        return await db.Comunicaciones.AsNoTracking().Where(c => ids.Contains(c.Id))
+            .MaxAsync(c => (DateTimeOffset?)(c.EnviadoEn ?? c.CreadoEn), ct).ConfigureAwait(false);
     }
 
     private static EvaluacionCorreo Evaluacion(DecisionAsociacion decision, string motivo) =>
@@ -842,7 +864,7 @@ public sealed partial class AsociadorRespuesta(
     /// Lo extraído, en JSON. El documento del peticionario se guarda enmascarado (solo los 4 últimos dígitos): los datos
     /// extraídos no deben replicar cédulas completas.
     /// </summary>
-    public static string Datos(IEnumerable<Pista> pistas, LecturaRespuestaDp? lectura, string? modelo, string? motivo, IReadOnlyCollection<Guid> candidatos, string? radicadoOrganismoGuardado = null, string? hostDescarga = null) =>
+    public static string Datos(IEnumerable<Pista> pistas, LecturaRespuestaDp? lectura, string? modelo, string? motivo, IReadOnlyCollection<Guid> candidatos, string? radicadoOrganismoGuardado = null, string? hostDescarga = null, string? detalleTecnico = null) =>
         JsonSerializer.Serialize(new
         {
             version = PromptLecturaRespuesta.Version,
@@ -858,6 +880,7 @@ public sealed partial class AsociadorRespuesta(
             candidatos,
             radicadoOrganismoGuardado,
             hostDescarga,
+            detalleTecnico,
         }, Json);
 
     private static string? RadicadoGuardado(string? datos)

@@ -28,7 +28,7 @@ namespace Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 /// cursor viejo (enlace delta) o inválido vuelve a leer la ventana inicial.
 /// Permiso que hay que conceder a la aplicación: Mail.Read (de aplicación), idealmente limitado a este buzón.
 /// </summary>
-public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, OpcionesBuzon opciones, TimeProvider time) : IBuzonCorreo
+public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, OpcionesBuzon opciones, TimeProvider time, IFiltroPrevioBuzon? filtro = null) : IBuzonCorreo
 {
     public const string HttpClientName = "comparendos-buzon";
     internal const string Raiz = "https://graph.microsoft.com/v1.0/";
@@ -45,11 +45,19 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     public sealed record Carpeta(string Id, string Nombre, int Total, bool Excluida);
 
     /// <summary>Cursor: la marca de fecha del buzón (lo anterior ya se leyó en todas las carpetas que se leen).</summary>
-    internal sealed record CursorFechas(DateTimeOffset Desde);
+    /// <param name="Fallas">REX (ronda 8): lecturas seguidas en que falló cada carpeta (id → veces); se borra al leerla bien.</param>
+    internal sealed record CursorFechas(DateTimeOffset Desde, Dictionary<string, int>? Fallas = null);
+
+    /// <summary>A partir de cuántas lecturas seguidas fallando, una carpeta deja de frenar la marca (con aviso).</summary>
+    public const int FallasParaSaltar = 3;
 
     private static readonly JsonSerializerOptions JsonCursor = new(JsonSerializerDefaults.Web);
 
-    internal static string Serializar(CursorFechas c) => JsonSerializer.Serialize(c, JsonCursor);
+    internal static string Serializar(CursorFechas c)
+    {
+        var json = JsonSerializer.Serialize(c, JsonCursor);
+        return json.Length <= 4000 ? json : JsonSerializer.Serialize(c with { Fallas = null }, JsonCursor);
+    }
 
     internal static CursorFechas? LeerCursor(string? cursor)
     {
@@ -77,11 +85,27 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         DateTimeOffset? maximo = null;
         DateTimeOffset? minimoIncompleto = null;
         var fallas = new List<string>();
+        var conteoFallas = new Dictionary<string, int>(StringComparer.Ordinal);
+        var saltadas = 0;
         foreach (var carpeta in carpetas.Where(c => !c.Excluida))
         {
             var (leidos, maxCarpeta, completa, falla) = await LeerCarpetaAsync(carpeta, desde, marca, ct).ConfigureAwait(false);
             if (falla is not null)
+            {
+                var veces = (previo?.Fallas?.GetValueOrDefault(carpeta.Id) ?? 0) + 1;
+                conteoFallas[carpeta.Id] = veces;
+                if (veces >= FallasParaSaltar)
+                {
+                    // REX: una carpeta que falla siempre no traba a las demás: deja de frenar la marca, con aviso.
+                    saltadas++;
+                    fallas.Add($"una carpeta falla desde hace {veces.ToString(CultureInfo.InvariantCulture)} lecturas seguidas y ya no frena el avance; correos de esa carpeta pueden quedar sin leer ({falla})");
+                    mensajes.AddRange(leidos);
+                    continue;
+                }
+
                 fallas.Add(falla);
+            }
+
             mensajes.AddRange(leidos);
             if (maxCarpeta is { } mc && (maximo is null || mc > maximo))
                 maximo = mc;
@@ -99,7 +123,10 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         var excluidos = carpetas.Where(c => c.Excluida).GroupBy(c => c.Nombre, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Sum(c => c.Total), StringComparer.Ordinal);
         if (carpetas.Count >= MaxCarpetas)
             excluidos[CarpetasSinListar] = 0; // GIA: el corte por límite no es silencioso (el ensayo lo muestra)
-        return new LecturaBuzon(mensajes, Serializar(new CursorFechas(nueva))) { Excluidos = excluidos, Pendiente = minimoIncompleto is not null, Fallas = fallas };
+        return new LecturaBuzon(mensajes, Serializar(new CursorFechas(nueva, conteoFallas.Count > 0 ? conteoFallas : null)))
+        {
+            Excluidos = excluidos, Pendiente = minimoIncompleto is not null, Fallas = fallas, CarpetasSaltadas = saltadas,
+        };
     }
 
     private static DateTimeOffset Mayor(DateTimeOffset? a, DateTimeOffset b) => a is { } x && x > b ? x : b;
@@ -126,11 +153,15 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
             for (var total = 0; total < MaxPaginasSolape && paginas < Math.Max(1, opciones.PaginasPorLectura); total++)
             {
                 using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
-                foreach (var m in Valores(json.RootElement))
+                var valores = Valores(json.RootElement);
+                // Ronda 8 (rendimiento): de lo que ya es ruido por remitente/asunto o ya está guardado no se piden cabeceras ni adjuntos.
+                var omitir = filtro is null ? [] : await filtro.OmitirDetalleAsync(
+                    valores.Select(v => (IdMensaje(v), Remitente(v), Texto(v, "subject") ?? string.Empty)).ToList(), ct).ConfigureAwait(false);
+                foreach (var m in valores)
                 {
                     if (Fecha(m, "receivedDateTime") is { } f && (maximo is null || f > maximo))
                         maximo = f;
-                    mensajes.Add(await MensajeAsync(m, carpeta.Nombre, ct).ConfigureAwait(false));
+                    mensajes.Add(await MensajeAsync(m, carpeta.Nombre, !omitir.Contains(IdMensaje(m)), ct).ConfigureAwait(false));
                 }
 
                 if (maximo is { } mx && mx > marca)
@@ -336,17 +367,22 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         return memoria.ToArray();
     }
 
-    private async Task<MensajeBuzon> MensajeAsync(JsonElement m, string? carpeta, CancellationToken ct)
+    /// <summary>El Message-ID con el que se deduplica (el de internet o, si no hay, uno con el id del buzón).</summary>
+    private static string IdMensaje(JsonElement m) =>
+        Texto(m, "internetMessageId") is { Length: > 0 } mid ? mid : $"<graph-{Texto(m, "id") ?? string.Empty}>";
+
+    /// <param name="conDetalle">Ronda 8: false = sin pedir cabeceras ni adjuntos (ruido por encabezado o ya guardado).</param>
+    private async Task<MensajeBuzon> MensajeAsync(JsonElement m, string? carpeta, bool conDetalle, CancellationToken ct)
     {
         var id = Texto(m, "id") ?? string.Empty;
         var messageId = Texto(m, "internetMessageId") is { Length: > 0 } mid ? mid : $"<graph-{id}>";
         var remitente = Remitente(m);
         var recibido = Fecha(m, "receivedDateTime") ?? time.GetUtcNow();
         var cuerpo = Objeto(m, "body") is { } b ? Texto(b, "content") : null;
-        var adjuntos = Propiedad(m, "hasAttachments") is { ValueKind: JsonValueKind.True } && id.Length > 0
+        var adjuntos = conDetalle && Propiedad(m, "hasAttachments") is { ValueKind: JsonValueKind.True } && id.Length > 0
             ? await AdjuntosAsync(id, ct).ConfigureAwait(false)
             : [];
-        var autenticacion = id.Length > 0 ? await AutenticacionAsync(id, ct).ConfigureAwait(false) : null;
+        var autenticacion = conDetalle && id.Length > 0 ? await AutenticacionAsync(id, ct).ConfigureAwait(false) : null;
         return new MensajeBuzon(messageId, remitente, Texto(m, "subject") ?? string.Empty, recibido, cuerpo, adjuntos)
         {
             AutenticacionRemitente = autenticacion,

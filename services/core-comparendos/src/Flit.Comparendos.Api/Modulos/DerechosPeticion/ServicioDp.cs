@@ -268,10 +268,17 @@ public sealed class ServicioDp(
     /// evento <see cref="TipoEventoTimeline.DpEnvioFallido"/>, para que la gestora lo reintente como cualquier envío fallido.
     /// Devuelve false (y no toca nada) en cualquier otro caso. No guarda.
     /// </summary>
-    public async Task<bool> MarcarReboteAsync(DerechoPeticion dp, string destinatario, string motivo, CancellationToken ct)
+    /// <param name="motivo">Texto NEUTRO para el cliente (código SMTP + explicación, sin nombres de servidores).</param>
+    /// <param name="recibidoEn">Cuándo llegó el rebote: si es anterior al último envío del DP (REX: un reenvío ya salió), no se toca.</param>
+    public async Task<bool> MarcarReboteAsync(DerechoPeticion dp, string destinatario, string motivo, DateTimeOffset recibidoEn, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(dp);
         if (dp.Estado != EstadoDp.Enviado || dp.RespuestaOrigen is not null)
+            return false;
+        var ids = dp.ComunicacionIds;
+        var ultimoEnvio = ids.Count == 0 ? null : await db.Comunicaciones.AsNoTracking().Where(x => ids.Contains(x.Id))
+            .MaxAsync(x => (DateTimeOffset?)(x.EnviadoEn ?? x.CreadoEn), ct).ConfigureAwait(false);
+        if (ultimoEnvio is { } ue && recibidoEn <= ue)
             return false;
         var c = await db.Comparendos.FirstAsync(x => x.Id == dp.ComparendoId, ct).ConfigureAwait(false);
         dp.Estado = EstadoDp.EnvioFallido;
