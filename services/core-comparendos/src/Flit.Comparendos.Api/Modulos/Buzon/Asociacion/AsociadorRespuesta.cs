@@ -87,7 +87,8 @@ public sealed partial class AsociadorRespuesta(
     Reloj reloj,
     Microsoft.Extensions.Options.IOptions<OpcionesAsociacion> opciones,
     ILogger<AsociadorRespuesta> logger,
-    DescargaPdfEnlace? descargaEnlace = null) : IAsociadorRespuesta
+    DescargaPdfEnlace? descargaEnlace = null,
+    OpcionesBuzon? opcionesBuzon = null) : IAsociadorRespuesta
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan Colombia = TimeSpan.FromHours(-5);
@@ -225,7 +226,7 @@ public sealed partial class AsociadorRespuesta(
         foreach (var p in pistas)
             candidatosPorPista[p] = await CandidatosAsync(p, correo.RecibidoEn, ct).ConfigureAwait(false);
         var remitente = new Pista(MetodoAsociacionCorreo.RemitenteYFecha, Dominio(correo.Remitente) ?? string.Empty, "remitente");
-        if (remitente.Valor.Length > 0)
+        if (remitente.Valor.Length > 0 && !EsProbador(correo.Remitente))
             candidatosPorPista[remitente] = await CandidatosPorRemitenteAsync(remitente.Valor, correo.RecibidoEn, ct).ConfigureAwait(false);
 
         // En DatosExtraidos solo quedan las pistas que coincidieron en la base (JULES: ni cédulas ni números sueltos del cuerpo).
@@ -520,7 +521,8 @@ public sealed partial class AsociadorRespuesta(
         ArgumentNullException.ThrowIfNull(dp);
         if (Dominio(remitente) is not { } dominio)
             return false;
-        if (DominiosGenericos.Contains(dominio))
+        // QA/DEV (SoloRemitentes): un probador vale como del organismo solo si es EXACTAMENTE un buzón de destino del DP.
+        if (DominiosGenericos.Contains(dominio) || EsProbador(remitente))
             return dp.CorreosDestino.Any(c => string.Equals(c.Trim(), remitente!.Trim().Trim('<', '>'), StringComparison.OrdinalIgnoreCase));
         return (await DominiosDelDpAsync(dp, ct).ConfigureAwait(false)).Contains(dominio);
     }
@@ -536,7 +538,8 @@ public sealed partial class AsociadorRespuesta(
         ArgumentNullException.ThrowIfNull(dp);
         // F0e: aprender exige dmarc=pass; .gov.co se aprende solo, otro dominio solo confirmado; genérico nunca.
         var regla = AprendizajeDominio(correo.Remitente, correo.AutenticacionRemitente);
-        if (regla == Aprendizaje.No || (regla == Aprendizaje.Opcional && !confirmado) || Dominio(correo.Remitente) is not { } dominio)
+        // Un probador (QA/DEV) nunca enseña dominios.
+        if (EsProbador(correo.Remitente) || regla == Aprendizaje.No || (regla == Aprendizaje.Opcional && !confirmado) || Dominio(correo.Remitente) is not { } dominio)
             return null;
         if ((await DominiosDelDpAsync(dp, ct).ConfigureAwait(false)).Contains(dominio))
             return null;
@@ -547,6 +550,9 @@ public sealed partial class AsociadorRespuesta(
         });
         return dominio;
     }
+
+    /// <summary>El remitente es uno de los probadores de <see cref="OpcionesBuzon.SoloRemitentes"/> (QA/DEV).</summary>
+    private bool EsProbador(string? remitente) => opcionesBuzon is { Restringido: true } o && o.EsRemitentePermitido(remitente);
 
     public const string OrigenAprendido = "APRENDIDO";
 
@@ -572,7 +578,7 @@ public sealed partial class AsociadorRespuesta(
         if (descargaEnlace is null || string.IsNullOrWhiteSpace(correo.Cuerpo) || DescargaPdfEnlace.Enlaces(correo.Cuerpo).Count == 0)
             return (null, null, null);
         var candidatos = new HashSet<Guid>();
-        if (Dominio(correo.Remitente) is { } dom && !DominiosGenericos.Contains(dom) && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla)
+        if (Dominio(correo.Remitente) is { } dom && !DominiosGenericos.Contains(dom) && !EsProbador(correo.Remitente) && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla)
             candidatos.UnionWith(await CandidatosPorRemitenteAsync(dom, correo.RecibidoEn, ct).ConfigureAwait(false));
         foreach (var p in pistas)
             candidatos.UnionWith(await CandidatosAsync(p, correo.RecibidoEn, ct).ConfigureAwait(false));
@@ -634,7 +640,7 @@ public sealed partial class AsociadorRespuesta(
     {
         ArgumentNullException.ThrowIfNull(correo);
         ArgumentNullException.ThrowIfNull(dp);
-        if (HostDescargaPendiente(correo.DatosExtraidos) is not { } host || !HostAprendible(host))
+        if (HostDescargaPendiente(correo.DatosExtraidos) is not { } host || !HostAprendible(host) || EsProbador(correo.Remitente))
             return null;
         var dmarc = ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente);
         if (dmarc == Dmarc.Falla)

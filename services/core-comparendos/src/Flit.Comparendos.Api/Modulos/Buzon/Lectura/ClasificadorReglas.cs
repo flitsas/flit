@@ -51,10 +51,12 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
 
     private readonly string[] _remitentesRuido;
     private readonly Regex[] _asuntosRuido;
+    private readonly OpcionesBuzon _opciones;
 
     public ClasificadorReglas(OpcionesBuzon opciones)
     {
         ArgumentNullException.ThrowIfNull(opciones);
+        _opciones = opciones;
         _remitentesRuido = opciones.RemitentesRuido.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.Trim().ToLowerInvariant()).ToArray();
         _asuntosRuido = opciones.AsuntosRuido.Where(r => !string.IsNullOrWhiteSpace(r))
             .Select(r => new Regex(r, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200))).ToArray();
@@ -69,6 +71,18 @@ public sealed partial class ClasificadorReglas : IClasificadorCorreo
         var asunto = Normalizar(mensaje.Asunto);
         var cuerpo = Normalizar(mensaje.Cuerpo is { Length: > MaximoCuerpo } c ? c[..MaximoCuerpo] : mensaje.Cuerpo);
         var texto = asunto + "\n" + cuerpo;
+
+        // QA/DEV (SoloRemitentes): lo que no viene de un probador es ruido, sin mirar nada más; lo del probador no pasa por
+        // los filtros de ruido (su dirección es de flitsas.com) y se clasifica por el contenido.
+        if (_opciones.Restringido)
+        {
+            if (!_opciones.EsRemitentePermitido(mensaje.Remitente))
+                return ClasificacionCorreo.Ruido;
+            return Fondo.Any(s => texto.Contains(s, StringComparison.Ordinal)) ? ClasificacionCorreo.RespuestaFondo
+                : Estudio.Any(s => texto.Contains(s, StringComparison.Ordinal)) ? ClasificacionCorreo.EnEstudio
+                : Radicacion.Any(s => texto.Contains(s, StringComparison.Ordinal)) ? ClasificacionCorreo.AcuseRadicacion
+                : ClasificacionCorreo.Otro;
+        }
 
         // Primero el tráfico de V1 (también sus rebotes y acuses de lectura): no se guarda ni pasa a la IA.
         var crudo = (mensaje.Asunto ?? string.Empty) + "\n" + (mensaje.Cuerpo is { Length: > MaximoCuerpo } b ? b[..MaximoCuerpo] : mensaje.Cuerpo);
