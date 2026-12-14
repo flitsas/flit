@@ -60,6 +60,9 @@ public static class Program
         AddTransportes(builder);
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddScoped<EnvioDeCorreo>();
+        // Épica #14915: cuentas de envío permitidas por clave (Notificaciones:Remitentes) y su transporte SMTP.
+        builder.Services.AddSingleton(sp => new CuentasDeEnvio(sp.GetRequiredService<IConfiguration>()));
+        builder.Services.TryAddScoped<ITransporteDeCuenta, TransporteSmtpDeCuenta>();
         // HU #13354: trabajos de correo desde el bus (notificaciones.email.send, con reintentos y .dlq).
         // HU #13356: webhooks salientes (notificaciones.webhook.send) con filtro de destinos internos, reintentos y .dlq.
         builder.Services.TryAddSingleton<IFiltroDestinosWebhook, FiltroDestinosPublicos>();

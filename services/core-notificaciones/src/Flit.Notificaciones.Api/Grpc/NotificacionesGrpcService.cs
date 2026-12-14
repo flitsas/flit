@@ -21,6 +21,7 @@ namespace Flit.Notificaciones.Api.Grpc;
 /// </summary>
 internal sealed class NotificacionesGrpcService(
     EnvioDeCorreo envio,
+    CuentasDeEnvio cuentas,
     NotificacionesDb db,
     CorreoPorCanal porCanal,
     EmailSettings smtp,
@@ -38,11 +39,18 @@ internal sealed class NotificacionesGrpcService(
         if (string.IsNullOrWhiteSpace(correo.DestinatarioEmail) || string.IsNullOrWhiteSpace(correo.Plantilla))
             throw Invalido("El correo necesita destinatario y plantilla.");
 
-        var pedido = new PedidoDeEnvio(
-            CorreoMapeo.AMensaje(correo, caller.TenantId),
-            CorreoMapeo.ACanal(correo.Canal),
-            Origen(caller.ClientId),
-            BuzonControlado: EsBuzonDePruebas(request, caller.ClientId));
+        var origen = Origen(caller.ClientId);
+        var canal = CorreoMapeo.ACanal(correo.Canal);
+        var cuenta = ResolverCuenta(correo, canal, origen);
+        var mensaje = CorreoMapeo.AMensaje(correo, caller.TenantId);
+        if (correo.HasResponderA)
+        {
+            if (canal != CanalCorreo.FlitSmtp)
+                throw Invalido("«responder_a» solo aplica al canal FLIT.");
+            mensaje = mensaje with { ReplyToEmail = ResponderAValido(correo.ResponderA) ?? throw Invalido("«responder_a» debe ser una sola dirección de correo válida.") };
+        }
+
+        var pedido = new PedidoDeEnvio(mensaje, canal, origen, BuzonControlado: EsBuzonDePruebas(request, caller.ClientId), Cuenta: cuenta);
         var (resultado, entregaId) = await envio.EnviarAsync(pedido, context.CancellationToken).ConfigureAwait(false);
         return new EnviarCorreoResponse
         {
@@ -106,6 +114,32 @@ internal sealed class NotificacionesGrpcService(
             info.RemitenteNombre = nombre;
         return info;
     }
+
+    /// <summary>
+    /// Épica #14915: la cuenta de envío pedida por su clave. Sin clave → null (la del canal, como siempre). Una clave que no
+    /// existe, o que este servicio no puede usar, se rechaza: nunca se envía con otra cuenta.
+    /// </summary>
+    private CuentaDeEnvio? ResolverCuenta(Correo correo, CanalCorreo canal, string origen)
+    {
+        if (!correo.HasRemitenteClave)
+            return null;
+        if (canal != CanalCorreo.FlitSmtp)
+            throw Invalido("«remitente_clave» solo aplica al canal FLIT.");
+        var (resultado, cuenta) = cuentas.Resolver(correo.RemitenteClave, origen);
+        return resultado switch
+        {
+            ResolucionCuenta.Valida => cuenta,
+            ResolucionCuenta.NoPermitida => throw new RpcException(new Status(StatusCode.PermissionDenied, "Este servicio no puede enviar con esa cuenta de envío.")),
+            _ => throw Invalido("La cuenta de envío pedida no existe en este ambiente."),
+        };
+    }
+
+    /// <summary>
+    /// La dirección de <c>responder_a</c> si es UNA dirección válida (sin lista, nombre visible ni saltos de línea); si no, null.
+    /// La misma regla que aplica el transporte SMTP (<see cref="SmtpEmailSender.ResolveReplyTo"/>).
+    /// </summary>
+    internal static string? ResponderAValido(string valor) =>
+        SmtpEmailSender.ResolveReplyTo(new EmailMessage(null, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty) { ReplyToEmail = valor });
 
     /// <summary>
     /// HU #13881: la exención del desvío (HU #11372) es solo del banco de pruebas de core-api, que lo pide de forma explícita.
