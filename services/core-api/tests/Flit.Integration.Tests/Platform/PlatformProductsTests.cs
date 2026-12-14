@@ -100,8 +100,8 @@ public sealed class PlatformProductsTests(PostgresDatabaseFixture fixture) : Pos
                     await cmd.ExecuteNonQueryAsync();
                 }
 
-                // Cuatro del catálogo + `caja` (DDL 199) + `demo`, que el DDL 119 vuelve a sembrar: sin duplicados.
-                (await ctx.Set<ProductEntity>().CountAsync()).Should().Be(6);
+                // Cuatro del catálogo + `caja` (DDL 199) + `iruc` + `demo`, que el DDL 119 vuelve a sembrar: sin duplicados.
+                (await ctx.Set<ProductEntity>().CountAsync()).Should().Be(7);
             }
             finally
             {
