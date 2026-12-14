@@ -83,7 +83,7 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
     [Theory]
     [InlineData(CanalIngesta.SimitNit, false, null, false, EtapaSimit.Comparendo)]
     [InlineData(CanalIngesta.SimitNit, true, null, false, EtapaSimit.Multa)]
-    [InlineData(CanalIngesta.SimitPlaca, false, ListaSimit.Multas, false, EtapaSimit.Multa)]
+    [InlineData(CanalIngesta.SimitPlaca, false, ListaSimit.Multas, false, EtapaSimit.Comparendo)]
     [InlineData(CanalIngesta.SimitNit, false, ListaSimit.Comparendos, false, EtapaSimit.Comparendo)]
     [InlineData(CanalIngesta.SimitNit, true, ListaSimit.Multas, true, EtapaSimit.CobroCoactivo)]
     [InlineData(CanalIngesta.SimitNit, false, null, true, EtapaSimit.CobroCoactivo)]
@@ -132,6 +132,19 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
     // ── Ingesta ──────────────────────────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task Etapa_ListaMultasSinNumeroDeResolucion_EsComparendo_YConResolucionEsMulta()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, nit) = await EmpresaConNitAsync();
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("E-0005", "multas", "Pendiente"), Item("E-0006", "multas", "Pendiente", "9005", new DateOnly(2026, 8, 7))]);
+
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+
+        (await Comparendo(empresa, "E0005")).EtapaSimit.Should().Be(EtapaSimit.Comparendo);
+        (await Comparendo(empresa, "E0006")).EtapaSimit.Should().Be(EtapaSimit.Multa);
+    }
+
+    [Fact]
     public async Task Ingesta_GuardaLaLista_YCalculaLaEtapaDeCadaFila()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -142,7 +155,7 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
         await api.CicloAsync(CanalIngesta.SimitNit, empresa);
 
         var multa = await Comparendo(empresa, "E0001");
-        (multa.ListaSimit, multa.EtapaSimit).Should().Be((ListaSimit.Multas, EtapaSimit.Multa));
+        (multa.ListaSimit, multa.EtapaSimit).Should().Be((ListaSimit.Multas, EtapaSimit.Comparendo), "la lista «multas» sin número de resolución no es prueba de multa");
         multa.EtapaSimitCambiadaEn.Should().NotBeNull();
         var comparendo = await Comparendo(empresa, "E0002");
         (comparendo.ListaSimit, comparendo.EtapaSimit).Should().Be((ListaSimit.Comparendos, EtapaSimit.Comparendo));
@@ -151,7 +164,7 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
     }
 
     [Fact]
-    public async Task Ingesta_UnNumeroEsUnComparendo_PasaDeComparendosAMultas_SinDuplicar_YNoRetrocede()
+    public async Task Ingesta_UnNumeroEsUnComparendo_PasaDeListaComparendosAMultas_SinDuplicar_YNoRetrocede()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var (empresa, nit) = await EmpresaConNitAsync();
@@ -159,12 +172,12 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
         await api.CicloAsync(CanalIngesta.SimitNit, empresa);
         (await Comparendo(empresa, "E0010")).EtapaSimit.Should().Be(EtapaSimit.Comparendo);
 
-        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("E-0010", "multas", resolucion: "9001", fechaResolucion: new DateOnly(2026, 8, 7))]);
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("E-0010", "multas")]);
         await api.CicloAsync(CanalIngesta.SimitNit, empresa);
 
         (await api.EnDbAsync(db => db.Comparendos.CountAsync(c => c.TenantId == empresa && c.NumeroNormalizado == "E0010"))).Should().Be(1);
         var c = await Comparendo(empresa, "E0010");
-        (c.ListaSimit, c.EtapaSimit).Should().Be((ListaSimit.Multas, EtapaSimit.Multa));
+        (c.ListaSimit, c.EtapaSimit).Should().Be((ListaSimit.Multas, EtapaSimit.Comparendo), "pasar de lista no cambia la etapa sin resolución");
 
         api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("E-0010", "comparendos")]);
         await api.CicloAsync(CanalIngesta.SimitNit, empresa);

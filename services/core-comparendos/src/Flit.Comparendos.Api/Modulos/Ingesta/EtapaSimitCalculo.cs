@@ -6,8 +6,9 @@ namespace Flit.Comparendos.Api.Modulos.Ingesta;
 
 /// <summary>
 /// Frente 7 (contrato §2.1): en qué etapa está un comparendo según SIMIT. «Multa» solo con prueba (un número de
-/// resolución, la lista «multas» o un estado de la fuente que la configuración declaró como multa); «Cobro coactivo»
-/// cuando la fuente lo dice. Nunca se deduce por fechas. Las fuentes que no son SIMIT (municipal, OCR) no tienen etapa.
+/// resolución o un estado de la fuente que la configuración declaró como multa); «Cobro coactivo» cuando la fuente lo
+/// dice. Nunca se deduce por fechas. La lista de origen NO decide: en Verifik la lista «multas» trae comparendos
+/// pendientes sin resolución (ensayo real de S1, 14-12-2026); solo sirve para saber de dónde vino. Las fuentes que no son SIMIT (municipal, OCR) no tienen etapa.
 /// </summary>
 public static class EtapaSimitCalculo
 {
@@ -21,7 +22,7 @@ public static class EtapaSimitCalculo
             return null;
         if (c.EnCobroCoactivo)
             return EtapaSimit.CobroCoactivo;
-        if (conResolucion || c.ListaSimit == ListaSimit.Multas || EstadoCuentaComoMulta(c, estadosQueSonMulta))
+        if (conResolucion || EstadoCuentaComoMulta(c, estadosQueSonMulta))
             return EtapaSimit.Multa;
         return EtapaSimit.Comparendo;
     }

@@ -117,8 +117,8 @@ public sealed class EtapaSimitBordesTests(ApiConResoluciones api) : IClassFixtur
         var (empresa, nit) = await EmpresaAsync(false);
         api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa(
         [
-            Item("Z-0030", "multas", new DateOnly(2026, 10, 1)), Item("Z-0031", "comparendos", new DateOnly(2026, 10, 1)),
-            Item("Z-0032", "multas", new DateOnly(2025, 1, 2)), Item("Z-0033", "comparendos", new DateOnly(2025, 1, 2)),
+            Item("Z-0030", "multas", new DateOnly(2026, 10, 1), "8030"), Item("Z-0031", "comparendos", new DateOnly(2026, 10, 1)),
+            Item("Z-0032", "multas", new DateOnly(2025, 1, 2), "8032"), Item("Z-0033", "comparendos", new DateOnly(2025, 1, 2)),
         ]);
         await api.CicloAsync(CanalIngesta.SimitNit, empresa);
         var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer, Permisos.BandejaExportar]));
