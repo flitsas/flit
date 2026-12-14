@@ -168,26 +168,59 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
             return false;
         if (s.Scheme != Uri.UriSchemeHttps || !s.IsDefaultPort || !string.IsNullOrEmpty(s.UserInfo) || !s.Host.Equals("graph.microsoft.com", StringComparison.OrdinalIgnoreCase))
             return false;
-        var forma = (tipo == TipoEnlace.Mensajes ? RutaMensajesCarpeta() : RutaCarpetas()).Match(s.AbsolutePath);
+        var forma = (tipo == TipoEnlace.Mensajes ? RutaMensajesCarpeta() : RutaCarpetas()).Match(RutaNormalizada(s));
         if (!forma.Success)
             return false;
         var usuario = Uri.UnescapeDataString(forma.Groups[1].Value);
-        var usuarioConsulta = Uri.UnescapeDataString(c.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(2) ?? string.Empty);
+        var usuarioConsulta = RutaNormalizada(c).Split('/', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(2) ?? string.Empty;
         return !usuario.Contains('@', StringComparison.Ordinal) || usuario.Equals(usuarioConsulta, StringComparison.OrdinalIgnoreCase);
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"^/v1\.0/users/([^/]+)/mailFolders(?:/[^/]+|\('[^/']+'\))/messages$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^/v1\.0/users/([^/]+)/mailFolders/[^/]+/messages$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex RutaMensajesCarpeta();
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"^/v1\.0/users/([^/]+)/mailFolders(?:(?:/[^/]+|\('[^/']+'\))/childFolders)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    [System.Text.RegularExpressions.GeneratedRegex(@"^/v1\.0/users/([^/]+)/mailFolders(?:/[^/]+/childFolders)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex RutaCarpetas();
 
+    /// <summary>
+    /// GIA (ronda 5): la API devuelve los enlaces también en forma canónica, <c>users('id')/mailFolders('id')/…</c> (a veces
+    /// con <c>%27</c>). Se lleva a <c>users/id/mailFolders/id/…</c> antes de validar; algo que no encaje sigue sin seguirse.
+    /// </summary>
+    internal static string RutaNormalizada(Uri u) =>
+        ParentesisConComillas().Replace(Uri.UnescapeDataString(u.AbsolutePath), m => "/" + m.Groups[1].Value);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\('([^/']*)'\)", System.Text.RegularExpressions.RegexOptions.None, 100)]
+    private static partial System.Text.RegularExpressions.Regex ParentesisConComillas();
+
+    // JULES (ronda 5): el usuario de la API (su id) se fija con el primer enlace de la lectura, y un enlace de mensajes no
+    // puede apuntar a una carpeta excluida (salvo el perfil del no deseado, que la recorre a propósito).
+    private string? _usuarioApi;
+    private readonly HashSet<string> _idsExcluidos = new(StringComparer.Ordinal);
+
     /// <summary>El enlace a la página siguiente, validado; null si no hay. Uno inválido es una falla de lectura (con diagnóstico).</summary>
-    private static string? Siguiente(JsonElement raiz, string consulta, TipoEnlace tipo)
+    private string? Siguiente(JsonElement raiz, string consulta, TipoEnlace tipo, bool permitirExcluida = false)
     {
         if (Texto(raiz, "@odata.nextLink") is not { Length: > 0 } n)
             return null;
-        return SiguienteValido(n, consulta, tipo) ? n : throw new ErrorLecturaBuzon($"enlace de página con forma inesperada ({RutaSegura(n)})");
+        if (!SiguienteValido(n, consulta, tipo))
+            throw new ErrorLecturaBuzon($"enlace de página con forma inesperada ({RutaSegura(n)})");
+        var segmentos = RutaNormalizada(new Uri(n)).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var usuario = segmentos.ElementAtOrDefault(2) ?? string.Empty;
+        if (!usuario.Contains('@', StringComparison.Ordinal))
+        {
+            _usuarioApi ??= usuario;
+            if (!string.Equals(_usuarioApi, usuario, StringComparison.OrdinalIgnoreCase))
+                throw new ErrorLecturaBuzon($"enlace de página a otro usuario ({RutaSegura(n)})");
+        }
+
+        if (tipo == TipoEnlace.Mensajes && !permitirExcluida)
+        {
+            var carpeta = segmentos.ElementAtOrDefault(4) ?? string.Empty;
+            if (_idsExcluidos.Contains(carpeta) || CarpetasExcluidas.Contains(carpeta, StringComparer.OrdinalIgnoreCase))
+                throw new ErrorLecturaBuzon($"enlace de página a una carpeta excluida ({RutaSegura(n)})");
+        }
+
+        return n;
     }
 
     /// <summary>
@@ -238,6 +271,8 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
             var excluida = raizExcluida ?? (raices.TryGetValue(id, out var r) ? r : null);
             var total = (int)Math.Min(int.MaxValue, Entero(h, "totalItemCount") ?? 0);
             lista.Add(new Carpeta(id, excluida ?? Texto(h, "displayName") ?? "(sin nombre)", total, excluida is not null));
+            if (excluida is not null)
+                _idsExcluidos.Add(id);
             if (Entero(h, "childFolderCount") is > 0)
                 await HijasAsync($"{Raiz}users/{Usuario}/mailFolders/{Uri.EscapeDataString(id)}/childFolders?$select=id,displayName,childFolderCount,totalItemCount&$top=250",
                     excluida, raices, lista, nivel + 1, ct).ConfigureAwait(false);
@@ -264,7 +299,7 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
                 using var json = await GetJsonAsync(url, ct, tamanoPagina: 500).ConfigureAwait(false);
                 foreach (var m in Valores(json.RootElement))
                     remitentes.Add(Remitente(m));
-                if (Siguiente(json.RootElement, url, TipoEnlace.Mensajes) is not { } n)
+                if (Siguiente(json.RootElement, url, TipoEnlace.Mensajes, permitirExcluida: true) is not { } n)
                     return (remitentes.Count, remitentes, false, null);
                 url = n;
             }
@@ -326,8 +361,10 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     private async Task<string?> AutenticacionAsync(string idMensaje, CancellationToken ct)
     {
         var url = $"{Raiz}users/{Usuario}/messages/{Uri.EscapeDataString(idMensaje)}?$select=internetMessageHeaders";
-        using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
-        if (Propiedad(json.RootElement, "internetMessageHeaders") is not { ValueKind: JsonValueKind.Array } cabeceras)
+        // JULES: por mensaje no se reintenta (la lectura no debe quedar minutos con la transacción abierta): si falla, la
+        // carpeta queda incompleta y la próxima lectura lo repite.
+        using var json = await GetJsonSiExisteAsync(url, ct).ConfigureAwait(false);
+        if (json is null || Propiedad(json.RootElement, "internetMessageHeaders") is not { ValueKind: JsonValueKind.Array } cabeceras)
             return null;
         foreach (var c in cabeceras.EnumerateArray())
         {
@@ -342,8 +379,10 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     private async Task<IReadOnlyList<AdjuntoBuzon>> AdjuntosAsync(string idMensaje, CancellationToken ct)
     {
         var url = $"{Raiz}users/{Usuario}/messages/{Uri.EscapeDataString(idMensaje)}/attachments?$select=id,name,contentType,size,isInline";
-        using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
+        using var json = await GetJsonSiExisteAsync(url, ct).ConfigureAwait(false);
         var lista = new List<AdjuntoBuzon>();
+        if (json is null)
+            return lista;
         foreach (var a in Valores(json.RootElement))
         {
             if (Texto(a, "@odata.type") != "#microsoft.graph.fileAttachment")
@@ -357,9 +396,9 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         return lista;
     }
 
-    private async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct, int tamanoPagina = 50)
+    private async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct, int tamanoPagina = 50, bool reintentar = true)
     {
-        using var respuesta = await GetAsync(url, ct, tamanoPagina).ConfigureAwait(false);
+        using var respuesta = await GetAsync(url, ct, tamanoPagina, reintentar).ConfigureAwait(false);
         await using var stream = await respuesta.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         try
         {
@@ -371,13 +410,29 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         }
     }
 
+    /// <summary>
+    /// Por mensaje (cabeceras, adjuntos): sin reintentos y un 404 (lo movieron o borraron entre el listado y el pedido) es
+    /// «no hay» en vez de cortar la carpeta (GIA). Otro error sí la deja incompleta.
+    /// </summary>
+    private async Task<JsonDocument?> GetJsonSiExisteAsync(string url, CancellationToken ct)
+    {
+        try
+        {
+            return await GetJsonAsync(url, ct, reintentar: false).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
     public const int MaxReintentos = 3;
 
     /// <summary>
     /// Única salida a la API: GET. Ronda 5: ante 429 o 5xx reintenta hasta <see cref="MaxReintentos"/> veces (Retry-After de
     /// la API, hasta 20 s; si no, espera exponencial). Si sigue fallando, lanza con el código y la ruta saneada en el mensaje.
     /// </summary>
-    private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken ct, int tamanoPagina = 50)
+    private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken ct, int tamanoPagina = 50, bool reintentar = true)
     {
         for (var intento = 0; ; intento++)
         {
@@ -391,7 +446,7 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
             var estado = (int)respuesta.StatusCode;
             var espera = respuesta.Headers.RetryAfter?.Delta;
             respuesta.Dispose();
-            if ((estado == 429 || estado >= 500) && intento < MaxReintentos)
+            if (reintentar && (estado == 429 || estado >= 500) && intento < MaxReintentos)
             {
                 var ms = espera is { } d ? Math.Min(20_000, d.TotalMilliseconds) : Math.Max(0, opciones.EsperaReintentoMs) * Math.Pow(2, intento);
                 await Task.Delay(TimeSpan.FromMilliseconds(ms), time, ct).ConfigureAwait(false);

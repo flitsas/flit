@@ -445,6 +445,10 @@ public sealed class BuzonLecturaUnitTests
         BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/mailFolders/F-INBOX/messages?$skiptoken=2", consulta).Should().BeTrue();
         BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users/0000-guid/mailFolders('AAMkAD=')/messages?$skiptoken=2", consulta).Should().BeTrue("ronda 5: la API reescribe el usuario y la carpeta con sus ids");
         BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/messages?$skiptoken=2", consulta).Should().BeFalse("no es una carpeta");
+        BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users('0000-guid')/mailFolders('AAMkAD=')/messages?$skip=50", consulta).Should().BeTrue("GIA: forma canónica de la API");
+        BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users(%270000-guid%27)/mailFolders(%27AAMkAD%3D%27)/messages?$skip=50", consulta).Should().BeTrue("con %27");
+        BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users('0000-guid')/mailFolders('AAMk')/childFolders?$skip=1", consulta, BuzonGraph.TipoEnlace.Carpetas).Should().BeTrue();
+        BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users('gerente@flitsas.com')/mailFolders('AAMk')/messages", consulta).Should().BeFalse("otro buzón por dirección");
         BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users/g/mailFolders/F/messages/F2/attachments", consulta).Should().BeFalse();
         BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users/g/mailFolders/F/childFolders?$skiptoken=1", consulta, BuzonGraph.TipoEnlace.Carpetas).Should().BeTrue();
         BuzonGraph.SiguienteValido("https://graph.microsoft.com/v1.0/users/g/mailFolders?$skiptoken=1", consulta, BuzonGraph.TipoEnlace.Carpetas).Should().BeTrue();
@@ -518,6 +522,87 @@ public sealed class BuzonLecturaUnitTests
         lectura.Pendiente.Should().BeTrue();
         BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-10T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture),
             "la marca no pasa de la carpeta que falló, aunque Archivo llegó más lejos");
+    }
+
+    [Fact]
+    public async Task Una_pagina_siguiente_a_otro_usuario_o_a_una_carpeta_excluida_no_se_sigue()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", """
+            { "value": [], "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/guid-buzon/mailFolders/F-INBOX/messages?$skiptoken=a" }
+            """);
+        http.Responder("$skiptoken=a", """
+            { "value": [], "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/guid-OTRO/mailFolders/F-INBOX/messages?$skiptoken=b" }
+            """);
+        http.Responder("mailFolders/F-ARCH/messages?", """
+            { "value": [], "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/guid-buzon/mailFolders('F-JUNK')/messages?$skiptoken=c" }
+            """);
+
+        var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+
+        lectura.Fallas.Should().HaveCount(2).And.Contain(f => f.StartsWith("enlace de página a otro usuario", StringComparison.Ordinal))
+            .And.Contain(f => f.StartsWith("enlace de página a una carpeta excluida", StringComparison.Ordinal));
+        http.Pedidos.Should().NotContain(p => p.Url.Contains("$skiptoken=b", StringComparison.Ordinal) || p.Url.Contains("$skiptoken=c", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Las_paginas_en_forma_canonica_se_siguen_en_mensajes_y_en_el_listado_de_carpetas()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders?$select=", """
+            { "value": [ { "id": "F-INBOX", "displayName": "Bandeja de entrada", "childFolderCount": 0, "totalItemCount": 6 } ],
+              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users('guid-buzon')/mailFolders?$skip=1" }
+            """);
+        http.Responder("mailFolders?$skip=1", """{ "value": [ { "id": "F-ARCH", "displayName": "Archivo", "childFolderCount": 0, "totalItemCount": 1 } ] }""");
+        http.Responder("mailFolders/F-INBOX/messages?", """
+            { "value": [ { "id": "A", "internetMessageId": "<a@x>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ],
+              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users('guid-buzon')/mailFolders('F-INBOX')/messages?$skip=50" }
+            """);
+        http.Responder("messages?$skip=50", """{ "value": [ { "id": "B", "internetMessageId": "<b@x>", "subject": "s", "receivedDateTime": "2026-12-11T15:00:00Z", "hasAttachments": false } ] }""");
+        http.Responder("mailFolders/F-ARCH/messages?", """{ "value": [] }""");
+
+        var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+
+        lectura.Fallas.Should().BeEmpty();
+        lectura.Pendiente.Should().BeFalse();
+        lectura.Mensajes.Select(m => m.MessageId).Should().Equal("<a@x>", "<b@x>");
+        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-11T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture), "la marca avanza");
+    }
+
+    [Fact]
+    public async Task Un_mensaje_que_ya_no_existe_no_corta_la_carpeta()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", """
+            { "value": [ { "id": "A", "internetMessageId": "<a@x>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": true },
+                         { "id": "B", "internetMessageId": "<b@x>", "subject": "s", "receivedDateTime": "2026-12-11T15:00:00Z", "hasAttachments": false } ] }
+            """);
+        http.Responder("messages/A/attachments?", "{}", HttpStatusCode.NotFound);
+        http.Responder("messages/A?$select=internetMessageHeaders", "{}", HttpStatusCode.NotFound);
+
+        var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+
+        lectura.Fallas.Should().BeEmpty();
+        lectura.Mensajes.Select(m => m.MessageId).Should().Equal("<a@x>", "<b@x>");
+        lectura.Mensajes[0].Adjuntos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Por_mensaje_no_se_reintenta_la_carpeta_queda_incompleta()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", """{ "value": [ { "id": "A", "internetMessageId": "<a@x>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": true } ] }""");
+        http.Responder("messages/A/attachments?", "{}", HttpStatusCode.TooManyRequests);
+
+        var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+
+        http.Pedidos.Count(p => p.Url.Contains("messages/A/attachments", StringComparison.Ordinal)).Should().Be(1);
+        lectura.Fallas.Should().ContainSingle().Which.Should().StartWith("El buzón respondió 429 en users/{buzón}/messages/");
+        lectura.Pendiente.Should().BeTrue();
     }
 
     [Fact]
