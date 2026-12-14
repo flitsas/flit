@@ -75,4 +75,10 @@ public enum NotificationTrigger
 
     // Aviso diario al mandatario: su validación de identidad vence por fin de rango (HU #14790, Feature #14787).
     MandatarioIdentityExpiryNotice,
+
+    /// <summary>
+    /// Nuevo mensaje publicado en el muro OT ↔ SuperAdmin de un trámite (plantilla <c>tramites.muro-mensaje</c>).
+    /// Épica #14775 (HU 2.2) — despachado por <c>ProcedureMessageEmailDispatcher</c>.
+    /// </summary>
+    ProcedureMessagePublished,
 }
