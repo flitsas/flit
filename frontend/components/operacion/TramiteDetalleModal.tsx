@@ -37,6 +37,8 @@ import {
 import { tramitesClient } from '@/lib/api/tramites-client';
 import { ConsultaModeProvider } from './ConsultaModeContext';
 import { StatusBadge } from '@/components/atom/StatusBadge';
+import { usePermissions } from '@/hooks/usePermissions';
+import { TramiteMuroMensajesCard } from '@/components/tramites/mensajes/TramiteMuroMensajesCard';
 import {
   COPY_DOCUMENTOS_FUERA_DE_ALCANCE,
   COPY_SECCION_FUERA_DE_ALCANCE,
@@ -200,6 +202,7 @@ export function TramiteDetalleModal({
   consultaMode = false,
   initialPanel = null,
 }: TramiteDetalleModalProps) {
+  const { isSuperAdmin: esSuperAdmin } = usePermissions();
   const readOnly = readOnlyProp || consultaMode;
   const [detail, setDetail] = useState<ProcedureInstanceDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1086,6 +1089,17 @@ export function TramiteDetalleModal({
                 </>
               )}
             </div>
+
+            {/* Épica #14775 (HU 2.4) — Muro espejo de mensajes exclusivo para SuperAdmin. */}
+            {esSuperAdmin && !consultaMode && instanceId ? (
+              <div className="mt-4" data-testid="superadmin-muro-mensajes-section">
+                <TramiteMuroMensajesCard
+                  procedureInstanceId={instanceId}
+                  surface="superadmin"
+                  isSuperAdmin
+                />
+              </div>
+            ) : null}
           </div>
         )}
       </DetalleTramiteShell>

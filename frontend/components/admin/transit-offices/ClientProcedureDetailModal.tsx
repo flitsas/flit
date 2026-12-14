@@ -26,6 +26,8 @@ import { OtDetalleTramiteVehiculo } from "./detalle/OtDetalleTramiteVehiculo";
 import { OtDetalleDocumentos } from "./detalle/OtDetalleDocumentos";
 import { useOtVisorArchivo } from "./detalle/useOtVisorArchivo";
 import { OtCargando } from "./detalle/OtDetallePrimitivos";
+import { TramiteMuroMensajesCard } from "@/components/tramites/mensajes/TramiteMuroMensajesCard";
+import { usePermissions } from "@/hooks/usePermissions";
 import { pendientesDelTramite } from "./detalle/ot-detalle-pendientes";
 import {
   OT_APROBAR_GRADIENTE,
@@ -154,6 +156,7 @@ export function ClientProcedureDetailModal({
   onAssignPlate,
   showApprovalActions = false,
 }: ClientProcedureDetailModalProps) {
+  const { isSuperAdmin: esSuperAdmin } = usePermissions();
   /** La banda de aviso explica por qué el pie está deshabilitado; los botones la referencian. */
   const avisosId = useId();
   const [detail, setDetail] = useState<OtClientProcedure | null>(procedure);
@@ -555,6 +558,17 @@ export function ClientProcedureDetailModal({
           {visorArchivo.visor}
         </div>
       ) : null}
+
+      {/* Épica #14775 (HU 2.3) — Muro de mensajes anclado al radicado (OT ↔ SuperAdmin). */}
+      <div className="mb-3" data-testid="ot-muro-mensajes-section">
+        <TramiteMuroMensajesCard
+          procedureInstanceId={row.id}
+          surface="ot"
+          transitOfficeId={scope?.transitOfficeId ?? null}
+          isSuperAdmin={esSuperAdmin}
+          readOnly={readOnly}
+        />
+      </div>
 
       {SECCIONES.map((s) => (
         <OtDetalleAcordeon

@@ -62,6 +62,7 @@ internal static class ApiEndpoints
         app.MapAdminCompanyChildrenConfigEndpoints();
         app.MapAdminCompanyChildrenInvitationsEndpoints();
         app.MapAdminOtEndpoints();
+        app.MapAdminOtProcedureMessagesEndpoints(); // Épica #14775 (HU 2.1) — muro de mensajes OT
         app.MapAdminOtMetricsEndpoints();
         app.MapAdminOtPortalMarcaEndpoints();
         app.MapAdminOtPortalDominioEndpoints();

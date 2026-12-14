@@ -209,6 +209,11 @@ public static class InfrastructureExtensions
         services.AddScoped<IdentityHelp.IIdentityHelpDispatchStore, IdentityHelp.IdentityHelpDispatchStore>();
         services.AddScoped<IdentityHelp.IdentityHelpDispatcher>();
         services.AddHostedService<IdentityHelp.IdentityHelpDispatchProcessor>();
+        // Épica #14775 (HU 2.2, ADR-0091) — worker de despacho de correos del muro de mensajes por trámite (OT ↔ SuperAdmin).
+        services.Configure<ProcedureMessages.ProcedureMessageEmailOptions>(
+            configuration.GetSection(ProcedureMessages.ProcedureMessageEmailOptions.SectionName));
+        services.AddScoped<ProcedureMessages.ProcedureMessageEmailDispatcher>();
+        services.AddHostedService<ProcedureMessages.ProcedureMessageEmailDispatchProcessor>();
         // HU #12310 — lecturas del Historial (cross-tenant, pantalla de plataforma).
         services.AddScoped<Flit.Tramites.Application.UseCases.RuntConfirmation.IRuntConfirmationHistoryReader,
             RuntConfirmation.RuntConfirmationHistoryReader>();
