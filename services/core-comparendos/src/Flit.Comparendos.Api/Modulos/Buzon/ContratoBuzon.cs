@@ -14,13 +14,23 @@ public sealed record MensajeBuzon(
     /// arriba). Null si no se supo. Va a <c>correo_entrante.autenticacion_remitente</c>; nunca a logs.
     /// </summary>
     public string? AutenticacionRemitente { get; init; }
+
+    /// <summary>Ronda 3 (s7, aditivo): nombre de la carpeta del buzón donde está el correo. Null si no se supo (simulado).</summary>
+    public string? Carpeta { get; init; }
 }
 
 /// <summary>Adjunto todavía en el buzón; se descarga con <see cref="IBuzonCorreo.DescargarAdjuntoAsync"/>.</summary>
 public sealed record AdjuntoBuzon(string IdEnBuzon, string Nombre, string ContentType, long TamanoBytes);
 
 /// <summary>Una lectura incremental: los mensajes nuevos y el cursor para la siguiente.</summary>
-public sealed record LecturaBuzon(IReadOnlyList<MensajeBuzon> Mensajes, string? Cursor);
+public sealed record LecturaBuzon(IReadOnlyList<MensajeBuzon> Mensajes, string? Cursor)
+{
+    /// <summary>Ronda 3 (s7, aditivo): correos vistos en carpetas excluidas (enviados, borradores…), por nombre. Solo se cuentan.</summary>
+    public IReadOnlyDictionary<string, int> Excluidos { get; init; } = new Dictionary<string, int>();
+
+    /// <summary>Quedaron páginas por leer: la próxima lectura sigue con <see cref="Cursor"/>.</summary>
+    public bool Pendiente { get; init; }
+}
 
 /// <summary>
 /// Acceso de SOLO LECTURA al buzón de respuestas. Nunca borra, mueve ni marca correos (el buzón lo comparte V1).

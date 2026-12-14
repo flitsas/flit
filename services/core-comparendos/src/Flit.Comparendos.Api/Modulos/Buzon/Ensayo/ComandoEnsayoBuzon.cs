@@ -69,7 +69,8 @@ public static class ComandoEnsayoBuzon
             {
                 TenantId = buzonOpciones.TenantId, ClientId = buzonOpciones.ClientId, ClientSecret = buzonOpciones.ClientSecret,
                 CertificadoBase64 = buzonOpciones.CertificadoBase64, CertificadoClave = buzonOpciones.CertificadoClave, Buzon = buzonOpciones.Buzon,
-                DiasIniciales = opciones.Dias, PaginasPorLectura = (opciones.MaxCorreos / 50) + 2,
+                // Todas las carpetas en la ventana (el ruido de avisos también cuenta en las páginas): hasta 5.000 correos.
+                DiasIniciales = opciones.Dias, PaginasPorLectura = 100,
             };
             buzon = new BuzonGraph(app.Services.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
                 app.Services.GetRequiredService<TokenGraph>(), ventana, app.Services.GetRequiredService<TimeProvider>());

@@ -21,6 +21,9 @@ public sealed record OpcionesEnsayo(int Dias = 7, int MaxCorreos = 300, bool Sin
 /// <summary>Un adjunto tal como lo trataría la lectura: nombre recortado y si pasaría el filtro.</summary>
 public sealed record AdjuntoEnsayo(string Nombre, long TamanoBytes, bool PdfValido, string? Motivo);
 
+/// <summary>Cuántos correos de la ventana hay en una carpeta del buzón (las excluidas solo se cuentan).</summary>
+public sealed record CarpetaEnsayo(string Nombre, int Correos, bool Excluida);
+
 /// <summary>Un candidato con lo justo para reconocerlo.</summary>
 public sealed record CandidatoEnsayo(Guid DerechoPeticionId, string RadicadoDp, string Empresa, string? Placa, string? Organismo);
 
@@ -30,6 +33,7 @@ public sealed record CorreoEnsayo(
     string Remitente,
     string Asunto,
     string? Extracto,
+    string? Carpeta,
     string Clasificacion,
     bool Ruido,
     string? YaGuardado,
@@ -64,6 +68,7 @@ public sealed record ReporteEnsayo(
     int Leidos,
     bool Truncado,
     int OmitidosPorRestriccion,
+    IReadOnlyList<CarpetaEnsayo> PorCarpeta,
     IReadOnlyDictionary<string, int> PorDecision,
     IReadOnlyList<CorreoEnsayo> Correos);
 
@@ -112,6 +117,11 @@ public sealed partial class EnsayoBuzon(
     {
         var lectura = await buzon.LeerNuevosAsync(null, ct).ConfigureAwait(false);
         var mensajes = lectura.MensajesUnicos();
+        // Ronda 3: dónde cae el correo (antes de filtrar por la lista de QA: solo nombres de carpeta y cantidades).
+        var porCarpeta = mensajes.GroupBy(m => m.Carpeta ?? "(sin dato)", StringComparer.Ordinal)
+            .Select(g => new CarpetaEnsayo(g.Key, g.Count(), false))
+            .Concat(lectura.Excluidos.Select(kv => new CarpetaEnsayo(kv.Key, kv.Value, true)))
+            .OrderByDescending(c => c.Correos).ThenBy(c => c.Nombre, StringComparer.Ordinal).ToList();
         // JULES: en modo restringido (QA/DEV) lo que no es de un probador ni aparece en el reporte: solo se cuenta.
         var omitidos = 0;
         if (opcionesBuzon is { Restringido: true } restringido)
@@ -120,7 +130,7 @@ public sealed partial class EnsayoBuzon(
             mensajes = mensajes.Where(m => restringido.EsRemitentePermitido(m.Remitente)).ToList();
         }
 
-        var truncado = mensajes.Count > opciones.MaxCorreos;
+        var truncado = lectura.Pendiente || mensajes.Count > opciones.MaxCorreos;
         mensajes = mensajes.OrderByDescending(m => m.RecibidoEn).Take(Math.Max(1, opciones.MaxCorreos)).ToList();
         var ids = mensajes.Select(m => Recortar(m.MessageId.Trim(), 998)).ToList();
         var guardados = await db.CorreosEntrantes.AsNoTracking().Where(c => ids.Contains(c.MessageId))
@@ -134,7 +144,7 @@ public sealed partial class EnsayoBuzon(
         }
 
         var porDecision = correos.GroupBy(c => c.Decision).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        return new ReporteEnsayo(reloj.Ahora, origen, direccionBuzon, opciones.Dias, lector.Disponible, soloLectura, correos.Count, truncado, omitidos, porDecision, correos);
+        return new ReporteEnsayo(reloj.Ahora, origen, direccionBuzon, opciones.Dias, lector.Disponible, soloLectura, correos.Count, truncado, omitidos, porCarpeta, porDecision, correos);
     }
 
     private async Task<CorreoEnsayo> EvaluarMensajeAsync(MensajeBuzon m, string? yaGuardado, OpcionesEnsayo opciones, CancellationToken ct)
@@ -147,7 +157,7 @@ public sealed partial class EnsayoBuzon(
         if (clasificacion == ClasificacionCorreo.Ruido)
         {
             // Lo mismo que la lectura real: ni el correo ni sus adjuntos se tocan.
-            return new CorreoEnsayo(m.RecibidoEn, Remitente(m.Remitente), Privado(m.Asunto, 120) ?? string.Empty, null, clasificacion.ToString(), true, yaGuardado,
+            return new CorreoEnsayo(m.RecibidoEn, Remitente(m.Remitente), Privado(m.Asunto, 120) ?? string.Empty, null, Privado(m.Carpeta, 60), clasificacion.ToString(), true, yaGuardado,
                 dmarc.ToString(), dominio, aprendizaje, null, [], hosts, null, null, null, 0, null, [], 0, [], "Ruido (no se guardaría)", null, null,
                 "Correo ajeno a los derechos de petición (V1 o remitente propio).", null);
         }
@@ -181,7 +191,7 @@ public sealed partial class EnsayoBuzon(
             _ => "Descartaría",
         };
         return new CorreoEnsayo(
-            m.RecibidoEn, Remitente(m.Remitente), Privado(m.Asunto, 120) ?? string.Empty, Privado(m.Cuerpo, MaxExtracto), clasificacion.ToString(), false, yaGuardado,
+            m.RecibidoEn, Remitente(m.Remitente), Privado(m.Asunto, 120) ?? string.Empty, Privado(m.Cuerpo, MaxExtracto), Privado(m.Carpeta, 60), clasificacion.ToString(), false, yaGuardado,
             dmarc.ToString(), dominio, aprendizaje, delOrganismo, adjuntos, hosts, Privado(e.PdfEnlace?.Nombre, 80), e.MotivoEnlace, e.HostDescargaNoConfiable, e.PdfsLeidos,
             e.Lectura?.Tipo.ToString(),
             e.PistasValidadas.Select(p => $"{p.Metodo}: {(p.Metodo == MetodoAsociacionCorreo.DocumentoPeticionario ? AsociadorRespuesta.Enmascarar(p.Valor) : p.Valor)} ({p.Origen})").ToList(),
@@ -329,13 +339,18 @@ public sealed partial class EnsayoBuzon(
         if (r.OmitidosPorRestriccion > 0)
             sb.AppendLine(c, $"- Modo restringido: {r.OmitidosPorRestriccion} correos de otros remitentes se ignoraron y no se listan.");
         sb.AppendLine();
+        sb.AppendLine("| Carpeta | Correos en la ventana | Se lee |");
+        sb.AppendLine("|---|---|---|");
+        foreach (var carpeta in r.PorCarpeta)
+            sb.AppendLine(c, $"| {Celda(Privado(carpeta.Nombre, 60))} | {carpeta.Correos} | {(carpeta.Excluida ? "no (excluida)" : "sí")} |");
+        sb.AppendLine();
         sb.AppendLine("| Decisión | Correos |");
         sb.AppendLine("|---|---|");
         foreach (var (k, v) in r.PorDecision)
             sb.AppendLine(c, $"| {Celda(Grupo(k))} | {v} |");
         sb.AppendLine();
-        sb.AppendLine("| Recibido | Remitente | Asunto | Clasificación | DMARC | Pistas | Decisión | Sentido sugerido |");
-        sb.AppendLine("|---|---|---|---|---|---|---|---|");
+        sb.AppendLine("| Recibido | Carpeta | Remitente | Asunto | Clasificación | DMARC | Pistas | Decisión | Sentido sugerido |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|");
         foreach (var x in r.Correos)
         {
             var decision = x.Motivo is { Length: > 0 } && !x.Decision.StartsWith("Asociaría", StringComparison.Ordinal) ? $"{x.Decision}: {x.Motivo}" : x.Decision;
@@ -343,7 +358,7 @@ public sealed partial class EnsayoBuzon(
                 decision += $" · enlace termina en `{h}` (se aprende al asignar a mano)";
             if (x.YaGuardado is { } g)
                 decision += $" · ya está en la base ({g})";
-            sb.AppendLine(c, $"| {x.RecibidoEn.ToOffset(TimeSpan.FromHours(-5)):MM-dd HH:mm} | {Celda(x.Remitente)} | {Celda(x.Asunto)} | {x.Clasificacion}{(x.Ruido ? " (ruido)" : string.Empty)} | {x.Dmarc} | {Celda(string.Join("; ", x.PistasValidadas))} | {Celda(decision)} | {x.SentidoSugerido ?? "—"} |");
+            sb.AppendLine(c, $"| {x.RecibidoEn.ToOffset(TimeSpan.FromHours(-5)):MM-dd HH:mm} | {Celda(x.Carpeta)} | {Celda(x.Remitente)} | {Celda(x.Asunto)} | {x.Clasificacion}{(x.Ruido ? " (ruido)" : string.Empty)} | {x.Dmarc} | {Celda(string.Join("; ", x.PistasValidadas))} | {Celda(decision)} | {x.SentidoSugerido ?? "—"} |");
         }
 
         return sb.ToString();
