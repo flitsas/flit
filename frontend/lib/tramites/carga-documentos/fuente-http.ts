@@ -9,7 +9,7 @@ import {
 import { ErrorCargaDocumentos, type LoteCreado, type ResultadoSubidaZip } from './zip';
 import { normalizarLote } from './lote';
 import { normalizarResultado } from './resultado';
-import { normalizarActualizados, normalizarRevision } from './revision';
+import { normalizarActualizados, normalizarRevision, tipoVisible, TEXTO_VER_NO_VISIBLE } from './revision';
 
 /**
  * Épica #14676 · HU 5.2 — fuente HTTP real de la ventana de carga de documentos. Usa el mismo cliente
@@ -234,6 +234,22 @@ const guardarDecisiones: FuenteCargaDocumentos['guardarDecisiones'] = async (lot
   }
 };
 
+const obtenerContenidoArchivo: FuenteCargaDocumentos['obtenerContenidoArchivo'] = async (loteId, archivoId, signal, tenantId) => {
+  try {
+    const res = await fetch(apiUrl(rutaLote(loteId, `/archivos/${encodeURIComponent(archivoId)}/contenido`)), {
+      headers: tenantHeader(tenantId),
+      signal,
+    });
+    if (!res.ok) throw aErrorCarga(res.status, await res.text().catch(() => ''));
+    const tipo = tipoVisible(res.headers.get('content-type'));
+    if (!tipo) throw new ErrorCargaDocumentos(415, 'archivo_tipo_no_visible', TEXTO_VER_NO_VISIBLE);
+    // El Blob toma el tipo ya validado de la lista, nunca el que traiga el cuerpo.
+    return new Blob([await res.blob()], { type: tipo });
+  } catch (e) {
+    throw aErrorDeLlamada(e);
+  }
+};
+
 const confirmarLote: FuenteCargaDocumentos['confirmarLote'] = async (loteId, tenantId) => {
   try {
     await request<void>(rutaLote(loteId, '/confirmar'), { method: 'POST', headers: tenantHeader(tenantId) });
@@ -311,6 +327,7 @@ export const fuenteHttpCargaDocumentos: FuenteCargaDocumentos = {
   cancelarLote,
   obtenerRevision,
   guardarDecisiones,
+  obtenerContenidoArchivo,
   confirmarLote,
   obtenerResultado,
   reintentarLote,

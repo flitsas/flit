@@ -690,3 +690,41 @@ export function nombreNoCoincideConTipo(
 }
 
 const BOLSAS_GENERICAS: ReadonlySet<string> = new Set(['otro', 'otros', 'otro_documento', 'anexos_generales']);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Botón «Ver» de la fila (abre el archivo temporal en una pestaña nueva)
+
+export const TEXTO_VER = 'Ver';
+export const TEXTO_VER_ABRIENDO = 'Abriendo…';
+export const TEXTO_VER_NO_DISPONIBLE = 'Este archivo ya no está disponible.';
+export const TEXTO_VER_NO_VISIBLE = 'Este archivo no se puede ver en el navegador.';
+export const TEXTO_VER_DEMASIADAS = 'Estás abriendo muchos archivos a la vez. Espera un momento.';
+export const TEXTO_VER_ERROR = 'No se pudo abrir el archivo. Inténtalo de nuevo.';
+
+/** Tipos que el navegador puede mostrar sin riesgo; cualquier otro `Content-Type` no se abre. */
+export const TIPOS_VISIBLES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const;
+
+/** `Content-Type` normalizado (sin parámetros, en minúsculas) si está en la lista permitida; si no, null. */
+export function tipoVisible(contentType: string | null | undefined): string | null {
+  const t = (contentType ?? '').split(';')[0]!.trim().toLowerCase();
+  return (TIPOS_VISIBLES as readonly string[]).includes(t) ? t : null;
+}
+
+/** «Ver» solo en documentos: ni en contenedores zip ni en archivos con error. */
+export function puedeVerArchivo(i: Pick<ItemRevision, 'esError' | 'nombre' | 'mimetype'>): boolean {
+  if (i.esError) return false;
+  const mime = (i.mimetype ?? '').toLowerCase();
+  if (mime.includes('zip')) return false;
+  return !/\.zip$/i.test(i.nombre);
+}
+
+/** Mensaje de la fila cuando falla «Ver»: 410 y 415 con su texto; otros, el `detail` del servidor o el genérico. */
+export function textoErrorVer(e: { status?: number; codigo?: string | null; message?: string } | null | undefined): string {
+  if (e?.status === 410 || e?.codigo === 'archivo_no_disponible') return TEXTO_VER_NO_DISPONIBLE;
+  if (e?.status === 415 || e?.codigo === 'archivo_tipo_no_visible') return TEXTO_VER_NO_VISIBLE;
+  if (e?.status === 429 || e?.codigo === 'demasiadas_aperturas') {
+    return e.message && !/^Error \d+/.test(e.message) ? e.message : TEXTO_VER_DEMASIADAS;
+  }
+  if (e?.status && e.status >= 400 && e.status < 500 && e.message && !/^Error \d+/.test(e.message)) return e.message;
+  return TEXTO_VER_ERROR;
+}

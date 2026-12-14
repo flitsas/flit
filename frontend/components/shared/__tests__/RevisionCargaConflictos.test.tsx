@@ -114,7 +114,7 @@ describe('RevisionCargaModal · conflictos y prenda (HU 5.6)', () => {
     await screen.findByRole('checkbox', { name: 'Cargar a4.pdf' });
     const fila = screen.getAllByTestId('fila-archivo-revision').find((f) => f.dataset.archivo === 'a4')!;
     expect(within(fila).getByText(/Lo cargó FLITO y no se reemplaza\./)).toBeInTheDocument();
-    expect(within(fila).queryByRole('button')).toBeNull();
+    expect(within(fila).queryByRole('button', { name: /^(?!Ver ).*/ })).toBeNull();
     expect(within(fila).getByRole('checkbox')).toBeDisabled();
   });
 

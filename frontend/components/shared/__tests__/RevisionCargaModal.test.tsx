@@ -452,7 +452,7 @@ describe('RevisionCargaModal · ajustes de usabilidad', () => {
     await montar({ id: 'L1', tramites: [tramiteCon(1, [it1])], sinAsignar: [] });
     const fila = screen.getByTestId('fila-archivo-revision');
     expect(within(fila).getByText(/Lo cargó FLITO y no se reemplaza/)).toBeInTheDocument();
-    expect(within(fila).queryByRole('button')).toBeNull();
+    expect(within(fila).queryByRole('button', { name: /^(?!Ver ).*/ })).toBeNull();
   });
 
   it('3 · no repite el tipo bajo el nombre y deja el tamaño junto al nombre', async () => {

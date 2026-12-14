@@ -24,6 +24,7 @@ import {
   type ItemRevision,
   type RevisionLote,
 } from '@/lib/tramites/carga-documentos/revision';
+import { liberarUrlsVer } from '@/lib/tramites/carga-documentos/urls-ver';
 import { CLAVE_SIN_TRAMITE, GrupoRevision } from './revision-carga/GrupoRevision';
 import { AvisoReemplazoMasivo } from './revision-carga/ConflictosCarga';
 
@@ -61,6 +62,8 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
   const [confirmandoCancelar, setConfirmandoCancelar] = useState(false);
   const [abiertos, setAbiertos] = useState<ReadonlySet<string>>(new Set());
   const regionLista = useRegionVivaLista();
+  // Al cerrar la ventana se sueltan las URLs de los archivos abiertos con «Ver».
+  useEffect(() => liberarUrlsVer, []);
 
   // Grupos: un pase por los archivos en su orden de llegada; el trámite actual de cada uno manda.
   const { grupos, sinAsignar } = useMemo(() => {
@@ -225,6 +228,8 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
                 <div className="space-y-3">
                   {sinAsignar.length > 0 ? (
                     <GrupoRevision
+                      loteId={loteId}
+                      tenantId={tenantId}
                       tramite={null}
                       archivos={sinAsignar}
                       tramites={hayTramitesParaAsignar ? datos.tramites : []}
@@ -240,6 +245,8 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
                   {grupos.map((g) => (
                     <GrupoRevision
                       key={g.tramite.instanceId}
+                      loteId={loteId}
+                      tenantId={tenantId}
                       tramite={g.tramite}
                       archivos={g.archivos}
                       tramites={datos.tramites}

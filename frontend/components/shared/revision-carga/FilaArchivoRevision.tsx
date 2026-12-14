@@ -1,12 +1,18 @@
 'use client';
 
-import { memo, useId } from 'react';
+import { memo, useEffect, useId, useRef, useState } from 'react';
+import { Cargador } from '@flit/ui/Loader';
+import { Icono } from '@flit/ui/Icono';
 import {
   chipDe,
   etiquetaTipoDocumento,
   etiquetaTramite,
   formatearTamano,
   nombreNoCoincideConTipo,
+  puedeVerArchivo,
+  TEXTO_VER,
+  TEXTO_VER_ABRIENDO,
+  textoErrorVer,
   TEXTO_NOMBRE_NO_COINCIDE,
   textoMotivo,
   type FaltanteRevision,
@@ -14,6 +20,8 @@ import {
   type OpcionTipo,
   type TramiteRevision,
 } from '@/lib/tramites/carga-documentos/revision';
+import { obtenerFuenteCargaDocumentos } from '@/lib/tramites/carga-documentos/fuente';
+import { registrarUrlVer } from '@/lib/tramites/carga-documentos/urls-ver';
 import { ChipRevisionCarga } from './ChipRevisionCarga';
 import { AccionConflictoFila } from './ConflictosCarga';
 
@@ -23,6 +31,9 @@ const SELECT_CLS =
   'disabled:cursor-not-allowed disabled:opacity-60';
 
 export interface FilaArchivoRevisionProps {
+  /** Lote y compañía de trabajo para «Ver»; sin lote no hay botón. */
+  loteId?: string;
+  tenantId?: string;
   item: ItemRevision;
   /** Trámite del grupo (null en «Carpeta sin trámite»). */
   tramite: TramiteRevision | null;
@@ -35,8 +46,44 @@ export interface FilaArchivoRevisionProps {
   onTramite: (archivoId: string, instanceId: string) => void;
 }
 
-function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar, onTipo, onTramite }: FilaArchivoRevisionProps) {
+function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar, onTipo, onTramite }: FilaArchivoRevisionProps) {
   const uid = useId();
+  const [viendo, setViendo] = useState(false);
+  const [errorVer, setErrorVer] = useState<string | null>(null);
+  const montada = useRef(true);
+  useEffect(() => {
+    montada.current = true;
+    return () => {
+      montada.current = false;
+    };
+  }, []);
+  const puedeVer = !!loteId && puedeVerArchivo(item);
+
+  const ver = async () => {
+    if (!loteId || viendo) return;
+    setViendo(true);
+    setErrorVer(null);
+    // La pestaña se abre ANTES del await (con el clic aún vigente) para que el navegador no la bloquee.
+    let pestana: Window | null = null;
+    try {
+      pestana = window.open('', '_blank');
+      if (pestana) pestana.opener = null;
+    } catch {
+      pestana = null;
+    }
+    try {
+      const blob = await obtenerFuenteCargaDocumentos().obtenerContenidoArchivo(loteId, item.archivoId, undefined, tenantId);
+      const url = URL.createObjectURL(blob);
+      if (pestana) pestana.location.href = url;
+      else window.open(url, '_blank', 'noopener,noreferrer');
+      registrarUrlVer(url);
+    } catch (e) {
+      pestana?.close();
+      if (montada.current) setErrorVer(textoErrorVer(e as { status?: number; codigo?: string | null; message?: string }));
+    } finally {
+      if (montada.current) setViendo(false);
+    }
+  };
   const motivoId = `${uid}-motivo`;
   const opciones: readonly OpcionTipo[] = tramite?.opcionesTipo ?? [];
   const faltantes: readonly FaltanteRevision[] = tramite?.faltantes ?? [];
@@ -69,6 +116,19 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 text-sm font-semibold text-[color:var(--di-text-primary)] [overflow-wrap:anywhere]">{item.nombre}</span>
           {tamano ? <span className="text-xs text-[color:var(--di-text-tertiary)]">{tamano}</span> : null}
+          {puedeVer ? (
+            <button
+              type="button"
+              data-testid="boton-ver-archivo"
+              aria-label={`Ver ${item.nombre}`}
+              disabled={viendo}
+              onClick={() => void ver()}
+              className="inline-flex min-h-6 items-center gap-1 rounded-[7px] px-1.5 text-xs font-semibold text-[color:var(--di-action)] outline-none transition hover:underline focus-visible:shadow-[var(--kit-sombra)] disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!"
+            >
+              {viendo ? <Cargador className="h-4! w-4!" /> : <Icono nombre="ojo" size={14} />}
+              {viendo ? TEXTO_VER_ABRIENDO : TEXTO_VER}
+            </button>
+          ) : null}
           <ChipRevisionCarga chip={chip} />
         </div>
         {!elegirTipo || (item.carpeta && !tramite) ? (
@@ -88,6 +148,15 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
             className="m-0 mt-0.5 text-xs font-semibold text-[color:var(--badge-warning-fg)] [overflow-wrap:anywhere]"
           >
             {TEXTO_NOMBRE_NO_COINCIDE}
+          </p>
+        ) : null}
+        {errorVer ? (
+          <p
+            role="alert"
+            data-testid="error-ver-archivo"
+            className="m-0 mt-0.5 text-xs font-semibold text-[color:var(--badge-danger-fg)] [overflow-wrap:anywhere]"
+          >
+            {errorVer}
           </p>
         ) : null}
         <AccionConflictoFila item={item} tramite={tramite} deshabilitado={deshabilitado} onMarcar={onMarcar} />

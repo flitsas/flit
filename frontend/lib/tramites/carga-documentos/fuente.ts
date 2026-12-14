@@ -60,6 +60,11 @@ export interface FuenteCargaDocumentos {
   obtenerRevision(loteId: string, signal?: AbortSignal, tenantId?: string): Promise<RevisionLote>;
   /** HU 5.5: `PATCH …/revision`; todo o nada (400 no guarda nada). Devuelve los ítems reevaluados. */
   guardarDecisiones(loteId: string, decisiones: readonly DecisionRevision[], tenantId?: string): Promise<ItemRevision[]>;
+  /**
+   * `GET …/lotes/{id}/archivos/{archivoId}/contenido`: el archivo temporal para el botón «Ver». 404 `lote_no_encontrado`,
+   * 410 `archivo_no_disponible`, 415 `archivo_tipo_no_visible`.
+   */
+  obtenerContenidoArchivo(loteId: string, archivoId: string, signal?: AbortSignal, tenantId?: string): Promise<Blob>;
   /** HU 5.5 (ruta de la HU 3.4): `POST …/confirmar`. 404/405 mientras la ruta no exista. El resultado es de la HU 5.7. */
   confirmarLote(loteId: string, tenantId?: string): Promise<void>;
   /**
@@ -140,6 +145,9 @@ export const fuenteSimulada: FuenteCargaDocumentos = {
   },
   async guardarDecisiones() {
     return [];
+  },
+  async obtenerContenidoArchivo() {
+    return new Blob(['%PDF'], { type: 'application/pdf' });
   },
   async confirmarLote() {},
   async obtenerResultado(loteId) {

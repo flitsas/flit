@@ -22,6 +22,9 @@ import { AvisoDeTramite } from './ConflictosCarga';
 import { FilaArchivoRevision } from './FilaArchivoRevision';
 
 export interface GrupoRevisionProps {
+  /** Lote y compañía de trabajo: el botón «Ver» de cada fila pide el archivo con ellos. */
+  loteId?: string;
+  tenantId?: string;
   /** null = «Carpeta sin trámite». */
   tramite: TramiteRevision | null;
   archivos: readonly ItemRevision[];
@@ -37,7 +40,7 @@ export interface GrupoRevisionProps {
 
 export const CLAVE_SIN_TRAMITE = '__sin_tramite__';
 
-function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilitado, onAlternar, onMarcar, onTipo, onTramite }: GrupoRevisionProps) {
+function Grupo({ loteId, tenantId, tramite, archivos, tramites, ocrHabilitado, abierto, deshabilitado, onAlternar, onMarcar, onTipo, onTramite }: GrupoRevisionProps) {
   const uid = useId();
   const tituloId = `${uid}-t`;
   const panelId = `${uid}-p`;
@@ -158,6 +161,8 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
               <FilaArchivoRevision
                 key={a.archivoId}
                 item={a}
+                loteId={loteId}
+                tenantId={tenantId}
                 tramite={tramite}
                 tramites={tramites}
                 ocrHabilitado={ocrHabilitado}
@@ -187,6 +192,8 @@ const igualesArreglos = (a: readonly unknown[], b: readonly unknown[]) => a.leng
 export const GrupoRevision = memo(
   Grupo,
   (a, b) =>
+    a.loteId === b.loteId &&
+    a.tenantId === b.tenantId &&
     a.tramite === b.tramite &&
     a.abierto === b.abierto &&
     a.deshabilitado === b.deshabilitado &&
