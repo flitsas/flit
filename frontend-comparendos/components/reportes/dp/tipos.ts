@@ -16,7 +16,11 @@ export interface FilaDp {
 
 export interface ReporteDp {
   tasaExito: number | null;
+  /** Solo los favorables confirmados (Frente 2). */
   ahorro: number;
+  /** Frente 2: favorables automáticos sin confirmar; no cuentan en la tasa ni en el ahorro de arriba. */
+  ahorroPorConfirmar?: number;
+  dpPorConfirmar?: number;
   favorables: number;
   desfavorables: number;
   /** A hoy: todo lo enviado que espera respuesta, como en el Resumen. */

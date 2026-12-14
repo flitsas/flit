@@ -1,0 +1,39 @@
+Authentication-Results: spf=pass (sender IP is 203.0.113.10)
+ smtp.mailfrom=movilidad.ejemplo.gov.co; dkim=pass (signature was verified)
+ header.d=movilidad.ejemplo.gov.co;dmarc=pass action=none
+ header.from=movilidad.ejemplo.gov.co;compauth=pass reason=100
+From: <respuestas@movilidad.ejemplo.gov.co>
+To: tramitesvehiculos@flitsas.com
+Subject: Respuesta a su radicado 202500000000003
+Date: Tue, 04 Nov 2025 09:15:00 -0500
+Message-ID: <muestra-06-dmarc-pass@flit.test>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============8625086088649686422=="
+
+--===============8625086088649686422==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Respetado(a) se=C3=B1or(a):
+
+La Secretar=C3=ADa de Movilidad da respuesta a su radicado 202500000000003 so=
+bre el comparendo 00000000000000000001 de la placa AAA000. La decisi=C3=B3n d=
+e fondo se encuentra en el documento adjunto.
+
+[Muestra sint=C3=A9tica para pruebas de autenticaci=C3=B3n del remitente: no =
+corresponde a ning=C3=BAn correo real.]
+
+--===============8625086088649686422==
+Content-Type: application/pdf
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="respuesta.pdf"
+MIME-Version: 1.0
+
+JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2Jq
+CjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2Jq
+CjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAyMDAg
+MTAwXSA+PgplbmRvYmoKeHJlZgowIDQKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAw
+MDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAp0cmFpbGVyCjw8
+IC9TaXplIDQgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjE4NgolJUVPRgo=
+
+--===============8625086088649686422==--

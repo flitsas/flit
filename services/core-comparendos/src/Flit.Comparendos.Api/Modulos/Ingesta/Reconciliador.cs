@@ -38,7 +38,7 @@ public sealed class Contadores
 /// sus campos y cada cambio queda registrado [Excel C2]; solo se marcan ausentes los comparendos si la consulta fue
 /// exitosa [Excel C3]; un comparendo se inactiva cuando no está en ninguna de sus fuentes y se reactiva si vuelve,
 /// salvo que lo haya inactivado un operador [Excel C4 propuesta]; si tenía un DP enviado, el DP queda favorable
-/// [Excel C14].
+/// por confirmar y vuelve a esperar respuesta si reaparece (Frente 2, antes [Excel C14]).
 /// </summary>
 public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorOt mapeador, Capacidades capacidades, Reloj reloj)
 {
@@ -116,10 +116,12 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         c.NitConsultado = clave.Documento;
         // HU #13712: la API de contratos solo para los NIT que el SuperAdmin marcó (y la empresa con la integración encendida).
         c.EstadoConsultaContraventor = await Contraventor.ConsultaPorApi.EstadoInicialAsync(db, config, c, ct).ConfigureAwait(false);
-        c.EnCobroCoactivo = EsCobroCoactivo(c.EstadoFuente);
-        if (c.NombreInfractor is null && clave.IdentificacionId is { } idNit)
+        c.EnCobroCoactivo = EsCobroCoactivo(c);
+        // Sin nombre, o con el enmascarado de la fuente («NO*** FI***»): el titular de la identificación vigilada, si lo hay.
+        if ((c.NombreInfractor is null || EsNombreEnmascarado(c.NombreInfractor)) && clave.IdentificacionId is { } idNit)
         {
-            c.NombreInfractor = await db.IdentificacionesMonitoreadas.Where(n => n.Id == idNit).Select(n => n.NombreTitular).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            c.NombreInfractor = await db.IdentificacionesMonitoreadas.Where(n => n.Id == idNit).Select(n => n.NombreTitular).FirstOrDefaultAsync(ct).ConfigureAwait(false)
+                ?? c.NombreInfractor;
         }
 
         c.OrganismoTransitoId = await mapeador.MapearAsync(item.Secretaria, ct, c.NumeroNormalizado).ConfigureAwait(false);
@@ -183,6 +185,10 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                 AplicarYRegistrar(c, clave, cicloId, item, false);
             contadores.DuplicadasOtraFuente++;
         }
+
+        // Frente 2 (HU #15030): si vuelve a aparecer, la respuesta automática (por confirmar o confirmada) era falsa.
+        if (reaparece && await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false) is { } dp)
+            DerechosPeticion.RespuestaAutomaticaDp.Revertir(c, dp, TipoEventoTimeline.DpRevertidoReaparicion, Actor.Sistema, timeline);
 
         if (!c.Activo && reaparece)
         {
@@ -253,9 +259,9 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         if (campos.Contains("secretaria_texto"))
             c.OrganismoTransitoId = await mapeador.MapearAsync(c.SecretariaTexto, ct, c.NumeroNormalizado).ConfigureAwait(false) ?? c.OrganismoTransitoId;
 
-        if (campos.Contains("estado_fuente"))
+        if (campos.Overlaps(["estado_fuente", "estado_cartera", "numero_coactivo"]))
         {
-            var coactivo = EsCobroCoactivo(c.EstadoFuente);
+            var coactivo = EsCobroCoactivo(c);
             if (coactivo != c.EnCobroCoactivo)
             {
                 c.EnCobroCoactivo = coactivo;
@@ -297,18 +303,12 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
                     contadores.Inactivadas++;
                 }
 
+                // Frente 2 (HU #15030): queda «favorable por confirmar», salvo que esté pagado o trasladado (entonces sigue Enviado).
                 var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == c.Id, ct).ConfigureAwait(false);
-                if (dp is { Estado: EstadoDp.Enviado })
+                if (dp is { Estado: EstadoDp.Enviado }
+                    && !DerechosPeticion.RespuestaAutomaticaDp.ImpideFavorable(c, await db.Pagos.AnyAsync(p => p.ComparendoId == c.Id, ct).ConfigureAwait(false)))
                 {
-                    dp.Estado = EstadoDp.Respondido;
-                    dp.RespuestaSentido = SentidoRespuestaOt.Favorable;
-                    dp.RespuestaOrigen = OrigenRespuestaOt.AutomaticaDesaparicion;
-                    dp.RespuestaFecha = hoy;
-                    dp.RespuestaRegistradaEn = ahora;
-                    c.EstadoGestion = EstadoGestion.RespuestaOt;
-                    timeline.Agregar(c, TipoEventoTimeline.DpFavorableAutomatico,
-                        $"El comparendo desapareció de la fuente con el DP {dp.Radicado} enviado: se marcó FAVORABLE automáticamente.", Actor.Sistema,
-                        relacionadoTipo: "derecho_peticion", relacionadoId: dp.Id);
+                    DerechosPeticion.RespuestaAutomaticaDp.MarcarPorConfirmar(c, dp, hoy, ahora, timeline);
                     contadores.DpFavorableAutomatico++;
                 }
             }
@@ -366,6 +366,24 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
     /// <summary>Cobro coactivo: el estado de la fuente contiene «COACTIV» (S-52; el patrón se ajusta cuando se conozcan los valores reales).</summary>
     public static bool EsCobroCoactivo(string? estado) => TextoNormalizado.De(estado).Contains("COACTIV", StringComparison.Ordinal);
 
+    /// <summary>
+    /// Frente 2 (HU #15036): en cobro coactivo si lo dice el estado de la fuente o el estado de cartera. El número de
+    /// coactivo solo decide cuando no hay estado de cartera: una multa que salió del coactivo (acuerdo, pendiente) lo
+    /// conserva, y como lo ausente no borra, la marca quedaría encendida para siempre. «0» es relleno, no un número.
+    /// </summary>
+    public static bool EsCobroCoactivo(Comparendo c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
+        if (EsCobroCoactivo(c.EstadoFuente))
+            return true;
+        return string.IsNullOrWhiteSpace(c.EstadoCartera)
+            ? c.NumeroCoactivo is { } n && n.Trim().TrimStart('0').Length > 0
+            : EsCobroCoactivo(c.EstadoCartera);
+    }
+
+    /// <summary>Nombre que la fuente entrega enmascarado con asteriscos (Verifik: «NO*** FI***»). No es un nombre real.</summary>
+    public static bool EsNombreEnmascarado(string? nombre) => nombre?.Contains('*', StringComparison.Ordinal) == true;
+
     private static string Hash(ItemFuente item) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(item, Json))));
 
     /// <summary>La fuente sobrescribe todos sus campos (RN-024); el número normalizado no cambia.</summary>
@@ -386,7 +404,10 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         c.Placa = Placa.Normalizar(i.Placa) ?? (string.IsNullOrWhiteSpace(i.Placa) ? c.Placa : i.Placa.Trim().ToUpperInvariant());
         c.TipoDocumentoInfractor = i.TipoDocumentoInfractor ?? c.TipoDocumentoInfractor;
         c.NumeroDocumentoInfractor = Texto(i.NumeroDocumentoInfractor, c.NumeroDocumentoInfractor);
-        c.NombreInfractor = Texto(i.NombreInfractor, c.NombreInfractor);
+        // Un nombre enmascarado nunca pisa uno completo (de otra fuente, del OCR o del titular vigilado).
+        c.NombreInfractor = EsNombreEnmascarado(i.NombreInfractor) && !string.IsNullOrWhiteSpace(c.NombreInfractor) && !EsNombreEnmascarado(c.NombreInfractor)
+            ? c.NombreInfractor
+            : Texto(i.NombreInfractor, c.NombreInfractor);
         c.CodigoInfraccion = i.CodigoInfraccion is { Length: > 10 } largo ? largo[..10] : Texto(i.CodigoInfraccion, c.CodigoInfraccion);
         c.DescripcionInfraccion = Texto(i.DescripcionInfraccion, c.DescripcionInfraccion);
         c.DireccionInfraccion = Texto(i.DireccionInfraccion, c.DireccionInfraccion);
@@ -402,6 +423,19 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         c.ValorTotal = i.ValorTotal ?? c.ValorTotal;
         c.EstadoFuente = Texto(i.EstadoFuente, c.EstadoFuente);
         c.FotoEvidenciaUrl = Texto(i.FotoEvidenciaUrl, c.FotoEvidenciaUrl);
+
+        // Frente 2 (HU #15036): ausente no borra (D6). Los textos se recortan al largo de su columna: un valor raro de la
+        // fuente no debe tumbar el guardado del ciclo.
+        static string? Corto(string? nuevo, string? actual, int largo) => string.IsNullOrWhiteSpace(nuevo) ? actual : nuevo.Trim() is var t && t.Length > largo ? t[..largo] : t;
+        c.NumeroCoactivo = Corto(i.NumeroCoactivo, c.NumeroCoactivo, 60);
+        c.FechaCoactivo = (i.FechaCoactivo == Plazos.FechaVaciaDeLasFuentes ? null : i.FechaCoactivo) ?? c.FechaCoactivo;
+        c.EstadoCartera = Corto(i.EstadoCartera, c.EstadoCartera, 120);
+        c.EstadoCarteraCodigo = Corto(i.EstadoCarteraCodigo, c.EstadoCarteraCodigo, 10);
+        c.EstadoPago = Corto(i.EstadoPago, c.EstadoPago, 60);
+        c.ReferenciaPago = Corto(i.ReferenciaPago, c.ReferenciaPago, 60);
+        c.LiquidacionImpresa = i.LiquidacionImpresa ?? c.LiquidacionImpresa;
+        c.ValorIntereses = i.ValorIntereses ?? c.ValorIntereses;
+        c.PoseeCurso = i.PoseeCurso ?? c.PoseeCurso;
     }
 
     private static void CopiarCampos(Comparendo de, Comparendo a)
@@ -427,6 +461,15 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         a.ValorTotal = de.ValorTotal;
         a.EstadoFuente = de.EstadoFuente;
         a.FotoEvidenciaUrl = de.FotoEvidenciaUrl;
+        a.NumeroCoactivo = de.NumeroCoactivo;
+        a.FechaCoactivo = de.FechaCoactivo;
+        a.EstadoCartera = de.EstadoCartera;
+        a.EstadoCarteraCodigo = de.EstadoCarteraCodigo;
+        a.EstadoPago = de.EstadoPago;
+        a.ReferenciaPago = de.ReferenciaPago;
+        a.LiquidacionImpresa = de.LiquidacionImpresa;
+        a.ValorIntereses = de.ValorIntereses;
+        a.PoseeCurso = de.PoseeCurso;
     }
 
     private static List<(string Campo, string? Antes, string? Despues)> Diferencias(Comparendo a, Comparendo b)
@@ -460,6 +503,15 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         Comparar("valor_total", a.ValorTotal, b.ValorTotal);
         Comparar("estado_fuente", a.EstadoFuente, b.EstadoFuente);
         Comparar("foto_evidencia_url", a.FotoEvidenciaUrl, b.FotoEvidenciaUrl);
+        Comparar("numero_coactivo", a.NumeroCoactivo, b.NumeroCoactivo);
+        Comparar("fecha_coactivo", a.FechaCoactivo, b.FechaCoactivo);
+        Comparar("estado_cartera", a.EstadoCartera, b.EstadoCartera);
+        Comparar("estado_cartera_codigo", a.EstadoCarteraCodigo, b.EstadoCarteraCodigo);
+        Comparar("estado_pago", a.EstadoPago, b.EstadoPago);
+        Comparar("referencia_pago", a.ReferenciaPago, b.ReferenciaPago);
+        Comparar("liquidacion_impresa", a.LiquidacionImpresa, b.LiquidacionImpresa);
+        Comparar("valor_intereses", a.ValorIntereses, b.ValorIntereses);
+        Comparar("posee_curso", a.PoseeCurso, b.PoseeCurso);
         return lista;
     }
 

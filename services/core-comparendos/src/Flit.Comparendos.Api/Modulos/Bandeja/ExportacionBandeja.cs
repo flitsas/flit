@@ -76,7 +76,7 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
         ["Simit"] = "SIMIT", ["Municipal"] = "Municipal", ["Ocr"] = "OCR", ["MigracionV1"] = "V1",
         ["SinNotificar"] = "Sin notificación", ["EnTiempo"] = "En tiempo", ["Vencido"] = "Vencido", ["Caducado"] = "Caducado", ["Prescrito"] = "Prescrito",
         ["Descuento50"] = "Descuento 50%", ["Descuento25"] = "Descuento 25%", ["SinDescuento"] = "Sin descuento", ["SinFechaBase"] = "Sin fecha base",
-        ["SinProcesar"] = "Sin procesar", ["DerechoPeticion"] = "Derecho de petición", ["RespuestaFavorable"] = "Respuesta OT: favorable",
+        ["SinProcesar"] = "Sin procesar", ["DerechoPeticion"] = "Derecho de petición", ["RespuestaFavorable"] = "Respuesta OT: favorable", ["RespuestaPorConfirmar"] = "Favorable por confirmar",
         ["RespuestaDesfavorable"] = "Respuesta OT: desfavorable", ["NoEncontrado"] = "No encontrado en fuente", ["Inactivado"] = "Inactivado",
         ["NoAplica"] = "No aplica", ["SinSolicitar"] = "Sin solicitar", ["Solicitado"] = "En proceso", ["RechazadoOt"] = "Rechazado OT", ["AceptadoOt"] = "Exitoso",
     };

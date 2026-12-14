@@ -538,6 +538,7 @@ Flit.Infrastructure.OtClientProcedures.IOtClientProcedureConsolidadoContext => F
 Flit.Infrastructure.OtWebhooks.OtWebhookProcedureStateChangeNotifier => Flit.Infrastructure.OtWebhooks.OtWebhookProcedureStateChangeNotifier (Scoped)
 Flit.Infrastructure.Persistence.FlitDbContext => Flit.Infrastructure.Persistence.FlitDbContext (Scoped)
 Flit.Infrastructure.Persistence.IIdentityDb => factory (Scoped)
+Flit.Infrastructure.Persistence.IOtClientScopeDb => factory (Scoped)
 Flit.Infrastructure.Persistence.Repositories.TenantRuntPersonOverrideRepository => Flit.Infrastructure.Persistence.Repositories.TenantRuntPersonOverrideRepository (Scoped)
 Flit.Infrastructure.PersonaNatural.PersonaNaturalConfiguracionPublicaReader => factory (Scoped)
 Flit.Infrastructure.PersonaNatural.PersonaNaturalPortalReader => factory (Scoped)

@@ -139,6 +139,24 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
     }
 
     /// <summary>
+    /// Épica #14915 — dirección del <c>Reply-To</c>: la de <see cref="EmailMessage.ReplyToEmail"/> solo si es UNA dirección válida
+    /// (sin lista, sin nombre visible, sin saltos de línea); si no, <c>null</c> y el correo sale sin Reply-To, como siempre.
+    /// Función pura (sin red).
+    /// </summary>
+    internal static string? ResolveReplyTo(EmailMessage message)
+    {
+        var requested = message.ReplyToEmail?.Trim();
+        if (string.IsNullOrEmpty(requested) || requested.Contains(',', StringComparison.Ordinal) || requested.Contains(';', StringComparison.Ordinal)
+            || requested.Any(char.IsControl))
+            return null;
+        return MailboxAddress.TryParse(requested, out var parsed) && parsed is MailboxAddress mailbox
+            && string.Equals(mailbox.Address, requested, StringComparison.OrdinalIgnoreCase)
+            && mailbox.Address.Contains('@', StringComparison.Ordinal)
+            ? mailbox.Address
+            : null;
+    }
+
+    /// <summary>
     /// <see cref="SmtpErrorCode"/> distingue destinatario de contenido con precisión; para el
     /// resto de comandos rechazados el <see cref="SmtpStatusCode"/> numérico decide entre
     /// límite de tasa y proveedor no disponible (heurística documentada, no una tabla oficial
@@ -194,6 +212,9 @@ public sealed partial class SmtpEmailSender(EmailSettings settings, ILogger<Smtp
             if (seen.Add(trimmed) && MailboxAddress.TryParse(trimmed, out var parsed))
                 mime.To.Add(parsed);
         }
+
+        if (ResolveReplyTo(message) is { } replyTo)
+            mime.ReplyTo.Add(new MailboxAddress(string.Empty, replyTo));
 
         foreach (var bcc in message.BccEmails)
         {

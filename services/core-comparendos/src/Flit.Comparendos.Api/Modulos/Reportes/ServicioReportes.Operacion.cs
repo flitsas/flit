@@ -79,10 +79,14 @@ public sealed partial class ServicioReportes
         return a.Desde != DateOnly.MinValue || a.Hasta != DateOnly.MaxValue;
     }
 
-    /// <summary>Lo pendiente (activo y sin pagar) del alcance; con periodo, solo lo impuesto en él (lo que no trae fecha de imposición queda fuera).</summary>
+    /// <summary>
+    /// Lo pendiente (activo y sin pagar, como la bandeja con <c>pagado=false</c>) del alcance; con periodo, solo lo impuesto
+    /// en él (lo que no trae fecha de imposición queda fuera). Frente 2 (§2.5): también lo «favorable por confirmar» aunque
+    /// esté inactivo, igual que la deuda de los KPIs.
+    /// </summary>
     private IQueryable<Comparendo> Pendientes(Alcance a)
     {
-        var q = Comparendos(a).Where(c => c.Activo && !c.Pagado);
+        var q = Comparendos(a).Where(c => !c.Pagado && (c.Activo || db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar)));
         return ConPeriodo(a) ? q.Where(c => c.FechaImposicion >= a.Desde && c.FechaImposicion <= a.Hasta) : q;
     }
 
@@ -94,6 +98,8 @@ public sealed partial class ServicioReportes
         return new FiltrosBandeja
         {
             EstadoProceso = [estadoProceso],
+            // Frente 2: el favorable por confirmar está inactivo (dejó de aparecer en la fuente); sin esto el paso daría 0.
+            Activos = estadoProceso == "RespuestaPorConfirmar" ? "todos" : null,
             Nits = a.Nit is { } nit ? [nit] : null,
             ImposicionDesde = conPeriodo ? a.Desde : null,
             ImposicionHasta = conPeriodo ? a.Hasta : null,
@@ -205,7 +211,8 @@ public sealed partial class ServicioReportes
 
         // 6. Embudo de gestión con el filtro de la bandeja: cada paso es la cifra que se ve al hacer clic.
         var pasos = new List<PasoGestion>();
-        foreach (var estado in new[] { "SinProcesar", "DerechoPeticion", "RespuestaDesfavorable", "RespuestaFavorable" })
+        // «RespuestaPorConfirmar» va al final para no mover los índices de favorable y desfavorable.
+        foreach (var estado in new[] { "SinProcesar", "DerechoPeticion", "RespuestaDesfavorable", "RespuestaFavorable", "RespuestaPorConfirmar" })
             pasos.Add(new PasoGestion(estado, await bandeja.Filtrar(a.Tenant, FiltrosDe(a, estado), h).CountAsync(ct).ConfigureAwait(false)));
         var fav = pasos[3].Cantidad;
         var desf = pasos[2].Cantidad;
@@ -220,7 +227,8 @@ public sealed partial class ServicioReportes
                          select new { c.OrganismoTransitoId, d.Estado, d.RespuestaSentido, d.FechaRadicacion, d.RespuestaFecha }).ToListAsync(ct).ConfigureAwait(false);
         var porOrganismo = dps.GroupBy(d => d.OrganismoTransitoId).Select(g =>
         {
-            var respondidos = g.Where(d => d.Estado == EstadoDp.Respondido && d.FechaRadicacion is not null && d.RespuestaFecha is not null).ToList();
+            var respondidos = g.Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaSentido != SentidoRespuestaOt.FavorablePorConfirmar
+                && d.FechaRadicacion is not null && d.RespuestaFecha is not null).ToList();
             return new
             {
                 Organismo = g.Key,

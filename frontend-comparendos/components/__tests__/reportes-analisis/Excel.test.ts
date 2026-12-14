@@ -62,7 +62,12 @@ describe("Descargar Excel de Reportes 2.0", () => {
     const hojas = hojasDp(d);
     expect(hojas.map((h) => h.name)).toEqual(["Indicadores", "Enviados y respondidos", "Por organismo", "Por infracción", "Organismo e infracción", "Favorables", "Vencidos sin respuesta"]);
     expect(valor(hoja(hojas, "Indicadores"), "Tasa de éxito (%)")).toBe(50);
-    expect(valor(hoja(hojas, "Indicadores"), "Ahorro (valor al radicar de los favorables)")).toBe(604_100);
+    // Frente 2: el ahorro es solo lo confirmado; lo por confirmar va en su propia fila (0 si la API aún no lo manda).
+    expect(valor(hoja(hojas, "Indicadores"), "Ahorro confirmado (valor al radicar, incluye intereses)")).toBe(604_100);
+    expect(valor(hoja(hojas, "Indicadores"), "Ahorro por confirmar")).toBe(0);
+    const conPorConfirmar = hoja(hojasDp({ ...d, ahorroPorConfirmar: 633_111, dpPorConfirmar: 1 }), "Indicadores");
+    expect(valor(conPorConfirmar, "Ahorro por confirmar")).toBe(633_111);
+    expect(valor(conPorConfirmar, "Favorables por confirmar")).toBe(1);
     expect(hoja(hojas, "Por organismo").rows.map((r) => r[5])).toEqual([50, null]);
     expect(hoja(hojas, "Por infracción").rows[0][0]).toBe("C29 Exceso de velocidad");
     expect(hoja(hojas, "Favorables").rows[0][4]).toEqual({ year: 2026, month: 11, day: 1 });
@@ -109,6 +114,11 @@ describe("Descargar Excel de Reportes 2.0", () => {
     expect(valor(hoja(sinDinero, "Indicadores"), "Tasa de éxito de DP (%)")).toBe(50);
     expect(valor(hoja(sinDinero, "Indicadores"), "Radar de vencimientos: vencen antes del")).toEqual({ year: 2026, month: 12, day: 3 });
     expect(hoja(sinDinero, "Año contra año").rows).toHaveLength(24);
+    // Frente 2: confirmado y por confirmar en filas separadas.
+    const conPorConfirmar = hojasResumen({ ...d, kpis: { ...d.kpis, ahorroPorConfirmar: 633_111, dpPorConfirmar: 1 } }, null);
+    expect(valor(hoja(conPorConfirmar, "Indicadores"), "Ahorro confirmado (periodo, valor al radicar, incluye intereses)")).toBe(604_100);
+    expect(valor(hoja(conPorConfirmar, "Indicadores"), "Ahorro por confirmar (periodo)")).toBe(633_111);
+    expect(valor(hoja(conPorConfirmar, "Indicadores"), "DP favorables por confirmar (periodo)")).toBe(1);
     const dinero = { estados: [{ estado: "Caducado", cantidad: 2, valor: 900_000 }], mensual: [{ periodo: "2026-11", valorIngresado: 10, pagado: 5 }], organismos: [{ organismoId: "o1", nombre: "Movilidad", cantidad: 3, valor: 300, exigible: 200 }] } as unknown as Dinero;
     const conDinero = hojasResumen(d, dinero);
     expect(hoja(conDinero, "Deuda por estado legal").rows[0]).toEqual([ESTADO_LEGAL.Caducado.texto, 2, 900_000]);

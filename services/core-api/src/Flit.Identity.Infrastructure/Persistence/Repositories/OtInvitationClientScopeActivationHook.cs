@@ -16,7 +16,7 @@ namespace Flit.Infrastructure.Persistence.Repositories;
 /// </list>
 /// Un tenant que no es OT no tiene alcance por compañías: no hace nada.
 /// </summary>
-internal sealed class OtInvitationClientScopeActivationHook(FlitDbContext db) : IUserActivationHook
+public sealed class OtInvitationClientScopeActivationHook(IOtClientScopeDb db) : IUserActivationHook
 {
     public async Task OnUserCreatedAsync(ActivationData data, Guid userId, CancellationToken cancellationToken)
     {
