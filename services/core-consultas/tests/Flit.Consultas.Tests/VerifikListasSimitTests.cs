@@ -41,7 +41,7 @@ public sealed class VerifikListasSimitTests
     }
 
     [Fact]
-    public void ElMismoNumeroEnVariasListas_SeGuardaUnaVez_GanaMultas()
+    public void ElMismoNumeroEnVariasListas_SeGuardaUnaVez_ConLosDatosDeMultas_YOrigenResoluciones()
     {
         var p = Leer("""
             {"data":{"multas":[{"numeroComparendo":"55","numeroResolucion":"9"}],
@@ -49,7 +49,20 @@ public sealed class VerifikListasSimitTests
               "resoluciones":[{"numeroComparendo":"55","resoluciones":"9"}]}}
             """);
 
-        p!.Comparendos.Select(c => (c.Numero, c.ListaOrigen)).Should().BeEquivalentTo([("55", "multas"), ("56", "comparendos")]);
+        p!.Comparendos.Select(c => (c.Numero, c.ListaOrigen)).Should().BeEquivalentTo([("55", "resoluciones"), ("56", "comparendos")], "la resolución completa la multa y marca el origen");
+    }
+
+    [Fact]
+    public void MultaYResolucionDelMismoNumero_NoPierdeElNumeroNiLaFechaDeLaResolucion()
+    {
+        var p = Leer("""
+            {"data":{"multas":[{"numeroComparendo":"77","placa":"AAA111","valorPagar":500}],
+              "resoluciones":[{"numeroComparendo":"77","resoluciones":"R-5","fechaResolucion":"02/03/2026","secretarias":"Cali","total":900}]}}
+            """);
+
+        var c = p!.Comparendos.Should().ContainSingle().Subject;
+        (c.NumeroResolucion, c.FechaResolucion, c.ListaOrigen).Should().Be(("R-5", "2026-03-02", "resoluciones"));
+        (c.Placa, c.ValorTotal, c.Secretaria).Should().Be(("AAA111", "500.00", "Cali"), "lo que la multa ya traía no se pisa; lo que le faltaba se completa");
     }
 
     [Fact]
