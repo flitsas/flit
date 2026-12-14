@@ -7,6 +7,7 @@ import {
   contarFiltros,
   etiquetasAplicadas,
   FILTROS_VACIOS,
+  filtrosDeReportes,
   leerLista,
   NOMBRE_CAMPO,
   OPCIONES_LISTA,
@@ -111,7 +112,8 @@ export function MenuFiltros({
   };
   // «Empezar de cero» limpia solo lo del menú: la búsqueda, el estado legal y la búsqueda rápida tienen su propio control.
   const empezarDeCero = () => {
-    onAplicar({ ...FILTROS_VACIOS, buscar: aplicados.buscar, estadoLegal: aplicados.estadoLegal, rapido: aplicados.rapido, juridico: aplicados.juridico, sinGestion: aplicados.sinGestion });
+    // Lo que llega desde Reportes no está en el menú: tampoco se limpia aquí (tiene su propia × en la tira).
+    onAplicar({ ...FILTROS_VACIOS, buscar: aplicados.buscar, estadoLegal: aplicados.estadoLegal, rapido: aplicados.rapido, juridico: aplicados.juridico, sinGestion: aplicados.sinGestion, ...filtrosDeReportes(aplicados) });
     cerrar();
   };
 
