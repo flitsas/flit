@@ -280,6 +280,15 @@ public sealed class ServicioDp(
         timeline.Agregar(c, TipoEventoTimeline.DpEnvioFallido,
             $"El correo del DP {dp.Radicado} no le llegó al organismo ({destinatario}): {motivo}. Revisa el correo de radicación y reenvíalo.",
             Actor.Sistema, new { dp.Radicado, destinatario, origen = "rebote" }, "derecho_peticion", dp.Id);
+        // GIA: el ítem del lote sigue a la ficha, igual que cuando falla el envío (ReaccionDp.ReflejarEnLoteAsync).
+        if (dp.LoteId is { } loteId
+            && await db.LoteDpItems.FirstOrDefaultAsync(i => i.LoteId == loteId && i.DerechoPeticionId == dp.Id, ct).ConfigureAwait(false) is { Estado: EstadoItemLote.Enviado } item
+            && await db.LotesDp.FirstOrDefaultAsync(l => l.Id == loteId, ct).ConfigureAwait(false) is { } lote)
+        {
+            (item.Estado, item.Motivo) = (EstadoItemLote.Fallido, $"El correo al OT rebotó: {motivo}");
+            (lote.Enviados, lote.Fallidos) = (lote.Enviados - 1, lote.Fallidos + 1);
+        }
+
         return true;
     }
 

@@ -35,9 +35,22 @@ public static partial class AcusesEntrega
         return SenalesRebote.Any(s => texto.Contains(s, StringComparison.Ordinal));
     }
 
-    /// <summary>Todas las direcciones de correo del texto, en minúsculas.</summary>
+    /// <summary>Lo que se examina de un acuse (JULES: sin recorrer cuerpos enormes).</summary>
+    public const int MaximoTexto = 20_000;
+
+    /// <summary>Todas las direcciones de correo del texto (hasta <see cref="MaximoTexto"/>), en minúsculas.</summary>
     public static HashSet<string> Correos(string? texto) =>
-        CorreoRegex().Matches(texto ?? string.Empty).Select(m => m.Value.Trim('.').ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        CorreoRegex().Matches(Inicio(texto, MaximoTexto)).Select(m => m.Value.Trim('.').ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+
+    private static readonly string[] RemitentesServidor = ["mailer-daemon", "postmaster", "microsoftexchange", "no-reply-dsn", "mail-daemon", "mailerdaemon"];
+
+    /// <summary>JULES: el remitente es una cuenta de servidor de correo (quien emite los rebotes de verdad).</summary>
+    public static bool RemitenteDeServidor(string? remitente)
+    {
+        var r = (remitente ?? string.Empty).Trim().ToLowerInvariant();
+        var local = r.Contains('@', StringComparison.Ordinal) ? r[..r.IndexOf('@', StringComparison.Ordinal)] : r;
+        return RemitentesServidor.Any(s => local.StartsWith(s, StringComparison.Ordinal));
+    }
 
     /// <summary>
     /// A quién no se entregó, según la parte del informe (no el mensaje original citado, que trae TODOS los destinatarios):
@@ -46,7 +59,7 @@ public static partial class AcusesEntrega
     /// </summary>
     public static HashSet<string> DestinatariosFallidos(string? cuerpo)
     {
-        var texto = cuerpo ?? string.Empty;
+        var texto = Inicio(cuerpo, MaximoTexto);
         var dsn = FinalRecipient().Matches(texto).Select(m => m.Groups[1].Value.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
         dsn.UnionWith(LineaQmail().Matches(texto).Select(m => m.Groups[1].Value.ToLowerInvariant()));
         if (dsn.Count > 0)
@@ -58,11 +71,13 @@ public static partial class AcusesEntrega
     /// <summary>Motivo corto del rebote (código y texto del servidor), sin direcciones, hasta 150 caracteres.</summary>
     public static string MotivoCorto(string? cuerpo)
     {
-        var texto = cuerpo ?? string.Empty;
+        var texto = Inicio(cuerpo, MaximoTexto);
         var linea = DiagnosticCode().Match(texto) is { Success: true } d ? d.Groups[1].Value
             : CodigoSmtp().Match(texto) is { Success: true } c ? c.Value
             : texto.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 10) ?? "rebote sin detalle";
-        var limpio = Espacios().Replace(CorreoRegex().Replace(linea, "{correo}").Replace("<{correo}>", "{correo}", StringComparison.Ordinal), " ").Trim();
+        // JULES: el texto lo controla quien envía: sin direcciones ni caracteres invisibles o de control (p. ej. U+202E).
+        var sinControl = new string(linea.Where(ch => !char.IsControl(ch) && char.GetUnicodeCategory(ch) is not (System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.PrivateUse or System.Globalization.UnicodeCategory.Surrogate or System.Globalization.UnicodeCategory.OtherNotAssigned)).ToArray());
+        var limpio = Espacios().Replace(CorreoRegex().Replace(sinControl, "{correo}").Replace("<{correo}>", "{correo}", StringComparison.Ordinal), " ").Trim();
         return limpio.Length > 150 ? limpio[..150] + "…" : limpio;
     }
 

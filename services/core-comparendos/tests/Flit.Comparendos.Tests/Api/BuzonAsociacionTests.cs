@@ -1067,7 +1067,8 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var dom = $"reb{Aleatorio(6)}.gov.co";
-        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        // Con el NIT vigilado de la empresa como documento, para que el reintento pase las mismas validaciones del envío.
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}", documento: "900123456");
         var lecturas = api.Lectura.Prompts.Count;
 
         var id = await CorreoAsync("MAILER-DAEMON@mx.flitsas.com", "Undelivered Mail Returned to Sender", Rebote($"pqrs@{dom}", a.Radicado),
@@ -1080,6 +1081,11 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var evento = await api.EnDbAsync(db => db.Timeline.AsNoTracking().Where(t => t.ComparendoId == a.ComparendoId && t.Tipo == TipoEventoTimeline.DpEnvioFallido).SingleAsync(Ct));
         evento.Descripcion.Should().Be($"El correo del DP {a.Radicado} no le llegó al organismo (pqrs@{dom}): 550 5.1.1 {{correo}}: Recipient address rejected: User unknown. Revisa el correo de radicación y reenvíalo.");
         api.Lectura.Prompts.Count.Should().Be(lecturas, "un acuse nunca va al lector, aunque traiga PDF");
+
+        // La gestora lo reintenta como cualquier envío fallido y vuelve a quedar enviado.
+        var reintento = await a.Gestora.PostAsync($"/api/v1/comparendos/comparendos/{a.ComparendoId}/dp/reintentar", null, Ct);
+        reintento.IsSuccessStatusCode.Should().BeTrue(await reintento.Content.ReadAsStringAsync(Ct));
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado);
     }
 
     [Fact]
@@ -1140,6 +1146,21 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
     }
 
     [Fact]
+    public async Task Rebote_QueNoVieneDeUnServidor_SoloSeAsocia()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"reb{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+
+        // JULES: alguien con el radicado y el buzón del organismo que se hace pasar por rebote desde una cuenta común.
+        var r = await AsociarAsync(await CorreoAsync("avisos@cualquiera.test", "Undeliverable: Derecho de petición", Rebote($"pqrs@{dom}", a.Radicado),
+            clasificacion: ClasificacionCorreo.AcuseEntrega));
+
+        r.Estado.Should().Be(EstadoCorreoEntrante.Asociado);
+        (await EstadoDpAsync(a.DpId)).Should().Be(EstadoDp.Enviado);
+    }
+
+    [Fact]
     public async Task ReboteDeUnoDeDosBuzones_NoCambiaElEstado_PorqueLlegoAlOtro()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -1166,6 +1187,10 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.DestinatariosFallidos("Reporting-MTA: dns; mx\nFinal-Recipient: rfc822; PQRS@Org.gov.co\nAction: failed\n\nFrom: a@b.co\nTo: otro@org.gov.co")
             .Should().BeEquivalentTo(["pqrs@org.gov.co"], "el mensaje original citado trae todos los destinatarios: no cuentan");
         Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.MotivoCorto("Diagnostic-Code: smtp; 550 5.1.1 <x@y.co>: User unknown").Should().Be("550 5.1.1 {correo}: User unknown");
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.MotivoCorto("Diagnostic-Code: smtp; 550 \u202Ellame al 3001234567\u0007 ya").Should().Be("550 llame al 3001234567 ya", "JULES: sin caracteres invisibles ni de control");
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.RemitenteDeServidor("MAILER-DAEMON@mx.flitsas.com").Should().BeTrue();
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.RemitenteDeServidor("postmaster@organismo.gov.co").Should().BeTrue();
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AcusesEntrega.RemitenteDeServidor("pqrs@organismo.gov.co").Should().BeFalse();
     }
 
     // ---------------- muestras reales anonimizadas ----------------

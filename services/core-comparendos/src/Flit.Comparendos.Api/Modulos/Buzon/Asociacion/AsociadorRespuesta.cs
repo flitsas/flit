@@ -306,6 +306,19 @@ public sealed partial class AsociadorRespuesta(
     /// </summary>
     private async Task<EvaluacionCorreo> EvaluarAcuseAsync(CorreoEntrante correo, CancellationToken ct)
     {
+        try
+        {
+            return await EvaluarAcuseSinProtegerAsync(correo, ct).ConfigureAwait(false);
+        }
+        catch (System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            // JULES: un texto armado para colgar las expresiones no reintenta sin fin: se descarta.
+            return Evaluacion(DecisionAsociacion.Descartar, $"{MotivoAcuseAjeno}.");
+        }
+    }
+
+    private async Task<EvaluacionCorreo> EvaluarAcuseSinProtegerAsync(CorreoEntrante correo, CancellationToken ct)
+    {
         var texto = $"{correo.Asunto}\n{correo.Cuerpo}";
         var radicados = PistasDeTexto.Extraer(texto).RadicadosDp;
         var correos = AcusesEntrega.Correos(texto);
@@ -335,13 +348,16 @@ public sealed partial class AsociadorRespuesta(
         // Envío fallido solo si rebotaron TODOS los buzones del DP (como el envío: fallido solo si fallaron todos), el DP está
         // Enviado y sin respuesta, y el servidor no dijo que el remitente falló DMARC.
         var todos = esReboteDelDp && destinosDp.All(rebotados.Contains);
-        var pasa = todos && elegido.Estado == EstadoDp.Enviado && elegido.RespuestaOrigen is null
+        // JULES: además, quien envía el rebote debe ser una cuenta de servidor (mailer-daemon, postmaster…).
+        var deServidor = AcusesEntrega.RemitenteDeServidor(correo.Remitente);
+        var pasa = todos && deServidor && elegido.Estado == EstadoDp.Enviado && elegido.RespuestaOrigen is null
                    && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla;
         var motivo = esReboteDelDp ? AcusesEntrega.MotivoCorto(correo.Cuerpo) : null;
         var nota = !esReboteDelDp ? "Confirmación de entrega o de lectura: el DP no cambia."
             : pasa ? "Rebote: el DP pasa a envío fallido para reenviarlo."
             : !todos ? $"Rebote de {rebotados.Count} de {destinosDp.Count} buzones del organismo: el DP llegó a los demás y no cambia."
             : elegido.Estado != EstadoDp.Enviado || elegido.RespuestaOrigen is not null ? "Rebote de un DP que ya tiene respuesta o no está enviado: solo se asocia."
+            : !deServidor ? "Rebote que no viene de un servidor de correo: solo se asocia."
             : "Rebote con remitente no verificado: solo se asocia.";
         return new EvaluacionCorreo(DecisionAsociacion.Asociar, elegido.Id, MetodoAsociacionCorreo.RadicadoDp, ConfianzaBase(MetodoAsociacionCorreo.RadicadoDp),
             null, [pista], 0, [elegido.Id], null, null, 0, null, null, null)
