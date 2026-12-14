@@ -29,7 +29,48 @@ public sealed class OpcionesAsociacion
     public int MaxAdjuntosLeidos { get; set; } = 2;
 
     public const long MaxBytesAdjunto = 20L * 1024 * 1024;
+
+    /// <summary>
+    /// HU #15049: rastreadores de clics (dominio y subdominios) que se aceptan SOLO como salto intermedio de un enlace de
+    /// descarga (p. ej. el de los correos de Medellín). Nunca son destino ni se aprenden.
+    /// </summary>
+    public List<string> Rastreadores { get; set; } = ["awstrack.me"];
 }
+
+/// <summary>Qué haría la asociación con un correo (HU #15048): lo usan la asociación real y el modo ensayo.</summary>
+public enum DecisionAsociacion
+{
+    /// <summary>Tráfico ajeno a los DP: se descarta sin leer.</summary>
+    Descartar,
+    Asociar,
+    SinAsociar,
+
+    /// <summary>La lectura del adjunto falló por algo técnico: se reintenta.</summary>
+    FallaTecnica,
+}
+
+/// <summary>Un PDF del correo para la lectura (ya en memoria).</summary>
+public sealed record PdfParaLeer(string Nombre, byte[] Contenido, string Sha256);
+
+/// <summary>
+/// HU #15048: resultado de evaluar un correo SIN escribir nada. <see cref="PistasValidadas"/> son las que coincidieron en
+/// la base; <see cref="PistasSinCoincidencia"/> solo cuenta las demás (pueden ser cédulas o números sueltos).
+/// </summary>
+public sealed record EvaluacionCorreo(
+    DecisionAsociacion Decision,
+    Guid? DerechoPeticionId,
+    MetodoAsociacionCorreo? Metodo,
+    decimal? Confianza,
+    LecturaRespuestaDp? Lectura,
+    IReadOnlyList<Pista> PistasValidadas,
+    int PistasSinCoincidencia,
+    IReadOnlyCollection<Guid> Candidatos,
+    string? Motivo,
+    string? RadicadoOrganismoAcuse,
+    int PdfsLeidos,
+    PdfDescargado? PdfEnlace,
+    string? MotivoEnlace,
+    string? HostDescargaNoConfiable);
 
 /// <summary>
 /// HU #15039: asocia un correo del buzón a su DP. Cascada de pistas: radicado del organismo → radicado del DP → número de
@@ -76,33 +117,99 @@ public sealed partial class AsociadorRespuesta(
             return new(EstadoCorreoEntrante.SinAsociar, null, null, null, null, "El correo no existe.");
         if (correo.Estado != EstadoCorreoEntrante.Pendiente)
             return Resultado(correo, null);
-        if (correo.Clasificacion == ClasificacionCorreo.Ruido)
+
+        // Los PDF ya guardados (se cargan solo si hay lector; si no, basta saber que existen para no bajar el enlace).
+        var adjuntos = await db.CorreoEntranteAdjuntos.AsNoTracking().Where(a => a.CorreoId == correo.Id && a.ContentType == "application/pdf")
+            .OrderBy(a => a.Id).ToListAsync(ct).ConfigureAwait(false);
+        var pdfs = new List<PdfParaLeer>();
+        if (lector.Disponible && correo.Clasificacion != ClasificacionCorreo.Ruido)
         {
-            // Tráfico ajeno a los DP: ni lectura ni bandeja del superadmin.
-            correo.Estado = EstadoCorreoEntrante.Descartado;
-            correo.DatosExtraidos = Datos([], null, null, "Correo ajeno a los derechos de petición.", []);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return Resultado(correo, "Correo ajeno a los derechos de petición.");
+            foreach (var a in adjuntos.Take(opciones.Value.MaxAdjuntosLeidos).Where(a => a.TamanoBytes <= OpcionesAsociacion.MaxBytesAdjunto))
+            {
+                if (await archivos.LeerAsync(a.ArchivoId, ct).ConfigureAwait(false) is { } l)
+                    pdfs.Add(new PdfParaLeer(a.Nombre, l.Contenido, a.Sha256));
+            }
         }
+
+        var e = await EvaluarAsync(correo, pdfs, adjuntos.Count > 0, ct).ConfigureAwait(false);
+
+        // El PDF bajado del enlace queda como adjunto (sin empresa) aunque la decisión sea otra: no se vuelve a bajar.
+        if (e.PdfEnlace is { } pdf)
+            await GuardarPdfEnlaceAsync(correo, pdf, null, ct).ConfigureAwait(false);
+
+        switch (e.Decision)
+        {
+            case DecisionAsociacion.Descartar:
+                // Tráfico ajeno a los DP: ni lectura ni bandeja del superadmin.
+                correo.Estado = EstadoCorreoEntrante.Descartado;
+                correo.DatosExtraidos = Datos([], null, null, e.Motivo, []);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                return Resultado(correo, e.Motivo);
+            case DecisionAsociacion.FallaTecnica:
+                return await FallaTecnicaAsync(correo, e.Motivo ?? "La lectura del adjunto falló.", ct).ConfigureAwait(false);
+            case DecisionAsociacion.SinAsociar:
+                return await SinAsociarAsync(correo, e.PistasValidadas, e.Lectura, e.Motivo!, e.Candidatos.ToHashSet(), ct, e.HostDescargaNoConfiable).ConfigureAwait(false);
+        }
+
+        var dp = await db.DerechosPeticion.FirstAsync(d => d.Id == e.DerechoPeticionId, ct).ConfigureAwait(false);
+        if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro && e.Lectura is not null)
+            correo.Clasificacion = Clasificacion(e.Lectura.Tipo);
+        correo.SentidoSugerido = e.Lectura?.SentidoSugerido;
+        // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
+        var radOrg = dp.RadicadoOrganismo is null ? e.RadicadoOrganismoAcuse : null;
+        if (radOrg is not null)
+            dp.RadicadoOrganismo = radOrg;
+        correo.DatosExtraidos = Datos(e.PistasValidadas, e.Lectura, null, null, [], radOrg);
+        await AplicarAsociacionAsync(correo, dp, e.Metodo!.Value, e.Confianza!.Value, Actor.Sistema, ct).ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        LogAsociado(logger, correo.Id, dp.Id, e.Metodo.Value, e.Confianza.Value);
+        return Resultado(correo, null);
+    }
+
+    /// <summary>
+    /// HU #15048: decide qué haría la asociación con el correo SIN escribir nada (ni base ni almacén): solo lee la base, lee
+    /// los PDF dados con el lector y, si el correo no trae PDF, baja el del enlace a memoria. La usan <see cref="AsociarAsync"/>
+    /// (que luego aplica) y el modo ensayo. <paramref name="correo"/> puede no existir en la base.
+    /// </summary>
+    public async Task<EvaluacionCorreo> EvaluarAsync(CorreoEntrante correo, IReadOnlyList<PdfParaLeer> pdfs, bool tieneAdjuntosPdf, CancellationToken ct, bool bajarEnlace = true)
+    {
+        ArgumentNullException.ThrowIfNull(correo);
+        ArgumentNullException.ThrowIfNull(pdfs);
+        if (correo.Clasificacion == ClasificacionCorreo.Ruido)
+            return Evaluacion(DecisionAsociacion.Descartar, "Correo ajeno a los derechos de petición.");
 
         // 1. Pistas del texto (deterministas) y del adjunto (lectura con esquema cerrado).
         var pistas = PistasDelTexto(correo);
-        await PdfPorEnlaceAsync(correo, pistas, ct).ConfigureAwait(false);
+        var leer = pdfs.ToList();
+        PdfDescargado? pdfEnlace = null;
+        string? motivoEnlace = null, hostNoConfiable = null;
+        if (!tieneAdjuntosPdf && pdfs.Count == 0 && bajarEnlace)
+        {
+            (pdfEnlace, motivoEnlace, hostNoConfiable) = await PdfPorEnlaceAsync(correo, pistas, ct).ConfigureAwait(false);
+            if (pdfEnlace is not null)
+                leer.Add(new PdfParaLeer(pdfEnlace.Nombre, pdfEnlace.Contenido, Lectura.FiltroAdjuntos.Sha256(pdfEnlace.Contenido)));
+        }
+
         var lecturas = new List<ResultadoLecturaRespuesta>();
+        var leidos = 0;
         if (lector.Disponible)
         {
-            var adjuntos = await db.CorreoEntranteAdjuntos.AsNoTracking().Where(a => a.CorreoId == correo.Id && a.ContentType == "application/pdf")
-                .OrderBy(a => a.Id).Take(opciones.Value.MaxAdjuntosLeidos).ToListAsync(ct).ConfigureAwait(false);
-            foreach (var a in adjuntos.Where(a => a.TamanoBytes <= OpcionesAsociacion.MaxBytesAdjunto))
+            foreach (var pdf in leer.Take(opciones.Value.MaxAdjuntosLeidos))
             {
-                var leido = await archivos.LeerAsync(a.ArchivoId, ct).ConfigureAwait(false);
-                if (leido is not { } l || !LectorRespuestaDp.EsPdf(l.Contenido))
+                if (pdf.Contenido.LongLength > OpcionesAsociacion.MaxBytesAdjunto || !LectorRespuestaDp.EsPdf(pdf.Contenido))
                     continue;
-                var r = await lector.LeerAsync(new EntradaLecturaRespuesta(correo.Id, correo.Remitente, correo.Asunto, correo.Cuerpo, l.Contenido, a.Sha256), ct).ConfigureAwait(false);
+                leidos++;
+                var r = await lector.LeerAsync(new EntradaLecturaRespuesta(correo.Id, correo.Remitente, correo.Asunto, correo.Cuerpo, pdf.Contenido, pdf.Sha256), ct).ConfigureAwait(false);
                 if (r.Tecnico)
-                    return await FallaTecnicaAsync(correo, r.Motivo ?? "La lectura del adjunto falló.", ct).ConfigureAwait(false);
+                    return Evaluacion(DecisionAsociacion.FallaTecnica, r.Motivo ?? "La lectura del adjunto falló.") with
+                    {
+                        PdfsLeidos = leidos, PdfEnlace = pdfEnlace, MotivoEnlace = motivoEnlace, HostDescargaNoConfiable = hostNoConfiable,
+                    };
                 if (r.FueraDeEsquema)
-                    return await SinAsociarAsync(correo, [], null, $"La lectura del adjunto no es confiable: {r.Motivo}", [], ct).ConfigureAwait(false);
+                    return Evaluacion(DecisionAsociacion.SinAsociar, $"La lectura del adjunto no es confiable: {r.Motivo}") with
+                    {
+                        PdfsLeidos = leidos, PdfEnlace = pdfEnlace, MotivoEnlace = motivoEnlace, HostDescargaNoConfiable = hostNoConfiable,
+                    };
                 if (!r.Exitosa)
                     continue; // PDF ilegible: siguen valiendo las pistas del asunto y el cuerpo.
                 lecturas.Add(r);
@@ -123,6 +230,9 @@ public sealed partial class AsociadorRespuesta(
 
         // En DatosExtraidos solo quedan las pistas que coincidieron en la base (JULES: ni cédulas ni números sueltos del cuerpo).
         var validadas = candidatosPorPista.Where(kv => kv.Value.Count > 0).Select(kv => kv.Key).ToList();
+        var sinCoincidencia = pistas.Count(p => !validadas.Contains(p));
+        EvaluacionCorreo Fin(DecisionAsociacion d, string? motivo, IReadOnlyCollection<Guid> candidatos) =>
+            new(d, null, null, null, lectura, validadas, sinCoincidencia, candidatos, motivo, null, leidos, pdfEnlace, motivoEnlace, hostNoConfiable);
 
         foreach (var metodo in Cascada)
         {
@@ -131,46 +241,39 @@ public sealed partial class AsociadorRespuesta(
                 continue;
             var union = delMetodo.SelectMany(kv => kv.Value).ToHashSet();
             if (union.Count > 1)
-                return await SinAsociarAsync(correo, validadas, lectura, $"Hay más de un derecho de petición posible por {Texto(metodo)}.", union, ct).ConfigureAwait(false);
+                return Fin(DecisionAsociacion.SinAsociar, $"Hay más de un derecho de petición posible por {Texto(metodo)}.", union);
             var elegido = union.Single();
             // Contradicciones: una pista con candidatos que no incluyen al elegido (el remitente no cuenta: es la más débil).
             var contradicen = candidatosPorPista.Where(kv => kv.Key.Metodo != MetodoAsociacionCorreo.RemitenteYFecha && kv.Value.Count > 0 && !kv.Value.Contains(elegido)).ToList();
             if (contradicen.Count > 0)
-            {
-                var todos = contradicen.SelectMany(kv => kv.Value).Append(elegido).ToHashSet();
-                return await SinAsociarAsync(correo, validadas, lectura, "Las pistas del correo apuntan a derechos de petición distintos.", todos, ct).ConfigureAwait(false);
-            }
+                return Fin(DecisionAsociacion.SinAsociar, "Las pistas del correo apuntan a derechos de petición distintos.", contradicen.SelectMany(kv => kv.Value).Append(elegido).ToHashSet());
 
             // JULES: la asociación automática exige (a) un dato del DP en el correo, no solo el remitente, y (b) que el
             // remitente sea del dominio de un buzón al que se envió ESE DP. Si no, decide el superadmin con el candidato.
-            var dp = await db.DerechosPeticion.FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
+            var dp = await db.DerechosPeticion.AsNoTracking().FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
             // F0e (JULES): si el servidor dice que el remitente NO pasó DMARC, nada que dependa del remitente se hace solo.
             if (ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) == Dmarc.Falla)
-                return await SinAsociarAsync(correo, validadas, lectura, MotivoRemitenteNoVerificado, [elegido], ct).ConfigureAwait(false);
+                return Fin(DecisionAsociacion.SinAsociar, MotivoRemitenteNoVerificado, [elegido]);
             if (metodo == MetodoAsociacionCorreo.RemitenteYFecha)
-                return await SinAsociarAsync(correo, validadas, lectura, "Solo coincide el remitente: el correo no cita ningún dato del derecho de petición.", [elegido], ct).ConfigureAwait(false);
+                return Fin(DecisionAsociacion.SinAsociar, "Solo coincide el remitente: el correo no cita ningún dato del derecho de petición.", [elegido]);
             if (!await RemitenteVerificadoAsync(correo.Remitente, dp, ct).ConfigureAwait(false))
-                return await SinAsociarAsync(correo, validadas, lectura, "El remitente no es un buzón del organismo al que se envió el derecho de petición.", [elegido], ct).ConfigureAwait(false);
+                return Fin(DecisionAsociacion.SinAsociar, "El remitente no es un buzón del organismo al que se envió el derecho de petición.", [elegido]);
 
             var corroboran = candidatosPorPista.Count(kv => kv.Key.Metodo != metodo && kv.Value.Contains(elegido));
             var confianza = Math.Min(0.99m, ConfianzaBase(metodo) + (0.05m * corroboran));
             var acuse = correo.Clasificacion == ClasificacionCorreo.AcuseRadicacion || lectura?.Tipo == TipoRespuestaLeida.AcuseRadicacion;
-            if (correo.Clasificacion is ClasificacionCorreo.SinClasificar or ClasificacionCorreo.Otro && lectura is not null)
-                correo.Clasificacion = Clasificacion(lectura.Tipo);
-            correo.SentidoSugerido = lectura?.SentidoSugerido;
-            // El acuse (con remitente ya verificado) guarda el radicado del organismo; queda anotado para revertirlo al desasociar.
-            var radOrg = acuse && dp.RadicadoOrganismo is null ? RadicadoOrganismoDelAcuse(pistas) : null;
-            if (radOrg is not null)
-                dp.RadicadoOrganismo = radOrg;
-            correo.DatosExtraidos = Datos(validadas, lectura, null, null, [], radOrg);
-            await AplicarAsociacionAsync(correo, dp, metodo, confianza, Actor.Sistema, ct).ConfigureAwait(false);
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            LogAsociado(logger, correo.Id, dp.Id, metodo, confianza);
-            return Resultado(correo, null);
+            return Fin(DecisionAsociacion.Asociar, null, [elegido]) with
+            {
+                DerechoPeticionId = elegido, Metodo = metodo, Confianza = confianza,
+                RadicadoOrganismoAcuse = acuse ? RadicadoOrganismoDelAcuse(pistas) : null,
+            };
         }
 
-        return await SinAsociarAsync(correo, validadas, lectura, "Ninguna pista del correo coincide con un derecho de petición enviado.", [], ct).ConfigureAwait(false);
+        return Fin(DecisionAsociacion.SinAsociar, "Ninguna pista del correo coincide con un derecho de petición enviado.", []);
     }
+
+    private static EvaluacionCorreo Evaluacion(DecisionAsociacion decision, string motivo) =>
+        new(decision, null, null, null, null, [], 0, [], motivo, null, 0, null, null, null);
 
     /// <summary>
     /// Deja el correo (y sus archivos) con la empresa del DP. La usan la asociación automática y la asignación manual del
@@ -194,12 +297,13 @@ public sealed partial class AsociadorRespuesta(
     }
 
     /// <summary>
-    /// Borra los dominios APRENDIDOS con este correo (desasociar = la asignación estuvo mal). Los MANUAL no se tocan.
+    /// Borra los dominios APRENDIDOS y los servidores de descarga (DESCARGA) aprendidos con este correo (desasociar = la
+    /// asignación estuvo mal). Los MANUAL no se tocan.
     /// Devuelve los dominios borrados para auditarlos. No guarda.
     /// </summary>
     public async Task<IReadOnlyList<OrganismoTransitoDominio>> OlvidarDominiosAprendidosAsync(Guid correoId, CancellationToken ct)
     {
-        var filas = await db.OrganismosTransitoDominio.Where(o => o.CorreoEntranteId == correoId && o.Origen == "APRENDIDO").ToListAsync(ct).ConfigureAwait(false);
+        var filas = await db.OrganismosTransitoDominio.Where(o => o.CorreoEntranteId == correoId && (o.Origen == OrigenAprendido || o.Origen == OrigenDescarga)).ToListAsync(ct).ConfigureAwait(false);
         db.OrganismosTransitoDominio.RemoveRange(filas);
         return filas;
     }
@@ -299,7 +403,7 @@ public sealed partial class AsociadorRespuesta(
             return [];
         var dia = DateOnly.FromDateTime(recibido.ToOffset(Colombia).DateTime);
         var desde = dia.AddDays(-opciones.Value.VentanaDias);
-        var organismos = await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.Dominio == dominio).Select(o => o.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
+        var organismos = await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.Dominio == dominio && o.Origen != OrigenDescarga).Select(o => o.OrganismoTransitoId).ToListAsync(ct).ConfigureAwait(false);
         var filas = await db.DerechosPeticion.AsNoTracking()
             .Where(d => (d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion)
                 && d.FechaRadicacion != null && d.FechaRadicacion <= dia && d.FechaRadicacion >= desde)
@@ -400,7 +504,8 @@ public sealed partial class AsociadorRespuesta(
     {
         ArgumentNullException.ThrowIfNull(dp);
         var dominios = dp.CorreosDestino.Select(Dominio).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        dominios.UnionWith(await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.OrganismoTransitoId == dp.OrganismoTransitoId)
+        // Un servidor de descarga (DESCARGA) NO es un dominio del organismo: no verifica remitentes ni candidatos.
+        dominios.UnionWith(await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.OrganismoTransitoId == dp.OrganismoTransitoId && o.Origen != OrigenDescarga)
             .Select(o => o.Dominio).ToListAsync(ct).ConfigureAwait(false));
         dominios.ExceptWith(DominiosGenericos);
         return dominios;
@@ -437,45 +542,145 @@ public sealed partial class AsociadorRespuesta(
             return null;
         db.OrganismosTransitoDominio.Add(new OrganismoTransitoDominio
         {
-            Id = Guid.CreateVersion7(), OrganismoTransitoId = dp.OrganismoTransitoId, Dominio = dominio, Origen = "APRENDIDO", CorreoEntranteId = correo.Id,
+            Id = Guid.CreateVersion7(), OrganismoTransitoId = dp.OrganismoTransitoId, Dominio = dominio, Origen = OrigenAprendido, CorreoEntranteId = correo.Id,
             CreadoEn = reloj.Ahora, CreadoPor = usuario,
         });
         return dominio;
     }
 
+    public const string OrigenAprendido = "APRENDIDO";
+
+    /// <summary>HU #15049: servidor de descarga del organismo (host exacto), aprendido al asignar a mano. No es dominio de remitente.</summary>
+    public const string OrigenDescarga = "DESCARGA";
+
+    /// <summary>Servicios de archivos y correo de uso general: nunca se aprenden como servidor de descarga de un organismo.</summary>
+    public static readonly HashSet<string> HostsNoAprendibles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "google.com", "googleusercontent.com", "googleapis.com", "dropbox.com", "dropboxusercontent.com", "1drv.ms", "live.com",
+        "sharepoint.com", "onedrive.com", "wetransfer.com", "we.tl", "box.com", "mega.nz", "mediafire.com", "icloud.com",
+        "github.com", "githubusercontent.com", "amazonaws.com", "cloudfront.net", "azurewebsites.net", "blob.core.windows.net",
+        "bit.ly", "tinyurl.com", "t.co", "flitsas.com", "flitsas.io",
+    };
+
     /// <summary>
-    /// Segunda vuelta B2: si el correo no trae PDF y el cuerpo trae un enlace de descarga a un dominio del organismo de
-    /// algún DP candidato (por remitente o por las pistas del texto), lo baja con <see cref="DescargaPdfEnlace"/> y lo deja
-    /// como adjunto (sin empresa, dominio «buzon») para la lectura normal.
+    /// Segunda vuelta B2 + HU #15049: si el correo no trae PDF y el cuerpo trae un enlace de descarga a un dominio del
+    /// organismo (o a un servidor de descarga aprendido, pasando o no por un rastreador) de algún DP candidato (por remitente
+    /// o por las pistas del texto), lo baja a MEMORIA con <see cref="DescargaPdfEnlace"/>. Quien llama decide si lo guarda.
     /// </summary>
-    private async Task PdfPorEnlaceAsync(CorreoEntrante correo, List<Pista> pistas, CancellationToken ct)
+    private async Task<(PdfDescargado? Pdf, string? Motivo, string? HostNoConfiable)> PdfPorEnlaceAsync(CorreoEntrante correo, List<Pista> pistas, CancellationToken ct)
     {
         if (descargaEnlace is null || string.IsNullOrWhiteSpace(correo.Cuerpo) || DescargaPdfEnlace.Enlaces(correo.Cuerpo).Count == 0)
-            return;
-        if (await db.CorreoEntranteAdjuntos.AnyAsync(a => a.CorreoId == correo.Id && a.ContentType == "application/pdf", ct).ConfigureAwait(false))
-            return;
+            return (null, null, null);
         var candidatos = new HashSet<Guid>();
         if (Dominio(correo.Remitente) is { } dom && !DominiosGenericos.Contains(dom) && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla)
             candidatos.UnionWith(await CandidatosPorRemitenteAsync(dom, correo.RecibidoEn, ct).ConfigureAwait(false));
         foreach (var p in pistas)
             candidatos.UnionWith(await CandidatosAsync(p, correo.RecibidoEn, ct).ConfigureAwait(false));
         if (candidatos.Count == 0 || candidatos.Count > 50)
-            return;
+            return (null, candidatos.Count == 0 ? "ningún DP candidato para validar el enlace" : "demasiados DP candidatos para validar el enlace", null);
+        var dps = await db.DerechosPeticion.AsNoTracking().Where(d => candidatos.Contains(d.Id)).ToListAsync(ct).ConfigureAwait(false);
+        var permitidos = await HostsPermitidosAsync(dps, ct).ConfigureAwait(false);
+        if (permitidos.Dominios.Count == 0 && permitidos.HostsDescarga.Count == 0)
+            return (null, "el organismo no tiene dominios registrados", null);
+        var r = await descargaEnlace.BajarAsync(correo.Cuerpo, permitidos, ct).ConfigureAwait(false);
+        return (r.Pdf, r.Motivo, r.HostNoConfiable);
+    }
+
+    /// <summary>Dominios del organismo, servidores de descarga aprendidos y rastreadores, para los DP dados.</summary>
+    private async Task<HostsPermitidos> HostsPermitidosAsync(IReadOnlyCollection<DerechoPeticion> dps, CancellationToken ct)
+    {
         var dominios = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var dp in await db.DerechosPeticion.AsNoTracking().Where(d => candidatos.Contains(d.Id)).ToListAsync(ct).ConfigureAwait(false))
+        foreach (var dp in dps)
             dominios.UnionWith(await DominiosDelDpAsync(dp, ct).ConfigureAwait(false));
-        if (dominios.Count == 0)
-            return;
-        var (pdf, _) = await descargaEnlace.BajarAsync(correo.Cuerpo, dominios, ct).ConfigureAwait(false);
-        if (pdf is null)
-            return;
-        var archivoId = await archivos.GuardarAsync(null, "buzon", pdf.Nombre, "application/pdf", pdf.Contenido, ct).ConfigureAwait(false);
+        var organismos = dps.Select(d => d.OrganismoTransitoId).Distinct().ToList();
+        var descarga = await db.OrganismosTransitoDominio.AsNoTracking().Where(o => organismos.Contains(o.OrganismoTransitoId) && o.Origen == OrigenDescarga)
+            .Select(o => o.Dominio).ToListAsync(ct).ConfigureAwait(false);
+        return new HostsPermitidos(dominios, descarga, opciones.Value.Rastreadores);
+    }
+
+    /// <summary>Guarda el PDF del enlace como adjunto del correo (sin empresa salvo que se indique). Guarda en la base.</summary>
+    private async Task GuardarPdfEnlaceAsync(CorreoEntrante correo, PdfDescargado pdf, Guid? tenantId, CancellationToken ct)
+    {
+        var archivoId = await archivos.GuardarAsync(tenantId, "buzon", pdf.Nombre, "application/pdf", pdf.Contenido, ct).ConfigureAwait(false);
         db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto
         {
             Id = Guid.CreateVersion7(), CorreoId = correo.Id, ArchivoId = archivoId, Nombre = pdf.Nombre, ContentType = "application/pdf",
             TamanoBytes = pdf.Contenido.LongLength, Sha256 = Lectura.FiltroAdjuntos.Sha256(pdf.Contenido),
         });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>¿Se puede aprender este host como servidor de descarga? Nombre DNS válido, no rastreador, no servicio general.</summary>
+    public bool HostAprendible(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host) || host.Length > 253 || !Uri.TryCreate($"https://{host}/", UriKind.Absolute, out var u)
+            || DescargaPdfEnlace.MotivoForma(u) is not null || !host.Contains('.', StringComparison.Ordinal))
+            return false;
+        var h = DescargaPdfEnlace.Host(u);
+        bool De(string d) => h == d || h.EndsWith("." + d, StringComparison.OrdinalIgnoreCase);
+        return !opciones.Value.Rastreadores.Any(De) && !HostsNoAprendibles.Any(De) && !DominiosGenericos.Any(De);
+    }
+
+    /// <summary>
+    /// HU #15049: al asignar a mano un correo cuyo enlace de PDF terminó en un host no confiable, ese host queda como
+    /// servidor de DESCARGA del organismo del DP (host exacto) y se intenta bajar el PDF de inmediato. Exige remitente sin
+    /// DMARC fallido y: del organismo del DP, o *.gov.co verificado, o verificado no genérico CON la confirmación del
+    /// superadmin (<paramref name="confirmado"/>, la misma casilla de «Confiar en este dominio»; JULES: un rastreador es un
+    /// redirector abierto, así que un tercero con DMARC en regla no puede enseñar su servidor sin que alguien lo confirme).
+    /// Devuelve el host aprendido o null. Guarda el adjunto si lo baja (con la empresa del DP); la fila del dominio la confirma
+    /// el SaveChanges de quien llama.
+    /// </summary>
+    public async Task<string?> AprenderServidorDescargaAsync(CorreoEntrante correo, DerechoPeticion dp, Guid? usuario, bool confirmado, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(correo);
+        ArgumentNullException.ThrowIfNull(dp);
+        if (HostDescargaPendiente(correo.DatosExtraidos) is not { } host || !HostAprendible(host))
+            return null;
+        var dmarc = ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente);
+        if (dmarc == Dmarc.Falla)
+            return null;
+        if (!await RemitenteVerificadoAsync(correo.Remitente, dp, ct).ConfigureAwait(false))
+        {
+            var regla = AprendizajeDominio(correo.Remitente, correo.AutenticacionRemitente);
+            if (regla == Aprendizaje.No || (regla == Aprendizaje.Opcional && !confirmado))
+                return null;
+        }
+        host = host.ToLowerInvariant();
+        var existe = await db.OrganismosTransitoDominio.AnyAsync(o => o.OrganismoTransitoId == dp.OrganismoTransitoId && o.Dominio == host, ct).ConfigureAwait(false);
+        if (!existe)
+        {
+            db.OrganismosTransitoDominio.Add(new OrganismoTransitoDominio
+            {
+                Id = Guid.CreateVersion7(), OrganismoTransitoId = dp.OrganismoTransitoId, Dominio = host, Origen = OrigenDescarga, CorreoEntranteId = correo.Id,
+                CreadoEn = reloj.Ahora, CreadoPor = usuario,
+            });
+        }
+
+        // Con el servidor ya confiable, el PDF del correo se baja ahora (si no tenía).
+        if (descargaEnlace is not null && !await db.CorreoEntranteAdjuntos.AnyAsync(a => a.CorreoId == correo.Id && a.ContentType == "application/pdf", ct).ConfigureAwait(false))
+        {
+            var permitidos = await HostsPermitidosAsync([dp], ct).ConfigureAwait(false);
+            permitidos = permitidos with { HostsDescarga = permitidos.HostsDescarga.Append(host).Distinct().ToList() };
+            var r = await descargaEnlace.BajarAsync(correo.Cuerpo, permitidos, ct).ConfigureAwait(false);
+            if (r.Pdf is { } pdf)
+                await GuardarPdfEnlaceAsync(correo, pdf, dp.TenantId, ct).ConfigureAwait(false);
+        }
+
+        return existe ? null : host;
+    }
+
+    /// <summary>El host no confiable al que llevaba el enlace del correo (anotado al evaluar), o null.</summary>
+    public static string? HostDescargaPendiente(string? datos)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(datos) ? "{}" : datos);
+            return doc.RootElement.TryGetProperty("hostDescarga", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Dominio de la organización: «notificacion.gedo@medellin.gov.co» → «medellin.gov.co»; «x@mail.itagui.gov.co» → «itagui.gov.co».</summary>
@@ -503,14 +708,14 @@ public sealed partial class AsociadorRespuesta(
 
     // ---------------- resultados ----------------
 
-    private async Task<ResultadoAsociacion> SinAsociarAsync(CorreoEntrante correo, List<Pista> pistas, LecturaRespuestaDp? lectura, string motivo, HashSet<Guid> candidatos, CancellationToken ct)
+    private async Task<ResultadoAsociacion> SinAsociarAsync(CorreoEntrante correo, IReadOnlyList<Pista> pistas, LecturaRespuestaDp? lectura, string motivo, HashSet<Guid> candidatos, CancellationToken ct, string? hostDescarga = null)
     {
         correo.Estado = EstadoCorreoEntrante.SinAsociar;
         correo.TenantId = null;
         correo.SentidoSugerido = null;
         if (correo.Clasificacion is ClasificacionCorreo.SinClasificar && lectura is not null)
             correo.Clasificacion = Clasificacion(lectura.Tipo);
-        correo.DatosExtraidos = Datos(pistas, lectura, null, motivo, candidatos);
+        correo.DatosExtraidos = Datos(pistas, lectura, null, motivo, candidatos, hostDescarga: hostDescarga);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         LogSinAsociar(logger, correo.Id, motivo, candidatos.Count);
         return Resultado(correo, motivo);
@@ -534,7 +739,7 @@ public sealed partial class AsociadorRespuesta(
     /// Lo extraído, en JSON. El documento del peticionario se guarda enmascarado (solo los 4 últimos dígitos): los datos
     /// extraídos no deben replicar cédulas completas.
     /// </summary>
-    public static string Datos(IEnumerable<Pista> pistas, LecturaRespuestaDp? lectura, string? modelo, string? motivo, IReadOnlyCollection<Guid> candidatos, string? radicadoOrganismoGuardado = null) =>
+    public static string Datos(IEnumerable<Pista> pistas, LecturaRespuestaDp? lectura, string? modelo, string? motivo, IReadOnlyCollection<Guid> candidatos, string? radicadoOrganismoGuardado = null, string? hostDescarga = null) =>
         JsonSerializer.Serialize(new
         {
             version = PromptLecturaRespuesta.Version,
@@ -549,6 +754,7 @@ public sealed partial class AsociadorRespuesta(
             motivo,
             candidatos,
             radicadoOrganismoGuardado,
+            hostDescarga,
         }, Json);
 
     private static string? RadicadoGuardado(string? datos)
@@ -612,7 +818,7 @@ public sealed partial class AsociadorRespuesta(
         return JsonSerializer.Serialize(mapa, Json);
     }
 
-    private static string Enmascarar(string v) => v.Length <= 4 ? new string('*', v.Length) : $"{new string('*', v.Length - 4)}{v[^4..]}";
+    public static string Enmascarar(string v) => v.Length <= 4 ? new string('*', v.Length) : $"{new string('*', v.Length - 4)}{v[^4..]}";
 
     private static ClasificacionCorreo Clasificacion(TipoRespuestaLeida t) => t switch
     {

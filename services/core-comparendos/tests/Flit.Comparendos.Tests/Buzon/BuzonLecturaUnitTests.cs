@@ -92,8 +92,53 @@ public sealed class BuzonLecturaUnitTests
         var buzon = new BuzonNoConectado();
         buzon.Conectado.Should().BeFalse();
         (await buzon.LeerNuevosAsync("x", TestContext.Current.CancellationToken)).Mensajes.Should().BeEmpty();
-        new OpcionesBuzon { TenantId = "t", ClientId = "c" }.TieneCredenciales.Should().BeFalse();
-        new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s" }.TieneCredenciales.Should().BeTrue();
+        new OpcionesBuzon { TenantId = "t", ClientId = "c", Buzon = "pruebas@flitsas.com" }.TieneCredenciales.Should().BeFalse();
+        new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", Buzon = "pruebas@flitsas.com" }.TieneCredenciales.Should().BeTrue();
+        new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s" }.TieneCredenciales.Should().BeFalse("HU #15050: sin dirección del buzón no se conecta");
+        new OpcionesBuzon().Buzon.Should().BeEmpty("los valores por defecto van vacíos");
+    }
+
+    // ---------- HU #15050: configuración por ambiente ----------
+
+    private static IBuzonCorreo BuzonRegistrado(Dictionary<string, string?> valores, bool simulacion = false)
+    {
+        var configuracion = new ConfigurationBuilder().AddInMemoryCollection(valores).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(TimeProvider.System);
+        services.AddBuzon(configuracion, simulacion);
+        using var sp = services.BuildServiceProvider();
+        using var scope = sp.CreateScope();
+        return scope.ServiceProvider.GetRequiredService<IBuzonCorreo>();
+    }
+
+    private static Dictionary<string, string?> Credenciales(string buzon, bool? produccion = null)
+    {
+        var d = new Dictionary<string, string?>
+        {
+            ["Comparendos:Buzon:TenantId"] = "t", ["Comparendos:Buzon:ClientId"] = "c", ["Comparendos:Buzon:ClientSecret"] = "s", ["Comparendos:Buzon:Buzon"] = buzon,
+        };
+        if (produccion is { } p)
+            d["Comparendos:Buzon:Produccion"] = p ? "true" : "false";
+        return d;
+    }
+
+    [Fact]
+    public void Dev_y_QA_no_leen_el_buzon_de_produccion_sin_la_marca()
+    {
+        BuzonRegistrado(Credenciales("tramitesvehiculos@flitsas.com")).Should().BeOfType<BuzonNoConectado>();
+        BuzonRegistrado(Credenciales("TramitesVehiculos@FlitSAS.com ", produccion: false)).Should().BeOfType<BuzonNoConectado>();
+        BuzonRegistrado(Credenciales("tramitesvehiculos@flitsas.com", produccion: true)).Should().BeOfType<BuzonGraph>("solo PDN lleva la marca");
+        BuzonRegistrado(Credenciales("pruebas-buzon@flitsas.com")).Should().BeOfType<BuzonGraph>("QA/DEV leen su buzón de pruebas");
+    }
+
+    [Fact]
+    public void Sin_configuracion_queda_no_conectado_o_simulado_en_local()
+    {
+        BuzonRegistrado(new()).Should().BeOfType<BuzonNoConectado>();
+        BuzonRegistrado(new(), simulacion: true).Should().BeOfType<BuzonSimulado>();
+        BuzonRegistrado(new Dictionary<string, string?> { ["Comparendos:Buzon:TenantId"] = "t", ["Comparendos:Buzon:ClientId"] = "c", ["Comparendos:Buzon:ClientSecret"] = "s" })
+            .Should().BeOfType<BuzonNoConectado>("sin dirección del buzón");
     }
 
     // ---------- Clasificación por reglas ----------
@@ -183,7 +228,7 @@ public sealed class BuzonLecturaUnitTests
 
     private static BuzonGraph Graph(HttpFalso http, OpcionesBuzon? opciones = null) =>
         new(new HttpClient(http), new TokenGraph(TimeProvider.System),
-            opciones ?? new OpcionesBuzon { TenantId = "tenant", ClientId = "cliente", ClientSecret = "secreto" }, TimeProvider.System);
+            opciones ?? new OpcionesBuzon { TenantId = "tenant", ClientId = "cliente", ClientSecret = "secreto", Buzon = "tramitesvehiculos@flitsas.com" }, TimeProvider.System);
 
     [Fact]
     public async Task El_real_lee_por_paginas_y_devuelve_el_enlace_delta_como_cursor_solo_con_GET()
@@ -325,7 +370,7 @@ public sealed class BuzonLecturaUnitTests
         var http = new HttpFalso();
         http.Responder("messages/delta", """{ "value": [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/messages/delta?$deltatoken=d" }""");
 
-        await Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", CertificadoBase64 = pfx, CertificadoClave = "clave" })
+        await Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", CertificadoBase64 = pfx, CertificadoClave = "clave", Buzon = "tramitesvehiculos@flitsas.com" })
             .LeerNuevosAsync(null, TestContext.Current.CancellationToken);
 
         var post = http.Pedidos.Single(p => p.Metodo == "POST").Cuerpo!;
@@ -355,8 +400,8 @@ public sealed class BuzonLecturaUnitTests
     [Fact]
     public void Con_credenciales_usa_el_buzon_real_aunque_haya_simulacion()
     {
-        Resolver(true, ("TenantId", "t"), ("ClientId", "c"), ("ClientSecret", "s")).Should().BeOfType<BuzonGraph>();
-        Resolver(false, ("TenantId", "t"), ("ClientId", "c"), ("CertificadoBase64", "AAAA")).Should().BeOfType<BuzonGraph>();
+        Resolver(true, ("TenantId", "t"), ("ClientId", "c"), ("ClientSecret", "s"), ("Buzon", "pruebas@flitsas.com")).Should().BeOfType<BuzonGraph>();
+        Resolver(false, ("TenantId", "t"), ("ClientId", "c"), ("CertificadoBase64", "AAAA"), ("Buzon", "pruebas@flitsas.com")).Should().BeOfType<BuzonGraph>();
     }
 
     [Fact]
@@ -395,7 +440,7 @@ public sealed class BuzonLecturaUnitTests
             { "value": [ { "id": "BBB", "subject": "sin id de internet", "hasAttachments": false } ],
               "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=d1" }
             """);
-        var buzon = Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", PaginasPorLectura = 1 });
+        var buzon = Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", PaginasPorLectura = 1, Buzon = "tramitesvehiculos@flitsas.com" });
         var ct = TestContext.Current.CancellationToken;
 
         var primera = await buzon.LeerNuevosAsync(null, ct);

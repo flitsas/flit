@@ -118,7 +118,7 @@ public sealed class DescargaPdfEnlaceTests
 
         var (a, motivoA) = await d.BajarAsync("https://docs.medellin.gov.co/a.pdf", Medellin, Ct);
         a.Should().BeNull();
-        motivoA.Should().Be("redirección a otro host");
+        motivoA.Should().Be("redirección no permitida: el host es una IP");
         web.Pedidos.Should().NotContain(p => p.Contains("169.254", StringComparison.Ordinal));
         (await d.BajarAsync("https://docs.medellin.gov.co/b.pdf", Medellin, Ct)).Pdf!.Nombre.Should().Be("c.pdf");
     }
@@ -136,6 +136,110 @@ public sealed class DescargaPdfEnlaceTests
         };
         (await d.BajarAsync("https://docs.medellin.gov.co/html.pdf", Medellin, Ct)).Pdf.Should().BeNull();
         (await d.BajarAsync("https://docs.medellin.gov.co/grande.pdf", Medellin, Ct)).Motivo.Should().Contain("20 MB");
+    }
+
+    // ---------------- HU #15049: rastreador + servidor de descarga aprendido (caso Medellín) ----------------
+
+    private const string Rastreo = "https://abc.r.us-east-1.awstrack.me/L0/https:%2F%2Fservice-mail.gse.com.co%2Fd%2F1.pdf/1/xyz";
+    private const string Final = "https://service-mail.gse.com.co/d/1.pdf";
+    private static readonly string[] Awstrack = ["awstrack.me"];
+
+    private static HttpResponseMessage Redirigir(string a) => new(HttpStatusCode.Found) { Headers = { Location = new Uri(a) } };
+
+    [Fact]
+    public async Task Rastreador_HaciaServidorNoAprendido_NoSePide_YDevuelveElHost()
+    {
+        var (d, web, _) = Armar();
+        web.PorUrl[Rastreo] = () => Redirigir(Final);
+        web.PorUrl[Final] = () => WebDePrueba.Pdf("medellin");
+
+        var r = await d.BajarAsync($"Adjuntos: * documento.pdf [descargar] <{Rastreo}>", new HostsPermitidos(Medellin, [], Awstrack), Ct);
+
+        r.Pdf.Should().BeNull();
+        r.Motivo.Should().Be("redirección a otro host");
+        r.HostNoConfiable.Should().Be("service-mail.gse.com.co");
+        web.Pedidos.Should().Equal(Rastreo);
+    }
+
+    [Fact]
+    public async Task Rastreador_HaciaServidorAprendido_BajaElPdf()
+    {
+        var (d, web, _) = Armar();
+        web.PorUrl[Rastreo] = () => Redirigir(Final);
+        web.PorUrl[Final] = () => WebDePrueba.Pdf("medellin");
+
+        var r = await d.BajarAsync($"<{Rastreo}>", new HostsPermitidos(Medellin, ["service-mail.gse.com.co"], Awstrack), Ct);
+
+        r.Motivo.Should().BeNull();
+        r.Pdf!.Url.Should().Be(Final);
+        web.Pedidos.Should().Equal(Rastreo, Final);
+    }
+
+    [Fact]
+    public void ServidorAprendido_EsHostExacto_NoSusSubdominiosNiElPadre()
+    {
+        var p = new HostsPermitidos(Medellin, ["service-mail.gse.com.co"], Awstrack);
+        DescargaPdfEnlace.Clasificar(new Uri("https://service-mail.gse.com.co/x.pdf"), p).Should().Be(DescargaPdfEnlace.TipoHost.Destino);
+        DescargaPdfEnlace.Clasificar(new Uri("https://gse.com.co/x.pdf"), p).Should().Be(DescargaPdfEnlace.TipoHost.Ajeno);
+        DescargaPdfEnlace.Clasificar(new Uri("https://otro.service-mail.gse.com.co/x.pdf"), p).Should().Be(DescargaPdfEnlace.TipoHost.Ajeno);
+        DescargaPdfEnlace.Clasificar(new Uri("https://abc.r.us-east-1.awstrack.me/L0"), p).Should().Be(DescargaPdfEnlace.TipoHost.Rastreador);
+        DescargaPdfEnlace.Clasificar(new Uri("https://awstrack.me.atacante.com/L0"), p).Should().Be(DescargaPdfEnlace.TipoHost.Ajeno);
+    }
+
+    [Fact]
+    public async Task Rastreador_NuncaEsDestino_NiSeLeeSuContenido()
+    {
+        var (d, web, _) = Armar();
+        web.PorUrl[Rastreo] = () => WebDePrueba.Pdf("del-rastreador");
+        var r = await d.BajarAsync(Rastreo, new HostsPermitidos(Medellin, ["service-mail.gse.com.co"], Awstrack), Ct);
+        r.Pdf.Should().BeNull();
+        r.Motivo.Should().Be("un rastreador de clics no puede ser el destino");
+    }
+
+    [Fact]
+    public async Task Rastreador_HaciaIpInterna_OHttp_OCredenciales_NoSeSigue()
+    {
+        var (d, web, dns) = Armar();
+        var permitidos = new HostsPermitidos(Medellin, ["service-mail.gse.com.co", "interno.medellin.gov.co"], Awstrack);
+        foreach (var (destino, motivo) in new[]
+        {
+            ("https://169.254.169.254/latest", "redirección no permitida: el host es una IP"),
+            ("http://service-mail.gse.com.co/1.pdf", "redirección no permitida: solo https"),
+            ("https://u:p@service-mail.gse.com.co/1.pdf", "redirección no permitida: la URL trae credenciales"),
+            ("https://service-mail.gse.com.co:8443/1.pdf", "redirección no permitida: puerto no permitido"),
+        })
+        {
+            web.PorUrl[Rastreo] = () => Redirigir(destino);
+            (await d.BajarAsync(Rastreo, permitidos, Ct)).Motivo.Should().Be(motivo);
+        }
+
+        // Destino aprendido que resuelve a una IP privada: no se conecta.
+        web.PorUrl[Rastreo] = () => Redirigir("https://interno.medellin.gov.co/1.pdf");
+        (await d.BajarAsync(Rastreo, permitidos, Ct)).Motivo.Should().Contain("IP pública");
+        web.Pedidos.Should().OnlyContain(p => p == Rastreo);
+        dns.PorHost.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RastreadorNoListado_NoSePide()
+    {
+        var (d, web, _) = Armar();
+        (await d.BajarAsync("https://click.otro-rastreador.com/x", new HostsPermitidos(Medellin, ["service-mail.gse.com.co"], Awstrack), Ct)).Motivo
+            .Should().Be("el host no es del organismo");
+        web.Pedidos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Rastreadores_EnCadena_TopeDeRedirecciones()
+    {
+        var (d, web, _) = Armar();
+        for (var i = 0; i < 6; i++)
+        {
+            var siguiente = $"https://r{i + 1}.awstrack.me/x";
+            web.PorUrl[$"https://r{i}.awstrack.me/x"] = () => Redirigir(siguiente);
+        }
+        (await d.BajarAsync("https://r0.awstrack.me/x", new HostsPermitidos(Medellin, [], Awstrack), Ct)).Motivo.Should().Be("demasiadas redirecciones");
+        web.Pedidos.Should().HaveCount(DescargaPdfEnlace.MaxRedirecciones + 1);
     }
 
     [Fact]

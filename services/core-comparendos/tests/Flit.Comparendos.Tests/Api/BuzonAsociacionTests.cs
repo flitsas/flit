@@ -681,6 +681,213 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         (await AsociarAsync(desalineado)).Motivo.Should().Be("No se pudo verificar el remitente.");
     }
 
+    // ---------------- HU #15049: servidor de descarga aprendido (caso Medellín) ----------------
+
+    private static HttpResponseMessage Redirigir(string a) => new(HttpStatusCode.Found) { Headers = { Location = new Uri(a) } };
+
+    [Fact]
+    public async Task Medellin_EnlacePorRastreador_SeAprendeElServidorAlAsignar_YElSiguienteSeBajaSolo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"med{Aleatorio(6)}.gov.co";
+        // Un dominio registrable (no subdominio de un .com.co) para probar también que NO vale como dominio de remitente.
+        var servidor = $"desc{Aleatorio(6)}.com";
+        var e = await EmpresaAsync();
+        var a = await DpAsync(e, destino: $"pqrs@{dom}");
+        var b = await DpAsync(e, destino: $"pqrs@{dom}");
+        await ReafirmarAsync(a, b);
+        string Rastreo(string id) => $"https://x{id}.r.us-east-1.awstrack.me/L0/https:%2F%2F{servidor}%2Fd%2F{id}.pdf/1/abc";
+        string Final(string id) => $"https://{servidor}/d/{id}.pdf";
+        async Task<Guid> CorreoConEnlaceAsync(string id, string marcador, string lectura, string autenticacion)
+        {
+            api.Lectura.PorMarcador[marcador] = lectura;
+            api.Web.PorUrl[Rastreo(id)] = () => Redirigir(Final(id));
+            api.Web.PorUrl[Final(id)] = () => WebDePrueba.Pdf(marcador);
+            var c = await CorreoAsync($"comunicaciones.oficiales@{dom}", $"Documento - 2026{Aleatorio(8)}",
+                $"El Distrito da respuesta a su radicado, la cual se encuentra como documento adjunto.\nAdjuntos:\n* documento.pdf [descargar] <{Rastreo(id)}>");
+            await FijarAutenticacionAsync(c, autenticacion);
+            return c;
+        }
+
+        // 1. Primer correo: el rastreador redirige a un servidor que nadie conoce → no se pide; queda para el superadmin con el host anotado.
+        var id1 = $"1{Aleatorio(9)}";
+        var m1 = $"med{Guid.NewGuid():N}";
+        var c1 = await CorreoConEnlaceAsync(id1, m1, Lectura(radDp: a.Radicado, tipo: "fondo", sentido: "favorable"), DmarcPasa(dom));
+        var r1 = await AsociarAsync(c1);
+        r1.Estado.Should().Be(EstadoCorreoEntrante.SinAsociar);
+        Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta.HostDescargaPendiente((await LeerCorreoAsync(c1)).DatosExtraidos).Should().Be(servidor);
+        api.Web.Pedidos.Should().Contain(Rastreo(id1)).And.NotContain(Final(id1));
+
+        // 2. El superadmin lo asigna: el servidor queda como DESCARGA del organismo (auditado) y el PDF se baja ya, con la empresa del DP.
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{c1}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
+        var fila = await api.EnDbAsync(db => db.OrganismosTransitoDominio.AsNoTracking().SingleAsync(o => o.Dominio == servidor, Ct));
+        (fila.Origen, fila.CorreoEntranteId).Should().Be(("DESCARGA", c1));
+        (await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(x => x.Accion == "aprender_servidor_descarga").Select(x => x.Cambios).ToListAsync(Ct)))
+            .Should().Contain(c => c.Contains(servidor, StringComparison.Ordinal));
+        (await TenantsDeArchivosAsync(c1)).Should().Equal(a.Empresa);
+
+        // 3. El siguiente correo de Medellín baja el PDF solo (rastreador → servidor aprendido) y se asocia por el radicado leído.
+        var m2 = $"med{Guid.NewGuid():N}";
+        var r2 = await AsociarAsync(await CorreoConEnlaceAsync($"2{Aleatorio(9)}", m2, Lectura(radDp: b.Radicado, tipo: "fondo", sentido: "desfavorable"), DmarcPasa(dom)));
+        r2.Estado.Should().Be(EstadoCorreoEntrante.Asociado, r2.Motivo);
+        r2.DerechoPeticionId.Should().Be(b.DpId);
+        r2.SentidoSugerido.Should().Be(SentidoRespuestaOt.Desfavorable);
+
+        // 4. El servidor de descarga NO es dominio del organismo: un remitente de ese dominio no se asocia solo.
+        var suplanta = await CorreoAsync($"avisos@{servidor}", $"RE: {a.Radicado}", null);
+        await FijarAutenticacionAsync(suplanta, DmarcPasa(servidor));
+        (await AsociarAsync(suplanta)).Motivo.Should().Contain("remitente no es un buzón del organismo");
+
+        // 5. Desasociar el correo que lo enseñó lo olvida, con auditoría.
+        (await a.Gestora.PostAsync($"/api/v1/comparendos/comparendos/{a.ComparendoId}/correos-organismo/{c1}/desasociar", null, Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == servidor, Ct))).Should().BeFalse();
+        (await api.EnDbAsync(db => db.AuditoriasConfiguracion.Where(x => x.Accion == "olvidar_servidor_descarga").Select(x => x.Cambios).ToListAsync(Ct)))
+            .Should().Contain(c => c.Contains(servidor, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ServidorDeDescarga_NoSeAprende_ConDmarcFallido_NiSiEsUnServicioGeneral()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"med{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        async Task<Guid> SinAsociarConHostAsync(string host, string? autenticacion, string? remitente = null)
+        {
+            var c = await CorreoAsync(remitente ?? $"comunicaciones@{dom}", "Documento", "Sin datos.");
+            await api.EnDbAsync(db => db.CorreosEntrantes.Where(x => x.Id == c).ExecuteUpdateAsync(u => u
+                .SetProperty(x => x.Estado, EstadoCorreoEntrante.SinAsociar)
+                .SetProperty(x => x.AutenticacionRemitente, autenticacion)
+                .SetProperty(x => x.DatosExtraidos, Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta.Datos(Array.Empty<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.Pista>(), null, null, "x", Array.Empty<Guid>(), null, host)), Ct));
+            return c;
+        }
+
+        var falla = $"desc{Aleatorio(6)}.com";
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{await SinAsociarConHostAsync(falla, DmarcFalla.Replace("movilidad.test", dom, StringComparison.Ordinal))}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
+        foreach (var general in new[] { "drive.google.com", "x.r.us-east-1.awstrack.me", "bit.ly" })
+            (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{await SinAsociarConHostAsync(general, DmarcPasa(dom))}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Origen == "DESCARGA" && (o.Dominio == falla || o.Dominio == "drive.google.com" || o.Dominio.EndsWith("awstrack.me") || o.Dominio == "bit.ly"), Ct)))
+            .Should().BeFalse();
+
+        // JULES: un tercero verificado (no del organismo, no .gov.co) no enseña su servidor sin la casilla del superadmin.
+        var tercero = $"terc{Aleatorio(6)}.com";
+        var suServidor = $"desc{Aleatorio(6)}.com";
+        var sinCasilla = await SinAsociarConHostAsync(suServidor, DmarcPasa(tercero), $"avisos@{tercero}");
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{sinCasilla}/asignar", new PedidoAsignarCorreo(a.DpId), Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == suServidor, Ct))).Should().BeFalse("sin confirmación no se aprende");
+        var conCasilla = await SinAsociarConHostAsync(suServidor, DmarcPasa(tercero), $"avisos@{tercero}");
+        (await Super.PostAsJsonAsync($"/api/v1/comparendos/buzon/correos/{conCasilla}/asignar", new PedidoAsignarCorreo(a.DpId, AprenderDominio: true), Ct)).EnsureSuccessStatusCode();
+        (await api.EnDbAsync(db => db.OrganismosTransitoDominio.AnyAsync(o => o.Dominio == suServidor && o.Origen == "DESCARGA", Ct))).Should().BeTrue("confirmado por el superadmin");
+    }
+
+    // ---------------- HU #15048: ensayo sin escribir ----------------
+
+    private sealed class BuzonDePrueba(IReadOnlyList<MensajeBuzon> mensajes, Dictionary<string, byte[]> adjuntos) : IBuzonCorreo
+    {
+        public bool Conectado => true;
+        public Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct) => Task.FromResult(new LecturaBuzon(mensajes, "fin"));
+        public Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct) => Task.FromResult(adjuntos[idAdjunto]);
+    }
+
+    [Fact]
+    public async Task Ensayo_EvaluaComoLaAsociacion_SinEscribirNada_YSinDatosPersonales()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var dom = $"ens{Aleatorio(6)}.gov.co";
+        var a = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        await ReafirmarAsync(a);
+        var marcador = $"ens{Guid.NewGuid():N}";
+        api.Lectura.PorMarcador[marcador] = Lectura(radDp: a.Radicado, doc: a.Documento, tipo: "fondo", sentido: "favorable");
+        // Un segundo DP del mismo organismo que responde con el PDF por ENLACE: el ensayo lo baja a memoria y no lo guarda.
+        var b = await DpAsync(await EmpresaAsync(), destino: $"pqrs@{dom}");
+        await ReafirmarAsync(a, b);
+        var marcadorEnlace = $"ens{Guid.NewGuid():N}";
+        api.Lectura.PorMarcador[marcadorEnlace] = Lectura(radDp: b.Radicado, tipo: "fondo", sentido: "desfavorable");
+        var enlace = $"https://docs.{dom}/r/{Aleatorio(10)}.pdf";
+        api.Web.PorUrl[enlace] = () => WebDePrueba.Pdf(marcadorEnlace);
+        var mensajes = new List<MensajeBuzon>
+        {
+            new($"<{Guid.NewGuid():N}@org>", $"comunicaciones@{dom}", "Documento", Recibido, $"Da respuesta a su radicado.\nAdjuntos:\n* r.pdf [descargar] <{enlace}>", [])
+            {
+                AutenticacionRemitente = DmarcPasa(dom),
+            },
+            new($"<{Guid.NewGuid():N}@org>", $"pqrs@{dom}", $"Respuesta a su petición {a.Radicado}", Recibido,
+                $"Señor(a) con cédula {a.Documento} (o 1.036.987.654) y correo juan.perez@gmail.com: adjuntamos la respuesta.", [new AdjuntoBuzon("adj-1", $"respuesta_{a.Documento}.pdf", "application/pdf", 40)])
+            {
+                AutenticacionRemitente = DmarcPasa(dom),
+            },
+            new($"<{Guid.NewGuid():N}@flit>", "notificaciones@flitsas.com", "Trámite FT1-0000123", Recibido, "Su trámite avanzó.", []),
+            new($"<{Guid.NewGuid():N}@otro>", $"info@otro{Aleatorio(6)}.gov.co", "Comunicado", Recibido, "Sin datos.", []),
+        };
+        var buzon = new BuzonDePrueba(mensajes, new() { ["adj-1"] = Pdf(marcador) });
+        async Task<(int, int, int, int)> ConteosAsync() => await api.EnDbAsync(async db => (
+            await db.CorreosEntrantes.CountAsync(Ct), await db.Archivos.CountAsync(Ct), await db.OrganismosTransitoDominio.CountAsync(Ct), await db.Timeline.CountAsync(Ct)));
+        var antes = await ConteosAsync();
+
+        Flit.Comparendos.Api.Modulos.Buzon.Ensayo.ReporteEnsayo reporte;
+        await using (var scope = api.App.Services.CreateAsyncScope())
+        {
+            var sp = scope.ServiceProvider;
+            var ensayo = new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon, sp.GetRequiredService<IClasificadorCorreo>(),
+                sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>(), sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>());
+            reporte = await ensayo.EjecutarAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(), "prueba", "pruebas@flitsas.com", Ct);
+        }
+
+        (await ConteosAsync()).Should().Be(antes, "el ensayo no escribe nada");
+        reporte.BaseEnSoloLectura.Should().BeTrue();
+        reporte.Leidos.Should().Be(4);
+        var porEnlace = reporte.Correos.Single(c => c.Remitente == $"comunicaciones@{dom}");
+        porEnlace.Decision.Should().Be($"Asociaría al DP {b.Radicado} por el radicado del DP");
+        porEnlace.SentidoSugerido.Should().Be("Desfavorable");
+        porEnlace.PdfEnlace.Should().EndWith(enlace.Split('/')[^1][^8..], "el nombre del PDF va enmascarado (4 últimos dígitos)").And.StartWith("******");
+        api.Web.Pedidos.Should().Contain(enlace);
+        var respuesta = reporte.Correos.Single(c => c.Remitente == $"pqrs@{dom}");
+        respuesta.Decision.Should().Be($"Asociaría al DP {a.Radicado} por el radicado del DP");
+        (respuesta.SentidoSugerido, respuesta.Dmarc, respuesta.RemitenteDelOrganismo, respuesta.PdfsLeidos).Should().Be(("Favorable", "Pasa", true, 1));
+        respuesta.Candidatos.Should().ContainSingle(c => c.DerechoPeticionId == a.DpId);
+        respuesta.Adjuntos.Should().ContainSingle(x => x.PdfValido);
+        reporte.Correos.Single(c => c.Ruido).Remitente.Should().Be("n***@flitsas.com", "remitente de dominio genérico: parte local enmascarada");
+        reporte.Correos.Single(c => c.Remitente.StartsWith("info@otro", StringComparison.Ordinal)).Decision.Should().StartWith("Sin asociar");
+
+        var json = JsonSerializer.Serialize(reporte);
+        var md = Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon.Resumen(reporte);
+        foreach (var texto in new[] { json, md })
+        {
+            texto.Should().NotContain(a.Documento, "la cédula va enmascarada, también en el nombre del adjunto").And.NotContain("juan.perez@").And.NotContain("1.036.987");
+            texto.Should().Contain(a.Documento[^4..]);
+        }
+
+        md.Should().Contain("Asociaría");
+
+        // El reporte en disco: JSON y Markdown, sin BOM.
+        var carpeta = Path.Combine(Path.GetTempPath(), $"ensayo-{Guid.NewGuid():N}");
+        try
+        {
+            var (rutaJson, rutaMd) = await Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon.EscribirAsync(reporte, carpeta, Ct);
+            (await File.ReadAllBytesAsync(rutaJson, Ct))[0].Should().Be((byte)'{');
+            (await File.ReadAllTextAsync(rutaMd, Ct)).Should().StartWith("# Ensayo de lectura del buzón");
+        }
+        finally
+        {
+            Directory.Delete(carpeta, true);
+        }
+    }
+
+    [Theory]
+    [InlineData(new string[0], 7, 300, true)]
+    [InlineData(new[] { "--sin-enlaces", "--produccion" }, 7, 300, true)]
+    [InlineData(new[] { "--dias", "3", "--max", "50" }, 3, 50, true)]
+    [InlineData(new[] { "--dias", "0" }, 0, 0, false)]
+    [InlineData(new[] { "--dias", "61" }, 0, 0, false)]
+    [InlineData(new[] { "--max", "abc" }, 0, 0, false)]
+    [InlineData(new[] { "--borrar" }, 0, 0, false)]
+    public void Ensayo_Argumentos(string[] args, int dias, int max, bool valido)
+    {
+        var ok = Flit.Comparendos.Api.Modulos.Buzon.Ensayo.ComandoEnsayoBuzon.Interpretar(args, out var opciones, out _, out var produccion, out var error);
+        ok.Should().Be(valido, error);
+        if (valido)
+            (opciones.Dias, opciones.MaxCorreos, opciones.SinEnlaces, produccion).Should().Be((dias, max, args.Contains("--sin-enlaces"), args.Contains("--produccion")));
+    }
+
     // ---------------- muestras reales anonimizadas ----------------
 
     /// <summary>
