@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aQuery, etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams, leerLista, quitarEtiqueta, VISTA_POR_DEFECTO, type FiltrosBandeja, type VistaBandeja } from "@/lib/filtros";
+import { aQuery, contarFiltros, etiquetasAplicadas, FILTROS_VACIOS, filtrosAParams, filtrosDeParams, leerLista, quitarEtiqueta, VISTA_POR_DEFECTO, type FiltrosBandeja, type VistaBandeja } from "@/lib/filtros";
 
 const f = (cambios: Partial<FiltrosBandeja>): FiltrosBandeja => ({ ...FILTROS_VACIOS, ...cambios });
 const textos = (x: FiltrosBandeja, nombres: Record<string, string> = {}) => etiquetasAplicadas(x, nombres).map((e) => e.texto);
@@ -40,7 +40,7 @@ describe("menú «Filtros» y etiquetas (HU #13868)", () => {
       ),
     ).toEqual([
       "Radar de vencimientos (7 días hábiles)",
-      "Estado legal: Vencido",
+      "Plazo legal: Vencido",
       "Activos",
       "Organismo de tránsito no es Bogotá",
       "Placa es 3 valores",
@@ -205,5 +205,26 @@ describe("filtros que llegan desde Reportes y el Inicio (Epic #14971, HU #14977)
     const p = filtrosAParams(x);
     expect([...p.keys()]).toEqual(["mismoConductorQue"]);
     expect(etiquetasAplicadas(x)).toEqual([expect.objectContaining({ clave: "activos" }), { clave: "mismoConductorQue", texto: "Mismo conductor" }]);
+  });
+
+  it("Frente 7: ventana de descuento y etapa en SIMIT viajan a la API y a la URL, y se leen de vuelta", () => {
+    const x = f({ ventanaDescuento: ["Descuento50"], etapaSimit: ["Multa", "CobroCoactivo"] });
+    expect(aQuery(x)).toMatchObject({ ventanaDescuento: "Descuento50", etapaSimit: "Multa,CobroCoactivo" });
+    expect(aQuery(FILTROS_VACIOS).ventanaDescuento).toBeUndefined();
+    expect(filtrosDeParams(filtrosAParams(x)).filtros).toEqual(x);
+    expect(textos(x)).toEqual(expect.arrayContaining(["Ventana de descuento: Descuento 50%", "Etapa en SIMIT: Multa, Cobro coactivo"]));
+    expect(quitarEtiqueta(x, "ventanaDescuento")).toEqual({ ...x, ventanaDescuento: [] });
+    expect(quitarEtiqueta(x, "etapaSimit")).toEqual({ ...x, etapaSimit: [] });
+  });
+
+  it("Frente 7: lo que no es de los catálogos se ignora (enlace viejo o editado a mano)", () => {
+    const { filtros } = filtrosDeParams(new URLSearchParams("ventanaDescuento=Descuento50,Otra&etapaSimit=Multa,Inventada"));
+    expect(filtros.ventanaDescuento).toEqual(["Descuento50"]);
+    expect(filtros.etapaSimit).toEqual(["Multa"]);
+  });
+
+  it("Frente 7: la etapa en SIMIT cuenta como un filtro del menú; la ventana no (la eligen las tarjetas)", () => {
+    expect(contarFiltros(f({ etapaSimit: ["Multa"] }))).toBe(1);
+    expect(contarFiltros(f({ ventanaDescuento: ["Descuento25"] }))).toBe(0);
   });
 });

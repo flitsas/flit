@@ -8,7 +8,7 @@ export const COLUMNA_FIJA = "numero";
 export const claveColumnas = (usuarioId: string) => `gdc.bandeja.columnasOcultas.${usuarioId}`;
 
 /** HU #13871: las columnas que antes solo estaban en el Excel; existen en la tabla, pero vienen ocultas. */
-export const OCULTAS_POR_DEFECTO = ["ventana", "finDescuento", "activo", "cobroCoactivo"];
+export const OCULTAS_POR_DEFECTO = ["activo", "cobroCoactivo"];
 
 /**
  * Interpreta lo guardado: solo claves que existen y nunca la fija. Una columna de `porDefecto` queda oculta mientras el

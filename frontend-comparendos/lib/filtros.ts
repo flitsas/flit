@@ -1,6 +1,6 @@
 // Filtros de la bandeja (§7.1) y su traducción a la query de GET /comparendos. Lógica pura y probada.
 import type { Query } from "@/lib/api";
-import { CAMBIO_CONTRAVENTOR, ESTADO_LEGAL, ESTADO_PROCESO, FUENTE, ULTIMO_AVISO, type Etiqueta } from "@/lib/etiquetas";
+import { CAMBIO_CONTRAVENTOR, ESTADO_LEGAL, ESTADO_PROCESO, ETAPA_SIMIT, FUENTE, ULTIMO_AVISO, VENTANA_DESCUENTO, type Etiqueta } from "@/lib/etiquetas";
 import { formatoFecha } from "@/lib/format/date";
 
 /** «Radar» no está en la barra: llega desde el KPI del dashboard (§7.8). */
@@ -26,6 +26,10 @@ export interface FiltrosBandeja {
   registroDesde: string;
   registroHasta: string;
   estadoLegal: string[];
+  /** Frente 7: Descuento50, Descuento25 o SinDescuento; lo eligen las tarjetas de la bandeja. */
+  ventanaDescuento: string[];
+  /** Frente 7: Comparendo, Multa o CobroCoactivo. */
+  etapaSimit: string[];
   estadoProceso: string[];
   ultimoAviso: string[];
   cambioContraventor: string[];
@@ -72,6 +76,8 @@ export const FILTROS_VACIOS: FiltrosBandeja = {
   registroDesde: "",
   registroHasta: "",
   estadoLegal: [],
+  ventanaDescuento: [],
+  etapaSimit: [],
   estadoProceso: [],
   ultimoAviso: [],
   cambioContraventor: [],
@@ -133,6 +139,8 @@ export function aQuery(f: FiltrosBandeja, extra: Query = {}): Query {
     registroDesde: texto(f.registroDesde),
     registroHasta: texto(f.registroHasta),
     estadoLegal: lista(f.estadoLegal),
+    ventanaDescuento: lista(f.ventanaDescuento),
+    etapaSimit: lista(f.etapaSimit),
     estadoProceso: lista(f.estadoProceso),
     ultimoAviso: lista(f.ultimoAviso),
     cambioContraventor: lista(f.cambioContraventor),
@@ -167,7 +175,7 @@ export function aQuery(f: FiltrosBandeja, extra: Query = {}): Query {
  */
 export function contarFiltros(f: FiltrosBandeja): number {
   let n = 0;
-  for (const v of [f.nits, f.placas, f.numeros, f.organismos, f.estadoProceso, f.ultimoAviso, f.cambioContraventor, f.fuente]) if (v.length) n++;
+  for (const v of [f.nits, f.placas, f.numeros, f.organismos, f.estadoProceso, f.etapaSimit, f.ultimoAviso, f.cambioContraventor, f.fuente]) if (v.length) n++;
   for (const v of [f.conContraventor, f.pagado, f.conDp, f.resultadoDp, f.cobroCoactivo]) if (v) n++;
   if (f.imposicionDesde || f.imposicionHasta) n++;
   if (f.notificacionDesde || f.notificacionHasta) n++;
@@ -184,7 +192,7 @@ export function leerLista(texto: string): string[] {
 
 /** Lo que se ve en cada etiqueta de la tira y en el resumen de cada campo del menú. */
 export type ClaveEtiqueta =
-  | "rapido" | "juridico" | "sinGestion" | "estadoLegal" | "activos" | CampoNegable
+  | "rapido" | "juridico" | "sinGestion" | "estadoLegal" | "ventanaDescuento" | "etapaSimit" | "activos" | CampoNegable
   | "imposicion" | "notificacion" | "registro" | "conContraventor" | "pagado" | "conDp" | "resultadoDp" | "cobroCoactivo"
   | "fotomulta" | "codigoInfraccion" | "caducidad" | "prescripcion" | "tipologia" | "mismoConductorQue" | "sinDpFavorable";
 
@@ -199,7 +207,9 @@ export const NOMBRE_CAMPO: Record<ClaveEtiqueta, string> = {
   rapido: "Búsqueda rápida",
   juridico: "Filtro jurídico",
   sinGestion: "Sin gestión",
-  estadoLegal: "Estado legal",
+  estadoLegal: "Plazo legal",
+  ventanaDescuento: "Ventana de descuento",
+  etapaSimit: "Etapa en SIMIT",
   activos: "Activos / inactivos",
   nits: "NIT del propietario",
   placas: "Placa",
@@ -242,6 +252,9 @@ export const TEXTO_TRI: Record<"conContraventor" | "pagado" | "conDp" | "cobroCo
   cobroCoactivo: { si: "En cobro coactivo", no: "Sin cobro coactivo" },
 };
 
+/** Frente 7: las etapas en SIMIT que ofrece el filtro, en el orden del proceso. */
+export const OPCIONES_ETAPA_SIMIT = Object.entries(ETAPA_SIMIT).map(([valor, e]) => ({ valor, texto: e.texto }));
+
 /** Los valores de cada lista de estados, con su texto. */
 export const OPCIONES_LISTA: Record<"estadoProceso" | "ultimoAviso" | "cambioContraventor" | "fuente", Record<string, Etiqueta>> = {
   estadoProceso: ESTADO_PROCESO,
@@ -279,7 +292,9 @@ export function etiquetasAplicadas(f: FiltrosBandeja, nombres: Record<string, st
   if (f.rapido) r.push({ clave: "rapido", texto: TEXTO_RAPIDO[f.rapido] });
   if (f.juridico) r.push({ clave: "juridico", texto: TEXTO_JURIDICO[f.juridico] });
   if (f.sinGestion) r.push({ clave: "sinGestion", texto: "Sin gestión" });
-  if (f.estadoLegal.length) r.push({ clave: "estadoLegal", texto: `Estado legal: ${f.estadoLegal.map(de(ESTADO_LEGAL)).join(", ")}` });
+  if (f.estadoLegal.length) r.push({ clave: "estadoLegal", texto: `Plazo legal: ${f.estadoLegal.map(de(ESTADO_LEGAL)).join(", ")}` });
+  if (f.ventanaDescuento.length) r.push({ clave: "ventanaDescuento", texto: `Ventana de descuento: ${f.ventanaDescuento.map(de(VENTANA_DESCUENTO)).join(", ")}` });
+  if (f.etapaSimit.length) r.push({ clave: "etapaSimit", texto: `Etapa en SIMIT: ${f.etapaSimit.map(de(ETAPA_SIMIT)).join(", ")}` });
   if (f.activos === "activos") r.push({ clave: "activos", texto: "Activos", porDefecto: true });
   else if (f.activos === "inactivos") r.push({ clave: "activos", texto: "Solo inactivos" });
   lista("numeros", f.numeros);
@@ -335,6 +350,10 @@ export function quitarEtiqueta(f: FiltrosBandeja, clave: ClaveEtiqueta): Filtros
       return { ...f, sinGestion: false };
     case "estadoLegal":
       return { ...f, estadoLegal: [] };
+    case "ventanaDescuento":
+      return { ...f, ventanaDescuento: [] };
+    case "etapaSimit":
+      return { ...f, etapaSimit: [] };
     case "activos":
       return { ...f, activos: "todos" };
     case "imposicion":
@@ -455,6 +474,8 @@ export function filtrosDeParams(p: LectorParams): { filtros: FiltrosBandeja; vis
     registroDesde: fecha("registroDesde"),
     registroHasta: fecha("registroHasta"),
     estadoLegal: deCatalogo("estadoLegal", ESTADO_LEGAL),
+    ventanaDescuento: deCatalogo("ventanaDescuento", VENTANA_DESCUENTO),
+    etapaSimit: deCatalogo("etapaSimit", ETAPA_SIMIT),
     estadoProceso: deCatalogo("estadoProceso", ESTADO_PROCESO),
     ultimoAviso: deCatalogo("ultimoAviso", ULTIMO_AVISO),
     cambioContraventor: deCatalogo("cambioContraventor", CAMBIO_CONTRAVENTOR),
