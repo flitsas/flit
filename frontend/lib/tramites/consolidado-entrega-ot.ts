@@ -55,12 +55,22 @@ export function resolverFuenteMaestroOt(
 }
 
 /**
- * Épica #14657 — el nombre de un documento generado lo calcula el servidor
+ * Épica #14657 / Bug #14912 — el nombre de un documento generado lo calcula el servidor
  * (`{tipo}_{radicado}_{placa}.pdf`, `SIN-PLACA` si no hay) y llega en `document.filename` /
- * `Content-Disposition`. Este genérico solo cubre el caso en que el cliente aún no conoce el
- * adjunto (maestro radicado abierto por id): la descarga real usa el nombre del servidor.
+ * `Content-Disposition`. Esta función solo es el respaldo cuando ninguno de los dos llegó: arma el
+ * mismo nombre con los datos del trámite en pantalla. Nunca devuelve un GUID ni `consolidado.pdf`.
  */
-export const NOMBRE_GENERICO_CONSOLIDADO = 'consolidado.pdf';
+export function nombreConsolidadoRespaldo(
+  tipo: string | null | undefined,
+  radicado: string | null | undefined,
+  placa: string | null | undefined,
+): string {
+  const limpio = (v: string | null | undefined, vacio: string) => {
+    const s = (v ?? '').trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
+    return s || vacio;
+  };
+  return `${limpio(tipo, 'consolidado')}_${limpio(radicado, 'SIN-RADICADO')}_${limpio(placa, 'SIN-PLACA')}.pdf`;
+}
 
 /** HU #12787 (AC2) — título del aviso de maestro radicado. */
 export const COPY_MAESTRO_RADICADO_TITULO = 'Versión radicada en Quipux';

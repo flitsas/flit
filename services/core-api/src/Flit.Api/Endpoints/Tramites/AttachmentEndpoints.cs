@@ -174,7 +174,7 @@ internal static class AttachmentEndpoints
             {
                 "not_found" => Results.Problem(statusCode: 404, title: "Not Found", detail: "Attachment not found."),
                 "storage_unavailable" => Results.Problem(statusCode: 503, title: "Service Unavailable", detail: "No se pudo obtener la URL de previsualización."),
-                _ => Results.Ok(new { url = result!.Url, expiresAt = result.ExpiresAt }),
+                _ => Results.Ok(new { url = result!.Url, expiresAt = result.ExpiresAt, filename = result.Filename }),
             };
         }).WithName("GetProcedureInstanceAttachmentPreviewUrl");
 

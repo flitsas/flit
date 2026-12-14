@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/admin-ot";
 import { esDocumentoDefinitivo } from "@/lib/tramites/consolidado-entrega";
 import {
-  NOMBRE_GENERICO_CONSOLIDADO,
+  nombreConsolidadoRespaldo,
   esEntregaRadicadaFija,
   mensajeEntregaOtFallida,
   resolverFuenteMaestroOt,
@@ -58,6 +58,9 @@ export interface OtDetalleDocumentosProps {
    * sin el campo: no se pinta indicador (salvo radicado en read-only, AC3).
    */
   consolidadoMaestro?: ConsolidadoVigencia | null;
+  /** Bug #14912 — radicado y placa del trámite: arman el nombre de respaldo del consolidado. */
+  referenceNumber?: string | null;
+  placa?: string | null;
 }
 
 function formatSize(bytes: number): string {
@@ -127,6 +130,8 @@ export function OtDetalleDocumentos({
   quipuxRadicadoEn = null,
   quipuxMaestroAttachmentId = null,
   consolidadoMaestro = null,
+  referenceNumber = null,
+  placa = null,
 }: OtDetalleDocumentosProps) {
   const { show } = useToast();
   const [status, setStatus] = useState<UiStatus>("loading");
@@ -213,6 +218,12 @@ export function OtDetalleDocumentos({
     setPreviewLoading(true);
     try {
       const result = await fetchOtAttachmentPreviewUrl(procedureId, item.id, scope);
+      // Bug #14912 — nombre del servidor para consolidado/maestro (p. ej. el maestro radicado, que
+      // se abre por id sin pasar por la entrega).
+      const nombreServidor = result.filename;
+      if (nombreServidor && (item.tipo === "consolidado" || item.tipo === "consolidado_maestro")) {
+        setPreviewItem((prev) => (prev && prev.id === item.id ? { ...prev, filename: nombreServidor } : prev));
+      }
       // El file-manager sirve el objeto como binary/octet-stream sin Content-Disposition, por lo que
       // un <iframe> con la URL directa fuerza descarga. Re-empaquetamos los bytes como Blob con el
       // mimetype real para forzar el render inline en el navegador (S3 permite CORS GET).
@@ -271,7 +282,9 @@ export function OtDetalleDocumentos({
         await handlePreview({
           id: res.document.attachmentId,
           tipo: res.document.tipo,
-          filename: res.document.filename,
+          filename:
+            res.document.filename ||
+            nombreConsolidadoRespaldo("consolidado_maestro", referenceNumber, placa),
           mimetype: "application/pdf",
           sizeBytes: 0,
           sha256: res.document.sha256,
@@ -315,7 +328,8 @@ export function OtDetalleDocumentos({
       {
         id: res.document.attachmentId,
         tipo: res.document.tipo,
-        filename: res.document.filename,
+        filename:
+          res.document.filename || nombreConsolidadoRespaldo(tipo, referenceNumber, placa),
         mimetype: "application/pdf",
         sizeBytes: 0,
         sha256: res.document.sha256,
@@ -340,7 +354,7 @@ export function OtDetalleDocumentos({
         listado ?? {
           id: fuente.attachmentId,
           tipo: "consolidado_maestro",
-          filename: NOMBRE_GENERICO_CONSOLIDADO,
+          filename: nombreConsolidadoRespaldo("consolidado_maestro", referenceNumber, placa),
           mimetype: "application/pdf",
           sizeBytes: 0,
           sha256: "",
@@ -393,6 +407,14 @@ export function OtDetalleDocumentos({
         loading={previewLoading}
         error={previewError}
         onDownload={previewItem ? () => void handleDownload(previewItem) : undefined}
+        // Bug #14912 — el consolidado se abre en otra pestaña (el navegador lo guardaría con un
+        // GUID): el aviso de esta pantalla ofrece «Descargar» con el nombre del servidor.
+        descargaEnAviso={previewItem?.tipo === "consolidado_maestro" || previewItem?.tipo === "consolidado"}
+        nombreArchivo={
+          previewItem?.tipo === "consolidado_maestro" || previewItem?.tipo === "consolidado"
+            ? previewItem.filename
+            : null
+        }
         notice={
           previewRadicadoEn || previewDefinitivo || falloEnVisor ? (
             <div className="space-y-2">
