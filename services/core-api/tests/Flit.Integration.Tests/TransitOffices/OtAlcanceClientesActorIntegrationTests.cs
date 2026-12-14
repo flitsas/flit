@@ -34,11 +34,11 @@ public sealed class OtAlcanceClientesActorIntegrationTests(PostgresDatabaseFixtu
 
     private sealed class FakeScope(IReadOnlyList<Guid>? restriction) : IOtUserClientScopeResolver
     {
-        public Task<IReadOnlyList<Guid>?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionForUserAsync(Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(restriction));
 
-        public Task<IReadOnlyList<Guid>?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(restriction);
+        public Task<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?> GetRestrictionAsync(Guid transitOfficeId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?>(restriction is null ? null : Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific(restriction));
     }
 
     /// <summary>Tres usuarios del OT (tenant O): el actor (restringido a C1), el destinatario y un Admin sin alcance.</summary>
@@ -308,7 +308,7 @@ public sealed class OtAlcanceClientesActorIntegrationTests(PostgresDatabaseFixtu
         await SeedOtUsersAsync();
         await using var ctx = NewContext();
 
-        var restringido = await Associable(ctx).ListForOtAsync(null, 1, 100, [HierarchyScenario.C1], Ct);
+        var restringido = await Associable(ctx).ListForOtAsync(null, 1, 100, Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([HierarchyScenario.C1]), Ct);
         var libre = await Associable(ctx).ListForOtAsync(null, 1, 100, null, Ct);
 
         restringido.Page!.Items.Select(i => i.Id).Should().BeEquivalentTo([HierarchyScenario.C1]);

@@ -42,6 +42,7 @@ import {
   type MandatarioCandidato,
 } from "@/lib/plataforma/mandatario-candidatos";
 import { ApiError } from "@/lib/api/types";
+import { OT_SIN_ALCANCE_TEXTO, esFueraDeAlcanceOt } from "./ot-fuera-de-alcance";
 import { getToken } from "@/lib/api/client";
 import { COPY } from "@/lib/copy/copy-catalog";
 import { downloadFile } from "@/lib/api/download";
@@ -489,6 +490,13 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   const [fieldsKey, setFieldsKey] = useState(0);
   const [draftCondiciones, setDraftCondiciones] = useState<QueryCondition[]>([]);
   const [appliedCondiciones, setAppliedCondiciones] = useState<QueryCondition[]>([]);
+  /** HU #14969 — aviso de que se quitó un filtro de Empresa fuera del alcance (role="status"). */
+  const [avisoEmpresaQuitada, setAvisoEmpresaQuitada] = useState(false);
+  const [fieldsCargados, setFieldsCargados] = useState(false);
+  const appliedRef = useRef<QueryCondition[]>([]);
+  useEffect(() => {
+    appliedRef.current = appliedCondiciones;
+  }, [appliedCondiciones]);
 
   const [search, setSearch] = useState("");
   const [busquedaAplicada, setBusquedaAplicada] = useState("");
@@ -638,6 +646,26 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   const [detailInitialPanel, setDetailInitialPanel] = useState<"timeline" | null>(null);
   // Panel lateral derecho — detalle del trámite
   const [detailProcedure, setDetailProcedure] = useState<OtClientProcedure | null>(null);
+  /**
+   * HU #14968 — un 403 OT_PROCEDURE_OUT_OF_SCOPE en una acción se avisa con toast y el mismo texto
+   * de la pantalla «Sin alcance». Se cierran el modal de la acción y el detalle: la acción ya no es
+   * posible, y el toast (z-100) quedaría tapado por el fondo del modal (z-1200) y no se leería.
+   * La bandeja queda como estaba (contexto conservado). Devuelve true si lo atendió.
+   */
+  const avisarSinAlcance = (err: unknown): boolean => {
+    if (!esFueraDeAlcanceOt(err)) return false;
+    setApproveTarget(null);
+    setMandatarioTarget(null);
+    setAssignTarget(null);
+    setRevokeTarget(null);
+    setDecideRevocationTarget(null);
+    setUpdatePlateTarget(null);
+    setRejectTarget(null);
+    setLtTarget(null);
+    setDetailProcedure(null);
+    show(OT_SIN_ALCANCE_TEXTO, "error");
+    return true;
+  };
   // Previsualización inline del consolidado (sin forzar descarga).
   const [preview, setPreview] = useState<{
     open: boolean;
@@ -716,12 +744,40 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         if (c.signal.aborted) return;
         setQueryFields(fields);
         setFieldsError(false);
+        setFieldsCargados(true);
       })
       .catch(() => {
         if (!c.signal.aborted) setFieldsError(true);
       });
     return () => c.abort();
   }, [transitOfficeId, fieldsKey]);
+
+  // HU #14969 — el catálogo de campos llega ya acotado al alcance del usuario (A3). Si un filtro de
+  // Empresa aplicado (hoy solo llega por el enlace `?empresa=`) no está entre las opciones, se quita
+  // del aplicado y del borrador, la tabla se recarga y se avisa SIN nombrar al cliente. Fail-closed:
+  // si el catálogo no cargó (`fieldsCargados` false) no se valida nada y queda el «Reintentar» del
+  // panel; el servidor sigue acotando la bandeja al alcance de todos modos.
+  useEffect(() => {
+    if (!fieldsCargados) return;
+    const fuera = (c: QueryCondition) => {
+      if (c.fieldId !== "empresa") return false;
+      const permitidas = new Set(
+        queryFields.find((f) => f.id === "empresa")?.options.map((o) => o.value) ?? [],
+      );
+      return c.values.some((v) => !permitidas.has(v));
+    };
+    if (!appliedRef.current.some(fuera)) return;
+    setAppliedCondiciones((prev) => prev.filter((c) => !fuera(c)));
+    setDraftCondiciones((prev) => prev.filter((c) => !fuera(c)));
+    setPage(1);
+    setAvisoEmpresaQuitada(true);
+  }, [queryFields, fieldsCargados]);
+
+  useEffect(() => {
+    if (!avisoEmpresaQuitada) return;
+    const id = setTimeout(() => setAvisoEmpresaQuitada(false), 6000);
+    return () => clearTimeout(id);
+  }, [avisoEmpresaQuitada]);
 
   // Deep-link desde el drill-down de reportes OT (?placa=/?vin=/?status=): abrir la lista de un
   // bloque del panel debe aterrizar ya filtrado en el trámite, no en la bandeja completa. Se lee
@@ -733,7 +789,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     const placaParam = params.get("placa")?.trim();
     const vinParam = params.get("vin")?.trim();
     const statusParam = params.get("status")?.trim();
-    if (!placaParam && !vinParam && !statusParam) return;
+    const empresaParam = params.get("empresa")?.trim();
+    if (!placaParam && !vinParam && !statusParam && !empresaParam) return;
     /* eslint-disable react-hooks/set-state-in-effect -- siembra desde la URL al montar: no hay otro momento para leerla */
     // La placa y el VIN entran como CONDICIONES aplicadas, no como campos sueltos: desde la
     // HU #12218 ese es el único camino de filtrado, y así el enlace profundo deja además su chip
@@ -742,6 +799,9 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     if (placaParam)
       sembradas.push({ fieldId: "placa", operator: "es_alguno", values: [placaParam] });
     if (vinParam) sembradas.push({ fieldId: "vin", operator: "es_alguno", values: [vinParam] });
+    // HU #14969 — se valida contra el alcance cuando llega el catálogo de campos.
+    if (empresaParam)
+      sembradas.push({ fieldId: "empresa", operator: "es_alguno", values: [empresaParam] });
     if (sembradas.length > 0) {
       setDraftCondiciones(sembradas);
       setAppliedCondiciones(sembradas);
@@ -978,6 +1038,42 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     periodo !== "Sin periodo" ||
     statusFilter !== ESTADO_POR_DEFECTO;
 
+  /**
+   * HU #14969 AC4 — «No hay trámites en tu alcance.» solo cuando el alcance de verdad está vacío.
+   * La bandeja abre en «Entregado» (estado por defecto, que no cuenta como filtro): sin entregados
+   * pero con trámites en otros estados, decir «en tu alcance» sería falso. Se mira la tira de
+   * contadores (mismos filtros que la tabla, por estado); mientras no llegue no se afirma nada.
+   * `solicitudesRevocatoria` es un subconjunto de `aprobados` y no se suma.
+   */
+  /**
+   * HU #14969 — mientras el catálogo de campos carga, un filtro de Empresa llegado por `?empresa=`
+   * todavía no se puede nombrar ni validar contra el alcance: su chip mostraría el identificador
+   * crudo del cliente. Se oculta hasta que el catálogo llegue (entonces se nombra o se quita con
+   * aviso). Si el catálogo falla se muestra igual: el filtro sigue aplicado y no se esconde.
+   * Con el catálogo ya cargado, un filtro de Empresa fuera de las opciones también se oculta: el
+   * efecto que lo quita corre un render después y, sin esto, el identificador se ve un instante.
+   */
+  const empresasPermitidas = new Set(
+    queryFields.find((f) => f.id === "empresa")?.options.map((o) => o.value) ?? [],
+  );
+  const chipsCondiciones = fieldsError
+    ? appliedCondiciones
+    : appliedCondiciones.filter(
+        (c) =>
+          c.fieldId !== "empresa" ||
+          (fieldsCargados && c.values.every((v) => empresasPermitidas.has(v))),
+      );
+
+  const alcanceSinTramites =
+    counters !== null &&
+    (counters.preasignacion ?? 0) +
+      (counters.asignados ?? 0) +
+      (counters.porDecidir ?? 0) +
+      (counters.aprobados ?? 0) +
+      (counters.rechazados ?? 0) +
+      (counters.revocados ?? 0) ===
+      0;
+
   /** Quitar un chip aplica el cambio de inmediato: el chip describe lo que ya está filtrando. */
   const quitarCondicion = useCallback((fieldId: string) => {
     setDraftCondiciones((prev) => prev.filter((c) => c.fieldId !== fieldId));
@@ -1201,6 +1297,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       // el usuario ya había aprobado sin saber qué decía el análisis.
       show(traiaLt ? "Trámite aprobado con Licencia de Tránsito adjunta." : "Trámite aprobado.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       const errorCode =
         err instanceof ApiError && err.status === 409
           ? (err.body as { error?: string } | undefined)?.error
@@ -1274,6 +1371,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setPlateInput("");
       show("Placa asignada al trámite.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       // El backend explica la causa en el `detail` del ProblemDetails (placa ya asignada, fuera de
       // los rangos, trámite en otro estado…). Antes se descartaba y el operador solo veía un toast
       // genérico sin saber por qué no avanzaba el formulario.
@@ -1305,7 +1403,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setRevokeTarget(null);
       setRevokePlateReason("");
       show("Placa liberada: el trámite vuelve a Preasignación.", "success");
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo liberar la placa.", "error");
     } finally {
       setActing(false);
@@ -1413,6 +1512,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setDecideRevocationTarget(null);
       setDecideRevocationReason("");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show(readDecideRevocationError(err), "error");
     } finally {
       setActing(false);
@@ -1444,6 +1544,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setUpdatePlateInput("");
       show("Placa corregida.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show(readAssignPlateError(err, "No se pudo corregir la placa."), "error");
     } finally {
       setActing(false);
@@ -1462,6 +1563,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       // El veredicto ya se mostró en la modal antes de confirmar; aquí solo se acusa recibo.
       show("Licencia de Tránsito adjuntada.", "success");
     } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show(mensajeInvalidMime(err) ?? "No se pudo adjuntar la Licencia de Tránsito.", "error");
     } finally {
       setActing(false);
@@ -1588,7 +1690,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           fallbackFilename: dl.filename,
         },
       );
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo descargar el consolidado.", "error");
     }
   };
@@ -1640,7 +1743,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       setRejectReason("");
       setRejectReasonIds([]);
       show("Trámite rechazado.", "success");
-    } catch {
+    } catch (err) {
+      if (avisarSinAlcance(err)) return;
       show("No se pudo rechazar el trámite.", "error");
     } finally {
       setActing(false);
@@ -1655,6 +1759,26 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
 
   return (
     <div className="space-y-4">
+      {avisoEmpresaQuitada ? (
+        <div
+          role="status"
+          data-testid="ot-aviso-empresa-quitada"
+          className="flex items-start justify-between gap-3 rounded-xl px-4 py-3 text-xs"
+          style={{ background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)", border: "1px solid var(--badge-warning-border)" }}
+        >
+          <span className="min-w-0 break-words">
+            Se quitó el filtro de empresa: ese cliente ya no está en tu alcance.
+          </span>
+          <button
+            type="button"
+            onClick={() => setAvisoEmpresaQuitada(false)}
+            aria-label="Cerrar aviso"
+            className="shrink-0 rounded font-semibold underline focus-visible:outline-2"
+          >
+            Cerrar
+          </button>
+        </div>
+      ) : null}
       {isReadOnly && (
         <div className="flex items-center gap-2">
           <span {...etiquetaKit("danger")}>
@@ -1794,7 +1918,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         <TramitesFiltrosChips
           periodo={periodo}
           onQuitarPeriodo={quitarPeriodo}
-          condiciones={appliedCondiciones}
+          condiciones={chipsCondiciones}
           fields={queryFields}
           onQuitarCondicion={quitarCondicion}
         />
@@ -1863,7 +1987,21 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           // Epic #12686 — «Por preasignar» en una familia sin ruta de placa: vacío explicado, no un error.
           atajoOt === "por_preasignar" && !familiaUsaEstado(familia, "preasignacion")
             ? "Esta familia de trámites no pasa por preasignación de placa."
-            : "No hay trámites pendientes de tus clientes."
+            : hasActiveFilters || !alcanceSinTramites
+              ? "No hay trámites pendientes de tus clientes."
+              : "No hay trámites en tu alcance."
+        }
+        emptyCta={
+          // HU #14969 AC5 — vacío con filtros: salida directa sin abrir el panel de filtros.
+          hasActiveFilters ? (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className={buttonClass({ variant: "secondary", className: "min-h-11" })}
+            >
+              Limpiar filtros
+            </button>
+          ) : undefined
         }
         errorMessage="Error al cargar trámites de clientes."
         onRetry={() => void load()}

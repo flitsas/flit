@@ -12,7 +12,7 @@ import manifest from "@/lib/manual/screenshots.manifest.json";
  */
 
 const SCREENSHOTS_DIR = join(__dirname, "..", "..", "..", "public", "manual", "screenshots");
-const PERFILES_VALIDOS = ["public", "gestor", "admin_company", "ot_admin", "superadmin"];
+const PERFILES_VALIDOS = ["public", "gestor", "admin_company", "ot_admin", "ot_gestor", "superadmin"];
 
 const entries = manifest.entries;
 
