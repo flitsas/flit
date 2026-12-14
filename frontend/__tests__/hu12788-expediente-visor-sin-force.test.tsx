@@ -35,6 +35,7 @@ vi.mock('@/lib/documents/open-document-tab', () => ({
   showDocumentTabError: mocks.showDocumentTabError,
 }));
 
+import { resolveApiUrl } from '@/lib/api/client';
 import ExpedienteVisor from '@/components/operacion/ExpedienteVisor';
 
 const INSTANCE = 'inst-12788';
@@ -98,7 +99,7 @@ describe('HU #12788 AC1 — bandera vigente: abrir el visor va sin force y muest
   });
 
   it('Bug #14912 — con visorUrl la pestaña va directo a la URL del API, sin bajar el blob', async () => {
-    const VISOR = 'https://api.dev.flitsas.online/api/v1/visor-documento/tk/consolidado_FT1-1_ABC123.pdf';
+    const VISOR = '/api/v1/visor-documento/tk/consolidado_FT1-1_ABC123.pdf';
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     mocks.fetchAttachmentPreviewUrl.mockResolvedValue({
       url: 'https://storage.test/firmada',
@@ -112,7 +113,7 @@ describe('HU #12788 AC1 — bandera vigente: abrir el visor va sin force y muest
     await user.click(screen.getByRole('button', VER));
 
     await waitFor(() => expect(mocks.openObjectUrlInWindow).toHaveBeenCalledTimes(1));
-    expect(mocks.openObjectUrlInWindow.mock.calls[0][0]).toBe(VISOR);
+    expect(mocks.openObjectUrlInWindow.mock.calls[0][0]).toBe(resolveApiUrl(VISOR));
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(mocks.downloadAttachment).not.toHaveBeenCalled();
     fetchSpy.mockRestore();

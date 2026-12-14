@@ -1,5 +1,6 @@
 "use client";
 
+import { resolverVisorUrl } from "@/lib/documents/visor-url";
 import { buttonClass } from "@flit/ui/Button";
 import { DIALOGO_PANEL_CLS, DIALOGO_TITULO_CLS, DIALOGO_VELO_CLS, FranjaDialogo } from "@/components/admin/dialogo-propio";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1656,9 +1657,10 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           fallo = radicadoEn || esEntregaRadicadaFija(res) ? null : detectarFalloRegeneracion(res);
         }
       }
-      const { url, filename: nombreServidor, visorUrl } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
+      const { url, filename: nombreServidor, visorUrl: visorCruda } = await fetchOtAttachmentPreviewUrl(row.id, attId, scope);
       // Bug #14912 — el nombre del servidor (preview-url) completa el caso sin nombre de la entrega.
       if (nombreServidor) filename = nombreServidor;
+      const visorUrl = resolverVisorUrl(visorCruda);
       if (visorUrl) {
         // El API entrega el PDF con su nombre en una URL propia: el visor la abre directo, sin blob.
         setPreview((p) => ({

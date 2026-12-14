@@ -1,5 +1,6 @@
 "use client";
 
+import { resolverVisorUrl } from "@/lib/documents/visor-url";
 import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
@@ -227,10 +228,11 @@ export function OtDetalleDocumentos({
       if (nombreServidor && (item.tipo === "consolidado" || item.tipo === "consolidado_maestro")) {
         setPreviewItem((prev) => (prev && prev.id === item.id ? { ...prev, filename: nombreServidor } : prev));
       }
-      if (result.visorUrl) {
+      const visorResuelta = resolverVisorUrl(result.visorUrl);
+      if (visorResuelta) {
         // El API entrega el PDF con su nombre: el visor abre esa URL directo, sin bajar el blob.
-        setPreviewVisorUrl(result.visorUrl);
-        setPreviewUrl(result.visorUrl);
+        setPreviewVisorUrl(visorResuelta);
+        setPreviewUrl(visorResuelta);
         return;
       }
       // El file-manager sirve el objeto como binary/octet-stream sin Content-Disposition, por lo que
