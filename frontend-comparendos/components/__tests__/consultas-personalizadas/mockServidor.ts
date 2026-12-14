@@ -72,6 +72,16 @@ export const DE_FABRICA: SavedQuery = {
   createdAt: AHORA,
   updatedAt: null,
 };
+/** Frente 7: la consulta del sistema «Reporte de comparendos»; no se programa directo, se guarda una copia por debajo. */
+export const DE_FABRICA_REPORTE: SavedQuery = {
+  id: "c0000000-0000-4000-8000-000000000009",
+  nombre: "Reporte de comparendos",
+  descripcion: "Nuevos o con cambio de estado desde el último envío",
+  deFabrica: true,
+  definition: { fechas: { campo: "imposicion", preset: "anio_actual" }, condiciones: [], columnas: ["numero", "placa", "etapaSimit"] },
+  createdAt: AHORA,
+  updatedAt: null,
+};
 export const PROPIA: SavedQuery = {
   id: "mia-1",
   nombre: "Mis placas de flota",
@@ -89,6 +99,14 @@ export interface OpcionesMock {
   totalPeriodoAnterior?: number | null;
   /** Envíos ya programados al arrancar. */
   programaciones?: ConsultaProgramada[];
+  /** Frente 7: agrega la consulta del sistema «Reporte de comparendos» a las guardadas. */
+  conReporteDeFabrica?: boolean;
+  /** Frente 7: ya existe una copia propia del reporte (con este nombre) al arrancar. */
+  conCopiaDelReporte?: boolean;
+  /** Frente 7: lo que contesta «Enviar ahora». */
+  resultadoEnvio?: string;
+  /** Frente 7: responder este error a POST /saved. */
+  errorGuardar?: { status: number; code: string; error: string };
   /** Frente 7: responder este error a POST /programaciones/{id}/enviar-ahora. */
   errorEnviar?: { status: number; code: string; error: string };
   /** Frente 7: responder este error a GET /programaciones/texto-sugerido. */
@@ -124,7 +142,7 @@ const json = (status: number, cuerpo: unknown) =>
 /** Instala el mock en `fetch` y devuelve el registro de peticiones (para afirmar lo que salió hacia el servidor). */
 export function instalarServidor(opciones: OpcionesMock = {}) {
   const peticiones: Peticion[] = [];
-  let guardadas: SavedQuery[] = [DE_FABRICA_PLAZO, DE_FABRICA, PROPIA];
+  let guardadas: SavedQuery[] = [DE_FABRICA_PLAZO, DE_FABRICA, PROPIA, ...(opciones.conReporteDeFabrica ? [DE_FABRICA_REPORTE] : []), ...(opciones.conCopiaDelReporte ? [{ ...DE_FABRICA_REPORTE, id: "copia-previa", deFabrica: false }] : [])];
   let programaciones: ConsultaProgramada[] = [...(opciones.programaciones ?? [])];
 
   const fetchMock = vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
@@ -138,10 +156,13 @@ export function instalarServidor(opciones: OpcionesMock = {}) {
     if (ruta === "/fields") return json(200, CAMPOS);
     if (ruta === "/saved" && metodo === "GET") return json(200, guardadas);
     if (ruta === "/saved" && metodo === "POST") {
+      if (opciones.errorGuardar) return json(opciones.errorGuardar.status, { code: opciones.errorGuardar.code, error: opciones.errorGuardar.error });
       const entradaGuardar = cuerpo as { id?: string; nombre: string; definition: QueryDefinition };
+      // Guardar con el id de una de fábrica crea una copia propia con id nuevo (la de fábrica sigue ahí).
+      const deFabricaId = guardadas.some((q) => q.deFabrica && q.id === entradaGuardar.id);
       if (guardadas.some((q) => !q.deFabrica && q.id !== entradaGuardar.id && q.nombre === entradaGuardar.nombre))
         return json(409, { code: "NOMBRE_REPETIDO", error: `Ya tienes una consulta llamada «${entradaGuardar.nombre}».` });
-      const nueva: SavedQuery = { id: entradaGuardar.id ?? `nueva-${guardadas.length}`, nombre: entradaGuardar.nombre, descripcion: null, deFabrica: false, definition: entradaGuardar.definition, createdAt: AHORA, updatedAt: null };
+      const nueva: SavedQuery = { id: entradaGuardar.id && !deFabricaId ? entradaGuardar.id : `copia-${guardadas.length}`, nombre: entradaGuardar.nombre, descripcion: null, deFabrica: false, definition: entradaGuardar.definition, createdAt: AHORA, updatedAt: null };
       guardadas = [...guardadas.filter((q) => q.id !== nueva.id), nueva];
       return json(200, nueva);
     }
@@ -177,7 +198,7 @@ export function instalarServidor(opciones: OpcionesMock = {}) {
     }
     if (ruta.endsWith("/enviar-ahora") && metodo === "POST") {
       if (opciones.errorEnviar) return json(opciones.errorEnviar.status, { code: opciones.errorEnviar.code, error: opciones.errorEnviar.error });
-      return json(200, { resultado: "Enviado a 3 destinatarios" });
+      return json(200, { resultado: opciones.resultadoEnvio ?? "Enviado a 3 destinatarios" });
     }
     if (ruta.startsWith("/programaciones/") && metodo === "DELETE") {
       programaciones = programaciones.filter((x) => x.id !== decodeURIComponent(ruta.slice("/programaciones/".length)));

@@ -57,6 +57,17 @@ export const MAX_CUERPO = 20000;
 /** Donde va la tabla en el cuerpo. */
 export const MARCA_TABLA = "{{tabla}}";
 
+/** Las variables que el servidor reemplaza en el cuerpo (contrato S3). */
+export const VARIABLES_CUERPO: { marca: string; id: string; descripcion: string }[] = [
+  { marca: MARCA_TABLA, id: "tabla", descripcion: "la tabla con las filas (úsala una sola vez)" },
+  { marca: "{{empresa}}", id: "empresa", descripcion: "el nombre de tu empresa" },
+  { marca: "{{total}}", id: "total", descripcion: "cuántos comparendos trae el reporte" },
+  { marca: "{{fecha}}", id: "fecha", descripcion: "la fecha del envío" },
+];
+
+/** Cuando no hay nada nuevo desde el último envío, el servidor no manda el correo: no es una falla. */
+export const esSinNovedades = (resultado: string | null | undefined): boolean => !!resultado && /^Sin novedades/i.test(resultado.trim());
+
 /** Las horas que ofrece el selector, como en Trámites: en punto, de 00:00 a 23:00 («HH:mm», que es lo que guarda §4). */
 export const HORAS: string[] = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
 
@@ -305,7 +316,7 @@ export function ProgramarEnvio({
       setBorrador(null);
       setPendiente(false);
       enfocarNuevo.current = true;
-      setAviso(`Listo: ${resultado}`);
+      setAviso(esSinNovedades(resultado) ? resultado : `Listo: ${resultado}`);
       setRecarga((n) => n + 1);
     } catch (e: unknown) {
       setErrorGuardar(mensajeDeError(e, "No se pudo enviar el correo."));
@@ -323,7 +334,7 @@ export function ProgramarEnvio({
       const { resultado } = await enviarAhoraProgramacion(p.id, empresa);
       if (vigente.current !== p.consultaId) return;
       setPorEnviar(null);
-      setAviso(`Listo: ${resultado}`);
+      setAviso(esSinNovedades(resultado) ? resultado : `Listo: ${resultado}`);
       setRecarga((n) => n + 1);
     } catch (e: unknown) {
       if (vigente.current === p.consultaId) setErrorTarjeta({ id: p.id, mensaje: mensajeDeError(e, "No se pudo enviar el correo.") });
@@ -462,13 +473,16 @@ export function ProgramarEnvio({
       <div className="flex flex-col gap-4" data-testid={PREFIJO}>
         {soloLectura && (
           <p className="rounded-[9px] bg-[var(--badge-info-bg)] px-3 py-2 text-xs text-[color:var(--badge-info-fg)]" data-testid={`${PREFIJO}-solo-lectura`}>
-            El SuperAdmin consulta los envíos; los crea y edita la empresa.
+            La empresa programa el envío desde su cuenta. Aquí se consultan, para soporte.
           </p>
         )}
         {aviso && (
-          <InlineAlert tone="success" compact>
-            {aviso}
-          </InlineAlert>
+          // «Sin novedades» no es éxito ni error: el correo no salió porque no había nada nuevo (aviso neutro).
+          <div data-testid={`${PREFIJO}-aviso`} data-tono={esSinNovedades(aviso) ? "neutro" : "exito"}>
+            <InlineAlert tone={esSinNovedades(aviso) ? "info" : "success"} compact>
+              {aviso}
+            </InlineAlert>
+          </div>
         )}
 
         {/* Arriba, lo que ya existe. */}
@@ -586,16 +600,16 @@ function Formulario({
   const alternarDia = (valor: number) =>
     set({ diasSemana: borrador.diasSemana.includes(valor) ? borrador.diasSemana.filter((d) => d !== valor) : [...borrador.diasSemana, valor].sort((a, b) => a - b) });
 
-  /** Pone la tabla donde está el cursor (o al final), con el foco de vuelta en el cuerpo. */
-  const insertarTabla = () => {
+  /** Pone una variable donde está el cursor (o al final), con el foco de vuelta en el cuerpo. */
+  const insertar = (marca: string) => {
     const campo = cuerpoRef.current;
     const inicio = campo?.selectionStart ?? borrador.cuerpo.length;
     const fin = campo?.selectionEnd ?? inicio;
-    const nuevo = `${borrador.cuerpo.slice(0, inicio)}${MARCA_TABLA}${borrador.cuerpo.slice(fin)}`;
+    const nuevo = `${borrador.cuerpo.slice(0, inicio)}${marca}${borrador.cuerpo.slice(fin)}`;
     set({ cuerpo: nuevo });
     requestAnimationFrame(() => {
       campo?.focus();
-      campo?.setSelectionRange(inicio + MARCA_TABLA.length, inicio + MARCA_TABLA.length);
+      campo?.setSelectionRange(inicio + marca.length, inicio + marca.length);
     });
   };
 
@@ -616,6 +630,7 @@ function Formulario({
   // Escribir algo y que un clic lo borre sería perder trabajo: si ya hay texto, se pregunta antes de reemplazar.
   const sugerir = () => (borrador.asunto.trim() || borrador.cuerpo.trim() ? setConfirmarTexto(true) : void pedirTextoSugerido());
   const sinTabla = borrador.cuerpo.trim().length > 0 && !borrador.cuerpo.includes(MARCA_TABLA);
+  const tablaRepetida = borrador.cuerpo.split(MARCA_TABLA).length > 2;
 
   return (
     <fieldset
@@ -729,9 +744,6 @@ function Formulario({
                 Cuerpo del correo
               </label>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={ACCION_TEXTO_CLS} onClick={insertarTabla} data-testid={`${PREFIJO}-insertar-tabla`}>
-                  Insertar {MARCA_TABLA}
-                </button>
                 <button type="button" className={ACCION_TEXTO_CLS} onClick={sugerir} disabled={sugiriendo || !consultaId} aria-busy={sugiriendo} data-testid={`${PREFIJO}-texto-sugerido`}>
                   {sugiriendo ? "Armando…" : "Texto sugerido"}
                 </button>
@@ -768,12 +780,43 @@ function Formulario({
               onChange={(e) => set({ cuerpo: e.target.value })}
               data-testid={`${PREFIJO}-cuerpo`}
             />
-            <p id={`${PREFIJO}-cuerpo-ayuda`} className="text-[11px] text-muted-foreground">
-              Deja {MARCA_TABLA} donde debe ir la tabla. Sin texto, sale el cuerpo de siempre.
-            </p>
+            <div className="flex flex-col gap-1.5" data-testid={`${PREFIJO}-variables`}>
+              <p id={`${PREFIJO}-cuerpo-ayuda`} className="text-[11px] text-muted-foreground">
+                Toca una variable para ponerla donde está el cursor; el correo la reemplaza con el dato real. Sin texto, sale el cuerpo de siempre.
+              </p>
+              <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+                {VARIABLES_CUERPO.map((v) => (
+                  <li key={v.id}>
+                    <button
+                      type="button"
+                      onClick={() => insertar(v.marca)}
+                      title={`${v.marca}: ${v.descripcion}`}
+                      aria-label={`Insertar ${v.marca}: ${v.descripcion}`}
+                      className="min-h-9 rounded-full border border-[color:var(--di-border-control)] bg-card px-3 font-mono text-xs font-semibold text-[color:var(--di-action)] hover:bg-secondary focus-visible:outline-2 focus-visible:outline-[var(--di-action)]"
+                      data-testid={`${PREFIJO}-insertar-${v.id}`}
+                    >
+                      {v.marca}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <dl className="m-0 grid grid-cols-1 gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground sm:grid-cols-[auto_1fr]">
+                {VARIABLES_CUERPO.map((v) => (
+                  <div key={v.id} className="contents">
+                    <dt className="font-mono font-semibold">{v.marca}</dt>
+                    <dd className="m-0">{v.descripcion}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
             {sinTabla && (
               <p role="status" className="text-xs font-medium text-[color:var(--badge-warning-fg)]" data-testid={`${PREFIJO}-sin-tabla`}>
                 El cuerpo no tiene {MARCA_TABLA}: el correo saldría sin la tabla.
+              </p>
+            )}
+            {tablaRepetida && (
+              <p role="status" className="text-xs font-medium text-[color:var(--badge-warning-fg)]" data-testid={`${PREFIJO}-tabla-repetida`}>
+                {MARCA_TABLA} va una sola vez: con más, la tabla saldría repetida.
               </p>
             )}
             {errorTexto && (
@@ -1093,7 +1136,16 @@ function Tarjeta({
         {p.ultimoResultado && (
           <>
             <dt className="font-semibold text-muted-foreground">Resultado</dt>
-            <dd data-testid={`${PREFIJO}-resultado-${p.id}`}>{p.ultimoResultado}</dd>
+            <dd data-testid={`${PREFIJO}-resultado-${p.id}`}>
+              {esSinNovedades(p.ultimoResultado) ? (
+                // Neutro: no se envió porque no había nada nuevo; no es una falla.
+                <span className="inline-flex rounded-full bg-secondary px-2.5 py-0.5 font-medium text-muted-foreground" data-testid={`${PREFIJO}-sin-novedades-${p.id}`}>
+                  {p.ultimoResultado}
+                </span>
+              ) : (
+                p.ultimoResultado
+              )}
+            </dd>
           </>
         )}
       </dl>

@@ -174,7 +174,7 @@ describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
     expect(tarjeta).toHaveTextContent("flota@empresa.com");
     expect(within(tarjeta).getByTestId("cmp-query-programar-resultado-prog-1")).toHaveTextContent("Enviado a 3 destinatarios");
     expect(within(tarjeta).getByTestId("cmp-query-programar-estado-prog-1")).toHaveTextContent("Activo");
-    expect(within(panel).getByTestId("cmp-query-programar-solo-lectura")).toHaveTextContent("El SuperAdmin consulta los envíos; los crea y edita la empresa.");
+    expect(within(panel).getByTestId("cmp-query-programar-solo-lectura")).toHaveTextContent("La empresa programa el envío desde su cuenta.");
 
     // Nada que el servidor le vaya a rechazar.
     expect(within(panel).queryByTestId("cmp-query-programar-nuevo")).not.toBeInTheDocument();

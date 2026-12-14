@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
 
 import Page from "@/app/(app)/reportes/consultas/page";
 import type { GuardarProgramacion } from "@/lib/api/consultas-personalizadas";
-import { PROGRAMADA, instalarServidor, type OpcionesMock, type Peticion } from "./mockServidor";
+import { DE_FABRICA_REPORTE, DE_FABRICA, PROGRAMADA, instalarServidor, type OpcionesMock, type Peticion } from "./mockServidor";
 
 const CAPACIDADES = { derechosPeticion: true, consultaContraventor: true, cambioContraventor: true, ocr: true, reportes: true };
 const T = "cmp-query-programar";
@@ -302,5 +302,118 @@ describe("Frente 7 · Enviar ahora manda un correo de verdad: se confirma", () =
     const panel = await screen.findByTestId(T);
     await within(panel).findByTestId(`${T}-envio-prog-1`);
     expect(within(panel).queryByTestId(`${T}-enviar-ahora-prog-1`)).not.toBeInTheDocument();
+  });
+});
+
+describe("Frente 7 · variables del cuerpo", () => {
+  it("las cuatro variables se explican en pantalla y cada una se inserta donde está el cursor", async () => {
+    await abrirNuevo();
+    const zona = screen.getByTestId(`${T}-variables`);
+    for (const v of ["{{tabla}}", "{{empresa}}", "{{total}}", "{{fecha}}"]) expect(within(zona).getAllByText(v).length).toBeGreaterThan(0);
+    expect(zona).toHaveTextContent("la tabla con las filas (úsala una sola vez)");
+    expect(zona).toHaveTextContent("el nombre de tu empresa");
+    const cuerpo = screen.getByTestId(`${T}-cuerpo`) as HTMLTextAreaElement;
+    fireEvent.change(cuerpo, { target: { value: "Hola , total" } });
+    cuerpo.setSelectionRange(5, 5);
+    fireEvent.click(screen.getByTestId(`${T}-insertar-empresa`));
+    expect(cuerpo.value).toBe("Hola {{empresa}}, total");
+    fireEvent.click(screen.getByTestId(`${T}-insertar-fecha`));
+    expect(cuerpo.value).toContain("{{fecha}}");
+  });
+
+  it("{{tabla}} dos veces avisa que va una sola vez; una vez no", async () => {
+    await abrirNuevo();
+    fireEvent.change(screen.getByTestId(`${T}-cuerpo`), { target: { value: "{{tabla}} y {{tabla}}" } });
+    expect(screen.getByTestId(`${T}-tabla-repetida`)).toHaveTextContent("una sola vez");
+    fireEvent.change(screen.getByTestId(`${T}-cuerpo`), { target: { value: "{{tabla}}" } });
+    expect(screen.queryByTestId(`${T}-tabla-repetida`)).not.toBeInTheDocument();
+  });
+});
+
+describe("Frente 7 · «Sin novedades» no es un error", () => {
+  const SIN_NOVEDADES = "Sin novedades desde el último envío: no se envió el correo.";
+
+  it("en la tarjeta de la programación se ve como aviso neutro, y un resultado normal queda como texto", async () => {
+    const { panel } = await abrirPanel({ programaciones: [{ ...PROGRAMADA, ultimoResultado: SIN_NOVEDADES }, { ...PROGRAMADA, id: "prog-2", ultimoResultado: "Enviado a 3 destinatarios" }] });
+    const tarjeta = await within(panel).findByTestId(`${T}-envio-prog-1`);
+    expect(within(tarjeta).getByTestId(`${T}-sin-novedades-prog-1`)).toHaveTextContent(SIN_NOVEDADES);
+    const otra = await within(panel).findByTestId(`${T}-envio-prog-2`);
+    expect(within(otra).queryByTestId(`${T}-sin-novedades-prog-2`)).not.toBeInTheDocument();
+    expect(within(tarjeta).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("«Enviar ahora» con ese resultado muestra el aviso neutro, sin «Listo:» ni tono de éxito", async () => {
+    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA], resultadoEnvio: SIN_NOVEDADES });
+    await within(panel).findByTestId(`${T}-envio-prog-1`);
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
+    const aviso = await screen.findByTestId(`${T}-aviso`);
+    expect(aviso).toHaveAttribute("data-tono", "neutro");
+    expect(aviso).toHaveTextContent(SIN_NOVEDADES);
+    expect(aviso).not.toHaveTextContent("Listo");
+  });
+
+  it("un envío normal sí dice «Listo» con tono de éxito", async () => {
+    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA] });
+    await within(panel).findByTestId(`${T}-envio-prog-1`);
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
+    const aviso = await screen.findByTestId(`${T}-aviso`);
+    expect(aviso).toHaveAttribute("data-tono", "exito");
+    expect(aviso).toHaveTextContent("Listo: Enviado a 3 destinatarios");
+  });
+});
+
+describe("Frente 7 · «Reporte de comparendos» del sistema se programa con una copia transparente", () => {
+  async function conReporte(opciones: OpcionesMock = {}) {
+    sesion.actual = {
+      usuario: { id: "u", email: "a@ejemplo.test", esSuperAdmin: false },
+      permisos: ["comparendos.reportes.consultas", "comparendos.reportes.programar"],
+      empresa: { id: "mia", nombre: "Mi empresa", capacidades: CAPACIDADES },
+    };
+    const servidor = instalarServidor({ conReporteDeFabrica: true, ...opciones });
+    render(<Page />);
+    return { ...servidor, boton: await screen.findByTestId(`cmp-query-programar-${DE_FABRICA_REPORTE.id}`) };
+  }
+
+  it("solo ese reporte del sistema ofrece «Programar envío»; las otras del sistema no", async () => {
+    await conReporte();
+    expect(screen.queryByTestId(`cmp-query-programar-${DE_FABRICA.id}`)).not.toBeInTheDocument();
+  });
+
+  it("al pulsarlo guarda una copia con el id de fábrica, sin pedir nombre, y abre el modal de esa copia", async () => {
+    const { boton, peticiones } = await conReporte();
+    fireEvent.click(boton);
+    const panel = await screen.findByTestId(T);
+    const guardar = peticiones.filter((p) => p.metodo === "POST" && p.ruta === "/saved");
+    expect(guardar).toHaveLength(1);
+    expect(guardar[0].cuerpo).toMatchObject({ id: DE_FABRICA_REPORTE.id, nombre: "Reporte de comparendos" });
+    expect(screen.queryByRole("dialog", { name: /guardar|nombre/i })).not.toBeInTheDocument();
+    // El envío se programa sobre la copia (id nuevo), no sobre la de fábrica.
+    fireEvent.click(await within(panel).findByTestId(`${T}-nuevo`));
+    escribir("destinatarios", "a@ejemplo.test");
+    fireEvent.click(screen.getByTestId(`${T}-guardar`));
+    await waitFor(() => expect(guardados(peticiones)).toHaveLength(1));
+    expect(guardados(peticiones)[0].consultaId).not.toBe(DE_FABRICA_REPORTE.id);
+    expect(guardados(peticiones)[0].consultaId).toMatch(/^copia-/);
+  });
+
+  it("si ya hay una copia propia con ese nombre, la reutiliza: no guarda otra", async () => {
+    const { boton, peticiones } = await conReporte({ conCopiaDelReporte: true });
+    fireEvent.click(boton);
+    await screen.findByTestId(T);
+    expect(peticiones.some((p) => p.metodo === "POST" && p.ruta === "/saved")).toBe(false);
+    fireEvent.click(await screen.findByTestId(`${T}-nuevo`));
+    escribir("destinatarios", "a@ejemplo.test");
+    fireEvent.click(screen.getByTestId(`${T}-guardar`));
+    await waitFor(() => expect(guardados(peticiones)).toHaveLength(1));
+    expect(guardados(peticiones)[0].consultaId).toBe("copia-previa");
+  });
+
+  it("si la copia falla, lo dice y no abre el modal", async () => {
+    const { boton } = await conReporte({ errorGuardar: { status: 500, code: "ERROR", error: "No se pudo guardar ahora." } });
+    fireEvent.click(boton);
+    expect(await screen.findByText("No se pudo guardar ahora.")).toBeInTheDocument();
+    expect(screen.queryByTestId(T)).not.toBeInTheDocument();
   });
 });

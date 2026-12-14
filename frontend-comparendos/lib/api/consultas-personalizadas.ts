@@ -105,6 +105,9 @@ export interface QueryCoverageItem {
   motivo: string | null;
 }
 
+/** La consulta del sistema «Reporte de comparendos»: la única de fábrica que se programa (se guarda una copia por debajo). */
+export const ID_REPORTE_COMPARENDOS = "c0000000-0000-4000-8000-000000000009";
+
 export interface SavedQuery {
   id: string;
   nombre: string;
@@ -197,6 +200,9 @@ export interface ComparendoQueryRow {
   activo: boolean | null;
   estadoLegal: string | null;
   ventanaDescuento: string | null;
+  /** Frente 7: etapa en SIMIT y número de resolución (ausentes hasta que el servidor los mande). */
+  etapaSimit?: string | null;
+  numeroResolucion?: string | null;
   enCobroCoactivo: boolean | null;
   estadoGestion: string | null;
   gestionado: boolean | null;
