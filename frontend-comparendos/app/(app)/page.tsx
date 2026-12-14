@@ -68,6 +68,15 @@ function useFrentesSinDinero(listo: boolean, empresa: string | null): { frentes:
   };
 }
 
+/** Desde `lg`, 4 por fila; las que quedan en la última fila se reparten todo el ancho (MAIA: sin hueco donde faltaba una). */
+const ANCHO_ULTIMA_FILA: Record<number, string> = { 1: "md:col-span-12", 2: "md:col-span-6", 3: "md:col-span-4" };
+function anchoFila(indice: number, total: number): string {
+  const sueltas = total % 4;
+  const ancho = sueltas !== 0 && indice >= total - sueltas ? ANCHO_ULTIMA_FILA[sueltas] : "md:col-span-3";
+  // En celular van de a 2: si sobra una, ocupa la fila entera.
+  return total % 2 === 1 && indice === total - 1 ? `col-span-2 ${ancho}` : ancho;
+}
+
 function ParaHoy({
   frentes,
   conDinero,
@@ -81,6 +90,8 @@ function ParaHoy({
 }) {
   // Epic #14971: «En cobro coactivo» solo con el módulo (sin él no hay de dónde contarlo) y si la API ya lo manda.
   const visibles = FRENTES.filter((f) => !f.soloConDinero || (conDinero && (!frentes || frentes[f.clave] !== undefined)));
+  // Con el módulo: filas de 4; la última se reparte entera (7 = 4 + 3, sin hueco a la derecha).
+  const total = visibles.length + (conDinero && descuento ? 1 : 0);
   const conCifra = visibles.filter((f) => (frentes?.[f.clave]?.cantidad ?? 0) > 0).length;
   const subtitulo = !frentes
     ? "Contando lo que necesita atención…"
@@ -89,9 +100,9 @@ function ParaHoy({
       : `Hay ${conCifra} ${conCifra === 1 ? "frente" : "frentes"} por atender. Cada tarjeta abre la bandeja con ese filtro.`;
   return (
     <PanelInicio titulo="Para hoy" subtitulo={subtitulo} icono="alerta" data-testid="para-hoy">
-      {/* 150 px por casilla. Con el módulo son 7 (6 frentes y el descuento): desde lg, 4 + 3 (MAIA lo revisa a 1280 y 1920). */}
-      <div className={`grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4 ${conDinero ? "lg:grid-cols-4" : ""}`}>
-        {visibles.map((f) => {
+      {/* 150 px por casilla. Con el módulo son 7 (6 frentes y el descuento): de a 2 en celular y desde md 4 por fila, con la última fila repartida: sin hueco (MAIA). */}
+      <div className={`grid gap-4 ${conDinero ? "grid-cols-2 md:grid-cols-12" : "grid-cols-[repeat(auto-fit,minmax(150px,1fr))]"}`}>
+        {visibles.map((f, i) => {
           const m = frentes?.[f.clave] ?? null;
           const cantidad = m?.cantidad ?? null;
           const vacio = cantidad === 0;
@@ -115,12 +126,14 @@ function ParaHoy({
               pie={conDinero && m && !vacio ? `Valor ${pesosCorto(m.valor)} · ${f.accion}` : f.accion}
               href={enlaza ? hrefBandeja(f.query, { empresa, origen: "inicio" }) : undefined}
               enlace={Link}
+              className={conDinero ? anchoFila(i, total) : undefined}
             />
           );
         })}
         {conDinero && descuento && (
           <TarjetaMetrica
             data-testid="frente-descuento"
+            className={anchoFila(visibles.length, total)}
             etiqueta="En ventana de descuento"
             cifra={descuento.cantidad.toLocaleString("es-CO")}
             colorCifra={descuento.cantidad === 0 ? "var(--di-text-tertiary)" : "var(--flit-success-ink)"}
