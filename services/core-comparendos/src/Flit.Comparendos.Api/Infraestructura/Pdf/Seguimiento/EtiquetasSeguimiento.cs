@@ -56,7 +56,7 @@ public static class EtiquetasSeguimiento
     };
 
     /// <summary>Los tipos de evento que la pantalla ya etiqueta (los 30 de <c>EVENTO_TIMELINE</c>).</summary>
-    public static readonly IReadOnlySet<string> EnLaPantalla = Evento.Keys.Where(k => k is not ("DpAutomaticoOmitido" or "DpEnviandoSinReaccion" or "ResolucionSancionatoria")).ToHashSet(StringComparer.Ordinal);
+    public static readonly IReadOnlySet<string> EnLaPantalla = Evento.Keys.Where(k => k is not ("DpAutomaticoOmitido" or "DpEnviandoSinReaccion")).ToHashSet(StringComparer.Ordinal);
 
     public static string TituloDeEvento(string tipo) => Evento.TryGetValue(tipo, out var t) ? t : "Movimiento";
 
