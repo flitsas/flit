@@ -16,7 +16,17 @@ namespace Flit.Comparendos.Api.Modulos.Buzon.Ensayo;
 
 /// <summary>Parámetros del ensayo (línea de comandos).</summary>
 /// <param name="SinEnlaces">No pide los enlaces del cuerpo (por defecto sí: un GET al enlace cuenta un clic en el rastreador).</param>
-public sealed record OpcionesEnsayo(int Dias = 7, int MaxCorreos = 300, bool SinEnlaces = false);
+/// <param name="PerfilNoDeseado">Ronda 4: perfil del correo no deseado (solo dominios y conteos; no cambia qué se lee).</param>
+public sealed record OpcionesEnsayo(int Dias = 7, int MaxCorreos = 300, bool SinEnlaces = false, bool PerfilNoDeseado = false);
+
+/// <summary>Un dominio de remitente y cuántos correos.</summary>
+public sealed record DominioConteo(string Dominio, int Correos);
+
+/// <summary>
+/// Ronda 4: perfil del correo no deseado en la ventana, para decidir si se lee. Solo dominios y conteos: sin direcciones,
+/// asuntos, cuerpos ni adjuntos. DMARC no se mide (pedir las cabeceras de miles de correos no es barato).
+/// </summary>
+public sealed record PerfilNoDeseado(int Total, bool Truncado, int GovCo, int DeOrganismosConocidos, int DominiosDistintos, IReadOnlyList<DominioConteo> TopDominios, string? Nota);
 
 /// <summary>Un adjunto tal como lo trataría la lectura: nombre recortado y si pasaría el filtro.</summary>
 public sealed record AdjuntoEnsayo(string Nombre, long TamanoBytes, bool PdfValido, string? Motivo);
@@ -70,7 +80,10 @@ public sealed record ReporteEnsayo(
     int OmitidosPorRestriccion,
     IReadOnlyList<CarpetaEnsayo> PorCarpeta,
     IReadOnlyDictionary<string, int> PorDecision,
-    IReadOnlyList<CorreoEnsayo> Correos);
+    IReadOnlyList<CorreoEnsayo> Correos)
+{
+    public PerfilNoDeseado? PerfilNoDeseado { get; init; }
+}
 
 /// <summary>
 /// HU #15048: la lectura del buzón en modo «qué haría». Lee los correos (solo GET al buzón), los clasifica, filtra el ruido,
@@ -145,8 +158,12 @@ public sealed partial class EnsayoBuzon(
             correos.Add(await EvaluarMensajeAsync(m, guardados.GetValueOrDefault(Recortar(m.MessageId.Trim(), 998)), opciones, ct).ConfigureAwait(false));
         }
 
+        var perfil = opciones.PerfilNoDeseado ? await PerfilNoDeseadoAsync(opciones.Dias, ct).ConfigureAwait(false) : null;
         var porDecision = correos.GroupBy(c => c.Decision).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
-        return new ReporteEnsayo(reloj.Ahora, origen, direccionBuzon, opciones.Dias, lector.Disponible, soloLectura, correos.Count, truncado, omitidos, porCarpeta, porDecision, correos);
+        return new ReporteEnsayo(reloj.Ahora, origen, direccionBuzon, opciones.Dias, lector.Disponible, soloLectura, correos.Count, truncado, omitidos, porCarpeta, porDecision, correos)
+        {
+            PerfilNoDeseado = perfil,
+        };
     }
 
     private async Task<CorreoEnsayo> EvaluarMensajeAsync(MensajeBuzon m, string? yaGuardado, OpcionesEnsayo opciones, CancellationToken ct)
@@ -200,6 +217,33 @@ public sealed partial class EnsayoBuzon(
             e.PistasSinCoincidencia, candidatos, decision, e.Metodo?.ToString(), e.Confianza,
             e.Motivo,
             e.Lectura?.SentidoSugerido?.ToString());
+    }
+
+    public const int MaxPaginasPerfil = 40; // 40 × 500 = 20.000 correos
+
+    /// <summary>Ronda 4: recorre el correo no deseado de la ventana pidiendo solo remitente y fecha.</summary>
+    private async Task<PerfilNoDeseado> PerfilNoDeseadoAsync(int dias, CancellationToken ct)
+    {
+        if (buzon is not BuzonGraph graph)
+            return new PerfilNoDeseado(0, false, 0, 0, 0, [], "Solo con el buzón real (las muestras no tienen correo no deseado).");
+        var (total, remitentes, truncado) = await graph.RemitentesDeCarpetaAsync("junkemail", reloj.Ahora.AddDays(-Math.Max(1, dias)), MaxPaginasPerfil, ct).ConfigureAwait(false);
+        var conocidos = await DominiosConocidosAsync(ct).ConfigureAwait(false);
+        var dominios = remitentes.Select(r => AsociadorRespuesta.Dominio(r) ?? "(sin remitente)").ToList();
+        var top = dominios.GroupBy(d => d, StringComparer.Ordinal).Select(g => new DominioConteo(g.Key, g.Count()))
+            .OrderByDescending(d => d.Correos).ThenBy(d => d.Dominio, StringComparer.Ordinal).ToList();
+        return new PerfilNoDeseado(total, truncado, dominios.Count(d => AsociadorRespuesta.EsDominioPublico(d)), dominios.Count(conocidos.Contains),
+            top.Count, top.Take(20).ToList(), "DMARC no medido.");
+    }
+
+    /// <summary>Dominios de organismos ya conocidos: correos de radicación de los organismos y dominios registrados (no servidores de descarga).</summary>
+    private async Task<HashSet<string>> DominiosConocidosAsync(CancellationToken ct)
+    {
+        var conocidos = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var correos in await db.OrganismosTransito.AsNoTracking().Select(o => o.CorreosRadicacion).ToListAsync(ct).ConfigureAwait(false))
+            conocidos.UnionWith(correos.Select(AsociadorRespuesta.Dominio).OfType<string>());
+        conocidos.UnionWith(await db.OrganismosTransitoDominio.AsNoTracking().Where(o => o.Origen != AsociadorRespuesta.OrigenDescarga).Select(o => o.Dominio).ToListAsync(ct).ConfigureAwait(false));
+        conocidos.ExceptWith(AsociadorRespuesta.DominiosGenericos);
+        return conocidos;
     }
 
     /// <summary>Baja los adjuntos A MEMORIA con el mismo filtro de la lectura real (solo PDF verificado, sin repetir).</summary>
@@ -341,11 +385,27 @@ public sealed partial class EnsayoBuzon(
         if (r.OmitidosPorRestriccion > 0)
             sb.AppendLine(c, $"- Modo restringido: {r.OmitidosPorRestriccion} correos de otros remitentes se ignoraron y no se listan.");
         sb.AppendLine();
-        sb.AppendLine("| Carpeta | Correos en la ventana | Se lee |");
+        sb.AppendLine("| Carpeta | Correos | Se lee |");
         sb.AppendLine("|---|---|---|");
         foreach (var carpeta in r.PorCarpeta)
-            sb.AppendLine(c, $"| {Celda(Privado(carpeta.Nombre, 60))} | {carpeta.Correos} | {(carpeta.Excluida ? "no (excluida)" : "sí")} |");
+            sb.AppendLine(c, $"| {Celda(Privado(carpeta.Nombre, 60))} | {carpeta.Correos} | {(carpeta.Excluida ? "no (excluida; total de la carpeta, no solo la ventana)" : "sí (en la ventana)")} |");
         sb.AppendLine();
+        if (r.PerfilNoDeseado is { } p)
+        {
+            sb.AppendLine(c, $"## Correo no deseado en la ventana (perfil; no se lee)");
+            sb.AppendLine();
+            if (p.Nota is { Length: > 0 } nota)
+                sb.AppendLine(c, $"- {nota}");
+            sb.AppendLine(c, $"- Total: **{p.Total}**{(p.Truncado ? " (se cortó en el tope del perfil)" : string.Empty)} · dominios distintos: {p.DominiosDistintos}");
+            sb.AppendLine(c, $"- De `.gov.co`: **{p.GovCo}** · de dominios de organismos conocidos: **{p.DeOrganismosConocidos}**");
+            sb.AppendLine();
+            sb.AppendLine("| Dominio del remitente | Correos |");
+            sb.AppendLine("|---|---|");
+            foreach (var d in p.TopDominios)
+                sb.AppendLine(c, $"| {Celda(d.Dominio)} | {d.Correos} |");
+            sb.AppendLine();
+        }
+
         sb.AppendLine("| Decisión | Correos |");
         sb.AppendLine("|---|---|");
         foreach (var (k, v) in r.PorDecision)

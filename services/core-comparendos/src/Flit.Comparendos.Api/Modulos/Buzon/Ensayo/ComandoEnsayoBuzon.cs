@@ -25,7 +25,7 @@ public static class ComandoEnsayoBuzon
         ArgumentNullException.ThrowIfNull(salida);
         if (!Interpretar(args, out var opciones, out var carpeta, out var produccion, out var error))
         {
-            await salida.WriteLineAsync($"{error}\nUso: ensayo-buzon [--dias 1-60] [--max 1-2000] [--salida carpeta] [--sin-enlaces] [--produccion]").ConfigureAwait(false);
+            await salida.WriteLineAsync($"{error}\nUso: ensayo-buzon [--dias 1-60] [--max 1-2000] [--salida carpeta] [--sin-enlaces] [--produccion] [--perfil-no-deseado]").ConfigureAwait(false);
             return 2;
         }
 
@@ -69,7 +69,7 @@ public static class ComandoEnsayoBuzon
             {
                 TenantId = buzonOpciones.TenantId, ClientId = buzonOpciones.ClientId, ClientSecret = buzonOpciones.ClientSecret,
                 CertificadoBase64 = buzonOpciones.CertificadoBase64, CertificadoClave = buzonOpciones.CertificadoClave, Buzon = buzonOpciones.Buzon,
-                // Todas las carpetas en la ventana (el ruido de avisos también cuenta en las páginas): hasta 5.000 correos.
+                // Por carpeta que se lee (las excluidas no se recorren): hasta 5.000 correos cada una.
                 DiasIniciales = opciones.Dias, PaginasPorLectura = 100,
             };
             buzon = new BuzonGraph(app.Services.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
@@ -120,6 +120,7 @@ public static class ComandoEnsayoBuzon
         var dias = 7;
         var max = 300;
         var sinEnlaces = false;
+        var perfil = false;
         produccion = false;
         carpeta = Path.Combine(Directory.GetCurrentDirectory(), "ensayo-buzon");
         error = null;
@@ -140,6 +141,9 @@ public static class ComandoEnsayoBuzon
                 case "--sin-enlaces":
                     sinEnlaces = true;
                     break;
+                case "--perfil-no-deseado":
+                    perfil = true;
+                    break;
                 case "--produccion":
                     produccion = true;
                     break;
@@ -153,7 +157,7 @@ public static class ComandoEnsayoBuzon
             }
         }
 
-        opciones = new OpcionesEnsayo(dias, max, sinEnlaces);
+        opciones = new OpcionesEnsayo(dias, max, sinEnlaces, perfil);
         return true;
     }
 }

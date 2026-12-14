@@ -75,9 +75,9 @@ log. En PDN `flitsas.com` sigue siendo ruido: una respuesta de prueba nunca entr
 
 **Qué se lee:** todas las carpetas del buzón (reglas o personas mueven correo fuera de la bandeja de entrada) menos
 Enviados, Borradores, Elementos eliminados, Correo no deseado y Bandeja de salida, y sus subcarpetas; se identifican por su
-nombre conocido en la API, no por el texto. Se consulta la lista de mensajes de todo el buzón por fecha de recibido, con una
-marca de tiempo como cursor (`buzon_estado.cursor`, JSON) y un solape de `Comparendos__Buzon__SolapeMinutos` (60); lo
-repetido lo descarta el Message-ID. Ruido por defecto (no se guarda ni se lee): `flitsas.com`, los trámites de V1 y los
+nombre conocido en la API, no por el texto. Se listan las carpetas y se consultan por fecha de recibido SOLO las que se leen
+(el correo no deseado, miles al mes, no se recorre), con una marca de tiempo como cursor (`buzon_estado.cursor`, JSON
+`{"desde"}`) y un solape de `Comparendos__Buzon__SolapeMinutos` (60); lo repetido lo descarta el Message-ID. Ruido por defecto (no se guarda ni se lee): `flitsas.com`, los trámites de V1 y los
 avisos de fotomulta a conductores de `tramitesvehiculos@rentingcolombia.com` (y sus plantillas de asunto).
 
 Sin credenciales o sin dirección: en local (simulación) se leen las muestras anonimizadas de `Modulos/Buzon/Muestras`; en
@@ -93,6 +93,10 @@ ConnectionStrings__Servicio="Host=127.0.0.1;Port=5432;Database=<base con los DP>
 Comparendos__Buzon__Buzon=<buzón> Comparendos__Buzon__TenantId=<…> Comparendos__Buzon__ClientId=<…> Comparendos__Buzon__ClientSecret=<…> \
 dotnet run --project src/Flit.Comparendos.Api -- ensayo-buzon --dias 7 --max 300 --salida ./ensayo-buzon
 ```
+
+Con `--perfil-no-deseado` agrega el perfil del correo no deseado de la ventana (solo remitente y fecha: total, 20 dominios
+más frecuentes, cuántos de `.gov.co` y cuántos de dominios de organismos conocidos; sin direcciones ni asuntos) para decidir
+si esa carpeta se debe leer. La tabla de carpetas muestra, en las excluidas, el total de la carpeta.
 
 Lee los últimos N días (solo GET), clasifica, filtra el ruido, verifica el remitente (DMARC), baja los adjuntos y los PDF
 por enlace **a memoria**, los lee (si hay `Comparendos__Ocr__ApiKey`) y corre la cascada de asociación en modo «qué haría».

@@ -12,53 +12,42 @@ namespace Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 /// LECTURA: únicamente hace GET (mensajes, carpetas y adjuntos); nunca mueve, marca ni borra, porque V1 usa el mismo buzón.
 /// Leer por la API no marca los correos como leídos.
 /// <para>
-/// Ronda 3: lee TODAS las carpetas (reglas o personas mueven correo fuera de la bandeja de entrada) menos Enviados,
-/// Borradores, Elementos eliminados, Correo no deseado y Bandeja de salida, que se identifican por su nombre conocido en la
-/// API (no por el texto, que cambia con el idioma). Se usa <c>/users/{buzón}/messages</c> (todas las carpetas en una sola
-/// consulta) filtrado y ordenado por <c>receivedDateTime</c>, con una marca de tiempo como cursor; NO el delta, que en Graph
-/// es por carpeta (habría que recorrer el árbol en cada corrida, llevar un cursor por carpeta y atender la caducidad de
-/// cada uno). Un correo movido conserva su fecha de recibido: se ve una vez, donde esté; lo repetido lo descarta el
-/// Message-ID. Cada lectura repite <see cref="OpcionesBuzon.SolapeMinutos"/> antes de la marca.
+/// Lee TODAS las carpetas (reglas o personas mueven correo fuera de la bandeja de entrada) menos Enviados, Borradores,
+/// Elementos eliminados, Correo no deseado y Bandeja de salida y lo que cuelga de ellas, identificadas por su nombre conocido
+/// en la API (no por el texto, que cambia con el idioma). Ronda 4: se listan las carpetas y se consulta
+/// <c>/mailFolders/{id}/messages</c> por <c>receivedDateTime</c> ascendente SOLO en las que se leen (el correo no deseado,
+/// miles al mes, no gasta el tope); cada carpeta tiene su propio tope de páginas por lectura, así todas avanzan. NO el delta
+/// (habría que llevar un cursor por carpeta y atender la caducidad de cada uno). Un correo movido conserva su fecha de
+/// recibido: se ve una vez, donde esté; lo repetido lo descarta el Message-ID. Cada lectura repite
+/// <see cref="OpcionesBuzon.SolapeMinutos"/> antes de la marca.
 /// </para>
-/// El cursor (JSON en <c>buzon_estado.cursor</c>, sin migración) es <c>{"desde","maximo","pagina"}</c>: la marca, la fecha
-/// más reciente vista y, si quedaron páginas, el enlace a la siguiente; antes de seguir ese enlace se comprueba que apunte
-/// al mismo servidor y al mismo buzón. Un cursor viejo (enlace delta) o inválido vuelve a leer la ventana inicial.
+/// El cursor (JSON en <c>buzon_estado.cursor</c>, sin migración) es <c>{"desde"}</c>: la fecha hasta la que TODAS las carpetas
+/// que se leen están al día. No guarda enlaces: los de página solo se siguen dentro de una lectura y a la misma ruta. Un
+/// cursor viejo (enlace delta) o inválido vuelve a leer la ventana inicial.
 /// Permiso que hay que conceder a la aplicación: Mail.Read (de aplicación), idealmente limitado a este buzón.
 /// </summary>
 public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, OpcionesBuzon opciones, TimeProvider time) : IBuzonCorreo
 {
     public const string HttpClientName = "comparendos-buzon";
     internal const string Raiz = "https://graph.microsoft.com/v1.0/";
-    private const string Campos = "internetMessageId,from,subject,receivedDateTime,body,hasAttachments,parentFolderId";
+    private const string Campos = "internetMessageId,from,subject,receivedDateTime,body,hasAttachments";
 
     /// <summary>Carpetas que no se leen, por su nombre conocido en la API.</summary>
     public static readonly string[] CarpetasExcluidas = ["sentitems", "drafts", "deleteditems", "junkemail", "outbox"];
-
-    private Dictionary<string, string>? _excluidas;
-    private readonly Dictionary<string, string> _nombres = new(StringComparer.Ordinal);
 
     public bool Conectado => true;
 
     private string Usuario => Uri.EscapeDataString(opciones.Buzon);
 
-    /// <summary>Cursor de la lectura por fechas.</summary>
-    internal sealed record CursorFechas(DateTimeOffset Desde, DateTimeOffset? Maximo, string? Pagina);
+    /// <summary>Una carpeta del buzón: id, nombre visible, total de correos y si se lee.</summary>
+    public sealed record Carpeta(string Id, string Nombre, int Total, bool Excluida);
 
-    private static readonly JsonSerializerOptions JsonCursor = new(JsonSerializerDefaults.Web)
-    {
-        // Sin escapar «+» ni «&» del enlace: el cursor cabe holgado en buzon_estado.cursor (4000).
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
+    /// <summary>Cursor: la marca de fecha del buzón (lo anterior ya se leyó en todas las carpetas que se leen).</summary>
+    internal sealed record CursorFechas(DateTimeOffset Desde);
 
-    /// <summary>Largo de <c>buzon_estado.cursor</c>.</summary>
-    public const int MaximoCursor = 4000;
+    private static readonly JsonSerializerOptions JsonCursor = new(JsonSerializerDefaults.Web);
 
-    /// <summary>JSON del cursor; si el enlace de página no cabe, se omite (la próxima lectura sigue desde la marca).</summary>
-    internal static string Serializar(CursorFechas c)
-    {
-        var json = JsonSerializer.Serialize(c, JsonCursor);
-        return json.Length <= MaximoCursor ? json : JsonSerializer.Serialize(c with { Pagina = null }, JsonCursor);
-    }
+    internal static string Serializar(CursorFechas c) => JsonSerializer.Serialize(c, JsonCursor);
 
     internal static CursorFechas? LeerCursor(string? cursor)
     {
@@ -66,7 +55,7 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
             return null;
         try
         {
-            // GIA: un JSON sin «desde» no lee el buzón desde el año 1: cuenta como cursor inválido (ventana inicial).
+            // Un JSON sin «desde» no lee el buzón desde el año 1: cuenta como cursor inválido (ventana inicial).
             return JsonSerializer.Deserialize<CursorFechas>(cursor, JsonCursor) is { } c && c.Desde != default ? c : null;
         }
         catch (JsonException)
@@ -78,151 +67,155 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     public async Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct)
     {
         var previo = LeerCursor(cursor);
-        if (previo is null)
+        var marca = previo?.Desde ?? time.GetUtcNow().AddDays(-Math.Max(1, opciones.DiasIniciales));
+        var desde = previo is null ? marca : marca.AddMinutes(-Math.Max(0, opciones.SolapeMinutos));
+        var carpetas = await CarpetasAsync(ct).ConfigureAwait(false);
+
+        var mensajes = new List<MensajeBuzon>();
+        DateTimeOffset? maximo = null;
+        DateTimeOffset? minimoIncompleto = null;
+        foreach (var carpeta in carpetas.Where(c => !c.Excluida))
         {
-            var desde = time.GetUtcNow().AddDays(-Math.Max(1, opciones.DiasIniciales));
-            return await LeerDesdeAsync(Consulta(desde), new CursorFechas(desde, null, null), ct).ConfigureAwait(false);
+            var (leidos, maxCarpeta, completa) = await LeerCarpetaAsync(carpeta, desde, ct).ConfigureAwait(false);
+            mensajes.AddRange(leidos);
+            if (maxCarpeta is { } mc && (maximo is null || mc > maximo))
+                maximo = mc;
+            if (!completa)
+            {
+                // Lo leído de esa carpeta llega hasta su fecha más reciente (orden ascendente): de ahí no se puede pasar.
+                var hasta = maxCarpeta ?? desde;
+                if (minimoIncompleto is null || hasta < minimoIncompleto)
+                    minimoIncompleto = hasta;
+            }
         }
 
-        if (previo.Pagina is { } pagina && CursorValido(pagina, opciones.Buzon))
-        {
-            try
-            {
-                return await LeerDesdeAsync(pagina, previo, ct).ConfigureAwait(false);
-            }
-            catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Gone or System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.NotFound)
-            {
-                // El enlace de la página caducó: se vuelve a consultar desde la marca; lo repetido lo descarta el Message-ID.
-            }
-        }
-
-        return await LeerDesdeAsync(Consulta(previo.Desde.AddMinutes(-Math.Max(0, opciones.SolapeMinutos))), previo with { Pagina = null }, ct).ConfigureAwait(false);
+        // La marca solo avanza hasta donde TODAS las carpetas que se leen quedaron al día; lo repetido lo descarta el Message-ID.
+        var nueva = minimoIncompleto is { } m ? Mayor(m, marca) : Mayor(maximo, marca);
+        var excluidos = carpetas.Where(c => c.Excluida).GroupBy(c => c.Nombre, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Sum(c => c.Total), StringComparer.Ordinal);
+        return new LecturaBuzon(mensajes, Serializar(new CursorFechas(nueva))) { Excluidos = excluidos, Pendiente = minimoIncompleto is not null };
     }
 
-    private string Consulta(DateTimeOffset desde)
+    private static DateTimeOffset Mayor(DateTimeOffset? a, DateTimeOffset b) => a is { } x && x > b ? x : b;
+
+    private string Consulta(string idCarpeta, DateTimeOffset desde, string campos, int top)
     {
         var d = desde.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
-        return $"{Raiz}users/{Usuario}/messages?$select={Campos}&$filter=receivedDateTime+ge+{d}&$orderby=receivedDateTime+asc&$top=50";
+        return $"{Raiz}users/{Usuario}/mailFolders/{Uri.EscapeDataString(idCarpeta)}/messages?$select={campos}&$filter=receivedDateTime+ge+{d}&$orderby=receivedDateTime+asc&$top={top.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    private async Task<LecturaBuzon> LeerDesdeAsync(string url, CursorFechas estado, CancellationToken ct)
+    /// <summary>Una carpeta, desde la fecha, hasta <see cref="OpcionesBuzon.PaginasPorLectura"/> páginas (cada carpeta tiene su tope: todas avanzan).</summary>
+    private async Task<(List<MensajeBuzon> Mensajes, DateTimeOffset? Maximo, bool Completa)> LeerCarpetaAsync(Carpeta carpeta, DateTimeOffset desde, CancellationToken ct)
     {
-        var excluidas = await ExcluidasAsync(ct).ConfigureAwait(false);
         var mensajes = new List<MensajeBuzon>();
-        var conteoExcluidos = new Dictionary<string, int>(StringComparer.Ordinal);
-        var maximo = estado.Maximo;
-        var siguiente = url;
+        DateTimeOffset? maximo = null;
+        var url = Consulta(carpeta.Id, desde, Campos, 50);
         for (var pagina = 0; pagina < Math.Max(1, opciones.PaginasPorLectura); pagina++)
         {
-            using var json = await GetJsonAsync(siguiente, ct).ConfigureAwait(false);
-            var raiz = json.RootElement;
-            if (raiz.TryGetProperty("value", out var valores))
+            using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
+            if (json.RootElement.TryGetProperty("value", out var valores))
             {
                 foreach (var m in valores.EnumerateArray())
                 {
                     if (m.TryGetProperty("receivedDateTime", out var r) && r.TryGetDateTimeOffset(out var f) && (maximo is null || f > maximo))
                         maximo = f;
-                    var carpeta = Texto(m, "parentFolderId") ?? string.Empty;
-                    if (excluidas.TryGetValue(carpeta, out var nombreExcluida))
-                    {
-                        // Enviados, borradores, eliminados, no deseado: solo se cuentan (ni adjuntos ni cabeceras).
-                        conteoExcluidos[nombreExcluida] = conteoExcluidos.GetValueOrDefault(nombreExcluida) + 1;
-                        continue;
-                    }
-
-                    mensajes.Add(await MensajeAsync(m, await NombreCarpetaAsync(carpeta, ct).ConfigureAwait(false), ct).ConfigureAwait(false));
+                    mensajes.Add(await MensajeAsync(m, carpeta.Nombre, ct).ConfigureAwait(false));
                 }
             }
 
-            if (raiz.TryGetProperty("@odata.nextLink", out var next) && next.GetString() is { Length: > 0 } n)
-            {
-                if (!CursorValido(n, opciones.Buzon))
-                    throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido.");
-                siguiente = n;
-                continue;
-            }
-
-            // Terminó: la nueva marca es la fecha más reciente vista (o la anterior si no llegó nada).
-            var fin = new CursorFechas(Mayor(maximo, estado.Desde), null, null);
-            return new LecturaBuzon(mensajes, Serializar(fin)) { Excluidos = conteoExcluidos };
+            if (!json.RootElement.TryGetProperty("@odata.nextLink", out var next) || next.GetString() is not { Length: > 0 } n)
+                return (mensajes, maximo, true);
+            url = SiguienteValido(n, url) ? n : throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido.");
         }
 
-        // Quedan páginas: se sigue en la próxima lectura con el enlace. La marca avanza hasta lo ya leído (la consulta va en
-        // orden de fecha, así que todo lo anterior ya pasó): si el enlace caduca, se reanuda desde ahí con el solape y la
-        // lectura nunca se queda dando vueltas sobre las mismas páginas (GIA).
-        var pendiente = new CursorFechas(Mayor(maximo, estado.Desde), maximo, siguiente);
-        return new LecturaBuzon(mensajes, Serializar(pendiente)) { Excluidos = conteoExcluidos, Pendiente = true };
+        return (mensajes, maximo, false);
     }
 
-    private static DateTimeOffset Mayor(DateTimeOffset? a, DateTimeOffset b) => a is { } x && x > b ? x : b;
+    /// <summary>
+    /// La página siguiente solo se sigue si es https al servidor de la API, sin usuario ni puerto raro, y a la MISMA ruta que
+    /// la consulta (misma carpeta del mismo buzón). Los enlaces no se guardan en la base: solo viven dentro de una lectura.
+    /// </summary>
+    internal static bool SiguienteValido(string siguiente, string consulta)
+    {
+        if (!Uri.TryCreate(siguiente, UriKind.Absolute, out var s) || !Uri.TryCreate(consulta, UriKind.Absolute, out var c))
+            return false;
+        return s.Scheme == Uri.UriSchemeHttps && s.IsDefaultPort && string.IsNullOrEmpty(s.UserInfo)
+            && s.Host.Equals("graph.microsoft.com", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(s.AbsolutePath, c.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
-    /// Ids de las carpetas excluidas (por nombre conocido) y de sus subcarpetas (JULES: una carpeta borrada queda DENTRO de
-    /// Elementos eliminados), con el nombre visible de la carpeta raíz. Una que no exista se omite.
+    /// Todas las carpetas del buzón (y subcarpetas, hasta <see cref="ProfundidadSubcarpetas"/> niveles y
+    /// <see cref="MaxCarpetas"/> carpetas), marcando como excluidas las de nombre conocido <see cref="CarpetasExcluidas"/> y
+    /// todo lo que cuelga de ellas (una carpeta borrada queda DENTRO de Elementos eliminados). Las excluidas llevan el nombre
+    /// de su raíz. Se arma una vez por lectura.
     /// </summary>
-    private async Task<Dictionary<string, string>> ExcluidasAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<Carpeta>> CarpetasAsync(CancellationToken ct)
     {
-        if (_excluidas is not null)
-            return _excluidas;
-        var mapa = new Dictionary<string, string>(StringComparer.Ordinal);
+        var raices = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var conocida in CarpetasExcluidas)
         {
             try
             {
                 using var json = await GetJsonAsync($"{Raiz}users/{Usuario}/mailFolders/{conocida}?$select=id,displayName", ct).ConfigureAwait(false);
-                if (Texto(json.RootElement, "id") is not { Length: > 0 } id)
-                    continue;
-                var nombre = Texto(json.RootElement, "displayName") is { Length: > 0 } n ? n : conocida;
-                mapa[id] = nombre;
-                await SubcarpetasAsync(id, nombre, mapa, 1, ct).ConfigureAwait(false);
+                if (Texto(json.RootElement, "id") is { Length: > 0 } id)
+                    raices[id] = Texto(json.RootElement, "displayName") is { Length: > 0 } n ? n : conocida;
             }
             catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
             }
         }
 
-        return _excluidas = mapa;
+        var lista = new List<Carpeta>();
+        await HijasAsync($"{Raiz}users/{Usuario}/mailFolders?$select=id,displayName,childFolderCount,totalItemCount&$top=250", null, raices, lista, 1, ct).ConfigureAwait(false);
+        return lista;
     }
 
-    /// <summary>Hasta <see cref="ProfundidadSubcarpetas"/> niveles y <see cref="MaxSubcarpetas"/> carpetas en total.</summary>
-    private async Task SubcarpetasAsync(string idPadre, string nombreRaiz, Dictionary<string, string> mapa, int nivel, CancellationToken ct)
+    private async Task HijasAsync(string url, string? raizExcluida, Dictionary<string, string> raices, List<Carpeta> lista, int nivel, CancellationToken ct)
     {
-        if (nivel > ProfundidadSubcarpetas || mapa.Count >= MaxSubcarpetas)
+        if (nivel > ProfundidadSubcarpetas || lista.Count >= MaxCarpetas)
             return;
-        using var json = await GetJsonAsync($"{Raiz}users/{Usuario}/mailFolders/{Uri.EscapeDataString(idPadre)}/childFolders?$select=id,childFolderCount&$top=100", ct).ConfigureAwait(false);
+        using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
         if (!json.RootElement.TryGetProperty("value", out var hijas))
             return;
         foreach (var h in hijas.EnumerateArray())
         {
-            if (Texto(h, "id") is not { Length: > 0 } id || !mapa.TryAdd(id, nombreRaiz))
+            if (Texto(h, "id") is not { Length: > 0 } id || lista.Count >= MaxCarpetas)
                 continue;
+            var excluida = raizExcluida ?? (raices.TryGetValue(id, out var r) ? r : null);
+            var total = h.TryGetProperty("totalItemCount", out var t) && t.TryGetInt32(out var n) ? n : 0;
+            lista.Add(new Carpeta(id, excluida ?? Texto(h, "displayName") ?? "(sin nombre)", total, excluida is not null));
             if (h.TryGetProperty("childFolderCount", out var c) && c.TryGetInt32(out var cuantas) && cuantas > 0)
-                await SubcarpetasAsync(id, nombreRaiz, mapa, nivel + 1, ct).ConfigureAwait(false);
+                await HijasAsync($"{Raiz}users/{Usuario}/mailFolders/{Uri.EscapeDataString(id)}/childFolders?$select=id,displayName,childFolderCount,totalItemCount&$top=250",
+                    excluida, raices, lista, nivel + 1, ct).ConfigureAwait(false);
         }
     }
 
-    public const int ProfundidadSubcarpetas = 4;
-    public const int MaxSubcarpetas = 500;
+    public const int ProfundidadSubcarpetas = 5;
+    public const int MaxCarpetas = 500;
 
-    /// <summary>Nombre visible de una carpeta (para el ensayo y el diagnóstico); se pide una vez por carpeta.</summary>
-    private async Task<string?> NombreCarpetaAsync(string idCarpeta, CancellationToken ct)
+    /// <summary>Perfil de una carpeta en la ventana (ensayo, ronda 4): solo remitente y fecha, sin cuerpos, adjuntos ni asuntos.</summary>
+    public async Task<(int Total, IReadOnlyList<string> Remitentes, bool Truncado)> RemitentesDeCarpetaAsync(string nombreConocido, DateTimeOffset desde, int maxPaginas, CancellationToken ct)
     {
-        if (idCarpeta.Length == 0)
-            return null;
-        if (_nombres.TryGetValue(idCarpeta, out var nombre))
-            return nombre;
-        try
+        var remitentes = new List<string>();
+        var url = Consulta(nombreConocido, desde, "from,receivedDateTime", 500);
+        for (var pagina = 0; pagina < maxPaginas; pagina++)
         {
-            using var json = await GetJsonAsync($"{Raiz}users/{Usuario}/mailFolders/{Uri.EscapeDataString(idCarpeta)}?$select=displayName", ct).ConfigureAwait(false);
-            nombre = Texto(json.RootElement, "displayName") ?? idCarpeta;
-        }
-        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-        {
-            nombre = "(carpeta desconocida)";
+            using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
+            if (json.RootElement.TryGetProperty("value", out var valores))
+            {
+                foreach (var m in valores.EnumerateArray())
+                {
+                    remitentes.Add(m.TryGetProperty("from", out var from) && from.ValueKind == JsonValueKind.Object &&
+                                   from.TryGetProperty("emailAddress", out var ea) ? Texto(ea, "address") ?? string.Empty : string.Empty);
+                }
+            }
+
+            if (!json.RootElement.TryGetProperty("@odata.nextLink", out var next) || next.GetString() is not { Length: > 0 } n)
+                return (remitentes.Count, remitentes, false);
+            url = SiguienteValido(n, url) ? n : throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido.");
         }
 
-        _nombres[idCarpeta] = nombre;
-        return nombre;
+        return (remitentes.Count, remitentes, true);
     }
 
     public async Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct)
@@ -248,30 +241,6 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
 
         return memoria.ToArray();
     }
-
-    /// <summary>
-    /// El enlace de página viene de la base: solo se sigue si es https al servidor de la API (puerto por defecto, sin usuario)
-    /// y a la lista de mensajes (o su delta) de un buzón. Si el segmento del usuario es una dirección, debe ser el buzón
-    /// configurado; la API suele devolverlo con el id del usuario, que no se puede comparar aquí: ahí lo limita el permiso
-    /// de la aplicación, que en el directorio debe quedar restringido a este buzón (requisito de despliegue).
-    /// </summary>
-    internal static bool CursorValido(string? cursor, string buzon)
-    {
-        if (string.IsNullOrWhiteSpace(cursor) || !Uri.TryCreate(cursor, UriKind.Absolute, out var uri) ||
-            uri.Scheme != Uri.UriSchemeHttps || !uri.IsDefaultPort || !string.IsNullOrEmpty(uri.UserInfo) ||
-            !uri.Host.Equals("graph.microsoft.com", StringComparison.OrdinalIgnoreCase))
-            return false;
-        var ruta = RutaMensajes().Match(uri.AbsolutePath);
-        if (!ruta.Success)
-            return false;
-        var usuario = Uri.UnescapeDataString(ruta.Groups[1].Value);
-        return !usuario.Contains('@', StringComparison.Ordinal) || usuario.Equals(buzon, StringComparison.OrdinalIgnoreCase);
-    }
-
-    // JULES (ronda 3): solo la lista de mensajes de TODO el buzón; un enlace a una carpeta (p. ej. enviados) o al delta se
-    // ignora, así un cursor manipulado en la base no puede saltarse la exclusión de carpetas.
-    [System.Text.RegularExpressions.GeneratedRegex(@"^/v1\.0/users/([^/]+)/messages$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-    private static partial System.Text.RegularExpressions.Regex RutaMensajes();
 
     private async Task<MensajeBuzon> MensajeAsync(JsonElement m, string? carpeta, CancellationToken ct)
     {
