@@ -397,7 +397,7 @@ describe("Bandeja OT — selección para la descarga masiva (HU #13393)", { time
     otAdminConPermiso();
     servidorConTotal(0);
     renderSection();
-    await screen.findByText("No hay trámites pendientes de tus clientes.");
+    await screen.findByText("No hay trámites en tu alcance.");
     expect(casillaTodos()).toBeDisabled();
     expect(contador()).toBeEmptyDOMElement();
   });

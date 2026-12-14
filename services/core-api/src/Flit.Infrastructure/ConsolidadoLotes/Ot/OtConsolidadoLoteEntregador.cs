@@ -4,6 +4,7 @@ using Flit.Modules.Security.Domain.UserManagement;
 using Flit.Infrastructure.OtClientProcedures;
 using Flit.Tramites.Application.UseCases.ConsolidadoLotes;
 using Flit.Tramites.Domain.Entities.ConsolidadoLotes;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Flit.Infrastructure.ConsolidadoLotes.Ot;
 
@@ -42,7 +43,8 @@ public sealed class OtConsolidadoLoteEntregador(
     IOtClientProcedureConsolidadoContext bandeja,
     ILoteItemEntregador entregador,
     IQuipuxReadOnlyGuard quipux,
-    IOtUserClientScopeResolver clientScope) : ILoteItemOrigen
+    IOtUserClientScopeResolver clientScope,
+    IMemoryCache cache) : ILoteItemOrigen
 {
     /// <summary>Acción que se valida contra el modo Quipux de solo lectura, la misma de la generación individual.</summary>
     public const string AccionQuipux = "generar_consolidado_maestro";
@@ -69,10 +71,8 @@ public sealed class OtConsolidadoLoteEntregador(
         // resolver por petición no aplicaría restricción. Si le quitaron el cliente tras crear el lote, se omite.
         if (!string.Equals(contexto.RolSolicitante, AdminRoleCodes.SuperAdmin, StringComparison.Ordinal))
         {
-            var restriccion = await clientScope
-                .GetRestrictionForUserAsync(contexto.SolicitanteId, organismo, ct)
-                .ConfigureAwait(false);
-            if (restriccion is not null && !restriccion.Contains(contexto.CompaniaTramiteId))
+            var restriccion = await RestriccionDelLoteAsync(contexto, organismo, ct).ConfigureAwait(false);
+            if (restriccion is not null && !restriccion.Allows(contexto.CompaniaTramiteId))
                 return LoteItemEntregaResult.Omitido(ConsolidadoLoteOmisiones.AccesoRevocado);
         }
 
@@ -111,6 +111,27 @@ public sealed class OtConsolidadoLoteEntregador(
         {
             return revertida.Resultado;
         }
+    }
+
+    /// <summary>Vigencia del alcance cacheado por lote (mismo criterio que el <see cref="IConsolidadoLoteAccessChecker"/>).</summary>
+    internal static readonly TimeSpan DuracionCacheAlcance = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Alcance del solicitante cacheado por (lote, usuario, organismo) (HU #14963, M2): una sola resolución por lote en
+    /// curso aunque cada ítem corra en su propio scope de DI. La clave incluye el lote, así un lote nuevo vuelve a leer
+    /// la base y un cambio de reserva entre lotes sí se ve; el TTL corto acota el retraso dentro de un lote largo.
+    /// </summary>
+    private async Task<OtClientRestriction?> RestriccionDelLoteAsync(LoteItemContexto contexto, Guid organismo, CancellationToken ct)
+    {
+        var clave = $"ot-lote-alcance:{contexto.BatchId:N}:{contexto.SolicitanteId:N}:{organismo:N}";
+        if (cache.TryGetValue(clave, out OtClientRestriction? cacheada))
+            return cacheada;
+
+        var restriccion = await clientScope
+            .GetRestrictionForUserAsync(contexto.SolicitanteId, organismo, ct)
+            .ConfigureAwait(false);
+        cache.Set(clave, restriccion, DuracionCacheAlcance);
+        return restriccion;
     }
 
     /// <summary>

@@ -2,7 +2,7 @@
 
 import { buttonClass } from "@flit/ui/Button";
 import { DIALOGO_PANEL_CLS, DIALOGO_TITULO_CLS, DIALOGO_VELO_CLS, FranjaDialogo } from "@/components/admin/dialogo-propio";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { useBloqueoScroll } from "@flit/ui/useBloqueoScroll";
 import { iconoComo } from "@flit/ui/iconoComo";
@@ -27,6 +27,7 @@ import {
   ClientScopeFields,
   OtEditUserModal,
   clientScopeErrorMessage,
+  CLIENT_SCOPE_SAVED_MESSAGE,
   clientScopeLabel,
   isClientScopeValid,
   toClientScopeInput,
@@ -100,6 +101,7 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
   const bulkClient = useMemo(() => createOtBulkInvitationsClient({ transitOfficeId }), [transitOfficeId]);
   const [suspendTarget, setSuspendTarget] = useState<{ user: OtUserItem; mode: SuspendMode } | null>(null);
   const [editTarget, setEditTarget] = useState<OtUserItem | null>(null);
+  const editDataChanged = useRef(false);
   const [deleteTarget, setDeleteTarget] = useState<OtUserItem | null>(null);
   // HU #10623 (AC3/AC4): "Ver eliminados" es exclusivo de SuperAdmin — este hub no tiene tabs
   // (a diferencia de Usuarios.tsx), así que se ofrece como toggle en el header.
@@ -376,6 +378,9 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
     userId: string,
     payload: { displayName?: string; email?: string; rowVersion: number },
   ) {
+    // Para elegir un único toast: ¿se editaron datos del usuario (no solo el alcance)?
+    editDataChanged.current =
+      payload.displayName !== undefined && payload.displayName !== editTarget?.fullName;
     return updateOtUser(userId, payload, { transitOfficeId });
   }
 
@@ -570,7 +575,8 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
           // Sin llamar endpoints: la fila propia del listado trae el alcance del Gestor.
           inheritsRestrictedScope={
             !isUserAdmin &&
-            users.find((u) => u.id === currentUserId)?.clientScope?.mode === "especificos"
+            (users.find((u) => u.id === currentUserId)?.clientScope?.mode === "especificos" ||
+              users.find((u) => u.id === currentUserId)?.clientScope?.mode === "excepto_reservados")
           }
         />
       )}
@@ -595,9 +601,15 @@ export function OtUsersSection({ transitOfficeId }: OtUsersSectionProps) {
             rowVersion: editTarget.rowVersion,
           }}
           onClose={() => setEditTarget(null)}
-          onSaved={() => {
+          onSaved={({ scopeSaved }) => {
             setEditTarget(null);
-            show("Usuario actualizado correctamente.", "success");
+            // Un único toast: solo cambió el alcance → mensaje de asignación; si también hubo datos, el de la edición.
+            show(
+              scopeSaved && !editDataChanged.current
+                ? CLIENT_SCOPE_SAVED_MESSAGE
+                : "Usuario actualizado correctamente.",
+              "success",
+            );
             void load();
           }}
           onUpdate={handleUpdateUser}

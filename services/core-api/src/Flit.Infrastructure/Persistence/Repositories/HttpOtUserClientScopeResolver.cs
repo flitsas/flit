@@ -23,7 +23,7 @@ internal sealed class HttpOtUserClientScopeResolver : IOtUserClientScopeResolver
 
     private readonly FlitDbContext _db;
     private readonly IHttpContextAccessor _http;
-    private readonly Dictionary<Guid, IReadOnlyList<Guid>?> _cache = [];
+    private readonly Dictionary<Guid, OtClientRestriction?> _cache = [];
 
     public HttpOtUserClientScopeResolver(FlitDbContext db, IHttpContextAccessor http)
     {
@@ -31,7 +31,7 @@ internal sealed class HttpOtUserClientScopeResolver : IOtUserClientScopeResolver
         _http = http ?? throw new ArgumentNullException(nameof(http));
     }
 
-    public async Task<IReadOnlyList<Guid>?> GetRestrictionAsync(
+    public async Task<OtClientRestriction?> GetRestrictionAsync(
         Guid transitOfficeId, CancellationToken cancellationToken = default)
     {
         var principal = _http.HttpContext?.User;
@@ -56,16 +56,21 @@ internal sealed class HttpOtUserClientScopeResolver : IOtUserClientScopeResolver
         return restriction;
     }
 
-    public Task<IReadOnlyList<Guid>?> GetRestrictionForUserAsync(
+    public Task<OtClientRestriction?> GetRestrictionForUserAsync(
         Guid userId, Guid transitOfficeId, CancellationToken cancellationToken = default) =>
         OtUserClientScopeReader.ReadAsync(_db, userId, transitOfficeId, cancellationToken);
 }
 
-/// <summary>Lectura compartida del alcance de un usuario en un organismo.</summary>
+/// <summary>
+/// Lectura compartida del alcance de un usuario en un organismo: ÚNICA lectura de <c>ot_user_client_scopes</c> para el
+/// resolver, <c>ConsolidadoLoteAccessChecker</c> y el hook de activación.
+/// </summary>
 internal static class OtUserClientScopeReader
 {
-    /// <returns><c>null</c> si no hay fila o el modo es <c>todos</c>; si no, las compañías asignadas.</returns>
-    public static async Task<IReadOnlyList<Guid>?> ReadAsync(
+    /// <returns><c>null</c> solo si no hay fila o el modo es <c>todos</c>. <c>especificos</c> = lista permitida (vacía si
+    /// quedó huérfana: ve nada); <c>excepto_reservados</c> = todo menos lo reservado por OTROS usuarios; un modo que este
+    /// código no entienda falla CERRADO (lista permitida vacía), nunca «sin restricción».</returns>
+    public static async Task<OtClientRestriction?> ReadAsync(
         FlitDbContext db, Guid userId, Guid transitOfficeId, CancellationToken cancellationToken)
     {
         var scope = await db.OtUserClientScopes
@@ -75,16 +80,29 @@ internal static class OtUserClientScopeReader
             .FirstOrDefaultAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        if (scope is null || scope.Mode != OtUserClientScopeModes.Especificos)
+        if (scope is null || scope.Mode == OtUserClientScopeModes.Todos)
         {
             return null;
         }
 
-        return await db.OtUserClientScopeClients
+        if (scope.Mode == OtUserClientScopeModes.ExceptoReservados)
+        {
+            var reserved = await OtClientReservations
+                .ListReservedAsync(db, transitOfficeId, userId, cancellationToken).ConfigureAwait(false);
+            return OtClientRestriction.ExceptReserved(reserved);
+        }
+
+        if (scope.Mode != OtUserClientScopeModes.Especificos)
+        {
+            return OtClientRestriction.Specific([]);
+        }
+
+        var ids = await db.OtUserClientScopeClients
             .AsNoTracking()
             .Where(c => c.ScopeId == scope.Id)
             .Select(c => c.ClientTenantId)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+        return OtClientRestriction.Specific(ids);
     }
 }

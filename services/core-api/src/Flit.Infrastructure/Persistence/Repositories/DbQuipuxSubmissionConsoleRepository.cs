@@ -40,12 +40,12 @@ internal sealed class DbQuipuxSubmissionConsoleRepository(
         // JOIN submission ↔ trámite, filtrado por la secretaría destino. Todos los estados (activa +
         // histórico), del más nuevo al más viejo.
         // Alcance por usuario del OT: solo trámites de las compañías cliente asignadas (null = todas).
-        var allowed = clientScope is null ? null : (await clientScope.GetRestrictionAsync(transitOfficeId, cancellationToken).ConfigureAwait(false))?.ToList();
+        var restriction = clientScope is null ? null : await clientScope.GetRestrictionAsync(transitOfficeId, cancellationToken).ConfigureAwait(false);
+        var scopedProcedures = restriction is null ? db.ProcedureInstances.AsNoTracking() : restriction.Apply(db.ProcedureInstances.AsNoTracking(), x => x.TenantId);
         var scoped =
             from s in db.QuipuxSubmissions.AsNoTracking()
-            join pi in db.ProcedureInstances.AsNoTracking() on s.ProcedureInstanceId equals pi.Id
+            join pi in scopedProcedures on s.ProcedureInstanceId equals pi.Id
             where pi.TransitOfficeId == transitOfficeId
-                && (allowed == null || allowed.Contains(pi.TenantId))
             select new { s, pi };
 
         var total = await scoped.CountAsync(cancellationToken).ConfigureAwait(false);
@@ -228,12 +228,12 @@ internal sealed class DbQuipuxSubmissionConsoleRepository(
         CancellationToken cancellationToken)
     {
         // Alcance por usuario del OT: una submission de una compañía no asignada es inexistente (NotFound).
-        var allowed = clientScope is null ? null : (await clientScope.GetRestrictionAsync(transitOfficeId, cancellationToken).ConfigureAwait(false))?.ToList();
+        var restriction = clientScope is null ? null : await clientScope.GetRestrictionAsync(transitOfficeId, cancellationToken).ConfigureAwait(false);
+        var scopedProcedures = restriction is null ? db.ProcedureInstances.AsNoTracking() : restriction.Apply(db.ProcedureInstances.AsNoTracking(), x => x.TenantId);
         return await (
             from s in db.QuipuxSubmissions.AsNoTracking()
-            join pi in db.ProcedureInstances.AsNoTracking() on s.ProcedureInstanceId equals pi.Id
+            join pi in scopedProcedures on s.ProcedureInstanceId equals pi.Id
             where s.Id == submissionId && pi.TransitOfficeId == transitOfficeId
-                && (allowed == null || allowed.Contains(pi.TenantId))
             select s)
         .FirstOrDefaultAsync(cancellationToken)
         .ConfigureAwait(false);

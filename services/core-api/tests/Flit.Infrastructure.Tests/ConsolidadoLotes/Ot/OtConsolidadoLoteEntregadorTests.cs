@@ -30,7 +30,7 @@ namespace Flit.Infrastructure.Tests.ConsolidadoLotes.Ot;
 /// <c>var r = await handler.HandleAsync(ProcesarItemLoteCommand.Con(loteOt, item, settings), ct);</c> ⇒ maestro
 /// guardado tal cual (sin generador ni guard) o primera generación en el scope del cliente tras el guard con el tenant OT.</para>
 /// </summary>
-public sealed class OtConsolidadoLoteEntregadorTests
+public sealed class OtConsolidadoLoteEntregadorTests : IDisposable
 {
     private static readonly DateTimeOffset Ahora = new(2026, 10, 7, 20, 0, 0, TimeSpan.Zero);
     private static readonly Guid TenantOt = Guid.Parse("e1339200-0000-4000-8000-0000000000a1");
@@ -46,6 +46,9 @@ public sealed class OtConsolidadoLoteEntregadorTests
     private readonly IQuipuxReadOnlyGuard _quipux = Substitute.For<IQuipuxReadOnlyGuard>();
     private readonly Flit.Admin.Domain.Companies.TransitOffices.IOtUserClientScopeResolver _scope =
         Substitute.For<Flit.Admin.Domain.Companies.TransitOffices.IOtUserClientScopeResolver>();
+    public void Dispose() => _cache.Dispose();
+
+    private readonly Microsoft.Extensions.Caching.Memory.MemoryCache _cache = new(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
     private readonly IConsolidadoLoteAccessChecker _acceso = Substitute.For<IConsolidadoLoteAccessChecker>();
     private readonly IConsolidadoLoteItemProceso _proceso = Substitute.For<IConsolidadoLoteItemProceso>();
     private readonly EntregadorEspia _entregador;
@@ -67,7 +70,7 @@ public sealed class OtConsolidadoLoteEntregadorTests
             .Returns((IReadOnlySet<Guid>)new HashSet<Guid>());
         _acceso.TieneAccesoAsync(Arg.Any<LoteItemContexto>(), Arg.Any<CancellationToken>()).Returns(true);
         _scope.GetRestrictionForUserAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)null);
+            .Returns((Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction?)null);
         _proceso.MarcarIncluidoAsync(Arg.Any<LoteItemIncluido>(), Arg.Any<CancellationToken>()).Returns(true);
         _proceso.MarcarOmitidoAsync(Arg.Any<LoteItemOmitido>(), Arg.Any<CancellationToken>()).Returns(true);
         _proceso.ReprogramarAsync(Arg.Any<LoteItemReintento>(), Arg.Any<CancellationToken>()).Returns(true);
@@ -108,7 +111,7 @@ public sealed class OtConsolidadoLoteEntregadorTests
             new GenerarConsolidadoMaestroHandler(_repo, merger, _storage, maestroRadicado: _radicado, hotDocsRegenerator: _hotDocs),
             maestroRadicado: _radicado));
         var origen = new OtConsolidadoLoteEntregador(
-            _acceso, new OtClientProcedureConsolidadoContext(_otRepo, _matriz), _entregador, _quipux, _scope);
+            _acceso, new OtClientProcedureConsolidadoContext(_otRepo, _matriz), _entregador, _quipux, _scope, _cache);
         _handler = new ProcesarItemLoteHandler(
             new LoteItemOrigenPorOrigen([origen]),
             _proceso,
@@ -327,7 +330,7 @@ public sealed class OtConsolidadoLoteEntregadorTests
         Wire(t);
         var item = Item(lote, t);
         _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)[Guid.NewGuid()]); // ya solo otra compañía
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([Guid.NewGuid()])); // ya solo otra compañía
 
         var r = await _handler.HandleAsync(Cmd(lote, item), ct);
 
@@ -345,7 +348,41 @@ public sealed class OtConsolidadoLoteEntregadorTests
         Wire(t);
         var item = Item(lote, t);
         _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
-            .Returns((IReadOnlyList<Guid>?)[t.TenantId]);
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([t.TenantId]));
+
+        var r = await _handler.HandleAsync(Cmd(lote, item), ct);
+
+        r.Codigo.Should().NotBe(ConsolidadoLoteOmisiones.AccesoRevocado);
+        _entregador.Peticiones.Should().NotBeEmpty();
+    }
+
+    [Fact] // HU #14963 AC11: lote creado antes de que el cliente fuera reservado
+    public async Task Alcance_ClienteReservadoTrasCrearElLote_SeOmiteAccesoRevocado_SinEntregar()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var lote = LoteOt();
+        var t = Instancia(TramiteEstado.Entregado);
+        Wire(t);
+        var item = Item(lote, t);
+        _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([t.TenantId]));
+
+        var r = await _handler.HandleAsync(Cmd(lote, item), ct);
+
+        r.Codigo.Should().Be(ConsolidadoLoteOmisiones.AccesoRevocado);
+        _entregador.Peticiones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Alcance_ExceptoReservados_ClienteNoReservado_SeEntrega()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var lote = LoteOt();
+        var t = Instancia(TramiteEstado.Entregado);
+        Wire(t);
+        var item = Item(lote, t);
+        _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([Guid.NewGuid()]));
 
         var r = await _handler.HandleAsync(Cmd(lote, item), ct);
 
@@ -415,12 +452,56 @@ public sealed class OtConsolidadoLoteEntregadorTests
         _scopesRevertidos.Should().Be(1);
     }
 
+    [Fact] // M2 (#14963): una sola resolución por (usuario, organismo) en el lote
+    public async Task Alcance_VariosItemsDelMismoLote_ResuelveElAlcanceUnaSolaVez()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var lote = LoteOt();
+        var t1 = Instancia(TramiteEstado.Entregado);
+        var t2 = Instancia(TramiteEstado.Entregado);
+        Wire(t1);
+        Wire(t2);
+        _scope.GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.Specific([t1.TenantId, t2.TenantId]));
+
+        await _handler.HandleAsync(Cmd(lote, Item(lote, t1)), ct);
+        await _handler.HandleAsync(Cmd(lote, Item(lote, t2)), ct);
+
+        await _scope.Received(1).GetRestrictionForUserAsync(lote.RequestedByUserId, Organismo, Arg.Any<CancellationToken>());
+    }
+
+    [Fact] // M2 (#14963): un lote nuevo vuelve a leer; el cambio de reserva entre lotes sí se ve
+    public async Task Alcance_CambioDeReservaEntreLotes_SeVeEnElLoteSiguiente()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var solicitante = Guid.NewGuid();
+        var t = Instancia(TramiteEstado.Entregado);
+        Wire(t);
+
+        var lote1 = LoteOt();
+        lote1.RequestedByUserId = solicitante;
+        _scope.GetRestrictionForUserAsync(solicitante, Organismo, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([]));
+        var r1 = await _handler.HandleAsync(Cmd(lote1, Item(lote1, t)), ct);
+        r1.Codigo.Should().NotBe(ConsolidadoLoteOmisiones.AccesoRevocado);
+
+        // Otro usuario reserva al cliente: el lote siguiente debe verlo.
+        var lote2 = LoteOt();
+        lote2.RequestedByUserId = solicitante;
+        _scope.GetRestrictionForUserAsync(solicitante, Organismo, Arg.Any<CancellationToken>())
+            .Returns(Flit.Admin.Domain.Companies.TransitOffices.OtClientRestriction.ExceptReserved([t.TenantId]));
+        var r2 = await _handler.HandleAsync(Cmd(lote2, Item(lote2, t)), ct);
+
+        r2.Codigo.Should().Be(ConsolidadoLoteOmisiones.AccesoRevocado);
+        await _scope.Received(2).GetRestrictionForUserAsync(solicitante, Organismo, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Contrato_OrigenOtBandeja_SoloEntregaConsolidadoMaestro_YDelegaLaRevalidacionEnElChecker()
     {
         var ct = TestContext.Current.CancellationToken;
         var origen = new OtConsolidadoLoteEntregador(
-            _acceso, new OtClientProcedureConsolidadoContext(_otRepo, _matriz), _entregador, _quipux, _scope);
+            _acceso, new OtClientProcedureConsolidadoContext(_otRepo, _matriz), _entregador, _quipux, _scope, _cache);
         origen.Origen.Should().Be("ot_bandeja");
 
         var lote = LoteOt();
