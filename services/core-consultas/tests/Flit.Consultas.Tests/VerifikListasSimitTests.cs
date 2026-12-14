@@ -97,9 +97,9 @@ public sealed class VerifikListasSimitTests
     public void ResolucionesDeV1_AceptanTodasLasFormasDelSobre_YListasNulasONoArreglo()
     {
         const string una = """{"resoluciones":"R-1","numeroComparendo":"1"}""";
-        ProveedorVerifikSimit.LeerResoluciones($$"""{"data":[{{una}}]}""").Should().ContainSingle();
-        ProveedorVerifikSimit.LeerResoluciones($$"""[{{una}}]""").Should().ContainSingle();
-        ProveedorVerifikSimit.LeerResoluciones($$"""{"value":{"value":{"data":{"resoluciones":[{{una}}]}}}}""").Should().ContainSingle();
+        ProveedorVerifikSimit.LeerResoluciones("{\"data\":[" + una + "]}").Should().ContainSingle();
+        ProveedorVerifikSimit.LeerResoluciones("[" + una + "]").Should().ContainSingle();
+        ProveedorVerifikSimit.LeerResoluciones("{\"value\":{\"value\":{\"data\":{\"resoluciones\":[" + una + "]}}}}").Should().ContainSingle();
         ProveedorVerifikSimit.LeerResoluciones("""{"data":{"resoluciones":null}}""").Should().BeNull();
         Leer("""{"data":{"multas":[],"comparendos":null,"resoluciones":{"a":1}}}""")!.Comparendos.Should().BeEmpty("null u objeto en lugar de arreglo = lista ausente, y multas presente basta");
     }
