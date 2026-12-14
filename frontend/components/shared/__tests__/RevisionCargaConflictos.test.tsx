@@ -94,6 +94,43 @@ describe('RevisionCargaModal · conflictos y prenda (HU 5.6)', () => {
     expect(within(fila).getByRole('button', { name: 'Reemplazar por este' })).toBeInTheDocument();
   });
 
+  it('Tipo por descarte: «¿Tipo correcto?», pregunta con «Ver» y «Reemplazar» discreto', async () => {
+    const c = crudo();
+    c.tramites[0]!.opcionesTipo[0] = { docTipo: 'soat', label: 'SOAT / Seguro obligatorio', obligatorio: true, esBolsa: false };
+    c.tramites[0]!.archivos[0] = yaCargado('a1', 't1', { nombre: 'Escrituras renting.pdf', ocrStatus: null });
+    usarFuenteCargaDocumentos({ ...fuenteSimulada, obtenerRevision: async () => normalizarRevision(c)! });
+    render(<RevisionCargaModal {...props()} />);
+    await screen.findByRole('checkbox', { name: 'Cargar Escrituras renting.pdf' });
+    const fila = screen.getAllByTestId('fila-archivo-revision')[0]!;
+    expect(within(fila).getByText('Ya tiene uno')).toHaveAttribute('data-tone', 'neutral');
+    expect(within(fila).getByText('¿Tipo correcto?')).toBeInTheDocument();
+    expect(within(fila).getByText('¿Es un SOAT? El trámite ya tiene uno (“viejo-a1.pdf”). Ábrelo con «Ver» antes de reemplazarlo.')).toBeInTheDocument();
+    expect(within(fila).getByRole('button', { name: 'Reemplazar por este' })).toHaveAttribute('data-discreto', 'true');
+    // la fila con evidencia (OCR verificado) conserva el texto y el botón de siempre
+    const otra = screen.getAllByTestId('fila-archivo-revision')[1]!;
+    expect(within(otra).queryByText('¿Tipo correcto?')).toBeNull();
+    expect(within(otra).getByRole('button', { name: 'Reemplazar por este' })).not.toHaveAttribute('data-discreto');
+  });
+
+  it('OCR dudoso (varios documentos) tapado por «ya cargado»: también es por descarte', async () => {
+    const c = crudo();
+    c.tramites[0]!.opcionesTipo[0] = { docTipo: 'soat', label: 'SOAT / Seguro obligatorio', obligatorio: true, esBolsa: false };
+    c.tramites[0]!.archivos[0] = yaCargado('a1', 't1', {
+      nombre: 'Escrituras renting.pdf',
+      origenTipo: 'ocr',
+      ocrStatus: 'verified',
+      ocr: { estado: 'ok', ok: true, mensaje: 'Parece traer varios documentos.' },
+    });
+    usarFuenteCargaDocumentos({ ...fuenteSimulada, obtenerRevision: async () => normalizarRevision(c)! });
+    render(<RevisionCargaModal {...props()} />);
+    await screen.findByRole('checkbox', { name: 'Cargar Escrituras renting.pdf' });
+    const fila = screen.getAllByTestId('fila-archivo-revision')[0]!;
+    expect(within(fila).getByText('Ya tiene uno')).toBeInTheDocument();
+    expect(within(fila).getByText('¿Tipo correcto?')).toBeInTheDocument();
+    expect(within(fila).getByText(/¿Es un SOAT\? El trámite ya tiene uno \(“viejo-a1\.pdf”\)\. Ábrelo con «Ver» antes de reemplazarlo\./)).toBeInTheDocument();
+    expect(within(fila).getByRole('button', { name: 'Reemplazar por este' })).toHaveAttribute('data-discreto', 'true');
+  });
+
   it('Reemplazar uno: marca, manda {incluir, reemplazar} y el botón pasa a «Conservar el actual»', async () => {
     usar({ guardarDecisiones: eco });
     render(<RevisionCargaModal {...props()} />);

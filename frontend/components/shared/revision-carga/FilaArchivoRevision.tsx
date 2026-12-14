@@ -8,6 +8,8 @@ import {
   etiquetaTipoDocumento,
   etiquetaTramite,
   formatearTamano,
+  nombreCortoTipo,
+  tipoAsignadoPorDescarte,
   nombreNoCoincideConTipo,
   puedeVerArchivo,
   TEXTO_VER,
@@ -93,6 +95,8 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
   const nombreRaro = nombreNoCoincideConTipo(item, tramite, tramites);
   const tamano = formatearTamano(item.tamanoBytes);
   const elegirTipo = item.puedeElegirTipo && opciones.length > 0;
+  const esBolsa = !!opciones.find((o) => o.docTipo === item.docTipo)?.esBolsa;
+  const porDescarte = item.motivoCodigo === 'ya_cargado' && !!item.conflicto && !esBolsa && tipoAsignadoPorDescarte(item, tramite, tramites);
   const tipoFuera = !!item.docTipo && !opciones.some((o) => o.docTipo === item.docTipo);
 
   return (
@@ -113,8 +117,14 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
         />
       </label>
       <div className="min-w-0 py-1.5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="min-w-0 text-sm font-semibold text-[color:var(--di-text-primary)] [overflow-wrap:anywhere]">{item.nombre}</span>
+        <p
+          title={item.nombre}
+          className="m-0 truncate text-sm font-semibold text-[color:var(--di-text-primary)]"
+          data-testid="nombre-archivo-revision"
+        >
+          {item.nombre}
+        </p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
           {tamano ? <span className="text-xs text-[color:var(--di-text-tertiary)]">{tamano}</span> : null}
           {puedeVer ? (
             <button
@@ -130,6 +140,7 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
             </button>
           ) : null}
           <ChipRevisionCarga chip={chip} />
+          {porDescarte ? <ChipRevisionCarga chip={{ label: '¿Tipo correcto?', tone: 'warning' }} /> : null}
         </div>
         {!elegirTipo || (item.carpeta && !tramite) ? (
           <p className="m-0 mt-0.5 text-xs text-[color:var(--di-text-tertiary)] [overflow-wrap:anywhere]">
@@ -159,7 +170,14 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
             {errorVer}
           </p>
         ) : null}
-        <AccionConflictoFila item={item} tramite={tramite} deshabilitado={deshabilitado} onMarcar={onMarcar} />
+        <AccionConflictoFila
+          item={item}
+          tramite={tramite}
+          deshabilitado={deshabilitado}
+          onMarcar={onMarcar}
+          porDescarte={porDescarte}
+          tipoLegible={tipo ? nombreCortoTipo(tipo) : null}
+        />
       </div>
       {item.puedeElegirTramite || elegirTipo ? (
         <div className="col-start-2 flex flex-col gap-2 pb-1 sm:col-start-3">
@@ -184,6 +202,7 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
           {elegirTipo ? (
             <select
               aria-label={`Elegir tipo para ${item.nombre}`}
+              title={tipo ?? undefined}
               value={item.docTipo ?? ''}
               disabled={deshabilitado}
               onChange={(e) => e.target.value && onTipo(item.archivoId, e.target.value)}
@@ -192,10 +211,14 @@ function Fila({ loteId, tenantId, item, tramite, tramites, ocrHabilitado, deshab
               <option value="" disabled>
                 Elegir tipo…
               </option>
-              {tipoFuera ? <option value={item.docTipo!}>{tipo}</option> : null}
+              {tipoFuera ? (
+                <option value={item.docTipo!} title={tipo ?? undefined}>
+                  {tipo ? nombreCortoTipo(tipo) : tipo}
+                </option>
+              ) : null}
               {opciones.map((o) => (
-                <option key={o.docTipo} value={o.docTipo}>
-                  {o.label}
+                <option key={o.docTipo} value={o.docTipo} title={o.label}>
+                  {nombreCortoTipo(o.label)}
                 </option>
               ))}
             </select>

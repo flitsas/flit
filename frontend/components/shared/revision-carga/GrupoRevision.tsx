@@ -14,7 +14,7 @@ import {
   textoPorRevisarUnoAUno,
   TEXTO_CARPETA_SIN_TRAMITE,
   TEXTO_CARPETA_SIN_TRAMITE_AYUDA,
-  TEXTO_YA_COMPLETO,
+  textoYaCompleto,
   type ItemRevision,
   type TramiteRevision,
 } from '@/lib/tramites/carga-documentos/revision';
@@ -86,7 +86,7 @@ function Grupo({ loteId, tenantId, tramite, archivos, tramites, ocrHabilitado, a
         <span className="block text-xs opacity-90">
           {meta}
           {faltan ? ` · ${faltan}` : ''}
-          {yaCompleto ? ` · ${TEXTO_YA_COMPLETO}` : null}
+          {yaCompleto ? ` · ${textoYaCompleto(archivos.length)}` : null}
           {completo ? (
             <>
               {' · '}

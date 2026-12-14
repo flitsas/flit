@@ -423,7 +423,9 @@ describe('RevisionCargaModal · ajustes de usabilidad', () => {
     await montar({ id: 'L1', tramites: [tramiteCon(1, [yaCargado]), t2], sinAsignar: [] });
     const fila = screen.getByTestId('fila-archivo-revision');
     const select = within(fila).getByRole('combobox', { name: 'Elegir tipo para aduana.pdf' });
-    expect(within(select).getByRole('option', { name: 'Certificado de Aduana / Declaración de Importación' })).toBeInTheDocument();
+    // Nombre corto en la opción; el completo, en el tooltip del select.
+    expect(within(select).getByRole('option', { name: 'Certificado de Aduana' })).toBeInTheDocument();
+    expect(select).toHaveAttribute('title', 'Certificado de Aduana / Declaración de Importación');
     expect(within(select).queryByRole('option', { name: 'aduana' })).toBeNull();
     expect(within(fila).queryByText(/Tipo: aduana/)).toBeNull();
   });
@@ -465,7 +467,7 @@ describe('RevisionCargaModal · ajustes de usabilidad', () => {
   it('4 · «varios documentos» dice qué pasa y qué hacer', async () => {
     const it1 = it_({ archivoId: 'c1', nombre: 'v.pdf', marcado: false, motivoCodigo: 'ocr_varios_documentos', motivo: 'Este archivo parece traer varios documentos: revisa el tipo.' });
     await montar({ id: 'L1', tramites: [tramiteCon(1, [it1])], sinAsignar: [] });
-    expect(screen.getByText('Parece traer varios documentos en un PDF. Revisa el tipo y márcalo si está bien.')).toBeInTheDocument();
+    expect(screen.getByText('Parece traer varios documentos en un PDF. Ábrelo con «Ver» y confirma el tipo a la derecha antes de marcarlo.')).toBeInTheDocument();
   });
 
   it('5 · tres cifras (y «Ya cargados» solo si hay)', async () => {

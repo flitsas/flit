@@ -365,14 +365,14 @@ export function chipDe(i: ItemRevision, ocrHabilitado: boolean, opciones?: reado
     case 'sin_tipo':
       return { label: 'Sin asignar', tone: 'warning' };
     case 'ya_cargado':
-      return { label: 'Ya cargado', tone: 'warning' };
+      return { label: 'Ya tiene uno', tone: 'neutral' };
     case 'ya_cargado_flito':
       return { label: 'No reemplazable', tone: 'neutral' };
     case 'ocr_no_coincide':
     case 'ocr_tipo_invalido':
       return { label: 'No coincide', tone: 'danger' };
     case 'ocr_varios_documentos':
-      return { label: 'Revisar tipo', tone: 'warning' };
+      return { label: '¿Tipo correcto?', tone: 'warning' };
     case 'prenda_sin_decision':
       return { label: 'Prenda pendiente', tone: 'warning' };
     case 'estado_no_editable':
@@ -459,7 +459,7 @@ function conAccion(i: ItemRevision, base: string): string {
   }
 }
 
-export const TEXTO_MOTIVO_VARIOS = 'Parece traer varios documentos en un PDF. Revisa el tipo y márcalo si está bien.';
+export const TEXTO_MOTIVO_VARIOS = 'Parece traer varios documentos en un PDF. Ábrelo con «Ver» y confirma el tipo a la derecha antes de marcarlo.';
 
 /**
  * Nombre legible del tipo de documento de un archivo. Orden: opciones y faltantes del trámite del archivo, luego los
@@ -504,7 +504,9 @@ export function estadoCompletoTramite(t: TramiteRevision, archivos: readonly Ite
   if (separarObligatorios(t.faltantes).obligatorios.length === 0) return 'ya_completo';
   return obligatoriosQueQuedan(t, archivos).length === 0 ? 'completo' : 'faltan';
 }
-export const TEXTO_YA_COMPLETO = 'Ya tiene todo lo obligatorio · estos documentos son extra';
+export const textoYaCompleto = (archivos: number) =>
+  `Ya tiene todo lo obligatorio · ${archivos === 1 ? 'este documento es extra' : 'estos documentos son extra'}`;
+export const TEXTO_YA_COMPLETO = textoYaCompleto(2);
 
 /**
  * Nombre legible del tipo de trámite (el del listado, «Matrícula inicial»). Resuelve por `code` del catálogo
@@ -572,6 +574,8 @@ export const TEXTO_CONFLICTO_FLITO = 'Lo cargó FLITO y no se reemplaza.';
 export const TEXTO_CONFLICTO_PRIMERO =
   'Ya lo cargó otra persona o proceso primero y no se puede reemplazar.';
 export const TEXTO_PRENDA_SIGNIFICA = 'No se adjunta; se completa en el trámite.';
+export const textoConflictoPorDescarte = (tipo: string, actual: string) =>
+  `¿Es un ${tipo}? El trámite ya tiene uno (“${actual}”). Ábrelo con «Ver» antes de reemplazarlo.`;
 export const textoYaTiene = (actual: string) => `Ya tiene “${actual}”. Se conserva, salvo que lo reemplaces.`;
 export const textoSeReemplazara = (actual: string) => `Se reemplazará “${actual}” por este archivo.`;
 export const textoConsecuenciaConflicto = (reemplazando: boolean, actual: string) =>
@@ -664,13 +668,10 @@ export function tipoPorNombre(
   return empate ? null : mejor;
 }
 
-/** `true` cuando el nombre apunta con claridad a UN tipo conocido distinto del tipo actual del archivo. */
-export function nombreNoCoincideConTipo(
-  item: Pick<ItemRevision, 'nombre' | 'docTipo'>,
-  tramite: Pick<TramiteRevision, 'opcionesTipo' | 'faltantes'> | null | undefined,
-  otrosTramites: readonly Pick<TramiteRevision, 'opcionesTipo' | 'faltantes'>[] = [],
-): boolean {
-  if (!item.docTipo || !tramite) return false;
+type ConjuntoTipos = Pick<TramiteRevision, 'opcionesTipo' | 'faltantes'>;
+
+/** Tipos que se reconocen por nombre: 1) los del trámite; 2) los de los demás trámites de la carga; 3) el catálogo global. */
+function tiposConocidos(tramite: ConjuntoTipos, otrosTramites: readonly ConjuntoTipos[]) {
   const vistos = new Set<string>();
   const conocidos: { docTipo: string; label: string; esBolsa: boolean }[] = [];
   const agregar = (docTipo: string, label: string, esBolsa: boolean) => {
@@ -679,15 +680,70 @@ export function nombreNoCoincideConTipo(
     vistos.add(k);
     conocidos.push({ docTipo, label, esBolsa: esBolsa || BOLSAS_GENERICAS.has(k) });
   };
-  // 1) lo del trámite; 2) lo de los demás trámites de la carga (trae los tipos ya cargados); 3) el catálogo global.
   for (const t of [tramite, ...otrosTramites]) {
     t.opcionesTipo.forEach((o) => agregar(o.docTipo, o.label, o.esBolsa));
     t.faltantes.forEach((f) => agregar(f.docTipo, f.label, false));
   }
   TIPOS_CATALOGO_DOCUMENTOS.forEach((c) => agregar(c.docTipo, c.label, false));
-  const porNombre = tipoPorNombre(item.nombre, conocidos);
+  return conocidos;
+}
+
+/** `true` cuando el nombre apunta con claridad a UN tipo conocido distinto del tipo actual del archivo. */
+export function nombreNoCoincideConTipo(
+  item: Pick<ItemRevision, 'nombre' | 'docTipo'>,
+  tramite: ConjuntoTipos | null | undefined,
+  otrosTramites: readonly ConjuntoTipos[] = [],
+): boolean {
+  if (!item.docTipo || !tramite) return false;
+  const porNombre = tipoPorNombre(item.nombre, tiposConocidos(tramite, otrosTramites));
   return !!porNombre && porNombre.toLowerCase() !== item.docTipo.toLowerCase();
 }
+
+/** El OCR trae señal de duda: varios documentos en el PDF, lectura no ok o rechazada/omitida. */
+export function ocrConDuda(
+  item: Pick<ItemRevision, 'ocr' | 'ocrStatus' | 'ocrReason' | 'motivoCodigo'>,
+): boolean {
+  const varios = /varios\s+documentos/i;
+  return (
+    item.motivoCodigo === 'ocr_varios_documentos' ||
+    varios.test(item.ocr?.mensaje ?? '') ||
+    varios.test(item.ocrReason ?? '') ||
+    item.ocr?.ok === false ||
+    item.ocrStatus === 'rejected' ||
+    item.ocrStatus === 'skipped'
+  );
+}
+
+/**
+ * «Tipo por descarte»: el tipo del archivo NO viene respaldado por evidencia firme. Regla (el contrato expone
+ * `origenTipo` = nombre | ocr | manual | ninguno, pero el servidor cae en «nombre» cuando no sabe el origen, y un
+ * OCR con duda no prueba nada: p. ej. «parece traer varios documentos»; en un «ya cargado» ese motivo queda tapado
+ * por `ya_cargado`, así que se lee de `ocr.mensaje` / `ocrReason`):
+ *  - sin tipo → false; tipo elegido por la persona (`manual`) → false (evidencia);
+ *  - OCR (`origenTipo = ocr` o `ocrStatus = verified`) SIN señal de duda (`ocrConDuda`) → false (evidencia);
+ *  - en cualquier otro caso se exige que el NOMBRE del archivo proponga ese mismo tipo (`tipoPorNombre`); si no lo
+ *    propone (o propone otro, o es ambiguo) el tipo fue lo único que le quedaba al trámite → true.
+ */
+export function tipoAsignadoPorDescarte(
+  item: Pick<ItemRevision, 'nombre' | 'docTipo' | 'origenTipo' | 'ocrStatus'> &
+    Partial<Pick<ItemRevision, 'ocr' | 'ocrReason' | 'motivoCodigo'>>,
+  tramite: ConjuntoTipos | null | undefined,
+  otrosTramites: readonly ConjuntoTipos[] = [],
+): boolean {
+  if (!item.docTipo) return false;
+  if (item.origenTipo === 'manual') return false;
+  const duda = ocrConDuda({ ocr: item.ocr ?? null, ocrStatus: item.ocrStatus, ocrReason: item.ocrReason ?? null, motivoCodigo: item.motivoCodigo ?? null });
+  if ((item.origenTipo === 'ocr' || item.ocrStatus === 'verified') && !duda) return false;
+  if (!tramite) return true;
+  const porNombre = tipoPorNombre(item.nombre, tiposConocidos(tramite, otrosTramites));
+  return !porNombre || porNombre.toLowerCase() !== item.docTipo.toLowerCase();
+}
+
+/** Nombre corto del tipo para el selector: lo que va antes de « / » (el nombre completo va en el tooltip). */
+export const nombreCortoTipo = (label: string): string => {
+  const corto = label.split(' / ')[0]!.trim();
+  return corto || label;
+};
 
 const BOLSAS_GENERICAS: ReadonlySet<string> = new Set(['otro', 'otros', 'otro_documento', 'anexos_generales']);
 

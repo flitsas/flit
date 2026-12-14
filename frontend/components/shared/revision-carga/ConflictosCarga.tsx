@@ -9,6 +9,7 @@ import {
   textoAvisoReemplazoMasivo,
   textoConfirmarReemplazoCuerpo,
   textoConfirmarReemplazoTitulo,
+  textoConflictoPorDescarte,
   textoConsecuenciaConflicto,
   TEXTO_BOTON_CONSERVAR,
   TEXTO_BOTON_REEMPLAZAR,
@@ -102,10 +103,14 @@ export interface AccionConflictoFilaProps {
   deshabilitado?: boolean;
   /** Marca o desmarca el archivo (en un «ya cargado» reemplazable, marcar es reemplazar). */
   onMarcar?: (archivoId: string, incluir: boolean) => void;
+  /** El tipo no tiene evidencia (se asignó por descarte): pregunta antes de reemplazar y baja el peso del botón. */
+  porDescarte?: boolean;
+  /** Nombre legible del tipo asignado (para la pregunta de «por descarte»). */
+  tipoLegible?: string | null;
 }
 
 /** Interacción propia de la fila con conflicto: qué hay cargado, qué pasará y la acción para decidir. */
-export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMarcar }: AccionConflictoFilaProps) {
+export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMarcar, porDescarte = false, tipoLegible = null }: AccionConflictoFilaProps) {
   const uid = useId();
   const c = item.conflicto;
   if (!c) return null;
@@ -128,7 +133,9 @@ export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMa
   return (
     <div data-testid="conflicto-fila" className="mt-1.5 flex flex-col gap-1.5 text-xs text-[color:var(--di-text-secondary,var(--di-text-tertiary))] [overflow-wrap:anywhere]">
       <p id={consecuenciaId} role="status" aria-live="polite" aria-atomic="true" className="m-0 font-medium text-[color:var(--di-text-primary)]">
-        {textoConsecuenciaConflicto(reemplazando, actual)}
+        {porDescarte && !reemplazando && tipoLegible
+          ? textoConflictoPorDescarte(tipoLegible, actual)
+          : textoConsecuenciaConflicto(reemplazando, actual)}
       </p>
       {onMarcar ? (
         <button
@@ -136,7 +143,12 @@ export function AccionConflictoFila({ item, tramite, deshabilitado = false, onMa
           disabled={deshabilitado}
           aria-describedby={consecuenciaId}
           onClick={() => onMarcar(item.archivoId, !reemplazando)}
-          className="w-fit rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!"
+          data-discreto={porDescarte ? 'true' : undefined}
+          className={
+            porDescarte
+              ? 'w-fit rounded-[7px] px-1 py-1 text-xs font-semibold text-[color:var(--di-action)] underline underline-offset-2 outline-none transition hover:no-underline focus-visible:shadow-[var(--kit-sombra)] disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!'
+              : 'w-fit rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm font-semibold text-foreground transition hover:bg-secondary focus:outline-none focus-visible:ring-2 focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!'
+          }
         >
           {reemplazando ? TEXTO_BOTON_CONSERVAR : TEXTO_BOTON_REEMPLAZAR}
         </button>

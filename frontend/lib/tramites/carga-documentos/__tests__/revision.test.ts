@@ -7,6 +7,10 @@ import {
   esDudosoPorRevisar,
   esMarcableEnBloque,
   nombreNoCoincideConTipo,
+  nombreCortoTipo,
+  textoYaCompleto,
+  textoConflictoPorDescarte,
+  tipoAsignadoPorDescarte,
   textoPorRevisarUnoAUno,
   tipoPorNombre,
   esMensajeOcrTrivial,
@@ -99,13 +103,13 @@ describe('chip y motivo por caso', () => {
       'Sin asignar',
       'warning',
     ],
-    [{ motivoCodigo: 'ya_cargado', marcado: false }, 'Ya cargado', 'warning'],
+    [{ motivoCodigo: 'ya_cargado', marcado: false }, 'Ya tiene uno', 'neutral'],
     [
       { motivoCodigo: 'ya_cargado_flito', marcado: false, marcable: false },
       'No reemplazable',
       'neutral',
     ],
-    [{ motivoCodigo: 'ocr_varios_documentos', marcado: false }, 'Revisar tipo', 'warning'],
+    [{ motivoCodigo: 'ocr_varios_documentos', marcado: false }, '¿Tipo correcto?', 'warning'],
     [
       { motivoCodigo: 'archivo_corrupto', esError: true, marcado: false, marcable: false },
       'No se pudo leer',
@@ -290,7 +294,7 @@ describe('ajustes de usabilidad', () => {
   it('textoMotivo: varios documentos accionable; ya cargado no se repite; no coincide añade qué hacer', () => {
     const chip = { label: 'x', tone: 'warning' as const };
     expect(textoMotivo(item({ motivoCodigo: 'ocr_varios_documentos', motivo: 'otro' }), chip)).toBe(
-      'Parece traer varios documentos en un PDF. Revisa el tipo y márcalo si está bien.',
+      'Parece traer varios documentos en un PDF. Ábrelo con «Ver» y confirma el tipo a la derecha antes de marcarlo.',
     );
     const conflicto = { adjuntoId: 'a', nombreArchivo: 'v.pdf', esFlito: false, reemplazable: true };
     expect(textoMotivo(item({ motivoCodigo: 'ya_cargado', motivo: 'Ya tiene este documento. Márcalo para reemplazarlo.', conflicto, marcado: false }), chip)).toBe('');
@@ -387,5 +391,50 @@ describe('ajustes de la revisión (Épica #14676)', () => {
       const otro = { opcionesTipo: [{ docTipo: 'contrato_leasing', label: 'Contrato de Leasing', obligatorio: false, esBolsa: false }], faltantes: [] };
       expect(nombreNoCoincideConTipo({ nombre: 'Contrato de Leasing.pdf', docTipo: 'aduana' }, completo, [otro])).toBe(true);
     });
+  });
+});
+
+
+describe('tipoAsignadoPorDescarte · tipo sin evidencia', () => {
+  const tramite = {
+    opcionesTipo: [{ docTipo: 'certificado_aduana', label: 'Certificado de Aduana / Declaración de Importación', obligatorio: false, esBolsa: false }],
+    faltantes: [],
+  };
+  const base = { docTipo: 'certificado_aduana', origenTipo: 'nombre' as const, ocrStatus: null };
+  it('nombre que no dice el tipo y sin OCR: por descarte', () => {
+    expect(tipoAsignadoPorDescarte({ ...base, nombre: 'Escrituras renting.pdf' }, tramite)).toBe(true);
+  });
+  it('el nombre propone el mismo tipo: hay evidencia', () => {
+    expect(tipoAsignadoPorDescarte({ ...base, docTipo: 'soat', nombre: 'SOAT vigente.pdf' }, { opcionesTipo: [{ docTipo: 'soat', label: 'SOAT', obligatorio: false, esBolsa: false }], faltantes: [] })).toBe(false);
+  });
+  it('OCR verificado, origen ocr o decisión manual: hay evidencia', () => {
+    expect(tipoAsignadoPorDescarte({ ...base, nombre: 'x.pdf', ocrStatus: 'verified' }, tramite)).toBe(false);
+    expect(tipoAsignadoPorDescarte({ ...base, nombre: 'x.pdf', origenTipo: 'ocr' }, tramite)).toBe(false);
+    expect(tipoAsignadoPorDescarte({ ...base, nombre: 'x.pdf', origenTipo: 'manual' }, tramite)).toBe(false);
+  });
+  it('OCR con duda (varios documentos) no es evidencia: caso «Escrituras renting»', () => {
+    const it0 = { ...base, nombre: 'Escrituras renting.pdf', origenTipo: 'ocr' as const, ocrStatus: 'verified' as const, motivoCodigo: 'ya_cargado' };
+    expect(tipoAsignadoPorDescarte({ ...it0, ocr: { estado: 'ok', ok: true, mensaje: 'Parece traer varios documentos.' } }, tramite)).toBe(true);
+    expect(tipoAsignadoPorDescarte({ ...it0, ocr: { estado: 'ok', ok: true, mensaje: null }, ocrReason: 'Parece traer varios documentos.' }, tramite)).toBe(true);
+    expect(tipoAsignadoPorDescarte({ ...it0, ocr: { estado: 'ok', ok: true, mensaje: null } }, tramite)).toBe(false);
+  });
+  it('sin tipo no aplica', () => {
+    expect(tipoAsignadoPorDescarte({ ...base, docTipo: null, nombre: 'x.pdf' }, tramite)).toBe(false);
+  });
+});
+
+describe('textos nuevos de la revisión', () => {
+  it('nombre corto: lo anterior a « / »', () => {
+    expect(nombreCortoTipo('Certificado de Aduana / Declaración de Importación')).toBe('Certificado de Aduana');
+    expect(nombreCortoTipo('SOAT')).toBe('SOAT');
+  });
+  it('cabecera singular y plural', () => {
+    expect(textoYaCompleto(1)).toBe('Ya tiene todo lo obligatorio · este documento es extra');
+    expect(textoYaCompleto(3)).toBe('Ya tiene todo lo obligatorio · estos documentos son extra');
+  });
+  it('pregunta por descarte', () => {
+    expect(textoConflictoPorDescarte('Certificado de Aduana', 'a.pdf')).toBe(
+      '¿Es un Certificado de Aduana? El trámite ya tiene uno (“a.pdf”). Ábrelo con «Ver» antes de reemplazarlo.',
+    );
   });
 });
