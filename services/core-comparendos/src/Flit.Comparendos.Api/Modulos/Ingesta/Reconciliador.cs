@@ -158,7 +158,7 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         string.IsNullOrWhiteSpace(c.NumeroCoactivo) || c.NumeroCoactivo.Trim().TrimStart('0').Length == 0 ? "Cobro coactivo" : $"Cobro coactivo {c.NumeroCoactivo.Trim()}";
 
     /// <summary>La fecha de la fuente como momento del evento (a mediodía de Colombia, para que ninguna zona la corra de día).</summary>
-    private static DateTimeOffset? DeLaFuente(DateOnly? fecha) => fecha is { } d ? new DateTimeOffset(d.Year, d.Month, d.Day, 12, 0, 0, TimeSpan.FromHours(-5)) : null;
+    private static DateTimeOffset? DeLaFuente(DateOnly? fecha) => fecha is { } d ? new DateTimeOffset(d.Year, d.Month, d.Day, 12, 0, 0, TimeSpan.FromHours(-5)).ToUniversalTime() : null;
 
     private IQueryable<ComparendoFuente> FotosDeLaClave(ClaveEmpresa clave) =>
         db.ComparendoFuentes.Where(f => f.TenantId == clave.TenantId && f.Canal == clave.Canal
