@@ -225,9 +225,11 @@ public sealed partial class DescargaRecibos(
     internal sealed record ArchivoDeclarado(string FileId, TipoRecibo Tipo, IReadOnlyList<string> Periodos);
 
     /// <summary>
-    /// Los archivos de una consulta (guía §8), en orden de aparición y sin repetir <c>fileId</c>: un <c>fileId</c> que se repite entre
-    /// vigencias suma sus vigencias; el consolidado o el paz y salvo con un <c>fileId</c> ya visto no crea otro recibo. Un
-    /// <c>fileId</c> null, vacío o más largo que la columna no cuenta.
+    /// Los archivos de una consulta (guía §8), en orden de aparición y sin repetir <c>fileId</c>: vigencias, consolidado, paz y salvo,
+    /// constancia de consulta (<c>consultationRecordFileId</c>) y documentos del portal (<c>documents[]</c>, contrato del webhook §4.6).
+    /// Un <c>fileId</c> que se repite suma sus vigencias y conserva el tipo de su primera aparición: el consolidado, el paz y salvo, la
+    /// constancia o un documento con un <c>fileId</c> ya visto no crea otro recibo. Un <c>fileId</c> null, vacío o más largo que la
+    /// columna no cuenta.
     /// </summary>
     internal static IReadOnlyList<ArchivoDeclarado> Declarados(string consultaJson)
     {
@@ -269,6 +271,9 @@ public sealed partial class DescargaRecibos(
             Sumar(Texto(result, "consolidatedFileId"), TipoRecibo.Consolidado, null);
             if (result.TryGetProperty("clearance", out var paz) && paz.ValueKind == JsonValueKind.Object)
                 Sumar(Texto(paz, "fileId"), TipoRecibo.PazYSalvo, null);
+            Sumar(Texto(result, "consultationRecordFileId"), TipoRecibo.ConstanciaConsulta, null);
+            foreach (var (fileId, tipo, periodo) in Documentos(result))
+                Sumar(fileId, tipo, periodo);
         }
         catch (JsonException)
         {
@@ -277,6 +282,31 @@ public sealed partial class DescargaRecibos(
 
         return [.. orden.Select(f => new ArchivoDeclarado(f, tipos[f], periodos[f]))];
     }
+
+    /// <summary>
+    /// <c>result.documents[]</c> (contrato del webhook §4.6) con un tipo conocido, en orden: ausente o no arreglo (avisos anteriores)
+    /// es vacío y un tipo desconocido se ignora. Solo la notificación lleva su <c>period</c> como vigencia del recibo.
+    /// </summary>
+    internal static IEnumerable<(string? FileId, TipoRecibo Tipo, string? Periodo)> Documentos(JsonElement result)
+    {
+        if (!result.TryGetProperty("documents", out var lista) || lista.ValueKind != JsonValueKind.Array)
+            yield break;
+        foreach (var d in lista.EnumerateArray().Where(d => d.ValueKind == JsonValueKind.Object))
+        {
+            if (TipoDocumento(Texto(d, "type")) is not { } tipo)
+                continue;
+            yield return (Texto(d, "fileId"), tipo, tipo == TipoRecibo.Notificacion ? TextoONumero(d, "period") : null);
+        }
+    }
+
+    /// <summary><c>documents[].type</c> → tipo de recibo; null si el tipo no es uno de los tres del contrato.</summary>
+    internal static TipoRecibo? TipoDocumento(string? tipo) => tipo switch
+    {
+        "payment_history" => TipoRecibo.HistorialPagos,
+        "account_statement" => TipoRecibo.EstadoCuenta,
+        "notification" => TipoRecibo.Notificacion,
+        _ => null,
+    };
 
     private static string? Texto(JsonElement padre, string nombre) =>
         padre.TryGetProperty(nombre, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

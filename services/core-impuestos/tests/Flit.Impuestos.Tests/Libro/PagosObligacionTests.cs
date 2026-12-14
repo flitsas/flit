@@ -84,6 +84,31 @@ public sealed class PagosObligacionTests
     }
 
     [Fact]
+    public async Task C9_importacion_duplicada_no_suma_doble()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await EntornoResultados.ConApiAsync();
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var flota = await EntornoFlota.CrearAsync(api, ct, "DUP101");
+        var o = await EntornoLibro.ObligacionAsync(flota, 0, 2026, ct);
+        var fila = new string?[] { "DUP101", "2026", "2026-04-15", "900000", "PSE-1" };
+        var filas = new List<string?[]> { Encabezado, fila, fila };
+
+        using var primera = await Cliente(api, flota.Empresa, Registrar)
+            .PostAsync($"{Base}/pagos/importacion", EntornoMasiva.Archivo(EntornoMasiva.Xlsx(filas), "pagos.xlsx"), ct);
+        using var segunda = await Cliente(api, flota.Empresa, Registrar)
+            .PostAsync($"{Base}/pagos/importacion", EntornoMasiva.Archivo(EntornoMasiva.Xlsx(filas), "pagos.xlsx"), ct);
+
+        using var j1 = JsonDocument.Parse(await primera.Content.ReadAsStringAsync(ct));
+        j1.RootElement.GetProperty("registradas").GetInt32().Should().Be(1);
+        j1.RootElement.GetProperty("rechazadas").EnumerateArray().Single().GetProperty("motivo").GetString().Should().Be("PAGO_DUPLICADO");
+        using var j2 = JsonDocument.Parse(await segunda.Content.ReadAsStringAsync(ct));
+        j2.RootElement.GetProperty("registradas").GetInt32().Should().Be(0);
+        j2.RootElement.GetProperty("rechazadas").GetArrayLength().Should().Be(2);
+        (await EntornoLibro.LeerAsync(flota, o.Id, ct)).ValorPagado.Should().Be(900_000m);
+    }
+
+    [Fact]
     public async Task E8_anular_agrega_una_fila_y_restaura_el_estado_anterior()
     {
         var ct = TestContext.Current.CancellationToken;

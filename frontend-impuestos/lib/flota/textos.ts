@@ -3,8 +3,9 @@
 // en «Ver detalle técnico».
 import type { StatusBadgeTone } from "@flit/ui/StatusBadge";
 import { MENSAJE_ERROR_RESPALDO, MENSAJES_ERROR, MOTIVOS_SIN_OBLIGACION, RESULTADOS, itemEnCurso } from "@/lib/liquidaciones/estados";
-import { formatoCifra } from "@/lib/liquidaciones/formato";
-import type { Disparo, OrigenPlaca, Senal, TipoSenal } from "./tipos";
+import { formatoCifra, formatoMonto } from "@/lib/liquidaciones/formato";
+import type { ProcesoFiscal } from "@/lib/liquidaciones/tipos";
+import type { Disparo, OrigenPlaca, ResumenPlacas, Senal, TipoSenal } from "./tipos";
 
 /**
  * Literales de error de las rutas de flota (x-flit-literales.errores 1.4.0: B5, C1, B3). FILTRO_INVALIDO y
@@ -120,7 +121,7 @@ export function textoResultado(resultado: string | null | undefined, motivo?: st
 }
 
 export const DISPAROS: Readonly<Record<Disparo, string>> = {
-  CARGA: "Carga",
+  CARGA: "Carga masiva",
   EXPRESS: "Express",
   REPROCESO: "Reproceso",
   LIQUIDAR_AHORA: "Liquidar ahora",
@@ -172,4 +173,144 @@ export function resumenSenales(senales: readonly Senal[]): string | null {
   }
   if (de("COACTIVO_O_EMBARGO").length) partes.push("deuda sin cuantificar");
   return partes.length ? partes.join(" · ") : null;
+}
+
+// ── Situación de la placa e indicadores (impuestos.v1 1.6.0) ──────────────────────────────────────────────────────────
+
+/** Nota bajo el chip de situación cuando la ejecución más reciente, posterior a la exitosa, falló. */
+export const TEXTO_ULTIMA_FALLIDA = "No se pudo actualizar la última vez";
+
+/**
+ * Chip de la columna «Situación». CON_DEUDA y COACTIVO llevan el total de la última exitosa si lo hay. null si el backend
+ * no manda la situación (anterior a 1.6.0) o manda un valor desconocido: la celda queda sin chip.
+ */
+export function chipSituacion(situacion: string | null | undefined, total: number | null | undefined): { texto: string; tono: StatusBadgeTone } | null {
+  const conMonto = typeof total === "number" && Number.isFinite(total);
+  switch (situacion) {
+    case "CON_DEUDA":
+      return { texto: conMonto ? `Debe ${formatoMonto(total)}` : "Debe · valor por confirmar", tono: "warning" };
+    case "COACTIVO":
+      return { texto: conMonto ? `Cobro coactivo · ${formatoMonto(total)}` : "Cobro coactivo", tono: "danger" };
+    case "AL_DIA":
+      return { texto: "Al día", tono: "success" };
+    case "SIN_OBLIGACION":
+      return { texto: "Sin obligación en el departamento", tono: "neutral" };
+    case "NO_APLICA":
+      return { texto: "Servicio público: no aplica", tono: "neutral" };
+    case "SIN_COBERTURA":
+      return { texto: "Departamento sin consulta automática", tono: "neutral" };
+    case "EN_CURSO":
+      return { texto: "Consultando", tono: "info" };
+    case "SIN_INFORMACION":
+      return { texto: "Sin información", tono: "neutral" };
+    default:
+      return null;
+  }
+}
+
+/** Situaciones en las que «Liquidar ahora» no aplica: el departamento no se consulta solo o el vehículo no paga. */
+export const SITUACIONES_SIN_LIQUIDAR: ReadonlySet<string> = new Set(["SIN_COBERTURA", "NO_APLICA"]);
+
+/** Etiquetas y notas fijas de los cuatro indicadores que filtran la grilla. */
+export const INDICADORES = {
+  conDeuda: "Con impuesto pendiente",
+  coactivo: "En cobro coactivo",
+  notaCoactivo: "Con proceso fiscal o de cobro coactivo abierto",
+  alDia: "Al día",
+  sinInformacion: "Sin información",
+  notaSinInformacion: "Sin consulta exitosa todavía",
+} as const;
+
+/** Nota de «Con impuesto pendiente»: «$X por pagar; N sin valor confirmado» o «Ninguna placa debe». */
+export function notaConDeuda(d: ResumenPlacas["conDeuda"]): string {
+  if (d.placas === 0) return "Ninguna placa debe";
+  const partes: string[] = [];
+  // El backend manda total 0 cuando ninguna placa con deuda trae valor: no se pinta «$ 0 por pagar».
+  if (typeof d.total === "number" && d.total > 0) partes.push(`${formatoMonto(d.total)} por pagar`);
+  if (d.sinValor > 0) partes.push(`${formatoCifra(d.sinValor)} sin valor confirmado`);
+  return partes.join("; ");
+}
+
+/** Enlace que alterna `situacion=NO_APLICA`. */
+export function textoServicioPublico(n: number): string {
+  return n === 1 ? "1 vehículo de servicio público: no paga este impuesto" : `${formatoCifra(n)} vehículos de servicio público: no pagan este impuesto`;
+}
+
+export const VER_PARTICULARES = "Ver los particulares";
+
+/** Mención discreta en la nota de «Al día»: las placas sin obligación no cuentan como al día. */
+export function notaSinObligacion(n: number): string {
+  return `Además, ${formatoCifra(n)} ${n === 1 ? "placa" : "placas"} sin obligación en el departamento`;
+}
+
+/** Vigencias: columna de procesos fiscales (o el motivo del portal) y total sin valor de una vigencia no liquidable o con procesos. */
+export const TEXTOS_VIGENCIA = {
+  procesoFiscal: "Proceso fiscal",
+  ninguno: "Ninguno",
+  porConfirmar: "Por confirmar",
+  sinDescripcion: "Sin descripción",
+  verMenos: "Ver menos",
+} as const;
+
+/** Procesos fiscales visibles por vigencia antes de «Ver N más» (Valle manda la historia completa). */
+export const PROCESOS_FISCALES_VISIBLES = 3;
+
+/** «Ver N más»: despliega los procesos fiscales ocultos de la vigencia. */
+export function verMasProcesos(n: number): string {
+  return `Ver ${formatoCifra(n)} más`;
+}
+
+/** Línea secundaria de un proceso fiscal: «Estado: X · Resolución: Y · Código: Z» con lo que exista; null si no hay nada. */
+export function detalleProcesoFiscal(p: ProcesoFiscal): string | null {
+  const partes = [
+    ["Estado", p.estado],
+    ["Resolución", p.resolucion],
+    ["Código", p.codigo],
+  ]
+    .map(([etiqueta, valor]) => [etiqueta, valor?.trim()] as const)
+    .filter(([, valor]) => Boolean(valor))
+    .map(([etiqueta, valor]) => `${etiqueta}: ${valor}`);
+  return partes.length > 0 ? partes.join(" · ") : null;
+}
+
+const CONECTORES: ReadonlySet<string> = new Set(["de", "del", "la", "las", "los", "y"]);
+
+/** Palabras de nombres de departamento que llevan tilde o eñe, por su forma sin marcas. */
+const CON_TILDE: Readonly<Record<string, string>> = {
+  andres: "Andrés",
+  archipielago: "Archipiélago",
+  atlantico: "Atlántico",
+  bogota: "Bogotá",
+  bolivar: "Bolívar",
+  boyaca: "Boyacá",
+  caqueta: "Caquetá",
+  choco: "Chocó",
+  cordoba: "Córdoba",
+  guainia: "Guainía",
+  narino: "Nariño",
+  quindio: "Quindío",
+  vaupes: "Vaupés",
+};
+
+const sinMarcas = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+/**
+ * Nombre de departamento en formato título con tildes: «BOGOTA D.C.» → «Bogotá D.C.», «NORTE DE SANTANDER» → «Norte de
+ * Santander». Las siglas con punto quedan en mayúscula; los conectores van en minúscula salvo al inicio.
+ */
+export function nombreDepartamento(nombre: string): string {
+  let primera = true;
+  return nombre
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[\p{L}.]+/gu, (palabra) => {
+      const inicio = primera;
+      primera = false;
+      if (palabra.includes(".")) return palabra.toUpperCase();
+      const minuscula = palabra.toLowerCase();
+      const propia = CON_TILDE[sinMarcas(minuscula)];
+      if (propia) return propia;
+      if (!inicio && CONECTORES.has(minuscula)) return minuscula;
+      return minuscula.charAt(0).toUpperCase() + minuscula.slice(1);
+    });
 }

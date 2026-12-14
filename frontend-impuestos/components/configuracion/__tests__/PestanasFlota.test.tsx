@@ -197,6 +197,44 @@ describe("D6 — contactos por departamento", () => {
     expect(await screen.findByText("Uno o más departamentos ya tienen un contacto configurado.")).toBeInTheDocument();
   });
 
+  it("1.7.0: departamento por selector, celular de hasta 10 dígitos y teléfono de exactamente 7", async () => {
+    const cuerpos: Array<Record<string, unknown>> = [];
+    apiContactos([], (cuerpo) => {
+      cuerpos.push(cuerpo);
+      return Response.json({ id: "c1", ...cuerpo }, { status: 201 });
+    });
+    render(<PestanaContactos empresa={null} puedeEditar />);
+    await screen.findByText("0 de 32 departamentos con contacto");
+    fireEvent.click(screen.getByRole("button", { name: "Agregar contacto" }));
+    const nuevo = screen.getByRole("group", { name: "Nuevo contacto" });
+    const depto = within(nuevo).getByLabelText("Departamento de la dirección") as HTMLSelectElement;
+    expect(within(depto).getAllByRole("option")).toHaveLength(34);
+    fireEvent.change(within(nuevo).getByLabelText("Nombre del contacto"), { target: { value: "Sede Centro" } });
+    fireEvent.change(depto, { target: { value: "25" } });
+    const celular = within(nuevo).getByLabelText("Celular") as HTMLInputElement;
+    fireEvent.change(celular, { target: { value: "30a0-123 456789" } });
+    expect(celular.value).toBe("3001234567");
+    const telefono = within(nuevo).getByLabelText("Teléfono") as HTMLInputElement;
+    fireEvent.change(telefono, { target: { value: "601234" } });
+    fireEvent.click(within(nuevo).getByRole("checkbox", { name: /Antioquia/ }));
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await within(nuevo).findByText("El teléfono debe tener 7 dígitos.")).toBeInTheDocument();
+    expect(telefono).toHaveAttribute("aria-invalid", "true");
+    expect(cuerpos).toHaveLength(0);
+    fireEvent.change(telefono, { target: { value: "6012345" } });
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    await waitFor(() => expect(cuerpos).toHaveLength(1));
+    expect(cuerpos[0]).toMatchObject({ departamentoDireccion: "25", celular: "3001234567", telefono: "6012345" });
+  });
+
+  it("1.7.0: la tarjeta muestra el departamento de la dirección y el celular", async () => {
+    apiContactos([{ ...contacto("c1", "Sede Centro", ["05"]), departamentoDireccion: "25", celular: "3001234567" } as ReturnType<typeof contacto>]);
+    render(<PestanaContactos empresa={null} puedeEditar />);
+    const tarjeta = await screen.findByRole("group", { name: "Contacto Sede Centro" });
+    expect(within(tarjeta).getByText("Cundinamarca")).toBeInTheDocument();
+    expect(within(tarjeta).getByText("3001234567")).toBeInTheDocument();
+  });
+
   it("validación local con los literales del contrato (CONTACTO_SIN_DATOS, CONTACTO_SIN_DEPARTAMENTOS)", async () => {
     const fetchMock = apiContactos([]);
     render(<PestanaContactos empresa={null} puedeEditar />);
@@ -204,7 +242,7 @@ describe("D6 — contactos por departamento", () => {
     const nuevo = screen.getByRole("group", { name: "Nuevo contacto" });
     fireEvent.change(within(nuevo).getByLabelText("Nombre del contacto"), { target: { value: "Costa" } });
     fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
-    expect(await within(nuevo).findByText("Escribe al menos una dirección, un correo o un teléfono.")).toBeInTheDocument();
+    expect(await within(nuevo).findByText("Escribe al menos una dirección, un correo, un teléfono o un celular.")).toBeInTheDocument();
     fireEvent.change(within(nuevo).getByLabelText("Dirección"), { target: { value: "Carrera 1 # 2-3" } });
     fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
     expect(await within(nuevo).findByText("Elige al menos un departamento o marca «Todos los departamentos».")).toBeInTheDocument();

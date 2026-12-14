@@ -62,6 +62,12 @@ internal static partial class PdfVehiculo
     /// <summary>Deuda confirmada sin monto informado. Nunca «$ 0».</summary>
     public const string DeudaSinValor = "Deuda sin valor informado";
 
+    /// <summary>Valor de una vigencia cuyo monto no dio el portal (HU #14959). Nunca «$ 0».</summary>
+    public const string PorConfirmar = "Por confirmar";
+
+    /// <summary>Procesos fiscales que se listan bajo una vigencia; el resto se resume en «y N más» (HU #14959).</summary>
+    internal const int MaxProcesosPorVigencia = 3;
+
     /// <summary>Consulta completada sin deuda.</summary>
     public const string SinDeuda = "Sin deuda";
 
@@ -756,14 +762,51 @@ internal static partial class PdfVehiculo
         col.Item().Element(c => Tabla(c, FilasImpuesto(impuesto)));
         if (impuesto.Vigencias is { Count: > 0 } vigencias)
         {
-            col.Item().Element(c => Grilla(c, ["Vigencia", "Valor", "Estado"],
-                [.. vigencias.Select(v => new[] { v.Anio.ToString(CultureInfo.InvariantCulture), Moneda(v.Valor), v.Pagada ? "Pagada" : "Pendiente" })]));
+            string[] columnas = ["Vigencia", "Valor", "Estado"];
+            var filas = vigencias
+                .Select(v => new[] { v.Anio.ToString(CultureInfo.InvariantCulture), v.ValorPorConfirmar ? PorConfirmar : Moneda(v.Valor), v.Pagada ? "Pagada" : "Pendiente" })
+                .ToList();
+            if (vigencias.All(v => v.ProcesosFiscales.Count == 0))
+            {
+                col.Item().Element(c => Grilla(c, columnas, filas));
+            }
+            else
+            {
+                // HU #14959: bajo cada vigencia con procesos, una fila a todo el ancho por proceso (máx. 3) y «y N más». Los anchos salen
+                // solo de las filas de la vigencia, como en la grilla sin procesos.
+                var d = DistribuirGrilla(columnas, filas);
+                var conProcesos = vigencias.Zip(filas).SelectMany(x => LineasProcesos(x.First).Select(l => new[] { l }).Prepend(x.Second)).ToList();
+                col.Item().Element(c => TablaFlit.Grilla(c, columnas, conProcesos, null, d.Anchos, d.TamanoEncabezado, d.TamanoCuerpo, d.Relleno));
+            }
         }
         else
         {
             col.Item().Element(c => Aviso(c, SinVigencias));
         }
     });
+
+    /// <summary>
+    /// «Proceso fiscal: descripción[ · estado][ · Resolución n]» por cada proceso de la vigencia (sin descripción, «Código c»), como
+    /// mucho <see cref="MaxProcesosPorVigencia"/>, y «y N más» si hay más.
+    /// </summary>
+    internal static IReadOnlyList<string> LineasProcesos(VigenciaImpuestoDetalle vigencia)
+    {
+        var lineas = new List<string>();
+        foreach (var p in vigencia.ProcesosFiscales.Take(MaxProcesosPorVigencia))
+        {
+            var partes = new[]
+            {
+                p.Descripcion ?? (p.Codigo is { } codigo ? $"Código {codigo}" : null),
+                p.Estado,
+                p.Resolucion is { } resolucion ? $"Resolución {resolucion}" : null,
+            }.Where(t => !string.IsNullOrWhiteSpace(t));
+            lineas.Add("Proceso fiscal: " + string.Join(" · ", partes));
+        }
+
+        if (vigencia.ProcesosFiscales.Count > MaxProcesosPorVigencia)
+            lineas.Add($"y {vigencia.ProcesosFiscales.Count - MaxProcesosPorVigencia} más");
+        return lineas;
+    }
 
     private static string TextoTotal(ResultadoImpuestoDetalle impuesto) =>
         impuesto.TieneDeuda && impuesto.MontoTotal is null or 0 ? DeudaSinValor

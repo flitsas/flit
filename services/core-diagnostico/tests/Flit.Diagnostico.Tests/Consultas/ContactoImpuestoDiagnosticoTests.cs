@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Flit.Consultas.Grpc.V1;
+using Flit.Diagnostico.Api.Modulos.Configuracion;
 using Flit.Diagnostico.Api.Modulos.Consultas;
 using Flit.Diagnostico.Api.Modulos.Consultas.Bus;
 using Flit.Diagnostico.Api.Persistence;
@@ -48,7 +49,9 @@ public sealed class ContactoImpuestoDiagnosticoTests
         Nombre = "General",
         Direccion = "CR 9 8 7",
         Correo = "general@empresa.test",
-        Telefono = "6010000000",
+        Telefono = "6010000",
+        Celular = "3109876543",
+        DepartamentoNombre = "ANTIOQUIA",
     };
 
     // D5 «Diagnóstico completa lo que el RUNT no trae»: el correo sale de la configuración «General»; dirección y teléfono, del RUNT.
@@ -64,15 +67,15 @@ public sealed class ContactoImpuestoDiagnosticoTests
 
         var solicitud = await ConstruirYGuardarAsync(api, sembrado, ct);
 
-        (solicitud.PropietarioCorreo, solicitud.PropietarioTelefono, solicitud.PropietarioDireccion)
-            .Should().Be(("general@empresa.test", "3001234567", "CL 10 20 30"));
+        (solicitud.PropietarioCorreo, solicitud.PropietarioTelefono, solicitud.PropietarioDireccion, solicitud.PropietarioDepartamento)
+            .Should().Be(("general@empresa.test", "3001234567", "CL 10 20 30", "ANTIOQUIA"));
         var llamada = falso.Llamadas.Should().ContainSingle().Subject;
         llamada.Metodo.Should().Be("ResolverContactoLiquidacion");
         ((ResolverContactoLiquidacionRequest)llamada.Pedido).DepartamentoCodigo.Should().Be("05");
         llamada.Empresa.Should().Be(sembrado.Empresa.Id.ToString(), "la compañía de la celda");
         llamada.Plazo.Should().NotBeNull().And.BeOnOrBefore(antes.AddSeconds(3), "plazo de 2 s");
         var contacto = await ContactoDelDetalleAsync(sembrado, ct);
-        contacto.Should().Be("""{"estado":"APLICADO","contacto":"General","direccion":"RUNT","correo":"CONFIGURACION","telefono":"RUNT"}""");
+        contacto.Should().Be("""{"estado":"APLICADO","contacto":"General","direccion":"RUNT","correo":"CONFIGURACION","telefono":"RUNT","departamento":"CONFIGURACION"}""");
     }
 
     // D5 «el RUNT trae el dato»: el correo del RUNT gana sobre el de la configuración.
@@ -89,7 +92,7 @@ public sealed class ContactoImpuestoDiagnosticoTests
 
         solicitud.PropietarioCorreo.Should().Be("runt@propietario.test");
         (await ContactoDelDetalleAsync(sembrado, ct))
-            .Should().Be("""{"estado":"APLICADO","contacto":"General","direccion":"RUNT","correo":"RUNT","telefono":"RUNT"}""");
+            .Should().Be("""{"estado":"APLICADO","contacto":"General","direccion":"RUNT","correo":"RUNT","telefono":"RUNT","departamento":"CONFIGURACION"}""");
     }
 
     // D5 «Impuestos no responde»: el rpc vence el plazo; la consulta sigue con el RUNT y el detalle dice NO_DISPONIBLE.
@@ -107,7 +110,7 @@ public sealed class ContactoImpuestoDiagnosticoTests
         solicitud.HasPropietarioCorreo.Should().BeFalse("sin configuración disponible no se inventa el correo");
         (solicitud.PropietarioTelefono, solicitud.PropietarioDireccion).Should().Be(("3001234567", "CL 10 20 30"));
         (await ContactoDelDetalleAsync(sembrado, ct))
-            .Should().Be("""{"estado":"NO_DISPONIBLE","contacto":null,"direccion":"RUNT","correo":"NINGUNO","telefono":"RUNT"}""");
+            .Should().Be("""{"estado":"NO_DISPONIBLE","contacto":null,"direccion":"RUNT","correo":"NINGUNO","telefono":"RUNT","departamento":"NINGUNO"}""");
     }
 
     // D5 — la compañía no tiene contacto (encontrado=false): sigue con el RUNT y el detalle dice SIN_CONFIGURACION.
@@ -124,7 +127,74 @@ public sealed class ContactoImpuestoDiagnosticoTests
 
         solicitud.HasPropietarioCorreo.Should().BeFalse();
         (await ContactoDelDetalleAsync(sembrado, ct))
-            .Should().Be("""{"estado":"SIN_CONFIGURACION","contacto":null,"direccion":"RUNT","correo":"NINGUNO","telefono":"RUNT"}""");
+            .Should().Be("""{"estado":"SIN_CONFIGURACION","contacto":null,"direccion":"RUNT","correo":"NINGUNO","telefono":"RUNT","departamento":"NINGUNO"}""");
+    }
+
+    // 1.12.0 — sin teléfono del RUNT, el contacto completa con el celular (10 dígitos que empiezan por 3, como OwnerCellPhone) antes
+    // que con el teléfono fijo.
+    [Fact]
+    public void Completar_usa_el_celular_del_contacto_antes_que_su_telefono()
+    {
+        var solicitud = new ConsultarImpuestoVehicularRequest();
+        var resolucion = new ResolucionContactoImpuesto(EstadoResolucionContacto.Encontrado, "General", null, null, "6010000", "3109876543", "ANTIOQUIA");
+
+        var origen = ContactoAplicadoImpuesto.Completar(solicitud, new LectorContactoPropietario.ContactoRunt(null, null, null, null, "CL 1"), resolucion);
+
+        solicitud.PropietarioTelefono.Should().Be("3109876543");
+        origen.Telefono.Should().Be(ContactoAplicadoImpuesto.Configuracion);
+    }
+
+    // 1.12.0 — sin celular en el contacto, el teléfono fijo completa el teléfono que el RUNT no trae.
+    [Fact]
+    public void Completar_usa_el_telefono_del_contacto_si_no_tiene_celular()
+    {
+        var solicitud = new ConsultarImpuestoVehicularRequest();
+        var resolucion = new ResolucionContactoImpuesto(EstadoResolucionContacto.Encontrado, "General", null, null, "6010000", null, null);
+
+        var origen = ContactoAplicadoImpuesto.Completar(solicitud, null, resolucion);
+
+        solicitud.PropietarioTelefono.Should().Be("6010000");
+        (origen.Telefono, origen.Departamento).Should().Be((ContactoAplicadoImpuesto.Configuracion, ContactoAplicadoImpuesto.Ninguno));
+    }
+
+    // 1.12.0 — el teléfono y el departamento del RUNT ganan: el contacto no los pisa.
+    [Fact]
+    public void Completar_no_pisa_el_telefono_ni_el_departamento_del_runt()
+    {
+        var solicitud = new ConsultarImpuestoVehicularRequest { PropietarioTelefono = "3001234567", PropietarioDepartamento = "CUNDINAMARCA" };
+        var resolucion = new ResolucionContactoImpuesto(EstadoResolucionContacto.Encontrado, "General", null, null, "6010000", "3109876543", "ANTIOQUIA");
+
+        var origen = ContactoAplicadoImpuesto.Completar(
+            solicitud, new LectorContactoPropietario.ContactoRunt("3001234567", null, "CUNDINAMARCA", null, "CL 1"), resolucion);
+
+        (solicitud.PropietarioTelefono, solicitud.PropietarioDepartamento).Should().Be(("3001234567", "CUNDINAMARCA"));
+        (origen.Telefono, origen.Departamento).Should().Be((ContactoAplicadoImpuesto.Runt, ContactoAplicadoImpuesto.Runt));
+    }
+
+    // 1.12.0 — el departamento que el RUNT no trae sale del contacto (nombre en mayúsculas de core-impuestos).
+    [Fact]
+    public void Completar_completa_el_departamento_que_el_runt_no_trae()
+    {
+        var solicitud = new ConsultarImpuestoVehicularRequest();
+        var resolucion = new ResolucionContactoImpuesto(EstadoResolucionContacto.Encontrado, "Sede", "CR 9 8 7", null, null, null, "ANTIOQUIA");
+
+        var origen = ContactoAplicadoImpuesto.Completar(solicitud, new LectorContactoPropietario.ContactoRunt(null, null, null, null, null), resolucion);
+
+        solicitud.PropietarioDepartamento.Should().Be("ANTIOQUIA");
+        origen.Departamento.Should().Be(ContactoAplicadoImpuesto.Configuracion);
+    }
+
+    // Retrocompatibilidad — el origen guardado antes de 1.12.0 no trae departamento: se lee y no lo inventa al escribir.
+    [Fact]
+    public void Leer_tolera_el_origen_guardado_sin_departamento()
+    {
+        var viejo = """{"estado":"APLICADO","contacto":"General","direccion":"RUNT","correo":"CONFIGURACION","telefono":"RUNT"}""";
+
+        var leido = ContactoAplicadoImpuesto.Leer(viejo);
+
+        leido.Should().NotBeNull();
+        leido!.Departamento.Should().BeNull();
+        leido!.Json().Should().Be(viejo);
     }
 
     private static async Task<ConsultarImpuestoVehicularRequest> ConstruirYGuardarAsync(ApiDePrueba api, SolicitudImpuestoTests.Sembrado sembrado, CancellationToken ct)

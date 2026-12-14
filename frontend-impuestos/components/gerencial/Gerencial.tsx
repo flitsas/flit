@@ -14,24 +14,40 @@ import type { FiltrosGerencial } from "@/lib/flota/tipos";
 import { obtenerCatalogosReportes, type Departamento } from "@/lib/reportes/api";
 import { GRUPOS_REPORTES } from "@/lib/reportes/catalogo";
 import { PERMISOS, tienePermiso, type SesionImpuestos } from "@/lib/sesion";
-import { VistaAuditoria, VistaComposicion, VistaDescuentos, VistaProyeccion, VistaResumen } from "./Vistas";
+import { Button } from "@flit/ui/Button";
+import { ANTIGUEDADES, ENERGIAS, ESTADOS_OBLIGACION, SERVICIOS } from "./comun";
+import { VistaAuditoria } from "./VistaAuditoria";
+import { VistaComposicion } from "./VistaComposicion";
+import { VistaDescuentos } from "./VistaDescuentos";
+import { VistaProyeccion } from "./VistaProyeccion";
+import { VistaResumen } from "./VistaResumen";
 
 type IdVista = "resumen" | "descuentos" | "composicion" | "auditoria" | "proyeccion";
 
-/** Energía normalizada del RUNT (plan D.2). */
-const ENERGIAS: ReadonlyArray<[string, string]> = [
-  ["COMBUSTION", "Combustión"],
-  ["HIBRIDO", "Híbrido"],
-  ["ELECTRICO", "Eléctrico"],
-  ["OTRO", "Otro"],
+/** Filtros de segmentación (F11, D-5): clave en la URL, etiqueta, opción «todos» y catálogo. */
+const FILTROS_SELECT: ReadonlyArray<{
+  clave: "servicio" | "energia" | "antiguedad" | "estado";
+  etiqueta: string;
+  todos: string;
+  opciones: ReadonlyArray<[string, string]>;
+  ancho: string;
+  ayuda?: string;
+}> = [
+  { clave: "servicio", etiqueta: "Tipo de servicio", todos: "Todos los servicios", opciones: SERVICIOS, ancho: "w-48" },
+  { clave: "energia", etiqueta: "Tecnología / energía", todos: "Todas las tecnologías", opciones: ENERGIAS, ancho: "w-48" },
+  { clave: "antiguedad", etiqueta: "Antigüedad", todos: "Todas las edades", opciones: ANTIGUEDADES, ancho: "w-44" },
+  { clave: "estado", etiqueta: "Estado de pago", todos: "Todos los estados", opciones: ESTADOS_OBLIGACION, ancho: "w-52", ayuda: "Aplica a la auditoría por placa." },
 ];
+
+const CLAVES_FILTRO = ["departamento", "servicio", "energia", "antiguedad", "estado"] as const;
 
 const anioActual = () => Number(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Bogota", year: "numeric" }).format(new Date()));
 
 /**
  * Reportes › Gerencial (D13, F2). Guarda propia: sin impuestos.gerencial.ver, «No tienes permiso». El Super Admin sin
  * compañía ve todas («Todas las compañías», F1/11c) y con ?empresa una; el admin de compañía ve toda su compañía (D11),
- * sin selector. Filtros globales compartidos por todas las vistas (F11): año, departamento y energía.
+ * sin selector. Filtros globales compartidos por todas las vistas (F11, D-5): año, departamento, servicio, energía,
+ * antigüedad y estado de pago, con «Limpiar filtros»; quedan en la URL y la Proyección también los recibe.
  */
 export function Gerencial() {
   const { sesion } = useSesion();
@@ -63,8 +79,7 @@ function VistaGerencial({ sesion }: { sesion: SesionImpuestos }) {
   });
   const [filtros, setFiltros] = useState<FiltrosGerencial>(() => ({
     anio: Number(params?.get("anio")) || anio,
-    departamento: params?.get("departamento") || null,
-    energia: params?.get("energia") || null,
+    ...Object.fromEntries(CLAVES_FILTRO.map((k) => [k, params?.get(k) || null])),
   }));
   const [departamentos, setDepartamentos] = useState<Departamento[]>([]);
 
@@ -86,7 +101,12 @@ function VistaGerencial({ sesion }: { sesion: SesionImpuestos }) {
     setFiltros(siguiente);
     setVista(v);
     const q = new URLSearchParams(params?.toString() ?? "");
-    for (const [k, valor] of Object.entries({ anio: siguiente.anio === anio ? null : String(siguiente.anio), departamento: siguiente.departamento, energia: siguiente.energia, vista: v === "resumen" ? null : v })) {
+    const valores = {
+      anio: siguiente.anio === anio ? null : String(siguiente.anio),
+      ...Object.fromEntries(CLAVES_FILTRO.map((k) => [k, siguiente[k] ?? null])),
+      vista: v === "resumen" ? null : v,
+    };
+    for (const [k, valor] of Object.entries(valores)) {
       if (valor) q.set(k, valor);
       else q.delete(k);
     }
@@ -94,10 +114,11 @@ function VistaGerencial({ sesion }: { sesion: SesionImpuestos }) {
     router.replace(s ? `/reportes/gerencial?${s}` : "/reportes/gerencial", { scroll: false });
   }
 
+  const hayFiltros = CLAVES_FILTRO.some((k) => Boolean(filtros[k]));
   const descripcion = superAdmin ? (empresa ? (elegida?.nombre ?? "La compañía elegida") : "Todas las compañías") : sesion.empresa.nombre || "Tu compañía";
   const contenido = (
     <div className="flex flex-col gap-4">
-      <div className={`${TARJETA_CLS} flex flex-wrap items-end gap-3`} role="group" aria-label="Filtros del módulo gerencial">
+      <div className={`${TARJETA_CLS} flex flex-wrap items-end gap-3`} role="group" aria-label="Segmentar el informe">
         <div className="flex flex-col gap-1">
           <label htmlFor={`${id}-anio`} className={ETIQUETA_CLS}>
             Año
@@ -123,19 +144,32 @@ function VistaGerencial({ sesion }: { sesion: SesionImpuestos }) {
             ))}
           </select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${id}-energia`} className={ETIQUETA_CLS}>
-            Energía
-          </label>
-          <select id={`${id}-energia`} value={filtros.energia ?? ""} onChange={(e) => cambiar({ ...filtros, energia: e.target.value || null })} className={`${CAMPO_CLS} w-44`}>
-            <option value="">Todas</option>
-            {ENERGIAS.map(([v, t]) => (
-              <option key={v} value={v}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </div>
+        {FILTROS_SELECT.map((f) => (
+          <div key={f.clave} className="flex flex-col gap-1">
+            <label htmlFor={`${id}-${f.clave}`} className={ETIQUETA_CLS}>
+              {f.etiqueta}
+            </label>
+            <select
+              id={`${id}-${f.clave}`}
+              aria-describedby={f.ayuda ? `${id}-${f.clave}-ayuda` : undefined}
+              value={filtros[f.clave] ?? ""} onChange={(e) => cambiar({ ...filtros, [f.clave]: e.target.value || null })} className={`${CAMPO_CLS} ${f.ancho}`}>
+              <option value="">{f.todos}</option>
+              {f.opciones.map(([v, t]) => (
+                <option key={v} value={v}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            {f.ayuda ? (
+              <span id={`${id}-${f.clave}-ayuda`} className="text-xs text-muted-foreground">
+                {f.ayuda}
+              </span>
+            ) : null}
+          </div>
+        ))}
+        <Button variant="secondary" size="sm" disabled={!hayFiltros} onClick={() => cambiar({ anio: filtros.anio })}>
+          Limpiar filtros
+        </Button>
       </div>
       <Pestanas<IdVista>
         ariaLabel="Vistas gerenciales"
@@ -144,21 +178,21 @@ function VistaGerencial({ sesion }: { sesion: SesionImpuestos }) {
         tabs={[
           {
             id: "resumen",
-            label: "Resumen",
+            label: "Resumen y presupuesto",
             content: vista === "resumen" ? <VistaResumen filtros={filtros} empresa={empresa} puedeEditarPresupuesto={tienePermiso(sesion, PERMISOS.presupuestoEditar)} /> : null,
           },
-          { id: "descuentos", label: "Descuento y vencimientos", content: vista === "descuentos" ? <VistaDescuentos filtros={filtros} empresa={empresa} /> : null },
+          { id: "descuentos", label: "Descuento informado y vencimientos", content: vista === "descuentos" ? <VistaDescuentos filtros={filtros} empresa={empresa} /> : null },
           {
             id: "composicion",
-            label: "Composición",
+            label: "Composición de flota",
             content: vista === "composicion" ? <VistaComposicion filtros={filtros} empresa={empresa} atributosFlota={atributosFlota} /> : null,
           },
           {
             id: "auditoria",
-            label: "Auditoría",
+            label: "Auditoría por placa",
             content: vista === "auditoria" ? <VistaAuditoria filtros={filtros} empresa={empresa} puedeExportar={tienePermiso(sesion, PERMISOS.reportesExportar)} /> : null,
           },
-          { id: "proyeccion", label: `Proyección ${anio + 1}`, content: vista === "proyeccion" ? <VistaProyeccion anio={anio + 1} empresa={empresa} /> : null },
+          { id: "proyeccion", label: `Proyección ${anio + 1}`, content: vista === "proyeccion" ? <VistaProyeccion anio={anio + 1} filtros={filtros} empresa={empresa} /> : null },
         ]}
       />
     </div>

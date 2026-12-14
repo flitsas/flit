@@ -61,10 +61,11 @@ export const ERRORES_CONFIGURACION: Readonly<Record<string, string>> = {
   // D2 (x-flit-literales.errores 1.4.0). Con `departamentos` en el 409, la pestaña nombra los departamentos en conflicto.
   DEPARTAMENTO_YA_CONFIGURADO: "Uno o más departamentos ya tienen un contacto configurado.",
   CONTACTO_GENERAL_EXISTE: "Ya hay un contacto para todos los departamentos.",
-  CONTACTO_SIN_DATOS: "Escribe al menos una dirección, un correo o un teléfono.",
+  CONTACTO_SIN_DATOS: "Escribe al menos una dirección, un correo, un teléfono o un celular.",
   CONTACTO_SIN_DEPARTAMENTOS: "Elige al menos un departamento o marca «Todos los departamentos».",
   CONTACTO_NO_ENCONTRADO: "El contacto no existe.",
-  TELEFONO_INVALIDO: "El teléfono no es válido.",
+  TELEFONO_INVALIDO: "El teléfono debe tener 7 dígitos.",
+  CELULAR_INVALIDO: "El celular debe tener máximo 10 dígitos.",
 };
 
 const RUTA = "/configuracion";

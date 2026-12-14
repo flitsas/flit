@@ -8,14 +8,15 @@ using Npgsql;
 
 namespace Flit.Impuestos.Api.Modulos.Contactos;
 
-/// <summary>Esquema <c>ContactoLiquidacionEntrada</c> (impuestos.v1.yaml 1.4.0).</summary>
+/// <summary>Esquema <c>ContactoLiquidacionEntrada</c> (impuestos.v1.yaml 1.7.0).</summary>
 public sealed record ContactoEntrada(
-    string? Nombre, bool AplicaTodos, IReadOnlyList<string>? Departamentos, string? Direccion, string? MunicipioCodigo, string? Correo, string? Telefono);
+    string? Nombre, bool AplicaTodos, IReadOnlyList<string>? Departamentos, string? Direccion, string? MunicipioCodigo, string? Correo, string? Telefono,
+    string? DepartamentoDireccion = null, string? Celular = null);
 
 /// <summary>Esquema <c>ContactoLiquidacion</c>: los datos descifrados, solo para quien administra la configuración.</summary>
 public sealed record ContactoDto(
     Guid Id, string Nombre, bool AplicaTodos, IReadOnlyList<string> Departamentos, string? Direccion, string? MunicipioCodigo, string? Correo,
-    string? Telefono, DateTimeOffset ActualizadoEn, string? ActualizadoPor)
+    string? Telefono, DateTimeOffset ActualizadoEn, string? ActualizadoPor, string? DepartamentoDireccion = null, string? Celular = null)
 {
     public override string ToString() => $"ContactoDto {{ Id = {Id}, [REDACTADO: PII] }}";
 }
@@ -31,7 +32,9 @@ public sealed record CoberturaDto(int Habilitados, int ConContacto, int UsanGene
 
 /// <summary>
 /// Administración de los contactos de liquidación (HU #14959 D2; la usan el REST y el gRPC de D8). Reglas: nombre de 1 a 80; al
-/// menos una dirección, un correo o un teléfono (422 <c>CONTACTO_SIN_DATOS</c>); departamentos de la lista del proveedor (422
+/// menos una dirección, un correo, un teléfono o un celular (422 <c>CONTACTO_SIN_DATOS</c>); teléfono fijo de exactamente 7 dígitos
+/// (422 <c>TELEFONO_INVALIDO</c>); celular de 1 a 10 dígitos (422 <c>CELULAR_INVALIDO</c>); departamento de la dirección del
+/// catálogo DANE (422 <c>VALOR_INVALIDO</c>; con municipio manda su prefijo); departamentos de la lista del proveedor (422
 /// <c>DEPARTAMENTO_NO_DISPONIBLE</c>) o «todos» (422 <c>CONTACTO_SIN_DEPARTAMENTOS</c> sin ninguno); un departamento en un solo contacto
 /// (409 <c>DEPARTAMENTO_YA_CONFIGURADO</c> con la lista) y un solo contacto general (409 <c>CONTACTO_GENERAL_EXISTE</c>). La unicidad
 /// la garantiza la base (<c>ux_contacto_departamento</c>, <c>ux_contacto_todos</c>): un 23505 por una carrera se traduce al mismo 409.
@@ -50,12 +53,16 @@ public sealed class ServicioContactos(AlmacenCredenciales almacen, IProteccionIm
     public const string ContactoSinDepartamentos = "CONTACTO_SIN_DEPARTAMENTOS";
     public const string ContactoNoEncontrado = "CONTACTO_NO_ENCONTRADO";
     public const string TelefonoInvalido = "TELEFONO_INVALIDO";
+    public const string CelularInvalido = "CELULAR_INVALIDO";
     public const string LiteralYaConfigurado = "Uno o más departamentos ya tienen un contacto configurado.";
     public const string LiteralGeneralExiste = "Ya hay un contacto para todos los departamentos.";
-    public const string LiteralSinDatos = "Escribe al menos una dirección, un correo o un teléfono.";
+    public const string LiteralSinDatos = "Escribe al menos una dirección, un correo, un teléfono o un celular.";
     public const string LiteralSinDepartamentos = "Elige al menos un departamento o marca «Todos los departamentos».";
     public const string LiteralNoEncontrado = "El contacto no existe.";
-    public const string LiteralTelefonoInvalido = "El teléfono no es válido.";
+    public const string LiteralTelefonoInvalido = "El teléfono debe tener 7 dígitos.";
+    public const string LiteralCelularInvalido = "El celular debe tener máximo 10 dígitos.";
+    public const int DigitosTelefono = 7;
+    public const int MaximoDigitosCelular = 10;
 
     public async Task<IReadOnlyList<ContactoDto>> ListarAsync(Guid empresa, CancellationToken ct)
     {
@@ -76,13 +83,19 @@ public sealed class ServicioContactos(AlmacenCredenciales almacen, IProteccionIm
         var direccion = Texto(entrada.Direccion, 200);
         var correo = Texto(entrada.Correo, 254);
         var telefono = Texto(entrada.Telefono, 20);
+        var celular = Texto(entrada.Celular, 20);
         var municipio = Texto(entrada.MunicipioCodigo, 5);
-        if (direccion is null && correo is null && telefono is null)
+        var departamentoDireccion = Texto(entrada.DepartamentoDireccion, 10);
+        if (direccion is null && correo is null && telefono is null && celular is null)
             throw new ReglaException(ContactoSinDatos, LiteralSinDatos);
         if (correo is not null && !ServicioConfiguracion.EsCorreo(correo))
             throw ErroresConfiguracion.CorreoInvalidoEn("correo");
         if (telefono is not null && !EsTelefono(telefono))
             throw new ReglaException(TelefonoInvalido, LiteralTelefonoInvalido) { Campo = "telefono" };
+        if (celular is not null && !EsCelular(celular))
+            throw new ReglaException(CelularInvalido, LiteralCelularInvalido) { Campo = "celular" };
+        if (departamentoDireccion is not null && !DepartamentosDane.Existe(departamentoDireccion))
+            throw new ReglaException(ManejadorReglas.CodigoValorInvalido, ManejadorReglas.LiteralValorInvalido) { Campo = "departamentoDireccion" };
         if (municipio is not null && (municipio.Length != 5 || !municipio.All(char.IsAsciiDigit)))
             throw new ReglaException(ManejadorReglas.CodigoValorInvalido, ManejadorReglas.LiteralValorInvalido) { Campo = "municipioCodigo" };
         var pedidos = (entrada.Departamentos ?? []).Select(d => d?.Trim() ?? string.Empty).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
@@ -120,9 +133,10 @@ public sealed class ServicioContactos(AlmacenCredenciales almacen, IProteccionIm
         fila.AplicaTodos = entrada.AplicaTodos;
         fila.DireccionCifrada = direccion is null ? null : proteccion.ProtegerPii(direccion);
         fila.MunicipioCodigo = municipio;
-        fila.DepartamentoDireccion = municipio?[..2];
+        fila.DepartamentoDireccion = municipio?[..2] ?? departamentoDireccion;
         fila.CorreoCifrado = correo is null ? null : proteccion.ProtegerPii(correo);
         fila.TelefonoCifrado = telefono is null ? null : proteccion.ProtegerPii(telefono);
+        fila.CelularCifrado = celular is null ? null : proteccion.ProtegerPii(celular);
         fila.ActualizadoEn = ahora;
         fila.ActualizadoPor = actor is { Length: > 200 } largo ? largo[..200] : actor;
         foreach (var d in pedidos.Where(p => !existentes.Contains(p)))
@@ -190,7 +204,7 @@ public sealed class ServicioContactos(AlmacenCredenciales almacen, IProteccionIm
         var claro = ResolucionContacto.Descifrar(c, proteccion);
         return new ContactoDto(
             c.Id, c.Nombre, c.AplicaTodos, [.. departamentos.Keys.Where(k => k.Item1 == c.Id).Select(k => k.Item2).Order(StringComparer.Ordinal)],
-            claro.Direccion, c.MunicipioCodigo, claro.Correo, claro.Telefono, c.ActualizadoEn, c.ActualizadoPor);
+            claro.Direccion, c.MunicipioCodigo, claro.Correo, claro.Telefono, c.ActualizadoEn, c.ActualizadoPor, c.DepartamentoDireccion, claro.Celular);
     }
 
     private static string? Texto(string? valor, int largo)
@@ -201,11 +215,9 @@ public sealed class ServicioContactos(AlmacenCredenciales almacen, IProteccionIm
         return texto.Length <= largo ? texto : texto[..largo];
     }
 
-    /// <summary>De 7 a 15 dígitos, con espacios, guiones o un «+» inicial opcionales.</summary>
-    private static bool EsTelefono(string telefono)
-    {
-        var digitos = telefono.Count(char.IsAsciiDigit);
-        return digitos is >= 7 and <= 15
-            && telefono.Select((c, i) => char.IsAsciiDigit(c) || c is ' ' or '-' || (c == '+' && i == 0)).All(x => x);
-    }
+    /// <summary>Teléfono fijo: exactamente 7 dígitos, sin otros caracteres (ya sin espacios en los extremos).</summary>
+    private static bool EsTelefono(string telefono) => telefono.Length == DigitosTelefono && telefono.All(char.IsAsciiDigit);
+
+    /// <summary>Celular: de 1 a 10 dígitos, sin otros caracteres (ya sin espacios en los extremos).</summary>
+    private static bool EsCelular(string celular) => celular.Length is >= 1 and <= MaximoDigitosCelular && celular.All(char.IsAsciiDigit);
 }

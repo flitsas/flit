@@ -11,8 +11,11 @@ public enum TipoSenalVigencia
     CoactivoOEmbargo,
 }
 
-/// <summary>Una vigencia de una ejecución, solo con lo que usan las señales. <c>Total</c> null = sin dato del portal.</summary>
-public sealed record VigenciaParaSenales(int Periodo, decimal? Total, DateOnly? FechaLimite);
+/// <summary>
+/// Una vigencia de una ejecución, solo con lo que usan las señales. <c>Total</c> null = sin dato del portal.
+/// <c>ConProcesoFiscal</c>: la vigencia trae <c>fiscalProcesses</c> no vacío.
+/// </summary>
+public sealed record VigenciaParaSenales(int Periodo, decimal? Total, DateOnly? FechaLimite, bool ConProcesoFiscal = false);
 
 /// <summary>Un aviso del portal (<c>result.warnings</c>) con su vigencia, si la trae.</summary>
 public sealed record AvisoParaSenales(string Codigo, int? Periodo);
@@ -46,7 +49,8 @@ public sealed record SenalesEjecucion(IReadOnlyDictionary<int, IReadOnlyList<Sen
 ///   <item>DEUDA_CAMBIO si el total difiere del de la ejecución exitosa anterior que traía la vigencia; null no se compara.</item>
 ///   <item>INDETERMINADA (D18) en la vigencia que la siguiente ejecución exitosa con deuda ya no trae y es más vieja que
 ///   <c>año(consultedAt) − 5</c>: «prescripción probable». La reutiliza el conciliador de F3.</item>
-///   <item>COACTIVO_O_EMBARGO por los warnings <c>period_not_liquidable</c> y <c>receipt_other_holder</c> (Valle) de la vigencia.</item>
+///   <item>COACTIVO_O_EMBARGO por los warnings <c>period_not_liquidable</c> y <c>receipt_other_holder</c> (Valle) de la vigencia y,
+///   si no trae ninguno, por sus procesos fiscales (<see cref="OrigenProcesosFiscales"/>): una sola por vigencia.</item>
 ///   <item>Cambio de propietario: el documento difiere del de la ejecución anterior que lo tenía, o hay <c>receipt_other_holder</c>.</item>
 /// </list>
 /// </summary>
@@ -68,6 +72,10 @@ public static class SenalesPlaca
     public const string TextoIndeterminada = "Indeterminada: prescripción probable";
     public const string TextoCoactivo = "Deuda sin cuantificar — posible cobro coactivo, bloqueo o acuerdo de pago";
     public const string TextoCoactivoOtroPropietario = "Cobro coactivo a nombre de un propietario anterior";
+    public const string TextoProcesoFiscal = "Proceso fiscal o de cobro coactivo";
+
+    /// <summary>Origen de COACTIVO_O_EMBARGO por <c>pendingPeriods[].fiscalProcesses</c> (CONTRATO §4.2.1).</summary>
+    public const string OrigenProcesosFiscales = "fiscal_processes";
 
     /// <summary>Años tras los que una vigencia que desaparece se presume prescrita (D18).</summary>
     public const int AniosPrescripcion = 5;
@@ -115,6 +123,8 @@ public static class SenalesPlaca
                     senales.Add(new SenalVigencia(TipoSenalVigencia.CoactivoOEmbargo, TextoCoactivo));
                 else if (e.Avisos.Any(a => a.Periodo == v.Periodo && string.Equals(a.Codigo, AvisoOtroTitular, StringComparison.Ordinal)))
                     senales.Add(new SenalVigencia(TipoSenalVigencia.CoactivoOEmbargo, TextoCoactivoOtroPropietario));
+                else if (v.ConProcesoFiscal)
+                    senales.Add(new SenalVigencia(TipoSenalVigencia.CoactivoOEmbargo, TextoProcesoFiscal));
 
                 porVigencia[v.Periodo] = senales;
             }

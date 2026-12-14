@@ -11,7 +11,17 @@ const DEPTOS = [
   ["13", "Bolívar"],
 ];
 
-type Contacto = { id: string; nombre: string; aplicaTodos: boolean; departamentos: string[]; direccion: string | null; correo: string | null; telefono: string | null };
+type Contacto = {
+  id: string;
+  nombre: string;
+  aplicaTodos: boolean;
+  departamentos: string[];
+  direccion: string | null;
+  departamentoDireccion?: string | null;
+  correo: string | null;
+  telefono: string | null;
+  celular?: string | null;
+};
 
 function api(inicial: Contacto[]) {
   let lista = [...inicial];
@@ -204,5 +214,114 @@ describe("D7 — contrato de contactos de impuesto (Diagnóstico 1.10.0)", () =>
     expect(within(nuevo).getByRole("checkbox", { name: /Bolívar/ })).toBeEnabled();
     expect(within(nuevo).getByRole("checkbox", { name: /Antioquia/ })).toBeDisabled();
     expect(within(nuevo).getByText("Usado por: Sede Norte")).toBeInTheDocument();
+  });
+});
+
+// Diagnóstico 1.12.0: departamento de la dirección (código DANE de la lista estática), celular (1..10 dígitos) y teléfono
+// fijo de 7 dígitos. Las reglas se validan en el cliente antes de llamar al BFF.
+describe("contacto de liquidación con departamento de la dirección y celular (1.12.0)", () => {
+  function capturarPost() {
+    const cuerpos: unknown[] = [];
+    apiContrato([], (m, r, cuerpo) => {
+      if (m === "POST" && r === BASE) {
+        cuerpos.push(cuerpo);
+        return Response.json({ id: "n1", ...(cuerpo as object) }, { status: 201 });
+      }
+      return undefined;
+    });
+    return cuerpos;
+  }
+
+  async function abrirNuevo(nombre: string) {
+    fireEvent.click(await screen.findByRole("button", { name: "Agregar contacto" }));
+    const nuevo = screen.getByRole("group", { name: "Nuevo contacto" });
+    fireEvent.change(within(nuevo).getByLabelText("Nombre del contacto"), { target: { value: nombre } });
+    fireEvent.click(within(nuevo).getByRole("checkbox", { name: /Bolívar/ }));
+    return nuevo;
+  }
+
+  it("el select de departamento de la dirección lista los 33 DANE en orden alfabético y envía el código", async () => {
+    const cuerpos = capturarPost();
+    render(<PestanaContactosImpuesto puedeEditar />);
+    const nuevo = await abrirNuevo("Sede Centro");
+    fireEvent.change(within(nuevo).getByLabelText("Dirección"), { target: { value: "Calle 10 # 5-20" } });
+    const select = within(nuevo).getByRole("combobox", { name: "Departamento de la dirección" });
+    const opciones = within(select).getAllByRole("option");
+    expect(opciones[0]).toHaveTextContent("Selecciona el departamento");
+    expect(opciones[0]).toHaveValue("");
+    const nombres = opciones.slice(1).map((o) => o.textContent ?? "");
+    expect(nombres).toHaveLength(33);
+    expect(nombres).toEqual([...nombres].sort((a, b) => a.localeCompare(b, "es")));
+    fireEvent.change(select, { target: { value: "05" } });
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await screen.findByText("Contacto «Sede Centro» guardado.")).toBeInTheDocument();
+    expect(cuerpos[0]).toMatchObject({ direccion: "Calle 10 # 5-20", departamentoDireccion: "05", celular: null, telefono: null });
+  });
+
+  it("teléfono: filtra lo que no es dígito y con 6 dígitos bloquea con «El teléfono debe tener 7 dígitos.»", async () => {
+    const cuerpos = capturarPost();
+    render(<PestanaContactosImpuesto puedeEditar />);
+    const nuevo = await abrirNuevo("Sede Centro");
+    const telefono = within(nuevo).getByLabelText("Teléfono");
+    expect(telefono).toHaveAttribute("maxLength", "7");
+    expect(within(nuevo).getByText("7 dígitos")).toBeInTheDocument();
+    fireEvent.change(telefono, { target: { value: "60-12 34a" } });
+    expect(telefono).toHaveValue("601234");
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    const alerta = await within(nuevo).findByRole("alert");
+    expect(alerta).toHaveTextContent("El teléfono debe tener 7 dígitos.");
+    expect(telefono).toHaveAttribute("aria-invalid", "true");
+    expect(telefono.getAttribute("aria-describedby")).toContain(alerta.id);
+    expect(cuerpos).toHaveLength(0);
+  });
+
+  it("celular: tel numérico, filtra letras y corta en 10 dígitos", async () => {
+    capturarPost();
+    render(<PestanaContactosImpuesto puedeEditar />);
+    const nuevo = await abrirNuevo("Sede Centro");
+    const celular = within(nuevo).getByLabelText("Celular");
+    expect(celular).toHaveAttribute("type", "tel");
+    expect(celular).toHaveAttribute("inputMode", "numeric");
+    expect(celular).toHaveAttribute("maxLength", "10");
+    expect(within(nuevo).getByText("Máximo 10 dígitos")).toBeInTheDocument();
+    fireEvent.change(celular, { target: { value: "30a0-123 45678999" } });
+    expect(celular).toHaveValue("3001234567");
+  });
+
+  it("solo el celular basta como dato del contacto", async () => {
+    const cuerpos = capturarPost();
+    render(<PestanaContactosImpuesto puedeEditar />);
+    const nuevo = await abrirNuevo("Solo celular");
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await within(nuevo).findByRole("alert")).toHaveTextContent("Escribe al menos la dirección, el correo, el teléfono o el celular.");
+    expect(cuerpos).toHaveLength(0);
+    fireEvent.change(within(nuevo).getByLabelText("Celular"), { target: { value: "3001234567" } });
+    fireEvent.click(within(nuevo).getByRole("button", { name: "Guardar contacto" }));
+    expect(await screen.findByText("Contacto «Solo celular» guardado.")).toBeInTheDocument();
+    expect(cuerpos[0]).toMatchObject({ celular: "3001234567", direccion: null, correo: null, telefono: null, departamentoDireccion: null });
+  });
+
+  it("la tarjeta muestra el departamento (nombre) y el celular, o «Sin dato»", async () => {
+    apiContrato([
+      { ...SEDE, departamentoDireccion: "76", telefono: "6012345", celular: "3001234567" },
+      { id: "c2", nombre: "Sede Sur", aplicaTodos: false, departamentos: ["08"], direccion: "Calle 2", departamentoDireccion: null, correo: null, telefono: null, celular: null },
+    ]);
+    render(<PestanaContactosImpuesto puedeEditar={false} />);
+    const norte = await screen.findByRole("group", { name: "Contacto Sede Norte" });
+    expect(within(norte).getByText("Departamento")).toBeInTheDocument();
+    expect(within(norte).getByText("Valle del Cauca")).toBeInTheDocument();
+    expect(within(norte).getByText("Celular")).toBeInTheDocument();
+    expect(within(norte).getByText("3001234567")).toBeInTheDocument();
+    const sur = screen.getByRole("group", { name: "Contacto Sede Sur" });
+    expect(within(sur).getAllByText("Sin dato")).toHaveLength(4);
+  });
+
+  it("editar un contacto precarga el departamento de la dirección y el celular", async () => {
+    apiContrato([{ ...SEDE, departamentoDireccion: "11", celular: "3109876543" }]);
+    render(<PestanaContactosImpuesto puedeEditar />);
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    const form = screen.getByRole("group", { name: "Editar Sede Norte" });
+    expect(within(form).getByRole("combobox", { name: "Departamento de la dirección" })).toHaveValue("11");
+    expect(within(form).getByLabelText("Celular")).toHaveValue("3109876543");
   });
 });

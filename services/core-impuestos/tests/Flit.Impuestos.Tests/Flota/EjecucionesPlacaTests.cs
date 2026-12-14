@@ -30,7 +30,8 @@ public sealed class EjecucionesPlacaTests
     private static readonly string[] Lector = [Permisos.LiquidacionesVer];
     private static readonly DateTimeOffset Hoy = new(2026, 12, 10, 15, 0, 0, TimeSpan.Zero);
 
-    internal sealed record Vigencia(int Periodo, decimal? Total, DateOnly? FechaLimite = null, decimal? Avaluo = 1_000_000m, decimal? Impuesto = 0m);
+    internal sealed record Vigencia(
+        int Periodo, decimal? Total, DateOnly? FechaLimite = null, decimal? Avaluo = 1_000_000m, decimal? Impuesto = 0m, bool NoLiquidable = false);
 
     internal sealed record Ejecucion(
         DateTimeOffset Iniciado,
@@ -41,7 +42,8 @@ public sealed class EjecucionesPlacaTests
         string Warnings = "[]",
         string? Propietario = "1020304050",
         DateTimeOffset? Terminado = null,
-        string Departamento = "05");
+        string Departamento = "05",
+        string? Consulta = null);
 
     // ------------------------------------------------------------------ B3
 
@@ -242,7 +244,80 @@ public sealed class EjecucionesPlacaTests
         texto.Should().NotContain("1020304050").And.NotContain("9988776655").And.NotContain("PROPIETARIO");
     }
 
+    // ------------------------------------------------------------------ D (motivo del portal)
+
+    [Fact]
+    public async Task D_vigencia_no_liquidable_trae_el_motivo_del_portal_y_las_demas_null()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = Guid.NewGuid();
+        var limite = new DateOnly(2027, 3, 1);
+        const string consulta = """
+            {"id":"c-1","status":"succeeded","result":{"status":"con_deuda","warnings":[
+              {"code":"period_not_liquidable","field":null,"period":2024,"message":"La vigencia 2024 se encuentra en proceso fiscal"},
+              {"code":"receipt_other_holder","field":null,"period":2025,"message":"Otro texto que no es de vigencia no liquidable"}]}}
+            """;
+        await SembrarAsync(api, empresa, "ABC123", ct, new Ejecucion(Dia(5), Consulta: consulta, Warnings:
+            """[{"code":"period_not_liquidable","field":null,"period":2024},{"code":"receipt_other_holder","field":null,"period":2025}]""",
+            Vigencias: [new Vigencia(2024, null, limite, NoLiquidable: true), new Vigencia(2025, 300_000m, limite)]));
+        await SembrarAsync(api, empresa, "SIN123", ct, new Ejecucion(Dia(5),
+            Vigencias: [new Vigencia(2024, null, limite, NoLiquidable: true)]));
+
+        using var json = await EjecucionesAsync(api, empresa, "ABC123", ct);
+        using var sinMensaje = await EjecucionesAsync(api, empresa, "SIN123", ct);
+
+        var vigencias = json.RootElement.GetProperty("items")[0].GetProperty("vigencias");
+        Vigencia_(vigencias, 2024).GetProperty("motivoNoLiquidable").GetString().Should().Be("La vigencia 2024 se encuentra en proceso fiscal");
+        Vigencia_(vigencias, 2025).GetProperty("motivoNoLiquidable").ValueKind.Should().Be(JsonValueKind.Null, "la vigencia sí es liquidable");
+        Vigencia_(sinMensaje.RootElement.GetProperty("items")[0].GetProperty("vigencias"), 2024).GetProperty("motivoNoLiquidable").ValueKind
+            .Should().Be(JsonValueKind.Null, "sin resultado guardado no se inventa texto");
+    }
+
+    // ------------------------------------------------------------------ procesos fiscales (contrato del webhook §4.2.1)
+
+    [Fact]
+    public async Task Vigencia_con_procesos_fiscales_los_publica_y_activa_coactivo_por_fiscal_processes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await R.ConApiAsync(reloj: new RelojDePrueba(Hoy));
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var empresa = Guid.NewGuid();
+        var limite = new DateOnly(2027, 3, 1);
+        const string consulta = """
+            {"id":"c-1","status":"succeeded","result":{"status":"con_deuda","warnings":[],"pendingPeriods":[
+              {"period":2024,"totalToPay":300000,"fiscalProcesses":[
+                {"code":null,"description":"Cobro Coactivo - Auto de Apertura (Cobro Coactivo)","status":"EN PROCESO","resolutionNumber":"2024001234567"},
+                {"code":null,"description":"Mandamiento de pago","status":"CERRADO","resolutionNumber":null}]},
+              {"period":2025,"totalToPay":884000,"fiscalProcesses":[]}]}}
+            """;
+        await SembrarAsync(api, empresa, "VAL123", ct, new Ejecucion(Dia(5), Consulta: consulta, Departamento: "76",
+            Vigencias: [new Vigencia(2024, 300_000m, limite), new Vigencia(2025, 884_000m, limite)]));
+        await SembrarAsync(api, empresa, "SIN123", ct, new Ejecucion(Dia(5), Vigencias: [new Vigencia(2025, 884_000m, limite)]));
+
+        using var json = await EjecucionesAsync(api, empresa, "VAL123", ct);
+        using var sinResultado = await EjecucionesAsync(api, empresa, "SIN123", ct);
+
+        var vigencias = json.RootElement.GetProperty("items")[0].GetProperty("vigencias");
+        var procesos = Vigencia_(vigencias, 2024).GetProperty("procesosFiscales").EnumerateArray().ToList();
+        procesos.Should().HaveCount(2, "Valle manda la historia completa, también los cerrados");
+        procesos[0].GetProperty("codigo").ValueKind.Should().Be(JsonValueKind.Null);
+        procesos[0].GetProperty("descripcion").GetString().Should().Be("Cobro Coactivo - Auto de Apertura (Cobro Coactivo)");
+        procesos[0].GetProperty("estado").GetString().Should().Be("EN PROCESO");
+        procesos[0].GetProperty("resolucion").GetString().Should().Be("2024001234567", "las resoluciones no se redactan");
+        procesos[1].GetProperty("estado").GetString().Should().Be("CERRADO");
+        Senal(vigencias, 2024, "COACTIVO_O_EMBARGO").GetProperty("texto").GetString().Should().Be("Proceso fiscal o de cobro coactivo");
+        Vigencia_(vigencias, 2025).GetProperty("procesosFiscales").GetArrayLength().Should().Be(0);
+        Senales(vigencias, 2025).Should().NotContain("COACTIVO_O_EMBARGO");
+        Vigencia_(sinResultado.RootElement.GetProperty("items")[0].GetProperty("vigencias"), 2025).GetProperty("procesosFiscales")
+            .ValueKind.Should().Be(JsonValueKind.Array, "siempre un arreglo, también sin resultado guardado");
+    }
+
     // ------------------------------------------------------------------ ayudas
+
+    private static JsonElement Vigencia_(JsonElement vigencias, int periodo) =>
+        vigencias.EnumerateArray().Single(v => v.GetProperty("periodo").GetInt32() == periodo);
 
     private static DateTimeOffset Dia(int dia) => new(2026, 12, dia, 14, 0, 0, TimeSpan.Zero);
 
@@ -311,6 +386,12 @@ public sealed class EjecucionesPlacaTests
             intento.ConsultadoEn = e.Iniciado;
             intento.TerminadoEn = e.Terminado ?? e.Iniciado;
             intento.PropietarioCifrado = item.DocumentoNumeroCifrado;
+            if (e.Consulta is not null)
+            {
+                item.ResultadoCifrado = proteccion.ProtegerResultado(e.Consulta);
+                intento.ResultadoCifrado = item.ResultadoCifrado;
+            }
+
             db.AddRange(lote, item, intento);
             foreach (var v in e.Vigencias ?? [])
             {
@@ -324,6 +405,7 @@ public sealed class EjecucionesPlacaTests
                     Impuesto = v.Impuesto,
                     TotalAPagar = v.Total,
                     Vencimiento = v.FechaLimite,
+                    NoLiquidable = v.NoLiquidable,
                 });
             }
         }
