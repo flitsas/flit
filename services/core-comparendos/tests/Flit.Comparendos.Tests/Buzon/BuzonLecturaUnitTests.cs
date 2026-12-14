@@ -606,6 +606,51 @@ public sealed class BuzonLecturaUnitTests
     }
 
     [Fact]
+    public async Task Una_carpeta_que_falla_tres_lecturas_seguidas_deja_de_frenar_la_marca()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", "{}", HttpStatusCode.Forbidden);
+        http.Responder("mailFolders/F-ARCH/messages?", """{ "value": [ { "id": "B", "internetMessageId": "<b@x>", "subject": "s", "receivedDateTime": "2026-12-12T09:00:00Z", "hasAttachments": false } ] }""");
+        var buzon = Graph(http);
+        var ct = TestContext.Current.CancellationToken;
+        var inicio = DateTimeOffset.Parse("2026-12-09T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+
+        var l1 = await buzon.LeerNuevosAsync(Cursor("2026-12-09T00:00:00Z"), ct);
+        var l2 = await buzon.LeerNuevosAsync(l1.Cursor, ct);
+        BuzonGraph.LeerCursor(l2.Cursor)!.Desde.Should().Be(inicio, "dos fallas seguidas: todavía se espera a la carpeta");
+        l2.CarpetasSaltadas.Should().Be(0);
+
+        var l3 = await buzon.LeerNuevosAsync(l2.Cursor, ct);
+        l3.CarpetasSaltadas.Should().Be(1);
+        l3.Fallas.Should().ContainSingle().Which.Should().StartWith("una carpeta falla desde hace 3 lecturas seguidas y ya no frena el avance (El buzón respondió 403");
+        BuzonGraph.LeerCursor(l3.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-12T09:00:00Z", System.Globalization.CultureInfo.InvariantCulture), "las demás siguen");
+        BuzonGraph.LeerCursor(l3.Cursor)!.Fallas.Should().ContainKey("F-INBOX");
+    }
+
+    [Fact]
+    public async Task No_se_piden_cabeceras_ni_adjuntos_del_ruido_por_encabezado()
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", """
+            { "value": [ { "id": "R", "internetMessageId": "<r@x>", "subject": "Segundo aviso fotomulta N° 1", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": true,
+                           "from": { "emailAddress": { "address": "tramitesvehiculos@rentingcolombia.com" } } },
+                         { "id": "O", "internetMessageId": "<o@x>", "subject": "Respuesta", "receivedDateTime": "2026-12-10T16:00:00Z", "hasAttachments": true,
+                           "from": { "emailAddress": { "address": "pqrs@org.gov.co" } } } ] }
+            """);
+        http.Responder("messages/O/attachments?", """{ "value": [] }""");
+        var opciones = new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", Buzon = "tramitesvehiculos@flitsas.com", EsperaReintentoMs = 1 };
+        var buzon = new BuzonGraph(new HttpClient(http), new TokenGraph(TimeProvider.System), opciones, TimeProvider.System, new FiltroPrevioBuzon(opciones));
+
+        var lectura = await buzon.LeerNuevosAsync(null, TestContext.Current.CancellationToken);
+
+        lectura.Mensajes.Should().HaveCount(2, "el ruido igual se entrega: lo descarta la clasificación");
+        http.Pedidos.Should().NotContain(p => p.Url.Contains("messages/R/", StringComparison.Ordinal) || p.Url.Contains("messages/R?", StringComparison.Ordinal));
+        http.Pedidos.Should().Contain(p => p.Url.Contains("messages/O/attachments", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void La_ruta_del_diagnostico_no_lleva_buzon_ids_ni_consulta()
     {
         BuzonGraph.RutaSegura("https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/mailFolders/AAMkADgxMzQ1ZjQ1LTk0YzktNGE=/messages?$filter=receivedDateTime+ge+x&$skiptoken=abc")

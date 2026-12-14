@@ -81,6 +81,35 @@ public static partial class AcusesEntrega
         return limpio.Length > 150 ? limpio[..150] + "…" : limpio;
     }
 
+    /// <summary>
+    /// REX (ronda 8): lo que ve el cliente (línea de tiempo, lote): solo el código SMTP y un texto neutro, sin nombres de
+    /// servidores ni proveedores. El detalle técnico (<see cref="MotivoCorto"/>) queda en los datos extraídos del correo.
+    /// </summary>
+    public static string MotivoCliente(string? cuerpo)
+    {
+        var texto = Inicio(cuerpo, MaximoTexto);
+        var m = CodigoCompleto().Match(texto);
+        var basico = m.Success ? m.Groups[1].Value : null;
+        var extendido = m.Success ? m.Groups[2].Value : CodigoExtendido().Match(texto) is { Success: true } e ? e.Value : null;
+        var neutro = extendido switch
+        {
+            null => "el buzón del organismo no existe o rechazó el correo",
+            _ when extendido.StartsWith('4') => "el servidor del organismo no lo aceptó por ahora",
+            _ when extendido.Contains(".1.", StringComparison.Ordinal) => "el buzón del organismo no existe",
+            _ when extendido.EndsWith(".2.2", StringComparison.Ordinal) => "el buzón del organismo está lleno",
+            _ when extendido.Contains(".7.", StringComparison.Ordinal) => "el servidor del organismo rechazó el correo",
+            _ => "el buzón del organismo no existe o rechazó el correo",
+        };
+        var codigo = string.Join(' ', new[] { basico, extendido }.Where(x => x is not null));
+        return codigo.Length > 0 ? $"{codigo}, {neutro}" : neutro;
+    }
+
+    [GeneratedRegex(@"\b([45]\d\d)[ \-]([45]\.\d{1,3}\.\d{1,3})\b", RegexOptions.CultureInvariant, 200)]
+    private static partial Regex CodigoCompleto();
+
+    [GeneratedRegex(@"\b[45]\.\d{1,3}\.\d{1,3}\b", RegexOptions.CultureInvariant, 200)]
+    private static partial Regex CodigoExtendido();
+
     private static string Inicio(string? texto, int maximo) => texto is null ? string.Empty : texto.Length > maximo ? texto[..maximo] : texto;
 
     [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, 200)]

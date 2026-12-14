@@ -73,7 +73,8 @@ public static class ComandoEnsayoBuzon
                 DiasIniciales = opciones.Dias, PaginasPorLectura = 100,
             };
             buzon = new BuzonGraph(app.Services.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
-                app.Services.GetRequiredService<TokenGraph>(), ventana, app.Services.GetRequiredService<TimeProvider>());
+                app.Services.GetRequiredService<TokenGraph>(), ventana, app.Services.GetRequiredService<TimeProvider>(),
+                new FiltroPrevioBuzon(buzonOpciones)); // solo ruido: lo ya guardado se sigue evaluando
             origen = "buzón real";
         }
         else

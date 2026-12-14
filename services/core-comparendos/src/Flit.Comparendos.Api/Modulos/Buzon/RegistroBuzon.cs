@@ -41,7 +41,8 @@ public static class RegistroBuzon
                 if (opciones.Produccion && opciones.Restringido)
                     RegistroBuzonLog.ProduccionRestringidaUnaVez(sp.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(RegistroBuzon)));
                 return new BuzonGraph(sp.GetRequiredService<IHttpClientFactory>().CreateClient(BuzonGraph.HttpClientName),
-                    sp.GetRequiredService<TokenGraph>(), opciones, sp.GetRequiredService<TimeProvider>());
+                    sp.GetRequiredService<TokenGraph>(), opciones, sp.GetRequiredService<TimeProvider>(),
+                    new FiltroPrevioBuzon(opciones, sp.GetService<Persistence.ComparendosDb>()));
             });
         }
         else if (simulacion)
