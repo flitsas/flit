@@ -12847,13 +12847,13 @@ paths:
                       consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                   visorUrl:
                     type: string
-                    format: uri
                     nullable: true
+                    example: /api/v1/visor-documento/CfDJ8…/consolidado_TRM-2026-000001_ABC123.pdf
                     description: >
-                      Bug #14912 — URL absoluta propia y de vida corta (5 min, reutilizable en ese lapso) que sirve el PDF
-                      real con su nombre: `{base pública del API}/api/v1/visor-documento/{ticket}/{nombre}`. SOLO para
-                      consolidado y consolidado_maestro en PDF; null en cualquier otro adjunto o si no se pudo resolver
-                      la base pública. El resto de la respuesta no cambia.
+                      Bug #14912 — RUTA relativa a la raíz del API (sin esquema ni host), de vida corta (5 min, reutilizable en
+                      ese lapso), que sirve el PDF real con su nombre: `/api/v1/visor-documento/{ticket}/{nombre}`. El cliente la
+                      resuelve con la base del API de su dominio. SOLO para consolidado y consolidado_maestro en PDF; null en
+                      cualquier otro adjunto. El resto de la respuesta no cambia.
                 required: [url, expiresAt]
         "404": { description: "Trámite o adjunto no encontrado." }
         "503": { description: "No se pudo obtener la URL de previsualización del backend de almacenamiento." }
@@ -13775,13 +13775,13 @@ paths:
                       consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                   visorUrl:
                     type: string
-                    format: uri
                     nullable: true
+                    example: /api/v1/visor-documento/CfDJ8…/consolidado_TRM-2026-000001_ABC123.pdf
                     description: >
-                      Bug #14912 — URL absoluta propia y de vida corta (5 min, reutilizable en ese lapso) que sirve el PDF
-                      real con su nombre: `{base pública del API}/api/v1/visor-documento/{ticket}/{nombre}`. SOLO para
-                      consolidado y consolidado_maestro en PDF; null en cualquier otro adjunto o si no se pudo resolver
-                      la base pública. El resto de la respuesta no cambia.
+                      Bug #14912 — RUTA relativa a la raíz del API (sin esquema ni host), de vida corta (5 min, reutilizable en
+                      ese lapso), que sirve el PDF real con su nombre: `/api/v1/visor-documento/{ticket}/{nombre}`. El cliente la
+                      resuelve con la base del API de su dominio. SOLO para consolidado y consolidado_maestro en PDF; null en
+                      cualquier otro adjunto. El resto de la respuesta no cambia.
                 required: [url, expiresAt]
         "401": { description: "No autenticado." }
         "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }

@@ -24,12 +24,11 @@ public interface IVisorDocumentoTicketProtector
     VisorDocumentoTicket? TryRead(string ticket);
 }
 
-/// <summary>Arma la URL absoluta del visor (necesita la base pública del API, que solo conoce el host HTTP).</summary>
+/// <summary>Arma la ruta del visor, relativa a la raíz del API (el cliente la resuelve con la base del API de su dominio).</summary>
 public interface IVisorDocumentoLinkFactory
 {
     /// <summary>
-    /// <c>{base pública}/api/v1/visor-documento/{ticket}/{nombre escapado}</c>, o <c>null</c> si no se puede determinar
-    /// la base pública (el cliente cae entonces al comportamiento anterior).
+    /// <c>/api/v1/visor-documento/{ticket}/{nombre escapado}</c> (sin esquema ni host), o <c>null</c> si no hay nombre.
     /// </summary>
     string? Create(VisorDocumentoTicket ticket, string filename);
 }

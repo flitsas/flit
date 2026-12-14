@@ -56,7 +56,7 @@ internal static class VisorDocumentoEndpoints
 
         // Rastro (sin ticket ni URL): quién lo pidió no se sabe —es anónimo—, sí qué documento y desde qué IP.
         Servido(loggerFactory.CreateLogger("Flit.Api.VisorDocumento"),
-            data.TenantId, data.InstanceId, data.AttachmentId, http.Connection.RemoteIpAddress?.ToString(), null);
+            data.TenantId, data.InstanceId, data.AttachmentId, VisorDocumentoClientIp.Resolve(http), null);
 
         http.Response.Headers.ContentDisposition = ContentDisposition(download.Filename);
         return Results.Stream(download.Content, "application/pdf", enableRangeProcessing: download.Content.CanSeek);

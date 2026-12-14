@@ -8,8 +8,8 @@ namespace Flit.Tramites.Application.UseCases.ProcedureInstances;
 /// Respuesta del handler de preview-url: URL firmada + tiempo de expiración. Bug #14912 — <paramref name="Filename"/>
 /// es el nombre de entrega (<c>{tipo}_{radicado}_{placa}.pdf</c>) SOLO para el consolidado y el maestro: el
 /// file-manager firma la URL sin nombre, así que el cliente lo usa al guardar el archivo. Null en el resto.
-/// <paramref name="VisorUrl"/> (Bug #14912): URL propia de vida corta que sirve el PDF con su nombre real (solo
-/// consolidado y maestro en PDF; null en el resto o si no se pudo resolver la base pública).
+/// <paramref name="VisorUrl"/> (Bug #14912): RUTA relativa a la raíz del API de vida corta que sirve el PDF con su nombre real
+/// (solo consolidado y maestro en PDF; null en el resto).
 /// </summary>
 public sealed record AttachmentPreviewUrlResult(
     string Url, DateTimeOffset ExpiresAt, string? Filename = null, string? VisorUrl = null);
