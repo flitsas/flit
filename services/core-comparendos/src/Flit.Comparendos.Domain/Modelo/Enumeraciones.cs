@@ -458,6 +458,9 @@ public enum TipoEventoTimeline
 
     /// <summary>Épica #14915: un correo del organismo quedó asociado al DP del comparendo.</summary>
     CorreoOrganismoAsociado,
+
+    /// <summary>Frente 7: SIMIT confirmó la resolución sancionatoria (el comparendo pasó a multa). Lleva la fecha de la fuente.</summary>
+    ResolucionSancionatoria,
 }
 
 /// <summary>Épica #14915: qué es un correo que llegó al buzón de respuestas.</summary>
