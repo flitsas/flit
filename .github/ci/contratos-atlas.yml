@@ -29,12 +29,12 @@
 - { contrato: consultas-administracion, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/administracion.proto, version: 1.0.0 }
 - { contrato: consultas-certificaciones, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/certificaciones.proto, version: 1.0.0 }
 - { contrato: consultas, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/consultas.proto, version: 1.0.0 }
-- { contrato: consultas-fuentes-comparendos, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/fuentes_comparendos.proto, version: 1.1.0 }
+- { contrato: consultas-fuentes-comparendos, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/fuentes_comparendos.proto, version: 1.2.0 }
 - { contrato: consultas-resultado, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/resultado.proto, version: 1.0.0 }
 - { contrato: consultas-validacion-identidad, aplicativo: flit2-core-consultas, tipo: proto, ruta: contracts/proto/flit/consultas/v1/validacion_identidad.proto, version: 1.0.0 }
 - { contrato: identidad, aplicativo: flit2-core-identity, tipo: proto, ruta: contracts/proto/flit/identidad/v1/identidad.proto, version: 1.0.0 }
 - { contrato: notificaciones-mensajes-muertos, aplicativo: flit2-core-notificaciones, tipo: proto, ruta: contracts/proto/flit/notificaciones/v1/mensajes_muertos.proto, version: 1.0.0 }
-- { contrato: notificaciones, aplicativo: flit2-core-notificaciones, tipo: proto, ruta: contracts/proto/flit/notificaciones/v1/notificaciones.proto, version: 1.0.0 }
+- { contrato: notificaciones, aplicativo: flit2-core-notificaciones, tipo: proto, ruta: contracts/proto/flit/notificaciones/v1/notificaciones.proto, version: 1.1.0 }
 - { contrato: platform-errores, aplicativo: flit2-plataforma, tipo: proto, ruta: contracts/proto/flit/platform/v1/errores.proto, version: 1.0.0 }
 - { contrato: platform-tipos, aplicativo: flit2-plataforma, tipo: proto, ruta: contracts/proto/flit/platform/v1/tipos.proto, version: 1.0.0 }
 - { contrato: tramites-catalogos, aplicativo: flit2-core-api, tipo: proto, ruta: contracts/proto/flit/tramites/v1/catalogos.proto, version: 1.0.0 }

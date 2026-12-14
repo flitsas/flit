@@ -117,9 +117,13 @@ public sealed partial class ReportesAutomaticos(ComparendosDb db, ServicioReport
             ("Deuda activa total", $"{Formato.Pesos(k.DeudaActivaTotal)} en {k.ComparendosConDeuda} comparendos"),
             ("Comparendos nuevos", $"{await nuevos.CountAsync(ct).ConfigureAwait(false)} por {Formato.Pesos(await nuevos.SumAsync(c => c.ValorTotal ?? 0, ct).ConfigureAwait(false))}"),
             ("DPs enviados", (await dps.CountAsync(d => d.FechaRadicacion >= a.Desde && d.FechaRadicacion <= a.Hasta && (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido), ct).ConfigureAwait(false)).ToString(CultureInfo.InvariantCulture)),
-            ("DPs respondidos", $"{k.DpFavorables} favorables y {k.DpDesfavorables} desfavorables; {k.DpSinRespuesta} en espera de respuesta"),
-            ("Tasa de éxito de DP", k.TasaExitoDp is { } t ? (t * 100).ToString("0.#", CultureInfo.InvariantCulture).Replace('.', ',') + " %" : "Sin respuestas en el periodo"),
-            ("Ahorro del periodo", Formato.Pesos(k.AhorroAcumulado)),
+            ("DPs respondidos", $"{k.DpFavorables} favorables y {k.DpDesfavorables} desfavorables; {k.DpSinRespuesta} en espera de respuesta"
+                + (k.DpPorConfirmar > 0 ? $"; {k.DpPorConfirmar} favorables por confirmar" : string.Empty)),
+            ("Tasa de éxito de DP", (k.TasaExitoDp is { } t ? (t * 100).ToString("0.#", CultureInfo.InvariantCulture).Replace('.', ',') + " %" : "Sin respuestas en el periodo")
+                + (k.DpPorConfirmar > 0 ? $" (+{k.DpPorConfirmar} por confirmar)" : string.Empty)),
+            // Frente 2: solo lo confirmado; lo por confirmar en una línea aparte.
+            ("Ahorro del periodo", Formato.Pesos(k.AhorroAcumulado) + " (valor al radicar, incluye intereses)"
+                + (k.AhorroPorConfirmar > 0 ? $". Además, {Formato.Pesos(k.AhorroPorConfirmar)} por confirmar" : string.Empty)),
             ("Pagos registrados", $"{await pagos.CountAsync(ct).ConfigureAwait(false)} por {Formato.Pesos(await pagos.SumAsync(p => p.ValorPagado, ct).ConfigureAwait(false))}"),
             ("Radar de vencimientos", $"{k.RadarCantidad} comparendos por {Formato.Pesos(k.RadarValor)} vencen su gestión antes del {Formato.Fecha(k.RadarHasta)}"),
         ], flit);
