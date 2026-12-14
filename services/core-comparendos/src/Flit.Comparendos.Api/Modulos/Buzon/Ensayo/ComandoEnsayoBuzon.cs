@@ -25,7 +25,7 @@ public static class ComandoEnsayoBuzon
         ArgumentNullException.ThrowIfNull(salida);
         if (!Interpretar(args, out var opciones, out var carpeta, out var produccion, out var error))
         {
-            await salida.WriteLineAsync($"{error}\nUso: ensayo-buzon [--dias 1-60] [--max 1-2000] [--salida carpeta] [--con-enlaces] [--produccion] [--perfil-no-deseado]").ConfigureAwait(false);
+            await salida.WriteLineAsync($"{error}\nUso: ensayo-buzon [--dias 1-60] [--max 1-2000] [--salida carpeta] [--con-enlaces] [--produccion] [--perfil-no-deseado] [--sin-pdf] [--max-lecturas-ia 0-1000]").ConfigureAwait(false);
             return 2;
         }
 
@@ -95,14 +95,20 @@ public static class ComandoEnsayoBuzon
             ? "Sin enlaces (predeterminado): no se piden los enlaces de descarga del cuerpo; --con-enlaces los activa."
             : "Con enlaces: se piden los enlaces de descarga del cuerpo (el rastreador de quien envió lo cuenta como clic).").ConfigureAwait(false);
         var conLlave = !string.IsNullOrWhiteSpace(app.Configuration[$"{OpcionesAnthropic.Seccion}:ApiKey"]);
-        await salida.WriteLineAsync(conLlave
-            ? "Los PDF se leen con el lector configurado (consume la llave de lectura)."
+        await salida.WriteLineAsync(opciones.SinPdf
+            ? "Sin PDF (--sin-pdf): no se llama al lector; solo clasificación, ruido y pistas del texto."
+            : conLlave
+            ? $"Los PDF se leen con el lector configurado (consume la llave de lectura; tope {opciones.MaxLecturasIa} lecturas, --max-lecturas-ia)."
             : sp.GetRequiredService<ILectorRespuestaDp>().Disponible ? "Lectura de PDF simulada (sin llave)." : "Sin llave de lectura: solo asunto y cuerpo.").ConfigureAwait(false);
         try
         {
             var reporte = await ensayo.EjecutarAsync(opciones, origen, string.IsNullOrWhiteSpace(buzonOpciones.Buzon) ? "(muestras)" : buzonOpciones.Buzon, ct).ConfigureAwait(false);
             var (json, md) = await EnsayoBuzon.EscribirAsync(reporte, carpeta, ct).ConfigureAwait(false);
             await salida.WriteLineAsync($"{reporte.Leidos} correos evaluados: {string.Join(", ", reporte.PorDecision.Select(kv => $"{kv.Key} = {kv.Value}"))}").ConfigureAwait(false);
+            await salida.WriteLineAsync(string.Create(CultureInfo.InvariantCulture,
+                $"Lecturas de IA: {reporte.LecturasIa} (tope {reporte.MaxLecturasIa}, lectura de PDF: {reporte.LecturaPdf}) · correos que llegaron a la lectura: {reporte.CorreosLeidosConIa} · duración: {reporte.DuracionSegundos:0.0} s")).ConfigureAwait(false);
+            if (reporte.SinIaPorTope > 0)
+                await salida.WriteLineAsync($"Aviso: se llegó al tope de lecturas de IA; {reporte.SinIaPorTope} correos con PDF se evaluaron solo con el texto.").ConfigureAwait(false);
             foreach (var falla in reporte.Fallas)
                 await salida.WriteLineAsync($"Aviso: una carpeta no se leyó completa: {falla}").ConfigureAwait(false);
             if (reporte.PerfilNoDeseado?.Nota is { } nota && nota.Contains("se cortó", StringComparison.Ordinal))
@@ -126,6 +132,8 @@ public static class ComandoEnsayoBuzon
         var max = 300;
         var sinEnlaces = true;
         var perfil = false;
+        var sinPdf = false;
+        var maxIa = 50;
         produccion = false;
         carpeta = Path.Combine(Directory.GetCurrentDirectory(), "ensayo-buzon");
         error = null;
@@ -149,6 +157,13 @@ public static class ComandoEnsayoBuzon
                 case "--con-enlaces":
                     sinEnlaces = false;
                     break;
+                case "--sin-pdf":
+                    sinPdf = true;
+                    break;
+                case "--max-lecturas-ia" when int.TryParse(valor, NumberStyles.None, CultureInfo.InvariantCulture, out var ia) && ia is >= 0 and <= 1000:
+                    maxIa = ia;
+                    i++;
+                    break;
                 case "--perfil-no-deseado":
                     perfil = true;
                     break;
@@ -165,7 +180,7 @@ public static class ComandoEnsayoBuzon
             }
         }
 
-        opciones = new OpcionesEnsayo(dias, max, sinEnlaces, perfil);
+        opciones = new OpcionesEnsayo(dias, max, sinEnlaces, perfil, sinPdf, maxIa);
         return true;
     }
 }

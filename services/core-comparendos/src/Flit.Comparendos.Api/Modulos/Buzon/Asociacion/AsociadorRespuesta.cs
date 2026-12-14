@@ -172,7 +172,8 @@ public sealed partial class AsociadorRespuesta(
     /// los PDF dados con el lector y, si el correo no trae PDF, baja el del enlace a memoria. La usan <see cref="AsociarAsync"/>
     /// (que luego aplica) y el modo ensayo. <paramref name="correo"/> puede no existir en la base.
     /// </summary>
-    public async Task<EvaluacionCorreo> EvaluarAsync(CorreoEntrante correo, IReadOnlyList<PdfParaLeer> pdfs, bool tieneAdjuntosPdf, CancellationToken ct, bool bajarEnlace = true)
+    /// <param name="maxLecturas">Ronda 6 (ensayo): cuántas llamadas al lector se permiten para este correo; 0 = no se lee. Null = las de siempre.</param>
+    public async Task<EvaluacionCorreo> EvaluarAsync(CorreoEntrante correo, IReadOnlyList<PdfParaLeer> pdfs, bool tieneAdjuntosPdf, CancellationToken ct, bool bajarEnlace = true, int? maxLecturas = null)
     {
         ArgumentNullException.ThrowIfNull(correo);
         ArgumentNullException.ThrowIfNull(pdfs);
@@ -193,9 +194,9 @@ public sealed partial class AsociadorRespuesta(
 
         var lecturas = new List<ResultadoLecturaRespuesta>();
         var leidos = 0;
-        if (lector.Disponible)
+        if (lector.Disponible && maxLecturas is not <= 0)
         {
-            foreach (var pdf in leer.Take(opciones.Value.MaxAdjuntosLeidos))
+            foreach (var pdf in leer.Take(Math.Min(opciones.Value.MaxAdjuntosLeidos, maxLecturas ?? int.MaxValue)))
             {
                 if (pdf.Contenido.LongLength > OpcionesAsociacion.MaxBytesAdjunto || !LectorRespuestaDp.EsPdf(pdf.Contenido))
                     continue;

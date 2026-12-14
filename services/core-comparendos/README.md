@@ -94,7 +94,9 @@ Comparendos__Buzon__Buzon=<buzón> Comparendos__Buzon__TenantId=<…> Comparendo
 dotnet run --project src/Flit.Comparendos.Api -- ensayo-buzon --dias 7 --max 300 --salida ./ensayo-buzon
 ```
 
-Sin enlaces por defecto (`--con-enlaces` los pide; cuentan como clic en el rastreador de quien envió). Si una carpeta falla a
+Consumo de IA: el reporte y la consola dicen cuántas lecturas de IA hizo, cuántos correos llegaron a la lectura y cuánto
+tardó; `--max-lecturas-ia` (50 por defecto) es un tope duro: al llegar, lo que falta se evalúa solo con el texto y el reporte
+lo dice; `--sin-pdf` no llama al lector (ensayo barato: clasificación, ruido y pistas del texto). Sin enlaces por defecto (`--con-enlaces` los pide; cuentan como clic en el rastreador de quien envió). Si una carpeta falla a
 mitad, el reporte lo dice con un diagnóstico sin datos (ruta saneada y código HTTP) y la marca no pasa de ella. Con
 `--perfil-no-deseado` agrega el perfil del correo no deseado de la ventana (solo remitente y fecha: total, 20 dominios
 más frecuentes, cuántos de `.gov.co` y cuántos de dominios de organismos conocidos; sin direcciones ni asuntos) para decidir
