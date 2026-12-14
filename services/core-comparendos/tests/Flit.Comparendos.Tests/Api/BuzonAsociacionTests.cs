@@ -914,8 +914,71 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
             t.Should().Contain("spam.com").And.NotContain("juan.perez").And.NotContain("pqrs@movilidad", "solo dominios y conteos");
     }
 
+    // ---------------- Ronda 6: consumo de IA en el ensayo ----------------
+
+    private async Task<Flit.Comparendos.Api.Modulos.Buzon.Ensayo.ReporteEnsayo> EnsayoConPdfsAsync(Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo opciones, int correos, int pdfsPorCorreo = 1)
+    {
+        var dom = $"ia{Aleatorio(6)}.gov.co";
+        var mensajes = Enumerable.Range(0, correos).Select(i => new MensajeBuzon($"<{Guid.NewGuid():N}@ia>", $"pqrs@{dom}", $"Respuesta {i}", Recibido.AddMinutes(-i),
+            "Se da respuesta de fondo a su petición.",
+            Enumerable.Range(0, pdfsPorCorreo).Select(j => new AdjuntoBuzon($"adj-{i}-{j}", $"r{i}-{j}.pdf", "application/pdf", 40)).ToList())).ToList();
+        var buzon = new BuzonDePrueba(mensajes, (from i in Enumerable.Range(0, correos) from j in Enumerable.Range(0, pdfsPorCorreo) select (i, j))
+            .ToDictionary(x => $"adj-{x.i}-{x.j}", x => Pdf($"ia-{x.i}-{x.j}-{Guid.NewGuid():N}")));
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var sp = scope.ServiceProvider;
+        return await new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon(sp.GetRequiredService<ComparendosDb>(), buzon, sp.GetRequiredService<IClasificadorCorreo>(),
+                sp.GetRequiredService<Flit.Comparendos.Api.Modulos.Buzon.Asociacion.AsociadorRespuesta>(), sp.GetRequiredService<ILectorRespuestaDp>(), sp.GetRequiredService<Reloj>())
+            .EjecutarAsync(opciones, "prueba", "pruebas@flitsas.com", Ct);
+    }
+
+    [Fact]
+    public async Task Ensayo_CuentaLasLecturasDeIa_YRespetaElTope()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var antes = api.Lectura.Prompts.Count;
+
+        var r = await EnsayoConPdfsAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(MaxLecturasIa: 2), 3);
+
+        (api.Lectura.Prompts.Count - antes).Should().Be(2, "nunca se pasa del tope");
+        (r.LecturasIa, r.CorreosLeidosConIa, r.SinIaPorTope, r.MaxLecturasIa, r.LecturaPdf).Should().Be((2, 2, 1, 2, "sí"));
+        r.Correos.Count(c => c.LecturaOmitida == "tope de lecturas").Should().Be(1);
+        r.DuracionSegundos.Should().BeGreaterThanOrEqualTo(0);
+        var md = Flit.Comparendos.Api.Modulos.Buzon.Ensayo.EnsayoBuzon.Resumen(r);
+        md.Should().Contain("Lecturas de IA: **2** (tope 2)").And.Contain("correos que llegaron a la lectura: **2**").And.Contain("Se llegó al tope de lecturas de IA: 1");
+        JsonSerializer.Serialize(r).Should().Contain("\"LecturasIa\":2");
+    }
+
+    [Fact]
+    public async Task Ensayo_ElTopeNoSePasaNiConVariosPdfEnUnCorreo()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var antes = api.Lectura.Prompts.Count;
+
+        var r = await EnsayoConPdfsAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(MaxLecturasIa: 1), 1, pdfsPorCorreo: 2);
+
+        (api.Lectura.Prompts.Count - antes).Should().Be(1, "el correo trae 2 PDF pero solo queda 1 lectura");
+        (r.LecturasIa, r.CorreosLeidosConIa).Should().Be((1, 1));
+    }
+
+    [Fact]
+    public async Task Ensayo_SinPdf_NoLlamaAlLector()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var antes = api.Lectura.Prompts.Count;
+
+        var r = await EnsayoConPdfsAsync(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.OpcionesEnsayo(SinPdf: true), 2);
+
+        api.Lectura.Prompts.Count.Should().Be(antes);
+        (r.LecturasIa, r.CorreosLeidosConIa, r.SinIaPorTope, r.LecturaPdf).Should().Be((0, 0, 0, "no (--sin-pdf)"));
+        r.Correos.Should().OnlyContain(c => c.LecturaOmitida == "--sin-pdf");
+        r.Correos.Should().OnlyContain(c => c.Clasificacion == "RespuestaFondo", "la clasificación por el texto sigue");
+    }
+
     [Theory]
     [InlineData(new string[0], 7, 300, true)]
+    [InlineData(new[] { "--sin-pdf", "--max-lecturas-ia", "0" }, 7, 300, true)]
+    [InlineData(new[] { "--max-lecturas-ia", "1001" }, 0, 0, false)]
+    [InlineData(new[] { "--max-lecturas-ia" }, 0, 0, false)]
     [InlineData(new[] { "--sin-enlaces", "--produccion" }, 7, 300, true)]
     [InlineData(new[] { "--con-enlaces", "--perfil-no-deseado" }, 7, 300, true)]
     [InlineData(new[] { "--dias", "3", "--max", "50" }, 3, 50, true)]
@@ -928,8 +991,11 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         var ok = Flit.Comparendos.Api.Modulos.Buzon.Ensayo.ComandoEnsayoBuzon.Interpretar(args, out var opciones, out _, out var produccion, out var error);
         ok.Should().Be(valido, error);
         if (valido)
+        {
             (opciones.Dias, opciones.MaxCorreos, opciones.SinEnlaces, opciones.PerfilNoDeseado, produccion)
                 .Should().Be((dias, max, !args.Contains("--con-enlaces"), args.Contains("--perfil-no-deseado"), args.Contains("--produccion")), "ronda 5: sin enlaces es lo predeterminado");
+            (opciones.SinPdf, opciones.MaxLecturasIa).Should().Be((args.Contains("--sin-pdf"), args.Contains("--max-lecturas-ia") ? 0 : 50), "ronda 6: tope 50 por defecto");
+        }
     }
 
     // ---------------- QA/DEV: buzón real con SoloRemitentes (decisión 2026-12-14) ----------------

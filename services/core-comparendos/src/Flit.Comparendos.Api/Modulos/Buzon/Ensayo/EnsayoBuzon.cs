@@ -20,7 +20,9 @@ namespace Flit.Comparendos.Api.Modulos.Buzon.Ensayo;
 /// <c>--con-enlaces</c> los activa.
 /// </param>
 /// <param name="PerfilNoDeseado">Ronda 4: perfil del correo no deseado (solo dominios y conteos; no cambia qué se lee).</param>
-public sealed record OpcionesEnsayo(int Dias = 7, int MaxCorreos = 300, bool SinEnlaces = true, bool PerfilNoDeseado = false);
+/// <param name="SinPdf">Ronda 6: no llama al lector de IA (solo clasificación, ruido y pistas del texto).</param>
+/// <param name="MaxLecturasIa">Ronda 6: tope de llamadas al lector en todo el ensayo; al llegar, lo que falta se evalúa sin IA.</param>
+public sealed record OpcionesEnsayo(int Dias = 7, int MaxCorreos = 300, bool SinEnlaces = true, bool PerfilNoDeseado = false, bool SinPdf = false, int MaxLecturasIa = 50);
 
 /// <summary>Un dominio de remitente y cuántos correos.</summary>
 public sealed record DominioConteo(string Dominio, int Correos);
@@ -68,7 +70,11 @@ public sealed record CorreoEnsayo(
     string? Metodo,
     decimal? Confianza,
     string? Motivo,
-    string? SentidoSugerido);
+    string? SentidoSugerido)
+{
+    /// <summary>Ronda 6: por qué no se leyó el PDF con IA aunque lo tenía («tope de lecturas» o «--sin-pdf»); null si no aplica.</summary>
+    public string? LecturaOmitida { get; init; }
+}
 
 /// <summary>El reporte completo del ensayo.</summary>
 public sealed record ReporteEnsayo(
@@ -86,6 +92,22 @@ public sealed record ReporteEnsayo(
     IReadOnlyList<CorreoEnsayo> Correos)
 {
     public PerfilNoDeseado? PerfilNoDeseado { get; init; }
+
+    /// <summary>Ronda 6: llamadas al lector de IA hechas en el ensayo.</summary>
+    public int LecturasIa { get; init; }
+
+    /// <summary>Ronda 6: correos que llegaron a la lectura (al menos una llamada).</summary>
+    public int CorreosLeidosConIa { get; init; }
+
+    /// <summary>Ronda 6: correos con PDF que se evaluaron sin IA porque se llegó al tope.</summary>
+    public int SinIaPorTope { get; init; }
+
+    /// <summary>Ronda 6: «sí», «no (--sin-pdf)» o «no (sin llave)».</summary>
+    public string LecturaPdf { get; init; } = string.Empty;
+
+    public int MaxLecturasIa { get; init; }
+
+    public double DuracionSegundos { get; init; }
 
     /// <summary>Ronda 5: carpetas que fallaron a mitad (diagnóstico sin datos del correo).</summary>
     public IReadOnlyList<string> Fallas { get; init; } = [];
@@ -132,8 +154,14 @@ public sealed partial class EnsayoBuzon(
         }).ConfigureAwait(false);
     }
 
+    private int _lecturasIa;
+    private int _correosConIa;
+    private int _sinIaPorTope;
+
     private async Task<ReporteEnsayo> LeerYEvaluarAsync(OpcionesEnsayo opciones, string origen, string direccionBuzon, bool soloLectura, CancellationToken ct)
     {
+        var reloj0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        (_lecturasIa, _correosConIa, _sinIaPorTope) = (0, 0, 0);
         var lectura = await buzon.LeerNuevosAsync(null, ct).ConfigureAwait(false);
         var mensajes = lectura.MensajesUnicos();
         // JULES: en modo restringido (QA/DEV) lo que no es de un probador ni aparece en el reporte: solo se cuenta.
@@ -170,6 +198,12 @@ public sealed partial class EnsayoBuzon(
         {
             PerfilNoDeseado = perfil,
             Fallas = lectura.Fallas,
+            LecturasIa = _lecturasIa,
+            CorreosLeidosConIa = _correosConIa,
+            SinIaPorTope = _sinIaPorTope,
+            MaxLecturasIa = opciones.MaxLecturasIa,
+            LecturaPdf = !lector.Disponible ? "no (sin llave)" : opciones.SinPdf ? "no (--sin-pdf)" : "sí",
+            DuracionSegundos = Math.Round(System.Diagnostics.Stopwatch.GetElapsedTime(reloj0).TotalSeconds, 1),
         };
     }
 
@@ -202,7 +236,20 @@ public sealed partial class EnsayoBuzon(
             Estado = EstadoCorreoEntrante.Pendiente,
             CreadoEn = reloj.Ahora,
         };
-        var e = await asociador.EvaluarAsync(correo, pdfs, pdfs.Count > 0, ct, bajarEnlace: !opciones.SinEnlaces).ConfigureAwait(false);
+        // Ronda 6: lecturas de IA con tope (y ninguna con --sin-pdf). El PDF se baja igual a memoria (para el filtro y el reporte).
+        var restantes = opciones.SinPdf ? 0 : Math.Max(0, opciones.MaxLecturasIa - _lecturasIa);
+        var e = await asociador.EvaluarAsync(correo, pdfs, pdfs.Count > 0, ct, bajarEnlace: !opciones.SinEnlaces, maxLecturas: restantes).ConfigureAwait(false);
+        _lecturasIa += e.PdfsLeidos;
+        if (e.PdfsLeidos > 0)
+            _correosConIa++;
+        string? omitida = null;
+        if (lector.Disponible && e.PdfsLeidos == 0 && (pdfs.Count > 0 || e.PdfEnlace is not null))
+        {
+            omitida = opciones.SinPdf ? "--sin-pdf" : restantes == 0 ? "tope de lecturas" : null;
+            if (omitida == "tope de lecturas")
+                _sinIaPorTope++;
+        }
+
         var candidatos = await CandidatosAsync(e.Candidatos, ct).ConfigureAwait(false);
         bool? delOrganismo = null;
         if ((e.DerechoPeticionId ?? e.Candidatos.FirstOrDefault()) is { } dpId && dpId != Guid.Empty
@@ -223,7 +270,10 @@ public sealed partial class EnsayoBuzon(
             e.PistasValidadas.Select(p => $"{p.Metodo}: {(p.Metodo == MetodoAsociacionCorreo.DocumentoPeticionario ? AsociadorRespuesta.Enmascarar(p.Valor) : p.Valor)} ({p.Origen})").ToList(),
             e.PistasSinCoincidencia, candidatos, decision, e.Metodo?.ToString(), e.Confianza,
             e.Motivo,
-            e.Lectura?.SentidoSugerido?.ToString());
+            e.Lectura?.SentidoSugerido?.ToString())
+        {
+            LecturaOmitida = omitida,
+        };
     }
 
     public const int MaxPaginasPerfil = 40; // 40 × 500 = 20.000 correos
@@ -388,7 +438,10 @@ public sealed partial class EnsayoBuzon(
         sb.AppendLine();
         sb.AppendLine(c, $"- Origen: **{r.Origen}** · buzón `{r.Buzon}` · últimos {r.Dias} días");
         sb.AppendLine(c, $"- Correos evaluados: **{r.Leidos}**{(r.Truncado ? " (hay más: subir `--max`)" : string.Empty)}");
-        sb.AppendLine(c, $"- Lectura de PDF: {(r.LectorDisponible ? "sí" : "no (sin llave: solo asunto y cuerpo)")} · base en solo lectura: {(r.BaseEnSoloLectura ? "sí" : "no")}");
+        sb.AppendLine(c, $"- Lectura de PDF: {r.LecturaPdf} · base en solo lectura: {(r.BaseEnSoloLectura ? "sí" : "no")}");
+        sb.AppendLine(c, $"- Lecturas de IA: **{r.LecturasIa}** (tope {r.MaxLecturasIa}) · correos que llegaron a la lectura: **{r.CorreosLeidosConIa}** · duración: {r.DuracionSegundos.ToString("0.0", c)} s");
+        if (r.SinIaPorTope > 0)
+            sb.AppendLine(c, $"- ⚠️ Se llegó al tope de lecturas de IA: {r.SinIaPorTope} correos con PDF se evaluaron solo con el texto (subir `--max-lecturas-ia` si hace falta).");
         sb.AppendLine("- Nada se guardó: ni correos, ni archivos, ni el punto de lectura del buzón.");
         foreach (var falla in r.Fallas)
             sb.AppendLine(c, $"- ⚠️ Una carpeta no se leyó completa: {falla}");
