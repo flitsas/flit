@@ -97,13 +97,27 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         }
     }
 
-    /// <summary>El corte solo avanza cuando el envío salió (o no había novedades): si falló, lo de ese rango se reintenta.</summary>
+    /// <summary>
+    /// Cuánto se echa atrás el corte que se guarda. La ingesta sella las fechas de un comparendo antes de confirmar su
+    /// transacción: una fila sellada en T1 y confirmada en T3 puede no verse en una lectura hecha en T2, y con el corte en T2
+    /// no saldría nunca. Con el margen esa fila sale en el envío siguiente; a cambio, lo de los últimos minutos puede
+    /// repetirse (preferimos un repetido a una fila perdida).
+    /// </summary>
+    internal static readonly TimeSpan MargenCorte = TimeSpan.FromMinutes(15);
+
+    /// <summary>Tiempo mínimo entre dos «Enviar ahora» de una misma programación.</summary>
+    internal static readonly TimeSpan EsperaEnviarAhora = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// El corte solo avanza cuando el envío salió (o no había novedades): si falló, lo de ese rango se reintenta. Y solo
+    /// AVANZA: «Enviar ahora» y el programado pueden cruzarse y el que llega segundo no lo hace retroceder.
+    /// </summary>
     private async Task GuardarResultadoAsync(Guid id, DateTimeOffset ahora, string resultado, DateTimeOffset? corte, CancellationToken ct)
     {
         var texto = resultado.Length > MaxResultado ? resultado[..MaxResultado] : resultado;
         await db.ConsultasProgramadas.Where(x => x.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimaEjecucion, ahora).SetProperty(x => x.UltimoResultado, texto)
-                .SetProperty(x => x.UltimoCorte, x => corte ?? x.UltimoCorte), ct).ConfigureAwait(false);
+                .SetProperty(x => x.UltimoCorte, x => corte != null && (x.UltimoCorte == null || corte > x.UltimoCorte) ? corte : x.UltimoCorte), ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -174,14 +188,14 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
 
     /// <param name="Error">Si no es null, el motivo por el que no se puede armar (ya en términos de negocio) y lo demás no vale.</param>
     /// <param name="PorCorte">La consulta mira «nuevos o con cambio desde el último envío».</param>
-    /// <param name="Corte">El instante en que se leyeron las filas: el siguiente envío arranca ahí.</param>
+    /// <param name="Corte">Desde dónde arranca el siguiente envío: el instante de la lectura menos <see cref="MargenCorte"/>.</param>
     internal sealed record Armado(string? Error, string Asunto, string Html, ComparendoQueryResult? Resultado, byte[]? Excel, string Archivo, bool PorCorte,
         DateTimeOffset Corte);
 
     /// <summary>Corre la consulta y arma asunto, cuerpo y Excel. No envía ni guarda nada.</summary>
     internal async Task<Armado> ArmarAsync(ParametrosEnvio p, CancellationToken ct)
     {
-        var corte = reloj.Ahora;
+        var corte = reloj.Ahora - MargenCorte;
         Armado Falla(string motivo) => new(motivo, string.Empty, string.Empty, null, null, string.Empty, false, corte);
 
         var consulta = await db.ConsultasGuardadas.AsNoTracking()

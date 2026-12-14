@@ -319,10 +319,16 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
             .ToDictionaryAsync(n => n.Id, ct).ConfigureAwait(false);
         var comparendoIds = cargas.Select(x => x.C.Id).ToList();
         // La resolución más reciente de cada comparendo (la tabla trae las de SIMIT y las de la consulta de resoluciones).
-        var resoluciones = (await db.Resoluciones.AsNoTracking().Where(r => r.ComparendoId != null && comparendoIds.Contains(r.ComparendoId.Value))
-                .Select(r => new { Id = r.ComparendoId!.Value, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false))
+        // Con la empresa del comparendo, además de su id: el aislamiento no depende de que el id sea único.
+        var tenantIds = cargas.Select(x => x.C.TenantId).Distinct().ToList();
+        var tenantDe = cargas.ToDictionary(x => x.C.Id, x => x.C.TenantId);
+        // Como la bandeja: primero las que tienen fecha, la más reciente primero; las sin fecha al final; a igual fecha, por número.
+        var resoluciones = (await db.Resoluciones.AsNoTracking()
+                .Where(r => r.ComparendoId != null && tenantIds.Contains(r.TenantId) && comparendoIds.Contains(r.ComparendoId.Value))
+                .Select(r => new { Id = r.ComparendoId!.Value, r.TenantId, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false))
+            .Where(r => tenantDe[r.Id] == r.TenantId)
             .GroupBy(r => r.Id)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero, StringComparer.Ordinal).First().Numero);
+            .ToDictionary(g => g.Key, g => g.OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero, StringComparer.Ordinal).First().Numero);
         var tipologiaIds = cargas.Where(x => x.Dp is not null).Select(x => x.Dp!.TipologiaId).Distinct().ToList();
         var tipologias = await db.Tipologias.AsNoTracking().Where(t => tipologiaIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Nombre, ct).ConfigureAwait(false);
