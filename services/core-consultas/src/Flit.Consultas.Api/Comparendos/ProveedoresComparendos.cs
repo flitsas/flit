@@ -240,7 +240,21 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
 
         void Agregar(ComparendoDeFuente c)
         {
-            porNumero.TryAdd(c.Numero, c);
+            if (porNumero.TryAdd(c.Numero, c))
+                return;
+            // Mismo número en otra lista: la primera gana, pero una resolución trae lo que la multa no sabe (número y fecha
+            // de la resolución, etc.). Se completa lo que falte y el origen pasa a «resoluciones»: es la lista con la prueba.
+            if (c.ListaOrigen != "resoluciones")
+                return;
+            var e = porNumero[c.Numero];
+            if (!e.HasNumeroResolucion && c.HasNumeroResolucion) e.NumeroResolucion = c.NumeroResolucion;
+            if (!e.HasFechaResolucion && c.HasFechaResolucion) e.FechaResolucion = c.FechaResolucion;
+            if (!e.HasFechaImposicion && c.HasFechaImposicion) e.FechaImposicion = c.FechaImposicion;
+            if (!e.HasSecretaria && c.HasSecretaria) e.Secretaria = c.Secretaria;
+            if (!e.HasValorTotal && c.HasValorTotal) e.ValorTotal = c.ValorTotal;
+            if (!e.HasNombreInfractor && c.HasNombreInfractor) e.NombreInfractor = c.NombreInfractor;
+            if (!e.HasEstadoFuente && c.HasEstadoFuente) e.EstadoFuente = c.EstadoFuente;
+            e.ListaOrigen = "resoluciones";
         }
 
         foreach (var m in datos.Multas ?? [])
