@@ -784,7 +784,8 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
     private sealed class BuzonDePrueba(IReadOnlyList<MensajeBuzon> mensajes, Dictionary<string, byte[]> adjuntos) : IBuzonCorreo
     {
         public bool Conectado => true;
-        public Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct) => Task.FromResult(new LecturaBuzon(mensajes, "fin"));
+        public Task<LecturaBuzon> LeerNuevosAsync(string? cursor, CancellationToken ct) =>
+            Task.FromResult(new LecturaBuzon(mensajes, "fin") { Excluidos = new Dictionary<string, int> { ["Elementos enviados"] = 2 } });
         public Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct) => Task.FromResult(adjuntos[idAdjunto]);
     }
 
@@ -813,7 +814,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
             new($"<{Guid.NewGuid():N}@org>", $"pqrs@{dom}", $"Respuesta a su petición {a.Radicado}", Recibido,
                 $"Señor(a) con cédula {a.Documento} (o 1.036.987.654) y correo juan.perez@gmail.com: adjuntamos la respuesta.", [new AdjuntoBuzon("adj-1", $"respuesta_{a.Documento}.pdf", "application/pdf", 40)])
             {
-                AutenticacionRemitente = DmarcPasa(dom),
+                AutenticacionRemitente = DmarcPasa(dom), Carpeta = "Respuestas organismos",
             },
             new($"<{Guid.NewGuid():N}@flit>", "notificaciones@flitsas.com", "Trámite FT1-0000123", Recibido, "Su trámite avanzó.", []),
             new($"<{Guid.NewGuid():N}@otro>", $"info@otro{Aleatorio(6)}.gov.co", "Comunicado", Recibido, "Sin datos.", []),
@@ -835,6 +836,8 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
         (await ConteosAsync()).Should().Be(antes, "el ensayo no escribe nada");
         reporte.BaseEnSoloLectura.Should().BeTrue();
         reporte.Leidos.Should().Be(4);
+        reporte.PorCarpeta.Should().Contain(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.CarpetaEnsayo("Respuestas organismos", 1, false))
+            .And.Contain(new Flit.Comparendos.Api.Modulos.Buzon.Ensayo.CarpetaEnsayo("Elementos enviados", 2, true));
         var porEnlace = reporte.Correos.Single(c => c.Remitente == $"comunicaciones@{dom}");
         porEnlace.Decision.Should().Be($"Asociaría al DP {b.Radicado} por el radicado del DP");
         porEnlace.SentidoSugerido.Should().Be("Desfavorable");
@@ -856,7 +859,7 @@ public sealed class BuzonAsociacionTests(ApiBuzon api) : IClassFixture<ApiBuzon>
             texto.Should().Contain(a.Documento[^4..]);
         }
 
-        md.Should().Contain("Asociaría");
+        md.Should().Contain("Asociaría").And.Contain("| Elementos enviados | 2 | no (excluida) |");
 
         // El reporte en disco: JSON y Markdown, sin BOM.
         var carpeta = Path.Combine(Path.GetTempPath(), $"ensayo-{Guid.NewGuid():N}");

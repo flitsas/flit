@@ -106,6 +106,12 @@ public sealed class OpcionesBuzon
     /// <summary>En la primera lectura (sin cursor) solo se traen los correos de estos últimos días.</summary>
     public int DiasIniciales { get; set; } = 7;
 
+    /// <summary>
+    /// Ronda 3: cada lectura vuelve a mirar este margen antes de la última fecha leída (correos que llegan con la hora un poco
+    /// atrás o que se mueven de una carpeta excluida). Lo repetido lo descarta el Message-ID.
+    /// </summary>
+    public int SolapeMinutos { get; set; } = 60;
+
     /// <summary>Páginas (de hasta 50 correos) por lectura; lo que falte sigue en la próxima con el cursor.</summary>
     public int PaginasPorLectura { get; set; } = 10;
 
@@ -113,10 +119,24 @@ public sealed class OpcionesBuzon
     public string? CarpetaMuestras { get; set; }
 
     /// <summary>Dominios o direcciones cuyo tráfico es ajeno a los DP (V1 de trámites): no se guarda.</summary>
-    public List<string> RemitentesRuido { get; set; } = ["flitsas.com"];
+    /// <remarks>
+    /// Ronda 3: por defecto también la cuenta desde la que Renting manda los avisos a conductores (llega copia a este buzón,
+    /// decenas al día). La configuración SUMA a esta lista (no la reemplaza).
+    /// </remarks>
+    public List<string> RemitentesRuido { get; set; } = ["flitsas.com", "tramitesvehiculos@rentingcolombia.com"];
 
     /// <summary>Expresiones (sobre el asunto y el comienzo del cuerpo) del tráfico de trámites de V1: no se guarda.</summary>
-    public List<string> AsuntosRuido { get; set; } = [@"\bFT\d-\d{5,}\b"];
+    /// <remarks>
+    /// Ronda 3: también las plantillas de los avisos de fotomulta a conductores, ANCLADAS al comienzo del asunto (una
+    /// respuesta de un organismo que mencione «fotomulta» más adelante no cae aquí).
+    /// </remarks>
+    public List<string> AsuntosRuido { get; set; } =
+    [
+        @"\bFT\d-\d{5,}\b",
+        @"^\s*Informaci[oó]n\s+sobre\s+la\s+fotomulta\b",
+        @"^\s*(Primer|Segundo|Tercer|[UÚ]ltimo)\s+aviso\s+(de\s+)?(la\s+)?fotomulta\b",
+        @"^\s*Recordatorio\s+(de\s+)?pago\s+(de\s+)?(la\s+)?fotomulta\b",
+    ];
 
     public bool EsBuzonProduccionSinPermiso =>
         !Produccion && !Restringido && string.Equals(Buzon.Trim(), BuzonProduccion, StringComparison.OrdinalIgnoreCase);

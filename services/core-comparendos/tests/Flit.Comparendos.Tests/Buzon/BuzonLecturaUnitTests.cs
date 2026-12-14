@@ -196,6 +196,52 @@ public sealed class BuzonLecturaUnitTests
         Clasificador.Clasificar(m).Should().Be(ClasificacionCorreo.RespuestaFondo);
     }
 
+    [Theory]
+    [InlineData("tramitesvehiculos@rentingcolombia.com", "Respuesta a su petición", "Se da respuesta de fondo")]
+    [InlineData("avisos@otra.com", "Información sobre la fotomulta N° 05001000000012345678 asociada al vehículo con placa ABC123", "Hola")]
+    [InlineData("avisos@otra.com", "Segundo aviso fotomulta N° 0500100000001234 asociada al vehículo con placa ABC123", "Hola")]
+    [InlineData("avisos@otra.com", "Recordatorio pago fotomulta N° 0500100000001234", "Hola")]
+    [InlineData("avisos@otra.com", "Último aviso de fotomulta", "Hola")]
+    public void Los_avisos_de_fotomulta_a_conductores_son_ruido_por_defecto(string remitente, string asunto, string cuerpo) =>
+        Clasificador.Clasificar(new MensajeBuzon($"<{Guid.NewGuid():N}@x>", remitente, asunto, DateTimeOffset.UtcNow, cuerpo, [])).Should().Be(ClasificacionCorreo.Ruido);
+
+    [Fact]
+    public void Una_respuesta_del_organismo_que_menciona_la_fotomulta_no_es_ruido()
+    {
+        var m = new MensajeBuzon("<r@x>", "pqrs@medellin.gov.co", "Respuesta a su derecho de petición sobre la fotomulta N° 0500100000001234", DateTimeOffset.UtcNow,
+            "En respuesta a su petición, se resuelve de fondo.", []);
+        Clasificador.Clasificar(m).Should().Be(ClasificacionCorreo.RespuestaFondo);
+        Clasificador.Clasificar(m with { Asunto = "RE: Segundo aviso fotomulta N° 0500100000001234" }).Should().Be(ClasificacionCorreo.RespuestaFondo,
+            "solo el asunto que EMPIEZA con la plantilla es ruido");
+    }
+
+    [Fact]
+    public async Task Si_el_enlace_de_pagina_caduca_siempre_la_lectura_igual_avanza()
+    {
+        var http = new HttpFalso();
+        http.Responder("/messages?$select=", """
+            { "value": [ { "id": "A", "internetMessageId": "<a@x>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ],
+              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/g/messages?$skiptoken=caduca" }
+            """);
+        http.Responder("$skiptoken=caduca", "{}", HttpStatusCode.Gone);
+        var buzon = Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", PaginasPorLectura = 1, Buzon = "tramitesvehiculos@flitsas.com", SolapeMinutos = 60 });
+        var ct = TestContext.Current.CancellationToken;
+
+        var primera = await buzon.LeerNuevosAsync(null, ct);
+        await buzon.LeerNuevosAsync(primera.Cursor, ct);
+
+        http.Pedidos.Last(p => p.Url.Contains("/messages?$select=", StringComparison.Ordinal)).Url
+            .Should().Contain("ge+2026-12-10T14:00:00Z", "se reanuda desde lo ya leído menos el solape, no desde el comienzo de la ventana");
+    }
+
+    [Fact]
+    public void Una_expresion_de_ruido_que_se_pasa_del_tiempo_no_tumba_la_lectura()
+    {
+        var lenta = new ClasificadorReglas(new OpcionesBuzon { AsuntosRuido = [@"^(a+)+$"] });
+        var m = new MensajeBuzon("<l@x>", "pqrs@medellin.gov.co", new string('a', 40) + "!", DateTimeOffset.UtcNow, "Se da respuesta de fondo.", []);
+        lenta.Clasificar(m).Should().Be(ClasificacionCorreo.RespuestaFondo);
+    }
+
     [Fact]
     public void El_ruido_se_puede_configurar_por_direccion_y_asunto()
     {
@@ -254,22 +300,38 @@ public sealed class BuzonLecturaUnitTests
         new(new HttpClient(http), new TokenGraph(TimeProvider.System),
             opciones ?? new OpcionesBuzon { TenantId = "tenant", ClientId = "cliente", ClientSecret = "secreto", Buzon = "tramitesvehiculos@flitsas.com" }, TimeProvider.System);
 
+    /// <summary>Carpetas excluidas tal como las devuelve la API por su nombre conocido.</summary>
+    private static void Excluidas(HttpFalso http)
+    {
+        http.Responder("mailFolders/sentitems?", """{ "id": "F-SENT", "displayName": "Elementos enviados" }""");
+        http.Responder("mailFolders/drafts?", """{ "id": "F-DRAFT", "displayName": "Borradores" }""");
+        http.Responder("mailFolders/deleteditems?", """{ "id": "F-DEL", "displayName": "Elementos eliminados" }""");
+        http.Responder("mailFolders/junkemail?", """{ "id": "F-JUNK", "displayName": "Correo no deseado" }""");
+        http.Responder("mailFolders/F-INBOX?", """{ "displayName": "Bandeja de entrada" }""");
+        http.Responder("mailFolders/F-ARCH?", """{ "displayName": "Avisos Renting" }""");
+        // Una carpeta borrada queda DENTRO de Elementos eliminados (con su propia subcarpeta).
+        http.Responder("mailFolders/F-DEL/childFolders?", """{ "value": [ { "id": "F-DEL-1", "childFolderCount": 1 } ] }""");
+        http.Responder("mailFolders/F-DEL-1/childFolders?", """{ "value": [ { "id": "F-DEL-2", "childFolderCount": 0 } ] }""");
+    }
+
     [Fact]
-    public async Task El_real_lee_por_paginas_y_devuelve_el_enlace_delta_como_cursor_solo_con_GET()
+    public async Task El_real_lee_todas_las_carpetas_menos_las_excluidas_por_paginas_solo_con_GET()
     {
         var http = new HttpFalso();
-        http.Responder("messages/delta?", """
+        Excluidas(http);
+        http.Responder("/messages?$select=", """
             { "value": [
-                { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "Radicación exitosa", "receivedDateTime": "2026-12-10T15:00:00Z",
+                { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "Radicación exitosa", "receivedDateTime": "2026-12-10T15:00:00Z", "parentFolderId": "F-INBOX",
                   "from": { "emailAddress": { "address": "pqr@transito.gov.co", "name": "PQR" } }, "body": { "content": "texto" }, "hasAttachments": true },
-                { "id": "BBB", "@removed": { "reason": "deleted" } }
+                { "id": "ENV", "internetMessageId": "<enviado@flit>", "subject": "DP", "receivedDateTime": "2026-12-10T16:00:00Z", "parentFolderId": "F-SENT", "hasAttachments": true },
+                { "id": "BAS", "internetMessageId": "<basura@x>", "subject": "x", "receivedDateTime": "2026-12-10T17:00:00Z", "parentFolderId": "F-JUNK", "hasAttachments": true },
+                { "id": "SUB", "internetMessageId": "<borrada@x>", "subject": "x", "receivedDateTime": "2026-12-10T18:00:00Z", "parentFolderId": "F-DEL-2", "hasAttachments": true }
               ],
-              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/0000-guid/mailFolders/inbox/messages/delta?$skiptoken=p2" }
+              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/0000-guid/messages?$skiptoken=p2" }
             """);
         http.Responder("$skiptoken=p2", """
-            { "value": [ { "id": "CCC", "internetMessageId": "<dos@org>", "subject": "Respuesta", "receivedDateTime": "2026-12-11T15:00:00Z",
-                           "from": { "emailAddress": { "address": "otro@transito.gov.co" } }, "hasAttachments": false } ],
-              "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/0000-guid/mailFolders/inbox/messages/delta?$deltatoken=d1" }
+            { "value": [ { "id": "CCC", "internetMessageId": "<dos@org>", "subject": "Respuesta", "receivedDateTime": "2026-12-11T15:00:00Z", "parentFolderId": "F-ARCH",
+                           "from": { "emailAddress": { "address": "otro@transito.gov.co" } }, "hasAttachments": false } ] }
             """);
         http.Responder("messages/AAA/attachments?", """
             { "value": [
@@ -283,8 +345,11 @@ public sealed class BuzonLecturaUnitTests
         var buzon = Graph(http);
         var lectura = await buzon.LeerNuevosAsync(null, TestContext.Current.CancellationToken);
 
-        lectura.Cursor.Should().EndWith("$deltatoken=d1");
-        lectura.Mensajes.Select(m => m.MessageId).Should().Equal("<uno@org>", "<dos@org>");
+        lectura.Mensajes.Select(m => (m.MessageId, m.Carpeta)).Should().Equal(("<uno@org>", "Bandeja de entrada"), ("<dos@org>", "Avisos Renting"));
+        lectura.Excluidos.Should().BeEquivalentTo(new Dictionary<string, int> { ["Elementos enviados"] = 1, ["Correo no deseado"] = 1, ["Elementos eliminados"] = 1 },
+            "una subcarpeta de Elementos eliminados también se excluye (JULES)");
+        lectura.Pendiente.Should().BeFalse();
+        BuzonGraph.LeerCursor(lectura.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-11T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture), "la marca es el correo más reciente visto");
         var uno = lectura.Mensajes[0];
         uno.Remitente.Should().Be("pqr@transito.gov.co");
         uno.Adjuntos.Should().ContainSingle().Which.IdEnBuzon.Should().Be("AAA|AT1");
@@ -293,20 +358,24 @@ public sealed class BuzonLecturaUnitTests
         http.Pedidos.Where(p => p.Url.StartsWith("https://graph.microsoft.com/", StringComparison.Ordinal))
             .Should().OnlyContain(p => p.Metodo == "GET", "el buzón lo comparte V1: nunca se mueve, marca ni borra");
         http.Pedidos.Should().ContainSingle(p => p.Metodo == "POST").Which.Url.Should().Contain("login.microsoftonline.com/tenant/");
-        http.Pedidos[1].Url.Should().StartWith(Base + "mailFolders/inbox/messages/delta?").And.Contain("receivedDateTime+ge+");
-        http.Pedidos[1].Autorizacion.Should().Be("Bearer token-falso");
+        http.Pedidos.Should().NotContain(p => p.Url.Contains("messages/ENV", StringComparison.Ordinal) || p.Url.Contains("messages/BAS", StringComparison.Ordinal) || p.Url.Contains("messages/SUB", StringComparison.Ordinal),
+            "de las carpetas excluidas no se piden adjuntos ni cabeceras");
+        foreach (var conocida in BuzonGraph.CarpetasExcluidas)
+            http.Pedidos.Should().Contain(p => p.Url.StartsWith(Base + "mailFolders/" + conocida + "?", StringComparison.Ordinal), "se resuelven por nombre conocido, no por texto");
+        var consulta = http.Pedidos.First(p => p.Url.Contains("/messages?$select=", StringComparison.Ordinal));
+        consulta.Url.Should().StartWith(Base + "messages?").And.Contain("receivedDateTime+ge+").And.Contain("$orderby=receivedDateTime+asc").And.NotContain("mailFolders/inbox");
+        consulta.Autorizacion.Should().Be("Bearer token-falso");
     }
 
     [Fact]
     public async Task El_real_toma_la_primera_cabecera_de_autenticacion_recortada_y_null_si_no_hay()
     {
         var http = new HttpFalso();
-        http.Responder("messages/delta?", """
+        http.Responder("/messages?$select=", """
             { "value": [
                 { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false },
                 { "id": "BBB", "internetMessageId": "<dos@org>", "subject": "s", "receivedDateTime": "2026-12-10T16:00:00Z", "hasAttachments": false }
-              ],
-              "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=d" }
+              ] }
             """);
         var larga = "spf=pass; dmarc=pass header.from=transito.gov.co; " + new string('x', 1200);
         http.Responder("messages/AAA?$select=internetMessageHeaders", $$"""
@@ -325,48 +394,63 @@ public sealed class BuzonLecturaUnitTests
         http.Pedidos.Where(p => p.Url.Contains("internetMessageHeaders", StringComparison.Ordinal)).Should().OnlyContain(p => p.Metodo == "GET");
     }
 
+    private static string Cursor(string desde, string? pagina = null) =>
+        System.Text.Json.JsonSerializer.Serialize(new { desde, maximo = (string?)null, pagina });
+
     [Fact]
-    public async Task El_real_sigue_un_cursor_valido_y_descarta_uno_que_apunte_a_otro_servidor()
+    public async Task El_real_sigue_desde_la_marca_con_solape_y_descarta_una_pagina_de_otro_servidor_o_un_cursor_viejo()
     {
         var http = new HttpFalso();
-        http.Responder("messages/delta", """{ "value": [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=d2" }""");
-        var buzon = Graph(http);
+        http.Responder("/messages?$select=", """{ "value": [] }""");
+        http.Responder("$skiptoken=p9", """{ "value": [] }""");
+        var buzon = Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", Buzon = "tramitesvehiculos@flitsas.com", SolapeMinutos = 30 });
         var ct = TestContext.Current.CancellationToken;
 
-        await buzon.LeerNuevosAsync("https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=d1", ct);
-        await buzon.LeerNuevosAsync("https://atacante.test/v1.0/users/g/messages/delta", ct);
-        await buzon.LeerNuevosAsync("https://graph.microsoft.com:8443/v1.0/users/g/messages/delta", ct);
+        var r1 = await buzon.LeerNuevosAsync(Cursor("2026-12-10T15:00:00Z"), ct);
+        await buzon.LeerNuevosAsync(Cursor("2026-12-10T15:00:00Z", "https://graph.microsoft.com/v1.0/users/g/messages?$skiptoken=p9"), ct);
+        await buzon.LeerNuevosAsync(Cursor("2026-12-10T15:00:00Z", "https://atacante.test/v1.0/users/g/messages?$skiptoken=p9"), ct);
+        await buzon.LeerNuevosAsync("https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=viejo", ct);
 
-        var gets = http.Pedidos.Where(p => p.Metodo == "GET").Select(p => p.Url).ToList();
-        gets[0].Should().EndWith("$deltatoken=d1");
-        gets[1].Should().StartWith(Base, "un cursor de otro servidor se ignora y se lee desde el principio");
-        gets[2].Should().StartWith(Base);
+        var lecturas = http.Pedidos.Where(p => p.Metodo == "GET" && (p.Url.Contains("/messages?", StringComparison.Ordinal))).Select(p => p.Url).ToList();
+        lecturas[0].Should().Contain("receivedDateTime+ge+2026-12-10T14:30:00Z", "repite el solape antes de la marca");
+        lecturas[1].Should().EndWith("$skiptoken=p9");
+        lecturas[2].Should().StartWith(Base).And.Contain("ge+2026-12-10T14:30:00Z", "un enlace de otro servidor se ignora");
+        lecturas[3].Should().StartWith(Base).And.NotContain("2026-12-10", "el cursor delta de antes vuelve a la ventana inicial");
+        BuzonGraph.LeerCursor(r1.Cursor)!.Desde.Should().Be(DateTimeOffset.Parse("2026-12-10T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture), "sin correos la marca no se mueve");
         const string configurado = "tramitesvehiculos@flitsas.com";
         BuzonGraph.CursorValido("http://graph.microsoft.com/v1.0/users/g/messages", configurado).Should().BeFalse();
         BuzonGraph.CursorValido("https://user:clave@graph.microsoft.com/v1.0/users/g/messages", configurado).Should().BeFalse();
         BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/g/drive/items/messages", configurado).Should().BeFalse();
-        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/gerente%40flitsas.com/messages/delta?$deltatoken=x", configurado).Should().BeFalse("otro buzón");
-        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/mailFolders/inbox/messages/delta?$deltatoken=x", configurado).Should().BeTrue();
-        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/0000-guid/mailFolders('inbox')/messages/delta?$skiptoken=x", configurado).Should().BeTrue();
+        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/gerente%40flitsas.com/messages?$skiptoken=x", configurado).Should().BeFalse("otro buzón");
+        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/tramitesvehiculos%40flitsas.com/messages?$skiptoken=x", configurado).Should().BeTrue();
+        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/g/mailFolders/sentitems/messages?$skiptoken=x", configurado).Should().BeFalse("JULES: una página de una carpeta no se sigue");
+        BuzonGraph.CursorValido("https://graph.microsoft.com/v1.0/users/g/messages/delta?$deltatoken=x", configurado).Should().BeFalse();
+        BuzonGraph.LeerCursor("{}").Should().BeNull("GIA: sin «desde» no se lee desde el año 1");
+        BuzonGraph.LeerCursor("""{"pagina":null}""").Should().BeNull();
+        var largo = BuzonGraph.Serializar(new BuzonGraph.CursorFechas(DateTimeOffset.UnixEpoch, null, "https://graph.microsoft.com/v1.0/users/g/messages?$skiptoken=" + new string('x', 5000)));
+        largo.Length.Should().BeLessThanOrEqualTo(BuzonGraph.MaximoCursor);
+        BuzonGraph.LeerCursor(largo)!.Pagina.Should().BeNull("un enlace que no cabe en la columna se descarta y se sigue desde la marca");
+        BuzonGraph.Serializar(new BuzonGraph.CursorFechas(DateTimeOffset.UnixEpoch, null, "https://x/?a=1&b=c+d")).Should().Contain("a=1&b=c+d", "sin escapes que alarguen el cursor");
     }
 
     [Fact]
-    public async Task Si_el_cursor_caduco_vuelve_a_leer_la_ventana_inicial()
+    public async Task Si_la_pagina_caduco_vuelve_a_consultar_desde_la_marca()
     {
         var http = new HttpFalso();
-        http.Responder("$deltatoken=viejo", "{}", HttpStatusCode.Gone);
-        http.Responder("receivedDateTime+ge+", """{ "value": [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=nuevo" }""");
+        http.Responder("$skiptoken=viejo", "{}", HttpStatusCode.Gone);
+        http.Responder("receivedDateTime+ge+", """{ "value": [ { "id": "A", "internetMessageId": "<a@x>", "subject": "s", "receivedDateTime": "2026-12-12T10:00:00Z", "hasAttachments": false } ] }""");
 
-        var lectura = await Graph(http).LeerNuevosAsync("https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=viejo", TestContext.Current.CancellationToken);
+        var lectura = await Graph(http).LeerNuevosAsync(Cursor("2026-12-10T15:00:00Z", "https://graph.microsoft.com/v1.0/users/g/messages?$skiptoken=viejo"), TestContext.Current.CancellationToken);
 
-        lectura.Cursor.Should().EndWith("$deltatoken=nuevo");
+        lectura.Mensajes.Should().ContainSingle();
+        BuzonGraph.LeerCursor(lectura.Cursor)!.Should().Be(new BuzonGraph.CursorFechas(DateTimeOffset.Parse("2026-12-12T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture), null, null));
     }
 
     [Fact]
     public async Task El_real_falla_entero_si_la_api_responde_error_y_reusa_el_token()
     {
         var http = new HttpFalso();
-        http.Responder("messages/delta", "{}", HttpStatusCode.TooManyRequests);
+        http.Responder("/messages?$select=", "{}", HttpStatusCode.TooManyRequests);
         var buzon = Graph(http);
 
         var leer = () => buzon.LeerNuevosAsync(null, TestContext.Current.CancellationToken);
@@ -392,7 +476,7 @@ public sealed class BuzonLecturaUnitTests
             .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
         var pfx = Convert.ToBase64String(cert.Export(X509ContentType.Pkcs12, "clave"));
         var http = new HttpFalso();
-        http.Responder("messages/delta", """{ "value": [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/messages/delta?$deltatoken=d" }""");
+        http.Responder("/messages?$select=", """{ "value": [] }""");
 
         await Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", CertificadoBase64 = pfx, CertificadoClave = "clave", Buzon = "tramitesvehiculos@flitsas.com" })
             .LeerNuevosAsync(null, TestContext.Current.CancellationToken);
@@ -453,16 +537,15 @@ public sealed class BuzonLecturaUnitTests
     // ---------- Lector real: páginas y casos raros ----------
 
     [Fact]
-    public async Task El_real_al_agotar_las_paginas_deja_el_siguiente_enlace_como_cursor_y_sigue_desde_ahi()
+    public async Task El_real_al_agotar_las_paginas_deja_el_siguiente_enlace_y_no_mueve_la_marca_hasta_terminar()
     {
         var http = new HttpFalso();
-        http.Responder("messages/delta?", """
+        http.Responder("/messages?$select=", """
             { "value": [ { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ],
-              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$skiptoken=p2" }
+              "@odata.nextLink": "https://graph.microsoft.com/v1.0/users/g/messages?$skiptoken=p2" }
             """);
         http.Responder("$skiptoken=p2", """
-            { "value": [ { "id": "BBB", "subject": "sin id de internet", "hasAttachments": false } ],
-              "@odata.deltaLink": "https://graph.microsoft.com/v1.0/users/g/mailFolders/inbox/messages/delta?$deltatoken=d1" }
+            { "value": [ { "id": "BBB", "subject": "sin id de internet", "receivedDateTime": "2026-12-11T09:00:00Z", "hasAttachments": false } ] }
             """);
         var buzon = Graph(http, new OpcionesBuzon { TenantId = "t", ClientId = "c", ClientSecret = "s", PaginasPorLectura = 1, Buzon = "tramitesvehiculos@flitsas.com" });
         var ct = TestContext.Current.CancellationToken;
@@ -471,16 +554,20 @@ public sealed class BuzonLecturaUnitTests
         var segunda = await buzon.LeerNuevosAsync(primera.Cursor, ct);
 
         primera.Mensajes.Select(m => m.MessageId).Should().Equal("<uno@org>");
-        primera.Cursor.Should().EndWith("$skiptoken=p2");
+        primera.Pendiente.Should().BeTrue();
+        var c1 = BuzonGraph.LeerCursor(primera.Cursor)!;
+        c1.Pagina.Should().EndWith("$skiptoken=p2");
+        c1.Maximo.Should().Be(DateTimeOffset.Parse("2026-12-10T15:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        c1.Desde.Should().Be(c1.Maximo!.Value, "GIA: la marca avanza hasta lo ya leído aunque queden páginas (orden por fecha)");
         segunda.Mensajes.Should().ContainSingle().Which.MessageId.Should().Be("<graph-BBB>", "sin Message-ID se usa el id del buzón para no duplicar");
-        segunda.Cursor.Should().EndWith("$deltatoken=d1");
+        BuzonGraph.LeerCursor(segunda.Cursor)!.Should().Be(new BuzonGraph.CursorFechas(DateTimeOffset.Parse("2026-12-11T09:00:00Z", System.Globalization.CultureInfo.InvariantCulture), null, null));
     }
 
     [Fact]
     public async Task El_real_falla_si_una_pagina_no_trae_punto_de_avance_valido()
     {
         var http = new HttpFalso();
-        http.Responder("messages/delta", """{ "value": [], "@odata.deltaLink": "https://atacante.test/v1.0/users/g/messages/delta" }""");
+        http.Responder("/messages?$select=", """{ "value": [], "@odata.nextLink": "https://atacante.test/v1.0/users/g/messages?$skiptoken=x" }""");
         var leer = () => Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
         await leer.Should().ThrowAsync<InvalidOperationException>();
     }
