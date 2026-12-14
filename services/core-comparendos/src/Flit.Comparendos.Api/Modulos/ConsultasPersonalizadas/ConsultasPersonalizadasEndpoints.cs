@@ -147,6 +147,13 @@ public static class ConsultasPersonalizadasEndpoints
         // Solo su dueño la envía; la de otro usuario de la empresa responde igual que una que no existe.
         var p = await db.ConsultasProgramadas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant && x.CreadoPor == usuario.Id, ct).ConfigureAwait(false)
             ?? throw ReglaException.NoEncontrado("La programación");
+        // Un envío cada 2 minutos por programación. Se reserva con un UPDATE condicional: dos clics a la vez no pasan los dos.
+        var ahora = reloj.Ahora;
+        var limite = ahora - EnvioConsultasProgramadas.EsperaEnviarAhora;
+        var reservada = await db.ConsultasProgramadas.Where(x => x.Id == p.Id && (x.UltimaEjecucion == null || x.UltimaEjecucion <= limite))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimaEjecucion, ahora), ct).ConfigureAwait(false);
+        if (reservada == 0)
+            throw new ReglaException("ENVIO_RECIENTE", "Este reporte se acaba de enviar. Espera 2 minutos para volver a enviarlo.", StatusCodes.Status429TooManyRequests);
         var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioConsultasProgramadas>());
         return Results.Ok(new EnvioAhoraDto(await envio.EnviarAhoraAsync(p, ct).ConfigureAwait(false)));
     }

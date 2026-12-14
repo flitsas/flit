@@ -120,48 +120,102 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
             .Be(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.FromHours(-5)), "el lunes 12 es el día más cercano de lunes y jueves");
         var id = guardada.GetProperty("id").GetGuid();
 
-        // Enviar ahora: sale a Para y CC, sin Excel, y el corte queda en este instante.
-        var primero = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
-        primero.GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
+        var t0 = api.Reloj.Ahora;
+        async Task<JsonElement> EnviarAhoraAsync() =>
+            await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        async Task<int> CorreosAsync() =>
+            await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada, Ct));
+        async Task<DateTimeOffset?> CorteAsync() =>
+            (await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == id, Ct))).UltimoCorte;
+
+        // Enviar ahora: sale a Para y CC, sin Excel. El corte se guarda con 15 minutos de margen (la ingesta sella la fecha antes de confirmar).
+        (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
         var correos = await api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada).ToListAsync(Ct));
         correos.Should().HaveCount(2);
         correos.Should().OnlyContain(c => c.Asunto == "Reporte — Reporte SAS");
         (await api.EnDbAsync(db => db.ComunicacionAdjuntos.CountAsync(a => correos.Select(c => c.Id).Contains(a.ComunicacionId), Ct))).Should().Be(0);
         var tras = await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == id, Ct));
-        tras.UltimoCorte.Should().Be(api.Reloj.Ahora);
+        tras.UltimoCorte.Should().Be(t0.AddMinutes(-15));
         tras.ProximaEjecucion.Should().Be(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.FromHours(-5)), "enviar ahora no mueve la fecha programada");
+
+        // Un clic seguido: se rechaza con un mensaje claro (un envío cada 2 minutos por programación).
+        var apurado = await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct);
+        apurado.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        var rechazo = await apurado.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        rechazo.GetProperty("code").GetString().Should().Be("ENVIO_RECIENTE");
+        rechazo.GetProperty("error").GetString().Should().Be("Este reporte se acaba de enviar. Espera 2 minutos para volver a enviarlo.");
+        (await CorreosAsync()).Should().Be(2);
 
         // Un comparendo del MISMO día pero anterior al corte ya iba en ese envío: no se repite (el corte es un instante, no un día).
         await api.EnDbAsync(async db =>
         {
-            db.Comparendos.Add(Nuevo(empresa, "77001000000000000104", "DDD404", 90_000m, api.Reloj.Ahora.AddMinutes(-1)));
+            db.Comparendos.Add(Nuevo(empresa, "77001000000000000104", "DDD404", 90_000m, t0.AddMinutes(-20)));
             await db.SaveChangesAsync(Ct);
         });
-        // Otra vez: nada nuevo desde el corte, no sale un correo vacío.
-        var segundo = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
-        segundo.GetProperty("resultado").GetString().Should().Be("Sin novedades desde el último envío: no se envió el correo.");
-        (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada, Ct))).Should().Be(2);
+        api.Reloj.En(t0.AddMinutes(3));
+        (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Sin novedades desde el último envío: no se envió el correo.");
+        (await CorreosAsync()).Should().Be(2);
+        (await CorteAsync()).Should().Be(t0.AddMinutes(-12), "el corte avanza aunque no haya correo");
 
-        // Uno posterior al corte sí sale, y solo ese.
+        // Una fila que la ingesta selló ANTES pero confirmó DESPUÉS (cae dentro del margen) sí sale: es lo que el margen protege.
         await api.EnDbAsync(async db =>
         {
-            db.Comparendos.Add(Nuevo(empresa, "77001000000000000105", "EEE505", 70_000m, api.Reloj.Ahora.AddMinutes(5)));
+            db.Comparendos.Add(Nuevo(empresa, "77001000000000000105", "EEE505", 70_000m, t0.AddMinutes(-10)));
             await db.SaveChangesAsync(Ct);
         });
-        var tercero = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
-        tercero.GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
-        (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada, Ct))).Should().Be(4);
+        api.Reloj.En(t0.AddMinutes(6));
+        (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
+        (await CorreosAsync()).Should().Be(4);
 
         // Un pago de HOY registrado después del corte también es un cambio (su fecha es un día sin hora: cuenta cuándo se registró).
         await api.EnDbAsync(async db =>
         {
             var viejo = await db.Comparendos.SingleAsync(c => c.TenantId == empresa && c.Numero == "77001000000000000103", Ct);
             db.Pagos.Add(new Pago { Id = Guid.NewGuid(), TenantId = empresa, ComparendoId = viejo.Id, TipoPago = TipoPago.BC, ValorPagado = 604_100m, FechaPago = Hoy,
-                RegistradoPor = Guid.NewGuid(), RegistradoEn = api.Reloj.Ahora.AddMinutes(10) });
+                RegistradoPor = Guid.NewGuid(), RegistradoEn = t0.AddMinutes(8) });
             await db.SaveChangesAsync(Ct);
         });
-        var cuarto = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
-        cuarto.GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
+        api.Reloj.En(t0.AddMinutes(10));
+        (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
+
+        // El corte solo avanza: con uno guardado más adelante, un envío posterior no lo hace retroceder.
+        var adelante = t0.AddHours(1);
+        await api.EnDbAsync(db => db.ConsultasProgramadas.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimoCorte, adelante), Ct));
+        api.Reloj.En(t0.AddMinutes(20));
+        (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Sin novedades desde el último envío: no se envió el correo.");
+        (await CorteAsync()).Should().Be(adelante);
+    }
+
+    [Fact]
+    public async Task Reporte_ElNumeroDeResolucion_EsDeLaEmpresaDelComparendo_YLaConFechaMasRecienteGana()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        api.Reloj.Hoy(Hoy);
+        var empresa = await ComparendosDePrueba.EmpresaAsync(api, reportes: true);
+        var otra = await ComparendosDePrueba.EmpresaAsync(api, reportes: true);
+        var creado = new DateTimeOffset(2026, 10, 8, 17, 0, 0, TimeSpan.Zero);
+        var c = Nuevo(empresa, "77001000000000000201", "RES201", 100_000m, creado);
+        await api.EnDbAsync(async db =>
+        {
+            db.Comparendos.Add(c);
+            // Sin fecha va al final; entre las que tienen fecha, la más reciente; la de otra empresa con el mismo comparendo no cuenta.
+            db.Resoluciones.AddRange(
+                new Resolucion { Id = Guid.NewGuid(), TenantId = empresa, Numero = "R-SIN-FECHA", ComparendoId = c.Id },
+                new Resolucion { Id = Guid.NewGuid(), TenantId = empresa, Numero = "R-VIEJA", ComparendoId = c.Id, FechaResolucion = new DateOnly(2026, 9, 1) },
+                new Resolucion { Id = Guid.NewGuid(), TenantId = empresa, Numero = "R-NUEVA", ComparendoId = c.Id, FechaResolucion = new DateOnly(2026, 10, 1) },
+                new Resolucion { Id = Guid.NewGuid(), TenantId = otra, Numero = "R-AJENA", ComparendoId = c.Id, FechaResolucion = new DateOnly(2026, 10, 5) });
+            await db.SaveChangesAsync(Ct);
+        });
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ReportesConsultas]));
+
+        var r = await (await cliente.PostAsJsonAsync($"{Ruta}/run", new
+        {
+            fechas = new { campo = F.FechaIngreso, preset = QueryRangePreset.Personalizado, from = new DateOnly(2026, 1, 1), to = Hoy },
+            condiciones = Array.Empty<object>(), columnas = new[] { "numero" },
+        }, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+        r.GetProperty("filas").EnumerateArray().Single(f => f.GetProperty("numero").GetString() == c.Numero)
+            .GetProperty("numeroResolucion").GetString().Should().Be("R-NUEVA");
     }
 
     [Fact]
