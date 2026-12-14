@@ -92,6 +92,38 @@ public sealed class EtapaSimitBordesTests(ApiConResoluciones api) : IClassFixtur
     }
 
     [Fact]
+    public async Task NumeroDeResolucion_EsLaMasRecienteConLasSinFechaAlFinal_YNuncaDeOtraEmpresa()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, nit) = await EmpresaAsync(true);
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("Z-0040")]);
+        api.Resoluciones[nit] = () => new RespuestaResoluciones(
+        [
+            new ResolucionFuente("0001-SINFECHA", null, "Z-0040", null, null, null, null, null, null),
+            new ResolucionFuente("0002-VIEJA", new DateOnly(2026, 1, 5), "Z-0040", null, null, null, null, null, null),
+            new ResolucionFuente("0003-NUEVA", new DateOnly(2026, 6, 5), "Z-0040", null, null, null, null, null, null),
+        ], null);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+        var c = await Comparendo(empresa, "Z0040");
+        // Una resolución de OTRA empresa apuntando a este comparendo no debe verse.
+        var otra = Guid.NewGuid();
+        await api.EnDbAsync(async db =>
+        {
+            db.Resoluciones.Add(new Resolucion { Id = Guid.NewGuid(), TenantId = otra, Numero = "9999-AJENA", ComparendoId = c.Id, FechaResolucion = new DateOnly(2026, 9, 9), CreadoEn = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+            return 0;
+        });
+
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.BandejaVer]));
+        var ct = TestContext.Current.CancellationToken;
+        var fila = (await cliente.GetFromJsonAsync<JsonElement>("/api/v1/comparendos/comparendos", ct)).GetProperty("items").EnumerateArray().Single();
+        fila.GetProperty("numeroResolucion").GetString().Should().Be("0003-NUEVA");
+        var detalle = await cliente.GetFromJsonAsync<JsonElement>($"/api/v1/comparendos/comparendos/{c.Id}", ct);
+        detalle.GetProperty("numeroResolucion").GetString().Should().Be("0003-NUEVA");
+        detalle.GetProperty("resoluciones").EnumerateArray().Select(r => r.GetProperty("numero").GetString()).Should().Equal("0003-NUEVA", "0002-VIEJA", "0001-SINFECHA");
+    }
+
+    [Fact]
     public async Task Resoluciones_DeUnComparendoQueEstaCicloNoTrajo_LoBuscaEnLaBase_YActualizaSuEtapa()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
