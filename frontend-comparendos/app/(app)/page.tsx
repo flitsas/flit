@@ -62,7 +62,6 @@ function useFrentesSinDinero(listo: boolean, empresa: string | null): { frentes:
       proximosAVencer: n(base.datos.proximosAVencer),
       sinContraventor: n(base.datos.sinContraventor),
       rechazadosOt: n(base.datos.rechazadosOt),
-      vencidos: n(base.datos.estadosLegales.Vencido),
       sinGestion: n(sinGestion.datos?.total),
       caducidadInmediata: n(caducidad.datos?.total),
     },
@@ -90,7 +89,7 @@ function ParaHoy({
       : `Hay ${conCifra} ${conCifra === 1 ? "frente" : "frentes"} por atender. Cada tarjeta abre la bandeja con ese filtro.`;
   return (
     <PanelInicio titulo="Para hoy" subtitulo={subtitulo} icono="alerta" data-testid="para-hoy">
-      {/* 150 px por casilla. Con el módulo son 8 (7 frentes y el descuento): desde lg, 4 × 2, sin una huérfana (MAIA). */}
+      {/* 150 px por casilla. Con el módulo son 7 (6 frentes y el descuento): desde lg, 4 + 3 (MAIA lo revisa a 1280 y 1920). */}
       <div className={`grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-4 ${conDinero ? "lg:grid-cols-4" : ""}`}>
         {visibles.map((f) => {
           const m = frentes?.[f.clave] ?? null;
