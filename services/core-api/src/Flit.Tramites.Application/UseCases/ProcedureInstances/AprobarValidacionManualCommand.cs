@@ -67,6 +67,7 @@ public sealed class AprobarValidacionManualHandler(
             v,
             new IdentityValidationTerminalResult(true, ProviderStatusAprobadoManual, "{\"origen\":\"manual\"}", null),
             now,
+            desdeRevisionManual: true,
             ct).ConfigureAwait(false);
         if (!aplicado)
             return (null, EstadoInvalido);

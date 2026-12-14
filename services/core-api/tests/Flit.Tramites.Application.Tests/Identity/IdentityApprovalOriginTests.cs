@@ -69,7 +69,8 @@ public sealed class IdentityApprovalOriginTests
     {
         var v = Fila(BiometricProviders.Manual, BiometricEstados.PendienteRevisionManual);
 
-        await new IdentityValidationResultApplier(_events).ApplyAsync(v, Resultado(true), Now, Ct);
+        // Bug #15020 — la aprobación por revisión humana pasa el indicador explícito (sin él, el aplicador rechaza filas manuales).
+        await new IdentityValidationResultApplier(_events).ApplyAsync(v, Resultado(true), Now, desdeRevisionManual: true, Ct);
         v.ApprovalOrigin.Should().BeNull("el applier no marca como automática una aprobación del flujo manual");
 
         v.SellarAprobacionManual(Guid.NewGuid(), Now);
@@ -82,7 +83,7 @@ public sealed class IdentityApprovalOriginTests
         var v = Fila(BiometricProviders.Manual, BiometricEstados.PendienteRevisionManual);
         v.ApprovalOrigin = BiometricApprovalOrigins.Automatica;
 
-        await new IdentityValidationResultApplier(_events).ApplyAsync(v, Resultado(true), Now, Ct);
+        await new IdentityValidationResultApplier(_events).ApplyAsync(v, Resultado(true), Now, desdeRevisionManual: true, Ct);
         v.SellarAprobacionManual(Guid.NewGuid(), Now);
 
         v.ApprovalOrigin.Should().Be(BiometricApprovalOrigins.Manual);
