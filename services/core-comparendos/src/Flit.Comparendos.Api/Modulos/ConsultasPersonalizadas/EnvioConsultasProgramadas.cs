@@ -40,7 +40,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             .OrderBy(p => p.ProximaEjecucion).ToListAsync(ct).ConfigureAwait(false);
         foreach (var p in vencidas)
         {
-            var nueva = Programaciones.Proxima(p.Periodicidad, p.DiaSemana, p.DiaMes, p.Hora, ahora);
+            var nueva = Programaciones.Proxima(p, ahora);
             var vieja = p.ProximaEjecucion;
 
             // El dueño, ANTES de reclamar: si quien lo programó salió de la empresa o su usuario está inactivo, el Excel
@@ -77,9 +77,10 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
                 continue;
 
             string resultado;
+            DateTimeOffset? corte = null;
             try
             {
-                resultado = await EnviarAsync(p, ct).ConfigureAwait(false);
+                (resultado, corte) = await EnviarAsync(p, ct).ConfigureAwait(false);
             }
             // Solo se deja escapar la cancelación real (el apagado): el timeout del HttpClient también es una
             // TaskCanceledException y, sin cancelar el token, es una falla más de esta programación.
@@ -92,10 +93,43 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
                 resultado = "No se envió por un problema temporal; se intentará de nuevo en la próxima fecha.";
             }
 
-            var texto = resultado.Length > MaxResultado ? resultado[..MaxResultado] : resultado;
-            await db.ConsultasProgramadas.Where(x => x.Id == p.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimaEjecucion, ahora).SetProperty(x => x.UltimoResultado, texto), ct).ConfigureAwait(false);
+            await GuardarResultadoAsync(p.Id, ahora, resultado, corte, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>El corte solo avanza cuando el envío salió (o no había novedades): si falló, lo de ese rango se reintenta.</summary>
+    private async Task GuardarResultadoAsync(Guid id, DateTimeOffset ahora, string resultado, DateTimeOffset? corte, CancellationToken ct)
+    {
+        var texto = resultado.Length > MaxResultado ? resultado[..MaxResultado] : resultado;
+        await db.ConsultasProgramadas.Where(x => x.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimaEjecucion, ahora).SetProperty(x => x.UltimoResultado, texto)
+                .SetProperty(x => x.UltimoCorte, x => corte ?? x.UltimoCorte), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// «Enviar ahora»: el mismo correo que saldría en la fecha programada, con las filas de este instante. No mueve la
+    /// próxima ejecución. Devuelve el resultado en términos de negocio. Quien llama ya verificó el permiso y que la
+    /// programación es de quien la pide.
+    /// </summary>
+    public async Task<string> EnviarAhoraAsync(ConsultaProgramada p, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        var ahora = reloj.Ahora;
+        string resultado;
+        DateTimeOffset? corte = null;
+        try
+        {
+            (resultado, corte) = await EnviarAsync(p, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            FalloEnvio(logger, ex, p.Id, p.TenantId);
+            db.ChangeTracker.Clear();
+            resultado = "No se envió por un problema temporal. Intenta de nuevo en unos minutos.";
+        }
+
+        await GuardarResultadoAsync(p.Id, ahora, resultado, corte, ct).ConfigureAwait(false);
+        return resultado;
     }
 
     /// <summary>
@@ -107,18 +141,58 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             .Where(x => x.Id == id && x.ProximaEjecucion == vieja && x.Activa)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.ProximaEjecucion, nueva), ct).ConfigureAwait(false) == 1;
 
-    /// <summary>Arma y registra el correo. Devuelve el resultado en términos de negocio (lo lee la empresa).</summary>
-    private async Task<string> EnviarAsync(ConsultaProgramada p, CancellationToken ct)
+    /// <summary>Arma y registra el correo de una programación. Devuelve el resultado en términos de negocio (lo lee la empresa) y, si el envío salió o no había novedades, el nuevo corte.</summary>
+    private async Task<(string Resultado, DateTimeOffset? Corte)> EnviarAsync(ConsultaProgramada p, CancellationToken ct)
     {
-        var consulta = await db.ConsultasGuardadas.AsNoTracking()
-            .FirstOrDefaultAsync(q => q.Id == p.ConsultaId && q.TenantId == p.TenantId && !q.DeFabrica, ct).ConfigureAwait(false);
-        if (consulta is null)
-            return "No se envió: la consulta guardada ya no existe.";
-        var empresa = await db.ConfiguracionesEmpresa.AsNoTracking().FirstOrDefaultAsync(e => e.TenantId == p.TenantId, ct).ConfigureAwait(false);
-        if (empresa is not { HasReportesModule: true } || !await productos.ComparendosHabilitadoAsync(p.TenantId, ct).ConfigureAwait(false))
-            return "No se envió: la empresa no tiene activo el módulo de reportes.";
+        var a = await ArmarAsync(new ParametrosEnvio(p.TenantId, p.ConsultaId, false, p.Cc, p.Asunto, p.Cuerpo, p.AdjuntarExcel, p.UltimoCorte), ct).ConfigureAwait(false);
+        if (a.Error is not null)
+            return (a.Error, null);
+        if (a.PorCorte && a.Resultado!.Total == 0)
+            return ("Sin novedades desde el último envío: no se envió el correo.", a.Corte);
 
-        var alcance = new AlcanceConsulta(p.TenantId);
+        await correo.RegistrarAsync(new CorreoNuevo
+        {
+            TenantId = p.TenantId,
+            Tipo = TipoComunicacion.ConsultaProgramada,
+            Plantilla = "comparendos.consulta_programada",
+            Para = p.Destinatarios.Select(d => new Destinatario(d)).ToList(),
+            Cc = p.Cc,
+            Asunto = a.Asunto,
+            Html = a.Html,
+            Adjuntos = a.Excel is null ? [] : [new AdjuntoCorreo(a.Archivo, TabularWorkbookWriter.ContentType, a.Excel)],
+            RemitenteNombre = "FLIT Comparendos",
+            CreadoPor = p.CreadoPor,
+        }, ct).ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        var cuantos = p.Destinatarios.Count + p.Cc.Count;
+        return (cuantos == 1 ? "Enviado a 1 destinatario" : $"Enviado a {cuantos} destinatarios", a.Corte);
+    }
+
+    /// <summary>Lo que define un correo del reporte: sirve igual para una programación guardada y para la vista previa de una que aún no se guarda.</summary>
+    internal sealed record ParametrosEnvio(Guid Tenant, Guid ConsultaId, bool PermitirFabrica, IReadOnlyList<string> Cc, string? Asunto, string? Cuerpo,
+        bool AdjuntarExcel, DateTimeOffset? UltimoCorte, bool SoloVista = false);
+
+    /// <param name="Error">Si no es null, el motivo por el que no se puede armar (ya en términos de negocio) y lo demás no vale.</param>
+    /// <param name="PorCorte">La consulta mira «nuevos o con cambio desde el último envío».</param>
+    /// <param name="Corte">El instante en que se leyeron las filas: el siguiente envío arranca ahí.</param>
+    internal sealed record Armado(string? Error, string Asunto, string Html, ComparendoQueryResult? Resultado, byte[]? Excel, string Archivo, bool PorCorte,
+        DateTimeOffset Corte);
+
+    /// <summary>Corre la consulta y arma asunto, cuerpo y Excel. No envía ni guarda nada.</summary>
+    internal async Task<Armado> ArmarAsync(ParametrosEnvio p, CancellationToken ct)
+    {
+        var corte = reloj.Ahora;
+        Armado Falla(string motivo) => new(motivo, string.Empty, string.Empty, null, null, string.Empty, false, corte);
+
+        var consulta = await db.ConsultasGuardadas.AsNoTracking()
+            .FirstOrDefaultAsync(q => q.Id == p.ConsultaId && ((q.TenantId == p.Tenant && !q.DeFabrica) || (p.PermitirFabrica && q.DeFabrica)), ct).ConfigureAwait(false);
+        if (consulta is null)
+            return Falla("No se envió: la consulta guardada ya no existe.");
+        var empresa = await db.ConfiguracionesEmpresa.AsNoTracking().FirstOrDefaultAsync(e => e.TenantId == p.Tenant, ct).ConfigureAwait(false);
+        if (empresa is not { HasReportesModule: true } || !await productos.ComparendosHabilitadoAsync(p.Tenant, ct).ConfigureAwait(false))
+            return Falla("No se envió: la empresa no tiene activo el módulo de reportes.");
+
+        var alcance = new AlcanceConsulta(p.Tenant);
         QueryDefinition? definicion;
         try
         {
@@ -126,45 +200,48 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         }
         catch (JsonException)
         {
-            return "No se envió: la consulta guardada está dañada; ábrela y vuelve a guardarla.";
+            return Falla("No se envió: la consulta guardada está dañada; ábrela y vuelve a guardarla.");
         }
 
         // Lo mismo que valida /run: una consulta guardada con un catálogo anterior no debe reventar el envío.
         if (QueryConditionValidator.Validate(alcance.Catalogo, definicion?.Condiciones, ConsultasPersonalizadasEndpoints.Superficie) is { } invalida)
-            return $"No se envió: {invalida}";
+            return Falla($"No se envió: {invalida}");
 
         ComparendoQueryResult r;
         try
         {
             var request = QueryNormalizer.BuildRequest(alcance.Catalogo, definicion, 1, QueryLimits.MaxPageSize);
-            r = await new ServicioConsultasPersonalizadas(db, bandeja).EjecutarAsync(alcance, request, ct, todasLasFilas: true).ConfigureAwait(false);
+            r = await new ServicioConsultasPersonalizadas(db, bandeja).EjecutarAsync(alcance, request, ct, todasLasFilas: true, ultimoCorte: p.UltimoCorte).ConfigureAwait(false);
         }
         catch (SuperAdminQueryTooBroadException ex)
         {
-            return $"No se envió: la consulta trae demasiados comparendos (unos {Miles(ex.Total)}). Acórtale el rango de fechas o agrégale un filtro.";
+            return Falla($"No se envió: la consulta trae demasiados comparendos (unos {Miles(ex.Total)}). Acórtale el rango de fechas o agrégale un filtro.");
         }
         catch (ReglaException ex)
         {
-            return $"No se envió: {ex.Message}";
+            return Falla($"No se envió: {ex.Message}");
         }
 
         var nombre = empresa.EmpresaNombre ?? "la empresa";
-        var archivo = $"{NombreArchivo(consulta.Nombre)}-{reloj.Hoy:yyyyMMdd}.xlsx";
-        var html = Html(consulta.Nombre, nombre, r, empresa.ConjuntoPlantillas);
-        await correo.RegistrarAsync(new CorreoNuevo
+        var porCorte = QueryNormalizer.Normalize(alcance.Catalogo, definicion).Fechas.Campo == F.FechaUltimoCambio;
+        var hoy = Formato.Fecha(reloj.Hoy) ?? string.Empty;
+        var asunto = CuerpoCorreo.ArmarAsunto(p.Asunto, $"{consulta.Nombre} — {nombre} ({Formato.Fecha(r.Desde)} a {Formato.Fecha(r.Hasta)})", nombre, Cantidad(r.Total), hoy);
+        // Sin cuerpo propio, el correo de siempre (con el Excel adjunto); sin cuerpo y sin Excel, solo la tabla.
+        var cuerpo = p.Cuerpo ?? (p.AdjuntarExcel ? null : CuerpoCorreo.MarcaTabla);
+        string html;
+        if (cuerpo is null)
         {
-            TenantId = p.TenantId,
-            Tipo = TipoComunicacion.ConsultaProgramada,
-            Plantilla = "comparendos.consulta_programada",
-            Para = p.Destinatarios.Select(d => new Destinatario(d)).ToList(),
-            Asunto = $"{consulta.Nombre} — {nombre} ({Formato.Fecha(r.Desde)} a {Formato.Fecha(r.Hasta)})",
-            Html = html,
-            Adjuntos = [new AdjuntoCorreo(archivo, TabularWorkbookWriter.ContentType, Excel(definicion, r))],
-            RemitenteNombre = "FLIT Comparendos",
-            CreadoPor = p.CreadoPor,
-        }, ct).ConfigureAwait(false);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return p.Destinatarios.Count == 1 ? "Enviado a 1 destinatario" : $"Enviado a {p.Destinatarios.Count} destinatarios";
+            html = Html(consulta.Nombre, nombre, r, empresa.ConjuntoPlantillas);
+        }
+        else
+        {
+            var tabla = ReporteCorreo.Tabla(ColumnasDe(definicion), r.Filas, r.Total, p.AdjuntarExcel);
+            var contenido = CuerpoCorreo.Armar(cuerpo, tabla, nombre, Cantidad(r.Total), hoy);
+            html = HtmlCorreo.DeEmpresa(empresa.ConjuntoPlantillas, consulta.Nombre, contenido, nombre, $"{correo.AppUrl}/assets/correo");
+        }
+
+        var archivo = $"{NombreArchivo(consulta.Nombre)}-{reloj.Hoy:yyyyMMdd}.xlsx";
+        return new Armado(null, asunto, html, r, p.AdjuntarExcel && !p.SoloVista ? Excel(definicion, r) : null, archivo, porCorte, corte);
     }
 
     private string Html(string consulta, string empresa, ComparendoQueryResult r, ConjuntoPlantillas conjunto)
@@ -258,7 +335,26 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             ["pagoTipo"] = ("Tipo de pago", 22, f => Etiqueta(F.PagoTipo, f.PagoTipo)),
             ["pagoValor"] = ("Valor pagado", 14, f => Pesos(f.PagoValor)),
             ["pagoFecha"] = ("Fecha de pago", 14, f => Fecha(f.PagoFecha)),
+            ["etapaSimit"] = ("Cambio de estado", 24, f => Cell.Of(EtapaConFecha(f))),
+            ["numeroResolucion"] = ("No. de resolución", 24, f => Cell.Of(f.NumeroResolucion)),
+            ["fechaCambioEstado"] = ("Fecha del cambio de estado", 16, f => Fecha(f.FechaCambioEstado)),
         };
+
+    /// <summary>«Multa desde el 14 de diciembre de 2026»; vacío si la fuente no dice la etapa (municipales y manuales).</summary>
+    private static string? EtapaConFecha(ComparendoQueryRow f)
+    {
+        if (f.EtapaSimit is null)
+            return null;
+        var etapa = F.EtiquetaDe(F.EtapaSimit, f.EtapaSimit);
+        return f.FechaCambioEstado is { } d ? $"{etapa} desde el {Formato.Fecha(d)}" : etapa;
+    }
+
+    /// <summary>Las columnas de la consulta que sabemos dibujar; las de siempre si no eligió ninguna.</summary>
+    internal static List<string> ColumnasDe(QueryDefinition? definicion)
+    {
+        var ids = (definicion?.Columnas ?? []).Where(Columnas.ContainsKey).Distinct().ToList();
+        return ids.Count == 0 ? [.. PorDefecto] : ids;
+    }
 
     private static readonly string[] PorDefecto = ["numero", "placa", "codigoInfraccion", "organismoNombre", "fechaImposicion", "valorTotal", "estadoLegal", "estadoGestion"];
 
@@ -268,9 +364,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
     /// </summary>
     internal static byte[] Excel(QueryDefinition? definicion, ComparendoQueryResult r)
     {
-        var ids = (definicion?.Columnas ?? []).Where(Columnas.ContainsKey).Distinct().ToList();
-        if (ids.Count == 0)
-            ids = [.. PorDefecto];
+        var ids = ColumnasDe(definicion);
         var datos = new TabularWorkbookWriter.Sheet("Comparendos",
             ids.Select(id => new TabularWorkbookWriter.Column(Columnas[id].Encabezado, Columnas[id].Ancho)).ToList(),
             r.Filas.Select(f => (IReadOnlyList<Cell>)ids.Select(id => Columnas[id].Celda(f)).ToList()).ToList());
