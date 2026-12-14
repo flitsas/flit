@@ -94,7 +94,9 @@ Comparendos__Buzon__Buzon=<buzón> Comparendos__Buzon__TenantId=<…> Comparendo
 dotnet run --project src/Flit.Comparendos.Api -- ensayo-buzon --dias 7 --max 300 --salida ./ensayo-buzon
 ```
 
-Con `--perfil-no-deseado` agrega el perfil del correo no deseado de la ventana (solo remitente y fecha: total, 20 dominios
+Sin enlaces por defecto (`--con-enlaces` los pide; cuentan como clic en el rastreador de quien envió). Si una carpeta falla a
+mitad, el reporte lo dice con un diagnóstico sin datos (ruta saneada y código HTTP) y la marca no pasa de ella. Con
+`--perfil-no-deseado` agrega el perfil del correo no deseado de la ventana (solo remitente y fecha: total, 20 dominios
 más frecuentes, cuántos de `.gov.co` y cuántos de dominios de organismos conocidos; sin direcciones ni asuntos) para decidir
 si esa carpeta se debe leer. La tabla de carpetas muestra, en las excluidas, el total de la carpeta.
 

@@ -76,9 +76,12 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         var mensajes = new List<MensajeBuzon>();
         DateTimeOffset? maximo = null;
         DateTimeOffset? minimoIncompleto = null;
+        var fallas = new List<string>();
         foreach (var carpeta in carpetas.Where(c => !c.Excluida))
         {
-            var (leidos, maxCarpeta, completa) = await LeerCarpetaAsync(carpeta, desde, marca, ct).ConfigureAwait(false);
+            var (leidos, maxCarpeta, completa, falla) = await LeerCarpetaAsync(carpeta, desde, marca, ct).ConfigureAwait(false);
+            if (falla is not null)
+                fallas.Add(falla);
             mensajes.AddRange(leidos);
             if (maxCarpeta is { } mc && (maximo is null || mc > maximo))
                 maximo = mc;
@@ -96,7 +99,7 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         var excluidos = carpetas.Where(c => c.Excluida).GroupBy(c => c.Nombre, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Sum(c => c.Total), StringComparer.Ordinal);
         if (carpetas.Count >= MaxCarpetas)
             excluidos[CarpetasSinListar] = 0; // GIA: el corte por límite no es silencioso (el ensayo lo muestra)
-        return new LecturaBuzon(mensajes, Serializar(new CursorFechas(nueva))) { Excluidos = excluidos, Pendiente = minimoIncompleto is not null };
+        return new LecturaBuzon(mensajes, Serializar(new CursorFechas(nueva))) { Excluidos = excluidos, Pendiente = minimoIncompleto is not null, Fallas = fallas };
     }
 
     private static DateTimeOffset Mayor(DateTimeOffset? a, DateTimeOffset b) => a is { } x && x > b ? x : b;
@@ -112,46 +115,79 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     /// todas avanzan). GIA: las páginas que todavía no pasan de la marca (el solape) no gastan el tope, así una ráfaga de más
     /// de un tope dentro del solape no deja la marca quieta para siempre (con un techo de <see cref="MaxPaginasSolape"/>).
     /// </summary>
-    private async Task<(List<MensajeBuzon> Mensajes, DateTimeOffset? Maximo, bool Completa)> LeerCarpetaAsync(Carpeta carpeta, DateTimeOffset desde, DateTimeOffset marca, CancellationToken ct)
+    private async Task<(List<MensajeBuzon> Mensajes, DateTimeOffset? Maximo, bool Completa, string? Falla)> LeerCarpetaAsync(Carpeta carpeta, DateTimeOffset desde, DateTimeOffset marca, CancellationToken ct)
     {
         var mensajes = new List<MensajeBuzon>();
         DateTimeOffset? maximo = null;
         var url = Consulta(carpeta.Id, desde, Campos, 50);
         var paginas = 0;
-        for (var total = 0; total < MaxPaginasSolape && paginas < Math.Max(1, opciones.PaginasPorLectura); total++)
+        try
         {
-            using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
-            if (json.RootElement.TryGetProperty("value", out var valores))
+            for (var total = 0; total < MaxPaginasSolape && paginas < Math.Max(1, opciones.PaginasPorLectura); total++)
             {
-                foreach (var m in valores.EnumerateArray())
+                using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
+                foreach (var m in Valores(json.RootElement))
                 {
-                    if (m.TryGetProperty("receivedDateTime", out var r) && r.TryGetDateTimeOffset(out var f) && (maximo is null || f > maximo))
+                    if (Fecha(m, "receivedDateTime") is { } f && (maximo is null || f > maximo))
                         maximo = f;
                     mensajes.Add(await MensajeAsync(m, carpeta.Nombre, ct).ConfigureAwait(false));
                 }
-            }
 
-            if (maximo is { } mx && mx > marca)
-                paginas++;
-            if (!json.RootElement.TryGetProperty("@odata.nextLink", out var next) || next.GetString() is not { Length: > 0 } n)
-                return (mensajes, maximo, true);
-            url = SiguienteValido(n, url) ? n : throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido.");
+                if (maximo is { } mx && mx > marca)
+                    paginas++;
+                if (Siguiente(json.RootElement, url, TipoEnlace.Mensajes) is not { } n)
+                    return (mensajes, maximo, true, null);
+                url = n;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Ronda 5: una carpeta que falla a mitad no tumba la lectura: queda incompleta (la marca no pasa de lo leído en ella).
+            return (mensajes, maximo, false, Diagnostico(ex, url));
         }
 
-        return (mensajes, maximo, false);
+        return (mensajes, maximo, false, null);
+    }
+
+    internal enum TipoEnlace
+    {
+        Mensajes,
+        Carpetas,
     }
 
     /// <summary>
-    /// La página siguiente solo se sigue si es https al servidor de la API, sin usuario ni puerto raro, y a la MISMA ruta que
-    /// la consulta (misma carpeta del mismo buzón). Los enlaces no se guardan en la base: solo viven dentro de una lectura.
+    /// La página siguiente solo se sigue si es https al servidor de la API (puerto por defecto, sin usuario) y tiene la FORMA de
+    /// lo que se pidió: mensajes de una carpeta, o el listado de carpetas (o subcarpetas), de un buzón. Ronda 5: no se exige la
+    /// misma ruta literal porque la API la reescribe con el id del usuario y de la carpeta (p. ej. <c>junkemail</c> → su id).
+    /// Si el segmento del usuario es una dirección, debe ser la misma de la consulta. Los enlaces no se guardan en la base:
+    /// solo viven dentro de una lectura.
     /// </summary>
-    internal static bool SiguienteValido(string siguiente, string consulta)
+    internal static bool SiguienteValido(string siguiente, string consulta, TipoEnlace tipo = TipoEnlace.Mensajes)
     {
         if (!Uri.TryCreate(siguiente, UriKind.Absolute, out var s) || !Uri.TryCreate(consulta, UriKind.Absolute, out var c))
             return false;
-        return s.Scheme == Uri.UriSchemeHttps && s.IsDefaultPort && string.IsNullOrEmpty(s.UserInfo)
-            && s.Host.Equals("graph.microsoft.com", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(s.AbsolutePath, c.AbsolutePath, StringComparison.OrdinalIgnoreCase);
+        if (s.Scheme != Uri.UriSchemeHttps || !s.IsDefaultPort || !string.IsNullOrEmpty(s.UserInfo) || !s.Host.Equals("graph.microsoft.com", StringComparison.OrdinalIgnoreCase))
+            return false;
+        var forma = (tipo == TipoEnlace.Mensajes ? RutaMensajesCarpeta() : RutaCarpetas()).Match(s.AbsolutePath);
+        if (!forma.Success)
+            return false;
+        var usuario = Uri.UnescapeDataString(forma.Groups[1].Value);
+        var usuarioConsulta = Uri.UnescapeDataString(c.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(2) ?? string.Empty);
+        return !usuario.Contains('@', StringComparison.Ordinal) || usuario.Equals(usuarioConsulta, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^/v1\.0/users/([^/]+)/mailFolders(?:/[^/]+|\('[^/']+'\))/messages$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex RutaMensajesCarpeta();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^/v1\.0/users/([^/]+)/mailFolders(?:(?:/[^/]+|\('[^/']+'\))/childFolders)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex RutaCarpetas();
+
+    /// <summary>El enlace a la página siguiente, validado; null si no hay. Uno inválido es una falla de lectura (con diagnóstico).</summary>
+    private static string? Siguiente(JsonElement raiz, string consulta, TipoEnlace tipo)
+    {
+        if (Texto(raiz, "@odata.nextLink") is not { Length: > 0 } n)
+            return null;
+        return SiguienteValido(n, consulta, tipo) ? n : throw new ErrorLecturaBuzon($"enlace de página con forma inesperada ({RutaSegura(n)})");
     }
 
     /// <summary>
@@ -191,11 +227,8 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         while (siguiente is not null && lista.Count + hijas.Count < MaxCarpetas)
         {
             using var json = await GetJsonAsync(siguiente, ct).ConfigureAwait(false);
-            if (json.RootElement.TryGetProperty("value", out var valores))
-                hijas.AddRange(valores.EnumerateArray().Select(v => v.Clone()));
-            siguiente = json.RootElement.TryGetProperty("@odata.nextLink", out var n) && n.GetString() is { Length: > 0 } enlace
-                ? (SiguienteValido(enlace, url) ? enlace : throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido."))
-                : null;
+            hijas.AddRange(Valores(json.RootElement).Select(v => v.Clone()));
+            siguiente = Siguiente(json.RootElement, siguiente, TipoEnlace.Carpetas);
         }
 
         foreach (var h in hijas)
@@ -203,9 +236,9 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
             if (Texto(h, "id") is not { Length: > 0 } id || lista.Count >= MaxCarpetas)
                 continue;
             var excluida = raizExcluida ?? (raices.TryGetValue(id, out var r) ? r : null);
-            var total = h.TryGetProperty("totalItemCount", out var t) && t.TryGetInt32(out var n) ? n : 0;
+            var total = (int)Math.Min(int.MaxValue, Entero(h, "totalItemCount") ?? 0);
             lista.Add(new Carpeta(id, excluida ?? Texto(h, "displayName") ?? "(sin nombre)", total, excluida is not null));
-            if (h.TryGetProperty("childFolderCount", out var c) && c.TryGetInt32(out var cuantas) && cuantas > 0)
+            if (Entero(h, "childFolderCount") is > 0)
                 await HijasAsync($"{Raiz}users/{Usuario}/mailFolders/{Uri.EscapeDataString(id)}/childFolders?$select=id,displayName,childFolderCount,totalItemCount&$top=250",
                     excluida, raices, lista, nivel + 1, ct).ConfigureAwait(false);
         }
@@ -219,28 +252,29 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     public const string CarpetasSinListar = "(límite de carpetas alcanzado: hay carpetas que no se leen)";
 
     /// <summary>Perfil de una carpeta en la ventana (ensayo, ronda 4): solo remitente y fecha, sin cuerpos, adjuntos ni asuntos.</summary>
-    public async Task<(int Total, IReadOnlyList<string> Remitentes, bool Truncado)> RemitentesDeCarpetaAsync(string nombreConocido, DateTimeOffset desde, int maxPaginas, CancellationToken ct)
+    /// <remarks>Ronda 5: no es todo o nada: si falla a mitad devuelve lo que alcanzó con el diagnóstico en <c>Falla</c>.</remarks>
+    public async Task<(int Total, IReadOnlyList<string> Remitentes, bool Truncado, string? Falla)> RemitentesDeCarpetaAsync(string nombreConocido, DateTimeOffset desde, int maxPaginas, CancellationToken ct)
     {
         var remitentes = new List<string>();
         var url = Consulta(nombreConocido, desde, "from,receivedDateTime", 500);
-        for (var pagina = 0; pagina < maxPaginas; pagina++)
+        try
         {
-            using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
-            if (json.RootElement.TryGetProperty("value", out var valores))
+            for (var pagina = 0; pagina < maxPaginas; pagina++)
             {
-                foreach (var m in valores.EnumerateArray())
-                {
-                    remitentes.Add(m.TryGetProperty("from", out var from) && from.ValueKind == JsonValueKind.Object &&
-                                   from.TryGetProperty("emailAddress", out var ea) ? Texto(ea, "address") ?? string.Empty : string.Empty);
-                }
+                using var json = await GetJsonAsync(url, ct, tamanoPagina: 500).ConfigureAwait(false);
+                foreach (var m in Valores(json.RootElement))
+                    remitentes.Add(Remitente(m));
+                if (Siguiente(json.RootElement, url, TipoEnlace.Mensajes) is not { } n)
+                    return (remitentes.Count, remitentes, false, null);
+                url = n;
             }
-
-            if (!json.RootElement.TryGetProperty("@odata.nextLink", out var next) || next.GetString() is not { Length: > 0 } n)
-                return (remitentes.Count, remitentes, false);
-            url = SiguienteValido(n, url) ? n : throw new InvalidOperationException("La lectura del buzón no devolvió un punto de avance válido.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return (remitentes.Count, remitentes, true, Diagnostico(ex, url));
         }
 
-        return (remitentes.Count, remitentes, true);
+        return (remitentes.Count, remitentes, true, null);
     }
 
     public async Task<byte[]> DescargarAdjuntoAsync(string messageId, string idAdjunto, CancellationToken ct)
@@ -271,11 +305,10 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     {
         var id = Texto(m, "id") ?? string.Empty;
         var messageId = Texto(m, "internetMessageId") is { Length: > 0 } mid ? mid : $"<graph-{id}>";
-        var remitente = m.TryGetProperty("from", out var from) && from.ValueKind == JsonValueKind.Object &&
-                        from.TryGetProperty("emailAddress", out var ea) ? Texto(ea, "address") ?? string.Empty : string.Empty;
-        var recibido = m.TryGetProperty("receivedDateTime", out var r) && r.TryGetDateTimeOffset(out var f) ? f : time.GetUtcNow();
-        var cuerpo = m.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.Object ? Texto(b, "content") : null;
-        var adjuntos = m.TryGetProperty("hasAttachments", out var ha) && ha.ValueKind == JsonValueKind.True && id.Length > 0
+        var remitente = Remitente(m);
+        var recibido = Fecha(m, "receivedDateTime") ?? time.GetUtcNow();
+        var cuerpo = Objeto(m, "body") is { } b ? Texto(b, "content") : null;
+        var adjuntos = Propiedad(m, "hasAttachments") is { ValueKind: JsonValueKind.True } && id.Length > 0
             ? await AdjuntosAsync(id, ct).ConfigureAwait(false)
             : [];
         var autenticacion = id.Length > 0 ? await AutenticacionAsync(id, ct).ConfigureAwait(false) : null;
@@ -294,7 +327,7 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
     {
         var url = $"{Raiz}users/{Usuario}/messages/{Uri.EscapeDataString(idMensaje)}?$select=internetMessageHeaders";
         using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
-        if (!json.RootElement.TryGetProperty("internetMessageHeaders", out var cabeceras) || cabeceras.ValueKind != JsonValueKind.Array)
+        if (Propiedad(json.RootElement, "internetMessageHeaders") is not { ValueKind: JsonValueKind.Array } cabeceras)
             return null;
         foreach (var c in cabeceras.EnumerateArray())
         {
@@ -311,48 +344,117 @@ public sealed partial class BuzonGraph(HttpClient http, TokenGraph token, Opcion
         var url = $"{Raiz}users/{Usuario}/messages/{Uri.EscapeDataString(idMensaje)}/attachments?$select=id,name,contentType,size,isInline";
         using var json = await GetJsonAsync(url, ct).ConfigureAwait(false);
         var lista = new List<AdjuntoBuzon>();
-        if (!json.RootElement.TryGetProperty("value", out var valores))
-            return lista;
-        foreach (var a in valores.EnumerateArray())
+        foreach (var a in Valores(json.RootElement))
         {
             if (Texto(a, "@odata.type") != "#microsoft.graph.fileAttachment")
                 continue;
-            if (a.TryGetProperty("isInline", out var inline) && inline.ValueKind == JsonValueKind.True)
+            if (Propiedad(a, "isInline") is { ValueKind: JsonValueKind.True })
                 continue;
-            var tamano = a.TryGetProperty("size", out var s) && s.TryGetInt64(out var t) ? t : 0;
+            var tamano = Entero(a, "size") ?? 0;
             lista.Add(new AdjuntoBuzon($"{idMensaje}|{Texto(a, "id")}", Texto(a, "name") ?? "adjunto", Texto(a, "contentType") ?? string.Empty, tamano));
         }
 
         return lista;
     }
 
-    private async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct)
+    private async Task<JsonDocument> GetJsonAsync(string url, CancellationToken ct, int tamanoPagina = 50)
     {
-        using var respuesta = await GetAsync(url, ct).ConfigureAwait(false);
+        using var respuesta = await GetAsync(url, ct, tamanoPagina).ConfigureAwait(false);
         await using var stream = await respuesta.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-    }
-
-    /// <summary>Única salida a la API: GET. Si responde error, la lectura falla entera y se reintenta desde el mismo cursor.</summary>
-    private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken ct)
-    {
-        using var pedido = new HttpRequestMessage(HttpMethod.Get, url);
-        pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await token.ObtenerAsync(http, opciones, ct).ConfigureAwait(false));
-        pedido.Headers.TryAddWithoutValidation("Prefer", "outlook.body-content-type=\"text\"");
-        pedido.Headers.TryAddWithoutValidation("Prefer", "odata.maxpagesize=50");
-        var respuesta = await http.SendAsync(pedido, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (!respuesta.IsSuccessStatusCode)
+        try
         {
-            var estado = (int)respuesta.StatusCode;
-            respuesta.Dispose();
-            throw new HttpRequestException($"El buzón respondió {estado.ToString(CultureInfo.InvariantCulture)}.", null, (System.Net.HttpStatusCode)estado);
+            return await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
         }
-
-        return respuesta;
+        catch (JsonException ex)
+        {
+            throw new ErrorLecturaBuzon($"respuesta que no es JSON en {RutaSegura(url)} (línea {ex.LineNumber?.ToString(CultureInfo.InvariantCulture) ?? "?"})", ex);
+        }
     }
+
+    public const int MaxReintentos = 3;
+
+    /// <summary>
+    /// Única salida a la API: GET. Ronda 5: ante 429 o 5xx reintenta hasta <see cref="MaxReintentos"/> veces (Retry-After de
+    /// la API, hasta 20 s; si no, espera exponencial). Si sigue fallando, lanza con el código y la ruta saneada en el mensaje.
+    /// </summary>
+    private async Task<HttpResponseMessage> GetAsync(string url, CancellationToken ct, int tamanoPagina = 50)
+    {
+        for (var intento = 0; ; intento++)
+        {
+            using var pedido = new HttpRequestMessage(HttpMethod.Get, url);
+            pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await token.ObtenerAsync(http, opciones, ct).ConfigureAwait(false));
+            pedido.Headers.TryAddWithoutValidation("Prefer", "outlook.body-content-type=\"text\"");
+            pedido.Headers.TryAddWithoutValidation("Prefer", $"odata.maxpagesize={tamanoPagina.ToString(CultureInfo.InvariantCulture)}");
+            var respuesta = await http.SendAsync(pedido, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (respuesta.IsSuccessStatusCode)
+                return respuesta;
+            var estado = (int)respuesta.StatusCode;
+            var espera = respuesta.Headers.RetryAfter?.Delta;
+            respuesta.Dispose();
+            if ((estado == 429 || estado >= 500) && intento < MaxReintentos)
+            {
+                var ms = espera is { } d ? Math.Min(20_000, d.TotalMilliseconds) : Math.Max(0, opciones.EsperaReintentoMs) * Math.Pow(2, intento);
+                await Task.Delay(TimeSpan.FromMilliseconds(ms), time, ct).ConfigureAwait(false);
+                continue;
+            }
+
+            throw new HttpRequestException($"El buzón respondió {estado.ToString(CultureInfo.InvariantCulture)} en {RutaSegura(url)}.", null, (System.Net.HttpStatusCode)estado);
+        }
+    }
+
+    /// <summary>
+    /// Ruta para diagnóstico, sin datos: lo que sigue a <c>/v1.0/</c>, con el buzón como «{buzón}», los segmentos largos (ids)
+    /// como «{id}» y sin la consulta (solo si había token de página).
+    /// </summary>
+    public static string RutaSegura(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u))
+            return "(url inválida)";
+        // «mailFolders('AAMk…')» → «mailFolders/{id}»; el usuario (dirección o id) siempre es «{buzón}».
+        var ruta = System.Text.RegularExpressions.Regex.Replace(Uri.UnescapeDataString(u.AbsolutePath), @"\('[^']*'\)", "/{id}", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(100));
+        var partes = ruta.Split('/', StringSplitOptions.RemoveEmptyEntries).Skip(1).Select((texto, i) =>
+            i == 1 ? "{buzón}"
+            : texto.Length > 24 || texto.Contains('@', StringComparison.Ordinal) || texto.Contains('\'', StringComparison.Ordinal) ? "{id}" : texto);
+        return string.Join('/', partes) + (u.Query.Contains("skiptoken", StringComparison.OrdinalIgnoreCase) ? " (página siguiente)" : string.Empty);
+    }
+
+    /// <summary>Diagnóstico de una falla sin datos del correo: tipo, código HTTP y ruta saneada o el detalle del JSON.</summary>
+    public static string Diagnostico(Exception ex, string url)
+    {
+        ArgumentNullException.ThrowIfNull(ex);
+        return ex switch
+        {
+            HttpRequestException h => h.Message.StartsWith("El buzón respondió", StringComparison.Ordinal)
+                ? h.Message
+                : $"sin conexión con el buzón en {RutaSegura(url)} ({(h.StatusCode is { } s ? ((int)s).ToString(CultureInfo.InvariantCulture) : "sin código")})",
+            ErrorLecturaBuzon e => e.Message,
+            InvalidOperationException or FormatException or KeyNotFoundException => $"{ex.GetType().Name} leyendo {RutaSegura(url)}: {ex.Message}",
+            _ => $"{ex.GetType().Name} en {RutaSegura(url)}",
+        };
+    }
+
+    // ---------- Lectura tolerante del JSON (ronda 5): un nulo o un tipo distinto es «sin dato», nunca una excepción ----------
+
+    private static JsonElement? Propiedad(JsonElement e, string propiedad) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(propiedad, out var v) ? v : null;
+
+    private static JsonElement? Objeto(JsonElement e, string propiedad) => Propiedad(e, propiedad) is { ValueKind: JsonValueKind.Object } o ? o : null;
+
+    private static List<JsonElement> Valores(JsonElement raiz) =>
+        Propiedad(raiz, "value") is { ValueKind: JsonValueKind.Array } a ? [.. a.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.Object)] : [];
+
+    private static DateTimeOffset? Fecha(JsonElement e, string propiedad) =>
+        Propiedad(e, propiedad) is { ValueKind: JsonValueKind.String } v && v.TryGetDateTimeOffset(out var f) ? f : null;
+
+    private static long? Entero(JsonElement e, string propiedad) =>
+        Propiedad(e, propiedad) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt64(out var n) ? n : null;
+
+    /// <summary>La dirección del remitente; vacía si no hay <c>from</c> o <c>emailAddress</c> (borradores, avisos de no entrega, spam).</summary>
+    private static string Remitente(JsonElement m) =>
+        Objeto(m, "from") is { } from && Objeto(from, "emailAddress") is { } ea ? Texto(ea, "address") ?? string.Empty : string.Empty;
 
     private static string? Texto(JsonElement e, string propiedad) =>
-        e.TryGetProperty(propiedad, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        Propiedad(e, propiedad) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
 }
 
 /// <summary>
@@ -438,4 +540,22 @@ public sealed class TokenGraph(TimeProvider time) : IDisposable
     }
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+/// <summary>Ronda 5: una respuesta del buzón que no se pudo leer. El mensaje es un diagnóstico SIN datos del correo.</summary>
+public sealed class ErrorLecturaBuzon : InvalidOperationException
+{
+    public ErrorLecturaBuzon()
+    {
+    }
+
+    public ErrorLecturaBuzon(string message)
+        : base(message)
+    {
+    }
+
+    public ErrorLecturaBuzon(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
 }

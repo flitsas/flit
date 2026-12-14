@@ -112,6 +112,9 @@ public sealed class OpcionesBuzon
     /// </summary>
     public int SolapeMinutos { get; set; } = 60;
 
+    /// <summary>Ronda 5: espera base entre reintentos ante 429/5xx (se duplica; con Retry-After manda la API, hasta 20 s).</summary>
+    public int EsperaReintentoMs { get; set; } = 1000;
+
     /// <summary>Páginas (de hasta 50 correos) por lectura; lo que falte sigue en la próxima con el cursor.</summary>
     public int PaginasPorLectura { get; set; } = 10;
 

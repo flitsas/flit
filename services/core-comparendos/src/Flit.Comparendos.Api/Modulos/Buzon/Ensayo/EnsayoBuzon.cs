@@ -15,9 +15,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Flit.Comparendos.Api.Modulos.Buzon.Ensayo;
 
 /// <summary>Parámetros del ensayo (línea de comandos).</summary>
-/// <param name="SinEnlaces">No pide los enlaces del cuerpo (por defecto sí: un GET al enlace cuenta un clic en el rastreador).</param>
+/// <param name="SinEnlaces">
+/// Ronda 5: por defecto NO se piden los enlaces del cuerpo (un GET al enlace cuenta como clic en el rastreador de quien envió);
+/// <c>--con-enlaces</c> los activa.
+/// </param>
 /// <param name="PerfilNoDeseado">Ronda 4: perfil del correo no deseado (solo dominios y conteos; no cambia qué se lee).</param>
-public sealed record OpcionesEnsayo(int Dias = 7, int MaxCorreos = 300, bool SinEnlaces = false, bool PerfilNoDeseado = false);
+public sealed record OpcionesEnsayo(int Dias = 7, int MaxCorreos = 300, bool SinEnlaces = true, bool PerfilNoDeseado = false);
 
 /// <summary>Un dominio de remitente y cuántos correos.</summary>
 public sealed record DominioConteo(string Dominio, int Correos);
@@ -83,6 +86,9 @@ public sealed record ReporteEnsayo(
     IReadOnlyList<CorreoEnsayo> Correos)
 {
     public PerfilNoDeseado? PerfilNoDeseado { get; init; }
+
+    /// <summary>Ronda 5: carpetas que fallaron a mitad (diagnóstico sin datos del correo).</summary>
+    public IReadOnlyList<string> Fallas { get; init; } = [];
 }
 
 /// <summary>
@@ -163,6 +169,7 @@ public sealed partial class EnsayoBuzon(
         return new ReporteEnsayo(reloj.Ahora, origen, direccionBuzon, opciones.Dias, lector.Disponible, soloLectura, correos.Count, truncado, omitidos, porCarpeta, porDecision, correos)
         {
             PerfilNoDeseado = perfil,
+            Fallas = lectura.Fallas,
         };
     }
 
@@ -226,13 +233,14 @@ public sealed partial class EnsayoBuzon(
     {
         if (buzon is not BuzonGraph graph)
             return new PerfilNoDeseado(0, false, 0, 0, 0, [], "Solo con el buzón real (las muestras no tienen correo no deseado).");
-        var (total, remitentes, truncado) = await graph.RemitentesDeCarpetaAsync("junkemail", reloj.Ahora.AddDays(-Math.Max(1, dias)), MaxPaginasPerfil, ct).ConfigureAwait(false);
+        var (total, remitentes, truncado, falla) = await graph.RemitentesDeCarpetaAsync("junkemail", reloj.Ahora.AddDays(-Math.Max(1, dias)), MaxPaginasPerfil, ct).ConfigureAwait(false);
         var conocidos = await DominiosConocidosAsync(ct).ConfigureAwait(false);
         var dominios = remitentes.Select(r => AsociadorRespuesta.Dominio(r) ?? "(sin remitente)").ToList();
         var top = dominios.GroupBy(d => d, StringComparer.Ordinal).Select(g => new DominioConteo(g.Key, g.Count()))
             .OrderByDescending(d => d.Correos).ThenBy(d => d.Dominio, StringComparer.Ordinal).ToList();
         return new PerfilNoDeseado(total, truncado, dominios.Count(d => AsociadorRespuesta.EsDominioPublico(d)), dominios.Count(conocidos.Contains),
-            top.Count, top.Take(20).ToList(), "DMARC no medido.");
+            top.Count, top.Take(20).ToList(),
+            falla is null ? "DMARC no medido." : $"DMARC no medido. El perfil se cortó a mitad ({falla}): los números son de lo que alcanzó a leer.");
     }
 
     /// <summary>Dominios de organismos ya conocidos: correos de radicación de los organismos y dominios registrados (no servidores de descarga).</summary>
@@ -382,6 +390,8 @@ public sealed partial class EnsayoBuzon(
         sb.AppendLine(c, $"- Correos evaluados: **{r.Leidos}**{(r.Truncado ? " (hay más: subir `--max`)" : string.Empty)}");
         sb.AppendLine(c, $"- Lectura de PDF: {(r.LectorDisponible ? "sí" : "no (sin llave: solo asunto y cuerpo)")} · base en solo lectura: {(r.BaseEnSoloLectura ? "sí" : "no")}");
         sb.AppendLine("- Nada se guardó: ni correos, ni archivos, ni el punto de lectura del buzón.");
+        foreach (var falla in r.Fallas)
+            sb.AppendLine(c, $"- ⚠️ Una carpeta no se leyó completa: {falla}");
         if (r.OmitidosPorRestriccion > 0)
             sb.AppendLine(c, $"- Modo restringido: {r.OmitidosPorRestriccion} correos de otros remitentes se ignoraron y no se listan.");
         sb.AppendLine();

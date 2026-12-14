@@ -78,7 +78,10 @@ public sealed partial class LecturaBuzonDp(
                 var resultado = await GuardarNuevosAsync(estado.Cursor, ct).ConfigureAwait(false);
                 estado.Cursor = resultado.Cursor;
                 estado.UltimaLecturaEn = reloj.Ahora;
-                estado.UltimoError = null;
+                // Ronda 5: si alguna carpeta falló a mitad, lo leído se guarda, la marca no pasa de esa carpeta y queda dicho.
+                estado.UltimoError = resultado.Fallas.Count > 0 ? "Algunas carpetas del buzón no se pudieron leer completas; se reintentará." : null;
+                foreach (var falla in resultado.Fallas)
+                    LogCarpetaFallida(logger, falla);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 await tx.CommitAsync(ct).ConfigureAwait(false);
                 return (resultado.Guardados, resultado.Ruido, resultado.Repetidos, resultado.AdjuntosDescartados);
@@ -88,7 +91,7 @@ public sealed partial class LecturaBuzonDp(
         {
             // En el log solo el tipo (los mensajes de la API o de la base pueden traer datos del correo); en la base, un texto
             // neutro que puede ver el superadmin, sin nombres de tecnología.
-            LogFallo(logger, ex.GetType().Name);
+            LogFallo(logger, DetalleSeguro(ex));
             db.ChangeTracker.Clear();
             var error = MotivoFalla(ex);
             await db.BuzonEstado.Where(e => e.Id == 1)
@@ -97,7 +100,7 @@ public sealed partial class LecturaBuzonDp(
         }
     }
 
-    private async Task<(string? Cursor, int Guardados, int Ruido, int Repetidos, int AdjuntosDescartados)> GuardarNuevosAsync(string? cursor, CancellationToken ct)
+    private async Task<(string? Cursor, int Guardados, int Ruido, int Repetidos, int AdjuntosDescartados, IReadOnlyList<string> Fallas)> GuardarNuevosAsync(string? cursor, CancellationToken ct)
     {
         var lectura = await buzon.LeerNuevosAsync(cursor, ct).ConfigureAwait(false);
         var mensajes = lectura.Mensajes
@@ -144,7 +147,7 @@ public sealed partial class LecturaBuzonDp(
             guardados++;
         }
 
-        return (lectura.Cursor, guardados, ruido, mensajes.Count - guardados - ruido, descartados);
+        return (lectura.Cursor, guardados, ruido, mensajes.Count - guardados - ruido, descartados, lectura.Fallas);
     }
 
     /// <summary>Solo PDF verificado (ver <see cref="FiltroAdjuntos"/>), sin repetir contenido dentro del mismo correo. Devuelve cuántos descartó.</summary>
@@ -278,6 +281,18 @@ public sealed partial class LecturaBuzonDp(
         _ => false,
     };
 
+    /// <summary>
+    /// Ronda 5: qué falló, para el log, SIN datos del correo: el diagnóstico de la lectura del buzón (ruta saneada, código HTTP,
+    /// tipo JSON) cuando lo armó el lector; de cualquier otro error, solo el tipo (sus mensajes pueden traer datos).
+    /// </summary>
+    public static string DetalleSeguro(Exception ex) => ex switch
+    {
+        ErrorLecturaBuzon e => $"{nameof(ErrorLecturaBuzon)}: {e.Message}",
+        HttpRequestException h when h.Message.StartsWith("El buzón respondió", StringComparison.Ordinal) => $"{nameof(HttpRequestException)}: {h.Message}",
+        HttpRequestException h => $"{nameof(HttpRequestException)} ({(h.StatusCode is { } s ? ((int)s).ToString(System.Globalization.CultureInfo.InvariantCulture) : "sin código")})",
+        _ => ex.GetType().Name,
+    };
+
     /// <summary>Texto para <c>buzon_estado.ultimo_error</c>: lo puede ver el superadmin, así que sin nombres de tecnología.</summary>
     internal static string MotivoFalla(Exception ex) => ex switch
     {
@@ -301,8 +316,11 @@ public sealed partial class LecturaBuzonDp(
     [LoggerMessage(Level = LogLevel.Information, Message = "Buzón de respuestas: se purgaron {Cantidad} correos sin asociar con más de 90 días.")]
     private static partial void LogPurga(ILogger logger, int cantidad);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: falló la lectura ({Tipo}); se reintenta desde el mismo punto.")]
-    private static partial void LogFallo(ILogger logger, string tipo);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: falló la lectura ({Detalle}); se reintenta desde el mismo punto.")]
+    private static partial void LogFallo(ILogger logger, string detalle);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: una carpeta no se leyó completa ({Detalle}); la marca no pasa de ella.")]
+    private static partial void LogCarpetaFallida(ILogger logger, string detalle);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Buzón de respuestas: se descartó un adjunto que no se pudo descargar ({Tipo}).")]
     private static partial void LogAdjuntoDescartado(ILogger logger, string tipo);
