@@ -322,13 +322,15 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         // Con la empresa del comparendo, además de su id: el aislamiento no depende de que el id sea único.
         var tenantIds = cargas.Select(x => x.C.TenantId).Distinct().ToList();
         var tenantDe = cargas.ToDictionary(x => x.C.Id, x => x.C.TenantId);
-        // Como la bandeja: primero las que tienen fecha, la más reciente primero; las sin fecha al final; a igual fecha, por número.
+        // Como la bandeja, y ordenado en la base (su orden de texto, no el ordinal de .NET): primero las que tienen fecha, la más
+        // reciente primero; las sin fecha al final; a igual fecha, por número. El agrupado conserva ese orden: First() es la ganadora.
         var resoluciones = (await db.Resoluciones.AsNoTracking()
                 .Where(r => r.ComparendoId != null && tenantIds.Contains(r.TenantId) && comparendoIds.Contains(r.ComparendoId.Value))
+                .OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero)
                 .Select(r => new { Id = r.ComparendoId!.Value, r.TenantId, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false))
             .Where(r => tenantDe[r.Id] == r.TenantId)
             .GroupBy(r => r.Id)
-            .ToDictionary(g => g.Key, g => g.OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero, StringComparer.Ordinal).First().Numero);
+            .ToDictionary(g => g.Key, g => g.First().Numero);
         var tipologiaIds = cargas.Where(x => x.Dp is not null).Select(x => x.Dp!.TipologiaId).Distinct().ToList();
         var tipologias = await db.Tipologias.AsNoTracking().Where(t => tipologiaIds.Contains(t.Id))
             .ToDictionaryAsync(t => t.Id, t => t.Nombre, ct).ConfigureAwait(false);

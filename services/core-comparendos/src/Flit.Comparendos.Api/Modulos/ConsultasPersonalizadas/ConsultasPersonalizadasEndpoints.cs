@@ -153,7 +153,7 @@ public static class ConsultasPersonalizadasEndpoints
         var reservada = await db.ConsultasProgramadas.Where(x => x.Id == p.Id && (x.UltimaEjecucion == null || x.UltimaEjecucion <= limite))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimaEjecucion, ahora), ct).ConfigureAwait(false);
         if (reservada == 0)
-            throw new ReglaException("ENVIO_RECIENTE", "Este reporte se acaba de enviar. Espera 2 minutos para volver a enviarlo.", StatusCodes.Status429TooManyRequests);
+            throw new ReglaException("ENVIO_RECIENTE", "Espera 2 minutos entre envíos de este reporte.", StatusCodes.Status429TooManyRequests);
         var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioConsultasProgramadas>());
         return Results.Ok(new EnvioAhoraDto(await envio.EnviarAhoraAsync(p, ct).ConfigureAwait(false)));
     }
@@ -182,10 +182,11 @@ public static class ConsultasPersonalizadasEndpoints
         if (body.Cuerpo is { Length: > CuerpoCorreo.MaxCuerpo })
             throw new ReglaException("PROGRAMACION_INVALIDA", $"El cuerpo admite hasta {CuerpoCorreo.MaxCuerpo} caracteres.");
 
-        // Si es una programación ya guardada (y es suya), el corte es el suyo: se ve lo que saldría en el próximo envío.
+        // Si es una programación ya guardada, el corte es el suyo: se ve lo que saldría en el próximo envío. Un usuario ve el
+        // de las suyas; el SuperAdmin (que solo mira, con ?empresa=) el de cualquiera de esa empresa.
         DateTimeOffset? corte = null;
         if (body.Id is { } id)
-            corte = await db.ConsultasProgramadas.AsNoTracking().Where(x => x.Id == id && x.TenantId == tenant && x.CreadoPor == usuario.Id)
+            corte = await db.ConsultasProgramadas.AsNoTracking().Where(x => x.Id == id && x.TenantId == tenant && (usuario.EsSuperAdmin || x.CreadoPor == usuario.Id))
                 .Select(x => x.UltimoCorte).FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
         var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioConsultasProgramadas>());
