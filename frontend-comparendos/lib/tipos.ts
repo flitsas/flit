@@ -429,6 +429,8 @@ export interface ConfiguracionEmpresa {
   tipoIntegracionConductor: string;
   conjuntoPlantillas: string;
   requiereRepresentanteLegal: boolean;
+  /** Frente 7: lectura y escritura donde hoy se editan los módulos de la empresa. Ausente hasta que el servidor lo mande. */
+  consultarResoluciones?: boolean;
   destinatariosReportes: string[];
   correosAlertaOperativa: string[];
   /** Con DV («900123456-8»); sale en el membrete de los documentos ({{empresa.nit}}). */
