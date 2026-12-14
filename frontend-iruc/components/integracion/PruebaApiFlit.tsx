@@ -8,6 +8,7 @@ import { usePaginacion } from "@flit/ui/usePaginacion";
 import { catalogo } from "@/lib/catalogo/api";
 import type { ServicioCatalogo } from "@/lib/catalogo/tipos";
 import { urlIdentidadConfigurada } from "@/lib/integracion/guia";
+import { useUrlsPublicasIruc } from "@/components/integracion/UrlsPublicasIruc";
 import { Codigo, TarjetaPaso } from "./Tarjetas";
 import { GuiaServicioApi } from "./GuiaServicioApi";
 
@@ -71,7 +72,8 @@ export function PruebaApiFlit() {
     [],
   );
 
-  const identidad = urlIdentidadConfigurada() || "{URL_IDENTIDAD}";
+  const urls = useUrlsPublicasIruc();
+  const identidad = (urls.desdeServidor ? urls.identidad : urlIdentidadConfigurada()) || "{URL_IDENTIDAD}";
 
   return (
     <div className="flex flex-col gap-5 text-sm">

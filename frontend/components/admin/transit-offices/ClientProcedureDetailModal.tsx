@@ -35,6 +35,8 @@ import {
   OT_WARN_TEXT,
 } from "./detalle/ot-detalle-visual";
 import { formatOtProcedureStatus, procedureStatusChip } from "./ot-utils";
+import { esFueraDeAlcanceOt } from "./ot-fuera-de-alcance";
+import { OtSinAlcance } from "./OtSinAlcance";
 import { ESTADO_ICONO, estadoChipClass, type EstadoTramite } from "@/lib/tramites/estados";
 
 import { formatFechaHora } from "@/lib/format/date";
@@ -157,6 +159,8 @@ export function ClientProcedureDetailModal({
   const [detail, setDetail] = useState<OtClientProcedure | null>(procedure);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  /** HU #14968 — el servidor respondió 403 OT_PROCEDURE_OUT_OF_SCOPE: no se muestra ningún dato. */
+  const [sinAlcance, setSinAlcance] = useState(false);
   const [docs, setDocs] = useState<OtProcedureAttachment[]>([]);
   const [abiertos, setAbiertos] = useState<Record<OtDetalleSeccionId, boolean>>({
     vehiculo: false,
@@ -200,6 +204,7 @@ export function ClientProcedureDetailModal({
       }
       setDetailLoading(true);
       setDetailError(null);
+      setSinAlcance(false);
 
       const [full, expediente] = await Promise.allSettled([
         fetchOtClientProcedure(procedure.id, controller.signal, scope),
@@ -210,6 +215,10 @@ export function ClientProcedureDetailModal({
 
       if (full.status === "fulfilled") {
         setDetail(full.value);
+      } else if (esFueraDeAlcanceOt(full.reason)) {
+        // Fail-closed: solo ese 403 concreto. Red, 5xx o 404 siguen el error genérico de abajo.
+        setSinAlcance(true);
+        setDocs([]);
       } else {
         // La fila de la bandeja ya está pintada: se avisa del desfase en vez de vaciar el modal.
         setDetailError("No se pudo refrescar el detalle; se muestran los datos de la bandeja.");
@@ -228,6 +237,20 @@ export function ClientProcedureDetailModal({
   // Bug #14604 — «Ver» del archivo nuevo o anterior de un documento actualizado, desde la línea de tiempo.
   const visorArchivo = useOtVisorArchivo(procedure?.id ?? "", scope);
   if (!open || !row) return null;
+
+  if (sinAlcance) {
+    // Sin cabecera, radicado, placa ni estado: nada del trámite se renderiza (Habeas Data).
+    return (
+      <OtDetalleShell
+        open
+        onClose={onClose}
+        title="Sin alcance"
+        header={({ titleId }) => <OtSinAlcance onVolver={onClose} titleId={titleId} />}
+      >
+        {null}
+      </OtDetalleShell>
+    );
+  }
 
   const alternar = (id: OtDetalleSeccionId) =>
     setAbiertos((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -452,6 +475,8 @@ export function ClientProcedureDetailModal({
         quipuxRadicadoEn={row.quipuxRadicadoEn ?? null}
         quipuxMaestroAttachmentId={row.quipuxMaestroAttachmentId ?? null}
         consolidadoMaestro={row.consolidadoMaestro ?? null}
+        referenceNumber={row.referenceNumber}
+        placa={row.placa ?? null}
       />
     );
   };

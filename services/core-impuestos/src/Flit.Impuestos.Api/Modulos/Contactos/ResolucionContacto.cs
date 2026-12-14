@@ -6,7 +6,8 @@ namespace Flit.Impuestos.Api.Modulos.Contactos;
 
 /// <summary>Contacto de liquidación descifrado que se aplica a una placa (D3, D4). Solo vive en memoria; no se imprime.</summary>
 public sealed record ContactoAplicable(
-    Guid Id, string Nombre, string? Direccion, string? MunicipioCodigo, string? DepartamentoDireccion, string? Correo, string? Telefono)
+    Guid Id, string Nombre, string? Direccion, string? MunicipioCodigo, string? DepartamentoDireccion, string? Correo, string? Telefono,
+    string? Celular)
 {
     public override string ToString() => $"ContactoAplicable {{ Id = {Id}, [REDACTADO: PII] }}";
 }
@@ -40,7 +41,8 @@ public static class ResolucionContacto
 
     internal static ContactoAplicable Descifrar(ContactoLiquidacion c, IProteccionImpuestos proteccion) => new(
         c.Id, c.Nombre, Texto(c.DireccionCifrada, proteccion), c.MunicipioCodigo, c.DepartamentoDireccion,
-        Texto(c.CorreoCifrado, proteccion), Texto(c.TelefonoCifrado, proteccion));
+        Texto(c.CorreoCifrado, proteccion), Texto(c.TelefonoCifrado, proteccion),
+        Texto(c.CelularCifrado, proteccion));
 
     private static string? Texto(byte[]? cifrado, IProteccionImpuestos proteccion) => cifrado is null ? null : proteccion.DesprotegerPii(cifrado);
 }

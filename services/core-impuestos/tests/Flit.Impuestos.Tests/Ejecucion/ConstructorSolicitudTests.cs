@@ -221,4 +221,99 @@ public sealed class ConstructorSolicitudTests
         ValidadorParamsSchema.PrimerFaltante(requeridos, new Dictionary<string, object?> { ["secretaryDepartmentCode"] = "05", ["vehicleModel"] = "2019", ["secretaryCity"] = "" })
             .Should().Be("secretaryCity");
     }
+
+    // ------------------------------------------------------------------ HU #14959: celular y departamento del contacto (D7=b)
+
+    private static readonly SecretariaHomologada Cartagena = new("13", "CARTAGENA");
+
+    /// <summary>Bolívar (13) de prueba: su esquema exige celular, teléfono fijo y departamento de la dirección.</summary>
+    private static readonly IReadOnlyList<FuenteApi> FuentesConContacto =
+    [
+        .. Fuentes,
+        new() { DepartamentoCodigo = "13", Nombre = "Bolívar", Activa = true,
+            ParamsSchema = "{\"properties\":{\"detail\":{\"required\":[\"secretaryDepartmentCode\",\"OwnerCellPhone\",\"OwnerPhone\",\"OwnerAddressDepartment\"]}}}" },
+    ];
+
+    private static Flit.Impuestos.Api.Modulos.Contactos.ContactoAplicable Contacto(string? celular = "3109876543", string? telefono = "2345678", string? departamento = "25") =>
+        new(Guid.NewGuid(), "Sede Prueba", Direccion: null, MunicipioCodigo: null, DepartamentoDireccion: departamento, Correo: null, Telefono: telefono, Celular: celular);
+
+    [Fact]
+    public void Cundinamarca_sin_telefono_del_RUNT_envia_el_celular_del_contacto_como_OwnerCellPhone()
+    {
+        var contacto = Contacto();
+
+        var lista = ConstructorSolicitud.Construir("ABC123", RuntDePrueba.Cundinamarca(conTelefono: false), Chia, Todos, Fuentes, null, contacto)
+            .Should().BeOfType<Construccion.Lista>().Subject;
+
+        lista.Solicitud.Detail.Should().Contain("OwnerCellPhone", "3109876543").And.NotContainKey("OwnerPhone");
+        lista.Datos.OrigenTelefono.Should().Be("CONFIGURACION");
+        lista.Datos.ContactoId.Should().Be(contacto.Id);
+    }
+
+    [Fact]
+    public void Cundinamarca_sin_telefono_del_RUNT_ni_celular_del_contacto_envia_su_fijo_como_OwnerPhone()
+    {
+        var detalle = ConstructorSolicitud.Construir("ABC123", RuntDePrueba.Cundinamarca(conTelefono: false), Chia, Todos, Fuentes, null, Contacto(celular: null))
+            .Should().BeOfType<Construccion.Lista>().Subject.Solicitud.Detail;
+
+        detalle.Should().Contain("OwnerPhone", "2345678").And.NotContainKey("OwnerCellPhone");
+    }
+
+    [Fact]
+    public void Cundinamarca_con_telefono_del_RUNT_no_usa_el_del_contacto()
+    {
+        var lista = ConstructorSolicitud.Construir("ABC123", RuntDePrueba.Cundinamarca(), Chia, Todos, Fuentes, null, Contacto())
+            .Should().BeOfType<Construccion.Lista>().Subject;
+
+        lista.Solicitud.Detail.Should().Contain("OwnerCellPhone", "3001234567");
+        lista.Datos.OrigenTelefono.Should().Be("RUNT");
+    }
+
+    [Fact]
+    public void El_esquema_que_exige_celular_y_departamento_los_toma_del_contacto_si_el_RUNT_no_los_trae()
+    {
+        var contacto = Contacto();
+        var runt = RuntDePrueba.Antioquia() with { Telefono = null, DireccionDepartamento = null };
+
+        var lista = ConstructorSolicitud.Construir("ABC123", runt, Cartagena, Todos, FuentesConContacto, null, contacto)
+            .Should().BeOfType<Construccion.Lista>().Subject;
+
+        lista.Solicitud.Detail.Should().Contain("OwnerCellPhone", "3109876543")
+            .And.Contain("OwnerPhone", "2345678")
+            .And.Contain("OwnerAddressDepartment", "CUNDINAMARCA");
+        lista.Datos.OrigenTelefono.Should().Be("CONFIGURACION");
+        lista.Datos.ContactoId.Should().Be(contacto.Id);
+    }
+
+    [Fact]
+    public void El_contacto_no_pisa_el_celular_ni_el_departamento_que_trae_el_RUNT()
+    {
+        var lista = ConstructorSolicitud.Construir("ABC123", RuntDePrueba.Antioquia(), Cartagena, Todos, FuentesConContacto, null, Contacto())
+            .Should().BeOfType<Construccion.Lista>().Subject;
+
+        lista.Solicitud.Detail.Should().Contain("OwnerCellPhone", "3001234567", "el RUNT trae un celular")
+            .And.Contain("OwnerPhone", "2345678", "el RUNT no trae fijo: lo completa el contacto")
+            .And.Contain("OwnerAddressDepartment", "ANTIOQUIA");
+        lista.Datos.OrigenTelefono.Should().Be("RUNT");
+    }
+
+    [Fact]
+    public void Con_fijo_del_RUNT_el_celular_exigido_sale_del_contacto()
+    {
+        var runt = RuntDePrueba.Antioquia() with { Telefono = "6018765" };
+
+        var detalle = ConstructorSolicitud.Construir("ABC123", runt, Cartagena, Todos, FuentesConContacto, null, Contacto())
+            .Should().BeOfType<Construccion.Lista>().Subject.Solicitud.Detail;
+
+        detalle.Should().Contain("OwnerPhone", "6018765").And.Contain("OwnerCellPhone", "3109876543");
+    }
+
+    [Fact]
+    public void Sin_departamento_en_el_RUNT_ni_en_el_contacto_queda_datos_incompletos()
+    {
+        var runt = RuntDePrueba.Antioquia() with { DireccionDepartamento = null };
+
+        ConstructorSolicitud.Construir("ABC123", runt, Cartagena, Todos, FuentesConContacto, null, Contacto(departamento: null))
+            .Should().BeOfType<Construccion.Incompleta>().Which.Campo.Should().Be("OwnerAddress", "las partes de la dirección cuentan como OwnerAddress");
+    }
 }

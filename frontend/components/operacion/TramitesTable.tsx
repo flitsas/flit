@@ -1214,6 +1214,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const consolidadoPreview = useAttachmentPreview(
     consolidadoTramite?.id ?? null,
     isAdmin ? consolidadoTramite?.tenantId : undefined,
+    { nombreRespaldo: { radicado: consolidadoTramite?.referenceNumber, placa: consolidadoTramite?.placa } },
   );
   const abrirConsolidado = consolidadoPreview.openConsolidado;
   useEffect(() => {
@@ -1850,6 +1851,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
         instanceId={docsTramite?.id ?? null}
         referenceNumber={docsTramite?.referenceNumber ?? ''}
         tenantId={isAdmin ? docsTramite?.tenantId : undefined}
+        placa={docsTramite?.placa ?? null}
       />
 
       {/* HU #11055 — visor del consolidado, abierto directo desde la fila. */}

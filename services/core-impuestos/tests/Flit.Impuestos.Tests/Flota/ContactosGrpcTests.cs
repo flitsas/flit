@@ -36,14 +36,17 @@ public sealed class ContactosGrpcTests
         await using var api = await EntornoEjecucion.ConApiAsync(EntornoEjecucion.ProveedorQueAcepta(), new RuntDePrueba());
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
         var soloDiagnostico = Guid.NewGuid();
-        await ContactosDepartamentoTests.SembrarContactoAsync(api, soloDiagnostico, "General", [], aplicaTodos: true, correo: "g@empresa.test", telefono: "6011234567", ct: ct);
+        await ContactosDepartamentoTests.SembrarContactoAsync(api, soloDiagnostico, "General", [], aplicaTodos: true, correo: "g@empresa.test", telefono: "6011234",
+            celular: "3001112233", departamentoDireccion: "25", ct: ct);
 
         var r = (await Servicio(api).ResolverContactoLiquidacion(new ResolverContactoLiquidacionRequest { DepartamentoCodigo = "25" }, new ContextoFalso(soloDiagnostico, ct))).Contacto;
 
         r.Encontrado.Should().BeTrue();
         r.Nombre.Should().Be("General");
         r.Correo.Should().Be("g@empresa.test");
-        r.Telefono.Should().Be("6011234567");
+        r.Telefono.Should().Be("6011234");
+        r.Celular.Should().Be("3001112233");
+        (r.DepartamentoCodigo, r.DepartamentoNombre).Should().Be(("25", "CUNDINAMARCA"), "el nombre va en mayúsculas para OwnerAddressDepartment");
         r.Direccion.Should().BeEmpty();
         Guid.Parse(r.ContactoId).Should().NotBeEmpty();
     }
@@ -95,9 +98,10 @@ public sealed class ContactosGrpcTests
         (cobertura.Habilitados, cobertura.ConContacto, cobertura.UsanGeneral).Should().Be((cobertura.Departamentos.Count, 1, 0));
 
         var editado = (await servicio.GuardarContactoLiquidacion(
-            new GuardarContactoLiquidacionRequest { ContactoId = guardado.Id, Nombre = "Costa", AplicaTodos = true, Telefono = "6051234567" },
+            new GuardarContactoLiquidacionRequest { ContactoId = guardado.Id, Nombre = "Costa", AplicaTodos = true, Telefono = "6051234", Celular = "3105551234", DepartamentoDireccion = "13" },
             new ContextoFalso(soloDiagnostico, ct))).Contacto;
-        (editado.Id, editado.AplicaTodos, editado.Correo, editado.Telefono).Should().Be((guardado.Id, true, string.Empty, "6051234567"));
+        (editado.Id, editado.AplicaTodos, editado.Correo, editado.Telefono).Should().Be((guardado.Id, true, string.Empty, "6051234"));
+        (editado.Celular, editado.DepartamentoDireccion).Should().Be(("3105551234", "13"));
         await servicio.EliminarContactoLiquidacion(new EliminarContactoLiquidacionRequest { ContactoId = guardado.Id }, new ContextoFalso(soloDiagnostico, ct));
         (await servicio.ListarContactosLiquidacion(new ListarContactosLiquidacionRequest(), new ContextoFalso(soloDiagnostico, ct))).Contactos.Should().BeEmpty();
     }
@@ -155,6 +159,96 @@ public sealed class ContactosGrpcTests
         (await editar.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.NotFound);
         (await servicio.ListarContactosLiquidacion(new ListarContactosLiquidacionRequest(), new ContextoFalso(b, ct))).Contactos
             .Should().ContainSingle().Which.Nombre.Should().Be("General B");
+    }
+
+    // D9 «teléfono fijo»: exactamente 7 dígitos tras quitar espacios de los extremos; 6, 8 o con símbolos es TELEFONO_INVALIDO.
+    [Fact]
+    public async Task D9_el_telefono_fijo_admite_exactamente_7_digitos()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await EntornoEjecucion.ConApiAsync(EntornoEjecucion.ProveedorQueAcepta(), new RuntDePrueba());
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        await EntornoEjecucion.SembrarCatalogosAsync(api, ct);
+        var empresa = Guid.NewGuid();
+        var servicio = Servicio(api);
+
+        var guardado = (await servicio.GuardarContactoLiquidacion(
+            new GuardarContactoLiquidacionRequest { Nombre = "Fijo", Departamentos = { "05" }, Telefono = " 6041234 " }, new ContextoFalso(empresa, ct))).Contacto;
+        guardado.Telefono.Should().Be("6041234");
+
+        foreach (var malo in new[] { "604123", "60412345", "604-123", "6041234567" })
+        {
+            var guardar = () => servicio.GuardarContactoLiquidacion(
+                new GuardarContactoLiquidacionRequest { Nombre = "Malo", Departamentos = { "25" }, Telefono = malo }, new ContextoFalso(empresa, ct));
+            var ex = (await guardar.Should().ThrowAsync<RpcException>()).Which;
+            var info = ex.GetRpcStatus()!.GetDetail<ErrorInfo>();
+            (ex.StatusCode, info.Reason, info.Metadata["campo"]).Should().Be((StatusCode.InvalidArgument, "TELEFONO_INVALIDO", "telefono"), $"«{malo}» no es un fijo de 7 dígitos");
+            ex.Status.Detail.Should().Be("El teléfono debe tener 7 dígitos.");
+        }
+    }
+
+    // D9 «celular»: solo dígitos, de 1 a 10; 11 dígitos o con letras es CELULAR_INVALIDO. Un contacto con solo el celular es válido.
+    [Fact]
+    public async Task D9_el_celular_admite_hasta_10_digitos_y_cuenta_como_dato()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await EntornoEjecucion.ConApiAsync(EntornoEjecucion.ProveedorQueAcepta(), new RuntDePrueba());
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        await EntornoEjecucion.SembrarCatalogosAsync(api, ct);
+        var empresa = Guid.NewGuid();
+        var servicio = Servicio(api);
+
+        var soloCelular = (await servicio.GuardarContactoLiquidacion(
+            new GuardarContactoLiquidacionRequest { Nombre = "Solo celular", Departamentos = { "05" }, Celular = "3001234567" }, new ContextoFalso(empresa, ct))).Contacto;
+        (soloCelular.Celular, soloCelular.Telefono, soloCelular.Correo, soloCelular.Direccion).Should().Be(("3001234567", string.Empty, string.Empty, string.Empty));
+        await using (var db = api.Contexto(empresa))
+        {
+            var fila = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(db.Set<Flit.Impuestos.Api.Persistence.ContactoLiquidacion>(), ct);
+            System.Text.Encoding.UTF8.GetString(fila.CelularCifrado!).Should().NotContain("3001234567", "va cifrado");
+        }
+
+        foreach (var malo in new[] { "30012345678", "300ABC4567", "+573001234" })
+        {
+            var guardar = () => servicio.GuardarContactoLiquidacion(
+                new GuardarContactoLiquidacionRequest { Nombre = "Malo", Departamentos = { "25" }, Celular = malo }, new ContextoFalso(empresa, ct));
+            var ex = (await guardar.Should().ThrowAsync<RpcException>()).Which;
+            var info = ex.GetRpcStatus()!.GetDetail<ErrorInfo>();
+            (ex.StatusCode, info.Reason, info.Metadata["campo"]).Should().Be((StatusCode.InvalidArgument, "CELULAR_INVALIDO", "celular"), $"«{malo}» no es un celular válido");
+            ex.Status.Detail.Should().Be("El celular debe tener máximo 10 dígitos.");
+        }
+
+        var vacio = () => servicio.GuardarContactoLiquidacion(
+            new GuardarContactoLiquidacionRequest { Nombre = "Vacío", Departamentos = { "25" } }, new ContextoFalso(empresa, ct));
+        (await vacio.Should().ThrowAsync<RpcException>()).Which.Status.Detail.Should().Be("Escribe al menos una dirección, un correo, un teléfono o un celular.");
+    }
+
+    // D9 «departamento de la dirección»: uno de los 33 códigos DANE; si no, VALOR_INVALIDO en departamentoDireccion. Con municipio, manda su prefijo.
+    [Fact]
+    public async Task D9_el_departamento_de_la_direccion_debe_estar_en_el_catalogo_DANE()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await EntornoEjecucion.ConApiAsync(EntornoEjecucion.ProveedorQueAcepta(), new RuntDePrueba());
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        await EntornoEjecucion.SembrarCatalogosAsync(api, ct);
+        var empresa = Guid.NewGuid();
+        var servicio = Servicio(api);
+
+        var conDepartamento = (await servicio.GuardarContactoLiquidacion(
+            new GuardarContactoLiquidacionRequest { Nombre = "Con departamento", Departamentos = { "05" }, Direccion = "CL 1 2 3", DepartamentoDireccion = "88" },
+            new ContextoFalso(empresa, ct))).Contacto;
+        conDepartamento.DepartamentoDireccion.Should().Be("88");
+        var conMunicipio = (await servicio.GuardarContactoLiquidacion(
+            new GuardarContactoLiquidacionRequest { Nombre = "Con municipio", Departamentos = { "25" }, Direccion = "CL 1 2 3", MunicipioCodigo = "05001", DepartamentoDireccion = "11" },
+            new ContextoFalso(empresa, ct))).Contacto;
+        conMunicipio.DepartamentoDireccion.Should().Be("05", "el prefijo del municipio manda");
+
+        foreach (var malo in new[] { "00", "12", "5", "ABC" })
+        {
+            var guardar = () => servicio.GuardarContactoLiquidacion(
+                new GuardarContactoLiquidacionRequest { Nombre = "Malo", AplicaTodos = true, Correo = "x@empresa.test", DepartamentoDireccion = malo }, new ContextoFalso(empresa, ct));
+            var info = (await guardar.Should().ThrowAsync<RpcException>()).Which.GetRpcStatus()!.GetDetail<ErrorInfo>();
+            (info.Reason, info.Metadata["campo"]).Should().Be(("VALOR_INVALIDO", "departamentoDireccion"), $"«{malo}» no es un departamento DANE");
+        }
     }
 
     private static ImpuestosGrpcService Servicio(Flit.Impuestos.Tests.Api.ApiDePrueba api) =>

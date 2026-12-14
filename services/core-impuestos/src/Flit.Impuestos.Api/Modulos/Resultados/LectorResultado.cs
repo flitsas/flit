@@ -19,7 +19,20 @@ public sealed record PeriodoLeido(
     DateOnly? Vencimiento,
     string? ReferenciaPago,
     string? FileId,
-    bool NoLiquidable);
+    bool NoLiquidable)
+{
+    /// <summary>
+    /// <c>fiscalProcesses[]</c> de la vigencia (CONTRATO §4.2.1), saneados; vacío si no hay o el aviso es anterior al campo. La
+    /// vigencia tiene proceso fiscal si la lista no está vacía (no se ramifica por el texto).
+    /// </summary>
+    public IReadOnlyList<ProcesoFiscal> ProcesosFiscales { get; init; } = [];
+}
+
+/// <summary>
+/// Un proceso fiscal o de cobro coactivo de una vigencia (<c>{code, description, status, resolutionNumber}</c> del portal, CONTRATO
+/// §4.2.1): cada texto saneado o null. El contrato garantiza que nunca trae el nombre ni el documento del deudor.
+/// </summary>
+public sealed record ProcesoFiscal(string? Codigo, string? Descripcion, string? Estado, string? Resolucion);
 
 /// <summary><c>result.vehicle</c> del portal (CONTRATO §4.1): cada campo puede ser null.</summary>
 public sealed record VehiculoLeido(string? Combustible, string? Clase, string? Servicio, string? Modelo, decimal? Avaluo);
@@ -115,6 +128,15 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
 {
     public const string AvisoNoLiquidable = "period_not_liquidable";
 
+    /// <summary>Procesos fiscales que se leen por vigencia; los demás se ignoran.</summary>
+    public const int MaximoProcesosFiscales = 20;
+
+    /// <summary>Largo máximo de <c>description</c> de un proceso fiscal.</summary>
+    public const int MaximoDescripcionProceso = 300;
+
+    /// <summary>Largo máximo de <c>code</c>, <c>status</c> y <c>resolutionNumber</c> de un proceso fiscal.</summary>
+    public const int MaximoCampoProceso = 64;
+
     /// <summary>La consulta por GET con la api_key de la compañía, clasificada.</summary>
     public async Task<LecturaConsulta> ConsultarAsync(Guid empresa, string consultaId, CancellationToken ct)
     {
@@ -203,7 +225,10 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
                     Fecha(p, "dueDate"),
                     Texto(p, "paymentReference"),
                     fileId,
-                    noLiquidables.Contains(periodo) || string.Equals(Texto(p, "warning"), AvisoNoLiquidable, StringComparison.Ordinal)));
+                    noLiquidables.Contains(periodo) || string.Equals(Texto(p, "warning"), AvisoNoLiquidable, StringComparison.Ordinal))
+                {
+                    ProcesosFiscales = ProcesosFiscales(p),
+                });
             }
         }
 
@@ -211,6 +236,10 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
         {
             hayArchivo |= Texto(ra, "consolidatedFileId") is not null;
             hayArchivo |= Objeto(ra, "clearance") is { } paz && Texto(paz, "fileId") is not null;
+            // Contrato del webhook §4.4 y §4.6: la constancia de consulta y los documentos del portal solo piden la descarga de
+            // recibos; no tocan el estado, las vigencias ni el paz y salvo (PazYSalvoArchivoId sigue siendo clearance.fileId).
+            hayArchivo |= Texto(ra, "consultationRecordFileId") is not null;
+            hayArchivo |= Recibos.DescargaRecibos.Documentos(ra).Any(d => d.FileId is not null);
         }
 
         var pago = resultado is { } rl ? Objeto(rl, "lastPayment") : null;
@@ -306,6 +335,69 @@ public sealed class LectorResultado(ClienteApiLiquidacion api, AlmacenCredencial
         }
 
         return periodos;
+    }
+
+    /// <summary>
+    /// <c>fiscalProcesses</c> de la vigencia (CONTRATO §4.2.1): ausente o de otro tipo es vacío (avisos anteriores al campo). Cada
+    /// texto saneado con <see cref="TextoProceso"/>; un proceso sin ningún dato se descarta; máximo <see cref="MaximoProcesosFiscales"/>.
+    /// Sin redacción por dígitos: las resoluciones son números y el contrato garantiza que no llegan nombre ni documento del deudor.
+    /// </summary>
+    private static List<ProcesoFiscal> ProcesosFiscales(JsonElement periodo)
+    {
+        var procesos = new List<ProcesoFiscal>();
+        if (!periodo.TryGetProperty("fiscalProcesses", out var lista) || lista.ValueKind != JsonValueKind.Array)
+            return procesos;
+        foreach (var f in lista.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.Object))
+        {
+            var proceso = new ProcesoFiscal(
+                TextoProceso(Texto(f, "code"), MaximoCampoProceso),
+                TextoProceso(Texto(f, "description"), MaximoDescripcionProceso),
+                TextoProceso(Texto(f, "status"), MaximoCampoProceso),
+                TextoProceso(Texto(f, "resolutionNumber"), MaximoCampoProceso));
+            if (proceso is { Codigo: null, Descripcion: null, Estado: null, Resolucion: null })
+                continue;
+            procesos.Add(proceso);
+            if (procesos.Count == MaximoProcesosFiscales)
+                break;
+        }
+
+        return procesos;
+    }
+
+    /// <summary>Sin caracteres de control, espacios colapsados y recortado a <paramref name="maximo"/>; null si no queda texto.</summary>
+    internal static string? TextoProceso(string? texto, int maximo)
+    {
+        if (string.IsNullOrEmpty(texto))
+            return null;
+        // Solo se examina el comienzo: lo que pase de 4 veces el máximo nunca se publica.
+        var limite = Math.Min(texto.Length, 4 * maximo);
+        var limpio = new System.Text.StringBuilder(limite);
+        var espacio = false;
+        foreach (var c in texto.AsSpan(0, limite))
+        {
+            if (char.IsWhiteSpace(c))
+            {
+                espacio = limpio.Length > 0;
+                continue;
+            }
+
+            if (char.IsControl(c))
+                continue;
+            if (espacio)
+            {
+                limpio.Append(' ');
+                espacio = false;
+            }
+
+            limpio.Append(c);
+        }
+
+        if (limpio.Length == 0)
+            return null;
+        if (limpio.Length <= maximo)
+            return limpio.ToString();
+        var corte = char.IsHighSurrogate(limpio[maximo - 1]) ? maximo - 1 : maximo;
+        return limpio.ToString(0, corte).TrimEnd();
     }
 
     /// <summary><c>otherCharges</c> con los nombres del contrato REST (<c>{descripcion, monto}</c>); el monto puede ser null.</summary>

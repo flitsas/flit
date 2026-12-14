@@ -1,10 +1,13 @@
+using System.Globalization;
 using Flit.Impuestos.Api.Modulos.Backoffice;
 using Flit.Impuestos.Api.Modulos.Comun;
 using Flit.Impuestos.Api.Modulos.Credenciales;
 using Flit.Impuestos.Api.Modulos.Estadisticas;
 using Flit.Impuestos.Api.Modulos.Liquidaciones;
 using Flit.Impuestos.Api.Persistence;
+using Flit.Impuestos.Api.Modulos.Libro;
 using Flit.Impuestos.Api.Plataforma;
+using Flit.Impuestos.Domain.Libro;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Impuestos.Api.Modulos.Proyeccion;
@@ -16,6 +19,10 @@ public sealed record BeneficioDto(string Codigo, string Descripcion, decimal Por
 public sealed record IpcDto(decimal Optimista, decimal Base, decimal Conservador);
 
 public sealed record CatalogoTarifasEntradaDto(IReadOnlyList<TarifaDto>? Tarifas, IReadOnlyList<BeneficioDto>? Beneficios, IpcDto? Ipc, decimal? Depreciacion);
+
+public sealed record ProyeccionAnualDto(
+    int Anio, string Rotulo, DateTimeOffset? FechaCorte, int TotalPlacas, decimal CierreActual, IReadOnlyList<EscenarioDto> Escenarios,
+    IReadOnlyList<EnergiaProyeccionDto> PorEnergia, IReadOnlyList<AcantiladoEcoDto> VehiculosAcantiladoEco, decimal AhorroBeneficios, int PlacasSinDatoServicio);
 
 public sealed record CatalogoTarifasDto(
     int Anio, IReadOnlyList<TarifaDto> Tarifas, IReadOnlyList<BeneficioDto> Beneficios, IpcDto Ipc, decimal Depreciacion, bool Validado, string? ValidadoPor,
@@ -36,6 +43,8 @@ internal static class ProyeccionEndpoints
     public const string TarifaInvalida = "TARIFA_INVALIDA";
     public const string CatalogoNoValidado = "CATALOGO_NO_VALIDADO";
     public const string CatalogoVacio = "CATALOGO_VACIO";
+    public const string TramosInvalidos = "TRAMOS_INVALIDOS";
+    public const string LiteralTramosInvalidos = "Los tramos de avalúo tienen huecos o se solapan.";
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -100,23 +109,52 @@ internal static class ProyeccionEndpoints
     {
         var q = http.Request.Query;
         FiltroEstadisticas.ValidarEmpresa(usuario, q[EmpresaExplicita.Parametro]);
-        var anio = int.TryParse(q["anio"], out var a) && a is >= 2000 and <= 2100 ? a
-            : q["anio"].Count == 0 ? RangoDias.Hoy(reloj).Year + 1 : throw ErroresLiquidaciones.Filtro("anio");
-        var departamento = q["departamento"].Count == 0 ? null : q["departamento"][0];
+        var filtros = GerencialEndpoints.LeerFiltros(q, RangoDias.Hoy(reloj).Year + 1);
+        var simulacion = Simulacion(q);
+        var anio = filtros.Anio;
         var catalogo = await LeerAsync(db, anio, ct).ConfigureAwait(false);
         if (catalogo is not { Validado: true })
             throw new ReglaException(CatalogoNoValidado, $"El catálogo {anio} no está validado", StatusCodes.Status409Conflict);
-        var alcance = await filtro.ResolverAsync(q[EmpresaExplicita.Parametro], Libro.GerencialEndpoints.Recurso, ct).ConfigureAwait(false);
+        var alcance = await filtro.ResolverAsync(q[EmpresaExplicita.Parametro], GerencialEndpoints.Recurso, ct).ConfigureAwait(false);
         await using var fuente = FuenteLiquidaciones.Abrir(alcance, almacen, lectura);
-        var placas = await Libro.ServicioGerencial.PlacasAsync(fuente.Db, alcance, new Libro.FiltrosGerenciales(anio, departamento, null, null, null), ct).ConfigureAwait(false);
-        var vehiculos = placas.Where(p => p.Avaluo is > 0 && p.Servicio != "PUBLICO")
-            .Select(p => new VehiculoProyeccion(p.Placa, p.Avaluo!.Value, p.Energia)).ToList();
+        // La flota y el cierre son los del año en curso (anio − 1); la antigüedad del filtro se mide en ese año.
+        var actual = filtros with { Anio = anio - 1 };
+        var placas = await ServicioGerencial.PlacasAsync(fuente.Db, alcance, actual, ct).ConfigureAwait(false);
+        var filas = await ServicioGerencial.ObligacionesAsync(fuente.Db, alcance, actual, null, null, ct).ConfigureAwait(false);
+        var exentas = filas.Where(f => f.Estado == EstadosObligacion.SinObligacion).Select(f => f.PlacaId).ToHashSet();
+        var (vehiculos, sinDatoServicio) = Seleccionar(placas, exentas, anio);
+        var cierre = filas.Where(f => f.Estado == EstadosObligacion.Pagada).Sum(f => f.ValorPagado ?? 0m)
+            + filas.Where(f => f.Estado == EstadosObligacion.Abierta).Sum(f => f.TotalUltimo ?? 0m);
+        var actualPorEnergia = filas.Where(f => f.Estado is EstadosObligacion.Abierta or EstadosObligacion.Pagada && f.ImpuestoPleno is not null)
+            .GroupBy(f => f.Energia ?? GerencialEndpoints.SinDato, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Sum(f => f.ImpuestoPleno!.Value), StringComparer.Ordinal);
         var motor = new CatalogoProyeccion(
             [.. catalogo.Tarifas.Select(t => new TarifaProyeccion(t.AvaluoDesde, t.AvaluoHasta, t.TarifaMilaje))],
             [.. catalogo.Beneficios.Select(b => new BeneficioProyeccion(b.Codigo, b.Porcentaje))], catalogo.Ipc.Optimista, catalogo.Ipc.Base,
             catalogo.Ipc.Conservador, catalogo.Depreciacion);
-        var (escenarios, acantilado) = MotorProyeccion.Proyectar(motor, vehiculos);
-        return Results.Ok(new ProyeccionAnualDto(anio, MotorProyeccion.Rotulo, escenarios, acantilado));
+        var r = MotorProyeccion.Proyectar(motor, vehiculos, simulacion, cierre, actualPorEnergia);
+        return Results.Ok(new ProyeccionAnualDto(anio, MotorProyeccion.Rotulo, ServicioGerencial.FechaCorte(filas, placas), placas.Count, cierre, r.Escenarios,
+            r.PorEnergia, r.VehiculosAcantiladoEco, r.AhorroBeneficios, sinDatoServicio));
+    }
+
+    /// <summary>
+    /// Placas proyectables (C16, G-5): fuera las exentas verificadas (SIN_OBLIGACION del año en curso), OFICIAL, PUBLICO (NO_APLICA) y sin
+    /// avalúo; el servicio null entra y se cuenta. Edad = año en curso − año de matrícula (o del modelo si falta la matrícula).
+    /// </summary>
+    internal static (List<VehiculoProyeccion> Vehiculos, int SinDatoServicio) Seleccionar(IEnumerable<PlacaGerencial> placas, IReadOnlySet<Guid> exentas, int anioProyectado)
+    {
+        var incluidas = placas.Where(p => p.Avaluo is > 0 && p.Servicio is not ("OFICIAL" or "PUBLICO") && !exentas.Contains(p.Id)).ToList();
+        var vehiculos = incluidas.Select(p => new VehiculoProyeccion(p.Placa, p.Avaluo!.Value, p.Energia, p.Departamento,
+            (p.FechaMatricula?.Year ?? p.ModeloAnio) is { } desde ? Math.Max(0, anioProyectado - 1 - desde) : null)).ToList();
+        return (vehiculos, incluidas.Count(p => p.Servicio is null));
+    }
+
+    /// <summary>Parámetros del simulador: <c>ipc</c> (−4..12), <c>vehiculosNuevos</c> (0..100), <c>porcentajeElectricos</c> (0..100); 400 FILTRO_INVALIDO fuera de rango.</summary>
+    private static SimulacionProyeccion Simulacion(IQueryCollection q)
+    {
+        decimal? Numero(string campo, decimal min, decimal max) =>
+            GerencialEndpoints.Unico(q, campo) is not { } v ? null
+            : decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out var n) && n >= min && n <= max ? n : throw ErroresLiquidaciones.Filtro(campo);
+        return new SimulacionProyeccion(Numero("ipc", -4m, 12m), GerencialEndpoints.Entero(q, "vehiculosNuevos", 0, 100, 0), Numero("porcentajeElectricos", 0m, 100m) ?? 0m);
     }
 
     private static void Validar(int anio, CatalogoTarifasEntradaDto? e)
@@ -129,6 +167,8 @@ internal static class ProyeccionEndpoints
             || tarifas.GroupBy(t => t.AvaluoDesde).Any(g => g.Count() > 1)
             || (e.Beneficios ?? []).Any(b => string.IsNullOrWhiteSpace(b.Codigo) || b.Codigo.Length > 40 || b.Porcentaje is < 0 or > 100 || b.Fuente.Length > 200))
             throw new ReglaException(TarifaInvalida, "Una tarifa no es válida.", StatusCodes.Status400BadRequest);
+        if (!MotorProyeccion.TramosValidos([.. tarifas.Select(t => (t.AvaluoDesde, t.AvaluoHasta))]))
+            throw new ReglaException(TramosInvalidos, LiteralTramosInvalidos, StatusCodes.Status400BadRequest) { Campo = "tarifas" };
     }
 
     private static async Task<CatalogoTarifasDto?> LeerAsync(ImpuestosDb db, int anio, CancellationToken ct)

@@ -141,4 +141,41 @@ public sealed class AttachmentPreviewUrlHandlerTests
         result!.Url.Should().Contain(storagePath);
         result.ExpiresAt.Should().BeAfter(DateTimeOffset.UtcNow);
     }
+
+    [Theory]
+    [InlineData("consolidado")]
+    [InlineData("consolidado_maestro")]
+    public async Task Bug14912_Consolidado_DevuelveNombreDeEntrega(string tipo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var instanceId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var instance = InstanceWithAttachment(instanceId, tenantId, out var attachmentId, out _);
+        instance.Plate = "ABC123";
+        var att = instance.Attachments.Single();
+        att.Tipo = tipo;
+        att.Source = "system";
+        att.Filename = "5f2c9a.pdf";
+        _repo.GetByIdWithAttachmentsAsync(instanceId, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
+
+        var (result, error) = await _handler.HandleAsync(instanceId, tenantId, attachmentId, ct);
+
+        error.Should().BeNull();
+        result!.Filename.Should().NotBeNullOrWhiteSpace().And.EndWith(".pdf");
+        result.Filename.Should().Contain("ABC123");
+    }
+
+    [Fact]
+    public async Task Bug14912_AdjuntoNoConsolidado_NoTraeNombre()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var instanceId = Guid.NewGuid();
+        var tenantId = Guid.NewGuid();
+        var instance = InstanceWithAttachment(instanceId, tenantId, out var attachmentId, out _);
+        _repo.GetByIdWithAttachmentsAsync(instanceId, tenantId, Arg.Any<CancellationToken>()).Returns(instance);
+
+        var (result, _) = await _handler.HandleAsync(instanceId, tenantId, attachmentId, ct);
+
+        result!.Filename.Should().BeNull();
+    }
 }

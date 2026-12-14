@@ -57,28 +57,30 @@ public static class AtributosVehiculo
     public static DateOnly? Fecha(string? texto) =>
         DateOnly.TryParseExact(texto?.Trim(), FormatosFecha, CultureInfo.InvariantCulture, DateTimeStyles.None, out var f) ? f : null;
 
-    /// <summary>Rango de antigüedad del filtro gerencial: 0-5, 6-10, 11-20 o 21+ años según el modelo.</summary>
+    /// <summary>Rangos de antigüedad del filtro gerencial (G-6): 0-2, 3, 4 y 5+ años; muestran el corte de 5 años del beneficio eco.</summary>
+    public static IReadOnlyList<string> RangosAntiguedad { get; } = ["0-2", "3", "4", "5+"];
+
+    /// <summary>Rango de antigüedad del filtro gerencial (G-6): 0-2, 3, 4 o 5+ años según el modelo.</summary>
     public static string? RangoAntiguedad(int? modeloAnio, int anioActual)
     {
         if (modeloAnio is not { } m)
             return null;
-        var anios = Math.Max(0, anioActual - m);
-        return anios switch
+        return Math.Max(0, anioActual - m) switch
         {
-            <= 5 => "0-5",
-            <= 10 => "6-10",
-            <= 20 => "11-20",
-            _ => "21+",
+            <= 2 => "0-2",
+            3 => "3",
+            4 => "4",
+            _ => "5+",
         };
     }
 
     /// <summary>El año de modelo mínimo (inclusive) y máximo (inclusive) de un rango de antigüedad; null si el rango no es válido.</summary>
     public static (int Desde, int Hasta)? AniosDeRango(string? rango, int anioActual) => rango switch
     {
-        "0-5" => (anioActual - 5, 2100),
-        "6-10" => (anioActual - 10, anioActual - 6),
-        "11-20" => (anioActual - 20, anioActual - 11),
-        "21+" => (1900, anioActual - 21),
+        "0-2" => (anioActual - 2, 2100),
+        "3" => (anioActual - 3, anioActual - 3),
+        "4" => (anioActual - 4, anioActual - 4),
+        "5+" => (1900, anioActual - 5),
         _ => null,
     };
 }

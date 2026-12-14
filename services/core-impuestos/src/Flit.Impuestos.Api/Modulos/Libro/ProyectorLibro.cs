@@ -53,7 +53,8 @@ public static class ProyectorLibro
         ArgumentNullException.ThrowIfNull(r);
         if (item.PlacaCompaniaId is not { } placa)
             return null;
-        var vigencias = r.Periodos.Select(p => Vigencia(p.Periodo, p.Avaluo, p.Impuesto, p.Sancion, p.Intereses, p.Descuentos, p.TotalAPagar, p.Vencimiento, p.NoLiquidable))
+        var vigencias = r.Periodos.Select(p => Vigencia(
+                p.Periodo, p.Avaluo, p.Impuesto, p.Sancion, p.Intereses, p.Descuentos, p.TotalAPagar, p.Vencimiento, p.NoLiquidable, p.ProcesosFiscales.Count > 0))
             .OfType<VigenciaObservada>().ToList();
         var pago = r.UltimoPago is { Vigencia: { } vp } up ? new UltimoPagoObservado(vp, up.Fecha, up.Monto) : null;
         return new ObservacionLibro(item.TenantId, placa, intento.Id, r.Attempt, r.ConsultadoEn ?? terminado, r.Status, r.ResultadoStatus,
@@ -62,8 +63,8 @@ public static class ProyectorLibro
 
     internal static VigenciaObservada? Vigencia(
         string periodo, decimal? avaluo, decimal? impuesto, decimal? sancion, decimal? intereses, decimal? descuento, decimal? total,
-        DateOnly? vencimiento, bool noLiquidable) =>
+        DateOnly? vencimiento, bool noLiquidable, bool conProcesoFiscal = false) =>
         int.TryParse(periodo, NumberStyles.None, CultureInfo.InvariantCulture, out var anio) && anio is >= 1900 and <= 2100
-            ? new VigenciaObservada(anio, avaluo, impuesto, sancion, intereses, descuento, total, vencimiento, noLiquidable)
+            ? new VigenciaObservada(anio, avaluo, impuesto, sancion, intereses, descuento, total, vencimiento, noLiquidable, conProcesoFiscal)
             : null;
 }

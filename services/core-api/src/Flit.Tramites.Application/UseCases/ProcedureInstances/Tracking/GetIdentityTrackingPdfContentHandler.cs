@@ -29,6 +29,7 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
         ["expired"] = "Cierre por vencimiento",
         ["contact_edited"] = "Datos de contacto editados",
         ["resend"] = "Reenvío",
+        ["kyverum_recuperado"] = "Aprobación recuperada",
     };
 
     private const string EtapaGenerica = "Evento de la validación";
@@ -148,6 +149,8 @@ public sealed class GetIdentityTrackingPdfContentHandler(IProcedureInstanceRepos
             return e.Stage == "manual_aprobado" ? "Revisión aprobada" : "Revisión rechazada";
         if (e.Stage == "manual_activado")
             return "Revisión activada";
+        if (e.Stage == "kyverum_recuperado")
+            return "Se recuperó la aprobación de Kyverum"; // Bug #15020
         if (!string.IsNullOrWhiteSpace(e.RejectionReasonLabel))
             return TrackingPdfSaneo.Limpio(e.RejectionReasonLabel);
         if (!string.IsNullOrWhiteSpace(e.Message)

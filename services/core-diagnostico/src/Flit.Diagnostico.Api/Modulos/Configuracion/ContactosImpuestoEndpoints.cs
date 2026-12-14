@@ -11,12 +11,14 @@ public sealed record ContactoImpuestoDto(
     [property: JsonPropertyName("departamentos")] IReadOnlyList<string> Departamentos,
     [property: JsonPropertyName("direccion")] string? Direccion,
     [property: JsonPropertyName("correo")] string? Correo,
-    [property: JsonPropertyName("telefono")] string? Telefono)
+    [property: JsonPropertyName("telefono")] string? Telefono,
+    [property: JsonPropertyName("departamentoDireccion")] string? DepartamentoDireccion,
+    [property: JsonPropertyName("celular")] string? Celular)
 {
     public override string ToString() => $"ContactoImpuestoDto {{ Id = {Id}, [REDACTADO: PII] }}";
 
     internal static ContactoImpuestoDto De(ContactoLiquidacionImpuesto c) =>
-        new(c.Id, c.Nombre, c.AplicaTodos, c.Departamentos, c.Direccion, c.Correo, c.Telefono);
+        new(c.Id, c.Nombre, c.AplicaTodos, c.Departamentos, c.Direccion, c.Correo, c.Telefono, c.DepartamentoDireccion, c.Celular);
 }
 
 /// <summary>Entrada de crear y actualizar (<c>ContactoImpuestoEntrada</c> del FE).</summary>
@@ -26,12 +28,15 @@ public sealed record ContactoImpuestoEntradaDto(
     [property: JsonPropertyName("departamentos")] IReadOnlyList<string>? Departamentos,
     [property: JsonPropertyName("direccion")] string? Direccion,
     [property: JsonPropertyName("correo")] string? Correo,
-    [property: JsonPropertyName("telefono")] string? Telefono)
+    [property: JsonPropertyName("telefono")] string? Telefono,
+    [property: JsonPropertyName("departamentoDireccion")] string? DepartamentoDireccion = null,
+    [property: JsonPropertyName("celular")] string? Celular = null)
 {
     public override string ToString() => $"ContactoImpuestoEntradaDto {{ Nombre = {Nombre}, [REDACTADO: PII] }}";
 
     internal GuardadoContactoImpuesto Guardado() =>
-        new(Nombre?.Trim() ?? string.Empty, AplicaTodos, [.. (Departamentos ?? []).Select(d => d?.Trim() ?? string.Empty)], Direccion, Correo, Telefono);
+        new(Nombre?.Trim() ?? string.Empty, AplicaTodos, [.. (Departamentos ?? []).Select(d => d?.Trim() ?? string.Empty)], Direccion, Correo, Telefono,
+            DepartamentoDireccion, Celular);
 }
 
 /// <summary>Un departamento de la cobertura con el contacto que lo cubre (null si ninguno).</summary>
@@ -49,12 +54,12 @@ public sealed record CoberturaContactosImpuestoDto(
     [property: JsonPropertyName("departamentos")] IReadOnlyList<DepartamentoCoberturaImpuestoDto> Departamentos);
 
 /// <summary>
-/// BFF de los contactos de liquidación del impuesto (HU #14959 D8, D8=a; diagnostico.v1.yaml 1.10.0). Los contactos viven en
+/// BFF de los contactos de liquidación del impuesto (HU #14959 D8, D8=a; diagnostico.v1.yaml 1.10.0; 1.12.0 suma departamentoDireccion y celular). Los contactos viven en
 /// core-impuestos y se leen y escriben por gRPC (<see cref="IClienteContactosImpuesto"/>) con la compañía del token, nunca la de un
 /// parámetro. <c>GET /configuracion/contactos-impuesto</c> y <c>GET …/cobertura</c> con <c>diagnostico.configuracion.ver</c>;
 /// <c>POST</c>, <c>PUT …/{id}</c> y <c>DELETE …/{id}</c> con <c>diagnostico.configuracion.editar</c> (sin él, 403 antes de llamar al
 /// rpc). Errores: 409 <c>DEPARTAMENTO_YA_CONFIGURADO</c> (con <c>departamentos</c>) o <c>CONTACTO_GENERAL_EXISTE</c>, 422 de las
-/// reglas del contacto, 404 <c>CONTACTO_NO_ENCONTRADO</c> y 503 <c>IMPUESTOS_NO_DISPONIBLE</c>.
+/// reglas del contacto (CELULAR_INVALIDO con <c>campo</c> celular), 404 <c>CONTACTO_NO_ENCONTRADO</c> y 503 <c>IMPUESTOS_NO_DISPONIBLE</c>.
 /// </summary>
 /// <example>
 /// <code>

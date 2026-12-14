@@ -58,6 +58,10 @@ message ContactoLiquidacionAdministrado {
   // ISO 8601 UTC.
   string actualizado_en = 9;
   string actualizado_por = 10;
+  // Código DANE de dos dígitos del departamento de la dirección; vacío si no lo tiene.
+  string departamento_direccion = 11;
+  // Celular: solo dígitos, máximo 10. Vacío = sin celular.
+  string celular = 12;
 }
 
 message GuardarContactoLiquidacionRequest {
@@ -76,6 +80,11 @@ message GuardarContactoLiquidacionRequest {
   string telefono = 8;
   // Quién guarda, para actualizado_por (hasta 200 caracteres). Vacío = sin actor.
   string actor = 9;
+  // Código DANE de dos dígitos del departamento de la dirección (catálogo de los 33); vacío = sin dato. Si viene
+  // municipio_codigo, manda el departamento de sus dos primeros dígitos.
+  string departamento_direccion = 10;
+  // Celular: solo dígitos, máximo 10. El teléfono fijo (campo 8) va con exactamente 7 dígitos.
+  string celular = 11;
 }
 
 message GuardarContactoLiquidacionResponse {
@@ -130,6 +139,9 @@ message ContactoLiquidacion {
   string departamento_codigo = 6;
   string correo = 7;
   string telefono = 8;
+  string celular = 9;
+  // Nombre del departamento de la dirección (departamento_codigo), en mayúsculas («CUNDINAMARCA»); vacío si no lo tiene.
+  string departamento_nombre = 10;
 }
 
 message ObtenerResumenEmpresaRequest {}

@@ -1,15 +1,24 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import {
+  AYUDA_VALOR_POR_CONFIRMAR,
   FRASE_DEUDA_DATO_PARCIAL,
+  FRASE_VALOR_POR_CONFIRMAR,
   formatearPesos,
   fraseImpuesto,
   obtenerDetalleCelda,
+  procesosFiscalesDe,
   rutaDetalleCelda,
   textoAdvertenciaImpuesto,
+  textoMetaProcesoFiscal,
   textoMotivoNa,
   textoTipoError,
   traducirErrorDetalle,
+  valorPorConfirmar,
+  documentosPortalDe,
+  etiquetaDocumentoPortal,
+  tieneConstanciaConsulta,
+  type ResultadoImpuestoDetalle,
 } from "@/lib/tablero/detalle";
 import { simitVehiculo } from "./datosDetalle";
 
@@ -208,5 +217,105 @@ describe("detalle — impuesto contra la fuente real: dato parcial, advertencias
     ["ESTADO_NO_OK", "La fuente rechazó la consulta."],
   ])("%s conserva su texto", (codigo, texto) => {
     expect(textoTipoError(codigo)).toBe(texto);
+  });
+});
+
+// Uso de ejemplo: procesosFiscalesDe(vigencia) → [] si la respuesta vieja no trae `procesos_fiscales`; valorPorConfirmar(v) →
+// true solo con `valor_por_confirmar: true`; textoMetaProcesoFiscal(p) → «Estado: X · Resolución: Y · Código: Z» con lo que exista.
+describe("detalle — impuesto: procesos fiscales y valor por confirmar (contrato 1.11.0)", () => {
+  const base = { anio: 2024, valor: 0, pagada: false };
+
+  it("respuesta vieja sin los campos nuevos: sin procesos y el valor no queda por confirmar", () => {
+    expect(procesosFiscalesDe(base)).toEqual([]);
+    expect(valorPorConfirmar(base)).toBe(false);
+  });
+
+  it("valor_por_confirmar true lo marca; false o null no", () => {
+    expect(valorPorConfirmar({ ...base, valor_por_confirmar: true })).toBe(true);
+    expect(valorPorConfirmar({ ...base, valor_por_confirmar: false })).toBe(false);
+    expect(valorPorConfirmar({ ...base, valor_por_confirmar: null as never })).toBe(false);
+  });
+
+  it("procesos: conserva los campos y lleva a null lo que no es texto; un procesos_fiscales que no es arreglo da []", () => {
+    const procesos = [
+      { codigo: "C-1", descripcion: "Cobro coactivo", estado: "ACTIVO", resolucion: "R-77" },
+      { codigo: 12 as never, descripcion: null, estado: undefined as never, resolucion: "R-9" },
+      null as never,
+    ];
+    expect(procesosFiscalesDe({ ...base, procesos_fiscales: procesos })).toEqual([
+      { codigo: "C-1", descripcion: "Cobro coactivo", estado: "ACTIVO", resolucion: "R-77" },
+      { codigo: null, descripcion: null, estado: null, resolucion: "R-9" },
+    ]);
+    expect(procesosFiscalesDe({ ...base, procesos_fiscales: null as never })).toEqual([]);
+    expect(procesosFiscalesDe({ ...base, procesos_fiscales: "x" as never })).toEqual([]);
+  });
+
+  it("meta del proceso: solo lo que existe, en orden estado · resolución · código", () => {
+    expect(textoMetaProcesoFiscal({ codigo: "C-1", descripcion: "d", estado: "ACTIVO", resolucion: "R-77" })).toBe(
+      "Estado: ACTIVO · Resolución: R-77 · Código: C-1",
+    );
+    expect(textoMetaProcesoFiscal({ codigo: null, descripcion: "d", estado: " ", resolucion: "R-77" })).toBe("Resolución: R-77");
+    expect(textoMetaProcesoFiscal({ codigo: null, descripcion: "d", estado: null, resolucion: null })).toBe("");
+  });
+
+  it("literales de «Por confirmar»", () => {
+    expect(FRASE_VALOR_POR_CONFIRMAR).toBe("Por confirmar");
+    expect(AYUDA_VALOR_POR_CONFIRMAR).toBe("El portal no informa el monto; confírmalo con la entidad");
+  });
+});
+
+// Uso de ejemplo: documentosPortalDe(resultado) → [] si el detalle viejo no trae `documentos_portal`; cada documento conserva su
+// `posicion` (1-based, en el orden recibido) porque la descarga es «documento-<posicion>». tieneConstanciaConsulta(r) → false si
+// falta el campo. etiquetaDocumentoPortal(d) → «Historial de pagos», «Estado de cuenta» o «Notificación <año>».
+describe("detalle — impuesto: documentos del portal y constancia de consulta (contrato 1.13.0)", () => {
+  const base: ResultadoImpuestoDetalle = { tiene_deuda: false, vigencias: [] };
+  const doc = (cambios: Record<string, unknown> = {}) => ({
+    tipo: "HISTORIAL_PAGOS",
+    anio: null,
+    numero: null,
+    fecha: null,
+    descripcion: null,
+    tiene_archivo: true,
+    ...cambios,
+  });
+
+  it("detalle viejo sin los campos: sin documentos y sin constancia", () => {
+    expect(documentosPortalDe(base)).toEqual([]);
+    expect(tieneConstanciaConsulta(base)).toBe(false);
+  });
+
+  it("constancia: solo con tiene_constancia_consulta true", () => {
+    expect(tieneConstanciaConsulta({ ...base, tiene_constancia_consulta: true })).toBe(true);
+    expect(tieneConstanciaConsulta({ ...base, tiene_constancia_consulta: false })).toBe(false);
+    expect(tieneConstanciaConsulta({ ...base, tiene_constancia_consulta: "true" as never })).toBe(false);
+  });
+
+  it("documentos: conserva el orden y la posición recibida; descarta tipos desconocidos sin correr la posición", () => {
+    const documentos = [
+      doc({ numero: "H-1", fecha: "2026-11-30" }),
+      doc({ tipo: "OTRO" }),
+      doc({ tipo: "NOTIFICACION", anio: 2024, tiene_archivo: false, numero: 7 as never }),
+      null,
+    ];
+    expect(documentosPortalDe({ ...base, documentos_portal: documentos as never })).toEqual([
+      { posicion: 1, tipo: "HISTORIAL_PAGOS", anio: null, numero: "H-1", fecha: "2026-11-30", descripcion: null, tiene_archivo: true },
+      { posicion: 3, tipo: "NOTIFICACION", anio: 2024, numero: null, fecha: null, descripcion: null, tiene_archivo: false },
+    ]);
+    expect(documentosPortalDe({ ...base, documentos_portal: null as never })).toEqual([]);
+    expect(documentosPortalDe({ ...base, documentos_portal: "x" as never })).toEqual([]);
+  });
+
+  it("documentos más allá de la posición 20 no se pueden pedir: quedan sin archivo", () => {
+    const documentos = Array.from({ length: 21 }, () => doc());
+    const leidos = documentosPortalDe({ ...base, documentos_portal: documentos as never });
+    expect(leidos[19].tiene_archivo).toBe(true);
+    expect(leidos[20]).toMatchObject({ posicion: 21, tiene_archivo: false });
+  });
+
+  it("etiquetas: historial, estado de cuenta y notificación con su año si viene", () => {
+    expect(etiquetaDocumentoPortal({ tipo: "HISTORIAL_PAGOS", anio: null })).toBe("Historial de pagos");
+    expect(etiquetaDocumentoPortal({ tipo: "ESTADO_CUENTA", anio: 2025 })).toBe("Estado de cuenta");
+    expect(etiquetaDocumentoPortal({ tipo: "NOTIFICACION", anio: 2024 })).toBe("Notificación 2024");
+    expect(etiquetaDocumentoPortal({ tipo: "NOTIFICACION", anio: null })).toBe("Notificación");
   });
 });

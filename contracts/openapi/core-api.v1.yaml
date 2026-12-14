@@ -3854,6 +3854,12 @@ paths:
           in: query
           required: false
           schema: { type: string, format: uuid }
+        - name: excludeUserId
+          in: query
+          required: false
+          description: >
+            Usuario que se está editando: `reservedBy` no lo nombra a él mismo. Las invitaciones pendientes tampoco reservan.
+          schema: { type: string, format: uuid }
       responses:
         "200":
           description: Compañías cliente del OT.
@@ -3907,15 +3913,15 @@ paths:
         "204":
           description: Alcance actualizado.
         "400":
-          description: CLIENT_SCOPE_EMPTY o CLIENT_SCOPE_INVALID_CLIENT.
+          description: CLIENT_SCOPE_EMPTY, CLIENT_SCOPE_INVALID_CLIENT o CLIENT_SCOPE_INVALID_MODE (modo fuera de `todos`, `especificos`, `excepto_reservados`).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
           description: >
-            CLIENT_SCOPE_SELF, CLIENT_SCOPE_EXCEEDS_ACTOR (el actor tiene alcance `especificos` y pide `todos` o
-            compañías fuera del suyo) o sin permiso.
+            CLIENT_SCOPE_SELF, CLIENT_SCOPE_EXCEEDS_ACTOR (el actor restringido pide ampliar: con lista no da `todos`
+            ni `excepto_reservados` ni clientes fuera de su lista; con `excepto_reservados` no da `todos` ni clientes reservados por otros) o sin permiso.
           content:
             application/json:
               schema:
@@ -8452,6 +8458,45 @@ paths:
             identidad_aprobada_vigente (la identidad ya vale) o tramite_inactivo (trámite anulado o
             revocado: la validación se conserva).
 
+  /api/v1/tramites/biometric-validations/{id}/sync-kyverum:
+    post:
+      operationId: sincronizarKyverumValidacion
+      tags: [Tramites, Identidad]
+      summary: Actualizar desde Kyverum (solo Super Admin) — Bug #15020
+      description: >
+        Recupera la aprobación de la verificación Kyverum que canceló la activación del flujo manual. Consulta a Kyverum
+        (`GET` autenticado; nunca confía en cuerpos de webhook) el estado de la verificación conservada en
+        `kyverumVerificationIdPrevious` (o, en filas anteriores, el de la auditoría `kyverum_cancelado_por_manual`). Si está
+        aprobada, la fila vuelve a proveedor `kyverum` con origen `automatica` y se aplica la aprobación por el camino de
+        siempre (evento en la outbox → firma, certificado y encadenamiento del FUR); también repara la fila «mezclada» (proveedor
+        manual, aprobada sin revisión) reencolando su evento. Solo procede con `manual_activo` o esa fila mezclada; nunca con la
+        captura en revisión ni con una aprobación manual. Solo Super Admin; el tenant sale de la fila (NO se usa X-Tenant-Id).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Consulta resuelta. `resultado` = `aprobada` (se recuperó) o `sin_cambios` (Kyverum aún no aprueba).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SincronizarKyverumResult"
+        "401":
+          description: Sin sesión.
+        "403":
+          description: El usuario no es Super Admin.
+        "404":
+          description: Validación de identidad no encontrada.
+        "409":
+          description: >
+            `title` = sin_verificacion_kyverum | captura_manual_en_revision | aprobada_manual | tramite_inactivo | no_aplica.
+        "502":
+          description: "`title` = kyverum_no_disponible (Kyverum no respondió)."
+
   /api/v1/tramites/biometric-validations/{id}/regenerate-manual-link:
     post:
       operationId: regenerarEnlaceManual
@@ -12947,6 +12992,12 @@ paths:
                     type: string
                     format: date-time
                     description: Momento de expiración de la URL (UTC, ≈ +10 min).
+                  filename:
+                    type: string
+                    nullable: true
+                    description: >
+                      Nombre de entrega ({tipo}_{radicado}_{placa}.pdf) solo para consolidado y
+                      consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                 required: [url, expiresAt]
         "404": { description: "Trámite o adjunto no encontrado." }
         "503": { description: "No se pudo obtener la URL de previsualización del backend de almacenamiento." }
@@ -13071,7 +13122,9 @@ paths:
         por la descarga / preview-url del adjunto con document.attachmentId.
         Épica #12760 — un GET no fuerza escrituras: force=true responde 400 force_no_permitido_en_get (la
         reconstrucción forzada queda en el POST de generación). HU #12787 — el consolidado maestro es del
-        OT: tipo=consolidado_maestro solo lo pide el SuperAdmin (el resto recibe 403 maestro_solo_ot); si el
+        OT: tipo=consolidado_maestro lo piden también Admin Company/Radicador (Bug #14912), siempre en solo
+        lectura (nunca lo regeneran; sin maestro generado responde 404); el SuperAdmin conserva la entrega
+        con regeneración. Si el
         trámite ya se radicó ante Quipux se sirve el maestro radicado tal cual (modo "radicado_fijo").
       parameters:
         - name: tipo
@@ -13775,7 +13828,7 @@ paths:
                     description: Indica si existe un adjunto de tipo "consolidado_maestro".
                 required: [data, consolidado, consolidado_maestro]
         "401": { description: "No autenticado." }
-        "403": { description: "Sin acceso a este trámite." }
+        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
         "404": { description: "Trámite no encontrado." }
 
   /api/v1/admin/ot/client-procedures/{id}/documents/{attachmentId}/preview-url:
@@ -13821,9 +13874,15 @@ paths:
                     type: string
                     format: date-time
                     description: Momento de expiración de la URL (UTC, ≈ +10 min).
+                  filename:
+                    type: string
+                    nullable: true
+                    description: >
+                      Nombre de entrega ({tipo}_{radicado}_{placa}.pdf) solo para consolidado y
+                      consolidado_maestro (Bug #14912); el cliente lo usa al guardar. Null en otros adjuntos.
                 required: [url, expiresAt]
         "401": { description: "No autenticado." }
-        "403": { description: "Sin acceso a este trámite." }
+        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
         "404": { description: "Adjunto no encontrado." }
         "503": { description: "No se pudo obtener la URL de previsualización del backend de almacenamiento." }
 
@@ -13880,7 +13939,7 @@ paths:
               schema: { $ref: "#/components/schemas/ConsolidadoEntregaResponse" }
         "400": { description: "tipo inválido o force=true (error force_no_permitido_en_get)." }
         "401": { description: "No autenticado." }
-        "403": { description: "Sin acceso a este trámite." }
+        "403": { $ref: "#/components/responses/OtProcedureOutOfScope" }
         "404": { description: "Trámite no encontrado, o estado final / soloLectura sin consolidado generado." }
         "409": { description: "Migrado V1 sin consolidado, FUR faltante, sin adjuntos, adjunto no disponible o formato no soportado." }
         "503": { description: "No se pudo guardar el consolidado reconstruido en el almacenamiento." }
@@ -13925,7 +13984,14 @@ paths:
                   sha256: { type: string }
                 required: [id, tipo, filename, sha256]
         "401": { description: "No autenticado." }
-        "403": { description: "Sin acceso a este trámite o entidad en modo sólo lectura (QUIPUX_READONLY)." }
+        "403":
+          description: "Trámite de un cliente fuera de tu alcance (`OT_PROCEDURE_OUT_OF_SCOPE`, HU #14966) o entidad en modo sólo lectura (`QUIPUX_READONLY`)."
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/OtProcedureOutOfScopeError"
+                  - type: object
         "404": { description: "Trámite no encontrado, o radicado ante Quipux sin consolidado maestro disponible (consolidado_no_generado)." }
         "409": { description: "sin_adjuntos — No hay adjuntos disponibles para consolidar; o adjunto_no_disponible / mimetype_no_soportado." }
 
@@ -17719,6 +17785,17 @@ components:
       bearerFormat: JWT
 
   responses:
+    OtProcedureOutOfScope:
+      description: >-
+        HU #14966 (Épica #14724, ADR-0099): el trámite existe en el organismo del usuario OT pero es de un cliente fuera de su
+        alcance (lista `especificos` sin ese cliente, o `excepto_reservados` con ese cliente reservado). Aplica a TODO endpoint de
+        trámite del OT bajo `/api/v1/admin/ot/**` y `/api/v1/admin/plate-ranges/procedures/**` (detalle, aprobar, rechazar,
+        placa, revocatorias, adjuntos, consolidados, mandato, tracking). El cuerpo no lleva datos del trámite ni del cliente. Un
+        trámite inexistente, borrado o de otro organismo sigue siendo 404 (no se filtra existencia entre organismos).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/OtProcedureOutOfScopeError"
     ComparendosAdminError:
       description: >-
         Error de negocio de Comparendos con la misma forma que su REST (`{ code, error }`): por ejemplo `YA_MONITOREADO`,
@@ -17922,6 +17999,17 @@ components:
       description: Identificador del tenant (compañía) dueño del trámite.
 
   schemas:
+    OtProcedureOutOfScopeError:
+      type: object
+      description: Cuerpo del 403 «sin alcance» (HU #14966). Sin datos del trámite ni del cliente.
+      properties:
+        error:
+          type: string
+          enum: [OT_PROCEDURE_OUT_OF_SCOPE]
+        message:
+          type: string
+          example: "No tienes alcance sobre este trámite: el cliente no está en tu asignación."
+      required: [error, message]
     EnvioOtMasivoTextoRequest:
       type: object
       required: [texto]
@@ -22107,10 +22195,14 @@ components:
         Compañías cliente del OT que gestiona el usuario. Ausente = todos los clientes.
         `especificos` exige al menos un `clientTenantIds` (400 CLIENT_SCOPE_EMPTY) y todos
         deben ser clientes del OT (400 CLIENT_SCOPE_INVALID_CLIENT). Quien invita o edita con alcance
-        `especificos` no puede dar `todos` ni compañías fuera de su alcance (403 CLIENT_SCOPE_EXCEEDS_ACTOR);
-        si invita sin `clientScope`, el invitado hereda exactamente el alcance de quien invita.
+        `especificos` no puede dar `todos`, `excepto_reservados` ni compañías fuera de su alcance; quien tiene
+        `excepto_reservados` no puede dar `todos` ni clientes reservados por otros (403 CLIENT_SCOPE_EXCEEDS_ACTOR).
+        `excepto_reservados` = todo el OT menos los clientes que otro usuario activo tiene en `especificos`;
+        `clientTenantIds` se ignora con `todos` y `excepto_reservados`. Modo fuera de los tres: 400 CLIENT_SCOPE_INVALID_MODE.
+        Si invita sin `clientScope`, el invitado hereda el alcance de quien invita (la lista, o el modo `excepto_reservados`).
+        Sin `clientScope` y sin restricción de quien invita, el invitado nace con `todos` explícito.
       properties:
-        mode: { type: string, enum: [todos, especificos] }
+        mode: { type: string, enum: [todos, especificos, excepto_reservados] }
         clientTenantIds:
           type: array
           items: { type: string, format: uuid }
@@ -22119,14 +22211,14 @@ components:
     OtClientScopeSummary:
       type: object
       properties:
-        mode: { type: string, enum: [todos, especificos] }
+        mode: { type: string, enum: [todos, especificos, excepto_reservados] }
         clientCount: { type: integer }
       required: [mode, clientCount]
 
     OtClientScopeResponse:
       type: object
       properties:
-        mode: { type: string, enum: [todos, especificos] }
+        mode: { type: string, enum: [todos, especificos, excepto_reservados] }
         clients:
           type: array
           items:
@@ -22148,12 +22240,29 @@ components:
               tenantId: { type: string, format: uuid }
               name: { type: string }
               nit: { type: string, nullable: true }
-            required: [tenantId, name]
+              reservedBy:
+                type: array
+                description: >
+                  Usuarios activos que tienen el cliente en `especificos` (solo nombre visible, sin correo ni documento).
+                  Vacío = libre. Para un actor restringido, quien reserva fuera de su alcance viene sin identidad
+                  (`userId` = 00000000-0000-0000-0000-000000000000 y `name` vacío).
+                items:
+                  type: object
+                  properties:
+                    userId: { type: string, format: uuid }
+                    name: { type: string }
+                  required: [userId, name]
+            required: [tenantId, name, reservedBy]
         actorRestricted:
           type: boolean
           description: >
-            `true` si quien consulta tiene alcance `especificos`: `items` ya viene limitado a SU alcance (no puede
-            repartir más de lo que ve). `false` = sin restricción, `items` son todas las compañías cliente del OT.
+            `true` si quien consulta tiene alcance `especificos` o `excepto_reservados`: `items` ya viene limitado a SU
+            alcance (no puede repartir más de lo que ve). `false` = sin restricción, `items` son todas las compañías cliente del OT.
+        actorScopeMode:
+          type: string
+          nullable: true
+          enum: [especificos, excepto_reservados]
+          description: Tipo de restricción del actor cuando `actorRestricted` es `true`; `null` si no está restringido.
       required: [items, actorRestricted]
 
     InviteOtUserResponse:
@@ -24120,6 +24229,37 @@ components:
             (`GET /api/v1/tramites/biometric-validations/by-person/detail`, compañía y red); el resto de
             endpoints no la incluye. null si el proveedor no es Kyverum, si aún no se envió o si la
             validación se canceló.
+        kyverumVerificationIdPrevious:
+          type: string
+          nullable: true
+          maxLength: 200
+          description: >
+            Bug #15020 — id de la verificación Kyverum que canceló la activación del flujo manual (columna
+            `kyverum_verification_id_previous` o, en filas anteriores, la auditoría `kyverum_cancelado_por_manual`). Solo el detalle
+            por persona. null si no hubo cancelación.
+        kyverumRecuperable:
+          type: boolean
+          default: false
+          description: >
+            Bug #15020 — true si `POST .../sync-kyverum` podría proceder (flujo manual sin decisión humana, trámite no anulado ni
+            revocado y verificación previa conocida). Solo el detalle por persona.
+    SincronizarKyverumResult:
+      type: object
+      required: [resultado, kyverumStatus, status, provider]
+      description: Bug #15020 — respuesta de `POST /api/v1/tramites/biometric-validations/{id}/sync-kyverum`.
+      properties:
+        resultado:
+          type: string
+          enum: [aprobada, sin_cambios]
+        kyverumStatus:
+          type: string
+          description: Estado de la verificación según Kyverum (`aprobado`, `en_proceso`, `rechazado_intento`…).
+        status:
+          type: string
+          description: Estado FLIT de la validación tras la operación.
+        provider:
+          type: string
+          description: Proveedor de la validación tras la operación (`kyverum` si se recuperó; `manual` si no cambió).
     BiometricValidationsResponse:
       type: object
       required: [validations, provider]

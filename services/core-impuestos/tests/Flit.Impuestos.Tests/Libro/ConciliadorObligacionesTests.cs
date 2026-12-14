@@ -23,8 +23,10 @@ public sealed class ConciliadorObligacionesTests
     private static readonly DateTimeOffset Marzo = new(2026, 3, 10, 15, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset Junio = new(2026, 6, 10, 15, 0, 0, TimeSpan.Zero);
 
-    private static VigenciaObservada V(int vigencia, decimal? total, decimal? descuento = 10_000m, bool noLiquidable = false, decimal? sancion = 0m, decimal? intereses = 0m) =>
-        new(vigencia, 40_000_000m, total, sancion, intereses, descuento, total, new DateOnly(vigencia, 12, 20), noLiquidable);
+    private static VigenciaObservada V(
+        int vigencia, decimal? total, decimal? descuento = 10_000m, bool noLiquidable = false, decimal? sancion = 0m, decimal? intereses = 0m,
+        bool conProceso = false) =>
+        new(vigencia, 40_000_000m, total, sancion, intereses, descuento, total, new DateOnly(vigencia, 12, 20), noLiquidable, conProceso);
 
     private static ObservacionLibro Obs(
         DateTimeOffset t, string resultado, IReadOnlyList<VigenciaObservada> vigencias, string consulta = "succeeded", string? motivo = null,
@@ -180,5 +182,90 @@ public sealed class ConciliadorObligacionesTests
         o.Estado.Should().Be(EstadosObligacion.Pagada);
         o.ValorPagado.Should().BeNull("sin dato, nunca 0");
         o.PagoFuente.Should().Be(FuentesPago.Inferido);
+    }
+    [Fact]
+    public void C1_G1_impuesto_pleno_es_el_tax_de_la_ultima_observacion_con_dato()
+    {
+        var primera = new VigenciaObservada(2026, 40_000_000m, 3_200_000m, 0m, 0m, 320_000m, 2_880_000m, new DateOnly(2026, 12, 20), false);
+        var segunda = new VigenciaObservada(2026, 40_000_000m, 3_250_000m, 0m, 0m, null, 3_250_000m, new DateOnly(2026, 12, 20), false);
+        var sinTax = segunda with { Impuesto = null };
+
+        var o = Libro(Obs(Marzo, "con_deuda", [primera]), Obs(Junio, "con_deuda", [segunda]), Obs(Junio.AddDays(1), "con_deuda", [sinTax])).Single();
+
+        o.ImpuestoPleno.Should().Be(3_250_000m, "una observación sin tax no borra el último dato");
+        o.TotalInicial.Should().Be(2_880_000m);
+        o.ImpuestoInicial.Should().Be(3_200_000m);
+    }
+
+    [Fact]
+    public void C10_reabrir_conserva_el_pago_manual()
+    {
+        var libro = Libro(Obs(Marzo, "con_deuda", [V(2025, 800_000m)]), Obs(Junio, "paz_y_salvo", []));
+        var o = libro.Single();
+        o.ValorPagado = 790_000m;
+        o.PagoFuente = FuentesPago.Manual;
+        o.FechaPago = new DateOnly(2026, 6, 1);
+
+        ConciliadorObligaciones.Conciliar(libro, Obs(Junio.AddDays(5), "con_deuda", [V(2025, 805_000m)]));
+
+        o.Estado.Should().Be(EstadosObligacion.Abierta);
+        o.ValorPagado.Should().Be(790_000m);
+        o.PagoFuente.Should().Be(FuentesPago.Manual);
+        o.FechaPago.Should().Be(new DateOnly(2026, 6, 1));
+    }
+
+    [Fact]
+    public void C21_anio_de_prescripcion_se_calcula_en_America_Bogota()
+    {
+        // 2027-01-01 03:00 UTC = 2026-12-31 22:00 en Bogotá: la vigencia 2021 aún no pasa de 5 años.
+        var borde = new DateTimeOffset(2027, 1, 1, 3, 0, 0, TimeSpan.Zero);
+
+        var o = Libro(Obs(Marzo, "con_deuda", [V(2021, 500_000m), V(2026, 900_000m)]), Obs(borde, "con_deuda", [V(2026, 900_000m)]))
+            .Single(x => x.Vigencia == 2021);
+
+        o.Estado.Should().Be(EstadosObligacion.Pagada);
+        o.CierreRegla.Should().Be(ReglasCierre.DesapareceConDeuda);
+    }
+
+    // ------------------------------------------------------------------ procesos fiscales (contrato del webhook §4.2.1)
+
+    [Fact]
+    public void Proceso_fiscal_la_marca_se_enciende_y_se_apaga_con_la_ultima_observacion()
+    {
+        var libro = Libro(Obs(Marzo, "con_deuda", [V(2025, 800_000m, conProceso: true), V(2026, 884_000m)]));
+        var v2025 = libro.Single(o => o.Vigencia == 2025);
+
+        v2025.ConProcesoFiscal.Should().BeTrue("la vigencia nueva trae procesos fiscales");
+        v2025.Estado.Should().Be(EstadosObligacion.Abierta, "liquidada con procesos sigue ABIERTA con sus montos");
+        libro.Single(o => o.Vigencia == 2026).ConProcesoFiscal.Should().BeFalse();
+
+        ConciliadorObligaciones.Conciliar(libro, Obs(Junio, "con_deuda", [V(2025, 805_000m), V(2026, 884_000m, conProceso: true)]));
+
+        v2025.ConProcesoFiscal.Should().BeFalse("la última observación ya no trae procesos");
+        libro.Single(o => o.Vigencia == 2026).ConProcesoFiscal.Should().BeTrue("la última observación los trae");
+    }
+
+    [Fact]
+    public void Proceso_fiscal_en_vigencia_no_liquidable_y_una_no_liquidable_sin_procesos_no_lo_marca()
+    {
+        var libro = Libro(Obs(Marzo, "con_deuda", [
+            V(2023, null, descuento: null, noLiquidable: true, sancion: null, intereses: null, conProceso: true),
+            V(2024, null, descuento: null, noLiquidable: true, sancion: null, intereses: null)]));
+
+        var con = libro.Single(o => o.Vigencia == 2023);
+        con.Estado.Should().Be(EstadosObligacion.NoLiquidable);
+        con.ConProcesoFiscal.Should().BeTrue();
+        con.TotalUltimo.Should().BeNull("sin totalToPay el saldo es por confirmar, nunca 0");
+        libro.Single(o => o.Vigencia == 2024).ConProcesoFiscal.Should().BeFalse("NO_LIQUIDABLE no implica proceso fiscal");
+    }
+
+    [Fact]
+    public void Proceso_fiscal_una_ejecucion_failed_no_toca_la_marca()
+    {
+        var libro = Libro(Obs(Marzo, "con_deuda", [V(2025, 800_000m, conProceso: true)]));
+
+        ConciliadorObligaciones.Conciliar(libro, Obs(Junio, "error", [V(2025, 800_000m)], consulta: "failed"));
+
+        libro.Single().ConProcesoFiscal.Should().BeTrue();
     }
 }

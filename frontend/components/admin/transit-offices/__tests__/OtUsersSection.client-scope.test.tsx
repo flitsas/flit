@@ -427,3 +427,243 @@ describe("OtUsersSection — actor restringido", () => {
     expect(screen.queryByTestId("invite-inherits-scope-note")).not.toBeInTheDocument();
   });
 });
+
+// HU #14967 (Épica #14724): tercer modo «Todos excepto reservados» y marca «Reservado por …».
+describe("OtUsersSection — Todos excepto reservados (HU #14967)", () => {
+  const reservedCompanies = [
+    {
+      tenantId: "c-1",
+      name: "Transportes Alfa",
+      nit: "900123456",
+      reservedBy: [{ userId: "u-9", name: "Ana Gómez" }],
+    },
+    {
+      tenantId: "c-2",
+      name: "Logística Beta",
+      nit: "800765432",
+      reservedBy: [
+        { userId: "u-9", name: "Ana Gómez" },
+        { userId: "u-8", name: "Luis Pérez" },
+        { userId: "u-7", name: "Eva Ríos" },
+      ],
+    },
+    { tenantId: "c-3", name: "Carga Gamma", nit: null, reservedBy: [{ userId: "u-6", name: "" }] },
+    { tenantId: "c-4", name: "Delta Ltda", nit: "700111222", reservedBy: [] },
+  ];
+
+  async function openInviteDialog() {
+    const user = userEvent.setup();
+    renderSection();
+    await screen.findByText("Gina Gestora");
+    await user.click(screen.getByRole("button", { name: /invitar/i }));
+    const dialog = await screen.findByRole("dialog");
+    return { user, dialog };
+  }
+
+  it("AC1: tres radios en orden, «Todos» marcado al invitar y la ayuda cambia con el radio", async () => {
+    const { user, dialog } = await openInviteDialog();
+    await within(dialog).findByRole("radio", { name: "Todos los clientes" });
+    const radios = within(dialog)
+      .getAllByRole("radio")
+      .filter((r) => /clientes|reservados/i.test(r.closest("label")?.textContent ?? ""));
+    expect(radios.map((r) => r.closest("label")?.textContent)).toEqual([
+      "Todos los clientes",
+      "Todos excepto reservados",
+      "Clientes específicos",
+    ]);
+    const help = within(dialog).getByTestId("client-scope-help");
+    expect(help).toHaveTextContent(
+      "Verá todos los clientes del organismo, también los reservados y los que se agreguen después.",
+    );
+    expect(help).toHaveAttribute("aria-live", "polite");
+    await user.click(within(dialog).getByRole("radio", { name: "Todos excepto reservados" }));
+    expect(help).toHaveTextContent(
+      "Verá los clientes que nadie tiene reservados, incluidos los que se agreguen después.",
+    );
+    await user.click(within(dialog).getByRole("radio", { name: "Clientes específicos" }));
+    expect(help).toHaveTextContent(
+      "Solo verá y gestionará los clientes elegidos: en bandeja, tablero, reportes y demás.",
+    );
+    expect(within(dialog).getByRole("group", { name: "Clientes que gestiona" })).toHaveAccessibleDescription(
+      /solo verá y gestionará/i,
+    );
+  });
+
+  it("AC2: excepto reservados no muestra selector y envía el modo sin clientes", async () => {
+    const { user, dialog } = await openInviteDialog();
+    await user.type(within(dialog).getByLabelText("Nombre completo"), "Nuevo");
+    await user.type(within(dialog).getByLabelText("Correo electrónico"), "nuevo@transito.gov.co");
+    await user.click(await within(dialog).findByRole("radio", { name: "Gestor OT" }));
+    await user.click(within(dialog).getByRole("radio", { name: "Todos excepto reservados" }));
+    expect(within(dialog).queryByTestId("ot-invite-scope-clientes")).not.toBeInTheDocument();
+    const enviar = within(dialog).getByRole("button", { name: "Enviar invitación" });
+    expect(enviar).toBeEnabled();
+    await user.click(enviar);
+    await waitFor(() =>
+      expect(inviteOtUser).toHaveBeenCalledWith(
+        expect.objectContaining({ clientScope: { mode: "excepto_reservados" } }),
+        { transitOfficeId: "ot-1" },
+      ),
+    );
+  });
+
+  it("AC2: editar a excepto reservados guarda el PUT sin ids y muestra el toast de asignación", async () => {
+    const { user, dialog } = await openEdit("Gina Gestora");
+    await user.click(await within(dialog).findByRole("radio", { name: "Todos excepto reservados" }));
+    await user.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+    await waitFor(() =>
+      expect(setOtUserClientScope).toHaveBeenCalledWith(
+        "u-1",
+        { mode: "excepto_reservados" },
+        { transitOfficeId: "ot-1" },
+      ),
+    );
+    // Validación en vivo (2026-12-11): se enviaba `clientTenantIds: []`; el AC2 pide omitir el campo.
+    expect(vi.mocked(setOtUserClientScope).mock.calls.at(-1)?.[1]).not.toHaveProperty("clientTenantIds");
+    expect(await screen.findByText("Asignación de clientes guardada.")).toBeInTheDocument();
+    expect(screen.queryByText("Usuario actualizado correctamente.")).not.toBeInTheDocument();
+  });
+
+  it("AC7: si también se editaron datos hay un único toast, el de la edición", async () => {
+    const { user, dialog } = await openEdit("Gina Gestora");
+    await user.click(await within(dialog).findByRole("radio", { name: "Todos excepto reservados" }));
+    const nombre = within(dialog).getByLabelText(/nombre/i);
+    await user.clear(nombre);
+    await user.type(nombre, "Gina Renombrada");
+    await user.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+    expect(await screen.findByText("Usuario actualizado correctamente.")).toBeInTheDocument();
+    expect(screen.queryByText("Asignación de clientes guardada.")).not.toBeInTheDocument();
+  });
+
+  it("AC7: un 403 CLIENT_SCOPE_EXCEEDS_ACTOR no cierra el modal ni guarda datos", async () => {
+    vi.mocked(setOtUserClientScope).mockRejectedValue(
+      new ApiError(403, "Forbidden", { error: "CLIENT_SCOPE_EXCEEDS_ACTOR" }),
+    );
+    const { user, dialog } = await openEdit("Gina Gestora");
+    await user.click(await within(dialog).findByRole("radio", { name: "Todos excepto reservados" }));
+    await user.click(within(dialog).getByRole("button", { name: "Guardar cambios" }));
+    expect(await within(dialog).findByText(/dentro de los que tú gestionas/i)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(updateOtUser).not.toHaveBeenCalled();
+    expect(screen.queryByText("Asignación de clientes guardada.")).not.toBeInTheDocument();
+  });
+
+  it("AC3: «Reservado por …» en la opción, con «y N más», en el nombre accesible, y se puede elegir", async () => {
+    vi.mocked(fetchOtClientCompanies).mockResolvedValue({ items: reservedCompanies });
+    const { user, dialog } = await openEdit("Gina Gestora");
+    await user.click(await within(dialog).findByRole("radio", { name: "Clientes específicos" }));
+    const alfa = await within(dialog).findByRole("checkbox", {
+      name: "Transportes Alfa (NIT 900123456), reservado por Ana Gómez",
+    });
+    expect(within(dialog).getByText("Reservado por Ana Gómez")).toBeInTheDocument();
+    expect(within(dialog).getByText("Reservado por Ana Gómez y 2 más")).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("checkbox", {
+        name: "Logística Beta (NIT 800765432), reservado por Ana Gómez, Luis Pérez, Eva Ríos",
+      }),
+    ).toHaveAttribute("aria-label");
+    // Sin nombre identificable.
+    expect(within(dialog).getByText("Reservado por otro usuario")).toBeInTheDocument();
+    // Cliente libre: sin marca.
+    expect(within(dialog).getByRole("checkbox", { name: "Delta Ltda (NIT 700111222)" })).toBeInTheDocument();
+    expect(alfa).toBeEnabled();
+    await user.click(alfa);
+    expect(alfa).toBeChecked();
+    // La marca es texto largo acotado: no desborda en 375 px.
+    expect(within(dialog).getByText("Reservado por Ana Gómez")).toHaveClass("line-clamp-2");
+  });
+
+  it("AC4: al editar se pide excludeUserId y no se nombra al propio usuario como reservante", async () => {
+    vi.mocked(fetchOtClientCompanies).mockResolvedValue({
+      items: [
+        {
+          tenantId: "c-1",
+          name: "Transportes Alfa",
+          nit: "900123456",
+          reservedBy: [{ userId: "u-1", name: "Gina Gestora" }],
+        },
+      ],
+    });
+    const { user, dialog } = await openEdit("Gina Gestora");
+    await user.click(await within(dialog).findByRole("radio", { name: "Clientes específicos" }));
+    await within(dialog).findByRole("checkbox", { name: "Transportes Alfa (NIT 900123456)" });
+    expect(within(dialog).queryByText(/Reservado por/)).not.toBeInTheDocument();
+    expect(fetchOtClientCompanies).toHaveBeenCalledWith(
+      { transitOfficeId: "ot-1" },
+      expect.anything(),
+      "u-1",
+    );
+  });
+
+  it("AC5: actor con lista no entrega «Todos» ni «Todos excepto reservados»", async () => {
+    vi.mocked(fetchOtClientCompanies).mockResolvedValue({ items: companies, actorRestricted: true });
+    const { dialog } = await openInviteDialog();
+    const todos = await within(dialog).findByRole("radio", { name: "Todos los clientes" });
+    const excepto = within(dialog).getByRole("radio", { name: "Todos excepto reservados" });
+    await waitFor(() => expect(todos).toBeDisabled());
+    expect(excepto).toBeDisabled();
+    expect(excepto).toHaveAccessibleDescription(/solo puedes asignar/i);
+    expect(within(dialog).getByRole("radio", { name: "Clientes específicos" })).toBeEnabled();
+  });
+
+  it("AC5: actor «excepto reservados» solo pierde «Todos»; invitar hereda «excepto reservados» por defecto", async () => {
+    vi.mocked(fetchOtClientCompanies).mockResolvedValue({
+      items: companies,
+      actorRestricted: true,
+      actorScopeMode: "excepto_reservados",
+    });
+    const { dialog } = await openInviteDialog();
+    const todos = await within(dialog).findByRole("radio", { name: "Todos los clientes" });
+    await waitFor(() => expect(todos).toBeDisabled());
+    expect(within(dialog).getByRole("radio", { name: "Todos excepto reservados" })).toBeEnabled();
+    expect(within(dialog).getByRole("radio", { name: "Clientes específicos" })).toBeEnabled();
+    await waitFor(() =>
+      expect(within(dialog).getByRole("radio", { name: "Todos excepto reservados" })).toBeChecked(),
+    );
+    expect(within(dialog).getByRole("button", { name: "Enviar invitación" })).toBeDisabled(); // falta rol
+  });
+
+  it("AC6: en la fila propia no hay radios", async () => {
+    const { dialog } = await openEdit("Yo Mismo");
+    await within(dialog).findByTestId("client-scope-self");
+    expect(within(dialog).queryByRole("radio", { name: "Todos excepto reservados" })).not.toBeInTheDocument();
+  });
+
+  it("AC8: el listado muestra «Todos excepto reservados»", async () => {
+    vi.mocked(fetchOtUsers).mockResolvedValue({
+      data: [gina, { ...hugo, clientScope: { mode: "excepto_reservados", clientCount: 0 } }, yo],
+    });
+    renderSection();
+    await screen.findByText("Hugo Limitado");
+    expect(screen.getAllByTestId("user-client-scope").map((e) => e.textContent)).toContain(
+      "Todos excepto reservados",
+    );
+  });
+
+  it("AC9: un modo desconocido del listado no se muestra como «Todos los clientes»", async () => {
+    vi.mocked(fetchOtUsers).mockResolvedValue({
+      data: [{ ...hugo, clientScope: { mode: "futuro", clientCount: 0 } }],
+    });
+    renderSection();
+    await screen.findByText("Hugo Limitado");
+    expect(screen.getAllByTestId("user-client-scope").map((e) => e.textContent)).toEqual([
+      "Alcance no reconocido",
+    ]);
+  });
+
+  it("AC9: un modo desconocido al cargar el alcance muestra error, no radios ni guardado", async () => {
+    vi.mocked(fetchOtUserClientScope).mockResolvedValue({ mode: "futuro", clients: [] } as never);
+    const { dialog } = await openEdit("Gina Gestora");
+    expect(await within(dialog).findByText(/no se pudo cargar el alcance/i)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("radio", { name: "Todos los clientes" })).not.toBeInTheDocument();
+    expect(setOtUserClientScope).not.toHaveBeenCalled();
+  });
+
+  it("AC10: los radios van en columna con área táctil de 44 px en celular", async () => {
+    const { dialog } = await openInviteDialog();
+    const radio = await within(dialog).findByRole("radio", { name: "Todos excepto reservados" });
+    const label = radio.closest("label")!;
+    expect(label).toHaveClass("min-h-11");
+    expect(label.parentElement).toHaveClass("flex-col");
+  });
+});
