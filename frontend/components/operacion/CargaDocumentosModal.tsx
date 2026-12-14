@@ -107,6 +107,13 @@ type EstadoFaltantes =
 
 type IdPestana = 'por-tramite' | 'zip';
 
+/**
+ * Ayuda de la pestaña «Por trámite»: el nombre del archivo es libre. El tipo sale del nombre, del OCR o se elige en la
+ * revisión; nada se adjunta sin confirmar. Un nombre que diga el tipo evita depender del OCR.
+ */
+export const TEXTO_AYUDA_NOMBRE_ARCHIVO =
+  'Nombra los archivos como quieras: reconocemos cada documento y lo revisas antes de cargar. Si el nombre dice qué es, va más rápido.';
+
 /** Filas que se pintan de una vez; el resto se agrega con «Mostrar más» para mantener fluida la lista. */
 const FILAS_POR_TANDA = 25;
 
@@ -227,6 +234,10 @@ function PestanaPorTramite({
   const hayFlito = faltantes.items.some((i) => i.yaCargados.some((d) => d.esFlito));
   return (
     <div className="flex flex-col gap-3">
+      <p className="m-0 flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="ayuda-nombre-archivo">
+        <Icono nombre="destello" className="mt-px h-3.5 w-3.5 shrink-0 text-flit-brand" />
+        <span>{TEXTO_AYUDA_NOMBRE_ARCHIVO}</span>
+      </p>
       {tramites.length >= MIN_TRAMITES_RESUMEN ? (
         <p className="m-0 text-xs text-muted-foreground" data-testid="resumen-tramites">
           {textoResumenTramites(tramites.length, conArchivos, completos)}

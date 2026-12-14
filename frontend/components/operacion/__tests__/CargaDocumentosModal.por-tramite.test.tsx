@@ -64,6 +64,16 @@ describe('CargaDocumentosModal · Por trámite (HU 5.2)', () => {
     expect(screen.getByText(/Cámara de Comercio/)).toBeInTheDocument();
   });
 
+  it('ayuda del nombre: el archivo puede llamarse como sea y se revisa antes de cargar', async () => {
+    usar([item('i-1', [falt('soat', 'SOAT')])]);
+    montar();
+    await screen.findByText(/Falta · SOAT/);
+    const ayuda = screen.getByTestId('ayuda-nombre-archivo');
+    expect(ayuda).toHaveTextContent('Nombra los archivos como quieras');
+    expect(ayuda).toHaveTextContent('lo revisas antes de cargar');
+    expect(ayuda).toHaveTextContent('Si el nombre dice qué es');
+  });
+
   it('un obligatorio y un opcional: «Falta» lista solo el obligatorio y «Opcional» va aparte', async () => {
     usar([
       item('i-1', [
