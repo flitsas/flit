@@ -30,7 +30,7 @@ public static partial class CuerpoCorreo
     [GeneratedRegex(@"<!--.*?-->", RegexOptions.Singleline)]
     private static partial Regex Comentarios();
 
-    [GeneratedRegex(@"<[^>]*>", RegexOptions.Singleline)]
+    [GeneratedRegex(@"<[^<>]*>", RegexOptions.Singleline)]
     private static partial Regex Etiquetas();
 
     [GeneratedRegex(@"^\s*<\s*(/?)\s*([a-zA-Z][a-zA-Z0-9]*)", RegexOptions.Singleline)]
@@ -38,6 +38,14 @@ public static partial class CuerpoCorreo
 
     [GeneratedRegex("""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex Href();
+
+    [GeneratedRegex(@"<\s*/?\s*[a-zA-Z][^<>]*>")]
+    private static partial Regex EtiquetaReal();
+
+    /// <summary>Codifica lo que el HTML interpreta (&amp; &lt; &gt; comillas) y deja las tildes y la ñ como están.</summary>
+    internal static string Codificar(string texto) =>
+        texto.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal)
+            .Replace("\"", "&quot;", StringComparison.Ordinal).Replace("'", "&#39;", StringComparison.Ordinal);
 
     [GeneratedRegex(@"[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]")]
     private static partial Regex Control();
@@ -64,7 +72,8 @@ public static partial class CuerpoCorreo
         if (string.IsNullOrWhiteSpace(cuerpo))
             return string.Empty;
         var texto = Control().Replace(cuerpo.Replace("\r\n", "\n").Replace('\r', '\n'), string.Empty);
-        return texto.Contains('<', StringComparison.Ordinal) ? DeHtml(texto) : DeTexto(texto);
+        // «Total < 5» es texto; solo una etiqueta de verdad («<p>», «</b>», «<a href…>») lo vuelve HTML.
+        return EtiquetaReal().IsMatch(texto) ? DeHtml(texto) : DeTexto(texto);
     }
 
     private static string DeTexto(string texto)
@@ -74,7 +83,7 @@ public static partial class CuerpoCorreo
         {
             if (string.IsNullOrWhiteSpace(parrafo))
                 continue;
-            sb.Append("<p>").Append(WebUtility.HtmlEncode(parrafo.Trim()).Replace("\n", "<br>", StringComparison.Ordinal)).Append("</p>");
+            sb.Append("<p>").Append(Codificar(parrafo.Trim()).Replace("\n", "<br>", StringComparison.Ordinal)).Append("</p>");
         }
 
         return sb.ToString();
@@ -140,7 +149,7 @@ public static partial class CuerpoCorreo
                 var destino = EnlaceSeguro(m.Value);
                 if (destino is null)
                     continue; // sin enlace válido queda solo el texto
-                sb.Append("<a href=\"").Append(WebUtility.HtmlEncode(destino)).Append("\">");
+                sb.Append("<a href=\"").Append(Codificar(destino)).Append("\">");
             }
             else
             {
@@ -160,7 +169,7 @@ public static partial class CuerpoCorreo
     private static void Texto(StringBuilder sb, string trozo)
     {
         if (trozo.Length > 0)
-            sb.Append(WebUtility.HtmlEncode(WebUtility.HtmlDecode(trozo)));
+            sb.Append(Codificar(WebUtility.HtmlDecode(trozo)));
     }
 
     private static string? EnlaceSeguro(string etiqueta)
@@ -190,9 +199,9 @@ public static partial class CuerpoCorreo
         html = ParrafoDeTabla().Replace(html, "{{tabla}}");
         var valores = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            ["empresa"] = WebUtility.HtmlEncode(empresa),
-            ["total"] = WebUtility.HtmlEncode(total),
-            ["fecha"] = WebUtility.HtmlEncode(fecha),
+            ["empresa"] = Codificar(empresa),
+            ["total"] = Codificar(total),
+            ["fecha"] = Codificar(fecha),
         };
         // Una sola pasada: lo que se inserta no se vuelve a interpretar (el nombre de una empresa con «{{tabla}}» no hace nada).
         return Variable().Replace(html, m => m.Groups[1].Value.Equals("tabla", StringComparison.OrdinalIgnoreCase) ? tablaHtml : valores[m.Groups[1].Value]);

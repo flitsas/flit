@@ -340,13 +340,13 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             ["fechaCambioEstado"] = ("Fecha del cambio de estado", 16, f => Fecha(f.FechaCambioEstado)),
         };
 
-    /// <summary>«Multa desde el 14 de diciembre de 2026»; vacío si la fuente no dice la etapa (municipales y manuales).</summary>
+    /// <summary>«Multa desde el 14 dic 2026»; vacío si la fuente no dice la etapa (municipales y manuales).</summary>
     private static string? EtapaConFecha(ComparendoQueryRow f)
     {
         if (f.EtapaSimit is null)
             return null;
         var etapa = F.EtiquetaDe(F.EtapaSimit, f.EtapaSimit);
-        return f.FechaCambioEstado is { } d ? $"{etapa} desde el {Formato.Fecha(d)}" : etapa;
+        return f.FechaCambioEstado is { } d ? $"{etapa} desde el {ReporteCorreo.FechaConAnio(d)}" : etapa;
     }
 
     /// <summary>Las columnas de la consulta que sabemos dibujar; las de siempre si no eligió ninguna.</summary>

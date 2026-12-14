@@ -22,6 +22,9 @@ public static class ReporteCorreo
 
     private static string FechaCorta(DateOnly d) => $"{d.Day} {Meses[d.Month - 1]}";
 
+    /// <summary>«8 oct 2026»: cabe en una celda de correo donde «8 de octubre de 2026» obliga a partir la tabla.</summary>
+    internal static string FechaConAnio(DateOnly d) => $"{FechaCorta(d)} {d.Year}";
+
     // ── La tabla ──────────────────────────────────────────────────────────────────────────────
 
     /// <summary>El texto de una celda, como se lee en el correo (pesos con punto, fechas largas, Sí/No).</summary>
@@ -31,8 +34,8 @@ public static class ReporteCorreo
             Cell.Str s => s.Value,
             Cell.Num n when Dinero.Contains(columna) => Formato.Pesos((decimal)n.Value) ?? string.Empty,
             Cell.Num n => n.Value.ToString("0.##", CultureInfo.InvariantCulture),
-            Cell.Fecha f => Formato.Fecha(f.Value) ?? string.Empty,
-            Cell.FechaHora f => Formato.Fecha(f.Value) ?? string.Empty,
+            Cell.Fecha f => FechaConAnio(f.Value),
+            Cell.FechaHora f => FechaConAnio(f.Value),
             _ => string.Empty,
         };
 

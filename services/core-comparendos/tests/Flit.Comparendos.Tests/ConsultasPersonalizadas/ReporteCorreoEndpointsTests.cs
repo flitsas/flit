@@ -1,0 +1,156 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
+using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Tests.Api;
+using Flit.Queries.Domain;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using F = Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas.ComparendoQueryFieldCatalog;
+
+namespace Flit.Comparendos.Tests.ConsultasPersonalizadas;
+
+/// <summary>Frente 7 — el reporte por correo de punta a punta: consulta del sistema, vista previa, texto sugerido y enviar ahora.</summary>
+public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : IClassFixture<ApiConAlmacenQueSeVence>
+{
+    private const string Ruta = "/api/v1/comparendos/reportes/consultas";
+    private static readonly DateOnly Hoy = new(2026, 10, 9);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static Comparendo Nuevo(Guid tenant, string numero, string placa, decimal valor, DateTimeOffset creado, Action<Comparendo>? ajustar = null)
+    {
+        var c = new Comparendo
+        {
+            Id = Guid.NewGuid(), TenantId = tenant, Numero = numero, NumeroNormalizado = numero, TipoIngreso = TipoIngreso.SimitNit, Placa = placa,
+            FechaImposicion = new DateOnly(2026, 9, 28), FechaNotificacion = new DateOnly(2026, 10, 1), EsFotomulta = true, ValorTotal = valor,
+            FechaLimiteGestion = new DateOnly(2026, 10, 16), FechaFinDescuento50 = new DateOnly(2026, 10, 16), FechaFinDescuento25 = new DateOnly(2026, 11, 6),
+            FechaCaducidad = new DateOnly(2027, 10, 1), FechaPrescripcion = new DateOnly(2029, 10, 1), CreadoEn = creado, UltimoEventoEn = creado,
+        };
+        ajustar?.Invoke(c);
+        return c;
+    }
+
+    private static object DefinicionDelReporte() => new
+    {
+        fechas = new { campo = F.FechaUltimoCambio, preset = QueryRangePreset.Ultimos7 },
+        condiciones = new[] { new { fieldId = F.Activo, @operator = QueryOperator.EsAlguno, values = new[] { "true" } } },
+        columnas = new[] { "placa", "municipio", "numero", "fechaImposicion", "fechaIngreso", "valorTotal", "etapaSimit", "pagado", "ventanaDescuento", "esFotomulta" },
+    };
+
+    [Fact]
+    public async Task Reporte_ConsultaDelSistema_VistaPrevia_TextoSugerido_YEnviarAhoraConCorte()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        api.Reloj.Hoy(Hoy);
+        var empresa = await ComparendosDePrueba.EmpresaAsync(api, reportes: true);
+        await api.EnDbAsync(async db =>
+        {
+            (await db.ConfiguracionesEmpresa.SingleAsync(e => e.TenantId == empresa, Ct)).EmpresaNombre = "Reporte SAS";
+            var nuevo = Nuevo(empresa, "77001000000000000101", "CCC330", 2_500_000m, new DateTimeOffset(2026, 10, 8, 17, 0, 0, TimeSpan.Zero));
+            var cambio = Nuevo(empresa, "77001000000000000102", "BBB210", 1_208_200m, new DateTimeOffset(2026, 9, 1, 15, 0, 0, TimeSpan.Zero), c =>
+            {
+                c.EtapaSimit = EtapaSimit.Multa;
+                c.EtapaSimitCambiadaEn = new DateTimeOffset(2026, 10, 8, 20, 0, 0, TimeSpan.Zero);
+            });
+            var viejo = Nuevo(empresa, "77001000000000000103", "AAA101", 604_100m, new DateTimeOffset(2026, 8, 1, 15, 0, 0, TimeSpan.Zero));
+            db.Comparendos.AddRange(nuevo, cambio, viejo);
+            db.Resoluciones.Add(new Resolucion { Id = Guid.NewGuid(), TenantId = empresa, Numero = "R-9001", ComparendoId = cambio.Id, NumeroComparendo = cambio.Numero });
+            await db.SaveChangesAsync(Ct);
+        });
+        var dueno = new UsuarioDePrueba(empresa, [Permisos.ReportesConsultas, Permisos.ReportesProgramar]);
+        var cliente = api.Cliente(dueno);
+
+        // La consulta del sistema está y trae las 10 columnas de la épica (la tabla suma el «#»).
+        var guardadas = await cliente.GetFromJsonAsync<JsonElement>($"{Ruta}/saved", Ct);
+        var fabrica = guardadas.EnumerateArray().Single(q => q.GetProperty("id").GetGuid() == ConsultasFabrica.ReporteComparendos);
+        fabrica.GetProperty("nombre").GetString().Should().Be("Reporte de comparendos");
+        fabrica.GetProperty("definition").GetProperty("columnas").GetArrayLength().Should().Be(10);
+
+        // /run: etapa y número de resolución viajan en la fila, y se puede filtrar por etapa.
+        var corrida = await (await cliente.PostAsJsonAsync($"{Ruta}/run", new
+        {
+            fechas = new { campo = F.FechaIngreso, preset = QueryRangePreset.Personalizado, from = new DateOnly(2026, 1, 1), to = Hoy },
+            condiciones = new[] { new { fieldId = F.EtapaSimit, @operator = QueryOperator.EsAlguno, values = new[] { "Multa" } } },
+            columnas = new[] { "numero" },
+        }, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var multa = corrida.GetProperty("filas").EnumerateArray().Single();
+        (multa.GetProperty("etapaSimit").GetString(), multa.GetProperty("numeroResolucion").GetString()).Should().Be(("Multa", "R-9001"));
+
+        // Guardar una copia y programarla: CC, dos días, asunto y cuerpo propios, sin Excel.
+        var copia = await (await cliente.PostAsJsonAsync($"{Ruta}/saved", new { id = ConsultasFabrica.ReporteComparendos, nombre = "Reporte semanal", definition = DefinicionDelReporte() }, Ct))
+            .Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var consulta = copia.GetProperty("id").GetGuid();
+
+        // Vista previa con filas reales: solo el nuevo y el que cambió; el script del cuerpo no llega al HTML.
+        var previa = await (await cliente.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new
+        {
+            consultaId = consulta, asunto = "Reporte — {{empresa}}", adjuntarExcel = false,
+            cuerpo = "<p>Hola</p><script>alert(1)</script><img src=x onerror=alert(2)>{{tabla}}<p>Fin</p>",
+        }, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        previa.GetProperty("filas").GetInt32().Should().Be(2);
+        previa.GetProperty("asunto").GetString().Should().Be("Reporte — Reporte SAS");
+        var html = previa.GetProperty("html").GetString()!;
+        html.Should().Contain("CCC330").And.Contain("BBB210").And.Contain("Hola").And.Contain("Fin").And.NotContain("AAA101");
+        // (El marco del correo lleva su propio banner con <img>: lo que no puede aparecer es lo que escribió el cliente.)
+        html.Should().NotContainAny("<script", "onerror", "alert(", "src=\"x\"", "src=x");
+
+        // También sobre la de fábrica (solo lectura), y el texto sugerido con las reglas fijas.
+        var previaFabrica = await cliente.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { consultaId = ConsultasFabrica.ReporteComparendos }, Ct);
+        previaFabrica.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sugerido = await cliente.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones/texto-sugerido?consultaId={consulta}", Ct);
+        sugerido.GetProperty("cuerpo").GetString().Should().Contain("{{tabla}}").And.Contain("El de mayor valor es CCC330 ($ 2.500.000).")
+            .And.Contain("BBB210 ya existía y su estado cambió el 8 oct.");
+
+        // Programar.
+        var guardada = await (await cliente.PostAsJsonAsync($"{Ruta}/programaciones", new
+        {
+            consultaId = consulta, periodicidad = "semanal", diasSemana = new[] { 4, 1 }, hora = "08:00",
+            destinatarios = new[] { "samuel.cardenas@flitsas.com" }, cc = new[] { "samuel.cardenas@flitsas.com", "jefe@flitsas.com" },
+            asunto = "Reporte — {{empresa}}", cuerpo = "Hola,\n\n{{tabla}}", adjuntarExcel = false,
+        }, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        guardada.GetProperty("diasSemana").EnumerateArray().Select(d => d.GetInt32()).Should().Equal(1, 4);
+        guardada.GetProperty("cc").EnumerateArray().Select(d => d.GetString()).Should().Equal("jefe@flitsas.com");
+        guardada.GetProperty("adjuntarExcel").GetBoolean().Should().BeFalse();
+        guardada.GetProperty("proximaEjecucion").GetDateTimeOffset().Should()
+            .Be(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.FromHours(-5)), "el lunes 12 es el día más cercano de lunes y jueves");
+        var id = guardada.GetProperty("id").GetGuid();
+
+        // Enviar ahora: sale a Para y CC, sin Excel, y el corte queda en este instante.
+        var primero = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        primero.GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
+        var correos = await api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada).ToListAsync(Ct));
+        correos.Should().HaveCount(2);
+        correos.Should().OnlyContain(c => c.Asunto == "Reporte — Reporte SAS");
+        (await api.EnDbAsync(db => db.ComunicacionAdjuntos.CountAsync(a => correos.Select(c => c.Id).Contains(a.ComunicacionId), Ct))).Should().Be(0);
+        var tras = await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == id, Ct));
+        tras.UltimoCorte.Should().Be(api.Reloj.Ahora);
+        tras.ProximaEjecucion.Should().Be(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.FromHours(-5)), "enviar ahora no mueve la fecha programada");
+
+        // Otra vez: nada nuevo desde el corte, no sale un correo vacío.
+        var segundo = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        segundo.GetProperty("resultado").GetString().Should().Be("Sin novedades desde el último envío: no se envió el correo.");
+        (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada, Ct))).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Reporte_SinPermisoDeProgramar_NoVeNiEnviaNiPrevisualiza()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        api.Reloj.Hoy(Hoy);
+        var empresa = await ComparendosDePrueba.EmpresaAsync(api, reportes: true);
+        var soloConsultas = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ReportesConsultas]));
+
+        (await soloConsultas.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { consultaId = ConsultasFabrica.ReporteComparendos }, Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await soloConsultas.GetAsync($"{Ruta}/programaciones/texto-sugerido?consultaId={ConsultasFabrica.ReporteComparendos}", Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await soloConsultas.PostAsync($"{Ruta}/programaciones/{Guid.NewGuid()}/enviar-ahora", null, Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        var admin = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ReportesConsultas, Permisos.ReportesProgramar]));
+        (await admin.PostAsync($"{Ruta}/programaciones/{Guid.NewGuid()}/enviar-ahora", null, Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await admin.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { consultaId = Guid.NewGuid() }, Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+}
