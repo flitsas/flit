@@ -156,7 +156,7 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
 
         var multa = await Comparendo(empresa, "E0001");
         (multa.ListaSimit, multa.EtapaSimit).Should().Be((ListaSimit.Multas, EtapaSimit.Comparendo), "la lista «multas» sin número de resolución no es prueba de multa");
-        multa.EtapaSimitCambiadaEn.Should().NotBeNull();
+        multa.EtapaSimitCambiadaEn.Should().BeNull("el primer cálculo no es un cambio de estado");
         var comparendo = await Comparendo(empresa, "E0002");
         (comparendo.ListaSimit, comparendo.EtapaSimit).Should().Be((ListaSimit.Comparendos, EtapaSimit.Comparendo));
         var sinLista = await Comparendo(empresa, "E0003");
@@ -231,6 +231,49 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
     }
 
     [Fact]
+    public async Task Etapa_UnCambioRealDeEtapa_SiSellaLaFechaDeCambio()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, nit) = await EmpresaConNitAsync();
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("E-0050", "multas")]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+        (await Comparendo(empresa, "E0050")).EtapaSimitCambiadaEn.Should().BeNull();
+
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("E-0050", "multas", resolucion: "9050", fechaResolucion: new DateOnly(2026, 8, 7))]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+
+        var c = await Comparendo(empresa, "E0050");
+        c.EtapaSimit.Should().Be(EtapaSimit.Multa);
+        c.EtapaSimitCambiadaEn.Should().NotBeNull("de Comparendo a Multa sí es un cambio de estado");
+    }
+
+    [Fact]
+    public async Task LineaDeTiempo_ResolucionSancionatoria_NoSeDuplicaAlPasarDeCoactivoAMulta_YSeRegistraAlEntrarEnCoactivoConResolucion()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var (empresa, nit) = await EmpresaConNitAsync();
+        // Entra ya en coactivo y con resolución: el evento de la resolución también queda (antes se perdía).
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa(
+            [Item("E-0060", "multas", "Cobro coactivo", "9060", new DateOnly(2026, 7, 1), "C-60", new DateOnly(2026, 9, 1))]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+        var c = await Comparendo(empresa, "E0060");
+        c.EtapaSimit.Should().Be(EtapaSimit.CobroCoactivo);
+        async Task<int> Resoluciones() => await api.EnDbAsync(db => db.Timeline.CountAsync(t => t.ComparendoId == c.Id && t.Tipo == TipoEventoTimeline.ResolucionSancionatoria));
+        (await Resoluciones()).Should().Be(1);
+
+        // Sale del coactivo y vuelve a multa: la misma resolución no se registra otra vez.
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("E-0060", "multas", "Pendiente", "9060", new DateOnly(2026, 7, 1), "C-60", new DateOnly(2026, 9, 1)) with { EstadoCartera = "Pendiente" }]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+        (await Comparendo(empresa, "E0060")).EtapaSimit.Should().Be(EtapaSimit.Multa);
+        (await Resoluciones()).Should().Be(1, "un solo evento por número de resolución");
+
+        // Otra resolución distinta sí es otro evento.
+        api.Fuente.Respuestas[$"SimitNit:{nit}"] = () => RespuestaFuente.Exitosa([Item("E-0060", "multas", "Pendiente", "9061", new DateOnly(2026, 9, 5)) with { EstadoCartera = "Pendiente" }]);
+        await api.CicloAsync(CanalIngesta.SimitNit, empresa);
+        (await Resoluciones()).Should().Be(2);
+    }
+
+    [Fact]
     public async Task Etapa_DeLosComparendosQueYaExisten_SeCalculaEnElSiguienteCiclo_AunqueLaFuenteNoCambie()
     {
         Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
@@ -244,8 +287,14 @@ public sealed class EtapaSimitTests(ApiConResoluciones api) : IClassFixture<ApiC
 
         await api.CicloAsync(CanalIngesta.SimitNit, empresa);
 
-        (await Comparendo(empresa, "E0040")).EtapaSimit.Should().Be(EtapaSimit.Multa, "el número de resolución guardado basta aunque ya no llegue el campo nuevo");
-        (await Comparendo(empresa, "E0041")).EtapaSimit.Should().Be(EtapaSimit.Comparendo);
+        var multa = await Comparendo(empresa, "E0040");
+        multa.EtapaSimit.Should().Be(EtapaSimit.Multa, "el número de resolución guardado basta aunque ya no llegue el campo nuevo");
+        multa.EtapaSimitCambiadaEn.Should().BeNull("el primer cálculo de lo que ya existía no es un cambio de estado: el reporte por correo no debe mandar miles de filas");
+        var comparendo = await Comparendo(empresa, "E0041");
+        comparendo.EtapaSimit.Should().Be(EtapaSimit.Comparendo);
+        comparendo.EtapaSimitCambiadaEn.Should().BeNull();
+        (await api.EnDbAsync(db => db.Timeline.CountAsync(t => t.ComparendoId == multa.Id && t.Tipo == TipoEventoTimeline.ResolucionSancionatoria)))
+            .Should().Be(1, "el evento ya estaba registrado por el primer ciclo: no se repite al recalcular");
     }
 
     // ── Consulta de resoluciones ─────────────────────────────────────────────────────────────────

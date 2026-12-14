@@ -33,8 +33,8 @@ public enum ListaSimit
 }
 
 /// <summary>
-/// Frente 7: etapa del comparendo en SIMIT. «Multa» solo con prueba de resolución (número de resolución o lista
-/// «multas»); «CobroCoactivo» cuando la fuente lo dice. Nunca se deduce por fechas.
+/// Frente 7: etapa del comparendo en SIMIT. «Multa» solo con prueba de resolución (número de resolución, de la consulta SIMIT o
+/// de la de resoluciones); «CobroCoactivo» cuando la fuente lo dice. Nunca se deduce por fechas ni por la lista de origen.
 /// </summary>
 public enum EtapaSimit
 {

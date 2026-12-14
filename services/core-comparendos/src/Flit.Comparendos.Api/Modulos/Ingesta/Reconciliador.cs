@@ -118,10 +118,15 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
         // Resolución confirmada de cada comparendo: las ya guardadas (ciclos anteriores), la que trae este ítem y la de la consulta de resoluciones.
         var ids = objetivos.Select(c => c.Id).ToList();
         var guardadas = await db.Resoluciones.AsNoTracking().Where(r => r.TenantId == clave.TenantId && r.ComparendoId != null && ids.Contains(r.ComparendoId.Value))
-            .OrderBy(r => r.FechaResolucion).Select(r => new { Id = r.ComparendoId!.Value, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false);
+            .OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero)
+            .Select(r => new { Id = r.ComparendoId!.Value, r.Numero, r.FechaResolucion }).ToListAsync(ct).ConfigureAwait(false);
         var evidencia = new Dictionary<Guid, (string Numero, DateOnly? Fecha)>();
+        // La más reciente (las sin fecha al final), la misma que muestran la bandeja, el detalle y el reporte.
         foreach (var r in guardadas)
-            evidencia[r.Id] = (r.Numero, r.FechaResolucion);
+            evidencia.TryAdd(r.Id, (r.Numero, r.FechaResolucion));
+        // «Resolución sancionatoria {número}» ya registrada: no se repite aunque cambie la etapa (de coactivo a multa y al revés).
+        var yaRegistradas = (await db.Timeline.AsNoTracking().Where(t => t.TenantId == clave.TenantId && t.Tipo == TipoEventoTimeline.ResolucionSancionatoria && ids.Contains(t.ComparendoId))
+            .Select(t => new { t.ComparendoId, t.Descripcion }).ToListAsync(ct).ConfigureAwait(false)).Select(t => (t.ComparendoId, t.Descripcion)).ToHashSet();
         foreach (var (numero, item) in items)
         {
             if (!string.IsNullOrWhiteSpace(item.NumeroResolucion) && comparendos.TryGetValue(numero, out var c))
@@ -140,16 +145,23 @@ public sealed class Reconciliador(ComparendosDb db, Timeline timeline, MapeadorO
 
             var tiene = evidencia.TryGetValue(c.Id, out var prueba);
             var nueva = EtapaSimitCalculo.Calcular(c, tiene, estados);
-            if (nueva == c.EtapaSimit)
-                continue;
-
-            c.EtapaSimit = nueva;
-            c.EtapaSimitCambiadaEn = ahora;
-            if (nueva == EtapaSimit.Multa)
+            if (nueva != c.EtapaSimit)
             {
-                timeline.Agregar(c, TipoEventoTimeline.ResolucionSancionatoria,
-                    tiene ? $"Resolución sancionatoria {prueba.Numero}" : "Resolución sancionatoria",
-                    Actor.Sistema, new { numero = tiene ? prueba.Numero : null, fecha = prueba.Fecha, lista = c.ListaSimit?.ToString() }, ocurridoEn: DeLaFuente(tiene ? prueba.Fecha : null));
+                // El primer cálculo (de «sin etapa» a una) no es un cambio de estado: el reporte por correo toma esta fecha como tal.
+                if (c.EtapaSimit is not null)
+                    c.EtapaSimitCambiadaEn = ahora;
+                c.EtapaSimit = nueva;
+            }
+
+            // Con resolución en multa o en coactivo queda «Resolución sancionatoria {número}» una sola vez por número.
+            if (nueva is EtapaSimit.Multa or EtapaSimit.CobroCoactivo && (tiene || nueva == EtapaSimit.Multa))
+            {
+                var descripcion = tiene ? $"Resolución sancionatoria {prueba.Numero}" : "Resolución sancionatoria";
+                if (yaRegistradas.Add((c.Id, descripcion)))
+                {
+                    timeline.Agregar(c, TipoEventoTimeline.ResolucionSancionatoria, descripcion, Actor.Sistema,
+                        new { numero = tiene ? prueba.Numero : null, fecha = prueba.Fecha, lista = c.ListaSimit?.ToString() }, ocurridoEn: DeLaFuente(tiene ? prueba.Fecha : null));
+                }
             }
         }
     }

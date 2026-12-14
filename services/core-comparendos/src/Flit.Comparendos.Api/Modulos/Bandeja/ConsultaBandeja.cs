@@ -475,7 +475,7 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             Organismo = db.OrganismosTransito.Where(o => o.Id == c.OrganismoTransitoId).Select(o => o.Nombre).FirstOrDefault(),
             Titular = c.NombreInfractor ?? db.IdentificacionesMonitoreadas.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NombreTitular).FirstOrDefault(),
             Contraventor = c.Contraventor == null ? null : c.Contraventor.Nombres,
-            NumeroResolucion = db.Resoluciones.Where(r => r.ComparendoId == c.Id).OrderByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
+            NumeroResolucion = db.Resoluciones.Where(r => r.TenantId == c.TenantId && r.ComparendoId == c.Id).OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
             Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido }).FirstOrDefault(),
         }).ToListAsync(ct).ConfigureAwait(false);
 

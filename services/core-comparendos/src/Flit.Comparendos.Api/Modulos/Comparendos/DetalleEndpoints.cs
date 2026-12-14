@@ -51,7 +51,7 @@ public static class DetalleEndpoints
                                 select new { d.Id, tipo = d.Tipo.ToString(), d.Vigente, d.CreadoEn, archivoId = a.Id, nombre = a.NombreOriginal, a.ContentType }).ToListAsync(ct).ConfigureAwait(false);
         // Frente 7: las resoluciones del comparendo (de la empresa del comparendo), la más reciente primero.
         var resoluciones = await db.Resoluciones.AsNoTracking().Where(r => r.TenantId == c.TenantId && r.ComparendoId == id)
-            .OrderByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero)
+            .OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero)
             .Select(r => new { numero = r.Numero, fecha = r.FechaResolucion, estado = r.EstadoFuente, origen = r.Origen }).ToListAsync(ct).ConfigureAwait(false);
         var solicitudes = await ConsultasSeguimiento.IntentosAsync(db, id, recientesPrimero: true, ct).ConfigureAwait(false);
         var avisos = await db.AvisosConductor.AsNoTracking().Where(a => a.ComparendoId == id).OrderByDescending(a => a.RegistradoEn)
