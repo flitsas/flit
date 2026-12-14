@@ -5,7 +5,7 @@
  */
 
 import { PROCEDURE_TYPES } from '@/lib/constants/procedure-types';
-import { documentLabel } from '@/lib/tramites/document-labels';
+import { documentLabel, TIPOS_CATALOGO_DOCUMENTOS } from '@/lib/tramites/document-labels';
 import { separarObligatorios } from './resultado';
 
 export type OrigenTipo = 'nombre' | 'ocr' | 'manual' | 'ninguno';
@@ -486,18 +486,25 @@ export function etiquetaTipoDocumento(
 }
 
 /**
- * Los archivos que «Marcar todos» puede marcar: con trámite y tipo, marcables, sin error y sin conflicto «ya cargado»
- * (reemplazar siempre es una acción explícita; lo de FLITO nunca se reemplaza).
+ * Los archivos que «Marcar todos» marca: los que el servidor daría como marcados por defecto — con trámite y tipo,
+ * marcables, sin error, sin conflicto y sin ningún motivo de revisión (`CargaDocumentosMotivos`). Lo dudoso («Revisar
+ * tipo», OCR que no coincide, prenda pendiente…) se marca uno a uno.
  */
 export const esMarcableEnBloque = (i: ItemRevision): boolean =>
-  i.marcable && !!i.instanceId && !!i.docTipo && !i.esError && !i.conflicto && i.motivoCodigo !== 'ya_cargado' && i.motivoCodigo !== 'ya_cargado_flito';
+  i.marcable && !!i.instanceId && !!i.docTipo && !i.esError && !i.conflicto && !i.motivoCodigo;
+
+/** Archivo dudoso que se puede marcar pero no en bloque: tiene motivo de revisión, trámite y tipo, y no es un «ya cargado». */
+export const esDudosoPorRevisar = (i: ItemRevision): boolean =>
+  !i.marcado && i.marcable && !!i.instanceId && !!i.docTipo && !i.esError && !i.conflicto && !!i.motivoCodigo;
+
+export const textoPorRevisarUnoAUno = (n: number): string => `${n.toLocaleString('es-CO')} por revisar uno a uno`;
 
 /** Texto de estado de la cabecera de un trámite: lo que falta, o si ya estaba completo antes de esta carga. */
 export function estadoCompletoTramite(t: TramiteRevision, archivos: readonly ItemRevision[]): 'ya_completo' | 'completo' | 'faltan' {
   if (separarObligatorios(t.faltantes).obligatorios.length === 0) return 'ya_completo';
   return obligatoriosQueQuedan(t, archivos).length === 0 ? 'completo' : 'faltan';
 }
-export const TEXTO_YA_COMPLETO = 'Ya está completo: estos serían adicionales';
+export const TEXTO_YA_COMPLETO = 'Ya tiene todo lo obligatorio · estos documentos son extra';
 
 /**
  * Nombre legible del tipo de trámite (el del listado, «Matrícula inicial»). Resuelve por `code` del catálogo
@@ -604,3 +611,82 @@ export function mensajeErrorRevision(
   if (e.codigo && POR_CODIGO[e.codigo]) return POR_CODIGO[e.codigo]!;
   return porDefecto;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Aviso «el nombre no coincide con el tipo» (réplica en el cliente de `CargaDocumentosNombreTipo`)
+
+export const TEXTO_NOMBRE_NO_COINCIDE = 'El nombre no coincide con el tipo elegido.';
+
+/** Minúsculas, sin tildes y todo lo que no sea letra o dígito como separador; devuelve los tokens. */
+export function tokensDeTexto(texto: string): string[] {
+  const t = texto
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_');
+  return t.split('_').filter(Boolean);
+}
+
+const contiene = (tokens: readonly string[], buscado: readonly string[]): boolean => {
+  for (let i = 0; i + buscado.length <= tokens.length; i++) {
+    if (buscado.every((b, j) => tokens[i + j] === b)) return true;
+  }
+  return false;
+};
+
+/** Tipo que dice el nombre del archivo: un código conocido, o null si no dice nada o es ambiguo. */
+export function tipoPorNombre(
+  nombreArchivo: string,
+  conocidos: readonly { docTipo: string; label?: string | null; esBolsa?: boolean }[],
+): string | null {
+  const sinExt = nombreArchivo.replace(/\.[A-Za-z0-9]{1,5}$/, '');
+  const tokens = tokensDeTexto(sinExt);
+  while (tokens.length > 0 && /^\d+$/.test(tokens[tokens.length - 1]!)) tokens.pop();
+  if (tokens.length === 0) return null;
+
+  const largoPorTipo = new Map<string, number>();
+  for (const c of conocidos) {
+    if (!c.docTipo) continue;
+    for (const clave of [c.docTipo, c.label ?? '']) {
+      const t = tokensDeTexto(clave);
+      if (t.length === 0 || t.length > tokens.length) continue;
+      const coincide = c.esBolsa ? t.length === tokens.length && t.every((x, i) => x === tokens[i]) : contiene(tokens, t);
+      if (coincide) largoPorTipo.set(c.docTipo, Math.max(largoPorTipo.get(c.docTipo) ?? 0, t.length));
+    }
+  }
+  let mejor: string | null = null;
+  let mejorLargo = 0;
+  let empate = false;
+  for (const [tipo, largo] of largoPorTipo) {
+    if (largo > mejorLargo) [mejor, mejorLargo, empate] = [tipo, largo, false];
+    else if (largo === mejorLargo) empate = true;
+  }
+  return empate ? null : mejor;
+}
+
+/** `true` cuando el nombre apunta con claridad a UN tipo conocido distinto del tipo actual del archivo. */
+export function nombreNoCoincideConTipo(
+  item: Pick<ItemRevision, 'nombre' | 'docTipo'>,
+  tramite: Pick<TramiteRevision, 'opcionesTipo' | 'faltantes'> | null | undefined,
+  otrosTramites: readonly Pick<TramiteRevision, 'opcionesTipo' | 'faltantes'>[] = [],
+): boolean {
+  if (!item.docTipo || !tramite) return false;
+  const vistos = new Set<string>();
+  const conocidos: { docTipo: string; label: string; esBolsa: boolean }[] = [];
+  const agregar = (docTipo: string, label: string, esBolsa: boolean) => {
+    const k = docTipo.toLowerCase();
+    if (!docTipo || vistos.has(k)) return;
+    vistos.add(k);
+    conocidos.push({ docTipo, label, esBolsa: esBolsa || BOLSAS_GENERICAS.has(k) });
+  };
+  // 1) lo del trámite; 2) lo de los demás trámites de la carga (trae los tipos ya cargados); 3) el catálogo global.
+  for (const t of [tramite, ...otrosTramites]) {
+    t.opcionesTipo.forEach((o) => agregar(o.docTipo, o.label, o.esBolsa));
+    t.faltantes.forEach((f) => agregar(f.docTipo, f.label, false));
+  }
+  TIPOS_CATALOGO_DOCUMENTOS.forEach((c) => agregar(c.docTipo, c.label, false));
+  const porNombre = tipoPorNombre(item.nombre, conocidos);
+  return !!porNombre && porNombre.toLowerCase() !== item.docTipo.toLowerCase();
+}
+
+const BOLSAS_GENERICAS: ReadonlySet<string> = new Set(['otro', 'otros', 'otro_documento', 'anexos_generales']);

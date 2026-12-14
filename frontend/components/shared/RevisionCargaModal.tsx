@@ -287,23 +287,28 @@ export function RevisionCargaModal({ loteId, tenantId, onVolver, onConfirmado, o
 }
 
 function Resumen({ resumen }: { resumen: ReturnType<typeof useRevisionLote>['resumen'] }) {
-  const celdas: [string, number, boolean][] = [
-    ['Archivos', resumen.archivosTotal, true],
-    ['Para cargar', resumen.marcados, true],
-    ['Por revisar', resumen.desmarcados, true],
-    ['Ya cargados', resumen.yaCargados, resumen.yaCargados > 0],
+  const celdas: [string, number, boolean, boolean][] = [
+    ['Archivos', resumen.archivosTotal, true, false],
+    ['Para cargar', resumen.marcados, true, false],
+    ['Por revisar', resumen.desmarcados, true, false],
+    ['Ya cargados', resumen.yaCargados, resumen.yaCargados > 0, false],
+    ['Sin asignar', resumen.sinAsignar, resumen.sinAsignar > 0, true],
+    ['Con error', resumen.conError, resumen.conError > 0, true],
+    ['Reemplazos', resumen.reemplazos, resumen.reemplazos > 0, true],
   ];
   return (
     <dl data-testid="revision-resumen" className="m-0 flex flex-wrap gap-2">
       {celdas
         .filter(([, , ver]) => ver)
-        .map(([etiqueta, valor]) => (
+        .map(([etiqueta, valor, , aviso]) => (
           <div
             key={etiqueta}
             className="min-w-[6.5rem] flex-1 rounded-[9px] border border-[color:var(--di-border)] px-3 py-1.5 sm:flex-none"
           >
             <dt className="text-xs text-[color:var(--di-text-tertiary)]">{etiqueta}</dt>
-            <dd className="m-0 text-lg font-bold tabular-nums text-[color:var(--di-heading)]">{valor.toLocaleString('es-CO')}</dd>
+            <dd
+              className={`m-0 text-lg font-bold tabular-nums ${aviso ? 'text-[color:var(--badge-warning-fg)]' : 'text-[color:var(--di-heading)]'}`}
+            >{valor.toLocaleString('es-CO')}</dd>
           </div>
         ))}
     </dl>

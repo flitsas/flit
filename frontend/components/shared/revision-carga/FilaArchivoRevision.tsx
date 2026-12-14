@@ -6,6 +6,8 @@ import {
   etiquetaTipoDocumento,
   etiquetaTramite,
   formatearTamano,
+  nombreNoCoincideConTipo,
+  TEXTO_NOMBRE_NO_COINCIDE,
   textoMotivo,
   type FaltanteRevision,
   type ItemRevision,
@@ -41,6 +43,7 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
   const chip = chipDe(item, ocrHabilitado, opciones, faltantes);
   const motivo = textoMotivo(item, chip);
   const tipo = item.docTipo ? etiquetaTipoDocumento(item.docTipo, tramite, tramites) : null;
+  const nombreRaro = nombreNoCoincideConTipo(item, tramite, tramites);
   const tamano = formatearTamano(item.tamanoBytes);
   const elegirTipo = item.puedeElegirTipo && opciones.length > 0;
   const tipoFuera = !!item.docTipo && !opciones.some((o) => o.docTipo === item.docTipo);
@@ -77,6 +80,14 @@ function Fila({ item, tramite, tramites, ocrHabilitado, deshabilitado, onMarcar,
         {motivo ? (
           <p id={motivoId} className="mt-0.5 text-xs text-[color:var(--di-text-secondary,var(--di-text-tertiary))] [overflow-wrap:anywhere]">
             {motivo}
+          </p>
+        ) : null}
+        {nombreRaro ? (
+          <p
+            data-testid="aviso-nombre-tipo"
+            className="m-0 mt-0.5 text-xs font-semibold text-[color:var(--badge-warning-fg)] [overflow-wrap:anywhere]"
+          >
+            {TEXTO_NOMBRE_NO_COINCIDE}
           </p>
         ) : null}
         <AccionConflictoFila item={item} tramite={tramite} deshabilitado={deshabilitado} onMarcar={onMarcar} />

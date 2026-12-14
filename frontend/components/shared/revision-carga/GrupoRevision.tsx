@@ -5,11 +5,13 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Icono } from '@flit/ui/Icono';
 import { TABLA_HEADER_BG, TABLA_HEADER_FG } from '@flit/ui/table-styles';
 import {
+  esDudosoPorRevisar,
   esMarcableEnBloque,
   estadoCompletoTramite,
   etiquetaTramite,
   nombreTipoTramite,
   obligatoriosQueQuedan,
+  textoPorRevisarUnoAUno,
   TEXTO_CARPETA_SIN_TRAMITE,
   TEXTO_CARPETA_SIN_TRAMITE_AYUDA,
   TEXTO_YA_COMPLETO,
@@ -63,7 +65,11 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
           .join(', ')}${quedan.length > 3 ? ` y ${quedan.length - 3} más` : ''}`;
   const marcables = archivos.filter(esMarcableEnBloque);
   const todosMarcados = marcables.length > 0 && marcables.every((a) => a.marcado);
-  const marcarTodos = () => marcables.filter((a) => a.marcado === todosMarcados).forEach((a) => onMarcar(a.archivoId, !todosMarcados));
+  const dudosos = archivos.filter(esDudosoPorRevisar).length;
+  const marcarTodos = () =>
+    todosMarcados
+      ? archivos.filter((a) => a.marcado).forEach((a) => onMarcar(a.archivoId, false))
+      : marcables.filter((a) => !a.marcado).forEach((a) => onMarcar(a.archivoId, true));
   const Chevron = abierto ? ChevronDown : ChevronRight;
 
   const cabecera = (
@@ -115,17 +121,26 @@ function Grupo({ tramite, archivos, tramites, ocrHabilitado, abierto, deshabilit
             </button>
           )}
         </h3>
-        {tramite && marcables.length > 0 ? (
-          <button
-            type="button"
-            disabled={deshabilitado}
-            onClick={marcarTodos}
-            data-testid="marcar-todos-grupo"
-            aria-label={`${todosMarcados ? 'Desmarcar todos' : 'Marcar todos'} los documentos de ${titulo}`}
-            className="mr-2 shrink-0 rounded-lg border border-current px-3 py-1 text-xs font-semibold transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!"
-          >
-            {todosMarcados ? 'Desmarcar todos' : 'Marcar todos'}
-          </button>
+        {tramite && (marcables.length > 0 || dudosos > 0) ? (
+          <div className="mr-2 flex shrink-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            {dudosos > 0 ? (
+              <span data-testid="por-revisar-grupo" className="text-xs font-semibold">
+                {textoPorRevisarUnoAUno(dudosos)}
+              </span>
+            ) : null}
+            {marcables.length > 0 ? (
+              <button
+                type="button"
+                disabled={deshabilitado}
+                onClick={marcarTodos}
+                data-testid="marcar-todos-grupo"
+                aria-label={`${todosMarcados ? 'Desmarcar todos' : 'Marcar todos'} los documentos de ${titulo}`}
+                className="rounded-lg border border-current px-3 py-1 text-xs font-semibold transition hover:bg-white/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-flit-brand disabled:cursor-not-allowed disabled:opacity-60 max-lg:min-h-11!"
+              >
+                {todosMarcados ? 'Desmarcar todos' : 'Marcar todos'}
+              </button>
+            ) : null}
+          </div>
         ) : null}
       </div>
       {abierto && !vacio ? (

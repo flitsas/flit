@@ -4,7 +4,11 @@ import {
   cambioDeMarcado,
   chipDe,
   mensajeErrorRevision,
+  esDudosoPorRevisar,
   esMarcableEnBloque,
+  nombreNoCoincideConTipo,
+  textoPorRevisarUnoAUno,
+  tipoPorNombre,
   esMensajeOcrTrivial,
   etiquetaTipoDocumento,
   estadoCompletoTramite,
@@ -314,5 +318,74 @@ describe('ajustes de usabilidad', () => {
     expect(esMarcableEnBloque(item({ docTipo: null }))).toBe(false);
     expect(esMarcableEnBloque(item({ instanceId: null }))).toBe(false);
     expect(esMarcableEnBloque(item({ motivoCodigo: 'ya_cargado', conflicto: { adjuntoId: 'a', nombreArchivo: 'v', esFlito: false, reemplazable: true } }))).toBe(false);
+  });
+});
+
+describe('ajustes de la revisión (Épica #14676)', () => {
+  it('«Marcar todos» no incluye lo que tiene motivo de revisión', () => {
+    expect(esMarcableEnBloque(item({ marcado: false, motivoCodigo: 'ocr_varios_documentos' }))).toBe(false);
+    expect(esMarcableEnBloque(item({ marcado: false, motivoCodigo: 'ocr_no_coincide' }))).toBe(false);
+    expect(esDudosoPorRevisar(item({ marcado: false, motivoCodigo: 'ocr_varios_documentos' }))).toBe(true);
+    expect(esDudosoPorRevisar(item({ marcado: true, motivoCodigo: 'ocr_varios_documentos' }))).toBe(false);
+    expect(esDudosoPorRevisar(item({ marcado: false }))).toBe(false);
+  });
+
+  it('textoPorRevisarUnoAUno', () => {
+    expect(textoPorRevisarUnoAUno(1)).toBe('1 por revisar uno a uno');
+    expect(textoPorRevisarUnoAUno(3)).toBe('3 por revisar uno a uno');
+  });
+
+  const tipos = [
+    { docTipo: 'soat', label: 'SOAT', esBolsa: false },
+    { docTipo: 'contrato_leasing', label: 'Contrato de Leasing', esBolsa: false },
+    { docTipo: 'certificado_aduana', label: 'Certificado de Aduana / Declaración de Importación', esBolsa: false },
+    { docTipo: 'certificado_dijin', label: 'Certificado Dijin o Policía', esBolsa: false },
+    { docTipo: 'otro', label: 'Otro', esBolsa: true },
+  ];
+
+  it('nombre que coincide con el tipo: sin aviso', () => {
+    expect(tipoPorNombre('ABC123_SOAT (1).pdf', tipos)).toBe('soat');
+    expect(nombreNoCoincideConTipo({ nombre: 'soat.pdf', docTipo: 'soat' }, { opcionesTipo: tipos.map((t) => ({ ...t, obligatorio: false })), faltantes: [] })).toBe(false);
+  });
+
+  it('nombre distinto del tipo elegido: avisa (por etiqueta)', () => {
+    expect(tipoPorNombre('Contrato de Leasing.pdf', tipos)).toBe('contrato_leasing');
+    expect(
+      nombreNoCoincideConTipo({ nombre: 'Contrato de Leasing.pdf', docTipo: 'certificado_aduana' }, { opcionesTipo: tipos.map((t) => ({ ...t, obligatorio: false })), faltantes: [] }),
+    ).toBe(true);
+  });
+
+  it('nombre genérico: no avisa', () => {
+    expect(tipoPorNombre('scan_001.pdf', tipos)).toBeNull();
+    expect(tipoPorNombre('otro_documento.pdf', tipos)).toBeNull();
+    expect(tipoPorNombre('otro.pdf', tipos)).toBe('otro');
+    expect(nombreNoCoincideConTipo({ nombre: 'scan.pdf', docTipo: 'soat' }, { opcionesTipo: tipos.map((t) => ({ ...t, obligatorio: false })), faltantes: [] })).toBe(false);
+  });
+
+  it('nombre ambiguo: no avisa', () => {
+    expect(tipoPorNombre('soat cedula.pdf', [tipos[0]!, { docTipo: 'cedula', label: 'Cédula', esBolsa: false }])).toBeNull();
+    expect(tipoPorNombre('soat contrato de leasing.pdf', [tipos[0]!, tipos[1]!])).toBe('contrato_leasing');
+  });
+
+  it('tildes y mayúsculas', () => {
+    expect(tipoPorNombre('CERTIFICADO DIJIN O POLICÍA.PDF', tipos)).toBe('certificado_dijin');
+    expect(tipoPorNombre('Certificado de Aduana / Declaración de Importación.pdf', tipos)).toBe('certificado_aduana');
+  });
+
+  describe('trámite completo (solo «aduana» como opción)', () => {
+    const completo = { opcionesTipo: [{ docTipo: 'aduana', label: 'Declaración de importación', obligatorio: false, esBolsa: false }], faltantes: [] };
+    const avisa = (nombre: string) => nombreNoCoincideConTipo({ nombre, docTipo: 'aduana' }, completo);
+    it('avisa con el catálogo global', () => {
+      expect(avisa('factura_venta.pdf')).toBe(true);
+    });
+    it('no avisa si el nombre coincide o no hay tipo en el catálogo', () => {
+      expect(avisa('Certificado de Aduana.pdf')).toBe(false);
+      expect(avisa('Contrato de Leasing.pdf')).toBe(false);
+      expect(avisa('Escrituras renting.pdf')).toBe(false);
+    });
+    it('usa los tipos de los demás trámites de la carga', () => {
+      const otro = { opcionesTipo: [{ docTipo: 'contrato_leasing', label: 'Contrato de Leasing', obligatorio: false, esBolsa: false }], faltantes: [] };
+      expect(nombreNoCoincideConTipo({ nombre: 'Contrato de Leasing.pdf', docTipo: 'aduana' }, completo, [otro])).toBe(true);
+    });
   });
 });

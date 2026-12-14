@@ -474,7 +474,20 @@ describe('RevisionCargaModal · ajustes de usabilidad', () => {
     expect(within(r).getByText('Archivos')).toBeInTheDocument();
     expect(within(r).getByText('Para cargar')).toBeInTheDocument();
     expect(within(r).getByText('Por revisar')).toBeInTheDocument();
-    for (const t of ['Marcados', 'Desmarcados', 'Ya cargados', 'Trámites con marcados', 'Sin asignar']) expect(within(r).queryByText(t)).toBeNull();
+    for (const t of ['Marcados', 'Desmarcados', 'Ya cargados', 'Trámites con marcados', 'Con error', 'Reemplazos']) expect(within(r).queryByText(t)).toBeNull();
+  });
+
+  it('5 · «Sin asignar» y «Con error» aparecen solo si hay, con tono de aviso', async () => {
+    await montar(crudo());
+    expect(within(screen.getByTestId('revision-resumen')).getByText('Sin asignar')).toBeInTheDocument();
+  });
+
+  it('5 · «Con error» aparece con error', async () => {
+    const err = it_({ archivoId: 'e1', nombre: 'e.pdf', marcado: false, marcable: false, esError: true, motivoCodigo: 'archivo_corrupto' });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [err])], sinAsignar: [] });
+    const r = screen.getByTestId('revision-resumen');
+    expect(within(r).getByText('Con error').nextElementSibling).toHaveTextContent('1');
+    expect(within(r).queryByText('Sin asignar')).toBeNull();
   });
 
   it('5 · «Ya cargados» aparece cuando hay conflictos', async () => {
@@ -496,10 +509,10 @@ describe('RevisionCargaModal · ajustes de usabilidad', () => {
     const falta = tramiteCon(3, [it_({ archivoId: 'a4', nombre: 'd.pdf', instanceId: 't3', marcado: false })], [falt('soat', 'SOAT')]);
     await montar({ id: 'L1', tramites: [completoAntes, completaConMarcado, falta], sinAsignar: [] });
     const [g1, g2, g3] = screen.getAllByTestId('grupo-revision');
-    expect(g1).toHaveTextContent('0 de 2 marcados · Ya está completo: estos serían adicionales');
+    expect(g1).toHaveTextContent('0 de 2 marcados · Ya tiene todo lo obligatorio · estos documentos son extra');
     expect(g1).not.toHaveTextContent('✓');
     expect(g2).toHaveTextContent('1 de 1 marcado · Completo');
-    expect(g2).not.toHaveTextContent('Ya está completo');
+    expect(g2).not.toHaveTextContent('Ya tiene todo lo obligatorio');
     expect(g3).toHaveTextContent('Falta: SOAT');
   });
 
@@ -524,6 +537,32 @@ describe('RevisionCargaModal · ajustes de usabilidad', () => {
     await userEvent.click(within(grupo).getByRole('button', { name: 'Desmarcar todos los documentos de FT1-001 · ABC121' }));
     expect(screen.getByRole('checkbox', { name: 'Cargar n1.pdf' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Cargar n2.pdf' })).not.toBeChecked();
+  });
+
+  it('8 · lo dudoso no se marca en bloque y se avisa «N por revisar uno a uno»', async () => {
+    const normal = it_({ archivoId: 'n1', nombre: 'n1.pdf', marcado: false });
+    const varios = it_({ archivoId: 'v1', nombre: 'v1.pdf', docTipo: 'cedula', marcado: false, motivoCodigo: 'ocr_varios_documentos' });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [normal, varios], [falt('soat', 'SOAT')])], sinAsignar: [] });
+    expect(screen.getByTestId('por-revisar-grupo')).toHaveTextContent('1 por revisar uno a uno');
+    await userEvent.click(screen.getByTestId('marcar-todos-grupo'));
+    expect(screen.getByRole('checkbox', { name: 'Cargar n1.pdf' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Cargar v1.pdf' })).not.toBeChecked();
+  });
+
+  it('8 · si todo el grupo es dudoso, solo se dice «N por revisar uno a uno»', async () => {
+    const a = it_({ archivoId: 'v1', nombre: 'v1.pdf', marcado: false, motivoCodigo: 'ocr_varios_documentos' });
+    const b = it_({ archivoId: 'v2', nombre: 'v2.pdf', docTipo: 'cedula', marcado: false, motivoCodigo: 'ocr_no_coincide' });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [a, b], [falt('soat', 'SOAT')])], sinAsignar: [] });
+    expect(screen.queryByTestId('marcar-todos-grupo')).toBeNull();
+    expect(screen.getByTestId('por-revisar-grupo')).toHaveTextContent('2 por revisar uno a uno');
+  });
+
+  it('4 · avisa si el nombre no coincide con el tipo y se actualiza al cambiar el selector', async () => {
+    const f = it_({ archivoId: 'x1', nombre: 'cedula.pdf', docTipo: 'soat', marcado: false });
+    await montar({ id: 'L1', tramites: [tramiteCon(1, [f], [falt('soat', 'SOAT')])], sinAsignar: [] });
+    expect(screen.getByTestId('aviso-nombre-tipo')).toHaveTextContent('El nombre no coincide con el tipo elegido.');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Elegir tipo para cedula.pdf' }), 'cedula');
+    expect(screen.queryByTestId('aviso-nombre-tipo')).toBeNull();
   });
 
   it('8 · sin archivos marcables no se ofrece «Marcar todos»', async () => {
