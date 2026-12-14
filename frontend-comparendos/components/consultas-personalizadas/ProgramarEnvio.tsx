@@ -66,7 +66,6 @@ export const VARIABLES_CUERPO: { marca: string; id: string; descripcion: string 
   { marca: "{{fecha}}", id: "fecha", descripcion: "la fecha del envío" },
 ];
 
-/** Cuando no hay nada nuevo desde el último envío, el servidor no manda el correo: no es una falla. */
 /** Cómo se cuenta lo que contesta «Enviar ahora»: salió el correo (éxito), no había nada nuevo (neutro) o no salió (aviso). */
 export type TonoAviso = "success" | "info" | "warning";
 export function clasificarResultado(resultado: string): { texto: string; tono: TonoAviso } {
@@ -83,6 +82,7 @@ export function clasificarResultado(resultado: string): { texto: string; tono: T
  */
 export const esNegativaDeNegocio = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500 && ![401, 403, 404].includes(e.status);
 
+/** Cuando no hay nada nuevo desde el último envío, el servidor no manda el correo: no es una falla. */
 export const esSinNovedades = (resultado: string | null | undefined): boolean => !!resultado && /^Sin novedades/i.test(resultado.trim());
 
 /** Las horas que ofrece el selector, como en Trámites: en punto, de 00:00 a 23:00 («HH:mm», que es lo que guarda §4). */

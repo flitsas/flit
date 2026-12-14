@@ -483,10 +483,10 @@ describe("Frente 7 · «Enviar ahora»: lo que contesta el servidor se muestra t
     expect(aviso).not.toHaveTextContent("Listo");
   });
 
-  const LIMITE = "Ya enviaste este reporte hace poco. Espera 2 minutos antes de volver a enviarlo.";
+  const LIMITE = "Espera 2 minutos entre envíos de este reporte.";
 
   it("el límite entre envíos (negativa 4xx) en la tarjeta: el mensaje del servidor tal cual, como aviso y no como falla", async () => {
-    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA], errorEnviar: { status: 429, code: "ENVIO_MUY_SEGUIDO", error: LIMITE } });
+    const { panel } = await abrirPanel({ programaciones: [PROGRAMADA], errorEnviar: { status: 429, code: "ENVIO_RECIENTE", error: LIMITE } });
     await within(panel).findByTestId(`${T}-envio-prog-1`);
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
     fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
@@ -496,7 +496,7 @@ describe("Frente 7 · «Enviar ahora»: lo que contesta el servidor se muestra t
   });
 
   it("el límite desde el formulario: aviso en el pie con el mensaje tal cual, y el envío queda guardado una sola vez", async () => {
-    const { peticiones } = await abrirNuevo({ errorEnviar: { status: 429, code: "ENVIO_MUY_SEGUIDO", error: LIMITE } });
+    const { peticiones } = await abrirNuevo({ errorEnviar: { status: 429, code: "ENVIO_RECIENTE", error: LIMITE } });
     escribir("destinatarios", "a@ejemplo.test");
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora`));
     fireEvent.click(screen.getByTestId(`${T}-enviar-si`));
