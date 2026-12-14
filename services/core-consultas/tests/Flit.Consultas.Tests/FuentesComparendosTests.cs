@@ -145,6 +145,23 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Frente7_ConsultarResoluciones_DevuelveLasDeVerifik_Vacia404_YErrorSinInventarVacio()
+    {
+        Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
+        Task<ConsultarResolucionesResponse> Pedir(string doc, string proveedor = "verifik") =>
+            Cliente("platform.consultas").ConsultarResolucionesAsync(new ConsultarResolucionesRequest { Proveedor = proveedor, TipoDocumento = "NIT", NumeroDocumento = doc },
+                new Metadata { { "x-flit-tenant-id", _empresa.ToString() } }, cancellationToken: TestContext.Current.CancellationToken).ResponseAsync;
+
+        var r = (await Pedir("900123456")).Resoluciones.Should().ContainSingle().Subject;
+        (r.NumeroResolucion, r.NumeroComparendo, r.FechaResolucion, r.Fotodeteccion, r.ValorTotal).Should().Be(("R-9", "11001000000041234567", "2026-10-01", true, "604100.00"));
+        var vacia = await Pedir("800000404");
+        (vacia.Resoluciones.Count, vacia.HasError).Should().Be((0, false), "404 = sin resoluciones");
+        var caida = await Pedir("800000500");
+        (caida.Resoluciones.Count, caida.HasError).Should().Be((0, true), "un error de la fuente no se confunde con «sin resoluciones»");
+        (await Assert.ThrowsAsync<RpcException>(() => Pedir("900123456", "otro"))).StatusCode.Should().Be(StatusCode.FailedPrecondition);
+    }
+
+    [Fact]
     public async Task HU14756_AC1_MultaConResolucion_ExponeNumeroTipoFechaYElId()
     {
         Assert.SkipWhen(_skip is not null, _skip ?? string.Empty);
@@ -452,6 +469,17 @@ public sealed class FuentesComparendosTests : IAsyncLifetime
             request.Headers.Authorization!.Parameter.Should().Be("llave-verifik-de-prueba");
             var q = request.RequestUri!.Query;
             static HttpResponseMessage R(HttpStatusCode s, string body) => new(s) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            if (request.RequestUri.AbsolutePath.EndsWith("/simit/resoluciones", StringComparison.Ordinal))
+                return Task.FromResult(q switch
+                {
+                    _ when q.Contains("800000404", StringComparison.Ordinal) => R(HttpStatusCode.NotFound, "{}"),
+                    _ when q.Contains("800000500", StringComparison.Ordinal) => R(HttpStatusCode.InternalServerError, "caído"),
+                    _ when q.Contains("800000200", StringComparison.Ordinal) => R(HttpStatusCode.OK, """{"data":{"resoluciones":[]}}"""),
+                    _ => R(HttpStatusCode.OK, """
+                        {"data":{"resoluciones":[{"estadosResoluciones":"Vigente","fechaComparendo":"28/09/2026","fechaResolucion":"01/10/2026","numeroComparendo":"11001000000041234567",
+                          "resoluciones":"R-9","secretarias":"Bogota","fotodeteccion":"S","total":604100,"nombresInfractores":"EMPRESA DE PRUEBA"}]}}
+                        """),
+                });
             return Task.FromResult(q switch
             {
                 _ when q.Contains("800000404", StringComparison.Ordinal) => R(HttpStatusCode.NotFound, "{}"),
