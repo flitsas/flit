@@ -5,6 +5,7 @@ import { Button } from "@flit/ui/Button";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { Modal } from "@flit/ui/Modal";
 import { construirGuia } from "@/lib/integracion/guia";
+import { useUrlsPublicasIruc } from "@/components/integracion/UrlsPublicasIruc";
 
 interface Servicio {
   codigo: string;
@@ -39,7 +40,11 @@ export function GuiaIntegracionApi({ servicio, onCerrar }: Props) {
 
 /** Contenido de la guía general de la API. Lo usa el modal «Cómo integrar» y la pestaña «Probar por API». */
 export function CuerpoGuiaIntegracionApi({ servicio, superAdmin = false }: { servicio?: Servicio; superAdmin?: boolean }) {
-  const guia = useMemo(() => construirGuia({ servicio: servicio?.codigo }), [servicio?.codigo]);
+  const urls = useUrlsPublicasIruc();
+  const guia = useMemo(
+    () => construirGuia({ servicio: servicio?.codigo, ...(urls.desdeServidor ? { baseUrl: urls.api } : {}) }),
+    [servicio?.codigo, urls.desdeServidor, urls.api],
+  );
   const pasos = superAdmin
     ? [
         "No necesitas crear un cliente: usa el token de tu sesión de Super Admin.",

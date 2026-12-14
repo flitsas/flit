@@ -8,6 +8,7 @@ import { UiStateBoundary, type UiStatus } from "@flit/ui/UiStateBoundary";
 import { catalogo as catalogoPorDefecto } from "@/lib/catalogo/api";
 import type { DetalleServicio } from "@/lib/catalogo/repositorio";
 import { construirGuiaServicio, MARCADOR_URL_API } from "@/lib/integracion/guia";
+import { useUrlsPublicasIruc } from "@/components/integracion/UrlsPublicasIruc";
 import { TarjetaPaso } from "./Tarjetas";
 
 interface Props {
@@ -57,17 +58,19 @@ export function GuiaServicioApi({
   const status: UiStatus = !listo ? "loading" : !precargada && estado.error ? "error" : "ready";
   const detalle = listo && !precargada ? estado.detalle : null;
 
+  const urls = useUrlsPublicasIruc();
   const guia = useMemo(() => {
+    const base = urls.desdeServidor ? { baseUrl: urls.api } : {};
     if (precargada) {
-      return construirGuiaServicio({ codigo, campoConsulta: campoConsulta || "dato", claveConsulta, campos: camposRespuesta ?? [] });
+      return construirGuiaServicio({ ...base, codigo, campoConsulta: campoConsulta || "dato", claveConsulta, campos: camposRespuesta ?? [] });
     }
     if (!detalle) return null;
     const campos = detalle.borrador.mapeo.map((m) => m.campoIruc);
     const parametro = detalle.borrador.parametros.find((p) => p.origen === "usuario");
     const deCatalogo = parametro?.etiqueta ?? "";
     // La clave del JSON es el nombre que el servicio define para el proveedor.
-    return construirGuiaServicio({ codigo, campoConsulta: campoConsulta || deCatalogo, claveConsulta: parametro?.nombre ?? "dato", campos });
-  }, [detalle, codigo, campoConsulta, precargada, claveConsulta, camposRespuesta]);
+    return construirGuiaServicio({ ...base, codigo, campoConsulta: campoConsulta || deCatalogo, claveConsulta: parametro?.nombre ?? "dato", campos });
+  }, [detalle, codigo, campoConsulta, precargada, claveConsulta, camposRespuesta, urls.desdeServidor, urls.api]);
 
   return (
     <Modal

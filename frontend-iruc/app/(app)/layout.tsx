@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { getSession } from "@flit/auth/server";
 import { IrucShell } from "@/components/IrucShell";
 import { IRUC_PRODUCT } from "@/lib/auth.server";
-import { irucConfig } from "@/lib/config.server";
+import { ProveedorUrlsIruc } from "@/components/integracion/UrlsPublicasIruc";
+import { irucConfig, irucUrlsPublicas } from "@/lib/config.server";
 
 // Todas las pantallas del producto: con sesión de IRUC, dentro de la barra y el dock de la suite.
 export const dynamic = "force-dynamic";
@@ -12,7 +13,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!user) redirect("/auth/login?returnTo=/");
 
   const { tramitesUrl } = irucConfig();
+  const urls = irucUrlsPublicas();
   return (
+    <ProveedorUrlsIruc api={urls.api} identidad={urls.identidad}>
     <IrucShell
       tramitesUrl={tramitesUrl}
       user={{
@@ -29,5 +32,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     >
       {children}
     </IrucShell>
+    </ProveedorUrlsIruc>
   );
 }
