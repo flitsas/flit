@@ -131,10 +131,26 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         tras.UltimoCorte.Should().Be(api.Reloj.Ahora);
         tras.ProximaEjecucion.Should().Be(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.FromHours(-5)), "enviar ahora no mueve la fecha programada");
 
+        // Un comparendo del MISMO día pero anterior al corte ya iba en ese envío: no se repite (el corte es un instante, no un día).
+        await api.EnDbAsync(async db =>
+        {
+            db.Comparendos.Add(Nuevo(empresa, "77001000000000000104", "DDD404", 90_000m, api.Reloj.Ahora.AddMinutes(-1)));
+            await db.SaveChangesAsync(Ct);
+        });
         // Otra vez: nada nuevo desde el corte, no sale un correo vacío.
         var segundo = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
         segundo.GetProperty("resultado").GetString().Should().Be("Sin novedades desde el último envío: no se envió el correo.");
         (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada, Ct))).Should().Be(2);
+
+        // Uno posterior al corte sí sale, y solo ese.
+        await api.EnDbAsync(async db =>
+        {
+            db.Comparendos.Add(Nuevo(empresa, "77001000000000000105", "EEE505", 70_000m, api.Reloj.Ahora.AddMinutes(5)));
+            await db.SaveChangesAsync(Ct);
+        });
+        var tercero = await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        tercero.GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
+        (await api.EnDbAsync(db => db.Comunicaciones.CountAsync(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada, Ct))).Should().Be(4);
     }
 
     [Fact]
