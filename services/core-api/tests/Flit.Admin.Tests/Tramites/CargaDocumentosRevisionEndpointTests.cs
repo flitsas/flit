@@ -289,7 +289,7 @@ public sealed class CargaDocumentosRevisionEndpointTests : IClassFixture<CargaDo
 
         yaml.Should().NotBeNull("el contrato vive en contracts/openapi/core-api.v1.yaml");
         var inicio = yaml!.IndexOf("/carga-documentos/lotes/{id}/iniciar:", StringComparison.Ordinal);
-        var fin = yaml.IndexOf("/api/v1/tramites/envio-ot-masivo/vista-previa:", StringComparison.Ordinal);
+        var fin = yaml.IndexOf("/api/v1/consolidados/lotes/actual:", StringComparison.Ordinal);
         inicio.Should().BeGreaterThan(0);
         var bloque = yaml[inicio..fin];
         bloque.Should().Contain("/carga-documentos/lotes/{id}/revision:").And.Contain("/carga-documentos/lotes/{id}/cancelar:")
