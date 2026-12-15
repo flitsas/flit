@@ -110,6 +110,9 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
         ("POST", "/api/v1/tramites/instances/{id}/revocation-requests"),
         // HU #14949 — observación del FUR con el trámite en Entregado.
         ("PUT", "/api/v1/tramites/instances/{id}/fur-observaciones"),
+        // Épica #14775 (HU #15073/#15078) — muro de mensajes del gestor: la cabeza no publica ni edita sobre la hija (N9/N10).
+        ("POST", "/api/v1/tramites/instances/{id}/messages"),
+        ("PATCH", "/api/v1/tramites/instances/{id}/messages/{any}"),
         // Gestión avanzada (F15) — fuera del TenantEnforcementMiddleware; el guard resuelve el alcance por BD.
         ("POST", "/api/v1/admin/tramites/{id}/anular"),
         ("POST", "/api/v1/admin/tramites/{id}/estado"),
