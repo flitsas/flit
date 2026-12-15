@@ -197,18 +197,14 @@ public static class ConsultasPersonalizadasEndpoints
         return Results.Ok(new VistaPreviaDto(a.Asunto, a.Html, a.Resultado!.Total));
     }
 
-    private static async Task<IResult> TextoSugerido(Guid consultaId, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db,
-        Reloj reloj, ConsultaBandeja bandeja, ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, ILoggerFactory logs, CancellationToken ct)
+    private static async Task<IResult> TextoSugerido(Guid consultaId, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, CancellationToken ct)
     {
         var tenant = usuario.EmpresaLectura(empresa, obligatoria: true)!.Value;
         if (!usuario.EsSuperAdmin)
             await capacidades.ExigirAsync(tenant, Capacidad.Reportes, ct).ConfigureAwait(false);
         await ConsultaDelReporteAsync(consultaId, tenant, usuario, db, ct).ConfigureAwait(false);
-        var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioConsultasProgramadas>());
-        var a = await envio.ArmarAsync(new EnvioConsultasProgramadas.ParametrosEnvio(tenant, consultaId, true, [], null, null, true, null, SoloVista: true), ct).ConfigureAwait(false);
-        if (a.Error is not null)
-            throw SinArmar(a.Error);
-        var (asunto, cuerpo) = ReporteCorreo.TextoSugerido(a.Resultado!.Filas, a.Resultado.Total);
+        // El análisis no se escribe aquí: va como {{analisis}} y se arma en cada envío con las filas de ese momento.
+        var (asunto, cuerpo) = ReporteCorreo.TextoSugerido();
         return Results.Ok(new TextoSugeridoDto(asunto, cuerpo));
     }
 

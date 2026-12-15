@@ -68,7 +68,7 @@ public sealed class CuerpoCorreoTests
     [Fact]
     public void Armar_PoneLaTablaDondeDiceLaMarca_UnaSolaVez_YReemplazaLasVariables()
     {
-        var html = CuerpoCorreo.Armar("Hola {{empresa}},\n\n{{ Tabla }}\n\nSon {{total}} el {{fecha}}.", "<table>T</table>", "ACME <S.A.>", "2 comparendos", "9 de octubre de 2026");
+        var html = CuerpoCorreo.Armar("Hola {{empresa}},\n\n{{ Tabla }}\n\nSon {{total}} el {{fecha}}.", "<table>T</table>", "ACME <S.A.>", "2 comparendos", "9 de octubre de 2026", "");
 
         html.Should().Be("<p>Hola ACME &lt;S.A.&gt;,</p><table>T</table><p>Son 2 comparendos el 9 de octubre de 2026.</p>");
     }
@@ -76,22 +76,35 @@ public sealed class CuerpoCorreoTests
     [Fact]
     public void Armar_MarcaRepetida_PoneLaTablaUnaSolaVez_YNoDejaMarcasEnEnlaces()
     {
-        CuerpoCorreo.Armar("{{tabla}}\n\n{{tabla}}\n\n{{tabla}}", "<table>T</table>", "E", "0", "hoy").Should().Be("<table>T</table>");
+        CuerpoCorreo.Armar("{{tabla}}\n\n{{tabla}}\n\n{{tabla}}", "<table>T</table>", "E", "0", "hoy", "").Should().Be("<table>T</table>");
         CuerpoCorreo.Sanear("<a href=\"https://x.test/{{tabla}}\">ver</a>").Should().Be("ver");
         CuerpoCorreo.LimpiarAsunto("uno\u2028dos\u0085tres").Should().Be("uno dos tres");
     }
 
     [Fact]
+    public void Armar_ElAnalisisSeExpandeAlArmar_ConLoDeEseEnvio_YNoSeReinterpreta()
+    {
+        const string cuerpo = "{{tabla}}\n\n{{ Analisis }}";
+
+        var uno = CuerpoCorreo.Armar(cuerpo, "<table>T</table>", "E", "1 comparendo", "hoy", "Análisis. Son 1 comparendo.");
+        var seis = CuerpoCorreo.Armar(cuerpo, "<table>T</table>", "E", "6 comparendos", "hoy", "Análisis. Son 6 comparendos <b>{{tabla}}</b>.");
+
+        uno.Should().Be("<table>T</table><p>Análisis. Son 1 comparendo.</p>");
+        seis.Should().Be("<table>T</table><p>Análisis. Son 6 comparendos &lt;b&gt;{{tabla}}&lt;/b&gt;.</p>", "lo insertado se codifica y no se vuelve a interpretar");
+        CuerpoCorreo.ArmarAsunto("Reporte {{analisis}}", "por defecto", "E", "0", "hoy").Should().Be("Reporte", "el asunto no lleva análisis");
+    }
+
+    [Fact]
     public void Armar_SinMarca_LaTablaVaAlFinal()
     {
-        CuerpoCorreo.Armar("Hola", "<table>T</table>", "E", "0", "hoy").Should().Be("<p>Hola</p><table>T</table>");
+        CuerpoCorreo.Armar("Hola", "<table>T</table>", "E", "0", "hoy", "").Should().Be("<p>Hola</p><table>T</table>");
     }
 
     [Fact]
     public void Armar_LoQueSeInsertaNoSeVuelveAInterpretar()
     {
         // Un nombre de empresa con una marca, o una tabla con una variable: no se expanden de nuevo.
-        var html = CuerpoCorreo.Armar("{{empresa}} {{tabla}}", "<td>{{empresa}}</td>", "{{tabla}}", "0", "hoy");
+        var html = CuerpoCorreo.Armar("{{empresa}} {{tabla}}", "<td>{{empresa}}</td>", "{{tabla}}", "0", "hoy", "");
 
         html.Should().Be("<p>{{tabla}} <td>{{empresa}}</td></p>");
     }

@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
+using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
 using Xunit;
 
@@ -10,22 +11,23 @@ namespace Flit.Comparendos.Tests.ConsultasPersonalizadas;
 public sealed class ReporteCorreoTests
 {
     private static ComparendoQueryRow Fila(string numero, string placa, decimal valor, DateOnly ingreso, string? etapa = null, DateOnly? cambio = null,
-        string ventana = "SinDescuento", bool pagado = false) =>
+        string ventana = "SinDescuento", bool pagado = false, string? ultimoCambio = null) =>
         new(Guid.NewGuid(), numero, placa, null, null, null, null, null, null, true, null, null, null, "Medellín", "Antioquia", "Medellín",
             new DateOnly(2026, 9, 28), new DateOnly(2026, 10, 1), ingreso, null, null, null, null, null, null, null, valor, true, "EnTiempo", ventana,
             false, "SinGestion", false, pagado, false, null, null, null, null, null, null, null, "SinNotificar", false, "SinSolicitar", "NoAplica", null, null, null,
-            etapa, null, cambio);
+            etapa, null, cambio, ultimoCambio);
 
     [Fact]
     public void Tabla_LlevaElNumeralMasLasColumnas_ConPesosYSinNombresDeProveedor()
     {
-        var filas = new[] { Fila("050010001111", "AAA101", 604100m, new DateOnly(2026, 10, 8), "Multa", new DateOnly(2026, 10, 8), "Descuento50") };
+        var filas = new[] { Fila("050010001111", "AAA101", 604100m, new DateOnly(2026, 10, 8), "Multa", new DateOnly(2026, 10, 8), "Descuento50",
+            ultimoCambio: "Etapa: Multa desde el 8 oct 2026") };
         string[] columnas = ["placa", "municipio", "numero", "fechaImposicion", "fechaIngreso", "valorTotal", "etapaSimit", "pagado", "ventanaDescuento", "esFotomulta"];
 
         var html = ReporteCorreo.Tabla(columnas, filas, 1, excelAdjunto: true);
 
         html.Split("<th ").Length.Should().Be(12, "«#» y las 10 columnas son 11 encabezados");
-        html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Multa desde el 8 oct 2026").And.Contain("Descuento del 50 % vigente");
+        html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Etapa: Multa desde el 8 oct 2026").And.Contain("Cambio de estado").And.Contain("Descuento del 50 % vigente");
         html.Should().NotContainAny("Verifik", "SmartCloud", "API");
     }
 
@@ -42,7 +44,17 @@ public sealed class ReporteCorreoTests
     }
 
     [Fact]
-    public void TextoSugerido_AplicaLasCuatroReglasFijas()
+    public void TextoSugerido_TraeLasVariables_NoElAnalisisYaEscrito()
+    {
+        var (asunto, cuerpo) = ReporteCorreo.TextoSugerido();
+
+        asunto.Should().Be("Reporte de comparendos — {{empresa}}");
+        cuerpo.Should().Be("Hola,\n\nEstos son los comparendos que quedaron en la cuenta de {{empresa}}.\n\n{{tabla}}\n\n{{analisis}}");
+        cuerpo.Should().NotContainAny("Son ", "mayor valor", "$");
+    }
+
+    [Fact]
+    public void Analisis_AplicaLasCuatroReglasFijas_ConLasFilasDelEnvio()
     {
         var filas = new[]
         {
@@ -52,24 +64,47 @@ public sealed class ReporteCorreoTests
             Fila("4", "AAA101", 604_100m, new DateOnly(2026, 10, 8)),
         };
 
-        var (asunto, cuerpo) = ReporteCorreo.TextoSugerido(filas, filas.Length);
+        var cuerpo = ReporteCorreo.Analisis(filas, filas.Length);
 
-        asunto.Should().Be("Reporte de comparendos — {{empresa}}");
-        cuerpo.Should().StartWith("Hola,").And.Contain("{{tabla}}");
-        cuerpo.Should().Contain("Son 4 comparendos por un total de $ 4.916.400.");
+        cuerpo.Should().StartWith("Análisis. Son 4 comparendos por un total de $ 4.916.400.");
         cuerpo.Should().Contain("El de mayor valor es CCC330 ($ 2.500.000).", "mayor valor");
         cuerpo.Should().Contain("La placa AAA101 aparece en 2 comparendos.", "placa repetida");
         cuerpo.Should().Contain("BBB210 ya existía y su estado cambió el 8 oct.", "cambio de estado");
         cuerpo.Should().EndWith("Actúe primero sobre lo pendiente de pago que todavía tiene descuento.", "frase de cierre");
         cuerpo.Should().NotContain("CCC330 ya existía", "una fila nueva no es un cambio de estado");
+        cuerpo.Should().NotContain("multa", "no habla de multas: la etapa es solo un dato más");
     }
 
     [Fact]
-    public void TextoSugerido_SinFilas_YSinDescuento()
+    public void Analisis_CambiaConLasFilasDeCadaEnvio()
     {
-        ReporteCorreo.TextoSugerido([], 0).Cuerpo.Should().EndWith("No hay comparendos nuevos ni con cambio de estado en este periodo.");
-        var sinDescuento = ReporteCorreo.TextoSugerido([Fila("1", "AAA101", 1m, new DateOnly(2026, 10, 8))], 1).Cuerpo;
-        sinDescuento.Should().EndWith("Revise en FLIT los que siguen pendientes de pago.");
+        var una = new[] { Fila("1", "AAA101", 90_000m, new DateOnly(2026, 10, 8)) };
+        var seis = Enumerable.Range(0, 6).Select(i => Fila($"N{i}", $"PL{i}", 1_000m * (i + 1), new DateOnly(2026, 10, 8))).ToList();
+
+        ReporteCorreo.Analisis(una, 1).Should().Contain("Son 1 comparendo por un total de $ 90.000.").And.Contain("AAA101");
+        ReporteCorreo.Analisis(seis, 6).Should().Contain("Son 6 comparendos por un total de $ 21.000.").And.Contain("El de mayor valor es PL5")
+            .And.NotContain("AAA101");
+    }
+
+    [Fact]
+    public void Analisis_SinFilas_EsNeutro_YSinDescuentoCierraDistinto()
+    {
+        ReporteCorreo.Analisis([], 0).Should().Be("Análisis. No hay comparendos nuevos ni con cambio de estado en este periodo.");
+        ReporteCorreo.Analisis([Fila("1", "AAA101", 1m, new DateOnly(2026, 10, 8))], 1).Should().EndWith("Revise en FLIT los que siguen pendientes de pago.");
+    }
+
+    [Fact]
+    public void QueCambio_DiceSiFueNuevo_CambioDeEtapa_OPago()
+    {
+        var creado = new DateTimeOffset(2026, 10, 1, 15, 0, 0, TimeSpan.Zero);
+        var nuevo = new Comparendo { CreadoEn = creado, EtapaSimit = EtapaSimit.Comparendo, EtapaSimitCambiadaEn = creado };
+        var multa = new Comparendo { CreadoEn = creado, EtapaSimit = EtapaSimit.Multa, EtapaSimitCambiadaEn = creado.AddDays(7) };
+        var pago = new Pago { RegistradoEn = creado.AddDays(14) };
+
+        ServicioConsultasPersonalizadas.QueCambio(nuevo, null).Should().Be("Nuevo", "la etapa sellada al crear no es un cambio");
+        ServicioConsultasPersonalizadas.QueCambio(multa, null).Should().Be("Etapa: Multa desde el 8 oct 2026");
+        ServicioConsultasPersonalizadas.QueCambio(multa, pago).Should().Be("Pago registrado el 15 oct 2026", "el pago es lo último");
+        ServicioConsultasPersonalizadas.QueCambio(multa, new Pago { RegistradoEn = creado.AddDays(2) }).Should().Be("Etapa: Multa desde el 8 oct 2026");
     }
 
     // ── Programación ampliada ─────────────────────────────────────────────────────────────────

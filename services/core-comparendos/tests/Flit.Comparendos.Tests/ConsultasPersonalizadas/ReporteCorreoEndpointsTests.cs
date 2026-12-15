@@ -103,8 +103,8 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         var previaFabrica = await cliente.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { consultaId = ConsultasFabrica.ReporteComparendos }, Ct);
         previaFabrica.StatusCode.Should().Be(HttpStatusCode.OK);
         var sugerido = await cliente.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones/texto-sugerido?consultaId={consulta}", Ct);
-        sugerido.GetProperty("cuerpo").GetString().Should().Contain("{{tabla}}").And.Contain("El de mayor valor es CCC330 ($ 2.500.000).")
-            .And.Contain("BBB210 ya existía y su estado cambió el 8 oct.");
+        sugerido.GetProperty("cuerpo").GetString().Should().Contain("{{tabla}}").And.EndWith("{{analisis}}").And.NotContain("mayor valor",
+            "el análisis no va escrito: se arma en cada envío");
 
         // Programar.
         var guardada = await (await cliente.PostAsJsonAsync($"{Ruta}/programaciones", new
@@ -157,6 +157,12 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         (await CorreosAsync()).Should().Be(2);
         (await CorteAsync()).Should().Be(t0.AddMinutes(-12), "el corte avanza aunque no haya correo");
 
+        // El análisis sale de las filas de ESE momento: ahora no hay nada nuevo desde el corte.
+        async Task<string> VistaConAnalisisAsync() =>
+            (await (await cliente.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { id, consultaId = consulta, adjuntarExcel = false, cuerpo = "{{tabla}}\n\n{{analisis}}" }, Ct))
+                .Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("html").GetString()!;
+        (await VistaConAnalisisAsync()).Should().Contain("No hay comparendos nuevos ni con cambio de estado");
+
         // Una fila que la ingesta selló ANTES pero confirmó DESPUÉS (cae dentro del margen) sí sale: es lo que el margen protege.
         await api.EnDbAsync(async db =>
         {
@@ -164,6 +170,9 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
             await db.SaveChangesAsync(Ct);
         });
         api.Reloj.En(t0.AddMinutes(6));
+        var conUna = await VistaConAnalisisAsync();
+        conUna.Should().Contain("Son 1 comparendo por un total de $ 70.000.").And.Contain("El de mayor valor es EEE505").And.Contain("Nuevo")
+            .And.NotContain("No hay comparendos nuevos");
         (await EnviarAhoraAsync()).GetProperty("resultado").GetString().Should().Be("Enviado a 2 destinatarios");
         (await CorreosAsync()).Should().Be(4);
 

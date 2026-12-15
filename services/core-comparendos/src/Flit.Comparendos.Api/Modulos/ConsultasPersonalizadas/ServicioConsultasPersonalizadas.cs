@@ -483,6 +483,23 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         return instantes.Where(i => i is not null).Max();
     }
 
+    /// <summary>
+    /// Qué fue lo último que cambió, en palabras del cliente: «Pago registrado el …», «Etapa: Multa desde el …» o «Nuevo». La etapa
+    /// solo cuenta si cambió DESPUÉS de entrar (la ingesta la sella al crear el comparendo). A igual instante gana el pago,
+    /// luego la etapa.
+    /// </summary>
+    internal static string QueCambio(Comparendo c, Pago? pago)
+    {
+        DateTimeOffset? etapa = c.EtapaSimitCambiadaEn is { } e && e > c.CreadoEn.AddMinutes(1) ? e : null;
+        var ultimo = new[] { c.CreadoEn, etapa, pago?.RegistradoEn }.Max();
+        static string Dia(DateTimeOffset i) => ReporteCorreo.FechaConAnio(DateOnly.FromDateTime(ColombiaTime.From(i).DateTime));
+        if (pago is not null && ultimo == pago.RegistradoEn)
+            return $"Pago registrado el {Dia(pago.RegistradoEn)}";
+        if (etapa is { } cambio && ultimo == cambio)
+            return $"Etapa: {C.EtiquetaDe(C.EtapaSimit, c.EtapaSimit?.ToString())} desde el {Dia(cambio)}";
+        return "Nuevo";
+    }
+
     private static DateTimeOffset? Instante(DateOnly? d) => d is { } dia ? Alcance.Utc(dia) : null;
 
     private static IReadOnlyList<string> Uno(string? v) => string.IsNullOrWhiteSpace(v) ? [] : [v];
@@ -536,7 +553,8 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
             c.EstadoConsultaContraventor.ToString(),
             f.Pago?.TipoPago.ToString(), f.Pago?.ValorPagado, f.Pago?.FechaPago,
             c.EtapaSimit?.ToString(), f.NumeroResolucion,
-            c.EtapaSimitCambiadaEn is { } cambio ? DateOnly.FromDateTime(ColombiaTime.From(cambio).DateTime) : null);
+            c.EtapaSimitCambiadaEn is { } cambio ? DateOnly.FromDateTime(ColombiaTime.From(cambio).DateTime) : null,
+            QueCambio(c, f.Pago));
     }
 
     // ── Catálogo con las opciones de la empresa ───────────────────────────────────────────────

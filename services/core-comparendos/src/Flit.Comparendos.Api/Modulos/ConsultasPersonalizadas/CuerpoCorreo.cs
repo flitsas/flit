@@ -53,7 +53,7 @@ public static partial class CuerpoCorreo
     [GeneratedRegex(@"<p>\s*\{\{\s*tabla\s*\}\}\s*</p>", RegexOptions.IgnoreCase)]
     private static partial Regex ParrafoDeTabla();
 
-    [GeneratedRegex(@"\{\{\s*(tabla|empresa|total|fecha)\s*\}\}", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\{\{\s*(tabla|empresa|total|fecha|analisis)\s*\}\}", RegexOptions.IgnoreCase)]
     private static partial Regex Variable();
 
     /// <summary>Una sola línea, sin saltos (un salto en el asunto es una puerta a inyectar encabezados) y sin espacios de más.</summary>
@@ -188,9 +188,9 @@ public static partial class CuerpoCorreo
 
     /// <summary>
     /// Pone la tabla donde dice <c>{{tabla}}</c> (sin tabla en el texto, va al final) y reemplaza las variables
-    /// (<c>{{empresa}}</c>, <c>{{total}}</c>, <c>{{fecha}}</c>) con valores ya codificados.
+    /// (<c>{{empresa}}</c>, <c>{{total}}</c>, <c>{{fecha}}</c>, <c>{{analisis}}</c>) con valores ya codificados.
     /// </summary>
-    public static string Armar(string? cuerpo, string tablaHtml, string empresa, string total, string fecha)
+    public static string Armar(string? cuerpo, string tablaHtml, string empresa, string total, string fecha, string analisis)
     {
         var html = Sanear(cuerpo);
         var conTabla = Variable().Matches(html).Any(m => m.Groups[1].Value.Equals("tabla", StringComparison.OrdinalIgnoreCase));
@@ -202,6 +202,8 @@ public static partial class CuerpoCorreo
             ["empresa"] = Codificar(empresa),
             ["total"] = Codificar(total),
             ["fecha"] = Codificar(fecha),
+            // El análisis se arma con las filas de ESTE envío; texto plano, codificado como el resto.
+            ["analisis"] = Codificar(analisis),
         };
         // Una sola pasada: lo que se inserta no se vuelve a interpretar (el nombre de una empresa con «{{tabla}}» no hace nada).
         // La tabla va UNA vez (la primera marca): repetir la marca no multiplica un correo que ya es el más grande.
@@ -222,7 +224,7 @@ public static partial class CuerpoCorreo
     {
         if (LimpiarAsunto(asunto) is not { } a)
             return porDefecto;
-        var valores = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["empresa"] = empresa, ["total"] = total, ["fecha"] = fecha, ["tabla"] = string.Empty };
+        var valores = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["empresa"] = empresa, ["total"] = total, ["fecha"] = fecha, ["tabla"] = string.Empty, ["analisis"] = string.Empty };
         var armado = Variable().Replace(a, m => valores[m.Groups[1].Value]);
         return LimpiarAsunto(armado) ?? porDefecto;
     }
