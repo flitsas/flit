@@ -5,8 +5,8 @@ using Grpc.Core;
 namespace Flit.Consultas.Api.Cupos;
 
 /// <summary>
-/// <c>flit.consultas.v1.CuposConsultaService</c> (Épica #14780, HU #14848). Aditivo y apagado por defecto: solo se registra y
-/// se mapea con <c>Consultas:Cupos:Habilitado=true</c>. Solo lo puede llamar core-iruc.
+/// <c>flit.consultas.v1.CuposConsultaService</c> (Épica #14780, HU #14848). Encendido por defecto para que una compañía
+/// habilitada pueda consultar. Se apaga con <c>Consultas:Cupos:Habilitado=false</c>. Solo lo puede llamar core-iruc.
 /// </summary>
 internal sealed class CuposGrpcService(ContadorCupos contador) : CuposConsultaService.CuposConsultaServiceBase
 {
