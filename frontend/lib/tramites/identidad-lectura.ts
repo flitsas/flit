@@ -386,7 +386,14 @@ export function hitosDeIdentidad(
     }
   });
 
-  return hitos.sort((a, b) => new Date(b.cuando).getTime() - new Date(a.cuando).getTime());
+  const ordenados = hitos.sort((a, b) => new Date(b.cuando).getTime() - new Date(a.cuando).getTime());
+  // El cupo de la persona ya se usó: el rechazo no puede pedir otro enlace.
+  if (!eventos.some((e) => e.stage === 'ronda_agotada')) return ordenados;
+  return ordenados.map((h) =>
+    h.titulo === 'Identidad rechazada'
+      ? { ...h, accion: 'Acción: No quedan rondas. El rechazo queda como final.' }
+      : h,
+  );
 }
 
 /** «20 minutos después del envío anterior». */
