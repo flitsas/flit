@@ -365,6 +365,38 @@ internal static class ProcedureInstanceEndpoints
             .Produces(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status400BadRequest);
 
+        // POST /instances/familia-counts — total por familia para las pestañas del listado (Todos · Matrículas ·
+        // Traspaso · Otros). Mismo cuerpo y predicado que estado-counts; IGNORA la familia del cuerpo porque
+        // cuenta todas, y respeta Ver por familia (una familia sin permiso no aparece).
+        group.MapPost("/instances/familia-counts", async (
+            HttpContext http,
+            CountProcedureInstancesByFamilyHandler handler,
+            IProcedureFamilyPermissionGate familyGate, // HU #13664
+            [FromBody] TramitesSearchRequest body,
+            CancellationToken ct) =>
+        {
+            var (tenantId, _) = ResolveTenantContext(http);
+
+            if (TramitesQueryConditions.Validate(body.Condiciones) is { } problema)
+                return Results.BadRequest(new { error = problema });
+            if (BusquedaRapida.Validate(body.BusquedaRapida) is { } atajoInvalido)
+                return Results.BadRequest(new { error = atajoInvalido });
+
+            try
+            {
+                var result = await handler.HandleAsync(body.ToRequest(tenantId) with { UsuarioActualId = ResolveUserId(http.User), AllowedFamilies = familyGate.ReadableFamilyCodes() }, ct);
+                return Results.Ok(new { total = result.Total, porFamilia = result.PorFamilia });
+            }
+            catch (BusquedaRapidaDemasiadoAmpliaException ex)
+            {
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+        })
+            .WithName("SearchProcedureInstanceFamiliaCounts")
+            .WithSummary("Conteo por familia del universo que cumple las condiciones")
+            .Produces(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status400BadRequest);
+
         // GET /api/v1/tramites/instances/estado-counts — conteo por estado del UNIVERSO que matchea los
         // filtros, para la tira de KPIs del listado.
         //

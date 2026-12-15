@@ -1,5 +1,5 @@
 {
-  "$comment": "HU #13013 (Épica #12755) — manifiesto del pipeline automatizado de capturas del manual. Cada entrada produce public/manual/screenshots/{id}.png con `pnpm manual:screenshots` (la app debe estar corriendo en local con los usuarios seed). La guarda screenshots-freshness.test.ts exige 1:1 entre entradas y archivos.",
+  "$comment": "HU #13013 (Épica #12755) — manifiesto del pipeline automatizado de capturas del manual. Cada entrada produce public/manual/screenshots/{id}.png con `pnpm manual:screenshots` (la app debe estar corriendo en local con los usuarios seed). La guarda screenshots-freshness.test.ts exige 1:1 entre entradas y archivos. Las entradas con `origen: e2e-carga-documentos` son pasos de la suite E2E de la carga masiva de documentos (Épica #14676, `pnpm test:e2e:carga-documentos`, capturas en test-results/carga-documentos-capturas/): modales que una ruta no alcanza. El pipeline las omite; se regeneran con esa suite y se copian a public/manual/screenshots/{id}.png.",
   "viewport": {
     "width": 1440,
     "height": 900
@@ -102,6 +102,53 @@
       "profile": "superadmin",
       "route": "/?m=rbac",
       "settleMs": 4000
+    },
+    {
+      "id": "carga-documentos-ventana",
+      "articleSlug": "1-gestor/15-cargar-documentos-varios-tramites",
+      "profile": "admin_company",
+      "route": "/?m=tramites",
+      "origen": "e2e-carga-documentos",
+      "captura": "AC1 por trámite · 03-archivos-en-filas"
+    },
+    {
+      "id": "carga-documentos-zip",
+      "articleSlug": "1-gestor/15-cargar-documentos-varios-tramites",
+      "profile": "admin_company",
+      "route": "/?m=tramites",
+      "origen": "e2e-carga-documentos",
+      "captura": "AC1 por zip · 01-pestana-zip"
+    },
+    {
+      "id": "carga-documentos-tarjeta",
+      "articleSlug": "1-gestor/15-cargar-documentos-varios-tramites",
+      "profile": "admin_company",
+      "route": "/?m=tramites",
+      "origen": "e2e-carga-documentos",
+      "captura": "AC1 por trámite · 04-tarjeta-lista-para-revisar"
+    },
+    {
+      "id": "carga-documentos-revision",
+      "articleSlug": "1-gestor/15-cargar-documentos-varios-tramites",
+      "profile": "admin_company",
+      "route": "/?m=tramites",
+      "origen": "e2e-carga-documentos",
+      "captura": "AC1 por trámite · 05-revision"
+    },
+    {
+      "id": "carga-documentos-resultado",
+      "articleSlug": "1-gestor/15-cargar-documentos-varios-tramites",
+      "profile": "admin_company",
+      "route": "/?m=tramites",
+      "origen": "e2e-carga-documentos",
+      "captura": "AC1 por trámite · 06-resultado"
+    },
+    {
+      "id": "admin-carga-ocr",
+      "articleSlug": "4-superadmin/14-configurar-carga-documentos-ocr",
+      "profile": "superadmin",
+      "route": "/admin/plataforma/carga-documentos-ocr",
+      "settleMs": 3000
     },
     {
       "id": "ot-usuarios-alcance",

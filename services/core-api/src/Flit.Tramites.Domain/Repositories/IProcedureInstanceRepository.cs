@@ -890,6 +890,22 @@ public interface IProcedureInstanceRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// Mejora sin HU (pestañas del listado) — conteo por FAMILIA del universo que cumple el filtro: un único
+    /// <c>GROUP BY</c> sobre el mismo predicado de <see cref="CountByStatusFilteredAsync(Guid?, ProcedureInstanceListFilter, CancellationToken)"/>.
+    /// Clave = código de familia en MAYÚSCULAS. Quien llama pasa el filtro SIN <c>Modalidad</c> (se cuentan todas).
+    /// </summary>
+    Task<IReadOnlyDictionary<string, int>> CountByFamilyFilteredAsync(
+        Guid? tenantId,
+        ProcedureInstanceListFilter filter,
+        CancellationToken ct = default);
+
+    /// <summary>Igual que la sobrecarga <c>Guid?</c> pero sobre el alcance de la red (<c>WhereTenantInScope</c>).</summary>
+    Task<IReadOnlyDictionary<string, int>> CountByFamilyFilteredAsync(
+        TenantScope scope,
+        ProcedureInstanceListFilter filter,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// HU #12361 (Feature #12257) — clientes DISTINTOS del alcance que tienen al menos un trámite que
     /// cumple el filtro (<c>SELECT DISTINCT tenant_id</c>, sin cargar entidades). Alimenta la auditoría
     /// de acceso consolidado de las estadísticas: los conteos por estado no dicen a qué hijos alcanzan.

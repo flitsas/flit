@@ -179,6 +179,97 @@ public sealed class OtBandejaFamiliaYFiltrosTests
         filtro.Page.Should().Be(1);
     }
 
+    // ── Conteo por familia (pestañas de la bandeja) ───────────────────────────────────
+
+    [Fact]
+    public async Task ConteoPorFamilia_SinFiltro_DevuelveLasTresFamiliasYNoCuentaOtroOrganismo()
+    {
+        var db = await SembrarAsync();
+
+        var r = await ContarFamilias(db, null);
+
+        // Matrículas: preasignación, asignado, entregado (M-OTRO es de otro organismo). Traspaso: 2 entregados + 1 aprobado.
+        r.PorFamilia.Should().BeEquivalentTo(new Dictionary<string, int>
+        {
+            [ProcedureFamilyCodes.Matriculas] = 3,
+            [ProcedureFamilyCodes.Traspaso] = 3,
+            [ProcedureFamilyCodes.Otros] = 0,
+        });
+        r.Total.Should().Be(6);
+    }
+
+    [Fact]
+    public async Task ConteoPorFamilia_RespetaElEstado_YCoincideConLaTabla()
+    {
+        var db = await SembrarAsync();
+        var filtro = new OtClientProcedureFilter { Status = TramiteEstado.Entregado };
+
+        var r = await ContarFamilias(db, filtro);
+
+        r.PorFamilia[ProcedureFamilyCodes.Matriculas].Should().Be(1);
+        r.PorFamilia[ProcedureFamilyCodes.Traspaso].Should().Be(2);
+        foreach (var familia in new[] { ProcedureFamilyCodes.Matriculas, ProcedureFamilyCodes.Traspaso })
+        {
+            var tabla = await Listar(db, new ListOtClientProceduresQuery
+            {
+                OtTenantId = OtTenant, Status = TramiteEstado.Entregado, Familia = familia,
+            });
+            r.PorFamilia[familia].Should().Be((int)tabla.TotalCount, $"la pestaña {familia} debe cuadrar con la tabla");
+        }
+    }
+
+    [Fact]
+    public async Task ConteoPorFamilia_IgnoraLaFamiliaDelFiltro_YRespetaLosCriterios()
+    {
+        var db = await SembrarAsync();
+
+        var conFamilia = await ContarFamilias(db, new OtClientProcedureFilter { Familia = ProcedureFamilyCodes.Traspaso });
+        var sinFamilia = await ContarFamilias(db, null);
+        conFamilia.Should().BeEquivalentTo(sinFamilia);
+
+        var porVin = await ContarFamilias(db, new OtClientProcedureFilter { Vin = "vin-t1" });
+        porVin.PorFamilia[ProcedureFamilyCodes.Traspaso].Should().Be(1);
+        porVin.PorFamilia[ProcedureFamilyCodes.Matriculas].Should().Be(0);
+        porVin.Total.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConteoPorFamilia_SinOrganismoResoluble_DevuelveTresCeros()
+    {
+        var db = await SembrarAsync();
+        await using var ctx = NewContext(db);
+        var repo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher());
+
+        var r = await new Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsHandler(repo).HandleAsync(
+            new Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsQuery { OtTenantId = Guid.NewGuid() },
+            TestContext.Current.CancellationToken);
+
+        r.Total.Should().Be(0);
+        r.PorFamilia.Keys.Should().BeEquivalentTo(ProcedureFamilyCodes.All);
+        r.PorFamilia.Values.Should().OnlyContain(v => v == 0);
+    }
+
+    [Fact]
+    public void FiltroDeFamilias_ConservaEstadoYDescartaFamiliaOrdenYPagina()
+    {
+        var filtro = new OtBandejaSearchRequest
+        {
+            Familia = "TRASPASO",
+            Busqueda = "ABC123",
+            Status = TramiteEstado.Entregado,
+            HasActiveRevocationRequest = true,
+            SortBy = "vin",
+            Page = 3,
+        }.ToFiltroDeFamilias();
+
+        filtro.Familia.Should().BeNull();
+        filtro.Busqueda.Should().Be("ABC123");
+        filtro.Status.Should().Be(TramiteEstado.Entregado);
+        filtro.HasActiveRevocationRequest.Should().BeTrue();
+        filtro.SortBy.Should().BeNull();
+        filtro.Page.Should().Be(1);
+    }
+
     // ── Escenario ─────────────────────────────────────────────────────────────────────
 
     /// <summary>
@@ -277,6 +368,16 @@ public sealed class OtBandejaFamiliaYFiltrosTests
         var repo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher());
         return await new GetOtBandejaCountersHandler(repo).HandleAsync(
             new GetOtBandejaCountersQuery { OtTenantId = OtTenant, Filtro = filtro },
+            TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<Flit.Api.UseCases.OtBandeja.OtBandejaFamiliaCountsResult> ContarFamilias(
+        string db, OtClientProcedureFilter? filtro)
+    {
+        await using var ctx = NewContext(db);
+        var repo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher());
+        return await new Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsHandler(repo).HandleAsync(
+            new Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsQuery { OtTenantId = OtTenant, Filtro = filtro },
             TestContext.Current.CancellationToken);
     }
 
