@@ -1026,3 +1026,81 @@ describe("Tramo de corrección por auditoría UI (UA-2, UA-3)", () => {
     },
   );
 });
+
+describe("Tanda de correcciones 2026-12-15 (SF-1, SP-19)", () => {
+  const AVISO_DATOS = "No incluyas datos personales que no sean necesarios para el trámite.";
+  const LIMITE_EDICIONES = "Este mensaje alcanzó el límite de ediciones; publica uno nuevo.";
+
+  it("SF-1: aviso fijo bajo el compositor, 12 px con tokens y en el aria-describedby del cuadro", async () => {
+    servir({ "gestor-organismo": hilo("gestor-organismo") });
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" />);
+
+    const caja = await screen.findByLabelText("Mensaje para el organismo de tránsito");
+    const aviso = screen.getByTestId("muro-mensajes-aviso-datos");
+    expect(aviso).toHaveTextContent(AVISO_DATOS);
+    expect(aviso.className).toContain("text-xs");
+    expect(aviso.className).toContain("text-[var(--di-text-secondary)]");
+    const ids = (caja.getAttribute("aria-describedby") ?? "").split(/\s+/);
+    expect(ids).toContain(aviso.id);
+    expect(ids.every((id) => document.getElementById(id))).toBe(true);
+    expect(ids.length).toBeGreaterThanOrEqual(3);
+    // el aviso va debajo del cuadro
+    expect(caja.compareDocumentPosition(aviso) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("SF-1 NEGATIVO: sin compositor (solo lectura) no hay aviso de datos personales", async () => {
+    servir({ "gestor-organismo": hilo("gestor-organismo") });
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" readOnly />);
+
+    await screen.findByTestId("muro-mensajes-solo-lectura");
+    expect(screen.queryByTestId("muro-mensajes-aviso-datos")).toBeNull();
+    expect(screen.queryByText(AVISO_DATOS)).toBeNull();
+  });
+
+  it("SP-19: 422 limite_revisiones_excedido ⇒ literal fijo, el editor sigue abierto con el texto", async () => {
+    const user = userEvent.setup();
+    servir({
+      "gestor-organismo": hilo("gestor-organismo", {
+        messages: [msg("m-mio", { authorSide: "GESTOR", isOwnMessage: true })],
+      }),
+    });
+    vi.mocked(procedureMessagesApi.editMessage).mockRejectedValueOnce(
+      new ProcedureMessagesApiError(422, "limite_revisiones_excedido", [], "texto del servidor"),
+    );
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" />);
+
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    const caja = screen.getByLabelText("Editar mensaje");
+    await user.clear(caja);
+    await user.type(caja, "Otro texto");
+    await user.click(screen.getByRole("button", { name: "Guardar edición" }));
+
+    const alerta = await screen.findByRole("alert");
+    expect(alerta).toHaveTextContent(LIMITE_EDICIONES);
+    expect(alerta).not.toHaveTextContent("texto del servidor");
+    expect(screen.getByLabelText("Editar mensaje")).toHaveValue("Otro texto");
+    expect(screen.getByRole("button", { name: "Guardar edición" })).toBeInTheDocument();
+  });
+
+  it("SP-19 NEGATIVO: otro 422 sin ese código conserva el literal genérico de §2.6", async () => {
+    const user = userEvent.setup();
+    servir({
+      "gestor-organismo": hilo("gestor-organismo", {
+        messages: [msg("m-mio", { authorSide: "GESTOR", isOwnMessage: true })],
+      }),
+    });
+    vi.mocked(procedureMessagesApi.editMessage).mockRejectedValueOnce(
+      new ProcedureMessagesApiError(422, "otro_codigo", [], "x"),
+    );
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="gestor" />);
+
+    await user.click(await screen.findByRole("button", { name: "Editar" }));
+    const caja = screen.getByLabelText("Editar mensaje");
+    await user.clear(caja);
+    await user.type(caja, "Otro texto");
+    await user.click(screen.getByRole("button", { name: "Guardar edición" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No se pudo guardar la edición. Inténtalo de nuevo.",
+    );
+  });
+});
