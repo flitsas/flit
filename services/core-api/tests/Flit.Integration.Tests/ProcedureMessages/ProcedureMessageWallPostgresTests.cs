@@ -90,6 +90,39 @@ public sealed class ProcedureMessageWallPostgresTests(PostgresDatabaseFixture fi
             .Should().Be(ProcedureMessageAuthorSide.Ot);
     }
 
+    // ── SP-19: tope de 20 ediciones por mensaje ──────────────────────────────────────────────────────────────
+
+    [PostgresFact]
+    public async Task SP19_VeinteEdicionesPasan_YLaVigesimoprimeraDevuelveLimiteRevisionesExcedido_SinCrearRevision()
+    {
+        await SembrarAsync();
+        var gestor = ProcedureMessageCaller.ForGestor(Gestor, "Gestora", Empresa);
+        Guid id;
+        await using (var db = NewRetryingContext())
+            id = (await Repo(db).PublishAsync(Tramite, ProcedureMessageThread.GestorPlataforma, "v0", gestor, Ct)).Value!.Id;
+
+        // Un contexto por petición, como en el host (el contexto con seguimiento quedaría con el row_version viejo).
+        for (var n = 1; n <= 20; n++)
+        {
+            await using var db = NewRetryingContext();
+            var ok = await Repo(db).EditAsync(Tramite, ProcedureMessageThread.GestorPlataforma, id, $"v{n}", gestor, Ct);
+            ok.Status.Should().Be(ProcedureMessageOperationStatus.Ok, $"edición {n}");
+        }
+
+        ProcedureMessageOperationResult<ProcedureMessageItem> rechazada;
+        await using (var db = NewRetryingContext())
+            rechazada = await Repo(db).EditAsync(Tramite, ProcedureMessageThread.GestorPlataforma, id, "v21", gestor, Ct);
+
+        rechazada.Status.Should().Be(ProcedureMessageOperationStatus.ValidationError);
+        rechazada.ErrorCode.Should().Be("limite_revisiones_excedido");
+        rechazada.ErrorMessage.Should().Be("Este mensaje alcanzó el límite de ediciones; publica uno nuevo.");
+        await using var conn = await Fixture.OpenConnectionAsync();
+        (await ScalarAsync<long>(conn, $"SELECT count(*) FROM tramites.procedure_instance_message_revisions WHERE message_id = '{id}'"))
+            .Should().Be(20);
+        (await ScalarAsync<string>(conn, $"SELECT body FROM tramites.procedure_instance_messages WHERE id = '{id}'"))
+            .Should().Be("v20");
+    }
+
     // ── D-1: contact_email leído dentro de la transacción del repositorio ───────────────────────────────────
 
     [PostgresFact]

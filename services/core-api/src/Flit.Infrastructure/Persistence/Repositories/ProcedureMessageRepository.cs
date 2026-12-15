@@ -267,6 +267,21 @@ public sealed class ProcedureMessageRepository : IProcedureMessageRepository
                     "Solo el autor puede editar su propio mensaje.");
             }
 
+            var existingRevisions = await _db.ProcedureInstanceMessageRevisions
+                .AsNoTracking()
+                .Where(r => r.MessageId == messageRow.Id)
+                .OrderBy(r => r.RevisionNumber)
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            // SP-19: con el tope alcanzado no se crea revisión; el usuario debe publicar un mensaje nuevo.
+            if (existingRevisions.Count >= ProcedureMessageLimits.MaxRevisionsPerMessage)
+            {
+                return ProcedureMessageOperationResult<ProcedureMessageItem>.ValidationError(
+                    ProcedureMessageErrorCodes.LimiteRevisionesExcedido,
+                    ProcedureMessageLimits.MaxRevisionsMessage);
+            }
+
             if (string.Equals(messageRow.Body, newBody, StringComparison.Ordinal))
             {
                 return ProcedureMessageOperationResult<ProcedureMessageItem>.ValidationError(
@@ -282,13 +297,6 @@ public sealed class ProcedureMessageRepository : IProcedureMessageRepository
                     $"El mensaje supera el límite configurado de {maxCharacters} caracteres.",
                     maxCharacters);
             }
-
-            var existingRevisions = await _db.ProcedureInstanceMessageRevisions
-                .AsNoTracking()
-                .Where(r => r.MessageId == messageRow.Id)
-                .OrderBy(r => r.RevisionNumber)
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
 
             var nextRevisionNumber = existingRevisions.Count == 0
                 ? 1

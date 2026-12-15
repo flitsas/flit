@@ -544,7 +544,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
         "403": { description: "No es el autor original (`no_es_autor_del_mensaje`) o `hilo_solo_lectura` (SA del hub en `gestor-organismo`)." }
         "404": { description: "Trámite o mensaje no encontrado en ese hilo, o hilo no permitido (`tramite_o_mensaje_no_encontrado`)." }
-        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres." }
+        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres. `limite_revisiones_excedido` (`{ code, error }`, sin crear revisión) si el mensaje ya tiene 20 revisiones." }
 
   /api/v1/superadmin/tramites/instances/{id}/messages:
     parameters:
@@ -616,7 +616,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProcedureMessageItem" }
         "403": { description: "Requiere rol SuperAdmin y ser autor original del mensaje (`no_es_autor_del_mensaje`); `hilo_solo_lectura` en `gestor-organismo`." }
         "404": { description: "Trámite o mensaje no encontrado en ese hilo (`tramite_o_mensaje_no_encontrado`)." }
-        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres." }
+        "422": { description: "Texto vacío, sin cambios o excede el límite de caracteres. `limite_revisiones_excedido` (`{ code, error }`, sin crear revisión) si el mensaje ya tiene 20 revisiones." }
 
   /api/v1/tramites/instances/{id}/messages:
     parameters:
@@ -702,7 +702,7 @@ paths:
         "401": { description: Sin token. }
         "403": { description: "`no_es_autor_del_mensaje`, `acceso_denegado`, `network_write_forbidden`, `family_permission_denied` o `family_forbidden`." }
         "404": { description: "`tramite_o_mensaje_no_encontrado`: el mensaje no está en ese trámite y ese hilo." }
-        "422": { description: "`mensaje_vacio`, `limite_caracteres_excedido` o `sin_cambios`." }
+        "422": { description: "`mensaje_vacio`, `limite_caracteres_excedido`, `sin_cambios` o `limite_revisiones_excedido` (`{ code, error }`, sin crear revisión: el mensaje ya tiene 20 revisiones)." }
 
   /api/v1/tramites/network/instances/{id}/messages:
     parameters:

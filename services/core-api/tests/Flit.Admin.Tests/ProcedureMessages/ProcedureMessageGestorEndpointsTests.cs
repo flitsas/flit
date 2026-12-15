@@ -68,6 +68,7 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
     private static readonly Guid UOt = Guid.Parse("b0000000-0002-4000-8000-000000000005");
     private static readonly Guid USa = Guid.Parse("b0000000-0002-4000-8000-000000000006");
     private static readonly Guid GOtra = Guid.Parse("b0000000-0002-4000-8000-000000000007");
+    private static readonly Guid UOtCaja = Guid.Parse("b0000000-0002-4000-8000-000000000008");
 
     private static readonly Guid Tramite = Guid.Parse("b0000000-0003-4000-8000-000000000001");        // C1, traspaso, habilitado
     private static readonly Guid TramiteMatric = Guid.Parse("b0000000-0003-4000-8000-000000000002");  // C1, matrícula
@@ -75,11 +76,18 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
     private static readonly Guid TramiteBorrador = Guid.Parse("b0000000-0003-4000-8000-000000000004"); // C1, sin organismo
     private static readonly Guid TramiteRate = Guid.Parse("b0000000-0003-4000-8000-000000000005");    // C1, rate limit
     private static readonly Guid TramiteEscritura = Guid.Parse("b0000000-0003-4000-8000-000000000006"); // C1, escrituras
+    private static readonly Guid TramiteLimite = Guid.Parse("b0000000-0003-4000-8000-000000000007");   // C1, tope de ediciones
     private static readonly Guid Inexistente = Guid.Parse("b0000000-0003-4000-8000-00000000ffff");
 
     private static readonly Guid MsgOp = Guid.Parse("b0000000-0004-4000-8000-000000000001");
     private static readonly Guid MsgGo = Guid.Parse("b0000000-0004-4000-8000-000000000002");
     private static readonly Guid MsgGp = Guid.Parse("b0000000-0004-4000-8000-000000000003");
+    private static readonly Guid MsgLimGestor = Guid.Parse("b0000000-0004-4000-8000-000000000011");   // 20 revisiones
+    private static readonly Guid MsgLimGestor19 = Guid.Parse("b0000000-0004-4000-8000-000000000012"); // 19 revisiones
+    private static readonly Guid MsgLimOt = Guid.Parse("b0000000-0004-4000-8000-000000000013");       // 20 revisiones
+    private static readonly Guid MsgLimSa = Guid.Parse("b0000000-0004-4000-8000-000000000014");       // 20 revisiones
+
+    private const string LimiteRevisionesLiteral = "Este mensaje alcanzó el límite de ediciones; publica uno nuevo.";
 
     private static readonly string[] ResultProps =
     [
@@ -134,6 +142,32 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
         {
             r.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             (await CodeAsync(r)).Should().Be(ProcedureMessageErrorCodes.Forbidden);
+        }
+
+        (await CountMessagesAsync()).Should().Be(antes);
+    }
+
+    [Theory]
+    [InlineData("ot_admin")]
+    [InlineData("ot_caja")]
+    public async Task N11_UsuarioOtYOtCajaEnLasRutasDelGestor_SinAcceso_SinFilasNiMensajes(string role)
+    {
+        var client = Client(role == "ot_caja" ? UOtCaja : UOt, role, tenantId: OtTenant);
+        var antes = await CountMessagesAsync();
+
+        var get = await client.GetAsync($"{Gestor}/{Tramite}/messages", Ct);
+        var post = await client.PostAsJsonAsync($"{Gestor}/{Tramite}/messages", new { body = "Desde el organismo" }, Ct);
+
+        // ot_admin llega al endpoint y ForGestorAsync no encuentra el trámite en su tenant (404 sin revelar). ot_caja ni
+        // siquiera llega: SoloCajaGuard corta antes de la autorización con 403 caja_sin_acceso (falla cerrado, ADR-0082).
+        var (status, code) = role == "ot_caja"
+            ? (HttpStatusCode.Forbidden, "caja_sin_acceso")
+            : (HttpStatusCode.NotFound, ProcedureMessageErrorCodes.NotFound);
+        foreach (var r in new[] { get, post })
+        {
+            r.StatusCode.Should().Be(status, role);
+            (await CodeAsync(r)).Should().Be(code, role);
+            (await r.Content.ReadAsStringAsync(Ct)).Should().NotContain("Mensaje GO").And.NotContain("Mensaje GP");
         }
 
         (await CountMessagesAsync()).Should().Be(antes);
@@ -462,9 +496,17 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
         op.GetProperty("transitOfficeId").GetGuid().Should().Be(Office);
         op.GetProperty("counterpartRecipientsCount").ValueKind.Should().Be(JsonValueKind.Null, "el conteo es solo del SA (SP-11)");
         op.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("id").GetGuid()).Should().Equal(MsgOp);
+        AssertMessagesWhitelist(op);
+        (await porDefecto.Content.ReadAsStringAsync(Ct)).Should().NotContain("@", "sin correos (G8)")
+            .And.NotContain(UOt.ToString()).And.NotContain(USa.ToString());
         empresa.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await empresa.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("messages").EnumerateArray()
+        var empresaJson = await empresa.Content.ReadAsStringAsync(Ct);
+        using var empresaDoc = JsonDocument.Parse(empresaJson);
+        empresaDoc.RootElement.GetProperty("messages").EnumerateArray()
             .Select(m => m.GetProperty("id").GetGuid()).Should().Equal(MsgGo);
+        AssertMessagesWhitelist(empresaDoc.RootElement);
+        empresaJson.Should().NotContain("@", "sin correos (G8)")
+            .And.NotContain(G1.ToString(), "el UUID del gestor autor no llega al organismo (SP-11)").And.NotContain(UOt.ToString());
         plataformaGestor.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await plataformaGestor.Content.ReadAsStringAsync(Ct)).Should().NotContain("Mensaje GP");
     }
@@ -502,6 +544,9 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
         AssertExactProps(body, ResultProps);
         body.GetProperty("readOnly").GetBoolean().Should().BeTrue();
         body.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("id").GetGuid()).Should().Equal(MsgGo);
+        AssertMessagesWhitelist(body);
+        (await lectura.Content.ReadAsStringAsync(Ct)).Should().NotContain("@", "sin correos (G8)")
+            .And.NotContain(G1.ToString(), "el UUID del gestor autor no llega al SA (SP-11)").And.NotContain(USa.ToString());
         publicar.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         editar.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await CodeAsync(publicar)).Should().Be(ProcedureMessageErrorCodes.HiloSoloLectura);
@@ -511,6 +556,9 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
         op.GetProperty("thread").GetString().Should().Be("organismo-plataforma");
         op.GetProperty("counterpartRecipientsCount").GetInt32().Should().Be(1);
         op.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("id").GetGuid()).Should().Equal(MsgOp);
+        AssertMessagesWhitelist(op);
+        (await porDefecto.Content.ReadAsStringAsync(Ct)).Should().NotContain("@", "sin correos (G8)")
+            .And.NotContain(UOt.ToString(), "el UUID del analista OT autor no llega al SA (SP-11)").And.NotContain(USa.ToString());
         (await CountMessagesAsync()).Should().Be(antes);
     }
 
@@ -530,7 +578,70 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
             .Should().Equal("organismo-plataforma", "gestor-organismo");
     }
 
+    // ── SP-19: tope de 20 ediciones por mensaje (todas las rutas PATCH) ───────────────────────────────────
+
+    [Fact]
+    public async Task SP19_LaVigesimaEdicionPasa_YLaVigesimoprimeraEs422LimiteRevisionesExcedido_SinCrearRevision()
+    {
+        var gestor = Client(G1);
+
+        var vigesima = await gestor.PatchAsJsonAsync($"{Gestor}/{TramiteLimite}/messages/{MsgLimGestor19}?thread=gestor-plataforma", new { body = "Edición 20" }, Ct);
+        var vigesimoprimera = await gestor.PatchAsJsonAsync($"{Gestor}/{TramiteLimite}/messages/{MsgLimGestor19}?thread=gestor-plataforma", new { body = "Edición 21" }, Ct);
+
+        vigesima.StatusCode.Should().Be(HttpStatusCode.OK, await vigesima.Content.ReadAsStringAsync(Ct));
+        (await vigesima.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("revisions").GetArrayLength().Should().Be(20);
+        await AssertLimiteRevisionesAsync(vigesimoprimera);
+        await AssertSinCambiosAsync(MsgLimGestor19, revisiones: 20, body: "Edición 20");
+    }
+
+    [Theory]
+    [InlineData("gestor")]
+    [InlineData("ot")]
+    [InlineData("sa")]
+    public async Task SP19_ConVeinteRevisiones_ElPatchDeCadaRuta_422LimiteRevisionesExcedido_SinCrearRevision(string ruta)
+    {
+        var (response, messageId) = ruta switch
+        {
+            "gestor" => (await Client(G1).PatchAsJsonAsync(
+                $"{Gestor}/{TramiteLimite}/messages/{MsgLimGestor}?thread=gestor-plataforma", new { body = "Otra edición" }, Ct), MsgLimGestor),
+            "ot" => (await Client(UOt, "ot_admin", tenantId: OtTenant).PatchAsJsonAsync(
+                $"{Ot}/{TramiteLimite}/messages/{MsgLimOt}", new { body = "Otra edición" }, Ct), MsgLimOt),
+            _ => (await Client(USa, "SuperAdmin", tenantId: null).PatchAsJsonAsync(
+                $"{Sa}/{TramiteLimite}/messages/{MsgLimSa}", new { body = "Otra edición" }, Ct), MsgLimSa),
+        };
+
+        await AssertLimiteRevisionesAsync(response);
+        await AssertSinCambiosAsync(messageId, revisiones: 20, body: "Cuerpo actual");
+    }
+
+    private static async Task AssertLimiteRevisionesAsync(HttpResponseMessage response)
+    {
+        var json = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, json);
+        using var doc = JsonDocument.Parse(json);
+        AssertExactProps(doc.RootElement, ["code", "error"]);
+        doc.RootElement.GetProperty("code").GetString().Should().Be("limite_revisiones_excedido");
+        doc.RootElement.GetProperty("error").GetString().Should().Be(LimiteRevisionesLiteral);
+    }
+
+    private async Task AssertSinCambiosAsync(Guid messageId, int revisiones, string body)
+    {
+        await using var db = _factory.NewDb();
+        (await db.ProcedureInstanceMessageRevisions.CountAsync(r => r.MessageId == messageId, Ct)).Should().Be(revisiones);
+        (await db.ProcedureInstanceMessages.AsNoTracking().SingleAsync(m => m.Id == messageId, Ct)).Body.Should().Be(body);
+    }
+
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────────────────
+
+    private static void AssertMessagesWhitelist(JsonElement threadResult)
+    {
+        foreach (var m in threadResult.GetProperty("messages").EnumerateArray())
+        {
+            AssertExactProps(m, ItemProps);
+            foreach (var rev in m.GetProperty("revisions").EnumerateArray())
+                AssertExactProps(rev, RevisionProps);
+        }
+    }
 
     private static void AssertExactProps(JsonElement element, IEnumerable<string> expected) =>
         element.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(expected, "lista blanca de propiedades (SP-11)");
@@ -597,6 +708,7 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
             [TramiteBorrador] = C1,
             [TramiteRate] = C1,
             [TramiteEscritura] = C1,
+            [TramiteLimite] = C1,
         };
 
         public HashSet<ProcedureFamily> ForbiddenFamilies { get; } = [];
@@ -662,6 +774,7 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
                 new User { Id = GOtra, Email = "g4@otra.test", DisplayName = "Gestor Otra", Status = "active", HomeTenantId = C2 },
                 new User { Id = GHead, Email = "cabeza@red.test", DisplayName = "Cabeza", Status = "active", HomeTenantId = P },
                 new User { Id = UOt, Email = "ot@organismo.test", DisplayName = "Analista OT", Status = "active" },
+                new User { Id = UOtCaja, Email = "caja@organismo.test", DisplayName = "Cajero OT", Status = "active" },
                 new User { Id = USa, Email = "sa@flit.test", DisplayName = "Super Admin", Status = "active" });
             db.ProcedureMessageSettings.Add(new ProcedureMessageSettingsRow
             {
@@ -692,13 +805,14 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
                 Instance(TramiteAjeno, C2, traspaso, TramiteEstado.Entregado, true),
                 Instance(TramiteBorrador, C1, traspaso, TramiteEstado.Borrador, false),
                 Instance(TramiteRate, C1, traspaso, TramiteEstado.Entregado, true),
-                Instance(TramiteEscritura, C1, traspaso, TramiteEstado.Entregado, true));
+                Instance(TramiteEscritura, C1, traspaso, TramiteEstado.Entregado, true),
+                Instance(TramiteLimite, C1, traspaso, TramiteEstado.Entregado, true));
 
-            ProcedureInstanceMessageRow Msg(Guid id, string thread, string side, Guid author, string body, string? entity) => new()
+            ProcedureInstanceMessageRow Msg(Guid id, string thread, string side, Guid author, string body, string? entity, Guid? procedure = null) => new()
             {
                 Id = id,
                 TenantId = C1,
-                ProcedureInstanceId = Tramite,
+                ProcedureInstanceId = procedure ?? Tramite,
                 TransitOfficeId = Office,
                 Thread = thread,
                 AuthorSide = side,
@@ -720,6 +834,26 @@ public sealed class ProcedureMessageGestorEndpointsTests : IClassFixture<Procedu
                 PreviousRecordedAt = DateTimeOffset.UtcNow.AddHours(-1), EditedAt = DateTimeOffset.UtcNow, EditedBy = G1,
                 CreatedAt = DateTimeOffset.UtcNow,
             });
+
+            // SP-19: mensajes de TramiteLimite con 19 o 20 revisiones ya registradas.
+            db.ProcedureInstanceMessages.AddRange(
+                Msg(MsgLimGestor, ProcedureMessageThread.GestorPlataforma, ProcedureMessageAuthorSide.Gestor, G1, "Cuerpo actual", "Empresa Gestora Uno SAS", TramiteLimite),
+                Msg(MsgLimGestor19, ProcedureMessageThread.GestorPlataforma, ProcedureMessageAuthorSide.Gestor, G1, "Cuerpo actual", "Empresa Gestora Uno SAS", TramiteLimite),
+                Msg(MsgLimOt, ProcedureMessageThread.OrganismoPlataforma, ProcedureMessageAuthorSide.Ot, UOt, "Cuerpo actual", "Organismo Uno", TramiteLimite),
+                Msg(MsgLimSa, ProcedureMessageThread.OrganismoPlataforma, ProcedureMessageAuthorSide.SuperAdmin, USa, "Cuerpo actual", null, TramiteLimite));
+            foreach (var (messageId, author, total) in new[] { (MsgLimGestor, G1, 20), (MsgLimGestor19, G1, 19), (MsgLimOt, UOt, 20), (MsgLimSa, USa, 20) })
+            {
+                for (var n = 1; n <= total; n++)
+                {
+                    db.ProcedureInstanceMessageRevisions.Add(new ProcedureInstanceMessageRevisionRow
+                    {
+                        Id = Guid.NewGuid(), TenantId = C1, MessageId = messageId, RevisionNumber = n, PreviousBody = $"Versión {n}",
+                        PreviousRecordedAt = DateTimeOffset.UtcNow.AddHours(-2), EditedAt = DateTimeOffset.UtcNow.AddHours(-1), EditedBy = author,
+                        CreatedAt = DateTimeOffset.UtcNow,
+                    });
+                }
+            }
+
             db.SaveChanges();
         }
 
