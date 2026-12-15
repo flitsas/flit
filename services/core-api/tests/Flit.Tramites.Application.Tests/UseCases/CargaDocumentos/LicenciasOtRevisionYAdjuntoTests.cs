@@ -96,7 +96,7 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         public AdjuntarLicenciaOtArchivoHandler Adjuntar =>
             new(Confirmacion, Temporales, new LicenciasOtContextoFresco(TimeProvider.System), Cargador, Acceso, Lector, Puerto);
 
-        public CargaDocumentosPrincipal Principal => CargaDocumentosPrincipal.DeUsuario(Usuario, CargaDocumentosPerfil.Ot, TenantOt, Guid.NewGuid());
+        public static CargaDocumentosPrincipal Principal => CargaDocumentosPrincipal.DeUsuario(Usuario, CargaDocumentosPerfil.Ot, TenantOt, Guid.NewGuid());
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         var uno = m.Archivo(TramiteA);
         var otro = m.Archivo(TramiteA, incluir: true); // la persona ya había marcado este
 
-        var r = await m.Guardar.HandleAsync(m.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(uno.Id, true, null, null)], Ct);
+        var r = await m.Guardar.HandleAsync(Mundo.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(uno.Id, true, null, null)], Ct);
 
         r.Ok.Should().BeTrue();
         var aplicadas = (IReadOnlyList<DecisionArchivoAplicar>)m.Revision.ReceivedCalls().Last().GetArguments()[3]!;
@@ -122,7 +122,7 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         var otro = m.Archivo(TramiteA);
 
         var r = await m.Guardar.HandleAsync(
-            m.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(uno.Id, true, null, null), new DecisionLicenciaEntrada(otro.Id, true, null, null)], Ct);
+            Mundo.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(uno.Id, true, null, null), new DecisionLicenciaEntrada(otro.Id, true, null, null)], Ct);
 
         r.Ok.Should().BeFalse();
         r.Error!.Codigo.Should().Be(CargaDocumentosErrores.DecisionNoMarcable);
@@ -134,7 +134,7 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         var m = new Mundo();
         var f = m.Archivo(null);
 
-        var r = await m.Guardar.HandleAsync(m.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(f.Id, true, Guid.NewGuid(), null)], Ct);
+        var r = await m.Guardar.HandleAsync(Mundo.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(f.Id, true, Guid.NewGuid(), null)], Ct);
 
         r.Error!.Codigo.Should().Be(CargaDocumentosErrores.DecisionTramiteInvalido);
     }
@@ -145,7 +145,7 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         var m = new Mundo();
         var f = m.Archivo(TramiteA);
 
-        var r = await m.Guardar.HandleAsync(m.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(f.Id, null, null, true)], Ct);
+        var r = await m.Guardar.HandleAsync(Mundo.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(f.Id, null, null, true)], Ct);
 
         r.Error!.Codigo.Should().Be(CargaDocumentosErrores.DecisionNoReemplazable);
     }
@@ -156,7 +156,7 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         var m = new Mundo();
         m.Lote.Kind = CargaDocumentosTipoLote.Documentos;
 
-        var r = await m.Guardar.HandleAsync(m.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(Guid.NewGuid(), true, null, null)], Ct);
+        var r = await m.Guardar.HandleAsync(Mundo.Principal, m.Lote.Id, [new DecisionLicenciaEntrada(Guid.NewGuid(), true, null, null)], Ct);
 
         r.Error!.Codigo.Should().Be(CargaDocumentosErrores.LoteNoEncontrado);
     }
@@ -187,14 +187,14 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         var d = await m.Adjuntar.HandleAsync(new ArchivoLoteReclamado(m.Lote, f), Ct);
 
         d.Should().Be(AdjuntoArchivoDesenlace.Omitido);
-        await m.Puerto.DidNotReceiveWithAnyArgs().AdjuntarAsync(default, default, default, default!, default, default!, default);
+        await m.Puerto.DidNotReceiveWithAnyArgs().AdjuntarAsync(default, default, default, default!, default, default!, Ct);
     }
 
     [Fact]
     public async Task Adjuntar_con_Quipux_falla_con_quipux_solo_lectura()
     {
         var m = new Mundo();
-        m.Puerto.QuipuxSoloLecturaAsync(default, default).ReturnsForAnyArgs(true);
+        m.Puerto.QuipuxSoloLecturaAsync(default, Ct).ReturnsForAnyArgs(true);
         var f = m.Archivo(TramiteA);
 
         var d = await m.Adjuntar.HandleAsync(new ArchivoLoteReclamado(m.Lote, f), Ct);
@@ -214,7 +214,7 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         var d = await m.Adjuntar.HandleAsync(new ArchivoLoteReclamado(m.Lote, f), Ct);
 
         d.Should().Be(AdjuntoArchivoDesenlace.Fallido);
-        await m.Puerto.DidNotReceiveWithAnyArgs().AdjuntarAsync(default, default, default, default!, default, default!, default);
+        await m.Puerto.DidNotReceiveWithAnyArgs().AdjuntarAsync(default, default, default, default!, default, default!, Ct);
     }
 
     [Fact]
@@ -229,7 +229,7 @@ public sealed class LicenciasOtRevisionYAdjuntoTests
         var d = await m.Adjuntar.HandleAsync(new ArchivoLoteReclamado(m.Lote, f), Ct);
 
         d.Should().Be(AdjuntoArchivoDesenlace.Fallido);
-        await m.Puerto.DidNotReceiveWithAnyArgs().AdjuntarAsync(default, default, default, default!, default, default!, default);
+        await m.Puerto.DidNotReceiveWithAnyArgs().AdjuntarAsync(default, default, default, default!, default, default!, Ct);
     }
 
     [Fact]
@@ -262,7 +262,7 @@ public sealed class LicenciasOtEndurecimientoTests
         };
         var archivo = new CargaDocumentosFile { Id = Guid.NewGuid(), BatchId = lote.Id, TenantId = lote.TenantId, OriginalName = "x.pdf", StoragePath = "tmp/x", Mimetype = CargaDocumentosFormato.Pdf };
         var temporales = Substitute.For<ICargaDocumentosTemporales>();
-        temporales.LeerAsync(default, default, default, default!, default!, default).ReturnsForAnyArgs(async ci =>
+        temporales.LeerAsync(default, default, default, default!, default!, Ct).ReturnsForAnyArgs(async ci =>
         {
             await ci.ArgAt<Stream>(4).WriteAsync("%PDF-1.4 x"u8.ToArray());
             return true;
@@ -277,8 +277,8 @@ public sealed class LicenciasOtEndurecimientoTests
         var accion = async () => await h.HandleAsync(new ArchivoLoteReclamado(lote, archivo), Ct);
 
         await accion.Should().ThrowAsync<InvalidOperationException>();
-        await ocr.DidNotReceiveWithAnyArgs().EjecutarAsync(default!, default);
-        await repo.DidNotReceiveWithAnyArgs().GuardarAnalisisAsync(default, default, default, default!, default, default);
+        await ocr.DidNotReceiveWithAnyArgs().EjecutarAsync(default!, Ct);
+        await repo.DidNotReceiveWithAnyArgs().GuardarAnalisisAsync(default, default, default, default!, default, Ct);
     }
 
     [Fact]
@@ -318,7 +318,7 @@ public sealed class LicenciasOtEndurecimientoTests
         var cargas = 0;
         Task<LicenciasOtFoto> Cargar() { cargas++; return Task.FromResult(new LicenciasOtFoto(new Dictionary<Guid, TramiteLicenciaDatos>(), [], [])); }
         await fresco.ObtenerAsync(loteId, Cargar);
-        repo.CancelarAsync(default, default, default, default, default, default)
+        repo.CancelarAsync(default, default, default, default, default, Ct)
             .ReturnsForAnyArgs(new CancelarLoteCargaResultado(CancelarLoteCargaEstado.Cancelado, null));
         var h = new CancelarLoteCargaDocumentosHandler(repo, Substitute.For<ICargaDocumentosTemporales>(), null, fresco);
         var principal = CargaDocumentosPrincipal.DeUsuario(Guid.NewGuid(), CargaDocumentosPerfil.Ot, Guid.NewGuid(), Guid.NewGuid());
