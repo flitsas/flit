@@ -59,10 +59,11 @@ export const COLUMNAS_BANDEJA: DataTableColumn<FilaBandeja>[] = [
   {
     key: "plazoLegal",
     header: "Plazo legal",
-    // Solo «Caducado el …» o «Prescrito el …»; vacía en lo demás. No dice qué hacer (eso es asesoría; espera al abogado).
+    // Solo «Caducado el …» o «Prescrito el …»; en lo demás, «—» como las otras columnas (en celular una celda en blanco
+    // se confunde con que no cargó). No dice qué hacer (eso es asesoría; espera al abogado).
     render: (f) => {
       const e = plazoLegal(f.estadoLegal, f.fechaCaducidad, f.fechaPrescripcion, formatoFecha);
-      return e ? <StatusBadge label={e.texto} tone={e.tono} /> : null;
+      return e ? <StatusBadge label={e.texto} tone={e.tono} /> : "—";
     },
   },
   { key: "etapaSimit", header: "Etapa en SIMIT", render: (f) => (f.etapaSimit ? <Chip e={etapaSimit(f.etapaSimit)} /> : "—") },

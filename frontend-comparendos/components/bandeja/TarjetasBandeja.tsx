@@ -55,7 +55,8 @@ export function TarjetasBandeja({
             aria-label={conteo === undefined ? t.texto : `${t.texto}: ${conteo} comparendo${conteo === 1 ? "" : "s"}`}
             onClick={() => (t.tipo === "ventana" ? onVentana(activo ? "" : t.id) : onPlazo(activo ? "" : t.id))}
             cifra={conteo === undefined ? "—" : conteo.toLocaleString("es-CO")}
-            etiqueta={t.texto}
+            // En celular (casillas de 86 px) «Sin descuento» se parte en dos líneas: todas reservan dos, así las cifras quedan alineadas.
+            etiqueta={<span className="block max-sm:min-h-8">{t.texto}</span>}
             icono={t.disco}
           />
         );
