@@ -7,11 +7,10 @@ const sesion = vi.hoisted(() => ({ actual: null as SesionComparendos | null }));
 vi.mock("@/components/ComparendosShell", () => ({
   useSesion: () => ({ sesion: sesion.actual, cargando: false, error: null }),
 }));
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
+vi.mock("next/navigation", async () => await import("./mockNavegacion"));
 
 import Page from "@/app/(app)/reportes/consultas/page";
+import { reiniciarNavegacion } from "./mockNavegacion";
 import { describirFrecuencia, separarCorreos } from "@/components/consultas-personalizadas/ProgramarEnvio";
 import type { GuardarProgramacion } from "@/lib/api/consultas-personalizadas";
 import { ID_FABRICA_SIN_GESTION, PROGRAMADA, instalarServidor, type OpcionesMock } from "./mockServidor";
@@ -47,7 +46,10 @@ const chips = () => screen.queryAllByTestId("cmp-query-programar-chip").map((c) 
 const posts = (peticiones: { metodo: string; ruta: string; cuerpo: unknown }[]) =>
   peticiones.filter((p) => p.metodo === "POST" && p.ruta === "/programaciones").map((p) => p.cuerpo as GuardarProgramacion);
 
-beforeEach(() => window.history.replaceState(null, "", "/reportes/consultas"));
+beforeEach(() => {
+  reiniciarNavegacion();
+  window.history.replaceState(null, "", "/reportes/consultas");
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("cmp-query · programar envío", () => {

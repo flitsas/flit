@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ETIQUETA_PUNTO_CLS, etiquetaKit } from "@flit/ui/StatusBadge";
 import { useSesion } from "@/components/ComparendosShell";
 import { Encabezado } from "@/components/Pantalla";
@@ -38,21 +38,24 @@ const rowKey = (fila: ComparendoQueryRow) => fila.id;
 
 /**
  * La empresa del SuperAdmin vive en `?empresa=` (mismo nombre que el resto de pestañas de Reportes): así viaja entre
- * pestañas y dentro del enlace copiado. Se escribe con `replaceState`, que Next sincroniza con `useSearchParams`.
+ * pestañas y dentro del enlace copiado. Se cambia con `router.replace`: `window.history.replaceState` escribía la URL pero
+ * `useSearchParams` no se enteraba, y el selector volvía a «Todas las empresas» con el diálogo pidiendo elegir empresa.
  */
-function cambiarEmpresa(empresa: string | null) {
+function urlConEmpresa(empresa: string | null): string {
   const url = new URL(window.location.href);
   if (empresa) url.searchParams.set("empresa", empresa);
   else url.searchParams.delete("empresa");
   // La consulta armada no viaja a otra empresa: sus fichas (un NIT, un organismo) son de la anterior y darían 0 sin
   // explicación. Se empieza de cero.
   url.searchParams.delete("q");
-  window.history.replaceState(window.history.state, "", url);
+  return `${url.pathname}${url.search}`;
 }
 
 function Contenido() {
   const { sesion } = useSesion();
   const params = useSearchParams();
+  const router = useRouter();
+  const cambiarEmpresa = useCallback((empresa: string | null) => router.replace(urlConEmpresa(empresa), { scroll: false }), [router]);
   const esSuperAdmin = !!sesion?.usuario.esSuperAdmin;
   // Solo el SuperAdmin elige empresa; los demás consultan la suya (el servidor la fija por la sesión).
   const empresa = esSuperAdmin ? params.get("empresa") || null : null;
