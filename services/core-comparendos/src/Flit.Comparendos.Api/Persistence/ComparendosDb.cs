@@ -76,6 +76,7 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
     public DbSet<Exportacion> Exportaciones => Set<Exportacion>();
     public DbSet<ConsultaGuardada> ConsultasGuardadas => Set<ConsultaGuardada>();
     public DbSet<ConsultaProgramada> ConsultasProgramadas => Set<ConsultaProgramada>();
+    public DbSet<InformeProgramado> InformesProgramados => Set<InformeProgramado>();
     public DbSet<CorreoEntrante> CorreosEntrantes => Set<CorreoEntrante>();
     public DbSet<CorreoEntranteAdjunto> CorreoEntranteAdjuntos => Set<CorreoEntranteAdjunto>();
     public DbSet<BuzonEstado> BuzonEstado => Set<BuzonEstado>();
@@ -185,6 +186,17 @@ public sealed class ComparendosDb(DbContextOptions<ComparendosDb> options) : DbC
             e.Property(x => x.Asunto).HasMaxLength(200);
             e.Property(x => x.Cuerpo).HasMaxLength(20000);
             e.HasOne<ConsultaGuardada>().WithMany().HasForeignKey(x => x.ConsultaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.Activa, x.ProximaEjecucion });
+            e.HasIndex(x => x.TenantId);
+        });
+        m.Entity<InformeProgramado>(e =>
+        {
+            e.ToTable("informe_programado");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Periodicidad).HasMaxLength(10);
+            e.Property(x => x.UltimoResultado).HasMaxLength(300);
+            e.Property(x => x.Asunto).HasMaxLength(200);
+            e.Property(x => x.Cuerpo).HasMaxLength(20000);
             e.HasIndex(x => new { x.Activa, x.ProximaEjecucion });
             e.HasIndex(x => x.TenantId);
         });

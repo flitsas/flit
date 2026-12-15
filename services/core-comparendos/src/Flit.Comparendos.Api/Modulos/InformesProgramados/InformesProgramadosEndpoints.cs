@@ -1,0 +1,85 @@
+using Flit.Comparendos.Api.Modulos.Bandeja;
+using Flit.Comparendos.Api.Modulos.Comun;
+using Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
+using Flit.Comparendos.Api.Modulos.Correo;
+using Flit.Comparendos.Api.Modulos.Reportes;
+using Flit.Comparendos.Api.Persistence;
+using Flit.Comparendos.Api.Plataforma;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace Flit.Comparendos.Api.Modulos.InformesProgramados;
+
+/// <summary>
+/// Frente 6 — <c>/reportes/informes-programados</c>. Todas exigen programar Y ver reportes (lo que sale es el informe gerencial), con
+/// el mismo alcance que <c>informe-gerencial.pdf</c>. La escritura del SuperAdmin es la misma excepción acotada de los envíos del
+/// Frente 7: solo sobre la empresa de <c>?empresa=</c> y con la marca <c>por_superadmin</c> en la auditoría.
+/// </summary>
+public static class InformesProgramadosEndpoints
+{
+    public static WebApplication MapInformesProgramados(this WebApplication app, string prefijo)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        var g = app.MapGroup($"{prefijo}/reportes/informes-programados").RequirePermiso(Permisos.ReportesProgramar).RequirePermiso(Permisos.ReportesVer);
+        g.MapGet("", Listar);
+        g.MapPost("", Guardar);
+        g.MapDelete("/{id:guid}", Borrar);
+        g.MapPost("/{id:guid}/enviar-ahora", EnviarAhora);
+        return app;
+    }
+
+    /// <summary>La empresa de la petición: la del usuario (con módulo de Reportes) o la que eligió el SuperAdmin. Nada más la elige.</summary>
+    private static async Task<Guid> EmpresaAsync(UsuarioActual usuario, Capacidades capacidades, Guid? empresa, Reloj reloj, CancellationToken ct)
+    {
+        if (usuario.EsSuperAdmin && empresa is null)
+            throw new ReglaException("EMPRESA_REQUERIDA", "Elige una empresa para programar el informe gerencial.", StatusCodes.Status400BadRequest);
+        var a = await ReportesEndpoints.AlcanceAsync(usuario, capacidades, empresa, null, null, null, reloj, ct).ConfigureAwait(false);
+        return a.Tenant!.Value;
+    }
+
+    private static async Task<IResult> Listar(Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, CancellationToken ct)
+    {
+        var tenant = await EmpresaAsync(usuario, capacidades, empresa, reloj, ct).ConfigureAwait(false);
+        return Results.Ok(await new RepositorioInformesProgramados(db, reloj).ListarAsync(tenant, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false));
+    }
+
+    private static async Task<IResult> Guardar(Guid? empresa, [FromBody] GuardarInformeProgramadoRequest? body, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db,
+        Reloj reloj, Auditoria auditoria, CancellationToken ct)
+    {
+        var tenant = await EmpresaAsync(usuario, capacidades, empresa, reloj, ct).ConfigureAwait(false);
+        return Results.Ok(await new RepositorioInformesProgramados(db, reloj).GuardarAsync(tenant, usuario.Id, body, usuario.EsSuperAdmin, auditoria, ct).ConfigureAwait(false));
+    }
+
+    private static async Task<IResult> Borrar(Guid id, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, Auditoria auditoria, CancellationToken ct)
+    {
+        var tenant = await EmpresaAsync(usuario, capacidades, empresa, reloj, ct).ConfigureAwait(false);
+        await new RepositorioInformesProgramados(db, reloj).BorrarAsync(tenant, usuario.Id, id, usuario.EsSuperAdmin, auditoria, ct).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> EnviarAhora(Guid id, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, ConsultaBandeja bandeja,
+        ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, ILoggerFactory logs, Auditoria auditoria, CancellationToken ct)
+    {
+        var tenant = await EmpresaAsync(usuario, capacidades, empresa, reloj, ct).ConfigureAwait(false);
+        var p = await new RepositorioInformesProgramados(db, reloj).ParaUsarAsync(tenant, id, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false)
+            ?? throw ReglaException.NoEncontrado("La programación");
+        // Los dos topes del Frente 7, con sus mismas constantes. El de la hora es por empresa y cuenta solo los informes.
+        var haceUnaHora = reloj.Ahora - EnvioConsultasProgramadas.VentanaEnviosInmediatos;
+        var enviadosEstaHora = await db.AuditoriasConfiguracion.CountAsync(a => a.TenantId == p.TenantId && a.Entidad == RepositorioInformesProgramados.Entidad
+            && a.Accion == ProgramacionesDeFlit.EnviarAhora && a.RegistradoEn >= haceUnaHora, ct).ConfigureAwait(false);
+        if (enviadosEstaHora >= EnvioConsultasProgramadas.MaxEnviosInmediatosPorHora)
+            throw new ReglaException("LIMITE_ENVIOS_INMEDIATOS", "Llegaste al límite de envíos inmediatos por hora; los programados siguen saliendo.", StatusCodes.Status429TooManyRequests);
+        // Se reserva con un UPDATE condicional: dos clics a la vez no pasan los dos.
+        var ahora = reloj.Ahora;
+        var limite = ahora - EnvioConsultasProgramadas.EsperaEnviarAhora;
+        var reservada = await db.InformesProgramados.Where(x => x.Id == p.Id && x.TenantId == tenant && (x.UltimaEjecucion == null || x.UltimaEjecucion <= limite))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.UltimaEjecucion, ahora), ct).ConfigureAwait(false);
+        if (reservada == 0)
+            throw new ReglaException("ENVIO_RECIENTE", "Espera 2 minutos entre envíos de este informe.", StatusCodes.Status429TooManyRequests);
+        var envio = new EnvioInformesProgramados(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioInformesProgramados>());
+        var resultado = await envio.EnviarAhoraAsync(p, ct).ConfigureAwait(false);
+        auditoria.Registrar(p.TenantId, RepositorioInformesProgramados.Entidad, p.Id, ProgramacionesDeFlit.EnviarAhora, ProgramacionesDeFlit.Cambios(usuario.EsSuperAdmin, "resultado", resultado));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new ConsultasPersonalizadasEndpoints.EnvioAhoraDto(resultado));
+    }
+}
