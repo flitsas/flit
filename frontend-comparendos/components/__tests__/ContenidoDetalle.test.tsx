@@ -16,7 +16,9 @@ const sesion = { current: { usuario: { id: "u1", esSuperAdmin: false }, permisos
 vi.mock("@/components/ComparendosShell", () => ({ useSesion: () => ({ sesion: sesion.current, cargando: false, error: null }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
 
+const pasoFalla = { codigo: "ReintentarEnvioDp", texto: "El DP no se pudo enviar: reintente el envío", seccion: "Dp", urgencia: "Urgente", dias: null, fecha: null };
 const detalle = {
+  siguientePaso: pasoFalla,
   id: "c1",
   numero: "11001000000012345",
   placa: "ABC123",
@@ -136,10 +138,10 @@ afterEach(() => {
 });
 
 describe("detalle del comparendo como página (rediseño S1)", () => {
-  it("una sola columna: cabecera → barra → resumen → línea de tiempo → contraventor → DP → pago → datos", async () => {
+  it("una sola columna: cabecera → qué conviene hacer → barra → resumen → línea de tiempo → contraventor → DP → pago → datos", async () => {
     montar();
     const cabecera = await screen.findByTestId("detalle-cabecera");
-    const orden = ["detalle-cabecera", "detalle-barra", "detalle-tarjetas", "detalle-timeline", "detalle-contraventor", "detalle-dp", "detalle-pago", "detalle-pestanas"].map((t) =>
+    const orden = ["detalle-cabecera", "detalle-siguiente-paso", "detalle-barra", "detalle-tarjetas", "detalle-timeline", "detalle-contraventor", "detalle-dp", "detalle-pago", "detalle-pestanas"].map((t) =>
       screen.getByTestId(t),
     );
     for (let i = 1; i < orden.length; i++) expect(orden[i - 1].compareDocumentPosition(orden[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -496,5 +498,93 @@ describe("Frente 7: la cabecera del detalle ya no tiene semáforo", () => {
     con({ estadoLegal: "Prescrito", ventanaDescuento: "SinDescuento", finDescuentoVigente: null }, { prescripcion: "2029-11-03" });
     montar();
     expect(await screen.findByTestId("detalle-cabecera")).toHaveTextContent("Prescrito el 03 de nov de 2029");
+  });
+});
+
+// Frente 4: «Qué conviene hacer» y la línea de tiempo con resultado y repeticiones agrupadas.
+describe("Frente 4: qué conviene hacer", () => {
+  const empresa = { id: "e1", nombre: "E", capacidades: { derechosPeticion: true, consultaContraventor: true, cambioContraventor: true, ocr: false, reportes: false } };
+  const conSesion = (permisos: string[], extra: Record<string, unknown> = {}) => {
+    sesion.current = { usuario: { id: "u1", esSuperAdmin: false }, permisos, empresa, ...extra };
+  };
+  const servir = (d: unknown, eventos: unknown[] = []) =>
+    apiFetch.mockImplementation((ruta: string) => {
+      if (ruta === "/comparendos/c1") return Promise.resolve(d);
+      if (ruta.endsWith("/timeline")) return Promise.resolve(eventos);
+      return Promise.resolve([]);
+    });
+
+  it("muestra la urgencia, el texto y el botón del paso, y el botón salta a la sección sin abrir modales", async () => {
+    conSesion(["comparendos.dp.enviar"]);
+    servir(detalle);
+    montar();
+    const tarjeta = await screen.findByTestId("detalle-siguiente-paso");
+    expect(tarjeta).toHaveTextContent("Urgente");
+    expect(tarjeta).toHaveTextContent("El DP no se pudo enviar: reintente el envío");
+    fireEvent.click(within(tarjeta).getByRole("button", { name: "Reintentar envío" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("detalle-dp").querySelector("[data-resaltado='si']")).not.toBeNull());
+  });
+
+  it("sin el permiso, sin la capacidad o en solo lectura: solo texto, sin botón", async () => {
+    servir(detalle);
+    conSesion(["comparendos.comparendo.observar"]);
+    const a = montar();
+    expect(within(await screen.findByTestId("detalle-siguiente-paso")).queryByRole("button")).toBeNull();
+    a.unmount();
+    conSesion(["comparendos.dp.enviar"], { empresa: { ...empresa, capacidades: { ...empresa.capacidades, derechosPeticion: false } } });
+    const b = montar();
+    expect(within(await screen.findByTestId("detalle-siguiente-paso")).queryByRole("button")).toBeNull();
+    b.unmount();
+    sesion.current = { usuario: { id: "u1", esSuperAdmin: true }, permisos: [], empresa };
+    montar();
+    const t = await screen.findByTestId("detalle-siguiente-paso");
+    expect(t).toHaveTextContent("El DP no se pudo enviar");
+    expect(within(t).queryByRole("button")).toBeNull();
+  });
+
+  it("«Enviar aviso» lleva a las acciones de la cabecera y las resalta", async () => {
+    conSesion(["comparendos.avisos.enviar"]);
+    servir({ ...detalle, siguientePaso: { codigo: "EnviarAviso", texto: "Avise al conductor", seccion: "Aviso", urgencia: "Revisar", dias: null, fecha: null } });
+    montar();
+    fireEvent.click(within(await screen.findByTestId("detalle-siguiente-paso")).getByRole("button", { name: "Enviar aviso" }));
+    await waitFor(() => expect(screen.getByTestId("detalle-acciones")).toHaveAttribute("data-resaltado", "si"));
+  });
+
+  it("al día no lleva botón; sin siguientePaso (servidor viejo) no hay tarjeta", async () => {
+    conSesion([]);
+    servir({ ...detalle, siguientePaso: { codigo: "SinPendientes", texto: "Sin acciones pendientes", seccion: "Ninguna", urgencia: "AlDia", dias: null, fecha: null } });
+    const a = montar();
+    const t = await screen.findByTestId("detalle-siguiente-paso");
+    expect(t).toHaveTextContent("Al día");
+    expect(within(t).queryByRole("button")).toBeNull();
+    a.unmount();
+    servir({ ...detalle, siguientePaso: undefined });
+    montar();
+    await screen.findByTestId("detalle-cabecera");
+    expect(screen.queryByTestId("detalle-siguiente-paso")).toBeNull();
+  });
+
+  it("la línea de tiempo muestra el resultado (con ahorro solo si el favorable está confirmado) y agrupa lo repetido", async () => {
+    conSesion([]);
+    const dp = (sentido: string) => ({ id: "d1", radicado: "DP-1", estado: "Respondido", fechaRadicacion: "2026-11-04T15:00:00Z", fechaLimiteRespuestaOt: null, correosDestino: [], documentoArchivoId: "a1", comunicacionId: null, valorAlRadicar: 633232, respuesta: { sentido, origen: null, respuestaFecha: "2026-11-28T15:00:00Z" } });
+    const ev = (id: string, tipo: string) => ({ id, tipo, ocurridoEn: "2026-11-26T15:00:00Z", actorTipo: "Sistema", actorNombre: "Sistema", descripcion: "Correo abierto", datos: null, relacionadoTipo: null, relacionadoId: null });
+    servir({ ...detalle, dp: dp("Favorable") }, [ev("1", "ComunicacionEstado"), ev("2", "ComunicacionEstado"), ev("3", "ComunicacionEstado"), ev("4", "DpEnviado")]);
+    const a = montar();
+    const r = await screen.findByTestId("timeline-resultado");
+    expect(r).toHaveTextContent("Favorable confirmado");
+    expect(r).toHaveTextContent("24 días");
+    expect(r).toHaveTextContent("Ahorro: $");
+    const linea = screen.getByTestId("detalle-timeline");
+    expect(await within(linea).findByText("Estado del correo · 3 veces")).toBeInTheDocument();
+    expect(within(linea).queryAllByText("Estado del correo", { selector: "span" })).toHaveLength(0);
+    fireEvent.click(within(linea).getByRole("button", { name: "Ver las 3" }));
+    expect(within(linea).getAllByText("Estado del correo", { selector: "span" })).toHaveLength(3);
+    a.unmount();
+    servir({ ...detalle, dp: dp("FavorablePorConfirmar") });
+    montar();
+    const r2 = await screen.findByTestId("timeline-resultado");
+    expect(r2).toHaveTextContent("Favorable por confirmar");
+    expect(r2).not.toHaveTextContent("Ahorro");
   });
 });
