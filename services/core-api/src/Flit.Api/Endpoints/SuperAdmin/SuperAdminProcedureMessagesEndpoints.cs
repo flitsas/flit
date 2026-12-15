@@ -6,8 +6,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace Flit.Api.Endpoints.SuperAdmin;
 
 /// <summary>
-/// Épica #14775 (HU 2.1, ADR-0091) — muro espejo de mensajes por trámite para SuperAdmin en Operación
-/// (<c>/api/v1/superadmin/tramites/instances/{id}/messages</c>).
+/// Épica #14775 (HU 2.1, ADR-0091; HU #15078 hilos por canal, ADR-0102) — muro espejo de mensajes por trámite para SuperAdmin
+/// en Operación (<c>/api/v1/superadmin/tramites/instances/{id}/messages</c>) con <c>?thread=</c>: <c>organismo-plataforma</c>
+/// por defecto (G2) y <c>gestor-plataforma</c> en lectura y escritura; <c>gestor-organismo</c> solo lectura (403 <c>hilo_solo_lectura</c>).
 /// Hereda <c>SuperAdminPolicy</c> del grupo <c>/api/v1/superadmin</c>, garantizando <c>403 Forbidden</c>
 /// para gestores (<c>AdminCompany</c>, <c>Radicador</c>, jefes de red) y usuarios OT.
 /// </summary>
@@ -49,6 +50,7 @@ public static class SuperAdminProcedureMessagesEndpoints
 
     private static async Task<IResult> ListAsync(
         Guid id,
+        [FromQuery] string? thread,
         HttpContext httpContext,
         ListProcedureMessagesHandler handler,
         CancellationToken cancellationToken)
@@ -56,12 +58,13 @@ public static class SuperAdminProcedureMessagesEndpoints
         if (!TryBuildSuperAdminCaller(httpContext.User, out var caller))
             return Results.Unauthorized();
 
-        var result = await handler.HandleAsync(id, caller!, cancellationToken).ConfigureAwait(false);
+        var result = await handler.HandleAsync(id, ProcedureMessageHttpResults.ThreadOrDefault(thread, ProcedureMessageThread.OrganismoPlataforma), caller!, cancellationToken).ConfigureAwait(false);
         return ProcedureMessageHttpResults.ToListResult(result);
     }
 
     private static async Task<IResult> PublishAsync(
         Guid id,
+        [FromQuery] string? thread,
         [FromBody] PublishMessageHttpRequest? body,
         HttpContext httpContext,
         PublishProcedureMessageHandler handler,
@@ -70,7 +73,7 @@ public static class SuperAdminProcedureMessagesEndpoints
         if (!TryBuildSuperAdminCaller(httpContext.User, out var caller))
             return Results.Unauthorized();
 
-        var result = await handler.HandleAsync(id, body?.Body, caller!, cancellationToken).ConfigureAwait(false);
+        var result = await handler.HandleAsync(id, ProcedureMessageHttpResults.ThreadOrDefault(thread, ProcedureMessageThread.OrganismoPlataforma), body?.Body, caller!, cancellationToken).ConfigureAwait(false);
         return ProcedureMessageHttpResults.ToPublishResult(
             result,
             msg => $"/api/v1/superadmin/tramites/instances/{id}/messages/{msg.Id}");
@@ -79,6 +82,7 @@ public static class SuperAdminProcedureMessagesEndpoints
     private static async Task<IResult> EditAsync(
         Guid id,
         Guid messageId,
+        [FromQuery] string? thread,
         [FromBody] EditMessageHttpRequest? body,
         HttpContext httpContext,
         EditProcedureMessageHandler handler,
@@ -87,7 +91,7 @@ public static class SuperAdminProcedureMessagesEndpoints
         if (!TryBuildSuperAdminCaller(httpContext.User, out var caller))
             return Results.Unauthorized();
 
-        var result = await handler.HandleAsync(id, messageId, body?.Body, caller!, cancellationToken).ConfigureAwait(false);
+        var result = await handler.HandleAsync(id, ProcedureMessageHttpResults.ThreadOrDefault(thread, ProcedureMessageThread.OrganismoPlataforma), messageId, body?.Body, caller!, cancellationToken).ConfigureAwait(false);
         return ProcedureMessageHttpResults.ToEditResult(result);
     }
 
@@ -102,13 +106,7 @@ public static class SuperAdminProcedureMessagesEndpoints
             ?? user.FindFirstValue(ClaimTypes.Name)
             ?? "Super Administrador";
 
-        caller = new ProcedureMessageCaller(
-            UserId: userId,
-            DisplayName: displayName,
-            Side: ProcedureMessageAuthorSide.SuperAdmin,
-            IsSuperAdmin: true,
-            OtTenantId: null,
-            TransitOfficeIdOverride: null);
+        caller = ProcedureMessageCaller.ForSuperAdmin(userId, displayName);
 
         return true;
     }
