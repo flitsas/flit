@@ -56,9 +56,10 @@ public sealed class PdfVehiculoAjustesPdfTests
     {
         var texto = PdfDePrueba.Texto(PdfVehiculo.Generar(Contenido(), GeneradoEn));
 
-        PdfDePrueba.Tiene(texto, "Nombre del lote: Express TST319 Tipo de análisis: Diagnóstico Simple Empresa: Empresa Demo FLIT Usuario: Usuario Demo Placa: TST319 Fecha y hora de generación: 12/11/2026 12:09:49 DATOS DEL VEHÍCULO")
-            .Should().BeTrue($"la cabecera lleva lote, modo, empresa, usuario, placa y fecha: {texto}");
+        PdfDePrueba.Tiene(texto, "Placa: TST319 Fecha y hora de generación: 12/11/2026 12:09:49 DATOS DEL VEHÍCULO")
+            .Should().BeTrue($"la cabecera lleva solo placa y fecha de generación: {texto}");
         texto.Should().NotContainAny([.. FilasQuitadas.Select(PdfDePrueba.Plano)]);
+        texto.Should().NotContainAny(["Nombre del lote:", "Tipo de análisis:", "Empresa:", "Usuario:"]);
     }
 
     // 1b — la nota es un pie compacto «NOTA: …» en cada página (sin el recuadro de antes, donde «NOTA» iba en su propia línea).
@@ -186,14 +187,15 @@ public sealed class PdfVehiculoAjustesPdfTests
     }
 
     [Fact]
-    public void Version_de_plantilla_sube_por_los_ajustes() => PdfVehiculo.VersionPlantilla.Should().Be(9);
+    public void Version_de_plantilla_sube_por_los_ajustes() => PdfVehiculo.VersionPlantilla.Should().Be(11);
 
     // Ampliación del usuario — la Fecha de la grilla de fuentes del avalúo sale dd/MM/yyyy.
     [Fact]
     public void Fecha_de_la_fuente_del_avaluo_sale_dd_MM_yyyy()
     {
         var avaluo = PdfDePrueba.Seccion(PdfDePrueba.SinPies(PdfDePrueba.Texto(PdfVehiculo.Generar(Contenido(), GeneradoEn))), "AVALÚO COMERCIAL");
-        PdfDePrueba.Tiene(avaluo, "Fasecolda OK $ 55.100.000 No hay datos 12/11/2026").Should().BeTrue(avaluo);
+        PdfDePrueba.Tiene(avaluo, "OK $ 55.100.000 No hay datos 12/11/2026").Should().BeTrue(avaluo);
+        avaluo.Should().NotContain("Fasecolda");
         avaluo.Should().NotContain("2026-11-12");
     }
 

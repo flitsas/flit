@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Flit.Diagnostico.Api.Persistence;
 using Flit.Diagnostico.Api.Plataforma;
 
 namespace Flit.Diagnostico.Api.Modulos.Configuracion;
@@ -19,9 +20,20 @@ internal static class ConfiguracionEndpoints
         api.MapPut(Ruta, Editar).RequirePermiso(Permisos.ConfiguracionEditar).WithName("EditarConfiguracionOperativa");
     }
 
-    private static async Task<IResult> Obtener(ServicioConfiguracion servicio, Consultas.FuentesDisponibles fuentes, CancellationToken ct) =>
-        Results.Ok(ConfiguracionDto.De(await servicio.VigenteAsync(ct).ConfigureAwait(false), fuentes.Todas()));
+    private static async Task<IResult> Obtener(
+        ServicioConfiguracion servicio, DiagnosticoDb db, Consultas.FuentesDisponibles fuentes, IResolutorNombresUsuario nombres, CancellationToken ct)
+    {
+        var configuracion = await servicio.VigenteAsync(ct).ConfigureAwait(false);
+        var cambios = await CambiosContratoLista.UltimosAsync(db, configuracion.TenantId, nombres, ct).ConfigureAwait(false);
+        return Results.Ok(ConfiguracionDto.De(configuracion, fuentes.Todas(), cambios));
+    }
 
-    private static async Task<IResult> Editar(JsonElement cuerpo, ServicioConfiguracion servicio, Consultas.FuentesDisponibles fuentes, CancellationToken ct) =>
-        Results.Ok(ConfiguracionDto.De(await servicio.EditarOperativaAsync(cuerpo, ct).ConfigureAwait(false), fuentes.Todas()));
+    private static async Task<IResult> Editar(
+        JsonElement cuerpo, ServicioConfiguracion servicio, DiagnosticoDb db, Consultas.FuentesDisponibles fuentes, IResolutorNombresUsuario nombres,
+        CancellationToken ct)
+    {
+        var configuracion = await servicio.EditarOperativaAsync(cuerpo, ct).ConfigureAwait(false);
+        var cambios = await CambiosContratoLista.UltimosAsync(db, configuracion.TenantId, nombres, ct).ConfigureAwait(false);
+        return Results.Ok(ConfiguracionDto.De(configuracion, fuentes.Todas(), cambios));
+    }
 }

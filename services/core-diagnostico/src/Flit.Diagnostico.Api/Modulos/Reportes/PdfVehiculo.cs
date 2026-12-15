@@ -42,8 +42,9 @@ internal static partial class PdfVehiculo
     /// tablas de 2 campos centradas, avalúo y persona sin partirse, y fechas ISO de la persona y del avalúo en dd/MM/yyyy.
     /// 9 = membrete (2026-11-19): cabecera centrada sin logo ni Diagnóstico ID, dictamen al final en recuadro, fechas sin hora (salvo la
     /// de generación) y pie «Certificado de Diagnóstico  Id. {GUID}   Página X/Y».
+    /// 11 = cabecera reducida (HU #14872): solo placa o VIN y fecha y hora de generación; sin lote, modo, empresa ni usuario.
     /// </summary>
-    public const int VersionPlantilla = 9;
+    public const int VersionPlantilla = 11;
 
     public const string ContentType = "application/pdf";
 
@@ -455,18 +456,15 @@ internal static partial class PdfVehiculo
     });
 
     /// <summary>
-    /// Filas de la cabecera, en hora Colombia. Sin placa, el VIN (o el identificador). El Diagnóstico ID ya no va aquí: sale en el pie
-    /// (<see cref="TextoIdPie"/>). La fecha de generación es la única del PDF que lleva la hora (HH:mm:ss).
+    /// Filas de la cabecera, en hora Colombia: solo identificación del vehículo (placa o VIN) y momento de generación. Lote, modo,
+    /// empresa y creador no se pintan (permanecen en <see cref="EncabezadoReporte"/> para la NOTA del pie). El Diagnóstico ID sale en
+    /// <see cref="TextoIdPie"/>. La fecha de generación es la única del PDF que lleva la hora (HH:mm:ss).
     /// </summary>
     internal static List<(string Etiqueta, string Valor)> FilasCabecera(EncabezadoReporte e, DateTimeOffset generado)
     {
         ArgumentNullException.ThrowIfNull(e);
         return
         [
-            ("Nombre del lote", e.NombreLote),
-            ("Tipo de análisis", e.TipoAnalisis),
-            ("Empresa", e.Empresa),
-            ("Usuario", e.UsuarioCreador),
             e.Placa is { } placa ? ("Placa", placa) : ("VIN", e.Vin ?? e.Identificador),
             ("Fecha y hora de generación", generado.ToOffset(VigenciaDelDia.OffsetColombia).ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture)),
         ];
@@ -731,16 +729,15 @@ internal static partial class PdfVehiculo
             col.Item().Element(c => Tabla(c,
             [
                 ("Valor sugerido", avaluo.ValorSugerido is { } valor ? Moneda(valor) : NoRegistra),
-                ("Fuente principal", NombreFuenteAvaluo(avaluo.FuentePrincipal)),
             ]));
         }
 
         if (avaluo.Fuentes is { Count: > 0 } fuentes)
         {
-            col.Item().Element(c => Grilla(c, ["Fuente", "Estado", "Valor", "Muestras", "Fecha"],
+            col.Item().Element(c => Grilla(c, ["Estado", "Valor", "Muestras", "Fecha"],
                 [.. fuentes.Select(f => new[]
                 {
-                    NombreFuenteAvaluo(f.Fuente), Estado(f.Estado), f.Valor is { } v ? Moneda(v) : NoRegistra,
+                    Estado(f.Estado), f.Valor is { } v ? Moneda(v) : NoRegistra,
                     f.Muestras?.ToString(CultureInfo.InvariantCulture) ?? NoRegistra, FechaCorta(f.Fecha),
                 })]));
         }

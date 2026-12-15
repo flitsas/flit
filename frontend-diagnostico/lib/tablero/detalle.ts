@@ -425,6 +425,7 @@ const TIPOS_ERROR: Record<string, string> = {
   DOCUMENTO_NO_HOMOLOGADO: "El tipo de documento del propietario no está homologado para el impuesto.",
   VEHICULO_NO_ENCONTRADO: "El vehículo no aparece en el impuesto.",
   VEHICULO_NO_CONSULTABLE: "El vehículo no se puede consultar en el impuesto.",
+  VEHICULO_NO_REGISTRADO: "El RUNT no registra el vehículo consultado.",
   REQUIERE_ACTUALIZACION: "El impuesto pide actualizar los datos del vehículo antes de consultar.",
   SIN_DOCUMENTO: "Falta el documento del propietario para consultar el impuesto.",
   SIN_MODELO: "Falta el modelo del vehículo para consultar el impuesto.",
