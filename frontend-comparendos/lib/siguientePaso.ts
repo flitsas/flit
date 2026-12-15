@@ -51,9 +51,6 @@ export function botonDelPaso(
   return { etiqueta: r.etiqueta, destino: r.destino };
 }
 
-/** «1 día» / «2 días»: la concordancia de los conteos que arma la pantalla. */
-export const diasTexto = (n: number) => `${n} ${n === 1 ? "día" : "días"}`;
-
 /** Una línea de contexto con datos que ya trae el detalle; null si no hay nada que sumar al texto del paso. */
 export function contextoDelPaso(d: DetalleComparendo, fecha: (v: string | null | undefined) => string): string | null {
   const p = d.siguientePaso;
@@ -67,7 +64,7 @@ export function contextoDelPaso(d: DetalleComparendo, fecha: (v: string | null |
       return d.dp?.fechaLimiteRespuestaOt ? `El plazo de respuesta venció el ${fecha(d.dp.fechaLimiteRespuestaOt)}.` : null;
     case "AsignarConductorDescuento":
     case "SolicitarCambioDescuento":
-      return d.situacion.finDescuentoVigente ? `El descuento termina el ${fecha(d.situacion.finDescuentoVigente)}${p.dias !== null ? ` (${diasTexto(p.dias)} hábiles)` : ""}.` : null;
+      return d.situacion.finDescuentoVigente ? `El descuento termina el ${fecha(d.situacion.finDescuentoVigente)}.` : null;
     default:
       return null;
   }
