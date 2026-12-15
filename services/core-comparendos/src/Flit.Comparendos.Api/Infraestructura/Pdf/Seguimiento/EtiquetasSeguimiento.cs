@@ -55,7 +55,7 @@ public static class EtiquetasSeguimiento
         ["ResolucionSancionatoria"] = "Resolución sancionatoria",
     };
 
-    /// <summary>Los tipos de evento que la pantalla ya etiqueta (los 30 de <c>EVENTO_TIMELINE</c>).</summary>
+    /// <summary>Los tipos de evento que la pantalla etiqueta: todos los de <c>EVENTO_TIMELINE</c> (el Frente 4 sumó los dos de DP que faltaban).</summary>
     public static readonly IReadOnlySet<string> EnLaPantalla = Evento.Keys.ToHashSet(StringComparer.Ordinal);
 
     public static string TituloDeEvento(string tipo) => Evento.TryGetValue(tipo, out var t) ? t : "Movimiento";
