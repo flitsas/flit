@@ -550,9 +550,12 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
   const [detalleTramite, setDetalleTramite] = useState<InstanceSummary | null>(null);
   const [detalleInitialPanel, setDetalleInitialPanel] =
     useState<TramiteDetalleInitialPanel | null>(null);
+  /** Ola muro-gestor (A-23) — `?hilo=` del enlace del correo: pestaña de mensajes al abrir el detalle. */
+  const [detalleInitialHilo, setDetalleInitialHilo] = useState<string | null>(null);
   const abrirDetalle = useCallback((item: InstanceSummary, opts?: OpenDetalleOptions) => {
     setDetalleTramite(item);
     setDetalleInitialPanel(opts?.panel ?? null);
+    setDetalleInitialHilo(null);
   }, []);
   /** HU #12362 — el detalle abierto es de un cliente hijo: solo consulta. */
   const detalleConsulta = isNetworkReadOnly(detalleTramite, currentTenantId);
@@ -675,6 +678,8 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
     const params = new URLSearchParams(window.location.search);
     const instanceIdParam = params.get('instanceId')?.trim();
     const tenantParam = params.get('t')?.trim() || undefined;
+    // Ola muro-gestor (A-23): `hilo` viaja tal cual; la tarjeta lo valida contra el enum (A-25).
+    const hiloParam = params.get('hilo');
     if (!instanceIdParam) return;
     let cancelled = false;
     void tramitesClient
@@ -707,6 +712,7 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
           canSubmit: false,
           prioritario: Boolean(detail.prioritario),
         };
+        setDetalleInitialHilo(hiloParam);
         setDetalleTramite(summary);
       })
       .catch(() => {
@@ -1899,11 +1905,13 @@ export function TramitesTable({ refreshKey = 0, onNewTramite, onBulkUpload }: Tr
         onClose={() => {
           setDetalleTramite(null);
           setDetalleInitialPanel(null);
+          setDetalleInitialHilo(null);
         }}
         instanceId={detalleTramite?.id ?? null}
         tenantId={isAdmin ? detalleTramite?.tenantId : undefined}
         item={detalleTramite}
         initialPanel={detalleInitialPanel}
+        initialHilo={detalleInitialHilo}
         // HU #12362 — trámite de un cliente hijo: solo lectura y sin gestión de documentos.
         readOnly={detalleConsulta}
         consultaMode={detalleConsulta}

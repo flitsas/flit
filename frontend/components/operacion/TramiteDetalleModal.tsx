@@ -189,6 +189,11 @@ export interface TramiteDetalleModalProps {
   consultaMode?: boolean;
   /** HU #12726 (C.2) — panel de trazabilidad abierto al montar (p. ej. clic en chip de estado). */
   initialPanel?: TramiteDetalleInitialPanel | null;
+  /**
+   * Ola muro-gestor (spec-ui A-23) — hilo del enlace del correo (`?hilo=`) que abre esa pestaña en la
+   * tarjeta de mensajes. La tarjeta lo valida y lo ignora si el viewer no puede verlo (A-25).
+   */
+  initialHilo?: string | null;
 }
 
 export function TramiteDetalleModal({
@@ -201,6 +206,7 @@ export function TramiteDetalleModal({
   readOnly: readOnlyProp = false,
   consultaMode = false,
   initialPanel = null,
+  initialHilo = null,
 }: TramiteDetalleModalProps) {
   const { isSuperAdmin: esSuperAdmin } = usePermissions();
   const readOnly = readOnlyProp || consultaMode;
@@ -1090,13 +1096,32 @@ export function TramiteDetalleModal({
               )}
             </div>
 
-            {/* Épica #14775 (HU 2.4) — Muro espejo de mensajes exclusivo para SuperAdmin. */}
-            {esSuperAdmin && !consultaMode && instanceId ? (
+            {/* Ola muro-gestor — tarjeta «Mensajes del trámite» por viewer (spec-ui §1):
+                - cabeza de red en consulta ⇒ los dos hilos del gestor de su hija, solo lectura (B4, A-3);
+                - SuperAdmin ⇒ sus tres pestañas (B5);
+                - usuario de la empresa ⇒ sus hilos con el organismo y la plataforma (A5, decisión D-2). */}
+            {consultaMode && instanceId ? (
+              <div className="mt-4" data-testid="cabeza-muro-mensajes-section">
+                <TramiteMuroMensajesCard
+                  procedureInstanceId={instanceId}
+                  viewer="gestor-cabeza"
+                  initialHilo={initialHilo}
+                />
+              </div>
+            ) : esSuperAdmin && instanceId ? (
               <div className="mt-4" data-testid="superadmin-muro-mensajes-section">
                 <TramiteMuroMensajesCard
                   procedureInstanceId={instanceId}
-                  surface="superadmin"
-                  isSuperAdmin
+                  viewer="superadmin"
+                  initialHilo={initialHilo}
+                />
+              </div>
+            ) : instanceId ? (
+              <div className="mt-4" data-testid="gestor-muro-mensajes-section">
+                <TramiteMuroMensajesCard
+                  procedureInstanceId={instanceId}
+                  viewer="gestor"
+                  initialHilo={initialHilo}
                 />
               </div>
             ) : null}
