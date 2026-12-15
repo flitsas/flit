@@ -32,6 +32,20 @@ channels:
       operationId: procedureStateChanged
       message:
         $ref: '#/components/messages/ProcedureStateChanged'
+  tramites.carga_documentos.lote_terminado:
+    description: |
+      El lote de carga masiva de documentos entre trámites terminó (`completado` o `completado_parcial`; HU #15006, Épica #14676).
+      Se emite una vez, en la misma transacción que cierra el lote (outbox): un cierre que revierte no notifica. El canal que
+      creó el lote lo usa para avisar (la tarjeta del listado hoy; otros canales se suscriben sin cambios) y consulta el detalle
+      con `GET /api/v1/tramites/carga-documentos/lotes/{id}/resultado`. Sin nombres de archivo ni datos personales.
+    bindings:
+      amqp:
+        is: routingKey
+        exchange: { name: flit.tramites, type: topic, durable: true, autoDelete: false, vhost: flit }
+    subscribe:
+      operationId: cargaDocumentosLoteTerminado
+      message:
+        $ref: '#/components/messages/CargaDocumentosLoteTerminado'
   tramites.identity_validation.requested:
     description: Se pidió una validación de identidad al proveedor (captura iniciada).
     bindings:
@@ -122,6 +136,27 @@ components:
         parte: { type: [string, 'null'], description: "comprador | vendedor | null" }
 
   messages:
+    CargaDocumentosLoteTerminado:
+      name: tramites.carga_documentos.lote_terminado
+      payload:
+        allOf:
+          - $ref: './comun/sobre.v1.yaml#/Sobre'
+          - type: object
+            properties:
+              data:
+                type: object
+                additionalProperties: false
+                required: [loteId, tenantId, principalKey, canal, estado, adjuntados, noCargados, fallidos, omitidos]
+                properties:
+                  loteId: { type: string, format: uuid }
+                  tenantId: { type: string, format: uuid }
+                  principalKey: { type: string, description: Quien creó el lote (identidad del canal). }
+                  canal: { type: string, description: "Canal que creó el lote (hoy 'tramites')." }
+                  estado: { type: string, enum: [completado, completado_parcial] }
+                  adjuntados: { type: integer }
+                  noCargados: { type: integer, description: fallidos + omitidos }
+                  fallidos: { type: integer }
+                  omitidos: { type: integer }
     ProcedureStateChanged:
       name: tramites.procedure.state_changed
       payload:

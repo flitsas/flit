@@ -412,3 +412,11 @@ export const RUNT_CONTINGENCY_MANAGE_PERMISSION = "runt_contingency.manage";
 export function canManageRuntContingency(payload: JwtPayload | null): boolean {
   return isSuperAdmin(payload) || hasPermission(payload, RUNT_CONTINGENCY_MANAGE_PERMISSION);
 }
+
+/** Permiso para gestionar el OCR y el límite de zip de la carga masiva (Épica #14676, HU #15010). Solo Super Admin FLIT. */
+export const CARGA_DOCUMENTOS_OCR_MANAGE_PERMISSION = "carga_documentos_ocr.manage";
+
+/** Puede ver y editar Plataforma → Carga masiva (OCR): permiso `carga_documentos_ocr.manage` o SuperAdmin. */
+export function canManageCargaDocumentosOcr(payload: JwtPayload | null): boolean {
+  return isSuperAdmin(payload) || hasPermission(payload, CARGA_DOCUMENTOS_OCR_MANAGE_PERMISSION);
+}

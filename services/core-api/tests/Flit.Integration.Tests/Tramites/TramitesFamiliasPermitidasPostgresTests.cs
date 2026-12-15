@@ -42,6 +42,34 @@ public sealed class TramitesFamiliasPermitidasPostgresTests(PostgresDatabaseFixt
         conteos.Values.Sum().Should().Be(1);
     }
 
+    [PostgresFact]
+    public async Task ConteoPorFamilia_UnGroupBy_RespetaPermitidasYSumaLoQueElConteoPorEstado()
+    {
+        await SembrarAsync();
+        await using var ctx = NewContext();
+        var repo = new ProcedureInstanceRepository(ctx);
+        var ct = TestContext.Current.CancellationToken;
+        var handler = new Flit.Tramites.Application.UseCases.ProcedureInstances.CountProcedureInstancesByFamilyHandler(repo);
+
+        var todas = await handler.HandleAsync(new() { TenantId = Cliente }, ct);
+        todas.PorFamilia.Should().BeEquivalentTo(new Dictionary<string, int> { ["MATRICULAS"] = 1, ["TRASPASO"] = 1, ["OTROS"] = 1 });
+        todas.Total.Should().Be(3);
+
+        // La familia del cuerpo se ignora y la no permitida no aparece.
+        var restringida = await handler.HandleAsync(
+            new() { TenantId = Cliente, Modalidad = "OTROS", AllowedFamilies = ["MATRICULAS", "TRASPASO"] }, ct);
+        restringida.PorFamilia.Should().BeEquivalentTo(new Dictionary<string, int> { ["MATRICULAS"] = 1, ["TRASPASO"] = 1 });
+        restringida.Total.Should().Be(2);
+
+        // Estado sin trámites: ceros, no ausencias.
+        var sinFilas = await handler.HandleAsync(new() { TenantId = Cliente, Estados = ["aprobado"] }, ct);
+        sinFilas.PorFamilia.Values.Should().AllBeEquivalentTo(0);
+        sinFilas.PorFamilia.Keys.Should().BeEquivalentTo("MATRICULAS", "TRASPASO", "OTROS");
+
+        var estados = await repo.CountByStatusFilteredAsync(Cliente, new ProcedureInstanceListFilter(), ct);
+        todas.Total.Should().Be(estados.Values.Sum());
+    }
+
     // Code review 2026-10-19: el lookup del middleware de «Ver por familia» contra PostgreSQL real.
     [PostgresFact]
     public async Task Lookup_DevuelveLaFamiliaDelTipo_YRespetaElAlcanceDeTenant()

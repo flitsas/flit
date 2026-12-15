@@ -22,11 +22,26 @@ import {
   rejectOtClientProcedure,
   rejectOtRevocationRequest,
   searchOtBandejaCounters,
+  searchOtBandejaFamiliaCounts,
   searchOtClientProcedures,
 } from "@/lib/api/admin-ot";
 import type { ProcedureFamily } from "@/lib/api/types/procedure-parametrization";
 import { familiaUsaEstado } from "@/lib/tramites/panelesEstado";
-import { FamiliaTabs } from "@/components/operacion/FamiliaTabs";
+import {
+  campoOcr,
+  compararIdentificador,
+  cotejarVehiculo,
+  normalizarIdentificador,
+  TEXTO_LT_LECTURA_DIFICIL,
+  TEXTO_LT_NO_PARECE,
+  TEXTO_LT_OTRO_VEHICULO,
+  TEXTO_LT_PARECE,
+  type CotejoCampo,
+  type CotejoResultado,
+  type CotejoVehiculo,
+} from "@/lib/tramites/cotejo-licencia";
+import { CotejoDifiere, CotejoSalvoUnCaracter } from "@/components/shared/CotejoLicencia";
+import { FamiliaTabs, type TotalesFamilia } from "@/components/operacion/FamiliaTabs";
 import type {
   OtActiveRevocationRequestDetail,
   OtBandejaCounters,
@@ -51,6 +66,8 @@ import { canDescargarConsolidadosMasivo, decodeJwtPayload, isSuperAdmin } from "
 import { claveEstable, useSeleccionLote } from "@/hooks/useSeleccionLote";
 import { BarraSeleccionLote } from "@/components/operacion/BarraSeleccionLote";
 import { BotonDescargaMaestrosOt } from "./BotonDescargaMaestrosOt";
+import { BotonCargarLicencias } from "@/components/operacion/BotonCargarLicencias";
+import type { TramiteLicencia } from "@/lib/tramites/carga-documentos/licencias";
 import { DocumentPreviewModal } from "@/components/shared/DocumentPreviewModal";
 import { AvisoDocumentoFinal } from "@/components/shared/AvisoDocumentoFinal";
 import { AvisoFalloRegeneracion } from "@/components/shared/AvisoFalloRegeneracion";
@@ -68,6 +85,7 @@ import {
   resolverFuenteMaestroOt,
 } from "@/lib/tramites/consolidado-entrega-ot";
 import { Icono } from "@flit/ui/Icono";
+import { Tooltip } from "@flit/ui/Tooltip";
 import { LtPdfDropzone } from "./LtPdfDropzone";
 import { ClientProceduresTable } from "./ClientProceduresTable";
 import { useColumnWidths } from "@/components/atom/ColumnResizeHandle";
@@ -104,7 +122,7 @@ import {
   rangoDePeriodo,
   type RangoSobre,
 } from "@/components/operacion/TramitesFiltrosBar";
-import { controlCls } from "@/components/operacion/tramites-control-styles";
+import { controlClaroCls } from "@/components/operacion/tramites-control-styles";
 import type { QueryCondition, QueryField } from "@/lib/api/queries";
 import {
   OT_PROCEDURES_COLUMNS,
@@ -236,12 +254,6 @@ type LtOcrEstado =
   | { fase: "listo"; data: Record<string, unknown>; valido: boolean; motivo: string }
   | { fase: "sin_analisis"; nota: string };
 
-/** Lee un campo de texto del JSON del OCR sin romperse si no viene o no es string. */
-function campoOcr(data: Record<string, unknown>, clave: string): string {
-  const v = data[clave];
-  return typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "";
-}
-
 /**
  * HU #12042 — traduce la respuesta del OCR a lo que el OT necesita ver ANTES de decidir.
  *
@@ -264,90 +276,9 @@ function evaluarLtOcr(data: Record<string, unknown> | null | undefined): LtOcrEs
   return { fase: "listo", data, valido, motivo };
 }
 
-/**
- * Pares de caracteres que el OCR confunde de forma sistemática al leer placas y VIN sobre un
- * escaneo. Existen para no gritar «otro vehículo» por un solo carácter mal leído: un VIN que
- * difiere en un `0` donde debía ir una `O` casi siempre es el mismo vehículo y una lectura
- * imperfecta, mientras que uno que difiere en seis caracteres es, sin ambigüedad, otro carro.
- */
-const CARACTERES_CONFUNDIBLES: ReadonlyArray<string> = ["0O", "1I", "1L", "5S", "8B", "2Z", "6G", "4A"];
-
-/** Deja el identificador comparable: sin espacios, guiones ni minúsculas. */
-export function normalizarIdentificador(valor: string): string {
-  return valor.toUpperCase().replace(/[^A-Z0-9]/g, "");
-}
-
-export type CotejoResultado = "coincide" | "posible_lectura" | "difiere";
-
-/**
- * Compara lo que el OCR leyó contra lo que el trámite dice. Devuelve `null` cuando falta cualquiera
- * de los dos lados: sin las dos mitades no hay nada que afirmar, y callar es mejor que inventar.
- */
-export function compararIdentificador(leido: string, esperado: string): CotejoResultado | null {
-  const a = normalizarIdentificador(leido);
-  const b = normalizarIdentificador(esperado);
-  if (!a || !b) return null;
-  if (a === b) return "coincide";
-  if (a.length !== b.length) return "difiere";
-  let distintos = 0;
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] === b[i]) continue;
-    distintos += 1;
-    const par = `${a[i]}${b[i]}`;
-    const confundible = CARACTERES_CONFUNDIBLES.some(
-      (c) => c === par || c === `${par[1]}${par[0]}`,
-    );
-    if (!confundible) return "difiere";
-  }
-  return distintos <= 1 ? "posible_lectura" : "difiere";
-}
-
-export interface CotejoCampo {
-  label: string;
-  leido: string;
-  esperado: string;
-  resultado: CotejoResultado;
-}
-
-export interface CotejoVehiculo {
-  campos: CotejoCampo[];
-  /** Al menos un identificador es de otro vehículo: el aviso fuerte. */
-  difiere: boolean;
-  /** Todo cuadra salvo un carácter confundible: aviso suave, probablemente sea el mismo vehículo. */
-  dudas: boolean;
-}
-
-/**
- * HU #12043 — coteja la licencia contra el vehículo del trámite.
- *
- * El defecto que corrige: el panel enseñaba la placa y el VIN leídos y esperaba que el OT los
- * comparara de memoria contra un trámite que ni siquiera tenía delante. En la prueba se adjuntó una
- * licencia legítima de un vehículo distinto —VIN 9F8HJD49RM640413 sobre un trámite de
- * LRWYGCEK7TC769623— y el sistema, teniendo los dos números, la dio por buena.
- *
- * Sigue sin bloquear: el OT puede adjuntarla igual. La diferencia es que ahora se le dice.
- */
-export function cotejarVehiculo(
-  data: Record<string, unknown>,
-  tramite: { vin?: string | null; placa?: string | null } | null | undefined,
-): CotejoVehiculo {
-  const campos: CotejoCampo[] = [];
-  const pares: ReadonlyArray<{ label: string; clave: string; esperado?: string | null }> = [
-    { label: "VIN", clave: "vehiculo_vin", esperado: tramite?.vin },
-    { label: "Placa", clave: "vehiculo_placa", esperado: tramite?.placa },
-  ];
-  for (const par of pares) {
-    const leido = campoOcr(data, par.clave);
-    const esperado = (par.esperado ?? "").trim();
-    const resultado = compararIdentificador(leido, esperado);
-    if (resultado) campos.push({ label: par.label, leido, esperado, resultado });
-  }
-  return {
-    campos,
-    difiere: campos.some((c) => c.resultado === "difiere"),
-    dudas: campos.some((c) => c.resultado === "posible_lectura"),
-  };
-}
+// HU #15067 — la lógica del cotejo vive en `lib/tramites/cotejo-licencia` (la usa también la revisión en bloque).
+export { normalizarIdentificador, compararIdentificador, cotejarVehiculo };
+export type { CotejoResultado, CotejoCampo, CotejoVehiculo };
 
 /** Los campos con los que el OT coteja la licencia contra el trámite de un vistazo. */
 const LT_OCR_CAMPOS: ReadonlyArray<{ label: string; clave: string }> = [
@@ -389,10 +320,10 @@ function LtOcrPanel({
   const cotejo = cotejarVehiculo(estado.data, tramite);
   // Una licencia de otro vehículo es tan grave como un documento equivocado: manda el rojo.
   const tono = !estado.valido
-    ? { borde: "var(--destructive)", texto: "var(--destructive)", titulo: "El documento NO parece una Licencia de Tránsito" }
+    ? { borde: "var(--destructive)", texto: "var(--destructive)", titulo: TEXTO_LT_NO_PARECE }
     : cotejo.difiere
-      ? { borde: "var(--destructive)", texto: "var(--destructive)", titulo: "Esta licencia es de OTRO vehículo" }
-      : { borde: "var(--badge-success-border)", texto: "var(--flit-success-ink)", titulo: "Parece una Licencia de Tránsito" };
+      ? { borde: "var(--destructive)", texto: "var(--destructive)", titulo: TEXTO_LT_OTRO_VEHICULO }
+      : { borde: "var(--badge-success-border)", texto: "var(--flit-success-ink)", titulo: TEXTO_LT_PARECE };
 
   return (
     <div className="mt-3 rounded-xl border px-3 py-2" style={{ borderColor: tono.borde }}>
@@ -402,32 +333,12 @@ function LtOcrPanel({
       {!estado.valido && estado.motivo && (
         <p className="mt-1 text-[11px] opacity-80">{estado.motivo.slice(0, 220)}</p>
       )}
-      {cotejo.difiere && (
-        <div className="mt-2 rounded-lg px-2 py-1.5" style={{ backgroundColor: "var(--badge-danger-bg)" }}>
-          {cotejo.campos
-            .filter((c) => c.resultado === "difiere")
-            .map((c) => (
-              <p key={c.label} className="text-[11px] leading-relaxed" style={{ color: "var(--destructive)" }}>
-                <span className="font-semibold">{c.label}</span> — el trámite es{" "}
-                <span className="font-semibold">{c.esperado}</span> y la licencia dice{" "}
-                <span className="font-semibold">{c.leido}</span>
-              </p>
-            ))}
-          <p className="mt-1 text-[11px]" style={{ color: "var(--destructive)" }}>
-            Revisa que sea la licencia de este trámite antes de continuar.
-          </p>
-        </div>
-      )}
-      {!cotejo.difiere && cotejo.dudas && (
-        <p className="mt-1 text-[11px] font-medium" style={{ color: "var(--badge-warning-fg)" }}>
-          La placa o el VIN coinciden salvo un carácter: puede ser un error de lectura, pero
-          compruébalo.
-        </p>
-      )}
+      <CotejoDifiere cotejo={cotejo} />
+      <CotejoSalvoUnCaracter cotejo={cotejo} />
       {campoOcr(estado.data, "legibilidad") !== "" &&
         campoOcr(estado.data, "legibilidad") !== "buena" && (
           <p className="mt-1 text-[11px] font-medium" style={{ color: "var(--badge-warning-fg)" }}>
-            El documento se leyó con dificultad: comprueba los datos antes de darlos por buenos.
+            {TEXTO_LT_LECTURA_DIFICIL}
           </p>
         )}
       {campos.length > 0 && (
@@ -471,6 +382,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
    */
   const [hasActiveRevocationRequestFilter, setHasActiveRevocationRequestFilter] = useState(false);
   const [counters, setCounters] = useState<OtBandejaCounters | null>(null);
+  const [familiaTotales, setFamiliaTotales] = useState<TotalesFamilia | null>(null);
   const [contadorActivo, setContadorActivo] = useState<OtCounterKey | "">("");
   /** Epic #12686 (HU #12804) — pestaña de familia; vacío = Todos. */
   const [familia, setFamilia] = useState<"" | ProcedureFamily>("");
@@ -906,6 +818,30 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   );
   const lote = useSeleccionLote({ filtro: filtroLote, total: totalCount, claveFiltro: claveLote });
 
+  // HU #15067 — «Cargar licencias»: necesita el estado, la placa y el VIN de lo marcado. Con selección manual salen de las filas
+  // que el OT ya vio (se guardan por si marcó en otra página); con «todos los del filtro» se piden al abrir la ventana.
+  const filasVistas = useRef(new Map<string, OtClientProcedure>());
+  useEffect(() => {
+    rows.forEach((r) => filasVistas.current.set(r.id, r));
+  }, [rows]);
+  const aTramiteLicencia = useCallback(
+    (r: OtClientProcedure): TramiteLicencia => ({
+      id: r.id,
+      referenceNumber: r.referenceNumber,
+      placa: r.placa ?? null,
+      vin: r.vin ?? null,
+      estado: r.status,
+    }),
+    [],
+  );
+  const marcadosLicencias = useMemo<TramiteLicencia[] | null>(() => {
+    if (lote.modelo.modo !== "ids") return null;
+    const porId = new Map(rows.map((r) => [r.id, r] as const));
+    const filas = lote.modelo.ids.map((id) => porId.get(id));
+    // Si alguno se marcó en otra página no se conoce aquí: se resuelve al pulsar.
+    return filas.every((r): r is OtClientProcedure => !!r) ? filas.map(aTramiteLicencia) : null;
+  }, [lote.modelo, rows, aTramiteLicencia]);
+
   /**
    * ADR-0059 — cada tarjeta de la cabecera es un estado real, así que toda decisión del OT (asignar,
    * liberar, aprobar, rechazar, revocar) mueve el trámite de una tarjeta a otra. La fila se parchea
@@ -997,6 +933,18 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
             .catch(() => {
               /* la tira es orientativa: su fallo la deja con guiones, no tumba la bandeja */
             });
+          // Totales de las pestañas: mismo cuerpo SIN la familia. Sin respuesta (404/error) → sin números.
+          searchOtBandejaFamiliaCounts(
+            buildListQuery(),
+            signal,
+            transitOfficeId ? { transitOfficeId } : undefined,
+          )
+            .then((t) => {
+              if (!signal?.aborted) setFamiliaTotales(t);
+            })
+            .catch(() => {
+              if (!signal?.aborted) setFamiliaTotales(null);
+            });
         } catch {
           /* idem: ni el diagnóstico ni los contadores pueden romper el listado */
         }
@@ -1006,6 +954,28 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
     },
     [buildListQuery, page, pageSize, transitOfficeId],
   );
+
+  // HU #15067 — resuelve los marcados con su estado cuando no se conocen todos a la vista. Con «todos los del filtro» recorre el
+  // filtro (de a 100) hasta reunir los 100 que caben en una carga; las exclusiones del OT se respetan.
+  const resolverMarcadosLicencias = useCallback(async (): Promise<TramiteLicencia[]> => {
+    const m = lote.modelo;
+    if (m.modo === "ids") {
+      return m.ids
+        .map((id) => filasVistas.current.get(id))
+        .filter((r): r is OtClientProcedure => !!r)
+        .map(aTramiteLicencia);
+    }
+    const excluidos = new Set(m.excluidos);
+    const base = m.filtro ?? buildListQuery();
+    const salida: TramiteLicencia[] = [];
+    for (let pagina = 1; pagina <= 30; pagina += 1) {
+      const res = await searchOtClientProcedures({ ...base, page: pagina, pageSize: 100 }, undefined, scope);
+      salida.push(...res.data.filter((r) => !excluidos.has(r.id)).map(aTramiteLicencia));
+      const elegibles = salida.filter((t) => ["entregado", "aprobado"].includes(t.estado.toLowerCase())).length;
+      if (elegibles >= 100 || res.data.length === 0 || pagina * 100 >= res.totalCount) break;
+    }
+    return salida;
+  }, [lote.modelo, buildListQuery, scope, aTramiteLicencia]);
 
   // Epic #12686 (HU #12808) — la tira se mantiene al día sola; la tabla, no. La tarjeta que manda
   // es la elegida o, sin elegir, la de la bandeja por defecto (Entregado).
@@ -1878,7 +1848,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
       <div className="flex min-w-0 flex-col">
         {/* Epic #12686 — pestañas de familia a la izquierda, como en el listado del gestor. */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
-          <FamiliaTabs value={familia} onChange={handleFamiliaChange} />
+          <FamiliaTabs value={familia} onChange={handleFamiliaChange} totales={familiaTotales} lineaContinua />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <TramitesFiltrosBar
               rangoSobre={rangoSobre}
@@ -1893,6 +1863,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
               draftCondiciones={draftCondiciones}
               onDraftCondicionesChange={setDraftCondiciones}
               condicionesCount={appliedCondiciones.length}
+              claro
               filtrosTestIdPrefix="ot-bandeja-filtros"
               fieldsError={
                 fieldsError ? (
@@ -1937,7 +1908,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
                   onReset={resetColumns}
                   label="Columnas"
                   disabled={savingColumns}
-                  buttonClassName={controlCls(columnasPersonalizadas)}
+                  buttonClassName={controlClaroCls(columnasPersonalizadas)}
                 />
               }
               exportAction={
@@ -1947,7 +1918,7 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
                   disabled={exporting || status === "loading" || totalCount === 0}
                   aria-label="Exportar la bandeja de trámites a Excel"
                   title={COPY.A13}
-                  className={controlCls(false)}
+                  className={controlClaroCls(false)}
                   data-testid="ot-bandeja-export-xlsx"
                 >
                   <Icono nombre="nube-bajar" className={`h-3.5 w-3.5 ${exporting ? "animate-pulse" : ""}`} />
@@ -1958,17 +1929,17 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
             {/* Actualizar cierra la fila, como en el listado del gestor: la bandeja cambia por lo que
                 hacen los gestores al otro lado, y recargar la página entera para enterarse costaba
                 perder los filtros puestos. */}
-            <button
-              type="button"
-              onClick={() => void load()}
-              disabled={status === "loading"}
-              aria-label="Actualizar la bandeja de trámites"
-              title="Actualizar"
-              className={controlCls(false)}
-            >
-              <Icono nombre="reintento" className={`h-3.5 w-3.5 ${status === "loading" ? "animate-spin" : ""}`} />
-              Actualizar
-            </button>
+            <Tooltip contenido="Actualizar">
+              <button
+                type="button"
+                onClick={() => void load()}
+                disabled={status === "loading"}
+                aria-label="Actualizar la bandeja de trámites"
+                className={`${controlClaroCls(false)} w-9 px-0`}
+              >
+                <Icono nombre="reintento" className={`h-4 w-4 ${status === "loading" ? "animate-spin" : ""}`} />
+              </button>
+            </Tooltip>
           </div>
         </div>
 
@@ -2035,6 +2006,17 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           mensajeTope={lote.mensajeTope}
         >
           <BotonDescargaMaestrosOt seleccion={lote.modelo} contador={lote.contador} scope={scope} onCreado={lote.limpiar} />
+          <BotonCargarLicencias
+            marcadosConocidos={marcadosLicencias}
+            contador={lote.contador}
+            resolver={resolverMarcadosLicencias}
+            quipux={isReadOnly}
+            organismoId={transitOfficeId}
+            onTerminado={() => {
+              lote.limpiar();
+              void load();
+            }}
+          />
         </BarraSeleccionLote>
       ) : null}
 

@@ -157,6 +157,37 @@ public sealed class NetworkCountProcedureInstancesByStatusHandler(
     }
 }
 
+/// <summary>
+/// Conteo por familia del universo consolidado de la red (pestañas del listado). Misma semántica que
+/// <see cref="CountProcedureInstancesByFamilyHandler"/> con el alcance por <see cref="TenantScope"/>; devuelve además
+/// los clientes alcanzados para la auditoría de acceso consolidado.
+/// </summary>
+public sealed class NetworkCountProcedureInstancesByFamilyHandler(
+    IProcedureInstanceRepository repo, BusquedaRapidaResolver? busquedaRapida = null)
+{
+    public async Task<(FamiliaCountsResult? Result, IReadOnlyList<Guid> ReachedTenantIds, string? Error)> HandleAsync(
+        TenantScope? scope,
+        Guid? childTenantId,
+        ProcedureInstanceListRequest request,
+        CancellationToken ct = default)
+    {
+        if (NetworkScopePolicy.Validate(scope) is { } scopeError)
+            return (null, [], scopeError);
+
+        var (effective, narrowError) = NetworkScopePolicy.Narrow(scope!, childTenantId);
+        if (narrowError is not null)
+            return (null, [], narrowError);
+
+        var filter = ListProcedureInstancesFilteredHandler.BuildFilter(request) with { Modalidad = null };
+        filter = await NetworkListProcedureInstancesHandler.AplicarBusquedaRapidaEnRedAsync(
+            repo, busquedaRapida, effective!, request, filter, ct);
+        var conteos = await repo.CountByFamilyFilteredAsync(effective!, filter, ct);
+        var alcanzados = await repo.ListTenantIdsWithMatchesAsync(effective!, filter, ct);
+
+        return (FamiliaCountsResult.From(conteos, request.AllowedFamilies), alcanzados, null);
+    }
+}
+
 /// <summary>Conteos por estado del universo consolidado + clientes alcanzados por el filtro (HU #12361).</summary>
 public sealed record NetworkStatusCountsResult(
     IReadOnlyDictionary<string, int> Counts,

@@ -48,6 +48,39 @@ public sealed class OtBandejaFamiliaContadoresIntegrationTests(PostgresDatabaseF
         filtrados.PorDecidir.Should().Be(1);
     }
 
+    [PostgresFact]
+    public async Task ConteoPorFamilia_agrupa_en_postgres_y_coincide_con_los_contadores_y_la_tabla()
+    {
+        var tipo = await HierarchyScenario.SeedAsync(Fixture);
+        var familia = tipo.Family.ToUpperInvariant();
+
+        await using var ctx = NewContext();
+        var repo = new OtClientProcedureRepository(ctx, new NullTramiteTransitionPublisher());
+        var handler = new Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsHandler(repo);
+
+        var todos = await handler.HandleAsync(new Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsQuery
+        {
+            OtTenantId = HierarchyScenario.O,
+            Filtro = new OtClientProcedureFilter { Familia = "OTROS" }, // se ignora
+        });
+        var entregados = await handler.HandleAsync(new Flit.Api.UseCases.OtBandeja.GetOtBandejaFamiliaCountsQuery
+        {
+            OtTenantId = HierarchyScenario.O,
+            Filtro = new OtClientProcedureFilter { Status = TramiteEstado.Entregado },
+        });
+
+        todos.PorFamilia.Keys.Should().BeEquivalentTo(Flit.Tramites.Domain.Enums.ProcedureFamilyCodes.All);
+        todos.PorFamilia[familia].Should().BePositive();
+        todos.Total.Should().Be(todos.PorFamilia.Values.Sum());
+
+        var contadores = await Contar(null);
+        var tabla = await repo.ListAsync(
+            HierarchyScenario.O,
+            new OtClientProcedureFilter { Familia = familia, Page = 1, PageSize = 100 });
+        todos.PorFamilia[familia].Should().Be((int)tabla.TotalCount, "la pestaña debe cuadrar con la tabla");
+        entregados.PorFamilia[familia].Should().Be(contadores.PorDecidir, "el estado acota la pestaña igual que la tarjeta");
+    }
+
     private async Task<GetOtBandejaCountersResult> Contar(OtClientProcedureFilter? filtro)
     {
         await using var ctx = NewContext();

@@ -453,6 +453,12 @@ export interface ActorListado {
  * Query params de GET /api/v1/tramites/instances (filtros + orden server-side).
  * Si no se envía ninguno, el backend responde el TOP-N legacy sin `total`.
  */
+/** Totales del listado por familia (`POST /instances/familia-counts`). Una familia sin clave no tiene trámites contados. */
+export interface FamiliaCountsResponse {
+  total: number;
+  porFamilia: Partial<Record<ProcedureFamily, number>>;
+}
+
 export interface ListInstancesParams {
   /** SuperAdmin: acota el listado a una compañía (header X-Tenant-Id). */
   filterTenantId?: string;

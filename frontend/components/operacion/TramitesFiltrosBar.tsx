@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Icono } from "@flit/ui/Icono";
 import { buttonClass } from '@flit/ui/Button';
-import { TRAMITES_INPUT_CLS, controlCls } from './tramites-control-styles';
+import { TRAMITES_INPUT_CLS, controlCls, controlClaroCls } from './tramites-control-styles';
 import {
   ConditionEditor,
   QueryFieldPicker,
@@ -159,6 +159,8 @@ export interface PeriodoPopoverProps {
   onRangoPropioDesdeChange: (v: string) => void;
   onRangoPropioHastaChange: (v: string) => void;
   onAplicar: () => void;
+  /** Botón claro con borde (barra rediseñada de /tramites); sin la prop, el estilo de siempre. */
+  claro?: boolean;
 }
 
 export function PeriodoPopover({
@@ -171,6 +173,7 @@ export function PeriodoPopover({
   onRangoPropioDesdeChange,
   onRangoPropioHastaChange,
   onAplicar,
+  claro = false,
 }: PeriodoPopoverProps) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -199,8 +202,9 @@ export function PeriodoPopover({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        className={controlCls(activo)}
+        className={claro ? controlClaroCls(activo) : controlCls(activo)}
       >
+        {claro ? <Icono nombre="calendario" className="h-3.5 w-3.5" /> : null}
         {activo ? periodo : 'Periodo'}
         <Icono nombre="abajo" className="h-3.5 w-3.5" />
       </button>
@@ -306,6 +310,7 @@ interface FiltroEspecificoPopoverProps {
   testIdPrefix: string;
   /** Qué pintar en lugar de la lista cuando el catálogo no cargó. */
   fieldsError?: ReactNode;
+  claro?: boolean;
 }
 
 /**
@@ -331,6 +336,7 @@ function FiltroEspecificoPopover({
   empezarDeCeroDisabled,
   testIdPrefix,
   fieldsError,
+  claro = false,
 }: FiltroEspecificoPopoverProps) {
   const [open, setOpen] = useState(false);
   // `null` = viendo la lista de campos; una cadena = editando ese campo dentro del mismo panel.
@@ -377,11 +383,29 @@ function FiltroEspecificoPopover({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
+        aria-label={claro && count > 0 ? `Filtros, ${count} ${count === 1 ? 'aplicado' : 'aplicados'}` : undefined}
         // Marcado en azul cuando hay filtros aplicados, igual que "Periodo": antes el contador
         // era la única señal, y el azul del texto estaba puesto en reposo, sin significar nada.
-        className={controlCls(count > 0)}
+        className={claro ? controlClaroCls(count > 0) : controlCls(count > 0)}
       >
-        {count > 0 ? `Filtros (${count})` : 'Filtros'}
+        {claro ? (
+          <>
+            Filtros
+            {count > 0 ? (
+              // Insignia con el número de filtros aplicados; el nombre accesible lo dice completo.
+              <span
+                className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[color:var(--kit-azul-relleno)] px-1.5 text-xs font-bold text-white"
+                data-testid="tramites-filtros-insignia"
+              >
+                {count}
+              </span>
+            ) : null}
+          </>
+        ) : count > 0 ? (
+          `Filtros (${count})`
+        ) : (
+          'Filtros'
+        )}
         <Icono nombre="abajo" className="h-3.5 w-3.5" />
       </button>
       {open ? (
@@ -544,6 +568,9 @@ export interface TramitesFiltrosBarProps {
    * rol (`isAdminCompany`, AC2) — aquí solo se pinta lo que llega.
    */
   revocationRequestsLink?: ReactNode;
+
+  /** Botones claros con borde para Periodo y Filtros (barra rediseñada de /tramites). */
+  claro?: boolean;
 }
 
 /**
@@ -581,6 +608,7 @@ export function TramitesFiltrosBar({
   exportAction,
   bulkUploadAction,
   revocationRequestsLink,
+  claro = false,
 }: TramitesFiltrosBarProps) {
   const ayudaId = useId();
   return (
@@ -613,6 +641,7 @@ export function TramitesFiltrosBar({
         onRangoPropioDesdeChange={onRangoPropioDesdeChange}
         onRangoPropioHastaChange={onRangoPropioHastaChange}
         onAplicar={onAplicar}
+        claro={claro}
       />
 
       <FiltroEspecificoPopover
@@ -625,6 +654,7 @@ export function TramitesFiltrosBar({
         empezarDeCeroDisabled={empezarDeCeroDisabled}
         testIdPrefix={filtrosTestIdPrefix}
         fieldsError={fieldsError}
+        claro={claro}
       />
 
       {columnSelector}
@@ -643,6 +673,8 @@ export interface TramitesFiltrosChipsProps {
   /** El catálogo, para leer la etiqueta del campo y de sus opciones en vez del identificador. */
   fields: QueryField[];
   onQuitarCondicion: (fieldId: string) => void;
+  /** «Limpiar todo» al final de la tira (opcional; se pasa tal cual a `FiltrosChipsTira`). */
+  onLimpiarTodo?: () => void;
 }
 
 /**
@@ -661,6 +693,7 @@ export function TramitesFiltrosChips({
   condiciones,
   fields,
   onQuitarCondicion,
+  onLimpiarTodo,
 }: TramitesFiltrosChipsProps) {
   return (
     <FiltrosChipsTira
@@ -668,6 +701,7 @@ export function TramitesFiltrosChips({
       onQuitarPeriodo={onQuitarPeriodo}
       chips={condiciones.map((c) => ({ key: c.fieldId, label: describeCondition(c, fields) }))}
       onQuitarChip={onQuitarCondicion}
+      onLimpiarTodo={onLimpiarTodo}
     />
   );
 }
