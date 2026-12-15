@@ -827,6 +827,43 @@ describe("HU #15082 (B5) — SuperAdmin: hilos del gestor", () => {
     );
   });
 
+  it("B5 + decisión 2026-12-14: SA en readOnly ⇒ solo lectura en todos sus hilos, sin compositor ni «Editar»", async () => {
+    const user = userEvent.setup();
+    servir({
+      "organismo-plataforma": hilo("organismo-plataforma", {
+        availableThreads: CAPS_SA,
+        messages: [msg("m-op", { thread: "organismo-plataforma", authorSide: "SUPER_ADMIN", isOwnMessage: true })],
+      }),
+      "gestor-plataforma": hilo("gestor-plataforma", {
+        availableThreads: CAPS_SA,
+        messages: [msg("m-gp", { thread: "gestor-plataforma", authorSide: "SUPER_ADMIN", isOwnMessage: true })],
+      }),
+      "gestor-organismo": hilo("gestor-organismo", {
+        availableThreads: CAPS_SA,
+        readOnly: true,
+        canPublish: false,
+        cannotPublishCode: "hilo_solo_lectura",
+      }),
+    });
+    render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="superadmin" readOnly />);
+
+    for (const pestana of ["Organismo", "Empresa"]) {
+      await user.click(await screen.findByRole("tab", { name: pestana }));
+      const panel = panelActivo();
+      expect(await within(panel).findByTestId("muro-mensajes-solo-lectura")).toHaveTextContent(
+        "Solo lectura: abre el trámite para publicar mensajes.",
+      );
+      expect(within(panel).queryByRole("textbox")).toBeNull();
+      expect(within(panel).queryByRole("button", { name: "Publicar" })).toBeNull();
+      expect(within(panel).queryByRole("button", { name: "Editar" })).toBeNull();
+    }
+    await user.click(screen.getByRole("tab", { name: "Empresa y organismo (solo lectura)" }));
+    const panelEo = panelActivo();
+    expect(await within(panelEo).findByTestId("muro-mensajes-solo-lectura")).toBeInTheDocument();
+    expect(within(panelEo).queryByRole("textbox")).toBeNull();
+    expect(procedureMessagesApi.publishMessage).not.toHaveBeenCalled();
+  });
+
   it("B5 deep link: initialHilo gestor-plataforma abre Empresa", async () => {
     servirSa();
     render(<TramiteMuroMensajesCard procedureInstanceId="proc-1" viewer="superadmin" initialHilo="gestor-plataforma" />);
