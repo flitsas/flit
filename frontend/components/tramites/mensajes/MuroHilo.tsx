@@ -81,7 +81,7 @@ const LIT = {
   noDisponibleFallback: "Este canal aún no está disponible para este trámite.",
   soloLecturaSa: "Solo lectura: la plataforma supervisa este canal, pero no publica ni recibe avisos en él.",
   soloLecturaOt: "Solo lectura: no tienes permiso para publicar en este trámite.",
-  soloLecturaGestorDetalle: "Solo lectura: abre el trámite para publicar mensajes.",
+  soloLecturaDetalle: "Solo lectura: abre el trámite para publicar mensajes.",
   plataforma: "Plataforma",
 } as const;
 
@@ -128,8 +128,9 @@ function motivoNoDisponible(d: ProcedureMessageThreadResult): string {
 }
 
 /**
- * Aviso de solo lectura (spec-ui §2.8). El gestor con `readOnly` de la superficie (detalle abierto en
- * solo lectura, p. ej. Historial por placa) lleva su propio literal (decisión de producto 2026-12-14).
+ * Aviso de solo lectura (spec-ui §2.8). El gestor y el SuperAdmin con `readOnly` de la superficie (detalle
+ * abierto en solo lectura, p. ej. Historial por placa) llevan su propio literal (decisión de producto
+ * 2026-12-14). «Empresa y organismo» del SA sigue con el de supervisión: es de solo lectura por servidor.
  */
 function avisoSoloLectura(
   viewer: MuroViewer,
@@ -137,7 +138,7 @@ function avisoSoloLectura(
   d: ProcedureMessageThreadResult,
   modo: ModoPanel,
 ) {
-  if (viewer === "gestor" && modo === "lectura-ot") return LIT.soloLecturaGestorDetalle;
+  if ((viewer === "gestor" || viewer === "superadmin") && modo === "lectura-ot") return LIT.soloLecturaDetalle;
   if (viewer === "gestor-cabeza") {
     return `Solo lectura: tu empresa consulta este trámite de ${nombreEmpresa(d)} y no puede publicar mensajes.`;
   }
