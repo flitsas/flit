@@ -27,18 +27,10 @@ internal sealed class IdentityValidationReconcileProcessor(
     /// <summary>No se sondea una validación tocada hace menos de esto (deja espacio al webhook y al poll del front).</summary>
     private static readonly TimeSpan Staleness = TimeSpan.FromSeconds(60);
     /// <summary>
-    /// Presupuesto de sondeos por ventana de actividad: solo se reclaman validaciones con
-    /// <c>reconcile_poll_count &lt; MaxReconcilePolls</c>. Tras cada intento (o (re)envío) el presupuesto se
-    /// reinicia a 0; así, si el cliente hace un intento y se queda quieto, el worker sondea a lo sumo N veces
-    /// (~N·2 min) y luego calla en vez de pegarle a Kyverum cada 2 min durante horas.
+    /// Bug #14720 — mientras el enlace no vence, toda fila <c>en_proceso</c> se vuelve a consultar al cumplir la
+    /// ventana de frescura (60 s). El cupo de 10 sondeos y la pasada cada 10 minutos dejaban el aprobado o el
+    /// rechazo invisibles entre 10 y 20 minutos cuando el aviso no llegaba.
     /// </summary>
-    private const int MaxReconcilePolls = BiometricRules.KyverumMaxReconcilePolls;
-    /// <summary>
-    /// Agotado el presupuesto de sondeos rápidos, se sigue consultando cada tanto hasta que Kyverum resuelva o venza el
-    /// enlace. Empezó solo para la validación propia del mandatario (sin pantalla de espera que consulte); ahora cubre
-    /// todos los roles: un intento aprobado cuyo webhook se perdió quedaba «pendiente» si nadie miraba la pantalla.
-    /// </summary>
-    internal static readonly TimeSpan SlowPollInterval = TimeSpan.FromMinutes(10);
     private const int BatchSize = 10;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -138,7 +130,7 @@ internal sealed class IdentityValidationReconcileProcessor(
             return true;
         }
 
-        var claimedId = await ClaimNextIdAsync(db, now - Staleness, ct, now - SlowPollInterval);
+        var claimedId = await ClaimNextIdAsync(db, now - Staleness, ct);
         if (claimedId is null)
         {
             await tx.CommitAsync(ct);
@@ -208,7 +200,7 @@ internal sealed class IdentityValidationReconcileProcessor(
                 Message: updated ? "Worker: estado sincronizado por consulta." : "Worker: aún pendiente.",
                 // Deja visible el validado_at que devolvió Kyverum + el presupuesto de sondeo restante:
                 // así se diagnostica de un vistazo el jitter de validado_at y el corte del worker.
-                Detail: $"validado_at={status.AttemptAt ?? "<null>"}; sondeo={v.ReconcilePollCount}/{MaxReconcilePolls}"), ct);
+                Detail: $"validado_at={status.AttemptAt ?? "<null>"}; sondeo={v.ReconcilePollCount}"), ct);
         }
         return true;
     }
@@ -218,12 +210,10 @@ internal sealed class IdentityValidationReconcileProcessor(
         string.IsNullOrEmpty(message) || message.Length <= 300 ? message : message[..300];
 
     /// <summary>
-    /// Estampa <c>updated_at</c> siempre (aunque siga pendiente) para no re-sondear dentro de la ventana de frescura, y
-    /// consume una unidad del presupuesto de sondeo: al agotarlo el worker deja de reclamar esta validación hasta que una
-    /// señal nueva (intento por webhook, (re)envío o reconcile manual) lo reinicie a 0.
-    /// HU #13351: un fallo transitorio (Consultas o Kyverum sin responder) NO consume presupuesto, porque no hubo respuesta
-    /// del proveedor. Si lo consumiera, una caída de unos minutos agotaba los sondeos y una validación ya resuelta en
-    /// Kyverum quedaba «en proceso» cuando el servicio volvía. La ventana de frescura sigue espaciando los intentos.
+    /// Estampa <c>updated_at</c> siempre (aunque siga pendiente) para no re-sondear dentro de la ventana de frescura.
+    /// El conteo de sondeos queda en la fila como diagnóstico: ya no corta la consulta (Bug #14720).
+    /// HU #13351: un fallo transitorio (Consultas o Kyverum sin responder) no suma el conteo, porque no hubo respuesta
+    /// del proveedor. La ventana de frescura sigue espaciando los intentos.
     /// HU #13444: también se estampa un rechazo aplicado con intentos disponibles, que el worker sigue consultando.
     /// </summary>
     internal static void EstamparSondeo(ProcedureInstanceBiometricValidation v, DateTimeOffset now, bool sinRespuesta)
@@ -241,12 +231,8 @@ internal sealed class IdentityValidationReconcileProcessor(
     /// (<c>updated_at</c> o <c>created_at</c>) sea anterior a <paramref name="cutoff"/>, con
     /// <c>FOR UPDATE SKIP LOCKED</c>. Devuelve null si no hay ninguna reclamable.
     /// </summary>
-    /// <param name="slowCutoff">
-    /// Corte del sondeo lento de las validaciones que ya agotaron el presupuesto rápido. Nulo ⇒
-    /// <paramref name="cutoff"/> menos <see cref="SlowPollInterval"/> (relativo al corte rápido).
-    /// </param>
     internal static async Task<Guid?> ClaimNextIdAsync(
-        FlitDbContext db, DateTimeOffset cutoff, CancellationToken ct, DateTimeOffset? slowCutoff = null)
+        FlitDbContext db, DateTimeOffset cutoff, CancellationToken ct)
     {
         var connection = db.Database.GetDbConnection();
         var transaction = db.Database.CurrentTransaction!.GetDbTransaction();
@@ -265,8 +251,6 @@ internal sealed class IdentityValidationReconcileProcessor(
               AND kyverum_verification_id IS NOT NULL
               AND expires_at > now()
               AND COALESCE(updated_at, created_at) < @cutoff
-              AND (reconcile_poll_count < @maxPolls
-                   OR COALESCE(updated_at, created_at) < @slowCutoff)
               AND NOT EXISTS (
                   SELECT 1 FROM tramites.procedure_instances pi
                   WHERE pi.id = v.procedure_instance_id AND pi.status IN ('anulado', 'revocado'))
@@ -277,9 +261,7 @@ internal sealed class IdentityValidationReconcileProcessor(
         AddParam(cmd, "status", BiometricEstados.EnProceso);
         AddParam(cmd, "rechazado", BiometricEstados.Rechazado);
         AddParam(cmd, "provider", BiometricProviders.Kyverum);
-        AddParam(cmd, "maxPolls", MaxReconcilePolls);
         AddParam(cmd, "cutoff", cutoff);
-        AddParam(cmd, "slowCutoff", slowCutoff ?? cutoff - SlowPollInterval);
 
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         return await reader.ReadAsync(ct) ? reader.GetGuid(0) : null;

@@ -577,6 +577,9 @@ public static class InfrastructureExtensions
         services.AddScoped<Flit.Tramites.Application.Identity.Rounds.IIdentityRoundsConfigAuditor, Flit.Infrastructure.IdentityRounds.IdentityRoundsConfigAuditor>();
         services.AddScoped<Flit.Tramites.Application.Identity.IManualCaptureLinkNotifier,
             Flit.Infrastructure.Notifications.Identity.EmailManualCaptureLinkNotifier>();
+        // Bug #14720 — correo de FLIT al titular cuando Kyverum rechaza o la persona reabre el enlace.
+        services.AddScoped<Flit.Tramites.Application.Identity.IIdentityActorNotifier,
+            Flit.Infrastructure.Notifications.Identity.EmailIdentityActorNotifier>();
         services.AddSingleton<Flit.Tramites.Application.Identity.IManualCaptureTokenProtector,
             Flit.Infrastructure.Notifications.Identity.DataProtectionManualCaptureTokenProtector>();
         services.AddSingleton<Flit.Tramites.Application.Identity.IManualCaptureLinkUrlBuilder,
