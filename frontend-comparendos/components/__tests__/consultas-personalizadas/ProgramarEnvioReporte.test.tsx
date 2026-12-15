@@ -311,9 +311,11 @@ describe("Frente 7 · variables del cuerpo", () => {
   it("las cuatro variables se explican en pantalla y cada una se inserta donde está el cursor", async () => {
     await abrirNuevo();
     const zona = screen.getByTestId(`${T}-variables`);
-    for (const v of ["{{tabla}}", "{{empresa}}", "{{total}}", "{{fecha}}"]) expect(within(zona).getAllByText(v).length).toBeGreaterThan(0);
+    for (const v of ["{{tabla}}", "{{analisis}}", "{{empresa}}", "{{total}}", "{{fecha}}"]) expect(within(zona).getAllByText(v).length).toBeGreaterThan(0);
     expect(zona).toHaveTextContent("la tabla con las filas (úsala una sola vez)");
     expect(zona).toHaveTextContent("el nombre de tu empresa");
+    expect(zona).toHaveTextContent("el resumen de las filas de cada envío");
+    expect(screen.getByRole("button", { name: "Insertar {{analisis}}: el resumen de las filas de cada envío" })).toBeInTheDocument();
     const cuerpo = screen.getByTestId(`${T}-cuerpo`) as HTMLTextAreaElement;
     fireEvent.change(cuerpo, { target: { value: "Hola , total" } });
     cuerpo.setSelectionRange(5, 5);
@@ -321,6 +323,8 @@ describe("Frente 7 · variables del cuerpo", () => {
     expect(cuerpo.value).toBe("Hola {{empresa}}, total");
     fireEvent.click(screen.getByTestId(`${T}-insertar-fecha`));
     expect(cuerpo.value).toContain("{{fecha}}");
+    fireEvent.click(screen.getByTestId(`${T}-insertar-analisis`));
+    expect(cuerpo.value).toContain("{{analisis}}");
   });
 
   it("{{tabla}} dos veces avisa que va una sola vez; una vez no", async () => {
@@ -537,5 +541,64 @@ describe("Frente 7 · «Rango sobre» de la consulta del reporte", () => {
     expect(valores.indexOf("ultimo_cambio")).toBe(valores.indexOf("pago") + 1);
     expect(COMPARENDO_CAMPOS_FUTUROS).not.toContain("ultimo_cambio");
     expect(COMPARENDO_DATE_FIELDS.find((f) => f.value === "ultimo_cambio")?.label).toBe("Último cambio (nuevo o cambio de estado)");
+  });
+});
+
+describe("Frente 7 · la vista previa escala el correo para que quepa", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Simula la medida de la columna: el observador avisa el ancho apenas se le pide observar. */
+  function columnaDe(ancho: number) {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private cb: (e: { contentRect: { width: number } }[]) => void) {}
+        observe() {
+          this.cb([{ contentRect: { width: ancho } }]);
+        }
+        disconnect() {}
+      },
+    );
+  }
+
+  it("en una columna de 320 px el correo (640 px) se muestra al 50 % y su alto se duplica para llenar el recuadro", async () => {
+    columnaDe(320);
+    await abrirNuevo();
+    const marco = (await screen.findByTestId(`${T}-vista-html`, undefined, { timeout: 3000 })) as HTMLIFrameElement;
+    expect(marco.style.width).toBe("640px");
+    expect(marco.style.transform).toBe("scale(0.5)");
+    expect(marco.style.height).toBe("832px");
+    expect(marco).toHaveAttribute("sandbox", "");
+  });
+
+  it("en una columna más ancha que el correo no lo agranda: escala 1", async () => {
+    columnaDe(900);
+    await abrirNuevo();
+    const marco = await screen.findByTestId(`${T}-vista-html`, undefined, { timeout: 3000 });
+    expect(marco.style.transform).toBe("scale(1)");
+    expect(marco.style.height).toBe("416px");
+  });
+});
+
+describe("Frente 7 · tras el aviso del límite, la pantalla queda limpia", () => {
+  it("el 429 cierra la confirmación «Sí, enviar ahora» y quita el «Listo: Enviado…» de antes; queda solo el mensaje del servidor", async () => {
+    const { panel, fetchMock } = await abrirPanel({ programaciones: [PROGRAMADA] });
+    await within(panel).findByTestId(`${T}-envio-prog-1`);
+    fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
+    expect(await screen.findByText("Listo: Enviado a 3 destinatarios")).toBeInTheDocument();
+
+    const original = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (entrada, init) =>
+      String(entrada).endsWith("/enviar-ahora")
+        ? new Response(JSON.stringify({ code: "ENVIO_RECIENTE", error: "Espera 2 minutos entre envíos de este reporte." }), { status: 429, headers: { "Content-Type": "application/json" } })
+        : original(entrada, init),
+    );
+    fireEvent.click(await screen.findByTestId(`${T}-enviar-ahora-prog-1`));
+    fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
+    expect(await screen.findByTestId(`${T}-error-tarjeta-prog-1`)).toHaveTextContent("Espera 2 minutos entre envíos de este reporte.");
+    expect(screen.queryByTestId(`${T}-confirmar-envio-prog-1`)).not.toBeInTheDocument();
+    expect(screen.queryByText("Listo: Enviado a 3 destinatarios")).not.toBeInTheDocument();
+    expect(screen.queryByTestId(`${T}-aviso`)).not.toBeInTheDocument();
   });
 });

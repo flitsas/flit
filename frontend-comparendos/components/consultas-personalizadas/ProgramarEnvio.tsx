@@ -61,6 +61,7 @@ export const MARCA_TABLA = "{{tabla}}";
 /** Las variables que el servidor reemplaza en el cuerpo (contrato S3). */
 export const VARIABLES_CUERPO: { marca: string; id: string; descripcion: string }[] = [
   { marca: MARCA_TABLA, id: "tabla", descripcion: "la tabla con las filas (úsala una sola vez)" },
+  { marca: "{{analisis}}", id: "analisis", descripcion: "el resumen de las filas de cada envío" },
   { marca: "{{empresa}}", id: "empresa", descripcion: "el nombre de tu empresa" },
   { marca: "{{total}}", id: "total", descripcion: "cuántos comparendos trae el reporte" },
   { marca: "{{fecha}}", id: "fecha", descripcion: "la fecha del envío" },
@@ -331,6 +332,8 @@ export function ProgramarEnvio({
     setGuardando(true);
     setErrorGuardar(null);
     setConfirmandoEnvio(false);
+    // Un aviso de un envío anterior («Listo: Enviado…») no se queda junto al resultado de este.
+    avisar(null);
     try {
       const guardada = await guardarProgramacion(aEntrada(consultaId, b), empresa);
       if (vigente.current !== consultaId) return;
@@ -355,6 +358,7 @@ export function ProgramarEnvio({
   async function enviarTarjeta(p: ConsultaProgramada) {
     if (operando) return;
     setErrorTarjeta(null);
+    avisar(null);
     setOperando(p.id);
     reenfocar.current = `${PREFIJO}-enviar-ahora-${p.id}`;
     try {
@@ -365,7 +369,11 @@ export function ProgramarEnvio({
       avisar(c.texto, c.tono);
       setRecarga((n) => n + 1);
     } catch (e: unknown) {
-      if (vigente.current === p.consultaId) setErrorTarjeta({ id: p.id, mensaje: mensajeDeError(e, "No se pudo enviar el correo."), aviso: esNegativaDeNegocio(e) });
+      if (vigente.current === p.consultaId) {
+        // El mensaje reemplaza a la confirmación: «Sí, enviar ahora» no se queda abierta debajo de él.
+        setPorEnviar(null);
+        setErrorTarjeta({ id: p.id, mensaje: mensajeDeError(e, "No se pudo enviar el correo."), aviso: esNegativaDeNegocio(e) });
+      }
     } finally {
       setOperando(null);
     }
@@ -914,7 +922,22 @@ const ACCION_TEXTO_CLS =
  * escribir; mientras se actualiza se conserva lo anterior, atenuado, para que la pantalla no salte. El HTML va en un
  * `iframe` sin permisos: sus estilos no tocan los de la pantalla y nada de lo que traiga se ejecuta.
  */
+/** El correo se arma a 600 px (más un margen): la vista previa lo escala para que quepa completo en la columna. */
+const ANCHO_CORREO = 640;
+const ALTO_VISTA = 416;
+
 function VistaPrevia({ entrada, empresa }: { entrada: GuardarProgramacion | null; empresa: string | null }) {
+  // Ancho que le queda a la vista previa; el correo se encoge a esa medida (nunca se agranda).
+  const caja = useRef<HTMLDivElement>(null);
+  const [anchoCaja, setAnchoCaja] = useState(0);
+  useEffect(() => {
+    const el = caja.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const observador = new ResizeObserver(([e]) => setAnchoCaja(e.contentRect.width));
+    observador.observe(el);
+    return () => observador.disconnect();
+  }, []);
+  const escala = anchoCaja > 0 ? Math.min(1, anchoCaja / ANCHO_CORREO) : 1;
   const [vista, setVista] = useState<VistaPreviaEnvio | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
@@ -973,13 +996,24 @@ function VistaPrevia({ entrada, empresa }: { entrada: GuardarProgramacion | null
         </InlineAlert>
       ) : null}
       {/* Altura reservada: la vista previa no empuja el resto del formulario cuando llega. */}
-      <div className={`flex min-h-[22rem] flex-col overflow-hidden rounded-[9px] border border-[color:var(--di-border)] bg-white transition-opacity lg:sticky lg:top-0 ${cargando ? "opacity-60" : ""}`}>
+      <div ref={caja} className={`flex min-h-[22rem] flex-col overflow-hidden rounded-[9px] border border-[color:var(--di-border)] bg-white transition-opacity lg:sticky lg:top-0 ${cargando ? "opacity-60" : ""}`}>
         {vista ? (
           <>
             <p className="m-0 border-b border-[color:var(--di-border)] bg-[#162744] px-3 py-2 text-sm font-semibold text-white" data-testid={`${PREFIJO}-vista-asunto`}>
               {vista.asunto}
             </p>
-            <iframe title="Vista previa del correo" sandbox="" srcDoc={vista.html} className="min-h-80 w-full flex-1 border-0 bg-white" data-testid={`${PREFIJO}-vista-html`} />
+            {/* El marco mide lo que el correo (640 px) y se reduce con `scale`; su alto se agranda lo mismo para llenar el recuadro. */}
+            <div className="relative overflow-hidden" style={{ height: ALTO_VISTA }}>
+              <iframe
+                title="Vista previa del correo"
+                sandbox=""
+                srcDoc={vista.html}
+                className="absolute left-0 top-0 border-0 bg-white"
+                style={{ width: ANCHO_CORREO, height: ALTO_VISTA / escala, transform: `scale(${escala})`, transformOrigin: "0 0" }}
+                data-testid={`${PREFIJO}-vista-html`}
+                data-escala={escala.toFixed(3)}
+              />
+            </div>
           </>
         ) : (
           <p className="m-auto px-4 py-8 text-center text-sm text-[color:var(--di-text-tertiary)]">

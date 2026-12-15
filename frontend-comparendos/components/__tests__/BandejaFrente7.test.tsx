@@ -61,13 +61,13 @@ describe("Frente 7: columnas de la bandeja", () => {
     for (const k of ["ventana", "finDescuento", "plazoLegal", "etapaSimit"]) expect(OCULTAS_POR_DEFECTO).not.toContain(k);
   });
 
-  it("Plazo legal: «Caducado el {fecha}» o «Prescrito el {fecha}»; vacía en lo demás; nunca dice qué hacer", () => {
+  it("Plazo legal: «Caducado el {fecha}» o «Prescrito el {fecha}»; «—» en lo demás; nunca dice qué hacer", () => {
     expect(celda("plazoLegal", fila({ estadoLegal: "Caducado", fechaCaducidad: "2026-11-03" })).textContent).toMatch(/^Caducado el 03 de nov de 2026$/);
     cleanup();
     expect(celda("plazoLegal", fila({ estadoLegal: "Prescrito", fechaPrescripcion: "2029-11-03" })).textContent).toMatch(/^Prescrito el 03 de nov de 2029$/);
     for (const e of ["SinNotificar", "EnTiempo", "Vencido"]) {
       cleanup();
-      expect(celda("plazoLegal", fila({ estadoLegal: e })).textContent).toBe("");
+      expect(celda("plazoLegal", fila({ estadoLegal: e })).textContent).toBe("—");
     }
   });
 
