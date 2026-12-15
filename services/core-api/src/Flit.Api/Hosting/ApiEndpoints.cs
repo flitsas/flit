@@ -142,6 +142,8 @@ internal static class ApiEndpoints
         // HU #12418 — /api/v1/me/branding (la marca pública va en MapIdentityEndpoints).
         app.MapMeBrandingEndpoints();
         app.MapTramitesInstanceEndpoints();
+        // Épica #14775 (HU #15073/#15078) — muro del trámite para la empresa gestora (hilos gestor-organismo y gestor-plataforma).
+        app.MapTramitesProcedureMessageEndpoints();
         // HU #12358 (Feature #12257) — vista consolidada de la red (solo lectura) bajo /api/v1/tramites/network.
         app.MapTramitesNetworkEndpoints();
         // HU #12361 (Feature #12257) — consulta de la auditoría de accesos consolidados (hijo + SuperAdmin).

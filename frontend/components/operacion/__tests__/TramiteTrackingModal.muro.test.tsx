@@ -55,12 +55,16 @@ const SAMPLE_ITEM: InstanceSummary = {
   prioritario: false,
 };
 
-describe("TramiteTrackingModal — visibilidad del muro espejo (Épica #14775, HU 2.4)", () => {
+// Ola muro-gestor — HU #15082 (B5): el SA ve las pestañas por canal; HU #15081/UI D-8: el gestor no
+// tiene mensajes en este modal (su único lugar es /tramites/{id} y el detalle del listado).
+//
+// Uso de ejemplo: <TramiteTrackingModal open item={fila} onClose={cerrar} />
+describe("TramiteTrackingModal — muro de mensajes (Épica #14775, HU 2.4 · ola muro-gestor)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("oculta por completo el muro y no llama a la API de mensajes para un gestor (no SuperAdmin)", async () => {
+  it("UI D-8: el gestor no ve la tarjeta ni dispara peticiones al muro", async () => {
     mockUsePermissions.mockReturnValue({ isSuperAdmin: false });
 
     render(
@@ -75,18 +79,28 @@ describe("TramiteTrackingModal — visibilidad del muro espejo (Épica #14775, H
     expect(procedureMessagesApi.listMessages).not.toHaveBeenCalled();
   });
 
-  it("muestra el muro espejo y consulta la API SuperAdmin cuando el usuario es SuperAdmin", async () => {
+  it("B5: el SuperAdmin ve Organismo · Empresa · Empresa y organismo por la ruta SA", async () => {
     mockUsePermissions.mockReturnValue({ isSuperAdmin: true });
+    const caps = [
+      { thread: "organismo-plataforma", readOnly: false, canPublish: true, cannotPublishCode: null },
+      { thread: "gestor-plataforma", readOnly: false, canPublish: true, cannotPublishCode: null },
+      { thread: "gestor-organismo", readOnly: true, canPublish: false, cannotPublishCode: "hilo_solo_lectura" },
+    ] as const;
     vi.mocked(procedureMessagesApi.listMessages).mockResolvedValueOnce({
       procedureInstanceId: "inst-14775",
       referenceNumber: "FT1-00014775",
+      thread: "organismo-plataforma",
       transitOfficeId: "office-med",
-      transitOfficeName: "Tránsito Medellín",
+      transitOfficeName: "Organismo de ejemplo",
+      companyName: "Empresa de ejemplo",
       maxCharacters: 1000,
       canPublish: true,
+      readOnly: false,
+      cannotPublishCode: null,
       cannotPublishReason: null,
       counterpartHasRecipients: true,
       counterpartRecipientsCount: 1,
+      availableThreads: [...caps],
       messages: [],
     });
 
@@ -98,7 +112,10 @@ describe("TramiteTrackingModal — visibilidad del muro espejo (Épica #14775, H
     expect(procedureMessagesApi.listMessages).toHaveBeenCalledWith(
       "superadmin",
       "inst-14775",
-      undefined,
+      expect.objectContaining({ thread: "organismo-plataforma" }),
     );
+    expect(
+      (await screen.findAllByRole("tab")).map((t) => t.textContent),
+    ).toEqual(["Organismo", "Empresa", "Empresa y organismo (solo lectura)"]);
   });
 });

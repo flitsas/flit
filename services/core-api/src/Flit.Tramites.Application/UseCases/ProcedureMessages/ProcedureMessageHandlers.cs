@@ -4,7 +4,7 @@ using Flit.Tramites.Domain.ProcedureMessages;
 namespace Flit.Tramites.Application.UseCases.ProcedureMessages;
 
 /// <summary>
-/// Épica #14775 (HU 2.1) — consulta cronológica del muro de mensajes de un trámite.
+/// Épica #14775 (HU 2.1; ADR-0102 hilos por canal) — consulta cronológica de UN hilo del muro de un trámite.
 /// Normaliza todas las marcas de tiempo a zona horaria Colombia (<c>America/Bogota</c>).
 /// </summary>
 public sealed class ListProcedureMessagesHandler
@@ -16,11 +16,12 @@ public sealed class ListProcedureMessagesHandler
 
     public async Task<ProcedureMessageOperationResult<ProcedureMessageThreadResult>> HandleAsync(
         Guid procedureInstanceId,
+        string? thread,
         ProcedureMessageCaller caller,
         CancellationToken cancellationToken = default)
     {
         var result = await _repository
-            .GetThreadAsync(procedureInstanceId, caller, cancellationToken)
+            .GetThreadAsync(procedureInstanceId, thread, caller, cancellationToken)
             .ConfigureAwait(false);
 
         if (result.Status != ProcedureMessageOperationStatus.Ok || result.Value is null)
@@ -50,6 +51,7 @@ public sealed class PublishProcedureMessageHandler
 
     public async Task<ProcedureMessageOperationResult<ProcedureMessageItem>> HandleAsync(
         Guid procedureInstanceId,
+        string? thread,
         string? rawBody,
         ProcedureMessageCaller caller,
         CancellationToken cancellationToken = default)
@@ -63,7 +65,7 @@ public sealed class PublishProcedureMessageHandler
         }
 
         var result = await _repository
-            .PublishAsync(procedureInstanceId, body, caller, cancellationToken)
+            .PublishAsync(procedureInstanceId, thread, body, caller, cancellationToken)
             .ConfigureAwait(false);
 
         if (result.Status != ProcedureMessageOperationStatus.Ok || result.Value is null)
@@ -87,6 +89,7 @@ public sealed class EditProcedureMessageHandler
 
     public async Task<ProcedureMessageOperationResult<ProcedureMessageItem>> HandleAsync(
         Guid procedureInstanceId,
+        string? thread,
         Guid messageId,
         string? rawBody,
         ProcedureMessageCaller caller,
@@ -101,7 +104,7 @@ public sealed class EditProcedureMessageHandler
         }
 
         var result = await _repository
-            .EditAsync(procedureInstanceId, messageId, body, caller, cancellationToken)
+            .EditAsync(procedureInstanceId, thread, messageId, body, caller, cancellationToken)
             .ConfigureAwait(false);
 
         if (result.Status != ProcedureMessageOperationStatus.Ok || result.Value is null)

@@ -33,7 +33,7 @@ internal sealed partial class ProcedureMessageEmailDispatchProcessor(
             }
             catch (Exception ex)
             {
-                LogTickFailed(logger, ex);
+                ReportTickFailure(logger, ex);
             }
 
             try
@@ -58,6 +58,12 @@ internal sealed partial class ProcedureMessageEmailDispatchProcessor(
         return await dispatcher.RunAsync(ct).ConfigureAwait(false);
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Muro mensajes: el ciclo de despacho de correos falló; se reintentará en el siguiente.")]
-    private static partial void LogTickFailed(ILogger logger, Exception ex);
+    /// <summary>
+    /// SP-17 — solo el tipo de la excepción: una de MailKit o Npgsql puede traer direcciones o valores de filas.
+    /// </summary>
+    internal static void ReportTickFailure(ILogger logger, Exception ex) =>
+        LogTickFailed(logger, ex.GetType().Name);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Muro mensajes: el ciclo de despacho de correos falló ({ExceptionType}); se reintentará en el siguiente.")]
+    private static partial void LogTickFailed(ILogger logger, string exceptionType);
 }

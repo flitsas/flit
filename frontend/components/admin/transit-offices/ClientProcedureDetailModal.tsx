@@ -127,6 +127,11 @@ export interface ClientProcedureDetailModalProps {
   onAssignPlate?: (procedure: OtClientProcedure) => void;
   /** A false —solo lectura o SuperAdmin supervisando— el pie de decisión no se pinta. */
   showApprovalActions?: boolean;
+  /**
+   * Ola muro-gestor (spec-ui A-23) — hilo del enlace del correo (`&hilo=`): abre esa pestaña de la
+   * tarjeta de mensajes. Inválido o no visible para quien mira ⇒ se ignora (A-25).
+   */
+  initialHilo?: string | null;
 }
 
 /**
@@ -155,6 +160,7 @@ export function ClientProcedureDetailModal({
   onReject,
   onAssignPlate,
   showApprovalActions = false,
+  initialHilo = null,
 }: ClientProcedureDetailModalProps) {
   const { isSuperAdmin: esSuperAdmin } = usePermissions();
   /** La banda de aviso explica por qué el pie está deshabilitado; los botones la referencian. */
@@ -559,14 +565,17 @@ export function ClientProcedureDetailModal({
         </div>
       ) : null}
 
-      {/* Épica #14775 (HU 2.3) — Muro de mensajes anclado al radicado (OT ↔ SuperAdmin). */}
+      {/* Épica #14775 (HU 2.3) + ola muro-gestor (HU #15077 A6 · #15082 B5) — tarjeta de mensajes por
+          canal: el organismo ve Plataforma y Empresa; el SuperAdmin en el hub usa sus rótulos por la
+          misma ruta OT (que le ofrece Organismo y, en lectura, Empresa y organismo). */}
       <div className="mb-3" data-testid="ot-muro-mensajes-section">
         <TramiteMuroMensajesCard
           procedureInstanceId={row.id}
+          viewer={esSuperAdmin ? "superadmin" : "ot"}
           surface="ot"
           transitOfficeId={scope?.transitOfficeId ?? null}
-          isSuperAdmin={esSuperAdmin}
           readOnly={readOnly}
+          initialHilo={initialHilo}
         />
       </div>
 

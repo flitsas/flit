@@ -20,6 +20,10 @@ import { setActiveTramitesTenant } from '@/lib/api/tramites-client';
  * HU #12362 (AC7) — `TramiteInstanceGate` decide si esta dirección abre el asistente o, para la
  * cabeza de red sobre un trámite de un cliente hijo, el detalle en modo consulta. Para el resto
  * de usuarios es el mismo asistente de siempre.
+ *
+ * Ola muro-gestor (spec-ui A-23) — `?hilo=` (enlace del correo de aviso) abre la pestaña de ese hilo
+ * en la tarjeta de mensajes; convive con `?t=`. La tarjeta lo valida contra el enum y lo ignora si no
+ * aplica (A-25).
  */
 export default function TramiteInstancePage() {
   const params = useParams<{ instanceId: string }>();
@@ -27,5 +31,5 @@ export default function TramiteInstancePage() {
 
   setActiveTramitesTenant(searchParams.get('t') ?? undefined);
 
-  return <TramiteInstanceGate instanceId={params.instanceId} />;
+  return <TramiteInstanceGate instanceId={params.instanceId} initialHilo={searchParams.get('hilo')} />;
 }

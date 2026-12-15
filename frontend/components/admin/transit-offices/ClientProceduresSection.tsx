@@ -557,6 +557,8 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
   const [detailSection, setDetailSection] = useState<OtDetalleSeccionId>("vehiculo");
   /** HU #14157 — panel de tracking al abrir el detalle (p. ej. clic en Estado → timeline). */
   const [detailInitialPanel, setDetailInitialPanel] = useState<"timeline" | null>(null);
+  /** Ola muro-gestor (A-23) — `&hilo=` del correo: pestaña de mensajes con la que abre el detalle. */
+  const [detailInitialHilo, setDetailInitialHilo] = useState<string | null>(null);
   // Panel lateral derecho — detalle del trámite
   const [detailProcedure, setDetailProcedure] = useState<OtClientProcedure | null>(null);
   /**
@@ -738,16 +740,18 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
 
   // Épica #14775 (HU 2.3) — Deep-link desde el correo de notificación (?procedureId=):
   // abre automáticamente el modal de detalle del trámite anclado al radicado.
+  // Ola muro-gestor (A-23): `&hilo=` abre esa pestaña de mensajes; la tarjeta lo valida (A-25).
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const procedureIdParam = new URLSearchParams(window.location.search)
-      .get("procedureId")
-      ?.trim();
+    const query = new URLSearchParams(window.location.search);
+    const procedureIdParam = query.get("procedureId")?.trim();
+    const hiloParam = query.get("hilo");
     if (!procedureIdParam) return;
     let cancelled = false;
     void fetchOtClientProcedure(procedureIdParam, undefined, scope)
       .then((found) => {
         if (!cancelled && found) {
+          setDetailInitialHilo(hiloParam);
           setDetailProcedure(found);
         }
       })
@@ -2083,11 +2087,13 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
           onVerDocumentos={(row) => {
             setDetailSection("documentos");
             setDetailInitialPanel(null);
+            setDetailInitialHilo(null);
             setDetailProcedure(row);
           }}
           onVerDetalle={(row, options) => {
             setDetailSection("vehiculo");
             setDetailInitialPanel(options?.panel === "timeline" ? "timeline" : null);
+            setDetailInitialHilo(null);
             setDetailProcedure(row);
           }}
           seleccionable={puedeLote}
@@ -2663,11 +2669,13 @@ export function ClientProceduresSection({ transitOfficeId }: { transitOfficeId?:
         onClose={() => {
           setDetailProcedure(null);
           setDetailInitialPanel(null);
+          setDetailInitialHilo(null);
         }}
         scope={scope}
         readOnly={isReadOnly}
         initialSection={detailSection}
         initialPanel={detailInitialPanel}
+        initialHilo={detailInitialHilo}
         // HU #12062 — LOS MISMOS manejadores que recibe la tabla: decidir desde el detalle abre el
         // mismo diálogo que decidir desde la fila, sin una segunda vía de aprobación.
         onApprove={(row) => {
