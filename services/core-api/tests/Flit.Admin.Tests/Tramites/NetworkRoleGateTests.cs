@@ -99,6 +99,8 @@ public sealed class NetworkRoleGateTests : IClassFixture<NetworkRoleGateTests.Ga
         { "GET", $"{Prefix}/identity-validations/by-person" },
         { "GET", $"{Prefix}/identity-validations/by-person/detail" },
         { "GET", $"{Prefix}/identity-validations/{{validationId:guid}}/audit" },
+        // HU #15079 (épica #14775) — muro de mensajes del trámite en la vista de red (solo lectura).
+        { "GET", $"{Prefix}/instances/{{id:guid}}/messages" },
     };
 
     // ── Inventario: 100 % de las familias de network/** bajo la misma puerta ─────────────────
