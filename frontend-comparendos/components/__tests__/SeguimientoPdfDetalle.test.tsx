@@ -179,7 +179,7 @@ describe("PDF del seguimiento en la línea de tiempo del detalle", () => {
     const filtro = screen.getByLabelText("Filtrar por tipo de evento") as HTMLSelectElement;
     fireEvent.change(filtro, { target: { value: filtro.options[1].value } });
     await screen.findByText("se cayó");
-    expect(botones()).toHaveLength(0);
+    await waitFor(() => expect(botones()).toHaveLength(0));
   });
 
   it("el SuperAdmin (solo lectura) también lo ve: descargar es leer, y el permiso lo exige la API", async () => {
