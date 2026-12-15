@@ -30,13 +30,11 @@ public sealed class EmailThemeCatalogCoverageTests
         NotificationTemplateCatalog.All.Select(d => new object[] { d.Id });
 
     /// <summary>
-    /// Plantillas institucionales: salen como plataforma a destinatarios internos (OT y Super Admin), no a
-    /// clientes de una compañía, así que nunca reciben el tema de marca blanca en producción.
+    /// Plantillas institucionales: salen como plataforma a destinatarios internos, no a clientes de una
+    /// compañía, así que nunca reciben el tema de marca blanca en producción. HU #15075: el aviso del muro
+    /// (<c>tramites.muro-mensaje</c>) sale de aquí porque al lado gestor se envía con la marca de su empresa.
     /// </summary>
-    private static readonly HashSet<string> InstitucionalesSinMarca =
-    [
-        Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailComposer.TemplateId, // Épica #14775 (HU 2.2)
-    ];
+    private static readonly HashSet<string> InstitucionalesSinMarca = [];
 
     public static IEnumerable<object[]> BrandableTemplateIds() =>
         NotificationTemplateCatalog.All.Where(d => !InstitucionalesSinMarca.Contains(d.Id)).Select(d => new object[] { d.Id });

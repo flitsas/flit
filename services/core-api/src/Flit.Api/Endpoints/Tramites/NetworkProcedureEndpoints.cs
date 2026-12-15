@@ -282,6 +282,8 @@ internal static class NetworkProcedureEndpoints
         group.MapNetworkDocumentos();
         // HU #12708 — Validación de Identidad de la red (solo lectura): por persona, historial y bitácora.
         group.MapNetworkIdentityValidations();
+        // Épica #14775 (HU #15079) — hilos del gestor del muro de un trámite de la red, en solo lectura.
+        group.MapNetworkProcedureMessages();
 
         return app;
     }

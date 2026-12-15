@@ -46,6 +46,9 @@ public static class NetworkAccessVocabulary
 
         /// <summary>Bitácora de una validación de identidad de un hijo (<c>…/{validationId}/audit</c>, HU #12708).</summary>
         public const string IdentityValidationsAudit = "network.identity_validations.audit";
+
+        /// <summary>Lectura de un hilo del gestor del muro de un trámite de un hijo (<c>GET /network/instances/{id}/messages</c>, HU #15079).</summary>
+        public const string MessagesList = "network.messages.list";
     }
 
     public static class Results

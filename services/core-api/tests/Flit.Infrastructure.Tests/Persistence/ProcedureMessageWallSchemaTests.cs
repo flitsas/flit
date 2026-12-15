@@ -22,6 +22,9 @@ public sealed class ProcedureMessageWallSchemaTests
     private const string Ddl219 =
         "Flit.Infrastructure.Persistence.Sql.Ddl.219-Epica14775-muro-mensajes-tramite.sql";
 
+    private const string Ddl220 =
+        "Flit.Infrastructure.Persistence.Sql.Ddl.220-Epica14775-muro-hilos-gestor.sql";
+
     private static string Load(string resource)
     {
         var assembly = typeof(FlitDbContext).Assembly;
@@ -72,6 +75,97 @@ public sealed class ProcedureMessageWallSchemaTests
         sql.Should().Contain("tr_pi_messages_row_version");
         sql.Should().Contain("tr_pi_messages_audit");
         sql.Should().Contain("tr_pm_email_dispatches_audit");
+    }
+
+    /// <summary>
+    /// HU #15072 (A1, SP-1) — la columna <c>thread</c> nace sin DEFAULT (fail-closed), pasa a NOT NULL después
+    /// del backfill a <c>organismo-plataforma</c> y solo admite los tres literales del canal.
+    /// </summary>
+    [Fact]
+    public void Ddl220_AgregaHiloSinDefaultConBackfillYCheckDeLosTresCanales()
+    {
+        var stmts = Statements(Ddl220);
+
+        stmts.Should().Contain(
+            "ALTER TABLE tramites.procedure_instance_messages ADD COLUMN IF NOT EXISTS thread varchar(24) NULL;");
+        stmts.Should().MatchRegex(
+            @"UPDATE tramites\.procedure_instance_messages m\s+SET thread = 'organismo-plataforma',[^;]*WHERE m\.thread IS NULL;",
+            "el backfill solo toca filas sin hilo: reaplicar no reescribe nada (AC1)");
+        stmts.Should().Contain("ALTER TABLE tramites.procedure_instance_messages ALTER COLUMN thread SET NOT NULL;");
+        stmts.Should().NotMatchRegex(@"(?i)thread[^;]*SET\s+DEFAULT");
+        stmts.Should().NotMatchRegex(@"(?i)ADD COLUMN IF NOT EXISTS thread[^;]*DEFAULT");
+        stmts.Should().Contain(
+            "CHECK (thread IN ('organismo-plataforma', 'gestor-organismo', 'gestor-plataforma'))");
+
+        // El backfill va ANTES del NOT NULL: si no, la migración falla con filas existentes.
+        stmts.IndexOf("SET thread = 'organismo-plataforma'", StringComparison.Ordinal)
+            .Should().BeLessThan(stmts.IndexOf("ALTER COLUMN thread SET NOT NULL", StringComparison.Ordinal));
+    }
+
+    /// <summary>HU #15072 (A1, SP-1) — coherencia hilo–lado y lado GESTOR en mensajes y despachos.</summary>
+    [Fact]
+    public void Ddl220_CoherenciaHiloLadoYLadoGestorEnMensajesYDespachos()
+    {
+        var stmts = Statements(Ddl220);
+
+        stmts.Should().MatchRegex(@"ADD\s+CONSTRAINT ck_pi_messages_author_side\s");
+        stmts.Should().Contain("CHECK (author_side IN ('SUPER_ADMIN', 'OT', 'GESTOR'))");
+        stmts.Should().MatchRegex(@"ADD\s+CONSTRAINT ck_pi_messages_thread_author\s");
+        stmts.Should().Contain("(thread = 'organismo-plataforma' AND author_side IN ('SUPER_ADMIN', 'OT'))");
+        stmts.Should().Contain("(thread = 'gestor-organismo'     AND author_side IN ('GESTOR', 'OT'))");
+        stmts.Should().Contain("(thread = 'gestor-plataforma'    AND author_side IN ('GESTOR', 'SUPER_ADMIN'))");
+        stmts.Should().MatchRegex(@"ADD\s+CONSTRAINT ck_pm_email_dispatches_recipient_side\s");
+        stmts.Should().Contain("CHECK (recipient_side IN ('SUPER_ADMIN', 'OT', 'GESTOR'))");
+
+        // Idempotente: cada CHECK se suelta antes de recrearse.
+        stmts.Should().Contain("DROP CONSTRAINT IF EXISTS ck_pi_messages_author_side;");
+        stmts.Should().Contain("DROP CONSTRAINT IF EXISTS ck_pi_messages_thread;");
+        stmts.Should().Contain("DROP CONSTRAINT IF EXISTS ck_pi_messages_thread_author;");
+        stmts.Should().Contain("DROP CONSTRAINT IF EXISTS ck_pm_email_dispatches_recipient_side;");
+    }
+
+    /// <summary>HU #15072 (A1) — índice de la lectura por hilo y COMMENT con PII (SP-20, SP-21).</summary>
+    [Fact]
+    public void Ddl220_IndicePorHiloYCommentsConPii()
+    {
+        var stmts = Statements(Ddl220);
+
+        stmts.Should().MatchRegex(
+            @"CREATE INDEX IF NOT EXISTS ix_pi_messages_instance_thread_created\s+ON tramites\.procedure_instance_messages " +
+            @"\(procedure_instance_id, thread, created_at ASC, id ASC\)\s+WHERE deleted_at IS NULL;");
+        stmts.Should().Contain(
+            "ALTER TABLE tramites.procedure_instance_messages ADD COLUMN IF NOT EXISTS author_entity_name varchar(200) NULL;");
+        stmts.Should().MatchRegex(
+            @"COMMENT ON COLUMN tramites\.procedure_message_email_dispatches\.recipients IS\s+'@pii:high ");
+        stmts.Should().MatchRegex(
+            @"COMMENT ON COLUMN tramites\.procedure_instance_messages\.author_entity_name IS\s+'@pii:low ");
+        stmts.Should().MatchRegex(@"COMMENT ON COLUMN tramites\.procedure_instance_messages\.thread IS\s+'");
+        stmts.Should().MatchRegex(@"COMMENT ON TABLE tramites\.procedure_instance_messages IS\s+'");
+        stmts.Should().NotContain("@pii:medium");
+    }
+
+    /// <summary>HU #15072 (A1, diseño §1.3) — el modelo EF mapea el hilo (requerido, 24) y la entidad del autor (200).</summary>
+    [Fact]
+    public void ModeloEf_MapeaHiloRequeridoYEntidadDelAutorOpcional()
+    {
+        using var db = new FlitDbContext(
+            new DbContextOptionsBuilder<FlitDbContext>()
+                .UseNpgsql("Host=localhost;Database=flit_model_only;Username=none;Password=none")
+                .Options);
+        var entity = db.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(ProcedureInstanceMessageRow))!;
+
+        var thread = entity.FindProperty("Thread")!;
+        thread.Should().NotBeNull("la fila del mensaje debe exponer el hilo");
+        thread.GetColumnName().Should().Be("thread");
+        thread.IsNullable.Should().BeFalse();
+        thread.GetMaxLength().Should().Be(24);
+        thread.GetDefaultValueSql().Should().BeNull("sin default: un INSERT sin hilo debe fallar (SP-1)");
+
+        var entidad = entity.FindProperty("AuthorEntityName")!;
+        entidad.Should().NotBeNull("la fila del mensaje debe exponer la entidad del autor");
+        entidad.GetColumnName().Should().Be("author_entity_name");
+        entidad.IsNullable.Should().BeTrue();
+        entidad.GetMaxLength().Should().Be(200);
     }
 
     [Fact]
