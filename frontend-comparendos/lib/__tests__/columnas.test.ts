@@ -83,3 +83,15 @@ describe("Frente 7: migración de una sola vez de las columnas guardadas", () =>
     expect(guardadas(U, TODAS)).toEqual(["valor"]);
   });
 });
+
+describe("Frente 4: «Siguiente paso» viene oculta", () => {
+  it("la ve oculta quien ya tenía columnas guardadas sin conocerla, y la ve quien la activó", async () => {
+    const { OCULTAS_POR_DEFECTO } = await import("@/lib/columnas");
+    expect(OCULTAS_POR_DEFECTO).toContain("siguientePaso");
+    const validas = ["numero", "placa", "siguientePaso"];
+    const antes = JSON.stringify({ ocultas: [], conocidas: ["numero", "placa"] });
+    expect(leerOcultas(antes, validas, OCULTAS_POR_DEFECTO)).toEqual(["siguientePaso"]);
+    const despues = JSON.stringify({ ocultas: [], conocidas: validas });
+    expect(leerOcultas(despues, validas, OCULTAS_POR_DEFECTO)).toEqual([]);
+  });
+});
