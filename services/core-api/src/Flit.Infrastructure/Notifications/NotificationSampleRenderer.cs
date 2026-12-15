@@ -69,19 +69,34 @@ public static class NotificationSampleRenderer
             Flit.Infrastructure.MandatarioIdentidadAvisos.MandatarioIdentidadAvisoEmailComposer.TemplateId =>
                 Flit.Infrastructure.MandatarioIdentidadAvisos.MandatarioIdentidadAvisoEmailComposer.Compose(
                     "Persona de ejemplo", new DateOnly(2026, 12, 15), 3, baseUrl, effectiveTheme),
-            // Épica #14775 (HU 2.2) — correo institucional OT ↔ Super Admin: sale como plataforma y nunca lleva tema de marca.
+            // Épica #14775 (HU 2.2) — aviso del muro. Hacia OT y Super Admin sale como plataforma (tema FLIT); HU #15075:
+            // hacia la empresa gestora sale con su marca, así que la muestra aplica el tema recibido y, con marca, usa
+            // el caso del gestor (el organismo le escribe en el hilo Gestor ↔ Organismo).
             Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailComposer.TemplateId =>
                 Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailComposer.Compose(
-                    new Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailContext(
-                        Guid.Empty, Guid.Empty, "RAD-EJEMPLO-0001", "AAA000", null, null, "Organismo de ejemplo",
-                        Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageAuthorSide.SuperAdmin, "Persona de ejemplo",
-                        Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageAuthorSide.Ot,
-                        "Mensaje de ejemplo del muro del trámite.", DateTimeOffset.UnixEpoch),
-                    "http://localhost:3000"), // vista previa: enlace al frontend local (no es la base de imágenes)
+                    effectiveTheme is { IsBrand: true } ? MuroMensajeSampleGestor : MuroMensajeSamplePlataforma,
+                    "http://localhost:3000", // vista previa: enlace al frontend local (no es la base de imágenes)
+                    effectiveTheme ?? EmailTheme.Flit),
             _ => throw new InvalidOperationException(
                 $"El catálogo resolvió el id '{templateId}' pero no hay muestra registrada para él."),
         };
     }
+
+    private static readonly Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailContext MuroMensajeSamplePlataforma = new(
+        Guid.Empty, Guid.Empty, "RAD-EJEMPLO-0001", "AAA000", null, null, "Organismo de ejemplo",
+        Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageAuthorSide.SuperAdmin, "Persona de ejemplo",
+        Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageAuthorSide.Ot,
+        "Mensaje de ejemplo del muro del trámite.", DateTimeOffset.UnixEpoch,
+        Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageThread.OrganismoPlataforma);
+
+    private static readonly Flit.Infrastructure.ProcedureMessages.ProcedureMessageEmailContext MuroMensajeSampleGestor =
+        MuroMensajeSamplePlataforma with
+        {
+            AuthorSide = Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageAuthorSide.Ot,
+            RecipientSide = Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageAuthorSide.Gestor,
+            Thread = Flit.Tramites.Domain.ProcedureMessages.ProcedureMessageThread.GestorOrganismo,
+            AuthorEntityName = "Organismo de ejemplo",
+        };
 
     private static (string Subject, string Html) ComposeTramiteCambio(
         TramiteCambioEstadoEmailModel sample,
