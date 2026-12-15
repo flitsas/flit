@@ -24,6 +24,25 @@ public enum CanalIngesta
     MunicipalPlaca,
 }
 
+/// <summary>Frente 7: lista del paquete SIMIT de donde salió el comparendo (solo fuentes que distinguen listas).</summary>
+public enum ListaSimit
+{
+    Comparendos,
+    Multas,
+    Resoluciones,
+}
+
+/// <summary>
+/// Frente 7: etapa del comparendo en SIMIT. «Multa» solo con prueba de resolución (número de resolución, de la consulta SIMIT o
+/// de la de resoluciones); «CobroCoactivo» cuando la fuente lo dice. Nunca se deduce por fechas ni por la lista de origen.
+/// </summary>
+public enum EtapaSimit
+{
+    Comparendo,
+    Multa,
+    CobroCoactivo,
+}
+
 /// <summary>Filtro «Fuente» de la bandeja.</summary>
 public enum Fuente
 {
@@ -439,6 +458,9 @@ public enum TipoEventoTimeline
 
     /// <summary>Épica #14915: un correo del organismo quedó asociado al DP del comparendo.</summary>
     CorreoOrganismoAsociado,
+
+    /// <summary>Frente 7: SIMIT confirmó la resolución sancionatoria (el comparendo pasó a multa). Lleva la fecha de la fuente.</summary>
+    ResolucionSancionatoria,
 }
 
 /// <summary>Épica #14915: qué es un correo que llegó al buzón de respuestas.</summary>

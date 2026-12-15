@@ -49,6 +49,20 @@ public sealed class ConsultaProgramada
     public TimeOnly Hora { get; set; }
 
     public List<string> Destinatarios { get; set; } = [];
+
+    /// <summary>Frente 7: con copia.</summary>
+    public List<string> Cc { get; set; } = [];
+
+    /// <summary>Frente 7: varios días ISO (1 = lunes … 7 = domingo) en semanal; reemplaza a <see cref="DiaSemana"/>, que se conserva por compatibilidad.</summary>
+    public List<int> DiasSemana { get; set; } = [];
+
+    /// <summary>Frente 7: asunto y cuerpo editables; null = los de siempre. El cuerpo admite {{tabla}} y las variables del envío.</summary>
+    public string? Asunto { get; set; }
+    public string? Cuerpo { get; set; }
+    public bool AdjuntarExcel { get; set; } = true;
+
+    /// <summary>Frente 7: hasta cuándo cubrió el último envío (filtro «nuevos o con cambio desde el último envío»).</summary>
+    public DateTimeOffset? UltimoCorte { get; set; }
     public bool Activa { get; set; } = true;
     public DateTimeOffset? UltimaEjecucion { get; set; }
     public DateTimeOffset? ProximaEjecucion { get; set; }

@@ -49,7 +49,6 @@ const dinero = {
       sinContraventor: m(0, 0),
       rechazadosOt: m(1, 604_100),
       sinGestion: m(12, 7_249_200),
-      vencidos: m(10, 3_800_000),
       caducidadInmediata: m(2, 900_000),
     },
     ahorroLogrado: 604_100,
@@ -183,11 +182,13 @@ describe("Inicio de Comparendos", () => {
     expect(within(kpis).getByText("$ 130 M")).toBeTruthy();
     expect(within(kpis).getAllByText(/1 al 19 de noviembre de 2026/).length).toBeGreaterThan(0);
     expect(within(screen.getByTestId("frente-descuento")).getByText(/estimado/)).toBeTruthy();
-    expect(screen.getByTestId("frente-vencidos").getAttribute("href")).toBe("/bandeja?estadoLegal=Vencido&origen=inicio");
+    // Frente 7: el frente «Vencidos» se retiró (mezclaba el plazo para defenderse con el descuento).
+    expect(screen.queryByTestId("frente-vencidos")).toBeNull();
+    expect(screen.getByTestId("frente-sinGestion").getAttribute("href")).toBe("/bandeja?sinGestion=true&origen=inicio");
     expect(apiFetch.mock.calls.filter(([ruta]) => ruta === "/comparendos/contadores")).toHaveLength(0);
     expect(document.body.textContent).not.toMatch(/\bAPI\b/);
     // El title no tapa el nombre accesible: cada enlace dice qué frente es (MAIA).
-    expect(screen.getByTestId("frente-vencidos").getAttribute("aria-label")).toMatch(/^Vencidos: 10 comparendos por un valor de \$\s3\.800\.000\. Se pasó el plazo de gestión$/);
+    expect(screen.getByTestId("frente-sinGestion").getAttribute("aria-label")).toMatch(/^Sin gestión: 12 comparendos por un valor de \$\s7\.249\.200\. Nadie ha hecho nada todavía$/);
     // R2: el dinero es una franja de 4 tarjetas; la tendencia, la dona, los organismos y el coactivo están en Reportes.
     expect(kpis.childElementCount).toBe(4);
     // R4: el dinero va segundo, entre «Para hoy» y la gestión.
@@ -259,7 +260,7 @@ describe("Inicio de Comparendos", () => {
     expect(screen.queryByTestId("kpis-dinero")).toBeNull();
     expect(screen.queryByText(/^42 comparendos pendientes/)).toBeNull();
     // Los frentes de B todavía no tienen cifra: se ven en «—», no con las de A.
-    expect(within(screen.getByTestId("frente-vencidos")).getByText("—")).toBeTruthy();
+    expect(within(screen.getByTestId("frente-sinGestion")).getByText("—")).toBeTruthy();
     expect(apiFetch.mock.calls.some(([ruta, op]) => ruta === "/reportes/dinero" && op?.query?.partes === "inicio")).toBe(true);
   });
 
@@ -364,8 +365,8 @@ describe("Inicio de Comparendos", () => {
       await waitFor(() => expect(screen.getByTestId("frente-cobroCoactivo").getAttribute("href")).toBe("/bandeja?cobroCoactivo=true&origen=inicio"));
       const t = screen.getByTestId("frente-cobroCoactivo");
       expect(t.getAttribute("aria-label")).toMatch(/^En cobro coactivo: 137 comparendos por un valor de \$\s126\.000\.000\. Con riesgo de embargo$/);
-      // 8 tarjetas: 7 frentes y el descuento.
-      expect(screen.getByTestId("para-hoy").querySelectorAll("[data-testid^=frente-]")).toHaveLength(8);
+      // 7 tarjetas: 6 frentes y el descuento.
+      expect(screen.getByTestId("para-hoy").querySelectorAll("[data-testid^=frente-]")).toHaveLength(7);
     });
 
     it("AC2: sin el módulo de reportes no aparece el cobro coactivo (no hay de dónde contarlo)", async () => {
@@ -430,7 +431,7 @@ describe("Inicio de Comparendos", () => {
       conGerente();
       render(<Inicio />);
       await screen.findByTestId("placas-valor");
-      for (const f of ["proximosAVencer", "caducidadInmediata", "sinContraventor", "rechazadosOt", "sinGestion", "vencidos", "descuento"]) expect(screen.getByTestId(`frente-${f}`)).toBeTruthy();
+      for (const f of ["proximosAVencer", "caducidadInmediata", "sinContraventor", "rechazadosOt", "sinGestion", "descuento"]) expect(screen.getByTestId(`frente-${f}`)).toBeTruthy();
       expect(screen.getByTestId("kpis-dinero").childElementCount).toBe(4);
       expect(screen.getAllByRole("button", { name: /Ver en la bandeja$/ })).toHaveLength(5); // los 5 pasos del embudo (Frente 2: «Favorable por confirmar»)
       expect(screen.getByTestId("ver-en-reportes").getAttribute("href")).toBe("/reportes/gestion");
@@ -440,7 +441,7 @@ describe("Inicio de Comparendos", () => {
       sesion = gestora(true);
       conGerente(true);
       render(<Inicio />);
-      await screen.findByTestId("frente-vencidos");
+      await screen.findByTestId("frente-sinGestion");
       expect(screen.queryByTestId("frente-cobroCoactivo")).toBeNull();
     });
   });

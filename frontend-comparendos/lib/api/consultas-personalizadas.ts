@@ -105,6 +105,9 @@ export interface QueryCoverageItem {
   motivo: string | null;
 }
 
+/** La consulta del sistema «Reporte de comparendos»: la única de fábrica que se programa (se guarda una copia por debajo). */
+export const ID_REPORTE_COMPARENDOS = "c0000000-0000-4000-8000-000000000009";
+
 export interface SavedQuery {
   id: string;
   nombre: string;
@@ -148,6 +151,8 @@ export interface QuerySource<TRow> {
   /** Fechas que miran hacia adelante: las únicas con las que se ofrecen los presets «Próximos …». */
   camposFuturos?: string[];
   columnsStorageKey: string;
+  /** «Programar envío» sin empresa a quién programarle (SuperAdmin en «todas»): no se guarda copia del reporte del sistema. */
+  programarSinCopia?: boolean;
   exportPrefix: string;
   rowNoun: [string, string];
   fetchFields: (signal?: AbortSignal) => Promise<QueryField[]>;
@@ -197,6 +202,9 @@ export interface ComparendoQueryRow {
   activo: boolean | null;
   estadoLegal: string | null;
   ventanaDescuento: string | null;
+  /** Frente 7: etapa en SIMIT y número de resolución (ausentes hasta que el servidor los mande). */
+  etapaSimit?: string | null;
+  numeroResolucion?: string | null;
   enCobroCoactivo: boolean | null;
   estadoGestion: string | null;
   gestionado: boolean | null;
@@ -226,6 +234,9 @@ export const COMPARENDO_DATE_FIELDS: { value: string; label: string }[] = [
   { value: "dp_radicacion", label: "Radicación del DP" },
   { value: "dp_respuesta", label: "Respuesta del DP" },
   { value: "pago", label: "Pago" },
+  // Frente 7: es el campo de «nuevos o con cambio de estado desde el último envío» (la consulta «Reporte de comparendos»).
+  // Ya ocurrió: no va entre las fechas que pueden estar por venir.
+  { value: "ultimo_cambio", label: "Último cambio (nuevo o cambio de estado)" },
   { value: "limite_gestion", label: "Límite de gestión" },
   { value: "caducidad", label: "Caducidad" },
   { value: "prescripcion", label: "Prescripción" },
@@ -282,6 +293,8 @@ export function fuenteComparendos(empresa: string | null, todas = false): QueryS
         signal,
         query: { empresa, page: page ?? 1, pageSize: pageSize ?? QUERY_PAGE_SIZE },
       }),
+    // Lo que el servidor devuelve: sin empresa («todas»), las consultas propias del SuperAdmin para el análisis entre empresas
+    // (esas no se programan); con empresa, solo las de esa empresa.
     fetchSaved: (signal) => apiFetch<SavedQuery[]>(`${BASE}/saved`, { signal, query: { empresa } }),
     save: (input) => apiFetch<SavedQuery>(`${BASE}/saved`, { method: "POST", body: input, query: { empresa } }),
     remove: (id) => apiFetch<void>(`${BASE}/saved/${encodeURIComponent(id)}`, { method: "DELETE", query: { empresa } }),
@@ -304,6 +317,15 @@ export interface ConsultaProgramada {
   /** Hora de Colombia, «HH:mm» (el servidor puede mandar «HH:mm:ss»). */
   hora: string;
   destinatarios: string[];
+  /** Frente 7 (contrato §3): copia, varios días, asunto y cuerpo con {{tabla}}. Opcionales hasta que el servidor los mande. */
+  cc?: string[];
+  /** Días de la semana ISO (1 = lunes … 7 = domingo). Solo en semanal; si falta, vale `[diaSemana]`. */
+  diasSemana?: number[];
+  asunto?: string | null;
+  cuerpo?: string | null;
+  adjuntarExcel?: boolean;
+  /** Quién lo programó cuando no es quien lo mira («FLIT» o un nombre); null o ausente si es suyo. Nombre propuesto: se ajusta al contrato de S3. */
+  programadoPor?: string | null;
   activa: boolean;
   ultimaEjecucion: string | null;
   proximaEjecucion: string | null;
@@ -318,7 +340,25 @@ export interface GuardarProgramacion {
   diaMes?: number | null;
   hora: string;
   destinatarios: string[];
+  cc?: string[];
+  diasSemana?: number[];
+  asunto?: string | null;
+  cuerpo?: string | null;
+  adjuntarExcel?: boolean;
   activa: boolean;
+}
+
+/** Lo que devuelve la vista previa: el asunto y el HTML del correo con las filas reales de ese momento. */
+export interface VistaPreviaEnvio {
+  asunto: string;
+  html: string;
+  filas: number;
+}
+
+/** El texto que arma el servidor con reglas fijas (mayor valor, placa repetida, cambios de estado y cierre): sin IA. */
+export interface TextoSugerido {
+  asunto: string;
+  cuerpo: string;
 }
 
 const PROGRAMACIONES = `${BASE}/programaciones`;
@@ -333,4 +373,18 @@ export function guardarProgramacion(entrada: GuardarProgramacion, empresa: strin
 
 export function borrarProgramacion(id: string, empresa: string | null): Promise<void> {
   return apiFetch<void>(`${PROGRAMACIONES}/${encodeURIComponent(id)}`, { method: "DELETE", query: { empresa } });
+}
+
+/** Lo que sale hacia el servidor para la vista previa: el mismo cuerpo de guardar (contrato §3). */
+export function vistaPreviaProgramacion(entrada: GuardarProgramacion, empresa: string | null, signal?: AbortSignal): Promise<VistaPreviaEnvio> {
+  return apiFetch<VistaPreviaEnvio>(`${PROGRAMACIONES}/vista-previa`, { method: "POST", body: entrada, query: { empresa }, signal });
+}
+
+export function textoSugeridoProgramacion(consultaId: string, empresa: string | null): Promise<TextoSugerido> {
+  return apiFetch<TextoSugerido>(`${PROGRAMACIONES}/texto-sugerido`, { query: { consultaId, empresa } });
+}
+
+/** Manda el correo ya, con las filas de este instante. Devuelve el resultado en lenguaje de negocio. */
+export function enviarAhoraProgramacion(id: string, empresa: string | null): Promise<{ resultado: string }> {
+  return apiFetch<{ resultado: string }>(`${PROGRAMACIONES}/${encodeURIComponent(id)}/enviar-ahora`, { method: "POST", query: { empresa } });
 }

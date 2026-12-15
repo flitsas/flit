@@ -216,7 +216,6 @@ export interface Frentes {
   sinContraventor: Monto;
   rechazadosOt: Monto;
   sinGestion: Monto;
-  vencidos: Monto;
   caducidadInmediata: Monto;
   /** Epic #14971: en cobro coactivo (riesgo de embargo). Opcional mientras la API no lo mande. */
   cobroCoactivo?: Monto;
@@ -275,7 +274,6 @@ export const FRENTES: DefFrente[] = [
   { clave: "cobroCoactivo", titulo: "En cobro coactivo", accion: "Con riesgo de embargo", query: { cobroCoactivo: "true" }, soloConDinero: true, riesgo: true },
   { clave: "rechazadosOt", titulo: "Rechazados por el organismo", accion: "El cambio de contraventor no fue aceptado", query: { rapido: "RechazadosOt" }, pendiente: true },
   { clave: "sinGestion", titulo: "Sin gestión", accion: "Nadie ha hecho nada todavía", query: { sinGestion: "true" } },
-  { clave: "vencidos", titulo: "Vencidos", accion: "Se pasó el plazo de gestión", query: { estadoLegal: "Vencido" } },
 ];
 
 /** Enlace a la bandeja con el filtro del frente (y la empresa del SuperAdmin o el NIT, si los hay). */

@@ -41,6 +41,8 @@ public sealed class ComparendoQueryFieldCatalog : IQueryFieldCatalog
     public const string ConsultaContraventor = "consulta_contraventor";
     public const string NotificadoFisicamente = "notificado_fisicamente";
     public const string PagoTipo = "pago_tipo";
+    public const string EtapaSimit = "etapa_simit";
+    public const string NumeroResolucion = "numero_resolucion";
 
     public const string GrupoIdentificacion = "Identificación";
     public const string GrupoInfraccion = "Infracción";
@@ -139,6 +141,14 @@ public sealed class ComparendoQueryFieldCatalog : IQueryFieldCatalog
         new("BC", "Pagó la empresa"),
     ];
 
+    /// <summary>Frente 7: la etapa que SIMIT confirma (nunca por fechas). Etiquetas de negocio, sin nombres de proveedor.</summary>
+    public static IReadOnlyList<QueryFieldOptionDto> EtapaSimitOptions { get; } =
+    [
+        new("Comparendo", "Comparendo"),
+        new("Multa", "Multa"),
+        new("CobroCoactivo", "Cobro coactivo"),
+    ];
+
     // ── Fechas y orden ────────────────────────────────────────────────────────────────────────
 
     public const string FechaImposicion = "imposicion";
@@ -147,6 +157,12 @@ public sealed class ComparendoQueryFieldCatalog : IQueryFieldCatalog
     public const string FechaDpRadicacion = "dp_radicacion";
     public const string FechaDpRespuesta = "dp_respuesta";
     public const string FechaPago = "pago";
+
+    /// <summary>
+    /// Frente 7: el último cambio del comparendo (cuando entró, cuando cambió de etapa o cuando se pagó). Es el campo de
+    /// «nuevos o con cambio de estado desde el último envío»: en un envío programado el rango arranca en el último corte.
+    /// </summary>
+    public const string FechaUltimoCambio = "ultimo_cambio";
 
     // Plazos legales (decisión de S0): lo que caduca o prescribe pronto es lo VIEJO, que un rango por imposición deja fuera.
     public const string FechaLimiteGestion = "limite_gestion";
@@ -161,6 +177,7 @@ public sealed class ComparendoQueryFieldCatalog : IQueryFieldCatalog
         new(FechaDpRadicacion, "Fecha de radicación del DP"),
         new(FechaDpRespuesta, "Fecha de respuesta del organismo"),
         new(FechaPago, "Fecha de pago"),
+        new(FechaUltimoCambio, "Último cambio (nuevo o cambio de estado)"),
         new(FechaLimiteGestion, "Límite de gestión"),
         new(FechaCaducidad, "Fecha de caducidad"),
         new(FechaPrescripcion, "Fecha de prescripción"),
@@ -225,6 +242,9 @@ public sealed class ComparendoQueryFieldCatalog : IQueryFieldCatalog
         Booleano(NotificadoFisicamente, "Notificado físicamente", GrupoConductor),
 
         Opcion(PagoTipo, "Tipo de pago", GrupoPago, PagoTipoOptions),
+
+        Opcion(EtapaSimit, "Etapa en SIMIT", GrupoEstado, EtapaSimitOptions, "Solo cuando SIMIT la confirma; sin dato en los comparendos municipales."),
+        Texto(NumeroResolucion, "No. de resolución", GrupoEstado, "Se puede pegar una lista completa desde Excel."),
     ];
 
     private static readonly QueryFieldDto[] SinEmpresa = Todos.Where(f => f.Id != Empresa).ToArray();

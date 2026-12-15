@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { COLUMNA_FIJA, leerOcultas, ocultasDesde } from "@/lib/columnas";
+import { beforeEach, describe, expect, it } from "vitest";
+import { claveColumnas, claveColumnasV1, COLUMNA_FIJA, guardadas, guardar, leerOcultas, migrarOcultasV1, ocultasDesde } from "@/lib/columnas";
 
 const TODAS = ["numero", "placa", "valor", "dp"];
 
@@ -36,5 +36,50 @@ describe("columnas que vienen ocultas (HU #13871)", () => {
   it("AC4: si el usuario ya las vio y activó una, se respeta", () => {
     const guardado = JSON.stringify({ ocultas: ["activo"], conocidas: VALIDAS });
     expect(leerOcultas(guardado, VALIDAS, DEFECTO)).toEqual(["activo"]);
+  });
+});
+
+describe("Frente 7: migración de una sola vez de las columnas guardadas", () => {
+  const TODAS = ["numero", "placa", "valor", "ventana", "finDescuento", "plazoLegal", "etapaSimit", "activo", "cobroCoactivo"];
+  const U = "u1";
+  beforeEach(() => window.localStorage.clear());
+
+  it("quita «ventana» y «finDescuento» de las ocultas de la versión 1 y respeta lo demás", () => {
+    const migrado = JSON.parse(migrarOcultasV1(JSON.stringify({ ocultas: ["ventana", "finDescuento", "placa", "activo"], conocidas: TODAS }))!);
+    expect(migrado.ocultas).toEqual(["placa", "activo"]);
+    expect(migrado.conocidas).toEqual(TODAS);
+  });
+
+  it("entiende también el formato más viejo (una lista) y devuelve null si no hay nada que migrar", () => {
+    expect(JSON.parse(migrarOcultasV1(JSON.stringify(["ventana", "valor"]))!).ocultas).toEqual(["valor"]);
+    expect(migrarOcultasV1(null)).toBeNull();
+    expect(migrarOcultasV1("no es json")).toBeNull();
+    expect(migrarOcultasV1('{"placa":true}')).toBeNull();
+  });
+
+  it("quien guardó con la versión 1 ahora ve las dos columnas; lo migrado queda guardado con la clave nueva", () => {
+    window.localStorage.setItem(claveColumnasV1(U), JSON.stringify({ ocultas: ["ventana", "finDescuento", "placa", "activo", "cobroCoactivo"], conocidas: TODAS.slice(0, 7).concat(["activo", "cobroCoactivo"]) }));
+    expect(guardadas(U, TODAS)).toEqual(["placa", "activo", "cobroCoactivo"]);
+    expect(window.localStorage.getItem(claveColumnas(U))).not.toBeNull();
+    // Las columnas nuevas (Plazo legal, Etapa en SIMIT) también se ven.
+    expect(guardadas(U, TODAS)).not.toContain("plazoLegal");
+    expect(guardadas(U, TODAS)).not.toContain("etapaSimit");
+  });
+
+  it("no migra dos veces: si después las oculta a propósito, se respeta", () => {
+    window.localStorage.setItem(claveColumnasV1(U), JSON.stringify({ ocultas: ["ventana"], conocidas: TODAS }));
+    expect(guardadas(U, TODAS)).not.toContain("ventana");
+    guardar(U, ["ventana", "placa"], TODAS);
+    expect(guardadas(U, TODAS)).toEqual(expect.arrayContaining(["ventana", "placa"]));
+  });
+
+  it("sin nada guardado: solo las que vienen ocultas de fábrica (Activo y Cobro coactivo)", () => {
+    expect(guardadas(U, TODAS)).toEqual(["activo", "cobroCoactivo"]);
+  });
+
+  it("la clave v2 manda: lo que haya en la v1 se ignora", () => {
+    window.localStorage.setItem(claveColumnas(U), JSON.stringify({ ocultas: ["valor"], conocidas: TODAS }));
+    window.localStorage.setItem(claveColumnasV1(U), JSON.stringify({ ocultas: ["ventana", "placa"], conocidas: TODAS }));
+    expect(guardadas(U, TODAS)).toEqual(["valor"]);
   });
 });

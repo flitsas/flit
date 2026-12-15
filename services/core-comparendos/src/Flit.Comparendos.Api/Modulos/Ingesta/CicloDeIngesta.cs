@@ -174,6 +174,9 @@ public sealed partial class CicloDeIngesta(
         var errores = cache.Values.SelectMany(v => v).Where(h => h.Parcial.Resultado == ResultadoConsulta.Error).ToList();
         ciclo.ClavesError = cache.Count(kv => kv.Value.Any(h => h.Parcial.Resultado == ResultadoConsulta.Error));
 
+        // Frente 7: resoluciones SIMIT de los NIT de las empresas con la consulta encendida, en este mismo ciclo.
+        var resoluciones = await ConsultarResolucionesAsync(ciclo, monitoreadas, ct).ConfigureAwait(false);
+
         // 2. Repartir a cada empresa, una transacción por clave y municipio.
         var motor = await calendario.MotorAsync(ct).ConfigureAwait(false);
         foreach (var m in monitoreadas)
@@ -187,7 +190,7 @@ public sealed partial class CicloDeIngesta(
                 {
                     try
                     {
-                        await RepartirAsync(ciclo, m, grupo.Key, grupo.ToList(), m.Variantes.Count, motor, ct).ConfigureAwait(false);
+                        await RepartirAsync(ciclo, m, grupo.Key, grupo.ToList(), m.Variantes.Count, motor, resoluciones.GetValueOrDefault((m.TenantId, m.IdentificacionId)), ct).ConfigureAwait(false);
                         break;
                     }
                     catch (DbUpdateException ex) when (intento == 1 && ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
@@ -225,6 +228,48 @@ public sealed partial class CicloDeIngesta(
             var fallos = errores.Select(e => (e.Registro, (IReadOnlyList<Guid>)monitoreadas.Where(m => m.Variantes.Contains(e.Clave)).Select(m => m.TenantId).Distinct().ToList())).ToList();
             await alertas.FallosDelCicloAsync(ciclo, fallos, ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Frente 7: solo en SIMIT por NIT y para las empresas con <c>consultar_resoluciones</c>. Una llamada por NIT (sin DV). Si falla,
+    /// se avisa en el log y el ciclo sigue: las resoluciones son un complemento y su ausencia no cambia ningún comparendo.
+    /// </summary>
+    private async Task<Dictionary<(Guid Tenant, Guid? Identificacion), IReadOnlyList<ResolucionFuente>>> ConsultarResolucionesAsync(CicloIngesta ciclo, List<ClaveMonitoreada> monitoreadas, CancellationToken ct)
+    {
+        var resultado = new Dictionary<(Guid, Guid?), IReadOnlyList<ResolucionFuente>>();
+        if (ciclo.Canal != CanalIngesta.SimitNit || monitoreadas.Count == 0)
+            return resultado;
+
+        HashSet<Guid> encendidas;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+            var tenants = monitoreadas.Select(m => m.TenantId).Distinct().ToList();
+            encendidas = (await db.ConfiguracionesEmpresa.AsNoTracking().Where(c => c.ConsultarResoluciones && tenants.Contains(c.TenantId))
+                .Select(c => c.TenantId).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+        }
+
+        var proveedor = configuration["Comparendos:Resoluciones:Proveedor"] is { Length: > 0 } p ? p : "verifik";
+        var pendientes = monitoreadas.Where(m => encendidas.Contains(m.TenantId) && m.Documento is not null && m.Variantes.Count > 0).ToList();
+        var obtenidas = new ConcurrentDictionary<(Guid, Guid?), IReadOnlyList<ResolucionFuente>>();
+        await Parallel.ForEachAsync(pendientes, new ParallelOptions { MaxDegreeOfParallelism = Paralelismo, CancellationToken = ct }, async (m, token) =>
+        {
+            try
+            {
+                var r = await fuente.ConsultarResolucionesAsync(m.Variantes[0].TipoDocumento ?? TipoDocumento.NIT, m.Documento!, proveedor, m.TenantId, token).ConfigureAwait(false);
+                if (r.Exitosa)
+                    obtenidas[(m.TenantId, m.IdentificacionId)] = r.Resoluciones;
+                else
+                    LogResolucionesSinDatos(logger, m.EtiquetaLog, r.Mensaje);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogResolucionesSinDatos(logger, m.EtiquetaLog, ex.Message);
+            }
+        }).ConfigureAwait(false);
+        foreach (var kv in obtenidas)
+            resultado[kv.Key] = kv.Value;
+        return resultado;
     }
 
     private async Task<IReadOnlyList<ConsultaHecha>> ConsultarAsync(CicloIngesta ciclo, ClaveConsulta clave, string proveedor, Guid empresa, List<string> municipiosActivos, CancellationToken ct)
@@ -279,7 +324,7 @@ public sealed partial class CicloDeIngesta(
         return hechas;
     }
 
-    private async Task RepartirAsync(CicloIngesta ciclo, ClaveMonitoreada m, string? municipio, List<ConsultaHecha> hechas, int variantes, Domain.Plazos.MotorDePlazos motor, CancellationToken ct)
+    private async Task RepartirAsync(CicloIngesta ciclo, ClaveMonitoreada m, string? municipio, List<ConsultaHecha> hechas, int variantes, Domain.Plazos.MotorDePlazos motor, IReadOnlyList<ResolucionFuente>? resoluciones, CancellationToken ct)
     {
         var exitosas = hechas.Where(h => h.Parcial.Resultado != ResultadoConsulta.Error).ToList();
         // Reconciliar (marcar ausentes) solo si todas las variantes de la clave respondieron bien (RN-034).
@@ -312,7 +357,7 @@ public sealed partial class CicloDeIngesta(
             {
                 var reconciliador = scope.ServiceProvider.GetRequiredService<Reconciliador>();
                 var clave = new ClaveEmpresa(m.TenantId, ciclo.Canal, m.IdentificacionId, m.PlacaId, municipio, m.Etiqueta, m.Documento);
-                var c = await reconciliador.AplicarAsync(clave, ciclo.Id, exitosas.SelectMany(h => h.Parcial.Items).ToList(), reconciliar, motor, ct).ConfigureAwait(false);
+                var c = await reconciliador.AplicarAsync(clave, ciclo.Id, exitosas.SelectMany(h => h.Parcial.Items).ToList(), reconciliar, motor, ct, resoluciones).ConfigureAwait(false);
                 (log.CantidadObtenidas, log.CantidadNuevas, log.CantidadActualizadas, log.CantidadSinCambios) = (c.Obtenidas, c.Nuevas, c.Actualizadas, c.SinCambios);
                 (log.CantidadDuplicadasOtraFuente, log.CantidadInactivadas, log.CantidadReactivadas, log.CantidadDpFavorableAutomatico) = (c.DuplicadasOtraFuente, c.Inactivadas, c.Reactivadas, c.DpFavorableAutomatico);
             }
@@ -338,6 +383,9 @@ public sealed partial class CicloDeIngesta(
         }
         await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No se obtuvieron las resoluciones de {Clave}: {Motivo}. El ciclo sigue sin ellas.")]
+    private static partial void LogResolucionesSinDatos(ILogger logger, string clave, string? motivo);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Falló el reparto de {Canal} para {Clave}; el ciclo sigue con las demás.")]
     private static partial void LogFalloReparto(ILogger logger, CanalIngesta canal, string clave, Exception ex);
