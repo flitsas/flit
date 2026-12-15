@@ -252,7 +252,7 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     montar();
     await screen.findByTestId("detalle-cabecera");
     const shell = screen.getByTestId("shell-scroll");
-    expect(observadores.length).toBeGreaterThan(0);
+    await waitFor(() => expect(observadores.length).toBeGreaterThan(0));
     for (const o of observadores) expect(o.opciones?.root).toBe(shell);
   });
 
@@ -323,7 +323,7 @@ describe("detalle del comparendo como página (rediseño S1)", () => {
     act(() => {
       shell.dispatchEvent(new Event("scroll"));
     });
-    expect(within(screen.getByTestId("detalle-barra")).getByRole("button", { name: /Datos/ })).toHaveAttribute("aria-current", "location");
+    await waitFor(() => expect(within(screen.getByTestId("detalle-barra")).getByRole("button", { name: /Datos/ })).toHaveAttribute("aria-current", "location"));
   });
 
   it("si la gestora mueve la rueda, no se re-ubica después", async () => {
