@@ -5,6 +5,7 @@ using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Identificadores;
 using Flit.Comparendos.Domain.Modelo;
+using Flit.Comparendos.Domain.Operacion;
 using Flit.Comparendos.Domain.Plazos;
 using Flit.Comparendos.Domain.Tiempo;
 using System.Linq.Expressions;
@@ -190,7 +191,9 @@ public sealed record FilaBandeja(
     string? ListaSimit,
     string? NumeroResolucion,
     DateOnly? FechaCaducidad,
-    DateOnly? FechaPrescripcion);
+    DateOnly? FechaPrescripcion,
+    PasoSugerido SiguientePaso,
+    int? HabilesDescuento);
 
 /// <summary>La bandeja unificada (HU #13496): misma consulta para todos los roles; los permisos deciden las acciones.</summary>
 public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendario, Reloj reloj)
@@ -476,8 +479,12 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
             Titular = c.NombreInfractor ?? db.IdentificacionesMonitoreadas.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NombreTitular).FirstOrDefault(),
             Contraventor = c.Contraventor == null ? null : c.Contraventor.Nombres,
             NumeroResolucion = db.Resoluciones.Where(r => r.TenantId == c.TenantId && r.ComparendoId == c.Id).OrderBy(r => r.FechaResolucion == null).ThenByDescending(r => r.FechaResolucion).ThenBy(r => r.Numero).Select(r => r.Numero).FirstOrDefault(),
-            Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido }).FirstOrDefault(),
+            Dp = db.DerechosPeticion.Where(d => d.ComparendoId == c.Id).Select(d => new { d.Radicado, d.Estado, d.RespuestaSentido, d.RespuestaOrigen, d.FechaLimiteRespuestaOt }).FirstOrDefault(),
+            // Frente 4: la fecha del pago solo se usa en «Sin acciones: pagado el …».
+            FechaPago = c.Pagado ? db.Pagos.Where(p => p.ComparendoId == c.Id).Select(p => (DateOnly?)p.FechaPago).FirstOrDefault() : null,
         }).ToListAsync(ct).ConfigureAwait(false);
+        // Frente 4: una sola consulta por lote para saber qué comparendos de la página tienen un correo por confirmar.
+        var conCorreo = await SiguientePasoServicio.ConConfirmableAsync(db, filas.Select(x => x.c.Id).ToList(), ct).ConfigureAwait(false);
 
         return filas.Select(x =>
         {
@@ -493,7 +500,10 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
                 c.EstadoNotificacionConductor.ToString(), UltimoHito(c), c.EstadoCambioContraventor.ToString(),
                 x.Dp?.Radicado, x.Dp?.Estado.ToString(), x.Dp?.RespuestaSentido?.ToString(),
                 c.Pagado, c.Activo, c.MotivoInactivacion?.ToString(), c.EnCobroCoactivo, c.EsFotomulta != false, c.UltimoEventoEn, c.CreadoEn,
-                c.EtapaSimit?.ToString(), c.ListaSimit?.ToString(), x.NumeroResolucion, c.FechaCaducidad, c.FechaPrescripcion);
+                c.EtapaSimit?.ToString(), c.ListaSimit?.ToString(), x.NumeroResolucion, c.FechaCaducidad, c.FechaPrescripcion,
+                SiguientePasoServicio.Calcular(c, s, x.Dp is null ? null : new SiguientePasoServicio.DatosDp(x.Dp.Estado, x.Dp.RespuestaOrigen, x.Dp.RespuestaSentido, x.Dp.FechaLimiteRespuestaOt),
+                    x.FechaPago, conCorreo.Contains(c.Id), h.Dia),
+                s.HabilesRestantesDescuento);
         }).ToList();
     }
 
