@@ -269,6 +269,8 @@
   --di-on-accent: #ffffff;
   --di-action: var(--brand-ink, #1d53ff);
   --di-on-action: #ffffff;
+  /* Texto sobre un relleno --di-action (tinta azul, p. ej. burbuja propia del muro): blanco sobre #1d53ff 5,62:1. */
+  --di-on-action-tinta: #ffffff;
   --di-gradient-action: var(--gradient-action);
   --di-gradient-action-hover: linear-gradient(#1746e0, #1746e0);
   --di-gradient-brand: var(--gradient-brand);
@@ -437,6 +439,9 @@
   --di-accent-soft: #557eff33;
   --di-on-accent: #ffffff;
   --di-action: var(--brand-ink, #8fb0ff);
+  /* En oscuro --di-action es la tinta clara #8fb0ff: blanco quedaría en 2,14:1; navy del kit 6,98:1. No se toca
+     --di-on-action, que va sobre el relleno #1d53ff (--di-gradient-action), donde el navy bajaría a 2,65:1. */
+  --di-on-action-tinta: #162744;
   --di-gradient-action-hover: linear-gradient(#4669e0, #4669e0);
   --di-highlight-decor: #ff4e00;
   --di-highlight: #8fb0ff;
