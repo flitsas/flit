@@ -485,7 +485,7 @@ function ProgramarEnvioDeEmpresa({
             {empresaNombre && (
               // Para quién se programa: el SuperAdmin arma reportes de varias empresas y no debe dudar de cuál es esta.
               <span
-                className="mt-2 inline-block rounded-[9px] bg-[var(--badge-info-bg)] px-3 py-1.5 text-base font-bold text-[color:var(--badge-info-fg)]"
+                className="mx-auto mt-2 block w-fit max-w-full rounded-[9px] bg-[var(--badge-info-bg)] px-3 py-1.5 text-base font-bold text-[color:var(--badge-info-fg)]"
                 data-testid={`${PREFIJO}-para-empresa`}
               >
                 Para: {empresaNombre}
