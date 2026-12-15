@@ -7,11 +7,10 @@ const sesion = vi.hoisted(() => ({ actual: null as SesionComparendos | null }));
 vi.mock("@/components/ComparendosShell", () => ({
   useSesion: () => ({ sesion: sesion.actual, cargando: false, error: null }),
 }));
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(window.location.search),
-}));
+vi.mock("next/navigation", async () => await import("./mockNavegacion"));
 
 import Page from "@/app/(app)/reportes/consultas/page";
+import { reiniciarNavegacion } from "./mockNavegacion";
 import { QueryConsole } from "@/components/consultas-personalizadas/QueryConsole";
 import { COMPARENDO_DEFAULT_COLUMNS, COMPARENDO_PRESETS, comparendoColumns } from "@/components/consultas-personalizadas/comparendo-columns";
 import type { ComparendoQueryRow, QueryField, QueryResult, QuerySource } from "@/lib/api/consultas-personalizadas";
@@ -20,6 +19,7 @@ import { fila, instalarServidor } from "./mockServidor";
 const CAPACIDADES = { derechosPeticion: true, consultaContraventor: true, cambioContraventor: true, ocr: true, reportes: true };
 
 beforeEach(() => {
+  reiniciarNavegacion();
   window.history.replaceState(null, "", "/reportes/consultas");
 });
 afterEach(() => {
