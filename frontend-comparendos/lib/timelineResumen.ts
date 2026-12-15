@@ -7,7 +7,7 @@ import type { StatusTone } from "@flit/ui";
 import type { DetalleComparendo, EventoTimeline } from "@/lib/tipos";
 
 /** Tipos que, si se repiten seguidos, se agrupan en una sola línea. */
-export const EVENTOS_AGRUPABLES: ReadonlySet<string> = new Set(["PlazosCalculados", "ContraventorConsultado", "DatosActualizados", "ComunicacionEstado", "AvisoEnviado"]);
+export const EVENTOS_AGRUPABLES: ReadonlySet<string> = new Set(["PlazosCalculados", "ContraventorConsultado", "DatosActualizados", "ComunicacionEstado"]);
 
 export interface GrupoEventos {
   tipo: string;
