@@ -92,9 +92,6 @@ public static class ConsultasPersonalizadasEndpoints
         ComparendosDb db, Reloj reloj, CancellationToken ct)
     {
         var alcance = await AlcanceAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
-        // El SuperAdmin guarda la copia EN una empresa (la de ?empresa=): sin ella no habría de quién fuera la consulta.
-        if (alcance.Tenant is null)
-            throw new ReglaException("EMPRESA_REQUERIDA", "Elige una empresa para guardar la consulta.", StatusCodes.Status400BadRequest);
         Validar(alcance, body?.Definition);
         var input = SavedQuery.BuildInput(alcance.Catalogo, body?.Nombre, body?.Descripcion, body?.Definition);
         return Results.Ok(await new RepositorioConsultasGuardadas(db, reloj).GuardarAsync(alcance, usuario.Id, body?.Id, input, ct).ConfigureAwait(false));

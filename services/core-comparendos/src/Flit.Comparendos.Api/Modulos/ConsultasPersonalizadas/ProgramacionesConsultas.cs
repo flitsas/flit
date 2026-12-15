@@ -212,6 +212,9 @@ public sealed class RepositorioProgramaciones(ComparendosDb db, Reloj reloj)
         // Una guardada es de su usuario (/saved solo le muestra las suyas): programar la de otro haría que sus cambios o su
         // borrado le cambiaran o le quitaran el envío sin saberlo. Siempre de la MISMA empresa del envío. Editando, el SuperAdmin
         // puede dejar la consulta que el envío ya tenía aunque sea de otro usuario de esa empresa.
+        // Una consulta guardada sin empresa (las de «todas las empresas» del SuperAdmin) sirve para analizar, no para programar.
+        if (consulta is { DeFabrica: false, TenantId: null })
+            throw new ReglaException("PROGRAMACION_INVALIDA", "Elige una empresa para programar el envío.");
         var heredada = esSuperAdmin && p is not null && consulta is not null && p.ConsultaId == consulta.Id;
         if (consulta is null || consulta.DeFabrica || consulta.TenantId != tenant || (consulta.UsuarioId != usuario && !heredada))
             throw new ReglaException("PROGRAMACION_INVALIDA", consulta?.DeFabrica == true

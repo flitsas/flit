@@ -193,6 +193,65 @@ public sealed class SuperAdminReporteTests(ApiConAlmacenQueSeVence api) : IClass
         (await PlacasDelExcelAsync(a.Id)).Should().OnlyContain(p => p.StartsWith("AAA", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task SuperAdmin_GuardaSinEmpresaComoAntes_PeroEsaConsultaNoSePuedeProgramar()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await EmpresaConDatosAsync("Empresa A", "AAA", 111_000m, 1);
+        var super = Super();
+
+        // Sin ?empresa= guarda como siempre: una consulta de «todas las empresas» para su análisis.
+        var guardada = await super.PostAsJsonAsync($"{Ruta}/saved", new { nombre = "Todas las empresas", definition = Definicion() }, Ct);
+        guardada.StatusCode.Should().Be(HttpStatusCode.OK);
+        var sinEmpresa = (await JsonAsync(guardada)).GetProperty("id").GetGuid();
+        (await api.EnDbAsync(db => db.ConsultasGuardadas.AsNoTracking().SingleAsync(q => q.Id == sinEmpresa, Ct))).TenantId.Should().BeNull();
+
+        // Pero no se programa: ni por el superadmin (elija la empresa que elija) ni por nadie.
+        var rechazo = await super.PostAsJsonAsync($"{Ruta}/programaciones?empresa={a.Id}", Pedido(sinEmpresa), Ct);
+        rechazo.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await JsonAsync(rechazo)).GetProperty("error").GetString().Should().Be("Elige una empresa para programar el envío.");
+        (await a.Admin.PostAsJsonAsync($"{Ruta}/programaciones", Pedido(sinEmpresa), Ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await api.EnDbAsync(db => db.ConsultasProgramadas.CountAsync(x => x.ConsultaId == sinEmpresa, Ct))).Should().Be(0);
+
+        // Con ?empresa= la copia queda en esa empresa y esa sí se programa.
+        var enA = await CopiaAsync(super, a.Id);
+        (await api.EnDbAsync(db => db.ConsultasGuardadas.AsNoTracking().SingleAsync(q => q.Id == enA, Ct))).TenantId.Should().Be(a.Id);
+        await ProgramarAsync(super, a.Id, enA);
+    }
+
+    [Fact]
+    public async Task SuperAdmin_ListaGuardadas_PorEmpresaSoloLasDeEsaEmpresa_YSinEmpresaSoloLasDeTodas()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await EmpresaConDatosAsync("Empresa A", "AAA", 111_000m, 1);
+        var b = await EmpresaConDatosAsync("Empresa B", "BBB", 999_000m, 1);
+        var super = Super();
+        async Task GuardarAsync(string nombre, Guid? empresa)
+        {
+            var r = await super.PostAsJsonAsync($"{Ruta}/saved{(empresa is { } e ? $"?empresa={e}" : string.Empty)}", new { nombre, definition = Definicion() }, Ct);
+            r.StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        await GuardarAsync("Copia de A", a.Id);
+        await GuardarAsync("Copia de B", b.Id);
+        await GuardarAsync("De todas las empresas", null);
+        await a.Admin.PostAsJsonAsync($"{Ruta}/saved", new { nombre = "Del admin de A", definition = Definicion() }, Ct);
+
+        async Task<List<(string Nombre, bool Fabrica)>> ListaAsync(string consulta) =>
+            (await super.GetFromJsonAsync<JsonElement>($"{Ruta}/saved{consulta}", Ct)).EnumerateArray()
+                .Select(q => (q.GetProperty("nombre").GetString()!, q.GetProperty("deFabrica").GetBoolean())).ToList();
+
+        // Con ?empresa=B: las de fábrica y las guardadas en B; nunca las de A ni las «de todas».
+        var enB = await ListaAsync($"?empresa={b.Id}");
+        enB.Where(q => !q.Fabrica).Select(q => q.Nombre).Should().Equal("Copia de B");
+        enB.Should().Contain(q => q.Fabrica);
+
+        // Sin empresa: las «de todas» como antes, sin mezclar copias de empresas.
+        var sinEmpresa = await ListaAsync(string.Empty);
+        sinEmpresa.Where(q => !q.Fabrica).Select(q => q.Nombre).Should().Equal("De todas las empresas");
+        sinEmpresa.Should().Contain(q => q.Fabrica);
+    }
+
     // ── Aislamiento entre empresas ────────────────────────────────────────────────────────────
 
     [Fact]
@@ -230,7 +289,6 @@ public sealed class SuperAdminReporteTests(ApiConAlmacenQueSeVence api) : IClass
         (await super.PostAsJsonAsync($"{Ruta}/programaciones", Pedido(copiaA), Ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await super.DeleteAsync($"{Ruta}/programaciones/{envioA}", Ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await super.PostAsync($"{Ruta}/programaciones/{envioA}/enviar-ahora", null, Ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await super.PostAsJsonAsync($"{Ruta}/saved", new { nombre = "Sin empresa", definition = Definicion() }, Ct)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         // Caso 4 — editar el envío de A hacia una consulta de B: no.
         (await super.PostAsJsonAsync($"{Ruta}/programaciones?empresa={a.Id}", Pedido(copiaB, envioA), Ct)).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
