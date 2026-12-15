@@ -12,9 +12,10 @@ namespace Flit.Tramites.Application.Identity;
 /// <c>result</c>/rechazado tras CADA intento fallido (aunque queden reintentos); la API NO expone "intentos
 /// restantes". El conteo de intentos es AUTORITATIVO por webhook (<see cref="Flit.Tramites.Application.UseCases.ProcedureInstances.KyverumWebhookHandler"/>,
 /// un <c>validation.rejected</c> = un intento, deduplicado por el cuerpo). Este reconciliador —que corre por
-/// poll del worker y por respaldo— ya NO cuenta: eso evita el doble-conteo webhook+poll que inflaba los
-/// intentos. Ante <c>rechazado_intento</c> solo (1) TERMINALIZA en rechazado si el conteo del webhook ya agotó
-/// los intentos (<c>Attempts &gt;= MaxAttempts</c>), o (2) refresca el motivo del último intento; nunca incrementa.</para>
+/// poll del worker y por respaldo— no suma de a uno (eso lo hace el webhook, y sumar otra vez inflaba los
+/// intentos). Sí copia el número que Kyverum ya trae en la persona, también con la validación en
+/// <c>enviado</c>. Ante <c>rechazado_intento</c> (1) TERMINALIZA en rechazado si el conteo ya agotó
+/// los intentos (<c>Attempts &gt;= MaxAttempts</c>), o (2) refresca el motivo del último intento.</para>
 /// <para><b>Bug #11503:</b> antes, <c>KyverumVerifyClient.GetStatusAsync</c> mapeaba el status top-level
 /// <c>rechazado</c> a terminal de forma incondicional (asumiendo que Kyverum solo lo emitía al cerrar), lo
 /// que congelaba la fila en <c>rechazado</c> tras el PRIMER intento fallido de la ruta de consulta (poll del
@@ -68,9 +69,12 @@ public static class IdentityValidationReconciler
                     if (v.Status is BiometricEstados.Aprobado or BiometricEstados.Rechazado or BiometricEstados.Expirado)
                         return false;
 
-                    // El conteo lo lleva el webhook (autoritativo). Aquí NO se incrementa: si el webhook ya agotó los
-                    // intentos, se terminaliza en rechazado; si aún quedan, solo se refresca el motivo del último intento.
-                    // Kyverum es la fuente de los intentos: la fila muestra el total agotado, no «intentos disponibles».
+                    // Bug #14720 — Kyverum informa los intentos usados aunque el webhook no los haya contado.
+                    // Se copian a la fila (sin bajar un conteo ya mayor) para que la grilla se mueva 1, 2, 3.
+                    // El rechazo solo es terminal cuando esos intentos llegan al tope.
+                    var intentosAntes = v.Attempts;
+                    if (status.Intentos is int reportados && reportados > v.Attempts)
+                        v.Attempts = reportados;
                     if (intentosAgotados)
                         v.Attempts = Math.Max(v.Attempts, status.Intentos ?? v.MaxAttempts);
                     if (intentosAgotados || v.Attempts >= v.MaxAttempts)
@@ -79,7 +83,8 @@ public static class IdentityValidationReconciler
                             v, new IdentityValidationTerminalResult(false, status.Status, status.RawPayloadSanitized, status.Score), now, ct);
 
                     // Aún quedan intentos → sigue EN_PROCESO (el cliente reintenta en su móvil). Se refresca el
-                    // payload (motivo del último intento para la UI) solo si CAMBIÓ; un poll idéntico no re-escribe.
+                    // payload (motivo del último intento para la UI) si CAMBIÓ, o el conteo si Kyverum informó otro.
+                    var conteoCambio = v.Attempts != intentosAntes;
                     if (!string.Equals(v.ProviderPayload, status.RawPayloadSanitized, StringComparison.Ordinal))
                     {
                         v.ProviderStatus = status.Status;
@@ -87,7 +92,9 @@ public static class IdentityValidationReconciler
                         v.UpdatedAt = now;
                         return true;
                     }
-                    return false;
+                    if (conteoCambio)
+                        v.UpdatedAt = now;
+                    return conteoCambio;
                 }
 
             case "expirado":
@@ -104,18 +111,33 @@ public static class IdentityValidationReconciler
                 return true;
 
             default:
-                // Worker/poll: si el webhook ya agotó Attempts pero Kyverum aún reporta en_proceso/otro,
-                // terminalizar para no dejar prevalidaciones/trámites colgados en "en proceso".
-                if (v.Status is not (BiometricEstados.Aprobado or BiometricEstados.Rechazado or BiometricEstados.Expirado)
-                    && v.MaxAttempts > 0
-                    && v.Attempts >= v.MaxAttempts)
+                // Bug #14720 — Kyverum deja el status de la validación en «enviado» y pone el intento
+                // usado en la persona (subjects[].intentos). Sin esto la grilla se queda en 0
+                // aunque el proveedor ya cuente 1 o 2, porque el aviso no llegó.
+                if (v.Status is not (BiometricEstados.Aprobado or BiometricEstados.Rechazado or BiometricEstados.Expirado))
                 {
-                    return await applier.ApplyAsync(
-                        v,
-                        new IdentityValidationTerminalResult(
-                            false, status.Status, status.RawPayloadSanitized, status.Score),
-                        now,
-                        ct);
+                    var intentosAntes = v.Attempts;
+                    if (status.Intentos is int reportados && reportados > v.Attempts)
+                        v.Attempts = reportados;
+                    if (intentosAgotados)
+                        v.Attempts = Math.Max(v.Attempts, status.Intentos ?? v.MaxAttempts);
+                    if (intentosAgotados || (v.MaxAttempts > 0 && v.Attempts >= v.MaxAttempts))
+                    {
+                        return await applier.ApplyAsync(
+                            v,
+                            new IdentityValidationTerminalResult(
+                                false, status.Status, status.RawPayloadSanitized, status.Score),
+                            now,
+                            ct);
+                    }
+
+                    if (v.Attempts != intentosAntes)
+                    {
+                        v.ProviderStatus = status.Status;
+                        v.ProviderPayload = status.RawPayloadSanitized;
+                        v.UpdatedAt = now;
+                        return true;
+                    }
                 }
 
                 return false; // enviado / en_proceso / desconocido: aún pendiente.

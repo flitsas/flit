@@ -390,7 +390,8 @@ public sealed class KyverumWebhookHandler(
     IIdentityValidationAuditLog audit,
     ILogger<KyverumWebhookHandler> logger,
     IIdentityRoundsPolicy? rondas = null,
-    RecuperarAprobacionKyverumHandler? recuperacion = null)
+    RecuperarAprobacionKyverumHandler? recuperacion = null,
+    IIdentityActorNotifier? actorMail = null)
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -640,6 +641,9 @@ public sealed class KyverumWebhookHandler(
             KyverumVerificationId: v.KyverumVerificationId, PartyRole: v.PartyRole,
             SecretPresent: true, DecryptOk: true, ProviderStatus: EventoReabierta, HttpStatus: 200,
             Message: "La persona pidió reintentar el registro: intentos en cero y vigencia renovada."), ct);
+        // Bug #14720 — el botón de Kyverum reabre el mismo enlace y no manda correo. FLIT sí se lo envía al titular.
+        if (actorMail is not null && !string.IsNullOrWhiteSpace(v.CaptureUrl))
+            await actorMail.NotifyAsync(new IdentityActorNotice(v.Id, v.TenantId, v.Email, v.Name, v.CaptureUrl), ct);
         return true;
     }
 
@@ -701,7 +705,15 @@ public sealed class KyverumWebhookHandler(
             return (null, "cuerpo_invalido");
         }
 
-        if (payload?.Data is null)
+        if (payload is null)
+            return (null, "cuerpo_invalido");
+
+        // Bug #14720 — un aviso de aprobado se aplica en esta entrega, sin GET de respaldo.
+        // Cubre `data.aprobado` y el evento `validation.approved` aunque el cuerpo no traiga `data`.
+        if (EsAvisoAprobado(payload))
+            return await AplicarAprobadoDesdeAvisoAsync(v, payload, ct);
+
+        if (payload.Data is null)
             return (null, "cuerpo_invalido");
 
         // Kyverum emite `validation.rejected` en CADA intento fallido aunque queden reintentos: un rechazo del
@@ -774,7 +786,14 @@ public sealed class KyverumWebhookHandler(
             return await ReconcileFromKyverumAsync(v, ct);
         }
 
-        var subject = SelectSubject(payload.Data.Subjects, v.PartyRole);
+        return (null, "cuerpo_invalido");
+    }
+
+    /// <summary>Aprobado en el cuerpo del aviso: se aplica ya, aunque un GET de respaldo fuera a fallar.</summary>
+    private async Task<(string? Result, string? Error)> AplicarAprobadoDesdeAvisoAsync(
+        ProcedureInstanceBiometricValidation v, KyverumWebhookPayload payload, CancellationToken ct)
+    {
+        var subject = SelectSubject(payload.Data?.Subjects, v.PartyRole);
         await applier.ApplyAsync(
             v,
             new IdentityValidationTerminalResult(
@@ -789,9 +808,14 @@ public sealed class KyverumWebhookHandler(
             TenantId: v.TenantId, ProcedureInstanceId: v.ProcedureInstanceId, ValidationId: v.Id,
             KyverumVerificationId: v.KyverumVerificationId, PartyRole: v.PartyRole,
             SecretPresent: true, DecryptOk: true, ProviderStatus: payload.Evento, HttpStatus: 200,
-            Message: "Resultado aplicado desde el webhook (firma válida, aprobado)."), ct);
+            Message: "Resultado aplicado desde el aviso (aprobado), sin consulta de respaldo."), ct);
         return ("ok", null);
     }
+
+    /// <summary><c>data.aprobado</c> o el evento <c>validation.approved</c> (aunque falte <c>data</c>).</summary>
+    private static bool EsAvisoAprobado(KyverumWebhookPayload payload) =>
+        payload.Data?.Aprobado == true
+        || string.Equals(payload.Evento, "validation.approved", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Si el conteo de intentos ya agotó <see cref="ProcedureInstanceBiometricValidation.MaxAttempts"/>,

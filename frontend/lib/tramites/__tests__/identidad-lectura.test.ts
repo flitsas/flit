@@ -119,6 +119,75 @@ describe('hitosDeIdentidad', () => {
     expect(hitos.find((h) => h.titulo === 'Ronda cerrada en rechazo')?.detalle).toContain('3 de 3 intentos');
   });
 
+  it('HU #14937 — la ronda cerrada en rechazo con resultado de la API se narra como «Identidad rechazada» con acción y tiempo', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('send', '2026-08-27T11:42:00Z'),
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', {
+        outcome: 'rechazado',
+        resultado: 'rechazado',
+        accionSugerida: 'Revisa el motivo con la persona y envía un enlace nuevo.',
+      }),
+    ]);
+    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
+    expect(rechazo).toBeDefined();
+    expect(rechazo?.accion).toBe('Acción: Revisa el motivo con la persona y envía un enlace nuevo.');
+    expect(rechazo?.despuesDe).toContain('después del envío anterior');
+    expect(hitos.map((h) => h.titulo)).not.toContain('Ronda cerrada en rechazo');
+  });
+
+  it('el cierre anotado después del reenvío no se lee como otro rechazo', () => {
+    const hitos = hitosDeIdentidad(validacion({ status: 'en_proceso' }), [
+      evento('send', '2026-08-27T11:42:00Z'),
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', {
+        outcome: 'rechazado',
+        resultado: 'rechazado',
+        rejectionReasonLabel: 'El documento no es un documento de identidad aceptado.',
+        accionSugerida: 'El enlace nuevo ya se envió.',
+      }),
+      evento('ronda_reemitida', '2026-08-27T11:51:06Z', {
+        outcome: 'ok',
+        message: 'Ronda 2 abierta: enlace nuevo con 0 de 3 intentos.',
+      }),
+      evento('resend', '2026-08-27T11:51:07Z'),
+      evento('webhook_applied', '2026-08-27T11:51:08Z', { outcome: 'rechazado', resultado: null }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual([
+      'Se reenvió el enlace',
+      'Se abrió una ronda nueva con enlace nuevo',
+      'Identidad rechazada',
+      'Se envió el enlace',
+    ]);
+    const rechazo = hitos.find((h) => h.titulo === 'Identidad rechazada');
+    expect(rechazo?.detalle).toContain('documento de identidad');
+    expect(rechazo?.accion).toBe('Acción: El enlace nuevo ya se envió.');
+  });
+
+  it('con las rondas agotadas, el rechazo no pide otro enlace', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('send', '2026-08-27T11:42:00Z'),
+      evento('webhook_applied', '2026-08-27T11:51:00Z', {
+        outcome: 'rechazado',
+        resultado: 'rechazado',
+        accionSugerida: 'Revisa el motivo con la persona y envía un enlace nuevo.',
+      }),
+      evento('ronda_agotada', '2026-08-27T11:51:02Z', {
+        outcome: 'rechazado',
+        message: 'Sin rondas disponibles: el rechazo queda como final.',
+      }),
+    ]);
+    expect(hitos.find((h) => h.titulo === 'Identidad rechazada')?.accion).toBe(
+      'Acción: No quedan rondas. El rechazo queda como final.',
+    );
+    expect(hitos.find((h) => h.titulo === 'Se agotaron las rondas de la persona')).toBeDefined();
+  });
+
+  it('HU #14937 — la ronda cerrada en rechazo sin resultado (ya narrada por otro evento) queda informativa', () => {
+    const hitos = hitosDeIdentidad(validacion(), [
+      evento('ronda_rechazada', '2026-08-27T11:51:00Z', { outcome: 'rechazado', resultado: null }),
+    ]);
+    expect(hitos.map((h) => h.titulo)).toEqual(['Ronda cerrada en rechazo']);
+  });
+
   it('la consulta de Kyverum solo aparece cuando cierra la validación', () => {
     const hitos = hitosDeIdentidad(validacion(), [
       evento('reconcile', '2026-08-27T11:50:00Z', { outcome: 'pendiente' }),

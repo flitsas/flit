@@ -668,7 +668,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "1. Qué es",
         paragraphs: [
           "El módulo Identidad (píldora «Identidad» del dock) lista todas las validaciones biométricas de tu compañía: las que nacen dentro de un trámite (por cada parte que firma) y las prevalidaciones sueltas que creaste sin trámite.",
-          "Cada fila muestra la persona, su documento completo (tipo y número), correo, estado, score, si el enlace de captura sigue vigente, la vigencia de la validación y el trámite asociado si lo hay.",
+          "Cada fila muestra la persona, su documento completo (tipo y número), correo, estado, los intentos del enlace vigente (por ejemplo «1 / 3 intentos»), la columna Rondas (cuántos enlaces se han enviado), score, si el enlace de captura sigue vigente, la vigencia de la validación y el trámite asociado si lo hay.",
         ],
       },
       {
@@ -717,8 +717,10 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Si hay rechazo, verás el motivo destacado y debajo una acción sugerida, por ejemplo «Pide alejar la cámara y encuadrar el rostro completo». Si no hay una acción específica, el panel sugiere enviar un enlace nuevo.",
           "Junto a la hora de cada resultado se indica cuánto tiempo pasó desde el envío o reenvío anterior, por ejemplo «20 minutos después del envío anterior».",
           "«Pidió una nueva validación» indica que la persona misma solicitó empezar de nuevo; aparece separado de los reenvíos que hace un usuario.",
-          "«Intentos con este enlace: 2 de 3» cuenta los intentos que hizo la persona con el enlace vigente. No se confunde con los envíos: la lista muestra «2 de 3 envíos», que son las veces que se mandó el enlace.",
-          "Cuando se agotan los intentos de una ronda, el historial lo muestra como «Identidad rechazada», con su motivo y la acción sugerida.",
+          "Bajo el estado, «1 / 3 intentos» cuenta los intentos de la persona con el enlace vigente y se mueve en cada intento. La columna Rondas es el cupo de esa persona en la compañía (las validaciones no aprobadas, no solo el enlace de esta fila). Si ya está en el máximo, no sale otro enlace.",
+          "Al reenviar, el aviso «Validación reenviada» muestra «Rondas: N de M» con el mismo número de esa columna.",
+          "Cuando se agotan los intentos, la persona recibe un correo de FLIT. Si queda otra ronda, el correo trae el enlace nuevo. Si no queda, el correo lo dice y no adjunta enlace.",
+          "Cuando se agotan los intentos de una ronda, el historial lo muestra una sola vez como «Identidad rechazada», con su motivo. Si ya salió el enlace nuevo, ese rechazo queda antes del reenvío y la acción dice que el enlace ya se envió: no se repite el rechazo encima del reenvío.",
           "El historial muestra los últimos 5 hitos; con «Ver los N anteriores» despliegas el resto. «Descargar PDF», junto al título, guarda el historial completo.",
           "«Actualizar estado» vuelve a consultar la validación y refresca el historial. Si no se pudo cargar, pulsa «Reintentar».",
         ],

@@ -24315,6 +24315,18 @@ components:
         validUntil: { type: string, format: date-time, nullable: true }
         daysRemaining: { type: integer, nullable: true }
         linkExpiresAt: { type: string, format: date-time, nullable: true }
+        intentos:
+          type: integer
+          description: Intentos de captura usados en el enlace vigente (Bug #14720).
+        maxIntentos:
+          type: integer
+          description: Tope de intentos del enlace vigente.
+        rondas:
+          type: integer
+          description: Ronda vigente (1 + reenvíos). No son los intentos del enlace.
+        rondasMaximas:
+          type: integer
+          description: Máximo de rondas configurado.
     TenantBiometricPersonsResponse:
       type: object
       required: [persons, stats, page, pageSize, total]

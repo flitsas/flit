@@ -2122,6 +2122,10 @@ export interface TenantBiometricValidation {
   intentos?: number;
   /** HU #11505 — tope de intentos de la validación. Opcional por el mismo motivo que `intentos`. */
   maxIntentos?: number;
+  /** Bug #14720 — ronda vigente, copiada desde la fila agrupada. */
+  rondas?: number;
+  /** Bug #14720 — máximo de rondas, copiado desde la fila agrupada. */
+  rondasMaximas?: number;
 }
 
 /** KPIs agregados del submódulo de Validaciones (espejo de BiometricValidationStatsDto). */
@@ -2228,6 +2232,10 @@ export interface TenantBiometricPerson {
   intentos?: number;
   /** HU #11505 — tope de intentos de la validación más reciente. Opcional por el mismo motivo. */
   maxIntentos?: number;
+  /** Bug #14720 — ronda vigente (1 + reenvíos). Aparte de `intentos`, que son los del enlace. */
+  rondas?: number;
+  /** Bug #14720 — máximo de rondas configurado para la compañía. */
+  rondasMaximas?: number;
 }
 
 /** Respuesta de GET /biometric-validations/by-person. `total` = personas; `stats` = validaciones. */

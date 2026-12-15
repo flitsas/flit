@@ -135,11 +135,10 @@ public sealed class ProcedureInstanceBiometricValidation
 
     /// <summary>
     /// Cuántas veces el worker de reconciliación (<c>IdentityValidationReconcileProcessor</c>) ya sondeó a
-    /// Kyverum en la ventana de espera ACTUAL. El worker solo reclama validaciones con
-    /// <c>ReconcilePollCount &lt; <see cref="BiometricRules.KyverumMaxReconcilePolls"/></c> (10): así, si el
-    /// cliente hace un intento y se queda quieto, el worker sondea a lo sumo 10 veces (~10 min) y luego CALLA en
-    /// vez de pegarle a Kyverum cada 2 min durante horas. Se REINICIA a 0 cuando hay señal de actividad nueva:
-    /// un intento nuevo por webhook, el (re)envío de la validación, o un reconcile manual del gestor.
+    /// Kyverum en la ventana de espera ACTUAL. Bug #14720: el conteo ya no corta la consulta. Mientras el
+    /// enlace no vence, el worker vuelve a preguntar cada ventana de frescura (60 s). Se REINICIA a 0 cuando
+    /// hay señal de actividad nueva: un intento nuevo por webhook, el (re)envío de la validación, o un
+    /// reconcile manual del gestor.
     /// </summary>
     public int ReconcilePollCount { get; set; }
 

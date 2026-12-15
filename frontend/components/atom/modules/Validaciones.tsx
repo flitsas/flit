@@ -227,6 +227,7 @@ const IDENTIDAD_COLUMNS = [
   { key: 'correo', label: 'Correo', width: 'minmax(0,1.2fr)' },
   // Peso 1.7 + chip compacto (text-xs): con `table-fixed` los estados largos van en una sola línea y caben sin montarse sobre Score.
   { key: 'estado', label: 'Estado', width: 'minmax(0,1.7fr)' },
+  { key: 'rondas', label: 'Rondas', width: 'minmax(0,0.7fr)' },
   { key: 'score', label: 'Score', width: 'minmax(0,0.6fr)' },
   { key: 'registro', label: 'Registro', width: 'minmax(0,1.1fr)' },
   { key: 'aprobacion', label: 'Aprobación', width: 'minmax(0,1fr)' },
@@ -284,7 +285,7 @@ interface PrefillNueva {
 interface ResendResultState {
   email: string;
   queued?: boolean;
-  /** Intentos de envío usados tras el reenvío y su máximo (rondas del servidor, como la columna «intentos»). */
+  /** Rondas tras el reenvío y su máximo (las mismas de la columna Rondas). */
   usados: number;
   max: number;
   /** Por qué se reenvió sin crear nada (documento ya existente); ausente en el reenvío manual. */
@@ -570,7 +571,10 @@ function ValidacionesLista({
     widths: savedWidths,
     setWidth: setSavedWidth,
     resetWidth: resetSavedWidth,
-  } = useUiPreferences('identidad.columns', IDENTIDAD_COLUMN_KEYS, { catalog: IDENTIDAD_COLUMN_KEYS });
+  } = useUiPreferences('identidad.columns', IDENTIDAD_COLUMN_KEYS, {
+    catalog: IDENTIDAD_COLUMN_KEYS,
+    addedSinceLegacy: ['rondas'],
+  });
   // HU #14741 — anchos que el usuario fijó arrastrando el borde de la cabecera (compañía incluida).
   const columnWidths = useColumnWidths(savedWidths, IDENTIDAD_WIDTH_KEYS, setSavedWidth, resetSavedWidth);
   const tableColumns = useMemo<IdentidadColumnKey[]>(() => {
@@ -924,8 +928,8 @@ function ValidacionesLista({
     rondasDeFila(persons?.find((p) => p.latestValidationId === validationId) ?? {});
 
   /**
-   * Intentos de envío tras un reenvío: UNA ronda más que las que ya tenía, con los mismos números de la columna
-   * «intentos». Solo si el servidor no los informa se cae al conteo de esta sesión (que empieza en 0 al recargar).
+   * Rondas tras un reenvío: UNA más que las de la columna Rondas. Solo si el servidor no las informa se cae al
+   * conteo de esta sesión (que empieza en 0 al recargar).
    */
   const intentosTrasReenvio = (validationId: string, row?: TenantBiometricValidation) => {
     const r = rondasDe(validationId, row);
@@ -1636,7 +1640,9 @@ function CompanyPickerDialog({
       aria-modal="true"
       aria-labelledby="val-pick-company-title"
     >
-      <div className={`${DIALOGO_PANEL} w-full max-w-md`}>
+      {/* El buscador pinta la lista por fuera del cuadro. El recorte del panel la dejaba en una
+          franja ilegible; este diálogo deja salir el menú. */}
+      <div className={`${DIALOGO_PANEL} w-full max-w-md !overflow-visible`}>
         <div className={MODAL_CABECERA_CLS}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
           <Icono nombre="empresas" disco size={52} />
@@ -2309,6 +2315,8 @@ function PersonasTable({
     // HU #11505 — opcionales: el backend de esta vista aún no los envía (AC4, ver tipo en procedure-runtime.ts).
     intentos: p.intentos,
     maxIntentos: p.maxIntentos,
+    rondas: p.rondas,
+    rondasMaximas: p.rondasMaximas,
     esMandatario: p.esMandatario,
   }));
 
@@ -2503,9 +2511,8 @@ function ValidacionRow({
   // por este mismo criterio: si la fila y el contador usaran estados distintos, no cuadrarían.
   const estado: BiometricEstado = r.expired && r.status !== 'aprobado' ? 'expirado' : r.status;
   const meta = ESTADO_META[estado] ?? ESTADO_META.enviado;
-  // HU #11505 (AC1/AC2/AC4) — intentos consumidos, con el mismo criterio de lectura que el drawer
-  // (PersonIdentityDetailDrawer: `${v.intentos} / ${v.maxIntentos}`). Ambos campos son opcionales: si
-  // falta cualquiera de los dos, se omite el contador entero (nunca se pinta NaN/undefined/"0 / 0").
+  // Bug #14720 — intentos de captura del enlace vigente (los mismos del detalle). Ambos campos son
+  // opcionales: si falta cualquiera, se omite el contador (nunca se pinta NaN/undefined/"0 / 0").
   const intentosInfo =
     typeof r.intentos === 'number' &&
     Number.isFinite(r.intentos) &&
@@ -2521,7 +2528,8 @@ function ValidacionRow({
   // el detalle «Ver proceso»). El chip va siempre en una sola línea: un texto partido lo empujaba hacia abajo.
   let badgeCelda: string = meta.shortLabel ?? meta.label;
   let badgeTone: StatusTone = meta.tone;
-  // Un rechazo que llega a la lista es final: se rotula solo «Rechazado». Las columnas muestran rondas, no intentos del enlace.
+  // Un rechazo que llega a la lista es final: se rotula solo «Rechazado».
+  // Bajo el estado van los intentos del enlace; la columna Rondas cuenta los enlaces enviados.
   if (estado === 'rechazado' && intentosInfo != null) {
     badgeLabel = meta.label;
     badgeCelda = meta.shortLabel ?? meta.label;
@@ -2546,6 +2554,9 @@ function ValidacionRow({
     `Validación de ${r.name}${parte}, trámite ${refLabel} (${modalidad}), ` +
     `proveedor ${provider}, correo ${emailLabel}, estado ${badgeLabel}` +
     (intentosInfo ? `, intentos ${intentosInfo.intentos} de ${intentosInfo.maxIntentos}` : '') +
+    (typeof r.rondas === 'number' && typeof r.rondasMaximas === 'number'
+      ? `, rondas ${r.rondas} de ${r.rondasMaximas}`
+      : '') +
     (r.score != null ? `, score ${r.score}` : '') +
     (r.status === 'rechazado' && r.rejectionReason ? `, motivo: ${r.rejectionReason}` : '') +
     `, registrada ${formatFecha(r.createdAt)}` +
@@ -2720,6 +2731,13 @@ function ValidacionRow({
             {r.rejectionReason}
           </span>
         )}
+      </div>
+    ),
+    rondas: (
+      <div className="text-[11px] tabular-nums opacity-80">
+        {typeof r.rondas === 'number' && typeof r.rondasMaximas === 'number'
+          ? `${r.rondas} / ${r.rondasMaximas}`
+          : '—'}
       </div>
     ),
     score: <div className="font-semibold">{r.score ?? '—'}</div>,

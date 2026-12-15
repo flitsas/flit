@@ -39,6 +39,7 @@ public sealed class IdentityRejectionReissueTests
         public IIdentityValidationEventPublisher Events { get; } = Substitute.For<IIdentityValidationEventPublisher>();
         public IIdentityValidationAuditLog Audit { get; } = Substitute.For<IIdentityValidationAuditLog>();
         public IIdentityRoundsPolicy Rounds { get; } = Substitute.For<IIdentityRoundsPolicy>();
+        public IIdentityActorNotifier Actor { get; } = Substitute.For<IIdentityActorNotifier>();
         public CapturingLogger Logger { get; } = new();
 
         public Env()
@@ -50,6 +51,10 @@ public sealed class IdentityRejectionReissueTests
         public IdentityRejectionReissueService Service() => new(
             Kyverum, new BiometricsProviderOptions { Provider = BiometricProviders.Kyverum },
             new FakeWebhookSecretProtector(), Events, Audit, Rounds, Logger);
+
+        public IdentityRejectionReissueService ServiceConCorreo() => new(
+            Kyverum, new BiometricsProviderOptions { Provider = BiometricProviders.Kyverum },
+            new FakeWebhookSecretProtector(), Events, Audit, Rounds, Logger, Actor);
 
         public static ProcedureInstanceBiometricValidation Rechazada(Guid? instanceId, string? parte, string? tramiteStatus = null, bool borrado = false)
         {
@@ -171,5 +176,38 @@ public sealed class IdentityRejectionReissueTests
         env.Logger.Entries[0].Level.Should().Be(LogLevel.Warning);
         env.Logger.Entries[0].Message.Should().Contain("InvalidOperationException")
             .And.NotContain("ana@x.com").And.NotContain("1020304050");
+    }
+
+    [Fact]
+    public async Task Rechazo_EnviaElEnlaceAlTitular_YCuentaLaRondaSiKyverumNoConfirmoElCorreo()
+    {
+        var env = new Env();
+        env.Kyverum.ReissueAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(KyverumReissueResult.Reemitido("https://captura/nuevo", enviado: false));
+        env.Actor.NotifyAsync(Arg.Any<IdentityActorNotice>(), Arg.Any<CancellationToken>()).Returns(true);
+        var v = Env.Rechazada(Guid.NewGuid(), BiometricRules.ParteComprador, TramiteEstado.Borrador);
+
+        await env.ServiceConCorreo().TryReissueAsync(v, Now, CancellationToken.None);
+
+        v.ResendCount.Should().Be(1);
+        await env.Actor.Received(1).NotifyAsync(
+            Arg.Is<IdentityActorNotice>(n => n.RecipientEmail == v.Email && n.CaptureUrl == "https://captura/nuevo"),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SinRondas_AvisaAlTitular_SinEnlaceNuevo()
+    {
+        var env = new Env();
+        env.Rounds.IsResendBlockedAsync(Arg.Any<ProcedureInstanceBiometricValidation>(), Arg.Any<CancellationToken>()).Returns(true);
+        env.Actor.NotifyAsync(Arg.Any<IdentityActorNotice>(), Arg.Any<CancellationToken>()).Returns(true);
+        var v = Env.Rechazada(Guid.NewGuid(), BiometricRules.ParteComprador, TramiteEstado.Borrador);
+
+        await env.ServiceConCorreo().TryReissueAsync(v, Now, CancellationToken.None);
+
+        v.ResendCount.Should().Be(0);
+        await env.Actor.Received(1).NotifyAsync(
+            Arg.Is<IdentityActorNotice>(n => n.RecipientEmail == v.Email && n.CaptureUrl == null),
+            Arg.Any<CancellationToken>());
     }
 }

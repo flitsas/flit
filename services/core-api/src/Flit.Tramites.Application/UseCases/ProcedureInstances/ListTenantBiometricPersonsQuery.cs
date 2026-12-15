@@ -43,7 +43,11 @@ public sealed record TenantBiometricPersonDto(
     string? TenantName = null,
     // Validación PROPIA de un mandatario: fila aparte (no se mezcla ni se apalanca con el trámite o la prevalidación del
     // mismo documento). Su aprobación no vence a los 30 días (HU #13130b), por eso no lleva días restantes.
-    bool EsMandatario = false);
+    bool EsMandatario = false,
+    // Bug #14720 — rondas de la persona en la compañía (el mismo cupo que decide si sale otro enlace)
+    // y el máximo configurado. Van aparte de Intentos, que son los intentos de captura del enlace vigente.
+    int Rondas = 1,
+    int RondasMaximas = 3);
 
 /// <summary>
 /// Respuesta del listado agrupado. <see cref="Stats"/> cuenta PERSONAS por el estado de su validación
@@ -204,17 +208,32 @@ public sealed class ListTenantBiometricPersonsHandler(
             : await repo.GetTenantNamesAsync(rows.Select(r => r.TenantId).Distinct().ToList(), ct)
                 ?? new Dictionary<Guid, string>();
 
-        // Las columnas muestran RONDAS (1 + reenvíos) sobre el máximo global; el reenvío no reinicia la ronda.
-        var rondasMaximas = rounds is null
-            ? Flit.Tramites.Domain.Identity.IdentityRoundsConfig.DefaultRondas
-            : (await rounds.GetConfigAsync(ct)).RondasMaximas;
+        // Bug #14720 — Intentos/MaxIntentos son los del enlace. Rondas es el cupo de la persona en la
+        // compañía (la misma cuenta que bloquea el enlace siguiente), no solo los reenvíos de esta fila.
+        var config = rounds is null ? null : await rounds.GetConfigAsync(ct);
+        var rondasMaximas = config?.RondasMaximas ?? Flit.Tramites.Domain.Identity.IdentityRoundsConfig.DefaultRondas;
+        var rondasPorPersona = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (rounds is not null)
+        {
+            foreach (var fila in rows.Where(r => !r.EsMandatario))
+            {
+                var clave = PersonKey(fila.TenantId, $"{fila.DocumentTypeNorm}|{fila.DocumentNumberNorm}");
+                if (rondasPorPersona.ContainsKey(clave))
+                    continue;
+                rondasPorPersona[clave] = await rounds.CountRoundsForPersonAsync(
+                    fila.TenantId, fila.DocumentType, fila.DocumentNumber, ct);
+            }
+        }
 
         var persons = rows.Select(r =>
         {
-            worstByPerson.TryGetValue(PersonKey(r.TenantId, $"{r.DocumentTypeNorm}|{r.DocumentNumberNorm}"), out var worst);
+            var clave = PersonKey(r.TenantId, $"{r.DocumentTypeNorm}|{r.DocumentNumberNorm}");
+            worstByPerson.TryGetValue(clave, out var worst);
+            var rondasFila = 1 + Math.Max(0, r.ResendCount);
+            var rondas = rondasPorPersona.TryGetValue(clave, out var deLaPersona) ? deLaPersona : rondasFila;
             // Las alertas se calculan sobre las validaciones del trámite y la prevalidación de ese documento: no son de la
             // fila del mandatario.
-            return ToDto(r, r.EsMandatario ? null : worst, now, tenantNames.GetValueOrDefault(r.TenantId), rondasMaximas);
+            return ToDto(r, r.EsMandatario ? null : worst, now, tenantNames.GetValueOrDefault(r.TenantId), rondasMaximas, rondas);
         }).ToList();
 
         return (new TenantBiometricPersonsResponse(persons, stats, page, pageSize, totalPersons), null);
@@ -307,7 +326,8 @@ public sealed class ListTenantBiometricPersonsHandler(
         string? worstAlert,
         DateTimeOffset now,
         string? tenantName,
-        int rondasMaximas)
+        int rondasMaximas,
+        int rondas)
     {
         // DaysRemaining solo aplica a aprobadas; reusa BiometricRules vía proyección mínima.
         int? daysRemaining = null;
@@ -335,8 +355,8 @@ public sealed class ListTenantBiometricPersonsHandler(
             r.Score,
             r.CaptureUrl,
             r.Status != BiometricEstados.Aprobado && now > r.ExpiresAt,
-            1 + Math.Max(0, r.ResendCount),
-            rondasMaximas,
+            r.Attempts,
+            r.MaxAttempts,
             r.CreatedAt,
             r.ValidatedAt,
             r.ValidUntil,
@@ -344,7 +364,9 @@ public sealed class ListTenantBiometricPersonsHandler(
             r.ExpiresAt,
             r.TenantId,
             tenantName,
-            r.EsMandatario);
+            r.EsMandatario,
+            rondas,
+            rondasMaximas);
     }
 
     /// <summary>

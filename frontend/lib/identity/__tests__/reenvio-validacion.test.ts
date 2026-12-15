@@ -81,9 +81,13 @@ describe('motivoReenvioBloqueado con las rondas del servidor', () => {
 });
 
 describe('rondasDeFila', () => {
-  it('toma intentos y máximo del servidor; sin ellos, null', () => {
-    expect(rondasDeFila({ intentos: 2, maxIntentos: 3 })).toEqual({ usadas: 2, max: 3 });
-    expect(rondasDeFila({ intentos: 2 })).toBeNull();
+  it('toma las rondas del servidor y no los intentos del enlace', () => {
+    expect(rondasDeFila({ rondas: 2, rondasMaximas: 3, intentos: 0, maxIntentos: 3 })).toEqual({
+      usadas: 2,
+      max: 3,
+    });
+    expect(rondasDeFila({ intentos: 2, maxIntentos: 3 })).toBeNull();
+    expect(rondasDeFila({ rondas: 2 })).toBeNull();
     expect(rondasDeFila({})).toBeNull();
   });
 });

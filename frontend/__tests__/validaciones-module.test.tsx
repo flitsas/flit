@@ -218,6 +218,8 @@ function toPerson(v: TenantBiometricValidation, validationCount = 1): TenantBiom
     // HU #11505 — opcionales; solo se propagan si el fixture de validación los trae.
     intentos: v.intentos,
     maxIntentos: v.maxIntentos,
+    rondas: v.rondas,
+    rondasMaximas: v.rondasMaximas,
   };
 }
 
@@ -472,6 +474,19 @@ describe('Validaciones — datos y accesibilidad', () => {
  * (`${v.intentos} / ${v.maxIntentos}`).
  */
 describe('Validaciones — HU #11505 intentos consumidos en la grilla', () => {
+  it('Bug 14720: la columna Rondas no usa el contador de intentos del enlace', async () => {
+    mocks.listTenantBiometricPersons.mockResolvedValue(
+      personsResponse([{ ...ROW_APROBADA, intentos: 2, maxIntentos: 3, rondas: 1, rondasMaximas: 3 }]),
+    );
+
+    renderValidaciones();
+
+    const row = await screen.findByLabelText(/^validación de ana compradora/i);
+    expect(within(row).getByText('2 / 3 intentos')).toBeInTheDocument();
+    expect(within(row).getByText('1 / 3')).toBeInTheDocument();
+    expect(row.getAttribute('aria-label')).toMatch(/rondas 1 de 3/i);
+  });
+
   it('AC1: muestra el contador "intentos / maxIntentos" cuando el backend los envía', async () => {
     mocks.listTenantBiometricPersons.mockResolvedValue(
       personsResponse([{ ...ROW_APROBADA, intentos: 1, maxIntentos: 3 }]),
