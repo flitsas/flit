@@ -14,11 +14,21 @@ internal sealed class ProcedureInstanceMessageRow
 
     public Guid TransitOfficeId { get; set; }
 
+    /// <summary>
+    /// HU #15072 (DDL 220) — canal del mensaje: <c>organismo-plataforma</c> | <c>gestor-organismo</c> |
+    /// <c>gestor-plataforma</c>. La columna no tiene default: si quien crea la fila no lo fija, el vacío viola
+    /// <c>ck_pi_messages_thread</c> (fail-closed, SP-1).
+    /// </summary>
+    public string Thread { get; set; } = string.Empty;
+
     public string AuthorSide { get; set; } = string.Empty;
 
     public Guid AuthorUserId { get; set; }
 
     public string AuthorDisplayName { get; set; } = string.Empty;
+
+    /// <summary>HU #15072 — entidad visible del autor (organismo o empresa gestora); <c>null</c> para la plataforma.</summary>
+    public string? AuthorEntityName { get; set; }
 
     public string Body { get; set; } = string.Empty;
 
