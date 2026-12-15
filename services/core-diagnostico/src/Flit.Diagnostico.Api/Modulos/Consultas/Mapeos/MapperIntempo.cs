@@ -19,7 +19,7 @@ namespace Flit.Diagnostico.Api.Modulos.Consultas.Mapeos;
 /// <c>idTipoDocumento</c> (C/N…) o, si falta, del texto <c>tipoDocumento</c>; locatarios como unión sin repetir de los de cada
 /// propietario y de <c>lessee[]</c> (tipo en texto), por documento normalizado. <c>IdTransaccion</c> es nulo: Intempo no
 /// informa transacción.</item>
-/// <item><c>NO_ENCONTRADO</c>: <see cref="TipoErrorFuente.EstadoNoOk"/> definitivo con <see cref="MensajeNoEncontrado"/> (G3=a).</item>
+/// <item><c>NO_ENCONTRADO</c>: <see cref="TipoErrorFuente.VehiculoNoRegistrado"/> definitivo con <see cref="MensajeNoEncontrado"/> (G3=a, HU #14872 H-08).</item>
 /// <item><c>ERROR</c>: <c>TIMEOUT</c>→Timeout, <c>RED</c>→Red, <c>HTTP_NO_EXITOSO</c> ≥ 500 o sin status→Http5xx (transitorio) y
 /// el resto→EstadoNoOk, <c>AUTENTICACION</c>→Autenticacion, <c>RESPUESTA_INVALIDA</c>→RespuestaInvalida,
 /// <c>LIMITE_PROVEEDOR</c>→LimiteProveedor (transitorio, HU #14752), otro→EstadoNoOk.</item>
@@ -81,7 +81,7 @@ public static class MapperIntempo
         {
             ResultadoRuntIntempo.Encontrado when respuesta.Vehiculo is { } vehiculo => ResultadoRunt.Exito(Vehiculo(vehiculo, servicioQueResolvio)),
             ResultadoRuntIntempo.Encontrado => Invalida("la respuesta encontrada no trae el vehículo"),
-            ResultadoRuntIntempo.NoEncontrado => ResultadoRunt.Fallo(TipoErrorFuente.EstadoNoOk, MensajeNoEncontrado),
+            ResultadoRuntIntempo.NoEncontrado => ResultadoRunt.Fallo(TipoErrorFuente.VehiculoNoRegistrado, MensajeNoEncontrado),
             ResultadoRuntIntempo.Error => Error(respuesta),
             _ => Invalida("la respuesta no informa el resultado"),
         };

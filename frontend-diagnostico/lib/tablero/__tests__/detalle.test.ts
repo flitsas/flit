@@ -97,6 +97,7 @@ describe("detalle — textos de error, N/A y pesos", () => {
     ["DOCUMENTO_NO_HOMOLOGADO", /no está homologado/i],
     ["VEHICULO_NO_ENCONTRADO", /no aparece/i],
     ["VEHICULO_NO_CONSULTABLE", /no se puede consultar/i],
+    ["VEHICULO_NO_REGISTRADO", /RUNT no registra/i],
     ["REQUIERE_ACTUALIZACION", /actualizar/i],
     ["SIN_DOCUMENTO", /documento del propietario/i],
     ["SIN_MODELO", /modelo del vehículo/i],

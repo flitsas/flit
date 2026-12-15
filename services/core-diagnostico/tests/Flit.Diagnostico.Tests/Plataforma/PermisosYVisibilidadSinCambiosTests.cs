@@ -95,6 +95,8 @@ public sealed class PermisosYVisibilidadSinCambiosTests
         "POST /api/v1/diagnostico/diagnosticos => diagnostico.diagnosticos.crear",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/carga => diagnostico.diagnosticos.crear",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/carga/validar-filas => diagnostico.diagnosticos.crear",
+        "POST /api/v1/diagnostico/carga/previsualizar => diagnostico.diagnosticos.crear",
+        "POST /api/v1/diagnostico/carga/previsualizar/validar-filas => diagnostico.diagnosticos.crear",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/cerrar-panel => diagnostico.diagnosticos.ver",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/evidencias => diagnostico.reportes.descargar",
         "POST /api/v1/diagnostico/diagnosticos/{id:guid}/reintentar-pegadas => diagnostico.consultas.reprocesar",

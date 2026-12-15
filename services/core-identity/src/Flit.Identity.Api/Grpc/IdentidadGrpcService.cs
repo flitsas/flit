@@ -13,7 +13,7 @@ namespace Flit.Identity.Api.Grpc;
 /// productos encendidos de una empresa, para que ningún otro servicio lea las tablas de Identidad (ADR-0064 decisión
 /// 1). Todo método responde solo por la empresa de <c>x-flit-tenant-id</c>, que valida el interceptor del SDK (<see cref="PlatformServiceCallInterceptor"/>).
 /// </summary>
-internal sealed class IdentidadGrpcService(UsuariosEmpresaQuery usuarios, ListEnabledProductsHandler productos)
+internal sealed class IdentidadGrpcService(UsuariosEmpresaQuery usuarios, ListEnabledProductsHandler productos, CorteSesionProductoQuery cortes)
     : IdentidadService.IdentidadServiceBase
 {
     /// <summary>Scope que exige cada método (contrato v1.3 §3).</summary>
@@ -74,6 +74,24 @@ internal sealed class IdentidadGrpcService(UsuariosEmpresaQuery usuarios, ListEn
         var response = new ObtenerProductosHabilitadosResponse();
         response.Productos.AddRange(await productos.HandleAsync(caller.TenantId, context.CancellationToken).ConfigureAwait(false));
         return response;
+    }
+
+    public override async Task<ObtenerCorteSesionProductoResponse> ObtenerCorteSesionProducto(ObtenerCorteSesionProductoRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var caller = PlatformServiceCaller.From(context);
+        if (string.IsNullOrEmpty(request.Producto))
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "producto es obligatorio."));
+        var producto = Producto(request.Producto)!;
+        if (!Guid.TryParse(request.UsuarioId, out var usuarioId))
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "usuario_id debe ser un UUID."));
+
+        var suspendedAt = await cortes.SuspensionAsync(caller.TenantId, usuarioId, producto, context.CancellationToken).ConfigureAwait(false);
+        return new ObtenerCorteSesionProductoResponse
+        {
+            CorteUnixSegundos = suspendedAt is { } at ? at.ToUnixTimeSeconds() : 0,
+        };
     }
 
     /// <summary>Vacío = todos; un código fuera del contrato §1 es un error del que llama.</summary>
