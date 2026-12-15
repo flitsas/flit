@@ -200,6 +200,9 @@ public sealed class ConsultaBandeja(ComparendosDb db, CalendarioService calendar
 {
     public sealed record Hoy(DateOnly Dia, DateOnly Mas2Habiles, DateOnly Mas7Habiles, MotorDePlazos Motor);
 
+    /// <summary>El calendario con el que cuenta la bandeja: lo usa el envío programado para armar el informe gerencial (Frente 6).</summary>
+    internal CalendarioService Calendario => calendario;
+
     public async Task<Hoy> HoyAsync(CancellationToken ct)
     {
         var cal = await calendario.ActualAsync(ct).ConfigureAwait(false);
