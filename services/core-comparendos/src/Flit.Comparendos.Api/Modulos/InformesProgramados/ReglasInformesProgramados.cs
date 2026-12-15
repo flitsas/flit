@@ -29,24 +29,24 @@ public static partial class ReglasInformes
     public static DateTimeOffset Proxima(InformeProgramado p, DateTimeOffset ahora) =>
         Programaciones.ProximaConDias(p.Periodicidad, p.DiasSemana, p.DiaMes, p.Hora, ahora);
 
-    private static bool DeLunesAHoy(string periodicidad, IReadOnlyCollection<int> dias) => periodicidad == Programaciones.Semanal && dias.Count == 1;
+    private static bool UltimosSieteDias(string periodicidad, IReadOnlyCollection<int> diasSemana) => periodicidad == Programaciones.Semanal && diasSemana.Count == 1;
 
-    /// <summary>Contrato, regla 2: semanal con UN día, de lunes a hoy; con varios días o mensual, del 1 del mes a hoy.</summary>
+    /// <summary>Contrato, regla 2: semanal con UN día, los últimos 7 días terminando hoy; con varios días o mensual, los últimos 30.</summary>
     public static (DateOnly Desde, DateOnly Hasta) PeriodoDelInforme(string periodicidad, IReadOnlyCollection<int> diasSemana, DateOnly hoy)
     {
         ArgumentNullException.ThrowIfNull(diasSemana);
-        return (DeLunesAHoy(periodicidad, diasSemana) ? hoy.AddDays(-(((int)hoy.DayOfWeek + 6) % 7)) : new DateOnly(hoy.Year, hoy.Month, 1), hoy);
+        return (hoy.AddDays(UltimosSieteDias(periodicidad, diasSemana) ? -6 : -29), hoy);
     }
 
     public static string PeriodoTexto(string periodicidad, IReadOnlyCollection<int> diasSemana)
     {
         ArgumentNullException.ThrowIfNull(diasSemana);
-        return DeLunesAHoy(periodicidad, diasSemana) ? "De lunes a hoy" : "Del 1 del mes a hoy";
+        return UltimosSieteDias(periodicidad, diasSemana) ? "Los últimos 7 días" : "Los últimos 30 días";
     }
 
     /// <summary>
     /// El «hoy» de un envío programado es el día de Colombia en que le tocaba salir: el trabajo corre cada 15 minutos, así que uno
-    /// de las 23:50 sale pasada la medianoche y, con la fecha del reloj, llevaría la semana o el mes nuevos (un solo día). Si el
+    /// de las 23:50 sale pasada la medianoche y, con la fecha del reloj, llevaría el periodo corrido un día. Si el
     /// trabajo estuvo parado más de <see cref="AtrasoMaximo"/>, vale la fecha de hoy.
     /// </summary>
     public static DateOnly FechaDelEnvio(DateTimeOffset programadoPara, DateTimeOffset ahora) =>
