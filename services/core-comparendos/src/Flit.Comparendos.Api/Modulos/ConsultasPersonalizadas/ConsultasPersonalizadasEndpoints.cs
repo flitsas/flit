@@ -1,4 +1,5 @@
 using Flit.Comparendos.Api.Modulos.Bandeja;
+using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -91,6 +92,9 @@ public static class ConsultasPersonalizadasEndpoints
         ComparendosDb db, Reloj reloj, CancellationToken ct)
     {
         var alcance = await AlcanceAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
+        // El SuperAdmin guarda la copia EN una empresa (la de ?empresa=): sin ella no habría de quién fuera la consulta.
+        if (alcance.Tenant is null)
+            throw new ReglaException("EMPRESA_REQUERIDA", "Elige una empresa para guardar la consulta.", StatusCodes.Status400BadRequest);
         Validar(alcance, body?.Definition);
         var input = SavedQuery.BuildInput(alcance.Catalogo, body?.Nombre, body?.Descripcion, body?.Definition);
         return Results.Ok(await new RepositorioConsultasGuardadas(db, reloj).GuardarAsync(alcance, usuario.Id, body?.Id, input, ct).ConfigureAwait(false));
@@ -98,34 +102,46 @@ public static class ConsultasPersonalizadasEndpoints
 
     // ── Programaciones ────────────────────────────────────────────────────────────────────────
 
-    /// <summary>Programar es operar en nombre de la empresa (envía correos): el SuperAdmin solo lee.</summary>
-    private static async Task<Guid> EmpresaProgramacionAsync(UsuarioActual usuario, Capacidades capacidades, CancellationToken ct)
+    /// <summary>
+    /// La empresa de un envío. El SuperAdmin de FLIT programa POR una empresa, y solo la de <c>?empresa=</c> (sin ella, 400): esta
+    /// regla vale únicamente para el envío programado de consultas; el resto de la operación sigue siendo de cada empresa. Un
+    /// usuario solo opera la suya (con <c>?empresa=</c> de otra, 403) y necesita el módulo de Reportes. Nada más elige la empresa:
+    /// ni el cuerpo del pedido ni otro parámetro.
+    /// </summary>
+    private static async Task<Guid> EmpresaProgramacionAsync(UsuarioActual usuario, Capacidades capacidades, Guid? empresa, CancellationToken ct)
     {
-        var tenant = usuario.EmpresaOperacion();
-        await capacidades.ExigirAsync(tenant, Capacidad.Reportes, ct).ConfigureAwait(false);
+        var tenant = usuario.EmpresaLectura(empresa, obligatoria: true)!.Value;
+        if (!usuario.EsSuperAdmin)
+            await capacidades.ExigirAsync(tenant, Capacidad.Reportes, ct).ConfigureAwait(false);
         return tenant;
     }
 
     private static async Task<IResult> ListarProgramaciones(Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, CancellationToken ct)
     {
-        var tenant = usuario.EmpresaLectura(empresa, obligatoria: true)!.Value;
-        if (!usuario.EsSuperAdmin)
-            await capacidades.ExigirAsync(tenant, Capacidad.Reportes, ct).ConfigureAwait(false);
-        return Results.Ok(await new RepositorioProgramaciones(db, reloj).ListarAsync(tenant, usuario.EsSuperAdmin ? null : usuario.Id, ct).ConfigureAwait(false));
+        var tenant = await EmpresaProgramacionAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
+        return Results.Ok(await new RepositorioProgramaciones(db, reloj).ListarAsync(tenant, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false));
     }
 
-    private static async Task<IResult> GuardarProgramacion([FromBody] GuardarProgramacionRequest? body, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, CancellationToken ct)
+    private static async Task<IResult> GuardarProgramacion(Guid? empresa, [FromBody] GuardarProgramacionRequest? body, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db,
+        Reloj reloj, Auditoria auditoria, CancellationToken ct)
     {
-        var tenant = await EmpresaProgramacionAsync(usuario, capacidades, ct).ConfigureAwait(false);
+        var tenant = await EmpresaProgramacionAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
         if (body is null)
             throw new ReglaException("PROGRAMACION_INVALIDA", "Falta la programación.");
-        return Results.Ok(await new RepositorioProgramaciones(db, reloj).GuardarAsync(tenant, usuario.Id, body, ct).ConfigureAwait(false));
+        var dto = await new RepositorioProgramaciones(db, reloj).GuardarAsync(tenant, usuario.Id, body, ct, usuario.EsSuperAdmin).ConfigureAwait(false);
+        // Quién la creó o la editó (y si fue el SuperAdmin) queda en la auditoría: de ahí sale «Programado por».
+        auditoria.Registrar(tenant, ProgramacionesDeFlit.Entidad, dto.Id, body.Id is null ? ProgramacionesDeFlit.Crear : ProgramacionesDeFlit.Actualizar,
+            ProgramacionesDeFlit.Cambios(usuario.EsSuperAdmin, "programacion", $"{dto.Periodicidad} {string.Join(',', dto.DiasSemana)} {dto.Hora}".Trim()));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Ok(dto);
     }
 
-    private static async Task<IResult> BorrarProgramacion(Guid id, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, CancellationToken ct)
+    private static async Task<IResult> BorrarProgramacion(Guid id, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, Auditoria auditoria, CancellationToken ct)
     {
-        var tenant = await EmpresaProgramacionAsync(usuario, capacidades, ct).ConfigureAwait(false);
-        await new RepositorioProgramaciones(db, reloj).BorrarAsync(tenant, usuario.Id, id, ct).ConfigureAwait(false);
+        var tenant = await EmpresaProgramacionAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
+        await new RepositorioProgramaciones(db, reloj).BorrarAsync(tenant, usuario.Id, id, ct, usuario.EsSuperAdmin).ConfigureAwait(false);
+        auditoria.Registrar(tenant, ProgramacionesDeFlit.Entidad, id, ProgramacionesDeFlit.Borrar, ProgramacionesDeFlit.Cambios(usuario.EsSuperAdmin, "programacion", null));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Results.NoContent();
     }
 
@@ -140,12 +156,14 @@ public static class ConsultasPersonalizadasEndpoints
     /// <summary>Respuesta de <c>GET /programaciones/texto-sugerido</c>.</summary>
     public sealed record TextoSugeridoDto(string Asunto, string Cuerpo);
 
-    private static async Task<IResult> EnviarAhora(Guid id, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, ConsultaBandeja bandeja,
-        ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, ILoggerFactory logs, CancellationToken ct)
+    private static async Task<IResult> EnviarAhora(Guid id, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, ConsultaBandeja bandeja,
+        ServicioCorreo correo, IProductosHabilitados productos, IUsuariosEmpresa usuarios, ILoggerFactory logs, Auditoria auditoria, CancellationToken ct)
     {
-        var tenant = await EmpresaProgramacionAsync(usuario, capacidades, ct).ConfigureAwait(false);
-        // Solo su dueño la envía; la de otro usuario de la empresa responde igual que una que no existe.
-        var p = await db.ConsultasProgramadas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant && x.CreadoPor == usuario.Id, ct).ConfigureAwait(false)
+        var tenant = await EmpresaProgramacionAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
+        // La programación es de la empresa de la petición (la del usuario, o la de ?empresa= del SuperAdmin) o responde como si no
+        // existiera. La mandan su dueño, el SuperAdmin y, si la armó FLIT para su empresa, cualquier usuario con el permiso de programar.
+        // El correo sale con el TenantId de la programación, nunca con un dato del pedido.
+        var p = await RepositorioProgramaciones.ParaUsarAsync(db, tenant, id, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false)
             ?? throw ReglaException.NoEncontrado("La programación");
         // Un envío cada 2 minutos por programación. Se reserva con un UPDATE condicional: dos clics a la vez no pasan los dos.
         var ahora = reloj.Ahora;
@@ -155,7 +173,10 @@ public static class ConsultasPersonalizadasEndpoints
         if (reservada == 0)
             throw new ReglaException("ENVIO_RECIENTE", "Espera 2 minutos entre envíos de este reporte.", StatusCodes.Status429TooManyRequests);
         var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioConsultasProgramadas>());
-        return Results.Ok(new EnvioAhoraDto(await envio.EnviarAhoraAsync(p, ct).ConfigureAwait(false)));
+        var resultado = await envio.EnviarAhoraAsync(p, ct).ConfigureAwait(false);
+        auditoria.Registrar(p.TenantId, ProgramacionesDeFlit.Entidad, p.Id, ProgramacionesDeFlit.EnviarAhora, ProgramacionesDeFlit.Cambios(usuario.EsSuperAdmin, "resultado", resultado));
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return Results.Ok(new EnvioAhoraDto(resultado));
     }
 
     /// <summary>La consulta del reporte: una de fábrica, o una propia (el SuperAdmin ve las de la empresa que mira). Si no, igual que si no existiera.</summary>
@@ -186,11 +207,11 @@ public static class ConsultasPersonalizadasEndpoints
         // de las suyas; el SuperAdmin (que solo mira, con ?empresa=) el de cualquiera de esa empresa.
         DateTimeOffset? corte = null;
         if (body.Id is { } id)
-            corte = await db.ConsultasProgramadas.AsNoTracking().Where(x => x.Id == id && x.TenantId == tenant && (usuario.EsSuperAdmin || x.CreadoPor == usuario.Id))
-                .Select(x => x.UltimoCorte).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+            corte = (await RepositorioProgramaciones.ParaUsarAsync(db, tenant, id, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false)
+                ?? throw ReglaException.NoEncontrado("La programación")).UltimoCorte;
 
         var envio = new EnvioConsultasProgramadas(db, bandeja, correo, reloj, productos, usuarios, logs.CreateLogger<EnvioConsultasProgramadas>());
-        var a = await envio.ArmarAsync(new EnvioConsultasProgramadas.ParametrosEnvio(tenant, body.ConsultaId, true, [], body.Asunto, body.Cuerpo, body.AdjuntarExcel, corte, SoloVista: true), ct)
+        var a = await envio.ArmarAsync(new EnvioConsultasProgramadas.ParametrosEnvio(tenant, body.ConsultaId, true, [], body.Asunto, body.Cuerpo, corte, SoloVista: true), ct)
             .ConfigureAwait(false);
         if (a.Error is not null)
             throw SinArmar(a.Error);

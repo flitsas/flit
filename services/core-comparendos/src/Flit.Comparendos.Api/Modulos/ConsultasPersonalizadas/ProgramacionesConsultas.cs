@@ -22,7 +22,7 @@ public sealed record GuardarProgramacionRequest(
     IReadOnlyList<int>? DiasSemana = null,
     string? Asunto = null,
     string? Cuerpo = null,
-    bool AdjuntarExcel = true);
+    bool AdjuntarExcel = true); // se acepta por compatibilidad y se ignora: el Excel va siempre adjunto
 
 /// <summary>
 /// Una programación tal como la ve la UI. <see cref="DiaSemana"/> es ISO (1 = lunes … 7 = domingo) y se conserva por
@@ -46,7 +46,8 @@ public sealed record ConsultaProgramadaDto(
     IReadOnlyList<int> DiasSemana,
     string? Asunto,
     string? Cuerpo,
-    bool AdjuntarExcel);
+    bool AdjuntarExcel,
+    string? ProgramadoPor = null);
 
 /// <summary>El pedido ya validado y en forma canónica (lo que se guarda).</summary>
 public sealed record ProgramacionValida(
@@ -152,15 +153,15 @@ public static class Programaciones
         if (cuerpo is { Length: > CuerpoCorreo.MaxCuerpo })
             throw Invalida($"El cuerpo admite hasta {CuerpoCorreo.MaxCuerpo:N0} caracteres.".Replace(',', '.'));
         return new ProgramacionValida(periodicidad, dias.Count > 0 ? dias[0] : null, dias, p.DiaMes, new TimeOnly(hora.Hour, hora.Minute),
-            destinatarios, cc, asunto, cuerpo, p.AdjuntarExcel);
+            destinatarios, cc, asunto, cuerpo, AdjuntarExcel: true);
     }
 
     private static ReglaException Invalida(string mensaje) => new("PROGRAMACION_INVALIDA", mensaje);
 
-    public static ConsultaProgramadaDto Dto(ConsultaProgramada p, string consultaNombre) => new(
+    public static ConsultaProgramadaDto Dto(ConsultaProgramada p, string consultaNombre, string? programadoPor = null) => new(
         p.Id, p.ConsultaId, consultaNombre, p.Periodicidad, p.DiaSemana, p.DiaMes, p.Hora.ToString("HH:mm", CultureInfo.InvariantCulture),
         p.Destinatarios, p.Activa, p.UltimaEjecucion, p.ProximaEjecucion, p.UltimoResultado,
-        p.Cc, DiasDe(p), p.Asunto, p.Cuerpo, p.AdjuntarExcel);
+        p.Cc, DiasDe(p), p.Asunto, p.Cuerpo, AdjuntarExcel: true, programadoPor);
 
     /// <summary>Una fila anterior al Frente 7 solo tiene <c>dia_semana</c>: se lee como [diaSemana].</summary>
     public static IReadOnlyList<int> DiasDe(ConsultaProgramada p) =>
@@ -170,34 +171,53 @@ public static class Programaciones
 /// <summary>Las programaciones de una empresa: solo sobre consultas guardadas de la empresa, nunca sobre una de fábrica.</summary>
 public sealed class RepositorioProgramaciones(ComparendosDb db, Reloj reloj)
 {
-    /// <summary>Los envíos de la empresa. Con <paramref name="dueno"/> solo los suyos (cada usuario ve y toca lo que programó);
-    /// sin él, todos: es la vista de soporte del SuperAdmin.</summary>
-    public async Task<IReadOnlyList<ConsultaProgramadaDto>> ListarAsync(Guid tenant, Guid? dueno, CancellationToken ct)
+    /// <summary>
+    /// Los envíos de la empresa que <paramref name="quienMira"/> ve: el SuperAdmin (con la empresa elegida) todos; un usuario los
+    /// suyos y los que armó FLIT por su empresa. Nadie ve los de otra empresa: todo se acota por <paramref name="tenant"/>.
+    /// </summary>
+    public async Task<IReadOnlyList<ConsultaProgramadaDto>> ListarAsync(Guid tenant, Guid quienMira, bool esSuperAdmin, CancellationToken ct)
     {
         var filas = await (from p in db.ConsultasProgramadas.AsNoTracking()
                            join q in db.ConsultasGuardadas.AsNoTracking() on p.ConsultaId equals q.Id
-                           where p.TenantId == tenant && (dueno == null || p.CreadoPor == dueno)
+                           where p.TenantId == tenant
                            orderby q.Nombre, p.CreadoEn
                            select new { p, q.Nombre }).ToListAsync(ct).ConfigureAwait(false);
-        return filas.Select(x => Programaciones.Dto(x.p, x.Nombre)).ToList();
+        var origen = await ProgramacionesDeFlit.OrigenAsync(db, tenant, filas.Select(x => x.p).ToList(), ct).ConfigureAwait(false);
+        return filas.Where(x => esSuperAdmin || x.p.CreadoPor == quienMira || origen[x.p.Id].PorFlit)
+            .Select(x => Programaciones.Dto(x.p, x.Nombre, ProgramacionesDeFlit.ProgramadoPor(x.p, quienMira, origen[x.p.Id]))).ToList();
     }
 
-    public async Task<ConsultaProgramadaDto> GuardarAsync(Guid tenant, Guid usuario, GuardarProgramacionRequest pedido, CancellationToken ct)
+    /// <summary>Si <paramref name="quien"/> puede usar la programación (vista previa con su corte, «Enviar ahora»): el SuperAdmin las de la empresa; un usuario las suyas y las que armó FLIT.</summary>
+    public static async Task<ConsultaProgramada?> ParaUsarAsync(ComparendosDb db, Guid tenant, Guid id, Guid quien, bool esSuperAdmin, CancellationToken ct)
+    {
+        var p = await db.ConsultasProgramadas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant, ct).ConfigureAwait(false);
+        if (p is null || esSuperAdmin || p.CreadoPor == quien)
+            return p;
+        return (await ProgramacionesDeFlit.OrigenAsync(db, tenant, [p], ct).ConfigureAwait(false))[p.Id].PorFlit ? p : null;
+    }
+
+    /// <param name="esSuperAdmin">El SuperAdmin de FLIT que programa POR la empresa <paramref name="tenant"/> (la de <c>?empresa=</c>): edita cualquier envío de ESA empresa. La empresa de un envío existente nunca cambia.</param>
+    public async Task<ConsultaProgramadaDto> GuardarAsync(Guid tenant, Guid usuario, GuardarProgramacionRequest pedido, CancellationToken ct, bool esSuperAdmin = false)
     {
         var valida = Programaciones.Validar(pedido);
         var consulta = await db.ConsultasGuardadas.AsNoTracking().FirstOrDefaultAsync(q => q.Id == pedido.ConsultaId, ct).ConfigureAwait(false);
+
+        ConsultaProgramada? p = null;
+        // Solo su dueño la edita (el SuperAdmin, las de la empresa que eligió): con el id de otro usuario de la empresa, la
+        // reasignaría y le cambiaría el envío sin saberlo. Con el id de otra empresa responde igual que si no existiera.
+        if (pedido.Id is { } id)
+            p = await db.ConsultasProgramadas.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant && (esSuperAdmin || x.CreadoPor == usuario), ct).ConfigureAwait(false)
+                ?? throw ReglaException.NoEncontrado("La programación");
+
         // Una guardada es de su usuario (/saved solo le muestra las suyas): programar la de otro haría que sus cambios o su
-        // borrado le cambiaran o le quitaran el envío sin saberlo.
-        if (consulta is null || consulta.DeFabrica || consulta.TenantId != tenant || consulta.UsuarioId != usuario)
+        // borrado le cambiaran o le quitaran el envío sin saberlo. Siempre de la MISMA empresa del envío. Editando, el SuperAdmin
+        // puede dejar la consulta que el envío ya tenía aunque sea de otro usuario de esa empresa.
+        var heredada = esSuperAdmin && p is not null && consulta is not null && p.ConsultaId == consulta.Id;
+        if (consulta is null || consulta.DeFabrica || consulta.TenantId != tenant || (consulta.UsuarioId != usuario && !heredada))
             throw new ReglaException("PROGRAMACION_INVALIDA", consulta?.DeFabrica == true
                 ? "Las consultas de fábrica no se programan: guarda una copia y prográmala."
                 : "Solo se programan tus propias consultas guardadas.");
 
-        ConsultaProgramada? p = null;
-        // Solo su dueño la edita: con el id de otro usuario de la empresa, la reasignaría y le cambiaría el envío sin saberlo.
-        if (pedido.Id is { } id)
-            p = await db.ConsultasProgramadas.FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant && x.CreadoPor == usuario, ct).ConfigureAwait(false)
-                ?? throw ReglaException.NoEncontrado("La programación");
         if (p is null)
         {
             if (await db.ConsultasProgramadas.CountAsync(x => x.TenantId == tenant, ct).ConfigureAwait(false) >= Programaciones.MaxPorEmpresa)
@@ -219,10 +239,10 @@ public sealed class RepositorioProgramaciones(ComparendosDb db, Reloj reloj)
         return Programaciones.Dto(p, consulta.Nombre);
     }
 
-    /// <summary>Solo su dueño la borra; la de otro usuario de la empresa responde igual que una que no existe.</summary>
-    public async Task BorrarAsync(Guid tenant, Guid usuario, Guid id, CancellationToken ct)
+    /// <summary>Solo su dueño la borra (el SuperAdmin, las de la empresa que eligió); la de otro usuario o la de otra empresa responde igual que una que no existe.</summary>
+    public async Task BorrarAsync(Guid tenant, Guid usuario, Guid id, CancellationToken ct, bool esSuperAdmin = false)
     {
-        var borradas = await db.ConsultasProgramadas.Where(x => x.Id == id && x.TenantId == tenant && x.CreadoPor == usuario)
+        var borradas = await db.ConsultasProgramadas.Where(x => x.Id == id && x.TenantId == tenant && (esSuperAdmin || x.CreadoPor == usuario))
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
         if (borradas == 0)
             throw ReglaException.NoEncontrado("La programación");

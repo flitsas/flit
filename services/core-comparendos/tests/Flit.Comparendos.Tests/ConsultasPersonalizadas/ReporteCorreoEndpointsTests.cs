@@ -1,5 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
+using Flit.Comparendos.Api.Infraestructura.Archivos;
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 using Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -115,7 +119,7 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         }, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
         guardada.GetProperty("diasSemana").EnumerateArray().Select(d => d.GetInt32()).Should().Equal(1, 4);
         guardada.GetProperty("cc").EnumerateArray().Select(d => d.GetString()).Should().Equal("jefe@flitsas.com");
-        guardada.GetProperty("adjuntarExcel").GetBoolean().Should().BeFalse();
+        guardada.GetProperty("adjuntarExcel").GetBoolean().Should().BeTrue("el Excel va siempre adjunto: el campo se acepta y se ignora");
         guardada.GetProperty("proximaEjecucion").GetDateTimeOffset().Should()
             .Be(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.FromHours(-5)), "el lunes 12 es el día más cercano de lunes y jueves");
         var id = guardada.GetProperty("id").GetGuid();
@@ -133,7 +137,7 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
         var correos = await api.EnDbAsync(db => db.Comunicaciones.AsNoTracking().Where(c => c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada).ToListAsync(Ct));
         correos.Should().HaveCount(2);
         correos.Should().OnlyContain(c => c.Asunto == "Reporte — Reporte SAS");
-        (await api.EnDbAsync(db => db.ComunicacionAdjuntos.CountAsync(a => correos.Select(c => c.Id).Contains(a.ComunicacionId), Ct))).Should().Be(0);
+        (await api.EnDbAsync(db => db.ComunicacionAdjuntos.CountAsync(a => correos.Select(c => c.Id).Contains(a.ComunicacionId), Ct))).Should().Be(2, "cada correo lleva su Excel, aunque el pedido diga adjuntarExcel = false");
         var tras = await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == id, Ct));
         tras.UltimoCorte.Should().Be(t0.AddMinutes(-15));
         tras.ProximaEjecucion.Should().Be(new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.FromHours(-5)), "enviar ahora no mueve la fecha programada");
@@ -235,6 +239,71 @@ public sealed class ReporteCorreoEndpointsTests(ApiConAlmacenQueSeVence api) : I
 
         r.GetProperty("filas").EnumerateArray().Single(f => f.GetProperty("numero").GetString() == c.Numero)
             .GetProperty("numeroResolucion").GetString().Should().Be("R-NUEVA");
+    }
+
+    private async Task<List<List<string>>> HojaDelEnvioAsync(Guid empresa, string hoja)
+    {
+        var referencia = await api.EnDbAsync(db => (from c in db.Comunicaciones
+                                                    join a in db.ComunicacionAdjuntos on c.Id equals a.ComunicacionId
+                                                    join f in db.Archivos on a.ArchivoId equals f.Id
+                                                    where c.TenantId == empresa && c.Tipo == TipoComunicacion.ConsultaProgramada
+                                                    select f.Referencia).SingleAsync(Ct));
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var bytes = await scope.ServiceProvider.GetRequiredService<IAlmacenArchivos>().LeerAsync(referencia, Ct);
+        using var libro = SpreadsheetDocument.Open(new MemoryStream(bytes!), false);
+        var parte = libro.WorkbookPart!;
+        var id = parte.Workbook.Descendants<Sheet>().Single(s => s.Name == hoja).Id!.Value!;
+        var compartidas = parte.SharedStringTablePart?.SharedStringTable.Elements<SharedStringItem>().Select(i => i.InnerText).ToList() ?? [];
+        string Texto(DocumentFormat.OpenXml.Spreadsheet.Cell c) =>
+            c.DataType?.Value == CellValues.SharedString ? compartidas[int.Parse(c.CellValue!.Text, System.Globalization.CultureInfo.InvariantCulture)]
+            : c.InlineString?.InnerText ?? c.CellValue?.Text ?? string.Empty;
+        return ((WorksheetPart)parte.GetPartById(id)).Worksheet.Descendants<Row>().Select(r => r.Elements<DocumentFormat.OpenXml.Spreadsheet.Cell>().Select(Texto).ToList()).ToList();
+    }
+
+    [Theory]
+    [InlineData(25)]
+    [InlineData(3)]
+    public async Task Reporte_TablaDeMuestraDe10_ExcelSiempreAdjuntoConTodas_YAnalisisConElTotal(int filas)
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        api.Reloj.Hoy(Hoy);
+        var empresa = await ComparendosDePrueba.EmpresaAsync(api, reportes: true);
+        await api.EnDbAsync(async db =>
+        {
+            for (var i = 0; i < filas; i++)
+                db.Comparendos.Add(Nuevo(empresa, $"7700100000000000{i:D4}", $"ZZZ{i:D3}", 100_000m, new DateTimeOffset(2026, 10, 8, 17, 0, 0, TimeSpan.Zero)));
+            await db.SaveChangesAsync(Ct);
+        });
+        var cliente = api.Cliente(new UsuarioDePrueba(empresa, [Permisos.ReportesConsultas, Permisos.ReportesProgramar]));
+        var copia = await (await cliente.PostAsJsonAsync($"{Ruta}/saved", new { id = ConsultasFabrica.ReporteComparendos, nombre = "Reporte", definition = DefinicionDelReporte() }, Ct))
+            .Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var consulta = copia.GetProperty("id").GetGuid();
+        const string cuerpo = "{{tabla}}\n\n{{analisis}}";
+
+        // La vista previa: 10 como máximo en la tabla, y el análisis habla del TOTAL de filas del envío.
+        var previa = await (await cliente.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { consultaId = consulta, cuerpo, adjuntarExcel = false }, Ct))
+            .Content.ReadFromJsonAsync<JsonElement>(Ct);
+        previa.GetProperty("filas").GetInt32().Should().Be(filas);
+        var html = previa.GetProperty("html").GetString()!;
+        System.Text.RegularExpressions.Regex.Count(html, "ZZZ\\d{3}</td>").Should().Be(Math.Min(filas, 10), "la tabla es una muestra de 10");
+        var total = (filas * 100_000m).ToString("#,0", System.Globalization.CultureInfo.InvariantCulture).Replace(',', '.');
+        html.Should().Contain($"Son {filas} comparendos por un total de $ {total}.");
+        if (filas > 10)
+            html.Should().Contain($"Y {filas - 10} más, en el Excel adjunto.");
+        else
+            html.Should().NotContain("más, en el Excel");
+
+        // El envío: aunque el pedido diga adjuntarExcel = false, el Excel va adjunto y con TODAS las filas.
+        var p = await (await cliente.PostAsJsonAsync($"{Ruta}/programaciones", new
+        {
+            consultaId = consulta, periodicidad = "semanal", diasSemana = new[] { 1 }, hora = "08:00",
+            destinatarios = new[] { "samuel.cardenas@flitsas.com" }, cuerpo, adjuntarExcel = false,
+        }, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        var id = p.GetProperty("id").GetGuid();
+        (await (await cliente.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct))
+            .GetProperty("resultado").GetString().Should().Be("Enviado a 1 destinatario");
+        var hoja = await HojaDelEnvioAsync(empresa, "Comparendos");
+        hoja.Should().HaveCount(1 + filas, "encabezado + todas las filas");
     }
 
     [Fact]

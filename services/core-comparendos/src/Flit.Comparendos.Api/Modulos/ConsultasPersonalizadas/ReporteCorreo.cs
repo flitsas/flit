@@ -13,8 +13,8 @@ namespace Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
 /// </summary>
 public static class ReporteCorreo
 {
-    /// <summary>Un correo con miles de filas no se lee: el resto va en el Excel o en Reportes.</summary>
-    public const int MaxFilasEnCorreo = 200;
+    /// <summary>La tabla del correo es una muestra: el correo con todas las filas no se lee, y todas van siempre en el Excel adjunto.</summary>
+    public const int MaxFilasEnCorreo = 10;
 
     /// <summary>
     /// En el correo, la columna de la etapa se llama «Cambio de estado» y dice QUÉ cambió («Pago registrado el 15 dic 2026»,
@@ -76,7 +76,7 @@ public static class ReporteCorreo
     /// CABER en el correo (~540–580 px de contenido): letra de 12 px, relleno corto, encabezados que se parten en dos líneas y
     /// el número del comparendo, que es largo, en letra menor y partible solo si no queda otra.
     /// </summary>
-    public static string Tabla(IReadOnlyList<string> columnas, IReadOnlyList<ComparendoQueryRow> filas, int total, bool excelAdjunto)
+    public static string Tabla(IReadOnlyList<string> columnas, IReadOnlyList<ComparendoQueryRow> filas, int total)
     {
         var sb = new StringBuilder();
         // El contenedor desplaza solo la tabla si el correo es más angosto (celular): el título y el resto no se mueven.
@@ -101,8 +101,7 @@ public static class ReporteCorreo
         sb.Append("</tbody></table></div>");
         if (total > MaxFilasEnCorreo)
         {
-            var resto = EnvioConsultasProgramadas.Cantidad(total - MaxFilasEnCorreo);
-            sb.Append("<p style=\"font-size:12px;color:#546b7d\">Y ").Append(WebUtility.HtmlEncode(resto)).Append(excelAdjunto ? " más, en el Excel adjunto." : " más, en Reportes.").Append("</p>");
+            sb.Append("<p style=\"font-size:12px;color:#546b7d\">Y ").Append(total - MaxFilasEnCorreo).Append(" más, en el Excel adjunto.</p>");
         }
 
         return sb.ToString();
