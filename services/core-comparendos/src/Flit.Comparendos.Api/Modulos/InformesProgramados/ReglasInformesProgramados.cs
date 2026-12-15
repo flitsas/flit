@@ -32,16 +32,16 @@ public static partial class ReglasInformes
     private static bool DeLunesAHoy(string periodicidad, IReadOnlyCollection<int> dias) => periodicidad == Programaciones.Semanal && dias.Count == 1;
 
     /// <summary>Contrato, regla 2: semanal con UN día, de lunes a hoy; con varios días o mensual, del 1 del mes a hoy.</summary>
-    public static (DateOnly Desde, DateOnly Hasta) Periodo(string periodicidad, IReadOnlyCollection<int> dias, DateOnly hoy)
+    public static (DateOnly Desde, DateOnly Hasta) PeriodoDelInforme(string periodicidad, IReadOnlyCollection<int> diasSemana, DateOnly hoy)
     {
-        ArgumentNullException.ThrowIfNull(dias);
-        return (DeLunesAHoy(periodicidad, dias) ? hoy.AddDays(-(((int)hoy.DayOfWeek + 6) % 7)) : new DateOnly(hoy.Year, hoy.Month, 1), hoy);
+        ArgumentNullException.ThrowIfNull(diasSemana);
+        return (DeLunesAHoy(periodicidad, diasSemana) ? hoy.AddDays(-(((int)hoy.DayOfWeek + 6) % 7)) : new DateOnly(hoy.Year, hoy.Month, 1), hoy);
     }
 
-    public static string PeriodoTexto(string periodicidad, IReadOnlyCollection<int> dias)
+    public static string PeriodoTexto(string periodicidad, IReadOnlyCollection<int> diasSemana)
     {
-        ArgumentNullException.ThrowIfNull(dias);
-        return DeLunesAHoy(periodicidad, dias) ? "De lunes a hoy" : "Del 1 del mes a hoy";
+        ArgumentNullException.ThrowIfNull(diasSemana);
+        return DeLunesAHoy(periodicidad, diasSemana) ? "De lunes a hoy" : "Del 1 del mes a hoy";
     }
 
     /// <summary>

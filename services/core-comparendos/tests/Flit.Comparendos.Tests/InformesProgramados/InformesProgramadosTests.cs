@@ -40,7 +40,7 @@ public sealed class ReglasInformesTests
     [InlineData("mensual", new int[0], "2026-10-28", "2026-10-01", "Del 1 del mes a hoy")]
     public void Periodo_SegunLosDias(string periodicidad, int[] dias, string hoy, string desde, string texto)
     {
-        ReglasInformes.Periodo(periodicidad, dias, D(hoy)).Should().Be((D(desde), D(hoy)));
+        ReglasInformes.PeriodoDelInforme(periodicidad, dias, D(hoy)).Should().Be((D(desde), D(hoy)));
         ReglasInformes.PeriodoTexto(periodicidad, dias).Should().Be(texto);
     }
 

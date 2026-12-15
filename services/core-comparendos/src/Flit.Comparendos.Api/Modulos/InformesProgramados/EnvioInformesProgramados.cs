@@ -131,7 +131,7 @@ public sealed partial class EnvioInformesProgramados(ComparendosDb db, ConsultaB
             return "No se envió: la empresa no tiene activo el módulo de reportes.";
 
         // La empresa del informe sale SIEMPRE de la programación.
-        var (desde, hasta) = ReglasInformes.Periodo(p.Periodicidad, p.DiasSemana, hoy);
+        var (desde, hasta) = ReglasInformes.PeriodoDelInforme(p.Periodicidad, p.DiasSemana, hoy);
         byte[] pdf;
         string archivo;
         try
