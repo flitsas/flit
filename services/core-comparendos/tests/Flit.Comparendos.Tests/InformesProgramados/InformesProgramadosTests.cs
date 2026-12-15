@@ -30,14 +30,14 @@ public sealed class ReglasInformesTests
 
     [Theory]
     // Octubre de 2026: el 5 es lunes, el 9 viernes, el 11 domingo.
-    [InlineData("semanal", new[] { 5 }, "2026-10-09", "2026-10-05", "De lunes a hoy")]
-    [InlineData("semanal", new[] { 1 }, "2026-10-05", "2026-10-05", "De lunes a hoy")]
-    [InlineData("semanal", new[] { 7 }, "2026-10-11", "2026-10-05", "De lunes a hoy")]
-    [InlineData("semanal", new[] { 5 }, "2026-10-02", "2026-09-28", "De lunes a hoy")] // la semana cruza de mes
-    [InlineData("semanal", new[] { 1, 5 }, "2026-10-09", "2026-10-01", "Del 1 del mes a hoy")]
-    [InlineData("semanal", new[] { 1, 2, 3, 4, 5, 6, 7 }, "2026-10-09", "2026-10-01", "Del 1 del mes a hoy")]
-    [InlineData("mensual", new int[0], "2026-10-09", "2026-10-01", "Del 1 del mes a hoy")]
-    [InlineData("mensual", new int[0], "2026-10-28", "2026-10-01", "Del 1 del mes a hoy")]
+    [InlineData("semanal", new[] { 1 }, "2026-10-05", "2026-09-29", "Los últimos 7 días")] // el lunes cubre 7 días, no solo ese lunes
+    [InlineData("semanal", new[] { 5 }, "2026-10-09", "2026-10-03", "Los últimos 7 días")]
+    [InlineData("semanal", new[] { 7 }, "2026-10-11", "2026-10-05", "Los últimos 7 días")]
+    [InlineData("semanal", new[] { 4 }, "2027-01-02", "2026-12-27", "Los últimos 7 días")] // cruza de año
+    [InlineData("semanal", new[] { 1, 5 }, "2026-10-09", "2026-09-10", "Los últimos 30 días")]
+    [InlineData("semanal", new[] { 1, 2, 3, 4, 5, 6, 7 }, "2026-10-09", "2026-09-10", "Los últimos 30 días")]
+    [InlineData("mensual", new int[0], "2026-10-01", "2026-09-02", "Los últimos 30 días")] // el día 1 cubre 30 días, no solo ese día
+    [InlineData("mensual", new int[0], "2026-03-01", "2026-01-31", "Los últimos 30 días")] // febrero corto
     public void Periodo_SegunLosDias(string periodicidad, int[] dias, string hoy, string desde, string texto)
     {
         ReglasInformes.PeriodoDelInforme(periodicidad, dias, D(hoy)).Should().Be((D(desde), D(hoy)));
@@ -165,14 +165,14 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
         var creado = await JsonAsync(r);
         var id = creado.GetProperty("id").GetGuid();
         creado.GetProperty("proximaEjecucion").GetDateTimeOffset().Should().Be(Col(2026, 10, 16, 8), "el viernes 9 a las 9:00 ya pasaron las 8:00");
-        creado.GetProperty("periodoTexto").GetString().Should().Be("De lunes a hoy");
+        creado.GetProperty("periodoTexto").GetString().Should().Be("Los últimos 7 días");
         creado.GetProperty("destinatarios").EnumerateArray().Select(x => x.GetString()).Should().Equal(Correo);
         creado.GetProperty("cc").EnumerateArray().Select(x => x.GetString()).Should().Equal(["copia@flitsas.com"], "quien va en «Para» no se repite en copia");
         (await e.Cliente.GetFromJsonAsync<JsonElement>(Ruta, Ct)).GetArrayLength().Should().Be(1);
 
         var editado = await JsonAsync(await e.Cliente.PostAsJsonAsync(Ruta, Pedido([1, 5], id, activa: false), Ct));
         (editado.GetProperty("id").GetGuid(), editado.GetProperty("periodoTexto").GetString(), editado.GetProperty("proximaEjecucion").ValueKind)
-            .Should().Be((id, "Del 1 del mes a hoy", JsonValueKind.Null));
+            .Should().Be((id, "Los últimos 30 días", JsonValueKind.Null));
         var reactivado = await JsonAsync(await e.Cliente.PostAsJsonAsync(Ruta, Pedido([1, 5], id), Ct));
         reactivado.GetProperty("proximaEjecucion").GetDateTimeOffset().Should().Be(Col(2026, 10, 12, 8), "el más próximo de los dos días");
 
@@ -392,8 +392,8 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
             await envio.EjecutarAsync(null, CancellationToken.None);
         }
 
-        pedidos.Where(x => x.Tenant == a.Id).Should().Equal(new Alcance(a.Id, null, new DateOnly(2026, 10, 5), Hoy));
-        pedidos.Where(x => x.Tenant == b.Id).Should().Equal(new Alcance(b.Id, null, new DateOnly(2026, 10, 1), Hoy));
+        pedidos.Where(x => x.Tenant == a.Id).Should().Equal(new Alcance(a.Id, null, new DateOnly(2026, 10, 3), Hoy));
+        pedidos.Where(x => x.Tenant == b.Id).Should().Equal(new Alcance(b.Id, null, new DateOnly(2026, 9, 10), Hoy));
         pedidos.Should().OnlyContain(x => x.Tenant != null && x.Nit == null);
     }
 
@@ -415,11 +415,13 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
                                                      join x in db.ComunicacionAdjuntos on c.Id equals x.ComunicacionId
                                                      join f in db.Archivos on x.ArchivoId equals f.Id
                                                      where c.TenantId == e.Id && c.Tipo == TipoComunicacion.InformeProgramado
-                                                     select new { x.Nombre, f.Referencia, f.ContentType, f.TenantId }).SingleAsync(Ct));
+                                                     select new { x.Nombre, f.Referencia, f.ContentType, f.TenantId, Cuerpo = db.Archivos.Single(h => h.Id == c.CuerpoHtmlArchivoId).Referencia }).SingleAsync(Ct));
             (adjunto.ContentType, adjunto.TenantId).Should().Be(("application/pdf", e.Id));
-            adjunto.Nombre.Should().Be($"informe-gerencial-{propio}-2026-10-05-2026-10-09.pdf").And.NotContain(ajeno);
+            adjunto.Nombre.Should().Be($"informe-gerencial-{propio}-2026-10-03-2026-10-09.pdf").And.NotContain(ajeno);
             await using var scope = api.App.Services.CreateAsyncScope();
-            var pdf = await scope.ServiceProvider.GetRequiredService<IAlmacenArchivos>().LeerAsync(adjunto.Referencia, Ct);
+            var almacen = scope.ServiceProvider.GetRequiredService<IAlmacenArchivos>();
+            System.Text.Encoding.UTF8.GetString((await almacen.LeerAsync(adjunto.Cuerpo, Ct))!).Should().Contain("(del 3 de octubre de 2026 al 9 de octubre de 2026)");
+            var pdf = await almacen.LeerAsync(adjunto.Referencia, Ct);
             if (pdf is null)
                 throw new InvalidOperationException("El adjunto no quedó en el almacén.");
             pdf.Take(4).Should().Equal(0x25, 0x50, 0x44, 0x46);
@@ -603,6 +605,23 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
         var pedidos = new List<Alcance>();
         await CorrerConAsync(e.Id, Anota(pedidos));
         pedidos.Should().Equal(new Alcance(e.Id, null, new DateOnly(2026, 10, 5), new DateOnly(2026, 10, 11)));
+    }
+
+    [Theory]
+    // Lunes 5 a las 07:00: la semana que termina ese lunes. Jueves 1 a las 07:00, mensual: los 30 días que terminan ese día.
+    [InlineData("semanal", 5, "2026-09-29")]
+    [InlineData("mensual", 1, "2026-09-02")]
+    public async Task Trabajo_ProgramadoTempranoCubreElPeriodoCompleto(string periodicidad, int dia, string desde)
+    {
+        var e = await EmpresaAsync();
+        var id = await CrearAsync(e.Cliente, periodicidad == "semanal"
+            ? Pedido([1], hora: "07:00")
+            : new { periodicidad, diaMes = 1, hora = "07:00", destinatarios = new[] { Correo } });
+        api.Reloj.Ahora = Col(2026, 10, dia, 7, 10);
+        await api.EnDbAsync(db => db.InformesProgramados.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ProximaEjecucion, Col(2026, 10, dia, 7)), Ct));
+        var pedidos = new List<Alcance>();
+        await CorrerConAsync(e.Id, Anota(pedidos));
+        pedidos.Should().Equal(new Alcance(e.Id, null, DateOnly.Parse(desde, System.Globalization.CultureInfo.InvariantCulture), new DateOnly(2026, 10, dia)));
     }
 
     // ── Enviar ahora ──────────────────────────────────────────────────────────────────────────

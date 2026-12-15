@@ -16,7 +16,7 @@ public sealed record GuardarInformeProgramadoRequest(
     string? Cuerpo = null,
     bool Activa = true);
 
-/// <summary>Un informe programado tal como lo ve la UI. <see cref="PeriodoTexto"/> es la regla de periodo en palabras («De lunes a hoy», «Del 1 del mes a hoy»).</summary>
+/// <summary>Un informe programado tal como lo ve la UI. <see cref="PeriodoTexto"/> es la regla de periodo en palabras («Los últimos 7 días», «Los últimos 30 días»).</summary>
 public sealed record InformeProgramadoDto(
     Guid Id,
     string Periodicidad,
