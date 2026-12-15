@@ -757,6 +757,7 @@ Flit.Tramites.Application.Documents.ISolicitudVirtualGenerator => Flit.Infrastru
 Flit.Tramites.Application.Identity.BiometricsProviderOptions => instance:Flit.Tramites.Application.Identity.BiometricsProviderOptions (Singleton)
 Flit.Tramites.Application.Identity.DeferredSignatureBatchConsumer => Flit.Tramites.Application.Identity.DeferredSignatureBatchConsumer (Scoped)
 Flit.Tramites.Application.Identity.IBiometricRowLock => Flit.Infrastructure.Persistence.BiometricRowLock (Scoped)
+Flit.Tramites.Application.Identity.IIdentityActorNotifier => Flit.Infrastructure.Notifications.Identity.EmailIdentityActorNotifier (Scoped)
 Flit.Tramites.Application.Identity.IIdentityLetterPdfGenerator => Flit.Infrastructure.Documents.IdentityLetterPdfGenerator (Singleton)
 Flit.Tramites.Application.Identity.IIdentityLetterService => Flit.Tramites.Application.Identity.IdentityLetterService (Scoped)
 Flit.Tramites.Application.Identity.IIdentityRejectionReissue => Flit.Tramites.Application.UseCases.Persons.IdentityRejectionReissueService (Scoped)
