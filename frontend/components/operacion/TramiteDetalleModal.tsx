@@ -1097,22 +1097,24 @@ export function TramiteDetalleModal({
             </div>
 
             {/* Ola muro-gestor — tarjeta «Mensajes del trámite» por viewer (spec-ui §1):
+                - SuperAdmin ⇒ sus tres pestañas (B5), también en consulta: nunca monta «gestor-cabeza» (CR-fe1-1);
                 - cabeza de red en consulta ⇒ los dos hilos del gestor de su hija, solo lectura (B4, A-3);
-                - SuperAdmin ⇒ sus tres pestañas (B5);
-                - usuario de la empresa ⇒ sus hilos con el organismo y la plataforma (A5, decisión D-2). */}
-            {consultaMode && instanceId ? (
-              <div className="mt-4" data-testid="cabeza-muro-mensajes-section">
-                <TramiteMuroMensajesCard
-                  procedureInstanceId={instanceId}
-                  viewer="gestor-cabeza"
-                  initialHilo={initialHilo}
-                />
-              </div>
-            ) : esSuperAdmin && instanceId ? (
+                - usuario de la empresa ⇒ sus hilos con el organismo y la plataforma (A5, decisión D-2); si el
+                  modal se abre en `readOnly` (p. ej. Historial por placa) la tarjeta va en solo lectura
+                  (decisión de producto 2026-12-14). */}
+            {esSuperAdmin && instanceId ? (
               <div className="mt-4" data-testid="superadmin-muro-mensajes-section">
                 <TramiteMuroMensajesCard
                   procedureInstanceId={instanceId}
                   viewer="superadmin"
+                  initialHilo={initialHilo}
+                />
+              </div>
+            ) : consultaMode && instanceId ? (
+              <div className="mt-4" data-testid="cabeza-muro-mensajes-section">
+                <TramiteMuroMensajesCard
+                  procedureInstanceId={instanceId}
+                  viewer="gestor-cabeza"
                   initialHilo={initialHilo}
                 />
               </div>
@@ -1121,6 +1123,7 @@ export function TramiteDetalleModal({
                 <TramiteMuroMensajesCard
                   procedureInstanceId={instanceId}
                   viewer="gestor"
+                  readOnly={readOnly}
                   initialHilo={initialHilo}
                 />
               </div>
