@@ -709,15 +709,26 @@ describe("Frente 7 · una empresa nunca se mezcla con otra", () => {
     expect(para.className).toMatch(/font-bold/);
   });
 
-  it("«Mis consultas»: con una empresa elegida salen las suyas; en «todas» no sale ninguna propia, solo las del sistema", async () => {
-    const { unmount } = comoSuperAdmin();
-    expect(await screen.findByTestId("cmp-query-guardada-mia-1")).toBeInTheDocument();
-    unmount();
+  it("«Mis consultas» en «todas»: se piden sin ?empresa= y salen las propias del SuperAdmin y las del sistema; programar una pide elegir empresa", async () => {
     sesion.actual = { usuario: { id: "s", email: "s@ejemplo.test", esSuperAdmin: true }, permisos: [], empresa: null };
     window.history.replaceState(null, "", "/reportes/consultas");
-    instalarServidor();
+    const { peticiones } = instalarServidor();
     render(<Page />);
+    expect(await screen.findByTestId("cmp-query-guardada-mia-1")).toBeInTheDocument();
     expect(await screen.findByTestId(`cmp-query-guardada-${DE_FABRICA.id}`)).toBeInTheDocument();
-    expect(screen.queryByTestId("cmp-query-guardada-mia-1")).not.toBeInTheDocument();
+    const pedidas = de(peticiones, "GET", "/saved");
+    expect(pedidas.length).toBeGreaterThan(0);
+    for (const p of pedidas) expect(p.query.has("empresa")).toBe(false);
+    fireEvent.click(screen.getByTestId("cmp-query-programar-mia-1"));
+    expect(await screen.findByTestId(`${T}-sin-empresa`)).toHaveTextContent("Elige una empresa para programar el envío");
+    expect(peticiones.some((p) => p.ruta.startsWith("/programaciones"))).toBe(false);
+  });
+
+  it("«Mis consultas» con una empresa elegida: se piden con ?empresa= y salen las que devuelve el servidor", async () => {
+    const { peticiones } = comoSuperAdmin();
+    expect(await screen.findByTestId("cmp-query-guardada-mia-1")).toBeInTheDocument();
+    const pedidas = de(peticiones, "GET", "/saved");
+    expect(pedidas.length).toBeGreaterThan(0);
+    for (const p of pedidas) expect(p.query.get("empresa")).toBe("e1");
   });
 });

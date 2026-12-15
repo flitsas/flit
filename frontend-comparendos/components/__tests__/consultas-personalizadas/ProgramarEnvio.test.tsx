@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
 import Page from "@/app/(app)/reportes/consultas/page";
 import { describirFrecuencia, separarCorreos } from "@/components/consultas-personalizadas/ProgramarEnvio";
 import type { GuardarProgramacion } from "@/lib/api/consultas-personalizadas";
-import { DE_FABRICA_REPORTE, ID_FABRICA_SIN_GESTION, PROGRAMADA, instalarServidor, type OpcionesMock } from "./mockServidor";
+import { ID_FABRICA_SIN_GESTION, PROGRAMADA, instalarServidor, type OpcionesMock } from "./mockServidor";
 
 const CAPACIDADES = { derechosPeticion: true, consultaContraventor: true, cambioContraventor: true, ocr: true, reportes: true };
 const LEER = "comparendos.reportes.consultas";
@@ -156,11 +156,11 @@ describe("cmp-query · programar envío", () => {
 describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
   it("cmp-query: el SuperAdmin en «todas» ve el botón, pero el diálogo le pide elegir una empresa y no llama a programaciones", async () => {
     sesion.actual = { usuario: { id: "s", email: "s@x", esSuperAdmin: true }, permisos: [], empresa: null };
-    const { peticiones } = instalarServidor({ conReporteDeFabrica: true });
+    const { peticiones } = instalarServidor();
     render(<Page />);
-    // En «todas» no hay consultas propias de ninguna empresa (solo las del sistema); el reporte del sistema sí se ofrece.
-    expect(screen.queryByTestId("cmp-query-guardada-mia-1")).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByTestId(`cmp-query-programar-${DE_FABRICA_REPORTE.id}`));
+    // En «todas» el SuperAdmin sigue viendo sus consultas (análisis entre empresas); programarlas no se puede.
+    expect(await screen.findByTestId("cmp-query-guardada-mia-1")).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
     const aviso = await screen.findByTestId("cmp-query-programar-sin-empresa");
     expect(aviso).toHaveTextContent("Elige una empresa para programar el envío");
     expect(screen.queryByTestId("cmp-query-programar-nuevo")).not.toBeInTheDocument();
