@@ -46,13 +46,23 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
             // El dueño, ANTES de reclamar: si quien lo programó salió de la empresa o su usuario está inactivo, el Excel
             // no debe seguir saliendo. Solo se pausa con certeza de Identidad (IUsuariosEmpresa.SigueEnLaEmpresaAsync). Si
             // Identidad no responde no se sabe: ni se envía ni se pausa, y sin reclamar la toma la corrida siguiente.
+            bool porFlit;
+            try
+            {
+                porFlit = (await ProgramacionesDeFlit.OrigenAsync(db, p.TenantId, [p], ct).ConfigureAwait(false))[p.Id].PorFlit;
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Es la base de datos, no Identidad: sin saber quién lo armó no se envía ni se pausa, y la toma la corrida siguiente.
+                FalloOrigen(logger, ex, p.Id, p.TenantId);
+                return;
+            }
+
             bool? dueno;
             try
             {
                 // El envío que armó el SuperAdmin de FLIT por la empresa no depende de que su dueño sea usuario de ella (no lo es).
-                dueno = (await ProgramacionesDeFlit.OrigenAsync(db, p.TenantId, [p], ct).ConfigureAwait(false))[p.Id].PorFlit
-                    ? true
-                    : await usuarios.SigueEnLaEmpresaAsync(p.TenantId, p.CreadoPor, ct).ConfigureAwait(false);
+                dueno = porFlit ? true : await usuarios.SigueEnLaEmpresaAsync(p.TenantId, p.CreadoPor, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -107,6 +117,11 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
     /// repetirse (preferimos un repetido a una fila perdida).
     /// </summary>
     internal static readonly TimeSpan MargenCorte = TimeSpan.FromMinutes(15);
+
+    /// <summary>Tope de «Enviar ahora» por EMPRESA en la última hora (los programados no cuentan).</summary>
+    internal const int MaxEnviosInmediatosPorHora = 20;
+
+    internal static readonly TimeSpan VentanaEnviosInmediatos = TimeSpan.FromHours(1);
 
     /// <summary>Tiempo mínimo entre dos «Enviar ahora» de una misma programación.</summary>
     internal static readonly TimeSpan EsperaEnviarAhora = TimeSpan.FromMinutes(2);
@@ -252,7 +267,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         }
         else
         {
-            var tabla = ReporteCorreo.Tabla(ColumnasDe(definicion), r.Filas, r.Total);
+            var tabla = ReporteCorreo.Tabla(ColumnasDe(definicion), r.Filas, r.Total, porCorte);
             var contenido = CuerpoCorreo.Armar(cuerpo, tabla, nombre, Cantidad(r.Total), hoy, ReporteCorreo.Analisis(r.Filas, r.Total));
             html = HtmlCorreo.DeEmpresa(empresa.ConjuntoPlantillas, consulta.Nombre, contenido, nombre, $"{correo.AppUrl}/assets/correo");
         }
@@ -272,6 +287,9 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
         return HtmlCorreo.DeEmpresa(conjunto, consulta, cuerpo, empresa, $"{correo.AppUrl}/assets/correo");
     }
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "No se pudo leer en la base de datos si la consulta programada {Programacion} de {Empresa} la armó FLIT; no se envía en esta corrida")]
+    private static partial void FalloOrigen(ILogger logger, Exception ex, Guid programacion, Guid empresa);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "No se pudo verificar en Identidad al dueño de la consulta programada {Programacion} de {Empresa}")]
     private static partial void FalloDueno(ILogger logger, Exception ex, Guid programacion, Guid empresa);
 
@@ -285,7 +303,7 @@ public sealed partial class EnvioConsultasProgramadas(ComparendosDb db, Consulta
     internal static string Cantidad(int total) => total == 1 ? "1 comparendo" : $"{Miles(total)} comparendos";
 
     /// <summary>Miles con punto, como se escriben en Colombia (12.345), sin depender de la cultura del proceso.</summary>
-    private static string Miles(int n) => n.ToString("#,0", CultureInfo.InvariantCulture).Replace(',', '.');
+    internal static string Miles(int n) => n.ToString("#,0", CultureInfo.InvariantCulture).Replace(',', '.');
 
     private static string NombreArchivo(string nombre)
     {

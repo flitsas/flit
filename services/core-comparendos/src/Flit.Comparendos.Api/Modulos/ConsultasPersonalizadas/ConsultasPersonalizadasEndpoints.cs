@@ -34,8 +34,9 @@ public static class ConsultasPersonalizadasEndpoints
         g.MapDelete("/programaciones/{id:guid}", BorrarProgramacion).RequirePermiso(Permisos.ReportesProgramar);
         // Frente 7: el reporte por correo editable. Mismo permiso que programar: nada nuevo.
         g.MapPost("/programaciones/{id:guid}/enviar-ahora", EnviarAhora).RequirePermiso(Permisos.ReportesProgramar);
-        g.MapPost("/programaciones/vista-previa", VistaPrevia).RequirePermiso(Permisos.ReportesProgramar);
-        g.MapGet("/programaciones/texto-sugerido", TextoSugerido).RequirePermiso(Permisos.ReportesProgramar);
+        // Devuelven filas reales: además de programar, exigen poder consultar.
+        g.MapPost("/programaciones/vista-previa", VistaPrevia).RequirePermiso(Permisos.ReportesProgramar).RequirePermiso(Permisos.ReportesConsultas);
+        g.MapGet("/programaciones/texto-sugerido", TextoSugerido).RequirePermiso(Permisos.ReportesProgramar).RequirePermiso(Permisos.ReportesConsultas);
         return app;
     }
 
@@ -125,12 +126,8 @@ public static class ConsultasPersonalizadasEndpoints
         var tenant = await EmpresaProgramacionAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
         if (body is null)
             throw new ReglaException("PROGRAMACION_INVALIDA", "Falta la programación.");
-        var dto = await new RepositorioProgramaciones(db, reloj).GuardarAsync(tenant, usuario.Id, body, ct, usuario.EsSuperAdmin).ConfigureAwait(false);
-        // Quién la creó o la editó (y si fue el SuperAdmin) queda en la auditoría: de ahí sale «Programado por».
-        auditoria.Registrar(tenant, ProgramacionesDeFlit.Entidad, dto.Id, body.Id is null ? ProgramacionesDeFlit.Crear : ProgramacionesDeFlit.Actualizar,
-            ProgramacionesDeFlit.Cambios(usuario.EsSuperAdmin, "programacion", $"{dto.Periodicidad} {string.Join(',', dto.DiasSemana)} {dto.Hora}".Trim()));
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Results.Ok(dto);
+        // Quién la creó o la editó (y si fue el SuperAdmin) queda en la auditoría en el MISMO guardado que la programación.
+        return Results.Ok(await new RepositorioProgramaciones(db, reloj).GuardarAsync(tenant, usuario.Id, body, ct, usuario.EsSuperAdmin, auditoria).ConfigureAwait(false));
     }
 
     private static async Task<IResult> BorrarProgramacion(Guid id, Guid? empresa, UsuarioActual usuario, Capacidades capacidades, ComparendosDb db, Reloj reloj, Auditoria auditoria, CancellationToken ct)
@@ -158,10 +155,17 @@ public static class ConsultasPersonalizadasEndpoints
     {
         var tenant = await EmpresaProgramacionAsync(usuario, capacidades, empresa, ct).ConfigureAwait(false);
         // La programación es de la empresa de la petición (la del usuario, o la de ?empresa= del SuperAdmin) o responde como si no
-        // existiera. La mandan su dueño, el SuperAdmin y, si la armó FLIT para su empresa, cualquier usuario con el permiso de programar.
-        // El correo sale con el TenantId de la programación, nunca con un dato del pedido.
+        // existiera. La manda su dueño o el SuperAdmin (los envíos que armó FLIT los gestiona solo FLIT). El correo sale con el
+        // TenantId de la programación, nunca con un dato del pedido.
         var p = await RepositorioProgramaciones.ParaUsarAsync(db, tenant, id, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false)
             ?? throw ReglaException.NoEncontrado("La programación");
+        // Tope por EMPRESA: sin él, crear envíos, mandarlos y borrarlos de nuevo saca correo masivo evadiendo el límite por programación.
+        // Cuenta los «enviar ahora» de la última hora en la auditoría; los envíos programados no cuentan y siguen saliendo.
+        var haceUnaHora = reloj.Ahora - EnvioConsultasProgramadas.VentanaEnviosInmediatos;
+        var enviadosEstaHora = await db.AuditoriasConfiguracion.CountAsync(a => a.TenantId == p.TenantId && a.Entidad == ProgramacionesDeFlit.Entidad
+            && a.Accion == ProgramacionesDeFlit.EnviarAhora && a.RegistradoEn >= haceUnaHora, ct).ConfigureAwait(false);
+        if (enviadosEstaHora >= EnvioConsultasProgramadas.MaxEnviosInmediatosPorHora)
+            throw new ReglaException("LIMITE_ENVIOS_INMEDIATOS", "Llegaste al límite de envíos inmediatos por hora; los programados siguen saliendo.", StatusCodes.Status429TooManyRequests);
         // Un envío cada 2 minutos por programación. Se reserva con un UPDATE condicional: dos clics a la vez no pasan los dos.
         var ahora = reloj.Ahora;
         var limite = ahora - EnvioConsultasProgramadas.EsperaEnviarAhora;
@@ -196,12 +200,15 @@ public static class ConsultasPersonalizadasEndpoints
             await capacidades.ExigirAsync(tenant, Capacidad.Reportes, ct).ConfigureAwait(false);
         if (body is null)
             throw new ReglaException("PROGRAMACION_INVALIDA", "Falta la programación.");
+        // Cada vista previa corre la consulta completa: un tope sencillo por usuario (en memoria de esta réplica).
+        if (!LimiteVistaPrevia.Permitir(usuario.Id, reloj.Ahora))
+            throw new ReglaException("DEMASIADAS_VISTAS_PREVIAS", "Vas muy rápido: espera un momento antes de actualizar la vista previa.", StatusCodes.Status429TooManyRequests);
         await ConsultaDelReporteAsync(body.ConsultaId, tenant, usuario, db, ct).ConfigureAwait(false);
         if (body.Cuerpo is { Length: > CuerpoCorreo.MaxCuerpo })
             throw new ReglaException("PROGRAMACION_INVALIDA", $"El cuerpo admite hasta {CuerpoCorreo.MaxCuerpo} caracteres.");
 
         // Si es una programación ya guardada, el corte es el suyo: se ve lo que saldría en el próximo envío. Un usuario ve el
-        // de las suyas; el SuperAdmin (que solo mira, con ?empresa=) el de cualquiera de esa empresa.
+        // de las suyas; el SuperAdmin (con ?empresa=) el de cualquiera de esa empresa.
         DateTimeOffset? corte = null;
         if (body.Id is { } id)
             corte = (await RepositorioProgramaciones.ParaUsarAsync(db, tenant, id, usuario.Id, usuario.EsSuperAdmin, ct).ConfigureAwait(false)

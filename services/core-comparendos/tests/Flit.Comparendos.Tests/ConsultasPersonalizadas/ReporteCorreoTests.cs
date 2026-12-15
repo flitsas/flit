@@ -24,7 +24,7 @@ public sealed class ReporteCorreoTests
             ultimoCambio: "Etapa: Multa desde el 8 oct 2026") };
         string[] columnas = ["placa", "municipio", "numero", "fechaImposicion", "fechaIngreso", "valorTotal", "etapaSimit", "pagado", "ventanaDescuento", "esFotomulta"];
 
-        var html = ReporteCorreo.Tabla(columnas, filas, 1);
+        var html = ReporteCorreo.Tabla(columnas, filas, 1, porCorte: true);
 
         html.Split("<th ").Length.Should().Be(12, "«#» y las 10 columnas son 11 encabezados");
         html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Etapa: Multa desde el 8 oct 2026").And.Contain("Cambio de estado").And.Contain("50&#160;%", "con espacio duro: «50 %» no se parte en dos líneas").And.Contain("Pendiente").And.Contain("Fotomulta");
@@ -37,16 +37,58 @@ public sealed class ReporteCorreoTests
         ReporteCorreo.MaxFilasEnCorreo.Should().Be(10);
         List<ComparendoQueryRow> Filas(int n) => Enumerable.Range(0, n).Select(i => Fila($"N{i:D5}", "AAA101", 1000m, new DateOnly(2026, 10, 8))).ToList();
 
-        var veinticinco = ReporteCorreo.Tabla(["numero"], Filas(25), 25);
+        var veinticinco = ReporteCorreo.Tabla(["numero"], Filas(25), 25, porCorte: false);
         veinticinco.Split("<tr>").Length.Should().Be(1 + 10 + 1, "encabezado + 10 de muestra");
         veinticinco.Should().Contain("Y 15 más, en el Excel adjunto.").And.NotContain("Reportes");
 
-        ReporteCorreo.Tabla(["numero"], Filas(11), 11).Should().Contain("Y 1 más, en el Excel adjunto.");
+        ReporteCorreo.Tabla(["numero"], Filas(11), 11, porCorte: false).Should().Contain("Y 1 más, en el Excel adjunto.");
 
-        var tres = ReporteCorreo.Tabla(["numero"], Filas(3), 3);
+        var tres = ReporteCorreo.Tabla(["numero"], Filas(3), 3, porCorte: false);
         tres.Split("<tr>").Length.Should().Be(1 + 3 + 1);
         tres.Should().NotContain("más, en");
-        ReporteCorreo.Tabla(["numero"], Filas(10), 10).Should().NotContain("más, en", "con exactamente 10 no sobra nada");
+        ReporteCorreo.Tabla(["numero"], Filas(10), 10, porCorte: false).Should().NotContain("más, en", "con exactamente 10 no sobra nada");
+    }
+
+    [Fact]
+    public void Tabla_YMasLlevaSeparadorDeMiles()
+    {
+        var filas = Enumerable.Range(0, 1234).Select(i => Fila($"N{i:D5}", "AAA101", 1000m, new DateOnly(2026, 10, 8))).ToList();
+
+        ReporteCorreo.Tabla(["numero"], filas, 1234, porCorte: false).Should().Contain("Y 1.224 más, en el Excel adjunto.");
+    }
+
+    [Fact]
+    public void Tabla_LaColumnaDeEtapa_SoloSeLlamaCambioDeEstadoEnElReportePorCorte()
+    {
+        var filas = new[] { Fila("1", "AAA101", 1m, new DateOnly(2026, 10, 8), "Multa", new DateOnly(2026, 10, 8), ultimoCambio: "Etapa: Multa desde el 8 oct 2026") };
+
+        var porCorte = ReporteCorreo.Tabla(["placa", "etapaSimit"], filas, 1, porCorte: true);
+        porCorte.Should().Contain("Cambio de estado").And.Contain("Etapa: Multa desde el 8 oct 2026").And.NotContain("Etapa en SIMIT");
+
+        var porImposicion = ReporteCorreo.Tabla(["placa", "etapaSimit"], filas, 1, porCorte: false);
+        porImposicion.Should().Contain("Etapa en SIMIT").And.NotContain("Cambio de estado").And.NotContain("Etapa: Multa desde");
+        porImposicion.Should().Contain(">Multa<", "con la etapa sola");
+    }
+
+    [Fact]
+    public void AsuntoPorDefecto_SeLimpia_YSinNadaEsReporteDeComparendos()
+    {
+        CuerpoCorreo.ArmarAsunto(null, "Mi consulta\r\nBcc: otro@x.test — ACME", "ACME", "0", "hoy").Should().Be("Mi consulta Bcc: otro@x.test — ACME");
+        CuerpoCorreo.ArmarAsunto(null, " \r\n ", "ACME", "0", "hoy").Should().Be("Reporte de comparendos");
+        CuerpoCorreo.ArmarAsunto("   ", "x\u2028y", "ACME", "0", "hoy").Should().Be("x y");
+    }
+
+    [Fact]
+    public void LimiteVistaPrevia_Son30PorMinutoPorUsuario()
+    {
+        var usuario = Guid.NewGuid();
+        var otro = Guid.NewGuid();
+        var t0 = new DateTimeOffset(2026, 10, 9, 14, 0, 0, TimeSpan.Zero);
+
+        Enumerable.Range(0, LimiteVistaPrevia.Maximo).Should().OnlyContain(i => LimiteVistaPrevia.Permitir(usuario, t0.AddSeconds(i)));
+        LimiteVistaPrevia.Permitir(usuario, t0.AddSeconds(31)).Should().BeFalse("el 31.º en el mismo minuto");
+        LimiteVistaPrevia.Permitir(otro, t0.AddSeconds(31)).Should().BeTrue("es por usuario");
+        LimiteVistaPrevia.Permitir(usuario, t0.AddSeconds(61)).Should().BeTrue("pasó un minuto desde el primero");
     }
 
     [Fact]

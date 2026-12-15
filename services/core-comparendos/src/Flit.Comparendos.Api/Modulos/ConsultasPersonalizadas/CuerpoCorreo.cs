@@ -222,10 +222,12 @@ public static partial class CuerpoCorreo
     /// <summary>El asunto con sus variables, en texto plano y de una sola línea.</summary>
     public static string ArmarAsunto(string? asunto, string porDefecto, string empresa, string total, string fecha)
     {
+        // El de por defecto lleva el nombre de la consulta, que escribe el cliente: también se limpia.
+        var predeterminado = LimpiarAsunto(porDefecto) ?? "Reporte de comparendos";
         if (LimpiarAsunto(asunto) is not { } a)
-            return porDefecto;
+            return predeterminado;
         var valores = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["empresa"] = empresa, ["total"] = total, ["fecha"] = fecha, ["tabla"] = string.Empty, ["analisis"] = string.Empty };
         var armado = Variable().Replace(a, m => valores[m.Groups[1].Value]);
-        return LimpiarAsunto(armado) ?? porDefecto;
+        return LimpiarAsunto(armado) ?? predeterminado;
     }
 }

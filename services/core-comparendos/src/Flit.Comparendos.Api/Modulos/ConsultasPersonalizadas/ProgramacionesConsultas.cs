@@ -1,5 +1,6 @@
 using System.Globalization;
 using Flit.Comparendos.Api.Modulos.Catalogos;
+using Flit.Comparendos.Api.Modulos.Comun;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -172,8 +173,8 @@ public static class Programaciones
 public sealed class RepositorioProgramaciones(ComparendosDb db, Reloj reloj)
 {
     /// <summary>
-    /// Los envíos de la empresa que <paramref name="quienMira"/> ve: el SuperAdmin (con la empresa elegida) todos; un usuario los
-    /// suyos y los que armó FLIT por su empresa. Nadie ve los de otra empresa: todo se acota por <paramref name="tenant"/>.
+    /// Los envíos de la empresa que <paramref name="quienMira"/> ve: el SuperAdmin (con la empresa elegida) todos; un usuario solo los
+    /// suyos. Nadie ve los de otra empresa: todo se acota por <paramref name="tenant"/>.
     /// </summary>
     public async Task<IReadOnlyList<ConsultaProgramadaDto>> ListarAsync(Guid tenant, Guid quienMira, bool esSuperAdmin, CancellationToken ct)
     {
@@ -183,21 +184,20 @@ public sealed class RepositorioProgramaciones(ComparendosDb db, Reloj reloj)
                            orderby q.Nombre, p.CreadoEn
                            select new { p, q.Nombre }).ToListAsync(ct).ConfigureAwait(false);
         var origen = await ProgramacionesDeFlit.OrigenAsync(db, tenant, filas.Select(x => x.p).ToList(), ct).ConfigureAwait(false);
-        return filas.Where(x => esSuperAdmin || x.p.CreadoPor == quienMira || origen[x.p.Id].PorFlit)
+        return filas.Where(x => esSuperAdmin || x.p.CreadoPor == quienMira)
             .Select(x => Programaciones.Dto(x.p, x.Nombre, ProgramacionesDeFlit.ProgramadoPor(x.p, quienMira, origen[x.p.Id]))).ToList();
     }
 
-    /// <summary>Si <paramref name="quien"/> puede usar la programación (vista previa con su corte, «Enviar ahora»): el SuperAdmin las de la empresa; un usuario las suyas y las que armó FLIT.</summary>
+    /// <summary>Si <paramref name="quien"/> puede usar la programación (vista previa con su corte, «Enviar ahora»): el SuperAdmin las de la empresa; un usuario solo las suyas (las que armó FLIT las gestiona solo FLIT). Si no, null.</summary>
     public static async Task<ConsultaProgramada?> ParaUsarAsync(ComparendosDb db, Guid tenant, Guid id, Guid quien, bool esSuperAdmin, CancellationToken ct)
     {
         var p = await db.ConsultasProgramadas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant, ct).ConfigureAwait(false);
-        if (p is null || esSuperAdmin || p.CreadoPor == quien)
-            return p;
-        return (await ProgramacionesDeFlit.OrigenAsync(db, tenant, [p], ct).ConfigureAwait(false))[p.Id].PorFlit ? p : null;
+        return p is null || esSuperAdmin || p.CreadoPor == quien ? p : null;
     }
 
     /// <param name="esSuperAdmin">El SuperAdmin de FLIT que programa POR la empresa <paramref name="tenant"/> (la de <c>?empresa=</c>): edita cualquier envío de ESA empresa. La empresa de un envío existente nunca cambia.</param>
-    public async Task<ConsultaProgramadaDto> GuardarAsync(Guid tenant, Guid usuario, GuardarProgramacionRequest pedido, CancellationToken ct, bool esSuperAdmin = false)
+    /// <param name="auditoria">Se anota en el MISMO guardado que la programación: nunca queda una sin su marca de quién la hizo.</param>
+    public async Task<ConsultaProgramadaDto> GuardarAsync(Guid tenant, Guid usuario, GuardarProgramacionRequest pedido, CancellationToken ct, bool esSuperAdmin = false, Auditoria? auditoria = null)
     {
         var valida = Programaciones.Validar(pedido);
         var consulta = await db.ConsultasGuardadas.AsNoTracking().FirstOrDefaultAsync(q => q.Id == pedido.ConsultaId, ct).ConfigureAwait(false);
@@ -229,15 +229,18 @@ public sealed class RepositorioProgramaciones(ComparendosDb db, Reloj reloj)
             db.ConsultasProgramadas.Add(p);
         }
 
-        // Quien guarda es el dueño de la consulta (se exige arriba) y pasa a ser el dueño del envío: es a quien se le
-        // verifica el permiso antes de cada envío.
+        // El dueño del envío (a quien se le verifica el permiso antes de cada envío) es quien lo creó y no cambia al editar: si el
+        // SuperAdmin edita el de un usuario de la empresa, sigue siendo de ese usuario.
         // Otra consulta es otro corte: lo «ya enviado» de una no dice nada de la otra.
         if (p.ConsultaId != consulta.Id)
             p.UltimoCorte = null;
-        (p.ConsultaId, p.Periodicidad, p.DiaSemana, p.DiasSemana, p.DiaMes, p.Hora, p.Destinatarios, p.Cc, p.Asunto, p.Cuerpo, p.AdjuntarExcel, p.Activa, p.CreadoPor) =
+        (p.ConsultaId, p.Periodicidad, p.DiaSemana, p.DiasSemana, p.DiaMes, p.Hora, p.Destinatarios, p.Cc, p.Asunto, p.Cuerpo, p.AdjuntarExcel, p.Activa) =
             (consulta.Id, valida.Periodicidad, valida.DiaSemana, [.. valida.DiasSemana], valida.DiaMes, valida.Hora, valida.Destinatarios, valida.Cc,
-                valida.Asunto, valida.Cuerpo, valida.AdjuntarExcel, pedido.Activa, usuario);
+                valida.Asunto, valida.Cuerpo, valida.AdjuntarExcel, pedido.Activa);
         p.ProximaEjecucion = p.Activa ? Programaciones.Proxima(p, reloj.Ahora) : null;
+        // La auditoría (quién la creó o editó, y si fue el SuperAdmin) va en este mismo SaveChanges. El Id ya existe (CreateVersion7).
+        auditoria?.Registrar(tenant, ProgramacionesDeFlit.Entidad, p.Id, pedido.Id is null ? ProgramacionesDeFlit.Crear : ProgramacionesDeFlit.Actualizar,
+            ProgramacionesDeFlit.Cambios(esSuperAdmin, "programacion", $"{p.Periodicidad} {string.Join(',', Programaciones.DiasDe(p))} {p.Hora.ToString("HH:mm", CultureInfo.InvariantCulture)}".Replace("  ", " ").Trim()));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return Programaciones.Dto(p, consulta.Nombre);
     }

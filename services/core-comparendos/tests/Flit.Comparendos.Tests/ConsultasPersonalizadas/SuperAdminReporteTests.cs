@@ -43,7 +43,9 @@ public sealed class SuperAdminReporteTests(ApiConAlmacenQueSeVence api) : IClass
 
     private sealed record Empresa(Guid Id, HttpClient Admin, string Prefijo, decimal Valor, int Filas);
 
-    private HttpClient Super() => api.Cliente(new UsuarioDePrueba(Guid.NewGuid(), [Permisos.ReportesConsultas, Permisos.ReportesProgramar], SuperAdmin: true));
+    private static UsuarioDePrueba NuevoSuper() => new(Guid.NewGuid(), [Permisos.ReportesConsultas, Permisos.ReportesProgramar], SuperAdmin: true);
+
+    private HttpClient Super() => api.Cliente(NuevoSuper());
 
     private async Task<Empresa> EmpresaConDatosAsync(string nombre, string prefijo, decimal valor, int filas)
     {
@@ -163,13 +165,15 @@ public sealed class SuperAdminReporteTests(ApiConAlmacenQueSeVence api) : IClass
         auditoria.Select(x => x.Accion).Should().BeEquivalentTo([ProgramacionesDeFlit.Crear, ProgramacionesDeFlit.EnviarAhora]);
         auditoria.Should().OnlyContain(x => x.TenantId == a.Id && x.Cambios.Contains(ProgramacionesDeFlit.CampoPorSuperAdmin));
 
-        // El admin de la empresa A la ve como «FLIT», puede mandarla (pasados los 2 minutos) pero no editarla ni borrarla; B no ve nada.
-        var lista = await a.Admin.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones", Ct);
-        lista.EnumerateArray().Single().GetProperty("programadoPor").GetString().Should().Be("FLIT");
+        // Los envíos de FLIT los gestiona solo FLIT: el admin de la empresa A no los ve, ni los manda, ni los edita, ni los borra, ni
+        // los previsualiza (404); el SuperAdmin sí los ve, y B no ve nada.
+        (await a.Admin.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones", Ct)).GetArrayLength().Should().Be(0);
         (await a.Admin.DeleteAsync($"{Ruta}/programaciones/{id}", Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await a.Admin.PostAsJsonAsync($"{Ruta}/programaciones", Pedido(copia, id), Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound, "no es suyo: el admin no edita el envío de FLIT");
+        (await a.Admin.PostAsJsonAsync($"{Ruta}/programaciones", Pedido(copia, id), Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         api.Reloj.En(api.Reloj.Ahora.AddMinutes(3));
-        (await a.Admin.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await a.Admin.PostAsync($"{Ruta}/programaciones/{id}/enviar-ahora", null, Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await a.Admin.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", Pedido(copia, id), Ct)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await super.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones?empresa={a.Id}", Ct)).GetArrayLength().Should().Be(1);
         (await b.Admin.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones", Ct)).GetArrayLength().Should().Be(0);
     }
 
@@ -250,6 +254,117 @@ public sealed class SuperAdminReporteTests(ApiConAlmacenQueSeVence api) : IClass
         var sinEmpresa = await ListaAsync(string.Empty);
         sinEmpresa.Where(q => !q.Fabrica).Select(q => q.Nombre).Should().Equal("De todas las empresas");
         sinEmpresa.Should().Contain(q => q.Fabrica);
+    }
+
+    [Fact]
+    public async Task Auditoria_QuedaEnElMismoGuardadoQueLaProgramacion()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await EmpresaConDatosAsync("Empresa A", "AAA", 111_000m, 1);
+        var su = NuevoSuper();
+        var super = api.Cliente(su);
+        var copia = await CopiaAsync(super, a.Id);
+
+        // Se llama al repositorio directamente para contar los guardados: uno solo, con la programación y su auditoría.
+        await using var scope = api.App.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
+        var guardados = 0;
+        db.SavedChanges += (_, _) => guardados++;
+        var dto = await new RepositorioProgramaciones(db, scope.ServiceProvider.GetRequiredService<Reloj>()).GuardarAsync(a.Id, su.Id,
+            new GuardarProgramacionRequest(null, copia, "semanal", null, null, "08:00", ["samuel.cardenas@flitsas.com"], true, null, [1], null, Cuerpo),
+            Ct, esSuperAdmin: true, scope.ServiceProvider.GetRequiredService<Flit.Comparendos.Api.Modulos.Comun.Auditoria>());
+
+        guardados.Should().Be(1, "la programación y su auditoría se guardan juntas");
+        var fila = await api.EnDbAsync(db2 => db2.AuditoriasConfiguracion.AsNoTracking().SingleAsync(x => x.EntidadId == dto.Id.ToString(), Ct));
+        (fila.Accion, fila.TenantId).Should().Be((ProgramacionesDeFlit.Crear, a.Id));
+        fila.Cambios.Should().Contain(ProgramacionesDeFlit.CampoPorSuperAdmin);
+    }
+
+    [Fact]
+    public async Task EditarElEnvioDeUnUsuario_ConservaSuDueno_YNoPasaAserDeFlit()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await EmpresaConDatosAsync("Empresa A", "AAA", 111_000m, 1);
+        var super = Super();
+        var copiaAdmin = (await JsonAsync(await a.Admin.PostAsJsonAsync($"{Ruta}/saved", new { nombre = "La del admin", definition = Definicion() }, Ct))).GetProperty("id").GetGuid();
+        var delAdmin = (await JsonAsync(await a.Admin.PostAsJsonAsync($"{Ruta}/programaciones", Pedido(copiaAdmin), Ct))).GetProperty("id").GetGuid();
+        var duenoOriginal = (await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == delAdmin, Ct))).CreadoPor;
+
+        // FLIT lo edita (cambia la hora) con la misma consulta del envío.
+        var edicion = await super.PostAsJsonAsync($"{Ruta}/programaciones?empresa={a.Id}", new { id = delAdmin, consultaId = copiaAdmin, periodicidad = "semanal", diasSemana = new[] { 2 }, hora = "09:30",
+            destinatarios = new[] { "samuel.cardenas@flitsas.com" }, cuerpo = Cuerpo }, Ct);
+        edicion.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var despues = await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == delAdmin, Ct));
+        despues.CreadoPor.Should().Be(duenoOriginal, "editar no cambia el dueño");
+        despues.Hora.Should().Be(new TimeOnly(9, 30));
+        // Sigue siendo del usuario: lo ve, y el envío NO se trata como «de FLIT» (Identidad sigue decidiendo si su dueño sigue en la empresa).
+        (await a.Admin.GetFromJsonAsync<JsonElement>($"{Ruta}/programaciones", Ct)).GetArrayLength().Should().Be(1);
+        await using var scope = api.App.Services.CreateAsyncScope();
+        (await ProgramacionesDeFlit.OrigenAsync(scope.ServiceProvider.GetRequiredService<ComparendosDb>(), a.Id, [despues], Ct))[delAdmin].PorFlit.Should().BeFalse();
+        await VencerAsync(delAdmin);
+        await CorrerTrabajoAsync(identidadDiceQueSigue: false);
+        (await api.EnDbAsync(db => db.ConsultasProgramadas.AsNoTracking().SingleAsync(x => x.Id == delAdmin, Ct))).UltimoResultado.Should().StartWith("En pausa");
+    }
+
+    [Fact]
+    public async Task EnviarAhora_TieneUnTopePorEmpresaPorHora()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await EmpresaConDatosAsync("Empresa A", "AAA", 111_000m, 1);
+        var b = await EmpresaConDatosAsync("Empresa B", "BBB", 999_000m, 1);
+        var super = Super();
+        var copiaA = await CopiaAsync(super, a.Id);
+        var envioA = await ProgramarAsync(super, a.Id, copiaA);
+        var envioB = await ProgramarAsync(super, b.Id, await CopiaAsync(super, b.Id));
+        var ahora = api.Reloj.Ahora;
+        Task Sembrar(Guid empresa, int cuantos, TimeSpan haceCuanto) => api.EnDbAsync(async db =>
+        {
+            for (var i = 0; i < cuantos; i++)
+                db.AuditoriasConfiguracion.Add(new AuditoriaConfiguracion
+                {
+                    Id = Guid.NewGuid(), TenantId = empresa, Entidad = ProgramacionesDeFlit.Entidad, EntidadId = Guid.NewGuid().ToString(), Accion = ProgramacionesDeFlit.EnviarAhora,
+                    UsuarioId = Guid.NewGuid(), UsuarioNombre = "x", RegistradoEn = ahora - haceCuanto,
+                });
+            await db.SaveChangesAsync(Ct);
+        });
+
+        // Los de hace más de una hora no cuentan: 50 viejos + 19 recientes ⇒ todavía cabe uno.
+        await Sembrar(a.Id, 50, TimeSpan.FromHours(2));
+        await Sembrar(a.Id, 19, TimeSpan.FromMinutes(10));
+        (await super.PostAsync($"{Ruta}/programaciones/{envioA}/enviar-ahora?empresa={a.Id}", null, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // Con 20 recientes (19 + el que acaba de salir) se acabó, aunque sea otra programación o la borre y cree otra.
+        api.Reloj.En(ahora.AddMinutes(3));
+        var segundoEnvio = await ProgramarAsync(super, a.Id, copiaA);
+        var tope = await super.PostAsync($"{Ruta}/programaciones/{segundoEnvio}/enviar-ahora?empresa={a.Id}", null, Ct);
+        tope.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        var json = await tope.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        (json.GetProperty("code").GetString(), json.GetProperty("error").GetString())
+            .Should().Be(("LIMITE_ENVIOS_INMEDIATOS", "Llegaste al límite de envíos inmediatos por hora; los programados siguen saliendo."));
+
+        // Es por empresa: B no se ve afectada. Y pasada la hora, A vuelve a poder.
+        (await super.PostAsync($"{Ruta}/programaciones/{envioB}/enviar-ahora?empresa={b.Id}", null, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        api.Reloj.En(ahora.AddMinutes(75));
+        (await super.PostAsync($"{Ruta}/programaciones/{segundoEnvio}/enviar-ahora?empresa={a.Id}", null, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task VistaPreviaYTextoSugerido_ExigenTambienPoderConsultar_YLaVistaPreviaTieneTope()
+    {
+        Assert.SkipWhen(api.Omitir is not null, api.Omitir ?? string.Empty);
+        var a = await EmpresaConDatosAsync("Empresa A", "AAA", 111_000m, 1);
+        var soloProgramar = api.Cliente(new UsuarioDePrueba(a.Id, [Permisos.ReportesProgramar]));
+        (await soloProgramar.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { consultaId = ConsultasFabrica.ReporteComparendos }, Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await soloProgramar.GetAsync($"{Ruta}/programaciones/texto-sugerido?consultaId={ConsultasFabrica.ReporteComparendos}", Ct)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Tope por usuario: 30 por minuto, y la 31.ª da 429 con un mensaje claro.
+        var cliente = api.Cliente(new UsuarioDePrueba(a.Id, [Permisos.ReportesConsultas, Permisos.ReportesProgramar]));
+        for (var i = 0; i < LimiteVistaPrevia.Maximo; i++)
+            (await cliente.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { consultaId = ConsultasFabrica.ReporteComparendos }, Ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var exceso = await cliente.PostAsJsonAsync($"{Ruta}/programaciones/vista-previa", new { consultaId = ConsultasFabrica.ReporteComparendos }, Ct);
+        exceso.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        (await JsonAsync(exceso)).GetProperty("code").GetString().Should().Be("DEMASIADAS_VISTAS_PREVIAS");
     }
 
     // ── Aislamiento entre empresas ────────────────────────────────────────────────────────────

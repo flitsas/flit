@@ -17,9 +17,10 @@ public static class ReporteCorreo
     public const int MaxFilasEnCorreo = 10;
 
     /// <summary>
-    /// En el correo, la columna de la etapa se llama «Cambio de estado» y dice QUÉ cambió («Pago registrado el 15 dic 2026»,
-    /// «Etapa: Multa desde el 8 oct 2026», «Nuevo»), porque una fila entra al reporte por cualquiera de esos tres motivos.
-    /// En el Excel y en la pantalla sigue siendo «Etapa en SIMIT».
+    /// En el correo del reporte POR CORTE (el de «nuevos o con cambio desde el último envío») la columna de la etapa se llama «Cambio
+    /// de estado» y dice QUÉ cambió («Pago registrado el 15 dic 2026», «Etapa: Multa desde el 8 oct 2026», «Nuevo»), porque una fila
+    /// entra al reporte por cualquiera de esos tres motivos. En cualquier otra consulta, en el Excel y en la pantalla sigue siendo
+    /// «Etapa en SIMIT» con la etapa.
     /// </summary>
     internal const string ColumnaCambio = "etapaSimit";
 
@@ -27,12 +28,14 @@ public static class ReporteCorreo
     private static readonly Dictionary<string, string> EncabezadoCorreo = new(StringComparer.Ordinal)
     {
         ["municipio"] = "Ciudad", ["numero"] = "No.", ["fechaImposicion"] = "Fecha", ["fechaIngreso"] = "Ingreso", ["valorTotal"] = "Valor",
-        [ColumnaCambio] = "Cambio de estado", ["pagado"] = "Pago", ["ventanaDescuento"] = "Beneficio", ["esFotomulta"] = "Tipo",
+        ["pagado"] = "Pago", ["ventanaDescuento"] = "Beneficio", ["esFotomulta"] = "Tipo",
     };
 
     /// <summary>Lo que dice la celda en el correo: palabras cortas donde el Excel usa frases («Descuento del 50 % vigente»).</summary>
-    internal static string TextoCorreo(string columna, ComparendoQueryRow f) => columna switch
+    internal static string TextoCorreo(string columna, ComparendoQueryRow f, bool porCorte) => columna switch
     {
+        // Solo en el reporte por corte la columna dice QUÉ cambió; en cualquier otra consulta sigue siendo la etapa.
+        ColumnaCambio when porCorte && f.UltimoCambio is { Length: > 0 } cambio => cambio,
         "pagado" => f.Pagado ? "Pagado" : "Pendiente",
         "esFotomulta" => f.EsFotomulta ? "Fotomulta" : "Físico",
         "ventanaDescuento" => f.VentanaDescuento switch
@@ -58,7 +61,7 @@ public static class ReporteCorreo
 
     /// <summary>El texto de una celda, como se lee en el correo (pesos con punto, fechas largas, Sí/No).</summary>
     internal static string TextoDeCelda(string columna, ComparendoQueryRow fila) =>
-        columna == ColumnaCambio && fila.UltimoCambio is { Length: > 0 } cambio ? cambio : EnvioConsultasProgramadas.Columnas[columna].Celda(fila) switch
+        EnvioConsultasProgramadas.Columnas[columna].Celda(fila) switch
         {
             Cell.Str s => s.Value,
             Cell.Num n when Dinero.Contains(columna) => Formato.Pesos((decimal)n.Value) ?? string.Empty,
@@ -76,7 +79,7 @@ public static class ReporteCorreo
     /// CABER en el correo (~540–580 px de contenido): letra de 12 px, relleno corto, encabezados que se parten en dos líneas y
     /// el número del comparendo, que es largo, en letra menor y partible solo si no queda otra.
     /// </summary>
-    public static string Tabla(IReadOnlyList<string> columnas, IReadOnlyList<ComparendoQueryRow> filas, int total)
+    public static string Tabla(IReadOnlyList<string> columnas, IReadOnlyList<ComparendoQueryRow> filas, int total, bool porCorte)
     {
         var sb = new StringBuilder();
         // El contenedor desplaza solo la tabla si el correo es más angosto (celular): el título y el resto no se mueven.
@@ -85,7 +88,7 @@ public static class ReporteCorreo
         sb.Append("<thead><tr>");
         Th(sb, "#", false, false);
         foreach (var c in columnas)
-            Th(sb, EncabezadoCorreo.GetValueOrDefault(c) ?? EnvioConsultasProgramadas.Columnas[c].Encabezado, Dinero.Contains(c), false);
+            Th(sb, c == ColumnaCambio && porCorte ? "Cambio de estado" : EncabezadoCorreo.GetValueOrDefault(c) ?? EnvioConsultasProgramadas.Columnas[c].Encabezado, Dinero.Contains(c), false);
         sb.Append("</tr></thead><tbody>");
         var n = 0;
         foreach (var f in filas.Take(MaxFilasEnCorreo))
@@ -94,14 +97,14 @@ public static class ReporteCorreo
             sb.Append("<tr>");
             Td(sb, n.ToString(CultureInfo.InvariantCulture), false, null);
             foreach (var c in columnas)
-                Td(sb, TextoCorreo(c, f), Dinero.Contains(c), c);
+                Td(sb, TextoCorreo(c, f, porCorte), Dinero.Contains(c), c);
             sb.Append("</tr>");
         }
 
         sb.Append("</tbody></table></div>");
         if (total > MaxFilasEnCorreo)
         {
-            sb.Append("<p style=\"font-size:12px;color:#546b7d\">Y ").Append(total - MaxFilasEnCorreo).Append(" más, en el Excel adjunto.</p>");
+            sb.Append("<p style=\"font-size:12px;color:#546b7d\">Y ").Append(EnvioConsultasProgramadas.Miles(total - MaxFilasEnCorreo)).Append(" más, en el Excel adjunto.</p>");
         }
 
         return sb.ToString();
