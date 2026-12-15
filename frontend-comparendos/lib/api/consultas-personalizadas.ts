@@ -232,6 +232,9 @@ export const COMPARENDO_DATE_FIELDS: { value: string; label: string }[] = [
   { value: "dp_radicacion", label: "Radicación del DP" },
   { value: "dp_respuesta", label: "Respuesta del DP" },
   { value: "pago", label: "Pago" },
+  // Frente 7: es el campo de «nuevos o con cambio de estado desde el último envío» (la consulta «Reporte de comparendos»).
+  // Ya ocurrió: no va entre las fechas que pueden estar por venir.
+  { value: "ultimo_cambio", label: "Último cambio (nuevo o cambio de estado)" },
   { value: "limite_gestion", label: "Límite de gestión" },
   { value: "caducidad", label: "Caducidad" },
   { value: "prescripcion", label: "Prescripción" },

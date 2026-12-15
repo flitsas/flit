@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({
 import Page from "@/app/(app)/reportes/consultas/page";
 import type { GuardarProgramacion } from "@/lib/api/consultas-personalizadas";
 import { clasificarResultado } from "@/components/consultas-personalizadas/ProgramarEnvio";
+import { COMPARENDO_CAMPOS_FUTUROS, COMPARENDO_DATE_FIELDS } from "@/lib/api/consultas-personalizadas";
 import { DE_FABRICA_REPORTE, DE_FABRICA, PROGRAMADA, instalarServidor, type OpcionesMock, type Peticion } from "./mockServidor";
 
 const CAPACIDADES = { derechosPeticion: true, consultaContraventor: true, cambioContraventor: true, ocr: true, reportes: true };
@@ -512,5 +513,29 @@ describe("Frente 7 · «Enviar ahora»: lo que contesta el servidor se muestra t
     fireEvent.click(screen.getByTestId(`${T}-enviar-ahora-prog-1`));
     fireEvent.click(screen.getByTestId(`${T}-enviar-si-prog-1`));
     expect(await screen.findByTestId(`${T}-error-tarjeta-prog-1`)).toHaveAttribute("data-tono", "error");
+  });
+});
+
+describe("Frente 7 · «Rango sobre» de la consulta del reporte", () => {
+  it("al abrir «Reporte de comparendos» el selector muestra «Último cambio…», no la primera opción", async () => {
+    sesion.actual = {
+      usuario: { id: "u", email: "a@ejemplo.test", esSuperAdmin: false },
+      permisos: ["comparendos.reportes.consultas"],
+      empresa: { id: "mia", nombre: "Mi empresa", capacidades: CAPACIDADES },
+    };
+    instalarServidor({ conReporteDeFabrica: true });
+    render(<Page />);
+    fireEvent.click(await screen.findByTestId(`cmp-query-guardada-${DE_FABRICA_REPORTE.id}`));
+    const campo = (await screen.findByTestId("cmp-query-campo-fecha")) as HTMLSelectElement;
+    await waitFor(() => expect(campo.value).toBe("ultimo_cambio"));
+    expect(campo).toHaveDisplayValue("Último cambio (nuevo o cambio de estado)");
+  });
+
+  it("la opción existe en el catálogo del front, en el orden del backend (después de Pago), y no es una fecha futura", () => {
+    const valores = COMPARENDO_DATE_FIELDS.map((f) => f.value);
+    expect(valores).toContain("ultimo_cambio");
+    expect(valores.indexOf("ultimo_cambio")).toBe(valores.indexOf("pago") + 1);
+    expect(COMPARENDO_CAMPOS_FUTUROS).not.toContain("ultimo_cambio");
+    expect(COMPARENDO_DATE_FIELDS.find((f) => f.value === "ultimo_cambio")?.label).toBe("Último cambio (nuevo o cambio de estado)");
   });
 });
