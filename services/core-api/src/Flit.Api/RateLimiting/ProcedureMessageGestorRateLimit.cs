@@ -13,6 +13,11 @@ namespace Flit.Api.RateLimiting;
 /// que <see cref="BulkInvitationDryRunLimiter"/>: un filtro de endpoint con el usuario ya autenticado. El contador es por
 /// réplica (en memoria): con N réplicas el tope efectivo es N×10, aceptable como freno anti-abuso (diseño §6).
 /// </para>
+/// <para>
+/// CR-2 / SF-2 (riesgo aceptado en ADR-0102 §Riesgos aceptados): el filtro consume el permiso ANTES de que el handler
+/// autorice, así que un POST que termina en 403 o 404 (otro tenant, trámite inexistente, hilo no visible) también gasta cupo.
+/// Solo afecta al propio usuario autenticado (la partición es su <c>sub</c>). Tampoco hay tope horario ni partición por trámite.
+/// </para>
 /// </summary>
 public static class ProcedureMessageGestorRateLimit
 {
