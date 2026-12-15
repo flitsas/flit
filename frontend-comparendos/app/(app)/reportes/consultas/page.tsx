@@ -17,6 +17,7 @@ import {
 } from "@/components/consultas-personalizadas/comparendo-columns";
 import { fuenteComparendos, type ComparendoQueryRow, type QueryField, type SavedQuery } from "@/lib/api/consultas-personalizadas";
 import { P } from "@/lib/nav";
+import type { EmpresaResumen } from "@/lib/tipos";
 import { tienePermiso } from "@/lib/sesion";
 
 /** Celdas que se pintan distinto de su texto: el estado legal con la etiqueta del kit (texto del catálogo), como en la bandeja. */
@@ -57,15 +58,18 @@ function Contenido() {
   const empresa = esSuperAdmin ? params.get("empresa") || null : null;
   const todas = esSuperAdmin && !empresa;
 
-  // «Programar envío» (ronda 2) solo con el permiso de programar, y sobre una empresa concreta: el envío es de una
-  // empresa, así que el SuperAdmin en «todas» no lo ofrece.
-  const puedeProgramar = tienePermiso(sesion, P.reportesProgramar) && !todas;
+  // «Programar envío» con el permiso de programar. El SuperAdmin arma los reportes de cada empresa: con una elegida usa el
+  // mismo formulario que la empresa; en «todas» el diálogo le pide elegir una (el envío es de una empresa).
+  const puedeProgramar = tienePermiso(sesion, P.reportesProgramar);
+  // Nombre de la empresa para la que se programa: la de la sesión, o la que el SuperAdmin eligió en el selector.
+  const [empresas, setEmpresas] = useState<EmpresaResumen[]>([]);
+  const empresaNombre = esSuperAdmin ? (empresas.find((e) => e.id === empresa)?.nombre ?? null) : (sesion?.empresa?.nombre ?? null);
   const [programando, setProgramando] = useState<SavedQuery | null>(null);
   const abrirProgramar = useCallback((q: SavedQuery) => setProgramando(q), []);
 
   // El origen se memoriza por empresa: la consola lo usa como dependencia de sus efectos.
   const source = useMemo(
-    () => ({ ...fuenteComparendos(empresa, todas), onSchedule: puedeProgramar ? abrirProgramar : undefined }),
+    () => ({ ...fuenteComparendos(empresa, todas), onSchedule: puedeProgramar ? abrirProgramar : undefined, programarSinCopia: todas }),
     [empresa, todas, puedeProgramar, abrirProgramar],
   );
   // «Empresa» solo tiene dato para el SuperAdmin con «todas»: en los demás casos la columna ni se ofrece.
@@ -84,7 +88,7 @@ function Contenido() {
         // Mismo patrón que `FiltrosPeriodo` (Resumen y demás pestañas): fila flex, etiqueta arriba y «Todas las empresas»
         // como opción vacía, que ya dice lo que antes explicaba una nota aparte.
         <div className="flex flex-wrap items-end gap-3">
-          <SelectorEmpresa valor={empresa} onCambio={cambiarEmpresa} etiquetaArriba textoVacio="Todas las empresas" />
+          <SelectorEmpresa valor={empresa} onCambio={cambiarEmpresa} etiquetaArriba textoVacio="Todas las empresas" onCargadas={setEmpresas} />
         </div>
       )}
       {/* `key`: cambiar de empresa trae otro catálogo y otras consultas guardadas; la consola arranca limpia. */}
@@ -101,8 +105,7 @@ function Contenido() {
         columnasFijas={fijas}
       />
       {puedeProgramar && (
-        // El SuperAdmin (con una empresa elegida) los ve en solo lectura: crearlos y editarlos es de la empresa.
-        <ProgramarEnvio consulta={programando} empresa={empresa} soloLectura={esSuperAdmin} onCerrar={() => setProgramando(null)} />
+        <ProgramarEnvio consulta={programando} empresa={empresa} empresaNombre={empresaNombre} sinEmpresa={todas} onCerrar={() => setProgramando(null)} />
       )}
     </section>
   );

@@ -151,6 +151,8 @@ export interface QuerySource<TRow> {
   /** Fechas que miran hacia adelante: las únicas con las que se ofrecen los presets «Próximos …». */
   camposFuturos?: string[];
   columnsStorageKey: string;
+  /** «Programar envío» sin empresa a quién programarle (SuperAdmin en «todas»): no se guarda copia del reporte del sistema. */
+  programarSinCopia?: boolean;
   exportPrefix: string;
   rowNoun: [string, string];
   fetchFields: (signal?: AbortSignal) => Promise<QueryField[]>;
@@ -320,6 +322,8 @@ export interface ConsultaProgramada {
   asunto?: string | null;
   cuerpo?: string | null;
   adjuntarExcel?: boolean;
+  /** Quién lo programó cuando no es quien lo mira («FLIT» o un nombre); null o ausente si es suyo. Nombre propuesto: se ajusta al contrato de S3. */
+  programadoPor?: string | null;
   activa: boolean;
   ultimaEjecucion: string | null;
   proximaEjecucion: string | null;

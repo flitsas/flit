@@ -154,38 +154,42 @@ describe("cmp-query · programar envío", () => {
 });
 
 describe("cmp-query · programar envío (SuperAdmin y edición)", () => {
-  it("cmp-query: el SuperAdmin en «todas» no ve envíos; con una empresa los ve en solo lectura y con ?empresa=", async () => {
+  it("cmp-query: el SuperAdmin en «todas» ve el botón, pero el diálogo le pide elegir una empresa y no llama a programaciones", async () => {
     sesion.actual = { usuario: { id: "s", email: "s@x", esSuperAdmin: true }, permisos: [], empresa: null };
-    instalarServidor();
-    const { unmount } = render(<Page />);
-    await screen.findByTestId("cmp-query-guardada-mia-1");
-    expect(screen.queryByTestId("cmp-query-programar-mia-1")).not.toBeInTheDocument();
-    unmount();
+    const { peticiones } = instalarServidor();
+    render(<Page />);
+    fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
+    const aviso = await screen.findByTestId("cmp-query-programar-sin-empresa");
+    expect(aviso).toHaveTextContent("Elige una empresa para programar el envío");
+    expect(screen.queryByTestId("cmp-query-programar-nuevo")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cmp-query-programar-formulario")).not.toBeInTheDocument();
+    expect(peticiones.some((p) => p.ruta.startsWith("/programaciones"))).toBe(false);
+  });
 
+  it("cmp-query: el SuperAdmin con una empresa elegida tiene el mismo formulario completo que la empresa, con ?empresa= y la cabecera «Para: …»", async () => {
+    sesion.actual = { usuario: { id: "s", email: "s@x", esSuperAdmin: true }, permisos: [], empresa: null };
     window.history.replaceState(null, "", "/reportes/consultas?empresa=e1");
     const { peticiones } = instalarServidor({ programaciones: [PROGRAMADA] });
     render(<Page />);
     fireEvent.click(await screen.findByTestId("cmp-query-programar-mia-1"));
     const panel = await screen.findByTestId("cmp-query-programar");
     const tarjeta = await within(panel).findByTestId("cmp-query-programar-envio-prog-1");
-
-    // Lo que sirve para soporte, a la vista.
     expect(tarjeta).toHaveTextContent("Cada lunes a las 07:00");
-    expect(tarjeta).toHaveTextContent("flota@empresa.com");
-    expect(within(tarjeta).getByTestId("cmp-query-programar-resultado-prog-1")).toHaveTextContent("Enviado a 3 destinatarios");
-    expect(within(tarjeta).getByTestId("cmp-query-programar-estado-prog-1")).toHaveTextContent("Activo");
-    expect(within(panel).getByTestId("cmp-query-programar-solo-lectura")).toHaveTextContent("La empresa programa el envío desde su cuenta.");
-
-    // Nada que el servidor le vaya a rechazar.
-    expect(within(panel).queryByTestId("cmp-query-programar-nuevo")).not.toBeInTheDocument();
-    expect(within(tarjeta).queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(within(tarjeta).queryByTestId("cmp-query-programar-editar-prog-1")).not.toBeInTheDocument();
-    expect(within(tarjeta).queryByTestId("cmp-query-programar-borrar-prog-1")).not.toBeInTheDocument();
-
-    // Solo lectura: lo único que sale es leer los envíos y, a lo sumo, la vista previa (que no guarda nada).
-    const deProgramacion = peticiones.filter((p) => p.ruta.startsWith("/programaciones") && !p.ruta.endsWith("/vista-previa"));
-    expect(deProgramacion.map((p) => p.metodo)).toEqual(["GET"]);
-    expect(deProgramacion[0].query.get("empresa")).toBe("e1");
+    // Sin la nota de solo lectura y con todos los controles.
+    expect(within(panel).queryByTestId("cmp-query-programar-solo-lectura")).not.toBeInTheDocument();
+    expect(within(tarjeta).getByTestId("cmp-query-programar-activo-prog-1")).toBeEnabled();
+    expect(within(tarjeta).getByTestId("cmp-query-programar-editar-prog-1")).toBeInTheDocument();
+    expect(within(tarjeta).getByTestId("cmp-query-programar-borrar-prog-1")).toBeInTheDocument();
+    expect(within(tarjeta).getByTestId("cmp-query-programar-enviar-ahora-prog-1")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("cmp-query-programar-para-empresa")).toHaveTextContent("Para: Renting Colombia"));
+    // Guardar un envío lleva ?empresa=
+    fireEvent.click(within(panel).getByTestId("cmp-query-programar-nuevo"));
+    escribirCorreos("a@b.co");
+    fireEvent.click(screen.getByTestId("cmp-query-programar-guardar"));
+    await waitFor(() => expect(posts(peticiones)).toHaveLength(1));
+    const guardar = peticiones.find((p) => p.metodo === "POST" && p.ruta === "/programaciones")!;
+    expect(guardar.query.get("empresa")).toBe("e1");
+    for (const p of peticiones.filter((x) => x.ruta.startsWith("/programaciones"))) expect(p.query.get("empresa")).toBe("e1");
   });
 
   it("cmp-query: el usuario de la empresa no ve la nota de solo lectura", async () => {
