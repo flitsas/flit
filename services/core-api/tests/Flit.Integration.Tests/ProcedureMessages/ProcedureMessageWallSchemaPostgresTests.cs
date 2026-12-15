@@ -25,6 +25,7 @@ public sealed class ProcedureMessageWallSchemaPostgresTests(PostgresDatabaseFixt
     private const string CheckViolation = "23514";
     private const string Ddl220 = "220-Epica14775-muro-hilos-gestor.sql";
     private const string MigrationSuffix = "_Epica14775_MuroHilosGestor";
+    private const string MigrationSuffix221 = "_Epica14775_MuroHiloInmutable";
 
     private static readonly Guid Compania = new("5a5a5a5a-0001-4000-8000-000000015072");
     private static readonly Guid Autor = new("5a5a5a5a-0003-4000-8000-000000015072");
@@ -247,6 +248,8 @@ public sealed class ProcedureMessageWallSchemaPostgresTests(PostgresDatabaseFixt
 
         await using var conn = await Fixture.OpenConnectionAsync();
         await using var tx = await conn.BeginTransactionAsync(Ct);
+        // EF baja la cadena en orden: primero el 221 (trigger BEFORE UPDATE OF thread, que depende de la columna).
+        await ExecAsync(conn, tx, DownDe(MigrationSuffix221));
         await ExecAsync(conn, tx, down);
 
         (await ScalarAsync<long>(conn, tx, "SELECT count(*) FROM tramites.procedure_instance_messages")).Should().Be(1);
@@ -282,11 +285,11 @@ public sealed class ProcedureMessageWallSchemaPostgresTests(PostgresDatabaseFixt
 
     // ── datos y utilidades ───────────────────────────────────────────────────
 
-    private Migration Migracion()
+    private Migration Migracion(string suffix = MigrationSuffix)
     {
         using var ctx = NewContext();
         var assembly = ctx.GetService<IMigrationsAssembly>();
-        var entrada = assembly.Migrations.SingleOrDefault(m => m.Key.EndsWith(MigrationSuffix, StringComparison.Ordinal));
+        var entrada = assembly.Migrations.SingleOrDefault(m => m.Key.EndsWith(suffix, StringComparison.Ordinal));
         entrada.Value.Should().NotBeNull(
             "EF debe descubrir la migración (atributos [DbContext] + [Migration], #12428)");
         return assembly.CreateMigration(entrada.Value, ctx.Database.ProviderName!);
@@ -297,6 +300,9 @@ public sealed class ProcedureMessageWallSchemaPostgresTests(PostgresDatabaseFixt
 
     private string DownDeLaMigracion() =>
         string.Join('\n', Migracion().DownOperations.OfType<SqlOperation>().Select(o => o.Sql));
+
+    private string DownDe(string suffix) =>
+        string.Join('\n', Migracion(suffix).DownOperations.OfType<SqlOperation>().Select(o => o.Sql));
 
     private async Task SembrarBaseAsync()
     {
