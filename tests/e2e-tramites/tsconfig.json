@@ -1,0 +1,20 @@
+{
+  "//": "Solo para Playwright local (no lo usa next ni vitest). @playwright/test no está instalado en el workspace: se mapea al runner del paquete `playwright` de frontend/ (mismo patrón que frontend-diagnostico/e2e y tests/responsive).",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "noEmit": true,
+    "types": ["node"],
+    "typeRoots": ["../../frontend/node_modules/@types"],
+    "baseUrl": ".",
+    "paths": {
+      "@playwright/test": ["../../frontend/node_modules/playwright/test"]
+    }
+  },
+  "include": ["**/*.ts"]
+}
