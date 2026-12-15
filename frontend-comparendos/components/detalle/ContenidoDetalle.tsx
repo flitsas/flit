@@ -7,6 +7,8 @@ import { BarraSecciones, type SeccionBarra } from "@/components/detalle/BarraSec
 import { Estado } from "@/components/detalle/EstadoTexto";
 import { contenedorScroll, useCercania } from "@/components/detalle/useCercania";
 import { useSesion } from "@/components/ComparendosShell";
+import { TarjetaSiguientePaso } from "@/components/detalle/TarjetaSiguientePaso";
+import type { DestinoPaso } from "@/lib/siguientePaso";
 import { Timeline, type SeccionDetalle } from "@/components/detalle/Timeline";
 import { EXTENSIONES_DETALLE, type ContextoDetalle, type ExtensionesDetalle } from "@/components/detalle/extensiones";
 import { useToast } from "@/components/Toast";
@@ -34,6 +36,7 @@ import { vistaRespuestaDp } from "@/lib/dp";
 import { formatoFecha, formatoFechaHora, formatoPesos } from "@/lib/format/date";
 import { tienePermiso } from "@/lib/sesion";
 import type { CambioCampo, DetalleComparendo as Detalle, ResolucionDetalle } from "@/lib/tipos";
+import { resultadoDelDp } from "@/lib/timelineResumen";
 import { useCarga } from "@/lib/useCarga";
 
 const ORIGEN_CONTRAVENTOR: Record<string, string> = { Api: "Automático", Manual: "Manual", MigracionV1: "Migrado de V1" };
@@ -490,7 +493,7 @@ function Resoluciones({ resoluciones }: { resoluciones: ResolucionDetalle[] }) {
   );
 }
 
-function Cabecera({ d, acciones }: { d: Detalle; acciones: ReactNode }) {
+function Cabecera({ d, acciones, resaltarAcciones = false }: { d: Detalle; acciones: ReactNode; resaltarAcciones?: boolean }) {
   const s = d.situacion;
   const plazo = plazoLegal(s.estadoLegal, d.plazos.caducidad, d.plazos.prescripcion, formatoFecha);
   const conDescuento = s.ventanaDescuento === "Descuento50" || s.ventanaDescuento === "Descuento25";
@@ -553,7 +556,7 @@ function Cabecera({ d, acciones }: { d: Detalle; acciones: ReactNode }) {
       {!d.activo && d.detalleInactivacion && <p className={TEXTO_SUAVE_CLS}>Motivo de la inactivación: {d.detalleInactivacion}</p>}
 
       {acciones && (
-        <div role="group" aria-label="Acciones del comparendo" className="flex flex-wrap items-center gap-2 border-t border-[color:var(--di-divider)] pt-4" data-testid="detalle-acciones">
+        <div id="detalle-acciones" role="group" aria-label="Acciones del comparendo" className={`flex scroll-mt-16 flex-wrap items-center gap-2 border-t border-[color:var(--di-divider)] pt-4 ${resaltarAcciones ? CLASE_RESALTE : ""}`} data-testid="detalle-acciones" data-resaltado={resaltarAcciones ? "si" : undefined}>
           {acciones}
         </div>
       )}
@@ -656,6 +659,11 @@ const SECCIONES_CON_RESOLUCIONES: SeccionBarra[] = [
   ...SECCIONES_BARRA.slice(2),
 ];
 
+/** Frente 4: el resalte de la acción a la que lleva «Qué conviene hacer» (borde del kit, sin mover nada de sitio). */
+const CLASE_RESALTE = "rounded-[9px] outline outline-2 outline-offset-2 outline-[var(--di-action)]";
+/** Cuánto dura el resalte. */
+const MS_RESALTE = 2500;
+
 /** Altura de la barra de secciones: cada sección se ubica debajo de ella. */
 const BAJO_LA_BARRA = "scroll-mt-16";
 
@@ -685,12 +693,12 @@ function Seccion({ id, titulo, children, testId, className = "", acciones }: { i
  * la gestora salta a ella: son las mismas llamadas a la API que antes hacía al abrir el acordeón, en otro momento (R2).
  * Mientras tanto se reserva su sitio para que la página no salte al montarlas.
  */
-function AccionesDiferidas({ forzada, children }: { forzada: boolean; children: () => ReactNode }) {
+function AccionesDiferidas({ forzada, resaltada = false, children }: { forzada: boolean; resaltada?: boolean; children: () => ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const cerca = useCercania(ref);
   const montada = cerca || forzada;
   return (
-    <div ref={ref} className={montada ? "" : "min-h-24"} data-acciones-montadas={montada ? "si" : "no"}>
+    <div ref={ref} className={`${montada ? "" : "min-h-24"} ${resaltada ? CLASE_RESALTE : ""}`} data-acciones-montadas={montada ? "si" : "no"} data-resaltado={resaltada ? "si" : undefined}>
       {montada ? children() : null}
     </div>
   );
@@ -789,6 +797,17 @@ export function ContenidoDetalle({
     setForzadas((actual) => (actual.includes(s) ? actual : [...actual, s]));
     ubicar(`detalle-${s}`, true);
   };
+  // Frente 4: «Qué conviene hacer» salta a la sección (o a la cabecera, con el aviso) y resalta la acción un momento.
+  const [resaltado, setResaltado] = useState<DestinoPaso | null>(null);
+  const temporizadorResalte = useRef<number | null>(null);
+  useEffect(() => () => { if (temporizadorResalte.current) window.clearTimeout(temporizadorResalte.current); }, []);
+  const irDesdePaso = (destino: DestinoPaso) => {
+    if (destino === "aviso") ubicar("detalle-acciones", true);
+    else ir(destino === "cambio" ? "contraventor" : destino);
+    setResaltado(destino === "pago" ? null : destino);
+    if (temporizadorResalte.current) window.clearTimeout(temporizadorResalte.current);
+    temporizadorResalte.current = window.setTimeout(() => setResaltado(null), MS_RESALTE);
+  };
   const irAPestana = (p: PestanaDetalle) => {
     setPestana(p);
     ubicar("detalle-pestanas", true);
@@ -822,7 +841,8 @@ export function ContenidoDetalle({
   // alto libre: abrir una dejaba un hueco al lado).
   return (
     <div className="flex flex-col gap-4">
-      <Cabecera d={d} acciones={acciones} />
+      <Cabecera d={d} acciones={acciones} resaltarAcciones={resaltado === "aviso"} />
+      <TarjetaSiguientePaso d={d} soloLectura={soloLectura} onIr={irDesdePaso} />
       <BarraSecciones secciones={conResoluciones ? SECCIONES_CON_RESOLUCIONES : SECCIONES_BARRA} onIr={irA} />
 
       <section id="detalle-resumen" aria-labelledby="detalle-resumen-titulo" className={BAJO_LA_BARRA}>
@@ -852,6 +872,7 @@ export function ContenidoDetalle({
       >
         <Timeline
           onCarga={setTimelineCargo}
+          resultado={resultadoDelDp(d)}
           comparendoId={d.id}
           version={versionTimeline}
           fechaInfraccion={d.infraccion.fechaImposicion}
@@ -871,24 +892,24 @@ export function ContenidoDetalle({
         <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">
           <Contraventor
             d={d}
-            extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("contraventor")}>{() => extensiones.contraventor?.(ctx)}</AccionesDiferidas> : null}
+            extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("contraventor")} resaltada={resaltado === "contraventor"}>{() => extensiones.contraventor?.(ctx)}</AccionesDiferidas> : null}
           />
           <div className="flex min-w-0 flex-col gap-2 border-t border-[color:var(--di-divider)] pt-4 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
             <h3 className="m-0 text-sm font-semibold">Cambio de contraventor</h3>
             <CambioContraventor
               d={d}
-              extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("contraventor")}>{() => extensiones.cambioContraventor?.(ctx)}</AccionesDiferidas> : null}
+              extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("contraventor")} resaltada={resaltado === "cambio"}>{() => extensiones.cambioContraventor?.(ctx)}</AccionesDiferidas> : null}
             />
           </div>
         </div>
       </Seccion>
 
       <Seccion id="detalle-dp" titulo="Resolución OT / derecho de petición" testId="detalle-dp">
-        <ResolucionDp d={d} extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("dp")}>{() => extensiones.dp?.(ctx)}</AccionesDiferidas> : null} />
+        <ResolucionDp d={d} extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("dp")} resaltada={resaltado === "dp"}>{() => extensiones.dp?.(ctx)}</AccionesDiferidas> : null} />
       </Seccion>
 
       <Seccion id="detalle-pago" titulo="Pago" testId="detalle-pago">
-        <Pago d={d} extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("pago")}>{() => extensiones.pago?.(ctx)}</AccionesDiferidas> : null} />
+        <Pago d={d} extra={!soloLectura ? <AccionesDiferidas forzada={forzadas.includes("pago")} resaltada={resaltado === "pago"}>{() => extensiones.pago?.(ctx)}</AccionesDiferidas> : null} />
       </Seccion>
 
       <section id="detalle-pestanas" aria-labelledby="detalle-pestanas-titulo" className={`${TARJETA_CLS} ${BAJO_LA_BARRA} p-4`} data-testid="detalle-pestanas">

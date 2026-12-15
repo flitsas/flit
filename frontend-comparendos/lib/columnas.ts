@@ -35,7 +35,7 @@ export function migrarOcultasV1(texto: string | null | undefined): string | null
 }
 
 /** HU #13871: las columnas que antes solo estaban en el Excel; existen en la tabla, pero vienen ocultas. */
-export const OCULTAS_POR_DEFECTO = ["activo", "cobroCoactivo"];
+export const OCULTAS_POR_DEFECTO = ["activo", "cobroCoactivo", "siguientePaso"];
 
 /**
  * Interpreta lo guardado: solo claves que existen y nunca la fija. Una columna de `porDefecto` queda oculta mientras el
