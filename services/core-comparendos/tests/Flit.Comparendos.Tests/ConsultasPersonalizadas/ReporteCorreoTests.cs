@@ -27,7 +27,7 @@ public sealed class ReporteCorreoTests
         var html = ReporteCorreo.Tabla(columnas, filas, 1, excelAdjunto: true);
 
         html.Split("<th ").Length.Should().Be(12, "«#» y las 10 columnas son 11 encabezados");
-        html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Etapa: Multa desde el 8 oct 2026").And.Contain("Cambio de estado").And.Contain("50\u00a0%").And.Contain("Pendiente").And.Contain("Fotomulta");
+        html.Should().Contain("AAA101").And.Contain("$ 604.100").And.Contain("Etapa: Multa desde el 8 oct 2026").And.Contain("Cambio de estado").And.Contain("50&#160;%", "con espacio duro: «50 %» no se parte en dos líneas").And.Contain("Pendiente").And.Contain("Fotomulta");
         html.Should().NotContainAny("Verifik", "SmartCloud", "API");
     }
 
