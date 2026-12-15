@@ -20,14 +20,14 @@ public enum ResultadoCierrePanel
 
 /// <summary>
 /// Estado global del lote a partir de sus celdas (HU #13743, F04-H1, plan §3.5, R-8): <c>EN_PROCESO → COMPLETADO</c> cuando
-/// todas las celdas aplicables están en COMPLETADO o NA; con alguna en ERROR el lote sigue EN_PROCESO hasta que el usuario
-/// cierra el panel, que lo deja INCOMPLETO. Un lote que no está EN_PROCESO no cambia aquí (CREADO lo mueve el encolado; la
+/// todas las celdas aplicables están en COMPLETADO o NA; con ERROR y sin pendientes el lote pasa solo a INCOMPLETO (HU #14872).
+/// El cierre manual del panel sigue disponible para corte anticipado. Un lote que no está EN_PROCESO no cambia aquí (CREADO lo mueve el encolado; la
 /// vuelta de un lote cerrado a EN_PROCESO es del reproceso, R-8). Servicio puro: sin base ni HTTP.
 /// </summary>
 /// <example>
 /// <code>
 /// EstadoGlobalLote.Calcular(EstadoDiagnostico.EnProceso, [EstadoCelda.Completado, EstadoCelda.Na]);               // COMPLETADO
-/// EstadoGlobalLote.Calcular(EstadoDiagnostico.EnProceso, [EstadoCelda.Completado, EstadoCelda.Error]);            // EN_PROCESO
+/// EstadoGlobalLote.Calcular(EstadoDiagnostico.EnProceso, [EstadoCelda.Completado, EstadoCelda.Error]);            // INCOMPLETO
 /// EstadoGlobalLote.Calcular(EstadoDiagnostico.EnProceso, [EstadoCelda.Completado, EstadoCelda.Error], true);      // INCOMPLETO
 /// </code>
 /// </example>
@@ -45,7 +45,7 @@ public static class EstadoGlobalLote
             return EstadoDiagnostico.EnProceso;
         if (errores == 0)
             return EstadoDiagnostico.Completado;
-        return cierrePanel ? EstadoDiagnostico.Incompleto : EstadoDiagnostico.EnProceso;
+        return EstadoDiagnostico.Incompleto;
     }
 
     /// <summary>Si el panel del lote se puede cerrar con sus celdas actuales.</summary>

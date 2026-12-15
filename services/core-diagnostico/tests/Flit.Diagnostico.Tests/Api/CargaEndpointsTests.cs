@@ -424,6 +424,28 @@ public sealed class CargaEndpointsTests
 
     private static string RutaCarga(Guid id) => $"{Cabeceras.Ruta}/{id}/carga";
 
+    private static string RutaPrevisualizar => Program.Prefijo + CargaEndpoints.RutaPrevisualizar;
+
+    // HU #14872 H-07a — previsualizar no exige cabecera CREADO ni deja fila «Sin lanzar».
+    [Fact]
+    public async Task Previsualizar_analiza_sin_crear_diagnostico()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var api = await ApiDePrueba.ConBaseAsync();
+        var empresas = DosEmpresas.En(api);
+        await SembrarAsync(empresas.A, new ConfiguracionEmpresa { LimiteVehiculosLote = 500 }, ct);
+        var cliente = api.Cliente(Cabeceras.TokenUsuario(api, empresas.A.Id));
+        var cabecera = Cabeceras.Json("Lote preview", "SIMPLE", null, ["RUNT"], null, null);
+        var respuesta = await SubirPrevisualizarAsync(cliente, cabecera, Csv("TST123"), ct);
+        var texto = await respuesta.Content.ReadAsStringAsync(ct);
+        respuesta.StatusCode.Should().Be(HttpStatusCode.OK, texto);
+        var resumen = JsonElement.Parse(texto);
+        resumen.GetProperty("validos").GetInt32().Should().Be(1);
+        var listado = await cliente.GetAsync($"{Cabeceras.Ruta}?pagina=1&tamano=50", ct);
+        listado.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await listado.Content.ReadAsStringAsync(ct)).Should().NotContain("Lote preview");
+    }
+
     private static byte[] Fixture(string nombre) => File.ReadAllBytes(Path.Combine(Fixtures, nombre));
 
     private static byte[] Bytes(params string[] lineas) => Encoding.UTF8.GetBytes(string.Join("\n", lineas) + "\n");
@@ -449,6 +471,16 @@ public sealed class CargaEndpointsTests
         archivo.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         contenido.Add(archivo, "archivo", nombre);
         return await cliente.PostAsync(RutaCarga(id), contenido, ct);
+    }
+
+    private static async Task<HttpResponseMessage> SubirPrevisualizarAsync(HttpClient cliente, string cabeceraJson, byte[] bytes, CancellationToken ct)
+    {
+        using var contenido = new MultipartFormDataContent();
+        var archivo = new ByteArrayContent(bytes);
+        archivo.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        contenido.Add(archivo, "archivo", "carga.csv");
+        contenido.Add(new StringContent(cabeceraJson), CargaEndpoints.CampoCabecera);
+        return await cliente.PostAsync(RutaPrevisualizar, contenido, ct);
     }
 
     private static async Task<JsonElement> ResumenAsync(HttpClient cliente, Guid id, byte[] csv, CancellationToken ct)

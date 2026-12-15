@@ -63,11 +63,11 @@ public sealed class PdfVehiculoTests
 
     private static readonly DateTimeOffset Dato = new(2026, 10, 22, 15, 0, 0, TimeSpan.Zero);
 
-    /// <summary>La fecha de creación del lote no se pinta; el nombre y el tipo de análisis sí.</summary>
-    private static readonly string[] CabeceraRetirada = ["22/10/2026 14:30"];
+    /// <summary>La cabecera no pinta fecha de creación del lote ni nombre/tipo de análisis (van solo en metadatos internos).</summary>
+    private static readonly string[] CabeceraRetirada = ["22/10/2026 14:30", "Flota octubre", "Diagnóstico Simple"];
 
-    // AC1 (F07-C1, F07-C2, Q4) — lote Simple con un vehículo terminado: el texto trae el ID, el lote, el tipo de análisis, la
-    // placa y la fecha de generación, y la nota del pie nombra al creador y la empresa. La fecha de creación del lote no se pinta.
+    // AC1 (F07-C1, F07-C2, Q4) — lote Simple con un vehículo terminado: el texto trae el ID (pie), la placa y la fecha de
+    // generación en cabecera, y la nota del pie nombra al creador y la empresa. La fecha de creación del lote no se pinta.
     // Adjunto diagnostico-{8}-{placa}.pdf sin caché; el membrete y Poppins son copia fiel de la marca de core-api.
     [Fact]
     public async Task Encabezado_trae_id_placa_y_fecha_de_generacion_y_la_nota_al_usuario_y_la_empresa()
@@ -94,11 +94,12 @@ public sealed class PdfVehiculoTests
         var texto = await PdfDePrueba.TextoAsync(respuesta, ct);
         foreach (var esperado in new[]
                  {
-                     lote.Id.ToString(), "Ana Prueba", "Empresa de prueba", "TST301", "Flota octubre", "Diagnóstico Simple",
+                     lote.Id.ToString(), "Ana Prueba", "Empresa de prueba", "TST301",
                      "Página 1/", "Fecha y hora de generación", "Certificado de Diagnóstico",
                  })
             PdfDePrueba.Tiene(texto, esperado).Should().BeTrue($"el texto del PDF trae «{esperado}»: {texto}");
         texto.Should().NotContainAny([.. CabeceraRetirada.Select(PdfDePrueba.Plano)]);
+        texto.Should().NotContainAny(["Nombre del lote:", "Tipo de análisis:", "Usuario:"]);
 
         // Marca FLIT copiada (no referenciada) de core-api: membrete y Poppins idénticos byte a byte.
         var marca = MarcaCoreApi();
@@ -707,7 +708,7 @@ public sealed partial class PdfVehiculoDisenoV2Tests
     private const string Vin = "9BWZZZ377VT004251";
 
     [Fact]
-    public void Version_de_plantilla_es_9() => PdfVehiculo.VersionPlantilla.Should().Be(9);
+    public void Version_de_plantilla_es_11() => PdfVehiculo.VersionPlantilla.Should().Be(11);
 
     /// <summary>Sin fila de dictamen el PDF sigue igual: no hay sección ni aviso de redacción.</summary>
     [Fact]
