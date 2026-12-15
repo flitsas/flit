@@ -222,6 +222,17 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
         await CrearAsync((await EmpresaAsync()).Cliente);
     }
 
+    [Fact]
+    public async Task MaximoDiezPorEmpresa_TambienConAltasEnParalelo()
+    {
+        var e = await EmpresaAsync();
+        for (var i = 0; i < 9; i++)
+            await CrearAsync(e.Cliente);
+        var respuestas = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => e.Cliente.PostAsJsonAsync(Ruta, Pedido(), Ct), Ct)));
+        respuestas.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
+        (await api.EnDbAsync(db => db.InformesProgramados.CountAsync(x => x.TenantId == e.Id, Ct))).Should().Be(10);
+    }
+
     // ── Permisos ──────────────────────────────────────────────────────────────────────────────
 
     public static TheoryData<string> Rutas => new() { "GET", "POST", "DELETE", "ENVIAR" };
@@ -648,4 +659,30 @@ public sealed class InformesProgramadosTests(ApiConAlmacenQueSeVence api) : ICla
         api.Reloj.Ahora = ahora.AddMinutes(75);
         (await LlamarAsync(a.Cliente, "ENVIAR", otra)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task EnviarAhora_ElTopePorHoraAguantaEnviosEnParalelo()
+    {
+        var e = await EmpresaAsync();
+        var ids = new List<Guid>();
+        for (var i = 0; i < 10; i++)
+            ids.Add(await CrearAsync(e.Cliente));
+        await api.EnDbAsync(async db =>
+        {
+            for (var i = 0; i < 19; i++)
+                db.AuditoriasConfiguracion.Add(new AuditoriaConfiguracion
+                {
+                    Id = Guid.NewGuid(), TenantId = e.Id, Entidad = "informe_programado", EntidadId = Guid.NewGuid().ToString(), Accion = "ENVIAR_AHORA",
+                    UsuarioId = Guid.NewGuid(), UsuarioNombre = "x", RegistradoEn = api.Reloj.Ahora.AddMinutes(-10),
+                });
+            await db.SaveChangesAsync(Ct);
+        });
+
+        // Queda UN cupo y llegan diez a la vez, cada uno de una programación distinta (el tope de 2 minutos no los frena).
+        var respuestas = await Task.WhenAll(ids.Select(id => Task.Run(() => LlamarAsync(e.Cliente, "ENVIAR", id), Ct)));
+        respuestas.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
+        respuestas.Count(r => r.StatusCode == HttpStatusCode.TooManyRequests).Should().Be(9);
+        (await CorreosAsync(e.Id)).Should().Be(1);
+    }
+
 }

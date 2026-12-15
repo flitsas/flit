@@ -17,6 +17,26 @@ public sealed class RepositorioInformesProgramados(ComparendosDb db, Reloj reloj
     /// <summary>Entidad en la auditoría. La marca <c>por_superadmin</c> y las acciones son las de <see cref="ProgramacionesDeFlit"/>.</summary>
     public const string Entidad = "informe_programado";
 
+    /// <summary>Acción con la que se anota cómo terminó un «enviar ahora». El cupo lo consume la fila ENVIAR_AHORA, que se escribe antes.</summary>
+    public const string ResultadoEnvioAhora = "ENVIO_RESULTADO";
+
+    /// <summary>
+    /// Corre <paramref name="accion"/> en una transacción con un candado de la empresa: los topes por empresa (10 informes, 20 envíos
+    /// inmediatos por hora) son «contar y luego escribir», y sin turno N peticiones a la vez leen el mismo conteo y pasan todas.
+    /// La estrategia de reintentos puede repetir la acción: arranca siempre con el contexto limpio.
+    /// </summary>
+    internal static Task<T> EnTurnoAsync<T>(ComparendosDb db, Guid tenant, Func<Task<T>> accion, CancellationToken ct) =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            var candado = $"{Entidad}:{tenant}";
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({candado}, 0))", ct).ConfigureAwait(false);
+            var resultado = await accion().ConfigureAwait(false);
+            await tx.CommitAsync(ct).ConfigureAwait(false);
+            return resultado;
+        });
+
     public async Task<IReadOnlyList<InformeProgramadoDto>> ListarAsync(Guid tenant, Guid quienMira, bool esSuperAdmin, CancellationToken ct)
     {
         var filas = await db.InformesProgramados.AsNoTracking()
@@ -30,10 +50,15 @@ public sealed class RepositorioInformesProgramados(ComparendosDb db, Reloj reloj
     public Task<InformeProgramado?> ParaUsarAsync(Guid tenant, Guid id, Guid quien, bool esSuperAdmin, CancellationToken ct) =>
         db.InformesProgramados.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.TenantId == tenant && (esSuperAdmin || x.CreadoPor == quien), ct);
 
-    public async Task<InformeProgramadoDto> GuardarAsync(Guid tenant, Guid usuario, GuardarInformeProgramadoRequest? pedido, bool esSuperAdmin, Auditoria auditoria, CancellationToken ct)
+    public Task<InformeProgramadoDto> GuardarAsync(Guid tenant, Guid usuario, GuardarInformeProgramadoRequest? pedido, bool esSuperAdmin, Auditoria auditoria, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(auditoria);
         var valida = ReglasInformes.Validar(pedido);
+        return EnTurnoAsync(db, tenant, () => GuardarEnTurnoAsync(tenant, usuario, pedido, valida, esSuperAdmin, auditoria, ct), ct);
+    }
+
+    private async Task<InformeProgramadoDto> GuardarEnTurnoAsync(Guid tenant, Guid usuario, GuardarInformeProgramadoRequest? pedido, ProgramacionValida valida, bool esSuperAdmin, Auditoria auditoria, CancellationToken ct)
+    {
         var alta = pedido!.Id is null;
         InformeProgramado p;
         if (pedido.Id is { } id)
