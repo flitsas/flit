@@ -47,6 +47,13 @@ public interface IProcedureInstanceRepository
     Task<ProcedureInstance?> GetByIdWithDetailsAsync(Guid id, TenantScope scope, CancellationToken ct = default);
 
     /// <summary>
+    /// Épica #14775 (F#15071, HU #15079) — versión LIGERA de <see cref="GetByIdWithDetailsAsync(Guid, TenantScope, CancellationToken)"/>
+    /// para el muro de mensajes de la red: el mismo <c>WhereTenantInScope</c> (conjunto de lectura vacío ⇒ cero filas) y
+    /// el tipo de trámite (para la familia), sin los <c>Include</c> del detalle.
+    /// </summary>
+    Task<ProcedureInstance?> GetByIdInScopeAsync(Guid id, TenantScope scope, CancellationToken ct = default);
+
+    /// <summary>
     /// Carga la instancia con únicamente sus <c>Actors</c>. Query lean para operaciones
     /// PUT/GET de actores que no necesitan FieldValues ni StatusHistory.
     /// </summary>
