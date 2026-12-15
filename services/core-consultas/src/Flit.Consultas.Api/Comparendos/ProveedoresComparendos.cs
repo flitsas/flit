@@ -30,6 +30,17 @@ internal interface IProveedorComparendos
     Task<ConsultarComparendosResponse> ConsultarAsync(ConsultarComparendosRequest pedido, CancellationToken ct);
 }
 
+/// <summary>Frente 7: un proveedor que también entrega la consulta de resoluciones por identificación (hoy solo Verifik).</summary>
+internal interface IProveedorResoluciones
+{
+    /// <summary>Nombre con el que el producto lo pide («verifik»).</summary>
+    string ClaveResoluciones { get; }
+
+    string? NoConectado { get; }
+
+    Task<ConsultarResolucionesResponse> ConsultarResolucionesAsync(ConsultarResolucionesRequest pedido, CancellationToken ct);
+}
+
 internal static class Fuente
 {
     public static readonly CanalComparendos[] Simit = [CanalComparendos.SimitIdentificacion, CanalComparendos.SimitPlaca];
@@ -133,12 +144,14 @@ internal static class Fuente
 /// <c>Verifik:*</c>). Aquí se devuelve cada multa completa. Verifik responde 404 cuando la persona no tiene registros:
 /// eso, y una lista vacía bien formada, son «vacía»; cualquier otra cosa es error.
 /// </summary>
-internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<VerifikOptions> opciones, IOptions<ConsultationProviderModeOptions> modos) : IProveedorComparendos
+internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<VerifikOptions> opciones, IOptions<ConsultationProviderModeOptions> modos) : IProveedorComparendos, IProveedorResoluciones
 {
     public const string HttpClientName = "comparendos-verifik-simit";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public string Clave => "verifik_simit";
+
+    public string ClaveResoluciones => "verifik";
 
     public string Nombre => "Verifik SIMIT";
 
@@ -174,14 +187,12 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
             var payload = JsonSerializer.Deserialize<VerifikSimitResponse>(cuerpo, Json);
             // La API viva entrega el envoltorio plano { data }; la documentación, value.value.data. Se aceptan ambos.
             var datos = payload?.Data ?? payload?.Value?.Value?.Data;
-            var multas = datos?.Multas;
-            if (multas is null)
-                return Fuente.Error(Clave, TipoErrorFuente.RespuestaInvalida, "La respuesta de Verifik no trae la lista de multas.", codigo, reloj.ElapsedMilliseconds, cuerpo);
-
-            var parcial = new ResultadoParcialFuente { Resultado = multas.Count == 0 ? ResultadoFuente.ExitosaVacia : ResultadoFuente.ExitosaConDatos };
-            parcial.Comparendos.AddRange(multas.Where(m => !string.IsNullOrWhiteSpace(m.NumeroComparendo)).Select(m => Mapear(m, datos?.Cursos)));
-            if (parcial.Comparendos.Count == 0 && multas.Count > 0)
-                return Fuente.Error(Clave, TipoErrorFuente.RespuestaInvalida, "Verifik devolvió multas sin número de comparendo.", codigo, reloj.ElapsedMilliseconds, cuerpo);
+            if (LeerPaquete(datos) is not { } leido)
+                return Fuente.Error(Clave, TipoErrorFuente.RespuestaInvalida, "La respuesta de Verifik no trae ninguna lista de comparendos, multas o resoluciones.", codigo, reloj.ElapsedMilliseconds, cuerpo);
+            if (leido.Comparendos.Count == 0 && leido.ConNumeroFaltante)
+                return Fuente.Error(Clave, TipoErrorFuente.RespuestaInvalida, "Verifik devolvió registros sin número de comparendo.", codigo, reloj.ElapsedMilliseconds, cuerpo);
+            var parcial = new ResultadoParcialFuente { Resultado = leido.Comparendos.Count == 0 ? ResultadoFuente.ExitosaVacia : ResultadoFuente.ExitosaConDatos };
+            parcial.Comparendos.AddRange(leido.Comparendos);
             return new ConsultarComparendosResponse
             {
                 Proveedor = Clave, HttpStatus = codigo, DuracionMs = (int)reloj.ElapsedMilliseconds, RespuestaCruda = cuerpo, ContentType = "application/json",
@@ -204,6 +215,221 @@ internal sealed class ProveedorVerifikSimit(IHttpClientFactory http, IOptions<Ve
         {
             return Fuente.Error(Clave, TipoErrorFuente.RespuestaInvalida, "La respuesta de Verifik no es JSON válido.", null, reloj.ElapsedMilliseconds);
         }
+    }
+
+    internal sealed record Paquete(List<ComparendoDeFuente> Comparendos, bool ConNumeroFaltante);
+
+    /// <summary>
+    /// Frente 7 (épica #15065): el paquete SIMIT trae tres listas. Antes solo se leía «multas» y, si venía vacía con las
+    /// otras llenas, se tomaba por error. Ahora «multas vacía» no es error mientras alguna lista exista; null solo si no
+    /// viene ninguna. Un número = un comparendo: si aparece en varias listas gana la que más sabe (multas, resoluciones,
+    /// comparendos). Las listas nuevas se leen con tolerancia: un elemento de forma inesperada se salta, no tumba la consulta.
+    /// </summary>
+    internal static Paquete? LeerPaquete(VerifikSimitData? datos)
+    {
+        if (datos is null)
+            return null;
+        var hayMultas = datos.Multas is not null;
+        var hayComparendos = datos.Comparendos is { ValueKind: JsonValueKind.Array };
+        var hayResoluciones = datos.Resoluciones is { ValueKind: JsonValueKind.Array };
+        if (!hayMultas && !hayComparendos && !hayResoluciones)
+            return null;
+
+        var porNumero = new Dictionary<string, ComparendoDeFuente>(StringComparer.OrdinalIgnoreCase);
+        var sinNumero = false;
+
+        void Agregar(ComparendoDeFuente c)
+        {
+            if (porNumero.TryAdd(c.Numero, c))
+                return;
+            // Mismo número en otra lista: la primera gana, pero una resolución trae lo que la multa no sabe (número y fecha
+            // de la resolución, etc.). Se completa lo que falte y el origen pasa a «resoluciones»: es la lista con la prueba.
+            if (c.ListaOrigen != "resoluciones")
+                return;
+            var e = porNumero[c.Numero];
+            if (!e.HasNumeroResolucion && c.HasNumeroResolucion) e.NumeroResolucion = c.NumeroResolucion;
+            if (!e.HasFechaResolucion && c.HasFechaResolucion) e.FechaResolucion = c.FechaResolucion;
+            if (!e.HasFechaImposicion && c.HasFechaImposicion) e.FechaImposicion = c.FechaImposicion;
+            if (!e.HasSecretaria && c.HasSecretaria) e.Secretaria = c.Secretaria;
+            if (!e.HasValorTotal && c.HasValorTotal) e.ValorTotal = c.ValorTotal;
+            if (!e.HasNombreInfractor && c.HasNombreInfractor) e.NombreInfractor = c.NombreInfractor;
+            if (!e.HasEstadoFuente && c.HasEstadoFuente) e.EstadoFuente = c.EstadoFuente;
+            e.ListaOrigen = "resoluciones";
+        }
+
+        foreach (var m in datos.Multas ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(m.NumeroComparendo))
+            {
+                sinNumero = true;
+                continue;
+            }
+
+            var c = Mapear(m, datos.Cursos);
+            c.ListaOrigen = "multas";
+            Agregar(c);
+        }
+
+        if (hayResoluciones)
+            foreach (var e in datos.Resoluciones!.Value.EnumerateArray())
+            {
+                if (e.ValueKind != JsonValueKind.Object)
+                    continue;
+                if (MapearResolucion(e) is not { } r || string.IsNullOrWhiteSpace(r.NumeroComparendo))
+                {
+                    sinNumero = true;
+                    continue;
+                }
+
+                var c = new ComparendoDeFuente { Numero = r.NumeroComparendo.Trim(), ListaOrigen = "resoluciones", NumeroResolucion = r.NumeroResolucion };
+                if (r.HasFechaResolucion) c.FechaResolucion = r.FechaResolucion;
+                if (r.HasFechaComparendo) c.FechaImposicion = r.FechaComparendo;
+                if (r.HasSecretaria) c.Secretaria = r.Secretaria;
+                if (r.HasValorTotal) c.ValorTotal = r.ValorTotal;
+                if (r.HasNombreInfractor) c.NombreInfractor = r.NombreInfractor;
+                if (r.HasEstado) c.EstadoFuente = r.Estado;
+                Agregar(c);
+            }
+
+        if (hayComparendos)
+            foreach (var e in datos.Comparendos!.Value.EnumerateArray())
+            {
+                VerifikSimitMulta? m = null;
+                if (e.ValueKind == JsonValueKind.Object)
+                {
+                    try
+                    {
+                        m = e.Deserialize<VerifikSimitMulta>(Json);
+                    }
+                    catch (JsonException)
+                    {
+                        // Forma inesperada: se salta este elemento.
+                    }
+                }
+
+                if (m is null)
+                    continue;
+                if (string.IsNullOrWhiteSpace(m.NumeroComparendo))
+                {
+                    sinNumero = true;
+                    continue;
+                }
+
+                var c = Mapear(m, datos.Cursos);
+                c.ListaOrigen = "comparendos";
+                Agregar(c);
+            }
+
+        return new Paquete([.. porNumero.Values], sinNumero);
+    }
+
+    private static string? Propiedad(JsonElement e, params string[] nombres)
+    {
+        foreach (var p in e.EnumerateObject())
+            if (nombres.Any(n => string.Equals(n, p.Name, StringComparison.OrdinalIgnoreCase)))
+                return p.Value.ValueKind switch
+                {
+                    JsonValueKind.String => Texto(p.Value.GetString()),
+                    JsonValueKind.Number => p.Value.GetRawText(),
+                    JsonValueKind.True => "true",
+                    JsonValueKind.False => "false",
+                    _ => null,
+                };
+        return null;
+    }
+
+    /// <summary>
+    /// Una resolución con los nombres de V1 (resolutionApiProxy.ts: «resoluciones», «estadosResoluciones», «secretarias»,
+    /// «nombresInfractores», «total», «fotodeteccion») o sus singulares. Sin número de resolución no es una resolución.
+    /// </summary>
+    internal static ResolucionDeFuente? MapearResolucion(JsonElement e)
+    {
+        var numero = Propiedad(e, "resoluciones", "resolucion", "numeroResolucion");
+        if (numero is null)
+            return null;
+        var r = new ResolucionDeFuente { NumeroResolucion = numero };
+        if (Propiedad(e, "numeroComparendo", "comparendo") is { } nc) r.NumeroComparendo = nc;
+        if (Fuente.Fecha(Propiedad(e, "fechaResolucion")) is { } fr) r.FechaResolucion = fr;
+        if (Fuente.Fecha(Propiedad(e, "fechaComparendo")) is { } fc) r.FechaComparendo = fc;
+        if (Propiedad(e, "estadosResoluciones", "estadoResolucion", "estado") is { } est) r.Estado = est;
+        if (Propiedad(e, "secretarias", "secretaria") is { } sec) r.Secretaria = sec;
+        if (Fuente.SiNo(Propiedad(e, "fotodeteccion", "fotoDeteccion")) is { } foto) r.Fotodeteccion = foto;
+        if (Fuente.PesosDeTexto(Propiedad(e, "total", "valorTotal")) is { } total) r.ValorTotal = total;
+        if (Propiedad(e, "nombresInfractores", "nombreInfractor", "infractor") is { } nom) r.NombreInfractor = nom;
+        return r;
+    }
+
+    /// <summary>La lista de resoluciones de la consulta aparte: data.resoluciones, value.value.data.resoluciones o un arreglo directo.</summary>
+    internal static List<ResolucionDeFuente>? LeerResoluciones(string cuerpo)
+    {
+        using var doc = JsonDocument.Parse(cuerpo);
+        var raiz = doc.RootElement;
+        JsonElement? lista = null;
+        if (raiz.ValueKind == JsonValueKind.Array)
+            lista = raiz;
+        else if (raiz.ValueKind == JsonValueKind.Object)
+        {
+            JsonElement? data = raiz.TryGetProperty("data", out var d) ? d
+                : raiz.TryGetProperty("value", out var v1) && v1.ValueKind == JsonValueKind.Object && v1.TryGetProperty("value", out var v2) && v2.ValueKind == JsonValueKind.Object
+                    && v2.TryGetProperty("data", out var d2) ? d2 : null;
+            if (data is { ValueKind: JsonValueKind.Array } arr)
+                lista = arr;
+            else if (data is { ValueKind: JsonValueKind.Object } obj && obj.TryGetProperty("resoluciones", out var rs) && rs.ValueKind == JsonValueKind.Array)
+                lista = rs;
+        }
+
+        if (lista is not { } l)
+            return null;
+        return [.. l.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(MapearResolucion).OfType<ResolucionDeFuente>()];
+    }
+
+    /// <summary>Consulta aparte de V1: Verifik GET /v2/co/simit/resoluciones por tipo y número de documento. 404 = sin resoluciones.</summary>
+    public async Task<ConsultarResolucionesResponse> ConsultarResolucionesAsync(ConsultarResolucionesRequest pedido, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(pedido);
+        var respuesta0 = new ConsultarResolucionesResponse { Proveedor = Clave };
+        var url = $"/v2/co/simit/resoluciones?documentType={Uri.EscapeDataString(pedido.TipoDocumento)}&documentNumber={Uri.EscapeDataString(pedido.NumeroDocumento)}";
+        try
+        {
+            using var mensaje = new HttpRequestMessage(HttpMethod.Get, url);
+            mensaje.Headers.Authorization = new AuthenticationHeaderValue(opciones.Value.AuthScheme, opciones.Value.ApiToken);
+            mensaje.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            using var respuesta = await http.CreateClient(HttpClientName).SendAsync(mensaje, ct).ConfigureAwait(false);
+            var cuerpo = await respuesta.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var codigo = (int)respuesta.StatusCode;
+            if (respuesta.StatusCode == HttpStatusCode.NotFound)
+                return respuesta0;
+            if (respuesta.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                return ConError(respuesta0, $"Verifik rechazó la autenticación ({codigo}).");
+            if (!respuesta.IsSuccessStatusCode)
+                return ConError(respuesta0, $"Verifik respondió {codigo}.");
+            if (LeerResoluciones(cuerpo) is not { } lista)
+                return ConError(respuesta0, "La respuesta de Verifik no trae la lista de resoluciones.");
+            respuesta0.Resoluciones.AddRange(lista);
+            return respuesta0;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (TaskCanceledException)
+        {
+            return ConError(respuesta0, "Verifik no respondió a tiempo.");
+        }
+        catch (HttpRequestException ex)
+        {
+            return ConError(respuesta0, $"Error de red con Verifik: {ex.Message}");
+        }
+        catch (JsonException)
+        {
+            return ConError(respuesta0, "La respuesta de Verifik no es JSON válido.");
+        }
+    }
+
+    private static ConsultarResolucionesResponse ConError(ConsultarResolucionesResponse r, string mensaje)
+    {
+        r.Error = mensaje;
+        return r;
     }
 
     private static string? Texto(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

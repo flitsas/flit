@@ -1,6 +1,7 @@
 using Flit.Comparendos.Api.Modulos.Ingesta.Fuentes;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Domain.Identificadores;
 using Microsoft.EntityFrameworkCore;
 
 namespace Flit.Comparendos.Api.Modulos.Ingesta;
@@ -13,6 +14,9 @@ public sealed record ResumenResolucionesNit(string? NitConsultado, int Cantidad,
 /// HU #14757: guarda las resoluciones que trae la fuente (una por empresa y número) y las agrega por NIT. Todo lo que
 /// lee o escribe va filtrado por empresa: no hay filtro global en este servicio, el aislamiento es explícito (AC3).
 /// </summary>
+/// <summary>Una resolución confirmada que quedó unida a un comparendo.</summary>
+public sealed record ResolucionVinculada(Comparendo Comparendo, string Numero, DateOnly? Fecha);
+
 public static class Resoluciones
 {
     /// <summary>
@@ -71,6 +75,84 @@ public static class Resoluciones
             r.UltimoCicloId = cicloId;
             r.UltimaVezVistaEn = ahora;
         }
+    }
+
+    /// <summary>
+    /// Frente 7: guarda las resoluciones de la consulta de resoluciones (origen «resoluciones»), unidas a su comparendo por
+    /// número normalizado dentro de la empresa. Sin comparendo se guardan igual, con <c>ComparendoId</c> nulo. Si la
+    /// resolución ya existe (por la consulta SIMIT) se completa sin pisar lo que ya tenía y conserva su origen.
+    /// </summary>
+    /// <param name="loteComparendos">Los comparendos que el ciclo ya cargó, por número normalizado; los que falten se buscan en la base.</param>
+    /// <returns>Los comparendos con resolución confirmada por esta consulta, con el número y la fecha de la resolución.</returns>
+    public static async Task<IReadOnlyList<ResolucionVinculada>> RegistrarDeFuenteAsync(ComparendosDb db, ClaveEmpresa clave, Guid cicloId, DateTimeOffset ahora,
+        IReadOnlyList<ResolucionFuente> resoluciones, IReadOnlyDictionary<string, Comparendo> loteComparendos, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(clave);
+        ArgumentNullException.ThrowIfNull(resoluciones);
+        ArgumentNullException.ThrowIfNull(loteComparendos);
+
+        var porNumero = new Dictionary<string, ResolucionFuente>(StringComparer.Ordinal);
+        foreach (var x in resoluciones)
+        {
+            if (!string.IsNullOrWhiteSpace(x.Numero))
+                porNumero.TryAdd(Cortar(x.Numero.Trim(), 60), x);
+        }
+
+        if (porNumero.Count == 0)
+            return [];
+
+        // Comparendos: primero los del lote; el resto, de la base y solo de esta empresa (el número normalizado es único por empresa).
+        var normalizados = porNumero.ToDictionary(kv => kv.Key, kv => NumeroComparendo.Normalizar(kv.Value.NumeroComparendo), StringComparer.Ordinal);
+        var faltan = normalizados.Values.OfType<string>().Where(n => !loteComparendos.ContainsKey(n)).Distinct(StringComparer.Ordinal).ToList();
+        var deLaBase = faltan.Count == 0
+            ? new Dictionary<string, Comparendo>(StringComparer.Ordinal)
+            : await db.Comparendos.Where(c => c.TenantId == clave.TenantId && faltan.Contains(c.NumeroNormalizado))
+                .ToDictionaryAsync(c => c.NumeroNormalizado, StringComparer.Ordinal, ct).ConfigureAwait(false);
+
+        var numeros = porNumero.Keys.ToList();
+        var guardadas = await db.Resoluciones.Where(r => r.TenantId == clave.TenantId && numeros.Contains(r.Numero))
+            .ToDictionaryAsync(r => r.Numero, StringComparer.Ordinal, ct).ConfigureAwait(false);
+        // Las que la consulta SIMIT agregó en este mismo ciclo todavía no están en la base.
+        foreach (var r in db.Resoluciones.Local.Where(r => r.TenantId == clave.TenantId && numeros.Contains(r.Numero)))
+            guardadas.TryAdd(r.Numero, r);
+
+        var vinculadas = new List<ResolucionVinculada>();
+        foreach (var (numero, x) in porNumero)
+        {
+            Comparendo? comparendo = null;
+            if (normalizados[numero] is { } n)
+                comparendo = loteComparendos.TryGetValue(n, out var delLote) ? delLote : deLaBase.GetValueOrDefault(n);
+
+            if (!guardadas.TryGetValue(numero, out var r))
+            {
+                r = new Resolucion { Id = Guid.CreateVersion7(), TenantId = clave.TenantId, Numero = numero, CreadoEn = ahora, Origen = "resoluciones" };
+                db.Resoluciones.Add(r);
+                guardadas[numero] = r;
+            }
+            else
+            {
+                r.ActualizadoEn = ahora;
+            }
+
+            r.FechaResolucion = x.FechaResolucion ?? r.FechaResolucion;
+            r.ValorTotal = x.ValorTotal ?? r.ValorTotal;
+            r.FechaComparendo = x.FechaComparendo ?? r.FechaComparendo;
+            r.Fotodeteccion = x.Fotodeteccion ?? r.Fotodeteccion;
+            r.NombreInfractor = Texto(x.NombreInfractor, r.NombreInfractor, 250);
+            r.NitConsultado = Texto(clave.Documento ?? comparendo?.NitConsultado, r.NitConsultado, 20);
+            r.IdentificacionMonitoreadaId = clave.IdentificacionId ?? comparendo?.IdentificacionMonitoreadaId ?? r.IdentificacionMonitoreadaId;
+            r.ComparendoId = comparendo?.Id ?? r.ComparendoId;
+            r.NumeroComparendo = Texto(x.NumeroComparendo, r.NumeroComparendo, 60);
+            r.EstadoFuente = Texto(x.Estado, r.EstadoFuente, 120);
+            r.Secretaria = Texto(x.Secretaria, r.Secretaria, 250);
+            r.UltimoCicloId = cicloId;
+            r.UltimaVezVistaEn = ahora;
+            if (comparendo is not null)
+                vinculadas.Add(new ResolucionVinculada(comparendo, r.Numero, r.FechaResolucion));
+        }
+
+        return vinculadas;
     }
 
     /// <summary>

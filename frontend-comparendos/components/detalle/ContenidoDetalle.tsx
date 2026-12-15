@@ -20,20 +20,20 @@ import {
   cambioContraventor,
   estadoDp,
   estadoProceso,
+  etapaSimit,
   ultimoHito,
   estadoSolicitud,
   fuente,
   nombreActor,
   textoParaGestora,
   resultadoDp,
-  textoSemaforo,
-  tonoSemaforo,
+  plazoLegal,
   ventanaDescuento,
 } from "@/lib/etiquetas";
 import { vistaRespuestaDp } from "@/lib/dp";
 import { formatoFecha, formatoFechaHora, formatoPesos } from "@/lib/format/date";
 import { tienePermiso } from "@/lib/sesion";
-import type { CambioCampo, DetalleComparendo as Detalle } from "@/lib/tipos";
+import type { CambioCampo, DetalleComparendo as Detalle, ResolucionDetalle } from "@/lib/tipos";
 import { useCarga } from "@/lib/useCarga";
 
 const ORIGEN_CONTRAVENTOR: Record<string, string> = { Api: "Automático", Manual: "Manual", MigracionV1: "Migrado de V1" };
@@ -468,8 +468,31 @@ function Inactivar({ d, onHecho }: { d: Detalle; onHecho: () => void }) {
 }
 
 /** Cabecera: lo que se decide de un vistazo (número, infracción, estado legal, valor y descuento) y las acciones. */
+/** Frente 7: de qué consulta salió cada resolución (sin nombrar proveedores). */
+const ORIGEN_RESOLUCION: Record<string, string> = { simit: "Con el comparendo", resoluciones: "Consulta de resoluciones" };
+
+/** Frente 7: las resoluciones de SIMIT unidas a este comparendo. Solo se muestra si hay alguna. */
+function Resoluciones({ resoluciones }: { resoluciones: ResolucionDetalle[] }) {
+  return (
+    <DataTable<ResolucionDetalle>
+      ariaLabel="Resoluciones del comparendo"
+      tarjeta={false}
+      rows={resoluciones}
+      getRowKey={(r) => r.numero}
+      minWidth={480}
+      columns={[
+        { key: "numero", header: "Resolución", render: (r) => <span className="font-semibold">{r.numero}</span> },
+        { key: "fecha", header: "Fecha", render: (r) => formatoFecha(r.fecha) },
+        { key: "estado", header: "Estado", render: (r) => r.estado ?? "—" },
+        { key: "origen", header: "Origen", render: (r) => ORIGEN_RESOLUCION[r.origen] ?? "—" },
+      ]}
+    />
+  );
+}
+
 function Cabecera({ d, acciones }: { d: Detalle; acciones: ReactNode }) {
   const s = d.situacion;
+  const plazo = plazoLegal(s.estadoLegal, d.plazos.caducidad, d.plazos.prescripcion, formatoFecha);
   const conDescuento = s.ventanaDescuento === "Descuento50" || s.ventanaDescuento === "Descuento25";
   const infraccion = [d.infraccion.codigo, d.infraccion.descripcion].filter(Boolean).join(" — ");
   return (
@@ -480,10 +503,12 @@ function Cabecera({ d, acciones }: { d: Detalle; acciones: ReactNode }) {
           <h1 className="m-0 break-all text-xl font-bold leading-tight sm:text-2xl">{d.numero}</h1>
           {infraccion && <p className={TEXTO_SUAVE_CLS}>{infraccion}</p>}
           <div className="flex flex-wrap items-center gap-2">
-            <Estado e={{ texto: textoSemaforo(s.estadoLegal, s.diasHabilesRestantes), tono: tonoSemaforo(s.estadoLegal, s.proximoAVencer) }} />
+            {/* Frente 7: sin semáforo («N días hábiles», «Vence hoy», «Vencido»): como en la bandeja, solo el plazo legal con fecha. */}
+            {plazo && <Estado e={plazo} />}
             {d.pagado && <Estado e={{ texto: "Pagado", tono: "success" }} />}
             {!d.activo && <Estado e={{ texto: d.motivoInactivacion === "InactivadoOperador" ? "Inactivo (por un usuario)" : "Inactivo (no está en la fuente)", tono: "neutral" }} />}
-            {d.enCobroCoactivo && <Estado e={{ texto: "Cobro coactivo", tono: "danger" }} />}
+            {d.etapaSimit && <Estado e={etapaSimit(d.etapaSimit)} />}
+            {d.enCobroCoactivo && d.etapaSimit !== "CobroCoactivo" && <Estado e={{ texto: "Cobro coactivo", tono: "danger" }} />}
           </div>
         </div>
         <div className="flex shrink-0 flex-col gap-1 md:items-end md:text-right">
@@ -515,6 +540,15 @@ function Cabecera({ d, acciones }: { d: Detalle; acciones: ReactNode }) {
             <Estado e={ultimoHito(d.ultimoHito)} />
           </dd>
         </div>
+        {d.etapaSimit && (
+          <div className="flex min-w-0 flex-col gap-0.5" data-testid="detalle-etapa-simit">
+            <dt className="text-muted-foreground">Etapa en SIMIT</dt>
+            <dd className="m-0 min-w-0">
+              <Estado e={etapaSimit(d.etapaSimit)} />
+              {d.numeroResolucion && <span className={`${TEXTO_SUAVE_CLS} ml-2`}>Resolución {d.numeroResolucion}</span>}
+            </dd>
+          </div>
+        )}
       </dl>
       {!d.activo && d.detalleInactivacion && <p className={TEXTO_SUAVE_CLS}>Motivo de la inactivación: {d.detalleInactivacion}</p>}
 
@@ -614,6 +648,12 @@ const SECCIONES_BARRA: SeccionBarra[] = [
   { id: "detalle-dp", texto: "Derecho de petición", corto: "DP" },
   { id: "detalle-pago", texto: "Pago" },
   { id: "detalle-pestanas", texto: "Datos" },
+];
+/** Frente 7: con resoluciones, la barra suma su sección después de la línea de tiempo. */
+const SECCIONES_CON_RESOLUCIONES: SeccionBarra[] = [
+  ...SECCIONES_BARRA.slice(0, 2),
+  { id: "detalle-resoluciones", texto: "Resoluciones", corto: "Resol." },
+  ...SECCIONES_BARRA.slice(2),
 ];
 
 /** Altura de la barra de secciones: cada sección se ubica debajo de ella. */
@@ -768,6 +808,7 @@ export function ContenidoDetalle({
       </div>
     );
 
+  const conResoluciones = (d.resoluciones?.length ?? 0) > 0;
   const puedeInactivar = !soloLectura && d.motivoInactivacion !== "InactivadoOperador" && tienePermiso(sesion, "comparendos.comparendo.inactivar");
   const acciones = !soloLectura ? (
     <>
@@ -782,7 +823,7 @@ export function ContenidoDetalle({
   return (
     <div className="flex flex-col gap-4">
       <Cabecera d={d} acciones={acciones} />
-      <BarraSecciones secciones={SECCIONES_BARRA} onIr={irA} />
+      <BarraSecciones secciones={conResoluciones ? SECCIONES_CON_RESOLUCIONES : SECCIONES_BARRA} onIr={irA} />
 
       <section id="detalle-resumen" aria-labelledby="detalle-resumen-titulo" className={BAJO_LA_BARRA}>
         <h2 id="detalle-resumen-titulo" tabIndex={-1} className="sr-only">
@@ -819,6 +860,12 @@ export function ContenidoDetalle({
           onIr={ir}
         />
       </Seccion>
+
+      {conResoluciones && (
+        <Seccion id="detalle-resoluciones" titulo="Resoluciones" testId="detalle-resoluciones">
+          <Resoluciones resoluciones={d.resoluciones ?? []} />
+        </Seccion>
+      )}
 
       <Seccion id="detalle-contraventor" titulo="Contraventor" testId="detalle-contraventor">
         <div className="grid grid-cols-1 gap-x-8 gap-y-6 lg:grid-cols-2">

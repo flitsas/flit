@@ -462,6 +462,12 @@ public sealed class Resolucion : Auditada
     public string? NumeroComparendo { get; set; }
     public string? EstadoFuente { get; set; }
     public string? Secretaria { get; set; }
+    /// <summary>Frente 7: datos que trae la consulta de resoluciones (Verifik), además de la consulta SIMIT.</summary>
+    public DateOnly? FechaComparendo { get; set; }
+    public bool? Fotodeteccion { get; set; }
+    public string? NombreInfractor { get; set; }
+    /// <summary>Frente 7: «simit» (vino con el comparendo) o «resoluciones» (consulta aparte, como V1).</summary>
+    public string Origen { get; set; } = "simit";
     public CanalIngesta Canal { get; set; }
     public Guid UltimoCicloId { get; set; }
     public DateTimeOffset UltimaVezVistaEn { get; set; }

@@ -28,6 +28,8 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
         ("valor", [("Valor total", 14, f => f.ValorTotal is { } v ? Cell.Of((double)v) : Cell.Empty)]),
         ("fuente", [("Fuente", 11, f => Cell.Of(Texto(f.Fuente)))]),
         ("semaforo", [("Estado legal", 13, f => Cell.Of(Texto(f.EstadoLegal))), ("Días hábiles restantes", 10, f => f.DiasHabilesRestantes is { } d ? Cell.Of(d) : Cell.Empty)]),
+        ("plazoLegal", [("Plazo legal", 26, f => Cell.Of(PlazoLegal(f)))]),
+        ("etapaSimit", [("Etapa en SIMIT", 16, f => Cell.Of(Etapa(f.EtapaSimit)))]),
         ("ventana", [("Ventana de descuento", 14, f => Cell.Of(Texto(f.VentanaDescuento)))]),
         ("finDescuento", [("Fin del descuento", 13, f => Fecha(f.FinDescuentoVigente))]),
         ("proceso", [("Estado del proceso", 18, f => Cell.Of(Texto(f.EstadoProceso)))]),
@@ -79,6 +81,20 @@ public sealed class ExportacionBandeja(ConsultaBandeja consulta)
         ["SinProcesar"] = "Sin procesar", ["DerechoPeticion"] = "Derecho de petición", ["RespuestaFavorable"] = "Respuesta OT: favorable", ["RespuestaPorConfirmar"] = "Favorable por confirmar",
         ["RespuestaDesfavorable"] = "Respuesta OT: desfavorable", ["NoEncontrado"] = "No encontrado en fuente", ["Inactivado"] = "Inactivado",
         ["NoAplica"] = "No aplica", ["SinSolicitar"] = "Sin solicitar", ["Solicitado"] = "En proceso", ["RechazadoOt"] = "Rechazado OT", ["AceptadoOt"] = "Exitoso",
+    };
+
+    /// <summary>«Caducado el dd/mm/aaaa» o «Prescrito el dd/mm/aaaa»; vacío en los demás estados (solo hechos con fecha).</summary>
+    internal static string? PlazoLegal(FilaBandeja f) => f.EstadoLegal switch
+    {
+        "Caducado" when f.FechaCaducidad is { } d => $"Caducado el {d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
+        "Prescrito" when f.FechaPrescripcion is { } d => $"Prescrito el {d.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}",
+        _ => null,
+    };
+
+    internal static string? Etapa(string? etapa) => etapa switch
+    {
+        "CobroCoactivo" => "Cobro coactivo",
+        _ => etapa,
     };
 
     internal static string? Texto(string? valor) => valor is null ? null : Etiquetas.GetValueOrDefault(valor, valor);
