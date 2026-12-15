@@ -177,7 +177,7 @@ export function Timeline({
       <ol className="relative ml-2 border-l-2 border-border">
         {(todos ? grupos : grupos.slice(0, EVENTOS_VISIBLES)).map((g) => {
           const [ultimo] = g.eventos;
-          const clave = ultimo.id;
+          const clave = g.eventos[g.eventos.length - 1].id; // el más antiguo: no cambia cuando llegan eventos nuevos
           const repetido = g.eventos.length > 1;
           const abierto = abiertos.has(clave);
           return (
@@ -206,7 +206,7 @@ export function Timeline({
       </ol>
       {!todos && grupos.length > EVENTOS_VISIBLES && (
         <button type="button" className="self-start text-sm font-semibold text-flit-brand-ink hover:underline" onClick={() => setTodos(true)}>
-          Ver los {grupos.length} eventos
+          Ver los {(eventos.datos ?? []).length} eventos
         </button>
       )}
 

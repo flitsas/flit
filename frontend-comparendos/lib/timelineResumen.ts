@@ -13,12 +13,12 @@ export interface GrupoEventos {
   eventos: EventoTimeline[];
 }
 
-/** Une los eventos CONSECUTIVOS del mismo tipo agrupable (de 2 en adelante); lo demás queda suelto, con su orden. */
+/** Une los eventos CONSECUTIVOS del mismo tipo agrupable y con la misma descripción (así un rebote nunca queda tapado por entregas) (de 2 en adelante); lo demás queda suelto, con su orden. */
 export function agruparEventos(eventos: readonly EventoTimeline[]): GrupoEventos[] {
   const salida: GrupoEventos[] = [];
   for (const e of eventos) {
     const ultimo = salida[salida.length - 1];
-    if (ultimo && ultimo.tipo === e.tipo && EVENTOS_AGRUPABLES.has(e.tipo)) ultimo.eventos.push(e);
+    if (ultimo && ultimo.tipo === e.tipo && EVENTOS_AGRUPABLES.has(e.tipo) && ultimo.eventos[0].descripcion === e.descripcion) ultimo.eventos.push(e);
     else salida.push({ tipo: e.tipo, eventos: [e] });
   }
   return salida;

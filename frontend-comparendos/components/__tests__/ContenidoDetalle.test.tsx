@@ -568,7 +568,7 @@ describe("Frente 4: qué conviene hacer", () => {
   it("la línea de tiempo muestra el resultado (con ahorro solo si el favorable está confirmado) y agrupa lo repetido", async () => {
     conSesion([]);
     const dp = (sentido: string) => ({ id: "d1", radicado: "DP-1", estado: "Respondido", fechaRadicacion: "2026-11-04T15:00:00Z", fechaLimiteRespuestaOt: null, correosDestino: [], documentoArchivoId: "a1", comunicacionId: null, valorAlRadicar: 633232, respuesta: { sentido, origen: null, respuestaFecha: "2026-11-28T15:00:00Z" } });
-    const ev = (id: string, tipo: string) => ({ id, tipo, ocurridoEn: "2026-11-26T15:00:00Z", actorTipo: "Sistema", actorNombre: "Sistema", descripcion: "x", datos: null, relacionadoTipo: null, relacionadoId: null });
+    const ev = (id: string, tipo: string) => ({ id, tipo, ocurridoEn: "2026-11-26T15:00:00Z", actorTipo: "Sistema", actorNombre: "Sistema", descripcion: "Correo abierto", datos: null, relacionadoTipo: null, relacionadoId: null });
     servir({ ...detalle, dp: dp("Favorable") }, [ev("1", "ComunicacionEstado"), ev("2", "ComunicacionEstado"), ev("3", "ComunicacionEstado"), ev("4", "DpEnviado")]);
     const a = montar();
     const r = await screen.findByTestId("timeline-resultado");
