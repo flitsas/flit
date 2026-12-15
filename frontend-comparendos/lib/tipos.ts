@@ -58,6 +58,10 @@ export interface FilaBandeja {
   etapaSimit?: EtapaSimit | null;
   /** Frente 7: de qué lista de SIMIT vino la fila. */
   listaSimit?: ListaSimit | null;
+  /** Frente 4: la acción operativa sugerida (opcional hasta que el servidor la entregue). */
+  siguientePaso?: PasoSugerido;
+  /** Frente 4: días hábiles que quedan del descuento vigente. */
+  habilesDescuento?: number | null;
   numeroResolucion?: string | null;
   /** Frente 7: base de «Plazo legal» (yyyy-MM-dd). */
   fechaCaducidad?: string | null;
@@ -158,6 +162,10 @@ export interface Contraventor {
 }
 
 export interface DetalleComparendo {
+  /** Frente 4: la acción operativa sugerida (opcional hasta que el servidor la entregue). */
+  siguientePaso?: PasoSugerido;
+  /** Frente 4: hay un correo del organismo asociado al DP que se puede confirmar. */
+  correoConfirmable?: boolean;
   id: string;
   tenantId: string;
   numero: string;
@@ -260,6 +268,8 @@ export interface DetalleComparendo {
     puedeRegistrarRespuesta?: boolean;
     /** Frente 2: fecha de la última consulta exitosa a la fuente de este comparendo; null si no se sabe. */
     verificacionPagoAl?: string | null;
+    /** Frente 4: valor del comparendo al radicar el DP (el ahorro cuando el favorable se confirma). */
+    valorAlRadicar?: number | null;
   } | null;
   pago: { tipo: string; valorPagado: number; fechaPago: string; comprobanteArchivoId: string | null; origen: string; registradoEn: string; registradoPorNombre: string | null } | null;
   fuentes: { canal: string; municipioCodigo: string | null; presente: boolean; primeraVezEn: string; ultimaVezVistaEn: string; ausenteDesde: string | null }[];
