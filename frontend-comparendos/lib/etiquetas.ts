@@ -231,6 +231,7 @@ export const TIPO_COMUNICACION: Record<string, string> = {
   ReporteSemanal: "Reporte semanal",
   ReporteMensual: "Reporte mensual",
   ConsultaProgramada: "Consulta programada",
+  InformeProgramado: "Informe gerencial programado",
   ExportacionLista: "Exportación lista",
 };
 
